@@ -30616,6 +30616,60 @@
     "<repo>/tests/corpus/26612-typeof-several-arms-over-an-effectful-operand.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26613-date-now-as-a-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/26613-date-now-as-a-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26614-promise-resolve-of-a-narrowed-maybe-promise.ts": {
+   "order": [
+    "<repo>/tests/corpus/26614-promise-resolve-of-a-narrowed-maybe-promise.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26615-destructure-an-abort-handle.ts": {
+   "order": [
+    "<repo>/tests/corpus/26615-destructure-an-abort-handle.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26616-discarded-allsettled-over-maybe-promises.ts": {
+   "order": [
+    "<repo>/tests/corpus/26616-discarded-allsettled-over-maybe-promises.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26617-optional-call-under-a-member-tail.ts": {
+   "order": [
+    "<repo>/tests/corpus/26617-optional-call-under-a-member-tail.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26618-then-handler-answers-work-or-undefined.ts": {
+   "order": [
+    "<repo>/tests/corpus/26618-then-handler-answers-work-or-undefined.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26619-pick-of-a-getter-carrying-interface.ts": {
+   "order": [
+    "<repo>/tests/corpus/26619-pick-of-a-getter-carrying-interface.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26620-empty-array-member-typed-by-its-slot.ts": {
+   "order": [
+    "<repo>/tests/corpus/26620-empty-array-member-typed-by-its-slot.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26621-destructure-a-conditional-with-an-empty-arm.ts": {
+   "order": [
+    "<repo>/tests/corpus/26621-destructure-a-conditional-with-an-empty-arm.ts"
+   ],
+   "diags": []
   }
  }
 }
