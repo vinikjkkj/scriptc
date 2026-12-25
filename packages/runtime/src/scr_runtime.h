@@ -12799,6 +12799,7 @@ ScrFetchInit *scr_fetch_init_new(ScrStr *method /*borrowed, nullable*/,
                                  ScrBytes *body /*borrowed, nullable*/, bool body_text,
                                  void *signal /*borrowed, nullable*/); /* +1 */
 ScrFetchInit *scr_fetch_init_retain(ScrFetchInit *i);
+ScrFetchInit *scr_fetch_init_with_dyn_dispatch(ScrFetchInit *i /*borrowed*/, ScrDyn *dispatcher /*borrowed*/);
 void scr_fetch_init_release(ScrFetchInit *i);
 void *scr_fetch_init_retain_v(void *p);
 void scr_fetch_init_release_v(void *p);
@@ -12862,6 +12863,7 @@ void scr_fetch_xfer_end(ScrFetchXfer *t);
 /* Every way a delegated request dies: onError, a throw out of `dispatch`,
  * and the abort. `code` may be NULL. */
 void scr_fetch_xfer_fail(ScrFetchXfer *t, const char *code);
+void scr_fetch_xfer_fail_cause(ScrFetchXfer *t, ScrDyn *cause /*borrowed*/);
 /* The program dropped every handler member without answering. Node lets
  * the promise hang and exits 0; this leaves the registry silently so the
  * RC audit has nothing to count at exit. */
@@ -12872,7 +12874,7 @@ bool scr_fetch_xfer_orphan(ScrFetchXfer *t);
  * surface and a fetch program with no dispatcher must not pay for it). */
 void scr_fetch_dispatch_seam(void (*hop)(ScrFetchXfer *t, ScrStr *origin, ScrStr *path,
                                          ScrStr *method, ScrArr *header_pairs,
-                                         ScrClosure *dispatch, int call_kind, int ret_kind));
+                                         ScrClosure *dispatch, int call_kind, int ret_kind, ScrDyn *dyn));
 void scr_fetch_dispatch_abort_seam(void (*abort)(void *hop));
 /* The dispatcher unit hands its per-hop state to the transfer so an abort
  * can reach the `abort` the dispatcher gave us through onConnect. MOVES a

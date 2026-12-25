@@ -433,6 +433,7 @@ typedef struct FsTransfer {
   void *disp_hop;
   void (*disp_hop_release)(void *);
   ScrClosure *dispatch; /* owned, or NULL — undici's `dispatcher.dispatch` */
+  ScrDyn *dyn_dispatch; /* owned, or NULL — the dispatcher VALUE, its `dispatch` called dynamically */
   int call_kind;
   int ret_kind;
   z_stream zs;
@@ -449,7 +450,7 @@ typedef struct FsTransfer {
  * scr_fetch_init_set_dispatch only when the gate is on. */
 static void (*fs_disp_hop)(FsTransfer *t, ScrStr *origin, ScrStr *path, ScrStr *method,
                            ScrArr *header_pairs, ScrClosure *dispatch, int call_kind,
-                           int ret_kind) = NULL;
+                           int ret_kind, ScrDyn *dyn) = NULL;
 
 /* The other direction: telling the DISPATCHER to stop. undici hands fetch
  * an `abort` through `handler.onConnect(abort)` and calls it when the
@@ -458,7 +459,7 @@ static void (*fs_disp_hop)(FsTransfer *t, ScrStr *origin, ScrStr *path, ScrStr *
 static void (*fs_disp_abort)(void *hop) = NULL;
 
 void scr_fetch_dispatch_seam(void (*hop)(FsTransfer *, ScrStr *, ScrStr *, ScrStr *, ScrArr *,
-                                         ScrClosure *, int, int)) {
+                                         ScrClosure *, int, int, ScrDyn *)) {
   fs_disp_hop = hop;
 }
 
@@ -535,6 +536,9 @@ struct ScrFetchInit {
   ScrClosure *dispatch;
   int call_kind;
   int ret_kind;
+  /* A dispatcher whose shape the compiler could not prove (`unknown`, a union, a class instance): the VALUE, or NULL.
+   * NOT traced, like an AbortSignal's reason; released by both teardowns. */
+  ScrDyn *dyn_dispatch;
 };
 
 /* The traced edges. The SIGNAL was always one; the DISPATCH closure is the
@@ -557,6 +561,7 @@ static void fs_init_gcfree(void *obj) {
   scr_str_release(i->method);
   scr_arr_release(i->headers);
   if (i->body != NULL) scr_bytes_release(i->body);
+  scr_dyn_release(i->dyn_dispatch);
   /* NOT the signal and NOT the dispatch closure: both are traced, so
    * markGray already accounted for them. */
   scr_cyc_free(i);
@@ -576,6 +581,7 @@ ScrFetchInit *scr_fetch_init_new(ScrStr *method /*borrowed, nullable*/,
   i->dispatch = NULL;
   i->call_kind = 0;
   i->ret_kind = 0;
+  i->dyn_dispatch = NULL;
   return i;
 }
 
@@ -595,6 +601,8 @@ void scr_fetch_init_set_dispatch(ScrFetchInit *i, ScrClosure *dispatch /*borrowe
   i->call_kind = call_kind;
   i->ret_kind = ret_kind;
   if (old != NULL) scr_closure_release(old);
+  scr_dyn_release(i->dyn_dispatch);
+  i->dyn_dispatch = NULL;
   if (i->dispatch != NULL) scr_cyc_mark_live(i);
 }
 
@@ -606,6 +614,14 @@ ScrFetchInit *scr_fetch_init_with_dispatch(ScrFetchInit *i /*borrowed*/,
                                            ScrClosure *dispatch /*borrowed, nullable*/,
                                            int call_kind, int ret_kind) {
   scr_fetch_init_set_dispatch(i, dispatch, call_kind, ret_kind);
+  return scr_fetch_init_retain(i);
+}
+
+/* `init.dispatcher = d` for a `d` only known at run time. `undefined` is Node's absent dispatcher; every other value is kept
+ * and decides at fetch() as undici does -- it never falls through to a direct dial. +1 out, the same handle. */
+ScrFetchInit *scr_fetch_init_with_dyn_dispatch(ScrFetchInit *i /*borrowed*/, ScrDyn *dispatcher /*borrowed*/) {
+  scr_fetch_init_set_dispatch(i, NULL, 0, 0);
+  if (dispatcher != NULL && dispatcher->kind != SCR_DYN_UNDEF) i->dyn_dispatch = scr_dyn_retain(dispatcher);
   return scr_fetch_init_retain(i);
 }
 
@@ -626,6 +642,7 @@ void scr_fetch_init_release(ScrFetchInit *i) {
     if (i->body != NULL) scr_bytes_release(i->body);
     if (i->signal != NULL && fs_signal_release != NULL) fs_signal_release(i->signal);
     if (i->dispatch != NULL) scr_closure_release(i->dispatch);
+    scr_dyn_release(i->dyn_dispatch);
     scr_cyc_free(i);
   } else {
     scr_cyc_on_release(i);
@@ -679,6 +696,7 @@ static void fs_release(FsTransfer *t) {
   if (t->resp != NULL) scr_response_release(t->resp);
   if (t->signal != NULL && fs_signal_release != NULL) fs_signal_release(t->signal);
   if (t->dispatch != NULL) scr_closure_release(t->dispatch);
+  scr_dyn_release(t->dyn_dispatch);
   if (t->disp_hop != NULL && t->disp_hop_release != NULL) t->disp_hop_release(t->disp_hop);
   if (t->inflating) inflateEnd(&t->zs);
   free(t);
@@ -934,7 +952,12 @@ static void fs_start_hop(FsTransfer *t) {
    * user-agent and accept-encoding, and nothing else). The origin is a
    * separate key, so a dispatcher that needs a Host builds it from there
    * exactly as undici's ProxyAgent does. */
-  bool deleg = t->dispatch != NULL && fs_disp_hop != NULL;
+  bool deleg = t->dispatch != NULL || t->dyn_dispatch != NULL;
+  /* A dispatcher that cannot be delegated to fails the fetch: it never falls through to a direct dial. */
+  if (deleg && fs_disp_hop == NULL) {
+    fs_error(t, "UND_ERR_DISPATCH");
+    return;
+  }
   size_t nuser = (size_t)scr_arr_len(t->headers);
   ScrArr *pairs = scr_arr_new(SCR_ELEM_STR, nuser + 16);
   if (!deleg && !fs_pairs_have(t->headers, "host")) {
@@ -1022,7 +1045,7 @@ static void fs_start_hop(FsTransfer *t) {
         !fs_signal_aborted(t->signal)) {
       fs_signal_on(t->signal, &fs_disp_abort_cb, t);
     }
-    fs_disp_hop(t, org, path, t->method, pairs, t->dispatch, t->call_kind, t->ret_kind);
+    fs_disp_hop(t, org, path, t->method, pairs, t->dispatch, t->call_kind, t->ret_kind, t->dyn_dispatch);
     scr_str_release(org);
     scr_str_release(path);
     scr_arr_release(pairs);
@@ -1361,40 +1384,18 @@ static void fs_on_client_error_obj(ScrClosure *cb, ScrError *err /*+1*/) {
  * synchronously). */
 static ScrPromise *fs_start_full(ScrStr *url, ScrStr *method, ScrArr *header_pairs, ScrBytes *body,
                                  bool body_text, void *signal, ScrClosure *dispatch, int call_kind,
-                                 int ret_kind);
+                                 int ret_kind, ScrDyn *dyn_dispatch);
 
 ScrPromise *scr_fetch_start(ScrStr *url /*borrowed*/, ScrStr *method /*borrowed*/,
                             ScrArr *header_pairs /*borrowed*/, ScrBytes *body /*borrowed, nullable*/,
                             bool body_text, void *signal /*borrowed, nullable*/) {
-  return fs_start_full(url, method, header_pairs, body, body_text, signal, NULL, 0, 0);
+  return fs_start_full(url, method, header_pairs, body, body_text, signal, NULL, 0, 0, NULL);
 }
 
 static ScrPromise *fs_start_full(ScrStr *url, ScrStr *method, ScrArr *header_pairs, ScrBytes *body,
                                  bool body_text, void *signal, ScrClosure *dispatch, int call_kind,
-                                 int ret_kind) {
+                                 int ret_kind, ScrDyn *dyn_dispatch) {
   ScrPromise *p = scr_promise_new();
-
-  /* A REQUEST BODY THROUGH A DISPATCHER, refused LOUDLY rather than sent
-   * in a shape the dispatcher cannot read.
-   *
-   * Measured on Node v25.9.0: `opts.body` is `null` for a bodyless request
-   * and an ASYNC GENERATOR for every other kind — not a string, not a
-   * Buffer. This runtime has no dyn async iterable to put there, and every
-   * substitute is a silent corruption rather than a missing feature: hand
-   * a dispatcher a Uint8Array where it expects an async iterable and
-   * `for await` yields the bytes one NUMBER at a time, so the request goes
-   * out with a body of decimal digits and nobody is told. So the request
-   * is refused, at the call, naming what is missing. zapo's version fetch
-   * is a GET and is unaffected. */
-  if (dispatch != NULL && body != NULL) {
-    static const char msg[] =
-        "fetch with both a body and a dispatcher is not supported yet: undici hands the "
-        "dispatcher an async-iterable opts.body and this runtime has no value of that shape, "
-        "and handing it anything else would send a body the dispatcher misreads";
-    scr_throw_error_msg_code(SCR_ERR_TYPE, msg, sizeof msg - 1, "SC2020");
-    scr_promise_reject_pending(p);
-    return p;
-  }
 
   if (signal != NULL && fs_signal_aborted != NULL && fs_signal_aborted(signal)) {
     scr_throw_obj(fs_signal_error(signal), &scr_error_retain_v, &scr_error_release_v,
@@ -1412,6 +1413,44 @@ static ScrPromise *fs_start_full(ScrStr *url, ScrStr *method, ScrArr *header_pai
     return p;
   }
 
+  /* undici asserts the dispatcher before it does anything with it: `null`, `0`, `false`, `''` and NaN reject. */
+  if (dyn_dispatch != NULL && !scr_dyn_truthy(dyn_dispatch)) {
+    static const char msg[] = "The expression evaluated to a falsy value:\n\n  assert(dispatcher)\n";
+    scr_url_release(u);
+    ScrStr *m = scr_str_new(msg, sizeof msg - 1);
+    ScrError *e = scr_error_new(SCR_ERR_ERROR, m);
+    scr_str_release(m);
+    scr_str_release(e->name);
+    e->name = scr_str_new("AssertionError", 14);
+    scr_error_set_code(e, "ERR_ASSERTION");
+    scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg());
+    scr_promise_reject_pending(p);
+    return p;
+  }
+
+  /* A REQUEST BODY THROUGH A DISPATCHER, refused LOUDLY rather than sent
+   * in a shape the dispatcher cannot read.
+   *
+   * Measured on Node v25.9.0: `opts.body` is `null` for a bodyless request
+   * and an ASYNC GENERATOR for every other kind — not a string, not a
+   * Buffer. This runtime has no dyn async iterable to put there, and every
+   * substitute is a silent corruption rather than a missing feature: hand
+   * a dispatcher a Uint8Array where it expects an async iterable and
+   * `for await` yields the bytes one NUMBER at a time, so the request goes
+   * out with a body of decimal digits and nobody is told. So the request
+   * is refused, at the call, naming what is missing. zapo's version fetch
+   * is a GET and is unaffected. */
+  if ((dispatch != NULL || dyn_dispatch != NULL) && body != NULL) {
+    static const char msg[] =
+        "fetch with both a body and a dispatcher is not supported yet: undici hands the "
+        "dispatcher an async-iterable opts.body and this runtime has no value of that shape, "
+        "and handing it anything else would send a body the dispatcher misreads";
+    scr_url_release(u);
+    scr_throw_error_msg_code(SCR_ERR_TYPE, msg, sizeof msg - 1, "SC2020");
+    scr_promise_reject_pending(p);
+    return p;
+  }
+
   FsTransfer *t = calloc(1, sizeof *t);
   if (t == NULL) fs_oom();
   t->rc = 1; /* the registry's */
@@ -1425,6 +1464,7 @@ static ScrPromise *fs_start_full(ScrStr *url, ScrStr *method, ScrArr *header_pai
   t->dispatch = dispatch != NULL ? scr_closure_retain(dispatch) : NULL;
   t->call_kind = call_kind;
   t->ret_kind = ret_kind;
+  t->dyn_dispatch = dyn_dispatch != NULL ? scr_dyn_retain(dyn_dispatch) : NULL;
   t->next = fs_live;
   fs_live = t;
   fs_nlive++;
@@ -1444,7 +1484,7 @@ ScrPromise *scr_fetch_start_init(ScrStr *url /*borrowed*/,
                                  ScrFetchInit *init /*borrowed, nullable*/) {
   if (init != NULL) {
     return fs_start_full(url, init->method, init->headers, init->body, init->body_text,
-                         init->signal, init->dispatch, init->call_kind, init->ret_kind);
+                         init->signal, init->dispatch, init->call_kind, init->ret_kind, init->dyn_dispatch);
   }
   ScrArr *empty = scr_arr_new(SCR_ELEM_STR, 0);
   ScrPromise *p = scr_fetch_start(url, NULL, empty, NULL, false, NULL);
@@ -1613,6 +1653,25 @@ void scr_fetch_xfer_end(ScrFetchXfer *t) {
  * dispatcher that throws and for one that calls onError. The thrown
  * error rides Node's `cause`, which no ScrError slot can hold; that is the
  * divergence this whole unit already documents for a dialled failure. */
+/* The dispatcher threw, or answered onError: TypeError "fetch failed" with that value as `cause`. */
+void scr_fetch_xfer_fail_cause(ScrFetchXfer *t, ScrDyn *cause /*borrowed*/) {
+  if (t == NULL || t->done) return;
+  if (t->responded || (t->signal != NULL && fs_signal_aborted != NULL && fs_signal_aborted(t->signal))) {
+    fs_error(t, "UND_ERR_DISPATCH");
+    return;
+  }
+  ScrPromise *p = t->promise;
+  t->promise = NULL;
+  if (p != NULL) {
+    ScrError *e = fs_failure(NULL);
+    scr_error_set_cause(e, cause);
+    scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg());
+    scr_promise_reject_pending(p);
+    scr_promise_release(p);
+  }
+  fs_settle(t);
+}
+
 void scr_fetch_xfer_fail(ScrFetchXfer *t, const char *code) {
   if (t != NULL) fs_error(t, code);
 }

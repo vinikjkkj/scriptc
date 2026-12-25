@@ -211,7 +211,7 @@ const CLOSED: readonly {
       "tests/harness/fetch-dispatcher.test.ts (20 cells against Node on both backends -- the " +
       "opts record key for key, the ten-member handler, a redirect re-dispatched, a proxy's " +
       "gzip decoded, both `dispatch` signatures, the throw/onError/silent/abandoned failures " +
-      "and the abort -- plus the oracle rows that pin why the remaining shapes still refuse, " +
+      "and the abort -- plus the shapes the type does not prove, decided at run time, " +
       "and an RC audit with an abandoned-fiber control)",
     // THE LAST FETCH REFUSAL ZAPO CARRIED. It was a missing CAPABILITY
     // rather than a missing type, which is why it outlived the record it
@@ -226,8 +226,8 @@ const CLOSED: readonly {
     // on the oracle, an `undefined` dispatcher dials direct while `null`,
     // `0`, `false`, `''` and `NaN` all reject, so a truthiness test would
     // silently bypass a proxy on five values. Nothing here tests
-    // truthiness; the shape is proved by type and every other spelling
-    // keeps its refusal.
+    // truthiness; a proved shape is called directly and every other value is
+    // asserted by the runtime.
     src: [
       "declare const dispatcher: { dispatch: (a: unknown, b: unknown) => unknown } | undefined",
       "export async function go(url: string): Promise<number> {",

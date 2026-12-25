@@ -23,9 +23,9 @@
  * one of them REJECT out of undici's own `assert(dispatcher)`. A
  * truthiness test would dial direct on all five. Nothing on this path
  * tests truthiness: the shape is proved by TYPE, a non-nullable record
- * with a callable `dispatch`, and every other spelling keeps its refusal.
- * The oracle rows below pin those six answers so the refusals stay
- * justified rather than merely convenient.
+ * with a callable `dispatch`, is called directly, and every other value is
+ * carried to the runtime, which asserts it and calls its `dispatch` as undici
+ * does. The oracle rows below pin those six answers.
  *
  * TWO DELIBERATE DIVERGENCES, both asserted here from the ORACLE's side
  * rather than reproduced:
@@ -294,58 +294,41 @@ describe("what Node does with a dispatcher that is not a dispatcher", () => {
   }, 120_000);
 });
 
-describe("the boundary: what still refuses, and why", () => {
-  test("a shape that does not PROVE a callable dispatch keeps the refusal", async () => {
-    for (const [name, type, arg] of [
-      ["unknown", "unknown", "d"],
-      ["object", "object", "d"],
-      // The two Node REJECTS on (§ the oracle row above). Refusing is the
-      // only answer that cannot be mistaken for either of Node's two.
-      ["optional", "D | undefined", "d"],
-      ["nullable", "D | null", "d"],
-    ] as const) {
-      const r = await refusal(`refuse-${name}`, writeThrough(type, arg));
-      expect(r.ok, `${name} must not compile`).toBe(false);
-      expect(r.diags.map((x) => x.code), name).toContain("SC2020");
-      const d = r.diags.find((x) => x.code === "SC2020")!;
-      expect(d.message).toContain("RequestInit.dispatcher");
-      expect(d.hint, `${name}'s hint must say what the proof wanted`).toMatch(/dispatch\(/);
-      // The hint used to point at NODE_USE_ENV_PROXY, which this lane does
-      // not read. It must not come back.
-      expect(d.hint).not.toMatch(/NODE_USE_ENV_PROXY/);
-    }
-  }, 600_000);
-
-  test("a dispatch whose parameters are narrower than unknown keeps the refusal", async () => {
+describe("the boundary: a shape the type does not prove is decided at run time", () => {
+  test("unknown, object, nullable, narrower parameters and no dispatch at all answer as Node does", async () => {
+    // None of these may dial direct: the dispatcher value reaches the runtime, which calls its `dispatch` or rejects.
     const src =
+      "interface D { dispatch(...args: readonly unknown[]): unknown }\n" +
       "interface E { dispatch(o: { path: string }, h: unknown): boolean }\n" +
-      "const e: E = { dispatch: (): boolean => true }\n" +
-      "async function f(x: E): Promise<void> {\n" +
-      "  const i: RequestInit = {}\n" +
-      "  ;(i as { dispatcher?: unknown }).dispatcher = x\n" +
-      "  await fetch('http://127.0.0.1:65000/', i)\n" +
-      "}\nvoid f(e)\n";
-    const r = await refusal("refuse-typed-params", src);
-    // `opts` and the handler are dyn objects the RUNTIME builds. A program
-    // that declared a record parameter would be handed a value of a shape
-    // it never had — a wrong answer, not a missing feature.
-    expect(r.ok).toBe(false);
-    expect(r.diags.map((x) => x.code)).toContain("SC2020");
-  }, 600_000);
-
-  test("a record with no dispatch at all keeps the refusal", async () => {
-    const src =
       "interface N { addRequest(): void }\n" +
+      "const d: D = { dispatch: (): unknown => { throw new Error('plain') } }\n" +
+      "const e: E = { dispatch: (o: { path: string }): boolean => { throw new Error('typed ' + o.path) } }\n" +
       "const n: N = { addRequest: (): void => {} }\n" +
-      "async function f(x: N): Promise<void> {\n" +
+      "async function f(label: string, x: unknown): Promise<void> {\n" +
       "  const i: RequestInit = {}\n" +
       "  ;(i as { dispatcher?: unknown }).dispatcher = x\n" +
-      "  await fetch('http://127.0.0.1:65000/', i)\n" +
-      "}\nvoid f(n)\n";
-    const r = await refusal("refuse-no-dispatch", src);
-    expect(r.ok).toBe(false);
-    expect(r.diags.map((x) => x.code)).toContain("SC2020");
-  }, 600_000);
+      "  try { await fetch('http://127.0.0.1:65000/p', i); console.log(label + ' answered') }\n" +
+      "  catch (err) {\n" +
+      "    const c = (err as Error & { cause?: Error }).cause\n" +
+      "    console.log(label + ' ' + (err as Error).name + ' ' + (c === undefined ? '-' : c.message))\n" +
+      "  }\n" +
+      "}\n" +
+      "async function main(): Promise<void> {\n" +
+      "  await f('unknown', d)\n" +
+      "  await f('typed', e)\n" +
+      "  await f('nodispatch', n)\n" +
+      "  await f('null', null)\n" +
+      "}\nvoid main()\n";
+    for (const backend of ["c", "llvm"] as const) {
+      const dir = stage(`unproved-${backend}`, src);
+      const oracle = await run(process.execPath, [join(dir, "main.ts")], dir, 60_000);
+      const built = await compile(join(dir, "main.ts"), { outPath: join(dir, exeName("program")), outDir: dir, backend });
+      expect(built.ok, (built.diagnostics ?? []).map((x) => `${x.code} ${x.message}`).join("\n")).toBe(true);
+      const native = await run(built.binaryPath!, [], dir, 60_000);
+      expect(native.stdout, backend).toBe(oracle.stdout);
+      expect(native.stdout).toMatch(/^unknown TypeError plain$/m);
+    }
+  }, 900_000);
 
   test("every OTHER RequestInit member still refuses, read and written", async () => {
     const written = await refusal(
