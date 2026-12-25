@@ -2555,8 +2555,12 @@ function closureAssignedLetEdits(fileName: string, text: string): string | null 
  * that slot keeps exactly those fields. JavaScript never checks a comment: the
  * caller passes any object, the body spreads it, adds keys and re-assigns a
  * listed one to another type. The dotted tags are blanked (same length, same
- * lines), so the parent's own `{Object}` stands, which is `any` in a JS file. */
-const DOTTED_PARAM_PREFILTER = /@param\s*\{[^\n]*\}\s*\[?[A-Za-z_$][\w$]*(?:\[\])?\./;
+ * lines), so the parent's own `{Object}` stands, which is `any` in a JS file.
+ *
+ * A `{Function}` PARAMETER CLAIM IS NOT A SIGNATURE. A function that crosses a
+ * `Function`-typed slot is wrapped, and the wrapper is not the value the
+ * caller passed: `listener === handler` answers false. It becomes `*` too. */
+const DOTTED_PARAM_PREFILTER = /@param\s*\{(?:[^\n]*\bFunction\b[^\n]*\}|[^\n]*\}\s*\[?[A-Za-z_$][\w$]*(?:\[\])?\.)/;
 
 function jsdocDottedParamEdits(fileName: string, text: string): string | null {
   if (!DOTTED_PARAM_PREFILTER.test(text)) return null;
@@ -2577,6 +2581,10 @@ function jsdocDottedParamEdits(fileName: string, text: string): string | null {
           const word = open >= 0 && open < tag.name.pos ? /^\s*(?:Object|object)(?![\w$.<])/.exec(text.slice(open + 1, open + 40)) : null;
           if (word !== null) ranges.push([open + 1, open + 1 + word[0].length, "*"]);
         } else if (ts.isQualifiedName(tag.name)) ranges.push([tag.pos, tag.end]);
+        else if (type !== undefined) {
+          const written = text.slice(type.pos, type.end);
+          if (/\bFunction\b/.test(written)) ranges.push([type.pos, type.end, written.trimEnd().endsWith("=") ? "*=" : "*"]);
+        }
       }
     }
     ts.forEachChild(n, (c) => {
