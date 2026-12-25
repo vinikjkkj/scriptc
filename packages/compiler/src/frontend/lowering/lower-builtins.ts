@@ -5826,6 +5826,35 @@ let digestInputValueDispatches = 0;
     // had to learn about arguments — which is also why WHICH queue serves
     // it is a free choice the runtime makes (scr_random_fill.c measures the
     // three candidates against Node and takes the check phase).
+    if (bi.member === "randomFillSync") {
+      const n = expr.arguments.length;
+      if (n < 1 || n > 3 || expr.arguments.some(ts.isSpreadElement)) {
+        L.noLowering(
+          `randomFillSync with ${n} arguments`,
+          expr,
+          "the supported forms are randomFillSync(buf), randomFillSync(buf, offset) and randomFillSync(buf, offset, size)",
+        );
+      }
+      const bufNode = expr.arguments[0]!;
+      const bufT = L.mapTypeOf(L.typeOf(bufNode));
+      if (bufT?.kind !== "bytes" || bufT.elem !== "u8") {
+        L.noLowering(
+          `randomFillSync into a '${bufT ? L.fmt(bufT) : L.checker.typeToString(L.typeOf(bufNode))}' target`,
+          bufNode,
+          "the lowered target is a Uint8Array or Buffer — a wider view's element size would change Node's offset and size arithmetic",
+        );
+      }
+      const buf = L.lowerExpr(bufNode);
+      const offset = n >= 2 ? L.lowerExprExpecting(expr.arguments[1]!, F64) : ({ kind: "numLit", value: 0, type: F64, loc } as IrExpr);
+      const size = n === 3 ? L.lowerExprExpecting(expr.arguments[2]!, F64) : ({ kind: "numLit", value: 0, type: F64, loc } as IrExpr);
+      return {
+        kind: "libCall",
+        fn: "crypto.randomFillSync",
+        args: [buf, offset, size, { kind: "boolLit", value: n === 3, type: BOOL, loc }],
+        type: buf.type,
+        loc,
+      };
+    }
     if (bi.member === "randomFill") {
       const n = expr.arguments.length;
       if (n < 2 || n > 4 || expr.arguments.some(ts.isSpreadElement)) {

@@ -1355,7 +1355,14 @@ export const AMBIENT_SURFACE_FNS: readonly AmbientSurfaceRow[] = [
     kind: "node-builtin",
     name: "crypto.randomFill",
     fns: ["crypto.randomFillDeferred"],
-    note: "the CSPRNG fill of a caller-owned buffer; the callback form is the only spelling that lowers",
+    note: "the CSPRNG fill of a caller-owned buffer, callback form",
+  },
+  {
+    id: "node-builtin.crypto.randomFillSync",
+    kind: "node-builtin",
+    name: "crypto.randomFillSync",
+    fns: ["crypto.randomFillSync"],
+    note: "the CSPRNG fill of a caller-owned Uint8Array/Buffer, answering it",
   },
   // ── perf_hooks (lowerPerfHooksCall): the monotonic clock.
   {

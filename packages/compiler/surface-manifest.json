@@ -706,7 +706,14 @@
       "kind": "node-builtin",
       "name": "crypto.randomFill",
       "status": "static",
-      "note": "the CSPRNG fill of a caller-owned buffer; the callback form is the only spelling that lowers"
+      "note": "the CSPRNG fill of a caller-owned buffer, callback form"
+    },
+    {
+      "id": "node-builtin.crypto.randomFillSync",
+      "kind": "node-builtin",
+      "name": "crypto.randomFillSync",
+      "status": "static",
+      "note": "the CSPRNG fill of a caller-owned Uint8Array/Buffer, answering it"
     },
     {
       "id": "node-builtin.crypto.randomInt",

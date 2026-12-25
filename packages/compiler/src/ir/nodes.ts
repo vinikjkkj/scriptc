@@ -5346,6 +5346,9 @@ export type IrLibFn =
    * randomBytesToString (which keeps its one-libCall lowering — the two
    * coexist: the composed form never materializes the Buffer). */
   | "crypto.randomBytes"
+  /** crypto.randomFillSync(buf, offset, size): the CSPRNG fill of a caller-owned Uint8Array/Buffer, answering it
+   * (+1). args[3] says whether size was written; an omitted size fills to the end. */
+  | "crypto.randomFillSync"
   /** crypto.getRandomValues(a) on a STATIC integer typed array (the lowering of `crypto.getRandomValues(a)` in a
    * TypeScript source, and the JavaScript call over a typed array): the runtime fills `a` from the CSPRNG and answers
    * the SAME array (Node identity). Node's checks run in the runtime (TypeMismatchError for non-integer element
@@ -15858,6 +15861,8 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "fs.statSync",
   "crypto.randomBytesToString",
   "crypto.randomBytes",
+  // The offset/size ladder throws Node's ERR_OUT_OF_RANGE.
+  "crypto.randomFillSync",
   // The offset/size ladder throws BEFORE the deferral is scheduled (and
   // releases the thunk on the way out) — Node validates synchronously
   // too, so the RangeError reaches the caller's catch, never the callback.

@@ -178,6 +178,45 @@ ScrBytes *scr_crypto_random_bytes(double n) {
   return scr_bytes_stamp_buffer(b); /* Node: randomBytes answers a Buffer */
 }
 
+/* crypto.randomFillSync(buf[, offset[, size]]): fills the range and answers
+ * the SAME buffer (+1). Node's validators in Node's order (offset, size, then
+ * the sum), as scr_random_fill.c's callback twin has them. */
+ScrBytes *scr_crypto_random_fill_sync(ScrBytes *b, double offset, double size,
+                                      bool has_size) {
+  char recv[48];
+  char msg[176];
+  const char *name = NULL;
+  double bad = 0, maxv = 0;
+  const double maxoff = (double)b->len;
+  if (!(offset >= 0 && offset <= maxoff)) {
+    name = "offset", bad = offset, maxv = maxoff;
+  } else {
+    if (!has_size) size = maxoff - (double)(size_t)offset;
+    if (!(size >= 0 && size <= 2147483647)) name = "size", bad = size, maxv = 2147483647;
+  }
+  if (name != NULL) {
+    size_t rn = scr_num_received(bad, recv);
+    int mlen = snprintf(msg, sizeof msg,
+                        "The value of \"%s\" is out of range. It must be >= 0 && <= %.0f. Received %.*s",
+                        name, maxv, (int)rn, recv);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)mlen, "ERR_OUT_OF_RANGE");
+    return NULL;
+  }
+  if (size + offset > maxoff) {
+    size_t rn = scr_num_received(size + offset, recv);
+    int mlen = snprintf(msg, sizeof msg,
+                        "The value of \"size + offset\" is out of range. It must be <= %.0f. Received %.*s",
+                        maxoff, (int)rn, recv);
+    scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)mlen, "ERR_OUT_OF_RANGE");
+    return NULL;
+  }
+  size_t off = (size_t)offset;
+  size_t len = (size_t)size;
+  if (off + len > b->len) len = b->len - off; /* belt: the sum was checked */
+  if (len > 0) arc4random_buf(b->data + off, len);
+  return scr_bytes_retain(b);
+}
+
 /* ── process.stdout/stderr.write(buf) ──────────────────────────────────── */
 
 bool scr_process_stdout_write_bytes(const ScrBytes *b) {

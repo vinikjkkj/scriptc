@@ -1558,6 +1558,7 @@ declare module "crypto" {
    * declare fewer parameters, JS-style. @types/node makes the buffer type
    * generic over ArrayBufferView; the fallback declares the Uint8Array
    * form, which is the one that lowers. */
+  export function randomFillSync<T extends Uint8Array>(buffer: T, offset?: number, size?: number): T;
   export function randomFill<T extends Uint8Array>(
     buffer: T,
     callback: (err: Error | null, buf: T) => void,
