@@ -239,6 +239,7 @@ struct ScrResponse {
   ScrArr *chunks; /* SCR_ELEM_REF of ScrBytes, owned */
   bool ended;
   bool used;      /* bodyUsed */
+  bool null_body; /* Node's `body === null`: never used up */
   ScrError *err;  /* owned, or NULL — a mid-body failure */
   /* the parked consumer, if .text()/.json()/... ran before the body ended */
   ScrPromise *waiter; /* owned, or NULL */
@@ -277,6 +278,7 @@ static ScrResponse *fs_response_new(void) {
   r->err = NULL;
   r->waiter = NULL;
   r->waiter_kind = 0;
+  r->null_body = false;
   return r;
 }
 
@@ -373,15 +375,21 @@ static void fs_wake_waiter(ScrResponse *r) {
 /* The shared entry behind text()/json()/arrayBuffer()/bytes().
  *
  * Node's rule, and ours: a SECOND read of a body REJECTS with a TypeError
- * "Body is unusable: Body has already been read". */
+ * "Body is unusable: Body has already been read". A null body (HEAD, 204,
+ * 304 ...) is never used up: every read answers the empty payload. */
 static ScrPromise *fs_consume(ScrResponse *r, int kind) {
   ScrPromise *p = scr_promise_new();
-  if (r->used) {
+  if (r->null_body) {
+    if (r->ended || r->err != NULL || r->waiter != NULL) {
+      fs_settle_body(p, r, kind);
+      return p;
+    }
+  } else if (r->used) {
     scr_throw_error_msg(SCR_ERR_TYPE, "Body is unusable: Body has already been read", 44);
     scr_promise_reject_pending(p);
     return p;
   }
-  r->used = true;
+  if (!r->null_body) r->used = true;
   if (r->ended || r->err != NULL) {
     fs_settle_body(p, r, kind);
     return p;
@@ -1266,6 +1274,8 @@ static void fs_head(FsTransfer *t, int status, ScrStr *status_text /*+1, nullabl
   }
   scr_arr_release(raw);
 
+  r->null_body = status == 101 || status == 103 || status == 204 || status == 205 ||
+                 status == 304 || fs_str_is(t->method, "HEAD") || fs_str_is(t->method, "CONNECT");
   t->resp = r; /* the constructor's +1 */
   ScrPromise *p = t->promise;
   t->promise = NULL;
