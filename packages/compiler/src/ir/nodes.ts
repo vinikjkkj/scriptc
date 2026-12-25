@@ -6798,6 +6798,14 @@ export type IrLibFn =
   | "key.signAsync"
   | "key.verifyAsync"
   | "key.genAsync"
+  /** KeyObject.export({ format: "der", type }): the bool selects SPKI. */
+  | "key.exportDer"
+  /** The runtime curve number of a generateKeyPair type held in a variable. */
+  | "key.curveNamed"
+  /** crypto.encapsulate, one half per call: false the shared key (which runs
+   * the encapsulation), true the ciphertext of that same one. */
+  | "key.encap"
+  | "key.decap"
   /** crypto.publicEncrypt, the one shape this runtime lowers: an RSA
    * public key (PEM string or DER/PEM Buffer — the two variants below),
    * PKCS#1 v2.1 OAEP padding, SHA-1 MGF1/label hash, empty label, a Buffer
@@ -15936,6 +15944,10 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "key.jwkX",
   "key.jwkD",
   "key.crv",
+  "key.exportDer",
+  "key.curveNamed",
+  "key.encap",
+  "key.decap",
   "crypto.createHmacKey",
   // The cipher family: every one of these raises one of Node's own
   // refusals — a wrong key/iv length at construction, a member called in
