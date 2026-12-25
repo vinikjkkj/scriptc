@@ -84,7 +84,7 @@ export const DIRECT_RETAINS: readonly string[] = [
   "scr_http_client_retain", "scr_http_req_retain", "scr_http_res_retain", "scr_jsval_retain", "scr_keyobj_retain", "scr_map_retain",
   "scr_net_server_retain", "scr_net_sock_retain", "scr_opaque_retain", "scr_promise_retain", "scr_request_retain", "scr_response_retain",
   "scr_secure_ctx_retain", "scr_sp_retain", "scr_spawn_res_retain", "scr_sqlite_db_retain", "scr_sqlite_stmt_retain", "scr_stats_retain",
-  "scr_stream_retain", "scr_sym_retain", "scr_testctx_retain", "scr_url_retain", "scr_watcher_retain", "scr_weak_retain",
+  "scr_stream_retain", "scr_sym_retain", "scr_testctx_retain", "scr_url_retain", "scr_watcher_retain", "scr_weak_retain", "scr_web_reader_retain",
 ];
 export const DIRECT_RELEASES: readonly string[] = [
   "scr_abort_signal_release", "scr_arr_release", "scr_big_release", "scr_bytes_release", "scr_child_release", "scr_child_stream_release",
@@ -95,7 +95,7 @@ export const DIRECT_RELEASES: readonly string[] = [
   "scr_net_sock_release", "scr_opaque_release", "scr_promise_release", "scr_regex_release", "scr_request_release", "scr_response_release",
   "scr_secure_ctx_release", "scr_sp_release", "scr_spawn_res_release", "scr_sqlite_db_release", "scr_sqlite_stmt_release",
   "scr_stats_release", "scr_str_release", "scr_stream_release", "scr_sym_release", "scr_testctx_release", "scr_union_release",
-  "scr_url_release", "scr_watcher_release", "scr_weak_release",
+  "scr_url_release", "scr_watcher_release", "scr_weak_release", "scr_web_reader_release",
 ];
 
 /** The shared test of scr_bytes_{get,set}_inl: 0 <= i < 2^53, n = (int64)i exact, n < len. Leaves %n in `ok`'s dominated block. */

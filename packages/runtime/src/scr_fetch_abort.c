@@ -36,6 +36,7 @@
 #include <string.h>
 
 #include "scr_runtime.h"
+#include "scr_fetch_internal.h"
 
 /* Node's AbortError, the same shape scr_abort_http.c builds for a torn-down
  * request, with fetch's message. An ERROR rather than a DOMException: this
@@ -93,7 +94,13 @@ static void scr_fetch_abort_off(void *sig, void (*fn)(void *), void *ctx) {
   scr_abort_signal_off_native((ScrAbortSignal *)sig, fn, ctx);
 }
 
+/* `signal.reason` itself, for the body stream's rejections. */
+static ScrDyn *scr_fetch_abort_reason(void *sig) {
+  return scr_abort_signal_reason((ScrAbortSignal *)sig);
+}
+
 void scr_fetch_abort_install(void) {
+  scr_fetch_abort_reason_seam(&scr_fetch_abort_reason);
   scr_fetch_abort_seam(&scr_fetch_abort_retain, &scr_fetch_abort_release,
                        &scr_fetch_abort_attach, &scr_fetch_abort_aborted,
                        &scr_fetch_abort_error, &scr_fetch_abort_on, &scr_fetch_abort_off);

@@ -16,14 +16,14 @@ fetch-static.ts:28:40 - error SC2012: 'AbortSignal.abort' runs in the embedded d
 
   hint: build with --dynamic to run this call in the embedded engine (adds ~620KB to the binary); static builds never include it
 
-fetch-static.ts:33:10 - error SC2020: 'Response.body' is part of the standard library types but has no scriptc lowering yet
+fetch-static.ts:33:10 - error SC2020: 'ReadableStream.tee' is part of the standard library types but has no scriptc lowering yet
 
   32 |   const r = await fetch(url);
-  33 |   return r.body !== null;
-     |          ^~~~~~
+  33 |   return r.body?.tee() !== undefined;
+     |          ^~~~~~~~~~~~~
   34 | }
 
-  hint: this build has no ReadableStream body — read the body with text(), json(), arrayBuffer() or bytes()
+  hint: locked, cancel(reason) and getReader() are the supported body stream members
 
 fetch-static.ts:38:13 - error SC1090: console.log of '(Response) => boolean' values (function values have no inspect lowering (no runtime name exists — Node prints '[Function: name]'; pass the function's declared identifier directly to util.inspect for the baked form)) are not supported yet
 
