@@ -30341,6 +30341,18 @@
     "<repo>/tests/corpus/26022-delete-on-an-island-object-removes-the-property.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26600-crypto-mlkem-der-and-kem.ts": {
+   "order": [
+    "<repo>/tests/corpus/26600-crypto-mlkem-der-and-kem.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26601-crypto-namespace-cast-alias.ts": {
+   "order": [
+    "<repo>/tests/corpus/26601-crypto-namespace-cast-alias.ts"
+   ],
+   "diags": []
   }
  }
 }
