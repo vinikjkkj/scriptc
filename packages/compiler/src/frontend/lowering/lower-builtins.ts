@@ -294,6 +294,19 @@ import { lowerProvenRuntimeRequire } from "./lower-require-dead.js";
     return { spec: ts.isStringLiteralLike(a) ? a.text : null, baseFile };
   }
 
+/** The builtin module a `const api = ns as unknown as SomeShape` binding
+   * names, or null. The cast changes only the static view of the SAME module
+   * object, so member uses resolve through the namespace tables like any
+   * other namespace binding and the declaration is alias plumbing. */
+  export function builtinNamespaceCastAliasOf(L: Lowerer, nameNode: ts.Node, init: ts.Expression | undefined): string | null {
+    if (!ts.isIdentifier(nameNode) || init === undefined) return null;
+    const decl = nameNode.parent;
+    if (!ts.isVariableDeclaration(decl) || (decl.parent.flags & ts.NodeFlags.Const) === 0) return null;
+    const inner = stripTypeCasts(init);
+    if (inner === init || !ts.isIdentifier(inner)) return null;
+    return L.builtinNamespaceModuleOf(inner);
+  }
+
 /** True for `const fs = require("node:fs")` through a createRequire
    * binding — a builtin namespace import in const clothing: alias
    * plumbing with no storage (uses resolve through
@@ -3394,7 +3407,10 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     const e = isPromisifyCall(L, init);
     if (!e) return false;
     const argNode = e.arguments.length === 1 ? e.arguments[0]! : null;
-    const target = argNode && ts.isIdentifier(argNode) ? L.builtinImportOf(argNode) : null;
+    const target = argNode === null ? null
+      : ts.isIdentifier(argNode) ? L.builtinImportOf(argNode)
+      : ts.isPropertyAccessExpression(argNode) ? L.builtinMemberOf(argNode)
+      : null;
     const symbol = L.checker.getSymbolAtLocation(nameNode);
     if (target && target.module === "child_process" && target.member === "execFile") {
       if (symbol) L.promisifiedExecFile.add(symbol);

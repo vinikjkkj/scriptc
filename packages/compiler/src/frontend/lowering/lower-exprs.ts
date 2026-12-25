@@ -1634,7 +1634,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         const bi = mod !== null ? { module: mod, member: expr.expression.name.text } : L.builtinMemberOf(expr.expression);
         // builtinModuleFnOf answers undefined (not null) for a member with no row: `!== null` read that
         // as a function (MEASURED: `typeof require("buffer").kMaxLength` printed "function").
-        if (bi !== null && builtinModuleFnOf(L, bi.module, bi.member) !== undefined) {
+        if (bi !== null && isBuiltinFnMember(L, bi)) {
           return { kind: "strLit", value: "function", type: STRING, loc };
         }
       }
@@ -9057,6 +9057,15 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
    * JS-exact (`ToBoolean(a && b)` ≡ `ToBoolean(a) && ToBoolean(b)`), still
    * short-circuiting, and mixed operand kinds that have no VALUE
    * representation (`u && flag` — a union and a bool) test fine here. */
+  /** A builtin module member that is a function in Node and in the binary: one
+   * with a lowering row, or a KEM call that lowers by its own arm
+   * (`typeof api.encapsulate === 'function'`, zapo-js's runtime probe). Only
+   * the existence question is answered here. */
+  function isBuiltinFnMember(L: Lowerer, bi: { module: string; member: string }): boolean {
+    if (bi.module === "crypto" && (bi.member === "encapsulate" || bi.member === "decapsulate")) return true;
+    return builtinModuleFnOf(L, bi.module, bi.member) !== undefined;
+  }
+
   export function lowerCondition(L: Lowerer, expr: ts.Expression): IrExpr {
     let e: ts.Expression = expr;
     while (ts.isParenthesizedExpression(e)) e = e.expression;
@@ -9072,7 +9081,7 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     // in pg's connection.js): the member is a function the binary has.
     if (ts.isPropertyAccessExpression(e) && !e.questionDotToken) {
       const bi = L.builtinMemberOf(e);
-      if (bi !== null && builtinModuleFnOf(L, bi.module, bi.member) !== undefined) {
+      if (bi !== null && isBuiltinFnMember(L, bi)) {
         return { kind: "boolLit", value: true, type: BOOL, loc: locOf(e) };
       }
     }
@@ -19043,6 +19052,13 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
       }
       case ts.SyntaxKind.ExclamationToken: {
         // `!x` is ToBoolean-then-negate: f64/string operands go through toBool.
+        // `!api.encapsulate`: the existence test of a builtin function member.
+        {
+          let e: ts.Expression = expr.operand;
+          while (ts.isParenthesizedExpression(e)) e = e.expression;
+          const bi = ts.isPropertyAccessExpression(e) && !e.questionDotToken ? L.builtinMemberOf(e) : null;
+          if (bi !== null && isBuiltinFnMember(L, bi)) return { kind: "boolLit", value: false, type: BOOL, loc };
+        }
         const operand = L.ensureBool(L.lowerExpr(expr.operand), expr.operand);
         return { kind: "unary", op: "!", operand, type: BOOL, loc };
       }
@@ -20584,6 +20600,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
       op === ts.SyntaxKind.ExclamationEqualsEqualsToken
     ) {
       const test =
+        lowerBuiltinFnTypeofTest(L, expr, loc) ??
         lowerErrorCodeTypeofTest(L, expr, loc) ??
         L.lowerCaughtTypeofTest(expr, loc) ??
         lowerDynTypeofTest(L, expr, loc) ??
@@ -21850,6 +21867,20 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
    * as-cast changes the expression's TYPE, never the value — peeled like
    * lowerProcessStreamProperty's receiver match. Null for every other
    * shape, so the sibling typeof lowerings keep trying. */
+  /** `typeof api.encapsulate === "function"` over a builtin module function
+   * member: statically decided (the declared type may be optional, which the
+   * union and dyn tests below would read as a value). */
+  function lowerBuiltinFnTypeofTest(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr | null {
+    const [t, lit] = ts.isTypeOfExpression(expr.left) ? [expr.left, expr.right] : [expr.right, expr.left];
+    if (!ts.isTypeOfExpression(t) || !ts.isStringLiteralLike(lit)) return null;
+    let e: ts.Expression = t.expression;
+    while (ts.isParenthesizedExpression(e)) e = e.expression;
+    const bi = ts.isPropertyAccessExpression(e) && !e.questionDotToken ? L.builtinMemberOf(e) : null;
+    if (bi === null || !isBuiltinFnMember(L, bi)) return null;
+    const negated = expr.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken;
+    return { kind: "boolLit", value: (lit.text === "function") !== negated, type: BOOL, loc };
+  }
+
   function lowerErrorCodeTypeofTest(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr | null {
     const negated = expr.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken;
     for (const [a, b] of [
