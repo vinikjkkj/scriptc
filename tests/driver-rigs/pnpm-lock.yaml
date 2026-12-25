@@ -4,6 +4,10 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+overrides:
+  sql-escaper: 1.9.0
+  undici-types: 8.9.0
+
 importers:
 
   .:
@@ -20,6 +24,9 @@ importers:
       '@zapo-js/store-redis':
         specifier: 1.5.0
         version: 1.5.0(ioredis@6.0.0)(zapo-js@1.14.0)
+      '@zapo-js/store-sqlite':
+        specifier: 1.5.0
+        version: 1.5.0(zapo-js@1.14.0)
       ioredis:
         specifier: 6.0.0
         version: 6.0.0
@@ -213,6 +220,16 @@ packages:
     peerDependencies:
       ioredis: '>=5.0.0'
       zapo-js: ^1.13.0
+
+  '@zapo-js/store-sqlite@1.5.0':
+    resolution: {integrity: sha512-Bvlu0P9jKHAhzvkvIvcPREkCPy/b3ax/MYxcZdb5Fhz7F+PVakuD0CD3ZbL4L6BLT21Hh1GLTQPqSUdYzJqj4A==}
+    engines: {node: '>=20.9.0'}
+    peerDependencies:
+      better-sqlite3: '>=11.0.0'
+      zapo-js: ^1.13.0
+    peerDependenciesMeta:
+      better-sqlite3:
+        optional: true
 
   aws-ssl-profiles@1.1.2:
     resolution: {integrity: sha512-NZKeq9AfyQvEeNlN0zSYAaWrmBffJh3IELMZfRpJVWgrpEbtEpnjvzqBPf+mxoI287JohRDoa+/nsfqqiZmF6g==}
@@ -523,6 +540,10 @@ snapshots:
   '@zapo-js/store-redis@1.5.0(ioredis@6.0.0)(zapo-js@1.14.0)':
     dependencies:
       ioredis: 6.0.0
+      zapo-js: 1.14.0
+
+  '@zapo-js/store-sqlite@1.5.0(zapo-js@1.14.0)':
+    dependencies:
       zapo-js: 1.14.0
 
   aws-ssl-profiles@1.1.2: {}

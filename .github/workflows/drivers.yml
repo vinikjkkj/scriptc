@@ -52,6 +52,7 @@ jobs:
             case "$d" in
               mysql2|pg|ioredis|mongodb|zapo-core|zapo-core-llvm) out+=("\"$d\"") ;;
               mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|zapo-startup|zapo-startup-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              sqlite-store|sqlite-store-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
           done
