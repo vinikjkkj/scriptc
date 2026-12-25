@@ -212,12 +212,14 @@ static ScrDyn *fd_on_complete(ScrClosure *clo, ScrDyn *const *args, size_t argc)
  * dialled failure; the rejection still happens and still carries the
  * code. */
 static ScrDyn *fd_on_error(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
-  (void)args;
-  (void)argc;
   FdHop *h = fd_of(clo);
   if (h == NULL || h->settled) return scr_dyn_undefined();
   h->settled = true;
-  scr_fetch_xfer_fail(h->t, "UND_ERR_DISPATCH");
+  if (argc > 0) {
+    scr_fetch_xfer_fail_cause(h->t, args[0]);
+  } else {
+    scr_fetch_xfer_fail(h->t, "UND_ERR_DISPATCH");
+  }
   return scr_dyn_undefined();
 }
 
@@ -326,7 +328,7 @@ static ScrDyn *fd_opts(const ScrStr *origin, const ScrStr *path, const ScrStr *m
 /* ── the delegation ─────────────────────────────────────────────────── */
 
 static void fd_hop(ScrFetchXfer *t, ScrStr *origin, ScrStr *path, ScrStr *method,
-                   ScrArr *header_pairs, ScrClosure *dispatch, int call_kind, int ret_kind) {
+                   ScrArr *header_pairs, ScrClosure *dispatch, int call_kind, int ret_kind, ScrDyn *dyn) {
   FdHop *h = calloc(1, sizeof *h);
   if (h == NULL) {
     scr_fetch_xfer_fail(t, "UND_ERR_DISPATCH");
@@ -347,6 +349,15 @@ static void fd_hop(ScrFetchXfer *t, ScrStr *origin, ScrStr *path, ScrStr *method
    * COMPILER proved (fetchDispatcherPlan) — a closure called through the
    * wrong signature is undefined behaviour, not a diagnosable failure, so
    * this unit never guesses it. */
+  if (dyn != NULL) {
+    /* `dispatcher.dispatch(opts, handler)` on the value itself: it is the receiver, and a member that is not callable throws
+     * undici's own "agent.dispatch is not a function", which becomes the cause below. The arguments are borrowed. */
+    ScrDyn *argv[2] = {opts, handler};
+    ScrDyn *r = scr_dyn_invoke(dyn, "dispatch", argv, 2, "agent.dispatch");
+    scr_dyn_release(r);
+    scr_dyn_release(opts);
+    scr_dyn_release(handler);
+  } else {
   ScrClosure *fn = scr_closure_retain(dispatch);
   if (call_kind == SCR_FD_CALL_REST) {
     ScrDyn *argv = scr_dyn_new_arr();
@@ -371,6 +382,7 @@ static void fd_hop(ScrFetchXfer *t, ScrStr *origin, ScrStr *path, ScrStr *method
     }
   }
   scr_closure_release(fn);
+  }
 
   /* THE SYNCHRONOUS ABANDON, and this arm exists because measuring found
    * that it did not.
@@ -412,7 +424,9 @@ static void fd_hop(ScrFetchXfer *t, ScrStr *origin, ScrStr *path, ScrStr *method
     /* A throw AFTER the handler already answered does not un-answer it. */
     if (!h->settled) {
       h->settled = true;
-      scr_fetch_xfer_fail(h->t, "UND_ERR_DISPATCH");
+      ScrDyn *cause = scr_caught_to_dyn(c);
+      scr_fetch_xfer_fail_cause(h->t, cause);
+      scr_dyn_release(cause);
     }
     scr_caught_release(c);
   }

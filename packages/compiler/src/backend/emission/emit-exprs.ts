@@ -5235,6 +5235,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           }
           case "fetch.initRedirect":
             return finish(`scr_fetch_init_with_redirect(${arg(0)}, ${arg(1)})`);
+          case "fetch.initDynDispatch":
+            return finish(`scr_fetch_init_with_dyn_dispatch(${arg(0)}, ${arg(1)})`);
           case "fetch.initDispatch": {
             // The dispatcher's own `dispatch` member, read off the record
             // through the ordinary recordGet the lowering built -- the C
