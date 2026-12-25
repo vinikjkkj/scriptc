@@ -826,6 +826,17 @@ static void fs_error_c(FsTransfer *t, const char *code, ScrError *cause) {
       ScrStr *m = scr_str_new("terminated", 10);
       t->resp->err = scr_error_new(SCR_ERR_TYPE, m);
       scr_str_release(m);
+      /* undici's cause for a connection lost inside the body */
+      ScrStr *cm = scr_str_new("other side closed", 17);
+      ScrError *sock = scr_error_new(SCR_ERR_ERROR, cm);
+      scr_str_release(cm);
+      scr_str_release(sock->name);
+      sock->name = scr_str_new("SocketError", 11);
+      scr_error_set_code(sock, "UND_ERR_SOCKET");
+      ScrDyn *cd = scr_dyn_from_error(sock);
+      scr_error_set_cause(t->resp->err, cd);
+      scr_dyn_release(cd);
+      scr_error_release(sock);
     }
     fs_wake_waiter(t->resp);
   }
