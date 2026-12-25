@@ -18,7 +18,7 @@ import type {
   IrUnionDef,
   SrcLoc,
 } from "./nodes.js";
-import { settleOrValuePromiseTag, arrayOf, BOOL, bytesValueType, canBoxClassIntoDyn, BYTES_U8, bytesOf, internalSlotFields, ownMaskBit, canDynCheckTo, canConvertToDyn, canExitIslandToType, canMarshalIntoIsland, canMarshalTypedFuncIntoIsland, CHILD_T, CHILDSTREAM_T, DGRAMSOCK_T, DV_BIG_SET_METHODS, DYN, DYN_HANDLE_KINDS, DATE_T, F64, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, FILEHANDLE_T, FSWATCHER_T, HTTP2SESSION_T, HTTP2STREAM_T, HTTPCLIENTREQ_T, HTTPREQ_T, HTTPRES_T, HEADERS_T, REQUESTINIT_T, RESPONSE_T, islandPromisePayloadTag, isJsonSafeType, isRefCounted, isDynErrorClass, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedWeakKey, isSupportedWeakValue, isSupportedSetElem, iterableSourceArms, isUnitType, jsOpResultKind, JSVAL, NETSERVER_T, NETSOCKET_T, PROCSTREAM_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, SECURECTX_T, SPAWNRES_T, RTCPEERCONNECTION_T, RTCDATACHANNEL_T, SQLITEDB_T, SQLITESTMT_T, STATS_T, streamDuplexWidensToWritable, STRING, SYMBOL_T, TESTCTX_T, typeEquals, typeKey, URL_T, VOID, wsGlobalPlan } from "./nodes.js";
+import { settleOrValuePromiseTag, arrayOf, BOOL, bytesValueType, canBoxClassIntoDyn, BYTES_U8, bytesOf, internalSlotFields, ownMaskBit, canDynCheckTo, canConvertToDyn, canExitIslandToType, canMarshalIntoIsland, canMarshalTypedFuncIntoIsland, CHILD_T, CHILDSTREAM_T, DGRAMSOCK_T, DV_BIG_SET_METHODS, DYN, DYN_HANDLE_KINDS, DATE_T, F64, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, FILEHANDLE_T, FSWATCHER_T, HTTP2SESSION_T, HTTP2STREAM_T, HTTPCLIENTREQ_T, HTTPREQ_T, HTTPRES_T, HEADERS_T, REQUESTINIT_T, RESPONSE_T, WEBREADER_T, WEBSTREAM_T, islandPromisePayloadTag, isJsonSafeType, isRefCounted, isDynErrorClass, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedWeakKey, isSupportedWeakValue, isSupportedSetElem, iterableSourceArms, isUnitType, jsOpResultKind, JSVAL, NETSERVER_T, NETSOCKET_T, PROCSTREAM_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, SECURECTX_T, SPAWNRES_T, RTCPEERCONNECTION_T, RTCDATACHANNEL_T, SQLITEDB_T, SQLITESTMT_T, STATS_T, streamDuplexWidensToWritable, STRING, SYMBOL_T, TESTCTX_T, typeEquals, typeKey, URL_T, VOID, wsGlobalPlan } from "./nodes.js";
 
 /** Per-method signature for strIntrinsic: `argTypes` lists every argument
  * position (optional ones included); `minArgs` is how many may be omitted
@@ -617,6 +617,15 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "resp.redirected": { argTypes: [RESPONSE_T], result: BOOL },
   "resp.bodyUsed": { argTypes: [RESPONSE_T], result: BOOL },
   "resp.headers": { argTypes: [RESPONSE_T], result: HEADERS_T },
+  // `ReadableStream | null`: the headers.get sentinel, checked in the emitters.
+  "resp.body": { argTypes: [RESPONSE_T], result: VOID },
+  "webstream.locked": { argTypes: [WEBSTREAM_T], result: BOOL },
+  "webstream.cancel": { argTypes: [WEBSTREAM_T], result: { kind: "promise", inner: VOID } },
+  "webstream.getReader": { argTypes: [WEBSTREAM_T], result: WEBREADER_T },
+  "webreader.read": { argTypes: [WEBREADER_T], result: { kind: "promise", inner: BYTES_U8 } },
+  "webreader.releaseLock": { argTypes: [WEBREADER_T], result: VOID },
+  "webreader.cancel": { argTypes: [WEBREADER_T], result: { kind: "promise", inner: VOID } },
+  "webreader.closed": { argTypes: [WEBREADER_T], result: { kind: "promise", inner: VOID } },
   "resp.text": { argTypes: [RESPONSE_T], result: { kind: "promise", inner: STRING } },
   "resp.json": { argTypes: [RESPONSE_T], result: { kind: "promise", inner: DYN } },
   "resp.arrayBuffer": { argTypes: [RESPONSE_T], result: { kind: "promise", inner: BYTES_U8 } },
@@ -2537,6 +2546,8 @@ function validateFunction(
             e.left.type.kind === "bytes" ||
             e.left.type.kind === "promise" ||
             // The abort pair and Event: one handle per signal/controller/event.
+            e.left.type.kind === "webStream" ||
+            e.left.type.kind === "webReader" ||
             e.left.type.kind === "abortSignal" ||
             e.left.type.kind === "abortController" ||
             e.left.type.kind === "event" ||
@@ -5600,6 +5611,13 @@ function validateFunction(
             def.arms.some((a) => a.kind === "nullT");
           if (!ok) {
             err(`libCall spawnRes.signal must return the 'string | null' union`, e.loc);
+          }
+          break;
+        }
+        if (e.fn === "resp.body") {
+          const bdef = e.type.kind === "union" ? unions.get(e.type.unionId) : undefined;
+          if (!bdef || bdef.arms.length !== 2 || !bdef.arms.some((a) => a.kind === "webStream") || !bdef.arms.some((a) => a.kind === "nullT")) {
+            err(`libCall resp.body must be \`ReadableStream | null\``, e.loc);
           }
           break;
         }

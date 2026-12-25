@@ -38,6 +38,10 @@
  *   response.ok / .status / .statusText / .url / .redirected / .bodyUsed
  *   response.headers                 the Headers view
  *   response.text() / .json() / .arrayBuffer() / .bytes()
+ *   response.body                    `ReadableStream<Uint8Array> | null`:
+ *                                    locked, cancel(), getReader(), and the
+ *                                    reader's read(), releaseLock(), cancel()
+ *                                    and closed (scr_fetch_body.c)
  *   headers.get(name) / .has(name)
  *
  * WHAT IS NOT, and why each is a refusal rather than an invention:
@@ -60,9 +64,8 @@
  *     driving undici's handler protocol, and dropping the key would be a
  *     proxy silently ignored. This is the one refusal zapo still carries in
  *     wa-version-fetcher.ts.
- *   - `response.body`. It is a ReadableStream in Node, this slice has no
- *     stream body, and answering `null` (the shape a bodyless response
- *     really has) for a response that HAS one would be a wrong value.
+ *   - the stream's tee / pipeTo / pipeThrough / values / async iteration
+ *     and a BYOB reader: each is its own machinery, refused by name.
  *   - `new Response(...)` / `new Headers(...)` / `new Request(...)`.
  *     Nothing in reach constructs one, and a constructor that silently
  *     dropped its init would be worse than the fence. `Request` is a TYPE
@@ -74,7 +77,7 @@
  *     protocol.
  */
 import * as ts from "../ts7/adapter.js";
-import type { Lowerer } from "./lowerer.js";
+import { newFnCtx, type Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
 import {
   arrayOf,
@@ -91,12 +94,19 @@ import {
   RESPONSE_T,
   SrcLoc,
   STRING,
+  typeKey,
+  UNDEFINED_T,
+  VOID,
+  WEBREADER_T,
+  WEBSTREAM_T,
 } from "../../ir/nodes.js";
 import { dispatcherCallPlan } from "../../ir/nodes.js";
 import { fenceOrDropOptionKey } from "./surfaces.js";
 
+const STREAM_HINT = "locked, cancel(reason) and getReader() are the supported body stream members";
+const READER_HINT = "read(), releaseLock(), cancel(reason) and closed are the supported reader members";
 const RESPONSE_HINT =
-  "ok, status, statusText, url, redirected, bodyUsed, headers, and " +
+  "ok, status, statusText, url, redirected, bodyUsed, headers, body, and " +
   "text()/json()/arrayBuffer()/bytes() are the supported Response members";
 const HEADERS_HINT = "get(name) and has(name) are the supported Headers members";
 
@@ -716,10 +726,26 @@ export function lowerStaticFetchCall(L: Lowerer, call: ts.CallExpression): IrExp
 export function lowerFetchProperty(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
   const kind = L.mapTypeOf(L.typeOf(expr.expression))?.kind;
   if (kind === "requestInit") requestInitMemberFence(L, expr, expr.name.text);
-  if (kind !== "response" && kind !== "headers") return null;
+  if (kind !== "response" && kind !== "headers" && kind !== "webStream" && kind !== "webReader") return null;
   if (!L.isStdlibMember(expr)) return null;
   const name = expr.name.text;
   const loc = locOf(expr);
+  if (kind === "webStream") {
+    if (name === "locked") return { kind: "libCall", fn: "webstream.locked", args: [L.lowerExpr(expr.expression)], type: BOOL, loc };
+    if (name === "cancel" || name === "getReader") {
+      L.unsupported("SC1090", expr, `ReadableStream.${name} as a value (call it directly)`);
+    }
+    L.noLowering(`ReadableStream.${name}`, expr, STREAM_HINT, L.checker.getSymbolAtLocation(expr.name));
+  }
+  if (kind === "webReader") {
+    if (name === "closed") {
+      return { kind: "libCall", fn: "webreader.closed", args: [L.lowerExpr(expr.expression)], type: { kind: "promise", inner: VOID }, loc };
+    }
+    if (name === "read" || name === "releaseLock" || name === "cancel") {
+      L.unsupported("SC1090", expr, `ReadableStreamDefaultReader.${name} as a value (call it directly)`);
+    }
+    L.noLowering(`ReadableStreamDefaultReader.${name}`, expr, READER_HINT, L.checker.getSymbolAtLocation(expr.name));
+  }
   if (kind === "headers") {
     if (name === "get" || name === "has") {
       L.unsupported("SC1090", expr, `Headers.${name} as a value (call it directly)`);
@@ -742,14 +768,10 @@ export function lowerFetchProperty(L: Lowerer, expr: ts.PropertyAccessExpression
       return { kind: "libCall", fn: "resp.bodyUsed", args: [receiver()], type: BOOL, loc };
     case "headers":
       return { kind: "libCall", fn: "resp.headers", args: [receiver()], type: HEADERS_T, loc };
-    case "body":
-      // Node answers a ReadableStream (or null for a bodyless response).
-      // This slice has neither, and `null` for a response that HAS a body
-      // is the wrong VALUE rather than a missing feature.
-      L.noLowering("Response.body", expr,
-        "this build has no ReadableStream body — read the body with " +
-        "text(), json(), arrayBuffer() or bytes()");
-      break;
+    case "body": {
+      const type: IrType = { kind: "union", unionId: L.unions.intern([WEBSTREAM_T, NULL_T]) };
+      return { kind: "libCall", fn: "resp.body", args: [receiver()], type, loc };
+    }
     case "text":
     case "json":
     case "arrayBuffer":
@@ -773,10 +795,37 @@ export function lowerFetchMethodCall(
 ): IrExpr | null {
   if (L.chainBlocked(call, access)) return null;
   const kind = L.mapTypeOf(L.typeOf(access.expression))?.kind;
-  if (kind !== "response" && kind !== "headers") return null;
+  if (kind !== "response" && kind !== "headers" && kind !== "webStream" && kind !== "webReader") return null;
   if (!L.isStdlibMember(access)) return null;
   const name = access.name.text;
   const loc = locOf(call);
+  if (kind === "webStream") {
+    if (name === "getReader") {
+      if (call.arguments.length !== 0) {
+        L.noLowering("ReadableStream.getReader with options", call, "only the default reader exists here (no BYOB mode)");
+      }
+      return { kind: "libCall", fn: "webstream.getReader", args: [L.lowerExpr(access.expression)], type: WEBREADER_T, loc };
+    }
+    if (name === "cancel") return cancelCall(L, call, access, "webstream.cancel", loc);
+    L.noLowering(`ReadableStream.${name}`, call, STREAM_HINT, L.checker.getSymbolAtLocation(access.name));
+  }
+  if (kind === "webReader") {
+    if (name === "cancel") return cancelCall(L, call, access, "webreader.cancel", loc);
+    if (name === "read" || name === "releaseLock") {
+      if (call.arguments.length !== 0) {
+        L.noLowering(`ReadableStreamDefaultReader.${name} with ${call.arguments.length} arguments`, call, `${name}() takes none`);
+      }
+      if (name === "releaseLock") {
+        return { kind: "libCall", fn: "webreader.releaseLock", args: [L.lowerExpr(access.expression)], type: VOID, loc };
+      }
+      const answerT = L.mapTypeOf(L.typeOf(call));
+      if (answerT === null || answerT.kind !== "promise" || answerT.inner.kind !== "record") {
+        L.badType(call, L.typeOf(call));
+      }
+      return readCall(L, L.lowerExpr(access.expression), answerT.inner, loc);
+    }
+    L.noLowering(`ReadableStreamDefaultReader.${name}`, call, READER_HINT, L.checker.getSymbolAtLocation(access.name));
+  }
   if (kind === "headers") {
     if (name === "get" || name === "has") {
       if (call.arguments.length !== 1) {
@@ -818,3 +867,99 @@ export function lowerFetchMethodCall(
   }
   L.noLowering(`Response.${name}`, call, RESPONSE_HINT, L.checker.getSymbolAtLocation(access.name));
 }
+
+/** `cancel(reason?)` of the body stream or its reader. The server cannot
+ * observe the reason, so it is evaluated, after the receiver, and dropped. */
+function cancelCall(
+  L: Lowerer,
+  call: ts.CallExpression,
+  access: ts.PropertyAccessExpression,
+  fn: "webstream.cancel" | "webreader.cancel",
+  loc: SrcLoc,
+): IrExpr {
+  if (call.arguments.length > 1) {
+    L.noLowering(`cancel with ${call.arguments.length} arguments`, call, "cancel(reason) is the shape");
+  }
+  let receiver = L.lowerExpr(access.expression);
+  const type: IrType = { kind: "promise", inner: VOID };
+  if (call.arguments.length === 0) return { kind: "libCall", fn, args: [receiver], type, loc };
+  const held = L.declareHiddenLocal("%cancelled", receiver.type);
+  const reason = L.lowerExpr(call.arguments[0]!);
+  const stmts: IrStmt[] = [
+    { kind: "varDecl", localId: held.id, init: receiver, loc },
+    { kind: "exprStmt", expr: reason, loc },
+  ];
+  receiver = { kind: "varRef", localId: held.id, type: receiver.type, loc };
+  return { kind: "seqExpr", stmts, result: { kind: "libCall", fn, args: [receiver], type, loc }, type, loc };
+}
+
+/** `reader.read()`. The runtime answers a promise of bytes in which the empty
+ * array means done (the transport delivers no empty chunk); the `{ value,
+ * done }` record is built by a helper that runs INSIDE that promise's settle
+ * (promise.claim), so it adds no microtask turn. One helper per record shape. */
+function readCall(L: Lowerer, reader: IrExpr, recT: IrType & { kind: "record" }, loc: SrcLoc): IrExpr {
+  const bytesT: IrType = { kind: "promise", inner: BYTES_U8 };
+  const resultT: IrType = { kind: "promise", inner: recT };
+  const funcType: IrType & { kind: "func" } = { kind: "func", params: [bytesT], ret: resultT };
+  const key = `webread:${typeKey(recT)}`;
+  let name = L.retagHelpers.get(key);
+  if (!name) {
+    name = `%webread.${L.retagHelpers.size}`;
+    L.retagHelpers.set(key, name);
+    const fnCtx = newFnCtx(true, null, funcType, recT);
+    fnCtx.isAsync = true;
+    L.fnStack.push(fnCtx);
+    try {
+      const p = L.declareHiddenLocal("p", bytesT);
+      const v = L.declareHiddenLocal("v", BYTES_U8);
+      const valueRef = (): IrExpr => ({ kind: "varRef", localId: v.id, type: BYTES_U8, loc });
+      const fields = L.shapes.get(recT.shapeId)!.fields;
+      const valueT = fields.find((f) => f.name === "value")!.type;
+      const answer = (done: boolean): IrStmt => {
+        const value = L.coerceToExpected(
+          done ? { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc } : valueRef(), valueT);
+        const record: IrExpr = {
+          kind: "recordLit",
+          fields: [{ name: "value", value }, { name: "done", value: { kind: "boolLit", value: done, type: BOOL, loc } }],
+          type: recT,
+          loc,
+        };
+        return { kind: "return", value: record, loc };
+      };
+      const empty: IrExpr = {
+        kind: "bin", op: "===",
+        left: { kind: "bytesIntrinsic", method: "byteLength", receiver: valueRef(), args: [], type: F64, loc },
+        right: { kind: "numLit", value: 0, type: F64, loc },
+        type: BOOL, loc,
+      };
+      L.liftedFns.push({
+        name,
+        params: [{ localId: p.id, name: p.name, type: bytesT }],
+        returnType: recT,
+        async: true,
+        locals: L.ctx.locals,
+        body: [
+          { kind: "varDecl", localId: v.id, init: { kind: "libCall", fn: "promise.payloadRef", args: [{ kind: "varRef", localId: p.id, type: bytesT, loc }], type: BYTES_U8, loc }, loc },
+          { kind: "if", cond: empty, then: [answer(true)], else_: null, loc },
+          answer(false),
+        ],
+        loc,
+      });
+    } finally {
+      L.fnStack.pop();
+    }
+  }
+  const adaptId = L.promiseAdaptIds++;
+  return {
+    kind: "libCall",
+    fn: "promise.claim",
+    args: [
+      { kind: "libCall", fn: "webreader.read", args: [reader], type: bytesT, loc },
+      { kind: "numLit", value: adaptId, type: F64, loc },
+      { kind: "closure", fnName: name, captures: [], type: funcType, loc },
+    ],
+    type: resultT,
+    loc,
+  };
+}
+
