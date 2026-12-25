@@ -17,7 +17,7 @@ import { fillWithKeyList } from "./key-list-fill.js";
 import { lowerGenMethodCall } from "./lower-generators.js";
 import { lowerStreamAsyncIteratorCall } from "./lower-stream.js";
 import { protoDataCallee } from "./lower-protodata.js";
-import { lowerAbortMethodCall } from "./lower-abort.js";
+import { lowerAbortMethodCall, lowerAbortSignalStatic } from "./lower-abort.js";
 import { lowerEventMethodCall } from "./lower-event.js";
 import { lowerFetchMethodCall } from "./lower-fetch.js";
 import { RUNTIME_ERROR_CLASSES, strandTrap, ABORTSIGNAL_T, EVENT_T, BIGINT, BOOL, BYTES_U8, CAUGHT, DYN, F64, canAdaptDynFuncTo, IrExpr, IrFunction, IrLibFn, IrLocal, IrParam, IrStmt, IrType, JSVAL, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxClassIntoDyn, canBoxFuncIntoDyn, canConvertToDyn, canDynCheckTo, dynCopyIsObservable, dynCopyHasLiveView, canMarshalTypedFuncIntoIsland, funcOf, iterableSourceArms, isUnitType, RUNTIME_EMITTER_CLASS, shapeHasAccessorSlots, typeEquals } from "../../ir/nodes.js";
@@ -6779,6 +6779,7 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
         // controller.abort(reason?) and the signal's two listener
         // methods. Position among the handle paths is arbitrary — the
         // receiver kind discriminates.
+        lowerAbortSignalStatic(L, expr, expr.expression) ??
         lowerAbortMethodCall(L, expr, expr.expression) ??
         // ev.preventDefault() / stopImmediatePropagation() / composedPath() / initEvent().
         lowerEventMethodCall(L, expr, expr.expression) ??

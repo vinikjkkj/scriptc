@@ -5145,6 +5145,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_crypto_x509_valid_to(${arg(0)})`);
           case "crypto.x509ValidToStr":
             return finish(`scr_crypto_x509_valid_to_str(${arg(0)})`);
+          case "abort.timeout":
+            return finish(`scr_abort_signal_timeout(${arg(0)})`);
+          case "abort.any":
+            return finish(`scr_abort_signal_any(${arg(0)})`);
           case "abort.newController":
             return finish(`scr_abort_controller_new()`);
           case "abort.signal":

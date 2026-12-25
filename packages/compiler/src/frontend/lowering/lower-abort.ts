@@ -25,7 +25,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
-import { ABORTCONTROLLER_T, ABORTSIGNAL_T, BOOL, DYN, IrExpr, SrcLoc, VOID } from "../../ir/nodes.js";
+import { arrayOf, ABORTCONTROLLER_T, ABORTSIGNAL_T, BOOL, DYN, F64, IrExpr, SrcLoc, VOID } from "../../ir/nodes.js";
 
 const SIGNAL_HINT =
   "aborted, reason, throwIfAborted(), addEventListener('abort', fn, { once }) and " +
@@ -207,6 +207,20 @@ export function abortHandleRead(receiver: IrExpr, name: string, loc: SrcLoc): Ir
   }
   if (name === "aborted") return { kind: "libCall", fn: "abort.aborted", args: [receiver], type: BOOL, loc };
   return name === "reason" ? { kind: "libCall", fn: "abort.reason", args: [receiver], type: DYN, loc } : null;
+}
+
+/** The static `AbortSignal.timeout(ms)` / `AbortSignal.any(signals)`. Null for anything else, and under --dynamic (the engine mints those). */
+export function lowerAbortSignalStatic(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression): IrExpr | null {
+  if (L.dynamic || call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0]!)) return null;
+  const member = L.stdlibGlobalMember(access, "AbortSignal");
+  if (member !== "timeout" && member !== "any") return null;
+  const loc = locOf(call);
+  if (member === "timeout") {
+    return { kind: "libCall", fn: "abort.timeout", args: [L.lowerExprExpecting(call.arguments[0]!, F64)], type: ABORTSIGNAL_T, loc };
+  }
+  const signals = L.lowerExprExpecting(call.arguments[0]!, arrayOf(ABORTSIGNAL_T));
+  if (signals.type.kind !== "array" || signals.type.elem.kind !== "abortSignal") return null;
+  return { kind: "libCall", fn: "abort.any", args: [signals], type: ABORTSIGNAL_T, loc };
 }
 
 /** Method calls on abortSignal / abortController receivers. */

@@ -12152,6 +12152,9 @@ void scr_abort_signal_off_native(ScrAbortSignal *s, ScrAbortNativeFn fn, void *c
  * so it can leave an exception pending. */
 void scr_abort_signal_abort(ScrAbortSignal *s, ScrDyn *reason);
 ScrAbortController *scr_abort_controller_new(void);
+/* AbortSignal.timeout(ms): +1; may throw ERR_OUT_OF_RANGE. AbortSignal.any(signals): +1; `signals` borrowed. */
+ScrAbortSignal *scr_abort_signal_timeout(double ms);
+ScrAbortSignal *scr_abort_signal_any(ScrArr *signals);
 ScrAbortController *scr_abort_controller_retain(ScrAbortController *c);
 void scr_abort_controller_release(ScrAbortController *c);
 void *scr_abort_controller_retain_v(void *p);
