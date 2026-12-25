@@ -14043,7 +14043,8 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
   function lowerCloneIdiomFrom(L: Lowerer, call: ts.CallExpression, protoArg: ts.Expression, descArg: ts.Expression): IrExpr | null {
     const unparen = (e: ts.Expression): ts.Expression => {
       let x = e;
-      while (ts.isParenthesizedExpression(x)) x = x.expression;
+      // Type syntax evaluates nothing: `Object.getPrototypeOf(x) as object | null` is the same call.
+      while (ts.isParenthesizedExpression(x) || ts.isAsExpression(x) || ts.isSatisfiesExpression(x) || ts.isNonNullExpression(x)) x = x.expression;
       return x;
     };
     // Iterative on purpose: a deep property chain must not recurse ahead of
@@ -14078,6 +14079,16 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     // The static type decides: a value that might be a subclass instance, a
     // union, or a non-class object keeps the fence.
     const st = L.mapTypeOf(L.typeOf(src));
+    // A DICTIONARY (index signature, no declared member) is cloned by the runtime as the dynamic value it boxes into, which keeps what a
+    // spread would drop: a null prototype. The members are the same values, not copies of them.
+    const dict = st?.kind === "record" ? L.shapes.get(st.shapeId) : undefined;
+    if (st?.kind === "record" && dict?.indexValue !== undefined && !dict.tuple && dict.fields.length === 0) {
+      if (!canConvertToDyn(st, (id) => L.shapes.get(id), (id) => L.unions.get(id)) || !canDynCheckTo(st, (id) => L.shapes.get(id), (id) => L.unions.get(id))) return null;
+      const from = L.lowerExpr(src);
+      if (from.type.kind !== "record" || from.type.shapeId !== st.shapeId) return null;
+      const clone: IrExpr = { kind: "libCall", fn: "dyn.cloneOwn", args: [L.coerceToExpected(from, DYN)], type: DYN, loc: locOf(call) };
+      return { kind: "dynCheck", value: clone, type: st, loc: locOf(call) };
+    }
     if (st === null || st.kind !== "object") return null;
     const cn = st.className;
     const info = L.classes.get(cn);
