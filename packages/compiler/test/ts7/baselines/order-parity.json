@@ -30616,6 +30616,12 @@
     "<repo>/tests/corpus/26611-object-create-clone-of-a-dictionary.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26612-typeof-several-arms-over-an-effectful-operand.ts": {
+   "order": [
+    "<repo>/tests/corpus/26612-typeof-several-arms-over-an-effectful-operand.ts"
+   ],
+   "diags": []
   }
  }
 }
