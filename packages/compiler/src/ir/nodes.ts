@@ -7417,6 +7417,9 @@ export type IrLibFn =
    * by identity and RELEASES, which is the difference between a remove
    * and a leak. */
   | "abort.newController"
+  // AbortSignal.timeout(ms) (+1; unref'd timer, TimeoutError) and AbortSignal.any(signals) (+1).
+  | "abort.timeout"
+  | "abort.any"
   | "abort.signal"
   | "abort.abort"
   | "abort.abortReason"
@@ -15770,6 +15773,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // Event(t, nonObject)` throw Node's TypeErrors (ERR_MISSING_ARGS /
   // ERR_INVALID_ARG_TYPE).
   "abort.throwIfAborted",
+  "abort.timeout",
   "evt.newMissing",
   "evt.newDyn",
   "evt.missingType",
