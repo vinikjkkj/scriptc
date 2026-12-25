@@ -3255,7 +3255,9 @@ export class CEmitter {
   }
 
   emitFunction(fn: IrFunction): void {
-    return emitFunction(this, fn);
+    emitFunction(this, fn);
+    // LAB ONLY (lab/mysqlgap-lines): end the function's source mapping so helpers emitted after it do not inherit a TypeScript site
+    if (process.env.SCRIPTC_LAB_LINES === "1") this.lines.push('#line 1 "scriptc_gen.c"');
   }
 
   /* ── statements ───────────────────────────────────────────────────── */
