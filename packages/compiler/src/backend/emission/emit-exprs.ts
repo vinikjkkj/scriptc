@@ -9224,6 +9224,14 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_key_sign_async(${arg(0)}, ${arg(1)})`);
           case "key.verifyAsync":
             return finish(`scr_key_verify_async(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "key.exportDer":
+            return finish(`scr_key_export_der(${arg(0)}, ${arg(1)})`);
+          case "key.curveNamed":
+            return finish(`scr_key_curve_named(${arg(0)})`);
+          case "key.encap":
+            return finish(`scr_key_encap(${arg(0)}, ${arg(1)})`);
+          case "key.decap":
+            return finish(`scr_key_decap(${arg(0)}, ${arg(1)})`);
           case "key.genAsync":
             return finish(`scr_key_gen_async(${arg(0)}, ${arg(1)})`);
           case "big.add":
