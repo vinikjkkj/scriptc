@@ -13098,6 +13098,23 @@ ScrPromise *scr_response_json(ScrResponse *r);
 ScrPromise *scr_response_array_buffer(ScrResponse *r);
 ScrPromise *scr_response_bytes(ScrResponse *r);
 
+/* Response.body (scr_fetch_body.c): the stream value is the Response. */
+typedef struct ScrWebReader ScrWebReader;
+void scr_fetch_body_install(void);
+ScrResponse *scr_response_body(ScrResponse *r); /* +1, NULL for a null body */
+bool scr_web_stream_locked(ScrResponse *r);
+ScrPromise *scr_web_stream_cancel(ScrResponse *r);
+ScrWebReader *scr_web_stream_get_reader(ScrResponse *r); /* +1, NULL: thrown */
+ScrWebReader *scr_web_reader_retain(ScrWebReader *rd);
+void scr_web_reader_release(ScrWebReader *rd);
+void *scr_web_reader_retain_v(void *p);
+void scr_web_reader_release_v(void *p);
+void scr_web_reader_trace_v(void *p, ScrTraceVisit visit, void *ctx);
+ScrPromise *scr_web_reader_read(ScrWebReader *rd); /* bytes; empty = done */
+void scr_web_reader_release_lock(ScrWebReader *rd);
+ScrPromise *scr_web_reader_cancel(ScrWebReader *rd);
+ScrPromise *scr_web_reader_closed(ScrWebReader *rd);
+
 ScrFetchHeaders *scr_fetch_headers_retain(ScrFetchHeaders *h);
 void scr_fetch_headers_release(ScrFetchHeaders *h);
 void *scr_fetch_headers_retain_v(void *p);

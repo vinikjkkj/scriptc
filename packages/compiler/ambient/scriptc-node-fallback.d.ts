@@ -694,10 +694,11 @@ declare var AbortSignal: {
  * JSON.parse: cast and validate. Response, AbortSignal, and RequestInit
  * are ISLAND-BACKED ambients: under --dynamic their values are handles
  * into the embedded engine (the engine's own fetch executes; member reads
- * and calls are engine ops with validated exits at typed boundaries), so
- * `body` is honestly `any` — the streaming world lives entirely in the
- * island. The named RequestInit interface is what routes init object
- * literals through the island literal builder. */
+ * and calls are engine ops with validated exits at typed boundaries).
+ * `body` is the default-reader slice of ReadableStream (declared below): a
+ * static build streams it from the connection. The named RequestInit
+ * interface is what routes init object literals through the island literal
+ * builder. */
 /* Headers — a response's header map (r.headers), island-backed like
  * Response itself: the value is the engine's real Headers (lowercase
  * names, combine-on-append, sorted iteration), member reads and calls are
@@ -713,6 +714,34 @@ interface Headers {
   set(name: string, value: string): void;
   forEach(callbackfn: (value: string, key: string, parent: Headers) => void): void;
 }
+/* The web stream of Response.body. A native build lowers locked, cancel,
+ * getReader and the default reader's members; the rest is declared so that
+ * it is refused by name rather than as an unknown property. */
+interface ReadableStream<R = any> {
+  readonly locked: boolean;
+  cancel(reason?: any): Promise<void>;
+  getReader(): ReadableStreamDefaultReader<R>;
+  tee(): [ReadableStream<R>, ReadableStream<R>];
+  pipeTo(destination: any, options?: any): Promise<void>;
+  pipeThrough(transform: any, options?: any): any;
+  values(options?: any): AsyncIterableIterator<R>;
+  [Symbol.asyncIterator](options?: any): AsyncIterableIterator<R>;
+}
+interface ReadableStreamDefaultReader<R = any> {
+  readonly closed: Promise<void>;
+  cancel(reason?: any): Promise<void>;
+  read(): Promise<ReadableStreamReadResult<R>>;
+  releaseLock(): void;
+}
+interface ReadableStreamReadValueResult<T> {
+  done: false;
+  value: T;
+}
+interface ReadableStreamReadDoneResult<T> {
+  done: true;
+  value: T | undefined;
+}
+type ReadableStreamReadResult<T> = ReadableStreamReadValueResult<T> | ReadableStreamReadDoneResult<T>;
 interface Response {
   readonly ok: boolean;
   readonly status: number;
@@ -720,7 +749,7 @@ interface Response {
   readonly url: string;
   readonly redirected: boolean;
   readonly headers: Headers;
-  readonly body: any;
+  readonly body: ReadableStream<Uint8Array> | null;
   readonly bodyUsed: boolean;
   json(): Promise<unknown>;
   text(): Promise<string>;

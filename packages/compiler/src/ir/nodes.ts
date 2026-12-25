@@ -319,6 +319,11 @@ export type IrType =
    * string body already utf8-encoded), so answering a read would answer
    * something other than what the program wrote. */
   | { kind: "requestInit" }
+  /** `response.body`: a web ReadableStream of bytes. The value is the
+   * ScrResponse itself (same pointer and ownership); `webReader` is its
+   * default reader, a handle of its own. scr_fetch_body.c. */
+  | { kind: "webStream" }
+  | { kind: "webReader" }
   /** A fetch `Request`. It exists as a TYPE ONLY — the arm the ambient
    * `fetch` signature spells in its input union (`string | Request |
    * URL`), and mapping it is what lets an options record carrying `typeof
@@ -575,6 +580,7 @@ export const REF_TRUTHY_KINDS: ReadonlySet<string> = new Set([
   "response", "headers",
   // A RequestInit is a JS object, and a Request would be one.
   "requestInit", "request",
+  "webStream", "webReader",
   // A Date is a JS object: always truthy, INCLUDING new Date(0). That is
   // exactly why this kind is a handle and not the f64 epoch it would fit in.
   "date",
@@ -665,6 +671,8 @@ export const EVENT_T: IrType = { kind: "event" };
 export const RESPONSE_T: IrType = { kind: "response" };
 export const HEADERS_T: IrType = { kind: "headers" };
 export const REQUESTINIT_T: IrType = { kind: "requestInit" };
+export const WEBSTREAM_T: IrType = { kind: "webStream" };
+export const WEBREADER_T: IrType = { kind: "webReader" };
 export const REQUEST_T: IrType = { kind: "request" };
 export const DATE_T: IrType = { kind: "date" };
 export const RTCPEERCONNECTION_T: IrType = { kind: "rtcPeerConnection" };
@@ -1354,6 +1362,10 @@ export function typeKey(t: IrType): string {
       return "headers";
     case "requestInit":
       return "requestInit";
+    case "webStream":
+      return "webStream";
+    case "webReader":
+      return "webReader";
     case "request":
       return "request";
     case "date":
@@ -1529,6 +1541,9 @@ export function isRefCounted(t: IrType): boolean {
     // (never constructed, owned uniformly wherever it is typed).
     t.kind === "requestInit" ||
     t.kind === "request" ||
+    // The body stream is the Response; its reader is cycle-headered.
+    t.kind === "webStream" ||
+    t.kind === "webReader" ||
     // A Date. Refcount-only struct with no outward edge, and never
     // constructed -- the same pure-balance case as the two below.
     t.kind === "date" ||
@@ -7521,6 +7536,17 @@ export type IrLibFn =
   | "resp.redirected"
   | "resp.bodyUsed"
   | "resp.headers"
+  /** `response.body` (`ReadableStream | null`) and the stream and default
+   * reader members (scr_fetch_body.c). read() answers a promise of bytes
+   * whose EMPTY value means done; the lowering builds the result record. */
+  | "resp.body"
+  | "webstream.locked"
+  | "webstream.cancel"
+  | "webstream.getReader"
+  | "webreader.read"
+  | "webreader.releaseLock"
+  | "webreader.cancel"
+  | "webreader.closed"
   /** The four body consumers. Each is a promise; a SECOND read throws
    * Node's TypeError synchronously rather than rejecting, which is where
    * Node puts it. */
@@ -9409,6 +9435,9 @@ function isJsonSafeAt(
     // honest JSON surface.
     case "requestInit":
     case "request":
+    // Node serialises a stream and a reader as {}; no surface here.
+    case "webStream":
+    case "webReader":
     // A Blob / PromiseConstructor handle has no honest JSON surface either:
     // Node serialises a Blob as {} and a constructor not at all.
     case "opaque":
@@ -11040,7 +11069,9 @@ export function moduleUsesFetchStatic(mod: IrModule): boolean {
       rec.kind === "response" ||
       rec.kind === "headers" ||
       rec.kind === "requestInit" ||
-      rec.kind === "request"
+      rec.kind === "request" ||
+      rec.kind === "webStream" ||
+      rec.kind === "webReader"
     ) {
       found = true;
       return;
@@ -11048,7 +11079,34 @@ export function moduleUsesFetchStatic(mod: IrModule): boolean {
     if (
       rec.kind === "libCall" &&
       typeof rec.fn === "string" &&
-      (rec.fn.startsWith("fetch.") || rec.fn.startsWith("resp.") || rec.fn.startsWith("headers."))
+      (rec.fn.startsWith("fetch.") || rec.fn.startsWith("resp.") || rec.fn.startsWith("headers.") ||
+        rec.fn.startsWith("webstream.") || rec.fn.startsWith("webreader."))
+    ) {
+      found = true;
+      return;
+    }
+    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
+  };
+  visit(mod);
+  return found;
+}
+
+/** The link switch for scr_fetch_body.c and its install call: a stream or
+ * reader type, or `response.body` itself, anywhere on the IR. */
+export function moduleUsesFetchBody(mod: IrModule): boolean {
+  let found = false;
+  const visit = (v: unknown): void => {
+    if (found || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) visit(item);
+      return;
+    }
+    const rec = v as { kind?: unknown; fn?: unknown };
+    if (
+      rec.kind === "webStream" ||
+      rec.kind === "webReader" ||
+      (rec.kind === "libCall" && typeof rec.fn === "string" &&
+        (rec.fn === "resp.body" || rec.fn.startsWith("webstream.") || rec.fn.startsWith("webreader.")))
     ) {
       found = true;
       return;
@@ -15291,6 +15349,8 @@ const LIB_MODE_REFUSED_KINDS: ReadonlyMap<string, string> = new Map([
   ["headers", "the fetch surface"],
   ["requestInit", "the fetch surface"],
   ["request", "the fetch surface"],
+  ["webStream", "the fetch surface"],
+  ["webReader", "the fetch surface"],
   ["date", "Date values"],
   ["opaque", "named standard-library handles (Blob, PromiseConstructor)"],
   ["rtcPeerConnection", "the WebRTC data-channel surface"],
@@ -15519,6 +15579,8 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "resp.json",
   "resp.arrayBuffer",
   "resp.bytes",
+  // getReader() of a locked stream throws Node's TypeError
+  "webstream.getReader",
   "insp.jsonDyn",
   // diagnostics_channel: publish runs subscribers synchronously (a throw
   // propagates — the documented divergence from triggerUncaughtException);

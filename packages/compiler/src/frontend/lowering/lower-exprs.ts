@@ -21447,6 +21447,9 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
             idLeft.type.kind === "abortSignal" ||
             idLeft.type.kind === "abortController" ||
             idLeft.type.kind === "event" ||
+            // The body stream and its reader: one handle per object.
+            idLeft.type.kind === "webStream" ||
+            idLeft.type.kind === "webReader" ||
             idLeft.type.kind === "promise") &&
           typeEquals(idLeft.type, idRight.type)
         ) {

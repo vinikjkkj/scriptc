@@ -331,8 +331,12 @@ export function traceAdapter(host: ShapeHost, t: IrType): string | null {
       return "@scr_event_trace_v";
     // The C twin's row: the Response's parked body-consumer promise.
     case "response":
+    case "webStream":
       host.declare(`declare void @scr_response_trace_v(ptr, ptr, ptr)`);
       return "@scr_response_trace_v";
+    case "webReader":
+      host.declare(`declare void @scr_web_reader_trace_v(ptr, ptr, ptr)`);
+      return "@scr_web_reader_trace_v";
     // The C twin's row: the init's signal edge.
     case "requestInit":
       host.declare(`declare void @scr_fetch_init_trace_v(ptr, ptr, ptr)`);
