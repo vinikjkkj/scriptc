@@ -5086,7 +5086,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             L.unsupported(
               "SC1090",
               member.name,
-              "overriding a method with a different signature (parameters must match the base declaration exactly, except for trailing optional ones the override adds; the return type must match, or be a value the base's 'unknown' can hold)",
+              "overriding a method with a different signature (parameters must match the base declaration exactly, except for trailing optional ones the override adds; the return type must match, be a narrower one (a subclass, or an arm of the base's union), or be a value the base's 'unknown' can hold)",
             );
           }
           const asyncMember =
@@ -8533,8 +8533,18 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
     // the subclass), a union, a record or a primitive stays refused.
     const retClassWidened = !retExact && slot.ret.kind === "object" && own.ret.kind === "object" &&
       isSubclassOf(L, own.ret.className, slot.ret.className);
-    if (!retExact && !retWidened && !retClassWidened) return null;
+    // COVARIANT return into a UNION slot: the override answers one arm of it (`Socket` under `Socket | undefined`)
+    // or a union of fewer arms. The thunk wraps or retags, which keeps the value's identity.
+    const retArmWidened = !retExact && slot.ret.kind === "union" && returnFitsUnion(L, own.ret, slot.ret.unionId);
+    if (!retExact && !retWidened && !retClassWidened && !retArmWidened) return null;
     return retExact && arityExact ? "exact" : "widened";
+  }
+
+/** Whether a value of `own` is one arm, or a sub-union, of the union `unionId`. */
+  function returnFitsUnion(L: Lowerer, own: IrType, unionId: string): boolean {
+    if (own.kind !== "union") return own.kind !== "void" && L.armTag(unionId, own) >= 0;
+    const arms = L.unions.get(own.unionId)?.arms;
+    return arms !== undefined && arms.every((a) => L.armTag(unionId, a) >= 0);
   }
 
 /** True when the vtable entry for `info`'s own `mName` cannot be the method
@@ -8644,7 +8654,9 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
       ? call
       : covariantObject && slot.sig.ret.kind === "object"
         ? upcastTo(L, call, slot.sig.ret.className)
-        : { kind: "dynFrom", value: call, type: DYN, loc };
+        : slot.sig.ret.kind === "union"
+          ? L.coerceToExpected(call, slot.sig.ret)
+          : { kind: "dynFrom", value: call, type: DYN, loc };
     const thunkBody: IrStmt[] = [];
     if (slot.sig.ret.kind === "void") thunkBody.push({ kind: "exprStmt", expr: value, loc });
     else if (voidUnderValue) {
