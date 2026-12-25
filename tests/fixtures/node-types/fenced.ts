@@ -23,7 +23,7 @@ timer.close();
  * would have to invent a body. */
 const controller = new AbortController();
 controller.abort();
-void fetch("https://example.invalid/", { redirect: "manual" });
+void fetch("https://example.invalid/", { keepalive: true });
 /* Members of SUPPORTED builtin modules beyond the lowered tables: they
  * typecheck under @types/node and fence with the module-qualified name —
  * calls and value reads alike. */

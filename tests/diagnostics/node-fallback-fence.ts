@@ -20,7 +20,7 @@ process.stdin.setEncoding("utf8"); // stays fenced: chunks are bytes
 const buf = Buffer.from("x", "utf8").reverse(); // from and fill lower; reverse fences
 const enc = new TextEncoder().encode("x");
 const dec = new TextDecoder().decode(enc);
-const signal = AbortSignal.timeout(1000);
+const signal = AbortSignal.abort();
 const res = fetch("https://example.com", { signal });
 const tty = process.stdout.isTTY;
 const errTty = process.stderr.isTTY;
