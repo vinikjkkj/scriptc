@@ -30623,6 +30623,18 @@
     "<repo>/tests/corpus/26609-async-generator-expression-source.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26610-generator-expression-takes-slot-channels.ts": {
+   "order": [
+    "<repo>/tests/corpus/26610-generator-expression-takes-slot-channels.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26611-object-create-clone-of-a-dictionary.ts": {
+   "order": [
+    "<repo>/tests/corpus/26611-object-create-clone-of-a-dictionary.ts"
+   ],
+   "diags": []
   }
  }
 }
