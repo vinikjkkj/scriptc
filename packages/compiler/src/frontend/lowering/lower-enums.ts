@@ -29,6 +29,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { locOf } from "../program.js";
+import { stripTypeCasts } from "./lower-builtins.js";
 import { F64, IrExpr, STRING } from "../../ir/nodes.js";
 
 /** The member's source-name text (identifiers and string-literal names —
@@ -62,6 +63,73 @@ function effectFreeReceiver(e: ts.Expression): boolean {
   return ts.isIdentifier(cur);
 }
 
+/** The enum a reference names (`E`, `ns.Outer.E`, casts stripped), when its object exists at run time: a declaration that runs, or an ambient one with a
+ * compiled JavaScript twin. Null for anything else. */
+function enumReferenceSymbol(L: Lowerer, e: ts.Expression): ts.Symbol | null {
+  let x = stripTypeCasts(e);
+  while (ts.isSatisfiesExpression(x)) x = stripTypeCasts(x.expression);
+  let sym: ts.Symbol | null | undefined = null;
+  if (ts.isIdentifier(x)) sym = L.resolveValueSymbol(x);
+  else if (ts.isPropertyAccessExpression(x) && !x.questionDotToken && effectFreeReceiver(x)) sym = L.checker.getSymbolAtLocation(x.name);
+  if (!sym || !(sym.flags & ts.SymbolFlags.Enum)) return null;
+  const decls = L.checker.declarationsOf(sym).filter((d): d is ts.EnumDeclaration => ts.isEnumDeclaration(d));
+  if (decls.length === 0) return null;
+  return decls.every((d) => !isAmbientEnumDecl(d) || L.declTwinCompiled(d.getSourceFile())) ? sym : null;
+}
+
+/** `const CODES = a.b.SomeEnum`: the enum object under another name. The declaration stores nothing: member reads through the name fold like reads through
+ * the enum's own, and a use of the object itself meets the same refusal the enum would. */
+export function enumAliasSymbolOf(L: Lowerer, nameNode: ts.Node, init: ts.Expression | undefined): ts.Symbol | null {
+  if (!init || !ts.isIdentifier(nameNode)) return null;
+  const decl = nameNode.parent;
+  if (!ts.isVariableDeclaration(decl) || (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return null;
+  return enumReferenceSymbol(L, init);
+}
+
+/** The constant one element of `const { A, B: b } = SomeEnum` binds, or undefined where the element is not of that form. */
+function enumBindingValue(L: Lowerer, el: ts.BindingElement, enumSym: ts.Symbol): string | number | undefined {
+  if (el.dotDotDotToken || el.initializer !== undefined || el.name === undefined || !ts.isIdentifier(el.name)) return undefined;
+  const keyNode = el.propertyName ?? el.name;
+  if (!ts.isIdentifier(keyNode) && !ts.isStringLiteralLike(keyNode)) return undefined;
+  for (const d of L.checker.declarationsOf(enumSym)) {
+    if (!ts.isEnumDeclaration(d)) continue;
+    for (const member of d.members) {
+      if (memberNameText(member) !== keyNode.text) continue;
+      const value = L.checker.getConstantValue(member);
+      return typeof value === "number" && Number.isNaN(value) ? undefined : value;
+    }
+  }
+  return undefined;
+}
+
+/** `const { A, B: b } = SomeEnum` with every name a constant member: the declaration stores nothing, and each use reads its literal. */
+export function enumDestructureDecl(L: Lowerer, nameNode: ts.Node, init: ts.Expression | undefined): boolean {
+  if (!init || !ts.isObjectBindingPattern(nameNode)) return false;
+  const decl = nameNode.parent;
+  if (!ts.isVariableDeclaration(decl) || (ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return false;
+  const enumSym = enumReferenceSymbol(L, init);
+  return enumSym !== null && nameNode.elements.every((el) => enumBindingValue(L, el, enumSym) !== undefined);
+}
+
+/** The literal behind an identifier an enumDestructureDecl bound, or null for every other binding. */
+export function enumConstantBindingOf(L: Lowerer, ident: ts.Identifier): IrExpr | null {
+  const symbol = L.resolveValueSymbol(ident);
+  const decl = symbol ? L.checker.declarationsOf(symbol)[0] : undefined;
+  if (!decl || !ts.isBindingElement(decl) || !ts.isObjectBindingPattern(decl.parent)) return null;
+  const varDecl = decl.parent.parent;
+  if (!ts.isVariableDeclaration(varDecl) || !enumDestructureDecl(L, decl.parent, varDecl.initializer)) return null;
+  const value = enumBindingValue(L, decl, enumReferenceSymbol(L, varDecl.initializer!)!);
+  const loc = locOf(ident);
+  return typeof value === "string" ? { kind: "strLit", value, type: STRING, loc } : { kind: "numLit", value: value!, type: F64, loc };
+}
+
+/** The enum behind a value symbol: itself, or the one a const alias names. */
+function enumBehind(L: Lowerer, sym: ts.Symbol): ts.Symbol | null {
+  if (sym.flags & ts.SymbolFlags.Enum) return sym;
+  const decl = L.checker.valueDeclarationOf(sym);
+  return decl && ts.isVariableDeclaration(decl) ? enumAliasSymbolOf(L, decl.name, decl.initializer) : null;
+}
+
 /** The access-site chokepoint, tried FIRST by both the property- and
  * element-access lowerings: claims enum member reads (fold to the constant)
  * and enum reverse-mapping reads. Null when the access is not enum-shaped
@@ -84,8 +152,9 @@ export function lowerEnumAccess(
   // both key forms resolve through the RECEIVER's enum symbol.
   const recv = expr.expression;
   if (!ts.isIdentifier(recv)) return null;
-  const recvSym = L.resolveValueSymbol(recv);
-  if (!recvSym || !(recvSym.flags & ts.SymbolFlags.Enum)) return null;
+  const named = L.resolveValueSymbol(recv);
+  const recvSym = named ? enumBehind(L, named) : null;
+  if (!recvSym) return null;
   const decls = L.checker.declarationsOf(recvSym).filter((d): d is ts.EnumDeclaration => ts.isEnumDeclaration(d));
   if (decls.length === 0) return null;
   let key = expr.argumentExpression;
@@ -275,7 +344,7 @@ export function lowerEnumDeclaration(L: Lowerer, stmt: ts.EnumDeclaration): null
  * access hook claims them); everything else is the object itself, which
  * has no lowering. Returns false when the symbol is not an enum. */
 export function fenceEnumObjectValue(L: Lowerer, expr: ts.Identifier, sym: ts.Symbol): void {
-  if (!(sym.flags & ts.SymbolFlags.Enum)) return;
+  if (enumBehind(L, sym) === null) return;
   L.unsupported(
     "SC1090",
     expr,
