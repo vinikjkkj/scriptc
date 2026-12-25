@@ -20,15 +20,11 @@
 // -- and its absence of any diagnostic is now half the assertion.
 //
 // WHAT STILL REFUSES, and it is the half that keeps this file honest: a
-// dispatcher whose TYPE does not prove a callable `dispatch`. The proof is
-// not a formality. `opts` and the handler are checked-dynamic objects the
-// runtime builds, and the C signature the program's `dispatch` is called
-// through is chosen from its declared shape; a closure called through the
-// wrong signature is undefined behaviour rather than a diagnosable
-// failure, and a value typed `unknown` carries no proof it has a
-// `dispatch` at all. Delegating through a guess is the one thing worse
-// than refusing, so `viaUnknown` below keeps the SC2020 -- with a hint
-// that names the two signatures that WOULD be accepted.
+// dispatcher value this build cannot hand to the runtime. A dispatcher whose
+// TYPE proves nothing (`unknown`) is honoured at run time (corpus rows 26625
+// and 26626, compared with Node); a value with no checked-dynamic form cannot
+// be, and it keeps the SC2020. It is never dropped, which would dial direct
+// past the program's proxy.
 //
 // The `PatternOnly` half stays: the RegExp field the census blamed was
 // never a blocker, and its absence from this snapshot still says so.
@@ -69,17 +65,17 @@ export async function fetchThrough(url: string, options: VersionOptions): Promis
 // row was rewritten.
 void fetchThrough("http://127.0.0.1:1/x", {}).catch(() => console.log("caught"));
 
-// THE SURVIVING REFUSAL. The same write, through a value whose type proves
-// nothing. It must not be delegated on the strength of the key's NAME.
-declare const opaqueProxy: unknown;
+// THE SURVIVING REFUSAL. The same write, through a value with no
+// checked-dynamic form. It must not be skipped over.
+declare const unboxable: AbortSignal;
 
-export async function viaUnknown(url: string): Promise<number> {
+export async function viaUnboxable(url: string): Promise<number> {
   const init: RequestInit = { method: "GET" };
-  (init as { dispatcher?: unknown }).dispatcher = opaqueProxy;
+  (init as { dispatcher?: unknown }).dispatcher = unboxable;
   return (await fetch(url, init)).status;
 }
 
-void viaUnknown("http://127.0.0.1:1/x").catch(() => console.log("caught"));
+void viaUnboxable("http://127.0.0.1:1/x").catch(() => console.log("caught"));
 
 // The same record WITHOUT the `fetch` member compiles: the RegExp field
 // the census blamed is not a blocker, and its absence from this snapshot
