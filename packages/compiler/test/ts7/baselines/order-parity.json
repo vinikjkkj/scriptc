@@ -18319,6 +18319,36 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26622-http-request-headers-from-a-spread-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/26622-http-request-headers-from-a-spread-record.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26623-abort-signal-timeout-and-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/26623-abort-signal-timeout-and-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26624-fetch-redirect-manual-and-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/26624-fetch-redirect-manual-and-error.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26627-declared-class-intersected-with-its-own-narrowing/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/26627-declared-class-intersected-with-its-own-narrowing/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26628-async-return-of-a-promise-or-unit-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/26628-async-return-of-a-promise-or-unit-value.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2663-top-level-await-dependency-errors/main.ts": {
    "order": [
     "<repo>/tests/corpus/2663-top-level-await-dependency-errors/listener.ts",
