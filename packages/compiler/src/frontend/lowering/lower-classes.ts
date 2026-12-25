@@ -16,7 +16,7 @@ import { lowerAbortControllerNew } from "./lower-abort.js";
 import { lowerEventNew } from "./lower-event.js";
 import { engineFunctionCtor } from "./lower-engine-fn.js";
 import { implicitDefaultInstance, implicitDetachedInstance, detachedThisClassOf, markDetachedThis, MAX_GENERIC_INSTANCES, inStrictCode, bindingNeverReassigned, genericCallInstance, implicitAnyParamSymbolsOf, implicitCallInstance, implicitInstanceLike, implicitMonoFile, omittedArgFor, type GenericFnInfo, type GenericInstance, type ParamShape, appendImplicitUndefinedReturn, bindArgumentsParams, bodyReadsArguments } from "./lower-calls.js";
-import { admitWeakTableIr, genResultRecord, isGenericCallableMemberType, runtimeStreamClassOf, typeKey } from "../types.js";
+import { isNodeSqliteDeclaration, admitWeakTableIr, genResultRecord, isGenericCallableMemberType, runtimeStreamClassOf, typeKey } from "../types.js";
 import { cjsClassExprWholeExportOf, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, locOf } from "../program.js";
 import { pairedProtoClassInfoFor, pairedProtoClassOfValue, protoClassArmOn, protoClassInfoFor, protoClassOfNamespaceMember, protoDataGetterFns } from "./proto-class-consume.js";
 import { PoisonError, dynFallbackType, dynUndefinedExpr, fnValueCodeOfNode, newFnCtx, own } from "./lowerer.js";
@@ -12244,6 +12244,25 @@ function lowerUrlNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc, symbol: ts
     return { kind: "libCall", fn: "url.newRel", args: [input, base], type: URL_T, loc };
 }
 
+/** `new DatabaseSync(path)` (and `new StatementSync()`, which throws as
+ * Node's does): the callee is one of node:sqlite's dyn class values, so this
+ * is an ordinary dynamic construction. */
+function lowerNodeSqliteNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): IrExpr | null {
+    const sym = L.typeOf(expr.expression).getSymbol();
+    if (sym === undefined || !L.checker.declarationsOf(sym).some((d) => L.isStdlibFile(d.getSourceFile()) && isNodeSqliteDeclaration(d))) return null;
+    const callee = L.lowerExprExpecting(expr.expression, DYN);
+    const spreads: { at: number; what: string | null }[] = [];
+    const argNodes = expr.arguments ?? ([] as unknown as ts.NodeArray<ts.Expression>);
+    const args = argNodes.map((a, i) => {
+      if (!ts.isSpreadElement(a)) return L.lowerExprExpecting(a, DYN);
+      spreads.push({ at: i, what: i === argNodes.length - 1 ? a.expression.getText() : null });
+      return L.lowerExprExpecting(a.expression, DYN);
+    });
+    const pack: IrExpr = { kind: "dynArrLit", elems: args, ...(spreads.length > 0 ? { spreads } : {}), type: DYN, loc };
+    const what: IrExpr = { kind: "strLit", value: expr.expression.getText(), type: STRING, loc };
+    return { kind: "libCall", fn: "dyn.construct", args: [callee, pack, what], type: DYN, loc };
+}
+
 export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
     const loc = locOf(expr);
     /* better-sqlite3's `new Database(path, options?)` — the ONE npm
@@ -12256,6 +12275,8 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
       // exactly as the sqlite row below is, so it runs before the
       // "constructing values other than classes declared in the
       // program" refusal at the end of this function.
+      const nodeSqlite = lowerNodeSqliteNew(L, expr, loc);
+      if (nodeSqlite !== null) return nodeSqlite;
       const rtc = lowerWrtcNew(L, expr);
       if (rtc !== null) return rtc;
       const sqlite = lowerSqliteNew(L, expr);

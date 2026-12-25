@@ -13260,6 +13260,10 @@ bool scr_sqlite_db_in_transaction(const ScrSqliteDb *db);
 /* The call site's ARGUMENT LIST — better-sqlite3's Binder walks the JS
  * `arguments` object, and this is that object as a checked-dynamic
  * array, built by one argsNew and one argsPush per argument written. */
+/* node:sqlite (scr_node_sqlite.c): 0 the CommonJS exports object, 1 the ESM namespace, 2 DatabaseSync, 3 StatementSync, 4 Session, 5 constants,
+ * 6 backup. +1. */
+ScrDyn *scr_node_sqlite_value(double which);
+
 ScrDyn *scr_sqlite_args_new(void);
 ScrDyn *scr_sqlite_args_push(ScrDyn *args, ScrDyn *v);
 /* A spread argument: the source's elements each become their own entry,
