@@ -6494,9 +6494,9 @@ function mapResolvedSymbolic(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   return mapType(resolved, ctx);
 }
 
-/** `Declared & Refinement` where a data-only class of a declaration file names every property the other parts name: the parts only narrow field
- * types (protobufjs 7.5's `decode(): X & X.$Shape`, whose `$Shape` restates the fields with `$Shape` types and oneof variants), so the value is the
- * declared shape. */
+/** `Declared & Refinement` where a data-only class or interface of a declaration file names every property the other parts name: the parts only
+ * narrow field types (protobufjs 7.5's `decode(): X & X.$Shape` and the `X.$Properties & X.$Shape` a field of it reads as, whose `$Shape` restates
+ * the fields with `$Shape` types and oneof variants), so the value is the declared shape. An interface is taken only beside type literals. */
 function mapDeclaredRefinement(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   const { checker } = ctx;
   if (ctx.dynamic || !type.isIntersectionType()) return null;
@@ -6507,7 +6507,8 @@ function mapDeclaredRefinement(type: ts.Type, ctx: TypeMapperCtx): IrType | null
   const names = parts.map((p) => checker.getPropertiesOfType(p).map((q) => q.name));
   for (const [i, base] of parts.entries()) {
     const sym = base.getSymbol();
-    if (!sym || !(sym.flags & ts.SymbolFlags.Class)) continue;
+    if (!sym || !(sym.flags & (ts.SymbolFlags.Class | ts.SymbolFlags.Interface))) continue;
+    if (!(sym.flags & ts.SymbolFlags.Class) && !parts.every((p) => p === base || ((p.getSymbol()?.flags ?? 0) & ts.SymbolFlags.TypeLiteral) !== 0)) continue;
     const decls = checker.declarationsOf(sym);
     if (decls.length === 0 || !decls.every((d) => d.getSourceFile().isDeclarationFile) || !isDataOnlyObjectType(base, checker)) continue;
     const own = new Set(names[i]);
