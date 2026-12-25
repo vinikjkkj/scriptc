@@ -4205,6 +4205,12 @@ ScrStr *scr_crypto_random_uuid(void);
  * Primitives come from the vendored Monocypher (scr_asym.c). */
 #define SCR_CURVE_X25519 0
 #define SCR_CURVE_ED25519 1
+/* ML-KEM (FIPS 203). Their material is too long for `raw`: a public key keeps
+ * the encapsulation key in `secret`, a private one the 64-byte seed (absent
+ * when it was imported expanded-only) followed by the decapsulation key. */
+#define SCR_CURVE_MLKEM512 3
+#define SCR_CURVE_MLKEM768 4
+#define SCR_CURVE_MLKEM1024 5
 /* Not a curve: a SYMMETRIC secret (createSecretKey). Node's KeyObject
  * spans both, with `type` reading 'secret' instead of 'private'/'public',
  * so one struct spans both here too — the alternative would be a second
@@ -4307,6 +4313,15 @@ ScrStr *scr_key_jwk_x(const ScrKeyObject *key);
 ScrStr *scr_key_jwk_d(const ScrKeyObject *key);
 bool scr_key_is_priv(const ScrKeyObject *key);
 ScrStr *scr_key_crv(const ScrKeyObject *key);
+/* export({ format: "der", type }): `spki` selects SubjectPublicKeyInfo (public
+ * keys), otherwise PKCS#8 (private keys). */
+ScrBytes *scr_key_export_der(const ScrKeyObject *key, bool spki);
+/* The SCR_CURVE_* number of a generateKeyPair type name held in a variable. */
+double scr_key_curve_named(const ScrStr *name);
+/* crypto.encapsulate: the two halves of ONE encapsulation, the shared key
+ * asked first and the ciphertext second (the key.gen invariant). */
+ScrBytes *scr_key_encap(const ScrKeyObject *key, bool want_ciphertext);
+ScrBytes *scr_key_decap(const ScrKeyObject *key, const ScrBytes *ciphertext);
 ScrPromise *scr_key_sign_async(const ScrBytes *msg, const ScrKeyObject *key);
 ScrPromise *scr_key_verify_async(const ScrBytes *msg, const ScrKeyObject *key,
                                  const ScrBytes *sig);

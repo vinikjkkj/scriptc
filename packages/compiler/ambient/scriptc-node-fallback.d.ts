@@ -1608,18 +1608,25 @@ declare module "crypto" {
     keylen: number,
   ): ArrayBuffer;
   /* The asymmetric key-object slice, all of it lowered: an OPAQUE handle
-   * with no members of its own -- it only flows into the calls below --
-   * plus the two ways to make one, the X25519 agreement, and the Ed25519
+   * whose DER export is its one declared member -- it otherwise flows into
+   * the calls below -- plus the two ways to make one, the X25519 agreement, and the Ed25519
    * signature pair. `diffieHellman` also spells as a function VALUE (the
    * probe idiom binds it before calling it). Curves are x25519 and
    * ed25519; anything else fences by name. */
-  export interface KeyObject {}
-  export function generateKeyPairSync(type: "x25519" | "ed25519"): {
+  export interface KeyObject {
+    export(options: { format: "der"; type: "spki" | "pkcs8" }): Buffer;
+  }
+  /* ML-KEM (FIPS 203) and the KEM pair over it (and over X25519, DHKEM). */
+  export function encapsulate(key: KeyObject): { sharedKey: Buffer; ciphertext: Buffer };
+  export function decapsulate(key: KeyObject, ciphertext: Uint8Array): Buffer;
+  export function generateKeyPairSync(
+    type: "x25519" | "ed25519" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024",
+  ): {
     publicKey: KeyObject;
     privateKey: KeyObject;
   };
   export function generateKeyPair(
-    type: "x25519" | "ed25519",
+    type: "x25519" | "ed25519" | "ml-kem-512" | "ml-kem-768" | "ml-kem-1024",
     callback: (err: Error | null, publicKey: KeyObject, privateKey: KeyObject) => void,
   ): void;
   export function createPrivateKey(options: {

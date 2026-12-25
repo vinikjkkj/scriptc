@@ -28,6 +28,14 @@ because mbedTLS has no Ed25519 at all.
 
 Local additions (scriptc): `monocypher-fe64.h` (five-limb 2^51 field, auto-selected with a 128-bit integer) and `monocypher-x25519-64.h` + `monocypher-x25519-64-body.h` (a four-limb 2^64 field and ladder used by `crypto_x25519` only, on x86-64 with clang; compiled plain and with `target("bmi2")`, picked by cpuid; `-DSCR_NO_X25519_4X64` removes it; Ed25519 and the other scalar multiplications are untouched). Checked against the five-limb path: RFC 7748 vectors, 100k random and edge-point differential, field operations against big-integer arithmetic.
 
+## mlkem/
+
+- Project: https://github.com/pq-code-package/mlkem-native
+- Version: v2.1.0 (tag object 4d69d6b0358e678e3a694ea1bb8404a41770f68e)
+- License: Apache-2.0 OR ISC OR MIT (see mlkem/LICENSE)
+
+ML-KEM-512/768/1024 (FIPS 203) with its own SHA-3/SHAKE, behind node:crypto's ml-kem KeyObjects and encapsulate/decapsulate. Only the portable C half is vendored: `mlkem/mlkem_native.{c,h}`, the config header, and `mlkem/src/` without the `native/` backends and assembly. Unmodified from upstream; packages/runtime/src/scr_mlkem.c builds the three parameter sets as one translation unit and draws the randomness itself (MLK_CONFIG_NO_RANDOMIZED_API). Chosen over hand-rolling for the same reason as Monocypher: audited, constant-time code (mbedTLS, already vendored, has no ML-KEM).
+
 ## quickjs-ng/
 
 - Project: https://github.com/quickjs-ng/quickjs

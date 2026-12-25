@@ -75,6 +75,7 @@ const RUNTIME_UNIT_DEPS: Readonly<Record<string, readonly string[]>> = {
   // unit that supplies scr_ures_image() is generated beside the program.
   "scr_nf.c": ["scr_locale.c", "scr_ures.c"],
   "scr_locale.c": ["scr_ures.c"],
+  "scr_asym.c": ["scr_mlkem.c"],
   "scr_cipher_key.c": ["scr_asym.c", "scr_cipher_value.c"],
   "scr_cipher_value.c": ["scr_cipher.c"],
   "scr_dc.c": ["scr_async_dyn.c"],
@@ -2100,7 +2101,7 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void> 
     ...(opts.bigint ? ["scr_bigint.c"] : []),
     ...(opts.procDyn ? ["scr_proc_dyn.c"] : []),
     ...(opts.bigint && opts.inspect ? ["scr_bigint_inspect.c"] : []),
-    ...(opts.asym ? ["scr_asym.c"] : []),
+    ...(opts.asym ? ["scr_asym.c", "scr_mlkem.c"] : []),
     ...(opts.cipher ? ["scr_cipher.c", "scr_cipher_value.c"] : []),
     // The two-gate keyobj ↔ cipher bridge — see compileC's arm.
     ...(opts.asym && opts.cipher ? ["scr_cipher_key.c"] : []),
@@ -2837,6 +2838,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
       ? [
           "-I", vendorMonocypherDir(),
           rt(join(rtDir, "scr_asym.c")),
+          rt(join(rtDir, "scr_mlkem.c")),
           rt(join(vendorMonocypherDir(), "monocypher.c")),
           rt(join(vendorMonocypherDir(), "monocypher-ed25519.c")),
         ]

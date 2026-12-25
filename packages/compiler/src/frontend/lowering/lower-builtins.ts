@@ -4068,7 +4068,7 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
         L.noLowering(
           "the promisified generateKeyPair for this key type",
           expr.arguments[0] ?? expr,
-          "x25519 and ed25519 are the compiled curves — pass one as a literal",
+          "x25519, ed25519 and the ml-kem sizes are the compiled key types — pass a literal or a variable typed as a union of them",
         );
       }
       const resultT = L.mapTypeOf(L.typeOf(expr));
@@ -4079,7 +4079,7 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
         kind: "libCall",
         fn: "key.gen",
         args: [
-          { kind: "numLit", value: curve, type: F64, loc: locOf(expr) },
+          curve,
           { kind: "boolLit", value: wantPrivate, type: BOOL, loc: locOf(expr) },
         ],
         type: KEYOBJ,
@@ -5790,16 +5790,71 @@ let digestInputValueDispatches = 0;
    * that probes the list and then constructs a cipher fences at the
    * construction site, never here. Null for other members (the dispatch
    * keeps trying). */
-/** The curve a generateKeyPair call names, as the runtime's SCR_CURVE_*
-   * number. Only the two Edwards/Montgomery curves this runtime implements
-   * are lowered; RSA and the NIST curves keep their fence. */
-  function asymCurveOf(L: Lowerer, expr: ts.CallExpression): number | null {
+/** The key types this runtime implements, as its SCR_CURVE_* numbers. RSA
+   * and the NIST curves keep their fence. */
+  const ASYM_CURVES: Record<string, number | undefined> = {
+    "x25519": 0,
+    "ed25519": 1,
+    "ml-kem-512": 3,
+    "ml-kem-768": 4,
+    "ml-kem-1024": 5,
+  };
+
+/** The curve a generateKeyPair call names: the number for a literal, a
+   * runtime lookup for a variable whose type is a union of implemented
+   * names (the value is read once per half, so only a plain binding). */
+  function asymCurveOf(L: Lowerer, expr: ts.CallExpression): IrExpr | null {
     const first = expr.arguments[0];
-    if (!first || !ts.isStringLiteral(first)) return null;
-    if (first.text === "x25519") return 0;
-    if (first.text === "ed25519") return 1;
-    void L;
-    return null;
+    if (!first) return null;
+    const loc = locOf(first);
+    if (ts.isStringLiteral(first)) {
+      const curve = own(ASYM_CURVES, first.text);
+      return curve === undefined ? null : { kind: "numLit", value: curve, type: F64, loc };
+    }
+    if (!ts.isIdentifier(first)) return null;
+    const t = L.typeOf(first);
+    const arms = t.isUnionType() ? ts.constituentTypes(t) : [t];
+    if (!arms.every((a) => a.isStringLiteralType() && own(ASYM_CURVES, String(a.value)) !== undefined)) return null;
+    const name = L.lowerExprExpecting(first, STRING);
+    return name.type.kind === "string" ? { kind: "libCall", fn: "key.curveNamed", args: [name], type: F64, loc } : null;
+  }
+
+/** `crypto.encapsulate(key)` -> `{ sharedKey, ciphertext }`: the two halves of
+   * one encapsulation, shared key first (scr_key_encap keeps the ciphertext
+   * for the second read). A lifted function, so the key is evaluated once. */
+  function encapsulateCall(L: Lowerer, key: IrExpr, shapeId: string, loc: SrcLoc): IrExpr {
+    const name = `%crypto.encapsulate.${shapeId}`;
+    const type: IrType = { kind: "record", shapeId };
+    if (!L.liftedFns.some((f) => f.name === name)) {
+      const half = (ciphertext: boolean): IrExpr => ({
+        kind: "libCall",
+        fn: "key.encap",
+        args: [
+          { kind: "varRef", localId: "key.0", type: KEYOBJ, loc },
+          { kind: "boolLit", value: ciphertext, type: BOOL, loc },
+        ],
+        type: BYTES_U8,
+        loc,
+      });
+      L.liftedFns.push({
+        name,
+        params: [{ localId: "key.0", name: "key", type: KEYOBJ }],
+        returnType: type,
+        locals: [{ id: "key.0", name: "key", type: KEYOBJ, mutable: false }],
+        body: [{
+          kind: "return",
+          value: {
+            kind: "recordLit",
+            fields: [{ name: "sharedKey", value: half(false) }, { name: "ciphertext", value: half(true) }],
+            type,
+            loc,
+          },
+          loc,
+        }],
+        loc,
+      });
+    }
+    return { kind: "call", callee: name, args: [key], type, loc };
   }
 
   export function lowerCryptoModuleCall(L: Lowerer, expr: ts.CallExpression,
@@ -6147,7 +6202,7 @@ let digestInputValueDispatches = 0;
         kind: "libCall",
         fn: "key.gen",
         args: [
-          { kind: "numLit", value: curve, type: F64, loc },
+          curve,
           { kind: "boolLit", value: true, type: BOOL, loc },
         ],
         type: KEYOBJ,
@@ -6157,7 +6212,7 @@ let digestInputValueDispatches = 0;
         kind: "libCall",
         fn: "key.gen",
         args: [
-          { kind: "numLit", value: curve, type: F64, loc },
+          curve,
           { kind: "boolLit", value: false, type: BOOL, loc },
         ],
         type: KEYOBJ,
@@ -6197,6 +6252,27 @@ let digestInputValueDispatches = 0;
       const sig = L.lowerExprExpecting(expr.arguments[3]!, bytesT);
       if (sig.type.kind !== "bytes") return null;
       return { kind: "libCall", fn: "key.verify", args: [msg, key, sig], type: BOOL, loc };
+    }
+    // encapsulate(key) / decapsulate(key, ciphertext) — the KEM pair. The
+    // callback forms keep their fence.
+    if (bi.member === "encapsulate") {
+      if (expr.arguments.length !== 1) return null;
+      const key = L.lowerExpr(expr.arguments[0]!);
+      if (key.type.kind !== "keyobj") return null;
+      const mapped = L.mapTypeOf(L.typeOf(expr));
+      if (mapped?.kind !== "record") return null;
+      const fields = L.shapes.get(mapped.shapeId)?.fields;
+      const bytesField = (n: string): boolean => fields?.some((f) => f.name === n && f.type.kind === "bytes") === true;
+      if (fields?.length !== 2 || !bytesField("sharedKey") || !bytesField("ciphertext")) return null;
+      return encapsulateCall(L, key, mapped.shapeId, loc);
+    }
+    if (bi.member === "decapsulate") {
+      if (expr.arguments.length !== 2) return null;
+      const key = L.lowerExpr(expr.arguments[0]!);
+      if (key.type.kind !== "keyobj") return null;
+      const ct = L.lowerExprExpecting(expr.arguments[1]!, BYTES_U8);
+      if (ct.type.kind !== "bytes") return null;
+      return { kind: "libCall", fn: "key.decap", args: [key, ct], type: BYTES_U8, loc };
     }
     // diffieHellman({ privateKey, publicKey }) — the X25519 agreement.
     if (bi.member === "diffieHellman") {
