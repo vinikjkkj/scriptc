@@ -7467,6 +7467,8 @@ export type IrLibFn =
    * are all errors in the oracle and a truthiness test would dial DIRECT
    * on every one of them. */
   | "fetch.initDispatch"
+  // `init.dispatcher = d` for a value only known at run time (undefined dials direct, anything else is undici's answer).
+  | "fetch.initDynDispatch"
   /** Response reads. `status` is a double because every numeric IR value
    * is; `headers` answers the Headers VIEW with the response's own
    * identity, so two reads compare equal the way Node's getter does. */
@@ -11098,7 +11100,7 @@ export function moduleUsesFetchDispatch(mod: IrModule): boolean {
       return;
     }
     const rec = v as { kind?: unknown; fn?: unknown };
-    if (rec.kind === "libCall" && rec.fn === "fetch.initDispatch") {
+    if (rec.kind === "libCall" && (rec.fn === "fetch.initDispatch" || rec.fn === "fetch.initDynDispatch")) {
       found = true;
       return;
     }
@@ -12460,7 +12462,7 @@ export function moduleUsesDynInvoke(mod: IrModule): boolean {
     // A thenable's then is called through the dyn invoke path (scr_dyn_invoke_key),
     // and the thenable reads of await and adoption reach it.
     if (
-      (node.kind === "libCall" && (node.fn === "dyn.adoptPromise" || node.fn === "async.awaitDyn")) ||
+      (node.kind === "libCall" && (node.fn === "dyn.adoptPromise" || node.fn === "async.awaitDyn" || node.fn === "fetch.initDynDispatch")) ||
       node.kind === "dynInvoke" ||
       // Array.from over a dyn source: scr_dyn_arr_from lives in this unit.
       node.kind === "dynArrFrom" ||

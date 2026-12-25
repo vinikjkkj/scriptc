@@ -5232,6 +5232,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               `scr_fetch_start_value(${arg(0)}, ${strTag}, ${urlTag}, ${arg(1)}, ${initTag})`,
             );
           }
+          case "fetch.initDynDispatch":
+            return finish(`scr_fetch_init_with_dyn_dispatch(${arg(0)}, ${arg(1)})`);
           case "fetch.initDispatch": {
             // The dispatcher's own `dispatch` member, read off the record
             // through the ordinary recordGet the lowering built -- the C
