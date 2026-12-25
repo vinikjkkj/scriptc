@@ -3678,6 +3678,10 @@ export type IrLibFn =
    * construction can raise rides `dyn.construct`, which already is. */
   | "sqlite.ctorValue"
   | "sqlite.errorClassValue"
+  /** node:sqlite (scr_node_sqlite.c): the module's values by index (0 the
+   * CommonJS exports, 1 the ESM namespace, 2.. its members). Everything
+   * else about the module is ordinary dyn get, call and construct. */
+  | "nodeSqlite.value"
   /** Keyed WRITE on a dyn value — `h.onDone = cb` / `h["k"] = v` on a
    * checked-dynamic object (args: receiver, key string, value — all
    * borrowed; the runtime copies the key and retains the value in). An
@@ -11079,6 +11083,21 @@ export function moduleUsesSqliteValue(mod: IrModule): boolean {
     for (const x of Object.values(v as Record<string, unknown>)) visit(x);
   };
   visit(mod);
+  return found;
+}
+
+/** True when the module loads node:sqlite — the link switch for
+ * scr_node_sqlite.c. Every use of the module goes through this libCall. */
+export function moduleUsesNodeSqlite(mod: IrModule): boolean {
+  let found = false;
+  const work: unknown[] = [mod];
+  while (!found && work.length > 0) {
+    const v = work.pop();
+    if (v === null || typeof v !== "object") continue;
+    const rec = v as { kind?: unknown; fn?: unknown };
+    if (rec.kind === "libCall" && rec.fn === "nodeSqlite.value") found = true;
+    else for (const x of Object.values(v as Record<string, unknown>)) work.push(x);
+  }
   return found;
 }
 

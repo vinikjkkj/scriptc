@@ -16,7 +16,7 @@ import { strictAt } from "./lower-protoescape.js";
 import { EVAL_STATIC_CLASSES, RUNTIME_EMITTER_CLASS, STATS_FIELD_INDEX, DATE_T, strandTrap, BIGINT, BOOL, BYTES_ELEM_SIZE, BYTES_U8, bytesValueType, CAUGHT, DYN, internalSlotFields, ownMaskBit, isUndefinedArmedUnion, type IrLibFn, type IrNumBinOp, canBoxClassIntoDyn, DYN_HANDLE_KINDS, F64, IrExpr, IrFunction, IrGlobal, IrJsOp, IrLocal, type IrParam, IrRecordShape, IrStmt, IrType, JSVAL, KEYOBJ, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isDynBytes, isJsonSafeType, isRefCounted, isUnitType, jsOpResultKind, httpReqIsReadableIn, shapeHasAccessorSlots, streamDuplexWidensToWritable, typeEquals, typeKey } from "../../ir/nodes.js";
 import { lowerAbortProperty } from "./lower-abort.js";
 import { lowerEventProperty } from "./lower-event.js";
-import { cjsRequireAliasTargetOf, cjsRequireBindingValueOf, dynImportBindingDeclOf, requireDepValueOf } from "./lower-island.js";
+import { builtinImportAwaitSpecOf, cjsRequireAliasTargetOf, cjsRequireBindingValueOf, dynImportBindingDeclOf, requireDepValueOf } from "./lower-island.js";
 import { liveExportsOf, liveBagRef, liveDepOfBinding, isValueUse, liveNamedTwinOf, liveRecvBagOf, liveKeyOf, liveIdentityRefOf, dynValueOf } from "./cjs-live-exports.js";
 import { cjsExportRecordOf, cjsExportRecordField, cjsExportRecordRead, cjsExportRecordReadDyn, cjsExportRecordRef, isBareExportsAccess } from "./cjs-export-record.js";
 import { lowerFetchProperty, lowerRequestInitLiteral } from "./lower-fetch.js";
@@ -382,6 +382,36 @@ export function bufferStaticValueRead(L: Lowerer, expr: ts.PropertyAccessExpress
   if (!L.isStdlibGlobal(expr.expression, "Buffer")) return null;
   const loc = locOf(expr);
   return { kind: "dynKeyGet", key: { kind: "strLit", value: expr.name.text, type: STRING, loc }, value: bufferValueOf(0, loc), type: DYN, loc };
+}
+
+/** node:sqlite's values, as the runtime numbers them (scr_node_sqlite_value). */
+const NODE_SQLITE_MEMBERS: Readonly<Record<string, number>> = {
+  default: 0, DatabaseSync: 2, StatementSync: 3, Session: 4, constants: 5, backup: 6,
+};
+export function nodeSqliteValueOf(index: number, loc: SrcLoc): IrExpr {
+  return { kind: "libCall", fn: "nodeSqlite.value", args: [{ kind: "numLit", value: index, type: F64, loc }], type: DYN, loc };
+}
+
+/** A named binding of node:sqlite (`import { DatabaseSync }`, the require
+ * destructure), or null when the module has no such member. */
+export function nodeSqliteMemberValue(member: string, loc: SrcLoc): IrExpr | null {
+  const index = Object.hasOwn(NODE_SQLITE_MEMBERS, member) ? NODE_SQLITE_MEMBERS[member]! : null;
+  return index === null ? null : nodeSqliteValueOf(index, loc);
+}
+
+/** The module object a namespace binding of node:sqlite holds: the ESM
+ * namespace for `import * as` and `await import()`, the CommonJS exports
+ * object for require, `import x from` and `import x = require()`. */
+export function nodeSqliteNamespaceValue(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr {
+  let esm = false;
+  if (ts.isIdentifier(expr)) {
+    const symbol = L.checker.getSymbolAtLocation(expr);
+    const decl = symbol ? L.checker.declarationsOf(symbol)[0] : undefined;
+    if (decl !== undefined) {
+      esm = ts.isNamespaceImport(decl) || (ts.isVariableDeclaration(decl) && builtinImportAwaitSpecOf(decl) !== null);
+    }
+  }
+  return nodeSqliteValueOf(esm ? 1 : 0, loc);
 }
 
 const BUILTIN_MEMBER_IS_GLOBAL: ReadonlySet<string> = new Set([
@@ -2114,6 +2144,10 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       {
         const bi = L.builtinImportOf(expr);
         if (bi) {
+          if (bi.module === "sqlite" && !L.dynamic) {
+            const v = nodeSqliteMemberValue(bi.member, loc);
+            if (v !== null) return v;
+          }
           const c = builtinModuleConstOf(L, bi.module, bi.member);
           if (c !== undefined) return builtinConstLit(c, loc);
           // module.builtinModules — the baked Node v24 list, a fresh
@@ -2230,6 +2264,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         }
         {
           const nsModule = L.builtinNamespaceModuleOf(expr);
+          if (nsModule === "sqlite" && !L.dynamic) return nodeSqliteNamespaceValue(L, expr, loc);
           if (nsModule !== null) {
             const rec = builtinNamespaceRecordOf(L, expr, nsModule, loc);
             if (rec !== null) return rec;
@@ -3217,6 +3252,14 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         if (bi !== null && bi.module === "buffer" && isJsSourceFile(expr.getSourceFile()) && !L.dynamic) {
           const bIdx = bufferValueIndexOf(bi.member);
           if (bIdx !== undefined) return bufferValueOf(bIdx, loc);
+        }
+      }
+      // `sqlite.DatabaseSync`, `require("node:sqlite").constants`: the member of the module value.
+      {
+        const bi = L.builtinMemberOf(expr);
+        if (bi !== null && bi.module === "sqlite" && !L.dynamic) {
+          const direct = nodeSqliteMemberValue(bi.member, loc);
+          if (direct !== null) return direct;
         }
       }
       // `require('crypto').webcrypto` (any namespace spelling of the crypto module):

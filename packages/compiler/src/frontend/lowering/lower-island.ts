@@ -12,7 +12,7 @@ import { canonicalBuiltinModule, isModuleExportsAccess, cjsExportAssignmentOf, c
 import { runtimePackageOfTypesPackage } from "../shared.js";
 import { isRelativeSpecifier } from "../shared.js";
 import { dynamicImportModuleTargetOf, dynamicImportProgramTargetOf, staticDynImportBindingShape } from "./lower-modules.js";
-import { pureReemittable } from "./lower-exprs.js";
+import { nodeSqliteValueOf, pureReemittable } from "./lower-exprs.js";
 import { isEsModuleStamp } from "./lower-stmts.js";
 import { liveBagRef, liveTwinOf } from "./cjs-live-exports.js";
 import { cjsLexedExportsOf, cjsLexerVisibleNames } from "../cjs-lexer.js";
@@ -737,6 +737,9 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
        * reported as `optional dependency "better-sqlite3" is not
        * installed`, which is a package-manager instruction for a package
        * the binary already contains. */
+      if (canonicalBuiltinModule(spec) === "sqlite") {
+        return { kind: "intrinsic", name: "promise.resolve", args: [nodeSqliteValueOf(1, loc)], type: { kind: "promise", inner: DYN }, loc };
+      }
       if (spec === "better-sqlite3" && arg !== undefined) {
         // The namespace OBJECT, key for key. Node builds this one by
         // running cjs-module-lexer over the package's entry, so it is
