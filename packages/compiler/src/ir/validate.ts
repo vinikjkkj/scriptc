@@ -499,6 +499,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "fs.watchCb": { argTypes: [STRING, null], result: FSWATCHER_T },
   "watcher.close": { argTypes: [FSWATCHER_T], result: VOID },
   "abort.newController": { argTypes: [], result: ABORTCONTROLLER_T },
+  "abort.timeout": { argTypes: [F64], result: ABORTSIGNAL_T },
+  "abort.any": { argTypes: [null], result: ABORTSIGNAL_T },
   "abort.signal": { argTypes: [ABORTCONTROLLER_T], result: ABORTSIGNAL_T },
   "abort.abort": { argTypes: [ABORTCONTROLLER_T], result: VOID },
   "abort.abortReason": { argTypes: [ABORTCONTROLLER_T, DYN], result: VOID },

@@ -521,3 +521,64 @@ ScrAbortSignal *scr_abort_controller_signal(ScrAbortController *c) {
 void scr_abort_controller_abort(ScrAbortController *c, ScrDyn *reason) {
   scr_abort_signal_abort(c->sig, reason);
 }
+
+/* ── AbortSignal.timeout / AbortSignal.any ──────────────────────────── */
+
+/* The unref'd timer's callback: its one capture holds the signal. */
+static void scr_abort_timeout_fire(ScrClosure *c) {
+  ScrAbortSignal *s = (ScrAbortSignal *)scr_box_get_ref(c->caps[0]);
+  if (s->aborted) return;
+  ScrDomException *d = (ScrDomException *)scr_domex_alloc();
+  d->name = scr_str_new("TimeoutError", 12);
+  d->message = scr_str_new("The operation was aborted due to timeout", 40);
+  d->dom_code = scr_domex_code_of(d->name);
+  ScrDyn *reason = scr_dyn_from_error((ScrError *)d);
+  scr_error_release((ScrError *)d);
+  scr_abort_signal_abort(s, reason);
+  scr_dyn_release(reason);
+}
+
+ScrAbortSignal *scr_abort_signal_timeout(double ms) {
+  ScrAbortSignal *s = scr_abort_signal_new();
+  if (!scr_bytes_validate_off("delay", ms, 4294967295.0)) return s;
+  ScrClosure *clo = scr_closure_new((void *)scr_abort_timeout_fire, 1);
+  clo->caps[0] = scr_box_new_obj(scr_abort_signal_retain_v, scr_abort_signal_release_v, scr_abort_signal_trace_v);
+  scr_box_set_ref(clo->caps[0], scr_abort_signal_retain(s));
+  scr_timer_unref(scr_set_timeout_handle(clo, ms));
+  return s;
+}
+
+/* The listener any() leaves on one source: its captures are the result and that source, so the edge is released
+ * with the source's listener list and traced like any other listener's. */
+static void scr_abort_any_fire(ScrClosure *c) {
+  ScrAbortSignal *result = (ScrAbortSignal *)scr_box_get_ref(c->caps[0]);
+  ScrAbortSignal *source = (ScrAbortSignal *)scr_box_get_ref(c->caps[1]);
+  scr_abort_signal_abort(result, source->reason);
+}
+
+ScrAbortSignal *scr_abort_signal_any(ScrArr *signals) {
+  ScrAbortSignal *result = scr_abort_signal_new();
+  size_t n = (size_t)scr_arr_len(signals);
+  /* an input already aborted: born aborted with the FIRST one's reason, and no listener anywhere */
+  for (size_t i = 0; i < n; i++) {
+    ScrAbortSignal *source = (ScrAbortSignal *)scr_arr_get_ref(signals, (double)i);
+    bool aborted = source->aborted;
+    if (aborted) {
+      result->aborted = true;
+      result->reason = scr_dyn_retain(source->reason);
+    }
+    scr_abort_signal_release(source);
+    if (aborted) return result;
+  }
+  for (size_t i = 0; i < n; i++) {
+    ScrAbortSignal *source = (ScrAbortSignal *)scr_arr_get_ref(signals, (double)i); /* +1 */
+    ScrClosure *clo = scr_closure_new((void *)scr_abort_any_fire, 2);
+    clo->caps[0] = scr_box_new_obj(scr_abort_signal_retain_v, scr_abort_signal_release_v, scr_abort_signal_trace_v);
+    scr_box_set_ref(clo->caps[0], scr_abort_signal_retain(result));
+    clo->caps[1] = scr_box_new_obj(scr_abort_signal_retain_v, scr_abort_signal_release_v, scr_abort_signal_trace_v);
+    scr_box_set_ref(clo->caps[1], scr_abort_signal_retain(source));
+    scr_abort_signal_add(source, clo, true); /* the closure moves in */
+    scr_abort_signal_release(source);
+  }
+  return result;
+}
