@@ -30383,6 +30383,12 @@
     "<repo>/tests/corpus/26022-delete-on-an-island-object-removes-the-property.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts"
+   ],
+   "diags": []
   }
  }
 }
