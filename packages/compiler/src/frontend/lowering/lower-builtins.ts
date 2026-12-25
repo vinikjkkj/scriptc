@@ -12134,6 +12134,122 @@ function inertAliasExpr(L: Lowerer, e: ts.Expression): boolean {
     return heterogeneousAll(L, call, wrapped, loc);
   }
 
+/** `await Promise.allSettled([a, b])` as a statement: nothing reads the descriptions, so none is built. */
+function discardsResult(call: ts.CallExpression): boolean {
+  let node: ts.Node = call;
+  while (ts.isParenthesizedExpression(node.parent) || ts.isAwaitExpression(node.parent) || ts.isVoidExpression(node.parent)) node = node.parent;
+  return ts.isExpressionStatement(node.parent);
+}
+
+/** The discarded form of `Promise.allSettled([...])`, over entries of any mix of promise types, `null` and `undefined` included: one step per entry
+ * subscribes synchronously in order, a rejection counts like a fulfilment, a non-promise takes the one turn its Promise.resolve would, and the
+ * last step resolves the pending result with nothing between it and the awaiter (the turns of countdown(), which is Node's own shape). */
+function allSettledDrain(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): IrExpr | null {
+  const argNode = call.arguments.length === 1 ? call.arguments[0]! : null;
+  if (!argNode || !ts.isArrayLiteralExpression(argNode) || argNode.elements.length === 0 || argNode.elements.some(ts.isSpreadElement)) return null;
+  const elems = argNode.elements.map((el) => L.lowerExpr(el));
+  const armsOf = (t: IrType): readonly IrType[] => (t.kind === "union" ? L.unions.get(t.unionId)?.arms ?? [] : [t]);
+  for (const e of elems) {
+    const arms = armsOf(e.type);
+    if (!arms.every((a) => a.kind === "promise" || isUnitType(a)) || arms.filter((a) => a.kind === "promise").length > 1) return null;
+  }
+  const retT: IrType = { kind: "promise", inner: VOID };
+  const resolveT: IrType = { kind: "func", params: [], ret: VOID };
+  const rejectT: IrType = { kind: "func", params: [DYN], ret: VOID };
+  const wShapeId = L.shapes.intern(
+    [{ name: "promise", type: retT }, { name: "reject", type: rejectT }, { name: "resolve", type: resolveT }],
+    false, undefined, ["promise", "resolve", "reject"],
+  );
+  const wT: IrType = { kind: "record", shapeId: wShapeId };
+  const cntT = arrayOf(F64);
+  const zero: IrExpr = { kind: "numLit", value: 0, type: F64, loc };
+  const stepOf = (pT: IrType): string => {
+    const key = `drainstep:${typeKey(pT)}`;
+    const existing = L.retagHelpers.get(key);
+    if (existing) return existing;
+    const name = `%promise.drainstep.${L.retagHelpers.size}`;
+    L.retagHelpers.set(key, name);
+    const fnCtx = newFnCtx(true, null, { kind: "func", params: [pT, cntT, resolveT], ret: VOID }, VOID);
+    fnCtx.isAsync = true;
+    L.fnStack.push(fnCtx);
+    try {
+      const p = L.declareHiddenLocal("p", pT);
+      const cnt = L.declareHiddenLocal("cnt", cntT);
+      const done = L.declareHiddenLocal("done", resolveT);
+      const caught = L.declareHiddenLocal("e", CAUGHT);
+      const ref = (l: { id: string; type: IrType }): IrExpr => ({ kind: "varRef", localId: l.id, type: l.type, loc });
+      const left: IrExpr = { kind: "arrayGet", arr: ref(cnt), index: zero, type: F64, loc };
+      const count: IrStmt[] = [
+        { kind: "arraySet", arr: ref(cnt), index: zero, value: { kind: "bin", op: "-", left, right: { kind: "numLit", value: 1, type: F64, loc }, type: F64, loc }, loc },
+        {
+          kind: "if",
+          cond: { kind: "bin", op: "===", left, right: zero, type: BOOL, loc },
+          then: [{ kind: "exprStmt", expr: { kind: "callValue", callee: ref(done), args: [], type: VOID, loc }, loc }],
+          else_: null,
+          loc,
+        },
+      ];
+      const arms = armsOf(pT);
+      const tag = arms.findIndex((a) => a.kind === "promise");
+      const promT = arms[tag] as (IrType & { kind: "promise" }) | undefined;
+      const hop: IrStmt = { kind: "exprStmt", expr: { kind: "libCall", fn: "async.hop", args: [], type: VOID, loc }, loc };
+      let wait: IrStmt = hop;
+      if (promT) {
+        const value: IrExpr = pT.kind === "union" ? { kind: "unionNarrow", unionId: pT.unionId, tag, value: ref(p), type: promT, loc } : ref(p);
+        const awaited: IrStmt = { kind: "exprStmt", expr: { kind: "awaitExpr", value, type: promT.inner, loc }, loc };
+        wait = pT.kind === "union"
+          ? { kind: "if", cond: { kind: "unionIsTag", unionId: pT.unionId, tag, negated: false, value: ref(p), type: BOOL, loc }, then: [awaited], else_: [hop], loc }
+          : awaited;
+      }
+      L.liftedFns.push({
+        name,
+        params: [p, cnt, done].map((l) => ({ localId: l.id, name: l.name, type: l.type })),
+        returnType: VOID,
+        locals: L.ctx.locals,
+        body: [{ kind: "tryCatch", tryBody: [wait], catchBody: [], catchLocalId: caught.id, finallyBody: null, loc }, ...count],
+        loc,
+        async: true,
+      });
+    } finally {
+      L.fnStack.pop();
+    }
+    return name;
+  };
+  const types = elems.map((e) => e.type);
+  const key = `drain:${types.map(typeKey).join(",")}`;
+  let driver = L.retagHelpers.get(key);
+  if (!driver) {
+    const steps = types.map(stepOf);
+    driver = `%promise.drain.${L.retagHelpers.size}`;
+    L.retagHelpers.set(key, driver);
+    const fnCtx = newFnCtx(true, null, { kind: "func", params: types, ret: retT }, VOID);
+    L.fnStack.push(fnCtx);
+    try {
+      const params = types.map((t, i) => L.declareHiddenLocal(`p${i}`, t));
+      const w = L.declareHiddenLocal("w", wT);
+      const cnt = L.declareHiddenLocal("cnt", cntT);
+      const ref = (l: { id: string; type: IrType }): IrExpr => ({ kind: "varRef", localId: l.id, type: l.type, loc });
+      const resolve: IrExpr = { kind: "recordGet", obj: ref(w), shapeId: wShapeId, field: "resolve", type: resolveT, loc };
+      L.liftedFns.push({
+        name: driver,
+        params: params.map((l) => ({ localId: l.id, name: l.name, type: l.type })),
+        returnType: retT,
+        locals: L.ctx.locals,
+        body: [
+          { kind: "varDecl", localId: w.id, init: { kind: "promiseWithResolvers", type: wT, loc }, loc },
+          { kind: "varDecl", localId: cnt.id, init: { kind: "arrayLit", elems: [{ kind: "numLit", value: types.length, type: F64, loc }], type: cntT, loc }, loc },
+          ...params.map((p, i): IrStmt => ({ kind: "exprStmt", expr: { kind: "call", callee: steps[i]!, args: [ref(p), ref(cnt), resolve], type: retT, loc }, loc })),
+          { kind: "return", value: { kind: "recordGet", obj: ref(w), shapeId: wShapeId, field: "promise", type: retT, loc }, loc },
+        ],
+        loc,
+      });
+    } finally {
+      L.fnStack.pop();
+    }
+  }
+  return { kind: "call", callee: driver, args: elems, type: retT, loc };
+}
+
 /** The settled-result element behind an allSettled call, read off the
    * CHECKER's own result type: `Promise<R[]>` for an array argument, or
    * `Promise<[R, R, ...]>` for the tuple overload an array literal selects —
@@ -12621,6 +12737,10 @@ function inertAliasExpr(L: Lowerer, e: ts.Expression): boolean {
     // so no entry is ever unobserved, and `all` over promises that cannot
     // reject settles exactly when the last one does.
     if (member === "allSettled") {
+      if (discardsResult(call)) {
+        const drained = allSettledDrain(L, call, loc);
+        if (drained) return drained;
+      }
       const argNode = call.arguments.length === 1 ? call.arguments[0]! : null;
       const settledElem = allSettledElemType(L, call);
       if (
