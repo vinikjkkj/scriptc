@@ -3,7 +3,8 @@
  * vendored mlkem-native (see vendor/README.md), portable C only: one
  * translation unit holding all three parameter sets, with the level
  * independent code emitted once. Randomness is drawn by the caller, so only
- * the deterministic entry points are built. Linked with scr_asym.c. */
+ * the deterministic entry points are built. Linked with scr_asym.c in programs
+ * that can hold an ML-KEM key; the others get scr_mlkem_none.c. */
 #define MLK_CONFIG_NAMESPACE_PREFIX scr_mlk
 #define MLK_CONFIG_NO_RANDOMIZED_API
 /* Resolved from the vendored src/common.h, so no include path is needed. */

@@ -27,7 +27,7 @@ import { validateSidecar } from "./library/sidecar-validate.js";
 import { entryFunctionExports, type EntryExportInfo } from "./frontend/lib-exports.js";
 import { entryContractFacts, type ContractFacts } from "./frontend/lib-contract.js";
 import { moduleBoxesFunctionLikeValues, moduleUsesDestroyDyn, moduleUsesTimersPromisesValue, moduleUsesHttpDestroyDyn, moduleUsesBufferValue, moduleUsesBytesOwn, moduleUsesDynArrayOps, moduleUsesFrozenArrays, moduleLibAsyncSurface, moduleLibNondeterministicSurface, moduleEmbedsNetIsland, moduleEmbedsCompressedNpm, moduleUsesAbortSignal, moduleUsesEvent, moduleUsesAssert, moduleUsesChildStream, moduleUsesCopying, moduleUsesDc, moduleUsesDgram, moduleUsesDynAsync, moduleBoxesAsyncClassMethod, moduleUsesWebCrypto, moduleUsesDynExt, moduleUsesDynInvoke, moduleUsesEmitter, moduleUsesFetch, moduleUsesFetchStatic, moduleUsesFetchDispatch, moduleUsesFileHandle, moduleUsesFsWatch, moduleUsesAbortHttp, moduleUsesHttpBody, moduleUsesHttpPipe, moduleUsesHttp2, moduleUsesHttpServer, moduleUsesInspect, moduleUsesEngineFn, moduleUsesNet, moduleUsesNodeTest, moduleUsesProcessEvents, moduleUsesQs, moduleUsesRegex, moduleUsesCollate, moduleUsesSearchParams, moduleUsesSqlite, moduleUsesSqliteValue, moduleUsesNodeSqlite, moduleUsesStream, moduleUsesUrl, moduleUsesSymbol, moduleUsesInspColors, moduleUsesWrapWatch, moduleUsesFnText, moduleUsesWeakMap, moduleUsesTls, moduleUsesTlsCa, moduleUsesWsGlobal, moduleUsesWsDispatch, moduleUsesWrtc, moduleUsesDate, moduleUsesOpaque, moduleUsesDynGopd, moduleUsesDynGopdAny, moduleUsesDynProto, moduleUsesUrjReason, moduleUsesPromiseStatics, moduleUsesBigInt, moduleUsesDateDyn, moduleUsesDynView, moduleUsesDynClass, moduleBoxesEmitters, moduleUsesDateFmt, moduleUsesDateTz, moduleUsesDateIntl, moduleIcuUse, type IcuUse,
-  moduleUsesAsym, moduleUsesRsaPubEnc, moduleUsesCipher, moduleUsesZlib, moduleUsesZlibStream, moduleUsesTextMb, type IrLibSection, type IrModule, type IrRecordShape, type IrType, type SrcLoc , moduleBoxesProcStream, procStreamLibWriteFence} from "./ir/nodes.js";
+  moduleUsesAsym, moduleUsesMlkem, moduleUsesRsaPubEnc, moduleUsesCipher, moduleUsesZlib, moduleUsesZlibStream, moduleUsesTextMb, type IrLibSection, type IrModule, type IrRecordShape, type IrType, type SrcLoc , moduleBoxesProcStream, procStreamLibWriteFence} from "./ir/nodes.js";
 import { writeModuleFile } from "./ir/serialize.js";
 import { validateModule } from "./ir/validate.js";
 import { captureByValue } from "./ir/capture-by-value.js";
@@ -1034,6 +1034,7 @@ function programNativeFeatures(
     // main installs scr_zlib_inflate_exact on the same predicate).
     bigint: moduleUsesBigInt(mod),
     asym: moduleUsesAsym(mod),
+    mlkem: moduleUsesMlkem(mod),
     rsaPubEnc: moduleUsesRsaPubEnc(mod),
     cipher: moduleUsesCipher(mod),
     zlib: moduleUsesZlib(mod) || moduleEmbedsCompressedNpm(mod),
@@ -2605,6 +2606,7 @@ export async function compileLibrary(opts: CompileLibraryOptions): Promise<Compi
     emitter: moduleUsesEmitter(mod),
     bigint: moduleUsesBigInt(mod),
     asym: moduleUsesAsym(mod),
+    mlkem: moduleUsesMlkem(mod),
     rsaPubEnc: moduleUsesRsaPubEnc(mod),
     cipher: moduleUsesCipher(mod),
     zlib: moduleUsesZlib(mod),
