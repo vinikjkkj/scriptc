@@ -4909,6 +4909,52 @@ function evolvedLetType(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean
   return slot === null ? null : L.withUndefinedArm(slot);
 }
 
+/** `const created = { id, members: [] }; this.state = created` in TypeScript: the literal's own `[]` is never[] (the number[] slot), which no record
+ * with a `members: Member[]` field takes, and a copy would split the one object Node has. Every use of the binding that flows it whole into a record
+ * slot names that record; the literal is built as it from the start. Null unless the uses agree on one record holding every property. */
+function emptyArrayMemberFlowType(L: Lowerer, decl: ts.VariableDeclaration): IrType | null {
+  if (!ts.isIdentifier(decl.name) || decl.type !== undefined || decl.initializer === undefined || isJsSourceFile(decl.getSourceFile())) return null;
+  let init: ts.Expression = decl.initializer;
+  while (ts.isParenthesizedExpression(init)) init = init.expression;
+  if (!ts.isObjectLiteralExpression(init)) return null;
+  const emptyArray = (p: ts.ObjectLiteralElementLike): boolean =>
+    ts.isPropertyAssignment(p) && ts.isArrayLiteralExpression(p.initializer) && p.initializer.elements.length === 0;
+  if (!init.properties.some(emptyArray)) return null;
+  const names: string[] = [];
+  for (const p of init.properties) {
+    if ((!ts.isPropertyAssignment(p) && !ts.isShorthandPropertyAssignment(p)) || !(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return null;
+    names.push(p.name.text);
+  }
+  const symbol = L.checker.getSymbolAtLocation(decl.name);
+  if (!symbol) return null;
+  const text = decl.name.text;
+  let scope: ts.Node = decl.parent;
+  while (scope.parent !== undefined && !ts.isFunctionLike(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
+  let found: string | null = null;
+  let foundTs: ts.Type | null = null;
+  let agreed = true;
+  const visit = (n: ts.Node): void => {
+    if (!agreed) return;
+    if (ts.isIdentifier(n) && n !== decl.name && n.text === text && L.checker.getSymbolAtLocation(n) === symbol) {
+      const ctx = L.checker.getContextualType(n);
+      const slot = ctx ? L.checker.getNonNullableType(ctx) : null;
+      const mapped = slot ? L.mapTypeOf(slot) : null;
+      if (mapped?.kind !== "record") return;
+      const fields = L.shapes.get(mapped.shapeId)?.fields;
+      if (!fields || !names.every((name) => fields.some((f) => f.name === name))) return;
+      if (found !== null && found !== mapped.shapeId) agreed = false;
+      found = mapped.shapeId;
+      foundTs = slot;
+      return;
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(scope);
+  if (!agreed || found === null || foundTs === null) return null;
+  L.literalCtxOverride.set(init, foundTs);
+  return { kind: "record", shapeId: found };
+}
+
 export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean): IrStmt | null {
     if (webCryptoGlobalDestructure(L, decl)) return null;
     refuseWebCryptoFlowsAt(L, decl);
@@ -5257,8 +5303,9 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     // poisons, still declare the local when its type is representable, so
     // later references to this name don't produce cascading errors.
     let init: IrExpr;
+    const flowType = isLet ? null : emptyArrayMemberFlowType(L, decl);
     try {
-      const tableExpect = isLet ? null : uniformTupleArrayExpectation(L, decl);
+      const tableExpect = isLet ? null : (uniformTupleArrayExpectation(L, decl) ?? flowType);
       init = tableExpect
         ? L.lowerExprExpecting(decl.initializer, tableExpect)
         : L.lowerExpr(decl.initializer);
@@ -5301,6 +5348,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
       console.error(`[adoptwhy${isLet ? "-let" : ""}] ${l.file}:${l.start} ${d.name.getText()}: record -> ${t.kind === "object" ? `object:${t.className}` : t.kind}`);
     };
     let type =
+      flowType ??
       // A binding holding a freshly constructed SYNTHESIZED PROTOTYPE-CLASS
       // instance whose checker type maps to NOTHING. The `any` is not
       // information: this world's checker performs no JS constructor-function
