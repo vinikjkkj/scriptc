@@ -30550,6 +30550,18 @@
     "<repo>/tests/corpus/26601-crypto-namespace-cast-alias.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26602-conditional-spread-changeable-condition-and-source.ts": {
+   "order": [
+    "<repo>/tests/corpus/26602-conditional-spread-changeable-condition-and-source.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26603-crypto-mlkem-nist-vectors.ts": {
+   "order": [
+    "<repo>/tests/corpus/26603-crypto-mlkem-nist-vectors.ts"
+   ],
+   "diags": []
   }
  }
 }
