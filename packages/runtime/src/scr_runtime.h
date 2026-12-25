@@ -5503,6 +5503,10 @@ typedef struct ScrDynObjExt {
   /* OBJ receivers only: the HASH INDEX of a large member table (scr_json.c, "the member index"). NULL for every object under
    * SCR_OBJ_IDX_MIN members, and dropped by the one operation that moves entries (a delete). Last, so no earlier offset moves. */
   struct ScrDynObjIdx *idx;
+  /* ARRAY receivers only: the static array this dyn array was built from (owned, NULL for none) -- see scr_dyn_arr_note_source. `src_traced` says
+   * whether it is a cycle node, stored here so the collector's teardown need not read it. */
+  struct ScrArr *src;
+  bool src_traced;
 } ScrDynObjExt;
 
 /* Attribute bits of one symbol-keyed property. A plain assignment makes all
@@ -6630,6 +6634,13 @@ ScrDyn *scr_dyn_new_arr(void);
  * extras object or NULL; a keyed read (+1 or NULL); a keyed write (value
  * MOVED). exec/match results ride these. */
 ScrDyn *scr_dyn_arr_extras(const ScrDyn *a);
+/* A record[] whose element shape is a VIEW SHAPE crossed into the dyn array `d`: its elements are now views of `d`'s own items, so `v` is remembered and
+ * scr_dyn_arr_source_take hands `v` itself back while the two still agree element for element. It never refuses a write on either side: a change just
+ * makes the take answer NULL and the caller converts as before. */
+void scr_dyn_arr_note_source(ScrDyn *d, struct ScrArr *v);
+/* The noted source at +1 when it has this element type (`elem_retain`), `d`'s length, and every element's view slot (at `view_off`) is `d`'s item at
+ * that index; NULL otherwise. */
+struct ScrArr *scr_dyn_arr_source_take(const ScrDyn *d, void *(*elem_retain)(void *), size_t view_off);
 ScrDyn *scr_dyn_arr_key_get(const ScrDyn *d, const ScrStr *k);
 void scr_dyn_arr_extra_set(ScrDyn *a, const char *key, size_t key_len, ScrDyn *value);
 bool scr_dyn_arr_has_extra(const ScrDyn *a, const char *key, size_t key_len);

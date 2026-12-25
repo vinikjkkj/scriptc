@@ -31,7 +31,7 @@
  *   ScrBytes { rc +0; len +8; elem +16; data +24 }.
  *   ScrDynPath { parent, key, index } — the %ScrDynPath type. */
 import type { IrBytesElem, IrClassDef, IrFunction, IrRecordShape, IrType } from "../../ir/nodes.js";
-import { EMITTER_MIXIN_FIELD_NAME, RUNTIME_EMITTER_CLASS, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, dynErrorClassKind, isDynErrorClass } from "../../ir/nodes.js";
+import { EMITTER_MIXIN_FIELD_NAME, RUNTIME_EMITTER_CLASS, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, viewElemShape, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, dynErrorClassKind, isDynErrorClass } from "../../ir/nodes.js";
 import { armDiscrimLits, dynNeverArm, dynNeverIn, canAdaptDynFuncTo, dynRestApplyable, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, isRefCounted, strandedFuncReason, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { EVAL_STATIC_CLASSES } from "../../ir/nodes.js";
 import { isIntegerKeyName } from "../../ir/nodes.js";
@@ -2563,6 +2563,23 @@ export class LlDyn {
         const c = childC(elem);
         requireKind(DK.ARR, "dca");
         originRecover("dca");
+        // The typed array this dyn array was built from, while the two still agree element for element (scr_dyn_arr_note_source).
+        const srcShape = viewElemShape(host.recordsById, elem);
+        if (srcShape !== null) {
+          const { retain } = vAdapters(host, elem);
+          host.declare(`declare ptr @scr_dyn_arr_source_take(ptr, ptr, i64)`);
+          const struct = mangleRecordStruct(srcShape.id);
+          const got = B.tmp();
+          B.line(`${got} = call ptr @scr_dyn_arr_source_take(ptr %d, ptr ${retain}, i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 0, i32 ${viewSlotIndex(srcShape)}) to i64))`);
+          const hit = B.tmp();
+          B.line(`${hit} = icmp ne ptr ${got}, null`);
+          const lHit = B.newLabel("dca.src");
+          const lMiss = B.newLabel("dca.nosrc");
+          B.condBr(hit, lHit, lMiss);
+          B.startBlock(lHit);
+          B.terminate(`ret ptr ${got}`);
+          B.startBlock(lMiss);
+        }
         const n = this.lenOf(B, "%d");
         const a = B.tmp();
         B.line(`${a} = ${arrNewCall(host, elem, n)}`);
@@ -4177,6 +4194,11 @@ export class LlDyn {
         B.line(`store double ${i2}, ptr ${iSlot}`);
         B.br(lc);
         B.startBlock(le);
+        // Every element of a view shape is now a view of d's own items: remember %v, so the cast back hands out this array instead of a new one.
+        if (viewElemShape(host.recordsById, elem) !== null) {
+          host.declare(`declare void @scr_dyn_arr_note_source(ptr, ptr)`);
+          B.line(`call void @scr_dyn_arr_note_source(ptr ${d}, ptr %v)`);
+        }
         if (cyclicArr) B.line(`call void @scr_dyn_from_leave()`);
         B.terminate(`ret ptr ${d}`);
         break;

@@ -8,7 +8,7 @@
 import type { CEmitter } from "./emitter.js";
 import { compressFieldRuns, type FieldBlock } from "./field-loop.js";
 import { rcSitesRequested } from "./emitter.js";
-import { moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
+import { viewElemShape, moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
 import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, dynNeverIn, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { cDecl, cStringLiteral, cType, elemAccess, releaseCallC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleAsyncSpawn, mangleClassStruct, mangleField, mangleFunction, mangleFnClosure, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
@@ -3140,6 +3140,12 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         const c = childC(elem);
         d.push(fail(`  `, "array.kind", `d->kind != SCR_DYN_ARR`, `NULL`));
         d.push(originRecover(`  `));
+        // The typed array this dyn array was built from, while the two still agree element for element (scr_dyn_arr_note_source).
+        const srcShape = viewElemShape(E.recordsById, elem);
+        if (srcShape !== null) {
+          const { retain } = vAdapters(elem);
+          d.push(`  { ScrArr *sc_s = scr_dyn_arr_source_take(d, ${retain}, offsetof(${mangleRecordStruct(srcShape.id)}, ${VIEW_MEMBER})); if (sc_s != NULL) return sc_s; }`);
+        }
         d.push(`  ScrArr *a = ${E.arrNewC(elem, "d->v.arr.len")};`);
         d.push(`  for (size_t i = 0; i < d->v.arr.len; i++) {`);
         d.push(`    ScrDynPath p = { path, NULL, i };`);
@@ -4147,6 +4153,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           d.push(`    ${releaseCallC(elem, "e")};`);
         }
         d.push(`  }`);
+        // Every element of a view shape is now a view of d's own items: remember `v`, so the cast back hands out this array instead of a new one.
+        if (viewElemShape(E.recordsById, elem) !== null) d.push(`  scr_dyn_arr_note_source(d, v);`);
         if (cyclicArr) d.push(`  scr_dyn_from_leave();`);
         d.push(`  return d;`);
         break;

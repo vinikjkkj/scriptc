@@ -122,7 +122,7 @@ static void scr_json_key_free(char *key, size_t key_len) {
  * pool, not the key pool: a pool is only self-consistent if every block
  * in it was sized by one rule.
  */
-const ScrDynObjExt scr_dyn_obj_ext_none = {NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+const ScrDynObjExt scr_dyn_obj_ext_none = {NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false};
 
 #if SCR_JSON_KEY_POOL
 static ScrPool scr_dyn_ext_blocks;
@@ -149,6 +149,8 @@ ScrDynObjExt *scr_dyn_ext_w(ScrDyn *d) {
   e->extras = NULL;
   e->syms = NULL;
   e->idx = NULL;
+  e->src = NULL;
+  e->src_traced = false;
   d->v.obj.ext = e;
   return e;
 }
@@ -181,6 +183,8 @@ static __attribute__((noinline)) void scr_dyn_ext_drop_block(ScrDynObjExt *e, bo
     scr_dyn_release(e->slots);
     scr_dyn_release(e->extras);
   }
+  /* A traced source was accounted for by the collector's trace; an untraced one is a plain counted reference on both paths. */
+  if (e->src != NULL && (release || !e->src_traced)) scr_arr_release(e->src);
 #ifdef SCR_SYMTAB
   if (e->syms != NULL) scr_dyn_sym_free_table(e->syms, release);
 #endif
@@ -206,6 +210,24 @@ void scr_dyn_ext_drop(ScrDyn *d, bool release) {
  * the same block the OBJ arm keeps, at the same offset. */
 ScrDyn *scr_dyn_arr_extras(const ScrDyn *a) {
   return a->kind == SCR_DYN_ARR ? scr_dyn_ext(a)->extras : NULL;
+}
+
+void scr_dyn_arr_note_source(ScrDyn *d, ScrArr *v) {
+  if (d->kind != SCR_DYN_ARR || v->len == 0) return;
+  ScrDynObjExt *e = scr_dyn_ext_w(d);
+  if (e->src != NULL) return;
+  e->src = scr_arr_retain(v);
+  e->src_traced = v->elem_trace != NULL;
+}
+
+ScrArr *scr_dyn_arr_source_take(const ScrDyn *d, void *(*elem_retain)(void *), size_t view_off) {
+  ScrArr *a = scr_dyn_ext(d)->src;
+  if (a == NULL || a->len != d->v.arr.len || a->elem_retain != elem_retain || a->flags != 0 || scr_dyn_arr_is_frozen(d)) return NULL;
+  for (size_t i = 0; i < a->len; i++) {
+    const char *e = (const char *)(uintptr_t)a->data[i];
+    if (e == NULL || *(ScrDyn *const *)(const void *)(e + view_off) != d->v.arr.items[i]) return NULL;
+  }
+  return scr_arr_retain(a);
 }
 
 /* +1 on a hit; NULL when the array has no such named property. */
@@ -843,6 +865,7 @@ static void scr_dyn_trace(void *o, ScrTraceVisit visit, void *ctx) {
     for (size_t i = 0; i < d->v.arr.len; i++) visit(d->v.arr.items[i], ctx);
     /* the named-property table of an exec result / expando'd array */
     visit(scr_dyn_ext(d)->extras, ctx);
+    if (scr_dyn_ext(d)->src_traced) visit(scr_dyn_ext(d)->src, ctx);
     if (d->static_copy && dyn_origin_ntraced != 0) dyn_origin_trace(d, visit, ctx);
 #ifdef SCR_SYMTAB
     if (scr_dyn_ext(d)->syms != NULL) scr_dyn_sym_trace_table(scr_dyn_ext(d)->syms, visit, ctx);
