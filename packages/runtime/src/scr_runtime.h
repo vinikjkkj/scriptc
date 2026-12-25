@@ -5959,6 +5959,10 @@ ScrDyn *scr_json_parse_revive(ScrStr *text, ScrDyn *reviver);
 
 /* BORROWED member lookup on a SCR_DYN_OBJ; NULL when the key is absent.
  * OWN members only — the prototype chain is scr_dyn_proto_get's. */
+/* `x === o.K` for a CommonJS export bag `o` (the emitters' dynScalarEq over a literal key of an `%exportsbag`): 1 or 0 while K is an own plain data
+ * member of the ordinary object holding a number, string or boolean, compared in place. -1 for every other state, and the caller reads the member the
+ * ordinary way. `*at` is the call site's last entry index, verified on every use. */
+int scr_dyn_member_strict_eq(const ScrDyn *x, const ScrDyn *o, const char *key, size_t key_len, uint32_t *at);
 ScrDyn *scr_dyn_obj_get(const ScrDyn *d, const char *key, size_t key_len);
 
 /* ── the prototype chain ───────────────────────────────────────────────

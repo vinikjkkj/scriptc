@@ -12223,6 +12223,24 @@ export function dynKeyGetUsesLitTwin(mod: IrModule, key: IrExpr): boolean {
   return moduleHasBoxableClass(mod);
 }
 
+/** `x === bag.K`: a strict equality whose right side reads a literal key of a CommonJS export bag (`const T = require(...)` then `case T.K:`).
+ * Both emitters answer it through scr_dyn_member_strict_eq, which compares the member in place while it is a plain own data scalar and otherwise
+ * says so, and then they run the ordinary read. `init` is the requirer's module guard (it runs first, as before); `bag` is the bag's module
+ * global, borrowed by the in-place compare (it runs no code), and `read` is the read without the guard. */
+export function exportMemberCompare(e: IrExpr & { kind: "dynScalarEq" }): { init: readonly IrStmt[]; bag: string; key: string; read: IrExpr } | null {
+  const read = e.right;
+  if (e.sameValue === true || e.left.type.kind !== "dyn" || read.kind !== "dynKeyGet" || read.key.kind !== "strLit") return null;
+  let bag = read.value;
+  let init: readonly IrStmt[] = [];
+  if (bag.kind === "seqExpr") {
+    init = bag.stmts;
+    bag = bag.result;
+  }
+  if (bag.kind !== "varRef" || !bag.localId.endsWith("%exportsbag")) return null;
+  if (!init.every((s) => s.kind === "exprStmt" && s.expr.kind === "call" && s.expr.type.kind === "void")) return null;
+  return { init, bag: bag.localId, key: read.key.value, read: { ...read, value: bag } };
+}
+
 /** The record builder's INSTANCE lane (backend/kindgate.ts kindgateInstanceLane) is emitted
  * only for a module that can hold both halves of it: a class that boxes into the dyn
  * tree by reference (an instance receiver can exist) and a `dynCheck` (a checked cast
