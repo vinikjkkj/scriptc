@@ -17,9 +17,10 @@ enum E {
   B,
 }
 
-// The enum OBJECT as a value: no runtime representation exists.
+// The enum OBJECT as a value: no runtime representation exists. A const alias of it reads members; the object itself does not.
 const grabbed = E;
 console.log(grabbed.A);
+console.log(grabbed);
 
 // Reverse lookups through a runtime index.
 let i = 0;
