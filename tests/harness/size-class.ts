@@ -1876,7 +1876,7 @@ export const STATIC_CLASS_RECORDED = platform === "win32" ? 120_832 : null;
 /* 2026-12-25 (lever 1, literal-pattern replace): RE-RECORDED 225_792 -> 229_376 (+3_584). Only +1_024 of it is this change (file 228,352 on main 089064064, 229,376 here, zig
  * 0.16.0 x86_64-windows-gnu cross build; .text +416, see REGEX_CLASS_TEXT_RECORDED, the rest is file alignment); +2_560 is main's own drift, under one page and so silent.
  * The sum reached REGEX_CLASS_MAX exactly, so the win32 ceiling moves by the file's rule, RECORDED + 2 x SIZE_DRIFT_PAGE. */
-export const REGEX_CLASS_RECORDED = platform === "win32" ? 229_376 : null;
+export const REGEX_CLASS_RECORDED = platform === "win32" ? 229_888 : null;
 
 /** The complaint a recorded-figure check makes, or null when the size is
  * within one page of what was recorded. A string rather than a thrown
@@ -2483,7 +2483,12 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 72_998 : null;
  * job 160243129561 (Windows 3/20; x86_64-windows-gnu, zigcc, zig 0.16.0): 139,334. The local cross build of this probe reads main 089064064 138,902 and this change 139,318 (the
  * same +416). All of it is scr_replace_impl (the literal check and the byte search, inlined; 1,356 -> 1,787 bytes in the object). What it bought, bench run 44825761231 /
  * 44825908625 (callgrind Ir, vs main 88b60ad18): REST app -1.414%, messaging-mysql -0.405%, messaging-redis -0.642%; lre_exec halves on all three. hello does not move. */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 139_334 : null;
+/* 2026-12-25 (lever 2, perf(runtime) literal pattern and a replacement without '$' swapped on the stored bytes): REGEX_CLASS_TEXT_RECORDED 139_334 -> 139_942 (+608 on the record;
+ * +624 over lever 1's 139,318 read by the same method; win32 only). MEASURED locally, zig 0.16.0 x86_64-windows-gnu cross build; CI read this probe 16 above the local build for
+ * lever 1. scr_replace_impl grew 1,787 -> 2,254 bytes in the object (the swap loop and a second inlined byte search). Keeping the search out of line saves 208 bytes and was not
+ * taken: it adds a call per occurrence on the measured path. What it bought, bench run 44833046118 (callgrind Ir, vs lever 1): REST app -1.439%, lre_exec 30.7M -> 0.48M.
+ * hello does not move. File size 229,376 -> 229,888 (+512, one file alignment unit). */
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 139_942 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
