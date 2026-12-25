@@ -166,7 +166,26 @@ static void sample_threads(pid_t root) {
   closedir(d);
 }
 
-typedef struct { double t_ms, cpu_ms; long hwm_kb; char *line; } Mark;
+/* lab: per-mark kernel counters of the lane (utime, stime in ms from stat; minflt from stat; context switches from status, main thread) */
+typedef struct { double u_ms, s_ms; unsigned long long minflt; long vcsw, ivcsw; } Kc;
+static void read_kc(pid_t pid, Kc *k) {
+  char path[64], buf[4096]; memset(k, 0, sizeof *k);
+  snprintf(path, sizeof path, "/proc/%d/stat", (int)pid);
+  FILE *f = fopen(path, "r"); if (f) {
+    size_t n = fread(buf, 1, sizeof buf - 1, f); fclose(f); buf[n] = 0;
+    char *p = strrchr(buf, ')'); unsigned long long mf, ut, st;
+    if (p && sscanf(p + 2, "%*c %*d %*d %*d %*d %*d %*u %llu %*u %*u %*u %llu %llu", &mf, &ut, &st) == 3) { k->minflt = mf; k->u_ms = (double)ut * 1000.0 / hz; k->s_ms = (double)st * 1000.0 / hz; }
+  }
+  snprintf(path, sizeof path, "/proc/%d/status", (int)pid);
+  f = fopen(path, "r"); if (f) {
+    while (fgets(buf, sizeof buf, f)) {
+      if (!strncmp(buf, "voluntary_ctxt_switches:", 24)) k->vcsw = strtol(buf + 24, NULL, 10);
+      else if (!strncmp(buf, "nonvoluntary_ctxt_switches:", 27)) k->ivcsw = strtol(buf + 27, NULL, 10);
+    }
+    fclose(f);
+  }
+}
+typedef struct { double t_ms, cpu_ms; long hwm_kb; char *line; Kc kc; } Mark;
 static Mark *marks; static int nmarks, capmarks;
 
 int main(int argc, char **argv) {
@@ -199,7 +218,7 @@ int main(int argc, char **argv) {
   double last_kids_scan = 0, last_thr = 0; int thr_on = getenv("PMON_THREADS") && getenv("PMON_THREADS")[0] == '1';
   int exited = 0; siginfo_t si;
   memset(&si, 0, sizeof si);
-  double cpu_self = 0, cpu_kids = 0;
+  double cpu_self = 0, cpu_kids = 0; Kc endkc; memset(&endkc, 0, sizeof endkc);
   while (1) {
     struct pollfd pf = { pfd[0], POLLIN, 0 };
     int pr = pipe_open ? poll(&pf, 1, 0) : 0;
@@ -217,7 +236,7 @@ int main(int argc, char **argv) {
               double s = 0; read_stat(pid, &s, NULL, NULL);
               long h = read_hwm_kb(pid); if (h > hwm_max) hwm_max = h;
               if (nmarks == capmarks) { capmarks = capmarks ? capmarks * 2 : 64; marks = realloc(marks, capmarks * sizeof(Mark)); }
-              marks[nmarks].t_ms = now_ms() - t0; marks[nmarks].cpu_ms = s; marks[nmarks].hwm_kb = h; marks[nmarks].line = strdup(linebuf);
+              read_kc(pid, &marks[nmarks].kc); marks[nmarks].t_ms = now_ms() - t0; marks[nmarks].cpu_ms = s; marks[nmarks].hwm_kb = h; marks[nmarks].line = strdup(linebuf);
               nmarks++;
             }
             ll = 0;
@@ -234,6 +253,7 @@ int main(int argc, char **argv) {
     if (waitid(P_PID, pid, &si, WEXITED | WNOHANG | WNOWAIT) == 0 && si.si_pid == pid) { exited = 1; }
     if (exited) {
       read_stat(pid, &cpu_self, &cpu_kids, NULL);
+      read_kc(pid, &endkc);
       /* drain whatever is left in the pipe */
       while (pipe_open) {
         ssize_t n = read(pfd[0], rb, sizeof rb);
@@ -251,13 +271,14 @@ int main(int argc, char **argv) {
   FILE *o = out ? fopen(out, "w") : stderr;
   if (!o) o = stderr;
   fprintf(o, "{\"exit\":%d,\"signaled\":%d,\"wall_ms\":%.1f,\"cpu_self_ms\":%.1f,\"cpu_kids_ms\":%.1f,"
-             "\"cpu_ru_ms\":%.1f,\"rss_peak_kb\":%ld,\"rss_peak_ru_kb\":%ld,\"kids_rss_peak_kb\":%ld,\"hz\":%ld,\"cpu_ru_utime_us\":%lld,\"cpu_ru_stime_us\":%lld,\"marks\":[",
+             "\"cpu_ru_ms\":%.1f,\"rss_peak_kb\":%ld,\"rss_peak_ru_kb\":%ld,\"kids_rss_peak_kb\":%ld,\"hz\":%ld,\"cpu_ru_utime_us\":%lld,\"cpu_ru_stime_us\":%lld,\"t0_ms\":%.3f,\"self_u_ms\":%.1f,\"self_s_ms\":%.1f,\"self_minflt\":%llu,\"ru_minflt\":%ld,\"ru_majflt\":%ld,\"ru_nvcsw\":%ld,\"ru_nivcsw\":%ld,\"marks\":[",
           code, WIFSIGNALED(status) ? 1 : 0, wall, cpu_self, cpu_kids,
           ru.ru_utime.tv_sec * 1e3 + ru.ru_utime.tv_usec / 1e3 + ru.ru_stime.tv_sec * 1e3 + ru.ru_stime.tv_usec / 1e3,
           hwm_max, ru.ru_maxrss, kids_hwm_max, hz,
-          (long long)ru.ru_utime.tv_sec * 1000000LL + ru.ru_utime.tv_usec, (long long)ru.ru_stime.tv_sec * 1000000LL + ru.ru_stime.tv_usec);
+          (long long)ru.ru_utime.tv_sec * 1000000LL + ru.ru_utime.tv_usec, (long long)ru.ru_stime.tv_sec * 1000000LL + ru.ru_stime.tv_usec,
+          t0, endkc.u_ms, endkc.s_ms, endkc.minflt, ru.ru_minflt, ru.ru_majflt, ru.ru_nvcsw, ru.ru_nivcsw);
   for (int m = 0; m < nmarks; m++) {
-    fprintf(o, "%s{\"t_ms\":%.1f,\"cpu_ms\":%.1f,\"hwm_kb\":%ld,\"line\":\"", m ? "," : "", marks[m].t_ms, marks[m].cpu_ms, marks[m].hwm_kb);
+    fprintf(o, "%s{\"t_ms\":%.1f,\"cpu_ms\":%.1f,\"hwm_kb\":%ld,\"u_ms\":%.1f,\"s_ms\":%.1f,\"minflt\":%llu,\"vcsw\":%ld,\"ivcsw\":%ld,\"line\":\"", m ? "," : "", marks[m].t_ms, marks[m].cpu_ms, marks[m].hwm_kb, marks[m].kc.u_ms, marks[m].kc.s_ms, marks[m].kc.minflt, marks[m].kc.vcsw, marks[m].kc.ivcsw);
     for (char *c = marks[m].line; *c; c++) { if (*c == '"' || *c == '\\') fputc('\\', o); if ((unsigned char)*c >= 32) fputc(*c, o); }
     fprintf(o, "\"}");
   }
