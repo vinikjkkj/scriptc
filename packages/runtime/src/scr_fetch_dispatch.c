@@ -121,7 +121,9 @@ static ScrStr *fd_piece(const ScrDyn *d) {
   if (d->kind == SCR_DYN_BYTES) {
     ScrBytes *b = scr_dyn_bytes_unbox(d);
     if (b == NULL) return NULL;
-    return scr_str_new((const char *)b->data, b->len);
+    ScrStr *s = scr_str_new((const char *)b->data, b->len);
+    scr_bytes_release(b); /* the unbox is +1 */
+    return s;
   }
   return NULL;
 }
@@ -172,6 +174,7 @@ static ScrDyn *fd_on_data(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
     if (args[0]->kind == SCR_DYN_BYTES) {
       ScrBytes *b = scr_dyn_bytes_unbox(args[0]);
       if (b != NULL) scr_fetch_xfer_data(h->t, b->data, b->len);
+      scr_bytes_release(b); /* the unbox is +1; the transfer copies what it is fed */
     } else {
       /* A string chunk. The oracle takes one (measured) and puts its
        * bytes in the body unchanged. */
