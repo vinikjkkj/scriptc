@@ -18337,6 +18337,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26625-fetch-dispatcher-of-an-unproved-shape-never-dials-direct.ts": {
+   "order": [
+    "<repo>/tests/corpus/26625-fetch-dispatcher-of-an-unproved-shape-never-dials-direct.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26626-fetch-literal-dispatcher-typed-unknown-is-not-dropped.ts": {
+   "order": [
+    "<repo>/tests/corpus/26626-fetch-literal-dispatcher-typed-unknown-is-not-dropped.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/26627-declared-class-intersected-with-its-own-narrowing/main.ts": {
    "order": [
     "<repo>/tests/corpus/26627-declared-class-intersected-with-its-own-narrowing/main.ts"
@@ -18346,6 +18358,12 @@
   "<repo>/tests/corpus/26628-async-return-of-a-promise-or-unit-value.ts": {
    "order": [
     "<repo>/tests/corpus/26628-async-return-of-a-promise-or-unit-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26629-declared-interface-intersected-with-its-own-narrowing/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/26629-declared-interface-intersected-with-its-own-narrowing/main.ts"
    ],
    "diags": []
   },
