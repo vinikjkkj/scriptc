@@ -76,6 +76,8 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+# LAB (lazyconv, never land): upload the emitted C of every build
+for f in "$BENCH_WORK"/out/*/build/*.c; do [ -f "$f" ] && gzip -c "$f" > "$ART/$(basename "$(dirname "$(dirname "$f")")")-$(basename "$f").gz"; done; ls -l "$ART"
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
