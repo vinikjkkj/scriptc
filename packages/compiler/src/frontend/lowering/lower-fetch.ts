@@ -113,9 +113,6 @@ const FETCH_INIT_DOCUMENTED_OPTIONS: ReadonlySet<string> = new Set([
 const INIT_HINT = "method, headers, body and signal are the lowered fetch init options";
 
 const INIT_POINTED_HINTS: Record<string, string | undefined> = {
-  redirect:
-    "this fetch always follows redirects (fetch's 20-hop default); " +
-    "'manual' and 'error' would need the hop to stop mid-flight",
   cache: "there is no HTTP cache in this runtime, so every mode but the default would be a lie",
   credentials: "no cookie jar exists here, so 'include' could not include anything",
   keepalive: "there is no connection pool: every request dials its own socket",
@@ -267,6 +264,8 @@ interface Init {
    * request head — the init HOLDS it and the transfer delegates instead of
    * dialling. */
   dispatcher: DispatcherUse | null;
+  /** `redirect`, a string the runtime checks as Node's Request does. */
+  redirect: IrExpr | null;
   /** A dispatcher whose shape is not proved: the value as dyn, decided at run time. Never set with `dispatcher`. */
   dynDispatcher?: IrExpr | undefined;
 }
@@ -329,7 +328,7 @@ function headersValue(L: Lowerer, node: ts.Expression, into: Init, loc: SrcLoc):
 
 /** The init OBJECT LITERAL, walked key by key. */
 function initLiteral(L: Lowerer, node: ts.Expression, loc: SrcLoc): Init {
-  const into: Init = { method: null, bodyText: false, headerPairs: null, headerDyn: null, body: null, signal: null, dispatcher: null };
+  const into: Init = { method: null, bodyText: false, headerPairs: null, headerDyn: null, body: null, signal: null, dispatcher: null, redirect: null };
   if (!ts.isObjectLiteralExpression(node)) {
     L.noLowering("fetch with a computed init argument", node,
       "an object literal is the lowered form: the request has one fixed shape and " +
@@ -395,6 +394,12 @@ function applyKey(
       into.signal = v;
       return;
     }
+    case "redirect": {
+      const v = L.lowerExpr(value);
+      if (v.type.kind !== "string") L.badType(value, L.typeOf(value));
+      into.redirect = v;
+      return;
+    }
     case "dispatcher": {
       const plan = dispatcherPlanFor(L, L.mapTypeOf(L.typeOf(value)));
       into.dispatcher = plan === null ? null : { ...plan, value: L.lowerExpr(value) };
@@ -447,8 +452,10 @@ function initValueExpr(L: Lowerer, init: Init, loc: SrcLoc): IrExpr {
     if (hasSignal) args.push(init.signal!);
     return { kind: "libCall", fn, args, type: REQUESTINIT_T, loc };
   };
-  if (init.dynDispatcher !== undefined) return dynDispatchWrap(bare(), init.dynDispatcher, loc);
-  return init.dispatcher === null ? bare() : dispatchWrap(L, init.dispatcher, bare, loc);
+  const whole = (): IrExpr =>
+    init.redirect === null ? bare() : { kind: "libCall", fn: "fetch.initRedirect", args: [bare(), init.redirect], type: REQUESTINIT_T, loc };
+  if (init.dynDispatcher !== undefined) return dynDispatchWrap(whole(), init.dynDispatcher, loc);
+  return init.dispatcher === null ? whole() : dispatchWrap(L, init.dispatcher, whole, loc);
 }
 
 /** Is `t` exactly `RequestInit | undefined` — the slot an optional init
@@ -685,13 +692,13 @@ export function lowerStaticFetchCall(L: Lowerer, call: ts.CallExpression): IrExp
   const init =
     call.arguments.length === 2
       ? initLiteral(L, call.arguments[1]!, loc)
-      : { method: null, bodyText: false, headerPairs: null, headerDyn: null, body: null, signal: null, dispatcher: null };
+      : { method: null, bodyText: false, headerPairs: null, headerDyn: null, body: null, signal: null, dispatcher: null, redirect: null };
 
   // A dispatcher was written at the call site. The four go* entries take a
   // folded head and no dispatcher, so this builds the init as a VALUE
   // through the SAME key walk and hands it to goInit — one transfer path,
   // and the two spellings cannot describe different requests.
-  if (init.dispatcher !== null || init.dynDispatcher !== undefined) {
+  if (init.dispatcher !== null || init.dynDispatcher !== undefined || init.redirect !== null) {
     return {
       kind: "libCall",
       fn: "fetch.goInit",
