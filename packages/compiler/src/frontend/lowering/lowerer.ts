@@ -20403,8 +20403,17 @@ export class Lowerer {
 
   accessorProducerProp(sym: ts.Symbol): boolean {
     this.accessorProducerCache ??= this.scanAccessorProducers();
-    return this.accessorProducerCache.has(sym);
+    if (this.accessorProducerCache.has(sym)) return true;
+    // `Pick<Session, "list">` (and any mapped type keeping the declaration) reads the same object: its property takes the same slot.
+    if (this.accessorProducerDecls === null) {
+      this.accessorProducerDecls = new Set();
+      for (const producer of this.accessorProducerCache) for (const d of this.checker.declarationsOf(producer)) this.accessorProducerDecls.add(d);
+    }
+    const decls = this.checker.declarationsOf(sym);
+    return decls.length > 0 && decls.every((d) => this.accessorProducerDecls!.has(d));
   }
+
+  private accessorProducerDecls: Set<ts.Node> | null = null;
 
   /** Hidden symbol slots declared by `Object.defineProperty`, per class
    * declaration — the whole-program pre-pass (lower-classes.ts). Lazy for
@@ -20929,7 +20938,13 @@ export class Lowerer {
       if (sf.isDeclarationFile) continue;
       ts.forEachChild(sf, visit);
     }
-    for (const d of dataFilled) out.delete(d);
+    for (const d of dataFilled) {
+      // A literal filling a mapped view of the property with data vetoes the property itself too.
+      for (const producer of out) {
+        if (this.checker.declarationsOf(producer).some((x) => this.checker.declarationsOf(d).includes(x))) out.delete(producer);
+      }
+      out.delete(d);
+    }
     return out;
   }
 
