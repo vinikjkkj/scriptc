@@ -1806,6 +1806,46 @@ export function setGenGateKeys(keys: ReadonlySet<string>): void {
 function genGateHit(kind: "G" | "R", typeText: string): boolean {
   return genGateKeys.size > 0 && genGateKeys.has(`${kind}:${typeText}`);
 }
+/** `AsyncIterable<T> | Iterable<U>`, U being T or Promise<T>: the value `for await` consumes through whichever protocol it has. It is a union of the
+ * representations a value of those types can have here: an array (which is what Iterable<U> maps to), a live sync generator, an async generator.
+ * The generator channels are the lib's defaults for both interfaces (TReturn unused, TNext any). Null for every other union. */
+function iterableSourceUnion(parts: readonly ts.Type[], ctx: TypeMapperCtx): IrType | null {
+  const units: IrType[] = [];
+  let asyncArg: ts.Type | undefined;
+  let syncArg: ts.Type | undefined;
+  for (const part of parts) {
+    if (part.flags & ts.TypeFlags.Undefined) units.push(UNDEFINED_T);
+    else if (part.flags & ts.TypeFlags.Null) units.push(NULL_T);
+    else {
+      const sym = part.getSymbol();
+      if (sym === undefined || (sym.name !== "AsyncIterable" && sym.name !== "Iterable")) return null;
+      const stdlib = ctx.checker.declarationsOf(sym).some((d) => ts.isInterfaceDeclaration(d) && ctx.isStdlibFile(d.getSourceFile()));
+      const arg = ctx.checker.getTypeArguments(part as ts.TypeReference)[0];
+      if (!stdlib || arg === undefined) return null;
+      if (sym.name === "AsyncIterable") {
+        if (asyncArg !== undefined) return null;
+        asyncArg = arg;
+      } else {
+        if (syncArg !== undefined) return null;
+        syncArg = arg;
+      }
+    }
+  }
+  if (asyncArg === undefined || syncArg === undefined) return null;
+  const t = mapType(asyncArg, ctx);
+  const u = mapType(syncArg, ctx);
+  if (!t || !u || t.kind === "void" || u.kind === "void" || isUnitType(t) || isUnitType(u)) return null;
+  if (!typeEquals(u, t) && !(u.kind === "promise" && typeEquals(u.inner, t))) return null;
+  if (!genResultRecord(t, VOID, ctx.shapes, ctx.unions) || !genResultRecord(u, VOID, ctx.shapes, ctx.unions)) return null;
+  const arms: IrType[] = [
+    arrayOf(u),
+    { kind: "generator", yieldT: u, retT: VOID, nextT: DYN },
+    { kind: "asyncGenerator", yieldT: t, retT: VOID, nextT: DYN },
+    ...units,
+  ];
+  return { kind: "union", unionId: ctx.unions.intern(arms) };
+}
+
 function genChannels(
   yieldTs: ts.Type | undefined,
   retTs: ts.Type | undefined,
@@ -5783,6 +5823,11 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // completes — the ShapeRegistry knot, mirrored (identity per checker
   // type; context-sensitive frames stay fenced).
   if (widened.isUnionType()) {
+    // `AsyncIterable<T> | Iterable<T>` (with or without null/undefined): the source of a `for await` that takes either protocol.
+    {
+      const source = iterableSourceUnion(ts.constituentTypes(widened), ctx);
+      if (source !== null) return source;
+    }
     // Every arm a TUPLE over one element type: the union is an ARRAY of
     // that type. A table of fixed-length literal rows is what this is in
     // practice, and the only thing the arms disagree on is LENGTH, which
