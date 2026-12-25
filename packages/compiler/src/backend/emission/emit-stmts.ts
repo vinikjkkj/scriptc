@@ -661,6 +661,10 @@ export function emitStmts(E: CEmitter, stmts: IrStmt[]): void {
   }
 
 export function emitStmt(E: CEmitter, s: IrStmt): void {
+    // LAB ONLY (lab/mysqlgap-lines, never land): SCRIPTC_LAB_LINES=1 marks every statement with a #line whose number is (source offset * 1000), so a
+    // debug-info build lets addr2line name the TypeScript/JavaScript site of a sample.
+    const loc = (s as { loc?: { file: string; start: number } }).loc;
+    if (process.env.SCRIPTC_LAB_LINES === "1" && loc && loc.start > 0 && loc.start < 2000000) E.line(`#line ${loc.start * 1000} ${JSON.stringify(loc.file)}`);
     E.frames.push([]);
     switch (s.kind) {
       case "varDecl": {
