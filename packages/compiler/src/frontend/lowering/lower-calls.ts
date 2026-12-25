@@ -11468,7 +11468,11 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     // body into exactly that union itself (finishOptionalChain). So strip
     // the guard's arm here and hand the chain the promise it expects; the
     // wrapping is not skipped, it moves to the one place that owns it.
-    const chained = L.chainHandled.has(access);
+    // The `?.` may sit deeper (`f?.().catch(h).finally(g)`): any handled step down the receiver spine makes this a chain tail.
+    let chained = L.chainHandled.has(access);
+    for (let cur: ts.Expression = access.expression; !chained && (ts.isCallExpression(cur) || ts.isPropertyAccessExpression(cur)); cur = cur.expression) {
+      chained = L.chainHandled.has(cur);
+    }
     const callTs = chained
       ? L.checker.getNonNullableType(L.typeOf(call))
       : L.typeOf(call);
