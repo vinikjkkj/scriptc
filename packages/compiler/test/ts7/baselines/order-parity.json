@@ -30538,6 +30538,12 @@
     "<repo>/tests/corpus/26702-zlib-require-constants.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts"
+   ],
+   "diags": []
   }
  }
 }
