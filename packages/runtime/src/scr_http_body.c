@@ -235,7 +235,8 @@ static void scr_http_body_destroy(ScrClosure *cb, ScrStream *s, ScrError *err /*
      * socket down. `tearing` keeps the request's own close/error events
      * from re-entering the destroy we are already inside. */
     v->tearing = true;
-    scr_http_req_destroy(v->r);
+    if (err != NULL) scr_http_req_destroy_err(v->r, err);
+    else scr_http_req_destroy(v->r);
     v->tearing = false;
   }
   scr_http_body_release(v);

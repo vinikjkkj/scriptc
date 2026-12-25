@@ -4846,6 +4846,8 @@ export type IrLibFn =
   | "http.reqPipeClient"
   | "http.reqPipeSock"
   | "http.reqDestroy"
+  | "http.reqDestroyErr"
+  | "http.reqDestroyDyn"
   | "http.reqOnError"
   | "http.reqOnClose"
   | "http.reqOnAborted"
@@ -4855,6 +4857,7 @@ export type IrLibFn =
   | "http.reqAborted"
   | "http.reqComplete"
   | "http.resDestroy"
+  | "http.resDestroyErr"
   | "http.resOnClose"
   | "http.resWriteHeadPairs"
   /** writeHead(status, headers) with a checked-dynamic headers value —
@@ -13007,7 +13010,7 @@ export function moduleUsesDestroyDyn(mod: IrModule): boolean {
   return found;
 }
 
-/** http.clientDestroyDyn on the IR: the request's dyn destroy unit (scr_http_dyn.c). */
+/** http.clientDestroyDyn / http.reqDestroyDyn on the IR: the dyn destroy unit (scr_http_dyn.c). */
 export function moduleUsesHttpDestroyDyn(mod: IrModule): boolean {
   let found = false;
   const visit = (v: unknown): void => {
@@ -13017,7 +13020,7 @@ export function moduleUsesHttpDestroyDyn(mod: IrModule): boolean {
       return;
     }
     const node = v as { kind?: unknown; fn?: unknown };
-    if (node.kind === "libCall" && node.fn === "http.clientDestroyDyn") {
+    if (node.kind === "libCall" && (node.fn === "http.clientDestroyDyn" || node.fn === "http.reqDestroyDyn")) {
       found = true;
       return;
     }

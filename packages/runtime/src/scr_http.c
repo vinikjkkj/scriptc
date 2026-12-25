@@ -186,6 +186,8 @@ struct ScrHttpReq {
   char *pend;
   size_t pend_len, pend_cap;
   bool destroyed; /* req.destroy()/the teardown ran — req.destroyed */
+  ScrError *destroy_err; /* destroy(err) on this message (+1, NULL = none) */
+  bool self_destroyed;   /* destroy() was called on the message itself */
   ScrNetLs aborted_ls; /* req.on('aborted') — the h2 compat event */
   /* The Readable VIEW of this body (scr_http_body.c), OPAQUE here: the
    * request owns exactly one reference to it and gives that reference
@@ -258,6 +260,7 @@ void scr_http_req_release(ScrHttpReq *r) {
     scr_http_client_release(r->pipe_client);
     scr_net_sock_release(r->pipe_sock);
     free(r->pend);
+    if (r->destroy_err) scr_error_release(r->destroy_err);
     if (r->sock) scr_net_sock_release(r->sock);
     if (r->h2_stream) scr_http_h2_ops->release(r->h2_stream);
     /* AFTER the listener lists have dropped: the view's four listeners
@@ -533,11 +536,34 @@ bool scr_http_req_readable(ScrHttpReq *r) { return !r->ended && !r->destroyed; }
  * events flow through the socket's native hooks like a peer close. */
 void scr_http_req_destroy(ScrHttpReq *r) {
   r->destroyed = true;
+  r->self_destroyed = true;
   if (r->h2_stream != NULL) {
     scr_http_h2_ops->destroy(r->h2_stream);
     return;
   }
   if (r->sock) scr_net_sock_destroy(r->sock);
+}
+
+static void scr_http_queue_req_aborted(ScrHttpReq *req);
+
+/* destroy(err), before 'end' was emitted. On a client response the error
+ * reaches the request's 'error' and then the response's own
+ * (scr_http_client_premature). On a server request the request's 'aborted'
+ * fires now and its 'error' from the queue. The first destroy wins. */
+void scr_http_req_destroy_err(ScrHttpReq *r, ScrError *err /*borrowed*/) {
+  if (r->destroyed) return;
+  if (err != NULL && !r->completed) {
+    r->destroy_err = scr_error_retain(err);
+    if (r->status == -1 && r->h2_stream == NULL && !r->close_emitted) {
+      scr_http_req_retain(r); /* the listeners below may drop the last one */
+      scr_http_h2_req_aborted(r);
+      if (!scr_exc_pending()) scr_http_queue_req_aborted(r);
+      scr_http_req_destroy(r);
+      scr_http_req_release(r);
+      return;
+    }
+  }
+  scr_http_req_destroy(r);
 }
 
 void scr_http_req_on_error(ScrHttpReq *r, ScrClosure *cb /*moves*/, ScrChildErrFn fn, bool once) {
@@ -1157,6 +1183,11 @@ void scr_http_res_write_head_pairs(ScrHttpRes *r, double status, ScrArr *pairs /
   scr_http_res_write_head(r, status);
 }
 
+void scr_http_res_destroy_err(ScrHttpRes *r, const void *err) {
+  (void)err;
+  scr_http_res_destroy(r);
+}
+
 /* res.destroy(): tears the connection down NOW (mid-stream RST is the
  * point — portless aborts a proxied response with it); 'close' follows
  * through the teardown path. Node-matched: no 'error' from a destroy. */
@@ -1390,7 +1421,8 @@ static void scr_http_proto_sweep(void) {
     case SCR_HTTP_EMIT_REQ_ABORTED: {
       ScrHttpReq *req = (ScrHttpReq *)e.h;
       if (!req->close_emitted) {
-        scr_http_fire_aborted(&req->err_ls, req);
+        if (req->destroy_err == NULL) scr_http_fire_aborted(&req->err_ls, req);
+        else if (req->err_ls.n > 0) scr_net_fire_err_obj_this(&req->err_ls, req->destroy_err, req, SCR_DYNH_HTTP_REQ);
       }
       break;
     }
@@ -3336,6 +3368,32 @@ static void scr_http_client_premature(ScrHttpConn *conn) {
      * the same handle before breaking the conn edge. */
     ScrHttpReq *res = conn->req;
     if (res != NULL) scr_http_req_retain(res);
+    /* res.destroy(err): 'aborted' first, then the request's 'error' with the
+     * user's object, then the response's own (only if it has a listener,
+     * Node's IncomingMessage._destroy), 'close' for the response and last
+     * for the request. */
+    ScrError *from_res = res != NULL ? res->destroy_err : NULL;
+    if (res != NULL && res->self_destroyed) {
+      scr_http_h2_req_aborted(res);
+      if (from_res != NULL && !scr_exc_pending() && !c->had_error && !c->close_emitted) {
+        c->had_error = true;
+        scr_net_fire_err_obj(&c->err_ls, from_res);
+      }
+      if (scr_exc_pending()) {
+        scr_http_req_release(res);
+        return;
+      }
+      if (from_res != NULL) scr_http_queue_req_aborted(res);
+      scr_http_queue_req_close(res);
+      scr_http_client_queue_close(c);
+      scr_http_req_finish(res, false);
+      if (conn->req == res) {
+        conn->req = NULL;
+        scr_http_req_release(res);
+      }
+      scr_http_req_release(res);
+      return;
+    }
     if (c->destroy_err != NULL && !c->had_error && !c->close_emitted) {
       c->had_error = true;
       scr_net_fire_err_obj(&c->err_ls, c->destroy_err);
@@ -3419,6 +3477,10 @@ static bool scr_http_client_sock_err(ScrHttpConn *conn, ScrStr *msg) {
     }
     if (!scr_exc_pending()) scr_http_client_queue_close(c);
   } else {
+    /* a socket error under a response (socket.destroy(err), a reset): Node's
+     * socketErrorListener hands the request that error */
+    ScrError *po = c->sock != NULL ? scr_net_sock_pending_obj(c->sock) : NULL;
+    if (po != NULL && c->destroy_err == NULL) c->destroy_err = scr_error_retain(po);
     scr_http_client_premature(conn);
   }
   return true;

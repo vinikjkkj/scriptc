@@ -5360,6 +5360,20 @@ function lowerHttpReqMethodCall(L: Lowerer, call: ts.CallExpression,
   if (name === "setTimeout") {
     return lowerHttpSetTimeoutCall(L, call, access, HTTPREQ_T, "http.reqSetTimeout", "http.reqSetTimeoutOn", "IncomingMessage");
   }
+  if (name === "destroy" && args.length === 1 && !ts.isSpreadElement(args[0]!)) {
+    // res.destroy(err) on a client response (and req.destroy(err) on a server request): the socket goes down with that error.
+    requireStatementPosition(L, call, "req.destroy(error)");
+    const receiver = handleReceiver(L, access.expression, HTTPREQ_T);
+    const err = L.lowerExpr(args[0]!);
+    if (err.type.kind === "dyn" || err.kind === "unitLit") {
+      const d: IrExpr = err.type.kind === "dyn" ? err : { kind: "dynFrom", value: err, type: DYN, loc };
+      return { kind: "libCall", fn: "http.reqDestroyDyn", args: [receiver, d], type: VOID, loc };
+    }
+    if (!errorRootedType(L, err.type)) {
+      L.noLowering(`destroy with a '${L.fmt(err.type)}' argument`, args[0]!, "the supported argument is an Error-hierarchy instance");
+    }
+    return { kind: "libCall", fn: "http.reqDestroyErr", args: [receiver, L.upcastTo(err, "%Error")], type: VOID, loc };
+  }
   if (name === "resume" || name === "destroy") {
     requireStatementPosition(L, call, `req.${name}()`);
     if (args.length !== 0) {
@@ -5715,6 +5729,15 @@ function lowerHttpResMethodCall(L: Lowerer, call: ts.CallExpression,
       return { kind: "libCall", fn: "http.resHasHeader", args: [receiver, header], type: BOOL, loc };
     }
     return { kind: "libCall", fn: "http.resRemoveHeader", args: [receiver, header], type: VOID, loc };
+  }
+  if (name === "destroy" && args.length === 1 && !ts.isSpreadElement(args[0]!)) {
+    // res.destroy(err) on a ServerResponse: Node tears the socket down and no listener of this message sees err, so
+    // the argument is evaluated (it may have effects) and the destroy is the plain one.
+    requireStatementPosition(L, call, "res.destroy(error)");
+    const receiver = handleReceiver(L, access.expression, HTTPRES_T);
+    const err = L.lowerExpr(args[0]!);
+    const d: IrExpr = err.type.kind === "dyn" ? err : errorRootedType(L, err.type) ? L.upcastTo(err, "%Error") : err;
+    return { kind: "libCall", fn: "http.resDestroyErr", args: [receiver, d], type: VOID, loc };
   }
   if (name === "destroy") {
     requireStatementPosition(L, call, "res.destroy()");
