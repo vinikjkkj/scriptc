@@ -11736,7 +11736,37 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
         // The handler's result: promise returns flatten exactly like
         // `return p` in any async body (awaitExpr re-throws rejections —
         // the spec's thenable adoption); everything else coerces into R.
-        if (R.kind === "void") {
+        const maybe = handlerCall.type.kind === "union" ? L.unions.get(handlerCall.type.unionId)?.arms ?? [] : [];
+        const maybeTag = maybe.findIndex((m) => m.kind === "promise");
+        if (maybeTag >= 0 && maybe.every((m, i) => i === maybeTag || isUnitType(m)) && R.kind !== "promise") {
+          // `cond ? work() : undefined`: the tag says whether there is a promise to adopt.
+          const unionId = (handlerCall.type as IrType & { kind: "union" }).unionId;
+          const promiseArm = maybe[maybeTag] as IrType & { kind: "promise" };
+          const got = L.declareHiddenLocal("r", handlerCall.type);
+          const gotRef: IrExpr = { kind: "varRef", localId: got.id, type: handlerCall.type, loc };
+          const awaited: IrExpr = {
+            kind: "awaitExpr",
+            value: { kind: "unionNarrow", unionId, tag: maybeTag, value: gotRef, type: promiseArm, loc },
+            type: promiseArm.inner,
+            loc,
+          };
+          const then: IrStmt[] = R.kind === "void"
+            ? [{ kind: "exprStmt", expr: awaited, loc }, { kind: "return", value: null, loc }]
+            : [{ kind: "return", value: L.coerceInto(call, awaited, R), loc }];
+          body.push(
+            { kind: "varDecl", localId: got.id, init: handlerCall, loc },
+            { kind: "if", cond: { kind: "unionIsTag", unionId, tag: maybeTag, negated: false, value: gotRef, type: BOOL, loc }, then, else_: null, loc },
+          );
+          for (const [tag, arm] of maybe.entries()) {
+            if (tag === maybeTag || R.kind === "void") continue;
+            const unit: IrExpr = { kind: "unitLit", unit: arm.kind === "undefinedT" ? "undefined" : "null", type: arm, loc };
+            const ret: IrStmt = { kind: "return", value: L.coerceInto(call, unit, R), loc };
+            body.push(tag === maybe.length - 1 || (tag === maybe.length - 2 && maybeTag === maybe.length - 1)
+              ? ret
+              : { kind: "if", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: gotRef, type: BOOL, loc }, then: [ret], else_: null, loc });
+          }
+          if (R.kind === "void") body.push({ kind: "return", value: null, loc });
+        } else if (R.kind === "void") {
           if (handlerCall.type.kind === "promise") {
             body.push({
               kind: "exprStmt",
