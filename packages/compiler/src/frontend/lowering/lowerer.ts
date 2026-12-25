@@ -18379,7 +18379,52 @@ export class Lowerer {
     const promiseArm = def?.arms.find((a) => a.kind === "promise");
     if (promiseArm === undefined) return value;
     if (expected.kind === "union" && this.armTag(expected.unionId, promiseArm) >= 0) return value;
-    return this.settleOrValueAwait(value, value.loc) ?? value;
+    return this.settleOrValueAwait(value, value.loc) ?? this.widerSettleReturn(value, def!, promiseArm, expected) ?? value;
+  }
+
+  /** `return p` where `p: null | Promise<T>` and the declared payload also holds the other arms (`async () => c ? send() : null`): each arm
+   * converts on its own, the promise one with a returned promise's two turns. Not inside a try, where Node adopts after the region. */
+  widerSettleReturn(value: IrExpr, def: { arms: readonly IrType[] }, promiseArm: IrType, expected: IrType): IrExpr | null {
+    if (value.type.kind !== "union" || expected.kind !== "union" || promiseArm.kind !== "promise" || promiseArm.inner.kind === "void") return null;
+    if (this.ctx.deferRet !== undefined && this.ctx.deferRet.length > 0) return null;
+    const loc = value.loc;
+    const unionId = value.type.unionId;
+    const tmp = this.declareHiddenLocal("%retu", value.type);
+    const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: value.type, loc };
+    let result: IrExpr | null = null;
+    // The promise arm last: it is the innermost `else`, the data arms test their tags around it.
+    const order = def.arms.map((_, i) => i).sort((a, b) => Number(def.arms[b] === promiseArm) - Number(def.arms[a] === promiseArm));
+    for (const tag of order) {
+      const arm = def.arms[tag]!;
+      let got: IrExpr;
+      if (arm === promiseArm) {
+        const awaited: IrExpr = {
+          kind: "awaitExpr",
+          value: { kind: "unionNarrow", unionId, tag, value: ref, type: arm, loc },
+          type: promiseArm.inner,
+          loc,
+        };
+        got = {
+          kind: "seqExpr",
+          stmts: [{ kind: "exprStmt", expr: { kind: "libCall", fn: "async.hop", args: [], type: VOID, loc }, loc }],
+          result: this.coerceToExpected(awaited, expected),
+          type: expected,
+          loc,
+        };
+        if (!typeEquals(this.coerceToExpected(awaited, expected).type, expected)) return null;
+      } else {
+        const data: IrExpr = isUnitType(arm)
+          ? { kind: "unitLit", unit: arm.kind === "undefinedT" ? "undefined" : "null", type: arm, loc }
+          : { kind: "unionNarrow", unionId, tag, value: ref, type: arm, loc };
+        got = this.coerceToExpected(data, expected);
+        if (!typeEquals(got.type, expected)) return null;
+      }
+      result = result === null
+        ? got
+        : { kind: "ternary", cond: { kind: "unionIsTag", unionId, tag, negated: false, value: ref, type: BOOL, loc }, then: got, else_: result, type: expected, loc };
+    }
+    if (result === null) return null;
+    return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: tmp.id, init: value, loc }], result, type: expected, loc };
   }
 
   /** `return <expr>` lowered as a STATEMENT against the declared return.
