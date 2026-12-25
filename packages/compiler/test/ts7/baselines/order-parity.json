@@ -18388,6 +18388,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26660-x25519-imported-private-keys-answer-the-rfc-7748-public-points-on-every-export/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/26660-x25519-imported-private-keys-answer-the-rfc-7748-public-points-on-every-export/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26661-generated-key-pairs-export-the-public-point-their-private-scalar-derives/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/26661-generated-key-pairs-export-the-public-point-their-private-scalar-derives/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26662-ed25519-imported-keys-match-rfc-8032-signing-before-and-after-export/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/26662-ed25519-imported-keys-match-rfc-8032-signing-before-and-after-export/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2667-array-to-sorted-any.ts": {
    "order": [
     "<repo>/tests/corpus/2667-array-to-sorted-any.ts"
