@@ -19101,6 +19101,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26600-crypto-mlkem-der-and-kem.ts": {
+   "order": [
+    "<repo>/tests/corpus/26600-crypto-mlkem-der-and-kem.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26601-crypto-namespace-cast-alias.ts": {
+   "order": [
+    "<repo>/tests/corpus/26601-crypto-namespace-cast-alias.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2661-top-level-await-dynamic-runtime-root/main.ts": {
    "order": [
     "<repo>/tests/corpus/2661-top-level-await-dynamic-runtime-root/main.ts"
