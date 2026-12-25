@@ -1458,6 +1458,8 @@ static bool ns_db_open(NsDb *d) {
   return true;
 }
 
+static bool ns_constructing; /* see scr_node_sqlite_constructing */
+
 /* DatabaseSync's constructor body over an instance whose prototype is set. */
 static bool ns_db_init(ScrDyn *obj, ScrDyn *const *args, size_t argc) {
   char *location = ns_path(ns_arg(args, argc, 0), "path");
@@ -1529,8 +1531,20 @@ static bool ns_db_init(ScrDyn *obj, ScrDyn *const *args, size_t argc) {
   return true;
 }
 
+/* `new` through a function-typed slot reaches the constructor as a plain
+ * call; the compiler marks it. */
+void scr_node_sqlite_constructing(double on) { ns_constructing = on != 0; }
+
 static ScrDyn *ns_database_ctor(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
   (void)clo;
+  if (ns_constructing) {
+    ns_constructing = false;
+    ScrDyn *made = scr_dyn_new_obj();
+    scr_dyn_obj_set_proto(made, ns_one[NS_P_DB]);
+    if (ns_db_init(made, args, argc)) return made;
+    scr_dyn_release(made);
+    return NULL;
+  }
   ScrDyn *self = scr_dyn_this_get();
   /* `new` hands the constructor a fresh object on the class's prototype
    * chain; a plain call does not. */
@@ -1547,6 +1561,7 @@ static ScrDyn *ns_database_ctor(ScrClosure *clo, ScrDyn *const *args, size_t arg
 
 static ScrDyn *ns_illegal_ctor(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
   (void)clo; (void)args; (void)argc;
+  ns_constructing = false;
   ns_throw(SCR_ERR_ERROR, "ERR_ILLEGAL_CONSTRUCTOR", "Illegal constructor");
   return NULL;
 }

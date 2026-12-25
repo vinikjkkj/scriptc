@@ -12251,6 +12251,30 @@ function lowerNodeSqliteNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): Ir
     return { kind: "libCall", fn: "dyn.construct", args: [callee, pack, what], type: DYN, loc };
 }
 
+const nodeSqlitePrograms = new WeakMap<ts.Program, boolean>();
+
+function programNamesNodeSqlite(L: Lowerer): boolean {
+  let named = nodeSqlitePrograms.get(L.program);
+  if (named === undefined) {
+    named = L.program.getSourceFiles().some((sf) => !sf.isDeclarationFile && /["'`]node:sqlite["'`]/.test(sf.text));
+    nodeSqlitePrograms.set(L.program, named);
+  }
+  return named;
+}
+
+/** `made` with the runtime told that it is a construction, for the one
+ * native constructor that must know (node:sqlite's DatabaseSync). */
+function constructingNodeSqlite(L: Lowerer, made: IrExpr, loc: SrcLoc): IrExpr {
+    const mark = (on: number): IrStmt => ({
+      kind: "exprStmt",
+      expr: { kind: "libCall", fn: "nodeSqlite.constructing", args: [{ kind: "numLit", value: on, type: F64, loc }], type: VOID, loc },
+      loc,
+    });
+    const h = L.declareHiddenLocal("%sqliteNew", made.type);
+    const ref: IrExpr = { kind: "varRef", localId: h.id, type: made.type, loc };
+    return { kind: "seqExpr", stmts: [mark(1), { kind: "varDecl", localId: h.id, init: made, loc }, mark(0)], result: ref, type: made.type, loc };
+}
+
 export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
     const loc = locOf(expr);
     /* better-sqlite3's `new Database(path, options?)` — the ONE npm
@@ -13952,7 +13976,9 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
               }
               args.push(absent);
             }
-            return { kind: "callValue", callee, args, type: callee.type.ret, loc };
+            const call: IrExpr = { kind: "callValue", callee, args, type: callee.type.ret, loc };
+            // The slot may hold `DatabaseSync` read out of an untyped module value: the thunk call has no `new` of its own.
+            return call.type.kind !== "void" && programNamesNodeSqlite(L) ? constructingNodeSqlite(L, call, loc) : call;
           }
         }
       }

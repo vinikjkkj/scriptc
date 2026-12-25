@@ -3713,6 +3713,9 @@ export type IrLibFn =
    * CommonJS exports, 1 the ESM namespace, 2.. its members). Everything
    * else about the module is ordinary dyn get, call and construct. */
   | "nodeSqlite.value"
+  /** Brackets a `new` through a function-typed slot in a program that
+   * loads node:sqlite (1 before, 0 after). */
+  | "nodeSqlite.constructing"
   /** Keyed WRITE on a dyn value — `h.onDone = cb` / `h["k"] = v` on a
    * checked-dynamic object (args: receiver, key string, value — all
    * borrowed; the runtime copies the key and retains the value in). An
@@ -11182,7 +11185,7 @@ export function moduleUsesNodeSqlite(mod: IrModule): boolean {
     const v = work.pop();
     if (v === null || typeof v !== "object") continue;
     const rec = v as { kind?: unknown; fn?: unknown };
-    if (rec.kind === "libCall" && rec.fn === "nodeSqlite.value") found = true;
+    if (rec.kind === "libCall" && typeof rec.fn === "string" && rec.fn.startsWith("nodeSqlite.")) found = true;
     else for (const x of Object.values(v as Record<string, unknown>)) work.push(x);
   }
   return found;
