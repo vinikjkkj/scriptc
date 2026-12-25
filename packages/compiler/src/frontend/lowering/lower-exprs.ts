@@ -12404,8 +12404,10 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         const gcs = conditionalSpreadEntriesOf(prop.expression);
         // The general form (any number of properties on either arm, disjoint names, an unchangeable condition) is the field-by-field desugar's own; the
         // other paths below keep their own single-property fences.
-        const generalCs = gcs !== null && gcs !== "unsupported" && (gcs.entries.length === 1 || immutableCondition(L, gcs.cond));
-        if (!generalCs && (cs === "unsupported" || (cs && cs.props.length !== 1))) {
+        // A condition that can change between two evaluations is hoisted into a slot by that desugar, and `...(c ? makeRecord() : {})` spreads as a maybe-absent
+        // source, so both are admitted too.
+        const generalCs = gcs !== null && gcs !== "unsupported";
+        if (!generalCs && conditionalSourceSpreadOf(prop.expression) === null && (cs === "unsupported" || (cs && cs.props.length !== 1))) {
           L.unsupported(
             "SC1090",
             prop,
@@ -13615,10 +13617,56 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     // OPTIONAL source fields, which it allows.
     const overwriteObservable = (): boolean =>
       fields.some((x) => x.expl === true && !droppableStatic(x.value));
+    const orderIndependent = (e: IrExpr): boolean => {
+      if (e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit" || e.kind === "bigLit") return true;
+      if (e.kind === "unitLit") return true;
+      if (e.kind === "unionWrap") return orderIndependent(e.value);
+      // Pure combinators of order-independent operands (`phoneJid ?? inputJid`, `a ? b : c`, `a && b`): no call, no read of a mutable or heap value, so
+      // nothing the hoisted source call does can change what they yield.
+      if (e.kind === "nullish" || e.kind === "orDefault" || e.kind === "logical") return orderIndependent(e.left) && orderIndependent(e.right);
+      if (e.kind === "ternary") return orderIndependent(e.cond) && orderIndependent(e.then) && orderIndependent(e.else_);
+      if (e.kind === "toBool") return orderIndependent(e.operand);
+      if (e.kind === "unary" && e.op === "!") return orderIndependent(e.operand);
+      if (e.kind !== "varRef") return false;
+      const local = L.ctx.locals.find((l) => l.id === e.localId);
+      // A TDZ const is excluded: reading it before its initializer
+      // THROWS, and hoisting would run the source call ahead of that
+      // throw — an effect JS never reaches.
+      return local !== undefined && !local.mutable && local.tdz !== true;
+    };
+    /** Moves every explicit field whose evaluation is order-dependent into a hidden slot of the prelude, in source order, so that what is hoisted next runs
+     * after it, as in JS. False when some earlier entry cannot move that way (a copied, dropped, overflow or ownership-tracked one). */
+    const hoistEarlierFields = (): boolean => {
+      if (fields.every((f) => f.value === undefined || orderIndependent(f.value))) return true;
+      if (!fields.every((f) => f.expl === true && f.drop !== true && f.overflow !== true && f.own !== true && f.ownIf === undefined)) return false;
+      for (const f of fields) {
+        if (orderIndependent(f.value)) continue;
+        const fslot = L.declareHiddenLocal("%spreadfield", f.value.type);
+        prelude.push({ kind: "varDecl", localId: fslot.id, init: f.value, loc: f.value.loc });
+        f.value = { kind: "varRef", localId: fslot.id, type: f.value.type, loc: f.value.loc };
+      }
+      return true;
+    };
     for (const prop of expr.properties) {
       if (ts.isSpreadAssignment(prop)) {
         const gcs = conditionalSpreadEntriesOf(prop.expression);
-        if (gcs && gcs !== "unsupported" && (gcs.entries.length === 1 || immutableCondition(L, gcs.cond))) {
+        if (gcs && gcs !== "unsupported") {
+         // Several entries read one condition. Where it can change between the reads (a member of a mutable object, a call) it is evaluated once, in the
+         // prelude, after whatever the earlier explicit fields evaluate.
+         let condSlot: IrExpr | null = null;
+         if (gcs.entries.length > 1 && !immutableCondition(L, gcs.cond)) {
+           const condValue = L.lowerCondition(gcs.cond);
+           if (!hoistEarlierFields() && !droppableStatic(condValue)) {
+             L.unsupported(
+               "SC1090",
+               prop,
+               "a conditional spread of several properties whose condition has effects, after a spread (bind the condition to a const first)",
+             );
+           }
+           const slot = L.declareHiddenLocal("%spreadcond", condValue.type);
+           prelude.push({ kind: "varDecl", localId: slot.id, init: condValue, loc: condValue.loc });
+           condSlot = { kind: "varRef", localId: slot.id, type: condValue.type, loc: condValue.loc };
+         }
          for (const ent of gcs.entries) {
           const cs = { cond: gcs.cond, whenTrue: ent.whenTrue };
           // `...(c ? { k: v } : {})` — ONE conditional field at the
@@ -13677,7 +13725,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
               `conditional spreads onto the required field '${name}' (the empty arm leaves it undefined — declare the field optional)`,
             );
           }
-          const cond = L.lowerCondition(cs.cond);
+          const cond = condSlot ?? L.lowerCondition(cs.cond);
           const valueNode = ts.isPropertyAssignment(csProp) ? csProp.initializer : csProp;
           let v = ts.isPropertyAssignment(csProp)
             ? L.lowerExpr(csProp.initializer)
@@ -13733,7 +13781,8 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
           .some((p) => !ts.isSpreadAssignment(p));
         let srcNode: ts.Expression = prop.expression;
         while (ts.isParenthesizedExpression(srcNode)) srcNode = srcNode.expression;
-        let srcLowered = ts.isIdentifier(srcNode) ? null : L.lowerExpr(srcNode);
+        const condSource = conditionalSourceSpreadOf(srcNode);
+        let srcLowered = condSource !== null ? lowerConditionalSource(L, prop, condSource) : ts.isIdentifier(srcNode) ? null : L.lowerExpr(srcNode);
         if (process.env.SCRIPTC_SPREADORD_WHY && afterExplicit) {
           const l = locOf(prop);
           console.error(
@@ -13762,44 +13811,13 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         // So the ban is on contributors that are order-DEPENDENT (a field
         // read the call could write, an element read, another call), not
         // on the mere presence of an earlier property.
-        const orderIndependent = (e: IrExpr): boolean => {
-          if (e.kind === "numLit" || e.kind === "strLit" || e.kind === "boolLit" || e.kind === "bigLit") return true;
-          if (e.kind === "unitLit") return true;
-          if (e.kind === "unionWrap") return orderIndependent(e.value);
-          // Pure combinators of order-independent operands (`phoneJid ?? inputJid`, `a ? b : c`, `a && b`): no call, no read of a mutable or heap value, so
-          // nothing the hoisted source call does can change what they yield.
-          if (e.kind === "nullish" || e.kind === "orDefault" || e.kind === "logical") return orderIndependent(e.left) && orderIndependent(e.right);
-          if (e.kind === "ternary") return orderIndependent(e.cond) && orderIndependent(e.then) && orderIndependent(e.else_);
-          if (e.kind === "toBool") return orderIndependent(e.operand);
-          if (e.kind === "unary" && e.op === "!") return orderIndependent(e.operand);
-          if (e.kind !== "varRef") return false;
-          const local = L.ctx.locals.find((l) => l.id === e.localId);
-          // A TDZ const is excluded: reading it before its initializer
-          // THROWS, and hoisting would run the source call ahead of that
-          // throw — an effect JS never reaches.
-          return local !== undefined && !local.mutable && local.tdz !== true;
-        };
         let earlierStable = fields.every((f) => f.value === undefined || orderIndependent(f.value));
         // An earlier explicit field that is NOT order-independent (a read of a `let` the call could reach through a closure, a tag-checked narrowing
         // `inputJid` of a union-typed const, any call) still lets the call be hoisted: its own value is evaluated into a hidden slot in the prelude,
         // in source order, AHEAD of the call. That is JS's own order (earlier fields, then the call), so nothing is reordered and nothing is assumed
         // about what the call can write or whether a narrowing can throw. Fields that are order-independent stay where they are: nothing the call
         // or the slots do can change them. Only plain explicit entries qualify; a copied, dropped, overflow or ownership-tracked entry keeps the fence.
-        if (
-          srcLowered &&
-          !pureReemittable(srcLowered) &&
-          afterExplicit &&
-          !earlierStable &&
-          fields.every((f) => f.expl === true && f.drop !== true && f.overflow !== true && f.own !== true && f.ownIf === undefined)
-        ) {
-          for (const f of fields) {
-            if (orderIndependent(f.value)) continue;
-            const fslot = L.declareHiddenLocal("%spreadfield", f.value.type);
-            prelude.push({ kind: "varDecl", localId: fslot.id, init: f.value, loc: f.value.loc });
-            f.value = { kind: "varRef", localId: fslot.id, type: f.value.type, loc: f.value.loc };
-          }
-          earlierStable = true;
-        }
+        if (srcLowered && !pureReemittable(srcLowered) && afterExplicit && !earlierStable) earlierStable = hoistEarlierFields();
         if (srcLowered && !pureReemittable(srcLowered) && (!afterExplicit || earlierStable)) {
           // `pureReemittable` is about re-READING a value cheaply and so
           // starts at `varRef`; a LITERAL is not one of its kinds even
@@ -14807,6 +14825,39 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     return { cond: e.condition, props, whenTrue: trueCarries };
   }
 
+  /** `...(c ? source : {})` (either orientation) where `source` is not itself a literal: the whole value is spread when its arm is taken, nothing otherwise. */
+  export function conditionalSourceSpreadOf(expr: ts.Expression): { cond: ts.Expression; source: ts.Expression; whenTrue: boolean } | null {
+    let e: ts.Expression = expr;
+    while (ts.isParenthesizedExpression(e)) e = e.expression;
+    if (!ts.isConditionalExpression(e)) return null;
+    const unwrap = (a: ts.Expression): ts.Expression => {
+      let x = a;
+      while (ts.isParenthesizedExpression(x)) x = x.expression;
+      return x;
+    };
+    const whenTrue = unwrap(e.whenTrue);
+    const whenFalse = unwrap(e.whenFalse);
+    const empty = (a: ts.Expression): boolean => ts.isObjectLiteralExpression(a) && a.properties.length === 0;
+    if (empty(whenFalse) && !ts.isObjectLiteralExpression(whenTrue)) return { cond: e.condition, source: whenTrue, whenTrue: true };
+    if (empty(whenTrue) && !ts.isObjectLiteralExpression(whenFalse)) return { cond: e.condition, source: whenFalse, whenTrue: false };
+    return null;
+  }
+
+  /** The value of a conditional source spread as `record | undefined`: the condition evaluates once and the source only in its own arm. The union-source
+   * spread then copies exactly what is present. */
+  function lowerConditionalSource(L: Lowerer, prop: ts.SpreadAssignment, spread: { cond: ts.Expression; source: ts.Expression; whenTrue: boolean }): IrExpr {
+    const loc = locOf(prop);
+    const cond = L.lowerCondition(spread.cond);
+    const source = L.lowerExpr(spread.source);
+    const armed = source.type.kind === "record" ? L.withUndefinedArm(source.type) : null;
+    const absent = armed?.kind === "union" ? L.wrappedUndefined(armed, loc) : null;
+    if (armed?.kind !== "union" || absent === null) {
+      return L.unsupported("SC1090", prop, `conditional spreads of '${L.fmt(source.type)}' values (only a known record shape spreads conditionally)`);
+    }
+    const present: IrExpr = { kind: "unionWrap", unionId: armed.unionId, tag: L.armTag(armed.unionId, source.type), value: source, type: armed, loc };
+    return { kind: "ternary", cond, then: spread.whenTrue ? present : absent, else_: spread.whenTrue ? absent : present, type: armed, loc };
+  }
+
   /** The general conditional spread `...(c ? { a: 1, b: 2 } : { d: 3 })`: either arm may carry any number of plain properties (an arm may be empty), the
    * two arms' names are disjoint, and each property is present exactly when `c` has the value its arm is under. Returns the condition and the entries in
    * source order (true arm first, as the literal reads), "unsupported" for anything outside the idiom (a name in both arms, a computed key, a method or
@@ -14846,7 +14897,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
   }
 
   /** A condition whose value cannot change between two evaluations inside one literal: a `const` identifier (never reassigned), a literal, `!`, `===`/`!==`
-   * of such, `&&`/`||` of such. A conditional spread with several entries evaluates it once per entry. */
+   * of such, `&&`/`||` of such. A conditional spread with several entries reads such a condition once per entry and hoists any other. */
   export function immutableCondition(L: Lowerer, n: ts.Expression): boolean {
     let x = n;
     while (ts.isParenthesizedExpression(x)) x = x.expression;
