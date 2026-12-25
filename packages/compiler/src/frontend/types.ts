@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 import * as ts from "./ts7/adapter.js";
 import { evalStaticClassName } from "./eval-class-syntax.js";
 import type { IrBuiltinRendering, IrRecordShape, IrType, IrUnionDef } from "../ir/nodes.js";
-import { BYTES_ELEM_NAMES, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, BIGINT, HEADERS_T, REQUEST_T, REQUESTINIT_T, RESPONSE_T, arrayOf, BOOL, bytesOf, canConvertToDyn, CHILD_T, DYN, F64, funcOf, isRefCounted, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, isSupportedWeakKey, isSupportedWeakValue, isUnitType, JSVAL, mapOf, weakMapOf, weakRideMapOf, NULL_T, PROCSTREAM_T, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, setOf, STRING, SYMBOL_T, typeEquals, typeKey, UNDEFINED_T, VOID } from "../ir/nodes.js";
+import { BYTES_ELEM_NAMES, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, BIGINT, HEADERS_T, REQUEST_T, REQUESTINIT_T, RESPONSE_T, WEBREADER_T, WEBSTREAM_T, arrayOf, BOOL, bytesOf, canConvertToDyn, CHILD_T, DYN, F64, funcOf, isRefCounted, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, isSupportedWeakKey, isSupportedWeakValue, isUnitType, JSVAL, mapOf, weakMapOf, weakRideMapOf, NULL_T, PROCSTREAM_T, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, setOf, STRING, SYMBOL_T, typeEquals, typeKey, UNDEFINED_T, VOID } from "../ir/nodes.js";
 
 import { isJsSourceFile } from "./program.js";
 import { JSDOC_PARAM_PLANS, JSDOC_WIDENED_RETURNS } from "./jsdoc-param-plan.js";
@@ -1286,6 +1286,10 @@ function formatIrTypeInner(t: IrType, shapes: ShapeRegistry, unions: UnionRegist
       return "Headers";
     case "requestInit":
       return "RequestInit";
+    case "webStream":
+      return "ReadableStream<Uint8Array>";
+    case "webReader":
+      return "ReadableStreamDefaultReader<Uint8Array>";
     case "request":
       return "Request";
     case "date":
@@ -4596,6 +4600,27 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       : null;
     if (irName) return { kind: "object", className: irName };
   }
+  // The WEB ReadableStream and its default reader (undici-types' / stream/web's
+  // and the fallback's global interfaces, never NodeJS.ReadableStream): the
+  // body of a static fetch Response. Only a stream of bytes (or the untyped
+  // `ReadableStream<any>` that `Response.body` is declared as) has this
+  // representation; every other element type stays unmapped.
+  if (
+    !ctx.dynamic &&
+    (psym?.name === "ReadableStream" || psym?.name === "ReadableStreamDefaultReader") &&
+    checker.declarationsOf(psym).some(
+      (d) =>
+        ts.isInterfaceDeclaration(d) &&
+        ctx.isStdlibFile(d.getSourceFile()) &&
+        !isDeclaredInAmbientNamespace(d, "NodeJS"),
+    )
+  ) {
+    const elem = checker.getTypeArguments(widened as ts.TypeReference)[0];
+    const mapped = elem === undefined ? DYN : mapType(elem, ctx);
+    if (mapped !== null && (mapped.kind === "dyn" || (mapped.kind === "bytes" && typeEquals(mapped, bytesOf("u8"))))) {
+      return psym.name === "ReadableStream" ? WEBSTREAM_T : WEBREADER_T;
+    }
+  }
   // The piped child-output stream. ONE spelling now: NodeJS.ReadableStream,
   // the global-namespace interface the shipped fallback gives
   // ChildProcess.stdout/stderr. @types/node spells those slots
@@ -4973,6 +4998,25 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       const channels = genChannels(targs[0], targs[1], undefined, ctx, targs[0] !== undefined && genGateHit("R", checker.typeToString(targs[0])));
       if (!channels) return null;
       return genResultRecord(channels.yieldT, channels.retT, ctx.shapes, unions);
+    }
+  }
+  // ReadableStreamReadResult<T> (the answer of `reader.read()`), and its two
+  // narrowed halves: the SAME {value, done} record an iterator answers.
+  if (!ctx.dynamic) {
+    const alias = widened.getAliasSymbol();
+    const sym = alias?.name === "ReadableStreamReadResult" ? alias : psym;
+    if (
+      (sym?.name === "ReadableStreamReadResult" || sym?.name === "ReadableStreamReadValueResult" ||
+        sym?.name === "ReadableStreamReadDoneResult") &&
+      checker.declarationsOf(sym).some((d) => ctx.isStdlibFile(d.getSourceFile()))
+    ) {
+      const targs = sym === alias
+        ? widened.getAliasTypeArguments() ?? []
+        : checker.getTypeArguments(widened as ts.TypeReference);
+      const elem = targs[0] === undefined ? DYN : mapType(targs[0], ctx);
+      if (elem !== null && (elem.kind === "dyn" || typeEquals(elem, bytesOf("u8")))) {
+        return genResultRecord(elem, VOID, ctx.shapes, unions);
+      }
     }
   }
   // PromiseSettledResult<T>'s parts: the lib's PromiseFulfilledResult<T> /

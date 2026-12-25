@@ -60,9 +60,6 @@
  *     same omission), so the classified detail rides the error's `code`
  *     instead and `cause` is absent. Loud, not silent: the rejection
  *     still happens, with Node's message.
- *   - Response.body (a ReadableStream) is not part of this slice; the
- *     body is consumed through text()/json()/arrayBuffer()/bytes(). The
- *     compiler refuses `.body` by name rather than answering null.
  *   - Headers.getSetCookie() is absent (the compiler refuses it by
  *     name). get('set-cookie') answers Node's joined value.
  *   - no connection pooling: one dialed connection per hop, which is
@@ -71,6 +68,7 @@
  *     scr_fetch.c.
  */
 #include "scr_runtime.h"
+#include "scr_fetch_internal.h"
 #include "scr_url_internal.h"
 
 #include <stdio.h>
@@ -228,27 +226,13 @@ ScrArr *scr_fetch_headers_pairs(ScrFetchHeaders *h) { return scr_arr_retain(h->p
 
 enum { FS_BODY_TEXT = 0, FS_BODY_JSON = 1, FS_BODY_BUFFER = 2, FS_BODY_BYTES = 3 };
 
-struct ScrResponse {
-  size_t rc;
-  int status;
-  ScrStr *status_text; /* owned */
-  ScrStr *url;         /* owned — the FINAL url, no fragment */
-  bool redirected;
-  ScrFetchHeaders *headers; /* owned */
-  /* the body, accumulated as it arrives */
-  ScrArr *chunks; /* SCR_ELEM_REF of ScrBytes, owned */
-  bool ended;
-  bool used;      /* bodyUsed */
-  bool null_body; /* Node's `body === null`: never used up */
-  ScrError *err;  /* owned, or NULL — a mid-body failure */
-  /* the parked consumer, if .text()/.json()/... ran before the body ended */
-  ScrPromise *waiter; /* owned, or NULL */
-  int waiter_kind;
-};
+static const FsBodyHooks *fs_body_hooks = NULL;
+void scr_fetch_body_hooks(const FsBodyHooks *hooks) { fs_body_hooks = hooks; }
 
 static void fs_response_trace(void *obj, ScrTraceVisit visit, void *ctx) {
   ScrResponse *r = (ScrResponse *)obj;
   if (r->waiter != NULL) visit(r->waiter, ctx);
+  if (r->web != NULL) fs_body_hooks->trace(r->web, visit, ctx);
 }
 
 /* The collector's teardown: the complement of the trace. The waiter edge
@@ -256,6 +240,7 @@ static void fs_response_trace(void *obj, ScrTraceVisit visit, void *ctx) {
  * untraced edge is. */
 static void fs_response_gcfree(void *obj) {
   ScrResponse *r = (ScrResponse *)obj;
+  if (r->web != NULL) fs_body_hooks->free(r, true);
   scr_str_release(r->status_text);
   scr_str_release(r->url);
   scr_fetch_headers_release(r->headers);
@@ -279,6 +264,9 @@ static ScrResponse *fs_response_new(void) {
   r->waiter = NULL;
   r->waiter_kind = 0;
   r->null_body = false;
+  r->locked = false;
+  r->web = NULL;
+  r->xfer = NULL;
   return r;
 }
 
@@ -294,6 +282,7 @@ void scr_response_release(ScrResponse *r) {
   if (r == NULL || r->rc == SIZE_MAX) return;
   if (--r->rc == 0) {
     scr_cyc_on_dead(r);
+    if (r->web != NULL) fs_body_hooks->free(r, false);
     scr_str_release(r->status_text);
     scr_str_release(r->url);
     scr_fetch_headers_release(r->headers);
@@ -303,6 +292,7 @@ void scr_response_release(ScrResponse *r) {
     scr_cyc_free(r);
   } else {
     scr_cyc_on_release(r);
+    if (r->rc == 1 && r->web != NULL && r->xfer != NULL) fs_body_hooks->unreferenced(r);
   }
 }
 
@@ -328,6 +318,7 @@ static ScrBytes *fs_body_bytes(ScrResponse *r) { return scr_bytes_concat(r->chun
  * A JSON parse failure rejects with the SyntaxError JSON.parse itself
  * raises — the same channel scr_stream.c's consumers use. */
 static void fs_settle_body(ScrPromise *p, ScrResponse *r, int kind) {
+  if (r->web != NULL && fs_body_hooks->reject_reason(r, p)) return;
   if (r->err != NULL) {
     /* scr_throw_obj TAKES OWNERSHIP (scr_runtime.h), so the Response's
      * own reference must not be the one thrown — handing it over stole
@@ -372,25 +363,37 @@ static void fs_wake_waiter(ScrResponse *r) {
   scr_promise_release(p);
 }
 
+void scr_fetch_wake_waiter(ScrResponse *r) { fs_wake_waiter(r); }
+
 /* The shared entry behind text()/json()/arrayBuffer()/bytes().
  *
- * Node's rule, and ours: a SECOND read of a body REJECTS with a TypeError
- * "Body is unusable: Body has already been read". A null body (HEAD, 204,
- * 304 ...) is never used up: every read answers the empty payload. */
+ * Node's rule, and ours: a SECOND read of a body, or a read while a reader
+ * holds it, REJECTS with a TypeError "Body is unusable: Body has already
+ * been read". A null body (HEAD, 204, 304 ...) is never used up: every
+ * read answers the empty payload. */
 static ScrPromise *fs_consume(ScrResponse *r, int kind) {
   ScrPromise *p = scr_promise_new();
   if (r->null_body) {
-    if (r->ended || r->err != NULL || r->waiter != NULL) {
+    if (r->ended || r->err != NULL) {
       fs_settle_body(p, r, kind);
       return p;
     }
-  } else if (r->used) {
+  } else if (r->used || r->locked) {
     scr_throw_error_msg(SCR_ERR_TYPE, "Body is unusable: Body has already been read", 44);
     scr_promise_reject_pending(p);
     return p;
+  } else {
+    r->used = true;
+    r->locked = true;
+    if (r->web != NULL) fs_body_hooks->consume(r);
+    if (r->ended || r->err != NULL) {
+      fs_settle_body(p, r, kind);
+      return p;
+    }
   }
-  if (!r->null_body) r->used = true;
-  if (r->ended || r->err != NULL) {
+  /* a null body still arriving: one consumer parks, a second one before the
+   * (empty) end takes over and the first is answered now */
+  if (r->waiter != NULL) {
     fs_settle_body(p, r, kind);
     return p;
   }
@@ -447,6 +450,7 @@ typedef struct FsTransfer {
   int call_kind;
   int ret_kind;
   int redirect; /* init.redirect, FS_REDIRECT_* */
+  ScrNetSocket *sock; /* +1, the body's connection; only with the stream unit */
   z_stream zs;
   struct FsTransfer *next;
 } FsTransfer;
@@ -497,6 +501,28 @@ static ScrError *(*fs_signal_error)(void *sig) = NULL;
  * is thinking. */
 static void (*fs_signal_on)(void *sig, void (*fn)(void *), void *ctx) = NULL;
 static void (*fs_signal_off)(void *sig, void (*fn)(void *), void *ctx) = NULL;
+static ScrDyn *(*fs_signal_reason)(void *sig) = NULL;
+
+void scr_fetch_abort_reason_seam(ScrDyn *(*reason)(void *)) { fs_signal_reason = reason; }
+
+void *scr_fetch_signal_listen(void *signal, void (*fn)(void *), void *ctx) {
+  if (signal == NULL || fs_signal_on == NULL || fs_signal_retain == NULL) return NULL;
+  void *held = fs_signal_retain(signal);
+  fs_signal_on(held, fn, ctx);
+  return held;
+}
+
+void scr_fetch_signal_unlisten(void *signal, void (*fn)(void *), void *ctx) {
+  if (signal == NULL) return;
+  fs_signal_off(signal, fn, ctx);
+  fs_signal_release(signal);
+}
+
+ScrDyn *scr_fetch_signal_reason(void *signal) {
+  return fs_signal_reason != NULL ? fs_signal_reason(signal) : NULL;
+}
+
+ScrError *scr_fetch_signal_failure(void *signal) { return fs_signal_error(signal); }
 
 void scr_fetch_abort_seam(void *(*retain)(void *), void (*release)(void *),
                           void (*attach)(void *, ScrHttpClientReq *),
@@ -730,6 +756,7 @@ static void fs_release(FsTransfer *t) {
   scr_dyn_release(t->dyn_dispatch);
   if (t->disp_hop != NULL && t->disp_hop_release != NULL) t->disp_hop_release(t->disp_hop);
   if (t->inflating) inflateEnd(&t->zs);
+  if (t->sock != NULL) scr_net_sock_release(t->sock);
   free(t);
 }
 
@@ -743,6 +770,7 @@ static void fs_disp_abort_cb(void *p);
 static void fs_settle(FsTransfer *t) {
   if (t->done) return;
   t->done = true;
+  if (t->resp != NULL) t->resp->xfer = NULL;
   if (t->delegated && t->signal != NULL && fs_signal_off != NULL) {
     fs_signal_off(t->signal, &fs_disp_abort_cb, t);
   }
@@ -846,9 +874,35 @@ static void fs_error_c(FsTransfer *t, const char *code, ScrError *cause) {
       scr_dyn_release(cd);
       scr_error_release(sock);
     }
+    if (t->resp->web != NULL) fs_body_hooks->error(t->resp);
     fs_wake_waiter(t->resp);
   }
   fs_settle(t);
+}
+
+void scr_fetch_xfer_flow(ScrResponse *r, bool on) {
+  FsTransfer *t = r->xfer;
+  if (t == NULL || t->sock == NULL) return;
+  /* A connection nobody reads must not hold the loop: Node exits with an
+   * unread body still on the wire. */
+  if (on) {
+    scr_net_sock_release(scr_net_sock_ref(t->sock));
+    scr_net_sock_release(scr_net_sock_resume(t->sock));
+  } else {
+    scr_net_sock_release(scr_net_sock_pause(t->sock));
+    scr_net_sock_release(scr_net_sock_unref(t->sock));
+  }
+}
+
+void scr_fetch_xfer_stop(ScrResponse *r) {
+  FsTransfer *t = r->xfer;
+  if (t == NULL) return;
+  fs_retain(t);
+  if (t->delegated && t->disp_hop != NULL && fs_disp_abort != NULL) fs_disp_abort(t->disp_hop);
+  if (t->sock != NULL) scr_net_sock_release(scr_net_sock_ref(t->sock));
+  if (t->client != NULL) scr_http_client_destroy(t->client);
+  fs_settle(t);
+  fs_release(t);
 }
 
 /* ── URL helpers (the same rules as scr_fetch.c) ────────────────────── */
@@ -1198,6 +1252,7 @@ static void fs_push_chunk(FsTransfer *t, const uint8_t *data, size_t len) {
   if (len == 0 || t->resp == NULL) return;
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)len);
   memcpy(b->data, data, len);
+  if (t->resp->web != NULL && fs_body_hooks->data(t->resp, b)) return;
   scr_arr_push_ref(t->resp->chunks, b);
 }
 
@@ -1299,7 +1354,9 @@ static void fs_head(FsTransfer *t, int status, ScrStr *status_text /*+1, nullabl
 
   r->null_body = status == 101 || status == 103 || status == 204 || status == 205 ||
                  status == 304 || fs_str_is(t->method, "HEAD") || fs_str_is(t->method, "CONNECT");
+  r->xfer = t;
   t->resp = r; /* the constructor's +1 */
+  if (fs_body_hooks != NULL && !r->null_body) fs_body_hooks->head(r, t->signal);
   ScrPromise *p = t->promise;
   t->promise = NULL;
   if (p != NULL) {
@@ -1317,6 +1374,7 @@ static void fs_end(FsTransfer *t) {
   if (t->done) return;
   if (t->resp != NULL) {
     t->resp->ended = true;
+    if (t->resp->web != NULL) fs_body_hooks->end(t->resp);
     fs_wake_waiter(t->resp);
   }
   fs_settle(t);
@@ -1382,6 +1440,7 @@ static void fs_on_response(ScrClosure *cb, ScrHttpReq *res /*+1*/) {
      * which is what Node answers. Fall through. */
   }
 
+  if (fs_body_hooks != NULL) t->sock = scr_http_req_socket(res);
   fs_head(t, status, scr_http_req_status_message(res), scr_http_req_raw_headers(res));
 
   scr_http_req_on_data(res, fs_closure(t, (void *)&fs_on_data), &fs_on_data, false);

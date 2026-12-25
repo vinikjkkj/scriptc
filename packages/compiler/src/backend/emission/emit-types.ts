@@ -93,6 +93,10 @@ export function cType(t: IrType): string {
       return "ScrFetchHeaders *";
     case "requestInit":
       return "ScrFetchInit *";
+    case "webStream":
+      return "ScrResponse *";
+    case "webReader":
+      return "ScrWebReader *";
     case "request":
       // Declared so the union arm has a C type. Nothing constructs one —
       // see the IrType comment; the pointer is always NULL in practice.
@@ -248,6 +252,10 @@ export function retainCallC(type: IrType, expr: string): string {
       return `scr_fetch_headers_retain(${expr})`;
     case "requestInit":
       return `scr_fetch_init_retain(${expr})`;
+    case "webStream":
+      return `scr_response_retain(${expr})`;
+    case "webReader":
+      return `scr_web_reader_retain(${expr})`;
     case "request":
       return `scr_request_retain(${expr})`;
     case "date":
@@ -369,6 +377,10 @@ export function releaseCallC(type: IrType, expr: string): string {
       return `scr_fetch_headers_release(${expr})`;
     case "requestInit":
       return `scr_fetch_init_release(${expr})`;
+    case "webStream":
+      return `scr_response_release(${expr})`;
+    case "webReader":
+      return `scr_web_reader_release(${expr})`;
     case "request":
       return `scr_request_release(${expr})`;
     case "date":
@@ -475,6 +487,8 @@ export function boxKindC(t: IrType): string {
     case "abortController":
     case "event":
     case "response":
+    case "webStream":
+    case "webReader":
     case "headers":
     case "requestInit":
     case "request":
@@ -625,6 +639,10 @@ export function rcAdapters(t: IrType): RcAdapters | null {
       return rt("scr_fetch_headers_retain_v", "scr_fetch_headers_release_v");
     case "requestInit":
       return rt("scr_fetch_init_retain_v", "scr_fetch_init_release_v");
+    case "webStream":
+      return rt("scr_response_retain_v", "scr_response_release_v");
+    case "webReader":
+      return rt("scr_web_reader_retain_v", "scr_web_reader_release_v");
     case "request":
       return rt("scr_request_retain_v", "scr_request_release_v");
     case "date":
@@ -820,6 +838,8 @@ export function elemKindC(elem: IrType): string {
     // real edge); a Headers array does not, and elemTraceC decides which
     // — the element CLASS is SCR_ELEM_REF for both.
     case "response":
+    case "webStream":
+    case "webReader":
     case "headers":
     // A RequestInit array traces (the init's signal edge); a Request array
     // holds nothing that can exist. elemTraceC decides which — the element
