@@ -10,16 +10,19 @@ importers:
     dependencies:
       '@zapo-js/store-mongo':
         specifier: 1.2.0
-        version: 1.2.0(mongodb@7.7.0)(zapo-js@1.12.0)
+        version: 1.2.0(mongodb@7.7.0)(zapo-js@1.12.0(ws@8.18.3))
       '@zapo-js/store-mysql':
         specifier: 1.2.0
-        version: 1.2.0(mysql2@3.24.6(@types/node@26.6.6))(zapo-js@1.12.0)
+        version: 1.2.0(mysql2@3.24.6(@types/node@26.6.6))(zapo-js@1.12.0(ws@8.18.3))
       '@zapo-js/store-postgres':
         specifier: 1.2.0
-        version: 1.2.0(pg@8.23.1)(zapo-js@1.12.0)
+        version: 1.2.0(pg@8.23.1)(zapo-js@1.12.0(ws@8.18.3))
       '@zapo-js/store-redis':
         specifier: 1.3.0
-        version: 1.3.0(ioredis@6.0.0)(zapo-js@1.12.0)
+        version: 1.3.0(ioredis@6.0.0)(zapo-js@1.12.0(ws@8.18.3))
+      http-proxy-agent:
+        specifier: 7.0.2
+        version: 7.0.2
       ioredis:
         specifier: 6.0.0
         version: 6.0.0
@@ -35,9 +38,12 @@ importers:
       typescript:
         specifier: ^7.0.2
         version: 7.0.2
+      ws:
+        specifier: 8.18.3
+        version: 8.18.3
       zapo-js:
         specifier: 1.12.0
-        version: 1.12.0
+        version: 1.12.0(ws@8.18.3)
     devDependencies:
       '@types/node':
         specifier: 26.6.6
@@ -45,6 +51,9 @@ importers:
       '@types/pg':
         specifier: ^8.11.0
         version: 8.23.1
+      '@types/ws':
+        specifier: 8.18.1
+        version: 8.18.1
 
 packages:
 
@@ -65,6 +74,9 @@ packages:
 
   '@types/whatwg-url@13.0.0':
     resolution: {integrity: sha512-N8WXpbE6Wgri7KUSvrmQcqrMllKZ9uxkYWMt+mCSGwNc0Hsw9VQTW7ApqI4XNrx6/SaM2QQJCzMPDEXE058s+Q==}
+
+  '@types/ws@8.18.1':
+    resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     resolution: {integrity: sha512-MTKKkWB7p/0E9xi1d1tHtZ5PiLkGEMIq88pK2CubZjOsLtYTLqhgIgi6zepFa+9GHZ6h05NMCkQxGKiPXMxXtQ==}
@@ -214,6 +226,10 @@ packages:
       ioredis: '>=5.0.0'
       zapo-js: ^1.7.0
 
+  agent-base@7.1.4:
+    resolution: {integrity: sha512-MnA+YT8fwfJPgBx3m60MNqakm30XOkyIoH1y6huTQvC0PwZG7ki8NacLBcrPbNoo8vEZy7Jpuk7+jMO+CUovTQ==}
+    engines: {node: '>= 14'}
+
   aws-ssl-profiles@1.1.2:
     resolution: {integrity: sha512-NZKeq9AfyQvEeNlN0zSYAaWrmBffJh3IELMZfRpJVWgrpEbtEpnjvzqBPf+mxoI287JohRDoa+/nsfqqiZmF6g==}
     engines: {node: '>= 6.0.0'}
@@ -241,6 +257,10 @@ packages:
 
   generate-function@2.3.1:
     resolution: {integrity: sha512-eeB5GfMNeevm/GRYq20ShmsaGcmI81kIX2K9XQx5miC8KdHaC6Jm0qQ8ZNeGOi7wYB8OsdxKs+Y2oVuTFuVwKQ==}
+
+  http-proxy-agent@7.0.2:
+    resolution: {integrity: sha512-T1gkAiYYDWYx3V5Bmyu7HcfcvL7mUrTWiM6yOfa3PIphViJ/gFPbvidQ+veqSOHci/PxBcDabeUNCzpOODJZig==}
+    engines: {node: '>= 14'}
 
   iconv-lite@0.7.3:
     resolution: {integrity: sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ==}
@@ -402,6 +422,18 @@ packages:
     resolution: {integrity: sha512-2ytDk0kiEj/yu90JOAp44PVPUkO9+jVhyf+SybKlRHSDlvOOZhdPIrr7xTH64l4WixO2cP+wQIcgujkGBPPz6g==}
     engines: {node: '>=20'}
 
+  ws@8.18.3:
+    resolution: {integrity: sha512-PEIGCY5tSlUt50cqyMXfCzX+oOPqN0vuGqWzbcJ2xvnkzkq46oOpz7dQaTDBdfICb4N14+GARUDw2XV2N4tvzg==}
+    engines: {node: '>=10.0.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: '>=5.0.2'
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   xtend@4.0.2:
     resolution: {integrity: sha512-LKYU1iAXJXUgAXn9URjiu+MWhyUXHsvfp7mcuYm9dSUKK0/CjtrUwFAxD82/mCWbtLsGjFIad0wIsod4zrTAEQ==}
     engines: {node: '>=0.4'}
@@ -444,6 +476,10 @@ snapshots:
   '@types/whatwg-url@13.0.0':
     dependencies:
       '@types/webidl-conversions': 7.0.3
+
+  '@types/ws@8.18.1':
+    dependencies:
+      '@types/node': 26.6.6
 
   '@typescript/typescript-aix-ppc64@7.0.2':
     optional: true
@@ -505,25 +541,27 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@zapo-js/store-mongo@1.2.0(mongodb@7.7.0)(zapo-js@1.12.0)':
+  '@zapo-js/store-mongo@1.2.0(mongodb@7.7.0)(zapo-js@1.12.0(ws@8.18.3))':
     dependencies:
       mongodb: 7.7.0
-      zapo-js: 1.12.0
+      zapo-js: 1.12.0(ws@8.18.3)
 
-  '@zapo-js/store-mysql@1.2.0(mysql2@3.24.6(@types/node@26.6.6))(zapo-js@1.12.0)':
+  '@zapo-js/store-mysql@1.2.0(mysql2@3.24.6(@types/node@26.6.6))(zapo-js@1.12.0(ws@8.18.3))':
     dependencies:
       mysql2: 3.24.6(@types/node@26.6.6)
-      zapo-js: 1.12.0
+      zapo-js: 1.12.0(ws@8.18.3)
 
-  '@zapo-js/store-postgres@1.2.0(pg@8.23.1)(zapo-js@1.12.0)':
+  '@zapo-js/store-postgres@1.2.0(pg@8.23.1)(zapo-js@1.12.0(ws@8.18.3))':
     dependencies:
       pg: 8.23.1
-      zapo-js: 1.12.0
+      zapo-js: 1.12.0(ws@8.18.3)
 
-  '@zapo-js/store-redis@1.3.0(ioredis@6.0.0)(zapo-js@1.12.0)':
+  '@zapo-js/store-redis@1.3.0(ioredis@6.0.0)(zapo-js@1.12.0(ws@8.18.3))':
     dependencies:
       ioredis: 6.0.0
-      zapo-js: 1.12.0
+      zapo-js: 1.12.0(ws@8.18.3)
+
+  agent-base@7.1.4: {}
 
   aws-ssl-profiles@1.1.2: {}
 
@@ -540,6 +578,13 @@ snapshots:
   generate-function@2.3.1:
     dependencies:
       is-property: 1.0.2
+
+  http-proxy-agent@7.0.2:
+    dependencies:
+      agent-base: 7.1.4
+      debug: 4.4.3
+    transitivePeerDependencies:
+      - supports-color
 
   iconv-lite@0.7.3:
     dependencies:
@@ -689,6 +734,10 @@ snapshots:
       tr46: 6.0.0
       webidl-conversions: 8.0.1
 
+  ws@8.18.3: {}
+
   xtend@4.0.2: {}
 
-  zapo-js@1.12.0: {}
+  zapo-js@1.12.0(ws@8.18.3):
+    optionalDependencies:
+      ws: 8.18.3

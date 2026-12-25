@@ -12,6 +12,12 @@ case "$driver" in
   zapo-core-llvm)   entry=zapo-core.ts;        extra=(--npm-static mysql2); backend=llvm ;;
   zapo-startup)     entry=zapo-startup.ts;     extra=(--npm-static mysql2) ;;
   zapo-startup-llvm) entry=zapo-startup.ts;    extra=(--npm-static mysql2); backend=llvm ;;
+  zapo-proxy-dispatcher)      entry=zapo-proxy-dispatcher.ts; extra=() ;;
+  zapo-proxy-dispatcher-llvm) entry=zapo-proxy-dispatcher.ts; extra=(); backend=llvm ;;
+  zapo-proxy-agent)           entry=zapo-proxy-agent.ts;      extra=(--npm-static ws) ;;
+  zapo-proxy-agent-llvm)      entry=zapo-proxy-agent.ts;      extra=(--npm-static ws); backend=llvm ;;
+  zapo-proxy-hpa)             entry=zapo-proxy-hpa.ts;        extra=(--npm-static ws --npm-static http-proxy-agent) ;;
+  zapo-proxy-hpa-llvm)        entry=zapo-proxy-hpa.ts;        extra=(--npm-static ws --npm-static http-proxy-agent); backend=llvm ;;
   mysql2-connect)   entry=mysql-connect.ts;    extra=(--npm-static mysql2) ;;
   pg-connect)       entry=pg-connect.ts;       extra=() ;;
   mysql2-roundtrip) entry=mysql-roundtrip.ts;  extra=(--npm-static mysql2) ;;
