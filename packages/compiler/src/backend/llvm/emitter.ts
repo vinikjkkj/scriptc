@@ -884,6 +884,8 @@ const LIB_FN_SYMS: Record<string, string> = {
   // constructions +1; url.new, the fileURLToPath pair, the win32
   // pathToFileURL flavor, and sp.fromPairs throw catchably (may-throw).
   "abort.newController": "scr_abort_controller_new",
+  "abort.timeout": "scr_abort_signal_timeout",
+  "abort.any": "scr_abort_signal_any",
   "abort.signal": "scr_abort_controller_signal",
   "abort.abortReason": "scr_abort_controller_abort",
   "abort.aborted": "scr_abort_signal_aborted",
