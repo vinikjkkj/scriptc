@@ -39,6 +39,7 @@ ScrKeyObject *scr_keyobj_new(int curve, bool is_private, const unsigned char raw
   k->curve = curve;
   k->is_private = is_private;
   memcpy(k->raw, raw, 32);
+  k->has_pub = false;
   k->secret = NULL;
   k->secret_len = 0;
   return k;
@@ -76,6 +77,7 @@ static ScrKeyObject *scr_keyobj_secret_new(const unsigned char *key, size_t len)
   k->rc = 1;
   k->curve = SCR_KEY_SECRET;
   k->is_private = true; /* Node reports type 'secret'; never a public half. */
+  k->has_pub = false;
   memset(k->raw, 0, 32);
   k->secret = NULL;
   if (len > 0) {
@@ -195,6 +197,27 @@ void scr_asym_keypair(int curve, unsigned char priv[32], unsigned char pub[32]) 
   crypto_x25519_public_key(pub, priv);
 }
 
+/* The public point of a private key, derived on first need and kept in the
+ * object. It is a pure function of `raw`, which never changes after
+ * construction. Key objects live on the main thread only (their refcount is
+ * not atomic and nothing hands one to the worker pool), so the fill needs no
+ * publication order. */
+static const unsigned char *scr_asym_private_pub(const ScrKeyObject *key) {
+  ScrKeyObject *k = (ScrKeyObject *)key;
+  if (k->has_pub) return k->pub;
+  if (k->curve == SCR_CURVE_ED25519) {
+    unsigned char seed[32], sk[64];
+    memcpy(seed, k->raw, 32);
+    crypto_ed25519_key_pair(sk, k->pub, seed);
+    crypto_wipe(sk, 64);
+    crypto_wipe(seed, 32);
+  } else {
+    crypto_x25519_public_key(k->pub, k->raw);
+  }
+  k->has_pub = true;
+  return k->pub;
+}
+
 /* The X25519 shared secret. An all-zero result means the peer sent a
  * low-order point — Node throws for that, so the caller gets false and
  * raises. */
@@ -219,17 +242,14 @@ void scr_asym_sign(unsigned char sig[64], const ScrKeyObject *key, const unsigne
     scr_asym_throw("sign requires an Ed25519 private key");
     return;
   }
-  /* Monocypher signs with the EXPANDED 64-byte secret (scalar || public
-   * point); the KeyObject holds the 32-byte SEED, which is what Node's jwk
-   * `d` carries. Expanding here keeps the stored form the interoperable one.
-   * crypto_ed25519_key_pair wipes the seed buffer it is handed, so it gets a
-   * copy, never key->raw. */
-  unsigned char seed[32], sk[64], pk[32];
-  memcpy(seed, key->raw, 32);
-  crypto_ed25519_key_pair(sk, pk, seed);
+  /* Monocypher signs with the 64-byte secret (seed || public point); the
+   * KeyObject holds the 32-byte SEED, which is what Node's jwk `d` carries,
+   * beside the public point it keeps once derived. */
+  unsigned char sk[64];
+  memcpy(sk, key->raw, 32);
+  memcpy(sk + 32, scr_asym_private_pub(key), 32);
   crypto_ed25519_sign(sig, sk, msg, n);
   crypto_wipe(sk, 64);
-  crypto_wipe(seed, 32);
 }
 
 bool scr_asym_verify(const unsigned char sig[64], const ScrKeyObject *key,
@@ -251,19 +271,7 @@ void scr_asym_public_of(unsigned char pub[32], const ScrKeyObject *key) {
     scr_asym_throw("Invalid key object type secret, expected private or public");
     return;
   }
-  if (!key->is_private) {
-    memcpy(pub, key->raw, 32);
-    return;
-  }
-  if (key->curve == SCR_CURVE_ED25519) {
-    unsigned char seed[32], sk[64];
-    memcpy(seed, key->raw, 32);
-    crypto_ed25519_key_pair(sk, pub, seed);
-    crypto_wipe(sk, 64);
-    crypto_wipe(seed, 32);
-    return;
-  }
-  crypto_x25519_public_key(pub, key->raw);
+  memcpy(pub, key->is_private ? scr_asym_private_pub(key) : key->raw, 32);
 }
 
 void scr_asym_raw_of(unsigned char raw[32], const ScrKeyObject *key) {
@@ -411,8 +419,14 @@ ScrKeyObject *scr_key_gen(double curve, bool want_private) {
     scr_asym_keypair(c, scr_key_gen_priv, scr_key_gen_pub);
     scr_key_gen_curve = c;
   }
-  return scr_keyobj_new(c, want_private,
-                        want_private ? scr_key_gen_priv : scr_key_gen_pub);
+  ScrKeyObject *k = scr_keyobj_new(c, want_private,
+                                   want_private ? scr_key_gen_priv : scr_key_gen_pub);
+  if (want_private) {
+    /* The draw above computed it; nothing derives it again. */
+    memcpy(k->pub, scr_key_gen_pub, 32);
+    k->has_pub = true;
+  }
+  return k;
 }
 
 /* The JWK halves. Node renders both as base64url WITHOUT padding, which is
