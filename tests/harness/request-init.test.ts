@@ -609,17 +609,17 @@ describe("the boundary a RequestInit value stops at", () => {
       // The literal at a call site already fenced these by name. The value
       // form walks the SAME keys through the same code, and this row is
       // what proves it rather than assuming it: a second walk that quietly
-      // dropped `redirect: 'manual'` would pass every differential cell
-      // above, because every one of them follows redirects.
+      // dropped `keepalive: true` would pass every differential cell
+      // above, because none of them depends on a kept-alive socket.
       const built = await nodeLaneBuild(
         stageNodeLane(
           "unhonoured-option",
-          "const i: RequestInit = { method: 'GET', redirect: 'manual' }\nvoid i\n",
+          "const i: RequestInit = { method: 'GET', keepalive: true }\nvoid i\n",
         ),
       );
       expect(built.ok, "an unlowered init option must refuse in a value").toBe(false);
       expect(
-        built.diags.some((d) => d.code === "SC2020" && d.message.includes("'redirect'")),
+        built.diags.some((d) => d.code === "SC2020" && d.message.includes("'keepalive'")),
         `the refusal must NAME the option: ${built.diags.map((d) => `${d.code} ${d.message}`).join(" | ")}`,
       ).toBe(true);
     },
