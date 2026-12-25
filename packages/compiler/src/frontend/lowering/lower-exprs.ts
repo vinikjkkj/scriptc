@@ -11386,6 +11386,42 @@ function lowerDiscriminantDispatchLiteral(
   return { kind: "seqExpr", stmts, result: chain, type: ctxUnion, loc };
 }
 
+/** What an object literal puts in each member, in the checker's terms, for choosing the union arm it builds: plain properties, the declared members a
+ * spread copies, and the properties of a conditional literal spread. `definite` says the member is certainly written; a later writer of the same name
+ * replaces an earlier one when it certainly writes. Null where a member cannot be named (a computed key, a method, a spread with index signatures or of
+ * a union). */
+function literalMemberTypes(L: Lowerer, expr: ts.ObjectLiteralExpression): { name: string; type: ts.Type; explicit: boolean; definite: boolean }[] | null {
+  let out: { name: string; type: ts.Type; explicit: boolean; definite: boolean }[] = [];
+  const write = (name: string, type: ts.Type, explicit: boolean, definite: boolean): void => {
+    if (definite) out = out.filter((p) => p.name !== name);
+    out.push({ name, type, explicit, definite });
+  };
+  for (const p of expr.properties) {
+    if (ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name)) {
+      write(propNameText(L, p.name), L.typeOf(p.initializer), true, true);
+    } else if (ts.isShorthandPropertyAssignment(p) && ts.isIdentifier(p.name)) {
+      write(p.name.text, L.typeOf(p.name), true, true);
+    } else if (ts.isSpreadAssignment(p)) {
+      const conditional = conditionalSpreadEntriesOf(p.expression);
+      if (conditional === "unsupported") return null;
+      if (conditional !== null) {
+        for (const { prop } of conditional.entries) {
+          write(prop.name.text, L.typeOf(ts.isPropertyAssignment(prop) ? prop.initializer : prop.name), false, false);
+        }
+        continue;
+      }
+      const source = L.typeOf(p.expression);
+      if (source.isUnionType() || L.checker.getIndexInfosOfType(source).length > 0) return null;
+      for (const member of L.checker.getPropertiesOfType(source)) {
+        write(member.name, L.checker.getTypeOfSymbol(member), false, (member.flags & ts.SymbolFlags.Optional) === 0);
+      }
+    } else {
+      return null;
+    }
+  }
+  return out;
+}
+
 function literalUnionArmOf(
   L: Lowerer,
   expr: ts.ObjectLiteralExpression,
@@ -11393,16 +11429,8 @@ function literalUnionArmOf(
   recordArms: (IrType & { kind: "record" })[],
 ): (IrType & { kind: "record" }) | null {
   if (!tsType.isUnionType()) return null;
-  const props: { name: string; node: ts.Expression }[] = [];
-  for (const p of expr.properties) {
-    if (ts.isPropertyAssignment(p) && !ts.isComputedPropertyName(p.name)) {
-      props.push({ name: propNameText(L, p.name), node: p.initializer });
-    } else if (ts.isShorthandPropertyAssignment(p) && ts.isIdentifier(p.name)) {
-      props.push({ name: p.name.text, node: p.name });
-    } else {
-      return null;
-    }
-  }
+  const props = literalMemberTypes(L, expr);
+  if (props === null) return null;
   /** litT fits ftT: unions per arm; literal-vs-literal by value; unit
    * types only into their own unit; otherwise the widened IR pair must be
    * equal or width-liftable. */
@@ -11479,11 +11507,12 @@ function literalUnionArmOf(
     const shape = L.shapes.get(mMapped.shapeId);
     if (!shape || shape.tuple || shape.indexValue) continue;
     // Excess-property freshness: every literal field must exist on the
-    // member (tsc rejected the others for a fresh literal).
-    if (!props.every((p) => L.checker.getPropertyOfType(member, p.name) !== undefined)) continue;
+    // member (tsc rejected the others for a fresh literal). A spread's keys
+    // carry no such rule.
+    if (!props.every((p) => !p.explicit || L.checker.getPropertyOfType(member, p.name) !== undefined)) continue;
     // Arm fields the literal leaves unset must be optional-flavored (the
     // absent-completion rule: an undefined-armed union or a dyn slot).
-    const names = new Set(props.map((p) => p.name));
+    const names = new Set(props.filter((p) => p.definite).map((p) => p.name));
     const absentOk = shape.fields.every((f) => {
       if (names.has(f.name)) return true;
       if (f.type.kind === "dyn") return true;
@@ -11493,8 +11522,8 @@ function literalUnionArmOf(
     if (!absentOk) continue;
     const fieldsFit = props.every((p) => {
       const sym = L.checker.getPropertyOfType(member, p.name);
-      if (!sym) return false;
-      return fits(L.typeOf(p.node), L.checker.getTypeOfSymbol(sym));
+      if (!sym) return !p.explicit;
+      return fits(p.type, L.checker.getTypeOfSymbol(sym));
     });
     if (fieldsFit) candidates.add(mMapped.shapeId);
   }
