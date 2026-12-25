@@ -71,6 +71,8 @@ const RUNTIME_UNIT_DEPS: Readonly<Record<string, readonly string[]>> = {
   // The delegation is dyn objects and dyn closures over the fetch
   // transfer, and nothing else -- no socket, no parser, no stream.
   "scr_fetch_dispatch.c": ["scr_fetch_static.c"],
+  // Response.body as a web stream, over the fetch transfer's hook table.
+  "scr_fetch_body.c": ["scr_fetch_static.c"],
   // The number formatter reads ICU bundles through scr_ures.c and resolves locale tags in scr_locale.c; the data
   // unit that supplies scr_ures_image() is generated beside the program.
   "scr_nf.c": ["scr_locale.c", "scr_ures.c"],
@@ -597,6 +599,8 @@ export interface CcOptions {
    * surface (a dyn object per request, ten dyn closures per hop), and a
    * fetch program with no proxy must not pay for any of it. */
   fetchDispatch?: boolean;
+  /** Response.body (moduleUsesFetchBody on the IR): compiles scr_fetch_body.c. */
+  fetchBody?: boolean;
   /** The program holds a SQLite handle or calls one of the `sqlite.*`
    * libCalls (moduleUsesSqlite on the IR): compiles scr_sqlite.c AND the
    * vendored SQLite amalgamation (vendor/sqlite/sqlite3.c, cached per
@@ -2668,6 +2672,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
   const dynGopdAnyUnit = opts.dynGopdAny ?? false;
   const fetchAbort = fetchStatic && (opts.abortSignal ?? false);
   const fetchDispatch = (opts.fetchDispatch ?? false) && fetchStatic;
+  const fetchBody = (opts.fetchBody ?? false) && fetchStatic;
   const abortHttp = (opts.abortHttp ?? false) || fetchAbort;
   const tls = (opts.tls ?? false) || http2 || nativeFetch || netIsland || wsGlobal || fetchStatic;
   /* The body view implies BOTH halves it bridges, for the abortHttp
@@ -2929,6 +2934,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(fetchStatic ? [rt(join(rtDir, "scr_fetch_static.c"))] : []),
     ...(fetchAbort ? [rt(join(rtDir, "scr_fetch_abort.c"))] : []),
     ...(fetchDispatch ? [rt(join(rtDir, "scr_fetch_dispatch.c"))] : []),
+    ...(fetchBody ? [rt(join(rtDir, "scr_fetch_body.c"))] : []),
     ...(stream ? [rt(join(rtDir, "scr_stream.c"))] : []),
     // The Date handle. Ownership pairs only: nothing constructs one, but a
     // program that declares the shape still emits its release calls.

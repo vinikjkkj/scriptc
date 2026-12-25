@@ -14,7 +14,7 @@ function canonNum(type: { kind: string }, expr: string, elide = false): string {
   return type.kind === "f64" && !elide ? `scr_num_canon(${expr})` : expr;
 }
 import { rcSitesRequested, rcSiteLabel } from "./emitter.js";
-import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, moduleUsesEngineFn, ORD_MEMBER, orderRecordPlanCached, ABSENT_KEY_TRAP_CODE, arrayOf, canBoxFuncIntoDyn, BOOL, BYTES_U8, bytesOf, ownMaskKeyBit, presenceMaskStores, OWNMASK_COMPLETED, OWNMASK_VALID, canMarshalFuncIntoIsland, CHILDSTREAM_T, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, IrExpr, IrRecordShape, IrType, irFunctionJsName, irFunctionNameRowCode, islandPromisePayloadTag, isRefCounted, isUnitType, MAY_THROW_LIB_FNS, RUNTIME_ERROR_CLASSES, settleOrValuePromiseTag, STRING, typeEquals, typeKey, numSlotHalf, narrowSlotOf } from "../../ir/nodes.js";
+import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, moduleUsesEngineFn, ORD_MEMBER, orderRecordPlanCached, ABSENT_KEY_TRAP_CODE, arrayOf, canBoxFuncIntoDyn, BOOL, BYTES_U8, bytesOf, ownMaskKeyBit, presenceMaskStores, OWNMASK_COMPLETED, OWNMASK_VALID, canMarshalFuncIntoIsland, CHILDSTREAM_T, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, IrExpr, IrRecordShape, IrType, irFunctionJsName, irFunctionNameRowCode, islandPromisePayloadTag, isRefCounted, WEBSTREAM_T, isUnitType, MAY_THROW_LIB_FNS, RUNTIME_ERROR_CLASSES, settleOrValuePromiseTag, STRING, typeEquals, typeKey, numSlotHalf, narrowSlotOf } from "../../ir/nodes.js";
 import { unionKeyClasses, boxAccess, BYTES_NUM_KIND_C, BYTES_NUM_VAR_C, bytesElemKindC, cDecl, cFnPtrCast, cNumberLiteral, cStringLiteral, cType, DV_GET_KIND_C, DV_SET_KIND_C, elemAccess, mapKeyAccess, mapKeyKindC, mapValKindC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleClassNew, mangleClassRetain, mangleClassStruct, mangleField, mangleFnClosure, mangleFunction, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC } from "./emit-shapes.js";
@@ -5282,6 +5282,37 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return E.fallibleTemp(e.type, `scr_response_array_buffer(${arg(0)})`);
           case "resp.bytes":
             return E.fallibleTemp(e.type, `scr_response_bytes(${arg(0)})`);
+          case "webstream.locked":
+            return finish(`scr_web_stream_locked(${arg(0)})`);
+          case "webstream.cancel":
+            return finish(`scr_web_stream_cancel(${arg(0)})`);
+          case "webstream.getReader":
+            return E.fallibleTemp(e.type, `scr_web_stream_get_reader(${arg(0)})`);
+          case "webreader.read":
+            return finish(`scr_web_reader_read(${arg(0)})`);
+          case "webreader.releaseLock":
+            return finish(`scr_web_reader_release_lock(${arg(0)})`);
+          case "webreader.cancel":
+            return finish(`scr_web_reader_cancel(${arg(0)})`);
+          case "webreader.closed":
+            return finish(`scr_web_reader_closed(${arg(0)})`);
+          case "resp.body": {
+            // `ReadableStream | null`: headers.get's row over a handle.
+            if (e.type.kind !== "union") {
+              throw new Error("emitter bug: resp.body result is not a union");
+            }
+            const def = E.unionsById.get(e.type.unionId);
+            const streamTag = def ? def.arms.findIndex((a) => a.kind === "webStream") : -1;
+            const nullTag = def ? def.arms.findIndex((a) => a.kind === "nullT") : -1;
+            if (streamTag < 0 || nullTag < 0) {
+              throw new Error("emitter bug: resp.body union lacks its arms");
+            }
+            const raw = E.newTemp(WEBSTREAM_T, `scr_response_body(${arg(0)})`);
+            E.moveTemp(raw);
+            const present = `scr_union_new_ref(${streamTag}, ${raw.name}, &scr_response_retain_v, &scr_response_release_v, &scr_response_trace_v)`;
+            const absent = E.unitInstanceRef(e.type.unionId, nullTag);
+            return finish(`(${raw.name} != NULL ? ${present} : ${absent})`);
+          }
           case "headers.get": {
             // `string | null` — sp.get's row exactly: the runtime answers
             // a +1 string or NULL, and NULL takes the null arm.
