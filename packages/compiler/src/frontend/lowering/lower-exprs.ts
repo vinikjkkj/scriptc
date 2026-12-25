@@ -8296,7 +8296,7 @@ function nullishArmBridge(L: Lowerer, left: IrExpr): IrExpr | null {
   export function chainTailDot(
     L: Lowerer,
     expr: ts.Expression,
-  ): ts.PropertyAccessExpression | ts.ElementAccessExpression | null {
+  ): ts.PropertyAccessExpression | ts.ElementAccessExpression | ts.CallExpression | null {
     let cur: ts.Expression = expr;
     for (;;) {
       // An active chain's bound receiver read is a LEAF — its own token
@@ -8305,7 +8305,11 @@ function nullishArmBridge(L: Lowerer, left: IrExpr): IrExpr | null {
       if (ts.isCallExpression(cur)) {
         // `f?.()` steps route through their own entry (or are being
         // handled); a deeper token under one is that chain's business.
-        if (cur.questionDotToken) return null;
+        if (cur.questionDotToken) {
+          // `f?.().catch(h)` over a plain binding: the guarded call is the chain's step and the whole tail short-circuits with it.
+          if (cur === expr || L.chainHandled.has(cur) || !ts.isIdentifier(cur.expression)) return null;
+          return ts.isCallExpression(expr) && expr.expression === cur ? null : cur;
+        }
         cur = cur.expression;
         continue;
       }
