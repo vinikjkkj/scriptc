@@ -12838,7 +12838,18 @@ function inertAliasExpr(L: Lowerer, e: ts.Expression): boolean {
           const uArms = L.unions.get(argIr.unionId)?.arms ?? [];
           const pArm = uArms.find((a) => a.kind === "promise");
           if (pArm?.kind === "promise" && L.settleOrValueAwaitYields(argIr, pArm.inner)) {
-            const bridged = L.settleOrValueResolve(L.lowerExpr(argNode), locOf(argNode));
+            let operand = L.lowerExpr(argNode);
+            // The operand can carry more arms than the checker's narrowed type (`if (!v) return; Promise.resolve(v)` of a `boolean |
+            // Promise<boolean> | undefined`): it is re-tagged into the narrowed union first, the unit arms the narrowing excluded trapping.
+            if (operand.type.kind === "union" && operand.type.unionId !== argIr.unionId) {
+              const excluded = new Set<number>();
+              (L.unions.get(operand.type.unionId)?.arms ?? []).forEach((arm, i) => {
+                if (isUnitType(arm) && L.armTag(argIr.unionId, arm) < 0) excluded.add(i);
+              });
+              const retag = excluded.size > 0 ? L.unionRetagHelper(operand.type.unionId, argIr.unionId, locOf(argNode), excluded) : null;
+              if (retag) operand = { kind: "call", callee: retag, args: [operand], type: argIr, loc: locOf(argNode) };
+            }
+            const bridged = L.settleOrValueResolve(operand, locOf(argNode));
             if (bridged !== null) return bridged;
           }
           // `Promise<void> | undefined` (a sink's `void | Promise<void>` result): the only data arm is the unit `undefined`, which Promise.resolve wraps
