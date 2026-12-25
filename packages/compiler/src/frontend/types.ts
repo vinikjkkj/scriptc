@@ -2859,12 +2859,10 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       elem.kind === "stats" ||
       elem.kind === "fileHandle" ||
       elem.kind === "spawnRes" ||
-      elem.kind === "netSocket" ||
       elem.kind === "dgramSocket" ||
       elem.kind === "testCtx" ||
       elem.kind === "httpReq" ||
       elem.kind === "httpRes" ||
-      elem.kind === "httpClientReq" ||
       elem.kind === "secureCtx" ||
       elem.kind === "fsWatcher" ||
       elem.kind === "sqliteDb" ||
