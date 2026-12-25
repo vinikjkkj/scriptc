@@ -15650,6 +15650,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25130-small-integers-in-dyn-values-share-boxes-and-keep-zero-sign-nan-and-fractions.js": {
+   "order": [
+    "<repo>/tests/corpus/25130-small-integers-in-dyn-values-share-boxes-and-keep-zero-sign-nan-and-fractions.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25131-dyn-class-fields-keep-small-integers-shared-and-never-edited-in-place.js": {
+   "order": [
+    "<repo>/tests/corpus/25131-dyn-class-fields-keep-small-integers-shared-and-never-edited-in-place.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25132-dyn-keyed-writes-with-literal-keys-copy-and-assign-keep-key-order-delete-and-readd.js": {
+   "order": [
+    "<repo>/tests/corpus/25132-dyn-keyed-writes-with-literal-keys-copy-and-assign-keep-key-order-delete-and-readd.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/25150-method-reading-its-own-prototype-method-and-a-base-class-property-off-a-detached-receiver.js": {
    "order": [
     "<repo>/tests/corpus/25150-method-reading-its-own-prototype-method-and-a-base-class-property-off-a-detached-receiver.js"
@@ -15665,6 +15683,72 @@
   "<repo>/tests/corpus/25152-dead-local-release-before-a-park-across-loops-switches-finally-and-for-of.ts": {
    "order": [
     "<repo>/tests/corpus/25152-dead-local-release-before-a-park-across-loops-switches-finally-and-for-of.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/shared.ts",
+    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/leaf.ts",
+    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/left.ts",
+    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/right.ts",
+    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/ping.ts",
+    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/pong.ts",
+    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25154-every-async-result-kind-and-await-shape-answers-the-same-values-as-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25154-every-async-result-kind-and-await-shape-answers-the-same-values-as-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25155-a-suspension-inside-a-finally-body-answers-on-every-completion-path.ts": {
+   "order": [
+    "<repo>/tests/corpus/25155-a-suspension-inside-a-finally-body-answers-on-every-completion-path.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25156-values-carried-across-a-park-in-nested-and-widened-shapes.ts": {
+   "order": [
+    "<repo>/tests/corpus/25156-values-carried-across-a-park-in-nested-and-widened-shapes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25157-a-then-adapter-whose-handler-returns-a-promise-awaits-each-step.ts": {
+   "order": [
+    "<repo>/tests/corpus/25157-a-then-adapter-whose-handler-returns-a-promise-awaits-each-step.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25158-a-lifted-async-closure-carries-its-environment-across-a-park.ts": {
+   "order": [
+    "<repo>/tests/corpus/25158-a-lifted-async-closure-carries-its-environment-across-a-park.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25159-a-finally-stash-survives-a-suspension.ts": {
+   "order": [
+    "<repo>/tests/corpus/25159-a-finally-stash-survives-a-suspension.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25160-an-await-in-a-loop-condition-a-for-of-iterable-or-a-throw-value-evaluates-once-in-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/25160-an-await-in-a-loop-condition-a-for-of-iterable-or-a-throw-value-evaluates-once-in-order.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25161-an-await-in-any-statement-position-evaluates-once-in-order-throw-loop-headers-keyed-stores-switch-try.ts": {
+   "order": [
+    "<repo>/tests/corpus/25161-an-await-in-any-statement-position-evaluates-once-in-order-throw-loop-headers-keyed-stores-switch-try.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25162-an-await-inside-an-expression-keeps-evaluation-order-and-the-values-live-across-the-park.ts": {
+   "order": [
+    "<repo>/tests/corpus/25162-an-await-inside-an-expression-keeps-evaluation-order-and-the-values-live-across-the-park.ts"
    ],
    "diags": []
   },
@@ -15689,6 +15773,12 @@
   "<repo>/tests/corpus/25166-dynamic-promises-hold-every-payload-kind-and-combinators-over-them.js": {
    "order": [
     "<repo>/tests/corpus/25166-dynamic-promises-hold-every-payload-kind-and-combinators-over-them.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25167-an-await-before-a-receiver-a-compound-store-a-destructuring-a-union-or-a-yield-in-a-generator.ts": {
+   "order": [
+    "<repo>/tests/corpus/25167-an-await-before-a-receiver-a-compound-store-a-destructuring-a-union-or-a-yield-in-a-generator.ts"
    ],
    "diags": []
   },
@@ -15764,6 +15854,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25202-dyn-object-members-with-literal-and-built-keys-survive-growth-delete-readd-json-and-spread.js": {
+   "order": [
+    "<repo>/tests/corpus/25202-dyn-object-members-with-literal-and-built-keys-survive-growth-delete-readd-json-and-spread.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25203-a-dyn-object-checked-into-an-index-signature-record-keeps-every-member.ts": {
+   "order": [
+    "<repo>/tests/corpus/25203-a-dyn-object-checked-into-an-index-signature-record-keeps-every-member.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25204-a-function-member-read-as-a-value-in-a-module-that-runs-engine-code-holds-its-by-value-captures.ts": {
+   "order": [
+    "<repo>/tests/corpus/25204-a-function-member-read-as-a-value-in-a-module-that-runs-engine-code-holds-its-by-value-captures.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2521-private-statics-class-expression.ts": {
    "order": [
     "<repo>/tests/corpus/2521-private-statics-class-expression.ts"
@@ -15782,9 +15890,45 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25221-a-concat-chain-of-three-or-more-operands-matches-the-fold-at-every-size-edge.js": {
+   "order": [
+    "<repo>/tests/corpus/25221-a-concat-chain-of-three-or-more-operands-matches-the-fold-at-every-size-edge.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2523-private-statics-aliased-class.ts": {
    "order": [
     "<repo>/tests/corpus/2523-private-statics-aliased-class.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25290-promise-payload-word-and-waiter-vector-growth-keep-scalar-string-ref-and-rejection-results.ts": {
+   "order": [
+    "<repo>/tests/corpus/25290-promise-payload-word-and-waiter-vector-growth-keep-scalar-string-ref-and-rejection-results.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25291-closures-of-every-capture-count-and-rings-through-captured-nodes-keep-their-results.ts": {
+   "order": [
+    "<repo>/tests/corpus/25291-closures-of-every-capture-count-and-rings-through-captured-nodes-keep-their-results.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25292-boxed-functions-keep-name-length-and-call-across-three-hundred-distinct-descriptors.js": {
+   "order": [
+    "<repo>/tests/corpus/25292-boxed-functions-keep-name-length-and-call-across-three-hundred-distinct-descriptors.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25293-a-wide-record-of-one-member-type-crosses-into-dyn-and-back-through-a-field-table.ts": {
+   "order": [
+    "<repo>/tests/corpus/25293-a-wide-record-of-one-member-type-crosses-into-dyn-and-back-through-a-field-table.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25294-a-record-of-mixed-member-types-keeps-its-unrolled-conversion-beside-a-field-table-loop.ts": {
+   "order": [
+    "<repo>/tests/corpus/25294-a-record-of-mixed-member-types-keeps-its-unrolled-conversion-beside-a-field-table-loop.ts"
    ],
    "diags": []
   },
@@ -15800,9 +15944,33 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25310-a-method-called-through-a-structural-record-view-runs-with-the-object-as-this.ts": {
+   "order": [
+    "<repo>/tests/corpus/25310-a-method-called-through-a-structural-record-view-runs-with-the-object-as-this.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25311-expando-properties-of-a-class-instance-keep-values-order-and-deletes.ts": {
+   "order": [
+    "<repo>/tests/corpus/25311-expando-properties-of-a-class-instance-keep-values-order-and-deletes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25312-define-property-rows-of-a-class-instance-switch-between-plain-accessor-and-hidden.ts": {
+   "order": [
+    "<repo>/tests/corpus/25312-define-property-rows-of-a-class-instance-switch-between-plain-accessor-and-hidden.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2532-param-destructuring-options.ts": {
    "order": [
     "<repo>/tests/corpus/2532-param-destructuring-options.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25320-a-dyn-number-checked-and-boxed-again-keeps-its-value-and-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25320-a-dyn-number-checked-and-boxed-again-keeps-its-value-and-node.ts"
    ],
    "diags": []
   },
@@ -15824,9 +15992,51 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25340-object-entries-and-values-of-a-wide-record-keep-key-order-holes-and-absent-members-through-a-field-loop.ts": {
+   "order": [
+    "<repo>/tests/corpus/25340-object-entries-and-values-of-a-wide-record-keep-key-order-holes-and-absent-members-through-a-field-loop.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25341-object-entries-and-values-of-a-required-absent-record-loop-over-only-the-members-that-were-filled.ts": {
+   "order": [
+    "<repo>/tests/corpus/25341-object-entries-and-values-of-a-required-absent-record-loop-over-only-the-members-that-were-filled.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25342-object-entries-and-values-of-a-record-with-three-interleaved-member-kinds-keep-key-order-and-every-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/25342-object-entries-and-values-of-a-record-with-three-interleaved-member-kinds-keep-key-order-and-every-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25343-object-entries-and-values-of-optional-members-of-three-interleaved-kinds-skip-the-absent-ones-in-key-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/25343-object-entries-and-values-of-optional-members-of-three-interleaved-kinds-skip-the-absent-ones-in-key-order.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2535-destructuring-assign-basics.ts": {
    "order": [
     "<repo>/tests/corpus/2535-destructuring-assign-basics.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25350-a-throw-at-each-call-of-a-sequence-with-growing-live-temporaries-releases-each-exactly-once-and-keeps-the-output.js": {
+   "order": [
+    "<repo>/tests/corpus/25350-a-throw-at-each-call-of-a-sequence-with-growing-live-temporaries-releases-each-exactly-once-and-keeps-the-output.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25351-calls-that-throw-one-after-another-with-live-temporaries-of-every-ownership-kind-keep-the-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/25351-calls-that-throw-one-after-another-with-live-temporaries-of-every-ownership-kind-keep-the-result.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25352-an-async-method-with-a-try-over-two-awaits-a-spread-return-and-an-awaiting-catch-keeps-its-unwind-across-the-awaits.ts": {
+   "order": [
+    "<repo>/tests/corpus/25352-an-async-method-with-a-try-over-two-awaits-a-spread-return-and-an-awaiting-catch-keeps-its-unwind-across-the-awaits.ts"
    ],
    "diags": []
   },
@@ -15968,9 +16178,99 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25420-a-record-rewritten-to-its-literals-spelling-inspects-in-that-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/25420-a-record-rewritten-to-its-literals-spelling-inspects-in-that-order.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25421-a-record-filled-by-assignment-and-returned-as-a-typed-shape-enumerates-in-fill-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/25421-a-record-filled-by-assignment-and-returned-as-a-typed-shape-enumerates-in-fill-order.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25422-a-literal-spreading-members-its-shape-does-not-declare-enumerates-in-its-own-spelling.ts": {
+   "order": [
+    "<repo>/tests/corpus/25422-a-literal-spreading-members-its-shape-does-not-declare-enumerates-in-its-own-spelling.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25423-two-literals-with-undeclared-spread-members-spelling-different-orders-each-enumerate-their-own.ts": {
+   "order": [
+    "<repo>/tests/corpus/25423-two-literals-with-undeclared-spread-members-spelling-different-orders-each-enumerate-their-own.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25424-a-keyed-accumulator-returned-as-required-fields-enumerates-in-fill-order-once-per-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/25424-a-keyed-accumulator-returned-as-required-fields-enumerates-in-fill-order-once-per-key.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25425-a-spread-literal-typed-as-a-narrower-interface-carries-the-members-it-does-not-declare-through-async-and-unknown.ts": {
+   "order": [
+    "<repo>/tests/corpus/25425-a-spread-literal-typed-as-a-narrower-interface-carries-the-members-it-does-not-declare-through-async-and-unknown.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25426-a-spread-contributing-more-undeclared-members-than-the-growth-cap-keeps-every-one.ts": {
+   "order": [
+    "<repo>/tests/corpus/25426-a-spread-contributing-more-undeclared-members-than-the-growth-cap-keeps-every-one.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25427-a-literal-spelling-another-order-than-its-declared-shape-plus-an-undeclared-member-keeps-both.ts": {
+   "order": [
+    "<repo>/tests/corpus/25427-a-literal-spelling-another-order-than-its-declared-shape-plus-an-undeclared-member-keeps-both.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/25430-a-dyn-object-with-a-literal-discriminant-takes-its-own-union-arm-over-a-wider-all-optional-record.ts": {
    "order": [
     "<repo>/tests/corpus/25430-a-dyn-object-with-a-literal-discriminant-takes-its-own-union-arm-over-a-wider-all-optional-record.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25431-a-merged-carry-pair-enumerates-the-carried-members-on-every-surface.ts": {
+   "order": [
+    "<repo>/tests/corpus/25431-a-merged-carry-pair-enumerates-the-carried-members-on-every-surface.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25432-a-spread-literal-typed-as-a-struct-view-target-compiles-and-reads-through-it.ts": {
+   "order": [
+    "<repo>/tests/corpus/25432-a-spread-literal-typed-as-a-struct-view-target-compiles-and-reads-through-it.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25460-https-get-an-ip-literal-host-verifies-the-certificate-ip-san.ts": {
+   "order": [
+    "<repo>/tests/corpus/25460-https-get-an-ip-literal-host-verifies-the-certificate-ip-san.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25461-https-get-an-ip-literal-host-fails-the-identity-check-with-nodes-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/25461-https-get-an-ip-literal-host-fails-the-identity-check-with-nodes-error.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25462-https-get-a-dns-host-fails-the-identity-check-with-nodes-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/25462-https-get-a-dns-host-fails-the-identity-check-with-nodes-error.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25463-tls-connect-an-ip-literal-identity-failure-reject-unauthorized-and-the-override.ts": {
+   "order": [
+    "<repo>/tests/corpus/25463-tls-connect-an-ip-literal-identity-failure-reject-unauthorized-and-the-override.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25464-fetch-https-to-an-ip-literal-verifies-the-cert-ip-san-and-fails-the-identity-check-with-nodes-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/25464-fetch-https-to-an-ip-literal-verifies-the-cert-ip-san-and-fails-the-identity-check-with-nodes-error.ts"
    ],
    "diags": []
   },
@@ -16001,6 +16301,96 @@
   "<repo>/tests/corpus/25469-fetch-rejection-of-an-unresolvable-host-inspects-with-its-cause.ts": {
    "order": [
     "<repo>/tests/corpus/25469-fetch-rejection-of-an-unresolvable-host-inspects-with-its-cause.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25470-narrow-slots-hold-integers-up-to-4294967295-in-32-bit-lanes-and-read-them-back-exactly.ts": {
+   "order": [
+    "<repo>/tests/corpus/25470-narrow-slots-hold-integers-up-to-4294967295-in-32-bit-lanes-and-read-them-back-exactly.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25471-narrow-slots-send-every-value-a-lane-cannot-hold-to-the-overflow-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/25471-narrow-slots-send-every-value-a-lane-cannot-hold-to-the-overflow-array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25472-narrow-slots-keep-every-field-when-a-neighbour-flips-between-lane-and-overflow-through-the-dyn-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/25472-narrow-slots-keep-every-field-when-a-neighbour-flips-between-lane-and-overflow-through-the-dyn-key.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25473-narrow-slots-leave-the-seventeenth-field-and-every-other-member-alone-and-keep-the-declared-key-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/25473-narrow-slots-leave-the-seventeenth-field-and-every-other-member-alone-and-keep-the-declared-key-order.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25474-classes-with-a-subclass-or-fewer-than-four-numeric-fields-keep-their-layout-and-their-values.ts": {
+   "order": [
+    "<repo>/tests/corpus/25474-classes-with-a-subclass-or-fewer-than-four-numeric-fields-keep-their-layout-and-their-values.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25475-narrow-slots-collect-a-cycle-that-runs-through-an-overflow-entry-and-leave-no-live-object-at-exit.ts": {
+   "order": [
+    "<repo>/tests/corpus/25475-narrow-slots-collect-a-cycle-that-runs-through-an-overflow-entry-and-leave-no-live-object-at-exit.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25476-narrow-slots-survive-spread-assign-json-and-inspect-with-lane-and-overflow-values-mixed.ts": {
+   "order": [
+    "<repo>/tests/corpus/25476-narrow-slots-survive-spread-assign-json-and-inspect-with-lane-and-overflow-values-mixed.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25477-narrow-slots-read-undefined-from-an-instance-whose-constructor-has-not-written-a-field-yet.ts": {
+   "order": [
+    "<repo>/tests/corpus/25477-narrow-slots-read-undefined-from-an-instance-whose-constructor-has-not-written-a-field-yet.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25478-narrow-slots-keep-the-collectors-pacing-with-many-live-lane-instances.ts": {
+   "order": [
+    "<repo>/tests/corpus/25478-narrow-slots-keep-the-collectors-pacing-with-many-live-lane-instances.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25479-narrow-slots-order-instances-by-lane-fields-before-and-after-an-overflow-write.ts": {
+   "order": [
+    "<repo>/tests/corpus/25479-narrow-slots-order-instances-by-lane-fields-before-and-after-an-overflow-write.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25480-object-values-and-entries-over-a-narrowed-record-list-members-the-type-does-not-name.ts": {
+   "order": [
+    "<repo>/tests/corpus/25480-object-values-and-entries-over-a-narrowed-record-list-members-the-type-does-not-name.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25481-object-entries-over-a-narrowed-record-holding-members-of-other-types.ts": {
+   "order": [
+    "<repo>/tests/corpus/25481-object-entries-over-a-narrowed-record-holding-members-of-other-types.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25482-object-entries-over-a-record-that-is-not-a-view-keeps-the-typed-answer.ts": {
+   "order": [
+    "<repo>/tests/corpus/25482-object-entries-over-a-record-that-is-not-a-view-keeps-the-typed-answer.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25483-object-values-over-a-narrowed-record-feeds-a-typed-consumer-when-the-members-fit.ts": {
+   "order": [
+    "<repo>/tests/corpus/25483-object-values-over-a-narrowed-record-feeds-a-typed-consumer-when-the-members-fit.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25484-object-entries-over-a-narrowed-record-reaches-inspect-and-iteration.ts": {
+   "order": [
+    "<repo>/tests/corpus/25484-object-entries-over-a-narrowed-record-reaches-inspect-and-iteration.ts"
    ],
    "diags": []
   },
@@ -16286,6 +16676,36 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25530-an-error-subclass-lists-declared-fields-then-its-assigned-name-in-keys-entries-values-and-for-in.ts": {
+   "order": [
+    "<repo>/tests/corpus/25530-an-error-subclass-lists-declared-fields-then-its-assigned-name-in-keys-entries-values-and-for-in.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25531-error-expandos-code-and-name-list-in-creation-order-through-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/25531-error-expandos-code-and-name-list-in-creation-order-through-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25532-an-error-message-assigned-over-an-absent-one-is-an-own-key-and-a-constructed-one-is-not.ts": {
+   "order": [
+    "<repo>/tests/corpus/25532-an-error-message-assigned-over-an-absent-one-is-an-own-key-and-a-constructed-one-is-not.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25533-a-typed-error-lists-its-own-keys-in-keys-entries-values-and-for-in.ts": {
+   "order": [
+    "<repo>/tests/corpus/25533-a-typed-error-lists-its-own-keys-in-keys-entries-values-and-for-in.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25534-an-error-code-stamped-before-its-name-lists-first-and-a-declared-code-keeps-its-slot.ts": {
+   "order": [
+    "<repo>/tests/corpus/25534-an-error-code-stamped-before-its-name-lists-first-and-a-declared-code-keeps-its-slot.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/25535-function-text-follows-a-function-through-a-converted-slot.ts": {
    "order": [
     "<repo>/tests/corpus/25535-function-text-follows-a-function-through-a-converted-slot.ts"
@@ -16349,6 +16769,24 @@
   "<repo>/tests/corpus/25544-class-setter-only-and-getter-only-prototype-accessors.ts": {
    "order": [
     "<repo>/tests/corpus/25544-class-setter-only-and-getter-only-prototype-accessors.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25545-an-error-name-created-after-more-than-65535-expandos-keeps-its-place.ts": {
+   "order": [
+    "<repo>/tests/corpus/25545-an-error-name-created-after-more-than-65535-expandos-keeps-its-place.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25546-a-typed-write-to-an-error-name-or-message-reaches-its-boxed-copy.ts": {
+   "order": [
+    "<repo>/tests/corpus/25546-a-typed-write-to-an-error-name-or-message-reaches-its-boxed-copy.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25548-a-cast-of-an-error-to-a-record-lists-the-errors-own-keys.ts": {
+   "order": [
+    "<repo>/tests/corpus/25548-a-cast-of-an-error-to-a-record-lists-the-errors-own-keys.ts"
    ],
    "diags": []
   },
@@ -16529,6 +16967,69 @@
   "<repo>/tests/corpus/2561-object-is.ts": {
    "order": [
     "<repo>/tests/corpus/2561-object-is.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25610-an-unused-module-const-built-by-a-pure-initializer-is-not-built-and-the-rest-of-the-program-is-unchanged.ts": {
+   "order": [
+    "<repo>/tests/corpus/25610-an-unused-module-const-built-by-a-pure-initializer-is-not-built-and-the-rest-of-the-program-is-unchanged.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25611-an-unused-module-const-whose-initializer-throws-still-throws-at-module-evaluation.ts": {
+   "order": [
+    "<repo>/tests/corpus/25611-an-unused-module-const-whose-initializer-throws-still-throws-at-module-evaluation.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25612-an-unused-const-read-through-a-namespace-object-is-kept-and-built/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/25612-an-unused-const-read-through-a-namespace-object-is-kept-and-built/lib.ts",
+    "<repo>/tests/corpus/25612-an-unused-const-read-through-a-namespace-object-is-kept-and-built/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25613-an-unused-module-const-whose-initializer-reads-a-getter-keeps-the-getter-effect.ts": {
+   "order": [
+    "<repo>/tests/corpus/25613-an-unused-module-const-whose-initializer-reads-a-getter-keeps-the-getter-effect.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25614-a-const-re-exported-but-read-by-no-importer-is-not-built/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/25614-a-const-re-exported-but-read-by-no-importer-is-not-built/lib.ts",
+    "<repo>/tests/corpus/25614-a-const-re-exported-but-read-by-no-importer-is-not-built/barrel.ts",
+    "<repo>/tests/corpus/25614-a-const-re-exported-but-read-by-no-importer-is-not-built/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25615-an-unused-module-const-initialized-by-an-impure-call-keeps-the-call.ts": {
+   "order": [
+    "<repo>/tests/corpus/25615-an-unused-module-const-initialized-by-an-impure-call-keeps-the-call.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25616-a-module-const-read-by-a-function-that-is-never-called-is-kept-and-still-built.ts": {
+   "order": [
+    "<repo>/tests/corpus/25616-a-module-const-read-by-a-function-that-is-never-called-is-kept-and-still-built.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25617-unused-module-consts-built-by-loops-maps-and-filters-over-other-consts-print-what-they-always-printed.ts": {
+   "order": [
+    "<repo>/tests/corpus/25617-unused-module-consts-built-by-loops-maps-and-filters-over-other-consts-print-what-they-always-printed.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25618-an-unused-module-const-parsed-from-json-is-kept-because-the-parse-can-throw.ts": {
+   "order": [
+    "<repo>/tests/corpus/25618-an-unused-module-const-parsed-from-json-is-kept-because-the-parse-can-throw.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25619-an-unused-mutable-module-binding-keeps-its-initializer-and-its-effects.ts": {
+   "order": [
+    "<repo>/tests/corpus/25619-an-unused-mutable-module-binding-keeps-its-initializer-and-its-effects.ts"
    ],
    "diags": []
   },
@@ -16796,6 +17297,68 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25690-an-unused-view-built-by-iterating-a-frozen-spec-is-not-built-and-the-spec-is-unchanged.ts": {
+   "order": [
+    "<repo>/tests/corpus/25690-an-unused-view-built-by-iterating-a-frozen-spec-is-not-built-and-the-spec-is-unchanged.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25691-a-table-mutated-before-the-view-is-built-is-seen-by-the-view-that-is-read.ts": {
+   "order": [
+    "<repo>/tests/corpus/25691-a-table-mutated-before-the-view-is-built-is-seen-by-the-view-that-is-read.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25693-a-table-mutated-after-the-unused-view-is-built-keeps-its-own-state.ts": {
+   "order": [
+    "<repo>/tests/corpus/25693-a-table-mutated-after-the-unused-view-is-built-keeps-its-own-state.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25694-a-table-passed-to-unknown-code-and-mutated-there-is-seen-by-the-view-that-is-read.ts": {
+   "order": [
+    "<repo>/tests/corpus/25694-a-table-passed-to-unknown-code-and-mutated-there-is-seen-by-the-view-that-is-read.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25695-an-unused-view-over-a-table-that-escaped-to-unknown-code-is-kept.ts": {
+   "order": [
+    "<repo>/tests/corpus/25695-an-unused-view-over-a-table-that-escaped-to-unknown-code-is-kept.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25696-an-unused-view-whose-module-is-loaded-by-dynamic-import-is-kept/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/25696-an-unused-view-whose-module-is-loaded-by-dynamic-import-is-kept/spec.ts",
+    "<repo>/tests/corpus/25696-an-unused-view-whose-module-is-loaded-by-dynamic-import-is-kept/box.ts",
+    "<repo>/tests/corpus/25696-an-unused-view-whose-module-is-loaded-by-dynamic-import-is-kept/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25697-two-unused-views-over-one-frozen-spec-are-both-dropped-and-a-read-view-is-kept.ts": {
+   "order": [
+    "<repo>/tests/corpus/25697-two-unused-views-over-one-frozen-spec-are-both-dropped-and-a-read-view-is-kept.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/spec.ts",
+    "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/view.ts",
+    "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/box.ts",
+    "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/spec.ts",
+    "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/box.ts",
+    "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/view.ts",
+    "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2570-buffer-arg-validation.cjs": {
    "order": [
     "<repo>/tests/corpus/2570-buffer-arg-validation.cjs"
@@ -16928,6 +17491,84 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2572-readable-emitted-readable-flag.cjs": {
+   "order": [
+    "<repo>/tests/corpus/2572-readable-emitted-readable-flag.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2573-fs-url-arg-ladders.cjs": {
+   "order": [
+    "<repo>/tests/corpus/2573-fs-url-arg-ladders.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25730-a-util-field-reassigned-between-install-and-first-read-keeps-the-value-read-at-install.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25730-a-util-field-reassigned-between-install-and-first-read-keeps-the-value-read-at-install.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25731-a-getter-backed-util-field-is-read-at-install-time-not-at-first-use.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25731-a-getter-backed-util-field-is-read-at-install-time-not-at-first-use.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25732-descriptor-keys-for-in-json-and-inspect-of-a-namespace-agree-before-and-after-first-read.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25732-descriptor-keys-for-in-json-and-inspect-of-a-namespace-agree-before-and-after-first-read.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25733-defineproperty-delete-and-assignment-over-a-member-before-its-first-read-follow-node.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25733-defineproperty-delete-and-assignment-over-a-member-before-its-first-read-follow-node.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25734-a-nested-constructor-member-is-built-on-the-first-read-of-its-parent-and-keeps-its-place.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25734-a-nested-constructor-member-is-built-on-the-first-read-of-its-parent-and-keeps-its-place.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25735-a-replaced-callee-takes-the-eager-path-and-runs-at-install.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25735-a-replaced-callee-takes-the-eager-path-and-runs-at-install.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25736-an-initializer-that-throws-throws-at-install-not-at-first-read.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25736-an-initializer-that-throws-throws-at-install-not-at-first-read.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25737-a-descriptor-that-node-rejects-throws-at-install-not-at-first-read.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25737-a-descriptor-that-node-rejects-throws-at-install-not-at-first-read.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25738-spread-assign-entries-hasown-in-and-identity-over-unread-members.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25738-spread-assign-entries-hasown-in-and-identity-over-unread-members.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25739-getownpropertynames-and-descriptors-of-a-namespace-with-some-members-read.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25739-getownpropertynames-and-descriptors-of-a-namespace-with-some-members-read.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/2574-emitter-max-listeners-ladders.cjs": {
+   "order": [
+    "<repo>/tests/corpus/2574-emitter-max-listeners-ladders.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/25740-a-method-called-detached-writes-null-over-a-timer-field.cjs": {
    "order": [
     "<repo>/tests/corpus/25740-a-method-called-detached-writes-null-over-a-timer-field.cjs"
@@ -16961,24 +17602,6 @@
   "<repo>/tests/corpus/25745-js-handler-clears-a-timer-field-to-null-on-a-socket-error.cjs": {
    "order": [
     "<repo>/tests/corpus/25745-js-handler-clears-a-timer-field-to-null-on-a-socket-error.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/2572-readable-emitted-readable-flag.cjs": {
-   "order": [
-    "<repo>/tests/corpus/2572-readable-emitted-readable-flag.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/2573-fs-url-arg-ladders.cjs": {
-   "order": [
-    "<repo>/tests/corpus/2573-fs-url-arg-ladders.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/2574-emitter-max-listeners-ladders.cjs": {
-   "order": [
-    "<repo>/tests/corpus/2574-emitter-max-listeners-ladders.cjs"
    ],
    "diags": []
   },
@@ -17024,57 +17647,69 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/25850-a-large-dynamic-dictionary-answers-reads-writes-in-and-delete-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25850-a-large-dynamic-dictionary-answers-reads-writes-in-and-delete-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25851-a-class-with-many-members-dispatches-by-computed-name-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25851-a-class-with-many-members-dispatches-by-computed-name-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25852-a-keyed-read-of-a-wrapper-or-a-string-decoder-keeps-its-special-surface.ts": {
-   "order": [
-    "<repo>/tests/corpus/25852-a-keyed-read-of-a-wrapper-or-a-string-decoder-keeps-its-special-surface.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25853-a-string-wrapper-read-sees-string-prototype-members-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25853-a-string-wrapper-read-sees-string-prototype-members-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25854-a-number-wrapper-read-sees-number-prototype-members-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25854-a-number-wrapper-read-sees-number-prototype-members-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25855-a-boolean-wrapper-read-sees-boolean-prototype-members-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25855-a-boolean-wrapper-read-sees-boolean-prototype-members-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25856-a-primitive-wrapper-constructor-read-names-the-builtin-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25856-a-primitive-wrapper-constructor-read-names-the-builtin-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25857-a-wrapper-method-read-and-call-agree-through-a-computed-name.ts": {
-   "order": [
-    "<repo>/tests/corpus/25857-a-wrapper-method-read-and-call-agree-through-a-computed-name.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/2576-string-destructuring-assign.ts": {
    "order": [
     "<repo>/tests/corpus/2576-string-destructuring-assign.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25760-is-frozen-sealed-and-extensible-of-a-namespace-with-unread-members-follow-node.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25760-is-frozen-sealed-and-extensible-of-a-namespace-with-unread-members-follow-node.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25761-structuredclone-assign-spread-values-entries-ownkeys-and-json-force-unread-members.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25761-structuredclone-assign-spread-values-entries-ownkeys-and-json-force-unread-members.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25762-inspect-with-getters-and-console-log-of-a-namespace-with-unread-members.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25762-inspect-with-getters-and-console-log-of-a-namespace-with-unread-members.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25763-a-proxy-without-traps-over-a-namespace-with-unread-members-forwards-like-node.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25763-a-proxy-without-traps-over-a-namespace-with-unread-members-forwards-like-node.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25764-reflect-operations-and-an-object-that-inherits-from-a-namespace-with-unread-members-follow-node.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25764-reflect-operations-and-an-object-that-inherits-from-a-namespace-with-unread-members-follow-node.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25765-a-table-built-by-one-comma-expression-installs-its-members-lazily-and-matches-node.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25765-a-table-built-by-one-comma-expression-installs-its-members-lazily-and-matches-node.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25766-a-proxy-util-object-is-read-through-its-traps-at-install-in-member-order-for-a-whole-run.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25766-a-proxy-util-object-is-read-through-its-traps-at-install-in-member-order-for-a-whole-run.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25767-a-util-field-written-between-two-members-of-a-comma-chain-splits-the-run.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25767-a-util-field-written-between-two-members-of-a-comma-chain-splits-the-run.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25768-a-member-stored-under-a-util-key-ends-the-shared-reads-of-its-run.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25768-a-member-stored-under-a-util-key-ends-the-shared-reads-of-its-run.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25769-a-util-object-that-is-undefined-throws-at-the-member-it-fails-in.cjs": {
+   "order": [
+    "<repo>/tests/corpus/25769-a-util-object-that-is-undefined-throws-at-the-member-it-fails-in.cjs"
    ],
    "diags": []
   },
@@ -17198,6 +17833,30 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25840-a-table-entry-read-through-a-widening-cast-is-one-object-for-map-set-weakmap-and-indexof.ts": {
+   "order": [
+    "<repo>/tests/corpus/25840-a-table-entry-read-through-a-widening-cast-is-one-object-for-map-set-weakmap-and-indexof.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25841-a-frozen-table-entry-keyed-in-a-map-is-found-through-the-widened-table.ts": {
+   "order": [
+    "<repo>/tests/corpus/25841-a-frozen-table-entry-keyed-in-a-map-is-found-through-the-widened-table.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25842-identity-compared-through-find-object-is-seeded-sets-and-union-keys-follows-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25842-identity-compared-through-find-object-is-seeded-sets-and-union-keys-follows-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25843-view-records-keyed-freed-and-reallocated-in-a-loop-never-meet-a-stale-entry.ts": {
+   "order": [
+    "<repo>/tests/corpus/25843-view-records-keyed-freed-and-reallocated-in-a-loop-never-meet-a-stale-entry.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2585-dyn-nullish-coalesce.js": {
    "order": [
     "<repo>/tests/corpus/2585-dyn-nullish-coalesce.js"
@@ -17207,6 +17866,54 @@
   "<repo>/tests/corpus/2585-unknown-array.ts": {
    "order": [
     "<repo>/tests/corpus/2585-unknown-array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25850-a-large-dynamic-dictionary-answers-reads-writes-in-and-delete-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25850-a-large-dynamic-dictionary-answers-reads-writes-in-and-delete-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25851-a-class-with-many-members-dispatches-by-computed-name-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25851-a-class-with-many-members-dispatches-by-computed-name-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25852-a-keyed-read-of-a-wrapper-or-a-string-decoder-keeps-its-special-surface.ts": {
+   "order": [
+    "<repo>/tests/corpus/25852-a-keyed-read-of-a-wrapper-or-a-string-decoder-keeps-its-special-surface.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25853-a-string-wrapper-read-sees-string-prototype-members-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25853-a-string-wrapper-read-sees-string-prototype-members-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25854-a-number-wrapper-read-sees-number-prototype-members-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25854-a-number-wrapper-read-sees-number-prototype-members-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25855-a-boolean-wrapper-read-sees-boolean-prototype-members-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25855-a-boolean-wrapper-read-sees-boolean-prototype-members-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25856-a-primitive-wrapper-constructor-read-names-the-builtin-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25856-a-primitive-wrapper-constructor-read-names-the-builtin-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25857-a-wrapper-method-read-and-call-agree-through-a-computed-name.ts": {
+   "order": [
+    "<repo>/tests/corpus/25857-a-wrapper-method-read-and-call-agree-through-a-computed-name.ts"
    ],
    "diags": []
   },
@@ -17324,18 +18031,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/25918-x25519-shared-secrets-match-the-rfc-7748-vectors-and-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25918-x25519-shared-secrets-match-the-rfc-7748-vectors-and-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25930-typed-array-element-access-and-retained-references-keep-node-answers-at-every-index-and-kind.ts": {
-   "order": [
-    "<repo>/tests/corpus/25930-typed-array-element-access-and-retained-references-keep-node-answers-at-every-index-and-kind.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/2590-object-create-dynamic.js": {
    "order": [
     "<repo>/tests/corpus/2590-object-create-dynamic.js"
@@ -17372,15 +18067,63 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25914-island-arguments-of-wide-objects-copy-exactly-on-every-repeat.ts": {
+   "order": [
+    "<repo>/tests/corpus/25914-island-arguments-of-wide-objects-copy-exactly-on-every-repeat.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25915-island-wide-objects-follow-object-prototype-changes.ts": {
+   "order": [
+    "<repo>/tests/corpus/25915-island-wide-objects-follow-object-prototype-changes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25916-keys-values-and-entries-of-island-objects-follow-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25916-keys-values-and-entries-of-island-objects-follow-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25917-keys-values-and-entries-of-island-objects-with-accessors-and-exotic-objects.ts": {
+   "order": [
+    "<repo>/tests/corpus/25917-keys-values-and-entries-of-island-objects-with-accessors-and-exotic-objects.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25918-x25519-shared-secrets-match-the-rfc-7748-vectors-and-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25918-x25519-shared-secrets-match-the-rfc-7748-vectors-and-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25919-members-of-tables-between-31-and-64-keys-answer-like-node-after-every-edit.ts": {
+   "order": [
+    "<repo>/tests/corpus/25919-members-of-tables-between-31-and-64-keys-answer-like-node-after-every-edit.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2592-ambient-trap-uncaught.ts": {
    "order": [
     "<repo>/tests/corpus/2592-ambient-trap-uncaught.ts"
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25920-math-floor-ceil-trunc-round-answer-every-edge-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/25920-math-floor-ceil-trunc-round-answer-every-edge-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2593-generic-inert-bindings.ts": {
    "order": [
     "<repo>/tests/corpus/2593-generic-inert-bindings.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/25930-typed-array-element-access-and-retained-references-keep-node-answers-at-every-index-and-kind.ts": {
+   "order": [
+    "<repo>/tests/corpus/25930-typed-array-element-access-and-retained-references-keep-node-answers-at-every-index-and-kind.ts"
    ],
    "diags": []
   },
@@ -17540,6 +18283,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/25972-a-class-ring-reached-through-a-boundary-copy-of-its-record-array-or-tuple-is-collected-while-the-program-runs.ts": {
+   "order": [
+    "<repo>/tests/corpus/25972-a-class-ring-reached-through-a-boundary-copy-of-its-record-array-or-tuple-is-collected-while-the-program-runs.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2598-tls-arg-ladders.cjs": {
    "order": [
     "<repo>/tests/corpus/2598-tls-arg-ladders.cjs"
@@ -17564,42 +18313,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/26090-index-of-and-includes-find-the-first-match-at-every-edge-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26090-index-of-and-includes-find-the-first-match-at-every-edge-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26091-concatenated-strings-in-the-interning-band-stay-equal-across-every-split-and-drop-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26091-concatenated-strings-in-the-interning-band-stay-equal-across-every-split-and-drop-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26421-literal-pattern-replace-swaps-bytes-for-bytes-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26421-literal-pattern-replace-swaps-bytes-for-bytes-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26420-literal-pattern-replace-finds-nothing-or-something-exactly-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26420-literal-pattern-replace-finds-nothing-or-something-exactly-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26422-small-buffers-keep-their-bytes-views-and-lifetimes-across-the-inline-boundary-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26422-small-buffers-keep-their-bytes-views-and-lifetimes-across-the-inline-boundary-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26010-sorts-are-stable-and-n-log-n-over-strings-numbers-objects-and-typed-arrays-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26010-sorts-are-stable-and-n-log-n-over-strings-numbers-objects-and-typed-arrays-like-node.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/2600-dyn-keyed-write-harness.js": {
    "order": [
     "<repo>/tests/corpus/2600-dyn-keyed-write-harness.js"
@@ -17612,9 +18325,21 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26010-sorts-are-stable-and-n-log-n-over-strings-numbers-objects-and-typed-arrays-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26010-sorts-are-stable-and-n-log-n-over-strings-numbers-objects-and-typed-arrays-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2602-dyn-array-destructure.js": {
    "order": [
     "<repo>/tests/corpus/2602-dyn-array-destructure.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26022-delete-on-an-island-object-removes-the-property.ts": {
+   "order": [
+    "<repo>/tests/corpus/26022-delete-on-an-island-object-removes-the-property.ts"
    ],
    "diags": []
   },
@@ -17809,6 +18534,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26090-index-of-and-includes-find-the-first-match-at-every-edge-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26090-index-of-and-includes-find-the-first-match-at-every-edge-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26091-concatenated-strings-in-the-interning-band-stay-equal-across-every-split-and-drop-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26091-concatenated-strings-in-the-interning-band-stay-equal-across-every-split-and-drop-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2610-regex-named-matchall.ts": {
    "order": [
     "<repo>/tests/corpus/2610-regex-named-matchall.ts"
@@ -17983,18 +18720,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/26220-an-absent-capture-and-the-string-undefined-are-distinct-keys-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26220-an-absent-capture-and-the-string-undefined-are-distinct-keys-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26270-gated-program-folds-typeof-of-a-builtin-string-member.cjs": {
-   "order": [
-    "<repo>/tests/corpus/26270-gated-program-folds-typeof-of-a-builtin-string-member.cjs"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/2617-enum-static-field-import/main.ts": {
    "order": [
     "<repo>/tests/corpus/2617-enum-static-field-import/a.ts",
@@ -18044,6 +18769,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26220-an-absent-capture-and-the-string-undefined-are-distinct-keys-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26220-an-absent-capture-and-the-string-undefined-are-distinct-keys-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2623-ee-job-queue.ts": {
    "order": [
     "<repo>/tests/corpus/2623-ee-job-queue.ts"
@@ -18071,6 +18802,12 @@
   "<repo>/tests/corpus/2627-stream-ticks-are-nextticks.ts": {
    "order": [
     "<repo>/tests/corpus/2627-stream-ticks-are-nextticks.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26270-gated-program-folds-typeof-of-a-builtin-string-member.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26270-gated-program-folds-typeof-of-a-builtin-string-member.cjs"
    ],
    "diags": []
   },
@@ -18176,6 +18913,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26420-literal-pattern-replace-finds-nothing-or-something-exactly-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26420-literal-pattern-replace-finds-nothing-or-something-exactly-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26421-literal-pattern-replace-swaps-bytes-for-bytes-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26421-literal-pattern-replace-swaps-bytes-for-bytes-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26422-small-buffers-keep-their-bytes-views-and-lifetimes-across-the-inline-boundary-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26422-small-buffers-keep-their-bytes-views-and-lifetimes-across-the-inline-boundary-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2643-or-default-retag.ts": {
    "order": [
     "<repo>/tests/corpus/2643-or-default-retag.ts"
@@ -18270,6 +19025,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2652-top-level-await-dynamic/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/2652-top-level-await-dynamic/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/26520-bigint-literals-and-number-conversion-edge-values-like-node.ts": {
    "order": [
     "<repo>/tests/corpus/26520-bigint-literals-and-number-conversion-edge-values-like-node.ts"
@@ -18279,12 +19040,6 @@
   "<repo>/tests/corpus/26521-a-checked-integer-range-chain-over-small-bigints-like-node.ts": {
    "order": [
     "<repo>/tests/corpus/26521-a-checked-integer-range-chain-over-small-bigints-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/2652-top-level-await-dynamic/main.ts": {
-   "order": [
-    "<repo>/tests/corpus/2652-top-level-await-dynamic/main.ts"
    ],
    "diags": []
   },
@@ -18464,6 +19219,30 @@
   "<repo>/tests/corpus/2671-array-copying-js.cjs": {
    "order": [
     "<repo>/tests/corpus/2671-array-copying-js.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26710-arrays-of-socket-and-client-request-handles.ts": {
+   "order": [
+    "<repo>/tests/corpus/26710-arrays-of-socket-and-client-request-handles.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26711-override-narrows-the-return-type.ts": {
+   "order": [
+    "<repo>/tests/corpus/26711-override-narrows-the-return-type.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26712-http-destroy-with-an-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/26712-http-destroy-with-an-error.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26713-for-await-destroy-error-then-throw.ts": {
+   "order": [
+    "<repo>/tests/corpus/26713-for-await-destroy-error-then-throw.ts"
    ],
    "diags": []
   },
@@ -29022,12 +29801,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/fixtures/node-types/worker-pool.ts": {
-   "order": [
-    "<repo>/tests/fixtures/node-types/worker-pool.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/fixtures/npm/cases/24510-an-own-function-assigned-over-a-class-method-runs-in-its-place/main.ts": {
    "order": [
     "<repo>/tests/fixtures/npm/cases/24510-an-own-function-assigned-over-a-class-method-runs-in-its-place/main.ts"
@@ -29678,758 +30451,9 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/main.ts": {
+  "<repo>/tests/fixtures/node-types/worker-pool.ts": {
    "order": [
-    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/shared.ts",
-    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/leaf.ts",
-    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/left.ts",
-    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/right.ts",
-    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/ping.ts",
-    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/pong.ts",
-    "<repo>/tests/corpus/25153-module-initialisers-with-top-level-await-run-as-state-machines-through-diamonds-and-cycles/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25154-every-async-result-kind-and-await-shape-answers-the-same-values-as-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25154-every-async-result-kind-and-await-shape-answers-the-same-values-as-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25155-a-suspension-inside-a-finally-body-answers-on-every-completion-path.ts": {
-   "order": [
-    "<repo>/tests/corpus/25155-a-suspension-inside-a-finally-body-answers-on-every-completion-path.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25156-values-carried-across-a-park-in-nested-and-widened-shapes.ts": {
-   "order": [
-    "<repo>/tests/corpus/25156-values-carried-across-a-park-in-nested-and-widened-shapes.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25157-a-then-adapter-whose-handler-returns-a-promise-awaits-each-step.ts": {
-   "order": [
-    "<repo>/tests/corpus/25157-a-then-adapter-whose-handler-returns-a-promise-awaits-each-step.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25158-a-lifted-async-closure-carries-its-environment-across-a-park.ts": {
-   "order": [
-    "<repo>/tests/corpus/25158-a-lifted-async-closure-carries-its-environment-across-a-park.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25159-a-finally-stash-survives-a-suspension.ts": {
-   "order": [
-    "<repo>/tests/corpus/25159-a-finally-stash-survives-a-suspension.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25160-an-await-in-a-loop-condition-a-for-of-iterable-or-a-throw-value-evaluates-once-in-order.ts": {
-   "order": [
-    "<repo>/tests/corpus/25160-an-await-in-a-loop-condition-a-for-of-iterable-or-a-throw-value-evaluates-once-in-order.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25161-an-await-in-any-statement-position-evaluates-once-in-order-throw-loop-headers-keyed-stores-switch-try.ts": {
-   "order": [
-    "<repo>/tests/corpus/25161-an-await-in-any-statement-position-evaluates-once-in-order-throw-loop-headers-keyed-stores-switch-try.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25162-an-await-inside-an-expression-keeps-evaluation-order-and-the-values-live-across-the-park.ts": {
-   "order": [
-    "<repo>/tests/corpus/25162-an-await-inside-an-expression-keeps-evaluation-order-and-the-values-live-across-the-park.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25167-an-await-before-a-receiver-a-compound-store-a-destructuring-a-union-or-a-yield-in-a-generator.ts": {
-   "order": [
-    "<repo>/tests/corpus/25167-an-await-before-a-receiver-a-compound-store-a-destructuring-a-union-or-a-yield-in-a-generator.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25130-small-integers-in-dyn-values-share-boxes-and-keep-zero-sign-nan-and-fractions.js": {
-   "order": [
-    "<repo>/tests/corpus/25130-small-integers-in-dyn-values-share-boxes-and-keep-zero-sign-nan-and-fractions.js"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25131-dyn-class-fields-keep-small-integers-shared-and-never-edited-in-place.js": {
-   "order": [
-    "<repo>/tests/corpus/25131-dyn-class-fields-keep-small-integers-shared-and-never-edited-in-place.js"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25132-dyn-keyed-writes-with-literal-keys-copy-and-assign-keep-key-order-delete-and-readd.js": {
-   "order": [
-    "<repo>/tests/corpus/25132-dyn-keyed-writes-with-literal-keys-copy-and-assign-keep-key-order-delete-and-readd.js"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25204-a-function-member-read-as-a-value-in-a-module-that-runs-engine-code-holds-its-by-value-captures.ts": {
-   "order": [
-    "<repo>/tests/corpus/25204-a-function-member-read-as-a-value-in-a-module-that-runs-engine-code-holds-its-by-value-captures.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25202-dyn-object-members-with-literal-and-built-keys-survive-growth-delete-readd-json-and-spread.js": {
-   "order": [
-    "<repo>/tests/corpus/25202-dyn-object-members-with-literal-and-built-keys-survive-growth-delete-readd-json-and-spread.js"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25203-a-dyn-object-checked-into-an-index-signature-record-keeps-every-member.ts": {
-   "order": [
-    "<repo>/tests/corpus/25203-a-dyn-object-checked-into-an-index-signature-record-keeps-every-member.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25221-a-concat-chain-of-three-or-more-operands-matches-the-fold-at-every-size-edge.js": {
-   "order": [
-    "<repo>/tests/corpus/25221-a-concat-chain-of-three-or-more-operands-matches-the-fold-at-every-size-edge.js"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25290-promise-payload-word-and-waiter-vector-growth-keep-scalar-string-ref-and-rejection-results.ts": {
-   "order": [
-    "<repo>/tests/corpus/25290-promise-payload-word-and-waiter-vector-growth-keep-scalar-string-ref-and-rejection-results.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25291-closures-of-every-capture-count-and-rings-through-captured-nodes-keep-their-results.ts": {
-   "order": [
-    "<repo>/tests/corpus/25291-closures-of-every-capture-count-and-rings-through-captured-nodes-keep-their-results.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25310-a-method-called-through-a-structural-record-view-runs-with-the-object-as-this.ts": {
-   "order": [
-    "<repo>/tests/corpus/25310-a-method-called-through-a-structural-record-view-runs-with-the-object-as-this.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25292-boxed-functions-keep-name-length-and-call-across-three-hundred-distinct-descriptors.js": {
-   "order": [
-    "<repo>/tests/corpus/25292-boxed-functions-keep-name-length-and-call-across-three-hundred-distinct-descriptors.js"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25293-a-wide-record-of-one-member-type-crosses-into-dyn-and-back-through-a-field-table.ts": {
-   "order": [
-    "<repo>/tests/corpus/25293-a-wide-record-of-one-member-type-crosses-into-dyn-and-back-through-a-field-table.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25294-a-record-of-mixed-member-types-keeps-its-unrolled-conversion-beside-a-field-table-loop.ts": {
-   "order": [
-    "<repo>/tests/corpus/25294-a-record-of-mixed-member-types-keeps-its-unrolled-conversion-beside-a-field-table-loop.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25320-a-dyn-number-checked-and-boxed-again-keeps-its-value-and-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25320-a-dyn-number-checked-and-boxed-again-keeps-its-value-and-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25340-object-entries-and-values-of-a-wide-record-keep-key-order-holes-and-absent-members-through-a-field-loop.ts": {
-   "order": [
-    "<repo>/tests/corpus/25340-object-entries-and-values-of-a-wide-record-keep-key-order-holes-and-absent-members-through-a-field-loop.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25341-object-entries-and-values-of-a-required-absent-record-loop-over-only-the-members-that-were-filled.ts": {
-   "order": [
-    "<repo>/tests/corpus/25341-object-entries-and-values-of-a-required-absent-record-loop-over-only-the-members-that-were-filled.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25311-expando-properties-of-a-class-instance-keep-values-order-and-deletes.ts": {
-   "order": [
-    "<repo>/tests/corpus/25311-expando-properties-of-a-class-instance-keep-values-order-and-deletes.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25312-define-property-rows-of-a-class-instance-switch-between-plain-accessor-and-hidden.ts": {
-   "order": [
-    "<repo>/tests/corpus/25312-define-property-rows-of-a-class-instance-switch-between-plain-accessor-and-hidden.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25350-a-throw-at-each-call-of-a-sequence-with-growing-live-temporaries-releases-each-exactly-once-and-keeps-the-output.js": {
-   "order": [
-    "<repo>/tests/corpus/25350-a-throw-at-each-call-of-a-sequence-with-growing-live-temporaries-releases-each-exactly-once-and-keeps-the-output.js"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25351-calls-that-throw-one-after-another-with-live-temporaries-of-every-ownership-kind-keep-the-result.ts": {
-   "order": [
-    "<repo>/tests/corpus/25351-calls-that-throw-one-after-another-with-live-temporaries-of-every-ownership-kind-keep-the-result.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25352-an-async-method-with-a-try-over-two-awaits-a-spread-return-and-an-awaiting-catch-keeps-its-unwind-across-the-awaits.ts": {
-   "order": [
-    "<repo>/tests/corpus/25352-an-async-method-with-a-try-over-two-awaits-a-spread-return-and-an-awaiting-catch-keeps-its-unwind-across-the-awaits.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25342-object-entries-and-values-of-a-record-with-three-interleaved-member-kinds-keep-key-order-and-every-value.ts": {
-   "order": [
-    "<repo>/tests/corpus/25342-object-entries-and-values-of-a-record-with-three-interleaved-member-kinds-keep-key-order-and-every-value.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25343-object-entries-and-values-of-optional-members-of-three-interleaved-kinds-skip-the-absent-ones-in-key-order.ts": {
-   "order": [
-    "<repo>/tests/corpus/25343-object-entries-and-values-of-optional-members-of-three-interleaved-kinds-skip-the-absent-ones-in-key-order.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25420-a-record-rewritten-to-its-literals-spelling-inspects-in-that-order.ts": {
-   "order": [
-    "<repo>/tests/corpus/25420-a-record-rewritten-to-its-literals-spelling-inspects-in-that-order.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25421-a-record-filled-by-assignment-and-returned-as-a-typed-shape-enumerates-in-fill-order.ts": {
-   "order": [
-    "<repo>/tests/corpus/25421-a-record-filled-by-assignment-and-returned-as-a-typed-shape-enumerates-in-fill-order.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25422-a-literal-spreading-members-its-shape-does-not-declare-enumerates-in-its-own-spelling.ts": {
-   "order": [
-    "<repo>/tests/corpus/25422-a-literal-spreading-members-its-shape-does-not-declare-enumerates-in-its-own-spelling.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25423-two-literals-with-undeclared-spread-members-spelling-different-orders-each-enumerate-their-own.ts": {
-   "order": [
-    "<repo>/tests/corpus/25423-two-literals-with-undeclared-spread-members-spelling-different-orders-each-enumerate-their-own.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25424-a-keyed-accumulator-returned-as-required-fields-enumerates-in-fill-order-once-per-key.ts": {
-   "order": [
-    "<repo>/tests/corpus/25424-a-keyed-accumulator-returned-as-required-fields-enumerates-in-fill-order-once-per-key.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25425-a-spread-literal-typed-as-a-narrower-interface-carries-the-members-it-does-not-declare-through-async-and-unknown.ts": {
-   "order": [
-    "<repo>/tests/corpus/25425-a-spread-literal-typed-as-a-narrower-interface-carries-the-members-it-does-not-declare-through-async-and-unknown.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25426-a-spread-contributing-more-undeclared-members-than-the-growth-cap-keeps-every-one.ts": {
-   "order": [
-    "<repo>/tests/corpus/25426-a-spread-contributing-more-undeclared-members-than-the-growth-cap-keeps-every-one.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25427-a-literal-spelling-another-order-than-its-declared-shape-plus-an-undeclared-member-keeps-both.ts": {
-   "order": [
-    "<repo>/tests/corpus/25427-a-literal-spelling-another-order-than-its-declared-shape-plus-an-undeclared-member-keeps-both.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25431-a-merged-carry-pair-enumerates-the-carried-members-on-every-surface.ts": {
-   "order": [
-    "<repo>/tests/corpus/25431-a-merged-carry-pair-enumerates-the-carried-members-on-every-surface.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25432-a-spread-literal-typed-as-a-struct-view-target-compiles-and-reads-through-it.ts": {
-   "order": [
-    "<repo>/tests/corpus/25432-a-spread-literal-typed-as-a-struct-view-target-compiles-and-reads-through-it.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25460-https-get-an-ip-literal-host-verifies-the-certificate-ip-san.ts": {
-   "order": [
-    "<repo>/tests/corpus/25460-https-get-an-ip-literal-host-verifies-the-certificate-ip-san.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25461-https-get-an-ip-literal-host-fails-the-identity-check-with-nodes-error.ts": {
-   "order": [
-    "<repo>/tests/corpus/25461-https-get-an-ip-literal-host-fails-the-identity-check-with-nodes-error.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25462-https-get-a-dns-host-fails-the-identity-check-with-nodes-error.ts": {
-   "order": [
-    "<repo>/tests/corpus/25462-https-get-a-dns-host-fails-the-identity-check-with-nodes-error.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25463-tls-connect-an-ip-literal-identity-failure-reject-unauthorized-and-the-override.ts": {
-   "order": [
-    "<repo>/tests/corpus/25463-tls-connect-an-ip-literal-identity-failure-reject-unauthorized-and-the-override.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25464-fetch-https-to-an-ip-literal-verifies-the-cert-ip-san-and-fails-the-identity-check-with-nodes-error.ts": {
-   "order": [
-    "<repo>/tests/corpus/25464-fetch-https-to-an-ip-literal-verifies-the-cert-ip-san-and-fails-the-identity-check-with-nodes-error.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25480-object-values-and-entries-over-a-narrowed-record-list-members-the-type-does-not-name.ts": {
-   "order": [
-    "<repo>/tests/corpus/25480-object-values-and-entries-over-a-narrowed-record-list-members-the-type-does-not-name.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25481-object-entries-over-a-narrowed-record-holding-members-of-other-types.ts": {
-   "order": [
-    "<repo>/tests/corpus/25481-object-entries-over-a-narrowed-record-holding-members-of-other-types.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25482-object-entries-over-a-record-that-is-not-a-view-keeps-the-typed-answer.ts": {
-   "order": [
-    "<repo>/tests/corpus/25482-object-entries-over-a-record-that-is-not-a-view-keeps-the-typed-answer.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25483-object-values-over-a-narrowed-record-feeds-a-typed-consumer-when-the-members-fit.ts": {
-   "order": [
-    "<repo>/tests/corpus/25483-object-values-over-a-narrowed-record-feeds-a-typed-consumer-when-the-members-fit.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25484-object-entries-over-a-narrowed-record-reaches-inspect-and-iteration.ts": {
-   "order": [
-    "<repo>/tests/corpus/25484-object-entries-over-a-narrowed-record-reaches-inspect-and-iteration.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25470-narrow-slots-hold-integers-up-to-4294967295-in-32-bit-lanes-and-read-them-back-exactly.ts": {
-   "order": [
-    "<repo>/tests/corpus/25470-narrow-slots-hold-integers-up-to-4294967295-in-32-bit-lanes-and-read-them-back-exactly.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25471-narrow-slots-send-every-value-a-lane-cannot-hold-to-the-overflow-array.ts": {
-   "order": [
-    "<repo>/tests/corpus/25471-narrow-slots-send-every-value-a-lane-cannot-hold-to-the-overflow-array.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25472-narrow-slots-keep-every-field-when-a-neighbour-flips-between-lane-and-overflow-through-the-dyn-key.ts": {
-   "order": [
-    "<repo>/tests/corpus/25472-narrow-slots-keep-every-field-when-a-neighbour-flips-between-lane-and-overflow-through-the-dyn-key.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25473-narrow-slots-leave-the-seventeenth-field-and-every-other-member-alone-and-keep-the-declared-key-order.ts": {
-   "order": [
-    "<repo>/tests/corpus/25473-narrow-slots-leave-the-seventeenth-field-and-every-other-member-alone-and-keep-the-declared-key-order.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25474-classes-with-a-subclass-or-fewer-than-four-numeric-fields-keep-their-layout-and-their-values.ts": {
-   "order": [
-    "<repo>/tests/corpus/25474-classes-with-a-subclass-or-fewer-than-four-numeric-fields-keep-their-layout-and-their-values.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25475-narrow-slots-collect-a-cycle-that-runs-through-an-overflow-entry-and-leave-no-live-object-at-exit.ts": {
-   "order": [
-    "<repo>/tests/corpus/25475-narrow-slots-collect-a-cycle-that-runs-through-an-overflow-entry-and-leave-no-live-object-at-exit.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25476-narrow-slots-survive-spread-assign-json-and-inspect-with-lane-and-overflow-values-mixed.ts": {
-   "order": [
-    "<repo>/tests/corpus/25476-narrow-slots-survive-spread-assign-json-and-inspect-with-lane-and-overflow-values-mixed.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25477-narrow-slots-read-undefined-from-an-instance-whose-constructor-has-not-written-a-field-yet.ts": {
-   "order": [
-    "<repo>/tests/corpus/25477-narrow-slots-read-undefined-from-an-instance-whose-constructor-has-not-written-a-field-yet.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25478-narrow-slots-keep-the-collectors-pacing-with-many-live-lane-instances.ts": {
-   "order": [
-    "<repo>/tests/corpus/25478-narrow-slots-keep-the-collectors-pacing-with-many-live-lane-instances.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25479-narrow-slots-order-instances-by-lane-fields-before-and-after-an-overflow-write.ts": {
-   "order": [
-    "<repo>/tests/corpus/25479-narrow-slots-order-instances-by-lane-fields-before-and-after-an-overflow-write.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25530-an-error-subclass-lists-declared-fields-then-its-assigned-name-in-keys-entries-values-and-for-in.ts": {
-   "order": [
-    "<repo>/tests/corpus/25530-an-error-subclass-lists-declared-fields-then-its-assigned-name-in-keys-entries-values-and-for-in.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25531-error-expandos-code-and-name-list-in-creation-order-through-any.ts": {
-   "order": [
-    "<repo>/tests/corpus/25531-error-expandos-code-and-name-list-in-creation-order-through-any.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25532-an-error-message-assigned-over-an-absent-one-is-an-own-key-and-a-constructed-one-is-not.ts": {
-   "order": [
-    "<repo>/tests/corpus/25532-an-error-message-assigned-over-an-absent-one-is-an-own-key-and-a-constructed-one-is-not.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25533-a-typed-error-lists-its-own-keys-in-keys-entries-values-and-for-in.ts": {
-   "order": [
-    "<repo>/tests/corpus/25533-a-typed-error-lists-its-own-keys-in-keys-entries-values-and-for-in.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25534-an-error-code-stamped-before-its-name-lists-first-and-a-declared-code-keeps-its-slot.ts": {
-   "order": [
-    "<repo>/tests/corpus/25534-an-error-code-stamped-before-its-name-lists-first-and-a-declared-code-keeps-its-slot.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25545-an-error-name-created-after-more-than-65535-expandos-keeps-its-place.ts": {
-   "order": [
-    "<repo>/tests/corpus/25545-an-error-name-created-after-more-than-65535-expandos-keeps-its-place.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25546-a-typed-write-to-an-error-name-or-message-reaches-its-boxed-copy.ts": {
-   "order": [
-    "<repo>/tests/corpus/25546-a-typed-write-to-an-error-name-or-message-reaches-its-boxed-copy.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25548-a-cast-of-an-error-to-a-record-lists-the-errors-own-keys.ts": {
-   "order": [
-    "<repo>/tests/corpus/25548-a-cast-of-an-error-to-a-record-lists-the-errors-own-keys.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25610-an-unused-module-const-built-by-a-pure-initializer-is-not-built-and-the-rest-of-the-program-is-unchanged.ts": {
-   "order": [
-    "<repo>/tests/corpus/25610-an-unused-module-const-built-by-a-pure-initializer-is-not-built-and-the-rest-of-the-program-is-unchanged.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25611-an-unused-module-const-whose-initializer-throws-still-throws-at-module-evaluation.ts": {
-   "order": [
-    "<repo>/tests/corpus/25611-an-unused-module-const-whose-initializer-throws-still-throws-at-module-evaluation.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25612-an-unused-const-read-through-a-namespace-object-is-kept-and-built/main.ts": {
-   "order": [
-    "<repo>/tests/corpus/25612-an-unused-const-read-through-a-namespace-object-is-kept-and-built/lib.ts",
-    "<repo>/tests/corpus/25612-an-unused-const-read-through-a-namespace-object-is-kept-and-built/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25613-an-unused-module-const-whose-initializer-reads-a-getter-keeps-the-getter-effect.ts": {
-   "order": [
-    "<repo>/tests/corpus/25613-an-unused-module-const-whose-initializer-reads-a-getter-keeps-the-getter-effect.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25614-a-const-re-exported-but-read-by-no-importer-is-not-built/main.ts": {
-   "order": [
-    "<repo>/tests/corpus/25614-a-const-re-exported-but-read-by-no-importer-is-not-built/lib.ts",
-    "<repo>/tests/corpus/25614-a-const-re-exported-but-read-by-no-importer-is-not-built/barrel.ts",
-    "<repo>/tests/corpus/25614-a-const-re-exported-but-read-by-no-importer-is-not-built/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25615-an-unused-module-const-initialized-by-an-impure-call-keeps-the-call.ts": {
-   "order": [
-    "<repo>/tests/corpus/25615-an-unused-module-const-initialized-by-an-impure-call-keeps-the-call.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25616-a-module-const-read-by-a-function-that-is-never-called-is-kept-and-still-built.ts": {
-   "order": [
-    "<repo>/tests/corpus/25616-a-module-const-read-by-a-function-that-is-never-called-is-kept-and-still-built.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25617-unused-module-consts-built-by-loops-maps-and-filters-over-other-consts-print-what-they-always-printed.ts": {
-   "order": [
-    "<repo>/tests/corpus/25617-unused-module-consts-built-by-loops-maps-and-filters-over-other-consts-print-what-they-always-printed.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25618-an-unused-module-const-parsed-from-json-is-kept-because-the-parse-can-throw.ts": {
-   "order": [
-    "<repo>/tests/corpus/25618-an-unused-module-const-parsed-from-json-is-kept-because-the-parse-can-throw.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25619-an-unused-mutable-module-binding-keeps-its-initializer-and-its-effects.ts": {
-   "order": [
-    "<repo>/tests/corpus/25619-an-unused-mutable-module-binding-keeps-its-initializer-and-its-effects.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25690-an-unused-view-built-by-iterating-a-frozen-spec-is-not-built-and-the-spec-is-unchanged.ts": {
-   "order": [
-    "<repo>/tests/corpus/25690-an-unused-view-built-by-iterating-a-frozen-spec-is-not-built-and-the-spec-is-unchanged.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25691-a-table-mutated-before-the-view-is-built-is-seen-by-the-view-that-is-read.ts": {
-   "order": [
-    "<repo>/tests/corpus/25691-a-table-mutated-before-the-view-is-built-is-seen-by-the-view-that-is-read.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25693-a-table-mutated-after-the-unused-view-is-built-keeps-its-own-state.ts": {
-   "order": [
-    "<repo>/tests/corpus/25693-a-table-mutated-after-the-unused-view-is-built-keeps-its-own-state.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25694-a-table-passed-to-unknown-code-and-mutated-there-is-seen-by-the-view-that-is-read.ts": {
-   "order": [
-    "<repo>/tests/corpus/25694-a-table-passed-to-unknown-code-and-mutated-there-is-seen-by-the-view-that-is-read.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25695-an-unused-view-over-a-table-that-escaped-to-unknown-code-is-kept.ts": {
-   "order": [
-    "<repo>/tests/corpus/25695-an-unused-view-over-a-table-that-escaped-to-unknown-code-is-kept.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25697-two-unused-views-over-one-frozen-spec-are-both-dropped-and-a-read-view-is-kept.ts": {
-   "order": [
-    "<repo>/tests/corpus/25697-two-unused-views-over-one-frozen-spec-are-both-dropped-and-a-read-view-is-kept.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/main.ts": {
-   "order": [
-    "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/spec.ts",
-    "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/view.ts",
-    "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/box.ts",
-    "<repo>/tests/corpus/25698-an-unused-view-is-dropped-when-the-table-is-boxed-by-a-module-that-runs-after-it/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/main.ts": {
-   "order": [
-    "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/spec.ts",
-    "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/box.ts",
-    "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/view.ts",
-    "<repo>/tests/corpus/25699-an-unused-view-is-kept-when-the-table-is-boxed-by-a-module-that-runs-before-it/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25696-an-unused-view-whose-module-is-loaded-by-dynamic-import-is-kept/main.ts": {
-   "order": [
-    "<repo>/tests/corpus/25696-an-unused-view-whose-module-is-loaded-by-dynamic-import-is-kept/spec.ts",
-    "<repo>/tests/corpus/25696-an-unused-view-whose-module-is-loaded-by-dynamic-import-is-kept/box.ts",
-    "<repo>/tests/corpus/25696-an-unused-view-whose-module-is-loaded-by-dynamic-import-is-kept/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25730-a-util-field-reassigned-between-install-and-first-read-keeps-the-value-read-at-install.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25730-a-util-field-reassigned-between-install-and-first-read-keeps-the-value-read-at-install.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25731-a-getter-backed-util-field-is-read-at-install-time-not-at-first-use.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25731-a-getter-backed-util-field-is-read-at-install-time-not-at-first-use.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25732-descriptor-keys-for-in-json-and-inspect-of-a-namespace-agree-before-and-after-first-read.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25732-descriptor-keys-for-in-json-and-inspect-of-a-namespace-agree-before-and-after-first-read.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25733-defineproperty-delete-and-assignment-over-a-member-before-its-first-read-follow-node.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25733-defineproperty-delete-and-assignment-over-a-member-before-its-first-read-follow-node.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25734-a-nested-constructor-member-is-built-on-the-first-read-of-its-parent-and-keeps-its-place.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25734-a-nested-constructor-member-is-built-on-the-first-read-of-its-parent-and-keeps-its-place.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25735-a-replaced-callee-takes-the-eager-path-and-runs-at-install.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25735-a-replaced-callee-takes-the-eager-path-and-runs-at-install.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25736-an-initializer-that-throws-throws-at-install-not-at-first-read.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25736-an-initializer-that-throws-throws-at-install-not-at-first-read.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25737-a-descriptor-that-node-rejects-throws-at-install-not-at-first-read.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25737-a-descriptor-that-node-rejects-throws-at-install-not-at-first-read.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25738-spread-assign-entries-hasown-in-and-identity-over-unread-members.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25738-spread-assign-entries-hasown-in-and-identity-over-unread-members.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25739-getownpropertynames-and-descriptors-of-a-namespace-with-some-members-read.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25739-getownpropertynames-and-descriptors-of-a-namespace-with-some-members-read.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25760-is-frozen-sealed-and-extensible-of-a-namespace-with-unread-members-follow-node.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25760-is-frozen-sealed-and-extensible-of-a-namespace-with-unread-members-follow-node.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25761-structuredclone-assign-spread-values-entries-ownkeys-and-json-force-unread-members.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25761-structuredclone-assign-spread-values-entries-ownkeys-and-json-force-unread-members.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25762-inspect-with-getters-and-console-log-of-a-namespace-with-unread-members.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25762-inspect-with-getters-and-console-log-of-a-namespace-with-unread-members.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25763-a-proxy-without-traps-over-a-namespace-with-unread-members-forwards-like-node.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25763-a-proxy-without-traps-over-a-namespace-with-unread-members-forwards-like-node.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25764-reflect-operations-and-an-object-that-inherits-from-a-namespace-with-unread-members-follow-node.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25764-reflect-operations-and-an-object-that-inherits-from-a-namespace-with-unread-members-follow-node.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25765-a-table-built-by-one-comma-expression-installs-its-members-lazily-and-matches-node.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25765-a-table-built-by-one-comma-expression-installs-its-members-lazily-and-matches-node.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25766-a-proxy-util-object-is-read-through-its-traps-at-install-in-member-order-for-a-whole-run.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25766-a-proxy-util-object-is-read-through-its-traps-at-install-in-member-order-for-a-whole-run.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25767-a-util-field-written-between-two-members-of-a-comma-chain-splits-the-run.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25767-a-util-field-written-between-two-members-of-a-comma-chain-splits-the-run.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25768-a-member-stored-under-a-util-key-ends-the-shared-reads-of-its-run.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25768-a-member-stored-under-a-util-key-ends-the-shared-reads-of-its-run.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25769-a-util-object-that-is-undefined-throws-at-the-member-it-fails-in.cjs": {
-   "order": [
-    "<repo>/tests/corpus/25769-a-util-object-that-is-undefined-throws-at-the-member-it-fails-in.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25840-a-table-entry-read-through-a-widening-cast-is-one-object-for-map-set-weakmap-and-indexof.ts": {
-   "order": [
-    "<repo>/tests/corpus/25840-a-table-entry-read-through-a-widening-cast-is-one-object-for-map-set-weakmap-and-indexof.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25841-a-frozen-table-entry-keyed-in-a-map-is-found-through-the-widened-table.ts": {
-   "order": [
-    "<repo>/tests/corpus/25841-a-frozen-table-entry-keyed-in-a-map-is-found-through-the-widened-table.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25842-identity-compared-through-find-object-is-seeded-sets-and-union-keys-follows-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25842-identity-compared-through-find-object-is-seeded-sets-and-union-keys-follows-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25843-view-records-keyed-freed-and-reallocated-in-a-loop-never-meet-a-stale-entry.ts": {
-   "order": [
-    "<repo>/tests/corpus/25843-view-records-keyed-freed-and-reallocated-in-a-loop-never-meet-a-stale-entry.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25914-island-arguments-of-wide-objects-copy-exactly-on-every-repeat.ts": {
-   "order": [
-    "<repo>/tests/corpus/25914-island-arguments-of-wide-objects-copy-exactly-on-every-repeat.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25915-island-wide-objects-follow-object-prototype-changes.ts": {
-   "order": [
-    "<repo>/tests/corpus/25915-island-wide-objects-follow-object-prototype-changes.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25916-keys-values-and-entries-of-island-objects-follow-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25916-keys-values-and-entries-of-island-objects-follow-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25917-keys-values-and-entries-of-island-objects-with-accessors-and-exotic-objects.ts": {
-   "order": [
-    "<repo>/tests/corpus/25917-keys-values-and-entries-of-island-objects-with-accessors-and-exotic-objects.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25972-a-class-ring-reached-through-a-boundary-copy-of-its-record-array-or-tuple-is-collected-while-the-program-runs.ts": {
-   "order": [
-    "<repo>/tests/corpus/25972-a-class-ring-reached-through-a-boundary-copy-of-its-record-array-or-tuple-is-collected-while-the-program-runs.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25919-members-of-tables-between-31-and-64-keys-answer-like-node-after-every-edit.ts": {
-   "order": [
-    "<repo>/tests/corpus/25919-members-of-tables-between-31-and-64-keys-answer-like-node-after-every-edit.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/25920-math-floor-ceil-trunc-round-answer-every-edge-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/25920-math-floor-ceil-trunc-round-answer-every-edge-like-node.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26022-delete-on-an-island-object-removes-the-property.ts": {
-   "order": [
-    "<repo>/tests/corpus/26022-delete-on-an-island-object-removes-the-property.ts"
+    "<repo>/tests/fixtures/node-types/worker-pool.ts"
    ],
    "diags": []
   },
