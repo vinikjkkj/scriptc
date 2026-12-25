@@ -5022,7 +5022,18 @@ function optionalSignalHelper(L: Lowerer, unionId: string, tag: number, loc: Src
  * evaluate the option expression TWICE, and this one can be a call. */
 function lowerClientHeadersOption(L: Lowerer, node: ts.Expression): IrExpr {
   const loc = locOf(node);
-  if (ts.isObjectLiteralExpression(node)) {
+  // `{ ...headers, "content-length": n }`: the literal is the header record the spread source is (JS key order, later keys win).
+  const spread = ts.isObjectLiteralExpression(node) ? node.properties.find((p) => ts.isSpreadAssignment(p)) : undefined;
+  let spreadRecord: IrType | null = null;
+  if (spread !== undefined && ts.isSpreadAssignment(spread)) {
+    const sourceTs = L.typeOf(spread.expression);
+    const source = L.mapTypeOf(sourceTs);
+    if (source?.kind === "record" && L.shapes.get(source.shapeId)?.indexValue?.kind === "string") {
+      L.literalCtxOverride.set(node as ts.ObjectLiteralExpression, sourceTs);
+      spreadRecord = source;
+    }
+  }
+  if (ts.isObjectLiteralExpression(node) && spreadRecord === null) {
     const elems: IrExpr[] = [];
     for (const prop of node.properties) {
       const key = ts.isPropertyAssignment(prop) ? staticHeaderKeyOf(L, prop) : null;
@@ -5050,7 +5061,7 @@ function lowerClientHeadersOption(L: Lowerer, node: ts.Expression): IrExpr {
     }
     return { kind: "arrayLit", elems, type: arrayOf(STRING), loc };
   }
-  const v = L.lowerExpr(node);
+  const v = spreadRecord !== null ? L.lowerExprExpecting(node, spreadRecord) : L.lowerExpr(node);
   if (v.type.kind === "union") {
     const helper = optionalHeadersHelper(L, v.type.unionId, loc);
     if (helper !== null) {
