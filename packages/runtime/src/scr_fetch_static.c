@@ -372,21 +372,20 @@ static void fs_wake_waiter(ScrResponse *r) {
 
 /* The shared entry behind text()/json()/arrayBuffer()/bytes().
  *
- * Node's rule, and ours: a SECOND read of a body throws a TypeError
- * synchronously — "Body is unusable: Body has already been read". It is a
- * throw, not a rejection, because that is where Node puts it. */
+ * Node's rule, and ours: a SECOND read of a body REJECTS with a TypeError
+ * "Body is unusable: Body has already been read". */
 static ScrPromise *fs_consume(ScrResponse *r, int kind) {
+  ScrPromise *p = scr_promise_new();
   if (r->used) {
-    scr_throw_error_msg(SCR_ERR_TYPE, "Body is unusable: Body has already been read", 43);
-    return NULL;
+    scr_throw_error_msg(SCR_ERR_TYPE, "Body is unusable: Body has already been read", 44);
+    scr_promise_reject_pending(p);
+    return p;
   }
   r->used = true;
   if (r->ended || r->err != NULL) {
-    ScrPromise *p = scr_promise_new();
     fs_settle_body(p, r, kind);
     return p;
   }
-  ScrPromise *p = scr_promise_new();
   r->waiter = scr_promise_retain(p);
   r->waiter_kind = kind;
   return p;
