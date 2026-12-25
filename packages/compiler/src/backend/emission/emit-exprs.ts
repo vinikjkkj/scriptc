@@ -4218,6 +4218,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
            * leave NULL with the SqliteError-shaped exception pending. */
           case "nodeSqlite.value":
             return finish(`scr_node_sqlite_value(${arg(0)})`);
+          case "nodeSqlite.constructing":
+            return finish(`scr_node_sqlite_constructing(${arg(0)})`);
           case "sqlite.open":
             return finish(`scr_sqlite_open(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "sqlite.close":

@@ -1042,6 +1042,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "sym.toString": "scr_sym_to_string",
   "sym.dynGet": "scr_dyn_sym_get",
   "nodeSqlite.value": "scr_node_sqlite_value",
+  "nodeSqlite.constructing": "scr_node_sqlite_constructing",
   "sym.dynSet": "scr_dyn_sym_set",
   "sym.anySet": "scr_dyn_any_set",
   "sym.anySetSloppy": "scr_dyn_any_set_sloppy",
