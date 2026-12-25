@@ -132,19 +132,16 @@ const INIT_POINTED_HINTS: Record<string, string | undefined> = {
   // header already states one line further down about CONNECT. Pointing
   // at an environment variable that changes nothing is worse than saying
   // there is no proxy support, so it says that.
-  // A dispatcher this compiler can PROVE callable is now honoured
-  // (dispatcherPlanFor / scr_fetch_dispatch.c). This hint is what is left
-  // when the proof fails, and it says what the proof wanted: a record
-  // with a `dispatch` method whose parameters are `unknown`. A
-  // `dispatcher: unknown` or `: object` carries no proof it even HAS a
-  // `dispatch`, and delegating through a guess is the one thing worse
-  // than refusing — a closure called through the wrong C signature is
-  // undefined behaviour, not a diagnosable failure.
+  // A dispatcher whose shape is proved is called through its own signature
+  // (dispatcherPlanFor / scr_fetch_dispatch.c); any other value travels to
+  // run time as a checked-dynamic one. This hint is what is left: a value
+  // with no checked-dynamic form cannot travel, and dropping it would dial
+  // direct past the program's proxy.
   dispatcher:
-    "undici's dispatcher must be a record with a dispatch(...args: unknown[]) or " +
-    "dispatch(opts: unknown, handler: unknown) method for this build to call it; a " +
-    "value whose shape does not prove that carries no proof it has a dispatch at all, " +
-    "and this build's fetch has no proxy path of any other kind",
+    "a dispatcher is honoured when its type is a record with a dispatch(...args: unknown[]) or " +
+    "dispatch(opts: unknown, handler: unknown) method, or when the value can be checked at run " +
+    "time (`unknown`); this value's type has neither form, and this build's fetch has no other " +
+    "proxy path",
 };
 
 /** The dispatcher a program is writing onto a RequestInit, or null when

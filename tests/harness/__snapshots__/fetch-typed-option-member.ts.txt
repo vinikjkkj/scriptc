@@ -1,8 +1,8 @@
-fetch-typed-option-member.ts:78:3 - error SC2020: 'RequestInit.dispatcher' is part of the standard library types but has no scriptc lowering yet
+fetch-typed-option-member.ts:74:51 - error SC2020: 'this dispatcher value' is part of the standard library types but has no scriptc lowering yet
 
-  77 |   const init: RequestInit = { method: "GET" };
-  78 |   (init as { dispatcher?: unknown }).dispatcher = opaqueProxy;
-     |   ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  79 |   return (await fetch(url, init)).status;
+  73 |   const init: RequestInit = { method: "GET" };
+  74 |   (init as { dispatcher?: unknown }).dispatcher = unboxable;
+     |                                                   ^~~~~~~~~
+  75 |   return (await fetch(url, init)).status;
 
-  hint: undici's dispatcher must be a record with a dispatch(...args: unknown[]) or dispatch(opts: unknown, handler: unknown) method for this build to call it; a value whose shape does not prove that carries no proof it has a dispatch at all, and this build's fetch has no proxy path of any other kind
+  hint: a dispatcher is honoured when its type is a record with a dispatch(...args: unknown[]) or dispatch(opts: unknown, handler: unknown) method, or when the value can be checked at run time (`unknown`); this value's type has neither form, and this build's fetch has no other proxy path
