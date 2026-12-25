@@ -4353,6 +4353,48 @@ export function dynamicImportSpecOf(checker: ts.TypeChecker, arg: ts.Expression)
   return t.isStringLiteralType() ? t.value : null;
 }
 
+/** Every string a non-literal `import()` specifier can hold, when the source bounds them: a parameter of a module's unexported function that is only
+ * ever called directly, each call passing a constant. Null when any value is open. */
+export function boundedImportSpecs(checker: ts.TypeChecker, arg: ts.Expression): string[] | null {
+  if (!ts.isIdentifier(arg)) return null;
+  const sym = checker.getSymbolAtLocation(arg);
+  const decl = sym ? checker.declarationsOf(sym)[0] : undefined;
+  if (!decl || !ts.isParameter(decl) || !ts.isIdentifier(decl.name) || decl.initializer !== undefined || decl.dotDotDotToken !== undefined) return null;
+  const fn = decl.parent;
+  if (!ts.isFunctionDeclaration(fn) || fn.name === undefined || fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword)) return null;
+  const sf = fn.getSourceFile();
+  const isModule = sf.statements.some(
+    (s) => ts.isImportDeclaration(s) || ts.isExportDeclaration(s) || ts.isExportAssignment(s) ||
+      (ts.canHaveModifiers(s) && (ts.getModifiers(s)?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) ?? false)),
+  );
+  if (!isModule) return null;
+  const index = fn.parameters.indexOf(decl);
+  const name = fn.name.text;
+  const param = decl.name.text;
+  const specs = new Set<string>();
+  let open = false;
+  const work: ts.Node[] = [sf];
+  while (!open && work.length > 0) {
+    const node = work.pop()!;
+    if (ts.isIdentifier(node) && node !== fn.name) {
+      const p = node.parent;
+      const memberName = (ts.isPropertyAccessExpression(p) || ts.isPropertyAssignment(p) || ts.isPropertySignature(p) || ts.isMethodDeclaration(p)) && p.name === node;
+      if (node.text === name && !memberName) {
+        const passed = ts.isCallExpression(p) && p.expression === node ? p.arguments[index] : undefined;
+        const spec = passed === undefined ? null : dynamicImportSpecOf(checker, passed);
+        if (spec === null) open = true;
+        else specs.add(spec);
+      }
+      // A reassigned parameter holds whatever was assigned.
+      if (node.text === param && ts.isBinaryExpression(p) && p.left === node && p.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && p.operatorToken.kind <= ts.SyntaxKind.LastAssignment) open = true;
+    }
+    ts.forEachChild(node, (child) => {
+      work.push(child);
+    });
+  }
+  return open || specs.size === 0 ? null : [...specs];
+}
+
 /** resolveProjectImport lifted to SourceFile answers: the program's file
  * for a `#alias`/self-name resolution, or null (unresolved, or resolved
  * outside the program).
