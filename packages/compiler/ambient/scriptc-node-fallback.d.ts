@@ -4144,6 +4144,16 @@ declare module "node:sqlite" {
     patchset(): Uint8Array;
     close(): void;
   }
+  export interface SQLTagStore {
+    run(stringElements: TemplateStringsArray, ...boundParameters: SQLInputValue[]): StatementResultingChanges;
+    get(stringElements: TemplateStringsArray, ...boundParameters: SQLInputValue[]): Record<string, SQLOutputValue> | undefined;
+    all(stringElements: TemplateStringsArray, ...boundParameters: SQLInputValue[]): Record<string, SQLOutputValue>[];
+    iterate(stringElements: TemplateStringsArray, ...boundParameters: SQLInputValue[]): any;
+    clear(): void;
+    readonly capacity: number;
+    readonly db: DatabaseSync;
+    readonly size: number;
+  }
   export class DatabaseSync {
     constructor(path: string | Uint8Array | URL, options?: DatabaseSyncOptions);
     open(): void;
@@ -4153,7 +4163,7 @@ declare module "node:sqlite" {
     function(name: string, options: any, fn?: any): void;
     aggregate(name: string, options: any): void;
     location(dbName?: string): string | null;
-    createTagStore(maxSize?: number): any;
+    createTagStore(maxSize?: number): SQLTagStore;
     createSession(options?: any): Session;
     applyChangeset(changeset: Uint8Array, options?: any): boolean;
     enableLoadExtension(allow: boolean): void;
