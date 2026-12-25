@@ -2695,16 +2695,27 @@ static inline ScrClosureExt *scr_closure_ext_of(const ScrClosure *c) { return (c
  * Interned descriptors are 8-aligned, so bits 0 and 1 of w are free. */
 #define SCR_CLO_W_ALIAS 2u
 ScrClosure *scr_closure_alias_origin(const ScrClosure *c);
-static inline ScrClosure *scr_closure_props_root(ScrClosure *c) { while (c->w & SCR_CLO_W_ALIAS) c = scr_closure_alias_origin(c); return c; }
+/* The walk to the root and the alias read are out of line: a loop inlined into every property reader cost ~10 Ir per read on closures that
+ * are no alias. */
+ScrClosure *scr_closure_alias_root(const ScrClosure *c);
+ScrBox *scr_closure_alias_props(const ScrClosure *c);
 static inline size_t scr_closure_ncaps(const ScrClosure *c) { return c->ncaps8 != 255 ? (size_t)c->ncaps8 : scr_closure_ext_of(c)->ncaps; }
-static inline ScrBox *scr_closure_props(const ScrClosure *c) { const ScrClosureExt *x = scr_closure_ext_of((c->w & SCR_CLO_W_ALIAS) ? scr_closure_props_root((ScrClosure *)(uintptr_t)c) : c); return x ? x->props : NULL; }
+static inline ScrBox *scr_closure_props(const ScrClosure *c) {
+  if ((c->w & (SCR_CLO_W_ALIAS | 1u)) == 0) return NULL; /* neither an ext nor an alias: one test, as before the alias existed */
+  if (__builtin_expect((c->w & SCR_CLO_W_ALIAS) != 0, 0)) return scr_closure_alias_props(c);
+  const ScrClosureExt *x = scr_closure_ext_lookup(c); /* bit 0 is the only one left set */
+  return x ? x->props : NULL;
+}
 static inline void *scr_closure_proto(const ScrClosure *c) { const ScrClosureExt *x = scr_closure_ext_of(c); return x ? x->implicit_proto : NULL; }
 /* The descriptor this closure's embedded dyn identity carries (NULL until the first boxing), and its setter. */
 static inline const void *scr_closure_desc(const ScrClosure *c) { return (const void *)(c->w & ~(uintptr_t)3); }
 /* The ext of `c`, made on first need. Aborts on exhaustion like every runtime allocation. */
 ScrClosureExt *scr_closure_ext(ScrClosure *c);
 static inline void scr_closure_set_desc(ScrClosure *c, const void *d) { c->w = (uintptr_t)d | (c->w & 3u); }
-static inline void scr_closure_set_props(ScrClosure *c, ScrBox *b) { scr_closure_ext(scr_closure_props_root(c))->props = b; }
+static inline void scr_closure_set_props(ScrClosure *c, ScrBox *b) {
+  if (__builtin_expect((c->w & SCR_CLO_W_ALIAS) != 0, 0)) c = scr_closure_alias_root(c);
+  scr_closure_ext(c)->props = b;
+}
 static inline void scr_closure_set_proto(ScrClosure *c, void *p) { scr_closure_ext(c)->implicit_proto = p; }
 
 

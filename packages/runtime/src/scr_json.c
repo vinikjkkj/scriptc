@@ -13204,7 +13204,7 @@ ScrDyn *scr_dyn_fn_get(const ScrDyn *d, const char *key, size_t key_len) {
  * function object per closure, not one per boundary crossing. +1. */
 void scr_dyn_fn_share_props(ScrClosure *adapter, const ScrDyn *fn) {
   if (fn->kind != SCR_DYN_FUNC || adapter == NULL || scr_closure_props(adapter) != NULL) return;
-  /* The adapter ALIASES the wrapped closure's table (scr_closure_props_root): the callers have just stored that closure in caps[0], and
+  /* The adapter ALIASES the wrapped closure's table (scr_closure_alias_root): the callers have just stored that closure in caps[0], and
    * no table is allocated here. It used to build the wrapped function's table and the adapter's ext on every crossing, ~270 Ir each, so a
    * callback crossing the boundary once per call paid for a property table nobody read. */
   if (scr_closure_ncaps(adapter) >= 1 && scr_closure_alias_origin(adapter) == scr_dyn_fn_clo(fn)) adapter->w |= SCR_CLO_W_ALIAS;

@@ -454,6 +454,15 @@ static void scr_cx_erase(const ScrClosure *c) {
   }
 }
 ScrClosure *scr_closure_alias_origin(const ScrClosure *c) { return (ScrClosure *)scr_box_ptr(c->caps[0]); }
+__attribute__((noinline)) ScrClosure *scr_closure_alias_root(const ScrClosure *c) {
+  do c = scr_closure_alias_origin(c);
+  while (c->w & SCR_CLO_W_ALIAS);
+  return (ScrClosure *)(uintptr_t)c;
+}
+ScrBox *scr_closure_alias_props(const ScrClosure *c) {
+  const ScrClosureExt *x = scr_closure_ext_of(scr_closure_alias_root(c));
+  return x ? x->props : NULL;
+}
 
 ScrClosureExt *scr_closure_ext(ScrClosure *c) {
   ScrClosureExt *x = scr_closure_ext_of(c);
