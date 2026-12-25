@@ -9918,6 +9918,14 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     // Checked-dynamic tags (`var f: any; f\`abc\``, dyn property chains):
     // the dynCall boundary — arguments convert into dyn, a non-function
     // tag throws Node's catchable "<name> is not a function" TypeError.
+    // `o.tag\`...\`` on a checked-dynamic `o` is a METHOD call: `this` is `o`.
+    if (ts.isPropertyAccessExpression(expr.tag) && expr.tag.questionDotToken === undefined && probeLower(L, expr.tag)?.type.kind === "dyn") {
+      const recv = probeLower(L, expr.tag.expression)?.type.kind === "dyn" ? L.lowerExpr(expr.tag.expression) : null;
+      if (recv !== null) {
+        const args = [L.coerceInto(expr.template, strings, DYN), ...values.map((a) => L.lowerExprExpecting(a, DYN))];
+        return { kind: "dynInvoke", recv, method: expr.tag.name.text, calleeName: expr.tag.getText(), args, type: DYN, loc };
+      }
+    }
     const callee = L.lowerExpr(expr.tag);
     if (callee.type.kind === "dyn") {
       const args = [
