@@ -4682,7 +4682,7 @@ export function lowerFfiCall(L: Lowerer, expr: ts.CallExpression): IrExpr | null
  * called by the run time, so its own parameters are checked-dynamic even when
  * annotated: `(h: boolean) => ...` receives Node's undefined as-is (the same
  * binding a close listener gets from dynParamsOf). */
-function lowerDynCallArgs(L: Lowerer, args: ts.NodeArray<ts.Expression>): IrExpr[] {
+export function lowerDynCallArgs(L: Lowerer, args: ts.NodeArray<ts.Expression>): IrExpr[] {
   return args.map((a) => {
     const undo = L.dynParamsOf(a, true);
     try {

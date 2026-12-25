@@ -2757,6 +2757,9 @@ export class Lowerer {
   readonly twinApplied: ts.Expression[] = [];
   readonly dynWriteByName = new Map<string, Set<string>>();
   readonly dynWriteAnyKey = new Set<string>();
+  /** `recv.listeners(name)` calls answered by the runtime's view (lower-emitter.ts, lowerRuntimeNameCall): the checker types them as a
+   * function array, and converting the live listeners into one would wrap each and lose its identity, so the pin reload casts them `any`. */
+  readonly dynListingSites = new Set<ts.Node>();
   /** Every inferred, pinnable field slot the class collection met (class
    * name -> field -> slot type): the candidates computeDynPins tests. */
   readonly inferredFieldSlots = new Map<string, Map<string, { slot: IrType; node: ts.Node }>>();
@@ -6109,8 +6112,17 @@ export class Lowerer {
    * write. Read off a finished DISCOVERY pass: it needs the class table and
    * what the bodies wrote. */
   computeDynPinEdits(): DynPinEdits | null {
-    if (this.dynBoxedNames.size === 0) return null;
-    if (this.dynWriteByName.size === 0 && this.dynWriteAnyKey.size === 0) return null;
+    const edits = new Map<string, { start: number; end: number; ts: boolean }[]>();
+    for (const node of this.dynListingSites) {
+      const sf = node.getSourceFile();
+      let list = edits.get(sf.fileName);
+      if (list === undefined) edits.set(sf.fileName, (list = []));
+      const start = node.getStart();
+      if (!list.some((e) => e.start === start)) list.push({ start, end: node.end, ts: false });
+    }
+    const listings = edits.size === 0 ? null : edits;
+    if (this.dynBoxedNames.size === 0) return listings;
+    if (this.dynWriteByName.size === 0 && this.dynWriteAnyKey.size === 0) return listings;
     const classes = new Set<string>();
     const below = (c: ClassInfo): void => {
       classes.add(c.def.name);
@@ -6122,9 +6134,8 @@ export class Lowerer {
       for (let a: ClassInfo | null | undefined = info; a; a = a.base) classes.add(a.def.name);
       below(info);
     }
-    if (classes.size === 0) return null;
+    if (classes.size === 0) return listings;
     const pins: DynPins = { classes, byName: this.dynWriteByName, anyKey: this.dynWriteAnyKey };
-    const edits = new Map<string, { start: number; end: number; ts: boolean }[]>();
     for (const [cls, fs] of this.inferredFieldSlots) {
       for (const [f, c] of fs) {
         const arms = c.slot.kind === "union" ? new Set((this.unions.get(c.slot.unionId)?.arms ?? []).map(typeKey)) : null;

@@ -39,7 +39,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { declSymbolOf } from "./lower-modules.js";
-import { lowerFunction, type FnSig } from "./lower-calls.js";
+import { lowerDynCallArgs, lowerFunction, v8CallSite, type FnSig } from "./lower-calls.js";
 import { dynFallbackType, dynUndefinedExpr, newFnCtx } from "./lowerer.js";
 import type { ClassInfo } from "./lower-classes.js";
 import { isJsSourceFile, locOf } from "../program.js";
@@ -1611,6 +1611,37 @@ function lowerListenerArg(
   return cb;
 }
 
+/** A JavaScript source naming an event only at run time (`this.on(type, h)`,
+ * ws's EventTarget surface), or asking for the listeners of an event whose
+ * bucket has no one static element type: there is no literal to lower over. */
+function needsRuntimeEventName(L: Lowerer, call: ts.CallExpression, info: ClassInfo, member: string, nameArg: ts.Expression): boolean {
+  const listing = member === "listeners" || member === "rawListeners";
+  if (!listing && !REGISTER_MEMBERS.has(member) && member !== "off" && member !== "removeListener") return false;
+  if (!isJsSourceFile(call.getSourceFile()) || ts.isSpreadElement(nameArg)) return false;
+  const t = L.typeOf(nameArg);
+  if (t.isStringLiteralType()) {
+    return listing && sigAt(emitterEvents(L), evTableKey(info, t.value))?.dynListener === true;
+  }
+  // A loop over string literals keeps its static arms.
+  return listing || loopLiteralNamesOf(L, nameArg) === null;
+}
+
+/** That call, answered by the runtime's EventEmitter view of the boxed
+ * receiver: the name is converted there, registration goes through the
+ * class's by-name rows (synthEeRegFns) and the listing is the live bucket. */
+function lowerRuntimeNameCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, recv: IrExpr, loc: SrcLoc): IrExpr {
+  if (access.name.text === "listeners" || access.name.text === "rawListeners") L.dynListingSites.add(call);
+  return {
+    kind: "dynInvoke",
+    recv: { kind: "dynFrom", value: recv, type: DYN, loc },
+    method: access.name.text,
+    calleeName: v8CallSite(access),
+    args: lowerDynCallArgs(L, call.arguments),
+    type: DYN,
+    loc,
+  };
+}
+
 /** `recv.<member>(...)` over an emitter-rooted receiver — the whole
  * EventEmitter method surface. Returns null only for members this spoke
  * does not own (the caller falls through to its own fences).
@@ -1713,6 +1744,10 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
     );
   }
   const table = emitterEvents(L);
+
+  if (nameLit === undefined && superRecv === undefined && args.length > 0 && needsRuntimeEventName(L, call, info, member, args[0]!)) {
+    return lowerRuntimeNameCall(L, call, access, lowerReceiver(), loc);
+  }
 
   if (REGISTER_MEMBERS.has(member) || member === "off" || member === "removeListener") {
     // Node's (type, listener) signature IGNORES extra arguments — admit
