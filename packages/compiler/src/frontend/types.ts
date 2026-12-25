@@ -2237,7 +2237,8 @@ export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   const sensitivityAtEntry = contextResolutions;
   const memoSensitivityAtEntry = memoSensitivity;
   try {
-    const result = mapTypeInner(type, ctx);
+    // Asked first: a refused ordinary attempt leaves half-built recursive shapes behind.
+    const result = (type.isIntersectionType() ? mapDeclaredRefinement(type, ctx) : null) ?? mapTypeInner(type, ctx);
     if (result === null && type.isIntersectionType() && process.env["SCRIPTC_ISECT_WHY"] !== undefined) {
       isectWhy(type, ctx);
     }
@@ -6474,6 +6475,30 @@ function mapResolvedSymbolic(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   const resolved = resolveSymbolic(type);
   if (!resolved || resolved === type) return null;
   return mapType(resolved, ctx);
+}
+
+/** `Declared & Refinement` where a data-only class of a declaration file names every property the other parts name: the parts only narrow field
+ * types (protobufjs 7.5's `decode(): X & X.$Shape`, whose `$Shape` restates the fields with `$Shape` types and oneof variants), so the value is the
+ * declared shape. */
+function mapDeclaredRefinement(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
+  const { checker } = ctx;
+  if (ctx.dynamic || !type.isIntersectionType()) return null;
+  const parts = ts.constituentTypes(type);
+  if (!parts.every((p) => (p.flags & ts.TypeFlags.Object) !== 0 && checker.getCallSignatures(p).length === 0 && checker.getConstructSignatures(p).length === 0)) {
+    return null;
+  }
+  const names = parts.map((p) => checker.getPropertiesOfType(p).map((q) => q.name));
+  for (const [i, base] of parts.entries()) {
+    const sym = base.getSymbol();
+    if (!sym || !(sym.flags & ts.SymbolFlags.Class)) continue;
+    const decls = checker.declarationsOf(sym);
+    if (decls.length === 0 || !decls.every((d) => d.getSourceFile().isDeclarationFile) || !isDataOnlyObjectType(base, checker)) continue;
+    const own = new Set(names[i]);
+    if (!names.every((list) => list.every((name) => own.has(name)))) continue;
+    const mapped = mapType(base, ctx);
+    if (mapped?.kind === "record") return mapped;
+  }
+  return null;
 }
 
 function mapNarrowedTypeParam(type: ts.Type, ctx: TypeMapperCtx): IrType | null | undefined {
