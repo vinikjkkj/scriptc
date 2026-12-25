@@ -9203,6 +9203,15 @@ export function arrayTypeHasLiveView(t: IrType): boolean {
   return k === "f64" || k === "bool" || k === "string" || k === "dyn" || k === "union";
 }
 
+/** The element shape of a record[] whose crossing into a dyn array is remembered so the cast back hands out the same array
+ * (scr_dyn_arr_note_source): a VIEW SHAPE, whose elements' view slot says which dyn item each one is, so the runtime can check the two still
+ * agree. A canon shape (one record per object, shape) is left alone: its records must come from the canon table. */
+export function viewElemShape(records: ReadonlyMap<string, IrRecordShape>, elem: IrType): IrRecordShape | null {
+  if (elem.kind !== "record") return null;
+  const shape = records.get(elem.shapeId);
+  return shape?.view === true && shape.canon !== true && !shape.tuple ? shape : null;
+}
+
 export function isJsonSafeType(
   t: IrType,
   getRecord: (shapeId: string) => IrRecordShape | undefined,
