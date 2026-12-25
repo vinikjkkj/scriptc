@@ -926,6 +926,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   // below, because this table carries names, not argument lists.
   "fetch.headersNorm": "scr_fetch_headers_normalize",
   "fetch.initDynDispatch": "scr_fetch_init_with_dyn_dispatch",
+  "fetch.initRedirect": "scr_fetch_init_with_redirect",
   "fetch.headersFromDyn": "scr_fetch_headers_from_dyn",
   "resp.ok": "scr_response_ok",
   "resp.status": "scr_response_status",

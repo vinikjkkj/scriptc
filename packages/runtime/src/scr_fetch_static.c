@@ -402,6 +402,9 @@ ScrPromise *scr_response_bytes(ScrResponse *r) { return fs_consume(r, FS_BODY_BY
  * registry holds +1 and every minted listener closure's box holds one,
  * exactly scr_fetch.c's ownership. */
 
+/* init.redirect. */
+enum { FS_REDIRECT_FOLLOW = 0, FS_REDIRECT_MANUAL = 1, FS_REDIRECT_ERROR = 2, FS_REDIRECT_BOGUS = -1 };
+
 typedef struct FsTransfer {
   size_t rc;
   ScrPromise *promise; /* owned until the head settles it, then NULL */
@@ -436,6 +439,7 @@ typedef struct FsTransfer {
   ScrDyn *dyn_dispatch; /* owned, or NULL — the dispatcher VALUE, its `dispatch` called dynamically */
   int call_kind;
   int ret_kind;
+  int redirect; /* init.redirect, FS_REDIRECT_* */
   z_stream zs;
   struct FsTransfer *next;
 } FsTransfer;
@@ -536,6 +540,8 @@ struct ScrFetchInit {
   ScrClosure *dispatch;
   int call_kind;
   int ret_kind;
+  int redirect; /* FS_REDIRECT_*; FS_REDIRECT_BOGUS rejects the call */
+  ScrStr *bogus; /* owned: the refused spelling, or NULL */
   /* A dispatcher whose shape the compiler could not prove (`unknown`, a union, a class instance): the VALUE, or NULL.
    * NOT traced, like an AbortSignal's reason; released by both teardowns. */
   ScrDyn *dyn_dispatch;
@@ -561,6 +567,7 @@ static void fs_init_gcfree(void *obj) {
   scr_str_release(i->method);
   scr_arr_release(i->headers);
   if (i->body != NULL) scr_bytes_release(i->body);
+  if (i->bogus != NULL) scr_str_release(i->bogus);
   scr_dyn_release(i->dyn_dispatch);
   /* NOT the signal and NOT the dispatch closure: both are traced, so
    * markGray already accounted for them. */
@@ -581,6 +588,8 @@ ScrFetchInit *scr_fetch_init_new(ScrStr *method /*borrowed, nullable*/,
   i->dispatch = NULL;
   i->call_kind = 0;
   i->ret_kind = 0;
+  i->redirect = FS_REDIRECT_FOLLOW;
+  i->bogus = NULL;
   i->dyn_dispatch = NULL;
   return i;
 }
@@ -625,6 +634,20 @@ ScrFetchInit *scr_fetch_init_with_dyn_dispatch(ScrFetchInit *i /*borrowed*/, Scr
   return scr_fetch_init_retain(i);
 }
 
+/* `init.redirect`, written onto the value. A string outside the three is kept and rejects the fetch() that uses the init,
+ * with Node's message. +1 out, the same handle. */
+ScrFetchInit *scr_fetch_init_with_redirect(ScrFetchInit *i /*borrowed*/, ScrStr *mode /*borrowed*/) {
+  if (fs_str_is(mode, "follow")) i->redirect = FS_REDIRECT_FOLLOW;
+  else if (fs_str_is(mode, "manual")) i->redirect = FS_REDIRECT_MANUAL;
+  else if (fs_str_is(mode, "error")) i->redirect = FS_REDIRECT_ERROR;
+  else {
+    i->redirect = FS_REDIRECT_BOGUS;
+    if (i->bogus != NULL) scr_str_release(i->bogus);
+    i->bogus = scr_str_retain(mode);
+  }
+  return scr_fetch_init_retain(i);
+}
+
 ScrFetchInit *scr_fetch_init_retain(ScrFetchInit *i) {
   if (i != NULL && i->rc != SIZE_MAX) {
     i->rc++;
@@ -642,6 +665,7 @@ void scr_fetch_init_release(ScrFetchInit *i) {
     if (i->body != NULL) scr_bytes_release(i->body);
     if (i->signal != NULL && fs_signal_release != NULL) fs_signal_release(i->signal);
     if (i->dispatch != NULL) scr_closure_release(i->dispatch);
+    if (i->bogus != NULL) scr_str_release(i->bogus);
     scr_dyn_release(i->dyn_dispatch);
     scr_cyc_free(i);
   } else {
@@ -1076,6 +1100,17 @@ static void fs_start_hop(FsTransfer *t) {
   else scr_http_client_end(c);
 }
 
+static bool fs_is_redirect(int status) { return status == 301 || status == 302 || status == 303 || status == 307 || status == 308; }
+
+/* redirect: "error" -- undici rejects with TypeError "fetch failed" whose cause says so, Location header or not. */
+static void fs_redirect_refused(FsTransfer *t) {
+  ScrStr *m = scr_str_new("unexpected redirect", 19);
+  ScrError *cause = scr_error_new(SCR_ERR_ERROR, m);
+  scr_str_release(m);
+  fs_error_c(t, NULL, cause);
+  scr_error_release(cause);
+}
+
 /* ── redirects ───────────────────────────────────────────────────── */
 
 static void fs_strip_header(ScrArr **headers, const char *name) {
@@ -1299,7 +1334,13 @@ static void fs_on_response(ScrClosure *cb, ScrHttpReq *res /*+1*/) {
   }
   int status = (int)scr_http_req_status(res);
 
-  if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+  if (t->redirect == FS_REDIRECT_ERROR && fs_is_redirect(status)) {
+    fs_redirect_refused(t);
+    scr_http_req_release(res);
+    fs_release(t);
+    return;
+  }
+  if (t->redirect == FS_REDIRECT_FOLLOW && fs_is_redirect(status)) {
     ScrStr *locname = scr_str_new("location", 8);
     ScrStr *loc = scr_http_req_header(res, locname);
     scr_str_release(locname);
@@ -1384,18 +1425,37 @@ static void fs_on_client_error_obj(ScrClosure *cb, ScrError *err /*+1*/) {
  * synchronously). */
 static ScrPromise *fs_start_full(ScrStr *url, ScrStr *method, ScrArr *header_pairs, ScrBytes *body,
                                  bool body_text, void *signal, ScrClosure *dispatch, int call_kind,
-                                 int ret_kind, ScrDyn *dyn_dispatch);
+                                 int ret_kind, int redirect,
+                                 const ScrStr *bogus, ScrDyn *dyn_dispatch);
 
 ScrPromise *scr_fetch_start(ScrStr *url /*borrowed*/, ScrStr *method /*borrowed*/,
                             ScrArr *header_pairs /*borrowed*/, ScrBytes *body /*borrowed, nullable*/,
                             bool body_text, void *signal /*borrowed, nullable*/) {
-  return fs_start_full(url, method, header_pairs, body, body_text, signal, NULL, 0, 0, NULL);
+  return fs_start_full(url, method, header_pairs, body, body_text, signal, NULL, 0, 0, FS_REDIRECT_FOLLOW, NULL, NULL);
 }
 
 static ScrPromise *fs_start_full(ScrStr *url, ScrStr *method, ScrArr *header_pairs, ScrBytes *body,
                                  bool body_text, void *signal, ScrClosure *dispatch, int call_kind,
-                                 int ret_kind, ScrDyn *dyn_dispatch) {
+                                 int ret_kind, int redirect,
+                                 const ScrStr *bogus, ScrDyn *dyn_dispatch) {
   ScrPromise *p = scr_promise_new();
+
+  if (redirect == FS_REDIRECT_BOGUS) {
+    static const char head[] = "undefined: ", tail[] = " is not an accepted type. Expected one of follow, manual, error.";
+    size_t n = sizeof head - 1 + bogus->len + sizeof tail - 1;
+    char *msg = malloc(n);
+    if (msg == NULL) fs_oom();
+    memcpy(msg, head, sizeof head - 1);
+    memcpy(msg + sizeof head - 1, bogus->data, bogus->len);
+    memcpy(msg + sizeof head - 1 + bogus->len, tail, sizeof tail - 1);
+    ScrStr *m = scr_str_new(msg, n);
+    free(msg);
+    ScrError *e = scr_error_new(SCR_ERR_TYPE, m);
+    scr_str_release(m);
+    scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg());
+    scr_promise_reject_pending(p);
+    return p;
+  }
 
   if (signal != NULL && fs_signal_aborted != NULL && fs_signal_aborted(signal)) {
     scr_throw_obj(fs_signal_error(signal), &scr_error_retain_v, &scr_error_release_v,
@@ -1464,6 +1524,7 @@ static ScrPromise *fs_start_full(ScrStr *url, ScrStr *method, ScrArr *header_pai
   t->dispatch = dispatch != NULL ? scr_closure_retain(dispatch) : NULL;
   t->call_kind = call_kind;
   t->ret_kind = ret_kind;
+  t->redirect = redirect;
   t->dyn_dispatch = dyn_dispatch != NULL ? scr_dyn_retain(dyn_dispatch) : NULL;
   t->next = fs_live;
   fs_live = t;
@@ -1484,7 +1545,8 @@ ScrPromise *scr_fetch_start_init(ScrStr *url /*borrowed*/,
                                  ScrFetchInit *init /*borrowed, nullable*/) {
   if (init != NULL) {
     return fs_start_full(url, init->method, init->headers, init->body, init->body_text,
-                         init->signal, init->dispatch, init->call_kind, init->ret_kind, init->dyn_dispatch);
+                         init->signal, init->dispatch, init->call_kind, init->ret_kind,
+                         init->redirect, init->bogus, init->dyn_dispatch);
   }
   ScrArr *empty = scr_arr_new(SCR_ELEM_STR, 0);
   ScrPromise *p = scr_fetch_start(url, NULL, empty, NULL, false, NULL);
@@ -1610,7 +1672,13 @@ void scr_fetch_xfer_head(ScrFetchXfer *t, int status, ScrStr *status_text /*+1, 
     scr_arr_release(raw);
     return;
   }
-  if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+  if (t->redirect == FS_REDIRECT_ERROR && fs_is_redirect(status)) {
+    scr_str_release(status_text);
+    scr_arr_release(raw);
+    fs_redirect_refused(t);
+    return;
+  }
+  if (t->redirect == FS_REDIRECT_FOLLOW && fs_is_redirect(status)) {
     ScrStr *loc = NULL;
     for (size_t i = 0; i + 1 < (size_t)scr_arr_len(raw); i += 2) {
       ScrStr *nm = (ScrStr *)scr_arr_get_ref(raw, (double)i);
