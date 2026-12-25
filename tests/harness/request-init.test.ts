@@ -532,7 +532,7 @@ describe("the boundary a RequestInit value stops at", () => {
   );
 
   test(
-    "the undici dispatcher is HONOURED where its shape proves a callable dispatch, and refused where it does not",
+    "the undici dispatcher is HONOURED, whether or not its type proves a callable dispatch",
     async () => {
       // THIS ROW HAS CHANGED SIDES, and the pair below is why it is not
       // simply deleted. zapo's own line used to be the one refusal left in
@@ -560,41 +560,21 @@ describe("the boundary a RequestInit value stops at", () => {
           (ok.diagnostics ?? []).map((d) => `${d.code}: ${d.message}`).join("\n"),
       ).toBe(true);
 
-      // And an UNPROVED shape must still refuse BY NAME. The proof is not
-      // a formality: `opts` and the handler are dyn objects the runtime
-      // builds, the C signature the program's `dispatch` is called through
-      // comes from its declared shape, and a closure called through the
-      // wrong signature is undefined behaviour rather than a diagnosable
-      // failure. A value typed `unknown` carries no proof it has a
-      // `dispatch` at all.
-      const badDir = stage(
+      // An UNPROVED shape compiles too: the value reaches the runtime, which decides as undici does
+      // (tests/harness/fetch-dispatcher.test.ts and corpus 26625). It is never dropped.
+      const anyDir = stage(
         "dispatcher-write-unproved",
         "declare const d: unknown\n" +
           "const i: RequestInit = { method: 'GET' }\n" +
           ";(i as { dispatcher?: unknown }).dispatcher = d\n" +
           "console.log('x')\n",
       );
-      const bad = await compile(join(badDir, "main.ts"), {
-        outPath: join(badDir, exeName("program")),
-        outDir: badDir,
+      const unproved = await compile(join(anyDir, "main.ts"), {
+        outPath: join(anyDir, exeName("program")),
+        outDir: anyDir,
         backend: "c",
       });
-      expect(bad.ok, "an unproved dispatcher must refuse").toBe(false);
-      const diags = bad.diagnostics ?? [];
-      // The CODE alone is not the assertion. It used to answer SC1090
-      // "assignment to non-variables", which named neither the value nor
-      // the cause — and that message is why the row was filed under the
-      // assignment-target family for three blocks running.
-      expect(
-        diags.some((d) => d.code === "SC2020" && d.message.includes("'RequestInit.dispatcher'")),
-        `the refusal must NAME the member: ${diags.map((d) => `${d.code} ${d.message}`).join(" | ")}`,
-      ).toBe(true);
-      // And it must not send the reader to NODE_USE_ENV_PROXY: the island
-      // fetch reads that variable, this one has no proxy path at all.
-      expect(diags.map((d) => String(d.hint ?? "")).join(" ")).not.toContain("NODE_USE_ENV_PROXY");
-      // The hint must say what the proof WANTED, which is the whole
-      // difference between a fence and a dead end.
-      expect(diags.map((d) => String(d.hint ?? "")).join(" ")).toContain("dispatch(");
+      expect(unproved.ok, (unproved.diagnostics ?? []).map((d) => `${d.code}: ${d.message}`).join("\n")).toBe(true);
     },
     900_000,
   );

@@ -227,6 +227,19 @@ function dispatchWrap(
   return set(d.value);
 }
 
+/** A dispatcher of an unproved shape as a dyn value. It must reach the runtime: a value this build cannot convert is a
+ * refusal by name, never a dropped key (which would dial direct past the program's proxy). */
+function dynDispatcherValue(L: Lowerer, node: ts.Expression): IrExpr {
+  const lowered = L.lowerExpr(node);
+  if (lowered.type.kind === "dyn") return lowered;
+  if (!L.dynConvertible(lowered.type)) L.noLowering("this dispatcher value", node, INIT_POINTED_HINTS.dispatcher!);
+  return { kind: "dynFrom", value: lowered, type: DYN, loc: locOf(node) };
+}
+
+function dynDispatchWrap(init: IrExpr, dispatcher: IrExpr, loc: SrcLoc): IrExpr {
+  return { kind: "libCall", fn: "fetch.initDynDispatch", args: [init, dispatcher], type: REQUESTINIT_T, loc };
+}
+
 /** The URL argument. `string` passes through; a `URL` value serializes
  * through url.href, which is exactly what fetch does with one. */
 function urlArg(L: Lowerer, node: ts.Expression, loc: SrcLoc): IrExpr {
@@ -257,6 +270,8 @@ interface Init {
    * request head — the init HOLDS it and the transfer delegates instead of
    * dialling. */
   dispatcher: DispatcherUse | null;
+  /** A dispatcher whose shape is not proved: the value as dyn, decided at run time. Never set with `dispatcher`. */
+  dynDispatcher?: IrExpr | undefined;
 }
 
 /** The `headers` value. Two shapes reach the wire:
@@ -385,11 +400,9 @@ function applyKey(
     }
     case "dispatcher": {
       const plan = dispatcherPlanFor(L, L.mapTypeOf(L.typeOf(value)));
-      if (plan !== null) {
-        into.dispatcher = { ...plan, value: L.lowerExpr(value) };
-        return;
-      }
-      break; // the refusal below, naming what the proof wanted
+      into.dispatcher = plan === null ? null : { ...plan, value: L.lowerExpr(value) };
+      into.dynDispatcher = plan === null ? dynDispatcherValue(L, value) : undefined;
+      return;
     }
     default:
       fenceOrDropOptionKey(L, prop, key, "fetch init", FETCH_INIT_DOCUMENTED_OPTIONS, INIT_HINT, INIT_POINTED_HINTS);
@@ -437,6 +450,7 @@ function initValueExpr(L: Lowerer, init: Init, loc: SrcLoc): IrExpr {
     if (hasSignal) args.push(init.signal!);
     return { kind: "libCall", fn, args, type: REQUESTINIT_T, loc };
   };
+  if (init.dynDispatcher !== undefined) return dynDispatchWrap(bare(), init.dynDispatcher, loc);
   return init.dispatcher === null ? bare() : dispatchWrap(L, init.dispatcher, bare, loc);
 }
 
@@ -567,6 +581,11 @@ export function requestInitWriteFence(
       };
     }
   }
+  if (target.name.text === "dispatcher") {
+    const loc = locOf(assign);
+    const initExpr = L.lowerExpr(recv);
+    return { kind: "exprStmt", expr: dynDispatchWrap(initExpr, dynDispatcherValue(L, assign.right), loc), loc };
+  }
   requestInitMemberFence(L, target, target.name.text);
 }
 
@@ -675,7 +694,7 @@ export function lowerStaticFetchCall(L: Lowerer, call: ts.CallExpression): IrExp
   // folded head and no dispatcher, so this builds the init as a VALUE
   // through the SAME key walk and hands it to goInit — one transfer path,
   // and the two spellings cannot describe different requests.
-  if (init.dispatcher !== null) {
+  if (init.dispatcher !== null || init.dynDispatcher !== undefined) {
     return {
       kind: "libCall",
       fn: "fetch.goInit",
