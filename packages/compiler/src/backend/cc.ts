@@ -69,8 +69,11 @@ const RUNTIME_UNIT_DEPS: Readonly<Record<string, readonly string[]>> = {
   // scr_abort_http.c), plus scr_fetch_abort_seam.
   "scr_fetch_abort.c": ["scr_abort.c", "scr_abort_http.c", "scr_fetch_static.c"],
   // The delegation is dyn objects and dyn closures over the fetch
-  // transfer, and nothing else -- no socket, no parser, no stream.
-  "scr_fetch_dispatch.c": ["scr_fetch_static.c"],
+  // transfer -- no socket, no parser, no stream -- plus the two names a
+  // dispatcher's own code is met with: its `dispatch` called dynamically
+  // (scr_dyn_invoke) and what it threw as the rejection's cause
+  // (scr_caught_to_dyn, scr_async_dyn.c).
+  "scr_fetch_dispatch.c": ["scr_fetch_static.c", "scr_dyn_invoke.c", "scr_async_dyn.c"],
   // Response.body as a web stream, over the fetch transfer's hook table.
   "scr_fetch_body.c": ["scr_fetch_static.c"],
   // The number formatter reads ICU bundles through scr_ures.c and resolves locale tags in scr_locale.c; the data
@@ -2867,14 +2870,14 @@ export async function compileC(opts: CcOptions): Promise<void> {
     // scr_async_dyn.c calls the dispatch unit (a thenable's then is invoked
     // with this = the thenable: scr_dyn_invoke_key, the proxy and class
     // instance [[Get]]), so every binary that links the async unit links it.
-    ...(opts.dynInvoke || opts.dynAsync || opts.dc || tpValue || engineAny ? [rt(join(rtDir, "scr_dyn_invoke.c"))] : []),
+    ...(opts.dynInvoke || opts.dynAsync || opts.dc || tpValue || engineAny || fetchDispatch ? [rt(join(rtDir, "scr_dyn_invoke.c"))] : []),
     ...(opts.dynClass ? [rt(join(rtDir, "scr_dyn_class.c"))] : []),
     ...(opts.dynExt ? [rt(join(rtDir, "scr_dyn_ext.c"))] : []),
     ...(opts.dynOim ? [rt(join(rtDir, "scr_dyn_oim.c"))] : []),
     ...(opts.bufferVal ? [rt(join(rtDir, "scr_buffer_val.c"))] : []),
     ...(opts.bytesOwn ? [rt(join(rtDir, "scr_bytes_own.c"))] : []),
     ...(opts.dc ? [rt(join(rtDir, "scr_dc.c"))] : []),
-    ...(opts.dynAsync || opts.dynInvoke || opts.dc || tpValue || engineAny ? [rt(join(rtDir, "scr_async_dyn.c"))] : []),
+    ...(opts.dynAsync || opts.dynInvoke || opts.dc || tpValue || engineAny || fetchDispatch ? [rt(join(rtDir, "scr_async_dyn.c"))] : []),
     ...((opts.dynAsync || opts.dynInvoke || opts.dc || tpValue || engineAny) && (opts.promiseStatics ?? false) ? [rt(join(rtDir, "scr_promise_static.c"))] : []),
     ...(opts.webCrypto ? [rt(join(rtDir, "scr_webcrypto.c"))] : []),
     // The zlib UNIT (scr_zlib.c) gates on zlib.* IR use; the LINK (system
