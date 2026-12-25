@@ -4237,7 +4237,9 @@ typedef struct ScrKeyObject {
   size_t rc;
   int curve;
   bool is_private;
-  /* Private asymmetric keys only: `pub` holds the public point. */
+  /* Private asymmetric keys only: `pub` holds the public point. Written only
+   * from our own derivation of `raw`, never from input: Ed25519 signing with a
+   * point that does not belong to the seed leaks the private key. */
   bool has_pub;
   unsigned char raw[32];
   unsigned char pub[32];
