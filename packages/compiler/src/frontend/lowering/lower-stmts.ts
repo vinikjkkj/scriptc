@@ -2,6 +2,7 @@
  * declarations including destructuring patterns, scoped blocks, control
  * flow (if/while/for/for-of/do, switch, try/catch, jumps with the
  * finally-crossing fence), and blocked-binding poisoning. */
+import { enumAliasSymbolOf, enumDestructureDecl } from "./lower-enums.js";
 import { protoDataAssignStmt } from "./lower-protodata.js";
 import { classOfValueNode, lateInstallMark, lateInstallStmt, protoSlotOf, protoSlotWriteStmt } from "./lower-protoslots.js";
 import { protoTabReadChain, protoTabWriteStmt } from "./lower-prototab.js";
@@ -1605,6 +1606,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       // their literals via builtinConstantBindingOf; collectGlobals skipped
       // the globals by the same test).
       if (L.builtinConstantsDestructureDecl(decl.name, decl.initializer)) return [];
+      if (enumAliasSymbolOf(L, decl.name, decl.initializer) !== null || enumDestructureDecl(L, decl.name, decl.initializer)) return [];
       if (ts.isArrayBindingPattern(decl.name) || ts.isObjectBindingPattern(decl.name)) {
         // `const { createSign } = crypto` over a builtin NAMESPACE binding:
         // alias plumbing (builtinImportOf routes the reads) — no statement.
@@ -5015,6 +5017,8 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     // their literals via builtinConstantBindingOf; collectGlobals skipped
     // the globals by the same test).
     if (L.builtinConstantsDestructureDecl(decl.name, decl.initializer)) return null;
+    // `const CODES = ns.SomeEnum` / `const { A } = SomeEnum`: no storage (lower-enums.ts).
+    if (enumAliasSymbolOf(L, decl.name, decl.initializer) !== null || enumDestructureDecl(L, decl.name, decl.initializer)) return null;
 
     // `const Writable = stream.Writable` — a stream class through the
     // namespace binding: alias plumbing, no storage (uses resolve through
