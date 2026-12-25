@@ -341,7 +341,7 @@ export const STATIC_CLASS_MAX =
  * is +165,208 (543,752 static, 708,960 regex, local clang 19 at 91c553a3).
  * The distance to the engine class (~+620 KB over static) is untouched. */
 export const REGEX_CLASS_MAX =
-  platform === "linux" ? 229_376 : platform === "win32" ? 229_376 : 526_848;
+  platform === "linux" ? 229_376 : platform === "win32" ? 237_568 : 526_848;
 
 /* ── the ARMED half of the guard ───────────────────────────────────────
  *
@@ -1873,7 +1873,10 @@ export const STATIC_CLASS_RECORDED = platform === "win32" ? 120_832 : null;
 /* 2026-11-19 (cpu2, the dyn member indexes): RE-RECORDED 220_672 -> 225_792 (+5_120). SOURCE: CI Windows 3/20 of run 44496656611 on 75c2ef42e, "the regex program GREW by 5120 bytes:
  * 225792 against the recorded 220672" (reached once the .text figure above had been re-recorded), and the local zig 0.16.0 windows-gnu cross build of the probe measures 225,792 for
  * the same tree. The .text grew 2,240 (see REGEX_CLASS_TEXT_RECORDED); the rest is the file-size granule of the sections (the PE file alignment), the same shape as the entry above. */
-export const REGEX_CLASS_RECORDED = platform === "win32" ? 225_792 : null;
+/* 2026-12-25 (lever 1, literal-pattern replace): RE-RECORDED 225_792 -> 229_376 (+3_584). Only +1_024 of it is this change (file 228,352 on main 089064064, 229,376 here, zig
+ * 0.16.0 x86_64-windows-gnu cross build; .text +416, see REGEX_CLASS_TEXT_RECORDED, the rest is file alignment); +2_560 is main's own drift, under one page and so silent.
+ * The sum reached REGEX_CLASS_MAX exactly, so the win32 ceiling moves by the file's rule, RECORDED + 2 x SIZE_DRIFT_PAGE. */
+export const REGEX_CLASS_RECORDED = platform === "win32" ? 229_376 : null;
 
 /** The complaint a recorded-figure check makes, or null when the size is
  * within one page of what was recorded. A string rather than a thrown
@@ -2476,7 +2479,11 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 72_998 : null;
  * this probe: main 4d951ec39 137,798 (anchor +16, so the method is faithful), this head 138,918. The same chain was already accepted once as +1,040 (137,510 -> 138,550, CI run
  * 44700774999); the attribution to the chain (not to the absent-capture commits, which moved the regex probe -32 on the same base) is INFERRED. hello stays 72_998: it measured
  * 73,078 (+80, inside its tolerance). */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 138_918 : null;
+/* 2026-12-25 (lever 1, perf(runtime) literal-pattern replace that finds nothing): REGEX_CLASS_TEXT_RECORDED 138_918 -> 139_334 (+416; win32 only). MEASURED in CI run 51831932111,
+ * job 160243129561 (Windows 3/20; x86_64-windows-gnu, zigcc, zig 0.16.0): 139,334. The local cross build of this probe reads main 089064064 138,902 and this change 139,318 (the
+ * same +416). All of it is scr_replace_impl (the literal check and the byte search, inlined; 1,356 -> 1,787 bytes in the object). What it bought, bench run 44825761231 /
+ * 44825908625 (callgrind Ir, vs main 88b60ad18): REST app -1.414%, messaging-mysql -0.405%, messaging-redis -0.642%; lre_exec halves on all three. hello does not move. */
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 139_334 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
