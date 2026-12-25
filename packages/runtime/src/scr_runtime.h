@@ -4237,7 +4237,10 @@ typedef struct ScrKeyObject {
   size_t rc;
   int curve;
   bool is_private;
+  /* Private asymmetric keys only: `pub` holds the public point. */
+  bool has_pub;
   unsigned char raw[32];
+  unsigned char pub[32];
   /* SCR_KEY_SECRET only; NULL otherwise. Wiped on the last release. */
   unsigned char *secret;
   size_t secret_len;
