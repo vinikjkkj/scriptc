@@ -7509,6 +7509,8 @@ export type IrLibFn =
   | "fetch.initDispatch"
   // `init.dispatcher = d` for a value only known at run time (undefined dials direct, anything else is undici's answer).
   | "fetch.initDynDispatch"
+  // `init.redirect` written onto a RequestInit value (the same handle, +1).
+  | "fetch.initRedirect"
   /** Response reads. `status` is a double because every numeric IR value
    * is; `headers` answers the Headers VIEW with the response's own
    * identity, so two reads compare equal the way Node's getter does. */
