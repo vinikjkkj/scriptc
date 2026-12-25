@@ -18376,6 +18376,37 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26640-export-constant-case-labels-compare-in-place-like-node/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26640-export-constant-case-labels-compare-in-place-like-node/types.cjs",
+    "<repo>/tests/corpus/26640-export-constant-case-labels-compare-in-place-like-node/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26641-export-constant-writes-are-seen-by-every-later-compare-like-node/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26641-export-constant-writes-are-seen-by-every-later-compare-like-node/types.cjs",
+    "<repo>/tests/corpus/26641-export-constant-writes-are-seen-by-every-later-compare-like-node/lib.cjs",
+    "<repo>/tests/corpus/26641-export-constant-writes-are-seen-by-every-later-compare-like-node/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26642-export-constant-read-while-its-module-is-still-in-a-require-cycle-like-node/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26642-export-constant-read-while-its-module-is-still-in-a-require-cycle-like-node/b.cjs",
+    "<repo>/tests/corpus/26642-export-constant-read-while-its-module-is-still-in-a-require-cycle-like-node/a.cjs",
+    "<repo>/tests/corpus/26642-export-constant-read-while-its-module-is-still-in-a-require-cycle-like-node/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26643-a-write-through-the-public-surface-changes-the-compares-like-node/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26643-a-write-through-the-public-surface-changes-the-compares-like-node/types.cjs",
+    "<repo>/tests/corpus/26643-a-write-through-the-public-surface-changes-the-compares-like-node/reader.cjs",
+    "<repo>/tests/corpus/26643-a-write-through-the-public-surface-changes-the-compares-like-node/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2665-top-level-await-unhandled-listener-liveness.ts": {
    "order": [
     "<repo>/tests/corpus/2665-top-level-await-unhandled-listener-liveness.ts"
