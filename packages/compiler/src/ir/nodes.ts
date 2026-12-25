@@ -800,8 +800,8 @@ export function arrayOf(elem: IrType): IrType {
  * ONE authority for the names is elemKindC's own throw list. */
 const NO_ARRAY_ELEM_KINDS: ReadonlySet<IrType["kind"]> = new Set([
   "void", "caught", "undefinedT", "nullT",
-  "url", "searchParams", "stats", "fileHandle", "spawnRes", "netSocket",
-  "dgramSocket", "testCtx", "httpReq", "httpRes", "httpClientReq", "secureCtx",
+  "url", "searchParams", "stats", "fileHandle", "spawnRes",
+  "dgramSocket", "testCtx", "httpReq", "httpRes", "secureCtx",
   "fsWatcher", "sqliteDb", "sqliteStmt", "childStream", "procStream",
 ]);
 

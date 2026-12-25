@@ -755,6 +755,11 @@ export function elemKindC(elem: IrType): string {
     // registries): same refcounted-pointer story; listeners drop at close,
     // so a handle-in-array cycle is temporary like child's.
     case "netServer":
+    // Socket and ClientRequest handles (an Agent's sockets / requests
+    // buckets): refcounted pointers; their listeners drop at close, so a
+    // handle-in-array cycle is temporary like netServer's.
+    case "netSocket":
+    case "httpClientReq":
     // Symbols (symbol[] — heterogeneous sentinel lists): refcounted
     // identity pointers holding only strings — no trace, no cycles ever.
     case "symbol":
@@ -847,12 +852,10 @@ export function elemKindC(elem: IrType): string {
     case "stats":
     case "fileHandle":
     case "spawnRes":
-    case "netSocket":
     case "dgramSocket":
     case "testCtx":
     case "httpReq":
     case "httpRes":
-    case "httpClientReq":
     case "secureCtx":
     case "fsWatcher":
     case "sqliteDb":
