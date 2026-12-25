@@ -2011,6 +2011,18 @@ declare module "util" {
       callback: (err: Error | null, result: Buffer) => void,
     ) => void,
   ): (data: string | Uint8Array, options?: import("zlib").ZlibOptions) => Promise<Buffer>;
+  /* crypto.generateKeyPair promisified: `(type) => Promise<{ publicKey,
+   * privateKey }>` behind an already-settled promise. */
+  export function promisify<T extends string>(
+    fn: (
+      type: T,
+      callback: (
+        err: Error | null,
+        publicKey: import("crypto").KeyObject,
+        privateKey: import("crypto").KeyObject,
+      ) => void,
+    ) => void,
+  ): (type: T) => Promise<{ publicKey: import("crypto").KeyObject; privateKey: import("crypto").KeyObject }>;
   /* Declared surface without full lowering (the type-level tolerance
    * story: guarded/diagnostic-path code must TYPECHECK; a reached use
    * without a lowering fences at its site). inspect's options carry the
