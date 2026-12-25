@@ -759,6 +759,72 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
     return mapped;
   }
 
+/** `const [a, b] = cond ? find(tags) : []`: the empty arm binds undefined to every name, so no value of the checker's `[...] | []` union is
+ * built (mapping that union over a mapped tuple also crashes tsgo). The filled arm evaluates only when the condition holds. Null for every other shape. */
+function conditionalTupleDestructure(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean): IrStmt[] | null {
+  const pattern = decl.name;
+  if (!ts.isArrayBindingPattern(pattern) || decl.initializer === undefined) return null;
+  const unwrap = (e: ts.Expression): ts.Expression => {
+    while (ts.isParenthesizedExpression(e)) e = e.expression;
+    return e;
+  };
+  const cond = unwrap(decl.initializer);
+  if (!ts.isConditionalExpression(cond)) return null;
+  const emptyArm = (e: ts.Expression): boolean => {
+    const x = unwrap(e);
+    return ts.isArrayLiteralExpression(x) && x.elements.length === 0;
+  };
+  const whenEmpty = emptyArm(cond.whenFalse);
+  if (whenEmpty === emptyArm(cond.whenTrue)) return null;
+  const filled = whenEmpty ? cond.whenTrue : cond.whenFalse;
+  const names: (ts.Identifier | null)[] = [];
+  for (const el of pattern.elements) {
+    if (el.name === undefined) { names.push(null); continue; }
+    if (!ts.isIdentifier(el.name) || el.dotDotDotToken !== undefined || el.initializer !== undefined) return null;
+    names.push(el.name);
+  }
+  const filledT = L.mapTypeOf(L.typeOf(filled));
+  const shape = filledT?.kind === "record" ? L.shapes.get(filledT.shapeId) : undefined;
+  if (filledT?.kind !== "array" && !(filledT?.kind === "record" && shape?.tuple)) return null;
+  const slots: ({ name: ts.Identifier; index: number; type: IrType } | null)[] = [];
+  for (const [index, name] of names.entries()) {
+    if (name === null) continue;
+    const type = L.mapTypeOf(L.typeOf(name));
+    if (type?.kind !== "union" || !L.unions.get(type.unionId)?.arms.some((a) => a.kind === "undefinedT")) return null;
+    slots.push({ name, index, type });
+  }
+  const loc = locOf(decl);
+  const out: IrStmt[] = [];
+  const test = L.lowerCondition(cond.condition);
+  const undefinedFor = (type: IrType): IrExpr => L.coerceToExpected({ kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type);
+  const locals = slots.map((slot) => {
+    const local = L.declareLocal(slot!.name, slot!.name.text, slot!.type, true);
+    out.push({ kind: "varDecl", localId: local.id, init: undefinedFor(slot!.type), loc });
+    return local;
+  });
+  const value = L.lowerExprExpecting(filled, filledT);
+  const held = L.declareHiddenLocal("%tuple", filledT);
+  const heldRef: IrExpr = { kind: "varRef", localId: held.id, type: filledT, loc };
+  const taken: IrStmt[] = [{ kind: "varDecl", localId: held.id, init: value, loc }];
+  for (const [k, slot] of slots.entries()) {
+    let value: IrExpr;
+    if (filledT.kind === "array") {
+      const index: IrExpr = { kind: "numLit", value: slot!.index, type: F64, loc };
+      const length: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: heldRef, args: [], type: F64, loc };
+      const read: IrExpr = { kind: "arrayGet", arr: heldRef, index, type: filledT.elem, loc };
+      value = { kind: "ternary", cond: { kind: "bin", op: "<", left: index, right: length, type: BOOL, loc },
+        then: L.coerceToExpected(read, slot!.type), else_: undefinedFor(slot!.type), type: slot!.type, loc };
+    } else {
+      const field = shape!.fields.find((f) => f.name === String(slot!.index));
+      if (!field) continue;
+      value = L.coerceToExpected({ kind: "recordGet", obj: heldRef, shapeId: (filledT as IrType & { kind: "record" }).shapeId, field: field.name, type: field.type, loc }, slot!.type);
+    }
+    taken.push({ kind: "assign", localId: locals[k]!.id, value, loc });
+  }
+  out.push({ kind: "if", cond: whenEmpty ? test : { kind: "unary", op: "!", operand: test, type: BOOL, loc }, then: taken, else_: null, loc });
+  return out;
+}
+
   /** `const prev = { subscribe: [], … }` whose empty-array member receives NON-NUMERIC stores elsewhere in the file (`prev.subscribe = x()`,
    * `prev.subscribe.push("a")`): tsc types the literal's `[]` as never[] (the compiler's number[] slot), yet the program keeps arrays of
    * anything there, so the value is the evolving object the checked-dynamic tree holds (ioredis ClusterSubscriber's previousChannels). Syntactic
@@ -1802,6 +1868,10 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     {
       const tokenBound = stdlibGlobalTokenDestructure(L, decl, isLet);
       if (tokenBound !== null) return tokenBound;
+    }
+    {
+      const guarded = conditionalTupleDestructure(L, decl, isLet);
+      if (guarded !== null) return guarded;
     }
     let init = L.lowerExpr(decl.initializer);
     // A TS `any`-origin source whose lowered value is NOT a destructurable
