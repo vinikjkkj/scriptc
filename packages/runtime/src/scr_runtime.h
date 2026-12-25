@@ -13263,6 +13263,8 @@ bool scr_sqlite_db_in_transaction(const ScrSqliteDb *db);
 /* node:sqlite (scr_node_sqlite.c): 0 the CommonJS exports object, 1 the ESM namespace, 2 DatabaseSync, 3 StatementSync, 4 Session, 5 constants,
  * 6 backup. +1. */
 ScrDyn *scr_node_sqlite_value(double which);
+/* 1 before and 0 after a `new` the compiler calls through a function slot. */
+void scr_node_sqlite_constructing(double on);
 
 ScrDyn *scr_sqlite_args_new(void);
 ScrDyn *scr_sqlite_args_push(ScrDyn *args, ScrDyn *v);
