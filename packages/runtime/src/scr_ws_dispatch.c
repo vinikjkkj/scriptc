@@ -181,7 +181,9 @@ static ScrStr *wsd_hdr_piece(const ScrDyn *d) {
   if (d->kind == SCR_DYN_BYTES) {
     ScrBytes *b = scr_dyn_bytes_unbox(d);
     if (b == NULL) return NULL;
-    return scr_str_new((const char *)b->data, b->len);
+    ScrStr *s = scr_str_new((const char *)b->data, b->len);
+    scr_bytes_release(b); /* the unbox is +1 */
+    return s;
   }
   return NULL;
 }
