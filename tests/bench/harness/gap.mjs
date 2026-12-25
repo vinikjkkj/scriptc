@@ -122,6 +122,10 @@ for (const n of listOf('GAP_PERF', ['node', 'cand', 'notext', 'nomem'])) {
   }
   const b = spawnSync('bash', ['-c', `perf script -i ${data} -F pid,tid,time,ip,sym,dso 2>/dev/null | python3 ${ROOT}/harness/gapbucket.py ${pj} ${out}/${n}.samples.tsv`], { encoding: 'utf8', maxBuffer: 1 << 28 })
   console.log(`===== GAP3 ${n} =====\n${b.stdout}${b.stderr}`)
+  if (process.env.GAP_SITES === '1' && !ARMS[n].node) {
+    const x = spawnSync('bash', ['-c', `perf script -i ${data} --show-mmap-events -F pid,tid,time,ip,sym,dso 2>/dev/null | tee >(gzip > ${out}/${n}.script.gz) | python3 ${ROOT}/harness/gapsites.py ${pj} ${bin} ${out}/${n}.sites.tsv`], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 3600e3 })
+    console.log(`===== GAP4 sites ${n} =====\n${x.stdout}${x.stderr}`)
+  }
   spawnSync('rm', ['-f', data])
 }
 if (db) await db.end()
