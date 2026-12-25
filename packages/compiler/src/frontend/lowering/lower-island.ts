@@ -2060,11 +2060,6 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
     return name;
   }
 
-  /** `import(expr)` whose specifier does not fold: a lifted function that resolves the runtime string against the importer's directory
-   * (path.resolve, as Node's ESM resolver does for a relative or absolute specifier) and compares it with the absolute path of every ESM
-   * program module that has a namespace builder, calling that module's ordered builder on a hit. A miss rejects with Node's own errors:
-   * ERR_MODULE_NOT_FOUND ("Cannot find module '<abs>' imported from <importer>", or "Cannot find package '<spec>'" for a bare specifier),
-   * ERR_UNSUPPORTED_DIR_IMPORT for a directory; a file that exists but is not part of the compiled graph rejects with a named Error. */
   /** `import(x)` where every value `x` can hold names better-sqlite3 or node:sqlite (zapo store-sqlite's `canLoadModule(specifier)`):
    * one import per name, picked by the value. */
   function lowerBoundedImport(L: Lowerer, call: ts.CallExpression, arg: ts.Expression): IrExpr | null {
@@ -2084,6 +2079,11 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
     return result;
   }
 
+  /** `import(expr)` whose specifier does not fold: a lifted function that resolves the runtime string against the importer's directory
+   * (path.resolve, as Node's ESM resolver does for a relative or absolute specifier) and compares it with the absolute path of every ESM
+   * program module that has a namespace builder, calling that module's ordered builder on a hit. A miss rejects with Node's own errors:
+   * ERR_MODULE_NOT_FOUND ("Cannot find module '<abs>' imported from <importer>", or "Cannot find package '<spec>'" for a bare specifier),
+   * ERR_UNSUPPORTED_DIR_IMPORT for a directory; a file that exists but is not part of the compiled graph rejects with a named Error. */
   function lowerComputedImport(L: Lowerer, call: ts.CallExpression, arg: ts.Expression, attr: "json" | null): IrExpr | null {
     const loc = locOf(call);
     const pattern = contextImportPattern(arg);
