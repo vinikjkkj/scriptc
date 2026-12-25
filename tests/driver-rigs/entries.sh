@@ -16,5 +16,6 @@ case "${driver%-llvm}" in
   mysql2-pool-refused) entry=mysql-pool-refused.ts; extra=(--npm-static mysql2) ;;
   ioredis-roundtrip) entry=redis-roundtrip.ts; extra=() ;;
   mysql2-execunion) entry=mysql-execunion.ts;  extra=(--npm-static mysql2) ;;
+  ws-roundtrip)     entry=ws-roundtrip.ts;     extra=(--npm-static ws) ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
