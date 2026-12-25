@@ -12,8 +12,8 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { lowerCastViewOverrideWrite } from "./lower-instoverride.js";
 import { isEmitterMixinStatement } from "./lower-emitter-mixin.js";
-import { timersPromisesIntervalCallOf, lowerForAwaitTimersInterval, lowerForAwaitAsyncGenerator, lowerForOfGenerator, lowerYieldStarStatement, hasEscapingLabeledJump, genIterableOf, genIterableOpenCall } from "./lower-generators.js";
-import { RUNTIME_STREAM_CLASSES, canConvertToDyn, BIGINT, BOOL, isRefCounted, BYTES_U8, bytesValueType, CAUGHT, DYN, F64, IrExpr, IrGlobal, IrLocal, type IrRecordShape, IrStmt, IrType, JSVAL, SEARCH_PARAMS_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, isUnitType, shapeHasAccessorSlots, typeEquals } from "../../ir/nodes.js";
+import { timersPromisesIntervalCallOf, lowerForAwaitTimersInterval, lowerForAwaitIterableSource, lowerForAwaitAsyncGenerator, lowerForOfGenerator, lowerYieldStarStatement, hasEscapingLabeledJump, genIterableOf, genIterableOpenCall } from "./lower-generators.js";
+import { RUNTIME_STREAM_CLASSES, canConvertToDyn, BIGINT, BOOL, isRefCounted, BYTES_U8, bytesValueType, CAUGHT, DYN, F64, IrExpr, IrGlobal, IrLocal, type IrRecordShape, IrStmt, IrType, JSVAL, SEARCH_PARAMS_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, iterableSourceArms, isUnitType, shapeHasAccessorSlots, typeEquals } from "../../ir/nodes.js";
 import { PoisonError, boundIdentifiersOf, dynFallbackType, dynUndefinedExpr, importCallHandleType, neverTaintedJsType, nodeThrowExpr, stmtUsesIsland, uncheckedOverloadHandleCall } from "./lowerer.js";
 import { dtsTwinOwnedConst, wholeExportRootRebindable } from "./lower-modules.js";
 import { builtinImportAwaitSpecOf, builtinImportBindingStmts, dynImportBindingDeclOf, dynImportBindingStmts } from "./lower-island.js";
@@ -10503,6 +10503,15 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
       // none of them has a ScrGen handle to resume.
       {
         const srcT = L.mapTypeOf(L.typeOf(stmt.expression));
+        if (srcT?.kind === "union") {
+          const arms = iterableSourceArms(L.unions.get(srcT.unionId)?.arms ?? []);
+          if (arms !== null) {
+            const it = L.lowerExpr(stmt.expression);
+            if (it.type.kind === "union" && it.type.unionId === srcT.unionId) {
+              return lowerForAwaitIterableSource(L, stmt, it as IrExpr & { type: typeof it.type }, arms, labels);
+            }
+          }
+        }
         if (srcT?.kind === "asyncGenerator") {
           const it = L.lowerExpr(stmt.expression);
           if (it.type.kind === "asyncGenerator") {
