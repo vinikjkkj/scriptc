@@ -18430,6 +18430,72 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26750-node-sqlite-statements-in-memory-and-on-a-file-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26750-node-sqlite-statements-in-memory-and-on-a-file-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26751-node-sqlite-parameter-binding-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26751-node-sqlite-parameter-binding-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26752-node-sqlite-integers-blobs-and-array-rows-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26752-node-sqlite-integers-blobs-and-array-rows-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26753-node-sqlite-errors-and-the-closed-database-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26753-node-sqlite-errors-and-the-closed-database-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26754-node-sqlite-the-statement-iterator-and-its-helpers-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26754-node-sqlite-the-statement-iterator-and-its-helpers-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26755-node-sqlite-user-functions-and-aggregates-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26755-node-sqlite-user-functions-and-aggregates-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26756-node-sqlite-authorizer-limits-and-tag-store-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26756-node-sqlite-authorizer-limits-and-tag-store-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26757-node-sqlite-sessions-changesets-and-backup-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26757-node-sqlite-sessions-changesets-and-backup-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26758-node-sqlite-through-untyped-module-values-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26758-node-sqlite-through-untyped-module-values-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26759-a-checked-dynamic-member-template-tag-keeps-its-receiver.js": {
+   "order": [
+    "<repo>/tests/corpus/26759-a-checked-dynamic-member-template-tag-keeps-its-receiver.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2676-promise-payload-coercion.ts": {
    "order": [
     "<repo>/tests/corpus/2676-promise-payload-coercion.ts"
