@@ -159,6 +159,7 @@ import { dynBoxedMethodInstances, ClassInfo, ClassIteratorInfo, GenericClassInfo
 import { MixinFnShape, mixinCallClassInfoOf, mixinIntersectionInstanceType } from "./lower-mixins.js";
 import { EVAL_ENV_SYM, evalClassNodeHook } from "./lower-evalclass.js";
 import { lowerTimersSchedulerCall } from "./lower-builtins.js";
+import { ZLIB_MODULE_CONSTANTS } from "./zlib-constants.js";
 import { ParamShape, FnSig, GenericFnInfo, GenericInstance, bindingNeverReassigned, bodyReadsArguments, isThisParameter, paramShape, paramShapes, checkDefaultParamBodyType, completeArgs, wrappedUndefined, undefinedArgFor, requireExactArityValue, bodyReturnType, declaredReturnType, collectSignature, collectSignatureInner, collectGenericSignature, genericFnOf, lowerGenericCall, lowerGenericFnValue, inferTypeParamBindings, lowerGenericInstance, lowerCall, reconcileOverloadMemberDyn, lowerFfiCall, lowerTimersMemberCall, lowerPromiseMethodCall, lowerFilterNarrowCall, isTopLevelFnSymbol, lowerNestedFunctionDecl, lambdaSignature, lowerLambda, lowerFunction, validateFfiImports, implicitDefaultInstance } from "./lower-calls.js";
 import { computeJsDocParamPlans } from "../jsdoc-param-plan.js";
 import { lowerArrayMethodCall, lowerBufferStaticCall, lowerBytesMethodCall, lowerBytesNew, lowerMapMethodCall, lowerMapForEachCall, buildMapForEachFn, lowerRecordOvfCaptureHelper, ovfCapturePlannable, dynSlotCheckOk, lowerEnvToPairsHelper, lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn, lowerRegexMethodCall, lowerStringMethodCall } from "./lower-containers.js";
@@ -21677,6 +21678,21 @@ export class Lowerer {
     return this.lowerBuiltinModuleCall(call, bi, builtinFn, locOf(access));
   }
 
+  /** Whether `node` denotes a module's exports object itself: `require(…)`, a binding of one, or a default
+   * import. An `import * as` namespace is a different object. */
+  bindsExportsObject(node: ts.Expression): boolean {
+    if (requireSpecOf(node) !== null) return true;
+    if (!ts.isIdentifier(node)) return false;
+    const symbol = this.checker.getSymbolAtLocation(node);
+    if (symbol === undefined) return false;
+    return this.checker.declarationsOf(symbol).some(
+      (d) =>
+        ts.isImportClause(d) ||
+        ts.isImportEqualsDeclaration(d) ||
+        (ts.isVariableDeclaration(d) && d.initializer !== undefined && requireSpecOf(d.initializer) !== null),
+    );
+  }
+
   /** `ns.member` on a builtin namespace import as a VALUE: constants
    * (path.sep, os.EOL) read as interned string literals; fs.constants
    * access-mode bits bake as numbers exactly like the named-import form;
@@ -21711,6 +21727,12 @@ export class Lowerer {
     }
     const c = builtinModuleConstOf(this, bi.module, bi.member);
     if (c !== undefined) return builtinConstLit(c, loc);
+    // `zlib.Z_SYNC_FLUSH`: node:zlib hangs its constants on the exports OBJECT only, so a require() or default
+    // binding reads the number while an `import * as` namespace has no such member (Node answers undefined).
+    if (bi.module === "zlib") {
+      const value = own(ZLIB_MODULE_CONSTANTS, bi.member);
+      if (value !== undefined && this.bindsExportsObject(expr.expression)) return { kind: "numLit", value, type: F64, loc };
+    }
     // module.builtinModules through a namespace binding — the baked
     // Node v24 list, a fresh string[] per read.
     if (bi.module === "module" && bi.member === "builtinModules") {

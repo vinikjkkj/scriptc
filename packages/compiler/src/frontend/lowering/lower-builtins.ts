@@ -36,6 +36,7 @@ import {
 import { awaitDynOf, conditionalSpreadOf, lowerDynObjectLiteral, narrowBridgeDyn, probeLower, voidAllResultIsAValue } from "./lower-exprs.js";
 import { bufEncoding, decoderCtorSpec } from "./lower-containers.js";
 import { HTTP2_CONSTANTS } from "./http2-constants.js";
+import { ZLIB_CONSTANTS } from "./zlib-constants.js";
 import { unitOnlyUnion } from "../types.js";
 
 /** SCRIPTC_HKDF_WHY probe: how many hkdfSync calls the sha256 lowering took.
@@ -737,6 +738,10 @@ import { lowerProvenRuntimeRequire } from "./lower-require-dead.js";
     buffer: {
       table: { MAX_LENGTH: 9007199254740991, MAX_STRING_LENGTH: 536870888 },
       hint: "the table bakes Node v24's buffer.constants members as literals — this name is not one of them",
+    },
+    zlib: {
+      table: ZLIB_CONSTANTS,
+      hint: "the table bakes Node v24's zlib.constants members as literals — this name is not one of them",
     },
   };
 
