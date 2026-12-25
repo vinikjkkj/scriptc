@@ -548,7 +548,7 @@ export const UNSUPPORTED: Record<string, UnsupportedEntry> = {
       "stream/promises, stream/consumers, buffer, assert, assert/strict, worker_threads, " +
       "cluster, tty, async_hooks, timers, timers/promises, " +
       "diagnostics_channel, perf_hooks, and module modules (bare or " +
-      "node:-prefixed) and node:test (node:-prefixed only, like in Node) " +
+      "node:-prefixed) and node:test and node:sqlite (node:-prefixed only, like in Node) " +
       "are supported",
   },
   // SC1011 (exports) shipped via export modifiers — retired, do not reuse.
