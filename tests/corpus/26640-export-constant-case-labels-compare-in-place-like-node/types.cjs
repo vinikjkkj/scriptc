@@ -1,0 +1,10 @@
+'use strict';
+module.exports = { 0x00: 'DECIMAL', 0x01: 'TINY', 0x02: 'SHORT', 0x03: 'LONG' };
+module.exports.DECIMAL = 0x00;
+module.exports.TINY = 0x01;
+module.exports.SHORT = 0x02;
+module.exports.LONG = 0x03;
+module.exports.NAME = 'long';
+module.exports.YES = true;
+module.exports.NEG = -0;
+module.exports.NAN = NaN;
