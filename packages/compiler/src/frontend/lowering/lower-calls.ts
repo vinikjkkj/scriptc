@@ -1271,9 +1271,37 @@ function spreadWalkableAsDyn(L: Lowerer, t: IrType): boolean {
     return out;
   }
 
-  /** `keyObject.export({ format: "jwk" })`. Any other option shape (der,
-   * pem, a type/cipher/passphrase) keeps the stdlib fence: those need PEM
-   * framing and key encryption, neither of which this runtime has. */
+  /** `keyObject.export({ format: "der", type: "spki" | "pkcs8" })` — the raw
+   * DER framing, a Buffer. A half that does not match the type throws Node's
+   * TypeError at run time. */
+  function lowerKeyObjectDerExport(L: Lowerer, call: ts.CallExpression,
+    access: ts.PropertyAccessExpression,): IrExpr | null {
+    const opt = call.arguments[0];
+    if (!opt || !ts.isObjectLiteralExpression(opt) || opt.properties.length !== 2) return null;
+    let format: string | undefined;
+    let type: string | undefined;
+    for (const prop of opt.properties) {
+      if (!ts.isPropertyAssignment(prop) || !ts.isIdentifier(prop.name) || !ts.isStringLiteral(prop.initializer)) return null;
+      if (prop.name.text === "format") format = prop.initializer.text;
+      else if (prop.name.text === "type") type = prop.initializer.text;
+      else return null;
+    }
+    if (format !== "der" || (type !== "spki" && type !== "pkcs8")) return null;
+    const recv = L.lowerExpr(access.expression);
+    if (recv.type.kind !== "keyobj") return null;
+    const loc = locOf(call);
+    return {
+      kind: "libCall",
+      fn: "key.exportDer",
+      args: [recv, { kind: "boolLit", value: type === "spki", type: BOOL, loc }],
+      type: BYTES_U8,
+      loc,
+    };
+  }
+
+  /** `keyObject.export({ format: "jwk" })`. Any other option shape (pem, a
+   * cipher/passphrase) keeps the stdlib fence: those need PEM framing and key
+   * encryption, neither of which this runtime has. */
   function lowerKeyObjectJwkExport(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
     const recv = L.lowerExpr(access.expression);
@@ -6900,8 +6928,8 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
       // catchable ReferenceError at the ROOT read before the member, the
       // arguments, or the call — the whole call lowers to that throw,
       // typed by the use site (or its context; never observed).
-      // `key.export({ format: "jwk" })` — the only KeyObject export form
-      // lowered. Node fills exactly kty/crv/x for these curves, plus d on a
+      // `key.export({ format: "jwk" })` (the DER form first: it needs no
+      // mapped record). Node fills exactly kty/crv/x for these curves, plus d on a
       // private key; the mapped JsonWebKey shape (types.ts) is that set, and
       // `d` carries the undefined arm because whether the key is private is
       // a RUNTIME fact.
@@ -6910,6 +6938,8 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
         expr.expression.name.text === "export" &&
         expr.arguments.length === 1
       ) {
+        const der = lowerKeyObjectDerExport(L, expr, expr.expression);
+        if (der) return der;
         const jwk = lowerKeyObjectJwkExport(L, expr, expr.expression);
         if (jwk) return jwk;
       }
