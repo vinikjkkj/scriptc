@@ -162,7 +162,8 @@ static void scr_asym_throw_code(int kind, const char *msg, const char *code) {
 
 /* ── ML-KEM material and DER ──────────────────────────────────────────── */
 
-/* The vendored mlkem-native entry points (scr_mlkem.c). */
+/* The vendored mlkem-native entry points (scr_mlkem.c, or scr_mlkem_none.c
+ * in a program that can never hold an ML-KEM key). */
 #define SCR_MLK_DECL(level) \
   int scr_mlk##level##_keypair_derand(uint8_t *pk, uint8_t *sk, const uint8_t *coins); \
   int scr_mlk##level##_enc_derand(uint8_t *ct, uint8_t *ss, const uint8_t *pk, const uint8_t *coins); \
@@ -317,13 +318,15 @@ static ScrKeyObject *scr_mlkem_from_pkcs8(const unsigned char *der, size_t len) 
     const size_t both = 30 + SCR_MLK_SEED + 4 + m->dk;
     if (len == both) {
       const unsigned char *seed = der + 30, *dk = der + len - m->dk;
-      if (scr_mlkem_pkcs8(m, seed, dk, probe) == len && memcmp(probe, der, len) == 0)
-        return scr_mlkem_from_seed(m, seed, dk);
+      const bool match = scr_mlkem_pkcs8(m, seed, dk, probe) == len && memcmp(probe, der, len) == 0;
+      crypto_wipe(probe, len);
+      if (match) return scr_mlkem_from_seed(m, seed, dk);
     }
     if (len == 28 + m->dk) {
       const unsigned char *dk = der + len - m->dk;
-      if (scr_mlkem_pkcs8(m, NULL, dk, probe) == len && memcmp(probe, der, len) == 0 &&
-          m->check_sk(dk) == 0)
+      const bool match = scr_mlkem_pkcs8(m, NULL, dk, probe) == len && memcmp(probe, der, len) == 0;
+      crypto_wipe(probe, len);
+      if (match && m->check_sk(dk) == 0)
         return scr_keyobj_long_new(m->curve, true, dk, m->dk);
     }
     if (len == 86) {
@@ -626,7 +629,12 @@ static ScrKeyObject *scr_mlkem_gen(const ScrMlkem *m, bool want_private) {
   }
   if (want_private)
     return scr_keyobj_long_new(m->curve, true, scr_key_gen_mlk, SCR_MLK_SEED + m->dk);
-  return scr_keyobj_long_new(m->curve, false, scr_key_gen_mlk + SCR_MLK_SEED + (m->ek - 32), m->ek);
+  ScrKeyObject *pub =
+      scr_keyobj_long_new(m->curve, false, scr_key_gen_mlk + SCR_MLK_SEED + (m->ek - 32), m->ek);
+  /* The public half is taken last: nothing of the pair stays behind. */
+  crypto_wipe(scr_key_gen_mlk, sizeof scr_key_gen_mlk);
+  scr_key_gen_curve = -1;
+  return pub;
 }
 
 ScrKeyObject *scr_key_gen(double curve, bool want_private) {

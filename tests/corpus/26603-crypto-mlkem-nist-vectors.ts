@@ -1,0 +1,45 @@
+// ML-KEM against a NIST ACVP key generation vector per parameter set (seed in, sha256 of the decapsulation key out),
+// and a ciphertext Node encapsulated to that key, decapsulated here.
+import { createHash, createPrivateKey, decapsulate } from "node:crypto";
+
+interface Case {
+  level: string;
+  der: string;
+  dkHash: string;
+  ciphertext: string;
+  shared: string;
+}
+
+const cases: Case[] = [
+  {
+    "level": "512",
+    "der": "MFQCAQAwCwYJYIZIAWUDBAQBBEKAQGXEfFCBp4gEQBOuvT+Wm7JV8xMz4CjF6nausEm6CGpn956fRD6lx6jmh6t5zzasUh9At3e7CXMFCLr2SVBujOw=",
+    "dkHash": "94a66988c8ccb82231df74585e06bd4de7af04f7f220fb23a45fe7d6e1c019b1",
+    "ciphertext": "ElxnXz5ZWZIvFj2j8y4IWXI0MQs5XWziUhwuzdXlqvGqAEbKF/FLFcaLpLvX8O/SerNGocDLr9xQuru0VVCalN2dOnXIoErK5048s5x+uIln3jNs/8Jfy1zThVYRNq7QWNEcjM+zcaN1qrNaHpyUfZqyJXwKfIkd8Xnp3Z0v9pD4tox0ADPVxJT9a16V8s+AdBhvVGW9oJJvAj6i9WV20p14p3OC7Pe8DJLExlXTLk/NlsTX9hep58DiFeAGFLI97gJl+vQ88qZBVyJrlKtIruve1FhGQkr/COU+zec2+JxGHnFz4luI+H7yO09cMp3yCABoXX+B/kY8pQu1M7IDgVSNNj32leEPHGtrZljez3r7ZFT+5vhDU7do1Yjoo8z9evVNAVTWKWRC4rbFoKySPbsTCMMbeFD0zsGoQaqUfXhEmBEB6QoOBBqjGPuRwWNIIE09atAjry3F7qlh/ExaEm2EWFqYF7/n6CtGYNVuMVlSkGyavIYCLE92BslGORM0iQT2musTosRZ+K/5LfOYdQ+bEOZE0dGvui2TnuuFYZEq/THBPGTjr6FwFAthXSup8DIkShA1RsOZTVlFBf0yor75NpLd4HNuT7/xAIpv5HsdDAP7joNDTMytbJKek/8HHv4kbbnw9msQI2Ht9Fx0XekBj8TjDusYT3Omu6uhi1xQk0Qg6ZCrEEnwMR7UMYIB0F6oTQXYbdyrAlYa2kbJYNmF2hHxN02Q6nOrrfp/7EL+lvUvSP4dlyD+fKo7tsoEaFGsgrBfTXeG6u2ZMbVagzg/IIs6fcURUSkSnuySSBU8b4ve21q9B+Kn7w5WHbWivjhFtP2FlWtheikATsTCQVrVz8I9x5zjj+8P4XUhF7lvBt5Ui5WJPsadMmyn8kmYo3dnaUR44oIjdL4C6ZZehkppttdCmB4ARFMLfz8sn9TZtVOuznZ+2np1QWjiuFZdiEx9ZgfsvL12wIWODfVtUQwjJrp2KO3JQqXozhjYbJlo+RpFkHELlFZErNKzpt/U",
+    "shared": "79633601e7952f9daa136113f2ee4d4f106bdcfc69c70cf707785ae03e6d313f"
+  },
+  {
+    "level": "768",
+    "der": "MFQCAQAwCwYJYIZIAWUDBAQCBEKAQGYvmR1EyE0lgN2JOTlo7C3dM7kFGVw1luxSk81xT3jLyEP1WD0xt1k8KIWdo6Endk0SQ1K2p8xbh9dP/CKJTgU=",
+    "dkHash": "c9080ab64d442e821563837d4212f611ee0f7cdeca271e7f9623a4c7dd2c5a6a",
+    "ciphertext": "AUBjLLU88np3zz5mw5cq40yL4W6gYoiFDGG7m75IJPnyfEVdn8J+GyO0GpXVXWnoAjLx5Ci45ijKOjzn2df/7+dpWHlt+tKtUIf5VAL5RevRiXOX9NMebdKEaziApbcm5TNAPONMnj7oXm3f+aq1YSIimWDjIFdN1Cckhiiqyohg3K+knMyjqhDFw19e1SRYUznuLOQ6Jl5uX4/LffwSSUtVFNCxI4qpmBndsIJUyzMXBEQszlrMNLllo36Cz52A1J60VrJUeHOt0Lb3Md+r36FQiiBNoEnBNAWbiqQFBpEh/aENi+ULDtAvYWQourbwUwLwurB3izKMhuE1eixpJZjf6SrqJ5gZ3E50qT+yqGDIhFfBF/RSBtp/YIhZvJadojUW7MZ06g6XImXV7C1KdEI6zLIBMHTUb9tsDKbe4xLTiCKwjnMSfSqaYueJmHCV8lwyTP9i+9d0spsiSUMHV/qQR7Ib35+Qx0v6R/aW81ganJrgBpCH0N4dYvcyvH1ma1ooggtIsTlQGL1DbXrZlfCbkPLbtzxSyV4Uf05IktojrRrgUe+mlbAOuA+6HhztJHIhiT0FaySMzFA0buDbOvbinkvGWtdbegFvZYAmJpzR40JyOGO9UNnhKV0tmB4YyYfI3tQZ8qkvU/j4XSDnPbcjwa/r84MBwA6ERoXVfwPkkj1ZPSw6SgvwiovhSGe4Ks3jZtCs9axgTmYq/b0KFdJR3r5qVS/nhjJUMsb+0BjT2Hjcd+T8Cf46QQynVNQJyo+NcseX2EgNoTdT/vmAoK7dBgS863C8aLgjZCSErLmje5QgIE/uwY93+VyYPqbkw5ImsdALicXTzVpXXZF9mZ9KvSqlo6gRCouCeyU1KgblVoQq96Xis/L7lW2ehT4bvt8jOM8kcJC9qCrHjuBEWdv9116b5UJ9Kd4Wh8rvHYxiqzpBSBy360vq/SZ/Usm1VAK/dfuPtZaPRF90DQSMosulv+/+0eGZCJv1zUCBbtiAAW7n87ZMXRiJyq/k5Ma3CLSuj+h6rJxZF6JJ3NZEHgYLtox1n/R8h1kD3Stj61pw7zH087FSo+RlWnCTAx3IemuJ+8QYfLkQfB6vkMuW7E1/qumV9rNdcOyMeZX4NgWj+8EKduet+Xe0E07btLc3YYoXH4X0DNwCVWZnYJ9mj5puFzSYlIE2LA761DE91NkFoYJOBEADCZ9bW97UFmzKHjlVKTXPRYyUmSyWAbBf5RU08TCcM2ViKIHPsjUae3DPhmfSCXIlsIWzbEJCiKNT0isH/SZsdYiJ+1+0XgiQh+XW300WXr3YZHP9aeQIcRHBgO6fVjGTsjD7I3AhiBqB+nhe4Tn6oGRddA1LKKPziaDKvYw9Pf55FrvBl08Ct8pc8iQidXKQeU642gYfEHvwQL523TdyWqpxnshGxyAU/RLetTC4mqCnsGZoATgBWTQ=",
+    "shared": "9ced0ae053040e9c01f938da959d3faa40d95e998ec6b01f2d8e1cf66714df4f"
+  },
+  {
+    "level": "1024",
+    "der": "MFQCAQAwCwYJYIZIAWUDBAQDBEKAQHyIcdMYwsBniHEEx+UchtEPkc4eu/3BwFWERo6HjREU7wY05Zx4kytyOhf9QFOgi2HOqpq+87Kxbg1Lq+4zoqA=",
+    "dkHash": "f0b9dd13cd09c85eccf703eb9df8f5e9576d21a8c6e30225e18c0021384d043f",
+    "ciphertext": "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",
+    "shared": "ba6f353a9553054b3f5e558b171d8851ccba9ec051fdde62f92579244bd26dbf"
+  }
+];
+
+const DK_BYTES: Record<string, number> = { "512": 1632, "768": 2400, "1024": 3168 };
+
+for (const c of cases) {
+  const key = createPrivateKey({ key: Buffer.from(c.der, "base64"), format: "der", type: "pkcs8" });
+  const pkcs8 = key.export({ format: "der", type: "pkcs8" });
+  const dk = pkcs8.subarray(pkcs8.length - DK_BYTES[c.level]!);
+  const shared = decapsulate(key, Buffer.from(c.ciphertext, "base64")).toString("hex");
+  console.log(c.level, createHash("sha256").update(dk).digest("hex") === c.dkHash, shared === c.shared);
+}
