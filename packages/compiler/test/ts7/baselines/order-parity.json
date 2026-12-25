@@ -19158,6 +19158,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26629-declared-interface-intersected-with-its-own-narrowing/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/26629-declared-interface-intersected-with-its-own-narrowing/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2663-top-level-await-dependency-errors/main.ts": {
    "order": [
     "<repo>/tests/corpus/2663-top-level-await-dependency-errors/listener.ts",
