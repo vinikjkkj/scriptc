@@ -6419,6 +6419,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             E.line(`scr_http_req_on_aborted(${arg(0)}, ${cb.name}, ${arg(2)});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           }
+          case "http.resDestroyErr":
+            E.line(`scr_http_res_destroy_err(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
+            return { name: "", type: e.type };
           case "http.resDestroy":
             E.line(`scr_http_res_destroy(${arg(0)});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
@@ -7319,6 +7322,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return { name: "", type: e.type };
           case "http.clientDestroyErr":
             E.line(`scr_http_client_destroy_err(${arg(0)}, (ScrError *)${arg(1)});${E.srcComment(e.loc)}`);
+            return { name: "", type: e.type };
+          case "http.reqDestroyErr":
+            E.line(`scr_http_req_destroy_err(${arg(0)}, (ScrError *)${arg(1)});${E.srcComment(e.loc)}`);
+            return { name: "", type: e.type };
+          case "http.reqDestroyDyn":
+            E.line(`scr_http_req_destroy_dyn(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           case "http.clientDestroyDyn":
             E.line(`scr_http_client_destroy_dyn(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);

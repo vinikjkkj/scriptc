@@ -2761,7 +2761,7 @@ declare module "http" {
      * emit, deferred past the handler's synchronous tail). */
     end(data?: string | Uint8Array, callback?: () => void): void;
     end(callback: () => void): void;
-    destroy(): void;
+    destroy(error?: Error): void;
     on(event: "close", listener: () => void): void;
     /* addListener IS on (Node aliases them) — the suite spells both. */
     addListener(event: "close", listener: () => void): void;
