@@ -30377,6 +30377,30 @@
     "<repo>/tests/corpus/26605-union-arm-literal-with-spreads.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26606-async-generator-function-expressions.ts": {
+   "order": [
+    "<repo>/tests/corpus/26606-async-generator-function-expressions.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26607-for-await-async-or-sync-iterable.ts": {
+   "order": [
+    "<repo>/tests/corpus/26607-for-await-async-or-sync-iterable.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26608-for-await-iterable-of-promises.ts": {
+   "order": [
+    "<repo>/tests/corpus/26608-for-await-iterable-of-promises.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26609-async-generator-expression-source.ts": {
+   "order": [
+    "<repo>/tests/corpus/26609-async-generator-expression-source.ts"
+   ],
+   "diags": []
   }
  }
 }
