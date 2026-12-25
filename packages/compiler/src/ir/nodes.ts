@@ -763,6 +763,22 @@ export function irFunctionNameRowCode(fn: IrFunction): number {
   return irFunctionValueCode(fn);
 }
 
+/** The arms of `AsyncIterable<T> | Iterable<U>` (types.ts iterableSourceUnion): one array of U, one generator of U, one async generator of T and any
+ * unit arms. It is the one union a generator object is an arm of. Answers the three tags, or null for any other arm list. */
+export function iterableSourceArms(arms: readonly IrType[]): { array: number; gen: number; agen: number } | null {
+  let array = -1;
+  let gen = -1;
+  let agen = -1;
+  for (let i = 0; i < arms.length; i++) {
+    const kind = arms[i]!.kind;
+    if (kind === "array" && array < 0) array = i;
+    else if (kind === "generator" && gen < 0) gen = i;
+    else if (kind === "asyncGenerator" && agen < 0) agen = i;
+    else if (kind !== "undefinedT" && kind !== "nullT") return null;
+  }
+  return array < 0 || gen < 0 || agen < 0 ? null : { array, gen, agen };
+}
+
 /** The function-name table's rows, shared by both emitters: one row per
  * closure entry point that has a name OR a non-zero kind code, sorted by
  * symbol so the output is a function of the program. The name is null for a
