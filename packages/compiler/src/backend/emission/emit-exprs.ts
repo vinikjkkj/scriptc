@@ -14,7 +14,7 @@ function canonNum(type: { kind: string }, expr: string, elide = false): string {
   return type.kind === "f64" && !elide ? `scr_num_canon(${expr})` : expr;
 }
 import { rcSitesRequested, rcSiteLabel } from "./emitter.js";
-import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, moduleUsesEngineFn, ORD_MEMBER, orderRecordPlanCached, ABSENT_KEY_TRAP_CODE, arrayOf, canBoxFuncIntoDyn, BOOL, BYTES_U8, bytesOf, ownMaskKeyBit, presenceMaskStores, OWNMASK_COMPLETED, OWNMASK_VALID, canMarshalFuncIntoIsland, CHILDSTREAM_T, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, IrExpr, IrRecordShape, IrType, irFunctionJsName, irFunctionNameRowCode, islandPromisePayloadTag, isRefCounted, isUnitType, MAY_THROW_LIB_FNS, RUNTIME_ERROR_CLASSES, settleOrValuePromiseTag, STRING, typeEquals, typeKey, numSlotHalf, narrowSlotOf } from "../../ir/nodes.js";
+import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare, moduleUsesEngineFn, ORD_MEMBER, orderRecordPlanCached, ABSENT_KEY_TRAP_CODE, arrayOf, canBoxFuncIntoDyn, BOOL, BYTES_U8, bytesOf, ownMaskKeyBit, presenceMaskStores, OWNMASK_COMPLETED, OWNMASK_VALID, canMarshalFuncIntoIsland, CHILDSTREAM_T, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, IrExpr, IrRecordShape, IrType, irFunctionJsName, irFunctionNameRowCode, islandPromisePayloadTag, isRefCounted, isUnitType, MAY_THROW_LIB_FNS, RUNTIME_ERROR_CLASSES, settleOrValuePromiseTag, STRING, typeEquals, typeKey, numSlotHalf, narrowSlotOf } from "../../ir/nodes.js";
 import { unionKeyClasses, boxAccess, BYTES_NUM_KIND_C, BYTES_NUM_VAR_C, bytesElemKindC, cDecl, cFnPtrCast, cNumberLiteral, cStringLiteral, cType, DV_GET_KIND_C, DV_SET_KIND_C, elemAccess, mapKeyAccess, mapKeyKindC, mapValKindC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleClassNew, mangleClassRetain, mangleClassStruct, mangleField, mangleFnClosure, mangleFunction, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC } from "./emit-shapes.js";
@@ -3740,6 +3740,29 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // Operands emit in SOURCE order (JS evaluation order); the dyn
         // side is found by type. Both borrowed, no allocation.
         const l = emitBorrowedPure(E, e.left, [e.right]);
+        const member = exportMemberCompare(e);
+        if (member !== null) {
+          for (const s of member.init) E.emitStmt(s);
+          const key = Buffer.from(member.key, "utf8");
+          const hit = E.newTemp(e.type, "false");
+          E.line("{");
+          E.indent++;
+          E.line("static uint32_t sc_at;");
+          E.line(`int sc_m = scr_dyn_member_strict_eq(${l.name}, ${mangleGlobal(member.bag)}, ${cStringLiteral(key)}, ${key.length}, &sc_at);`);
+          E.line(`if (__builtin_expect(sc_m >= 0, 1)) ${hit.name} = sc_m;`);
+          E.line("else {");
+          E.indent++;
+          E.frames.push([]);
+          const v = E.emitExpr(member.read);
+          const eq = E.fallibleTemp(e.type, `scr_dyn_strict_eq(${l.name}, ${v.name})`);
+          E.line(`${hit.name} = ${eq.name};`);
+          E.releaseFrame(E.frames.pop()!);
+          E.indent--;
+          E.line("}");
+          E.indent--;
+          E.line("}");
+          return e.negated ? E.newTemp(e.type, `!${hit.name}`) : hit;
+        }
         const r = emitBorrowedPure(E, e.right, []);
         const [d, s, st] = e.left.type.kind === "dyn" ? [l, r, e.right.type] : [r, l, e.left.type];
         // sameValue (Object.is): the number arm is SameValue (NaN equals

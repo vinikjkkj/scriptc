@@ -1387,6 +1387,26 @@ ScrDyn *scr_dyn_obj_get(const ScrDyn *d, const char *key, size_t key_len) {
   return NULL;
 }
 
+int scr_dyn_member_strict_eq(const ScrDyn *x, const ScrDyn *o, const char *key, size_t key_len, uint32_t *at) {
+  /* The receivers scr_dyn_obj_key_get answers from the plain walk, and no other (an intrinsic prototype, a wrapper, a decoder). */
+  if (o == NULL || o->kind != SCR_DYN_OBJ || o->rc == SIZE_MAX) return -1;
+  const ScrDynObjExt *ext = o->v.obj.ext;
+  if (ext != NULL && (ext->slots != NULL || ext->cname != NULL)) return -1;
+  const ScrDynEntry *e = o->v.obj.entries;
+  const size_t n = o->v.obj.len;
+  size_t i = *at;
+  if (__builtin_expect(i >= n || !SCR_DYN_KEY_EQ(&e[i], key, key_len), 0)) {
+    for (i = 0; i != n && !SCR_DYN_KEY_EQ(&e[i], key, key_len); i++) {}
+    if (i == n) return -1;
+    *at = (uint32_t)i;
+  }
+  const ScrDyn *v = e[i].value;
+  if (v == scr_dyn_acc_slot()) return -1;
+  if (v->kind == SCR_DYN_NUM) return x->kind == SCR_DYN_NUM && x->v.num == v->v.num;
+  if (v->kind == SCR_DYN_STR || v->kind == SCR_DYN_BOOL) return scr_dyn_strict_eq(x, v);
+  return -1;
+}
+
 /* The rest of JS's [[Get]]: the caller has already missed on `d`'s OWN
  * members, so continue up the [[Prototype]] links. BORROWED, or NULL when
  * the chain runs out.

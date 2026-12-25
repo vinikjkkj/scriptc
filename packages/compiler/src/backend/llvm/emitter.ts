@@ -77,7 +77,7 @@ import type {
   IrUnionDef,
   SrcLoc,
 } from "../../ir/nodes.js";
-import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, propsTableRoot, errorChainHasInferredFields, errorOwnFlagFor, moduleFuncLaneShapes, moduleUsesEngineFn, moduleUsesTextMb, moduleUsesDc, moduleUsesTls, ABSENT_KEY_TRAP_CODE, OWNMASK_COMPLETED, OWNMASK_VALID, UNION_ARM_JS_OBJECT_KINDS, irFunctionJsName, settleOrValuePromiseTag, canBoxClassIntoDyn, CLASS_PROPS_FIELD, canMarshalFuncIntoIsland, CAUGHT, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, islandCallbackRet, islandPromisePayloadTag, isRefCounted, nullProtoRule, OWNMASK_SRC_NULL_PROTO, ownMaskKeyBit, presenceMaskStores, isUnitType, MAY_THROW_LIB_FNS, moduleEmbedsBuiltin, moduleEmbedsNetIsland, moduleUsesAbortSignal, moduleUsesChildStream, moduleUsesDgram, moduleUsesFetch, moduleUsesFetchStatic, moduleUsesFetchDispatch, moduleUsesFsWatch, moduleUsesHttp2, moduleUsesHttpServer, moduleUsesNet, moduleUsesProcessEvents, moduleUsesRegex, moduleUsesSymbol, moduleUsesFnText, moduleUsesStream, moduleUsesWsGlobal, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, typeEquals, typeKey, VOID, moduleCreatesPromises, moduleUsesUncaughtListener, moduleUsesDateDyn, moduleUsesDynView, throwPayloadToDyn, moduleUsesInstanceRecordLane, moduleInstanceLaneNeedsKg, moduleUsesDynClass, moduleUsesEmitter, moduleBoxesEmitters, canBoxFuncIntoDyn, isDynPackFunc, moduleUsesBigInt, moduleUsesRegexExecDyn, moduleUsesBytesOwn, moduleUsesAsym, moduleUsesDynAsync, moduleBoxesProcStream, moduleUsesNodeTest, irFunctionNameRowCode, fnNameTableRows } from "../../ir/nodes.js";
+import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare, propsTableRoot, errorChainHasInferredFields, errorOwnFlagFor, moduleFuncLaneShapes, moduleUsesEngineFn, moduleUsesTextMb, moduleUsesDc, moduleUsesTls, ABSENT_KEY_TRAP_CODE, OWNMASK_COMPLETED, OWNMASK_VALID, UNION_ARM_JS_OBJECT_KINDS, irFunctionJsName, settleOrValuePromiseTag, canBoxClassIntoDyn, CLASS_PROPS_FIELD, canMarshalFuncIntoIsland, CAUGHT, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, islandCallbackRet, islandPromisePayloadTag, isRefCounted, nullProtoRule, OWNMASK_SRC_NULL_PROTO, ownMaskKeyBit, presenceMaskStores, isUnitType, MAY_THROW_LIB_FNS, moduleEmbedsBuiltin, moduleEmbedsNetIsland, moduleUsesAbortSignal, moduleUsesChildStream, moduleUsesDgram, moduleUsesFetch, moduleUsesFetchStatic, moduleUsesFetchDispatch, moduleUsesFsWatch, moduleUsesHttp2, moduleUsesHttpServer, moduleUsesNet, moduleUsesProcessEvents, moduleUsesRegex, moduleUsesSymbol, moduleUsesFnText, moduleUsesStream, moduleUsesWsGlobal, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, typeEquals, typeKey, VOID, moduleCreatesPromises, moduleUsesUncaughtListener, moduleUsesDateDyn, moduleUsesDynView, throwPayloadToDyn, moduleUsesInstanceRecordLane, moduleInstanceLaneNeedsKg, moduleUsesDynClass, moduleUsesEmitter, moduleBoxesEmitters, canBoxFuncIntoDyn, isDynPackFunc, moduleUsesBigInt, moduleUsesRegexExecDyn, moduleUsesBytesOwn, moduleUsesAsym, moduleUsesDynAsync, moduleBoxesProcStream, moduleUsesNodeTest, irFunctionNameRowCode, fnNameTableRows } from "../../ir/nodes.js";
 import { setDynOrderPlan, setDynInspExt } from "../dyn-members.js";
 import { rewriteArmDescriptors } from "./armvt.js";
 import { rewriteStringUnions } from "./strunion.js";
@@ -2231,6 +2231,8 @@ class LlEmitter {
   private unwindLadders: Map<string, { seqs: string[]; labels: string[] }[]> = new Map();
   private unwindSeq: Map<object, number> = new Map();
   private unwindCounter = 0;
+  /** The call sites of scr_dyn_member_strict_eq: one `@sc_member_at_N` entry-index cell each. */
+  private memberSites = 0;
   /** Return type of the function being emitted — the unwind path returns
    * a dummy of this type (never read: callers check the flag first). */
   private currentReturnType: IrType = VOID;
@@ -2979,6 +2981,7 @@ class LlEmitter {
       );
     }
     if (this.literals.size > 0) out.push(``);
+    for (let i = 0; i < this.memberSites; i++) out.push(`@sc_member_at_${i} = internal global i32 0`);
     for (const [key, sym] of this.unitInstances) {
       // One immortal instance per unit-armed (union, tag): tag set, payload
       // slot and RC entry points zero — retain/release/collector all skip
@@ -12699,6 +12702,48 @@ class LlEmitter {
         // Operands emit in SOURCE order; the dyn side is found by type.
         // Both borrowed, no allocation.
         const l = this.emitBorrowedPure(e.left, [e.right]);
+        const member = exportMemberCompare(e);
+        if (member !== null) {
+          for (const s of member.init) this.emitStmt(s);
+          const at = `@sc_member_at_${this.memberSites++}`;
+          const slot = B.slot();
+          B.entryAllocas.push(`${slot} = alloca i1`);
+          this.declare(`declare i32 @scr_dyn_member_strict_eq(ptr, ptr, ptr, i64, ptr)`);
+          const bag = B.tmp();
+          B.line(`${bag} = load ptr, ptr @${mangleGlobal(member.bag)}`);
+          const m = B.tmp();
+          B.line(`${m} = call i32 @scr_dyn_member_strict_eq(ptr ${l.name}, ptr ${bag}, ptr ${this.cstr(member.key)}, i64 ${Buffer.byteLength(member.key, "utf8")}, ptr ${at})`);
+          const known = B.tmp();
+          B.line(`${known} = icmp sge i32 ${m}, 0`);
+          const lHit = B.newLabel("dme.h");
+          const lRead = B.newLabel("dme.r");
+          const lj = B.newLabel("dme.j");
+          B.condBr(known, lHit, lRead);
+          B.startBlock(lHit);
+          const fast = B.tmp();
+          B.line(`${fast} = icmp ne i32 ${m}, 0`);
+          B.line(`store i1 ${fast}, ptr ${slot}`);
+          B.br(lj);
+          B.startBlock(lRead);
+          this.frames.push([]);
+          const v = this.emitExpr(member.read);
+          this.declare(`declare zeroext i1 @scr_dyn_strict_eq(ptr, ptr)`);
+          const slow = B.tmp();
+          B.line(`${slow} = call zeroext i1 @scr_dyn_strict_eq(ptr ${l.name}, ptr ${v.name})`);
+          this.emitPendingCheck();
+          B.line(`store i1 ${slow}, ptr ${slot}`);
+          this.releaseFrame(this.frames.pop()!);
+          B.br(lj);
+          B.startBlock(lj);
+          let test = B.tmp();
+          B.line(`${test} = load i1, ptr ${slot}`);
+          if (e.negated) {
+            const neg = B.tmp();
+            B.line(`${neg} = xor i1 ${test}, true`);
+            test = neg;
+          }
+          return { name: test, type: e.type };
+        }
         const r = this.emitBorrowedPure(e.right, []);
         const [d, s, st] = e.left.type.kind === "dyn" ? [l, r, e.right.type] : [r, l, e.left.type];
         let test: string;
