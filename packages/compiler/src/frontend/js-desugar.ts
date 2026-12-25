@@ -2596,8 +2596,64 @@ function closureAssignedLetEdits(fileName: string, text: string): string | null 
   return out + text.slice(at);
 }
 
+/* A JSDOC OBJECT PARAMETER DESCRIBED PROPERTY BY PROPERTY IS AN OPEN OBJECT.
+ *
+ *     @param {Object} [options]
+ *     @param {Number} [options.timeout]
+ *
+ * The checker turns the dotted tags into a closed record type, and a value of
+ * that slot keeps exactly those fields. JavaScript never checks a comment: the
+ * caller passes any object, the body spreads it, adds keys and re-assigns a
+ * listed one to another type. The dotted tags are blanked (same length, same
+ * lines), so the parent's own `{Object}` stands, which is `any` in a JS file. */
+const DOTTED_PARAM_PREFILTER = /@param\s*\{[^\n]*\}\s*\[?[A-Za-z_$][\w$]*(?:\[\])?\./;
+
+function jsdocDottedParamEdits(fileName: string, text: string): string | null {
+  if (!DOTTED_PARAM_PREFILTER.test(text)) return null;
+  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const ranges: [number, number, string?][] = [];
+  const stack: ts.Node[] = [sf];
+  while (stack.length > 0) {
+    const n = stack.pop()!;
+    for (const doc of (n as { jsDoc?: readonly ts.JSDoc[] }).jsDoc ?? []) {
+      for (const tag of doc.tags ?? []) {
+        if (!ts.isJSDocParameterTag(tag)) continue;
+        // The parser nests the dotted tags under the parent, as a type literal inside the parent's type expression.
+        const type = tag.typeExpression === undefined ? undefined : (tag.typeExpression as { type?: ts.Node }).type;
+        if (type !== undefined && ts.isJSDocTypeLiteral(type)) {
+          for (const prop of type.jsDocPropertyTags ?? []) ranges.push([prop.pos, prop.end]);
+          // And the parent's `Object` becomes `*` (any): under strict checking `{Object}` is the global Object type, whose spread contributes nothing.
+          const open = text.indexOf("{", tag.tagName.end);
+          const word = open >= 0 && open < tag.name.pos ? /^\s*(?:Object|object)(?![\w$.<])/.exec(text.slice(open + 1, open + 40)) : null;
+          if (word !== null) ranges.push([open + 1, open + 1 + word[0].length, "*"]);
+        } else if (ts.isQualifiedName(tag.name)) ranges.push([tag.pos, tag.end]);
+      }
+    }
+    ts.forEachChild(n, (c) => {
+      stack.push(c);
+    });
+  }
+  if (ranges.length === 0) return null;
+  ranges.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let at = 0;
+  for (const [start, end, head = ""] of ranges) {
+    if (end <= at) continue;
+    const from = Math.max(start, at);
+    const close = text.indexOf("*/", from); // the last tag may reach the comment's own end
+    const to = close >= 0 && close < end ? close : end;
+    out += text.slice(at, from) + head + text.slice(from + head.length, to).replace(/[^\r\n]/g, " ");
+    at = to;
+  }
+  return out + text.slice(at);
+}
+
 export function jsDesugar(fileName: string, text: string): string | null {
   if (!/\.(?:c?js)$/.test(fileName) || fileName.endsWith(".d.ts")) return null;
+  {
+    const dotted = jsdocDottedParamEdits(fileName, text);
+    if (dotted !== null) return jsDesugar(fileName, dotted) ?? dotted;
+  }
   {
     const unwrapped = umdUnwrap(fileName, text);
     if (unwrapped !== null) return jsDesugar(fileName, unwrapped) ?? unwrapped;
