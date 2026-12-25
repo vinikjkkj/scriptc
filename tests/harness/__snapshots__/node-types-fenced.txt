@@ -34,14 +34,14 @@ fenced.ts:17:1 - error SC2020: 'Timeout.close' is typed by @types/node but has n
 
   hint: unref(), ref(), hasRef(), and refresh() are the supported Timeout methods
 
-fenced.ts:26:42 - error SC2020: 'fetch init option 'redirect'' is part of the standard library types but has no scriptc lowering yet
+fenced.ts:26:42 - error SC2020: 'fetch init option 'keepalive'' is part of the standard library types but has no scriptc lowering yet
 
   25 | controller.abort();
-  26 | void fetch("https://example.invalid/", { redirect: "manual" });
-     |                                          ^~~~~~~~~~~~~~~~~~
+  26 | void fetch("https://example.invalid/", { keepalive: true });
+     |                                          ^~~~~~~~~~~~~~~
   27 | /* Members of SUPPORTED builtin modules beyond the lowered tables: they
 
-  hint: this fetch always follows redirects (fetch's 20-hop default); 'manual' and 'error' would need the hop to stop mid-flight
+  hint: there is no connection pool: every request dials its own socket
 
 fenced.ts:33:1 - error SC2020: 'fs.watchFile' is typed by @types/node but has no scriptc lowering yet
 
