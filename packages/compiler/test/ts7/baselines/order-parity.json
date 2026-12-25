@@ -30538,6 +30538,18 @@
     "<repo>/tests/corpus/26702-zlib-require-constants.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26600-crypto-mlkem-der-and-kem.ts": {
+   "order": [
+    "<repo>/tests/corpus/26600-crypto-mlkem-der-and-kem.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26601-crypto-namespace-cast-alias.ts": {
+   "order": [
+    "<repo>/tests/corpus/26601-crypto-namespace-cast-alias.ts"
+   ],
+   "diags": []
   }
  }
 }
