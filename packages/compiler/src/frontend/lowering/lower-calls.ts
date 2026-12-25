@@ -24,7 +24,7 @@ import { RUNTIME_ERROR_CLASSES, strandTrap, ABORTSIGNAL_T, EVENT_T, BIGINT, BOOL
 import type { IrFfiImport } from "../../ir/nodes.js";
 import { isCjsJsFile, isJsSourceFile, isModuleExportsAccess, locOf } from "../program.js";
 import { siblingDtsMethodReturnKind } from "../npm.js";
-import { isUndefWidenedArray, undefSlotWiden, erasedUnionOfArms, genResultRecord, instantiatedConstraint, isGenericCallableMemberType, isSymbolicCandidateType, typeKey} from "../types.js";
+import { isNodeSqliteDeclaration, isUndefWidenedArray, undefSlotWiden, erasedUnionOfArms, genResultRecord, instantiatedConstraint, isGenericCallableMemberType, isSymbolicCandidateType, typeKey} from "../types.js";
 import { PoisonError, dynFallbackType, dynUndefinedExpr, fnValueCodeOfNode, importCallHandleType, jsFuncNameOf, jsFuncValueNameOf, jsFuncValueSourceOf, newFnCtx, nodeThrowExpr, staticFnCodeOf, boundCodeOf, bindValueTargetIsCtor } from "./lowerer.js";
 import { pairedProtoClassOfValue, protoThisType } from "./proto-class-consume.js";
 import { enforceLibBoundary } from "./lib-boundary.js";
@@ -4814,7 +4814,42 @@ function descriptorAccessorCallRefusal(L: Lowerer, expr: ts.CallExpression): str
   return `.${method}() of the ${fnExpr.name.text} function of '${cn}'.prototype's descriptor with a receiver that is statically not an instance of '${cn}' (the accessor body only runs against an instance of its class; Node would run it against this receiver)`;
 }
 
+/** `backup(db, path)` and `sqlite.backup(...)`: a call of one of
+ * node:sqlite's dyn values. Null for every other callee. */
+function lowerNodeSqliteCall(L: Lowerer, expr: ts.CallExpression): IrExpr | null {
+  const callee = expr.expression;
+  if (L.dynamic || expr.questionDotToken !== undefined || expr.arguments.some((a) => ts.isSpreadElement(a))) return null;
+  // `session.changeset()` / `patchset()`: typed Uint8Array and served by a dyn value, so the result is checked into bytes here
+  // (a byte operation written straight on the call has no dyn form).
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    (callee.name.text === "changeset" || callee.name.text === "patchset") &&
+    expr.arguments.length === 0
+  ) {
+    const owner = L.typeOf(callee.expression).getSymbol();
+    const result = L.mapTypeOf(L.typeOf(expr));
+    if (
+      owner !== undefined && result?.kind === "bytes" &&
+      L.checker.declarationsOf(owner).some((d) => L.isStdlibFile(d.getSourceFile()) && isNodeSqliteDeclaration(d))
+    ) {
+      const recv = L.lowerExpr(callee.expression);
+      if (recv.type.kind !== "dyn") return null;
+      const loc = locOf(expr);
+      const made: IrExpr = { kind: "dynInvoke", recv, method: callee.name.text, calleeName: callee.getText(), args: [], type: DYN, loc };
+      return L.coerceToExpected(made, result);
+    }
+  }
+  const bi = ts.isIdentifier(callee) ? L.builtinImportOf(callee) : ts.isPropertyAccessExpression(callee) ? L.builtinMemberOf(callee) : null;
+  if (bi === null || bi.module !== "sqlite") return null;
+  const value = L.lowerExpr(callee);
+  if (value.type.kind !== "dyn") return null;
+  const args = expr.arguments.map((a) => L.lowerExprExpecting(a, DYN));
+  return { kind: "dynCall", callee: value, calleeName: callee.getText(), args, type: DYN, loc: locOf(expr) };
+}
+
 export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
+    const nodeSqlite = lowerNodeSqliteCall(L, expr);
+    if (nodeSqlite !== null) return nodeSqlite;
     // A codec reaching a string sink (String, JSON, Object.prototype.toString, toString/join): refuse.
     refuseCodecCoercionCall(L, expr);
     refuseUnmodelledCopyLoopCall(L, expr);
