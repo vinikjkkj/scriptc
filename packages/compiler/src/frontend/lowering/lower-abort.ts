@@ -200,6 +200,15 @@ export function lowerAbortProperty(L: Lowerer, expr: ts.PropertyAccessExpression
   L.noLowering(`AbortSignal.${name}`, expr, SIGNAL_HINT, L.checker.getSymbolAtLocation(expr.name));
 }
 
+/** The read of one property off an abortController / abortSignal VALUE, as a destructuring pattern binds it. Null for any other name. */
+export function abortHandleRead(receiver: IrExpr, name: string, loc: SrcLoc): IrExpr | null {
+  if (receiver.type.kind === "abortController") {
+    return name === "signal" ? { kind: "libCall", fn: "abort.signal", args: [receiver], type: ABORTSIGNAL_T, loc } : null;
+  }
+  if (name === "aborted") return { kind: "libCall", fn: "abort.aborted", args: [receiver], type: BOOL, loc };
+  return name === "reason" ? { kind: "libCall", fn: "abort.reason", args: [receiver], type: DYN, loc } : null;
+}
+
 /** Method calls on abortSignal / abortController receivers. */
 export function lowerAbortMethodCall(
   L: Lowerer,

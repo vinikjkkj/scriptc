@@ -2,6 +2,7 @@
  * declarations including destructuring patterns, scoped blocks, control
  * flow (if/while/for/for-of/do, switch, try/catch, jumps with the
  * finally-crossing fence), and blocked-binding poisoning. */
+import { abortHandleRead } from "./lower-abort.js";
 import { enumAliasSymbolOf, enumDestructureDecl } from "./lower-enums.js";
 import { protoDataAssignStmt } from "./lower-protodata.js";
 import { classOfValueNode, lateInstallMark, lateInstallStmt, protoSlotOf, protoSlotWriteStmt } from "./lower-protoslots.js";
@@ -2593,6 +2594,22 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         L.bindPatternTarget(el.name!, el.initializer ? applyBindingDefault(L, el, value) : value, isLet, out);
       }
       return;
+    }
+    // An AbortController / AbortSignal source: each name is the same handle read the `.signal` / `.aborted` / `.reason` spelling lowers to.
+    if (srcType.kind === "abortController" || srcType.kind === "abortSignal") {
+      const reads: { el: ts.BindingElement; value: IrExpr }[] = [];
+      for (const el of pattern.elements) {
+        if (el.name === undefined || el.dotDotDotToken !== undefined || el.initializer !== undefined) break;
+        const prop = el.propertyName ?? el.name;
+        const name = ts.isIdentifier(prop) || ts.isStringLiteralLike(prop) ? prop.text : null;
+        const value = name === null ? null : abortHandleRead(srcRef(), name, locOf(el));
+        if (value === null) break;
+        reads.push({ el, value });
+      }
+      if (reads.length === pattern.elements.length) {
+        for (const { el, value } of reads) L.bindPatternTarget(el.name!, value, isLet, out);
+        return;
+      }
     }
     if (srcType.kind !== "record") {
       L.unsupported(
