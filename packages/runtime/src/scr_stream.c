@@ -1622,6 +1622,10 @@ static ScrPromise *scr_stream_next_chunk_impl(ScrStream *s, bool dyn) {
     return p;
   }
   st->r.next_dyn = dyn;
+  /* Node's iterator watches the stream with finished() for as long as the
+   * stream lives, so an 'error' after the loop was left (destroy(err) then
+   * throw, in the body) is never unhandled. */
+  st->next_err_consumed = true;
   st->r.next_waiter = scr_promise_retain(p);
   st->r.next_wake = false;
   /* kick a _read and answer from what the stream can give, or park */
