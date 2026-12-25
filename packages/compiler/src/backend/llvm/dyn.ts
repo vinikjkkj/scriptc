@@ -2894,7 +2894,7 @@ export class LlDyn {
           const dp = B.tmp();
           B.line(`${dp} = getelementptr inbounds i8, ptr %d, i64 ${DYN_FN_DESC_OFF} ; ->v.fn.desc (a closure keeps it in w, at the same offset)`);
           B.line(`${wv} = load i64, ptr ${dp}`);
-          B.line(`${dm} = and i64 ${wv}, -2 ; bit 0 of w flags an ext`);
+          B.line(`${dm} = and i64 ${wv}, -4 ; bits 0 and 1 of w are flags (ext, alias)`);
           B.line(`${dm}.p = inttoptr i64 ${dm} to ptr`);
           B.line(`${th} = load ptr, ptr ${dm}.p ; the descriptor's first member is the thunk`);
           }
@@ -3070,7 +3070,7 @@ export class LlDyn {
         const dp = B.tmp();
         B.line(`${dp} = getelementptr inbounds i8, ptr %d, i64 ${DYN_FN_DESC_OFF} ; ->v.fn.desc (a closure keeps it in w, at the same offset)`);
         B.line(`${wv} = load i64, ptr ${dp}`);
-        B.line(`${dm} = and i64 ${wv}, -2 ; bit 0 of w flags an ext`);
+        B.line(`${dm} = and i64 ${wv}, -4 ; bits 0 and 1 of w are flags (ext, alias)`);
         B.line(`${dm}.p = inttoptr i64 ${dm} to ptr`);
         B.line(`${th} = load ptr, ptr ${dm}.p ; the descriptor's first member is the thunk`);
         }

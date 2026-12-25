@@ -5455,6 +5455,7 @@ typedef struct ScrFnDesc {
   ScrRva src;
   uint32_t arity; /* the JS length in the low 24 bits, the kind code (SCR_FNK_*) above them */
 } ScrFnDesc;
+_Static_assert(_Alignof(ScrFnDesc) >= 4, "a closure keeps the descriptor in w, whose two low bits are flags");
 
 /* The OBJ arm's four RARE members, behind one pointer.
  *
@@ -5849,7 +5850,7 @@ static inline bool scr_rva_fits(const void *p) {
 }
 
 /* The SCR_DYN_FUNC box's three static literals. */
-static inline const ScrFnDesc *scr_dyn_fn_desc(const ScrDyn *d) { return (const ScrFnDesc *)(*(const uintptr_t *)((const char *)d + offsetof(ScrDyn, v.fn.desc)) & ~(uintptr_t)1); }
+static inline const ScrFnDesc *scr_dyn_fn_desc(const ScrDyn *d) { return (const ScrFnDesc *)(*(const uintptr_t *)((const char *)d + offsetof(ScrDyn, v.fn.desc)) & ~(uintptr_t)3); }
 /* The box's entry point (what the dyn call and the adapters invoke with the closure). */
 static inline ScrDynThunk scr_dyn_fn_thunk(const ScrDyn *d) { return scr_dyn_fn_desc(d)->thunk; }
 /* The raw arity word (length plus kind code), for a box that mints a sibling of this one. */

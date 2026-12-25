@@ -43,3 +43,22 @@ for (let i = 0; i < 3; i++) {
   const t = make("n" + i);
   console.log(t.namespace, t.enabled);
 }
+// An adapter crosses back into dyn (and into a second adapter): it must still read as a callable function, with its properties.
+/** @param {(n: number) => number} cb */
+function take(cb) {
+  /** @type {any} */
+  const u = cb;
+  console.log(typeof u, cb(1), u(2));
+  return u;
+}
+/** @type {any} */
+const t = take;
+/** @type {any} */
+const h = (x, y) => x + 1;
+const r = t(h);
+console.log(typeof r, r(5), r.name);
+r.tag = "first";
+const r2 = t(r);
+console.log(r2(3), r2.tag, h.tag);
+r2.tag = "second";
+console.log(h.tag, r.tag);
