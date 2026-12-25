@@ -24,7 +24,12 @@ const ARMS = {
   notrim: { env: { SCR_HEAP_TRIM_MS: '0', SCR_MAP_SHRINK: '0' } },
   tun: { env: { GLIBC_TUNABLES: TUN } },
   nomem: { env: { SCR_TEXT_DROP: '0', SCR_HEAP_TRIM_MS: '0', SCR_MAP_SHRINK: '0', GLIBC_TUNABLES: TUN, SCR_CYCLE_ARENA_BUDGET: '1073741824' } },
+  nointern: { env: { SCR_STRING_INTERN: '0' } },
+  nostrar: { env: { SCR_STRING_ARENA: '0' } },
+  nocycar: { env: { SCR_CYCLE_ARENA: '0' } },
 }
+// GAP_ARMS / GAP_PERF: comma lists of the arms of pass 1 and of the perf record pass; GAP_STAT=0 skips pass 2
+const listOf = (v, d) => (process.env[v] ? process.env[v].split(',') : d)
 const cmdOf = (n, extra = []) => (ARMS[n].node ? [NODE, ...extra, '--import', 'tsx', entry] : [bin])
 const envOf = (n) => ({ ...base, ...ARMS[n].env })
 const resetdb = () => { const r = spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }); if (r.status !== 0) process.exit(3) }
@@ -62,7 +67,7 @@ async function one(n, rep) {
   results.runs.push({ n, rep, exit: pm.exit, pm, ph: phases(pm), status: status_d, digests })
   console.log(`run ${n} rep ${rep} exit=${pm.exit} wall=${pm.wall_ms} self_u=${pm.self_u_ms} self_s=${pm.self_s_ms} self_minflt=${pm.self_minflt} hwm=${pm.rss_peak_kb}`)
 }
-const names = Object.keys(ARMS)
+const names = listOf('GAP_ARMS', ['node', 'cand', 'notext', 'notrim', 'tun', 'nomem'])
 for (let rep = 0; rep < reps; rep++) for (let i = 0; i < names.length; i++) await one(names[(i + rep) % names.length], rep)
 const med = (xs) => { const s = xs.filter((x) => x != null).sort((a, b) => a - b); return s.length ? (s.length % 2 ? s[(s.length - 1) / 2] : (s[s.length / 2 - 1] + s[s.length / 2]) / 2) : null }
 const of = (n) => results.runs.filter((r) => r.n === n)
@@ -99,15 +104,22 @@ function pstat(label, cmd, env) {
 const ctl = pstat('control', ['dd', 'if=/dev/zero', 'of=/dev/null', 'bs=1', 'count=1234'], base)
 console.log(`GAP2 control dd count=1234: sys_write=${ctl.sys_write} sys_read=${ctl.sys_read} ${ctl.error ?? ''}`)
 const st = {}
+if (process.env.GAP_STAT !== '0') {
 for (const n of ['node', 'cand', 'notext', 'nomem']) { resetdb(); st[n] = pstat(n, cmdOf(n), envOf(n)) }
 console.log('===== GAP2 perf stat, main thread of the lane only, whole run =====')
 console.log(['event', ...Object.keys(st)].join(' | '))
 for (const k of Object.keys(st.cand)) console.log([k, ...Object.values(st).map((s) => s[k])].join(' | '))
-for (const n of ['node', 'cand', 'notext', 'nomem']) {
-  resetdb()
+}
+for (const n of listOf('GAP_PERF', ['node', 'cand', 'notext', 'nomem'])) {
   const data = `${out}/${n}.perf.data`, pj = `${out}/${n}.rec.pmon.json`
-  const r = spawnSync(`${W}/pmon`, ['-o', pj, '--', 'perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '2000', '-g', '-e', 'task-clock', '-o', data, '--', ...cmdOf(n, ['--perf-basic-prof', '--interpreted-frames-native-stack'])], { cwd: TREE, env: envOf(n), maxBuffer: 1 << 28, timeout: 3600e3 })
-  console.log(`perf record ${n}: rc=${r.status} ${String(r.stderr).split('\n').filter((l) => /perf record|lost|WARN/i.test(l)).slice(-3).join(' ; ')}`)
+  // the Node arm has died once under perf record (mysql): retry, and say why
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    resetdb()
+    const r = spawnSync(`${W}/pmon`, ['-o', pj, '--', 'perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '2000', '-g', '-e', 'task-clock', '-o', data, '--', ...cmdOf(n, ['--perf-basic-prof', '--interpreted-frames-native-stack'])], { cwd: TREE, env: envOf(n), maxBuffer: 1 << 28, timeout: 3600e3 })
+    console.log(`perf record ${n} attempt ${attempt}: rc=${r.status} ${String(r.stderr).split('\n').filter((l) => /perf record|lost|WARN/i.test(l)).slice(-3).join(' ; ')}`)
+    if (r.status === 0) break
+    console.log(`--- stderr tail\n${String(r.stderr).slice(-2500)}\n--- stdout tail\n${String(r.stdout).slice(-1500)}`)
+  }
   const b = spawnSync('bash', ['-c', `perf script -i ${data} -F pid,tid,time,ip,sym,dso 2>/dev/null | python3 ${ROOT}/harness/gapbucket.py ${pj} ${out}/${n}.samples.tsv`], { encoding: 'utf8', maxBuffer: 1 << 28 })
   console.log(`===== GAP3 ${n} =====\n${b.stdout}${b.stderr}`)
   spawnSync('rm', ['-f', data])

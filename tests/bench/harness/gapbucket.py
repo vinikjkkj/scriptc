@@ -42,7 +42,7 @@ def comp_user(s, d):
     if 'libc' in d and s == '[unknown]': return 'libc unresolved'
     if re.search(r'scr_cyc_|_trace(_v)?$|_visit|scr_collect|mark_gray|scan_black|collect_white|scr_weak', s): return 'collector'
     if re.search(r'_release|_retain|scr_rc_|_free_dead|_dtor|_drop$', s): return 'refcount/release'
-    if re.search(r'fe_|fe25519|feMul|feSqr|feAdd|feSub|sha1|sha256|sha512|aes|gcm|ghash|hmac|x25519|ed25519|curve|cipher|hkdf', s): return 'crypto'
+    if re.search(r'x4_|fe_|fe25519|feMul|feSqr|feAdd|feSub|sha1|sha256|sha512|aes|gcm|ghash|hmac|x25519|ed25519|curve|cipher|hkdf', s): return 'crypto'
     if re.search(r'scr_dyn|scr_cm_|objinst|sc_td_|sc_dc_|sc_dfk|sc_dfa|dynSet|scr_box', s): return 'dyn/property'
     if re.search(r'scr_str|scr_jb|strlen|strcmp|strncmp|memcmp|memchr|f64_to|utf8|lre_|scr_regex|scr_num', s): return 'strings'
     if re.search(r'scr_loop|scr_net|scr_promise|scr_async|scr_timer|scr_fiber|scr_next_tick|scr_immediate|scr_text_|scr_heap_trim|microtask|scr_ws', s): return 'loop/promise'
@@ -62,11 +62,12 @@ for line in sys.stdin:
         if f: cur[3].append((f.group(2), f.group(3)))
         continue
     f = frm.match(line)
-    if f and cur is not None and len(cur[3]) < 24: cur[3].append((f.group(2), f.group(3)))
+    if f and cur is not None and len(cur[3]) < 64: cur[3].append((f.group(2), f.group(3)))
 cnt = collections.Counter(s[0] for s in samples if s[3])
 lane = min(cnt) if cnt else 0
 is_node = any('node' == d.rsplit('/', 1)[-1] for s in samples[:20000] if s[0] == lane for _, d in s[3][:1])
 print(f'samples total={len(samples)} lane_pid={lane} lane_samples={cnt.get(lane,0)} (1 sample = 0.5 ms) node={is_node} other_pids={dict(cnt.most_common(4))}')
+own, incl, via = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter)
 tab, syms, thr = collections.defaultdict(collections.Counter), collections.defaultdict(collections.Counter), collections.Counter()
 for pid, tid, t, chain in samples:
     if pid != lane or not chain: continue
@@ -79,6 +80,13 @@ for pid, tid, t, chain in samples:
     elif d.startswith('[kernel') or d.startswith('(kernel') or 'vmlinux' in d: k = kernel(chain)
     else: k = node_user(s, d) if is_node else comp_user(s, d)
     tab[ph][k] += 1
+    if not is_node and tid == pid:
+        # needs a frame-pointer build: the nearest emitted function above the leaf owns the sample; every distinct emitted function on the chain includes it
+        em = [x for x, _ in chain if x.startswith('sc_')]
+        own[ph][(em[0] if em else '(no emitted frame)')[:90], k] += 1
+        for x in set(em): incl[ph][x[:90]] += 1
+        if re.search(r'scr_str_alloc|strcmp|_int_malloc|scr_cyc_alloc|scr_dyn_obj_get$|scr_dyn_obj_get_big|scr_dyn_obj_key_get|scr_cm_probe|scr_str_intern_forget|scr_dyn_release$', s):
+            via[ph][(s[:40], ' < '.join(x[:60] for x, _ in chain[1:4]))] += 1
     syms[ph][(d.rsplit('/', 1)[-1][:22], s[:90])] += 1
 names = ['startup', 'send_1to1', 'recv_1to1', 'send_group', 'recv_group', 'other']
 keys = collections.Counter()
@@ -96,3 +104,14 @@ for p in ['send_group', 'send_1to1']:
     print(f'-- top leaves {p} (ms | dso | symbol)')
     for (d, s), c in syms[p].most_common(70):
         print(f'   {c/2:.0f} | {d} | {s}')
+for p in ['send_group', 'send_1to1']:
+    by = collections.Counter(); 
+    for (f, k), c in own[p].items(): by[f] += c
+    print(f'-- {p}: owner = nearest emitted function (ms | function | its three largest buckets)')
+    for f, c in by.most_common(60):
+        top = sorted(((v, k) for (g, k), v in own[p].items() if g == f), reverse=True)[:3]
+        print(f'   {c/2:.0f} | {f} | ' + ', '.join(f'{k} {v/2:.0f}' for v, k in top))
+    print(f'-- {p}: inclusive by emitted function (ms | function)')
+    for f, c in incl[p].most_common(60): print(f'   {c/2:.0f} | {f}')
+    print(f'-- {p}: callers of the hot leaves (ms | leaf | chain)')
+    for (l, ch), c in via[p].most_common(70): print(f'   {c/2:.0f} | {l} | {ch}')
