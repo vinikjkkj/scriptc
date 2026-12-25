@@ -20,7 +20,7 @@ import { protoDataCallee } from "./lower-protodata.js";
 import { lowerAbortMethodCall } from "./lower-abort.js";
 import { lowerEventMethodCall } from "./lower-event.js";
 import { lowerFetchMethodCall } from "./lower-fetch.js";
-import { RUNTIME_ERROR_CLASSES, strandTrap, ABORTSIGNAL_T, EVENT_T, BIGINT, BOOL, BYTES_U8, CAUGHT, DYN, F64, canAdaptDynFuncTo, IrExpr, IrFunction, IrLibFn, IrLocal, IrParam, IrStmt, IrType, JSVAL, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxClassIntoDyn, canBoxFuncIntoDyn, canConvertToDyn, canDynCheckTo, dynCopyIsObservable, dynCopyHasLiveView, canMarshalTypedFuncIntoIsland, funcOf, isUnitType, RUNTIME_EMITTER_CLASS, shapeHasAccessorSlots, typeEquals } from "../../ir/nodes.js";
+import { RUNTIME_ERROR_CLASSES, strandTrap, ABORTSIGNAL_T, EVENT_T, BIGINT, BOOL, BYTES_U8, CAUGHT, DYN, F64, canAdaptDynFuncTo, IrExpr, IrFunction, IrLibFn, IrLocal, IrParam, IrStmt, IrType, JSVAL, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxClassIntoDyn, canBoxFuncIntoDyn, canConvertToDyn, canDynCheckTo, dynCopyIsObservable, dynCopyHasLiveView, canMarshalTypedFuncIntoIsland, funcOf, iterableSourceArms, isUnitType, RUNTIME_EMITTER_CLASS, shapeHasAccessorSlots, typeEquals } from "../../ir/nodes.js";
 import type { IrFfiImport } from "../../ir/nodes.js";
 import { isCjsJsFile, isJsSourceFile, isModuleExportsAccess, locOf } from "../program.js";
 import { siblingDtsMethodReturnKind } from "../npm.js";
@@ -10094,6 +10094,20 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
         const owner = ts.isObjectLiteralExpression(lit) ? lit : (lit.parent as ts.ObjectLiteralExpression);
         if (L.dynThisLiterals.has(owner)) ret = DYN;
       }
+    }
+    // A GENERATOR function expression takes its channels from the slot it is written into: the checker infers TYield from the yielded literals
+    // alone, and a generator object cannot be re-typed once made. The slot may return the generator itself or `AsyncIterable<T> | Iterable<T>`.
+    if (node.asteriskToken !== undefined && node.type === undefined && ts.isFunctionExpression(node)) {
+      const ctxType = L.checker.getContextualType(node);
+      const ctxSigs = ctxType ? L.checker.getCallSignatures(L.checker.getNonNullableType(ctxType)) : [];
+      const ctxDecl = ctxSigs.length === 1 ? L.checker.signatureDeclaration(ctxSigs[0]!) : undefined;
+      let slot = ctxDecl && !ctxDecl.getSourceFile().isDeclarationFile ? L.mapTypeOf(L.checker.getReturnTypeOfSignature(ctxSigs[0]!)) : null;
+      if (slot?.kind === "union") {
+        const arms = L.unions.get(slot.unionId)?.arms ?? [];
+        const source = iterableSourceArms(arms);
+        slot = source === null ? null : arms[isAsyncLike ? source.agen : source.gen]!;
+      }
+      if (slot !== null && slot !== undefined && slot.kind === ret.kind) ret = slot;
     }
     const innerRet = isAsyncLike && ret.kind === "promise" ? ret.inner : ret;
     // Union-inferred returns adopt too (a mixed-return body inferring a
