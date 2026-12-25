@@ -10024,15 +10024,6 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
    * value rule (requireExactArityValue decides who may become a value). */
   export function lambdaSignature(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration | ts.GetAccessorDeclaration | ts.SetAccessorDeclaration,): { shapes: ParamShape[]; funcType: IrType & { kind: "func" }; argumentsBound?: true } {
     if (!node.body) L.unsupported("SC1090", node, "function overload signatures");
-    // A CLASS method is the one lambda-like home an async generator has besides a declaration: its calls enter
-    // through the gen-spawn wrapper (and its vtable entry through the `%vt` thunk), the same as the declaration's.
-    if (
-      node.asteriskToken &&
-      node.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) &&
-      !(ts.isMethodDeclaration(node) && (ts.isClassDeclaration(node.parent) || ts.isClassExpression(node.parent)))
-    ) {
-      L.unsupported("SC1071", node, "async generators (async function*)");
-    }
     if (node.typeParameters && !L.erasedGenericMethods.has(node)) {
       // Generic function-like forms monomorphize only where a static home
       // exists: top-level generic function declarations, generic methods
@@ -10895,12 +10886,12 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     const isAsync =
       !ts.isAccessor(node) &&
       node.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true;
-    if (isAsync && funcType.ret.kind !== "promise") L.badType(node, L.typeOf(node));
+    if (isAsync && node.asteriskToken === undefined && funcType.ret.kind !== "promise") L.badType(node, L.typeOf(node));
     // Generator lambdas (function* expressions and object-literal
     // *methods): the VALUE's type returns the generator; the lifted body
     // returns the TReturn channel (a `return v` is the done-value).
     const isGenerator = node.asteriskToken !== undefined;
-    if (isGenerator && funcType.ret.kind !== "generator") L.badType(node, L.typeOf(node));
+    if (isGenerator && funcType.ret.kind !== (isAsync ? "asyncGenerator" : "generator")) L.badType(node, L.typeOf(node));
     const bodyReturn = isGenerator
       ? L.genBodyReturnType(funcType.ret)
       : L.bodyReturnType(isAsync, funcType.ret);
@@ -10910,7 +10901,7 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     // An arrow binds neither `this` nor `arguments` (JS scoping): the
     // ARGUMENTS_BINDING walk resolves outward through this frame.
     fnCtx.isArrow = ts.isArrowFunction(node);
-    if (isGenerator && funcType.ret.kind === "generator") {
+    if (isGenerator && (funcType.ret.kind === "generator" || funcType.ret.kind === "asyncGenerator")) {
       fnCtx.generator = { yieldT: funcType.ret.yieldT, nextT: funcType.ret.nextT };
     }
     L.fnStack.push(fnCtx);
@@ -11044,7 +11035,12 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
         loc,
       };
       if (isAsync) lifted.async = true;
-      if (fnCtx.generator) lifted.generator = fnCtx.generator;
+      if (fnCtx.generator) {
+        // The async spawn wrapper names its settle thunk, which is typed by the result record.
+        lifted.generator = funcType.ret.kind === "asyncGenerator"
+          ? { ...fnCtx.generator, resultShapeId: genResultRecordOrThrow(L, funcType.ret).shapeId }
+          : fnCtx.generator;
+      }
       L.liftedFns.push(lifted);
       return { kind: "closure", fnName, captures: ctx.captureSources, type: funcType, loc };
     } finally {
