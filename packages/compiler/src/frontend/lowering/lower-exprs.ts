@@ -22698,12 +22698,10 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
 /** `typeof v === "lit"` / `typeof v !== "lit"` where v is UNION-typed: the
    * arms whose static typeof answer equals the literal form a tag set, and
    * the test is a runtime tag test — one `unionIsTag` for a single matching
-   * arm (the operand embeds once, so even effectful operands compose), a
-   * short-circuit chain for several (pure reads only — the operand rides
-   * every test, exactly the `== null` composition rule). When every arm
-   * answers the same way the comparison is statically decided and folds to
-   * a bool literal — dropping only a side-effect-free read, the same
-   * trust-the-checker bet as lowerUnitComparison. tsc's control-flow
+   * arm, a short-circuit chain for several (the operand rides every test, so
+   * one that is not a plain read is bound to a temporary first). When every
+   * arm answers the same way the comparison is statically decided and folds
+   * to a bool literal, after the operand if it does anything. tsc's control-flow
    * narrowing then types the branches, and reads bridge through
    * maybeNarrow's unionNarrow as usual. Null when neither side is a typeof
    * over a union-typed operand or the literal side isn't a literal (the
@@ -22725,32 +22723,22 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
       if (!def || !answers || !answers.every((s): s is string => s !== null)) continue;
       const tags = answers.flatMap((s, i) => (s === b.text ? [i] : []));
       if (tags.length === 0 || tags.length === def.arms.length) {
-        if (!pureReemittable(value)) {
-          L.unsupported(
-            "SC1090",
-            expr,
-            "statically-decided 'typeof' tests over effectful operands (bind the value to a const first)",
-          );
-        }
-        return { kind: "boolLit", value: (tags.length !== 0) !== negated, type: BOOL, loc };
+        const answer: IrExpr = { kind: "boolLit", value: (tags.length !== 0) !== negated, type: BOOL, loc };
+        // The answer is decided; an operand that does something is still evaluated.
+        return pureReemittable(value) ? answer : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: value, loc }], result: answer, type: BOOL, loc };
       }
+      // Several tags read the operand several times: one that is not a plain read is evaluated once into a temporary first.
+      const once = tags.length === 1 || pureReemittable(value) ? null : L.declareHiddenLocal("%typeofv", value.type);
+      const operand: IrExpr = once === null ? value : { kind: "varRef", localId: once.id, type: value.type, loc };
       const isTag = (tag: number): IrExpr => ({
-        kind: "unionIsTag", unionId, tag, negated, value, type: BOOL, loc,
+        kind: "unionIsTag", unionId, tag, negated, value: operand, type: BOOL, loc,
       });
-      if (tags.length === 1) return isTag(tags[0]!);
-      if (!pureReemittable(value)) {
-        L.unsupported(
-          "SC1090",
-          expr,
-          "'typeof' tests matching several union arms over operands that aren't plain reads (bind the value to a const first)",
-        );
-      }
       // Tag-in-set as a short-circuit chain (De Morgan for `!==`).
       let acc = isTag(tags[0]!);
       for (const t of tags.slice(1)) {
         acc = { kind: "logical", op: negated ? "&&" : "||", left: acc, right: isTag(t), type: BOOL, loc };
       }
-      return acc;
+      return once === null ? acc : { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: once.id, init: value, loc }], result: acc, type: BOOL, loc };
     }
     return null;
   }
