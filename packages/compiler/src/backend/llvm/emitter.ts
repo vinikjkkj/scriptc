@@ -924,6 +924,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   // sentinels for an absent body/signal are supplied by the arity fixup
   // below, because this table carries names, not argument lists.
   "fetch.headersNorm": "scr_fetch_headers_normalize",
+  "fetch.initRedirect": "scr_fetch_init_with_redirect",
   "fetch.headersFromDyn": "scr_fetch_headers_from_dyn",
   "resp.ok": "scr_response_ok",
   "resp.status": "scr_response_status",

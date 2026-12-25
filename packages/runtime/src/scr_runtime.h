@@ -12811,6 +12811,7 @@ ScrFetchInit *scr_fetch_init_new(ScrStr *method /*borrowed, nullable*/,
                                  ScrBytes *body /*borrowed, nullable*/, bool body_text,
                                  void *signal /*borrowed, nullable*/); /* +1 */
 ScrFetchInit *scr_fetch_init_retain(ScrFetchInit *i);
+ScrFetchInit *scr_fetch_init_with_redirect(ScrFetchInit *i /*borrowed*/, ScrStr *mode /*borrowed*/);
 void scr_fetch_init_release(ScrFetchInit *i);
 void *scr_fetch_init_retain_v(void *p);
 void scr_fetch_init_release_v(void *p);

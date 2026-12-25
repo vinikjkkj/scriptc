@@ -607,6 +607,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
     argTypes: [REQUESTINIT_T, null, F64, F64],
     result: REQUESTINIT_T,
   },
+  "fetch.initRedirect": { argTypes: [REQUESTINIT_T, STRING], result: REQUESTINIT_T },
   "fetch.headersNorm": { argTypes: [arrayOf(STRING)], result: arrayOf(STRING) },
   "fetch.headersFromDyn": { argTypes: [DYN], result: arrayOf(STRING) },
   "resp.ok": { argTypes: [RESPONSE_T], result: BOOL },

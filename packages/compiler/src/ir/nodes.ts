@@ -7494,6 +7494,8 @@ export type IrLibFn =
    * are all errors in the oracle and a truthiness test would dial DIRECT
    * on every one of them. */
   | "fetch.initDispatch"
+  // `init.redirect` written onto a RequestInit value (the same handle, +1).
+  | "fetch.initRedirect"
   /** Response reads. `status` is a double because every numeric IR value
    * is; `headers` answers the Headers VIEW with the response's own
    * identity, so two reads compare equal the way Node's getter does. */
