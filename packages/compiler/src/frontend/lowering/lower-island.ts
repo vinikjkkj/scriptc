@@ -8,7 +8,7 @@ import { STATS_T, BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, MAX_ISLAND_CALL
 import { ISLAND_SURFACE, IslandFnEntry, STATIC_MATH_CONSTS, STATIC_MATH_FNS, boundaryIntoIslandMsg } from "./surfaces.js";
 import { requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/diagnostic.js";
 import { contextImportFiles, contextImportPattern, orderedImportsOf } from "../program.js";
-import { canonicalBuiltinModule, isModuleExportsAccess, cjsExportAssignmentOf, cjsExportDiscardReason, cjsExportTargetLiteral, cjsHiddenAccessorExport, cjsInsertionOrderOf, dynamicImportSpecOf, isCjsJsFile, locOf, npmPackageNameOf, npmStaticDepSf7, provenanceTwinDepSf7, requireSpecOf, resolveImport } from "../program.js";
+import { boundedImportSpecs, canonicalBuiltinModule, isModuleExportsAccess, cjsExportAssignmentOf, cjsExportDiscardReason, cjsExportTargetLiteral, cjsHiddenAccessorExport, cjsInsertionOrderOf, dynamicImportSpecOf, isCjsJsFile, locOf, npmPackageNameOf, npmStaticDepSf7, provenanceTwinDepSf7, requireSpecOf, resolveImport } from "../program.js";
 import { runtimePackageOfTypesPackage } from "../shared.js";
 import { isRelativeSpecifier } from "../shared.js";
 import { dynamicImportModuleTargetOf, dynamicImportProgramTargetOf, staticDynImportBindingShape } from "./lower-modules.js";
@@ -637,14 +637,14 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
    * graph is a BUILD-time artifact — a runtime-computed name has nothing
    * to embed, and the fence says so. Static builds report the per-site
    * SC2012. Null for anything that isn't `import(...)`. */
-  export function lowerDynamicImportCall(L: Lowerer, call: ts.CallExpression): IrExpr | null {
+  export function lowerDynamicImportCall(L: Lowerer, call: ts.CallExpression, known?: string): IrExpr | null {
     if (call.expression.kind !== ts.SyntaxKind.ImportKeyword) return null;
     const loc = locOf(call);
     const arg = call.arguments[0];
     // Literals and const-propagated string-LITERAL types both name the
     // module (dynamicImportSpecOf — the named-constant idiom); genuinely
     // computed specifiers keep the fence.
-    const spec = arg === undefined ? null : dynamicImportSpecOf(L.checker, arg);
+    const spec = known ?? (arg === undefined ? null : dynamicImportSpecOf(L.checker, arg));
     // A JSON file (the specifier ends in .json and names a file next to the importer): `with { type: "json" }` resolves `{ default: <parsed> }`, no
     // attribute rejects with ERR_IMPORT_ATTRIBUTE_MISSING, as Node does.
     // The json attribute on a module that is not JSON: Node rejects ERR_IMPORT_ATTRIBUTE_TYPE_INCOMPATIBLE.
@@ -938,6 +938,10 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
         });
         throw new PoisonError();
       }
+    }
+    if (!L.dynamic && arg !== undefined && spec === null && call.arguments.length === 1) {
+      const picked = lowerBoundedImport(L, call, arg);
+      if (picked !== null) return picked;
     }
     if (!L.dynamic && arg !== undefined && spec === null && call.arguments.length >= 1 && call.arguments.length <= 2) {
       const computed = lowerComputedImport(L, call, arg, importAttributeOf(L, call));
@@ -2061,6 +2065,25 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
    * program module that has a namespace builder, calling that module's ordered builder on a hit. A miss rejects with Node's own errors:
    * ERR_MODULE_NOT_FOUND ("Cannot find module '<abs>' imported from <importer>", or "Cannot find package '<spec>'" for a bare specifier),
    * ERR_UNSUPPORTED_DIR_IMPORT for a directory; a file that exists but is not part of the compiled graph rejects with a named Error. */
+  /** `import(x)` where every value `x` can hold names better-sqlite3 or node:sqlite (zapo store-sqlite's `canLoadModule(specifier)`):
+   * one import per name, picked by the value. */
+  function lowerBoundedImport(L: Lowerer, call: ts.CallExpression, arg: ts.Expression): IrExpr | null {
+    const specs = boundedImportSpecs(L.checker, arg);
+    if (specs === null || !specs.every((s) => s === "better-sqlite3" || canonicalBuiltinModule(s) === "sqlite")) return null;
+    const value = L.lowerExpr(arg);
+    if (value.type.kind !== "string") return null;
+    const loc = locOf(call);
+    let result: IrExpr | null = null;
+    for (const spec of specs) {
+      const one = lowerDynamicImportCall(L, call, spec);
+      if (one === null || (result !== null && !typeEquals(one.type, result.type))) return null;
+      result = result === null
+        ? one
+        : { kind: "ternary", cond: { kind: "strEq", negated: false, left: value, right: { kind: "strLit", value: spec, type: STRING, loc }, type: BOOL, loc }, then: one, else_: result, type: one.type, loc };
+    }
+    return result;
+  }
+
   function lowerComputedImport(L: Lowerer, call: ts.CallExpression, arg: ts.Expression, attr: "json" | null): IrExpr | null {
     const loc = locOf(call);
     const pattern = contextImportPattern(arg);
