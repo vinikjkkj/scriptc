@@ -12006,6 +12006,38 @@ export function moduleUsesAsym(mod: IrModule): boolean {
   return found;
 }
 
+/** Whether the program can ever hold an ML-KEM key, which decides between the
+ * ML-KEM arithmetic and its stub beside scr_asym.c. A key is born from DER or
+ * PEM (the bytes decide the type, at run time), or from generateKeyPair with a
+ * type that is ml-kem or not known at compile time. */
+export function moduleUsesMlkem(mod: IrModule): boolean {
+  let found = false;
+  const visit = (v: unknown): void => {
+    if (found || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) visit(item);
+      return;
+    }
+    const node = v as { kind?: unknown; fn?: unknown; args?: { kind?: unknown; value?: unknown }[] };
+    if (node.kind === "libCall") {
+      const curve = node.args?.[0];
+      if (
+        node.fn === "key.fromPkcs8" ||
+        node.fn === "key.fromSpki" ||
+        node.fn === "key.curveNamed" ||
+        // 0 and 1 are x25519 and ed25519 (SCR_CURVE_* in scr_runtime.h).
+        ((node.fn === "key.gen" || node.fn === "key.genAsync") && !(curve?.kind === "numLit" && (curve.value === 0 || curve.value === 1)))
+      ) {
+        found = true;
+        return;
+      }
+    }
+    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
+  };
+  visit(mod);
+  return found;
+}
+
 /** True when the module reaches the one crypto.publicEncrypt shape this
  * runtime lowers (RSA public key, OAEP padding, SHA-1 hash) — the link
  * switch that pulls scr_rsa_pubenc.c and the vendored mbedTLS RSA/PK/entropy
