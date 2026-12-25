@@ -77,7 +77,7 @@ import type {
   IrUnionDef,
   SrcLoc,
 } from "../../ir/nodes.js";
-import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare, propsTableRoot, errorChainHasInferredFields, errorOwnFlagFor, moduleFuncLaneShapes, moduleUsesEngineFn, moduleUsesTextMb, moduleUsesDc, moduleUsesTls, ABSENT_KEY_TRAP_CODE, OWNMASK_COMPLETED, OWNMASK_VALID, UNION_ARM_JS_OBJECT_KINDS, irFunctionJsName, settleOrValuePromiseTag, canBoxClassIntoDyn, CLASS_PROPS_FIELD, canMarshalFuncIntoIsland, CAUGHT, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, islandCallbackRet, islandPromisePayloadTag, isRefCounted, nullProtoRule, OWNMASK_SRC_NULL_PROTO, ownMaskKeyBit, presenceMaskStores, isUnitType, MAY_THROW_LIB_FNS, moduleEmbedsBuiltin, moduleEmbedsNetIsland, moduleUsesAbortSignal, moduleUsesChildStream, moduleUsesDgram, moduleUsesFetch, moduleUsesFetchStatic, moduleUsesFetchDispatch, moduleUsesFsWatch, moduleUsesHttp2, moduleUsesHttpServer, moduleUsesNet, moduleUsesProcessEvents, moduleUsesRegex, moduleUsesSymbol, moduleUsesFnText, moduleUsesStream, moduleUsesWsGlobal, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, typeEquals, typeKey, VOID, moduleCreatesPromises, moduleUsesUncaughtListener, moduleUsesDateDyn, moduleUsesDynView, throwPayloadToDyn, moduleUsesInstanceRecordLane, moduleInstanceLaneNeedsKg, moduleUsesDynClass, moduleUsesEmitter, moduleBoxesEmitters, canBoxFuncIntoDyn, isDynPackFunc, moduleUsesBigInt, moduleUsesRegexExecDyn, moduleUsesBytesOwn, moduleUsesAsym, moduleUsesDynAsync, moduleBoxesProcStream, moduleUsesNodeTest, irFunctionNameRowCode, fnNameTableRows } from "../../ir/nodes.js";
+import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare, moduleUsesFetchBody, WEBSTREAM_T, propsTableRoot, errorChainHasInferredFields, errorOwnFlagFor, moduleFuncLaneShapes, moduleUsesEngineFn, moduleUsesTextMb, moduleUsesDc, moduleUsesTls, ABSENT_KEY_TRAP_CODE, OWNMASK_COMPLETED, OWNMASK_VALID, UNION_ARM_JS_OBJECT_KINDS, irFunctionJsName, settleOrValuePromiseTag, canBoxClassIntoDyn, CLASS_PROPS_FIELD, canMarshalFuncIntoIsland, CAUGHT, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, islandCallbackRet, islandPromisePayloadTag, isRefCounted, nullProtoRule, OWNMASK_SRC_NULL_PROTO, ownMaskKeyBit, presenceMaskStores, isUnitType, MAY_THROW_LIB_FNS, moduleEmbedsBuiltin, moduleEmbedsNetIsland, moduleUsesAbortSignal, moduleUsesChildStream, moduleUsesDgram, moduleUsesFetch, moduleUsesFetchStatic, moduleUsesFetchDispatch, moduleUsesFsWatch, moduleUsesHttp2, moduleUsesHttpServer, moduleUsesNet, moduleUsesProcessEvents, moduleUsesRegex, moduleUsesSymbol, moduleUsesFnText, moduleUsesStream, moduleUsesWsGlobal, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, typeEquals, typeKey, VOID, moduleCreatesPromises, moduleUsesUncaughtListener, moduleUsesDateDyn, moduleUsesDynView, throwPayloadToDyn, moduleUsesInstanceRecordLane, moduleInstanceLaneNeedsKg, moduleUsesDynClass, moduleUsesEmitter, moduleBoxesEmitters, canBoxFuncIntoDyn, isDynPackFunc, moduleUsesBigInt, moduleUsesRegexExecDyn, moduleUsesBytesOwn, moduleUsesAsym, moduleUsesDynAsync, moduleBoxesProcStream, moduleUsesNodeTest, irFunctionNameRowCode, fnNameTableRows } from "../../ir/nodes.js";
 import { setDynOrderPlan, setDynInspExt } from "../dyn-members.js";
 import { rewriteArmDescriptors } from "./armvt.js";
 import { rewriteStringUnions } from "./strunion.js";
@@ -939,6 +939,13 @@ const LIB_FN_SYMS: Record<string, string> = {
   "resp.json": "scr_response_json",
   "resp.arrayBuffer": "scr_response_array_buffer",
   "resp.bytes": "scr_response_bytes",
+  "webstream.locked": "scr_web_stream_locked",
+  "webstream.cancel": "scr_web_stream_cancel",
+  "webstream.getReader": "scr_web_stream_get_reader",
+  "webreader.read": "scr_web_reader_read",
+  "webreader.releaseLock": "scr_web_reader_release_lock",
+  "webreader.cancel": "scr_web_reader_cancel",
+  "webreader.closed": "scr_web_reader_closed",
   "headers.has": "scr_fetch_headers_has",
   "url.new": "scr_url_new",
   "url.newRel": "scr_url_new_rel",
@@ -2640,7 +2647,9 @@ class LlEmitter {
     const usesFetchAbort = moduleUsesFetchStatic(this.mod) && moduleUsesAbortSignal(this.mod);
     if (usesFetchAbort) this.declare(`declare void @scr_fetch_abort_install()`);
     const usesFetchDispatch = moduleUsesFetchDispatch(this.mod);
+    const usesFetchBody = moduleUsesFetchBody(this.mod);
     if (usesFetchDispatch) this.declare(`declare void @scr_fetch_dispatch_install()`);
+    if (usesFetchBody) this.declare(`declare void @scr_fetch_body_install()`);
     if (usesNet) {
       this.declare(`declare void @scr_net_install()`);
       this.declare(`declare void @scr_net_dyn_install()`);
@@ -3242,6 +3251,7 @@ class LlEmitter {
       ...(usesFetchAbort ? [`  call void @scr_fetch_abort_install()`] : []),
       // The C twin's row: the static fetch's DISPATCHER seam.
       ...(usesFetchDispatch ? [`  call void @scr_fetch_dispatch_install()`] : []),
+      ...(usesFetchBody ? [`  call void @scr_fetch_body_install()`] : []),
       ...(usesHttp2 ? [`  call void @scr_http2_dyn_install()`] : []),
       ...(usesDgram ? [`  call void @scr_dgram_install()`] : []),
       ...(usesDgram && moduleUsesDynAsync(this.mod)
@@ -18625,6 +18635,19 @@ class LlEmitter {
           `i32 ${urlTag}, ptr ${args[1]!.name}, i32 ${initTag})`,
       );
       return this.own({ name: out, type: e.type });
+    }
+    if (e.fn === "resp.body") {
+      // `ReadableStream | null`, headers.get's row over a handle.
+      if (e.type.kind !== "union") throw new Error("llvm emitter bug: resp.body result is not a union");
+      const def = this.unionsById.get(e.type.unionId);
+      const streamTag = def ? def.arms.findIndex((a) => a.kind === "webStream") : -1;
+      const nullTag = def ? def.arms.findIndex((a) => a.kind === "nullT") : -1;
+      if (streamTag < 0 || nullTag < 0) throw new Error("llvm emitter bug: resp.body union lacks its arms");
+      const args = e.args.map((a) => this.emitExpr(a));
+      this.declare(`declare ptr @scr_response_body(ptr)`);
+      const raw = B.tmp();
+      B.line(`${raw} = call ptr @scr_response_body(ptr ${args[0]!.name})`);
+      return this.wrapNullable(raw, raw, WEBSTREAM_T, streamTag, e.type, nullTag);
     }
     if (e.fn === "headers.get") {
       // `string | null`, sp.get's row exactly.

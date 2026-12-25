@@ -968,7 +968,10 @@ export interface ClassMeta {
       // values — so the edge is traced, unconditionally. A Headers view
       // owns only strings and answers null below (the default).
       case "response":
+      case "webStream":
         return "scr_response_trace_v";
+      case "webReader":
+        return "scr_web_reader_trace_v";
       // A RequestInit holds the AbortSignal the program handed it, and a
       // signal's listener closure can capture the init back — so the edge
       // is traced, unconditionally, exactly as the abortSignal row above
