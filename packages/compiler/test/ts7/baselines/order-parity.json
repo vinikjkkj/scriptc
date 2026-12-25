@@ -30700,6 +30700,66 @@
     "<repo>/tests/corpus/26621-destructure-a-conditional-with-an-empty-arm.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26650-fetch-body-is-null-exactly-where-node-gives-null.ts": {
+   "order": [
+    "<repo>/tests/corpus/26650-fetch-body-is-null-exactly-where-node-gives-null.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26651-fetch-body-reader-delivers-as-the-network-does.ts": {
+   "order": [
+    "<repo>/tests/corpus/26651-fetch-body-reader-delivers-as-the-network-does.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26652-fetch-body-size-cap-cancels-the-transfer.ts": {
+   "order": [
+    "<repo>/tests/corpus/26652-fetch-body-size-cap-cancels-the-transfer.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26653-fetch-body-abort-errors-the-stream.ts": {
+   "order": [
+    "<repo>/tests/corpus/26653-fetch-body-abort-errors-the-stream.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26654-fetch-body-locked-and-used-errors.ts": {
+   "order": [
+    "<repo>/tests/corpus/26654-fetch-body-locked-and-used-errors.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26655-fetch-body-cancel-stops-the-server.ts": {
+   "order": [
+    "<repo>/tests/corpus/26655-fetch-body-cancel-stops-the-server.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26656-fetch-body-slow-reader-holds-back-the-server.ts": {
+   "order": [
+    "<repo>/tests/corpus/26656-fetch-body-slow-reader-holds-back-the-server.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26657-fetch-body-lost-connection-terminates.ts": {
+   "order": [
+    "<repo>/tests/corpus/26657-fetch-body-lost-connection-terminates.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26658-fetch-body-read-settles-on-nodes-turns.ts": {
+   "order": [
+    "<repo>/tests/corpus/26658-fetch-body-read-settles-on-nodes-turns.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26659-fetch-body-reader-as-a-stored-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/26659-fetch-body-reader-as-a-stored-value.ts"
+   ],
+   "diags": []
   }
  }
 }
