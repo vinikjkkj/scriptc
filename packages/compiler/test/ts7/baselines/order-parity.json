@@ -30593,6 +30593,12 @@
     "<repo>/tests/corpus/26604-enum-object-alias-and-destructure.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26605-union-arm-literal-with-spreads.ts": {
+   "order": [
+    "<repo>/tests/corpus/26605-union-arm-literal-with-spreads.ts"
+   ],
+   "diags": []
   }
  }
 }
