@@ -2,6 +2,7 @@
  * program-collection pass (signatures, classes, globals — reachability
  * seeds), npm/JSON import collection, per-file %init functions, %main, and
  * the module artifacts (globals, embedded npm tables) the IR module carries. */
+import { enumAliasSymbolOf, enumDestructureDecl } from "./lower-enums.js";
 import { isStringCallAliasDecl } from "./lower-builtins.js";
 import * as ts from "../ts7/adapter.js";
 import { poisonedRecordShapeDiag } from "../../diagnostics/diagnostic.js";
@@ -2594,6 +2595,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
         // global storage (the statement lowering skips it by the same
         // test).
         if (L.builtinConstantsDestructureDecl(decl.name, decl.initializer)) continue;
+        if (enumAliasSymbolOf(L, decl.name, decl.initializer) !== null || enumDestructureDecl(L, decl.name, decl.initializer)) continue;
         // A served STATIC-tier `const ... = await import("./m.ts")` at
         // file scope: alias plumbing too — the bindings name the
         // exporter's own symbols, so no global storage (the statement

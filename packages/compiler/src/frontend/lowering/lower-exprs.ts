@@ -37,7 +37,7 @@ import { arrayAtOf, BYTES_CTORS, lowerBufferFlavorTest, condPresenceSlot, IndexM
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import { unsupportedModuleFeatureOf } from "../shared.js";
 import { FN_CTOR_EXPORT_GLOBALS, declModuleWithoutTwin, declTwinBindingWithoutStorage, declTwinGlobalOf, jsonRequireTypeOverride } from "./lower-modules.js";
-import { fenceEnumObjectValue, lowerEnumAccess } from "./lower-enums.js";
+import { enumConstantBindingOf, fenceEnumObjectValue, lowerEnumAccess } from "./lower-enums.js";
 import { ambientErasedIdent, ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedClassSymbolOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, lowerNsIdentifierValue, nsMemberIdentOf, nsUndefRead, nsWritableTarget } from "./lower-namespaces.js";
 import { expandoMemberRead, expandoWritableTarget, exportEqualsNamedMemberRead } from "./lower-expando.js";
 import { LITERAL_IGNORED_KEYS, lowerSocketInstanceOf, lowerTlsRootCertificates } from "./lower-server.js";
@@ -2134,6 +2134,8 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // (http2.constants / crypto.constants): the literal — the
       // declaration emitted nothing (builtinConstantsDestructureDecl).
       {
+        const enumConst = enumConstantBindingOf(L, expr);
+        if (enumConst) return enumConst;
         const h2c = L.builtinConstantBindingOf(expr);
         if (h2c) return h2c;
       }
