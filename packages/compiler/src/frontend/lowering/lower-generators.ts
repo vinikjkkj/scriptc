@@ -895,6 +895,208 @@ export function lowerForAwaitAsyncGenerator(
  * await of the wrapper's promise). Calibrated against Node by corpus row 25095's tick interleave. */
 const SYNC_DELEGATE_STEP_HOPS = 2;
 
+/** `for await (const x of source)` over `AsyncIterable<T> | Iterable<U>` (IR: the union iterableSourceArms names). GetIterator's choice happens at run
+ * time, on the arm: an async generator is driven as in lowerForAwaitAsyncGenerator; an array or a sync generator goes through what
+ * CreateAsyncFromSyncIterator does, spelled out so that it costs the same microtask turns as Node's:
+ *
+ *   - a step is the sync next() followed by the await of its value and one more turn (the wrapper's own promise); a done step costs the same two;
+ *   - a sync next() that throws surfaces one turn later, and a value that rejects first closes the sync iterator, then surfaces one turn later;
+ *   - leaving early awaits the wrapper's return(): one turn for an array (its iterator has none), two for a generator (its value and the wrapper).
+ *
+ * A step that fails is not followed by return(), and an error from return() never replaces the one already being thrown. */
+export function lowerForAwaitIterableSource(
+  L: Lowerer,
+  stmt: ts.ForOfStatement,
+  source: IrExpr & { type: IrType & { kind: "union" } },
+  arms: { array: number; gen: number; agen: number },
+  labels?: string[],
+): IrStmt {
+  if (!L.ctx.isAsync) {
+    L.unsupported("SC1090", stmt, "top-level 'for await' (await outside async functions)");
+  }
+  if (!ts.isVariableDeclarationList(stmt.initializer)) {
+    L.unsupported(
+      "SC1090",
+      stmt.initializer,
+      "for-await over a pre-declared variable (declare the loop variable in the loop: for await (const x of ...))",
+    );
+  }
+  const list = stmt.initializer;
+  if ((list.flags & ts.NodeFlags.Using) !== 0) {
+    L.unsupported("SC1090", list, "'using' declarations (dispose-at-scope-exit semantics)");
+  }
+  const isConst = (list.flags & ts.NodeFlags.Const) !== 0;
+  const isLet = (list.flags & ts.NodeFlags.Let) !== 0;
+  if (!isConst && !isLet) L.unsupported("SC1030", list, "'var' loop bindings in 'for await' (use const)");
+  const decl = list.declarations[0]!;
+  if (!ts.isIdentifier(decl.name)) L.unsupported("SC1031", decl.name);
+  const loc = locOf(stmt);
+  const unionId = source.type.unionId;
+  const def = L.unions.get(unionId)!;
+  const arrT = def.arms[arms.array] as IrType & { kind: "array" };
+  const genT = def.arms[arms.gen] as IrType & { kind: "generator" };
+  const agenT = def.arms[arms.agen] as IrType & { kind: "asyncGenerator" };
+  const syncRecT = resultRecordOf(L, genT);
+  const asyncRecT = resultRecordOf(L, agenT);
+  const valueTypeOf = (rec: IrType & { kind: "record" }): IrType => L.shapes.get(rec.shapeId)!.fields.find((f) => f.name === "value")!.type;
+  const rawT = valueTypeOf(syncRecT);
+  const valueT = valueTypeOf(asyncRecT);
+  const elemT = agenT.yieldT;
+  const thenables = genT.yieldT.kind === "promise" && elemT.kind !== "promise";
+  L.scopes.push(new Map());
+  try {
+    const src = L.declareHiddenLocal("%fasrc", source.type);
+    const done = L.declareHiddenLocal("%fadone", BOOL);
+    done.mutable = true;
+    const index = L.declareHiddenLocal("%faidx", F64);
+    index.mutable = true;
+    const raw = L.declareHiddenLocal("%faraw", rawT);
+    raw.mutable = true;
+    const val = L.declareHiddenLocal("%faval", valueT);
+    val.mutable = true;
+    const ref = (l: { id: string; type: IrType }): IrExpr => ({ kind: "varRef", localId: l.id, type: l.type, loc });
+    const bool = (value: boolean): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
+    const isArm = (tag: number): IrExpr => ({ kind: "unionIsTag", unionId, tag, negated: false, value: ref(src), type: BOOL, loc });
+    const armRef = (tag: number): IrExpr => ({ kind: "unionNarrow", unionId, tag, value: ref(src), type: def.arms[tag]!, loc });
+    const not = (operand: IrExpr): IrExpr => ({ kind: "unary", op: "!", operand, type: BOOL, loc });
+    const hop = (): IrStmt => ({ kind: "exprStmt", expr: { kind: "libCall", fn: "async.hop", args: [], type: VOID, loc }, loc });
+    const set = (l: { id: string }, value: IrExpr): IrStmt => ({ kind: "assign", localId: l.id, value, loc });
+    const when = (cond: IrExpr, then: IrStmt[], else_: IrStmt[] | null = null): IrStmt => ({ kind: "if", cond, then, else_, loc });
+    const undefinedOf = (t: IrType): IrExpr => {
+      const u = channelUndefined(L, t, loc);
+      if (!u) throw new Error("lowerer bug: an iterator value slot without undefined");
+      return u;
+    };
+    /** `try { body } catch (e) { before; throw e }` */
+    const rethrowAfter = (body: IrStmt[], before: IrStmt[]): IrStmt => {
+      const caught = L.declareHiddenLocal("%faerr", CAUGHT);
+      return {
+        kind: "tryCatch",
+        tryBody: body,
+        catchBody: [...before, { kind: "rethrow", localId: caught.id, loc }],
+        catchLocalId: caught.id,
+        finallyBody: null,
+        loc,
+      };
+    };
+    const resume = (mode: "next" | "return"): IrStmt[] => {
+      const r = L.declareHiddenLocal("%fasync", syncRecT);
+      const read = (field: string, type: IrType): IrExpr => ({ kind: "recordGet", obj: ref(r), shapeId: syncRecT.shapeId, field, type, loc });
+      const call: IrStmt = { kind: "varDecl", localId: r.id, init: { kind: "genResume", mode, gen: armRef(arms.gen), arg: null, type: syncRecT, loc }, loc };
+      if (mode === "return") return [call];
+      return [call, when(not(read("done", BOOL)), [set(raw, read("value", rawT)), set(done, bool(false))])];
+    };
+    const asyncResume = (mode: "next" | "return"): { id: string; stmt: IrStmt } => {
+      const r = L.declareHiddenLocal("%faasync", asyncRecT);
+      const promiseT: IrType = { kind: "promise", inner: asyncRecT };
+      return {
+        id: r.id,
+        stmt: {
+          kind: "varDecl",
+          localId: r.id,
+          init: { kind: "awaitExpr", value: { kind: "agenResume", mode, gen: armRef(arms.agen), arg: null, type: promiseT, loc }, type: asyncRecT, loc },
+          loc,
+        },
+      };
+    };
+
+    const step = asyncResume("next");
+    const stepRead = (field: string, type: IrType): IrExpr => ({
+      kind: "recordGet", obj: { kind: "varRef", localId: step.id, type: asyncRecT, loc }, shapeId: asyncRecT.shapeId, field, type, loc,
+    });
+    const asyncStep: IrStmt[] = [step.stmt, when(not(stepRead("done", BOOL)), [set(val, stepRead("value", valueT)), set(done, bool(false))])];
+
+    const length: IrExpr = { kind: "arrIntrinsic", method: "length", receiver: armRef(arms.array), args: [], type: F64, loc };
+    const element: IrExpr = { kind: "arrayGet", arr: armRef(arms.array), index: ref(index), type: arrT.elem, loc };
+    const arrayStep: IrStmt[] = [
+      when({ kind: "bin", op: "<", left: ref(index), right: length, type: BOOL, loc }, [
+        set(raw, L.coerceInto(stmt.expression, element, rawT)),
+        set(index, { kind: "bin", op: "+", left: ref(index), right: { kind: "numLit", value: 1, type: F64, loc }, type: F64, loc }),
+        set(done, bool(false)),
+      ]),
+    ];
+
+    const rawRead = extractYieldValue(L, genT, rawT, ref(raw), loc);
+    if (!rawRead) L.unsupported("SC1090", stmt.expression, `for-await over a sync iterable of '${L.fmt(genT.yieldT)}' (no per-element extraction exists)`);
+    const settle: IrStmt[] = thenables
+      ? [
+          rethrowAfter(
+            [set(val, L.coerceInto(stmt.expression, { kind: "awaitExpr", value: rawRead, type: elemT, loc }, valueT))],
+            [when(isArm(arms.gen), resume("return")), hop()],
+          ),
+          hop(),
+        ]
+      : [set(val, ref(raw)), hop(), hop()];
+    // done stays true across the step: a step that throws, or a value that rejects, is never followed by return().
+    const syncStep: IrStmt[] = [
+      when(isArm(arms.array), arrayStep, [rethrowAfter(resume("next"), [hop()])]),
+      when(ref(done), [hop(), hop()], [set(done, bool(true)), ...settle, set(done, bool(false))]),
+    ];
+
+    const valueRead = extractYieldValue(L, agenT, valueT, ref(val), loc);
+    if (!valueRead) L.unsupported("SC1090", stmt.expression, `for-await over an iterable of '${L.fmt(elemT)}' (no per-element extraction exists)`);
+    const elem = elementBinding(L, decl.name, elemT, valueRead, loc);
+    const x = L.declareLocal(decl.name, decl.name.text, elem.type, isLet);
+    const head: IrStmt[] = [
+      set(done, bool(true)),
+      when(isArm(arms.agen), asyncStep, syncStep),
+      when(ref(done), [{ kind: "break", loc }]),
+      { kind: "varDecl", localId: x.id, init: elem.init, loc },
+    ];
+    const wrap = !hasEscapingLabeledJump(stmt.statement);
+    if (!wrap) L.unsupported("SC1090", stmt, "a labeled jump out of a 'for await' over 'AsyncIterable<T> | Iterable<T>' (the iterator would not be closed)");
+    const body = L.inCtl("tryFinally", () => L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels));
+    const close = (): IrStmt[] => {
+      const back = asyncResume("return");
+      return [
+        // The hop is the await return() makes of its own argument before the generator's finally blocks run (AsyncGeneratorAwaitReturn).
+        when(isArm(arms.agen), [hop(), back.stmt], [
+          when(isArm(arms.array), [hop()], [rethrowAfter(resume("return"), [hop()]), hop(), hop()]),
+        ]),
+      ];
+    };
+    const swallowed = L.declareHiddenLocal("%faclose", CAUGHT);
+    const thrown = L.declareHiddenLocal("%fathrown", CAUGHT);
+    const loop: IrStmt = { kind: "while", cond: bool(true), body: [...head, ...body], ...(labels && { labels }), loc };
+    return {
+      kind: "block",
+      body: [
+        { kind: "varDecl", localId: src.id, init: source, loc },
+        { kind: "varDecl", localId: done.id, init: bool(false), loc },
+        { kind: "varDecl", localId: index.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
+        { kind: "varDecl", localId: raw.id, init: undefinedOf(rawT), loc },
+        { kind: "varDecl", localId: val.id, init: undefinedOf(valueT), loc },
+        {
+          kind: "tryCatch",
+          tryBody: [
+            {
+              kind: "tryCatch",
+              tryBody: [loop],
+              catchBody: [
+                when(not(ref(done)), [
+                  set(done, bool(true)),
+                  { kind: "tryCatch", tryBody: close(), catchBody: [], catchLocalId: swallowed.id, finallyBody: null, loc },
+                ]),
+                { kind: "rethrow", localId: thrown.id, loc },
+              ],
+              catchLocalId: thrown.id,
+              finallyBody: null,
+              loc,
+            },
+          ],
+          catchBody: null,
+          catchLocalId: null,
+          finallyBody: [when(not(ref(done)), close())],
+          loc,
+        },
+      ],
+      loc,
+    };
+  } finally {
+    L.scopes.pop();
+  }
+}
+
 /** Statement-position `yield* e;` — the forwarding loop:
  *
  *   { const %dele = <e>; let %dr = %dele.next();
