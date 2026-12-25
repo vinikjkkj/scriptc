@@ -293,6 +293,24 @@ function strEqExpr(negated: boolean, left: IrExpr, right: IrExpr, loc: SrcLoc): 
   return { kind: "strEq", negated, left, right, type: BOOL, loc };
 }
 
+/** `Date.now` read as a value (`options.now ?? Date.now`): the one zero-capture closure over the clock read the call form lowers to, so every
+ * read is the same function. */
+function dateNowFnValue(L: Lowerer, loc: SrcLoc): IrExpr {
+  const name = "%date.now.value";
+  if (!L.liftedFns.some((f) => f.name === name)) {
+    L.liftedFns.push({
+      name,
+      jsName: "now",
+      params: [],
+      returnType: F64,
+      locals: [],
+      body: [{ kind: "return", value: { kind: "libCall", fn: "date.now", args: [], type: F64, loc }, loc }],
+      loc,
+    });
+  }
+  return { kind: "closure", fnName: name, captures: [], type: funcOf([], F64), loc };
+}
+
 /** The `() => bytes` value behind a bare `diffieHellman` reference: a
  * memoized lifted closure `(opts) => key.dh(opts.privateKey, opts.publicKey)`
  * over the interned `{ privateKey: keyobj; publicKey: keyobj }` options
@@ -4232,6 +4250,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
           return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: recv, loc }], result: answer, type: answer.type, loc };
         }
       }
+      if (expr.name.text === "now" && !expr.questionDotToken && L.isStdlibGlobal(expr.expression, "Date")) return dateNowFnValue(L, loc);
       // The lib fence's PROPERTY chokepoint: a stdlib-declared member that
       // no lowering above claimed ([1,2].entries, Math.SQRT2, Promise.all,
       // re.exec as a value, ...) reports SC2020 here.
