@@ -30568,6 +30568,12 @@
     "<repo>/tests/corpus/26603-crypto-mlkem-nist-vectors.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26604-enum-object-alias-and-destructure.ts": {
+   "order": [
+    "<repo>/tests/corpus/26604-enum-object-alias-and-destructure.ts"
+   ],
+   "diags": []
   }
  }
 }
