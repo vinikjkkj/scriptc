@@ -8,6 +8,7 @@ case "$driver" in
   pg)               entry=pg-entry.ts;         extra=() ;;
   ioredis)          entry=redis-entry.ts;      extra=() ;;
   mongodb)          entry=mongo-entry.ts;      extra=() ;;
+  mongodb-llvm)     entry=mongo-entry.ts;      extra=(); backend=llvm ;;
   zapo-core)        entry=zapo-core.ts;        extra=(--npm-static mysql2) ;;
   zapo-core-llvm)   entry=zapo-core.ts;        extra=(--npm-static mysql2); backend=llvm ;;
   zapo-startup)     entry=zapo-startup.ts;     extra=(--npm-static mysql2) ;;
