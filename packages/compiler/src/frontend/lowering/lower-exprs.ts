@@ -4839,7 +4839,17 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         }
       }
       const own = L.mapTypeOf(L.typeOf(expr));
+      // A `then` handler's `cond ? work() : undefined`: the context is `R | PromiseLike<R>` over a differently-armed R, and the ternary's own
+      // union already carries both arms, so the own type stays (the context has no re-tag back into the handler's return type).
+      const promiseArm = (t: IrType | null): IrType | undefined =>
+        t?.kind === "union" ? L.unions.get(t.unionId)?.arms.find((a) => a.kind === "promise") : undefined;
+      const ownPromise = promiseArm(own);
+      const ctxPromise = promiseArm(ctxMapped);
+      const ownFits = (t: IrType): boolean => own?.kind === "union" && (L.unions.get(own.unionId)?.arms.some((a) => typeEquals(a, t)) ?? false);
+      const thenableContext = ownPromise !== undefined && ctxPromise !== undefined && !typeEquals(ownPromise, ctxPromise) &&
+        ownFits(thenRaw.type) && ownFits(elseRaw.type);
       const useCtx =
+        !thenableContext &&
         (ctxMapped?.kind === "record" || ctxMapped?.kind === "union" || ctxMapped?.kind === "object") &&
         (own === null ||
           (own.kind === "union" && !typeEquals(own, ctxMapped) && !L.inLogicalLeftPosition(expr)));
