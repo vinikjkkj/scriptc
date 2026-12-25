@@ -11,29 +11,22 @@ export interface Counter {
 }
 
 export function counter(): Counter {
-  const state = { connections: 0 };
+  let result: Counter | null = null;
   const server = createServer((socket) => {
-    state.connections++;
+    if (result !== null) result.connections++;
     socket.on("error", () => {});
     socket.destroy();
   });
-  const result: Counter = {
-    server,
-    get connections(): number {
-      return state.connections;
-    },
-    set connections(value: number) {
-      state.connections = value;
-    },
-  };
+  result = { server, connections: 0 };
   return result;
 }
 
 export function listen(target: Counter): Promise<number> {
   return new Promise((resolve) => {
     target.server.listen(0, "127.0.0.1", () => {
-      const address = target.server.address();
-      resolve(typeof address === "object" && address !== null ? address.port : 0);
+      const server = target.server;
+      const address = server.address();
+      resolve(address !== null && typeof address === "object" ? address.port : 0);
     });
   });
 }
