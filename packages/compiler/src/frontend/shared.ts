@@ -123,7 +123,7 @@ export function isNodeTypesPath(file: string): boolean {
  * this is exactly the set of `declare module` names in that file; when
  * @types/node stands in (which declares ALL node builtins) the supported
  * surface must not widen, so preflight allowlists this same fixed set. */
-export const SUPPORTED_BUILTIN_MODULES = ["fs", "path", "path/posix", "path/win32", "os", "url", "fs/promises", "crypto", "zlib", "child_process", "net", "http", "tls", "https", "dgram", "dns", "util", "util/types", "string_decoder", "querystring", "readline", "http2", "assert", "assert/strict", "worker_threads", "buffer", "cluster", "tty", "async_hooks", "events", "stream", "stream/promises", "stream/consumers", "test", "timers", "timers/promises", "diagnostics_channel", "perf_hooks", "module"] as const;
+export const SUPPORTED_BUILTIN_MODULES = ["fs", "path", "path/posix", "path/win32", "os", "url", "fs/promises", "crypto", "zlib", "child_process", "net", "http", "tls", "https", "dgram", "dns", "util", "util/types", "string_decoder", "querystring", "readline", "http2", "assert", "assert/strict", "worker_threads", "buffer", "cluster", "tty", "async_hooks", "events", "stream", "stream/promises", "stream/consumers", "test", "timers", "timers/promises", "diagnostics_channel", "perf_hooks", "module", "sqlite"] as const;
 
 /** Builtins Node itself serves ONLY under the node: prefix —
  * require("test") is MODULE_NOT_FOUND in Node, so the bare name stays a
@@ -132,7 +132,7 @@ export const SUPPORTED_BUILTIN_MODULES = ["fs", "path", "path/posix", "path/win3
  * (a builtin always wins over a same-named npm package for the bare
  * specifier — the npm package named "module" is unreachable in Node too),
  * so both spellings key the same lowering tables here. */
-const PREFIX_ONLY_BUILTIN_MODULES: ReadonlySet<string> = new Set(["test"]);
+const PREFIX_ONLY_BUILTIN_MODULES: ReadonlySet<string> = new Set(["test", "sqlite"]);
 
 /** Canonical (bare) name of a supported builtin-module specifier — "fs"
  * for both "fs" and "node:fs" — or null for everything else. The lowering
@@ -153,7 +153,7 @@ export const SUPPORTED_NODE_MODULES: readonly string[] = SUPPORTED_BUILTIN_MODUL
  * Builtin modules a compiled binary is not going to serve — not "yet",
  * but by construction — each with the reason its SC1010 fence prints.
  * Keyed by CANONICAL (bare) name; the node: prefix strips before lookup,
- * so 'node:sqlite' keys as 'sqlite'. Exact-match only: an npm package
+ * so 'node:v8' keys as 'v8'. Exact-match only: an npm package
  * whose name collides with none of these keys keeps the generic wording.
  * Everything absent from this table stays the plain "not supported yet"
  * story — genuinely pending surface (console's Console class, stream/web)
@@ -173,7 +173,6 @@ const OUT_OF_SCOPE_BUILTIN_REASONS: Record<string, string | undefined> = {
   v8: V8_REASON,
   inspector: "it drives the V8 inspector protocol — debugger, profiler, heap access — and a compiled binary embeds no V8 engine to inspect",
   "inspector/promises": "it drives the V8 inspector protocol — debugger, profiler, heap access — and a compiled binary embeds no V8 engine to inspect",
-  sqlite: "it wraps the SQLite library bundled into the node executable, and scriptc binaries bundle no SQLite engine",
   domain: "deprecated in Node and slated for removal; its implicit error interception hooks every async callback at engine level, which is not modeled",
   _http_agent: NODE_INTERNAL_REASON,
   _http_client: NODE_INTERNAL_REASON,

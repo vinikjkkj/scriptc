@@ -1475,6 +1475,13 @@ function isDeclaredInAmbientModule(d: ts.Declaration, name: string): boolean {
   return false;
 }
 
+/** A declaration of Node's `node:sqlite` typings, or the module itself
+ * (the type of its namespace object). */
+export function isNodeSqliteDeclaration(d: ts.Node): boolean {
+  if (ts.isModuleDeclaration(d) && ts.isStringLiteral(d.name)) return d.name.text === "node:sqlite";
+  return isDeclaredInAmbientModule(d as ts.Declaration, "sqlite");
+}
+
 /** True when the declaration's nearest enclosing namespace is `name`
  * (`declare global { namespace NodeJS { ... } }` — the NodeJS-global
  * interfaces @types/node declares outside any ambient module). */
@@ -2492,6 +2499,18 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   if (viaThisIndexed !== null) return viaThisIndexed;
   const widened = checker.getBaseTypeOfLiteralType(type);
   const flags = widened.flags;
+
+  // node:sqlite is served in the checked-dynamic tree (scr_node_sqlite.c):
+  // its classes, constants, functions, option and value types are dyn, and
+  // so is a row, `Record<string, SQLOutputValue>` (a null-prototype object
+  // a record copy would not keep).
+  if (!ctx.dynamic) {
+    const ofNodeSqlite = (s: ts.Symbol | undefined): boolean =>
+      s !== undefined &&
+      checker.declarationsOf(s).some((d) => ctx.isStdlibFile(d.getSourceFile()) && isNodeSqliteDeclaration(d));
+    const rowArg = widened.getAliasSymbol()?.name === "Record" ? (widened.getAliasTypeArguments() ?? [])[1] : undefined;
+    if (ofNodeSqlite(widened.getAliasSymbol() ?? widened.getSymbol()) || ofNodeSqlite(rowArg?.getAliasSymbol())) return DYN;
+  }
 
   if (flags & ts.TypeFlags.Number) return F64;
   if (flags & ts.TypeFlags.String) return STRING;

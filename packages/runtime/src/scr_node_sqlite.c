@@ -19,6 +19,9 @@
  * statement and session of the database (they then report that they are
  * finalized), releases the program's callbacks and closes the handle. */
 #include "scr_runtime.h"
+/* The session API's declarations (the engine is built with both). */
+#define SQLITE_ENABLE_SESSION 1
+#define SQLITE_ENABLE_PREUPDATE_HOOK 1
 #include "sqlite3.h"
 
 #include <math.h>
@@ -1415,8 +1418,6 @@ static char *ns_path(const ScrDyn *v, const char *field) {
 
 /* ── DatabaseSync ─────────────────────────────────────────────────────*/
 
-static int ns_exec_setup(sqlite3 *h, const char *sql) { return sqlite3_exec(h, sql, NULL, NULL, NULL); }
-
 static bool ns_db_open(NsDb *d) {
   if (d->h != NULL) {
     ns_state("database is already open");
@@ -1442,13 +1443,10 @@ static bool ns_db_open(NsDb *d) {
     return false;
   }
   sqlite3_busy_timeout(h, d->timeout);
-#ifdef SCR_SQLITE_SHARED_BUILD
-  /* The binary's one SQLite was compiled with better-sqlite3's defaults
-   * (that package is in the program too); this connection gets Node's. */
-  ns_exec_setup(h, "PRAGMA cache_size=-2000; PRAGMA recursive_triggers=0; PRAGMA synchronous=FULL");
-#else
-  (void)ns_exec_setup;
-#endif
+  /* A program that also uses better-sqlite3 links one engine, built with
+   * that package's defaults; this connection gets Node's. */
+  if (sqlite3_compileoption_used("DEFAULT_CACHE_SIZE=-16000"))
+    sqlite3_exec(h, "PRAGMA cache_size=-2000; PRAGMA recursive_triggers=0; PRAGMA synchronous=FULL", NULL, NULL, NULL);
   for (int i = 0; i < NS_LIMITS; i++)
     if (d->limits[i] >= 0) sqlite3_limit(h, i, d->limits[i]);
   if (d->allow_ext) {
@@ -2670,6 +2668,8 @@ static void ns_boot(void) {
   ns_method(ip, "every", ns_it_every);
   ns_method(ip, "find", ns_it_find);
   ns_symbol_prop(ip, "iterator", NULL, ns_fn("[Symbol.iterator]", ns_return_this, 0));
+  /* for-of and spread look the method up under the checker's name for it. */
+  ns_method(ip, "__@iterator@0", ns_return_this);
 
   p = ns_one[NS_P_ITER] = scr_dyn_new_obj();
   scr_dyn_obj_set_proto(p, ip);

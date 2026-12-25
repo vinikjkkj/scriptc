@@ -122,6 +122,9 @@ const RUNTIME_UNIT_DEPS: Readonly<Record<string, readonly string[]>> = {
   // every INTEGER past 2^53 read back as a rounded double: a wrong
   // answer where better-sqlite3 has a right one.
   "scr_sqlite.c": ["scr_bigint.c"],
+  // node:sqlite: bigint columns and binds, Symbol-keyed members, its
+  // iterator helpers' method calls and backup()'s promise.
+  "scr_node_sqlite.c": ["scr_bigint.c", "scr_symbol.c", "scr_dyn_invoke.c", "scr_async_dyn.c"],
   // scr_url_params.c retains/releases the ScrUrl its getter came off, so
   // the searchParams gate implies the url one. Measured: scr_url_release,
   // scr_url_retain.
@@ -621,6 +624,10 @@ export interface CcOptions {
    * to the construction keeps its exact bytes. Implies `sqlite` — the
    * value surface calls the same entry points — but never the reverse. */
   sqliteValue?: boolean;
+  /** The program loads node:sqlite (moduleUsesNodeSqlite on the IR):
+   * compiles scr_node_sqlite.c over the same vendored amalgamation, with
+   * the units its dyn surface calls. */
+  nodeSqlite?: boolean;
   /** The program holds an RTCPeerConnection or an RTCDataChannel
    * (moduleUsesWrtc on the IR): compiles scr_wrtc.c. Six functions over
    * two refcount words today, but gated all the same -- the units that
@@ -1734,6 +1741,38 @@ const SQLITE_DEFINES = [
   "-DSQLITE_USE_URI=1",
 ];
 
+/* The engine node:sqlite serves. Alone, it is configured as Node 24.15
+ * configures its own (node.gypi's defines; SQLite's defaults for the
+ * rest). */
+const NODE_SQLITE_DEFINES = [
+  "-DSQLITE_DEFAULT_MEMSTATUS=0",
+  "-DSQLITE_ENABLE_COLUMN_METADATA",
+  "-DSQLITE_ENABLE_DBSTAT_VTAB",
+  "-DSQLITE_ENABLE_FTS3",
+  "-DSQLITE_ENABLE_FTS3_PARENTHESIS",
+  "-DSQLITE_ENABLE_FTS5",
+  "-DSQLITE_ENABLE_GEOPOLY",
+  "-DSQLITE_ENABLE_MATH_FUNCTIONS",
+  "-DSQLITE_ENABLE_PREUPDATE_HOOK",
+  "-DSQLITE_ENABLE_RBU",
+  "-DSQLITE_ENABLE_RTREE",
+  "-DSQLITE_ENABLE_SESSION",
+];
+
+/* A program with BOTH better-sqlite3 and node:sqlite holds one engine:
+ * better-sqlite3's configuration plus what Node's surface needs (sessions,
+ * loadable extensions). scr_node_sqlite.c gives its own connections Node's
+ * defaults. */
+const DUAL_SQLITE_DEFINES = [
+  ...SQLITE_DEFINES.filter((d) => d !== "-DSQLITE_OMIT_LOAD_EXTENSION"),
+  "-DSQLITE_ENABLE_PREUPDATE_HOOK",
+  "-DSQLITE_ENABLE_RBU",
+  "-DSQLITE_ENABLE_SESSION",
+];
+
+/** Which surfaces the program's one SQLite engine serves. */
+type SqliteUse = "better" | "node" | "dual";
+
 /** The vendored SQLite object for one flavor, compiled lazily on the
  * first SQLite-using build and cached like the zlib objects —
  * vendor/.cache/sqlite-<version>-<flavor>/sqlite3.o — with the same
@@ -1745,13 +1784,15 @@ const SQLITE_DEFINES = [
  * binary that links it, and this project's size discipline is measured in
  * kilobytes on hello-world. asan matches the final link so the sanitized
  * lane instruments the engine too. */
-async function ensureSqliteObjects(sanitize: boolean, driver: CcDriver): Promise<string[]> {
+async function ensureSqliteObjects(sanitize: boolean, driver: CcDriver, use: SqliteUse): Promise<string[]> {
   const flavor =
     (sanitize ? "asan" : "plain") +
     (driver.argv.length === 1 && driver.argv[0] === "clang" ? "" : "-zigcc") +
     (driver.target !== null ? `-${driver.target}` : "") +
     gcFlavor() +
-    profFlavor();
+    profFlavor() +
+    (use === "better" ? "" : `-${use}`);
+  const defines = use === "better" ? SQLITE_DEFINES : use === "node" ? NODE_SQLITE_DEFINES : DUAL_SQLITE_DEFINES;
   const vendor = vendorSqliteDir();
   const cacheRoot = join(vendor, "..", ".cache");
   const cacheDir = join(cacheRoot, `sqlite-${SQLITE_VERSION}-${flavor}`);
@@ -1772,7 +1813,7 @@ async function ensureSqliteObjects(sanitize: boolean, driver: CcDriver): Promise
         ...driver.targetArgs,
         ...(sanitize ? ["-O1", "-fsanitize=address"] : ["-Os"]),
         ...gcSectionsCompileArgs(),
-        ...SQLITE_DEFINES,
+        ...defines,
         "-I", vendor,
         "-c", join(vendor, "sqlite3.c"),
         "-o", join(buildDir, "sqlite3.o"),
@@ -2600,6 +2641,8 @@ function icuUseFromOptions(opts: CcOptions): IcuUse | null {
 }
 
 export async function compileC(opts: CcOptions): Promise<void> {
+  // scr_node_sqlite.c calls into these units whatever else the program does.
+  if (opts.nodeSqlite) opts = { ...opts, symbol: true, dynInvoke: true, dynAsync: true, bigint: true };
   layoutProfileActive = opts.layoutProfile ?? false;
   const rtDir = runtimeSrcDir();
   // The ICU locale data unit: generated beside the program, compiled with it (never through the runtime object cache).
@@ -2656,6 +2699,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
    * two implementations of one specifier in one binary would be a
    * question with no right answer. */
   const sqlite = (opts.sqlite ?? false) && !dynamic;
+  const nodeSqlite = (opts.nodeSqlite ?? false) && !dynamic;
   const wrtc = opts.wrtc ?? false;
   // crypto.publicEncrypt's one lowered shape (RSA-OAEP/SHA-1,
   // scr_rsa_pubenc.c) needs the same vendored mbedTLS archive as tls/wrtc
@@ -2763,7 +2807,10 @@ export async function compileC(opts: CcOptions): Promise<void> {
       : [];
   // The vendored database engine — one object, both host and cross (the
   // amalgamation is plain C with no system dependency to substitute).
-  const sqliteObjects = sqlite ? await ensureSqliteObjects(opts.sanitize ?? false, driver) : [];
+  const sqliteObjects =
+    sqlite || nodeSqlite
+      ? await ensureSqliteObjects(opts.sanitize ?? false, driver, !nodeSqlite ? "better" : sqlite ? "dual" : "node")
+      : [];
   // The libcurl import stub is likewise CROSS-only — host builds keep the
   // exact historical system `-lcurl` link (see CcOptions.fetch). Curl
   // reference builds only.
@@ -2834,11 +2881,12 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(opts.bigint && opts.inspect ? [rt(join(rtDir, "scr_bigint_inspect.c"))] : []),
     // The database engine: the interception unit plus the vendored
     // amalgamation's cached object. Both ride the one gate.
-    ...(sqlite
+    ...(sqlite || nodeSqlite
       ? [
           "-I", vendorSqliteDir(),
-          rt(join(rtDir, "scr_sqlite.c")),
+          ...(sqlite ? [rt(join(rtDir, "scr_sqlite.c"))] : []),
           ...(opts.sqliteValue ? [rt(join(rtDir, "scr_sqlite_value.c"))] : []),
+          ...(nodeSqlite ? [rt(join(rtDir, "scr_node_sqlite.c"))] : []),
           ...sqliteObjects,
         ]
       : []),

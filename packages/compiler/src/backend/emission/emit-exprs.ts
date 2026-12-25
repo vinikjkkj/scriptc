@@ -4213,6 +4213,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           /* better-sqlite3 (scr_sqlite.c + the vendored amalgamation).
            * Every one borrows and answers +1, and the may-throw members
            * leave NULL with the SqliteError-shaped exception pending. */
+          case "nodeSqlite.value":
+            return finish(`scr_node_sqlite_value(${arg(0)})`);
           case "sqlite.open":
             return finish(`scr_sqlite_open(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "sqlite.close":

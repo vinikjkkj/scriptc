@@ -117,6 +117,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
    * record's readonly / fileMustExist / timeout, already folded to
    * literals by the lowering — the runtime re-validates timeout because
    * a non-literal option value reaches it as a computed f64. */
+  "nodeSqlite.value": { argTypes: [F64], result: DYN },
   "sqlite.open": { argTypes: [STRING, BOOL, BOOL, F64], result: SQLITEDB_T },
   "sqlite.prepare": { argTypes: [SQLITEDB_T, STRING], result: SQLITESTMT_T },
   // Both answer the DATABASE (+1), because better-sqlite3's wrappers

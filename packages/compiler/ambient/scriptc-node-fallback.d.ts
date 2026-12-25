@@ -4099,3 +4099,71 @@ declare module "node:stream/consumers" {
   import streamConsumers = require("stream/consumers");
   export = streamConsumers;
 }
+
+/* node:sqlite (scr_node_sqlite.c): every value of the module is checked
+ * dynamically at run time; the types below only let a project without
+ * @types/node typecheck. */
+declare module "node:sqlite" {
+  export type SQLInputValue = null | number | bigint | string | Uint8Array;
+  export type SQLOutputValue = null | number | bigint | string | Uint8Array;
+  export interface DatabaseSyncOptions {
+    open?: boolean;
+    readOnly?: boolean;
+    enableForeignKeyConstraints?: boolean;
+    enableDoubleQuotedStringLiterals?: boolean;
+    allowExtension?: boolean;
+    timeout?: number;
+    readBigInts?: boolean;
+    returnArrays?: boolean;
+    allowBareNamedParameters?: boolean;
+    allowUnknownNamedParameters?: boolean;
+    defensive?: boolean;
+    limits?: Record<string, number>;
+  }
+  export interface StatementResultingChanges {
+    changes: number | bigint;
+    lastInsertRowid: number | bigint;
+  }
+  export class StatementSync {
+    private constructor();
+    all(...anonymousParameters: any[]): Record<string, SQLOutputValue>[];
+    get(...anonymousParameters: any[]): Record<string, SQLOutputValue> | undefined;
+    run(...anonymousParameters: any[]): StatementResultingChanges;
+    iterate(...anonymousParameters: any[]): any;
+    columns(): any[];
+    setReadBigInts(enabled: boolean): void;
+    setReturnArrays(enabled: boolean): void;
+    setAllowBareNamedParameters(enabled: boolean): void;
+    setAllowUnknownNamedParameters(enabled: boolean): void;
+    readonly sourceSQL: string;
+    readonly expandedSQL: string;
+  }
+  export class Session {
+    private constructor();
+    changeset(): Uint8Array;
+    patchset(): Uint8Array;
+    close(): void;
+  }
+  export class DatabaseSync {
+    constructor(path: string | Uint8Array | URL, options?: DatabaseSyncOptions);
+    open(): void;
+    close(): void;
+    exec(sql: string): void;
+    prepare(sql: string, options?: any): StatementSync;
+    function(name: string, options: any, fn?: any): void;
+    aggregate(name: string, options: any): void;
+    location(dbName?: string): string | null;
+    createTagStore(maxSize?: number): any;
+    createSession(options?: any): Session;
+    applyChangeset(changeset: Uint8Array, options?: any): boolean;
+    enableLoadExtension(allow: boolean): void;
+    enableDefensive(active: boolean): void;
+    loadExtension(path: string, entryPoint?: string): void;
+    setAuthorizer(callback: any): void;
+    readonly isOpen: boolean;
+    readonly isTransaction: boolean;
+    limits: any;
+  }
+  export function backup(sourceDb: DatabaseSync, path: string | Uint8Array | URL, options?: any): Promise<number>;
+  export const constants: any;
+}
