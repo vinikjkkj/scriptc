@@ -147,7 +147,19 @@ ScrBytes *scr_cipher_update(ScrCipher *c, ScrBytes *data) {
 
   if (c->mode == SCR_CMODE_CTR) {
     ScrBytes *out = scr_bytes_stamp_buffer(scr_bytes_new(SCR_BYTES_U8, (double)n));
-    if (n > 0) scr_aes256_ctr(&c->aes, c->iv, in, n, out->data);
+    /* The keystream carries across update() calls: what the last block still owes is kept in `part` (its last `partlen` bytes),
+     * so a message fed in pieces is the same as the message fed whole. */
+    size_t o = 0;
+    for (; o < n && c->partlen > 0; o++, c->partlen--) out->data[o] = (unsigned char)(in[o] ^ c->part[SCR_AES_BLOCK - c->partlen]);
+    const size_t whole = (n - o) - (n - o) % SCR_AES_BLOCK;
+    if (whole > 0) scr_aes256_ctr(&c->aes, c->iv, in + o, whole, out->data + o);
+    o += whole;
+    if (o < n) {
+      static const unsigned char zero[SCR_AES_BLOCK];
+      scr_aes256_ctr(&c->aes, c->iv, zero, SCR_AES_BLOCK, c->part);
+      c->partlen = SCR_AES_BLOCK;
+      for (; o < n; o++, c->partlen--) out->data[o] = (unsigned char)(in[o] ^ c->part[SCR_AES_BLOCK - c->partlen]);
+    }
     return out;
   }
   if (c->mode == SCR_CMODE_GCM) {
