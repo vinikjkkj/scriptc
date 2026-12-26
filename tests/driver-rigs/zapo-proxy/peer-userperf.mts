@@ -113,7 +113,7 @@ server.onAuthenticatedPipeline(async (pipeline: any) => {
 // Linux only: CPU is utime+stime of /proc/<pid>/stat (all threads, 10 ms ticks), peak is VmHWM, reset between steps.
 const REPS = 10;
 const CUTS = 20;
-const CHECKPOINTS = [1, 5, 10, 20];
+const CHECKPOINTS = Array.from({ length: CUTS }, (_, i) => i + 1);
 const cpuOf = (file: string, children = false): number => {
   const fields = readFileSync(file, "utf8").split(") ")[1]!.split(" ");
   const at = children ? 13 : 11;
@@ -186,7 +186,7 @@ const record = async (name: string): Promise<() => Promise<void>> => {
 };
 
 const steps: Record<string, { cpuMs: number; peakKb: number; rssKb: number }> = {};
-const checkpoints: Record<string, { fds: number; sockets: number; timers: number; threads: number; rssKb: number }> = {};
+const checkpoints: Record<string, { fds: number; sockets: number; timers: number; listeners: number; threads: number; rssKb: number }> = {};
 let peakKb = 0;
 let totalCpuMs = 0;
 const step = async (name: string, work: () => Promise<void>): Promise<void> => {
@@ -257,9 +257,11 @@ try {
       await ask("after");
       if (!CHECKPOINTS.includes(n)) continue;
       await sleep(3000);
-      const timers = Number(String((await ask("resources")).conversation).split(" ")[1]);
+      const reply = String((await ask("resources")).conversation).split(" ");
+      const timers = Number(reply[1]);
+      const listeners = Number(reply[3]);
       await sleep(500);
-      checkpoints[n] = { ...descriptors(pid), timers, threads: statusKb(pid, "Threads"), rssKb: statusKb(pid, "VmRSS") };
+      checkpoints[n] = { ...descriptors(pid), timers, listeners, threads: statusKb(pid, "Threads"), rssKb: statusKb(pid, "VmRSS") };
     }
   });
 

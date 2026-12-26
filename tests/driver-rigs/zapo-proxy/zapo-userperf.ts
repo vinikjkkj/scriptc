@@ -52,7 +52,9 @@ async function main(): Promise<void> {
         const active = process.getActiveResourcesInfo();
         let timers = 0;
         for (const kind of active) if (kind === "Timeout") timers++;
-        await client.message.send(chat, { conversation: `timers ${String(timers)}` });
+        let listeners = 0;
+        for (const name of ["message", "auth_qr", "connection", "message_protocol"] as const) listeners += client.listenerCount(name);
+        await client.message.send(chat, { conversation: `timers ${String(timers)} listeners ${String(listeners)}` });
       } else {
         await client.message.send(chat, { conversation: `re: ${text}` });
       }

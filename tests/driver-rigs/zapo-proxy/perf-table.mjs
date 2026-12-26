@@ -29,5 +29,5 @@ for (const step of Object.keys(node[0].steps)) {
   row(`${step}: RSS after kB`, (r) => r.steps[step]?.rssKb);
 }
 for (const n of Object.keys(node[0].checkpoints)) {
-  for (const key of ["sockets", "fds", "timers", "threads", "rssKb"]) row(`after cut ${n}: ${key}`, (r) => r.checkpoints[n]?.[key]);
+  for (const key of ["sockets", "fds", "timers", "listeners", "threads", "rssKb"]) row(`after cut ${n}: ${key}`, (r) => r.checkpoints[n]?.[key]);
 }
