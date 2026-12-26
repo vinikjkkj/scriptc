@@ -22,6 +22,11 @@ for _p in "${_kv[@]}"; do
 done
 cli_of() { if [ "$1" = cand ]; then echo "$WT_DIR/packages/cli/dist/main.js"; else echo "$WT_BASE_DIR/packages/cli/dist/main.js"; fi; }
 sides=(base cand); [ -z "${WT_BASE_DIR:-}" ] && sides=(cand)
+# lab/dynmysql: MICRO=1 (extra_env) times the dyn number box micro and stops
+if [ "${MICRO:-0}" = 1 ]; then
+  . "$BENCH_DIR/harness/micro/run.sh" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 summary() { # <result-dir>
   { echo "### $program ($BACKEND, layout=$LAYOUT)"; echo "candidate \`$(cat "$GITHUB_WORKSPACE/wt.sha" 2>/dev/null)\`$( [ -f "$GITHUB_WORKSPACE/wt-base.sha" ] && echo " base \`$(cat "$GITHUB_WORKSPACE/wt-base.sha")\`")"; echo; cat "$1/summary.md"; echo; echo '```'; cat "$BENCH_WORK"/out/*/build-summary.txt 2>/dev/null; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
@@ -108,11 +113,6 @@ if [ "${LABCEN:-0}" = 1 ]; then
   ( cd "$TREE" && SCR_LABCEN_OUT="$BENCH_WORK/result/labcen-raw.txt" SCR_LABCEN_PLANT=1 ZAPO_BENCH_STORE="$store" ZAPO_BENCH_JSON=1 timeout 3000 "$bin" > "$BENCH_WORK/result/labcen.stdout.txt" 2> "$BENCH_WORK/result/labcen.stderr.txt" ); echo "labcen run rc=$?"
   tail -5 "$BENCH_WORK/result/labcen.stderr.txt"; grep -E "elapsed|perSec|messages" "$BENCH_WORK/result/labcen.stdout.txt" | head -12
   python3 "$BENCH_DIR/harness/labcen.py" "$bin" "$BENCH_WORK/result/labcen-raw.txt" | tee "$BENCH_WORK/result-summary.txt"
-  exit 0
-fi
-# lab/dynmysql: MICRO=1 (extra_env) times the dyn number box micro and stops
-if [ "${MICRO:-0}" = 1 ]; then
-  . "$BENCH_DIR/harness/micro/run.sh" | tee "$BENCH_WORK/result-summary.txt"
   exit 0
 fi
 # lab/dynmysql-rows: ROWS=1 (extra_env) compares the final table contents of the compiled binaries with Node's

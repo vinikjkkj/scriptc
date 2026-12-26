@@ -13,7 +13,7 @@ for be in c llvm; do
   for rep in 1 2 3 4 5 6 7; do
     for p in big small typed; do
       for side in "${sides[@]}"; do
-        /usr/bin/time -f "MICRO $be $side $p rep=$rep user=%U sys=%S wall=%e" "$out/$side-$be-$p" 100000000 2>&1
+        TIMEFORMAT="MICRO $be $side $p rep=$rep user=%U sys=%S wall=%R"; { time "$out/$side-$be-$p" 100000000 > "$out/stdout.txt"; } 2>&1; cat "$out/stdout.txt"
       done
     done
   done
