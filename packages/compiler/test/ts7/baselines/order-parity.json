@@ -20333,6 +20333,34 @@
     }
    ]
   },
+  "<repo>/tests/corpus/27133-a-field-starting-as-a-noop-takes-the-handler-arguments.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27133-a-field-starting-as-a-noop-takes-the-handler-arguments.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27134-compound-add-of-an-untyped-value-into-a-number-or-undefined-field.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27134-compound-add-of-an-untyped-value-into-a-number-or-undefined-field.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27135-buffer-isbuffer-of-an-arraybuffer-parameter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27135-buffer-isbuffer-of-an-arraybuffer-parameter.cjs"
+   ],
+   "diags": [
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27135-buffer-isbuffer-of-an-arraybuffer-parameter.cjs",
+      "start": 355,
+      "end": 359
+     }
+    }
+   ]
+  },
   "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts": {
    "order": [
     "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts"
