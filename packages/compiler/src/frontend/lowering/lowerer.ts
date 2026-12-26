@@ -161,6 +161,7 @@ import { MixinFnShape, mixinCallClassInfoOf, mixinIntersectionInstanceType } fro
 import { EVAL_ENV_SYM, evalClassNodeHook } from "./lower-evalclass.js";
 import { lowerTimersSchedulerCall } from "./lower-builtins.js";
 import { ZLIB_MODULE_CONSTANTS } from "./zlib-constants.js";
+import { bindingScopeOf } from "./lower-absent.js";
 import { ParamShape, FnSig, GenericFnInfo, GenericInstance, bindingNeverReassigned, bodyReadsArguments, isThisParameter, paramShape, paramShapes, checkDefaultParamBodyType, completeArgs, wrappedUndefined, undefinedArgFor, requireExactArityValue, bodyReturnType, declaredReturnType, collectSignature, collectSignatureInner, collectGenericSignature, genericFnOf, lowerGenericCall, lowerGenericFnValue, inferTypeParamBindings, lowerGenericInstance, lowerCall, reconcileOverloadMemberDyn, lowerFfiCall, lowerTimersMemberCall, lowerPromiseMethodCall, lowerFilterNarrowCall, isTopLevelFnSymbol, lowerNestedFunctionDecl, lambdaSignature, lowerLambda, lowerFunction, validateFfiImports, implicitDefaultInstance } from "./lower-calls.js";
 import { computeJsDocParamPlans, JSDOC_UNTYPED_EMITTERS, JSDOC_UNTYPED_NAMES } from "../jsdoc-param-plan.js";
 import { lowerArrayMethodCall, lowerBufferStaticCall, lowerBytesMethodCall, lowerBytesNew, lowerMapMethodCall, lowerMapForEachCall, buildMapForEachFn, lowerRecordOvfCaptureHelper, ovfCapturePlannable, dynSlotCheckOk, lowerEnvToPairsHelper, lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn, lowerRegexMethodCall, lowerStringMethodCall } from "./lower-containers.js";
@@ -17268,15 +17269,14 @@ export class Lowerer {
    * stays plain: a union slot costs an allocation per write (MEASURED 6x on a
    * hot loop). Any identifier of the same text counts: an over-approximation
    * that can only widen more. */
-  bindHasEvidence(decl: ts.VariableDeclaration): boolean {
-    if (!ts.isIdentifier(decl.name)) return false;
+  bindHasEvidence(decl: ts.VariableDeclaration | ts.BindingElement): boolean {
+    if (decl.name === undefined || !ts.isIdentifier(decl.name)) return false;
     if (this.bindEvidenceBusy.has(decl)) return false;
     this.bindEvidenceBusy.add(decl);
     try {
       const name = decl.name.text;
-      const list = decl.parent;
-      if (!ts.isVariableDeclarationList(list) || !ts.isVariableStatement(list.parent)) return false;
-      const container = list.parent.parent;
+      const container = bindingScopeOf(decl);
+      if (container === null) return false;
       let found = false;
       const visit = (n: ts.Node): void => {
         if (found) return;
@@ -17293,6 +17293,22 @@ export class Lowerer {
     } finally {
       this.bindEvidenceBusy.delete(decl);
     }
+  }
+
+  /** The file-scope face of arrayPositionMaybeAbsent's widening: `const [p, q] =
+   * arr` whose `q` the program tests against undefined registers its global as
+   * `T | undefined`. */
+  lyingElementWidens(el: ts.BindingElement, type: IrType): IrType | null {
+    if (type.kind !== "string" && type.kind !== "bool" && type.kind !== "object" && type.kind !== "record") return null;
+    const pattern = el.parent;
+    if (el.name === undefined || !ts.isIdentifier(el.name) || el.initializer !== undefined || el.dotDotDotToken !== undefined) return null;
+    if (!ts.isArrayBindingPattern(pattern) || !ts.isVariableDeclaration(pattern.parent) || pattern.parent.initializer === undefined) return null;
+    const source = this.mapTypeOf(this.typeOf(pattern.parent.initializer));
+    if (source === null || source.kind !== "array" || !typeEquals(source.elem, type)) return null;
+    const sym = this.checker.getSymbolAtLocation(el.name);
+    if (!sym || !this.bindHasEvidence(el)) return null;
+    this.bangSymbols.add(sym);
+    return this.withUndefinedArm(type);
   }
 
   /** The declared (non-unit) arm of a union that holds Node's undefined/null
