@@ -53,9 +53,10 @@ async function run(label, prefix, bin, dump) {
 }
 const env = (bin, dump, extra) => ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(bin)}`, `HS_OUT=${dump}`, 'HS_SIG=1', ...extra, bin]
 const store = program.replace('messaging-', '')
-await run('A', [plain], plain)
+mkdirSync(`${out}/node`, { recursive: true })
+if (!process.env.NODEONLY) await run('A', [plain], plain)
 const dump = `${out}/idle-owners.txt`
-await run('C', env(owners, dump, ['SCR_CYCLE_ARENA=0', 'HS_HOLD=1', 'SCR_LAB_COLLECT=1']), owners, dump)
+if (!process.env.NODEONLY) await run('C', env(owners, dump, ['SCR_CYCLE_ARENA=0', 'HS_HOLD=1', 'SCR_LAB_COLLECT=1']), owners, dump)
 // Node, the same bench entry: a heap snapshot at each idle point (Node collects first)
 await run('N', [NODE, '--heapsnapshot-signal=SIGUSR2', `--diagnostic-dir=${out}/node`, '--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], 'node')
 const rows = {}
