@@ -19173,6 +19173,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26630-keyed-write-through-a-record-string-unknown-assertion.ts": {
+   "order": [
+    "<repo>/tests/corpus/26630-keyed-write-through-a-record-string-unknown-assertion.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26631-spread-of-a-narrower-read-into-an-unknown-slot-keeps-every-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/26631-spread-of-a-narrower-read-into-an-unknown-slot-keeps-every-key.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts": {
    "order": [
     "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts"
