@@ -5,6 +5,7 @@
  * dynMatchers, dynBuilders, unionTruthyFns, unionEqFns, walkerProtos/Defs) —
  * interning ORDER is part of the emitted C, so the registries stay on
  * CEmitter and these functions only consult them through it. */
+import { labUnion } from "./emitter.js"; // LAB
 import type { CEmitter } from "./emitter.js";
 import { compressFieldRuns, type FieldBlock } from "./field-loop.js";
 import { rcSitesRequested } from "./emitter.js";
@@ -2276,7 +2277,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     const d: string[] = [`${sig} { /* check ${key} */`];
     dynWalkerBody(E, t, name, d, false);
     d.push(`}`, ``);
-    E.walkerDefs.push(...d);
+    E.walkerDefs.push(...(t.kind === "union" ? d.map((l) => labUnion(t.unionId, l)) : d)); // LAB
     return name;
   }
 
@@ -2341,7 +2342,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     const d: string[] = [`${sig} { /* arm ${key} */`];
     dynWalkerBody(E, t, name, d, true);
     d.push(`}`, ``);
-    E.walkerDefs.push(...d);
+    E.walkerDefs.push(...(t.kind === "union" ? d.map((l) => labUnion(t.unionId, l)) : d)); // LAB
     return name;
   }
 

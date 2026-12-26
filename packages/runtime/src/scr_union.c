@@ -19,6 +19,38 @@ static long scr_live_unions = 0;
 long scr_union_live_count(void) { return scr_live_unions; }
 #endif
 
+/* LAB (ram10 union census): allocations and live boxes by union type. The emitted code names the type in scr_lab_ut just before a construction
+ * (0 = a construction the runtime does itself). Dumped to stderr at exit: UCEN <type> <allocated> <live at the peak of all boxes> <live at exit>. */
+#include <stdio.h>
+#include <stdlib.h>
+unsigned scr_lab_ut = 0;
+#define LAB_TYPES 8192u
+#define LAB_SLOTS (1u << 22)
+static unsigned long long lab_alloc[LAB_TYPES], lab_live[LAB_TYPES], lab_peak[LAB_TYPES], lab_total, lab_top;
+static struct { void *p; unsigned k; } *lab_map;
+static unsigned lab_at(void *p) { return (unsigned)((((uintptr_t)p >> 4) * 0x9E3779B97F4A7C15ull) >> 42); }
+static void lab_dump(void) {
+  for (unsigned k = 0; k < LAB_TYPES; k++)
+    if (lab_alloc[k]) fprintf(stderr, "UCEN %u %llu %llu %llu\n", k, lab_alloc[k], lab_peak[k], lab_live[k]);
+  fprintf(stderr, "UCEN-TOTAL peak %llu\n", lab_top);
+}
+static void lab_born(void *p) {
+  unsigned k = scr_lab_ut < LAB_TYPES ? scr_lab_ut : 0;
+  scr_lab_ut = 0;
+  if (!lab_map) { lab_map = calloc(LAB_SLOTS, sizeof *lab_map); if (!lab_map) return; atexit(lab_dump); }
+  unsigned i = lab_at(p);
+  while (lab_map[i].p && lab_map[i].p != p) i = (i + 1) & (LAB_SLOTS - 1);
+  lab_map[i].p = p; lab_map[i].k = k + 1;
+  lab_alloc[k]++; lab_live[k]++; lab_total++;
+  if (lab_total >= lab_top + 2048) { lab_top = lab_total; for (unsigned t = 0; t < LAB_TYPES; t++) lab_peak[t] = lab_live[t]; }
+}
+static void lab_died(void *p) { /* the slot stays as a tombstone for its address; a new box there takes it again */
+  if (!lab_map) return;
+  unsigned i = lab_at(p);
+  while (lab_map[i].p && lab_map[i].p != p) i = (i + 1) & (LAB_SLOTS - 1);
+  if (lab_map[i].p && lab_map[i].k) { lab_live[lab_map[i].k - 1]--; lab_total--; lab_map[i].k = 0; }
+}
+
 static void scr_union_trace(void *o, ScrTraceVisit visit, void *ctx) {
   ScrUnion *u = (ScrUnion *)o;
   if (u->vt & 1u) visit(scr_union_peek(u), ctx);
@@ -32,6 +64,7 @@ static void scr_union_gcfree(void *o) {
 #ifdef SCR_RC_AUDIT
   scr_live_unions--;
 #endif
+  lab_died(u);
   scr_cyc_free(u);
 }
 
@@ -44,6 +77,7 @@ static ScrUnion *scr_union_alloc(uint32_t tag) {
 #ifdef SCR_RC_AUDIT
   scr_live_unions++;
 #endif
+  lab_born(u);
   return u;
 }
 
@@ -129,6 +163,7 @@ void scr_union_release(ScrUnion *u) {
 #ifdef SCR_RC_AUDIT
     scr_live_unions--;
 #endif
+    lab_died(u);
     scr_cyc_free(u);
   } else if (u->vt & 1u) {
     /* A possible cycle root only when its arm carries a cycle header: arm_trace is NULL for f64, bool, string and bytes arms (and

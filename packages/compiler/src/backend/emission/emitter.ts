@@ -310,6 +310,11 @@ export function splitPartCount(bodyBytes: number): number {
   return Math.max(2, Math.min(SPLIT_MAX_PARTS, Math.ceil(bodyBytes / SPLIT_PART_BYTES)));
 }
 
+/** LAB (ram10 union census): name the union type before each box construction in `expr`. */
+export function labUnion(unionId: string, expr: string): string {
+  return expr.replace(/scr_union_new_(f64|bool|ref|refd|str|ref_rt)\(/g, (_, k) => `(scr_lab_ut = ${Number(unionId.slice(1)) + 1}, scr_union_new_${k})(`);
+}
+
 export class CEmitter {
   readonly lines: string[] = [];
   indent = 0;
@@ -1104,6 +1109,7 @@ export class CEmitter {
     this.indirectMayThrow = mt.indirect;
     for (const g of mod.globals ?? []) this.globalsById.set(g.id, g);
     for (const u of mod.unions ?? []) this.unionsById.set(u.id, u);
+    for (const u of mod.unions ?? []) process.stderr.write(`UDEF ${Number(u.id.slice(1)) + 1} ${u.arms.map((a) => a.kind).join(",")} ${u.arms.map((a) => ("shapeId" in a ? a.shapeId : "classId" in a ? String(a.classId) : "-")).join(",")}\n`); // LAB
     for (const r of mod.records ?? []) this.recordsById.set(r.id, r);
     setShapeTokens(this.namer.shapeTokens(mod.records ?? []));
     // The class graph. Link base/children, number the forest in preorder
@@ -2754,6 +2760,7 @@ export class CEmitter {
    * and the emitted-C guard in the coro tests covers the claim. */
   newTemp(type: IrType, init: string): Temp {
     const name = `sc_t${this.tempCounter++}`;
+    if (type.kind === "union") init = labUnion(type.unionId, init); // LAB
     this.line(`${cDecl(type, name)} = ${init};`);
     if (this.frames.length > 0) this.currentFrame().push({ name, type });
     return { name, type };
@@ -2797,6 +2804,7 @@ export class CEmitter {
    * already treats as a no-op. */
   newImmortalTemp(type: IrType, init: string): Temp {
     const name = `sc_t${this.tempCounter++}`;
+    if (type.kind === "union") init = labUnion(type.unionId, init); // LAB
     this.line(`${cDecl(type, name)} = ${init};`);
     // Registered on the same terms as newTemp, so the two cannot drift.
     // `releaseFrame` skips an immortal before it ever asks about refcounting.
@@ -2820,6 +2828,7 @@ export class CEmitter {
    * correct failure for an unsound borrow. */
   newBorrowedTemp(type: IrType, init: string): Temp {
     const name = `sc_t${this.tempCounter++}`;
+    if (type.kind === "union") init = labUnion(type.unionId, init); // LAB
     this.line(`${cDecl(type, name)} = ${init};`);
     return { name, type };
   }

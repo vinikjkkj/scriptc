@@ -2836,6 +2836,7 @@ typedef struct ScrUnion {
   uint64_t slot; /* double/bool/pointer via memcpy and casts */
 } ScrUnion;
 
+extern unsigned scr_lab_ut; /* LAB */
 ScrUnion *scr_union_new_f64(uint32_t tag, double v);  /* returns +1 */
 ScrUnion *scr_union_new_bool(uint32_t tag, bool v);   /* returns +1 */
 /* Takes ownership of v (+1 moves in); retain/release must be non-NULL;
