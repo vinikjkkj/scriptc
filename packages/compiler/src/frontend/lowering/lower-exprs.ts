@@ -26418,7 +26418,7 @@ function classDeclaredInJs(L: Lowerer, className: string): boolean {
 }
 
 /** True when a strict subclass of `info` declares `name` as a PLAIN (typed) method (thunkrecv). */
-function descendantDeclaresPlainMethod(info: ClassInfo, name: string): boolean {
+export function descendantDeclaresPlainMethod(info: ClassInfo, name: string): boolean {
   for (const s of info.subclasses) {
     if (s.methods.has(name) || descendantDeclaresPlainMethod(s, name)) return true;
   }
