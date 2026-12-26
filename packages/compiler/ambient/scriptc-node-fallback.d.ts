@@ -2674,6 +2674,19 @@ declare module "net" {
    * 'connect' listener's test). */
   export const Socket: new (options?: {}) => Socket;
   export function createServer(connectionListener?: (socket: Socket) => void): Server;
+  export function createServer(options: { blockList: BlockList }, connectionListener?: (socket: Socket) => void): Server;
+  /* Node's address deny list: consulted by connect, tls.connect and a server's accept. */
+  export class BlockList {
+    constructor();
+    addAddress(address: string, family?: string): void;
+    addRange(start: string, end: string, family?: string): void;
+    addSubnet(network: string, prefix: number, family?: string): void;
+    check(address: string, family?: string): boolean;
+    readonly rules: readonly string[];
+    toJSON(): readonly string[];
+    fromJSON(data: string | readonly string[]): void;
+    static isBlockList(value: unknown): boolean;
+  }
   export function connect(port: number, host?: string, connectListener?: () => void): Socket;
   export function createConnection(port: number, host?: string, connectListener?: () => void): Socket;
   /* The caller-resolver dial (@types/node's net.LookupFunction, narrowed
@@ -2690,6 +2703,7 @@ declare module "net" {
     timeout?: number;
     autoSelectFamily?: boolean;
     lookup?: LookupFunction;
+    blockList?: BlockList;
   }, connectListener?: () => void): Socket;
   export function createConnection(options: {
     port: number;
@@ -2697,6 +2711,7 @@ declare module "net" {
     timeout?: number;
     autoSelectFamily?: boolean;
     lookup?: LookupFunction;
+    blockList?: BlockList;
   }, connectListener?: () => void): Socket;
   /* The happy-eyeballs attempt budget (Node's process-wide knob; the
    * autoSelectFamily dial consults it): one runtime int, default 250ms

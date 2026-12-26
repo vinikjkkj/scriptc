@@ -541,6 +541,8 @@ export function lowerNetModuleCall(L: Lowerer, expr: ts.CallExpression,
   if (builtinModuleFnOf(L, "net", bi.member)) return null;
   const args = expr.arguments;
   if (bi.member === "createServer") {
+    const blocking = lowerNetServerWithBlockList(L, expr, loc);
+    if (blocking !== null) return blocking;
     if (args.length === 0) {
       return { kind: "libCall", fn: "net.createServer", args: [], type: NETSERVER_T, loc };
     }
@@ -591,6 +593,11 @@ export function lowerNetModuleCall(L: Lowerer, expr: ts.CallExpression,
     // autoSelectFamily must be the literal `true` alongside it, portless's
     // spelling — without it Node would dial only the first address). The
     // no-lookup form is connect(port, host) with the option spellings.
+    // A blockList is consulted by the runtime's own walk of the options, so that literal is built dynamic.
+    if (args.length >= 1 && args.length <= 3 && ts.isObjectLiteralExpression(args[0]!) && namesBlockList(args[0]!)) {
+      const rest = [0, 1, 2].map((i) => (args[i] ? L.lowerExprExpecting(args[i]!, DYN) : dynUndefinedExpr(loc)));
+      return { kind: "libCall", fn: "net.connectDyn", args: rest, type: NETSOCKET_T, loc };
+    }
     if (args.length >= 1 && ts.isObjectLiteralExpression(args[0]!) &&
         !(args.length === 1 && isJsSourceFile(expr.getSourceFile()) && netOptionsNeedRuntimeBag(L, args[0] as ts.ObjectLiteralExpression))) {
       return lowerNetConnectOptions(L, expr, bi.member, loc);
@@ -1607,6 +1614,55 @@ export function isNetSocketCtor(L: Lowerer, callee: ts.Expression): boolean {
   return false;
 }
 
+/** The callee of `new net.BlockList()`, through a namespace, require or named import. */
+export function isNetBlockListCtor(L: Lowerer, callee: ts.Expression): boolean {
+  let c: ts.Expression = callee;
+  while (ts.isParenthesizedExpression(c)) c = c.expression;
+  const bi = ts.isPropertyAccessExpression(c) ? L.builtinMemberOf(c) : ts.isIdentifier(c) ? L.builtinImportOf(c) : null;
+  return bi !== null && bi.module === "net" && bi.member === "BlockList";
+}
+
+export function lowerNetBlockListNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): IrExpr {
+  if ((expr.arguments?.length ?? 0) !== 0) L.noLowering("new net.BlockList with arguments", expr, "Node's constructor takes none");
+  return { kind: "libCall", fn: "net.blockListNew", args: [], type: DYN, loc };
+}
+
+/** `net.BlockList.isBlockList(value)`. */
+export function lowerNetBlockListStatic(L: Lowerer, call: ts.CallExpression, callee: ts.Expression): IrExpr | null {
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "isBlockList" || call.arguments.length !== 1) return null;
+  if (!isNetBlockListCtor(L, callee.expression)) return null;
+  return { kind: "libCall", fn: "net.isBlockList", args: [L.lowerExprExpecting(call.arguments[0]!, DYN)], type: BOOL, loc: locOf(call) };
+}
+
+/** The literal names a `blockList` member. */
+function namesBlockList(lit: ts.ObjectLiteralExpression): boolean {
+  return lit.properties.some((p) => !ts.isSpreadAssignment(p) && p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === "blockList");
+}
+
+/** `net.createServer({ blockList }, handler?)`: the server as createServer(handler) builds it, then the list. Null for
+ * any other options. */
+function lowerNetServerWithBlockList(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | null {
+  const args = expr.arguments;
+  const options = args[0];
+  if (options === undefined || args.length > 2 || !ts.isObjectLiteralExpression(options) || options.properties.length !== 1) return null;
+  if (!namesBlockList(options)) return null;
+  const p = options.properties[0]!;
+  const source = ts.isPropertyAssignment(p) ? p.initializer : ts.isShorthandPropertyAssignment(p) ? (p.name as ts.Identifier) : null;
+  if (source === null) return null;
+  const list = L.lowerExprExpecting(source, DYN);
+  let server: IrExpr = { kind: "libCall", fn: "net.createServer", args: [], type: NETSERVER_T, loc };
+  if (args.length === 2) {
+    const { cb } = lowerCallbackArg(
+      L, args[1]!, "connection handlers", 1,
+      (t) => t.kind === "netSocket",
+      "use (socket) or ()",
+      [NETSOCKET_T],
+    );
+    server = { kind: "libCall", fn: "net.createServerCb", args: [cb], type: NETSERVER_T, loc };
+  }
+  return { kind: "libCall", fn: "net.serverBlockList", args: [server, list], type: NETSERVER_T, loc };
+}
+
 /** The parameter binding of a close listener, made checked-dynamic: an inline
  * function's own parameters, or a local function declaration named by the
  * listener identifier. Returns the nodes to release (dynParamsOf's contract). */
@@ -1632,7 +1688,7 @@ const NET_SOCKET_OPTIONS: ReadonlyMap<string, { code: number; type: IrType }> = 
 ]);
 
 /** The lowered `new net.Socket(options?)`: each option of the literal applies in source order. The others Node's
- * constructor reads (fd, signal, onread, blockList, typeOfService, highWaterMark) refuse here, by name. */
+ * constructor reads (fd, signal, onread, typeOfService, highWaterMark) refuse here, by name. */
 export function lowerNetSocketNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): IrExpr {
   const args = expr.arguments ?? [];
   let sock: IrExpr = { kind: "libCall", fn: "net.sockNew", args: [], type: NETSOCKET_T, loc };
@@ -1644,6 +1700,11 @@ export function lowerNetSocketNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLo
   for (const p of (options as ts.ObjectLiteralExpression).properties) {
     const named = (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) || ts.isShorthandPropertyAssignment(p);
     const key = named ? (p.name as ts.Identifier).text : "";
+    if (key === "blockList") {
+      const list = ts.isPropertyAssignment(p) ? p.initializer : ((p as ts.ShorthandPropertyAssignment).name as ts.Identifier);
+      sock = { kind: "libCall", fn: "net.sockBlockList", args: [sock, L.lowerExprExpecting(list, DYN)], type: NETSOCKET_T, loc };
+      continue;
+    }
     const option = NET_SOCKET_OPTIONS.get(key);
     if (option === undefined) {
       L.noLowering(
