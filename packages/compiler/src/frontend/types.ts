@@ -2222,7 +2222,10 @@ export function admitWeakTableIr(
 /* AN OBJECT THAT TAKES `Object.defineProperty`. A record has no per-property attributes, so an interface whose values are
  * defineProperty's target (socks-proxy-agent hides `userId` and `password` from enumeration this way) is checked-dynamic
  * everywhere: one object, the same properties and attributes wherever it travels. A record copy of it would make the
- * hidden members enumerable again. Keyed by the declaration; decided on the final load. */
+ * hidden members enumerable again. Keyed by the declaration; decided on the final load.
+ *
+ * Only a DATA shape: an interface with methods, or one that extends a class (`interface Client extends ClientImpl`, the
+ * class instance under its public face), stays what it was - untyped, its `client.emit.bind(client)` has no body to name. */
 let definedOn: ReadonlySet<ts.Node> = new Set();
 
 function shapeDeclarationOf(checker: ts.TypeChecker, type: ts.Type): ts.Node | undefined {
@@ -2266,13 +2269,20 @@ export function scanDefinePropertyShapes(program: ts.Program, isStdlibFile: (sf:
         const type = checker.getNonNullableType(checker.getTypeAtLocation(node.arguments[0]!));
         const declaration = shapeDeclarationOf(checker, type);
         if (declaration !== undefined && !isStdlibFile(declaration.getSourceFile()) &&
-          checker.getCallSignatures(type).length === 0 && checker.getConstructSignatures(type).length === 0) found.add(declaration);
+          checker.getCallSignatures(type).length === 0 && checker.getConstructSignatures(type).length === 0 &&
+          isDataShape(checker, type)) found.add(declaration);
       }
       node.forEachChild(visit);
     };
     sf.forEachChild(visit);
   }
   definedOn = found;
+}
+
+function isDataShape(checker: ts.TypeChecker, type: ts.Type): boolean {
+  if (type.getSymbol()!.flags & ts.SymbolFlags.Class) return false;
+  return checker.getPropertiesOfType(type).every((property) => !(property.flags & ts.SymbolFlags.Method) &&
+    !checker.declarationsOf(property).some((d) => (ts.isClassDeclaration(d.parent) || ts.isClassExpression(d.parent))));
 }
 
 export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
