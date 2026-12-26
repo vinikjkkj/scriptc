@@ -21366,6 +21366,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27601-finally-waits-for-the-promise-its-callback-returns.ts": {
+   "order": [
+    "<repo>/tests/corpus/27601-finally-waits-for-the-promise-its-callback-returns.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27603-crypto-aes256-every-length-and-split.ts": {
    "order": [
     "<repo>/tests/corpus/27603-crypto-aes256-every-length-and-split.ts"
