@@ -1580,6 +1580,9 @@ export type SymbolicResolver = (t: ts.Type) => ts.Type | null;
  * one new field here, not a new parameter at every call site. */
 export interface TypeMapperCtx {
   checker: ts.TypeChecker;
+  /** The program joins the Agent port: a `Duplex` there is whatever an agent's connect() answered, a runtime socket as
+   * often as a stream instance, so the TYPE is the checked-dynamic value that holds either one by identity. */
+  agentSockets?: boolean | undefined;
   shapes: ShapeRegistry;
   unions: UnionRegistry;
   classNamer: ClassNamer;
@@ -4600,6 +4603,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
         // extend, the fsStreamClassOf claim applied to zlib.
         zlibStreamClassOf(checker.declarationsOf(psym), psym.name, ctx.isStdlibFile)
       : null;
+    if (irName === "%Duplex" && ctx.agentSockets) return { kind: "dyn" };
     if (irName) return { kind: "object", className: irName };
   }
   // The WEB ReadableStream and its default reader (undici-types' / stream/web's
@@ -6304,7 +6308,8 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       // union id); the degenerate recursive spelling keeps its fence.
       if (
         arms.some((a) => a.kind === "dyn") &&
-        arms.every((a) => dynSubsumableUnionArm(a, ctx)) &&
+        // A promise of a checked-dynamic value rides too: boxed, it is still adopted by `await` and `then`.
+        arms.every((a) => (a.kind === "promise" && a.inner.kind === "dyn") || dynSubsumableUnionArm(a, ctx)) &&
         !unions.recursivePending(widened)
       ) {
         return DYN;
