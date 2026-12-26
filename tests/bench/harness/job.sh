@@ -54,6 +54,8 @@ finish() {
   lines=$(printf '%s\n' "${BUILDS[@]}"; if [ "$RAN" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/verdict.mjs" "$BENCH_WORK/result"; fi)
   if [ "$RAN" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/verdict.mjs" "$BENCH_WORK/result" >/dev/null || FAILED=1; fi
   printf '%s\n' "$lines"
+  # lab/xferorder: peak RSS, CPU and page faults of every rep
+  $BENCH_NODE -e 'const fs=require("fs"),p=require("path");const walk=(d)=>fs.readdirSync(d,{withFileTypes:true}).flatMap((e)=>e.isDirectory()?walk(p.join(d,e.name)):[p.join(d,e.name)]);for(const f of walk(process.argv[1]).filter((f)=>f.endsWith("pmon.json")).sort()){const j=JSON.parse(fs.readFileSync(f,"utf8"));console.log("FAULTS",p.relative(process.argv[1],f),"rss_kb",j.rss_peak_kb,"cpu_ms",Math.round(j.cpu_ru_ms),"minflt",j.minflt,"majflt",j.majflt)}' "$BENCH_WORK/result" || true
   { echo '```'; printf '%s\n' "$lines"; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
   [ "$st" != 0 ] && exit "$st"
   exit "$FAILED"
@@ -89,6 +91,17 @@ if [ "$program" = rest ]; then
         order_counts "$ART/layout/$side"
       fi
     fi
+  done
+  # lab/xferorder: one arm per order transferred from OTHER programs' recordings (harness/transfer/<program>.<label>.txt)
+  for side in "${sides[@]}"; do
+    o=$BENCH_WORK/out/$side
+    for t in "$BENCH_DIR/harness/transfer/$program".*.txt; do
+      [ -f "$t" ] || continue
+      label=${t##*/$program.}; label=${label%.txt}
+      SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $t" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -$label
+      rc=$?; note_build "$side-$label" $rc "$o/zapo-rest-mysql-$BACKEND-$label.build.log"
+      f=$o/zapo-rest-mysql-$BACKEND-$label.bin; [ $rc = 0 ] && [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-$label:$f"); }
+    done
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
   # RESTREACH: the compiler's own diagnostics of each REST build (warnings, SC codes, fences, refusals) go to the log through LABECHO
@@ -136,6 +149,13 @@ for side in "${sides[@]}"; do
       order_counts "$ART/layout/$side"
     fi
   fi
+  for t in "$BENCH_DIR/harness/transfer/$program".*.txt; do
+    [ -f "$t" ] || continue
+    label=${t##*/$program.}; label=${label%.txt}
+    SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $t" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -$label
+    rc=$?; note_build "$side-$label" $rc "$o/messaging-$store-$BACKEND-$label.build.log"
+    f=$o/messaging-$store-$BACKEND-$label.bin; [ $rc = 0 ] && [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-$label:$f"); }
+  done
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
