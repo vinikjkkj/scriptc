@@ -6794,6 +6794,13 @@ function validateFunction(
           err(`recordKeySet on undeclared shape "${s.shapeId}"`, s.loc);
           break;
         }
+        if (s.dynFields) {
+          if (shape.indexValue || s.overflowOnly) err(`recordKeySet dynFields on ${s.shapeId} needs a signature-free shape`, s.loc);
+          expectType(s.obj, { kind: "record", shapeId: s.shapeId }, "recordKeySet receiver");
+          expectType(s.key, STRING, "recordKeySet key");
+          expectType(s.value, DYN, "recordKeySet value");
+          break;
+        }
         if (!shape.indexValue) {
           // Signature-free dispatch: every declared field shares ONE type
           // (the frontend's gate), the value IS that type, and a key miss

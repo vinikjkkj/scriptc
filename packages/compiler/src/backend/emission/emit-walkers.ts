@@ -8,7 +8,7 @@
 import type { CEmitter } from "./emitter.js";
 import { compressFieldRuns, type FieldBlock } from "./field-loop.js";
 import { rcSitesRequested } from "./emitter.js";
-import { moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
+import { DYN, moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
 import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, dynNeverIn, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { cDecl, cStringLiteral, cType, elemAccess, releaseCallC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleAsyncSpawn, mangleClassStruct, mangleField, mangleFunction, mangleFnClosure, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
@@ -5021,18 +5021,19 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
    * anything, the documented divergence; typed values store directly),
    * an undeclared key inserts/replaces in the overflow map. Borrows r and
    * k; OWNS v (+1 moves in — released on the validation-failure path). */
-  export function recordKeySetHelper(E: CEmitter, shapeId: string): string {
-    const existing = E.recordKeySetFns.get(shapeId);
+  export function recordKeySetHelper(E: CEmitter, shapeId: string, dynFields = false): string {
+    const cacheKey = dynFields ? `${shapeId} dyn` : shapeId;
+    const existing = E.recordKeySetFns.get(cacheKey);
     if (existing) return existing;
     const shape = E.recordsById.get(shapeId);
     // Signature-free shapes dispatch over their (one-typed) declared
     // fields and TRAP on a miss (scr_record_key_miss — JS would add the
     // property, which a monomorphic struct cannot); overflow shapes keep
     // the map insert tail.
-    const iv = shape?.indexValue ?? shape?.fields[0]?.type;
+    const iv = dynFields ? DYN : (shape?.indexValue ?? shape?.fields[0]?.type);
     if (!shape || !iv) throw new Error(`emitter bug: keyed write on field-free non-overflow shape ${shapeId}`);
     const name = E.namer.name("sc_rks", shapeId, E.recordKeySetFns.size);
-    E.recordKeySetFns.set(shapeId, name);
+    E.recordKeySetFns.set(cacheKey, name);
     const struct = mangleRecordStruct(shapeId);
     const sig = `${E.link}void ${name}(${struct} *r, ScrStr *k, ${cDecl(iv, "v")})`;
     E.walkerProtos.push(`${sig}; /* r[k] = v on ${shapeId} */`);
@@ -5048,7 +5049,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         const cond = ownPresentCondC(shape, f.name, "r", E.undefinedArmTag(f.type), false);
         if (cond !== null) d.push(`    if (!(${cond})) scr_ord_note(r->${KEYLIST_MEMBER}, ${ord});`);
       };
-      if (iv.kind === "dyn" && shape.indexValue) {
+      if (iv.kind === "dyn" && (shape.indexValue || dynFields)) {
         const keyLit = cStringLiteral(Buffer.from(f.name, "utf8"));
         d.push(`    ScrDynPath p = { NULL, ${keyLit}, 0 };`);
         d.push(`    ${cDecl(f.type, "nv")} = ${E.dynCheckHelper(f.type)}(v, &p);`);

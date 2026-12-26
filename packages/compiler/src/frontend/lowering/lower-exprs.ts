@@ -17792,6 +17792,31 @@ export function staticAssertionOperand(L: Lowerer, node: ts.Expression, field: s
       // slots coerce); declared-key collisions at runtime validate against
       // the field's type through the emitted helper (a mismatch throws the
       // catchable TypeError — SEMANTICS.md).
+      // `(m as Record<string, unknown>)[k] = v` over a record m: the assertion changes no representation, so the write
+      // lands in m's own shape, each declared field validating the value.
+      if (shape && !shape.tuple && shape.fields.length === 0 && shape.indexValue?.kind === "dyn") {
+        const obj = L.lowerExpr(target.expression);
+        const own = obj.type.kind === "record" && obj.type.shapeId !== receiverIr.shapeId ? L.shapes.get(obj.type.shapeId) : undefined;
+        if (
+          own !== undefined && !own.tuple && !own.indexValue && own.fields.length > 0 && !shapeHasAccessorSlots(own) &&
+          own.fields.every((f) => L.dynConvertible(f.type))
+        ) {
+          const litKey = keyLiteralWithFolds(L, target.argumentExpression);
+          let key: IrExpr =
+            litKey !== null
+              ? { kind: "strLit", value: litKey, type: STRING, loc: locOf(target.argumentExpression) }
+              : L.lowerExpr(target.argumentExpression);
+          if (key.type.kind === "f64" || key.type.kind === "dyn") key = L.ensureString(key, target.argumentExpression);
+          if (key.type.kind !== "string") {
+            L.unsupported("SC1090", target.argumentExpression, "indexing records with non-string or non-number keys");
+          }
+          const value = L.coerceToExpected(L.lowerExpr(expr.right), DYN);
+          if (value.type.kind !== "dyn") L.badType(expr.right, L.typeOf(expr.right));
+          if (litKey === null) L.noteKeyPresenceDynWrite(obj, runtimeKeyFillOrder(L, target.argumentExpression, expr, own), locOf(expr));
+          else L.noteKeyPresenceWrite(obj, litKey, locOf(expr));
+          return { kind: "recordKeySet", obj, shapeId: (obj.type as IrType & { kind: "record" }).shapeId, key, value, dynFields: true, loc: locOf(expr) };
+        }
+      }
       if (shape && !shape.tuple) {
         // Literal keys — string literals AND numeric literals in their
         // canonical string spelling (`b[1] = v` writes field/key "1", JS's

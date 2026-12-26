@@ -8042,7 +8042,7 @@ class LlEmitter {
         // fields and TRAP on a miss (scr_record_key_miss — JS would add
         // the property, which a monomorphic struct cannot); overflow
         // shapes keep the map insert tail.
-        const iv = shape.indexValue ?? shape.fields[0]?.type;
+        const iv = s.dynFields === true ? DYN : (shape.indexValue ?? shape.fields[0]?.type);
         if (!iv) throw new Error(`llvm emitter bug: keyed write on field-free non-overflow shape ${s.shapeId}`);
         const vAcc = iv.kind === "f64" ? "f64" : iv.kind === "bool" ? "bool" : "ref";
         if (s.overflowOnly === true) {
@@ -8054,7 +8054,7 @@ class LlEmitter {
         }
         const join = B.newLabel("rks.j");
         this.declare(`declare zeroext i1 @scr_str_eq(ptr, ptr)`);
-        if (iv.kind === "dyn" && shape.indexValue) {
+        if (iv.kind === "dyn" && (shape.indexValue || s.dynFields === true)) {
           // A dyn-valued shape (the C recordKeySetHelper's dyn arm,
           // inline): declared keys VALIDATE the dyn value against the
           // field's type first (dynCheck — a mismatched write throws the
@@ -8111,8 +8111,14 @@ class LlEmitter {
             B.br(join);
             B.startBlock(ln);
           }
-          const ovf = this.recordOvfPtr(obj.name, s.shapeId);
-          this.mapSet(ovf, "str", vAcc, key.name, v.name);
+          if (shape.indexValue) {
+            const ovf = this.recordOvfPtr(obj.name, s.shapeId);
+            this.mapSet(ovf, "str", vAcc, key.name, v.name);
+          } else {
+            this.declare(`declare void @scr_record_key_miss(ptr)`);
+            B.line(`call void @scr_dyn_release(ptr ${v.name})`);
+            B.line(`call void @scr_record_key_miss(ptr ${key.name})`);
+          }
           B.br(join);
           B.startBlock(join);
           // MAY THROW exactly when a dyn value can validate against a
