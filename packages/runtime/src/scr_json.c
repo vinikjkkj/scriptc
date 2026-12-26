@@ -146,6 +146,7 @@ ScrDynObjExt *scr_dyn_ext_w(ScrDyn *d) {
   e->cname = NULL;
   e->hidden = NULL;
   e->slots = NULL;
+  e->err = NULL;
   e->extras = NULL;
   e->syms = NULL;
   e->idx = NULL;
@@ -181,6 +182,7 @@ static __attribute__((noinline)) void scr_dyn_ext_drop_block(ScrDynObjExt *e, bo
     scr_dyn_release(e->proto);
     scr_dyn_release(e->hidden);
     scr_dyn_release(e->slots);
+    if (e->err != NULL) scr_error_release(e->err);
     scr_dyn_release(e->extras);
   }
   /* A traced source was accounted for by the collector's trace; an untraced one is a plain counted reference on both paths. */
@@ -890,6 +892,7 @@ static void scr_dyn_trace(void *o, ScrTraceVisit visit, void *ctx) {
     /* scriptc's internal-slot table: an ordinary OBJ dyn holding ordinary
      * dyn values, so a cycle through one collects like any other. */
     visit(scr_dyn_ext(d)->slots, ctx);
+    if (__builtin_expect(scr_dyn_ext(d)->err != NULL, 0)) visit(scr_dyn_ext(d)->err, ctx);
     if (d->static_copy && dyn_origin_ntraced != 0) dyn_origin_trace(d, visit, ctx);
 #ifdef SCR_SYMTAB
     if (scr_dyn_ext(d)->syms != NULL) scr_dyn_sym_trace_table(scr_dyn_ext(d)->syms, visit, ctx);
@@ -8423,136 +8426,10 @@ ScrStr *scr_dyn_format_j(const ScrDyn *d) {
  * checked-dynamic boundary's error shape (the exception-snapshot
  * convention emit-walkers uses). Borrows e; +1 result.
  *
- * IDENTITY-CACHED: one error instance boxes to ONE dyn node, however many
- * times it crosses (Node passes the error OBJECT through, so `found.error
- * === thrown` and re-crossings compare reference-equal — the tracing
- * suite's shape). The cache retains both sides for the process (like the
- * dc registry; released atexit before the RC audit) and the node
- * SNAPSHOTS name/message/code at first crossing — a later mutation of the
- * error is invisible through it (SEMANTICS.md). The two lookups are hashed (below):
- * a closure that returns an error crosses once per error, in a hot loop. */
-typedef struct {
-  ScrError *err; /* retained (pins the address — no pointer reuse) */
-  ScrDyn *dyn;   /* retained */
-} ScrErrDynEnt;
-
-static ScrErrDynEnt *scr_errdyn_cache = NULL;
-static size_t scr_errdyn_n = 0, scr_errdyn_cap = 0;
-static bool scr_errdyn_teardown_registered = false;
-
-/* Two open-addressing indexes over the entries, one per direction (error address -> entry, dyn node address -> entry), so a
- * crossing costs the same at the first error and the millionth. A slot holds entry index + 1 (0 = empty); the FIRST entry
- * entered for a key wins, exactly what the scan it replaces answered. Entries are never removed before teardown. */
-static size_t *scr_errdyn_ix_err = NULL, *scr_errdyn_ix_dyn = NULL;
-static size_t scr_errdyn_ix_cap = 0; /* power of two, >= 2 * entries */
-
-static inline size_t scr_errdyn_hash(const void *p) {
-  return (size_t)(((uintptr_t)p >> 4) * (uintptr_t)0x9E3779B97F4A7C15ull);
-}
-
-/* The entry index holding `key` in `ix`, or SIZE_MAX. `byErr` picks which pointer of an entry the index is keyed by. */
-static size_t scr_errdyn_find(const size_t *ix, const void *key, bool byErr) {
-  if (scr_errdyn_ix_cap == 0) return SIZE_MAX;
-  const size_t mask = scr_errdyn_ix_cap - 1;
-  for (size_t h = (scr_errdyn_hash(key) >> 16) & mask;; h = (h + 1) & mask) {
-    const size_t s = ix[h];
-    if (s == 0) return SIZE_MAX;
-    const ScrErrDynEnt *ent = &scr_errdyn_cache[s - 1];
-    if ((byErr ? (const void *)ent->err : (const void *)ent->dyn) == key) return s - 1;
-  }
-}
-
-static void scr_errdyn_ix_insert(size_t *ix, size_t entry, bool byErr) {
-  const size_t mask = scr_errdyn_ix_cap - 1;
-  const void *key = byErr ? (const void *)scr_errdyn_cache[entry].err : (const void *)scr_errdyn_cache[entry].dyn;
-  for (size_t h = (scr_errdyn_hash(key) >> 16) & mask;; h = (h + 1) & mask) {
-    if (ix[h] == 0) {
-      ix[h] = entry + 1;
-      return;
-    }
-    const ScrErrDynEnt *ent = &scr_errdyn_cache[ix[h] - 1];
-    if ((byErr ? (const void *)ent->err : (const void *)ent->dyn) == key) return; /* an earlier entry keeps the key */
-  }
-}
-
-static void scr_errdyn_ix_grow(void) {
-  size_t cap = scr_errdyn_ix_cap ? scr_errdyn_ix_cap * 2 : 16;
-  while (cap < scr_errdyn_cap * 2) cap *= 2;
-  free(scr_errdyn_ix_err);
-  free(scr_errdyn_ix_dyn);
-  scr_errdyn_ix_err = calloc(cap, sizeof(size_t));
-  scr_errdyn_ix_dyn = calloc(cap, sizeof(size_t));
-  if (!scr_errdyn_ix_err || !scr_errdyn_ix_dyn) scr_trap("scriptc: out of memory\n");
-  scr_errdyn_ix_cap = cap;
-  for (size_t i = 0; i < scr_errdyn_n; i++) {
-    scr_errdyn_ix_insert(scr_errdyn_ix_err, i, true);
-    scr_errdyn_ix_insert(scr_errdyn_ix_dyn, i, false);
-  }
-}
-
-/* An entry is DEAD when nothing but the cache itself can reach either side: for the runtime-minted encoding the error is held
- * by the cache alone (rc 1) and the node by the cache plus the error's own expando bag (rc 2, the error's `props` slot is the
- * node); for a user class's box the error is held by the cache and the box (rc 2) and the box by the cache alone. No program
- * value names either, so dropping the pair is unobservable -- the same crossing later would rebuild the same snapshot of
- * the same (unreachable) error. Without this the cache pinned every error ever boxed, and every collection walked them. */
-static bool scr_errdyn_entry_dead(const ScrErrDynEnt *ent) {
-  /* The runtime-minted encoding: the node is an OBJ the error's own bag slot points at. */
-  if (ent->dyn->kind == SCR_DYN_OBJ) return ent->err->rc == 1 && ent->err->props == ent->dyn && ent->dyn->rc == 2;
-  /* A user class's BOX: the node is the OBJINST box over this very error. The error's holders are the table and the box
-   * (rc 2); the box's only holder is the table (rc 1). */
-  if (ent->dyn->kind == SCR_DYN_OBJINST) return ent->dyn->v.inst.o == (void *)ent->err && ent->err->rc == 2 && ent->dyn->rc == 1;
-  return false;
-}
-
-static size_t scr_errdyn_sweep_at = 4096;
-
-/* Drop the dead entries (amortized: it runs when the cache has doubled since the last sweep). The survivors are compacted and
- * both indexes rebuilt BEFORE any release, because a release can run teardown code that re-enters the cache. */
-static void scr_errdyn_sweep(void) {
-  size_t dead = 0;
-  for (size_t i = 0; i < scr_errdyn_n; i++) {
-    if (scr_errdyn_entry_dead(&scr_errdyn_cache[i])) dead++;
-  }
-  if (dead > 0) {
-    ScrErrDynEnt *drop = malloc(dead * sizeof *drop);
-    if (!drop) scr_trap("scriptc: out of memory\n");
-    size_t keep = 0, nd = 0;
-    for (size_t i = 0; i < scr_errdyn_n; i++) {
-      if (scr_errdyn_entry_dead(&scr_errdyn_cache[i])) drop[nd++] = scr_errdyn_cache[i];
-      else scr_errdyn_cache[keep++] = scr_errdyn_cache[i];
-    }
-    scr_errdyn_n = keep;
-    memset(scr_errdyn_ix_err, 0, scr_errdyn_ix_cap * sizeof(size_t));
-    memset(scr_errdyn_ix_dyn, 0, scr_errdyn_ix_cap * sizeof(size_t));
-    for (size_t i = 0; i < scr_errdyn_n; i++) {
-      scr_errdyn_ix_insert(scr_errdyn_ix_err, i, true);
-      scr_errdyn_ix_insert(scr_errdyn_ix_dyn, i, false);
-    }
-    scr_errdyn_sweep_at = scr_errdyn_n * 2 > 4096 ? scr_errdyn_n * 2 : 4096;
-    for (size_t i = 0; i < nd; i++) {
-      scr_dyn_release(drop[i].dyn); /* the cache's reference: the error's bag still holds the node */
-      scr_error_release(drop[i].err); /* last reference: the error frees and drops its bag, which frees the node */
-    }
-    free(drop);
-  } else {
-    scr_errdyn_sweep_at = scr_errdyn_n * 2;
-  }
-}
-
-static void scr_errdyn_teardown(void) {
-  for (size_t i = 0; i < scr_errdyn_n; i++) {
-    scr_error_release(scr_errdyn_cache[i].err);
-    scr_dyn_release(scr_errdyn_cache[i].dyn);
-  }
-  free(scr_errdyn_cache);
-  free(scr_errdyn_ix_err);
-  free(scr_errdyn_ix_dyn);
-  scr_errdyn_cache = NULL;
-  scr_errdyn_ix_err = scr_errdyn_ix_dyn = NULL;
-  scr_errdyn_ix_cap = 0;
-  scr_errdyn_n = scr_errdyn_cap = 0;
-}
-
+ * IDENTITY: one error instance has ONE dyn node while either side is held (Node passes the error OBJECT through, so
+ * `found.error === thrown` and re-crossings compare reference-equal). The pair holds each other and nothing else does: the error's
+ * bag (`props`) is the node and the node's ext holds the error. That is an ordinary ring, walked by the cycle collector. A user
+ * Error subclass needs no record: its box holds the instance and === compares instances. */
 /* The per-KIND prototype (%TypeError.prototype% and friends) — declared
  * here because the error encoding below is built before the singletons
  * are defined. */
@@ -8567,6 +8444,40 @@ static void scr_err_hide(ScrDyn *d, const char *key, size_t key_len, ScrDyn *v) 
 }
 
 static void scr_error_props_drop_impl(void *obj);
+static void scr_error_bag_install(void);
+
+/* The error `d` is the dyn side of, borrowed, or NULL. */
+static inline ScrError *scr_dyn_paired_error(const ScrDyn *d) {
+  return d->kind == SCR_DYN_OBJ ? scr_dyn_ext(d)->err : NULL;
+}
+
+/* Pair a fresh or caller-owned node with `e`: the node holds the error, the error's bag is the node. */
+static void scr_dyn_pair_error(ScrDyn *d, ScrError *e) {
+  if (d->kind != SCR_DYN_OBJ || scr_dyn_ext(d)->err != NULL) return;
+  scr_dyn_ext_w(d)->err = scr_error_retain(e);
+  if (e->props == NULL) {
+    scr_error_bag_install();
+    e->props = scr_dyn_retain(d);
+  }
+}
+
+/* A runtime error's count fell and stayed above zero (no header-wide candidacy): if only the pair holds the pair, free it now;
+ * otherwise it is a candidate only when the node holds something a ring could run through. */
+static void scr_error_ring_release_impl(ScrError *e) {
+  ScrDyn *d = e->props;
+  if (d->kind != SCR_DYN_OBJ) return;
+  ScrDynObjExt *x = d->v.obj.ext;
+  if (x == NULL || x->err != e) return;
+  if (e->rc == 1 && d->rc == 1) {
+    x->err = NULL;
+    scr_error_release(e);
+    return;
+  }
+  if (d->v.obj.len != 0 || (x->hidden != NULL && (scr_dyn_obj_has_own_prop(d, "cause", 5) || scr_dyn_obj_has_own_prop(d, "errors", 6)))) scr_cyc_on_release(e);
+}
+
+__attribute__((constructor)) static void scr_error_pairing_init(void) { scr_error_install_ring(&scr_error_ring_release_impl); }
+
 static bool scr_error_props_code_impl(ScrError *e, ScrStr **out);
 static size_t scr_error_props_count_impl(void *obj);
 static void scr_error_spill_set_impl(void *obj, int which, size_t pos);
@@ -8574,28 +8485,6 @@ static size_t scr_error_spill_get_impl(const void *obj, int which);
 static void scr_error_props_sync_impl(void *obj, int which);
 /* Both hooks the error unit consults once a property bag exists. */
 #define scr_error_install_props_drop(fn) (scr_error_install_props_drop((fn)), scr_error_install_props_code(&scr_error_props_code_impl), scr_error_install_props_count(&scr_error_props_count_impl), scr_error_install_props_spill(&scr_error_spill_set_impl, &scr_error_spill_get_impl, &scr_error_props_sync_impl))
-
-/* Enter one (error, dyn node) pair into the identity cache. Retains both. */
-static void scr_errdyn_enter(const ScrError *e, ScrDyn *d) {
-  if (scr_errdyn_n >= scr_errdyn_sweep_at) scr_errdyn_sweep();
-  if (scr_errdyn_n == scr_errdyn_cap) {
-    scr_errdyn_cap = scr_errdyn_cap ? scr_errdyn_cap * 2 : 8;
-    scr_errdyn_cache = realloc(scr_errdyn_cache, scr_errdyn_cap * sizeof *scr_errdyn_cache);
-    if (!scr_errdyn_cache) {
-      scr_trap("scriptc: out of memory\n");
-    }
-  }
-  if (!scr_errdyn_teardown_registered) {
-    scr_errdyn_teardown_registered = true;
-    scr_atexit(scr_errdyn_teardown);
-  }
-  if (scr_errdyn_ix_cap < scr_errdyn_cap * 2) scr_errdyn_ix_grow();
-  scr_errdyn_cache[scr_errdyn_n].err = scr_error_retain((ScrError *)e);
-  scr_errdyn_cache[scr_errdyn_n].dyn = scr_dyn_retain(d);
-  scr_errdyn_ix_insert(scr_errdyn_ix_err, scr_errdyn_n, true);
-  scr_errdyn_ix_insert(scr_errdyn_ix_dyn, scr_errdyn_n, false);
-  scr_errdyn_n++;
-}
 
 /* The registry descriptor of the USER class whose EXACT instance `e` is
  * (`class DB extends Error`), or NULL when `e` is a runtime error kind or
@@ -8667,10 +8556,7 @@ ScrDyn *scr_dyn_from_error(const ScrError *e) {
     ScrDyn *pl = scr_error_nonerr_payload(e);
     return pl != NULL ? scr_dyn_retain(pl) : scr_dyn_retain(scr_dyn_undefined());
   }
-  {
-    const size_t at = scr_errdyn_find(scr_errdyn_ix_err, e, true);
-    if (at != SIZE_MAX) return scr_dyn_retain(scr_errdyn_cache[at].dyn);
-  }
+  if (e->props != NULL && scr_dyn_paired_error(e->props) == e) return scr_dyn_retain(e->props);
   /* A USER Error subclass keeps its class: the box is the instance itself
    * (SCR_DYN_OBJINST), the representation a directly boxed `new DB()` already
    * gets, so instanceof, prototype members and identity agree with Node. The
@@ -8678,9 +8564,7 @@ ScrDyn *scr_dyn_from_error(const ScrError *e) {
   {
     const ScrDynClass *uc = scr_dyn_error_user_class(e);
     if (uc != NULL) {
-      ScrDyn *u = scr_dyn_new_objinst((void *)e, uc);
-      scr_errdyn_enter(e, u); /* the cache takes its own +1; the +1 from new_objinst is ours to return */
-      return u;
+      return scr_dyn_new_objinst((void *)e, uc);
     }
   }
   /* NODE'S SHAPE, built out of machinery that was already here and that
@@ -8853,7 +8737,7 @@ ScrDyn *scr_dyn_from_error(const ScrError *e) {
       me->props = scr_dyn_retain(d);
     }
   }
-  scr_errdyn_enter(e, d);
+  scr_dyn_pair_error(d, (ScrError *)e);
   return d;
 }
 
@@ -8907,12 +8791,11 @@ ScrError *scr_error_from_dyn(const ScrDyn *d) {
   return e;
 }
 
-/* Identity-cache access for the tracing/dc surfaces (the cache storage
- * stays private here). Reverse lookup answers +1 or NULL; put retains
- * both sides for the process. */
+/* The pairing for the tracing/dc surfaces. Reverse lookup answers +1 or NULL; put pairs the two (both retained). */
 ScrError *scr_errdyn_err_of(const ScrDyn *d) {
-  const size_t at = scr_errdyn_find(scr_errdyn_ix_dyn, d, false);
-  return at == SIZE_MAX ? NULL : scr_error_retain(scr_errdyn_cache[at].err);
+  if (scr_dyn_objinst_error_rooted(d)) return scr_error_retain((ScrError *)d->v.inst.o);
+  ScrError *e = scr_dyn_paired_error(d);
+  return e != NULL ? scr_error_retain(e) : NULL;
 }
 
 /* ── %Error.prototype% ─────────────────────────────────────────────────
@@ -9307,7 +9190,7 @@ void scr_dyn_error_ctor_fence(void) {
   scr_throw_error_msg(SCR_ERR_ERROR, msg, sizeof msg - 1);
 }
 
-void scr_errdyn_put(ScrError *e, ScrDyn *d) { scr_errdyn_enter(e, d); }
+void scr_errdyn_put(ScrError *e, ScrDyn *d) { scr_dyn_pair_error(d, e); }
 
 
 /* Receiver-kind-dispatched toString() on a checked-dynamic value (the
@@ -16938,9 +16821,9 @@ bool scr_dyn_err_instanceof(const ScrDyn *d, double kind) {
    * never came from an error answers false"). An ENGINE TypeError held
    * in 'unknown' thus answers false where Node answers true: covered by
    * lane dom-jsval-long-tail (needs the engine's class instanceof). */
-  const size_t at = scr_errdyn_find(scr_errdyn_ix_dyn, d, false);
-  if (at != SIZE_MAX) {
-    const ScrVt *vt = scr_errdyn_cache[at].err->vt;
+  const ScrError *paired = scr_dyn_paired_error(d);
+  if (paired != NULL) {
+    const ScrVt *vt = paired->vt;
     int k = (int)kind;
     return scr_error_vts[k].pre <= vt->pre && vt->pre <= scr_error_vts[k].post;
   }
@@ -17990,6 +17873,8 @@ ScrStr *scr_b64_missing_arg(void) {
  * HERE and not in scr_error.c so that unit stays linkable without the
  * checked-dynamic tree; the teardown reaches it through the hook below,
  * installed before any bag can exist (the DOMException cause precedent). */
+
+static void scr_error_bag_install(void) { scr_error_install_props_drop(&scr_error_props_drop_impl); }
 
 static void scr_error_props_drop_impl(void *obj) {
   ScrError *e = (ScrError *)obj;
