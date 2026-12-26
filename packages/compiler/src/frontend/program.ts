@@ -2447,6 +2447,77 @@ function cjsBackEdgeUseOffence7(
   return null;
 }
 
+/** True when evaluating `node` at a module's top level can run code of the program: a call (other than `require` and the `__esModule` marker),
+ * a construction or a tagged template outside every function body. */
+function runsCode7(node: ts.Node): boolean {
+  let found = false;
+  ts.walkPreorder(node, (n) => {
+    if (found || inDeferredPosition7(n)) return;
+    if (ts.isNewExpression(n) || ts.isTaggedTemplateExpression(n)) found = true;
+    else if (ts.isCallExpression(n)) {
+      const callee = n.expression.getText();
+      if (callee !== "require" && !(callee === "Object.defineProperty" && n.arguments[1]?.getText().slice(1, -1) === "__esModule")) found = true;
+    }
+  });
+  return found;
+}
+
+/** tsc's `export class C` (`exports.C = void 0` above the class, `exports.C = C` below) is compiled as the class itself, which has no "not attached yet":
+ * a member read before that statement ran must answer undefined and cannot. So a back edge onto such a module is admitted only when `importer` cannot
+ * run before the statement: the exporter requires nothing of the cluster above it, or no top level that executes before it runs any code. */
+function cjsClassExportBeforeCycleOffence7(
+  program: ts.Program,
+  importer: ts.SourceFile,
+  e: CycleEdge,
+  comp: readonly ts.SourceFile[],
+  lineOf: (node: ts.Node) => string,
+): string | null {
+  const decl = e.req?.decl;
+  if (decl === undefined || decl === null || !ts.isIdentifier(decl.name)) return null;
+  const binding = decl.name.text;
+  const read = new Set<string>();
+  ts.walkPreorder(importer, (n) => {
+    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === binding) read.add(n.name.text);
+  });
+  if (read.size === 0) return null;
+  const dep = e.dep;
+  const classes = new Set<string>();
+  const hoisted = new Set<string>();
+  let attach: { name: string; stmt: ts.Statement } | null = null;
+  for (const stmt of dep.statements) {
+    if (ts.isClassDeclaration(stmt) && stmt.name !== undefined) classes.add(stmt.name.text);
+    if (!ts.isExpressionStatement(stmt)) continue;
+    let x: ts.Expression = stmt.expression;
+    const names: string[] = [];
+    while (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(x.left) && x.left.expression.getText() === "exports") {
+      names.push(x.left.name.text);
+      x = x.right;
+    }
+    if (ts.isVoidExpression(x)) for (const n of names) hoisted.add(n);
+    else if (ts.isIdentifier(x) && classes.has(x.text)) {
+      const name = names.find((n) => hoisted.has(n) && read.has(n));
+      // The LAST such statement decides: every class before it has run too.
+      if (name !== undefined) attach = { name, stmt };
+    }
+  }
+  if (attach === null) return null;
+  const at = attach.stmt.getStart(dep);
+  const members = new Set(comp);
+  let early = false;
+  ts.walkPreorder(dep, (n) => {
+    if (early || !ts.isCallExpression(n) || n.expression.getText() !== "require") return;
+    const spec = n.arguments[0];
+    if (spec === undefined || !ts.isStringLiteral(spec)) return;
+    const to = resolveImport7(program, dep, spec.text);
+    if (to !== null && to !== dep && members.has(to) && (n.getStart(dep) < at || inDeferredPosition7(n))) early = true;
+  });
+  if (!early) return null;
+  const ran = comp.flatMap((m) => m.statements.filter((s) => !(m === dep && s.getStart(dep) >= at)));
+  const code = ran.find((s) => runsCode7(s));
+  if (code === undefined) return null;
+  return `'${binding}.${attach.name}' is a class that ${lineOf(attach.stmt)} attaches after requiring into the cycle, and code at ${lineOf(code)} can run before that: Node answers 'undefined' there and this lowering would answer the class`;
+}
+
 /** The benign-cycle admission engine over one import graph, shared by
  * preflight's static-module walk and the --dynamic subgraph walk
  * (appendDynamicImportModules). Given a BACK edge (importer → e.dep with
@@ -2644,7 +2715,7 @@ export function makeCycleAdmission(
     // it keeps the fence.
     if (e.stmt === undefined) {
       return comp.every((m) => m.isDeclarationFile || isCjsJsFile7(m))
-        ? cjsBackEdgeUseOffence7(program, importer, e, lineOf)
+        ? cjsBackEdgeUseOffence7(program, importer, e, lineOf) ?? cjsClassExportBeforeCycleOffence7(program, importer, e, comp, lineOf)
         : "the cycle closes through a require() edge into a module cluster that is not all CommonJS";
     }
     const use = backEdgeUseOffence7(program, importer, e.stmt, evaluated);
