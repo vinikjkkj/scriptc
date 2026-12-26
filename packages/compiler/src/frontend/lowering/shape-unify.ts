@@ -82,7 +82,7 @@
  * and shapes carrying internal `%` slots (both are part of a shape's
  * interned identity, and merging would move it).
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import type { IrExpr, IrFunction, IrRecordShape, IrType, SrcLoc } from "../../ir/nodes.js";
 import { canConvertToDyn, canDynCheckTo, DYN, internalSlotFields, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
@@ -443,6 +443,8 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
           // LAB ONLY: every interned width helper and identity pair, the full field list of every shape they name, the decline
           // reason per edge, and which shapes reach a key listing or are written.
           allHelpers: [...L.widthHelpers.keys()],
+          arrEdges: L.labArrEdges.map((e) => ({ ...e, line: labLine(e.file, e.start) })),
+          writes: labWrites(functions, L, new Set(pairs.flatMap((p) => [p.from, p.to])), new Set(L.labArrEdges.flatMap((e) => [e.from, e.to]))),
           pairs: pairs.map((p) => [p.from, p.to, p.helper]),
           notes,
           shapes: Object.fromEntries(
@@ -943,6 +945,60 @@ function labCrossings(functions: IrFunction[], L: Lowerer): Set<string> {
   walk(functions);
   walk(L.globalsList);
   labCrossed = out;
+  return out;
+}
+
+const labSources = new Map<string, string>();
+function labLine(file: string, start: number): number {
+  let s = labSources.get(file);
+  if (s === undefined) {
+    try { s = readFileSync(file, "utf8"); } catch { s = ""; }
+    labSources.set(file, s);
+  }
+  let n = 1;
+  for (let i = 0; i < start && i < s.length; i++) if (s.charCodeAt(i) === 10) n++;
+  return n;
+}
+
+/** LAB ONLY: every write through a record shape of a width edge, and every in-place array write on an element type of an
+ * array width edge, with its source position. Writes are what a width copy can lose. */
+function labWrites(functions: IrFunction[], L: Lowerer, shapes: Set<string>, elems: Set<string>): unknown[] {
+  const out: unknown[] = [];
+  const seen = new Set<object>();
+  const mutators = new Set(["push", "pop", "shift", "unshift", "splice", "sort", "reverse", "fill", "copyWithin", "setLength"]);
+  const elemKey = (e: unknown): string | null => {
+    const t = (e as { type?: IrType } | undefined)?.type;
+    if (t === undefined || t.kind !== "array") return null;
+    const k = typeKey(t.elem);
+    return elems.has(k) ? k : null;
+  };
+  let fnName = "";
+  const walk = (n: unknown): void => {
+    if (n === null || typeof n !== "object" || seen.has(n)) return;
+    seen.add(n);
+    if (Array.isArray(n)) { for (const x of n) walk(x); return; }
+    const o = n as Record<string, unknown>;
+    const kind = o["kind"] as string | undefined;
+    const loc = o["loc"] as SrcLoc | undefined;
+    const emit = (what: Record<string, unknown>): void => {
+      out.push({ ...what, kind, fn: fnName, file: loc?.file ?? "", line: loc === undefined ? 0 : labLine(loc.file, loc.start) });
+    };
+    if ((kind === "recordSet" || kind === "recordSrcSet" || kind === "recordKeySet" || kind === "recordKeyDelete") &&
+        typeof o["shapeId"] === "string" && shapes.has(o["shapeId"] as string)) {
+      emit({ shape: o["shapeId"], field: o["field"] ?? "[key]" });
+    } else if (kind === "arrIntrinsic" && mutators.has(o["method"] as string)) {
+      const k = elemKey(o["receiver"]);
+      if (k !== null) emit({ elem: k, method: o["method"] });
+    } else if (kind === "arraySet" || kind === "arrayClear") {
+      const k = elemKey(o["arr"]);
+      if (k !== null) emit({ elem: k, method: kind });
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  for (const f of functions) {
+    fnName = f.name;
+    walk(f.body);
+  }
   return out;
 }
 

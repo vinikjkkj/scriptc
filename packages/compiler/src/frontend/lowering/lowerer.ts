@@ -13822,11 +13822,15 @@ export class Lowerer {
     return name;
   }
 
+  /** LAB ONLY */
+  readonly labArrEdges: { from: string; to: string; how: string; text: string; file: string; start: number }[] = [];
+
   arrayWidthHelper(fromT: IrType & { kind: "array" }, toT: IrType & { kind: "array" }, loc: SrcLoc,): string | null {
     const fromElem = fromT.elem;
     const toElem = toT.elem;
     const elemLift = this.widthLiftPlan(fromElem, toElem);
     if (!elemLift || elemLift.how === "copy") return null;
+    this.labArrEdges.push({ from: typeKey(fromElem), to: typeKey(toElem), how: elemLift.how, text: `${this.fmt(fromT)} -> ${this.fmt(toT)}`, file: loc.file, start: loc.start });
     const key = `arr:${typeKey(fromElem)}:${typeKey(toElem)}`;
     const existing = this.widthHelpers.get(key);
     if (existing) return existing;
