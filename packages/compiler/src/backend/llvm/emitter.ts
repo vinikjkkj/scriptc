@@ -17868,7 +17868,7 @@ class LlEmitter {
     surface: (vt: IrType, expr: string, owned: boolean) => string,
   ): void {
     const B = this.B;
-    const shape = this.recordShape(shapeId);
+    this.recordShape(shapeId); // the shape must exist
     const struct = `%${mangleRecordStruct(shapeId)}`;
     const id = `@sc_kt_${this.keyTables++}`;
     const array = (name: string, type: string, items: readonly (string | number)[]): void => {
