@@ -20,6 +20,7 @@
  * The generated C is a debugging surface: locals keep their TS names inside
  * the mangled form and every statement carries a `source line` comment.
  */
+import { writeWatchRuntime } from "./writewatch.js";
 import { bestRank, cDefinedNames, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
 import { canonPlanOf } from "../../ir/num-canon.js";
 import { CLOSURE_C_STRUCT, closureStaticCInit } from "../closure-layout.js";
@@ -985,6 +986,11 @@ export class CEmitter {
   /** --layout-order: the profile order the function definitions are written in (undefined: the module's own order). */
   layoutOrder: LayoutOrder | undefined;
   readonly walkerDefs: string[] = [];
+  private watchNames = 0;
+  newWatchName(): string {
+    if (this.watchNames === 0) this.walkerProtos.push(...writeWatchRuntime());
+    return `sc_wws${this.watchNames++}`;
+  }
   /** Island host-call adapters, interned per (arity, void-ness): the one
    * uniform shape scr_jsval_from_closure calls — unpack the cell array,
    * call the closure through its real ABI (which CONSUMES its params, so
@@ -1862,9 +1868,11 @@ export class CEmitter {
       moduleUsesProcessEvents(this.mod) && needsRelease
         ? "scr_run_exit_listeners((double)scr_exit_code_hint_get()); "
         : "";
-    const releaseGlobals = needsRelease
+    // SCRIPTC_WRITEWATCH: one full pass while the program still holds its globals.
+    const watchPass = this.watchNames > 0 ? "  scr_ww_report();\n" : "";
+    const releaseGlobals = watchPass + (needsRelease
       ? `  ${runExitListeners}sc_release_globals();`
-      : `  /* no refcounted globals */`;
+      : `  /* no refcounted globals */`);
     const uncaught = (indent: string, releaseTop = false) => [
       `${indent}if (scr_exc_pending()) {`,
       `${indent}  scr_exc_print_uncaught();`,

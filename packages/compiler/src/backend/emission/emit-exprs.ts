@@ -2491,6 +2491,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         const args = e.args.map((a) => E.emitExpr(a));
         // Callees own their params: ownership of refcounted args moves.
         for (const a of args) E.moveTemp(a);
+        const watch = writeWatch(E, e, args.map((x) => x.name));
         // Async callee: the spawn wrapper runs the body eagerly to its
         // first suspension and returns the promise (+1). The call itself
         // never unwinds — rejections surface at await.
@@ -2501,6 +2502,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           return { name: "", type: e.type };
         }
         const t = E.newTemp(e.type, call);
+        if (watch !== null) E.line(watch(t.name));
         // The check runs AFTER the result temp joins the frame: an unwind
         // releases it (the dummy is NULL for refcounted returns).
         if (E.mayThrow.has(e.callee)) E.emitPendingCheck();
@@ -10649,4 +10651,45 @@ function emitAbsentMemberCheckC(E: CEmitter, recv: string, member: string): void
 export function recordKeyC(E: CEmitter, key: Temp): Temp {
   if (E.mod.absentStrings !== true || key.type.kind !== "string") return key;
   return { ...key, name: `(${key.name} == (ScrStr *)scr_str_absent_sentinel ? (ScrStr *)scr_str_undefined_key : ${key.name})` };
+}
+
+/* LAB ONLY (SCRIPTC_WRITEWATCH): every width copy is registered with a snapshot of the members the source and the copy share, both sides retained for ever.
+ * A later difference on either side is a write that the other side cannot see. See writewatch.ts. */
+function writeWatch(E: CEmitter, e: IrExpr & { kind: "call" }, args: string[]): ((result: string) => string) | null {
+  if (!process.env["SCRIPTC_WRITEWATCH"] || !/^%(rec|arr)\.width\./.test(e.callee)) return null;
+  const from = e.args[0]!.type;
+  const to = e.type;
+  const src = E.newWatchName();
+  E.line(`void *${src} = (void *)${args[0]}; scr_ww_hold(${src});`);
+  const file = e.loc.file.replace(/\\/g, "/").replace(/.*\/(provenance\/[0-9a-f]{8})[0-9a-f]*\//, "$1/").split("/").slice(-4).join("/");
+  const what = `${e.callee} ${from.kind === "record" ? from.shapeId : from.kind}->${to.kind === "record" ? to.shapeId : to.kind} ${file}@${e.loc.start}`;
+  let cmp: string;
+  if (from.kind === "array") cmp = "scr_ww_arr";
+  else if (from.kind === "record" && to.kind === "record") cmp = writeWatchRecord(E, from.shapeId, to.shapeId);
+  else return null;
+  return (result) => `scr_ww_add(${src}, (void *)${result}, ${cmp}, ${cStringLiteral(Buffer.from(what, "utf8"))});`;
+}
+
+function writeWatchRecord(E: CEmitter, from: string, to: string): string {
+  const key = `%writewatch:${from}:${to}`;
+  const have = E.dynBuilders.get(key);
+  if (have) return have;
+  const name = `sc_ww_${E.dynBuilders.size}`;
+  E.dynBuilders.set(key, name);
+  const names = (id: string): string[] => (E.mod.records ?? []).find((r) => r.id === id)!.fields.map((f) => f.name).filter((n) => !n.startsWith("%"));
+  const inTo = new Set(names(to));
+  const shared = names(from).filter((n) => inTo.has(n));
+  const d = [`static unsigned ${name}(void *s, void *c, unsigned char *snap, size_t *bytes, const char **fs, const char **fc) {`];
+  d.push(`  ${mangleRecordStruct(from)} *a = s; ${mangleRecordStruct(to)} *b = c; unsigned r = 0; size_t o = 0; (void)a; (void)b;`);
+  for (const [v, bit, out] of [["a", 1, "fs"], ["b", 2, "fc"]] as const) {
+    for (const f of shared) {
+      const m = `${v}->${mangleField(f)}`;
+      d.push(`  if (snap) { if (bytes) memcpy(snap + o, &${m}, sizeof ${m}); else if (memcmp(snap + o, &${m}, sizeof ${m}) != 0) { r |= ${bit}; *${out} = ${cStringLiteral(Buffer.from(f, "utf8"))}; memcpy(snap + o, &${m}, sizeof ${m}); } }`);
+      d.push(`  o += sizeof ${m};`);
+    }
+  }
+  d.push(`  if (bytes) *bytes = o;`, `  return r;`, `}`);
+  E.walkerProtos.push(`static unsigned ${name}(void *, void *, unsigned char *, size_t *, const char **, const char **);`);
+  E.walkerDefs.push(...d);
+  return name;
 }
