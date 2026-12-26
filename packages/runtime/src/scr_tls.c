@@ -2607,7 +2607,7 @@ ScrBytes *scr_tls_pem_from_dyn(const ScrDyn *v, const char *what) {
  * that changes Node-observable behavior must work or fence, never
  * silently drop. Undocumented keys drop, exactly Node. */
 static const char *const SCR_TLS_SRV_FENCED_OPTIONS[] = {
-  "ALPNProtocols", "ALPNCallback", "allowHalfOpen", "ciphers",
+  "ALPNProtocols", "ALPNCallback", "allowHalfOpen", "blockList", "ciphers",
   "clientCertEngine", "crl", "dhparam", "ecdhCurve", "enableTrace",
   "handshakeTimeout", "highWaterMark", "honorCipherOrder", "keepAlive",
   "keepAliveInitialDelay", "maxVersion", "minVersion", "noDelay",
@@ -3501,6 +3501,20 @@ static const char *const SCR_TLS_CONNECT_DIAL[] = {
   "autoSelectFamily", "autoSelectFamilyAttemptTimeout", "family", "hints", "localAddress", "localPort", "lookup", "path", NULL,
 };
 
+/* Options a client record may carry that are refused only when the value asks for something. A blockList is one
+ * whatever it holds: connecting without consulting it reaches the addresses it forbids. */
+static const char *const SCR_TLS_CONNECT_ASKED[] = { "allowPartialTrustChain", "blockList", "certificateCompression", "requestOCSP", NULL };
+
+static bool scr_tls_connect_asks(const char *name, const ScrDyn *v) {
+  for (size_t k = 0; SCR_TLS_CONNECT_ASKED[k] != NULL; k++) {
+    if (strcmp(name, SCR_TLS_CONNECT_ASKED[k]) != 0) continue;
+    if (v->kind == SCR_DYN_UNDEF || v->kind == SCR_DYN_NULL) return false;
+    if (v->kind == SCR_DYN_ARR) return v->v.arr.len > 0;
+    return scr_tls_dyn_truthy(v);
+  }
+  return false;
+}
+
 static bool scr_tls_connect_dial_member(const char *name) {
   for (size_t k = 0; SCR_TLS_CONNECT_DIAL[k] != NULL; k++) {
     if (strcmp(name, SCR_TLS_CONNECT_DIAL[k]) == 0) return true;
@@ -3735,6 +3749,12 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       /* null is "not given", and so is a falsy path or socket */
       if (v->kind == SCR_DYN_NULL) continue;
       if (strcmp(e->key, "socket") == 0 && !scr_tls_dyn_truthy(v)) continue;
+      /* asked for only by a value that is set: false (or an empty list) asks for nothing */
+      if (scr_tls_connect_asks(e->key, v)) {
+        scr_tls_opt_fence("tls.connect", e->key, "this runtime does not carry it out");
+        ok = false;
+        continue;
+      }
       for (size_t k = 0; SCR_TLS_CONNECT_FENCED_OPTIONS[k] != NULL; k++) {
         if (strcmp(e->key, SCR_TLS_CONNECT_FENCED_OPTIONS[k]) == 0) {
           scr_tls_opt_fence("tls.connect", e->key,
