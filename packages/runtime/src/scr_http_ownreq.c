@@ -1864,8 +1864,25 @@ static void own_freed(ScrHttpClientReq *c) {
 }
 
 static const ScrHttpOwnOps OWN_OPS = {
-  &own_write, &own_end_native, &own_on, &own_response, &own_error, &own_close, &own_timeout, &own_upgrade,
-  &own_socket, &own_closes, &own_keeps, &own_freed, &own_settle, &own_invoke, &own_get, &own_set, &own_free, &own_trace, &own_state,
+  .write = &own_write,
+  .end = &own_end_native,
+  .on = &own_on,
+  .response = &own_response,
+  .error = &own_error,
+  .close = &own_close,
+  .timeout = &own_timeout,
+  .upgrade = &own_upgrade,
+  .socket = &own_socket,
+  .closes = &own_closes,
+  .keeps = &own_keeps,
+  .freed = &own_freed,
+  .settle = &own_settle,
+  .invoke = &own_invoke,
+  .get = &own_get,
+  .set = &own_set,
+  .free = &own_free,
+  .trace = &own_trace,
+  .state = &own_state,
 };
 
 /* ── the constructor ──────────────────────────────────────────────────── */
