@@ -12785,6 +12785,10 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       tsType = L.checker.getAwaitedType(tsType) ?? tsType;
     }
     let mapped = L.mapPrintedLiteralTypeOf(expr, tsType);
+    // A literal written at one of Node's connect-option types: that value is the checked-dynamic object.
+    if (mapped?.kind === "dyn" && isNodeConnectOptionsValue(tsType, { checker: L.checker, isStdlibFile: (sf) => L.isStdlibFile(sf) })) {
+      return expr.properties.some(ts.isSpreadAssignment) ? lowerDynSpreadObjectLiteral(L, expr) : lowerDynObjectLiteral(L, expr);
+    }
     /** The CONTEXTUAL union, when the slot's type mapped to one and the
      * literal therefore had to pick an arm to build as. Kept out here so
      * the refusal below can tell "the slot is a union and no arm fit"

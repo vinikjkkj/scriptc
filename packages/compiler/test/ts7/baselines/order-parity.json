@@ -21283,6 +21283,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27481-connect-option-types-named-in-every-position/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27481-connect-option-types-named-in-every-position/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27482-optional-and-tag-additions-to-connect-options-keep-every-key/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27482-optional-and-tag-additions-to-connect-options-keep-every-key/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2749-async-lambda-into-union-promise-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2749-async-lambda-into-union-promise-slot.ts"
