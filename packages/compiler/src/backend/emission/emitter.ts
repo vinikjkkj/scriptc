@@ -3525,9 +3525,13 @@ function labPark(text: string): string {
     let block: number[] = [];
     for (let i = 0; i < body.length; i++) {
       const l = body[i]!;
-      const s = /^\s*sc_f->sc_tmp_(sc_t\d+) = sc_t\d+;/.exec(l);
-      if (s) { saved.push(s[1]!); continue; }
       if (!/\b\w*_park\w*\(sc_b\b/.test(l)) continue;
+      // only the contiguous spill block right before this park: temps spilled for another kind of suspension are out of scope here
+      saved = [];
+      for (let q = i - 1; q >= 0 && /^\s*sc_(?:f|b)->[\w.]+ = /.test(body[q]!); q--) {
+        const s = /^\s*sc_f->sc_tmp_(sc_t\d+) = sc_t\d+;/.exec(body[q]!);
+        if (s) saved.push(s[1]!);
+      }
       let r = i + 1;
       while (r < body.length && !/^\s*sc_S\d+:;/.test(body[r]!)) r++;
       if (r === body.length) { saved = []; continue; }
