@@ -1401,6 +1401,7 @@ static void scr_process_exit_now(void) {
   { extern void scr_f64_census_flush(void); scr_f64_census_flush(); }
 #endif
   scr_layout_prof_flush();
+  { extern void scr_lab_flush(void) __attribute__((weak)); if (scr_lab_flush) scr_lab_flush(); } /* LAB */
   _Exit((int)scr_process_exitcode_effective());
 }
 

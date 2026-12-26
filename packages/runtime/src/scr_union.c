@@ -19,6 +19,13 @@ static long scr_live_unions = 0;
 long scr_union_live_count(void) { return scr_live_unions; }
 #endif
 
+/* LAB (ram10): the control for the union census. No emitted-code change, no side table: allocations, live at peak, live at exit. */
+#include <stdio.h>
+#include <stdlib.h>
+static unsigned long long plain_alloc, plain_live, plain_peak;
+void scr_lab_flush(void) { static int done; if (done) return; done = 1; fprintf(stderr, "UPLAIN %llu %llu %llu\n", plain_alloc, plain_peak, plain_live); }
+static void plain_born(void) { if (!plain_alloc++) atexit(scr_lab_flush); if (++plain_live > plain_peak) plain_peak = plain_live; }
+
 static void scr_union_trace(void *o, ScrTraceVisit visit, void *ctx) {
   ScrUnion *u = (ScrUnion *)o;
   if (u->vt & 1u) visit(scr_union_peek(u), ctx);
@@ -32,6 +39,7 @@ static void scr_union_gcfree(void *o) {
 #ifdef SCR_RC_AUDIT
   scr_live_unions--;
 #endif
+  plain_live--;
   scr_cyc_free(u);
 }
 
@@ -44,6 +52,7 @@ static ScrUnion *scr_union_alloc(uint32_t tag) {
 #ifdef SCR_RC_AUDIT
   scr_live_unions++;
 #endif
+  plain_born();
   return u;
 }
 
@@ -129,6 +138,7 @@ void scr_union_release(ScrUnion *u) {
 #ifdef SCR_RC_AUDIT
     scr_live_unions--;
 #endif
+    plain_live--;
     scr_cyc_free(u);
   } else if (u->vt & 1u) {
     /* A possible cycle root only when its arm carries a cycle header: arm_trace is NULL for f64, bool, string and bytes arms (and
