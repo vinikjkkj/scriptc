@@ -20,4 +20,5 @@ if [ "$S" = mysql ] || [ "$S" = postgres ]; then KEEP=$S $BENCH_NODE $H/ladder-n
 if [ "$S" = postgres ]; then $BENCH_NODE $H/ladder-pgstatic.mjs "$D"; fi
 if [ "$S" = mysql ]; then $BENCH_NODE $H/ladder-poolorder.mjs "$D"; $BENCH_NODE $H/ladder-mysqlstatic.mjs "$D"; $BENCH_NODE $H/ladder-disableeval.mjs "$D"; fi
 if [ "$S" = mysql ] && [ "${PLAIN_POOL:-0}" != 1 ]; then $BENCH_NODE $H/ladder-apppool.mjs "$D"; fi
+if [ "${WIDTH_PROBE:-0}" = 1 ]; then cp $H/widthprobe.ts "$D/"; sed -i "1i import { runWidthProbe } from './widthprobe'\nrunWidthProbe()" "$D/messaging.bench.ts"; fi
 echo "built $D"
