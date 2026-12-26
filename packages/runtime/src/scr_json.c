@@ -10118,6 +10118,128 @@ bool scr_dyn_handle_has_expando(const ScrDyn *d, const char *key, size_t key_len
  * predicates) for `in` and the for-in presence guard: set by the handle unit. */
 bool (*scr_handle_inherited_has_hook)(const ScrDyn *v, const char *key, size_t key_len) = NULL;
 
+/* ── socket and stream methods read as values ──────────────────────────
+ * `s.cork && s.cork()`, `socket.once('finish', socket.destroy)`: Node answers the prototype's function, one per
+ * method, and takes the receiver from `this` at the call. A call written as `s.cork()` never comes here. */
+static const char *const scr_dynm_names[] = {
+    "on", "once", "removeListener", "removeAllListeners", "prependListener", "prependOnceListener", "emit",
+    "listenerCount", "listeners", "rawListeners", "eventNames", "setMaxListeners", "getMaxListeners", "write", "end",
+    "destroy", "destroySoon", "pause", "resume", "isPaused", "read", "unshift", "setEncoding", "pipe", "unpipe", "cork",
+    "uncork", "setDefaultEncoding", "setNoDelay", "setKeepAlive", "setTimeout", "ref", "unref", "connect", "address",
+    "resetAndDestroy", "getPeerCertificate", "isSessionReused", "getSession", "flush", "close", "reset", "params"};
+#define SCR_DYNM_N (sizeof scr_dynm_names / sizeof *scr_dynm_names)
+static struct {
+  ScrClosure clo;
+  const char *name;
+} scr_dynm_fns[SCR_DYNM_N];
+
+static ScrDyn *scr_dynm_thunk(ScrClosure *c, ScrDyn *const *args, size_t argc) {
+  const char *name = ((const __typeof__(scr_dynm_fns[0]) *)c)->name;
+  ScrDyn *recv = scr_dyn_this_get(); /* +1 */
+  ScrDyn *r = NULL;
+  bool handled = false;
+  if (recv->kind == SCR_DYN_HANDLE && scr_dyn_handle_ops_of(recv)->builtin != NULL) {
+    r = scr_dyn_handle_ops_of(recv)->builtin(recv->v.handle.ptr, recv, name, args, argc, name);
+    handled = true;
+  } else if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL && scr_dyn_objinst_emitter(recv) != NULL) {
+    r = scr_dyn_stream_hooks->builtin(scr_dyn_objinst_emitter(recv), recv, name, args, argc, &handled);
+  }
+  if (!handled) {
+    char msg[128];
+    int n = snprintf(msg, sizeof msg, "%s called on an incompatible receiver", name);
+    scr_throw_error_msg(SCR_ERR_TYPE, msg, (size_t)n);
+  }
+  scr_dyn_release(recv);
+  return r;
+}
+
+ScrDyn *scr_dyn_method_value(const char *name) {
+  if (strcmp(name, "addListener") == 0) name = "on"; /* Node: one function under both names */
+  if (strcmp(name, "off") == 0) name = "removeListener";
+  for (size_t i = 0; i < SCR_DYNM_N; i++) {
+    if (strcmp(name, scr_dynm_names[i]) != 0) continue;
+    if (scr_dynm_fns[i].name == NULL) {
+      scr_closure_init_static(&scr_dynm_fns[i].clo, (void *)scr_dynm_thunk);
+      scr_dynm_fns[i].name = scr_dynm_names[i];
+    }
+    return scr_dyn_new_func(&scr_dynm_fns[i].clo, scr_dynm_thunk, 0, "()", scr_dynm_names[i]);
+  }
+  return NULL;
+}
+
+typedef struct {
+  size_t rc;
+  void *owner;
+  void (*release)(void *);
+  ScrDyn *(*read)(void *, bool, const char *);
+  bool writable;
+} ScrStateView;
+
+static void *scr_stateview_retain(void *p) {
+  ((ScrStateView *)p)->rc++;
+  return p;
+}
+static void scr_stateview_release(void *p) {
+  ScrStateView *v = (ScrStateView *)p;
+  if (--v->rc == 0) {
+    v->release(v->owner);
+    free(v);
+  }
+}
+static ScrDyn *scr_stateview_get(void *p, const char *key, size_t len) {
+  ScrStateView *v = (ScrStateView *)p;
+  (void)len;
+  ScrDyn *r = v->read(v->owner, v->writable, key);
+  if (r == NULL && !scr_exc_pending()) {
+    char msg[160];
+    int n = snprintf(msg, sizeof msg, "reading '%.60s' of %s on a dynamic value is not supported yet", key,
+                     v->writable ? "_writableState" : "_readableState");
+    scr_throw_error_msg(SCR_ERR_ERROR, msg, (size_t)n);
+  }
+  return r;
+}
+static ScrDyn *scr_stateview_invoke(void *p, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
+                                    const char *what) {
+  (void)p; (void)self; (void)method; (void)args; (void)argc;
+  char msg[160];
+  int n = snprintf(msg, sizeof msg, "calling %s on a stream's state object is not supported yet", what);
+  scr_throw_error_msg(SCR_ERR_ERROR, msg, (size_t)n);
+  return NULL;
+}
+static bool scr_stateview_set(void *p, const char *key, size_t len, const ScrDyn *value) {
+  (void)p; (void)key; (void)len; (void)value;
+  return false;
+}
+static const ScrDynHandleOps scr_stateview_ops = {
+    "Object", &scr_stateview_retain, &scr_stateview_release, &scr_stateview_invoke, &scr_stateview_get, &scr_stateview_set,
+    NULL, NULL, NULL, NULL, NULL,
+};
+
+ScrDyn *scr_dyn_state_view(void *owner, void (*release)(void *), ScrDyn *(*read)(void *, bool, const char *), bool writable) {
+  ScrStateView *v = calloc(1, sizeof *v);
+  if (!v) scr_trap("scriptc: out of memory\n");
+  v->owner = owner;
+  v->release = release;
+  v->read = read;
+  v->writable = writable;
+  scr_dyn_handle_install(SCR_DYNH_STATEVIEW, &scr_stateview_ops);
+  ScrDyn *d = scr_dyn_new_handle(v, SCR_DYNH_STATEVIEW); /* retains */
+  return d;
+}
+
+/* `key in v` for the members of a native socket or a runtime stream. */
+bool scr_dyn_native_has(const ScrDyn *d, const char *key, size_t key_len) {
+  if (d->kind == SCR_DYN_HANDLE) {
+    const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
+    return ops->has != NULL && ops->has(d->v.handle.ptr, key, key_len);
+  }
+  if (d->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL) {
+    ScrEmitter *em = scr_dyn_objinst_emitter(d);
+    return em != NULL && scr_dyn_stream_hooks->has(em, key, key_len);
+  }
+  return false;
+}
+
 bool scr_dyn_obj_key_present(const ScrDyn *d, const char *key, size_t key_len) {
   ScrDyn *own = scr_handle_own_props(d);
   if (own != NULL && scr_dyn_obj_has_own_prop(own, key, key_len)) return true;
@@ -10859,6 +10981,20 @@ static void scr_jb_put_recv_ctor(ScrJsonBuf *b, const ScrDyn *recv) {
  * than answered wrongly. Other kinds carry no own properties a delete
  * could remove, so they answer true like JS. Both borrowed. */
 static void scr_dyn_module_ns_throw(const char *a, const ScrStr *key, const char *b);
+/* The borrowed table of the string properties a program assigned onto a value that has method values (a socket, a
+ * runtime stream), or NULL. */
+static ScrDyn *scr_dyn_native_own(const ScrDyn *d) {
+  if (d->kind == SCR_DYN_HANDLE) {
+    const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
+    return ops->builtin != NULL ? ops->sym_bag(d->v.handle.ptr, false) : NULL;
+  }
+  if (d->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL) {
+    ScrEmitter *em = scr_dyn_objinst_emitter(d);
+    return em != NULL ? scr_dyn_stream_hooks->sym_bag(em, false) : NULL;
+  }
+  return NULL;
+}
+
 bool scr_dyn_key_delete(ScrDyn *recv, ScrStr *key) {
   if (recv != NULL && recv->kind == SCR_DYN_PROXY) return SCR_PX->del(recv, key);
   if (recv != NULL && recv->kind == SCR_DYN_BYTES && !recv->static_copy && recv->v.bytes->own != NULL) {
@@ -10870,6 +11006,13 @@ bool scr_dyn_key_delete(ScrDyn *recv, ScrStr *key) {
     scr_jb_puts(&sb, "Cannot convert undefined or null to object");
     scr_throw_error(SCR_ERR_TYPE, scr_jb_finish(&sb));
     return false;
+  }
+  { /* a property the program assigned onto a native socket or runtime stream */
+    ScrDyn *bag = scr_dyn_native_own(recv);
+    if (bag != NULL && scr_dyn_obj_get(bag, key->data, key->len) != NULL) {
+      scr_dyn_obj_unset(bag, key->data, key->len);
+      return true;
+    }
   }
   if (recv->kind == SCR_DYN_JSVAL) {
     /* `delete o.k` removes the property from the REAL engine object (aliasing preserved, island-side readers see it). Before this arm the
@@ -11473,6 +11616,10 @@ void scr_dyn_key_set(ScrDyn *recv, ScrStr *key, ScrDyn *value) {
    * loud ladder. */
   if (scr_dyn_class_ops != NULL && scr_dyn_class_ops->set(recv, key, value)) return;
   if (recv->kind == SCR_DYN_OBJINST) {
+    if (scr_dyn_stream_hooks != NULL) { /* `stream.write = wrapper`: an own property on a runtime stream */
+      ScrEmitter *em = scr_dyn_objinst_emitter(recv);
+      if (em != NULL && scr_dyn_stream_hooks->set(em, key->data, key->len, value)) return;
+    }
     scr_dyn_objinst_fence(recv, "a property write");
     return;
   }

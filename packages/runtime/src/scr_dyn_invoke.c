@@ -1784,6 +1784,7 @@ static ScrDyn *dyn_rebound_intrinsic_call(const ScrDyn *fn, const ScrDyn *thisv,
  * said false would be a fresh disagreement in place of the one being
  * closed. One table, three callers (read, `in`, call), no drift. */
 bool scr_dyn_has_intrinsic_method(const ScrDyn *recv, const char *key, size_t key_len) {
+  if (scr_dyn_native_has(recv, key, key_len)) return true;
   if (recv->kind == SCR_DYN_OBJ && recv->null_proto) return false;
   if (recv->kind == SCR_DYN_PROXY) return false; /* `in` is the has trap's (or the target's) answer */
   /* A boxed class INSTANCE's members are the emitted table's, and the
@@ -2097,7 +2098,7 @@ ScrDyn *scr_dyn_objinst_miss(ScrDyn *d, const ScrStr *key) {
     if (scr_exc_pending()) return NULL;
   }
   /* readable*, writable*, destroyed, closed, allowHalfOpen, bytesWritten: the stream's state cells */
-  if (scr_dyn_stream_hooks != NULL && key->len >= 6 && strchr("rwdcab", key->data[0]) != NULL) {
+  if (scr_dyn_stream_hooks != NULL) { /* a runtime stream's state, methods and own properties */
     ScrEmitter *sem = scr_dyn_objinst_emitter(d);
     ScrDyn *v = sem != NULL ? scr_dyn_stream_hooks->get(sem, key->data, key->len) : NULL;
     if (v != NULL) return v;
