@@ -2434,7 +2434,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     const originRecover = (ind: string): string => {
       const { retain } = vAdapters(t);
       const tk = cStringLiteral(Buffer.from(key, "utf8"));
-      return `${ind}if (d->static_copy) { void *sc_o = scr_dyn_origin_take(d, ${tk}); if (sc_o != NULL) return (${cType(t).trim()})${retain}(sc_o); }`;
+      const sc_probe = t.kind === "record" && !soft ? `${ind}{ extern void scr_lab_reach(const char *, int); scr_lab_reach(${cStringLiteral(Buffer.from(`entry ${t.shapeId}`, "utf8"))}, d->static_copy ? 1 : 0); }\n` : "";
+      return `${sc_probe}${ind}if (d->static_copy) { void *sc_o = scr_dyn_origin_take(d, ${tk}); if (sc_o != NULL) return (${cType(t).trim()})${retain}(sc_o); }`;
     };
     switch (t.kind) {
       case "f64":
