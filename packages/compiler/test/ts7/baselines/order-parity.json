@@ -31376,6 +31376,12 @@
     "<repo>/tests/corpus/27462-lone-surrogate-halves-untyped/main.js"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27332-keyed-read-of-a-large-table.ts": {
+   "order": [
+    "<repo>/tests/corpus/27332-keyed-read-of-a-large-table.ts"
+   ],
+   "diags": []
   }
  }
 }
