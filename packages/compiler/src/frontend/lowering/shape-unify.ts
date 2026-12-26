@@ -273,6 +273,16 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     return s.declaredOrder ?? s.fields.map((f) => f.name);
   };
 
+  /** May this member's instances carry a REQUIRED scalar slot they never write? The own-key mask then says the key is absent on
+   * every surface (the completed-literal machinery), which holds only if every value of the shape is built by a literal that
+   * establishes the mask: no checked crossing builds it, no literal spells it through a spread, no spread copies it and no
+   * computed key reads it (an unwritten required slot answers no read). */
+  let unmasked: Set<string> | null = null;
+  const absentSlotOk = (m: string, component: string[]): boolean => {
+    unmasked ??= collectUnmaskedShapes(functions, L);
+    return !unmasked.has(m) && !component.some((x) => keyedShapes().has(x) || L.completedSpreadSites.some((site) => site.shapeId === x));
+  };
+
   /** Would merging these two components hold? The answer is a merged field
    * list, or a reason it is not one. */
   const tryMerge = (
@@ -326,6 +336,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
         if (reserved?.has(n) === true) return `added-shadows-a-drop-entry ${n}`;
         const t = byName.get(n)!.type;
         if (absentable(L, t)) continue;
+        if ((t.kind === "f64" || t.kind === "bool") && absentSlotOk(m, ms)) continue;
         // MEASUREMENT ONLY, and REPORT-ONLY by construction (the rewrite
         // below refuses to run under it): what obligation 1 costs, counted
         // instead of assumed. Admitting a required added field needs a
@@ -482,6 +493,9 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
       }
     }
   }
+  // each member's own fields, before the canonical shape takes the merged list
+  const before = new Map<string, Set<string>>();
+  for (const ms of members.values()) if (ms.size > 1) for (const id of ms) before.set(id, new Set(shapeOf(id).fields.map((f) => f.name)));
   for (const [root, ms] of members) {
     if (ms.size < 2) continue;
     const m = merged.get(root)!;
@@ -497,9 +511,11 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     const shape = shapeOf(canonId);
     // The canonical shape's OWN field types still name pre-merge shapes;
     // substitution below rewrites them in place along with everything else.
-    if ([...ms].some((x) => L.carryShapes.has(x))) {
+    const gains = [...ms].some((id) => m.fields.some((f) => !absentable(L, f.type) && !before.get(id)!.has(f.name)));
+    if (gains) L.requiredAbsentTargets.add(canonId);
+    if (gains || [...ms].some((x) => L.carryShapes.has(x))) {
       for (const id of ms) {
-        if (id === canonId || L.carryShapes.has(id)) continue;
+        if (!gains && (id === canonId || L.carryShapes.has(id))) continue;
         const sh = shapeOf(id);
         sh.fields = m.fields;
         sh.declaredOrder = m.order;
@@ -534,6 +550,22 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     }
   }
 
+  // A component where some member gains a required slot: its literals leave it unwritten under the mask. The array copies
+  // between its members go too: the elements are the same values now, and JavaScript hands on the array itself.
+  for (const [root, ms] of members) {
+    if (ms.size < 2) continue;
+    const m = merged.get(root)!;
+    if (!L.requiredAbsentTargets.has(remap.get(root)!)) continue;
+    for (const [key, name] of L.widthHelpers) {
+      if (!key.startsWith("arr:")) continue;
+      const fn = functions.find((x) => x.name === name);
+      const from = fn?.params[0]?.type;
+      const to = fn?.returnType;
+      if (from?.kind !== "array" || to?.kind !== "array" || from.elem.kind !== "record" || to.elem.kind !== "record") continue;
+      if (ms.has(from.elem.shapeId) && ms.has(to.elem.shapeId)) elided.add(name);
+    }
+  }
+
   L.unifyRemap = remap;
   substitute(L, functions, remap, elided, adapt);
 
@@ -547,6 +579,48 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
   for (const name of elided) L.keyRiskHelpers.delete(name);
 
   return outcome;
+}
+
+/** The shapes some value of which is built without a literal that establishes the own-key mask: a checked crossing's targets,
+ * and the literals a spread or a desugaring spells. */
+function collectUnmaskedShapes(functions: IrFunction[], L: Lowerer): Set<string> {
+  const out = new Set<string>();
+  const types = new Set<string>();
+  const reach = (t: IrType): void => {
+    if (t.kind === "record") {
+      if (types.has(t.shapeId)) return;
+      types.add(t.shapeId);
+      out.add(t.shapeId);
+      const s = L.shapes.get(t.shapeId);
+      for (const f of s?.fields ?? []) reach(f.type);
+      if (s?.indexValue) reach(s.indexValue);
+    } else if (t.kind === "union") {
+      if (types.has(t.unionId)) return;
+      types.add(t.unionId);
+      for (const a of L.unions.get(t.unionId)?.arms ?? []) reach(a);
+    } else if (t.kind === "array") reach(t.elem);
+    else if (t.kind === "set") reach(t.elem);
+    else if (t.kind === "map") reach(t.value);
+  };
+  const seen = new Set<object>();
+  const walk = (n: unknown): void => {
+    if (n === null || typeof n !== "object" || seen.has(n)) return;
+    seen.add(n);
+    if (Array.isArray(n)) {
+      for (const x of n) walk(x);
+      return;
+    }
+    const o = n as Record<string, unknown>;
+    if (o["kind"] === "dynCheck") reach(o["type"] as IrType);
+    if (o["kind"] === "recordLit" && o["presence"] !== true) {
+      const t = o["type"] as { kind?: string; shapeId?: string } | undefined;
+      if (t?.kind === "record" && t.shapeId !== undefined) out.add(t.shapeId);
+    }
+    for (const [k, v] of Object.entries(o)) if (k !== "loc") walk(v);
+  };
+  walk(functions);
+  walk(L.globalsList);
+  return out;
 }
 
 /** `r12` → 12, for a deterministic tie-break. */
@@ -783,6 +857,11 @@ function substitute(L: Lowerer, functions: IrFunction[], remap: Map<string, stri
           const loc = o["loc"] as SrcLoc;
           for (const f of target.fields) {
             if (named.has(f.name)) continue;
+            // a required slot this literal does not have stays unwritten, and the mask says the key is absent
+            if (!absentable(L, f.type)) {
+              o["ownmask"] = true;
+              continue;
+            }
             fs.push({ name: f.name, value: absentValue(L, f.type, loc) });
           }
         }
@@ -851,6 +930,10 @@ function substitute(L: Lowerer, functions: IrFunction[], remap: Map<string, stri
   }
   // The registered own-key guards and inspect prefixes name shapes directly.
   for (const g of L.ownKeyGuards) {
+    const to = remap.get(g.shapeId);
+    if (to !== undefined) g.shapeId = to;
+  }
+  for (const g of L.slotFilledGuards) {
     const to = remap.get(g.shapeId);
     if (to !== undefined) g.shapeId = to;
   }
