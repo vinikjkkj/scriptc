@@ -19091,7 +19091,12 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
       }
       case ts.SyntaxKind.ExclamationToken: {
         // `!x` is ToBoolean-then-negate: f64/string operands go through toBool.
-        const operand = L.ensureBool(L.lowerExpr(expr.operand), expr.operand);
+        // `!(a || b)` only needs each side's truth, as a condition does: the value itself is never built (and need not have a type).
+        let inner: ts.Expression = expr.operand;
+        while (ts.isParenthesizedExpression(inner)) inner = inner.expression;
+        const logical = ts.isBinaryExpression(inner) &&
+          (inner.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || inner.operatorToken.kind === ts.SyntaxKind.BarBarToken);
+        const operand = logical ? L.lowerCondition(inner) : L.ensureBool(L.lowerExpr(expr.operand), expr.operand);
         return { kind: "unary", op: "!", operand, type: BOOL, loc };
       }
       case ts.SyntaxKind.TildeToken: {
