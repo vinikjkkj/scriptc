@@ -769,6 +769,42 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
     return mapped;
   }
 
+  /** `const output = []; output.push(`${a}`)` in TypeScript: the declaration name answers never[], and a number[] slot would be made of it. The element
+   * type is the one the checker's evolving-array analysis spells at a later reference that is not itself a write. */
+  function evolvedArraySlot(L: Lowerer, decl: ts.VariableDeclaration): IrType | null {
+    if (!ts.isIdentifier(decl.name) || isJsSourceFile(decl.getSourceFile()) || decl.type !== undefined) return null;
+    const init = decl.initializer;
+    if (init === undefined || !ts.isArrayLiteralExpression(init) || init.elements.length !== 0) return null;
+    const own = L.typeOf(decl.name);
+    if (!L.checker.isArrayType(own)) return null;
+    const ownElem = L.checker.getTypeArguments(own as ts.TypeReference)[0];
+    if (ownElem === undefined || (ownElem.flags & (ts.TypeFlags.Never | ts.TypeFlags.Any)) === 0) return null;
+    const symbol = L.checker.getSymbolAtLocation(decl.name);
+    if (!symbol) return null;
+    let scope: ts.Node = decl.parent;
+    while (scope.parent !== undefined && !ts.isFunctionLike(scope) && !ts.isSourceFile(scope)) scope = scope.parent;
+    const name = decl.name.text;
+    let evolved: ts.Type | null = null;
+    const visit = (n: ts.Node): void => {
+      if (evolved !== null) return;
+      if (ts.isIdentifier(n) && n !== decl.name && n.text === name && L.checker.getSymbolAtLocation(n) === symbol) {
+        const use = n.parent;
+        // `x.push(..)` and `x[i] = ..` are the evolution itself; the checker types the receiver there as the array so far.
+        if (ts.isPropertyAccessExpression(use) && use.expression === n && (use.name.text === "push" || use.name.text === "unshift")) return;
+        if (ts.isElementAccessExpression(use) && use.expression === n && ts.isBinaryExpression(use.parent) && use.parent.left === use) return;
+        const t = L.typeOf(n);
+        const elem = L.checker.isArrayType(t) ? L.checker.getTypeArguments(t as ts.TypeReference)[0] : undefined;
+        if (elem !== undefined && (elem.flags & (ts.TypeFlags.Never | ts.TypeFlags.Any)) === 0) evolved = t;
+        return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(scope);
+    if (evolved === null) return null;
+    const mapped = L.mapTypeOf(evolved);
+    return mapped?.kind === "array" ? mapped : null;
+  }
+
 /** `const [a, b] = cond ? find(tags) : []`: the empty arm binds undefined to every name, so no value of the checker's `[...] | []` union is
  * built (mapping that union over a mapped tuple also crashes tsgo). The filled arm evaluates only when the condition holds. Null for every other shape. */
 function conditionalTupleDestructure(L: Lowerer, decl: ts.VariableDeclaration): IrStmt[] | null {
@@ -5455,7 +5491,7 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
     let init: IrExpr;
     const flowType = isLet ? null : emptyArrayMemberFlowType(L, decl);
     try {
-      const tableExpect = isLet ? null : (uniformTupleArrayExpectation(L, decl) ?? flowType);
+      const tableExpect = isLet ? null : (uniformTupleArrayExpectation(L, decl) ?? flowType ?? evolvedArraySlot(L, decl));
       init = tableExpect
         ? L.lowerExprExpecting(decl.initializer, tableExpect)
         : L.lowerExpr(decl.initializer);
