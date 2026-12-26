@@ -4117,7 +4117,8 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * only reffed ones keep the process alive. */
     if (scr_reffed_timers == 0 && scr_reffed_immediates == 0 && !scr_children_reffed_pending() && !io && !events && !net && !dgram && !watch && !pool) break;
     /* Past the liveness check, `net` only shapes the sleep: an unref'd socket must end it too. */
-    if (!net && scr_net_watching_fn != NULL && scr_net_watching_fn()) net = true;
+    bool watched_only = !net && scr_net_watching_fn != NULL && scr_net_watching_fn();
+    if (watched_only) net = true;
 #ifdef SCR_LOOP_WHY
     scr_loop_why_report(kids, io, events, net, dgram, watch);
 #endif
@@ -4204,7 +4205,8 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
        * show up in a profile, the upgrade is a real waitable arm —
        * WaitForMultipleObjects over WSAEVENTs, or IOCP. */
       if (evw && due > now + SCR_SIGNAL_POLL_MS) due = now + SCR_SIGNAL_POLL_MS;
-      if ((net || dgram || watch) && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
+      /* Only unref'd sockets: the readiness wait ends on their events, so it needs no cap and an idle process stays asleep. */
+      if (((net && !watched_only) || dgram || watch) && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       if (kids && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       if (pool && (evw || net || dgram || watch || kids) && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       if (pool && !evw && !net && !dgram && !watch && !kids && scr_pool_hooks->wait != NULL) {
@@ -4219,7 +4221,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
          * ends it. Declines (no watched sockets, no high-resolution
          * timer, SCRIPTC_NET_WAIT=0) fall through to the plain sleep. */
         if (scr_netwait_fn == NULL || !scr_netwait_fn(due - now)) {
-          scr_sleep_ms(due - now);
+          scr_sleep_ms(watched_only && due - now > SCR_CHILD_POLL_MS ? SCR_CHILD_POLL_MS : due - now);
         }
       }
       now = scr_now_ms();
