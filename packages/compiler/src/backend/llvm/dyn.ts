@@ -874,7 +874,7 @@ export class LlDyn {
         if (!def) throw new Error(`llvm emitter bug: dynCheck of unknown union ${t.unionId}`);
         // Arms in canonical order; any full match answers true.
         const yes = B.newLabel("dm.y");
-        for (const arm of def.arms) {
+        for (const arm of [...def.arms].sort((a, b) => Number(isBlobArm(a)) - Number(isBlobArm(b)))) {
           // An arm no dyn value can be (dynNeverArm) has nothing to match.
           if (dynNeverArm(arm)) continue;
           const ok = B.tmp();
