@@ -20622,6 +20622,8 @@
     "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/cn.cjs",
     "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/back.cjs",
     "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/cycle.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/reader.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/after.cjs",
     "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/main.cjs"
    ],
    "diags": []
@@ -28981,6 +28983,26 @@
     "<repo>/tests/diagnostics/child-process.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/diagnostics/cjs-cycle-class-attached-late/main.js": {
+   "order": [
+    "<repo>/tests/diagnostics/cjs-cycle-class-attached-late/a.js",
+    "<repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js",
+    "<repo>/tests/diagnostics/cjs-cycle-class-attached-late/main.js"
+   ],
+   "diags": [
+    {
+     "code": "SC1016",
+     "message": "circular imports (<repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js → <repo>/tests/diagnostics/cjs-cycle-class-attached-late/a.js → <repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js; 'c_1.C' is a class that <repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js:6 attaches after requiring into the cycle, and code at <repo>/tests/diagnostics/cjs-cycle-class-attached-late/a.js:9 can run before that: Node answers 'undefined' there and this lowering would answer the class) are not supported yet",
+     "loc": {
+      "file": "<repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js",
+      "start": 0,
+      "end": 0
+     },
+     "milestone": "later",
+     "hint": "ES-module cycles with declaration-only top levels compile as-is, and so do CommonJS cycles whose cycle-crossing require bindings are read only inside function bodies; the fix depends on which the message names — move the named read or call into a function body, attach members to 'exports' instead of replacing 'module.exports', or break the named edge"
+    }
+   ]
   },
   "<repo>/tests/diagnostics/cjs-cycle-export-replacement/main.js": {
    "order": [
