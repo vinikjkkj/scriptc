@@ -1,42 +1,16 @@
-#!/usr/bin/env bash
-# One program, three lanes: node v25.9.0 oracle, --backend c, --backend llvm.
-# Scores MATCH / WRONG / TRAP / DID-NOT-RUN per backend. Never gates on exit
-# status: a run that prints an uncaught error can still exit 0.
-set -u
-WT=${BLOCKS_ROOT:-<blocks>}/twobyte
-OUT=${OUT:-${BLOCKS_ROOT:-<blocks>}/twobyte-lab/runs/progs}
-# NOTE: PATH is colon-separated, so a Windows-spelled root splits into two entries --
-# the drive letter becomes an entry of its own and the rest of the path is lost.
-# *_ROOT_POSIX holds the MSYS spelling: a different VALUE, not a restyling of one.
-# Do not collapse the pair back into a single variable.
-NODE25=${HOME_ROOT_POSIX:-<home>}/AppData/Local/nvm/v25.9.0/node.exe
-mkdir -p "$OUT"
-for f in "$@"; do
-  n=$(basename "$f" .ts)
-  "$NODE25" "$f" > "$OUT/$n.node.txt" 2> "$OUT/$n.node.err"; necho=$?
-  for be in c llvm; do
-    node "$WT/packages/cli/dist/main.js" run "$f" --backend "$be" \
-      -o "$OUT/$n.$be.exe" > "$OUT/$n.$be.txt" 2> "$OUT/$n.$be.err"
-    rc=$?
-    # A binary that FAULTS prints nothing and can still look like a
-    # non-build. Only a run with NO executable and a named refusal is a
-    # TRAP; empty stdout from a binary that exists is a WRONG answer.
-    if [ ! -s "$OUT/$n.$be.txt" ] && [ ! -f "$OUT/$n.$be.exe" ] && [ $rc -ne 0 ]; then
-      if rg -q "error SC[0-9]+" "$OUT/$n.$be.err" "$OUT/$n.$be.txt" 2>/dev/null; then
-        echo "$n $be TRAP $(rg -o 'error SC[0-9]+[^\n]{0,90}' "$OUT/$n.$be.err" "$OUT/$n.$be.txt" 2>/dev/null | head -1)"
-      else
-        echo "$n $be DID-NOT-RUN rc=$rc $(head -c 160 "$OUT/$n.$be.err" | tr '\n' ' ')"
-      fi
-      continue
-    fi
-    if [ -s "$OUT/$n.node.txt" ] && [ ! -s "$OUT/$n.$be.txt" ]; then
-      echo "$n $be WRONG (empty stdout, exe exists, rc=$rc -- a fault, not a non-build)"
-      continue
-    fi
-    if diff -q "$OUT/$n.node.txt" "$OUT/$n.$be.txt" >/dev/null 2>&1; then
-      echo "$n $be MATCH"
-    else
-      echo "$n $be WRONG"
-    fi
-  done
-done
+export SCRIPTC_UNION_CHECK=1 SCRIPTC_CC=no-such-cc OUT="$RUNNER_TEMP/out"
+unset SCRIPTC_CACHE_DIR
+n=$(nproc)
+for i in $(seq 0 $((n - 1))); do node --max-old-space-size=3000 lab/ck.mjs llvm "$i" "$n" > "p$i.txt" 2>&1 & done
+wait
+cat p*.txt > all.txt
+echo "ok=$(grep -c '^ok ' all.txt) red=$(grep -c '^RED ' all.txt) noll=$(grep -c '^NOLL ' all.txt)"
+grep '^RED ' all.txt
+echo "--- NOLL by reason"
+grep '^NOLL ' all.txt | sed 's/^NOLL [^:]*: //' | sed -E 's/[0-9]+/N/g' | cut -c1-90 | sort | uniq -c | sort -rn | head -25
+tail -n 3 p*.txt
+# positive control: one of the three repaired sites put back to the result type must turn the check red
+sed -i 's/this\.unionPeek(def\.id, u\.name)/this.unionPeek(e.type, u.name)/g' packages/compiler/dist/backend/llvm/emitter.js
+printf '%s\n' 1541-union-keyed-reads.ts 4341-optional-chain-over-a-sub-union-receiver.ts 519-promise-union-await-values.ts 4531-some-over-a-union-of-array-arms.ts > ctl.txt
+echo "--- control (old sites restored in dist, expect RED)"
+node lab/ck.mjs llvm 0 1 ctl.txt
