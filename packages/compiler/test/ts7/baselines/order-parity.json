@@ -21012,6 +21012,14 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27425-export-read-before-attached-in-a-require-cycle/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27425-export-read-before-attached-in-a-require-cycle/b.cjs",
+    "<repo>/tests/corpus/27425-export-read-before-attached-in-a-require-cycle/a.cjs",
+    "<repo>/tests/corpus/27425-export-read-before-attached-in-a-require-cycle/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts"
