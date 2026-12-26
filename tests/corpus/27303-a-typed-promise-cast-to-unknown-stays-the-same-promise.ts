@@ -134,7 +134,35 @@ async function dedup(): Promise<void> {
   console.log("dedup again", runs, d.inFlight.size);
 }
 
+async function lifetimes(): Promise<void> {
+  // cast and never read, settled and pending at the cast
+  const early: Promise<unknown> = Promise.resolve<readonly Meta[]>(made);
+  const late: Promise<unknown> = later<Meta>(made[0]!);
+  box.set("early", early);
+  box.set("late", late);
+  // read typed only, after an unknown read
+  const p = later<Meta>({ id: "fresh", keys: ["k"] });
+  const u: Promise<unknown> = p;
+  console.log("first unknown", JSON.stringify(await u));
+  console.log("then typed", (await p).id, (await p).keys.length);
+  // dropped while pending: one that never settles, one that settles after its last name is gone
+  for (let i = 0; i < 3; i++) {
+    const never: Promise<unknown> = new Promise<Meta>(() => {});
+    box.set("never", never);
+    const gone: Promise<unknown> = later<Meta>({ id: "gone" + i, keys: [] });
+    box.set("gone", gone);
+    box.delete("never");
+    box.delete("gone");
+  }
+  box.delete("early");
+  await later(0);
+  box.delete("late");
+  await later(0);
+  console.log("lifetimes done", box.has("never"), box.has("gone"));
+}
+
 async function main(): Promise<void> {
+  await lifetimes();
   await pending();
   await settled();
   await scalars();
