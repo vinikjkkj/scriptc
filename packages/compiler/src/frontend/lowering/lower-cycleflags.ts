@@ -6,7 +6,7 @@
 
 import * as ts from "../ts7/adapter.js";
 import { cycleExportPlanOf, locOf, type CycleExportCheck } from "../program.js";
-import { BOOL, IrExpr, IrStmt, IrType, STRING, VOID, type SrcLoc } from "../../ir/nodes.js";
+import { BOOL, DYN, IrExpr, IrStmt, IrType, STRING, UNDEFINED_T, VOID, type SrcLoc } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { newFnCtx } from "./lowerer.js";
 
@@ -80,6 +80,11 @@ export function withCycleChecks(L: Lowerer, node: ts.Expression, lower: () => Ir
     if (test.form === "isUndefined" || test.form === "isDefined") {
       const answer: IrExpr = { kind: "boolLit", value: test.form === "isUndefined", type: BOOL, loc };
       return { kind: "ternary", cond: attached(test), then: lower(), else_: answer, type: BOOL, loc };
+    }
+    if (test.form === "optionalCall") {
+      const value = lower();
+      const absent: IrExpr = { kind: "dynFrom", value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type: DYN, loc };
+      return { kind: "ternary", cond: attached(test), then: L.coerceToExpected(value, DYN), else_: absent, type: DYN, loc };
     }
     const fn = checkFnOf(L, loc);
     const stmts: IrStmt[] = checks.map((c): IrStmt => ({ kind: "exprStmt", expr: { kind: "call", callee: fn, args: [attached(c), text(c.message)], type: VOID, loc }, loc }));

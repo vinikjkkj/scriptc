@@ -21271,6 +21271,14 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27479-optional-call-of-a-cycle-export-before-it-attaches/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27479-optional-call-of-a-cycle-export-before-it-attaches/user.cjs",
+    "<repo>/tests/corpus/27479-optional-call-of-a-cycle-export-before-it-attaches/dep.cjs",
+    "<repo>/tests/corpus/27479-optional-call-of-a-cycle-export-before-it-attaches/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2748-freeze-fresh-local.ts": {
    "order": [
     "<repo>/tests/corpus/2748-freeze-fresh-local.ts"

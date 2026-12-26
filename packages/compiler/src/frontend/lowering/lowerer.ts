@@ -182,6 +182,7 @@ import { lowerUtilModuleCall, patchRegexRowInspect, rebuildRecordInspect } from 
 import { lowerComptime, comptimeBakeable, rejectComptimeCaptures, comptimeValueToIr } from "./lower-comptime.js";
 import { lowerDeleteValue, lowerElemValuePosition, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, probeBindWhy, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
 import { cycleAttachStmts, withCycleChecks } from "./lower-cycleflags.js";
+import { cycleExportPlanOf } from "../program.js";
 import { callOnlyThisReceiverType, lowerNewTargetMember, unboundMethodThunk, recordKeyResultOk, narrowBridgeDyn, FieldTarget, bufferValueIndexOf, bufferValueOf, lowerDynObjectLiteral, lowerDynSpreadObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, numberConvAtDynWidth, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import { assertExpandoAccounting, expandoCounters, type ExpandoBind, type ExpandoMember } from "./lower-expando.js";
 import { lowerUtilTypesCall, dynCallWithThis, isWidenedValueNode, lowerRecordFieldCall, lowerObjectMethodCall, classHasOwnValueOf, classToStringDispatch, throwOnlyValueType } from "./lower-calls.js";
@@ -6239,6 +6240,29 @@ export class Lowerer {
    * write. Read off a finished DISCOVERY pass: it needs the class table and
    * what the bodies wrote. */
   computeDynPinEdits(): DynPinEdits | null {
+    const optional = this.optionalCycleCallPins();
+    const fields = this.dynFieldPinEdits();
+    if (fields === null) return optional.size === 0 ? null : optional;
+    for (const [file, list] of optional) fields.set(file, [...(fields.get(file) ?? []), ...list]);
+    return fields;
+  }
+
+  /** `b.f?.()` read inside a require cycle before `exports.f =` ran answers undefined, which the checker's type of the call does not admit:
+   * the chain is typed `any`, so every binding, return and slot it reaches holds the undefined. A discarded value needs no type (and a
+   * leading parenthesis there would join the line above). */
+  private optionalCycleCallPins(): Map<string, { start: number; end: number; ts: boolean }[]> {
+    const edits = new Map<string, { start: number; end: number; ts: boolean }[]>();
+    for (const [site, checks] of cycleExportPlanOf(this.program).checks) {
+      if (checks[0]!.form !== "optionalCall" || ts.isExpressionStatement(site.parent)) continue;
+      const sf = site.getSourceFile();
+      let list = edits.get(sf.fileName);
+      if (list === undefined) edits.set(sf.fileName, (list = []));
+      list.push({ start: site.getStart(), end: site.end, ts: !isJsSourceFile(sf) });
+    }
+    return edits;
+  }
+
+  private dynFieldPinEdits(): Map<string, { start: number; end: number; ts: boolean }[]> | null {
     if (this.dynBoxedNames.size === 0) return null;
     if (this.dynWriteByName.size === 0 && this.dynWriteAnyKey.size === 0) return null;
     const classes = new Set<string>();

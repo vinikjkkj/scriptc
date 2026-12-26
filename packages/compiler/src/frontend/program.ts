@@ -2541,7 +2541,7 @@ function cjsExportsClass7(program: ts.Program, sf: ts.SourceFile, name: string |
 /** One test of an export's attached flag: `form` is what the site does with the read, `message` Node's TypeError when the export is not there. */
 export interface CycleExportCheck {
   key: string;
-  form: "typeof" | "isUndefined" | "isDefined" | "guard" | "guardAfter";
+  form: "typeof" | "isUndefined" | "isDefined" | "guard" | "guardAfter" | "optionalCall";
   message: string;
   /** "guardAfter": the export the call reads BEFORE its arguments run and the test after them. */
   callee?: ts.PropertyAccessExpression;
@@ -2582,6 +2582,12 @@ function cycleReadCheck7(access: ts.PropertyAccessExpression, key: string): { si
   const p = used.parent;
   const check = (form: CycleExportCheck["form"], message: string, site: ts.Node): { site: ts.Node; check: CycleExportCheck } => ({ site, check: { key, form, message } });
   if ((ts.isNewExpression(p) || ts.isCallExpression(p)) && p.expression === used) {
+    // `b.f?.(…)` answers undefined there and evaluates nothing of the chain, so the test goes around the whole chain.
+    if (ts.isCallExpression(p) && p.questionDotToken !== undefined) {
+      let top: ts.Expression = p;
+      for (let up = top.parent; (ts.isPropertyAccessExpression(up) || ts.isElementAccessExpression(up) || ts.isCallExpression(up)) && up.expression === top; up = up.parent) top = up;
+      return check("optionalCall", "", top);
+    }
     const message = `${text} is not a ${ts.isNewExpression(p) ? "constructor" : "function"}`;
     const last = p.arguments?.at(-1);
     if (last === undefined) return check("guard", message, p);
