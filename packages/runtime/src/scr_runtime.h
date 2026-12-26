@@ -5945,6 +5945,10 @@ ScrBox *scr_cap_from_dyn(ScrDyn *d);
 static inline const ScrDynObjExt *scr_dyn_ext(const ScrDyn *d) {
   return d->v.obj.ext != NULL ? d->v.obj.ext : &scr_dyn_obj_ext_none;
 }
+/* The LLVM backend inlines scr_dyn_member_num_eq with these offsets written out. */
+_Static_assert(offsetof(ScrDyn, kind) == 8 && offsetof(ScrDyn, v.num) == 16 && offsetof(ScrDyn, v.obj.len) == 16 && offsetof(ScrDyn, v.obj.entries) == 24 &&
+                   offsetof(ScrDyn, v.obj.ext) == 32 && offsetof(ScrDynObjExt, cname) == 8 && offsetof(ScrDynObjExt, slots) == 24 && SCR_DYN_NUM == 2 && SCR_DYN_OBJ == 5,
+               "scr_dyn_member_num_eq: update backend/llvm memberNumEq with the layout");
 /* …and the writer, which allocates one on first use. Aborts on OOM, like
  * every other allocation in this runtime. */
 ScrDynObjExt *scr_dyn_ext_w(ScrDyn *d);
@@ -6068,6 +6072,21 @@ ScrDyn *scr_json_parse_revive(ScrStr *text, ScrDyn *reviver);
  * member of the ordinary object holding a number, string or boolean, compared in place. -1 for every other state, and the caller reads the member the
  * ordinary way. `*at` is the call site's last entry index, verified on every use. */
 int scr_dyn_member_strict_eq(const ScrDyn *x, const ScrDyn *o, const char *key, size_t key_len, uint32_t *at);
+/* The hit path of the above for a NUMBER member, inline at the call site: `case T.K:` is then a few loads and one compare. `key` and `key_len` are
+ * literals there, so the byte compare folds. -1 = not this case (any guard failing), and the caller asks scr_dyn_member_strict_eq, which also
+ * refreshes the position hint. No state is kept about the object: every run reads the member as it is now. The accessor slot is an UNDEF node, so the
+ * NUM test excludes it. */
+static inline int scr_dyn_member_num_eq(const ScrDyn *x, const ScrDyn *o, const char *key, size_t key_len, uint32_t at) {
+  if (o == NULL || o->kind != SCR_DYN_OBJ || o->rc == SIZE_MAX) return -1;
+  const ScrDynObjExt *ext = o->v.obj.ext;
+  if (ext != NULL && (ext->slots != NULL || ext->cname != NULL)) return -1;
+  if (at >= o->v.obj.len) return -1;
+  const ScrDynEntry *e = &o->v.obj.entries[at];
+  if (e->key_len != key_len || __builtin_memcmp(e->key, key, key_len) != 0) return -1;
+  const ScrDyn *v = e->value;
+  if (v->kind != SCR_DYN_NUM) return -1;
+  return x->kind == SCR_DYN_NUM && x->v.num == v->v.num;
+}
 ScrDyn *scr_dyn_obj_get(const ScrDyn *d, const char *key, size_t key_len);
 
 /* ── the prototype chain ───────────────────────────────────────────────

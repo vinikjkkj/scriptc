@@ -147,7 +147,7 @@ import {
   emitClassShapes,
   type LlClassMeta,
 } from "./classes.js";
-import { BYTES_ELEM_NUM, DK, LlDyn } from "./dyn.js";
+import { BYTES_ELEM_NUM, DK, DYN_ENTRY_KEYLEN_OFF, DYN_ENTRY_SIZE, DYN_ENTRY_VALUE_OFF, LlDyn } from "./dyn.js";
 import { emitNpmEmbeddingLl } from "./island.js";
 import { rcAdapters, unionKeyClasses } from "../emission/emit-types.js";
 import { resetSrcSiteCache, srcSite } from "../emission/emitter.js";
@@ -2420,6 +2420,69 @@ class LlEmitter {
         lib: rec.lib,
       });
     }
+  }
+
+  /** scr_dyn_member_num_eq of the C backend (scr_runtime.h), which has no symbol to call: the number-member hit of `x === bag.K` written out, then
+   * scr_dyn_member_strict_eq for everything else. The offsets are _Static_asserted beside the C twin. Answers the i32 the call answers. */
+  private memberNumEq(x: string, bag: string, key: string, at: string): string {
+    const B = this.B;
+    const bytes = Buffer.from(key, "utf8");
+    const slot = B.slot();
+    B.entryAllocas.push(`${slot} = alloca i32`);
+    const miss = B.newLabel("mne.m");
+    const done = B.newLabel("mne.d");
+    const tmp = (ir: string): string => {
+      const t = B.tmp();
+      B.line(`${t} = ${ir}`);
+      return t;
+    };
+    const load = (ty: string, base: string, off: number, align?: number): string => {
+      const p = off === 0 ? base : tmp(`getelementptr inbounds i8, ptr ${base}, i64 ${off}`);
+      return tmp(`load ${ty}, ptr ${p}${align === undefined ? "" : `, align ${align}`}`);
+    };
+    const need = (cond: string): void => {
+      const next = B.newLabel("mne.n");
+      B.condBr(cond, next, miss);
+      B.startBlock(next);
+    };
+    need(tmp(`icmp ne ptr ${bag}, null`));
+    need(tmp(`icmp eq i32 ${load("i32", bag, 8)}, 5`));
+    need(tmp(`icmp ne i64 ${load("i64", bag, 0)}, -1`));
+    const ext = load("ptr", bag, 32);
+    const plain = B.newLabel("mne.p");
+    const checkExt = B.newLabel("mne.x");
+    B.condBr(tmp(`icmp eq ptr ${ext}, null`), plain, checkExt);
+    B.startBlock(checkExt);
+    need(tmp(`icmp eq ptr ${load("ptr", ext, 24)}, null`));
+    need(tmp(`icmp eq ptr ${load("ptr", ext, 8)}, null`));
+    B.br(plain);
+    B.startBlock(plain);
+    const i = tmp(`load i32, ptr ${at}`);
+    need(tmp(`icmp ult i32 ${i}, ${load("i32", bag, 16)}`));
+    const entries = load("ptr", bag, 24);
+    const off = tmp(`mul i64 ${tmp(`zext i32 ${i} to i64`)}, ${DYN_ENTRY_SIZE}`);
+    const ent = tmp(`getelementptr inbounds i8, ptr ${entries}, i64 ${off}`);
+    need(tmp(`icmp eq i32 ${load("i32", ent, DYN_ENTRY_KEYLEN_OFF)}, ${bytes.length}`));
+    const k = load("ptr", ent, 0);
+    for (let o = 0; o < bytes.length; ) {
+      const n = bytes.length - o >= 8 ? 8 : bytes.length - o >= 4 ? 4 : bytes.length - o >= 2 ? 2 : 1;
+      let want = 0n;
+      for (let b = n - 1; b >= 0; b--) want = (want << 8n) | BigInt(bytes[o + b]!);
+      need(tmp(`icmp eq i${8 * n} ${load(`i${8 * n}`, k, o, 1)}, ${BigInt.asIntN(8 * n, want)}`));
+      o += n;
+    }
+    const v = load("ptr", ent, DYN_ENTRY_VALUE_OFF);
+    need(tmp(`icmp eq i32 ${load("i32", v, 8)}, 2`));
+    const bothNum = tmp(`icmp eq i32 ${load("i32", x, 8)}, 2`);
+    const same = tmp(`fcmp oeq double ${load("double", x, 16)}, ${load("double", v, 16)}`);
+    B.line(`store i32 ${tmp(`zext i1 ${tmp(`and i1 ${bothNum}, ${same}`)} to i32`)}, ptr ${slot}`);
+    B.br(done);
+    B.startBlock(miss);
+    const called = tmp(`call i32 @scr_dyn_member_strict_eq(ptr ${x}, ptr ${bag}, ptr ${this.cstr(key)}, i64 ${bytes.length}, ptr ${at})`);
+    B.line(`store i32 ${called}, ptr ${slot}`);
+    B.br(done);
+    B.startBlock(done);
+    return tmp(`load i32, ptr ${slot}`);
   }
 
   // ── types ───────────────────────────────────────────────────────────────
@@ -12799,8 +12862,7 @@ class LlEmitter {
           this.declare(`declare i32 @scr_dyn_member_strict_eq(ptr, ptr, ptr, i64, ptr)`);
           const bag = B.tmp();
           B.line(`${bag} = load ptr, ptr @${mangleGlobal(member.bag)}`);
-          const m = B.tmp();
-          B.line(`${m} = call i32 @scr_dyn_member_strict_eq(ptr ${l.name}, ptr ${bag}, ptr ${this.cstr(member.key)}, i64 ${Buffer.byteLength(member.key, "utf8")}, ptr ${at})`);
+          const m = this.memberNumEq(l.name, bag, member.key, at);
           const known = B.tmp();
           B.line(`${known} = icmp sge i32 ${m}, 0`);
           const lHit = B.newLabel("dme.h");
