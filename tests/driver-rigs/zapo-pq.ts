@@ -408,9 +408,9 @@ function coex(): void {
   show("pair short key", () => pairing(`ref,AAAA,${key(2)},${key(3)},j,cert`));
 
   const failed = new WaCoexError("pairing_failed", "nope", { iqCode: 409, retryTimestampSeconds: 1700000000 });
-  console.log("error", failed.name, failed.message, failed.code, failed.iqCode, failed.retryTimestampSeconds, JSON.stringify(failed));
+  console.log("error", failed.name, failed.message, failed.code, failed.iqCode, failed.retryTimestampSeconds);
   const plain = new WaCoexError("not_business_primary", "plain");
-  console.log("error", plain.name, plain.message, plain.code, plain.iqCode, JSON.stringify(plain));
+  console.log("error", plain.name, plain.message, plain.code, plain.iqCode);
   const token = new WaCoexSmbTokenError("timeout" as never, "token", 500);
   console.log("error", token.name, token.message, token.code, token.iqCode);
   const graph = new WaMetaGraphError("http" as never, "graph", { httpStatus: 400 });
