@@ -4426,6 +4426,34 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
         scr_dyn_release(obj);
         return with;
       }
+      if (d->v.handle.tag == SCR_DYNH_SPITER) {
+        const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
+        ScrDyn *rest = ops->invoke(d->v.handle.ptr, (ScrDyn *)d, "%rest", NULL, 0, "%rest");
+        if (rest == NULL) return scr_str_new("", 0);
+        const size_t n = rest->v.arr.len;
+        ScrStr *out;
+        if (n == 0) {
+          out = scr_str_new("URLSearchParams Iterator {  }", 29); /* Node's two spaces */
+        } else if (recurse > depth) {
+          out = insp_sty(scr_str_new("[Object]", 8), INSP_STY_SPECIAL);
+        } else {
+          scr_insp_begin(recurse + 1);
+          for (size_t i = 0; i < n; i++) {
+            ScrStr *entry = scr_insp_dyn(rest->v.arr.items[i], recurse + 1, depth);
+            scr_insp_entry(entry, false);
+            scr_str_release(entry);
+          }
+          ScrStr *base = scr_str_new("", 0);
+          ScrStr *b0 = scr_str_new("URLSearchParams Iterator {", 26);
+          ScrStr *b1 = scr_str_new("}", 1);
+          out = scr_insp_end(base, b0, b1, recurse + 1, false, false);
+          scr_str_release(base);
+          scr_str_release(b0);
+          scr_str_release(b1);
+        }
+        scr_dyn_release(rest);
+        return out;
+      }
       if (d->v.handle.tag == SCR_DYNH_SEARCHPARAMS) {
         const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
         ScrDyn *pairs = ops->invoke(d->v.handle.ptr, (ScrDyn *)d, "%pairs", NULL, 0, "%pairs");

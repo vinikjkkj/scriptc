@@ -4,6 +4,7 @@
 #include "scr_runtime.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 static const char *const scr_url_member_names[11] = {
@@ -109,10 +110,115 @@ static const ScrDynHandleOps scr_url_dynh_ops = {
 
 /* ── URLSearchParams ─────────────────────────────────────────────────── */
 
-static const char *const scr_sp_method_names[9] = {
-    "append", "delete", "get", "getAll", "has", "set", "sort", "toString", "forEach",
+static const char *const scr_sp_method_names[12] = {
+    "append", "delete", "get", "getAll", "has", "set", "sort", "toString", "forEach", "entries", "keys", "values",
 };
-static const char *const scr_sp_unmodeled_names[3] = {"entries", "keys", "values"};
+
+/* entries()/keys()/values(): live over the list, as Node's (an index into it; nothing is latched at the end). */
+enum { SCR_SPIT_ENTRIES, SCR_SPIT_KEYS, SCR_SPIT_VALUES };
+typedef struct ScrSpIter {
+  size_t rc;
+  ScrSearchParams *sp; /* +1 */
+  double at;
+  int what;
+} ScrSpIter;
+
+static void *scr_spit_retain(void *h) {
+  ((ScrSpIter *)h)->rc++;
+  return h;
+}
+static void scr_spit_release(void *h) {
+  ScrSpIter *it = (ScrSpIter *)h;
+  if (--it->rc != 0) return;
+  scr_sp_release(it->sp);
+  free(it);
+}
+
+static ScrDyn *scr_spit_new(ScrSearchParams *sp, int what) {
+  ScrSpIter *it = (ScrSpIter *)calloc(1, sizeof *it);
+  if (it == NULL) scr_trap("scriptc: out of memory\n");
+  it->rc = 1;
+  it->sp = (ScrSearchParams *)scr_sp_retain_v(sp);
+  it->what = what;
+  ScrDyn *d = scr_dyn_new_handle(it, SCR_DYNH_SPITER); /* retains */
+  scr_spit_release(it);
+  return d;
+}
+
+/* The value at index i, as next() and util.inspect answer it. */
+static ScrDyn *scr_spit_item(const ScrSpIter *it, double i) {
+  if (it->what == SCR_SPIT_KEYS) return scr_url_take_str(scr_sp_key_at(it->sp, i));
+  if (it->what == SCR_SPIT_VALUES) return scr_url_take_str(scr_sp_val_at(it->sp, i));
+  ScrDyn *pair = scr_dyn_new_arr();
+  scr_dyn_arr_push(pair, scr_url_take_str(scr_sp_key_at(it->sp, i)));
+  scr_dyn_arr_push(pair, scr_url_take_str(scr_sp_val_at(it->sp, i)));
+  return pair;
+}
+
+static bool scr_sp_is_iterator_key(const char *name) { return strncmp(name, "__@iterator@", 12) == 0; }
+
+static ScrDyn *scr_spit_iterate(void *h, ScrDyn *self) {
+  (void)h;
+  return scr_dyn_retain(self);
+}
+
+static ScrDyn *scr_spit_invoke(void *h, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
+                               const char *what) {
+  (void)args;
+  (void)argc;
+  ScrSpIter *it = (ScrSpIter *)h;
+  if (scr_sp_is_iterator_key(method)) return scr_dyn_retain(self);
+  if (strcmp(method, "%rest") == 0) {
+    ScrDyn *out = scr_dyn_new_arr();
+    for (double i = it->at; i < scr_sp_size(it->sp); i++) scr_dyn_arr_push(out, scr_spit_item(it, i));
+    return out;
+  }
+  if (strcmp(method, "next") != 0) {
+    scr_url_not_a_function(what);
+    return NULL;
+  }
+  const bool done = it->at >= scr_sp_size(it->sp);
+  ScrDyn *out = scr_dyn_new_obj();
+  scr_dyn_obj_set(out, "value", 5, done ? scr_dyn_retain(scr_dyn_undefined()) : scr_spit_item(it, it->at++));
+  scr_dyn_obj_set(out, "done", 4, scr_dyn_new_bool(done));
+  return out;
+}
+
+static ScrDyn *scr_spit_get(void *h, const char *key, size_t key_len) {
+  (void)h;
+  if (scr_url_name_is(key, key_len, "next")) return scr_dyn_method_value("next");
+  return NULL;
+}
+
+static bool scr_spit_has(void *h, const char *key, size_t key_len) {
+  (void)h;
+  return scr_url_name_is(key, key_len, "next");
+}
+
+static bool scr_spit_set(void *h, const char *key, size_t key_len, const ScrDyn *value) {
+  (void)h;
+  (void)key;
+  (void)key_len;
+  (void)value;
+  return false;
+}
+
+static const ScrDynHandleOps scr_spit_ops = {
+    .cls = "URLSearchParams Iterator",
+    .retain = &scr_spit_retain,
+    .release = &scr_spit_release,
+    .invoke = &scr_spit_invoke,
+    .get = &scr_spit_get,
+    .set = &scr_spit_set,
+    .builtin = &scr_spit_invoke,
+    .has = &scr_spit_has,
+    .iterate = &scr_spit_iterate,
+};
+
+static ScrDyn *scr_sp_iterate(void *h, ScrDyn *self) {
+  (void)self;
+  return scr_spit_new((ScrSearchParams *)h, SCR_SPIT_ENTRIES);
+}
 
 static ScrStr *scr_sp_arg(ScrDyn *const *args, size_t argc, size_t i) {
   if (i < argc) return scr_dyn_string_coerce_js(args[i]);
@@ -163,15 +269,10 @@ static ScrDyn *scr_sp_dynh_invoke(void *h, ScrDyn *self, const char *method, Scr
   const bool named = strcmp(method, "get") == 0 || strcmp(method, "getAll") == 0 || strcmp(method, "has") == 0 ||
                      strcmp(method, "delete") == 0;
   const bool paired = strcmp(method, "append") == 0 || strcmp(method, "set") == 0;
+  if (strcmp(method, "entries") == 0 || scr_sp_is_iterator_key(method)) return scr_spit_new(sp, SCR_SPIT_ENTRIES);
+  if (strcmp(method, "keys") == 0) return scr_spit_new(sp, SCR_SPIT_KEYS);
+  if (strcmp(method, "values") == 0) return scr_spit_new(sp, SCR_SPIT_VALUES);
   if (!named && !paired) {
-    for (int i = 0; i < 3; i++) {
-      if (strcmp(method, scr_sp_unmodeled_names[i]) == 0) {
-        char msg[120];
-        int n = snprintf(msg, sizeof msg, "URLSearchParams.%s through 'unknown' is not supported yet", method);
-        scr_throw_error_msg(SCR_ERR_ERROR, msg, (size_t)n);
-        return NULL;
-      }
-    }
     scr_url_not_a_function(what);
     return NULL;
   }
@@ -226,7 +327,7 @@ static ScrDyn *scr_sp_dynh_invoke(void *h, ScrDyn *self, const char *method, Scr
 
 static ScrDyn *scr_sp_dynh_get(void *h, const char *key, size_t key_len) {
   if (scr_url_name_is(key, key_len, "size")) return scr_dyn_new_num(scr_sp_size((ScrSearchParams *)h));
-  for (int i = 0; i < 9; i++) {
+  for (int i = 0; i < 12; i++) {
     if (scr_url_name_is(key, key_len, scr_sp_method_names[i])) return scr_dyn_method_value(scr_sp_method_names[i]);
   }
   return NULL;
@@ -234,7 +335,7 @@ static ScrDyn *scr_sp_dynh_get(void *h, const char *key, size_t key_len) {
 
 static bool scr_sp_dynh_has(void *h, const char *key, size_t key_len) {
   (void)h;
-  for (int i = 0; i < 9; i++) {
+  for (int i = 0; i < 12; i++) {
     if (scr_url_name_is(key, key_len, scr_sp_method_names[i])) return true;
   }
   return scr_url_name_is(key, key_len, "size");
@@ -257,9 +358,11 @@ static const ScrDynHandleOps scr_sp_dynh_ops = {
     .set = &scr_sp_dynh_set,
     .builtin = &scr_sp_dynh_invoke,
     .has = &scr_sp_dynh_has,
+    .iterate = &scr_sp_iterate,
 };
 
 void scr_url_dyn_install(void) {
   scr_dyn_handle_install(SCR_DYNH_URL, &scr_url_dynh_ops);
   scr_dyn_handle_install(SCR_DYNH_SEARCHPARAMS, &scr_sp_dynh_ops);
+  scr_dyn_handle_install(SCR_DYNH_SPITER, &scr_spit_ops);
 }
