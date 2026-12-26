@@ -133,6 +133,23 @@ const TSCONFIG = JSON.stringify({
   include: ["*.ts"],
 });
 
+/** What makes `import("better-sqlite3")` resolve at build time: the package installed beside the source. An `import()` of a package that
+ * is not installed rejects with Node's ERR_MODULE_NOT_FOUND, served or not. A bare manifest is enough, the runtime serves the package. */
+function installStub(dir: string): void {
+  const pkg = join(dir, "node_modules/better-sqlite3");
+  mkdirSync(pkg, { recursive: true });
+  writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "better-sqlite3", version: "99.0.0" }));
+}
+
+/** The fixture's source in a directory of its own, with the package installed. */
+function withInstalled(from: string, name: string): string {
+  const dir = join(workDir, `src-${name}`);
+  mkdirSync(dir, { recursive: true });
+  for (const file of ["main.ts", "tsconfig.json"]) writeFileSync(join(dir, file), readFileSync(join(from, file)));
+  installStub(dir);
+  return join(dir, "main.ts");
+}
+
 /** A directory holding an installed better-sqlite3 whose ONLY export
  * throws. Node loads it; a correctly-routed static binary never sees it. */
 function plantDecoy(dir: string): void {
@@ -233,7 +250,7 @@ describe("better-sqlite3 through a dynamic import", () => {
       async () => {
         const outDir = join(workDir, `run-${backend}`);
         mkdirSync(outDir, { recursive: true });
-        const built = await compile(join(fixtureDir, "main.ts"), {
+        const built = await compile(withInstalled(fixtureDir, `run-${backend}`), {
           outPath: join(outDir, exeName("program")),
           outDir,
           backend,
@@ -350,7 +367,7 @@ describe("better-sqlite3 as VALUES: the widened namespace", () => {
       async () => {
         const outDir = join(workDir, `value-${backend}`);
         mkdirSync(outDir, { recursive: true });
-        const built = await compile(join(valueFixtureDir, "main.ts"), {
+        const built = await compile(withInstalled(valueFixtureDir, `value-${backend}`), {
           outPath: join(outDir, exeName("program")),
           outDir,
           backend,
@@ -423,6 +440,7 @@ describe("the link gate, through import()", () => {
         mkdirSync(dir, { recursive: true });
         writeFileSync(join(dir, "tsconfig.json"), TSCONFIG);
         writeFileSync(join(dir, "main.ts"), src);
+        installStub(dir);
         const built = await compile(join(dir, "main.ts"), {
           outPath: join(dir, exeName("program")),
           outDir: dir,
@@ -473,6 +491,7 @@ describe("the boundary: a specifier that should not route must refuse by name", 
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "tsconfig.json"), TSCONFIG);
     writeFileSync(join(dir, "main.ts"), src);
+    installStub(dir);
     const built = await compile(join(dir, "main.ts"), {
       outPath: join(dir, exeName("program")),
       outDir: dir,
@@ -590,35 +609,33 @@ describe("the boundary: a specifier that should not route must refuse by name", 
   );
 
   test(
-    "a package the static lane does NOT serve keeps its own refusal",
+    "an installed package the runtime does not serve is compiled from its own source",
     async () => {
-      // A real installed package the static lane does NOT serve, planted
-      // here rather than named from the repo: the case must not depend on
-      // what happens to be installed beside a temp directory.
       const pkg = join(workDir, "neg-unserved/node_modules/notserved");
       mkdirSync(pkg, { recursive: true });
       writeFileSync(
         join(pkg, "package.json"),
-        JSON.stringify({ name: "notserved", version: "1.0.0", main: "index.js", types: "index.d.ts" }),
+        JSON.stringify({ name: "notserved", version: "1.0.0", type: "module", exports: "./index.js", types: "index.d.ts" }),
       );
-      writeFileSync(join(pkg, "index.js"), "exports.hello = () => 1;\n");
+      writeFileSync(join(pkg, "index.js"), "export function hello() {\n  return 41 + 1;\n}\n");
       writeFileSync(join(pkg, "index.d.ts"), "export declare function hello(): number;\n");
       const r = await build(
         "unserved",
-        "async function main(): Promise<void> {\n" +
+        "const NAME = 'notserved';\n" +
+          "const GONE = 'notinstalled-anywhere';\n" +
+          "async function main(): Promise<void> {\n" +
+          "  const ns = (await import(NAME)) as { hello: () => number };\n" +
+          "  console.log('LOADED', ns.hello());\n" +
           "  try {\n" +
-          "    const ns = await import('notserved');\n" +
-          "    console.log('LOADED', typeof ns);\n" +
+          "    await import(GONE);\n" +
           "  } catch (e) {\n" +
           "    const x = e as NodeJS.ErrnoException;\n" +
-          "    console.log('REFUSED:', x.message);\n" +
+          "    console.log('MISSING', x.code, x.message.split(' imported from ')[0]);\n" +
           "  }\n}\nvoid main();\n",
       );
-      expect(r.ok, `the unserved-package form must still compile:\n${r.diags}`).toBe(true);
+      expect(r.ok, `the installed-package form must compile:\n${r.diags}`).toBe(true);
       const out = await run(r.binaryPath!, [], join(workDir, "neg-unserved"));
-      expect(out.stdout).toContain("REFUSED:");
-      expect(out.stdout).toContain("embedded dynamic engine");
-      expect(out.stdout).not.toContain("LOADED");
+      expect(out.stdout).toBe("LOADED 42\nMISSING ERR_MODULE_NOT_FOUND Cannot find package 'notinstalled-anywhere'\n");
     },
     900_000,
   );
