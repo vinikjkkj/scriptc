@@ -103,6 +103,7 @@ import {
   isCjsEntryFile,
   isCjsJsFile,
   cjsExportDiscardReason,
+  blobDtsPath,
   fallbackDtsPath,
   sqliteDtsPath,
   wrtcDtsPath,
@@ -2720,6 +2721,7 @@ export class Lowerer {
   readonly ambient = ambientDtsPath();
   readonly overridesAmbient = overridesDtsPath();
   readonly fallbackAmbient = fallbackDtsPath();
+  readonly blobAmbient = blobDtsPath();
   /** The shipped better-sqlite3 declarations, when they ship — the file
    * is a program root only for a project with no better-sqlite3 types of
    * its own, so this path may name no source file at all. */
@@ -21095,6 +21097,7 @@ export class Lowerer {
     sf.fileName === this.ambient ||
     sf.fileName === this.overridesAmbient ||
     sf.fileName === this.fallbackAmbient ||
+    sf.fileName === this.blobAmbient ||
     // The shipped better-sqlite3 module. It resolves through
     // @scriptc/compiler, so WITHOUT this row it classifies as an npm
     // declaration file and every use of it meets the SC2013 fence the
