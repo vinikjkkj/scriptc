@@ -12,7 +12,7 @@ on:
         description: Branch or commit whose compiler is measured
         required: true
       drivers:
-        description: Drivers to build (space or comma separated subset of mysql2 pg ioredis mongodb, plus the connect and roundtrip entries mysql2-connect pg-connect mysql2-roundtrip pg-roundtrip, plus the zapo-js core entries zapo-core zapo-core-llvm, plus the zapo-js startup run entries zapo-startup zapo-startup-llvm)
+        description: Drivers to build (space or comma separated subset of mysql2 pg ioredis mongodb, plus the connect and roundtrip entries mysql2-connect pg-connect mysql2-roundtrip pg-roundtrip mysql2-pool mysql2-pool-refused ioredis-roundtrip, each also with a -llvm suffix; mysql2-execunion needs no server for the LLVM backend; ws-roundtrip and ws-peer, each also -llvm, -asan and -llvm-asan, need no server)
         required: false
         default: mysql2 pg ioredis mongodb
       run:
@@ -21,10 +21,6 @@ on:
         default: "false"
       tag:
         description: Free text echoed in the run name, to find the run
-        required: false
-        default: ""
-      node_heap_mb:
-        description: "Override of the node heap (MB) the driver build runs with (default 12288); a tiny value is the positive control that a build which dies fails the zapo gate"
         required: false
         default: ""
 
@@ -51,7 +47,9 @@ jobs:
           for d in ${DRIVERS//,/ }; do
             case "$d" in
               mysql2|pg|ioredis|mongodb|zapo-core|zapo-core-llvm) out+=("\"$d\"") ;;
-              mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|zapo-startup|zapo-startup-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              ws-roundtrip|ws-roundtrip-llvm|ws-roundtrip-asan|ws-roundtrip-llvm-asan|ws-peer|ws-peer-llvm|ws-peer-asan|ws-peer-llvm-asan) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm|zapo-proxyuser|zapo-proxyuser-llvm|zapo-proxy114user|zapo-proxy114user-llvm|zapo-proxyperf|zapo-proxyperf-llvm|zapo-proxy114perf|zapo-proxy114perf-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
           done
@@ -98,7 +96,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
       - name: Install the rig
-        working-directory: rigsrc/tests/driver-rigs
+        working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || startsWith(matrix.driver, 'zapo-proxy114') && '/zapo-proxy114' || startsWith(matrix.driver, 'zapo-proxy') && '/zapo-proxy' || '' }}
         # The box installs the rig without running dependency build scripts
         # (zapo-js's prepare/preinstall); mirror that so pnpm's strict
         # ignored-builds check does not fail the install.
@@ -108,28 +106,31 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
-          key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/pnpm-lock.yaml') }}
+          key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
       - name: Build the driver
         env:
-          DRIVER_NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+          AB_BASE: 4d9e18a8d1fe77df4f82349027e0a8a2f1190c17
         run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: driver-${{ matrix.driver }}
           path: out/${{ matrix.driver }}.txt
           retention-days: 14
       # The binary of a successful build, to run it (absent when the build is refused).
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: driver-${{ matrix.driver }}-bin
           path: out/${{ matrix.driver }}.bin
           if-no-files-found: ignore
           retention-days: 14
+      # After the uploads: a refused build keeps its report and turns the job red.
+      - name: Fail on a refused build
+        run: |
+          tail -n 1 "out/${{ matrix.driver }}.txt"
+          grep -qx 'rc=0' "out/${{ matrix.driver }}.txt"
 
   # The built binary of a connect or roundtrip entry, run beside Node on the same entry. MySQL 8 and Postgres 16 are service
-  # containers of this job (127.0.0.1:3306 / :5432, password p); the connect entries need no server (a closed port).
+  # containers of this job (127.0.0.1:3306 / :5432, password p; redis on :6379); the connect entries need no server (a closed port).
   run:
     name: run ${{ matrix.driver }}
     needs: [plan, build]
@@ -141,6 +142,15 @@ jobs:
       matrix:
         driver: ${{ fromJSON(needs.plan.outputs.runmatrix) }}
     services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
       mysql:
         image: mysql:8
         env:
@@ -176,7 +186,7 @@ jobs:
         with:
           node-version: 24.15.0
       - name: Install the rig
-        working-directory: rigsrc/tests/driver-rigs
+        working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || startsWith(matrix.driver, 'zapo-proxy114') && '/zapo-proxy114' || startsWith(matrix.driver, 'zapo-proxy') && '/zapo-proxy' || '' }}
         run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
       - uses: actions/download-artifact@v4
         id: bin
@@ -184,6 +194,13 @@ jobs:
         with:
           name: driver-${{ matrix.driver }}-bin
           path: out
+      - name: Tools (perf, for the measured drivers)
+        if: ${{ endsWith(matrix.driver, 'perf') || endsWith(matrix.driver, 'perf-llvm') }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
       - name: Run the binary and Node, diff stdout, stderr and the exit code
         run: |
           set -u

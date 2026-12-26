@@ -12,8 +12,27 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/entries.sh"
 mkdir -p "$(dirname "$out")"
 cd "$here"
-timeout 19800 node --max-old-space-size="${DRIVER_NODE_HEAP_MB:-12288}" --trace-gc --expose-gc -r "$here/mem-probe.cjs" -r "$here/heap-tap.cjs" "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.bin" > "$out.txt" 2>&1
+# A/B of the emitted text and the compiler's own cost, on one runner: the base compiler is built here, both emit the same entry.
+export SCRIPTC_NO_BUILD_CACHE=1
+wt=$(cd "$(dirname "$cli")/../../.." && pwd)
+base_wt=$(dirname "$wt")/wt-base
+git -C "$wt" fetch -q --depth 1 origin "$AB_BASE" && git -C "$wt" worktree add -q --detach "$base_wt" FETCH_HEAD
+( cd "$base_wt" && pnpm install --frozen-lockfile && pnpm build ) > "$out.basebuild.txt" 2>&1 || { tail -30 "$out.basebuild.txt"; exit 4; }
+# hashes of the emitted units, with the two checkouts' and the two output folders' paths made the same
+hashes() { (cd "$1" && for f in $(ls *.c *.h *.ll 2>/dev/null | sort); do echo "$(sed "s#$base_wt/#$wt/#g; s#$1/#OUT/#g" "$f" | sha256sum | cut -c1-64) $f $(wc -c < "$f")"; done); }
+mkdir -p "$out.base.d" "$out.cand.d"
+node --max-old-space-size="${DRIVER_NODE_HEAP_MB:-12288}" --expose-gc -r "$here/mem-probe.cjs" -r "$here/ab-tap.cjs" "$base_wt/packages/cli/dist/main.js" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.base.d/x.bin" > "$out.base.txt" 2>&1
+echo "AB base rc=$?"; grep -E '^(ABTAP|compiler: )' "$out.base.txt"; hashes "$out.base.d" > "$out.base.sha"
+cp "$out.base.sha" /dev/stdout
+timeout 19800 node --max-old-space-size="${DRIVER_NODE_HEAP_MB:-12288}" --trace-gc --expose-gc -r "$here/mem-probe.cjs" -r "$here/ab-tap.cjs" "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.cand.d/x.bin" > "$out.txt" 2>&1
 rc=$?
+echo "AB cand rc=$rc"; grep -E '^(ABTAP|compiler: )' "$out.txt"; hashes "$out.cand.d" | tee "$out.cand.sha"
+if [ -s "$out.base.sha" ] && cmp -s "$out.base.sha" "$out.cand.sha"; then echo "AB SAME emitted text"; else echo "AB DIFF emitted text"; diff "$out.base.sha" "$out.cand.sha"; fi
+[ "$rc" = 0 ] && cp "$out.cand.d/x.bin" "$out.bin"
+# the goal: the candidate under Node's DEFAULT heap
+node -r "$here/mem-probe.cjs" "$wt/packages/cli/dist/main.js" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.cand.d/default.bin" > "$out.default.txt" 2>&1
+echo "AB default-heap cand rc=$?"; grep -E '^compiler: |heap limit|out of memory|error SC' "$out.default.txt" | head -8
+node -p '"AB node default heap limit MB " + Math.round(require("v8").getHeapStatistics().heap_size_limit / 1048576)'
 # zapo-core entries: which zapo-js core sources the build reached. A lowered class keeps its name in the binary (error texts and
 # inspect names), so `lowered` counts the class-name strings of a successful build; `errors` counts the error lines a refused build
 # names the file in. The controls: WaClient (always reached) must read above zero in lowered, and NoSuchFileZ (no package has it)

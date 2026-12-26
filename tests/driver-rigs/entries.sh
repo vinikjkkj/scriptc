@@ -1,20 +1,39 @@
 # entries.sh <driver>: sets $entry (the rig file) and $extra (compiler flags) for a driver name. Sourced by build.sh and run-compare.sh.
-# zapo-core is the zapo-js CORE reached through a public-API client over the MySQL store (the same recipe as mysql2); zapo-core-llvm is the same entry on the LLVM backend.
-# zapo-startup (and -llvm) is the same recipe over an entry that is RUN: a client constructed the way the REST app constructs it, compared with Node.
 # mysql2 is measured WITH --npm-static mysql2 (the defined mysql2 count); the connect and roundtrip entries use the same recipe.
+# A "-llvm" suffix builds the same entry on the LLVM backend (every entry is proven on both).
+# A "-asan" suffix (after "-llvm") builds with --sanitize: ASan and the runtime RC audit.
+base=${driver%-asan}
 backend=c
-case "$driver" in
+case "$base" in *-llvm) backend=llvm ;; esac
+case "${base%-llvm}" in
   mysql2)           entry=mysql-entry.ts;      extra=(--npm-static mysql2) ;;
   pg)               entry=pg-entry.ts;         extra=() ;;
   ioredis)          entry=redis-entry.ts;      extra=() ;;
   mongodb)          entry=mongo-entry.ts;      extra=() ;;
-  zapo-core)        entry=zapo-core.ts;        extra=(--npm-static mysql2) ;;
-  zapo-core-llvm)   entry=zapo-core.ts;        extra=(--npm-static mysql2); backend=llvm ;;
-  zapo-startup)     entry=zapo-startup.ts;     extra=(--npm-static mysql2) ;;
-  zapo-startup-llvm) entry=zapo-startup.ts;    extra=(--npm-static mysql2); backend=llvm ;;
   mysql2-connect)   entry=mysql-connect.ts;    extra=(--npm-static mysql2) ;;
   pg-connect)       entry=pg-connect.ts;       extra=() ;;
   mysql2-roundtrip) entry=mysql-roundtrip.ts;  extra=(--npm-static mysql2) ;;
   pg-roundtrip)     entry=pg-roundtrip.ts;     extra=() ;;
+  mysql2-pool)      entry=mysql-pool.ts;       extra=(--npm-static mysql2) ;;
+  mysql2-pool-refused) entry=mysql-pool-refused.ts; extra=(--npm-static mysql2) ;;
+  ioredis-roundtrip) entry=redis-roundtrip.ts; extra=() ;;
+  mysql2-execunion) entry=mysql-execunion.ts;  extra=(--npm-static mysql2) ;;
+  ws-roundtrip)     entry=ws/ws-roundtrip.ts; extra=(--npm-static ws) ;;
+  ws-peer)          entry=ws/ws-peer.ts;      extra=(--npm-static ws) ;;
+  zapo-core)        entry=zapo-core.ts;        extra=(--npm-static mysql2) ;;
+  zapo-core-llvm)   entry=zapo-core.ts;        extra=(--npm-static mysql2); backend=llvm ;;
+  # zapo through an http.Agent proxy, so that zapo takes its transport from ws; run against the fake server on Node.
+  zapo-proxy)       entry=zapo-proxy/zapo-proxy.ts; extra=(--npm-static ws) ;;
+  zapo-proxy114)    entry=zapo-proxy114/zapo-proxy.ts; extra=(--npm-static ws)
+                    cp -f "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
+  # the complete user form: proxy auth and its 407, media up and down, link preview, a proxy cut and the reconnect.
+  zapo-proxyuser)   entry=zapo-proxy/zapo-userform.ts; extra=(--npm-static ws) ;;
+  zapo-proxy114user) entry=zapo-proxy114/zapo-userform.ts; extra=(--npm-static ws)
+                    cp -f "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
+  # the measured twin of the user form: CPU and RSS beside Node per step, and what 20 reconnects leave behind.
+  zapo-proxyperf)   entry=zapo-proxy/zapo-userperf.ts; extra=(--npm-static ws) ;;
+  zapo-proxy114perf) entry=zapo-proxy114/zapo-userperf.ts; extra=(--npm-static ws)
+                    cp -f "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
+[ "$base" = "$driver" ] || extra+=(--sanitize)
