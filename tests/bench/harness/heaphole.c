@@ -65,6 +65,96 @@ static void pin_add(uint32_t stride, uintptr_t trace) {
   }
 }
 
+/* ── untyped (dyn) bytes at the same instant. Node = 8 B cycle header + ScrDyn; kind index 1 in the header. Parked nodes sit on scr_dyn_free_lists, linked through rc. */
+#define NDK 18
+static const char *dk[NDK] = {"null", "bool", "num", "str", "arr", "obj", "undef", "bytes", "func", "handle", "promise", "jsval", "objinst", "arrbuf", "big", "map", "proxy", "?"};
+#define PSZ (1u << 18)
+static uintptr_t parked[PSZ];
+static void park_add(uintptr_t a) {
+  size_t h = (a >> 4) % PSZ;
+  for (unsigned k = 0; k < PSZ; k++, h = (h + 1) % PSZ)
+    if (!parked[h] || parked[h] == a) { parked[h] = a; return; }
+}
+static int park_has(uintptr_t a) {
+  size_t h = (a >> 4) % PSZ;
+  for (unsigned k = 0; k < PSZ; k++, h = (h + 1) % PSZ) {
+    if (!parked[h]) return 0;
+    if (parked[h] == a) return 1;
+  }
+  return 0;
+}
+static struct {
+  uint64_t n[NDK], b[NDK], one[NDK], park_n, park_b, park_buf;
+  uint64_t obj_used, obj_slack, obj_ovh, obj_empty, obj_n, arr_used, arr_slack, arr_ovh, arr_n, key_n, key_b, key_static, ext_n, ext_b;
+  uint64_t ev[NDK], ev_im[NDK], av[NDK], av_im[NDK];
+} D;
+static int kind_of_node(uintptr_t v) {
+  int k = *(int *)(v + 8);
+  return k >= 0 && k < NDK - 1 ? k : NDK - 1;
+}
+static void dyn_node(uintptr_t d, uint32_t stride) {
+  int k = kind_of_node(d);
+  uint32_t len = *(uint32_t *)(d + 16), cap = *(uint32_t *)(d + 20);
+  uintptr_t buf = *(uintptr_t *)(d + 24);
+  if (park_has(d)) {
+    D.park_n++;
+    D.park_b += stride;
+    if ((k == 4 || k == 5) && buf) D.park_buf += malloc_usable_size((void *)buf) + 8;
+    return;
+  }
+  D.n[k]++;
+  D.b[k] += stride;
+  if (*(size_t *)d == 1) D.one[k]++;
+  if (k != 4 && k != 5) return;
+  uintptr_t ext = *(uintptr_t *)(d + 32);
+  if (ext) D.ext_n++, D.ext_b += malloc_usable_size((void *)ext) + 8;
+  if (k == 5) D.obj_n++, D.obj_empty += len == 0;
+  else D.arr_n++;
+  if (!buf) return;
+  size_t each = k == 5 ? 24 : 8, have = malloc_usable_size((void *)buf) + 8;
+  if (len > cap || (size_t)cap * each > have) { D.n[NDK - 1]++; return; }
+  if (k == 5) D.obj_used += len * each, D.obj_slack += (cap - len) * each, D.obj_ovh += have - cap * each;
+  else D.arr_used += len * each, D.arr_slack += (cap - len) * each, D.arr_ovh += have - cap * each;
+  for (uint32_t i = 0; i < len; i++) {
+    uintptr_t v;
+    if (k == 5) {
+      uintptr_t e = buf + i * 24, key = *(uintptr_t *)e;
+      if (*(uint32_t *)(e + 12) & 1) D.key_static++;
+      else if (key) D.key_n++, D.key_b += malloc_usable_size((void *)key) + 8;
+      v = *(uintptr_t *)(e + 16);
+    } else
+      v = *(uintptr_t *)(buf + i * 8);
+    if (!v) continue;
+    int vk = kind_of_node(v), im = *(size_t *)v == (size_t)-1;
+    if (k == 5) D.ev[vk]++, D.ev_im[vk] += im;
+    else D.av[vk]++, D.av_im[vk] += im;
+  }
+}
+static void dyn_parked(void) {
+  const char *f = getenv("HH_FREEOFF");
+  uintptr_t t = f ? strtoull(f, 0, 16) : 0;
+  if (!t) return;
+  if (t < exe_base) t += exe_base;
+  for (int l = 0; l < 6; l++) {
+    uintptr_t d = ((uintptr_t *)t)[l];
+    for (int g = 0; d && g < 20000; g++, d = *(uintptr_t *)d) park_add(d);
+  }
+}
+static void dyn_print(FILE *o) {
+  for (int k = 0; k < NDK; k++)
+    if (D.n[k]) fprintf(o, "HOLE dyn nodes %s n=%llu kb=%llu rc1=%llu\n", dk[k], (unsigned long long)D.n[k], (unsigned long long)D.b[k] >> 10, (unsigned long long)D.one[k]);
+  fprintf(o, "HOLE dyn parked n=%llu node_kb=%llu buffers_kb=%llu\n", (unsigned long long)D.park_n, (unsigned long long)D.park_b >> 10, (unsigned long long)D.park_buf >> 10);
+  fprintf(o, "HOLE dyn objects n=%llu empty=%llu entries_used_kb=%llu entries_slack_kb=%llu malloc_kb=%llu\n", (unsigned long long)D.obj_n, (unsigned long long)D.obj_empty,
+          (unsigned long long)D.obj_used >> 10, (unsigned long long)D.obj_slack >> 10, (unsigned long long)D.obj_ovh >> 10);
+  fprintf(o, "HOLE dyn arrays n=%llu items_used_kb=%llu items_slack_kb=%llu malloc_kb=%llu\n", (unsigned long long)D.arr_n, (unsigned long long)D.arr_used >> 10, (unsigned long long)D.arr_slack >> 10,
+          (unsigned long long)D.arr_ovh >> 10);
+  fprintf(o, "HOLE dyn keys computed_n=%llu computed_kb=%llu literal_n=%llu ext_n=%llu ext_kb=%llu\n", (unsigned long long)D.key_n, (unsigned long long)D.key_b >> 10, (unsigned long long)D.key_static,
+          (unsigned long long)D.ext_n, (unsigned long long)D.ext_b >> 10);
+  for (int k = 0; k < NDK; k++)
+    if (D.ev[k] || D.av[k]) fprintf(o, "HOLE dyn slots %s object_members=%llu immortal=%llu array_items=%llu immortal=%llu\n", dk[k], (unsigned long long)D.ev[k], (unsigned long long)D.ev_im[k],
+                                  (unsigned long long)D.av[k], (unsigned long long)D.av_im[k]);
+}
+
 static void analyse(long rss_kb) {
   FILE *maps = fopen("/proc/self/maps", "r");
   char line[512], exe[256];
@@ -88,6 +178,7 @@ static void analyse(long rss_kb) {
   uintptr_t tab = to ? strtoull(to, 0, 16) : 0;
   if (tab && tab < exe_base) tab += exe_base;
 
+  dyn_parked();
   /* first pass: glibc chunks, then arenas */
   uint64_t gfree_n[8] = {0}, gfree_b[8] = {0}, gfree_res[8] = {0}, glive_b = 0, gtop = 0, bad = 0, mism = 0;
   uint64_t ar_chunks = 0, ar_live_b = 0, ar_free_b = 0, ar_free_res = 0, ar_uncarved_res = 0;
@@ -126,6 +217,10 @@ static void analyse(long rss_kb) {
           ar_free_res += res_bytes(a, a + c->stride);
         }
         if (nf != carved - c->used) mism++;
+        for (size_t q = 0; q < carved; q++) {
+          uintptr_t a = first + q * c->stride;
+          if (!isfree[q] && *(uint8_t *)(a + 3) == 1 && !(*(uint32_t *)(a + 4) >> 28)) dyn_node(a + 8, c->stride);
+        }
         st_live[cls] += c->used;
         st_free[cls] += nf;
         ar_live_b += (uint64_t)c->used * c->stride;
@@ -198,6 +293,7 @@ static void analyse(long rss_kb) {
     if (glive_pin_n[b]) fprintf(o, "HOLE pin_glibc %s n=%llu kb=%llu\n", bname[b], (unsigned long long)glive_pin_n[b], (unsigned long long)glive_pin_b[b] >> 10);
   for (int i = 0; i < NPIN; i++)
     if (pin[i].n && pin[i].bytes >= 8192) fprintf(o, "HOLE pin_arena stride=%u trace=%llx n=%llu kb=%llu\n", pin[i].stride, (unsigned long long)(tab ? pin[i].trace - exe_base : pin[i].trace), (unsigned long long)pin[i].n, (unsigned long long)pin[i].bytes >> 10);
+  dyn_print(o);
   fclose(o);
   rename(tmp, out_path);
 }

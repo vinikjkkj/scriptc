@@ -51,11 +51,11 @@ if (process.env.HOLES) { // where the free bytes of the main heap are at the res
   if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', hh, `${ROOT}/harness/heaphole.c`, '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
   const syms = spawnSync('nm', ['-n', plain], { maxBuffer: 1 << 28 }).stdout.toString().split('\n').map((l) => l.split(' ')).filter((p) => p.length === 3).map((p) => [parseInt(p[0], 16), p[2]])
   const tab = syms.find((s) => s[1] === 'scr_cyc_trace_abs')
-  console.log(`symbols=${syms.length} trace table=${tab ? tab[0].toString(16) : 'MISSING'}`)
+  console.log(`symbols=${syms.length} trace table=${tab ? tab[0].toString(16) : 'MISSING'} free lists=${syms.some((s) => s[1].startsWith('scr_dyn_free_lists')) ? 'found' : 'MISSING'}`)
   const name = (a) => { let lo = 0, hi = syms.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (syms[m][0] <= a) lo = m; else hi = m - 1 } return syms[lo] ? syms[lo][1] : '?' }
   for (const [label, extra] of program === 'messaging-mysql' ? [['plain-pool', []], ['app-pool', ['APP_POOL=1']]] : [['shipped', []]]) {
     const rec = `${out}/holes-${label}.txt`
-    await run(['env', `LD_PRELOAD=${hh}`, `HS_ONLY=${basename(plain)}`, `HA_OUT=${rec}`, `HH_TRACEOFF=${tab ? tab[0].toString(16) : '0'}`, ...extra, plain])
+    await run(['env', `LD_PRELOAD=${hh}`, `HS_ONLY=${basename(plain)}`, `HA_OUT=${rec}`, `HH_TRACEOFF=${tab ? tab[0].toString(16) : '0'}`, `HH_FREEOFF=${(syms.find((s) => s[1].startsWith('scr_dyn_free_lists')) ?? [0])[0].toString(16)}`, ...extra, plain])
     try {
       for (const line of readFileSync(rec, 'utf8').trim().split('\n')) console.log(line.replace(/trace=([0-9a-f]+)/, (_, h) => `trace=${name(parseInt(h, 16))}`).replace(/^HOLE/, `HOLE ${program} [${label}]`))
     } catch (e) { console.log(`HOLE ${program} [${label}] no record: ${e}`) }
