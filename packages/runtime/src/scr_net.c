@@ -4529,6 +4529,12 @@ void scr_net_sock_on_connect(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool onc
   scr_net_ls_add(&s->conn_ls, cb, NULL, once);
 }
 
+/* tls.connect over an open socket: the listener waits for the handshake, which fires the connect list. */
+void scr_net_sock_on_established(ScrNetSocket *s, ScrClosure *cb /*moves*/) {
+  if (s->close_emitted) scr_closure_release(cb);
+  else scr_net_ls_add(&s->conn_ls, cb, NULL, true);
+}
+
 /* The runtime-provided data adapters (the child/stdin thunk pattern). */
 void scr_net_data_thunk0(ScrClosure *cb, ScrBytes *chunk) {
   (void)chunk;
