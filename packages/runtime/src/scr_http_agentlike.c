@@ -50,6 +50,9 @@ static bool header_push(ScrArr *pairs, const ScrStr *name, const ScrDyn *v) {
   return true;
 }
 
+static void forget_pending(void);
+
+/* Called on the native paths only, which need nothing else of the object: it is released here. */
 static ScrArr *option_pairs(void) {
   if (!pending_headers || pending_options == NULL) return NULL;
   pending_headers = false;
@@ -72,6 +75,7 @@ static ScrArr *option_pairs(void) {
     if (keys) scr_dyn_release(keys);
   }
   if (h) scr_dyn_release(h);
+  forget_pending();
   if (scr_exc_pending()) {
     scr_arr_release(pairs);
     return NULL;
