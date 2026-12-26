@@ -12796,6 +12796,8 @@ typedef struct ScrHttpOwnOps {
   void (*closes)(ScrHttpClientReq *c);
   bool (*keeps)(ScrHttpClientReq *c);
   void (*freed)(ScrHttpClientReq *c);
+  /* a socket handed to a request destroyed before it got one: the agent gets it back unused */
+  void (*unused)(ScrHttpClientReq *c, ScrNetSocket *sock /*borrowed*/);
   void (*settle)(ScrHttpClientReq *c);
   ScrDyn *(*invoke)(ScrHttpClientReq *c, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
                     const char *what);
@@ -12824,6 +12826,7 @@ void scr_http_dynh_not_fn(const char *what);
 ScrStr *scr_http_date_now(void); /* +1: utcDate() */
 
 /* req.onSocket / the 'socket' event, and the agent-like dispatch. */
+bool scr_http_client_response_complete(const ScrHttpClientReq *c);
 void scr_http_client_on_socket_assign(ScrHttpClientReq *c, ScrNetSocket *sock /*borrowed, nullable*/,
                                       ScrError *err /*borrowed, nullable*/);
 void scr_http_client_assign_socket(ScrHttpClientReq *c, ScrNetSocket *sock /*borrowed*/);
