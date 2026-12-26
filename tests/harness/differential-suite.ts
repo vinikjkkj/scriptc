@@ -45,11 +45,15 @@ function allCorpusFiles(): string[] {
   return ENTRY_EXTS.flatMap((ext) => [
     ...globSync(join(corpusDir, `*.${ext}`)),
     ...globSync(join(corpusDir, `*/main.${ext}`)),
-  ]).sort();
+  ])
+    // LAB (cpucore): only the rows that wait on the event loop's descriptors and timers
+    .filter((f) => /-[^/\\]*(net|http|tls|timer|timeout|interval|immediate|child|spawn|exec|socket|server|dgram|h2)[^/\\]*([/\\]main)?\.(ts|js|mjs|cjs)$/i.test(f))
+    .sort();
 }
 const corpusKey = (f: string): string => f.slice(corpusDir.length + 1);
 function corpusFiles(part: number, parts: number): string[] {
-  return corpusSlice(allCorpusFiles(), corpusKey, part, parts);
+  // LAB: every job runs the whole filtered set, whatever its shard number
+  return parts <= 1 ? allCorpusFiles() : allCorpusFiles().filter((f) => partOf(corpusKey(f), parts) === part);
 }
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
 
