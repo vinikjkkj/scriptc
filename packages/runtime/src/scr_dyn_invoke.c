@@ -2072,6 +2072,10 @@ static bool dyn_stream_names_method(const char *m) {
   }
 }
 
+/* Decided by the class alone: only a stream class (rt_root 2), or the root of the emitter family (a box typed as the bare EventEmitter,
+ * which can hold a stream), ever answers the stream unit's names. Every other instance skips the name test. */
+static bool dyn_box_may_be_stream(const ScrDynClass *c) { return c->rt_root == 2 || (c->ee_off == 0 && c->base == NULL); }
+
 /* The tail of a boxed class instance's keyed READ, after %props and the
  * member table both missed. The instance has the members its class
  * declares and what Object.prototype gives every object; a name in neither
@@ -2663,7 +2667,8 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
    * whose classes carry none cannot tell this arm was added. */
   /* A boxed runtime stream's own members (write/end/destroy/..., a zlib stream's flush/reset/close, and the
    * 'data'/'error' registrations whose argument only the stream knows), ahead of the prototype's EventEmitter API. */
-  if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL && dyn_stream_names_method(method)) {
+  if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL && dyn_box_may_be_stream(recv->v.inst.cls) &&
+      dyn_stream_names_method(method)) {
     ScrEmitter *em = scr_dyn_objinst_emitter(recv);
     if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
       bool handled = false;
