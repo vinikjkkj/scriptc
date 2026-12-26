@@ -20937,6 +20937,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27440-new-through-namespace/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27440-new-through-namespace/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27441-symbol-slot-null-then-object.mjs": {
+   "order": [
+    "<repo>/tests/corpus/27441-symbol-slot-null-then-object.mjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27442-new-through-cast-slot.ts": {
+   "order": [
+    "<repo>/tests/corpus/27442-new-through-cast-slot.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2745-digest-input-isarray-narrowed.ts": {
    "order": [
     "<repo>/tests/corpus/2745-digest-input-isarray-narrowed.ts"
