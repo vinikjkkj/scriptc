@@ -6632,15 +6632,6 @@ bool scr_dyn_map_fence(const ScrDyn *d, const char *what) {
  *                               table the weak keys read) or else by box;
  *   every other kind            by BOX identity.
  * Two boxes of different kinds are never equal; the kind decides first. */
-static uint64_t dm_fnv1a(const unsigned char *bytes, size_t n) {
-  uint64_t h = UINT64_C(0xcbf29ce484222325);
-  for (size_t i = 0; i < n; i++) {
-    h ^= bytes[i];
-    h *= UINT64_C(0x100000001b3);
-  }
-  return h;
-}
-
 static uint64_t dm_f64_bits(double k) {
   if (k != k) return UINT64_C(0x7ff8000000000000); /* canonical NaN */
   if (k == 0) k = 0;                               /* -0 -> +0 */
@@ -6665,11 +6656,11 @@ static uint64_t dm_hash_key(void *p) {
       parts[1] = dm_f64_bits(d->v.num);
       break;
     case SCR_DYN_STR:
-      parts[1] = dm_fnv1a((const unsigned char *)d->v.str->data, d->v.str->len);
+      parts[1] = scr_map_hash_bytes((const unsigned char *)d->v.str->data, d->v.str->len);
       break;
     case SCR_DYN_BIG: {
       const ScrBigInt *b = d->v.big;
-      uint64_t h = dm_fnv1a((const unsigned char *)b->limbs, b->n * sizeof(uint32_t));
+      uint64_t h = scr_map_hash_bytes((const unsigned char *)b->limbs, b->n * sizeof(uint32_t));
       parts[1] = h ^ (uint64_t)(b->sign < 0 ? 1 : 0);
       break;
     }
@@ -6706,7 +6697,7 @@ static uint64_t dm_hash_key(void *p) {
       parts[1] = (uint64_t)(uintptr_t)d;
       break;
   }
-  return dm_fnv1a((const unsigned char *)parts, sizeof parts);
+  return scr_map_hash_bytes((const unsigned char *)parts, sizeof parts);
 }
 
 static bool dm_eq_key(void *pa, void *pb) {
