@@ -1302,8 +1302,9 @@ static size_t scr_net_epoch = 1;
 static ScrNetSocket *scr_net_cur_sock = NULL;
 
 /* Stamps this socket's place in the close phase (see close_seq). */
+static size_t scr_net_sock_close_seq = 0; /* sockets stamped for the close phase so far */
+
 static void scr_net_sock_mark_closing(ScrNetSocket *s) {
-  static size_t scr_net_sock_close_seq = 0;
   if (s->close_seq == 0 && !s->close_emitted) {
     s->close_seq = ++scr_net_sock_close_seq;
     s->close_epoch = scr_net_epoch;
@@ -1556,6 +1557,9 @@ static void scr_net_sock_connect_done_err(ScrNetSocket *s, int err);
 static void scr_net_sock_read(ScrNetSocket *s) {
   size_t reads_left = 32; /* at most 2 MiB with the 64 KiB read buffer */
   if (s->tops && !s->t_est) return; /* readiness feeds the handshake pump instead */
+#if !defined(_WIN32)
+  const size_t closes_at_entry = scr_net_sock_close_seq;
+#endif
   for (;;) {
     if (s->fd < 0 || s->user_paused) return;
     bool flowing = s->data_ls.n > 0 || s->pipe_dst || s->native_data || s->flowing;
@@ -1656,6 +1660,15 @@ static void scr_net_sock_read(ScrNetSocket *s) {
       }
     }
     scr_net_sock_update_read(s); /* a once-listener may have been the last consumer */
+    /* A callback destroyed a socket: do not ask the kernel again in this turn. It may already hold what that destroy
+     * sent (loopback delivers the FIN inside close()), and reading it now would end this socket ahead of the close
+     * phase the destroyed one is waiting for -- its 'close' would fire after ours. libuv stops after a partial read,
+     * so Node sees those bytes on the next poll. The poller is level-triggered and the sweep delivers whatever a
+     * transport already holds. Not on Windows, where Node's order is the other one: uv_tcp_close waits there for the
+     * destroyed handle's pending read, so this socket's 'close' does come first (see scr_net_sock_close_phase). */
+#if !defined(_WIN32)
+    if (closes_at_entry != scr_net_sock_close_seq) return;
+#endif
     if (--reads_left == 0) return;
   }
 }
