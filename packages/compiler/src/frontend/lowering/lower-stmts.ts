@@ -38,7 +38,7 @@ import { lowerHttpResPropertyAssignment, lowerServerCloseOverrideAssignment, low
 import { namespaceConditionalOf } from "./lower-nsvalue.js";
 import { builtinMemberRequireDecl, builtinNamespaceDestructureModuleOf, createRequireBindingDecl, createRequireCalleeFileOf, createRequireNamespaceDecl, nodeRequireArgumentError, requireFnValueDeclType } from "./lower-builtins.js";
 import { lowerEnumDeclaration } from "./lower-enums.js";
-import { dynReplaceOf, liveDynReplaceStmt, liveCompoundStmtOf, liveExportsOf, liveKeyOf, liveRecvBagOf, liveTableStmt, liveWriteBagOf, dynValueOf, orphanTableWriteOf, liveAccessorTargetOf, liveDefinePropOf } from "./cjs-live-exports.js";
+import { dynReplaceOf, liveDynReplaceStmt, liveCompoundStmtOf, liveExportsOf, liveKeyOf, liveRecvBagOf, liveTableStmt, liveWriteBagOf, dynValueOf, orphanTableWriteOf, liveAccessorTargetOf, liveDefinePropOf, liveBagRef } from "./cjs-live-exports.js";
 import { cjsExportsBagOf, cjsModExpOf, cjsMemberOnlyInFunctions, ctorObjectGlobalValue, webCryptoGlobalDestructure, dynAssertionReceiver, errorExpandoReceiver, errorRefinementMember, lowerObjectAssignErrorStatement, lowerUndeclaredMemberWrite, isDynSafeReadWidth, isImmutablePrimitiveWidth, refuseUnloweredWebCryptoPattern, refuseUnloweredWebCryptoAssign, refuseWebCryptoIntrospection } from "./lower-exprs.js";
 import { detachedThisWriteFirst, hoistDetachedWriteRhs, keyedAccessOverIndexSignature, localTakesWidenedKeyedRead, narrowBridgeUnion, seqExprSafeStmt, unionFieldReadAt, unitArmsOf, cjsExportAccessorWriteStmt, cjsExportSetterWrite } from "./lower-exprs.js";
 import { abstractPropertyDeclOf, aliasTypeofNarrows, checkedJsNumber, compoundCombine, unionNumericCompoundRead, writeTypeOf, fnOwnCounters, fnOwnPropBox, fnOwnRoutableKey, fnOwnWhy, isMatchSliceType, lowerGroupsProjection, matchResultNamedGroupsOf, probeLower, pureReemittable, symbolFieldInfo, tonumWhy } from "./lower-exprs.js";
@@ -8020,6 +8020,21 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
               expr: { kind: "jsOp", op: "setProp", name: expr.left.name.text, args: [obj, value], type: VOID, loc },
               loc,
             };
+          }
+          // `module.exports.k = v` anywhere below a LIVE module's top level (ws's validation.js replaces an
+          // entry of its table inside an `if`): the store is the module's own bag.
+          if (!expr.left.questionDotToken) {
+            const own = expr.left.expression;
+            const bare = ts.isIdentifier(own) && own.text === "exports" && !L.resolveLocal(own) && !L.globalOf(own);
+            const sf = expr.left.getSourceFile();
+            if ((bare || isModuleExportsAccess(own)) && isCjsJsFile(sf) && liveExportsOf(L, sf)) {
+              const loc = locOf(expr);
+              return {
+                kind: "exprStmt",
+                expr: { kind: "libCall", fn: "dyn.keySet", args: [liveBagRef(L, sf, loc, bare ? "exports" : "module"), { kind: "strLit", value: expr.left.name.text, type: STRING, loc }, dynValueOf(L, expr.right)], type: VOID, loc },
+                loc,
+              };
+            }
           }
           // `d.k = v` over a require binding of a LIVE CommonJS module (cjs-live-exports.ts): the store is the
           // module's bag, the object the module and every requirer read.
