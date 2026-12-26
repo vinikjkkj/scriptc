@@ -16,11 +16,13 @@ const t = new net.Socket({ readable: false });
 console.log("t", t.readable, t.writable);
 const u = new net.Socket({ allowHalfOpen: true, noDelay: true });
 console.log("u", u.readable, u.writable, (u as any).allowHalfOpen, (s as any).allowHalfOpen);
-setTimeout(() => console.log("later", s.destroyed, s.writable, s.readable), 30);
 const server = net.createServer((c: net.Socket) => { c.end("hi"); c.on("data", (d: Buffer) => { console.log("server got", String(d)); server.close(); }); });
-server.listen(0, "127.0.0.1", () => {
-  const h = new net.Socket({ allowHalfOpen: true });
-  h.on("data", (d: Buffer) => console.log("client", String(d)));
-  h.on("end", () => { console.log("client end", h.writable); h.end("bye"); });
-  h.connect((server.address() as net.AddressInfo).port, "127.0.0.1");
-});
+setTimeout(() => {
+  console.log("later", s.destroyed, s.writable, s.readable);
+  server.listen(0, "127.0.0.1", () => {
+    const h = new net.Socket({ allowHalfOpen: true });
+    h.on("data", (d: Buffer) => console.log("client", String(d)));
+    h.on("end", () => { console.log("client end", h.writable); h.end("bye"); });
+    h.connect((server.address() as net.AddressInfo).port, "127.0.0.1");
+  });
+}, 100);
