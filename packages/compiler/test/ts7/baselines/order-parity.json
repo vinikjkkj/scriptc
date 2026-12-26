@@ -20916,6 +20916,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27414-getter-through-an-optional-field/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27414-getter-through-an-optional-field/lib.cjs",
+    "<repo>/tests/corpus/27414-getter-through-an-optional-field/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
