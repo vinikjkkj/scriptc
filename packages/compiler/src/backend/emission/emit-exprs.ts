@@ -5858,6 +5858,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             // an unconnected socket's queued 'close' needs the loop to run
             E.usesTimers = true;
             return finish(`scr_net_sock_idle_new()`);
+          case "net.sockOption":
+            return finish(`scr_net_sock_option(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "net.sockSetSide":
+            return finish(`scr_net_sock_set_side(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "net.sockConnect":
             E.usesTimers = true; // a dialed socket holds the loop open
             return finish(`scr_net_sock_connect(${arg(0)}, ${arg(1)}, ${arg(2)})`);
