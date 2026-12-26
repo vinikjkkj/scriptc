@@ -19204,6 +19204,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26663-x25519-public-keys-from-the-fixed-base-comb-equal-the-ladder-on-base-point-nine/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/26663-x25519-public-keys-from-the-fixed-base-comb-equal-the-ladder-on-base-point-nine/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2667-array-to-sorted-any.ts": {
    "order": [
     "<repo>/tests/corpus/2667-array-to-sorted-any.ts"
