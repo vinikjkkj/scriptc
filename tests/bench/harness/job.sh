@@ -82,6 +82,11 @@ flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${MASSIF:-0}" != 0 ] && flags+=(--massif "$MASSIF")
 [ "${PERF:-0}" = 1 ] && flags+=(--perf)
 [ "${THREADS:-0}" = 1 ] && export PMON_THREADS=1   # pmon samples every thread of the lane and of its child (report.mjs prints them)
+# lab/dynmysql: PERFPHASE=<scenario> (extra_env) profiles that scenario only, one run per arm, and stops
+if [ -n "${PERFPHASE:-}" ]; then
+  $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" "$PERFPHASE" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit "${PIPESTATUS[0]}"
+fi
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
 summary "$BENCH_WORK/result"
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
