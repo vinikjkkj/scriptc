@@ -6679,6 +6679,24 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               `scr_http_request_agent(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)}, ${arg(4)}, ${arg(5)}, ${arg(6)}, ${arg(7)}, ${cbExpr}, ${adapter})`,
             );
           }
+          case "http.requestOpts":
+          case "http.requestOptsCb":
+          case "https.requestOpts":
+          case "https.requestOptsCb": {
+            E.usesTimers = true; // an in-flight request holds the loop open
+            let cbExpr = "NULL";
+            let adapter = "NULL";
+            if (e.fn.endsWith("Cb")) {
+              const cbT = e.args[3]!.type;
+              if (cbT.kind !== "func") throw new Error(`emitter bug: ${e.fn} callback not a func`);
+              const cb = args[3]!;
+              E.moveTemp(cb);
+              cbExpr = cb.name;
+              adapter = cbT.params.length === 0 ? "&scr_http_resp_thunk0" : "&scr_http_resp_thunk_res";
+            }
+            const tlsDial = e.fn.startsWith("https.") ? "(void *)&scr_tls_connect_dyn" : "NULL";
+            return finish(`scr_http_request_opts(${arg(0)}, ${arg(1)}, ${arg(2)}, ${cbExpr}, ${adapter}, ${tlsDial})`);
+          }
           case "http.requestUrl":
           case "http.requestUrlCb":
           case "https.requestUrl":

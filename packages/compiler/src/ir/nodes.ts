@@ -5085,6 +5085,11 @@ export type IrLibFn =
   | "https.createServerNoHandler"
   | "https.request"
   | "https.requestCb"
+  /** request(options[, cb]) with options known only at run time: [options, secure, autoEnd[, cb]] (scr_http_agentlike.c). */
+  | "http.requestOpts"
+  | "http.requestOptsCb"
+  | "https.requestOpts"
+  | "https.requestOptsCb"
   /** The URL-string first argument, the http.requestUrl row over TLS:
    * no options means Node's defaults (verification on, default trust
    * anchors), and a non-https scheme is ERR_INVALID_PROTOCOL. */
@@ -14397,7 +14402,7 @@ export function moduleUsesAgentLike(mod: IrModule): boolean {
       return;
     }
     const node = v as { kind?: unknown; fn?: unknown };
-    if (node.kind === "libCall" && node.fn === "http.agentLike") {
+    if (node.kind === "libCall" && typeof node.fn === "string" && (node.fn === "http.agentLike" || /^https?\.requestOpts(Cb)?$/.test(node.fn))) {
       found = true;
       return;
     }
@@ -15749,6 +15754,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // ("Invalid URL") or a non-http scheme (ERR_INVALID_PROTOCOL).
   "http.requestUrl",
   "http.requestUrlCb",
+  "http.requestOpts", "http.requestOptsCb", "https.requestOpts", "https.requestOptsCb",
   "http.requestUrlOpts",
   "http.requestUrlOptsCb",
   "http.requestUrlAgent",
