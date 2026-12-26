@@ -737,7 +737,6 @@ struct ScrNetSocket {
    * value read while connected survives destroy; never-read sockets
    * answer undefined after close */
   ScrStr *remote_cache;
-  ScrDyn *sym_bag; /* symbol-keyed properties a program stores on the socket; NULL until the first write */
   ScrStr *pending_err; /* deferred connect failure */
   /* the Error object behind pending_err, when a transport produced one
    * (tls.connect's checkServerIdentity): listeners receive it with its
@@ -883,6 +882,8 @@ struct ScrNetSocket {
   struct ScrNetSocket *idle_prev, *idle_next;
   bool in_registry;
   struct ScrNetSocket *next;
+  /* last, so that no field the I/O path reads moves */
+  ScrDyn *sym_bag; /* symbol-keyed properties a program stores on the socket; NULL until the first write */
 };
 
 enum { SCR_NET_NS_IDLE = 0, SCR_NET_NS_LIVE = 1, SCR_NET_NS_CLOSED = 2 };
