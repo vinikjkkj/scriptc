@@ -21588,6 +21588,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27728-a-destroyed-unrefd-socket-still-emits-close.ts": {
+   "order": [
+    "<repo>/tests/corpus/27728-a-destroyed-unrefd-socket-still-emits-close.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
