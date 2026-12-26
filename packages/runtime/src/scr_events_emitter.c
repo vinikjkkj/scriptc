@@ -90,15 +90,15 @@ typedef struct ScrEeEntry {
   /* The identity Node's `_events` shows for a ONCE listener: its onceWrapper (a distinct function whose
    * `listener` is the original). Minted on the first `_events` read, owned (NULL otherwise). */
   ScrClosure *wrap;
-  /* A listener that reads `this` (JavaScript, a non-arrow function): the descriptor the emitter is boxed with around
-   * each call, so `this` is the emitter as in Node. NULL otherwise: the box is minted per call, never stored, so no
-   * cycle. */
-  const ScrDynClass *this_cls;
   ScrBox *wfired; /* the wrapper's shared `fired` flag (Node's wrapper.fired); NULL until a wrapper exists */
   ScrEeInvoke inv;
   bool once;
   bool fired; /* a once entry that already ran (snapshot skip rule) */
   uint32_t refs;
+  /* A listener that reads `this` (JavaScript, a non-arrow function): the descriptor the emitter is boxed with around
+   * each call, so `this` is the emitter as in Node. NULL otherwise: the box is minted per call, never stored, so no
+   * cycle. */
+  const ScrDynClass *this_cls;
 } ScrEeEntry;
 
 typedef struct ScrEeBucket {
