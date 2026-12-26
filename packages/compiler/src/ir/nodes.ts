@@ -5082,6 +5082,7 @@ export type IrLibFn =
   | "tlsca.set"
   | "tls.checkServerIdentity"
   | "https.createServer"
+  | "https.createServerNoHandler"
   | "https.request"
   | "https.requestCb"
   /** The URL-string first argument, the http.requestUrl row over TLS:
