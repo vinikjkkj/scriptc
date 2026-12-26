@@ -31331,6 +31331,12 @@
     "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts": {
+   "order": [
+    "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
+   ],
+   "diags": []
   }
  }
 }
