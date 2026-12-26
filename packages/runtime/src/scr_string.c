@@ -2948,3 +2948,23 @@ ScrStr *scr_str_unescape(ScrStr *s) {
   out->data[w] = '\0';
   return out;
 }
+
+/* LAB ONLY (lab/cpurank-lines, never land): positive control of the CPU profile. With SCR_LAB_BUSY_MS=N the program burns N ms of thread CPU in a
+ * loop of its own at startup; the profile must show that function with that time. */
+#if !defined(_WIN32)
+#include <stdlib.h>
+#include <time.h>
+static __attribute__((noinline)) unsigned long scr_lab_busy_chunk(unsigned long x) {
+  for (int i = 0; i < 200000; i++) __asm__ volatile("add $1, %0" : "+r"(x));
+  return x;
+}
+static __attribute__((constructor, used)) void scr_lab_busy(void) {
+  const char *v = getenv("SCR_LAB_BUSY_MS");
+  if (!v) return;
+  struct timespec a, t;
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &a);
+  unsigned long x = 0;
+  do { x = scr_lab_busy_chunk(x); clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); }
+  while ((t.tv_sec - a.tv_sec) * 1000.0 + (t.tv_nsec - a.tv_nsec) / 1e6 < atof(v));
+}
+#endif
