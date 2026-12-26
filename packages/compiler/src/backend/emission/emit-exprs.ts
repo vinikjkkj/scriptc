@@ -9426,6 +9426,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "dyn.primInstanceOf":
             // `v instanceof String|Number|Boolean` over a dyn (arg 1 = 0 / 1 / 2): false when no wrapper object can exist in the program.
             return finish(`scr_dyn_prim_instanceof(${arg(0)}, ${arg(1)})`);
+          case "https.caText":
+            return finish(`scr_https_ca_text(${arg(0)})`);
           case "http.isNativeAgent":
             return finish(`scr_http_is_native_agent(${arg(0)}, ${arg(1)})`);
           case "dyn.primPrototype":
