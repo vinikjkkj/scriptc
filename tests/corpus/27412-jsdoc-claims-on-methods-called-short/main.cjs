@@ -2,3 +2,4 @@
 const { make, read } = require("./lib.cjs");
 make();
 read();
+require("./writer.cjs").go();
