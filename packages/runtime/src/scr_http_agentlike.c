@@ -351,7 +351,7 @@ static ScrDyn *opts_dial_fn(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
   ScrDyn *created = NULL;
   if (cc != NULL && cc->kind == SCR_DYN_FUNC) {
     ScrClosure *done = scr_closure_new(NULL, 1);
-    done->caps[0] = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+    done->caps[0] = scr_box_new_dyn();
     scr_box_set_ref(done->caps[0], scr_dyn_retain(req));
     ScrDyn *oncreate = scr_dyn_new_func(done, &opts_created_fn, 2, "(err, socket)", "oncreate");
     ScrDyn *pass[2] = { opts, oncreate };
