@@ -1179,7 +1179,7 @@ const hintField = (hint: string | undefined): { hint?: string } => (hint === und
 export function requiresDynamicImportDiag(pkg: string, loc: SrcLoc): ScrDiagnostic {
   return {
     code: "SC2013",
-    message: `importing '${pkg}': this build has no static compilation of the package, and a static binary has no engine to run its JavaScript`,
+    message: `importing '${pkg}' requires the embedded dynamic engine, which this build does not include — the package's implementation runs there`,
     loc,
     milestone: "M4",
     npmPackage: packageNameOfSpecifier(pkg),
@@ -1193,7 +1193,7 @@ export function requiresDynamicImportDiag(pkg: string, loc: SrcLoc): ScrDiagnost
 export function requiresDynamicPackageDiag(pkg: string, loc: SrcLoc): ScrDiagnostic {
   return {
     code: "SC2013",
-    message: `values from the '${pkg}' package have no static compilation in this build, and a static binary has no engine to run them`,
+    message: `values from the '${pkg}' package run in the embedded dynamic engine, which this build does not include`,
     loc,
     milestone: "M4",
     npmPackage: packageNameOfSpecifier(pkg),
