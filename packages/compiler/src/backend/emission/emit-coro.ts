@@ -220,7 +220,7 @@ export function emitCoroFrames(E: CEmitter, out: string[], plans: Map<string, St
       appendFileSync(process.env["SCRIPTC_FRAME_STAT"], JSON.stringify({
         fn: fn.name, frame, fat, env: fn.captures !== undefined, gen: fn.generator !== undefined, pret: E.coroPretByFn.get(fn.name)?.kind,
         fexc: (E.coroFinExcByFn.get(fn.name) ?? []).length, points: plan.points.length,
-        keep: plan.points.map((pt) => pt.keepAtPark !== undefined),
+        keep: plan.points.map((pt) => pt.keepAtPark !== undefined), kinds: plan.points.map((pt) => pt.kind),
         locals: coroFrameLocals(fn, plan).map((id) => {
           const l = byId.get(id)!;
           return { id, name: l.name, type: l.boxed === true ? "box" : l.type.kind, param: params.has(id), live: live(id),
