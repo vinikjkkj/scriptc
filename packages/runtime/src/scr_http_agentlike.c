@@ -105,8 +105,12 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
   }
   if (!pairs_have(header_pairs, "connection")) pairs_push(pairs, "Connection", keep ? "keep-alive" : "close");
 
-  ScrHttpClientReq *c = scr_http_request_socketless(host, p, path, method, timeout_ms, pairs, cb, fn,
-                                                    default_port);
+  ScrStr *sent_path = path->len ? scr_str_retain(path) : scr_str_new("/", 1);
+  ScrStr *sent_method = method->len ? scr_str_retain(method) : scr_str_new("GET", 3);
+  ScrHttpClientReq *c = scr_http_request_socketless(host, p, sent_path, sent_method, timeout_ms, pairs,
+                                                    cb, fn, default_port);
+  scr_str_release(sent_path);
+  scr_str_release(sent_method);
   scr_arr_release(pairs);
   if (c == NULL) return NULL;
 
@@ -115,9 +119,9 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
     set_str(opts, "protocol", want, strlen(want));
     set_str(opts, "hostname", host->data, host->len);
   }
-  set_str(opts, "path", path->data, path->len);
+  if (path->len) set_str(opts, "path", path->data, path->len);
   scr_dyn_obj_set(opts, "port", 4, scr_dyn_new_num(p));
-  set_str(opts, "method", method->data, method->len);
+  if (method->len) set_str(opts, "method", method->data, method->len);
   ScrDyn *headers = scr_dyn_new_obj();
   for (size_t i = 0; i + 1 < npairs; i += 2) {
     ScrStr *n = (ScrStr *)scr_arr_get_ref(header_pairs, (double)i);
@@ -126,7 +130,8 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
     scr_str_release(n);
     scr_str_release(v);
   }
-  scr_dyn_obj_set(opts, "headers", 7, headers);
+  if (npairs > 0) scr_dyn_obj_set(opts, "headers", 7, headers);
+  else scr_dyn_release(headers);
   set_str(opts, "host", host->data, host->len);
 
   ScrDyn *req = scr_dyn_new_handle(c, SCR_DYNH_HTTP_CLIENT);
