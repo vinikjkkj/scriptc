@@ -4379,11 +4379,16 @@ size_t scr_net_epoch_now(void) { return scr_net_epoch; }
 /* The upgrade handover: clear the native reader's FN POINTERS but keep
  * the ctx (still freed at socket death as registered) — the protocol
  * parser steps aside mid-call and 'data'/pipe consumers take the raw
- * stream from the next byte on. */
+ * stream from the next byte on. The error and idle hooks go too: Node
+ * removes its 'error' listener from an upgraded socket (the program's
+ * listeners, or the uncaught-'error' exit, get the error) and server.close()
+ * no longer counts it as an idle connection. */
 void scr_net_sock_clear_native_reader(ScrNetSocket *s) {
   s->native_data = NULL;
   s->native_eof = NULL;
   s->native_closed = NULL;
+  s->native_err = NULL;
+  s->native_idle = NULL;
   scr_net_sock_update_read(s);
 }
 
