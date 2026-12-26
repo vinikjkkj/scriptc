@@ -986,6 +986,8 @@ export interface ClassMeta {
       // A socket holds its listeners and its own properties, and either may name what holds the socket.
       case "netSocket":
         return "scr_net_sock_trace_v";
+      case "httpClientReq":
+        return "scr_http_client_trace_v";
       case "promise":
         return "scr_promise_trace_v";
       // A dyn value is unconditionally cycle-capable, and it was the one

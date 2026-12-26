@@ -12736,6 +12736,7 @@ typedef void (*ScrHttpRespFn)(ScrClosure *cb, ScrHttpReq *res); /* res +1 */
 ScrHttpClientReq *scr_http_client_retain(ScrHttpClientReq *c);
 void scr_http_client_release(ScrHttpClientReq *c);
 void *scr_http_client_retain_v(void *p);
+void scr_http_client_trace_v(void *o, ScrTraceVisit visit, void *ctx);
 void scr_http_client_release_v(void *p);
 ScrHttpClientReq *scr_http_request(ScrStr *host /*borrowed*/, double port,
                                     ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
