@@ -2838,22 +2838,22 @@ declare module "http" {
      * code and own properties intact — in place of the 'socket hang up'
      * the bare form raises, then 'close'. The first destroy wins. */
     destroy(error?: Error): void;
-    on(event: "response", listener: (res: IncomingMessage) => void): void;
-    on(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
+    on(event: "response", listener: (res: IncomingMessage) => void): this;
+    on(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
     /* req.setTimeout(ms[, cb]): validates the delay (Node's getTimerDuration,
      * msecs) unless the response already ended; cb is a once('timeout') listener. */
     setTimeout(ms: number, callback?: () => void): this;
-    on(event: "timeout" | "close", listener: () => void): void;
-    on(event: "error", listener: (err: Error) => void): void;
+    on(event: "timeout" | "close", listener: () => void): this;
+    on(event: "error", listener: (err: Error) => void): this;
     /* addListener IS on (Node aliases them) — the suite spells both. */
-    addListener(event: "response", listener: (res: IncomingMessage) => void): void;
-    addListener(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
-    addListener(event: "timeout" | "close", listener: () => void): void;
-    addListener(event: "error", listener: (err: Error) => void): void;
-    once(event: "response", listener: (res: IncomingMessage) => void): void;
-    once(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
-    once(event: "timeout" | "close", listener: () => void): void;
-    once(event: "error", listener: (err: Error) => void): void;
+    addListener(event: "response", listener: (res: IncomingMessage) => void): this;
+    addListener(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
+    addListener(event: "timeout" | "close", listener: () => void): this;
+    addListener(event: "error", listener: (err: Error) => void): this;
+    once(event: "response", listener: (res: IncomingMessage) => void): this;
+    once(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
+    once(event: "timeout" | "close", listener: () => void): this;
+    once(event: "error", listener: (err: Error) => void): this;
   }
   export function createServer(
     requestListener?: (req: IncomingMessage, res: ServerResponse) => void,
