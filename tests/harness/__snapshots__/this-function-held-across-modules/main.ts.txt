@@ -1,0 +1,6 @@
+this-function-held-across-modules/box.ts:2:10 - error SC1080: 'this' outside a class method is not supported yet
+
+  1 | export function twice(this: Box): number {
+  2 |   return this.n * 2;
+    |          ^~~~
+  3 | }
