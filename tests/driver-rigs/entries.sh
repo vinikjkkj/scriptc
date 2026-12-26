@@ -16,5 +16,6 @@ case "$driver" in
   pg-connect)       entry=pg-connect.ts;       extra=() ;;
   mysql2-roundtrip) entry=mysql-roundtrip.ts;  extra=(--npm-static mysql2) ;;
   pg-roundtrip)     entry=pg-roundtrip.ts;     extra=() ;;
+  reqwhole)         f=${cli%/packages/cli/dist/main.js}/tests/fixtures/provenance; entry=$f/cases/reqvalue/main.ts; export SCRIPTC_PROVENANCE_MANIFEST=$f/manifest-reqvalue.json; extra=() ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
