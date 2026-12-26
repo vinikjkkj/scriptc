@@ -1184,6 +1184,7 @@ void scr_error_mark_own(ScrError *e, int which);
 /* The lookup of a program-assigned `code` in the bag; installed with the props drop (see scr_json.c). */
 void scr_error_install_props_code(bool (*fn)(struct ScrError *e, struct ScrStr **out));
 void scr_error_prop_set(ScrError *e, ScrStr *key, struct ScrDyn *value);
+void scr_error_bag_arm(void);
 /* `new Error(m, { cause })` / `super(m, { cause })`: the error's own
  * NON-ENUMERABLE `cause` (hidden data in the bag; an assigned `e.cause = v`
  * is an ordinary enumerable property and goes through scr_error_prop_set).

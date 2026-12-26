@@ -4348,6 +4348,7 @@ static bool clsent_enumerable(const ScrDynEntry *e) {
 
 ScrDyn *scr_cls_props_ensure(ScrDyn *cur) {
   if (cur != NULL && cur->kind == SCR_DYN_OBJ) return scr_dyn_retain(cur);
+  scr_error_bag_arm(); /* the table may be an Error's own bag (`err[sym] = v`), which only this hook releases */
   ScrDyn *t = scr_dyn_new_obj();
   t->buffer = true; /* SCR_DYN_IS_PROPS_TABLE */
   return t;

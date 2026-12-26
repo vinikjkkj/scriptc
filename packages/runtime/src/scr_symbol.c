@@ -549,6 +549,7 @@ static ScrDyn *scr_dsym_inst_bag(const ScrDyn *d, bool ensure) {
     if (e->props == NULL || e->props->kind == SCR_DYN_UNDEF) { /* an Error subclass's %props starts as the undefined value */
       if (!ensure) return NULL;
       ScrDyn *old = e->props;
+      scr_error_bag_arm();
       e->props = scr_dyn_new_obj();
       scr_dyn_release(old);
     }
