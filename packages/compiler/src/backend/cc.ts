@@ -45,6 +45,9 @@ const RUNTIME_UNIT_DEPS: Readonly<Record<string, readonly string[]>> = {
   // not have http), so neither may name the other — this TU names both and
   // is gated on the two together, the scr_cipher_key.c pattern.
   "scr_abort_http.c": ["scr_abort.c", "scr_http.c"],
+  // A program's own agent on a client request: calls addRequest through the
+  // dispatch unit, and turns onSocket's error argument into an ScrError.
+  "scr_http_agentlike.c": ["scr_async_dyn.c", "scr_dyn_invoke.c", "scr_http.c"],
   // Event (scr_event.c): names scr_abort_signal_* for its target/currentTarget
   // edges, and scr_abort.c's SCR_ABORT_EV dispatch names scr_event_*; the
   // gate (opts.event) implies scr_abort.c.
@@ -533,6 +536,8 @@ export interface CcOptions {
    * an abort-free http program and an http-free AbortController program
    * must each link without the other unit. */
   abortHttp?: boolean;
+  /** Compiles scr_http_agentlike.c in: a program's own agent on a request. */
+  agentLike?: boolean;
   /** The program uses node:test (moduleUsesNodeTest on the IR): compiles
    * scr_test.c into the binary — the net gating precedent, so test-free
    * binaries keep their exact link line. */
@@ -2984,6 +2989,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(tpValue ? [rt(join(rtDir, "scr_tp_value.c"))] : []),
     ...(tpValue ? [rt(join(rtDir, "scr_tp_interval.c"))] : []),
     ...(abortHttp ? [rt(join(rtDir, "scr_abort_http.c"))] : []),
+    ...((opts.agentLike ?? false) ? [rt(join(rtDir, "scr_http_agentlike.c"))] : []),
     // The static fetch and the conjunction seam that gives it `signal`.
     // The seam is the scr_cipher_key.c / scr_abort_http.c shape: it links
     // only when BOTH halves do, and the emitted main calls its installer
