@@ -14,3 +14,4 @@ console.log(new cn_1.Q().hi(), cn_1.Q.who(), cn_1.LIMIT);
 console.log(Object.keys(two_1).join(), Object.keys(fn_1).join(), Object.keys(cn_1).join());
 const cycle_1 = require("./cycle.cjs");
 console.log(new cycle_1.Late().hi());
+console.log(require("./after.cjs").Early.make());
