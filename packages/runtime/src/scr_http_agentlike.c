@@ -4,6 +4,7 @@
  * agent hands the socket over through req.onSocket. Linked only into programs
  * that pass such an agent. */
 #include <ctype.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -315,4 +316,130 @@ ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/, ScrDyn *options /*
   pending_url = scr_str_retain(url);
   pending_headers = true;
   return scr_dyn_retain(agent);
+}
+
+/* ── http.request(options) with options known only at run time ─────────── */
+
+typedef ScrNetSocket *(*ScrHttpTlsDialFn)(double port, ScrStr *host, const ScrDyn *opts, ScrClosure *cb);
+
+/* The callback createConnection receives, and what its return value goes through: (error, socket) into req.onSocket, once. */
+static ScrDyn *opts_created_fn(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  ScrDyn *req = (ScrDyn *)scr_box_get_ref(clo->caps[0]); /* +1 */
+  if (req != NULL && req->kind == SCR_DYN_HANDLE) {
+    ScrDyn *pass[2] = { argc > 1 ? args[1] : scr_dyn_undefined(), argc > 0 ? args[0] : scr_dyn_undefined() };
+    scr_dyn_release(scr_dyn_invoke(req, "onSocket", pass, 2, "req.onSocket"));
+    scr_box_set_ref(clo->caps[0], scr_dyn_retain(scr_dyn_undefined()));
+  }
+  scr_dyn_release(req);
+  return scr_exc_pending() ? NULL : scr_dyn_retain(scr_dyn_undefined());
+}
+
+/* agent.addRequest of the stand-in for a request with no agent: caps[0] is the TLS dialer's address (0 = plain). */
+static ScrDyn *opts_dial_fn(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  if (argc < 2) return scr_dyn_retain(scr_dyn_undefined());
+  ScrDyn *req = args[0];
+  ScrDyn *opts = args[1];
+  ScrDyn *cc = scr_dyn_obj_key_get(opts, "createConnection", 16);
+  if (cc == NULL && scr_exc_pending()) return NULL;
+  ScrDyn *created = NULL;
+  if (cc != NULL && cc->kind == SCR_DYN_FUNC) {
+    ScrClosure *done = scr_closure_new(NULL, 1);
+    done->caps[0] = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+    scr_box_set_ref(done->caps[0], scr_dyn_retain(req));
+    ScrDyn *oncreate = scr_dyn_new_func(done, &opts_created_fn, 2, "(err, socket)", "oncreate");
+    ScrDyn *pass[2] = { opts, oncreate };
+    scr_dyn_this_push_dyn(opts);
+    created = scr_dyn_call(cc, pass, 2, "options.createConnection");
+    scr_dyn_this_pop();
+    if (created != NULL && scr_dyn_truthy(created) && !scr_exc_pending()) {
+      ScrDyn *ok[2] = { scr_dyn_new_null(), created };
+      scr_dyn_release(scr_dyn_call(oncreate, ok, 2, "oncreate"));
+      scr_dyn_release(ok[0]);
+    }
+    scr_dyn_release(oncreate);
+  } else {
+    /* Node's Agent dials the options themselves: path means a pipe there, so it is the socketPath. */
+    ScrDyn *path = scr_dyn_obj_key_get(opts, "socketPath", 10);
+    scr_dyn_obj_set(opts, "path", 4, path != NULL ? path : scr_dyn_retain(scr_dyn_undefined()));
+    ScrHttpTlsDialFn tls = (ScrHttpTlsDialFn)(uintptr_t)scr_box_get_f64(clo->caps[0]);
+    ScrNetSocket *sock = tls != NULL ? tls(-1, NULL, opts, NULL)
+                                     : scr_net_connect_dyn(opts, scr_dyn_undefined(), scr_dyn_undefined());
+    if (sock != NULL) {
+      scr_http_client_assign_socket((ScrHttpClientReq *)req->v.handle.ptr, sock);
+      scr_net_sock_release(sock);
+    }
+  }
+  if (created) scr_dyn_release(created);
+  if (cc) scr_dyn_release(cc);
+  return scr_exc_pending() ? NULL : scr_dyn_retain(scr_dyn_undefined());
+}
+
+/* http.request(options[, cb]) / https.request(options[, cb]) where `options` is a run-time value. The options' own agent takes the request
+ * when it has one; otherwise createConnection (or a dial of the options) supplies the socket through a stand-in agent, so head, Host,
+ * Authorization and Connection follow the ClientRequest of the own-agent path. */
+ScrHttpClientReq *scr_http_request_opts(const ScrDyn *options /*borrowed*/, bool secure, bool auto_end, ScrClosure *cb /*moves, nullable*/,
+                                        ScrHttpRespFn fn, void *tls_dial) {
+  if (options->kind != SCR_DYN_OBJ && options->kind != SCR_DYN_OBJINST) {
+    if (cb) scr_closure_release(cb);
+    scr_dyn_arg_type_fail("options", "of type object", options);
+    return NULL;
+  }
+  ScrDyn *agent = agent_member((ScrDyn *)options, "agent");
+  if (agent == NULL && scr_exc_pending()) {
+    if (cb) scr_closure_release(cb);
+    return NULL;
+  }
+  if (agent != NULL) {
+    ScrDyn *add = (agent->kind == SCR_DYN_OBJ || agent->kind == SCR_DYN_OBJINST) ? agent_member(agent, "addRequest") : NULL;
+    if (add == NULL || add->kind != SCR_DYN_FUNC) {
+      /* false, null, undefined, or the runtime's own Agent handle, which pools nothing: a connection of its own. */
+      if (agent->kind == SCR_DYN_OBJ || agent->kind == SCR_DYN_OBJINST) {
+        if (cb) scr_closure_release(cb);
+        if (add) scr_dyn_release(add);
+        scr_dyn_arg_type_fail("options.agent", "one of type Agent-like Object, undefined, or false", agent);
+        scr_dyn_release(agent);
+        return NULL;
+      }
+      scr_dyn_release(agent);
+      agent = NULL;
+    }
+    if (add) scr_dyn_release(add);
+  }
+  if (agent == NULL) {
+    ScrClosure *dial = scr_closure_new(NULL, 1);
+    dial->caps[0] = scr_box_new(SCR_BOX_F64);
+    scr_box_set_f64(dial->caps[0], (double)(uintptr_t)(secure ? tls_dial : NULL));
+    agent = scr_dyn_new_obj();
+    scr_dyn_obj_set(agent, "addRequest", 10, scr_dyn_new_func(dial, &opts_dial_fn, 2, "(req, options)", "addRequest"));
+  }
+
+  ScrDyn *h = truthy_member((ScrDyn *)options, "hostname");
+  if (h == NULL) h = truthy_member((ScrDyn *)options, "host");
+  ScrStr *host = h != NULL && h->kind == SCR_DYN_STR ? scr_str_retain(h->v.str) : scr_str_new("localhost", 9);
+  if (h) scr_dyn_release(h);
+  ScrDyn *p = truthy_member((ScrDyn *)options, "port");
+  if (p == NULL) p = truthy_member((ScrDyn *)options, "defaultPort");
+  double port = p != NULL ? scr_dyn_to_number(p) : secure ? 443 : 80;
+  if (p) scr_dyn_release(p);
+  ScrDyn *pa = truthy_member((ScrDyn *)options, "path");
+  ScrStr *path = pa != NULL && pa->kind == SCR_DYN_STR ? scr_str_retain(pa->v.str) : scr_str_new("/", 1);
+  if (pa) scr_dyn_release(pa);
+  ScrDyn *me = truthy_member((ScrDyn *)options, "method");
+  ScrStr *method = me != NULL && me->kind == SCR_DYN_STR ? scr_str_retain(me->v.str) : scr_str_new("GET", 3);
+  if (me) scr_dyn_release(me);
+  ScrDyn *t = truthy_member((ScrDyn *)options, "timeout");
+  double timeout_ms = t != NULL && t->kind == SCR_DYN_NUM ? t->v.num : 0;
+  if (t) scr_dyn_release(t);
+
+  ScrStr *no_url = scr_str_new("", 0);
+  scr_dyn_release(scr_http_agent_like_value(agent, (ScrDyn *)options, no_url));
+  scr_str_release(no_url);
+  ScrArr *none = scr_arr_new(SCR_ELEM_STR, 0);
+  ScrHttpClientReq *c = scr_http_agent_like(host, port, path, method, timeout_ms, none, auto_end, agent, cb, fn, secure);
+  scr_arr_release(none);
+  scr_str_release(host);
+  scr_str_release(path);
+  scr_str_release(method);
+  scr_dyn_release(agent);
+  return c;
 }
