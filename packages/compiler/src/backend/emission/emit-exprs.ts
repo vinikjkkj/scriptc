@@ -8900,12 +8900,15 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const u = arg(1);
             const recv = `(ScrStream *)${arg(0)}`;
             const pushing = fn === "readable.pushU";
+            const ucb = !pushing && e.args.length > 2 ? args[2]! : null;
+            if (ucb) E.moveTemp(ucb); // exactly one arm runs and takes it
+            const cbName = ucb ? ucb.name : "NULL";
             const onBytes = pushing
               ? `scr_stream_push(${recv}, (ScrBytes *)scr_union_peek(${u}))`
-              : `scr_stream_write(${recv}, (ScrBytes *)scr_union_peek(${u}), NULL)`;
+              : `scr_stream_write(${recv}, (ScrBytes *)scr_union_peek(${u}), ${cbName})`;
             const onStr = pushing
               ? `scr_stream_push_str(${recv}, (ScrStr *)scr_union_peek(${u}))`
-              : `scr_stream_write_str(${recv}, (ScrStr *)scr_union_peek(${u}), NULL)`;
+              : `scr_stream_write_str(${recv}, (ScrStr *)scr_union_peek(${u}), ${cbName})`;
             const onNull = pushing
               ? `scr_stream_push_null(${recv})`
               : `scr_stream_write_null(${recv})`;
