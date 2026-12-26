@@ -252,8 +252,31 @@ void scr_error_release_v(void *e) { scr_error_release((ScrError *)e); }
  * retained, released, concatenated -- which a NULL would not be. scr_error_init stores it and records `own_message` false. */
 ScrStrLit0 scr_error_absent_message = {SCR_STR_IMMORTAL, 0, 0, ""};
 
+#ifdef SCR_LAB_THROWLOG
+#include <execinfo.h>
+#include <unistd.h>
+/* lab only: every Error the runtime or the program creates, caught or not. */
+static void scr_lab_error_note(const char *kind, const ScrStr *message) {
+  static unsigned long n;
+  n++;
+  if (getenv("SCR_LAB_THROWLOG") == NULL || n > 4000) return;
+  fprintf(stderr, "LABERR %lu %s: %.*s\n", n, kind, message ? (int)(message->len > 300 ? 300 : message->len) : 0, message ? message->data : "");
+  if (n <= 200) {
+    void *bt[40];
+    int d = backtrace(bt, 40);
+    fprintf(stderr, "LABBT %lu\n", n);
+    fflush(stderr);
+    backtrace_symbols_fd(bt, d, 2);
+    fprintf(stderr, "LABEND %lu\n", n);
+  }
+}
+#endif
+
 void scr_error_init(void *obj, int kind, ScrStr *message) {
   ScrError *e = (ScrError *)obj;
+#ifdef SCR_LAB_THROWLOG
+  scr_lab_error_note(scr_error_names[kind], message);
+#endif
   const char *n = scr_error_names[kind];
   e->name = scr_str_new(n, strlen(n));
   e->message = message ? scr_str_retain(message) : SCR_ERROR_ABSENT_MESSAGE;
