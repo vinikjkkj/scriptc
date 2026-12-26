@@ -167,11 +167,14 @@ ScrBigInt *scr_big_neg(const ScrBigInt *a) {
   return r;
 }
 
+/* scr_big_add with b's sign flipped, without building -b first. */
 ScrBigInt *scr_big_sub(const ScrBigInt *a, const ScrBigInt *b) {
-  ScrBigInt *nb = scr_big_neg(b);
-  ScrBigInt *r = scr_big_add(a, nb);
-  scr_big_release(nb);
-  return r;
+  if (b->sign == 0) return scr_big_retain((ScrBigInt *)a);
+  if (a->sign == 0) return scr_big_neg(b);
+  if (a->sign != b->sign) return scr_big_add_mag(a, b, a->sign);
+  int c = scr_big_cmp_mag(a, b);
+  if (c == 0) return scr_big_zero();
+  return c > 0 ? scr_big_sub_mag(a, b, a->sign) : scr_big_sub_mag(b, a, -b->sign);
 }
 
 ScrBigInt *scr_big_mul(const ScrBigInt *a, const ScrBigInt *b) {
@@ -696,6 +699,13 @@ ScrBigInt *scr_big_parse(const char *s, size_t len) {
   return r;
 }
 
+/* BigInt(n) of 0..64 is one immortal static: the bit widths and shift counts a range check builds on every call. No producer writes into a
+ * bigint it did not allocate, and retain and release skip rc == SIZE_MAX. */
+#define SCR_BI(v) {SIZE_MAX, (v) != 0, (v) != 0, 1, {(v)}}
+#define SCR_BI8(v) SCR_BI(v), SCR_BI((v) + 1), SCR_BI((v) + 2), SCR_BI((v) + 3), SCR_BI((v) + 4), SCR_BI((v) + 5), SCR_BI((v) + 6), SCR_BI((v) + 7)
+static const SCR_BIG_LIT(1) scr_big_small[] = {SCR_BI8(0),  SCR_BI8(8),  SCR_BI8(16), SCR_BI8(24), SCR_BI8(32),
+                                              SCR_BI8(40), SCR_BI8(48), SCR_BI8(56), SCR_BI(64)};
+
 /* BigInt(number): integral doubles only — Node throws RangeError otherwise. */
 ScrBigInt *scr_big_from_f64(double v) {
   if (!isfinite(v) || v != trunc(v)) {
@@ -713,6 +723,8 @@ ScrBigInt *scr_big_from_f64(double v) {
     scr_throw_error_msg(SCR_ERR_RANGE, msg, (size_t)mlen);
     return scr_big_zero();
   }
+  /* -0 compares equal to 0 and is 0n, as BigInt(-0) is. */
+  if (v >= 0 && v <= 64) return (ScrBigInt *)&scr_big_small[(int)v];
   int sign = v < 0 ? -1 : (v > 0 ? 1 : 0);
   double mag = fabs(v);
   /* An integral double below 2^63 converts to uint64 exactly, and two limbs hold it: no peeling loop, no intermediate bigints. */
