@@ -12,6 +12,7 @@
  * - Lexical scoping is resolved here: locals get function-unique ids
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
+import { observeCensus } from "./observe-census.js";
 import { lowerErasedMapArg } from "./lower-erasedmap.js";
 import { renameLiftedFunctions } from "./stable-names.js";
 import { markDeadSourceCrossings } from "../../ir/dead-source.js";
@@ -13466,6 +13467,7 @@ export class Lowerer {
    * function this flow never reaches still counts, which is the right
    * direction for advice. */
   reportRecordWidthCopies(functions: IrFunction[]): void {
+    if (process.env["SCRIPTC_OBSERVE"]) observeCensus(functions, this.shapes, this.unions.unions, this.widthCopySites);
     if (this.widthCopySites.length === 0) return;
     const written = new Map<string, Set<string>>();
     const seen = new Set<object>();
