@@ -1939,14 +1939,14 @@ function lowerEmitterMethodCallBare(L: Lowerer, call: ts.CallExpression,
     // on readable-sided receivers register through DATA thunks that
     // unwrap the declared side (typed) or box by tag (dyn).
     const sides = streamSidesOf(L, info);
-    // An 'error' listener on a readable-sided stream with a TYPED Error
+    // An 'error' listener on a stream (either side) with a TYPED Error
     // parameter (`(err: Error) => ...`): the runtime may hand it any value
     // (destroy(x) emits x unchanged, Node's behaviour). The parameter is
     // therefore lowered as checked-dynamic, the same path an unannotated
     // listener takes: its reads go through the dyn surface and the
     // Error-encoded wrapper unwraps at the boundary.
     const dynEvt: { tuple: IrType[]; streamData: boolean } | null =
-      name === "error" && (sides === "r" || sides === "rw")
+      name === "error" && sides !== null
         ? { tuple: [{ kind: "object", className: "%Error" }], streamData: false }
         : name === "data" && (sides === "r" || sides === "rw") && dataListenerNeedsDyn(L, args[1]!)
           ? { tuple: [DYN], streamData: true }
