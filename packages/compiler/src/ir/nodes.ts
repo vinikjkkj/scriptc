@@ -6924,6 +6924,7 @@ export type IrLibFn =
   | "dyn.objectPrototype"
   | "dyn.primPrototype"
   | "dyn.primInstanceOf"
+  | "http.isNativeAgent"
   | "dyn.primInit"
   | "dyn.unwrapPrimStr"
   | "dyn.setPrototypeOf"
