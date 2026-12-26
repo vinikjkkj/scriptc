@@ -25,4 +25,9 @@ secs=$(( $(date +%s) - s ))
 echo "rc=$rc secs=$secs variant=$VAR" | tee -a "$O/messaging-$S-$BE$suffix.build.log"
 [ $rc -eq 0 ] && cp "$BUILD" "$O/messaging-$S-$BE$suffix.bin"
 echo "$S $BE $VAR$TAG rc=$rc build_secs=$secs" >> "$O/build-summary.txt"
+# LAB: section sizes and the number of inline member-compare sites of the emitted program
+if [ $rc -eq 0 ]; then
+  { echo "LABSIZE $S $(basename "$(dirname "$(dirname "$SCC_CLI")")") $(size "$BUILD" | tail -1)"
+    echo "LABSITES $S $(cat "$(dirname "$BUILD")"/*.c 2>/dev/null | grep -o 'scr_dyn_member_num_eq(' | wc -l) $SCC_CLI"; } | tee -a "$O/build-summary.txt"
+fi
 exit $rc
