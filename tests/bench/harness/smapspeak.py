@@ -84,8 +84,8 @@ while p.poll() is None:
                 for l in lines:
                     m = re.match(r'\d+\s+[\d:.]+\s+(\w+)\(', l)
                     if m: calls[m.group(1)] = calls.get(m.group(1), 0) + 1
-                print('STRACE|calls|%d lines|%s' % (len(lines), ' '.join('%s=%d' % kv for kv in sorted(calls.items(), key=lambda kv: -kv[1]))), file=sys.stderr)
-                for l in lines[:700]: print('STRACE|' + l[:200], file=sys.stderr)
+                print('SMAPSTRACE|calls|%d lines|%s' % (len(lines), ' '.join('%s=%d' % kv for kv in sorted(calls.items(), key=lambda kv: -kv[1]))), file=sys.stderr)
+                for l in lines[:700]: print('SMAPSTRACE|' + l[:200], file=sys.stderr)
             w = idle_counters(p.pid)
             if w and wake0:
                 print('SMAPS|%s|IDLEWAKE|secs=%.1f|cpu_ms=%d|wakeups=%d|threads=%d|rss=%d' % (os.path.basename(out), w[0] - wake0[0], (w[1] - wake0[1]) * 1000 // os.sysconf('SC_CLK_TCK'), w[2] - wake0[2], w[3], r or 0), file=sys.stderr)
@@ -127,5 +127,5 @@ for tag, st in (('PEAK', best[1]), ('IDLE', idle[1] if idle else None)):
 json.dump(res, open(out, 'w'), indent=1)
 if lab_cand and os.environ.get('SMAPS_HEAPSITE') and os.path.exists(hsd):
     rep = subprocess.run(['python3', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'heapsite.py'), cmd[0], hsd], capture_output=True, text=True)
-    for l in (rep.stdout + rep.stderr[-2000:]).split('\n')[:110]: print('HEAPSITE|' + l[:260], file=sys.stderr)
+    for l in (rep.stdout + rep.stderr[-2000:]).split('\n')[:110]: print('SMAPSHEAP|' + l[:260], file=sys.stderr)
 print(out, 'exit', p.returncode, 'peak', best[0], 'kB')

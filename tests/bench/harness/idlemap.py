@@ -11,7 +11,7 @@ def report(pid, exe, tag):
         maps.append((lo, hi, f[1], int(f[2], 16), f[5] if len(f) > 5 else ''))
     mine = [m for m in maps if m[4] == exe]
     if not mine:
-        print('IDLEMAP|%s|no mapping of %s' % (tag, exe), file=sys.stderr)
+        print('SMAPSIDLEMAP|%s|no mapping of %s' % (tag, exe), file=sys.stderr)
         return
     img_lo, img_end = min(m[0] for m in mine), max(m[1] for m in mine)
     secs = []
@@ -52,7 +52,7 @@ def report(pid, exe, tag):
                         d = bysym.setdefault(name, {})
                         d[sn] = d.get(sn, 0) + ov
                     i += 1
-    print('IDLEMAP|%s|resident_pages=%d|symbols=%d|sections %s' % (tag, len(pages), len(syms), ' '.join('%s=%d' % kv for kv in sorted(bysec.items(), key=lambda kv: -kv[1]))), file=sys.stderr)
+    print('SMAPSIDLEMAP|%s|resident_pages=%d|symbols=%d|sections %s' % (tag, len(pages), len(syms), ' '.join('%s=%d' % kv for kv in sorted(bysec.items(), key=lambda kv: -kv[1]))), file=sys.stderr)
     for name, total in sorted(bysec.items(), key=lambda kv: -kv[1])[:6]:
         d = bysym.get(name, {})
-        print('IDLEMAP|%s|%s|resident=%d|named=%d|%s' % (tag, name, total, sum(d.values()), ' '.join('%s=%d' % kv for kv in sorted(d.items(), key=lambda kv: -kv[1])[:12])), file=sys.stderr)
+        print('SMAPSIDLEMAP|%s|%s|resident=%d|named=%d|%s' % (tag, name, total, sum(d.values()), ' '.join('%s=%d' % kv for kv in sorted(d.items(), key=lambda kv: -kv[1])[:12])), file=sys.stderr)
