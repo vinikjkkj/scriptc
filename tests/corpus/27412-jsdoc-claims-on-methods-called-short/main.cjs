@@ -3,3 +3,4 @@ const { make, read } = require("./lib.cjs");
 make();
 read();
 require("./writer.cjs").go();
+require("./connect.cjs").go();
