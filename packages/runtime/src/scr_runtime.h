@@ -12044,6 +12044,10 @@ typedef struct ScrNetTransportOps {
    * event) at establishment, the point a TLS client's deferred 'session'
    * event is delivered (Node flushes its pending session after secureConnect). */
   void (*after_connect)(void *tctx);
+  /* the cycle collector's view of the transport's own listeners: `trace` visits them, `forget` empties the lists without
+   * releasing, before free_fn, when the collector took the socket */
+  void (*trace)(void *tctx, ScrTraceVisit visit, void *ctx);
+  void (*forget)(void *tctx);
 } ScrNetTransportOps;
 void scr_net_sock_set_transport(ScrNetSocket *s, const ScrNetTransportOps *ops, void *tctx);
 int scr_net_sock_fd(ScrNetSocket *s);
@@ -12750,6 +12754,7 @@ enum { SCR_HTTP_EV_RESPONSE, SCR_HTTP_EV_ERROR, SCR_HTTP_EV_CLOSE, SCR_HTTP_EV_T
        SCR_HTTP_EV_SOCKET };
 void scr_http_client_own_install(ScrHttpClientReq *c, const ScrHttpOwnOps *ops, void *own);
 void *scr_http_client_own(const ScrHttpClientReq *c);
+ScrHttpReq *scr_http_client_response(const ScrHttpClientReq *c); /* borrowed, NULL before the head */
 void scr_http_client_own_set_ended(ScrHttpClientReq *c);
 void scr_http_client_own_set_aborted(ScrHttpClientReq *c); /* abort() before the socket raises no hang-up */
 void scr_http_client_own_set_method(ScrHttpClientReq *c, const ScrDyn *method);

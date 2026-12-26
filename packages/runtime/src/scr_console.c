@@ -190,7 +190,11 @@ static void scr_rc_audit_at_exit(void) {
 
 static void scr_flush_at_exit(void) { fflush(stdout); }
 
-static void scr_collect_cycles_at_exit(void) { scr_collect_cycles(); }
+/* A finalizer of one pass may drop the last outside hold on another cycle (a collected socket's transport releasing what a
+ * listener held), and nothing runs after this to look at it: pass until no candidate is left. */
+static void scr_collect_cycles_at_exit(void) {
+  for (int i = 0; i < 8; i++) scr_collect_cycles();
+}
 
 void scr_init(void) {
 #ifdef SIGPIPE
