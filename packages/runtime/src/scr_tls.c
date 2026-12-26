@@ -608,8 +608,6 @@ typedef struct ScrTlsSock {
   ScrTlsSrv *srv;     /* +1 server side, NULL client side */
   ScrTlsCli *cli;     /* owned client side, NULL server side */
   bool notify_sent;
-  /* plaintext bytes of the record a write left queued (0 = none), see scr_tls_xwrite */
-  size_t wpend;
   bool established; /* the handshake stood — socket.authorized reads gate on it */
   /* the client 'session' event: listeners + the fired-once latch (Node
    * fires per received ticket; this surface fires once per socket) */
@@ -700,15 +698,8 @@ static bool scr_tls_resumed(ScrTlsSock *t);
 static ScrBytes *scr_tls_session_bytes(ScrTlsSock *t);
 static ScrBytes *scr_tls_session_bytes_fresh(ScrTlsSock *t);
 
-static void scr_tls_fire_session_bytes(ScrTlsSock *t, ScrBytes *buf);
-
 static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
-  if (t->pending_session != NULL && t->established) {
-    ScrBytes *b = t->pending_session;
-    t->pending_session = NULL;
-    scr_tls_fire_session_bytes(t, b); /* consumes b */
-  }
   for (;;) {
     int r = mbedtls_ssl_read(&t->ssl, (unsigned char *)buf, n);
     if (r > 0) return r;
@@ -733,52 +724,14 @@ static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
 
 static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
-  for (;;) {
-    /* mbedTLS asks for a WANT_WRITE write to be repeated with the same length,
-     * and trusts that the record is still queued. Neither holds by itself: the
-     * socket's buffer may have grown since, and a TLS 1.3 session ticket read
-     * in between flushes the queue from inside mbedtls_ssl_read, so the repeat
-     * would encrypt and send the same bytes again. */
-    size_t len = n;
-    if (t->wpend != 0) {
-      if (t->ssl.MBEDTLS_PRIVATE(out_left) == 0) {
-        int done = (int)t->wpend;
-        t->wpend = 0;
-        return done;
-      }
-      len = t->wpend;
-    }
-    int r = mbedtls_ssl_write(&t->ssl, (const unsigned char *)buf, len);
-    if (r >= 0) {
-      t->wpend = 0;
-      return r;
-    }
-#if defined(MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)
-    if (r == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
-      /* a ticket that had arrived but was not processed yet: the write does
-       * that first and answers it instead of writing. The 'session' event is
-       * not raised from inside write(): the next read delivers it. */
-      if (t->session_ls.n > 0 && scr_net_sock_first_attempt(t->sock)) {
-        ScrBytes *b = scr_tls_session_bytes_fresh(t);
-        if (b != NULL) {
-          scr_bytes_release(t->pending_session);
-          t->pending_session = b;
-        }
-      }
-      continue;
-    }
-#endif
-    if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
-      if (t->wpend == 0 && t->ssl.MBEDTLS_PRIVATE(out_left) != 0 && mbedtls_ssl_is_handshake_over(&t->ssl)) {
-        int max = mbedtls_ssl_get_max_out_record_payload(&t->ssl);
-        t->wpend = max > 0 && len > (size_t)max ? (size_t)max : len;
-      }
-      errno = EAGAIN;
-      return -1;
-    }
-    errno = EPIPE;
+  int r = mbedtls_ssl_write(&t->ssl, (const unsigned char *)buf, n);
+  if (r >= 0) return r;
+  if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
+    errno = EAGAIN;
     return -1;
   }
+  errno = EPIPE;
+  return -1;
 }
 
 /* Node's message for the verify failures the local-CA flows can meet.
@@ -2142,8 +2095,7 @@ static void scr_tls_on_established(void *tctx) {
 static bool scr_tls_pending(void *tctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
   return mbedtls_ssl_check_pending(&t->ssl) != 0 ||
-         mbedtls_ssl_get_bytes_avail(&t->ssl) > 0 ||
-         (t->pending_session != NULL && t->established);
+         mbedtls_ssl_get_bytes_avail(&t->ssl) > 0;
 }
 
 static void scr_tls_shutdown_write(void *tctx) {
