@@ -12,6 +12,7 @@
  * - Lexical scoping is resolved here: locals get function-unique ids
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
+import { agentPortPaths } from "../node-agent-port.js";
 import { lowerErasedMapArg } from "./lower-erasedmap.js";
 import { renameLiftedFunctions } from "./stable-names.js";
 import { markDeadSourceCrossings } from "../../ir/dead-source.js";
@@ -3039,6 +3040,7 @@ export class Lowerer {
       mixinIntersectionInstance: (widened) => mixinIntersectionInstanceType(this, widened),
       stdlibBuffer: () => stdlibBufferTypes(this.loweringProgram, this.checker, this.isStdlibFile),
       isStdlibFile: this.isStdlibFile,
+      agentSockets: this.loweringProgram.getSourceFile(agentPortPaths()[0]) !== undefined,
       isNpmFile: this.isNpmFile,
       dynamic: this.dynamic,
       // fileTag is filled just below; the hook is only ever CALLED during
