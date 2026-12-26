@@ -32,12 +32,18 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
 labecho() { for _f in "$ART"/*.txt; do [ -f "$_f" ] || continue; echo "=== LABECHO $(basename "$_f") ($(wc -c < "$_f") bytes, first 30000 shown)"; head -c 30000 "$_f"; echo; echo "=== END LABECHO"; done; }
 arms=()
 # IRCENSUS=1 (lab): build the message program once with --emit-ir and count its union types; nothing is run
-if [ -n "${IRCENSUS:-}" ] && [ "$program" != rest ]; then
-  o=$BENCH_WORK/out/cand; store=${program#messaging-}
-  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
-  SCC_CLI=$(cli_of cand) EXTRA_ARGS=--emit-ir bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
-  ir=$(ls "$o"/build/*.ir.json | head -1)
-  python3 "$BENCH_DIR/harness/ircensus.py" "$ir" "$ART/union-census.json" || exit 1
+if [ -n "${IRCENSUS:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  if [ "$program" = rest ]; then
+    SCC_CLI=$(cli_of cand) EXTRA_ARGS=--emit-ir bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  else
+    store=${program#messaging-}
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+    SCC_CLI=$(cli_of cand) EXTRA_ARGS=--emit-ir bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+  fi
+  ir=$(ls "$o"/build*/*.ir.json "$o"/*.ir.json 2>/dev/null | head -1)
+  [ -n "$ir" ] || ir=$(find "$o" -name '*.ir.json' | head -1)
+  python3 "$BENCH_DIR/harness/ircensus.py" "$ir" "$ART/union-census.json" | tee "$BENCH_WORK/result-summary.txt" || exit 1
   gzip -c "$ir" > "$ART/program.ir.json.gz"
   exit 0
 fi

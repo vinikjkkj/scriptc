@@ -43,3 +43,21 @@ for u, k in wraps.items(): w[U[u][0]] += k
 print('unions by class:', dict(by)); print('unionWrap sites by class:', dict(w)); print('slots:', {'%s %s' % k: v for k, v in sorted(slots.items())})
 for u, k in wraps.most_common(15): print('  wraps=%d %s %s %s' % (k, u, U[u][0], U[u][1][:200]))
 json.dump({'unions': {u: list(v) for u, v in U.items()}, 'funcs': funcs, 'wraps': wraps, 'slotu': slotu}, open(sys.argv[2], 'w'))
+
+# excluded defs of the one-pointer representation: exactly one non-unit pointer arm, minus the defs that reach a runtime ScrUnion* reader
+BOXED = ('f64', 'bool', 'dyn', 'jsval', 'i32')
+elig = {u['id'] for u in d['unions'] if len([a for a in u['arms'] if a['kind'] not in ('undefinedT', 'nullT')]) == 1 and [a for a in u['arms'] if a['kind'] not in ('undefinedT', 'nullT')][0]['kind'] not in BOXED}
+why = collections.defaultdict(set)
+def uid(t): return t['unionId'] if isinstance(t, dict) and t.get('kind') == 'union' else None
+for n in walk(d):
+    k = str(n.get('kind', ''))
+    if k == 'map' and uid(n.get('key')) is not None: why[uid(n['key'])].add('map key')
+    if k == 'set' and uid(n.get('elem')) is not None: why[uid(n['elem'])].add('set elem')
+    if any(s in k.lower() for s in ('fetch', 'querystring', 'qs')):
+        for m in walk(n):
+            if uid(m.get('type')) is not None: why[uid(m['type'])].add('runtime call ' + k)
+views = {k for k in (str(n.get('kind', '')) for n in walk(d)) if 'recordsrc' in k.lower() or 'view' in k.lower()}
+ex = {u for u in why if u in elig}
+print('ONEPTR unions=%d eligible=%d excluded=%d (%s) view-node-kinds=%s' % (len(d['unions']), len(elig), len(ex), collections.Counter(r for u in ex for r in why[u]).most_common(), sorted(views)))
+print('ONEPTR excluded ids', sorted(ex))
+print('ONEPTR eligible ids', sorted(elig))
