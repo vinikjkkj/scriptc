@@ -1028,7 +1028,7 @@ export function emitStmt(E: CEmitter, s: IrStmt): void {
           const flag = errorOwnFlagFor(E.mod.classes ?? [], s.className, s.field);
           if (flag !== null) {
             // The runtime records the flag AND where the property was created among the own enumerable keys (Node lists own keys in creation order).
-            E.line(`scr_error_mark_own((ScrError *)${obj.name}, ${(flag === "%ownName" ? 0 : 2) | (errorChainHasInferredFields(E.mod.classes ?? [], s.className) ? 4 : 0)});`);
+            E.line(`scr_error_mark_own((ScrError *)${obj.name}, ${(flag === "%ownName" ? 0 : 2) | (errorChainHasInferredFields(E.mod.classes ?? [], s.className) ? 4 : 0) | (s.declaredAt !== undefined ? 8 | (s.declaredAt << 4) : 0)});`);
           }
         }
         // A WRITE creates an own property — JS's [[Set]], and the reason a

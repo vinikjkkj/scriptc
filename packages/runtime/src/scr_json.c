@@ -5874,11 +5874,13 @@ bool scr_dyn_stream_has_own = false;
 
 static const ScrDynClass *scr_dyn_error_user_class(const ScrError *e);
 /* scr_error_mark_own's member count: the class's own enumerable rows that exist on `e` now (the rows the key walk will list). */
-static size_t scr_error_members_present_impl(const ScrError *e) {
+static size_t scr_error_members_present_impl(const ScrError *e, size_t limit) {
   const ScrDynClass *c = scr_dyn_error_user_class(e);
   if (c == NULL || c->members == NULL) return 0;
   size_t n = 0;
-  for (size_t i = 0; i < c->nmembers; i++) {
+  for (size_t i = 0; i < c->nmembers && limit > 0; i++) {
+    if (!c->members[i].enumerable || c->members[i].get == NULL) continue;
+    limit--;
     if (!scr_dyn_member_hidden(&c->members[i], (void *)e)) n++;
   }
   return n;
@@ -6364,6 +6366,25 @@ void scr_ord_forget(uint8_t *rec, uint8_t k) {
 bool scr_dyn_objinst_has_members(const ScrDyn *d) {
   if (d == NULL || d->kind != SCR_DYN_OBJINST) return false;
   return scr_dyn_objinst_class_of(d)->nmembers > 0;
+}
+
+/* An Error subclass instance's own enumerable properties as a plain object: the walk Object.entries answers from, so
+ * JSON.stringify writes exactly the keys Object.keys lists. NULL with *unsup false means a read threw. */
+static ScrDyn *scr_dyn_objinst_error_snapshot(const ScrDyn *d, bool *unsup) {
+  if (scr_dyn_class_ops == NULL) {
+    *unsup = true;
+    return NULL;
+  }
+  ScrDyn *pairs = scr_dyn_class_ops->walk_error(d, SCR_OBJWALK_ENTRIES);
+  if (pairs == NULL) return NULL;
+  ScrDyn *out = scr_dyn_new_obj();
+  for (size_t i = 0; i < pairs->v.arr.len; i++) {
+    const ScrDyn *pair = pairs->v.arr.items[i];
+    const ScrStr *k = pair->v.arr.items[0]->v.str;
+    scr_dyn_obj_set(out, k->data, k->len, scr_dyn_retain(pair->v.arr.items[1]));
+  }
+  scr_dyn_release(pairs);
+  return out;
 }
 
 ScrDyn *scr_dyn_objinst_snapshot(const ScrDyn *d, bool *unsup) {
@@ -8238,9 +8259,9 @@ static bool scr_dyn_json_write_raw(ScrJsonBuf *b, const ScrDyn *d) {
      * cycle down an unguarded writer is an infinite recursion -- which is
      * worse than the fence this replaces, not better. Guarded, a cycle is
      * V8's own "Converting circular structure to JSON". */
-    if (scr_dyn_objinst_has_props(d) && !scr_dyn_objinst_error_rooted(d)) {
+    if (scr_dyn_objinst_has_props(d) || scr_dyn_objinst_error_rooted(d)) {
       bool unsup = false;
-      ScrDyn *sn = scr_dyn_objinst_snapshot(d, &unsup);
+      ScrDyn *sn = scr_dyn_objinst_error_rooted(d) ? scr_dyn_objinst_error_snapshot(d, &unsup) : scr_dyn_objinst_snapshot(d, &unsup);
       if (sn != NULL) {
         if (!scr_jb_enter_named(b, d->v.inst.o, scr_dyn_objinst_ctor_name(d))) { scr_dyn_release(sn); return true; } /* cyclic; pending */
         scr_jb_putc(b, '{');
@@ -12289,9 +12310,9 @@ static void scr_jb_put_dyn_raw(ScrJsonBuf *b, const ScrDyn *d) {
      * here exactly as it does for a plain object's member. A class with
      * NO table keeps the fence, and a cycle through a field is V8's
      * circular TypeError rather than an infinite recursion. */
-    if (scr_dyn_objinst_has_props(d) && !scr_dyn_objinst_error_rooted(d)) {
+    if (scr_dyn_objinst_has_props(d) || scr_dyn_objinst_error_rooted(d)) {
       bool unsup = false;
-      ScrDyn *sn = scr_dyn_objinst_snapshot(d, &unsup);
+      ScrDyn *sn = scr_dyn_objinst_error_rooted(d) ? scr_dyn_objinst_error_snapshot(d, &unsup) : scr_dyn_objinst_snapshot(d, &unsup);
       if (sn != NULL) {
         if (!scr_jb_enter_named(b, d->v.inst.o, scr_dyn_objinst_ctor_name(d))) { scr_dyn_release(sn); scr_jb_puts(b, "null"); return; }
         scr_jb_putc(b, '{');
