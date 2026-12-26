@@ -17394,6 +17394,8 @@ class LlEmitter {
         );
       case "byteOffset":
         return call("scr_bytes_byte_offset", "double (ptr)", `ptr ${r.name}`, false, false);
+      case "arrayBuffer":
+        return call("scr_bytes_array_buffer", "ptr (ptr)", `ptr ${r.name}`, true, false);
       case "dataViewNew":
         // new DataView(x.buffer, byteOffset?, byteLength?) — the has_len
         // flag keeps an omitted length distinct from every numeric value.

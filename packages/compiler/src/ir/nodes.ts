@@ -3440,6 +3440,7 @@ export type IrBytesIntrinsicMethod =
   | "writeStr"
   | "writeStrDyn"
   | "byteOffset"
+  | "arrayBuffer" /* x.buffer as a value: the ArrayBuffer window over the owner's storage */
   | "dataViewNew"
   | "dvGetUint8"
   | "dvGetInt8"
@@ -3488,7 +3489,7 @@ export const DV_BIG_SET_METHODS: ReadonlySet<IrBytesIntrinsicMethod> = new Set([
  * rather than a second hand-maintained copy. */
 const BYTES_INTRINSIC_METHOD_SET: Record<IrBytesIntrinsicMethod, true> = {
   copyWithin: true,
-  length: true, byteLength: true, f64Ok: true, get: true, slice: true,
+  length: true, arrayBuffer: true, byteLength: true, f64Ok: true, get: true, slice: true,
   fillBig: true, indexOfBig: true, includesBig: true, lastIndexOfBig: true, toArrayBig: true, sortBig: true,
   subarray: true, toReversed: true, with: true, join: true,
   toArray: true, setFrom: true, toString: true, readNum: true,

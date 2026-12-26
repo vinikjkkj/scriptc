@@ -3221,6 +3221,8 @@ function validateFunction(
         const sig: { argTypes: IrType[]; minArgs: number; result: IrType } = extraSig ?? (
           e.method === "length" || e.method === "byteLength" || e.method === "byteOffset"
             ? { argTypes: [], minArgs: 0, result: F64 }
+            : e.method === "arrayBuffer"
+              ? { argTypes: [], minArgs: 0, result: bytesOf("buf") }
             : e.method === "f64Ok"
               ? { argTypes: [F64], minArgs: 1, result: BOOL }
             : e.method === "get"
