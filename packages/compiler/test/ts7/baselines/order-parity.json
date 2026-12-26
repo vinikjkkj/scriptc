@@ -19934,6 +19934,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26796-tls-connect-ciphers.ts": {
+   "order": [
+    "<repo>/tests/corpus/26796-tls-connect-ciphers.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2680-nested-container-map-value.ts": {
    "order": [
     "<repo>/tests/corpus/2680-nested-container-map-value.ts"
