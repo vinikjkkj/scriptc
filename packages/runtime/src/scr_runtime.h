@@ -2433,6 +2433,8 @@ void scr_map_clear(ScrMap *m);
 
 bool scr_map_has_f64(const ScrMap *m, double key);
 bool scr_map_has_str(const ScrMap *m, const ScrStr *key);
+/* The word-at-a-time bucket hash of a byte string (scr_map.c); the dyn Map/Set keys use it too. */
+uint64_t scr_map_hash_bytes(const unsigned char *bytes, size_t n);
 bool scr_map_has_ref(const ScrMap *m, const void *key);
 bool scr_map_delete_f64(ScrMap *m, double key);
 bool scr_map_delete_str(ScrMap *m, const ScrStr *key);
