@@ -21452,6 +21452,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27585-a-stored-record-returned-as-the-narrower-interface-is-the-same-object.ts": {
+   "order": [
+    "<repo>/tests/corpus/27585-a-stored-record-returned-as-the-narrower-interface-is-the-same-object.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27590-connect-every-address-refused-is-an-aggregate-error.ts": {
    "order": [
     "<repo>/tests/corpus/27590-connect-every-address-refused-is-an-aggregate-error.ts"
