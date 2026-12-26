@@ -29,5 +29,10 @@ async function main(): Promise<void> {
   console.log("unverified", await u.ping(), await u.set("tls:u", "1"), await u.get("tls:u"));
   await u.del("tls:u");
   await u.quit();
+  // TLS over a local socket path, which a relay carries to the same server.
+  const p = new Redis({ path: "/tmp/redis-tls.sock", maxRetriesPerRequest: 1, retryStrategy: () => null, tls: { rejectUnauthorized: false } });
+  p.on("error", (e: Error) => console.log("path error", e.message));
+  console.log("over a path", await p.ping());
+  await p.quit();
 }
 main().catch((e) => console.log("failed", (e as Error).message));
