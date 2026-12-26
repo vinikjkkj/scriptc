@@ -6,6 +6,20 @@ hdr = re.compile(r'^(.*?)\s+(\d+)/(\d+)\s+([\d.]+):\s+(\d+)\s*(.*)$')
 frm = re.compile(r'^\s*([0-9a-f]+)\s+(.*?)\s+\((.*)\)\s*$')
 mm = re.compile(r'PERF_RECORD_MMAP2 (-?\d+)/(-?\d+): \[(0x[0-9a-f]+|0)\((0x[0-9a-f]+)\) @ (0x[0-9a-f]+|0)\b.*?: (\S+) (.*)$')
 name = os.path.basename(binp)
+t0 = pm.get('t0_ms', 0) / 1000.0
+wins, op = [], None
+for m in pm.get('marks', []):
+    g = re.search(r'\[phase-(begin|end)\] (\S+)', m['line'])
+    if not g: continue
+    t = t0 + m['t_ms'] / 1000.0
+    if g.group(1) == 'begin':
+        if not wins: wins.append(('startup', 0.0, t))
+        op = (g.group(2), t)
+    elif op: wins.append((op[0], op[1], t)); op = None
+def phase(t):
+    for n, a, b in wins:
+        if a <= t < b: return n
+    return 'other'
 samples, maps, cur = [], [], None
 for line in sys.stdin:
     if 'PERF_RECORD_' in line:
@@ -15,7 +29,7 @@ for line in sys.stdin:
         continue
     h = hdr.match(line)
     if h:
-        cur = [h.group(1).strip(), int(h.group(2)), int(h.group(3)), int(h.group(5)), []]; samples.append(cur)
+        cur = [h.group(1).strip(), int(h.group(2)), int(h.group(3)), int(h.group(5)), [], float(h.group(4))]; samples.append(cur)
         f = frm.match(h.group(6))
         if f: cur[4].append((int(f.group(1), 16), f.group(2), f.group(3)))
         continue
@@ -96,7 +110,10 @@ def node_kind(s, d):
     return 'unclassified'
 kinds, owners, pids, top, threads = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
 busy = 0.0; total = 0.0
-for comm, pid, tid, period, chain in samples:
+phk = collections.defaultdict(collections.Counter); syms = collections.defaultdict(collections.Counter)
+callers = collections.defaultdict(collections.Counter); skind = {}
+def clean(x): return re.sub(r'file://\S+/(node_modules|tree)/', r'\1/', re.sub(r'/home/runner/\S+?/(node_modules|tree)/', r'\1/', x))[:110]
+for comm, pid, tid, period, chain, tm in samples:
     if not chain: continue
     ms = period / 1e6; total += ms
     ip, s, d = chain[0]
@@ -110,8 +127,19 @@ for comm, pid, tid, period, chain in samples:
     else: k = comp_kind(s, d, own)
     if node and tid != pid and k != 'GC / cycle collector': k = 'other threads of the program (jit, uv pool)'
     kinds[k] += ms
+    ph = phase(tm); phk[ph][k] += ms
+    key = (d.rsplit('/', 1)[-1][:18], clean(s))
+    syms[key][ph] += ms; skind[key] = k
+    ch = []
+    for _, cs, cd in chain[1:]:
+        c = clean(cs)
+        if c != key[1] and (not ch or ch[-1] != c): ch.append(c)
+        if len(ch) == 5: break
+    callers[key][' < '.join(ch)] += ms
     if 'scr_lab_busy' in s: busy += ms
     if not node: owners[own + ' | ' + ('kernel' if iskern else k.split(':')[0])] += ms
     top[(d.rsplit('/', 1)[-1][:18], re.sub(r'file://\S+/(node_modules|tree)/', r'\1/', s)[:90])] += ms
 json.dump({'total': total, 'kinds': kinds, 'owners': owners, 'pids': pids, 'threads': threads, 'busy_ms': busy, 'tool': tool, 'resolved': len(res),
+           'phk': phk, 'syms': [[d, s, skind[(d, s)], round(sum(c.values())), {p: round(v) for p, v in c.items()}, [[ch, round(v)] for ch, v in callers[(d, s)].most_common(4)]]
+                                for (d, s), c in sorted(syms.items(), key=lambda kv: -sum(kv[1].values()))[:int(os.environ.get('GAP_SYMS', '90'))]],
            'top': [[d, s, round(v)] for (d, s), v in top.most_common(45)]}, open(sys.argv[3], 'w'))

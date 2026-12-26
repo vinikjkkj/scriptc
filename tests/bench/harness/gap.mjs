@@ -145,5 +145,14 @@ console.log(`GAP measured cpu_ru compiled-node=${Math.round(ru('cand') - ru('nod
 for (const n of ['cand', 'node']) console.log(`pids ${n}: ` + keys((r) => r.pids, [n]).map((k) => `${k}=${Math.round(mm(n, (r) => r.pids[k]))}`).join(' ') + ' | threads: ' + keys((r) => r.threads, [n]).map((k) => `${k}=${Math.round(mm(n, (r) => r.threads[k]))}`).join(' '))
 console.log('===== CPU3 compiled: program package that owns the sample (nearest source frame on the stack) x kind, ms =====')
 for (const [k, v] of keys((r) => r.owners, ['cand']).map((k) => [k, mm('cand', (r) => r.owners[k])]).sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log(`${k} | ${Math.round(v)}`)
+const PH = ['startup', 'send_1to1', 'recv_1to1', 'send_group', 'recv_group', 'other']
+for (const n of ['cand', 'node']) {
+  console.log(`===== CPU5 ${n}: ms by phase x group (medians) | group | ${PH.join(' | ')} =====`)
+  for (const k of keys((r) => r.kinds, [n])) console.log([k, ...PH.map((p) => Math.round(mm(n, (r) => r.phk[p]?.[k])))].join(' | '))
+}
+for (const n of ['cand', 'node']) {
+  console.log(`===== CPU6 ${n}: top symbols of rep 0 (rank | ms | ${PH.join('/')} | group | dso | symbol), then its top caller chains =====`)
+  ;(got[n][0]?.syms ?? []).forEach(([d, sym, k, v, ph, cs], i) => { console.log(`${i + 1} | ${v} | ${PH.map((p) => ph[p] ?? 0).join('/')} | ${k} | ${d} | ${sym}`); for (const [c, ms] of cs) if (ms >= 3) console.log(`      ${ms} <- ${c}`) })
+}
 for (const n of ['cand', 'node']) { console.log(`===== CPU4 ${n}: top symbols of rep 0 (ms | dso | symbol) =====`); for (const [d, sym, v] of got[n][0]?.top ?? []) console.log(`${v} | ${d} | ${sym}`) }
 if (db) await db.end()
