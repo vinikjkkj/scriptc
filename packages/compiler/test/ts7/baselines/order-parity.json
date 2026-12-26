@@ -31281,6 +31281,12 @@
     "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27466-defaulted-params-javascript.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27466-defaulted-params-javascript.cjs"
+   ],
+   "diags": []
   }
  }
 }
