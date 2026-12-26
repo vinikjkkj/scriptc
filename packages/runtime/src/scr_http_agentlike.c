@@ -27,26 +27,6 @@ static void set_str(ScrDyn *obj, const char *key, const char *data, size_t len) 
   scr_str_release(s);
 }
 
-static bool pairs_have(ScrArr *pairs, const char *name) {
-  size_t n = (size_t)scr_arr_len(pairs), len = strlen(name);
-  bool found = false;
-  for (size_t i = 0; i + 1 < n && !found; i += 2) {
-    ScrStr *h = (ScrStr *)scr_arr_get_ref(pairs, (double)i);
-    if (h->len == len) {
-      size_t j = 0;
-      while (j < len && tolower((unsigned char)h->data[j]) == name[j]) j++;
-      found = j == len;
-    }
-    scr_str_release(h);
-  }
-  return found;
-}
-
-static void pairs_push(ScrArr *pairs, const char *name, const char *value) {
-  scr_arr_push_ref(pairs, scr_str_new(name, strlen(name)));
-  scr_arr_push_ref(pairs, scr_str_new(value, strlen(value)));
-}
-
 /* What the caller handed to this request: the options object as written, and
  * the URL argument when there was one. Set while the request's arguments are
  * evaluated (nothing that can throw runs after it), used by that request. */
@@ -159,37 +139,69 @@ static void copy_members(ScrDyn *out, ScrDyn *from, const char *skip) {
 
 /* The object addRequest receives: the URL's parts, the caller's members over
  * them, a truthy signal removed (the request owns it), then the module's
- * default agent (https), port and host. */
-static ScrDyn *request_options(int default_port, bool secure) {
-  static ScrDyn *https_default = NULL;
+ * default agent (https), port and host. Without the caller's object (an agent
+ * that reached the request untyped) it is built from what the request got. */
+static ScrDyn *request_options(int default_port, bool secure, ScrStr *host, double port, ScrStr *path,
+                               ScrStr *method, ScrArr *header_pairs) {
   ScrDyn *opts = scr_dyn_new_obj();
-  if (pending_options == NULL) return opts;
-  if (pending_url != NULL && pending_url->len > 0 && !url_options(opts, pending_url)) {
-    scr_dyn_release(opts);
-    return NULL;
+  if (pending_options == NULL) {
+    set_str(opts, "host", host->data, host->len);
+    if (port >= 0) scr_dyn_obj_set(opts, "port", 4, scr_dyn_new_num(port));
+    if (path->len) set_str(opts, "path", path->data, path->len);
+    if (method->len) set_str(opts, "method", method->data, method->len);
+    ScrDyn *headers = scr_dyn_new_obj();
+    size_t n = (size_t)scr_arr_len(header_pairs);
+    for (size_t i = 0; i + 1 < n; i += 2) {
+      ScrStr *k = (ScrStr *)scr_arr_get_ref(header_pairs, (double)i);
+      ScrStr *v = (ScrStr *)scr_arr_get_ref(header_pairs, (double)(i + 1));
+      ScrDyn *old = scr_dyn_obj_get(headers, k->data, k->len);
+      if (old == NULL) {
+        set_str(headers, k->data, v->data, v->len);
+      } else if (old->kind == SCR_DYN_ARR) {
+        scr_dyn_arr_push(old, scr_dyn_new_str(v));
+      } else {
+        ScrDyn *list = scr_dyn_new_arr();
+        scr_dyn_arr_push(list, scr_dyn_retain(old));
+        scr_dyn_arr_push(list, scr_dyn_new_str(v));
+        scr_dyn_obj_set(headers, k->data, k->len, list);
+      }
+      scr_str_release(k);
+      scr_str_release(v);
+    }
+    scr_dyn_obj_set(opts, "headers", 7, headers);
+  } else {
+    if (pending_url != NULL && pending_url->len > 0 && !url_options(opts, pending_url)) {
+      scr_dyn_release(opts);
+      return NULL;
+    }
+    ScrDyn *signal = truthy_member(pending_options, "signal");
+    copy_members(opts, pending_options, signal ? "signal" : NULL);
+    if (signal) scr_dyn_release(signal);
   }
-  ScrDyn *signal = truthy_member(pending_options, "signal");
-  copy_members(opts, pending_options, signal ? "signal" : NULL);
-  if (signal) scr_dyn_release(signal);
   if (secure) {
-    if (https_default == NULL)
-      https_default = scr_http_agent_new(true, false, 1000, 1.0 / 0.0, 256, 0, -1);
-    scr_dyn_obj_set(opts, "_defaultAgent", 13, scr_dyn_retain(https_default));
+    scr_dyn_obj_set(opts, "_defaultAgent", 13, scr_http_agent_new(true, false, 1000, 1.0 / 0.0, 256, 0, -1));
   }
-  ScrDyn *port = truthy_member(opts, "port");
-  if (port == NULL) port = scr_dyn_new_num(default_port ? default_port : 80);
-  scr_dyn_obj_set(opts, "port", 4, port);
-  ScrDyn *host = truthy_member(opts, "hostname");
-  if (host == NULL) host = truthy_member(opts, "host");
-  if (host == NULL) {
+  ScrDyn *p = truthy_member(opts, "port");
+  if (p == NULL) p = scr_dyn_new_num(default_port ? default_port : 80);
+  scr_dyn_obj_set(opts, "port", 4, p);
+  ScrDyn *h = truthy_member(opts, "hostname");
+  if (h == NULL) h = truthy_member(opts, "host");
+  if (h == NULL) {
     set_str(opts, "host", "localhost", 9);
   } else {
-    scr_dyn_obj_set(opts, "host", 4, host);
+    scr_dyn_obj_set(opts, "host", 4, h);
   }
   return opts;
 }
 
-static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, ScrStr *method,
+static void forget_pending(void) {
+  if (pending_options) scr_dyn_release(pending_options);
+  if (pending_url) scr_str_release(pending_url);
+  pending_options = NULL;
+  pending_url = NULL;
+}
+
+static ScrHttpClientReq *agent_dispatch(ScrStr *host, double port, ScrStr *path, ScrStr *method,
                                        double timeout_ms, ScrArr *header_pairs, bool auto_end,
                                        const ScrDyn *agent_c, ScrClosure *cb /*moves*/,
                                        ScrHttpRespFn fn, bool secure) {
@@ -217,10 +229,10 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
     return NULL;
   }
   if (proto) scr_dyn_release(proto);
-  ScrDyn *def = agent_member(agent, "defaultPort");
+  ScrDyn *def = pending_options != NULL ? truthy_member(pending_options, "defaultPort") : NULL;
+  if (def == NULL) def = agent_member(agent, "defaultPort");
   int default_port = def != NULL && def->kind == SCR_DYN_NUM ? (int)def->v.num : 0;
   if (def) scr_dyn_release(def);
-  double p = port >= 0 ? port : default_port ? default_port : 80;
   /* shouldKeepAlive: false only for a non-keepAlive agent with unbounded sockets */
   ScrDyn *ka = agent_member(agent, "keepAlive");
   ScrDyn *max = agent_member(agent, "maxSockets");
@@ -233,46 +245,36 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
     return NULL;
   }
 
-  /* the head: the caller's headers, then Host, then Connection */
-  ScrArr *mine = option_pairs();
-  if (mine == NULL && scr_exc_pending()) {
+  ScrDyn *opts = request_options(default_port, secure, host, port, path, method, header_pairs);
+  forget_pending(); /* used: nothing of this request's object outlives it */
+  if (opts == NULL) {
     if (cb) scr_closure_release(cb);
     return NULL;
   }
-  if (mine != NULL) header_pairs = mine;
-  size_t npairs = (size_t)scr_arr_len(header_pairs);
-  ScrArr *pairs = scr_arr_new(SCR_ELEM_STR, npairs + 4);
-  for (size_t i = 0; i < npairs; i++) scr_arr_push_ref(pairs, scr_arr_get_ref(header_pairs, (double)i));
-  if (!pairs_have(header_pairs, "host")) {
-    bool v6 = memchr(host->data, ':', host->len) != NULL;
-    char value[600];
-    int n = snprintf(value, sizeof value, "%s%.*s%s", v6 ? "[" : "", (int)(host->len < 512 ? host->len : 512),
-                     host->data, v6 ? "]" : "");
-    if ((int)p != default_port) snprintf(value + n, sizeof value - (size_t)n, ":%d", (int)p);
-    pairs_push(pairs, "Host", value);
-  }
-  if (!pairs_have(header_pairs, "connection")) pairs_push(pairs, "Connection", keep ? "keep-alive" : "close");
+  ScrDyn *pd = scr_dyn_obj_get(opts, "port", 4);
+  double p = pd != NULL && pd->kind == SCR_DYN_NUM ? pd->v.num : port >= 0 ? port : default_port ? default_port : 80;
 
   ScrStr *sent_path = path->len ? scr_str_retain(path) : scr_str_new("/", 1);
   ScrStr *sent_method = method->len ? scr_str_retain(method) : scr_str_new("GET", 3);
-  ScrHttpClientReq *c = scr_http_request_socketless(host, p, sent_path, sent_method, timeout_ms, pairs,
-                                                    cb, fn, default_port);
+  ScrArr *none = scr_arr_new(SCR_ELEM_STR, 0);
+  ScrHttpClientReq *c = scr_http_request_socketless(host, p, sent_path, sent_method, timeout_ms, none,
+                                                    NULL, fn, default_port);
   scr_str_release(sent_path);
   scr_str_release(sent_method);
-  scr_arr_release(pairs);
-  if (mine != NULL) scr_arr_release(mine);
-  if (c == NULL) return NULL;
-
-  ScrDyn *opts = request_options(default_port, secure);
-  /* used: nothing of this request's object outlives it */
-  if (pending_options) scr_dyn_release(pending_options);
-  if (pending_url) scr_str_release(pending_url);
-  pending_options = NULL;
-  pending_url = NULL;
-  if (opts == NULL) {
+  scr_arr_release(none);
+  if (c == NULL) {
+    if (cb) scr_closure_release(cb);
+    scr_dyn_release(opts);
+    return NULL;
+  }
+  if (!scr_http_own_new(c, opts, agent, keep, want, (double)default_port)) {
+    if (cb) scr_closure_release(cb);
+    scr_dyn_release(opts);
+    scr_http_client_discard(c);
     scr_http_client_release(c);
     return NULL;
   }
+  if (cb) scr_http_client_on_response(c, cb, fn, true);
   ScrDyn *req = scr_dyn_new_handle(c, SCR_DYNH_HTTP_CLIENT);
   ScrDyn *args[2] = { req, opts };
   ScrDyn *r = scr_dyn_invoke(agent, "addRequest", args, 2, "agent.addRequest");
@@ -284,6 +286,16 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
     return NULL;
   }
   if (auto_end) scr_http_client_end(c);
+  return c;
+}
+
+static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, ScrStr *method,
+                                       double timeout_ms, ScrArr *header_pairs, bool auto_end,
+                                       const ScrDyn *agent_c, ScrClosure *cb /*moves*/,
+                                       ScrHttpRespFn fn, bool secure) {
+  ScrHttpClientReq *c = agent_dispatch(host, port, path, method, timeout_ms, header_pairs, auto_end, agent_c, cb, fn,
+                                       secure);
+  forget_pending(); /* a request that threw before addRequest holds it still */
   return c;
 }
 
