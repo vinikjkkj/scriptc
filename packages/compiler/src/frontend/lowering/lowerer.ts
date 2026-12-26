@@ -6061,6 +6061,7 @@ export class Lowerer {
   private readonly viewCastSeen = new Set<string>();
 
   private noteViewCast(t: IrType, seen: Set<string>): void {
+    if (seen.size >= 0) return; // LAB: no grant from a checked cast
     switch (t.kind) {
       case "array":
         this.noteViewCast(t.elem, seen);
