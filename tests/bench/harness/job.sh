@@ -116,6 +116,7 @@ if [ "$program" = rest ]; then
       mkdir -p "$ART/layout/$side"
       $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$ART/layout/$side" --profile "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" || { echo "profile run of $side failed"; continue; }
       $BENCH_NODE "$(cli_of $side)" layout-order "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" -o "$ART/layout/$side/order.txt" || continue
+      [ -n "${LAYSIM:-}" ] && python3 "$BENCH_DIR/harness/laysim.py" "$o/zapo-rest-mysql-$BACKEND.bin" "$ART/layout/$side/order.txt" "$BENCH_DIR/harness/rtorder" "$program" 2>&1 | tee "$ART/laysim-$side.log"
       SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || { echo "ordered build of $side failed"; continue; }
       arms+=("$side-ordered:$o/zapo-rest-mysql-$BACKEND-ordered.bin")
       if [ -n "${RTORDER:-}" ]; then # the same profile, cut to the names a compiler release could ship (no emitted sc_* function)
@@ -150,6 +151,7 @@ for side in "${sides[@]}"; do
     mkdir -p "$ART/layout/$side"
     $BENCH_NODE "$BENCH_DIR/harness/profile-run.mjs" "$store" "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" "$ART/layout/$side" || { echo "profile run of $side failed"; continue; }
     $BENCH_NODE "$(cli_of $side)" layout-order "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" -o "$ART/layout/$side/order.txt" || continue
+    [ -n "${LAYSIM:-}" ] && python3 "$BENCH_DIR/harness/laysim.py" "$plain" "$ART/layout/$side/order.txt" "$BENCH_DIR/harness/rtorder" "$program" 2>&1 | tee "$ART/laysim-$side.log"
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { echo "ordered build of $side failed"; continue; }
     f=$o/messaging-$store-$BACKEND-ordered.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-ordered:$f"); }
     if [ -n "${RTORDER:-}" ]; then
