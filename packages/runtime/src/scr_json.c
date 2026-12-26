@@ -10227,7 +10227,54 @@ static inline __attribute__((always_inline)) ScrPropKind scr_dyn_obj_resolve(con
  * reimplementing the walk, so neither can answer a property the other
  * cannot — the split estado-protochain.md §2e found the hard way. */
 /* The whole read, for every receiver the fast path of scr_dyn_obj_key_get (below) does not answer. */
+/* Export objects of CommonJS modules that are still loading inside a require cycle. Node gives each a prototype that
+ * warns when a property it lacks is read; here only the miss path of a read looks, and only while one is open. */
+static const ScrDyn **scr_cyc_loading = NULL;
+static size_t scr_cyc_loading_n = 0, scr_cyc_loading_cap = 0;
+
+void scr_dyn_cycle_loading(ScrDyn *exports) {
+  if (scr_cyc_loading_n == scr_cyc_loading_cap) {
+    scr_cyc_loading_cap = scr_cyc_loading_cap != 0 ? scr_cyc_loading_cap * 2 : 8;
+    scr_cyc_loading = realloc(scr_cyc_loading, scr_cyc_loading_cap * sizeof *scr_cyc_loading);
+    if (scr_cyc_loading == NULL) scr_json_oom();
+  }
+  scr_cyc_loading[scr_cyc_loading_n++] = exports;
+}
+
+void scr_dyn_cycle_loaded(ScrDyn *exports) {
+  for (size_t i = scr_cyc_loading_n; i-- > 0;) {
+    if (scr_cyc_loading[i] != exports) continue;
+    scr_cyc_loading[i] = scr_cyc_loading[--scr_cyc_loading_n];
+    break;
+  }
+  if (scr_cyc_loading_n != 0) return;
+  free(scr_cyc_loading);
+  scr_cyc_loading = NULL;
+  scr_cyc_loading_cap = 0;
+}
+
+static __attribute__((noinline)) void scr_dyn_cycle_miss(const ScrDyn *recv, const char *key, size_t key_len) {
+  static const char *const inherited[] = {"__esModule", "__proto__", "__defineGetter__", "__defineSetter__",
+                                          "__lookupGetter__", "__lookupSetter__", "constructor", "hasOwnProperty",
+                                          "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf"};
+  size_t i = 0;
+  while (i < scr_cyc_loading_n && scr_cyc_loading[i] != recv) i++;
+  if (i == scr_cyc_loading_n || scr_dyn_obj_has_own_prop(recv, key, key_len)) return;
+  for (size_t k = 0; k < sizeof inherited / sizeof *inherited; k++) {
+    if (strlen(inherited[k]) == key_len && memcmp(inherited[k], key, key_len) == 0) return;
+  }
+  ScrJsonBuf b;
+  scr_jb_init(&b);
+  scr_jb_puts(&b, "Accessing non-existent property '");
+  scr_jb_write(&b, key, key_len);
+  scr_jb_puts(&b, "' of module exports inside circular dependency");
+  ScrStr *text = scr_jb_finish(&b);
+  scr_proc_warn_defer("Warning", text->data, text->len);
+  scr_str_release(text);
+}
+
 static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, const char *key, size_t key_len) {
+  if (__builtin_expect(scr_cyc_loading_n != 0, 0)) scr_dyn_cycle_miss(recv, key, key_len);
   /* The two special-surface probes below (an intrinsic prototype or primitive wrapper in scr_dyn_proto.c, a StringDecoder here) both answer
    * nothing for an ordinary OBJECT with no ext, or an ext with neither slots nor cname (a large table's member index lives there): a wrapper keeps
    * its primitive in ext->slots, a decoder its name in ext->cname, and an intrinsic prototype is the immortal (rc == SIZE_MAX) sentinel. Such an

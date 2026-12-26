@@ -19,6 +19,7 @@ import { isJsSourceFileName, isRelativeSpecifier } from "../shared.js";
 import { canonicalBuiltinModule, cjsExportAssignmentOf, cjsKeyedForEachOf, cjsWholeExportAssignmentOf, cjsExportDiscardReason, cjsExportTargetLiteral, commaWholeExportRecordOf, contextImportFiles, contextImportPattern, dynamicImportSpecOf, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isRequireStatement, locOf, makeCycleAdmission, orderedImportsOf, resolveImport, resolveNpmImport } from "../program.js";
 import { cjsExportRecordOf, cjsExportRecordInit, cjsExportRecordCreate } from "./cjs-export-record.js";
 import { dynReplaceOf, liveExportsOf } from "./cjs-live-exports.js";
+import { isEarlyReadCycleExports } from "../program.js";
 import { cjsExportsBagOf, cjsModExpOf, isWebCryptoValueExpr, webCryptoGlobalDestructure } from "./lower-exprs.js";
 import { npmStaticDepSf7, resolveProjectImportSf7 } from "../program.js";
 import type { CycleEdge } from "../program.js";
@@ -4263,6 +4264,9 @@ function activationsOf(L: Lowerer, sf: ts.SourceFile): Map<ts.Node, number> {
           if (dynReplaceOf(sf) !== null) {
             bagInit.push({ kind: "assign", localId: cjsModExpOf(L, sf), value: { kind: "varRef", localId: bagId, type: DYN, loc: loc0 }, loc: loc0 });
           }
+          if (isEarlyReadCycleExports(L.program, sf)) {
+            bagInit.push(cycleExportsMark("cjs.cycleLoading", bagId, loc0));
+          }
           body.splice(header.length, 0, ...bagInit);
         }
       }
@@ -4275,6 +4279,10 @@ function activationsOf(L: Lowerer, sf: ts.SourceFile): Map<ts.Node, number> {
       while (at < statics.length) {
         body.push(...L.lowerStaticFieldInits(statics[at]!.info));
         at++;
+      }
+      {
+        const cycleBag = L.cjsExportBags.get(sf);
+        if (cycleBag !== undefined && isEarlyReadCycleExports(L.program, sf)) body.push(cycleExportsMark("cjs.cycleLoaded", cycleBag, loc0));
       }
       // THE DECLARATION-TWIN EXPORT BRIDGE (collectDeclTwinExportBridges):
       // this file whole-exports an identifier, and its `.d.ts` half names
@@ -4714,4 +4722,9 @@ function moduleDepWait(value: IrExpr, loc: SrcLoc): IrStmt {
     else_: [{ kind: "exprStmt", expr: { kind: "intrinsic", name: "module.await", args: [value], type: VOID, loc }, loc }],
     loc,
   };
+}
+
+/** The statement that opens or closes a require-cycle module's export object for Node's missing-property warning. */
+function cycleExportsMark(fn: "cjs.cycleLoading" | "cjs.cycleLoaded", bagId: string, loc: SrcLoc): IrStmt {
+  return { kind: "exprStmt", expr: { kind: "libCall", fn, args: [{ kind: "varRef", localId: bagId, type: DYN, loc }], type: VOID, loc }, loc };
 }

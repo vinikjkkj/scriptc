@@ -9324,6 +9324,9 @@ void scr_next_tick_raw(void (*fn)(void));
  * is linked, else NULL and the default report is printed. Defer = nextTick. */
 void scr_proc_warn_set_hook(void (*fn)(const char *name, const char *code, ScrStr *message));
 void scr_proc_warn_defer(const char *name, const char *msg, size_t len);
+/* The export object of a module in a require cycle, between these two calls: a property it lacks warns when read. */
+void scr_dyn_cycle_loading(ScrDyn *exports);
+void scr_dyn_cycle_loaded(ScrDyn *exports);
 void scr_nticks_teardown(void);
 /* ── the events unit (scr_events.c — OPTIONAL, link-gated) ────────────
  * Process signal/exit events and the piped-stdin surface. The unit links
