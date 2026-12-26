@@ -21602,6 +21602,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27655-error-identity-across-crossings.ts": {
+   "order": [
+    "<repo>/tests/corpus/27655-error-identity-across-crossings.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27656-errors-dropped-are-freed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27656-errors-dropped-are-freed.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2766-string-split-limit.ts": {
    "order": [
     "<repo>/tests/corpus/2766-string-split-limit.ts"
