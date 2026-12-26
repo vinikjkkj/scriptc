@@ -2190,6 +2190,11 @@ static double scr_heap_trim_next_ms = 0;
  * an exported symbol in the always-linked runtime cannot be dead-stripped
  * and this file is measured to the page by tests/harness/island.test.ts. */
 static unsigned long long scr_heap_trims = 0;
+/* The trim is armed by activity and is no periodic timer at rest: `tail` is one window past the last turn that
+ * did something (0: nothing has happened since the last trim of a quiet turn), and `quiet` says the sleep before
+ * this turn ran to the trim's own deadline or the loop's default one with nothing to deliver. */
+static double scr_heap_trim_tail_ms = 0;
+static bool scr_heap_trim_quiet = false;
 
 static size_t scr_heap_trim_ms(void) {
   static bool once = false;
@@ -2236,8 +2241,8 @@ static bool scr_heap_trim_stat(void) {
 static double scr_heap_trim_due(double now) {
   size_t win = scr_heap_trim_ms();
   if (win == 0) return -1.0;
-  if (scr_heap_trim_next_ms == 0) return now + (double)win;
-  return scr_heap_trim_next_ms;
+  if (scr_heap_trim_tail_ms == 0) return -1.0; /* nothing left to trim: sleep as long as the program does */
+  return scr_heap_trim_next_ms < scr_heap_trim_tail_ms ? scr_heap_trim_next_ms : scr_heap_trim_tail_ms;
 }
 
 #ifdef _WIN32
@@ -2589,11 +2594,17 @@ static void scr_text_drop_tick(double now) {
 static void scr_heap_trim(double now) {
   size_t win = scr_heap_trim_ms();
   if (win == 0) return; /* trim off: the pre-trim runtime, exactly */
+  bool quiet = scr_heap_trim_quiet;
+  scr_heap_trim_quiet = false;
+  if (!quiet) scr_heap_trim_tail_ms = now + (double)win;
   if (scr_heap_trim_next_ms == 0) {
     scr_heap_trim_next_ms = now + (double)win;
     return;
   }
-  if (now < scr_heap_trim_next_ms) return;
+  if (scr_heap_trim_tail_ms == 0) return;
+  bool last = quiet && now >= scr_heap_trim_tail_ms;
+  if (!last && now < scr_heap_trim_next_ms) return;
+  if (last) scr_heap_trim_tail_ms = 0;
   scr_heap_trim_next_ms = now + (double)win;
   scr_heap_trims++;
 
@@ -4238,11 +4249,12 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     /* And the string pool, same seam, same no-clamp rule. */
     scr_str_idle_drain_tick(now);
     double due = scr_ntimers > 0 ? scr_timers[0].deadline_ms : now + SCR_IO_POLL_MS;
+    double idle_due = scr_ntimers > 0 ? -1.0 : due; /* a deadline that runs nothing */
     /* Likewise the heap trim: a turn that sleeps past its window is a
      * window that never ran (see scr_heap_trim_due). */
     {
       double trim_due = scr_heap_trim_due(now);
-      if (trim_due >= 0 && trim_due < due) due = trim_due;
+      if (trim_due >= 0 && trim_due < due) due = idle_due = trim_due;
     }
     /* An armed island timer (AbortSignal.timeout) caps the sleep: it must
      * fire on time even while the poller waits on socket readiness. */
@@ -4399,6 +4411,8 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         now = due;
       }
     }
+    /* Slept to the end of an idle deadline: no descriptor woke it, no cap shortened it, no timer is due. */
+    scr_heap_trim_quiet = due == idle_due && now >= due && !(scr_ntimers > 0 && scr_timers[0].deadline_ms <= now);
     while (scr_ntimers > 0 && scr_timers[0].deadline_ms <= now) {
       ScrTimer t = scr_timer_pop();
       /* Timer callbacks are plain sync closures, run on the main stack.
