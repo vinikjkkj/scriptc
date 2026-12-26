@@ -31,7 +31,7 @@ const env: NodeJS.ProcessEnv = { ...process.env, ZAPO_REST_HOST: '127.0.0.1', ZA
 const app = spawn(exe, exeArgs, { cwd: process.env.RR_APPDIR ?? OUT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 const log = createWriteStream(join(OUT, 'app.log'))
 // PROBE (lab/cpucore): sample the app and record its epoll calls on the wall clock the server logs
-const PERF = process.env.PROBE ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_REALTIME', '-F', '4999', '-g', '-m', '16M', '-e', 'cpu-clock', '-e', 'syscalls:sys_enter_epoll_wait', '-e', 'syscalls:sys_exit_epoll_wait',
+const PERF = process.env.PROBE ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '999', '-g', '-m', '16M', '-e', 'cpu-clock', '-e', 'syscalls:sys_enter_epoll_wait', '-e', 'syscalls:sys_exit_epoll_wait',
   '-e', 'syscalls:sys_enter_epoll_pwait', '-e', 'syscalls:sys_exit_epoll_pwait', '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
 app.stdout.on('data', (d) => log.write(d)); app.stderr.on('data', (d) => log.write(d))
 
@@ -111,7 +111,7 @@ writeFileSync(join(OUT, 'cases.json'), JSON.stringify(cases.map((c) => ({ id: c.
 if (PERF) {
   const { execSync } = await import('node:child_process')
   execSync(`sudo perf script -i ${join(OUT, 'perf.data')} -F comm,tid,time,event,trace,ip,sym > ${join(OUT, 'perf.txt')}`, { maxBuffer: 1 << 28 })
-  console.log(`PROBE|${label}`); console.log(execSync(`python3 ${join(import.meta.dirname, 'probe.py')} ${join(OUT, 'perf.txt')} ${app.pid} ${join(OUT, 'cases.json')}`, { maxBuffer: 1 << 28 }).toString())
+  console.log(`PROBE|${label}`); console.log(execSync(`python3 ${join(import.meta.dirname, 'probe.py')} ${join(OUT, 'perf.txt')} ${app.pid} ${join(OUT, 'cases.json')} ${Date.now() / 1000 - Number(process.hrtime.bigint()) / 1e9}`, { maxBuffer: 1 << 28 }).toString())
   execSync(`sudo rm -f ${join(OUT, 'perf.data')} ${join(OUT, 'perf.txt')}`)
 }
 await server.stop(); log.end(); await admin.end()

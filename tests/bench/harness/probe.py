@@ -2,6 +2,7 @@
 sampled inside every turn longer than 5 ms; then, for every create whose load SELECT took over 10 ms, the turns and waits inside that window."""
 import sys, re, json, collections
 txt, pid, cases = sys.argv[1], int(sys.argv[2]), json.load(open(sys.argv[3]))
+shift = float(sys.argv[4])  # wall clock minus CLOCK_MONOTONIC, the clock perf records with (tracepoints refuse CLOCK_REALTIME)
 head = re.compile(r'^\s*(.+?)\s+(\d+)\s+(\d+\.\d+):\s+(?:\d+\s+)?([\w:-]+):\s*(.*)$')
 events = []  # (t, kind, data)
 cur = None
@@ -9,7 +10,7 @@ for line in open(txt, errors='replace'):
     m = head.match(line)
     if m:
         cur = None
-        tid, t, ev, rest = int(m.group(2)), float(m.group(3)), m.group(4), m.group(5)
+        tid, t, ev, rest = int(m.group(2)), float(m.group(3)) + shift, m.group(4), m.group(5)
         if tid != pid: continue
         if 'sys_enter_epoll' in ev:
             tm = re.search(r'timeout(?:_msecs)?: (0x[0-9a-f]+|-?\d+)', rest)
@@ -33,9 +34,10 @@ for t, k, d in events:
 def what(s):
     leaf = collections.Counter(x[0] for x in s if x); incl = collections.Counter(f for x in s for f in set(x))
     emitted = [(f, n) for f, n in incl.most_common() if f.startswith(('sc_', 'scr_cyc', 'scr_collect', 'malloc_trim', 'LazyCompile', 'JS:'))]
-    return 'samples %d (on cpu %.1f ms) | leaf %s | on stack %s' % (len(s), len(s) * 1000 / 4999, ', '.join('%s %d' % (k[:60], v) for k, v in leaf.most_common(6)), ', '.join('%s %d' % (k[:70], v) for k, v in emitted[:10]))
+    return 'samples %d (on cpu %.1f ms) | leaf %s | on stack %s' % (len(s), len(s) * 1000 / 999, ', '.join('%s %d' % (k[:60], v) for k, v in leaf.most_common(6)), ', '.join('%s %d' % (k[:70], v) for k, v in emitted[:10]))
 long = [x for x in turns if x[1] - x[0] > 0.005]
 span = events[-1][0] - events[0][0] if events else 0
+print('PROBE events: %d epoll enters, %d samples' % (sum(1 for e in events if e[1] == 'enter'), sum(1 for e in events if e[1] == 'sample')))
 print('PROBE turns %d over %.1f s; longer than 5 ms: %d, than 10 ms: %d; longest %.1f ms' % (len(turns), span, len(long), sum(1 for x in turns if x[1] - x[0] > 0.01), max((x[1] - x[0] for x in turns), default=0) * 1000))
 tot = collections.Counter(); 
 for a, b, s in long:
