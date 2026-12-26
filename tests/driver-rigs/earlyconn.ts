@@ -4,7 +4,7 @@ import * as net from "node:net";
 
 const probe = net.createServer();
 probe.listen(0, "127.0.0.1", () => {
-  const port = (probe.address() as { port: number }).port;
+  const port = (probe.address() as net.AddressInfo).port;
   probe.close(() => {
     let early = 0;
     const run = (i: number): void => {
