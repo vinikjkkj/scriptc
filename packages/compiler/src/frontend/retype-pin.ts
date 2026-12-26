@@ -29,6 +29,7 @@
  * (string, number, boolean, bigint, null, undefined, object). Objects count as
  * one kind: two different object shapes are not told apart here. */
 import * as ts from "./ts7/adapter.js";
+import { computeJsDocParamPlans, defaultClaimOf, UNPROVEN_DEFAULTS } from "./jsdoc-param-plan.js";
 
 export interface RetypePin {
   /** Offsets of the initializer within the text the checker saw. */
@@ -281,8 +282,44 @@ function jsdocBigintPins(checker: ts.TypeChecker, sf: ts.SourceFile): RetypePin[
   return out;
 }
 
+/** A destructuring pattern with a default anywhere in it: its element types come from those defaults. */
+function patternHasDefault(name: ts.BindingName): boolean {
+  if (ts.isIdentifier(name)) return false;
+  return name.elements.some((e) => !ts.isOmittedExpression(e) && e.name !== undefined && (e.initializer !== undefined || patternHasDefault(e.name)));
+}
+
+/** A rest element over a checked-dynamic source has no lowering yet, so a pattern holding one keeps its static type. */
+function patternHasRest(name: ts.BindingName): boolean {
+  if (ts.isIdentifier(name)) return false;
+  return name.elements.some((e) => !ts.isOmittedExpression(e) && e.name !== undefined && (e.dotDotDotToken !== undefined || patternHasRest(e.name)));
+}
+
+/** DEFAULTED PARAMETERS. In a JavaScript file `(a = 1)` and `({ a = 1 } = {})` type the parameter from the default, and no caller promised it:
+ * Node passes `null` or a string straight through, where a slot of the default's type threw. The parameter is re-served as `any`
+ * (an inline `@type`, a comment and nothing else), so everything derived from it is untyped too. A plain scalar default of a
+ * function declaration keeps its type when every call of it conforms and it never escapes (jsdoc-param-plan.ts); a callback the
+ * context types keeps it, its arguments being the caller's typed values. */
+function defaultParamPins(checker: ts.TypeChecker, sf: ts.SourceFile): RetypePin[] {
+  const pins: RetypePin[] = [];
+  ts.walkPreorder(sf, (n) => {
+    if (!ts.isParameter(n) || n.type !== undefined || n.dotDotDotToken !== undefined || hasTypeJsdoc(n)) return undefined;
+    const fn = n.parent;
+    if ((ts.isFunctionExpression(fn) || ts.isArrowFunction(fn)) && checker.getContextualType(fn) !== undefined) return undefined;
+    const unproven = (patternHasDefault(n.name) && !patternHasRest(n.name)) ||
+      (defaultClaimOf(checker, n) !== null && (!ts.isFunctionDeclaration(fn) || fn.name === undefined || UNPROVEN_DEFAULTS.has(n)));
+    if (!unproven) return undefined;
+    const start = n.name.getStart();
+    const text = sf.text.slice(start, n.name.getEnd());
+    pins.push({ start, end: n.name.getEnd(), text, replacement: `/** @type {any} */ ${text}`, why: "defaulted parameter no caller proves" });
+    return undefined;
+  });
+  return pins;
+}
+
 export function computeRetypePins(program: ts.Program): Map<string, RetypePin[]> {
   const checker = program.getTypeChecker();
+  // The defaulted-parameter pins read the planner's answer: run it once, and only for a program that holds JavaScript.
+  if (program.getSourceFiles().some((sf) => !isLibFile(program, sf) && /\.(m|c)?jsx?$/.test(sf.fileName))) computeJsDocParamPlans(program, checker);
   const out = new Map<string, RetypePin[]>();
   for (const sf of program.getSourceFiles()) {
     if (isLibFile(program, sf) || !/\.(m|c)?jsx?$/.test(sf.fileName)) continue;
@@ -305,7 +342,7 @@ export function computeRetypePins(program: ts.Program): Map<string, RetypePin[]>
       }
       return undefined;
     });
-    const expando = expandoPins(checker, sf);
+    const expando = [...expandoPins(checker, sf), ...defaultParamPins(checker, sf)];
     const bigintPins = jsdocBigintPins(checker, sf);
     if (decls.length === 0 || assigns.length === 0) {
       const early = [...expando, ...bigintPins];
