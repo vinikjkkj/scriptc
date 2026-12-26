@@ -20327,6 +20327,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27143-https-server-created-without-a-handler.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27143-https-server-created-without-a-handler.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27144-blob-arm-in-a-recursive-union.ts": {
    "order": [
     "<repo>/tests/corpus/27144-blob-arm-in-a-recursive-union.ts"
