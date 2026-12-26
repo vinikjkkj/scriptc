@@ -181,6 +181,14 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   fi
   exit $rc
 fi
+# A resolver that never answers: an address on a dummy link, asked for with a 3 s timeout and no retry.
+if [ "${driver%-llvm}" = slowdns ]; then
+  sudo ip link add hole0 type dummy && sudo ip addr add 10.99.0.1/24 dev hole0 && sudo ip link set hole0 up || exit 1
+  sudo rm -f /etc/resolv.conf && printf 'nameserver 10.99.0.2\noptions timeout:3 attempts:1\n' | sudo tee /etc/resolv.conf >/dev/null
+  sudo sed -i 's/^hosts:.*/hosts: files dns/' /etc/nsswitch.conf
+  # positive control: a lookup takes the whole timeout and ends unanswered
+  node -e 'const t=Date.now();require("dns").lookup("control.slow.example",(e)=>console.log("resolver:",e?.code,"after",Date.now()-t,"ms"))'
+fi
 if [ "${driver#pg-idle}" != "$driver" ]; then node "$here/pg-idle-proxy.mjs" & sleep 1; fi
 timeout 300 node --no-warnings "$entry" > "$out/$driver.node.out" 2> "$out/$driver.node.err"
 echo "exit=$?" >> "$out/$driver.node.out"

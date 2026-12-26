@@ -42,6 +42,8 @@ case "${base%-llvm}" in
   localdial)        entry=localdial.cjs;       extra=() ;;
   # does 'connect' come before the socket is open (C only: a typed lookup is refused on LLVM).
   earlyconn)        entry=earlyconn.ts;        extra=() ;;
+  # lookups that hang (run-compare.sh points the resolver at a black hole).
+  slowdns)          entry=slowdns.ts;         extra=() ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)
