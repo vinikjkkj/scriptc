@@ -60,7 +60,7 @@
  * invoke adapters receive a va_list — the C-companion-TU decision) and
  * the island surface (jsval/jsExit — the engine bridge).
  */
-import { ul, ANY } from "./union-rep.js";
+import { ul, type UnionOf } from "./union-rep.js";
 import { dynRoundTripShare, storesFreshDynNumber } from "../../ir/dyn-keep.js";
 import { canonPlanOf, type CanonPlan } from "../../ir/num-canon.js";
 import { HelperNamer } from "../helper-names.js";
@@ -5511,7 +5511,7 @@ class LlEmitter {
 
     // ── the promise arm: park on the operand ──────────────────────────────
     B.startBlock(lp);
-    const peek = this.unionPeek(u.name);
+    const peek = this.unionPeek(resType, u.name);
     const pa = this.coroField(layout.awaitedIndex, "sc_awaited");
     B.line(`store ptr ${peek}, ptr ${pa} ; BORROWED from the union, never released here`);
     const parkSymU = fn.generator !== undefined && fn.async === true ? "scr_agen_coro_park" : "scr_coro_park";
@@ -5583,14 +5583,14 @@ class LlEmitter {
     }
     // The take's +1 passes straight into the union box, exactly as the fiber
     // arm passes scr_await_*'s -- unionNewOwned consumes it.
-    B.line(`store ptr ${this.unionNewOwned(innerTag, awaited)}, ptr ${slot}`);
+    B.line(`store ptr ${this.unionNewOwned(resType, innerTag, awaited)}, ptr ${slot}`);
     B.br(lj);
 
     B.startBlock(lu);
     {
       let cur = this.unitInstanceRef(resType.unionId, unitResTag);
       if (unitMap.length > 1) {
-        const tagv = this.unionTag(u.name);
+        const tagv = this.unionTag(u, u.name);
         for (const [t, rt] of unitMap.slice(1)) {
           const c = B.tmp();
           B.line(`${c} = icmp eq i32 ${tagv}, ${t}`);
@@ -6080,7 +6080,7 @@ class LlEmitter {
               const x = B.tmp();
               const t = B.tmp();
               this.declare(`declare double @scr_union_get_f64(ptr)`);
-              B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${v.name}`)}`);
+              B.line(`${x} = ${ul.call(v.type, `double`, `get_f64`, `ptr ${v.name}`)}`);
               B.line(`${t} = fcmp one double ${x}, ${f64Lit(0)}`);
               B.line(`store i1 ${t}, ptr ${slot}`);
               break;
@@ -6088,12 +6088,12 @@ class LlEmitter {
             case "bool": {
               const b = B.tmp();
               this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
-              B.line(`${b} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${v.name}`)}`);
+              B.line(`${b} = ${ul.call(v.type, `zeroext i1`, `get_bool`, `ptr ${v.name}`)}`);
               B.line(`store i1 ${b}, ptr ${slot}`);
               break;
             }
             case "string": {
-              const p = this.unionPeek(v.name);
+              const p = this.unionPeek(v.type, v.name);
               const lenp = B.tmp();
               const rawLen = B.tmp();
               const len = B.tmp();
@@ -6114,7 +6114,7 @@ class LlEmitter {
               // corpus could score against node, and the C lane's own open
               // default was meanwhile answering `0n` TRUTHY. A refusal on one
               // lane hid a wrong answer on the other.
-              const p = this.unionPeek(v.name);
+              const p = this.unionPeek(v.type, v.name);
               const t = B.tmp();
               this.declare(`declare zeroext i1 @scr_big_truthy(ptr)`);
               B.line(`${t} = call zeroext i1 @scr_big_truthy(ptr ${p})`);
@@ -6177,20 +6177,20 @@ class LlEmitter {
   // ── union plumbing ──────────────────────────────────────────────────────
 
   /** Loads a union box's tag (i32). */
-  private unionTag(uName: string): string {
+  private unionTag(of: UnionOf, uName: string): string {
     const p = this.B.tmp();
     const t = this.B.tmp();
-    this.B.line(`${p} = getelementptr inbounds %ScrUnion, ptr ${uName}, i64 0, i32 1`);
+    this.B.line(`${p} = ${ul.tagPtr(of, `${uName}`)}`);
     this.B.line(`${t} = load i32, ptr ${p}`);
     return t;
   }
 
   /** The BORROWED payload pointer of a ref arm (scr_union_peek inlined —
    * the runtime's is a static inline). */
-  private unionPeek(uName: string): string {
+  private unionPeek(of: UnionOf, uName: string): string {
     const p = this.B.tmp();
     const t = this.B.tmp();
-    this.B.line(`${p} = getelementptr inbounds %ScrUnion, ptr ${uName}, i64 0, i32 3`);
+    this.B.line(`${p} = ${ul.slotPtr(of, `${uName}`)}`);
     this.B.line(`${t} = load ptr, ptr ${p}`);
     return t;
   }
@@ -6200,7 +6200,7 @@ class LlEmitter {
    * default block is the C emitter's invalid-tag abort. */
   private unionTagSwitch(uName: string, def: IrUnionDef, arm: (armType: IrType, tag: number) => void): void {
     const B = this.B;
-    const tag = this.unionTag(uName);
+    const tag = this.unionTag(def.id, uName);
     const bad = B.newLabel("u.bad");
     const labels = def.arms.map(() => B.newLabel("u.a"));
     B.terminate(
@@ -6219,43 +6219,43 @@ class LlEmitter {
   /** The +1 extraction of a union's single narrowed arm (unionNarrow /
    * the nullish-family reads): scalars via the runtime getters, ref arms
    * a retained peek. */
-  private unionExtract(uName: string, arm: IrType): string {
+  private unionExtract(of: UnionOf, uName: string, arm: IrType): string {
     const B = this.B;
     if (arm.kind === "f64") {
       const t = B.tmp();
       this.declare(`declare double @scr_union_get_f64(ptr)`);
-      B.line(`${t} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${uName}`)}`);
+      B.line(`${t} = ${ul.call(of, `double`, `get_f64`, `ptr ${uName}`)}`);
       return t;
     }
     if (arm.kind === "bool") {
       const t = B.tmp();
       this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
-      B.line(`${t} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${uName}`)}`);
+      B.line(`${t} = ${ul.call(of, `zeroext i1`, `get_bool`, `ptr ${uName}`)}`);
       return t;
     }
-    return this.retainValue(this.unionPeek(uName), arm);
+    return this.retainValue(this.unionPeek(of, uName), arm);
   }
 
   /** Constructs a union box around an OWNED (+1, already moved) value —
    * the scr_union_new_* dispatch of unionWrap and the wrap-into-join
    * sites (shift). */
-  private unionNewOwned(tag: number, v: LlValue): string {
+  private unionNewOwned(of: UnionOf, tag: number, v: LlValue): string {
     const B = this.B;
     const t = B.tmp();
     if (v.type.kind === "f64") {
       this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
-      B.line(`${t} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double ${v.name}`)}`);
+      B.line(`${t} = ${ul.call(of, `ptr`, `new_f64`, `i32 ${tag}`, `double ${v.name}`)}`);
       return t;
     }
     if (v.type.kind === "bool") {
       this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
-      B.line(`${t} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 ${v.name}`)}`);
+      B.line(`${t} = ${ul.call(of, `ptr`, `new_bool`, `i32 ${tag}`, `i1 ${v.name}`)}`);
       return t;
     }
     const rc = vAdapters(this, v.type);
     this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
     B.line(
-      `${t} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${v.name}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(this, v.type)}`)}`,
+      `${t} = ${ul.call(of, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${v.name}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(this, v.type)}`)}`,
     );
     return t;
   }
@@ -9355,14 +9355,14 @@ class LlEmitter {
                 break;
               }
               case "string":
-                B.line(`store ptr ${this.retainValue(this.unionPeek(v.name), e.type)}, ptr ${slot}`);
+                B.line(`store ptr ${this.retainValue(this.unionPeek(v.type, v.name), e.type)}, ptr ${slot}`);
                 break;
               case "f64": {
                 const x = B.tmp();
                 const r = B.tmp();
                 this.declare(`declare double @scr_union_get_f64(ptr)`);
                 this.declare(`declare ptr @scr_f64_to_scrstr(double)`);
-                B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${v.name}`)}`);
+                B.line(`${x} = ${ul.call(v.type, `double`, `get_f64`, `ptr ${v.name}`)}`);
                 B.line(`${r} = call ptr @scr_f64_to_scrstr(double ${x})`);
                 B.line(`store ptr ${r}, ptr ${slot}`);
                 break;
@@ -9372,7 +9372,7 @@ class LlEmitter {
                 const r = B.tmp();
                 this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
                 this.declare(`declare ptr @scr_bool_to_scrstr(i1 zeroext)`);
-                B.line(`${x} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${v.name}`)}`);
+                B.line(`${x} = ${ul.call(v.type, `zeroext i1`, `get_bool`, `ptr ${v.name}`)}`);
                 B.line(`${r} = call ptr @scr_bool_to_scrstr(i1 zeroext ${x})`);
                 B.line(`store ptr ${r}, ptr ${slot}`);
                 break;
@@ -9381,7 +9381,7 @@ class LlEmitter {
                 // Buffer.toString() IS the utf8 decode (Node's default
                 // encoding) — the `Buffer | string` chunk idiom.
                 const enc = this.internLiteral("utf8");
-                const p = this.unionPeek(v.name);
+                const p = this.unionPeek(v.type, v.name);
                 const r = B.tmp();
                 this.declare(`declare ptr @scr_bytes_to_str(ptr, ptr)`);
                 B.line(`${r} = call ptr @scr_bytes_to_str(ptr ${p}, ptr ${enc})`);
@@ -9399,7 +9399,7 @@ class LlEmitter {
                 const armShape = this.recordsById.get(arm.shapeId);
                 if (armShape?.tostr === true) {
                   this.declare(`declare ptr @scr_rec_tostr(ptr)`);
-                  const p = this.unionPeek(v.name);
+                  const p = this.unionPeek(v.type, v.name);
                   const sp = B.tmp();
                   const sv = B.tmp();
                   const r = B.tmp();
@@ -10378,7 +10378,7 @@ class LlEmitter {
             B2.line(`store ptr ${this.unitInstanceRef(e.unionId, undefTag)}, ptr ${slot}`);
             B2.br(le);
             B2.startBlock(lb);
-            B2.line(`store ptr ${this.unionNewOwned(e.tag, mv)}, ptr ${slot}`);
+            B2.line(`store ptr ${this.unionNewOwned(e.unionId, e.tag, mv)}, ptr ${slot}`);
             B2.br(le);
             B2.startBlock(le);
             const out = B2.tmp();
@@ -10388,7 +10388,7 @@ class LlEmitter {
         }
         const v = this.emitExpr(e.value);
         if (isRefCounted(arm)) this.moveTemp(v);
-        return this.own({ name: this.unionNewOwned(e.tag, v), type: e.type });
+        return this.own({ name: this.unionNewOwned(e.unionId, e.tag, v), type: e.type });
       }
       case "unionNarrow": {
         // Tag-UNCHECKED payload extraction: the frontend emits this only
@@ -10398,7 +10398,7 @@ class LlEmitter {
         const u = this.emitExpr(e.value);
         const arm = e.type;
         if (isUnitType(arm)) throw new Error(`llvm emitter bug: unionNarrow to unit arm ${arm.kind}`);
-        const v = this.unionExtract(u.name, arm);
+        const v = this.unionExtract(e.unionId, u.name, arm);
         return this.own({ name: v, type: arm });
       }
       case "unionDisc": {
@@ -10416,7 +10416,7 @@ class LlEmitter {
           if (arm.kind !== "record" && arm.kind !== "object") {
             throw new LlvmUnsupportedError(`unionDisc:${arm.kind}`, e.loc);
           }
-          const payload = this.unionPeek(u.name);
+          const payload = this.unionPeek(e.unionId, u.name);
           const { ptr, type } =
             arm.kind === "object"
               ? this.classFieldPtr(payload, arm.className, e.field)
@@ -10434,7 +10434,7 @@ class LlEmitter {
       case "unionIsTag": {
         // A pure tag compare — the box is borrowed, no payload is touched.
         const u = this.emitBorrowedLocal(e.value, []);
-        const tag = this.unionTag(u.name);
+        const tag = this.unionTag(e.unionId, u.name);
         const t = B.tmp();
         B.line(`${t} = icmp ${e.negated ? "ne" : "eq"} i32 ${tag}, ${e.tag}`);
         return { name: t, type: e.type };
@@ -10484,7 +10484,7 @@ class LlEmitter {
             // runtime getter answers owned (+1 for ref elements); invalid
             // indices trap. The result wraps into the join when unit arms
             // widened it.
-            const payload = this.unionPeek(u.name);
+            const payload = this.unionPeek(e.type, u.name);
             const acc = elemAccess(arm.elem);
             const accTy = acc === "f64" ? "double" : acc === "bool" ? "i1" : "ptr";
             this.declare(`declare ${acc === "bool" ? "zeroext i1" : accTy} @scr_arr_get_${acc}(ptr, double)`);
@@ -10501,13 +10501,13 @@ class LlEmitter {
             }
             // The element read is already owned (+1) — ownership MOVES
             // into the union box, no extra retain.
-            B.line(`store ptr ${this.unionNewOwned(tag, { name: v, type: arm.elem })}, ptr ${slot}`);
+            B.line(`store ptr ${this.unionNewOwned(e.type, tag, { name: v, type: arm.elem })}, ptr ${slot}`);
             B.br(join);
             return;
           }
           if (arm.kind !== "record") throw new LlvmUnsupportedError(`unionKeyGet:${arm.kind}`, e.loc);
           const shape = this.recordShape(arm.shapeId);
-          const payload = this.unionPeek(u.name);
+          const payload = this.unionPeek(e.type, u.name);
           const declared = literal !== null ? shape.fields.find((f) => f.name === literal) : undefined;
           if (declared) {
             const { ptr, type: ft } = this.recordFieldPtr(payload, arm.shapeId, declared.name);
@@ -10523,8 +10523,8 @@ class LlEmitter {
             }
             const wrapped =
               ft.kind === "f64" || ft.kind === "bool"
-                ? this.unionNewOwned(tag, { name: v, type: ft })
-                : this.unionNewOwned(tag, { name: this.retainValue(v, ft), type: ft });
+                ? this.unionNewOwned(e.type, tag, { name: v, type: ft })
+                : this.unionNewOwned(e.type, tag, { name: this.retainValue(v, ft), type: ft });
             B.line(`store ptr ${wrapped}, ptr ${slot}`);
             B.br(join);
             return;
@@ -10559,8 +10559,8 @@ class LlEmitter {
         B.entryAllocas.push(`${slot} = alloca i1`);
         const join = B.newLabel("ue.j");
         const same = B.newLabel("ue.s");
-        const ltag = this.unionTag(l.name);
-        const rtag = this.unionTag(r.name);
+        const ltag = this.unionTag(e.unionId, l.name);
+        const rtag = this.unionTag(e.unionId, r.name);
         const tagEq = B.tmp();
         B.line(`${tagEq} = icmp eq i32 ${ltag}, ${rtag}`);
         B.line(`store i1 false, ptr ${slot}`);
@@ -10577,8 +10577,8 @@ class LlEmitter {
               const a = B.tmp();
               const b = B.tmp();
               const t = B.tmp();
-              B.line(`${a} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${l.name}`)}`);
-              B.line(`${b} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${r.name}`)}`);
+              B.line(`${a} = ${ul.call(e.unionId, `double`, `get_f64`, `ptr ${l.name}`)}`);
+              B.line(`${b} = ${ul.call(e.unionId, `double`, `get_f64`, `ptr ${r.name}`)}`);
               if (e.sameValue) {
                 // Object.is's f64 compare: NaN equals NaN, +0 differs
                 // from -0 — the runtime SameValue.
@@ -10595,16 +10595,16 @@ class LlEmitter {
               const a = B.tmp();
               const b = B.tmp();
               const t = B.tmp();
-              B.line(`${a} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${l.name}`)}`);
-              B.line(`${b} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${r.name}`)}`);
+              B.line(`${a} = ${ul.call(e.unionId, `zeroext i1`, `get_bool`, `ptr ${l.name}`)}`);
+              B.line(`${b} = ${ul.call(e.unionId, `zeroext i1`, `get_bool`, `ptr ${r.name}`)}`);
               B.line(`${t} = icmp eq i1 ${a}, ${b}`);
               B.line(`store i1 ${t}, ptr ${slot}`);
               break;
             }
             case "string": {
               this.declare(`declare zeroext i1 @scr_str_eq(ptr, ptr)`);
-              const a = this.unionPeek(l.name);
-              const b = this.unionPeek(r.name);
+              const a = this.unionPeek(e.unionId, l.name);
+              const b = this.unionPeek(e.unionId, r.name);
               const t = B.tmp();
               B.line(`${t} = call zeroext i1 @scr_str_eq(ptr ${a}, ptr ${b})`);
               B.line(`store i1 ${t}, ptr ${slot}`);
@@ -10617,8 +10617,8 @@ class LlEmitter {
               // the C lane carried, and the one defect of this pair that
               // was live on BOTH backends. SameValue needs no separate
               // arm: a bigint has no NaN and no signed zero.
-              const a = this.unionPeek(l.name);
-              const b = this.unionPeek(r.name);
+              const a = this.unionPeek(e.unionId, l.name);
+              const b = this.unionPeek(e.unionId, r.name);
               const t = B.tmp();
               this.declare(`declare zeroext i1 @scr_big_eq(ptr, ptr)`);
               B.line(`${t} = call zeroext i1 @scr_big_eq(ptr ${a}, ptr ${b})`);
@@ -10636,8 +10636,8 @@ class LlEmitter {
               if (!UNION_ARM_JS_OBJECT_KINDS.has(arm.kind)) {
                 throw new LlvmUnsupportedError(`unionEq:${arm.kind}`);
               }
-              const a = this.unionPeek(l.name);
-              const b = this.unionPeek(r.name);
+              const a = this.unionPeek(e.unionId, l.name);
+              const b = this.unionPeek(e.unionId, r.name);
               const t = B.tmp();
               B.line(`${t} = icmp eq ptr ${a}, ${b} ; ${arm.kind}`);
               B.line(`store i1 ${t}, ptr ${slot}`);
@@ -10683,7 +10683,7 @@ class LlEmitter {
           B.line(`store ${ty} ${t}, ptr ${slot}`);
           if (this.mayThrow.has(e.retag)) this.emitPendingCheck();
         } else {
-          B.line(`store ${ty} ${this.unionExtract(l.name, e.type)}, ptr ${slot}`);
+          B.line(`store ${ty} ${this.unionExtract(e.left.type, l.name, e.type)}, ptr ${slot}`);
           this.releaseValue(l.name, e.left.type);
         }
         B.br(lj);
@@ -10763,7 +10763,7 @@ class LlEmitter {
         const ty = this.llType(e.type);
         const slot = B.slot();
         B.entryAllocas.push(`${slot} = alloca ${ty}`);
-        const isUnit = this.tagInSet(l.name, unitTags);
+        const isUnit = this.tagInSet(e.left.type, l.name, unitTags);
         const lu = B.newLabel("nul.u");
         const lv = B.newLabel("nul.v");
         const lj = B.newLabel("nul.j");
@@ -10790,8 +10790,8 @@ class LlEmitter {
           const storeArm = (arm: IrType): void => {
             const dst = resDef.arms.findIndex((b) => typeEquals(b, arm));
             if (dst < 0) throw new Error(`llvm emitter bug: nullish retag arm ${arm.kind} outside the result union`);
-            const v = this.unionExtract(l.name, arm);
-            const box = this.unionNewOwned(dst, { name: v, type: arm });
+            const v = this.unionExtract(e.left.type, l.name, arm);
+            const box = this.unionNewOwned(e.type, dst, { name: v, type: arm });
             B.line(`store ${ty} ${box}, ptr ${slot}`);
             this.releaseValue(l.name, e.left.type);
             B.br(lj);
@@ -10804,14 +10804,14 @@ class LlEmitter {
             const hit = B.newLabel("nulr.h");
             const nxt = B.newLabel("nulr.n");
             const c = B.tmp();
-            B.line(`${c} = icmp eq i32 ${this.unionTag(l.name)}, ${tag}`);
+            B.line(`${c} = icmp eq i32 ${this.unionTag(e.left.type, l.name)}, ${tag}`);
             B.condBr(c, hit, nxt);
             B.startBlock(hit);
             storeArm(arm);
             B.startBlock(nxt);
           });
         } else {
-          B.line(`store ${ty} ${this.unionExtract(l.name, e.type)}, ptr ${slot}`);
+          B.line(`store ${ty} ${this.unionExtract(e.left.type, l.name, e.type)}, ptr ${slot}`);
           this.releaseValue(l.name, e.left.type);
           B.br(lj);
         }
@@ -10961,7 +10961,7 @@ class LlEmitter {
         const subUnion = def.arms.length - unitTags.length > 1;
         const narrowed = subUnion ? e.receiver.type : def.arms[narrowIdx]!;
         const bindFrom = (u: string): string =>
-          subUnion ? this.retainValue(u, narrowed) : this.unionExtract(u, narrowed);
+          subUnion ? this.retainValue(u, narrowed) : this.unionExtract(e.receiver.type, u, narrowed);
         const r = this.emitExpr(e.receiver);
         const bind = B.slot();
         B.entryAllocas.push(`${bind} = alloca ${this.llType(narrowed)}`);
@@ -10969,7 +10969,7 @@ class LlEmitter {
           `store ${this.llType(narrowed)} ${this.llType(narrowed) === "ptr" ? "null" : this.llType(narrowed) === "double" ? f64Lit(0) : "false"}, ptr ${bind}`,
         );
         this.ownSlot(bind, narrowed);
-        const isUnit = this.tagInSet(r.name, unitTags);
+        const isUnit = this.tagInSet(e.receiver.type, r.name, unitTags);
         if (e.type.kind === "void") {
           // Statement form (cb?.()): no result value at all.
           const lb = B.newLabel("oc.b");
@@ -11354,7 +11354,7 @@ class LlEmitter {
           return { name: t, type: e.type };
         }
         if (e.tagTest) {
-          const tag = this.unionTag(v);
+          const tag = this.unionTag(taggedFieldType(this.mod, this.recordsById, e), v);
           const t = B.tmp();
           B.line(`${t} = icmp ${e.tagTest.negated ? "ne" : "eq"} i32 ${tag}, ${e.tagTest.tag}`);
           return { name: t, type: e.type };
@@ -11895,7 +11895,7 @@ class LlEmitter {
         }
         const inner = promiseArm.inner;
         const u = this.emitExpr(e.value);
-        const tag = this.unionTag(u.name);
+        const tag = this.unionTag(e.value.type, u.name);
         const isP = B.tmp();
         B.line(`${isP} = icmp eq i32 ${tag}, ${e.promiseTag}`);
         if (this.currentCoro !== null) {
@@ -13672,7 +13672,7 @@ class LlEmitter {
             B.line(`${arr} = call ptr @scr_jsval_exit_jsval_arr(ptr ${v.name})`);
             this.emitPendingCheck();
             t = B.tmp();
-            B.line(`${t} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${jsvalArr.i}`, `ptr ${arr}`, `ptr @scr_arr_retain_v`, `ptr @scr_arr_release_v`, `ptr null`)}`);
+            B.line(`${t} = ${ul.call(e.type, `ptr`, `new_ref`, `i32 ${jsvalArr.i}`, `ptr ${arr}`, `ptr @scr_arr_retain_v`, `ptr @scr_arr_release_v`, `ptr null`)}`);
             B.line(`store ptr ${t}, ptr ${slot}`);
           } else {
             t = roundTrip();
@@ -13747,7 +13747,7 @@ class LlEmitter {
       `  br i1 %isfail, label %fail, label %notfail`,
       `fail:`,
       `  %e = call ptr @scr_dns_error_new(ptr %err)`,
-      `  %eu = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %e`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr null`)}`,
+      `  %eu = ${ul.call(errU, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %e`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr null`)}`,
       `  store ptr %eu, ptr %ue`,
       ...(addrU === "-" ? [] : [`  store ptr ${this.unitInstanceRef(addrU, addrUndefTag)}, ptr %ua`]),
       ...(famU === "-" ? [] : [`  store ptr ${this.unitInstanceRef(famU, armOf(famU, "undefinedT"))}, ptr %uf`]),
@@ -13759,7 +13759,7 @@ class LlEmitter {
         `  br i1 %hasaddr, label %astr, label %anull`,
         `astr:`,
         `  %as = call ptr @scr_str_retain_v(ptr %addr)`,
-        `  %asu = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${strTag}`, `ptr %as`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
+        `  %asu = ${ul.call(addrU, `ptr`, `new_ref`, `i32 ${strTag}`, `ptr %as`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
         `  store ptr %asu, ptr %ua`,
         `  br label %famblk`,
         `anull:`,
@@ -13771,7 +13771,7 @@ class LlEmitter {
     if (famU !== "-") {
       this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
       const famNumTag = armOf(famU, "f64");
-      body.push(`  %fu = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${famNumTag}`, `double %fam`)}`, `  store ptr %fu, ptr %uf`);
+      body.push(`  %fu = ${ul.call(famU, `ptr`, `new_f64`, `i32 ${famNumTag}`, `double %fam`)}`, `  store ptr %fu, ptr %uf`);
     }
     body.push(`  br label %call`, `call:`, `  %uu = load ptr, ptr %ue`, `  %aa = load ptr, ptr %ua`);
     const args = ["ptr %cb", "ptr %uu"];
@@ -13822,7 +13822,7 @@ class LlEmitter {
     const body: string[] = [
       `  %fnp = getelementptr inbounds %ScrClosure, ptr %cb, i64 0, i32 6`,
       ...(three ? [] : [`  call void @scr_bytes_release(ptr %head)`]),
-      `  %u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %sock`, `ptr @scr_net_sock_retain_v`, `ptr @scr_net_sock_release_v`, `ptr null`)}`,
+      `  %u = ${ul.call(sockT.unionId, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %sock`, `ptr @scr_net_sock_retain_v`, `ptr @scr_net_sock_release_v`, `ptr null`)}`,
       `  %fn = load ptr, ptr %fnp`,
       three
         ? `  call void %fn(ptr %cb, ptr %req, ptr %u, ptr %head)`
@@ -14315,17 +14315,17 @@ class LlEmitter {
       if (from.kind === "f64") {
         this.declare(`declare double @scr_promise_payload_f64(ptr)`);
         this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
-        d.push(`  %x = call double @scr_promise_payload_f64(ptr %src)`, `  %u = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double %x`)}`);
+        d.push(`  %x = call double @scr_promise_payload_f64(ptr %src)`, `  %u = ${ul.call(to.unionId, `ptr`, `new_f64`, `i32 ${tag}`, `double %x`)}`);
       } else if (from.kind === "bool") {
         this.declare(`declare zeroext i1 @scr_promise_payload_bool(ptr)`);
         this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
-        d.push(`  %x = call zeroext i1 @scr_promise_payload_bool(ptr %src)`, `  %u = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %x`)}`);
+        d.push(`  %x = call zeroext i1 @scr_promise_payload_bool(ptr %src)`, `  %u = ${ul.call(to.unionId, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %x`)}`);
       } else if (from.kind === "string") {
         this.declare(`declare ptr @scr_promise_payload_str(ptr)`);
         this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
         d.push(
           `  %x = call ptr @scr_promise_payload_str(ptr %src)`,
-          `  %u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %x`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
+          `  %u = ${ul.call(to.unionId, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %x`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
         );
         this.declare(`declare ptr @scr_str_retain_v(ptr)`);
         this.declare(`declare void @scr_str_release_v(ptr)`);
@@ -14335,7 +14335,7 @@ class LlEmitter {
         this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
         d.push(
           `  %x = call ptr @scr_promise_payload_as(ptr %src, i32 ${from.kind === "dyn" ? 1 : 0})`,
-          `  %u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %x`, `ptr ${fv.retain}`, `ptr ${fv.release}`, `ptr ${traceArg(this, from)}`)}`,
+          `  %u = ${ul.call(to.unionId, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %x`, `ptr ${fv.retain}`, `ptr ${fv.release}`, `ptr ${traceArg(this, from)}`)}`,
         );
       }
       d.push(`  ${fulfill("%u")}`, `  ret void`, `}`, ``);
@@ -14350,7 +14350,7 @@ class LlEmitter {
     this.declare(`declare void @scr_union_release(ptr)`);
     d.push(
       `  %u0 = call ptr @scr_promise_payload_as(ptr %src, i32 0)`,
-      `  %tagp = getelementptr inbounds %ScrUnion, ptr %u0, i64 0, i32 1`,
+      `  %tagp = ${ul.tagPtr(from.unionId, `%u0`)}`,
       `  %tag = load i32, ptr %tagp`,
       `  %slot = alloca ptr`,
       `  switch i32 %tag, label %bad [ ${fromDef.arms.map((_, i) => `i32 ${i}, label %a${i}`).join(" ")} ]`,
@@ -14364,8 +14364,8 @@ class LlEmitter {
         this.declare(`declare double @scr_union_get_f64(ptr)`);
         this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
         d.push(
-          `  %x${i} = ${ul.call(ANY, `double`, `get_f64`, `ptr %u0`)}`,
-          `  %v${i} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double %x${i}`)}`,
+          `  %x${i} = ${ul.call(from.unionId, `double`, `get_f64`, `ptr %u0`)}`,
+          `  %v${i} = ${ul.call(to, `ptr`, `new_f64`, `i32 ${tag}`, `double %x${i}`)}`,
           `  store ptr %v${i}, ptr %slot`,
           `  br label %join`,
         );
@@ -14373,8 +14373,8 @@ class LlEmitter {
         this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
         this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
         d.push(
-          `  %x${i} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
-          `  %v${i} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %x${i}`)}`,
+          `  %x${i} = ${ul.call(from.unionId, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
+          `  %v${i} = ${ul.call(to, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %x${i}`)}`,
           `  store ptr %v${i}, ptr %slot`,
           `  br label %join`,
         );
@@ -14382,10 +14382,10 @@ class LlEmitter {
         const av = vAdapters(this, arm);
         this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
         d.push(
-          `  %pp${i} = getelementptr inbounds %ScrUnion, ptr %u0, i64 0, i32 3`,
+          `  %pp${i} = ${ul.slotPtr(from.unionId, `%u0`)}`,
           `  %p${i} = load ptr, ptr %pp${i}`,
           `  %r${i} = call ptr ${av.retain}(ptr %p${i})`,
-          `  %v${i} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
+          `  %v${i} = ${ul.call(to, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
           `  store ptr %v${i}, ptr %slot`,
           `  br label %join`,
         );
@@ -14396,7 +14396,7 @@ class LlEmitter {
       `  store ptr null, ptr %slot`,
       `  br label %join`,
       `join:`,
-      `  ${ul.call(ANY, `void`, `release`, `ptr %u0`)}`,
+      `  ${ul.call(from, `void`, `release`, `ptr %u0`)}`,
       `  %v = load ptr, ptr %slot`,
       `  ${fulfill("%v")}`,
       `  ret void`,
@@ -14436,14 +14436,14 @@ class LlEmitter {
     // scr_union_peek is a static inline in the header, so the IR reads the
     // payload field directly — the race adapter's own technique.
     const peek = (i: number): string[] => [
-      `  %pp${i} = getelementptr inbounds %ScrUnion, ptr %u0, i64 0, i32 3`,
+      `  %pp${i} = ${ul.slotPtr(sov, `%u0`)}`,
       `  %p${i} = load ptr, ptr %pp${i}`,
     ];
     const d: string[] = [
       `define internal void @${sym}(ptr %dst, ptr %src) ${FN_ATTRS} { ; ${key}`,
       `entry:`,
       `  %u0 = call ptr @scr_promise_payload_as(ptr %src, i32 0)`,
-      `  %tagp = getelementptr inbounds %ScrUnion, ptr %u0, i64 0, i32 1`,
+      `  %tagp = ${ul.tagPtr(sov, `%u0`)}`,
       `  %tag = load i32, ptr %tagp`,
       `  switch i32 %tag, label %done [ ${def.arms.map((_, i) => `i32 ${i}, label %a${i}`).join(" ")} ]`,
     ];
@@ -14470,15 +14470,15 @@ class LlEmitter {
           this.declare(`declare double @scr_union_get_f64(ptr)`);
           this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
           d.push(
-            `  %x${i} = ${ul.call(ANY, `double`, `get_f64`, `ptr %u0`)}`,
-            `  %v${i} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${innerTag}`, `double %x${i}`)}`,
+            `  %x${i} = ${ul.call(sov, `double`, `get_f64`, `ptr %u0`)}`,
+            `  %v${i} = ${ul.call(inner, `ptr`, `new_f64`, `i32 ${innerTag}`, `double %x${i}`)}`,
           );
         } else if (arm.kind === "bool") {
           this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
           this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
           d.push(
-            `  %x${i} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
-            `  %v${i} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${innerTag}`, `i1 %x${i}`)}`,
+            `  %x${i} = ${ul.call(sov, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
+            `  %v${i} = ${ul.call(inner, `ptr`, `new_bool`, `i32 ${innerTag}`, `i1 %x${i}`)}`,
           );
         } else {
           const av = vAdapters(this, arm);
@@ -14486,7 +14486,7 @@ class LlEmitter {
           d.push(
             ...peek(i),
             `  %r${i} = call ptr ${av.retain}(ptr %p${i})`,
-            `  %v${i} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${innerTag}`, `ptr %r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
+            `  %v${i} = ${ul.call(inner, `ptr`, `new_ref`, `i32 ${innerTag}`, `ptr %r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
           );
         }
         d.push(
@@ -14499,14 +14499,14 @@ class LlEmitter {
         this.declare(`declare double @scr_union_get_f64(ptr)`);
         this.declare(`declare void @scr_promise_fulfill_f64(ptr, double)`);
         d.push(
-          `  %x${i} = ${ul.call(ANY, `double`, `get_f64`, `ptr %u0`)}`,
+          `  %x${i} = ${ul.call(sov, `double`, `get_f64`, `ptr %u0`)}`,
           `  call void @scr_promise_fulfill_f64(ptr %dst, double %x${i})`,
         );
       } else if (arm.kind === "bool") {
         this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
         this.declare(`declare void @scr_promise_fulfill_bool(ptr, i1 zeroext)`);
         d.push(
-          `  %x${i} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
+          `  %x${i} = ${ul.call(sov, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
           `  call void @scr_promise_fulfill_bool(ptr %dst, i1 %x${i})`,
         );
       } else if (arm.kind === "string") {
@@ -14530,7 +14530,7 @@ class LlEmitter {
     });
     d.push(
       `done:`,
-      `  ${ul.call(ANY, `void`, `release`, `ptr %u0`)}`,
+      `  ${ul.call(sov, `void`, `release`, `ptr %u0`)}`,
       `  ret void`,
       `}`,
       ``,
@@ -14680,7 +14680,7 @@ class LlEmitter {
         this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
         return [
           `  %${px}x = call double @scr_gen_take_out_f64(ptr %g)`,
-          `  %${px}u = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tagOf(srcT)}`, `double %${px}x`)}`,
+          `  %${px}u = ${ul.call(valueT, `ptr`, `new_f64`, `i32 ${tagOf(srcT)}`, `double %${px}x`)}`,
           `  store ptr %${px}u, ptr %vslot`,
           `  br label %join`,
         ];
@@ -14690,7 +14690,7 @@ class LlEmitter {
         this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
         return [
           `  %${px}x = call zeroext i1 @scr_gen_take_out_bool(ptr %g)`,
-          `  %${px}u = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tagOf(srcT)}`, `i1 %${px}x`)}`,
+          `  %${px}u = ${ul.call(valueT, `ptr`, `new_bool`, `i32 ${tagOf(srcT)}`, `i1 %${px}x`)}`,
           `  store ptr %${px}u, ptr %vslot`,
           `  br label %join`,
         ];
@@ -14701,7 +14701,7 @@ class LlEmitter {
         this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
         return [
           `  %${px}x = call ptr @scr_gen_take_out_ref(ptr %g)`,
-          `  %${px}u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tagOf(srcT)}`, `ptr %${px}x`, `ptr ${v.retain}`, `ptr ${v.release}`, `ptr ${traceArg(this, srcT)}`)}`,
+          `  %${px}u = ${ul.call(valueT, `ptr`, `new_ref`, `i32 ${tagOf(srcT)}`, `ptr %${px}x`, `ptr ${v.retain}`, `ptr ${v.release}`, `ptr ${traceArg(this, srcT)}`)}`,
           `  store ptr %${px}u, ptr %vslot`,
           `  br label %join`,
         ];
@@ -14720,7 +14720,7 @@ class LlEmitter {
       this.declare(`declare void @scr_union_release(ptr)`);
       const lines: string[] = [
         `  %${px}u0 = call ptr @scr_gen_take_out_ref(ptr %g)`,
-        `  %${px}tp = getelementptr inbounds %ScrUnion, ptr %${px}u0, i64 0, i32 1`,
+        `  %${px}tp = ${ul.tagPtr(srcT.unionId, `%${px}u0`)}`,
         `  %${px}t = load i32, ptr %${px}tp`,
         `  switch i32 %${px}t, label %${px}bad [ ${srcDef.arms.map((_, i) => `i32 ${i}, label %${px}a${i}`).join(" ")} ]`,
       ];
@@ -14733,26 +14733,26 @@ class LlEmitter {
           this.declare(`declare double @scr_union_get_f64(ptr)`);
           this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
           lines.push(
-            `  %${px}x${i} = ${ul.call(ANY, `double`, `get_f64`, `ptr %${px}u0`)}`,
-            `  %${px}v${i} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double %${px}x${i}`)}`,
+            `  %${px}x${i} = ${ul.call(srcT.unionId, `double`, `get_f64`, `ptr %${px}u0`)}`,
+            `  %${px}v${i} = ${ul.call(valueT, `ptr`, `new_f64`, `i32 ${tag}`, `double %${px}x${i}`)}`,
             `  store ptr %${px}v${i}, ptr %vslot`,
           );
         } else if (arm.kind === "bool") {
           this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
           this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
           lines.push(
-            `  %${px}x${i} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %${px}u0`)}`,
-            `  %${px}v${i} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %${px}x${i}`)}`,
+            `  %${px}x${i} = ${ul.call(srcT.unionId, `zeroext i1`, `get_bool`, `ptr %${px}u0`)}`,
+            `  %${px}v${i} = ${ul.call(valueT, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %${px}x${i}`)}`,
             `  store ptr %${px}v${i}, ptr %vslot`,
           );
         } else {
           const av = vAdapters(this, arm);
           this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
           lines.push(
-            `  %${px}pp${i} = getelementptr inbounds %ScrUnion, ptr %${px}u0, i64 0, i32 3`,
+            `  %${px}pp${i} = ${ul.slotPtr(srcT.unionId, `%${px}u0`)}`,
             `  %${px}p${i} = load ptr, ptr %${px}pp${i}`,
             `  %${px}r${i} = call ptr ${av.retain}(ptr %${px}p${i})`,
-            `  %${px}v${i} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %${px}r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
+            `  %${px}v${i} = ${ul.call(valueT, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %${px}r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
             `  store ptr %${px}v${i}, ptr %vslot`,
           );
         }
@@ -14763,7 +14763,7 @@ class LlEmitter {
         `  store ptr ${undefRef}, ptr %vslot`,
         `  br label %${px}rel`,
         `${px}rel:`,
-        `  ${ul.call(ANY, `void`, `release`, `ptr %${px}u0`)}`,
+        `  ${ul.call(srcT, `void`, `release`, `ptr %${px}u0`)}`,
         `  br label %join`,
       );
       return lines;
@@ -14816,7 +14816,7 @@ class LlEmitter {
       `  %slot = alloca ptr`,
       `  br i1 %has, label %num, label %none`,
       `num:`,
-      `  %u1 = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double %code`)}`,
+      `  %u1 = ${ul.call(param.unionId, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double %code`)}`,
       `  store ptr %u1, ptr %slot`,
       `  br label %go`,
       `none:`,
@@ -14869,7 +14869,7 @@ class LlEmitter {
       `  %sslot = alloca ptr`,
       `  br i1 %has, label %num, label %nonum`,
       `num:`,
-      `  %u1 = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double %code`)}`,
+      `  %u1 = ${ul.call(codeParam, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double %code`)}`,
       `  store ptr %u1, ptr %uslot`,
       `  br label %sigq`,
       `nonum:`,
@@ -14881,7 +14881,7 @@ class LlEmitter {
       `sigs:`,
       `  %len = call i64 @strlen(ptr %sig)`,
       `  %ss = call ptr @scr_str_new(ptr %sig, i64 %len)`,
-      `  %su = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${strTag}`, `ptr %ss`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
+      `  %su = ${ul.call(sigParam.unionId, `ptr`, `new_ref`, `i32 ${strTag}`, `ptr %ss`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
       `  store ptr %su, ptr %sslot`,
       `  br label %go`,
       `signull:`,
@@ -14920,7 +14920,7 @@ class LlEmitter {
       `define internal void @${sym}(ptr %cb, ptr %chunk) ${FN_ATTRS} { ; child 'data' → ${param.unionId}`,
       `entry:`,
       `  %r = call ptr @scr_bytes_retain_v(ptr %chunk)`,
-      `  %u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${bytesTag}`, `ptr %r`, `ptr @scr_bytes_retain_v`, `ptr @scr_bytes_release_v`, `ptr null`)}`,
+      `  %u = ${ul.call(param.unionId, `ptr`, `new_ref`, `i32 ${bytesTag}`, `ptr %r`, `ptr @scr_bytes_retain_v`, `ptr @scr_bytes_release_v`, `ptr null`)}`,
       `  %fnp = getelementptr inbounds %ScrClosure, ptr %cb, i64 0, i32 6`,
       `  %fn = load ptr, ptr %fnp`,
       `  call void %fn(ptr %cb, ptr %u)`,
@@ -15029,7 +15029,7 @@ class LlEmitter {
   /** Unwrap an optional-closure union (`(() => void) | undefined`) into a
    * nullable +1 closure value the callee consumes — the C ternary
    * `u->tag == funcTag ? scr_closure_retain(peek(u)) : NULL`. */
-  private unwrapNullableClosure(u: string, funcTag: number): string {
+  private unwrapNullableClosure(of: UnionOf, u: string, funcTag: number): string {
     const B = this.B;
     this.declare(`declare ptr @scr_closure_retain_v(ptr)`);
     const slot = B.slot();
@@ -15037,7 +15037,7 @@ class LlEmitter {
     B.line(`store ptr null, ptr ${slot}`);
     const tagP = B.tmp();
     const tag = B.tmp();
-    B.line(`${tagP} = getelementptr inbounds %ScrUnion, ptr ${u}, i64 0, i32 1`);
+    B.line(`${tagP} = ${ul.tagPtr(of, `${u}`)}`);
     B.line(`${tag} = load i32, ptr ${tagP}`);
     const hit = B.tmp();
     B.line(`${hit} = icmp eq i32 ${tag}, ${funcTag}`);
@@ -15047,7 +15047,7 @@ class LlEmitter {
     B.startBlock(ly);
     const pp = B.tmp();
     const pv = B.tmp();
-    B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr ${u}, i64 0, i32 3`);
+    B.line(`${pp} = ${ul.slotPtr(of, `${u}`)}`);
     B.line(`${pv} = load ptr, ptr ${pp}`);
     const r = B.tmp();
     B.line(`${r} = call ptr @scr_closure_retain_v(ptr ${pv})`);
@@ -15115,12 +15115,12 @@ class LlEmitter {
       `  %capsp = getelementptr inbounds %ScrClosure, ptr %self, i64 1`,
       `  %bx = load ptr, ptr %capsp`,
       `  %srv = call ptr @scr_box_get_ref(ptr %bx) ; +1`,
-      `  %tagp = getelementptr inbounds %ScrUnion, ptr %cbu, i64 0, i32 1`,
+      `  %tagp = ${ul.tagPtr(cbUnion, `%cbu`)}`,
       `  %tag = load i32, ptr %tagp`,
       `  %isfn = icmp eq i32 %tag, ${funcTag}`,
       `  br i1 %isfn, label %fn, label %go`,
       `fn:`,
-      `  %pp = getelementptr inbounds %ScrUnion, ptr %cbu, i64 0, i32 3`,
+      `  %pp = ${ul.slotPtr(cbUnion, `%cbu`)}`,
       `  %pv = load ptr, ptr %pp`,
     ];
     if (oneParam) {
@@ -15143,7 +15143,7 @@ class LlEmitter {
       `  br label %go`,
       `go:`,
       `  %regv = load ptr, ptr %regslot`,
-      `  ${ul.call(ANY, `void`, `release`, `ptr %cbu`)} ; the callee owns its +1 param`,
+      `  ${ul.call(cbUnion, `void`, `release`, `ptr %cbu`)} ; the callee owns its +1 param`,
       `  call void @scr_net_server_close_direct(ptr %srv, ptr %regv) ; reg moves`,
     );
     if (retServer) {
@@ -15343,7 +15343,7 @@ class LlEmitter {
       `  br i1 %hasErr, label %mkerr, label %nullarm`,
       `mkerr:`,
       `  %er = call ptr @scr_error_retain_v(ptr %err)`,
-      `  %uerr = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %er`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr null`)}`,
+      `  %uerr = ${ul.call(errT.unionId, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %er`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr null`)}`,
       `  br label %haveu`,
       `nullarm:`,
       `  br label %haveu`,
@@ -15370,7 +15370,7 @@ class LlEmitter {
       `  br i1 %hasSt, label %mkst, label %nostat`,
       `mkst:`,
       `  %sr = call ptr @scr_stats_retain(ptr %st)`,
-      `  %us = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${statsTag}`, `ptr %sr`, `ptr @scr_stats_retain_v`, `ptr @scr_stats_release_v`, `ptr null`)}`,
+      `  %us = ${ul.call(statsU.unionId, `ptr`, `new_ref`, `i32 ${statsTag}`, `ptr %sr`, `ptr @scr_stats_retain_v`, `ptr @scr_stats_release_v`, `ptr null`)}`,
       `  br label %havest`,
       `nostat:`,
       `  br label %havest`,
@@ -15443,18 +15443,18 @@ class LlEmitter {
     ];
     // A tag-guarded retained peek out of a union argument into a slot.
     let arm = 0;
-    const unwrap = (u: string, tag: number, retain: string, slot: string): void => {
+    const unwrap = (of: UnionOf, u: string, tag: number, retain: string, slot: string): void => {
       const a = arm++;
       d.push(
         `  %un${a} = icmp ne ptr ${u}, null`,
         `  br i1 %un${a}, label %chk${a}, label %done${a}`,
         `chk${a}:`,
-        `  %tp${a} = getelementptr inbounds %ScrUnion, ptr ${u}, i64 0, i32 1`,
+        `  %tp${a} = ${ul.tagPtr(of, `${u}`)}`,
         `  %tg${a} = load i32, ptr %tp${a}`,
         `  %hit${a} = icmp eq i32 %tg${a}, ${tag}`,
         `  br i1 %hit${a}, label %yes${a}, label %done${a}`,
         `yes${a}:`,
-        `  %pp${a} = getelementptr inbounds %ScrUnion, ptr ${u}, i64 0, i32 3`,
+        `  %pp${a} = ${ul.slotPtr(of, `${u}`)}`,
         `  %pv${a} = load ptr, ptr %pp${a}`,
         `  %rt${a} = call ptr ${retain}(ptr %pv${a})`,
         `  store ptr %rt${a}, ptr ${slot}`,
@@ -15462,14 +15462,14 @@ class LlEmitter {
         `done${a}:`,
       );
     };
-    if (errT !== undefined) unwrap("%e", errTag, "@scr_error_retain_v", "%eslot");
+    if (errT !== undefined) unwrap(errT, "%e", errTag, "@scr_error_retain_v", "%eslot");
     if (dataT !== undefined && bytesTag >= 0) {
       this.declare(`declare ptr @scr_bytes_retain_v(ptr)`);
-      unwrap("%d", bytesTag, "@scr_bytes_retain_v", "%bslot");
+      unwrap(dataT!, "%d", bytesTag, "@scr_bytes_retain_v", "%bslot");
     }
     if (dataT !== undefined && strTag >= 0) {
       this.declare(`declare ptr @scr_str_retain_v(ptr)`);
-      unwrap("%d", strTag, "@scr_str_retain_v", "%sslot");
+      unwrap(dataT!, "%d", strTag, "@scr_str_retain_v", "%sslot");
     }
     d.push(`  %ev = load ptr, ptr %eslot`);
     if (twoSlot) {
@@ -15482,8 +15482,8 @@ class LlEmitter {
       d.push(`  call void @${entry}(ptr %s, ptr %ev) ; moves err; borrows s`);
     }
     d.push(`  call void @scr_stream_release_v(ptr %s)`);
-    if (errT !== undefined) d.push(`  ${ul.call(ANY, `void`, `release`, `ptr %e`)}`);
-    if (dataT !== undefined) d.push(`  ${ul.call(ANY, `void`, `release`, `ptr %d`)}`);
+    if (errT !== undefined) d.push(`  ${ul.call(errT, `void`, `release`, `ptr %e`)}`);
+    if (dataT !== undefined) d.push(`  ${ul.call(dataT!, `void`, `release`, `ptr %d`)}`);
     d.push(`  ret void`, `}`, ``);
     this.resolveThunkDefs.push(...d);
     return sym;
@@ -15663,7 +15663,7 @@ class LlEmitter {
           `  br i1 %euh${i}, label %euy${i}, label %eun${i}`,
           `euy${i}:`,
           `  %eur${i} = call ptr @scr_error_retain_v(ptr %err)`,
-          `  %euu${i} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %eur${i}`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr ${traceArg(this, def!.arms[errTag]!)}`)}`,
+          `  %euu${i} = ${ul.call(p.unionId, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %eur${i}`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr ${traceArg(this, def!.arms[errTag]!)}`)}`,
           `  store ptr %euu${i}, ptr %euslot${i}`,
           `  br label %eug${i}`,
           `eun${i}:`,
@@ -15731,9 +15731,9 @@ class LlEmitter {
   }
 
   /** `u->tag ∈ tags` as one i1 (or-chain — unit-arm membership tests). */
-  private tagInSet(uName: string, tags: number[]): string {
+  private tagInSet(of: UnionOf, uName: string, tags: number[]): string {
     const B = this.B;
-    const tag = this.unionTag(uName);
+    const tag = this.unionTag(of, uName);
     let acc = "";
     for (const t of tags) {
       const c = B.tmp();
@@ -16392,7 +16392,7 @@ class LlEmitter {
         this.declare(`declare ${acc === "bool" ? "zeroext i1" : accTy} @scr_arr_shift_${acc}(ptr)`);
         const v = B.tmp();
         B.line(`${v} = call ${accTy} @scr_arr_shift_${acc}(ptr ${r.name})`);
-        B.line(`store ptr ${this.unionNewOwned(tag, { name: v, type: elem })}, ptr ${slot}`);
+        B.line(`store ptr ${this.unionNewOwned(e.type, tag, { name: v, type: elem })}, ptr ${slot}`);
         B.br(lj);
         B.startBlock(la);
         B.line(`store ptr ${this.unitInstanceRef(e.type.unionId, undefTag)}, ptr ${slot}`);
@@ -16425,7 +16425,7 @@ class LlEmitter {
     const lj = B.newLabel("nw.j");
     B.condBr(isnull, la, lp);
     B.startBlock(lp);
-    B.line(`store ptr ${this.unionNewOwned(valueTag, { name: present, type: valueType })}, ptr ${slot}`);
+    B.line(`store ptr ${this.unionNewOwned(resultType, valueTag, { name: present, type: valueType })}, ptr ${slot}`);
     B.br(lj);
     B.startBlock(la);
     B.line(`store ptr ${this.unitInstanceRef(resultType.unionId, absentTag)}, ptr ${slot}`);
@@ -16738,7 +16738,7 @@ class LlEmitter {
             hit = B.tmp();
             B.line(`${hit} = trunc i8 ${rawOut} to i1`);
           }
-          B.line(`store ptr ${this.unionNewOwned(valueTag, { name: hit, type: value })}, ptr ${slot}`);
+          B.line(`store ptr ${this.unionNewOwned(e.type, valueTag, { name: hit, type: value })}, ptr ${slot}`);
           B.br(lj);
           B.startBlock(la);
           B.line(`store ptr ${absent}, ptr ${slot}`);
@@ -17778,10 +17778,10 @@ class LlEmitter {
       const tag = def.arms.findIndex((a) => typeEquals(a, vt));
       if (tag < 0) throw new Error(`llvm emitter bug: keyed read arm for ${vt.kind} missing`);
       if (vt.kind === "f64" || vt.kind === "bool") {
-        return this.unionNewOwned(tag, { name: expr, type: vt });
+        return this.unionNewOwned(resultType.unionId, tag, { name: expr, type: vt });
       }
       const payload = owned ? expr : this.retainValue(expr, vt);
-      return this.unionNewOwned(tag, { name: payload, type: vt });
+      return this.unionNewOwned(resultType.unionId, tag, { name: payload, type: vt });
     };
     this.declare(`declare zeroext i1 @scr_str_eq(ptr, ptr)`);
     for (const f of overflowOnly ? [] : shape.fields) {
@@ -18441,7 +18441,7 @@ class LlEmitter {
       B.startBlock(lp);
       const x = B.tmp();
       B.line(`${x} = call double @${get}(ptr ${recv.name})`);
-      B.line(`store ptr ${this.unionNewOwned(f64Tag, { name: x, type: F64 })}, ptr ${slot}`);
+      B.line(`store ptr ${this.unionNewOwned(e.type, f64Tag, { name: x, type: F64 })}, ptr ${slot}`);
       B.br(lj);
       B.startBlock(la);
       B.line(`store ptr ${this.unitInstanceRef(e.type.unionId, unitTag)}, ptr ${slot}`);
@@ -18900,7 +18900,7 @@ class LlEmitter {
         B.condBr(hasCidr, lcs, lcn);
         B.startBlock(lcs);
         const cu = B.tmp();
-        B.line(`${cu} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${cidrStrTag}`, `ptr ${cs}`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`);
+        B.line(`${cu} = ${ul.call(cidrT.unionId, `ptr`, `new_ref`, `i32 ${cidrStrTag}`, `ptr ${cs}`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`);
         B.line(`store ptr ${cu}, ptr ${cidrSlot}`);
         B.br(lcj);
         B.startBlock(lcn);
@@ -18926,7 +18926,7 @@ class LlEmitter {
         }
         const rc = vAdapters(this, t);
         const rowU = B.tmp();
-        B.line(`${rowU} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${r}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(this, t)}`)}`);
+        B.line(`${rowU} = ${ul.call(infoT, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${r}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(this, t)}`)}`);
         B.line(`store ptr ${rowU}, ptr ${rowSlot}`);
         B.br(lRow);
       };
@@ -18950,11 +18950,11 @@ class LlEmitter {
       B.entryAllocas.push(`${rowsSlot} = alloca ptr`);
       B.condBr(hasCell, lh, lm);
       B.startBlock(lh);
-      const peeked = this.unionPeek(cell);
+      const peeked = this.unionPeek(iv, cell);
       const retained = B.tmp();
       B.line(`${retained} = call ptr @scr_arr_retain_v(ptr ${peeked})`);
       B.line(`store ptr ${retained}, ptr ${rowsSlot}`);
-      B.line(`${ul.call(ANY, `void`, `release`, `ptr ${cell}`)}`);
+      B.line(`${ul.call(iv, `void`, `release`, `ptr ${cell}`)}`);
       B.br(lj);
       B.startBlock(lm);
       const fresh = B.tmp();
@@ -18963,7 +18963,7 @@ class LlEmitter {
       const freshRet = B.tmp();
       B.line(`${freshRet} = call ptr @scr_arr_retain_v(ptr ${fresh})`);
       const bucketU = B.tmp();
-      B.line(`${bucketU} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${arrTag}`, `ptr ${freshRet}`, `ptr ${arrRc.retain}`, `ptr ${arrRc.release}`, `ptr ${traceArg(this, arrT)}`)}`);
+      B.line(`${bucketU} = ${ul.call(iv, `ptr`, `new_ref`, `i32 ${arrTag}`, `ptr ${freshRet}`, `ptr ${arrRc.retain}`, `ptr ${arrRc.release}`, `ptr ${traceArg(this, arrT)}`)}`);
       B.line(`call void @scr_map_set_str_ref(ptr ${ovf}, ptr ${nm}, ptr ${bucketU})`);
       B.line(`store ptr ${fresh}, ptr ${rowsSlot}`);
       B.br(lj);
@@ -19382,7 +19382,7 @@ class LlEmitter {
       if (present.length === 0) throw new Error(`llvm emitter bug: ${e.fn} union lacks its arms`);
       const tagP = B.tmp();
       const tag = B.tmp();
-      B.line(`${tagP} = getelementptr inbounds %ScrUnion, ptr ${args[1]!.name}, i64 0, i32 1`);
+      B.line(`${tagP} = ${ul.tagPtr(t.unionId, `${args[1]!.name}`)}`);
       B.line(`${tag} = load i32, ptr ${tagP}`);
       const slot = B.slot();
       B.entryAllocas.push(`${slot} = alloca i1`);
@@ -19398,7 +19398,7 @@ class LlEmitter {
         }
         const pk = B.tmp();
         const pv = B.tmp();
-        B.line(`${pk} = getelementptr inbounds %ScrUnion, ptr ${args[1]!.name}, i64 0, i32 3`);
+        B.line(`${pk} = ${ul.slotPtr(t.unionId, `${args[1]!.name}`)}`);
         B.line(`${pv} = load ptr, ptr ${pk} ; borrowed payload`);
         const r = B.tmp();
         if (pushing) {
@@ -19481,7 +19481,7 @@ class LlEmitter {
       const isOn = B.tmp();
       B.line(`${isOn} = fcmp ogt double ${f}, ${f64Lit(0)}`);
       const u = B.tmp();
-      B.line(`${u} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${boolTag}`, `i1 ${isOn}`)}`);
+      B.line(`${u} = ${ul.call(e.type, `ptr`, `new_bool`, `i32 ${boolTag}`, `i1 ${isOn}`)}`);
       B.line(`store ptr ${u}, ptr ${slot}`);
       B.br(lj);
       B.startBlock(lj);
@@ -19721,7 +19721,7 @@ class LlEmitter {
           const def = this.unionsById.get(cbT.unionId);
           const funcTag = def ? def.arms.findIndex((a) => a.kind === "func") : -1;
           if (funcTag < 0) throw new Error("llvm emitter bug: net.listenOptsCb union lacks its func arm");
-          cb = this.unwrapNullableClosure(args[4]!.name, funcTag);
+          cb = this.unwrapNullableClosure(args[4]!.type, args[4]!.name, funcTag);
         }
       }
       const decls = e.args.slice(0, 4).map((a) => (this.llType(a.type) === "i1" ? "i1 zeroext" : this.llType(a.type)));
@@ -20134,7 +20134,7 @@ class LlEmitter {
       B.condBr(w, lp, la);
       B.startBlock(lp);
       const u = B.tmp();
-      B.line(`${u} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${boolTag}`, `i1 true`)}`);
+      B.line(`${u} = ${ul.call(e.type, `ptr`, `new_bool`, `i32 ${boolTag}`, `i1 true`)}`);
       B.line(`store ptr ${u}, ptr ${slot}`);
       B.br(lj);
       B.startBlock(la);
@@ -20168,7 +20168,7 @@ class LlEmitter {
       B.condBr(has, lp, la);
       B.startBlock(lp);
       const u = B.tmp();
-      B.line(`${u} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double ${w}`)}`);
+      B.line(`${u} = ${ul.call(e.type, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double ${w}`)}`);
       B.line(`store ptr ${u}, ptr ${slot}`);
       B.br(lj);
       B.startBlock(la);
@@ -21011,7 +21011,7 @@ class LlEmitter {
       B.condBr(present, lp, la);
       B.startBlock(lp);
       B.line(
-        `store ptr ${this.unionNewOwned(valTag, { name: raw, type: isEnv ? STRING : F64 })}, ptr ${slot}`,
+        `store ptr ${this.unionNewOwned(e.type, valTag, { name: raw, type: isEnv ? STRING : F64 })}, ptr ${slot}`,
       );
       B.br(lj);
       B.startBlock(la);
@@ -21221,4 +21221,10 @@ class LlEmitter {
     if (MAY_THROW_LIB_FNS.has(e.fn)) this.emitPendingCheck();
     return out;
   }
+}
+
+/** The union type of the field a tag test reads. */
+function taggedFieldType(mod: IrModule, records: ReadonlyMap<string, IrRecordShape>, e: Extract<IrExpr, { kind: "fieldGet" | "recordGet" }>): IrType {
+  const fields = e.kind === "recordGet" ? records.get(e.shapeId)?.fields : mod.classes!.find((c) => c.name === e.className)?.fields;
+  return fields!.find((f) => f.name === e.field)!.type;
 }

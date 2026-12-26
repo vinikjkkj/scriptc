@@ -12,7 +12,7 @@
  * enter set the pending TypeError and the walker chain return early — the
  * jsonStringify emission site runs the pending check (join still walks
  * only f64/string/bool/unit arms — the frontend's fence). */
-import { ul, ANY } from "./union-rep.js";
+import { ul, type UnionOf } from "./union-rep.js";
 import type { IrRecordShape, IrType, IrUnionDef } from "../../ir/nodes.js";
 import { isIntegerKeyName, isRefCounted, typeKey } from "../../ir/nodes.js";
 import { mangleRecordStruct } from "../mangle.js";
@@ -120,18 +120,18 @@ export class LlWalkers {
   }
 
   /** Loads a union box's tag. */
-  private unionTag(B: BlockBuilder, uName: string): string {
+  private unionTag(of: UnionOf, B: BlockBuilder, uName: string): string {
     const p = B.tmp();
     const t = B.tmp();
-    B.line(`${p} = getelementptr inbounds %ScrUnion, ptr ${uName}, i64 0, i32 1`);
+    B.line(`${p} = ${ul.tagPtr(of, `${uName}`)}`);
     B.line(`${t} = load i32, ptr ${p}`);
     return t;
   }
 
-  private unionPeek(B: BlockBuilder, uName: string): string {
+  private unionPeek(of: UnionOf, B: BlockBuilder, uName: string): string {
     const p = B.tmp();
     const t = B.tmp();
-    B.line(`${p} = getelementptr inbounds %ScrUnion, ptr ${uName}, i64 0, i32 3`);
+    B.line(`${p} = ${ul.slotPtr(of, `${uName}`)}`);
     B.line(`${t} = load ptr, ptr ${p}`);
     return t;
   }
@@ -588,7 +588,7 @@ export class LlWalkers {
       B.line(`${isu} = icmp eq i32 ${kd}, 6 ; SCR_DYN_UNDEF (NULL is 0 — null members DO serialize)`);
       skipUndef = isu;
     } else if (this.host.undefinedArmTag(iv) >= 0) {
-      const tag = this.unionTag(B, val);
+      const tag = this.unionTag(iv, B, val);
       const isu = B.tmp();
       B.line(`${isu} = icmp eq i32 ${tag}, ${this.host.undefinedArmTag(iv)}`);
       skipUndef = isu;
@@ -718,7 +718,7 @@ export class LlWalkers {
   private emitUnionWriter(B: BlockBuilder, unionId: string): void {
     const def = this.host.unionsById.get(unionId);
     if (!def) throw new Error(`llvm emitter bug: jsonStringify of unknown union ${unionId}`);
-    const tag = this.unionTag(B, "%v");
+    const tag = this.unionTag(unionId, B, "%v");
     const bad = B.newLabel("jwu.bad");
     const done = B.newLabel("jwu.d");
     const labels = def.arms.map(() => B.newLabel("jwu.a"));
@@ -744,16 +744,16 @@ export class LlWalkers {
       if (arm.kind === "f64") {
         this.host.declare(`declare double @scr_union_get_f64(ptr)`);
         const x = B.tmp();
-        B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr %v`)}`);
+        B.line(`${x} = ${ul.call(unionId, `double`, `get_f64`, `ptr %v`)}`);
         B.line(`call void @${w}(ptr %b, double ${x})`);
       } else if (arm.kind === "bool") {
         this.host.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
         const x = B.tmp();
-        B.line(`${x} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %v`)}`);
+        B.line(`${x} = ${ul.call(unionId, `zeroext i1`, `get_bool`, `ptr %v`)}`);
         B.line(`call void @${w}(ptr %b, i1 ${x})`);
       } else {
         // Payload is BORROWED out of the box for the write.
-        const p = this.unionPeek(B, "%v");
+        const p = this.unionPeek(unionId, B, "%v");
         B.line(`call void @${w}(ptr %b, ptr ${p}) ; ${arm.kind}`);
       }
       B.br(done);
@@ -1003,7 +1003,7 @@ export class LlWalkers {
     this.unionToStrFns.set(unionId, name);
     const host = this.host;
     const B = new BlockBuilder();
-    const tag = this.unionTag(B, "%v");
+    const tag = this.unionTag(unionId, B, "%v");
     const bad = B.newLabel("us.bad");
     const labels = def.arms.map(() => B.newLabel("us.a"));
     B.terminate(
@@ -1022,7 +1022,7 @@ export class LlWalkers {
           break;
         }
         case "string": {
-          const p = this.unionPeek(B, "%v");
+          const p = this.unionPeek(unionId, B, "%v");
           host.declare(`declare ptr @scr_str_retain_v(ptr)`);
           const r = B.tmp();
           B.line(`${r} = call ptr @scr_str_retain_v(ptr ${p})`);
@@ -1034,7 +1034,7 @@ export class LlWalkers {
           host.declare(`declare ptr @scr_f64_to_scrstr(double)`);
           const x = B.tmp();
           const r = B.tmp();
-          B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr %v`)}`);
+          B.line(`${x} = ${ul.call(unionId, `double`, `get_f64`, `ptr %v`)}`);
           B.line(`${r} = call ptr @scr_f64_to_scrstr(double ${x})`);
           B.terminate(`ret ptr ${r}`);
           break;
@@ -1044,7 +1044,7 @@ export class LlWalkers {
           host.declare(`declare ptr @scr_bool_to_scrstr(i1 zeroext)`);
           const x = B.tmp();
           const r = B.tmp();
-          B.line(`${x} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %v`)}`);
+          B.line(`${x} = ${ul.call(unionId, `zeroext i1`, `get_bool`, `ptr %v`)}`);
           B.line(`${r} = call ptr @scr_bool_to_scrstr(i1 zeroext ${x})`);
           B.terminate(`ret ptr ${r}`);
           break;
@@ -1139,7 +1139,7 @@ export class LlWalkers {
     }
     if (unitTags.length > 0) {
       // Nullish arms print empty, exactly JS's join.
-      const tag = this.unionTag(B, u);
+      const tag = this.unionTag(unionId, B, u);
       let acc = "";
       for (const t of unitTags) {
         const cnd = B.tmp();
@@ -1156,7 +1156,7 @@ export class LlWalkers {
       const lwrite = B.newLabel("uj.w");
       B.condBr(acc, lskip, lwrite);
       B.startBlock(lskip);
-      B.line(`${ul.call(ANY, `void`, `release`, `ptr ${u}`)}`);
+      B.line(`${ul.call(unionId, `void`, `release`, `ptr ${u}`)}`);
       B.br(ln);
       B.startBlock(lwrite);
     }
@@ -1164,7 +1164,7 @@ export class LlWalkers {
     B.line(`${s} = call ptr @${toStr}(ptr ${u})`);
     this.putScrStr(B, buf, s);
     B.line(`call void @scr_str_release(ptr ${s})`);
-    B.line(`${ul.call(ANY, `void`, `release`, `ptr ${u}`)}`);
+    B.line(`${ul.call(unionId, `void`, `release`, `ptr ${u}`)}`);
     B.br(ln);
     B.startBlock(ln);
     const i2 = B.tmp();
