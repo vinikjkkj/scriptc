@@ -162,6 +162,7 @@ ScrDynObjExt *scr_dyn_ext_w(ScrDyn *d) {
 void (*scr_dyn_sym_key_release)(ScrSym *k) = NULL;
 ScrStr *(*scr_dyn_sym_key_str)(ScrSym *k) = NULL;
 void (*scr_dyn_sym_copy_enum)(ScrDyn *target, const ScrDyn *src) = NULL;
+ScrDyn *(*scr_dyn_inst_sym_view)(const ScrDyn *d) = NULL;
 bool (*scr_dyn_has_key_full_hook)(const ScrDyn *v, const ScrStr *key) = NULL;
 ScrDyn *(*scr_dyn_define_prop_hook)(ScrDyn *target, ScrStr *key, ScrDyn *desc) = NULL;
 ScrDyn *(*scr_dyn_sym_row_value)(const ScrDyn *self, const ScrDynSymEnt *row) = NULL;

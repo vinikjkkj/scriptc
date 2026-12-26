@@ -2064,6 +2064,7 @@ static size_t insp_sym_count(const ScrDyn *d) { return d == NULL ? 0 : insp_sym_
 #ifdef SCR_SYMTAB
 /* A boxed instance's run-time property table when it hosts symbol-keyed properties (+1), else NULL. */
 static ScrDyn *insp_inst_sym_bag(const ScrDyn *d) {
+  if (scr_dyn_inst_sym_view != NULL) return scr_dyn_inst_sym_view(d);
   const ScrDynClassMember *m = scr_dyn_objinst_member(d, "%props", 6);
   if (m == NULL || m->get == NULL) return NULL;
   ScrDyn *b = m->get(d->v.inst.o);
@@ -4123,6 +4124,22 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
           scr_str_release(mval);
           scr_dyn_release(mv);
         }
+#ifdef SCR_SYMTAB
+        /* the enumerable symbol-keyed properties follow the string keys inside the same braces */
+        ScrDyn *esv = insp_inst_sym_bag(d);
+        const ScrDynSymTab *est = esv != NULL ? scr_dyn_ext(esv)->syms : NULL;
+        for (uint32_t si = 0; est != NULL && si < est->len; si++) {
+          if (!(est->e[si].flags & SCR_SYMP_ENUM) || (est->e[si].flags & SCR_SYMP_ACC)) continue;
+          if (xb.len > 0) ib_char(&xb, 0x1f);
+          ScrStr *kn = scr_sym_to_string(est->e[si].key);
+          ib_sty_cstr(&xb, kn->data, INSP_STY_SYMBOL);
+          scr_str_release(kn);
+          ScrStr *sval = scr_insp_dyn(est->e[si].val, recurse + 1, depth);
+          insp_kv(&xb, sval);
+          scr_str_release(sval);
+        }
+        scr_dyn_release(esv);
+#endif
         ScrStr *extra = xb.len > 0 ? ib_take(&xb) : NULL;
         ScrStr *er = scr_insp_error_x((ScrError *)d->v.inst.o, recurse, depth, extra);
         if (extra != NULL) scr_str_release(extra);

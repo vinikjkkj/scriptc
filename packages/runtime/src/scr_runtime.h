@@ -5653,6 +5653,9 @@ extern void (*scr_dyn_sym_key_release)(ScrSym *k);
  * spread copy the enumerable rows (target and source borrowed). Set by the same first store. */
 extern ScrStr *(*scr_dyn_sym_key_str)(ScrSym *k);
 extern void (*scr_dyn_sym_copy_enum)(ScrDyn *target, const ScrDyn *src);
+/* The symbol-keyed own properties of a boxed class instance, its declared symbol-keyed fields first, as an object's symbol
+ * table (+1); NULL when it has none. NULL hook = no symbol unit linked. */
+extern ScrDyn *(*scr_dyn_inst_sym_view)(const ScrDyn *d);
 /* The string arms of the untyped-key operations live in the gated dispatch unit (scr_dyn_invoke.c), which a PE/COFF link cannot leave
  * unresolved from scr_symbol.o: that unit installs these two when it is linked, and the compiler links it for every sym.anyHas /
  * sym.anyDefine. */
