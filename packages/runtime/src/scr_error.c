@@ -80,8 +80,8 @@ static void (*scr_error_props_drop)(void *obj) = NULL;
 
 void scr_error_install_props_drop(void (*fn)(void *obj)) { scr_error_props_drop = fn; }
 
-static size_t (*scr_error_members_present)(const ScrError *e) = NULL;
-void scr_error_install_members_present(size_t (*fn)(const ScrError *e)) { scr_error_members_present = fn; }
+static size_t (*scr_error_members_present)(const ScrError *e, size_t limit) = NULL;
+void scr_error_install_members_present(size_t (*fn)(const ScrError *e, size_t limit)) { scr_error_members_present = fn; }
 
 /* How many own enumerable keys the expando bag lists: scr_json.c owns the dyn object and installs this beside the drop. */
 static size_t (*scr_error_props_count)(void *obj) = NULL;
@@ -138,10 +138,12 @@ void scr_error_mark_own(ScrError *e, int which) {
   /* bit 2: the store sits in a class whose inferred (JS-assigned) fields are not recorded, so a constructor may assign it before them: it keeps the
    * position the runtime always gave it, first. */
   const bool first = (which & 4) != 0;
+  /* bit 3: the store is a declared field's initializer, and only the fields declared before it exist in JS yet. */
+  const size_t declared = (which & 8) != 0 ? (size_t)(which >> 4) : SIZE_MAX;
   which &= 3;
   if (e->props != NULL && scr_error_props_sync != NULL) scr_error_props_sync(e, which);
   size_t n = e->props != NULL && scr_error_props_count != NULL ? scr_error_props_count(e) : 0;
-  if (scr_error_members_present != NULL && !first) n += scr_error_members_present(e);
+  if (scr_error_members_present != NULL && !first) n += scr_error_members_present(e, declared);
   size_t pos;
   if (which == 0) {
     if (e->own_name) return;
@@ -154,8 +156,12 @@ void scr_error_mark_own(ScrError *e, int which) {
     /* a constructed message is a non-enumerable own property; only an assignment over an ABSENT one creates an enumerable one */
     const bool had = e->own_message;
     e->own_message = true;
-    if (had || e->msg_at != 0) return;
-    pos = n + (e->own_name ? 1 : 0) + (e->code != NULL ? 1 : 0);
+    /* A declared `message` field REDEFINES the constructed one as enumerable, in the place it already has: first. */
+    if (e->msg_at != 0 || (had && declared == SIZE_MAX)) return;
+    pos = had ? 0 : n + (e->own_name ? 1 : 0) + (e->code != NULL ? 1 : 0);
+    for (int w = 0; had && w < 2; w++) { /* what a base class recorded moves one along */
+      if (*scr_error_at_slot(e, w) != 0) scr_error_own_pos_put(e, w, scr_error_own_pos(e, w) + 1);
+    }
   }
   scr_error_own_pos_put(e, which, first ? 0 : pos);
 }

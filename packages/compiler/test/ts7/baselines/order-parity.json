@@ -20674,6 +20674,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27453-json-stringify-of-a-boxed-error-subclass/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27453-json-stringify-of-a-boxed-error-subclass/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2746-hkdf-sha256.ts": {
    "order": [
     "<repo>/tests/corpus/2746-hkdf-sha256.ts"

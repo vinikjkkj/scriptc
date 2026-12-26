@@ -3020,7 +3020,7 @@ export type IrStmt =
   /** Field write `obj.f = v` — statement-only, like `assign`/`arraySet`.
    * Evaluation order: obj, then value. The old value is released; ownership
    * of a refcounted new value MOVES into the object. */
-  | { kind: "fieldSet"; obj: IrExpr; className: string; field: string; value: IrExpr; unset?: true; loc: SrcLoc }
+  | { kind: "fieldSet"; obj: IrExpr; className: string; field: string; value: IrExpr; unset?: true; /** A declared `name` / `message` field of an Error subclass: how many declared fields precede it, where Node lists it. */ declaredAt?: number; loc: SrcLoc }
   /** A creation-order NOTE with no value: a JS class's declared field that Node defines as undefined at
    * construction (no initializer). The record lists the key where Node creates it. */
   | { kind: "ordNote"; obj: IrExpr; className: string; field: string; loc: SrcLoc }
