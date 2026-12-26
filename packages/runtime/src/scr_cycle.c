@@ -2094,6 +2094,29 @@ static size_t scr_cyc_floor = 0;
  */
 #define SCR_CYC_PACE 8
 
+/* ── pacing by yield ──────────────────────────────────────────
+ * A pass over a large live graph that frees next to nothing of what it walked (an open client: every candidate inside it reaches the
+ * whole graph, and something outside holds it) will do the same again. Such a pass doubles the number of candidates the next one waits
+ * for, on both triggers, up to SCR_CYC_BACKOFF_MAX; a pass that pays, or a cheap one, restores the normal pace. The backoff never
+ * applies once the heap has grown since the last pass (cycle nodes by an eighth, or SCR_CYC_BYTES_SLACK of new Buffer and large
+ * string storage, which a small dead ring can own), so dead rings cannot raise the peak by more than that; closing a socket, where a
+ * whole client usually becomes garbage, restores the normal pace too. */
+#define SCR_CYC_BACKOFF_MAX 16u
+#define SCR_CYC_YIELD_DIV 64u            /* a pass that freed fewer than visits / this did not pay */
+#define SCR_CYC_COSTLY 4096u             /* a walk smaller than this is never backed off */
+#define SCR_CYC_BYTES_SLACK (4u << 20)
+size_t scr_cyc_ext_alloc = 0;            /* bytes of Buffer and large string storage ever allocated (scr_bytes.c, scr_string.c) */
+static size_t scr_cyc_backoff = 1, scr_cyc_live_at_pass = 0, scr_cyc_ext_at_pass = 0, scr_cyc_visits = 0;
+
+void scr_cyc_pace_reset(void) { scr_cyc_backoff = 1; }
+
+/* How many buffered candidates a pass waits for, given the number today's pacing asks for. */
+static size_t scr_cyc_backed(size_t want) {
+  if (scr_cyc_backoff == 1) return want;
+  if (scr_cyc_live > scr_cyc_live_at_pass + scr_cyc_live_at_pass / 8u || scr_cyc_ext_alloc - scr_cyc_ext_at_pass > SCR_CYC_BYTES_SLACK) return want;
+  return want * scr_cyc_backoff;
+}
+
 /* ── the event loop's between-turns pass ──────────────────────
  * The loop calls this every time the ready queue drains (scr_loop_run's
  * quiescence point), and it used to be an UNCONDITIONAL full pass. On an
@@ -2167,7 +2190,7 @@ void scr_collect_cycles_idle(void) {
   size_t pace = scr_cyc_idle_pace();
   if (pace != 0) {
     size_t want = scr_cyc_live / pace;
-    if (scr_nroots < (want > 1 ? want : 1)) return;
+    if (scr_nroots < scr_cyc_backed(want > 1 ? want : 1)) return;
   }
   scr_collect_cycles();
 }
@@ -2208,7 +2231,16 @@ static __attribute__((noinline, cold, minsize)) void scr_cyc_release_slow(void *
   }
   /* Never reached while a pass runs: the floor is SIZE_MAX then, and no count reaches it. */
   size_t paced = scr_cyc_live / SCR_CYC_PACE;
-  if (scr_nroots >= (paced > base ? paced : base)) scr_collect_cycles();
+  size_t want = paced > base ? paced : base;
+  if (scr_nroots < want) return;
+  size_t backed = scr_cyc_backed(want);
+  if (scr_nroots >= backed) {
+    scr_collect_cycles();
+  } else {
+    /* Held back by yield: the floor holds the release path's compare quiet, and growth is looked at again `base` candidates on. A pass
+     * puts the floor back. */
+    scr_cyc_floor = backed - scr_nroots > base ? scr_nroots + base : backed;
+  }
 }
 
 void scr_cyc_on_release(void *obj) {
@@ -2304,10 +2336,13 @@ static void scr_mark_gray(void *obj) {
   if (h->color == SCR_CYC_GRAY) return;
   h->color = SCR_CYC_GRAY;
   scr_wl_push(obj);
+  size_t walked = 0;
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
+    walked++;
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_cyc_mg_visit_fn, NULL);
   }
+  scr_cyc_visits += walked;
 }
 
 /* NOT always_inline: inlined into the scan phase it grew scr_collect_cycles by about 150 bytes and measured slower on redis (v4); out of line it is one call per black subtree. */
@@ -2420,6 +2455,9 @@ void scr_collect_cycles(void) {
   for (size_t i = 0; i < n; i++) scr_collect_white(scr_roots[i]);
   SCR_CS_PHASE_END(white);
   SCR_CS_ADD(freed, scr_nwhite);
+  bool paid = scr_cyc_visits < SCR_CYC_COSTLY || scr_nwhite >= scr_cyc_visits / SCR_CYC_YIELD_DIV;
+  scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
+  scr_cyc_visits = 0;
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but
    * never touch traced (white, already-accounted) edges. */
@@ -2438,6 +2476,8 @@ void scr_collect_cycles(void) {
    * Nothing at all unless SCR_PAGECEN_EVERY says otherwise. */
   SCR_CYC_PR_SWEEP();
   SCR_PC_PASS();
+  scr_cyc_live_at_pass = scr_cyc_live;
+  scr_cyc_ext_at_pass = scr_cyc_ext_alloc;
   scr_cyc_floor = scr_cyc_thr_base; /* 0 when the env was never read: the next release takes the slow path, which reads it */
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
