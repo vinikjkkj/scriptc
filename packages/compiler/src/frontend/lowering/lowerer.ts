@@ -2899,6 +2899,53 @@ export class Lowerer {
   /** Non-null redirects pushDiag into a capture buffer (the deferred
    * collection wrapper). */
   diagSink: ScrDiagnostic[] | null = null;
+  /** What each body lost to a refused statement, keyed by its `locals` array (the identity its IrFunction keeps). A body
+   * lowered under a speculative probe can outlive the probe's captured diagnostics: fenceDroppedStatements refuses the
+   * build if one of these is in the module. */
+  private readonly droppedStatements = new WeakMap<IrLocal[], { loc: SrcLoc; diags: ScrDiagnostic[] }[]>();
+
+  noteDroppedStatement(loc: SrcLoc, diags: ScrDiagnostic[]): void {
+    const locals = this.ctx.locals;
+    let lost = this.droppedStatements.get(locals);
+    if (lost === undefined) this.droppedStatements.set(locals, (lost = []));
+    lost.push({ loc, diags });
+  }
+
+  /** A function of the module that is missing a statement must not compile: report what it lost. A function nothing
+   * names is a discarded speculative lowering and is left alone. */
+  private fenceDroppedStatements(functions: readonly IrFunction[]): void {
+    const lossy = functions.filter((f) => this.droppedStatements.has(f.locals));
+    if (lossy.length === 0) return;
+    const classes = [...this.classes.values()].map((i) => i.def);
+    const pending = new Map(lossy.map((f) => [f.name, f]));
+    for (const def of classes) for (const m of def.methods ?? []) pending.delete(`%${def.name}.${m}`);
+    const live = new Set(lossy.filter((f) => !pending.has(f.name)));
+    const visit = (v: unknown, self: string): void => {
+      if (typeof v === "string") {
+        const hit = v === self ? undefined : pending.get(v);
+        if (hit !== undefined) {
+          pending.delete(v);
+          live.add(hit);
+          visit(hit.body, hit.name);
+        }
+        return;
+      }
+      if (v === null || typeof v !== "object") return;
+      if (Array.isArray(v)) for (const item of v) visit(item, self);
+      else for (const key of Object.keys(v)) if (key !== "loc") visit((v as Record<string, unknown>)[key], self);
+    };
+    visit(classes, "");
+    visit(this.globalsList, "");
+    for (const f of functions) if (!pending.has(f.name)) visit(f.body, f.name);
+    for (const f of live) {
+      for (const { loc, diags } of this.droppedStatements.get(f.locals)!) {
+        for (const d of diags) this.pushDiag(d);
+        if (this.diags.length === 0) {
+          this.pushDiag(unsupportedDiag("SC1090", loc, "a statement refused inside a speculative lowering of this function"));
+        }
+      }
+    }
+  }
   /** ADVICE (the SC6xxx band) — the program compiled, and this says
    * something true about what it compiled to. A SEPARATE list, not a
    * severity filter over `diags`: every gate in this file that decides
@@ -4605,6 +4652,7 @@ export class Lowerer {
     this.viewRewrite(functions);
     this.frozenArrayRewrite(functions);
     this.fenceDynArrFromOnStrandedBox(functions);
+    this.fenceDroppedStatements(functions);
 
     if (this.remainder) {
       // Deferred collection diagnostics nothing flushed — declarations no
