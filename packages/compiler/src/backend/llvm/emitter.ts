@@ -11271,7 +11271,18 @@ class LlEmitter {
           return this.own({ name: r, type: e.type });
         }
         const { ptr, type } = this.classFieldPtr(obj.name, e.className, e.field);
-        const v = this.loadField(ptr, type);
+        let v = this.loadField(ptr, type);
+        // A runtime error's property bag is NULL until something is stored (emit-exprs.ts's twin).
+        if (e.field === CLASS_PROPS_FIELD && RUNTIME_ERROR_CLASSES.has(e.className)) {
+          const none = B.tmp();
+          const isNull = B.tmp();
+          const bag = B.tmp();
+          this.declare(`declare ptr @scr_dyn_undefined()`);
+          B.line(`${none} = call ptr @scr_dyn_undefined()`);
+          B.line(`${isNull} = icmp eq ptr ${v}, null`);
+          B.line(`${bag} = select i1 ${isNull}, ptr ${none}, ptr ${v}`);
+          v = bag;
+        }
         // A NUMBER-SLOT field (ir/num-slot.ts): the value is the raw half when the dyn slot holds the marker.
         const slotHalf = e.type.kind === "dyn" ? numSlotHalf(this.mod.classes, e.className, e.field) : undefined;
         if (slotHalf !== undefined) {
