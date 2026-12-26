@@ -365,6 +365,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "dyn.errInstanceof": "scr_dyn_err_instanceof",
   "tls.dynInstanceOf": "scr_tls_dyn_instanceof",
   "url.dynInstanceOf": "scr_url_dyn_instanceof",
+  "url.dynIsSearchParams": "scr_url_dyn_is_search_params",
   "stream.dynInstanceOf": "scr_stream_dyn_instanceof",
   // The JS operator conversions over dyn operands. They throw on the
   // reference kinds (MAY_THROW_LIB_FNS), so the generic path emits the
