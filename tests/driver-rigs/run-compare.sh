@@ -71,6 +71,9 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
       done
     done
     python3 -I "$here/zapo-proxy/cutdiff.py" "$bin" "$out"
+    for f in "$out"/bin-*.err; do
+      echo "DYNCOUNT-FILE $(basename "$f") lines=$(grep -c '^DYNCOUNT' "$f")"; grep '^DYNCOUNT' "$f" | awk 'NR%8==1 || NR<4' | head -20; grep '^DYNCOUNT' "$f" | tail -3
+    done
     rm -f "$out"/*.hs.[0-9]*
     exit $rc
   fi
