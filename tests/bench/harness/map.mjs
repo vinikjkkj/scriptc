@@ -1,0 +1,52 @@
+// map.mjs <program> <plain-bin> <owners-bin> <out-dir> (LAB): the peak map of one bench program. Three runs: ramap.py (RSS by bucket at the VmHWM
+// instant) and heapsite on the shipped binary (arena chunks as they are), heapsite on the owners build (no typed pools, frame pointers) with the cycle
+// arena off, so that every object is one malloc with its own stack.
+import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { basename } from 'node:path'
+const [program, plain, owners, out] = process.argv.slice(2)
+const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
+mkdirSync(out, { recursive: true })
+const so = `${W}/heapsite.so`
+const cc = spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', so, `${ROOT}/harness/heapsite.c`, '-lpthread'], { stdio: 'inherit' })
+if (cc.status !== 0) process.exit(2)
+const store = program.replace('messaging-', '')
+let seq = 0
+async function run(prefix) { // prefix = the command that ends with the binary; returns after one full scenario
+  if (program === 'rest') {
+    const req = createRequire(process.env.ZB_APP + '/package.json')
+    const mysql = req('mysql2/promise')
+    const db = `zapo_map${seq++}`
+    const c = await mysql.createConnection({ host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' })
+    await c.query(`DROP DATABASE IF EXISTS ${db}`); await c.query(`CREATE DATABASE ${db}`); await c.end()
+    const env = { ...process.env, RR_OUT: `${out}/${db}`, RR_APPDIR: `${W}/rest`, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, SMAPS_STDOUT: 'inherit' }
+    const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, ...prefix], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 1800e3 })
+    console.log(`scenario exit=${r.status} ${r.stdout.toString().trim().split('\n').pop()}`)
+  } else {
+    const r0 = spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' })
+    if (r0.status !== 0) process.exit(3)
+    const r = spawnSync(prefix[0], prefix.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1' }, maxBuffer: 1 << 28, timeout: 1800e3 })
+    console.log(`scenario exit=${r.status}`)
+  }
+}
+const sj = `${out}/ramap.json`
+await run(['python3', `${ROOT}/harness/ramap.py`, sj, '--', plain])
+try {
+  const m = JSON.parse(readFileSync(sj, 'utf8'))
+  console.log(`\n=== MAP ${program}: smaps at the VmHWM instant: snapshot ${m.snap_vmrss_kb} kB, final VmHWM ${m.final_hwm_seen_kb} kB, sum of classes ${m.sum_rss_kb} kB (control: equals the snapshot)`)
+  console.log('| class | Rss | Private_Dirty | Private_Clean | Shared_Clean |')
+  for (const [k, v] of Object.entries(m.classes).sort((a, b) => b[1].Rss - a[1].Rss)) console.log(`| ${k} | ${v.Rss} | ${v.Private_Dirty} | ${v.Private_Clean} | ${v.Shared_Clean} |`)
+  console.log('libs: ' + Object.entries(m.libs).map(([k, v]) => `${k}=${v.Rss}`).join(' '))
+  console.log('| top mapping | class | Size | Rss |')
+  for (const x of m.mappings.slice(0, 20)) console.log(`| ${basename(x.name)} ${x.perms} | ${x.class} | ${x.Size} | ${x.Rss} |`)
+  if (m.text_origin) for (const [k, v] of Object.entries(m.text_origin).slice(0, 10)) console.log(`text origin ${k}: resident ${v.bytes_in_resident_pages} B of ${v.bytes_total} B`)
+  if (m.text_top30) console.log('resident functions by size: ' + m.text_top30.map((f) => `${f.name}(${f.size})`).join(' '))
+} catch (e) { console.log('ramap failed: ' + e) }
+for (const [label, bin, extra] of [['arena-on (shipped binary)', plain, []], ['arena-off (owners build)', owners, ['SCR_CYCLE_ARENA=0']]]) {
+  const dump = `${out}/hs-${extra.length}.txt`
+  await run(['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(bin)}`, `HS_OUT=${dump}`, ...extra, bin])
+  console.log(`\n=== HEAP OWNERS ${program}, ${label}`)
+  const r = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, bin, dump], { maxBuffer: 1 << 28 })
+  console.log(r.stdout.toString() + r.stderr.toString().slice(-3000))
+}

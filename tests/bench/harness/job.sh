@@ -31,6 +31,27 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
 }
 labecho() { for _f in "$ART"/*.txt; do [ -f "$_f" ] || continue; echo "=== LABECHO $(basename "$_f") ($(wc -c < "$_f") bytes, first 30000 shown)"; head -c 30000 "$_f"; echo; echo "=== END LABECHO"; done; }
 arms=()
+# MAP=1 (lab): the peak map instead of the timed runs: the shipped binary plus an owners build (no typed pools, frame pointers; clang only, same -o path so the
+# lowering is reused), then map.mjs
+if [ -n "${MAP:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  hsflags="${SCRIPTC_PROF_CFLAGS:-} -fno-omit-frame-pointer -DSCR_POOL_BUDGET=0"
+  if [ "$program" = rest ]; then
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="$hsflags" OUTTAG="" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -hs || exit 1
+    plain=$o/zapo-rest-mysql-$BACKEND.bin; owners=$o/zapo-rest-mysql-$BACKEND-hs.bin
+  else
+    store=${program#messaging-}
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="$hsflags" OUTSUFFIX="" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -hs || exit 1
+    plain=$o/messaging-$store-$BACKEND.bin; owners=$o/messaging-$store-$BACKEND-hs.bin
+  fi
+  chmod +x "$plain" "$owners"
+  $BENCH_NODE "$BENCH_DIR/harness/map.mjs" "$program" "$plain" "$owners" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  cp "$BENCH_WORK"/result/hs-*.txt "$BENCH_WORK/result/ramap.json" "$ART/" 2>/dev/null
+  exit 0
+fi
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side
