@@ -27889,11 +27889,40 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
    * (unionWrap) inside a lifted helper. Unit arms are declined: Node's
    * TypeError names the index, which a constant helper message cannot carry.
    * Every array arm must share one non-union element type. */
+  /** `b[0]` over a `Buffer | undefined` slot (ws's this._mask, unset until a
+   * masked frame arrives): the unit arms throw Node's TypeError and the bytes
+   * arm reads in place. A literal index, which the message names, over a
+   * receiver that can be read twice. */
+  function lowerNullishBytesElementRead(L: Lowerer, expr: ts.Node, value: IrExpr, key: IrExpr, arms: readonly IrType[]): IrExpr | null {
+    if (value.type.kind !== "union" || key.kind !== "numLit" || !ts.isElementAccessExpression(expr)) return null;
+    const tag = arms.findIndex((a) => a.kind === "bytes" && a.elem !== "buf");
+    const arm = arms[tag];
+    if (arm === undefined || arm.kind !== "bytes" || !arms.every((a, i) => i === tag || isUnitType(a))) return null;
+    if (!pureReemittable(value)) return null;
+    const loc = locOf(expr);
+    const unionId = value.type.unionId;
+    const type = bytesValueType(arm.elem);
+    let out: IrExpr = { kind: "bytesIntrinsic", method: "get", receiver: { kind: "unionNarrow", unionId, tag, value, type: arm, loc }, args: [key], type, loc };
+    for (const u of unitArmsOf(L, unionId)) {
+      out = {
+        kind: "ternary",
+        cond: { kind: "unionIsTag", unionId, tag: u.tag, negated: false, value, type: BOOL, loc },
+        then: nodeThrowExpr(1, "", `Cannot read properties of ${u.unit} (reading '${String(key.value)}')`, type, loc),
+        else_: out,
+        type,
+        loc,
+      };
+    }
+    return out;
+  }
+
   function lowerUnionElementRead(L: Lowerer, expr: ts.Node, value: IrExpr, key: IrExpr): IrExpr | null {
     if (value.type.kind !== "union" || key.type.kind !== "f64") return null;
     const fromId = value.type.unionId;
     const def = L.unions.get(fromId);
     if (!def) return null;
+    const bytesRead = lowerNullishBytesElementRead(L, expr, value, key, def.arms);
+    if (bytesRead !== null) return bytesRead;
     let elemFound: IrType | null = null;
     let undefArms = 0;
     for (const arm of def.arms) {
