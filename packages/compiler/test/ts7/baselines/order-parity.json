@@ -20454,6 +20454,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27280-keyed-read-after-the-members-move.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27280-keyed-read-after-the-members-move.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2728-instantiated-empty-mapped-type.ts": {
    "order": [
     "<repo>/tests/corpus/2728-instantiated-empty-mapped-type.ts"
