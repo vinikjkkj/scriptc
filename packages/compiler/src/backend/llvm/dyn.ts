@@ -4413,9 +4413,10 @@ export class LlDyn {
     host.declare(`declare void @scr_promise_fulfill_ref(ptr, ptr, ptr, ptr, ptr)`);
     host.declare(`declare ptr @scr_dyn_retain_v(ptr)`);
     host.declare(`declare void @scr_dyn_release_v(ptr)`);
+    host.declare(`declare void @scr_dyn_trace_v(ptr, ptr, ptr)`);
     const fulfill = (dv: string): void => {
       B.line(
-        `call void @scr_promise_fulfill_ref(ptr %dst, ptr ${dv}, ptr @scr_dyn_retain_v, ptr @scr_dyn_release_v, ptr null)`,
+        `call void @scr_promise_fulfill_ref(ptr %dst, ptr ${dv}, ptr @scr_dyn_retain_v, ptr @scr_dyn_release_v, ptr @scr_dyn_trace_v)`,
       );
     };
     switch (inner.kind) {

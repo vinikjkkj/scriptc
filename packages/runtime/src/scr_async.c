@@ -258,6 +258,8 @@ static ScrPromVt scr_prom_vt_zero;
 #define SCR_PROM_SCALAR_KIND(p, want) ((void)0)
 #endif
 static uint32_t scr_prom_vt_intern(void *(*retain)(void *), void (*release)(void *), ScrTraceFn trace) {
+/* A dynamic payload (fulfillment or rejection reason) is always a collector edge, whatever the caller said. */
+  if (release == &scr_dyn_release_v) trace = &scr_dyn_trace_v;
   if (retain == NULL && release == NULL && trace == NULL) return 0;
   size_t h = (((uintptr_t)release >> 4) ^ ((uintptr_t)retain >> 3)) & 31u;
   if (scr_prom_vt_cache[h].r == retain && scr_prom_vt_cache[h].l == release && scr_prom_vt_cache[h].t == trace &&
@@ -3108,9 +3110,9 @@ static ScrClosure *scr_timer_dyn_closure(ScrDyn *const *args, size_t argc, size_
   ScrDyn *rest = scr_dyn_new_arr();
   for (size_t i = first; i < argc; i++) scr_dyn_arr_push(rest, scr_dyn_retain(args[i]));
   ScrClosure *c = scr_closure_new((void *)scr_imm_dyn_fire, 2);
-  c->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  c->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(c->caps[0], scr_dyn_retain(args[0]));
-  c->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  c->caps[1] = scr_box_new_dyn();
   scr_box_set_ref(c->caps[1], rest); /* moves */
   return c;
 }
@@ -3410,7 +3412,7 @@ void scr_queue_microtask_dyn(const ScrDyn *cb) {
     return;
   }
   ScrClosure *c = scr_closure_new((void *)scr_micro_dyn_fire, 1);
-  c->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  c->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(c->caps[0], scr_dyn_retain((ScrDyn *)cb));
   scr_queue_microtask(c);
 }

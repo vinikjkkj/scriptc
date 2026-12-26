@@ -654,7 +654,7 @@ static void zs_dyn_cb_fn(ScrClosure *c) {
 static ScrClosure *zs_dyn_cb(const ScrDyn *fn) {
   if (fn == NULL || fn->kind != SCR_DYN_FUNC) return NULL;
   ScrClosure *c = scr_closure_new((void *)&zs_dyn_cb_fn, 1);
-  c->caps[0] = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+  c->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(c->caps[0], scr_dyn_retain((ScrDyn *)fn));
   return c;
 }

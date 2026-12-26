@@ -362,7 +362,7 @@ static bool scr_rjh_dispatch(ScrPromise *p) {
 static void scr_imm_promise_thunk(ScrClosure *self) {
   ScrPromise *p = (ScrPromise *)scr_box_get_ref(self->caps[0]);
   scr_promise_fulfill_ref(p, scr_dyn_retain(scr_dyn_undefined()), scr_dyn_retain_v,
-                          scr_dyn_release_v, NULL);
+                          scr_dyn_release_v, &scr_dyn_trace_v);
   scr_promise_release(p);
 }
 
@@ -470,7 +470,7 @@ static bool scr_dyn_then_run(ScrDynThenPack *a, int mode) {
           scr_rethrow(c);
           scr_promise_reject_pending(a->dst);
         } else {
-          scr_promise_fulfill_ref(a->dst, scr_dyn_retain(v), scr_dyn_retain_v, scr_dyn_release_v, NULL);
+          scr_promise_fulfill_ref(a->dst, scr_dyn_retain(v), scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
         }
       } else {
         /* Adopt dyn-promise results (JS's resolve walk): the source's value and rejection are dead from here on. */
@@ -482,7 +482,7 @@ static bool scr_dyn_then_run(ScrDynThenPack *a, int mode) {
       scr_rethrow(c);
       scr_promise_reject_pending(a->dst);
     } else {
-      scr_promise_fulfill_ref(a->dst, scr_dyn_retain(v), scr_dyn_retain_v, scr_dyn_release_v, NULL);
+      scr_promise_fulfill_ref(a->dst, scr_dyn_retain(v), scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
     }
     scr_caught_release(c);
     scr_dyn_release(v);
@@ -519,7 +519,7 @@ adopt_loop:
     return true;
   }
   if (r != NULL) {
-    scr_promise_fulfill_ref(a->dst, r, scr_dyn_retain_v, scr_dyn_release_v, NULL);
+    scr_promise_fulfill_ref(a->dst, r, scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
   }
   return false;
 }
@@ -789,9 +789,9 @@ void scr_process_next_tick_dyn(ScrDyn *cb, ScrDyn *pk) {
     return;
   }
   ScrClosure *clo = scr_closure_new((void *)scr_next_tick_dyn_run, 2);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain(cb));
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[1], scr_dyn_retain(pk));
   scr_next_tick(clo);
 }
@@ -1151,7 +1151,7 @@ static void scr_dyn_resolve_into(ScrPromise *p, ScrDyn *v) {
       return;
     }
   }
-  scr_promise_fulfill_ref_raw(p, v, scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  scr_promise_fulfill_ref_raw(p, v, scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
 }
 
 /* The two pieces the Promise statics unit (scr_promise_static.c) needs from the thenable machinery. resolve_into: the promise resolve

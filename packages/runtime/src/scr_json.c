@@ -1564,9 +1564,9 @@ ScrDyn *scr_dyn_obj_member_get(const ScrDyn *d, const char *key, size_t key_len)
  * through [[Get]] hands back. +1. */
 ScrDyn *scr_dyn_bound_method_to(const ScrDyn *m, const ScrDyn *d) {
   ScrClosure *clo = scr_closure_new((void *)scr_bound_method_thunk, 2);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain(m));
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[1], scr_dyn_retain((ScrDyn *)d));
   /* The signature is deliberately NOT the wrapped function's: a static
    * signature string is a promise about the C CALLING CONVENTION of
@@ -3372,9 +3372,9 @@ static ScrDyn *scr_isl_bound_thunk(ScrClosure *clo, ScrDyn *const *args, size_t 
 
 ScrDyn *scr_dyn_isl_bound_method(const ScrDyn *recv, const char *key, size_t len) {
   ScrClosure *clo = scr_closure_new((void *)scr_isl_bound_thunk, 2);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain((ScrDyn *)recv));
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   ScrStr *ns = scr_str_new(key, len);
   scr_box_set_ref(clo->caps[1], scr_dyn_new_str(ns));
   scr_str_release(ns);
@@ -3575,7 +3575,7 @@ bool scr_dyn_isl_is_function(const ScrDyn *d) { return d->kind == SCR_DYN_JSVAL 
 
 ScrDyn *scr_dyn_isl_fn_box(const ScrDyn *f) {
   ScrClosure *clo = scr_closure_new((void *)scr_isl_call_thunk, 1);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain((ScrDyn *)f));
   return scr_dyn_new_func(clo, scr_isl_call_thunk, 0, "()", "anonymous");
 }
@@ -6291,7 +6291,7 @@ static ScrDyn *scr_shadow_method_thunk(ScrClosure *clo, ScrDyn *const *args, siz
 
 ScrDyn *scr_dyn_shadow_method(const char *name) {
   ScrClosure *clo = scr_closure_new((void *)scr_shadow_method_thunk, 1);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   ScrStr *ns = scr_str_new(name, strlen(name));
   scr_box_set_ref(clo->caps[0], scr_dyn_new_str(ns));
   scr_str_release(ns);
@@ -9288,7 +9288,7 @@ ScrClosure *scr_dyn_tostr_closure(const ScrDyn *d) {
     if (scr_dyn_objinst_member(d, "valueOf", 7) != NULL) return NULL;
     if (scr_dyn_objinst_member(d, "toString", 8) == NULL && !scr_dyn_objinst_error_rooted(d)) return NULL;
     ScrClosure *iclo = scr_closure_new((void *)scr_rec_tostr_dyn_fn, 1);
-    iclo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+    iclo->caps[0] = scr_box_new_dyn();
     scr_box_set_ref(iclo->caps[0], scr_dyn_retain((ScrDyn *)d));
     return iclo;
   }
@@ -9308,7 +9308,7 @@ ScrClosure *scr_dyn_tostr_closure(const ScrDyn *d) {
    * exactly the ring trial deletion calls externally referenced, which is
    * how the dyn func adapter leaked before it took the same three-argument
    * box. */
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain((ScrDyn *)d));
   return clo;
 }
@@ -13855,7 +13855,7 @@ ScrDyn *scr_dyn_fn_props(ScrDyn *d) {
      * closure this table belongs to (`Foo.create = () => new Foo()`), which
      * is a ring, and scr_closure_trace visits this box for exactly that
      * reason. Safe because ScrDyn carries a header of its own. */
-    ScrBox *box = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+    ScrBox *box = scr_box_new_dyn();
     ScrDyn *table = scr_dyn_new_obj();
     scr_box_set_ref(box, table); /* the box owns the fresh table */
     scr_closure_set_props(scr_dyn_fn_clo(d), box);
