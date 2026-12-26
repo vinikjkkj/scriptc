@@ -4534,6 +4534,19 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
         scr_dyn_release(obj);
         return with;
       }
+      if (d->v.handle.tag == SCR_DYNH_BLOCKLIST) {
+        /* Node's inspect of a BlockList is `BlockList { rules: [...] }`; the class is named through the handle's ops,
+         * so this unit names no net entry point. */
+        const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
+        ScrDyn *members = scr_dyn_new_obj();
+        ScrDyn *rules = ops->get(d->v.handle.ptr, "rules", 5);
+        scr_dyn_obj_set(members, "rules", 5, rules);
+        ScrStr *base = scr_str_new("BlockList", 9);
+        ScrStr *with = insp_with_base(base, members, recurse, depth, -1.0);
+        scr_str_release(base);
+        scr_dyn_release(members);
+        return with;
+      }
       if (d->v.handle.tag == SCR_DYNH_STATS) {
         /* A Stats prints `Stats { ...its enumerable own members... }` (Node's
          * class-name prefix): the members object is exactly those members. */

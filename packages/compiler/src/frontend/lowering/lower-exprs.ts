@@ -43,7 +43,7 @@ import { FN_CTOR_EXPORT_GLOBALS, declModuleWithoutTwin, declTwinBindingWithoutSt
 import { enumConstantBindingOf, fenceEnumObjectValue, lowerEnumAccess } from "./lower-enums.js";
 import { ambientErasedIdent, ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedClassSymbolOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, lowerNsIdentifierValue, nsMemberIdentOf, nsUndefRead, nsWritableTarget } from "./lower-namespaces.js";
 import { expandoMemberRead, expandoWritableTarget, exportEqualsNamedMemberRead } from "./lower-expando.js";
-import { LITERAL_IGNORED_KEYS, lowerSocketInstanceOf, lowerTlsRootCertificates } from "./lower-server.js";
+import { LITERAL_IGNORED_KEYS, isNetBlockListCtor, lowerSocketInstanceOf, lowerTlsRootCertificates } from "./lower-server.js";
 import { fenceNamespaceConditionalValue, lowerNamespaceConditionalDecl } from "./lower-nsvalue.js";
 import { detachedMethodVariant, findGenericMethodOn, lowerStaticFieldRead, superGuardedThis } from "./lower-classes.js";
 import { dynCallWithThis, jsLetReadStaysDyn, type GenericFnInfo, type GenericInstance, type ParamShape, detachedThisClassOf, detachedDeclinable, inStrictCode, implicitDefaultInstance, implicitDetachedInstance, bindingNeverReassigned, classHasOwnValueOf, dynSpreadSource, classInstanceToString, implicitMonoFile, lowerIntlDefaultLocaleProperty, lowerTaggedTemplate, nullishGenericBindingUnitOf, objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericReceiver, lowerDynReceiverMethodCall } from "./lower-calls.js";
@@ -24565,6 +24565,12 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
             };
           }
         }
+      }
+      // `x instanceof net.BlockList`: the handle's tag says it (a program cannot make one any other way).
+      if (isNetBlockListCtor(L, expr.right)) {
+        const value = L.lowerExprExpecting(expr.left, DYN);
+        const boxed: IrExpr = value.type.kind === "dyn" ? value : { kind: "dynFrom", value, type: DYN, loc };
+        return { kind: "libCall", fn: "net.isBlockList", args: [boxed], type: BOOL, loc };
       }
       // `x instanceof Blob` / `File`: the runtime's classes, read through their prototype chain.
       if (ts.isIdentifier(expr.right) && (expr.right.text === "Blob" || expr.right.text === "File") && L.isStdlibGlobal(expr.right, expr.right.text)) {

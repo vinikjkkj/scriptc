@@ -602,6 +602,12 @@ typedef struct ScrNetDialTimer {
   struct ScrNetSocket *sock;
 } ScrNetDialTimer;
 
+/* net.BlockList lives at the end of this file; the dial and the accept ask it. */
+static bool scr_net_blocklist_blocks(const ScrBlockList *l, const char *ip);
+static ScrError *scr_net_blocked_error(const char *ip);
+static bool scr_net_blocklist_option(const ScrDyn *opts, ScrBlockList **out);
+void scr_net_blocklist_release(ScrBlockList *l);
+
 struct ScrNetServer {
   int kind; /* FIRST: poller udata routes on it */
   size_t rc;
@@ -660,6 +666,7 @@ struct ScrNetServer {
   bool unref_flag; /* server.unref(): not loop-liveness */
   bool srv_queued; /* close() with nothing to drain: its 'close' is on the idle FIFO */
   struct ScrNetServer *next;
+  ScrBlockList *blocklist; /* new net.Server({ blockList }): a peer it holds is closed before 'connection' */
 };
 
 /* autoSelectFamily's failed attempts (defined with the dial chain below) */
@@ -892,6 +899,7 @@ struct ScrNetSocket {
   struct ScrNetSocket *next;
   /* last, so that no field the I/O path reads moves */
   ScrDyn *sym_bag; /* symbol-keyed properties a program stores on the socket; NULL until the first write */
+  ScrBlockList *blocklist; /* net.connect({ blockList }): an address it holds is not dialled */
 };
 
 enum { SCR_NET_NS_IDLE = 0, SCR_NET_NS_LIVE = 1, SCR_NET_NS_CLOSED = 2 };
@@ -960,6 +968,7 @@ void scr_net_server_release(ScrNetServer *s) {
     scr_str_release(s->bound_host);
     scr_str_release(s->pending_err);
     if (s->fd >= 0) scr_net_close_fd_raw(s->fd);
+    scr_net_blocklist_release(s->blocklist);
     scr_netsrv_free_note();
     free(s);
   }
@@ -1062,6 +1071,7 @@ void scr_net_sock_release(ScrNetSocket *s) {
   }
   scr_cyc_on_dead(s);
   scr_net_sock_teardown(s, false);
+  scr_net_blocklist_release(s->blocklist);
   scr_cyc_free(s);
 }
 
@@ -2286,6 +2296,20 @@ static void scr_net_server_accept(ScrNetServer *srv) {
       if (errno == EINTR) continue;
       return; /* EAGAIN or a transient failure: the next wake retries */
     }
+    if (srv->blocklist != NULL) {
+      /* Node closes a blocked peer here, before there is a socket: no event */
+      struct sockaddr_storage peer;
+      socklen_t plen = sizeof peer;
+      char ip[64] = "";
+      if (getpeername(fd, (struct sockaddr *)&peer, &plen) == 0) {
+        if (peer.ss_family == AF_INET) inet_ntop(AF_INET, &((struct sockaddr_in *)&peer)->sin_addr, ip, sizeof ip);
+        else if (peer.ss_family == AF_INET6) inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&peer)->sin6_addr, ip, sizeof ip);
+      }
+      if (ip[0] != '\0' && scr_net_blocklist_blocks(srv->blocklist, ip)) {
+        close(fd);
+        continue;
+      }
+    }
     scr_net_nonblock(fd);
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
@@ -2554,6 +2578,17 @@ static void scr_net_sock_dial_peer(ScrNetSocket *s) {
     a6.sin6_port = htons((uint16_t)s->peer_port);
     sa = (struct sockaddr *)&a6;
     salen = sizeof a6;
+  }
+  if (sa != NULL && scr_net_blocklist_blocks(s->blocklist, h)) {
+    ScrError *e = scr_net_blocked_error(h);
+    if (s->pending_err == NULL) s->pending_err = scr_str_retain(e->message);
+    if (s->pending_obj == NULL) s->pending_obj = e;
+    else scr_error_release(e);
+    s->had_error = true;
+    s->emit_close = true;
+    scr_net_sock_mark_closing(s);
+    s->connecting = false;
+    return;
   }
   if (!sa) {
     /* Non-numeric host: no resolver in this slice. Node's shape for a
@@ -3878,10 +3913,9 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts, const ScrDyn *a1, const Sc
       return NULL;
     }
   }
-  /* `new Socket(bag)` also reads these, and connecting without them would not be what the program asked for: a
-   * blockList that is not consulted reaches the address it forbids. */
+  /* `new Socket(bag)` also reads these, and connecting without them would not be what the program asked for. */
   if (opts != NULL && opts->kind == SCR_DYN_OBJ) {
-    static const char *const unmodelled[] = { "blockList", "fd", "handle", "typeOfService" };
+    static const char *const unmodelled[] = { "fd", "handle", "typeOfService" };
     for (size_t i = 0; i < sizeof unmodelled / sizeof unmodelled[0]; i++) {
       const ScrDyn *v = scr_dyn_obj_get(opts, unmodelled[i], strlen(unmodelled[i]));
       if (v == NULL || v->kind == SCR_DYN_UNDEF || v->kind == SCR_DYN_NULL) continue;
@@ -3891,7 +3925,10 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts, const ScrDyn *a1, const Sc
       return NULL;
     }
   }
+  ScrBlockList *blocked = NULL;
+  if (!scr_net_blocklist_option(opts, &blocked)) return NULL;
   ScrNetSocket *s = scr_net_sock_idle_new();
+  s->blocklist = blocked;
   if (opts != NULL && opts->kind == SCR_DYN_OBJ) {
     const ScrDyn *half = scr_dyn_obj_get(opts, "allowHalfOpen", 13);
     if (half != NULL && scr_dyn_truthy(half)) s->allow_half = true;
@@ -3992,7 +4029,8 @@ static void scr_net_dial_prop(ScrError *e, const char *key, ScrDyn *value) {
 /* One failed attempt, kept as the Error Node puts in an AggregateError's
  * `errors`: message "connect CODE ip:port", code, errno (negative), syscall,
  * address, port. */
-static void scr_net_dial_log(ScrNetSocket *s, int err, const char *ip, int port) {
+/* One more failed attempt of the chain; `e` moves in. */
+static void scr_net_dial_log_push(ScrNetSocket *s, ScrError *e) {
   if (s->dial_nerrs == s->dial_ecap) {
     size_t cap = s->dial_ecap ? s->dial_ecap * 2 : 4;
     ScrError **grown = realloc(s->dial_errs, cap * sizeof *grown);
@@ -4000,6 +4038,10 @@ static void scr_net_dial_log(ScrNetSocket *s, int err, const char *ip, int port)
     s->dial_errs = grown;
     s->dial_ecap = cap;
   }
+  s->dial_errs[s->dial_nerrs++] = e;
+}
+
+static void scr_net_dial_log(ScrNetSocket *s, int err, const char *ip, int port) {
   const char *code = scr_net_errname(err);
   char msg[160];
   snprintf(msg, sizeof msg, "connect %s %s:%d", code, ip, port);
@@ -4013,7 +4055,7 @@ static void scr_net_dial_log(ScrNetSocket *s, int err, const char *ip, int port)
   scr_error_set_ext(e, err, "connect", NULL, NULL);
   scr_net_dial_prop(e, "address", scr_net_dyn_str(ip, strlen(ip)));
   scr_net_dial_prop(e, "port", scr_dyn_new_num((double)port));
-  s->dial_errs[s->dial_nerrs++] = e;
+  scr_net_dial_log_push(s, e);
 }
 
 static void scr_net_dial_log_clear(ScrNetSocket *s) {
@@ -4046,6 +4088,13 @@ static bool scr_net_sock_dial_ip(ScrNetSocket *s, const ScrStr *ip) {
   char h[64];
   snprintf(h, sizeof h, "%.*s", (int)(ip->len < 63 ? ip->len : 63), ip->data);
   snprintf(s->peer_ip, sizeof s->peer_ip, "%s", h);
+  if (scr_net_blocklist_blocks(s->blocklist, h)) {
+    ScrError *e = scr_net_blocked_error(h);
+    scr_str_release(s->dial_err);
+    s->dial_err = scr_str_retain(e->message);
+    scr_net_dial_log_push(s, e); /* moves */
+    return false;
+  }
   struct sockaddr_in a4;
   struct sockaddr_in6 a6;
   struct sockaddr *sa = NULL;
@@ -4117,7 +4166,10 @@ static void scr_net_sock_dial_next(ScrNetSocket *s) {
       return;
     }
   }
-  /* exhausted: the last failure surfaces now */
+  /* exhausted: the last failure surfaces now (a refused-by-blockList one carries its code on its Error) */
+  if (s->blocklist != NULL && s->pending_obj == NULL && s->dial_nerrs == 1 && strcmp((const char *)s->dial_errs[0]->code->data, "ERR_IP_BLOCKED") == 0) {
+    s->pending_obj = scr_error_retain(s->dial_errs[0]);
+  }
   if (s->dial_err != NULL && s->pending_err == NULL) {
     s->pending_err = s->dial_err;
     s->dial_err = NULL;
@@ -7096,6 +7148,364 @@ static void scr_net_queue_errtick(ScrNetSocket *s) {
 }
 
 static bool scr_net_dyn_ready_impl(ScrNetSocket *s) { return scr_net_sock_emit_named(s, "ready", NULL, 0); }
+
+/* â”€â”€ net.BlockList (SCR_DYNH_BLOCKLIST) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+ * Node's BlockList, Node 24.15. Every address is held as 16 bytes, an IPv4 one as its IPv4-mapped IPv6 form, which is
+ * how Node's own comparison matches `::ffff:1.2.3.4` against an IPv4 rule and an IPv4 address against an IPv6 one. A
+ * list holds only bytes and strings, so reference counting frees it. */
+typedef struct ScrBlockRule {
+  int kind; /* 0 address, 1 range, 2 subnet */
+  unsigned char a[16], b[16];
+  int bits; /* subnet: prefix length in the 16-byte form */
+  ScrStr *text;
+} ScrBlockRule;
+
+struct ScrBlockList {
+  size_t rc, n, cap;
+  ScrBlockRule *rules;
+};
+
+ScrBlockList *scr_net_blocklist_retain(ScrBlockList *l) {
+  if (l != NULL) l->rc++;
+  return l;
+}
+
+void scr_net_blocklist_release(ScrBlockList *l) {
+  if (l == NULL || --l->rc != 0) return;
+  for (size_t i = 0; i < l->n; i++) scr_str_release(l->rules[i].text);
+  free(l->rules);
+  free(l);
+}
+
+static void *scr_net_blocklist_retain_v(void *p) { return scr_net_blocklist_retain((ScrBlockList *)p); }
+static void scr_net_blocklist_release_v(void *p) { scr_net_blocklist_release((ScrBlockList *)p); }
+
+/* `text` as an address of the family (4 or 6): its mapped form and Node's canonical spelling. */
+static bool scr_bl_parse(const char *text, size_t len, int fam, unsigned char out[16], char canon[64]) {
+  char h[64];
+  if (len >= sizeof h || memchr(text, '\0', len) != NULL) return false;
+  memcpy(h, text, len);
+  h[len] = '\0';
+  if (fam == 4) {
+    struct in_addr a4;
+    if (inet_pton(AF_INET, h, &a4) != 1) return false;
+    memset(out, 0, 10);
+    out[10] = out[11] = 0xff;
+    memcpy(out + 12, &a4, 4);
+    if (canon != NULL) inet_ntop(AF_INET, &a4, canon, 64);
+  } else {
+    struct in6_addr a6;
+    if (inet_pton(AF_INET6, h, &a6) != 1) return false;
+    memcpy(out, &a6, 16);
+    if (canon != NULL) inet_ntop(AF_INET6, &a6, canon, 64);
+  }
+  return true;
+}
+
+static bool scr_bl_has(const ScrBlockList *l, const unsigned char ip[16]) {
+  for (size_t i = 0; i < l->n; i++) {
+    const ScrBlockRule *r = &l->rules[i];
+    if (r->kind == 0) {
+      if (memcmp(ip, r->a, 16) == 0) return true;
+    } else if (r->kind == 1) {
+      if (memcmp(ip, r->a, 16) >= 0 && memcmp(ip, r->b, 16) <= 0) return true;
+    } else {
+      const int whole = r->bits / 8, rest = r->bits % 8;
+      if (memcmp(ip, r->a, (size_t)whole) == 0 && (rest == 0 || ((ip[whole] ^ r->a[whole]) >> (8 - rest)) == 0)) return true;
+    }
+  }
+  return false;
+}
+
+/* The dial's and the accept's question, over an address in text form. */
+static bool scr_net_blocklist_blocks(const ScrBlockList *l, const char *ip) {
+  unsigned char a[16];
+  if (l == NULL) return false;
+  const int fam = strchr(ip, ':') != NULL ? 6 : 4;
+  return scr_bl_parse(ip, strlen(ip), fam, a, NULL) && scr_bl_has(l, a);
+}
+
+static void scr_bl_add(ScrBlockList *l, int kind, const unsigned char a[16], const unsigned char *b, int bits, const char *text) {
+  if (l->n == l->cap) {
+    size_t cap = l->cap ? l->cap * 2 : 4;
+    ScrBlockRule *grown = realloc(l->rules, cap * sizeof *grown);
+    if (grown == NULL) scr_net_oom();
+    l->rules = grown;
+    l->cap = cap;
+  }
+  ScrBlockRule *r = &l->rules[l->n++];
+  r->kind = kind;
+  memcpy(r->a, a, 16);
+  if (b != NULL) memcpy(r->b, b, 16);
+  r->bits = bits;
+  r->text = scr_str_new(text, strlen(text));
+}
+
+static const ScrDyn *scr_bl_arg(ScrDyn *const *args, size_t argc, size_t i) { return i < argc ? args[i] : scr_dyn_undefined(); }
+
+/* "ipv4" / "ipv6" in any case, else 0. */
+static int scr_bl_family_name(const ScrStr *s) {
+  if (s->len != 4 || (s->data[0] | 32) != 'i' || (s->data[1] | 32) != 'p' || (s->data[2] | 32) != 'v') return 0;
+  return s->data[3] == '4' ? 4 : s->data[3] == '6' ? 6 : 0;
+}
+
+/* validateString, then `family` as new SocketAddress reads it: 4, 6, or 0 with its error pending. */
+static int scr_bl_family(const ScrDyn *d) {
+  if (d->kind == SCR_DYN_UNDEF) return 4;
+  if (d->kind != SCR_DYN_STR) {
+    scr_dyn_arg_type_fail("family", "of type string", d);
+    return 0;
+  }
+  const int fam = scr_bl_family_name(d->v.str);
+  if (fam == 0) {
+    char msg[160];
+    const int n = snprintf(msg, sizeof msg, "The property 'options.family' is invalid. Received '%.*s'",
+                           (int)(d->v.str->len < 80 ? d->v.str->len : 80), d->v.str->data);
+    scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)n, "ERR_INVALID_ARG_VALUE");
+  }
+  return fam;
+}
+
+static bool scr_bl_address(const ScrDyn *d, const char *name, int fam, unsigned char out[16], char canon[64]) {
+  if (d->kind != SCR_DYN_STR) {
+    scr_dyn_arg_type_fail(name, "of type string", d);
+    return false;
+  }
+  if (fam == 0) return false;
+  if (!scr_bl_parse(d->v.str->data, d->v.str->len, fam, out, canon)) {
+    static const char msg[] = "Invalid socket address";
+    scr_throw_error_msg_code(SCR_ERR_ERROR, msg, sizeof msg - 1, "ERR_INVALID_ADDRESS");
+    return false;
+  }
+  return true;
+}
+
+/* addAddress / addRange / addSubnet. false = an error is pending. */
+static bool scr_bl_add_call(ScrBlockList *l, int kind, ScrDyn *const *args, size_t argc) {
+  unsigned char a[16], b[16];
+  char ca[64], cb[64], text[200];
+  const ScrDyn *first = scr_bl_arg(args, argc, 0);
+  const ScrDyn *famD = scr_bl_arg(args, argc, kind == 0 ? 1 : 2);
+  const char *name = kind == 0 ? "address" : kind == 1 ? "start" : "network";
+  if (first->kind != SCR_DYN_STR) {
+    scr_dyn_arg_type_fail(name, "of type string", first);
+    return false;
+  }
+  const int fam = scr_bl_family(famD);
+  if (fam == 0 || !scr_bl_address(first, name, fam, a, ca)) return false;
+  const char *F = fam == 4 ? "IPv4" : "IPv6";
+  if (kind == 0) {
+    snprintf(text, sizeof text, "Address: %s %s", F, ca);
+    scr_bl_add(l, 0, a, NULL, 0, text);
+  } else if (kind == 1) {
+    if (!scr_bl_address(scr_bl_arg(args, argc, 1), "end", fam, b, cb)) return false;
+    if (memcmp(a, b, 16) > 0) {
+      char msg[240];
+      const int n = snprintf(msg, sizeof msg,
+                             "The argument 'start' must come before end. Received SocketAddress { address: '%s', port: 0, family: 'ipv%d', flowlabel: 0 }",
+                             ca, fam);
+      scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)n, "ERR_INVALID_ARG_VALUE");
+      return false;
+    }
+    snprintf(text, sizeof text, "Range: %s %s-%s", F, ca, cb);
+    scr_bl_add(l, 1, a, b, 0, text);
+  } else {
+    const ScrDyn *p = scr_bl_arg(args, argc, 1);
+    if (p->kind != SCR_DYN_NUM) {
+      scr_dyn_arg_type_fail("prefix", "of type number", p);
+      return false;
+    }
+    const int max = fam == 4 ? 32 : 128;
+    const double v = p->v.num;
+    if (v != floor(v) || v < 0 || v > max) {
+      char want[40], got[40], msg[200];
+      if (v != floor(v)) snprintf(want, sizeof want, "an integer");
+      else snprintf(want, sizeof want, ">= 0 && <= %d", max);
+      ScrStr *gs = scr_f64_to_scrstr(v);
+      snprintf(got, sizeof got, "%.*s", (int)gs->len, gs->data);
+      scr_str_release(gs);
+      const int n = snprintf(msg, sizeof msg, "The value of \"prefix\" is out of range. It must be %s. Received %s", want, got);
+      scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)n, "ERR_OUT_OF_RANGE");
+      return false;
+    }
+    snprintf(text, sizeof text, "Subnet: %s %s/%d", F, ca, (int)v);
+    scr_bl_add(l, 2, a, NULL, (fam == 4 ? 96 : 0) + (int)v, text);
+  }
+  return true;
+}
+
+/* Newest rule first, a fresh array each read. */
+static ScrDyn *scr_bl_rules(const ScrBlockList *l) {
+  ScrDyn *arr = scr_dyn_new_arr();
+  for (size_t i = l->n; i > 0; i--) scr_dyn_arr_push(arr, scr_dyn_new_str(l->rules[i - 1].text));
+  return arr;
+}
+
+/* One rule text as toJSON writes it; anything else is skipped, as Node skips it. */
+static bool scr_bl_from_text(ScrBlockList *l, const ScrStr *s) {
+  char t[200];
+  if (s->len >= sizeof t) return true;
+  memcpy(t, s->data, s->len);
+  t[s->len] = '\0';
+  char *p = strchr(t, ':');
+  if (p == NULL || p[1] != ' ') return true;
+  *p = '\0';
+  const int kind = strcmp(t, "Address") == 0 ? 0 : strcmp(t, "Range") == 0 ? 1 : strcmp(t, "Subnet") == 0 ? 2 : -1;
+  char *fam = p + 2, *x = strchr(fam, ' ');
+  if (kind < 0 || x == NULL) return true;
+  *x++ = '\0';
+  if (strcmp(fam, "IPv4") != 0 && strcmp(fam, "IPv6") != 0) return true;
+  char *y = kind == 0 ? NULL : strchr(x, kind == 1 ? '-' : '/');
+  if (kind != 0 && y == NULL) return true;
+  if (y != NULL) *y++ = '\0';
+  ScrStr *sx = scr_str_new(x, strlen(x));
+  ScrStr *sf = scr_str_new(fam[3] == '4' ? "ipv4" : "ipv6", 4);
+  ScrDyn *args[3] = { scr_dyn_new_str(sx), NULL, scr_dyn_new_str(sf) };
+  if (kind == 1) {
+    ScrStr *sy = scr_str_new(y, strlen(y));
+    args[1] = scr_dyn_new_str(sy);
+    scr_str_release(sy);
+  } else if (kind == 2) {
+    args[1] = scr_dyn_new_num(strtod(y, NULL));
+  }
+  bool ok;
+  if (kind == 0) {
+    ScrDyn *two[2] = { args[0], args[2] };
+    ok = scr_bl_add_call(l, 0, two, 2);
+  } else {
+    ok = scr_bl_add_call(l, kind, args, 3);
+  }
+  for (int i = 0; i < 3; i++)
+    if (args[i] != NULL) scr_dyn_release(args[i]);
+  scr_str_release(sx);
+  scr_str_release(sf);
+  return ok;
+}
+
+static void scr_bl_data_fail(const ScrDyn *d) {
+  char detail[96], msg[240];
+  const char *got = scr_dyn_specific_type(d, detail, sizeof detail);
+  const int n = snprintf(msg, sizeof msg, "The \"data\" argument must be of type string or string[]. Received %s", got);
+  scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)n, "ERR_INVALID_ARG_TYPE");
+}
+
+static bool scr_bl_from_json(ScrBlockList *l, const ScrDyn *data) {
+  ScrDyn *parsed = NULL;
+  if (data->kind == SCR_DYN_STR) {
+    parsed = scr_json_parse(data->v.str);
+    if (parsed == NULL) return false;
+  } else if (data->kind != SCR_DYN_ARR) {
+    scr_bl_data_fail(data);
+    return false;
+  }
+  const ScrDyn *arr = parsed != NULL ? parsed : data;
+  bool ok = arr->kind == SCR_DYN_ARR;
+  for (size_t i = 0; ok && i < arr->v.arr.len; i++) ok = arr->v.arr.items[i]->kind == SCR_DYN_STR;
+  if (!ok) scr_bl_data_fail(data);
+  for (size_t i = 0; ok && i < arr->v.arr.len; i++) ok = scr_bl_from_text(l, arr->v.arr.items[i]->v.str);
+  if (parsed != NULL) scr_dyn_release(parsed);
+  return ok;
+}
+
+static ScrDyn *scr_bl_dynh_invoke(void *h, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc, const char *what) {
+  ScrBlockList *l = (ScrBlockList *)h;
+  (void)self;
+  const int kind = strcmp(method, "addAddress") == 0 ? 0 : strcmp(method, "addRange") == 0 ? 1 : strcmp(method, "addSubnet") == 0 ? 2 : -1;
+  if (kind >= 0) return scr_bl_add_call(l, kind, args, argc) ? scr_dyn_retain(scr_dyn_undefined()) : NULL;
+  if (strcmp(method, "check") == 0) {
+    const ScrDyn *a = scr_bl_arg(args, argc, 0);
+    const ScrDyn *f = scr_bl_arg(args, argc, 1);
+    if (a->kind != SCR_DYN_STR) {
+      scr_dyn_arg_type_fail("address", "of type string", a);
+      return NULL;
+    }
+    if (f->kind != SCR_DYN_UNDEF && f->kind != SCR_DYN_STR) {
+      scr_dyn_arg_type_fail("family", "of type string", f);
+      return NULL;
+    }
+    /* an address or a family Node cannot make a SocketAddress of answers false */
+    const int fam = f->kind == SCR_DYN_STR ? scr_bl_family_name(f->v.str) : 4;
+    if (fam == 0) return scr_dyn_new_bool(false);
+    unsigned char ip[16];
+    return scr_dyn_new_bool(scr_bl_parse(a->v.str->data, a->v.str->len, fam, ip, NULL) && scr_bl_has(l, ip));
+  }
+  if (strcmp(method, "toJSON") == 0) return scr_bl_rules(l);
+  if (strcmp(method, "fromJSON") == 0) return scr_bl_from_json(l, scr_bl_arg(args, argc, 0)) ? scr_dyn_retain(scr_dyn_undefined()) : NULL;
+  char msg[160];
+  const int n = snprintf(msg, sizeof msg, "%s is not a function", what);
+  scr_throw_error_msg(SCR_ERR_TYPE, msg, (size_t)n);
+  return NULL;
+}
+
+static ScrDyn *scr_bl_dynh_get(void *h, const char *key, size_t key_len) {
+  (void)key_len;
+  return strcmp(key, "rules") == 0 ? scr_bl_rules((const ScrBlockList *)h) : NULL;
+}
+
+static bool scr_bl_dynh_set(void *h, const char *key, size_t key_len, const ScrDyn *value) {
+  (void)h; (void)key; (void)key_len; (void)value;
+  return false;
+}
+
+static const ScrDynHandleOps scr_bl_dynh_ops = {
+  .cls = "BlockList",
+  .retain = &scr_net_blocklist_retain_v,
+  .release = &scr_net_blocklist_release_v,
+  .invoke = &scr_bl_dynh_invoke,
+  .get = &scr_bl_dynh_get,
+  .set = &scr_bl_dynh_set,
+};
+
+/* new net.BlockList() */
+ScrDyn *scr_net_blocklist_new(void) {
+  ScrBlockList *l = (ScrBlockList *)calloc(1, sizeof *l);
+  if (l == NULL) scr_net_oom();
+  l->rc = 1;
+  scr_dyn_handle_install(SCR_DYNH_BLOCKLIST, &scr_bl_dynh_ops);
+  ScrDyn *d = scr_dyn_new_handle(l, SCR_DYNH_BLOCKLIST);
+  scr_net_blocklist_release(l);
+  return d;
+}
+
+/* net.BlockList.isBlockList(v) */
+bool scr_net_blocklist_is(const ScrDyn *v) { return v != NULL && v->kind == SCR_DYN_HANDLE && v->v.handle.tag == SCR_DYNH_BLOCKLIST; }
+
+/* A `blockList` option value, validated as Node's constructors do: a falsy one asks for none. */
+static bool scr_net_blocklist_value(const ScrDyn *v, ScrBlockList **slot) {
+  if (!scr_dyn_truthy(v)) return true;
+  if (!scr_net_blocklist_is(v)) {
+    scr_dyn_prop_type_fail("options.blockList", "an net.BlockList", v);
+    return false;
+  }
+  ScrBlockList *l = scr_net_blocklist_retain((ScrBlockList *)v->v.handle.ptr);
+  scr_net_blocklist_release(*slot);
+  *slot = l;
+  return true;
+}
+
+/* `new net.Socket({ blockList })` and `net.createServer({ blockList })`: the same receiver, +1. NULL = it threw. */
+ScrNetSocket *scr_net_sock_block_list(ScrNetSocket *s, const ScrDyn *v) {
+  return scr_net_blocklist_value(v, &s->blocklist) ? scr_net_sock_retain(s) : NULL;
+}
+
+ScrNetServer *scr_net_server_block_list(ScrNetServer *s, const ScrDyn *v) {
+  return scr_net_blocklist_value(v, &s->blocklist) ? scr_net_server_retain(s) : NULL;
+}
+
+
+/* The `blockList` member of a socket's or server's options, validated as Node's constructors do: *out is retained,
+ * or stays NULL when none is given. false = ERR_INVALID_ARG_TYPE pending. */
+static bool scr_net_blocklist_option(const ScrDyn *opts, ScrBlockList **out) {
+  if (opts == NULL || opts->kind != SCR_DYN_OBJ) return true;
+  const ScrDyn *v = scr_dyn_obj_get(opts, "blockList", 9);
+  return v == NULL || scr_net_blocklist_value(v, out);
+}
+
+static ScrError *scr_net_blocked_error(const char *ip) {
+  char msg[160];
+  snprintf(msg, sizeof msg, "IP(%s) is blocked by net.BlockList", ip);
+  return scr_net_coded_err("ERR_IP_BLOCKED", msg);
+}
 
 void scr_net_dyn_install(void) {
   scr_net_dyn_ready = &scr_net_dyn_ready_impl;

@@ -2476,6 +2476,14 @@ function holdsOnlyConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" 
   return own;
 }
 
+/** An instance of node:net's BlockList class. */
+function isNetBlockListType(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" | "isStdlibFile">): boolean {
+  const sym = t.getSymbol();
+  if (sym === undefined || sym.name !== "BlockList") return false;
+  return ctx.checker.declarationsOf(sym).some(
+    (d) => ts.isClassDeclaration(d) && ctx.isStdlibFile(d.getSourceFile()) && isDeclaredInAmbientModule(d, "net"));
+}
+
 /** A value of one of the connect-option types, possibly absent: what a spread of it must copy key by key. */
 export function isNodeConnectOptionsValue(t: ts.Type, ctx: { checker: ts.TypeChecker; isStdlibFile: (sf: ts.SourceFile) => boolean }): boolean {
   const parts = t.isUnionType() ? ts.constituentTypes(t) : [t];
@@ -2574,6 +2582,8 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   const widened = checker.getBaseTypeOfLiteralType(type);
   const flags = widened.flags;
   if (!ctx.dynamic && (flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0 && isNodeConnectOptions(widened, ctx)) return DYN;
+  // net.BlockList is a handle in the checked-dynamic tree (scr_net.c): its members dispatch there.
+  if (!ctx.dynamic && (flags & ts.TypeFlags.Object) !== 0 && isNetBlockListType(widened, ctx)) return DYN;
 
   // node:sqlite is served in the checked-dynamic tree (scr_node_sqlite.c):
   // its classes, constants, functions, option and value types are dyn, and

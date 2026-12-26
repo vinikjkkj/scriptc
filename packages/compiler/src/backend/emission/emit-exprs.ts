@@ -5881,6 +5881,14 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_net_sock_idle_new()`);
           case "net.sockOption":
             return finish(`scr_net_sock_option(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "net.blockListNew":
+            return finish(`scr_net_blocklist_new()`);
+          case "net.isBlockList":
+            return finish(`scr_net_blocklist_is(${arg(0)})`);
+          case "net.sockBlockList":
+            return finish(`scr_net_sock_block_list(${arg(0)}, ${arg(1)})`);
+          case "net.serverBlockList":
+            return finish(`scr_net_server_block_list(${arg(0)}, ${arg(1)})`);
           case "net.sockSetSide":
             return finish(`scr_net_sock_set_side(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "net.sockConnect":

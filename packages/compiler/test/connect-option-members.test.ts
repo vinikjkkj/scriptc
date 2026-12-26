@@ -30,9 +30,9 @@ interface Walker {
 
 const net: Walker = {
   declared: ["SocketConstructorOpts", "TcpSocketConnectOpts", "TcpNetConnectOpts"].flatMap((n) => members("net.d.ts", n)),
-  handled: ["allowHalfOpen", "autoSelectFamily", "autoSelectFamilyAttemptTimeout", "family", "hints", "host", "keepAlive",
+  handled: ["allowHalfOpen", "autoSelectFamily", "autoSelectFamilyAttemptTimeout", "blockList", "family", "hints", "host", "keepAlive",
     "keepAliveInitialDelay", "localAddress", "localPort", "lookup", "noDelay", "port", "timeout"],
-  refused: ["blockList", "fd", "handle", "onread", "signal", "typeOfService"],
+  refused: ["fd", "handle", "onread", "signal", "typeOfService"],
   // read by the Socket constructor only beside `fd`
   ignored: ["readable", "writable"],
   source: "scr_net.c",
