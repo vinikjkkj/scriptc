@@ -115,6 +115,13 @@ flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${MASSIF:-0}" != 0 ] && flags+=(--massif "$MASSIF")
 [ "${PERF:-0}" = 1 ] && flags+=(--perf)
 [ "${THREADS:-0}" = 1 ] && export PMON_THREADS=1   # pmon samples every thread of the lane and of its child (report.mjs prints them)
+# lab/dynmysql: COUNTS=<reps> (server counters per phase) and/or PERFPHASE=<scenario> (profile of that scenario), from extra_env; then stop
+if [ -n "${COUNTS:-}${PERFPHASE:-}" ]; then
+  : > "$BENCH_WORK/result-summary.txt"
+  [ -n "${COUNTS:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/counts.mjs" "$COUNTS" "$store" node "${arms[@]}" | tee -a "$BENCH_WORK/result-summary.txt"; }
+  [ -n "${PERFPHASE:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" "$PERFPHASE" "$store" node "${arms[@]}" | tee -a "$BENCH_WORK/result-summary.txt"; }
+  exit 0
+fi
 RAN=1
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "run.mjs failed"; FAILED=1; }
