@@ -406,6 +406,10 @@ export function defineLlvmDifferentialSuite(part = 1, parts = 1): void {
         ]);
         tapPhase("native.run", performance.now() - runT0);
 
+        // LAB
+        for (const [who, r] of [["llvm", llvm], ["c", c]] as const) {
+          if (!r.stdout.equals(node.stdout)) console.log(`LABDIE ${who} exit=${r.exitCode} stderr=${r.stderr.toString("utf8").slice(-6000)}`);
+        }
         // stdout: byte parity across all three lanes.
         // The oracle's exit status and stderr ride on EVERY stdout
         // mismatch message, so a Node death is named before any byte diff.

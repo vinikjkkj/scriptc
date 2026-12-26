@@ -493,6 +493,7 @@ export function defineDifferentialSuite(part = 1, parts = 1): void {
         const [nodeRes, nativeRes] = await Promise.all([runNode(file), compileAndRun(file)]);
         // Compare as bytes; decode only for the failure diff.
         if (!nodeRes.stdout.equals(nativeRes.stdout)) {
+          console.log(`LABDIE native exit=${nativeRes.exitCode} stderr=${nativeRes.stderr.toString("utf8").slice(-6000)}`);
           expect(nativeRes.stdout.toString("utf8")).toBe(nodeRes.stdout.toString("utf8"));
           expect.unreachable("stdout differed at byte level but not after utf8 decode");
         }
