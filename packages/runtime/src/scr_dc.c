@@ -895,13 +895,13 @@ static bool dc_chan_dynh_set(void *h, const char *key, size_t key_len, const Scr
 }
 
 static const ScrDynHandleOps dc_chan_dynh_ops = {
-  "Channel",
-  &dc_h_retain,
-  &dc_h_release,
-  &dc_chan_dynh_invoke,
-  &dc_chan_dynh_get,
-  &dc_chan_dynh_set,
-  NULL,
+  .cls = "Channel",
+  .retain = &dc_h_retain,
+  .release = &dc_h_release,
+  .invoke = &dc_chan_dynh_invoke,
+  .get = &dc_chan_dynh_get,
+  .set = &dc_chan_dynh_set,
+  .pipe_from = NULL,
 };
 
 /* The rest array of a trace call: args[from..] as a fresh dyn array (the
@@ -978,13 +978,13 @@ static bool dc_tc_dynh_set(void *h, const char *key, size_t key_len, const ScrDy
 }
 
 static const ScrDynHandleOps dc_tc_dynh_ops = {
-  "TracingChannel",
-  &dc_h_retain,
-  &dc_h_release,
-  &dc_tc_dynh_invoke,
-  &dc_tc_dynh_get,
-  &dc_tc_dynh_set,
-  NULL,
+  .cls = "TracingChannel",
+  .retain = &dc_h_retain,
+  .release = &dc_h_release,
+  .invoke = &dc_tc_dynh_invoke,
+  .get = &dc_tc_dynh_get,
+  .set = &dc_tc_dynh_set,
+  .pipe_from = NULL,
 };
 
 /* Typed <-> dyn crossings, used by the dc.boxChan / dc.boxTc / dc.unboxChan

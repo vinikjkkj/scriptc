@@ -279,13 +279,13 @@ static bool scr_cs_dynh_set(void *h, const char *key, size_t key_len, const ScrD
 }
 
 static const ScrDynHandleOps scr_cs_dynh_ops = {
-  "Readable",
-  &scr_child_stream_retain_v,
-  &scr_child_stream_release_v,
-  &scr_cs_dynh_invoke,
-  &scr_cs_dynh_get,
-  &scr_cs_dynh_set,
-  NULL, /* no pipe destination */
+  .cls = "Readable",
+  .retain = &scr_child_stream_retain_v,
+  .release = &scr_child_stream_release_v,
+  .invoke = &scr_cs_dynh_invoke,
+  .get = &scr_cs_dynh_get,
+  .set = &scr_cs_dynh_set,
+  .pipe_from = NULL, /* no pipe destination */
 };
 
 void scr_child_stream_dyn_install(void) {

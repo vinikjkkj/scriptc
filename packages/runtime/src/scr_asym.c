@@ -1100,8 +1100,8 @@ static bool scr_keyobj_dynh_set(void *h, const char *key, size_t key_len, const 
 }
 
 static const ScrDynHandleOps scr_keyobj_dynh_ops = {
-    "KeyObject", &scr_keyobj_retain_v, &scr_keyobj_release_v, &scr_keyobj_dynh_invoke, &scr_keyobj_dynh_get,
-    &scr_keyobj_dynh_set, NULL, NULL,
+    .cls = "KeyObject", .retain = &scr_keyobj_retain_v, .release = &scr_keyobj_release_v, .invoke = &scr_keyobj_dynh_invoke, .get = &scr_keyobj_dynh_get,
+    .set = &scr_keyobj_dynh_set, .pipe_from = NULL, .own_props = NULL,
 };
 
 void scr_keyobj_dyn_install(void) { scr_dyn_handle_install(SCR_DYNH_KEYOBJ, &scr_keyobj_dynh_ops); }

@@ -1653,7 +1653,7 @@ static ScrDyn *ee_create(const ScrDynClass *cls) {
   scr_emitter_release(em);
   return box;
 }
-static const ScrDynEeOps scr_ee_dyn_ops = {ee_knows, ee_value, ee_call, ee_is_state, ee_state_read, ee_state_write, ee_create};
+static const ScrDynEeOps scr_ee_dyn_ops = {.knows = ee_knows, .value = ee_value, .call = ee_call, .is_state = ee_is_state, .state = ee_state_read, .state_set = ee_state_write, .create = ee_create};
 
 /* Installed by the emitted main of a program with both an emitter and a boxable class. */
 void scr_dyn_ee_install(void) { scr_dyn_ee_ops = &scr_ee_dyn_ops; }
