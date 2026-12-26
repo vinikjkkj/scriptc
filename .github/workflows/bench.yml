@@ -192,6 +192,10 @@ jobs:
             ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/$d.sha" )
           done
           echo "candidate: $(cat wt.sha)"; [ -f wt-base.sha ] && echo "base: $(cat wt-base.sha)" || true
+      - name: LAB positive control of the require trace
+        run: |
+          cd wt/tests/fixtures/provenance
+          SCRIPTC_PROVENANCE_MANIFEST=$PWD/manifest-reqvalue.json node ../../../packages/cli/dist/main.js build cases/reqvalue/main.ts --provenance-sources -o "$RUNNER_TEMP/reqwhole" 2>&1 | grep REQWHOLE | sort -u
       - name: Tools (valgrind for the Ir and massif runs)
         if: ${{ inputs.ir != '0' || inputs.massif != '0' }}
         run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
