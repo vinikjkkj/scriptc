@@ -1,0 +1,25 @@
+/* ladder-inflight.mjs (LAB): a bound on the sends in flight (ZAPO_BENCH_INFLIGHT, 0 = the pristine all-at-once) and two idle windows, before the
+ * first scenario and after the last, so RSS and live heap can be read connected and idle. Patches the COPY of the bench only. */
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const file = join(process.argv[2], 'messaging.bench.ts')
+let t = readFileSync(file, 'utf8')
+const rep = (a, b, n) => {
+  const got = t.split(a).length - 1
+  if (got !== n) { console.error(`ladder-inflight: expected ${n} of ${JSON.stringify(a)}, found ${got}`); process.exit(5) }
+  t = t.split(a).join(b)
+}
+rep('// ─── Scenarios ', "const INFLIGHT = Number(process.env.ZAPO_BENCH_INFLIGHT ?? '0')\n\n// ─── Scenarios ", 1)
+// the two send scenarios: a batch of INFLIGHT, then wait for it
+rep('            })\n        }\n        await Promise.all(promises)\n', '            })\n            if (INFLIGHT > 0 && (i + 1) % INFLIGHT === 0) await Promise.all(promises.slice(i + 1 - INFLIGHT, i + 1))\n        }\n        await Promise.all(promises)\n', 2)
+// the receive chains: a peer holds back while INFLIGHT messages are unprocessed
+rep('        let received = 0\n        let sent = 0\n', '        let received = 0\n        let sent = 0\n        let issued = 0\n', 1)
+rep('                    await sender.sendConversation(', '                    while (INFLIGHT > 0 && issued - received >= INFLIGHT) await new Promise<void>((r) => setTimeout(r, 1))\n                    issued += 1\n                    await sender.sendConversation(', 1)
+rep('        const groupSendChains = groups.map(', '        let issued = 0\n        const groupSendChains = groups.map(', 1)
+rep('                await group.designatedSender.sendGroupConversation(\n', '                while (INFLIGHT > 0 && issued - received >= INFLIGHT) await new Promise<void>((r) => setTimeout(r, 1))\n                issued += 1\n                await group.designatedSender.sendGroupConversation(\n', 1)
+// idle windows
+const idle = (tag) => `    console.log('@@IDLE ${tag} begin')\n    await new Promise<void>((r) => setTimeout(r, 5000))\n    console.log('@@IDLE ${tag} end')\n`
+rep("    if (config.scenarios.has('send_1to1')) {\n        await runOne(", idle('before') + "    if (config.scenarios.has('send_1to1')) {\n        await runOne(", 1)
+rep("scenarioRecvGroup(client, groups, config.messages))\n    }\n", "scenarioRecvGroup(client, groups, config.messages))\n    }\n" + idle('after'), 1)
+writeFileSync(file, t)
+console.log('ladder-inflight: applied')

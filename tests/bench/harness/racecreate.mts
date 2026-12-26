@@ -1,0 +1,107 @@
+/* racecreate.mts <label> <db> <exe> [args...] (LAB): POST /sessions/create?id=X followed at once by POST /sessions/remove?id=X, many times with fresh ids,
+ * against the unchanged REST app and the fake server. Times come from outside: this client's send/receive and the MySQL server's general log (arrival of
+ * every statement, microseconds) and slow log with long_query_time=0 (each statement's server time). Says how often remove overtook the credential load
+ * (auth_credentials 0 in remove's answer) and, for those cases, when each statement arrived and how long the server took. */
+import { spawn } from 'node:child_process'
+import { createRequire } from 'node:module'
+import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+const [label, db, exe, ...exeArgs] = process.argv.slice(2)
+const OUT = join(process.env.RR_OUT!, label)
+mkdirSync(OUT, { recursive: true })
+const FS = resolve(process.env.ZAPO_FAKE_SERVER!)
+const { FakeWaServer } = await import(pathToFileURL(join(FS, 'src', 'api/FakeWaServer')).href)
+const { bytesToHex } = await import(pathToFileURL(join(FS, 'src', 'transport/util')).href)
+const mysql = createRequire(process.env.ZB_APP + '/package.json')('mysql2/promise')
+const N = Number(process.env.RACE_N ?? 500)
+const PORT = 18800
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const now = () => (performance.timeOrigin + performance.now()) / 1000 // seconds, the clock the server logs (same machine)
+
+const admin = await mysql.createConnection({ host: '127.0.0.1', port: Number(process.env.RR_DBPORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' })
+for (const q of ['SET GLOBAL general_log=0', 'SET GLOBAL slow_query_log=0', `DROP DATABASE IF EXISTS ${db}`, `CREATE DATABASE ${db}`,
+  "SET GLOBAL log_output='TABLE'", 'TRUNCATE mysql.general_log', 'TRUNCATE mysql.slow_log', 'SET GLOBAL long_query_time=0', 'SET GLOBAL general_log=1', 'SET GLOBAL slow_query_log=1']) await admin.query(q)
+
+const server = await FakeWaServer.start({ host: '127.0.0.1', port: 0, path: '/ws/chat' })
+const env: NodeJS.ProcessEnv = { ...process.env, ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '1',
+  ZAPO_REST_ALLOW_SHUTDOWN: '1', ZAPO_MYSQL_PORT: process.env.RR_DBPORT ?? '3306', ZAPO_MYSQL_DATABASE: db,
+  ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
+const app = spawn(exe, exeArgs, { cwd: process.env.RR_APPDIR ?? OUT, env, stdio: ['ignore', 'pipe', 'pipe'] })
+const log = createWriteStream(join(OUT, 'app.log'))
+app.stdout.on('data', (d) => log.write(d)); app.stderr.on('data', (d) => log.write(d))
+
+async function call(method: string, path: string) {
+  const sent = now()
+  const r = await fetch(`http://127.0.0.1:${PORT}${path}`, { method })
+  const body = await r.text()
+  return { sent, got: now(), status: r.status, body }
+}
+for (let i = 0; ; i++) {
+  try { if ((await call('GET', '/health')).status === 200) break } catch {}
+  if (i > 600) { console.log(label, 'app never answered /health'); process.exit(1) }
+  await sleep(100)
+}
+await sleep(3000)
+
+type Case = { id: string; mode: string; create: any; remove: any; creds: number | null }
+const cases: Case[] = []
+for (const mode of ['bare', 'withget']) {
+  for (let i = 0; i < N; i++) {
+    const id = `${mode[0]}${i}x`
+    const create = await call('POST', `/sessions/create?id=${id}`)
+    if (mode === 'withget') await call('GET', '/sessions')
+    const remove = await call('POST', `/sessions/remove?id=${id}`)
+    const m = /"auth_credentials":(\d+)/.exec(remove.body)
+    cases.push({ id, mode, create, remove, creds: m ? Number(m[1]) : null })
+    await call('POST', `/sessions/remove?id=${id}&purge=1`) // keeps the tables small; "no such session" when nothing was saved
+  }
+}
+await sleep(1000)
+await admin.query('SET GLOBAL general_log=0'); await admin.query('SET GLOBAL slow_query_log=0')
+try { await call('POST', '/s/drive/shutdown') } catch {}
+await sleep(1500); if (app.exitCode === null) app.kill('SIGTERM')
+
+const [gen] = await admin.query("SELECT UNIX_TIMESTAMP(event_time) AS t, thread_id, command_type AS c, CONVERT(argument USING utf8mb4) AS q FROM mysql.general_log WHERE command_type IN ('Query','Execute','Prepare','Connect','Quit') ORDER BY event_time")
+const [slow] = await admin.query('SELECT thread_id, TIME_TO_SEC(query_time) AS d, CONVERT(sql_text USING utf8mb4) AS q FROM mysql.slow_log ORDER BY start_time')
+// the server time of a logged statement: the slow log's rows of one thread are in the order of the general log's
+const dur = new Map<string, number[]>()
+for (const r of slow as any[]) { const k = r.thread_id + '|' + r.q.slice(0, 200); if (!dur.has(k)) dur.set(k, []); dur.get(k)!.push(Number(r.d)) }
+const rows = (gen as any[]).map((r) => ({ t: Number(r.t), th: r.thread_id, c: r.c, q: r.q.replace(/\s+/g, ' '), d: r.c === 'Prepare' || r.c === 'Connect' ? undefined : dur.get(r.thread_id + '|' + r.q.slice(0, 200))?.shift() }))
+console.log(`RACE|${label}|general_log rows ${rows.length}, slow_log rows ${(slow as any[]).length}, statements with a server time ${rows.filter((r) => r.d !== undefined).length}`)
+
+const isLoad = (q: string) => q.startsWith('SELECT noise_pub_key')
+const pct = (v: number[], p: number) => v.length ? (v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(p * v.length))] * 1000).toFixed(2) : '-'
+let lo = 0
+const report: string[] = []
+for (const mode of ['bare', 'withget']) {
+  const of = cases.filter((c) => c.mode === mode)
+  const overtaken = of.filter((c) => c.creds === 0)
+  const toLoad: number[] = [], toRemove: number[] = [], toLoadBad: number[] = []
+  let shown = 0
+  for (const c of of) {
+    while (lo < rows.length && rows[lo].t < c.create.sent - 0.002) lo++
+    const win: typeof rows = []
+    for (let j = lo; j < rows.length && rows[j].t <= c.remove.got + 0.5; j++) win.push(rows[j])
+    const load = win.find((r) => r.c === 'Execute' && isLoad(r.q) && r.q.includes(`'${c.id}'`))
+    if (load) (c.creds === 0 ? toLoadBad : toLoad).push(load.t - c.create.sent)
+    toRemove.push(c.remove.sent - c.create.sent)
+    if (c.creds === 0 && shown < 4) {
+      shown++
+      const at = (t: number) => ((t - c.create.sent) * 1000).toFixed(2)
+      report.push(`RACECASE|${label}|${mode}|${c.id}|create sent 0, answered ${at(c.create.got)}, remove sent ${at(c.remove.sent)}, answered ${at(c.remove.got)} (ms); load SELECT ${load ? 'arrived ' + at(load.t) : 'never arrived in the window'}`)
+      let prev = new Map<number, number>()
+      for (const r of win.filter((r) => r.t >= c.create.sent && r.t <= (load ? load.t : c.remove.got) + 0.01).slice(0, 140)) {
+        const before = prev.get(r.th)
+        report.push(`RACEQ|${at(r.t)}|th ${r.th}|${r.c}|server ${r.d === undefined ? '-' : (r.d * 1000).toFixed(2)}|since this thread's last done ${before === undefined ? '-' : ((r.t - before) * 1000).toFixed(2)}|${r.q.slice(0, 110)}`)
+        prev.set(r.th, r.t + (r.d ?? 0))
+      }
+    }
+  }
+  console.log(`RACE|${label}|${mode}|cases ${of.length}|remove overtook load ${overtaken.length}|no answer ${of.filter((c) => c.creds === null).length}|create->load SELECT arrival ms, others p50 ${pct(toLoad, 0.5)} p99 ${pct(toLoad, 0.99)} max ${pct(toLoad, 1)}; overtaken p50 ${pct(toLoadBad, 0.5)} max ${pct(toLoadBad, 1)}|create->remove sent p50 ${pct(toRemove, 0.5)}`)
+}
+for (const l of report) console.log(l)
+writeFileSync(join(OUT, 'cases.json'), JSON.stringify(cases.map((c) => ({ id: c.id, creds: c.creds, createSent: c.create.sent, removeSent: c.remove.sent, removeGot: c.remove.got }))))
+await server.stop(); log.end(); await admin.end()
+process.exit(0)
