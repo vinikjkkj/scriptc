@@ -19234,6 +19234,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26700-zlib-module-constants.ts": {
+   "order": [
+    "<repo>/tests/corpus/26700-zlib-module-constants.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26701-random-fill-sync.ts": {
+   "order": [
+    "<repo>/tests/corpus/26701-random-fill-sync.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26702-zlib-require-constants.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26702-zlib-require-constants.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2671-array-copying-js.cjs": {
    "order": [
     "<repo>/tests/corpus/2671-array-copying-js.cjs"
@@ -19348,15 +19366,15 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/2676-promise-payload-coercion.ts": {
    "order": [
     "<repo>/tests/corpus/2676-promise-payload-coercion.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts"
    ],
    "diags": []
   },
@@ -19381,6 +19399,12 @@
   "<repo>/tests/corpus/2680-nested-container-map-value.ts": {
    "order": [
     "<repo>/tests/corpus/2680-nested-container-map-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts"
    ],
    "diags": []
   },
@@ -19610,6 +19634,12 @@
   "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts": {
    "order": [
     "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27140-emitter-roots-that-push-different-arguments-to-one-name.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27140-emitter-roots-that-push-different-arguments-to-one-name.cjs"
    ],
    "diags": []
   },
@@ -30518,30 +30548,6 @@
   "<repo>/tests/fixtures/node-types/worker-pool.ts": {
    "order": [
     "<repo>/tests/fixtures/node-types/worker-pool.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26700-zlib-module-constants.ts": {
-   "order": [
-    "<repo>/tests/corpus/26700-zlib-module-constants.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26701-random-fill-sync.ts": {
-   "order": [
-    "<repo>/tests/corpus/26701-random-fill-sync.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26702-zlib-require-constants.cjs": {
-   "order": [
-    "<repo>/tests/corpus/26702-zlib-require-constants.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts": {
-   "order": [
-    "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts"
    ],
    "diags": []
   }
