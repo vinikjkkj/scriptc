@@ -6,7 +6,7 @@
  * (ambient scriptc.d.ts / standard lib / @types/node provenance). */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { isAnyElemSetType } from "./lowerer.js";
+import { dynUndefinedExpr, isAnyElemSetType } from "./lowerer.js";
 import { UNSUPPORTED } from "../../diagnostics/diagnostic.js";
 import { BOOL, BYTES_U8, CHILD_T, DYN, F64, FILEHANDLE_T, IrExpr, IrLibFn, IrParam, IrStmt, IrStrIntrinsicMethod, IrType, KEYOBJ, SPAWNRES_T, STATS_T, STRING, SrcLoc, URL_T, VOID, arrayOf, funcOf, typeEquals, UNDEFINED_T, } from "../../ir/nodes.js";
 import { STR_INTRINSIC_SIGS } from "../../ir/validate.js";
@@ -3180,6 +3180,16 @@ export function stdlibBufferVarAliasDecl(L: Lowerer, nameNode: ts.Node, init: ts
     if (shape.fields.some((f) => f.name === name)) return null;
     if (L.checker.getPropertyOfType(L.typeOf(access.expression), name) !== undefined) return null;
     const loc = locOf(access);
+    // VIEW GRANT: a view is the wider object itself, which may own the member the declared type lacks.
+    if (L.isViewShape(recv.type)) {
+      return L.viewSplit(
+        recv,
+        DYN,
+        (obj) => ({ kind: "dynKeyGet", key: { kind: "strLit", value: name, type: STRING, loc }, value: obj, type: DYN, loc }),
+        (plain) => ({ kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: plain, loc }], result: dynUndefinedExpr(loc), type: DYN, loc }),
+        loc,
+      );
+    }
     const undef: IrExpr = { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc };
     if (recv.kind === "varRef") return undef;
     return {
