@@ -12206,7 +12206,9 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
       );
     }
     if (handlerNode.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword)) {
-      L.unsupported("SC1090", handlerNode, "async catch handlers");
+      const built = thenTwoHandlerDesugar(L, call, receiver, promT, inner, loc, handlerNode);
+      if (built) return built;
+      L.unsupported("SC1090", handlerNode, "async catch handlers of this shape");
     }
     if (handlerNode.parameters.length > 1) {
       L.unsupported("SC1090", handlerNode, "catch handlers with more than one parameter");
