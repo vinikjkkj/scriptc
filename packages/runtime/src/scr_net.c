@@ -1755,7 +1755,9 @@ static void scr_net_sock_connect_done_err(ScrNetSocket *s, int err) {
         s->pending_obj = scr_error_retain(s->dial_errs[s->dial_nerrs - 1]);
       }
     }
-    scr_net_attach_connect_obj(s, err);
+    /* a chain of addresses answers with the AggregateError of its attempts (built where the error is delivered), not
+     * with the last attempt's own Error */
+    if (s->dial_n < 2) scr_net_attach_connect_obj(s, err);
     s->had_error = true;
     scr_net_sock_close_fd(s);
     return;
@@ -3681,13 +3683,13 @@ static void scr_net_dial_log_clear(ScrNetSocket *s) {
 }
 
 /* Node's AggregateError for a chain of attempts that all failed: message "",
- * the last attempt's code, and `errors` (each attempt, in dial order). */
+ * the FIRST attempt's code (NodeAggregateError), and `errors` (each attempt, in dial order). */
 static ScrError *scr_net_dial_aggregate(ScrNetSocket *s) {
-  ScrError *last = s->dial_errs[s->dial_nerrs - 1];
+  ScrError *first = s->dial_errs[0];
   ScrStr *empty = scr_str_new("", 0);
   ScrError *e = scr_error_new(SCR_ERR_AGGREGATE, empty); /* retains the message */
   scr_str_release(empty);
-  scr_error_set_code(e, (const char *)last->code->data);
+  scr_error_set_code(e, (const char *)first->code->data);
   ScrDyn *arr = scr_dyn_new_arr();
   for (size_t i = 0; i < s->dial_nerrs; i++) {
     scr_dyn_arr_push(arr, scr_dyn_from_error(s->dial_errs[i])); /* arr takes the +1 */
