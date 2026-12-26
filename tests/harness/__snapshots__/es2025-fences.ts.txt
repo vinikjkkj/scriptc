@@ -34,15 +34,6 @@ es2025-fences.ts:15:27 - error SC2020: 'new Uint8Array over a resizable ArrayBuf
 
   hint: a maxByteLength options bag makes the buffer resizable, and resizing needs the buffer to exist as a runtime value — no free-standing ArrayBuffer value exists (the buffer here erases into the view): drop the options bag
 
-es2025-fences.ts:18:7 - error SC2020: 'SharedArrayBuffer' is part of the standard library types but has no scriptc lowering yet
-
-  17 | // SharedArrayBuffer growth.
-  18 | const sab = new SharedArrayBuffer(8, { maxByteLength: 16 });
-     |       ^~~
-  19 | sab.grow(16);
-
-  hint: no shared-memory threads exist in a compiled program — Uint8Array is the byte storage
-
 es2025-fences.ts:18:13 - error SC2020: 'new SharedArrayBuffer' is part of the standard library types but has no scriptc lowering yet
 
   17 | // SharedArrayBuffer growth.
