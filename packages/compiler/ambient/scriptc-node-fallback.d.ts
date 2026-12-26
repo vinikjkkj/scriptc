@@ -2724,8 +2724,8 @@ declare module "node:net" {
  * response is setHeader/writeHead/write/end/destroy with Node's framing
  * (Content-Length for a single end(body), chunked after writeHead/write)
  * and the auto Date/Connection headers; writeHead's headers argument is
- * an object literal or a Record<string, string>. request/get dial one
- * connection per call (no agent pooling) with Node's exact wire head. */
+ * an object literal or a Record<string, string>. request/get keep the
+ * connection as Node's global agent does, with Node's exact wire head. */
 declare module "http" {
   import { Server as NetServer, Socket } from "net";
   /* IncomingMessage IS a Readable (see the interface below); the pipe

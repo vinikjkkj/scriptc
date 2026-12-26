@@ -4802,11 +4802,9 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
       }
       case "agent": {
         // Node's agent option. `false` asks for a one-shot dial with
-        // Connection: close — exactly the compiled client's connection
-        // model, so it LOWERS (the header injects below). null/undefined
-        // pick the default agent, whose keep-alive request header the
-        // compiled client already sends (socket REUSE stays the
-        // documented divergence either way). An Agent VALUE (the lowered
+        // Connection: close, so it LOWERS (the header and the runtime's
+        // one-shot mark inject below). null/undefined pick the default
+        // agent, which is what the agent-free call compiles to. An Agent VALUE (the lowered
         // `new http.Agent(...)` handle — a checked-dynamic value) threads
         // through the requestAgent rows: getName-keyed maxSockets
         // accounting over one-dial-per-request connections; a runtime
@@ -4897,21 +4895,22 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
   }
   if (agentClose !== null) {
     // agent: false → Node sends `Connection: close` (its one-shot Agent
-    // sets the header) and tears the socket down with the response — the
-    // compiled client already closes, so the header is the whole
-    // lowering. A user-set connection header wins, Node's rule; a
+    // sets the header) and tears the socket down with the response. A
+    // user-set connection header wins, Node's rule; a
     // non-literal headers record cannot be checked for one, so the combo
     // fences instead of double-sending.
     const strLitAt = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
+    // The pair with the empty name is no header: it tells the runtime this request's connection is its own, neither taken
+    // from the ones kept for requests with no agent nor left among them.
+    const oneShot = [strLitAt(""), strLitAt("")];
     if (headers === null) {
-      headers = { kind: "arrayLit", elems: [strLitAt("Connection"), strLitAt("close")], type: arrayOf(STRING), loc };
+      headers = { kind: "arrayLit", elems: [strLitAt("Connection"), strLitAt("close"), ...oneShot], type: arrayOf(STRING), loc };
     } else if (headers.kind === "arrayLit") {
       const hasConnection = headers.elems.some(
         (el, i) => i % 2 === 0 && el.kind === "strLit" && el.value.toLowerCase() === "connection",
       );
-      if (!hasConnection) {
-        headers = { ...headers, elems: [...headers.elems, strLitAt("Connection"), strLitAt("close")] };
-      }
+      const close = hasConnection ? [] : [strLitAt("Connection"), strLitAt("close")];
+      headers = { ...headers, elems: [...headers.elems, ...close, ...oneShot] };
     } else {
       L.noLowering(
         `${member} with agent: false and a non-literal headers record`,

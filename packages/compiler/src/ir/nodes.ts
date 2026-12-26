@@ -4999,10 +4999,9 @@ export type IrLibFn =
    * client machinery): request/requestCb take (host, port, path, method,
    * timeoutMs, headerPairs, autoEnd[, responseCb]) — headerPairs is the
    * flat [k0,v0,...] array (empty for none), autoEnd true is http.get's
-   * eager end(). The handle owns one dialed connection (NO pooling — the
-   * wire still carries Node's exact head: user headers, then Host,
-   * Connection: keep-alive, and the framing header; the socket closes
-   * when the response completes). The response delivered to responseCb /
+   * eager end(). The handle takes a kept connection or dials one (Node's
+   * global agent; the wire carries Node's exact head: user headers, then
+   * Host, Connection: keep-alive, and the framing header). The response delivered to responseCb /
    * 'response' listeners IS an httpReq (IncomingMessage), status and
    * headers parsed from the wire, body via reqOnData/reqOnEnd. Errors are
    * Node-shaped ('connect ECONNREFUSED ip:port', 'socket hang up') and
