@@ -3488,6 +3488,13 @@ function lowerTlsConnectCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): 
   let opts: IrExpr;
   if (optsNode !== null) {
     LITERAL_IGNORED_KEYS.set(optsNode, TLS_CONNECT_IGNORED_KEYS);
+    // A literal that spreads a checked-dynamic value, or names the `socket` to speak over (typed Duplex, which no
+    // record field holds a Socket as), has no record shape: the whole literal is built dynamic.
+    const dynLiteral = ts.isObjectLiteralExpression(optsNode) && optsNode.properties.some((p) =>
+      ts.isSpreadAssignment(p)
+        ? probeLower(L, p.expression)?.type.kind === "dyn"
+        : p.name !== undefined && ts.isIdentifier(p.name) && p.name.text === "socket");
+    if (dynLiteral) L.dynObjectLiterals.add(optsNode as ts.ObjectLiteralExpression);
     const o = L.lowerExpr(optsNode);
     if (o.type.kind === "dyn") {
       opts = o;
