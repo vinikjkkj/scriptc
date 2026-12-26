@@ -31,7 +31,7 @@ async function messages(deflate: boolean): Promise<void> {
   console.log("case messages deflate=" + deflate);
   await start({ perMessageDeflate: deflate }, (port, server, done) => {
     echo(server);
-    const ws = new WebSocket(url(port), { perMessageDeflate: deflate });
+    const ws = new WebSocket(url(port), { perMessageDeflate: deflate } as any);
     const inputs: (string | Buffer)[] = ["hi", "", "\u00e9\u4e2d", Buffer.from([0, 1, 2, 255]), "x".repeat(200), "y".repeat(70000), Buffer.alloc(200000, 7)];
     let got = 0;
     ws.on("open", () => {
@@ -60,7 +60,7 @@ async function fragments(deflate: boolean): Promise<void> {
         c.send("ef", { fin: true });
       });
     });
-    const ws = new WebSocket(url(port), { perMessageDeflate: deflate });
+    const ws = new WebSocket(url(port), { perMessageDeflate: deflate } as any);
     ws.on("open", () => {
       ws.send("one ", { fin: false });
       ws.ping("mid");

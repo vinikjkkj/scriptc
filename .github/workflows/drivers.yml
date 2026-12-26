@@ -12,7 +12,7 @@ on:
         description: Branch or commit whose compiler is measured
         required: true
       drivers:
-        description: Drivers to build (space or comma separated subset of mysql2 pg ioredis mongodb, plus the connect and roundtrip entries mysql2-connect pg-connect mysql2-roundtrip pg-roundtrip mysql2-pool mysql2-pool-refused ioredis-roundtrip, each also with a -llvm suffix; mysql2-execunion needs no server for the LLVM backend)
+        description: Drivers to build (space or comma separated subset of mysql2 pg ioredis mongodb, plus the connect and roundtrip entries mysql2-connect pg-connect mysql2-roundtrip pg-roundtrip mysql2-pool mysql2-pool-refused ioredis-roundtrip, each also with a -llvm suffix; mysql2-execunion needs no server for the LLVM backend; ws-roundtrip and ws-peer, each also -llvm, -asan and -llvm-asan, need no server)
         required: false
         default: mysql2 pg ioredis mongodb
       run:
@@ -47,6 +47,7 @@ jobs:
           for d in ${DRIVERS//,/ }; do
             case "$d" in
               mysql2|pg|ioredis|mongodb) out+=("\"$d\"") ;;
+              ws-roundtrip|ws-roundtrip-llvm|ws-roundtrip-asan|ws-roundtrip-llvm-asan|ws-peer|ws-peer-llvm|ws-peer-asan|ws-peer-llvm-asan) out+=("\"$d\""); runs+=("\"$d\"") ;;
               mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
@@ -94,7 +95,7 @@ jobs:
           pnpm install --frozen-lockfile
           pnpm build
       - name: Install the rig
-        working-directory: rigsrc/tests/driver-rigs
+        working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || '' }}
         # The box installs the rig without running dependency build scripts
         # (zapo-js's prepare/preinstall); mirror that so pnpm's strict
         # ignored-builds check does not fail the install.
@@ -104,7 +105,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
-          key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/pnpm-lock.yaml') }}
+          key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
       - name: Build the driver
         run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
       - uses: actions/upload-artifact@v4
@@ -177,7 +178,7 @@ jobs:
         with:
           node-version: 24.15.0
       - name: Install the rig
-        working-directory: rigsrc/tests/driver-rigs
+        working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || '' }}
         run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
       - uses: actions/download-artifact@v4
         id: bin
