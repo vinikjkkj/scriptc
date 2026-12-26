@@ -16716,13 +16716,19 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
     // guard over an `object`) is still the checked-dynamic value the guard tested: the narrowing is a validated extraction over it, and
     // a static shape has no storage for a symbol key, so the read goes to the value's own symbol table.
     const narrowedDyn = recvIr !== null && recvIr.kind === "record" && !ts.isPropertyAccessExpression(access.argumentExpression);
-    // A socket handle keeps its symbol-keyed properties in a table of its own (scr_symbol.c): boxed by reference, so every box shows them.
-    // So does a union of runtime error classes (`(RangeError|Error)`): every arm's table is the value's own property bag.
+    // A socket handle keeps its symbol-keyed properties in a table of its own (scr_symbol.c), and so does a runtime stream
+    // (scr_stream.c): boxed by reference, so every box shows them. (`Inflate | null` counts: a null receiver throws at the
+    // box's access, as in Node.) So does a union of runtime error classes (`(RangeError|Error)`): every arm's table is the
+    // value's own property bag.
     const errorUnion = recvIr?.kind === "union" &&
       (L.unions.get(recvIr.unionId)?.arms.every((a) => a.kind === "object" && RUNTIME_ERROR_CLASSES.has(a.className)) ?? false);
-    if (recvIr !== null && recvIr.kind !== "dyn" && recvIr.kind !== "func" && recvIr.kind !== "netSocket" && !errorUnion && !narrowedDyn) return null;
-    let recv = L.lowerExpr(access.expression);
-    if (recv.type.kind === "netSocket" || recv.type.kind === "union" && errorUnion) recv = { kind: "dynFrom", value: recv, type: DYN, loc: recv.loc };
+    const stored = recvIr !== null && recvIr.kind === "union" && !errorUnion ? L.mapTypeOf(L.checker.getNonNullableType(L.typeOf(access.expression))) : recvIr;
+    const runtimeStream = stored !== null && stored.kind === "object" && RUNTIME_STREAM_CLASSES.has(stored.className);
+    if (recvIr !== null && recvIr.kind !== "dyn" && recvIr.kind !== "func" && recvIr.kind !== "netSocket" && !errorUnion && !runtimeStream && !narrowedDyn) return null;
+    let recv = runtimeStream && recvIr!.kind === "union" ? L.lowerExprExpecting(access.expression, DYN) : L.lowerExpr(access.expression);
+    if (recv.type.kind === "netSocket" || (recv.type.kind === "union" && errorUnion) || (runtimeStream && recv.type.kind === "object")) {
+      recv = { kind: "dynFrom", value: recv, type: DYN, loc: recv.loc };
+    }
     if (narrowedDyn && recv.kind === "dynCheck" && recv.value.type.kind === "dyn") recv = recv.value;
     if (recv.type.kind === "func" && canBoxFuncIntoDyn(recv.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
       recv = { kind: "dynFrom", value: recv, type: DYN, loc: recv.loc };

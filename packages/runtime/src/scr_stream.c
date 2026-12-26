@@ -106,6 +106,8 @@ struct ScrStreamState {
   bool has_r, has_w;
   bool passthrough;  /* identity transform (PassThrough) */
   bool is_transform; /* the writable side routes through transform/flush */
+  const ScrStreamNativeOps *native; /* the backing's extra members (zlib), or NULL */
+  ScrDyn *sym_bag;                  /* symbol-keyed properties a program stores on the stream; NULL until the first */
   bool allow_half_open;
   bool auto_destroy, emit_close;
 
@@ -364,6 +366,7 @@ static void scr_stream_state_drop(ScrStreamState *st, bool gc) {
   free(st->pipes.end);
   free(st->drain_srcs.src);
   scr_fs_backing_drop(st->fs); /* closes a still-open fd — no leak on any path */
+  if (!gc) scr_dyn_release(st->sym_bag); /* traced below: the collector accounts for it itself */
   /* The generic native backing (scr_zlib_stream.c's inflater today):
    * runs on BOTH teardown paths, so an inflateEnd is never skipped. */
   if (st->ext_drop != NULL) st->ext_drop(st->ext);
@@ -381,6 +384,7 @@ void scr_stream_st_gcfree(ScrStreamState *st) { scr_stream_state_drop(st, true);
 void scr_stream_st_trace(ScrStreamState *st, ScrTraceVisit visit, void *ctx) {
   if (!st) return;
   if (st->r.next_waiter) visit(st->r.next_waiter, ctx);
+  if (st->sym_bag) visit(st->sym_bag, ctx);
   if (st->r.read_cb) visit(st->r.read_cb, ctx);
   if (st->w.write_cb) visit(st->w.write_cb, ctx);
   if (st->w.final_cb) visit(st->w.final_cb, ctx);
@@ -2048,11 +2052,13 @@ static void scr_stream_finish_maybe(ScrStream *s) {
       st->flush_called = true;
       if (st->flush_cb) {
         st->flush_inv(st->flush_cb, s);
-        return; /* flush_done resumes the finish path */
+        /* flush_done resumes the finish path, except where the finish does not wait for it (node:zlib). */
+        if (st->native == NULL || !st->native->detached_flush || scr_exc_pending()) return;
+      } else {
+        /* no flush: EOF the readable side now */
+        scr_stream_push_null(s);
+        if (scr_exc_pending()) return;
       }
-      /* no flush: EOF the readable side now */
-      scr_stream_push_null(s);
-      if (scr_exc_pending()) return;
     }
     if (st->w.final_cb && !st->w.final_called) {
       st->w.final_called = true;
@@ -2234,6 +2240,31 @@ void scr_stream_set_ext(ScrStream *s, void *ext, void (*drop)(void *)) {
 }
 
 void *scr_stream_ext(const ScrStream *s) { return s->st->ext; }
+void scr_stream_set_native(ScrStream *s, const ScrStreamNativeOps *ops) { s->st->native = ops; }
+const ScrStreamNativeOps *scr_stream_native(const ScrStream *s) { return s->st->native; }
+
+static ScrDyn *scr_stream_hook_sym_bag(void *em, bool create) {
+  if (!scr_stream_is((const ScrEmitter *)em)) return NULL;
+  ScrStreamState *st = ((ScrStream *)em)->st;
+  if (st->sym_bag == NULL && create) st->sym_bag = scr_dyn_new_obj();
+  return st->sym_bag;
+}
+
+static ScrDyn *scr_stream_hook_invoke(void *em, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
+                                      bool *handled) {
+  *handled = false;
+  if (!scr_stream_is((const ScrEmitter *)em)) return NULL;
+  ScrStream *s = (ScrStream *)em;
+  return s->st->native != NULL ? s->st->native->invoke(s, self, method, args, argc, handled) : NULL;
+}
+
+static ScrDyn *scr_stream_hook_get(void *em, const char *key, size_t len) {
+  if (!scr_stream_is((const ScrEmitter *)em)) return NULL;
+  ScrStream *s = (ScrStream *)em;
+  return s->st->native != NULL ? s->st->native->get(s, key, len) : NULL;
+}
+
+static const ScrDynStreamHooks scr_stream_hooks = {&scr_stream_hook_sym_bag, &scr_stream_hook_invoke, &scr_stream_hook_get};
 
 /* The display name inspect reads back, so a zlib stream prints as
  * Unzip/Gunzip/Inflate the way Node's does instead of the bare
@@ -3743,6 +3774,12 @@ static void scr_stream_do_destroy(ScrStream *s, ScrError *err /*borrowed*/) {
   if (st->destroyed || st->destroy_calling) return;
   st->destroyed = true;
   if (err && !st->errored) st->errored = scr_error_retain(err);
+  /* Node's Writable.destroy: end(cb) callbacks still waiting for 'finish' run on a tick, ahead of 'error' -- unless a
+   * write is still in flight (errorBuffer returns early), when they never run. */
+  if (!st->w.writing) {
+    for (size_t i = 0; i < st->w.end_cbs_n; i++) scr_st_tick(s, SCR_ST_WCB_ERR, NULL, st->w.end_cbs[i]);
+    st->w.end_cbs_n = 0;
+  }
   scr_stream_settle_next(s); /* a parked for-await takes its wake tick */
   if (st->r.agen != NULL && !scr_gen_done(st->r.agen)) {
     /* Node's from() gives the stream its own _destroy: 'error'/'close'
@@ -4752,6 +4789,7 @@ static void scr_stream_dispatch(void) {
 }
 
 void scr_stream_install(void) {
+  scr_dyn_stream_hooks = &scr_stream_hooks;
   scr_emitter_on_hook = &scr_stream_on_listener;
   scr_loop_set_stream(&scr_stream_ticks_pending, &scr_stream_dispatch);
 }

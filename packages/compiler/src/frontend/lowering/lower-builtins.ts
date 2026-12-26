@@ -37,6 +37,7 @@ import { awaitDynOf, conditionalSpreadOf, lowerDynObjectLiteral, narrowBridgeDyn
 import { bufEncoding, decoderCtorSpec } from "./lower-containers.js";
 import { HTTP2_CONSTANTS } from "./http2-constants.js";
 import { ZLIB_CONSTANTS } from "./zlib-constants.js";
+import { lowerZlibCreate } from "./lower-zlib-stream.js";
 import { unitOnlyUnion } from "../types.js";
 
 /** SCRIPTC_HKDF_WHY probe: how many hkdfSync calls the sha256 lowering took.
@@ -2047,21 +2048,12 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     }
     // zlib's CODECS take Buffers; a string argument (the lib admits it)
     // gets the wrap-it-first hint instead of a generic type mismatch.
-    // The streaming constructors are not codecs — they take no data at
-    // all, only Node's options object, which has no lowering — so the
-    // Buffer hint would be nonsense there ("createUnzip(Buffer.from(s))"
-    // is not a thing). They get the options story instead.
+    // The streaming constructors are not codecs: they take only Node's options object.
+    if (bi.module === "zlib") {
+      const stream = lowerZlibCreate(L, bi.member, expr);
+      if (stream) return stream;
+    }
     if (bi.module === "zlib" && expr.arguments.length >= 1) {
-      if (bi.member.startsWith("create")) {
-        L.noLowering(
-          `${bi.member} with an options object`,
-          expr.arguments[0]!,
-          "the streaming decompressors lower with Node's DEFAULTS only — chunkSize, " +
-            "windowBits, level and finishFlush each change what the codec does and none " +
-            "reaches it yet, so an options object would be silently ignored: call " +
-            `${bi.member}() with no arguments`,
-        );
-      }
       const dataIr = L.mapTypeOf(L.typeOf(expr.arguments[0]!));
       if (!(dataIr?.kind === "bytes" && dataIr.elem === "u8")) {
         L.noLowering(

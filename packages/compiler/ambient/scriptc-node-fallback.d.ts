@@ -2298,6 +2298,7 @@ declare module "node:readline" {
  * Node's default options; libz links only into zlib-using binaries);
  * gzip and friends typecheck and fence at their use sites. */
 declare module "zlib" {
+  import { Transform } from "stream";
   export const constants: { readonly [name: string]: number };
   /* The constants node:zlib also hangs on its exports object (require / default import). */
   export const Z_NO_FLUSH: number;
@@ -2430,17 +2431,63 @@ declare module "zlib" {
     options: ZlibOptions,
     callback: (err: Error | null, result: Buffer) => void,
   ): void;
-  /* The STREAMING decompressors. Node types each as its own Transform
-   * subclass (Unzip/Gunzip/Inflate/InflateRaw); nothing anybody writes
-   * against them distinguishes one from a Transform, and this compiler
-   * lowers them to that class, so the fallback declares the class they
-   * actually are. Pipe them, pipeline them, or for-await them; errors
-   * (corrupt bytes, a stream that ends mid-member) arrive as the stream's
-   * 'error' event, not as a throw from the call. */
-  export function createInflate(): import("stream").Transform;
-  export function createInflateRaw(): import("stream").Transform;
-  export function createGunzip(): import("stream").Transform;
-  export function createUnzip(): import("stream").Transform;
+  /* The STREAMING codecs: Node's Transform subclasses, which this compiler lowers
+   * to a Transform with the zlib members (flush, params, reset, close,
+   * bytesWritten). Pipe them, pipeline them, or for-await them; errors (corrupt
+   * bytes, a stream that ends mid-member) arrive as the stream's 'error' event,
+   * not as a throw from the call. */
+  export interface ZlibStreamOptions {
+    flush?: number;
+    finishFlush?: number;
+    chunkSize?: number;
+    windowBits?: number;
+    level?: number;
+    memLevel?: number;
+    strategy?: number;
+    dictionary?: Uint8Array | ArrayBuffer;
+    maxOutputLength?: number;
+    rejectGarbageAfterEnd?: boolean;
+    info?: boolean;
+    highWaterMark?: number;
+    readableHighWaterMark?: number;
+    writableHighWaterMark?: number;
+    autoDestroy?: boolean;
+    emitClose?: boolean;
+  }
+  export interface Zlib {
+    readonly bytesWritten: number;
+    close(callback?: () => void): void;
+    flush(kind?: number, callback?: () => void): void;
+    flush(callback?: () => void): void;
+    reset(): void;
+  }
+  export class Inflate extends Transform {}
+  export interface Inflate extends Zlib {}
+  export class InflateRaw extends Transform {}
+  export interface InflateRaw extends Zlib {}
+  export class Gunzip extends Transform {}
+  export interface Gunzip extends Zlib {}
+  export class Unzip extends Transform {}
+  export interface Unzip extends Zlib {}
+  export class Deflate extends Transform {}
+  export interface Deflate extends Zlib {
+    params(level: number, strategy: number, callback: () => void): void;
+  }
+  export class DeflateRaw extends Transform {}
+  export interface DeflateRaw extends Zlib {
+    params(level: number, strategy: number, callback: () => void): void;
+  }
+  export class Gzip extends Transform {}
+  export interface Gzip extends Zlib {
+    params(level: number, strategy: number, callback: () => void): void;
+  }
+  export function createInflate(options?: ZlibStreamOptions): Inflate;
+  export function createInflateRaw(options?: ZlibStreamOptions): InflateRaw;
+  export function createGunzip(options?: ZlibStreamOptions): Gunzip;
+  export function createUnzip(options?: ZlibStreamOptions): Unzip;
+  export function createDeflate(options?: ZlibStreamOptions): Deflate;
+  export function createDeflateRaw(options?: ZlibStreamOptions): DeflateRaw;
+  export function createGzip(options?: ZlibStreamOptions): Gzip;
 }
 declare module "node:zlib" {
   export * from "zlib";

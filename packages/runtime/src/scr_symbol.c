@@ -678,16 +678,29 @@ static bool scr_dsym_engine_bool(ScrDyn *recv, ScrJsvSymOp op, ScrSym *k) {
   return b;
 }
 
-/* A native handle whose tag stores symbol-keyed properties (net.Socket): the BORROWED table object they live in, or NULL
- * (no such tag, or nothing written and `create` is false). Every operation below runs on that table. */
-static ScrDyn *scr_dsym_handle_bag(const ScrDyn *d, bool create) {
-  if (d == NULL || d->kind != SCR_DYN_HANDLE || d->v.handle.tag != SCR_DYNH_NET_SOCKET) return NULL;
+/* A native handle whose tag stores symbol-keyed properties (net.Socket), or a runtime stream: the BORROWED table object they
+ * live in, or NULL (no such storage, or nothing written and `create` is false). Every operation below runs on that table. A
+ * stream keeps the well-known symbols (Symbol.asyncIterator ...) on its class, and a class member or %props table wins. */
+static ScrDyn *scr_dsym_handle_bag(const ScrDyn *d, ScrSym *k, bool create) {
+  if (d == NULL) return NULL;
+  if (d->kind == SCR_DYN_OBJINST) {
+    if (scr_dyn_stream_hooks == NULL) return NULL;
+    ScrEmitter *em = scr_dyn_objinst_emitter(d);
+    if (em == NULL || scr_dyn_objinst_member(d, "%props", 6) != NULL || scr_dsym_inst_member(d, k) != NULL) return NULL;
+    ScrStr *n = scr_sym_to_string(k);
+    const bool well_known = n->len > 14 && memcmp(n->data, "Symbol(Symbol.", 14) == 0;
+    scr_str_release(n);
+    if (well_known) return NULL;
+    /* A read of an unwritten key on a stream answers undefined, so the table is made on demand by reads too. */
+    return scr_dyn_stream_hooks->sym_bag(em, true);
+  }
+  if (d->kind != SCR_DYN_HANDLE || d->v.handle.tag != SCR_DYNH_NET_SOCKET) return NULL;
   const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
   return ops->sym_bag != NULL ? ops->sym_bag(d->v.handle.ptr, create) : NULL;
 }
 
 static ScrDyn *scr_dsym_get(ScrDyn *recv, ScrSym *k, ScrDyn *self) {
-  ScrDyn *held = scr_dsym_handle_bag(recv, false);
+  ScrDyn *held = scr_dsym_handle_bag(recv, k, false);
   if (held != NULL) return scr_dsym_get(held, k, self);
   if (recv != NULL && recv->kind == SCR_DYN_JSVAL) return scr_dsym_engine(recv, SCR_JSV_SYM_GET, k, NULL);
   if (recv != NULL && recv->kind == SCR_DYN_PROXY) {
@@ -802,7 +815,7 @@ static void scr_dsym_set(ScrDyn *recv, ScrSym *k, ScrDyn *v, bool strict, ScrDyn
     scr_dyn_static_copy_refuse("assigning a property");
     return;
   }
-  ScrDyn *held = scr_dsym_handle_bag(recv, true);
+  ScrDyn *held = scr_dsym_handle_bag(recv, k, true);
   if (held != NULL) {
     scr_dsym_set(held, k, v, strict, self);
     return;
@@ -888,7 +901,7 @@ void scr_dyn_sym_set(ScrDyn *recv, ScrSym *k, ScrDyn *v) { scr_dsym_set(recv, k,
 void scr_dyn_sym_set_sloppy(ScrDyn *recv, ScrSym *k, ScrDyn *v) { scr_dsym_set(recv, k, v, false, recv); }
 
 bool scr_dyn_sym_has_own(ScrDyn *recv, ScrSym *k) {
-  ScrDyn *held = scr_dsym_handle_bag(recv, false);
+  ScrDyn *held = scr_dsym_handle_bag(recv, k, false);
   if (held != NULL) return scr_dyn_sym_has_own(held, k);
   if (recv != NULL && recv->kind == SCR_DYN_JSVAL) return scr_dsym_engine_bool(recv, SCR_JSV_SYM_HAS_OWN, k);
   if (recv != NULL && recv->kind == SCR_DYN_PROXY) {
@@ -948,7 +961,7 @@ static ScrDyn *scr_dsym_desc_of_row(const ScrDynSymEnt *row) {
 }
 
 ScrDyn *scr_dyn_sym_get_own_desc(ScrDyn *recv, ScrSym *k) {
-  ScrDyn *held = scr_dsym_handle_bag(recv, false);
+  ScrDyn *held = scr_dsym_handle_bag(recv, k, false);
   if (held != NULL) return scr_dyn_sym_get_own_desc(held, k);
   if (recv != NULL && recv->kind == SCR_DYN_JSVAL) return scr_dyn_jsval_ops()->get_own_desc(recv->v.jsval.cell, scr_dsym_keydyn(k));
   if (recv != NULL && recv->kind == SCR_DYN_PROXY) {
@@ -998,7 +1011,7 @@ ScrDyn *scr_dyn_sym_get_own_desc(ScrDyn *recv, ScrSym *k) {
 }
 
 bool scr_dyn_sym_has(ScrDyn *recv, ScrSym *k) {
-  ScrDyn *held = scr_dsym_handle_bag(recv, false);
+  ScrDyn *held = scr_dsym_handle_bag(recv, k, false);
   if (held != NULL) return scr_dyn_sym_has(held, k);
   if (recv != NULL && recv->kind == SCR_DYN_JSVAL) return scr_dsym_engine_bool(recv, SCR_JSV_SYM_HAS, k);
   if (recv != NULL && recv->kind == SCR_DYN_PROXY) {
@@ -1043,7 +1056,7 @@ bool scr_dyn_sym_has(ScrDyn *recv, ScrSym *k) {
 }
 
 static bool scr_dsym_delete(ScrDyn *recv, ScrSym *k, bool strict, const ScrDyn *self) {
-  ScrDyn *held = scr_dsym_handle_bag(recv, false);
+  ScrDyn *held = scr_dsym_handle_bag(recv, k, false);
   if (held != NULL) return scr_dsym_delete(held, k, strict, self);
   if (recv != NULL && recv->kind == SCR_DYN_JSVAL) return scr_dsym_engine_bool(recv, SCR_JSV_SYM_DELETE, k);
   if (recv != NULL && recv->kind == SCR_DYN_PROXY) {
@@ -1104,7 +1117,7 @@ static bool scr_dsym_delete(ScrDyn *recv, ScrSym *k, bool strict, const ScrDyn *
 }
 
 ScrDyn *scr_dyn_sym_define(ScrDyn *recv, ScrSym *k, ScrDyn *desc) {
-  ScrDyn *held = scr_dsym_handle_bag(recv, true);
+  ScrDyn *held = scr_dsym_handle_bag(recv, k, true);
   if (held != NULL) {
     ScrDyn *r = scr_dyn_sym_define(held, k, desc);
     if (r == NULL) return NULL;
