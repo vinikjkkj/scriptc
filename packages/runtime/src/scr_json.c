@@ -18076,6 +18076,7 @@ static const char *scr_enc_canon_dyn(const ScrDyn *enc, bool lenient) {
   if (enc->kind == SCR_DYN_STR) {
     const ScrStr *s = enc->v.str;
     char low[16];
+    if (s->len == 4 && memcmp(s->data, "utf8", 4) == 0) return "utf8"; /* the spelling every driver passes per field */
     if (s->len > 0 && s->len < sizeof low) {
       for (size_t i = 0; i < s->len; i++) {
         char c = s->data[i];
