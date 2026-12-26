@@ -19227,6 +19227,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26637-mixin-clone-shares-the-listener-table-like-node.js": {
+   "order": [
+    "<repo>/tests/corpus/26637-mixin-clone-shares-the-listener-table-like-node.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts": {
    "order": [
     "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts"
