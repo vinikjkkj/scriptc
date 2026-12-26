@@ -2007,6 +2007,18 @@ static void scr_http_conn_body_done(ScrHttpConn *conn) {
 
 /* Parses one complete request HEAD sitting at buf[0..head_len). Returns
  * false on malformed input (already answered). */
+static bool scr_http_expects_continue(const ScrHttpReq *r) {
+  static const char name[] = "expect", want[] = "100-continue";
+  for (size_t i = 0; i < r->nheaders; i++) {
+    const ScrStr *k = r->hnames[i], *v = r->hvalues[i];
+    if (k->len != sizeof name - 1 || memcmp(k->data, name, k->len) != 0 || v->len != sizeof want - 1) continue;
+    size_t j = 0;
+    while (j < v->len && tolower((unsigned char)v->data[j]) == want[j]) j++;
+    if (j == v->len) return true;
+  }
+  return false;
+}
+
 static bool scr_http_conn_parse_head(ScrHttpConn *conn, size_t head_len) {
   const char *buf = conn->buf;
   const char *line_end = memchr(buf, '\r', head_len);
@@ -2197,6 +2209,12 @@ static bool scr_http_conn_parse_head(ScrHttpConn *conn, size_t head_len) {
   /* consume the head bytes */
   memmove(conn->buf, conn->buf + head_len, conn->len - head_len);
   conn->len -= head_len;
+
+  /* Node's default for Expect: 100-continue: the go-ahead precedes 'request'. */
+  if (!http10 && scr_http_expects_continue(req)) {
+    static const char go[] = "HTTP/1.1 100 Continue\r\n\r\n";
+    scr_net_sock_write_native(conn->sock, go, sizeof go - 1);
+  }
 
   /* fire the 'request' listeners (macrotask, main stack) — snapshot at
    * emit time, the scr_net_fire0 discipline; each listener gets its own
