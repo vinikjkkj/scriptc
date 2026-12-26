@@ -1020,6 +1020,16 @@ static const char scr_hex_digits[] = "0123456789abcdef";
  * — what Buffer.prototype.toString("utf8") does. Output re-encodes as
  * (now valid) UTF-8: worst case 3 bytes per input byte. */
 static ScrStr *scr_bytes_decode_utf8(const uint8_t *in, size_t n) {
+  /* ASCII decodes to itself: one scan, eight bytes at a time, and one copy, with no scratch block. */
+  uint64_t high = 0;
+  size_t k = 0;
+  for (; k + 8 <= n; k += 8) {
+    uint64_t w;
+    memcpy(&w, in + k, 8);
+    high |= w;
+  }
+  for (; k < n; k++) high |= in[k];
+  if ((high & 0x8080808080808080ull) == 0) return scr_str_new(n ? (const char *)in : "", n);
   char *out = malloc(n * 3 + 1);
   if (!out) scr_bytes_oom();
   size_t o = 0;
