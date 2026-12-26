@@ -122,6 +122,8 @@ export function observeCensus(functions: IrFunction[], shapes: Shapes, unions: {
     };
     walk(fn.body);
   }
+  layoutCensus(functions, shapes, sites, chain);
+
   const done = new Set<string>();
   for (const s of sites) {
     if (s.dropped.length === 0) continue;
@@ -137,4 +139,68 @@ export function observeCensus(functions: IrFunction[], shapes: Shapes, unions: {
     const verdict = direct.length > 0 ? "REACHES" : ops.has("dyn") ? "UNKNOWN" : "NO";
     process.stderr.write(`WO ${verdict} ${site} ${s.fromId}->${s.toId} dropped=${s.dropped.slice(0, 12).join(",")}${s.dropped.length > 12 ? `,+${s.dropped.length - 12}` : ""} ${[...ops].map(([o, a]) => `${o}[${a}]`).join(" ")}\n`);
   }
+}
+
+// LAB: which narrowings can be a prefix of the wide struct (rung 1) and which need an offset table (rung 2), and where the latter are read.
+function layoutCensus(functions: IrFunction[], shapes: Shapes, sites: Site[], chain: Map<string, Set<string>>): void {
+  const names = (id: string): string[] => (shapes.get(id)?.fields ?? []).filter((f) => !f.name.startsWith("%")).map((f) => f.name);
+  const edges = new Map<string, Set<string>>();
+  const edge = (w: string, d: string): void => void (edges.get(w) ?? edges.set(w, new Set()).get(w)!).add(d);
+  for (const s of sites) edge(s.fromId, s.toId);
+  for (const [w, ds] of chain) for (const d of ds) edge(w, d);
+  const reads = new Map<string, Map<string, number>>();
+  for (const fn of functions) {
+    if (HELPER_BODIES.test(fn.name)) continue;
+    const walk = (n: unknown): void => {
+      if (n === null || typeof n !== "object") return;
+      const o = n as Node;
+      const k = o["kind"];
+      if ((k === "recordGet" || k === "recordSet" || k === "recordKeyPresent") && typeof o["shapeId"] === "string") {
+        const m = reads.get(o["shapeId"] as string) ?? new Map<string, number>();
+        m.set(fn.name, (m.get(fn.name) ?? 0) + 1);
+        reads.set(o["shapeId"] as string, m);
+      }
+      for (const v of Object.values(o)) walk(v);
+    };
+    walk(fn.body);
+  }
+  const total = (id: string): number => [...(reads.get(id)?.values() ?? [])].reduce((a, b) => a + b, 0);
+  const subset = (a: string, b: string): boolean => {
+    const bs = new Set(names(b));
+    return names(a).every((x) => bs.has(x));
+  };
+  const rung2 = new Set<string>();
+  // every narrow type a shape must start with (directly or through a chain) has to be totally ordered by inclusion
+  const below = new Map<string, Set<string>>();
+  for (const w of edges.keys()) {
+    const all = [...edges.get(w)!];
+    for (let i = 0; i < all.length; i++) for (const d of edges.get(all[i]!) ?? []) if (d !== w && !all.includes(d)) all.push(d);
+    const kept: string[] = [];
+    for (const d of all.sort((a, b) => total(b) - total(a))) {
+      if (d === w) continue;
+      if (subset(d, w) && kept.every((k) => subset(k, d) || subset(d, k))) kept.push(d);
+      else rung2.add(d);
+    }
+    for (const d of kept) for (const e of [w, ...kept]) if (e !== d && subset(d, e)) (below.get(e) ?? below.set(e, new Set()).get(e)!).add(d);
+  }
+  for (const [, ds] of below) {
+    const kept: string[] = [];
+    for (const d of [...ds].filter((x) => !rung2.has(x)).sort((a, b) => total(b) - total(a))) {
+      if (kept.every((k) => subset(k, d) || subset(d, k))) kept.push(d);
+      else rung2.add(d);
+    }
+  }
+  let conflicts = 0;
+  for (const [w, ds] of edges)
+    for (const d of ds)
+      for (const f of shapes.get(d)?.fields ?? []) {
+        const g = shapes.get(w)?.fields.find((x) => x.name === f.name);
+        if (g && JSON.stringify(g.type) !== JSON.stringify(f.type)) conflicts++;
+      }
+  const targets = new Set([...edges.values()].flatMap((v) => [...v]));
+  const sum = (ids: Iterable<string>): number => [...ids].reduce((a, id) => a + total(id), 0);
+  process.stderr.write(`WL wide=${edges.size} narrow=${targets.size} rung2=${rung2.size} readsites_all=${sum(reads.keys())} readsites_narrow=${sum(targets)} readsites_rung2=${sum(rung2)} field_type_conflicts=${conflicts}\n`);
+  const byFn = new Map<string, number>();
+  for (const id of rung2) for (const [fn, n] of reads.get(id) ?? []) byFn.set(fn, (byFn.get(fn) ?? 0) + n);
+  for (const [fn, n] of [...byFn].sort((a, b) => b[1] - a[1])) process.stderr.write(`WL fn ${n} ${fn}\n`);
 }
