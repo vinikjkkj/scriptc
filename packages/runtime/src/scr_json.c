@@ -7824,6 +7824,10 @@ static ScrDyn *scr_dyn_json_tojson(const ScrDyn *d, const char *key, size_t key_
     scr_dyn_release(ikarg);
     return ir;
   }
+  if (d->kind == SCR_DYN_HANDLE && d->v.handle.tag == SCR_DYNH_URL) {
+    const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
+    return ops->invoke(d->v.handle.ptr, (ScrDyn *)d, "toJSON", NULL, 0, "toJSON");
+  }
   if (d->kind == SCR_DYN_HANDLE && d->v.handle.tag == SCR_DYNH_DATE) {
     /* Date.prototype.toJSON: the ISO string, or null for an invalid Date.
      * The one handle with a hook; asked through its ops like regex's
@@ -9315,7 +9319,8 @@ ScrStr *scr_dyn_to_string(const ScrDyn *d, const ScrStr *enc) {
       return scr_str_new("", 0);
     }
     if (d->v.handle.tag == SCR_DYNH_REGEX || d->v.handle.tag == SCR_DYNH_DATE ||
-        d->v.handle.tag == SCR_DYNH_TEXTCODEC) {
+        d->v.handle.tag == SCR_DYNH_TEXTCODEC || d->v.handle.tag == SCR_DYNH_URL ||
+        d->v.handle.tag == SCR_DYNH_SEARCHPARAMS) {
       const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
       ScrDyn *r = ops->invoke(d->v.handle.ptr, (ScrDyn *)d, "toString", NULL, 0, "toString");
       if (r == NULL) return scr_str_new("", 0); /* threw — pending */
