@@ -57,6 +57,11 @@ typedef struct {
 struct ScrPoller {
   ScrpEntry *entries;
   size_t n, cap;
+  /* A table past one stack batch polls from these (all_cap entries each), and a drain that filled its caller's array
+   * starts the next one after the last socket it delivered, so no socket waits behind the busy ones for ever. */
+  WSAPOLLFD *all_fds;
+  ScrpEntry **all_owners;
+  size_t all_cap, start;
   ScrPoller *live_next; /* scrp_live chain — see scrp_wait_win32 */
 };
 
@@ -138,6 +143,8 @@ void scrp_poller_free(ScrPoller *p) {
   }
   for (size_t i = 0; i < p->n; i++) scrp_drop_event(&p->entries[i]);
   free(p->entries);
+  free(p->all_fds);
+  free(p->all_owners);
   free(p);
   WSACleanup();
 }
@@ -215,12 +222,33 @@ int scrp_drain(ScrPoller *p, ScrPollerEvent *out, int max) {
     }
     i++;
   }
-  /* Socket readiness: poll the whole table with a zero timeout. */
+  /* Socket readiness: poll the whole table with a zero timeout. WSAPoll takes any number of sockets; a table past the
+   * stack batch borrows the poller's own arrays. */
   enum { SCRP_BATCH = 64 };
-  WSAPOLLFD pfds[SCRP_BATCH];
-  ScrpEntry *owners[SCRP_BATCH];
+  WSAPOLLFD batch_fds[SCRP_BATCH];
+  ScrpEntry *batch_owners[SCRP_BATCH];
+  WSAPOLLFD *pfds = batch_fds;
+  ScrpEntry **owners = batch_owners;
+  size_t room = SCRP_BATCH;
+  if (p->n > SCRP_BATCH) {
+    if (p->all_cap < p->n) {
+      WSAPOLLFD *fds = realloc(p->all_fds, p->cap * sizeof *fds);
+      if (fds != NULL) p->all_fds = fds;
+      ScrpEntry **own = realloc(p->all_owners, p->cap * sizeof *own);
+      if (own != NULL) p->all_owners = own;
+      if (fds != NULL && own != NULL) p->all_cap = p->cap;
+    }
+    if (p->all_cap >= p->n) {
+      pfds = p->all_fds;
+      owners = p->all_owners;
+      room = p->n;
+    }
+  }
+  size_t start = p->start < p->n ? p->start : 0;
+  p->start = 0;
   ULONG npfds = 0;
-  for (size_t i = 0; i < p->n && npfds < SCRP_BATCH; i++) {
+  for (size_t k = 0; k < p->n && npfds < room; k++) {
+    size_t i = start + k < p->n ? start + k : start + k - p->n;
     ScrpEntry *e = &p->entries[i];
     if ((e->mask & SCRP_TIMER) != 0) continue;
     pfds[npfds].fd = (SOCKET)e->fd;
@@ -239,7 +267,11 @@ int scrp_drain(ScrPoller *p, ScrPollerEvent *out, int max) {
     if (filled > 0) scrp_drain_progress = true;
     return filled; /* none/failed: a spurious pass */
   }
-  for (ULONG i = 0; i < npfds && filled < max; i++) {
+  for (ULONG i = 0; i < npfds; i++) {
+    if (filled >= max) {
+      p->start = (size_t)(owners[i] - p->entries);
+      break;
+    }
     SHORT re = pfds[i].revents;
     if (re == 0) continue;
     ScrpEntry *e = owners[i];
@@ -283,9 +315,8 @@ int scrp_drain(ScrPoller *p, ScrPollerEvent *out, int max) {
  *   behaviour plus a few turns, never a busy loop.
  *
  * - WaitForMultipleObjects tops out at 64 handles and one is the timer,
- *   so at most 63 sockets get the fast path. Past that the rest still
- *   wake at the caller's cap, which is the latency bound they had before
- *   — no socket is made worse, some are simply not made better.
+ *   so at most 63 sockets get the fast path. With more, the wait is cut
+ *   to 1 ms so the next drain (which polls them all) sees the rest.
  *
  * - The deadline arm is a high-resolution waitable timer for the same
  *   reason scr_async.c's sleep uses one: nanosleep ignores the timer
@@ -316,13 +347,18 @@ bool scrp_wait_win32(double ms) {
   HANDLE handles[MAXIMUM_WAIT_OBJECTS];
   WSAPOLLFD pfds[SCRP_WAIT_MAX];
   ULONG n = 0;
+  bool left_out = false; /* a socket past what one wait can take */
 
-  for (ScrPoller *p = scrp_live; p != NULL && n < SCRP_WAIT_MAX; p = p->live_next) {
-    for (size_t i = 0; i < p->n && n < SCRP_WAIT_MAX; i++) {
+  for (ScrPoller *p = scrp_live; p != NULL && !left_out; p = p->live_next) {
+    for (size_t i = 0; i < p->n; i++) {
       ScrpEntry *e = &p->entries[i];
       if ((e->mask & SCRP_TIMER) != 0) continue;
       if ((e->mask & (SCRP_READABLE | SCRP_WRITABLE)) == 0) continue;
       if (e->fd < 0) continue;
+      if (n >= SCRP_WAIT_MAX) {
+        left_out = true;
+        break;
+      }
       if (e->ev == NULL || e->ev_mask != e->mask) {
         if (e->ev == NULL) {
           WSAEVENT h = WSACreateEvent();
@@ -369,6 +405,9 @@ bool scrp_wait_win32(double ms) {
   }
   if (scrp_wait_timer == NULL) return false; /* pre-1803: the old sleep */
   if (!(ms > 0.0)) ms = 0.0;
+  /* Nothing wakes this wait for a socket left out of it, so it ends at the reap granularity instead of the caller's
+   * (possibly long, when every socket is unref'd) deadline. */
+  if (left_out && ms > 1.0) ms = 1.0;
   double units = ms * 10000.0;
   if (units > 9.0e18) units = 9.0e18;
   LARGE_INTEGER due;
