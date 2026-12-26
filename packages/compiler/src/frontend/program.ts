@@ -2477,6 +2477,47 @@ function runsCode7(node: ts.Node): boolean {
   return found;
 }
 
+/** The top-level statements of `sf` that put a class on `exports` where a read through the module answers the class itself: tsc's
+ * `export class C` (`exports.C = void 0` hoisted, `exports.C = C` below the class), and a re-export of such a name — `exports.n = B.m` over a
+ * required module, the form `export * from` and `export { m as n } from` compile to. In statement order. */
+function cjsClassAttachments7(program: ts.Program, sf: ts.SourceFile, seen: Set<ts.SourceFile>): { name: string; stmt: ts.Statement }[] {
+  if (seen.has(sf)) return [];
+  seen.add(sf);
+  const classes = new Set<string>();
+  const hoisted = new Set<string>();
+  const required = new Map<string, ts.SourceFile>();
+  const out: { name: string; stmt: ts.Statement }[] = [];
+  for (const stmt of sf.statements) {
+    if (ts.isClassDeclaration(stmt) && stmt.name !== undefined) classes.add(stmt.name.text);
+    if (ts.isVariableStatement(stmt)) {
+      for (const d of stmt.declarationList.declarations) {
+        const init = d.initializer;
+        if (!ts.isIdentifier(d.name) || init === undefined || !ts.isCallExpression(init) || init.expression.getText() !== "require") continue;
+        const spec = init.arguments[0];
+        const to = spec !== undefined && ts.isStringLiteral(spec) ? resolveImport7(program, sf, spec.text) : null;
+        if (to !== null) required.set(d.name.text, to);
+      }
+    }
+    if (!ts.isExpressionStatement(stmt)) continue;
+    let x: ts.Expression = stmt.expression;
+    const names: string[] = [];
+    while (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(x.left) && x.left.expression.getText() === "exports") {
+      names.push(x.left.name.text);
+      x = x.right;
+    }
+    if (ts.isVoidExpression(x)) for (const n of names) hoisted.add(n);
+    else if (ts.isIdentifier(x) && classes.has(x.text)) {
+      for (const n of names) if (hoisted.has(n)) out.push({ name: n, stmt });
+    } else if (ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression)) {
+      const from = required.get(x.expression.text);
+      const member = x.name.text;
+      if (from !== undefined && cjsClassAttachments7(program, from, seen).some((a) => a.name === member)) for (const n of names) out.push({ name: n, stmt });
+    }
+  }
+  seen.delete(sf);
+  return out;
+}
+
 /** tsc's `export class C` (`exports.C = void 0` above the class, `exports.C = C` below) is compiled as the class itself, which has no "not attached yet":
  * a member read before that statement ran must answer undefined and cannot. So a back edge onto such a module is admitted only when `importer` cannot
  * run before the statement: the exporter requires nothing of the cluster above it, or no top level that executes before it runs any code. */
@@ -2496,26 +2537,9 @@ function cjsClassExportBeforeCycleOffence7(
   });
   if (read.size === 0) return null;
   const dep = e.dep;
-  const classes = new Set<string>();
-  const hoisted = new Set<string>();
-  let attach: { name: string; stmt: ts.Statement } | null = null;
-  for (const stmt of dep.statements) {
-    if (ts.isClassDeclaration(stmt) && stmt.name !== undefined) classes.add(stmt.name.text);
-    if (!ts.isExpressionStatement(stmt)) continue;
-    let x: ts.Expression = stmt.expression;
-    const names: string[] = [];
-    while (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(x.left) && x.left.expression.getText() === "exports") {
-      names.push(x.left.name.text);
-      x = x.right;
-    }
-    if (ts.isVoidExpression(x)) for (const n of names) hoisted.add(n);
-    else if (ts.isIdentifier(x) && classes.has(x.text)) {
-      const name = names.find((n) => hoisted.has(n) && read.has(n));
-      // The LAST such statement decides: every class before it has run too.
-      if (name !== undefined) attach = { name, stmt };
-    }
-  }
-  if (attach === null) return null;
+  // The LAST such statement decides: every class before it has run too.
+  const attach = cjsClassAttachments7(program, dep, new Set()).filter((a) => read.has(a.name)).at(-1);
+  if (attach === undefined) return null;
   const at = attach.stmt.getStart(dep);
   const members = new Set(comp);
   let early = false;
