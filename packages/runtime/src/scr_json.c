@@ -18363,3 +18363,24 @@ void scr_lazy_clo_release(void *slot) {
 void scr_lazy_clo_trace(void *slot, ScrTraceVisit visit, void *ctx) {
   visit(scr_lazy_clo_is(slot) ? scr_lazy_clo_dyn(slot) : slot, ctx);
 }
+
+/* lab/fieldview-reach: how often each record builder ran, by source. */
+#define SCR_LAB_REACH_MAX 4096
+static struct { const char *tag; unsigned long long plain, projected; } scr_lab_reach_t[SCR_LAB_REACH_MAX];
+static int scr_lab_reach_n;
+static void scr_lab_reach_dump(void) {
+  if (getenv("SCR_NUMSTAT") == NULL) return;
+  for (int i = 0; i < scr_lab_reach_n; i++)
+    fprintf(stderr, "NUMSTAT reach %s plain=%llu projected=%llu\n", scr_lab_reach_t[i].tag, scr_lab_reach_t[i].plain, scr_lab_reach_t[i].projected);
+}
+void scr_lab_reach(const char *tag, int projected) {
+  int i = 0;
+  while (i < scr_lab_reach_n && scr_lab_reach_t[i].tag != tag) i++;
+  if (i == scr_lab_reach_n) {
+    if (i == SCR_LAB_REACH_MAX) return;
+    if (i == 0) atexit(scr_lab_reach_dump);
+    scr_lab_reach_t[i].tag = tag;
+    scr_lab_reach_n++;
+  }
+  if (projected) scr_lab_reach_t[i].projected++; else scr_lab_reach_t[i].plain++;
+}

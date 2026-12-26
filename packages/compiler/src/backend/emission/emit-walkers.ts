@@ -2861,6 +2861,10 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           d.push(`  r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(${wide || inst || jsv ? "(sc_orig->kind == SCR_DYN_OBJINST ? sc_orig : d)" : "d"});`);
         }
         const buildInternal = new Set(internalSlotFields(shape));
+        if (!soft && (shape.view === true || shape.fields.some((f) => f.type.kind === "func"))) {
+          const tag = `${t.shapeId} view=${Number(shape.view === true)} lazyData=${Number(shape.lazyData === true)} lazyFn=${Number(shape.lazyFn === true)} {${shape.fields.map((f) => f.name).join(",").slice(0, 120)}}`;
+          d.push(`  { extern void scr_lab_reach(const char *, int); scr_lab_reach(${cStringLiteral(Buffer.from(tag, "utf8"))}, ${wide || inst || jsv ? "sc_proj != NULL" : "0"}); }`);
+        }
         // LAZY DATA MEMBERS: a view of a plain object leaves them in the object.
         const lazyData = !soft && shape.lazyData === true;
         // A source projected from an instance, a function or the engine is read eagerly; only a plain object (`sc_proj == NULL`) is lazy.
