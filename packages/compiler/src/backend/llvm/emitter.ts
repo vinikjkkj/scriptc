@@ -8064,7 +8064,7 @@ class LlEmitter {
           const flag = errorOwnFlagFor(this.mod.classes ?? [], s.className, s.field);
           if (flag !== null) {
             this.declare(`declare void @scr_error_mark_own(ptr, i32)`);
-            B.line(`call void @scr_error_mark_own(ptr ${obj.name}, i32 ${(flag === "%ownName" ? 0 : 2) | (errorChainHasInferredFields(this.mod.classes ?? [], s.className) ? 4 : 0)})`);
+            B.line(`call void @scr_error_mark_own(ptr ${obj.name}, i32 ${(flag === "%ownName" ? 0 : 2) | (errorChainHasInferredFields(this.mod.classes ?? [], s.className) ? 4 : 0) | (s.declaredAt !== undefined ? 8 | (s.declaredAt << 4) : 0)})`);
           }
         }
         // A WRITE creates an own property — JS's [[Set]], and the reason a
