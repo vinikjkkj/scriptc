@@ -96,6 +96,7 @@ try {
     await self.sendConversation('live message one')
     await self.sendConversation('live message two')
     await sleep(3000)
+    if (process.env.SMAPS_IDLE_MARK) { writeFileSync(process.env.SMAPS_IDLE_MARK, '1'); await sleep(Number(process.env.SMAPS_IDLE_S ?? 60) * 1000) } // lab: one session connected and idle after its history sync
     const GETS = ['/health', '/sessions', '/sessions/rows', '/sessions/connection', '/s/drive/state', '/store/threads', '/store/tables', '/store/counts',
         '/store/contacts', '/events', '/messages', '/credentials', '/clockSkewMs', '/auth/getState',
         '/store/thread?jid=55119101000@s.whatsapp.net', '/store/messages?thread=55119101000@s.whatsapp.net', '/store/messages?thread=55119101000@s.whatsapp.net&limit=2', '/store/message?id=3A100FFFFFFFFFFFFFFF', '/store/contact?jid=5511920387975@s.whatsapp.net', '/store/threads?limit=2', '/sessions/rows?id=drive',

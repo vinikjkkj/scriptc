@@ -55,10 +55,11 @@ for (let rep = 0; rep < reps; rep++) {
   }
 }
 for (const run of results.runs) run.parity = nodeHash === null ? 'no-node-ref' : run.parity_md5 === nodeHash ? 'SAME' : 'DIFFERS'
-if (smaps) for (const a of arms) {
+if (smaps) for (const a of all) {
   const label = a.split(':')[0]; resetdb()
   const sj = `${out}/${label}.smaps.json`
-  spawnSync('python3', [`${ROOT}/harness/smapspeak.py`, sj, '--', bin(a)], { cwd: TREE, env: envFor(), timeout: 3600e3 })
+  const sr = spawnSync('python3', [`${ROOT}/harness/smapspeak.py`, sj, '--', ...(label === 'node' ? [NODE, '--import', 'tsx', entry] : [bin(a)])], { cwd: TREE, env: { ...envFor(), SMAPS_IDLE_MARK: '', SMAPS_STDOUT: '' }, maxBuffer: 1 << 28, timeout: 3600e3 })
+  for (const l of String(sr.stderr ?? '').split('\n')) if (l.startsWith('SMAPS')) console.error(l)
   try { results.smaps[label] = JSON.parse(readFileSync(sj, 'utf8')) } catch { results.smaps[label] = null }
 }
 if (irMsgs > 0) for (const a of arms) {

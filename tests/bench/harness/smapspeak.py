@@ -9,6 +9,15 @@ import sys, os, time, json, subprocess, re
 out = sys.argv[1]; cmd = sys.argv[sys.argv.index('--') + 1:]
 # SMAPS_STDOUT=inherit: the lane's output stays on this process's stdout (the REST scenario reads the app's QR line from it); default: <out>.stdout
 so = None if os.environ.get('SMAPS_STDOUT') == 'inherit' else open(out + '.stdout', 'wb')
+# lab idle snapshot: SMAPS_IDLE_S=<seconds the lane stays idle>; the idle window starts when the file SMAPS_IDLE_MARK appears or the lane prints IDLE-BEGIN
+IDLE_S = float(os.environ.get('SMAPS_IDLE_S') or 0); MARK = os.environ.get('SMAPS_IDLE_MARK') or (out + '.idlemark')
+if os.path.exists(MARK): os.remove(MARK)
+os.environ['SMAPS_IDLE_MARK'] = MARK
+idle_at = None; idle = None
+def marked():
+    if os.path.exists(MARK): return True
+    if so is None: return False
+    with open(out + '.stdout', 'rb') as f: return b'IDLE-BEGIN' in f.read()
 p = subprocess.Popen(cmd, stdout=so, stderr=subprocess.STDOUT)
 best = (0, None); best_t = 0.0; samples = 0; hwm = 0; t0 = time.time(); tl = []
 def rss_kb(pid):
@@ -29,6 +38,12 @@ while p.poll() is None:
         if r > best[0]:
             s = snap(p.pid)
             if s: best = (r, s); best_t = round(time.time() - t0, 3)
+    if IDLE_S and idle is None:
+        if idle_at is None:
+            if samples % 20 == 0 and marked(): idle_at = time.time()
+        elif time.time() - idle_at >= IDLE_S - 5:
+            s = snap(p.pid)
+            if s and r: idle = (r, s)
     time.sleep(0.01)
 def parse(s):
     cls = {}; cur = None; perms = ''; name = ''
@@ -45,12 +60,24 @@ def parse(s):
                 kind = 'main-binary' if base == os.path.basename(cmd[0]) else 'shared-libs'
                 c = f'{kind}:' + ('code(r-x)' if 'x' in perms else 'rw-data' if 'w' in perms else 'rodata(r--)')
             else: c = 'other:' + name
-            cur = cls.setdefault(c, {'Rss': 0, 'Pss': 0, 'Private_Dirty': 0, 'Anonymous': 0, 'maps': 0}); cur['maps'] += 1
+            cur = cls.setdefault(c, {'Rss': 0, 'Pss': 0, 'Private_Dirty': 0, 'Anonymous': 0, 'Shared_Clean': 0, 'Shared_Dirty': 0, 'Private_Clean': 0, 'maps': 0}); cur['maps'] += 1
             continue
-        m = re.match(r'^(Rss|Pss|Private_Dirty|Anonymous):\s+(\d+) kB', l)
+        m = re.match(r'^(Rss|Pss|Private_Dirty|Anonymous|Shared_Clean|Shared_Dirty|Private_Clean):\s+(\d+) kB', l)
         if m and cur is not None: cur[m.group(1)] += int(m.group(2))
     return cls
 res = {'cmd': cmd, 'exit': p.returncode, 'peak_vmrss_kb': best[0], 'peak_at_s': best_t, 'samples': samples, 'timeline': tl[::max(1, len(tl) // 40)]}
 if best[1]: res['classes'] = parse(best[1]); res['sum_rss_kb'] = sum(v['Rss'] for v in res['classes'].values())
+if idle: res['idle'] = {'vmrss_kb': idle[0], 'classes': parse(idle[1])}
+for tag, st in (('PEAK', best[1]), ('IDLE', idle[1] if idle else None)):
+    if not st: continue
+    for k, v in sorted(parse(st).items(), key=lambda kv: -kv[1]['Rss']):
+        print('SMAPS|%s|%s|%s|rss=%d|pdirty=%d|pclean=%d|sclean=%d|anon=%d' % (os.path.basename(out), tag, k, v['Rss'], v['Private_Dirty'], v['Private_Clean'], v['Shared_Clean'], v['Anonymous']), file=sys.stderr)
+    files = {}; name = None
+    for l in st.split('\n'):
+        m = re.match(r'^[0-9a-f]+-[0-9a-f]+ (\S+) \S+ \S+ \S+\s*(.*)$', l)
+        if m: name = os.path.basename(m.group(2).strip()) or 'anon'; continue
+        m = re.match(r'^Rss:\s+(\d+) kB', l)
+        if m and name: files[name] = files.get(name, 0) + int(m.group(1))
+    print('SMAPSFILES|%s|%s|%s' % (os.path.basename(out), tag, ' '.join('%s=%d' % kv for kv in sorted(files.items(), key=lambda kv: -kv[1])[:14])), file=sys.stderr)
 json.dump(res, open(out, 'w'), indent=1)
 print(out, 'exit', p.returncode, 'peak', best[0], 'kB')

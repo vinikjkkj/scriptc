@@ -75,7 +75,8 @@ if (smaps) for (const a of all) {
   const sj = `${run}/smaps.json`
   const cmd = label === 'node' ? [NODE, `${APPDIR}/zapo-rest-mysql.ts`] : [bin]
   const env = { ...process.env, RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, SMAPS_STDOUT: 'inherit' }
-  const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, 'python3', `${ROOT}/harness/smapspeak.py`, sj, '--', ...cmd], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
+  const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, 'python3', `${ROOT}/harness/smapspeak.py`, sj, '--', ...cmd], { cwd: TREE, env: { ...env, SMAPS_IDLE_MARK: process.env.SMAPS_IDLE_S ? `${run}/idle.mark` : '' }, maxBuffer: 1 << 28, timeout: 900e3 })
+  for (const l of String(r.stderr ?? '').split('\n')) if (l.startsWith('SMAPS')) console.error(l)
   writeFileSync(`${run}/arm.stdout.txt`, r.stdout.toString()); writeFileSync(`${run}/arm.stderr.txt`, r.stderr.toString().slice(-20000))
   let sm = null, tm = null; try { sm = JSON.parse(readFileSync(sj, 'utf8')) } catch {}
   try { tm = JSON.parse(readFileSync(`${run}/arm/times.json`, 'utf8')) } catch {}
