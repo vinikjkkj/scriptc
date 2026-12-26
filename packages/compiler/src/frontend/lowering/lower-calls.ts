@@ -2,7 +2,7 @@
  * argument completion (optional/default/rest, explicit-undefined ≡ omission),
  * function/lambda lowering and signature collection, and monomorphizing
  * generic instantiation (bounded by MAX_GENERIC_INSTANCES). */
-import { agentProtoGetName, agentPortFunction, nodeAgentHeritage } from "../node-agent-port.js";
+import { agentProtoGetName, agentPortFunction, eventsOnceSig, nodeAgentHeritage } from "../node-agent-port.js";
 import { programAssignsNonPlainPrototype } from "./prim-subclass-gate.js";
 import { fieldHoldsThisFn } from "./lower-thisfields.js";
 import { stringFromCharCodeCallAliasOf, timerDelayArg } from "./lower-builtins.js";
@@ -6185,6 +6185,7 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
         // bake at the call site — no runtime entry exists to table.
         const cryptoServed = L.lowerCryptoModuleCall(expr, bi, loc);
         if (cryptoServed) return cryptoServed;
+        if (bi.module === "events" && bi.member === "once") return lowerEventsOnceCall(L, expr, loc);
         const builtinFn = builtinModuleFnOf(L, bi.module, bi.member);
         if (!builtinFn) {
           // Typed by @types/node (the fallback declarations only declare
@@ -18668,4 +18669,22 @@ function bufOnlyDynCall(L: Lowerer, call: ts.CallExpression, access: ts.Property
   return L.coerceInto(call, dynCall, want);
 }
 
-
+/** events.once(emitter, name, options): the port's function (node-events-once.ts) over the emitter as a dynamic value.
+ * The emitters taken are the ones whose once / removeListener dispatch dynamically; another handle kind is refused
+ * here, not by a throw when it runs. */
+export function lowerEventsOnceCall(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): IrExpr {
+  const withOptions = call.arguments.length === 3;
+  const fn = withOptions ? "scEventsOnceWith" : "scEventsOnce";
+  const sig = eventsOnceSig(L, fn);
+  if (sig === null || call.arguments.length < 2 || call.arguments.length > 3 || call.arguments.some(ts.isSpreadElement)) {
+    L.noLowering("events.once in this form", call, "the lowered forms are once(emitter, name) and once(emitter, name, options)");
+  }
+  const emitter = L.lowerExpr(call.arguments[0]!);
+  const kind = emitter.type.kind;
+  if (kind !== "netSocket" && kind !== "netServer" && kind !== "dyn" && kind !== "object" && kind !== "union") {
+    L.noLowering(`events.once over '${L.fmt(emitter.type)}'`, call.arguments[0]!, "the lowered emitters are sockets, servers and EventEmitters");
+  }
+  const args = [L.coerceInto(call.arguments[0]!, emitter, DYN), L.lowerExprExpecting(call.arguments[1]!, DYN)];
+  if (withOptions) args.push(L.lowerExprExpecting(call.arguments[2]!, sig!.params[2]!.type));
+  return { kind: "call", callee: sig!.name, args, type: sig!.returnType, loc };
+}
