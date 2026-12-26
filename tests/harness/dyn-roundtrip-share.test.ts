@@ -57,6 +57,8 @@ const COUNT = (store: string): string =>
     "const N = 2000",
     "const p = new P()",
     "const cs = []",
+    // the lengths start past 1023: a number in [-128, 1023] kept by a store is the one shared box, so only larger values count one allocation each
+    "for (let i = 0; i < 1024; i++) { const c = {}; p.fill(1, p.q.length); p.q.push(c) }",
     "for (let i = 0; i < N; i++) {",
     "  const c = {}",
     "  const position = p.q.length",
