@@ -145,8 +145,11 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
           JSDOC_PARAM_PLANS.set(p, "dyn");
           JSDOC_ESCAPING_FNS.add(n);
         }
-        // `@param {(String|String[])} [protocols]` on ws's constructor, whose body then takes the options object passed in that
-        // position (`typeof protocols === 'object'`): the body itself says other values arrive, so the claim types nothing.
+      }
+      // `@param {(String|String[])} [protocols]` on ws's constructor, whose body then takes the options object passed in that
+      // position (`typeof protocols === 'object'`): the body itself says other values arrive, so the claim types nothing. The
+      // checker error on such an argument is dropped (program.ts), so this has to cover every function form that one does.
+      if (js && ts.isFunctionLike(n) && "body" in n && n.body !== undefined) {
         for (const p of n.parameters) {
           if (!ts.isIdentifier(p.name) || !bodyAcceptsOtherObjects(checker, p, n.body)) continue;
           untype(p as ts.ParameterDeclaration & { name: ts.Identifier });
