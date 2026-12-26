@@ -12278,6 +12278,95 @@ function viewSpreadSource(L: Lowerer, node: ts.Expression): boolean {
   return risk === null || risk.why === "dyn";
 }
 
+/** An expression that may be lowered twice: it holds no function or class (a second lowering would lift a second copy) and no suspension point. */
+function relowerable(node: ts.Node): boolean {
+  if (
+    ts.isArrowFunction(node) || ts.isFunctionExpression(node) || ts.isClassExpression(node) || ts.isMethodDeclaration(node) ||
+    ts.isGetAccessorDeclaration(node) || ts.isSetAccessorDeclaration(node) || ts.isAwaitExpression(node) || ts.isYieldExpression(node)
+  ) {
+    return false;
+  }
+  let ok = true;
+  node.forEachChild((c) => {
+    if (ok && !relowerable(c)) ok = false;
+  });
+  return ok;
+}
+
+/** The view grant belongs to the SHAPE, a view to the VALUE: a spread of a source that is a plain struct at run time needs no object. Answers
+ * `the source is a view, or lacks a member the literal writes ? viaDyn : the declared-field build`, or null when the declared-field build could
+ * differ from the copy of the object. Served: one spread, written first, from a shape whose members the target holds (at the same type unless the
+ * literal overwrites them) in the same order, with every new name declared after them, and members that can be lowered twice. */
+function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrType & { kind: "record" }, viaDyn: IrExpr): IrExpr | null {
+  const shape = L.shapes.get(want.shapeId);
+  if (shape === undefined || shape.tuple === true || shape.indexValue !== undefined || shape.declaredOrder === undefined) return null;
+  const first = expr.properties[0];
+  if (first === undefined || !ts.isSpreadAssignment(first) || conditionalSpreadOf(first.expression) !== null || !pureMemberChain(first.expression)) return null;
+  // The names the literal writes, in the order it writes them.
+  const written: string[] = [];
+  for (const p of expr.properties.slice(1)) {
+    if (!relowerable(p)) return null;
+    if (ts.isSpreadAssignment(p)) {
+      // `...(c ? { k: v } : {})` writes k on one arm; any other second spread has its own key order.
+      const conditional = conditionalSpreadOf(p.expression);
+      if (conditional === null || conditional === "unsupported") return null;
+      for (const q of conditional.props) written.push((q.name as ts.Identifier | ts.StringLiteral).text);
+    } else if (p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) {
+      written.push(p.name.text);
+    } else {
+      return null;
+    }
+  }
+  const probed = probeLower(L, first.expression);
+  if (probed === null || probed.type.kind !== "record" || !L.isViewShape(probed.type)) return null;
+  const sourceId = probed.type.shapeId;
+  const from: IrRecordShape | undefined = L.shapes.get(sourceId);
+  if (from === undefined || from.tuple === true || from.indexValue !== undefined) return null;
+  const declared = shape.declaredOrder;
+  if (from !== shape) {
+    if (from.keyOrders !== undefined || shape.keyOrders !== undefined || from.declaredOrder === undefined) return null;
+    if (!from.fields.every((f) => shape.fields.some((g) => g.name === f.name && (written.includes(f.name) || typeEquals(f.type, g.type))))) return null;
+    const carried = declared.filter((n) => from.declaredOrder!.includes(n));
+    if (carried.length !== from.declaredOrder.length || carried.some((n, i) => n !== from.declaredOrder![i])) return null;
+  }
+  // A member the source lacks is appended by the copy of the object, and built at its declared place by the field build.
+  let last = Math.max(-1, ...from.fields.map((f) => declared.indexOf(f.name)));
+  const mayBeAbsent: string[] = [];
+  for (const name of written) {
+    const at = declared.indexOf(name);
+    if (at < 0) return null;
+    const own = from.fields.find((f) => f.name === name);
+    if (own === undefined) {
+      if (at < last) return null;
+      last = at;
+    } else if (at !== declared.length - 1 && own.type.kind === "union" && isUndefinedArmedUnion(own.type, (id) => L.unions.get(id))) {
+      mayBeAbsent.push(name);
+    }
+  }
+  const saved = L.diagSink;
+  const captured: typeof L.diags = [];
+  L.diagSink = captured;
+  L.viewSpreadPlain.add(expr);
+  let plain: IrExpr | null = null;
+  try {
+    plain = lowerObjectLiteral(L, expr);
+  } catch (e) {
+    if (!(e instanceof PoisonError)) throw e;
+  } finally {
+    L.viewSpreadPlain.delete(expr);
+    L.diagSink = saved;
+  }
+  if (plain === null || captured.length > 0 || plain.type.kind !== "record" || plain.type.shapeId !== want.shapeId) return null;
+  const loc = locOf(expr);
+  const source = (): IrExpr => L.lowerExpr(first.expression);
+  let cond: IrExpr = { kind: "recordIsView", obj: source(), shapeId: sourceId, type: BOOL, loc };
+  for (const name of mayBeAbsent) {
+    const present: IrExpr = { kind: "recordKeyPresent", obj: source(), shapeId: sourceId, field: name, type: BOOL, loc };
+    cond = { kind: "logical", op: "||", left: cond, right: { kind: "unary", op: "!", operand: present, type: BOOL, loc }, type: BOOL, loc };
+  }
+  return { kind: "ternary", cond, then: viaDyn, else_: plain, type: want, loc };
+}
+
 export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression): IrExpr {
     const loc = locOf(expr);
     // A literal the LOWERING marked as a dyn object (the property-
@@ -12334,6 +12423,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     // a table of its own) and the result is read back at the literal's own type - a view of the copy
     // when that shape is granted, the declared members of it otherwise.
     if (
+      !L.viewSpreadPlain.has(expr) &&
       expr.properties.some(
         (p) =>
           ts.isSpreadAssignment(p) && conditionalSpreadOf(p.expression) === null &&
@@ -12354,7 +12444,8 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       // it keeps the declared-field build, which converts each member at the contextual type.
       const ctxSameShape = ctxIr?.kind !== "record" || (want.kind === "record" && ctxIr.shapeId === want.shapeId);
       if (want.kind === "record" && !L.shapes.get(want.shapeId)?.indexValue && ctxIr?.kind !== "union" && ctxSameShape) {
-        return L.coerceToExpected(lowerDynSpreadObjectLiteral(L, expr), want);
+        const viaDyn = L.coerceToExpected(lowerDynSpreadObjectLiteral(L, expr), want);
+        return viewSpreadSplit(L, expr, want, viaDyn) ?? viaDyn;
       }
     }
     // `{ ...x }` and nothing else, into a literal typed as a NARROWER record: JavaScript copies every own key of x, the target
