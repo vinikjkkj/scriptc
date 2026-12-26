@@ -2611,6 +2611,13 @@ declare module "net" {
     on(event: "end" | "connect" | "timeout" | "readable" | "finish" | "secureConnect" | "free", listener: () => void): void;
     on(event: "error", listener: (err: Error) => void): void;
     on(event: "session", listener: (session: Buffer) => void): void;
+    /* The EventEmitter limit and introspection members, Node's. */
+    setMaxListeners(n: number): this;
+    getMaxListeners(): number;
+    listenerCount(eventName: string): number;
+    listeners(eventName: string): any[];
+    rawListeners(eventName: string): any[];
+    eventNames(): string[];
     /* addListener IS on (Node aliases them) — the suite spells both. */
     addListener(event: "data", listener: (chunk: Buffer) => void): void;
     /* Node's socket 'close' carries hadError — true when the socket

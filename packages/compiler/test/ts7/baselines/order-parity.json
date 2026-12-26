@@ -21608,6 +21608,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27660-a-typed-socket-answers-the-emitter-introspection-members.ts": {
+   "order": [
+    "<repo>/tests/corpus/27660-a-typed-socket-answers-the-emitter-introspection-members.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2767-arguments-with-declared-parameters.cjs": {
    "order": [
     "<repo>/tests/corpus/2767-arguments-with-declared-parameters.cjs"
