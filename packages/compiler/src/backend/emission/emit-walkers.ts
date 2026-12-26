@@ -3113,7 +3113,15 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           // enumerable accessors because Node's are, and before this
           // `(db as Record<string, unknown>)["open"]` read `undefined`
           // where Node reads `true`.
-          d.push(`  for (size_t i = 0; i < d->v.obj.len; i++) {`);
+          // A VIEW over a plain object answers its undeclared keys from the object: no snapshot of them is taken
+          // (viewSyncHelper takes it for the operations that walk the snapshot's slots).
+          const lazy = shape.view === true && iv.kind === "dyn";
+          if (lazy) {
+            const same = wide || inst || jsv ? " && d == sc_orig" : "";
+            d.push(`  bool sc_lazy = scr_dyn_view_lazy(d)${same};`);
+            d.push(`  if (sc_lazy) scr_map_mark_unfilled(r->${OVERFLOW_MEMBER});`);
+          }
+          d.push(`  for (size_t i = ${lazy ? "sc_lazy ? d->v.obj.len : " : ""}0; i < d->v.obj.len; i++) {`);
           d.push(`    const ScrDynEntry *e = &d->v.obj.entries[i];`);
           if (shape.fields.length > 0) d.push(`    if (${skip}) continue;`);
           d.push(`    bool sc_esk = false;`);
@@ -4363,12 +4371,26 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     const st = mangleRecordStruct(shapeId);
     E.walkerProtos.push(`static void ${name}(${st} *r);`);
     const dc = E.dynCheckHelper({ kind: "record", shapeId });
+    const shape = E.recordsById.get(shapeId)!;
+    const fill: string[] = [];
+    if (shape.indexValue?.kind === "dyn") {
+      const keys = shape.fields.map((f) => cStringLiteral(Buffer.from(f.name, "utf8")));
+      if (keys.length > 0) {
+        E.walkerProtos.push(
+          `static const char *const ${name}_k[] = { ${keys.join(", ")} };`,
+          `static const uint32_t ${name}_l[] = { ${shape.fields.map((f) => Buffer.byteLength(f.name, "utf8")).join(", ")} };`,
+        );
+      }
+      const tables = keys.length > 0 ? `${name}_k, ${name}_l` : "NULL, NULL";
+      fill.push(`  if (scr_dyn_view_lazy(r->${VIEW_MEMBER})) scr_dyn_view_fill(r->${OVERFLOW_MEMBER}, r->${VIEW_MEMBER}, ${tables}, ${keys.length});`);
+    }
     E.walkerDefs.push(
       `static void ${name}(${st} *r) { /* refresh the view's snapshot of ${shapeId} */`,
       `  if (!r->${VIEW_MEMBER} || scr_recsrc_is(r->${VIEW_MEMBER})) return; /* a struct view has no snapshot to refresh */`,
       `  ${st} *t = ${dc}(r->${VIEW_MEMBER}, NULL);`,
       `  if (!t) return; /* the read threw: the exception is pending */`,
       `  scr_rec_swap_body(r, t, sizeof *r);`,
+      ...fill,
       `  ${mangleRecordRelease(shapeId)}(t);`,
       `}`,
       ``,
