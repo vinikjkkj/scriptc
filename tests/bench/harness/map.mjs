@@ -59,6 +59,16 @@ try {
   if (m.text_origin) for (const [k, v] of Object.entries(m.text_origin).slice(0, 10)) console.log(`text origin ${k}: resident ${v.bytes_in_resident_pages} B of ${v.bytes_total} B`)
   if (m.text_top30) console.log('resident functions by size: ' + m.text_top30.map((f) => `${f.name}(${f.size})`).join(' '))
 } catch (e) { console.log('ramap failed: ' + e) }
+// what glibc holds at the resident peak of the shipped binary, as shipped and with the typed pools' arena off
+const hat = `${W}/heapat.so`
+if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', hat, `${ROOT}/harness/heapat.c`, '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
+for (const [label, extra] of [['shipped', []], ['shipped, SCR_CYCLE_ARENA=0', ['SCR_CYCLE_ARENA=0']]]) {
+  for (let rep = 0; rep < 2; rep++) {
+    const rec = `${out}/heapat-${extra.length}-${rep}.txt`
+    await run(['env', `LD_PRELOAD=${hat}`, `HS_ONLY=${basename(plain)}`, `HA_OUT=${rec}`, ...extra, plain])
+    try { for (const line of readFileSync(rec, 'utf8').trim().split('\n')) console.log(`HEAPAT ${program} [${label}] ${line}`) } catch (e) { console.log(`HEAPAT ${program} [${label}] no record: ${e}`) }
+  }
+}
 for (const [label, bin, extra] of [['arena-on (shipped binary)', plain, []], ['arena-off (owners build)', owners, ['SCR_CYCLE_ARENA=0']]]) {
   const dump = `${out}/hs-${extra.length}.txt`
   await run(['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(bin)}`, `HS_OUT=${dump}`, ...extra, bin])
