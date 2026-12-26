@@ -1245,6 +1245,56 @@ ScrStr *scr_str_alloc_raw(size_t len, size_t cap) {
   return s;
 }
 
+/* ── EQUAL LONG CONCATENATIONS SHARE ONE BLOCK ─────────────────────────
+ * A string has no identity, so two equal ones may be one object. A template literal or a `+` chain over long pieces builds the same text again at every call, and a program that queues its calls
+ * keeps every copy: MEASURED on the zapo mysql bench with the application's pool, about 999 waiting queries held an 11 KB SQL text each (10 MB). The results of at least
+ * SCR_STR_MEMO_MIN bytes are remembered in a small ring, and a concatenation whose pieces spell a remembered one answers it again: compared BEFORE anything is built, so a hit
+ * allocates nothing. The entries are WEAK (no count, cleared when the block dies or moves), so no string lives longer and the in-place append (rc == 1) is never blocked. A hit
+ * compares the entry's CURRENT bytes, so an entry appended to in place since is simply a different text.
+ *
+ * A MISS IS BOUNDED: a length compare per entry, then up to eight bytes at each end of every piece, and a full compare against at most ONE entry, the newest that passed. Without
+ * that bound, texts of one length that differ late were compared in full against every entry, several times the cost of building them. Results above SCR_STR_MEMO_MAX are not
+ * remembered, so very large ones cost nothing here.
+ *
+ * MAIN THREAD ONLY, like the spare block, the block pool and the intern table above: the worker pool's jobs touch raw bytes and never a string object (scr_pool.c). */
+#ifndef SCR_STR_MEMO_MIN
+#define SCR_STR_MEMO_MIN 1024
+#endif
+#define SCR_STR_MEMO_N 4
+#ifndef SCR_STR_MEMO_MAX
+#define SCR_STR_MEMO_MAX 65536
+#endif
+#define SCR_STR_MEMO_PROBE 8u
+static ScrStr *scr_str_memo[SCR_STR_MEMO_N];
+static unsigned scr_str_memo_at;
+
+static inline void scr_str_memo_forget(const ScrStr *s) {
+  if ((size_t)s->cap < SCR_STR_MEMO_MIN) return;
+  for (unsigned i = 0; i < SCR_STR_MEMO_N; i++)
+    if (scr_str_memo[i] == s) scr_str_memo[i] = NULL;
+}
+
+/* The first and the last bytes of every piece, where the candidate would have to hold them. */
+static bool scr_str_memo_probe(const ScrStr *m, ScrStr *const *ops, size_t n) {
+  size_t off = 0;
+  for (size_t k = 0; k < n; off += ops[k++]->len) {
+    const size_t len = ops[k]->len, head = len < SCR_STR_MEMO_PROBE ? len : SCR_STR_MEMO_PROBE;
+    if (memcmp(m->data + off, ops[k]->data, head) != 0 || memcmp(m->data + off + len - head, ops[k]->data + len - head, head) != 0) return false;
+  }
+  return true;
+}
+
+static ScrStr *scr_str_memo_find(ScrStr *const *ops, size_t n, size_t total) {
+  for (unsigned i = 1; i <= SCR_STR_MEMO_N; i++) {
+    ScrStr *m = scr_str_memo[(scr_str_memo_at - i) % SCR_STR_MEMO_N]; /* newest first */
+    if (m == NULL || (size_t)m->len != total || !scr_str_memo_probe(m, ops, n)) continue;
+    size_t off = 0, k = 0;
+    while (k < n && memcmp(m->data + off, ops[k]->data, ops[k]->len) == 0) off += ops[k++]->len;
+    return k == n ? scr_str_retain(m) : NULL;
+  }
+  return NULL;
+}
+
 ScrStr *scr_str_regrow(ScrStr *s, size_t newcap) {
   scr_str_size_check(newcap); /* realloc, not scr_str_alloc: its own fence */
   /* THE rc == 1 CONTRACT, MACHINE-CHECKED IN THE AUDIT LANE. This function
@@ -1301,6 +1351,7 @@ ScrStr *scr_str_regrow(ScrStr *s, size_t newcap) {
   }
 #endif
   scr_sidx_purge(s); /* realloc may move; the old address may be recycled */
+  scr_str_memo_forget(s);
 #ifdef SCR_STRCEN_ON
   scr_strcen_died(s, (long long)s->len, (long long)s->cap);
 #endif
@@ -1325,6 +1376,7 @@ static __attribute__((noinline)) void scr_str_release_final(ScrStr *s) {
      * lookup would memcmp against it and could hand the program a string
      * it never built. Not a leak: a wrong answer. */
     if (scr_str_weak_live) scr_str_intern_forget(s);
+    scr_str_memo_forget(s);
     scr_sidx_purge(s); /* the address may be recycled by the next malloc */
 #ifdef SCR_STRCEN_ON
     scr_strcen_died(s, (long long)s->len, (long long)s->cap);
@@ -1577,6 +1629,11 @@ static ScrStr *scr_str_concat_n(ScrStr *const *ops, size_t n) {
   if (total <= SCR_STR_INTERN_MAXLEN) return scr_str_concat_fold(ops, n);
   ScrStr *a = ops[0];
   if (a->rc == 1 && a->cap >= total && a->cap < 0xFFFD0000u) return scr_str_concat_fold(ops, n);
+  const bool memo = total >= SCR_STR_MEMO_MIN && total <= SCR_STR_MEMO_MAX;
+  if (memo) {
+    ScrStr *m = scr_str_memo_find(ops, n, total);
+    if (m != NULL) return m;
+  }
   ScrStr *s = scr_str_take_spare(total);
   if (!s) s = scr_str_alloc(total, total);
   size_t off = 0;
@@ -1585,6 +1642,7 @@ static ScrStr *scr_str_concat_n(ScrStr *const *ops, size_t n) {
     off += ops[i]->len;
   }
   s->data[total] = '\0';
+  if (memo) scr_str_memo[scr_str_memo_at++ % SCR_STR_MEMO_N] = s;
   return s;
 }
 
