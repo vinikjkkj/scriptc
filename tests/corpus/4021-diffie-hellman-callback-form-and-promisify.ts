@@ -39,13 +39,9 @@
 // 2717 red on both backends; the price is recorded in the .d.ts beside the
 // declaration that was not added.
 //
-// THE DIVERGENCE THIS LOWERING KEEPS, stated so no row hides it. Node runs
-// the agreement on libuv's threadpool and calls back in a later loop turn. A
-// compiled binary has no threadpool: the agreement runs synchronously and the
-// callback is delivered on the MICROTASK queue -- the already-settled stance
-// util.promisify's other callback builtins take. So the VALUE is Node's and
-// the callback is still asynchronous (r03 pins that), but its position
-// relative to timers and I/O is not Node's, and no row here claims it is.
+// DELIVERY. The callback and the promisified forms are delivered from the
+// loop's poll station, as Node delivers its threadpool job; row 27740 pins
+// their order and their refusals.
 //
 // r01-r05 and r07 are the rows that fail to build on main. r06 and r08 are
 // controls: the one-argument agreement that already lowered, and a

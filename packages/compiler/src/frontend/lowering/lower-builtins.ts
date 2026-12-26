@@ -3638,6 +3638,201 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     return { kind: "closure", fnName: name, captures: ["cb.0", "sec.0"], type: funcOf([], VOID), loc };
   }
 
+/** The failed derivation of the callback form: Node calls `callback(err)`
+   * with a plain Error. A callback that declares the secret too is handed
+   * the empty one. Null cannot happen where dhNotifyClosure accepted the
+   * callback, except for an error parameter that has no Error arm. */
+  function dhFailureClosure(L: Lowerer, cbT: IrType, loc: SrcLoc): IrExpr | null {
+    const errorT: IrType = { kind: "object", className: "%Error" };
+    const error: IrExpr = {
+      kind: "libCall",
+      fn: "error.new",
+      args: [{ kind: "strLit", value: "error:1C8000A4:Provider routines::failed during derivation", type: STRING, loc }],
+      type: errorT,
+      loc,
+    };
+    const empty: IrExpr = { kind: "varRef", localId: "sec.0", type: BYTES_U8, loc };
+    let call: IrExpr;
+    if (cbT.kind === "dyn") {
+      call = {
+        kind: "dynCall",
+        callee: { kind: "varRef", localId: "cb.0", type: DYN, loc },
+        calleeName: "callback",
+        args: [{ kind: "dynFrom", value: error, type: DYN, loc }],
+        type: DYN,
+        loc,
+      };
+    } else if (cbT.kind === "func" && !cbT.rest && cbT.params.length <= 2) {
+      const args: IrExpr[] = [];
+      const errT = cbT.params[0];
+      if (errT !== undefined) {
+        if (errT.kind === "dyn") {
+          args.push({ kind: "dynFrom", value: error, type: DYN, loc });
+        } else if (errT.kind === "union") {
+          const def = L.unions.get(errT.unionId);
+          const tag = def ? def.arms.findIndex((a) => a.kind === "object" && a.className === "%Error") : -1;
+          if (tag < 0) return null;
+          args.push({ kind: "unionWrap", unionId: errT.unionId, tag, value: error, type: errT, loc });
+        } else {
+          return null;
+        }
+      }
+      const secT = cbT.params[1];
+      if (secT !== undefined) args.push(secT.kind === "dyn" ? { kind: "dynFrom", value: empty, type: DYN, loc } : empty);
+      call = { kind: "callValue", callee: { kind: "varRef", localId: "cb.0", type: cbT, loc }, args, type: cbT.ret, loc };
+    } else {
+      return null;
+    }
+    const key = `dh.fail:${typeKey(cbT)}`;
+    const existing = L.arrHofHelpers.get(key);
+    const name = existing ?? `%crypto.dh.fail.${L.arrHofHelpers.size}`;
+    if (!existing) {
+      L.arrHofHelpers.set(key, name);
+      L.liftedFns.push({
+        name,
+        params: [],
+        returnType: VOID,
+        captures: [
+          { localId: "cb.0", name: "cb", type: cbT },
+          { localId: "sec.0", name: "sec", type: BYTES_U8 },
+        ],
+        locals: [
+          { id: "cb.0", name: "cb", type: cbT, mutable: false, boxed: true },
+          { id: "sec.0", name: "sec", type: BYTES_U8, mutable: false, boxed: true },
+        ],
+        body: [{ kind: "exprStmt", expr: call, loc }],
+        loc,
+      });
+    }
+    return { kind: "closure", fnName: name, captures: ["cb.0", "sec.0"], type: funcOf([], VOID), loc };
+  }
+
+/** The callback form's asynchronous half: an async helper, so the callback
+   * runs when the agreement's job is delivered. Its own promise cannot
+   * reject (key.dhCb never does, and the callback is queued, not called, so
+   * a throw from it stays uncaught). */
+  function dhDeliverHelper(L: Lowerer, cbT: IrType, notify: IrExpr, failure: IrExpr, loc: SrcLoc): string {
+    const key = `dh.deliver:${typeKey(cbT)}`;
+    const existing = L.arrHofHelpers.get(key);
+    if (existing !== undefined) return existing;
+    const name = `%crypto.dh.deliver.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, name);
+    const queued = (fn: IrExpr): IrStmt[] => [
+      { kind: "exprStmt", expr: { kind: "libCall", fn: "timers.queueMicrotask", args: [fn], type: VOID, loc }, loc },
+    ];
+    L.liftedFns.push({
+      name,
+      params: [
+        { localId: "priv.0", name: "priv", type: KEYOBJ },
+        { localId: "pub.0", name: "pub", type: KEYOBJ },
+        { localId: "cb.0", name: "cb", type: cbT },
+      ],
+      returnType: VOID,
+      async: true,
+      locals: [
+        { id: "priv.0", name: "priv", type: KEYOBJ, mutable: false },
+        { id: "pub.0", name: "pub", type: KEYOBJ, mutable: false },
+        { id: "cb.0", name: "cb", type: cbT, mutable: false, boxed: true },
+        { id: "sec.0", name: "sec", type: BYTES_U8, mutable: false, boxed: true },
+      ],
+      body: [
+        {
+          kind: "varDecl",
+          localId: "sec.0",
+          init: {
+            kind: "awaitExpr",
+            value: {
+              kind: "libCall",
+              fn: "key.dhCb",
+              args: [
+                { kind: "varRef", localId: "priv.0", type: KEYOBJ, loc },
+                { kind: "varRef", localId: "pub.0", type: KEYOBJ, loc },
+              ],
+              type: { kind: "promise", inner: BYTES_U8 },
+              loc,
+            },
+            type: BYTES_U8,
+            loc,
+          },
+          loc,
+        },
+        {
+          kind: "if",
+          cond: {
+            kind: "bin",
+            op: "===",
+            left: { kind: "bytesIntrinsic", method: "length", receiver: { kind: "varRef", localId: "sec.0", type: BYTES_U8, loc }, args: [], type: F64, loc },
+            right: { kind: "numLit", value: 0, type: F64, loc },
+            type: BOOL,
+            loc,
+          },
+          then: queued(failure),
+          else_: queued(notify),
+          loc,
+        },
+      ],
+      loc,
+    });
+    return name;
+  }
+
+/** promisify(generateKeyPair): the pair, then the wait for Node's job. */
+  function genPairHelper(L: Lowerer, recT: Extract<IrType, { kind: "record" }>, loc: SrcLoc): string {
+    const key = `key.genPair:${recT.shapeId}`;
+    const existing = L.arrHofHelpers.get(key);
+    if (existing !== undefined) return existing;
+    const name = `%crypto.genpair.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, name);
+    const curve: IrExpr = { kind: "varRef", localId: "curve.0", type: F64, loc };
+    const ref = (localId: string): IrExpr => ({ kind: "varRef", localId, type: KEYOBJ, loc });
+    const gen = (localId: string, wantPrivate: boolean): IrStmt => ({
+      kind: "varDecl",
+      localId,
+      init: { kind: "libCall", fn: "key.gen", args: [curve, { kind: "boolLit", value: wantPrivate, type: BOOL, loc }], type: KEYOBJ, loc },
+      loc,
+    });
+    L.liftedFns.push({
+      name,
+      params: [{ localId: "curve.0", name: "curve", type: F64 }],
+      returnType: recT,
+      async: true,
+      locals: [
+        { id: "curve.0", name: "curve", type: F64, mutable: false },
+        { id: "priv.0", name: "priv", type: KEYOBJ, mutable: false },
+        { id: "pub.0", name: "pub", type: KEYOBJ, mutable: false },
+      ],
+      body: [
+        gen("priv.0", true),
+        gen("pub.0", false),
+        {
+          kind: "exprStmt",
+          expr: {
+            kind: "awaitExpr",
+            value: { kind: "libCall", fn: "key.genFill", args: [ref("priv.0"), ref("pub.0")], type: { kind: "promise", inner: VOID }, loc },
+            type: VOID,
+            loc,
+          },
+          loc,
+        },
+        {
+          kind: "return",
+          value: {
+            kind: "recordLit",
+            fields: [
+              { name: "privateKey", value: ref("priv.0") },
+              { name: "publicKey", value: ref("pub.0") },
+            ],
+            type: recT,
+            loc,
+          },
+          loc,
+        },
+      ],
+      loc,
+    });
+    return name;
+  }
+
 /** `crypto.diffieHellman(options, callback)` -- Node's CALLBACK form.
    *
    * @types/node declares it (the second overload, returning void) and Node
@@ -3649,23 +3844,18 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
    * Node answers undefined, which is a silent divergence, and it is why
    * this form gets a lowering instead of an arity fence.
    *
-   * A compiled binary has no threadpool, so the agreement runs
-   * synchronously and the callback is delivered on the MICROTASK queue --
-   * the already-settled stance util.promisify's callback builtins take
-   * (divergence 23), and the two now agree with each other: promisify(dh)
-   * (opts) settles exactly one microtask hop away, which is where
-   * dh(opts, cb) calls back. The DIVERGENCE that remains is ordering
-   * against timers and I/O, not the value.
+   * The refusals Node raises from the call itself are raised here
+   * (key.dhCheck); the agreement and a failed derivation reach the callback
+   * from the loop's poll station, as Node's job does (key.dhCb).
    *
    * The result is `undefined`: void at the declared overload, and the
    * undefined ARM when the call site casts to `Buffer | undefined` to
    * observe it. Any other result type keeps the caller's fence. */
   export function lowerDiffieHellmanCallbackCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | null {
     if (expr.arguments.length !== 2 || expr.arguments.some(ts.isSpreadElement)) return null;
-    const callee = stripTypeCasts(expr.expression);
-    if (!ts.isIdentifier(callee)) return null;
-    const bi = L.builtinImportOf(callee);
-    if (!bi || bi.module !== "crypto" || bi.member !== "diffieHellman") return null;
+    // The import itself or a one-hop const alias of it: a call through the
+    // alias must not fall to the one-argument value, which drops the callback.
+    if (!isDiffieHellmanPromisifyTarget(L, expr.expression)) return null;
 
     // The RESULT type decides the helper's shape, and it is settled before
     // anything lowers: an unrecognised one must leave the call untouched
@@ -3707,25 +3897,29 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     const name = existing ?? `%crypto.dh.cb.${L.arrHofHelpers.size}`;
     if (existing === undefined) {
       L.arrHofHelpers.set(key, name);
+      const failure = dhFailureClosure(L, cbT, loc);
+      if (failure === null) {
+        L.noLowering(
+          `crypto.diffieHellman with a '${L.fmt(cbT)}' callback`,
+          cbNode,
+          "the callback takes (err: Error | null, secret: Buffer) and at most those two",
+        );
+      }
+      const keys = (): IrExpr[] => [
+        { kind: "varRef", localId: "priv.0", type: KEYOBJ, loc },
+        { kind: "varRef", localId: "pub.0", type: KEYOBJ, loc },
+      ];
       const body: IrStmt[] = [
-        {
-          kind: "varDecl",
-          localId: "sec.0",
-          init: {
-            kind: "libCall",
-            fn: "key.dh",
-            args: [
-              { kind: "varRef", localId: "priv.0", type: KEYOBJ, loc },
-              { kind: "varRef", localId: "pub.0", type: KEYOBJ, loc },
-            ],
-            type: BYTES_U8,
-            loc,
-          },
-          loc,
-        },
+        { kind: "exprStmt", expr: { kind: "libCall", fn: "key.dhCheck", args: keys(), type: VOID, loc }, loc },
         {
           kind: "exprStmt",
-          expr: { kind: "libCall", fn: "timers.queueMicrotask", args: [notify], type: VOID, loc },
+          expr: {
+            kind: "call",
+            callee: dhDeliverHelper(L, cbT, notify, failure, loc),
+            args: [...keys(), { kind: "varRef", localId: "cb.0", type: cbT, loc }],
+            type: { kind: "promise", inner: VOID },
+            loc,
+          },
           loc,
         },
       ];
@@ -3890,10 +4084,8 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
   }
 
 /** `promisify(diffieHellman)` AS A VALUE -- a lifted
-   * `(opts) => Promise<Buffer>` closure over the same agreement, behind an
-   * already-settled promise (the PROMISIFY_SETTLED stance, divergence 23:
-   * Node runs this on the threadpool, a compiled binary has none, so the
-   * work is synchronous and the await still yields to the microtask queue).
+   * `(opts) => Promise<Buffer>` closure over the same agreement, settled
+   * from the loop's poll station as Node's job is; a refusal rejects.
    *
    * A VALUE rather than a registered binding, which the settled table's
    * other targets are, and the difference is load-bearing: the X25519
@@ -3939,13 +4131,7 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
         body: [
           {
             kind: "return",
-            value: {
-              kind: "intrinsic",
-              name: "promise.resolve",
-              args: [{ kind: "libCall", fn: "key.dh", args: [read("privateKey"), read("publicKey")], type: BYTES_U8, loc }],
-              type: promiseT,
-              loc,
-            },
+            value: { kind: "libCall", fn: "key.dhAsync", args: [read("privateKey"), read("publicKey")], type: promiseT, loc },
             loc,
           },
         ],
@@ -4092,32 +4278,8 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
       if (resultT?.kind !== "promise" || resultT.inner.kind !== "record") {
         L.noLowering("the promisified generateKeyPair at this type", expr);
       }
-      const gen = (wantPrivate: boolean): IrExpr => ({
-        kind: "libCall",
-        fn: "key.gen",
-        args: [
-          curve,
-          { kind: "boolLit", value: wantPrivate, type: BOOL, loc: locOf(expr) },
-        ],
-        type: KEYOBJ,
-        loc: locOf(expr),
-      });
-      const pair: IrExpr = {
-        kind: "recordLit",
-        fields: [
-          { name: "privateKey", value: gen(true) },
-          { name: "publicKey", value: gen(false) },
-        ],
-        type: resultT.inner,
-        loc: locOf(expr),
-      };
-      return {
-        kind: "intrinsic",
-        name: "promise.resolve",
-        args: [pair],
-        type: resultT,
-        loc: locOf(expr),
-      };
+      const site = locOf(expr);
+      return { kind: "call", callee: genPairHelper(L, resultT.inner, site), args: [curve], type: resultT, loc: site };
     }
     if (target.nullArg !== undefined) {
       const nullSlot = expr.arguments[target.nullArg]!;

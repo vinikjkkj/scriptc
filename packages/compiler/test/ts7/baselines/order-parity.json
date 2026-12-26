@@ -32143,6 +32143,12 @@
     "<repo>/tests/corpus/27657-client-request-and-http2-handles-as-dynamic-values.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27740-asym-crypto-jobs-settle-and-refuse-as-node/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27740-asym-crypto-jobs-settle-and-refuse-as-node/main.ts"
+   ],
+   "diags": []
   }
  }
 }
