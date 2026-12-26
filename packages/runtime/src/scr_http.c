@@ -729,6 +729,15 @@ struct ScrHttpRes {
   ScrNetLs finish_ls; /* res.end(cb) — fires deferred once the body went out */
   ScrNetLs timeout_ls; /* res.setTimeout's cb / res.on('timeout'): Node's socketOnTimeout fires it while the response is the socket's */
   ScrNetLs wcb_ls;    /* res.write(chunk, cb) — fires from the queue */
+  /* HTTP pipelining: a response whose request was parsed while an earlier one is unanswered has no socket yet (Node's
+   * res.socket null). Its wire bytes collect here and it takes the socket when every earlier response has finished. */
+  struct ScrHttpRes *pipe_next; /* the next one in request order; the connection owns a ref on each */
+  char *held_buf;
+  size_t held_len, held_cap;
+  bool waiting;         /* behind an earlier response */
+  bool orphaned;        /* the connection gave up before this one's turn: its bytes go nowhere */
+  bool destroy_on_turn; /* res.destroy() while waiting: the socket goes when it gets here */
+  bool req_close;       /* its request was the socket's last (Connection: close, HTTP/1.0 without keep-alive) */
   bool finish_queued;
   bool wcb_queued;
   bool close_queued;
@@ -755,6 +764,7 @@ void scr_http_res_release(ScrHttpRes *r) {
     scr_net_ls_drop(&r->wcb_ls);
     scr_net_ls_drop(&r->timeout_ls);
     free(r->cork_buf);
+    free(r->held_buf);
     if (r->req_ref) scr_http_req_release(r->req_ref);
     if (r->sock) scr_net_sock_release(r->sock);
     if (r->h2_stream) scr_http_h2_ops->release(r->h2_stream);
@@ -921,6 +931,24 @@ static void scr_http_buf_str(ScrHttpBuf *b, const char *s) { scr_http_buf_append
  * for 1.1). Header order matches Node's storeHeader: user headers as set,
  * then the injected Date / Connection (+Keep-Alive) / framing header. */
 static double scr_http_res_keepalive_ms(const ScrHttpRes *r);
+/* Where a response's bytes go: the socket, or its own buffer while it waits for its turn. */
+static void scr_http_res_wire(ScrHttpRes *r, const char *data, size_t len) {
+  if (!r->waiting) {
+    if (r->sock) scr_net_sock_write_native(r->sock, data, len);
+    return;
+  }
+  if (r->orphaned || len == 0) return;
+  if (r->held_len + len > r->held_cap) {
+    size_t cap = r->held_cap ? r->held_cap : 256;
+    while (cap < r->held_len + len) cap *= 2;
+    r->held_buf = realloc(r->held_buf, cap);
+    if (!r->held_buf) scr_http_oom();
+    r->held_cap = cap;
+  }
+  memcpy(r->held_buf + r->held_len, data, len);
+  r->held_len += len;
+}
+
 /* Node's utcDate: "Wed, 16 Jul 2026 04:20:00 GMT" */
 static void scr_http_utc_date(char *out, size_t cap) {
   time_t now = time(NULL);
@@ -1008,7 +1036,7 @@ static void scr_http_res_send_head(ScrHttpRes *r, long long body_len) {
     }
   }
   scr_http_buf_str(&b, "\r\n");
-  if (r->sock) scr_net_sock_write_native(r->sock, b.data, b.len);
+  scr_http_res_wire(r, b.data, b.len);
   free(b.data);
 }
 
@@ -1044,12 +1072,12 @@ static void scr_http_res_write_raw(ScrHttpRes *r, const char *data, size_t len) 
     char size[32];
     snprintf(size, sizeof size, "%zx\r\n", len);
     if (len > 0) {
-      scr_net_sock_write_native(r->sock, size, strlen(size));
-      scr_net_sock_write_native(r->sock, data, len);
-      scr_net_sock_write_native(r->sock, "\r\n", 2);
+      scr_http_res_wire(r, size, strlen(size));
+      scr_http_res_wire(r, data, len);
+      scr_http_res_wire(r, "\r\n", 2);
     }
   } else {
-    scr_net_sock_write_native(r->sock, data, len);
+    scr_http_res_wire(r, data, len);
   }
 }
 
@@ -1109,6 +1137,7 @@ ScrHttpRes *scr_http_res_set_timeout_ret(ScrHttpRes *r, double ms, ScrClosure *c
 static void scr_http_conn_response_finished(struct ScrHttpConn *conn, bool keep_alive);
 static void scr_http_queue_res_finish(ScrHttpRes *res);
 static void scr_http_queue_res_detach(ScrHttpRes *res);
+static void scr_http_res_queue_wcb(ScrHttpRes *r);
 
 /* Flush corked bytes as one write (corked already zero, or forced by
  * end()). */
@@ -1142,12 +1171,13 @@ static void scr_http_res_end_raw(ScrHttpRes *r, const char *data, size_t len) {
   if (!r->head_sent) {
     /* whole body known NOW: Content-Length framing, Node's implicit head */
     scr_http_res_send_head(r, (long long)len);
-    if (r->sock && len > 0 && !r->no_body) scr_net_sock_write_native(r->sock, data, len);
+    if (len > 0 && !r->no_body) scr_http_res_wire(r, data, len);
   } else {
     scr_http_res_write_raw(r, data, len);
-    if (r->chunked && r->sock) scr_net_sock_write_native(r->sock, "0\r\n\r\n", 5);
+    if (r->chunked) scr_http_res_wire(r, "0\r\n\r\n", 5);
   }
   r->finished = true;
+  if (r->waiting) return; /* 'finish' and the connection's turn come when the socket does */
   if (r->finish_ls.n > 0) scr_http_queue_res_finish(r);
   scr_http_queue_res_detach(r);
   if (r->conn) scr_http_conn_response_finished(r->conn, r->keep_alive);
@@ -1277,6 +1307,10 @@ void scr_http_res_destroy(ScrHttpRes *r) {
     scr_http_h2_ops->destroy(r->h2_stream);
     return;
   }
+  if (r->waiting) {
+    r->destroy_on_turn = true;
+    return;
+  }
   if (r->sock) scr_net_sock_destroy(r->sock);
 }
 
@@ -1378,6 +1412,7 @@ static void scr_http_emit_release(ScrHttpEmit *e) {
 
 /* Enqueue helpers: idempotent per handle (the close_queued flags). */
 static void scr_http_queue_res_close(ScrHttpRes *res) {
+  if (res->orphaned) return;
   if (res->close_queued || res->close_emitted) return;
   res->close_queued = true;
   scr_http_emit_push(SCR_HTTP_EMIT_RES_CLOSE, scr_http_res_retain(res));
@@ -1416,7 +1451,13 @@ static void scr_http_queue_res_detach(ScrHttpRes *res) {
  * surface's callbacks take no arguments, so it fires plainly). */
 void scr_http_res_on_finish(ScrHttpRes *r, ScrClosure *cb /*moves*/) {
   scr_net_ls_add(&r->finish_ls, cb, NULL, true);
-  if (r->finished) scr_http_queue_res_finish(r);
+  if (r->finished && !r->waiting) scr_http_queue_res_finish(r);
+}
+
+static void scr_http_res_queue_wcb(ScrHttpRes *r) {
+  if (r->wcb_queued) return;
+  r->wcb_queued = true;
+  scr_http_emit_push(SCR_HTTP_EMIT_RES_WCB, scr_http_res_retain(r));
 }
 
 /* res.write(chunk, cb): the callback fires from the queue (this surface
@@ -1424,10 +1465,7 @@ void scr_http_res_on_finish(ScrHttpRes *r, ScrClosure *cb /*moves*/) {
  * cb off the writing stack, Node's contract). */
 void scr_http_res_on_write_flush(ScrHttpRes *r, ScrClosure *cb /*moves*/) {
   scr_net_ls_add(&r->wcb_ls, cb, NULL, true);
-  if (!r->wcb_queued) {
-    r->wcb_queued = true;
-    scr_http_emit_push(SCR_HTTP_EMIT_RES_WCB, scr_http_res_retain(r));
-  }
+  if (!r->waiting) scr_http_res_queue_wcb(r);
 }
 
 static bool scr_http_proto_pending(void) { return scr_http_emits_head < scr_http_emits_len; }
@@ -1595,7 +1633,9 @@ typedef struct ScrHttpConn {
   ScrHttpReq *req; /* the in-flight request (server) or response (client),
                     * +1; NULL between requests / before the head */
   ScrHttpRes *res; /* +1; server mode only */
-  bool close_after; /* the response said Connection: close */
+  bool close_after; /* client mode: the response said Connection: close */
+  bool closing;    /* server mode: a last response went out; requests already read still run, with no socket to answer on */
+  ScrHttpRes *res_tail; /* server mode: the newest of res and the ones waiting behind it (no ref of its own) */
   bool client_mode; /* RESPONSE parsing: status line, EOF bodies */
   bool client_resp_started; /* the status line parsed (conn-level twin of
                              * the client's response_started — the pump
@@ -1678,9 +1718,69 @@ static void scr_http_srv_ctx_settle(void *p) {
   scr_net_ls_drop(&ctx->timeout_ls);
 }
 
+/* The responses that never get the socket: their requests close, their bytes go nowhere. */
+static void scr_http_conn_drop_waiting(ScrHttpRes *w) {
+  while (w != NULL) {
+    ScrHttpRes *next = w->pipe_next;
+    w->pipe_next = NULL;
+    w->conn = NULL;
+    w->orphaned = true;
+    free(w->held_buf);
+    w->held_buf = NULL;
+    w->held_len = w->held_cap = 0;
+    if (w->req_ref) scr_http_queue_req_close(w->req_ref);
+    scr_http_res_release(w);
+    w = next;
+  }
+}
+
+static void scr_http_conn_drop_request(ScrHttpConn *conn, bool fire_end);
+
+/* The head response finished with others behind it: each takes the socket in request order; one already ended is written and
+ * finished at once, in this loop, so any number of them costs no stack. */
+static void scr_http_conn_next_response(ScrHttpConn *conn, bool keep_alive) {
+  while (conn->res != NULL && conn->res->pipe_next != NULL) {
+    ScrHttpRes *done = conn->res;
+    ScrHttpRes *next = done->pipe_next;
+    const bool keep = keep_alive && !done->req_close;
+    done->pipe_next = NULL;
+    scr_http_queue_res_close(done);
+    if (done->req_ref && done->req_ref != conn->req) scr_http_queue_req_close(done->req_ref);
+    done->conn = NULL;
+    scr_http_res_release(done);
+    conn->res = next;
+    if (!keep) {
+      next->orphaned = true; /* never had the socket: no close of its own */
+      conn->closing = true;
+      scr_net_sock_destroy_soon(conn->sock);
+      scr_http_conn_drop_request(conn, false);
+      return;
+    }
+    next->waiting = false;
+    if (next->held_len > 0) scr_net_sock_write_native(conn->sock, next->held_buf, next->held_len);
+    free(next->held_buf);
+    next->held_buf = NULL;
+    next->held_len = next->held_cap = 0;
+    if (next->wcb_ls.n > 0) scr_http_res_queue_wcb(next);
+    if (next->destroy_on_turn) {
+      scr_net_sock_destroy(conn->sock);
+      return;
+    }
+    if (!next->finished) return;
+    if (next->finish_ls.n > 0) scr_http_queue_res_finish(next);
+    scr_http_queue_res_detach(next);
+    keep_alive = next->keep_alive;
+    if (next->pipe_next == NULL) {
+      scr_http_conn_response_finished(conn, keep_alive);
+      return;
+    }
+  }
+}
+
 static void scr_http_conn_drop_request(ScrHttpConn *conn, bool fire_end) {
   /* the deferred 'close' emits: res before req, Node's order */
   if (conn->res) scr_http_queue_res_close(conn->res);
+  if (conn->res && conn->res->pipe_next && conn->res->req_ref) scr_http_queue_req_close(conn->res->req_ref);
   if (conn->req) scr_http_queue_req_close(conn->req);
   if (conn->req) {
     scr_http_req_finish(conn->req, fire_end);
@@ -1688,9 +1788,13 @@ static void scr_http_conn_drop_request(ScrHttpConn *conn, bool fire_end) {
     conn->req = NULL;
   }
   if (conn->res) {
+    ScrHttpRes *w = conn->res->pipe_next;
+    conn->res->pipe_next = NULL;
     conn->res->conn = NULL;
     scr_http_res_release(conn->res);
     conn->res = NULL;
+    conn->res_tail = NULL;
+    scr_http_conn_drop_waiting(w);
   }
 }
 
@@ -1698,12 +1802,18 @@ static void scr_http_conn_drop_request(ScrHttpConn *conn, bool fire_end) {
  * request (pipelined bytes may already sit in the buffer — the read path
  * keeps parsing); without it the socket half-closes, Node's teardown. */
 static void scr_http_conn_response_finished(ScrHttpConn *conn, bool keep_alive) {
+  if (conn->res != NULL && conn->res->pipe_next != NULL) {
+    scr_http_conn_next_response(conn, keep_alive);
+    return;
+  }
+  const bool req_close = conn->res != NULL && conn->res->req_close;
   bool fire_end = conn->req != NULL && conn->state == SCR_HTTP_HEAD;
   /* the handler answered before consuming the whole body: the request
    * settles quietly (Node destroys unconsumed bodies on 'close') */
   scr_http_conn_drop_request(conn, fire_end && false);
   conn->idle_epoch = scr_net_epoch_now();
-  if (!keep_alive || conn->close_after) {
+  if (!keep_alive || req_close) {
+    conn->closing = true;
     scr_net_sock_destroy_soon(conn->sock); /* Node's resOnFinish: a last response does not wait for the peer's FIN */
   } else if (conn->srv != NULL && conn->sock != NULL && conn->srv->keep_alive_ms > 0) {
     /* Node's responseKeepAlive: the idle clock is keepAliveTimeout plus the
@@ -1827,10 +1937,13 @@ static void scr_http_conn_body_done(ScrHttpConn *conn) {
     scr_http_req_finish(r, true);
     scr_http_req_release(r);
   }
-  if (conn->res && conn->res->finished) {
-    bool keep = conn->res->keep_alive && !conn->close_after;
+  if (conn->res && conn->res->finished && conn->res->pipe_next == NULL) {
+    bool keep = conn->res->keep_alive && !conn->res->req_close;
     scr_http_conn_drop_request(conn, false);
-    if (!keep) scr_net_sock_destroy_soon(conn->sock);
+    if (!keep) {
+      conn->closing = true;
+      scr_net_sock_destroy_soon(conn->sock);
+    }
   }
 }
 
@@ -1996,12 +2109,20 @@ static bool scr_http_conn_parse_head(ScrHttpConn *conn, size_t head_len) {
   res->sock = scr_net_sock_retain(conn->sock);
   res->conn = conn;
   res->keep_alive = req_keep_alive;
+  res->req_close = !req_keep_alive;
   res->no_body = req->method->len == 4 && memcmp(req->method->data, "HEAD", 4) == 0;
   res->req_ref = scr_http_req_retain(req); /* res.req — req never points back */
   scr_http_conn_next_request(conn);
+  if (conn->req != NULL) scr_http_req_release(conn->req); /* complete, its response still pending: res->req_ref has it */
   conn->req = req; /* conn's +1 */
-  conn->res = res;
-  conn->close_after = !req_keep_alive;
+  if (conn->closing) res->waiting = res->orphaned = true; /* Node's res.socket stays null: no 'finish', no 'close' */
+  if (conn->res == NULL) {
+    conn->res = res;
+  } else {
+    res->waiting = true;
+    conn->res_tail->pipe_next = res;
+  }
+  conn->res_tail = res;
 
   conn->hdr_done = true; /* the head is complete: headersTimeout stops here */
   if (chunked) {
@@ -2087,10 +2208,8 @@ static void scr_http_conn_pump(ScrHttpConn *conn) {
         if (scr_exc_pending()) return;
         continue;
       }
-      /* a previous exchange must be COMPLETE before the next parses: the
-       * response may still be streaming (keep-alive pipelining waits) */
-      if (conn->res != NULL && !conn->res->finished) return;
-      if (conn->res != NULL) scr_http_conn_drop_request(conn, false);
+      /* Node parses a pipelined request as it arrives, answered or not the one before: its response waits its turn */
+      if (conn->res != NULL && conn->res->finished && conn->res->pipe_next == NULL) scr_http_conn_drop_request(conn, false);
       if (!scr_http_conn_parse_head(conn, head_len)) {
         scr_http_conn_bad_request(conn);
         return;
@@ -2543,7 +2662,7 @@ static void scr_http_timeouts_sweep(void) {
       bool answered = c->res != NULL && !c->res->finished && c->res->head_sent;
       /* socket.writable: a response that ended with Connection: close has
        * already half-closed the socket, so there is nothing to answer on */
-      bool ended = c->close_after && c->res != NULL && c->res->finished;
+      bool ended = c->res != NULL && c->res->finished && c->res->req_close;
       if (!answered && !ended) scr_net_sock_write_native(sk, t408, sizeof t408 - 1);
       scr_net_sock_destroy(sk);
       scr_net_sock_release(sk);
@@ -5197,7 +5316,7 @@ static ScrDyn *scr_http_dynh_res_get(void *h, const char *key, size_t key_len) {
     return scr_dyn_new_bool(r->finished);
   }
   if (strcmp(key, "socket") == 0 || strcmp(key, "connection") == 0) {
-    if (!r->sock) return scr_dyn_new_null(); /* destroyed: Node nulls it */
+    if (!r->sock || r->waiting) return scr_dyn_new_null(); /* destroyed, or not its turn: Node's null */
     return scr_dyn_new_handle(r->sock, SCR_DYNH_NET_SOCKET);
   }
   if (strcmp(key, "req") == 0) {
@@ -5205,7 +5324,7 @@ static ScrDyn *scr_http_dynh_res_get(void *h, const char *key, size_t key_len) {
     return scr_dyn_new_handle(r->req_ref, SCR_DYNH_HTTP_REQ);
   }
   if (strcmp(key, "writableCorked") == 0) return scr_dyn_new_num(scr_http_res_writable_corked(r));
-  if (strcmp(key, "writableFinished") == 0) return scr_dyn_new_bool(r->finished);
+  if (strcmp(key, "writableFinished") == 0) return scr_dyn_new_bool(r->finished && !r->waiting);
   if (strcmp(key, "writableHighWaterMark") == 0) {
     /* Node's default socket highWaterMark — a constant here (backpressure
      * is not modeled; SEMANTICS.md) */
