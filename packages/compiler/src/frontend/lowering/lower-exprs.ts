@@ -16782,6 +16782,23 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
    * fields outside that stay fenced. Declared-only shapes support reads
    * whose key type proves membership (tsc's keyof check): all fields must
    * share the result type, and a smuggled miss traps. */
+  /** The value type of a runtime-keyed read over a record whose fields are
+   * numbers, strings and booleans of MORE than one kind (the object a numeric
+   * enum leaves: names to numbers and numbers to names): the union of the
+   * field types, with `undefined` for the key no field has. Null for any
+   * other shape. */
+  function primitiveFieldUnion(L: Lowerer, shape: IrRecordShape): IrType | null {
+    if (shape.tuple || shape.fields.length === 0) return null;
+    const arms: IrType[] = [];
+    for (const f of shape.fields) {
+      if (f.type.kind !== "f64" && f.type.kind !== "string" && f.type.kind !== "bool") return null;
+      if (!arms.some((a) => a.kind === f.type.kind)) arms.push(f.type);
+    }
+    arms.push(UNDEFINED_T);
+    arms.sort((a, b) => (typeKey(a) < typeKey(b) ? -1 : 1));
+    return { kind: "union", unionId: L.unions.intern(arms) };
+  }
+
   /** `r[k]` where k's checker type is a UNION of string literals, each
    * naming a declared field of a signature-free shape whose field types
    * DIFFER (the provider-registry shape — `backend[kind]` with kind typed
@@ -17202,11 +17219,14 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
       // throws the proven-impossible TypeError, the stranded stance.
       const dispatched = literalUnionKeyDispatch(L, expr, obj, shapeId, shape, key, keyNode, loc);
       if (dispatched !== null) return L.maybeNarrow(dispatched, expr);
-      L.unsupported(
-        "SC1090",
-        expr,
-        `dynamic keyed reads of '${L.fmt({ kind: "record", shapeId })}' (the declared fields have no one common type)`,
-      );
+      declared = primitiveFieldUnion(L, shape);
+      if (declared === null) {
+        L.unsupported(
+          "SC1090",
+          expr,
+          `dynamic keyed reads of '${L.fmt({ kind: "record", shapeId })}' (the declared fields have no one common type)`,
+        );
+      }
     }
     // A computed key on a record with no index signature can miss every
     // declared field; the miss answers undefined, so the read's type carries

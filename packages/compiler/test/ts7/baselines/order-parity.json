@@ -20885,6 +20885,7 @@
   "<repo>/tests/corpus/27401-tsc-enum-commonjs/main.cjs": {
    "order": [
     "<repo>/tests/corpus/27401-tsc-enum-commonjs/lib.cjs",
+    "<repo>/tests/corpus/27401-tsc-enum-commonjs/use.cjs",
     "<repo>/tests/corpus/27401-tsc-enum-commonjs/main.cjs"
    ],
    "diags": []
