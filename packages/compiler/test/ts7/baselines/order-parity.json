@@ -19318,9 +19318,35 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26722-net-connect-with-an-untyped-first-argument.ts": {
+   "order": [
+    "<repo>/tests/corpus/26722-net-connect-with-an-untyped-first-argument.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26723-symbol-keyed-state-object-and-destructured-stack.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26723-symbol-keyed-state-object-and-destructured-stack.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26724-base-calls-a-method-only-its-subclass-declares.ts": {
+   "order": [
+    "<repo>/tests/corpus/fixtures/26724-template/base.cjs",
+    "<repo>/tests/corpus/fixtures/26724-template/sub.cjs",
+    "<repo>/tests/corpus/26724-base-calls-a-method-only-its-subclass-declares.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/26725-http-ordinary-request-failure-exits-deliver-and-exit.ts": {
    "order": [
     "<repo>/tests/corpus/26725-http-ordinary-request-failure-exits-deliver-and-exit.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26726-tls-verification-failures-carry-nodes-code.ts": {
+   "order": [
+    "<repo>/tests/corpus/26726-tls-verification-failures-carry-nodes-code.ts"
    ],
    "diags": []
   },
