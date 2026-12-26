@@ -19831,6 +19831,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27126-url-base-typed-string-or-url.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27126-url-base-typed-string-or-url.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27127-reflect-apply-a-sliced-argument-list.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27127-reflect-apply-a-sliced-argument-list.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts": {
    "order": [
     "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts"
