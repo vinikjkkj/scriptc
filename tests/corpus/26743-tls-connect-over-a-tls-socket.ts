@@ -21,13 +21,15 @@ target.listen(0, "127.0.0.1", () => {
   // the proxy: TLS on its own side, raw bytes to the target
   const proxy = tls.createServer({ key, cert }, (c) => {
     let up: net.Socket | null = null;
+    let upEnded = false;
     c.on("data", (d: Buffer) => {
       if (up === null) {
         const s = net.connect(targetPort, "127.0.0.1", () => c.write("HTTP/1.1 200 OK\r\n\r\n"));
         s.on("data", (b: Buffer) => { c.write(b); });
-        s.on("end", () => c.end());
+        s.on("end", () => { upEnded = true; c.end(); });
         up = s;
-      } else up.write(d);
+      // the client's closing alert can arrive after the target ended the raw side: nothing is written there then
+      } else if (!upEnded) up.write(d);
     });
   });
   proxy.listen(0, "127.0.0.1", () => {
