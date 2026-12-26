@@ -20363,6 +20363,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27200-import-of-a-missing-package-rejects-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/27200-import-of-a-missing-package-rejects-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/main.ts": {
    "order": [
     "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/lib.cjs",
