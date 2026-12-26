@@ -1,0 +1,88 @@
+// lab/cpucore: contents.mjs REPS STORE node|label:binary... (mysql only). One bench process per (scenario, rep, arm) on an empty database; after it
+// has exited (client disconnected, store destroyed, write-behind flushed) every table is read. Per table: row count; per column a digest of the
+// sorted values; a column whose digest differs between the node reps is volatile (listed) and the others are compared to node's; the message texts
+// found in any value are compared as sets. CT lines per run, CTCOL/CTTXT/CTVERDICT lines at the end.
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { gzipSync } from 'node:zlib'
+const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
+const OUT = `${process.env.BENCH_WORK}/result/contents`
+mkdirSync(OUT, { recursive: true })
+const mysql = createRequire(process.env.ZB_APP + '/package.json')('mysql2/promise')
+const [reps, store, ...arms] = process.argv.slice(2)
+const conn = await mysql.createConnection({ host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '', supportBigNumbers: true, bigNumberStrings: true })
+const VARS = ['Innodb_rows_inserted', 'Innodb_rows_updated', 'Innodb_rows_deleted', 'Com_stmt_execute']
+const status = async () => Object.fromEntries((await conn.query('SHOW GLOBAL STATUS WHERE Variable_name IN (?)', [VARS]))[0].map((r) => [r.Variable_name, Number(r.Value)]))
+const ser = (v) => v === null ? 'N' : Buffer.isBuffer(v) ? 'x' + v.toString('hex') : v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v)
+const sha = (l) => createHash('sha1').update(l.join('\u0001')).digest('hex').slice(0, 12)
+const TEXT = /bench (?:send|recv|gsend|grecv) \d+(?:-\d+)?|warmup-recv \d+|warmup/g
+async function dump() {
+  const [t] = await conn.query("SELECT table_name AS t FROM information_schema.tables WHERE table_schema='zapo_test' ORDER BY table_name")
+  const out = {}
+  for (const { t: full } of t) {
+    const [rows, fields] = await conn.query(`SELECT * FROM zapo_test.\`${full}\``)
+    const cols = fields.map((f) => f.name)
+    const texts = new Set()
+    for (const r of rows) for (const c of cols) { const v = r[c]; if (v !== null) for (const m of (Buffer.isBuffer(v) ? v.toString('latin1') : String(v)).match(TEXT) ?? []) texts.add(m) }
+    out[full.replace(/^bench_[0-9a-z]+_[0-9a-z]+_mysql_/, '')] = { cols, rows: rows.map((r) => cols.map((c) => ser(r[c]))), texts: [...texts].sort() }
+  }
+  return out
+}
+const runs = []
+const scenarios = (process.env.CONTENTS_SCENARIOS ?? 'recv_1to1 send_group').split(' ')
+for (const scenario of scenarios) for (let rep = 0; rep < Number(reps); rep++) for (let i = 0; i < arms.length; i++) {
+  const a = arms[(i + rep) % arms.length]
+  const isNode = a === 'node', label = isNode ? 'node' : a.slice(0, a.indexOf(':'))
+  if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
+  const before = await status()
+  const cmd = isNode ? [NODE, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`] : [a.slice(a.indexOf(':') + 1)]
+  let errs = ''
+  const code = await new Promise((end) => {
+    const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_SCENARIOS: scenario }, stdio: ['ignore', 'ignore', 'pipe'] })
+    p.stderr.on('data', (d) => { errs = (errs + d).slice(-4000) })
+    const timer = setTimeout(() => p.kill('SIGKILL'), 600000)
+    p.on('close', (c) => { clearTimeout(timer); end(c) })
+  })
+  const after = await status()
+  const tables = await dump()
+  writeFileSync(`${OUT}/${scenario}.${label}.${rep}.json.gz`, gzipSync(JSON.stringify(tables)))
+  runs.push({ scenario, label, rep, code, tables })
+  console.log(`CT ${scenario} ${label} ${rep} exit=${code} ${VARS.map((v) => `${v}=${after[v] - before[v]}`).join(' ')} | ${Object.entries(tables).map(([n, x]) => `${n}=${x.rows.length}`).join(' ')}`)
+  if (code !== 0) console.log(`CTERR ${scenario} ${label} ${rep} ${errs.slice(-600).replace(/\n/g, ' / ')}`)
+}
+const multidiff = (a, b) => { const n = new Map(); for (const v of a) n.set(v, (n.get(v) ?? 0) + 1); const only = []; for (const v of b) { const k = n.get(v) ?? 0; if (k) n.set(v, k - 1); else only.push(v) } const lost = []; for (const [v, k] of n) for (let i = 0; i < k; i++) lost.push(v); return { lost, extra: only } }
+for (const scenario of scenarios) {
+  const of = runs.filter((r) => r.scenario === scenario)
+  const node = of.filter((r) => r.label === 'node'), others = of.filter((r) => r.label !== 'node')
+  const names = [...new Set(of.flatMap((r) => Object.keys(r.tables)))].sort()
+  let bad = 0
+  for (const t of names) {
+    const get = (r) => r.tables[t] ?? { cols: [], rows: [], texts: [] }
+    const counts = (l) => l.map((r) => get(r).rows.length).join('/')
+    const cols = get(node[0]).cols.length ? get(node[0]).cols : get(others[0]).cols
+    const colv = (r, c) => { const j = get(r).cols.indexOf(c); return get(r).rows.map((x) => x[j]).sort() }
+    const volatile = cols.filter((c) => new Set(node.map((r) => sha(colv(r, c)))).size > 1)
+    const stable = cols.filter((c) => !volatile.includes(c))
+    const rowv = (r) => { const js = stable.map((c) => get(r).cols.indexOf(c)); return get(r).rows.map((x) => js.map((j) => x[j]).join('|')).sort() }
+    const rowStable = new Set(node.map((r) => sha(rowv(r)))).size === 1
+    console.log(`CTTAB ${scenario} ${t} rows node=${counts(node)} compiled=${others.map((r) => `${r.label}:${get(r).rows.length}`).join(',')} stable=[${stable.join(',')}] volatile=[${volatile.join(',')}] rows_over_stable_same_across_node=${rowStable}`)
+    const nodeCounts = new Set(node.map((r) => get(r).rows.length))
+    for (const r of others) {
+      const say = (what, d) => { bad++; console.log(`CTDIFF ${scenario} ${t} ${r.label}.${r.rep} ${what} only_node=${d.lost.length} only_compiled=${d.extra.length} e.g. node:${(d.lost[0] ?? '-').slice(0, 120)} compiled:${(d.extra[0] ?? '-').slice(0, 120)}`) }
+      if (!nodeCounts.has(get(r).rows.length)) { bad++; console.log(`CTDIFF ${scenario} ${t} ${r.label}.${r.rep} count ${get(r).rows.length} node=${[...nodeCounts].join('/')}`) }
+      for (const c of stable) { if (sha(colv(r, c)) !== sha(colv(node[0], c))) say(`column ${c}`, multidiff(colv(node[0], c), colv(r, c))) }
+      if (rowStable && sha(rowv(r)) !== sha(rowv(node[0]))) say('rows', multidiff(rowv(node[0]), rowv(r)))
+      for (const c of volatile) {
+        const shape = (x) => { const v = colv(x, c); return `null=${v.filter((y) => y === 'N').length} distinct=${new Set(v).size} len=${Math.min(...v.map((y) => y.length))}..${Math.max(...v.map((y) => y.length))}` }
+        if (r.rep === 0) console.log(`CTVOL ${scenario} ${t}.${c} node ${shape(node[0])} | ${r.label} ${shape(r)}`)
+      }
+      const d = multidiff(get(node[0]).texts, get(r).texts)
+      if (d.lost.length || d.extra.length) say('texts', d)
+    }
+    if (get(node[0]).texts.length) console.log(`CTTXT ${scenario} ${t} distinct message texts node=${node.map((r) => get(r).texts.length).join('/')} compiled=${others.map((r) => get(r).texts.length).join('/')}`)
+  }
+  console.log(`CTVERDICT ${scenario} runs node=${node.length} compiled=${others.length} differences=${bad}`)
+}
+await conn.end()
