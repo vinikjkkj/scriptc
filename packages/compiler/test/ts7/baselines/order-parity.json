@@ -19712,11 +19712,55 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26737-url-through-unknown.ts": {
+   "order": [
+    "<repo>/tests/corpus/26737-url-through-unknown.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26739-tls-connect-over-an-open-socket.ts": {
+   "order": [
+    "<repo>/tests/corpus/26739-tls-connect-over-an-open-socket.ts"
+   ],
+   "diags": [
+    {
+     "code": "SC0001",
+     "message": "Namespace '\"node:net\"' has no exported member 'AddressInfo'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/26739-tls-connect-over-an-open-socket.ts",
+      "start": 621,
+      "end": 632
+     }
+    }
+   ]
+  },
   "<repo>/tests/corpus/2674-generic-overload-implementation.ts": {
    "order": [
     "<repo>/tests/corpus/2674-generic-overload-implementation.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/26740-agent-prototype-get-name.mjs": {
+   "order": [
+    "<repo>/tests/corpus/26740-agent-prototype-get-name.mjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26741-response-pushed-into-an-agent-socket.mjs": {
+   "order": [
+    "<repo>/tests/corpus/26741-response-pushed-into-an-agent-socket.mjs"
+   ],
+   "diags": [
+    {
+     "code": "SC0001",
+     "message": "Cannot assign to 'readable' because it is a read-only property.",
+     "loc": {
+      "file": "<repo>/tests/corpus/26741-response-pushed-into-an-agent-socket.mjs",
+      "start": 405,
+      "end": 413
+     }
+    }
+   ]
   },
   "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts": {
    "order": [
