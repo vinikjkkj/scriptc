@@ -16438,6 +16438,38 @@ ScrDyn *(*scr_promise_construct_hook)(const ScrDyn *args);
 ScrDyn *(*scr_promise_static_hook)(const char *key, size_t key_len);
 ScrDyn *(*scr_promise_ctor_provider)(void);
 
+ScrDyn *scr_dyn_construct(const ScrDyn *fn, const ScrDyn *args, const ScrStr *what);
+
+/* The descriptor thunk of a construct view below: the call a typed adapter makes, as [[Construct]] of the function it wraps. */
+static ScrDyn *dyn_construct_thunk(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  ScrDyn *pack = scr_dyn_new_arr();
+  for (size_t i = 0; i < argc; i++) scr_dyn_arr_push(pack, scr_dyn_retain(args[i]));
+  ScrDyn *made = scr_dyn_construct((const ScrDyn *)clo, pack, NULL);
+  scr_dyn_release(pack);
+  return made;
+}
+
+/* The callee of `new v(...)` where `v` is a construct-signature slot. Such a slot holds a closure the call of which IS the
+ * construction (a class value's thunk), except when it is the typed adapter over a function that crossed through `unknown`
+ * (a class read off a module namespace): the adapter calls what it wraps, and a class called without `new` throws. Over a
+ * constructible function this answers a twin of the adapter whose call constructs; anything else answers `c` itself. +1. */
+ScrClosure *scr_dyn_construct_view(ScrClosure *c) {
+  if ((c->w & SCR_CLO_W_ALIAS) == 0) return scr_closure_retain(c); /* no adapter: the walk below reads an adapter's capture */
+  ScrClosure *root = scr_closure_alias_root(c);
+  if (!root->isdyn) return scr_closure_retain(c);
+  const ScrDyn *d = (const ScrDyn *)root;
+  if (d->kind != SCR_DYN_FUNC) return scr_closure_retain(c);
+  bool cls = scr_dyn_class_ops != NULL && (scr_dyn_class_ops->class_of_value(d) != NULL || scr_dyn_class_ops->eval_inner(d) != NULL);
+  if (!cls && !scr_dyn_fn_is_ctor(d)) return scr_closure_retain(c);
+  ScrClosure *view = scr_closure_new(c->fn, 2);
+  view->caps[0] = scr_box_new(SCR_BOX_FUNC);
+  scr_box_set_ref(view->caps[0], scr_closure_retain(root));
+  view->caps[1] = scr_box_new(SCR_BOX_F64); /* the call descriptor: owns nothing */
+  scr_box_set_thunk(view->caps[1], dyn_construct_thunk);
+  scr_dyn_fn_share_props(view, d);
+  return view;
+}
+
 ScrDyn *scr_dyn_construct(const ScrDyn *fn, const ScrDyn *args, const ScrStr *what) {
   if (fn->kind == SCR_DYN_PROXY) return SCR_PX->construct(fn, args, what);
   /* An engine-held function or class (a `new Function` result the compiler could not fold):
