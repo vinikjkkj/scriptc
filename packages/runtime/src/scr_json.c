@@ -8453,7 +8453,7 @@ static inline ScrError *scr_dyn_paired_error(const ScrDyn *d) {
 
 /* Pair a fresh or caller-owned node with `e`: the node holds the error, the error's bag is the node. */
 static void scr_dyn_pair_error(ScrDyn *d, ScrError *e) {
-  if (d->kind != SCR_DYN_OBJ || scr_dyn_ext(d)->err != NULL) return;
+  if (d->kind != SCR_DYN_OBJ || scr_dyn_ext(d)->err != NULL || !scr_error_has_header()) return;
   scr_dyn_ext_w(d)->err = scr_error_retain(e);
   if (e->props == NULL) {
     scr_error_bag_install();
@@ -8476,7 +8476,9 @@ static void scr_error_ring_release_impl(ScrError *e) {
   if (d->v.obj.len != 0 || (x->hidden != NULL && (scr_dyn_obj_has_own_prop(d, "cause", 5) || scr_dyn_obj_has_own_prop(d, "errors", 6)))) scr_cyc_on_release(e);
 }
 
-__attribute__((constructor)) static void scr_error_pairing_init(void) { scr_error_install_ring(&scr_error_ring_release_impl); }
+/* Stamped by main() in a program that has a dynamic value (both emitters), before any error exists. Not a constructor: that would link
+ * the pairing into every program. */
+void scr_error_pairing_init(void) { scr_error_install_ring(&scr_error_ring_release_impl); }
 
 static bool scr_error_props_code_impl(ScrError *e, ScrStr **out);
 static size_t scr_error_props_count_impl(void *obj);

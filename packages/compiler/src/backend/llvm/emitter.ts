@@ -3313,6 +3313,12 @@ class LlEmitter {
       out.push(`declare void @scr_error_set_traced()`, ``);
       stamps.push(`  call void @scr_error_set_traced()`);
     }
+    // Only a program that calls into the dynamic tree can hold an error as a dynamic value: every other one must not link the
+    // pairing (the C emitter's stampErrorPairing).
+    if (out.some((line) => line.includes("@scr_dyn_") || line.includes("@scr_caught_to_dyn"))) {
+      out.push(`declare void @scr_error_pairing_init()`, ``);
+      stamps.push(`  call void @scr_error_pairing_init()`);
+    }
     if ((entryMayThrow || runsLoop) && this.mod.lib === undefined) {
       // Declared inline: the extern block already flushed (LLVM is
       // order-free — the scr_error_set_traced precedent). Only the
