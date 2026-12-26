@@ -51,6 +51,7 @@ import { familyRebindsConstructor } from "./lower-protodata.js";
 import { internalBox } from "./lower-ownshadow.js";
 import { erasedViewMemberRefusal } from "./lower-erasedview.js";
 import { ArgHoist, lowerConsoleInspectArg, lowerFormatCall, lowerUtilFormatApply, refuseCodecCoercionCall, refuseCodecInspect } from "./lower-inspect.js";
+import { ZLIB_STREAM_METHODS, lowerZlibStreamCall } from "./lower-zlib-stream.js";
 import { STREAM_API_MEMBERS, lowerStreamMethodCall, lowerStreamModuleCall, lowerStreamStaticCall, streamSidesOf } from "./lower-stream.js";
 import { collatorModeOf } from "./lower-collator.js";
 import { isRequireBindingIdent, ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, moduleNsOwnKeys, moduleNsSourceFileOf, nsMemberIdentOf, nsPathPrefix, nsUndefRead } from "./lower-namespaces.js";
@@ -17479,6 +17480,10 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
     // lower through the stream spoke (checked before the emitter surface
     // — the two member sets are disjoint, but streams root at the emitter
     // so both guards would pass an emitter-named call).
+    if (info && !found && ZLIB_STREAM_METHODS.has(access.name.text) && streamSidesOf(L, info) !== null) {
+      const zlibCall = lowerZlibStreamCall(L, call, access);
+      if (zlibCall) return zlibCall;
+    }
     if (info && !found && STREAM_API_MEMBERS.has(access.name.text) && streamSidesOf(L, info) !== null) {
       const stream = lowerStreamMethodCall(L, call, access, info);
       if (stream) return stream;

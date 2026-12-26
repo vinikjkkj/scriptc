@@ -1963,7 +1963,7 @@
       "name": "zlib.createBrotliCompress",
       "status": "unsupported",
       "code": "SC2020",
-      "note": "the lowered streaming zlib surface is the DECOMPRESSORS — createUnzip, createGunzip, createInflate, createInflateRaw (each a Transform: pipe it, pipeline it, or for-await it). Compressing has the one-shot forms: gzipSync, deflateSync, deflateRawSync"
+      "note": "the lowered streaming zlib surface is createInflate, createInflateRaw, createGunzip, createUnzip, createDeflate, createDeflateRaw and createGzip (each a Transform with flush, params, reset and close)"
     },
     {
       "id": "node-builtin.zlib.createBrotliDecompress",
@@ -1971,23 +1971,19 @@
       "name": "zlib.createBrotliDecompress",
       "status": "unsupported",
       "code": "SC2020",
-      "note": "the lowered streaming zlib surface is the DECOMPRESSORS — createUnzip, createGunzip, createInflate, createInflateRaw (each a Transform: pipe it, pipeline it, or for-await it). Compressing has the one-shot forms: gzipSync, deflateSync, deflateRawSync"
+      "note": "the lowered streaming zlib surface is createInflate, createInflateRaw, createGunzip, createUnzip, createDeflate, createDeflateRaw and createGzip (each a Transform with flush, params, reset and close)"
     },
     {
       "id": "node-builtin.zlib.createDeflate",
       "kind": "node-builtin",
       "name": "zlib.createDeflate",
-      "status": "unsupported",
-      "code": "SC2020",
-      "note": "the lowered streaming zlib surface is the DECOMPRESSORS — createUnzip, createGunzip, createInflate, createInflateRaw (each a Transform: pipe it, pipeline it, or for-await it). Compressing has the one-shot forms: gzipSync, deflateSync, deflateRawSync"
+      "status": "static"
     },
     {
       "id": "node-builtin.zlib.createDeflateRaw",
       "kind": "node-builtin",
       "name": "zlib.createDeflateRaw",
-      "status": "unsupported",
-      "code": "SC2020",
-      "note": "the lowered streaming zlib surface is the DECOMPRESSORS — createUnzip, createGunzip, createInflate, createInflateRaw (each a Transform: pipe it, pipeline it, or for-await it). Compressing has the one-shot forms: gzipSync, deflateSync, deflateRawSync"
+      "status": "static"
     },
     {
       "id": "node-builtin.zlib.createGunzip",
@@ -1999,9 +1995,7 @@
       "id": "node-builtin.zlib.createGzip",
       "kind": "node-builtin",
       "name": "zlib.createGzip",
-      "status": "unsupported",
-      "code": "SC2020",
-      "note": "the lowered streaming zlib surface is the DECOMPRESSORS — createUnzip, createGunzip, createInflate, createInflateRaw (each a Transform: pipe it, pipeline it, or for-await it). Compressing has the one-shot forms: gzipSync, deflateSync, deflateRawSync"
+      "status": "static"
     },
     {
       "id": "node-builtin.zlib.createInflate",

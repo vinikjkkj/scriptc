@@ -5727,6 +5727,7 @@ static size_t scr_cls_reg_n = 0;
 
 const ScrDynClassOps *scr_dyn_class_ops = NULL;
 const ScrDynEeOps *scr_dyn_ee_ops = NULL;
+const ScrDynStreamHooks *scr_dyn_stream_hooks = NULL;
 
 static const ScrDynClass *scr_dyn_error_user_class(const ScrError *e);
 /* scr_error_mark_own's member count: the class's own enumerable rows that exist on `e` now (the rows the key walk will list). */

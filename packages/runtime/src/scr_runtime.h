@@ -1364,6 +1364,7 @@ ScrStr *scr_error_report_suffix(const void *payload);
  * +1 or NULL when absent (the compiler's undefined arm). The _msg_code
  * thrower is scr_throw_error_msg with the code stamped on the payload. */
 void scr_error_set_code(ScrError *e, const char *code);
+void scr_error_set_errno(ScrError *e, double errno_value); /* an own `errno` property with no syscall (zlib) */
 void scr_error_set_ext(ScrError *e, int err_no, const char *syscall, const char *path, const char *dest);
 void scr_error_set_ext_dns(ScrError *e, double errno_val, const char *syscall, const char *hostname);
 const ScrStr *scr_error_ext_hostname(const ScrError *e);
@@ -3121,6 +3122,26 @@ void *scr_stream_ext(const ScrStream *s);
 /* Stamp the display name (a borrowed string literal) over the one the
  * constructor set -- "Unzip" on a Transform, the way Node names it. */
 void scr_stream_set_cls(ScrStream *s, const char *cls);
+/* Members a native backing adds to its stream (zlib's flush/reset/close), reached through a BOXED stream. */
+typedef struct ScrStreamNativeOps {
+  struct ScrDyn *(*invoke)(ScrStream *s, struct ScrDyn *self, const char *method, struct ScrDyn *const *args, size_t argc,
+                           bool *handled);
+  struct ScrDyn *(*get)(ScrStream *s, const char *key, size_t len); /* +1, or NULL when not one of its members */
+  /* The writable side finishes without waiting for the flush to complete. */
+  bool detached_flush;
+} ScrStreamNativeOps;
+void scr_stream_set_native(ScrStream *s, const ScrStreamNativeOps *ops);
+const ScrStreamNativeOps *scr_stream_native(const ScrStream *s);
+/* What the stream unit adds to a boxed emitter that is a stream. NULL until scr_stream_install. */
+typedef struct ScrDynStreamHooks {
+  /* The BORROWED table object the stream's symbol-keyed properties live in; NULL when the emitter is no stream, or
+   * nothing was stored and `create` is false. */
+  struct ScrDyn *(*sym_bag)(void *emitter, bool create);
+  struct ScrDyn *(*invoke)(void *emitter, struct ScrDyn *self, const char *method, struct ScrDyn *const *args, size_t argc,
+                           bool *handled);
+  struct ScrDyn *(*get)(void *emitter, const char *key, size_t len);
+} ScrDynStreamHooks;
+extern const ScrDynStreamHooks *scr_dyn_stream_hooks;
 /* `u instanceof <runtime class>` on an unknown value (the lowering's stream.dynInstanceOf;
  * lower-exprs.ts RT_CLASS_CODE gives `which`): Stream, Readable, Writable, Duplex,
  * Transform, PassThrough, EventEmitter, net.Socket, net.Server. Borrowed; never throws. */
@@ -11607,7 +11628,15 @@ ScrPromise *scr_zlib_inflate_raw_async(const ScrBytes *data);
  * members are inflated in sequence (Node's gunzip does); a stream that
  * ends mid-member errors with Node's Z_BUF_ERROR "unexpected end of
  * file" at flush. */
-ScrStream *scr_zlib_new_inflate_stream(double mode);
+/* The stream of any mode (0 inflate, 1 inflateRaw, 2 gunzip, 3 unzip, 4 deflate, 5 deflateRaw, 6 gzip) with Node's options
+ * object (NULL = none). +1, or NULL with the throw pending. */
+ScrStream *scr_zlib_create_stream(double mode, const ScrDyn *opts);
+/* flush(kind, cb): kind < 0 is Node's default full flush. cb moves (NULL = none). */
+void scr_zlib_flush(ScrStream *s, double kind, ScrClosure *cb);
+void scr_zlib_params(ScrStream *s, double level, double strategy, ScrClosure *cb /*moves*/);
+void scr_zlib_reset(ScrStream *s);
+void scr_zlib_close(ScrStream *s, const ScrDyn *cb);
+double scr_zlib_bytes_written(ScrStream *s);
 /* The four the backends map, one symbol each over no arguments. */
 ScrStream *scr_zlib_create_inflate(void);
 ScrStream *scr_zlib_create_inflate_raw(void);

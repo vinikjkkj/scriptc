@@ -36,6 +36,7 @@ import { appendImplicitUndefinedReturn } from "./lower-calls.js";
 import { bufEncoding, knownBufEncoding } from "./lower-containers.js";
 import { lowerDynObjectLiteral, probeLower } from "./lower-exprs.js";
 import { genResultRecord } from "../types.js";
+import { lowerZlibStreamProperty } from "./lower-zlib-stream.js";
 import { BOOL, DYN, F64, IrExpr, IrFunction, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, bytesOf, canBoxFuncIntoDyn, funcOf, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
 
 const BYTES = bytesOf("u8");
@@ -2069,8 +2070,14 @@ export function lowerStreamStateProperty(L: Lowerer, expr: ts.PropertyAccessExpr
   const stateName = inner.name.text;
   if (stateName !== "_readableState" && stateName !== "_writableState") return null;
   let recvT: IrType | null;
+  let nullable = false;
   try {
     recvT = L.mapTypeOf(L.typeOf(inner.expression));
+    // `this._inflate._readableState` over a `Inflate | null` field: the stream half, extracted with a check.
+    if (recvT?.kind === "union") {
+      recvT = L.mapTypeOf(L.checker.getNonNullableType(L.typeOf(inner.expression)));
+      nullable = true;
+    }
   } catch {
     return null;
   }
@@ -2085,7 +2092,8 @@ export function lowerStreamStateProperty(L: Lowerer, expr: ts.PropertyAccessExpr
   }
   const name = expr.name.text;
   const prefix = readable ? "rs:" : "ws:";
-  const receiver = () => L.lowerExpr(inner.expression);
+  const stream = recvT;
+  const receiver = () => nullable ? L.lowerExprExpecting(inner.expression, stream) : L.lowerExpr(inner.expression);
   if (name === "flowing" && readable) {
     const type: IrType = unionOf(L, [BOOL, { kind: "nullT" }]);
     const read: IrExpr = { kind: "libCall", fn: "readable.flowing", args: [receiver()], type, loc };
@@ -2129,6 +2137,8 @@ export function lowerStreamProperty(L: Lowerer, expr: ts.PropertyAccessExpressio
   if (!sides) return null;
   const name = expr.name.text;
   const loc = locOf(expr);
+  const zlibProp = lowerZlibStreamProperty(L, expr);
+  if (zlibProp) return zlibProp;
   const readableSide = sides === "r" || sides === "rw";
   const writableSide = sides === "w" || sides === "rw";
 

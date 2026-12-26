@@ -5658,6 +5658,14 @@ export type IrLibFn =
   | "zlib.createInflateRaw"
   | "zlib.createGunzip"
   | "zlib.createUnzip"
+  // Any zlib stream with Node's options object (mode, options), and the members ZlibBase adds to a Transform.
+  | "zlib.createStream"
+  | "zlib.flush"
+  | "zlib.flushCb"
+  | "zlib.params"
+  | "zlib.reset"
+  | "zlib.close"
+  | "zlib.bytesWritten"
   /** The Buffer overloads of the raw stream writes — same promptly
    * submitted streams as process.stdoutWrite/stderrWrite, constantly true. */
   | "process.stdoutWriteBytes"
@@ -11802,7 +11810,8 @@ export function graftedBoxSites(functions: readonly IrFunction[]): { loc: SrcLoc
 function isZlibStreamFn(fn: string): boolean {
   return (
     fn === "zlib.createInflate" || fn === "zlib.createInflateRaw" ||
-    fn === "zlib.createGunzip" || fn === "zlib.createUnzip"
+    fn === "zlib.createGunzip" || fn === "zlib.createUnzip" || fn === "zlib.createStream" || fn === "zlib.flush" ||
+    fn === "zlib.flushCb" || fn === "zlib.params" || fn === "zlib.reset" || fn === "zlib.close" || fn === "zlib.bytesWritten"
   );
 }
 
@@ -16174,6 +16183,12 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "zlib.inflateSync",
   "zlib.syncDyn",
   "zlib.cbDyn",
+  "zlib.createStream",
+  "zlib.flush",
+  "zlib.flushCb",
+  "zlib.params",
+  "zlib.reset",
+  "zlib.close",
   // Both decompressors reject input their header check refuses, the same
   // catchable throw inflate raises (gunzip demands gzip framing; unzip
   // accepts either and refuses the rest).
