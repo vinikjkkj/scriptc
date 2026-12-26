@@ -47,7 +47,9 @@ const RUNTIME_UNIT_DEPS: Readonly<Record<string, readonly string[]>> = {
   "scr_abort_http.c": ["scr_abort.c", "scr_http.c"],
   // A program's own agent on a client request: calls addRequest through the
   // dispatch unit, and turns onSocket's error argument into an ScrError.
-  "scr_http_agentlike.c": ["scr_async_dyn.c", "scr_dyn_invoke.c", "scr_http.c"],
+  "scr_http_agentlike.c": ["scr_async_dyn.c", "scr_dyn_invoke.c", "scr_http.c", "scr_http_ownreq.c"],
+  // The request such an agent is handed: its listeners live in an EventEmitter.
+  "scr_http_ownreq.c": ["scr_async_dyn.c", "scr_dyn_invoke.c", "scr_http.c", "scr_events_emitter.c"],
   // Event (scr_event.c): names scr_abort_signal_* for its target/currentTarget
   // edges, and scr_abort.c's SCR_ABORT_EV dispatch names scr_event_*; the
   // gate (opts.event) implies scr_abort.c.
@@ -2952,7 +2954,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     // drags %EventEmitter in through its base chain, so moduleUsesEmitter
     // answers true whenever moduleUsesStream does) and no binary changes;
     // the implication belongs where the link line is decided too.
-    ...(opts.emitter || stream ? [rt(join(rtDir, "scr_events_emitter.c"))] : []),
+    ...(opts.emitter || stream || (opts.agentLike ?? false) ? [rt(join(rtDir, "scr_events_emitter.c"))] : []),
     // The checked-dynamic HANDLE support unit (listener gate + runtime
     // adapter closures): every referencing unit is one of the emitter or
     // net families (http implies net), so handle-free binaries keep
@@ -2973,7 +2975,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(tpValue ? [rt(join(rtDir, "scr_tp_value.c"))] : []),
     ...(tpValue ? [rt(join(rtDir, "scr_tp_interval.c"))] : []),
     ...(abortHttp ? [rt(join(rtDir, "scr_abort_http.c"))] : []),
-    ...((opts.agentLike ?? false) ? [rt(join(rtDir, "scr_http_agentlike.c"))] : []),
+    ...((opts.agentLike ?? false) ? [rt(join(rtDir, "scr_http_agentlike.c")), rt(join(rtDir, "scr_http_ownreq.c"))] : []),
     // The static fetch and the conjunction seam that gives it `signal`.
     // The seam is the scr_cipher_key.c / scr_abort_http.c shape: it links
     // only when BOTH halves do, and the emitted main calls its installer
