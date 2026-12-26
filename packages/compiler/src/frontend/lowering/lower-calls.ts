@@ -6408,8 +6408,8 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
       // first, which ensureString reproduces exactly for these types;
       // they are total (the spec's URIError is the unpaired surrogate,
       // which cannot exist in well-formed UTF-8). decode THROWS the
-      // spec's URIError ("URI malformed") catchably and keeps the
-      // string-only argument rule.
+      // spec's URIError ("URI malformed") catchably; it ToStrings its
+      // argument as the encoders do.
       if (
         (expr.expression.text === "encodeURIComponent" ||
           expr.expression.text === "encodeURI" ||
@@ -6427,14 +6427,7 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
         const loc = locOf(expr);
         const argNode = expr.arguments[0]!;
         if (name === "decodeURIComponent" || name === "decodeURI") {
-          const d = L.lowerExpr(argNode);
-          if (d.type.kind !== "string") {
-            L.noLowering(
-              `${name} with a '${L.fmt(d.type)}' argument`,
-              argNode,
-              "only string arguments lower (Node would ToString the value — convert it explicitly)",
-            );
-          }
+          const d = L.ensureString(L.lowerExpr(argNode), argNode);
           return { kind: "libCall", fn: name === "decodeURI" ? "str.decodeUri" : "str.decodeUriComponent", args: [d], type: STRING, loc };
         }
         const s = L.ensureString(L.lowerExpr(argNode), argNode);
