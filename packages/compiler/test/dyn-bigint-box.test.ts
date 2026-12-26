@@ -246,11 +246,18 @@ describe("the bigint unit stays GATED", () => {
       .split(",")
       .map((s) => s.replace(/\/\*[\s\S]*?\*\//g, "").trim())
       .filter((s) => s.length > 0);
-    expect(entries.length, "one initialiser entry per ops field").toBe(fields.length);
+    // Designated initialisers, so each member is checked by NAME: every
+    // declared one exactly once, and nothing that is not declared.
+    const named = entries.map((e) => {
+      const m = /^\.(\w+)\s*=\s*&?(\w+)$/.exec(e);
+      expect(m, `ops entry '${e}' is not '.member = function'`).not.toBeNull();
+      return { member: m![1]!, value: m![2]! };
+    });
+    expect(named.map((n) => n.member).sort()).toEqual([...fields].sort());
     // Every entry is an EXISTING scr_big_* export rather than a bigint
     // behaviour written a second time — that is what keeps the dyn
     // answers and the static answers from drifting.
-    for (const e of entries) expect(e).toMatch(/^scr_big_\w+$/);
+    for (const n of named) expect(n.value, `.${n.member}`).toMatch(/^scr_big_\w+$/);
   });
 });
 
