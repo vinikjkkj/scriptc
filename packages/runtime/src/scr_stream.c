@@ -2552,7 +2552,14 @@ static ScrDyn *scr_stream_hook_call(void *em, ScrDyn *self, const char *method, 
 static bool scr_stream_hook_set(void *em, const char *key, size_t len, const ScrDyn *value) {
   if (!scr_stream_is((const ScrEmitter *)em)) return false;
   ScrStreamState *st = ((ScrStream *)em)->st;
-  if (strcmp(key, "_readableState") == 0 || strcmp(key, "_writableState") == 0) return false;
+  /* The state objects, and the members the runtime calls itself: an assigned one would never run, so the write stays
+   * refused. */
+  static const char *const internal[] = {"_readableState", "_writableState", "_read",  "_write",     "_writev",
+                                         "_destroy",       "_final",         "_transform", "_flush", "_construct",
+                                         "emit",           "push"};
+  for (size_t i = 0; i < sizeof internal / sizeof *internal; i++) {
+    if (strcmp(key, internal[i]) == 0) return false;
+  }
   ScrDyn *cell = scr_stream_dyn_get((ScrStream *)em, key, len);
   if (cell != NULL) { /* the stream's own state: the runtime's field would not move */
     scr_dyn_release(cell);
@@ -2560,6 +2567,7 @@ static bool scr_stream_hook_set(void *em, const char *key, size_t len, const Scr
   }
   if (st->sym_bag == NULL) st->sym_bag = scr_dyn_new_obj();
   scr_dyn_obj_set(st->sym_bag, key, len, scr_dyn_retain((ScrDyn *)value));
+  scr_dyn_stream_has_own = true;
   return true;
 }
 

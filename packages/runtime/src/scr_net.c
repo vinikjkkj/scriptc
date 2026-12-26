@@ -6221,7 +6221,9 @@ static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
 
 static bool scr_net_dynh_sock_set(void *h, const char *key, size_t key_len, const ScrDyn *value) {
   ScrNetSocket *s = (ScrNetSocket *)h;
-  if (SCR_NET_NAME_IN(key, scr_net_sock_state)) return false;
+  /* 'emit' and the stream hooks are called by the runtime itself: an assigned one would never run. */
+  static const char *const internal[] = {"emit", "push", "_read", "_write", "_writev", "_destroy", "_final"};
+  if (SCR_NET_NAME_IN(key, scr_net_sock_state) || SCR_NET_NAME_IN(key, internal)) return false;
   if (s->sym_bag == NULL) s->sym_bag = scr_dyn_new_obj();
   scr_dyn_obj_set(s->sym_bag, key, key_len, scr_dyn_retain((ScrDyn *)value));
   return true;

@@ -3150,6 +3150,8 @@ typedef struct ScrDynStreamHooks {
 } ScrDynStreamHooks;
 /* `key in v` for the members of a native socket or a runtime stream (scr_json.c). */
 bool scr_dyn_native_has(const struct ScrDyn *d, const char *key, size_t key_len);
+/* Set once a program assigns a property onto a runtime stream: reads ask the stream for every name from then on. */
+extern bool scr_dyn_stream_has_own;
 /* A socket or stream method as a value: one function per name, `this` taken at the call. +1. */
 struct ScrDyn *scr_dyn_method_value(const char *name);
 /* A live view over `owner` (moved: released with the view) answering one of its state objects. +1. */
