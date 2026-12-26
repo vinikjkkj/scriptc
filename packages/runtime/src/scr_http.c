@@ -4134,6 +4134,12 @@ static ScrStr *scr_http_agent_name(const char *host, size_t host_len, const char
   return scr_jb_finish(&b);
 }
 
+/* `v instanceof http.Agent` / `https.Agent` for the runtime's own agents (subclass instances are a class test). */
+bool scr_http_is_native_agent(const ScrDyn *d, bool secure) {
+  if (d->kind != SCR_DYN_HANDLE || d->v.handle.tag != SCR_DYNH_HTTP_AGENT) return false;
+  return !secure || ((const ScrHttpAgent *)d->v.handle.ptr)->secure;
+}
+
 ScrDyn *scr_http_agent_new(bool secure, bool keep_alive, double ka_msecs,
                             double max_sockets, double max_free, double timeout_ms,
                             double port /* < 0 = unset */) {
