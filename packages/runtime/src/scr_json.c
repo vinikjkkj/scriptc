@@ -11150,6 +11150,11 @@ static void scr_jb_put_recv_ctor(ScrJsonBuf *b, const ScrDyn *recv) {
  * than answered wrongly. Other kinds carry no own properties a delete
  * could remove, so they answer true like JS. Both borrowed. */
 static void scr_dyn_module_ns_throw(const char *a, const ScrStr *key, const char *b);
+ScrDyn *scr_dyn_handle_stored(const ScrDyn *d) {
+  const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
+  return ops->sym_bag != NULL ? ops->sym_bag(d->v.handle.ptr, false) : NULL;
+}
+
 /* The borrowed table of the string properties a program assigned onto a value that has method values (a socket, a
  * runtime stream), or NULL. */
 static ScrDyn *scr_dyn_native_own(const ScrDyn *d) {

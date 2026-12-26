@@ -11,6 +11,7 @@ import { strictAt } from "./lower-protoescape.js";
 import { isShadowableMethodRead, lowerUnboundClassMethodValue, dynSymbolKeyOf, classSymbolBag } from "./lower-exprs.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
+import { handleExpando } from "./handle-expandos.js";
 import { lowerCastViewOverrideWrite } from "./lower-instoverride.js";
 import { isEmitterMixinStatement } from "./lower-emitter-mixin.js";
 import { timersPromisesIntervalCallOf, lowerForAwaitTimersInterval, lowerForAwaitIterableSource, lowerForAwaitAsyncGenerator, lowerForOfGenerator, lowerYieldStarStatement, hasEscapingLabeledJump, genIterableOf, genIterableOpenCall } from "./lower-generators.js";
@@ -8847,6 +8848,13 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
         if (!ts.isIdentifier(expr.left)) {
           const viewWrite = lowerCastViewOverrideWrite(L, expr, locOf(expr));
           if (viewWrite !== null) return viewWrite;
+          const own = ts.isPropertyAccessExpression(expr.left) ? handleExpando(L, expr.left) : null;
+          if (own !== null) {
+            const value = L.lowerExprExpecting(expr.right, DYN);
+            if (value.type.kind === "dyn") {
+              return { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.keySet", args: [own.recv, own.key, value], type: VOID, loc: locOf(expr) }, loc: locOf(expr) };
+            }
+          }
           L.unsupported("SC1090", expr.left, "assignment to non-variables");
         }
         const target = L.resolveWritable(expr.left);
