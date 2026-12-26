@@ -107,6 +107,13 @@ if [ -n "${PERFPHASE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" "$PERFPHASE" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/dynmysql: REDISOPT=1 runs compiled ioredis against a password-protected redis; FAMILY=1 runs the decode-to-record rows
+if [ "${REDISOPT:-0}" = 1 ] || [ "${FAMILY:-0}" = 1 ]; then
+  : > "$BENCH_WORK/result-summary.txt"
+  if [ "${FAMILY:-0}" = 1 ]; then bash "$BENCH_DIR/harness/family/run.sh" "$(cli_of base)" "$(cli_of cand)" "$BENCH_WORK/out/family" 2>&1 | tee -a "$BENCH_WORK/result-summary.txt"; fi
+  if [ "${REDISOPT:-0}" = 1 ]; then bash "$BENCH_DIR/harness/redisopt/run.sh" "$(cli_of base)" "$(cli_of cand)" "$BENCH_WORK/out/redisopt" 2>&1 | tee -a "$BENCH_WORK/result-summary.txt"; fi
+  exit 0
+fi
 # lab/dynmysql: PGDIAG=1 (extra_env) traces the socket calls of every built arm and of Node, and times corpus 27250 with every compiler
 if [ "${PGDIAG:-0}" = 1 ]; then
   sudo apt-get update -q >/dev/null && sudo apt-get install -y -q strace >/dev/null
