@@ -2488,7 +2488,13 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 72_998 : null;
  * lever 1. scr_replace_impl grew 1,787 -> 2,254 bytes in the object (the swap loop and a second inlined byte search). Keeping the search out of line saves 208 bytes and was not
  * taken: it adds a call per occurrence on the measured path. What it bought, bench run 44833046118 (callgrind Ir, vs lever 1): REST app -1.439%, lre_exec 30.7M -> 0.48M.
  * hello does not move. File size 229,376 -> 229,888 (+512, one file alignment unit). */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 139_942 : null;
+/* 2026-12-26 (wave 2, perf(runtime) e4ff79a778, the shared small-integer box handed out when a number is made): REGEX_CLASS_TEXT_RECORDED 139_942 -> 140_246 (+304; win32 only).
+ * MEASURED in CI run 51921227952 (Windows 3/20; x86_64-windows-gnu, zigcc, zig 0.16.0): 140,246. Local cross builds of this probe: main ef7f74485c 140,022 (+80 on the record, drift
+ * inside the tolerance), the sampled joins of the wave up to 41319ba57f 140,022, from e4ff79a778 to the head 140,230 (+208, the whole step of the wave). The bytes are the table lookup
+ * inlined where a number is made (scr_smallint_of, it was out of line at the store sites). Out of line again it would add a call to every number made. What it bought, with the
+ * commits that followed it: dyn allocations on the timed workload mysql 180M -> 73.1M (number boxes 149.3M -> 42.2M) and redis 62M -> 26.9M (census runs 51897549381 and
+ * 51903670199); a shared box costs 1.5 ns (C) / 2.8 ns (LLVM) against 2.6 / 3.8 for an allocated one (run 51900700192). */
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 140_246 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
