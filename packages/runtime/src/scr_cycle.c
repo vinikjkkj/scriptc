@@ -2110,6 +2110,7 @@ static size_t scr_cyc_floor = 0;
 #endif
 size_t scr_cyc_ext_alloc = 0;  /* bytes of Buffer and large string storage ever allocated (scr_bytes.c, scr_string.c) */
 size_t scr_cyc_backoff = 1;
+static bool scr_cyc_dense = false;
 static size_t scr_cyc_grown_at = 0, scr_cyc_ext_at_pass = 0, scr_cyc_visits = 0;
 
 /* ── the event loop's between-turns pass ──────────────────────
@@ -2186,6 +2187,10 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
   if (pace != 0 && scr_cyc_ext_alloc - scr_cyc_ext_at_pass <= SCR_CYC_BYTES_FORCE) {
     size_t want = scr_cyc_live / pace;
     if (want < 1) want = 1;
+    /* A pass costs what its candidates reach, so a batch paced by a large heap is a long pause. While batches stay cheap per candidate, take them smaller. */
+    static long cap = -1;
+    if (cap < 0) cap = scr_cyc_env_long("SCR_CYCLE_IDLE_CAP", 0);
+    if (cap > 0 && !scr_cyc_dense && want > (size_t)cap) want = (size_t)cap;
     if (scr_cyc_live <= scr_cyc_grown_at) want *= scr_cyc_backoff;
     if (scr_nroots < want) return;
   }
@@ -2405,7 +2410,9 @@ static void scr_collect_white(void *obj) {
 }
 
 /* After the walk, before the teardowns: did this pass pay, and where the heap stands for the growth tests. */
-static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
+static __attribute__((noinline, minsize)) void scr_cyc_repace(size_t batch) {
+  /* Latched: a heap where a small batch still walks far more than it holds (a big shared structure) keeps the heap-paced batch. */
+  if (scr_cyc_visits > SCR_CYC_COSTLY + batch * 16u) scr_cyc_dense = true;
   bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
   scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
   scr_cyc_visits = 0;
@@ -2462,7 +2469,7 @@ void scr_collect_cycles(void) {
   SCR_CS_PHASE_END(white);
   SCR_CS_ADD(freed, scr_nwhite);
   const size_t lab_visits = scr_cyc_visits, lab_white = scr_nwhite;
-  scr_cyc_repace();
+  scr_cyc_repace(n);
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but
    * never touch traced (white, already-accounted) edges. */
