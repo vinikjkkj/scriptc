@@ -176,4 +176,22 @@ describe("jsDesugar", () => {
     expect(m, "scr_lib.c no longer defines SCR_NODE_COMPAT_VERSION").not.toBeNull();
     expect(NODE_COMPAT_VERSION).toBe(m![1]);
   });
+
+  test("tsc's __awaiter call becomes the async function it came from, and only that", () => {
+    const helper =
+      "var __awaiter = (this && this.__awaiter) || function (thisArg, _arguments, P, generator) {\n" +
+      "  function adopt(value) { return value; }\n" +
+      "  return (generator = generator.apply(thisArg, _arguments || [])).next();\n};\n";
+    const out = run(helper + "function f(a) { return __awaiter(this, void 0, void 0, function* () {\n  const x = yield a;\n  yield;\n  return x;\n}); }\n")!;
+    expect(out).toContain("return (async () => {");
+    expect(out).toContain("const x = await (a);");
+    expect(out).toContain("await void 0;");
+    expect(out).not.toContain("adopt");
+    expect(out.split("\n").length).toBe(helper.split("\n").length + 5);
+    // delegation and `arguments` keep the helper call
+    for (const body of ["yield* a;", "return arguments[0];"]) {
+      const kept = run(helper + `function f(a) { return __awaiter(this, void 0, void 0, function* () { ${body} }); }\n`);
+      expect(kept ?? helper).not.toContain("async () =>");
+    }
+  });
 });
