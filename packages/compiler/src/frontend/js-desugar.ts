@@ -1440,10 +1440,13 @@ function chainedPropertyAssignEdits(fileName: string, text: string): string | nu
           // `exports = module.exports = X` is the whole-export replacement spelling the export recognizers read as ONE statement (program.ts
           // exportsRebindInnerOf); splitting it would hide it from them. The prefilter above is an optimization, so the answer must not depend on it.
           if (path === "module.exports" && ts.isIdentifier(outer.left) && outer.left.text === "exports") continue;
+          // `a.b = c.d = null`: the literal is the value of the inner assignment, so it is written twice. Reading `c.d` back would
+          // give it c.d's slot type, which a.b's slot (`function | undefined`) may not accept (ws's close threw on it).
+          const lit = inner.right.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(inner.right) && inner.right.text === "undefined");
           edits.push({
             start: st.getStart(sf),
             end: st.getEnd(),
-            text: `${path} = ${inner.right.getText(sf)}; ${outer.left.getText(sf)} = ${path};`,
+            text: `${path} = ${inner.right.getText(sf)}; ${outer.left.getText(sf)} = ${lit ? inner.right.getText(sf) : path};`,
           });
         }
       }
