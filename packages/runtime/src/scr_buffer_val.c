@@ -32,6 +32,8 @@ const char *scr_enc_canon_dyn_pub(const ScrDyn *enc, bool lenient);
 #define SCR_BLOB_KEY_TYPE "\x01" "t"
 #define SCR_BLOB_KEY_NAME "\x01" "n"
 #define SCR_BLOB_KEY_LM "\x01" "m"
+#define SCR_BLOB_KEY_PARTS "\x01" "l" /* the non-empty part lengths, when there are several: stream() yields one chunk per part */
+#define SCR_BLOB_KEY_TAG "\x01" "g"   /* on a prototype: its @@toStringTag */
 
 static ScrDyn *scr_blob_proto_box = NULL; /* %Blob.prototype%, owned by the singleton */
 static ScrDyn *scr_file_proto_box = NULL; /* %File.prototype% */
@@ -168,19 +170,29 @@ static ScrDyn *scr_blob_construct(ScrDyn *const *args, size_t argc, bool is_file
   ScrBytes **parts = nparts > 0 ? (ScrBytes **)calloc(nparts, sizeof(ScrBytes *)) : NULL;
   if (nparts > 0 && parts == NULL) scr_bytes_io_oom();
   size_t total = 0;
+  ScrDyn *lens = scr_dyn_new_arr(); /* +1 */
   for (size_t i = 0; i < nparts; i++) {
-    parts[i] = scr_blob_part_bytes(sources->v.arr.items[i]);
+    const ScrDyn *src = sources->v.arr.items[i];
+    parts[i] = scr_blob_part_bytes(src);
     if (parts[i] == NULL) {
       for (size_t j = 0; j < i; j++) scr_bytes_release(parts[j]);
       free(parts);
+      scr_dyn_release(lens);
       return NULL;
     }
     total += parts[i]->len;
+    const ScrDyn *nested = src->kind == SCR_DYN_OBJ ? scr_dyn_obj_own_data(src, SCR_BLOB_KEY_PARTS, 2) : NULL;
+    if (nested != NULL) {
+      for (size_t j = 0; j < nested->v.arr.len; j++) scr_dyn_arr_push(lens, scr_dyn_retain(nested->v.arr.items[j]));
+    } else if (parts[i]->len > 0) {
+      scr_dyn_arr_push(lens, scr_dyn_new_num((double)parts[i]->len));
+    }
   }
   ScrBytes *out = scr_bytes_new(SCR_BYTES_U8, (double)total);
   if (out == NULL) {
     for (size_t j = 0; j < nparts; j++) scr_bytes_release(parts[j]);
     free(parts);
+    scr_dyn_release(lens);
     return NULL;
   }
   size_t off = 0;
@@ -202,6 +214,7 @@ static ScrDyn *scr_blob_construct(ScrDyn *const *args, size_t argc, bool is_file
     scr_str_release(type);
     scr_dyn_arg_type_fail("options", "of type object", opts);
     scr_bytes_release(out);
+    scr_dyn_release(lens);
     return NULL;
   }
   ScrStr *name = NULL;
@@ -213,6 +226,7 @@ static ScrDyn *scr_blob_construct(ScrDyn *const *args, size_t argc, bool is_file
     if (name == NULL) {
       scr_bytes_release(out);
       scr_str_release(type);
+      scr_dyn_release(lens);
       return NULL;
     }
     lm = scr_blob_now_ms();
@@ -221,7 +235,10 @@ static ScrDyn *scr_blob_construct(ScrDyn *const *args, size_t argc, bool is_file
       if (m != NULL && m->kind == SCR_DYN_NUM) lm = m->v.num;
     }
   }
-  return scr_blob_make(out, type, is_file, name, lm);
+  ScrDyn *made = scr_blob_make(out, type, is_file, name, lm);
+  if (lens->v.arr.len > 1) scr_dyn_obj_define_hidden_data(made, SCR_BLOB_KEY_PARTS, 2, lens, false, false);
+  scr_dyn_release(lens);
+  return made;
 }
 
 static ScrDyn *scr_blob_ctor_thunk(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
@@ -420,7 +437,235 @@ static void scr_blob_define_getter(ScrDyn *target, const char *name, ScrDynThunk
   scr_dyn_release(g);
 }
 
+/* ── blob.stream(): a ReadableStream over the bytes, with its default reader ─────────────────────────────────────────────────── */
+
+static ScrDyn *scr_blob_stream_proto = NULL; /* %ReadableStream.prototype% of these streams */
+static ScrDyn *scr_blob_reader_proto = NULL;
+static ScrStr *(*scr_blob_prev_tag_hook)(const ScrDyn *d) = NULL;
+
+#define SCR_BS_BYTES "\x01" "b" /* stream: the bytes */
+#define SCR_BS_LENS "\x01" "l"  /* stream: the chunk lengths, or undefined */
+#define SCR_BS_AT "\x01" "a"    /* stream: [chunk index, byte offset, state: 0 readable, 1 closed, locked: 0/1] */
+#define SCR_BS_OWNER "\x01" "o" /* reader: the stream, or undefined once released */
+#define SCR_BS_CLOSED "\x01" "c" /* reader: the `closed` promise, once asked for */
+
+static ScrStr *scr_blob_tag_hook(const ScrDyn *d) {
+  const ScrDyn *t = scr_dyn_proto_get(d, SCR_BLOB_KEY_TAG, 2);
+  if (t == NULL) return scr_blob_prev_tag_hook != NULL ? scr_blob_prev_tag_hook(d) : NULL;
+  char buf[64];
+  int n = snprintf(buf, sizeof buf, "[object %.*s]", (int)t->v.str->len, t->v.str->data);
+  return scr_str_new(buf, (size_t)n);
+}
+
+static void scr_blob_define_tag(ScrDyn *proto, const char *tag) {
+  ScrStr *s = scr_str_new(tag, strlen(tag));
+  ScrDyn *d = scr_dyn_new_str(s);
+  scr_str_release(s);
+  scr_dyn_obj_define_hidden_data(proto, SCR_BLOB_KEY_TAG, 2, d, false, false);
+  scr_dyn_release(d);
+}
+
+static ScrDyn *scr_bs_slot(const ScrDyn *o, const char *key) {
+  return (ScrDyn *)scr_dyn_obj_own_data(o, key, 2); /* borrowed */
+}
+
+/* A settled promise: fulfilled with `v` (borrowed), or rejected with an invalid-state TypeError carrying `why`. */
+static ScrDyn *scr_bs_promise(ScrDyn *v, const char *why) {
+  ScrPromise *p = scr_promise_new();
+  if (why == NULL) {
+    scr_promise_fulfill_ref(p, scr_dyn_retain(v), scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  } else {
+    ScrStr *m = scr_str_new(why, strlen(why));
+    ScrError *e = scr_error_new(SCR_ERR_TYPE, m);
+    scr_str_release(m);
+    scr_error_set_code(e, "ERR_INVALID_STATE");
+    scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg());
+    scr_promise_reject_pending(p);
+  }
+  ScrDyn *d = scr_dyn_new_promise(p);
+  scr_promise_release(p);
+  return d;
+}
+
+#define SCR_BS_DETACHED "Invalid state: The reader is not attached to a stream"
+#define SCR_BS_LOCKED "Invalid state: ReadableStream is locked"
+
+/* The stream of `this` (a stream, or a reader that still owns one); NULL once released. */
+static ScrDyn *scr_bs_owned(ScrDyn *self) {
+  if (self == NULL || self->kind != SCR_DYN_OBJ) return NULL;
+  ScrDyn *o = scr_bs_slot(self, SCR_BS_OWNER);
+  return o != NULL && o->kind == SCR_DYN_OBJ ? o : NULL;
+}
+
+/* The stream reached its end: a waiting reader.closed settles. */
+static void scr_bs_close(ScrDyn *stream, ScrDyn *reader) {
+  scr_bs_slot(stream, SCR_BS_AT)->v.arr.items[2]->v.num = 1;
+  ScrDyn *c = reader != NULL ? scr_bs_slot(reader, SCR_BS_CLOSED) : NULL;
+  if (c != NULL && c->kind == SCR_DYN_PROMISE)
+    scr_promise_fulfill_ref(c->v.promise, scr_dyn_retain(scr_dyn_undefined()), scr_dyn_retain_v, scr_dyn_release_v, NULL);
+}
+
+static ScrDyn *scr_bs_result(ScrDyn *value /* moves */, bool done) {
+  ScrDyn *r = scr_dyn_new_obj();
+  scr_dyn_obj_set(r, "value", 5, value);
+  scr_dyn_obj_set(r, "done", 4, scr_dyn_new_bool(done));
+  return r;
+}
+
+static ScrDyn *scr_bs_read(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  (void)clo; (void)args; (void)argc;
+  ScrDyn *self = scr_dyn_this_get();
+  ScrDyn *stream = scr_bs_owned(self);
+  if (stream == NULL) {
+    scr_dyn_release(self);
+    return scr_bs_promise(NULL, SCR_BS_DETACHED);
+  }
+  const ScrDyn *bytes = scr_bs_slot(stream, SCR_BS_BYTES);
+  const ScrDyn *lens = scr_bs_slot(stream, SCR_BS_LENS);
+  ScrDyn **at = scr_bs_slot(stream, SCR_BS_AT)->v.arr.items;
+  const size_t i = (size_t)at[0]->v.num, off = (size_t)at[1]->v.num, size = bytes->v.bytes->len;
+  ScrDyn *result;
+  if (at[2]->v.num != 0 || off >= size) {
+    scr_bs_close(stream, self);
+    result = scr_bs_result(scr_dyn_retain(scr_dyn_undefined()), true);
+  } else {
+    const size_t n = lens != NULL && lens->kind == SCR_DYN_ARR ? (size_t)lens->v.arr.items[i]->v.num : size - off;
+    ScrBytes *chunk = scr_bytes_new(SCR_BYTES_U8, (double)n);
+    memcpy(chunk->data, bytes->v.bytes->data + off, n);
+    chunk->flavor = SCR_BF_PLAIN; /* a Uint8Array, not a Buffer */
+    at[0]->v.num = (double)(i + 1);
+    at[1]->v.num = (double)(off + n);
+    ScrDyn *v = scr_dyn_new_bytes_ref(chunk);
+    scr_bytes_release(chunk);
+    result = scr_bs_result(v, false);
+  }
+  scr_dyn_release(self);
+  ScrPromise *p = scr_blob_deferred(scr_blob_settle_dyn_later, result, &scr_promise_retain_v, &scr_promise_release_v,
+                                    &scr_dyn_retain_v, &scr_dyn_release_v);
+  scr_dyn_release(result);
+  ScrDyn *d = scr_dyn_new_promise(p);
+  scr_promise_release(p);
+  return d;
+}
+
+static ScrDyn *scr_bs_release_lock(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  (void)clo; (void)args; (void)argc;
+  ScrDyn *self = scr_dyn_this_get();
+  ScrDyn *stream = scr_bs_owned(self);
+  if (stream != NULL) {
+    scr_bs_slot(stream, SCR_BS_AT)->v.arr.items[3]->v.num = 0;
+    ScrDyn *c = scr_bs_slot(self, SCR_BS_CLOSED);
+    if (c != NULL && c->kind == SCR_DYN_PROMISE && scr_bs_slot(stream, SCR_BS_AT)->v.arr.items[2]->v.num == 0) {
+      ScrStr *m = scr_str_new("Invalid state: Releasing reader", 31);
+      ScrError *e = scr_error_new(SCR_ERR_TYPE, m);
+      scr_str_release(m);
+      scr_error_set_code(e, "ERR_INVALID_STATE");
+      scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg());
+      scr_promise_reject_pending(c->v.promise);
+    }
+    scr_dyn_obj_define_hidden_data(self, SCR_BS_OWNER, 2, scr_dyn_undefined(), true, false);
+  }
+  scr_dyn_release(self);
+  return scr_dyn_retain(scr_dyn_undefined());
+}
+
+static ScrDyn *scr_bs_closed(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  (void)clo; (void)args; (void)argc;
+  ScrDyn *self = scr_dyn_this_get();
+  ScrDyn *stream = scr_bs_owned(self);
+  ScrDyn *c = self != NULL && self->kind == SCR_DYN_OBJ ? scr_bs_slot(self, SCR_BS_CLOSED) : NULL;
+  if (c != NULL) {
+    c = scr_dyn_retain(c);
+  } else if (stream == NULL) {
+    c = scr_bs_promise(NULL, "Invalid state: Releasing reader");
+  } else if (scr_bs_slot(stream, SCR_BS_AT)->v.arr.items[2]->v.num != 0) {
+    c = scr_bs_promise((ScrDyn *)scr_dyn_undefined(), NULL);
+  } else {
+    ScrPromise *p = scr_promise_new();
+    c = scr_dyn_new_promise(p);
+    scr_promise_release(p);
+    scr_dyn_obj_define_hidden_data(self, SCR_BS_CLOSED, 2, c, false, false);
+  }
+  scr_dyn_release(self);
+  return c;
+}
+
+static ScrDyn *scr_bs_cancel_stream(ScrDyn *stream, ScrDyn *reader) {
+  scr_bs_close(stream, reader);
+  return scr_bs_promise((ScrDyn *)scr_dyn_undefined(), NULL);
+}
+
+static ScrDyn *scr_bs_reader_cancel(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  (void)clo; (void)args; (void)argc;
+  ScrDyn *self = scr_dyn_this_get();
+  ScrDyn *stream = scr_bs_owned(self);
+  ScrDyn *out = stream == NULL ? scr_bs_promise(NULL, SCR_BS_DETACHED) : scr_bs_cancel_stream(stream, self);
+  scr_dyn_release(self);
+  return out;
+}
+
+static ScrDyn *scr_bs_cancel(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  (void)clo; (void)args; (void)argc;
+  ScrDyn *self = scr_dyn_this_get();
+  ScrDyn *out = scr_bs_slot(self, SCR_BS_AT)->v.arr.items[3]->v.num != 0 ? scr_bs_promise(NULL, SCR_BS_LOCKED)
+                                                                        : scr_bs_cancel_stream(self, NULL);
+  scr_dyn_release(self);
+  return out;
+}
+
+static ScrDyn *scr_bs_locked(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  (void)clo; (void)args; (void)argc;
+  ScrDyn *self = scr_dyn_this_get();
+  const bool locked = scr_bs_slot(self, SCR_BS_AT)->v.arr.items[3]->v.num != 0;
+  scr_dyn_release(self);
+  return scr_dyn_new_bool(locked);
+}
+
+static ScrDyn *scr_bs_get_reader(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  (void)clo; (void)args; (void)argc;
+  ScrDyn *self = scr_dyn_this_get();
+  ScrDyn *lock = scr_bs_slot(self, SCR_BS_AT)->v.arr.items[3];
+  if (lock->v.num != 0) {
+    scr_dyn_release(self);
+    ScrStr *m = scr_str_new(SCR_BS_LOCKED, sizeof SCR_BS_LOCKED - 1);
+    ScrError *e = scr_error_new(SCR_ERR_TYPE, m);
+    scr_str_release(m);
+    scr_error_set_code(e, "ERR_INVALID_STATE");
+    scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg());
+    return NULL;
+  }
+  lock->v.num = 1;
+  ScrDyn *reader = scr_dyn_new_obj();
+  scr_dyn_obj_set_proto(reader, scr_blob_reader_proto);
+  scr_dyn_obj_define_hidden_data(reader, SCR_BS_OWNER, 2, self, true, false);
+  scr_dyn_release(self);
+  return reader;
+}
+
+/* blob.stream(). */
+static ScrDyn *scr_blob_m_stream(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
+  (void)clo; (void)args; (void)argc;
+  ScrDyn *self = scr_dyn_this_get();
+  const ScrDyn *bd = scr_blob_this_bytes(self, "stream");
+  if (bd == NULL) { scr_dyn_release(self); return NULL; }
+  ScrDyn *stream = scr_dyn_new_obj();
+  scr_dyn_obj_set_proto(stream, scr_blob_stream_proto);
+  scr_dyn_obj_define_hidden_data(stream, SCR_BS_BYTES, 2, (ScrDyn *)bd, false, false);
+  const ScrDyn *lens = scr_dyn_obj_own_data(self, SCR_BLOB_KEY_PARTS, 2);
+  if (lens != NULL) scr_dyn_obj_define_hidden_data(stream, SCR_BS_LENS, 2, (ScrDyn *)lens, false, false);
+  ScrDyn *at = scr_dyn_new_arr();
+  for (int i = 0; i < 4; i++) scr_dyn_arr_push(at, scr_dyn_new_num(0));
+  scr_dyn_obj_define_hidden_data(stream, SCR_BS_AT, 2, at, false, false);
+  scr_dyn_release(at);
+  scr_dyn_release(self);
+  return stream;
+}
+
 static void scr_blob_teardown(void) {
+  scr_dyn_release(scr_blob_reader_proto);
+  scr_blob_reader_proto = NULL;
+  scr_dyn_release(scr_blob_stream_proto);
+  scr_blob_stream_proto = NULL;
   scr_dyn_release(scr_file_ctor_box);
   scr_file_ctor_box = NULL;
   scr_dyn_release(scr_blob_ctor_box);
@@ -439,6 +684,23 @@ ScrDyn *scr_dyn_blob_class(bool is_file) {
     scr_blob_define_method(bp, "text", scr_blob_m_text, 0);
     scr_blob_define_method(bp, "arrayBuffer", scr_blob_m_array_buffer, 0);
     scr_blob_define_method(bp, "bytes", scr_blob_m_bytes, 0);
+    scr_blob_define_method(bp, "stream", scr_blob_m_stream, 0);
+    scr_blob_define_tag(bp, "Blob");
+    ScrDyn *sp = scr_dyn_new_obj();
+    scr_blob_define_method(sp, "getReader", scr_bs_get_reader, 0);
+    scr_blob_define_method(sp, "cancel", scr_bs_cancel, 0);
+    scr_blob_define_getter(sp, "locked", scr_bs_locked);
+    scr_blob_define_tag(sp, "ReadableStream");
+    scr_blob_stream_proto = sp;
+    ScrDyn *rp = scr_dyn_new_obj();
+    scr_blob_define_method(rp, "read", scr_bs_read, 0);
+    scr_blob_define_method(rp, "releaseLock", scr_bs_release_lock, 0);
+    scr_blob_define_method(rp, "cancel", scr_bs_reader_cancel, 0);
+    scr_blob_define_getter(rp, "closed", scr_bs_closed);
+    scr_blob_define_tag(rp, "ReadableStreamDefaultReader");
+    scr_blob_reader_proto = rp;
+    scr_blob_prev_tag_hook = scr_dyn_obj_tag_hook;
+    scr_dyn_obj_tag_hook = scr_blob_tag_hook;
     scr_blob_define_getter(bp, "size", scr_blob_g_size);
     scr_blob_define_getter(bp, "type", scr_blob_g_type);
     ScrDyn *c = scr_dyn_new_func(scr_closure_new((void *)scr_blob_ctor_thunk, 0), scr_blob_ctor_thunk, 2, "()", "Blob");
@@ -451,6 +713,7 @@ ScrDyn *scr_dyn_blob_class(bool is_file) {
 
     ScrDyn *fp = scr_dyn_new_obj(); /* %File.prototype% +1 */
     scr_dyn_obj_set_proto(fp, bp);
+    scr_blob_define_tag(fp, "File");
     scr_blob_define_getter(fp, "name", scr_blob_g_name);
     scr_blob_define_getter(fp, "lastModified", scr_blob_g_last_modified);
     ScrDyn *fc = scr_dyn_new_func(scr_closure_new((void *)scr_file_ctor_thunk, 0), scr_file_ctor_thunk, 3, "()", "File");
