@@ -50,11 +50,12 @@ import {
   tscPassthroughDiag,
   unsupportedDiag,
 } from "../diagnostics/diagnostic.js";
-import { provenanceDeclSiblings, provenanceRequireRoots, provenanceSpecTwinsInProgram } from "./provenance-registry.js";
+import { provenanceDeclSiblings, provenancePackageOfFile, provenanceRequireRoots, provenanceSpecTwinsInProgram } from "./provenance-registry.js";
 import { clearResolveCaches, isNodeModulesPath, nearestPackageTypeOf, nearestPkgJsonPath, projectDtsRuntimeSibling, resolveBareModule, resolveProjectImport, resolveRelativeModule, resolveTypeDirective, setProjectRealm } from "./resolve.js";
 import { probeNodeImportRefusal, probeNodeRequireRefusal } from "./npm.js";
 import { deadTopLevelStatements, type RequireThrowCtx } from "./require-throws.js";
 import { isNpmStaticPackage, npmStaticActive, npmStaticFsShadow, npmStaticPackageOfPath, npmStaticPackages, npmStaticRewroteExports, reportNpmStaticOffender, setNpmStaticPackages } from "./npm-static.js";
+import { bodyAcceptsOtherObjects } from "./jsdoc-param-plan.js";
 import { isProvenanceSourceFile, isProvenanceSpecifier, provenanceActive as provenanceSourcesActive, provenancePaths } from "./provenance-registry.js";
 import { provenanceAliasRewrite, readSourceForRewrite } from "./provenance-rewrite.js";
 import { setServedSourceText } from "../source-text.js";
@@ -2992,6 +2993,35 @@ function preflight7(load: LoadResult): {
     if (insideBlockComment(sf.text, d.pos)) return true;
     return d.code === 2300 && commentDup.has(`${d.fileName}:${sf.text.slice(d.pos, d.end)}`);
   };
+  /* A package compiled from its JS is typed by its JSDoc, not by the declarations the program's author compiles against.
+   * An argument refused by a `@param` claim that the callee's own body contradicts (it tests the parameter for being
+   * another object: ws takes its options in the `protocols` position) is not the author's error. */
+  const jsBodyClaimSuppressed = (p: ts.Program, d: ts.Diagnostic): boolean => {
+    if ((d.code !== 2353 && d.code !== 2345 && d.code !== 2769) || d.fileName === undefined || d.pos === undefined) return false;
+    const sf = p.getSourceFile(d.fileName);
+    if (!sf) return false;
+    const pos = d.pos;
+    let found: { call: ts.CallExpression | ts.NewExpression; index: number } | null = null;
+    const visit = (n: ts.Node): void => {
+      if (pos < n.pos || pos >= n.end) return;
+      if (ts.isCallExpression(n) || ts.isNewExpression(n)) {
+        const index = (n.arguments ?? []).findIndex((a) => pos >= a.pos && pos < a.end);
+        if (index >= 0) found = { call: n, index };
+      }
+      n.forEachChild(visit);
+    };
+    sf.forEachChild(visit);
+    if (found === null) return false;
+    const { call, index } = found as { call: ts.CallExpression | ts.NewExpression; index: number };
+    const checker = p.getTypeChecker();
+    const sig = checker.getResolvedSignature(call);
+    const decl = sig === undefined ? undefined : checker.signatureDeclaration(sig);
+    if (decl === undefined || !ts.isFunctionLike(decl) || !("body" in decl) || decl.body === undefined) return false;
+    const file = decl.getSourceFile().fileName;
+    if (!isJsSourceFileName(file) || (npmStaticPackageOfPath(file) === null && provenancePackageOfFile(file) === null)) return false;
+    const param = decl.parameters[index];
+    return param !== undefined && ts.isIdentifier(param.name) && bodyAcceptsOtherObjects(checker, param, decl.body as ts.Node);
+  };
   /* A workspace member installed by COPY ships its JS inside node_modules,
    * where depth-0 exclusion keeps it out of the checker's program — an
    * UNTYPED member then types as an implicit-any module (TS7016) at every
@@ -3057,6 +3087,7 @@ function preflight7(load: LoadResult): {
         !namespaceCalleeSuppressed(p, d) &&
         !workspaceImplicitAnySuppressed(p, d) &&
         !jsdocTypeSuppressed(p, d, commentDup) &&
+        !jsBodyClaimSuppressed(p, d) &&
         !exportEqualsTsSuppressed(p, d) &&
         !importEqualsTsSuppressed(p, d),
     );
