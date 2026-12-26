@@ -1438,8 +1438,7 @@ export function fsStreamClassOf(
  * these four keep their fences; only createUnzip and friends mint one.
  *
  * The zlib-only surface Node hangs on them (bytesWritten, close(),
- * flush(), params(), reset()) is not implemented and keeps fencing at
- * its use site.
+ * flush(), params(), reset()) lowers in lower-zlib-stream.ts.
  *
  * The ambient module must be "zlib": nothing else declares these four
  * names, but the check costs one walk and keeps the rule uniform. */
@@ -1450,7 +1449,8 @@ export function zlibStreamClassOf(
 ): string | null {
   if (
     symbolName !== "Unzip" && symbolName !== "Gunzip" &&
-    symbolName !== "Inflate" && symbolName !== "InflateRaw"
+    symbolName !== "Inflate" && symbolName !== "InflateRaw" &&
+    symbolName !== "Deflate" && symbolName !== "DeflateRaw" && symbolName !== "Gzip"
   ) {
     return null;
   }
@@ -1463,7 +1463,7 @@ export function zlibStreamClassOf(
   return declared ? "%Transform" : null;
 }
 
-function isDeclaredInAmbientModule(d: ts.Declaration, name: string): boolean {
+export function isDeclaredInAmbientModule(d: ts.Declaration, name: string): boolean {
   let node: ts.Node | undefined = d.parent;
   while (node) {
     if (ts.isModuleDeclaration(node) && ts.isStringLiteral(node.name)) {
@@ -4075,7 +4075,9 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // bytes<u8> so that `x instanceof Uint8Array` can still discriminate an
   // `ArrayBuffer | Uint8Array` arm -- the test that rules out mapping the
   // two to one type. Members lower per-member like any stdlib surface.
-  if (isStdlibInterface("ArrayBuffer")) return bytesOf("buf");
+  // SharedArrayBuffer only as a TYPE: no lowering builds one as a value, so
+  // lib's `ArrayBufferLike` (what `buf.buffer` is declared) is an ArrayBuffer.
+  if (isStdlibInterface("ArrayBuffer") || isStdlibInterface("SharedArrayBuffer")) return bytesOf("buf");
   if (isStdlibInterface("Uint8Array")) return bytesOf("u8");
   if (isStdlibInterface("Uint8ClampedArray")) return bytesOf("u8c");
   if (isStdlibInterface("Float16Array")) return bytesOf("f16");

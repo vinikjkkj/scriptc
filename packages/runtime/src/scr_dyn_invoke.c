@@ -2051,6 +2051,31 @@ ScrDyn *scr_dyn_objinst_row_get(ScrDyn *d, const ScrStr *key, const ScrDynClassM
   return objinst_member_row_get(d, key, cm);
 }
 
+/* The names a runtime stream answers by itself. Tested BEFORE the instance's class is asked whether it is a stream:
+ * every method call on every class instance comes past here, and the class walk is what that costs. */
+static bool dyn_stream_names_method(const char *m) {
+  switch (m[0]) {
+  case 'w': return strcmp(m, "write") == 0;
+  case 'e': return strcmp(m, "end") == 0;
+  case 'd': return strcmp(m, "destroy") == 0;
+  case 'p': return strcmp(m, "pause") == 0 || strcmp(m, "pipe") == 0 || strcmp(m, "params") == 0 ||
+                   strcmp(m, "prependListener") == 0 || strcmp(m, "prependOnceListener") == 0;
+  case 'r': return strcmp(m, "resume") == 0 || strcmp(m, "read") == 0 || strcmp(m, "reset") == 0;
+  case 'i': return strcmp(m, "isPaused") == 0;
+  case 's': return strcmp(m, "setEncoding") == 0;
+  case 'c': return strcmp(m, "cork") == 0 || strcmp(m, "close") == 0;
+  case 'u': return strcmp(m, "uncork") == 0 || strcmp(m, "unpipe") == 0;
+  case 'o': return strcmp(m, "on") == 0 || strcmp(m, "once") == 0;
+  case 'a': return strcmp(m, "addListener") == 0;
+  case 'f': return strcmp(m, "flush") == 0;
+  default: return false;
+  }
+}
+
+/* Decided by the class alone: only a stream class (rt_root 2), or the root of the emitter family (a box typed as the bare EventEmitter,
+ * which can hold a stream), ever answers the stream unit's names. Every other instance skips the name test. */
+static bool dyn_box_may_be_stream(const ScrDynClass *c) { return c->rt_root == 2 || (c->ee_off == 0 && c->base == NULL); }
+
 /* The tail of a boxed class instance's keyed READ, after %props and the
  * member table both missed. The instance has the members its class
  * declares and what Object.prototype gives every object; a name in neither
@@ -2070,6 +2095,12 @@ ScrDyn *scr_dyn_objinst_miss(ScrDyn *d, const ScrStr *key) {
     ScrDyn *ex = scr_dyn_class_ops->objinst_extra_get(d, key->data, key->len);
     if (ex != NULL) return ex;
     if (scr_exc_pending()) return NULL;
+  }
+  /* readable*, writable*, destroyed, closed, allowHalfOpen, bytesWritten: the stream's state cells */
+  if (scr_dyn_stream_hooks != NULL && key->len >= 6 && strchr("rwdcab", key->data[0]) != NULL) {
+    ScrEmitter *sem = scr_dyn_objinst_emitter(d);
+    ScrDyn *v = sem != NULL ? scr_dyn_stream_hooks->get(sem, key->data, key->len) : NULL;
+    if (v != NULL) return v;
   }
   if (scr_dyn_ee_ops != NULL && scr_dyn_objinst_emitter(d) != NULL && scr_dyn_ee_ops->knows(key->data, key->len)) {
     return scr_dyn_ee_ops->value(key->data, key->len); /* EventEmitter.prototype's own member */
@@ -2634,6 +2665,17 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
    *
    * A class with NO table falls through exactly as before, so a program
    * whose classes carry none cannot tell this arm was added. */
+  /* A boxed runtime stream's own members (write/end/destroy/..., a zlib stream's flush/reset/close, and the
+   * 'data'/'error' registrations whose argument only the stream knows), ahead of the prototype's EventEmitter API. */
+  if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL && dyn_box_may_be_stream(recv->v.inst.cls) &&
+      dyn_stream_names_method(method)) {
+    ScrEmitter *em = scr_dyn_objinst_emitter(recv);
+    if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
+      bool handled = false;
+      ScrDyn *r = scr_dyn_stream_hooks->invoke(em, recv, method, args, argc, &handled);
+      if (handled) return r;
+    }
+  }
   /* An EventEmitter instance (a subclass of the runtime emitter, or a class grafted by
    * applyMixin(Y, EventEmitter)) answers the prototype's API through the emitter unit, unless
    * the class declares a member of that name (the user's override wins, as in JS). */
@@ -4348,6 +4390,7 @@ static bool clsent_enumerable(const ScrDynEntry *e) {
 
 ScrDyn *scr_cls_props_ensure(ScrDyn *cur) {
   if (cur != NULL && cur->kind == SCR_DYN_OBJ) return scr_dyn_retain(cur);
+  scr_error_bag_arm(); /* the table may be an Error's own bag (`err[sym] = v`), which only this hook releases */
   ScrDyn *t = scr_dyn_new_obj();
   t->buffer = true; /* SCR_DYN_IS_PROPS_TABLE */
   return t;

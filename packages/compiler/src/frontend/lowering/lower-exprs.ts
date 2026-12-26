@@ -4,6 +4,7 @@
  * comparisons, nullish coalescing and optional chains, conditions and
  * ToBoolean/ToString coercion helpers, and field/element reads and writes
  * (FieldTarget). */
+import { agentPortFunction, agentPortInfo, agentPortPath, nodeAgentHeritage } from "../node-agent-port.js";
 import { erasedViewMemberRefusal } from "./lower-erasedview.js";
 import { readFileSync } from "node:fs";
 import { evalStaticInfoOf, lowerEvalClassInstanceOf } from "./lower-evalclass.js";
@@ -13,11 +14,11 @@ import * as ts from "../ts7/adapter.js";
 import { dirname, relative } from "node:path";
 import type { Lowerer, WidthLift } from "./lowerer.js";
 import { strictAt } from "./lower-protoescape.js";
-import { EVAL_STATIC_CLASSES, RUNTIME_EMITTER_CLASS, STATS_FIELD_INDEX, DATE_T, strandTrap, BIGINT, BOOL, BYTES_ELEM_SIZE, BYTES_U8, bytesValueType, CAUGHT, DYN, internalSlotFields, ownMaskBit, isUndefinedArmedUnion, type IrLibFn, type IrNumBinOp, canBoxClassIntoDyn, DYN_HANDLE_KINDS, F64, IrExpr, IrFunction, IrGlobal, IrJsOp, IrLocal, type IrParam, IrRecordShape, IrStmt, IrType, JSVAL, KEYOBJ, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isDynBytes, isJsonSafeType, isRefCounted, isUnitType, jsOpResultKind, httpReqIsReadableIn, shapeHasAccessorSlots, streamDuplexWidensToWritable, typeEquals, typeKey } from "../../ir/nodes.js";
+import { EVAL_STATIC_CLASSES, RUNTIME_EMITTER_CLASS, STATS_FIELD_INDEX, DATE_T, strandTrap, BIGINT, BOOL, BYTES_ELEM_SIZE, bytesOf, BYTES_U8, bytesValueType, CAUGHT, DYN, internalSlotFields, ownMaskBit, isUndefinedArmedUnion, type IrLibFn, type IrNumBinOp, canBoxClassIntoDyn, DYN_HANDLE_KINDS, F64, IrExpr, IrFunction, IrGlobal, IrJsOp, IrLocal, type IrParam, IrRecordShape, IrStmt, IrType, JSVAL, KEYOBJ, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isDynBytes, isJsonSafeType, isRefCounted, isUnitType, jsOpResultKind, httpReqIsReadableIn, shapeHasAccessorSlots, streamDuplexWidensToWritable, typeEquals, typeKey } from "../../ir/nodes.js";
 import { lowerAbortProperty } from "./lower-abort.js";
 import { lowerEventProperty } from "./lower-event.js";
 import { builtinImportAwaitSpecOf, cjsRequireAliasTargetOf, cjsRequireBindingValueOf, dynImportBindingDeclOf, requireDepValueOf } from "./lower-island.js";
-import { liveExportsOf, liveBagRef, liveDepOfBinding, isValueUse, liveNamedTwinOf, liveRecvBagOf, liveKeyOf, liveIdentityRefOf, dynValueOf } from "./cjs-live-exports.js";
+import { liveExportsOf, liveBagRef, liveDepOfBinding, isValueUse, liveNamedTwinOf, liveRecvBagOf, liveKeyOf, liveIdentityRefOf, dynValueOf, liveRewrittenBinding } from "./cjs-live-exports.js";
 import { cjsExportRecordOf, cjsExportRecordField, cjsExportRecordRead, cjsExportRecordReadDyn, cjsExportRecordRef, isBareExportsAccess } from "./cjs-export-record.js";
 import { lowerFetchProperty, lowerRequestInitLiteral } from "./lower-fetch.js";
 import { lowerWrtcProperty } from "./lower-wrtc.js";
@@ -33,7 +34,7 @@ import { PoisonError, dynUndefinedExpr, jsFuncValueNameOf, jsFuncValueSourceOf, 
 import { isPrintedLiteral } from "./inspect-any-literal.js";
 import { pairedProtoClassOfValue, protoDataNameAnywhere, protoDataNamesOf, protoDataReadOf, protoThisType } from "./proto-class-consume.js";
 import { absentRead, lowerLyingPlus, lowerNullablePointerChain, nullableFieldRead, presenceComparison } from "./lower-absent.js";
-import { arrayAtOf, BYTES_CTORS, lowerBufferFlavorTest, condPresenceSlot, IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, lowerOobTolerantIndexRead, mapIterDrainHelperCall, oobTolerantElem, regexToStringExpr, strCharsCall, ovfGrantViable } from "./lower-containers.js";
+import { arrayAtOf, BYTES_CTORS, lowerBufferFlavorTest, condPresenceSlot, IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, lowerOobTolerantIndexRead, mapIterDrainHelperCall, lowerFirstOfIterator, oobTolerantElem, regexToStringExpr, strCharsCall, ovfGrantViable } from "./lower-containers.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import { unsupportedModuleFeatureOf } from "../shared.js";
 import { FN_CTOR_EXPORT_GLOBALS, declModuleWithoutTwin, declTwinBindingWithoutStorage, declTwinGlobalOf, jsonRequireTypeOverride } from "./lower-modules.js";
@@ -2277,6 +2278,12 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // their access sites only. The CommonJS namespace binding
       // (`const lib = require("./lib.js")`) gets the same fence.
       if (liveDepOfBinding(L, expr) !== null) return liveBagRef(L, liveDepOfBinding(L, expr)!, locOf(expr));
+      if (ts.isIdentifier(expr)) {
+        const sym = L.checker.getSymbolAtLocation(expr);
+        const decl = sym ? L.checker.declarationsOf(sym)[0] : undefined;
+        const rb = decl === undefined ? null : liveRewrittenBinding(L, decl);
+        if (rb !== null) return { kind: "dynKeyGet", key: { kind: "strLit", value: rb.name, type: STRING, loc }, optional: true, value: liveBagRef(L, rb.sf, loc), type: DYN, loc };
+      }
       if (L.builtinNamespaceModuleOf(expr) !== null || L.cjsLocalModuleBindingOf(expr)) {
         if (ts.isIdentifier(expr) && L.builtinNamespaceModuleOf(expr) === null) {
           const tableValue = cjsRequireBindingValueOf(L, expr);
@@ -2653,6 +2660,9 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         // A named import whose compiled twin is a LIVE export object (cjs-live-exports.ts): the
         // member is the bag's, read through the declaration's name.
         const liveTwin = twinSym ? liveNamedTwinOf(L, twinSym) : null;
+        // `const x = require(spec)` over an `export =` declaration resolves to the exported value's own symbol: x is the
+        // module.exports object itself, not a member named after the binding.
+        if (liveTwin !== null && L.cjsBindingRequireDepOf(expr) !== null) return liveBagRef(L, liveTwin, loc);
         if (liveTwin !== null) return { kind: "dynKeyGet", key: { kind: "strLit", value: expr.text, type: STRING, loc }, optional: true, value: liveBagRef(L, liveTwin, loc), type: DYN, loc };
         // ...and the same binding when the twin is NOT compiled: the
         // declaration module claims a value whose implementation this
@@ -3976,6 +3986,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         // the inner access maps no type of its own.
         lowerStreamStateProperty(L, expr) ??
         lowerStreamObjectProperty(L, expr) ??
+        lowerFirstOfIterator(L, expr) ??
         // `globalThis.WebSocket` — the WHATWG global, matched
         // STRUCTURALLY against the record the program declared for it
         // (there is no lib.dom to anchor on). Ahead of lowerFieldRead
@@ -9843,15 +9854,13 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
         return { kind: "bytesIntrinsic", method: "byteOffset", receiver, args: [], type: F64, loc };
       }
       if (name === "buffer") {
-        // No ArrayBuffer VALUE exists — `.buffer` compiles only in the
-        // one composed position that consumes it, the DataView
-        // constructor's first argument (lowerDataViewNew peels it).
-        L.unsupported(
-          "SC1090",
-          expr,
-          "'.buffer' outside new DataView(x.buffer, ...) / Buffer.from(x.buffer, ...) " +
-            "(no free-standing ArrayBuffer value exists; subarray() answers an aliasing view directly)",
-        );
+        // `x.buffer` as a value. The DataView and Buffer.from consumers
+        // peel it before it gets here and view x's storage directly.
+        const receiver = L.lowerExpr(expr.expression);
+        if (receiver.type.kind === "bytes" && receiver.type.elem !== "buf") {
+          return { kind: "bytesIntrinsic", method: "arrayBuffer", receiver, args: [], type: bytesOf("buf"), loc: locOf(expr) };
+        }
+        return null;
       }
       if (name === "slice" || name === "subarray" || name === "set" || name === "toString") {
         L.unsupported("SC1090", expr, `typed-array methods as values (call '${name}' directly)`);
@@ -11138,7 +11147,12 @@ function dynObjLitRun(
   });
   const join = (b: IrExpr | null, next: IrExpr): IrExpr =>
     b === null ? next : { kind: "libCall", fn: "dyn.assign", args: [b, next], type: DYN, loc };
-  if (plan === null) return join(base, lit(props));
+  // A member under a SYMBOL value (`{ [kTag]: true }` with an imported kTag) interrupts the run the way an accessor does: the
+  // key table holds strings, so the object is built up to here and the symbol write follows, key before value.
+  const symbolKeyed = (p: ts.ObjectLiteralElementLike): p is ts.PropertyAssignment =>
+    ts.isPropertyAssignment(p) && ts.isComputedPropertyName(p.name) && literalComputedKey(L, p.name) === null &&
+    L.mapTypeOf(L.typeOf(p.name.expression))?.kind === "symbol";
+  if (plan === null && !props.some(symbolKeyed)) return join(base, lit(props));
   let acc = base;
   let run: ts.ObjectLiteralElementLike[] = [];
   const flush = (): void => {
@@ -11148,8 +11162,30 @@ function dynObjLitRun(
     acc = join(acc, lit(ps));
   };
   for (const prop of props) {
+    if (symbolKeyed(prop)) {
+      flush();
+      const target = L.declareHiddenLocal("%symLit", DYN);
+      const ref = (): IrExpr => ({ kind: "varRef", localId: target.id, type: DYN, loc });
+      const init = acc ?? { kind: "dynObjLit" as const, fields: [], type: DYN, loc };
+      const key = dynSymbolKeyOf(L, (prop.name as ts.ComputedPropertyName).expression);
+      const value = L.coerceToExpected(L.lowerExpr(prop.initializer), DYN);
+      if (key === null || value.type.kind !== "dyn") {
+        L.unsupported("SC1101", prop, "this symbol-keyed member of an object literal");
+      }
+      acc = {
+        kind: "seqExpr",
+        stmts: [
+          { kind: "varDecl", localId: target.id, init, loc },
+          { kind: "exprStmt", expr: { kind: "libCall", fn: "sym.dynSet", args: [ref(), key, value], type: VOID, loc }, loc },
+        ],
+        result: ref(),
+        type: DYN,
+        loc,
+      };
+      continue;
+    }
     if (isDynAccessor(prop)) {
-      const g = plan.get(prop);
+      const g = plan?.get(prop);
       // The SECOND half of a pair: already carried by its group's call.
       if (g === undefined) continue;
       flush();
@@ -16815,8 +16851,19 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
     // guard over an `object`) is still the checked-dynamic value the guard tested: the narrowing is a validated extraction over it, and
     // a static shape has no storage for a symbol key, so the read goes to the value's own symbol table.
     const narrowedDyn = recvIr !== null && recvIr.kind === "record" && !ts.isPropertyAccessExpression(access.argumentExpression);
-    if (recvIr !== null && recvIr.kind !== "dyn" && recvIr.kind !== "func" && !narrowedDyn) return null;
-    let recv = L.lowerExpr(access.expression);
+    // A socket handle keeps its symbol-keyed properties in a table of its own (scr_symbol.c), and so does a runtime stream
+    // (scr_stream.c): boxed by reference, so every box shows them. (`Inflate | null` counts: a null receiver throws at the
+    // box's access, as in Node.) So does a union of runtime error classes (`(RangeError|Error)`): every arm's table is the
+    // value's own property bag.
+    const errorUnion = recvIr?.kind === "union" &&
+      (L.unions.get(recvIr.unionId)?.arms.every((a) => a.kind === "object" && RUNTIME_ERROR_CLASSES.has(a.className)) ?? false);
+    const stored = recvIr !== null && recvIr.kind === "union" && !errorUnion ? L.mapTypeOf(L.checker.getNonNullableType(L.typeOf(access.expression))) : recvIr;
+    const runtimeStream = stored !== null && stored.kind === "object" && RUNTIME_STREAM_CLASSES.has(stored.className);
+    if (recvIr !== null && recvIr.kind !== "dyn" && recvIr.kind !== "func" && recvIr.kind !== "netSocket" && !errorUnion && !runtimeStream && !narrowedDyn) return null;
+    let recv = runtimeStream && recvIr!.kind === "union" ? L.lowerExprExpecting(access.expression, DYN) : L.lowerExpr(access.expression);
+    if (recv.type.kind === "netSocket" || (recv.type.kind === "union" && errorUnion) || (runtimeStream && recv.type.kind === "object")) {
+      recv = { kind: "dynFrom", value: recv, type: DYN, loc: recv.loc };
+    }
     if (narrowedDyn && recv.kind === "dynCheck" && recv.value.type.kind === "dyn") recv = recv.value;
     if (recv.type.kind === "func" && canBoxFuncIntoDyn(recv.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
       recv = { kind: "dynFrom", value: recv, type: DYN, loc: recv.loc };
@@ -19244,7 +19291,12 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
           const bi = ts.isPropertyAccessExpression(e) && !e.questionDotToken ? L.builtinMemberOf(e) : null;
           if (bi !== null && isBuiltinFnMember(L, bi)) return { kind: "boolLit", value: false, type: BOOL, loc };
         }
-        const operand = L.ensureBool(L.lowerExpr(expr.operand), expr.operand);
+        // `!(a || b)` only needs each side's truth, as a condition does: the value itself is never built (and need not have a type).
+        let inner: ts.Expression = expr.operand;
+        while (ts.isParenthesizedExpression(inner)) inner = inner.expression;
+        const logical = ts.isBinaryExpression(inner) &&
+          (inner.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || inner.operatorToken.kind === ts.SyntaxKind.BarBarToken);
+        const operand = logical ? L.lowerCondition(inner) : L.ensureBool(L.lowerExpr(expr.operand), expr.operand);
         return { kind: "unary", op: "!", operand, type: BOOL, loc };
       }
       case ts.SyntaxKind.TildeToken: {
@@ -20322,6 +20374,16 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
         if (served !== null) {
           valPosWhy(expr.left, "elem-static");
           return served;
+        }
+      }
+      // `a = x.k = v` where the class never declares `k`: the statement form's write under a seqExpr (a subclass-slot
+      // dispatch is a branch, which the straight-line form does not carry: it keeps the refusal).
+      if (op === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(expr.left)) {
+        const yielded: { value?: IrExpr } = {};
+        const write = lowerUndeclaredMemberWrite(L, expr, yielded);
+        if (write !== null && write.kind === "block" && yielded.value !== undefined && write.body.every((s) => s.kind !== "if")) {
+          valPosWhy(expr.left, "undeclared-member");
+          return { kind: "seqExpr", stmts: write.body, result: yielded.value, type: yielded.value.type, loc };
         }
       }
       valPosWhy(expr.left, "fence");
@@ -24307,6 +24369,25 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
           `'instanceof ${wrapper}' on a computed operand (bind it to a variable first — no boxed ${wrapper} object can exist, because 'new ${wrapper}(…)' has no lowering, so the answer is constantly false; the operand still has to evaluate)`,
         );
       }
+      // `x instanceof http.Agent` / `https.Agent`: one of the runtime's own agents, or an instance of a subclass (which extends the Agent port).
+      const agentModule = nodeAgentHeritage(L.checker, expr.right);
+      if (agentModule !== null) {
+        const port = agentPortInfo(L, agentModule === "https" ? "HttpsAgent" : "Agent");
+        const held = L.lowerExpr(expr.left);
+        if (port !== undefined && held.type.kind === "object") {
+          for (let c: ClassInfo | null | undefined = L.classes.get(held.type.className); c; c = c.base) {
+            if (c === port) return { kind: "boolLit", value: true, type: BOOL, loc };
+          }
+          return { kind: "boolLit", value: false, type: BOOL, loc };
+        }
+        const value = L.lowerExprExpecting(expr.left, DYN);
+        const boxed: IrExpr = value.type.kind === "dyn" ? value : { kind: "dynFrom", value, type: DYN, loc };
+        // inside the port itself the test is the native arm alone
+        const two = port === undefined || expr.getSourceFile().fileName === agentPortPath() ? null
+          : agentPortFunction(L, agentModule === "https" ? "scIsHttpsAgent" : "scIsAgent");
+        if (two !== null) return { kind: "call", callee: two, args: [boxed], type: BOOL, loc };
+        return { kind: "libCall", fn: "http.isNativeAgent", args: [boxed, { kind: "boolLit", value: agentModule === "https", type: BOOL, loc }], type: BOOL, loc };
+      }
       // `x instanceof Klass` where Klass is a plain FUNCTION value in a
       // JavaScript file — the completion of the pre-class constructor
       // idiom: `new Klass()` links the instance to `Klass.prototype`, and
@@ -26369,7 +26450,7 @@ function classDeclaredInJs(L: Lowerer, className: string): boolean {
 }
 
 /** True when a strict subclass of `info` declares `name` as a PLAIN (typed) method (thunkrecv). */
-function descendantDeclaresPlainMethod(info: ClassInfo, name: string): boolean {
+export function descendantDeclaresPlainMethod(info: ClassInfo, name: string): boolean {
   for (const s of info.subclasses) {
     if (s.methods.has(name) || descendantDeclaresPlainMethod(s, name)) return true;
   }
@@ -27123,9 +27204,11 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
    * parameter): JS stores an own property. The write lands in the declaring
    * SUBCLASS's slot when the instance is one (deepest first — the slot a
    * subclass-typed read answers from), else in the instance's run-time
-   * property table (the class carries one — see collectClassShape). Statement
-   * position only. Null when the receiver is not such a class instance. */
-  export function lowerUndeclaredMemberWrite(L: Lowerer, expr: ts.BinaryExpression): IrStmt | null {
+   * property table (the class carries one — see collectClassShape). Null when
+   * the receiver is not such a class instance. `yielded` (value position,
+   * `a = x.k = v`) receives the expression's value: the right-hand side, in its
+   * own representation when boxing it keeps its identity, else the stored box. */
+  export function lowerUndeclaredMemberWrite(L: Lowerer, expr: ts.BinaryExpression, yielded?: { value?: IrExpr }): IrStmt | null {
     if (!ts.isPropertyAccessExpression(expr.left)) return null;
     const left = expr.left;
     if (left.questionDotToken !== undefined || !isJsSourceFile(left.getSourceFile())) return null;
@@ -27157,7 +27240,19 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
     const loc = locOf(expr);
     const recv = L.lowerExpr(left.expression);
     if (recv.type.kind !== "object") return null;
-    const value = L.lowerExprExpecting(expr.right, DYN);
+    let value: IrExpr;
+    const own: IrStmt[] = [];
+    const rhsIr = yielded === undefined ? null : L.mapTypeOf(L.typeOf(expr.right));
+    if (rhsIr !== null && (rhsIr.kind === "f64" || rhsIr.kind === "string" || rhsIr.kind === "bool" || isUnitType(rhsIr) || rhsIr.kind === "object" || DYN_HANDLE_KINDS.has(rhsIr.kind))) {
+      const raw = L.lowerExpr(expr.right);
+      const oTmp = L.declareHiddenLocal("%expOwn", raw.type);
+      const oRef = (): IrExpr => ({ kind: "varRef", localId: oTmp.id, type: raw.type, loc });
+      own.push({ kind: "varDecl", localId: oTmp.id, init: raw, loc });
+      value = L.coerceToExpected(oRef(), DYN);
+      yielded!.value = oRef();
+    } else {
+      value = L.lowerExprExpecting(expr.right, DYN);
+    }
     if (value.type.kind !== "dyn") return null;
     const rTmp = L.declareHiddenLocal("%expRecv", recv.type);
     const vTmp = L.declareHiddenLocal("%expVal", DYN);
@@ -27165,6 +27260,7 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
     const vRef = (): IrExpr => ({ kind: "varRef", localId: vTmp.id, type: DYN, loc });
     const className = (recv.type as IrType & { kind: "object" }).className;
     const bagField = (): IrExpr => ({ kind: "fieldGet", obj: rRef(), className, field: CLASS_PROPS_FIELD, type: DYN, loc });
+    if (yielded !== undefined && yielded.value === undefined) yielded.value = vRef();
     let tail: IrStmt[] = hasBag
       ? [
           {
@@ -27204,6 +27300,7 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
       kind: "block",
       body: [
         { kind: "varDecl", localId: rTmp.id, init: recv, loc },
+        ...own,
         { kind: "varDecl", localId: vTmp.id, init: value, loc },
         ...tail,
       ],
@@ -27987,11 +28084,40 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
    * (unionWrap) inside a lifted helper. Unit arms are declined: Node's
    * TypeError names the index, which a constant helper message cannot carry.
    * Every array arm must share one non-union element type. */
+  /** `b[0]` over a `Buffer | undefined` slot (ws's this._mask, unset until a
+   * masked frame arrives): the unit arms throw Node's TypeError and the bytes
+   * arm reads in place. A literal index, which the message names, over a
+   * receiver that can be read twice. */
+  function lowerNullishBytesElementRead(L: Lowerer, expr: ts.Node, value: IrExpr, key: IrExpr, arms: readonly IrType[]): IrExpr | null {
+    if (value.type.kind !== "union" || key.kind !== "numLit" || !ts.isElementAccessExpression(expr)) return null;
+    const tag = arms.findIndex((a) => a.kind === "bytes" && a.elem !== "buf");
+    const arm = arms[tag];
+    if (arm === undefined || arm.kind !== "bytes" || !arms.every((a, i) => i === tag || isUnitType(a))) return null;
+    if (!pureReemittable(value)) return null;
+    const loc = locOf(expr);
+    const unionId = value.type.unionId;
+    const type = bytesValueType(arm.elem);
+    let out: IrExpr = { kind: "bytesIntrinsic", method: "get", receiver: { kind: "unionNarrow", unionId, tag, value, type: arm, loc }, args: [key], type, loc };
+    for (const u of unitArmsOf(L, unionId)) {
+      out = {
+        kind: "ternary",
+        cond: { kind: "unionIsTag", unionId, tag: u.tag, negated: false, value, type: BOOL, loc },
+        then: nodeThrowExpr(1, "", `Cannot read properties of ${u.unit} (reading '${String(key.value)}')`, type, loc),
+        else_: out,
+        type,
+        loc,
+      };
+    }
+    return out;
+  }
+
   function lowerUnionElementRead(L: Lowerer, expr: ts.Node, value: IrExpr, key: IrExpr): IrExpr | null {
     if (value.type.kind !== "union" || key.type.kind !== "f64") return null;
     const fromId = value.type.unionId;
     const def = L.unions.get(fromId);
     if (!def) return null;
+    const bytesRead = lowerNullishBytesElementRead(L, expr, value, key, def.arms);
+    if (bytesRead !== null) return bytesRead;
     let elemFound: IrType | null = null;
     let undefArms = 0;
     for (const arm of def.arms) {

@@ -19534,15 +19534,133 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26714-http-request-with-the-programs-own-agent.ts": {
+   "order": [
+    "<repo>/tests/corpus/26714-http-request-with-the-programs-own-agent.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26715-http-own-agent-fails-the-request.ts": {
+   "order": [
+    "<repo>/tests/corpus/26715-http-own-agent-fails-the-request.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26716-http-own-agent-reached-only-untyped.ts": {
+   "order": [
+    "<repo>/tests/corpus/26716-http-own-agent-reached-only-untyped.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26717-http-own-agent-receives-the-options.ts": {
+   "order": [
+    "<repo>/tests/corpus/26717-http-own-agent-receives-the-options.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26718-http-own-agent-rewrites-the-pending-request.ts": {
+   "order": [
+    "<repo>/tests/corpus/26718-http-own-agent-rewrites-the-pending-request.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26719-http-own-agent-request-header-members.ts": {
+   "order": [
+    "<repo>/tests/corpus/26719-http-own-agent-request-header-members.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2672-http-request-response-callback.ts": {
    "order": [
     "<repo>/tests/corpus/2672-http-request-response-callback.ts"
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26720-http-own-agent-request-events-and-lifecycle.ts": {
+   "order": [
+    "<repo>/tests/corpus/26720-http-own-agent-request-events-and-lifecycle.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26721-http-own-agent-request-keeps-what-is-stored-on-it.ts": {
+   "order": [
+    "<repo>/tests/corpus/26721-http-own-agent-request-keeps-what-is-stored-on-it.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26722-net-connect-with-an-untyped-first-argument.ts": {
+   "order": [
+    "<repo>/tests/corpus/26722-net-connect-with-an-untyped-first-argument.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26723-symbol-keyed-state-object-and-destructured-stack.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26723-symbol-keyed-state-object-and-destructured-stack.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26724-base-calls-a-method-only-its-subclass-declares.ts": {
+   "order": [
+    "<repo>/tests/corpus/fixtures/26724-template/base.cjs",
+    "<repo>/tests/corpus/fixtures/26724-template/sub.cjs",
+    "<repo>/tests/corpus/26724-base-calls-a-method-only-its-subclass-declares.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26725-http-ordinary-request-failure-exits-deliver-and-exit.ts": {
+   "order": [
+    "<repo>/tests/corpus/26725-http-ordinary-request-failure-exits-deliver-and-exit.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26726-tls-verification-failures-carry-nodes-code.ts": {
+   "order": [
+    "<repo>/tests/corpus/26726-tls-verification-failures-carry-nodes-code.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26727-classes-extending-http-and-https-agent.ts": {
+   "order": [
+    "<repo>/tests/corpus/26727-classes-extending-http-and-https-agent.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26728-agent-base-shaped-subclass-connects.ts": {
+   "order": [
+    "<repo>/tests/corpus/fixtures/26728-agent-base/base.cjs",
+    "<repo>/tests/corpus/fixtures/26728-agent-base/direct.cjs",
+    "<repo>/tests/corpus/26728-agent-base-shaped-subclass-connects.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26729-https-request-options-typed-the-way-config-passes-them.ts": {
+   "order": [
+    "<repo>/tests/corpus/26729-https-request-options-typed-the-way-config-passes-them.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts": {
    "order": [
     "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26730-http-agent-keeps-and-reuses-its-sockets.ts": {
+   "order": [
+    "<repo>/tests/corpus/26730-http-agent-keeps-and-reuses-its-sockets.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26731-http-kept-socket-framing-and-scheduling.ts": {
+   "order": [
+    "<repo>/tests/corpus/26731-http-kept-socket-framing-and-scheduling.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26732-http-agent-counters-subclass-and-https-keepalive.ts": {
+   "order": [
+    "<repo>/tests/corpus/26732-http-agent-counters-subclass-and-https-keepalive.ts"
    ],
    "diags": []
   },
@@ -19720,9 +19838,76 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26900-jsdoc-dotted-param-is-open.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26900-jsdoc-dotted-param-is-open.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26902-jsdoc-function-claim-keeps-identity.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26902-jsdoc-function-claim-keeps-identity.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26903-symbol-keys-on-sockets-and-errors.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26903-symbol-keys-on-sockets-and-errors.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26904-symbol-key-on-a-typed-error.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26904-symbol-key-on-a-typed-error.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26905-call-of-a-field-assigned-on-some-paths.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26905-call-of-a-field-assigned-on-some-paths.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26906-chained-write-of-an-undeclared-member.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26906-chained-write-of-an-undeclared-member.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26907-symbol-key-on-a-union-of-errors.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26907-symbol-key-on-a-union-of-errors.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26908-negated-logical-over-mixed-operands.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26908-negated-logical-over-mixed-operands.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26909-imported-symbol-as-a-literal-key/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26909-imported-symbol-as-a-literal-key/keys.cjs",
+    "<repo>/tests/corpus/26909-imported-symbol-as-a-literal-key/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2691-published-class-behind-interface.ts": {
    "order": [
     "<repo>/tests/corpus/2691-published-class-behind-interface.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26910-socket-close-releases-a-symbol-held-self-reference.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26910-socket-close-releases-a-symbol-held-self-reference.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26911-upgraded-socket-close-releases-a-symbol-held-self-reference.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26911-upgraded-socket-close-releases-a-symbol-held-self-reference.cjs"
    ],
    "diags": []
   },
@@ -19865,15 +20050,178 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27100-zlib-raw-streams.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27100-zlib-raw-streams.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27101-zlib-stream-options.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27101-zlib-stream-options.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27102-zlib-stream-errors.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27102-zlib-stream-errors.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27103-http-status-codes.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27103-http-status-codes.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27104-listener-this.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27104-listener-this.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27105-stream-untyped-receiver.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27105-stream-untyped-receiver.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27106-buffer-species-over-untyped-values.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27106-buffer-species-over-untyped-values.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27107-util-types-is-uint8array.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27107-util-types-is-uint8array.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27108-random-fill-untyped-target.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27108-random-fill-untyped-target.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27109-buffer-byte-length-of-a-union.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27109-buffer-byte-length-of-a-union.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2711-nested-empty-record-into-index-signature.ts": {
    "order": [
     "<repo>/tests/corpus/2711-nested-empty-record-into-index-signature.ts"
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27110-stream-write-a-union-chunk-with-a-callback.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27110-stream-write-a-union-chunk-with-a-callback.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27111-end-with-an-optional-chunk.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27111-end-with-an-optional-chunk.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27112-listen-four-arguments.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27112-listen-four-arguments.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27113-arraybuffer-as-a-value.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27113-arraybuffer-as-a-value.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27114-live-table-member-replaced/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27114-live-table-member-replaced/lib.cjs",
+    "<repo>/tests/corpus/27114-live-table-member-replaced/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27115-element-read-of-an-unset-buffer.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27115-element-read-of-an-unset-buffer.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27116-upgraded-socket-delivers-error-to-its-listeners.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27116-upgraded-socket-delivers-error-to-its-listeners.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2712-number-tostring-radix.ts": {
    "order": [
     "<repo>/tests/corpus/2712-number-tostring-radix.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27120-emitter-event-names-known-at-run-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27120-emitter-event-names-known-at-run-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27121-server-passed-as-a-jsdoc-event-emitter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27121-server-passed-as-a-jsdoc-event-emitter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27122-socket-passed-as-a-jsdoc-duplex.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27122-socket-passed-as-a-jsdoc-duplex.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27123-socket-passed-to-a-method-declaring-a-duplex.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27123-socket-passed-to-a-method-declaring-a-duplex.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27124-first-value-of-a-set-iterator.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27124-first-value-of-a-set-iterator.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27125-string-method-on-a-possibly-absent-string.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27125-string-method-on-a-possibly-absent-string.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27126-url-base-typed-string-or-url.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27126-url-base-typed-string-or-url.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27127-reflect-apply-a-sliced-argument-list.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27127-reflect-apply-a-sliced-argument-list.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27128-http-request-with-options-built-at-run-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27128-http-request-with-options-built-at-run-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27129-https-request-and-own-agent-with-run-time-options.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27129-https-request-and-own-agent-with-run-time-options.cjs"
    ],
    "diags": []
   },
@@ -20024,6 +20372,26 @@
   "<repo>/tests/corpus/2720-union-of-tuples-as-array.ts": {
    "order": [
     "<repo>/tests/corpus/2720-union-of-tuples-as-array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/lib.cjs",
+    "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27202-client-request-listener-registrations-chain-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/27202-client-request-listener-registrations-chain-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/lib.cjs",
+    "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/main.ts"
    ],
    "diags": []
   },

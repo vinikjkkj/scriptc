@@ -22,7 +22,7 @@ import { basename } from "node:path";
 import { isRelativeSpecifier } from "../shared.js";
 import type { RequireThrowCtx } from "../require-throws.js";
 import type { CjsExportRecord } from "./cjs-export-record.js";
-import { isLiveAliasName } from "./cjs-live-exports.js";
+import { isLiveAliasName, liveRewrittenBinding } from "./cjs-live-exports.js";
 import { copyListStmts, type CopyPart } from "./key-list-fill.js";
 import { applyEnumRefill, applyNullProto, applyOwnKey, applySlotFilled, flushPatchCensus } from "./ir-patch.js";
 import { refreshMapTypeEnv, CLASS_FED_MIXED, classFedInterfacesNoted, clearClassFedInterfaces, flushMintOrder, mintPhaseControl, noteClassFedInterface, resetClassFedInterfacesGrew, resetMintLog, setGenGateKeys, setMintPhase, undefSlotWiden, CLASS_FED_INTERFACES } from "../types.js";
@@ -161,7 +161,7 @@ import { EVAL_ENV_SYM, evalClassNodeHook } from "./lower-evalclass.js";
 import { lowerTimersSchedulerCall } from "./lower-builtins.js";
 import { ZLIB_MODULE_CONSTANTS } from "./zlib-constants.js";
 import { ParamShape, FnSig, GenericFnInfo, GenericInstance, bindingNeverReassigned, bodyReadsArguments, isThisParameter, paramShape, paramShapes, checkDefaultParamBodyType, completeArgs, wrappedUndefined, undefinedArgFor, requireExactArityValue, bodyReturnType, declaredReturnType, collectSignature, collectSignatureInner, collectGenericSignature, genericFnOf, lowerGenericCall, lowerGenericFnValue, inferTypeParamBindings, lowerGenericInstance, lowerCall, reconcileOverloadMemberDyn, lowerFfiCall, lowerTimersMemberCall, lowerPromiseMethodCall, lowerFilterNarrowCall, isTopLevelFnSymbol, lowerNestedFunctionDecl, lambdaSignature, lowerLambda, lowerFunction, validateFfiImports, implicitDefaultInstance } from "./lower-calls.js";
-import { computeJsDocParamPlans } from "../jsdoc-param-plan.js";
+import { computeJsDocParamPlans, JSDOC_UNTYPED_EMITTERS, JSDOC_UNTYPED_NAMES } from "../jsdoc-param-plan.js";
 import { lowerArrayMethodCall, lowerBufferStaticCall, lowerBytesMethodCall, lowerBytesNew, lowerMapMethodCall, lowerMapForEachCall, buildMapForEachFn, lowerRecordOvfCaptureHelper, ovfCapturePlannable, dynSlotCheckOk, lowerEnvToPairsHelper, lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn, lowerRegexMethodCall, lowerStringMethodCall } from "./lower-containers.js";
 import { lowerStreamModuleCall, streamInstanceOfExpr } from "./lower-stream.js";
 import { unifyWidthShapes, type UnifyOutcome } from "./shape-unify.js";
@@ -180,7 +180,7 @@ import { lowerComptime, comptimeBakeable, rejectComptimeCaptures, comptimeValueT
 import { lowerDeleteValue, lowerElemValuePosition, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, probeBindWhy, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
 import { callOnlyThisReceiverType, lowerNewTargetMember, unboundMethodThunk, recordKeyResultOk, narrowBridgeDyn, FieldTarget, bufferValueIndexOf, bufferValueOf, lowerDynObjectLiteral, lowerDynSpreadObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, numberConvAtDynWidth, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import { assertExpandoAccounting, expandoCounters, type ExpandoBind, type ExpandoMember } from "./lower-expando.js";
-import { dynCallWithThis, isWidenedValueNode, lowerRecordFieldCall, lowerObjectMethodCall, classHasOwnValueOf, classToStringDispatch, throwOnlyValueType } from "./lower-calls.js";
+import { lowerUtilTypesCall, dynCallWithThis, isWidenedValueNode, lowerRecordFieldCall, lowerObjectMethodCall, classHasOwnValueOf, classToStringDispatch, throwOnlyValueType } from "./lower-calls.js";
 import { fenceCrossBlockNsRef, nsPathPrefix } from "./lower-namespaces.js";
 import { dtsWitnessClassOf } from "./lower-twin-witness.js";
 import { pairedProtoInstanceType } from "./proto-class-consume.js";
@@ -3180,6 +3180,8 @@ export class Lowerer {
     const destructured = symbol.flags & ts.SymbolFlags.Alias
       ? this.checker.declarationsOf(symbol)[0]
       : undefined;
+    // A binding of a member its live module reassigns names no declaration: reads go through the bag.
+    if (destructured !== undefined && liveRewrittenBinding(this, destructured) !== null) return symbol;
     if (
       destructured !== undefined &&
       ts.isBindingElement(destructured) &&
@@ -8113,6 +8115,12 @@ export class Lowerer {
     // receiver-kind check downstream sees the narrowed arm.
     const narrowed = this.chainNarrowedType.get(node);
     if (narrowed) return narrowed;
+    // A parameter whose `{Duplex}` / `{EventEmitter}` claim some call does not meet (jsdoc-param-plan.ts) is an untyped value at every read.
+    if (ts.isIdentifier(node) && JSDOC_UNTYPED_NAMES.get(this.program)?.has(node.text) === true) {
+      const sym = this.resolveValueSymbol(node);
+      const d = sym ? this.checker.valueDeclarationOf(sym) : undefined;
+      if (d !== undefined && JSDOC_UNTYPED_EMITTERS.has(d)) return this.checker.getAnyType();
+    }
     // `Error.prototype` is the ONE standard-library prototype object this
     // compiler holds as a value (lowerErrorPrototypeProperty), and it is a
     // CHECKED-DYNAMIC one. tsc types the expression `Error` — that is how
@@ -21547,8 +21555,9 @@ export class Lowerer {
       // name and answers null — builtinImportOf owns those).
       if (ts.isBindingElement(decl) && ts.isObjectBindingPattern(decl.parent) &&
           ts.isVariableDeclaration(decl.parent.parent) && decl.parent.parent.initializer !== undefined &&
-          decl.propertyName === undefined && decl.initializer === undefined) {
-        const name = decl.name;
+          (decl.propertyName === undefined || ts.isIdentifier(decl.propertyName)) && decl.initializer === undefined) {
+        // `const { types: t } = require("util")` renames the same sub-namespace.
+        const name = decl.propertyName ?? decl.name;
         if (name === undefined || !ts.isIdentifier(name)) return null;
         const init = decl.parent.parent.initializer;
         const spec = requireSpecOf(init);
@@ -21630,6 +21639,24 @@ export class Lowerer {
     return ts.isIdentifier(access.name) ? builtinImportOf(this, access.name) : null;
   }
 
+  /** `buffer.atob(s)`, `isUtf8(b)` ... through the module, by namespace or
+   * by name: the held function members the value table gives, called as the
+   * function object they are (a dynamic call on the value read). */
+  lowerHeldBufferCall(call: ts.CallExpression, bi: { module: string; member: string }, calleeName: string): IrExpr | null {
+    if (bi.module !== "buffer" || this.dynamic || call.arguments.some(ts.isSpreadElement)) return null;
+    const bIdx = bufferValueIndexOf(bi.member);
+    if (bIdx === undefined) return null;
+    const loc = locOf(call);
+    return {
+      kind: "dynCall",
+      callee: bufferValueOf(bIdx, loc),
+      calleeName,
+      args: call.arguments.map((a) => this.lowerExprExpecting(a, DYN)),
+      type: DYN,
+      loc,
+    };
+  }
+
   /** `ns.member(...)` on a builtin namespace import: exactly the named-
    * import dispatch — the module tables for lowered members, the module-
    * qualified per-member fence for the rest. Null for non-namespace
@@ -21662,22 +21689,8 @@ export class Lowerer {
         loc,
       };
     }
-    // `buffer.atob(s)`, `buffer.isUtf8(b)` ... through the module: the held function members the value
-    // table gives, called as the function object they are (a dynamic call on the value read).
-    if (bi.module === "buffer" && !this.dynamic && !call.arguments.some(ts.isSpreadElement)) {
-      const bIdx = bufferValueIndexOf(bi.member);
-      if (bIdx !== undefined) {
-        const loc = locOf(call);
-        return {
-          kind: "dynCall",
-          callee: bufferValueOf(bIdx, loc),
-          calleeName: access.getText(),
-          args: call.arguments.map((a) => this.lowerExprExpecting(a, DYN)),
-          type: DYN,
-          loc,
-        };
-      }
-    }
+    const held = this.lowerHeldBufferCall(call, bi, access.getText());
+    if (held) return held;
     // The timers spoke: `timers.setTimeout(...)` through a namespace or
     // require binding IS the global (Node's timers module re-exports
     // them) — the shared member lowering serves both spellings.
@@ -21696,6 +21709,8 @@ export class Lowerer {
     if (testServed) return testServed;
     // The util spoke owns inspect/format the same way (per-type
     // synthesized traversal helpers, compile-time format strings).
+    const utilTypesServed = lowerUtilTypesCall(this, call, bi, locOf(access));
+    if (utilTypesServed) return utilTypesServed;
     const utilServed = this.lowerUtilModuleCall(call, bi, locOf(access));
     if (utilServed) return utilServed;
     // The dgram/dns spoke owns those modules for namespace imports too

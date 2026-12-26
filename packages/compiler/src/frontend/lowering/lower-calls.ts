@@ -29,7 +29,7 @@ import { PoisonError, dynFallbackType, dynUndefinedExpr, fnValueCodeOfNode, impo
 import { pairedProtoClassOfValue, protoThisType } from "./proto-class-consume.js";
 import { enforceLibBoundary } from "./lib-boundary.js";
 import { hasProtoTab, protoTabReadChain } from "./lower-prototab.js";
-import { undeclaredByHierarchy, checkedArmBridge, lowerInstanceOverrideRead, lowerWebCryptoGetRandomValues, refuseUnloweredSubtleCall, refuseUnloweredWebCrypto, refuseWebCryptoDestructuredArgs, refuseWebCryptoOwnKeys, sameValueDynOperand, unboundMethodThunk, undefinedArmedInAnswer, lowerWebCryptoMemberCall } from "./lower-exprs.js";
+import { descendantDeclaresPlainMethod, undeclaredByHierarchy, checkedArmBridge, lowerInstanceOverrideRead, lowerWebCryptoGetRandomValues, refuseUnloweredSubtleCall, refuseUnloweredWebCrypto, refuseWebCryptoDestructuredArgs, refuseWebCryptoOwnKeys, sameValueDynOperand, unboundMethodThunk, undefinedArmedInAnswer, lowerWebCryptoMemberCall } from "./lower-exprs.js";
 import { cjsRequireAliasTargetOf, requireDepValueOf } from "./lower-island.js";
 import { NARROW_FIRST, builtinFenceHintOf, builtinModuleFnOf, dynOwnNamesHelper } from "./surfaces.js";
 import { OBJECT_PROTOTYPE_METHODS, propertyNameText } from "./lowerer.js";
@@ -51,6 +51,7 @@ import { familyRebindsConstructor } from "./lower-protodata.js";
 import { internalBox } from "./lower-ownshadow.js";
 import { erasedViewMemberRefusal } from "./lower-erasedview.js";
 import { ArgHoist, lowerConsoleInspectArg, lowerFormatCall, lowerUtilFormatApply, refuseCodecCoercionCall, refuseCodecInspect } from "./lower-inspect.js";
+import { ZLIB_STREAM_METHODS, lowerZlibStreamCall } from "./lower-zlib-stream.js";
 import { STREAM_API_MEMBERS, lowerStreamMethodCall, lowerStreamModuleCall, lowerStreamStaticCall, streamSidesOf } from "./lower-stream.js";
 import { collatorModeOf } from "./lower-collator.js";
 import { isRequireBindingIdent, ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, moduleNsOwnKeys, moduleNsSourceFileOf, nsMemberIdentOf, nsPathPrefix, nsUndefRead } from "./lower-namespaces.js";
@@ -6141,6 +6142,11 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
         // destructured require twin land here).
         const testServed = L.lowerNodeTestModuleCall(expr, bi, loc);
         if (testServed) return testServed;
+        // `const { isUtf8 } = require("buffer")`: the held function members.
+        if (bi.member === "isUtf8" || bi.member === "isAscii") {
+          const held = L.lowerHeldBufferCall(expr, bi, expr.expression.getText());
+          if (held) return held;
+        }
         // The util spoke (lower-inspect.ts) owns inspect/format —
         // `const { inspect } = require('util')` and the named-import
         // twin land here.
@@ -7168,6 +7174,24 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
             (plainReadChain(recvNode) || recvNode.kind === ts.SyntaxKind.ThisKeyword)) {
           const probe = probeLower(L, recvNode);
           const cinfo = probe !== null && probe.type.kind === "object" ? L.classes.get(probe.type.className) : undefined;
+          // A method only a SUBCLASS declares (the template-method shape: agent-base's createSocket calls this.connect, which the
+          // program's subclass defines): the instance's own class answers at run time, through the boxed receiver.
+          if (cinfo !== undefined && probe !== null && L.findMethodOn(cinfo, expr.expression.name.text) === null &&
+              !cinfo.fields.has(expr.expression.name.text) && descendantDeclaresPlainMethod(cinfo, expr.expression.name.text) &&
+              !expr.arguments.some((a) => ts.isSpreadElement(a))) {
+            const boxedRecv = L.coerceToExpected(probe, DYN);
+            if (boxedRecv.type.kind === "dyn") {
+              return {
+                kind: "dynInvoke",
+                recv: boxedRecv,
+                method: expr.expression.name.text,
+                calleeName: v8CallSite(expr.expression),
+                args: lowerDynCallArgs(L, expr.arguments),
+                type: DYN,
+                loc: locOf(expr),
+              };
+            }
+          }
           if (cinfo !== undefined && undeclaredByHierarchy(L, cinfo, expr.expression.name.text, expr)) {
             const loc = locOf(expr);
             const argStmts: IrStmt[] = expr.arguments.map((a) => ({ kind: "exprStmt" as const, expr: L.lowerExpr(a), loc }));
@@ -8157,6 +8181,11 @@ function lowerDynEmitterReceiverCall(L: Lowerer, call: ts.CallExpression,
   const nameArg = call.arguments[0];
   if (nameArg === undefined) return null;
   const literalName = ts.isStringLiteralLike(nameArg);
+  // A runtime stream's own 'data' / 'error' carry an argument no typed emit site names: the plain dynamic call reaches
+  // the stream's registration (scr_stream.c), and any other emitter's `%eeReg` row, the same as this arm would.
+  if (ts.isStringLiteralLike(nameArg) && (nameArg.text === "data" || nameArg.text === "error") && /^(on|once|addListener|prependListener|prependOnceListener)$/.test(member)) {
+    return null;
+  }
   const info = L.classes.get(RUNTIME_EMITTER_CLASS);
   if (info === undefined) return null;
   const loc = locOf(call);
@@ -8574,6 +8603,26 @@ const DYN_STRING_ONLY_METHODS = new Set([
     );
   }
 
+/** node:util/types' `isUint8Array`: the answer of `x instanceof Uint8Array` on the checked-dynamic tree (a Buffer is
+ * one, a DataView is not). A statically typed operand that can hold bytes is boxed and asked the same question, any
+ * other static kind is false with the operand still evaluated. */
+function lowerIsUint8Array(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): IrExpr | null {
+  if (call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0]!)) return null;
+  const argNode = call.arguments[0]!;
+  const arg = L.lowerExpr(argNode);
+  if (arg.type.kind === "jsval" || arg.type.kind === "caught") return null;
+  const holdsBytes = (t: IrType): boolean => t.kind === "bytes" && t.elem === "u8";
+  const arms = arg.type.kind === "union" ? L.unions.get(arg.type.unionId)?.arms : undefined;
+  if (arg.type.kind === "dyn" || holdsBytes(arg.type) || (arms?.some(holdsBytes) ?? false)) {
+    const value = arg.type.kind === "dyn" ? arg : L.coerceInto(argNode, arg, DYN);
+    return { kind: "dynTest", test: "u8array", value, type: BOOL, loc };
+  }
+  const falseE: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+  return pureReemittable(arg) || arg.kind === "unitLit"
+    ? falseE
+    : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: arg, loc }], result: falseE, type: BOOL, loc };
+}
+
 /** node:util/types' `isDate` / `isMap` / `isSet` (named import, destructured
  * require, or member binding of `require('util/types')`). Node answers by the
  * object's internal slot, which is exactly what the runtime tags are, so the
@@ -8583,8 +8632,9 @@ const DYN_STRING_ONLY_METHODS = new Set([
  * operand still evaluated). A union with a dyn/jsval arm, and a computed
  * operand of the matching kind, keep the member fence: a loud refusal beats a
  * guessed answer. Null for any other member so the chain keeps trying. */
-function lowerUtilTypesCall(L: Lowerer, call: ts.CallExpression, bi: { module: string; member: string }, loc: SrcLoc): IrExpr | null {
+export function lowerUtilTypesCall(L: Lowerer, call: ts.CallExpression, bi: { module: string; member: string }, loc: SrcLoc): IrExpr | null {
   if (bi.module !== "util/types") return null;
+  if (bi.member === "isUint8Array") return lowerIsUint8Array(L, call, loc);
   const kinds: Record<string, { test: "date" | "map" | "set"; arm: string }> = {
     isDate: { test: "date", arm: "date" },
     isMap: { test: "map", arm: "map" },
@@ -17479,6 +17529,10 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
     // lower through the stream spoke (checked before the emitter surface
     // — the two member sets are disjoint, but streams root at the emitter
     // so both guards would pass an emitter-named call).
+    if (info && !found && ZLIB_STREAM_METHODS.has(access.name.text) && streamSidesOf(L, info) !== null) {
+      const zlibCall = lowerZlibStreamCall(L, call, access);
+      if (zlibCall) return zlibCall;
+    }
     if (info && !found && STREAM_API_MEMBERS.has(access.name.text) && streamSidesOf(L, info) !== null) {
       const stream = lowerStreamMethodCall(L, call, access, info);
       if (stream) return stream;
@@ -17527,6 +17581,17 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
       call.questionDotToken === undefined && access.questionDotToken === undefined &&
       !call.arguments.some((a) => ts.isSpreadElement(a))
     ) {
+      // A METHOD only a subclass declares (agent-base's createSocket calls this.connect): the instance's own class answers at
+      // run time, through the boxed receiver, ahead of the property table below, which holds no methods.
+      if (descendantDeclaresPlainMethod(info, access.name.text)) {
+        const boxedRecv = L.coerceToExpected(L.lowerExpr(access.expression), DYN);
+        if (boxedRecv.type.kind === "dyn") {
+          return {
+            kind: "dynInvoke", recv: boxedRecv, method: access.name.text, calleeName: v8CallSite(access),
+            args: lowerDynCallArgs(L, call.arguments), type: DYN, loc: locOf(call),
+          };
+        }
+      }
       const viaField = lowerSubclassFieldRead(L, access, info);
       if (viaField !== null) {
         const args = call.arguments.map((a) => L.lowerExprExpecting(a, DYN));
@@ -17539,7 +17604,13 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
       if (fieldType && (fieldType.kind === "func" || fieldType.kind === "dyn" || fieldType.kind === "union")) {
         const target = L.fieldTarget(access);
         const read = target ? L.fieldGetExpr(target, locOf(access), access) : null;
-        const callee = read !== null && read.type.kind === "union" ? L.maybeNarrow(read, access) : read;
+        let callee = read !== null && read.type.kind === "union" ? L.maybeNarrow(read, access) : read;
+        // JavaScript calls whatever the slot holds: a field assigned on some paths only stays `func | undefined` here, and calling
+        // it takes the checked-dynamic callee, which throws Node's TypeError when the slot holds no function.
+        if (callee?.type.kind === "union" && isJsSourceFile(call.getSourceFile())) {
+          const arms = L.unions.get(callee.type.unionId)?.arms ?? [];
+          if (arms.some((a) => a.kind === "func") && arms.every((a) => a.kind === "func" || isUnitType(a))) callee = L.coerceToExpected(callee, DYN);
+        }
         if (callee?.type.kind === "func") {
           const params = callee.type.params;
           const packedField = restPackedArgs(L, call, params, locOf(call), callee.type.restIn === true);

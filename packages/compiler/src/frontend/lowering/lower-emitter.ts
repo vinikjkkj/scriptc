@@ -39,7 +39,7 @@
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { declSymbolOf } from "./lower-modules.js";
-import { lowerFunction, type FnSig } from "./lower-calls.js";
+import { lowerFunction, v8CallSite, type FnSig } from "./lower-calls.js";
 import { dynFallbackType, dynUndefinedExpr, newFnCtx } from "./lowerer.js";
 import type { ClassInfo } from "./lower-classes.js";
 import { isJsSourceFile, locOf } from "../program.js";
@@ -1611,6 +1611,71 @@ function lowerListenerArg(
   return cb;
 }
 
+/** A registration, removal, list or count whose event name is a string known only at run time. It is the same call on the
+ * receiver as an untyped value, which the runtime answers by name (the `%eeReg` row holds every event the program names,
+ * each with its own tuple), so typed listeners and emits keep their static lowering. Null for a literal name (and for a
+ * loop over literal names), which lowers as before. */
+function lowerRunTimeNamedCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, member: string,
+  lowerReceiver: () => IrExpr): IrExpr | null {
+  const chains = REGISTRATIONS.has(member) || member === "off" || member === "removeListener";
+  const arity = chains ? 2 : member === "listeners" || member === "rawListeners" || member === "listenerCount" ? 1 : 0;
+  const args = call.arguments;
+  if (arity === 0 || args.length !== arity || args.some((a) => ts.isSpreadElement(a))) return null;
+  const nameType = L.typeOf(args[0]!);
+  if (nameType.isStringLiteralType() || (chains && loopLiteralNamesOf(L, args[0]!) !== null)) return null;
+  const mapped = L.mapTypeOf(nameType)?.kind;
+  if (mapped !== undefined && mapped !== null && mapped !== "string" && mapped !== "dyn") return null; // a symbol name keeps its refusal
+  // The list stays untyped, where each entry keeps its identity; a typed array would hold fresh wrappers, so only the
+  // loop that reads it in place is lowered.
+  if ((member === "listeners" || member === "rawListeners") && !(ts.isForOfStatement(call.parent) && call.parent.expression === call)) return null;
+  const loc = locOf(call);
+  const receiver = lowerReceiver();
+  const recvT = receiver.type;
+  if (!canConvertToDyn(recvT, (id) => L.shapes.get(id), (id) => L.unions.get(id))) return null;
+  const invoke = (recv: IrExpr, values: IrExpr[]): IrExpr => ({
+    kind: "dynInvoke",
+    recv: { kind: "dynFrom", value: recv, type: DYN, loc },
+    method: member,
+    calleeName: v8CallSite(access),
+    args: values,
+    type: DYN,
+    loc,
+  });
+  const values = args.map((a) => L.lowerExprExpecting(a, DYN));
+  if (member === "listenerCount") return { kind: "dynCheck", value: invoke(receiver, values), type: F64, loc };
+  if (!chains) return invoke(receiver, values);
+  // The chaining forms answer the receiver, kept in its static type. A registration also binds the listener's `this`,
+  // as the call-site arm does: the listener value says nothing here about whether its body reads it.
+  const binds = REGISTRATIONS.has(member);
+  const key = `emitter.byName:${member}:${typeKey(recvT)}`;
+  let helper = L.arrHofHelpers.get(key);
+  if (!helper) {
+    helper = `%emitter.byName.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, helper);
+    const params = [
+      { localId: "r.0", name: "r", type: recvT },
+      { localId: "n.0", name: "n", type: DYN },
+      { localId: "f.0", name: "f", type: DYN },
+    ];
+    const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+    L.liftedFns.push({
+      name: helper,
+      params,
+      returnType: recvT,
+      locals: params.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: false })),
+      body: [
+        ...(binds
+          ? [{ kind: "exprStmt" as const, expr: { kind: "libCall" as const, fn: "emitter.bindNextThis" as const, args: [{ kind: "dynFrom" as const, value: ref("r.0", recvT), type: DYN, loc }], type: VOID, loc }, loc }]
+          : []),
+        { kind: "exprStmt", expr: invoke(ref("r.0", recvT), [ref("n.0", DYN), ref("f.0", DYN)]), loc },
+        { kind: "return", value: ref("r.0", recvT), loc },
+      ],
+      loc,
+    });
+  }
+  return { kind: "call", callee: helper, args: [receiver, ...values], type: recvT, loc };
+}
+
 /** `recv.<member>(...)` over an emitter-rooted receiver — the whole
  * EventEmitter method surface. Returns null only for members this spoke
  * does not own (the caller falls through to its own fences).
@@ -1620,7 +1685,60 @@ function lowerListenerArg(
  * NEVER dispatches through an override at-or-below the lexical class —
  * JS's static super dispatch (the nearest override STRICTLY ABOVE the
  * lexical class still answers, exactly like a prototype-chain walk). */
+const REGISTRATIONS = new Set(["on", "once", "addListener", "prependListener", "prependOnceListener"]);
+
+/** True when the listener argument is a non-arrow function of a JavaScript source (or one declaring `this:`) whose own
+ * body reads `this`: Node calls it with the emitter as `this`. */
+function listenerReadsThis(L: Lowerer, arg: ts.Expression): boolean {
+  let fn: ts.Node = arg;
+  if (ts.isIdentifier(arg)) {
+    const sym = L.resolveValueSymbol(arg) ?? L.checker.getSymbolAtLocation(arg);
+    const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
+    if (decl === undefined) return false;
+    const d = decl as ts.Declaration;
+    fn = ts.isVariableDeclaration(d) && d.initializer !== undefined ? d.initializer : d;
+  }
+  if (!ts.isFunctionExpression(fn) && !ts.isFunctionDeclaration(fn)) return false;
+  const first = fn.parameters[0];
+  const declared = first !== undefined && ts.isIdentifier(first.name) && first.name.text === "this";
+  if (fn.body === undefined || (!declared && !isJsSourceFile(fn.getSourceFile()))) return false;
+  const stack: ts.Node[] = [fn.body];
+  while (stack.length > 0) {
+    const n = stack.pop()!;
+    if (n.kind === ts.SyntaxKind.ThisKeyword) return true;
+    if (ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n) || ts.isClassExpression(n) || ts.isMethodDeclaration(n)) continue;
+    ts.forEachChild(n, (c) => {
+      stack.push(c);
+    });
+  }
+  return false;
+}
+
 export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
+  access: ts.PropertyAccessExpression, info: ClassInfo,
+  superRecv?: { thisRef: IrExpr; cls: ClassInfo },
+  loweredRecv?: IrExpr,
+  nameLit?: string): IrExpr | null {
+  const result = lowerEmitterMethodCallBare(L, call, access, info, superRecv, loweredRecv, nameLit);
+  const listener = call.arguments[1];
+  if (result === null || (result.kind !== "libCall" && result.kind !== "call") || listener === undefined || !REGISTRATIONS.has(access.name.text) ||
+      !listenerReadsThis(L, listener)) {
+    return result;
+  }
+  // The receiver is evaluated once, into a hidden local, and names the emitter both for the binding and the registration.
+  const recv = result.args[0];
+  if (recv === undefined || recv.type.kind !== "object" || !L.dynConvertible(recv.type)) return result;
+  const loc = locOf(call);
+  const tmp = L.declareHiddenLocal("%thisEmitter", recv.type);
+  const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: recv.type, loc };
+  const stmts: IrStmt[] = [
+    { kind: "varDecl", localId: tmp.id, init: recv, loc },
+    { kind: "exprStmt", expr: { kind: "libCall", fn: "emitter.bindNextThis", args: [{ kind: "dynFrom", value: ref, type: DYN, loc }], type: VOID, loc }, loc },
+  ];
+  return { kind: "seqExpr", stmts, result: { ...result, args: [ref, ...result.args.slice(1)] }, type: result.type, loc };
+}
+
+function lowerEmitterMethodCallBare(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression, info: ClassInfo,
   superRecv?: { thisRef: IrExpr; cls: ClassInfo },
   /** A receiver the caller already lowered to the emitter object (the
@@ -1713,6 +1831,9 @@ export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
     );
   }
   const table = emitterEvents(L);
+
+  const byName = superRecv === undefined && nameLit === undefined ? lowerRunTimeNamedCall(L, call, access, member, lowerReceiver) : null;
+  if (byName !== null) return byName;
 
   if (REGISTER_MEMBERS.has(member) || member === "off" || member === "removeListener") {
     // Node's (type, listener) signature IGNORES extra arguments — admit

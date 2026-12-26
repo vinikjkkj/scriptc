@@ -685,6 +685,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "net.listen": { argTypes: [NETSERVER_T, F64], result: VOID },
   "net.listenCb": { argTypes: [NETSERVER_T, F64, { kind: "func", params: [], ret: VOID }], result: VOID },
   "net.listenOpts": { argTypes: [NETSERVER_T, F64, STRING, BOOL], result: VOID },
+  "net.listenNode": { argTypes: [NETSERVER_T, DYN, DYN, DYN, DYN], result: VOID },
   // The callback slot is a zero-param void closure OR its
   // `(() => void) | undefined` optional-binding union (checked specially).
   "net.listenOptsCb": { argTypes: [NETSERVER_T, F64, STRING, BOOL, null], result: VOID },
@@ -703,7 +704,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "net.connectAttempt": { argTypes: [F64, STRING, DYN], result: NETSOCKET_T },
   "net.connectTimed": { argTypes: [F64, STRING, F64], result: NETSOCKET_T },
   "net.connectTimedCb": { argTypes: [F64, STRING, F64, { kind: "func", params: [], ret: VOID }], result: NETSOCKET_T },
-  "net.connectDyn": { argTypes: [DYN], result: NETSOCKET_T },
+  "net.connectDyn": { argTypes: [DYN, DYN, DYN], result: NETSOCKET_T },
   "net.connectCb": { argTypes: [F64, STRING, { kind: "func", params: [], ret: VOID }], result: NETSOCKET_T },
   // The lookup's exact func shape is program data (its answer callback's
   // union/record types) — checked specially in the libCall case.
@@ -897,6 +898,10 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "http.requestAgentCb": { argTypes: [STRING, F64, STRING, STRING, F64, arrayOf(STRING), BOOL, DYN, null], result: HTTPCLIENTREQ_T },
   "http.requestUrl": { argTypes: [STRING, STRING, BOOL], result: HTTPCLIENTREQ_T },
   "http.requestUrlCb": { argTypes: [STRING, STRING, BOOL, null], result: HTTPCLIENTREQ_T },
+  "http.requestOpts": { argTypes: [DYN, BOOL, BOOL], result: HTTPCLIENTREQ_T },
+  "http.requestOptsCb": { argTypes: [DYN, BOOL, BOOL, null], result: HTTPCLIENTREQ_T },
+  "https.requestOpts": { argTypes: [DYN, BOOL, BOOL], result: HTTPCLIENTREQ_T },
+  "https.requestOptsCb": { argTypes: [DYN, BOOL, BOOL, null], result: HTTPCLIENTREQ_T },
   // request(url, options[, cb]) — the URL row plus the option slots the
   // middle argument fills (timeout, headers).
   "http.requestUrlOpts": { argTypes: [STRING, STRING, F64, arrayOf(STRING), BOOL], result: HTTPCLIENTREQ_T },
@@ -909,6 +914,9 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // Node's caller has, since the options record is built first. The result
   // is the request argument itself, +1.
   "http.clientSignal": { argTypes: [ABORTSIGNAL_T, HTTPCLIENTREQ_T], result: HTTPCLIENTREQ_T },
+  "http.agentLike": { argTypes: [DYN, DYN, STRING], result: DYN },
+  "http.clientOnSocket": { argTypes: [HTTPCLIENTREQ_T, null, BOOL], result: VOID },
+  "http.clientAssignSocket": { argTypes: [HTTPCLIENTREQ_T, NETSOCKET_T], result: VOID },
   "net.sockOnReadable": { argTypes: [NETSOCKET_T, null, BOOL], result: VOID },
   // sockRead's result is the interned `Buffer | null` union — checked
   // specially below (the reqHeader/envGet pattern; VOID here is a
@@ -1100,6 +1108,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // the result is the DESTINATION, which is what Node's pipe() answers.
   "http.clientPipeFrom": { argTypes: [null, HTTPCLIENTREQ_T, BOOL], result: HTTPCLIENTREQ_T },
   "http.clientDestroyed": { argTypes: [HTTPCLIENTREQ_T], result: BOOL },
+  "http.clientReusedSocket": { argTypes: [HTTPCLIENTREQ_T], result: BOOL },
   "http.clientOnResponse": { argTypes: [HTTPCLIENTREQ_T, null, BOOL], result: VOID },
   "http.clientOnError": { argTypes: [HTTPCLIENTREQ_T, null, BOOL], result: VOID },
   "http.clientOnTimeout": { argTypes: [HTTPCLIENTREQ_T, { kind: "func", params: [], ret: VOID }, BOOL], result: VOID },
@@ -1172,6 +1181,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "crypto.randomBytesToString": { argTypes: [F64, STRING], result: STRING },
   "crypto.randomBytes": { argTypes: [F64], result: BYTES_U8 },
   "crypto.randomFillSync": { argTypes: [BYTES_U8, F64, F64, BOOL], result: BYTES_U8 },
+  "crypto.randomFillSyncDyn": { argTypes: [DYN, F64, F64, BOOL], result: DYN },
   "crypto.randomFillDeferred": {
     argTypes: [BYTES_U8, F64, F64, BOOL, { kind: "func", params: [], ret: VOID }],
     result: VOID,
@@ -1306,6 +1316,13 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "zlib.createInflateRaw": { argTypes: [], result: { kind: "object", className: "%Transform" } },
   "zlib.createGunzip": { argTypes: [], result: { kind: "object", className: "%Transform" } },
   "zlib.createUnzip": { argTypes: [], result: { kind: "object", className: "%Transform" } },
+  "zlib.createStream": { argTypes: [F64, DYN], result: { kind: "object", className: "%Transform" } },
+  "zlib.flush": { argTypes: [null, F64], result: VOID },
+  "zlib.flushCb": { argTypes: [null, F64, null], result: VOID },
+  "zlib.params": { argTypes: [null, F64, F64, null], result: VOID },
+  "zlib.reset": { argTypes: [null], result: VOID },
+  "zlib.close": { argTypes: [null, DYN], result: VOID },
+  "zlib.bytesWritten": { argTypes: [null], result: F64 },
   "process.stdoutWriteBytes": { argTypes: [BYTES_U8], result: BOOL },
   "process.stderrWriteBytes": { argTypes: [BYTES_U8], result: BOOL },
   "fsp.readFile": { argTypes: [STRING, STRING], result: { kind: "promise", inner: STRING } },
@@ -1479,6 +1496,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // argument alone); onDyn carries (recv, name, cb dyn, adapter func,
   // once, prepend), offDyn (recv, name, cb dyn).
   "emitter.checkListener": { argTypes: [DYN], result: VOID },
+  "emitter.bindNextThis": { argTypes: [DYN], result: VOID },
+  "http.statusCodes": { argTypes: [], result: DYN },
   "emitter.onDyn": { argTypes: [null, STRING, DYN, null, BOOL, BOOL], result: VOID },
   "emitter.offDyn": { argTypes: [null, STRING, DYN], result: VOID },
   "emitter.removeAll": { argTypes: [null, STRING, BOOL], result: VOID },
@@ -1707,6 +1726,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "dyn.objectPrototype": { argTypes: [], result: DYN },
   "dyn.primPrototype": { argTypes: [F64], result: DYN },
   "dyn.primInstanceOf": { argTypes: [DYN, F64], result: BOOL },
+  "http.isNativeAgent": { argTypes: [DYN, BOOL], result: BOOL },
+  "https.caText": { argTypes: [DYN], result: STRING },
   "dyn.primInit": { argTypes: [DYN, DYN, F64], result: DYN },
   "dyn.unwrapPrimStr": { argTypes: [DYN], result: DYN },
   "dyn.setPrototypeOf": { argTypes: [DYN, DYN], result: DYN },
@@ -3207,6 +3228,8 @@ function validateFunction(
         const sig: { argTypes: IrType[]; minArgs: number; result: IrType } = extraSig ?? (
           e.method === "length" || e.method === "byteLength" || e.method === "byteOffset"
             ? { argTypes: [], minArgs: 0, result: F64 }
+            : e.method === "arrayBuffer"
+              ? { argTypes: [], minArgs: 0, result: bytesOf("buf") }
             : e.method === "f64Ok"
               ? { argTypes: [F64], minArgs: 1, result: BOOL }
             : e.method === "get"
@@ -5157,7 +5180,7 @@ function validateFunction(
         if (e.fn === "http.requestCb" || e.fn === "https.requestCb" ||
             e.fn === "http.requestUrlCb" || e.fn === "http.clientOnResponse" ||
             e.fn === "http.requestAgentCb" || e.fn === "https.requestAgentCb" ||
-            e.fn === "https.requestUrlCb" ||
+            e.fn === "https.requestUrlCb" || e.fn === "http.requestOptsCb" || e.fn === "https.requestOptsCb" ||
             e.fn === "http.requestUrlOptsCb" || e.fn === "https.requestUrlOptsCb" ||
             e.fn === "http.requestUrlAgentCb" || e.fn === "https.requestUrlAgentCb") {
           // The response listener: void, no params or exactly (res: httpReq).
@@ -5165,6 +5188,7 @@ function validateFunction(
             e.fn === "http.requestCb" ? 7
             : e.fn === "https.requestCb" ? 9
             : e.fn === "http.requestUrlCb" || e.fn === "https.requestUrlCb" ? 3
+            : e.fn === "http.requestOptsCb" || e.fn === "https.requestOptsCb" ? 3
             : e.fn === "http.requestUrlOptsCb" ? 5
             : e.fn === "https.requestUrlOptsCb" ? 7
             : e.fn === "http.requestUrlAgentCb" ? 6
@@ -5309,7 +5333,7 @@ function validateFunction(
           break;
         }
         if (e.fn === "net.createServerCb" || e.fn === "net.serverOnConnection" ||
-            e.fn === "net.serverOnSecureConnection" ||
+            e.fn === "net.serverOnSecureConnection" || e.fn === "http.clientOnSocket" ||
             e.fn === "net.sockOnData" || e.fn === "net.serverOnError" ||
             e.fn === "net.sockOnError" || e.fn === "net.sockOnClose") {
           // The program-dependent listener shapes: a void closure with no
@@ -6012,7 +6036,7 @@ function validateFunction(
         }
         if (e.fn.startsWith("emitter.") && e.fn !== "emitter.setDefaultMax" &&
             e.fn !== "emitter.setDefaultMaxChk" &&
-            e.fn !== "emitter.getDefaultMax" && e.fn !== "emitter.checkListener") {
+            e.fn !== "emitter.getDefaultMax" && e.fn !== "emitter.checkListener" && e.fn !== "emitter.bindNextThis") {
           // Receiver: an emitter-hierarchy object (the %EventEmitter class
           // itself, or a class whose base chain reaches it). emitter.new
           // has no receiver — its RESULT is the bare emitter class.

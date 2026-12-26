@@ -2347,6 +2347,7 @@ declare module "node:readline" {
  * Node's default options; libz links only into zlib-using binaries);
  * gzip and friends typecheck and fence at their use sites. */
 declare module "zlib" {
+  import { Transform } from "stream";
   export const constants: { readonly [name: string]: number };
   /* The constants node:zlib also hangs on its exports object (require / default import). */
   export const Z_NO_FLUSH: number;
@@ -2479,17 +2480,63 @@ declare module "zlib" {
     options: ZlibOptions,
     callback: (err: Error | null, result: Buffer) => void,
   ): void;
-  /* The STREAMING decompressors. Node types each as its own Transform
-   * subclass (Unzip/Gunzip/Inflate/InflateRaw); nothing anybody writes
-   * against them distinguishes one from a Transform, and this compiler
-   * lowers them to that class, so the fallback declares the class they
-   * actually are. Pipe them, pipeline them, or for-await them; errors
-   * (corrupt bytes, a stream that ends mid-member) arrive as the stream's
-   * 'error' event, not as a throw from the call. */
-  export function createInflate(): import("stream").Transform;
-  export function createInflateRaw(): import("stream").Transform;
-  export function createGunzip(): import("stream").Transform;
-  export function createUnzip(): import("stream").Transform;
+  /* The STREAMING codecs: Node's Transform subclasses, which this compiler lowers
+   * to a Transform with the zlib members (flush, params, reset, close,
+   * bytesWritten). Pipe them, pipeline them, or for-await them; errors (corrupt
+   * bytes, a stream that ends mid-member) arrive as the stream's 'error' event,
+   * not as a throw from the call. */
+  export interface ZlibStreamOptions {
+    flush?: number;
+    finishFlush?: number;
+    chunkSize?: number;
+    windowBits?: number;
+    level?: number;
+    memLevel?: number;
+    strategy?: number;
+    dictionary?: Uint8Array | ArrayBuffer;
+    maxOutputLength?: number;
+    rejectGarbageAfterEnd?: boolean;
+    info?: boolean;
+    highWaterMark?: number;
+    readableHighWaterMark?: number;
+    writableHighWaterMark?: number;
+    autoDestroy?: boolean;
+    emitClose?: boolean;
+  }
+  export interface Zlib {
+    readonly bytesWritten: number;
+    close(callback?: () => void): void;
+    flush(kind?: number, callback?: () => void): void;
+    flush(callback?: () => void): void;
+    reset(): void;
+  }
+  export class Inflate extends Transform {}
+  export interface Inflate extends Zlib {}
+  export class InflateRaw extends Transform {}
+  export interface InflateRaw extends Zlib {}
+  export class Gunzip extends Transform {}
+  export interface Gunzip extends Zlib {}
+  export class Unzip extends Transform {}
+  export interface Unzip extends Zlib {}
+  export class Deflate extends Transform {}
+  export interface Deflate extends Zlib {
+    params(level: number, strategy: number, callback: () => void): void;
+  }
+  export class DeflateRaw extends Transform {}
+  export interface DeflateRaw extends Zlib {
+    params(level: number, strategy: number, callback: () => void): void;
+  }
+  export class Gzip extends Transform {}
+  export interface Gzip extends Zlib {
+    params(level: number, strategy: number, callback: () => void): void;
+  }
+  export function createInflate(options?: ZlibStreamOptions): Inflate;
+  export function createInflateRaw(options?: ZlibStreamOptions): InflateRaw;
+  export function createGunzip(options?: ZlibStreamOptions): Gunzip;
+  export function createUnzip(options?: ZlibStreamOptions): Unzip;
+  export function createDeflate(options?: ZlibStreamOptions): Deflate;
+  export function createDeflateRaw(options?: ZlibStreamOptions): DeflateRaw;
+  export function createGzip(options?: ZlibStreamOptions): Gzip;
 }
 declare module "node:zlib" {
   export * from "zlib";
@@ -2684,6 +2731,11 @@ declare module "http" {
   /* IncomingMessage IS a Readable (see the interface below); the pipe
    * overload it inherits is typed in Writable. */
   import { Readable, Writable } from "stream";
+  /* Every status code's reason phrase, keyed by the code. */
+  export const STATUS_CODES: {
+    [code: number]: string | undefined;
+    [code: string]: string | undefined;
+  };
   /* http.Server: a net.Server plus the HTTP server's own members (Node's
    * http.Server.prototype). A plain net.Server has none of them, so the
    * members exist only on this type: a net.Server value refuses at build. */
@@ -2863,16 +2915,28 @@ declare module "http" {
   export class Agent {
     constructor(options?: AgentOptions);
     destroy(): void;
+    /* Node's agent is an EventEmitter ('free', 'agentRemove'). */
+    on(event: string, listener: (...args: any[]) => void): this;
+    once(event: string, listener: (...args: any[]) => void): this;
+    emit(event: string, ...args: any[]): boolean;
+    removeListener(event: string, listener: (...args: any[]) => void): this;
+    listenerCount(event: string): number;
     /* Node's exact key shape: host:port:localAddress[:family][:socketPath]. */
     getName(options?: { host?: string; port?: number; localAddress?: string; family?: number; socketPath?: string; [option: string]: unknown }): string;
+    /* The methods a subclass overrides (and reaches through super). */
+    createConnection(options: any, callback?: (err: Error | null, socket?: any) => void): any;
+    keepSocketAlive(socket: any): any;
+    reuseSocket(socket: any, request: any): void;
     maxSockets: number;
     maxFreeSockets: number;
     keepAliveMsecs: number;
     readonly keepAlive: boolean;
-    readonly protocol: string;
+    get protocol(): string;
+    set protocol(value: string);
     /* Settable — a portless request through this agent dials it (Node's
      * option merge). */
-    defaultPort: number;
+    get defaultPort(): number;
+    set defaultPort(value: number);
     readonly totalSocketCount: number;
     readonly sockets: { [key: string]: unknown[] };
     readonly freeSockets: { [key: string]: unknown[] };
@@ -2881,28 +2945,35 @@ declare module "http" {
   export const globalAgent: Agent;
   export interface ClientRequest {
     readonly destroyed: boolean;
+    /* The request went out on a socket the agent had kept. */
+    readonly reusedSocket: boolean;
     write(data: string | Uint8Array): void;
     end(data?: string | Uint8Array): void;
     /* destroy(error) emits THAT object on the request — identity, name,
      * code and own properties intact — in place of the 'socket hang up'
      * the bare form raises, then 'close'. The first destroy wins. */
     destroy(error?: Error): void;
-    on(event: "response", listener: (res: IncomingMessage) => void): void;
-    on(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
+    /* How an agent hands a request its socket (addRequest). */
+    onSocket(socket: Socket): void;
+    on(event: "response", listener: (res: IncomingMessage) => void): this;
+    on(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
     /* req.setTimeout(ms[, cb]): validates the delay (Node's getTimerDuration,
      * msecs) unless the response already ended; cb is a once('timeout') listener. */
     setTimeout(ms: number, callback?: () => void): this;
-    on(event: "timeout" | "close", listener: () => void): void;
-    on(event: "error", listener: (err: Error) => void): void;
+    on(event: "timeout" | "close", listener: () => void): this;
+    on(event: "error", listener: (err: Error) => void): this;
+    on(event: "socket", listener: (socket: Socket) => void): this;
     /* addListener IS on (Node aliases them) — the suite spells both. */
-    addListener(event: "response", listener: (res: IncomingMessage) => void): void;
-    addListener(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
-    addListener(event: "timeout" | "close", listener: () => void): void;
-    addListener(event: "error", listener: (err: Error) => void): void;
-    once(event: "response", listener: (res: IncomingMessage) => void): void;
-    once(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
-    once(event: "timeout" | "close", listener: () => void): void;
-    once(event: "error", listener: (err: Error) => void): void;
+    addListener(event: "response", listener: (res: IncomingMessage) => void): this;
+    addListener(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
+    addListener(event: "timeout" | "close", listener: () => void): this;
+    addListener(event: "error", listener: (err: Error) => void): this;
+    addListener(event: "socket", listener: (socket: Socket) => void): this;
+    once(event: "response", listener: (res: IncomingMessage) => void): this;
+    once(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
+    once(event: "timeout" | "close", listener: () => void): this;
+    once(event: "error", listener: (err: Error) => void): this;
+    once(event: "socket", listener: (socket: Socket) => void): this;
   }
   export function createServer(
     requestListener?: (req: IncomingMessage, res: ServerResponse) => void,
@@ -3041,8 +3112,11 @@ declare module "node:tls" {
  * for Node's bundled roots. */
 declare module "https" {
   import { Server } from "net";
-  import { Agent, ClientRequest, IncomingMessage, ServerResponse } from "http";
-  export { Agent, Server };
+  import { Agent as HttpAgent, AgentOptions, ClientRequest, IncomingMessage, ServerResponse } from "http";
+  export class Agent extends HttpAgent {
+    constructor(options?: AgentOptions);
+  }
+  export { Server };
   export interface ServerOptions {
     cert: string | Uint8Array;
     key: string | Uint8Array;
@@ -3058,7 +3132,7 @@ declare module "https" {
     timeout?: number;
     headers?: { [name: string]: string };
     rejectUnauthorized?: boolean;
-    ca?: string | Uint8Array;
+    ca?: string | Uint8Array | ReadonlyArray<string | Uint8Array>;
     agent?: Agent | boolean | null;
     /* The options-record stance (see http.RequestOptions). */
     [option: string]: unknown;

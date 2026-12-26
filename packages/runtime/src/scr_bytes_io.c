@@ -217,6 +217,19 @@ ScrBytes *scr_crypto_random_fill_sync(ScrBytes *b, double offset, double size,
   return scr_bytes_retain(b);
 }
 
+/* randomFillSync into a buffer reached through an untyped value: the SAME payload is filled (the dyn box holds a
+ * reference, never a copy) and the same value is answered. +1, or NULL with the exception pending. */
+ScrDyn *scr_crypto_random_fill_dyn(ScrDyn *buf, double offset, double size, bool has_size) {
+  if (buf->kind != SCR_DYN_BYTES && buf->kind != SCR_DYN_ARRBUF) {
+    scr_dyn_arg_type_fail("buf", "an instance of ArrayBuffer or ArrayBufferView", buf);
+    return NULL;
+  }
+  ScrBytes *out = scr_crypto_random_fill_sync(buf->v.bytes, offset, size, has_size);
+  if (out == NULL) return NULL;
+  scr_bytes_release(out);
+  return scr_dyn_retain(buf);
+}
+
 /* ── process.stdout/stderr.write(buf) ──────────────────────────────────── */
 
 bool scr_process_stdout_write_bytes(const ScrBytes *b) {

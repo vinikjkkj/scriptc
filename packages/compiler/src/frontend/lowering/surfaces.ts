@@ -794,15 +794,15 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
     // stream surface unchanged — the only new thing under them is a
     // z_stream that survives between writes (scr_zlib_stream.c), which is
     // what lets a member split across chunk boundaries inflate without
-    // anyone holding it whole. No options object lowers: every one of
-    // Node's knobs (chunkSize/windowBits/level/finishFlush) would have to
-    // reach the codec, and an argument at the call site fences by arity.
-    // The COMPRESSING halves (createGzip/createDeflate) have no lowering
-    // — see ZLIB_STREAM_HINT.
+    // anyone holding it whole.
     createInflate: { fn: "zlib.createInflate", params: [], result: ZLIB_STREAM_T },
     createInflateRaw: { fn: "zlib.createInflateRaw", params: [], result: ZLIB_STREAM_T },
     createGunzip: { fn: "zlib.createGunzip", params: [], result: ZLIB_STREAM_T },
     createUnzip: { fn: "zlib.createUnzip", params: [], result: ZLIB_STREAM_T },
+    // The compressors, and every create* with an options object, go through lower-zlib-stream.ts.
+    createDeflate: { fn: "zlib.createStream", params: [], result: ZLIB_STREAM_T },
+    createDeflateRaw: { fn: "zlib.createStream", params: [], result: ZLIB_STREAM_T },
+    createGzip: { fn: "zlib.createStream", params: [], result: ZLIB_STREAM_T },
   },
   url: {
     // fileURLToPath accepts a URL value OR a string — the call lowering
@@ -1361,7 +1361,7 @@ export const AMBIENT_SURFACE_FNS: readonly AmbientSurfaceRow[] = [
     id: "node-builtin.crypto.randomFillSync",
     kind: "node-builtin",
     name: "crypto.randomFillSync",
-    fns: ["crypto.randomFillSync"],
+    fns: ["crypto.randomFillSync", "crypto.randomFillSyncDyn"],
     note: "the CSPRNG fill of a caller-owned Uint8Array/Buffer, answering it",
   },
   // ── perf_hooks (lowerPerfHooksCall): the monotonic clock.
@@ -1641,16 +1641,10 @@ export function builtinModulesArrayLit(loc: { file: string; start: number; end: 
 export const ZLIB_HINT =
   "deflateSync/inflateSync and the gzip twins (gzipSync, gunzipSync, unzipSync) are the lowered zlib surface";
 
-/** The streaming half's hint: the DEcompressors are Transforms now, the
- * compressors are not. Compressing incrementally would need a persistent
- * deflate state plus the level/strategy/flush knobs that decide the
- * output bytes, and the one-shot forms already cover every compressing
- * caller here — a compressed payload is produced whole by definition,
- * where a decompressed one is exactly what you do not want whole. */
+/** The streaming half's hint. */
 export const ZLIB_STREAM_HINT =
-  "the lowered streaming zlib surface is the DECOMPRESSORS — createUnzip, createGunzip, " +
-  "createInflate, createInflateRaw (each a Transform: pipe it, pipeline it, or for-await it). " +
-  "Compressing has the one-shot forms: gzipSync, deflateSync, deflateRawSync";
+  "the lowered streaming zlib surface is createInflate, createInflateRaw, createGunzip, createUnzip, createDeflate, " +
+  "createDeflateRaw and createGzip (each a Transform with flush, params, reset and close)";
 
 /** The loose-equality quartet's shared hint: == coercion has no lowering
  * anywhere in this compiler, and Node itself points at the strict forms. */
@@ -1821,9 +1815,6 @@ export const BUILTIN_MODULE_FENCE_HINTS: Record<string, Record<string, string | 
   zlib: {
     brotliCompressSync: ZLIB_HINT,
     brotliDecompressSync: ZLIB_HINT,
-    createGzip: ZLIB_STREAM_HINT,
-    createDeflate: ZLIB_STREAM_HINT,
-    createDeflateRaw: ZLIB_STREAM_HINT,
     createBrotliCompress: ZLIB_STREAM_HINT,
     createBrotliDecompress: ZLIB_STREAM_HINT,
   },

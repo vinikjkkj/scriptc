@@ -299,7 +299,7 @@ function inlineRequireEdits(fileName: string, text: string): string | null {
  * module tsc emitted is all of them. The helper declarations are then dead
  * and are removed only when nothing else reads them. Newlines are kept so no
  * line moves. Top-level statements only. */
-const TS_CJS_PREFILTER = /Object\.defineProperty\(\s*exports|__exportStar|=\s*exports\.\w+\s*=|exports\.\w+\s*=\s*exports\.\w+\s*=/;
+const TS_CJS_PREFILTER = /Object\.defineProperty\(\s*exports|__exportStar|__import(?:Star|Default)\(\s*require|=\s*exports\.\w+\s*=|exports\.\w+\s*=\s*exports\.\w+\s*=/;
 
 function isExportsMember(n: ts.Node): n is ts.PropertyAccessExpression {
   return ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "exports" && ts.isIdentifier(n.name);
@@ -315,6 +315,104 @@ function resolveRelativeJs(fromFile: string, spec: string): string | null {
     }
   }
   return null;
+}
+
+/** Whether a member access is read, not written, deleted or updated. */
+function isValueRead(access: ts.PropertyAccessExpression): boolean {
+  const use = access.parent;
+  if (ts.isBinaryExpression(use) && use.left === access) {
+    return use.operatorToken.kind < ts.SyntaxKind.FirstAssignment || use.operatorToken.kind > ts.SyntaxKind.LastAssignment;
+  }
+  return !ts.isDeleteExpression(use) && !ts.isPrefixUnaryExpression(use) && !ts.isPostfixUnaryExpression(use);
+}
+
+/** Whether a namespace reference is only ever read through: `B.name` (not `default`), directly or as a branch of the object of such a read. */
+function onlyMemberRead(ref: ts.Node): boolean {
+  let n: ts.Node = ref;
+  while (ts.isParenthesizedExpression(n.parent) || (ts.isConditionalExpression(n.parent) && n.parent.condition !== n)) n = n.parent;
+  const access = n.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.expression !== n || access.name.text === "default") return false;
+  return isValueRead(access);
+}
+
+/** `B = __importStar(require("m"))`: the helper answers `m` itself for a compiled ES module and otherwise a copy of its own members plus
+ * `default`. A binding only ever read through (onlyMemberRead) cannot tell the copy from `m`, so it becomes the plain require binding.
+ * A Node built-in is never a compiled ES module, so for it `default` is `m` itself: `B.default` reads become `B`, under __importStar and
+ * under __importDefault (whose `{ default: m }` has nothing else to read). A binding used any other way keeps the helper call. */
+function importHelperEdits(sf: ts.SourceFile): { edits: Edit[]; handled: ts.Node[] } {
+  const edits: Edit[] = [];
+  const handled: ts.Node[] = [];
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const d of stmt.declarationList.declarations) {
+      const init = d.initializer;
+      if (!ts.isIdentifier(d.name) || init === undefined || !ts.isCallExpression(init) || !ts.isIdentifier(init.expression) || init.arguments.length !== 1) continue;
+      const helper = init.expression.text;
+      if (helper !== "__importStar" && helper !== "__importDefault") continue;
+      const req = init.arguments[0]!;
+      if (!ts.isCallExpression(req) || !ts.isIdentifier(req.expression) || req.expression.text !== "require" || req.arguments.length !== 1 || !ts.isStringLiteral(req.arguments[0]!)) continue;
+      const builtin = isBuiltinSpec(req.arguments[0]!.text);
+      if (helper === "__importDefault" && !builtin) continue;
+      const name = d.name.text;
+      const defaults: ts.PropertyAccessExpression[] = [];
+      let exact = true;
+      const visit = (n: ts.Node): void => {
+        if (!exact) return;
+        if (ts.isIdentifier(n) && n.text === name && n !== d.name) {
+          const p = n.parent;
+          const member = (ts.isPropertyAccessExpression(p) && p.name === n) || (ts.isPropertyAssignment(p) && p.name === n);
+          if (!member) {
+            if (builtin && ts.isPropertyAccessExpression(p) && p.expression === n && p.name.text === "default" && isValueRead(p)) defaults.push(p);
+            else if (helper !== "__importStar" || !onlyMemberRead(n)) exact = false;
+          }
+        }
+        n.forEachChild(visit);
+      };
+      visit(sf);
+      if (!exact) continue;
+      edits.push({ start: init.getStart(sf), end: init.getEnd(), text: req.getText(sf) });
+      for (const access of defaults) {
+        // tsc calls an imported function as `(0, B.default)(...)`; the comma and its parentheses go with the member read.
+        const p = access.parent;
+        const comma = ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.CommaToken && p.right === access &&
+          ts.isNumericLiteral(p.left) && ts.isParenthesizedExpression(p.parent);
+        const whole: ts.Node = comma ? p.parent : access;
+        edits.push({ start: whole.getStart(sf), end: whole.getEnd(), text: name });
+      }
+      handled.push(init);
+    }
+  }
+  return { edits, handled };
+}
+
+/** tsc's emitted helpers whose every use was rewritten: `var __X = (this && this.__X) || ...;`. A helper another live helper calls stays. */
+function deadHelperEdits(sf: ts.SourceFile, handled: ReadonlySet<ts.Node>, nlOf: (n: ts.Node) => string): Edit[] {
+  const helpers = new Map<string, ts.Statement>();
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt) || stmt.declarationList.declarations.length !== 1) continue;
+    const d = stmt.declarationList.declarations[0]!;
+    if (!ts.isIdentifier(d.name) || !["__createBinding", "__exportStar", "__importStar", "__importDefault", "__setModuleDefault"].includes(d.name.text)) continue;
+    if (d.initializer !== undefined && d.initializer.getText(sf).startsWith(`(this && this.${d.name.text})`)) helpers.set(d.name.text, stmt);
+  }
+  const live = new Set<string>();
+  const scan = (root: ts.Node): void => {
+    const visit = (n: ts.Node): void => {
+      if (handled.has(n)) return;
+      const own = ts.isIdentifier(n) ? helpers.get(n.text) : undefined;
+      if (own !== undefined && !live.has((n as ts.Identifier).text) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) {
+        const name = (n as ts.Identifier).text;
+        if (root !== own) {
+          live.add(name);
+          scan(own);
+        }
+      }
+      n.forEachChild(visit);
+    };
+    visit(root);
+  };
+  const definitions = new Set<ts.Statement>(helpers.values());
+  for (const stmt of sf.statements) if (!definitions.has(stmt)) scan(stmt);
+  return [...helpers].filter(([name]) => !live.has(name)).map(([, stmt]) => ({ start: stmt.getStart(sf), end: stmt.getEnd(), text: nlOf(stmt) }));
 }
 
 function tsCjsEdits(fileName: string, text: string): string | null {
@@ -447,37 +545,10 @@ function tsCjsEdits(fileName: string, text: string): string | null {
     }
     noteOwn(stmt);
   }
+  const imports = importHelperEdits(sf);
+  edits.push(...imports.edits);
   if (edits.length === 0) return null;
-  // Dead helpers: `var __createBinding|__exportStar = (this && this.__X) || ...;`
-  if (starUses.length > 0) {
-    const handled = new Set<ts.Node>(starUses);
-    const stray = (name: string): boolean => {
-      let found = false;
-      const visit = (n: ts.Node): void => {
-        if (found) return;
-        if (ts.isIdentifier(n) && n.text === name) {
-          for (let p: ts.Node | undefined = n; p !== undefined; p = p.parent) {
-            if (handled.has(p)) return;
-            if (ts.isVariableStatement(p) && p.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && (d.name.text === "__createBinding" || d.name.text === "__exportStar") && ts.isSourceFile(p.parent))) return;
-          }
-          found = true;
-          return;
-        }
-        n.forEachChild(visit);
-      };
-      visit(sf);
-      return found;
-    };
-    if (!stray("__exportStar") && !stray("__createBinding")) {
-      for (const stmt of sf.statements) {
-        if (!ts.isVariableStatement(stmt) || stmt.declarationList.declarations.length !== 1) continue;
-        const d = stmt.declarationList.declarations[0]!;
-        if (!ts.isIdentifier(d.name) || (d.name.text !== "__createBinding" && d.name.text !== "__exportStar")) continue;
-        if (d.initializer === undefined || !d.initializer.getText(sf).startsWith(`(this && this.${d.name.text})`)) continue;
-        edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), text: nlOf(stmt) });
-      }
-    }
-  }
+  if (starUses.length > 0 || imports.handled.length > 0) edits.push(...deadHelperEdits(sf, new Set<ts.Node>([...starUses, ...imports.handled]), nlOf));
   edits.sort((a, b) => a.start - b.start || a.end - b.end);
   let out = "";
   let at = 0;
@@ -1440,10 +1511,13 @@ function chainedPropertyAssignEdits(fileName: string, text: string): string | nu
           // `exports = module.exports = X` is the whole-export replacement spelling the export recognizers read as ONE statement (program.ts
           // exportsRebindInnerOf); splitting it would hide it from them. The prefilter above is an optimization, so the answer must not depend on it.
           if (path === "module.exports" && ts.isIdentifier(outer.left) && outer.left.text === "exports") continue;
+          // `a.b = c.d = null`: the literal is the value of the inner assignment, so it is written twice. Reading `c.d` back would
+          // give it c.d's slot type, which a.b's slot (`function | undefined`) may not accept (ws's close threw on it).
+          const lit = inner.right.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(inner.right) && inner.right.text === "undefined");
           edits.push({
             start: st.getStart(sf),
             end: st.getEnd(),
-            text: `${path} = ${inner.right.getText(sf)}; ${outer.left.getText(sf)} = ${path};`,
+            text: `${path} = ${inner.right.getText(sf)}; ${outer.left.getText(sf)} = ${lit ? inner.right.getText(sf) : path};`,
           });
         }
       }
@@ -2546,8 +2620,72 @@ function closureAssignedLetEdits(fileName: string, text: string): string | null 
   return out + text.slice(at);
 }
 
+/* A JSDOC OBJECT PARAMETER DESCRIBED PROPERTY BY PROPERTY IS AN OPEN OBJECT.
+ *
+ *     @param {Object} [options]
+ *     @param {Number} [options.timeout]
+ *
+ * The checker turns the dotted tags into a closed record type, and a value of
+ * that slot keeps exactly those fields. JavaScript never checks a comment: the
+ * caller passes any object, the body spreads it, adds keys and re-assigns a
+ * listed one to another type. The dotted tags are blanked (same length, same
+ * lines), so the parent's own `{Object}` stands, which is `any` in a JS file.
+ *
+ * A `{Function}` PARAMETER CLAIM IS NOT A SIGNATURE. A function that crosses a
+ * `Function`-typed slot is wrapped, and the wrapper is not the value the
+ * caller passed: `listener === handler` answers false. It becomes `*` too. */
+const DOTTED_PARAM_PREFILTER = /@param\s*\{(?:[^\n]*\bFunction\b[^\n]*\}|[^\n]*\}\s*\[?[A-Za-z_$][\w$]*(?:\[\])?\.)/;
+
+function jsdocDottedParamEdits(fileName: string, text: string): string | null {
+  if (!DOTTED_PARAM_PREFILTER.test(text)) return null;
+  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const ranges: [number, number, string?][] = [];
+  const stack: ts.Node[] = [sf];
+  while (stack.length > 0) {
+    const n = stack.pop()!;
+    for (const doc of (n as { jsDoc?: readonly ts.JSDoc[] }).jsDoc ?? []) {
+      for (const tag of doc.tags ?? []) {
+        if (!ts.isJSDocParameterTag(tag)) continue;
+        // The parser nests the dotted tags under the parent, as a type literal inside the parent's type expression.
+        const type = tag.typeExpression === undefined ? undefined : (tag.typeExpression as { type?: ts.Node }).type;
+        if (type !== undefined && ts.isJSDocTypeLiteral(type)) {
+          for (const prop of type.jsDocPropertyTags ?? []) ranges.push([prop.pos, prop.end]);
+          // And the parent's `Object` becomes `*` (any): under strict checking `{Object}` is the global Object type, whose spread contributes nothing.
+          const open = text.indexOf("{", tag.tagName.end);
+          const word = open >= 0 && open < tag.name.pos ? /^\s*(?:Object|object)(?![\w$.<])/.exec(text.slice(open + 1, open + 40)) : null;
+          if (word !== null) ranges.push([open + 1, open + 1 + word[0].length, "*"]);
+        } else if (ts.isQualifiedName(tag.name)) ranges.push([tag.pos, tag.end]);
+        else if (type !== undefined) {
+          const written = text.slice(type.pos, type.end);
+          if (/\bFunction\b/.test(written)) ranges.push([type.pos, type.end, written.trimEnd().endsWith("=") ? "*=" : "*"]);
+        }
+      }
+    }
+    ts.forEachChild(n, (c) => {
+      stack.push(c);
+    });
+  }
+  if (ranges.length === 0) return null;
+  ranges.sort((a, b) => a[0] - b[0]);
+  let out = "";
+  let at = 0;
+  for (const [start, end, head = ""] of ranges) {
+    if (end <= at) continue;
+    const from = Math.max(start, at);
+    const close = text.indexOf("*/", from); // the last tag may reach the comment's own end
+    const to = close >= 0 && close < end ? close : end;
+    out += text.slice(at, from) + head + text.slice(from + head.length, to).replace(/[^\r\n]/g, " ");
+    at = to;
+  }
+  return out + text.slice(at);
+}
+
 export function jsDesugar(fileName: string, text: string): string | null {
   if (!/\.(?:c?js)$/.test(fileName) || fileName.endsWith(".d.ts")) return null;
+  {
+    const dotted = jsdocDottedParamEdits(fileName, text);
+    if (dotted !== null) return jsDesugar(fileName, dotted) ?? dotted;
+  }
   {
     const unwrapped = umdUnwrap(fileName, text);
     if (unwrapped !== null) return jsDesugar(fileName, unwrapped) ?? unwrapped;

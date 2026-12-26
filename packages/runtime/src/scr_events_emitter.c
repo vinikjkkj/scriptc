@@ -95,6 +95,10 @@ typedef struct ScrEeEntry {
   bool once;
   bool fired; /* a once entry that already ran (snapshot skip rule) */
   uint32_t refs;
+  /* A listener that reads `this` (JavaScript, a non-arrow function): the descriptor the emitter is boxed with around
+   * each call, so `this` is the emitter as in Node. NULL otherwise: the box is minted per call, never stored, so no
+   * cycle. */
+  const ScrDynClass *this_cls;
 } ScrEeEntry;
 
 typedef struct ScrEeBucket {
@@ -427,6 +431,12 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
                                const ScrDyn *proto /*borrowed; stored only; NULL for none*/,
                                ScrClosure *twin /*moves; may be NULL*/, const ScrDyn *ident /*borrowed; may be NULL*/,
                                ScrEeInvoke inv, bool once, bool prepend);
+
+/* Set by the statement the compiler emits right before a registration whose listener reads `this`. */
+static const ScrDynClass *scr_ee_next_this_cls = NULL;
+void scr_emitter_bind_next_this(const ScrDyn *emitter) {
+  scr_ee_next_this_cls = emitter != NULL && emitter->kind == SCR_DYN_OBJINST ? emitter->v.inst.cls : NULL;
+}
 static ScrEmitter *scr_ee_add2(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*moves*/,
                                ScrClosure *orig /*moves; may be NULL*/,
                                const ScrDyn *box /*borrowed; NULL for direct*/,
@@ -446,6 +456,8 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
                                const ScrDyn *proto /*borrowed; stored only; NULL for none*/,
                                ScrClosure *twin /*moves; may be NULL*/, const ScrDyn *ident /*borrowed; may be NULL*/,
                                ScrEeInvoke inv, bool once, bool prepend) {
+  const ScrDynClass *this_cls = scr_ee_next_this_cls;
+  scr_ee_next_this_cls = NULL;
   scr_ee_reg_ensure(em);
   scr_ee_emit_meta(em, "newListener", name, box);
   ScrEeBucket *b = scr_ee_bucket_ensure(em->reg, name);
@@ -454,6 +466,7 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
   e->cb = cb;
   e->orig = orig;
   e->twin = twin;
+  e->this_cls = this_cls;
   if (ident != NULL) {
     scr_ee_copy_fnbox(&e->idproto, ident);
     e->has_idproto = true;
@@ -817,7 +830,15 @@ static bool scr_ee_emit_core(ScrEmitter *em, ScrStr *name, va_list *ap_template,
     va_list ap;
     va_copy(ap, *ap_template);
     scr_ee_cur_argc = argc;
-    e->inv(e->cb, ap);
+    if (e->this_cls != NULL) {
+      ScrDyn *self = scr_dyn_new_objinst(em, e->this_cls);
+      scr_dyn_this_push_dyn(self);
+      e->inv(e->cb, ap);
+      scr_dyn_this_pop();
+      scr_dyn_release(self);
+    } else {
+      e->inv(e->cb, ap);
+    }
     va_end(ap);
     scr_ee_entry_unref(e);
   }
@@ -937,9 +958,11 @@ bool scr_emitter_emit_dyn_list(ScrEmitter *em, ScrDyn *self, ScrDyn *const *item
         }
       }
       if (!e->has_fnproto) scr_trap("scriptc: emit with a dynamic argument list reached a typed listener\n");
-      if (self != NULL) scr_dyn_this_push_dyn(self);
+      ScrDyn *bound = self == NULL && e->this_cls != NULL ? scr_dyn_new_objinst(em, e->this_cls) : NULL;
+      if (self != NULL || bound != NULL) scr_dyn_this_push_dyn(self != NULL ? self : bound);
       ScrDyn *r = scr_dyn_call(&e->fnproto, (ScrDyn **)argv, argc, "listener");
-      if (self != NULL) scr_dyn_this_pop();
+      if (self != NULL || bound != NULL) scr_dyn_this_pop();
+      if (bound != NULL) scr_dyn_release(bound);
       scr_dyn_release(r);
       scr_ee_entry_unref(e);
     }
@@ -1076,6 +1099,27 @@ ScrArr *scr_emitter_listeners(ScrEmitter *em, ScrStr *name) {
     }
   }
   return out;
+}
+
+/* listeners(name) as a checked-dynamic array of the functions themselves. */
+ScrDyn *scr_emitter_listener_boxes(ScrEmitter *em, ScrStr *name) {
+  ScrDyn *out = scr_dyn_new_arr();
+  ScrEeBucket *b = em->reg ? scr_ee_bucket_find(em->reg, name->data, name->len) : NULL;
+  for (size_t i = 0; b != NULL && i < b->n; i++) {
+    const ScrDyn *p = &b->ls[i]->fnproto;
+    if (!b->ls[i]->has_fnproto) continue;
+    scr_dyn_arr_push(out, scr_dyn_new_func_src(scr_closure_retain(scr_dyn_fn_clo(p)), scr_dyn_fn_thunk(p),
+                                               scr_dyn_fn_arity_word(p), scr_dyn_fn_sig(p), scr_dyn_fn_name(p),
+                                               scr_dyn_fn_src(p)));
+  }
+  return out;
+}
+
+double scr_emitter_events_count(ScrEmitter *em) { return em->reg ? em->reg->ecount : 0; }
+
+ScrDyn *scr_emitter_max_value(ScrEmitter *em) {
+  if (em->reg && em->reg->max_set) return scr_dyn_new_num(em->reg->max);
+  return scr_dyn_retain(scr_dyn_undefined());
 }
 
 /* ── max listeners ────────────────────────────────────────────────────── */

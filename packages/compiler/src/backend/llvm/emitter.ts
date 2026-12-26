@@ -604,6 +604,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "fs.chmodCb": "scr_fs_chmod_cb",
   "net.connectAttempt": "scr_net_connect_attempt",
   "net.connectDyn": "scr_net_connect_dyn",
+  "net.listenNode": "scr_net_listen_node",
   "fs.lchmodSyncChk": "scr_fs_lchmod_sync_chk",
   "fsp.lchmodChk": "scr_fsp_lchmod_chk",
   "fsp.readdirDyn": "scr_fsp_readdir_dyn",
@@ -674,6 +675,10 @@ const LIB_FN_SYMS: Record<string, string> = {
   "zlib.createInflateRaw": "scr_zlib_create_inflate_raw",
   "zlib.createGunzip": "scr_zlib_create_gunzip",
   "zlib.createUnzip": "scr_zlib_create_unzip",
+  "zlib.createStream": "scr_zlib_create_stream",
+  "zlib.reset": "scr_zlib_reset",
+  "zlib.close": "scr_zlib_close",
+  "zlib.bytesWritten": "scr_zlib_bytes_written",
   "zlib.deflateRawAsync": "scr_zlib_deflate_raw_async",
   "zlib.inflateRawAsync": "scr_zlib_inflate_raw_async",
   // The CA-store unit. get/set throw (an unknown type name, a
@@ -792,6 +797,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "wrtc.dcSendBytes": "scr_rtc_dc_send_bytes",
   "crypto.randomBytes": "scr_crypto_random_bytes",
   "crypto.randomFillSync": "scr_crypto_random_fill_sync",
+  "crypto.randomFillSyncDyn": "scr_crypto_random_fill_dyn",
   "crypto.getRandomValues": "scr_crypto_get_random_values",
   "crypto.randomInt": "scr_crypto_random_int",
   "crypto.randomIntAsync": "scr_crypto_random_int_async",
@@ -858,6 +864,8 @@ const LIB_FN_SYMS: Record<string, string> = {
   "dyn.objectPrototype": "scr_dyn_object_prototype",
   "dyn.primPrototype": "scr_dyn_prim_prototype",
   "dyn.primInstanceOf": "scr_dyn_prim_instanceof",
+  "http.isNativeAgent": "scr_http_is_native_agent",
+  "https.caText": "scr_https_ca_text",
   "dyn.primInit": "scr_dyn_prim_init_ret",
   "dyn.unwrapPrimStr": "scr_dyn_unwrap_prim_str",
   "dyn.setPrototypeOf": "scr_dyn_set_prototype_of",
@@ -1277,6 +1285,8 @@ const LIB_FN_SYMS: Record<string, string> = {
   "emitter.off": "scr_emitter_off",
   "emitter.offDyn": "scr_emitter_off_dyn",
   "emitter.checkListener": "scr_emitter_check_listener",
+  "emitter.bindNextThis": "scr_emitter_bind_next_this",
+  "http.statusCodes": "scr_http_status_codes",
   "emitter.removeAll": "scr_emitter_remove_all",
   "emitter.emitError": "scr_emitter_emit_error",
   "emitter.emitDyn": "scr_emitter_emit_dyn_array",
@@ -1427,7 +1437,10 @@ const LIB_FN_SYMS: Record<string, string> = {
   // two pointers positionally, which is exactly why the C entry takes the
   // signal FIRST — the IR row's order is the evaluation order it needs.
   "http.clientSignal": "scr_http_client_signal",
+  "http.agentLike": "scr_http_agent_like_value",
+  "http.clientAssignSocket": "scr_http_client_assign_socket",
   "http.clientDestroyed": "scr_http_client_destroyed",
+  "http.clientReusedSocket": "scr_http_client_reused_socket",
   "http2.streamUndefCall": "scr_http2_stream_undef_call",
   "http.agentNew": "scr_http_agent_new",
   // The island surface (--dynamic): eval/import bridge catchably (the
@@ -1808,10 +1821,11 @@ const USES_TIMERS_LIB_FNS = new Set<string>([
   "stream.setRead", "stream.setWrite", "stream.setFinal", "stream.setDestroy",
   "stream.setTransform", "stream.setFlush",
   "process.activeResources", "zlib.cbDyn",
+  "zlib.createStream", "zlib.flush", "zlib.flushCb", "zlib.params", "zlib.close",
   "stream.finished", "stream.finishedDyn", "stream.pipeline", "stream.pipelineDyn",
   "sp.finished", "sp.pipeline",
   "sc.text", "sc.json", "sc.buffer",
-  "net.listen", "net.listenCb", "net.listenOpts", "net.listenOptsCb",
+  "net.listen", "net.listenCb", "net.listenOpts", "net.listenOptsCb", "net.listenNode",
   "net.connect", "net.connectCb", "net.connectLookup", "net.connectAttempt", "net.connectDyn",
   "net.connectTimed", "net.connectTimedCb",
   // node:tls / node:https servers and the TLS client socket, and the
@@ -1836,6 +1850,7 @@ const USES_TIMERS_LIB_FNS = new Set<string>([
   "fs.openCb", "fs.closeCb", "fs.writeCb", "fs.chmodCb",
   "http.createServer", "http.createServerEmpty",
   "http.request", "http.requestCb", "http.requestUrl", "http.requestUrlCb",
+  "http.requestOpts", "http.requestOptsCb", "https.requestOpts", "https.requestOptsCb",
   "https.request", "https.requestCb", "https.requestUrl", "https.requestUrlCb",
   "http.requestUrlOpts", "http.requestUrlOptsCb",
   "https.requestUrlOpts", "https.requestUrlOptsCb",
@@ -11304,7 +11319,18 @@ class LlEmitter {
           return this.own({ name: r, type: e.type });
         }
         const { ptr, type } = this.classFieldPtr(obj.name, e.className, e.field);
-        const v = this.loadField(ptr, type);
+        let v = this.loadField(ptr, type);
+        // A runtime error's property bag is NULL until something is stored (emit-exprs.ts's twin).
+        if (e.field === CLASS_PROPS_FIELD && RUNTIME_ERROR_CLASSES.has(e.className)) {
+          const none = B.tmp();
+          const isNull = B.tmp();
+          const bag = B.tmp();
+          this.declare(`declare ptr @scr_dyn_undefined()`);
+          B.line(`${none} = call ptr @scr_dyn_undefined()`);
+          B.line(`${isNull} = icmp eq ptr ${v}, null`);
+          B.line(`${bag} = select i1 ${isNull}, ptr ${none}, ptr ${v}`);
+          v = bag;
+        }
         // A NUMBER-SLOT field (ir/num-slot.ts): the value is the raw half when the dyn slot holds the marker.
         const slotHalf = e.type.kind === "dyn" ? numSlotHalf(this.mod.classes, e.className, e.field) : undefined;
         if (slotHalf !== undefined) {
@@ -17358,6 +17384,8 @@ class LlEmitter {
         );
       case "byteOffset":
         return call("scr_bytes_byte_offset", "double (ptr)", `ptr ${r.name}`, false, false);
+      case "arrayBuffer":
+        return call("scr_bytes_array_buffer", "ptr (ptr)", `ptr ${r.name}`, true, false);
       case "dataViewNew":
         // new DataView(x.buffer, byteOffset?, byteLength?) — the has_len
         // flag keeps an omitted length distinct from every numeric value.
@@ -19287,6 +19315,11 @@ class LlEmitter {
       if (!def) throw new Error(`llvm emitter bug: ${e.fn} union unknown`);
       const args = e.args.map((a) => this.emitExpr(a));
       const pushing = e.fn === "readable.pushU";
+      let ucb = "null";
+      if (!pushing && args.length > 2) {
+        this.moveTemp(args[2]!); // exactly one arm runs and takes it
+        ucb = args[2]!.name;
+      }
       const entries: Record<string, string> = pushing
         ? { bytes: "scr_stream_push", string: "scr_stream_push_str", nullT: "scr_stream_push_null" }
         : { bytes: "scr_stream_write", string: "scr_stream_write_str", nullT: "scr_stream_write_null" };
@@ -19320,7 +19353,7 @@ class LlEmitter {
           B.line(`${r} = call zeroext i1 @${entry}(ptr ${args[0]!.name}, ptr ${pv})`);
         } else {
           this.declare(`declare zeroext i1 @${entry}(ptr, ptr, ptr)`);
-          B.line(`${r} = call zeroext i1 @${entry}(ptr ${args[0]!.name}, ptr ${pv}, ptr null)`);
+          B.line(`${r} = call zeroext i1 @${entry}(ptr ${args[0]!.name}, ptr ${pv}, ptr ${ucb})`);
         }
         B.line(`store i1 ${r}, ptr ${slot}`);
       };
@@ -19413,6 +19446,25 @@ class LlEmitter {
       const out = this.own({ name: t, type: e.type });
       this.emitPendingCheck();
       return out;
+    }
+    if (e.fn === "zlib.flush" || e.fn === "zlib.flushCb" || e.fn === "zlib.params") {
+      // The stream is borrowed; the user's callback MOVES.
+      const args = e.args.map((a) => this.emitExpr(a));
+      if (e.fn === "zlib.params") {
+        this.moveTemp(args[3]!);
+        this.declare(`declare void @scr_zlib_params(ptr, double, double, ptr)`);
+        B.line(`call void @scr_zlib_params(ptr ${args[0]!.name}, double ${args[1]!.name}, double ${args[2]!.name}, ptr ${args[3]!.name})`);
+      } else {
+        let cb = "null";
+        if (e.fn === "zlib.flushCb") {
+          this.moveTemp(args[2]!);
+          cb = args[2]!.name;
+        }
+        this.declare(`declare void @scr_zlib_flush(ptr, double, ptr)`);
+        B.line(`call void @scr_zlib_flush(ptr ${args[0]!.name}, double ${args[1]!.name}, ptr ${cb})`);
+      }
+      this.emitPendingCheck();
+      return { name: "", type: e.type };
     }
     if (e.fn === "writable.write" || e.fn === "writable.writeStr" || e.fn === "writable.writeDyn") {
       // write borrows its chunk; the optional completion callback MOVES.
@@ -19779,7 +19831,7 @@ class LlEmitter {
       B.line(`call void @${entry}(ptr ${args[0]!.name}, ptr ${args[1]!.name}, i1 ${args[2]!.name})`);
       return { name: "", type: e.type };
     }
-    if (e.fn === "net.serverOnConnection" || e.fn === "net.serverOnSecureConnection") {
+    if (e.fn === "net.serverOnConnection" || e.fn === "net.serverOnSecureConnection" || e.fn === "http.clientOnSocket") {
       // The plain and the TLS 'connection'-shaped listeners share one C
       // case (emit-exprs.ts): same adapter choice, two entry points.
       const cbT = e.args[1]!.type;
@@ -19787,7 +19839,7 @@ class LlEmitter {
       const args = e.args.map((a) => this.emitExpr(a));
       this.moveTemp(args[1]!);
       const adapter = cbT.params.length === 0 ? "scr_net_conn_thunk0" : "scr_net_conn_thunk_sock";
-      const entry = e.fn === "net.serverOnConnection" ? "scr_net_server_on_connection" : "scr_net_server_on_secure_connection";
+      const entry = e.fn === "http.clientOnSocket" ? "scr_http_client_on_socket" : e.fn === "net.serverOnConnection" ? "scr_net_server_on_connection" : "scr_net_server_on_secure_connection";
       this.declare(`declare void @${adapter}(ptr, ptr)`);
       this.declare(`declare void @${entry}(ptr, ptr, ptr, i1 zeroext)`);
       B.line(`call void @${entry}(ptr ${args[0]!.name}, ptr ${args[1]!.name}, ptr @${adapter}, i1 ${args[2]!.name})`);
@@ -20418,6 +20470,31 @@ class LlEmitter {
       this.declare(`declare void @${entry}(ptr, ptr, ptr, i1 zeroext)`);
       B.line(`call void @${entry}(ptr ${args[0]!.name}, ptr ${args[1]!.name}, ptr @${adapter}, i1 ${args[2]!.name})`);
       return { name: "", type: e.type };
+    }
+    if (e.fn === "http.requestOpts" || e.fn === "http.requestOptsCb" || e.fn === "https.requestOpts" || e.fn === "https.requestOptsCb") {
+      const args = e.args.map((a) => this.emitExpr(a));
+      let cb = "null";
+      let adapter = "null";
+      if (e.fn.endsWith("Cb")) {
+        const cbT = e.args[3]!.type;
+        if (cbT.kind !== "func") throw new Error(`llvm emitter bug: ${e.fn} callback not a func`);
+        this.moveTemp(args[3]!);
+        cb = args[3]!.name;
+        const sym = cbT.params.length === 0 ? "scr_http_resp_thunk0" : "scr_http_resp_thunk_res";
+        this.declare(`declare void @${sym}(ptr, ptr)`);
+        adapter = `@${sym}`;
+      }
+      let tlsDial = "null";
+      if (e.fn.startsWith("https.")) {
+        this.declare(`declare ptr @scr_tls_connect_dyn(double, ptr, ptr, ptr)`);
+        tlsDial = "@scr_tls_connect_dyn";
+      }
+      this.declare(`declare ptr @scr_http_request_opts(ptr, i1 zeroext, i1 zeroext, ptr, ptr, ptr)`);
+      const t = B.tmp();
+      B.line(`${t} = call ptr @scr_http_request_opts(ptr ${args[0]!.name}, i1 ${args[1]!.name}, i1 ${args[2]!.name}, ptr ${cb}, ptr ${adapter}, ptr ${tlsDial})`);
+      const out = this.own({ name: t, type: e.type });
+      this.emitPendingCheck();
+      return out;
     }
     if (e.fn === "http.request" || e.fn === "http.requestCb" || e.fn === "http.requestUrl" || e.fn === "http.requestUrlCb" ||
         e.fn === "http.requestAgent" || e.fn === "http.requestAgentCb" ||

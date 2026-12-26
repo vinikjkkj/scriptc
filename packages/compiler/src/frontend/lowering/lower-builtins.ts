@@ -37,6 +37,7 @@ import { awaitDynOf, conditionalSpreadOf, lowerDynObjectLiteral, narrowBridgeDyn
 import { bufEncoding, decoderCtorSpec } from "./lower-containers.js";
 import { HTTP2_CONSTANTS } from "./http2-constants.js";
 import { ZLIB_CONSTANTS } from "./zlib-constants.js";
+import { lowerZlibCreate } from "./lower-zlib-stream.js";
 import { unitOnlyUnion } from "../types.js";
 
 /** SCRIPTC_HKDF_WHY probe: how many hkdfSync calls the sha256 lowering took.
@@ -2060,21 +2061,12 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     }
     // zlib's CODECS take Buffers; a string argument (the lib admits it)
     // gets the wrap-it-first hint instead of a generic type mismatch.
-    // The streaming constructors are not codecs — they take no data at
-    // all, only Node's options object, which has no lowering — so the
-    // Buffer hint would be nonsense there ("createUnzip(Buffer.from(s))"
-    // is not a thing). They get the options story instead.
+    // The streaming constructors are not codecs: they take only Node's options object.
+    if (bi.module === "zlib") {
+      const stream = lowerZlibCreate(L, bi.member, expr);
+      if (stream) return stream;
+    }
     if (bi.module === "zlib" && expr.arguments.length >= 1) {
-      if (bi.member.startsWith("create")) {
-        L.noLowering(
-          `${bi.member} with an options object`,
-          expr.arguments[0]!,
-          "the streaming decompressors lower with Node's DEFAULTS only — chunkSize, " +
-            "windowBits, level and finishFlush each change what the codec does and none " +
-            "reaches it yet, so an options object would be silently ignored: call " +
-            `${bi.member}() with no arguments`,
-        );
-      }
       const dataIr = L.mapTypeOf(L.typeOf(expr.arguments[0]!));
       if (!(dataIr?.kind === "bytes" && dataIr.elem === "u8")) {
         L.noLowering(
@@ -2273,6 +2265,10 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     // An `any[]` / `T[]` / tuple binding maps to the dyn-element array, which the runtime
     // converts element by element like any array.
     if (isArrayOrTupleType(L, t)) return;
+    // `Reflect.apply(f, this, params.slice(1))` over an untyped `params`: what `slice` hands back is an array (or a typed array, or a string,
+    // which throws Node's own TypeError), all of which the runtime converts exactly.
+    if (fn === "dyn.reflectApply" && (t.flags & ts.TypeFlags.Any) !== 0 && ts.isCallExpression(x) &&
+      ts.isPropertyAccessExpression(x.expression) && x.expression.name.text === "slice") return;
     const which = fn === "dyn.reflectApply" ? "Reflect.apply" : "Reflect.construct";
     L.noLowering(
       `${which} with an argument list of type '${L.checker.typeToString(t)}'`,
@@ -5908,6 +5904,20 @@ let digestInputValueDispatches = 0;
       }
       const bufNode = expr.arguments[0]!;
       const bufT = L.mapTypeOf(L.typeOf(bufNode));
+      // An untyped target (`let pool;` filled with a Buffer later): the runtime fills the value's own storage.
+      // The value decides, not the checker: a module-level `let pool;` reads `undefined` outside its assigning function.
+      if (bufT?.kind !== "bytes" && L.lowerExpr(bufNode).type.kind === "dyn") {
+        const at = (k: number): IrExpr =>
+          n > k ? L.lowerExprExpecting(expr.arguments[k]!, F64) : { kind: "numLit", value: 0, type: F64, loc };
+        const target = L.lowerExprExpecting(bufNode, DYN);
+        return {
+          kind: "libCall",
+          fn: "crypto.randomFillSyncDyn",
+          args: [target, at(1), at(2), { kind: "boolLit", value: n === 3, type: BOOL, loc }],
+          type: DYN,
+          loc,
+        };
+      }
       if (bufT?.kind !== "bytes" || bufT.elem !== "u8") {
         L.noLowering(
           `randomFillSync into a '${bufT ? L.fmt(bufT) : L.checker.typeToString(L.typeOf(bufNode))}' target`,

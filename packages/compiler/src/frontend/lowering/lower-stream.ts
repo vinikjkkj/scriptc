@@ -36,6 +36,7 @@ import { appendImplicitUndefinedReturn } from "./lower-calls.js";
 import { bufEncoding, knownBufEncoding } from "./lower-containers.js";
 import { lowerDynObjectLiteral, probeLower } from "./lower-exprs.js";
 import { genResultRecord } from "../types.js";
+import { lowerZlibStreamProperty } from "./lower-zlib-stream.js";
 import { BOOL, DYN, F64, IrExpr, IrFunction, IrLibFn, IrStmt, IrType, RUNTIME_STREAM_CLASSES, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, bytesOf, canBoxFuncIntoDyn, funcOf, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
 
 const BYTES = bytesOf("u8");
@@ -1923,12 +1924,28 @@ export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
       // Node's ERR_STREAM_NULL_VALUES TypeError in the runtime. The
       // lowered value may have collapsed to one arm (checker narrowing) —
       // re-dispatch on its IR type.
-      if (args.length > 1) L.noLowering("write with a union chunk and more arguments", call);
-      const receiver = L.lowerExpr(access.expression);
+            const receiver = L.lowerExpr(access.expression);
       const chunk = L.lowerExpr(args[0]!);
       const fn = chunk.type.kind === "union" ? "writable.writeU"
         : chunk.type.kind === "string" ? "writable.writeStr" : "writable.write";
       if (chunk.type.kind === "nullT") L.noLowering("write(null)", call, "end() finishes a writable");
+      // (chunk, cb) / (chunk, encoding, cb): the callback rides the arm the tag picks.
+      let ucb: ts.Expression | undefined;
+      if (args.length === 2) {
+        if (L.mapTypeOf(L.typeOf(args[1]!))?.kind === "string") checkUtf8Encoding(L, "write", args[1]);
+        else ucb = args[1];
+      } else if (args.length === 3) {
+        checkUtf8Encoding(L, "write", args[1]);
+        ucb = args[2];
+      }
+      if (ucb !== undefined) {
+        const cb = L.lowerExprExpecting(ucb, funcOf([], VOID));
+        const nullArm = chunk.type.kind === "union" && (L.unions.get(chunk.type.unionId)?.arms.some((a) => a.kind === "nullT") ?? true);
+        if (cb.type.kind !== "func" || cb.type.params.length > 0 || nullArm) {
+          L.noLowering("write with a union chunk and this completion callback", ucb, "() => void callbacks over string | Buffer chunks are supported");
+        }
+        return { kind: "libCall", fn, args: [receiver, chunk, cb], type: BOOL, loc };
+      }
       return { kind: "libCall", fn, args: [receiver, chunk], type: BOOL, loc };
     }
     // Disambiguate (chunk, cb?) vs (chunk, encoding, cb?) by the second
@@ -2069,8 +2086,14 @@ export function lowerStreamStateProperty(L: Lowerer, expr: ts.PropertyAccessExpr
   const stateName = inner.name.text;
   if (stateName !== "_readableState" && stateName !== "_writableState") return null;
   let recvT: IrType | null;
+  let nullable = false;
   try {
     recvT = L.mapTypeOf(L.typeOf(inner.expression));
+    // `this._inflate._readableState` over a `Inflate | null` field: the stream half, extracted with a check.
+    if (recvT?.kind === "union") {
+      recvT = L.mapTypeOf(L.checker.getNonNullableType(L.typeOf(inner.expression)));
+      nullable = true;
+    }
   } catch {
     return null;
   }
@@ -2085,7 +2108,8 @@ export function lowerStreamStateProperty(L: Lowerer, expr: ts.PropertyAccessExpr
   }
   const name = expr.name.text;
   const prefix = readable ? "rs:" : "ws:";
-  const receiver = () => L.lowerExpr(inner.expression);
+  const stream = recvT;
+  const receiver = () => nullable ? L.lowerExprExpecting(inner.expression, stream) : L.lowerExpr(inner.expression);
   if (name === "flowing" && readable) {
     const type: IrType = unionOf(L, [BOOL, { kind: "nullT" }]);
     const read: IrExpr = { kind: "libCall", fn: "readable.flowing", args: [receiver()], type, loc };
@@ -2129,6 +2153,8 @@ export function lowerStreamProperty(L: Lowerer, expr: ts.PropertyAccessExpressio
   if (!sides) return null;
   const name = expr.name.text;
   const loc = locOf(expr);
+  const zlibProp = lowerZlibStreamProperty(L, expr);
+  if (zlibProp) return zlibProp;
   const readableSide = sides === "r" || sides === "rw";
   const writableSide = sides === "w" || sides === "rw";
 

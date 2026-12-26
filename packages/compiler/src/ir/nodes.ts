@@ -3440,6 +3440,7 @@ export type IrBytesIntrinsicMethod =
   | "writeStr"
   | "writeStrDyn"
   | "byteOffset"
+  | "arrayBuffer" /* x.buffer as a value: the ArrayBuffer window over the owner's storage */
   | "dataViewNew"
   | "dvGetUint8"
   | "dvGetInt8"
@@ -3488,7 +3489,7 @@ export const DV_BIG_SET_METHODS: ReadonlySet<IrBytesIntrinsicMethod> = new Set([
  * rather than a second hand-maintained copy. */
 const BYTES_INTRINSIC_METHOD_SET: Record<IrBytesIntrinsicMethod, true> = {
   copyWithin: true,
-  length: true, byteLength: true, f64Ok: true, get: true, slice: true,
+  length: true, arrayBuffer: true, byteLength: true, f64Ok: true, get: true, slice: true,
   fillBig: true, indexOfBig: true, includesBig: true, lastIndexOfBig: true, toArrayBig: true, sortBig: true,
   subarray: true, toReversed: true, with: true, join: true,
   toArray: true, setFrom: true, toString: true, readNum: true,
@@ -4556,6 +4557,7 @@ export type IrLibFn =
    * the requested host. Never throws. */
   | "net.listenOpts"
   | "net.listenOptsCb"
+  | "net.listenNode" /* listen(port, host, backlog, callback), Node's normalization at run time */
   | "net.serverPort"
   /** server.address() as the full AddressInfo record (the dgram.address
    * materialization pattern: the emitter builds the record from the three
@@ -5082,6 +5084,11 @@ export type IrLibFn =
   | "https.createServer"
   | "https.request"
   | "https.requestCb"
+  /** request(options[, cb]) with options known only at run time: [options, secure, autoEnd[, cb]] (scr_http_agentlike.c). */
+  | "http.requestOpts"
+  | "http.requestOptsCb"
+  | "https.requestOpts"
+  | "https.requestOptsCb"
   /** The URL-string first argument, the http.requestUrl row over TLS:
    * no options means Node's defaults (verification on, default trust
    * anchors), and a non-https scheme is ERR_INVALID_PROTOCOL. */
@@ -5279,11 +5286,19 @@ export type IrLibFn =
    * Never throws: an already-aborted signal tears the request down, and
    * that error is delivered through the queue like every other one. */
   | "http.clientSignal"
+  /** An agent that is not the runtime's Agent handle (an object with
+   * addRequest), passed to http.request: answers the same value and installs
+   * scr_http_agentlike.c's dispatch. */
+  | "http.agentLike"
+  /** req.on('socket', cb) and req.onSocket(socket). */
+  | "http.clientOnSocket"
+  | "http.clientAssignSocket"
   | "http.clientDestroy"
   | "http.clientDestroyErr"
   | "http.clientDestroyDyn"
   | "http.clientPipeFrom"
   | "http.clientDestroyed"
+  | "http.clientReusedSocket"
   | "http.clientOnResponse"
   | "http.clientOnError"
   | "http.clientOnTimeout"
@@ -5393,6 +5408,8 @@ export type IrLibFn =
   /** crypto.randomFillSync(buf, offset, size): the CSPRNG fill of a caller-owned Uint8Array/Buffer, answering it
    * (+1). args[3] says whether size was written; an omitted size fills to the end. */
   | "crypto.randomFillSync"
+  /** The same over an untyped target (scr_crypto_random_fill_dyn): args[0] is dyn, the answer is that same value. */
+  | "crypto.randomFillSyncDyn"
   /** crypto.getRandomValues(a) on a STATIC integer typed array (the lowering of `crypto.getRandomValues(a)` in a
    * TypeScript source, and the JavaScript call over a typed array): the runtime fills `a` from the CSPRNG and answers
    * the SAME array (Node identity). Node's checks run in the runtime (TypeMismatchError for non-integer element
@@ -5658,6 +5675,14 @@ export type IrLibFn =
   | "zlib.createInflateRaw"
   | "zlib.createGunzip"
   | "zlib.createUnzip"
+  // Any zlib stream with Node's options object (mode, options), and the members ZlibBase adds to a Transform.
+  | "zlib.createStream"
+  | "zlib.flush"
+  | "zlib.flushCb"
+  | "zlib.params"
+  | "zlib.reset"
+  | "zlib.close"
+  | "zlib.bytesWritten"
   /** The Buffer overloads of the raw stream writes — same promptly
    * submitted streams as process.stdoutWrite/stderrWrite, constantly true. */
   | "process.stdoutWriteBytes"
@@ -6488,6 +6513,8 @@ export type IrLibFn =
    * setMax/setDefaultMax/getDefaultMax are the introspection surface. */
   | "emitter.new"
   | "emitter.ctor"
+  | "emitter.bindNextThis"
+  | "http.statusCodes"
   | "emitter.on"
   /* emitter.onTwin: (recv, name, cb /moves/, once, prepend, twin /moves/) -- emitter.on for a listener a
    * dynamic emit can reach: `twin` is the SAME listener lowered a second time with its annotated parameter
@@ -6894,6 +6921,8 @@ export type IrLibFn =
   | "dyn.objectPrototype"
   | "dyn.primPrototype"
   | "dyn.primInstanceOf"
+  | "http.isNativeAgent"
+  | "https.caText"
   | "dyn.primInit"
   | "dyn.unwrapPrimStr"
   | "dyn.setPrototypeOf"
@@ -11802,7 +11831,8 @@ export function graftedBoxSites(functions: readonly IrFunction[]): { loc: SrcLoc
 function isZlibStreamFn(fn: string): boolean {
   return (
     fn === "zlib.createInflate" || fn === "zlib.createInflateRaw" ||
-    fn === "zlib.createGunzip" || fn === "zlib.createUnzip"
+    fn === "zlib.createGunzip" || fn === "zlib.createUnzip" || fn === "zlib.createStream" || fn === "zlib.flush" ||
+    fn === "zlib.flushCb" || fn === "zlib.params" || fn === "zlib.reset" || fn === "zlib.close" || fn === "zlib.bytesWritten"
   );
 }
 
@@ -14331,6 +14361,27 @@ export function moduleUsesAbortHttp(mod: IrModule): boolean {
   return found;
 }
 
+/** The program passes its own agent to an http client request (the
+ * `http.agentLike` libCall): compiles scr_http_agentlike.c in. */
+export function moduleUsesAgentLike(mod: IrModule): boolean {
+  let found = false;
+  const visit = (v: unknown): void => {
+    if (found || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) visit(item);
+      return;
+    }
+    const node = v as { kind?: unknown; fn?: unknown };
+    if (node.kind === "libCall" && typeof node.fn === "string" && (node.fn === "http.agentLike" || /^https?\.requestOpts(Cb)?$/.test(node.fn))) {
+      found = true;
+      return;
+    }
+    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
+  };
+  visit(mod);
+  return found;
+}
+
 /** True when the module contains any test.* libCall or a testCtx handle
  * type — the link switch that pulls scr_test.c into the binary and has
  * the emitted main return scr_test_exit_code() after the loop drains
@@ -15559,6 +15610,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // reads this same set, so no bespoke fixpoint entry is needed the way
   // recordKeyGet/unionKeyGet needed one -- those are a different IR node
   // KIND, not a libCall.
+  "net.listenNode",
   "rsa.publicEncrypt",
   "rsa.publicEncryptLabel",
   // RTCDataChannel.send on a channel that is not open. Node's
@@ -15672,6 +15724,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // ("Invalid URL") or a non-http scheme (ERR_INVALID_PROTOCOL).
   "http.requestUrl",
   "http.requestUrlCb",
+  "http.requestOpts", "http.requestOptsCb", "https.requestOpts", "https.requestOptsCb",
   "http.requestUrlOpts",
   "http.requestUrlOptsCb",
   "http.requestUrlAgent",
@@ -16044,6 +16097,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "crypto.randomBytes",
   // The offset/size ladder throws Node's ERR_OUT_OF_RANGE.
   "crypto.randomFillSync",
+  "crypto.randomFillSyncDyn",
   // The offset/size ladder throws BEFORE the deferral is scheduled (and
   // releases the thunk on the way out) — Node validates synchronously
   // too, so the RangeError reaches the caller's catch, never the callback.
@@ -16174,6 +16228,12 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "zlib.inflateSync",
   "zlib.syncDyn",
   "zlib.cbDyn",
+  "zlib.createStream",
+  "zlib.flush",
+  "zlib.flushCb",
+  "zlib.params",
+  "zlib.reset",
+  "zlib.close",
   // Both decompressors reject input their header check refuses, the same
   // catchable throw inflate raises (gunzip demands gzip framing; unzip
   // accepts either and refuses the rest).

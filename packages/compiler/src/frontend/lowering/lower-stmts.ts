@@ -40,7 +40,7 @@ import { lowerHttpResPropertyAssignment, lowerServerCloseOverrideAssignment, low
 import { namespaceConditionalOf } from "./lower-nsvalue.js";
 import { builtinMemberRequireDecl, builtinNamespaceCastAliasOf, builtinNamespaceDestructureModuleOf, createRequireBindingDecl, createRequireCalleeFileOf, createRequireNamespaceDecl, nodeRequireArgumentError, requireFnValueDeclType } from "./lower-builtins.js";
 import { lowerEnumDeclaration } from "./lower-enums.js";
-import { dynReplaceOf, liveDynReplaceStmt, liveCompoundStmtOf, liveExportsOf, liveKeyOf, liveRecvBagOf, liveTableStmt, liveWriteBagOf, dynValueOf, orphanTableWriteOf, liveAccessorTargetOf, liveDefinePropOf } from "./cjs-live-exports.js";
+import { dynReplaceOf, liveDynReplaceStmt, liveCompoundStmtOf, liveExportsOf, liveKeyOf, liveRecvBagOf, liveTableStmt, liveWriteBagOf, dynValueOf, orphanTableWriteOf, liveAccessorTargetOf, liveDefinePropOf, liveBagRef } from "./cjs-live-exports.js";
 import { cjsExportsBagOf, cjsModExpOf, cjsMemberOnlyInFunctions, ctorObjectGlobalValue, webCryptoGlobalDestructure, dynAssertionReceiver, errorExpandoReceiver, errorRefinementMember, lowerObjectAssignErrorStatement, lowerUndeclaredMemberWrite, isDynSafeReadWidth, isImmutablePrimitiveWidth, refuseUnloweredWebCryptoPattern, refuseUnloweredWebCryptoAssign, refuseWebCryptoIntrospection } from "./lower-exprs.js";
 import { detachedThisWriteFirst, hoistDetachedWriteRhs, keyedAccessOverIndexSignature, localTakesWidenedKeyedRead, narrowBridgeUnion, seqExprSafeStmt, unionFieldReadAt, unitArmsOf, cjsExportAccessorWriteStmt, cjsExportSetterWrite } from "./lower-exprs.js";
 import { abstractPropertyDeclOf, aliasTypeofNarrows, checkedJsNumber, compoundCombine, unionNumericCompoundRead, writeTypeOf, fnOwnCounters, fnOwnPropBox, fnOwnRoutableKey, fnOwnWhy, isMatchSliceType, lowerGroupsProjection, matchResultNamedGroupsOf, probeLower, pureReemittable, symbolFieldInfo, tonumWhy } from "./lower-exprs.js";
@@ -2513,6 +2513,9 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
               out.push({ kind: "varDecl", localId: got.id, init: value, loc });
               value = { kind: "varRef", localId: got.id, type: value.type, loc };
             }
+          } else if (propName === "stack" && L.errorHierarchyClassOf(srcType.className)) {
+            // `const { stack } = err`: the same read `err.stack` makes.
+            value = { kind: "libCall", fn: "error.stack", args: [L.upcastTo(srcRef(), "%Error")], type: STRING, loc };
           } else {
             L.unsupported(
               "SC1031",
@@ -8161,6 +8164,21 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
               loc,
             };
           }
+          // `module.exports.k = v` anywhere below a LIVE module's top level (ws's validation.js replaces an
+          // entry of its table inside an `if`): the store is the module's own bag.
+          if (!expr.left.questionDotToken) {
+            const own = expr.left.expression;
+            const bare = ts.isIdentifier(own) && own.text === "exports" && !L.resolveLocal(own) && !L.globalOf(own);
+            const sf = expr.left.getSourceFile();
+            if ((bare || isModuleExportsAccess(own)) && isCjsJsFile(sf) && liveExportsOf(L, sf)) {
+              const loc = locOf(expr);
+              return {
+                kind: "exprStmt",
+                expr: { kind: "libCall", fn: "dyn.keySet", args: [liveBagRef(L, sf, loc, bare ? "exports" : "module"), { kind: "strLit", value: expr.left.name.text, type: STRING, loc }, dynValueOf(L, expr.right)], type: VOID, loc },
+                loc,
+              };
+            }
+          }
           // `d.k = v` over a require binding of a LIVE CommonJS module (cjs-live-exports.ts): the store is the
           // module's bag, the object the module and every requirer read.
           if (!expr.left.questionDotToken) {
@@ -9890,6 +9908,8 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
                 out.push({ kind: "varDecl", localId: got.id, init: v, loc: propLoc });
                 v = { kind: "varRef", localId: got.id, type: v.type, loc: propLoc };
               }
+            } else if (fieldName === "stack" && L.errorHierarchyClassOf(objT.className)) {
+              v = { kind: "libCall", fn: "error.stack", args: [L.upcastTo(tmpRef(), "%Error")], type: STRING, loc: propLoc };
             } else {
               L.unsupported(
                 "SC1031",
@@ -12024,6 +12044,8 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
       if (shape && !shape.tuple) {
         const receiver = L.lowerExpr(stmt.expression);
         L.noteKeyEnumeration(receiver, loc, "for-in");
+        // A value already held checked-dynamic under a record type (http.STATUS_CODES): the dyn walk.
+        if (receiver.type.kind === "dyn") return lowerForInDyn(L, stmt, labels);
         if (receiver.type.kind !== "record") L.badType(stmt.expression, L.typeOf(stmt.expression));
         const rShape = L.shapes.get(receiver.type.shapeId);
         if (!rShape) throw new Error(`lowerer bug: unknown shape ${receiver.type.shapeId}`);

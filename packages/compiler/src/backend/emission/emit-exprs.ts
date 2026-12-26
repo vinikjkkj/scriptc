@@ -14,7 +14,7 @@ function canonNum(type: { kind: string }, expr: string, elide = false): string {
   return type.kind === "f64" && !elide ? `scr_num_canon(${expr})` : expr;
 }
 import { rcSitesRequested, rcSiteLabel } from "./emitter.js";
-import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare, moduleUsesEngineFn, ORD_MEMBER, orderRecordPlanCached, ABSENT_KEY_TRAP_CODE, arrayOf, canBoxFuncIntoDyn, BOOL, BYTES_U8, bytesOf, ownMaskKeyBit, presenceMaskStores, OWNMASK_COMPLETED, OWNMASK_VALID, canMarshalFuncIntoIsland, CHILDSTREAM_T, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, IrExpr, IrRecordShape, IrType, irFunctionJsName, irFunctionNameRowCode, islandPromisePayloadTag, isRefCounted, WEBSTREAM_T, isUnitType, MAY_THROW_LIB_FNS, RUNTIME_ERROR_CLASSES, settleOrValuePromiseTag, STRING, typeEquals, typeKey, numSlotHalf, narrowSlotOf } from "../../ir/nodes.js";
+import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare, moduleUsesEngineFn, ORD_MEMBER, orderRecordPlanCached, ABSENT_KEY_TRAP_CODE, arrayOf, canBoxFuncIntoDyn, BOOL, BYTES_U8, bytesOf, ownMaskKeyBit, presenceMaskStores, OWNMASK_COMPLETED, OWNMASK_VALID, canMarshalFuncIntoIsland, CHILDSTREAM_T, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, IrExpr, IrRecordShape, IrType, irFunctionJsName, irFunctionNameRowCode, islandPromisePayloadTag, isRefCounted, WEBSTREAM_T, isUnitType, MAY_THROW_LIB_FNS, RUNTIME_ERROR_CLASSES, settleOrValuePromiseTag, STRING, typeEquals, typeKey, numSlotHalf, narrowSlotOf, CLASS_PROPS_FIELD } from "../../ir/nodes.js";
 import { unionKeyClasses, boxAccess, BYTES_NUM_KIND_C, BYTES_NUM_VAR_C, bytesElemKindC, cDecl, cFnPtrCast, cNumberLiteral, cStringLiteral, cType, DV_GET_KIND_C, DV_SET_KIND_C, elemAccess, mapKeyAccess, mapKeyKindC, mapValKindC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleClassNew, mangleClassRetain, mangleClassStruct, mangleField, mangleFnClosure, mangleFunction, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC } from "./emit-shapes.js";
@@ -1998,6 +1998,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             // 0 for owners, the view's offset into its owner for a
             // DataView. Never throws.
             return E.newTemp(e.type, `scr_bytes_byte_offset(${r.name})`);
+          case "arrayBuffer":
+            // +1: the one window cached on the owner, so x.buffer === x.buffer.
+            return E.newTemp(e.type, `scr_bytes_array_buffer(${r.name})`);
           case "dataViewNew": {
             // new DataView(x.buffer, byteOffset?, byteLength?) — receiver
             // is x itself (the frontend peeled `.buffer`). Omitted offset
@@ -2751,9 +2754,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // Runtime error classes use ScrError's own member names.
         const member =
           e.kind === "fieldGet" && RUNTIME_ERROR_CLASSES.has(e.className)
-            ? e.field
+            ? e.field === CLASS_PROPS_FIELD ? "props" : e.field
             : mangleField(e.field);
-        const field = `${obj.name}->${member}`;
+        // A runtime error's property bag is NULL until something is stored: the value read out is then `undefined`, never NULL.
+        const field = member === "props" && e.kind === "fieldGet" && e.field === CLASS_PROPS_FIELD
+          ? `(${obj.name}->props ? ${obj.name}->props : scr_dyn_undefined())`
+          : `${obj.name}->${member}`;
         // THE REQUIRED-ABSENT READ (IrRecordShape.reqabsent). On a shape a
         // width completion targeted, a required field's slot may hold the
         // allocator's zero rather than a value, and the mask is the only
@@ -5637,6 +5643,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             E.line(`scr_net_listen(${arg(0)}, ${arg(1)}, ${cb.name});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           }
+          case "net.listenNode":
+            E.usesTimers = true;
+            return stmt(`scr_net_listen_node(${args.map((a) => a.name).join(", ")})`);
           case "net.listenOpts":
             E.usesTimers = true;
             E.line(`scr_net_listen_opts(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)}, NULL);${E.srcComment(e.loc)}`);
@@ -5737,6 +5746,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             E.line(`scr_net_server_on_close(${arg(0)}, ${cb.name}, ${arg(2)});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           }
+          case "http.agentLike":
+            return finish(`scr_http_agent_like_value(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "http.clientAssignSocket":
+            E.line(`scr_http_client_assign_socket(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
+            return { name: "", type: e.type };
+          case "http.clientOnSocket":
           case "net.serverOnConnection":
           case "net.serverOnSecureConnection": {
             const cbT = e.args[1]!.type;
@@ -5744,7 +5759,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const cb = args[1]!;
             E.moveTemp(cb);
             const adapter = cbT.params.length === 0 ? "scr_net_conn_thunk0" : "scr_net_conn_thunk_sock";
-            const entry = e.fn === "net.serverOnConnection"
+            const entry = e.fn === "http.clientOnSocket" ? "scr_http_client_on_socket"
+              : e.fn === "net.serverOnConnection"
               ? "scr_net_server_on_connection"
               : "scr_net_server_on_secure_connection";
             E.line(`${entry}(${arg(0)}, ${cb.name}, &${adapter}, ${arg(2)});${E.srcComment(e.loc)}`);
@@ -5755,7 +5771,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_net_connect(${arg(0)}, ${arg(1)}, NULL)`);
           case "net.connectDyn":
             E.usesTimers = true;
-            return finish(`scr_net_connect_dyn(${arg(0)})`);
+            return finish(`scr_net_connect_dyn(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "net.connectTimed":
             // createConnection({ timeout }): the delay validates before the dial.
             E.usesTimers = true;
@@ -6650,6 +6666,24 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               `scr_http_request_agent(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)}, ${arg(4)}, ${arg(5)}, ${arg(6)}, ${arg(7)}, ${cbExpr}, ${adapter})`,
             );
           }
+          case "http.requestOpts":
+          case "http.requestOptsCb":
+          case "https.requestOpts":
+          case "https.requestOptsCb": {
+            E.usesTimers = true; // an in-flight request holds the loop open
+            let cbExpr = "NULL";
+            let adapter = "NULL";
+            if (e.fn.endsWith("Cb")) {
+              const cbT = e.args[3]!.type;
+              if (cbT.kind !== "func") throw new Error(`emitter bug: ${e.fn} callback not a func`);
+              const cb = args[3]!;
+              E.moveTemp(cb);
+              cbExpr = cb.name;
+              adapter = cbT.params.length === 0 ? "&scr_http_resp_thunk0" : "&scr_http_resp_thunk_res";
+            }
+            const tlsDial = e.fn.startsWith("https.") ? "(void *)&scr_tls_connect_dyn" : "NULL";
+            return finish(`scr_http_request_opts(${arg(0)}, ${arg(1)}, ${arg(2)}, ${cbExpr}, ${adapter}, ${tlsDial})`);
+          }
           case "http.requestUrl":
           case "http.requestUrlCb":
           case "https.requestUrl":
@@ -7380,6 +7414,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_http_client_pipe_from((ScrStream *)${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "http.clientDestroyed":
             return finish(`scr_http_client_destroyed(${arg(0)})`);
+          case "http.clientReusedSocket":
+            return finish(`scr_http_client_reused_socket(${arg(0)})`);
           case "http.clientOnResponse": {
             const cbT = e.args[1]!.type;
             if (cbT.kind !== "func") throw new Error("emitter bug: http.clientOnResponse callback not a func");
@@ -7464,6 +7500,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_crypto_get_random_values(${arg(0)})`);
           case "crypto.randomFillSync":
             return finish(`scr_crypto_random_fill_sync(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
+          case "crypto.randomFillSyncDyn":
+            return finish(`scr_crypto_random_fill_dyn(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "crypto.randomBytes":
             // A real u8 Buffer (+1); same RangeError as the composed form.
             return finish(`scr_crypto_random_bytes(${arg(0)})`);
@@ -7733,6 +7771,31 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_zlib_create_gunzip()`);
           case "zlib.createUnzip":
             return finish(`scr_zlib_create_unzip()`);
+          case "zlib.createStream":
+            E.usesTimers = true;
+            return finish(`scr_zlib_create_stream(${arg(0)}, ${arg(1)})`);
+          case "zlib.flush":
+            E.usesTimers = true;
+            return finish(`scr_zlib_flush((ScrStream *)${arg(0)}, ${arg(1)}, NULL)`);
+          case "zlib.flushCb": {
+            E.usesTimers = true;
+            const cb = args[2]!;
+            E.moveTemp(cb); // the user's callback MOVES
+            return finish(`scr_zlib_flush((ScrStream *)${arg(0)}, ${arg(1)}, ${cb.name})`);
+          }
+          case "zlib.params": {
+            E.usesTimers = true;
+            const cb = args[3]!;
+            E.moveTemp(cb);
+            return finish(`scr_zlib_params((ScrStream *)${arg(0)}, ${arg(1)}, ${arg(2)}, ${cb.name})`);
+          }
+          case "zlib.reset":
+            return finish(`scr_zlib_reset((ScrStream *)${arg(0)})`);
+          case "zlib.close":
+            E.usesTimers = true;
+            return finish(`scr_zlib_close((ScrStream *)${arg(0)}, ${arg(1)})`);
+          case "zlib.bytesWritten":
+            return finish(`scr_zlib_bytes_written((ScrStream *)${arg(0)})`);
           case "process.stdoutWriteBytes":
             return finish(`scr_process_stdout_write_bytes(${arg(0)})`);
           case "process.stderrWriteBytes":
@@ -8568,6 +8631,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(
               `(${cType(e.type).trim()})scr_emitter_off((ScrEmitter *)${arg(0)}, ${arg(1)}, ${arg(2)})`,
             );
+          case "http.statusCodes":
+            return finish(`scr_http_status_codes()`);
+          case "emitter.bindNextThis":
+            return finish(`scr_emitter_bind_next_this(${arg(0)})`);
           case "emitter.checkListener":
             // Node's registration-family listener type check: a
             // non-function dyn throws the catchable ERR_INVALID_ARG_TYPE
@@ -8903,12 +8970,15 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const u = arg(1);
             const recv = `(ScrStream *)${arg(0)}`;
             const pushing = fn === "readable.pushU";
+            const ucb = !pushing && e.args.length > 2 ? args[2]! : null;
+            if (ucb) E.moveTemp(ucb); // exactly one arm runs and takes it
+            const cbName = ucb ? ucb.name : "NULL";
             const onBytes = pushing
               ? `scr_stream_push(${recv}, (ScrBytes *)scr_union_peek(${u}))`
-              : `scr_stream_write(${recv}, (ScrBytes *)scr_union_peek(${u}), NULL)`;
+              : `scr_stream_write(${recv}, (ScrBytes *)scr_union_peek(${u}), ${cbName})`;
             const onStr = pushing
               ? `scr_stream_push_str(${recv}, (ScrStr *)scr_union_peek(${u}))`
-              : `scr_stream_write_str(${recv}, (ScrStr *)scr_union_peek(${u}), NULL)`;
+              : `scr_stream_write_str(${recv}, (ScrStr *)scr_union_peek(${u}), ${cbName})`;
             const onNull = pushing
               ? `scr_stream_push_null(${recv})`
               : `scr_stream_write_null(${recv})`;
@@ -9349,6 +9419,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "dyn.primInstanceOf":
             // `v instanceof String|Number|Boolean` over a dyn (arg 1 = 0 / 1 / 2): false when no wrapper object can exist in the program.
             return finish(`scr_dyn_prim_instanceof(${arg(0)}, ${arg(1)})`);
+          case "https.caText":
+            return finish(`scr_https_ca_text(${arg(0)})`);
+          case "http.isNativeAgent":
+            return finish(`scr_http_is_native_agent(${arg(0)}, ${arg(1)})`);
           case "dyn.primPrototype":
             // String / Number / Boolean .prototype as a value (arg 0 / 1 / 2), +1.
             return finish(`scr_dyn_prim_prototype(${arg(0)})`);
