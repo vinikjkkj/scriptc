@@ -19927,6 +19927,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27262-dyn-operators-with-a-number-side.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27262-dyn-operators-with-a-number-side.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2727-getter-materialize-stable-base.ts": {
    "order": [
     "<repo>/tests/corpus/2727-getter-materialize-stable-base.ts"
