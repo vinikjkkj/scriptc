@@ -21606,6 +21606,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27745-an-agent-held-as-a-value-answers-like-nodes.ts": {
+   "order": [
+    "<repo>/tests/corpus/27745-an-agent-held-as-a-value-answers-like-nodes.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
