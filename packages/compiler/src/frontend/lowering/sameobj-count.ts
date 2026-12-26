@@ -1,4 +1,10 @@
-// LAB (sameobj S1): for each width-copy site, can the narrowing be the same object? Counted by the compiler on the program itself.
+// LAB (sameobj): for each width-copy site, the first rule of a cumulative ladder under which the narrowing could be the same object.
+//   R1 the narrow record is a prefix (names a subset, identical field types, no hidden slot, families are chains)
+//   R2 + hidden slots laid out before the fields
+//   R3 + one wider representation for `a?: T` against `a: T`
+//   R4 + types compatible recursively (nested record, func, array, union, promise, map, set)
+//   R5 + offset tables, so a family need not be a chain
+import { readFileSync } from "node:fs";
 import { typeKey, internalSlotFields, type IrRecordShape, type IrType } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 
@@ -6,95 +12,124 @@ export function sameObjCount(L: Lowerer): void {
   if (L.widthCopySites.length === 0) return;
   const canon = (id: string): string => L.unifyRemap?.get(id) ?? id;
   const shape = (id: string): IrRecordShape | undefined => L.shapes.get(id);
-  const stripped = (t: IrType): string => {
-    if (t.kind !== "union") return typeKey(t);
-    const arms = (L.unions.get(t.unionId)?.arms ?? []).filter((a) => a.kind !== "undefinedT");
-    return arms.length === 1 ? typeKey(arms[0]!) : arms.map((a) => typeKey(a)).sort().join("|");
-  };
-  const blocked = (s: IrRecordShape): string | null =>
-    s.tuple ? "tuple" : s.indexValue !== undefined ? "index-signature" : s.builtin !== undefined ? "builtin" : internalSlotFields(s).length > 0 || s.fields.some((f) => f.name.startsWith("%")) ? "internal-slot" : null;
-  /** Every reason the edge is not an identical-type prefix; an empty list is S1 as planned. */
-  const reasons = (fromId: string, toId: string, seen: Set<string>): string[] => {
+  const hidden = (s: IrRecordShape): boolean => s.ownmask === true || s.srcproto === true || s.tostr === true || s.view === true || s.keyOrders !== undefined || s.keyList === true;
+  const arms = (t: IrType): IrType[] => (t.kind === "union" ? (L.unions.get(t.unionId)?.arms ?? [t]) : [t]);
+  type Pairs = Set<string>;
+  const edge = (fromId: string, toId: string, level: number, pairs: Pairs): string | null => {
+    if (fromId === toId) return null;
     const key = `${fromId}:${toId}`;
-    if (seen.has(key)) return [];
-    seen.add(key);
+    if (pairs.has(key)) return null; // coinductive: a recursive shape is judged once
+    pairs.add(key);
     const from = shape(fromId);
     const to = shape(toId);
-    if (!from || !to) return ["unknown-shape"];
-    const b = blocked(from) ?? blocked(to);
-    if (b !== null) return [b];
-    const out = new Set<string>();
+    if (!from || !to) return "unknown-shape";
+    for (const s of [from, to]) {
+      if (s.tuple) return "tuple";
+      if (s.indexValue !== undefined) return "index-signature";
+      if (s.builtin !== undefined) return "builtin";
+      if (internalSlotFields(s).length > 0 || s.fields.some((f) => f.name.startsWith("%"))) return "internal-slot";
+      if (level < 2 && hidden(s)) return "hidden-slot";
+    }
     for (const t of to.fields) {
       const f = from.fields.find((x) => x.name === t.name);
-      if (f === undefined) {
-        out.add("narrow-has-absent-member");
-        continue;
-      }
-      if (typeKey(f.type) === typeKey(t.type)) continue;
-      if (f.type.kind === "record" && t.type.kind === "record") {
-        for (const r of reasons(canon(f.type.shapeId), canon(t.type.shapeId), seen)) out.add(`nested-${r}`);
-        continue;
-      }
-      if (stripped(f.type) === stripped(t.type)) out.add("optional-widening");
-      else out.add(`type:${f.type.kind}->${t.type.kind}`);
+      if (f === undefined) return "absent-member";
+      const why = compat(f.type, t.type, level, pairs);
+      if (why !== null) return why;
     }
-    return [...out];
+    return null;
   };
-  const names = (id: string): Set<string> => new Set((shape(id)?.fields ?? []).map((f) => f.name));
+  const compat = (a: IrType, b: IrType, level: number, pairs: Pairs): string | null => {
+    if (typeKey(a) === typeKey(b)) return null;
+    const no = `type:${a.kind}->${b.kind}`;
+    if (level < 3) return no;
+    const live = (t: IrType): IrType[] => arms(t).filter((x) => x.kind !== "undefinedT");
+    const optional = arms(a).length !== live(a).length || arms(b).length !== live(b).length;
+    const la = live(a);
+    const lb = live(b);
+    if (optional && la.length === lb.length && la.every((x) => lb.some((y) => typeKey(x) === typeKey(y)))) return null;
+    if (level < 4) return no;
+    if (a.kind === "union" || b.kind === "union") {
+      if (la.length !== lb.length) return no;
+      return la.every((x) => lb.some((y) => x.kind === y.kind && compat(x, y, level, pairs) === null)) ? null : no;
+    }
+    if (a.kind !== b.kind) return no;
+    // Either direction: a parameter is contravariant, and one representation serves both ways.
+    const two = (x: IrType, y: IrType): boolean => compat(x, y, level, pairs) === null || compat(y, x, level, pairs) === null;
+    const oa = a as unknown as { shapeId: string; params: IrType[]; ret: IrType; elem: IrType; inner: IrType; key: IrType; value: IrType };
+    const ob = b as unknown as typeof oa;
+    switch (a.kind) {
+      case "record":
+        return edge(canon(oa.shapeId), canon(ob.shapeId), level, pairs);
+      case "func":
+        return oa.params.length === ob.params.length && oa.params.every((p, i) => two(p, ob.params[i]!)) && two(oa.ret, ob.ret) ? null : no;
+      case "array":
+      case "set":
+        return two(oa.elem, ob.elem) ? null : no;
+      case "promise":
+        return two(oa.inner, ob.inner) ? null : no;
+      case "map":
+        return two(oa.key, ob.key) && two(oa.value, ob.value) ? null : no;
+      default:
+        return no;
+    }
+  };
+  const names = (id: string): string[] => (shape(id)?.fields ?? []).map((f) => f.name);
   const sites = L.widthCopySites.map((s) => ({ ...s, from: canon(s.fromId), to: canon(s.toId) })).filter((s) => s.from !== s.to);
-  const judged = sites.map((s) => ({ s, why: reasons(s.from, s.to, new Set()) }));
-  // Families: the shapes joined by edges that pass the given admission must have nested member sets, or one struct order cannot serve them.
-  const chains = (admit: (why: string[]) => boolean): Set<string> => {
+  const judge = (level: number): { pairs: Pairs; why: string | null }[] => sites.map((s) => {
+    const pairs: Pairs = new Set();
+    return { pairs, why: edge(s.from, s.to, level, pairs) };
+  });
+  /** Shapes whose family (joined by every admitted edge, nested ones included) has two member sets that do not nest. */
+  const noChain = (judged: { pairs: Pairs; why: string | null }[]): Set<string> => {
     const parent = new Map<string, string>();
     const find = (x: string): string => {
+      if (!parent.has(x)) parent.set(x, x);
       let r = x;
-      while (parent.has(r) && parent.get(r) !== r) r = parent.get(r)!;
+      while (parent.get(r) !== r) r = parent.get(r)!;
       return r;
     };
     for (const j of judged) {
-      if (!admit(j.why)) continue;
-      const a = find(j.s.from);
-      const b = find(j.s.to);
-      parent.set(a, a);
-      parent.set(b, a);
-      if (!parent.has(j.s.from)) parent.set(j.s.from, a);
-      if (!parent.has(j.s.to)) parent.set(j.s.to, a);
+      if (j.why !== null) continue;
+      for (const p of j.pairs) {
+        const [a, b] = p.split(":") as [string, string];
+        parent.set(find(b), find(a));
+      }
     }
     const members = new Map<string, string[]>();
-    for (const id of parent.keys()) {
+    for (const id of [...parent.keys()]) {
       const r = find(id);
       members.set(r, [...(members.get(r) ?? []), id]);
     }
     const bad = new Set<string>();
     for (const ms of members.values()) {
-      const sorted = [...ms].sort((x, y) => names(x).size - names(y).size);
-      const chain = sorted.every((id, i) => i === 0 || [...names(sorted[i - 1]!)].every((n) => names(id).has(n)));
+      const sorted = [...ms].sort((x, y) => names(x).length - names(y).length);
+      const chain = sorted.every((id, i) => i === 0 || names(sorted[i - 1]!).every((n) => names(id).includes(n)));
       if (!chain) for (const id of ms) bad.add(id);
     }
     return bad;
   };
-  const strict = (why: string[]): boolean => why.length === 0;
-  const shared = (why: string[]): boolean => why.every((w) => /^(nested-)*optional-widening$/.test(w));
-  const badStrict = chains(strict);
-  const badShared = chains(shared);
-  const hidden = (id: string): string => {
-    const s = shape(id);
-    return [s?.ownmask ? "ownmask" : "", s?.srcproto ? "srcproto" : "", s?.tostr ? "tostr" : "", s?.view ? "view" : "", s?.keyOrders !== undefined ? "keyorders" : "", s?.keyList ? "keylist" : ""].filter((x) => x !== "").join("+") || "-";
+  const levels = [1, 2, 3, 4, 5].map((level) => {
+    const judged = judge(level);
+    return { judged, bad: level < 5 ? noChain(judged) : new Set<string>() };
+  });
+  const texts = new Map<string, string | null>();
+  const where = (loc: { file: string; start: number }): string => {
+    let t = texts.get(loc.file);
+    if (t === undefined) {
+      try {
+        t = readFileSync(loc.file, "utf8");
+      } catch {
+        t = null;
+      }
+      texts.set(loc.file, t);
+    }
+    const short = loc.file.split("\\").join("/").split("/").slice(-4).join("/");
+    return t === null ? `${short}@${loc.start}` : `${short}:${t.slice(0, loc.start).split("\n").length}`;
   };
-  let n1 = 0;
-  let n2 = 0;
-  let n1h = 0;
-  let n2h = 0;
-  const plainLayout = (s: { from: string; to: string }): boolean => hidden(s.from) === "-" && hidden(s.to) === "-";
-  for (const { s, why } of judged) {
-    const s1 = strict(why) && !badStrict.has(s.from);
-    const s2 = shared(why) && !badShared.has(s.from);
-    if (s1) n1h++;
-    if (s2) n2h++;
-    if (s1 && plainLayout(s)) n1++;
-    if (s2 && plainLayout(s)) n2++;
-    const verdict = s1 ? (plainLayout(s) ? "S1" : "S1-if-slots-move") : s2 ? (plainLayout(s) ? "S1-shared-optional" : "S1-shared-optional-if-slots-move") : why.length === 0 ? "no-chain" : why.join(",");
-    process.stderr.write(`SO ${s.loc.file.split("\\").join("/").split("/").slice(-4).join("/")}@${s.loc.start} ${s.from}->${s.to} dropped=${s.dropped.length} hidden=${hidden(s.from)}/${hidden(s.to)} ${verdict}\n`);
-  }
-  process.stderr.write(`SO TOTAL sites=${judged.length} s1=${n1} s1-shared-optional=${n2} s1-slots-moved=${n1h} s1-shared-optional-slots-moved=${n2h}\n`);
+  sites.forEach((s, i) => {
+    const first = levels.findIndex((l) => l.judged[i]!.why === null && !l.bad.has(s.from));
+    const why = first >= 0 ? "-" : (levels[4]!.judged[i]!.why ?? "no-chain");
+    process.stderr.write(`SO ${where(s.loc)} ${s.fromId}->${s.toId} dropped=${s.dropped.length} first=${first >= 0 ? `R${first + 1}` : "none"} why=${why}\n`);
+  });
+  process.stderr.write(`SO TOTAL sites=${sites.length}\n`);
 }
