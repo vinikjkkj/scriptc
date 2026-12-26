@@ -21190,6 +21190,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27472-net-blocklist-rules-check-and-json.ts": {
+   "order": [
+    "<repo>/tests/corpus/27472-net-blocklist-rules-check-and-json.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27473-net-blocklist-refuses-connections.ts": {
+   "order": [
+    "<repo>/tests/corpus/27473-net-blocklist-refuses-connections.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27474-net-connect-run-time-record-lookup-answers.ts": {
+   "order": [
+    "<repo>/tests/corpus/27474-net-connect-run-time-record-lookup-answers.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2748-freeze-fresh-local.ts": {
    "order": [
     "<repo>/tests/corpus/2748-freeze-fresh-local.ts"
