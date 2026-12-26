@@ -478,6 +478,18 @@ export function twinMissingAdvice(why: string, loc: SrcLoc): ScrDiagnostic {
   };
 }
 
+/** SC6006 — a module's export that has no untyped value: the namespace object (`await import()`, `import * as` passed on) holds a
+ * function that THROWS when called in its place. A static import of the same name is unaffected. */
+export function namespaceExportStubAdvice(name: string, module: string, why: string, loc: SrcLoc): ScrDiagnostic {
+  return {
+    code: "SC6006",
+    severity: "advice",
+    message: `the '${name}' export of ${module} throws when called through its namespace value: ${why}`,
+    loc,
+    hint: "import it by name where the program calls it; through the namespace value the call raises an SC1090 error at run time",
+  };
+}
+
 /* ── SC5xxx: native FFI ───────────────────────────────────────────────── */
 
 /** SC5001 — the outbound native-FFI manifest is malformed or unreadable. */

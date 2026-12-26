@@ -15574,17 +15574,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         (ts.isSourceFile(decl.parent) || L.nsBlocks.get(decl.parent) === "flattened")
       ) {
         L.noteEdge(sig.name);
-        const funcType: IrType = {
-          kind: "func",
-          params: sig.params.filter((p) => p.mode !== "dynRest").map((p) => p.type),
-          ret: sig.returnType,
-          ...(sig.params.some((p) => p.mode === "dynRest") ? { rest: true as const } : {}),
-          // A SPELLED rest slot: the value's last parameter IS the pack, and
-          // the func type must say so or a fixed-arity slot binds the first
-          // argument where the array belongs (IrType.restIn; lambdaSignature
-          // marks the literal side of the same fact).
-          ...(sig.params.some((p) => p.mode === "rest") ? { restIn: true as const } : {}),
-        };
+        const funcType = declaredFnValueType(sig);
         L.requireExactArityValue(prop, propName, sig.params, funcType);
         return { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc };
       }
@@ -15617,6 +15607,20 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       `the reference to '${propName.text}' (a binding form with no lowering)`,
     );
   }
+
+/** The type of a declared function taken as a VALUE: optional and default slots keep their undefined-armed type (the callee applies the
+ * default), a rest parameter is marked so a call packs it. */
+export function declaredFnValueType(sig: { params: readonly ParamShape[]; returnType: IrType }): IrType & { kind: "func" } {
+  return {
+    kind: "func",
+    params: sig.params.filter((p) => p.mode !== "dynRest").map((p) => p.type),
+    ret: sig.returnType,
+    ...(sig.params.some((p) => p.mode === "dynRest") ? { rest: true as const } : {}),
+    // A SPELLED rest slot: the value's last parameter IS the pack, and the func type must say so or a fixed-arity slot binds the first
+    // argument where the array belongs (IrType.restIn; lambdaSignature marks the literal side of the same fact).
+    ...(sig.params.some((p) => p.mode === "rest") ? { restIn: true as const } : {}),
+  };
+}
 
 /** A node whose body gets its OWN `this`, so a `this` inside it is not the
  * enclosing object-literal method's. Arrows are deliberately absent: they
