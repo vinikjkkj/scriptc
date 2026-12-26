@@ -11962,6 +11962,8 @@ ScrNetSocket *scr_net_connect_lookup(double port, ScrStr *host /*borrowed*/,
                                       ScrClosure *lookup /*moves*/, void *answer_fn); /* +1 */
 void scr_net_lookup_answer(ScrClosure *self, bool has_err, ScrStr *msg /*borrowed, nullable*/,
                             ScrArr *ips /*borrowed, nullable*/);
+void scr_net_lookup_answer_typed(ScrClosure *self, ScrUnion *err, ScrArr *addrs, int32_t null_tag, int64_t address_offset,
+                                 void (*record_release)(void *));
 void scr_net_sock_write_str(ScrNetSocket *s, ScrStr *data /*borrowed*/);
 void scr_net_sock_write_bytes(ScrNetSocket *s, ScrBytes *data /*borrowed*/);
 void scr_net_sock_end(ScrNetSocket *s);

@@ -125,7 +125,7 @@ import {
 } from "./coro.js";
 import { dynFuse } from "../dyn-fuse.js";
 import { mangleCoroFrame, mangleCoroResume, setShapeTokens } from "../mangle.js";
-import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleResolveThunk, mangleVtStruct, mangleWrapper } from "../mangle.js";
+import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleRecordRelease, mangleResolveThunk, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import {
   BlockBuilder,
   CrossParkSlotError,
@@ -13830,6 +13830,37 @@ class LlEmitter {
     return sym;
   }
 
+  /** The lookup-answer closure's fn (emit-async.ts's netLookupAnswerThunkFor): the runtime does the work, told the
+   * program's null tag, where a record holds `address`, and how a record is released. */
+  private netLookupAnswerThunkFor(cbT: IrType): string {
+    if (cbT.kind !== "func" || cbT.params.length !== 2) throw new Error("llvm emitter bug: lookup answer cb shape");
+    const errT = cbT.params[0]!;
+    const addrsT = cbT.params[1]!;
+    if (errT.kind !== "union" || addrsT.kind !== "array" || addrsT.elem.kind !== "record") {
+      throw new Error("llvm emitter bug: lookup answer parameters (frontend must fence)");
+    }
+    const shapeId = addrsT.elem.shapeId;
+    const key = `netlk:${errT.unionId}/${shapeId}`;
+    const seen = this.resolveThunks.get(key);
+    if (seen) return seen;
+    const sym = this.namer.name("sc_netlk", key, this.resolveThunks.size);
+    this.resolveThunks.set(key, sym);
+    const nullTag = this.unionsById.get(errT.unionId)?.arms.findIndex((a) => a.kind === "nullT") ?? -1;
+    const field = this.recordShape(shapeId).fields.findIndex((f) => f.name === "address");
+    if (nullTag < 0 || field < 0) throw new Error("llvm emitter bug: lookup answer lacks its null arm or address field");
+    const offset = `ptrtoint (ptr getelementptr (%${mangleRecordStruct(shapeId)}, ptr null, i32 0, i32 ${field + 1}) to i64)`;
+    this.declare(`declare void @scr_net_lookup_answer_typed(ptr, ptr, ptr, i32, i64, ptr)`);
+    this.resolveThunkDefs.push(
+      `define internal void @${sym}(ptr %cb, ptr %err, ptr %addrs) ${FN_ATTRS} { ; net lookup answer`,
+      `entry:`,
+      `  call void @scr_net_lookup_answer_typed(ptr %cb, ptr %err, ptr %addrs, i32 ${nullTag}, i64 ${offset}, ptr @${mangleRecordRelease(shapeId)})`,
+      `  ret void`,
+      `}`,
+      ``,
+    );
+    return sym;
+  }
+
   /** The CONNECT-listener adapter for a UNION socket slot — emit-async.ts's
    * connectSockThunkFor in IR. The runtime fires (cb, req, sock, head) like
    * an upgrade; the adapter wraps the socket at the union's netSocket arm
@@ -19998,6 +20029,21 @@ class LlEmitter {
       const out = this.own({ name: t, type: e.type });
       this.emitPendingCheck();
       return out;
+    }
+    if (e.fn === "net.connectLookup") {
+      // The caller-resolver dial (C: emit-exprs.ts's case): the answer closure's fn is a per-shape thunk, and the
+      // lookup moves in.
+      const lookupT = e.args[2]!.type;
+      if (lookupT.kind !== "func" || lookupT.params[2]?.kind !== "func") {
+        throw new Error("llvm emitter bug: net.connectLookup resolver shape (frontend must fence)");
+      }
+      const thunk = this.netLookupAnswerThunkFor(lookupT.params[2]);
+      const args = e.args.map((a) => this.emitExpr(a));
+      this.moveTemp(args[2]!);
+      this.declare(`declare ptr @scr_net_connect_lookup(double, ptr, ptr, ptr)`);
+      const t = B.tmp();
+      B.line(`${t} = call ptr @scr_net_connect_lookup(double ${args[0]!.name}, ptr ${args[1]!.name}, ptr ${args[2]!.name}, ptr @${thunk})`);
+      return this.own({ name: t, type: e.type });
     }
     if (e.fn === "net.connect" || e.fn === "net.connectCb") {
       const args = e.args.map((a) => this.emitExpr(a));
