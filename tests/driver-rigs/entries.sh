@@ -36,6 +36,8 @@ case "${base%-llvm}" in
   # what 200 reconnects keep, by owner: the same program built so that every object is its own malloc with its own stack.
   zapo-proxy114perf|zapo-proxy114cuts) entry=zapo-proxy114/zapo-userperf.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
+  zapo-proxy114shared) entry=zapo-proxy114/zapo-shared.ts; extra=(--npm-static ws)
+                    cp -f "$here/zapo-proxy/zapo-shared.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)
