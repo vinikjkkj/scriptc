@@ -2918,11 +2918,12 @@ static int *scr_ciph_select(const char *ciphers, bool *only13) {
     for (size_t k = 0; k < 3; k++) ids[n++] = T13[k].id;
   *only13 = nl == 0;
   size_t n12 = 0;
+  bool accepted12 = false; /* OpenSSL takes the TLS 1.2 part of the list */
   char missing12[80];
   if (nl > 0) {
     ScrCiphState st;
     memset(&st, 0, sizeof st);
-    scr_ciph_list_verdict(cl, nl, &st);
+    accepted12 = scr_ciph_list_verdict(cl, nl, &st) == SCR_CIPH_OK;
     for (size_t i = 0; i < st.norder; i++) {
       const size_t b = st.order[i];
       const int id = SCR_CIPH_IDS[b];
@@ -2943,6 +2944,11 @@ static int *scr_ciph_select(const char *ciphers, bool *only13) {
     char msg[200];
     snprintf(msg, sizeof msg, "tls: the cipher suite %s is not available in this runtime", missing);
     scr_throw_error_msg(SCR_ERR_ERROR, msg, strlen(msg));
+  } else if (nl > 0 && n12 == 0 && accepted12) {
+    /* OpenSSL accepts the list, but every suite it selects is one this TLS library lacks (NULL, anonymous, SRP,
+     * Suite B): said as that, under the code a program already tests for. */
+    static const char m[] = "tls: none of the cipher suites the list selects is available in this runtime";
+    scr_throw_error_msg_code(SCR_ERR_ERROR, m, sizeof m - 1, "ERR_SSL_NO_CIPHER_MATCH");
   } else if (n == 0 || (nl > 0 && n12 == 0)) {
     static const char m[] = "error:0A0000B9:SSL routines::no cipher match";
     scr_throw_error_msg_code(SCR_ERR_ERROR, m, sizeof m - 1, "ERR_SSL_NO_CIPHER_MATCH");

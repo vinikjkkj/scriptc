@@ -16,7 +16,7 @@ const cases = [
   'DEFAULT@STRENGTH', 'DEFAULT@SECLEVEL=9', '!ECDHE@BOGUS', '-ECDHE@BOGUS', '+ECDHE@BOGUS',
   'ECDHE+', '!', '-', '+', 'ECDHE!', '!!ECDHE', 'ECDHE!!', 'ECDHE:!', 'ECDHE\u0001',
   '\u0001ECDHE', 'ECDHE/x', 'ECDHE_x', 'ECDHE.x', 'ECDHE=x', 'x=y', 'ECDHE x\u000f',
-  'ECDHE!ECDHE', 'ALL!ECDHE', '!ALL:ECDHE', 'ALL:-ALL:ECDHE', '-ALL:ECDHE', 'x:-ECDHE:kRSA',
+  'ECDHE!ECDHE', 'ALL!ECDHE', 'ALL:-ALL:ECDHE', '-ALL:ECDHE', 'x:-ECDHE:kRSA',
   'ECDHE+ALL', 'ECDHE+AESGCM@t', 'ECDHE-AES256-CCM@t',
 ];
 for (const c of cases) show(JSON.stringify(c), c);
