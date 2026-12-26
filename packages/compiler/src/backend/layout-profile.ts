@@ -59,6 +59,36 @@ export function layoutProfileTraffic(profile: string): { listens: number; accept
   return head === null ? { listens: 0, accepts: 0 } : { listens: Number(head[1]), accepts: Number(head[2]) };
 }
 
+/** A name is dropped from an order file once this many runs in a row did not record it. */
+const FORGET_AFTER_RUNS = 3;
+
+const KEPT_HEADER = /^# tier: not seen in the last (\d+) run\(s\)/;
+
+/** The new run's order followed by what the previous file listed and this run did not record: a run that covers less than an earlier one
+ * costs little, and no threshold has to say which run was good. Only names the binary still defines are carried, grouped by how many runs
+ * in a row missed them (fewest first, each group in the previous file's order), and a name is forgotten after FORGET_AFTER_RUNS of them.
+ * The group headers are comments, so the file reads like any other order file. */
+export function mergeLayoutOrder(fresh: string, previous: string, defined: ReadonlySet<string>): string {
+  const listed = new Set(fresh.split("\n").filter((l) => l !== "" && !l.startsWith("#")));
+  const kept: string[][] = Array.from({ length: FORGET_AFTER_RUNS - 1 }, () => []);
+  let age = 0;
+  for (const raw of previous.split("\n")) {
+    const line = raw.trim();
+    if (line.startsWith("#")) {
+      age = Number(KEPT_HEADER.exec(line)?.[1] ?? 0);
+      continue;
+    }
+    if (line === "" || listed.has(line) || !defined.has(line)) continue;
+    listed.add(line);
+    kept[age]?.push(line);
+  }
+  let out = fresh;
+  kept.forEach((names, i) => {
+    if (names.length > 0) out += `# tier: not seen in the last ${i + 1} run(s), kept from an earlier one\n${names.join("\n")}\n`;
+  });
+  return out;
+}
+
 /** The function names a binary defines. */
 export function definedFunctionNames(exe: string): Set<string> {
   return new Set(readSymbols(exe).map((s) => s.name));
