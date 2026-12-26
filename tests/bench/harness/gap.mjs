@@ -19,6 +19,8 @@ const base = { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1' }
 const TUN = 'glibc.malloc.trim_threshold=268435456:glibc.malloc.top_pad=33554432:glibc.malloc.mmap_threshold=33554432'
 const ARMS = {
   node: { node: true, env: {} },
+  plain: { env: {} },
+  busy: { env: { SCR_LAB_BUSY_MS: '3000' } },
   cand: { env: {} },
   notext: { env: { SCR_TEXT_DROP: '0' } },
   notrim: { env: { SCR_HEAP_TRIM_MS: '0', SCR_MAP_SHRINK: '0' } },
@@ -30,7 +32,7 @@ const ARMS = {
 }
 // GAP_ARMS / GAP_PERF: comma lists of the arms of pass 1 and of the perf record pass; GAP_STAT=0 skips pass 2
 const listOf = (v, d) => (process.env[v] ? process.env[v].split(',') : d)
-const cmdOf = (n, extra = []) => (ARMS[n].node ? [NODE, ...extra, '--import', 'tsx', entry] : [bin])
+const cmdOf = (n, extra = []) => (ARMS[n].node ? [NODE, ...extra, '--import', 'tsx', entry] : [n === 'plain' ? bins.find((b) => b.startsWith('plain:')).slice(6) : bin])
 const envOf = (n) => ({ ...base, ...ARMS[n].env })
 const resetdb = () => { const r = spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }); if (r.status !== 0) process.exit(3) }
 // MySQL server counters (H3)
@@ -110,22 +112,38 @@ console.log('===== GAP2 perf stat, main thread of the lane only, whole run =====
 console.log(['event', ...Object.keys(st)].join(' | '))
 for (const k of Object.keys(st.cand)) console.log([k, ...Object.values(st).map((s) => s[k])].join(' | '))
 }
-for (const n of listOf('GAP_PERF', ['node', 'cand', 'notext', 'nomem'])) {
-  const data = `${out}/${n}.perf.data`, pj = `${out}/${n}.rec.pmon.json`
-  // the Node arm has died once under perf record (mysql): retry, and say why
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    resetdb()
-    const r = spawnSync(`${W}/pmon`, ['-o', pj, '--', 'perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '2000', '-g', '-e', 'task-clock', '-o', data, '--', ...cmdOf(n, ['--perf-basic-prof', '--interpreted-frames-native-stack'])], { cwd: TREE, env: envOf(n), maxBuffer: 1 << 28, timeout: 3600e3 })
-    console.log(`perf record ${n} attempt ${attempt}: rc=${r.status} ${String(r.stderr).split('\n').filter((l) => /perf record|lost|WARN/i.test(l)).slice(-3).join(' ; ')}`)
-    if (r.status === 0) break
-    console.log(`--- stderr tail\n${String(r.stderr).slice(-2500)}\n--- stdout tail\n${String(r.stdout).slice(-1500)}`)
+const prep = Number(process.env.GAP_PERF_REPS || 3)
+const got = {}
+for (const n of listOf('GAP_PERF', ['node', 'cand', 'busy'])) {
+  got[n] = []
+  for (let k = 0; k < (n === 'busy' ? 1 : prep); k++) {
+    const data = `${out}/${n}.perf.data`, pj = `${out}/${n}.${k}.rec.pmon.json`, js = `${out}/${n}.${k}.cpu.json`
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      resetdb()
+      const r = spawnSync(`${W}/pmon`, ['-o', pj, '--', 'perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '999', '-g', '-e', 'task-clock', '-o', data, '--', ...cmdOf(n, ['--perf-basic-prof', '--interpreted-frames-native-stack'])], { cwd: TREE, env: envOf(n), maxBuffer: 1 << 28, timeout: 3600e3 })
+      console.log(`perf record ${n} rep ${k} attempt ${attempt}: rc=${r.status} ${String(r.stderr).split('\n').filter((l) => /perf record|lost|WARN/i.test(l)).slice(-3).join(' ; ')}`)
+      if (r.status === 0) break
+      console.log(`--- stderr tail\n${String(r.stderr).slice(-2500)}`)
+    }
+    const b = spawnSync('bash', ['-c', `perf script -i ${data} --show-mmap-events -F comm,pid,tid,time,period,ip,sym,dso 2>/dev/null | python3 ${ROOT}/harness/gapcpu.py ${pj} ${ARMS[n].node ? 'node' : cmdOf(n)[0]} ${js}`], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 3600e3 })
+    if (b.status !== 0) console.log(b.stderr.slice(-3000))
+    if (existsSync(js)) got[n].push(JSON.parse(readFileSync(js, 'utf8')))
+    spawnSync('rm', ['-f', data])
   }
-  const b = spawnSync('bash', ['-c', `perf script -i ${data} -F pid,tid,time,ip,sym,dso 2>/dev/null | python3 ${ROOT}/harness/gapbucket.py ${pj} ${out}/${n}.samples.tsv`], { encoding: 'utf8', maxBuffer: 1 << 28 })
-  console.log(`===== GAP3 ${n} =====\n${b.stdout}${b.stderr}`)
-  if (process.env.GAP_SITES === '1' && !ARMS[n].node) {
-    const x = spawnSync('bash', ['-c', `perf script -i ${data} --show-mmap-events -F pid,tid,time,ip,sym,dso 2>/dev/null | tee >(gzip > ${out}/${n}.script.gz) | python3 ${ROOT}/harness/gapsites.py ${pj} ${bin} ${out}/${n}.sites.tsv`], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 3600e3 })
-    console.log(`===== GAP4 sites ${n} =====\n${x.stdout}${x.stderr}`)
-  }
-  spawnSync('rm', ['-f', data])
 }
+const mm = (n, f) => med(got[n].map((r) => f(r) ?? 0)) ?? 0
+const keys = (f, ns) => [...new Set(ns.flatMap((n) => got[n].flatMap((r) => Object.keys(f(r)))))]
+console.log('===== CPU1 controls: symbolizer, resolved addresses, planted busy loop (3000 ms asked) =====')
+for (const n of Object.keys(got)) console.log(`${n}: reps=${got[n].length} total_ms=${got[n].map((r) => Math.round(r.total)).join('/')} busy_loop_ms=${got[n].map((r) => Math.round(r.busy_ms)).join('/')} resolved=${got[n][0]?.resolved} tool=${got[n][0]?.tool}`)
+console.log('===== CPU2 ms of CPU by group, medians of the perf reps: group | compiled | node | compiled-node =====')
+let tc = 0, tn = 0
+for (const [k, c, v] of keys((r) => r.kinds, ['cand', 'node']).map((k) => [k, mm('cand', (r) => r.kinds[k]), mm('node', (r) => r.kinds[k])]).sort((x, y) => (y[1] - y[2]) - (x[1] - x[2]))) { tc += c; tn += v; console.log(`${k} | ${Math.round(c)} | ${Math.round(v)} | ${Math.round(c - v)}`) }
+console.log(`SUM of groups | ${Math.round(tc)} | ${Math.round(tn)} | ${Math.round(tc - tn)}`)
+const ru = (n) => med(of(n).map((r) => r.pm.cpu_ru_ms)), self = (n) => med(of(n).map((r) => r.pm.cpu_self_ms))
+for (const n of names) console.log(`MEASURED without perf: ${n} cpu_ru=${Math.round(ru(n))} cpu_self=${Math.round(self(n))} rest=${Math.round(ru(n) - self(n))}`)
+console.log(`GAP measured cpu_ru compiled-node=${Math.round(ru('cand') - ru('node'))}; sampled sum compiled-node=${Math.round(tc - tn)}; unexplained=${Math.round(ru('cand') - ru('node') - (tc - tn))}`)
+for (const n of ['cand', 'node']) console.log(`pids ${n}: ` + keys((r) => r.pids, [n]).map((k) => `${k}=${Math.round(mm(n, (r) => r.pids[k]))}`).join(' ') + ' | threads: ' + keys((r) => r.threads, [n]).map((k) => `${k}=${Math.round(mm(n, (r) => r.threads[k]))}`).join(' '))
+console.log('===== CPU3 compiled: program package that owns the sample (nearest source frame on the stack) x kind, ms =====')
+for (const [k, v] of keys((r) => r.owners, ['cand']).map((k) => [k, mm('cand', (r) => r.owners[k])]).sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log(`${k} | ${Math.round(v)}`)
+for (const n of ['cand', 'node']) { console.log(`===== CPU4 ${n}: top symbols of rep 0 (ms | dso | symbol) =====`); for (const [d, sym, v] of got[n][0]?.top ?? []) console.log(`${v} | ${d} | ${sym}`) }
 if (db) await db.end()
