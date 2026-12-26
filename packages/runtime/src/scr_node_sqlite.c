@@ -637,6 +637,7 @@ static ScrDyn *ns_blob(const void *p, int n) {
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)(n < 0 ? 0 : n));
   if (b == NULL) return NULL;
   if (n > 0 && p != NULL) memcpy(b->data, p, (size_t)n);
+  scr_bytes_stamp_plain(b); /* Node: a Uint8Array, never a Buffer */
   ScrDyn *d = scr_dyn_new_bytes_ref(b);
   scr_bytes_release(b);
   return d;
