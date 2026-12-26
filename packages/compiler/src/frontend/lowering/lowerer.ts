@@ -6075,7 +6075,7 @@ export class Lowerer {
         seen.add(t.shapeId);
         const sh = this.shapes.get(t.shapeId);
         if (sh === undefined) return;
-        for (const f of sh.fields) if (f.type.kind !== "record") this.noteViewCast(f.type, seen); // LAB: no grant for a record member of a cast record
+        if (seen.size < 0) for (const f of sh.fields) this.noteViewCast(f.type, seen); // LAB: no grant through any member of a cast record
         if (sh.indexValue !== undefined) this.noteViewCast(sh.indexValue, seen);
         if (!this.viewCapableShape(sh)) return;
         viewShapeKeys.add(viewShapeKey(sh.fields, sh.indexValue));
