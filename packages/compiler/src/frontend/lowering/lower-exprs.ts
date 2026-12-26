@@ -5910,10 +5910,10 @@ function instanceofGuardArm(L: Lowerer, rhs: ts.Expression, unionId: string): Ir
       if (narrowed?.kind === "object" && L.classes.get(narrowed.className) !== undefined) {
         return { kind: "dynCheck", value: expr, type: narrowed, loc: expr.loc };
       }
-      // `u instanceof Date` over an `unknown`: the Date handle box, extracted
+      // `u instanceof Date` (or URL, or URLSearchParams) over an `unknown`: the handle box, extracted
       // by the validated checked cast (identity preserved: the handle is
       // retained, not copied).
-      if (narrowed?.kind === "date") {
+      if (narrowed?.kind === "date" || narrowed?.kind === "url" || narrowed?.kind === "searchParams") {
         return { kind: "dynCheck", value: expr, type: narrowed, loc: expr.loc };
       }
       return expr;
@@ -23723,15 +23723,15 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
    * import/require binding of node:url's `URL` (`const { URL } =
    * require('url')`), or the namespace spelling `url.URL`. All three are
    * the same constructor in Node. */
-  function isUrlCtorRef(L: Lowerer, e: ts.Expression): boolean {
+  function isUrlCtorRef(L: Lowerer, e: ts.Expression, name: "URL" | "URLSearchParams" = "URL"): boolean {
     if (ts.isIdentifier(e)) {
-      if (L.isStdlibGlobal(e, "URL")) return true;
+      if (L.isStdlibGlobal(e, name)) return true;
       const bi = L.builtinImportOf(e);
-      return bi !== null && bi.module === "url" && bi.member === "URL";
+      return bi !== null && bi.module === "url" && bi.member === name;
     }
     if (ts.isPropertyAccessExpression(e)) {
       const bi = L.builtinMemberOf(e);
-      return bi !== null && bi.module === "url" && bi.member === "URL";
+      return bi !== null && bi.module === "url" && bi.member === name;
     }
     return false;
   }
@@ -24154,14 +24154,13 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
       // constructor claims it. The folds keep the operand-purity rule of
       // the class folds above (identifier reads only), and the bridge rule
       // of the Set fold (a tag-checked narrowing read folds with it).
-      if (
-        isUrlCtorRef(L, expr.right) &&
-        !L.caughtLocalOf(expr.left)
-      ) {
+      // `x instanceof URLSearchParams` is the same test over its own arm and handle.
+      const urlKind = isUrlCtorRef(L, expr.right) ? "url" : isUrlCtorRef(L, expr.right, "URLSearchParams") ? "searchParams" : null;
+      if (urlKind !== null && !L.caughtLocalOf(expr.left)) {
         const left = L.lowerExpr(expr.left);
         if (left.type.kind === "union") {
           const def = L.unions.get(left.type.unionId);
-          const tags = def ? def.arms.flatMap((a, i) => (a.kind === "url" ? [i] : [])) : [];
+          const tags = def ? def.arms.flatMap((a, i) => (a.kind === urlKind ? [i] : [])) : [];
           if (tags.length >= 1) {
             return armTagsTest(L, left, tags, loc);
           }
@@ -24170,7 +24169,7 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
           left.kind === "varRef" ||
           (left.kind === "unionNarrow" && left.value.kind === "varRef") ||
           narrowBridgeArm(left)?.kind === "varRef";
-        if (pureUrlRead && left.type.kind === "url") {
+        if (pureUrlRead && left.type.kind === urlKind) {
           return { kind: "boolLit", value: true, type: BOOL, loc };
         }
         // Anything else that is statically NOT a URL (a primitive, a record,
@@ -24181,9 +24180,9 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
         // reference, so the handle answers at run time. An engine-held value
         // (jsval) stays refused: the engine may hold any object.
         if (left.type.kind === "dyn") {
-          return { kind: "libCall", fn: "url.dynInstanceOf", args: [left], type: BOOL, loc };
+          return { kind: "libCall", fn: urlKind === "url" ? "url.dynInstanceOf" : "url.dynIsSearchParams", args: [left], type: BOOL, loc };
         }
-        if (left.type.kind !== "jsval" && left.type.kind !== "url" && left.type.kind !== "union") {
+        if (left.type.kind !== "jsval" && left.type.kind !== urlKind && left.type.kind !== "union") {
           const result: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
           if (pureUrlRead) return result;
           return {

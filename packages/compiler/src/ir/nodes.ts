@@ -6204,6 +6204,7 @@ export type IrLibFn =
   | "dyn.errInstanceof"
   | "tls.dynInstanceOf"
   | "url.dynInstanceOf"
+  | "url.dynIsSearchParams"
   /** `u instanceof <runtime class>` on an unknown value (scr_stream.c, arg 1 = the class
    * code): the stream and emitter vtable intervals for objects, the handle-kind table for
    * sockets, http messages, child stdio, servers. */

@@ -4670,6 +4670,7 @@ int scr_dyn_handle_drain(ScrDyn *arr, const ScrDyn *src) { return dyn_iter_drain
 
 /* `u instanceof URL` on an unknown value: a URL crosses into 'unknown' as its handle. */
 bool scr_url_dyn_instanceof(const ScrDyn *d) { return d->kind == SCR_DYN_HANDLE && d->v.handle.tag == SCR_DYNH_URL; }
+bool scr_url_dyn_is_search_params(const ScrDyn *d) { return d->kind == SCR_DYN_HANDLE && d->v.handle.tag == SCR_DYNH_SEARCHPARAMS; }
 
 void scr_dyn_handle_install(ScrDynHandleTag tag, const ScrDynHandleOps *ops) {
   scr_dynh_ops[tag] = ops;
