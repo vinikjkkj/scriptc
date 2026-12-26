@@ -34,7 +34,8 @@ const log = createWriteStream(join(OUT, 'app.log'))
 // uprobes on the collector's two entries (compiled arm only) and every switch of the app off the CPU, with stacks
 const extra: string[] = []
 const SYS = process.env.PROBE === 'sys' // syscalls only, both arms, no sampling
-if (process.env.PROBE && !SYS && !label.startsWith('node')) {
+const CPU = process.env.PROBE === 'cpu' // on-CPU stacks only, both arms
+if (process.env.PROBE && !SYS && !CPU && !label.startsWith('node')) {
   const { spawnSync } = await import('node:child_process')
   for (const f of ['scr_collect_cycles', 'scr_collect_cycles_idle']) for (const spec of [f, f + '%return']) {
     const r = spawnSync('sudo', ['perf', 'probe', '-x', exe, '-a', spec], { encoding: 'utf8' })
@@ -42,7 +43,8 @@ if (process.env.PROBE && !SYS && !label.startsWith('node')) {
     if (r.status !== 0) console.log('PROBE uprobe failed', spec, String(r.stderr).slice(0, 300))
   }
 }
-const PERF = SYS ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-m', '16M', '-e', 'raw_syscalls:sys_enter', '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] })
+const PERF = CPU ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '20000', '-g', '-m', '32M', '-e', 'cpu-clock', '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] })
+  : SYS ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-m', '16M', '-e', 'raw_syscalls:sys_enter', '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] })
   : process.env.PROBE ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '999', '-g', '-m', '16M', '-e', 'cpu-clock', '-e', 'syscalls:sys_enter_epoll_wait', '-e', 'syscalls:sys_exit_epoll_wait',
   '-e', 'syscalls:sys_enter_epoll_pwait', '-e', 'syscalls:sys_exit_epoll_pwait', '-e', 'sched:sched_switch', ...extra, '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
 app.stdout.on('data', (d) => log.write(d)); app.stderr.on('data', (d) => log.write(d))
@@ -131,8 +133,8 @@ for (const l of report) console.log(l)
 writeFileSync(join(OUT, 'cases.json'), JSON.stringify(cases.map((c) => ({ id: c.id, creds: c.creds, createSent: c.create.sent, removeSent: c.remove.sent, removeGot: c.remove.got, createGot: c.create.got, mode: c.mode, loadAt: (c as any).loadAt, stmts: (c as any).stmts }))))
 if (PERF) {
   const { execSync } = await import('node:child_process')
-  execSync(`sudo perf script -i ${join(OUT, 'perf.data')} -F ${SYS ? 'tid,time,event,trace' : 'comm,tid,time,event,trace,ip,sym'} > ${join(OUT, 'perf.txt')}`, { maxBuffer: 1 << 28 })
-  console.log(`PROBE|${label}`); console.log(execSync(`python3 ${join(import.meta.dirname, SYS ? 'syscount.py' : 'probe.py')} ${join(OUT, 'perf.txt')} ${app.pid} ${join(OUT, 'cases.json')} ${Date.now() / 1000 - Number(process.hrtime.bigint()) / 1e9}`, { maxBuffer: 1 << 28 }).toString())
+  execSync(`sudo perf script -i ${join(OUT, 'perf.data')} -F ${SYS ? 'tid,time,event,trace' : CPU ? 'tid,time,ip,sym,dso' : 'comm,tid,time,event,trace,ip,sym'} > ${join(OUT, 'perf.txt')}`, { maxBuffer: 1 << 28 })
+  console.log(`PROBE|${label}`); console.log(execSync(`python3 ${join(import.meta.dirname, SYS ? 'syscount.py' : CPU ? 'cpuwin.py' : 'probe.py')} ${join(OUT, 'perf.txt')} ${app.pid} ${join(OUT, 'cases.json')} ${Date.now() / 1000 - Number(process.hrtime.bigint()) / 1e9}`, { maxBuffer: 1 << 28 }).toString())
   execSync(`sudo rm -f ${join(OUT, 'perf.data')} ${join(OUT, 'perf.txt')}`)
 }
 await server.stop(); log.end(); await admin.end()
