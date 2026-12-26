@@ -15181,7 +15181,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
           // Reflect.ownKeys is typed `(string | symbol)[]`; the dyn tree holds
           // string keys only, so it crosses as the checked string array and
           // widens into the checker's element union like any other array.
-          if (reflectOwnKeys && !L.untypedSymbolWrites()) {
+          if (reflectOwnKeys && !L.untypedSymbolWrites() && ![...L.classes.values()].some((c) => (c.symbolFields?.size ?? 0) > 0)) {
             // No source stores a symbol-keyed property through an untyped receiver: the dyn tree holds string keys only, so the walk
             // crosses as the checked string array (the union element type then widens like any other array).
             return L.coerceToExpected(names, arrayOf(STRING));

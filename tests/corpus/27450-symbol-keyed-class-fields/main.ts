@@ -97,3 +97,31 @@ class Sub extends Base {
 const s = new Sub();
 s.rename("sub");
 console.log(s.who(), s[KIND], s);
+
+
+// Through an untyped value the slots are still symbol properties: listings, copies and inspect carry them.
+const SAME1 = Symbol("same");
+const SAME2 = Symbol("same");
+const OWN = Symbol("own");
+class Held {
+  [SAME1] = "one";
+  p = 1;
+}
+class Holder extends Held {
+  [OWN] = { deep: [1, 2] };
+  q = 2;
+}
+const held: any = new Holder();
+console.log(held);
+console.log(Object.getOwnPropertySymbols(held));
+console.log(Reflect.ownKeys(held));
+console.log(Object.keys(held).join(), held[SAME1], held[SAME2], held[OWN].deep.length);
+console.log(SAME1 in held, SAME2 in held, Object.hasOwn(held, SAME1), Object.hasOwn(held, SAME2));
+console.log({ ...held });
+const copied: any = Object.assign({}, held);
+console.log(copied, copied[SAME1], copied[SAME2]);
+const merged: any = Object.assign({ z: 0 }, held);
+console.log(merged);
+class Lone { [SAME2] = 7; }
+const lone: any = new Lone();
+console.log(lone, { ...lone }, lone[SAME1], lone[SAME2]);
