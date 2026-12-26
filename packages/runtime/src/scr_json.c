@@ -12468,7 +12468,7 @@ static void scr_dyn_path_render(ScrJsonBuf *b, const ScrDynPath *p) {
   scr_dyn_path_render(b, p->parent);
   if (p->key) {
     scr_jb_putc(b, '.');
-    scr_jb_puts(b, p->key);
+    scr_jb_puts(b, p->key + (p->key[0] == '\001')); /* \001 marks a connect option */
   } else {
     char idx[32];
     snprintf(idx, sizeof idx, "[%zu]", p->index);
@@ -12517,6 +12517,10 @@ void scr_dyn_check_fail(const ScrDynPath *path, const char *want, const ScrDyn *
   scr_dyn_path_render(&b, path);
   scr_jb_puts(&b, ", got ");
   scr_jb_puts(&b, scr_dyn_kind_name(got));
+  const ScrDynPath *root = path;
+  while (root != NULL && root->parent != NULL) root = root->parent;
+  if (root != NULL && root->key != NULL && root->key[0] == '\001')
+    scr_jb_puts(&b, " (a net / tls connect option: Node does not check its declared type and goes on with the value)");
   /* A real TypeError instance: catch bindings narrow it with instanceof
    * and read the path off e.message; the uncaught line ("Uncaught
    * TypeError: expected ...") is byte-identical to the old string form. */
@@ -17471,6 +17475,49 @@ ScrDyn *scr_dyn_assign(ScrDyn *target, const ScrDyn *src) {
 #endif
   scr_dyn_assign_from(target, src);
   return scr_dyn_retain(target);
+}
+
+static bool scr_dyn_rest_skips(const ScrDyn *skip, const char *key, size_t len) {
+  for (size_t i = 0; i < skip->v.arr.len; i++) {
+    const ScrStr *k = skip->v.arr.items[i]->v.str;
+    if (k->len == len && memcmp(k->data, key, len) == 0) return true;
+  }
+  return false;
+}
+
+ScrDyn *scr_dyn_rest_of(const ScrDyn *src, const ScrDyn *skip) {
+  SCR_VIEW_FRESH(src);
+  if (src->kind == SCR_DYN_UNDEF || src->kind == SCR_DYN_NULL) {
+    const char *m = "Cannot destructure a value that is undefined or null";
+    scr_throw_error_msg(SCR_ERR_TYPE, m, strlen(m));
+    return NULL;
+  }
+  ScrDyn *out = scr_dyn_new_obj();
+  if (src->kind != SCR_DYN_OBJ) {
+    /* any other receiver: copy whole, then take the named keys off */
+    scr_dyn_assign_from(out, src);
+    for (size_t i = 0; !scr_exc_pending() && i < skip->v.arr.len; i++) (void)scr_dyn_key_delete_sloppy(out, skip->v.arr.items[i]->v.str);
+  } else {
+    const size_t n = src->v.obj.len;
+    for (size_t i = 0; i < n && src->v.obj.len == n; i++) {
+      const ScrDynEntry *e = &src->v.obj.entries[i];
+      if (scr_dyn_rest_skips(skip, e->key, e->key_len)) continue;
+      ScrStr *k = scr_str_new(e->key, e->key_len);
+      bool sl_skip = false;
+      ScrDyn *mv = scr_dyn_obj_entry_read((ScrDyn *)src, e, &sl_skip);
+      if (mv != NULL) scr_dyn_obj_set(out, k->data, k->len, mv);
+      scr_str_release(k);
+      if (mv == NULL && !sl_skip) break; /* the getter threw */
+    }
+#ifdef SCR_SYMTAB
+    if (!scr_exc_pending() && scr_dyn_sym_copy_enum != NULL && scr_dyn_ext(src)->syms != NULL) scr_dyn_sym_copy_enum(out, src);
+#endif
+  }
+  if (scr_exc_pending()) {
+    scr_dyn_release(out);
+    return NULL;
+  }
+  return out;
 }
 
 /* Variadic Object.assign's argument pack (the `Object.assign({},

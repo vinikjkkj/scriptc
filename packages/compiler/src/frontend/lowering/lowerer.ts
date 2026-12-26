@@ -6041,7 +6041,7 @@ export class Lowerer {
           noteKey(largs[1]);
         } else if (
           fnName.startsWith("island.") || fnName.startsWith("dyn.reflect") || fnName.startsWith("dyn.defineProp") ||
-          fnName === "dyn.expandoBind" || fnName === "dyn.assign" || fnName === "dyn.assignAll" || fnName === "dyn.cloneOwn" ||
+          fnName === "dyn.expandoBind" || fnName === "dyn.assign" || fnName === "dyn.restOf" || fnName === "dyn.assignAll" || fnName === "dyn.cloneOwn" ||
           fnName === "dyn.proxyNew" || fnName === "dyn.proxyRevocable" || fnName.startsWith("dyn.objCreate")
         ) {
           this.dynMemberAny = true;
