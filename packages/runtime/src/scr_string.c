@@ -2756,7 +2756,28 @@ double scr_string_to_number(ScrStr *s) {
   return r;
 }
 
+/* String(n) of a small non-negative integer is one immortal static: no allocation, no release, and every holder of the same number shares the
+ * bytes. Static data only (file-backed, nothing runs at start-up). A consumer never mutates or frees a string of rc == IMMORTAL, the contract the
+ * one-byte strings of scr_str_new already rely on. */
+#define SCR_SMALLINT_MAX 1000
+#define SCR_SI(s) {SCR_STR_IMMORTAL, sizeof(s) - 1, sizeof(s) - 1, s}
+#define SCR_SI10(p) \
+  SCR_SI(p "0"), SCR_SI(p "1"), SCR_SI(p "2"), SCR_SI(p "3"), SCR_SI(p "4"), SCR_SI(p "5"), SCR_SI(p "6"), SCR_SI(p "7"), SCR_SI(p "8"), SCR_SI(p "9")
+#define SCR_SI100(p) \
+  SCR_SI10(p "0"), SCR_SI10(p "1"), SCR_SI10(p "2"), SCR_SI10(p "3"), SCR_SI10(p "4"), SCR_SI10(p "5"), SCR_SI10(p "6"), SCR_SI10(p "7"), \
+      SCR_SI10(p "8"), SCR_SI10(p "9")
+static const SCR_STR_LIT(4) scr_smallint[] = {
+    SCR_SI10(""),   SCR_SI10("1"),  SCR_SI10("2"),  SCR_SI10("3"),  SCR_SI10("4"),  SCR_SI10("5"),  SCR_SI10("6"),
+    SCR_SI10("7"),  SCR_SI10("8"),  SCR_SI10("9"),  SCR_SI100("1"), SCR_SI100("2"), SCR_SI100("3"), SCR_SI100("4"),
+    SCR_SI100("5"), SCR_SI100("6"), SCR_SI100("7"), SCR_SI100("8"), SCR_SI100("9")};
+_Static_assert(sizeof scr_smallint / sizeof scr_smallint[0] == SCR_SMALLINT_MAX, "one entry per small integer, in order");
+
 ScrStr *scr_f64_to_scrstr(double x) {
+  /* -0 compares equal to 0 and prints as "0", as String(-0) does; NaN fails both tests. */
+  if (x >= 0 && x < SCR_SMALLINT_MAX) {
+    const uint32_t i = (uint32_t)x;
+    if ((double)i == x) return (ScrStr *)&scr_smallint[i];
+  }
   char buf[32];
   size_t len = scr_f64_to_str(x, buf);
   return scr_str_new(buf, len);
