@@ -2078,6 +2078,7 @@ export class LlDyn {
           B.line(`store ptr ${ts}, ptr ${tsp}`);
         }
         const buildInternal = new Set(internalSlotFields(shape));
+        const lazyMember = (f: { name: string; type: IrType }): boolean => !soft && !dial && !inst && !jsv && shape.lazyFn === true && f.type.kind === "func";
         const emitDcMember = (f: { name: string; type: IrType }, mem: LlDcAcc): void => {
           const fieldWant = host.cstr(this.dynDesc(f.type));
           const utag = f.type.kind === "union" ? host.undefinedArmTag(f.type) : -1;
@@ -2333,9 +2334,29 @@ export class LlDyn {
             failRet(releaseR, fieldWant, "null", pathSlot);
             B.startBlock(lp);
             mem.setPath();
-            const v = B.tmp();
-            B.line(`${v} = call ${this.valTy(f.type)} @${this.dynCheckHelper(f.type)}(ptr ${m}, ptr ${pathSlot})`);
-            mem.store(f.type, v);
+            // A lazy slot (ir/lazy-func-slots.ts) keeps the function; anything else takes the cast here, and throws here.
+            if (lazyMember(f)) {
+              host.declare(`declare ptr @scr_lazy_clo_new(ptr)`);
+              const walker = this.dynCheckHelper(f.type);
+              const lz = B.tmp();
+              B.line(`${lz} = call ptr @scr_lazy_clo_new(ptr ${m})`);
+              mem.store(f.type, lz);
+              const none = B.tmp();
+              B.line(`${none} = icmp eq ptr ${lz}, null`);
+              const lCast = B.newLabel("dcr.lc");
+              const lDone = B.newLabel("dcr.ld");
+              B.condBr(none, lCast, lDone);
+              B.startBlock(lCast);
+              const v = B.tmp();
+              B.line(`${v} = call ptr @${walker}(ptr ${m}, ptr ${pathSlot})`);
+              mem.store(f.type, v);
+              B.br(lDone);
+              B.startBlock(lDone);
+            } else {
+              const v = B.tmp();
+              B.line(`${v} = call ${this.valTy(f.type)} @${this.dynCheckHelper(f.type)}(ptr ${m}, ptr ${pathSlot})`);
+              mem.store(f.type, v);
+            }
             dropM();
             dropAcc();
             afterHard("dcr", releaseR, "ptr null");
@@ -2351,7 +2372,7 @@ export class LlDyn {
         });
         // Interchangeable members: not an internal slot, and decided by their type and by owning an own-mask bit (the C twin compares the emitted text).
         const dcSig = (f: { name: string; type: IrType }): string | null => {
-          if (buildInternal.has(f.name)) return null;
+          if (buildInternal.has(f.name) || lazyMember(f)) return null;
           return `${typeKey(f.type)}|${maskKeyBit(shape, f.name) === null ? "n" : "m"}`;
         };
         const emitDcLoop = (fs: { name: string; type: IrType }[]): void => {
@@ -3408,6 +3429,14 @@ export class LlDyn {
           B.line(`${vx} = call ptr @scr_rec_view_cross(ptr ${vw})`);
           B.terminate(`ret ptr ${vx}`);
           B.startBlock(lN);
+        }
+        // LAZY SLOTS (emit-walkers.ts's row): the members are read below, so their adapters are built here.
+        for (const f of shape.lazyFn === true ? shape.fields : []) {
+          if (f.type.kind !== "func") continue;
+          host.declare(`declare void @scr_lazy_clo_fill(ptr, ptr)`);
+          const lp = B.tmp();
+          B.line(`${lp} = getelementptr inbounds %${struct}, ptr %v, i64 0, i32 ${fieldIndex.get(f.name)!} ; .${f.name}`);
+          B.line(`call void @scr_lazy_clo_fill(ptr ${lp}, ptr @${this.dynCheckHelper(f.type)})`);
         }
         const loadFieldOf = (fname: string, ft: IrType): string => {
           const p = B.tmp();

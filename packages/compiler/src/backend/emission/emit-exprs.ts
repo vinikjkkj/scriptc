@@ -2811,6 +2811,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return E.newTemp(e.type, `scr_numslot_get(${field}, ${raw})`);
           }
         }
+        if (e.kind === "recordGet" && e.type.kind === "func" && E.recordsById.get(e.shapeId)?.lazyFn === true) {
+          // The first read of a lazy slot builds the adapter and keeps it, so every later read is the same closure.
+          E.line(`scr_lazy_clo_fill(&${field}, (void *)&${E.dynCheckHelper(e.type)});`);
+        }
         if (e.kind === "fieldGet" && e.nullTest) return E.newTemp(e.type, `(${field} == NULL)`);
         if (e.kind === "fieldGet" && e.tagTest) return E.newTemp(e.type, `(${field}->tag ${e.tagTest.negated ? "!=" : "=="} ${e.tagTest.tag})`);
         return E.newTemp(e.type, isRefCounted(e.type) ? retainCallC(e.type, field) : field);

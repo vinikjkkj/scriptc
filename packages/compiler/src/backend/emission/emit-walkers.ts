@@ -2906,6 +2906,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           const readFn = bind ? "scr_dyn_obj_member_get" : "scr_dyn_obj_data_get";
           const mDecl = bind ? "ScrDyn *m" : "const ScrDyn *m";
           const drop = bind ? `    scr_dyn_release(m);` : null;
+          const lazy = !soft && !wide && !inst && !jsv && shape.lazyFn === true && f.type.kind === "func";
           d.push(`  {`);
           d.push(`    ScrDynPath p = { path, ${keyLit}, 0 };`);
           // The OWN half of the read the field itself takes through
@@ -3052,12 +3053,19 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             d.push(`    }`);
           } else {
             d.push(fail(`    `, "record.field", `!m`, `NULL`, `${rel("r")}; `, fieldWant, `NULL`, `&p`));
-            d.push(`    r->${mangleField(f.name)} = ${E.dynCheckHelper(f.type)}(m, &p);`);
+            // A lazy slot (ir/lazy-func-slots.ts) keeps the function; anything else takes the cast here, and throws here.
+            if (lazy) d.push(`    r->${mangleField(f.name)} = scr_lazy_clo_new(m);`, `    if (r->${mangleField(f.name)} == NULL) r->${mangleField(f.name)} = ${E.dynCheckHelper(f.type)}(m, &p);`);
+            else d.push(`    r->${mangleField(f.name)} = ${E.dynCheckHelper(f.type)}(m, &p);`);
             if (drop) d.push(drop);
             if (dropAcc) d.push(dropAcc);
             d.push(`    if (scr_exc_pending()) { ${rel("r")}; return NULL; }`);
           }
           d.push(`  }`);
+          if (lazy) {
+            E.dynCheckHelper(f.type); /* the read's adapter walker exists even when no value reaches the eager arm */
+            buildBlocks.push(null);
+            continue;
+          }
           {
             const member = mangleField(f.name);
             buildBlocks.push({
@@ -3710,6 +3718,10 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // VIEW GRANT: a view converts to the OBJECT it is a view of - the same object, not a copy.
         if (!shape.tuple && shape.view === true) {
           d.push(`  if (v->${VIEW_MEMBER}) return scr_rec_view_cross(v->${VIEW_MEMBER});`);
+        }
+        // LAZY SLOTS: the members are read below, so their adapters are built here.
+        for (const f of shape.lazyFn === true ? shape.fields : []) {
+          if (f.type.kind === "func") d.push(`  scr_lazy_clo_fill(&v->${mangleField(f.name)}, (void *)&${E.dynCheckHelper(f.type)});`);
         }
         const cyclicRec = E.traceAdapterC(t) !== null;
         if (cyclicRec) d.push(`  scr_dyn_from_enter(v);`);
