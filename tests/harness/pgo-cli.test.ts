@@ -173,6 +173,8 @@ console.log("done", acc);
       // the same program run with its work switched off records far less: the functions the file already lists are kept behind the new ones,
       // and forgotten after three runs in a row that did not record them
       const names = (text: string): string[] => [...parseLayoutOrder(text).rank.keys()];
+      // the profiling run called every function of the program, so the file lists every one of them
+      expect(names(full).filter((name) => /^sc_.*f\d+/.test(name)).length).toBeGreaterThanOrEqual(n);
       let shortRun = "";
       const short = (): string => {
         const s = run(["build", entry, "--backend", backend, "--pgo-run", "env PGO_TEST_SHORT=1 {bin}", "-o", bin]);
