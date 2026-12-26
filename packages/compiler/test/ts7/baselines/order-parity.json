@@ -21148,6 +21148,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27446-emitter-root-registration-shares-the-common-names.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27446-emitter-root-registration-shares-the-common-names.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2745-digest-input-isarray-narrowed.ts": {
    "order": [
     "<repo>/tests/corpus/2745-digest-input-isarray-narrowed.ts"
