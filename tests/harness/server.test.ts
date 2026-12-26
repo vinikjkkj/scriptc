@@ -21,6 +21,7 @@
  * hygiene runs over every case. This file is the template the TLS and
  * http2 lanes inherit (the design note atop scr_net.c has the story). */
 import { spawn } from "node:child_process";
+import { endServerOfDriver, isNodeCrash, NodeCrash, rerunLane } from "./node-crash.js";
 import { createHash } from "node:crypto";
 import { closeSync, existsSync, globSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -58,7 +59,7 @@ interface ProgramRun {
 
 /** Runs one lane: spawn the server program, follow the PORT protocol when
  * the case has a driver, and collect all three compared legs. */
-function runLane(cmd: string, args: string[], driver: string | null): Promise<ProgramRun> {
+function runLaneOnce(cmd: string, args: string[], driver: string | null): Promise<ProgramRun> {
   return new Promise((resolve, reject) => {
     const sout = stdoutFile();
     const child = spawn(cmd, args, { stdio: ["ignore", sout.fd, "pipe"] });
@@ -66,6 +67,7 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
     let errText = "";
     let driverStdout = "";
     let driverStarted = false;
+    let driverFailed = false;
     let driverDone: Promise<void> = Promise.resolve();
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
@@ -111,9 +113,8 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
                   `driver exited ${code ?? sig}\ndriver stdout so far:\n${driverStdout}\ndriver stderr:\n${driverErr}\nserver stderr so far:\n${errText}`,
                 );
                 clearTimeout(timer);
-                child.kill("SIGKILL");
-                rej(why);
-                reject(why);
+                driverFailed = true;
+                void endServerOfDriver(child, cmd === "node", () => errText, { exit: code ?? sig, stderr: driverErr }, why).then(reject);
               }
             });
           });
@@ -124,6 +125,11 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
       clearTimeout(timer);
       const out = readFileSync(sout.path);
       rmSync(sout.dir, { recursive: true, force: true });
+      if (driverFailed) return;
+      if (cmd === "node" && isNodeCrash(code, errText)) {
+        reject(new NodeCrash(`node server program exited ${code}`));
+        return;
+      }
       if (signal) {
         reject(new Error(`server program died to ${signal}\nstderr:\n${errText}`));
         return;
@@ -138,6 +144,11 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
       );
     });
   });
+}
+
+/** A lane whose Node driver (or Node server) fast-failed is run again; see node-crash.ts. */
+function runLane(cmd: string, args: string[], driver: string | null): Promise<ProgramRun> {
+  return rerunLane(`lane ${driver ?? args[0] ?? cmd}`, () => runLaneOnce(cmd, args, driver));
 }
 
 /* The two emitters. http2 programs run on both (the LLVM lane is the same

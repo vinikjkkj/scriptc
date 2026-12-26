@@ -29,6 +29,7 @@ import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, test } from "vitest";
 import { oracleTextFor, publishOracle } from "./oracle-route.js";
+import { isNodeCrash, rerunNodeCrash } from "./node-crash.js";
 import { compile } from "@scriptc/compiler";
 import { corpusSlice, partSuffix, shardSuffix } from "./shard.js";
 import { oracleNote, runCaptured } from "./captured-run.js";
@@ -393,7 +394,11 @@ export function defineLlvmDifferentialSuite(part = 1, parts = 1): void {
           (async () => {
             const t = performance.now();
             try {
-              return await runBinary("node", nodeOracleArgs(file));
+              return await rerunNodeCrash(
+                `oracle ${file}`,
+                () => runBinary("node", nodeOracleArgs(file)),
+                (r) => isNodeCrash(r.exitCode, r.stderr),
+              );
             } finally {
               tapPhase("oracle.spawn", performance.now() - t);
             }

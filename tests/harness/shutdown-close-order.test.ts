@@ -31,8 +31,9 @@
  * net-close-order-request; this file is what keeps a future rate from
  * creeping back under them. */
 import { spawn } from "node:child_process";
+import { endServerOfDriver, isNodeCrash, NodeCrash, rerunLane } from "./node-crash.js";
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
@@ -75,17 +76,34 @@ interface Lane {
   driverExit: number | null;
 }
 
+/** A file for a driver's stderr (a pipe write is lost when node fast-fails). `take` returns it, echoes it and removes it. */
+function driverStderrFile(): { fd: number; take: () => string } {
+  mkdirSync(cacheDir, { recursive: true });
+  const dir = mkdtempSync(join(cacheDir, "driver-stderr-"));
+  const path = join(dir, "stderr");
+  return {
+    fd: openSync(path, "w"),
+    take: () => {
+      const text = readFileSync(path, "utf8");
+      process.stderr.write(text);
+      rmSync(dir, { recursive: true, force: true });
+      return text;
+    },
+  };
+}
+
 /* The PORT protocol and the three compared legs, exactly as
  * server.test.ts's runLane defines them — kept a separate copy on purpose:
  * this file must not change behavior if that harness's spawn shape moves,
  * or a rate measured here would silently be a rate of something else. */
-function runLane(cmd: string, args: string[], driver: string | null): Promise<Lane> {
+function runLaneOnce(cmd: string, args: string[], driver: string | null): Promise<Lane> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [];
     let errText = "";
     let driverStdout = "";
     let driverStarted = false;
+    let driverCrashed = false;
     let driverDone: Promise<number | null> = Promise.resolve(null);
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
@@ -99,15 +117,33 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<La
         if (m) {
           driverStarted = true;
           driverDone = new Promise<number | null>((res) => {
-            const d = spawn("node", [driver, m[1]!], { stdio: ["ignore", "pipe", "inherit"] });
+            const derr = driverStderrFile();
+            const d = spawn("node", [driver, m[1]!], { stdio: ["ignore", "pipe", derr.fd] });
+            closeSync(derr.fd);
             d.stdout.on("data", (c: Buffer) => (driverStdout += c.toString("utf8")));
-            d.on("close", (code) => res(code));
+            d.on("close", (code) => {
+              const stderr = derr.take();
+              if (!isNodeCrash(code, stderr)) {
+                res(code);
+                return;
+              }
+              // The server waits for a peer that is gone: end it now.
+              driverCrashed = true;
+              clearTimeout(timer);
+              const why = new Error(`driver exited ${code}`);
+              void endServerOfDriver(child, cmd === "node", () => errText, { exit: code, stderr }, why).then(reject);
+            });
           });
         }
       }
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      if (driverCrashed) return;
+      if (cmd === "node" && isNodeCrash(code, errText)) {
+        reject(new NodeCrash(`node server program exited ${code}`));
+        return;
+      }
       if (signal) {
         reject(new Error(`server program died to ${signal}\nstderr:\n${errText}`));
         return;
@@ -128,6 +164,11 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<La
       );
     });
   });
+}
+
+/** A lane whose Node driver (or Node server) fast-failed is run again; see node-crash.ts. */
+function runLane(cmd: string, args: string[], driver: string | null): Promise<Lane> {
+  return rerunLane(`lane ${driver ?? args[0] ?? cmd}`, () => runLaneOnce(cmd, args, driver));
 }
 
 /* THE ORACLE IS SAMPLED, NOT TRUSTED ONCE.
