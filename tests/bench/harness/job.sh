@@ -101,7 +101,7 @@ if [ "$program" = rest ]; then
   # RACE=1 (lab): create-then-remove, compiled and Node, read by racecreate.mts instead of the timed runs
   if [ -n "${RACE:-}" ]; then
     mkdir -p "$BENCH_WORK/result"
-    for _n in 1 2; do
+    for _n in $(seq 1 "${RACE_REPS:-2}"); do
       for _l in cand node; do
         if [ $_l = node ]; then _cmd=("$BENCH_NODE" ${PROBE:+--perf-basic-prof} "$BENCH_WORK/rest/zapo-rest-mysql.ts"); else _cmd=("$BENCH_WORK/out/cand/zapo-rest-mysql-$BACKEND.bin"); fi
         ( cd "$TREE" && RR_OUT="$BENCH_WORK/result" RR_APPDIR="$BENCH_WORK/rest" RR_DBPORT="${ZAPO_TEST_MYSQL_PORT:-3306}" ZAPO_FAKE_SERVER="$TREE/packages/fake-server" \
