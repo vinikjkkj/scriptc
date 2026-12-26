@@ -19742,6 +19742,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26750-http-request-socket-error-listeners.ts": {
+   "order": [
+    "<repo>/tests/corpus/26750-http-request-socket-error-listeners.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/26750-node-sqlite-statements-in-memory-and-on-a-file-like-node.ts": {
    "order": [
     "<repo>/tests/corpus/26750-node-sqlite-statements-in-memory-and-on-a-file-like-node.ts"
