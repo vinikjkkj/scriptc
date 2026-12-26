@@ -48,7 +48,7 @@ jobs:
             case "$d" in
               mysql2|pg|ioredis|mongodb) out+=("\"$d\"") ;;
               ws-roundtrip|ws-roundtrip-llvm|ws-roundtrip-asan|ws-roundtrip-llvm-asan|ws-peer|ws-peer-llvm|ws-peer-asan|ws-peer-llvm-asan) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm|mysql2-tls|mysql2-tls-llvm|pg-tls|pg-tls-llvm|ioredis-tls|ioredis-tls-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
           done
@@ -186,6 +186,32 @@ jobs:
         with:
           name: driver-${{ matrix.driver }}-bin
           path: out
+      # The *-tls entries: hand the mysql service's own CA out, give postgres a certificate and start a TLS-only redis.
+      - name: TLS for the *-tls entries
+        if: ${{ contains(matrix.driver, '-tls') }}
+        env:
+          MYSQL_ID: ${{ job.services.mysql.id }}
+          PG_ID: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/tls"; mkdir -p "$d"
+          docker cp "$MYSQL_ID:/var/lib/mysql/ca.pem" "$d/mysql-ca.pem"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+            -keyout "$d/server.key" -out "$d/server.crt"
+          chmod 644 "$d/server.key" "$d/server.crt"
+          docker cp "$d/server.crt" "$PG_ID:/tmp/server.crt"
+          docker cp "$d/server.key" "$PG_ID:/tmp/server.key"
+          docker exec "$PG_ID" bash -c 'cp /tmp/server.crt /tmp/server.key "$PGDATA"/ && chown postgres "$PGDATA"/server.* && chmod 600 "$PGDATA"/server.key'
+          docker exec "$PG_ID" psql -U postgres -c "ALTER SYSTEM SET ssl = on" -c "SELECT pg_reload_conf()"
+          docker run -d --name redis-tls -p 6380:6380 -v "$d:/tls:ro" redis:8 redis-server --port 0 --tls-port 6380 \
+            --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/server.crt --tls-auth-clients no
+          for i in $(seq 50); do docker exec redis-tls redis-cli --tls --cacert /tls/server.crt -p 6380 ping 2>/dev/null | grep -q PONG && break; sleep 0.2; done
+          docker exec redis-tls redis-cli --tls --cacert /tls/server.crt -p 6380 ping
+          {
+            echo "MYSQL_CA=$d/mysql-ca.pem"
+            echo "PG_CA=$d/server.crt"
+            echo "REDIS_CA=$d/server.crt"
+          } >> "$GITHUB_ENV"
       - name: Run the binary and Node, diff stdout, stderr and the exit code
         run: |
           set -u
