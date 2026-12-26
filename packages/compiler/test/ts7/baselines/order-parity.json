@@ -19813,6 +19813,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27123-socket-passed-to-a-method-declaring-a-duplex.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27123-socket-passed-to-a-method-declaring-a-duplex.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts": {
    "order": [
     "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts"
