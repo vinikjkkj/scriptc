@@ -102,6 +102,7 @@ static ScrBytes *scr_bytes_alloc(ScrBytesElem elem, size_t len) {
   size_t nbytes = inl ? len * esz : 0;
   ScrBytes *b = calloc(1, sizeof(ScrBytes) + (inl ? (nbytes ? nbytes : 1) : 0)) /* own = NULL */;
   if (!b) scr_bytes_oom();
+  scr_cyc_ext_alloc += len * esz;
   b->rc = 1;
   b->len = len;
   b->elem = elem;

@@ -1158,6 +1158,7 @@ static ScrStr *scr_str_alloc(size_t len, size_t cap) {
    * invariant a property of this function rather than of its callers. */
   scr_str_size_check(len);
   scr_str_size_check(cap);
+  scr_cyc_ext_alloc += cap & ~(size_t)4095; /* large strings only: the collector's growth test (scr_cycle.c) */
   size_t want = sizeof(ScrStr) + cap + 1;
   ScrStr *s = scr_pool_take(&scr_str_blocks, want);
   /* scr_pool_bytes, not want: a recycled block is a whole class wide and
