@@ -89,6 +89,10 @@ for side in "${sides[@]}"; do
     f=$o/messaging-$store-$BACKEND$suffix.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side$suffix:$f"); }
   done
   plain=$o/messaging-$store-$BACKEND.bin
+  # lab/cpucore: CYCOFF=1 adds one arm per side: the SAME binary with every collector pass switched off by its two runtime knobs
+  if [ "${CYCOFF:-0}" = 1 ] && [ -f "$plain" ]; then
+    printf '#!/bin/sh\nSCR_CYCLE_IDLE_PACE=1 SCR_CYCLE_THRESHOLD=1000000000 exec %q "$@"\n' "$plain" > "$plain.off"; chmod +x "$plain.off"; arms+=("$side-off:$plain.off")
+  fi
   if [ "$LAYOUT" = order ] && [ -f "$plain" ]; then
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -prof || { echo "instrumented build of $side failed"; continue; }
     mkdir -p "$ART/layout/$side"
