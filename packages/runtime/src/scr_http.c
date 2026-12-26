@@ -973,10 +973,14 @@ static void scr_http_res_send_head(ScrHttpRes *r, long long body_len) {
     scr_http_buf_str(&b, date);
     scr_http_buf_str(&b, "\r\n");
   }
-  bool user_close = false;
   if (scr_http_res_has_header(r, "connection")) {
-    /* the user's own Connection header decides (already serialized) */
-    user_close = true; /* trust their framing intent; keep-alive logic off */
+    /* the user's own Connection header is serialized already and decides: `close` makes this the last response, anything
+     * else keeps the connection (Node's matchHeader) */
+    r->keep_alive = true;
+    for (size_t i = 0; i < r->nheaders; i++)
+      if (r->hnames[i]->len == 10 && strcasestr(r->hnames[i]->data, "connection") != NULL &&
+          strcasestr(r->hvalues[i]->data, "close") != NULL)
+        r->keep_alive = false;
   } else if (r->keep_alive) {
     /* Node: Keep-Alive: timeout=<keepAliveTimeout in whole seconds>, and no
      * line at all when the server's keepAliveTimeout is 0. */
@@ -990,7 +994,6 @@ static void scr_http_res_send_head(ScrHttpRes *r, long long body_len) {
   } else {
     scr_http_buf_str(&b, "Connection: close\r\n");
   }
-  (void)user_close;
   bool have_len = scr_http_res_has_header(r, "content-length") ||
                   scr_http_res_has_header(r, "transfer-encoding");
   if (status == 204 || status == 304) r->no_body = true;
