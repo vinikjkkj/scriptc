@@ -9868,6 +9868,8 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
       // A scalar field an authored-JavaScript literal starts with, that the file later assigns a value of unknown kind
       // (socks: `remoteHost.host = this.options.proxy.ipaddress`): Node stores whatever it is, so the slot is the dyn.
       if (fieldTs.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike) && jsPropertyTakesUnknown(checker, p)) {
+        const d0 = checker.declarationsOf(p)[0]!;
+        console.error(`WIDENCENSUS ${d0.getSourceFile().fileName}:${d0.pos} ${p.name} ${checker.typeToString(fieldTs)}`);
         fields.push({ name: p.name, type: DYN });
         continue;
       }
