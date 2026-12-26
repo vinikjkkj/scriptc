@@ -2,7 +2,9 @@
  *
  *   splitArgv                 -- the --pgo-run word splitter (no shell): quotes, escapes, the unterminated-quote error;
  *   layoutStaleWarning        -- 30 program functions listed and under 60% still defined, and neither bound alone;
- *   the CLI refusals          -- --pgo needs --pgo-run and exactly one of --pgo-signal / --pgo-no-signal; a signal that never matches fails;
+ *   the CLI refusals          -- --pgo needs --pgo-run; not both signal flags; a signal that never matches fails;
+ *   the order it writes       -- without a signal, window tiers; a server nobody connected to and a run that covers under half of the existing
+ *                                file write nothing;
  *   --pgo end to end (C and LLVM)
  *                             -- writes <entry>.scriptc-order.txt, the final binary prints what the plain build prints, a plain build applies the
  *                                file and says so once, --no-layout-order does not;
@@ -79,12 +81,9 @@ console.log("done", acc);
     let r = run(["build", app, "--pgo"]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/needs --pgo-run/);
-    r = run(["build", app, "--pgo", "--pgo-run", "{bin}"]);
-    expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/exactly one of --pgo-signal/);
     r = run(["build", app, "--pgo", "--pgo-run", "{bin}", "--pgo-signal", "x", "--pgo-no-signal"]);
     expect(r.status).not.toBe(0);
-    expect(r.stderr).toMatch(/exactly one of --pgo-signal/);
+    expect(r.stderr).toMatch(/at most one of --pgo-signal/);
     r = run(["build", app, "--pgo", "--pgo-run", "{bin}", "--pgo-signal", "("]);
     expect(r.status).not.toBe(0);
     expect(r.stderr).toMatch(/not a regular expression/);
@@ -128,6 +127,52 @@ console.log("done", acc);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stderr).not.toMatch(/layout order applied/);
       expect(execFileSync(offBin, [], { encoding: "utf8" })).toBe(want);
+    });
+
+    test(`--pgo-run alone writes window tiers; a poorer run keeps the file, ${backend}`, { timeout: 900_000 }, () => {
+      const sub = join(dir, `auto-${backend}`);
+      mkdirSync(sub, { recursive: true });
+      const entry = join(sub, "app.ts");
+      writeFileSync(entry, SRC(""));
+      const orderFile = join(sub, "app.scriptc-order.txt");
+      const bin = join(sub, "auto.bin");
+      let r = run(["build", entry, "--backend", backend, "--pgo-run", "{bin}", "-o", bin]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(readFileSync(orderFile, "utf8")).toMatch(/# tier: ran in \d+ window/);
+      expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^boot /);
+      // a file that lists far more of this program than a run records is not overwritten: the run here is `true`-like (the program is
+      // started with its work cut short by the timeout), the file holds every defined function
+      const full = execFileSync("nm", ["--defined-only", bin], { encoding: "utf8", maxBuffer: 1 << 28 })
+        .split("\n")
+        .map((l) => l.trim().split(/\s+/))
+        .filter((p) => p.length === 3 && /^[tT]$/.test(p[1]!))
+        .map((p) => p[2]!)
+        .join("\n");
+      writeFileSync(orderFile, `${full}\n`);
+      r = run(["build", entry, "--backend", backend, "--pgo-run", "{bin}", "-o", bin]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/was left as it was/);
+      expect(readFileSync(orderFile, "utf8")).toBe(`${full}\n`);
+    });
+
+    test(`a server nobody connects to writes no order file, ${backend}`, { timeout: 900_000 }, () => {
+      const sub = join(dir, `idle-${backend}`);
+      mkdirSync(sub, { recursive: true });
+      const entry = join(sub, "app.ts");
+      writeFileSync(
+        entry,
+        `import { createServer } from "node:net";
+const s = createServer((c) => c.end());
+s.listen(0, () => {
+  console.log("up");
+  setTimeout(() => s.close(), 1500);
+});
+`,
+      );
+      const r = run(["build", entry, "--backend", backend, "--pgo-run", "{bin}", "-o", join(sub, "srv.bin")]);
+      expect(r.status).not.toBe(0);
+      expect(r.stderr).toMatch(/saw no traffic/);
+      expect(existsSync(join(sub, "app.scriptc-order.txt"))).toBe(false);
     });
 
     test(`a stale order file never breaks the build or the output, ${backend}; the warning fires for it and not for a matching file`, { timeout: 900_000 }, () => {

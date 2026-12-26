@@ -52,7 +52,7 @@ describe.skipIf(!linux)("the layout profile at program end", () => {
   test("control: a program that ends naturally writes the profile", () => {
     const out = join(cacheDir, "natural.profile");
     expect(run(natural, out)).toBe("work 45\n");
-    expect(readFileSync(out, "utf8").startsWith("# scr-layout-profile 1 ")).toBe(true);
+    expect(readFileSync(out, "utf8").startsWith("# scr-layout-profile 2 ")).toBe(true);
   });
 
   test("a program that ends with process.exit(0) writes the profile too", () => {
@@ -60,8 +60,8 @@ describe.skipIf(!linux)("the layout profile at program end", () => {
     expect(run(explicit, out)).toBe("work 45\n");
     expect(existsSync(out)).toBe(true);
     const text = readFileSync(out, "utf8");
-    expect(text.startsWith("# scr-layout-profile 1 ")).toBe(true);
-    expect(text.split("\n").filter((l) => /^\d+ [0-9a-f]+$/.test(l)).length).toBeGreaterThanOrEqual(5);
+    expect(text.startsWith("# scr-layout-profile 2 ")).toBe(true);
+    expect(text.split("\n").filter((l) => /^[0-9a-f]+ \d+ \d+ \d+$/.test(l)).length).toBeGreaterThanOrEqual(5);
   });
 
   test("a program that sets process.exitCode and ends naturally writes the profile and keeps its status", () => {
@@ -70,7 +70,7 @@ describe.skipIf(!linux)("the layout profile at program end", () => {
     const r = spawnSync(withCode, [], { encoding: "utf8", env: { ...process.env, SCR_LAYOUT_PROFILE_OUT: out } });
     expect(r.stdout).toBe("work 45\n");
     expect(r.status).toBe(3);
-    expect(readFileSync(out, "utf8").startsWith("# scr-layout-profile 1 ")).toBe(true);
+    expect(readFileSync(out, "utf8").startsWith("# scr-layout-profile 2 ")).toBe(true);
   });
 
   test("a plain build writes no profile", () => {

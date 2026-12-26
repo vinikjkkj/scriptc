@@ -6,16 +6,19 @@
  * the build never links clang's own sanitizer runtime (the flag is compile-only; see cc.ts layoutProfile). Nothing here is part of
  * an ordinary build: the unit is linked only under --layout-profile.
  *
- * WHAT IT RECORDS. Each function's FIRST entry in the current epoch: the callback clears the function's guard (so later entries cost a
- * load and a branch) and appends the caller's return address (an address INSIDE the function, which nm resolves to its symbol; the
- * image base is subtracted so the log is position-independent). Epochs are separated by SIGUSR1: it re-arms every guard, so a function
- * that is hot in the steady state is logged again in the epoch after the signal, and one that only ever ran during startup is not.
- * Send the signal when the program has finished starting up and is about to do its real work. Without a signal there is one epoch.
+ * WHAT IT RECORDS. Time is cut in WINDOWS: at the event loop's idle seam, once SCR_LP_WINDOW_MS has passed, every guard is armed again,
+ * so each function is counted once per window it runs in. Code that keeps running (the request path of a server) is counted in many
+ * windows; startup code in the few that cover startup. SIGUSR1 (optional) starts a new EPOCH, a mark the caller puts where startup ends.
+ * Per function: an address inside it (the caller's return address, which nm resolves to its symbol, made position-independent), the
+ * last epoch it ran in, when it first ran in that epoch, and the number of windows it ran in. The callback clears the guard, so later
+ * entries of the same window cost a load and a branch.
  *
  * WHERE IT GOES. At exit (a destructor) to $SCR_LAYOUT_PROFILE_OUT, default ./scr-layout-profile.txt:
- *     # scr-layout-profile 1 base=<hex> guards=<n> epochs=<n>
- *     <epoch> <offset-hex>          one line per (epoch, first entry)
- * `scriptc layout-order <exe> <profile>` turns it into the order file --layout-order reads.
+ *     # scr-layout-profile 2 base=<hex> guards=<n> epochs=<n> windows=<n> listens=<n> accepts=<n>
+ *     <offset-hex> <last epoch> <first sequence in that epoch> <windows>      one line per function that ran
+ * listens/accepts count the program's TCP servers and the connections they accepted: a driver uses them to tell a run in which no client
+ * ever arrived from one that exercised the server. `scriptc layout-order <exe> <profile>` turns the file into the order --layout-order
+ * reads. This file and that format are the whole interface between the recorder and the ordering.
  *
  * Every function here carries no_sanitize("coverage") so the callback is never instrumented (it would recurse). */
 #define _GNU_SOURCE
@@ -32,43 +35,79 @@
 
 typedef struct {
   uint32_t *start, *stop;
+  uint32_t first; /* the number of *start */
 } ScrLpRange;
 
 static ScrLpRange scr_lp_ranges[SCR_LP_MAX_MODULES];
 static unsigned scr_lp_nranges;
 static uint64_t scr_lp_guards;
-#define SCR_LP_CAP ((uint64_t)1 << 21) /* entries: every guard can fire once per epoch; zero pages cost nothing until written */
-static uintptr_t scr_lp_log[SCR_LP_CAP]; /* return addresses, in order */
-static uint32_t scr_lp_epoch_of[SCR_LP_CAP]; /* epoch of each log entry */
-static volatile uint64_t scr_lp_n;
+#define SCR_LP_MAX_GUARDS ((uint32_t)1 << 20) /* zero pages cost nothing until written; a guard beyond this is never recorded */
+#ifndef SCR_LP_WINDOW_MS
+#define SCR_LP_WINDOW_MS 500
+#endif
+static uintptr_t scr_lp_addr[SCR_LP_MAX_GUARDS]; /* by guard number (1-based): 0 = never ran */
+static uint32_t scr_lp_last_epoch[SCR_LP_MAX_GUARDS], scr_lp_seq[SCR_LP_MAX_GUARDS], scr_lp_count[SCR_LP_MAX_GUARDS], scr_lp_mark[SCR_LP_MAX_GUARDS];
+static volatile uint32_t scr_lp_next_seq;
 static volatile uint32_t scr_lp_epoch;
+static volatile uint32_t scr_lp_window = 1; /* mark 0 = "in no window yet" */
+static unsigned long scr_lp_listens, scr_lp_accepts;
+static double scr_lp_window_end;
 
 NOCOV void __sanitizer_cov_trace_pc_guard_init(uint32_t *start, uint32_t *stop) {
   if (start == stop || *start != 0) return; /* the compiler calls it once per module; a module may be re-announced */
-  for (uint32_t *g = start; g < stop; g++) *g = 1; /* armed */
-  if (scr_lp_nranges < SCR_LP_MAX_MODULES) {
-    scr_lp_ranges[scr_lp_nranges].start = start;
-    scr_lp_ranges[scr_lp_nranges].stop = stop;
-    scr_lp_nranges++;
-  }
+  if (scr_lp_nranges >= SCR_LP_MAX_MODULES) return;
+  scr_lp_ranges[scr_lp_nranges].start = start;
+  scr_lp_ranges[scr_lp_nranges].stop = stop;
+  scr_lp_ranges[scr_lp_nranges].first = (uint32_t)scr_lp_guards + 1u;
+  scr_lp_nranges++;
+  for (uint32_t *g = start; g < stop; g++) *g = (uint32_t)(scr_lp_guards + 1u + (uint64_t)(g - start)); /* armed: its own number */
   scr_lp_guards += (uint64_t)(stop - start);
 }
 
 NOCOV void __sanitizer_cov_trace_pc_guard(uint32_t *guard) {
-  if (*guard == 0) return;
+  const uint32_t n = *guard;
+  if (n == 0) return;
   *guard = 0;
-  uint64_t i = __atomic_fetch_add(&scr_lp_n, 1, __ATOMIC_RELAXED);
-  if (i < SCR_LP_CAP) {
-    scr_lp_log[i] = (uintptr_t)__builtin_return_address(0);
-    scr_lp_epoch_of[i] = scr_lp_epoch;
+  if (n >= SCR_LP_MAX_GUARDS) return;
+  const uint32_t epoch = scr_lp_epoch, window = scr_lp_window;
+  if (scr_lp_addr[n] == 0 || scr_lp_last_epoch[n] != epoch) {
+    scr_lp_addr[n] = (uintptr_t)__builtin_return_address(0);
+    scr_lp_last_epoch[n] = epoch;
+    scr_lp_seq[n] = __atomic_fetch_add(&scr_lp_next_seq, 1, __ATOMIC_RELAXED);
   }
+  if (scr_lp_mark[n] != window) { /* two threads may both count it: the figure ranks, it is not an exact count */
+    scr_lp_mark[n] = window;
+    scr_lp_count[n]++;
+  }
+}
+
+NOCOV static void scr_lp_arm(void) {
+  for (unsigned m = 0; m < scr_lp_nranges; m++)
+    for (uint32_t *g = scr_lp_ranges[m].start; g < scr_lp_ranges[m].stop; g++) *g = scr_lp_ranges[m].first + (uint32_t)(g - scr_lp_ranges[m].start);
 }
 
 NOCOV static void scr_lp_rearm(int sig) {
   (void)sig;
-  for (unsigned m = 0; m < scr_lp_nranges; m++)
-    for (uint32_t *g = scr_lp_ranges[m].start; g < scr_lp_ranges[m].stop; g++) *g = 1;
   __atomic_fetch_add(&scr_lp_epoch, 1, __ATOMIC_RELAXED);
+  scr_lp_arm();
+}
+
+/* The event loop's idle seam (scr_async.c, under -DSCR_LAYOUT_PROFILE only), with the loop's clock in milliseconds. */
+NOCOV void scr_layout_prof_idle(double now) {
+  if (scr_lp_window_end == 0) {
+    scr_lp_window_end = now + SCR_LP_WINDOW_MS;
+    return;
+  }
+  if (now < scr_lp_window_end) return;
+  scr_lp_window_end = now + SCR_LP_WINDOW_MS;
+  scr_lp_window++;
+  scr_lp_arm();
+}
+
+/* A TCP server started listening (accepted = 0) or accepted a connection (1): scr_net.c, under -DSCR_LAYOUT_PROFILE only. */
+NOCOV void scr_layout_prof_net(int accepted) {
+  if (accepted) scr_lp_accepts++;
+  else scr_lp_listens++;
 }
 
 NOCOV static void scr_lp_dump(void) {
@@ -77,11 +116,13 @@ NOCOV static void scr_lp_dump(void) {
   FILE *f = fopen(path, "w");
   if (f == NULL) return;
   extern char __ehdr_start;
-  uint64_t n = scr_lp_n < SCR_LP_CAP ? scr_lp_n : SCR_LP_CAP;
-  fprintf(f, "# scr-layout-profile 1 base=%lx guards=%llu epochs=%u\n", (unsigned long)(uintptr_t)&__ehdr_start,
-          (unsigned long long)scr_lp_guards, (unsigned)scr_lp_epoch + 1u);
-  for (uint64_t i = 0; i < n; i++)
-    fprintf(f, "%u %lx\n", (unsigned)scr_lp_epoch_of[i], (unsigned long)(scr_lp_log[i] - (uintptr_t)&__ehdr_start));
+  const uintptr_t base = (uintptr_t)&__ehdr_start;
+  const uint32_t top = scr_lp_guards + 1u < SCR_LP_MAX_GUARDS ? (uint32_t)scr_lp_guards + 1u : SCR_LP_MAX_GUARDS;
+  fprintf(f, "# scr-layout-profile 2 base=%lx guards=%llu epochs=%u windows=%u listens=%lu accepts=%lu\n", (unsigned long)base,
+          (unsigned long long)scr_lp_guards, (unsigned)scr_lp_epoch + 1u, (unsigned)scr_lp_window, scr_lp_listens, scr_lp_accepts);
+  for (uint32_t n = 1; n < top; n++)
+    if (scr_lp_addr[n] != 0)
+      fprintf(f, "%lx %u %u %u\n", (unsigned long)(scr_lp_addr[n] - base), (unsigned)scr_lp_last_epoch[n], (unsigned)scr_lp_seq[n], (unsigned)scr_lp_count[n]);
   fclose(f);
 }
 
