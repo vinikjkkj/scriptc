@@ -464,7 +464,9 @@ ScrBox *scr_closure_alias_props(const ScrClosure *c) {
   return x ? x->props : NULL;
 }
 
-const void *scr_closure_weak_fn = NULL;
+/* "No cache" is an address no closure holds: a closure may have a NULL fn (the listener adapters of scr_stream.c). */
+static const char scr_closure_no_weak_fn;
+const void *scr_closure_weak_fn = &scr_closure_no_weak_fn;
 void (*scr_closure_weak_hook)(ScrClosure *c, bool dying) = NULL;
 
 ScrClosureExt *scr_closure_ext(ScrClosure *c) {

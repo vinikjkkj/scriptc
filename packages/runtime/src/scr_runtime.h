@@ -2833,7 +2833,7 @@ static inline ScrClosure *scr_closure_retain(ScrClosure *c) {
 /* A runtime cache that hands out a closure WITHOUT owning it (the class value of an evaluated class, scr_dyn_class.c). Closures whose
  * entry is scr_closure_weak_fn report to the hook: `dying` when the count reached zero or the collector frees it (the cache forgets it
  * before anything else runs), and otherwise when the closure gets its first rare member -- state that belongs to the function object
- * itself, so the cache must start owning it. NULL fn in a program with no such cache. */
+ * itself, so the cache must start owning it. In a program with no such cache the entry is an address no closure holds. */
 extern const void *scr_closure_weak_fn;
 extern void (*scr_closure_weak_hook)(ScrClosure *c, bool dying);
 void scr_closure_release(ScrClosure *c); /* releases the boxes; NULL-tolerant */
