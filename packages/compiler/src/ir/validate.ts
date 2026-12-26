@@ -927,6 +927,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "net.sockResume": { argTypes: [NETSOCKET_T], result: NETSOCKET_T },
   "net.sockSetNoDelay": { argTypes: [NETSOCKET_T, BOOL], result: NETSOCKET_T },
   "net.sockNew": { argTypes: [], result: NETSOCKET_T },
+  "net.sockOption": { argTypes: [NETSOCKET_T, F64, F64], result: NETSOCKET_T },
+  "net.sockSetSide": { argTypes: [NETSOCKET_T, F64, BOOL], result: VOID },
   "net.sockConnect": { argTypes: [NETSOCKET_T, F64, STRING], result: NETSOCKET_T },
   "net.sockConnectCb": { argTypes: [NETSOCKET_T, F64, STRING, { kind: "func", params: [], ret: VOID }], result: NETSOCKET_T },
   "net.sockSetKeepAlive": { argTypes: [NETSOCKET_T, BOOL, F64], result: NETSOCKET_T },
