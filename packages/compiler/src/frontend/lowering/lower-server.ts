@@ -1734,6 +1734,13 @@ function lowerNetSocketConnect(L: Lowerer, call: ts.CallExpression,
   let portNode: ts.Expression | undefined;
   let hostNode: ts.Expression | undefined;
   let cbNode: ts.Expression | undefined;
+  // An untyped first argument is an options object or a port, and only the value says which (Node's normalizeArgs).
+  if (args.length >= 1 && args.length <= 3 && !args.some((a) => ts.isSpreadElement(a)) &&
+      probeLower(L, args[0]!)?.type.kind === "dyn") {
+    const socket = handleReceiver(L, access.expression, NETSOCKET_T);
+    const rest = [0, 1, 2].map((i) => (args[i] ? L.lowerExprExpecting(args[i]!, DYN) : dynUndefinedExpr(loc)));
+    return { kind: "libCall", fn: "net.sockConnectAny", args: [socket, ...rest], type: NETSOCKET_T, loc };
+  }
   if (args.length >= 1 && ts.isObjectLiteralExpression(args[0]!)) {
     for (const prop of (args[0] as ts.ObjectLiteralExpression).properties) {
       // `{ port, host: h }` and the shorthand `{ port }` read the same binding
