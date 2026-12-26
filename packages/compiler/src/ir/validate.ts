@@ -1461,6 +1461,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "dyn.errInstanceof": { argTypes: [DYN, F64], result: BOOL },
   "tls.dynInstanceOf": { argTypes: [DYN], result: BOOL },
   "url.dynInstanceOf": { argTypes: [DYN], result: BOOL },
+  "url.dynIsSearchParams": { argTypes: [DYN], result: BOOL },
   "stream.dynInstanceOf": { argTypes: [DYN, F64], result: BOOL },
   "dyn.objKeys": { argTypes: [DYN], result: DYN },
   "dyn.hasOwn": { argTypes: [DYN, STRING], result: BOOL },

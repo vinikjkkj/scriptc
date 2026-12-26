@@ -8641,6 +8641,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_tls_dyn_instanceof(${arg(0)})`);
           case "url.dynInstanceOf":
             return finish(`scr_url_dyn_instanceof(${arg(0)})`);
+          case "url.dynIsSearchParams":
+            return finish(`scr_url_dyn_is_search_params(${arg(0)})`);
           case "stream.dynInstanceOf":
             // `u instanceof Stream` on an unknown value (scr_stream.c). Borrowed; never throws.
             return finish(`scr_stream_dyn_instanceof(${arg(0)}, ${arg(1)})`);
