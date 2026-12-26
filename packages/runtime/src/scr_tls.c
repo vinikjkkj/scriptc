@@ -2010,6 +2010,8 @@ static bool scr_tls_ident_run(ScrTlsSock *t) {
   return ok;
 }
 
+static const char *scr_tls_auth_code(ScrTlsSock *t);
+
 static int scr_tls_handshake(void *tctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
   if (t->sni_state == SCR_SNI_COLLECT) {
@@ -2050,6 +2052,13 @@ static int scr_tls_handshake(void *tctx) {
   char msg[160];
   if (r == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
     scr_tls_verify_msg(t, msg, sizeof msg);
+    /* Node's error carries the verify code, the string authorizationError answers */
+    ScrStr *text = scr_str_new(msg, strlen(msg));
+    ScrError *e = scr_error_new(SCR_ERR_ERROR, text);
+    scr_str_release(text);
+    scr_error_set_code(e, scr_tls_auth_code(t));
+    scr_net_sock_transport_error_obj(t->sock, e);
+    return -1;
   } else if (r == MBEDTLS_ERR_SSL_CONN_EOF || r == MBEDTLS_ERR_NET_CONN_RESET) {
     /* the peer died mid-handshake: the http layer's own premature-close
      * shape ('socket hang up') is Node's message — teardown silently at
@@ -2325,7 +2334,11 @@ ScrHttpClientReq *scr_https_request_agent(ScrStr *host /*borrowed*/, double port
                                            const char *ca /*borrowed, len 0 = none*/, size_t ca_len,
                                            const ScrDyn *agent /*borrowed*/,
                                            ScrClosure *cb /*moves, nullable*/, ScrHttpRespFn fn) {
-  ScrTlsCli *cli = scr_tls_cli_new(host, reject_unauthorized, ca, ca_len);
+  /* an Agent-like object dials itself: the TLS options are its business,
+   * so nothing is parsed here (Node reads them when the agent connects) */
+  bool own = scr_http_agent_like != NULL && agent != NULL &&
+             (agent->kind == SCR_DYN_OBJ || agent->kind == SCR_DYN_OBJINST);
+  ScrTlsCli *cli = own ? NULL : scr_tls_cli_new(host, reject_unauthorized, ca, ca_len);
   return scr_http_request_agent_ex(host, port, path, method, timeout_ms, header_pairs, auto_end,
                                     agent, cb, fn, 443, &scr_tls_cli_wrap, cli);
 }
@@ -3190,6 +3203,14 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   const ScrStr *servername = NULL;
   const ScrStr *opt_host = NULL;
   bool ok = true;
+  /* socket settings an agent passes with every dial */
+  bool nodelay_set = false, nodelay = false, keepalive = false;
+  double keepalive_ms = 0, idle_ms = 0;
+  /* tls.connect(value) with an untyped value that is a port, not options */
+  if (port < 0 && opts != NULL && (opts->kind == SCR_DYN_NUM || opts->kind == SCR_DYN_STR)) {
+    port = opts->kind == SCR_DYN_NUM ? opts->v.num : strtod(opts->v.str->data, NULL);
+    opts = NULL;
+  }
   if (opts != NULL && opts->kind != SCR_DYN_UNDEF && opts->kind != SCR_DYN_NULL) {
     if (opts->kind != SCR_DYN_OBJ) {
       scr_dyn_arg_type_fail("options", "of type object", opts);
@@ -3271,6 +3292,27 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
         }
         continue;
       }
+      if (strcmp(e->key, "noDelay") == 0) {
+        nodelay_set = true;
+        nodelay = scr_tls_dyn_truthy(v);
+        continue;
+      }
+      if (strcmp(e->key, "keepAlive") == 0) {
+        keepalive = scr_tls_dyn_truthy(v);
+        continue;
+      }
+      if (strcmp(e->key, "keepAliveInitialDelay") == 0) {
+        if (v->kind == SCR_DYN_NUM) keepalive_ms = v->v.num;
+        continue;
+      }
+      if (strcmp(e->key, "timeout") == 0 && v->kind == SCR_DYN_NUM) {
+        idle_ms = v->v.num;
+        if (idle_ms != 0 && !scr_net_timer_duration(&idle_ms, "msecs")) ok = false;
+        continue;
+      }
+      /* null is "not given", and so is a falsy path or socket */
+      if (v->kind == SCR_DYN_NULL) continue;
+      if ((strcmp(e->key, "path") == 0 || strcmp(e->key, "socket") == 0) && !scr_tls_dyn_truthy(v)) continue;
       for (size_t k = 0; SCR_TLS_CONNECT_FENCED_OPTIONS[k] != NULL; k++) {
         if (strcmp(e->key, SCR_TLS_CONNECT_FENCED_OPTIONS[k]) == 0) {
           scr_tls_opt_fence("tls.connect", e->key,
@@ -3324,6 +3366,9 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       free(sess);
     }
   }
+  if (nodelay_set) scr_net_sock_release(scr_net_sock_set_nodelay(s, nodelay));
+  if (keepalive) scr_net_sock_release(scr_net_sock_set_keepalive(s, true, keepalive_ms));
+  if (idle_ms > 0) scr_net_sock_set_timeout(s, idle_ms);
   scr_tls_cli_wrap(s, cli);
   scr_str_release(localhost_fallback);
   scr_bytes_release(ca);

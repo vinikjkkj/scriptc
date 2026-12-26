@@ -13,3 +13,5 @@ Minted ONCE with the openssl recipe below (see san.cnf) and committed with a 100
 (ca2 repeats the ca recipe with its own key and CN.)
 
 `alt.pem`/`alt-key.pem` (the SNI fixtures' second identity: CN=alt.localhost, SAN DNS:alt.localhost) repeats the leaf recipe against the same `ca.pem`, with an ext section whose subjectAltName is `DNS:alt.localhost`.
+
+`expired.pem` is a localhost leaf signed by `ca.pem` over `localhost-key.pem` whose validity already ended (the "certificate has expired" shape): the leaf recipe with `-days -1`.

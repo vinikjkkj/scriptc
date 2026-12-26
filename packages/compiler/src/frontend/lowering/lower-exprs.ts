@@ -4,6 +4,7 @@
  * comparisons, nullish coalescing and optional chains, conditions and
  * ToBoolean/ToString coercion helpers, and field/element reads and writes
  * (FieldTarget). */
+import { agentPortFunction, agentPortInfo, agentPortPath, nodeAgentHeritage } from "../node-agent-port.js";
 import { erasedViewMemberRefusal } from "./lower-erasedview.js";
 import { readFileSync } from "node:fs";
 import { evalStaticInfoOf, lowerEvalClassInstanceOf } from "./lower-evalclass.js";
@@ -2639,6 +2640,9 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         // A named import whose compiled twin is a LIVE export object (cjs-live-exports.ts): the
         // member is the bag's, read through the declaration's name.
         const liveTwin = twinSym ? liveNamedTwinOf(L, twinSym) : null;
+        // `const x = require(spec)` over an `export =` declaration resolves to the exported value's own symbol: x is the
+        // module.exports object itself, not a member named after the binding.
+        if (liveTwin !== null && L.cjsBindingRequireDepOf(expr) !== null) return liveBagRef(L, liveTwin, loc);
         if (liveTwin !== null) return { kind: "dynKeyGet", key: { kind: "strLit", value: expr.text, type: STRING, loc }, optional: true, value: liveBagRef(L, liveTwin, loc), type: DYN, loc };
         // ...and the same binding when the twin is NOT compiled: the
         // declaration module claims a value whose implementation this
@@ -24201,6 +24205,25 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
           `'instanceof ${wrapper}' on a computed operand (bind it to a variable first — no boxed ${wrapper} object can exist, because 'new ${wrapper}(…)' has no lowering, so the answer is constantly false; the operand still has to evaluate)`,
         );
       }
+      // `x instanceof http.Agent` / `https.Agent`: one of the runtime's own agents, or an instance of a subclass (which extends the Agent port).
+      const agentModule = nodeAgentHeritage(L.checker, expr.right);
+      if (agentModule !== null) {
+        const port = agentPortInfo(L, agentModule === "https" ? "HttpsAgent" : "Agent");
+        const held = L.lowerExpr(expr.left);
+        if (port !== undefined && held.type.kind === "object") {
+          for (let c: ClassInfo | null | undefined = L.classes.get(held.type.className); c; c = c.base) {
+            if (c === port) return { kind: "boolLit", value: true, type: BOOL, loc };
+          }
+          return { kind: "boolLit", value: false, type: BOOL, loc };
+        }
+        const value = L.lowerExprExpecting(expr.left, DYN);
+        const boxed: IrExpr = value.type.kind === "dyn" ? value : { kind: "dynFrom", value, type: DYN, loc };
+        // inside the port itself the test is the native arm alone
+        const two = port === undefined || expr.getSourceFile().fileName === agentPortPath() ? null
+          : agentPortFunction(L, agentModule === "https" ? "scIsHttpsAgent" : "scIsAgent");
+        if (two !== null) return { kind: "call", callee: two, args: [boxed], type: BOOL, loc };
+        return { kind: "libCall", fn: "http.isNativeAgent", args: [boxed, { kind: "boolLit", value: agentModule === "https", type: BOOL, loc }], type: BOOL, loc };
+      }
       // `x instanceof Klass` where Klass is a plain FUNCTION value in a
       // JavaScript file — the completion of the pre-class constructor
       // idiom: `new Klass()` links the instance to `Klass.prototype`, and
@@ -26256,7 +26279,7 @@ function classDeclaredInJs(L: Lowerer, className: string): boolean {
 }
 
 /** True when a strict subclass of `info` declares `name` as a PLAIN (typed) method (thunkrecv). */
-function descendantDeclaresPlainMethod(info: ClassInfo, name: string): boolean {
+export function descendantDeclaresPlainMethod(info: ClassInfo, name: string): boolean {
   for (const s of info.subclasses) {
     if (s.methods.has(name) || descendantDeclaresPlainMethod(s, name)) return true;
   }

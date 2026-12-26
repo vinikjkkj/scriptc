@@ -3026,6 +3026,10 @@ ScrEmitter *scr_emitter_on_via_twin(ScrEmitter *em, ScrStr *name, ScrClosure *or
                                     ScrClosure *adapter /*moves*/, ScrClosure *twin /*moves*/,
                                     const ScrDyn *proto, const ScrDyn *ident, ScrEeInvoke inv, bool once, bool prepend);
 double scr_emitter_listener_count(ScrEmitter *em, ScrStr *name);
+ScrDyn *scr_emitter_listener_boxes(ScrEmitter *em, ScrStr *name); /* +1 */
+double scr_emitter_events_count(ScrEmitter *em);                  /* _eventsCount */
+ScrDyn *scr_emitter_max_value(ScrEmitter *em);                    /* +1: _maxListeners */
+ScrDyn *scr_emitter_events_view(ScrDyn *recv, ScrEmitter *em);   /* _events */
 double scr_emitter_listener_count_fn(ScrEmitter *em, ScrStr *name, ScrClosure *fn);
 ScrArr *scr_emitter_event_names(ScrEmitter *em);          /* +1 string[] */
 /* Pre-create a name's eventNames() rank with no listener (Node's stream
@@ -7793,6 +7797,11 @@ typedef struct ScrDynHandleOps {
    * when it has none. util.inspect prints it after the handle's own text, as Node does. NULL when the tag
    * takes no expandos. */
   ScrDyn *(*own_props)(void *h);
+  /* True when THIS handle is a cycle-collector node (it has a collector
+   * header): the dyn trace visits it and the collector's teardown leaves it
+   * alone. NULL = the tag's handles never are. Only tags the dyn trace asks
+   * about (the HTTP client request) may answer true. */
+  bool (*cyc)(void *h);
   /* The BORROWED table object SYMBOL-keyed properties of this handle live in (`socket[kWebSocket] = ws`),
    * created when `create` is set; NULL while there is none. NULL tag member: the tag stores none, a write fences. */
   ScrDyn *(*sym_bag)(void *h, bool create);
@@ -11797,7 +11806,7 @@ ScrNetSocket *scr_net_connect_timed(double port, ScrStr *host /*borrowed, nullab
 /* net.connect/createConnection over a RUNTIME argument (a computed-key bag, a
  * value of unknown type): Node-order validation, then the dial. +1 socket, or
  * NULL with the exception pending. Borrowed. */
-ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts);
+ScrNetSocket *scr_net_connect_dyn(const ScrDyn *a0, const ScrDyn *a1, const ScrDyn *a2); /* net.connect(...args); trailing undefined = absent */
 /* connect with a caller lookup (net.connect({ ..., lookup })): invokes
  * lookup(hostname, options, answer-closure) synchronously; answer_fn is
  * the emitted per-shape thunk that decodes the answer down to
@@ -12530,6 +12539,7 @@ void scr_http_client_destroy_err(ScrHttpClientReq *c, ScrError *err /*borrowed*/
  * destroy(dyn) rule (scr_stream_dyn.c). value borrowed. */
 void scr_http_client_destroy_dyn(ScrHttpClientReq *c, ScrDyn *d /*borrowed*/);
 bool scr_http_client_destroyed(ScrHttpClientReq *c);
+bool scr_http_client_reused_socket(ScrHttpClientReq *c);
 /* The ABORT SEAM. scr_http.c must not name an scr_abort.c symbol and
  * scr_abort.c must not name an scr_http.c one: the two units are
  * independently link-gated (abortSignal / http), and an abort-free http
@@ -12607,9 +12617,79 @@ ScrHttpClientReq *scr_http_request_url_agent(ScrStr *url /*borrowed*/, ScrStr *m
  * (undefined/null = the default path; false = one-shot with Connection:
  * close; an Agent handle = queue accounting); port < 0 means "no port
  * option" — the agent's (settable) defaultPort, then the scheme's. */
+bool scr_http_is_native_agent(const ScrDyn *d, bool secure);
+ScrStr *scr_https_ca_text(const ScrDyn *ca /*borrowed*/);
 ScrDyn *scr_http_agent_new(bool secure, bool keep_alive, double ka_msecs,
                             double max_sockets, double max_free, double timeout_ms,
                             double port /* < 0 = unset: the option-merge default */); /* +1 */
+/* A request handed to an Agent-like agent keeps Node's ClientRequest state in
+ * scr_http_ownreq.c; the native request calls it through this table, so
+ * scr_http.c names no symbol of that unit. NULL ops = an ordinary request. */
+typedef struct ScrHttpOwnOps {
+  void (*write)(ScrHttpClientReq *c, const ScrDyn *chunk);
+  void (*end)(ScrHttpClientReq *c, const ScrDyn *chunk /*nullable*/);
+  void (*on)(ScrHttpClientReq *c, int event, ScrClosure *cb /*moves*/, void *fn, bool once);
+  void (*response)(ScrHttpClientReq *c, ScrHttpReq *res /* +1 */);
+  void (*error)(ScrHttpClientReq *c, ScrError *err /*borrowed*/);
+  void (*close)(ScrHttpClientReq *c);
+  void (*timeout)(ScrHttpClientReq *c);
+  bool (*upgrade)(ScrHttpClientReq *c, ScrHttpReq *res, ScrNetSocket *sock, ScrBytes *head);
+  void (*socket)(ScrHttpClientReq *c, ScrNetSocket *sock);
+  /* keep-alive: the server will close this connection; whether a finished exchange gives its socket back; and, after the
+   * request's 'close', the socket's 'free'. */
+  void (*closes)(ScrHttpClientReq *c);
+  bool (*keeps)(ScrHttpClientReq *c);
+  void (*freed)(ScrHttpClientReq *c);
+  void (*settle)(ScrHttpClientReq *c);
+  ScrDyn *(*invoke)(ScrHttpClientReq *c, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
+                    const char *what);
+  ScrDyn *(*get)(ScrHttpClientReq *c, const char *key, size_t key_len);
+  bool (*set)(ScrHttpClientReq *c, const char *key, size_t key_len, const ScrDyn *value);
+  void (*free)(void *own, bool collected); /* collected: the traced values are already accounted for */
+  void (*trace)(void *own, void (*visit)(void *, void *), void *ctx);
+  ScrDyn *(*state)(const ScrHttpClientReq *c); /* borrowed: the object of its own properties */
+} ScrHttpOwnOps;
+/* The events ScrHttpOwnOps.on registers. */
+enum { SCR_HTTP_EV_RESPONSE, SCR_HTTP_EV_ERROR, SCR_HTTP_EV_CLOSE, SCR_HTTP_EV_TIMEOUT, SCR_HTTP_EV_UPGRADE,
+       SCR_HTTP_EV_SOCKET };
+void scr_http_client_own_install(ScrHttpClientReq *c, const ScrHttpOwnOps *ops, void *own);
+void *scr_http_client_own(const ScrHttpClientReq *c);
+void scr_http_client_own_set_ended(ScrHttpClientReq *c);
+void scr_http_client_own_set_aborted(ScrHttpClientReq *c); /* abort() before the socket raises no hang-up */
+void scr_http_client_own_set_method(ScrHttpClientReq *c, const ScrDyn *method);
+/* A request whose constructor threw: off the registry, no events. */
+void scr_http_client_discard(ScrHttpClientReq *c);
+/* Node's ClientRequest constructor over the options addRequest receives;
+ * false with the exception pending. */
+bool scr_http_own_new(ScrHttpClientReq *c, const ScrDyn *opts, const ScrDyn *agent, bool keep, const char *protocol,
+                      double default_port);
+void scr_http_dynh_not_fn(const char *what);
+ScrStr *scr_http_date_now(void); /* +1: utcDate() */
+
+/* req.onSocket / the 'socket' event, and the agent-like dispatch. */
+void scr_http_client_on_socket_assign(ScrHttpClientReq *c, ScrNetSocket *sock /*borrowed, nullable*/,
+                                      ScrError *err /*borrowed, nullable*/);
+void scr_http_client_assign_socket(ScrHttpClientReq *c, ScrNetSocket *sock /*borrowed*/);
+void scr_http_client_on_socket(ScrHttpClientReq *c, ScrClosure *cb /*moves*/, ScrNetConnFn fn, bool once);
+ScrHttpClientReq *scr_http_request_socketless(ScrStr *host /*borrowed*/, double port,
+                                              ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
+                                              double timeout_ms, ScrArr *header_pairs /*borrowed*/,
+                                              ScrClosure *cb /*moves, nullable*/, ScrHttpRespFn fn,
+                                              int default_port);
+typedef ScrHttpClientReq *(*ScrHttpAgentLikeFn)(ScrStr *host, double port, ScrStr *path, ScrStr *method,
+                                                double timeout_ms, ScrArr *header_pairs, bool auto_end,
+                                                const ScrDyn *agent, ScrClosure *cb /*moves*/,
+                                                ScrHttpRespFn fn, bool secure);
+extern ScrHttpAgentLikeFn scr_http_agent_like;
+extern ScrError *(*scr_http_agent_error)(const ScrDyn *d);
+/* The caller's header object as wire pairs (+1), NULL when there is nothing
+ * to convert (or with an exception pending). */
+extern ScrArr *(*scr_http_agent_pairs)(void);
+/* scr_http_agentlike.c: keeps the caller's options (and URL, "" in the
+ * options form) for the request this expression is an argument of; answers
+ * the agent, +1. */
+ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/, ScrDyn *options /*borrowed*/,
+                                  ScrStr *url /*borrowed*/);
 ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double port,
                                              ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
                                              double timeout_ms, ScrArr *header_pairs /*borrowed*/,

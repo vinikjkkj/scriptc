@@ -29,7 +29,7 @@ import { PoisonError, dynFallbackType, dynUndefinedExpr, fnValueCodeOfNode, impo
 import { pairedProtoClassOfValue, protoThisType } from "./proto-class-consume.js";
 import { enforceLibBoundary } from "./lib-boundary.js";
 import { hasProtoTab, protoTabReadChain } from "./lower-prototab.js";
-import { undeclaredByHierarchy, checkedArmBridge, lowerInstanceOverrideRead, lowerWebCryptoGetRandomValues, refuseUnloweredSubtleCall, refuseUnloweredWebCrypto, refuseWebCryptoDestructuredArgs, refuseWebCryptoOwnKeys, sameValueDynOperand, unboundMethodThunk, undefinedArmedInAnswer, lowerWebCryptoMemberCall } from "./lower-exprs.js";
+import { descendantDeclaresPlainMethod, undeclaredByHierarchy, checkedArmBridge, lowerInstanceOverrideRead, lowerWebCryptoGetRandomValues, refuseUnloweredSubtleCall, refuseUnloweredWebCrypto, refuseWebCryptoDestructuredArgs, refuseWebCryptoOwnKeys, sameValueDynOperand, unboundMethodThunk, undefinedArmedInAnswer, lowerWebCryptoMemberCall } from "./lower-exprs.js";
 import { cjsRequireAliasTargetOf, requireDepValueOf } from "./lower-island.js";
 import { NARROW_FIRST, builtinFenceHintOf, builtinModuleFnOf, dynOwnNamesHelper } from "./surfaces.js";
 import { OBJECT_PROTOTYPE_METHODS, propertyNameText } from "./lowerer.js";
@@ -7143,6 +7143,24 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
             (plainReadChain(recvNode) || recvNode.kind === ts.SyntaxKind.ThisKeyword)) {
           const probe = probeLower(L, recvNode);
           const cinfo = probe !== null && probe.type.kind === "object" ? L.classes.get(probe.type.className) : undefined;
+          // A method only a SUBCLASS declares (the template-method shape: agent-base's createSocket calls this.connect, which the
+          // program's subclass defines): the instance's own class answers at run time, through the boxed receiver.
+          if (cinfo !== undefined && probe !== null && L.findMethodOn(cinfo, expr.expression.name.text) === null &&
+              !cinfo.fields.has(expr.expression.name.text) && descendantDeclaresPlainMethod(cinfo, expr.expression.name.text) &&
+              !expr.arguments.some((a) => ts.isSpreadElement(a))) {
+            const boxedRecv = L.coerceToExpected(probe, DYN);
+            if (boxedRecv.type.kind === "dyn") {
+              return {
+                kind: "dynInvoke",
+                recv: boxedRecv,
+                method: expr.expression.name.text,
+                calleeName: v8CallSite(expr.expression),
+                args: lowerDynCallArgs(L, expr.arguments),
+                type: DYN,
+                loc: locOf(expr),
+              };
+            }
+          }
           if (cinfo !== undefined && undeclaredByHierarchy(L, cinfo, expr.expression.name.text, expr)) {
             const loc = locOf(expr);
             const argStmts: IrStmt[] = expr.arguments.map((a) => ({ kind: "exprStmt" as const, expr: L.lowerExpr(a), loc }));
@@ -17477,6 +17495,17 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
       call.questionDotToken === undefined && access.questionDotToken === undefined &&
       !call.arguments.some((a) => ts.isSpreadElement(a))
     ) {
+      // A METHOD only a subclass declares (agent-base's createSocket calls this.connect): the instance's own class answers at
+      // run time, through the boxed receiver, ahead of the property table below, which holds no methods.
+      if (descendantDeclaresPlainMethod(info, access.name.text)) {
+        const boxedRecv = L.coerceToExpected(L.lowerExpr(access.expression), DYN);
+        if (boxedRecv.type.kind === "dyn") {
+          return {
+            kind: "dynInvoke", recv: boxedRecv, method: access.name.text, calleeName: v8CallSite(access),
+            args: lowerDynCallArgs(L, call.arguments), type: DYN, loc: locOf(call),
+          };
+        }
+      }
       const viaField = lowerSubclassFieldRead(L, access, info);
       if (viaField !== null) {
         const args = call.arguments.map((a) => L.lowerExprExpecting(a, DYN));

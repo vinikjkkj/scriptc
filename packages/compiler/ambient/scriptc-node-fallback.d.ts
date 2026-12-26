@@ -2866,16 +2866,28 @@ declare module "http" {
   export class Agent {
     constructor(options?: AgentOptions);
     destroy(): void;
+    /* Node's agent is an EventEmitter ('free', 'agentRemove'). */
+    on(event: string, listener: (...args: any[]) => void): this;
+    once(event: string, listener: (...args: any[]) => void): this;
+    emit(event: string, ...args: any[]): boolean;
+    removeListener(event: string, listener: (...args: any[]) => void): this;
+    listenerCount(event: string): number;
     /* Node's exact key shape: host:port:localAddress[:family][:socketPath]. */
     getName(options?: { host?: string; port?: number; localAddress?: string; family?: number; socketPath?: string; [option: string]: unknown }): string;
+    /* The methods a subclass overrides (and reaches through super). */
+    createConnection(options: any, callback?: (err: Error | null, socket?: any) => void): any;
+    keepSocketAlive(socket: any): any;
+    reuseSocket(socket: any, request: any): void;
     maxSockets: number;
     maxFreeSockets: number;
     keepAliveMsecs: number;
     readonly keepAlive: boolean;
-    readonly protocol: string;
+    get protocol(): string;
+    set protocol(value: string);
     /* Settable — a portless request through this agent dials it (Node's
      * option merge). */
-    defaultPort: number;
+    get defaultPort(): number;
+    set defaultPort(value: number);
     readonly totalSocketCount: number;
     readonly sockets: { [key: string]: unknown[] };
     readonly freeSockets: { [key: string]: unknown[] };
@@ -2884,28 +2896,35 @@ declare module "http" {
   export const globalAgent: Agent;
   export interface ClientRequest {
     readonly destroyed: boolean;
+    /* The request went out on a socket the agent had kept. */
+    readonly reusedSocket: boolean;
     write(data: string | Uint8Array): void;
     end(data?: string | Uint8Array): void;
     /* destroy(error) emits THAT object on the request — identity, name,
      * code and own properties intact — in place of the 'socket hang up'
      * the bare form raises, then 'close'. The first destroy wins. */
     destroy(error?: Error): void;
-    on(event: "response", listener: (res: IncomingMessage) => void): void;
-    on(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
+    /* How an agent hands a request its socket (addRequest). */
+    onSocket(socket: Socket): void;
+    on(event: "response", listener: (res: IncomingMessage) => void): this;
+    on(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
     /* req.setTimeout(ms[, cb]): validates the delay (Node's getTimerDuration,
      * msecs) unless the response already ended; cb is a once('timeout') listener. */
     setTimeout(ms: number, callback?: () => void): this;
-    on(event: "timeout" | "close", listener: () => void): void;
-    on(event: "error", listener: (err: Error) => void): void;
+    on(event: "timeout" | "close", listener: () => void): this;
+    on(event: "error", listener: (err: Error) => void): this;
+    on(event: "socket", listener: (socket: Socket) => void): this;
     /* addListener IS on (Node aliases them) — the suite spells both. */
-    addListener(event: "response", listener: (res: IncomingMessage) => void): void;
-    addListener(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
-    addListener(event: "timeout" | "close", listener: () => void): void;
-    addListener(event: "error", listener: (err: Error) => void): void;
-    once(event: "response", listener: (res: IncomingMessage) => void): void;
-    once(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
-    once(event: "timeout" | "close", listener: () => void): void;
-    once(event: "error", listener: (err: Error) => void): void;
+    addListener(event: "response", listener: (res: IncomingMessage) => void): this;
+    addListener(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
+    addListener(event: "timeout" | "close", listener: () => void): this;
+    addListener(event: "error", listener: (err: Error) => void): this;
+    addListener(event: "socket", listener: (socket: Socket) => void): this;
+    once(event: "response", listener: (res: IncomingMessage) => void): this;
+    once(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): this;
+    once(event: "timeout" | "close", listener: () => void): this;
+    once(event: "error", listener: (err: Error) => void): this;
+    once(event: "socket", listener: (socket: Socket) => void): this;
   }
   export function createServer(
     requestListener?: (req: IncomingMessage, res: ServerResponse) => void,
@@ -3044,8 +3063,11 @@ declare module "node:tls" {
  * for Node's bundled roots. */
 declare module "https" {
   import { Server } from "net";
-  import { Agent, ClientRequest, IncomingMessage, ServerResponse } from "http";
-  export { Agent, Server };
+  import { Agent as HttpAgent, AgentOptions, ClientRequest, IncomingMessage, ServerResponse } from "http";
+  export class Agent extends HttpAgent {
+    constructor(options?: AgentOptions);
+  }
+  export { Server };
   export interface ServerOptions {
     cert: string | Uint8Array;
     key: string | Uint8Array;
@@ -3061,7 +3083,7 @@ declare module "https" {
     timeout?: number;
     headers?: { [name: string]: string };
     rejectUnauthorized?: boolean;
-    ca?: string | Uint8Array;
+    ca?: string | Uint8Array | ReadonlyArray<string | Uint8Array>;
     agent?: Agent | boolean | null;
     /* The options-record stance (see http.RequestOptions). */
     [option: string]: unknown;

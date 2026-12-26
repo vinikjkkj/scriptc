@@ -692,7 +692,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "net.connectAttempt": { argTypes: [F64, STRING, DYN], result: NETSOCKET_T },
   "net.connectTimed": { argTypes: [F64, STRING, F64], result: NETSOCKET_T },
   "net.connectTimedCb": { argTypes: [F64, STRING, F64, { kind: "func", params: [], ret: VOID }], result: NETSOCKET_T },
-  "net.connectDyn": { argTypes: [DYN], result: NETSOCKET_T },
+  "net.connectDyn": { argTypes: [DYN, DYN, DYN], result: NETSOCKET_T },
   "net.connectCb": { argTypes: [F64, STRING, { kind: "func", params: [], ret: VOID }], result: NETSOCKET_T },
   // The lookup's exact func shape is program data (its answer callback's
   // union/record types) — checked specially in the libCall case.
@@ -898,6 +898,9 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // Node's caller has, since the options record is built first. The result
   // is the request argument itself, +1.
   "http.clientSignal": { argTypes: [ABORTSIGNAL_T, HTTPCLIENTREQ_T], result: HTTPCLIENTREQ_T },
+  "http.agentLike": { argTypes: [DYN, DYN, STRING], result: DYN },
+  "http.clientOnSocket": { argTypes: [HTTPCLIENTREQ_T, null, BOOL], result: VOID },
+  "http.clientAssignSocket": { argTypes: [HTTPCLIENTREQ_T, NETSOCKET_T], result: VOID },
   "net.sockOnReadable": { argTypes: [NETSOCKET_T, null, BOOL], result: VOID },
   // sockRead's result is the interned `Buffer | null` union — checked
   // specially below (the reqHeader/envGet pattern; VOID here is a
@@ -1089,6 +1092,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // the result is the DESTINATION, which is what Node's pipe() answers.
   "http.clientPipeFrom": { argTypes: [null, HTTPCLIENTREQ_T, BOOL], result: HTTPCLIENTREQ_T },
   "http.clientDestroyed": { argTypes: [HTTPCLIENTREQ_T], result: BOOL },
+  "http.clientReusedSocket": { argTypes: [HTTPCLIENTREQ_T], result: BOOL },
   "http.clientOnResponse": { argTypes: [HTTPCLIENTREQ_T, null, BOOL], result: VOID },
   "http.clientOnError": { argTypes: [HTTPCLIENTREQ_T, null, BOOL], result: VOID },
   "http.clientOnTimeout": { argTypes: [HTTPCLIENTREQ_T, { kind: "func", params: [], ret: VOID }, BOOL], result: VOID },
@@ -1702,6 +1706,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "dyn.objectPrototype": { argTypes: [], result: DYN },
   "dyn.primPrototype": { argTypes: [F64], result: DYN },
   "dyn.primInstanceOf": { argTypes: [DYN, F64], result: BOOL },
+  "http.isNativeAgent": { argTypes: [DYN, BOOL], result: BOOL },
+  "https.caText": { argTypes: [DYN], result: STRING },
   "dyn.primInit": { argTypes: [DYN, DYN, F64], result: DYN },
   "dyn.unwrapPrimStr": { argTypes: [DYN], result: DYN },
   "dyn.setPrototypeOf": { argTypes: [DYN, DYN], result: DYN },
@@ -5304,7 +5310,7 @@ function validateFunction(
           break;
         }
         if (e.fn === "net.createServerCb" || e.fn === "net.serverOnConnection" ||
-            e.fn === "net.serverOnSecureConnection" ||
+            e.fn === "net.serverOnSecureConnection" || e.fn === "http.clientOnSocket" ||
             e.fn === "net.sockOnData" || e.fn === "net.serverOnError" ||
             e.fn === "net.sockOnError" || e.fn === "net.sockOnClose") {
           // The program-dependent listener shapes: a void closure with no

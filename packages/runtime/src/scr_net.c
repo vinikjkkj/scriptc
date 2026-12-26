@@ -798,6 +798,7 @@ struct ScrNetSocket {
   ScrStr *errored_msg;                          /* the error the socket was destroyed with (socket.errored) */
   ScrError *errored_obj;
   ScrDyn *errored_dyn;                          /* built on first read, then identity-stable */
+  ScrDyn *expando;                              /* properties a program stored on the socket; dropped when it settles */
   ScrNetXEv *xev;
   size_t nxev;
   long evseq[8], evctr;                         /* registration order of the fixed lists and the extras */
@@ -917,6 +918,14 @@ static void scr_net_sock_note_error(ScrNetSocket *s, ScrStr *msg, ScrError *obj)
   }
 }
 
+/* A stored value may reference the socket (`socket._httpMessage = req`), so the properties go with the settle. */
+static void scr_net_drop_expando(ScrNetSocket *s) {
+  ScrDyn *held = s->expando;
+  if (held == NULL) return;
+  s->expando = NULL;
+  scr_dyn_release(held);
+}
+
 static void scr_net_xev_free(ScrNetSocket *s) {
   for (size_t i = 0; i < s->nxev; i++) {
     scr_net_ls_drop(&s->xev[i].ls);
@@ -929,6 +938,7 @@ static void scr_net_xev_free(ScrNetSocket *s) {
   scr_str_release(s->errored_msg);
   scr_error_release(s->errored_obj);
   if (s->errored_dyn) scr_dyn_release(s->errored_dyn);
+  scr_net_drop_expando(s);
 }
 
 /* ── RC ──────────────────────────────────────────────────────────────── */
@@ -3359,6 +3369,7 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
   ScrStr *host = NULL;        /* +1, NULL = localhost */
   const ScrDyn *lookup_fn = NULL;
   bool has_lip = false, has_lport = false, ka_set = false, ka = false, nd_set = false, nd = false;
+  double idle_ms = 0;
   char lip[64] = "";
   double lport = 0, ka_ms = 0;
   if (a0->kind == SCR_DYN_OBJ) {
@@ -3402,6 +3413,16 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
         ka = scr_dyn_truthy(kaD);
         const ScrDyn *dlyD = scr_dyn_obj_get(a0, "keepAliveInitialDelay", 20);
         ka_ms = dlyD != NULL && dlyD->kind == SCR_DYN_NUM ? dlyD->v.num : 0;
+      }
+      /* Node: `if (options.timeout) this.setTimeout(options.timeout)` */
+      const ScrDyn *toD = scr_dyn_obj_get(a0, "timeout", 7);
+      if (toD != NULL && scr_dyn_truthy(toD)) {
+        if (toD->kind != SCR_DYN_NUM) {
+          scr_dyn_arg_type_fail("msecs", "of type number", toD);
+          return NULL;
+        }
+        idle_ms = toD->v.num;
+        if (!scr_net_timer_duration(&idle_ms, "msecs")) return NULL;
       }
       const ScrDyn *ndD = scr_dyn_obj_get(a0, "noDelay", 7);
       if (ndD != NULL && ndD->kind != SCR_DYN_UNDEF) {
@@ -3465,6 +3486,7 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
     abort();
   }
   scr_net_sock_register(s);
+  if (idle_ms > 0) s->timeout_ms = idle_ms < 1 ? 1 : idle_ms; /* armed once the dial has an fd */
   if (is_pipe) {
     if (host != NULL) scr_str_release(host);
     scr_str_release(s->pipe_path);
@@ -3520,7 +3542,7 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
 
 /* net.connect(options) over a run-time value: a fresh socket, dialed with the
  * same normalizer as the socket method. Answers the socket (+1), or NULL. */
-ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts) {
+ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts, const ScrDyn *a1, const ScrDyn *a2) {
   /* net.createConnection(bag) builds `new Socket(bag)` first, and the
    * Socket constructor throws for the objectMode trio when truthy (Node
    * 24.15: "The property 'options.objectMode' is not supported. Received
@@ -3538,8 +3560,10 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts) {
     }
   }
   ScrNetSocket *s = scr_net_sock_idle_new();
-  ScrDyn *arg = (ScrDyn *)opts;
-  ScrNetSocket *r = scr_net_sock_connect_dyn(s, &arg, 1);
+  ScrDyn *args[3] = { (ScrDyn *)opts, (ScrDyn *)a1, (ScrDyn *)a2 };
+  size_t argc = 3;
+  while (argc > 1 && args[argc - 1]->kind == SCR_DYN_UNDEF) argc--;
+  ScrNetSocket *r = scr_net_sock_connect_dyn(s, args, argc);
   scr_net_sock_release(s);
   return r;
 }
@@ -4428,6 +4452,10 @@ void *scr_net_server_get_http_ctx(ScrNetServer *s) { return s->http_ctx; }
 void scr_net_sock_set_native_reader(ScrNetSocket *s, ScrNetNativeDataFn data,
                                      ScrNetNativeEventFn eof, ScrNetNativeEventFn closed,
                                      void *ctx, void (*ctx_free)(void *)) {
+  /* a reader that stepped aside (scr_net_sock_clear_native_reader) left its ctx for whoever comes next to free */
+  if (s->native_data == NULL && s->native_closed == NULL && s->native_ctx != NULL && s->native_ctx != ctx && s->native_ctx_free) {
+    s->native_ctx_free(s->native_ctx);
+  }
   s->native_data = data;
   s->native_eof = eof;
   s->native_closed = closed;
@@ -4811,6 +4839,7 @@ static bool scr_net_sock_emit_close(ScrNetSocket *sock, size_t due_floor) {
   if (scr_net_keeps_listeners(sock) && sock->ns_state == SCR_NET_NS_LIVE) return !scr_exc_pending();
   /* settle: the listeners stay on the socket (see scr_net_keeps_listeners);
    * the exit hook drops them, after every event has fired */
+  scr_net_drop_expando(sock);
   scr_net_keep_link(sock);
   if (sock->pipe_dst) {
     scr_net_sock_release(sock->pipe_dst);
@@ -5301,6 +5330,7 @@ static void scr_net_dispatch(void) {
 static void scr_net_cleanup_atexit(void) {
   while (scr_net_socks) {
     ScrNetSocket *s = scr_net_socks;
+    scr_net_drop_expando(s);
     scr_net_ls_drop(&s->data_ls);
     scr_net_ls_drop(&s->end_ls);
     scr_net_ls_drop(&s->close_ls);
@@ -6098,7 +6128,6 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
 
 static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
   ScrNetSocket *s = (ScrNetSocket *)h;
-  (void)key_len;
   if (strcmp(key, "destroyed") == 0) return scr_dyn_new_bool(scr_net_sock_destroyed(s));
   if (strcmp(key, "writable") == 0) return scr_dyn_new_bool(scr_net_sock_writable(s));
   if (strcmp(key, "remoteAddress") == 0) {
@@ -6197,12 +6226,37 @@ static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
     ScrDyn *out = NULL;
     if (scr_net_dynh_tls->get(s, key, &out)) return out;
   }
+  if (s->expando != NULL) {
+    ScrDyn *v = scr_dyn_obj_get(s->expando, key, key_len);
+    if (v != NULL) return scr_dyn_retain(v);
+  }
   return NULL;
 }
 
+/* A property of the program's own is stored on the socket. A name the socket itself answers, or one of its methods, stays
+ * refused: storing it would be silently shadowed by the builtin. */
 static bool scr_net_dynh_sock_set(void *h, const char *key, size_t key_len, const ScrDyn *value) {
-  (void)h; (void)key; (void)key_len; (void)value;
-  return false;
+  static const char *const own[] = {
+    "remoteAddress", "remotePort", "remoteFamily", "localAddress", "localPort", "localFamily", "encrypted", "timeout", "bufferSize",
+    "autoSelectFamilyAttemptedAddresses", "errored", "on", "once", "addListener", "prependListener", "removeListener", "off", "emit",
+    "write", "end", "destroy", "ref", "unref", "setTimeout", "setKeepAlive", "setNoDelay", "setEncoding", "pipe", "unpipe", "pause",
+    "resume", "read", "push", "unshift", "address", "connect", "cork", "uncork",
+  };
+  ScrNetSocket *s = (ScrNetSocket *)h;
+  for (size_t i = 0; i < sizeof own / sizeof *own; i++) {
+    if (strcmp(key, own[i]) == 0) return false;
+  }
+  ScrDyn *held = s->expando != NULL ? scr_dyn_obj_get(s->expando, key, key_len) : NULL;
+  if (held == NULL) {
+    ScrDyn *builtin = scr_net_dynh_sock_get(h, key, key_len);
+    if (builtin != NULL) {
+      scr_dyn_release(builtin);
+      return false;
+    }
+  }
+  if (s->expando == NULL) s->expando = scr_dyn_new_obj();
+  scr_dyn_obj_set(s->expando, key, key_len, scr_dyn_retain((ScrDyn *)value));
+  return true;
 }
 
 static ScrDyn *scr_net_dynh_sock_sym_bag(void *h, bool create) {
@@ -6218,6 +6272,7 @@ static const ScrDynHandleOps scr_net_dynh_sock_ops = {
   &scr_net_dynh_sock_invoke,
   &scr_net_dynh_sock_get,
   &scr_net_dynh_sock_set,
+  NULL,
   NULL,
   NULL,
   &scr_net_dynh_sock_sym_bag,

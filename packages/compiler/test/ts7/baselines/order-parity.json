@@ -19282,15 +19282,133 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26714-http-request-with-the-programs-own-agent.ts": {
+   "order": [
+    "<repo>/tests/corpus/26714-http-request-with-the-programs-own-agent.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26715-http-own-agent-fails-the-request.ts": {
+   "order": [
+    "<repo>/tests/corpus/26715-http-own-agent-fails-the-request.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26716-http-own-agent-reached-only-untyped.ts": {
+   "order": [
+    "<repo>/tests/corpus/26716-http-own-agent-reached-only-untyped.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26717-http-own-agent-receives-the-options.ts": {
+   "order": [
+    "<repo>/tests/corpus/26717-http-own-agent-receives-the-options.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26718-http-own-agent-rewrites-the-pending-request.ts": {
+   "order": [
+    "<repo>/tests/corpus/26718-http-own-agent-rewrites-the-pending-request.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26719-http-own-agent-request-header-members.ts": {
+   "order": [
+    "<repo>/tests/corpus/26719-http-own-agent-request-header-members.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2672-http-request-response-callback.ts": {
    "order": [
     "<repo>/tests/corpus/2672-http-request-response-callback.ts"
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26720-http-own-agent-request-events-and-lifecycle.ts": {
+   "order": [
+    "<repo>/tests/corpus/26720-http-own-agent-request-events-and-lifecycle.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26721-http-own-agent-request-keeps-what-is-stored-on-it.ts": {
+   "order": [
+    "<repo>/tests/corpus/26721-http-own-agent-request-keeps-what-is-stored-on-it.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26722-net-connect-with-an-untyped-first-argument.ts": {
+   "order": [
+    "<repo>/tests/corpus/26722-net-connect-with-an-untyped-first-argument.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26723-symbol-keyed-state-object-and-destructured-stack.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26723-symbol-keyed-state-object-and-destructured-stack.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26724-base-calls-a-method-only-its-subclass-declares.ts": {
+   "order": [
+    "<repo>/tests/corpus/fixtures/26724-template/base.cjs",
+    "<repo>/tests/corpus/fixtures/26724-template/sub.cjs",
+    "<repo>/tests/corpus/26724-base-calls-a-method-only-its-subclass-declares.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26725-http-ordinary-request-failure-exits-deliver-and-exit.ts": {
+   "order": [
+    "<repo>/tests/corpus/26725-http-ordinary-request-failure-exits-deliver-and-exit.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26726-tls-verification-failures-carry-nodes-code.ts": {
+   "order": [
+    "<repo>/tests/corpus/26726-tls-verification-failures-carry-nodes-code.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26727-classes-extending-http-and-https-agent.ts": {
+   "order": [
+    "<repo>/tests/corpus/26727-classes-extending-http-and-https-agent.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26728-agent-base-shaped-subclass-connects.ts": {
+   "order": [
+    "<repo>/tests/corpus/fixtures/26728-agent-base/base.cjs",
+    "<repo>/tests/corpus/fixtures/26728-agent-base/direct.cjs",
+    "<repo>/tests/corpus/26728-agent-base-shaped-subclass-connects.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26729-https-request-options-typed-the-way-config-passes-them.ts": {
+   "order": [
+    "<repo>/tests/corpus/26729-https-request-options-typed-the-way-config-passes-them.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts": {
    "order": [
     "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26730-http-agent-keeps-and-reuses-its-sockets.ts": {
+   "order": [
+    "<repo>/tests/corpus/26730-http-agent-keeps-and-reuses-its-sockets.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26731-http-kept-socket-framing-and-scheduling.ts": {
+   "order": [
+    "<repo>/tests/corpus/26731-http-kept-socket-framing-and-scheduling.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26732-http-agent-counters-subclass-and-https-keepalive.ts": {
+   "order": [
+    "<repo>/tests/corpus/26732-http-agent-counters-subclass-and-https-keepalive.ts"
    ],
    "diags": []
   },
@@ -19888,6 +20006,26 @@
   "<repo>/tests/corpus/2720-union-of-tuples-as-array.ts": {
    "order": [
     "<repo>/tests/corpus/2720-union-of-tuples-as-array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/lib.cjs",
+    "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27202-client-request-listener-registrations-chain-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/27202-client-request-listener-registrations-chain-like-node.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/lib.cjs",
+    "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/main.ts"
    ],
    "diags": []
   },

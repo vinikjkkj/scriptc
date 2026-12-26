@@ -1734,9 +1734,12 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
     if (!decl || !ts.isVariableDeclaration(decl) || !decl.initializer) return null;
     const spec = requireSpecOf(decl.initializer);
     if (spec === null) return null;
-    const dep = isRelativeSpecifier(spec)
+    // A bare specifier names an --npm-static package or a --provenance-sources one (bareRequireDepOf); the latter may answer the
+    // declaration half of a module whose `.js` twin compiled, and the value is that twin's.
+    let dep: ts.SourceFile | null | undefined = isRelativeSpecifier(spec)
       ? resolveImport(L.program, decl.getSourceFile(), spec)
-      : npmStaticDepSf7(L.program, decl.getSourceFile(), spec);
+      : L.bareRequireDepOf(decl.getSourceFile(), spec);
+    if (dep !== null && dep !== undefined && dep.isDeclarationFile) dep = L.declTwinSourceOf(dep) ?? dep;
     if (!dep) return null;
     return requireDepValueOf(L, dep, locOf(expr));
   }

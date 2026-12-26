@@ -5709,6 +5709,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             E.line(`scr_net_server_on_close(${arg(0)}, ${cb.name}, ${arg(2)});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           }
+          case "http.agentLike":
+            return finish(`scr_http_agent_like_value(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "http.clientAssignSocket":
+            E.line(`scr_http_client_assign_socket(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
+            return { name: "", type: e.type };
+          case "http.clientOnSocket":
           case "net.serverOnConnection":
           case "net.serverOnSecureConnection": {
             const cbT = e.args[1]!.type;
@@ -5716,7 +5722,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const cb = args[1]!;
             E.moveTemp(cb);
             const adapter = cbT.params.length === 0 ? "scr_net_conn_thunk0" : "scr_net_conn_thunk_sock";
-            const entry = e.fn === "net.serverOnConnection"
+            const entry = e.fn === "http.clientOnSocket" ? "scr_http_client_on_socket"
+              : e.fn === "net.serverOnConnection"
               ? "scr_net_server_on_connection"
               : "scr_net_server_on_secure_connection";
             E.line(`${entry}(${arg(0)}, ${cb.name}, &${adapter}, ${arg(2)});${E.srcComment(e.loc)}`);
@@ -5727,7 +5734,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_net_connect(${arg(0)}, ${arg(1)}, NULL)`);
           case "net.connectDyn":
             E.usesTimers = true;
-            return finish(`scr_net_connect_dyn(${arg(0)})`);
+            return finish(`scr_net_connect_dyn(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "net.connectTimed":
             // createConnection({ timeout }): the delay validates before the dial.
             E.usesTimers = true;
@@ -7352,6 +7359,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_http_client_pipe_from((ScrStream *)${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "http.clientDestroyed":
             return finish(`scr_http_client_destroyed(${arg(0)})`);
+          case "http.clientReusedSocket":
+            return finish(`scr_http_client_reused_socket(${arg(0)})`);
           case "http.clientOnResponse": {
             const cbT = e.args[1]!.type;
             if (cbT.kind !== "func") throw new Error("emitter bug: http.clientOnResponse callback not a func");
@@ -9347,6 +9356,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "dyn.primInstanceOf":
             // `v instanceof String|Number|Boolean` over a dyn (arg 1 = 0 / 1 / 2): false when no wrapper object can exist in the program.
             return finish(`scr_dyn_prim_instanceof(${arg(0)}, ${arg(1)})`);
+          case "https.caText":
+            return finish(`scr_https_ca_text(${arg(0)})`);
+          case "http.isNativeAgent":
+            return finish(`scr_http_is_native_agent(${arg(0)}, ${arg(1)})`);
           case "dyn.primPrototype":
             // String / Number / Boolean .prototype as a value (arg 0 / 1 / 2), +1.
             return finish(`scr_dyn_prim_prototype(${arg(0)})`);
