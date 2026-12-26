@@ -11898,6 +11898,8 @@ void scr_net_sock_destroy(ScrNetSocket *s);
  * counters/flags the compat surface reads. */
 ScrNetSocket *scr_net_sock_pause(ScrNetSocket *s);            /* +1: chaining */
 ScrNetSocket *scr_net_sock_resume(ScrNetSocket *s);           /* +1: chaining */
+/* The http parser's backpressure on an unread message (not the program's pause()). */
+void scr_net_sock_hold(ScrNetSocket *s, bool hold);
 ScrNetSocket *scr_net_sock_set_nodelay(ScrNetSocket *s, bool enable); /* +1: chaining */
 ScrNetSocket *scr_net_sock_idle_new(void); /* new net.Socket(): +1, no handle yet */
 ScrNetSocket *scr_net_sock_connect(ScrNetSocket *s, double port, ScrStr *host /*borrowed, nullable*/); /* +1 */
