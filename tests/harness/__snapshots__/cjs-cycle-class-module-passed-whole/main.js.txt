@@ -1,0 +1,7 @@
+cjs-cycle-class-module-passed-whole/main.js:1:1 - error SC1016: circular imports (cjs-cycle-class-module-passed-whole/main.js → cjs-cycle-class-module-passed-whole/user.js → cjs-cycle-class-module-passed-whole/main.js; 'dep_1' is passed on whole at cjs-cycle-class-module-passed-whole/user.js:8 inside the cycle, and a module whose classes are exported has no object that fills in as Node's does) are not supported yet
+
+  1 | 'use strict';
+    | ^
+  2 | const user = require('./user.js');
+
+  hint: ES-module cycles with declaration-only top levels compile as-is, and so do CommonJS cycles whose cycle-crossing require bindings are read only inside function bodies; the fix depends on which the message names — move the named read or call into a function body, attach members to 'exports' instead of replacing 'module.exports', or break the named edge
