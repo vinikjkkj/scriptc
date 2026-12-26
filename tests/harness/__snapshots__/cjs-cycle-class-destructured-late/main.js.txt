@@ -1,0 +1,7 @@
+cjs-cycle-class-destructured-late/main.js:1:1 - error SC1016: circular imports (cjs-cycle-class-destructured-late/main.js → cjs-cycle-class-destructured-late/user.js → cjs-cycle-class-destructured-late/main.js; 'C' is destructured or indexed at cjs-cycle-class-destructured-late/user.js:5, which can run before the exporter attaches it, and has no test that answers as Node does before that) are not supported yet
+
+  1 | 'use strict';
+    | ^
+  2 | const user = require('./user.js');
+
+  hint: ES-module cycles with declaration-only top levels compile as-is, and so do CommonJS cycles whose cycle-crossing require bindings are read only inside function bodies; the fix depends on which the message names — move the named read or call into a function body, attach members to 'exports' instead of replacing 'module.exports', or break the named edge
