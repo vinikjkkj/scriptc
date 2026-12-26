@@ -20693,6 +20693,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27271-empty-literal-object-filled-later.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27271-empty-literal-object-filled-later.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27272-undeclared-member-through-a-declared-type.cjs": {
    "order": [
     "<repo>/tests/corpus/27272-undeclared-member-through-a-declared-type.cjs"
