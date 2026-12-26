@@ -2192,6 +2192,13 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
           // symbol (cjsMemberExportClassSymbol) and the class registry
           // applies unchanged.
           if (L.cjsMemberExportClassSymbol(cjs.expr) !== null) continue;
+          // tsc's `exports.C = void 0` above `class C {}` and `exports.C = C`: the same alias, and a slot registered here would hide the class from
+          // `ns.C.staticMethod()` and `new ns.C()`.
+          const name = cjs.text;
+          if (ts.isVoidExpression(cjs.value) && sf.statements.some((later) => {
+            const real = cjsExportAssignmentOf(later);
+            return real?.kind === "member" && real.text === name && L.cjsMemberExportClassSymbol(real.expr) !== null;
+          })) continue;
           registerExport(cjs.name, cjs.text, cjs.value);
           continue;
         }
