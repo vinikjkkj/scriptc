@@ -23,5 +23,11 @@ async function main(): Promise<void> {
   await r.del(...keys);
   await r.quit();
   console.log("closed");
+  // The options as an application writes them for a server it does not verify: a database, no reconnecting.
+  const u = new Redis({ host: "127.0.0.1", port: 6380, db: 3, maxRetriesPerRequest: 1, retryStrategy: () => null, tls: { rejectUnauthorized: false } });
+  u.on("error", (e: Error) => console.log("event error", e.message));
+  console.log("unverified", await u.ping(), await u.set("tls:u", "1"), await u.get("tls:u"));
+  await u.del("tls:u");
+  await u.quit();
 }
 main().catch((e) => console.log("failed", (e as Error).message));
