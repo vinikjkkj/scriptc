@@ -643,6 +643,7 @@ struct ScrHttpRes {
   size_t nheaders, cap_headers;
   bool head_sent;
   bool chunked;
+  bool no_body;      /* the answer to HEAD, a 204 or a 304: a head and nothing else (Node's _hasBody = false) */
   bool finished;
   bool detached;     /* Node's resOnFinish ran: no socket for setTimeout */
   bool detach_queued;
@@ -929,7 +930,8 @@ static void scr_http_res_send_head(ScrHttpRes *r, long long body_len) {
   (void)user_close;
   bool have_len = scr_http_res_has_header(r, "content-length") ||
                   scr_http_res_has_header(r, "transfer-encoding");
-  if (!have_len) {
+  if (status == 204 || status == 304) r->no_body = true;
+  if (!have_len && !r->no_body) {
     if (body_len >= 0) {
       char cl[48];
       snprintf(cl, sizeof cl, "Content-Length: %lld\r\n", body_len);
@@ -971,7 +973,7 @@ static void scr_http_res_write_raw(ScrHttpRes *r, const char *data, size_t len) 
     scr_http_h2_ops->write(r->h2_stream, data, len);
     return;
   }
-  if (!r->sock) return;
+  if (!r->sock || r->no_body) return;
   if (r->chunked) {
     char size[32];
     snprintf(size, sizeof size, "%zx\r\n", len);
@@ -1074,7 +1076,7 @@ static void scr_http_res_end_raw(ScrHttpRes *r, const char *data, size_t len) {
   if (!r->head_sent) {
     /* whole body known NOW: Content-Length framing, Node's implicit head */
     scr_http_res_send_head(r, (long long)len);
-    if (r->sock && len > 0) scr_net_sock_write_native(r->sock, data, len);
+    if (r->sock && len > 0 && !r->no_body) scr_net_sock_write_native(r->sock, data, len);
   } else {
     scr_http_res_write_raw(r, data, len);
     if (r->chunked && r->sock) scr_net_sock_write_native(r->sock, "0\r\n\r\n", 5);
@@ -1920,6 +1922,7 @@ static bool scr_http_conn_parse_head(ScrHttpConn *conn, size_t head_len) {
   res->sock = scr_net_sock_retain(conn->sock);
   res->conn = conn;
   res->keep_alive = req_keep_alive;
+  res->no_body = req->method->len == 4 && memcmp(req->method->data, "HEAD", 4) == 0;
   res->req_ref = scr_http_req_retain(req); /* res.req — req never points back */
   scr_http_conn_next_request(conn);
   conn->req = req; /* conn's +1 */
