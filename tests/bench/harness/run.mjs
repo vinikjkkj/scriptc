@@ -7,6 +7,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { nodeCommand, nodeRep, judge } from './noderef.mjs'
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const args = process.argv.slice(2)
 let store = 'memory', out = 'out', reps = 3, withNode = false, smaps = false, irMsgs = 0, massifMsgs = 0, perf = false
@@ -45,16 +46,16 @@ function one(label, cmd, rep) {
 const labels = arms.map((a) => a.split(':')[0])
 const bin = (a) => a.slice(a.indexOf(':') + 1)
 const all = withNode ? ['node:NODE', ...arms] : arms
-let nodeHash = null
+const good = (r) => r.exit === 0 && r.parity_md5 !== 'NOPARSE'
 for (let rep = 0; rep < reps; rep++) {
   const order = all.map((_, i) => all[(i + rep) % all.length])
   for (const a of order) {
     const label = a.split(':')[0]
-    const run = label === 'node' ? one('node', [NODE, '--import', 'tsx', entry], rep) : one(label, [bin(a)], rep)
-    if (label === 'node' && nodeHash === null) nodeHash = run.parity_md5
+    if (label === 'node') await nodeRep(() => one('node', nodeCommand([NODE, '--import', 'tsx', entry]), rep), good, results)
+    else await one(label, [bin(a)], rep)
   }
 }
-for (const run of results.runs) run.parity = nodeHash === null ? 'no-node-ref' : run.parity_md5 === nodeHash ? 'SAME' : 'DIFFERS'
+judge(results.runs, 'parity_md5', good)
 if (smaps) for (const a of arms) {
   const label = a.split(':')[0]; resetdb()
   const sj = `${out}/${label}.smaps.json`
