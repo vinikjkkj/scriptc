@@ -21013,6 +21013,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27703-dynamic-literal-constant-keys.js": {
+   "order": [
+    "<repo>/tests/corpus/27703-dynamic-literal-constant-keys.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"
