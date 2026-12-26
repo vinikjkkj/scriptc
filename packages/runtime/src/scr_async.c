@@ -1272,6 +1272,11 @@ void scr_proc_warn_defer(const char *name, const char *msg, size_t len) {
   scr_next_tick(clo);
 }
 
+void scr_proc_cycle_loading(ScrDyn *exports) {
+  scr_dyn_cycle_warn_hook = scr_proc_warn_defer;
+  scr_dyn_cycle_loading(exports);
+}
+
 void scr_nticks_teardown(void) {
   while (scr_nt_head != NULL) {
     ScrNtick *t = scr_nt_head;
