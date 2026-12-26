@@ -4451,15 +4451,17 @@ export function orderedImportsOf(
   return out;
 }
 
-/** The implementation twin a dynamic `import("<provenance package>")` reaches when the
- * mapped entry is a hand-written `.d.ts` with its `.js` beside it (an authored-JavaScript
- * package such as mysql2/promise): the twin is the program module whose namespace the
- * import() site builds, the way --npm-static's entry is. Null for every other specifier. */
+/** The program module a dynamic `import("<provenance package>")` reaches: the mapped
+ * entry itself, or, when that is a hand-written `.d.ts` with its `.js` beside it (an
+ * authored-JavaScript package such as mysql2/promise), the twin. The import() site builds
+ * its namespace the way it does for --npm-static's entry. Null for every other specifier. */
 export function provenanceTwinDepSf7(program: ts.Program, sf: ts.SourceFile, spec: string): ts.SourceFile | null {
   if (isRelativeSpecifier(spec) || spec.startsWith("node:") || spec.startsWith("#")) return null;
   if (!isProvenanceSpecifier(spec)) return null;
   const dep = resolveProjectImportSf7(program, sf, spec);
-  if (dep === null || !dep.isDeclarationFile) return null;
+  if (dep === null || dep.fileName.endsWith(".json")) return null;
+  // A package that ships its JavaScript entry and no declarations (ws) maps straight to it.
+  if (!dep.isDeclarationFile) return dep;
   return declTwinOf(program, dep) ?? null;
 }
 
