@@ -1305,7 +1305,8 @@ enum {
   SCR_HTTP_EMIT_RES_FINISH = 5,  /* ScrHttpRes: the end(cb) callbacks */
   SCR_HTTP_EMIT_REQ_DRAIN = SCR_HTTP_EMIT_REQ_DRAIN_K, /* ScrHttpReq: resume()'s drain */
   SCR_HTTP_EMIT_RES_WCB = 7,     /* ScrHttpRes: write(chunk, cb) callbacks */
-  SCR_HTTP_EMIT_RES_DETACH = 8   /* ScrHttpRes: the socket leaves the response (Node's resOnFinish) */
+  SCR_HTTP_EMIT_RES_DETACH = 8,  /* ScrHttpRes: the socket leaves the response (Node's resOnFinish) */
+  SCR_HTTP_EMIT_CLIENT_FREE = 9  /* ScrHttpClientReq: its kept socket's 'free' */
 };
 
 typedef struct {
@@ -1318,6 +1319,7 @@ static size_t scr_http_emits_head = 0, scr_http_emits_len = 0, scr_http_emits_ca
 
 static void scr_http_client_release_internal(struct ScrHttpClientReq *c);
 static void scr_http_client_settle(struct ScrHttpClientReq *c);
+static void scr_http_client_freed(struct ScrHttpClientReq *c);
 
 /* Exit-time flag (set by the atexit cleanup, which runs BEFORE the net
  * unit's — atexit LIFO, http installs after net): once the emits queue
@@ -1363,6 +1365,9 @@ static void scr_http_emit_release(ScrHttpEmit *e) {
   case SCR_HTTP_EMIT_REQ_DRAIN:
   case SCR_HTTP_EMIT_REQ_ABORTED: scr_http_req_release((ScrHttpReq *)e->h); break;
   case SCR_HTTP_EMIT_CLIENT_CLOSE:
+    scr_http_client_release_internal((struct ScrHttpClientReq *)e->h);
+    break;
+  case SCR_HTTP_EMIT_CLIENT_FREE:
     scr_http_client_release_internal((struct ScrHttpClientReq *)e->h);
     break;
   }
@@ -1505,6 +1510,9 @@ static void scr_http_proto_sweep(void) {
     }
     case SCR_HTTP_EMIT_CLIENT_CLOSE:
       scr_http_client_settle((struct ScrHttpClientReq *)e.h);
+      break;
+    case SCR_HTTP_EMIT_CLIENT_FREE:
+      scr_http_client_freed((struct ScrHttpClientReq *)e.h);
       break;
     case SCR_HTTP_EMIT_RES_FINISH: {
       ScrHttpRes *res = (ScrHttpRes *)e.h;
@@ -3015,6 +3023,10 @@ void scr_http_client_own_set_method(ScrHttpClientReq *c, const ScrDyn *method) {
   c->method = scr_str_retain(method->v.str); /* the response parser asks whether it was HEAD */
 }
 
+static void scr_http_client_freed(struct ScrHttpClientReq *c) {
+  if (c->own) c->own_ops->freed(c);
+}
+
 static void scr_http_client_queue_close(ScrHttpClientReq *c) {
   if (c->close_queued || c->close_emitted) return;
   c->close_queued = true;
@@ -3261,6 +3273,16 @@ void scr_http_client_destroy_err(ScrHttpClientReq *c, ScrError *err /*borrowed*/
   if (c->sock) scr_net_sock_destroy(c->sock);
 }
 
+/* Only a request with its own state can be given a kept socket (the port's reuseSocket says so there). */
+bool scr_http_client_reused_socket(ScrHttpClientReq *c) {
+  if (!c->own) return false;
+  ScrDyn *v = c->own_ops->get(c, "reusedSocket", 12);
+  if (v == NULL) return false;
+  bool yes = scr_dyn_truthy(v);
+  scr_dyn_release(v);
+  return yes;
+}
+
 bool scr_http_client_destroyed(ScrHttpClientReq *c) {
   return c->destroyed || c->close_emitted;
 }
@@ -3415,6 +3437,24 @@ static bool scr_http_client_parse_head(ScrHttpConn *conn, size_t head_len) {
   bool head_req = c->method->len == 4 && memcmp(c->method->data, "HEAD", 4) == 0;
   bool no_body = head_req || status == 204 || status == 304;
 
+  if (c->own) {
+    /* does the server keep the connection? HTTP/1.1 unless it says close, 1.0 only if it says keep-alive; never with a body
+     * the close delimits */
+    bool keeps = !res->http10;
+    for (size_t i = 0; i < res->nheaders; i++) {
+      const ScrStr *n = res->hnames[i];
+      if (n->len != 10 || memcmp(n->data, "connection", 10) != 0) continue;
+      if (strcasestr(res->hvalues[i]->data, "close") != NULL) keeps = false;
+      else if (strcasestr(res->hvalues[i]->data, "keep-alive") != NULL) keeps = true;
+    }
+    /* (llhttp decides this before it is told a HEAD response has no body) */
+    if (status != 204 && status != 304 && !chunked && content_length < 0) keeps = false;
+    if (!keeps) {
+      conn->close_after = true;
+      c->own_ops->closes(c);
+    }
+  }
+
   /* 101 Switching Protocols: 'upgrade' fires INSTEAD of 'response' with
    * (res, socket, head) — the parser steps aside and the raw socket is
    * the listener's (the server-side handover, mirrored). With no
@@ -3523,6 +3563,21 @@ static void scr_http_client_response_done(ScrHttpConn *conn) {
      * (res→sock→ctx→res) past every settle */
     conn->req = NULL;
     scr_http_req_release(res);
+  }
+  if (c->sock && c->own && !conn->close_after && c->own_ops->keeps(c)) {
+    /* the exchange leaves the socket: the parser steps aside (its ctx is freed with the next reader, or with the socket),
+     * the idle socket keeps reading so that the server's close is seen, and the agent hears 'free' */
+    ScrNetSocket *sock = c->sock;
+    c->sock = NULL;
+    c->conn = NULL;
+    conn->client = NULL;
+    scr_net_sock_clear_native_reader(sock);
+    scr_net_sock_set_native_events(sock, NULL, NULL);
+    scr_net_sock_release(scr_net_sock_resume(sock));
+    scr_net_sock_release(sock);
+    scr_http_emit_push(SCR_HTTP_EMIT_CLIENT_FREE, scr_http_client_retain(c));
+    scr_http_client_release(c); /* the ctx's ref */
+    return;
   }
   if (c->sock) scr_net_sock_destroy(c->sock); /* quiet close, no pooling */
 }
