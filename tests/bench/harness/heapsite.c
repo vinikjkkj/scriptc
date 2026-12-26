@@ -248,10 +248,17 @@ int mprotect(void *a, size_t n, int prot) {
 int munmap(void *a, size_t n) { del(a); return (int)syscall(SYS_munmap, a, n); }
 
 static const char *outpath;
+static int now_on; /* HS_NOW=1: write the blocks live NOW, not the ones live at the peak */
 static void dump(void) {
   if (!on || outpath == NULL) return;
   busy = 1;
   pthread_mutex_lock(&lock);
+  if (now_on) {
+    for (uint32_t i = 0; i < NSTACK; i++) { stacks[i].pbytes = stacks[i].bytes; stacks[i].pcount = stacks[i].count; stacks[i].pasked = stacks[i].asked; }
+    peak = live;
+    peak_mi = mallinfo2();
+    dirty = 1;
+  }
   if (dirty) {
     char tmp[1024];
     snprintf(tmp, sizeof tmp, "%s.tmp", outpath);
@@ -322,6 +329,7 @@ static __attribute__((noinline)) void hs_plant_three_mib(void) {
 __attribute__((constructor)) static void hs_init(void) {
   const char *only = getenv("HS_ONLY");
   outpath = getenv("HS_OUT");
+  now_on = getenv("HS_NOW") != NULL;
   if (only == NULL || outpath == NULL || strcmp(only, program_invocation_short_name) != 0) return;
   stacks = raw_mmap(sizeof(Stack) * (size_t)NSTACK);
   ptrs = raw_mmap(sizeof(Ptr) * (size_t)NPTR);

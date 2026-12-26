@@ -22,7 +22,15 @@ cs = os.path.abspath(out) + '.cache'  # lab: the cache counters of a lane built 
 if os.path.exists(cs): os.remove(cs)
 import atexit
 atexit.register(lambda: os.path.exists(cs) and print('SMAPS|cache-last|%s|%s' % (os.path.basename(out), open(cs).read().strip().split('\n')[-1]), file=sys.stderr))
-p = subprocess.Popen(cmd, stdout=so, stderr=subprocess.STDOUT, env=dict(os.environ, SCR_CACHE_STAT=cs))
+penv = dict(os.environ, SCR_CACHE_STAT=cs)
+lab_cand = os.path.basename(out).startswith('cand')
+hsd = out + '.heapsite'
+if lab_cand and os.environ.get('SMAPS_HEAPSITE'):  # lab: owners of the live heap as it stands when idle (heapsite.c, HS_NOW)
+    hso = out + '.heapsite.so'
+    subprocess.run(['gcc', '-O2', '-fPIC', '-shared', '-o', hso, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'heapsite.c'), '-lpthread'], check=True)
+    penv.update(LD_PRELOAD=os.path.abspath(hso), HS_ONLY=os.path.basename(cmd[0]), HS_OUT=os.path.abspath(hsd), HS_NOW='1', SCR_CYCLE_ARENA='0')
+strace = None
+p = subprocess.Popen(cmd, stdout=so, stderr=subprocess.STDOUT, env=penv)
 best = (0, None); best_t = 0.0; samples = 0; hwm = 0; t0 = time.time(); tl = []
 def rss_kb(pid):
     try:
@@ -58,9 +66,26 @@ while p.poll() is None:
             if samples % 20 == 0 and marked(): idle_at = time.time()
         elif wake0 is None and time.time() - idle_at >= 5:
             wake0 = idle_counters(p.pid)
+            if lab_cand and os.environ.get('SMAPS_STRACE'):  # lab: what each idle wake-up is
+                subprocess.run('command -v strace >/dev/null || sudo apt-get install -y -qq strace >/dev/null', shell=True)
+                strace = subprocess.Popen(['sudo', 'strace', '-f', '-tt', '-T', '-p', str(p.pid), '-o', out + '.strace'])
         elif time.time() - idle_at >= IDLE_S - 5:
             s = snap(p.pid)
             if s and r: idle = (r, s)
+            if lab_cand and os.environ.get('SMAPS_IDLEMAP'):
+                import idlemap
+                idlemap.report(p.pid, cmd[0], os.path.basename(out))
+            if strace:
+                subprocess.run(['sudo', 'kill', '-INT', str(strace.pid)])
+                strace.wait(timeout=20); strace = None
+                subprocess.run(['sudo', 'chmod', 'a+r', out + '.strace'])
+                lines = open(out + '.strace', errors='replace').read().split('\n')
+                calls = {}
+                for l in lines:
+                    m = re.match(r'\d+\s+[\d:.]+\s+(\w+)\(', l)
+                    if m: calls[m.group(1)] = calls.get(m.group(1), 0) + 1
+                print('STRACE|calls|%d lines|%s' % (len(lines), ' '.join('%s=%d' % kv for kv in sorted(calls.items(), key=lambda kv: -kv[1]))), file=sys.stderr)
+                for l in lines[:700]: print('STRACE|' + l[:200], file=sys.stderr)
             w = idle_counters(p.pid)
             if w and wake0:
                 print('SMAPS|%s|IDLEWAKE|secs=%.1f|cpu_ms=%d|wakeups=%d|threads=%d|rss=%d' % (os.path.basename(out), w[0] - wake0[0], (w[1] - wake0[1]) * 1000 // os.sysconf('SC_CLK_TCK'), w[2] - wake0[2], w[3], r or 0), file=sys.stderr)
@@ -100,4 +125,7 @@ for tag, st in (('PEAK', best[1]), ('IDLE', idle[1] if idle else None)):
         if m and name: files[name] = files.get(name, 0) + int(m.group(1))
     print('SMAPSFILES|%s|%s|%s' % (os.path.basename(out), tag, ' '.join('%s=%d' % kv for kv in sorted(files.items(), key=lambda kv: -kv[1])[:14])), file=sys.stderr)
 json.dump(res, open(out, 'w'), indent=1)
+if lab_cand and os.environ.get('SMAPS_HEAPSITE') and os.path.exists(hsd):
+    rep = subprocess.run(['python3', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'heapsite.py'), cmd[0], hsd], capture_output=True, text=True)
+    for l in (rep.stdout + rep.stderr[-2000:]).split('\n')[:110]: print('HEAPSITE|' + l[:260], file=sys.stderr)
 print(out, 'exit', p.returncode, 'peak', best[0], 'kB')
