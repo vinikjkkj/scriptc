@@ -6,7 +6,7 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { STATS_T, BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, MAX_ISLAND_CALLBACK_ARITY, STRING, URL_T, VOID, arrayOf, canBoxFuncIntoDyn, canMarshalTypedFuncIntoIsland, funcOf, islandPromisePayloadTag, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { ISLAND_SURFACE, IslandFnEntry, STATIC_MATH_CONSTS, STATIC_MATH_FNS, boundaryIntoIslandMsg } from "./surfaces.js";
-import { namespaceExportStubAdvice, requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/diagnostic.js";
+import { requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/diagnostic.js";
 import { contextImportFiles, contextImportPattern, orderedImportsOf } from "../program.js";
 import { boundedImportSpecs, npmPackageOfSpec, packageInstalledFrom, resolveProjectImportSf7, canonicalBuiltinModule, isModuleExportsAccess, cjsExportAssignmentOf, cjsExportDiscardReason, cjsExportTargetLiteral, cjsHiddenAccessorExport, cjsInsertionOrderOf, dynamicImportSpecOf, isCjsJsFile, locOf, npmPackageNameOf, npmStaticDepSf7, provenanceTwinDepSf7, requireSpecOf, resolveImport } from "../program.js";
 import { isProvenanceSpecifier, provenanceInstalledCounterpart } from "../provenance-registry.js";
@@ -2445,8 +2445,6 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
    * (type-only). */
   function exportDynValue(L: Lowerer, name: string, sym: ts.Symbol, loc: IrExpr["loc"], discarded = false): IrExpr | null {
     const trap = (what: string): IrExpr => {
-      const at = L.checker.declarationsOf(resolved)[0];
-      if (!discarded && at !== undefined) L.pushAdvice(namespaceExportStubAdvice(name, baseNameOf(at.getSourceFile().fileName), `it is ${what}`, locOf(at)));
       return dynTrapFnValue(L, `the '${name}' export is ${what} of the compiled program, which cannot cross into 'unknown' yet`, loc);
     };
     let resolved = sym;
