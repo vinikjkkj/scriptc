@@ -228,7 +228,59 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
     grew = false;
     for (const decl of decls) decide(decl);
   } while (grew);
+  planOmittedMethodParams(program, checker, byName);
   widenReturns(program, checker, byName);
+}
+
+/** A scalar claim on a METHOD parameter that a call of the program leaves out (`buff.writeUInt8(1)` against `@param offset {Number}`), or hands on from a
+ * parameter that may itself be left out (`return this._write(value, offset)`): the slot takes undefined, as Node runs it. Only a parameter some call
+ * proves undefined for moves; the plan is the function declarations' "undef". */
+function planOmittedMethodParams(program: ts.Program, checker: ts.TypeChecker, byName: Map<string, ts.Identifier[]>): void {
+  const params: { p: ts.ParameterDeclaration; index: number; calls: ts.CallExpression[] }[] = [];
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !isJsSourceFile(sf)) continue;
+    const stack: ts.Node[] = [sf];
+    while (stack.length > 0) {
+      const n = stack.pop()!;
+      ts.forEachChild(n, (c) => {
+        stack.push(c);
+      });
+      if (!ts.isMethodDeclaration(n) || n.body === undefined || !ts.isIdentifier(n.name)) continue;
+      const claimed = n.parameters.map((p, index) => ({ p, index })).filter(({ p }) => claimOf(checker, p) !== null && typeof claimOf(checker, p) === "string");
+      if (claimed.length === 0) continue;
+      const sym = checker.getSymbolAtLocation(n.name);
+      if (sym === undefined) continue;
+      const calls: ts.CallExpression[] = [];
+      for (const id of byName.get(n.name.text) ?? []) {
+        const access = id.parent;
+        if (access === undefined || !ts.isPropertyAccessExpression(access) || access.name !== id) continue;
+        const call = access.parent;
+        if (call === undefined || !ts.isCallExpression(call) || call.expression !== access) continue;
+        const target = checker.getSymbolAtLocation(id);
+        if (target === undefined || (target !== sym && checker.valueDeclarationOf(target) !== n)) continue;
+        if (!call.arguments.some((a) => ts.isSpreadElement(a))) calls.push(call);
+      }
+      for (const c of claimed) params.push({ ...c, calls });
+    }
+  }
+  const forwardsUndefined = (arg: ts.Expression): boolean => {
+    const e = unwrap(arg);
+    if (!ts.isIdentifier(e)) return false;
+    const s = checker.getSymbolAtLocation(e);
+    const d = s === undefined ? undefined : checker.valueDeclarationOf(s);
+    return d !== undefined && JSDOC_PARAM_PLANS.has(d);
+  };
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const { p, index, calls } of params) {
+      if (JSDOC_PARAM_PLANS.has(p)) continue;
+      if (calls.some((call) => call.arguments[index] === undefined || forwardsUndefined(call.arguments[index]!))) {
+        JSDOC_PARAM_PLANS.set(p, "undef");
+        grew = true;
+      }
+    }
+  }
 }
 
 /** Where the callback's own arguments start in `process.nextTick(f, ...)`, `setImmediate(f, ...)` or `setTimeout(f, ms, ...)`. */
