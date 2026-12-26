@@ -8075,6 +8075,8 @@ ScrStr *scr_dyn_symbol_descriptive(const ScrDyn *d) {
 ScrStr *scr_dyn_string_explicit(const ScrDyn *d, ScrStr *(*walker)(const ScrDyn *)) {
   SCR_VIEW_FRESH(d);
   if (scr_dyn_is_symbol(d)) return scr_dyn_symbol_descriptive(d);
+  /* A number prints as scr_f64_to_scrstr does; the walker would build the same bytes through a JSON buffer and copy them again. */
+  if (d->kind == SCR_DYN_NUM) return scr_f64_to_scrstr(d->v.num);
   return walker(d);
 }
 
@@ -8087,6 +8089,7 @@ ScrStr *scr_dyn_template_to_string(const ScrDyn *d, ScrStr *(*walker)(const ScrD
     scr_throw_error_msg(SCR_ERR_TYPE, msg, sizeof msg - 1);
     return scr_str_new("", 0);
   }
+  if (d->kind == SCR_DYN_NUM) return scr_f64_to_scrstr(d->v.num);
   return walker(d);
 }
 
