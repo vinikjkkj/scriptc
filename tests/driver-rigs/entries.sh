@@ -40,6 +40,8 @@ case "${base%-llvm}" in
                     cp -f "$here/zapo-proxy/zapo-hole.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy114/" ;;
   # time and system calls of a localhost connect, beside Node (run-compare.sh).
   localdial)        entry=localdial.cjs;       extra=() ;;
+  # does 'connect' come before the socket is open (C only: a typed lookup is refused on LLVM).
+  earlyconn)        entry=earlyconn.ts;        extra=() ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)

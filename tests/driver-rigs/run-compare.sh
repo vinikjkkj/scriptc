@@ -45,6 +45,14 @@ if [ "${driver#ws-peer}" != "$driver" ]; then
   echo "--- node stdout"; cat "$out/$driver.node.out"
   exit $rc
 fi
+if [ "$driver" = earlyconn ]; then
+  sudo ip link add hole0 type dummy && sudo ip addr add 10.99.0.1/24 dev hole0 && sudo ip link set hole0 up || exit 1
+  node -e 'const s=require("net").connect({host:"10.99.0.2",port:9});let v="silent for 3 s";s.on("error",(e)=>{v=e.code});s.on("connect",()=>{v="connected"});setTimeout(()=>{console.log("black hole:",v);s.destroy()},3000)'
+  echo "--- node"; timeout 120 node --no-warnings --import tsx "$entry" 2>&1 | tee "$out/$driver.node.out"
+  echo "--- binary"; timeout 120 "$bin" 2>&1 | tee "$out/$driver.bin.out"
+  cmp -s "$out/$driver.node.out" "$out/$driver.bin.out"
+  exit $?
+fi
 # A localhost connect beside Node: the addresses, their order, the time, and the system calls per connection.
 if [ "${driver%-llvm}" = localdial ]; then
   grep -qE '^::1[[:space:]].*\blocalhost\b' /etc/hosts || echo '::1 localhost' | sudo tee -a /etc/hosts >/dev/null
