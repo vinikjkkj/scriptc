@@ -6018,6 +6018,14 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
       const ctorParams: ParamShape[] = ctor && !mixinForwarding
         ? L.paramShapes(ctor.parameters)
         : (base?.ctorParams ?? []);
+      // A JavaScript constructor declared `{(String|URL)}` is still handed null by a `new` through the class value (ws's
+      // server builds `new WebSocket(null, undefined, options)` and the constructor tests for it): the slot takes the null arm.
+      if (ctor !== null && !mixinForwarding && isJsSourceFile(decl.getSourceFile())) {
+        for (const shape of ctorParams) {
+          if (shape.type.kind !== "union" || !(L.unions.get(shape.type.unionId)?.arms.some((a) => a.kind === "url") ?? false)) continue;
+          shape.type = L.withUnitArmOf(shape.type, NULL_T) ?? shape.type;
+        }
+      }
 
       // A JavaScript constructor's own properties list in the order its writes
       // RUN, so a field written only under a condition sits between the fields
