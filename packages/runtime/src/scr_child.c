@@ -2014,7 +2014,7 @@ static const char *scr_child_err_code = NULL;
 
 /* The errno name embedded in an errnoException-style message — the
  * POSIX arm's parser, shared story (see its comment). */
-static const char *scr_err_msg_code(const ScrStr *msg) {
+const char *scr_err_msg_code(const ScrStr *msg) {
   static char buf[32];
   const char *sp = strchr((const char *)msg->data, ' ');
   if (sp == NULL || sp[1] != 'E') return NULL;
@@ -2103,9 +2103,10 @@ static void scr_child_settle(ScrChild *c) {
   }
   if (c->state == SCR_CHILD_SPAWN_FAILED) {
     if (c->n_err == 0) {
-      fflush(stdout);
-      fprintf(stderr, "Unhandled 'error' event: Error: %s\n", c->err_msg->data);
-      _Exit(1);
+      scr_throw_unhandled_event(NULL, c->err_msg, c->spawn_errname);
+      scr_child_drop_listeners(c);
+      scr_child_release(c);
+      return;
     }
     scr_child_err_code = c->spawn_errname;
     for (size_t i = 0; i < c->n_err; i++) {
@@ -3934,7 +3935,7 @@ static const char *scr_child_err_code = NULL;
  * set. Fallback only (an explicit context wins); returns a static buffer
  * valid until the next call, or NULL for code-less messages ("socket
  * hang up" stays undefined — divergence 54's documented bound). */
-static const char *scr_err_msg_code(const ScrStr *msg) {
+const char *scr_err_msg_code(const ScrStr *msg) {
   static char buf[32];
   const char *sp = strchr((const char *)msg->data, ' ');
   if (sp == NULL || sp[1] != 'E') return NULL;
@@ -4017,13 +4018,10 @@ static void scr_child_settle(ScrChild *c) {
   }
   if (c->state == SCR_CHILD_SPAWN_FAILED) {
     if (c->n_err == 0) {
-      /* Node: an 'error' event with no listener is an uncaught throw.
-       * _Exit skips atexit handlers (the RC audit above all) on purpose —
-       * the loop dies mid-turn with frames and registries still live,
-       * exactly like process.exit(). */
-      fflush(stdout);
-      fprintf(stderr, "Unhandled 'error' event: Error: %s\n", c->err_msg->data);
-      _Exit(1);
+      scr_throw_unhandled_event(NULL, c->err_msg, scr_errname(c->spawn_errno));
+      scr_child_drop_listeners(c);
+      scr_child_release(c);
+      return;
     }
     /* Node's spawn-failure error is an errnoException: `code` carries the
      * errno name. The thunk reads this while the pass runs. */

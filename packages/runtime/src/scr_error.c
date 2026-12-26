@@ -612,6 +612,21 @@ void scr_throw_error_value(ScrError *e) {
   scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_traced ? &scr_error_trace : NULL);
 }
 
+/* A native emitter's 'error' with no listener: Node throws the error from emit, so it is an uncaught exception
+ * (process.on('uncaughtException') sees it, else the process reports it, fires 'exit' and exits 1). `obj` is the
+ * error when the runtime holds one (borrowed); otherwise one is built from `msg`.
+ * An armed listener runs HERE, at the emit: the caller's teardown then goes on and 'close' still follows, as Node's
+ * handle close does. With none the throw stays pending and unwinds to the loop's report. */
+void scr_throw_unhandled_event(ScrError *obj, ScrStr *msg, const char *code) {
+  ScrError *e = obj != NULL ? scr_error_retain(obj) : scr_error_new(SCR_ERR_ERROR, msg);
+  if (obj == NULL) {
+    if (code == NULL) code = scr_err_msg_code(msg);
+    if (code != NULL) scr_error_set_code(e, code);
+  }
+  scr_throw_error_value(e);
+  scr_uncaught_dispatch();
+}
+
 void scr_throw_errno_error(int err_no, const char *code, const char *message, size_t len, const char *syscall,
                            const char *path, const char *dest) {
   scr_throw_error_value(scr_errno_error_build(err_no, code, message, len, syscall, path, dest));

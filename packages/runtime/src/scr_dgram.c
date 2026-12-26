@@ -319,9 +319,8 @@ static void scr_dgram_fire0(ScrDgramLs *l) {
  * 'error' (the scr_net.c stance — _Exit skips atexit on purpose). */
 static void scr_dgram_fire_err(ScrDgramLs *l, ScrStr *msg) {
   if (l->n == 0) {
-    fflush(stdout);
-    fprintf(stderr, "Unhandled 'error' event: Error: %s\n", msg->data);
-    _Exit(1);
+    scr_throw_unhandled_event(NULL, msg, NULL);
+    return;
   }
   ScrDgramL *snap;
   size_t n = scr_dgram_ls_snapshot(l, &snap);
