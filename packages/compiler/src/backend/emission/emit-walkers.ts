@@ -9,7 +9,7 @@ import type { CEmitter } from "./emitter.js";
 import { compressFieldRuns, type FieldBlock } from "./field-loop.js";
 import { rcSitesRequested } from "./emitter.js";
 import { DYN, viewElemShape, moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
-import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, isBlobArm, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
+import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, isBlobArm, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, IrRecordShape, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { cDecl, cStringLiteral, cType, elemAccess, releaseCallC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleAsyncSpawn, mangleClassStruct, mangleField, mangleFunction, mangleFnClosure, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
 import type { ClassMeta } from "./emit-shapes.js";
@@ -17,7 +17,7 @@ import { RUNTIME_EMITTER_CLASS as RUNTIME_EMITTER_CLASS_W } from "../../ir/nodes
 import { isIntegerKeyName } from "../../ir/nodes.js";
 import { classvalCandidates, dynClassDisplayName, dynDescBase, dynEmitterSlot, dynRuntimeBaseInfo, dynRuntimeRoot, dynEnumerationFenced, dynMemberRows, dynMemberTable, dynStaticTable, isErrorRootedClass } from "../dyn-members.js";
 import { EMITTER_MIXIN_FIELD_NAME, ORD_MEMBER, orderRecordPlanCached, numSlotHalf, narrowSlotOf } from "../../ir/nodes.js";
-import { KINDGATE_WIDE_KINDS, kindgateInstanceLane, kindgateWideLane, kindgateFuncLane, soleRecordArmWithFuncMember, kindgateJsvalLane } from "../kindgate.js";
+import { KINDGATE_WIDE_KINDS, kindgateInstanceLane, kindgateWideLane, kindgateFuncLane, soleRecordArmWithFuncMember, kindgateJsvalLane, soleArmReachesView, soleValueArm } from "../kindgate.js";
 import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC } from "./emit-shapes.js";
 
 /** The refusal text a dyn-to-record check uses when the receiver carries
@@ -2330,8 +2330,9 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
    * well and leaves the exception pending, so one test at the call site
    * separates "try the next arm" from "propagate": `!ok` with nothing
    * pending is a soft miss. */
-  export function dynArmHelper(E: CEmitter, t: IrType): string {
-    const key = typeKey(t);
+  export function dynArmHelper(E: CEmitter, t: IrType, wantSole = false): string {
+    const sole = wantSole && soleArmReachesView(t, E.recordsById, E.unionsById, (s) => takesInstanceView(E, s));
+    const key = sole ? `${typeKey(t)} sole` : typeKey(t);
     const existing = E.dynArmBuilders.get(key);
     if (existing) return existing;
     const name = E.namer.name("sc_da", key, E.dynArmBuilders.size);
@@ -2339,10 +2340,21 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     const sig = `${E.link}${cType(t)}${cType(t).endsWith("*") ? "" : " "}${name}(const ScrDyn *d, const ScrDynPath *path, bool *ok)`;
     E.walkerProtos.push(`${sig}; /* arm ${key} */`);
     const d: string[] = [`${sig} { /* arm ${key} */`];
-    dynWalkerBody(E, t, name, d, true);
+    dynWalkerBody(E, t, name, d, true, sole);
     d.push(`}`, ``);
     E.walkerDefs.push(...d);
     return name;
+  }
+
+/** Whether the checked cast of this record shape takes a class instance as a view of it, reading nothing at the cast. */
+  function takesInstanceView(E: CEmitter, shape: IrRecordShape): boolean {
+    return (
+      shape.tuple !== true &&
+      kindgateInstanceLane(shape, moduleUsesInstanceRecordLane(E.mod)) !== null &&
+      shape.view === true &&
+      shape.indexValue === undefined &&
+      !shape.fields.some((f) => typeMayHoldFunc(E, f.type))
+    );
   }
 
 /** The ONE body generator behind both walkers above. `soft` picks the
@@ -2357,6 +2369,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     name: string,
     d: string[],
     soft: boolean,
+    sole = false,
   ): void {
     const key = typeKey(t);
     const want = cStringLiteral(Buffer.from(E.dynDesc(t), "utf8"));
@@ -2747,7 +2760,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           // walker, which must read the members to pick an arm, keeps the eager build below, and so does a
           // shape with a METHOD member: the eager build binds the method to the instance, which a read of the
           // function value through the dyn path would not).
-          if (inst && !soft && shape.view === true && shape.indexValue === undefined && !shape.fields.some((f) => typeMayHoldFunc(E, f.type))) {
+          if ((!soft || sole) && takesInstanceView(E, shape)) {
             d.push(`  if (d->kind == SCR_DYN_OBJINST) {`);
             d.push(`    ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`);
             d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
@@ -3147,7 +3160,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       }
       case "array": {
         const elem = t.elem;
-        const c = childC(elem);
+        const c = sole ? E.dynArmHelper(elem, true) : childC(elem);
         d.push(fail(`  `, "array.kind", `d->kind != SCR_DYN_ARR`, `NULL`));
         d.push(originRecover(`  `));
         // The typed array this dyn array was built from, while the two still agree element for element (scr_dyn_arr_note_source).
@@ -3199,7 +3212,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // directly emitted the whole chain twice, and on zapo that cost
         // more C than the merge saved.
         if (!soft) {
-          const a = E.dynArmHelper(t);
+          const a = E.dynArmHelper(t, soleValueArm(def.arms) !== null);
           d.push(`  bool ok = true;`);
           d.push(`  ${cDecl(t, "v")} = ${a}(d, path, &ok);`);
           d.push(`  if (ok) return v;`);
@@ -3298,7 +3311,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
               d.push(`  }`);
               return;
             }
-            const a = E.dynArmHelper(arm);
+            const a = E.dynArmHelper(arm, sole && soleValueArm(def.arms) !== null);
             d.push(litTest ? `  if (${litTest}) {` : `  {`);
             d.push(`    bool aok = true;`);
             d.push(`    ${cDecl(arm, "av")} = ${a}(d, path, &aok);`);
