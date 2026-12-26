@@ -103,6 +103,19 @@ try {
         '/chat/sync']
     if (process.env.RR_SIGUSR1) { client.kill('SIGUSR1'); await sleep(500) } // layout profile: start the steady-state epoch where the HTTP requests begin
     times.firstGet = Date.now() - t0
+    // one server-side patch waiting when the route list reaches /chat/sync: the answer then carries a decrypted mutation
+    const { FakeAppStateCollection } = await imp('state/fake-app-state-collection')
+    const collection = new FakeAppStateCollection({ name: 'regular_high', keyId: keys[0].keyId, keyData: keys[0].keyData })
+    await collection.applyMutation({ operation: 'set', index: JSON.stringify(['mute', '5511777777777@s.whatsapp.net']),
+        value: { timestamp: 1700000000000, muteAction: { muted: true, muteEndTimestamp: 1900000000000 } }, version: 2 })
+    const patchBytes = await collection.encodePendingPatch()
+    const patchVersion = collection.version
+    let patchShipped = false
+    server.provideAppStateCollection('regular_high', () => {
+        if (patchShipped) return { name: 'regular_high', version: patchVersion }
+        patchShipped = true
+        return { name: 'regular_high', version: patchVersion, patches: [patchBytes] }
+    })
     for (const g of GETS) await req('GET', g)
     await req('POST', '/message/sendText', { to: `${SELF}@s.whatsapp.net`, text: 'rest hello' })
     await req('POST', '/message/sendText', { to: '5511933334444@s.whatsapp.net', text: 'to another' })
