@@ -2753,7 +2753,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           e.kind === "fieldGet" && RUNTIME_ERROR_CLASSES.has(e.className)
             ? e.field === CLASS_PROPS_FIELD ? "props" : e.field
             : mangleField(e.field);
-        const field = `${obj.name}->${member}`;
+        // A runtime error's property bag is NULL until something is stored: the value read out is then `undefined`, never NULL.
+        const field = member === "props" && e.kind === "fieldGet" && e.field === CLASS_PROPS_FIELD
+          ? `(${obj.name}->props ? ${obj.name}->props : scr_dyn_undefined())`
+          : `${obj.name}->${member}`;
         // THE REQUIRED-ABSENT READ (IrRecordShape.reqabsent). On a shape a
         // width completion targeted, a required field's slot may hold the
         // allocator's zero rather than a value, and the mask is the only
