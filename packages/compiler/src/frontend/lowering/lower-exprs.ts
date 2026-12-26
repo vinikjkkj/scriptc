@@ -1146,6 +1146,9 @@ function rewrittenBindingRead(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrE
 }
 
 function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
+  // This frame is what every level of expression recursion pays, and V8 gives each local of every block its own slot
+  // in it. The large forms therefore run in a function of their own (null: a later form claims the node).
+  let lowered: IrExpr | null;
   refuseWebCryptoFlowsAt(L, expr);
   if (ts.isBinaryExpression(expr)) refuseUnloweredWebCryptoAssign(L, expr);
     const loc = locOf(expr);
@@ -1586,6 +1589,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       return { kind: "jsOp", op: "arrLit", args, type: JSVAL, loc };
     }
     if (ts.isTypeOfExpression(expr)) {
+    lowered = ((): IrExpr | null => {
       // typeof of a token-typed builtin constructor (a record field or variable holding `Map`): a function in Node.
       if (!ts.isIdentifier(expr.expression) && tokenCtorFactsOf(L, expr.expression) !== null) {
         const operand = L.lowerExpr(expr.expression);
@@ -1972,8 +1976,12 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         return { kind: "libCall", fn: "dyn.typeof", args: [operand], type: STRING, loc };
       }
       L.unsupported("SC1090", expr, "typeof expressions on statically-typed values");
+    return null;
+    })();
+    if (lowered !== null) return lowered;
     }
     if (ts.isIdentifier(expr)) {
+    lowered = ((): IrExpr | null => {
       // The global `Object` as an operand of an equality test (`proto.constructor === Object`): the constructor function value
       // every plain object's prototype names (one native function box, so the comparison is identity).
       if (
@@ -2788,6 +2796,9 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         return nsUndefRead(L, expr.text, expr, ambientUndefReadType(L, expr) ?? DYN);
       }
       L.rejectUnresolved(expr, `the reference to '${expr.text}' (a binding form with no lowering)`);
+    return null;
+    })();
+    if (lowered !== null) return lowered;
     }
     if (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr)) {
       return L.lowerLambda(expr);
@@ -2896,6 +2907,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
     }
     if (ts.isNewExpression(expr)) return L.lowerNew(expr);
     if (ts.isAwaitExpression(expr)) {
+    lowered = ((): IrExpr | null => {
       if (!L.ctx.isAsync) {
         // A tsc-clean occurrence here is outside both an async function
         // and an async module initializer. CommonJS/script files are
@@ -3212,6 +3224,9 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         }
       }
       return { kind: "awaitExpr", value, type: value.type.inner, loc };
+    return null;
+    })();
+    if (lowered !== null) return lowered;
     }
     if (ts.isYieldExpression(expr)) return lowerYield(L, expr);
     // `delete o.k` is an OPERATOR, not a statement form: it evaluates to
@@ -3244,6 +3259,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       if (whole !== null) return whole;
     }
     if (ts.isPropertyAccessExpression(expr)) {
+    lowered = ((): IrExpr | null => {
       // `Object.getPrototypeOf(x).constructor` where x's class family rebinds `constructor`: the instance's own `.constructor` read.
       if (expr.name.text === "constructor" && expr.questionDotToken === undefined && protoCtorReceiver(L, expr) !== null) {
         const viaProto = lowerInstanceConstructorRead(L, expr);
@@ -4555,6 +4571,9 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         expr,
         `reading '${expr.name.text}' from a value of type '${L.checker.typeToString(L.typeOf(expr.expression))}'`,
       );
+    return null;
+    })();
+    if (lowered !== null) return lowered;
     }
 
     // Meta-properties, named: `new.target` reflects HOW a function was
