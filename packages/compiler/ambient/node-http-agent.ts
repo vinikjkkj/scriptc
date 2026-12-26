@@ -98,8 +98,6 @@ function timeoutHint(value: string): string {
 }
 
 export class Agent extends EventEmitter {
-  /* read by scIsAgent: an instance of this port, or (below) of the https one */
-  scAgentPort: any;
   onKeylogHandler: any;
   static defaultMaxSockets: number = Infinity;
   options: any;
@@ -123,7 +121,6 @@ export class Agent extends EventEmitter {
 
   constructor(options?: any) {
     super();
-    this.scAgentPort = true;
     this.onKeylogHandler = undefined;
     this.options = Object.assign({}, options);
     this.defaultPort = this.options.defaultPort || 80;
@@ -366,7 +363,7 @@ export class Agent extends EventEmitter {
 
 /* `v instanceof http.Agent` when the port is in the program: the runtime's own agent, or a port instance. */
 export function scIsAgent(v: any): boolean {
-  return v instanceof http.Agent || (typeof v === "object" && v !== null && v.scAgentPort === true);
+  return v instanceof http.Agent || v instanceof Agent;
 }
 
 /** Agent.prototype.getName reads only its options: `http.Agent.prototype.getName.call(x, options)` is this. */
