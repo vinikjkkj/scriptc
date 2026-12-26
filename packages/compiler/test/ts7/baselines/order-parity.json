@@ -20922,6 +20922,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27419-evolving-array-in-typescript.ts": {
+   "order": [
+    "<repo>/tests/corpus/27419-evolving-array-in-typescript.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
