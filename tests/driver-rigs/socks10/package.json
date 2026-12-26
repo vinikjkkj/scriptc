@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "socks-proxy-agent": "10.1.1",
+    "socks-proxy-agent": "10.1.0",
     "ws": "8.21.0"
   },
   "devDependencies": {

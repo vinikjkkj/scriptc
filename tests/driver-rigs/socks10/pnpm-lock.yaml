@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       socks-proxy-agent:
-        specifier: 10.1.1
-        version: 10.1.1
+        specifier: 10.1.0
+        version: 10.1.0
       ws:
         specifier: 8.21.0
         version: 8.21.0
@@ -30,8 +30,8 @@ packages:
   '@types/ws@8.18.1':
     resolution: {integrity: sha512-ThVF6DCVhA8kUGy+aazFQ4kXQ7E1Ty7A3ypFOe0IcJV8O/M511G99AW24irKrW56Wt44yG9+ij8FaqoBGkuBXg==}
 
-  agent-base@9.0.1:
-    resolution: {integrity: sha512-X+DyIGm74CngI4yfZLr3L5Ck5SoH2ItAXirT5iqP92UckAY4pCeTwRDTX+RclaCtO7WkTMP+OcHIHQ4qcDxPeA==}
+  agent-base@9.0.0:
+    resolution: {integrity: sha512-TQf59BsZnytt8GdJKLPfUZ54g/iaUL2OWDSFCCvMOhsHduDQxO8xC4PNeyIkVcA5KwL2phPSv0douC0fgWzmnA==}
     engines: {node: '>= 20'}
 
   debug@4.4.3:
@@ -54,8 +54,8 @@ packages:
     resolution: {integrity: sha512-94hK0Hh8rPqQl2xXc3HsaBoOXKV20MToPkcXvwbISWLEs+64sBq5kFgn2kJDHb1Pry9yrP0dxrCI9RRci7RXKg==}
     engines: {node: '>= 6.0.0', npm: '>= 3.0.0'}
 
-  socks-proxy-agent@10.1.1:
-    resolution: {integrity: sha512-Sbsscs5vHujX9m1nPku9C9sXy6/qgFtBB2EI48Fi5+EAnvFCa643OEWoK9huMNSAG4ZBGkmRdIBUVLWGJY6Lqw==}
+  socks-proxy-agent@10.1.0:
+    resolution: {integrity: sha512-WlMj/67cEJ6MDI1OcsnjuYKDNDoyPCCYZ249kuuXPiMDw9F8PXkVaQ7YWu3siTydfQ/4BEZcvGzu+aYvz7dDCQ==}
     engines: {node: '>= 20'}
 
   socks@2.8.11:
@@ -87,7 +87,7 @@ snapshots:
     dependencies:
       '@types/node': 26.6.6
 
-  agent-base@9.0.1: {}
+  agent-base@9.0.0: {}
 
   debug@4.4.3:
     dependencies:
@@ -99,9 +99,9 @@ snapshots:
 
   smart-buffer@4.2.0: {}
 
-  socks-proxy-agent@10.1.1:
+  socks-proxy-agent@10.1.0:
     dependencies:
-      agent-base: 9.0.1
+      agent-base: 9.0.0
       debug: 4.4.3
       socks: 2.8.11
     transitivePeerDependencies:
