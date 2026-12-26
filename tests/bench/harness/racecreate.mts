@@ -122,6 +122,7 @@ for (const [mode, tag, gap] of MODES) {
     cases.push({ id, mode, create, remove, creds: m ? Number(m[1]) : null })
     await call('POST', `/sessions/remove?id=${id}&purge=1`) // keeps the tables small; "no such session" when nothing was saved
   }
+  console.log(`CPUTREND ${label} ${mode} cpu_ms_per_case_by_250 ${trend.join(' ')}`)
   if (SKIP > 0 && N > SKIP) {
     const wall = now() - wall0
     await sleep(500)
