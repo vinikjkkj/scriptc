@@ -8549,6 +8549,26 @@ const DYN_STRING_ONLY_METHODS = new Set([
     );
   }
 
+/** node:util/types' `isUint8Array`: the answer of `x instanceof Uint8Array` on the checked-dynamic tree (a Buffer is
+ * one, a DataView is not). A statically typed operand that can hold bytes is boxed and asked the same question, any
+ * other static kind is false with the operand still evaluated. */
+function lowerIsUint8Array(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): IrExpr | null {
+  if (call.arguments.length !== 1 || ts.isSpreadElement(call.arguments[0]!)) return null;
+  const argNode = call.arguments[0]!;
+  const arg = L.lowerExpr(argNode);
+  if (arg.type.kind === "jsval" || arg.type.kind === "caught") return null;
+  const holdsBytes = (t: IrType): boolean => t.kind === "bytes" && t.elem === "u8";
+  const arms = arg.type.kind === "union" ? L.unions.get(arg.type.unionId)?.arms : undefined;
+  if (arg.type.kind === "dyn" || holdsBytes(arg.type) || (arms?.some(holdsBytes) ?? false)) {
+    const value = arg.type.kind === "dyn" ? arg : L.coerceInto(argNode, arg, DYN);
+    return { kind: "dynTest", test: "u8array", value, type: BOOL, loc };
+  }
+  const falseE: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+  return pureReemittable(arg) || arg.kind === "unitLit"
+    ? falseE
+    : { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: arg, loc }], result: falseE, type: BOOL, loc };
+}
+
 /** node:util/types' `isDate` / `isMap` / `isSet` (named import, destructured
  * require, or member binding of `require('util/types')`). Node answers by the
  * object's internal slot, which is exactly what the runtime tags are, so the
@@ -8558,8 +8578,9 @@ const DYN_STRING_ONLY_METHODS = new Set([
  * operand still evaluated). A union with a dyn/jsval arm, and a computed
  * operand of the matching kind, keep the member fence: a loud refusal beats a
  * guessed answer. Null for any other member so the chain keeps trying. */
-function lowerUtilTypesCall(L: Lowerer, call: ts.CallExpression, bi: { module: string; member: string }, loc: SrcLoc): IrExpr | null {
+export function lowerUtilTypesCall(L: Lowerer, call: ts.CallExpression, bi: { module: string; member: string }, loc: SrcLoc): IrExpr | null {
   if (bi.module !== "util/types") return null;
+  if (bi.member === "isUint8Array") return lowerIsUint8Array(L, call, loc);
   const kinds: Record<string, { test: "date" | "map" | "set"; arm: string }> = {
     isDate: { test: "date", arm: "date" },
     isMap: { test: "map", arm: "map" },
