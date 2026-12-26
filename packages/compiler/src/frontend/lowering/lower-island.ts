@@ -8,7 +8,8 @@ import { STATS_T, BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, MAX_ISLAND_CALL
 import { ISLAND_SURFACE, IslandFnEntry, STATIC_MATH_CONSTS, STATIC_MATH_FNS, boundaryIntoIslandMsg } from "./surfaces.js";
 import { requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/diagnostic.js";
 import { contextImportFiles, contextImportPattern, orderedImportsOf } from "../program.js";
-import { boundedImportSpecs, canonicalBuiltinModule, isModuleExportsAccess, cjsExportAssignmentOf, cjsExportDiscardReason, cjsExportTargetLiteral, cjsHiddenAccessorExport, cjsInsertionOrderOf, dynamicImportSpecOf, isCjsJsFile, locOf, npmPackageNameOf, npmStaticDepSf7, provenanceTwinDepSf7, requireSpecOf, resolveImport } from "../program.js";
+import { boundedImportSpecs, npmPackageOfSpec, packageInstalledFrom, resolveProjectImportSf7, canonicalBuiltinModule, isModuleExportsAccess, cjsExportAssignmentOf, cjsExportDiscardReason, cjsExportTargetLiteral, cjsHiddenAccessorExport, cjsInsertionOrderOf, dynamicImportSpecOf, isCjsJsFile, locOf, npmPackageNameOf, npmStaticDepSf7, provenanceTwinDepSf7, requireSpecOf, resolveImport } from "../program.js";
+import { isProvenanceSpecifier, provenanceInstalledCounterpart } from "../provenance-registry.js";
 import { runtimePackageOfTypesPackage } from "../shared.js";
 import { isRelativeSpecifier } from "../shared.js";
 import { dynamicImportModuleTargetOf, dynamicImportProgramTargetOf, staticDynImportBindingShape } from "./lower-modules.js";
@@ -737,6 +738,30 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
        * reported as `optional dependency "better-sqlite3" is not
        * installed`, which is a package-manager instruction for a package
        * the binary already contains. */
+      // A package that is not installed where the importer sits: Node rejects, and so does the binary.
+      const bare = npmPackageOfSpec(spec);
+      if (
+        bare !== null &&
+        !isProvenanceSpecifier(spec) &&
+        dynamicImportProgramTargetOf(L.program, call.getSourceFile(), spec) === null &&
+        resolveProjectImportSf7(L.program, call.getSourceFile(), spec) === null &&
+        !packageInstalledFrom(call.getSourceFile().fileName, bare)
+      ) {
+        const file = call.getSourceFile().fileName;
+        const importer = provenanceInstalledCounterpart(file) ?? file;
+        const str = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
+        return {
+          kind: "call",
+          callee: importRejectFnOf(L, loc),
+          args: [
+            str("ERR_MODULE_NOT_FOUND"),
+            str(`Cannot find package '${bare}' imported from ${L.targetPlatform === "win32" ? importer.replace(/\//g, "\\") : importer}`),
+            str(""),
+          ],
+          type: { kind: "promise", inner: DYN },
+          loc,
+        };
+      }
       if (canonicalBuiltinModule(spec) === "sqlite") {
         return { kind: "intrinsic", name: "promise.resolve", args: [nodeSqliteValueOf(1, loc)], type: { kind: "promise", inner: DYN }, loc };
       }
@@ -831,18 +856,8 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
         const ns: IrExpr = { kind: "call", callee: builder, args: [], type: DYN, loc };
         return { kind: "intrinsic", name: "promise.resolve", args: [ns], type: { kind: "promise", inner: DYN }, loc };
       }
-      // A bare npm specifier with NO static compilation in this build
-      // (not opted in through --npm-static, or the opt-in fell back to
-      // the island): the load has no compiled story, and import()'s
-      // failure channel is IN-BAND — the site compiles to a REJECTED
-      // promise carrying the pointed fence error, catchable at the await
-      // exactly where Node surfaces load failures (the optional-
-      // dependency try/import pattern is built on that channel). A
-      // numbered-divergence-style honesty note: Node with the package
-      // installed would LOAD it — this build answers the same failure it
-      // would give for a missing loader, never a silent wrong value.
-      // Own modules, builtins, '#' project aliases, and relative
-      // specifiers keep their compile fences.
+      // An installed npm package with no static compilation in this build is a BUILD error: a rejection at run time would be a deferred
+      // throw where Node loads the package. Own modules, builtins, '#' project aliases, and relative specifiers keep their compile fences.
       const litModSym = arg !== undefined && ts.isStringLiteralLike(arg) ? L.checker.getSymbolAtLocation(arg) : undefined;
       const ownModule =
         (litModSym !== undefined &&
@@ -863,18 +878,15 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
         // STRING LITERAL specifier") described a constraint that is gone,
         // and advice that names a rule the compiler no longer has is
         // worse than no advice.
-        const msg =
-          `Cannot load module '${spec}': dynamic import() of npm packages runs in the ` +
-          `embedded dynamic engine, which this build does not include ` +
-          `(compile it statically with --npm-static ${spec}, or build with --dynamic)`;
-        const err: IrExpr = {
-          kind: "libCall",
-          fn: "error.new",
-          args: [{ kind: "strLit", value: msg, type: STRING, loc }],
-          type: { kind: "object", className: "%Error" },
+        L.pushDiag({
+          code: "SC1010",
+          message:
+            `import() of the installed package '${spec}' has no static compilation in this build ` +
+            `(its namespace could not be built), and a static binary has no engine to load it with`,
           loc,
-        };
-        return { kind: "intrinsic", name: "promise.reject", args: [err], type: { kind: "promise", inner: DYN }, loc };
+          milestone: "M4",
+        });
+        throw new PoisonError();
       }
     }
     // A STATIC build reaching an own-module import() here means the site
