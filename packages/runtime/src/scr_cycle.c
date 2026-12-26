@@ -63,6 +63,7 @@ static void scr_cyc_oom(void) {
  * the "pacing" note under the candidate-root buffer. Declared here because
  * the two functions that move it are the allocator and the free below. */
 size_t scr_cyc_live = 0; /* external: scr_json.c folds its pacing estimate into it (see scr_dyn_phantom_update) */
+static int scr_lab_idle = 0; /* LAB: the running pass came from the between-turns entry */
 
 /* Cycle-headered objects are the OTHER hot allocation site a compiled
  * program has (scr_string.c is the first): a per-function cycle profile
@@ -2186,7 +2187,9 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
     if (scr_cyc_live <= scr_cyc_grown_at) want *= scr_cyc_backoff;
     if (scr_nroots < want) return;
   }
+  scr_lab_idle = 1;
   scr_collect_cycles();
+  scr_lab_idle = 0;
 }
 
 void scr_cyc_on_dead(void *obj) {
@@ -2408,8 +2411,17 @@ static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   scr_cyc_ext_at_pass = scr_cyc_ext_alloc;
 }
 
+/* LAB (cpucore): SCR_CYC_PASSLOG=1 prints one line per pass to stderr: start (CLOCK_MONOTONIC s), duration ms, trigger, candidates buffered, live
+ * cycle nodes before, nodes visited by the yield counter, nodes freed, the yield backoff in force before the pass. */
+#include <time.h>
+static int scr_lab_on = -1;
+static double scr_lab_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
+  if (scr_lab_on < 0) scr_lab_on = getenv("SCR_CYC_PASSLOG") != NULL;
+  const double lab_t0 = scr_lab_on ? scr_lab_now() : 0;
+  const size_t lab_roots = scr_nroots, lab_live = scr_cyc_live, lab_backoff = scr_cyc_backoff;
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
   SCR_CS_PASS_BEGIN();
 
@@ -2447,6 +2459,7 @@ void scr_collect_cycles(void) {
   for (size_t i = 0; i < n; i++) scr_collect_white(scr_roots[i]);
   SCR_CS_PHASE_END(white);
   SCR_CS_ADD(freed, scr_nwhite);
+  const size_t lab_visits = scr_cyc_visits, lab_white = scr_nwhite;
   scr_cyc_repace();
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but
@@ -2466,6 +2479,8 @@ void scr_collect_cycles(void) {
    * Nothing at all unless SCR_PAGECEN_EVERY says otherwise. */
   SCR_CYC_PR_SWEEP();
   SCR_PC_PASS();
+  if (scr_lab_on) fprintf(stderr, "CYCPASS %.6f %.3f %s %zu %zu %zu %zu %zu\n", lab_t0, (scr_lab_now() - lab_t0) * 1000, scr_lab_idle ? "idle" : "release",
+                          lab_roots, lab_live, lab_visits, lab_white, lab_backoff);
   scr_cyc_floor = scr_cyc_thr_base; /* 0 when the env was never read: the next release takes the slow path, which reads it */
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
