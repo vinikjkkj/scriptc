@@ -238,22 +238,7 @@ __attribute__((target("aes,sse2"))) void scr_aes256_encrypt_block_ni(const ScrAe
 /* The bulk cores. A block cipher call per block leaves the AES units idle: aesenc/aesdec take a few cycles to answer and accept a new block
  * every cycle, so where blocks do not depend on each other (CTR, CBC decrypt) eight go through the rounds together. CBC encrypt chains each
  * block into the next and stays serial; it only stops reloading the schedule. */
-#define SCR_AES_WIDE 8
-
-#define SCR_AES_LOAD(p) _mm_loadu_si128((const __m128i *)(const void *)(p))
-#define SCR_AES_STORE(p, v) _mm_storeu_si128((__m128i *)(void *)(p), (v))
-#define SCR_AES_ALL(stmt) \
-  do { stmt(0) stmt(1) stmt(2) stmt(3) stmt(4) stmt(5) stmt(6) stmt(7) } while (0)
-
-__attribute__((target("aes,sse2"))) static inline void scr_aes_schedule(__m128i rk[SCR_AES256_ROUNDS + 1], const unsigned char *bytes) {
-  for (int r = 0; r <= SCR_AES256_ROUNDS; r++) rk[r] = SCR_AES_LOAD(bytes + 16 * r);
-}
-
-__attribute__((target("aes,sse2"))) static inline __m128i scr_aes_enc1(const __m128i *rk, __m128i b) {
-  b = _mm_xor_si128(b, rk[0]);
-  for (int r = 1; r < SCR_AES256_ROUNDS; r++) b = _mm_aesenc_si128(b, rk[r]);
-  return _mm_aesenclast_si128(b, rk[SCR_AES256_ROUNDS]);
-}
+#include "scr_aes_kernels.h"
 
 __attribute__((target("aes,sse2"))) static inline __m128i scr_aes_dec1(const __m128i *rk, __m128i b) {
   b = _mm_xor_si128(b, rk[0]);
@@ -267,7 +252,7 @@ __attribute__((target("aes,sse2"))) static void scr_aes_cbc_encrypt_ni(const Scr
   scr_aes_schedule(rk, st->encb);
   __m128i chain = SCR_AES_LOAD(iv);
   for (size_t off = 0; off < len; off += SCR_AES_BLOCK) {
-    chain = scr_aes_enc1(rk, _mm_xor_si128(chain, SCR_AES_LOAD(in + off)));
+    chain = scr_aes_enc1(rk, SCR_AES256_ROUNDS, _mm_xor_si128(chain, SCR_AES_LOAD(in + off)));
     SCR_AES_STORE(out + off, chain);
   }
   SCR_AES_STORE(iv, chain);
@@ -309,52 +294,11 @@ __attribute__((target("aes,sse2"))) static void scr_aes_cbc_decrypt_ni(const Scr
   SCR_AES_STORE(iv, chain);
 }
 
-/* Whole blocks of keystream xored over `in`, the counter advanced past them. */
 __attribute__((target("aes,sse2"))) static void scr_aes_ctr_ni(const ScrAes256 *st, unsigned char counter[SCR_AES_BLOCK], int bits,
                                                                const unsigned char *in, size_t blocks, unsigned char *out) {
   __m128i rk[SCR_AES256_ROUNDS + 1];
   scr_aes_schedule(rk, st->encb);
-  /* the counter as two native words, rebuilt in byte order per block: no byte-wise carry and no trip through memory */
-  uint64_t hi = 0, lo = 0;
-  for (int i = 0; i < 8; i++) {
-    hi = (hi << 8) | counter[i];
-    lo = (lo << 8) | counter[8 + i];
-  }
-  const uint64_t keep = bits == 32 ? ~(uint64_t)0xffffffffu : 0; /* GCM's inc32 wraps within the low word */
-#define SCR_CTR_NEXT(v)                                                                                                        \
-  do {                                                                                                                         \
-    (v) = _mm_set_epi64x((long long)__builtin_bswap64(lo), (long long)__builtin_bswap64(hi));                                  \
-    const uint64_t next = (lo & keep) | ((lo + 1) & ~keep);                                                                    \
-    hi += (uint64_t)(next == 0 && keep == 0);                                                                                  \
-    lo = next;                                                                                                                 \
-  } while (0)
-  while (blocks >= SCR_AES_WIDE) {
-    __m128i b[SCR_AES_WIDE];
-#define SCR_STEP(i) SCR_CTR_NEXT(b[i]); b[i] = _mm_xor_si128(b[i], rk[0]);
-    SCR_AES_ALL(SCR_STEP);
-#undef SCR_STEP
-    for (int r = 1; r < SCR_AES256_ROUNDS; r++) {
-#define SCR_STEP(i) b[i] = _mm_aesenc_si128(b[i], rk[r]);
-      SCR_AES_ALL(SCR_STEP);
-#undef SCR_STEP
-    }
-#define SCR_STEP(i) SCR_AES_STORE(out + 16 * i, _mm_xor_si128(_mm_aesenclast_si128(b[i], rk[SCR_AES256_ROUNDS]), SCR_AES_LOAD(in + 16 * i)));
-    SCR_AES_ALL(SCR_STEP);
-#undef SCR_STEP
-    in += SCR_AES_WIDE * SCR_AES_BLOCK;
-    out += SCR_AES_WIDE * SCR_AES_BLOCK;
-    blocks -= SCR_AES_WIDE;
-  }
-  for (; blocks > 0; blocks--, in += SCR_AES_BLOCK, out += SCR_AES_BLOCK) {
-    __m128i b;
-    SCR_CTR_NEXT(b);
-    SCR_AES_STORE(out, _mm_xor_si128(scr_aes_enc1(rk, b), SCR_AES_LOAD(in)));
-  }
-#undef SCR_CTR_NEXT
-  for (int i = 0; i < 8; i++) {
-    counter[i] = (unsigned char)(hi >> (56 - 8 * i));
-    counter[8 + i] = (unsigned char)(lo >> (56 - 8 * i));
-  }
+  scr_aes_ctr_blocks(rk, SCR_AES256_ROUNDS, counter, bits, in, blocks, out);
 }
 
 __attribute__((target("aes,sse2"))) static void scr_aes_decrypt_block_ni(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK],
@@ -583,61 +527,7 @@ int scr_ghash_have_clmul(void) {
   return v;
 }
 
-/* The 256-bit carry-less product a*b, XORed into (lo, hi). Sums of products reduce like one product, so several blocks share a reduction. */
-__attribute__((target("pclmul,sse2"))) static inline void scr_clmul_add(__m128i a, __m128i b, __m128i *lo, __m128i *hi) {
-  __m128i t3 = _mm_clmulepi64_si128(a, b, 0x00);
-  __m128i t4 = _mm_clmulepi64_si128(a, b, 0x10);
-  __m128i t5 = _mm_clmulepi64_si128(a, b, 0x01);
-  __m128i t6 = _mm_clmulepi64_si128(a, b, 0x11);
-  t4 = _mm_xor_si128(t4, t5);
-  t5 = _mm_slli_si128(t4, 8);
-  t4 = _mm_srli_si128(t4, 8);
-  *lo = _mm_xor_si128(*lo, _mm_xor_si128(t3, t5));
-  *hi = _mm_xor_si128(*hi, _mm_xor_si128(t6, t4));
-}
-
-__attribute__((target("pclmul,sse2"))) static inline __m128i scr_ghash_reduce(__m128i t3, __m128i t6) {
-  /* shift the 256-bit product left by one: the reflected form's extra bit */
-  __m128i t7 = _mm_srli_epi32(t3, 31);
-  __m128i t8 = _mm_srli_epi32(t6, 31);
-  t3 = _mm_slli_epi32(t3, 1);
-  t6 = _mm_slli_epi32(t6, 1);
-  const __m128i t9 = _mm_srli_si128(t7, 12);
-  t8 = _mm_slli_si128(t8, 4);
-  t7 = _mm_slli_si128(t7, 4);
-  t3 = _mm_or_si128(t3, t7);
-  t6 = _mm_or_si128(t6, t8);
-  t6 = _mm_or_si128(t6, t9);
-  /* reduce modulo x^128 + x^7 + x^2 + x + 1 */
-  t7 = _mm_slli_epi32(t3, 31);
-  t8 = _mm_slli_epi32(t3, 30);
-  __m128i t10 = _mm_slli_epi32(t3, 25);
-  t7 = _mm_xor_si128(t7, t8);
-  t7 = _mm_xor_si128(t7, t10);
-  t8 = _mm_srli_si128(t7, 4);
-  t7 = _mm_slli_si128(t7, 12);
-  t3 = _mm_xor_si128(t3, t7);
-  __m128i r2 = _mm_srli_epi32(t3, 1);
-  __m128i r4 = _mm_srli_epi32(t3, 2);
-  __m128i r5 = _mm_srli_epi32(t3, 7);
-  r2 = _mm_xor_si128(r2, r4);
-  r2 = _mm_xor_si128(r2, r5);
-  r2 = _mm_xor_si128(r2, t8);
-  t3 = _mm_xor_si128(t3, r2);
-  t6 = _mm_xor_si128(t6, t3);
-#ifdef SCR_GHASH_TEST_MUTATE
-  t6 = _mm_xor_si128(t6, _mm_set_epi64x(0, 1)); /* the mutation control: one wrong bit */
-#endif
-  return t6;
-}
-
-/* The field element (hi, lo) = (w[0], w[1]) in a register, and back. */
-__attribute__((target("sse2"))) static inline __m128i scr_ghash_reg(const uint64_t w[2]) { return _mm_set_epi64x((long long)w[0], (long long)w[1]); }
-
-__attribute__((target("sse2"))) static inline void scr_ghash_words(__m128i v, uint64_t w[2]) {
-  w[0] = (uint64_t)_mm_cvtsi128_si64(_mm_srli_si128(v, 8));
-  w[1] = (uint64_t)_mm_cvtsi128_si64(v);
-}
+#include "scr_ghash_kernels.h"
 
 __attribute__((target("pclmul,sse2"))) void scr_ghash_mul_clmul(uint64_t z[2], const uint64_t h[2]) {
   __m128i lo = _mm_setzero_si128(), hi = _mm_setzero_si128();
@@ -645,27 +535,6 @@ __attribute__((target("pclmul,sse2"))) void scr_ghash_mul_clmul(uint64_t z[2], c
   scr_ghash_words(scr_ghash_reduce(lo, hi), z);
 }
 
-/* Y = (..((Y + X1)H + X2)H..)H over whole blocks, eight at a time as (Y + X1)H^8 + X2 H^7 + .. + X8 H with one reduction. */
-__attribute__((target("pclmul,ssse3"))) static void scr_ghash_blocks_clmul(uint64_t y[2], const uint64_t hpow[SCR_GHASH_WIDE][2], const unsigned char *p,
-                                                                          size_t blocks) {
-  const __m128i rev = _mm_set_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-  __m128i acc = scr_ghash_reg(y);
-  __m128i h[SCR_GHASH_WIDE];
-  for (int i = 0; i < SCR_GHASH_WIDE; i++) h[i] = scr_ghash_reg(hpow[i]);
-  while (blocks > 0) {
-    const int k = blocks < SCR_GHASH_WIDE ? (int)blocks : SCR_GHASH_WIDE;
-    __m128i lo = _mm_setzero_si128(), hi = _mm_setzero_si128();
-    for (int i = 0; i < k; i++) {
-      __m128i x = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(const void *)(p + 16 * i)), rev);
-      if (i == 0) x = _mm_xor_si128(x, acc);
-      scr_clmul_add(x, h[k - 1 - i], &lo, &hi);
-    }
-    acc = scr_ghash_reduce(lo, hi);
-    p += 16 * (size_t)k;
-    blocks -= (size_t)k;
-  }
-  scr_ghash_words(acc, y);
-}
 #else
 int scr_ghash_have_clmul(void) { return 0; }
 void scr_ghash_mul_clmul(uint64_t z[2], const uint64_t h[2]) { scr_ghash_mul_portable(z, h); }
