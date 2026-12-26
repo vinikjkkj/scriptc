@@ -678,7 +678,7 @@ static bool scr_dsym_engine_bool(ScrDyn *recv, ScrJsvSymOp op, ScrSym *k) {
   return b;
 }
 
-/* A native handle whose tag stores symbol-keyed properties (net.Socket), or a runtime stream: the BORROWED table object they
+/* A native handle whose tag stores symbol-keyed properties (net.Socket, http.ClientRequest), or a runtime stream: the BORROWED table object they
  * live in, or NULL (no such storage, or nothing written and `create` is false). Every operation below runs on that table. A
  * stream keeps the well-known symbols (Symbol.asyncIterator ...) on its class, and a class member or %props table wins. */
 static ScrDyn *scr_dsym_handle_bag(const ScrDyn *d, ScrSym *k, bool create) {
@@ -694,7 +694,7 @@ static ScrDyn *scr_dsym_handle_bag(const ScrDyn *d, ScrSym *k, bool create) {
     /* A read of an unwritten key on a stream answers undefined, so the table is made on demand by reads too. */
     return scr_dyn_stream_hooks->sym_bag(em, true);
   }
-  if (d->kind != SCR_DYN_HANDLE || d->v.handle.tag != SCR_DYNH_NET_SOCKET) return NULL;
+  if (d->kind != SCR_DYN_HANDLE || (d->v.handle.tag != SCR_DYNH_NET_SOCKET && d->v.handle.tag != SCR_DYNH_HTTP_CLIENT)) return NULL;
   const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
   return ops->sym_bag != NULL ? ops->sym_bag(d->v.handle.ptr, create) : NULL;
 }
