@@ -10214,12 +10214,30 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, 
  * "Ordinary" is every object the two special-surface probes of the full read answer nothing for: not an intrinsic prototype (immortal), no slot (a
  * primitive wrapper keeps its primitive in one) and not a StringDecoder (its class name). A named class instance is ordinary. Everything else, and
  * every miss, takes the full read from the start. */
+/* Where a key was last found, hashed by the address of the key bytes (a literal key keeps one address). Only a hint: the entry at the
+ * index is compared with the key before it is used, and member names are unique in a table, so a wrong or stale hint costs one compare. */
+static uint32_t scr_dyn_key_at[1024];
+
 ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
   if (__builtin_expect(recv->kind == SCR_DYN_OBJ && recv->rc != SIZE_MAX, 1)) {
     const ScrDynObjExt *ext = recv->v.obj.ext;
     if (ext == NULL || (ext->slots == NULL && (ext->cname == NULL || ext->cname[0] != 'S' || strcmp(ext->cname, "StringDecoder") != 0))) {
+      uint32_t *at = &scr_dyn_key_at[(((uintptr_t)key >> 2) ^ ((uintptr_t)key >> 12)) & 1023];
+      const ScrDynEntry *entries = recv->v.obj.entries;
+      const size_t n = recv->v.obj.len;
+      size_t i = *at;
+      if (i < n && SCR_DYN_KEY_EQ(&entries[i], key, key_len)) {
+        ScrDyn *hit = entries[i].value;
+        if (__builtin_expect(hit != scr_dyn_acc_slot(), 1)) return scr_dyn_retain(hit);
+      }
       ScrDyn *v = scr_dyn_obj_get_own(recv, key, key_len);
-      if (v != NULL) return scr_dyn_retain(v);
+      if (v != NULL) {
+        if (n < SCR_OBJ_IDX_MIN) {
+          for (i = 0; i != n && entries[i].value != v; i++) {}
+          if (i != n) *at = (uint32_t)i;
+        }
+        return scr_dyn_retain(v);
+      }
     }
   }
   return scr_dyn_obj_key_get_full(recv, key, key_len);
