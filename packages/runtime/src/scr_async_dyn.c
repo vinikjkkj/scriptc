@@ -400,7 +400,8 @@ ScrPromise *scr_immediate_promise(void) {
  * stage state the old pack carried (the fulfilment value, the rejection, the rejected flag) lives in locals of one turn: it is dead before the
  * reaction ever parks again. The one slot that changes meaning is `u`: the source while the reaction waits for it (mode 0/1), the dyn promise
  * a handler returned while the reaction waits to adopt it (mode 2, the source released at that point). The MODE is which entry the envelope
- * was parked with (env.micro_raw), so it costs no field: 0 = then/catch, 1 = finally, 2 = adopting a returned promise. */
+ * was parked with (env.micro_raw), so it costs no field: 0 = then/catch, 1 = finally, 2 = adopting a returned promise, 3 = finally
+ * waiting for the promise its callback returned (held in h1). */
 typedef struct ScrDynThenPack {
   ScrFiber env;              /* first: the envelope the waiter list holds */
   union {
@@ -417,6 +418,7 @@ _Static_assert(sizeof(ScrDynThenPack) == 72, "one 72-byte reaction block (an 80-
 static void scr_dyn_then_step(void *ap);
 static void scr_dyn_fin_step(void *ap);
 static void scr_dyn_adopt_step(void *ap);
+static void scr_dyn_finwait_step(void *ap);
 
 static void scr_dyn_then_park(ScrDynThenPack *a, ScrPromise *p, int mode) {
   scr_promise_wait_embedded(p, &a->env, mode == 0 ? scr_dyn_then_step : mode == 1 ? scr_dyn_fin_step : scr_dyn_adopt_step);
@@ -436,6 +438,21 @@ static void scr_dyn_then_finish(ScrDynThenPack *a, int mode) {
 static bool scr_dyn_then_run(ScrDynThenPack *a, int mode) {
   ScrDyn *r = NULL;
   if (mode == 2) goto adopt_resumed;
+  if (mode == 3) {
+    ScrPromise *ip = a->h1->v.promise;
+    int t = scr_promise_settled_try_take(ip);
+    if (t < 0) {
+      scr_promise_wait_embedded(ip, &a->env, scr_dyn_finwait_step);
+      return true;
+    }
+    /* The callback's rejection replaces the source's settlement; otherwise the source's passes through. */
+    if (t == 1 && scr_promise_settled_try_take(a->u.src) == 1) {
+      scr_promise_fulfill_ref(a->dst, scr_dyn_from_settled(a->u.src), scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
+    } else {
+      scr_promise_reject_pending(a->dst);
+    }
+    return false;
+  }
   {
     /* A wake is not a settlement. A reaction on a declaration-claimed promise parks on its SOURCE's waiter list while
      * the claim is pending, so the source's settle can wake it before the claim itself has settled (the claim's
@@ -462,9 +479,16 @@ static bool scr_dyn_then_run(ScrDynThenPack *a, int mode) {
         /* The handler threw: dst rejects with that. */
         scr_promise_reject_pending(a->dst);
       } else if (fin) {
-        /* finally: the callback's value is dropped and the source
-         * settlement passes through (JS: a finally callback returning a
-         * promise would delay adoption; that refinement waits for a use). */
+        /* finally: the callback's value is dropped and the source settlement passes through, after a promise it
+         * returned has settled. */
+        if (r->kind == SCR_DYN_PROMISE) {
+          a->h1 = r;
+          scr_caught_release(c);
+          scr_dyn_release(v);
+          scr_promise_mark_handled(r->v.promise);
+          scr_promise_wait_embedded(r->v.promise, &a->env, scr_dyn_finwait_step);
+          return true;
+        }
         scr_dyn_release(r);
         if (rejected) {
           scr_rethrow(c);
@@ -538,6 +562,7 @@ static void scr_dyn_then_turn(void *ap, int mode) {
 static void scr_dyn_then_step(void *ap) { scr_dyn_then_turn(ap, 0); }
 static void scr_dyn_fin_step(void *ap) { scr_dyn_then_turn(ap, 1); }
 static void scr_dyn_adopt_step(void *ap) { scr_dyn_then_turn(ap, 2); }
+static void scr_dyn_finwait_step(void *ap) { scr_dyn_then_turn(ap, 3); }
 
 ScrDyn *scr_dyn_promise_then(ScrPromise *src, ScrDyn *onf, ScrDyn *onr, ScrDyn *onfin) {
   /* A rejection HANDLER marks the source handled at attach (Node's

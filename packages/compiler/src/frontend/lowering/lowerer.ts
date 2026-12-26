@@ -2669,6 +2669,9 @@ export class Lowerer {
   readonly dynThisLiterals = new Set<ts.ObjectLiteralExpression>();
   /** Functions that return such a literal: their ABI return is dyn. */
   readonly dynReturnFnNodes = new Set<ts.Node>();
+  /** Inline finally callbacks whose body returns a promise: `finally` waits for it, although its `() => void` slot
+   * makes the checker type the callback void. */
+  readonly finallyReturns = new Map<ts.Node, IrType>();
   /** Literals initializing a binding a `new Proxy(binding, ...)` targets. */
   readonly dynProxyTargetLiterals = new Set<ts.Expression>();
   /** Array literals a Proxy trap returns: built as dyn arrays. */

@@ -1748,6 +1748,8 @@ function spreadWalkableAsDyn(L: Lowerer, t: IrType): boolean {
    * whole node for lambda-likes — preserving each caller's historical loc). */
   export function declaredReturnType(L: Lowerer, decl: ts.SignatureDeclaration, blame: ts.Node): IrType {
     if (L.dynReturnFnNodes.has(decl)) return DYN;
+    const forced = L.finallyReturns.get(decl);
+    if (forced !== undefined) return forced;
     if (returnsWidenedJsLet(L, decl)) return DYN;
     const sig = L.checker.getSignatureFromDeclaration(decl);
     if (!sig) L.unsupported("SC1090", decl, "this function form");
@@ -10354,6 +10356,7 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
       if (
         !isAsyncLike &&
         !node.type &&
+        !L.finallyReturns.has(node) &&
         ret.kind !== "void" &&
         ctxSigs.length === 1 &&
         !!(L.checker.getReturnTypeOfSignature(ctxSigs[0]!).flags & ts.TypeFlags.Void)
@@ -11209,6 +11212,67 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     }
   }
 
+  /** Records the promise an inline non-async finally callback returns (see Lowerer.finallyReturns). */
+  function keepFinallyResult(L: Lowerer, arg: ts.Expression): void {
+    let fn: ts.Expression = arg;
+    while (ts.isParenthesizedExpression(fn)) fn = fn.expression;
+    if (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn)) return;
+    if (fn.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) || fn.type !== undefined) return;
+    const returned: ts.Expression[] = [];
+    let bare = false;
+    const walk = (n: ts.Node): void => {
+      if (ts.isReturnStatement(n)) {
+        if (n.expression) returned.push(n.expression);
+        else bare = true;
+      } else if (!ts.isFunctionLike(n)) ts.forEachChild(n, walk);
+    };
+    const body = fn.body;
+    if (ts.isBlock(body)) {
+      ts.forEachChild(body, walk);
+      const last = body.statements[body.statements.length - 1];
+      bare ||= last === undefined || !(ts.isReturnStatement(last) || ts.isThrowStatement(last));
+    } else returned.push(body);
+    let found: IrType | null = null;
+    for (const e of returned) {
+      const t = L.mapTypeOf(L.typeOf(e));
+      if (t?.kind === "promise" || (t?.kind === "union" && L.unions.get(t.unionId)?.arms.some((a) => a.kind === "promise"))) found ??= t;
+    }
+    if (found !== null) L.finallyReturns.set(fn, bare && found.kind === "promise" ? L.withUndefinedArm(found) : found);
+  }
+
+  /** A finally callback's call, waiting for a promise it returns: that promise's rejection replaces the settlement. */
+  function finallyCallbackStmts(L: Lowerer, cbCall: IrExpr): IrStmt[] {
+    const loc = cbCall.loc;
+    const t = cbCall.type;
+    if (t.kind === "promise") {
+      return [{ kind: "exprStmt", expr: { kind: "awaitExpr", value: cbCall, type: t.inner, loc }, loc }];
+    }
+    if (t.kind === "union" && L.unions.get(t.unionId)?.arms.some((a) => a.kind === "promise")) {
+      // `void | Promise<void>`: only the promise arm is waited for.
+      const def = L.unions.get(t.unionId)!;
+      const got = L.declareHiddenLocal("%finr", t);
+      const ref: IrExpr = { kind: "varRef", localId: got.id, type: t, loc };
+      let chain: IrStmt[] = [];
+      def.arms.forEach((arm, tag) => {
+        if (arm.kind !== "promise") return;
+        const awaited: IrExpr = { kind: "awaitExpr", value: { kind: "unionNarrow", unionId: t.unionId, tag, value: ref, type: arm, loc }, type: arm.inner, loc };
+        chain = [{
+          kind: "if",
+          cond: { kind: "unionIsTag", unionId: t.unionId, tag, negated: false, value: ref, type: BOOL, loc },
+          then: [{ kind: "exprStmt", expr: awaited, loc }],
+          else_: chain.length === 0 ? null : chain,
+          loc,
+        }];
+      });
+      return [{ kind: "varDecl", localId: got.id, init: cbCall, loc }, ...chain];
+    }
+    if (t.kind === "dyn") {
+      // A checked-dynamic result is waited for only when it is a thenable at run time.
+      return [{ kind: "exprStmt", expr: L.voidDynReturn(cbCall), loc }];
+    }
+    return [{ kind: "exprStmt", expr: cbCall, loc }];
+  }
+
 /** `p.then(onFulfilled, onRejected)`.
  *
  * NOT `.then(f).catch(r)`: there r would also see whatever f threw, while the
@@ -11933,13 +11997,10 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     }
 
     if (member === "finally") {
+      keepFinallyResult(L, call.arguments[0]!);
       const cb = L.lowerExpr(call.arguments[0]!);
-      if (cb.type.kind !== "func" || cb.type.params.length !== 0 || cb.type.ret.kind !== "void") {
-        L.unsupported(
-          "SC1090",
-          call.arguments[0]!,
-          "finally callbacks with parameters or a return value (use () => { ... })",
-        );
+      if (cb.type.kind !== "func" || cb.type.params.length !== 0) {
+        L.unsupported("SC1090", call.arguments[0]!, "finally callbacks with parameters (use () => { ... })");
       }
       const fnName = `%fn${L.lambdaCounter++}_finally`;
       const funcType: IrType & { kind: "func" } = { kind: "func", params: [promT, cb.type], ret: promT };
@@ -11949,15 +12010,11 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
       try {
         const pLocal = L.declareHiddenLocal("p", promT);
         const cbLocal = L.declareHiddenLocal("cb", cb.type);
-        const cbCall = (): IrStmt => ({
-          kind: "exprStmt",
-          expr: {
-            kind: "callValue",
-            callee: { kind: "varRef", localId: cbLocal.id, type: cb.type, loc },
-            args: [],
-            type: VOID,
-            loc,
-          },
+        const cbCall = (): IrStmt[] => finallyCallbackStmts(L, {
+          kind: "callValue",
+          callee: { kind: "varRef", localId: cbLocal.id, type: cb.type, loc },
+          args: [],
+          type: (cb.type as IrType & { kind: "func" }).ret,
           loc,
         });
         const awaitE: IrExpr = {
@@ -11975,11 +12032,11 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
         // catch (e) { cb(); throw e; } -- a throwing callback replaces the in-flight rejection, the spec's onFinally
         // rule. The fulfilled path's call stands outside the try, so a callback that throws there runs once.
         const eLocal = L.declareHiddenLocal("e", CAUGHT);
-        const catchBody: IrStmt[] = [cbCall(), { kind: "rethrow", localId: eLocal.id, loc }];
+        const catchBody: IrStmt[] = [...cbCall(), { kind: "rethrow", localId: eLocal.id, loc }];
         const body: IrStmt[] = [];
         if (vLocal) body.push({ kind: "varDecl", localId: vLocal.id, init: null, loc });
         body.push({ kind: "tryCatch", tryBody, catchBody, catchLocalId: eLocal.id, finallyBody: null, loc });
-        body.push(cbCall());
+        body.push(...cbCall());
         body.push({
           kind: "return",
           value: vLocal ? { kind: "varRef", localId: vLocal.id, type: inner, loc } : null,
