@@ -18,7 +18,11 @@ def marked():
     if os.path.exists(MARK): return True
     if so is None: return False
     with open(out + '.stdout', 'rb') as f: return b'IDLE-BEGIN' in f.read()
-p = subprocess.Popen(cmd, stdout=so, stderr=subprocess.STDOUT)
+cs = os.path.abspath(out) + '.cache'  # lab: the cache counters of a lane built from lab/ram10-cachestat
+if os.path.exists(cs): os.remove(cs)
+import atexit
+atexit.register(lambda: os.path.exists(cs) and print('SMAPS|cache-last|%s|%s' % (os.path.basename(out), open(cs).read().strip().split('\n')[-1]), file=sys.stderr))
+p = subprocess.Popen(cmd, stdout=so, stderr=subprocess.STDOUT, env=dict(os.environ, SCR_CACHE_STAT=cs))
 best = (0, None); best_t = 0.0; samples = 0; hwm = 0; t0 = time.time(); tl = []
 def rss_kb(pid):
     try:
