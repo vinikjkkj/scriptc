@@ -19174,6 +19174,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts": {
+   "order": [
+    "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2665-top-level-await-unhandled-listener-liveness.ts": {
    "order": [
     "<repo>/tests/corpus/2665-top-level-await-unhandled-listener-liveness.ts"
