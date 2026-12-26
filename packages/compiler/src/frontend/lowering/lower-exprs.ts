@@ -27361,6 +27361,17 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
           loc,
         }
       : dynUndefinedExpr(loc);
+    // The same emitter member under a table with no prototype writes: an own property wins, else the runtime emitter's member.
+    if (!hasTab && hasBag && eeTail !== null && chain.kind === "libCall") {
+      chain = {
+        kind: "ternary",
+        cond: { kind: "libCall", fn: "cls.propsHas", args: chain.args, type: BOOL, loc },
+        then: chain,
+        else_: eeTail,
+        type: DYN,
+        loc,
+      };
+    }
     for (let i = decls.length - 1; i >= 0; i--) {
       const d = decls[i]!;
       const selfT: IrType = { kind: "object", className: d.cls.def.name };
