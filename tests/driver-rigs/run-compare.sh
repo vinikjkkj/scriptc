@@ -48,7 +48,7 @@ fi
 if [ "$driver" = earlyconn ]; then
   sudo ip link add hole0 type dummy && sudo ip addr add 10.99.0.1/24 dev hole0 && sudo ip link set hole0 up || exit 1
   node -e 'const s=require("net").connect({host:"10.99.0.2",port:9});let v="silent for 3 s";s.on("error",(e)=>{v=e.code});s.on("connect",()=>{v="connected"});setTimeout(()=>{console.log("black hole:",v);s.destroy()},3000)'
-  echo "--- node"; timeout 120 node --no-warnings --import tsx "$entry" 2>&1 | tee "$out/$driver.node.out"
+  echo "--- node"; timeout 120 node --no-warnings "$entry" 2>&1 | tee "$out/$driver.node.out"
   echo "--- binary"; timeout 120 "$bin" 2>&1 | tee "$out/$driver.bin.out"
   cmp -s "$out/$driver.node.out" "$out/$driver.bin.out"
   exit $?
@@ -89,7 +89,7 @@ if [ "${driver%-llvm}" = zapo-proxy114hole ]; then
   printf '2001:db8::2 hole.test\n127.0.0.1 hole.test\n' | sudo tee -a /etc/hosts >/dev/null
   # positive control: the address takes a connect and never answers it
   node -e 'const s=require("net").connect({host:"2001:db8::2",port:9});let v="silent for 3 s";s.on("error",(e)=>{v=e.code});s.on("connect",()=>{v="connected"});setTimeout(()=>{console.log("black hole:",v);s.destroy()},3000)'
-  ( cd "$here" && timeout 120 node --no-warnings --import tsx "$entry" ) > "$out/$driver.node.out" 2> "$out/$driver.node.err"; echo "exit=$?" >> "$out/$driver.node.out"
+  ( cd "$here/zapo-proxy114" && timeout 120 node --no-warnings --import tsx zapo-hole.ts ) > "$out/$driver.node.out" 2> "$out/$driver.node.err"; echo "exit=$?" >> "$out/$driver.node.out"
   timeout 120 "$bin" > "$out/$driver.bin.out" 2> "$out/$driver.bin.err"; echo "exit=$?" >> "$out/$driver.bin.out"
   echo "--- node"; grep -E "^app|^exit" "$out/$driver.node.out"; grep elapsed "$out/$driver.node.err"
   echo "--- binary"; grep -E "^app|^exit" "$out/$driver.bin.out"; grep elapsed "$out/$driver.bin.err"; tail -5 "$out/$driver.bin.err"
