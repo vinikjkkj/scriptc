@@ -1131,7 +1131,7 @@ void scr_dns_lookup(ScrStr *hostname, double family, ScrClosure *cb, ScrDnsLooku
     j->all = scr_dns_lookup_all;
     j->cb = cb; /* moves */
     j->fn = fn;
-    scr_work_submit(&j->w);
+    scr_work_submit_slow(&j->w);
     return;
   }
   /* Queue order: literals (nextTick) before resolver answers, FIFO within

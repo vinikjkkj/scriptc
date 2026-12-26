@@ -12035,7 +12035,6 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *a0, const ScrDyn *a1, const ScrD
  * precedent: getaddrinfo at call time. +1: the resolved IP, or a retain
  * of `host` (already an IP literal / localhost / unresolvable — the dial
  * then delivers Node's exact getaddrinfo ENOTFOUND cause). */
-ScrStr *scr_net_blocking_lookup(ScrStr *host /*borrowed*/);
 /* connect(port, HOSTNAME) with Node's autoSelectFamily: getaddrinfo's
  * whole answer, dialed on Node's staggered attempt schedule (the
  * process-wide autoSelectFamilyAttemptTimeout per non-final candidate,
@@ -13747,8 +13746,12 @@ struct ScrWork {
   const char *name; /* census label (a string literal), or NULL */
   void (*run)(ScrWork *w);
   void (*done)(ScrWork *w, bool ran);
+  bool slow; /* set by the submit call */
 };
 void scr_work_submit(ScrWork *w);
+/* A job that can block for as long as a remote peer likes (getaddrinfo): it
+ * runs on at most half of the threads, as libuv's slow I/O does. */
+void scr_work_submit_slow(ScrWork *w);
 /* The same, with the consumer's estimate of the job's CPU cost in
  * microseconds: a cheap job runs inline at submit (see scr_pool.c). */
 void scr_work_submit_cost(ScrWork *w, double est_us);
