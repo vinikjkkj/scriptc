@@ -1363,6 +1363,8 @@ const LIB_FN_SYMS: Record<string, string> = {
   "net.sockResume": "scr_net_sock_resume",
   "net.sockSetNoDelay": "scr_net_sock_set_nodelay",
   "net.sockNew": "scr_net_sock_idle_new",
+  "net.sockOption": "scr_net_sock_option",
+  "net.sockSetSide": "scr_net_sock_set_side",
   "net.sockConnect": "scr_net_sock_connect",
   "net.sockConnectCb": "scr_net_sock_connect_cb",
   "net.sockSetKeepAlive": "scr_net_sock_set_keepalive",
