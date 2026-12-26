@@ -1117,6 +1117,17 @@ export function lowerServerTimeoutPropertyAssignment(L: Lowerer, left: ts.Expres
   };
 }
 
+/** Node answers the server from listen() (`return this` chaining — `const s =
+ * http.createServer(...).listen(0)`, `server.listen(0).address()`):
+ * statement position keeps the plain void call; a consumed result rides the
+ * interned receiver-returning helper. */
+function listenResult(L: Lowerer, call: ts.CallExpression, fn: IrLibFn, callArgs: IrExpr[], loc: IrExpr["loc"]): IrExpr {
+  if (ts.isExpressionStatement(call.parent)) {
+    return { kind: "libCall", fn, args: callArgs, type: VOID, loc };
+  }
+  return receiverReturningCall(L, fn, callArgs, NETSERVER_T, loc);
+}
+
 /** Method calls on net.Server receivers: listen(port[, cb]), close([cb]),
  * on/once("connection" | "error" | "close", cb). address() alone fences
  * toward the composed address().port read. Null for other receivers. */
@@ -1150,6 +1161,14 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
     return { kind: "libCall", fn, args: [receiver], type: NETSERVER_T, loc };
   }
   if (name === "listen") {
+    if (args.length === 4 && !args.some(ts.isSpreadElement)) {
+      // listen(port, host, backlog, callback): the values decide which
+      // form it is (ws passes a null host and backlog), so all four cross
+      // checked-dynamic and the runtime normalizes them as Node does.
+      const server = handleReceiver(L, access.expression, NETSERVER_T);
+      const values = args.map((a) => L.lowerExprExpecting(a, DYN));
+      return listenResult(L, call, "net.listenNode", [server, ...values], loc);
+    }
     if (args.length < 1 || args.length > 3) {
       L.noLowering(
         `listen with ${args.length} arguments`,
@@ -1157,16 +1176,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
         "the supported form is listen(port[, host][, callback]) — port 0 binds an ephemeral port",
       );
     }
-    // Node answers the server (`return this` chaining — `const s =
-    // http.createServer(...).listen(0)`, `server.listen(0).address()`):
-    // statement position keeps the plain void call; a consumed result
-    // rides the interned receiver-returning helper.
-    const listenResult = (fn: IrLibFn, callArgs: IrExpr[]): IrExpr => {
-      if (ts.isExpressionStatement(call.parent)) {
-        return { kind: "libCall", fn, args: callArgs, type: VOID, loc };
-      }
-      return receiverReturningCall(L, fn, callArgs, NETSERVER_T, loc);
-    };
+    const result = (fn: IrLibFn, callArgs: IrExpr[]): IrExpr => listenResult(L, call, fn, callArgs, loc);
     const receiver = handleReceiver(L, access.expression, NETSERVER_T);
     // The options-object form — listen({ port, host?, ipv6Only? }[, cb]),
     // the portless listenOnProxyInterface shape: host binds that ONE
@@ -1266,7 +1276,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
       host ??= { kind: "strLit", value: "", type: STRING, loc }; /* "" = the dual-stack any default */
       v6only ??= boolLit(false, loc);
       if (args.length === 1) {
-        return listenResult("net.listenOpts", [receiver, port, host, v6only]);
+        return result("net.listenOpts", [receiver, port, host, v6only]);
       }
       // The callback may be an OPTIONAL binding — `(() => void) |
       // undefined`, portless's listenOnProxyInterface pass-through: the
@@ -1299,7 +1309,7 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
           `listen callbacks of type '${L.fmt(cbV.type)}' (use () — an optional \`(() => void) | undefined\` binding also flows)`,
         );
       }
-      return listenResult("net.listenOptsCb", [receiver, port, host, v6only, cbV]);
+      return result("net.listenOptsCb", [receiver, port, host, v6only, cbV]);
     }
     const port = L.lowerExprExpecting(args[0]!, F64);
     // The optional middle host — listen(port, '127.0.0.1'[, cb]): a
@@ -1317,15 +1327,15 @@ function lowerNetServerMethodCall(L: Lowerer, call: ts.CallExpression,
     if (hostNode !== undefined) {
       const host = L.lowerExprExpecting(hostNode, STRING);
       const v6only = boolLit(false, loc);
-      if (!cbNode) return listenResult("net.listenOpts", [receiver, port, host, v6only]);
+      if (!cbNode) return result("net.listenOpts", [receiver, port, host, v6only]);
       const { cb } = lowerCallbackArg(L, cbNode, "listen callbacks", 0, () => false, "use ()", []);
-      return listenResult("net.listenOptsCb", [receiver, port, host, v6only, cb]);
+      return result("net.listenOptsCb", [receiver, port, host, v6only, cb]);
     }
     if (!cbNode) {
-      return listenResult("net.listen", [receiver, port]);
+      return result("net.listen", [receiver, port]);
     }
     const { cb } = lowerCallbackArg(L, cbNode, "listen callbacks", 0, () => false, "use ()", []);
-    return listenResult("net.listenCb", [receiver, port, cb]);
+    return result("net.listenCb", [receiver, port, cb]);
   }
   if (name === "close") {
     requireStatementPosition(L, call, "server.close(...)");
