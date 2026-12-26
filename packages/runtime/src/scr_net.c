@@ -3865,6 +3865,10 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts, const ScrDyn *a1, const Sc
     }
   }
   ScrNetSocket *s = scr_net_sock_idle_new();
+  if (opts != NULL && opts->kind == SCR_DYN_OBJ) {
+    const ScrDyn *half = scr_dyn_obj_get(opts, "allowHalfOpen", 13);
+    if (half != NULL && scr_dyn_truthy(half)) s->allow_half = true;
+  }
   ScrDyn *args[3] = { (ScrDyn *)opts, (ScrDyn *)a1, (ScrDyn *)a2 };
   size_t argc = 3;
   while (argc > 1 && args[argc - 1]->kind == SCR_DYN_UNDEF) argc--;
