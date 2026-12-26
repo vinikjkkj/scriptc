@@ -859,9 +859,9 @@ ScrDyn *scr_dyn_alloc_proxy(void) { return scr_dyn_alloc(SCR_DYN_PROXY); }
 /* The traced children: every one is a ScrDyn or a ScrClosure, so every one
  * carries a header (or is immortal, which the visit filter skips). */
 /* A handle that is itself a collector node (a request handed to a program's
- * own agent: what the program stores on it may hold it back). */
+ * own agent, a socket: what the program stores on it may hold it back). */
 static bool scr_dyn_handle_is_cyc(const ScrDyn *d) {
-  if (d->v.handle.tag != SCR_DYNH_HTTP_CLIENT) return false;
+  if (d->v.handle.tag != SCR_DYNH_HTTP_CLIENT && d->v.handle.tag != SCR_DYNH_NET_SOCKET) return false;
   const ScrDynHandleOps *hops = scr_dyn_handle_ops_of(d);
   return hops->cyc != NULL && hops->cyc(d->v.handle.ptr);
 }

@@ -1586,6 +1586,11 @@ static ScrDyn *own_get(ScrHttpClientReq *c, const char *key, size_t key_len) {
     return v;
   }
   ScrDyn *v = scr_dyn_obj_get(o->st, key, key_len);
+  /* req.res is read off the request, never stored: the response then has one owner (the collector's trace relies on it) */
+  if (strcmp(key, "res") == 0 && (v == NULL || v->kind == SCR_DYN_NULL)) {
+    ScrHttpReq *res = scr_http_client_response(c);
+    if (res != NULL) return scr_dyn_new_handle(res, SCR_DYNH_HTTP_REQ);
+  }
   if (v != NULL) return scr_dyn_retain(v);
   if (strcmp(key, "constructor") == 0) return own_ctor();
   int i = member_of(key);
@@ -1737,7 +1742,6 @@ static void own_on(ScrHttpClientReq *c, int event, ScrClosure *cb /*moves*/, voi
 static void own_response(ScrHttpClientReq *c, ScrHttpReq *res /* +1 */) {
   ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
   ScrDyn *d = scr_dyn_new_handle(res, SCR_DYNH_HTTP_REQ);
-  put(o->st, "res", scr_dyn_retain(d));
   own_emit(o, "response", &d, 1);
   scr_dyn_release(d);
   scr_http_req_release(res);

@@ -678,8 +678,8 @@ typedef struct ScrNetXEv {
 } ScrNetXEv;
 
 struct ScrNetSocket {
-  int kind; /* FIRST: poller udata routes on it */
-  size_t rc;
+  size_t rc; /* FIRST: a socket is a node of the cycle collector (its own properties may hold it) */
+  int kind;  /* the poller's udata points HERE (scr_net_sock_udata) and routes on it */
   int fd; /* -1 once closed */
   bool connecting;
   bool rd_eof;    /* peer FIN seen (or read half abandoned) */
@@ -798,7 +798,6 @@ struct ScrNetSocket {
   ScrStr *errored_msg;                          /* the error the socket was destroyed with (socket.errored) */
   ScrError *errored_obj;
   ScrDyn *errored_dyn;                          /* built on first read, then identity-stable */
-  ScrDyn *expando;                              /* properties a program stored on the socket; dropped when it settles */
   ScrNetXEv *xev;
   size_t nxev;
   long evseq[8], evctr;                         /* registration order of the fixed lists and the extras */
@@ -918,14 +917,6 @@ static void scr_net_sock_note_error(ScrNetSocket *s, ScrStr *msg, ScrError *obj)
   }
 }
 
-/* A stored value may reference the socket (`socket._httpMessage = req`), so the properties go with the settle. */
-static void scr_net_drop_expando(ScrNetSocket *s) {
-  ScrDyn *held = s->expando;
-  if (held == NULL) return;
-  s->expando = NULL;
-  scr_dyn_release(held);
-}
-
 static void scr_net_xev_free(ScrNetSocket *s) {
   for (size_t i = 0; i < s->nxev; i++) {
     scr_net_ls_drop(&s->xev[i].ls);
@@ -938,7 +929,6 @@ static void scr_net_xev_free(ScrNetSocket *s) {
   scr_str_release(s->errored_msg);
   scr_error_release(s->errored_obj);
   if (s->errored_dyn) scr_dyn_release(s->errored_dyn);
-  scr_net_drop_expando(s);
 }
 
 /* ── RC ──────────────────────────────────────────────────────────────── */
@@ -972,14 +962,35 @@ void scr_net_server_release_v(void *p) { scr_net_server_release((ScrNetServer *)
 
 static void scr_net_idle_unlink(ScrNetSocket *s);
 
+static void *scr_net_sock_udata(ScrNetSocket *s) { return &s->kind; }
+static ScrNetSocket *scr_net_sock_of_udata(void *udata) { return (ScrNetSocket *)((char *)udata - offsetof(ScrNetSocket, kind)); }
+
 ScrNetSocket *scr_net_sock_retain(ScrNetSocket *s) {
-  if (s->rc != SIZE_MAX) s->rc++;
+  if (s->rc != SIZE_MAX) {
+    s->rc++;
+    scr_cyc_mark_live(s);
+  }
   return s;
 }
 
-void scr_net_sock_release(ScrNetSocket *s) {
-  if (!s || s->rc == SIZE_MAX) return;
-  if (--s->rc == 0) {
+/* The end of a socket. `collected`: the cycle collector took it, so its own properties (the edges it traces) are already
+ * accounted for. */
+#define SCR_NET_SOCK_LISTS 9
+static void scr_net_sock_lists(ScrNetSocket *s, ScrNetLs **out) {
+  ScrNetLs *const all[SCR_NET_SOCK_LISTS] = {&s->data_ls,    &s->end_ls,      &s->close_ls,  &s->err_ls, &s->conn_ls,
+                                             &s->timeout_ls, &s->readable_ls, &s->finish_ls, &s->wcb_ls};
+  memcpy(out, all, sizeof all);
+}
+
+static void scr_net_sock_teardown(ScrNetSocket *s, bool collected) {
+  if (collected) {
+    /* the listeners are traced edges too: their counts are the collector's, only the lists are freed here */
+    ScrNetLs *ls[SCR_NET_SOCK_LISTS];
+    scr_net_sock_lists(s, ls);
+    for (size_t i = 0; i < SCR_NET_SOCK_LISTS; i++) ls[i]->n = 0;
+    for (size_t i = 0; i < s->nxev; i++) s->xev[i].ls.n = 0;
+    if (s->tops && s->tops->forget) s->tops->forget(s->tctx);
+  }
     if (s->native_ctx_free) s->native_ctx_free(s->native_ctx);
     if (s->tops && s->tops->free_fn) s->tops->free_fn(s->tctx);
     scr_net_ls_drop(&s->data_ls);
@@ -997,7 +1008,7 @@ void scr_net_sock_release(ScrNetSocket *s) {
     if (s->keep_linked) scr_net_idle_unlink(s);
     scr_str_release(s->pipe_path);
     scr_str_release(s->remote_cache);
-    scr_dyn_release(s->sym_bag);
+    if (!collected) scr_dyn_release(s->sym_bag);
     scr_net_dial_log_clear(s);
     for (size_t i = 0; i < s->dial_n; i++) scr_str_release(s->dial_ips[i]);
     free(s->dial_ips);
@@ -1014,8 +1025,36 @@ void scr_net_sock_release(ScrNetSocket *s) {
     if (s->server) scr_net_server_release(s->server);
     if (s->fd >= 0) scr_net_close_fd_raw(s->fd);
     scr_netsock_free_note();
-    free(s);
+}
+
+/* The edges a cycle through a socket closes over: the properties a program stored (`socket._httpMessage = req`) and the
+ * listeners (an agent's close over the agent). */
+static void scr_net_sock_trace(void *o, ScrTraceVisit visit, void *ctx) {
+  ScrNetSocket *s = (ScrNetSocket *)o;
+  if (s->sym_bag != NULL) visit(s->sym_bag, ctx);
+  ScrNetLs *ls[SCR_NET_SOCK_LISTS];
+  scr_net_sock_lists(s, ls);
+  for (size_t i = 0; i < SCR_NET_SOCK_LISTS; i++)
+    for (size_t j = 0; j < ls[i]->n; j++) visit(ls[i]->ls[j].cb, ctx);
+  for (size_t i = 0; i < s->nxev; i++)
+    for (size_t j = 0; j < s->xev[i].ls.n; j++) visit(s->xev[i].ls.ls[j].cb, ctx);
+  if (s->tops && s->tops->trace) s->tops->trace(s->tctx, visit, ctx);
+}
+
+static void scr_net_sock_gcfree(void *o) {
+  scr_net_sock_teardown((ScrNetSocket *)o, true);
+  scr_cyc_free(o);
+}
+
+void scr_net_sock_release(ScrNetSocket *s) {
+  if (!s || s->rc == SIZE_MAX) return;
+  if (--s->rc != 0) {
+    if (s->sym_bag != NULL) scr_cyc_on_release(s); /* possible cycle root; may collect */
+    return;
   }
+  scr_cyc_on_dead(s);
+  scr_net_sock_teardown(s, false);
+  scr_cyc_free(s);
 }
 
 void *scr_net_sock_retain_v(void *p) { return scr_net_sock_retain((ScrNetSocket *)p); }
@@ -1092,7 +1131,7 @@ ssize_t scr_net_write_nosig(int fd, const void *buf, size_t len) { return scr_ne
  * milliseconds. Re-arming an armed key replaces the deadline. */
 static void scr_net_sock_timer_arm(ScrNetSocket *s) {
   if (scr_net_poller == NULL || s->fd < 0 || s->timeout_ms <= 0) return;
-  (void)scrp_timer_arm(scr_net_poller, s, s->timeout_ms, s);
+  (void)scrp_timer_arm(scr_net_poller, scr_net_sock_udata(s), s->timeout_ms, scr_net_sock_udata(s));
   s->timeout_armed = true;
 }
 
@@ -1100,7 +1139,7 @@ static void scr_net_sock_timer_cancel(ScrNetSocket *s) {
   if (!s->timeout_armed) return;
   s->timeout_armed = false;
   if (scr_net_poller == NULL) return;
-  scrp_timer_cancel(scr_net_poller, s); /* may already have fired */
+  scrp_timer_cancel(scr_net_poller, scr_net_sock_udata(s)); /* may already have fired */
 }
 
 /* The attempt timer rides the SAME poller, keyed by &s->dial_timer so it
@@ -1211,8 +1250,7 @@ static void scr_net_sock_unregister(ScrNetSocket *s) {
 /* ── socket state machine ────────────────────────────────────────────── */
 
 static ScrNetSocket *scr_net_sock_new(void) {
-  ScrNetSocket *s = calloc(1, sizeof *s);
-  if (!s) scr_net_oom();
+  ScrNetSocket *s = SCR_CYC_ALLOC(sizeof *s, &scr_net_sock_trace, &scr_net_sock_gcfree);
   s->kind = SCR_NET_K_SOCKET;
   s->rc = 1;
   s->fd = -1;
@@ -1275,10 +1313,10 @@ static void scr_net_sock_update_read(ScrNetSocket *s) {
   bool want = s->fd >= 0 && !s->connecting && !s->rd_eof && !s->user_paused &&
               (consumer || !s->rd_probe_off);
   if (want && !s->read_armed) {
-    scr_net_watch_read(s->fd, s, true);
+    scr_net_watch_read(s->fd, scr_net_sock_udata(s), true);
     s->read_armed = true;
   } else if (!want && s->read_armed) {
-    scr_net_watch_read(s->fd, s, false);
+    scr_net_watch_read(s->fd, scr_net_sock_udata(s), false);
     s->read_armed = false;
   }
 }
@@ -1286,10 +1324,10 @@ static void scr_net_sock_update_read(ScrNetSocket *s) {
 static void scr_net_sock_update_write(ScrNetSocket *s) {
   bool want = s->fd >= 0 && (s->connecting || (s->wlen > s->whead && s->cork_n == 0) || s->t_want_write);
   if (want && !s->write_armed) {
-    scr_net_watch_write(s->fd, s, true);
+    scr_net_watch_write(s->fd, scr_net_sock_udata(s), true);
     s->write_armed = true;
   } else if (!want && s->write_armed) {
-    scr_net_watch_write(s->fd, s, false);
+    scr_net_watch_write(s->fd, scr_net_sock_udata(s), false);
     s->write_armed = false;
   }
 }
@@ -4856,7 +4894,6 @@ static bool scr_net_sock_emit_close(ScrNetSocket *sock, size_t due_floor) {
   if (scr_net_keeps_listeners(sock) && sock->ns_state == SCR_NET_NS_LIVE) return !scr_exc_pending();
   /* settle: the listeners stay on the socket (see scr_net_keeps_listeners);
    * the exit hook drops them, after every event has fired */
-  scr_net_drop_expando(sock);
   scr_net_keep_link(sock);
   if (sock->pipe_dst) {
     scr_net_sock_release(sock->pipe_dst);
@@ -5286,7 +5323,7 @@ static void scr_net_dispatch(void) {
         /* the attempt budget: only ever a timer, never fd readiness */
         scr_net_sock_attempt_timeout(((ScrNetDialTimer *)udata)->sock);
       } else if (kind == SCR_NET_K_SOCKET) {
-        ScrNetSocket *s = (ScrNetSocket *)udata;
+        ScrNetSocket *s = scr_net_sock_of_udata(udata);
         scr_net_cur_sock = s;
         /* A callback earlier in this batch may have closed this fd
          * (destroy inside a data listener) — its remaining events are
@@ -5349,7 +5386,6 @@ static void scr_net_dispatch(void) {
 static void scr_net_cleanup_atexit(void) {
   while (scr_net_socks) {
     ScrNetSocket *s = scr_net_socks;
-    scr_net_drop_expando(s);
     scr_net_ls_drop(&s->data_ls);
     scr_net_ls_drop(&s->end_ls);
     scr_net_ls_drop(&s->close_ls);
@@ -6383,6 +6419,11 @@ static ScrDyn *scr_net_dynh_sock_sym_bag(void *h, bool create) {
   return s->sym_bag;
 }
 
+static bool scr_net_dynh_sock_cyc(void *h) {
+  (void)h;
+  return true;
+}
+
 static const ScrDynHandleOps scr_net_dynh_sock_ops = {
   "Socket",
   &scr_net_sock_retain_v,
@@ -6395,6 +6436,7 @@ static const ScrDynHandleOps scr_net_dynh_sock_ops = {
   &scr_net_dynh_sock_sym_bag,
   &scr_net_dynh_sock_invoke,
   &scr_net_dynh_sock_has,
+  &scr_net_dynh_sock_cyc,
 };
 
 /* ── checked-dynamic handle dispatch (SCR_DYNH_NET_SERVER ops) ─────────
