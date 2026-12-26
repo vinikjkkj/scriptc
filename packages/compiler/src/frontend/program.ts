@@ -4592,7 +4592,7 @@ function constantImportsOf(checker: ts.TypeChecker, sf: ts.SourceFile): { spec: 
 
 /** The installed npm packages the program's modules load with a provably constant `import()`: each joins the statically compiled set, with the site
  * that asked first. `served` names are the runtime's own and are never compiled. Files with no `import(` text cost one substring test. */
-export function dynamicImportedPackages(load: LoadResult, known: ReadonlySet<string>): Map<string, ReturnType<typeof locOf7>> {
+export function dynamicImportedPackages(load: LoadResult): Map<string, ReturnType<typeof locOf7>> {
   const found = new Map<string, ReturnType<typeof locOf7>>();
   let checker: ts.TypeChecker | null = null;
   for (const sf of new Set([...load.moduleOrder, load.entry])) {
@@ -4600,7 +4600,7 @@ export function dynamicImportedPackages(load: LoadResult, known: ReadonlySet<str
     checker ??= load.program.getTypeChecker();
     for (const { spec, node } of constantImportsOf(checker, sf)) {
       const name = npmPackageOfSpec(spec);
-      if (name === null || known.has(name) || found.has(name) || isServedPackage(name)) continue;
+      if (name === null || found.has(name) || isServedPackage(name)) continue;
       // A --provenance-sources tree that already answers the specifier compiles it as a static import of it does.
       const mapped = isProvenanceSpecifier(spec) ? resolveProjectImportSf7(load.program, sf, spec) : null;
       if (mapped !== null && (!mapped.isDeclarationFile || provenanceTwinDepSf7(load.program, sf, spec) !== null)) continue;
