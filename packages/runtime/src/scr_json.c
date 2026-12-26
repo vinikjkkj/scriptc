@@ -829,7 +829,17 @@ static ScrDyn *scr_dyn_alloc(ScrDynKind kind) {
                                * live population is an allocation to any
                                * lane that counts what the program holds */
 #endif
+#ifdef SCR_LABCEN
+    scr_labcen_alloc(d, (unsigned)kind);
+#endif
     return d;
+  }
+#endif
+#ifdef SCR_LABCEN
+  {
+    ScrDyn *r = scr_dyn_alloc_fresh(kind);
+    scr_labcen_alloc(r, (unsigned)kind);
+    return r;
   }
 #endif
   return scr_dyn_alloc_fresh(kind);
@@ -919,6 +929,9 @@ void scr_dyn_trace_v(void *o, ScrTraceVisit visit, void *ctx) {
  * they are not references at all. */
 static void scr_dyn_gcfree(void *o) {
   ScrDyn *d = (ScrDyn *)o;
+#ifdef SCR_LABCEN
+  scr_labcen_dead(d);
+#endif
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_dead(d); /* the collector's exit from the live set; the
                             * fields are still intact at this point */
@@ -1171,6 +1184,9 @@ static __attribute__((noinline)) void scr_dyn_release_final_full(ScrDyn *d) {
  * else. That case is its own function with no call on its path, hence no register-saving prologue; any other node, a full freelist, and the
  * instrumented builds (which must see every death) take scr_dyn_release_final_full, which is the whole teardown in one piece. */
 static __attribute__((noinline)) void scr_dyn_release_final(ScrDyn *d) {
+#ifdef SCR_LABCEN
+  scr_labcen_dead(d);
+#endif
 #if !defined(SCR_RC_AUDIT) && !defined(SCR_DYNCEN_ON) && !defined(SCR_CYCEN_ON)
   if (__builtin_expect(!SCR_CYC_BUFFERED(scr_cyc_hdr(d)) && (scr_cyc_hdr(d)->blk & SCR_CYC_WEAKKEY) == 0 &&
                            ((((1u << SCR_DYN_NULL) | (1u << SCR_DYN_BOOL) | (1u << SCR_DYN_NUM) | (1u << SCR_DYN_UNDEF)) >> (unsigned)d->kind) & 1u) != 0 &&
@@ -1193,6 +1209,9 @@ ScrBox *scr_cap_from_dyn(ScrDyn *d) {
 }
 
 __attribute__((noinline)) void scr_dyn_release(ScrDyn *d) {
+#ifdef SCR_LABCEN
+  if (d) scr_labcen_rc(1, d, d->rc == SIZE_MAX);
+#endif
   if (!d || d->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */
   if (--d->rc != 0) {
     /* Candidate-root buffering is restricted to the three kinds that OWN a
@@ -17981,3 +18000,7 @@ void scr_rec_swap_body(void *a, void *b, size_t size) {
   unsigned char *x = (unsigned char *)a + sizeof(size_t), *y = (unsigned char *)b + sizeof(size_t);
   for (size_t i = 0; i + sizeof(size_t) < size; i++) { unsigned char t = x[i]; x[i] = y[i]; y[i] = t; }
 }
+
+#ifdef SCR_LABCEN
+#include "scr_labcen.h"
+#endif

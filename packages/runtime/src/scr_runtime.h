@@ -5792,7 +5792,16 @@ static inline void scr_closure_init_static(ScrClosure *c, void *fn) {
 /* The closure a FUNC value calls: the value itself when it is an embedded closure (ScrClosure above), else the stand-alone node's pointer. */
 static inline ScrClosure *scr_dyn_fn_clo(const ScrDyn *d) { return ((const ScrClosure *)d)->isdyn ? (ScrClosure *)(uintptr_t)d : d->v.fn.clo; }
 
+#ifdef SCR_LABCEN
+/* LAB ONLY (lab/dynmysql-census, never land): the census of scr_json.c. */
+void scr_labcen_rc(int op, const ScrDyn *d, int immortal);
+void scr_labcen_alloc(const ScrDyn *d, unsigned kind);
+void scr_labcen_dead(const ScrDyn *d);
+#endif
 static inline ScrDyn *scr_dyn_retain(ScrDyn *d) {
+#ifdef SCR_LABCEN
+  scr_labcen_rc(0, d, d->rc == SIZE_MAX);
+#endif
   if (d->rc != SIZE_MAX) {
     d->rc++;
     /* A dyn value carries a cycle header (scr_json.c): a re-retained
