@@ -23,12 +23,12 @@ try {
     console.log("no");
   }
 }
-try {
-  throw 4;
-} catch ({ message }: any) {
-  // destructuring patterns stay out
-  console.log("no");
-}
+// Destructuring catch bindings compile (corpus 27456).
+//
+//
+//
+//
+//
 try {
   throw 5;
 } catch (e) {

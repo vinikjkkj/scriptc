@@ -20452,7 +20452,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
         op === ts.SyntaxKind.EqualsToken &&
         (ts.isObjectLiteralExpression(expr.left) || ts.isArrayLiteralExpression(expr.left))
       ) {
-        const parts = L.lowerDestructuringAssignParts(expr.left, expr.right, loc);
+        const parts = L.lowerDestructuringAssignParts(expr.left, expr.right, loc, true);
         return { kind: "seqExpr", stmts: parts.stmts, result: parts.value, type: parts.value.type, loc };
       }
       // COMPOUND assignment in VALUE position — `switch (c >>>= 3)` and
