@@ -1856,6 +1856,7 @@ const USES_TIMERS_LIB_FNS = new Set<string>([
   "fs.openCb", "fs.closeCb", "fs.writeCb", "fs.chmodCb",
   "http.createServer", "http.createServerEmpty",
   "http.request", "http.requestCb", "http.requestUrl", "http.requestUrlCb",
+  "http.requestOpts", "http.requestOptsCb", "https.requestOpts", "https.requestOptsCb",
   "https.request", "https.requestCb", "https.requestUrl", "https.requestUrlCb",
   "http.requestUrlOpts", "http.requestUrlOptsCb",
   "https.requestUrlOpts", "https.requestUrlOptsCb",
@@ -20527,6 +20528,31 @@ class LlEmitter {
       this.declare(`declare void @${entry}(ptr, ptr, ptr, i1 zeroext)`);
       B.line(`call void @${entry}(ptr ${args[0]!.name}, ptr ${args[1]!.name}, ptr @${adapter}, i1 ${args[2]!.name})`);
       return { name: "", type: e.type };
+    }
+    if (e.fn === "http.requestOpts" || e.fn === "http.requestOptsCb" || e.fn === "https.requestOpts" || e.fn === "https.requestOptsCb") {
+      const args = e.args.map((a) => this.emitExpr(a));
+      let cb = "null";
+      let adapter = "null";
+      if (e.fn.endsWith("Cb")) {
+        const cbT = e.args[3]!.type;
+        if (cbT.kind !== "func") throw new Error(`llvm emitter bug: ${e.fn} callback not a func`);
+        this.moveTemp(args[3]!);
+        cb = args[3]!.name;
+        const sym = cbT.params.length === 0 ? "scr_http_resp_thunk0" : "scr_http_resp_thunk_res";
+        this.declare(`declare void @${sym}(ptr, ptr)`);
+        adapter = `@${sym}`;
+      }
+      let tlsDial = "null";
+      if (e.fn.startsWith("https.")) {
+        this.declare(`declare ptr @scr_tls_connect_dyn(double, ptr, ptr, ptr)`);
+        tlsDial = "@scr_tls_connect_dyn";
+      }
+      this.declare(`declare ptr @scr_http_request_opts(ptr, i1 zeroext, i1 zeroext, ptr, ptr, ptr)`);
+      const t = B.tmp();
+      B.line(`${t} = call ptr @scr_http_request_opts(ptr ${args[0]!.name}, i1 ${args[1]!.name}, i1 ${args[2]!.name}, ptr ${cb}, ptr ${adapter}, ptr ${tlsDial})`);
+      const out = this.own({ name: t, type: e.type });
+      this.emitPendingCheck();
+      return out;
     }
     if (e.fn === "http.request" || e.fn === "http.requestCb" || e.fn === "http.requestUrl" || e.fn === "http.requestUrlCb" ||
         e.fn === "http.requestAgent" || e.fn === "http.requestAgentCb" ||
