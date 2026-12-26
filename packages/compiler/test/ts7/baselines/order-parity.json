@@ -19215,6 +19215,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26635-fetch-body-chunks-answer-as-uint8array.ts": {
+   "order": [
+    "<repo>/tests/corpus/26635-fetch-body-chunks-answer-as-uint8array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26636-blob-bytes-recovered-from-an-untyped-value-answer-as-uint8array.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26636-blob-bytes-recovered-from-an-untyped-value-answer-as-uint8array.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts": {
    "order": [
     "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts"
