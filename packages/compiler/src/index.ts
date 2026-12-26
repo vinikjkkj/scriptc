@@ -37,7 +37,7 @@ import { f64RawPass } from "./ir/f64-raw.js";
 import { deadInitPass } from "./ir/dead-init.js";
 import { lazyInitPass } from "./ir/lazy-init.js";
 import { narrowSlotPass, reportNarrowScope } from "./ir/narrow-slot.js";
-import { canonicalBuiltinModule, checkPreflight, isNodeTypesPath, loadProgram, locOf, requiresOf, resolveNpmImport, type LoadResult } from "./frontend/program.js";
+import { dynamicImportedPackages, canonicalBuiltinModule, checkPreflight, isNodeTypesPath, loadProgram, locOf, requiresOf, resolveNpmImport, type LoadResult } from "./frontend/program.js";
 import { DesugarMemo } from "./frontend/ts7/program.js";
 import { npmStaticIneligibleReason, npmStaticOffenders, npmStaticPackageOfPath } from "./frontend/npm-static.js";
 import { provenanceSources } from "./frontend/provenance-registry.js";
@@ -436,7 +436,7 @@ function packagesNamedByDiag(message: string, optedIn: ReadonlySet<string>): Set
  * status the shared loops record becomes compileLibrary's SC4020
  * static-or-refuse teaching, and the detection closes over the opted-in
  * packages' own bare edges (no island exists to serve a dep from). */
-export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "auto" | "lib"): Frontend {
+export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "auto" | "lib", dynamicPackages = true): Frontend {
   // ONE COMPILE'S desugar memo (ts7/program.ts DesugarMemo): every load of this frontend shares it, the next compile starts empty.
   const desugarMemo = new DesugarMemo();
   const statuses: NpmStaticStatus[] = [];
@@ -496,6 +496,20 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
       preflight = checkPreflight(load);
     }
   }
+  // A static build has no engine to load a package with: an installed package that an `import()` names by a constant joins the compiled set, and a
+  // refusal in it stays a build error (it is never dropped to fallback). Its own files are scanned in the next round.
+  const dynamicSites = new Map<string, SrcLoc>();
+  if (dynamicPackages && npmStatic !== "lib") {
+    for (;;) {
+      const grown = dynamicImportedPackages(load, new Set(requested));
+      if (grown.size === 0) break;
+      for (const [p, site] of grown) dynamicSites.set(p, site);
+      requested = [...requested, ...grown.keys()];
+      load.dispose();
+      load = loadProgram(entryPath, { desugarMemo, npmStatic: requested });
+      preflight = checkPreflight(load);
+    }
+  }
   const effective = new Set(requested);
   while (effective.size > 0) {
     const reasons = new Map<string, string>(npmStaticOffenders());
@@ -526,7 +540,7 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
         );
       }
     }
-    const dropping = [...reasons.keys()].filter((p) => effective.has(p));
+    const dropping = [...reasons.keys()].filter((p) => effective.has(p) && !dynamicSites.has(p));
     if (dropping.length === 0) break;
     for (const p of dropping) {
       effective.delete(p);
@@ -568,6 +582,7 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
     // import sites), then reload with the survivors; interaction effects
     // that still fail drop everything left.
     for (const p of [...effective]) {
+      if (dynamicSites.has(p)) continue;
       const probe = loadProgram(entryPath, { desugarMemo, npmStatic: [p] });
       const probeDiags = checkPreflight(probe);
       probe.dispose();
@@ -577,11 +592,16 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
     load = loadProgram(entryPath, { desugarMemo, npmStatic: effective });
     preflight = checkPreflight(load);
     if (preflight.some((d) => d.code === "SC0001") && effective.size > 0) {
-      for (const p of [...effective]) dropWithNote(p);
+      for (const p of [...effective]) if (!dynamicSites.has(p)) dropWithNote(p);
       load.dispose();
       load = loadProgram(entryPath, { desugarMemo, npmStatic: effective });
       preflight = checkPreflight(load);
     }
+  }
+  for (const [pkg, reason] of npmStaticOffenders()) {
+    const site = dynamicSites.get(pkg);
+    if (site === undefined || preflight.some((d) => npmStaticPackageOfPath(d.loc.file) === pkg)) continue;
+    preflight = [...preflight, { code: "SC1010", message: `import() of the installed package '${pkg}' cannot be compiled: ${reason}`, loc: site, milestone: "M4" }];
   }
   for (const p of requested) {
     if (effective.has(p)) statuses.push({ package: p, status: "static" });
@@ -886,7 +906,7 @@ export function analyze(entryPath: string, opts: AnalyzeOptions = {}): AnalyzeRe
     }
     ffi = loaded.profile;
   }
-  const fe = runFrontend(entryPath, opts.npmStatic);
+  const fe = runFrontend(entryPath, opts.npmStatic, opts.dynamic !== true);
   try {
     const emptyStats = { statementsTotal: 0, statementsFailed: 0, statementsIsland: 0, functionsSkipped: 0 };
 
@@ -1537,7 +1557,7 @@ async function compileTracked(
     }
   }
 
-  const fe = tapped("fe.load", () => runFrontend(entryPath, opts.npmStatic));
+  const fe = tapped("fe.load", () => runFrontend(entryPath, opts.npmStatic, opts.dynamic !== true));
   let lowered: LowerResult;
   let entryText: string;
   let sourceTexts: Map<string, string>;

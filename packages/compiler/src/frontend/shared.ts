@@ -408,3 +408,8 @@ export const JS_ANY_OPERATOR_CODES: ReadonlySet<number> = new Set([2362, 2363, 2
 export function isJsSourceFileName(fileName: string): boolean {
   return /\.(js|mjs|cjs|jsx)$/.test(fileName);
 }
+
+/** The npm packages with a native implementation in the runtime: their source is never compiled. */
+export function isServedPackage(name: string): boolean {
+  return name === "better-sqlite3" || name === "@roamhq/wrtc";
+}
