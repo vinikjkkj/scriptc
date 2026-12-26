@@ -2309,6 +2309,11 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // their access sites only. The CommonJS namespace binding
       // (`const lib = require("./lib.js")`) gets the same fence.
       if (liveDepOfBinding(L, expr) !== null) return liveBagRef(L, liveDepOfBinding(L, expr)!, locOf(expr));
+      const computedDefault = L.cjsComputedDefaultImportOf(expr);
+      if (computedDefault !== null) {
+        const value = requireDepValueOf(L, computedDefault, locOf(expr));
+        if (value !== null) return value;
+      }
       // Asked and then built: a local holding the answer is one more register in this frame.
       if (rewrittenBindingOf(L, expr) !== null) return rewrittenBindingRead(L, expr, loc);
       if (L.builtinNamespaceModuleOf(expr) !== null || L.cjsLocalModuleBindingOf(expr)) {
