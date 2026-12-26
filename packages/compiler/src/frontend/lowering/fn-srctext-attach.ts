@@ -239,7 +239,9 @@ export function attachFnSrcText(
     } else if (builtin !== null) {
       text = `function ${builtin[1]}() { [native code] }`;
     } else if (fn.loc !== undefined) {
-      const { file, start, end } = fn.loc;
+      // A method value's declaration is consulted only where the program can read the text, so no other binary carries it.
+      const readable = used !== null || (reflectConstruct !== null && dynNames.has(name));
+      const { file, start, end } = readable && fn.textLoc !== undefined ? fn.textLoc : fn.loc;
       let index = fileIndex.get(file);
       if (index === undefined) {
         const sf = program.getSourceFile(file);
