@@ -1321,7 +1321,7 @@ static void scr_next_settle_fire(ScrNextSettle *ns) {
                   scr_error_trace_arg());
     scr_promise_reject_pending(ns->p);
   } else {
-    scr_promise_fulfill_ref(ns->p, ns->v, ns->retain, ns->release, NULL);
+    scr_promise_fulfill_ref(ns->p, ns->v, ns->retain, ns->release, ns->release == &scr_dyn_release_v ? &scr_dyn_trace_v : NULL);
   }
   scr_promise_release(ns->p);
   free(ns);
@@ -2269,7 +2269,7 @@ static void scr_stream_dyncb_fn(ScrClosure *c) {
 static ScrClosure *scr_stream_dyncb(const ScrDyn *fn) {
   if (fn == NULL || fn->kind != SCR_DYN_FUNC) return NULL;
   ScrClosure *c = scr_closure_new((void *)&scr_stream_dyncb_fn, 1);
-  c->caps[0] = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+  c->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(c->caps[0], scr_dyn_retain((ScrDyn *)fn));
   return c;
 }
@@ -2337,7 +2337,7 @@ static bool scr_stream_dyn_listen(ScrStream *s, ScrDyn *self, const char *method
   const bool data = name->len == 4 && memcmp(name->data, "data", 4) == 0;
   if (!data && !(name->len == 5 && memcmp(name->data, "error", 5) == 0)) return false;
   ScrClosure *adapter = scr_closure_new(NULL, 1);
-  adapter->caps[0] = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+  adapter->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(adapter->caps[0], scr_dyn_retain((ScrDyn *)args[1]));
   scr_emitter_bind_next_this(self);
   scr_emitter_release(scr_emitter_on_dyn((ScrEmitter *)s, name, args[1], adapter,
@@ -2846,7 +2846,7 @@ static void scr_stream_dynopt_destroy_inv(ScrClosure *cb, ScrStream *s, ScrError
 
 static ScrClosure *scr_stream_dynopt_clo(ScrDyn *fn, void *inv) {
   ScrClosure *c = scr_closure_new(inv, 1);
-  c->caps[0] = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, NULL);
+  c->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(c->caps[0], scr_dyn_retain(fn));
   return c;
 }
@@ -3488,7 +3488,7 @@ static void scr_sc_settle_ok(ScrClosure *cb, int kind) {
        * Node's json() rejecting with JSON.parse's throw */
       scr_promise_reject_pending(p);
     } else {
-      scr_promise_fulfill_ref(p, doc, scr_dyn_retain_v, scr_dyn_release_v, NULL);
+      scr_promise_fulfill_ref(p, doc, scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
     }
   }
   scr_promise_release(p);

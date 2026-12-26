@@ -21001,6 +21001,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27712-cycles-through-runtime-dyn-holders-collect.ts": {
+   "order": [
+    "<repo>/tests/corpus/27712-cycles-through-runtime-dyn-holders-collect.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"

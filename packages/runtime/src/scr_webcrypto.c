@@ -155,7 +155,7 @@ enum { WC_ERR_DOM = 0, WC_ERR_TYPE = 1 };
 static void scr_wc_settle_ok(ScrClosure *self) {
   ScrPromise *p = (ScrPromise *)scr_box_get_ref(self->caps[0]); /* +1 */
   ScrDyn *v = (ScrDyn *)scr_box_get_ref(self->caps[1]);         /* +1, moves into the promise */
-  scr_promise_fulfill_ref(p, v, scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  scr_promise_fulfill_ref(p, v, scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
   scr_promise_release(p);
 }
 
@@ -187,7 +187,7 @@ static ScrDyn *scr_wc_resolve_later(ScrDyn *v) {
   ScrClosure *cl = scr_closure_new((void *)scr_wc_settle_ok, 2);
   ScrBox *pb = scr_box_new_obj(&scr_promise_retain_v, &scr_promise_release_v, NULL);
   scr_box_set_ref(pb, scr_promise_retain(p));
-  ScrBox *vb = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, NULL);
+  ScrBox *vb = scr_box_new_dyn();
   scr_box_set_ref(vb, scr_dyn_retain(v));
   cl->caps[0] = pb;
   cl->caps[1] = vb;

@@ -76,7 +76,7 @@ static ScrBox *sv_stmt_cap(ScrSqliteStmt *st) {
 
 /* The `return this` capture: TRACED, so the ring above is collectable. */
 static ScrBox *sv_self_cap(void) {
-  return scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+  return scr_box_new_dyn();
 }
 
 /* ── argument reading ─────────────────────────────────────────────────

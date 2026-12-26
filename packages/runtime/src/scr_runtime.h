@@ -2626,6 +2626,10 @@ ScrBox *scr_box_new_obj_rt(void *(*retain)(void *), void (*release)(void *), Scr
     scr_box_new_objd(&scr_vt_, (void *)(trace) != NULL);                                           \
   })
 
+/* The box of a checked-dynamic value. A dyn node is a collector node, so its holder must visit it: a box created
+ * without the trace keeps every cycle through it alive for ever. The only constructor the runtime uses for one. */
+#define scr_box_new_dyn() scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v)
+
 static inline ScrBox *scr_box_retain(ScrBox *b) {
   if (b->rc != SIZE_MAX) {
     b->rc++;
