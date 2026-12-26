@@ -12213,6 +12213,10 @@ export class Lowerer {
       }
       case "width": {
         if (dst.kind !== "record" || value.type.kind !== "record") throw new Error("lowerer bug: width lift shape");
+        // A lifted record is the same object seen through the narrower type, as a lone one is (widthCoerce): an array handed on
+        // whole gets a fresh array of views, never element copies that end the members the narrow type does not name.
+        const viewed = this.viewConversion(value, dst);
+        if (viewed !== null) return viewed;
         const helper = this.recordWidthHelper(value.type.shapeId, dst.shapeId, loc);
         if (!helper) throw new Error("lowerer bug: planned width lift failed to intern");
         this.censusSite(value.type.shapeId, dst.shapeId, loc, value);
