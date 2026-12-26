@@ -287,14 +287,17 @@ static uint16_t *scr_to_utf16(const ScrStr *s, int *plen) {
       u[n++] = (uint16_t)cp;
     }
   }
+  if (__builtin_expect(scr_str_halved(s), 0) && n > 0) { /* the lone halves the string remembers at its edges */
+    if (scr_str_head_half(s) >= 0) u[0] = (uint16_t)scr_str_head_half(s);
+    if (scr_str_tail_half(s) >= 0) u[n - 1] = (uint16_t)scr_str_tail_half(s);
+  }
   *plen = n;
   return u;
 }
 
-/* Append u[start..end) as UTF-8. A lone surrogate (a non-/u match boundary
- * split an astral pair) becomes U+FFFD — the house rule for JS results that
- * are not well-formed UTF-16 (same divergence class as charAt/slice,
- * SEMANTICS.md). */
+/* Append u[start..end) as UTF-8. A lone surrogate (a non-/u match boundary split an astral pair) is written in its 3-byte
+ * form, which lives only inside the builder: scr_jb_finish_halves joins it with its partner or turns it into the string's
+ * own form (U+FFFD plus the mark). */
 static void scr_jb_put_utf16(ScrJsonBuf *b, const uint16_t *u, int start, int end) {
   for (int i = start; i < end; i++) {
     uint32_t cp = u[i];
@@ -302,8 +305,6 @@ static void scr_jb_put_utf16(ScrJsonBuf *b, const uint16_t *u, int start, int en
         u[i + 1] < 0xE000) {
       cp = 0x10000 + ((cp - 0xD800) << 10) + (u[i + 1] - 0xDC00);
       i++;
-    } else if (cp >= 0xD800 && cp < 0xE000) {
-      cp = 0xFFFD;
     }
     if (cp < 0x80) {
       scr_jb_putc(b, (char)cp);
@@ -323,11 +324,66 @@ static void scr_jb_put_utf16(ScrJsonBuf *b, const uint16_t *u, int start, int en
   }
 }
 
+/* The builder's text as a string: its raw halves paired where a high one meets a low one, else U+FFFD, remembered at an edge. */
+static ScrStr *scr_jb_finish_halves(ScrJsonBuf *b) {
+  ScrStr *raw = scr_jb_finish(b);
+  const unsigned char *p = (const unsigned char *)raw->data;
+  const size_t n = raw->len;
+  const unsigned char *hit = memchr(p, 0xED, n);
+  while (hit != NULL && !((size_t)(hit - p) + 1 < n && hit[1] >= 0xA0)) hit = memchr(hit + 1, 0xED, n - (size_t)(hit + 1 - p));
+  if (hit == NULL) return raw; /* no half: the normal case */
+  char *out = malloc(n + 1);
+  if (!out) scr_regex_oom();
+  size_t o = 0;
+  int32_t head = -1, tail = -1;
+  for (size_t i = 0; i < n;) {
+    if (i + 2 < n && p[i] == 0xED && p[i + 1] >= 0xA0) {
+      const uint32_t unit = 0xD000u | ((uint32_t)(p[i + 1] & 0x3F) << 6) | (p[i + 2] & 0x3F);
+      if (unit < 0xDC00 && i + 5 < n && p[i + 3] == 0xED && p[i + 4] >= 0xB0) {
+        const uint32_t low = 0xD000u | ((uint32_t)(p[i + 4] & 0x3F) << 6) | (p[i + 5] & 0x3F);
+        const uint32_t cp = 0x10000u + ((unit - 0xD800u) << 10) + (low - 0xDC00u);
+        out[o++] = (char)(0xF0 | (cp >> 18));
+        out[o++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+        out[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+        out[o++] = (char)(0x80 | (cp & 0x3F));
+        i += 6;
+        continue;
+      }
+      if (i == 0 && unit >= 0xDC00) head = (int32_t)unit;
+      if (i + 3 == n && unit < 0xDC00) tail = (int32_t)unit;
+      memcpy(out + o, "\xEF\xBF\xBD", 3);
+      o += 3;
+      i += 3;
+      continue;
+    }
+    out[o++] = (char)p[i++];
+  }
+  scr_str_release(raw);
+  ScrStr *r = head < 0 && tail < 0 ? scr_str_new(out, o) : scr_str_new_halved(out, o, head, tail);
+  free(out);
+  return r;
+}
+
+/* The bytes [from, to) of `s` into the builder, the halves it remembers in their raw form. */
+static void scr_jb_put_part(ScrJsonBuf *b, const ScrStr *s, size_t from, size_t to) {
+  if (__builtin_expect(scr_str_halved(s), 0) && from < to) {
+    const int32_t head = from == 0 ? scr_str_head_half(s) : -1, tail = to == s->len ? scr_str_tail_half(s) : -1;
+    const uint16_t units[2] = { (uint16_t)head, (uint16_t)tail };
+    if (head >= 0) { scr_jb_put_utf16(b, units, 0, 1); from += 3; }
+    if (tail >= 0 && to >= from + 3) {
+      scr_jb_write(b, s->data + from, to - 3 - from);
+      scr_jb_put_utf16(b, units, 1, 2);
+      return;
+    }
+  }
+  scr_jb_write(b, s->data + from, to - from);
+}
+
 static ScrStr *scr_str_from_utf16(const uint16_t *u, int start, int end) {
   ScrJsonBuf b;
   scr_jb_init(&b);
   scr_jb_put_utf16(&b, u, start, end);
-  return scr_jb_finish(&b);
+  return scr_jb_finish_halves(&b);
 }
 
 /* ── exec plumbing ────────────────────────────────────────────────────── */
@@ -851,13 +907,13 @@ static ScrStr *scr_replace_impl(ScrStr *s, ScrRegex *re, ScrStr *rep) {
       scr_jb_init(&b);
       const char *cur = s->data, *end = s->data + s->len;
       while (hit != NULL) {
-        scr_jb_write(&b, cur, (size_t)(hit - cur));
-        scr_jb_write(&b, rep->data, rep->len);
+        scr_jb_put_part(&b, s, (size_t)(cur - s->data), (size_t)(hit - s->data));
+        scr_jb_put_part(&b, rep, 0, rep->len);
         cur = hit + src->len;
         hit = g ? scr_bytes_find(cur, (size_t)(end - cur), src->data, src->len) : NULL;
       }
-      scr_jb_write(&b, cur, (size_t)(end - cur));
-      return scr_jb_finish(&b);
+      scr_jb_put_part(&b, s, (size_t)(cur - s->data), (size_t)(end - s->data));
+      return scr_jb_finish_halves(&b);
     }
   }
   uint8_t *bc = scr_regex_bc(re);
@@ -907,7 +963,7 @@ static ScrStr *scr_replace_impl(ScrStr *s, ScrRegex *re, ScrStr *rep) {
   scr_jb_put_utf16(&b, u, next, len);
   free(capture);
   free(u);
-  return scr_jb_finish(&b);
+  return scr_jb_finish_halves(&b);
 }
 
 ScrStr *scr_regex_replace(ScrStr *s, ScrRegex *re, ScrStr *rep) {
@@ -2106,7 +2162,7 @@ static ScrStr *scr_regex_dynh_replace_fn(ScrStr *s, const ScrDyn *pat, const Scr
         at = (size_t)(hit - s->data);
         if (memcmp(s->data + at, ps->data, plen) != 0) { i = at + 1; continue; }
       }
-      scr_jb_write(&out, s->data + from, at - from);
+      scr_jb_put_part(&out, s, from, at);
       ScrDyn *args[3] = { scr_dyn_new_str(ps), scr_dyn_new_num((double)scr_regex_utf16_units(s->data, at)), sd };
       ScrDyn *r = scr_dyn_call(fn, args, 3, "replace");
       scr_dyn_release(args[0]);
@@ -2114,7 +2170,7 @@ static ScrStr *scr_regex_dynh_replace_fn(ScrStr *s, const ScrDyn *pat, const Scr
       ScrStr *rs = r != NULL ? scr_dyn_string_coerce_js(r) : NULL;
       if (r != NULL) scr_dyn_release(r);
       if (rs == NULL) { scr_str_release(ps); scr_dyn_release(sd); return NULL; }
-      scr_jb_write(&out, rs->data, rs->len);
+      scr_jb_put_part(&out, rs, 0, rs->len);
       scr_str_release(rs);
       from = at + plen;
       if (!all) break;
@@ -2125,16 +2181,16 @@ static ScrStr *scr_regex_dynh_replace_fn(ScrStr *s, const ScrDyn *pat, const Scr
         if (c >= 0xF0) step = 4; else if (c >= 0xE0) step = 3; else if (c >= 0xC0) step = 2;
         if (at + step > s->len) step = s->len - at;
         i = at + step;
-        scr_jb_write(&out, s->data + at, step);
+        scr_jb_put_part(&out, s, at, at + step);
         from = i;
       } else {
         i = from;
       }
     }
-    scr_jb_write(&out, s->data + from, s->len - from);
+    scr_jb_put_part(&out, s, from, s->len);
     scr_str_release(ps);
     scr_dyn_release(sd);
-    return scr_jb_finish(&out);
+    return scr_jb_finish_halves(&out);
   }
   uint8_t *bc = scr_regex_bc(re);
   const int re_flags = lre_get_flags(bc);
@@ -2179,11 +2235,7 @@ static ScrStr *scr_regex_dynh_replace_fn(ScrStr *s, const ScrDyn *pat, const Scr
   for (size_t m = 0; m < nm && ok; m++) {
     uint8_t **c = caps + m * 2 * (size_t)count;
     const int start = (int)((c[0] - ubase) >> 1), end = (int)((c[1] - ubase) >> 1);
-    if (start >= from16) {
-      ScrStr *gap = scr_str_from_utf16(u, from16, start);
-      scr_jb_write(&out, gap->data, gap->len);
-      scr_str_release(gap);
-    }
+    if (start >= from16) scr_jb_put_utf16(&out, u, from16, start);
     ScrDyn *argv[64];
     ScrDyn **args = (size_t)count + 3 <= 64 ? argv : malloc(sizeof(ScrDyn *) * ((size_t)count + 3));
     size_t na = 0;
@@ -2202,19 +2254,15 @@ static ScrStr *scr_regex_dynh_replace_fn(ScrStr *s, const ScrDyn *pat, const Scr
     ScrStr *rs = r != NULL ? scr_dyn_string_coerce_js(r) : NULL;
     if (r != NULL) scr_dyn_release(r);
     if (rs == NULL) { ok = false; break; }
-    scr_jb_write(&out, rs->data, rs->len);
+    scr_jb_put_part(&out, rs, 0, rs->len);
     scr_str_release(rs);
     from16 = end;
   }
-  if (ok) {
-    ScrStr *tail = scr_str_from_utf16(u, from16 < len ? from16 : len, len);
-    scr_jb_write(&out, tail->data, tail->len);
-    scr_str_release(tail);
-  }
+  if (ok) scr_jb_put_utf16(&out, u, from16 < len ? from16 : len, len);
   free(caps);
   free(u);
   scr_dyn_release(sd);
-  ScrStr *res = scr_jb_finish(&out);
+  ScrStr *res = scr_jb_finish_halves(&out);
   if (!ok) { scr_str_release(res); return NULL; }
   return res;
 }

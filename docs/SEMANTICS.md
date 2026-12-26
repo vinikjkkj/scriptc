@@ -46,10 +46,11 @@ A half at the START or END of a string is remembered beside its bytes: the next
 join of a high half with a low half (`+`, `+=`, a template, `join`, `repeat`,
 `padStart`/`padEnd`) makes the character, and `charCodeAt` answers the half. Halves
 come from `String.fromCharCode`, `s[i]`, `charAt`, `slice`/`substring`/`substr`,
-`split` and string literals. NOT remembered, so still U+FFFD: a half in the middle
-of a string, one produced by `JSON.parse` escapes or a regular expression, and one
-whose bytes are copied by another operation (case conversion, `replace` with a `$`
-pattern, the crossing into the embedded engine or a worker).
+`split`, regular expression results and string literals. NOT remembered, so still
+U+FFFD: a half in the middle of a string, one produced by a `JSON.parse` escape
+that has no partner, one written in a `$` replacement template, and one whose bytes
+are copied by another operation (case conversion, the crossing into the embedded
+engine or a worker).
 
 ### 2 - String indexing and empty-separator split inherit that policy
 

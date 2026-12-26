@@ -63,3 +63,12 @@ function utf8read(e: Uint8Array): string {
 const text = "héllo \u{1F389} ツ \u{1F600}\u{1F468}‍\u{1F469} end";
 const back = utf8read(new TextEncoder().encode(text));
 console.log(back, back === text, back.length, text.length);
+const lower = JSON.parse('"\\ud83c\\udf89"') as string;
+console.log(lower, lower.length, JSON.parse('"\\uD83C\\uDF89"') as string);
+const keyed = JSON.parse('{"\\ud83c\\udf89":2}') as Record<string, number>;
+console.log(Object.keys(keyed).join(), keyed["\u{1F389}"], JSON.stringify(keyed));
+const mixed = "a \u{1F389}x\u{1F600}x\u{1F680} b";
+console.log(mixed.match(/./u)![0], mixed.match(/./g)!.length, mixed.match(/./g)!.join("") === mixed);
+console.log(mixed.split(/x/).join("|"), mixed.split(/(x)/).join("") === mixed);
+console.log(mixed.replace(/x/g, () => "-"), mixed.replace(/./g, (m: string) => m) === mixed, mixed.replace(/(.)/g, "$1") === mixed);
+console.log([...mixed.matchAll(/./g)].map((m) => m[0]).join("") === mixed, /(.)(.)/.exec("\u{1F389}")!.slice(1).join(""));
