@@ -186,6 +186,19 @@ static inline bool scr_box_may_cycle(const ScrBox *b) {
 #endif
 }
 
+/* The dynamic kinds scr_dyn_trace visits children of: keep the two in step (a kind that gains an edge there joins here). */
+#define SCR_BOX_DYN_EDGES ((1u << SCR_DYN_ARR) | (1u << SCR_DYN_OBJ) | (1u << SCR_DYN_FUNC) | (1u << SCR_DYN_PROXY) | (1u << SCR_DYN_OBJINST))
+
+/* Whether a may-cycle box can be on a ring NOW, asked when a reference is dropped and the box stays alive. A box whose
+ * dynamic value has no traced edge (empty, a number, a string, bytes) is on no ring at this moment, so this drop cannot
+ * strand one; a ring built later loses its last outside reference on one of its own members, which is buffered there.
+ * Teardown keeps asking scr_box_may_cycle: a box buffered while it held an object must leave the buffer whatever it holds. */
+static inline bool scr_box_on_ring_now(const ScrBox *b) {
+  if (b->kind != SCR_BOX_OBJ || scr_armvt_dec(b->vt)->release != &scr_dyn_release_v) return true;
+  const ScrDyn *d = (const ScrDyn *)scr_box_ptr(b);
+  return d != NULL && ((SCR_BOX_DYN_EDGES >> (unsigned)d->kind) & 1u) != 0;
+}
+
 void scr_box_release(ScrBox *b) {
   if (!b || b->rc == SIZE_MAX) return; /* NULL: a switch jumped past the decl */
   if (--b->rc == 0) {
@@ -199,7 +212,7 @@ void scr_box_release(ScrBox *b) {
     scr_live_boxes--;
 #endif
     scr_cyc_free(b);
-  } else if (scr_box_may_cycle(b)) {
+  } else if (scr_box_may_cycle(b) && scr_box_on_ring_now(b)) {
     scr_cyc_on_release(b); /* possible cycle root; may collect — b is done */
   }
 }
