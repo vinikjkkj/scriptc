@@ -21306,9 +21306,21 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27470-tls-connect-options-keep-every-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/27470-tls-connect-options-keep-every-key.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27475-instanceof-url-narrows-an-unknown-value-to-its-handle.ts": {
    "order": [
     "<repo>/tests/corpus/27475-instanceof-url-narrows-an-unknown-value-to-its-handle.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27477-a-type-that-adds-members-to-a-connect-option-type-stays-a-record/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27477-a-type-that-adds-members-to-a-connect-option-type-stays-a-record/main.ts"
    ],
    "diags": []
   },
