@@ -21,4 +21,5 @@ if [ "$S" = postgres ]; then $BENCH_NODE $H/ladder-pgstatic.mjs "$D"; fi
 if [ "$S" = mysql ]; then $BENCH_NODE $H/ladder-poolorder.mjs "$D"; $BENCH_NODE $H/ladder-mysqlstatic.mjs "$D"; $BENCH_NODE $H/ladder-disableeval.mjs "$D"; fi
 if [ "${LOSS:-0}" = 1 ]; then $BENCH_NODE $H/ladder-lossids.mjs "$D"; fi
 if [ "${UNIQUEIDS:-0}" = 1 ]; then $BENCH_NODE $H/ladder-uniqueids.mjs "$D"; fi
+if [ "$S" = mysql ] && [ "${APP_POOL:-0}" = 1 ]; then $BENCH_NODE $H/ladder-apppool.mjs "$D"; fi
 echo "built $D"

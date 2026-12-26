@@ -92,6 +92,11 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+# lab/dynmysql: PREPCOUNT=1 (extra_env) counts prepare/execute/close per arm and scenario, then the normal measurement runs
+if [ "${PREPCOUNT:-0}" = 1 ]; then
+  $BENCH_NODE "$BENCH_DIR/harness/prepcount.mjs" node "${arms[@]}" | tee "$BENCH_WORK/prepcount.txt"
+  cp "$BENCH_WORK/prepcount.txt" "$ART/prepcount.txt"
+fi
 # lab/dynmysql: PGDIAG=1 (extra_env) traces the socket calls of every built arm and of Node, and times corpus 27250 with every compiler
 if [ "${PGDIAG:-0}" = 1 ]; then
   sudo apt-get update -q >/dev/null && sudo apt-get install -y -q strace >/dev/null
