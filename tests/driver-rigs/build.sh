@@ -24,6 +24,11 @@ mkdir -p "$out.base.d" "$out.cand.d"
 # AB_REPS: the compiler stopped right after emission, the two arms taking turns, so that the peak is judged on several runs of each.
 if [ -n "${AB_REPS:-}" ]; then
   export AB_EMIT_ONLY=1
+  # the C compiler refuses to compile, so a run ends once every emitted file is on disk; its version questions are still answered
+  fake=$(mktemp -d)
+  printf '#!/bin/bash\ncase " $* " in *" -c "*|*" -o "*) echo "ABSTOP: emission done" >&2; exit 1 ;; esac\nexec %s "$@"\n' "$(command -v clang)" > "$fake/clang"
+  chmod +x "$fake/clang"
+  export PATH="$fake:$PATH"
   for rep in $(seq "$AB_REPS"); do
     for arm in base cand; do
       run=$cli; [ "$arm" = base ] && run=$base_wt/packages/cli/dist/main.js
@@ -31,7 +36,7 @@ if [ -n "${AB_REPS:-}" ]; then
       node --max-old-space-size="${DRIVER_NODE_HEAP_MB:-12288}" --trace-gc --expose-gc -r "$here/ab-tap.cjs" "$run" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.rep.d/x.bin" > "$out.rep.txt" 2>&1
       rc=$?
       heap=$(awk '/Mark-Compact/ { for (i = 1; i <= NF; i++) if ($i == "Mark-Compact") { if ($(i+1) + 0 > b) b = $(i+1) + 0; for (k = i; k <= NF; k++) if ($k == "->") { if ($(k+1) + 0 > a) a = $(k+1) + 0 } } } END { printf "before_mc=%d alive_after_mc=%d", b, a }' "$out.rep.txt")
-      echo "REP $rep $arm rc=$rc $(grep '^ABEXIT' "$out.rep.txt") $heap"
+      echo "REP $rep $arm rc=$rc $(grep '^ABEXIT' "$out.rep.txt") $heap stopped_at_cc=$(grep -c ABSTOP "$out.rep.txt") emitted=$(cat "$out.rep.d"/*.c "$out.rep.d"/*.ll 2>/dev/null | wc -c)"
       grep '^ABTAP' "$out.rep.txt" | sed "s/^/REPTAP $rep $arm /"
     done
   done
