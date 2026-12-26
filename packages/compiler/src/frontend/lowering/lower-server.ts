@@ -3796,16 +3796,12 @@ function lowerHttpsModuleCall(L: Lowerer, expr: ts.CallExpression,
     if (args.length === 1) {
       // The handler-less form: 'request' listeners arrive later via
       // server.on("request", ...) — the createSecureServer emission's
-      // NULL-handler shape, here for the runtime-options record only
-      // (the literal path keeps its historical two-argument surface).
+      // NULL-handler shape.
       if (opts.dyn !== undefined) {
         return { kind: "libCall", fn: "https.createServerDyn", args: [opts.dyn], type: NETSERVER_T, loc };
       }
-      L.noLowering(
-        "createServer with 1 arguments",
-        expr,
-        "the supported form is createServer({ cert, key }, (req, res) => ...)",
-      );
+      const bare: IrExpr = { kind: "libCall", fn: "https.createServerNoHandler", args: [opts.cert, opts.key], type: NETSERVER_T, loc };
+      return opts.timeouts !== null ? wrapHttpServerTimeouts(L, bare, opts.timeouts, loc) : bare;
     }
     const cb = lowerRequestHandlerArg(L, args[1]!);
     if (opts.dyn !== undefined) {
