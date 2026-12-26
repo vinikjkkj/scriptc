@@ -1439,6 +1439,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "http.agentLike": "scr_http_agent_like_value",
   "http.clientAssignSocket": "scr_http_client_assign_socket",
   "http.clientDestroyed": "scr_http_client_destroyed",
+  "http.clientReusedSocket": "scr_http_client_reused_socket",
   "http2.streamUndefCall": "scr_http2_stream_undef_call",
   "http.agentNew": "scr_http_agent_new",
   // The island surface (--dynamic): eval/import bridge catchably (the
