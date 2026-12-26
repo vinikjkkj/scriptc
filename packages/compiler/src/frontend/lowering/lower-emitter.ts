@@ -1127,10 +1127,13 @@ function errDynCloneOf(L: Lowerer, decl: ts.FunctionDeclaration, loc: SrcLoc): {
   const cloneSig: FnSig = { ...sig, name: fnName, params };
   const type = funcOf(params.map((p) => p.type), sig.returnType);
   const undo = L.dynParamsOf(decl, true);
+  const prevSink = L.diagSink;
+  L.diagSink = null; // the clone is cached: its refusals are not a probe's to discard
   let fn: IrFunction | null;
   try {
     fn = lowerFunction(L, decl, cloneSig);
   } finally {
+    L.diagSink = prevSink;
     for (const u of undo) {
       L.chainNarrowedType.delete(u);
       if (ts.isParameter(u)) L.paramIrOverrides.delete(u);
