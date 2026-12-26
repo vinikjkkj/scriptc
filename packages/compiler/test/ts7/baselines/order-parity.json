@@ -32144,6 +32144,12 @@
     "<repo>/tests/fixtures/node-types/worker-pool.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27455-typed-override-of-an-untyped-method/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27455-typed-override-of-an-untyped-method/main.ts"
+   ],
+   "diags": []
   }
  }
 }
