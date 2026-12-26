@@ -19354,6 +19354,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26714-http-request-with-the-programs-own-agent.ts": {
+   "order": [
+    "<repo>/tests/corpus/26714-http-request-with-the-programs-own-agent.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26715-http-own-agent-fails-the-request.ts": {
+   "order": [
+    "<repo>/tests/corpus/26715-http-own-agent-fails-the-request.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2672-http-request-response-callback.ts": {
    "order": [
     "<repo>/tests/corpus/2672-http-request-response-callback.ts"
