@@ -20,6 +20,7 @@
  * The generated C is a debugging surface: locals keep their TS names inside
  * the mangled form and every statement carries a `source line` comment.
  */
+import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
 import { bestRank, cDefinedNames, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
 import { canonPlanOf } from "../../ir/num-canon.js";
 import { CLOSURE_C_STRUCT, closureStaticCInit } from "../closure-layout.js";
@@ -1104,6 +1105,7 @@ export class CEmitter {
     this.indirectMayThrow = mt.indirect;
     for (const g of mod.globals ?? []) this.globalsById.set(g.id, g);
     for (const u of mod.unions ?? []) this.unionsById.set(u.id, u);
+    unionCheckModule(this.unionsById);
     for (const r of mod.records ?? []) this.recordsById.set(r.id, r);
     setShapeTokens(this.namer.shapeTokens(mod.records ?? []));
     // The class graph. Link base/children, number the forest in preorder
@@ -3255,6 +3257,7 @@ export class CEmitter {
   }
 
   emitFunction(fn: IrFunction): void {
+    unionCheckFunction();
     return emitFunction(this, fn);
   }
 
@@ -3428,7 +3431,9 @@ export class CEmitter {
   /* ── expressions ──────────────────────────────────────────────────── */
 
   emitExpr(e: IrExpr): Temp {
-    return emitExpr(this, e);
+    const value = emitExpr(this, e);
+    unionCheckValue(value.name, value.type);
+    return value;
   }
 
   childExitThunkFor(param: IrType): string {
