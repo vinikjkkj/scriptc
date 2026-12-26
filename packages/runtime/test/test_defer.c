@@ -35,6 +35,12 @@ extern long scr_closure_live_count(void);
 extern long scr_bytes_live_count(void);
 extern long scr_str_live_count(void);
 
+/* No checked-dynamic core in this link: scr_closure.c only compares a box's release hook with this address. */
+void scr_dyn_release_v(void *d) {
+  (void)d;
+  abort();
+}
+
 static int failures = 0;
 #define CHECK(cond)                                                            \
   do {                                                                         \
