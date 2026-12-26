@@ -4510,10 +4510,10 @@ export class Lowerer {
       const seen = new Set<string>();
       for (const { loc, className } of boxes) {
         const tier = tierOf(className);
-        const exactClone = tier === 1 && clonable(className);
+        const exactClone = tier !== 0 && clonable(className);
         const cache = exactClone ? whyOfClonable : whyOfTier;
         if (cache[tier] === undefined) {
-          cache[tier] = dynReflectionSite(functions, tier === 0 ? () => true : tier === 1 ? (op) => GRAFTED_ROWS_FENCED_OPS.has(op) && !(exactClone && op === "dyn.cloneOwn") : (op) => !GRAFTED_PROPS_EXACT_OPS.has(op));
+          cache[tier] = dynReflectionSite(functions, tier === 0 ? () => true : tier === 1 ? (op) => GRAFTED_ROWS_FENCED_OPS.has(op) && !(exactClone && op === "dyn.cloneOwn") : (op) => !GRAFTED_PROPS_EXACT_OPS.has(op) && !(exactClone && op === "dyn.cloneOwn"));
         }
         const why = cache[tier]!;
         if (why === null) continue;

@@ -19233,6 +19233,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26638-mixin-clone-keeps-own-descriptors-without-running-accessors-like-node.js": {
+   "order": [
+    "<repo>/tests/corpus/26638-mixin-clone-keeps-own-descriptors-without-running-accessors-like-node.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts": {
    "order": [
     "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts"
