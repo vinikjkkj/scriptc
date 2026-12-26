@@ -51,7 +51,7 @@ jobs:
           for d in ${DRIVERS//,/ }; do
             case "$d" in
               mysql2|pg|ioredis|mongodb|zapo-core|zapo-core-llvm) out+=("\"$d\"") ;;
-              mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|zapo-startup|zapo-startup-llvm|zapo-proxy-dispatcher|zapo-proxy-dispatcher-llvm|zapo-proxy-agent|zapo-proxy-agent-llvm|zapo-proxy-hpa|zapo-proxy-hpa-llvm|zapo-proxy-undici|zapo-proxy-undici-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|zapo-startup|zapo-startup-llvm|zapo-proxy-dispatcher|zapo-proxy-dispatcher-llvm|zapo-proxy-agent|zapo-proxy-agent-llvm|zapo-proxy-hpa|zapo-proxy-hpa-llvm|zapo-proxy-undici|zapo-proxy-undici-llvm|zapo-ctxinfo|zapo-ctxinfo-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
           done

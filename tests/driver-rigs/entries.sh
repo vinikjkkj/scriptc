@@ -20,6 +20,8 @@ case "$driver" in
   zapo-proxy-hpa-llvm)        entry=zapo-proxy-hpa.ts;        extra=(--npm-static ws --npm-static http-proxy-agent); backend=llvm ;;
   zapo-proxy-undici)      entry=zapo-proxy-undici.ts; extra=() ;;
   zapo-proxy-undici-llvm) entry=zapo-proxy-undici.ts; extra=(); backend=llvm ;;
+  zapo-ctxinfo)      entry=zapo-ctxinfo.ts; extra=() ;;
+  zapo-ctxinfo-llvm) entry=zapo-ctxinfo.ts; extra=(); backend=llvm ;;
   mysql2-connect)   entry=mysql-connect.ts;    extra=(--npm-static mysql2) ;;
   pg-connect)       entry=pg-connect.ts;       extra=() ;;
   mysql2-roundtrip) entry=mysql-roundtrip.ts;  extra=(--npm-static mysql2) ;;
