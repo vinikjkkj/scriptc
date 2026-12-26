@@ -29423,6 +29423,25 @@
     }
    ]
   },
+  "<repo>/tests/diagnostics/cjs-cycle-class-module-passed-whole/main.js": {
+   "order": [
+    "<repo>/tests/diagnostics/cjs-cycle-class-module-passed-whole/user.js",
+    "<repo>/tests/diagnostics/cjs-cycle-class-module-passed-whole/main.js"
+   ],
+   "diags": [
+    {
+     "code": "SC1016",
+     "message": "circular imports (<repo>/tests/diagnostics/cjs-cycle-class-module-passed-whole/main.js → <repo>/tests/diagnostics/cjs-cycle-class-module-passed-whole/user.js → <repo>/tests/diagnostics/cjs-cycle-class-module-passed-whole/main.js; 'dep_1' is passed on whole at <repo>/tests/diagnostics/cjs-cycle-class-module-passed-whole/user.js:8 inside the cycle, and a module whose classes are exported has no object that fills in as Node's does) are not supported yet",
+     "loc": {
+      "file": "<repo>/tests/diagnostics/cjs-cycle-class-module-passed-whole/main.js",
+      "start": 0,
+      "end": 0
+     },
+     "milestone": "later",
+     "hint": "ES-module cycles with declaration-only top levels compile as-is, and so do CommonJS cycles whose cycle-crossing require bindings are read only inside function bodies; the fix depends on which the message names — move the named read or call into a function body, attach members to 'exports' instead of replacing 'module.exports', or break the named edge"
+    }
+   ]
+  },
   "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/main.js": {
    "order": [
     "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/a.js",
