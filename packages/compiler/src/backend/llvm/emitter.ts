@@ -60,6 +60,7 @@
  * invoke adapters receive a va_list — the C-companion-TU decision) and
  * the island surface (jsval/jsExit — the engine bridge).
  */
+import { ul, ANY } from "./union-rep.js";
 import { dynRoundTripShare, storesFreshDynNumber } from "../../ir/dyn-keep.js";
 import { canonPlanOf, type CanonPlan } from "../../ir/num-canon.js";
 import { HelperNamer } from "../helper-names.js";
@@ -6079,7 +6080,7 @@ class LlEmitter {
               const x = B.tmp();
               const t = B.tmp();
               this.declare(`declare double @scr_union_get_f64(ptr)`);
-              B.line(`${x} = call double @scr_union_get_f64(ptr ${v.name})`);
+              B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${v.name}`)}`);
               B.line(`${t} = fcmp one double ${x}, ${f64Lit(0)}`);
               B.line(`store i1 ${t}, ptr ${slot}`);
               break;
@@ -6087,7 +6088,7 @@ class LlEmitter {
             case "bool": {
               const b = B.tmp();
               this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
-              B.line(`${b} = call zeroext i1 @scr_union_get_bool(ptr ${v.name})`);
+              B.line(`${b} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${v.name}`)}`);
               B.line(`store i1 ${b}, ptr ${slot}`);
               break;
             }
@@ -6223,13 +6224,13 @@ class LlEmitter {
     if (arm.kind === "f64") {
       const t = B.tmp();
       this.declare(`declare double @scr_union_get_f64(ptr)`);
-      B.line(`${t} = call double @scr_union_get_f64(ptr ${uName})`);
+      B.line(`${t} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${uName}`)}`);
       return t;
     }
     if (arm.kind === "bool") {
       const t = B.tmp();
       this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
-      B.line(`${t} = call zeroext i1 @scr_union_get_bool(ptr ${uName})`);
+      B.line(`${t} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${uName}`)}`);
       return t;
     }
     return this.retainValue(this.unionPeek(uName), arm);
@@ -6243,18 +6244,18 @@ class LlEmitter {
     const t = B.tmp();
     if (v.type.kind === "f64") {
       this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
-      B.line(`${t} = call ptr @scr_union_new_f64(i32 ${tag}, double ${v.name})`);
+      B.line(`${t} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double ${v.name}`)}`);
       return t;
     }
     if (v.type.kind === "bool") {
       this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
-      B.line(`${t} = call ptr @scr_union_new_bool(i32 ${tag}, i1 ${v.name})`);
+      B.line(`${t} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 ${v.name}`)}`);
       return t;
     }
     const rc = vAdapters(this, v.type);
     this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
     B.line(
-      `${t} = call ptr @scr_union_new_ref(i32 ${tag}, ptr ${v.name}, ptr ${rc.retain}, ptr ${rc.release}, ptr ${traceArg(this, v.type)})`,
+      `${t} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${v.name}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(this, v.type)}`)}`,
     );
     return t;
   }
@@ -9361,7 +9362,7 @@ class LlEmitter {
                 const r = B.tmp();
                 this.declare(`declare double @scr_union_get_f64(ptr)`);
                 this.declare(`declare ptr @scr_f64_to_scrstr(double)`);
-                B.line(`${x} = call double @scr_union_get_f64(ptr ${v.name})`);
+                B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${v.name}`)}`);
                 B.line(`${r} = call ptr @scr_f64_to_scrstr(double ${x})`);
                 B.line(`store ptr ${r}, ptr ${slot}`);
                 break;
@@ -9371,7 +9372,7 @@ class LlEmitter {
                 const r = B.tmp();
                 this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
                 this.declare(`declare ptr @scr_bool_to_scrstr(i1 zeroext)`);
-                B.line(`${x} = call zeroext i1 @scr_union_get_bool(ptr ${v.name})`);
+                B.line(`${x} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${v.name}`)}`);
                 B.line(`${r} = call ptr @scr_bool_to_scrstr(i1 zeroext ${x})`);
                 B.line(`store ptr ${r}, ptr ${slot}`);
                 break;
@@ -10576,8 +10577,8 @@ class LlEmitter {
               const a = B.tmp();
               const b = B.tmp();
               const t = B.tmp();
-              B.line(`${a} = call double @scr_union_get_f64(ptr ${l.name})`);
-              B.line(`${b} = call double @scr_union_get_f64(ptr ${r.name})`);
+              B.line(`${a} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${l.name}`)}`);
+              B.line(`${b} = ${ul.call(ANY, `double`, `get_f64`, `ptr ${r.name}`)}`);
               if (e.sameValue) {
                 // Object.is's f64 compare: NaN equals NaN, +0 differs
                 // from -0 — the runtime SameValue.
@@ -10594,8 +10595,8 @@ class LlEmitter {
               const a = B.tmp();
               const b = B.tmp();
               const t = B.tmp();
-              B.line(`${a} = call zeroext i1 @scr_union_get_bool(ptr ${l.name})`);
-              B.line(`${b} = call zeroext i1 @scr_union_get_bool(ptr ${r.name})`);
+              B.line(`${a} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${l.name}`)}`);
+              B.line(`${b} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr ${r.name}`)}`);
               B.line(`${t} = icmp eq i1 ${a}, ${b}`);
               B.line(`store i1 ${t}, ptr ${slot}`);
               break;
@@ -13671,7 +13672,7 @@ class LlEmitter {
             B.line(`${arr} = call ptr @scr_jsval_exit_jsval_arr(ptr ${v.name})`);
             this.emitPendingCheck();
             t = B.tmp();
-            B.line(`${t} = call ptr @scr_union_new_ref(i32 ${jsvalArr.i}, ptr ${arr}, ptr @scr_arr_retain_v, ptr @scr_arr_release_v, ptr null)`);
+            B.line(`${t} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${jsvalArr.i}`, `ptr ${arr}`, `ptr @scr_arr_retain_v`, `ptr @scr_arr_release_v`, `ptr null`)}`);
             B.line(`store ptr ${t}, ptr ${slot}`);
           } else {
             t = roundTrip();
@@ -13746,7 +13747,7 @@ class LlEmitter {
       `  br i1 %isfail, label %fail, label %notfail`,
       `fail:`,
       `  %e = call ptr @scr_dns_error_new(ptr %err)`,
-      `  %eu = call ptr @scr_union_new_ref(i32 ${errTag}, ptr %e, ptr @scr_error_retain_v, ptr @scr_error_release_v, ptr null)`,
+      `  %eu = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %e`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr null`)}`,
       `  store ptr %eu, ptr %ue`,
       ...(addrU === "-" ? [] : [`  store ptr ${this.unitInstanceRef(addrU, addrUndefTag)}, ptr %ua`]),
       ...(famU === "-" ? [] : [`  store ptr ${this.unitInstanceRef(famU, armOf(famU, "undefinedT"))}, ptr %uf`]),
@@ -13758,7 +13759,7 @@ class LlEmitter {
         `  br i1 %hasaddr, label %astr, label %anull`,
         `astr:`,
         `  %as = call ptr @scr_str_retain_v(ptr %addr)`,
-        `  %asu = call ptr @scr_union_new_ref(i32 ${strTag}, ptr %as, ptr @scr_str_retain_v, ptr @scr_str_release_v, ptr null)`,
+        `  %asu = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${strTag}`, `ptr %as`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
         `  store ptr %asu, ptr %ua`,
         `  br label %famblk`,
         `anull:`,
@@ -13770,7 +13771,7 @@ class LlEmitter {
     if (famU !== "-") {
       this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
       const famNumTag = armOf(famU, "f64");
-      body.push(`  %fu = call ptr @scr_union_new_f64(i32 ${famNumTag}, double %fam)`, `  store ptr %fu, ptr %uf`);
+      body.push(`  %fu = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${famNumTag}`, `double %fam`)}`, `  store ptr %fu, ptr %uf`);
     }
     body.push(`  br label %call`, `call:`, `  %uu = load ptr, ptr %ue`, `  %aa = load ptr, ptr %ua`);
     const args = ["ptr %cb", "ptr %uu"];
@@ -13821,7 +13822,7 @@ class LlEmitter {
     const body: string[] = [
       `  %fnp = getelementptr inbounds %ScrClosure, ptr %cb, i64 0, i32 6`,
       ...(three ? [] : [`  call void @scr_bytes_release(ptr %head)`]),
-      `  %u = call ptr @scr_union_new_ref(i32 ${tag}, ptr %sock, ptr @scr_net_sock_retain_v, ptr @scr_net_sock_release_v, ptr null)`,
+      `  %u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %sock`, `ptr @scr_net_sock_retain_v`, `ptr @scr_net_sock_release_v`, `ptr null`)}`,
       `  %fn = load ptr, ptr %fnp`,
       three
         ? `  call void %fn(ptr %cb, ptr %req, ptr %u, ptr %head)`
@@ -14314,17 +14315,17 @@ class LlEmitter {
       if (from.kind === "f64") {
         this.declare(`declare double @scr_promise_payload_f64(ptr)`);
         this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
-        d.push(`  %x = call double @scr_promise_payload_f64(ptr %src)`, `  %u = call ptr @scr_union_new_f64(i32 ${tag}, double %x)`);
+        d.push(`  %x = call double @scr_promise_payload_f64(ptr %src)`, `  %u = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double %x`)}`);
       } else if (from.kind === "bool") {
         this.declare(`declare zeroext i1 @scr_promise_payload_bool(ptr)`);
         this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
-        d.push(`  %x = call zeroext i1 @scr_promise_payload_bool(ptr %src)`, `  %u = call ptr @scr_union_new_bool(i32 ${tag}, i1 %x)`);
+        d.push(`  %x = call zeroext i1 @scr_promise_payload_bool(ptr %src)`, `  %u = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %x`)}`);
       } else if (from.kind === "string") {
         this.declare(`declare ptr @scr_promise_payload_str(ptr)`);
         this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
         d.push(
           `  %x = call ptr @scr_promise_payload_str(ptr %src)`,
-          `  %u = call ptr @scr_union_new_ref(i32 ${tag}, ptr %x, ptr @scr_str_retain_v, ptr @scr_str_release_v, ptr null)`,
+          `  %u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %x`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
         );
         this.declare(`declare ptr @scr_str_retain_v(ptr)`);
         this.declare(`declare void @scr_str_release_v(ptr)`);
@@ -14334,7 +14335,7 @@ class LlEmitter {
         this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
         d.push(
           `  %x = call ptr @scr_promise_payload_as(ptr %src, i32 ${from.kind === "dyn" ? 1 : 0})`,
-          `  %u = call ptr @scr_union_new_ref(i32 ${tag}, ptr %x, ptr ${fv.retain}, ptr ${fv.release}, ptr ${traceArg(this, from)})`,
+          `  %u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %x`, `ptr ${fv.retain}`, `ptr ${fv.release}`, `ptr ${traceArg(this, from)}`)}`,
         );
       }
       d.push(`  ${fulfill("%u")}`, `  ret void`, `}`, ``);
@@ -14363,8 +14364,8 @@ class LlEmitter {
         this.declare(`declare double @scr_union_get_f64(ptr)`);
         this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
         d.push(
-          `  %x${i} = call double @scr_union_get_f64(ptr %u0)`,
-          `  %v${i} = call ptr @scr_union_new_f64(i32 ${tag}, double %x${i})`,
+          `  %x${i} = ${ul.call(ANY, `double`, `get_f64`, `ptr %u0`)}`,
+          `  %v${i} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double %x${i}`)}`,
           `  store ptr %v${i}, ptr %slot`,
           `  br label %join`,
         );
@@ -14372,8 +14373,8 @@ class LlEmitter {
         this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
         this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
         d.push(
-          `  %x${i} = call zeroext i1 @scr_union_get_bool(ptr %u0)`,
-          `  %v${i} = call ptr @scr_union_new_bool(i32 ${tag}, i1 %x${i})`,
+          `  %x${i} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
+          `  %v${i} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %x${i}`)}`,
           `  store ptr %v${i}, ptr %slot`,
           `  br label %join`,
         );
@@ -14384,7 +14385,7 @@ class LlEmitter {
           `  %pp${i} = getelementptr inbounds %ScrUnion, ptr %u0, i64 0, i32 3`,
           `  %p${i} = load ptr, ptr %pp${i}`,
           `  %r${i} = call ptr ${av.retain}(ptr %p${i})`,
-          `  %v${i} = call ptr @scr_union_new_ref(i32 ${tag}, ptr %r${i}, ptr ${av.retain}, ptr ${av.release}, ptr ${traceArg(this, arm)})`,
+          `  %v${i} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
           `  store ptr %v${i}, ptr %slot`,
           `  br label %join`,
         );
@@ -14395,7 +14396,7 @@ class LlEmitter {
       `  store ptr null, ptr %slot`,
       `  br label %join`,
       `join:`,
-      `  call void @scr_union_release(ptr %u0)`,
+      `  ${ul.call(ANY, `void`, `release`, `ptr %u0`)}`,
       `  %v = load ptr, ptr %slot`,
       `  ${fulfill("%v")}`,
       `  ret void`,
@@ -14469,15 +14470,15 @@ class LlEmitter {
           this.declare(`declare double @scr_union_get_f64(ptr)`);
           this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
           d.push(
-            `  %x${i} = call double @scr_union_get_f64(ptr %u0)`,
-            `  %v${i} = call ptr @scr_union_new_f64(i32 ${innerTag}, double %x${i})`,
+            `  %x${i} = ${ul.call(ANY, `double`, `get_f64`, `ptr %u0`)}`,
+            `  %v${i} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${innerTag}`, `double %x${i}`)}`,
           );
         } else if (arm.kind === "bool") {
           this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
           this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
           d.push(
-            `  %x${i} = call zeroext i1 @scr_union_get_bool(ptr %u0)`,
-            `  %v${i} = call ptr @scr_union_new_bool(i32 ${innerTag}, i1 %x${i})`,
+            `  %x${i} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
+            `  %v${i} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${innerTag}`, `i1 %x${i}`)}`,
           );
         } else {
           const av = vAdapters(this, arm);
@@ -14485,7 +14486,7 @@ class LlEmitter {
           d.push(
             ...peek(i),
             `  %r${i} = call ptr ${av.retain}(ptr %p${i})`,
-            `  %v${i} = call ptr @scr_union_new_ref(i32 ${innerTag}, ptr %r${i}, ptr ${av.retain}, ptr ${av.release}, ptr ${traceArg(this, arm)})`,
+            `  %v${i} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${innerTag}`, `ptr %r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
           );
         }
         d.push(
@@ -14498,14 +14499,14 @@ class LlEmitter {
         this.declare(`declare double @scr_union_get_f64(ptr)`);
         this.declare(`declare void @scr_promise_fulfill_f64(ptr, double)`);
         d.push(
-          `  %x${i} = call double @scr_union_get_f64(ptr %u0)`,
+          `  %x${i} = ${ul.call(ANY, `double`, `get_f64`, `ptr %u0`)}`,
           `  call void @scr_promise_fulfill_f64(ptr %dst, double %x${i})`,
         );
       } else if (arm.kind === "bool") {
         this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
         this.declare(`declare void @scr_promise_fulfill_bool(ptr, i1 zeroext)`);
         d.push(
-          `  %x${i} = call zeroext i1 @scr_union_get_bool(ptr %u0)`,
+          `  %x${i} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %u0`)}`,
           `  call void @scr_promise_fulfill_bool(ptr %dst, i1 %x${i})`,
         );
       } else if (arm.kind === "string") {
@@ -14529,7 +14530,7 @@ class LlEmitter {
     });
     d.push(
       `done:`,
-      `  call void @scr_union_release(ptr %u0)`,
+      `  ${ul.call(ANY, `void`, `release`, `ptr %u0`)}`,
       `  ret void`,
       `}`,
       ``,
@@ -14679,7 +14680,7 @@ class LlEmitter {
         this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
         return [
           `  %${px}x = call double @scr_gen_take_out_f64(ptr %g)`,
-          `  %${px}u = call ptr @scr_union_new_f64(i32 ${tagOf(srcT)}, double %${px}x)`,
+          `  %${px}u = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tagOf(srcT)}`, `double %${px}x`)}`,
           `  store ptr %${px}u, ptr %vslot`,
           `  br label %join`,
         ];
@@ -14689,7 +14690,7 @@ class LlEmitter {
         this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
         return [
           `  %${px}x = call zeroext i1 @scr_gen_take_out_bool(ptr %g)`,
-          `  %${px}u = call ptr @scr_union_new_bool(i32 ${tagOf(srcT)}, i1 %${px}x)`,
+          `  %${px}u = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tagOf(srcT)}`, `i1 %${px}x`)}`,
           `  store ptr %${px}u, ptr %vslot`,
           `  br label %join`,
         ];
@@ -14700,7 +14701,7 @@ class LlEmitter {
         this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
         return [
           `  %${px}x = call ptr @scr_gen_take_out_ref(ptr %g)`,
-          `  %${px}u = call ptr @scr_union_new_ref(i32 ${tagOf(srcT)}, ptr %${px}x, ptr ${v.retain}, ptr ${v.release}, ptr ${traceArg(this, srcT)})`,
+          `  %${px}u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tagOf(srcT)}`, `ptr %${px}x`, `ptr ${v.retain}`, `ptr ${v.release}`, `ptr ${traceArg(this, srcT)}`)}`,
           `  store ptr %${px}u, ptr %vslot`,
           `  br label %join`,
         ];
@@ -14732,16 +14733,16 @@ class LlEmitter {
           this.declare(`declare double @scr_union_get_f64(ptr)`);
           this.declare(`declare ptr @scr_union_new_f64(i32, double)`);
           lines.push(
-            `  %${px}x${i} = call double @scr_union_get_f64(ptr %${px}u0)`,
-            `  %${px}v${i} = call ptr @scr_union_new_f64(i32 ${tag}, double %${px}x${i})`,
+            `  %${px}x${i} = ${ul.call(ANY, `double`, `get_f64`, `ptr %${px}u0`)}`,
+            `  %${px}v${i} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double %${px}x${i}`)}`,
             `  store ptr %${px}v${i}, ptr %vslot`,
           );
         } else if (arm.kind === "bool") {
           this.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
           this.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
           lines.push(
-            `  %${px}x${i} = call zeroext i1 @scr_union_get_bool(ptr %${px}u0)`,
-            `  %${px}v${i} = call ptr @scr_union_new_bool(i32 ${tag}, i1 %${px}x${i})`,
+            `  %${px}x${i} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %${px}u0`)}`,
+            `  %${px}v${i} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 %${px}x${i}`)}`,
             `  store ptr %${px}v${i}, ptr %vslot`,
           );
         } else {
@@ -14751,7 +14752,7 @@ class LlEmitter {
             `  %${px}pp${i} = getelementptr inbounds %ScrUnion, ptr %${px}u0, i64 0, i32 3`,
             `  %${px}p${i} = load ptr, ptr %${px}pp${i}`,
             `  %${px}r${i} = call ptr ${av.retain}(ptr %${px}p${i})`,
-            `  %${px}v${i} = call ptr @scr_union_new_ref(i32 ${tag}, ptr %${px}r${i}, ptr ${av.retain}, ptr ${av.release}, ptr ${traceArg(this, arm)})`,
+            `  %${px}v${i} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr %${px}r${i}`, `ptr ${av.retain}`, `ptr ${av.release}`, `ptr ${traceArg(this, arm)}`)}`,
             `  store ptr %${px}v${i}, ptr %vslot`,
           );
         }
@@ -14762,7 +14763,7 @@ class LlEmitter {
         `  store ptr ${undefRef}, ptr %vslot`,
         `  br label %${px}rel`,
         `${px}rel:`,
-        `  call void @scr_union_release(ptr %${px}u0)`,
+        `  ${ul.call(ANY, `void`, `release`, `ptr %${px}u0`)}`,
         `  br label %join`,
       );
       return lines;
@@ -14815,7 +14816,7 @@ class LlEmitter {
       `  %slot = alloca ptr`,
       `  br i1 %has, label %num, label %none`,
       `num:`,
-      `  %u1 = call ptr @scr_union_new_f64(i32 ${f64Tag}, double %code)`,
+      `  %u1 = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double %code`)}`,
       `  store ptr %u1, ptr %slot`,
       `  br label %go`,
       `none:`,
@@ -14868,7 +14869,7 @@ class LlEmitter {
       `  %sslot = alloca ptr`,
       `  br i1 %has, label %num, label %nonum`,
       `num:`,
-      `  %u1 = call ptr @scr_union_new_f64(i32 ${f64Tag}, double %code)`,
+      `  %u1 = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double %code`)}`,
       `  store ptr %u1, ptr %uslot`,
       `  br label %sigq`,
       `nonum:`,
@@ -14880,7 +14881,7 @@ class LlEmitter {
       `sigs:`,
       `  %len = call i64 @strlen(ptr %sig)`,
       `  %ss = call ptr @scr_str_new(ptr %sig, i64 %len)`,
-      `  %su = call ptr @scr_union_new_ref(i32 ${strTag}, ptr %ss, ptr @scr_str_retain_v, ptr @scr_str_release_v, ptr null)`,
+      `  %su = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${strTag}`, `ptr %ss`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
       `  store ptr %su, ptr %sslot`,
       `  br label %go`,
       `signull:`,
@@ -14919,7 +14920,7 @@ class LlEmitter {
       `define internal void @${sym}(ptr %cb, ptr %chunk) ${FN_ATTRS} { ; child 'data' → ${param.unionId}`,
       `entry:`,
       `  %r = call ptr @scr_bytes_retain_v(ptr %chunk)`,
-      `  %u = call ptr @scr_union_new_ref(i32 ${bytesTag}, ptr %r, ptr @scr_bytes_retain_v, ptr @scr_bytes_release_v, ptr null)`,
+      `  %u = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${bytesTag}`, `ptr %r`, `ptr @scr_bytes_retain_v`, `ptr @scr_bytes_release_v`, `ptr null`)}`,
       `  %fnp = getelementptr inbounds %ScrClosure, ptr %cb, i64 0, i32 6`,
       `  %fn = load ptr, ptr %fnp`,
       `  call void %fn(ptr %cb, ptr %u)`,
@@ -15142,7 +15143,7 @@ class LlEmitter {
       `  br label %go`,
       `go:`,
       `  %regv = load ptr, ptr %regslot`,
-      `  call void @scr_union_release(ptr %cbu) ; the callee owns its +1 param`,
+      `  ${ul.call(ANY, `void`, `release`, `ptr %cbu`)} ; the callee owns its +1 param`,
       `  call void @scr_net_server_close_direct(ptr %srv, ptr %regv) ; reg moves`,
     );
     if (retServer) {
@@ -15342,7 +15343,7 @@ class LlEmitter {
       `  br i1 %hasErr, label %mkerr, label %nullarm`,
       `mkerr:`,
       `  %er = call ptr @scr_error_retain_v(ptr %err)`,
-      `  %uerr = call ptr @scr_union_new_ref(i32 ${errTag}, ptr %er, ptr @scr_error_retain_v, ptr @scr_error_release_v, ptr null)`,
+      `  %uerr = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %er`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr null`)}`,
       `  br label %haveu`,
       `nullarm:`,
       `  br label %haveu`,
@@ -15369,7 +15370,7 @@ class LlEmitter {
       `  br i1 %hasSt, label %mkst, label %nostat`,
       `mkst:`,
       `  %sr = call ptr @scr_stats_retain(ptr %st)`,
-      `  %us = call ptr @scr_union_new_ref(i32 ${statsTag}, ptr %sr, ptr @scr_stats_retain_v, ptr @scr_stats_release_v, ptr null)`,
+      `  %us = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${statsTag}`, `ptr %sr`, `ptr @scr_stats_retain_v`, `ptr @scr_stats_release_v`, `ptr null`)}`,
       `  br label %havest`,
       `nostat:`,
       `  br label %havest`,
@@ -15481,8 +15482,8 @@ class LlEmitter {
       d.push(`  call void @${entry}(ptr %s, ptr %ev) ; moves err; borrows s`);
     }
     d.push(`  call void @scr_stream_release_v(ptr %s)`);
-    if (errT !== undefined) d.push(`  call void @scr_union_release(ptr %e)`);
-    if (dataT !== undefined) d.push(`  call void @scr_union_release(ptr %d)`);
+    if (errT !== undefined) d.push(`  ${ul.call(ANY, `void`, `release`, `ptr %e`)}`);
+    if (dataT !== undefined) d.push(`  ${ul.call(ANY, `void`, `release`, `ptr %d`)}`);
     d.push(`  ret void`, `}`, ``);
     this.resolveThunkDefs.push(...d);
     return sym;
@@ -15662,7 +15663,7 @@ class LlEmitter {
           `  br i1 %euh${i}, label %euy${i}, label %eun${i}`,
           `euy${i}:`,
           `  %eur${i} = call ptr @scr_error_retain_v(ptr %err)`,
-          `  %euu${i} = call ptr @scr_union_new_ref(i32 ${errTag}, ptr %eur${i}, ptr @scr_error_retain_v, ptr @scr_error_release_v, ptr ${traceArg(this, def!.arms[errTag]!)})`,
+          `  %euu${i} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${errTag}`, `ptr %eur${i}`, `ptr @scr_error_retain_v`, `ptr @scr_error_release_v`, `ptr ${traceArg(this, def!.arms[errTag]!)}`)}`,
           `  store ptr %euu${i}, ptr %euslot${i}`,
           `  br label %eug${i}`,
           `eun${i}:`,
@@ -18899,7 +18900,7 @@ class LlEmitter {
         B.condBr(hasCidr, lcs, lcn);
         B.startBlock(lcs);
         const cu = B.tmp();
-        B.line(`${cu} = call ptr @scr_union_new_ref(i32 ${cidrStrTag}, ptr ${cs}, ptr @scr_str_retain_v, ptr @scr_str_release_v, ptr null)`);
+        B.line(`${cu} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${cidrStrTag}`, `ptr ${cs}`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`);
         B.line(`store ptr ${cu}, ptr ${cidrSlot}`);
         B.br(lcj);
         B.startBlock(lcn);
@@ -18925,7 +18926,7 @@ class LlEmitter {
         }
         const rc = vAdapters(this, t);
         const rowU = B.tmp();
-        B.line(`${rowU} = call ptr @scr_union_new_ref(i32 ${tag}, ptr ${r}, ptr ${rc.retain}, ptr ${rc.release}, ptr ${traceArg(this, t)})`);
+        B.line(`${rowU} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${r}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(this, t)}`)}`);
         B.line(`store ptr ${rowU}, ptr ${rowSlot}`);
         B.br(lRow);
       };
@@ -18953,7 +18954,7 @@ class LlEmitter {
       const retained = B.tmp();
       B.line(`${retained} = call ptr @scr_arr_retain_v(ptr ${peeked})`);
       B.line(`store ptr ${retained}, ptr ${rowsSlot}`);
-      B.line(`call void @scr_union_release(ptr ${cell})`);
+      B.line(`${ul.call(ANY, `void`, `release`, `ptr ${cell}`)}`);
       B.br(lj);
       B.startBlock(lm);
       const fresh = B.tmp();
@@ -18962,7 +18963,7 @@ class LlEmitter {
       const freshRet = B.tmp();
       B.line(`${freshRet} = call ptr @scr_arr_retain_v(ptr ${fresh})`);
       const bucketU = B.tmp();
-      B.line(`${bucketU} = call ptr @scr_union_new_ref(i32 ${arrTag}, ptr ${freshRet}, ptr ${arrRc.retain}, ptr ${arrRc.release}, ptr ${traceArg(this, arrT)})`);
+      B.line(`${bucketU} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${arrTag}`, `ptr ${freshRet}`, `ptr ${arrRc.retain}`, `ptr ${arrRc.release}`, `ptr ${traceArg(this, arrT)}`)}`);
       B.line(`call void @scr_map_set_str_ref(ptr ${ovf}, ptr ${nm}, ptr ${bucketU})`);
       B.line(`store ptr ${fresh}, ptr ${rowsSlot}`);
       B.br(lj);
@@ -19480,7 +19481,7 @@ class LlEmitter {
       const isOn = B.tmp();
       B.line(`${isOn} = fcmp ogt double ${f}, ${f64Lit(0)}`);
       const u = B.tmp();
-      B.line(`${u} = call ptr @scr_union_new_bool(i32 ${boolTag}, i1 ${isOn})`);
+      B.line(`${u} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${boolTag}`, `i1 ${isOn}`)}`);
       B.line(`store ptr ${u}, ptr ${slot}`);
       B.br(lj);
       B.startBlock(lj);
@@ -20133,7 +20134,7 @@ class LlEmitter {
       B.condBr(w, lp, la);
       B.startBlock(lp);
       const u = B.tmp();
-      B.line(`${u} = call ptr @scr_union_new_bool(i32 ${boolTag}, i1 true)`);
+      B.line(`${u} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${boolTag}`, `i1 true`)}`);
       B.line(`store ptr ${u}, ptr ${slot}`);
       B.br(lj);
       B.startBlock(la);
@@ -20167,7 +20168,7 @@ class LlEmitter {
       B.condBr(has, lp, la);
       B.startBlock(lp);
       const u = B.tmp();
-      B.line(`${u} = call ptr @scr_union_new_f64(i32 ${f64Tag}, double ${w})`);
+      B.line(`${u} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${f64Tag}`, `double ${w}`)}`);
       B.line(`store ptr ${u}, ptr ${slot}`);
       B.br(lj);
       B.startBlock(la);
