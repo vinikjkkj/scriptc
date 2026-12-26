@@ -5313,6 +5313,7 @@ export type IrLibFn =
   | "http.clientDestroyDyn"
   | "http.clientPipeFrom"
   | "http.clientDestroyed"
+  | "http.clientReusedSocket"
   | "http.clientOnResponse"
   | "http.clientOnError"
   | "http.clientOnTimeout"
