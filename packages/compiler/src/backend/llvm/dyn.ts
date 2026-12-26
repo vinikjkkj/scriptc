@@ -392,6 +392,15 @@ export class LlDyn {
   }
 
   /** `call ptr @scr_dyn_retain_v(x)` (+1; immortals skip). */
+  /** Whether the record builder is reading a projection (`sc_proj != NULL`) and not the plain object itself. */
+  private isProjected(B: BlockBuilder, projSlot: string): string {
+    const p = B.tmp();
+    B.line(`${p} = load ptr, ptr ${projSlot}`);
+    const c = B.tmp();
+    B.line(`${c} = icmp ne ptr ${p}, null`);
+    return c;
+  }
+
   private retainDyn(B: BlockBuilder, x: string): string {
     this.host.declare(`declare ptr @scr_dyn_retain_v(ptr)`);
     const t = B.tmp();
@@ -2078,7 +2087,7 @@ export class LlDyn {
           B.line(`store ptr ${ts}, ptr ${tsp}`);
         }
         const buildInternal = new Set(internalSlotFields(shape));
-        const lazyMember = (f: { name: string; type: IrType }): boolean => !soft && !dial && !inst && !jsv && shape.lazyFn === true && f.type.kind === "func";
+        const lazyMember = (f: { name: string; type: IrType }): boolean => !soft && shape.lazyFn === true && f.type.kind === "func";
         const emitDcMember = (f: { name: string; type: IrType }, mem: LlDcAcc): void => {
           const fieldWant = host.cstr(this.dynDesc(f.type));
           const utag = f.type.kind === "union" ? host.undefinedArmTag(f.type) : -1;
@@ -2345,6 +2354,12 @@ export class LlDyn {
               B.line(`${none} = icmp eq ptr ${lz}, null`);
               const lCast = B.newLabel("dcr.lc");
               const lDone = B.newLabel("dcr.ld");
+              // A projected source takes the cast here (emit-walkers.ts's row); only a plain object keeps the function.
+              if (projSlot !== null) {
+                const lPlain = B.newLabel("dcr.lp");
+                B.condBr(this.isProjected(B, projSlot), lCast, lPlain);
+                B.startBlock(lPlain);
+              }
               B.condBr(none, lCast, lDone);
               B.startBlock(lCast);
               const v = B.tmp();
