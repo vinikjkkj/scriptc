@@ -673,6 +673,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "net.listen": { argTypes: [NETSERVER_T, F64], result: VOID },
   "net.listenCb": { argTypes: [NETSERVER_T, F64, { kind: "func", params: [], ret: VOID }], result: VOID },
   "net.listenOpts": { argTypes: [NETSERVER_T, F64, STRING, BOOL], result: VOID },
+  "net.listenNode": { argTypes: [NETSERVER_T, DYN, DYN, DYN, DYN], result: VOID },
   // The callback slot is a zero-param void closure OR its
   // `(() => void) | undefined` optional-binding union (checked specially).
   "net.listenOptsCb": { argTypes: [NETSERVER_T, F64, STRING, BOOL, null], result: VOID },
