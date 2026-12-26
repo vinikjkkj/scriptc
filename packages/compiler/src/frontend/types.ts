@@ -2416,7 +2416,7 @@ function elemViaTypeParamAny(t: ts.Type, ctx: TypeMapperCtx): boolean {
  * leave one absent, set it to undefined, delete it or add its own, and a fixed shape keeps none of that (and its
  * entry from a run-time object threw on values Node accepts). http / https RequestOptions and AgentOptions are
  * NOT in the set, although @types/node builds some of them from these. */
-const NODE_CONNECT_OPTION_INTERFACES: ReadonlyMap<string, "net" | "tls"> = new Map([
+export const NODE_CONNECT_OPTION_INTERFACES: ReadonlyMap<string, "net" | "tls"> = new Map([
   ["SocketConstructorOpts", "net"],
   ["TcpSocketConnectOpts", "net"],
   ["IpcSocketConnectOpts", "net"],
