@@ -161,7 +161,7 @@ import { EVAL_ENV_SYM, evalClassNodeHook } from "./lower-evalclass.js";
 import { lowerTimersSchedulerCall } from "./lower-builtins.js";
 import { ZLIB_MODULE_CONSTANTS } from "./zlib-constants.js";
 import { ParamShape, FnSig, GenericFnInfo, GenericInstance, bindingNeverReassigned, bodyReadsArguments, isThisParameter, paramShape, paramShapes, checkDefaultParamBodyType, completeArgs, wrappedUndefined, undefinedArgFor, requireExactArityValue, bodyReturnType, declaredReturnType, collectSignature, collectSignatureInner, collectGenericSignature, genericFnOf, lowerGenericCall, lowerGenericFnValue, inferTypeParamBindings, lowerGenericInstance, lowerCall, reconcileOverloadMemberDyn, lowerFfiCall, lowerTimersMemberCall, lowerPromiseMethodCall, lowerFilterNarrowCall, isTopLevelFnSymbol, lowerNestedFunctionDecl, lambdaSignature, lowerLambda, lowerFunction, validateFfiImports, implicitDefaultInstance } from "./lower-calls.js";
-import { computeJsDocParamPlans } from "../jsdoc-param-plan.js";
+import { computeJsDocParamPlans, JSDOC_UNTYPED_EMITTERS, JSDOC_UNTYPED_NAMES } from "../jsdoc-param-plan.js";
 import { lowerArrayMethodCall, lowerBufferStaticCall, lowerBytesMethodCall, lowerBytesNew, lowerMapMethodCall, lowerMapForEachCall, buildMapForEachFn, lowerRecordOvfCaptureHelper, ovfCapturePlannable, dynSlotCheckOk, lowerEnvToPairsHelper, lowerSetMethodCall, lowerSetForEachCall, buildSetForEachFn, lowerRegexMethodCall, lowerStringMethodCall } from "./lower-containers.js";
 import { lowerStreamModuleCall, streamInstanceOfExpr } from "./lower-stream.js";
 import { unifyWidthShapes, type UnifyOutcome } from "./shape-unify.js";
@@ -8115,6 +8115,12 @@ export class Lowerer {
     // receiver-kind check downstream sees the narrowed arm.
     const narrowed = this.chainNarrowedType.get(node);
     if (narrowed) return narrowed;
+    // A parameter whose `{Duplex}` / `{EventEmitter}` claim some call does not meet (jsdoc-param-plan.ts) is an untyped value at every read.
+    if (ts.isIdentifier(node) && JSDOC_UNTYPED_NAMES.get(this.program)?.has(node.text) === true) {
+      const sym = this.resolveValueSymbol(node);
+      const d = sym ? this.checker.valueDeclarationOf(sym) : undefined;
+      if (d !== undefined && JSDOC_UNTYPED_EMITTERS.has(d)) return this.checker.getAnyType();
+    }
     // `Error.prototype` is the ONE standard-library prototype object this
     // compiler holds as a value (lowerErrorPrototypeProperty), and it is a
     // CHECKED-DYNAMIC one. tsc types the expression `Error` — that is how
