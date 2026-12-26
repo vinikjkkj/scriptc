@@ -5400,10 +5400,17 @@ static size_t scr_net_why(char *buf, size_t cap) {
 }
 #endif
 
+/* A finalizer of one collection may drop the last outside hold on another cycle (a collected socket's transport releasing
+ * what a listener held): pass until no candidate is left. Here so programs without sockets carry none of it. */
+static void scr_net_collect_at_exit(void) {
+  for (int i = 0; i < 8; i++) scr_collect_cycles();
+}
+
 void scr_net_install(void) {
   static bool installed = false;
   if (installed) return;
   installed = true;
+  atexit(scr_net_collect_at_exit); /* registered first, so it runs after the cleanup */
   atexit(scr_net_cleanup_atexit);
   scr_loop_set_net(&scr_net_pending, &scr_net_dispatch, &scr_net_pollfd);
 #ifdef SCR_LOOP_WHY
