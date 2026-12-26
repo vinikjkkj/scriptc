@@ -21446,6 +21446,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27584-records-lifted-out-of-an-array-keep-their-members.ts": {
+   "order": [
+    "<repo>/tests/corpus/27584-records-lifted-out-of-an-array-keep-their-members.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27590-connect-every-address-refused-is-an-aggregate-error.ts": {
    "order": [
     "<repo>/tests/corpus/27590-connect-every-address-refused-is-an-aggregate-error.ts"
