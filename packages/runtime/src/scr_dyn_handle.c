@@ -101,13 +101,21 @@ void scr_dyn_listener_fire_err(ScrClosure *cb, ScrStr *msg) {
   scr_dyn_release(fn);
 }
 
+/* The fire adapters the handle units brought (scr_dyn_listener_closure_fn): one per unit and event shape. */
+static void *scr_dyn_listener_fires[16];
+static size_t scr_dyn_listener_nfires;
+
 /* Is `cb` one of the runtime-built dyn listener closures (the thunks below)? Then its box holds the dyn FUNCTION the program
  * registered, and removeListener can compare it by identity; a compiled (static) listener is never one. */
 bool scr_dyn_listener_is(const ScrClosure *cb) {
   void *f = cb->fn;
-  return f == (void *)&scr_dyn_listener_fire0 || f == (void *)&scr_dyn_listener_fire_close ||
+  if (f == (void *)&scr_dyn_listener_fire0 || f == (void *)&scr_dyn_listener_fire_close ||
          f == (void *)&scr_dyn_listener_fire_data || f == (void *)&scr_dyn_listener_fire_err ||
-         f == (void *)&scr_dyn_listener_fire_err_obj;
+         f == (void *)&scr_dyn_listener_fire_err_obj) return true;
+  for (size_t i = 0; i < scr_dyn_listener_nfires; i++) {
+    if (scr_dyn_listener_fires[i] == f) return true;
+  }
+  return false;
 }
 
 static ScrClosure *scr_dyn_listener_closure(const ScrDyn *cb, void *fire) {
@@ -119,6 +127,11 @@ static ScrClosure *scr_dyn_listener_closure(const ScrDyn *cb, void *fire) {
 }
 
 ScrClosure *scr_dyn_listener_closure_fn(const ScrDyn *cb, void *fire) {
+  size_t i = 0;
+  while (i < scr_dyn_listener_nfires && scr_dyn_listener_fires[i] != fire) i++;
+  if (i == scr_dyn_listener_nfires && i < sizeof scr_dyn_listener_fires / sizeof *scr_dyn_listener_fires) {
+    scr_dyn_listener_fires[scr_dyn_listener_nfires++] = fire;
+  }
   return scr_dyn_listener_closure(cb, fire);
 }
 ScrClosure *scr_dyn_listener_closure0(const ScrDyn *cb) {

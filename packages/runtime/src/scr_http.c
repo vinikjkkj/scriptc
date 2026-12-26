@@ -4902,14 +4902,44 @@ static void scr_http_dynh_fire_reqres(ScrClosure *cb, ScrHttpReq *req /* +1 */,
   scr_http_res_release(res);
 }
 
+/* (req, socket, head) for a DYN 'upgrade' / 'connect' listener: the three arrive +1 and the adapter owns them. */
+static void scr_http_dynh_fire_upgrade(ScrClosure *cb, ScrHttpReq *req, ScrNetSocket *sock, ScrBytes *head) {
+  ScrDyn *fn = scr_dyn_listener_fn(cb);
+  ScrDyn *args[3] = { scr_dyn_new_handle(req, SCR_DYNH_HTTP_REQ), scr_dyn_new_handle(sock, SCR_DYNH_NET_SOCKET),
+                      scr_dyn_new_bytes_ref(head) };
+  ScrDyn *r = scr_dyn_call(fn, args, 3, "listener");
+  scr_dyn_release(r);
+  for (int i = 0; i < 3; i++) scr_dyn_release(args[i]);
+  scr_dyn_release(fn);
+  scr_bytes_release(head);
+  scr_net_sock_release(sock);
+  scr_http_req_release(req);
+}
+
+/* The listener list an HTTP server keeps for `event`, or NULL (removal and count on an untyped Server). */
+static ScrNetLs *scr_http_dynh_server_ls(ScrNetServer *s, const char *event) {
+  ScrHttpSrvCtx *ctx = (ScrHttpSrvCtx *)scr_net_server_get_http_ctx(s);
+  if (ctx == NULL || ctx->proto != SCR_NET_PROTO_HTTP1) return NULL;
+  if (strcmp(event, "request") == 0) return &ctx->request_ls;
+  if (strcmp(event, "upgrade") == 0) return &ctx->upgrade_ls;
+  if (strcmp(event, "connect") == 0) return &ctx->connect_ls;
+  return NULL;
+}
+
 /* The netServer dyn dispatch's http-event hook (scr_net_set_dynh_http_on):
- * 'request' registers; anything else answers false and the net side
- * fences loudly. */
+ * 'request', 'upgrade' and 'connect' register; anything else answers false
+ * and the net side fences loudly. */
 static bool scr_http_dynh_server_on(ScrNetServer *s, const char *event, const ScrDyn *cb,
                                     bool once) {
   if (strcmp(event, "request") == 0) {
     scr_http_server_on_request(s, scr_dyn_listener_closure_fn(cb, (void *)&scr_http_dynh_fire_reqres),
                                (ScrHttpReqFn)&scr_http_dynh_fire_reqres, once);
+    return true;
+  }
+  if (scr_http_dynh_server_ls(s, "upgrade") != NULL && (strcmp(event, "upgrade") == 0 || strcmp(event, "connect") == 0)) {
+    ScrClosure *clo = scr_dyn_listener_closure_fn(cb, (void *)&scr_http_dynh_fire_upgrade);
+    if (event[0] == 'u') scr_http_server_on_upgrade(s, clo, &scr_http_dynh_fire_upgrade, once);
+    else scr_http_server_on_connect(s, clo, &scr_http_dynh_fire_upgrade, once);
     return true;
   }
   return false;
@@ -5220,6 +5250,7 @@ void scr_http_dyn_install(void) {
   scr_dyn_handle_install(SCR_DYNH_HTTP_CLIENT, &scr_http_dynh_client_ops);
   scr_dyn_handle_install(SCR_DYNH_HTTP_AGENT, &scr_http_dynh_agent_ops);
   scr_net_set_dynh_http_on(&scr_http_dynh_server_on);
+  scr_net_set_dynh_http_ls(&scr_http_dynh_server_ls);
 }
 
 /* Checked-dynamic chunks into TYPED res/client handles — the
