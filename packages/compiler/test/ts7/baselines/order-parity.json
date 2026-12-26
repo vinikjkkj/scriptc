@@ -19601,6 +19601,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26910-socket-close-releases-a-symbol-held-self-reference.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26910-socket-close-releases-a-symbol-held-self-reference.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26911-upgraded-socket-close-releases-a-symbol-held-self-reference.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26911-upgraded-socket-close-releases-a-symbol-held-self-reference.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2692-type-only-super-override.ts": {
    "order": [
     "<repo>/tests/corpus/2692-type-only-super-override.ts"
