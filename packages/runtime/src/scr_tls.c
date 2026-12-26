@@ -742,6 +742,44 @@ static ScrBytes *scr_tls_session_bytes_fresh(ScrTlsSock *t);
 
 static void scr_tls_fire_session_bytes(ScrTlsSock *t, ScrBytes *buf);
 
+/* The Error a fatal alert from the peer is in Node: OpenSSL's reason name is the code, and retry logic reads it (an
+ * ECONNRESET here would be retried for ever). NULL for an alert OpenSSL has no name for. */
+static ScrError *scr_tls_alert_error(const ScrTlsSock *t) {
+  static const struct { unsigned char id; const char *prefix, *name; } ALERTS[] = {
+    {10, "SSLV3", "unexpected message"}, {20, "SSLV3", "bad record mac"}, {21, "TLSV1", "decryption failed"},
+    {22, "TLSV1", "record overflow"}, {30, "SSLV3", "decompression failure"}, {40, "SSLV3", "handshake failure"},
+    {41, "SSLV3", "no certificate"}, {42, "SSLV3", "bad certificate"}, {43, "SSLV3", "unsupported certificate"},
+    {44, "SSLV3", "certificate revoked"}, {45, "SSLV3", "certificate expired"}, {46, "SSLV3", "certificate unknown"},
+    {47, "SSLV3", "illegal parameter"}, {48, "TLSV1", "unknown ca"}, {49, "TLSV1", "access denied"},
+    {50, "TLSV1", "decode error"}, {51, "TLSV1", "decrypt error"}, {60, "TLSV1", "export restriction"},
+    {70, "TLSV1", "protocol version"}, {71, "TLSV1", "insufficient security"}, {80, "TLSV1", "internal error"},
+    {86, "TLSV1", "inappropriate fallback"}, {90, "TLSV1", "user cancelled"}, {100, "TLSV1", "no renegotiation"},
+    {109, "TLSV13", "missing extension"}, {110, "TLSV1", "unsupported extension"},
+    {111, "TLSV1", "certificate unobtainable"}, {112, "TLSV1", "unrecognized name"},
+    {113, "TLSV1", "bad certificate status response"}, {114, "TLSV1", "bad certificate hash value"},
+    {115, "TLSV1", "unknown psk identity"}, {116, "TLSV13", "certificate required"},
+    {120, "TLSV1", "no application protocol"},
+  };
+  if (t->ssl.MBEDTLS_PRIVATE(in_msg) == NULL) return NULL;
+  const unsigned char id = t->ssl.MBEDTLS_PRIVATE(in_msg)[1];
+  for (size_t k = 0; k < sizeof ALERTS / sizeof ALERTS[0]; k++) {
+    if (ALERTS[k].id != id) continue;
+    char code[80], msg[200];
+    int c = snprintf(code, sizeof code, "ERR_SSL_%s_ALERT_%s", ALERTS[k].prefix, ALERTS[k].name);
+    for (int i = 0; i < c; i++) code[i] = code[i] == ' ' ? '_' : (char)toupper((unsigned char)code[i]);
+    char low[8];
+    snprintf(low, sizeof low, "%s", ALERTS[k].prefix);
+    for (char *p = low; *p; p++) *p = (char)tolower((unsigned char)*p);
+    snprintf(msg, sizeof msg, "SSL routines::%s alert %s:SSL alert number %u", low, ALERTS[k].name, (unsigned)id);
+    ScrStr *text = scr_str_new(msg, strlen(msg));
+    ScrError *e = scr_error_new(SCR_ERR_ERROR, text);
+    scr_str_release(text);
+    scr_error_set_code(e, code);
+    return e;
+  }
+  return NULL;
+}
+
 static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
   if (t->pending_session != NULL && t->established) {
@@ -765,6 +803,10 @@ static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
     if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
       errno = EAGAIN;
       return -1;
+    }
+    if (r == MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE && t->cli != NULL) {
+      ScrError *e = scr_tls_alert_error(t);
+      if (e != NULL) scr_net_sock_transport_error_obj(t->sock, e);
     }
     errno = ECONNRESET; /* protocol-level death reads as a reset */
     return -1;
@@ -2099,6 +2141,12 @@ static bool scr_tls_ident_run(ScrTlsSock *t) {
 
 static const char *scr_tls_auth_code(ScrTlsSock *t);
 
+static bool scr_tls_alert_error_into(ScrTlsSock *t) {
+  ScrError *e = scr_tls_alert_error(t);
+  if (e != NULL) scr_net_sock_transport_error_obj(t->sock, e);
+  return e != NULL;
+}
+
 static int scr_tls_handshake(void *tctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
   if (t->sni_state == SCR_SNI_COLLECT) {
@@ -2157,6 +2205,8 @@ static int scr_tls_handshake(void *tctx) {
      * shape ('socket hang up') is Node's message — teardown silently at
      * this level and let the closed hook classify it */
     scr_net_sock_transport_error(t->sock, NULL);
+    return -1;
+  } else if (r == MBEDTLS_ERR_SSL_FATAL_ALERT_MESSAGE && scr_tls_alert_error_into(t)) {
     return -1;
   } else {
     /* non-verify handshake failures: honest but not Node's exact openssl
