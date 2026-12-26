@@ -21540,6 +21540,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27727-a-request-named-by-its-sockets-listener-is-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/27727-a-request-named-by-its-sockets-listener-is-collected.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
