@@ -1,0 +1,7 @@
+{
+  "name": "fieldsdefine",
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "build": "tsc" },
+  "exports": { "types": "./index.d.ts", "default": "./index.js" }
+}
