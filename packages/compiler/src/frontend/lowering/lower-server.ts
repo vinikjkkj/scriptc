@@ -10,7 +10,7 @@
  * rejection, never silence. */
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
-import { nodeThrowExpr } from "./lowerer.js";
+import { dynUndefinedExpr, nodeThrowExpr } from "./lowerer.js";
 import { isJsSourceFile, locOf } from "../program.js";
 import { ABORTSIGNAL_T, arrayOf, BOOL, BYTES_U8, canBoxFuncIntoDyn, canConvertToDyn, DYN, DYN_HANDLE_KINDS, F64, funcOf, HTTP2SESSION_T, HTTP2STREAM_T, HTTPCLIENTREQ_T, HTTPREQ_T, HTTPRES_T, IrExpr, IrLibFn, IrParam, IrStmt, IrType, NETSERVER_T, NETSOCKET_T, NULL_T, RUNTIME_STREAM_CLASSES, SECURECTX_T, STRING, UNDEFINED_T, SrcLoc, typeKey, VOID } from "../../ir/nodes.js";
 import {
@@ -4347,7 +4347,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
   }
   /* Source order: the URL argument evaluates before the options record,
    * so it lowers before the option walk does. */
-  const urlExpr: IrExpr | null = urlNode === null
+  let urlExpr: IrExpr | null = urlNode === null
     ? null
     : urlKind === "url"
       ? { kind: "libCall", fn: "url.href", args: [L.lowerExpr(urlNode)], type: STRING, loc }
@@ -4416,6 +4416,18 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
   /** signal: <AbortSignal | undefined> — wired into the handle AFTER the
    * row builds it (http.clientSignal), which is where Node applies it too. */
   let signal: IrExpr | null = null;
+  /* With an Agent-like agent possible, the caller's object reaches
+   * addRequest: every member evaluates once, in source order, into a local
+   * that both the request row and that object read. */
+  const kept = keptOptions(L, optsNode, member);
+  if (kept !== null && urlExpr !== null) {
+    const tmp = L.declareHiddenLocal("%reqUrl", STRING);
+    kept.stmts.unshift({ kind: "varDecl", localId: tmp.id, init: urlExpr, loc });
+    urlExpr = { kind: "varRef", localId: tmp.id, type: STRING, loc };
+  }
+  const value = (prop: ts.ObjectLiteralElementLike, initializer: ts.Expression | null): IrExpr =>
+    kept?.values.get(prop) ??
+    (initializer !== null ? L.lowerExpr(initializer) : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment));
   for (const prop of optsNode.properties) {
     // Shorthand entries ({ port } for { port: port }) are the natural
     // spelling at these call sites — the shorthand's VALUE lowering
@@ -4475,9 +4487,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
     }
     const key = (prop.name as ts.Identifier | ts.StringLiteral).text;
     const lowerVal = (want: "string" | "f64"): IrExpr => {
-      const v = initializer !== null
-        ? L.lowerExpr(initializer)
-        : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment);
+      const v = value(prop, initializer);
       // A checked-dynamic value (an untyped JS binding carrying the
       // port/path through a helper): dynCheck validates it into the
       // option's type — a mismatch is the catchable path-annotated
@@ -4525,12 +4535,16 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
         timeout = lowerVal("f64");
         break;
       case "headers":
+        // kept: the runtime turns the caller's own object into the head
+        if (kept !== null) break;
         if (initializer === null) {
           L.noLowering(`${member} with a shorthand headers option`, prop, "spell it out: headers: theHeaders");
         }
         headers = lowerClientHeadersOption(L, initializer);
         break;
       case "createConnection": {
+        // With the program's agent this is one more member for addRequest.
+        if (kept?.typed === true) break;
         // The caller's own dialer: a `() => net.Socket` closure the
         // runtime invokes once, synchronously (the proxy's loopback
         // dial). https keeps the fence — the TLS client owns its socket —
@@ -4558,6 +4572,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
       }
       case "rejectUnauthorized": {
         if (!secureish) {
+          if (kept?.typed === true) break;
           // The PLAIN arm of a namespace conditional: one options record
           // serves both modules, and Node's http.request ignores TLS
           // options rather than refusing them (the requestFn binding's
@@ -4574,9 +4589,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
             "rejectUnauthorized is an https.request option — the plain http client has no TLS layer",
           );
         }
-        const v = initializer !== null
-          ? L.lowerExpr(initializer)
-          : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment);
+        const v = value(prop, initializer);
         if (v.type.kind !== "bool") {
           L.noLowering(
             `a ${member} 'rejectUnauthorized' option of '${L.fmt(v.type)}' values`,
@@ -4589,6 +4602,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
       }
       case "ca": {
         if (!secureish) {
+          if (kept?.typed === true) break;
           // The plain arm of a namespace conditional — see
           // 'rejectUnauthorized' just above. A SHORTHAND entry is a bare
           // identifier read, which is side-effect-free by construction.
@@ -4602,9 +4616,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
             "ca is an https.request option — the plain http client has no TLS layer",
           );
         }
-        const v = initializer !== null
-          ? L.lowerExpr(initializer)
-          : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment);
+        const v = value(prop, initializer);
         if (v.type.kind !== "string" && !(v.type.kind === "bytes" && v.type.elem === "u8")) {
           L.noLowering(
             `a ${member} 'ca' option of '${L.fmt(v.type)}' values`,
@@ -4636,23 +4648,12 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
              (ts.isIdentifier(e) && e.text === "undefined"))) {
           break; // the default agent: what the agent-free call compiles
         }
-        const v = initializer !== null
-          ? L.lowerExpr(initializer)
-          : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment);
-        if (v.type.kind === "object" && !v.type.className.startsWith("%")) {
-          // The program's own agent (an instance of its class): it crosses
-          // by reference and the runtime calls its addRequest, Node's
-          // "Agent-like object".
-          const boxed: IrExpr = { kind: "dynFrom", value: v, type: DYN, loc: locOf(prop) };
-          agentVal = { kind: "libCall", fn: "http.agentLike", args: [boxed], type: DYN, loc: locOf(prop) };
-          ownAgent = true;
-          break;
-        }
-        if (v.type.kind === "dyn" && !declaredNativeAgent(L, initializer ?? (prop as ts.ShorthandPropertyAssignment).name as ts.Identifier)) {
-          // Untyped (JS, any, a structural type): the value may be an
-          // Agent-like object, so the dispatch must be there for it even
-          // when no typed one exists anywhere in the program.
-          agentVal = { kind: "libCall", fn: "http.agentLike", args: [v], type: DYN, loc: locOf(prop) };
+        const v = value(prop, initializer);
+        if (kept !== null) {
+          const agent: IrExpr = v.type.kind === "dyn" ? v : { kind: "dynFrom", value: v, type: DYN, loc: locOf(prop) };
+          const url: IrExpr = urlExpr ?? { kind: "strLit", value: "", type: STRING, loc };
+          const options: IrExpr = { kind: "dynObjLit", fields: kept.fields, type: DYN, loc };
+          agentVal = { kind: "libCall", fn: "http.agentLike", args: [agent, options, url], type: DYN, loc: locOf(prop) };
           ownAgent = true;
           break;
         }
@@ -4679,9 +4680,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
         //   AbortSignal | undefined (| null) an interned helper narrows it
         //   the undefined/null literal       no signal at all (Node ignores
         //                                    `signal: undefined`, measured)
-        const v = initializer !== null
-          ? L.lowerExpr(initializer)
-          : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment);
+        const v = value(prop, initializer);
         if (v.type.kind === "abortSignal") {
           signal = v;
           break;
@@ -4712,6 +4711,8 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
         );
       }
       default:
+        // the program's agent consumes its options itself
+        if (kept?.typed === true) break;
         fenceOrDropOptionKey(
           L, prop, key, member,
           secureish ? HTTPS_CLIENT_DOCUMENTED_OPTIONS : HTTP_CLIENT_DOCUMENTED_OPTIONS,
@@ -4794,6 +4795,12 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
    * helper, where the narrow is proven by the `if` the compiler itself
    * writes rather than by tsc having been right. */
   const withSignal = (req: IrExpr): IrExpr => {
+    const wired = wireSignal(req);
+    return kept === null || kept.stmts.length === 0
+      ? wired
+      : { kind: "seqExpr", stmts: kept.stmts, result: wired, type: HTTPCLIENTREQ_T, loc };
+  };
+  const wireSignal = (req: IrExpr): IrExpr => {
     if (signal === null) return req;
     if (signal.type.kind === "abortSignal") {
       return { kind: "libCall", fn: "http.clientSignal", args: [signal, req], type: HTTPCLIENTREQ_T, loc };
@@ -5028,6 +5035,82 @@ function optionalSignalHelper(L: Lowerer, unionId: string, tag: number, loc: Src
     loc,
   });
   return name;
+}
+
+/** The members of a request options literal, kept for an Agent-like agent's
+ * addRequest: null when the literal's agent can only be Node's own (or there
+ * is none), so nothing changes. `typed` says the agent is an instance of a
+ * class of the program, which consumes its options itself. */
+function keptOptions(
+  L: Lowerer,
+  literal: ts.ObjectLiteralExpression,
+  member: string,
+): {
+  typed: boolean;
+  stmts: IrStmt[];
+  values: Map<ts.ObjectLiteralElementLike, IrExpr>;
+  fields: { key: IrExpr; value: IrExpr }[];
+} | null {
+  const nameOf = (p: ts.ObjectLiteralElementLike): string | null =>
+    (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) ||
+      ts.isShorthandPropertyAssignment(p)
+      ? (p.name as ts.Identifier | ts.StringLiteral).text
+      : null;
+  const agent = literal.properties.find((p) => nameOf(p) === "agent");
+  if (agent === undefined) return null;
+  const node = ts.isPropertyAssignment(agent) ? agent.initializer : (agent as ts.ShorthandPropertyAssignment).name as ts.Identifier;
+  const bare = stripParensAndCasts(node);
+  if (bare.kind === ts.SyntaxKind.FalseKeyword || bare.kind === ts.SyntaxKind.NullKeyword ||
+      (ts.isIdentifier(bare) && bare.text === "undefined")) return null;
+  // what the value IS, not what a cast says of it: `x as unknown as
+  // http.Agent` is how a typed program hands over its own class
+  const type = L.mapTypeOf(L.typeOf(bare));
+  const typed = type?.kind === "object" && !type.className.startsWith("%");
+  // any and unknown have no mapping of their own, or map to the dynamic value
+  if (!typed && !((type === null || type.kind === "dyn") && !declaredNativeAgent(L, bare))) return null;
+  // a spread or computed key keeps the walk's own refusal
+  if (literal.properties.some((p) => nameOf(p) === null)) return null;
+  const stmts: IrStmt[] = [];
+  const values = new Map<ts.ObjectLiteralElementLike, IrExpr>();
+  const fields: { key: IrExpr; value: IrExpr }[] = [];
+  for (const prop of literal.properties) {
+    const loc = locOf(prop);
+    const lowered = ts.isPropertyAssignment(prop)
+      ? L.lowerExpr(prop.initializer)
+      : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment);
+    const tmp = L.declareHiddenLocal("%reqOpt", lowered.type);
+    stmts.push({ kind: "varDecl", localId: tmp.id, init: lowered, loc });
+    const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: lowered.type, loc };
+    values.set(prop, ref);
+    const key: IrExpr = { kind: "strLit", value: nameOf(prop)!, type: STRING, loc };
+    let boxed: IrExpr;
+    if (lowered.type.kind === "dyn") boxed = ref;
+    else if (lowered.type.kind === "abortSignal") {
+      // a signal the request takes is not among addRequest's options: any
+      // truthy stand-in is dropped by the runtime, as Node deletes it
+      boxed = { kind: "dynFrom", value: { kind: "boolLit", value: true, type: BOOL, loc }, type: DYN, loc };
+    } else if (nameOf(prop) === "signal" && optionalSignalArm(L, lowered.type) !== null && lowered.type.kind === "union") {
+      const tag = optionalSignalArm(L, lowered.type)!;
+      boxed = {
+        kind: "ternary",
+        cond: { kind: "unionIsTag", unionId: lowered.type.unionId, tag, negated: false, value: ref, type: BOOL, loc },
+        then: { kind: "dynFrom", value: { kind: "boolLit", value: true, type: BOOL, loc }, type: DYN, loc },
+        else_: dynUndefinedExpr(loc),
+        type: DYN,
+        loc,
+      };
+    } else if (canConvertToDyn(lowered.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
+      boxed = { kind: "dynFrom", value: ref, type: DYN, loc };
+    } else {
+      L.noLowering(
+        `a ${member} option '${nameOf(prop)}' of '${L.fmt(lowered.type)}' values beside an Agent-like agent`,
+        prop,
+        "addRequest receives every option, and this value has no untyped form yet",
+      );
+    }
+    fields.push({ key, value: boxed });
+  }
+  return { typed, stmts, values, fields };
 }
 
 /** Whether every value the expression's declared type admits is a
