@@ -480,7 +480,7 @@ enum { SCR_CYC_BLACK = 0, SCR_CYC_PURPLE = 1, SCR_CYC_GRAY = 2, SCR_CYC_WHITE = 
  * no pool at all. The differential suites on the default lane are what
  * cover this. */
 #ifndef SCR_POOL_BUDGET
-#define SCR_POOL_BUDGET 16777216
+#define SCR_POOL_BUDGET 1048576
 #endif
 
 typedef struct ScrPool {
