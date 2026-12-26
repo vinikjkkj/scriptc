@@ -1,14 +1,11 @@
 name: bench
-run-name: bench x25519 timing ${{ inputs.target }} vs ${{ inputs.base }} ${{ inputs.tag }}
-# Lab only (lab/x25519time), never lands: times the X25519 ladder, the fixed-base comb and OpenSSL, then the same through compiled programs and Node.
+run-name: bench x25519 field ops ${{ inputs.target }} ${{ inputs.tag }}
+# Lab only (lab/x25519time), never lands: our 4x64 field multiplication beside OpenSSL 3.0.13's fe64 ADX one, per operation.
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: tree with the comb
-        required: true
-      base:
-        description: tree with the ladder
+        description: tree whose vendored monocypher is timed
         required: true
       tag:
         description: free text
@@ -18,50 +15,22 @@ permissions:
   contents: read
 jobs:
   time:
-    name: time x25519
+    name: field ops
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
-      - name: Hardware
-        run: lscpu | grep -E 'Model name|^CPU\(s\)' ; clang --version | head -1; openssl version
       - uses: actions/checkout@v4
-        with: { ref: "${{ inputs.target }}", path: wt }
-      - uses: actions/checkout@v4
-        with: { ref: "${{ inputs.base }}", path: wt-base }
+        with: { ref: "${{ inputs.target }}", path: wt, sparse-checkout: packages/runtime/vendor/monocypher }
       - uses: actions/checkout@v4
         with: { path: lab, sparse-checkout: lab/x25519time }
-      - name: C timing (ns of thread CPU per operation)
+      - name: Time per field operation
         run: |
           set -eu
           v=wt/packages/runtime/vendor/monocypher
-          sudo apt-get update -q >/dev/null && sudo apt-get install -y -q libssl-dev >/dev/null
-          clang -O2 -march=x86-64-v2 -ffunction-sections -fdata-sections -I $v lab/lab/x25519time/micro.c $v/monocypher.c -o micro -lcrypto -Wl,--gc-sections
-          for i in 1 2 3; do ./micro; done
-          echo "--- jumps in the emitted code (clang of this runner, the flags of an emitted program)"
-          objdump -d --no-show-raw-insn micro | awk '
-            /^[0-9a-f]+ <.*>:$/ { f=$2; on = (f ~ /crypto_x25519_public_key|ge_scalarmult_base|lookup_add|ge_madd|ge_double|mod_l|mul_add|multiply|invsqrt|trim_scalar|fe_tobytes|fe_mul|fe_sq/); if (on) print "== " f; p1=p2=""; next }
-            on && $2 ~ /^j/ { print "   " p2 " | " p1 " | " $0 }
-            on { p2=p1; p1=$0 }'
-          echo "--- size of the comb tables"
-          nm -S --size-sort micro | grep -E 'b_comb' || true
-      - uses: pnpm/action-setup@v4
-        with: { version: 11.1.3 }
-      - uses: actions/setup-node@v4
-        with: { node-version-file: wt/.node-version }
-      - name: Build both compilers
-        run: |
-          set -eu
-          for d in wt wt-base; do ( cd $d && pnpm install --frozen-lockfile && pnpm build ); done
-      - name: Compiled programs beside Node
-        run: |
-          set -eu
-          for d in wt wt-base; do
-            mkdir -p $d/micro && cp lab/lab/x25519time/main.ts lab/lab/x25519time/tsconfig.json $d/micro/
-            ( cd $d && node packages/cli/dist/main.js build micro/main.ts --backend c -o micro/bin )
-            ls -l $d/micro/bin; size $d/micro/bin
-          done
-          for i in 1 2 3; do
-            echo "arm=node $(cd wt && node micro/main.ts)"
-            echo "arm=comb $(wt/micro/bin)"
-            echo "arm=ladder $(wt-base/micro/bin)"
-          done
+          lscpu | grep -E 'Model name'; grep -o -w -E 'adx|bmi2' /proc/cpuinfo | sort -u
+          curl -sSfL -o x.pl https://raw.githubusercontent.com/openssl/openssl/openssl-3.0.13/crypto/ec/asm/x25519-x86_64.pl
+          python3 -I lab/lab/x25519time/xlate.py x.pl > ossl.s
+          clang -O2 -march=x86-64-v2 -I $v lab/lab/x25519time/t.c ossl.s -o t
+          for i in 1 2 3 4 5; do ./t; done
+          echo "--- instructions per function"
+          objdump -d --no-show-raw-insn t | awk '/^[0-9a-f]+ <.*>:$/ { f=$2; next } NF>1 && $1 ~ /:$/ { n[f]++; if ($2=="mulx"||$2=="mul") m[f]++; if ($2 ~ /^(adc|adcx|adox)/) a[f]++; if ($0 ~ /\(%r(sp|bp)\)/) s[f]++ } END { for (f in n) if (f ~ /x4_(mul|sq)_bmi2|ossl_/) print f, "insns", n[f], "mulx", m[f]+0, "adc", a[f]+0, "stack", s[f]+0 }'
