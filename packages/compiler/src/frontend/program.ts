@@ -68,6 +68,7 @@ import { applyTwinEdits, clearTwinSpans, insideTwinSpan, type TwinEdit } from ".
 import {
   ADOPTED_OPTIONS,
   ambientDtsPath,
+  blobDtsPath,
   canonicalBuiltinModule,
   clearWorkspacePackages,
   fallbackDtsPath,
@@ -197,6 +198,20 @@ function adoptProjectConfig7(
     adopted["strictNullChecks"] = true;
   }
   return { configFile, options: { ...BASE_OPTIONS, ...adopted, ...FORCED_OPTIONS }, diags };
+}
+
+/** Does a script file (not a module: its top-level names are global) declare `Blob` or `File` itself? The shipped fallback for
+ * the two would merge with or collide with that declaration. */
+function declaresGlobalBlob(program: ts.Program): boolean {
+  const ours = blobDtsPath();
+  const named = (n: ts.Node | undefined): boolean => n !== undefined && ts.isIdentifier(n) && (n.text === "Blob" || n.text === "File");
+  return program.getSourceFiles().some((sf) =>
+    sf.fileName !== ours && !sf.isDeclarationFile && /\b(Blob|File)\b/.test(sf.text) && !ts.isExternalModule(sf) &&
+    sf.statements.some((s) =>
+      ts.isVariableStatement(s)
+        ? s.declarationList.declarations.some((d) => named(d.name))
+        : (ts.isInterfaceDeclaration(s) || ts.isTypeAliasDeclaration(s) || ts.isClassDeclaration(s) ||
+           ts.isEnumDeclaration(s) || ts.isFunctionDeclaration(s)) && named(s.name)));
 }
 
 /** The target project's @types/node, resolved with the OWN resolver's
@@ -382,6 +397,7 @@ function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { dispo
     entryPath,
     ambientDtsPath(),
     nodeTypes ?? fallbackDtsPath(),
+    ...(nodeTypes ? [] : [blobDtsPath()]),
     // better-sqlite3 is the ONE npm package the static lane serves
     // itself (scriptc-sqlite.d.ts's header says why). The declarations
     // ride as an extra root so an import of it typechecks with nothing
@@ -410,6 +426,11 @@ function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { dispo
   }
   const baseRoots: string[] = [...coreRoots, overridesDtsPath(), ...provenanceDeclSiblings(), ...provenanceRequireRoots(), ...npmStaticRoots];
   let program = ts.createProgram(baseRoots, options, host);
+  if (!nodeTypes && declaresGlobalBlob(program)) {
+    baseRoots.splice(baseRoots.indexOf(blobDtsPath()), 1);
+    coreRoots.splice(coreRoots.indexOf(blobDtsPath()), 1); // the project-world second chance reads this list too
+    program = ts.createProgram(baseRoots, options, host);
+  }
   // CONTEXT imports (`import(`./locales/${x}.js`)`, `import('./plugins/' + name)`): the files the pattern can name join the program as extra
   // roots, so each is a module of the compiled graph (to a fixpoint: an added file may hold its own context imports).
   for (let round = 0; round < 3; round++) {
@@ -4205,6 +4226,7 @@ const nodeBuiltinNames: ReadonlySet<string> = new Set(builtinModules);
 
 export {
   ambientDtsPath,
+  blobDtsPath,
   canonicalBuiltinModule,
   fallbackDtsPath,
   isNodeTypesPath,
