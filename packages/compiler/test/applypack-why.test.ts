@@ -74,10 +74,13 @@ function applypackRows(source: string, on: boolean): string[] {
  *               (a function that escapes, jsdoc-param-plan.ts), so its parameter
  *               is the checked-dynamic slot and the short pack passes `undefined`
  *               exactly as Node does. CLOSED, like the untyped one.
- *   packDefault a parameter that is typed by its DEFAULT (`a = 0`), which no
- *               JSDoc plan governs: Node passes `undefined` for a short pack,
- *               the default fills it, and the boxed thunk would dynCHECK a
- *               non-dyn slot. Kept out, by name.
+ *   packDefault a parameter that is typed by its DEFAULT (`a = 0`) in a function
+ *               that escapes: no caller proves the type, so the slot is the
+ *               checked-dynamic one. Node passes `undefined` for a short pack and
+ *               the default fills it. CLOSED.
+ *   packDeclared the same under an inline `@type {number}`, which keeps the
+ *               slot typed: the boxed thunk would dynCHECK a non-dyn slot.
+ *               Kept out, by name.
  *   packStdlib  a STDLIB member (`Object.prototype.toString`), which is a
  *               builtin function value (a dyn), not a compiled func: the arm
  *               declines and the fence below keeps its own message.
@@ -90,13 +93,15 @@ function open(a) { return a }
 /** @param {number} a */
 function typed(a) { return a * 1 }
 function typedDefault(a = 0) { return a * 1 }
+function declaredDefault(/** @type {number} */ a = 0) { return a * 1 }
 open.apply(null, pack(1));
 typed.apply(null, pack(1));
 typedDefault.apply(null, pack(1));
+declaredDefault.apply(null, pack(1));
 Object.prototype.toString.apply(null, pack(1));
 open.apply(null, [7]);
 open.call(null, 7);
-console.log(typeof open, typeof typed, typeof typedDefault);
+console.log(typeof open, typeof typed, typeof typedDefault, typeof declaredDefault);
 `;
 
 test("the instrument names the VERDICT at every runtime-length apply, and nothing at the static ones", () => {
@@ -106,11 +111,12 @@ test("the instrument names the VERDICT at every runtime-length apply, and nothin
   const distinct = [...new Set(rows)].sort();
   const why = `rows:\n${distinct.join("\n")}`;
 
-  // FOUR sites reach the arm — the two static spellings do not.
-  expect(distinct.length, why).toBe(4);
+  // FIVE sites reach the arm — the two static spellings do not.
+  expect(distinct.length, why).toBe(5);
 
   const closed = distinct.filter((l) => l.includes(" CLOSED-BY=dyn-apply-pack"));
-  expect(closed.length, why).toBe(2);
+  expect(closed.length, why).toBe(3);
+  expect(closed.some((l) => l.includes("typedDefault.apply(null, pack(1))")), why).toBe(true);
   expect(closed.some((l) => l.includes("open.apply(null, pack(1))")), why).toBe(true);
   /* The JSDoc receiver is CLOSED since the JSDoc plan: `.apply` makes it escape, so its parameter is dyn. (Before, the claim was trusted and
    * this row was the NOT-CLOSED one; the divergence it guarded, a short pack throwing where Node makes NaN, is gone with the claim.) */
@@ -123,7 +129,7 @@ test("the instrument names the VERDICT at every runtime-length apply, and nothin
    * Node divergence into a path that refuses today. */
   const typed = distinct.filter((l) => l.includes("NOT-CLOSED=receiver-parameter-not-dyn"));
   expect(typed.length, why).toBe(1);
-  expect(typed[0], why).toContain("typedDefault.apply(null, pack(1))");
+  expect(typed[0], why).toContain("declaredDefault.apply(null, pack(1))");
   expect(typed[0], why).toMatch(/receiver-parameter-not-dyn:\[[a-z0-9,]+\]/);
   expect(typed[0], why).not.toContain("[dyn]");
 
