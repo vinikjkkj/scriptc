@@ -623,5 +623,5 @@ static bool proto_prim_instanceof(const ScrDyn *v, double which) {
   }
   return false;
 }
-static const ScrDynProtoOps proto_ops = { proto_wrapper_prim, proto_intrinsic_member, proto_is_intrinsic, proto_key_get, proto_construct_builtin, proto_builtin_fn_prototype, proto_wrapper_default_proto, proto_prim_instanceof };
+static const ScrDynProtoOps proto_ops = { .wrapper_prim = proto_wrapper_prim, .intrinsic_member = proto_intrinsic_member, .is_intrinsic = proto_is_intrinsic, .key_get = proto_key_get, .construct_builtin = proto_construct_builtin, .builtin_fn_prototype = proto_builtin_fn_prototype, .wrapper_default_proto = proto_wrapper_default_proto, .prim_instanceof = proto_prim_instanceof };
 __attribute__((constructor)) static void proto_install(void) { scr_dyn_proto_ops = &proto_ops; }

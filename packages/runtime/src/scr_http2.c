@@ -3060,13 +3060,13 @@ static bool scr_h2_dynh_session_set(void *h, const char *key, size_t key_len, co
 }
 
 static const ScrDynHandleOps scr_h2_dynh_stream_ops = {
-  "Http2Stream", &scr_http2_stream_retain_v, &scr_http2_stream_release_v,
-  &scr_h2_dynh_stream_invoke, &scr_h2_dynh_stream_get, &scr_h2_dynh_stream_set, NULL,
+  .cls = "Http2Stream", .retain = &scr_http2_stream_retain_v, .release = &scr_http2_stream_release_v,
+  .invoke = &scr_h2_dynh_stream_invoke, .get = &scr_h2_dynh_stream_get, .set = &scr_h2_dynh_stream_set, .pipe_from = NULL,
 };
 
 static const ScrDynHandleOps scr_h2_dynh_session_ops = {
-  "Http2Session", &scr_http2_session_retain_v, &scr_http2_session_release_v,
-  &scr_h2_dynh_session_invoke, &scr_h2_dynh_session_get, &scr_h2_dynh_session_set, NULL,
+  .cls = "Http2Session", .retain = &scr_http2_session_retain_v, .release = &scr_http2_session_release_v,
+  .invoke = &scr_h2_dynh_session_invoke, .get = &scr_h2_dynh_session_get, .set = &scr_h2_dynh_session_set, .pipe_from = NULL,
 };
 
 void scr_http2_dyn_install(void) {

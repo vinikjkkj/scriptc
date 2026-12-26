@@ -5575,23 +5575,23 @@ static bool scr_http_dynh_res_pipe_from(void *dst, const ScrDyn *src) {
 }
 
 static const ScrDynHandleOps scr_http_dynh_req_ops = {
-  "IncomingMessage",
-  &scr_http_req_retain_v,
-  &scr_http_req_release_v,
-  &scr_http_dynh_req_invoke,
-  &scr_http_dynh_req_get,
-  &scr_http_dynh_req_set,
-  NULL,
+  .cls = "IncomingMessage",
+  .retain = &scr_http_req_retain_v,
+  .release = &scr_http_req_release_v,
+  .invoke = &scr_http_dynh_req_invoke,
+  .get = &scr_http_dynh_req_get,
+  .set = &scr_http_dynh_req_set,
+  .pipe_from = NULL,
 };
 
 static const ScrDynHandleOps scr_http_dynh_res_ops = {
-  "ServerResponse",
-  &scr_http_res_retain_v,
-  &scr_http_res_release_v,
-  &scr_http_dynh_res_invoke,
-  &scr_http_dynh_res_get,
-  &scr_http_dynh_res_set,
-  &scr_http_dynh_res_pipe_from,
+  .cls = "ServerResponse",
+  .retain = &scr_http_res_retain_v,
+  .release = &scr_http_res_release_v,
+  .invoke = &scr_http_dynh_res_invoke,
+  .get = &scr_http_dynh_res_get,
+  .set = &scr_http_dynh_res_set,
+  .pipe_from = &scr_http_dynh_res_pipe_from,
 };
 
 /* The 'request' fire for a DYN listener registered through the netServer
@@ -6017,13 +6017,13 @@ static bool scr_http_dynh_agent_set(void *h, const char *key, size_t key_len, co
 }
 
 static const ScrDynHandleOps scr_http_dynh_agent_ops = {
-  "Agent",
-  &scr_http_agent_retain_v,
-  &scr_http_agent_release_v,
-  &scr_http_dynh_agent_invoke,
-  &scr_http_dynh_agent_get,
-  &scr_http_dynh_agent_set,
-  NULL,
+  .cls = "Agent",
+  .retain = &scr_http_agent_retain_v,
+  .release = &scr_http_agent_release_v,
+  .invoke = &scr_http_dynh_agent_invoke,
+  .get = &scr_http_dynh_agent_get,
+  .set = &scr_http_dynh_agent_set,
+  .pipe_from = NULL,
 };
 
 void scr_http_dyn_install(void) {

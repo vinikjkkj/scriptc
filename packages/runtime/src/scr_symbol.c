@@ -234,13 +234,13 @@ static bool scr_sym_dynh_set(void *h, const char *key, size_t key_len, const Scr
 }
 
 static const ScrDynHandleOps scr_sym_dynh_ops = {
-  "Symbol",
-  &scr_sym_retain_v,
-  &scr_sym_release_v,
-  &scr_sym_dynh_invoke,
-  &scr_sym_dynh_get,
-  &scr_sym_dynh_set,
-  NULL, /* no pipe destination */
+  .cls = "Symbol",
+  .retain = &scr_sym_retain_v,
+  .release = &scr_sym_release_v,
+  .invoke = &scr_sym_dynh_invoke,
+  .get = &scr_sym_dynh_get,
+  .set = &scr_sym_dynh_set,
+  .pipe_from = NULL, /* no pipe destination */
 };
 
 void scr_sym_dyn_install(void) {

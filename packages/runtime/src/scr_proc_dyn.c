@@ -208,8 +208,8 @@ static bool scr_ps_dynh_set(void *h, const char *key, size_t key_len, const ScrD
 static ScrDyn *scr_ps_dynh_own_props(void *h) { return scr_ps_own((int)(uintptr_t)h, false); }
 
 static const ScrDynHandleOps scr_ps_dynh_ops = {
-    "WriteStream", &scr_ps_retain, &scr_ps_release, &scr_ps_dynh_invoke, &scr_ps_dynh_get,
-    &scr_ps_dynh_set, NULL, &scr_ps_dynh_own_props,
+    .cls = "WriteStream", .retain = &scr_ps_retain, .release = &scr_ps_release, .invoke = &scr_ps_dynh_invoke, .get = &scr_ps_dynh_get,
+    .set = &scr_ps_dynh_set, .pipe_from = NULL, .own_props = &scr_ps_dynh_own_props,
 };
 
 /* Boxes process.stdout (fd 1) or process.stderr (fd 2) by reference. The
