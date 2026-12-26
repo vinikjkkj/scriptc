@@ -20939,6 +20939,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27418-closure-captures-a-destructured-const/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27418-closure-captures-a-destructured-const/lib.cjs",
+    "<repo>/tests/corpus/27418-closure-captures-a-destructured-const/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"

@@ -388,17 +388,23 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
    * cannot be called above it. */
   export function predeclareForwardCapture(L: Lowerer, symbol: ts.Symbol): boolean {
     const decl = L.checker.valueDeclarationOf(symbol);
-    if (!decl || !ts.isVariableDeclaration(decl) || decl.name === undefined || !ts.isIdentifier(decl.name)) return false;
-    const flags = ts.getCombinedNodeFlags(decl);
+    // `const { socket } = ...` as well: a name of a flat pattern, filled by the pattern's own assignment (bindPatternTarget).
+    const element = decl !== undefined && ts.isBindingElement(decl) && ts.isVariableDeclaration(decl.parent.parent) && decl.parent.parent.initializer !== undefined ? decl : null;
+    const host = element === null ? decl : element.parent.parent;
+    if (!decl || !host || !ts.isVariableDeclaration(host) || (element === null && (decl as ts.VariableDeclaration).name === undefined)) return false;
+    const declName = element === null ? (decl as ts.VariableDeclaration).name : element.name;
+    if (declName === undefined || !ts.isIdentifier(declName)) return false;
+    const flags = ts.getCombinedNodeFlags(host);
     const isConst = (flags & ts.NodeFlags.Const) !== 0;
     // `let x!: T` with no initializer is the second admitted form; every
     // other initializer-less or non-block-scoped spelling stays out.
     const assertedLet =
       !isConst &&
       (flags & ts.NodeFlags.BlockScoped) !== 0 &&
-      decl.initializer === undefined &&
-      decl.exclamationToken !== undefined;
-    if (!assertedLet && (!isConst || !decl.initializer)) return false;
+      host.initializer === undefined &&
+      (host as ts.VariableDeclaration).exclamationToken !== undefined;
+    if (!assertedLet && (!isConst || !(host as ts.VariableDeclaration).initializer)) return false;
+    if (element !== null && assertedLet) return false;
     if (L.tdzPredeclared.has(symbol)) return false; // defensive: never twice
     // MODULE-scope consts are pre-registered globals (collectGlobals):
     // references resolve through globalOf after the local search fails, so
@@ -406,7 +412,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
     // `const id = setInterval(cb)` self-capture — the global slot is the
     // binding). Function-scope declarations have no global; they predeclare.
     if (L.globalsBySymbol.has(symbol)) return false;
-    const varStmt = decl.parent.parent;
+    const varStmt = (host as ts.VariableDeclaration).parent.parent;
     if (!ts.isVariableStatement(varStmt)) return false; // for-initializers stay out
     for (let i = L.activeStmtLists.length - 1; i >= 0; i--) {
       const entry = L.activeStmtLists[i]!;
@@ -420,7 +426,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
       // createServer(h).listen(0, go)` with `go` reading `server`) is a
       // TDZ read until the initializing assign completes — JS exactly.
       if (idx < entry.index || entry.ctx === L.ctx) return false;
-      let type = L.irTypeOf(decl.name);
+      let type = L.irTypeOf(declName);
       // A checked-dynamic CONST (JS infers `any` for a binding whose initializer reads the binding itself: `const p = work().then(() =>
       // p)`): once initialized it is never NULL (the dyn undefined is the immortal instance), so the empty-box sentinel is still the dead
       // zone. A `let x!: T` keeps the fence: a dyn slot there can legitimately hold the unassigned NULL.
@@ -433,7 +439,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
         // still Node's ReferenceError; the declaration then writes the
         // undefined arm (lowerVarDecl), so a read between the declaration
         // and the assignment answers undefined, exactly as Node does.
-        const widened = L.bangWidens(decl, type, locOf(decl));
+        const widened = L.bangWidens(decl as ts.VariableDeclaration, type, locOf(decl));
         if (widened !== null) {
           type = widened;
         } else if (L.unassignedSlotInit(type, locOf(decl)) !== null) {
@@ -441,9 +447,9 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
         }
         // A write above the declaration would be a ReferenceError in JS and
         // a silent fill here.
-        if (writeBeforeDecl(L, symbol, decl)) return false;
+        if (writeBeforeDecl(L, symbol, decl as ts.VariableDeclaration)) return false;
       }
-      const name = decl.name.text;
+      const name = declName.text;
       const count = entry.ctx.localCounters.get(name) ?? 0;
       entry.ctx.localCounters.set(name, count + 1);
       const local: IrLocal = { id: `${name}.${count}`, name, type, mutable: assertedLet, boxed: true, tdz: true };
@@ -3865,6 +3871,13 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       const g = symbol ? L.globalsBySymbol.get(symbol) : undefined;
       if (g) {
         out.push({ kind: "assign", localId: g.id, value: L.coerceInto(name, value, g.type), loc });
+        return;
+      }
+      // A forward-captured pattern name: the box was pre-declared at scope entry (predeclareForwardCapture); the pattern fills it.
+      const box = symbol ? L.tdzPredeclared.get(symbol) : undefined;
+      if (box) {
+        L.tdzPredeclared.delete(symbol!);
+        out.push({ kind: "assign", localId: box.id, value: L.coerceInto(name, value, box.type), loc });
         return;
       }
       // A `var`-declared pattern name assigns its function-scoped hoisted
