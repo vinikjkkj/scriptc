@@ -14,6 +14,8 @@
  * The rank of a function is the line number of its symbol; a unit that holds several functions (one IR function can emit its
  * frame, resume function and spawn wrapper together) ranks as its best-ranked member and moves as one piece. */
 
+import { textBlocks } from "./text-blocks.js";
+
 export interface LayoutOrder {
   readonly rank: ReadonlyMap<string, number>;
 }
@@ -116,6 +118,11 @@ const LL_DEFINE = /^define\b[^@]*@("(?:[^"\\]|\\.)*"|[\w.$-]+)\(/;
  * relative order and the sorted blocks follow them. LLVM IR has no definition-before-use rule for functions or
  * globals, so this cannot change what the module means. A text with no ranked function is returned as is (the same string). */
 export function reorderLlvmText(ll: string, order: LayoutOrder): string {
+  return reorderLlvmBlocks([ll], order).join("\n");
+}
+
+/** reorderLlvmText over the module's text blocks (text-blocks.ts): the same text, without ever being one string. */
+export function reorderLlvmBlocks(ll: string[], order: LayoutOrder): string[] {
   const parsed = splitLlvmDefines(ll);
   if (parsed === null) return ll;
   const { blocks, rest } = parsed;
@@ -127,12 +134,13 @@ export function reorderLlvmText(ll: string, order: LayoutOrder): string {
   const out: string[] = [];
   for (const l of hotLiteralsFirst(rest, sorted, order)) out.push(l);
   for (const b of sorted) for (const l of b.lines) out.push(l);
-  return out.join("\n");
+  return textBlocks(out);
 }
 
 /** The `define` blocks of an LLVM IR text and every other line, or null when a block is unterminated. */
-function splitLlvmDefines(ll: string): { blocks: { name: string; lines: string[] }[]; rest: string[] } | null {
-  const lines = ll.split("\n");
+function splitLlvmDefines(ll: string[]): { blocks: { name: string; lines: string[] }[]; rest: string[] } | null {
+  const lines: string[] = [];
+  for (const text of ll) for (const line of text.split("\n")) lines.push(line);
   const blocks: { name: string; lines: string[] }[] = [];
   const rest: string[] = [];
   let cur: { name: string; lines: string[] } | null = null;
@@ -225,7 +233,7 @@ export function hotLiteralNames(texts: readonly string[], kind: "c" | "llvm", or
   const LIT_DEF = /^@sc_lit_\d+ = internal global /;
   for (const text of texts) {
     if (kind === "llvm") {
-      const parsed = splitLlvmDefines(text);
+      const parsed = splitLlvmDefines([text]);
       if (parsed === null) continue;
       const ranked = parsed.blocks.filter((b) => order.rank.has(b.name));
       for (const b of stableByRank(ranked, (x) => order.rank.get(x.name) ?? Infinity)) for (const r of literalRefs(b.lines)) hot.add(r);

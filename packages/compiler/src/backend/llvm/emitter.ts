@@ -81,7 +81,8 @@ import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare,
 import { setDynOrderPlan, setDynInspExt } from "../dyn-members.js";
 import { rewriteArmDescriptors } from "./armvt.js";
 import { rewriteStringUnions } from "./strunion.js";
-import { inlineRuntimeHelpers } from "./inline-rt.js";
+import { textBlocks } from "../text-blocks.js";
+import { inlineRuntimeBlocks } from "./inline-rt.js";
 import { orderRecordPlanCached, moduleUsesInspColors, numSlotHalf, narrowSlotOf, narrowExtArg, classCbit } from "../../ir/nodes.js";
 import type { IrClassDef } from "../../ir/nodes.js";
 import { concatFn, fieldRunAbsentCheck, flattenStrConcat } from "../emission/emit-exprs.js";
@@ -253,14 +254,27 @@ export interface LlvmEmitStats {
  * runtime base name, its prototype layer and the own-table-complete flag. */
 const DYN_CLASS_EXT_TYPE = `{ ptr, i64, i64, i8, ptr, ptr, ptr, i64, i8, i8, i8, ptr, i64, i8, ptr, i8, i8, i64, i64, i64, i64, ptr, i8, i8 }`;
 
+/** The blocks of the finished module, from its lines (CONSUMED). */
+function rewrittenBlocks(lines: string[]): string[] {
+  const blocks = textBlocks(lines);
+  rewriteStringUnions(blocks);
+  rewriteArmDescriptors(blocks);
+  return blocks;
+}
+
+/** The module's text in one string: for tests. A build writes the blocks (emitLlvmBlocks). */
 export function emitLlvmModule(mod: IrModule, stats?: LlvmEmitStats, audit = false): string {
+  return emitLlvmBlocks(mod, stats, audit).join("\n");
+}
+
+export function emitLlvmBlocks(mod: IrModule, stats?: LlvmEmitStats, audit = false): string[] {
   resetSrcSiteCache();
   setDynOrderPlan(orderRecordPlanCached(mod.classes ?? []));
   setDynInspExt(moduleUsesInspColors(mod));
   const e = new LlEmitter(mod, audit);
-  const emitted = e.emit();
+  const out = e.emit();
   // An audit (--sanitize) build keeps the runtime's own adapters: scr_arr_retain checks the dead-source tombstone there.
-  const out = audit ? emitted : inlineRuntimeHelpers(emitted);
+  if (!audit) inlineRuntimeBlocks(out);
   if (stats !== undefined) stats.coroLowered = e.coroLoweredCount();
   return out;
 }
@@ -2470,7 +2484,8 @@ class LlEmitter {
 
   // ── module assembly ─────────────────────────────────────────────────────
 
-  emit(): string {
+  /** The module as text blocks (text-blocks.ts). */
+  emit(): string[] {
     // Function bodies first (the literal/unit/fn-value tables fill as they
     // emit), then the file assembles around them — the C emitter's order.
     const fnDefs: string[] = [];
@@ -3231,7 +3246,7 @@ class LlEmitter {
       // symbols instead, from the same IR facts the C emission consumes.
       appendAll(out, this.emitLibDefs(globals, globalReleaseLines, stamps));
       out.push(`attributes #0 = { sanitize_address }`, `attributes #9 = { cold noinline }`, ``);
-      return rewriteArmDescriptors(rewriteStringUnions(out.join("\n")));
+      return rewrittenBlocks(out);
     }
     out.push(
       `define i32 @main(i32 %argc, ptr %argv) ${FN_ATTRS} {`,
@@ -3410,7 +3425,7 @@ class LlEmitter {
       `attributes #9 = { cold noinline }`,
       ``,
     );
-    return rewriteArmDescriptors(rewriteStringUnions(out.join("\n")));
+    return rewrittenBlocks(out);
   }
 
   /** LIBRARY mode: the profile-declared external definitions — the
