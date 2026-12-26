@@ -2859,6 +2859,7 @@ struct ScrHttpClientReq {
   void *own;
   double pend_timeout_ms; /* the constructor's timeout, armed when the socket arrives */
   bool own_aborted;
+  bool res_sock_traced; /* the last trace reported res->sock: gcfree must treat it the same way */
   bool cyc; /* allocated with a collector header: an own agent's request */
   ScrNetLs socket_ls;
   bool socket_assigned; /* onSocket ran, or the constructor dialed */
@@ -2936,14 +2937,15 @@ static void scr_http_client_trace(void *o, ScrTraceVisit visit, void *ctx) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)o;
   /* sockets are collector nodes: `socket._httpMessage = req` closes a cycle through these */
   if (c->sock != NULL) visit(c->sock, ctx);
-  if (scr_http_client_owns_res_sock(c)) visit(c->res->sock, ctx);
+  c->res_sock_traced = scr_http_client_owns_res_sock(c);
+  if (c->res_sock_traced) visit(c->res->sock, ctx);
   if (c->own) c->own_ops->trace(c->own, (void (*)(void *, void *))visit, ctx);
 }
 
 static void scr_http_client_gcfree(void *o) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)o;
   /* the traced sockets are already accounted for */
-  if (scr_http_client_owns_res_sock(c)) c->res->sock = NULL;
+  if (c->res_sock_traced) c->res->sock = NULL;
   c->sock = NULL;
   scr_http_client_teardown(c, true);
   scr_cyc_free(o);
