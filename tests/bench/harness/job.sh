@@ -105,6 +105,8 @@ if [ "$program" = rest ]; then
 fi
 store=${program#messaging-}
 bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+# REF=1 (lab): bounded sends in flight and idle windows, read by refmem.py instead of the timed runs
+[ -n "${REF:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/ladder-inflight.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1; }
 for side in "${sides[@]}"; do
   o=$BENCH_WORK/out/$side
   for v in $VARIANTS; do
@@ -128,6 +130,10 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+if [ -n "${REF:-}" ]; then
+  python3 "$BENCH_DIR/harness/refmem.py" "$store" "$BENCH_WORK/result" "${arms[@]}" | tee "$ART/refmem.txt"
+  labecho; exit 0
+fi
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
