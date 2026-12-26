@@ -7972,6 +7972,7 @@ ScrStats *scr_stats_from_fields(const double *f);    /* the fs.Stats constructor
 ScrDyn *scr_dyn_new_objinst(void *o, const ScrDynClass *cls);
 /* The next emitter registration binds `this` to its emitter (boxed like `emitter`) around each call. */
 void scr_emitter_bind_next_this(const ScrDyn *emitter);
+void scr_emitter_set_owner(ScrEmitter *em, const ScrDyn *inst);
 /* node:http STATUS_CODES (+1, one object per process). */
 ScrDyn *scr_http_status_codes(void);
 /* The instance's OWN preorder position — its vtable's when the class is a

@@ -213,7 +213,7 @@ export function lowerEmitterMixinCall(L: Lowerer, call: ts.CallExpression): IrEx
   if (!ts.isPropertyAccessExpression(call.expression)) return null;
   const access = call.expression;
   if (access.questionDotToken !== undefined || !EMITTER_API.has(access.name.text)) return null;
-  const info = graftInfoOfReceiver(L, L.typeOf(access.expression));
+  const info = graftInfoOfReceiver(L, L.typeOf(chainRoot(access.expression)));
   if (info === null) return null;
   const emitterInfo = L.classes.get(RUNTIME_EMITTER_CLASS);
   if (!emitterInfo) return null;
@@ -222,7 +222,38 @@ export function lowerEmitterMixinCall(L: Lowerer, call: ts.CallExpression): IrEx
   // The slot is read through the receiver's own IR class (its layout holds the
   // grafted class's fields as a prefix), so a subclass receiver type-checks.
   const recvCls = recv.type.kind === "object" ? recv.type.className : info.def.name;
-  return lowerEmitterMethodCall(L, call, access, emitterInfo, undefined, slotOf(L, recvCls, recv, loc));
+  if (!CHAINING.has(access.name.text) || isStatement(call) || recv.type.kind !== "object") {
+    return lowerEmitterMethodCall(L, call, access, emitterInfo, undefined, slotOf(L, recvCls, recv, loc));
+  }
+  // The member returns `this`, which is the instance and not its hidden emitter: evaluate the receiver once, run the
+  // member on the slot, answer the receiver.
+  const tmp = L.declareHiddenLocal("%mixinRecv", recv.type);
+  const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: recv.type, loc };
+  const done = lowerEmitterMethodCall(L, call, access, emitterInfo, undefined, slotOf(L, recvCls, ref, loc));
+  if (done === null) return null;
+  return {
+    kind: "seqExpr",
+    stmts: [{ kind: "varDecl", localId: tmp.id, init: recv, loc }, { kind: "exprStmt", expr: done, loc }],
+    result: ref,
+    type: recv.type,
+    loc,
+  };
+}
+
+/** The members that return `this`. */
+const CHAINING = new Set(["on", "once", "off", "addListener", "removeListener", "removeAllListeners", "prependListener", "prependOnceListener", "setMaxListeners"]);
+
+/** True when the call's value is discarded. */
+function isStatement(call: ts.CallExpression): boolean {
+  let p: ts.Node = call.parent;
+  while (ts.isParenthesizedExpression(p)) p = p.parent;
+  return ts.isExpressionStatement(p);
+}
+
+/** `a` in `a.on(..).once(..)`: the chained members answer their receiver. */
+function chainRoot(e: ts.Expression): ts.Expression {
+  while (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && CHAINING.has(e.expression.name.text)) e = e.expression.expression;
+  return e;
 }
 
 /** The grafted class a receiver type is, or null. A receiver typed by the

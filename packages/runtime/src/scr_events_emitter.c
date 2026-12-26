@@ -102,6 +102,10 @@ typedef struct ScrEeEntry {
 
 #ifdef SCR_EE_SHARED
   ScrEmitter *target; /* once entries: the emitter the registration was made on (owned) */
+  /* A once `this` listener registered on a mixed-in instance: that instance (owned, traced). Node's wrapper holds it,
+   * and here `target` alone would not keep it alive once a clone has dropped out. */
+  void *self;
+  const ScrDynClass *self_cls;
 #endif
 } ScrEeEntry;
 
@@ -169,6 +173,10 @@ struct ScrEeReg {
    * count reaching 0 replaces `_events`) so a program's own write to it behaves as in Node. */
   double ecount;
   bool max_set; /* _maxListeners holds a value (max); false is Node's undefined */
+  /* The instance a MIXED-IN emitter is the hidden field of (applyMixin), stored at construction in programs that have a
+   * listener reading `this`; NULL for every other emitter. Not owned: the instance owns this emitter. */
+  void *owner;
+  const ScrDynClass *owner_cls;
 };
 
 /* The vtable of BARE `new EventEmitter()` instances; the emitted main()
@@ -197,6 +205,7 @@ static void scr_ee_entry_unref(ScrEeEntry *e) {
   if (e->wfired) scr_box_release(e->wfired);
 #ifdef SCR_EE_SHARED
   if (e->target != NULL) scr_emitter_release(e->target);
+  if (e->self != NULL) e->self_cls->release(e->self);
 #endif
   free(e);
 }
@@ -257,6 +266,20 @@ static ScrEeReg *scr_ee_reg_ensure(ScrEmitter *em) {
   }
   return em->reg;
 }
+
+void scr_emitter_set_owner(ScrEmitter *em, const ScrDyn *inst) {
+  if (inst == NULL || inst->kind != SCR_DYN_OBJINST) return;
+  ScrEeReg *reg = scr_ee_reg_ensure(em);
+  reg->owner = inst->v.inst.o;
+  reg->owner_cls = inst->v.inst.cls;
+}
+
+/* `this` for a listener that reads it: the mixed-in instance the emitter belongs to, or the emitter itself. +1. */
+static ScrDyn *scr_ee_this_box(ScrEmitter *em, const ScrDynClass *cls) {
+  if (em->reg != NULL && em->reg->owner != NULL) return scr_dyn_new_objinst(em->reg->owner, em->reg->owner_cls);
+  return scr_dyn_new_objinst(em, cls);
+}
+
 
 static ScrEeBucket *scr_ee_bucket_find(ScrEeReg *reg, const char *name, size_t len) {
   if (!reg) return NULL;
@@ -348,6 +371,7 @@ static void ee_table_trace(void *obj, ScrTraceVisit visit, void *ctx) {
       if (b->ls[i]->twin) visit(b->ls[i]->twin, ctx);
       if (b->ls[i]->wrap) visit(b->ls[i]->wrap, ctx);
       if (b->ls[i]->target) visit(b->ls[i]->target, ctx);
+      if (b->ls[i]->self && b->ls[i]->self_cls->cyc) visit(b->ls[i]->self, ctx);
     }
   }
 }
@@ -394,6 +418,7 @@ ScrEmitter *scr_emitter_fork(ScrEmitter *src) {
   em->reg = calloc(1, sizeof *em->reg);
   if (!em->reg) scr_ee_oom();
   *em->reg = *from;
+  em->reg->owner = NULL; /* the compiler sets the clone's own */
   from->t->rc++;
   scr_cyc_mark_live(from->t);
   return em;
@@ -638,7 +663,13 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
   e->once = once;
   e->refs = 1;
 #ifdef SCR_EE_SHARED
-  if (once) e->target = scr_emitter_retain(em);
+  if (once) {
+    e->target = scr_emitter_retain(em);
+    if (this_cls != NULL && em->reg->owner != NULL) {
+      e->self = em->reg->owner_cls->retain(em->reg->owner);
+      e->self_cls = em->reg->owner_cls;
+    }
+  }
 #endif
   if (b->n == b->cap) {
     b->cap = b->cap ? b->cap * 2 : 2;
@@ -966,6 +997,23 @@ ScrEmitter *scr_emitter_remove_all(ScrEmitter *em, ScrStr *name, bool all) {
 size_t scr_ee_pending_argc = SCR_EE_ARGC_ALL;
 size_t scr_ee_cur_argc = SCR_EE_ARGC_ALL;
 
+/* `this` for one entry: the object emit() was called on, or for a once entry the one it was registered on. +1. */
+static ScrDyn *ee_entry_this(const ScrEeEntry *e, ScrEmitter *em) {
+#ifdef SCR_EE_SHARED
+  if (e->self != NULL) return scr_dyn_new_objinst(e->self, e->self_cls);
+#endif
+  return scr_ee_this_box(EE_TARGET(e, em), e->this_cls);
+}
+
+/* The mixed-in instance `em` belongs to, held over an emit whose listeners take it as `this` (one of them may drop the
+ * last reference to it). NULL for every other emitter. */
+static __attribute__((noinline, cold)) ScrDyn *ee_hold_owner(ScrEmitter *em, ScrEeEntry *const *ls, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    if (ls[i]->this_cls != NULL) return scr_dyn_new_objinst(em->reg->owner, em->reg->owner_cls);
+  }
+  return NULL;
+}
+
 static bool scr_ee_emit_core(ScrEmitter *em, ScrStr *name, va_list *ap_template, size_t argc) {
   ScrEeBucket *b = em->reg ? scr_ee_bucket_find(em->reg, name->data, name->len) : NULL;
   if (!b || b->n == 0) return false;
@@ -976,6 +1024,8 @@ static bool scr_ee_emit_core(ScrEmitter *em, ScrStr *name, va_list *ap_template,
     snap[i] = b->ls[i];
     snap[i]->refs++;
   }
+  /* A listener may drop the last reference to a mixed-in instance while later ones still take it as `this`. */
+  ScrDyn *held = __builtin_expect(em->reg->owner != NULL, 0) ? ee_hold_owner(em, snap, n) : NULL;
   /* Node: an emit over a listener ARRAY counts itself in the array's events.emitting symbol. */
   const bool tracked = n >= 2;
   const uint32_t track_epoch = b->epoch;
@@ -1014,7 +1064,7 @@ static bool scr_ee_emit_core(ScrEmitter *em, ScrStr *name, va_list *ap_template,
     va_copy(ap, *ap_template);
     scr_ee_cur_argc = argc;
     if (e->this_cls != NULL) {
-      ScrDyn *self = scr_dyn_new_objinst(em, e->this_cls);
+      ScrDyn *self = ee_entry_this(e, em);
       scr_dyn_this_push_dyn(self);
       e->inv(e->cb, ap);
       scr_dyn_this_pop();
@@ -1027,6 +1077,7 @@ static bool scr_ee_emit_core(ScrEmitter *em, ScrStr *name, va_list *ap_template,
   }
   if (tracked) scr_ee_emit_done(em, name, track_epoch);
   free(snap);
+  if (held != NULL) scr_dyn_release(held);
   return true;
 }
 
@@ -1111,6 +1162,7 @@ bool scr_emitter_emit_dyn_list(ScrEmitter *em, ScrDyn *self, ScrDyn *const *item
       snap[i] = b->ls[i];
       snap[i]->refs++;
     }
+    ScrDyn *held = __builtin_expect(em->reg->owner != NULL, 0) ? ee_hold_owner(em, snap, n) : NULL;
     const bool tracked = n >= 2;
     const uint32_t track_epoch = b->epoch;
     if (tracked) b->emitting++;
@@ -1142,8 +1194,9 @@ bool scr_emitter_emit_dyn_list(ScrEmitter *em, ScrDyn *self, ScrDyn *const *item
         }
       }
       if (!e->has_fnproto) scr_trap("scriptc: emit with a dynamic argument list reached a typed listener\n");
-      ScrDyn *bound = self == NULL && e->this_cls != NULL ? scr_dyn_new_objinst(em, e->this_cls) : NULL;
-      if (self != NULL || bound != NULL) scr_dyn_this_push_dyn(self != NULL ? self : bound);
+      /* A mixed-in emitter's `self` is the hidden field: the instance wins. */
+      ScrDyn *bound = e->this_cls != NULL && (self == NULL || held != NULL) ? ee_entry_this(e, em) : NULL;
+      if (self != NULL || bound != NULL) scr_dyn_this_push_dyn(bound != NULL ? bound : self);
       ScrDyn *r = scr_dyn_call(&e->fnproto, (ScrDyn **)argv, argc, "listener");
       if (self != NULL || bound != NULL) scr_dyn_this_pop();
       if (bound != NULL) scr_dyn_release(bound);
@@ -1152,6 +1205,7 @@ bool scr_emitter_emit_dyn_list(ScrEmitter *em, ScrDyn *self, ScrDyn *const *item
     }
     if (tracked) scr_ee_emit_done(em, name, track_epoch);
     free(snap);
+    if (held != NULL) scr_dyn_release(held);
   }
   scr_str_release(name);
   return had;
@@ -1629,9 +1683,11 @@ static ScrDyn *ee_once_wrap_thunk(ScrClosure *clo, ScrDyn *const *args, size_t a
     scr_emitter_release(rm);
     scr_box_set_bool(fb, true);
     if (!scr_exc_pending()) {
-      scr_dyn_this_push_dyn(recv);
+      ScrDyn *owner = (ScrDyn *)scr_box_get_ref((ScrBox *)clo->caps[4]);
+      scr_dyn_this_push_dyn(owner->kind == SCR_DYN_OBJINST ? owner : recv);
       r = scr_dyn_call(fn, (ScrDyn *const *)args, argc, "listener");
       scr_dyn_this_pop();
+      scr_dyn_release(owner);
     }
   }
   scr_dyn_release(recv);
@@ -1655,7 +1711,10 @@ static ScrDyn *ee_entry_view_box(ScrEeEntry *e, ScrDyn *recv, ScrStr *name) {
   if (e->wrap == NULL) {
     e->wfired = scr_box_new(SCR_BOX_BOOL);
     scr_box_set_bool(e->wfired, false);
-    e->wrap = scr_closure_new((void *)ee_once_wrap_thunk, 4);
+    e->wrap = scr_closure_new((void *)ee_once_wrap_thunk, 5);
+    ScrEmitter *em = scr_dyn_objinst_emitter(recv);
+    ScrDyn *owner = em != NULL && em->reg != NULL && em->reg->owner != NULL ? scr_dyn_new_objinst(em->reg->owner, em->reg->owner_cls) : NULL;
+    e->wrap->caps[4] = ee_dyn_cap(owner != NULL ? owner : scr_dyn_retain(scr_dyn_undefined()));
     e->wrap->caps[0] = ee_dyn_cap(scr_dyn_retain(recv));
     e->wrap->caps[1] = ee_dyn_cap(ee_func_box(e));
     e->wrap->caps[2] = ee_dyn_cap(scr_dyn_new_str(name));

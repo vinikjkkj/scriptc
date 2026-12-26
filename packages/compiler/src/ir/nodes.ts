@@ -6499,6 +6499,9 @@ export type IrLibFn =
   | "emitter.new"
   | "emitter.ctor"
   | "emitter.bindNextThis"
+  /** A mixed-in instance's hidden emitter learns its instance (scr_emitter_set_owner), so a listener reading `this`
+   * gets the instance. Never throws. */
+  | "emitter.setOwner"
   | "http.statusCodes"
   | "emitter.on"
   /* emitter.onTwin: (recv, name, cb /moves/, once, prepend, twin /moves/) -- emitter.on for a listener a
