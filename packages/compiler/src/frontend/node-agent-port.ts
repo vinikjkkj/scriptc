@@ -54,7 +54,7 @@ export function agentPortInfo(L: Lowerer, name: "Agent" | "HttpsAgent"): ClassIn
 
 /** The IR name of one of the port's exported functions. */
 export function agentPortFunction(L: Lowerer, name: string): string | null {
-  const port = L.program.getSourceFile(agentPortPaths()[name === "scIsHttpsAgent" ? 1 : 0]);
+  const port = L.program.getSourceFile(agentPortPaths()[name === "scIsHttpsAgent" || name === "scHttpsAgentName" ? 1 : 0]);
   const decl = port?.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name);
   const symbol = decl?.name ? L.checker.getSymbolAtLocation(decl.name) : undefined;
   const sig = symbol ? L.fnSigsBySymbol.get(symbol) : undefined;
@@ -79,18 +79,26 @@ export function nativeAgentOptions(args: ts.NodeArray<ts.Expression> | undefined
 
 const NATIVE_AGENT_KEYS = new Set(["keepAliveMsecs", "maxSockets", "maxFreeSockets", "timeout", "port", "scheduling"]);
 
+/** The `X` of an `X.prototype.getName` read, else null. */
+export function agentProtoGetName(n: ts.Node): ts.Expression | null {
+  if (!ts.isPropertyAccessExpression(n) || n.name.text !== "getName") return null;
+  const proto = n.expression;
+  return ts.isPropertyAccessExpression(proto) && proto.name.text === "prototype" ? proto.expression : null;
+}
+
 /** The port files this program needs: none, http.Agent's, or both (an https.Agent is extended or built with options). */
 export function agentPortRoots(program: ts.Program): string[] {
   let checker: ts.TypeChecker | null = null;
   let http = false;
   let https = false;
   for (const sf of program.getSourceFiles()) {
-    if (sf.isDeclarationFile || !sf.text.includes("Agent") || !(sf.text.includes("extends") || sf.text.includes("new "))) continue;
+    if (sf.isDeclarationFile || !sf.text.includes("Agent") || !(sf.text.includes("extends") || sf.text.includes("new ") || sf.text.includes(".prototype.getName"))) continue;
     ts.walkPreorder(sf, (n) => {
       if (https) return undefined;
       let used: ts.Expression | null = null;
       if (ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ExtendsKeyword && n.types.length === 1) used = n.types[0]!.expression;
       else if (ts.isNewExpression(n) && !nativeAgentOptions(n.arguments)) used = n.expression;
+      else used = agentProtoGetName(n);
       if (used === null) return undefined;
       checker ??= program.getTypeChecker();
       const module = nodeAgentHeritage(checker, used);

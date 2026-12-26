@@ -207,14 +207,7 @@ export class Agent extends EventEmitter {
   }
 
   getName(options: any = {}): any {
-    let name: string = String(options.host || "localhost");
-    name += ":";
-    if (options.port) name += options.port;
-    name += ":";
-    if (options.localAddress) name += options.localAddress;
-    if (options.family === 4 || options.family === 6) name += `:${options.family}`;
-    if (options.socketPath) name += `:${options.socketPath}`;
-    return name;
+    return scHttpAgentName(options);
   }
 
   addRequest(req: any, options: any, port?: any, localAddress?: any): void {
@@ -374,4 +367,16 @@ export class Agent extends EventEmitter {
 /* `v instanceof http.Agent` when the port is in the program: the runtime's own agent, or a port instance. */
 export function scIsAgent(v: any): boolean {
   return v instanceof http.Agent || (typeof v === "object" && v !== null && v.scAgentPort === true);
+}
+
+/** Agent.prototype.getName reads only its options: `http.Agent.prototype.getName.call(x, options)` is this. */
+export function scHttpAgentName(options: any): any {
+  let name: string = String(options.host || "localhost");
+  name += ":";
+  if (options.port) name += options.port;
+  name += ":";
+  if (options.localAddress) name += options.localAddress;
+  if (options.family === 4 || options.family === 6) name += `:${options.family}`;
+  if (options.socketPath) name += `:${options.socketPath}`;
+  return name;
 }
