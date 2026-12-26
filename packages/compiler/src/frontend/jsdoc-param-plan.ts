@@ -100,6 +100,12 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
   const decls: ts.FunctionDeclaration[] = [];
   const byName = new Map<string, ts.Identifier[]>();
   const names = new Set<string>();
+  const untype = (p: ts.ParameterDeclaration & { name: ts.Identifier }): void => {
+    JSDOC_UNTYPED_EMITTERS.add(p);
+    let untyped = JSDOC_UNTYPED_NAMES.get(program);
+    if (untyped === undefined) JSDOC_UNTYPED_NAMES.set(program, (untyped = new Set()));
+    untyped.add(p.name.text);
+  };
   for (const sf of program.getSourceFiles()) {
     if (sf.isDeclarationFile) continue;
     const js = isJsSourceFile(sf);
@@ -109,6 +115,15 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
       if (js && ts.isFunctionDeclaration(n) && n.name !== undefined && n.body !== undefined && n.parameters.some((p) => claimOf(checker, p) !== null)) {
         decls.push(n);
         names.add(n.name.text);
+      }
+      // A method, constructor or function value has callers the program cannot list, so its emitter claim is never proven.
+      if (js && (ts.isMethodDeclaration(n) || ts.isConstructorDeclaration(n) || ts.isFunctionExpression(n) || ts.isArrowFunction(n)) && n.body !== undefined) {
+        for (const p of n.parameters) {
+          if (typeof claimOf(checker, p) !== "object" || claimOf(checker, p) === null) continue;
+          untype(p as ts.ParameterDeclaration & { name: ts.Identifier });
+          JSDOC_PARAM_PLANS.set(p, "dyn");
+          JSDOC_ESCAPING_FNS.add(n);
+        }
       }
       if (ts.isIdentifier(n)) {
         const list = byName.get(n.text);
@@ -120,9 +135,17 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
       });
     }
   }
-  for (const decl of decls) {
+  // An argument that is itself an untyped emitter parameter proves nothing about the parameter it reaches, so the decisions repeat until none is added.
+  let grew = false;
+  const passesUntyped = (arg: ts.Expression): boolean => {
+    if (!ts.isIdentifier(arg)) return false;
+    const s = checker.getSymbolAtLocation(arg);
+    const d = s === undefined ? undefined : checker.valueDeclarationOf(s);
+    return d !== undefined && JSDOC_UNTYPED_EMITTERS.has(d);
+  };
+  const decide = (decl: ts.FunctionDeclaration): void => {
     const sym = checker.getSymbolAtLocation(decl.name!);
-    if (sym === undefined) continue;
+    if (sym === undefined) return;
     let escapes = decl.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword || m.kind === ts.SyntaxKind.DefaultKeyword) === true;
     const calls: ts.CallExpression[] = [];
     for (const id of byName.get(decl.name!.text) ?? []) {
@@ -145,7 +168,7 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
           break;
         }
         const arg = call.arguments[i];
-        const m = arg === undefined ? "undef" : meets(checker, checker.getTypeAtLocation(arg), claim);
+        const m = arg === undefined ? "undef" : typeof claim === "object" && passesUntyped(arg) ? "other" : meets(checker, checker.getTypeAtLocation(arg), claim);
         if (m === "other") {
           extra = "other";
           break;
@@ -156,14 +179,16 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
       if (typeof claim === "object" && extra !== "other") return;
       const plan: JsDocParamPlan = extra === "other" ? (escapes ? "undef" : "dyn") : extra === "undef" || escapes ? "undef" : "keep";
       if (plan !== "keep") JSDOC_PARAM_PLANS.set(p, plan);
-      if (plan !== "keep" && typeof claim === "object" && ts.isIdentifier(p.name)) {
-        JSDOC_UNTYPED_EMITTERS.add(p);
-        let untyped = JSDOC_UNTYPED_NAMES.get(program);
-        if (untyped === undefined) JSDOC_UNTYPED_NAMES.set(program, (untyped = new Set()));
-        untyped.add(p.name.text);
+      if (plan !== "keep" && typeof claim === "object" && !JSDOC_UNTYPED_EMITTERS.has(p)) {
+        untype(p as ts.ParameterDeclaration & { name: ts.Identifier });
+        grew = true;
       }
     });
-  }
+  };
+  do {
+    grew = false;
+    for (const decl of decls) decide(decl);
+  } while (grew);
   widenReturns(program, checker, byName);
 }
 
