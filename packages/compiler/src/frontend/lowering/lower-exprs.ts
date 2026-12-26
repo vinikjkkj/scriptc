@@ -18583,6 +18583,10 @@ export function ensureString(L: Lowerer, e: IrExpr, node: ts.Node, explicitStrin
       const ms: IrExpr = { kind: "libCall", fn: "date.value", args: [e], type: F64, loc: e.loc };
       return { kind: "libCall", fn: "date.toString", args: [ms], type: STRING, loc: e.loc };
     }
+    if (e.type.kind === "url" || e.type.kind === "searchParams") {
+      // String(url) is its href, String(params) its serialization.
+      return { kind: "libCall", fn: e.type.kind === "url" ? "url.href" : "sp.toString", args: [e], type: STRING, loc: e.loc };
+    }
     if (e.type.kind === "bytes" && e.type.elem === "u8") {
       // String(buf) / String(u8): by the stamped flavor -- Buffer's utf8
       // decode, a plain Uint8Array's comma join, a DataView's tag.
