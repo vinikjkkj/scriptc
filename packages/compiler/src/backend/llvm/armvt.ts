@@ -18,7 +18,9 @@ const BOX_DECL = "declare ptr @scr_box_new_obj(ptr, ptr, ptr)";
 
 const isGlobal = (op: string): boolean => op.startsWith("@");
 
-export function rewriteArmDescriptors(text: string): string {
+/** Rewrites the module's text blocks (text-blocks.ts) in place. Every union call of the module is rewritten before any box call:
+ * that is the order the descriptors are numbered in. */
+export function rewriteArmDescriptors(blocks: string[]): void {
   const descs = new Map<string, string>();
   const nameOf = (retain: string, release: string): string => {
     const key = `${retain}|${release}`;
@@ -29,33 +31,32 @@ export function rewriteArmDescriptors(text: string): string {
     }
     return name;
   };
-  let out = text.replace(UNION_CALL, (m, tag: string, v: string, retain: string, release: string, trace: string) => {
+  const union = (m: string, tag: string, v: string, retain: string, release: string, trace: string): string => {
     if (!isGlobal(retain) || !isGlobal(release) || (trace !== "null" && !isGlobal(trace))) {
       return `call ptr @scr_union_new_ref_rt(i32 ${tag}, ptr ${v}, ptr ${retain}, ptr ${release}, ptr ${trace})`;
     }
     return `call ptr @scr_union_new_refd(i32 ${tag}, ptr ${v}, ptr ${nameOf(retain, release)}, i1 ${trace === "null" ? "false" : "true"})`;
-  });
-  out = out.replace(BOX_CALL, (m, retain: string, release: string, trace: string) => {
+  };
+  const box = (m: string, retain: string, release: string, trace: string): string => {
     if (!isGlobal(retain) || !isGlobal(release) || (trace !== "null" && !isGlobal(trace))) {
       return `call ptr @scr_box_new_obj_rt(ptr ${retain}, ptr ${release}, ptr ${trace})`;
     }
     return `call ptr @scr_box_new_objd(ptr ${nameOf(retain, release)}, i1 ${trace === "null" ? "false" : "true"})`;
-  });
-  out = out.split(UNION_DECL).join(
-    [
-      "declare ptr @scr_union_new_refd(i32, ptr, ptr, i1 zeroext)",
-      "declare ptr @scr_union_new_ref_rt(i32, ptr, ptr, ptr, ptr)",
-    ].join("\n"),
-  );
-  out = out.split(BOX_DECL).join(
-    ["declare ptr @scr_box_new_objd(ptr, i1 zeroext)", "declare ptr @scr_box_new_obj_rt(ptr, ptr, ptr)"].join("\n"),
-  );
-  if (descs.size === 0) return out;
+  };
+  for (let i = 0; i < blocks.length; i++) blocks[i] = blocks[i]!.replace(UNION_CALL, union);
+  for (let i = 0; i < blocks.length; i++) blocks[i] = blocks[i]!.replace(BOX_CALL, box);
+  const unionDecls = ["declare ptr @scr_union_new_refd(i32, ptr, ptr, i1 zeroext)", "declare ptr @scr_union_new_ref_rt(i32, ptr, ptr, ptr, ptr)"].join("\n");
+  const boxDecls = ["declare ptr @scr_box_new_objd(ptr, i1 zeroext)", "declare ptr @scr_box_new_obj_rt(ptr, ptr, ptr)"].join("\n");
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i]!.includes(UNION_DECL)) blocks[i] = blocks[i]!.split(UNION_DECL).join(unionDecls);
+    if (blocks[i]!.includes(BOX_DECL)) blocks[i] = blocks[i]!.split(BOX_DECL).join(boxDecls);
+  }
+  if (descs.size === 0) return;
   const rows: string[] = ["", "; arm descriptors: one constant { retain, release } per distinct pair, see backend/llvm/armvt.ts"];
   for (const [key, name] of descs) {
     const [retain, release] = key.split("|");
     rows.push(`${name} = internal constant { ptr, ptr } { ptr ${retain}, ptr ${release} }, align 8`);
   }
   rows.push("");
-  return out + rows.join("\n");
+  blocks[blocks.length - 1] += rows.join("\n");
 }

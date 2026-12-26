@@ -60,7 +60,7 @@
  * decides whether the second half is worth building. */
 
 import { createHash } from "node:crypto";
-import { chmod, copyFile, mkdir, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, copyFile, mkdir, open, readFile, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -543,9 +543,21 @@ export async function readEarlyBuildCache(
 const emittedDigests = new Map<string, string>();
 
 /** writeFile for a unit the build emits and may publish: remembers what this process wrote. */
-export async function writeEmitted(path: string, text: string): Promise<void> {
-  await writeFile(path, text);
-  emittedDigests.set(resolve(path), digestBytes(Buffer.from(text, "utf8")));
+export async function writeEmitted(path: string, text: string | readonly string[]): Promise<void> {
+  // Blocks (backend/text-blocks.ts) are written and hashed one at a time: same file and same digest as the joined text.
+  const blocks = typeof text === "string" ? [text] : text;
+  const hash = createHash("sha256");
+  const file = await open(path, "w");
+  try {
+    for (let i = 0; i < blocks.length; i++) {
+      const bytes = Buffer.from(i === 0 ? blocks[i]! : `\n${blocks[i]!}`, "utf8");
+      hash.update(bytes);
+      await file.writeFile(bytes);
+    }
+  } finally {
+    await file.close();
+  }
+  emittedDigests.set(resolve(path), hash.digest("hex"));
 }
 
 /* ── publish ─────────────────────────────────────────────────────────────── */
