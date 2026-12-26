@@ -20403,6 +20403,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27310-record-function-members-read-late.ts": {
+   "order": [
+    "<repo>/tests/corpus/27310-record-function-members-read-late.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2732-create-secret-key.ts": {
    "order": [
     "<repo>/tests/corpus/2732-create-secret-key.ts"
