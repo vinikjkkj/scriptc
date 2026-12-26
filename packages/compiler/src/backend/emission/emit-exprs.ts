@@ -5783,6 +5783,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           }
           case "http.agentLike":
             return finish(`scr_http_agent_like_value(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "http.clientEvents":
+            return finish(`scr_http_client_events(${arg(0)})`);
           case "http.clientAssignSocket":
             E.line(`scr_http_client_assign_socket(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };

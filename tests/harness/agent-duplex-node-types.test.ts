@@ -13,7 +13,7 @@ import { exeName } from "./exe.js";
 const execFileAsync = promisify(execFile);
 const fixtures = join(import.meta.dirname, "../fixtures/node-types");
 
-for (const name of ["agent-duplex", "agent-options"]) for (const backend of ["c", "llvm"] as const) {
+for (const name of ["agent-duplex", "agent-options", "agent-events"]) for (const backend of ["c", "llvm"] as const) {
   const entry = join(fixtures, `${name}.ts`);
   test(`node-types: ${name} matches Node on --backend ${backend}`, async () => {
     const outDir = mkdtempSync(join(tmpdir(), "scriptc-agent-duplex-"));
