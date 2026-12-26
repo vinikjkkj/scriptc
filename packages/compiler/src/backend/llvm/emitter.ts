@@ -1550,7 +1550,9 @@ const LIB_FN_SYMS: Record<string, string> = {
   "promise.payloadF64": "scr_promise_payload_f64",
   "promise.payloadBool": "scr_promise_payload_bool",
   "promise.payloadStr": "scr_promise_payload_str",
-  "promise.payloadRef": "scr_promise_payload_ref",
+  "promise.payloadRef": "scr_promise_payload_as",
+  "promise.asDyn": "scr_promise_as_dyn",
+  "promise.asTyped": "scr_promise_as_typed",
   // encodeURI never throws; the WHATWG base64 globals throw the
   // catchable DOMException InvalidCharacterError (may-throw), and the
   // zero-argument form always throws ERR_MISSING_ARGS.
@@ -5271,9 +5273,9 @@ class LlEmitter {
       B.line(`${t} = call ptr @scr_coro_take_dyn(ptr %sc_b, ptr ${aw})`);
       out = this.own({ name: t, type: resultType });
     } else {
-      this.declare(`declare ptr @scr_coro_take_ref(ptr, ptr)`);
+      this.declare(`declare ptr @scr_coro_take_as(ptr, ptr, i32)`);
       const t = B.tmp();
-      B.line(`${t} = call ptr @scr_coro_take_ref(ptr %sc_b, ptr ${aw})`);
+      B.line(`${t} = call ptr @scr_coro_take_as(ptr %sc_b, ptr ${aw}, i32 ${resultType.kind === "dyn" ? 1 : 0})`);
       out = this.own({ name: t, type: resultType });
     }
     this.declare(`declare void @scr_promise_release(ptr)`);
@@ -5573,9 +5575,9 @@ class LlEmitter {
       B.line(`${x} = call zeroext i1 @scr_coro_take_bool(ptr %sc_b, ptr ${aw})`);
       awaited = { name: x, type: inner };
     } else {
-      this.declare(`declare ptr @scr_coro_take_ref(ptr, ptr)`);
+      this.declare(`declare ptr @scr_coro_take_as(ptr, ptr, i32)`);
       const x = B.tmp();
-      B.line(`${x} = call ptr @scr_coro_take_ref(ptr %sc_b, ptr ${aw})`);
+      B.line(`${x} = call ptr @scr_coro_take_as(ptr %sc_b, ptr ${aw}, i32 ${inner.kind === "dyn" ? 1 : 0})`);
       awaited = { name: x, type: inner };
     }
     // The take's +1 passes straight into the union box, exactly as the fiber
@@ -12074,7 +12076,9 @@ class LlEmitter {
             elem.kind === "f64" ? "scr_promise_all_store_f64"
             : elem.kind === "bool" ? "scr_promise_all_store_bool"
             : elem.kind === "string" ? "scr_promise_all_store_str"
-            : "scr_promise_all_store_ref";
+            : elem.kind === "dyn"
+              ? "scr_promise_all_store_dyn"
+              : "scr_promise_all_store_typed";
           this.declare(`declare void @${store}(ptr, double, ptr)`);
           this.declare(`declare double @scr_arr_len(ptr)`);
           const len = B.tmp();
@@ -14326,10 +14330,10 @@ class LlEmitter {
         this.declare(`declare void @scr_str_release_v(ptr)`);
       } else {
         const fv = vAdapters(this, from);
-        this.declare(`declare ptr @scr_promise_payload_ref(ptr)`);
+        this.declare(`declare ptr @scr_promise_payload_as(ptr, i32)`);
         this.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
         d.push(
-          `  %x = call ptr @scr_promise_payload_ref(ptr %src)`,
+          `  %x = call ptr @scr_promise_payload_as(ptr %src, i32 ${from.kind === "dyn" ? 1 : 0})`,
           `  %u = call ptr @scr_union_new_ref(i32 ${tag}, ptr %x, ptr ${fv.retain}, ptr ${fv.release}, ptr ${traceArg(this, from)})`,
         );
       }
@@ -14341,10 +14345,10 @@ class LlEmitter {
     // result's tags (payloads retained through each arm's own adapters).
     const fromDef = this.unionsById.get(from.unionId);
     if (!fromDef) throw new Error("llvm emitter bug: race adapter from an unknown union");
-    this.declare(`declare ptr @scr_promise_payload_ref(ptr)`);
+    this.declare(`declare ptr @scr_promise_payload_as(ptr, i32)`);
     this.declare(`declare void @scr_union_release(ptr)`);
     d.push(
-      `  %u0 = call ptr @scr_promise_payload_ref(ptr %src)`,
+      `  %u0 = call ptr @scr_promise_payload_as(ptr %src, i32 0)`,
       `  %tagp = getelementptr inbounds %ScrUnion, ptr %u0, i64 0, i32 1`,
       `  %tag = load i32, ptr %tagp`,
       `  %slot = alloca ptr`,
@@ -14424,7 +14428,7 @@ class LlEmitter {
     if (inner.kind === "union" && !innerDef) {
       throw new Error("llvm emitter bug: adopt adapter payload union unknown");
     }
-    this.declare(`declare ptr @scr_promise_payload_ref(ptr)`);
+    this.declare(`declare ptr @scr_promise_payload_as(ptr, i32)`);
     this.declare(`declare void @scr_union_release(ptr)`);
     this.declare(`declare void @scr_promise_race_add(ptr, ptr, ptr)`);
     this.declare(`declare void @scr_promise_adapt_copy(ptr, ptr)`);
@@ -14437,7 +14441,7 @@ class LlEmitter {
     const d: string[] = [
       `define internal void @${sym}(ptr %dst, ptr %src) ${FN_ATTRS} { ; ${key}`,
       `entry:`,
-      `  %u0 = call ptr @scr_promise_payload_ref(ptr %src)`,
+      `  %u0 = call ptr @scr_promise_payload_as(ptr %src, i32 0)`,
       `  %tagp = getelementptr inbounds %ScrUnion, ptr %u0, i64 0, i32 1`,
       `  %tag = load i32, ptr %tagp`,
       `  switch i32 %tag, label %done [ ${def.arms.map((_, i) => `i32 ${i}, label %a${i}`).join(" ")} ]`,
@@ -21125,6 +21129,14 @@ class LlEmitter {
       B.line(`${fm} = and i8 ${fv}, 2`);
       B.line(`${fr} = icmp ne i8 ${fm}, 0`);
       return { name: fr, type: e.type };
+    }
+    if (e.fn === "promise.payloadRef") {
+      // Every reference read of a settled promise names the representation the reader's type asks for.
+      const p = this.emitExpr(e.args[0]!);
+      this.declare(`declare ptr @scr_promise_payload_as(ptr, i32)`);
+      const t = B.tmp();
+      B.line(`${t} = call ptr @scr_promise_payload_as(ptr ${p.name}, i32 ${e.type.kind === "dyn" ? 1 : 0})`);
+      return this.own({ name: t, type: e.type });
     }
     const sym = LIB_FN_SYMS[e.fn];
     if (sym === undefined) throw new LlvmUnsupportedError(`libCall:${e.fn}`, e.loc);
