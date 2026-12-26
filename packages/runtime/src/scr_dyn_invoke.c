@@ -3283,7 +3283,6 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
           return NULL;
         }
       }
-      scr_str_release(sep);
       ScrStr *joined = scr_jb_finish(&b);
       /* Strings only, so reading them again runs nothing: join the pieces themselves where halves may meet. */
       if (halves && !other && !scr_exc_pending()) {
@@ -3299,6 +3298,7 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
         joined = scr_str_join_halves(ops, n);
         free(ops);
       }
+      scr_str_release(sep);
       ScrDyn *r = scr_dyn_new_str(joined); /* retains */
       scr_str_release(joined);
       return r;

@@ -16,3 +16,9 @@ function f(s, a, b) {
   return [o, o.length, o.charCodeAt(0), parts.join(""), parts.join("").length, p, p === s, q === s, r === s, t === s, u === s, `${parts[0]}${parts[1]}`, parts[0] + parts[1], String.fromCodePoint(a) + String.fromCodePoint(b)];
 }
 console.log(f(JSON.parse('"ab\\ud83c\\udf89cd"'), Number(process.argv.length > 99 ? 1 : 55356), 57225));
+function g(v) {
+  const m = v.s.match(/./g);
+  console.log(v.s.split(/x/).join("|"), v.s.replace(/./g, (c) => c), v.s.replace(/x/g, () => "-"));
+  console.log(m.length, m.join(""), m.join("").length, m.join("-").length, v.s.replace(/(.)/g, "$1"), v.s.replace(/(x)/g, "[$1$&]"));
+}
+g(JSON.parse('{"s":"a \\ud83c\\udf89x\\ud83d\\ude00 b"}'));
