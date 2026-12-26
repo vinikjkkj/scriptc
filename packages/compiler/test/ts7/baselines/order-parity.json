@@ -19414,9 +19414,27 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26718-http-own-agent-rewrites-the-pending-request.ts": {
+   "order": [
+    "<repo>/tests/corpus/26718-http-own-agent-rewrites-the-pending-request.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26719-http-own-agent-request-header-members.ts": {
+   "order": [
+    "<repo>/tests/corpus/26719-http-own-agent-request-header-members.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2672-http-request-response-callback.ts": {
    "order": [
     "<repo>/tests/corpus/2672-http-request-response-callback.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26720-http-own-agent-request-events-and-lifecycle.ts": {
+   "order": [
+    "<repo>/tests/corpus/26720-http-own-agent-request-events-and-lifecycle.ts"
    ],
    "diags": []
   },
