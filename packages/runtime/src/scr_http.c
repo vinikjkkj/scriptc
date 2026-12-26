@@ -2527,7 +2527,8 @@ static void scr_http_conn_timeout(void *ctx) {
   ScrHttpConn *conn = (ScrHttpConn *)ctx;
   if (conn->client_mode || conn->sock == NULL) return;
   bool handled = false;
-  if (conn->req != NULL && !conn->req->ended && conn->req->timeout_ls.n > 0) {
+  /* Node asks `req.complete`: a message that arrived in full is complete even while its unread body holds 'end' back. */
+  if (conn->req != NULL && !conn->req->completed && !conn->req->ended && conn->req->timeout_ls.n > 0) {
     handled = true;
     scr_net_fire0_this(&conn->req->timeout_ls, conn->req, SCR_DYNH_HTTP_REQ);
     if (scr_exc_pending()) return;
