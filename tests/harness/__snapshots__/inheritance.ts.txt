@@ -33,7 +33,7 @@ inheritance.ts:54:3 - error SC1090: redeclaring inherited fields at a different 
      |   ^~~~
   55 | }
 
-inheritance.ts:60:3 - error SC1090: overriding a method with a different signature (parameters must match the base declaration exactly, except for trailing optional ones the override adds; the return type must match, or be a value the base's 'unknown' can hold) is not supported yet
+inheritance.ts:60:3 - error SC1090: overriding a method with a different signature (parameters must match the base declaration exactly, except for trailing optional ones the override adds; the return type must match, be a narrower one (a subclass, or an arm of the base's union), or be a value the base's 'unknown' can hold) is not supported yet
 
   59 | class Bivariant extends Animal {
   60 |   feed(other: Bivariant): string {
