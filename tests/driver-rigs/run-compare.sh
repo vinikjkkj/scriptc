@@ -45,6 +45,19 @@ if [ "${driver#ws-peer}" != "$driver" ]; then
   echo "--- node stdout"; cat "$out/$driver.node.out"
   exit $rc
 fi
+# A black hole: an IPv6 address on a dummy link, which drops every packet, listed before 127.0.0.1 for hole.test.
+if [ "${driver%-llvm}" = zapo-proxy114hole ]; then
+  sudo ip link add hole0 type dummy && sudo ip addr add 2001:db8::1/64 dev hole0 nodad && sudo ip link set hole0 up || exit 1
+  printf '2001:db8::2 hole.test\n127.0.0.1 hole.test\n' | sudo tee -a /etc/hosts >/dev/null
+  # positive control: the address takes a connect and never answers it
+  node -e 'const s=require("net").connect({host:"2001:db8::2",port:9});let v="silent for 3 s";s.on("error",(e)=>{v=e.code});s.on("connect",()=>{v="connected"});setTimeout(()=>{console.log("black hole:",v);s.destroy()},3000)'
+  ( cd "$here" && timeout 120 node --no-warnings --import tsx "$entry" ) > "$out/$driver.node.out" 2> "$out/$driver.node.err"; echo "exit=$?" >> "$out/$driver.node.out"
+  timeout 120 "$bin" > "$out/$driver.bin.out" 2> "$out/$driver.bin.err"; echo "exit=$?" >> "$out/$driver.bin.out"
+  echo "--- node"; grep -E "^app|^exit" "$out/$driver.node.out"; grep elapsed "$out/$driver.node.err"
+  echo "--- binary"; grep -E "^app|^exit" "$out/$driver.bin.out"; grep elapsed "$out/$driver.bin.err"; tail -5 "$out/$driver.bin.err"
+  cmp -s <(grep -E "^app|^exit" "$out/$driver.node.out") <(grep -E "^app|^exit" "$out/$driver.bin.out")
+  exit $?
+fi
 # zapo-proxy is the client of a scenario: peer.mts (on Node) is the fake server, the CONNECT proxy and the phone. The Node
 # client runs first and has to finish the whole scenario, or there is no reference to compare with.
 if [ "${driver#zapo-proxy}" != "$driver" ]; then

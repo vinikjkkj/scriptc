@@ -35,6 +35,9 @@ case "${base%-llvm}" in
   zapo-proxy114perf|zapo-proxy114cuts|zapo-proxy114cuts-llvm) entry=zapo-proxy114/zapo-userperf.ts; extra=(--npm-static ws)
                     [ "$driver" = zapo-proxy114cuts-llvm ] && backend=llvm
                     cp -f "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
+  # zapo dialing a host whose first address never answers (run-compare.sh sets the host up on the runner).
+  zapo-proxy114hole) entry=zapo-proxy114/zapo-hole.ts; extra=(--npm-static ws)
+                    cp -f "$here/zapo-proxy/zapo-hole.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy114/" ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)
