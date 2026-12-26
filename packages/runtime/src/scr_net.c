@@ -6238,6 +6238,22 @@ void scr_net_set_dynh_http_on(bool (*fn)(ScrNetServer *, const char *, const Scr
   scr_net_dynh_http_on = fn;
 }
 
+static ScrNetLs *(*scr_net_dynh_http_ls)(ScrNetServer *s, const char *event);
+void scr_net_set_dynh_http_ls(ScrNetLs *(*fn)(ScrNetServer *, const char *)) { scr_net_dynh_http_ls = fn; }
+
+static bool scr_net_ls_remove_dyn(ScrNetLs *l, const ScrDyn *fn);
+static bool scr_net_dynh_name_is(const ScrDyn *name, const char *lit);
+
+/* The listener list of a server for `name`; NULL when nothing can be registered under it. */
+static ScrNetLs *scr_net_dynh_srv_ls(ScrNetServer *s, const ScrDyn *name) {
+  if (name->kind != SCR_DYN_STR) return NULL;
+  if (scr_net_dynh_name_is(name, "listening")) return &s->listening_cbs;
+  if (scr_net_dynh_name_is(name, "close")) return &s->close_ls;
+  if (scr_net_dynh_name_is(name, "error")) return &s->err_ls;
+  if (scr_net_dynh_name_is(name, "connection") || (s->defer_conn && scr_net_dynh_name_is(name, "secureConnection"))) return &s->conn_ls;
+  return scr_net_dynh_http_ls ? scr_net_dynh_http_ls(s, name->v.str->data) : NULL;
+}
+
 static void scr_net_dynh_srv_unsupported(const char *member, const char *why) {
   char msg[160];
   int n = snprintf(msg, sizeof msg, "'Server.prototype.%s' on a dynamic value is not supported yet%s%s",
@@ -6323,6 +6339,23 @@ static ScrDyn *scr_net_dynh_srv_invoke(void *h, ScrDyn *self, const char *method
     }
     return scr_dyn_retain(self);
   }
+  if (strcmp(method, "removeListener") == 0 || strcmp(method, "off") == 0) {
+    const ScrDyn *cb = argc > 1 ? args[1] : scr_dyn_undefined();
+    scr_dyn_check_listener(cb, "listener");
+    if (scr_exc_pending()) return NULL;
+    ScrNetLs *l = scr_net_dynh_srv_ls(s, argc > 0 ? args[0] : scr_dyn_undefined());
+    if (l != NULL) scr_net_ls_remove_dyn(l, cb);
+    return scr_dyn_retain(self);
+  }
+  if (strcmp(method, "removeAllListeners") == 0 && argc > 0) {
+    ScrNetLs *l = scr_net_dynh_srv_ls(s, args[0]);
+    if (l != NULL) scr_net_ls_remove_dyn(l, NULL);
+    return scr_dyn_retain(self);
+  }
+  if (strcmp(method, "listenerCount") == 0 && argc == 1) {
+    ScrNetLs *l = scr_net_dynh_srv_ls(s, args[0]);
+    return scr_dyn_new_num(l != NULL ? (double)l->n : 0);
+  }
   if (strcmp(method, "listen") == 0) {
     if (argc == 4) {
       scr_net_listen_node(s, args[0], args[1], args[2], args[3]);
@@ -6387,7 +6420,7 @@ static ScrDyn *scr_net_dynh_srv_invoke(void *h, ScrDyn *self, const char *method
   }
   {
     static const char *const known[] = { "ref", "unref", "setTimeout", "getConnections",
-      "off", "removeListener", "removeAllListeners", "emit", "prependListener",
+      "removeAllListeners", "emit", "prependListener",
       "prependOnceListener", "listenerCount", "listeners", "closeAllConnections",
       "closeIdleConnections", NULL };
     for (size_t i = 0; known[i]; i++) {
