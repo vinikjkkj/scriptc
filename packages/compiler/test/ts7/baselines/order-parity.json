@@ -30942,6 +30942,12 @@
     "<repo>/tests/corpus/27116-upgraded-socket-delivers-error-to-its-listeners.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27117-socket-and-stream-methods-as-values.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27117-socket-and-stream-methods-as-values.cjs"
+   ],
+   "diags": []
   }
  }
 }
