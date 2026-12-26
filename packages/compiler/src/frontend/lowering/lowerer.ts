@@ -6131,6 +6131,11 @@ export class Lowerer {
 
   private noteViewCast(t: IrType, seen: Set<string>): void {
     switch (t.kind) {
+      case "func":
+        // a function crossing from dynamic answers through an adapter that casts its result (`new v(...)` through a
+        // construct-signature slot reads its instance here): the same cast, so the same grant.
+        this.noteViewCast(t.ret, seen);
+        return;
       case "array":
         this.noteViewCast(t.elem, seen);
         return;
