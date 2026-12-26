@@ -21528,6 +21528,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27724-a-socks5-client-reads-every-bind-answer-and-each-refusal.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27724-a-socks5-client-reads-every-bind-answer-and-each-refusal.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
