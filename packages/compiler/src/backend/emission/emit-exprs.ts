@@ -8029,6 +8029,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_process_on_warning(${arg(0)})`);
           case "process.offWarning":
             return finish(`scr_process_off_warning(${arg(0)})`);
+          case "cjs.cycleLoading":
+            return finish(`scr_dyn_cycle_loading(${arg(0)})`);
+          case "cjs.cycleLoaded":
+            return finish(`scr_dyn_cycle_loaded(${arg(0)})`);
           case "process.emitWarning":
             return finish(`scr_process_emit_warning(${arg(0)})`);
           case "util.deprecationWarn":
