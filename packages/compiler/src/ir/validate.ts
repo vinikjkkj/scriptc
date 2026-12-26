@@ -1472,6 +1472,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "dyn.forInPlain": { argTypes: [DYN, STRING], result: BOOL },
   "dyn.objectToString": { argTypes: [DYN], result: STRING },
   "dyn.assign": { argTypes: [DYN, DYN], result: DYN },
+  "dyn.restOf": { argTypes: [DYN, DYN], result: DYN },
   "dyn.packPush": { argTypes: [DYN, DYN], result: VOID },
   "dyn.packPushSpread": { argTypes: [DYN, DYN, STRING], result: VOID },
   "dyn.packPushSpreadIter": { argTypes: [DYN, DYN], result: VOID },

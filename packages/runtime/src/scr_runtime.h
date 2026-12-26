@@ -6751,6 +6751,9 @@ ScrDyn *scr_dyn_assign(ScrDyn *target, const ScrDyn *src);
  * spread expression; MAY THROW pending) — then assign_all copies each
  * pack element's own members onto the target left to right and answers
  * the target retained (+1; ToObject TypeError on a nullish target). */
+/* `const { a, ...rest } = src` over a dyn value: a fresh object of every own enumerable property of `src` but the
+ * names in `skip` (a dyn array of strings), in order; a skipped getter is not run. +1, or NULL pending. */
+ScrDyn *scr_dyn_rest_of(const ScrDyn *src, const ScrDyn *skip);
 void scr_dyn_pack_push(ScrDyn *pack, ScrDyn *v);
 void scr_dyn_pack_push_spread(ScrDyn *pack, const ScrDyn *src, const ScrStr *what);
 /* The iterated-path twin — a spread that is NOT the single last argument

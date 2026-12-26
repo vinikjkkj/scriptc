@@ -250,7 +250,10 @@ function dynCheckOn(E: CEmitter, e: Extract<IrExpr, { kind: "dynCheck" }>, dyn: 
     // of an error text, not a behaviour.
     const where = process.env["SCRIPTC_DC_WHERE"] === "1"
       ? `&(ScrDynPath){ NULL, ${cStringLiteral(Buffer.from(`${e.loc.file}@${String(e.loc.start)}`, "utf8"))}, 0 }`
-      : "NULL";
+      : e.value.kind === "dynKeyGet" && e.value.option === true && e.value.key.kind === "strLit"
+        // a connect option: the message names it (scr_dyn_check_fail reads the leading \001)
+        ? `&(ScrDynPath){ NULL, ${cStringLiteral(Buffer.from(`\u0001${e.value.key.value}`, "utf8"))}, 0 }`
+        : "NULL";
     // SCRIPTC_DC_CENSUS=1 — the COMPILE-TIME instrument for this family,
     // and the twin SCRIPTC_DC_WHERE has no way to be. DC_WHERE renames a
     // path segment in a message only a check that FIRES ever prints, so
@@ -8516,6 +8519,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             // Object.assign over dyn values: own members copy, the target
             // returns (+1); non-object receivers throw like Node.
             return finish(`scr_dyn_assign(${arg(0)}, ${arg(1)})`);
+          case "dyn.restOf":
+            // `{ a, ...rest } = o` over a dyn object: every other own property, in order.
+            return finish(`scr_dyn_rest_of(${arg(0)}, ${arg(1)})`);
           case "dyn.packPush":
             // Variadic Object.assign's source pack: a plain source
             // retains in (both args borrowed). Never throws.

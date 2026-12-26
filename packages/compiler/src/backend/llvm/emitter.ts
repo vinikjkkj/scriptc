@@ -1611,6 +1611,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "dyn.forInPlain": "scr_dyn_forin_plain",
   "dyn.objectToString": "scr_dyn_object_to_string",
   "dyn.assign": "scr_dyn_assign",
+  "dyn.restOf": "scr_dyn_rest_of",
   // variadic Object.assign: the source pack (push never throws; the
   // spread flatten throws V8's spread-call TypeErrors) and the final
   // left-to-right copy (ToObject TypeError on a nullish target).
@@ -12461,8 +12462,14 @@ class LlEmitter {
         const dynV = this.emitExpr(e.value);
         const helper = this.dyn.dynCheckHelper(e.type);
         const ty = this.llType(e.type);
+        // a connect option: the message names it (scr_dyn_check_fail reads the leading \001)
+        let path = "null";
+        if (e.value.kind === "dynKeyGet" && e.value.option === true && e.value.key.kind === "strLit") {
+          const key = this.cstr(`\u0001${e.value.key.value}`);
+          path = this.addGlobal("sc_opt_path", (sym) => `@${sym} = private unnamed_addr constant { ptr, ptr, i64 } { ptr null, ptr ${key}, i64 0 }`);
+        }
         const t = B.tmp();
-        B.line(`${t} = call ${ty === "i1" ? "zeroext i1" : ty} @${helper}(ptr ${dynV.name}, ptr null)`);
+        B.line(`${t} = call ${ty === "i1" ? "zeroext i1" : ty} @${helper}(ptr ${dynV.name}, ptr ${path})`);
         const out = this.own({ name: t, type: e.type });
         this.emitPendingCheck();
         return out;
