@@ -27,6 +27,130 @@ static IcSite *ic_s;
 static unsigned long long ic_total, ic_lost;
 static uintptr_t ic_lo, ic_hi, ic_base;
 
+static int ic_init(void);
+
+/* The object side: every OBJ that was given a member is followed until it dies. A prefix hash per append is the transition a shared layout
+ * table would hold; the hash at death (or at the dump, for the living) is the object's layout. */
+#define IC_LIVE (1u << 20)
+#define IC_SET (1u << 17)
+typedef struct { const ScrDyn *d; unsigned long long h; unsigned read, late, del; uint32_t members, keybytes, copies; } IcObj;
+typedef struct { unsigned long long h, n; } IcCnt;
+static IcObj *ic_o;
+static IcCnt ic_prefix[IC_SET], ic_final[IC_SET];
+static unsigned long long ic_nobj, ic_died, ic_late_obj, ic_del_obj, ic_app_lit, ic_app_copy, ic_copy_bytes, ic_set_lost, ic_obj_lost;
+static unsigned long long ic_live, ic_live_members, ic_live_copies, ic_live_bytes, ic_peak[4];
+
+static void ic_count(IcCnt *set, unsigned long long h) {
+  unsigned i = (unsigned)(h >> 40) & (IC_SET - 1), probes = 0;
+  while (set[i].n != 0 && set[i].h != h) {
+    i = (i + 1) & (IC_SET - 1);
+    if (++probes > 256) { ic_set_lost++; return; }
+  }
+  set[i].h = h;
+  set[i].n++;
+}
+
+static unsigned ic_home(const ScrDyn *d) { return (unsigned)((((uintptr_t)d >> 4) * 0x9E3779B97F4A7C15ull) >> 40) & (IC_LIVE - 1); }
+
+static IcObj *ic_find(const ScrDyn *d, int make) {
+  if (ic_o == NULL) {
+    if (!make || !ic_init()) return NULL;
+    ic_o = calloc(IC_LIVE, sizeof *ic_o);
+    if (ic_o == NULL) return NULL;
+  }
+  unsigned i = ic_home(d), probes = 0;
+  while (ic_o[i].d != NULL && ic_o[i].d != d) {
+    i = (i + 1) & (IC_LIVE - 1);
+    if (++probes > 512) { ic_obj_lost++; return NULL; }
+  }
+  if (ic_o[i].d == d) return &ic_o[i];
+  if (!make) return NULL;
+  ic_o[i] = (IcObj){ .d = d, .h = 1469598103934665603ull };
+  ic_nobj++;
+  ic_live++;
+  return &ic_o[i];
+}
+
+static unsigned long long ic_step(unsigned long long h, const char *key, size_t len) {
+  for (size_t k = 0; k < len; k++) h = (h ^ (unsigned char)key[k]) * 1099511628211ull;
+  return (h ^ 0xff) * 1099511628211ull;
+}
+
+void ic_append(const ScrDyn *d) {
+  IcObj *o = ic_find(d, 1);
+  if (o == NULL) return;
+  const ScrDynEntry *e = &d->v.obj.entries[d->v.obj.len - 1];
+  o->h = ic_step(o->h, e->key, e->key_len);
+  ic_count(ic_prefix, o->h);
+  if (o->read && !o->late) { o->late = 1; ic_late_obj++; }
+  o->members++;
+  ic_live_members++;
+  if (e->key_static) ic_app_lit++;
+  else {
+    ic_app_copy++;
+    ic_copy_bytes += e->key_len + 1;
+    o->copies++;
+    o->keybytes += e->key_len + 1;
+    ic_live_copies++;
+    ic_live_bytes += e->key_len + 1;
+  }
+  if (ic_live_members > ic_peak[1]) { ic_peak[0] = ic_live; ic_peak[1] = ic_live_members; ic_peak[2] = ic_live_copies; ic_peak[3] = ic_live_bytes; }
+}
+
+static unsigned long long ic_hash_obj(const ScrDyn *d) {
+  unsigned long long h = 1469598103934665603ull;
+  for (size_t i = 0; i < d->v.obj.len; i++) h = ic_step(h, d->v.obj.entries[i].key, d->v.obj.entries[i].key_len);
+  return h;
+}
+
+void ic_unset(const ScrDyn *d) {
+  IcObj *o = ic_find(d, 0);
+  if (o == NULL) return;
+  if (!o->del) { o->del = 1; ic_del_obj++; }
+  o->h = ic_hash_obj(d);
+  if (o->members != 0) { o->members--; ic_live_members--; }
+}
+
+void ic_dead(const ScrDyn *d) {
+  IcObj *o = ic_find(d, 0);
+  if (o == NULL) return;
+  ic_count(ic_final, o->h);
+  ic_died++;
+  ic_live--;
+  ic_live_members -= o->members;
+  ic_live_copies -= o->copies;
+  ic_live_bytes -= o->keybytes;
+  unsigned i = (unsigned)(o - ic_o), k = i;
+  for (;;) { /* backward shift: no tombstones */
+    k = (k + 1) & (IC_LIVE - 1);
+    if (ic_o[k].d == NULL) break;
+    const unsigned home = ic_home(ic_o[k].d);
+    if (((k - home) & (IC_LIVE - 1)) >= ((k - i) & (IC_LIVE - 1))) { ic_o[i] = ic_o[k]; i = k; }
+  }
+  ic_o[i].d = NULL;
+}
+
+static void ic_dump_objs(FILE *f) {
+  unsigned long long prefixes = 0, layouts = 0, b[5] = {0}, objs[5] = {0};
+  for (unsigned i = 0; i < IC_SET; i++) if (ic_prefix[i].n != 0) prefixes++;
+  static IcCnt all[IC_SET];
+  memcpy(all, ic_final, sizeof all);
+  if (ic_o != NULL)
+    for (unsigned i = 0; i < IC_LIVE; i++) if (ic_o[i].d != NULL) ic_count(all, ic_o[i].h);
+  for (unsigned i = 0; i < IC_SET; i++) {
+    const unsigned long long n = all[i].n;
+    if (n == 0) continue;
+    layouts++;
+    const int c = n == 1 ? 0 : n <= 10 ? 1 : n <= 100 ? 2 : n <= 1000 ? 3 : 4;
+    b[c]++;
+    objs[c] += n;
+  }
+  fprintf(f, "O objects=%llu died=%llu layouts=%llu prefixes=%llu late_add=%llu deleted=%llu app_lit=%llu app_copy=%llu copy_bytes=%llu set_lost=%llu obj_lost=%llu\n",
+          ic_nobj, ic_died, layouts, prefixes, ic_late_obj, ic_del_obj, ic_app_lit, ic_app_copy, ic_copy_bytes, ic_set_lost, ic_obj_lost);
+  fprintf(f, "H layouts_by_objects(1,2-10,11-100,101-1000,more)=%llu,%llu,%llu,%llu,%llu objects=%llu,%llu,%llu,%llu,%llu\n", b[0], b[1], b[2], b[3], b[4], objs[0], objs[1], objs[2], objs[3], objs[4]);
+  fprintf(f, "P at_peak_members objects=%llu members=%llu key_copies=%llu key_bytes=%llu\n", ic_peak[0], ic_peak[1], ic_peak[2], ic_peak[3]);
+}
+
 static void ic_dump(void) {
   const char *p = getenv("SCR_ICCEN_OUT");
   if (p == NULL || ic_s == NULL) return;
@@ -44,6 +168,7 @@ static void ic_dump(void) {
     for (int k = 0; k < IC_DEPTH; k++) fprintf(f, " x%lx", (unsigned long)s->ra[k]);
     fprintf(f, " =%s\n", s->key);
   }
+  ic_dump_objs(f);
   fclose(f);
 }
 
@@ -146,6 +271,7 @@ static __attribute__((noinline)) void ic_obj(unsigned path, const ScrDyn *o, con
   while (pos < n && !(e[pos].key_len == key_len && memcmp(e[pos].key, key, key_len) == 0)) pos++;
   if (!ic_init()) return;
   ic_note(path, key, key_len, ic_layout_memo(e, n), n, pos < n ? pos : (size_t)-1);
+  { IcObj *ob = ic_find(o, 0); if (ob != NULL) ob->read = 1; }
   static int planted;
   if (!planted && getenv("SCR_ICCEN_PLANT") != NULL) {
     planted = 1;

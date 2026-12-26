@@ -665,6 +665,12 @@ static size_t dyn_origin_ntraced;
 static void dyn_origin_trace(ScrDyn *d, ScrTraceVisit visit, void *ctx);
 static void dyn_origin_forget_x(ScrDyn *d, bool from_collector);
 static void scr_dyn_gcfree(void *o);
+#ifdef SCR_ICCEN
+void ic_append(const ScrDyn *d);
+void ic_unset(const ScrDyn *d);
+void ic_dead(const ScrDyn *d);
+static void ic_obj(unsigned path, const ScrDyn *o, const char *key, size_t key_len);
+#endif
 /* The ghost weight (scr_runtime.h SCR_PROPS_GHOST) of a property table that is being torn down: one out-of-line copy for the release and the
  * collector's teardown, so neither carries the loop. */
 static __attribute__((noinline, cold)) void scr_props_ghost_drop(const ScrDyn *d) {
@@ -919,6 +925,9 @@ void scr_dyn_trace_v(void *o, ScrTraceVisit visit, void *ctx) {
  * they are not references at all. */
 static void scr_dyn_gcfree(void *o) {
   ScrDyn *d = (ScrDyn *)o;
+#ifdef SCR_ICCEN
+  if (d->kind == SCR_DYN_OBJ) ic_dead(d);
+#endif
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_dead(d); /* the collector's exit from the live set; the
                             * fields are still intact at this point */
@@ -1171,6 +1180,9 @@ static __attribute__((noinline)) void scr_dyn_release_final_full(ScrDyn *d) {
  * else. That case is its own function with no call on its path, hence no register-saving prologue; any other node, a full freelist, and the
  * instrumented builds (which must see every death) take scr_dyn_release_final_full, which is the whole teardown in one piece. */
 static __attribute__((noinline)) void scr_dyn_release_final(ScrDyn *d) {
+#ifdef SCR_ICCEN
+  if (d->kind == SCR_DYN_OBJ) ic_dead(d);
+#endif
 #if !defined(SCR_RC_AUDIT) && !defined(SCR_DYNCEN_ON) && !defined(SCR_CYCEN_ON)
   if (__builtin_expect(!SCR_CYC_BUFFERED(scr_cyc_hdr(d)) && (scr_cyc_hdr(d)->blk & SCR_CYC_WEAKKEY) == 0 &&
                            ((((1u << SCR_DYN_NULL) | (1u << SCR_DYN_BOOL) | (1u << SCR_DYN_NUM) | (1u << SCR_DYN_UNDEF)) >> (unsigned)d->kind) & 1u) != 0 &&
@@ -2533,6 +2545,9 @@ static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *va
   e->key_static = key_static;
   e->value_borrowed = 0;
   e->value = value;
+#ifdef SCR_ICCEN
+  ic_append(obj);
+#endif
   scr_dyn_obj_idx_note_append(obj, obj->v.obj.len - 1);
 #ifdef SCR_WRAP_WATCH
   /* A NEW member named toString / valueOf can change what a primitive-wrapper subclass answers (scr_dyn_wrapper_user_member's cache).
@@ -10220,9 +10235,6 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, 
  * "Ordinary" is every object the two special-surface probes of the full read answer nothing for: not an intrinsic prototype (immortal), no slot (a
  * primitive wrapper keeps its primitive in one) and not a StringDecoder (its class name). A named class instance is ordinary. Everything else, and
  * every miss, takes the full read from the start. */
-#ifdef SCR_ICCEN
-#include "scr_iccen.h"
-#endif
 ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
 #ifdef SCR_ICCEN
   if (recv->kind == SCR_DYN_OBJ) ic_obj(0, recv, key, key_len);
@@ -10607,6 +10619,9 @@ static void scr_dyn_obj_unset(ScrDyn *obj, const char *key, size_t key_len) {
       memmove(&obj->v.obj.entries[i], &obj->v.obj.entries[i + 1],
               (obj->v.obj.len - i - 1) * sizeof *obj->v.obj.entries);
       obj->v.obj.len--;
+#ifdef SCR_ICCEN
+      ic_unset(obj);
+#endif
       /* every hidden property that stood after the removed member now follows one entry fewer (see scr_dyn_obj_put_hidden's position) */
       if (scr_dyn_ext(obj)->hidden != NULL) {
         ScrDyn *hid = scr_dyn_ext_w(obj)->hidden;
@@ -18324,3 +18339,7 @@ void scr_rec_swap_body(void *a, void *b, size_t size) {
   unsigned char *x = (unsigned char *)a + sizeof(size_t), *y = (unsigned char *)b + sizeof(size_t);
   for (size_t i = 0; i + sizeof(size_t) < size; i++) { unsigned char t = x[i]; x[i] = y[i]; y[i] = t; }
 }
+
+#ifdef SCR_ICCEN
+#include "scr_iccen.h"
+#endif
