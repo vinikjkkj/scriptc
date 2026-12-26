@@ -8,7 +8,7 @@
  * socket.remoteAddress, request.destroyed). Everything the lib declares
  * beyond these shapes fences member-qualified — never a generic
  * rejection, never silence. */
-import { agentPortInfo } from "../node-agent-port.js";
+import { agentPortInfo, nativeAgentOptions } from "../node-agent-port.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynUndefinedExpr, nodeThrowExpr } from "./lowerer.js";
@@ -3056,7 +3056,7 @@ export function lowerHttpAgentNew(L: Lowerer, expr: ts.NewExpression): IrExpr | 
   if (!bi || bi.member !== "Agent" || (bi.module !== "http" && bi.module !== "https")) return null;
   const loc = locOf(expr);
   // With options, the agent is the port's (Node's own pooling rules), held as the same untyped value.
-  const agentClass = (expr.arguments?.length ?? 0) > 0 ? agentPortInfo(L, bi.module === "https" ? "HttpsAgent" : "Agent") : undefined;
+  const agentClass = !nativeAgentOptions(expr.arguments) ? agentPortInfo(L, bi.module === "https" ? "HttpsAgent" : "Agent") : undefined;
   if (agentClass !== undefined) {
     L.noteEdge(`%${agentClass.def.name}.constructor`);
     L.noteDynBoxedClass(agentClass.def.name);
