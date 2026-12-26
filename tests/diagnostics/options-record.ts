@@ -10,11 +10,11 @@ import * as fs from "node:fs";
 import * as dns from "node:dns";
 import * as readline from "node:readline";
 
-// The Agent lowers to a checked-dynamic handle now — but only from a
-// LITERAL options object; a runtime options value cannot be walked.
-const agentOpts: http.AgentOptions = { maxSockets: 1 };
-const agent = new http.Agent(agentOpts);
-http.get({ port: 80, agent }, () => {});
+// new http.Agent over a runtime options value lowers (corpus 26734);
+// this line keeps the positions below.
+//
+//
+//
 
 // agent: false needs a LITERAL headers object to inject Connection: close
 // into; a record variable cannot be checked for a user connection header.

@@ -1,12 +1,3 @@
-options-record.ts:16:30 - error SC2020: 'new http.Agent with a non-literal options value' is part of the standard library types but has no scriptc lowering yet
-
-  15 | const agentOpts: http.AgentOptions = { maxSockets: 1 };
-  16 | const agent = new http.Agent(agentOpts);
-     |                              ^~~~~~~~~
-  17 | http.get({ port: 80, agent }, () => {});
-
-  hint: spell the options as an object literal at the construction site
-
 options-record.ts:22:22 - error SC2020: 'get with agent: false and a non-literal headers record' is part of the standard library types but has no scriptc lowering yet
 
   21 | const dynHeaders: Record<string, string> = { "x-a": "1" };
