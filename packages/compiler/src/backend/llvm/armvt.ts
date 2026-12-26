@@ -1,3 +1,5 @@
+import { ul, ANY } from "./union-rep.js";
+
 /* Arm descriptors for the LLVM lane: the post-pass that turns every `scr_union_new_ref` / `scr_box_new_obj` call into a call that
  * names one constant descriptor.
  *
@@ -31,9 +33,9 @@ export function rewriteArmDescriptors(text: string): string {
   };
   let out = text.replace(UNION_CALL, (m, tag: string, v: string, retain: string, release: string, trace: string) => {
     if (!isGlobal(retain) || !isGlobal(release) || (trace !== "null" && !isGlobal(trace))) {
-      return `call ptr @scr_union_new_ref_rt(i32 ${tag}, ptr ${v}, ptr ${retain}, ptr ${release}, ptr ${trace})`;
+      return `${ul.call(ANY, `ptr`, `new_ref_rt`, `i32 ${tag}`, `ptr ${v}`, `ptr ${retain}`, `ptr ${release}`, `ptr ${trace}`)}`;
     }
-    return `call ptr @scr_union_new_refd(i32 ${tag}, ptr ${v}, ptr ${nameOf(retain, release)}, i1 ${trace === "null" ? "false" : "true"})`;
+    return `${ul.call(ANY, `ptr`, `new_refd`, `i32 ${tag}`, `ptr ${v}`, `ptr ${nameOf(retain, release)}`, `i1 ${trace === "null" ? "false" : "true"}`)}`;
   });
   out = out.replace(BOX_CALL, (m, retain: string, release: string, trace: string) => {
     if (!isGlobal(retain) || !isGlobal(release) || (trace !== "null" && !isGlobal(trace))) {
