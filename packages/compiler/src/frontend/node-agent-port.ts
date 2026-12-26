@@ -55,6 +55,22 @@ export function agentPortFunction(L: Lowerer, name: string): string | null {
   return sig.name;
 }
 
+/** Options the runtime's own agent carries out exactly: no options, or a literal that cannot turn keepAlive on. Such a
+ * program compiles as it did before the port existed. */
+export function nativeAgentOptions(args: ts.NodeArray<ts.Expression> | undefined): boolean {
+  const options = args?.[0];
+  if (options === undefined) return true;
+  if (args!.length !== 1 || !ts.isObjectLiteralExpression(options)) return false;
+  return options.properties.every((p) => {
+    if (!(ts.isPropertyAssignment(p) || ts.isShorthandPropertyAssignment(p))) return false;
+    if (!(ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) return false;
+    if (p.name.text === "keepAlive") return ts.isPropertyAssignment(p) && p.initializer.kind === ts.SyntaxKind.FalseKeyword;
+    return NATIVE_AGENT_KEYS.has(p.name.text);
+  });
+}
+
+const NATIVE_AGENT_KEYS = new Set(["keepAliveMsecs", "maxSockets", "maxFreeSockets", "timeout", "port", "scheduling"]);
+
 export function programNeedsAgentPort(program: ts.Program): boolean {
   let checker: ts.TypeChecker | null = null;
   let found = false;
@@ -65,7 +81,7 @@ export function programNeedsAgentPort(program: ts.Program): boolean {
       if (ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ExtendsKeyword && n.types.length === 1) {
         checker ??= program.getTypeChecker();
         if (nodeAgentHeritage(checker, n.types[0]!.expression) !== null) found = true;
-      } else if (ts.isNewExpression(n) && (n.arguments?.length ?? 0) > 0) {
+      } else if (ts.isNewExpression(n) && !nativeAgentOptions(n.arguments)) {
         checker ??= program.getTypeChecker();
         if (nodeAgentHeritage(checker, n.expression) !== null) found = true;
       }
