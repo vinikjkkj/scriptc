@@ -128,6 +128,7 @@ typedef struct { uintptr_t p; size_t phys; uint32_t stack; uint32_t h[HOLDERS]; 
 static Blk *blks;
 #define NBLK (1u << 23)
 static int blk_cmp(const void *a, const void *b) { uintptr_t x = ((const Blk *)a)->p, y = ((const Blk *)b)->p; return x < y ? -1 : x > y; }
+static const char *hold_path;
 static void hold_scan(void) {
   size_t n = 0;
   for (size_t i = 0; i < NPTR && n < NBLK; i++) {
@@ -150,7 +151,7 @@ static void hold_scan(void) {
     }
   }
   char path[1100];
-  const char *out = getenv("HS_OUT");
+  const char *out = hold_path != NULL ? hold_path : getenv("HS_OUT");
   snprintf(path, sizeof path, "%s.hold", out);
   FILE *o = fopen(path, "w");
   if (o == NULL) return;
@@ -341,8 +342,9 @@ static void take_now(void) {
   for (uint32_t i = 0; i < NSTACK; i++) { stacks[i].pbytes = stacks[i].bytes; stacks[i].pcount = stacks[i].count; }
   peak = live; peak_mi = mallinfo2(); dirty = 1;
   if (heap_lo != NULL && cells != NULL) { pin_peak = live; pin_scan(); }
-  pthread_mutex_unlock(&lock);
   snprintf(shot_path, sizeof shot_path, "%s.%d", outpath, ++shots);
+  if (hold_on) { hold_path = shot_path; hold_scan(); }
+  pthread_mutex_unlock(&lock);
   busy = 0;
   dump_to(shot_path);
   busy = 1;

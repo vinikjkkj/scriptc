@@ -2,7 +2,7 @@
 // Run A: the shipped binary as it is, resident pages by class. Run B: the shipped binary under heapsite (what malloc_trim(0) returns there, free runs).
 // Run C: the owners build, cycle arena off, under heapsite: the live blocks by owner.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, existsSync } from 'node:fs'
+import { mkdirSync, readFileSync, existsSync, readdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { basename } from 'node:path'
 import { smapsAt } from './smapsat.mjs'
@@ -12,7 +12,8 @@ mkdirSync(out, { recursive: true })
 const so = `${W}/heapsite.so`
 if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', so, `${ROOT}/harness/heapsite.c`, '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
 let seq = 0
-async function run(label, prefix, bin) {
+const until = async (f, ms) => { const t = Date.now(); while (!f() && Date.now() - t < ms) await new Promise((r) => setTimeout(r, 200)); return f() }
+async function run(label, prefix, bin, dump) {
   if (program === 'rest') {
     const req = createRequire(process.env.ZB_APP + '/package.json')
     const mysql = req('mysql2/promise')
@@ -26,12 +27,24 @@ async function run(label, prefix, bin) {
   } else {
     const store = program.replace('messaging-', '')
     if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
-    const p = spawn(prefix[0], prefix.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', SCR_HEAP_TRIM_STAT: '1' }, stdio: ['ignore', 'pipe', 'ignore'] })
+    const p = spawn(prefix[0], prefix.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    p.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABCOLLECT')) console.log(l) })
     const armed = new Set()
     p.stdout.on('data', (d) => {
       for (const [n, tag] of [[1, 'before'], [2, 'after']]) if (!armed.has(n) && d.toString().includes(`@@IDLE ${tag} begin`)) {
         armed.add(n)
-        setTimeout(() => { try { console.log(`IDLEAT ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) } if (label !== 'A') p.kill('SIGUSR2') }, 6000)
+        setTimeout(async () => {
+          try { console.log(`IDLEAT ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
+          if (label === 'A') return
+          p.kill('SIGUSR2')
+          // state 3 = state 2 after a forced cycle collection
+          if (label === 'C' && n === 2) {
+            if (!(await until(() => existsSync(`${dump}.2`), 60000))) return console.log('no dump 2')
+            await new Promise((r) => setTimeout(r, 1000)); p.kill('SIGURG')
+            await new Promise((r) => setTimeout(r, 2000)); p.kill('SIGUSR2')
+            console.log(`dump 3: ${await until(() => existsSync(`${dump}.3`), 60000)}`)
+          }
+        }, 5000)
       }
     })
     const code = await new Promise((res) => p.on('exit', res))
@@ -39,13 +52,31 @@ async function run(label, prefix, bin) {
   }
 }
 const env = (bin, dump, extra) => ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(bin)}`, `HS_OUT=${dump}`, 'HS_SIG=1', ...extra, bin]
+const store = program.replace('messaging-', '')
 await run('A', [plain], plain)
-await run('B', env(plain, `${out}/idle-shipped.txt`, ['HS_PIN=1']), plain)
-await run('C', env(owners, `${out}/idle-owners.txt`, ['SCR_CYCLE_ARENA=0']), owners)
-for (const [name, bin] of [['idle-shipped', plain], ['idle-owners', owners]]) for (const n of [1, 2]) {
-  const dump = `${out}/${name}.txt.${n}`
-  console.log(`\n=== IDLE HEAP ${program} ${name} state ${n} (${n === 1 ? 'connected, before traffic' : 'after all traffic'})`)
-  if (!existsSync(dump)) { console.log('no dump'); continue }
-  const r = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, bin, dump], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '6' } })
-  console.log(r.stdout.toString() + r.stderr.toString().slice(-3000))
+const dump = `${out}/idle-owners.txt`
+await run('C', env(owners, dump, ['SCR_CYCLE_ARENA=0', 'HS_HOLD=1', 'SCR_LAB_COLLECT=1']), owners, dump)
+// Node, the same bench entry: a heap snapshot at each idle point (Node collects first)
+await run('N', [NODE, '--heapsnapshot-signal=SIGUSR2', `--diagnostic-dir=${out}/node`, '--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], 'node')
+const rows = {}
+for (const n of [1, 2, 3]) {
+  console.log(`\n=== IDLE HEAP ${program} idle-owners state ${n} (${['connected, before traffic', 'after all traffic', 'after all traffic and a forced collect'][n - 1]})`)
+  if (!existsSync(`${dump}.${n}`)) { console.log('no dump'); continue }
+  const r = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, owners, `${dump}.${n}`], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '6', ...(n > 1 ? { HS_WHO: 'generateKeyPair' } : {}) } })
+  const text = r.stdout.toString()
+  console.log(text + r.stderr.toString().slice(-3000))
+  rows[n] = new Map(text.split('\n').filter((l) => l.startsWith('ROW|')).map((l) => { const f = l.split('|'); return [`${f[3]}|${f[4]}`, [Number(f[1]), Number(f[2])]] }))
 }
+if (rows[2] && rows[3]) {
+  console.log('\n=== COLLECTED by the forced collect (state 2 minus state 3; rows of 16 KiB and more in either)')
+  const d = [...new Set([...rows[2].keys(), ...rows[3].keys()])].map((k) => { const a = rows[2].get(k) ?? [0, 0], b = rows[3].get(k) ?? [0, 0]; return [a[0] - b[0], a[1] - b[1], k] }).filter((x) => x[0] !== 0).sort((x, y) => y[0] - x[0])
+  console.log(`GONE total ${d.reduce((t, x) => t + x[0], 0)} B, ${d.reduce((t, x) => t + x[1], 0)} blocks`)
+  for (const x of d.slice(0, 40)) console.log(`GONE|${x[0]}|${x[1]}|${x[2]}`)
+}
+const snaps = existsSync(`${out}/node`) ? readdirSync(`${out}/node`).filter((f) => f.endsWith('.heapsnapshot')).sort() : []
+snaps.forEach((f, i) => {
+  console.log(`\n=== NODE SNAPSHOT state ${i + 1}`)
+  const r = spawnSync('python3', [`${ROOT}/harness/nodesnap.py`, `${out}/node/${f}`], { maxBuffer: 1 << 28 })
+  console.log(r.stdout.toString() + r.stderr.toString().slice(-3000))
+  rmSync(`${out}/node/${f}`)
+})

@@ -120,3 +120,38 @@ if os.path.exists(dumpf + '.hold'):
     print(f'\n## HOLD converted trees: {total} B in {sum(v[1] for v in agg.values())} blocks')
     for k, v in sorted(agg.items(), key=lambda kv: -kv[1][0])[:40]:
         print(f'HOLD|{v[0]}|blocks={v[1]}|roots={len(trees[k])}|converted at {k[0]}|held by {k[1]}')
+
+# HS_WHO=<substring>: who keeps the promises allocated under a program frame of that name. From each, the first holder, then its holder, five levels.
+if os.environ.get('HS_WHO') and os.path.exists(dumpf + '.hold'):
+    st, bl = {}, []
+    for l in open(dumpf + '.hold'):
+        f = l.split()
+        if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
+        else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
+    memo = {}
+    def who(s):
+        if s not in memo:
+            ns = [name(a) for a in st[s]]
+            prog = [n for n in ns if not is_runtime(n)]
+            rt = []
+            for n in ns:
+                if not is_runtime(n): break
+                if not n.startswith(('lib:', '?')): rt.append(n)
+            memo[s] = ((rt[0] if rt else 'direct'), (rt[-1] if rt else 'direct'), ' < '.join(prog[:3]) or '-')
+        return memo[s]
+    for kind in ('scr_promise_new', 'scr_closure_new', 'scr_coro_alloc'):
+        agg = {}
+        for i, (s, phys, hs) in enumerate(bl):
+            r = [name(a) for a in st[s]]
+            if kind not in r or not any(os.environ['HS_WHO'] in n for n in r): continue
+            path, cur, seen = [], i, {i}
+            for _ in range(5):
+                up = next((h for h in bl[cur][2] if h not in seen), None)
+                if up is None:
+                    path.append('(nothing in the heap)' if not bl[cur][2] else '(cycle back)'); break
+                path.append(who(bl[up][0])[1] + ' @ ' + who(bl[up][0])[2]); cur = up; seen.add(up)
+            key = (who(s)[2], ' <= '.join(path))
+            v = agg.setdefault(key, [0, 0]); v[0] += phys; v[1] += 1
+        print(f'\n## WHO {kind} under {os.environ["HS_WHO"]}: {sum(v[0] for v in agg.values())} B in {sum(v[1] for v in agg.values())} blocks')
+        for k, v in sorted(agg.items(), key=lambda kv: -kv[1][0])[:8]:
+            print(f'WHO|{v[0]}|blocks={v[1]}|made at {k[0]}|held by {k[1]}')
