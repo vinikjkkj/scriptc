@@ -6385,9 +6385,9 @@ export class LlDyn {
           : (() => {
               const r = B.tmp();
               B.line(`${r} = call ptr @${this.toDynHelper(row.type)}(${this.valTy(row.type)} ${v})`);
-              if (!arrayTypeHasLiveView(row.type)) return r;
-              // The array field is the SAME array the instance holds: the copy
-              // records it as its origin (the C twin is fieldDynC).
+              if (!arrayTypeHasLiveView(row.type) && row.type.kind !== "record") return r;
+              // The array or record field is the SAME object the instance holds:
+              // the copy records it as its origin (the C twin is fieldDynC).
               const { retain, release } = vAdapters(host, row.type);
               return this.originMarkCall(B, row.type, r, v, retain, release);
             })();
