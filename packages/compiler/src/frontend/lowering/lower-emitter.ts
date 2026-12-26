@@ -347,8 +347,11 @@ function emitterEvents(L: Lowerer): Map<string, EventSig> {
       // An event with a checked-dynamic listener (unannotated parameters)
       // already takes anything in every position, so a dyn argument can
       // only widen it harmlessly.
-      if (recorded !== undefined && (recorded.tuple.length > 0 || recorded.fromEmit) && !recorded.dynListener) return;
-      args = args.map((a) => a ?? DYN);
+      // A tuple that only shorter LISTENERS defined cannot take this emit's arity (every such site refused): the unmapped
+      // positions keep what a listener declared there and are dyn beyond it.
+      const outgrows = recorded !== undefined && !recorded.fromEmit && args.length > recorded.tuple.length;
+      if (recorded !== undefined && (recorded.tuple.length > 0 || recorded.fromEmit) && !recorded.dynListener && !outgrows) return;
+      args = args.map((a, i) => a ?? (outgrows ? recorded!.tuple[i] : undefined) ?? DYN);
     }
     const tuple = [...(args as IrType[])];
     const sig = sigOf(name);
