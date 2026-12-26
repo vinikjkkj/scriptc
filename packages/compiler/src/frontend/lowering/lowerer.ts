@@ -3655,12 +3655,21 @@ export class Lowerer {
     return value;
   }
 
+  private readonly memberExportClasses = new Map<ts.Node, ts.Symbol | null>();
+
   /** The CLASS symbol a member-form CJS export declaration forwards to:
    * `d` (an export property symbol's declaration) sits in a top-level
    * `exports.C = <ident>` / `module.exports.C = <ident>` statement of a
    * JS module, the statement is not discarded by a later table, and the
    * identifier resolves to a class declaration. Null otherwise. */
   cjsMemberExportClassSymbol(d: ts.Node): ts.Symbol | null {
+    // Asked of the same statement by the global collection and by its lowering; each answer costs checker round trips.
+    let found = this.memberExportClasses.get(d);
+    if (found === undefined) this.memberExportClasses.set(d, (found = this.memberExportClassOf(d)));
+    return found;
+  }
+
+  private memberExportClassOf(d: ts.Node): ts.Symbol | null {
     const assign = ts.isBinaryExpression(d)
       ? d
       : ts.isPropertyAccessExpression(d) && d.parent !== undefined && ts.isBinaryExpression(d.parent)
