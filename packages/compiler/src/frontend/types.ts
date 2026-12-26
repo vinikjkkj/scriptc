@@ -1634,8 +1634,6 @@ export interface TypeMapperCtx {
    * type `any` is unaffected; only a function TYPE's return, and only while
    * mapType is attempting one constituent of a union, reads this flag. */
   unionArmAnyReturn?: boolean | undefined;
-  /** programConstructsBlob (lowering/prim-subclass-gate.ts). */
-  constructsBlob?: (() => boolean) | undefined;
   /** Mapping a CALLABLE MEMBER of a body-less .d.ts class instance (set only
    * by mapRecordTypeInner's member loop for such an owner). Inside it, the
    * library author's lazy `any` reads as the checked-dynamic tier wherever
@@ -6311,10 +6309,10 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       ) {
         return DYN;
       }
-      // A union that cannot collapse (a typed arm, or a recursive spelling: mysql2's `ExecuteValues`) keeps `Blob` as the
-      // inert named arm when the program never makes a Blob, so there is no value the arm could lose.
+      // A union that cannot collapse (a typed arm, or a recursive spelling: mysql2's `ExecuteValues`) gives `Blob` an arm of
+      // its own, holding the Blob's dyn value under its own tag (isBlobArm).
       const dynAt = arms.findIndex((a) => a.kind === "dyn");
-      if (dynAt >= 0 && ctx.constructsBlob?.() === false) {
+      if (dynAt >= 0) {
         const dynParts = ts.constituentTypes(widened).filter((p) => mapType(p, ctx)?.kind === "dyn");
         if (dynParts.length > 0 && dynParts.every((p) => isStdlibBlob(p, ctx))) {
           arms.splice(dynAt, 1, { kind: "opaque", name: "Blob" });

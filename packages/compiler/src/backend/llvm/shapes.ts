@@ -11,7 +11,7 @@
  * Anything outside the tier refuses loudly (LlvmUnsupportedError naming
  * the type kind) — the tables never guess. */
 import type { IrModule, IrRecordShape, IrType } from "../../ir/nodes.js";
-import { DYN, funcOf, isRefCounted, isRuntimeRootedClassName, mapOf, moduleUsesObjectWeakKeys, ownMaskBytes, ownMaskKeyBit, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, VOID } from "../../ir/nodes.js";
+import { isBlobArm, DYN, funcOf, isRefCounted, isRuntimeRootedClassName, mapOf, moduleUsesObjectWeakKeys, ownMaskBytes, ownMaskKeyBit, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, VOID } from "../../ir/nodes.js";
 import {
   mangleClassRelease,
   mangleClassTrace,
@@ -349,6 +349,10 @@ export function traceAdapter(host: ShapeHost, t: IrType): string | null {
     // Unconditionally cycle-capable, and the row that was missing entirely
     // — emit-shapes.ts's `dyn` row has the whole story.
     case "dyn":
+      host.declare(`declare void @scr_dyn_trace_v(ptr, ptr, ptr)`);
+      return "@scr_dyn_trace_v";
+    case "opaque":
+      if (!isBlobArm(t)) return null;
       host.declare(`declare void @scr_dyn_trace_v(ptr, ptr, ptr)`);
       return "@scr_dyn_trace_v";
     case "union":
