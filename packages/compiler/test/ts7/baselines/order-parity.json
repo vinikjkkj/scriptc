@@ -19709,6 +19709,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27251-pause-before-connect-stays-paused.ts": {
+   "order": [
+    "<repo>/tests/corpus/27251-pause-before-connect-stays-paused.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2726-witness-optional-method.ts": {
    "order": [
     "<repo>/tests/corpus/2726-witness-optional-method.ts"
