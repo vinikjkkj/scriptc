@@ -526,8 +526,11 @@ void scr_abort_controller_abort(ScrAbortController *c, ScrDyn *reason) {
 
 /* The unref'd timer's callback: its one capture holds the signal. */
 static void scr_abort_timeout_fire(ScrClosure *c) {
-  ScrAbortSignal *s = (ScrAbortSignal *)scr_box_get_ref(c->caps[0]);
-  if (s->aborted) return;
+  ScrAbortSignal *s = (ScrAbortSignal *)scr_box_get_ref(c->caps[0]); /* +1 */
+  if (s->aborted) {
+    scr_abort_signal_release(s);
+    return;
+  }
   ScrDomException *d = (ScrDomException *)scr_domex_alloc();
   d->name = scr_str_new("TimeoutError", 12);
   d->message = scr_str_new("The operation was aborted due to timeout", 40);
@@ -536,6 +539,7 @@ static void scr_abort_timeout_fire(ScrClosure *c) {
   scr_error_release((ScrError *)d);
   scr_abort_signal_abort(s, reason);
   scr_dyn_release(reason);
+  scr_abort_signal_release(s);
 }
 
 ScrAbortSignal *scr_abort_signal_timeout(double ms) {
@@ -554,6 +558,8 @@ static void scr_abort_any_fire(ScrClosure *c) {
   ScrAbortSignal *result = (ScrAbortSignal *)scr_box_get_ref(c->caps[0]);
   ScrAbortSignal *source = (ScrAbortSignal *)scr_box_get_ref(c->caps[1]);
   scr_abort_signal_abort(result, source->reason);
+  scr_abort_signal_release(source);
+  scr_abort_signal_release(result);
 }
 
 ScrAbortSignal *scr_abort_signal_any(ScrArr *signals) {
