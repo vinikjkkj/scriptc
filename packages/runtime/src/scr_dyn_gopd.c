@@ -153,7 +153,7 @@ ScrDyn *scr_dyn_get_own_desc(ScrDyn *v, ScrStr *key) {
     case SCR_DYN_BYTES: {
       size_t idx = 0;
       if (gopd_index(key, &idx) && idx < v->v.bytes->len) return gopd_data(scr_dyn_bytes_elem(v->v.bytes, idx), true, true, true);
-      if (v->v.bytes->own != NULL) {
+      if (scr_bytes_own_of(v->v.bytes) != NULL) {
         /* an own expando of the view: the same all-true data property a write created */
         ScrDyn *m = scr_bytes_own_ops->get(v->v.bytes, k, kl);
         if (m != NULL) return gopd_data(scr_dyn_retain(m), true, true, true);
