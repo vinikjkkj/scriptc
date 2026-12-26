@@ -4436,6 +4436,12 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
    * own array as its origin when the live view applies (arrayTypeHasLiveView). */
   function fieldDynC(E: CEmitter, t: IrType, expr: string): string {
     const conv = toDynExprC(E, t, expr);
+    // CENSUS (lab only): a record read off a boxed instance, marked so the runtime counts the comparisons that need its identity.
+    if (t.kind === "record" || t.kind === "union" || t.kind === "promise") process.stderr.write(`IDCENSUS site ${expr.replace(/^\(\(/, "")} ${typeKey(t)}\n`);
+    if (t.kind === "record") {
+      const ad = vAdapters(t);
+      return `scr_census_getter(${originMarkC(E, t, conv, expr, cStringLiteral(Buffer.from(typeKey(t), "utf8")), ad.retain, ad.release)}, "${typeKey(t).replace(/[^A-Za-z0-9_:.<>\[\]]/g, "_")}")`;
+    }
     if (!arrayTypeHasLiveView(t)) return conv;
     const { retain, release } = vAdapters(t);
     const tk = cStringLiteral(Buffer.from(typeKey(t), "utf8"));

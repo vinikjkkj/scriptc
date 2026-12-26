@@ -6265,6 +6265,7 @@ bool scr_dyn_objinst_enumerable(const ScrDyn *d) {
 }
 
 bool scr_dyn_objinst_fence(const ScrDyn *d, const char *what) {
+  fprintf(stderr, "IDCENSUS fence %s on %s\n", what, scr_dyn_objinst_cls(d));
   ScrJsonBuf b;
   scr_jb_init(&b);
   scr_jb_puts(&b, what);
@@ -13284,7 +13285,45 @@ const void *scr_dyn_fn_ident(const ScrDyn *d) {
   return in != NULL ? (const void *)in->v.inst.o : (const void *)scr_dyn_fn_clo(d);
 }
 
+/* CENSUS (lab only): the boxes a member getter made. A strict equality that is true only because of the origin mark on
+ * one of them is a wrong answer of the unmarked build. */
+#define SCR_CENSUS_CAP (1u << 20)
+static const void *g_census_box[SCR_CENSUS_CAP];
+static const char *g_census_tag[SCR_CENSUS_CAP];
+static unsigned long g_census_made, g_census_cmp, g_census_hit;
+static void scr_census_report(void) {
+  fprintf(stderr, "IDCENSUS total getter_boxes=%lu compared=%lu wrong_without_mark=%lu\n", g_census_made, g_census_cmp, g_census_hit);
+}
+static size_t census_slot(const void *p) {
+  size_t i = ((uintptr_t)p >> 4) * 2654435761u % SCR_CENSUS_CAP;
+  while (g_census_box[i] != NULL && g_census_box[i] != p) i = (i + 1) % SCR_CENSUS_CAP;
+  return i;
+}
+ScrDyn *scr_census_getter(ScrDyn *d, const char *tag) {
+  if (g_census_made++ == 0) atexit(scr_census_report);
+  if (g_census_made < SCR_CENSUS_CAP / 2) {
+    const size_t i = census_slot(d);
+    g_census_box[i] = d;
+    g_census_tag[i] = tag;
+  }
+  if (g_census_made % 100000 == 0) scr_census_report();
+  return d;
+}
+static void census_compare(const ScrDyn *a, const ScrDyn *b, bool same) {
+  const size_t i = census_slot(a), j = census_slot(b);
+  const char *tag = g_census_box[i] != NULL ? g_census_tag[i] : g_census_box[j] != NULL ? g_census_tag[j] : NULL;
+  if (tag == NULL) return;
+  g_census_cmp++;
+  if (same && a != b && g_census_hit++ < 40) fprintf(stderr, "IDCENSUS wrong %s\n", tag);
+}
+
+static bool scr_dyn_strict_eq_raw(const ScrDyn *a, const ScrDyn *b);
 bool scr_dyn_strict_eq(const ScrDyn *a, const ScrDyn *b) {
+  const bool r = scr_dyn_strict_eq_raw(a, b);
+  if (g_census_made != 0 && a->kind == SCR_DYN_OBJ && b->kind == SCR_DYN_OBJ) census_compare(a, b, r);
+  return r;
+}
+static bool scr_dyn_strict_eq_raw(const ScrDyn *a, const ScrDyn *b) {
   if (a->kind != b->kind) {
     /* The runtime's EventEmitter class has two dynamic spellings: the class value an emitter instance's `constructor`
      * answers (a function box over its descriptor), and the identity token the static name `EventEmitter` boxes to

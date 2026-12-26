@@ -6765,6 +6765,7 @@ bool scr_dyn_key_is_index(const char *key, size_t len, double *out);
 /* The two above chosen at RUN TIME — the record->dyn walker's constructor
  * for a shape whose null-prototype-ness is a per-INSTANCE fact. */
 ScrDyn *scr_dyn_new_obj_flavor(int null_proto);
+ScrDyn *scr_census_getter(ScrDyn *d, const char *tag); /* lab census */
 /* ...and the dyn->record builder's probe for the same fact. */
 int scr_dyn_is_null_proto(const ScrDyn *d);
 /* The source object's [[Prototype]] (+1, NULL when it has none) — what a
