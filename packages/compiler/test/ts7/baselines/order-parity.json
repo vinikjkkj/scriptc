@@ -32350,6 +32350,18 @@
     "<repo>/tests/corpus/27722-a-re-exported-commonjs-default-import-has-its-value-on-the-namespace/main.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27456-destructure-any/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27456-destructure-any/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27457-destructure-any-forms/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27457-destructure-any-forms/main.ts"
+   ],
+   "diags": []
   }
  }
 }
