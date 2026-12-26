@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { analyze, compile, compileC, compileKept, compileLibrary, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources } from "@scriptc/compiler";
+import { analyze, buildTargetPlatform, compile, compileC, compileKept, compileLibrary, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources } from "@scriptc/compiler";
 import { defaultExecutableName } from "./paths.js";
 import { runProfiling, splitArgv } from "./pgo.js";
 
@@ -538,6 +538,12 @@ async function main(): Promise<number> {
   }
 
   const binary = await build();
+
+  // A Linux build with no order file says once how to record one. Nothing of the program runs for it.
+  if (command === "build" && !values["layout-profile"] && !values["from-c"] && !values["from-kept"] &&
+    values["layout-order"] === undefined && !values["no-layout-order"] && !existsSync(entryOrderPath) && buildTargetPlatform() === "linux") {
+    process.stderr.write(`scriptc: no layout order file; \`scriptc build ${inputArg} --pgo-run "<command that exercises the program>"\` records one and lowers peak memory\n`);
+  }
 
   if (command === "run") {
     return new Promise<number>((resolveExit) => {
