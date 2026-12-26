@@ -71,6 +71,13 @@ if [ "$program" = rest ]; then
       SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered
       rc=$?; note_build "$side-ordered" $rc "$o/zapo-rest-mysql-$BACKEND-ordered.build.log"; [ $rc = 0 ] || continue
       arms+=("$side-ordered:$o/zapo-rest-mysql-$BACKEND-ordered.bin")
+      # lab/cpucore: PGO_WINDOWS=1 adds an arm ordered from the SAME profile with the signal's epochs ignored (window-count tiers)
+      if [ "${PGO_WINDOWS:-0}" = 1 ]; then
+        sed '1s/ epochs=[0-9]*/ epochs=1/' "$ART/layout/$side/profile.txt" > "$ART/layout/$side/profile-win.txt"
+        $BENCH_NODE "$(cli_of $side)" layout-order "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$ART/layout/$side/profile-win.txt" -o "$ART/layout/$side/order-win.txt" &&
+          SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order-win.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -windows &&
+          arms+=("$side-windows:$o/zapo-rest-mysql-$BACKEND-windows.bin")
+      fi
     fi
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
@@ -106,6 +113,12 @@ for side in "${sides[@]}"; do
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered
     rc=$?; note_build "$side/plain-ordered" $rc "$o/messaging-$store-$BACKEND-ordered.build.log"; [ $rc = 0 ] || continue
     f=$o/messaging-$store-$BACKEND-ordered.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-ordered:$f"); }
+    if [ "${PGO_WINDOWS:-0}" = 1 ]; then
+      sed '1s/ epochs=[0-9]*/ epochs=1/' "$ART/layout/$side/profile.txt" > "$ART/layout/$side/profile-win.txt"
+      $BENCH_NODE "$(cli_of $side)" layout-order "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile-win.txt" -o "$ART/layout/$side/order-win.txt" &&
+        SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order-win.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -windows
+      f=$o/messaging-$store-$BACKEND-windows.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-windows:$f"); }
+    fi
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
