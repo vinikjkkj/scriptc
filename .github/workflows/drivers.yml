@@ -108,7 +108,16 @@ jobs:
           path: ~/.cache/scriptc/provenance
           key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
       - name: Build the driver
-        run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
+        env:
+          SCRIPTC_UNIFY_REPORT: ${{ github.workspace }}/width/unify.jsonl
+          SCRIPTC_WIDTH_CENSUS: ${{ github.workspace }}/width/width.jsonl
+        run: mkdir -p width && bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: width-${{ matrix.driver }}
+          path: width/
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v4
         with:
           name: driver-${{ matrix.driver }}
