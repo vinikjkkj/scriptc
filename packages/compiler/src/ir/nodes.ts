@@ -1850,7 +1850,7 @@ export interface IrClassDef {
    * otherwise in entry i of the lazily allocated overflow array held by the hidden dyn field `ext` (undefined when there is none). A lane holds an
    * integer 0..4294967295; every other value (a fraction, a negative, -0, NaN, a larger number, a non-number) goes to the overflow array.
    * COLD fields (`coldFrom`: the index in `fields` where they start; they follow the lane fields): dyn fields no constructor writes, absent until written, that own no lane
-   * either: field j of the cold tail lives ONLY in entry 16+j of the same overflow array (read as the absent marker or undefined while the entry is unwritten:
+   * either: field j of the cold tail lives ONLY in the overflow entry that follows the lane fields' (its index in `fields`) (read as the absent marker or undefined while the entry is unwritten:
    * `coldAbsent` names the ones whose initial value is the absent marker). */
   narrow?: { fields: string[]; lanes: string[]; mask: string; maskHi: string; ext: string; coldFrom?: number; coldAbsent?: string[] };
   /** CONTAINER-BIT GATE (ir/cbit.ts): every field that can hold a reference is a dyn field, and the class is standalone (no base, no subclass). Its instances carry a
@@ -16225,23 +16225,22 @@ export function narrowSlotOf(classes: readonly IrClassDef[] | undefined, classNa
       const cf = c.narrow?.coldFrom;
       for (const [i, f] of (c.narrow?.fields ?? []).entries()) {
         if (t === null) t = new Map();
-        // a cold field has no lane: its slot index is 16 + its place in the cold tail (the mask has 16 bits)
-        t.set(`${c.name}\0${f}`, cf !== undefined && i >= cf ? { def: c, idx: 16 + (i - cf), cold: { absent: c.narrow!.coldAbsent?.includes(f) === true } } : { def: c, idx: i });
+        // a field's overflow entry is its index in `fields`: lane fields first, the cold tail right after them (no entry is reserved for a lane the class lacks)
+        t.set(`${c.name}\0${f}`, cf !== undefined && i >= cf ? { def: c, idx: i, cold: { absent: c.narrow!.coldAbsent?.includes(f) === true } } : { def: c, idx: i });
       }
     }
     NARROW_CACHE.set(classes, t);
   }
   return t === null ? undefined : t.get(`${className}\0${field}`);
 }
-/** The overflow-array size argument of scr_nw_put / scr_nc_put for a narrowed class: the entry count in the low byte, and (cold fields only) bit k of the bits above it set when
- * cold field k starts as the ABSENT marker, which is what the array's unused entries must read as when it is created by a lane overflow or by another cold write. A class
- * without cold fields keeps the plain field count, so its emitted code is unchanged. */
+/** The overflow-array size argument of scr_nw_put / scr_nc_put for a narrowed class: the entry count (one per narrowed field) in the low byte; with cold fields, the index of
+ * the first cold entry in the second byte and, above it, bit k set when cold field k starts as the absent marker. */
 export function narrowExtArg(d: NonNullable<IrClassDef["narrow"]>): number {
   if (d.coldFrom === undefined) return d.fields.length;
   const cold = d.fields.slice(d.coldFrom);
   let mask = 0;
   cold.forEach((f, k) => { if (d.coldAbsent?.includes(f) === true) mask |= 1 << k; });
-  return (16 + cold.length) | (mask << 8);
+  return d.fields.length | (d.coldFrom << 8) | (mask << 16);
 }
 /** The fields of `def` that own struct storage: its layout with the narrow fields taken out (the fields themselves stay in `def.fields` for every name-based consumer). */
 export function storageFields(def: IrClassDef): IrClassDef["fields"] {
