@@ -84,7 +84,7 @@
  */
 import { appendFileSync } from "node:fs";
 import type { IrExpr, IrFunction, IrRecordShape, IrType, SrcLoc } from "../../ir/nodes.js";
-import { BOOL, canConvertToDyn, canDynCheckTo, DYN, internalSlotFields, STRING, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
+import { BOOL, canConvertToDyn, canDynCheckTo, DYN, internalSlotFields, STRING, typeEquals, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynUndefinedExpr } from "./lowerer.js";
 import { rebuildRecordInspect } from "./lower-inspect.js";
@@ -340,7 +340,8 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
         if (reserved?.has(n) === true) return `added-shadows-a-drop-entry ${n}`;
         const t = byName.get(n)!.type;
         if (absentable(L, t)) continue;
-        const block = t.kind === "f64" || t.kind === "bool" ? absentSlotBlock(m, ms) : null;
+        const scalar = t.kind === "f64" || t.kind === "bool";
+        const block = !scalar ? null : valuesCannotHold(L, m, t) ? "values-type" : absentSlotBlock(m, ms);
         if ((t.kind === "f64" || t.kind === "bool") && block === null) continue;
         // MEASUREMENT ONLY, and REPORT-ONLY by construction (the rewrite
         // below refuses to run under it): what obligation 1 costs, counted
@@ -711,6 +712,17 @@ function mergeable(L: Lowerer, id: string): string | null {
  * key"? Exactly recordWidthPlan's absent rule: an undefined-armed union, or
  * a dyn holding the dyn undefined. Nothing else, because nothing else is a
  * value every own-key surface already reads as absence. */
+/** Does an `Object.values` / `Object.entries` helper built over shape `id` have an element type a member of type `t` cannot be?
+ * (TypeScript types that result by the narrow members alone, so the helper could not be rebuilt over the merged shape.) */
+function valuesCannotHold(L: Lowerer, id: string, t: IrType): boolean {
+  return (L.enumOrderBakes.get(id)?.refills ?? []).some((r) => {
+    const v = r.valueT;
+    if (v === null || typeEquals(t, v)) return false;
+    if (v.kind === "dyn") return !L.dynConvertible(t);
+    return !(v.kind === "union" && t.kind !== "union" && L.armTag(v.unionId, t) >= 0);
+  });
+}
+
 function absentable(L: Lowerer, t: IrType): boolean {
   if (t.kind === "dyn") return true;
   if (t.kind !== "union") return false;

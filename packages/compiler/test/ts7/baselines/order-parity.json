@@ -31436,6 +31436,12 @@
     "<repo>/tests/corpus/27580-a-wider-record-handed-on-as-the-narrow-one-keeps-its-member.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27583-object-values-over-a-record-a-wider-one-is-handed-on-as.ts": {
+   "order": [
+    "<repo>/tests/corpus/27583-object-values-over-a-record-a-wider-one-is-handed-on-as.ts"
+   ],
+   "diags": []
   }
  }
 }
