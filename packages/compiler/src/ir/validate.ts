@@ -910,6 +910,9 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // Node's caller has, since the options record is built first. The result
   // is the request argument itself, +1.
   "http.clientSignal": { argTypes: [ABORTSIGNAL_T, HTTPCLIENTREQ_T], result: HTTPCLIENTREQ_T },
+  "http.agentLike": { argTypes: [DYN], result: DYN },
+  "http.clientOnSocket": { argTypes: [HTTPCLIENTREQ_T, null, BOOL], result: VOID },
+  "http.clientAssignSocket": { argTypes: [HTTPCLIENTREQ_T, NETSOCKET_T], result: VOID },
   "net.sockOnReadable": { argTypes: [NETSOCKET_T, null, BOOL], result: VOID },
   // sockRead's result is the interned `Buffer | null` union — checked
   // specially below (the reqHeader/envGet pattern; VOID here is a
@@ -5326,7 +5329,7 @@ function validateFunction(
           break;
         }
         if (e.fn === "net.createServerCb" || e.fn === "net.serverOnConnection" ||
-            e.fn === "net.serverOnSecureConnection" ||
+            e.fn === "net.serverOnSecureConnection" || e.fn === "http.clientOnSocket" ||
             e.fn === "net.sockOnData" || e.fn === "net.serverOnError" ||
             e.fn === "net.sockOnError" || e.fn === "net.sockOnClose") {
           // The program-dependent listener shapes: a void closure with no

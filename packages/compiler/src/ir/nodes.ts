@@ -5282,6 +5282,13 @@ export type IrLibFn =
    * Never throws: an already-aborted signal tears the request down, and
    * that error is delivered through the queue like every other one. */
   | "http.clientSignal"
+  /** An agent that is not the runtime's Agent handle (an object with
+   * addRequest), passed to http.request: answers the same value and installs
+   * scr_http_agentlike.c's dispatch. */
+  | "http.agentLike"
+  /** req.on('socket', cb) and req.onSocket(socket). */
+  | "http.clientOnSocket"
+  | "http.clientAssignSocket"
   | "http.clientDestroy"
   | "http.clientDestroyErr"
   | "http.clientDestroyDyn"
@@ -14367,6 +14374,27 @@ export function moduleUsesAbortHttp(mod: IrModule): boolean {
     }
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "http.clientSignal") {
+      found = true;
+      return;
+    }
+    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
+  };
+  visit(mod);
+  return found;
+}
+
+/** The program passes its own agent to an http client request (the
+ * `http.agentLike` libCall): compiles scr_http_agentlike.c in. */
+export function moduleUsesAgentLike(mod: IrModule): boolean {
+  let found = false;
+  const visit = (v: unknown): void => {
+    if (found || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) visit(item);
+      return;
+    }
+    const node = v as { kind?: unknown; fn?: unknown };
+    if (node.kind === "libCall" && node.fn === "http.agentLike") {
       found = true;
       return;
     }
