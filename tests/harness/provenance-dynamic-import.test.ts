@@ -94,3 +94,29 @@ describe("provenance: new through an import() namespace member holding a per-eva
     });
   }
 });
+
+/* A mapped package whose entry is JavaScript with no declarations (the ws shape: `module.exports = C` over `const C = require("./c")`,
+ * statics assigned onto it). Reached only through import(), its entry was in no lookup and the site refused "namespace could not be built";
+ * once reached, the export slot registered for `C` was never filled and the binary crashed reading it. */
+describe("provenance: import() of a mapped JavaScript package with no declarations", () => {
+  const jsManifest = join(fixtureDir, "manifest-jsentry.json");
+  const cases = [
+    { name: "jsentry-import", expected: "namespace=object default=function absent=undefined\nsame.namespace=true same.default=true\n" },
+    { name: "jsentry-both", expected: "static=function dynamic=function\nsame=true\n" },
+  ];
+  for (const { name, expected } of cases) {
+    for (const backend of ["c", "llvm"] as const) {
+      test(`${name} matches Node on --backend ${backend}`, async () => {
+        const jsEntry = join(fixtureDir, `cases/${name}/main.ts`);
+        process.env["SCRIPTC_PROVENANCE_MANIFEST"] = jsManifest;
+        setProvenanceSources(await resolveProvenanceSources(jsEntry));
+        mkdirSync(outDir, { recursive: true });
+        const outPath = join(outDir, process.platform === "win32" ? `${name}-${backend}.exe` : `${name}-${backend}`);
+        const result = await compile(jsEntry, { outPath, outDir, dynamic: false, backend });
+        if (!result.ok) throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+        const { stdout } = await execFileAsync(outPath, [], { encoding: "utf8" });
+        expect(stdout).toBe(expected);
+      });
+    }
+  }
+});
