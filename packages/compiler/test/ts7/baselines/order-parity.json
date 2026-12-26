@@ -20052,6 +20052,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27261-dyn-number-key-reads-elements.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27261-dyn-number-key-reads-elements.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2727-getter-materialize-stable-base.ts": {
    "order": [
     "<repo>/tests/corpus/2727-getter-materialize-stable-base.ts"
