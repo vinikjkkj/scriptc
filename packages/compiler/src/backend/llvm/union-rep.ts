@@ -1,13 +1,29 @@
 // How the LLVM backend spells each runtime operation on a union value; the counterpart of ../emission/union-rep.ts.
-import type { IrType } from "../../ir/nodes.js";
+import { unionCheck, unionCheckOn, type UnionOf } from "../union-check.js";
+export type { UnionOf };
 
-/** The union a site works on: its id, its IR type, or the emitted value that carries the type. */
-export type UnionOf = string | IrType | { readonly type: IrType };
+/** The check of a runtime call: the operand of an accessor, the tag of a construction. */
+function checkCall(of: UnionOf, op: string, first: string): void {
+  if (!unionCheckOn) return;
+  const text = first.slice(first.indexOf(" ") + 1);
+  const ctor = op === "new_f64" ? "f64" : op === "new_bool" ? "bool" : op === "new_ref" ? "ref" : undefined;
+  if (ctor !== undefined) unionCheck(of, undefined, text, ctor);
+  else unionCheck(of, op === "new_ref_rt" || op === "new_refd" || op === "new_str" ? undefined : text);
+}
 
 export const ul = {
-  tagPtr: (_of: UnionOf, box: string): string => `getelementptr inbounds %ScrUnion, ptr ${box}, i64 0, i32 1`,
-  slotPtr: (_of: UnionOf, box: string): string => `getelementptr inbounds %ScrUnion, ptr ${box}, i64 0, i32 3`,
-  call: (_of: UnionOf, result: string, op: string, ...args: string[]): string => `call ${result} @scr_union_${op}(${args.join(", ")})`,
+  tagPtr: (of: UnionOf, box: string): string => {
+    unionCheck(of, box);
+    return `getelementptr inbounds %ScrUnion, ptr ${box}, i64 0, i32 1`;
+  },
+  slotPtr: (of: UnionOf, box: string): string => {
+    unionCheck(of, box);
+    return `getelementptr inbounds %ScrUnion, ptr ${box}, i64 0, i32 3`;
+  },
+  call: (of: UnionOf, result: string, op: string, ...args: string[]): string => {
+    checkCall(of, op, args[0] ?? "");
+    return `call ${result} @scr_union_${op}(${args.join(", ")})`;
+  },
 };
 
 /** A post-pass over emitted text that only respells a construction some site already made (armvt, strunion): no union is chosen here. */

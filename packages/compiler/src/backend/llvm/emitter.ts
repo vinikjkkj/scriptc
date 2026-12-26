@@ -60,6 +60,7 @@
  * invoke adapters receive a va_list — the C-companion-TU decision) and
  * the island surface (jsval/jsExit — the engine bridge).
  */
+import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
 import { ul, type UnionOf } from "./union-rep.js";
 import { dynRoundTripShare, storesFreshDynNumber } from "../../ir/dyn-keep.js";
 import { canonPlanOf, type CanonPlan } from "../../ir/num-canon.js";
@@ -2361,6 +2362,7 @@ class LlEmitter {
       }
     }
     for (const u of mod.unions ?? []) this.unionsById.set(u.id, u);
+    unionCheckModule(this.unionsById);
     for (const r of mod.records ?? []) this.recordsById.set(r.id, r);
     setShapeTokens(this.namer.shapeTokens(mod.records ?? []));
     const traced = computeTraced(mod);
@@ -6936,6 +6938,7 @@ class LlEmitter {
    * -- two probe passes and the one that emits -- and only for those. Zero on
    * a knob-absent build, where the candidate set is empty. */
   private emitFunction(fn: IrFunction): string {
+    unionCheckFunction();
     if (this.coroLoweredByFn.has(fn.name)) {
       const snapshot = new Set(this.decls);
       const spills: CoroTempSpill[] = [];
@@ -9019,6 +9022,12 @@ class LlEmitter {
   }
 
   private emitExpr(e: IrExpr): LlValue {
+    const value = this.emitExprInner(e);
+    unionCheckValue(value.name, value.type);
+    return value;
+  }
+
+  private emitExprInner(e: IrExpr): LlValue {
     const B = this.B;
     switch (e.kind) {
       case "numLit":
