@@ -5804,7 +5804,9 @@ struct ScrDyn {
      * closure stance): handles drop their listener lists at settlement,
      * so a listener capturing its own boxed handle never cycles past the
      * settle — the settle-releases-listeners story. */
-    struct { void *ptr; ScrDynHandleTag tag; } handle;
+    /* cyc: the handle is a collector node. Asked once, at boxing: the collector may free the handle's object before this
+     * node in one pass, so its teardown must not ask the object. */
+    struct { void *ptr; ScrDynHandleTag tag; bool cyc; } handle;
     /* SCR_DYN_PROMISE: the retained promise. The boundary contract: it
      * settles with a dyn payload (SCR_EXC_REF ScrDyn fulfillment or a
      * void fulfillment awaiters read as the undefined value) — the
