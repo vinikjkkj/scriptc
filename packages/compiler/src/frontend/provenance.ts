@@ -39,7 +39,7 @@ import ts from "typescript5";
 import { canonicalRealpathSync } from "./input-tracker.js";
 import { resolveExports } from "./npm.js";
 import { resolveBareModule, resolveRelativeModule } from "./resolve.js";
-import { isRelativeSpecifier, tsgoPath } from "./shared.js";
+import { isRelativeSpecifier, isServedPackage, tsgoPath } from "./shared.js";
 import { extractVerifiedTarball, lockedIntegrityOf, obtainVerifiedTarball, parseSri } from "./provenance-lockfile.js";
 import type { ProvenancePackageSource, ProvenanceSources } from "./provenance-registry.js";
 
@@ -259,6 +259,7 @@ function bareImportsWalk(
   const typeOnlyBare: string[] = [];
   const valueSeen = new Set<string>();
   const typeSeen = new Set<string>();
+  const dynamicBare = new Set<string>();
   const queue = [...roots];
   while (queue.length > 0) {
     const file = resolve(queue.shift()!);
@@ -299,6 +300,11 @@ function bareImportsWalk(
       text = readFileSync(file, "utf8");
     } catch {
       continue;
+    }
+    for (const spec of constantImportSpecifiers(text)) {
+      if (!isRelativeSpecifier(spec) && !spec.startsWith("#") && !spec.includes(":") && !NODE_BUILTINS.has(spec) && !isServedPackage(packageNameOf(spec)) && viaAlias(spec) === null) {
+        dynamicBare.add(spec);
+      }
     }
     for (const { spec, typeOnly } of moduleSpecifiersLite(text, file)) {
       /* isRelativeSpecifier, not a hand-rolled prefix pair: the BARE DOT
@@ -353,7 +359,21 @@ function bareImportsWalk(
       }
     }
   }
-  return [...value, ...typeOnlyBare.filter((spec) => !valueSeen.has(spec))];
+  // Last, so a package reached only by a constant import() never displaces another from the package limit.
+  const claimed = [...value, ...typeOnlyBare.filter((spec) => !valueSeen.has(spec))];
+  return [...claimed, ...[...dynamicBare].filter((spec) => !valueSeen.has(spec) && !typeSeen.has(spec))];
+}
+
+/** The specifiers of `import(NAME)` where the same file says `const NAME = "..."`: the constant idiom the literal-only prescan does not see. */
+function constantImportSpecifiers(text: string): string[] {
+  if (!text.includes("import(")) return [];
+  const out: string[] = [];
+  for (const use of text.matchAll(/\bimport\(\s*([A-Za-z_$][\w$]*)\s*\)/g)) {
+    const name = use[1]!.replace(/\$/g, "\\$");
+    const bound = new RegExp(`\\bconst\\s+${name}(?:\\s*:\\s*string)?\\s*=\\s*(['"])([^'"\\n]+)\\1`).exec(text);
+    if (bound !== null) out.push(bound[2]!);
+  }
+  return out;
 }
 
 /* ── installed-package lookup (name/version/published entry) ──────────── */
