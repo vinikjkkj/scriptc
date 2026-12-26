@@ -31281,6 +31281,24 @@
     "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27463-destructure-defaults-records/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27463-destructure-defaults-records/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27464-rest-keeps-undefined-keys/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27464-rest-keeps-undefined-keys/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27465-spread-undefined-into-record/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27465-spread-undefined-into-record/main.ts"
+   ],
+   "diags": []
   }
  }
 }
