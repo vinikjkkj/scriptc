@@ -39,7 +39,8 @@ import { narrowSlotPass, reportNarrowScope } from "./ir/narrow-slot.js";
 import { dynamicImportedPackages, canonicalBuiltinModule, checkPreflight, isNodeTypesPath, loadProgram, locOf, requiresOf, resolveNpmImport, type LoadResult } from "./frontend/program.js";
 import { DesugarMemo } from "./frontend/ts7/program.js";
 import { npmStaticIneligibleReason, npmStaticOffenders, npmStaticPackageOfPath } from "./frontend/npm-static.js";
-import { provenanceSources } from "./frontend/provenance-registry.js";
+import { provenanceInstalledCounterpart, provenanceSources } from "./frontend/provenance-registry.js";
+import { installedLockState } from "./frontend/provenance-lockfile.js";
 import { resolveBareModule } from "./frontend/resolve.js";
 import { isJsSourceFileName, isRelativeSpecifier } from "./frontend/shared.js";
 import { lowerToIr, type LowerOptions, type LowerResult } from "./frontend/lowering/lowerer.js";
@@ -498,12 +499,17 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
   // A static build has no engine to load a package with: an installed package that an `import()` names by a constant joins the compiled set, and a
   // refusal in it stays a build error (it is never dropped to fallback). Its own files are scanned in the next round.
   const dynamicSites = new Map<string, SrcLoc>();
+  // Every installed package a constant import() reaches, opted in or not: each answers to the project's lockfile.
+  const dynamicReached = new Map<string, SrcLoc>();
+  const explicit = new Set(requested);
   if (dynamicPackages && npmStatic !== "lib") {
     for (;;) {
-      const grown = dynamicImportedPackages(load, new Set(requested));
-      if (grown.size === 0) break;
+      const found = dynamicImportedPackages(load);
+      for (const [p, site] of found) dynamicReached.set(p, site);
+      const grown = [...found].filter(([p]) => !requested.includes(p));
+      if (grown.length === 0) break;
       for (const [p, site] of grown) dynamicSites.set(p, site);
-      requested = [...requested, ...grown.keys()];
+      requested = [...requested, ...grown.map(([p]) => p)];
       load.dispose();
       load = loadProgram(entryPath, { desugarMemo, npmStatic: requested });
       preflight = checkPreflight(load);
@@ -601,6 +607,30 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
     const site = dynamicSites.get(pkg);
     if (site === undefined || preflight.some((d) => npmStaticPackageOfPath(d.loc.file) === pkg)) continue;
     preflight = [...preflight, { code: "SC1010", message: `import() of the installed package '${pkg}' cannot be compiled: ${reason}`, loc: site, milestone: "M4" }];
+  }
+  for (const [pkg, site] of dynamicReached) {
+    const lock = installedLockState(provenanceInstalledCounterpart(site.file) ?? site.file, pkg);
+    if (lock.state === "mismatch") {
+      preflight = [...preflight, {
+        code: "SC1010",
+        message:
+          `import() of the package '${pkg}' compiles its installed source, and ${lock.lockfile} does not lock that version: ` +
+          (lock.locked.length === 0 ? `it locks no version of '${pkg}'` : `it locks ${pkg}@${lock.locked.join(", ")}`) +
+          `, ${pkg}@${lock.installed} is installed`,
+        loc: site,
+        milestone: "M4",
+      }];
+    } else if (lock.state === "no-lockfile" && !explicit.has(pkg)) {
+      // As a static import of the same package without --npm-static: it does not compile into the binary.
+      preflight = [...preflight, {
+        code: "SC2013",
+        message:
+          `import() of the package '${pkg}' compiles its installed source, and there is no lockfile to check ${pkg}@${lock.installed} against; ` +
+          `add one, or opt the package in as a static import of it needs (--npm-static ${pkg})`,
+        loc: site,
+        milestone: "M4",
+      }];
+    }
   }
   for (const p of requested) {
     if (effective.has(p)) statuses.push({ package: p, status: "static" });
