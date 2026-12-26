@@ -2051,6 +2051,27 @@ ScrDyn *scr_dyn_objinst_row_get(ScrDyn *d, const ScrStr *key, const ScrDynClassM
   return objinst_member_row_get(d, key, cm);
 }
 
+/* The names a runtime stream answers by itself. Tested BEFORE the instance's class is asked whether it is a stream:
+ * every method call on every class instance comes past here, and the class walk is what that costs. */
+static bool dyn_stream_names_method(const char *m) {
+  switch (m[0]) {
+  case 'w': return strcmp(m, "write") == 0;
+  case 'e': return strcmp(m, "end") == 0;
+  case 'd': return strcmp(m, "destroy") == 0;
+  case 'p': return strcmp(m, "pause") == 0 || strcmp(m, "pipe") == 0 || strcmp(m, "params") == 0 ||
+                   strcmp(m, "prependListener") == 0 || strcmp(m, "prependOnceListener") == 0;
+  case 'r': return strcmp(m, "resume") == 0 || strcmp(m, "read") == 0 || strcmp(m, "reset") == 0;
+  case 'i': return strcmp(m, "isPaused") == 0;
+  case 's': return strcmp(m, "setEncoding") == 0;
+  case 'c': return strcmp(m, "cork") == 0 || strcmp(m, "close") == 0;
+  case 'u': return strcmp(m, "uncork") == 0 || strcmp(m, "unpipe") == 0;
+  case 'o': return strcmp(m, "on") == 0 || strcmp(m, "once") == 0;
+  case 'a': return strcmp(m, "addListener") == 0;
+  case 'f': return strcmp(m, "flush") == 0;
+  default: return false;
+  }
+}
+
 /* The tail of a boxed class instance's keyed READ, after %props and the
  * member table both missed. The instance has the members its class
  * declares and what Object.prototype gives every object; a name in neither
@@ -2071,8 +2092,10 @@ ScrDyn *scr_dyn_objinst_miss(ScrDyn *d, const ScrStr *key) {
     if (ex != NULL) return ex;
     if (scr_exc_pending()) return NULL;
   }
-  if (scr_dyn_stream_hooks != NULL && scr_dyn_objinst_emitter(d) != NULL) {
-    ScrDyn *v = scr_dyn_stream_hooks->get(scr_dyn_objinst_emitter(d), key->data, key->len);
+  /* readable*, writable*, destroyed, closed, allowHalfOpen, bytesWritten: the stream's state cells */
+  if (scr_dyn_stream_hooks != NULL && key->len >= 6 && strchr("rwdcab", key->data[0]) != NULL) {
+    ScrEmitter *sem = scr_dyn_objinst_emitter(d);
+    ScrDyn *v = sem != NULL ? scr_dyn_stream_hooks->get(sem, key->data, key->len) : NULL;
     if (v != NULL) return v;
   }
   if (scr_dyn_ee_ops != NULL && scr_dyn_objinst_emitter(d) != NULL && scr_dyn_ee_ops->knows(key->data, key->len)) {
@@ -2640,7 +2663,7 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
    * whose classes carry none cannot tell this arm was added. */
   /* A boxed runtime stream's own members (write/end/destroy/..., a zlib stream's flush/reset/close, and the
    * 'data'/'error' registrations whose argument only the stream knows), ahead of the prototype's EventEmitter API. */
-  if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL) {
+  if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL && dyn_stream_names_method(method)) {
     ScrEmitter *em = scr_dyn_objinst_emitter(recv);
     if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
       bool handled = false;
