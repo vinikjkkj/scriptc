@@ -31466,6 +31466,30 @@
    ],
    "diags": []
   },
+  "<repo>/tests/fixtures/node-types/agent-duplex.ts": {
+   "order": [
+    "<repo>/tests/fixtures/node-types/agent-duplex.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/fixtures/node-types/agent-options.ts": {
+   "order": [
+    "<repo>/tests/fixtures/node-types/agent-options.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/fixtures/node-types/connect-options-mismatch.ts": {
+   "order": [
+    "<repo>/tests/fixtures/node-types/connect-options-mismatch.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/fixtures/node-types/connect-options.ts": {
+   "order": [
+    "<repo>/tests/fixtures/node-types/connect-options.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/fixtures/npm/cases/24510-an-own-function-assigned-over-a-class-method-runs-in-its-place/main.ts": {
    "order": [
     "<repo>/tests/fixtures/npm/cases/24510-an-own-function-assigned-over-a-class-method-runs-in-its-place/main.ts"
