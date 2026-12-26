@@ -497,9 +497,16 @@ static ScrDyn *scr_bs_owned(ScrDyn *self) {
   return o != NULL && o->kind == SCR_DYN_OBJ ? o : NULL;
 }
 
+/* The state cells are numbers, and a small number is a box shared by the whole program: a cell is replaced, never written. */
+static void scr_bs_set(ScrDyn *at, size_t i, double n) {
+  ScrDyn *old = at->v.arr.items[i];
+  at->v.arr.items[i] = scr_dyn_new_num(n);
+  scr_dyn_release(old);
+}
+
 /* The stream reached its end: a waiting reader.closed settles. */
 static void scr_bs_close(ScrDyn *stream, ScrDyn *reader) {
-  scr_bs_slot(stream, SCR_BS_AT)->v.arr.items[2]->v.num = 1;
+  scr_bs_set(scr_bs_slot(stream, SCR_BS_AT), 2, 1);
   ScrDyn *c = reader != NULL ? scr_bs_slot(reader, SCR_BS_CLOSED) : NULL;
   if (c != NULL && c->kind == SCR_DYN_PROMISE)
     scr_promise_fulfill_ref(c->v.promise, scr_dyn_retain(scr_dyn_undefined()), scr_dyn_retain_v, scr_dyn_release_v, NULL);
@@ -522,7 +529,8 @@ static ScrDyn *scr_bs_read(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
   }
   const ScrDyn *bytes = scr_bs_slot(stream, SCR_BS_BYTES);
   const ScrDyn *lens = scr_bs_slot(stream, SCR_BS_LENS);
-  ScrDyn **at = scr_bs_slot(stream, SCR_BS_AT)->v.arr.items;
+  ScrDyn *cells = scr_bs_slot(stream, SCR_BS_AT);
+  ScrDyn **at = cells->v.arr.items;
   const size_t i = (size_t)at[0]->v.num, off = (size_t)at[1]->v.num, size = bytes->v.bytes->len;
   ScrDyn *result;
   if (at[2]->v.num != 0 || off >= size) {
@@ -533,8 +541,8 @@ static ScrDyn *scr_bs_read(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
     ScrBytes *chunk = scr_bytes_new(SCR_BYTES_U8, (double)n);
     memcpy(chunk->data, bytes->v.bytes->data + off, n);
     chunk->flavor = SCR_BF_PLAIN; /* a Uint8Array, not a Buffer */
-    at[0]->v.num = (double)(i + 1);
-    at[1]->v.num = (double)(off + n);
+    scr_bs_set(cells, 0, (double)(i + 1));
+    scr_bs_set(cells, 1, (double)(off + n));
     ScrDyn *v = scr_dyn_new_bytes_ref(chunk);
     scr_bytes_release(chunk);
     result = scr_bs_result(v, false);
@@ -553,7 +561,7 @@ static ScrDyn *scr_bs_release_lock(ScrClosure *clo, ScrDyn *const *args, size_t 
   ScrDyn *self = scr_dyn_this_get();
   ScrDyn *stream = scr_bs_owned(self);
   if (stream != NULL) {
-    scr_bs_slot(stream, SCR_BS_AT)->v.arr.items[3]->v.num = 0;
+    scr_bs_set(scr_bs_slot(stream, SCR_BS_AT), 3, 0);
     ScrDyn *c = scr_bs_slot(self, SCR_BS_CLOSED);
     if (c != NULL && c->kind == SCR_DYN_PROMISE && scr_bs_slot(stream, SCR_BS_AT)->v.arr.items[2]->v.num == 0) {
       ScrStr *m = scr_str_new("Invalid state: Releasing reader", 31);
@@ -624,8 +632,8 @@ static ScrDyn *scr_bs_locked(ScrClosure *clo, ScrDyn *const *args, size_t argc) 
 static ScrDyn *scr_bs_get_reader(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
   (void)clo; (void)args; (void)argc;
   ScrDyn *self = scr_dyn_this_get();
-  ScrDyn *lock = scr_bs_slot(self, SCR_BS_AT)->v.arr.items[3];
-  if (lock->v.num != 0) {
+  ScrDyn *cells = scr_bs_slot(self, SCR_BS_AT);
+  if (cells->v.arr.items[3]->v.num != 0) {
     scr_dyn_release(self);
     ScrStr *m = scr_str_new(SCR_BS_LOCKED, sizeof SCR_BS_LOCKED - 1);
     ScrError *e = scr_error_new(SCR_ERR_TYPE, m);
@@ -634,7 +642,7 @@ static ScrDyn *scr_bs_get_reader(ScrClosure *clo, ScrDyn *const *args, size_t ar
     scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg());
     return NULL;
   }
-  lock->v.num = 1;
+  scr_bs_set(cells, 3, 1);
   ScrDyn *reader = scr_dyn_new_obj();
   scr_dyn_obj_set_proto(reader, scr_blob_reader_proto);
   scr_dyn_obj_define_hidden_data(reader, SCR_BS_OWNER, 2, self, true, false);
