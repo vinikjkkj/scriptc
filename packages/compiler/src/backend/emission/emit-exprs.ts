@@ -3773,7 +3773,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           E.line("{");
           E.indent++;
           E.line("static uint32_t sc_at;");
-          E.line(`int sc_m = scr_dyn_member_strict_eq(${l.name}, ${mangleGlobal(member.bag)}, ${cStringLiteral(key)}, ${key.length}, &sc_at);`);
+          E.line(`int sc_m = scr_dyn_member_num_eq(${l.name}, ${mangleGlobal(member.bag)}, ${cStringLiteral(key)}, ${key.length}, sc_at);`);
+          E.line(`if (__builtin_expect(sc_m < 0, 0)) sc_m = scr_dyn_member_strict_eq(${l.name}, ${mangleGlobal(member.bag)}, ${cStringLiteral(key)}, ${key.length}, &sc_at);`);
           E.line(`if (__builtin_expect(sc_m >= 0, 1)) ${hit.name} = sc_m;`);
           E.line("else {");
           E.indent++;
