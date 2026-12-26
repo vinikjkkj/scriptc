@@ -5753,6 +5753,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             E.line(`scr_net_server_on_close(${arg(0)}, ${cb.name}, ${arg(2)});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           }
+          case "http.agentLike":
+            return finish(`scr_http_agent_like_value(${arg(0)})`);
+          case "http.clientAssignSocket":
+            E.line(`scr_http_client_assign_socket(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
+            return { name: "", type: e.type };
+          case "http.clientOnSocket":
           case "net.serverOnConnection":
           case "net.serverOnSecureConnection": {
             const cbT = e.args[1]!.type;
@@ -5760,7 +5766,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const cb = args[1]!;
             E.moveTemp(cb);
             const adapter = cbT.params.length === 0 ? "scr_net_conn_thunk0" : "scr_net_conn_thunk_sock";
-            const entry = e.fn === "net.serverOnConnection"
+            const entry = e.fn === "http.clientOnSocket" ? "scr_http_client_on_socket"
+              : e.fn === "net.serverOnConnection"
               ? "scr_net_server_on_connection"
               : "scr_net_server_on_secure_connection";
             E.line(`${entry}(${arg(0)}, ${cb.name}, &${adapter}, ${arg(2)});${E.srcComment(e.loc)}`);
