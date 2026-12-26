@@ -5128,13 +5128,14 @@ static bool scr_net_sock_fire_pending_error(ScrNetSocket *sock) {
   scr_net_sock_note_error(sock, msg, obj);
   /* the protocol layer gets first claim (the http conn/client owns
    * the error story: 'error' on the req, or Node's silent server-side
-   * teardown); unconsumed errors fall through to the socket's own
-   * listeners — and the unhandled-'error' exit */
+   * teardown). The listeners the program put on the socket hear it either way,
+   * after the protocol's own, as Node's run in the order they were added; an
+   * error nothing consumed and nothing listens for is the unhandled-'error' exit */
   bool consumed = false;
   sock->cur_err_obj = obj;
   if (sock->native_err) consumed = sock->native_err(sock->native_ctx, msg);
   sock->cur_err_obj = NULL;
-  if (!consumed && !scr_exc_pending()) {
+  if ((!consumed || sock->err_ls.n > 0) && !scr_exc_pending()) {
     sock->error_emitted = true;
     if (obj != NULL) scr_net_fire_err_impl(&sock->err_ls, msg, obj, sock, SCR_DYNH_NET_SOCKET);
     else scr_net_fire_err_this(&sock->err_ls, msg, sock, SCR_DYNH_NET_SOCKET);
