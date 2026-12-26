@@ -73,6 +73,12 @@ static const ScrDynClassMember *oim_visible_slow(const ScrDyn *d, const ScrDynCl
 
 ScrDyn *scr_dyn_objinst_member_get_lit(ScrDyn *d, const ScrStr *key) {
   if (d->kind != SCR_DYN_OBJINST) return NULL;
+#ifdef SCR_ICCEN
+  {
+    extern void scr_iccen_inst(const void *cls, const char *key, size_t key_len);
+    scr_iccen_inst(d->v.inst.cls, key->data, key->len);
+  }
+#endif
 #ifdef SCR_IC_VERIFY
   /* The premise the memo stands on: its key is the address of an immortal interned literal. */
   if (key->rc != SCR_STR_IMMORTAL) {

@@ -1412,7 +1412,13 @@ static inline __attribute__((always_inline)) ScrDyn *scr_dyn_obj_get_own(const S
 
 ScrDyn *scr_dyn_obj_get(const ScrDyn *d, const char *key, size_t key_len) { return scr_dyn_obj_get_own(d, key, key_len); }
 
+#ifdef SCR_ICCEN
+static __attribute__((noinline)) void ic_obj(unsigned path, const ScrDyn *o, const char *key, size_t key_len);
+#endif
 int scr_dyn_member_strict_eq(const ScrDyn *x, const ScrDyn *o, const char *key, size_t key_len, uint32_t *at) {
+#ifdef SCR_ICCEN
+  if (o != NULL && o->kind == SCR_DYN_OBJ) ic_obj(1, o, key, key_len);
+#endif
   /* The receivers scr_dyn_obj_key_get answers from the plain walk, and no other (an intrinsic prototype, a wrapper, a decoder). */
   if (o == NULL || o->kind != SCR_DYN_OBJ || o->rc == SIZE_MAX) return -1;
   const ScrDynObjExt *ext = o->v.obj.ext;
@@ -10214,7 +10220,13 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, 
  * "Ordinary" is every object the two special-surface probes of the full read answer nothing for: not an intrinsic prototype (immortal), no slot (a
  * primitive wrapper keeps its primitive in one) and not a StringDecoder (its class name). A named class instance is ordinary. Everything else, and
  * every miss, takes the full read from the start. */
+#ifdef SCR_ICCEN
+#include "scr_iccen.h"
+#endif
 ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
+#ifdef SCR_ICCEN
+  if (recv->kind == SCR_DYN_OBJ) ic_obj(0, recv, key, key_len);
+#endif
   if (__builtin_expect(recv->kind == SCR_DYN_OBJ && recv->rc != SIZE_MAX, 1)) {
     const ScrDynObjExt *ext = recv->v.obj.ext;
     if (ext == NULL || (ext->slots == NULL && (ext->cname == NULL || ext->cname[0] != 'S' || strcmp(ext->cname, "StringDecoder") != 0))) {
