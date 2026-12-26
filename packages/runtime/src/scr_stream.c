@@ -2571,8 +2571,15 @@ static bool scr_stream_hook_set(void *em, const char *key, size_t len, const Scr
   return true;
 }
 
+static bool scr_stream_hook_readable(void *em) {
+  return scr_stream_is((const ScrEmitter *)em) && ((ScrStream *)em)->st->has_r;
+}
+
+static ScrPromise *scr_stream_hook_next_chunk(void *em) { return scr_stream_next_chunk_dyn((ScrStream *)em); }
+
 static const ScrDynStreamHooks scr_stream_hooks = {&scr_stream_hook_sym_bag, &scr_stream_hook_call, &scr_stream_hook_get,
-                                                  &scr_stream_hook_invoke, &scr_stream_hook_set, &scr_stream_hook_has};
+                                                  &scr_stream_hook_invoke, &scr_stream_hook_set, &scr_stream_hook_has,
+                                                  &scr_stream_hook_readable, &scr_stream_hook_next_chunk};
 
 /* The display name inspect reads back, so a zlib stream prints as
  * Unzip/Gunzip/Inflate the way Node's does instead of the bare

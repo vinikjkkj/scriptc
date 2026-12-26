@@ -413,6 +413,8 @@ export interface CcOptions {
    * reactions, AsyncLocalStorage, the unhandledRejection/warning
    * process events. */
   dynAsync?: boolean;
+  /** `for await` over a checked-dynamic value: compiles scr_dyn_aiter.c in. */
+  dynAiter?: boolean;
   /** The program reads WebCrypto (moduleUsesWebCrypto on the IR: the dyn.webCrypto
    * libCall): compiles scr_webcrypto.c, whose promises ride scr_async_dyn.c. */
   webCrypto?: boolean;
@@ -2742,7 +2744,9 @@ export async function compileC(opts: CcOptions): Promise<void> {
   /* The body view implies BOTH halves it bridges, for the abortHttp
    * reason: the two detectors answer independently and one of them can be
    * false at a site that needs the unit. */
-  const httpBody = opts.httpBody ?? false;
+  /* an IncomingMessage reached through an untyped value is iterated through its body view */
+  const aiterHttp = (opts.dynAiter ?? false) && (opts.http ?? false);
+  const httpBody = (opts.httpBody ?? false) || aiterHttp;
   const stream = (opts.stream ?? false) || httpBody;
   /* The seam implies its two halves: a wrong `false` here would be an
    * undefined symbol at the very end of the build naming no gate. */
@@ -2849,6 +2853,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(opts.wrapWatch ? ["-DSCR_WRAP_WATCH"] : []),
     ...(opts.eeShared ? ["-DSCR_EE_SHARED"] : []),
     // The wrapper-object / prototype-link code of the always-linked dyn core compiles in only for a program that links scr_dyn_proto.c.
+    ...(aiterHttp ? ["-DSCR_AITER_HTTP"] : []), // scr_dyn_aiter.c: IncomingMessage is iterable
     ...(opts.dynProto ? ["-DSCR_DYN_PROTO"] : []),
     ...(opts.inspColors ? ["-DSCR_INSP_COLORS"] : []),
     ...(opts.symbol ? ["-DSCR_SYMTAB"] : []), // see the library archive's cflags
@@ -3100,6 +3105,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(opts.fileHandle ? [rt(join(rtDir, "scr_filehandle.c"))] : []),
     ...(opts.httpPipe ? [rt(join(rtDir, "scr_http_pipe.c"))] : []),
     ...(httpBody ? [rt(join(rtDir, "scr_http_body.c"))] : []),
+    ...(opts.dynAiter ? [rt(join(rtDir, "scr_dyn_aiter.c"))] : []),
     ...(opts.nodeTest ? [rt(join(rtDir, "scr_test.c"))] : []),
     // The CA-store unit rides its own gate OR the tls one: scr_tls.c
     // references its default-set override unconditionally.
@@ -3266,6 +3272,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(opts.wrapWatch ? ["-DSCR_WRAP_WATCH"] : []),
     ...(opts.eeShared ? ["-DSCR_EE_SHARED"] : []),
     // The wrapper-object / prototype-link code of the always-linked dyn core compiles in only for a program that links scr_dyn_proto.c.
+    ...(aiterHttp ? ["-DSCR_AITER_HTTP"] : []),
     ...(opts.dynProto ? ["-DSCR_DYN_PROTO"] : []),
     ...(opts.inspColors ? ["-DSCR_INSP_COLORS"] : []),
     ...(opts.symbol ? ["-DSCR_SYMTAB"] : []), // see the library archive's cflags

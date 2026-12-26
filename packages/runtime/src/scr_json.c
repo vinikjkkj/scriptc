@@ -2068,7 +2068,7 @@ static bool dyn_iter_is_object(const ScrDyn *d) {
 }
 
 /* The own member name the checker gave a Symbol.iterator method of an object (a malloc'd copy), searching the prototype chain, or NULL. */
-static char *dyn_iter_obj_key(const ScrDyn *d, size_t *out_len) {
+static char *dyn_iter_obj_key(const ScrDyn *d, const char *prefix, size_t prefix_len, size_t *out_len) {
   for (const ScrDyn *o = d; o != NULL && o->kind == SCR_DYN_OBJ;) {
     for (int pass = 0; pass < 2; pass++) {
       const ScrDyn *tab = o;
@@ -2078,7 +2078,7 @@ static char *dyn_iter_obj_key(const ScrDyn *d, size_t *out_len) {
       }
       for (uint32_t i = 0; i < tab->v.obj.len; i++) {
         const ScrDynEntry *e = &tab->v.obj.entries[i];
-        if (e->key_len >= SCR_ITER_KEY_LEN && memcmp(e->key, SCR_ITER_KEY, SCR_ITER_KEY_LEN) == 0) {
+        if (e->key_len >= prefix_len && memcmp(e->key, prefix, prefix_len) == 0) {
           char *out = (char *)malloc(e->key_len + 1);
           if (out == NULL) return NULL;
           memcpy(out, e->key, e->key_len);
@@ -2154,7 +2154,7 @@ static ScrDyn *dyn_iter_proto_open(ScrDyn *src, bool *no_method) {
     iter = m->call(src->v.inst.o, NULL, 0, "[Symbol.iterator]");
   } else {
     size_t kl = 0;
-    char *key = dyn_iter_obj_key(src, &kl);
+    char *key = dyn_iter_obj_key(src, SCR_ITER_KEY, SCR_ITER_KEY_LEN, &kl);
     if (key == NULL) {
       *no_method = true;
       return NULL;
@@ -2258,6 +2258,103 @@ static void dyn_iter_proto_close(ScrDyn *st) {
     if (!dyn_iter_is_object(res)) dyn_iter_throw_fmt("Iterator result %s is not an object", res);
     scr_dyn_release(res);
   }
+}
+
+#define SCR_ASYNC_ITER_KEY "__@asyncIterator@"
+
+bool scr_dyn_itp_open_async(ScrDyn *src, ScrDyn **iter_out, ScrDyn **next_out, bool *no_method) {
+  ScrDyn *iter = NULL;
+  if (src->kind == SCR_DYN_OBJINST) {
+    const ScrDynClassMember *m = dyn_iter_inst_member(src, "sym:asyncIterator");
+    if (m == NULL) {
+      *no_method = true;
+      return false;
+    }
+    iter = m->call(src->v.inst.o, NULL, 0, "[Symbol.asyncIterator]");
+  } else {
+    size_t kl = 0;
+    char *key = dyn_iter_obj_key(src, SCR_ASYNC_ITER_KEY, sizeof SCR_ASYNC_ITER_KEY - 1, &kl);
+    if (key == NULL) {
+      *no_method = true;
+      return false;
+    }
+    ScrDyn *m = scr_dyn_obj_key_get(src, key, kl);
+    free(key);
+    if (m == NULL) return false;
+    if (m->kind != SCR_DYN_FUNC) {
+      static const char msg[] = "Symbol.asyncIterator is not a function";
+      *no_method = m->kind == SCR_DYN_UNDEF || m->kind == SCR_DYN_NULL;
+      scr_dyn_release(m);
+      if (!*no_method) scr_throw_error_msg(SCR_ERR_TYPE, msg, sizeof msg - 1);
+      return false;
+    }
+    scr_dyn_this_push_dyn(src);
+    iter = scr_dyn_call(m, NULL, 0, "[Symbol.asyncIterator]");
+    scr_dyn_this_pop();
+    scr_dyn_release(m);
+  }
+  if (iter == NULL) return false;
+  if (!dyn_iter_is_object(iter)) {
+    static const char msg[] = "Result of the Symbol.asyncIterator method is not an object";
+    scr_dyn_release(iter);
+    scr_throw_error_msg(SCR_ERR_TYPE, msg, sizeof msg - 1);
+    return false;
+  }
+  ScrDyn *nx = dyn_iter_prop(iter, "next");
+  if (nx == NULL) {
+    scr_dyn_release(iter);
+    return false;
+  }
+  *iter_out = iter;
+  *next_out = nx;
+  return true;
+}
+
+ScrDyn *scr_dyn_itp_next(ScrDyn *iter, ScrDyn *next) {
+  bool found = false;
+  ScrDyn *res = dyn_iter_call(iter, next, "next", &found);
+  if (res == NULL && !found && !scr_exc_pending()) dyn_iter_throw_fmt("%s is not a function", next);
+  return res;
+}
+
+void scr_dyn_itp_require_object(ScrDyn *res) {
+  if (!dyn_iter_is_object(res)) dyn_iter_throw_fmt("Iterator result %s is not an object", res);
+}
+
+/* false when the result ends the iteration (or reading it threw); else +1 value in *val. */
+bool scr_dyn_itp_result(ScrDyn *res, ScrDyn **val) {
+  if (!dyn_iter_is_object(res)) {
+    dyn_iter_throw_fmt("Iterator result %s is not an object", res);
+    return false;
+  }
+  ScrDyn *done = dyn_iter_prop(res, "done");
+  const bool finished = done == NULL || scr_dyn_truthy(done);
+  if (done != NULL) scr_dyn_release(done);
+  if (finished) return false;
+  *val = dyn_iter_prop(res, "value");
+  return *val != NULL;
+}
+
+/* return() when the iterator has one: its result (+1), undefined without one, NULL with the exception pending. */
+ScrDyn *scr_dyn_itp_return(ScrDyn *iter, bool *called) {
+  *called = false;
+  const bool inst_return = iter->kind == SCR_DYN_OBJINST && dyn_iter_inst_member(iter, "return") != NULL;
+  ScrDyn *fn = dyn_iter_prop(iter, "return");
+  if (fn == NULL) return NULL;
+  ScrDyn *res = NULL;
+  if (inst_return || (fn->kind != SCR_DYN_UNDEF && fn->kind != SCR_DYN_NULL)) {
+    bool found = false;
+    res = dyn_iter_call(iter, fn, "return", &found);
+    if (res == NULL && !found && !scr_exc_pending()) {
+      static const char msg[] = "return is not a function";
+      scr_throw_error_msg(SCR_ERR_TYPE, msg, sizeof msg - 1);
+    }
+    *called = res != NULL;
+  } else {
+    res = scr_dyn_retain(scr_dyn_undefined());
+  }
+  scr_dyn_release(fn);
+  return res;
 }
 
 /* Drains `src` through [Symbol.iterator] into `arr`: 0 = no protocol (nothing happened), 1 = drained, -1 = an exception is pending. */
