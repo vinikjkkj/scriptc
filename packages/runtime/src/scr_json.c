@@ -2497,9 +2497,8 @@ static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *va
      * histogram is why: 3,238 objects hold exactly ONE member and 417
      * hold two, and every one of them paid for four.
      *
-     * Nothing shrinks a dyn buffer, ever (measured, not read off the
-     * source: tests/perf/dyncensus counts a capacity that ever went DOWN
-     * and the count is zero), so a slot this policy over-allocates is
+     * Growth never shrinks a buffer (only scr_dyn_obj_reserve does, on a still empty object whose recycled node brought a much larger
+     * one), so a slot this policy over-allocates is
      * resident for the life of the object rather than transient.
      *
      * The cost is reallocs on the way up -- an object that reaches three
@@ -2511,6 +2510,9 @@ static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *va
      * 51 GB table. */
     size_t cap = obj->v.obj.cap ? (size_t)obj->v.obj.cap * 2
                                 : (size_t)SCR_DYN_OBJ_FIRST_CAP;
+    /* A table sized for an exact member count goes back to the doubling sizes: the next power of two, so that it never ends larger
+     * than a table that only ever doubled. */
+    while ((cap & (cap - 1)) != 0) cap &= cap - 1;
     ScrDynEntry *entries =
         cap > SCR_DYN_LEN_MAX ? NULL : realloc(obj->v.obj.entries, cap * sizeof *entries);
     if (!entries) scr_json_oom();
@@ -2539,7 +2541,9 @@ static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *va
 /* The copying put, unchanged for every caller that had one. */
 void scr_dyn_obj_reserve(ScrDyn *obj, size_t n) {
   /* Only an object has a member table, and a node is allocated at its kind's size: reading v.obj of any other kind would run past it. */
-  if (obj->kind != SCR_DYN_OBJ || n <= (size_t)obj->v.obj.cap || n > SCR_DYN_LEN_MAX) return;
+  if (obj->kind != SCR_DYN_OBJ || n == (size_t)obj->v.obj.cap || n > SCR_DYN_LEN_MAX) return;
+  /* A buffer a recycled node brought along is kept when it is at most three members too big, and cut to size otherwise. */
+  if (n < (size_t)obj->v.obj.cap && (obj->v.obj.len != 0 || n == 0 || (size_t)obj->v.obj.cap - n <= 3)) return;
   ScrDynEntry *entries = realloc(obj->v.obj.entries, n * sizeof *entries);
   if (!entries) scr_json_oom();
 #ifdef SCR_DYNCEN_ON
@@ -17095,6 +17099,8 @@ static void scr_dyn_assign_strs(ScrDyn *target, const ScrDyn *src) {
   if (src->kind == SCR_DYN_UNDEF || src->kind == SCR_DYN_NULL) return;
   if (src->kind == SCR_DYN_OBJ) {
     const size_t n = src->v.obj.len;
+    /* An empty target takes the source's members and nothing else from this call: size the table for them once, instead of doubling up. */
+    if (target->v.obj.len == 0 && n >= 2) scr_dyn_obj_reserve(target, n);
     for (size_t i = 0; i < n; i++) {
       if (src->v.obj.len != n) break; /* a getter below resized the source */
       const ScrDynEntry *e = &src->v.obj.entries[i];
