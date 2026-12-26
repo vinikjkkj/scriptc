@@ -20168,6 +20168,16 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
           return served;
         }
       }
+      // `a = x.k = v` where the class never declares `k`: the statement form's write under a seqExpr (a subclass-slot
+      // dispatch is a branch, which the straight-line form does not carry: it keeps the refusal).
+      if (op === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(expr.left)) {
+        const yielded: { value?: IrExpr } = {};
+        const write = lowerUndeclaredMemberWrite(L, expr, yielded);
+        if (write !== null && write.kind === "block" && yielded.value !== undefined && write.body.every((s) => s.kind !== "if")) {
+          valPosWhy(expr.left, "undeclared-member");
+          return { kind: "seqExpr", stmts: write.body, result: yielded.value, type: yielded.value.type, loc };
+        }
+      }
       valPosWhy(expr.left, "fence");
       L.unsupported(
         "SC1090",
@@ -26954,9 +26964,11 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
    * parameter): JS stores an own property. The write lands in the declaring
    * SUBCLASS's slot when the instance is one (deepest first — the slot a
    * subclass-typed read answers from), else in the instance's run-time
-   * property table (the class carries one — see collectClassShape). Statement
-   * position only. Null when the receiver is not such a class instance. */
-  export function lowerUndeclaredMemberWrite(L: Lowerer, expr: ts.BinaryExpression): IrStmt | null {
+   * property table (the class carries one — see collectClassShape). Null when
+   * the receiver is not such a class instance. `yielded` (value position,
+   * `a = x.k = v`) receives the expression's value: the right-hand side, in its
+   * own representation when boxing it keeps its identity, else the stored box. */
+  export function lowerUndeclaredMemberWrite(L: Lowerer, expr: ts.BinaryExpression, yielded?: { value?: IrExpr }): IrStmt | null {
     if (!ts.isPropertyAccessExpression(expr.left)) return null;
     const left = expr.left;
     if (left.questionDotToken !== undefined || !isJsSourceFile(left.getSourceFile())) return null;
@@ -26988,7 +27000,19 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
     const loc = locOf(expr);
     const recv = L.lowerExpr(left.expression);
     if (recv.type.kind !== "object") return null;
-    const value = L.lowerExprExpecting(expr.right, DYN);
+    let value: IrExpr;
+    const own: IrStmt[] = [];
+    const rhsIr = yielded === undefined ? null : L.mapTypeOf(L.typeOf(expr.right));
+    if (rhsIr !== null && (rhsIr.kind === "f64" || rhsIr.kind === "string" || rhsIr.kind === "bool" || isUnitType(rhsIr) || rhsIr.kind === "object" || DYN_HANDLE_KINDS.has(rhsIr.kind))) {
+      const raw = L.lowerExpr(expr.right);
+      const oTmp = L.declareHiddenLocal("%expOwn", raw.type);
+      const oRef = (): IrExpr => ({ kind: "varRef", localId: oTmp.id, type: raw.type, loc });
+      own.push({ kind: "varDecl", localId: oTmp.id, init: raw, loc });
+      value = L.coerceToExpected(oRef(), DYN);
+      yielded!.value = oRef();
+    } else {
+      value = L.lowerExprExpecting(expr.right, DYN);
+    }
     if (value.type.kind !== "dyn") return null;
     const rTmp = L.declareHiddenLocal("%expRecv", recv.type);
     const vTmp = L.declareHiddenLocal("%expVal", DYN);
@@ -26996,6 +27020,7 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
     const vRef = (): IrExpr => ({ kind: "varRef", localId: vTmp.id, type: DYN, loc });
     const className = (recv.type as IrType & { kind: "object" }).className;
     const bagField = (): IrExpr => ({ kind: "fieldGet", obj: rRef(), className, field: CLASS_PROPS_FIELD, type: DYN, loc });
+    if (yielded !== undefined && yielded.value === undefined) yielded.value = vRef();
     let tail: IrStmt[] = hasBag
       ? [
           {
@@ -27035,6 +27060,7 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
       kind: "block",
       body: [
         { kind: "varDecl", localId: rTmp.id, init: recv, loc },
+        ...own,
         { kind: "varDecl", localId: vTmp.id, init: value, loc },
         ...tail,
       ],
