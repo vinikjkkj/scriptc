@@ -47,3 +47,7 @@ jobs:
               echo "N=$n $who syscalls: $(awk '$NF ~ /^(epoll_wait|epoll_pwait|epoll_pwait2|total)$/ {print $NF"="$4}' st.txt | tr '\n' ' ')"
             done
           done
+          for who in old new; do
+            N=20 valgrind --tool=callgrind --callgrind-out-file="cg.$who" "./idle-$who" > /dev/null 2> vg.txt
+            callgrind_annotate "cg.$who" | head -30 | sed "s/^/ANNOTATE $who /"
+          done
