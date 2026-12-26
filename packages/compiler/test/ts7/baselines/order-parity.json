@@ -19830,6 +19830,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27250-nodelay-set-before-connect.ts": {
+   "order": [
+    "<repo>/tests/corpus/27250-nodelay-set-before-connect.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2726-witness-optional-method.ts": {
    "order": [
     "<repo>/tests/corpus/2726-witness-optional-method.ts"
