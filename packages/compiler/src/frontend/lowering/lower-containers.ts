@@ -9787,7 +9787,7 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
         // length, else the catchable ERR_INVALID_ARG_TYPE).
         const encT = args[1] ? L.typeOf(args[1]) : undefined;
         const encDynamic = args[1] !== undefined && !(encT !== undefined && encT.isStringLiteralType());
-        if (srcIr === null || srcIr.kind === "dyn" || (srcIr.kind === "string" && encDynamic)) {
+        if (srcIr === null || srcIr.kind === "dyn" || srcIr.kind === "union" || (srcIr.kind === "string" && encDynamic)) {
           const v = L.lowerExprExpecting(args[0]!, DYN);
           const e = args[1] ? L.lowerExprExpecting(args[1], DYN) : dynUndefinedExpr(loc);
           return { kind: "libCall", fn: "buffer.byteLenDyn", args: [v, e], type: F64, loc };
