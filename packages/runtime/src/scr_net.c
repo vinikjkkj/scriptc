@@ -2913,8 +2913,8 @@ static void scr_net_sock_revive(ScrNetSocket *s) {
   s->close_deferred = false;
   s->lookup_wait = false;
   s->dial_deferred = false;
-  s->user_paused = false;
-  s->flowing = false;
+  /* user_paused and flowing stay: Node keeps the stream's flowing state across connect(), so pause() or resume()
+   * asked before it holds. */
   scr_str_release(s->pending_err);
   s->pending_err = NULL;
   if (s->pending_obj) {
