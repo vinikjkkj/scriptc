@@ -2939,6 +2939,8 @@ declare module "http" {
      * code and own properties intact — in place of the 'socket hang up'
      * the bare form raises, then 'close'. The first destroy wins. */
     destroy(error?: Error): void;
+    /* How an agent hands a request its socket (addRequest). */
+    onSocket(socket: Socket): void;
     on(event: "response", listener: (res: IncomingMessage) => void): void;
     on(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
     /* req.setTimeout(ms[, cb]): validates the delay (Node's getTimerDuration,
@@ -2946,15 +2948,18 @@ declare module "http" {
     setTimeout(ms: number, callback?: () => void): this;
     on(event: "timeout" | "close", listener: () => void): void;
     on(event: "error", listener: (err: Error) => void): void;
+    on(event: "socket", listener: (socket: Socket) => void): void;
     /* addListener IS on (Node aliases them) — the suite spells both. */
     addListener(event: "response", listener: (res: IncomingMessage) => void): void;
     addListener(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
     addListener(event: "timeout" | "close", listener: () => void): void;
     addListener(event: "error", listener: (err: Error) => void): void;
+    addListener(event: "socket", listener: (socket: Socket) => void): void;
     once(event: "response", listener: (res: IncomingMessage) => void): void;
     once(event: "upgrade", listener: (res: IncomingMessage, socket: Socket, head: Buffer) => void): void;
     once(event: "timeout" | "close", listener: () => void): void;
     once(event: "error", listener: (err: Error) => void): void;
+    once(event: "socket", listener: (socket: Socket) => void): void;
   }
   export function createServer(
     requestListener?: (req: IncomingMessage, res: ServerResponse) => void,
