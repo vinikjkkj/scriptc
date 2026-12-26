@@ -1121,6 +1121,19 @@ bool scr_dyn_may_be_thenable(const ScrDyn *v) {
          v->kind == SCR_DYN_OBJINST || v->kind == SCR_DYN_ARR;
 }
 
+bool scr_dyn_is_thenable(ScrDyn *v) {
+  if (v->kind == SCR_DYN_PROMISE) return true;
+  if (!scr_dyn_may_be_thenable(v)) return false;
+  ScrDyn *then = scr_dyn_then_method(v);
+  if (then != NULL) {
+    scr_dyn_release(then);
+    return true;
+  }
+  if (!scr_exc_pending()) return false;
+  scr_exc_clear();
+  return true;
+}
+
 /* The promise resolve function, on the dyn value v (owned) into the pending
  * promise p. */
 static void scr_dyn_resolve_into(ScrPromise *p, ScrDyn *v) {

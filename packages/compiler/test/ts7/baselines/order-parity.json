@@ -21037,6 +21037,48 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27730-async-concise-void-return.ts": {
+   "order": [
+    "<repo>/tests/corpus/27730-async-concise-void-return.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27731-async-return-union-and-any.ts": {
+   "order": [
+    "<repo>/tests/corpus/27731-async-return-union-and-any.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27732-async-arrow-queue-bound.ts": {
+   "order": [
+    "<repo>/tests/corpus/27732-async-arrow-queue-bound.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27733-async-return-ticks.ts": {
+   "order": [
+    "<repo>/tests/corpus/27733-async-return-ticks.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27734-async-concise-contextual.ts": {
+   "order": [
+    "<repo>/tests/corpus/27734-async-concise-contextual.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27735-async-concise-forms.ts": {
+   "order": [
+    "<repo>/tests/corpus/27735-async-concise-forms.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27736-async-generator-return-promise.ts": {
+   "order": [
+    "<repo>/tests/corpus/27736-async-generator-return-promise.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"

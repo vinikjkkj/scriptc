@@ -8546,6 +8546,8 @@ ScrPromise *scr_dyn_promise_of(const ScrDyn *d);
  * promise fulfilled with it. BORROWS d; returns +1. Never throws. */
 ScrPromise *scr_dyn_adopt_promise(ScrDyn *d);
 bool scr_dyn_may_be_thenable(const ScrDyn *v);
+/* A promise, or a value with a callable then (a then getter that throws counts: the adoption reads it again and rejects). Borrows v. */
+bool scr_dyn_is_thenable(ScrDyn *v);
 
 /* ── island values in the checked-dynamic tree (SCR_DYN_JSVAL) ─────────────────────────
  * Engine routing ops for JSVAL nodes, installed by the gated constructor

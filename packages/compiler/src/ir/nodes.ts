@@ -3820,6 +3820,8 @@ export type IrLibFn =
    * itself, any other value a promise fulfilled with it — Promise.resolve(v).
    * Borrows the value. Never throws. */
   | "dyn.adoptPromise"
+  /** Is `v` a promise or an object with a callable `then` (args: value dyn; result bool)? Borrows the value. Never throws. */
+  | "dyn.isThenable"
   /** `key in v` with a RUNTIME (string) key on a checked-dynamic
    * receiver (args: value dyn, key string; result bool): OBJ answers
    * own-member presence, ARR answers 'length'/a valid index — exactly
