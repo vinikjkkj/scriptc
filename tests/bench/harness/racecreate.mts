@@ -4,7 +4,7 @@
  * (auth_credentials 0 in remove's answer) and, for those cases, when each statement arrived and how long the server took. */
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { createWriteStream, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -35,7 +35,9 @@ const log = createWriteStream(join(OUT, 'app.log'))
 const extra: string[] = []
 const SYS = process.env.PROBE === 'sys' // syscalls only, both arms, no sampling
 const CPU = process.env.PROBE === 'cpu' // on-CPU stacks only, both arms
-if (process.env.PROBE && !SYS && !CPU && !label.startsWith('node')) {
+// whole-process samples (steady) or syscalls (count) over each mode's cases after RACE_SKIP, both arms
+const STEADY = process.env.PROBE === 'steady', COUNT = process.env.PROBE === 'count'
+if (process.env.PROBE && !SYS && !CPU && !STEADY && !COUNT && !label.startsWith('node')) {
   const { spawnSync } = await import('node:child_process')
   for (const f of ['scr_collect_cycles', 'scr_collect_cycles_idle']) for (const spec of [f, f + '%return']) {
     const r = spawnSync('sudo', ['perf', 'probe', '-x', exe, '-a', spec], { encoding: 'utf8' })
@@ -45,7 +47,7 @@ if (process.env.PROBE && !SYS && !CPU && !label.startsWith('node')) {
 }
 const PERF = CPU ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '20000', '-g', '-m', '32M', '-e', 'cpu-clock', '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] })
   : SYS ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-m', '16M', '-e', 'raw_syscalls:sys_enter', '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] })
-  : process.env.PROBE ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '999', '-g', '-m', '16M', '-e', 'cpu-clock', '-e', 'syscalls:sys_enter_epoll_wait', '-e', 'syscalls:sys_exit_epoll_wait',
+  : process.env.PROBE && !STEADY && !COUNT ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '999', '-g', '-m', '16M', '-e', 'cpu-clock', '-e', 'syscalls:sys_enter_epoll_wait', '-e', 'syscalls:sys_exit_epoll_wait',
   '-e', 'syscalls:sys_enter_epoll_pwait', '-e', 'syscalls:sys_exit_epoll_pwait', '-e', 'sched:sched_switch', ...extra, '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
 app.stdout.on('data', (d) => log.write(d)); app.stderr.on('data', (d) => log.write(d))
 
@@ -54,6 +56,24 @@ function cpuMs() {
   const v = f.slice(f.lastIndexOf(')') + 2).split(' ')
   return (Number(v[11]) + Number(v[12])) * 10 // clock ticks of 1/100 s
 }
+
+function userSys(): [number, number] {
+  const f = readFileSync(`/proc/${app.pid}/stat`, 'utf8')
+  const v = f.slice(f.lastIndexOf(')') + 2).split(' ')
+  return [Number(v[11]) * 10, Number(v[12]) * 10]
+}
+function threads() {
+  const m = new Map<string, [number, number, string]>()
+  for (const tid of readdirSync(`/proc/${app.pid}/task`)) {
+    try {
+      const f = readFileSync(`/proc/${app.pid}/task/${tid}/stat`, 'utf8')
+      const v = f.slice(f.lastIndexOf(')') + 2).split(' ')
+      m.set(tid, [Number(v[11]) * 10, Number(v[12]) * 10, f.slice(f.indexOf('(') + 1, f.lastIndexOf(')'))])
+    } catch {}
+  }
+  return m
+}
+const windows: { mode: string; from: number; to: number; cases: number }[] = []
 
 async function call(method: string, path: string) {
   const sent = now()
@@ -80,9 +100,20 @@ for (const [mode, tag, gap] of MODES) {
   // mode, with a pause at the end so work left to idle time is counted
   const SKIP = Number(process.env.RACE_SKIP ?? 0)
   let cpu0 = 0, wall0 = 0
+  let us0: [number, number] = [0, 0], th0 = new Map<string, [number, number, string]>(), perf: ReturnType<typeof spawn> | null = null
+  const trend: string[] = []
+  let mark = cpuMs()
   for (let i = 0; i < N; i++) {
     const id = `${tag}${i}x`
-    if (SKIP > 0 && i === SKIP) { await sleep(500); cpu0 = cpuMs(); wall0 = now() }
+    if (i > 0 && i % 250 === 0) { const c = cpuMs(); trend.push(((c - mark) / 250).toFixed(2)); mark = c }
+    if (SKIP > 0 && i === SKIP) {
+      await sleep(500)
+      if (STEADY || COUNT) {
+        perf = spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', ...(STEADY ? ['-F', '4000', '-g', '-m', '64M', '-e', 'cpu-clock'] : ['-m', '64M', '-e', 'raw_syscalls:sys_enter']), '-o', join(OUT, `perf-${mode}.data`), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] })
+        await sleep(1000)
+      }
+      cpu0 = cpuMs(); us0 = userSys(); th0 = threads(); wall0 = now()
+    }
     if (gap > 0) await sleep(-gap * Math.log(uniform()))
     const create = await call('POST', `/sessions/create?id=${id}`)
     if (mode.endsWith('withget')) await call('GET', '/sessions')
@@ -94,10 +125,22 @@ for (const [mode, tag, gap] of MODES) {
   if (SKIP > 0 && N > SKIP) {
     const wall = now() - wall0
     await sleep(500)
+    windows.push({ mode, from: wall0, to: now(), cases: N - SKIP })
+    const us1 = userSys(), th1 = threads(), per = (ms: number) => (ms / (N - SKIP)).toFixed(3)
+    const rows = [...th1].map(([tid, v]) => ({ tid, name: v[2], user: v[0] - (th0.get(tid)?.[0] ?? 0), sys: v[1] - (th0.get(tid)?.[1] ?? 0) })).filter((t) => t.user + t.sys > 0).sort((a, b) => b.user + b.sys - a.user - a.sys)
+    console.log(`CPUSPLIT ${label} ${mode} user_ms_per_case=${per(us1[0] - us0[0])} sys_ms_per_case=${per(us1[1] - us0[1])} threads=${th1.size} | ${rows.slice(0, 12).map((t) => `${Number(t.tid) === app.pid ? 'main' : t.name} u=${per(t.user)} s=${per(t.sys)}`).join(', ')}`)
+    if (perf) { spawn('sudo', ['pkill', '-INT', '-f', `perf record .*perf-${mode}.data`]); for (let k = 0; k < 300 && perf.exitCode === null; k++) await sleep(100) }
     console.log(`CPUCASE ${label} ${mode} cases=${N - SKIP} cpu_ms_per_case=${((cpuMs() - cpu0) / (N - SKIP)).toFixed(4)} wall_ms_per_case=${((wall * 1000) / (N - SKIP)).toFixed(4)}`)
   }
 }
 await sleep(1000)
+if (STEADY || COUNT) for (const w of windows) {
+  const { execSync } = await import('node:child_process')
+  const data = join(OUT, `perf-${w.mode}.data`), txt = join(OUT, `perf-${w.mode}.txt`)
+  execSync(`sudo perf script -i ${data} -F ${STEADY ? 'tid,time,ip,sym,dso' : 'tid,time,event,trace'} > ${txt}`, { maxBuffer: 1 << 28 })
+  console.log(execSync(`python3 ${join(import.meta.dirname, 'steady.py')} ${process.env.PROBE} ${txt} ${app.pid} ${w.cases} ${label} ${w.mode} ${join(OUT, `folded-${w.mode}.txt`)}`, { maxBuffer: 1 << 28 }).toString())
+  execSync(`sudo rm -f ${data} ${txt}`)
+}
 await admin.query('SET GLOBAL general_log=0'); await admin.query('SET GLOBAL slow_query_log=0')
 if (PERF) { spawn('sudo', ['pkill', '-INT', '-f', 'perf record -k CLOCK_MONOTONIC']); for (let i = 0; i < 100 && PERF.exitCode === null; i++) await sleep(100) }
 try { await call('POST', '/s/drive/shutdown') } catch {}
@@ -113,6 +156,19 @@ console.log(`RACE|${label}|general_log rows ${rows.length}, slow_log rows ${(slo
 
 // wall clock minus CLOCK_MONOTONIC, to place the runtime's CYCPASS lines (app.log) among the cases
 writeFileSync(join(OUT, 'shift.json'), JSON.stringify(Date.now() / 1000 - Number(process.hrtime.bigint()) / 1e9))
+// statements the server received in each mode's steady window, per case, by text with the literals blanked
+for (const w of windows) {
+  const by = new Map<string, number>()
+  let total = 0
+  for (const r of rows) {
+    if (r.t < w.from || r.t > w.to) continue
+    total++
+    const k = `${r.c} ${r.q.replace(/'[^']*'/g, '?').replace(/\d+/g, 'N').slice(0, 100)}`
+    by.set(k, (by.get(k) ?? 0) + 1)
+  }
+  console.log(`STMT ${label} ${w.mode} total_per_case=${(total / w.cases).toFixed(2)} distinct=${by.size}`)
+  for (const [k, n] of [...by].sort((a, b) => b[1] - a[1]).slice(0, 60)) console.log(`STMT ${label} ${w.mode} ${(n / w.cases).toFixed(3)} ${k}`)
+}
 const isLoad = (q: string) => q.startsWith('SELECT noise_pub_key')
 const pct = (v: number[], p: number) => v.length ? (v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(p * v.length))] * 1000).toFixed(2) : '-'
 let lo = 0
