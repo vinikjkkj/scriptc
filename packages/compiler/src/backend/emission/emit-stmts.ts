@@ -478,6 +478,8 @@ export function emitFunction(E: CEmitter, fn: IrFunction): void {
       E.indent--;
       E.line(`}`);
     }
+    // lab: log entry of every destroy() body
+    if (/destroy/i.test(fn.name)) E.line(`fprintf(stderr, "DL ${fn.name}\\n");`);
     E.emitStmts(fn.body);
     // Implicit exit of a void function: release function-scope refcounted
     // locals (unless the body already ended in an explicit return or a
