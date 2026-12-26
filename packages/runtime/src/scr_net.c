@@ -6087,6 +6087,8 @@ static bool scr_net_sock_emit_named(ScrNetSocket *s, const char *name, ScrDyn *c
   return ok;
 }
 
+void scr_net_sock_emit_free(ScrNetSocket *s) { scr_net_sock_emit_named(s, "free", NULL, 0); }
+
 /* readable.resume() raises 'resume' one nextTick later (Node's resume_). */
 static ScrNetSocket *scr_net_resume_q = NULL;
 static bool scr_net_resume_tick_armed = false;

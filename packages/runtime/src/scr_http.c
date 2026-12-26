@@ -4019,7 +4019,11 @@ static void scr_http_free_tick(void) {
   if (c->own != NULL) {
     if (!scr_exc_pending()) scr_http_client_freed(c);
   } else if (f->sock != NULL) { /* none: an 'end' listener destroyed the exchange */
+    ScrNetSocket *kept = scr_net_sock_retain(f->sock);
     scr_http_idle_add(f->sock, c->pool_key, f->idle_ms);
+    /* the program's 'free' listeners, after the pool has the socket (Node's agent registered first) */
+    scr_net_sock_emit_free(kept);
+    scr_net_sock_release(kept);
   }
   scr_http_client_release(c);
   free(f);

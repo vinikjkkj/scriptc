@@ -11953,6 +11953,7 @@ ScrNetServer *scr_net_sock_server(ScrNetSocket *s);
  * unknown names throw Node's ERR_UNKNOWN_ENCODING. May throw. */
 void scr_net_sock_set_encoding(ScrNetSocket *s, ScrStr *enc /*borrowed*/);
 bool scr_net_sock_destroyed(ScrNetSocket *s); /* socket.destroyed */
+void scr_net_sock_emit_free(ScrNetSocket *s); /* the HTTP client's 'free', on a connection it keeps */
 bool scr_net_sock_writable(ScrNetSocket *s);  /* socket.writable */
 void scr_net_sock_set_native_events(ScrNetSocket *s, ScrNetNativeEventFn timeout, ScrNetNativeErrFn err);
 void scr_net_sock_write_native(ScrNetSocket *s, const char *buf, size_t n);
