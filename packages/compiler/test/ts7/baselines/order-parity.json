@@ -21360,6 +21360,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27478-a-namespace-value-calls-defaulted-rest-and-generic-exports/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27478-a-namespace-value-calls-defaulted-rest-and-generic-exports/lib.ts",
+    "<repo>/tests/corpus/27478-a-namespace-value-calls-defaulted-rest-and-generic-exports/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2748-freeze-fresh-local.ts": {
    "order": [
     "<repo>/tests/corpus/2748-freeze-fresh-local.ts"
