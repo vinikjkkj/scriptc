@@ -17,6 +17,15 @@ Variants. `census` adds `SCRIPTC_PROF_CFLAGS` (the dyn and string census headers
 
 Outputs per program (artifact `bench-<program>`): `out/*.build.log`, `out/build-summary.txt` (rc and build seconds), `result/*.pmon.json` (pmon: `rss_peak_kb`, cpu, phase marks), `result/*.smaps.json` (the smaps snapshot at the highest VmRSS by bucket), `result/results.json`, `result-summary.txt` (one line per arm), the binary as `bench-<program>-bin`.
 
+Which zapo a result is. The zapo version of a run comes from the ref it is dispatched on (`--ref`), not from `target` or `base`. Compare figures only between runs of the same version; a move of version needs its own A/A first.
+
+| dispatched on | zapo-js | stores (mysql / redis / postgres / sqlite) | fake server |
+|---|---|---|---|
+| `bench`, and `main` before the move to 1.14.0 | 1.12.0 (tree 1147011e218e) | 1.2.0 / 1.3.0 / 1.2.0 / 1.2.0 | 1.3.1 |
+| `bench-z114`, and `main` from the move to 1.14.0 on | 1.14.0 (tree cdd1464f09f5) | 1.4.0 / 1.5.0 / 1.4.0 / 1.5.0 | 1.5.0 |
+
+Before the move, `app/package.json` on `main` named zapo-js 1.8.2 while `fetch-tree.sh` fetched the 1.12.0 tree the programs are built from.
+
 Output parity. Each run prints the scenario JSON; it is reduced to `{name, messages}` per scenario (every other field is a timing or a memory figure) and hashed. An arm passes when the hash equals the Node run's (`parity=SAME`).
 
 CPU. Shared runners make CPU and wall seconds noise; `rss_peak_kb` and the smaps buckets are the stable figures, and callgrind `Ir` (`-f ir=250`, ZAPO_BENCH_MESSAGES scenario size) is the only CPU figure. The Ir run also sets `ZAPO_BENCH_PREKEY_TIMEOUT_MS` high (the client is about 50x slower under valgrind than the server's wall timer allows).
