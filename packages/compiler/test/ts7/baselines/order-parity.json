@@ -20182,6 +20182,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27351-dyn-keyed-read-receivers.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27351-dyn-keyed-read-receivers.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2736-dynamic-import-context-module/main.ts": {
    "order": [
     "<repo>/tests/corpus/2736-dynamic-import-context-module/main.ts"
