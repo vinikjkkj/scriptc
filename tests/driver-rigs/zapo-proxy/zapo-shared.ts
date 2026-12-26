@@ -37,7 +37,7 @@ const payload = (index: number): Uint8Array => {
 
 async function main(): Promise<void> {
   const agent = sharedAgent();
-  const transports = KIND === "bare" ? { mediaUpload: agent, mediaDownload: agent } : { ws: agent, mediaUpload: agent, mediaDownload: agent };
+  const transports = { ws: KIND === "bare" ? undefined : agent, mediaUpload: agent, mediaDownload: agent };
   const stores = Array.from({ length: SESSIONS }, () => createStore());
   for (let round = 0; round < ROUNDS; round++) {
     const clients: WaClient[] = [];
