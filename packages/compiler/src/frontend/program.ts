@@ -63,7 +63,7 @@ import { provenanceAliasRewrite, readSourceForRewrite } from "./provenance-rewri
 import { setServedSourceText } from "../source-text.js";
 import { jsDesugar } from "./js-desugar.js";
 import { applySeedPins, computeSeedPins, type SeedPin } from "./seed-pin.js";
-import { programHasTsUntypedWeakNew, scanWrittenShapes, setTsUntypedWeakAdmission, scanUndefArrayElems } from "./types.js";
+import { programHasTsUntypedWeakNew, scanDefinePropertyShapes, setTsUntypedWeakAdmission, scanUndefArrayElems } from "./types.js";
 import { applyRetypePins, computeRetypePins, shiftRetypePins, type RetypePin } from "./retype-pin.js";
 import { computeOverridePins } from "./override-pin.js";
 import { computeTypeImportPins } from "./type-import-pin.js";
@@ -712,7 +712,7 @@ export function loadProgram(
   }
   // The untyped WeakMap admission is decided on the FINAL load (see types.ts).
   setTsUntypedWeakAdmission(programHasTsUntypedWeakNew(load.program));
-  scanWrittenShapes(load.program);
+  scanDefinePropertyShapes(load.program, (sf) => load.program.isSourceFileDefaultLibrary(sf) || /[\\/]@types[\\/]/.test(sf.fileName));
   scanUndefArrayElems(load.program);
   return {
     ...load,
