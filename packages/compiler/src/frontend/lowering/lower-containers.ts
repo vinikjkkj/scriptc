@@ -11030,6 +11030,7 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
             }
           : write,
       );
+      if (utag >= 0) noteCopiedKeyGuard(L, fromId, ff.name, sRef, tIv, body, write, loc, name);
     }
     // The source overflow, in JS own-key order (only index-signature
     // sources carry one) - by SLOT, so the key and its value come out of
@@ -11094,6 +11095,15 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
       loc,
     });
     return name;
+  }
+
+/** The optional-field write a reshape into an index signature just pushed (`holder[at]`, guarded by the field's undefined-arm
+   * tag) asks the own-key question instead, where the value slot can hold `undefined`: a key written `undefined` is own, and JS
+   * copies it over whatever the target held. */
+  function noteCopiedKeyGuard(L: Lowerer, shapeId: string, field: string, src: IrExpr, slotT: IrType, holder: IrStmt[], inner: IrStmt,
+    loc: SrcLoc, owner: string,): void {
+    if (slotT.kind !== "dyn" && !(slotT.kind === "union" && L.armTag(slotT.unionId, UNDEFINED_T) >= 0)) return;
+    L.noteOwnKeyGuard(shapeId, field, src, loc, { kind: "guardStmt", slot: { holder, at: holder.length - 1 }, inner, outer: null, loc }, owner);
   }
 
 /** `Object.assign(target, ...sources)` into an INDEX-SIGNATURE record:
@@ -11665,8 +11675,10 @@ function condPresencePlan(L: Lowerer, tIv: IrType): "union" | "dyn" | (IrType & 
               ? { kind: "if", cond: { kind: "unionIsTag", unionId: ff.type.unionId, tag: utag, negated: true, value: raw, type: BOOL, loc }, then: [write], else_: null, loc }
               : write,
           );
+          if (utag >= 0 && !declaredNames.has(ff.name)) noteCopiedKeyGuard(L, plan.shapeId, ff.name, sRef, tIv, tgt, write, loc, `${name}#${ci}`);
         };
         const buildFixed = (): void => {
+          L.dropOwnKeyGuards(`${name}#${ci}`);
           sub.length = 0;
           const names = from.fields.map((x) => x.name);
           if (from.keyList) {
@@ -11711,6 +11723,7 @@ function condPresencePlan(L: Lowerer, tIv: IrType): "union" | "dyn" | (IrType & 
             ? { kind: "if", cond: { kind: "unionIsTag", unionId: ff.type.unionId, tag: utag, negated: true, value: raw, type: BOOL, loc }, then: [write], else_: null, loc }
             : write,
         );
+        if (utag >= 0 && !declaredNames.has(ff.name)) noteCopiedKeyGuard(L, plan.shapeId, ff.name, sRef, tIv, body, write, loc, name);
       }
       // Then the source overflow, in JS own-key order.
       const ks = `sls.${ci}`;
