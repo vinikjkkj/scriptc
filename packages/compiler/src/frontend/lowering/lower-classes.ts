@@ -12275,19 +12275,38 @@ function lowerUrlNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc, symbol: ts
     // Node's order: an unparsable base throws "Invalid URL" before the
     // input is looked at.
     //
-    // A base whose type is neither exactly URL nor exactly string --
-    // `string | URL`, or one that admits undefined -- keeps fencing:
-    // there is one runtime entry point and it takes one parsed base,
-    // so a union base would need a runtime dispatch this lowering does
-    // not build. Naming the type is what tells the reader which arm to
-    // narrow.
+    // `string | URL` picks the arm at run time. A base that admits undefined or
+    // anything else keeps fencing. Naming the type is what tells the reader
+    // which arm to narrow.
     const baseNode = args[1]!;
     const baseTy = L.mapTypeOf(L.typeOf(baseNode));
+    const arms = baseTy?.kind === "union" ? L.unions.get(baseTy.unionId)?.arms : undefined;
+    if (baseTy?.kind === "union" && arms?.length === 2 && arms.some((a) => a.kind === "url") && arms.some((a) => a.kind === "string")) {
+      const value = L.lowerExprExpecting(baseNode, baseTy);
+      const tmp = L.declareHiddenLocal("%urlBase", baseTy);
+      const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: baseTy, loc };
+      const tag = arms.findIndex((a) => a.kind === "url");
+      const parsed: IrExpr = {
+        kind: "seqExpr",
+        stmts: [{ kind: "varDecl", localId: tmp.id, init: value, loc }],
+        result: {
+          kind: "ternary",
+          cond: { kind: "unionIsTag", unionId: baseTy.unionId, tag, negated: false, value: ref, type: BOOL, loc },
+          then: { kind: "unionNarrow", unionId: baseTy.unionId, tag, value: ref, type: URL_T, loc },
+          else_: { kind: "libCall", fn: "url.new", args: [{ kind: "unionNarrow", unionId: baseTy.unionId, tag: 1 - tag, value: ref, type: STRING, loc }], type: URL_T, loc },
+          type: URL_T,
+          loc,
+        },
+        type: URL_T,
+        loc,
+      };
+      return { kind: "libCall", fn: "url.newRel", args: [input, parsed], type: URL_T, loc };
+    }
     if (baseTy?.kind !== "url" && baseTy?.kind !== "string") {
       L.noLowering(
         `new URL with a '${L.checker.typeToString(L.typeOf(baseNode))}' base`,
         baseNode,
-        "a URL value or one absolute-URL string is the lowered base -- narrow a 'string | URL' or optional base first",
+        "a URL value, one absolute-URL string or a 'string | URL' is the lowered base -- narrow an optional base first",
         symbol ?? undefined,
       );
     }
