@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""heapsite.py <binary> <dump>: the owners of the live heap at its peak. A stack's TYPE is the outermost runtime allocator frame below the first program
+frame; its OWNER is the first frame of the program itself (sc_* / not scr_*)."""
+import sys, re, subprocess, bisect, os
+binp, dumpf = sys.argv[1], sys.argv[2]
+syms = []
+for l in subprocess.run(['nm', '-n', '--defined-only', binp], capture_output=True, text=True).stdout.split('\n'):
+    f = l.split()
+    if len(f) == 3 and f[1] in 'tTwW': syms.append((int(f[0], 16), f[2]))
+addrs = [a for a, _ in syms]
+maps, stacks, head = [], [], []
+pins, runs, pinsum = [], [], ''
+for l in open(dumpf):
+    if l.startswith('S '):
+        f = l.split(); stacks.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
+    elif l.startswith('P '):
+        f = l.split(); pins.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
+    elif l.startswith('PINSUM'): pinsum = l.rstrip()
+    elif l.startswith('RUN '): runs.append([int(x) for x in l.split()[1:]])
+    elif l.startswith('M '):
+        f = l[2:].split()
+        lo, hi = (int(x, 16) for x in f[0].split('-'))
+        maps.append((lo, hi, int(f[2], 16), f[5] if len(f) > 5 else ''))
+    else: head.append(l.rstrip())
+exe = os.path.basename(binp)
+exe_maps = [m for m in maps if os.path.basename(m[3]) == exe]
+base = 0
+if exe_maps and syms:
+    lowest = min(m[0] for m in exe_maps)
+    base = 0 if syms[0][0] >= lowest else lowest
+def name(a):
+    for lo, hi, off, path in maps:
+        if lo <= a < hi:
+            if os.path.basename(path) != exe: return 'lib:' + os.path.basename(path)
+            break
+    else: return '?'
+    i = bisect.bisect_right(addrs, a - 1 - base) - 1
+    return syms[i][1].split('.llvm.')[0] if i >= 0 else '?'
+def is_runtime(n): return n.startswith(('scr_', 'scrs_', 'lib:', 'hs_', 'js_', 'JS_', 'mbedtls', 'sqlite3', 'psa_', '?', '__'))
+rows = {}; types = {}; total = 0; planted = 0; owners = {}
+for b, c, fr in stacks:
+    ns = [name(a) for a in fr]
+    if ns and ns[0] == 'lib:heapsite.so': planted += b
+    k = next((i for i, n in enumerate(ns) if not is_runtime(n)), None)
+    rt = [n for n in (ns if k is None else ns[:k]) if not n.startswith(('lib:', '?'))]
+    owner = ns[k] if k is not None else '(runtime only: ' + ' < '.join(rt[-3:] or ns[:3]) + ')'
+    typ = (rt[0] if rt else 'direct') + (' via ' + rt[-1] if len(rt) > 1 else '')
+    via = ns[k + 1] if k is not None and k + 1 < len(ns) else ''
+    total += b
+    r = rows.setdefault((owner, typ), [0, 0, via]); r[0] += b; r[1] += c
+    t = types.setdefault(typ, [0, 0]); t[0] += b; t[1] += c
+    o = owners.setdefault(owner, [0, 0]); o[0] += b; o[1] += c
+print('\n'.join(head))
+print(f'live heap at its peak (physical bytes incl. malloc header): {total}; planted control seen: {planted} B (expected about 3145728)')
+def table(title, d, n, fmt):
+    print(f'\n## {title}\n| bytes | blocks | B/block | what |\n|---|---|---|---|')
+    for k, v in sorted(d.items(), key=lambda kv: -kv[1][0])[:n]:
+        print(f'| {v[0]} | {v[1]} | {v[0] // max(v[1], 1)} | {fmt(k, v)} |')
+table('by allocator (runtime type)', types, 30, lambda k, v: k)
+table('by program owner (first program frame)', owners, 30, lambda k, v: k)
+table('by owner and allocator', rows, 45, lambda k, v: f'{k[0]} :: {k[1]}' + (f' (called by {v[2]})' if v[2] else ''))
+
+# every owner down to 16 KiB, with three program frames: the chain that says which object the block belongs to
+def chain(fr):
+    ns = [name(a) for a in fr]
+    prog = [n for n in ns if not is_runtime(n)][:3]
+    k = next((i for i, n in enumerate(ns) if not is_runtime(n)), None)
+    rt = [n for n in (ns if k is None else ns[:k]) if not n.startswith(('lib:', '?'))]
+    return (' < '.join(prog) or '(runtime only: ' + ' < '.join(rt[-3:] or ns[:3]) + ')'), (rt[0] if rt else 'direct') + (' via ' + rt[-1] if len(rt) > 1 else '')
+def full(title, items, floor):
+    agg = {}
+    for b, c, fr in items:
+        r = agg.setdefault(chain(fr), [0, 0]); r[0] += b; r[1] += c
+    shown = [(k, v) for k, v in sorted(agg.items(), key=lambda kv: -kv[1][0]) if v[0] >= floor]
+    print(f'\n## {title}: rows of {floor} B and more cover {sum(v[0] for _, v in shown)} of {sum(v[0] for v in agg.values())} B')
+    for (owner, typ), v in shown:
+        print(f'ROW|{v[0]}|{v[1]}|{typ}|{owner}')
+full('FULL owners at the live peak', stacks, 16384)
+if pinsum:
+    print('\n## ' + pinsum)
+    for k, n, b in runs:
+        print(f'FREERUN|{1 << k}..{(2 << k) - 1}|runs={n}|bytes={b}')
+    full('FULL blocks standing in mostly free pages', pins, 4096)
+
+# HS_HOLD: who keeps the converted trees. A COPY block is one a static-to-dyn converter (sc_td_*) allocated. From each, climb the holders while they
+# are copies too: the last copy is the ROOT of a tree; what holds the root and is no copy is the holder.
+if os.path.exists(dumpf + '.hold'):
+    st, bl = {}, []
+    for l in open(dumpf + '.hold'):
+        f = l.split()
+        if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
+        else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
+    cache = {}
+    def info(s):
+        if s not in cache:
+            ns = [name(a) for a in st[s]]
+            prog = [n for n in ns if not is_runtime(n)]
+            rt = []
+            for n in ns:
+                if not is_runtime(n): break
+                if not n.startswith(('lib:', '?')): rt.append(n)
+            conv = [n for n in prog if not n.startswith('sc_td_')]
+            cache[s] = (bool(prog) and prog[0].startswith('sc_td_'), ' < '.join(conv[:5]) or '-', (rt[-1] if rt else 'direct') + ' @ ' + (' < '.join(prog[:4]) or '-'))
+        return cache[s]
+    agg, trees, total = {}, {}, 0
+    for i, (s, phys, hs) in enumerate(bl):
+        if not info(s)[0]: continue
+        total += phys
+        cur, seen = i, {i}
+        while True:
+            up = next((h for h in bl[cur][2] if info(bl[h][0])[0] and h not in seen), None)
+            if up is None: break
+            cur = up; seen.add(up)
+        outer = [h for h in bl[cur][2] if not info(bl[h][0])[0]]
+        holder = ' ; '.join(sorted({info(bl[h][0])[2] for h in outer})) or 'no holder in the malloc heap (global, stack, register or a cycle of copies)'
+        key = (info(bl[cur][0])[1], holder)
+        r = agg.setdefault(key, [0, 0]); r[0] += phys; r[1] += 1
+        trees.setdefault(key, set()).add(cur)
+    print(f'\n## HOLD converted trees: {total} B in {sum(v[1] for v in agg.values())} blocks')
+    for k, v in sorted(agg.items(), key=lambda kv: -kv[1][0])[:40]:
+        print(f'HOLD|{v[0]}|blocks={v[1]}|roots={len(trees[k])}|converted at {k[0]}|held by {k[1]}')

@@ -57,6 +57,10 @@ on:
         description: "1: also one perf record per arm and for Node (self samples), top leaves printed to the log; installs linux-tools on the runner"
         required: false
         default: "0"
+      threads:
+        description: "1: pmon samples /proc/<pid>/task/* of the lane and of its child every ~50 ms (CPU per thread group, blocked-syscall histogram); the log prints them. Adds a little pmon work, so compare only arms of the same run"
+        required: false
+        default: "0"
       layout:
         description: "none, or order: build instrumented (--layout-profile), run once with SIGUSR1 where the work starts, make order.txt, build ordered, and A/B ordered against plain per compiler"
         required: false
@@ -198,6 +202,9 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           perf --version
+      - name: Tools (lld for the ordered link of layout=order, on a runner whose GNU ld predates --section-ordering-file)
+        if: ${{ inputs.layout != 'none' }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q lld && ld.lld --version
       # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
       - uses: actions/cache@v4
         with:
@@ -223,6 +230,7 @@ jobs:
           EXTRA_ENV: ${{ inputs.extra_env }}
           REPORT_TOP: ${{ inputs.report }}
           PERF: ${{ inputs.perf }}
+          THREADS: ${{ inputs.threads }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       # every file a run writes: logs, pmon and smaps json, stdout/stderr, callgrind/massif output, layout profile and order.txt, whatever extra_env pointed @OUT@ at
       - uses: actions/upload-artifact@v4
