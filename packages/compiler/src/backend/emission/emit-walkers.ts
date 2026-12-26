@@ -2712,6 +2712,15 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // in both disciplines.
         const inst = kindgateInstanceLane(shape, moduleUsesInstanceRecordLane(E.mod));
         const jsv = kindgateJsvalLane(shape, moduleUsesEngineFn(E.mod));
+        // `socket as unknown as Record<string, unknown>` over a host object (a socket, a server): a view with no declared
+        // member reads every key off the object itself, so nothing is copied and any handle answers.
+        if (!soft && shape.view === true && shape.fields.length === 0 && shape.indexValue !== undefined) {
+          d.push(`  if (d->kind == SCR_DYN_HANDLE) {`);
+          d.push(`    ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`);
+          d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
+          d.push(`    return r;`);
+          d.push(`  }`);
+        }
         if (wide || inst || jsv) {
           const keysName = `sc_kgk_${t.shapeId}`;
           const lensName = `sc_kgl_${t.shapeId}`;
