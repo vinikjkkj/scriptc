@@ -394,7 +394,7 @@ export class ShapeRegistry {
    * the library lowering that made it). */
   private viewGranted(fields: { name: string; type: IrType }[], tuple: boolean, builtin?: IrBuiltinRendering, indexValue?: IrType): boolean {
     if (tuple || viewShapeKeys.size === 0 || builtin !== undefined) return false;
-    if (fields.length === 0 && indexValue === undefined) return false;
+    // The empty record is granted too: a dynamic object converted into it has no member to copy, so without the view it is lost.
     if (fields.some((f) => f.name.startsWith("%") || accessorSlotProp(f.name) !== null)) return false;
     return viewShapeKeys.has(viewShapeKey(fields, indexValue));
   }
