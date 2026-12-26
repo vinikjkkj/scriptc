@@ -11212,6 +11212,11 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     }
   }
 
+  /** The turn a then() on a returned promise takes before its reaction can run (NewPromiseResolveThenableJob). */
+  function adoptTurn(loc: SrcLoc): IrStmt {
+    return { kind: "exprStmt", expr: { kind: "libCall", fn: "async.hop", args: [], type: VOID, loc }, loc };
+  }
+
   /** Records the promise an inline non-async finally callback returns (see Lowerer.finallyReturns). */
   function keepFinallyResult(L: Lowerer, arg: ts.Expression): void {
     let fn: ts.Expression = arg;
@@ -11240,37 +11245,58 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     if (found !== null) L.finallyReturns.set(fn, bare && found.kind === "promise" ? L.withUndefinedArm(found) : found);
   }
 
-  /** A finally callback's call, waiting for a promise it returns: that promise's rejection replaces the settlement. */
+  /** The wait for a finally callback's promise: its rejection, like its value, is passed on a turn later. */
+  function waitThenTurn(L: Lowerer, wait: IrStmt, loc: SrcLoc): IrStmt {
+    const e = L.declareHiddenLocal("e", CAUGHT);
+    return { kind: "tryCatch", tryBody: [wait], catchBody: [adoptTurn(loc), { kind: "rethrow", localId: e.id, loc }], catchLocalId: e.id, finallyBody: null, loc };
+  }
+
+  /** A finally callback's call and the turns that follow it: a returned promise is awaited (its rejection replaces the
+   * settlement) and one more turn taken; any other value is dropped and two turns taken. */
   function finallyCallbackStmts(L: Lowerer, cbCall: IrExpr): IrStmt[] {
     const loc = cbCall.loc;
     const t = cbCall.type;
     if (t.kind === "promise") {
-      return [{ kind: "exprStmt", expr: { kind: "awaitExpr", value: cbCall, type: t.inner, loc }, loc }];
+      const awaited: IrExpr = { kind: "awaitExpr", value: cbCall, type: t.inner, loc };
+      return [waitThenTurn(L, { kind: "exprStmt", expr: awaited, loc }, loc), adoptTurn(loc)];
     }
     if (t.kind === "union" && L.unions.get(t.unionId)?.arms.some((a) => a.kind === "promise")) {
-      // `void | Promise<void>`: only the promise arm is waited for.
+      // `void | Promise<void>`: which arm ran decides between the two shapes above.
       const def = L.unions.get(t.unionId)!;
       const got = L.declareHiddenLocal("%finr", t);
       const ref: IrExpr = { kind: "varRef", localId: got.id, type: t, loc };
-      let chain: IrStmt[] = [];
+      let chain: IrStmt[] = [adoptTurn(loc)];
       def.arms.forEach((arm, tag) => {
         if (arm.kind !== "promise") return;
         const awaited: IrExpr = { kind: "awaitExpr", value: { kind: "unionNarrow", unionId: t.unionId, tag, value: ref, type: arm, loc }, type: arm.inner, loc };
         chain = [{
           kind: "if",
           cond: { kind: "unionIsTag", unionId: t.unionId, tag, negated: false, value: ref, type: BOOL, loc },
-          then: [{ kind: "exprStmt", expr: awaited, loc }],
-          else_: chain.length === 0 ? null : chain,
+          then: [waitThenTurn(L, { kind: "exprStmt", expr: awaited, loc }, loc)],
+          else_: chain,
           loc,
         }];
       });
-      return [{ kind: "varDecl", localId: got.id, init: cbCall, loc }, ...chain];
+      return [{ kind: "varDecl", localId: got.id, init: cbCall, loc }, ...chain, adoptTurn(loc)];
     }
     if (t.kind === "dyn") {
       // A checked-dynamic result is waited for only when it is a thenable at run time.
-      return [{ kind: "exprStmt", expr: L.voidDynReturn(cbCall), loc }];
+      const tmp = L.declareHiddenLocal("%find", t);
+      const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: t, loc };
+      const awaited: IrExpr = { kind: "awaitExpr", value: { kind: "libCall", fn: "dyn.adoptPromise", args: [ref], type: { kind: "promise", inner: DYN }, loc }, type: DYN, loc };
+      return [
+        { kind: "varDecl", localId: tmp.id, init: cbCall, loc },
+        {
+          kind: "if",
+          cond: { kind: "libCall", fn: "dyn.isThenable", args: [ref], type: BOOL, loc },
+          then: [waitThenTurn(L, { kind: "exprStmt", expr: awaited, loc }, loc)],
+          else_: [adoptTurn(loc)],
+          loc,
+        },
+        adoptTurn(loc),
+      ];
     }
-    return [{ kind: "exprStmt", expr: cbCall, loc }];
+    return [{ kind: "exprStmt", expr: cbCall, loc }, adoptTurn(loc), adoptTurn(loc)];
   }
 
 /** `p.then(onFulfilled, onRejected)`.
@@ -11296,11 +11322,13 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     receiver: IrExpr,
     promT: IrType & { kind: "promise" },
     inner: IrType,
-    loc: SrcLoc,): IrExpr | null {
+    loc: SrcLoc,
+    catchHandler?: ts.Expression,): IrExpr | null {
+    // `.catch(h)` is then(undefined, h): the async inline handler takes this path, its promise adopted like any other.
     // An absent fulfillment handler (`then(undefined, onRejected)`, mongodb's `.then(undefined, squashError)`) is the
     // spec's identity substitution: the settled value flows through as the result, only the rejection reaches rb.
-    let fulfilAbsent = false;
-    {
+    let fulfilAbsent = catchHandler !== undefined;
+    if (!fulfilAbsent) {
       let a: ts.Expression = call.arguments[0]!;
       while (ts.isParenthesizedExpression(a)) a = a.expression;
       fulfilAbsent = a.kind === ts.SyntaxKind.NullKeyword ||
@@ -11309,7 +11337,7 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     const cb: IrExpr = fulfilAbsent
       ? { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }
       : L.lowerExpr(call.arguments[0]!);
-    const rb = L.lowerExpr(call.arguments[1]!);
+    const rb = L.lowerExpr(catchHandler ?? call.arguments[1]!);
     if (rb.type.kind !== "func") return null;
     if (!fulfilAbsent && cb.type.kind !== "func") return null;
     if (rb.type.params.length > 1) return null;
@@ -11362,15 +11390,16 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
           loc,
         };
         if (R.kind === "void") {
-          const drop: IrStmt =
-            hCall.type.kind === "promise"
-              ? { kind: "exprStmt", expr: { kind: "awaitExpr", value: hCall, type: hCall.type.inner, loc }, loc }
-              : { kind: "exprStmt", expr: hCall, loc };
+          const drop: IrStmt = {
+            kind: "exprStmt",
+            expr: hCall.type.kind === "promise" ? L.asyncReturnFlatten(hCall, hCall.type.inner, true) : hCall,
+            loc,
+          };
           return { kind: "block", body: [drop, { kind: "return", value: null, loc }], loc };
         }
         const value =
           hCall.type.kind === "promise" && R.kind !== "promise"
-            ? L.coerceInto(call, { kind: "awaitExpr", value: hCall, type: hCall.type.inner, loc }, R)
+            ? L.coerceInto(call, L.asyncReturnFlatten(hCall, R, true), R)
             : L.coerceInto(call, hCall, R);
         return { kind: "return", value, loc };
       };
@@ -11942,8 +11971,8 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
             loc,
           };
           const then: IrStmt[] = R.kind === "void"
-            ? [{ kind: "exprStmt", expr: awaited, loc }, { kind: "return", value: null, loc }]
-            : [{ kind: "return", value: L.coerceInto(call, awaited, R), loc }];
+            ? [adoptTurn(loc), { kind: "exprStmt", expr: awaited, loc }, { kind: "return", value: null, loc }]
+            : [adoptTurn(loc), { kind: "return", value: L.coerceInto(call, awaited, R), loc }];
           body.push(
             { kind: "varDecl", localId: got.id, init: handlerCall, loc },
             { kind: "if", cond: { kind: "unionIsTag", unionId, tag: maybeTag, negated: false, value: gotRef, type: BOOL, loc }, then, else_: null, loc },
@@ -11959,18 +11988,13 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
           if (R.kind === "void") body.push({ kind: "return", value: null, loc });
         } else if (R.kind === "void") {
           if (handlerCall.type.kind === "promise") {
-            body.push({
-              kind: "exprStmt",
-              expr: { kind: "awaitExpr", value: handlerCall, type: handlerCall.type.inner, loc },
-              loc,
-            });
+            body.push({ kind: "exprStmt", expr: L.asyncReturnFlatten(handlerCall, handlerCall.type.inner, true), loc });
           } else {
             body.push({ kind: "exprStmt", expr: handlerCall, loc });
           }
           body.push({ kind: "return", value: null, loc });
         } else if (handlerCall.type.kind === "promise" && R.kind !== "promise") {
-          const awaited: IrExpr = { kind: "awaitExpr", value: handlerCall, type: handlerCall.type.inner, loc };
-          body.push({ kind: "return", value: L.coerceInto(call, awaited, R), loc });
+          body.push({ kind: "return", value: L.coerceInto(call, L.asyncReturnFlatten(handlerCall, R, true), R), loc });
         } else {
           body.push({ kind: "return", value: L.coerceInto(call, handlerCall, R), loc });
         }
@@ -12010,6 +12034,8 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
       try {
         const pLocal = L.declareHiddenLocal("p", promT);
         const cbLocal = L.declareHiddenLocal("cb", cb.type);
+        // The callback, then the specification's thenFinally: its result is resolved and then() of that passes the
+        // settlement through -- two turns, one of them the await itself when the result is a promise.
         const cbCall = (): IrStmt[] => finallyCallbackStmts(L, {
           kind: "callValue",
           callee: { kind: "varRef", localId: cbLocal.id, type: cb.type, loc },
@@ -12029,8 +12055,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
         const tryBody: IrStmt[] = vLocal
           ? [{ kind: "assign", localId: vLocal.id, value: awaitE, loc }]
           : [{ kind: "exprStmt", expr: awaitE, loc }];
-        // catch (e) { cb(); throw e; } -- a throwing callback replaces the in-flight rejection, the spec's onFinally
-        // rule. The fulfilled path's call stands outside the try, so a callback that throws there runs once.
+        // catch (e) { cb(); throw e; } -- the fulfilled path runs outside the try, so a callback that throws runs once.
         const eLocal = L.declareHiddenLocal("e", CAUGHT);
         const catchBody: IrStmt[] = [...cbCall(), { kind: "rethrow", localId: eLocal.id, loc }];
         const body: IrStmt[] = [];

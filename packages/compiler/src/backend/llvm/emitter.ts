@@ -12280,7 +12280,7 @@ class LlEmitter {
           // (race_add retains what it keeps).
           if (e.type.kind !== "promise") throw new Error("llvm emitter bug: promise.race type");
           this.declare(`declare ptr @scr_promise_new()`);
-          this.declare(`declare void @scr_promise_race_add(ptr, ptr, ptr)`);
+          this.declare(`declare void @scr_promise_react(ptr, ptr, ptr)`);
           const result = B.tmp();
           B.line(`${result} = call ptr @scr_promise_new()`);
           const out = this.own({ name: result, type: e.type });
@@ -12288,7 +12288,7 @@ class LlEmitter {
             if (entry.type.kind !== "promise") throw new Error("llvm emitter bug: promise.race entry");
             const p = this.emitExpr(entry);
             const adapter = this.raceAdapterFor(entry.type.inner, e.type.inner);
-            B.line(`call void @scr_promise_race_add(ptr ${result}, ptr ${p.name}, ptr @${adapter})`);
+            B.line(`call void @scr_promise_react(ptr ${result}, ptr ${p.name}, ptr @${adapter})`);
           }
           return out;
         }
@@ -14495,7 +14495,7 @@ class LlEmitter {
    * promiseAdoptAdapterFor: `void (ScrPromise *dst, ScrPromise *src)`, run by
    * scr_promise_race_add when the executor's settle capability `src` fulfills
    * with a settle-or-value union. The promise arm makes `dst` FOLLOW that
-   * promise (another race_add — the runtime's own adoption); the data arms
+   * promise (scr_promise_adopt_thenable, the specification's two jobs); the data arms
    * fulfill `dst` with the payload, re-tagged into the promised type when
    * that type is itself a union. `src` rejecting never reaches here. */
   private promiseAdoptAdapterFor(sov: IrType, inner: IrType): string {
@@ -14515,8 +14515,7 @@ class LlEmitter {
     }
     this.declare(`declare ptr @scr_promise_payload_as(ptr, i32)`);
     this.declare(`declare void @scr_union_release(ptr)`);
-    this.declare(`declare void @scr_promise_race_add(ptr, ptr, ptr)`);
-    this.declare(`declare void @scr_promise_adapt_copy(ptr, ptr)`);
+    this.declare(`declare void @scr_promise_adopt_thenable(ptr, ptr)`);
     // scr_union_peek is a static inline in the header, so the IR reads the
     // payload field directly — the race adapter's own technique.
     const peek = (i: number): string[] => [
@@ -14536,7 +14535,7 @@ class LlEmitter {
       if (i === promiseTag) {
         d.push(
           ...peek(i),
-          `  call void @scr_promise_race_add(ptr %dst, ptr %p${i}, ptr @scr_promise_adapt_copy)`,
+          `  call void @scr_promise_adopt_thenable(ptr %dst, ptr %p${i})`,
           `  br label %done`,
         );
         return;

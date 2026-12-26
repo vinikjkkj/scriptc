@@ -9286,6 +9286,9 @@ ScrPromise *scr_promise_settled_ref(void *v, void *(*retain)(void *), void (*rel
  * one), rejections copy raw and count as HANDLED on the entry. The
  * payload accessors return retained/by-value fulfillment payloads for
  * the emitted adapters (losing entries keep their settlements). */
+/* The then() forms (a job per reaction) and the adoption of a promise by a resolve function. */
+void scr_promise_react(ScrPromise *dst, ScrPromise *in, void (*adapt)(ScrPromise *dst, ScrPromise *src));
+void scr_promise_adopt_thenable(ScrPromise *dst, ScrPromise *src);
 void scr_promise_race_add(ScrPromise *race, ScrPromise *in,
                            void (*adapt)(ScrPromise *dst, ScrPromise *src));
 
@@ -9364,6 +9367,7 @@ double scr_set_immediate(ScrClosure *cb); /* cb ownership moves in */
  * synchronously on a non-function; borrowed. */
 void scr_queue_microtask(ScrClosure *cb);
 void scr_queue_microtask_dyn(const ScrDyn *cb);
+void scr_envelope_hop(ScrFiber *env, void (*fn)(void *));
 /* The runtime-internal twin: `fn(arg)` on the next microtask turn, with
  * `arg`'s reference moving in (released through `arg_release` after fn
  * returns, or not at all when that is NULL). A runtime unit that must

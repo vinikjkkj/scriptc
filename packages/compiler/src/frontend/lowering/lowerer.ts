@@ -15485,10 +15485,11 @@ export class Lowerer {
       // add the turn Node does not take. A payload with no slot (void,
       // undefined, null) and the settle-or-value variant (a second await
       // on the value) keep the awaiting form.
-      const claimForm = !viaSettle && this.claimPayloadFn(fromT.inner) !== null;
-      const awaited: IrExpr = claimForm
+      const awaited: IrExpr = viaSettle
+        ? { kind: "awaitExpr", value: pRef, type: fromT.inner, loc }
+        : this.claimPayloadFn(fromT.inner) !== null
         ? { kind: "libCall", fn: this.claimPayloadFn(fromT.inner)!, args: [pRef], type: fromT.inner, loc }
-        : { kind: "awaitExpr", value: pRef, type: fromT.inner, loc };
+        : { kind: "unitLit", unit: fromT.inner.kind === "nullT" ? "null" : "undefined", type: fromT.inner.kind === "nullT" ? NULL_T : UNDEFINED_T, loc };
       const settled = viaSettle ? this.settleOrValueAwait(awaited, loc) : null;
       const result = this.coerceToExpected(settled ?? awaited, toT.inner);
       if (!typeEquals(result.type, toT.inner)) {
@@ -15508,7 +15509,7 @@ export class Lowerer {
     } finally {
       this.fnStack.pop();
     }
-    const claimOnSettle = !viaSettle && this.claimPayloadFn(fromT.inner) !== null;
+    const claimOnSettle = !viaSettle;
     // The wrapper is NOT async: an async body returns a fresh promise by
     // construction, so the memo check has to stand outside the adapter,
     // at the call. One expression -- ask, answer, or make-and-file.
