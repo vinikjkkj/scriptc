@@ -20907,6 +20907,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27601-https-response-pieces-in-one-write.ts": {
+   "order": [
+    "<repo>/tests/corpus/27601-https-response-pieces-in-one-write.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2761-function-own-properties.js": {
    "order": [
     "<repo>/tests/corpus/2761-function-own-properties.js"
