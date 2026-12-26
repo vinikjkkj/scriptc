@@ -121,6 +121,11 @@ jobs:
           path: out/${{ matrix.driver }}.bin
           if-no-files-found: ignore
           retention-days: 14
+      # After the uploads: a refused build keeps its report and turns the job red.
+      - name: Fail on a refused build
+        run: |
+          tail -n 1 "out/${{ matrix.driver }}.txt"
+          grep -qx 'rc=0' "out/${{ matrix.driver }}.txt"
 
   # The built binary of a connect or roundtrip entry, run beside Node on the same entry. MySQL 8 and Postgres 16 are service
   # containers of this job (127.0.0.1:3306 / :5432, password p; redis on :6379); the connect entries need no server (a closed port).
