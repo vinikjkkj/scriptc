@@ -860,11 +860,7 @@ ScrDyn *scr_dyn_alloc_proxy(void) { return scr_dyn_alloc(SCR_DYN_PROXY); }
  * carries a header (or is immortal, which the visit filter skips). */
 /* A handle that is itself a collector node (a request handed to a program's
  * own agent, a socket: what the program stores on it may hold it back). */
-static bool scr_dyn_handle_is_cyc(const ScrDyn *d) {
-  if (d->v.handle.tag != SCR_DYNH_HTTP_CLIENT && d->v.handle.tag != SCR_DYNH_NET_SOCKET) return false;
-  const ScrDynHandleOps *hops = scr_dyn_handle_ops_of(d);
-  return hops->cyc != NULL && hops->cyc(d->v.handle.ptr);
-}
+static bool scr_dyn_handle_is_cyc(const ScrDyn *d) { return d->v.handle.cyc; }
 
 static void scr_dyn_trace(void *o, ScrTraceVisit visit, void *ctx) {
   ScrDyn *d = (ScrDyn *)o;
@@ -4789,8 +4785,10 @@ ScrDyn *scr_dyn_new_handle(void *h, ScrDynHandleTag tag) {
     if (orig != NULL) return orig;
   }
   ScrDyn *d = scr_dyn_alloc(SCR_DYN_HANDLE);
-  d->v.handle.ptr = scr_dyn_handle_ops(tag)->retain(h);
+  const ScrDynHandleOps *hops = scr_dyn_handle_ops(tag);
+  d->v.handle.ptr = hops->retain(h);
   d->v.handle.tag = tag;
+  d->v.handle.cyc = hops->cyc != NULL && hops->cyc(h);
   return d;
 }
 
