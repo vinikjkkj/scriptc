@@ -21372,6 +21372,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27593-net-dial-by-name-looks-up-off-the-loop.ts": {
+   "order": [
+    "<repo>/tests/corpus/27593-net-dial-by-name-looks-up-off-the-loop.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js": {
    "order": [
     "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js"
