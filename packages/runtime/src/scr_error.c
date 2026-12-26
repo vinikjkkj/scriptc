@@ -722,8 +722,21 @@ ScrStr *scr_error_code(ScrError *e) {
  * `toString` is deliberately NOT memoised: node recomputes IT on every
  * call ("Renamed: boom" after the rename, measured), so the two readers
  * stay separate functions over the same two slots. */
+/* The one frame a builtin contributes while it calls back into the program (https.request reading its agent):
+ * code that asks its stack whether https is the caller finds it, as in Node. NULL outside such a call. */
+const char *scr_error_builtin_frame = NULL;
+
 ScrStr *scr_error_stack(ScrError *e) {
-  if (e->stack == NULL) e->stack = scr_error_to_string(e);
+  if (e->stack == NULL) {
+    e->stack = scr_error_to_string(e);
+    if (scr_error_builtin_frame != NULL) {
+      ScrStr *frame = scr_str_new(scr_error_builtin_frame, strlen(scr_error_builtin_frame));
+      ScrStr *both = scr_str_concat(e->stack, frame);
+      scr_str_release(frame);
+      scr_str_release(e->stack);
+      e->stack = both;
+    }
+  }
   return scr_str_retain(e->stack);
 }
 

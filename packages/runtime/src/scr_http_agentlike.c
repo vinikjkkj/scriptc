@@ -298,8 +298,11 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
                                        double timeout_ms, ScrArr *header_pairs, bool auto_end,
                                        const ScrDyn *agent_c, ScrClosure *cb /*moves*/,
                                        ScrHttpRespFn fn, bool secure) {
+  const char *outer = scr_error_builtin_frame;
+  scr_error_builtin_frame = secure ? "\n    at request (node:https:1:1)" : "\n    at request (node:http:1:1)";
   ScrHttpClientReq *c = agent_dispatch(host, port, path, method, timeout_ms, header_pairs, auto_end, agent_c, cb, fn,
                                        secure);
+  scr_error_builtin_frame = outer;
   forget_pending(); /* a request that threw before addRequest holds it still */
   return c;
 }
