@@ -431,6 +431,8 @@ export interface CcOptions {
   /** The program can hold a primitive-wrapper subclass instance or relink a prototype (moduleUsesWrapWatch): compiles the wrapper
    * cache's epoch bookkeeping in (-DSCR_WRAP_WATCH). Other programs keep the dyn insertion path unchanged. */
   wrapWatch?: boolean;
+  /** The program clones an emitter (moduleUsesEmitterFork): listener tables are objects two emitters can share (-DSCR_EE_SHARED). */
+  eeShared?: boolean;
   /** The program may ask util.inspect / util.format for colors (moduleUsesInspColors): compiles the stylize paths in (-DSCR_INSP_COLORS). */
   inspColors?: boolean;
   /** The program converts a function value to its source text (moduleUsesFnText
@@ -2086,6 +2088,8 @@ export interface LibArchiveOptions {
   /** The program can hold a primitive-wrapper subclass instance or relink a prototype (moduleUsesWrapWatch): compiles the wrapper
    * cache's epoch bookkeeping in (-DSCR_WRAP_WATCH). Other programs keep the dyn insertion path unchanged. */
   wrapWatch?: boolean;
+  /** The program clones an emitter (moduleUsesEmitterFork): listener tables are objects two emitters can share (-DSCR_EE_SHARED). */
+  eeShared?: boolean;
   /** The program may ask util.inspect / util.format for colors (moduleUsesInspColors): compiles the stylize paths in (-DSCR_INSP_COLORS). */
   inspColors?: boolean;
   /** The program converts a function value to its source text (moduleUsesFnText
@@ -2166,6 +2170,7 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void> 
     ...driver.targetArgs,
     ...optAuditArgs(sanitize),
     ...(opts.wrapWatch ? ["-DSCR_WRAP_WATCH"] : []),
+    ...(opts.eeShared ? ["-DSCR_EE_SHARED"] : []),
     ...(opts.inspColors ? ["-DSCR_INSP_COLORS"] : []),
     ...(opts.symbol ? ["-DSCR_SYMTAB"] : []), // the runtime's symbol-property code is compiled in only for a program that links the symbol unit
     ...(opts.event ? ["-DSCR_ABORT_EV"] : []), // scr_abort.c's Event-aware dispatch, only for a program that links scr_event.c
@@ -2830,6 +2835,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...driver.targetArgs,
     ...optAuditArgs(opts.sanitize ?? false),
     ...(opts.wrapWatch ? ["-DSCR_WRAP_WATCH"] : []),
+    ...(opts.eeShared ? ["-DSCR_EE_SHARED"] : []),
     // The wrapper-object / prototype-link code of the always-linked dyn core compiles in only for a program that links scr_dyn_proto.c.
     ...(opts.dynProto ? ["-DSCR_DYN_PROTO"] : []),
     ...(opts.inspColors ? ["-DSCR_INSP_COLORS"] : []),
@@ -3244,6 +3250,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...optAuditArgs(opts.sanitize ?? false),
     ...(opts.layoutProfile ? ["-DSCR_LAYOUT_PROFILE", ...layoutCovFlags()] : []),
     ...(opts.wrapWatch ? ["-DSCR_WRAP_WATCH"] : []),
+    ...(opts.eeShared ? ["-DSCR_EE_SHARED"] : []),
     // The wrapper-object / prototype-link code of the always-linked dyn core compiles in only for a program that links scr_dyn_proto.c.
     ...(opts.dynProto ? ["-DSCR_DYN_PROTO"] : []),
     ...(opts.inspColors ? ["-DSCR_INSP_COLORS"] : []),

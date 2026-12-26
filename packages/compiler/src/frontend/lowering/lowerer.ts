@@ -152,7 +152,7 @@ import { CompoundOp, IslandFnEntry, boundaryIntoIslandMsg, boundaryOutOfIslandMs
 import { FileParts, isNestedClassDeclaration, splitFiles, collectProgram, collectNpmImports, collectJsonImports,
   collectJsonRequires, jsonRequireTypeOverride, jsonAwareChecker, collectDeclTwinExportBridges, moduleArtifacts, collectGlobals, declSymbolOf, defaultExportSymbolOf, lowerFileInit, lowerDefaultExport, buildMain, appendDynamicImportModules } from "./lower-modules.js";
 import { isAnyLiteralAssignRhs, isAnyLiteralBinding, isAnyResultCall, isDynArgLiteral, isPrintedLiteral } from "./inspect-any-literal.js";
-import { scanDefinePropStringTables, scanDefinePropSymbolSlots, scanUntypedSymbolWrites } from "./lower-classes.js";
+import { exactDynClones, scanDefinePropStringTables, scanDefinePropSymbolSlots, scanUntypedSymbolWrites } from "./lower-classes.js";
 import { protoClassArmOn, protoClassInstanceType } from "./proto-class-consume.js";
 import { genIterableDrainCall, genValueDrainCall, scanGenGate } from "./lower-generators.js";
 import { dynBoxedMethodInstances, ClassInfo, ClassIteratorInfo, GenericClassInfo, registerBuiltinErrorClasses, registerBuiltinEmitterClass, registerBuiltinStreamClasses, builtinErrorInfoOf, builtinEmitterInfoOf, builtinStreamInfoOf, analyzeClassDecoration, classIteratorDrainCall, classIteratorNextCall, classIteratorOf, classIteratorOpenCall, classIteratorRestDrainCall, classMemberNameOf, symbolSlotAccessorName, classValueRef, collectClassShape, exactClassOfReceiver, collectClassShapeInner, ctorAbiEquals, findMethodOn, findStaticOn, findGenericMethodOn, findGenericStaticOn, genericClassInstanceType, isSubclassOf, inHierarchy, overrideBelow, staticShadowBelow, upcastTo, lowerClassMembers, lowerClassCtor, lowerClassExpression, lowerClassExpressionInfo, lowerClassMethodMember, lowerProtoMethodMember, lowerClassValueProperty, lowerConstructorName, lowerStaticMethod, isProvenStaticThis, throwingSetterFn, shadowMethodFn, fieldInitStmts, lowerStaticFieldInits, lowerStaticFieldRead, lowerClassPrototypeRead, lowerClassPrototypeMember, protoRootClassOf as protoRootClassOfImpl, lowerDerivedCtorBody, superCallStmt, lowerSuperMethodCall, superThisRef, lowerSuperAccessorRead, lowerSuperAccessorWrite, inheritsBuiltinErrorCtor, inheritsBuiltinEmitterCtor, errorMessageArg, lowerNew, accessorCall, virtualViewFitsSlot, vtThunkFn, findStaticAccessorOn, staticAccessorWrite, staticCompoundTarget, genericOverrideBelow } from "./lower-classes.js";
@@ -4485,6 +4485,7 @@ export class Lowerer {
     applyDatumKeyRows(this, [functions, this.implicitFns]);
     functions.push(...this.liftedFns);
     functions.push(...this.implicitFns);
+    exactDynClones(functions);
     // GRAFTED-EMITTER FENCE (graftedDynFence). A class grafted by applyMixin(Y, EventEmitter) crosses into a dyn slot
     // with its whole EventEmitter API, but its own keys (the emitter's state cells at a constructor-decided position,
     // listener tables as values) cannot be answered exactly by Object.keys / values / entries / assign / spread /
@@ -4499,13 +4500,22 @@ export class Lowerer {
         !GRAFTED_EMITTER_CELL_CLASSES.has(cn) ? 0 : this.classes.get(cn)?.hasPropsTable === true && !(this.ownShadowRoots.size > 0 && this.classes.get(cn) !== undefined && inOwnShadowFamily(this, this.classes.get(cn)!)) ? 2 : 1; // a family's table records creation order: exact like member rows
       const boxes = graftedBoxSites(functions);
       const whyOfTier: (string | null)[] = [];
+      const whyOfClonable: (string | null)[] = [];
+      // A clone is exact where the instance's class and every subclass carry %dynClone (dynCloneFn: it forks the emitter).
+      const clonable = (cn: string): boolean => [...this.classes.values()].every((i) => {
+        let c: typeof i | null | undefined = i;
+        while (c && c.def.name !== cn) c = c.base;
+        return !c || i.def.dynMethods?.some((d) => d.name === "%dynClone") === true;
+      });
       const seen = new Set<string>();
       for (const { loc, className } of boxes) {
         const tier = tierOf(className);
-        if (whyOfTier[tier] === undefined) {
-          whyOfTier[tier] = dynReflectionSite(functions, tier === 0 ? () => true : tier === 1 ? (op) => GRAFTED_ROWS_FENCED_OPS.has(op) : (op) => !GRAFTED_PROPS_EXACT_OPS.has(op));
+        const exactClone = tier === 1 && clonable(className);
+        const cache = exactClone ? whyOfClonable : whyOfTier;
+        if (cache[tier] === undefined) {
+          cache[tier] = dynReflectionSite(functions, tier === 0 ? () => true : tier === 1 ? (op) => GRAFTED_ROWS_FENCED_OPS.has(op) && !(exactClone && op === "dyn.cloneOwn") : (op) => !GRAFTED_PROPS_EXACT_OPS.has(op));
         }
-        const why = whyOfTier[tier]!;
+        const why = cache[tier]!;
         if (why === null) continue;
         const k = `${loc.file}@${loc.start}`;
         if (seen.has(k)) continue;

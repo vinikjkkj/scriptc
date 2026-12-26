@@ -139,6 +139,7 @@ import {
   classFieldIndex,
   classStructSym,
   llOrdIndexOf,
+  llOrdBytesOf,
   emitClassObjDefs,
   emitClassShapes,
   type LlClassMeta,
@@ -1289,6 +1290,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "emitter.setMaxChk": "scr_emitter_set_max_chk",
   "emitter.setDefaultMaxChk": "scr_emitter_set_default_max_chk",
   "emitter.getMax": "scr_emitter_get_max",
+  "emitter.fork": "scr_emitter_fork",
   "emitter.setDefaultMax": "scr_emitter_set_default_max",
   "emitter.getDefaultMax": "scr_emitter_get_default_max",
   // node:stream (scr_stream.c): receivers borrowed, chunks borrowed,
@@ -19031,6 +19033,22 @@ class LlEmitter {
       const out = this.own({ name: t, type: e.type });
       this.emitPendingCheck();
       return out;
+    }
+    if (e.fn === "cls.ordCopy") {
+      const args = e.args.map((a) => this.emitExpr(a));
+      const t = e.args[0]!.type;
+      const bytes = t.kind === "object" ? llOrdBytesOf(t.className) : 0;
+      if (t.kind === "object" && bytes > 0) {
+        const idx = llOrdIndexOf(this.classMetaFor(t.className));
+        const ptrs = [args[0]!.name, args[1]!.name].map((obj) => {
+          const p = B.tmp();
+          B.line(`${p} = getelementptr inbounds %${classStructSym(t.className)}, ptr ${obj}, i64 0, i32 ${idx}`);
+          return p;
+        });
+        this.declare(`declare void @llvm.memcpy.p0.p0.i64(ptr, ptr, i64, i1)`);
+        B.line(`call void @llvm.memcpy.p0.p0.i64(ptr ${ptrs[0]}, ptr ${ptrs[1]}, i64 ${bytes}, i1 false)`);
+      }
+      return { name: "", type: e.type };
     }
     if (e.fn === "emitter.onTwin") {
       // (recv, name, cb /moves — the identity/, once, prepend, twin /moves/): emitter.on for a listener a
