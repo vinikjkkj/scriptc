@@ -6253,6 +6253,15 @@ export type IrLibFn =
    * null-prototype object, a bigint's kept refusal), so it is in the
    * may-throw seed set. */
   | "dyn.looseEqNum"
+  /** The sunk object literal (ir/sink-literal.ts). sinkIs: is (callee) the
+   * named closure and does each (mask, value) pair pass; sinkCall: call the
+   * named second body with that closure's environment, args borrowed;
+   * sinkBail: the sentinel such a body returns; sinkBailed: is it that. */
+  | "dyn.sinkIs"
+  | "dyn.sinkCall"
+  | "dyn.sinkBail"
+  | "dyn.sinkBailed"
+  | "dyn.sinkNote"
   /** IsLooselyEqual over two checked-dynamic operands (scr_dyn_loose_eq):
    * null/undefined only equal each other, same kinds compare strictly,
    * number/string/boolean/bigint coerce per 7.2.14, and an object runs
@@ -15953,6 +15962,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dyn.gt",
   "dyn.ge",
   "dyn.looseEqNum",
+  "dyn.sinkCall",
   "dyn.looseEq",
   // the dyn Object walks throw on null/undefined receivers
   "dyn.objKeys",

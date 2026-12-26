@@ -225,6 +225,11 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // `==` / `!=` with a number on one side: the f64 rides as a plain
   // double, so the number operand needs no dyn box.
   "dyn.looseEqNum": { argTypes: [F64, DYN], result: BOOL },
+  "dyn.sinkIs": { argTypes: [DYN], result: BOOL },
+  "dyn.sinkCall": { argTypes: [DYN], result: DYN },
+  "dyn.sinkBail": { argTypes: [], result: DYN },
+  "dyn.sinkBailed": { argTypes: [DYN], result: BOOL },
+  "dyn.sinkNote": { argTypes: [F64], result: VOID },
   "dyn.looseEq": { argTypes: [DYN, DYN], result: BOOL },
   "timers.setTimeout": { argTypes: [{ kind: "func", params: [], ret: VOID }, F64], result: VOID },
   "timers.setInterval": { argTypes: [{ kind: "func", params: [], ret: VOID }, F64], result: F64 },
@@ -4933,6 +4938,7 @@ function validateFunction(
         // destination) admit a longer list the same way.
         const variadic =
           e.fn === "emitter.emit" ||
+          e.fn === "dyn.sinkIs" || e.fn === "dyn.sinkCall" ||
           e.fn === "readable.new" || e.fn === "writable.new" ||
           e.fn === "duplex.new" || e.fn === "transform.new" ||
           e.fn === "passthrough.new" ||

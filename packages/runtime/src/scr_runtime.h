@@ -6102,6 +6102,13 @@ typedef struct {
  * table, not a boundary copy of a static value) whose listed members all have
  * an admitted kind: converting it to the record cannot refuse or run code, and
  * reading a member from it answers what the record would hold. Borrows. */
+/* The sunk object literal (compiler ir/sink-literal.ts). */
+bool scr_dyn_in_mask(const ScrDyn *d, uint32_t mask);
+bool scr_dyn_is_closure_of(const ScrDyn *d, const void *fn);
+ScrClosure *scr_dyn_closure_of(const ScrDyn *d);
+ScrDyn *scr_dyn_sink_bail(void);
+bool scr_dyn_is_sink_bail(const ScrDyn *d);
+void scr_dyn_sink_note(double what);
 bool scr_dyn_plain_shape(const ScrDyn *d, const ScrPlainMember *members, size_t n);
 
 /* A view over `d` needs no snapshot of its undeclared keys: a plain data object, so capturing them could neither

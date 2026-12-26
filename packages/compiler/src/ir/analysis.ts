@@ -132,6 +132,9 @@ export const BORROWING_DYN_LIBCALLS: ReadonlySet<string> = new Set([
   "dyn.gt",
   "dyn.ge",
   "dyn.looseEqNum",
+  "dyn.sinkIs",
+  "dyn.sinkCall",
+  "dyn.sinkBailed",
   "dyn.looseEq",
   "dyn.objKeys",
 ]);

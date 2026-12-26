@@ -1515,6 +1515,37 @@ ScrDyn *scr_dyn_obj_data_get(const ScrDyn *d, const char *key, size_t key_len) {
   return scr_dyn_proto_get(d, key, key_len);
 }
 
+bool scr_dyn_in_mask(const ScrDyn *m, uint32_t mask) {
+  if (mask & SCR_PLAIN_ANY) return true;
+  uint32_t kind = m->kind == SCR_DYN_UNDEF  ? SCR_PLAIN_UNDEF
+                  : m->kind == SCR_DYN_NULL ? SCR_PLAIN_NULL
+                  : m->kind == SCR_DYN_BOOL ? SCR_PLAIN_BOOL
+                  : m->kind == SCR_DYN_NUM  ? SCR_PLAIN_NUM
+                  : m->kind == SCR_DYN_STR  ? SCR_PLAIN_STR
+                  : m->kind == SCR_DYN_FUNC ? SCR_PLAIN_FUNC
+                                            : 0;
+  return (mask & kind) != 0;
+}
+
+/* The closure behind a function value is the one the caller's IR names (scr_dyn_fn_clo, scr_json.c below). */
+static inline const ScrClosure *scr_sink_clo(const ScrDyn *d) { return ((const ScrClosure *)d)->isdyn ? (const ScrClosure *)d : d->v.fn.clo; }
+bool scr_dyn_is_closure_of(const ScrDyn *d, const void *fn) { return d->kind == SCR_DYN_FUNC && scr_sink_clo(d)->fn == fn; }
+ScrClosure *scr_dyn_closure_of(const ScrDyn *d) { return (ScrClosure *)(uintptr_t)scr_sink_clo(d); }
+
+/* What a second body returns when it needs the whole literal: immortal, and no other value is this pointer. */
+static ScrDyn scr_sink_bail_value = {.rc = SIZE_MAX, .kind = SCR_DYN_UNDEF};
+ScrDyn *scr_dyn_sink_bail(void) { return &scr_sink_bail_value; }
+bool scr_dyn_is_sink_bail(const ScrDyn *d) { return d == &scr_sink_bail_value; }
+
+/* The positive-control counter (SCRIPTC_SINK_COUNT builds only): 0 = a second body was entered, 1 = the full call was made. */
+static unsigned long long scr_sink_counts[2];
+static void scr_sink_report(void) { fprintf(stderr, "sinklit: lean %llu full %llu\n", scr_sink_counts[0], scr_sink_counts[1]); }
+void scr_dyn_sink_note(double what) {
+  static bool armed;
+  if (!armed) { armed = true; atexit(scr_sink_report); }
+  scr_sink_counts[what != 0]++;
+}
+
 bool scr_dyn_plain_shape(const ScrDyn *d, const ScrPlainMember *members, size_t n) {
   if (d->kind != SCR_DYN_OBJ || d->static_copy || d->v.obj.ext != NULL) return false;
   for (size_t i = 0; i < n; i++) {
