@@ -6693,6 +6693,8 @@ export type IrLibFn =
   | "readable.newDyn"
   | "writable.newDyn"
   | "duplex.newDyn"
+  | "stream.dynThis"
+  | "stream.hookOwn"
   | "transform.newDyn"
   | "passthrough.newDyn"
   | "readable.initDyn"

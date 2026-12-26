@@ -893,22 +893,28 @@ export function lowerStreamNew(L: Lowerer, expr: ts.NewExpression, info: ClassIn
   if (args.length > 1) {
     L.noLowering(`new ${info.def.name.slice(1)} with ${args.length} arguments`, expr, "the supported form takes one options object");
   }
+  // The dyn constructor, then the stream boxed for the `this` of the option functions the record carries.
+  const newDyn = (opts: IrExpr): IrExpr => {
+    const built: IrExpr = { kind: "libCall", fn: `${streamCtorShape(cls).fn}.newDyn` as IrLibFn, args: [opts], type: thisType, loc };
+    const held = L.declareHiddenLocal("%stream", thisType);
+    const ref: IrExpr = { kind: "varRef", localId: held.id, type: thisType, loc };
+    const bound: IrExpr = { kind: "libCall", fn: "stream.dynThis", args: [ref, { kind: "dynFrom", value: ref, type: DYN, loc }], type: thisType, loc };
+    return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: held.id, init: built, loc }], result: bound, type: thisType, loc };
+  };
   if (args[0] !== undefined) {
     const dynOpts = dynOptionsValue(L, args[0]);
-    if (dynOpts !== null) {
-      return { kind: "libCall", fn: `${streamCtorShape(cls).fn}.newDyn` as IrLibFn, args: [dynOpts], type: thisType, loc };
-    }
+    if (dynOpts !== null) return newDyn(dynOpts);
     // A literal with a SPREAD or a COMPUTED member (`{ ...options, read }`,
     // `{ [key]: true }`): the record is built dynamically (the dyn literal
     // fold, shallow-copying the spread's own keys in declaration order) and
     // the runtime walks it, exactly as for a dyn options value. Callbacks
-    // ride the dyn boundary. Only the Readable class is taken here.
+    // ride the dyn boundary.
     let lit: ts.Expression = args[0];
     while (ts.isParenthesizedExpression(lit)) lit = lit.expression;
-    if (cls === "%Readable" && ts.isObjectLiteralExpression(lit) &&
+    if (ts.isObjectLiteralExpression(lit) &&
         lit.properties.some((p) => ts.isSpreadAssignment(p) ||
           (p.name !== undefined && ts.isComputedPropertyName(p.name)))) {
-      return { kind: "libCall", fn: `${streamCtorShape(cls).fn}.newDyn` as IrLibFn, args: [lowerDynObjectLiteral(L, lit)], type: thisType, loc };
+      return newDyn(lowerDynObjectLiteral(L, lit));
     }
   }
   const fn = `${streamCtorShape(cls).fn}.new` as IrLibFn;
@@ -1168,6 +1174,24 @@ export function lowerStreamSuperCall(L: Lowerer, info: ClassInfo, base: ClassInf
  * runtime-stream-rooted receiver (the caller's routes continue);
  * `_writev` and methods outside the receiver's base set keep pointed
  * fences (Node would consume them through unlowered machinery). */
+const hookUses = new WeakMap<ts.SourceFile, { calls: Set<string>; assigns: Set<string> }>();
+
+/** The `_name` members a file calls (`x._write(…)`) and assigns (`x._write = …`). */
+function hookUsesOf(sf: ts.SourceFile): { calls: Set<string>; assigns: Set<string> } {
+  let found = hookUses.get(sf);
+  if (found !== undefined) return found;
+  const uses = { calls: new Set<string>(), assigns: new Set<string>() };
+  hookUses.set(sf, uses);
+  ts.walkPreorder(sf, (n) => {
+    if (ts.isCallExpression(n) && ts.isPropertyAccessExpression(n.expression) && n.expression.name.text.startsWith("_")) uses.calls.add(n.expression.name.text);
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left) && n.left.name.text.startsWith("_")) uses.assigns.add(n.left.name.text);
+  });
+  return uses;
+}
+
+const callsHookByName = (sf: ts.SourceFile, name: string): boolean => hookUsesOf(sf).calls.has(name);
+const assignsHook = (sf: ts.SourceFile, name: string): boolean => hookUsesOf(sf).assigns.has(name);
+
 export function lowerStreamUnderscoreAssign(L: Lowerer, expr: ts.BinaryExpression): IrStmt | null {
   if (!ts.isPropertyAccessExpression(expr.left) || expr.left.questionDotToken) return null;
   const methodName = expr.left.name.text;
@@ -1236,11 +1260,12 @@ export function lowerStreamUnderscoreAssign(L: Lowerer, expr: ts.BinaryExpressio
     transform: "stream.setTransform",
     flush: "stream.setFlush",
   };
-  return {
-    kind: "exprStmt",
-    expr: { kind: "libCall", fn: SET_FNS[which]!, args: [recv, cb], type: VOID, loc },
-    loc,
-  };
+  const set: IrStmt = { kind: "exprStmt", expr: { kind: "libCall", fn: SET_FNS[which]!, args: [recv, cb], type: VOID, loc }, loc };
+  if (!callsHookByName(expr.getSourceFile(), methodName)) return set;
+  // The program also calls `s._write(…)`: keep the function itself as the stream's property, which the call by name runs.
+  const own = L.lowerExprExpecting(rhs, DYN);
+  const keep: IrExpr = { kind: "libCall", fn: "stream.hookOwn", args: [recv, strLit(methodName, loc), own], type: VOID, loc };
+  return { kind: "block", body: [set, { kind: "exprStmt", expr: keep, loc }], loc };
 }
 
 /* ── the static surface (Readable.from) ───────────────────────────────── */
@@ -1685,6 +1710,18 @@ function checkUtf8Encoding(L: Lowerer, member: string, arg: ts.Expression | unde
 export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression, info: ClassInfo): IrExpr | null {
   const member = access.name.text;
+  if (member.startsWith("_") && L.findMethodOn(info, member) === undefined && callsHookByName(access.getSourceFile(), member) && assignsHook(access.getSourceFile(), member)) {
+    const loc = locOf(call);
+    return {
+      kind: "dynInvoke",
+      recv: { kind: "dynFrom", value: L.lowerExpr(access.expression), type: DYN, loc },
+      method: member,
+      calleeName: access.getText(),
+      args: call.arguments.map((a) => L.lowerExprExpecting(a, DYN)),
+      type: DYN,
+      loc,
+    };
+  }
   if (!STREAM_API_MEMBERS.has(member)) return null;
   const sides = streamSidesOf(L, info);
   if (!sides) return null;
