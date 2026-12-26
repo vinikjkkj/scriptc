@@ -203,6 +203,7 @@ const step = async (name: string, work: () => Promise<void>): Promise<void> => {
   await stop();
 };
 
+const bare = process.env.CUTMODE === "reconnect";
 let failed = "";
 let code: number | string = "not exited";
 try {
@@ -252,7 +253,6 @@ try {
 
   await step("cuts", async () => {
     // CUTMODE=reconnect: the connection is cut and comes back, and nothing else happens (no new peer, no message).
-    const bare = process.env.CUTMODE === "reconnect";
     for (let n = 1; n <= CUTS; n++) {
       cut();
       pipeline = await within(`login after cut ${n}`, nthLogin(n + 1));

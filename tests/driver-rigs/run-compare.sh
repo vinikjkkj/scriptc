@@ -55,7 +55,7 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   mkdir -p "$rig/tree"
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
   # The measured twin: Node and the binary in turn, three times each, then one profiled run of the binary.
-  if [ "$driver" = zapo-proxy114cuts ]; then
+  if [ "${driver%-llvm}" = zapo-proxy114cuts ]; then
     gcc -O2 -fPIC -shared -o "$out/heapsite.so" "$here/zapo-proxy/heapsite.c" -lpthread || exit 1
     rc=0
     for mode in peer reconnect; do
