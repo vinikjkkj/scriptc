@@ -19842,9 +19842,27 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27109-buffer-byte-length-of-a-union.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27109-buffer-byte-length-of-a-union.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2711-nested-empty-record-into-index-signature.ts": {
    "order": [
     "<repo>/tests/corpus/2711-nested-empty-record-into-index-signature.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27110-stream-write-a-union-chunk-with-a-callback.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27110-stream-write-a-union-chunk-with-a-callback.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27111-end-with-an-optional-chunk.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27111-end-with-an-optional-chunk.cjs"
    ],
    "diags": []
   },
