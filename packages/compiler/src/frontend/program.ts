@@ -41,7 +41,7 @@
  *    that path (no snapshot pins it). */
 
 import { builtinModules } from "node:module";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import * as ts from "./ts7/adapter.js";
 import type { ScrDiagnostic } from "../diagnostics/diagnostic.js";
@@ -4243,18 +4243,89 @@ export function isJsSourceFile(sf: ts.SourceFile): boolean {
  * resolves it). Originated as the provenance-sources pilot's flag-gated
  * prototype (SCRIPTC_TYPE_ONLY_EDGES), promoted to always-on with the
  * full-suite differential green. Side-effect imports (no clause) stay
- * real edges. */
+ * real edges. In a provenance source tree an unmarked import whose bindings
+ * are only named in types erases too (elidedByEmit7). */
 function erasedTypeOnlyImport(stmt: ts.ImportDeclaration): boolean {
   const clause = stmt.importClause;
   if (clause === undefined) return false; // side-effect import: a real edge
   if (clause.phaseModifier === ts.SyntaxKind.TypeKeyword) return true;
-  return (
+  if (
     clause.name === undefined &&
     clause.namedBindings !== undefined &&
     ts.isNamedImports(clause.namedBindings) &&
     clause.namedBindings.elements.length > 0 &&
     clause.namedBindings.elements.every((e) => e.isTypeOnly)
-  );
+  ) return true;
+  return elidedByEmit7(stmt, clause);
+}
+
+const elidedImportMemo7 = new WeakMap<ts.ImportDeclaration, boolean>();
+
+/** What runs for a provenance package is its published build, and tsc, esbuild and swc all drop an import none of whose bindings is read as a
+ * value (`import { Address4 } from './ipv4'` used in annotations only, which is no cycle in Node). Not under an option that keeps such
+ * imports. The user's own sources are not touched: Node's type stripping keeps the statement. Any same-named identifier outside a type counts
+ * as a read, so a shadowing name keeps the edge. */
+function elidedByEmit7(stmt: ts.ImportDeclaration, clause: ts.ImportClause): boolean {
+  let known = elidedImportMemo7.get(stmt);
+  if (known !== undefined) return known;
+  const sf = stmt.getSourceFile();
+  const names = new Set<string>();
+  if (clause.name !== undefined) names.add(clause.name.text);
+  const bindings = clause.namedBindings;
+  if (bindings !== undefined) {
+    if (ts.isNamespaceImport(bindings)) names.add(bindings.name.text);
+    else for (const el of bindings.elements) if (!el.isTypeOnly) names.add(el.name.text);
+  }
+  known = names.size > 0 && isProvenanceSourceFile(sf.fileName) && !keepsUnusedImports7(sf.fileName) && !readsAsValue7(sf, names);
+  elidedImportMemo7.set(stmt, known);
+  return known;
+}
+
+/** Whether the nearest tsconfig above the file may keep unused imports: it, or a config it extends by a relative path, says so, or it
+ * extends one that cannot be read from the source tree (a config package). */
+function keepsUnusedImports7(fileName: string): boolean {
+  for (let dir = dirname(fileName); ; dir = dirname(dir)) {
+    const config = resolve(dir, "tsconfig.json");
+    if (existsSync(config)) return configKeepsImports7(config, new Set());
+    if (dirname(dir) === dir) return false;
+  }
+}
+
+function configKeepsImports7(config: string, seen: Set<string>): boolean {
+  if (seen.has(config)) return false;
+  seen.add(config);
+  if (!existsSync(config)) return true;
+  const text = readFileSync(config, "utf8");
+  if (/"(verbatimModuleSyntax|preserveValueImports)"\s*:\s*true|"importsNotUsedAsValues"\s*:\s*"(preserve|error)"/.test(text)) return true;
+  const extended = /"extends"\s*:\s*(\[[^\]]*\]|"[^"]*")/.exec(text);
+  if (extended === null) return false;
+  return [...extended[1]!.matchAll(/"([^"]*)"/g)].some((m) => {
+    const spec = m[1]!;
+    if (!spec.startsWith(".")) return true;
+    const base = resolve(dirname(config), spec);
+    return configKeepsImports7(base.endsWith(".json") ? base : `${base}.json`, seen);
+  });
+}
+
+function readsAsValue7(sf: ts.SourceFile, names: ReadonlySet<string>): boolean {
+  let found = false;
+  const visit = (n: ts.Node): void => {
+    if (found || ts.isImportDeclaration(n) || ts.isInterfaceDeclaration(n) || ts.isTypeAliasDeclaration(n)) return;
+    if (ts.isHeritageClause(n)) {
+      // `class X extends B` reads B; `implements` and an interface's `extends` name types.
+      if (n.token === ts.SyntaxKind.ExtendsKeyword && !ts.isInterfaceDeclaration(n.parent)) for (const t of n.types) visit(t.expression);
+      return;
+    }
+    if (ts.isTypeNode(n)) return;
+    if (ts.isIdentifier(n)) {
+      const p = n.parent;
+      if (names.has(n.text) && !((ts.isPropertyAccessExpression(p) || ts.isPropertyAssignment(p)) && p.name === n)) found = true;
+      return;
+    }
+    n.forEachChild(visit);
+  };
+  sf.forEachChild(visit);
+  return found;
 }
 
 /** The re-export twin: `export { type X } from "./m"` with every element
