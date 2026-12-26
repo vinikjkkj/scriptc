@@ -79,10 +79,14 @@ done
 # lab/dynmysql: PGDIAG=1 (extra_env) traces the socket calls of every built arm and of Node, and times corpus 27250 with every compiler
 if [ "${PGDIAG:-0}" = 1 ]; then
   sudo apt-get update -q >/dev/null && sudo apt-get install -y -q strace >/dev/null
-  row=$WT_DIR/tests/corpus/27250-nodelay-set-before-connect.ts
-  for side in "${sides[@]}"; do for be in c llvm; do
-    $BENCH_NODE "$(cli_of $side)" build "$row" --backend $be -o "$BENCH_WORK/out/row-$side-$be" && { echo "row27250 $side $be:"; ( TIMEFORMAT='wall %R s'; time timeout 120 "$BENCH_WORK/out/row-$side-$be" ); }
-  done; done
+  for row in "$WT_DIR"/tests/corpus/2725[01]-*.ts; do
+    for side in "${sides[@]}"; do for be in c llvm; do
+      o=$BENCH_WORK/out/row-$side-$be
+      $BENCH_NODE "$(cli_of $side)" build "$row" --backend $be -o "$o" || continue
+      echo "row $(basename "$row" .ts) $side $be:"; ( TIMEFORMAT='wall %R s'; time timeout 120 "$o" )
+      strace -f -e trace=setsockopt -o "$o.strace" timeout 120 "$o" > /dev/null; echo "TCP_NODELAY calls: $(grep -o 'TCP_NODELAY, \[[0-9]*\]' "$o.strace" | sort | uniq -c | tr '\n' ' ')"
+    done; done
+  done
   port=$ZAPO_TEST_PG_PORT
   traces=()
   for a in node "${arms[@]}"; do
