@@ -194,4 +194,13 @@ describe("jsDesugar", () => {
       expect(kept ?? helper).not.toContain("async () =>");
     }
   });
+
+  test("tsc's emitted enum becomes the object it leaves behind", () => {
+    const iife = 'var E;\n(function (E) {\n  E[E["a"] = 1] = "a";\n  E[E["b"] = 1] = "b";\n  E["c"] = "x";\n})(E || (exports.E = E = {}));\n';
+    const out = run(iife)!;
+    expect(out).toContain('var E = { "a": 1, "1": "b", "b": 1, "c": "x" }; exports.E = E;');
+    expect(out.split("\n").length).toBe(iife.split("\n").length);
+    // a later write keeps the object a filled one
+    expect(run(iife + 'E["d"] = 2;\n') ?? "").not.toContain('var E = {');
+  });
 });
