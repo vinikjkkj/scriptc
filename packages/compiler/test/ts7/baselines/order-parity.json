@@ -20057,6 +20057,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27352-dyn-typeof-answers.ts": {
+   "order": [
+    "<repo>/tests/corpus/27352-dyn-typeof-answers.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2736-dynamic-import-context-module/main.ts": {
    "order": [
     "<repo>/tests/corpus/2736-dynamic-import-context-module/main.ts"
