@@ -48,7 +48,7 @@ jobs:
             case "$d" in
               mysql2|pg|ioredis|mongodb) out+=("\"$d\"") ;;
               ws-roundtrip|ws-roundtrip-llvm|ws-roundtrip-asan|ws-roundtrip-llvm-asan|ws-peer|ws-peer-llvm|ws-peer-asan|ws-peer-llvm-asan) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm|zapo-proxyuser|zapo-proxyuser-llvm|zapo-proxy114user|zapo-proxy114user-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm|zapo-proxyuser|zapo-proxyuser-llvm|zapo-proxy114user|zapo-proxy114user-llvm|zapo-proxyperf|zapo-proxyperf-llvm|zapo-proxy114perf|zapo-proxy114perf-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
@@ -192,6 +192,13 @@ jobs:
         with:
           name: driver-${{ matrix.driver }}-bin
           path: out
+      - name: Tools (perf, for the measured drivers)
+        if: ${{ endsWith(matrix.driver, 'perf') || endsWith(matrix.driver, 'perf-llvm') }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
       - name: Run the binary and Node, diff stdout, stderr and the exit code
         run: |
           set -u
