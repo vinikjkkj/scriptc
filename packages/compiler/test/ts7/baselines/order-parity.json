@@ -18388,6 +18388,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26632-logical-assignment-to-a-boolean-member.ts": {
+   "order": [
+    "<repo>/tests/corpus/26632-logical-assignment-to-a-boolean-member.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts": {
    "order": [
     "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts"
