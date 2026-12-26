@@ -3648,6 +3648,8 @@ static bool scr_net_sock_dial_ip(ScrNetSocket *s, const ScrStr *ip) {
   }
   scr_net_nonblock(fd);
   int one = 1;
+  if (s->nodelay_set) one = s->nodelay_pref ? 1 : 0;   /* the caller's noDelay */
+  else if (s->idle_origin) one = 0;                    /* Node: noDelay defaults off */
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
   int rc = connect(fd, sa, salen);
   if (rc == 0) scr_net_dial_log_clear(s); /* connected at once: no failed attempt to report */
@@ -3865,6 +3867,7 @@ ScrNetSocket *scr_net_sock_resume(ScrNetSocket *s) {
  * in the dial path; this call makes the state explicit either way).
  * Answers the socket (+1) — Node's chaining. */
 ScrNetSocket *scr_net_sock_set_nodelay(ScrNetSocket *s, bool enable) {
+  s->nodelay_set = true; /* kept for a dial that has not made its socket yet (pg asks before connect) */
   s->nodelay_pref = enable;
   if (s->fd >= 0) {
     int v = enable ? 1 : 0;
