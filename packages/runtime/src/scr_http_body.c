@@ -230,7 +230,9 @@ static void scr_http_body_read(ScrClosure *cb, ScrStream *s, double size) {
 
 static void scr_http_body_destroy(ScrClosure *cb, ScrStream *s, ScrError *err /*borrowed*/) {
   ScrHttpBodyView *v = scr_http_body_of(cb);
-  if (v->r != NULL && !v->tearing) {
+  /* IncomingMessage._destroy drops the socket only for a message destroyed before its 'end': the autoDestroy that follows the
+   * body's end leaves the exchange alone, so the answer still goes out. */
+  if (v->r != NULL && !v->tearing && (err != NULL || scr_stream_prop(s, "readableEnded") == 0)) {
     /* body.destroy() IS res.destroy(): Node's response destroy tears the
      * socket down. `tearing` keeps the request's own close/error events
      * from re-entering the destroy we are already inside. */
