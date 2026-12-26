@@ -22,10 +22,6 @@ const sessions = `    if (BENCH_SESSIONS > 0) {
                     sessionId: 'zapo-idle-' + i,
                     chatSocketUrls: [rpc.serverUrl],
                     connectTimeoutMs: 60_000,
-                    proxy: {
-                        mediaUpload: rpc.mediaProxyAgent!,
-                        mediaDownload: rpc.mediaProxyAgent!
-                    },
                     testHooks: {
                         noiseRootCa: rpc.noiseRootCa
                     }
@@ -57,12 +53,24 @@ const sessions = `    if (BENCH_SESSIONS > 0) {
             await rpc.triggerPreKeyUpload()
             extras.push(extra)
         }
+        const liveBefore = await rpc.livePipelines()
         console.log('IDLE-BEGIN sessions=' + (extras.length + 1))
         await new Promise<void>((done) => setTimeout(done, BENCH_IDLE_S * 1000))
-        process.exit(0)
+        const liveAfter = await rpc.livePipelines()
+        console.log('LIVE sessions=' + BENCH_SESSIONS + ' before=' + liveBefore + ' after=' + liveAfter)
+        process.exit(liveBefore >= BENCH_SESSIONS && liveAfter >= BENCH_SESSIONS ? 0 : 3)
     }
 `
 t = t.replace(anchor, (line) => line + sessions)
 t = t.replace(/^function readScenarioFilter/m, "const BENCH_SESSIONS = Number(process.env.ZAPO_BENCH_SESSIONS ?? '0')\n\nfunction readScenarioFilter")
 writeFileSync(f, t)
+// lab: count the live connections at the server
+const edit = (name, anchorText, text) => {
+    const p = process.argv[2] + '/' + name
+    const src = readFileSync(p, 'utf8')
+    if (!src.includes(anchorText)) throw new Error('ladder-inflight: no anchor in ' + name)
+    writeFileSync(p, src.replace(anchorText, text + anchorText))
+}
+edit('server-rpc.ts', '    public async waitForAuthenticatedPipeline(', "    public async livePipelines(): Promise<number> {\n        return (await this.call('livePipelines')) as number\n    }\n\n")
+edit('server-process.ts', '    waitForAuthenticatedPipeline: handleWaitForAuthenticatedPipeline,', "    livePipelines: () => (server as unknown as { pipelines: Set<unknown> }).pipelines.size,\n")
 console.log('ladder-inflight: ' + n + ' loops, ' + k + ' idle points')
