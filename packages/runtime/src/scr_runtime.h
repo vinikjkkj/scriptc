@@ -2363,6 +2363,11 @@ typedef struct ScrMap {
    * map that many entries deep needs tens of gigabytes of keys and
    * values before the index type is what stops it. */
   uint32_t *buckets;
+#ifdef SCR_RC_AUDIT
+  /* The overflow map of a view record whose snapshot was not taken (scr_dyn_view_lazy): every read of it is a
+   * compiler defect, since a view's keys are answered by its object. */
+  bool unfilled;
+#endif
   size_t iter_depth; /* > 0: an iteration is active — no compaction */
   /* Idle-shrink worklist links (scr_map.c). NOT a registry of live
    * maps: a map is on this list only while it is a shrink candidate,
@@ -6122,6 +6127,14 @@ typedef struct {
  * an admitted kind: converting it to the record cannot refuse or run code, and
  * reading a member from it answers what the record would hold. Borrows. */
 bool scr_dyn_plain_shape(const ScrDyn *d, const ScrPlainMember *members, size_t n);
+
+/* A view over `d` needs no snapshot of its undeclared keys: a plain data object, so capturing them could neither
+ * refuse (their type is unknown) nor run code, and every read through the view asks the object. */
+bool scr_dyn_view_lazy(const ScrDyn *d);
+/* The capture a lazy view skipped, for the operations that walk the snapshot's slots (the view sync). */
+void scr_map_mark_unfilled(struct ScrMap *m);
+void scr_map_mark_filled(struct ScrMap *m);
+void scr_dyn_view_fill(struct ScrMap *m, const ScrDyn *d, const char *const *declared, const uint32_t *lens, size_t n);
 /* An OWN property a BORROW-only caller can have: the member table, then
  * the hidden table's DATA entries. The coercion protocols (toString /
  * valueOf / Symbol.toPrimitive / inspect's %s) ask through this and
