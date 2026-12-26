@@ -14,6 +14,14 @@ if [ ! -d "$R/node_modules" ]; then
 fi
 cp "$APP" "$R/zapo-rest-mysql.ts"
 cd "$R"
+# LAB ONLY (lab/restprof, never land): profile the frontend of the REST app and of zapo-core instead of building
+H=$BENCH_DIR/harness/restprof
+bash "$H/prof.sh" rest "$R" zapo-rest-mysql.ts "$O/restprof" --npm-static mysql2
+Z=$BENCH_WORK/zcore; mkdir -p "$Z"; cp "$H"/rigs/{package.json,pnpm-lock.yaml,tsconfig.json,zapo-core.ts} "$Z/"
+( cd "$Z" && pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false > /dev/null )
+bash "$H/prof.sh" zapocore "$Z" zapo-core.ts "$O/restprof" --npm-static mysql2
+rm -rf "$O/restprof"/*/x.bin
+exit 7
 s=$(date +%s); set +e
 $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$SCC_CLI" build zapo-rest-mysql.ts --provenance-sources --npm-static mysql2 ${EXTRA_ARGS:-} --backend "$BE" -o "$O/build-$BE$TAG.bin" > "$O/zapo-rest-mysql-$BE$TAG.build.log" 2>&1
 rc=$?; set -e
