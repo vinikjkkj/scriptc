@@ -1856,7 +1856,7 @@ const USES_TIMERS_LIB_FNS = new Set<string>([
   "fs.openCb", "fs.closeCb", "fs.writeCb", "fs.chmodCb",
   "http.createServer", "http.createServerEmpty",
   "http.request", "http.requestCb", "http.requestUrl", "http.requestUrlCb",
-  "http.requestOpts", "http.requestOptsCb", "https.requestOpts", "https.requestOptsCb",
+  "http.requestOpts", "http.requestOptsCb", "https.requestOpts", "https.requestOptsCb", "http.requestAny",
   "https.request", "https.requestCb", "https.requestUrl", "https.requestUrlCb",
   "http.requestUrlOpts", "http.requestUrlOptsCb",
   "https.requestUrlOpts", "https.requestUrlOptsCb",
@@ -20528,6 +20528,22 @@ class LlEmitter {
       this.declare(`declare void @${entry}(ptr, ptr, ptr, i1 zeroext)`);
       B.line(`call void @${entry}(ptr ${args[0]!.name}, ptr ${args[1]!.name}, ptr @${adapter}, i1 ${args[2]!.name})`);
       return { name: "", type: e.type };
+    }
+    if (e.fn === "http.requestAny") {
+      const args = e.args.map((a) => this.emitExpr(a));
+      let tlsDial = "null";
+      const tls = e.args[5]!;
+      if (!(tls.kind === "boolLit" && !tls.value)) {
+        this.declare(`declare ptr @scr_tls_connect_dyn(double, ptr, ptr, ptr)`);
+        tlsDial = "@scr_tls_connect_dyn";
+      }
+      this.declare(`declare void @scr_http_resp_thunk_res(ptr, ptr)`);
+      this.declare(`declare ptr @scr_http_request_any(i1 zeroext, ptr, ptr, ptr, i1 zeroext, ptr, ptr)`);
+      const t = B.tmp();
+      B.line(`${t} = call ptr @scr_http_request_any(i1 ${args[0]!.name}, ptr ${args[1]!.name}, ptr ${args[2]!.name}, ptr ${args[3]!.name}, i1 ${args[4]!.name}, ptr @scr_http_resp_thunk_res, ptr ${tlsDial})`);
+      const out = this.own({ name: t, type: e.type });
+      this.emitPendingCheck();
+      return out;
     }
     if (e.fn === "http.requestOpts" || e.fn === "http.requestOptsCb" || e.fn === "https.requestOpts" || e.fn === "https.requestOptsCb") {
       const args = e.args.map((a) => this.emitExpr(a));

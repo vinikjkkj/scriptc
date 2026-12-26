@@ -900,6 +900,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "http.requestUrlCb": { argTypes: [STRING, STRING, BOOL, null], result: HTTPCLIENTREQ_T },
   "http.requestOpts": { argTypes: [DYN, BOOL, BOOL], result: HTTPCLIENTREQ_T },
   "http.requestOptsCb": { argTypes: [DYN, BOOL, BOOL, null], result: HTTPCLIENTREQ_T },
+  // (secure, input, options, callback, autoEnd, both protocols may dial)
+  "http.requestAny": { argTypes: [BOOL, DYN, DYN, DYN, BOOL, BOOL], result: HTTPCLIENTREQ_T },
   "https.requestOpts": { argTypes: [DYN, BOOL, BOOL], result: HTTPCLIENTREQ_T },
   "https.requestOptsCb": { argTypes: [DYN, BOOL, BOOL, null], result: HTTPCLIENTREQ_T },
   // request(url, options[, cb]) — the URL row plus the option slots the
