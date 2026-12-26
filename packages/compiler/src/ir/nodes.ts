@@ -9732,6 +9732,8 @@ export const DYN_HANDLE_KINDS: ReadonlyMap<string, { tag: string; cls: string }>
   // itself (scr_lib.c's scr_proc_stream_box), so the box's identity is the stream's. Emitters convert
   // the double to and from the handle pointer (C: uintptr_t casts; LLVM: fptoui/inttoptr).
   ["procStream", { tag: "SCR_DYNH_PROC_STREAM", cls: "WriteStream" }],
+  // A WHATWG URL (scr_url_dyn.c): by reference, getters, setters, toString/toJSON and searchParams.
+  ["url", { tag: "SCR_DYNH_URL", cls: "URL" }],
 ]);
 
 /** The bytes ELEMENT kinds that cross the checked-dynamic boundary, each
@@ -10990,6 +10992,26 @@ export function moduleBoxesProcStream(mod: IrModule): boolean {
     }
     const o = v as { kind?: unknown; value?: { type?: { kind?: unknown } } };
     if (o.kind === "dynFrom" && o.value?.type?.kind === "procStream") {
+      found = true;
+      return;
+    }
+    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
+  };
+  visit(mod);
+  return found;
+}
+
+/** A URL can reach the dynamic tree (the program has both): scr_url_dyn.c's handles must be installed and linked. */
+export function moduleBoxesUrl(mod: IrModule): boolean {
+  if (!moduleUsesUrl(mod)) return false;
+  let found = false;
+  const visit = (v: unknown): void => {
+    if (found || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) visit(item);
+      return;
+    }
+    if ((v as { kind?: unknown }).kind === "dyn") {
       found = true;
       return;
     }
