@@ -20849,6 +20849,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27400-tsc-awaiter-commonjs/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27400-tsc-awaiter-commonjs/lib.cjs",
+    "<repo>/tests/corpus/27400-tsc-awaiter-commonjs/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2741-generic-union-arm-flattens.ts": {
    "order": [
     "<repo>/tests/corpus/2741-generic-union-arm-flattens.ts"
