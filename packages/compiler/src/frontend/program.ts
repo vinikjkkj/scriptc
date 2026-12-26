@@ -2477,86 +2477,216 @@ function runsCode7(node: ts.Node): boolean {
   return found;
 }
 
-/** The top-level statements of `sf` that put a class on `exports` where a read through the module answers the class itself: tsc's
- * `export class C` (`exports.C = void 0` hoisted, `exports.C = C` below the class), and a re-export of such a name — `exports.n = B.m` over a
- * required module, the form `export * from` and `export { m as n } from` compile to. In statement order. */
-function cjsClassAttachments7(program: ts.Program, sf: ts.SourceFile, seen: Set<ts.SourceFile>): { name: string; stmt: ts.Statement }[] {
-  if (seen.has(sf)) return [];
-  seen.add(sf);
-  const classes = new Set<string>();
-  const hoisted = new Set<string>();
-  const required = new Map<string, ts.SourceFile>();
-  const out: { name: string; stmt: ts.Statement }[] = [];
+function resolveImplementation7(program: ts.Program, from: ts.SourceFile, specifier: string): ts.SourceFile | null {
+  const to = resolveImport7(program, from, specifier);
+  return to === null ? null : (declTwinOf(program, to) ?? to);
+}
+
+/** `exports.a = exports.b = x;` (or `module.exports.a`) as a top-level statement: the names and `x`. */
+function cjsExportChain7(stmt: ts.Statement): { names: string[]; value: ts.Expression } | null {
+  if (!ts.isExpressionStatement(stmt)) return null;
+  let x: ts.Expression = stmt.expression;
+  const names: string[] = [];
+  while (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(x.left)) {
+    const owner = x.left.expression.getText();
+    if (owner !== "exports" && owner !== "module.exports") break;
+    names.push(x.left.name.text);
+    x = x.right;
+  }
+  return names.length === 0 || ts.isVoidExpression(x) ? null : { names, value: x };
+}
+
+/** The `require("…")` target of a top-level `const b = require("…")`, an interop wrapper around it included. */
+function cjsRequireBindings7(program: ts.Program, sf: ts.SourceFile): { name: ts.Identifier; to: ts.SourceFile }[] {
+  const out: { name: ts.Identifier; to: ts.SourceFile }[] = [];
   for (const stmt of sf.statements) {
-    if (ts.isClassDeclaration(stmt) && stmt.name !== undefined) classes.add(stmt.name.text);
-    if (ts.isVariableStatement(stmt)) {
-      for (const d of stmt.declarationList.declarations) {
-        const init = d.initializer;
-        if (!ts.isIdentifier(d.name) || init === undefined || !ts.isCallExpression(init) || init.expression.getText() !== "require") continue;
-        const spec = init.arguments[0];
-        const to = spec !== undefined && ts.isStringLiteral(spec) ? resolveImport7(program, sf, spec.text) : null;
-        if (to !== null) required.set(d.name.text, to);
-      }
-    }
-    if (!ts.isExpressionStatement(stmt)) continue;
-    let x: ts.Expression = stmt.expression;
-    const names: string[] = [];
-    while (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(x.left) && x.left.expression.getText() === "exports") {
-      names.push(x.left.name.text);
-      x = x.right;
-    }
-    if (ts.isVoidExpression(x)) for (const n of names) hoisted.add(n);
-    else if (ts.isIdentifier(x) && classes.has(x.text)) {
-      for (const n of names) if (hoisted.has(n)) out.push({ name: n, stmt });
-    } else if (ts.isPropertyAccessExpression(x) && ts.isIdentifier(x.expression)) {
-      const from = required.get(x.expression.text);
-      const member = x.name.text;
-      if (from !== undefined && cjsClassAttachments7(program, from, seen).some((a) => a.name === member)) for (const n of names) out.push({ name: n, stmt });
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const d of stmt.declarationList.declarations) {
+      let init = d.initializer;
+      if (init !== undefined && ts.isCallExpression(init) && init.expression.getText() !== "require" && init.arguments.length === 1) init = init.arguments[0];
+      if (!ts.isIdentifier(d.name) || init === undefined || !ts.isCallExpression(init) || init.expression.getText() !== "require") continue;
+      const spec = init.arguments[0];
+      const to = spec !== undefined && ts.isStringLiteral(spec) ? resolveImplementation7(program, sf, spec.text) : null;
+      if (to !== null) out.push({ name: d.name, to });
     }
   }
-  seen.delete(sf);
   return out;
 }
 
-const earlyReadCycleExports = new WeakMap<ts.Program, Set<ts.SourceFile>>();
+/** True when `sf` exports a class: `exports.C = C` over its own class, or a re-export of such a name from a module it requires. */
+function cjsExportsClass7(program: ts.Program, sf: ts.SourceFile, name: string | null, seen: Set<ts.SourceFile>): boolean {
+  if (seen.has(sf)) return false;
+  seen.add(sf);
+  const classes = new Set<string>();
+  for (const stmt of sf.statements) if (ts.isClassDeclaration(stmt) && stmt.name !== undefined) classes.add(stmt.name.text);
+  const required = new Map(cjsRequireBindings7(program, sf).map((r) => [r.name.text, r.to]));
+  const found = sf.statements.some((stmt) => {
+    const chain = cjsExportChain7(stmt);
+    if (chain === null || (name !== null && !chain.names.includes(name))) return false;
+    const x = chain.value;
+    if (ts.isClassExpression(x) || (ts.isIdentifier(x) && classes.has(x.text))) return true;
+    if (!ts.isPropertyAccessExpression(x) || !ts.isIdentifier(x.expression)) return false;
+    const from = required.get(x.expression.text);
+    return from !== undefined && cjsExportsClass7(program, from, x.name.text, seen);
+  });
+  seen.delete(sf);
+  return found;
+}
+
+/** One test of an export's attached flag: `form` is what the site does with the read, `message` Node's TypeError when the export is not there. */
+export interface CycleExportCheck {
+  key: string;
+  form: "typeof" | "isUndefined" | "isDefined" | "guard" | "guardAfter";
+  message: string;
+}
+
+interface CycleExportPlan {
+  live: Set<ts.SourceFile>;
+  /** The statement that attaches an export, to the flags it raises. */
+  attaches: Map<ts.Statement, Set<string>>;
+  /** The expression the lowering wraps (the read's user, or the last argument of a call), to its tests. */
+  checks: Map<ts.Node, CycleExportCheck[]>;
+}
+
+const cycleExportPlans = new WeakMap<ts.Program, CycleExportPlan>();
+
+export function cycleExportPlanOf(program: ts.Program): CycleExportPlan {
+  let plan = cycleExportPlans.get(program);
+  if (plan === undefined) cycleExportPlans.set(program, (plan = { live: new Set(), attaches: new Map(), checks: new Map() }));
+  return plan;
+}
 
 /** True for a CommonJS module of a require cycle whose member can be read before its `exports.name =` statement ran: its export object is held as
  * the run-time object (cjs-live-exports.ts), so that read answers what Node answers. */
 export function isEarlyReadCycleExports(program: ts.Program, sf: ts.SourceFile): boolean {
-  return earlyReadCycleExports.get(program)?.has(sf) === true;
+  return cycleExportPlans.get(program)?.live.has(sf) === true;
 }
 
-/** Records `e.dep` for isEarlyReadCycleExports. A module that exports a class stays static: the run-time object does not hold a class export. */
-function markEarlyReadCycleExports7(program: ts.Program, importer: ts.SourceFile, e: CycleEdge, comp: readonly ts.SourceFile[]): void {
-  const decl = e.req?.decl;
-  if (decl === undefined || decl === null || !ts.isIdentifier(decl.name)) return;
-  const binding = decl.name.text;
-  const read = new Set<string>();
-  ts.walkPreorder(importer, (n) => {
-    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === binding) read.add(n.name.text);
-  });
-  const dep = e.dep;
-  const classes = new Set<string>();
-  let last: ts.Statement | null = null;
-  for (const stmt of dep.statements) {
-    if (ts.isClassDeclaration(stmt) && stmt.name !== undefined) classes.add(stmt.name.text);
-    if (!ts.isExpressionStatement(stmt)) continue;
-    let x: ts.Expression = stmt.expression;
-    const names: string[] = [];
-    while (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(x.left) && x.left.expression.getText() === "exports") {
-      names.push(x.left.name.text);
-      x = x.right;
-    }
-    if (names.length === 0 || ts.isVoidExpression(x)) continue;
-    if (ts.isClassExpression(x) || (ts.isIdentifier(x) && classes.has(x.text))) return;
-    if (names.some((n) => read.has(n))) last = stmt;
+/** The site that uses the read `access` inside a function, and the test it needs; a string when no test can answer as Node does. */
+function cycleReadCheck7(access: ts.PropertyAccessExpression, key: string): { site: ts.Node; check: CycleExportCheck } | string {
+  let used: ts.Expression = access;
+  let text = access.getText();
+  // tsc's `(0, b.f)(…)`.
+  const comma = used.parent;
+  if (ts.isBinaryExpression(comma) && comma.operatorToken.kind === ts.SyntaxKind.CommaToken && comma.right === used && ts.isParenthesizedExpression(comma.parent)) {
+    used = comma.parent;
+    text = `(0 , ${text})`;
   }
-  if (last === null || !requiresCycleBefore7(program, dep, comp, last.getStart(dep))) return;
-  const at = last.getStart(dep);
-  if (!comp.some((m) => m.statements.some((s) => !(m === dep && s.getStart(dep) >= at) && runsCode7(s)))) return;
-  let marked = earlyReadCycleExports.get(program);
-  if (marked === undefined) earlyReadCycleExports.set(program, (marked = new Set()));
-  marked.add(dep);
+  const p = used.parent;
+  const check = (form: CycleExportCheck["form"], message: string, site: ts.Node): { site: ts.Node; check: CycleExportCheck } => ({ site, check: { key, form, message } });
+  if ((ts.isNewExpression(p) || ts.isCallExpression(p)) && p.expression === used) {
+    const message = `${text} is not a ${ts.isNewExpression(p) ? "constructor" : "function"}`;
+    const last = p.arguments?.at(-1);
+    if (last === undefined) return check("guard", message, p);
+    if (ts.isSpreadElement(last)) return "spread into a call";
+    return check("guardAfter", message, last);
+  }
+  if (ts.isTypeOfExpression(p)) return check("typeof", "", p);
+  if (ts.isPropertyAccessExpression(p) && p.expression === used && p.questionDotToken === undefined) {
+    const up = p.parent;
+    if (ts.isBinaryExpression(up) && up.left === p && up.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && up.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+      return "a member written through it";
+    }
+    // The read is the first thing the whole chain evaluates (`b.C.prototype.m.call(x)`), so the test goes ahead of the chain's outermost expression.
+    let top: ts.Node = p;
+    for (let up2 = top.parent; (ts.isPropertyAccessExpression(up2) || ts.isElementAccessExpression(up2) || ts.isCallExpression(up2)) && up2.expression === top; up2 = up2.parent) top = up2;
+    return check("guard", `Cannot read properties of undefined (reading '${p.name.text}')`, top);
+  }
+  if (ts.isBinaryExpression(p)) {
+    const op = p.operatorToken.kind;
+    if (op === ts.SyntaxKind.InstanceOfKeyword && p.right === used) return check("guard", "Right-hand side of 'instanceof' is not an object", p);
+    const other = p.left === used ? p.right : p.left;
+    if (ts.isIdentifier(other) && other.text === "undefined") {
+      if (op === ts.SyntaxKind.EqualsEqualsEqualsToken) return check("isUndefined", "", p);
+      if (op === ts.SyntaxKind.ExclamationEqualsEqualsToken) return check("isDefined", "", p);
+    }
+  }
+  return "its bare value";
+}
+
+/** Plans what keeps a read of `e.dep`'s exports from inside its require cycle equal to Node when it can run before the export is attached: a module
+ * with no class export is held as the run-time object; one with a class stays static and each such read tests a flag the attaching statement
+ * raises. A string: a read with no exact test (the cycle is refused). */
+function cjsEarlyCycleReads7(
+  program: ts.Program,
+  e: CycleEdge,
+  comp: readonly ts.SourceFile[],
+  lineOf: (node: ts.Node) => string,
+): string | null {
+  // A typed package's cycle runs through its declaration files; the statements and reads are in the JavaScript beside them.
+  const dep = declTwinOf(program, e.dep) ?? e.dep;
+  comp = comp.map((m) => declTwinOf(program, m) ?? m);
+  const checker = program.getTypeChecker();
+  const reads: ts.PropertyAccessExpression[] = [];
+  for (const m of comp) {
+    for (const binding of cjsRequireBindings7(program, m)) {
+      if (binding.to !== dep) continue;
+      const sym = checker.getSymbolAtLocation(binding.name);
+      ts.walkPreorder(m, (n) => {
+        if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === binding.name.text && checker.getSymbolAtLocation(n.expression) === sym) reads.push(n);
+      });
+    }
+  }
+  // `const { C } = b` (or `= require("./b")`) and `b["C"]` copy an export without the property access the tests below hang on.
+  const copies: { name: string; node: ts.Node }[] = [];
+  for (const m of comp) {
+    const bound = cjsRequireBindings7(program, m).filter((b) => b.to === dep);
+    ts.walkPreorder(m, (n) => {
+      let from: ts.Expression | undefined;
+      let names: string[] = [];
+      if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name)) {
+        from = n.initializer;
+        names = n.name.elements.map((el) => (el.propertyName ?? el.name)?.getText() ?? "");
+      } else if (ts.isElementAccessExpression(n) && ts.isStringLiteral(n.argumentExpression)) {
+        from = n.expression;
+        names = [n.argumentExpression.text];
+      }
+      if (from === undefined || !inDeferredPosition7(n)) return;
+      const spec = ts.isCallExpression(from) && from.expression.getText() === "require" ? from.arguments?.[0] : undefined;
+      const ofDep = spec !== undefined && ts.isStringLiteral(spec)
+        ? resolveImplementation7(program, m, spec.text) === dep
+        : ts.isIdentifier(from) && bound.some((b) => checker.getSymbolAtLocation(b.name) === checker.getSymbolAtLocation(from));
+      if (ofDep) for (const name of names) copies.push({ name, node: n });
+    });
+  }
+  const read = new Set([...reads.map((r) => r.name.text), ...copies.map((c) => c.name)]);
+  const attaching = dep.statements.flatMap((stmt) => {
+    const names = cjsExportChain7(stmt)?.names.filter((n) => read.has(n)) ?? [];
+    return names.length === 0 ? [] : [{ stmt, names }];
+  });
+  const last = attaching.at(-1);
+  if (last === undefined) return null;
+  const at = last.stmt.getStart(dep);
+  if (!requiresCycleBefore7(program, dep, comp, at)) return null;
+  if (!comp.some((m) => m.statements.some((s) => !(m === dep && s.getStart(dep) >= at) && runsCode7(s)))) return null;
+  const plan = cycleExportPlanOf(program);
+  if (!cjsExportsClass7(program, dep, null, new Set())) {
+    plan.live.add(dep);
+    return null;
+  }
+  const attached = new Set(attaching.flatMap((a) => a.names));
+  const copy = copies.find((c) => attached.has(c.name));
+  if (copy !== undefined) return `'${copy.name}' is destructured or indexed at ${lineOf(copy.node)}, which can run before the exporter attaches it, and has no test that answers as Node does before that`;
+  for (const access of reads) {
+    const name = access.name.text;
+    const up = access.parent;
+    if (!attached.has(name) || !inDeferredPosition7(access) || (ts.isBinaryExpression(up) && up.left === access && up.operatorToken.kind === ts.SyntaxKind.EqualsToken)) continue;
+    const key = `${dep.fileName}|${name}`;
+    const planned = cycleReadCheck7(access, key);
+    if (typeof planned === "string") {
+      return `'${access.getText()}' at ${lineOf(access)} can run before ${lineOf(attaching.find((a) => a.names.includes(name))!.stmt)} attaches it, and ${planned} has no test that answers as Node does before that`;
+    }
+    const list = plan.checks.get(planned.site) ?? [];
+    if (!list.some((c) => c.key === key && c.message === planned.check.message && c.form === planned.check.form)) list.push(planned.check);
+    plan.checks.set(planned.site, list);
+    for (const a of attaching) {
+      if (!a.names.includes(name)) continue;
+      let keys = plan.attaches.get(a.stmt);
+      if (keys === undefined) plan.attaches.set(a.stmt, (keys = new Set()));
+      keys.add(key);
+    }
+  }
+  return null;
 }
 
 /** True when `dep` requires a member of its cycle textually before `at`, or from inside a function. */
@@ -2567,40 +2697,10 @@ function requiresCycleBefore7(program: ts.Program, dep: ts.SourceFile, comp: rea
     if (early || !ts.isCallExpression(n) || n.expression.getText() !== "require") return;
     const spec = n.arguments[0];
     if (spec === undefined || !ts.isStringLiteral(spec)) return;
-    const to = resolveImport7(program, dep, spec.text);
+    const to = resolveImplementation7(program, dep, spec.text);
     if (to !== null && to !== dep && members.has(to) && (n.getStart(dep) < at || inDeferredPosition7(n))) early = true;
   });
   return early;
-}
-
-/** tsc's `export class C` (`exports.C = void 0` above the class, `exports.C = C` below) is compiled as the class itself, which has no "not attached yet":
- * a member read before that statement ran must answer undefined and cannot. So a back edge onto such a module is admitted only when `importer` cannot
- * run before the statement: the exporter requires nothing of the cluster above it, or no top level that executes before it runs any code. */
-function cjsClassExportBeforeCycleOffence7(
-  program: ts.Program,
-  importer: ts.SourceFile,
-  e: CycleEdge,
-  comp: readonly ts.SourceFile[],
-  lineOf: (node: ts.Node) => string,
-): string | null {
-  const decl = e.req?.decl;
-  if (decl === undefined || decl === null || !ts.isIdentifier(decl.name)) return null;
-  const binding = decl.name.text;
-  const read = new Set<string>();
-  ts.walkPreorder(importer, (n) => {
-    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === binding) read.add(n.name.text);
-  });
-  if (read.size === 0) return null;
-  const dep = e.dep;
-  // The LAST such statement decides: every class before it has run too.
-  const attach = cjsClassAttachments7(program, dep, new Set()).filter((a) => read.has(a.name)).at(-1);
-  if (attach === undefined) return null;
-  const at = attach.stmt.getStart(dep);
-  if (!requiresCycleBefore7(program, dep, comp, at)) return null;
-  const ran = comp.flatMap((m) => m.statements.filter((s) => !(m === dep && s.getStart(dep) >= at)));
-  const code = ran.find((s) => runsCode7(s));
-  if (code === undefined) return null;
-  return `'${binding}.${attach.name}' is a class that ${lineOf(attach.stmt)} attaches after requiring into the cycle, and code at ${lineOf(code)} can run before that: Node answers 'undefined' there and this lowering would answer the class`;
 }
 
 /** The benign-cycle admission engine over one import graph, shared by
@@ -2800,7 +2900,7 @@ export function makeCycleAdmission(
     // it keeps the fence.
     if (e.stmt === undefined) {
       return comp.every((m) => m.isDeclarationFile || isCjsJsFile7(m))
-        ? cjsBackEdgeUseOffence7(program, importer, e, lineOf) ?? cjsClassExportBeforeCycleOffence7(program, importer, e, comp, lineOf) ?? (markEarlyReadCycleExports7(program, importer, e, comp), null)
+        ? cjsBackEdgeUseOffence7(program, importer, e, lineOf) ?? cjsEarlyCycleReads7(program, e, comp, lineOf)
         : "the cycle closes through a require() edge into a module cluster that is not all CommonJS";
     }
     const use = backEdgeUseOffence7(program, importer, e.stmt, evaluated);

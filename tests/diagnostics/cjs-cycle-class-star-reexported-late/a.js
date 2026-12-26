@@ -2,8 +2,9 @@
 Object.defineProperty(exports, '__esModule', { value: true });
 exports.late = late;
 const c_1 = require('./c.js');
-// Node: undefined here, the class statement of c.js has not run.
+// The class as a bare value before c.js attaches it: Node holds undefined, which no test of the flag can put here.
 function late() {
-  console.log(typeof c_1.C);
+  const held = c_1.C;
+  console.log(typeof held);
 }
 late();
