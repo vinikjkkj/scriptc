@@ -48,7 +48,7 @@ import { fenceNamespaceConditionalValue, lowerNamespaceConditionalDecl } from ".
 import { detachedMethodVariant, findGenericMethodOn, lowerStaticFieldRead, superGuardedThis } from "./lower-classes.js";
 import { dynCallWithThis, jsLetReadStaysDyn, type GenericFnInfo, type GenericInstance, type ParamShape, detachedThisClassOf, detachedDeclinable, inStrictCode, implicitDefaultInstance, implicitDetachedInstance, bindingNeverReassigned, classHasOwnValueOf, dynSpreadSource, classInstanceToString, implicitMonoFile, lowerIntlDefaultLocaleProperty, lowerTaggedTemplate, nullishGenericBindingUnitOf, objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericReceiver, lowerDynReceiverMethodCall } from "./lower-calls.js";
 import { mixinFnOfCallee } from "./lower-mixins.js";
-import { isUndefWidenedArray, esOwnKeyOrder, isArrayIndexKey, isConstAssertionTypeNode, isGenericCallableMemberType, overflowShapeKey, overflowShapeKeys, overflowShapeKeysDenied, underConstAssertion, unitOnlyUnion } from "../types.js";
+import { isUndefWidenedArray, esOwnKeyOrder, isArrayIndexKey, isConstAssertionTypeNode, isGenericCallableMemberType, overflowShapeKey, overflowShapeKeys, overflowShapeKeysDenied, underConstAssertion, unitOnlyUnion, isNodeConnectOptionsValue } from "../types.js";
 import { lowerYield } from "./lower-generators.js";
 import { errorRootedType, lowerStreamProperty, lowerStreamStateProperty, streamInstanceOfExpr, streamSidesOf } from "./lower-stream.js";
 import { lowerWebSocketGlobal } from "./lower-ws.js";
@@ -472,12 +472,20 @@ export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
         const mt = L.mapTypeOf(L.typeOf(expr));
         if (mt?.kind === "bytes" && mt.elem === "u8") out = L.coerceInto(expr, out, BYTES_U8);
       }
+      if (ts.isPropertyAccessExpression(expr)) markConnectOptionRead(L, expr.expression, out);
       if (LOWER_FP_ON) lowerFpAccum(expr, out);
       return out;
     } finally {
       lowerExprDepth--;
     }
   }
+
+/* Marks a member read off a connect-option value (types.ts) so a failed typed read names the option. */
+function markConnectOptionRead(L: Lowerer, receiver: ts.Expression, out: IrExpr): void {
+  const read = out.kind === "dynCheck" ? out.value : out;
+  if (read.kind !== "dynKeyGet" || read.key.kind !== "strLit") return;
+  if (isNodeConnectOptionsValue(L.typeOf(receiver), { checker: L.checker, isStdlibFile: (sf) => L.isStdlibFile(sf) })) read.option = true;
+}
 
 /* SCRIPTC_LOWER_FP=1: a per-program LOWERING FINGERPRINT — every lowered
  * expression's syntax kind, IR kind and type KEY, folded into one hash and
@@ -12550,7 +12558,17 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     // loudly rather than answering them wrong.
     // TypeScript keeps the record world — there the source's record type is an
     // annotation the author wrote, not inference residue over a value that was
-    // never a struct.
+    // never a struct. A connect-option source is checked-dynamic in both
+    // (types.ts): its keys are whatever the object holds.
+    if (
+      expr.properties.some(
+        (p) =>
+          ts.isSpreadAssignment(p) && conditionalSpreadOf(p.expression) === null &&
+          isNodeConnectOptionsValue(L.typeOf(p.expression), { checker: L.checker, isStdlibFile: (sf) => L.isStdlibFile(sf) }),
+      )
+    ) {
+      return lowerDynSpreadObjectLiteral(L, expr);
+    }
     if (
       // ...and a TypeScript literal that is printed or initialises an unannotated variable (inspect-any-literal.ts): its `any` spread source has no record type to desugar either.
       (isJsSourceFile(expr.getSourceFile()) || isPrintedLiteral(expr)) &&

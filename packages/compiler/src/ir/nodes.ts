@@ -6324,6 +6324,7 @@ export type IrLibFn =
   /** Object.prototype.toString.call(v) over a dyn operand: "[object Tag]". */
   | "dyn.objectToString"
   | "dyn.assign"
+  | "dyn.restOf"
   /** Variadic Object.assign over CHECKED-DYNAMIC targets (`Object.assign(
    * {}, ...arr.map(f), tail)` — the option-table merge): the lowering
    * builds one fresh dyn pack of sources (packPush retains a plain source
@@ -8812,7 +8813,8 @@ export type IrExpr =
    * earlier `?.` guards it): then it answers the undefined singleton,
    * JS's short-circuit. Receiver and key are borrowed; the result is
    * owned (+1). */
-  | { kind: "dynKeyGet"; key: IrExpr; optional?: true; value: IrExpr; type: IrType; loc: SrcLoc }
+  /* `option`: the receiver is a net / tls connect-option value, so a checked cast of this read names the option. */
+  | { kind: "dynKeyGet"; key: IrExpr; optional?: true; option?: true; value: IrExpr; type: IrType; loc: SrcLoc }
   /** `"k" in pkg` on a dyn receiver (literal keys only): OBJ answers
    * own-member presence (a member holding the undefined value still
    * answers true — the checked-dynamic tree stores presence, unlike the record form's
@@ -11720,7 +11722,7 @@ export function dynReflectionSite(functions: readonly IrFunction[], fenced: (op:
   let fresh: ((e: unknown, fnIdx: number) => boolean) | null = null;
   let curIdx = 0;
   const REFLECT_FNS = new Set([
-    "dyn.assign", "dyn.assignAll", "dyn.hasOwn", "dyn.getOwnPropDesc", "dyn.forInKeys", "dyn.forInCertain", "dyn.forInPlain", "dyn.forInAccessor",
+    "dyn.assign", "dyn.restOf", "dyn.assignAll", "dyn.hasOwn", "dyn.getOwnPropDesc", "dyn.forInKeys", "dyn.forInCertain", "dyn.forInPlain", "dyn.forInAccessor",
     "dyn.objKeys", "dyn.objValues", "dyn.objEntries", "dyn.structuredClone", "dyn.cloneOwn", "dyn.ownNamesCtor",
     "dyn.ownNamesFence", "dyn.objCreateProto", "dyn.objCreateDescs",
   ]);
@@ -12856,7 +12858,7 @@ const DYN_EXT_LIB_FNS: ReadonlySet<string> = new Set([
  * scr_bytes_own.c and installs its ops (cc.ts / the install call). Programs without one keep their size class. */
 export function moduleUsesBytesOwn(mod: IrModule): boolean {
   let found = false;
-  const SINKS = new Set(["dyn.keySet", "dyn.keySetSloppy", "dyn.keySetLazy", "dyn.reflectSet", "dyn.reflectDefine", "dyn.defineProp", "dyn.defineProps", "dyn.assign", "dyn.assignAll", "sym.dynSet", "sym.dynSetSloppy", "sym.dynSetSelf", "sym.dynSetSelfSloppy", "sym.dynDefine"]);
+  const SINKS = new Set(["dyn.keySet", "dyn.keySetSloppy", "dyn.keySetLazy", "dyn.reflectSet", "dyn.reflectDefine", "dyn.defineProp", "dyn.defineProps", "dyn.assign", "dyn.restOf", "dyn.assignAll", "sym.dynSet", "sym.dynSetSloppy", "sym.dynSetSelf", "sym.dynSetSelfSloppy", "sym.dynDefine"]);
   const visit = (v: unknown): void => {
     if (found || v === null || typeof v !== "object") return;
     if (Array.isArray(v)) {
@@ -16088,6 +16090,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dyn.hasOwn",
   "dyn.getOwnPropDesc",
   "dyn.assign",
+  "dyn.restOf",
   // variadic Object.assign: spread flattening throws V8's spread-call
   // TypeErrors; the final copy throws ToObject on a nullish target
   "dyn.packPushSpread",
