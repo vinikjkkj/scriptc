@@ -2814,11 +2814,17 @@ declare module "http" {
   export class Agent {
     constructor(options?: AgentOptions);
     destroy(): void;
+    /* Node's agent is an EventEmitter ('free', 'agentRemove'). */
+    on(event: string, listener: (...args: any[]) => void): this;
+    once(event: string, listener: (...args: any[]) => void): this;
+    emit(event: string, ...args: any[]): boolean;
+    removeListener(event: string, listener: (...args: any[]) => void): this;
+    listenerCount(event: string): number;
     /* Node's exact key shape: host:port:localAddress[:family][:socketPath]. */
     getName(options?: { host?: string; port?: number; localAddress?: string; family?: number; socketPath?: string; [option: string]: unknown }): string;
     /* The methods a subclass overrides (and reaches through super). */
     createConnection(options: any, callback?: (err: Error | null, socket?: any) => void): any;
-    keepSocketAlive(socket: any): void;
+    keepSocketAlive(socket: any): any;
     reuseSocket(socket: any, request: any): void;
     maxSockets: number;
     maxFreeSockets: number;
@@ -2838,6 +2844,8 @@ declare module "http" {
   export const globalAgent: Agent;
   export interface ClientRequest {
     readonly destroyed: boolean;
+    /* The request went out on a socket the agent had kept. */
+    readonly reusedSocket: boolean;
     write(data: string | Uint8Array): void;
     end(data?: string | Uint8Array): void;
     /* destroy(error) emits THAT object on the request — identity, name,

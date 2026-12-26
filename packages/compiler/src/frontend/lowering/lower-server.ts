@@ -2624,6 +2624,10 @@ export function lowerServerProperty(L: Lowerer, expr: ts.PropertyAccessExpressio
     const receiver = handleReceiver(L, expr.expression, NETSOCKET_T);
     return { kind: "libCall", fn: "net.sockRemoteAddress", args: [receiver], type: L.envValueType(), loc };
   }
+  if (recvKind === "httpClientReq" && L.isStdlibMember(expr) && expr.name.text === "reusedSocket") {
+    const receiver = handleReceiver(L, expr.expression, HTTPCLIENTREQ_T);
+    return { kind: "libCall", fn: "http.clientReusedSocket", args: [receiver], type: BOOL, loc };
+  }
   if (recvKind === "httpClientReq" && L.isStdlibMember(expr) && expr.name.text === "destroyed") {
     const receiver = handleReceiver(L, expr.expression, HTTPCLIENTREQ_T);
     return { kind: "libCall", fn: "http.clientDestroyed", args: [receiver], type: BOOL, loc };
@@ -3031,6 +3035,17 @@ export function lowerHttpAgentNew(L: Lowerer, expr: ts.NewExpression): IrExpr | 
         : null;
   if (!bi || bi.member !== "Agent" || (bi.module !== "http" && bi.module !== "https")) return null;
   const loc = locOf(expr);
+  // With options, the agent is the port's (Node's own pooling rules), held as the same untyped value.
+  const agentClass = (expr.arguments?.length ?? 0) > 0 ? agentPortInfo(L, bi.module === "https" ? "HttpsAgent" : "Agent") : undefined;
+  if (agentClass !== undefined) {
+    L.noteEdge(`%${agentClass.def.name}.constructor`);
+    L.noteDynBoxedClass(agentClass.def.name);
+    const made: IrExpr = {
+      kind: "new", className: agentClass.def.name, args: L.completeArgs(expr.arguments!, agentClass.ctorParams, loc, expr),
+      type: { kind: "object", className: agentClass.def.name }, loc,
+    };
+    return { kind: "dynFrom", value: made, type: DYN, loc };
+  }
   const api = `new ${bi.module}.Agent`;
   const numLit = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
   const boolAt = (value: boolean): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });

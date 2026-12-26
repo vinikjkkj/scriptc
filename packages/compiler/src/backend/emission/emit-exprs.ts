@@ -7350,6 +7350,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_http_client_pipe_from((ScrStream *)${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "http.clientDestroyed":
             return finish(`scr_http_client_destroyed(${arg(0)})`);
+          case "http.clientReusedSocket":
+            return finish(`scr_http_client_reused_socket(${arg(0)})`);
           case "http.clientOnResponse": {
             const cbT = e.args[1]!.type;
             if (cbT.kind !== "func") throw new Error("emitter bug: http.clientOnResponse callback not a func");
