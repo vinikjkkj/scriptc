@@ -1686,11 +1686,14 @@ function lowerRunTimeNamedCall(L: Lowerer, call: ts.CallExpression, access: ts.P
  * JS's static super dispatch (the nearest override STRICTLY ABOVE the
  * lexical class still answers, exactly like a prototype-chain walk). */
 const REGISTRATIONS = new Set(["on", "once", "addListener", "prependListener", "prependOnceListener"]);
+/** Stream methods a program passes as listeners (`s.once("finish", s.destroy)`): each runs on `this`. */
+const METHOD_LISTENERS = new Set(["destroy", "end", "resume", "pause", "cork", "uncork", "read", "write"]);
 
 /** True when the listener argument is a non-arrow function of a JavaScript source (or one declaring `this:`) whose own
  * body reads `this`: Node calls it with the emitter as `this`. */
 function listenerReadsThis(L: Lowerer, arg: ts.Expression): boolean {
   let fn: ts.Node = arg;
+  if (ts.isPropertyAccessExpression(arg) && METHOD_LISTENERS.has(arg.name.text) && isJsSourceFile(arg.getSourceFile())) return true;
   if (ts.isIdentifier(arg)) {
     const sym = L.resolveValueSymbol(arg) ?? L.checker.getSymbolAtLocation(arg);
     const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;

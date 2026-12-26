@@ -3144,7 +3144,23 @@ typedef struct ScrDynStreamHooks {
   struct ScrDyn *(*invoke)(void *emitter, struct ScrDyn *self, const char *method, struct ScrDyn *const *args, size_t argc,
                            bool *handled);
   struct ScrDyn *(*get)(void *emitter, const char *key, size_t len);
+  /* `invoke` without the own-property check, for a method read as a value. */
+  struct ScrDyn *(*builtin)(void *emitter, struct ScrDyn *self, const char *method, struct ScrDyn *const *args, size_t argc,
+                            bool *handled);
+  /* A property write the class table did not take; false when the emitter is no stream or the name is its own state. */
+  bool (*set)(void *emitter, const char *key, size_t len, const struct ScrDyn *value);
+  /* `key in stream` for a member or own property of a runtime stream. */
+  bool (*has)(void *emitter, const char *key, size_t len);
 } ScrDynStreamHooks;
+/* `key in v` for the members of a native socket or a runtime stream (scr_json.c). */
+bool scr_dyn_native_has(const struct ScrDyn *d, const char *key, size_t key_len);
+/* Set once a program assigns a property onto a runtime stream: reads ask the stream for every name from then on. */
+extern bool scr_dyn_stream_has_own;
+/* A socket or stream method as a value: one function per name, `this` taken at the call. +1. */
+struct ScrDyn *scr_dyn_method_value(const char *name);
+/* A live view over `owner` (moved: released with the view) answering one of its state objects. +1. */
+struct ScrDyn *scr_dyn_state_view(void *owner, void (*release)(void *), struct ScrDyn *(*read)(void *owner, bool writable, const char *key),
+                                  bool writable);
 extern const ScrDynStreamHooks *scr_dyn_stream_hooks;
 /* `u instanceof <runtime class>` on an unknown value (the lowering's stream.dynInstanceOf;
  * lower-exprs.ts RT_CLASS_CODE gives `which`): Stream, Readable, Writable, Duplex,
@@ -5223,6 +5239,7 @@ typedef enum {
   SCR_DYNH_STATS,        /* ScrStats — fs.Stats (scr_lib.c; by reference, static ops) */
   SCR_DYNH_PROC_STREAM,  /* process.stdout/stderr (scr_lib.c): the handle pointer is the fd (1 or 2) */
   SCR_DYNH_RECSRC,       /* scr_json.c — the source struct a STRUCT VIEW record reads and writes in place (ScrRecSrc; never a program-visible value) */
+  SCR_DYNH_STATEVIEW,    /* socket/stream _readableState and _writableState: a live read-only view (scr_dyn_invoke.c) */
   SCR_DYNH_COUNT,
 } ScrDynHandleTag;
 
@@ -7820,6 +7837,11 @@ typedef struct ScrDynHandleOps {
   /* The BORROWED table object SYMBOL-keyed properties of this handle live in (`socket[kWebSocket] = ws`),
    * created when `create` is set; NULL while there is none. NULL tag member: the tag stores none, a write fences. */
   ScrDyn *(*sym_bag)(void *h, bool create);
+  /* The class's own method call, past any own property a program assigned over the name: what a method read as a
+   * value (scr_dyn_method_value) runs. NULL when the tag hands out no method values. */
+  ScrDyn *(*builtin)(void *h, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc, const char *what);
+  /* `key in h` for the members the tag's class has; NULL answers none. */
+  bool (*has)(void *h, const char *key, size_t key_len);
 } ScrDynHandleOps;
 
 void scr_dyn_handle_install(ScrDynHandleTag tag, const ScrDynHandleOps *ops);

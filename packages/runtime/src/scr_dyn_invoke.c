@@ -1784,6 +1784,7 @@ static ScrDyn *dyn_rebound_intrinsic_call(const ScrDyn *fn, const ScrDyn *thisv,
  * said false would be a fresh disagreement in place of the one being
  * closed. One table, three callers (read, `in`, call), no drift. */
 bool scr_dyn_has_intrinsic_method(const ScrDyn *recv, const char *key, size_t key_len) {
+  if (scr_dyn_native_has(recv, key, key_len)) return true;
   if (recv->kind == SCR_DYN_OBJ && recv->null_proto) return false;
   if (recv->kind == SCR_DYN_PROXY) return false; /* `in` is the has trap's (or the target's) answer */
   /* A boxed class INSTANCE's members are the emitted table's, and the
@@ -2076,6 +2077,16 @@ static bool dyn_stream_names_method(const char *m) {
  * which can hold a stream), ever answers the stream unit's names. Every other instance skips the name test. */
 static bool dyn_box_may_be_stream(const ScrDynClass *c) { return c->rt_root == 2 || (c->ee_off == 0 && c->base == NULL); }
 
+/* net.Socket's own members, which a runtime stream that is no socket answers undefined. */
+static bool dyn_socket_only_name(const char *m) {
+  switch (m[0]) {
+  case 'r': return strcmp(m, "ref") == 0;
+  case 's': return strncmp(m, "set", 3) == 0 && (strcmp(m, "setNoDelay") == 0 || strcmp(m, "setKeepAlive") == 0 || strcmp(m, "setTimeout") == 0);
+  case 'u': return strcmp(m, "unref") == 0;
+  default: return false;
+  }
+}
+
 /* The tail of a boxed class instance's keyed READ, after %props and the
  * member table both missed. The instance has the members its class
  * declares and what Object.prototype gives every object; a name in neither
@@ -2097,7 +2108,11 @@ ScrDyn *scr_dyn_objinst_miss(ScrDyn *d, const ScrStr *key) {
     if (scr_exc_pending()) return NULL;
   }
   /* readable*, writable*, destroyed, closed, allowHalfOpen, bytesWritten: the stream's state cells */
-  if (scr_dyn_stream_hooks != NULL && key->len >= 6 && strchr("rwdcab", key->data[0]) != NULL) {
+  /* The NAME first, the stream question only for a name a stream answers: its state cells, its methods, or any name
+   * once a program assigned a property onto some stream. */
+  if (scr_dyn_stream_hooks != NULL &&
+      (scr_dyn_stream_has_own || (key->len >= 6 && strchr("rwdcab", key->data[0]) != NULL) ||
+       (key->len == 14 && key->data[0] == '_') || dyn_stream_names_method(key->data) || dyn_socket_only_name(key->data))) {
     ScrEmitter *sem = scr_dyn_objinst_emitter(d);
     ScrDyn *v = sem != NULL ? scr_dyn_stream_hooks->get(sem, key->data, key->len) : NULL;
     if (v != NULL) return v;

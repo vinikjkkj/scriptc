@@ -20159,6 +20159,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27117-socket-and-stream-methods-as-values.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27117-socket-and-stream-methods-as-values.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27118-tls-upgraded-socket-reset-and-error.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27118-tls-upgraded-socket-reset-and-error.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2712-number-tostring-radix.ts": {
    "order": [
     "<repo>/tests/corpus/2712-number-tostring-radix.ts"

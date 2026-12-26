@@ -688,6 +688,7 @@ struct ScrNetSocket {
   bool wr_ending; /* end() called: FIN when the buffer drains */
   bool wr_done;   /* FIN sent (or write half dead) */
   bool had_error;
+  bool error_emitted; /* the 'error' event has fired: _readableState/_writableState.errorEmitted */
   bool emit_close;    /* fd closed; 'close' fires at the next sweep */
   bool close_emitted; /* settled */
   /* This socket is still counted in server->nconns. Node drops the count
@@ -798,7 +799,6 @@ struct ScrNetSocket {
   ScrStr *errored_msg;                          /* the error the socket was destroyed with (socket.errored) */
   ScrError *errored_obj;
   ScrDyn *errored_dyn;                          /* built on first read, then identity-stable */
-  ScrDyn *expando;                              /* properties a program stored on the socket; dropped when it settles */
   ScrNetXEv *xev;
   size_t nxev;
   long evseq[8], evctr;                         /* registration order of the fixed lists and the extras */
@@ -918,14 +918,6 @@ static void scr_net_sock_note_error(ScrNetSocket *s, ScrStr *msg, ScrError *obj)
   }
 }
 
-/* A stored value may reference the socket (`socket._httpMessage = req`), so the properties go with the settle. */
-static void scr_net_drop_expando(ScrNetSocket *s) {
-  ScrDyn *held = s->expando;
-  if (held == NULL) return;
-  s->expando = NULL;
-  scr_dyn_release(held);
-}
-
 static void scr_net_xev_free(ScrNetSocket *s) {
   for (size_t i = 0; i < s->nxev; i++) {
     scr_net_ls_drop(&s->xev[i].ls);
@@ -938,7 +930,6 @@ static void scr_net_xev_free(ScrNetSocket *s) {
   scr_str_release(s->errored_msg);
   scr_error_release(s->errored_obj);
   if (s->errored_dyn) scr_dyn_release(s->errored_dyn);
-  scr_net_drop_expando(s);
 }
 
 /* ── RC ──────────────────────────────────────────────────────────────── */
@@ -4839,7 +4830,6 @@ static bool scr_net_sock_emit_close(ScrNetSocket *sock, size_t due_floor) {
   if (scr_net_keeps_listeners(sock) && sock->ns_state == SCR_NET_NS_LIVE) return !scr_exc_pending();
   /* settle: the listeners stay on the socket (see scr_net_keeps_listeners);
    * the exit hook drops them, after every event has fired */
-  scr_net_drop_expando(sock);
   scr_net_keep_link(sock);
   if (sock->pipe_dst) {
     scr_net_sock_release(sock->pipe_dst);
@@ -5028,6 +5018,7 @@ static void scr_net_idle_step(int q) {
       s->pending_obj = NULL;
       if (msg != NULL) {
         scr_net_sock_note_error(s, msg, obj);
+        s->error_emitted = true;
         if (obj != NULL) scr_net_fire_err_impl(&s->err_ls, msg, obj, s, SCR_DYNH_NET_SOCKET);
         else scr_net_fire_err_this(&s->err_ls, msg, s, SCR_DYNH_NET_SOCKET);
         scr_str_release(msg);
@@ -5067,6 +5058,7 @@ static bool scr_net_sock_fire_pending_error(ScrNetSocket *sock) {
   if (sock->native_err) consumed = sock->native_err(sock->native_ctx, msg);
   sock->cur_err_obj = NULL;
   if (!consumed && !scr_exc_pending()) {
+    sock->error_emitted = true;
     if (obj != NULL) scr_net_fire_err_impl(&sock->err_ls, msg, obj, sock, SCR_DYNH_NET_SOCKET);
     else scr_net_fire_err_this(&sock->err_ls, msg, sock, SCR_DYNH_NET_SOCKET);
   }
@@ -5330,8 +5322,7 @@ static void scr_net_dispatch(void) {
 static void scr_net_cleanup_atexit(void) {
   while (scr_net_socks) {
     ScrNetSocket *s = scr_net_socks;
-    scr_net_drop_expando(s);
-    scr_net_ls_drop(&s->data_ls);
+      scr_net_ls_drop(&s->data_ls);
     scr_net_ls_drop(&s->end_ls);
     scr_net_ls_drop(&s->close_ls);
     scr_net_ls_drop(&s->err_ls);
@@ -6104,6 +6095,12 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
     return scr_dyn_retain(self);
   }
   if (strcmp(method, "resetAndDestroy") == 0) {
+    if (s->fd >= 0 && scr_net_sock_encrypted(s)) {
+      /* Node: a TLS wrap is no TCP handle to reset */
+      static const char msg[] = "This handle type cannot be sent";
+      scr_throw_error_msg_code(SCR_ERR_TYPE, msg, sizeof msg - 1, "ERR_INVALID_HANDLE_TYPE");
+      return NULL;
+    }
     if (s->fd >= 0) {
       /* an RST, not a FIN: SO_LINGER 0 then close */
       struct linger lg = {1, 0};
@@ -6126,8 +6123,80 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
   return NULL;
 }
 
+static bool scr_net_name_in(const char *key, const char *const *list, size_t n) {
+  for (size_t i = 0; i < n; i++) {
+    if (strcmp(key, list[i]) == 0) return true;
+  }
+  return false;
+}
+#define SCR_NET_NAME_IN(key, list) scr_net_name_in(key, list, sizeof list / sizeof *list)
+
+/* The methods a socket hands out as values; the TLS ones only on a TLS socket. */
+static const char *const scr_net_sock_methods[] = {
+    "on", "addListener", "once", "off", "removeListener", "removeAllListeners", "prependListener", "prependOnceListener",
+    "emit", "listenerCount", "listeners", "rawListeners", "eventNames", "setMaxListeners", "getMaxListeners", "write",
+    "end", "destroy", "destroySoon", "pause", "resume", "isPaused", "read", "unshift", "setEncoding", "pipe", "unpipe",
+    "cork", "uncork", "setDefaultEncoding", "setNoDelay", "setKeepAlive", "setTimeout", "ref", "unref", "connect",
+    "address", "resetAndDestroy"};
+static const char *const scr_net_tls_methods[] = {"getPeerCertificate", "isSessionReused", "getSession"};
+/* Members Node's Socket has that no value here stands for: a read refuses rather than answer undefined. */
+static const char *const scr_net_sock_unmodeled[] = {
+    "push", "wrap", "_write", "_writev", "_read", "_final", "_destroy", "_undestroy", "_reset", "_getpeername",
+    "_getsockname", "_onTimeout", "_unrefTimer", "_writeGeneric", "_bytesDispatched", "_handle", "_server", "server",
+    "_parent", "_host", "_hadError", "_sockname", "_pendingData", "_pendingEncoding", "_events", "_eventsCount",
+    "_maxListeners", "constructor", "iterator", "compose", "drop", "filter", "flatMap", "map", "take", "every",
+    "forEach", "reduce", "toArray", "some", "find", "writableBuffer", "readableBuffer", "setTypeOfService",
+    "getTypeOfService"};
+static const char *const scr_net_tls_unmodeled[] = {
+    "getCertificate", "getCipher", "getProtocol", "getTLSTicket", "getEphemeralKeyInfo", "getFinished",
+    "getPeerFinished", "getSharedSigalgs", "getPeerX509Certificate", "getX509Certificate", "exportKeyingMaterial",
+    "renegotiate", "setMaxSendFragment", "enableTrace", "disableRenegotiation", "setServername", "setSession",
+    "_tlsOptions", "_secureEstablished", "_securePending", "_newSessionPending", "_controlReleased",
+    "secureConnecting", "_SNICallback", "servername", "alpnProtocol", "ssl", "_requestCert", "_rejectUnauthorized"};
+/* The state a socket answers itself: a write to one stays refused, as the modeled field would not move. */
+static const char *const scr_net_sock_state[] = {
+    "destroyed", "writable", "readable", "remoteAddress", "remotePort", "remoteFamily", "localAddress", "localPort",
+    "localFamily", "encrypted", "authorized", "authorizationError", "bytesWritten", "bytesRead", "connecting",
+    "pending", "timeout", "readyState", "bufferSize", "writableLength", "readableLength", "closed", "errored",
+    "allowHalfOpen", "readableFlowing", "readableEnded", "writableEnded", "writableFinished", "writableNeedDrain",
+    "readableAborted", "readableDidRead", "readableEncoding", "readableObjectMode", "writableObjectMode",
+    "writableCorked", "autoSelectFamilyAttemptedAddresses", "writableHighWaterMark", "readableHighWaterMark",
+    "_readableState", "_writableState"};
+
+static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len);
+
+/* socket._readableState / _writableState: the fields that name something the runtime keeps. */
+static ScrDyn *scr_net_sock_state_read(void *h, bool writable, const char *key) {
+  ScrNetSocket *s = (ScrNetSocket *)h;
+  if (strcmp(key, "destroyed") == 0) return scr_dyn_new_bool(scr_net_sock_destroyed(s));
+  if (strcmp(key, "closed") == 0) return scr_dyn_new_bool(s->close_emitted);
+  if (strcmp(key, "objectMode") == 0) return scr_dyn_new_bool(false);
+  if (strcmp(key, "constructed") == 0) return scr_dyn_new_bool(true);
+  if (strcmp(key, "errorEmitted") == 0) return scr_dyn_new_bool(s->error_emitted);
+  if (strcmp(key, "highWaterMark") == 0) return scr_net_dynh_sock_get(h, "writableHighWaterMark", 21);
+  if (writable) {
+    if (strcmp(key, "length") == 0) return scr_dyn_new_num((double)(s->wlen - s->whead));
+    if (strcmp(key, "ended") == 0 || strcmp(key, "ending") == 0) return scr_dyn_new_bool(s->wr_ending);
+    if (strcmp(key, "finished") == 0) return scr_dyn_new_bool(s->finished || (s->close_emitted && s->wr_done));
+    if (strcmp(key, "needDrain") == 0) return scr_dyn_new_bool(false); /* write() never reports backpressure here */
+    if (strcmp(key, "corked") == 0) return scr_dyn_new_num((double)s->cork_n);
+    return NULL;
+  }
+  if (strcmp(key, "length") == 0) return scr_dyn_new_num((double)(s->rlen - s->rhead));
+  if (strcmp(key, "ended") == 0) return scr_dyn_new_bool(s->rd_eof);
+  if (strcmp(key, "endEmitted") == 0) return scr_dyn_new_bool(s->end_emitted);
+  if (strcmp(key, "flowing") == 0) return scr_net_dynh_sock_get(h, "readableFlowing", 15);
+  return NULL;
+}
+static void scr_net_sock_state_release(void *h) { scr_net_sock_release((ScrNetSocket *)h); }
+
 static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
   ScrNetSocket *s = (ScrNetSocket *)h;
+  (void)key_len;
+  if (s->sym_bag != NULL) { /* a property the program assigned: it wins over the class */
+    ScrDyn *own = scr_dyn_obj_get(s->sym_bag, key, key_len);
+    if (own != NULL) return scr_dyn_retain(own);
+  }
   if (strcmp(key, "destroyed") == 0) return scr_dyn_new_bool(scr_net_sock_destroyed(s));
   if (strcmp(key, "writable") == 0) return scr_dyn_new_bool(scr_net_sock_writable(s));
   if (strcmp(key, "remoteAddress") == 0) {
@@ -6226,9 +6295,16 @@ static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
     ScrDyn *out = NULL;
     if (scr_net_dynh_tls->get(s, key, &out)) return out;
   }
-  if (s->expando != NULL) {
-    ScrDyn *v = scr_dyn_obj_get(s->expando, key, key_len);
-    if (v != NULL) return scr_dyn_retain(v);
+  if (strcmp(key, "_readableState") == 0 || strcmp(key, "_writableState") == 0) {
+    return scr_dyn_state_view(scr_net_sock_retain(s), &scr_net_sock_state_release, &scr_net_sock_state_read, key[1] == 'w');
+  }
+  if (SCR_NET_NAME_IN(key, scr_net_sock_methods)) return scr_dyn_method_value(key);
+  const bool tls = scr_net_sock_encrypted(s);
+  if (tls && SCR_NET_NAME_IN(key, scr_net_tls_methods)) return scr_dyn_method_value(key);
+  if (SCR_NET_NAME_IN(key, scr_net_sock_unmodeled) || (tls && SCR_NET_NAME_IN(key, scr_net_tls_unmodeled))) {
+    char msg[160];
+    int n = snprintf(msg, sizeof msg, "reading '%s' on a dynamic Socket is not supported yet", key);
+    scr_throw_error_msg(SCR_ERR_ERROR, msg, (size_t)n);
   }
   return NULL;
 }
@@ -6236,27 +6312,41 @@ static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
 /* A property of the program's own is stored on the socket. A name the socket itself answers, or one of its methods, stays
  * refused: storing it would be silently shadowed by the builtin. */
 static bool scr_net_dynh_sock_set(void *h, const char *key, size_t key_len, const ScrDyn *value) {
-  static const char *const own[] = {
-    "remoteAddress", "remotePort", "remoteFamily", "localAddress", "localPort", "localFamily", "encrypted", "timeout", "bufferSize",
-    "autoSelectFamilyAttemptedAddresses", "errored", "on", "once", "addListener", "prependListener", "removeListener", "off", "emit",
-    "write", "end", "destroy", "ref", "unref", "setTimeout", "setKeepAlive", "setNoDelay", "setEncoding", "pipe", "unpipe", "pause",
-    "resume", "read", "push", "unshift", "address", "connect", "cork", "uncork",
-  };
   ScrNetSocket *s = (ScrNetSocket *)h;
-  for (size_t i = 0; i < sizeof own / sizeof *own; i++) {
-    if (strcmp(key, own[i]) == 0) return false;
-  }
-  ScrDyn *held = s->expando != NULL ? scr_dyn_obj_get(s->expando, key, key_len) : NULL;
-  if (held == NULL) {
-    ScrDyn *builtin = scr_net_dynh_sock_get(h, key, key_len);
-    if (builtin != NULL) {
-      scr_dyn_release(builtin);
-      return false;
+  /* 'emit' and the stream hooks are called by the runtime itself: an assigned one would never run. */
+  static const char *const internal[] = {"emit", "push", "_read", "_write", "_writev", "_destroy", "_final"};
+  if (SCR_NET_NAME_IN(key, scr_net_sock_state) || SCR_NET_NAME_IN(key, internal)) return false;
+  if (s->sym_bag == NULL) s->sym_bag = scr_dyn_new_obj();
+  scr_dyn_obj_set(s->sym_bag, key, key_len, scr_dyn_retain((ScrDyn *)value));
+  return true;
+}
+
+static bool scr_net_dynh_sock_has(void *h, const char *key, size_t key_len) {
+  ScrNetSocket *s = (ScrNetSocket *)h;
+  if (s->sym_bag != NULL && scr_dyn_obj_get(s->sym_bag, key, key_len) != NULL) return true;
+  const bool tls = scr_net_sock_encrypted(s);
+  if (SCR_NET_NAME_IN(key, scr_net_sock_methods) || SCR_NET_NAME_IN(key, scr_net_sock_unmodeled)) return true;
+  if (tls && (SCR_NET_NAME_IN(key, scr_net_tls_methods) || SCR_NET_NAME_IN(key, scr_net_tls_unmodeled))) return true;
+  if (!tls && (strcmp(key, "encrypted") == 0 || strncmp(key, "authoriz", 8) == 0)) return false;
+  return SCR_NET_NAME_IN(key, scr_net_sock_state);
+}
+
+/* A call by name runs the program's own property when it assigned one. */
+static ScrDyn *scr_net_dynh_sock_call(void *h, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
+                                      const char *what) {
+  ScrNetSocket *s = (ScrNetSocket *)h;
+  if (s->sym_bag != NULL) {
+    ScrDyn *own = scr_dyn_obj_get(s->sym_bag, method, strlen(method));
+    if (own != NULL) {
+      ScrDyn *fn = scr_dyn_retain(own);
+      scr_dyn_this_push_dyn(self);
+      ScrDyn *r = scr_dyn_call(fn, args, argc, what);
+      scr_dyn_this_pop();
+      scr_dyn_release(fn);
+      return r;
     }
   }
-  if (s->expando == NULL) s->expando = scr_dyn_new_obj();
-  scr_dyn_obj_set(s->expando, key, key_len, scr_dyn_retain((ScrDyn *)value));
-  return true;
+  return scr_net_dynh_sock_invoke(h, self, method, args, argc, what);
 }
 
 static ScrDyn *scr_net_dynh_sock_sym_bag(void *h, bool create) {
@@ -6269,13 +6359,15 @@ static const ScrDynHandleOps scr_net_dynh_sock_ops = {
   "Socket",
   &scr_net_sock_retain_v,
   &scr_net_sock_release_v,
-  &scr_net_dynh_sock_invoke,
+  &scr_net_dynh_sock_call,
   &scr_net_dynh_sock_get,
   &scr_net_dynh_sock_set,
   NULL,
   NULL,
   NULL,
   &scr_net_dynh_sock_sym_bag,
+  &scr_net_dynh_sock_invoke,
+  &scr_net_dynh_sock_has,
 };
 
 /* ── checked-dynamic handle dispatch (SCR_DYNH_NET_SERVER ops) ─────────
