@@ -111,6 +111,8 @@ export interface ScrDiagnostic {
    * recognizably the profile's. Only library-mode refusals carry one —
    * the text always arrives prefixed `from the '<profile name>' profile:`. */
   note?: string;
+  /** The installed package an SC2013 refusal is about: its site is in the user's own file, so the location does not say. */
+  npmPackage?: string;
   /** ADVICE rather than a refusal (the SC6xxx band). The compiler
    * compiled the construct; this says something true about what it
    * compiled to that the source does not show.
@@ -1130,7 +1132,7 @@ function packageNameOfSpecifier(spec: string): string {
  * when this package's provenance source could not be fetched, the honest
  * one -- because `--dynamic` is not the fix for a network failure, and
  * re-running is. */
-function islandHint(pkg: string): string {
+function islandHint(pkg: string): string | undefined {
   if (provenanceUnfetched.has(packageNameOfSpecifier(pkg))) {
     return (
       `this build did NOT use the provenance lane for '${packageNameOfSpecifier(pkg)}': resolving its attested ` +
@@ -1139,8 +1141,36 @@ function islandHint(pkg: string): string {
       "source; --dynamic would embed the engine rather than fix the resolution"
     );
   }
-  return "build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it";
+  return undefined;
 }
+
+/** Plain mode compiles no package from its source, and nothing in a refusal says which flag does. The first refusal about each installed
+ * package (its site inside the package, or an SC2013 naming it) says so, as a possibility: whether a verified source exists is only known
+ * after fetching it. Under --provenance-sources the lane already ran, and its own note says why a package is missing from it. */
+export function suggestProvenanceSources(diags: ScrDiagnostic[], provenanceActive: boolean): ScrDiagnostic[] {
+  if (provenanceActive) return diags;
+  const packageOf = (d: ScrDiagnostic): string | undefined => {
+    const inside = /\/node_modules\/((?:@[^/]+\/)?[^/@.][^/]*)\//.exec(d.loc.file.replace(/\\/g, "/").replace(/^.*(?=\/node_modules\/)/, ""));
+    return d.npmPackage ?? inside?.[1];
+  };
+  // the first in reading order: the report sorts by place, so that is where the reader meets the package
+  const first = new Map<string, ScrDiagnostic>();
+  for (const d of diags) {
+    const pkg = packageOf(d);
+    const at = pkg === undefined ? undefined : first.get(pkg);
+    if (pkg !== undefined && (at === undefined || d.loc.file < at.loc.file || (d.loc.file === at.loc.file && d.loc.start < at.loc.start))) first.set(pkg, d);
+  }
+  return diags.map((d) => {
+    const pkg = packageOf(d);
+    if (pkg === undefined || first.get(pkg) !== d) return d;
+    const tip =
+      `--provenance-sources may compile '${pkg}' from its verified source (an npm attestation, or else the tarball matching your ` +
+      "lockfile's integrity digest)";
+    return { ...d, hint: d.hint === undefined ? tip : `${d.hint}; ${tip}` };
+  });
+}
+
+const hintField = (hint: string | undefined): { hint?: string } => (hint === undefined ? {} : { hint });
 
 /** An npm package import in a static build. The package's shipped JS has
  * exactly one execution home — the embedded engine — so the import itself
@@ -1149,10 +1179,11 @@ function islandHint(pkg: string): string {
 export function requiresDynamicImportDiag(pkg: string, loc: SrcLoc): ScrDiagnostic {
   return {
     code: "SC2013",
-    message: `importing '${pkg}' requires the embedded dynamic engine, which this build does not include — the package's implementation runs there`,
+    message: `importing '${pkg}': this build has no static compilation of the package, and a static binary has no engine to run its JavaScript`,
     loc,
     milestone: "M4",
-    hint: islandHint(pkg),
+    npmPackage: packageNameOfSpecifier(pkg),
+    ...hintField(islandHint(pkg)),
   };
 }
 
@@ -1162,10 +1193,11 @@ export function requiresDynamicImportDiag(pkg: string, loc: SrcLoc): ScrDiagnost
 export function requiresDynamicPackageDiag(pkg: string, loc: SrcLoc): ScrDiagnostic {
   return {
     code: "SC2013",
-    message: `values from the '${pkg}' package run in the embedded dynamic engine, which this build does not include`,
+    message: `values from the '${pkg}' package have no static compilation in this build, and a static binary has no engine to run them`,
     loc,
     milestone: "M4",
-    hint: islandHint(pkg),
+    npmPackage: packageNameOfSpecifier(pkg),
+    ...hintField(islandHint(pkg)),
   };
 }
 
