@@ -11767,6 +11767,7 @@ bool scr_net_server_settled(ScrNetServer *s); /* 'close' already emitted */
  * keeps scr_net.c from naming http entry points. Returns false for an
  * event the http layer does not model (the caller fences loudly). */
 void scr_net_set_dynh_http_on(bool (*fn)(ScrNetServer *, const char *, const ScrDyn *, bool));
+void scr_net_set_dynh_http_ls(ScrNetLs *(*fn)(ScrNetServer *, const char *));
 void scr_net_sock_set_native_reader(ScrNetSocket *s, ScrNetNativeDataFn data, ScrNetNativeEventFn eof, ScrNetNativeEventFn closed, void *ctx, void (*ctx_free)(void *));
 /* Node's http.Server#close() destroys IDLE connections (closeIdleConnections,
  * Node 19+). A protocol layer answers "is this connection idle?" for its
