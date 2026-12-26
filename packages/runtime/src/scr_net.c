@@ -1685,6 +1685,7 @@ static void scr_net_sock_read(ScrNetSocket *s) {
       /* a read error while the dial is still connecting IS the connect's
        * refusal (the readiness can arrive before the write one): same chain */
       if (s->connecting) { scr_net_sock_connect_done_err(s, errno); return; }
+      if (s->tops && s->fd < 0) return; /* the transport raised its own error and closed */
       scr_net_sock_io_fail(s, "read", errno);
       return;
     }
