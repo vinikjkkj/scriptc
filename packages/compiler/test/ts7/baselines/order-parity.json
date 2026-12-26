@@ -19766,6 +19766,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26746-tls-connect-secure-context-over-a-socket.ts": {
+   "order": [
+    "<repo>/tests/corpus/26746-tls-connect-secure-context-over-a-socket.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26747-http-request-with-create-connection.ts": {
+   "order": [
+    "<repo>/tests/corpus/26747-http-request-with-create-connection.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts": {
    "order": [
     "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts"
