@@ -858,9 +858,20 @@ ScrDyn *scr_dyn_alloc_proxy(void) { return scr_dyn_alloc(SCR_DYN_PROXY); }
 
 /* The traced children: every one is a ScrDyn or a ScrClosure, so every one
  * carries a header (or is immortal, which the visit filter skips). */
+/* A handle that is itself a collector node (a request handed to a program's
+ * own agent: what the program stores on it may hold it back). */
+static bool scr_dyn_handle_is_cyc(const ScrDyn *d) {
+  if (d->v.handle.tag != SCR_DYNH_HTTP_CLIENT) return false;
+  const ScrDynHandleOps *hops = scr_dyn_handle_ops_of(d);
+  return hops->cyc != NULL && hops->cyc(d->v.handle.ptr);
+}
+
 static void scr_dyn_trace(void *o, ScrTraceVisit visit, void *ctx) {
   ScrDyn *d = (ScrDyn *)o;
   switch (d->kind) {
+  case SCR_DYN_HANDLE:
+    if (scr_dyn_handle_is_cyc(d)) visit(d->v.handle.ptr, ctx);
+    break;
   case SCR_DYN_ARR:
     for (size_t i = 0; i < d->v.arr.len; i++) visit(d->v.arr.items[i], ctx);
     /* the named-property table of an exec result / expando'd array */
@@ -963,7 +974,7 @@ static void scr_dyn_gcfree(void *o) {
     scr_dyn_ext_drop(d, false);
     break;
   case SCR_DYN_HANDLE:
-    scr_dyn_handle_release(d->v.handle.ptr, d->v.handle.tag);
+    if (!scr_dyn_handle_is_cyc(d)) scr_dyn_handle_release(d->v.handle.ptr, d->v.handle.tag);
     break;
   case SCR_DYN_PROMISE:
     scr_dyn_promise_release_fn(d->v.promise);
