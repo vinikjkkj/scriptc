@@ -4648,6 +4648,14 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
           ownAgent = true;
           break;
         }
+        if (v.type.kind === "dyn" && !declaredNativeAgent(L, initializer ?? (prop as ts.ShorthandPropertyAssignment).name as ts.Identifier)) {
+          // Untyped (JS, any, a structural type): the value may be an
+          // Agent-like object, so the dispatch must be there for it even
+          // when no typed one exists anywhere in the program.
+          agentVal = { kind: "libCall", fn: "http.agentLike", args: [v], type: DYN, loc: locOf(prop) };
+          ownAgent = true;
+          break;
+        }
         if (v.type.kind !== "dyn") {
           L.noLowering(
             `a ${member} 'agent' option of '${L.fmt(v.type)}' values`,
@@ -5020,6 +5028,17 @@ function optionalSignalHelper(L: Lowerer, unionId: string, tag: number, loc: Src
     loc,
   });
   return name;
+}
+
+/** Whether every value the expression's declared type admits is a
+ * `new http.Agent()` / `new https.Agent()` handle (or nothing), so the request
+ * needs no Agent-like dispatch. */
+function declaredNativeAgent(L: Lowerer, node: ts.Expression): boolean {
+  const t = L.typeOf(node);
+  return (t.isUnionType() ? ts.constituentTypes(t) : [t]).every(
+    (m) => (m.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.BooleanLiteral)) !== 0 ||
+      m.getSymbol()?.name === "Agent",
+  );
 }
 
 /** The headers option of http.request: an object literal with literal
