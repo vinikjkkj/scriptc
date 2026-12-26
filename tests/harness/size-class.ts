@@ -1876,7 +1876,11 @@ export const STATIC_CLASS_RECORDED = platform === "win32" ? 120_832 : null;
 /* 2026-12-25 (lever 1, literal-pattern replace): RE-RECORDED 225_792 -> 229_376 (+3_584). Only +1_024 of it is this change (file 228,352 on main 089064064, 229,376 here, zig
  * 0.16.0 x86_64-windows-gnu cross build; .text +416, see REGEX_CLASS_TEXT_RECORDED, the rest is file alignment); +2_560 is main's own drift, under one page and so silent.
  * The sum reached REGEX_CLASS_MAX exactly, so the win32 ceiling moves by the file's rule, RECORDED + 2 x SIZE_DRIFT_PAGE. */
-export const REGEX_CLASS_RECORDED = platform === "win32" ? 229_888 : null;
+/* 2026-12-26 (errcache-r1): RE-RECORDED 229_888 -> 233_984 (+4_096), .text 142_822 -> 142_966 (+144). Measured on this PC, same lane as CI
+ * (x86_64-windows-gnu, zig cc, --backend c): the parent 1bebef95e9 already stood at 233_472 (+3_584, .text 142_822 = recorded), one 512-byte
+ * file granule under the tolerance; this change adds .text +144, .rdata +24, .data +16, .pdata +12, the error changes in the always-linked
+ * scr_error.c (headers, the trace of err->props, the release hook). The error pairing itself is NOT linked: no scr_error_pairing_init in the program. */
+export const REGEX_CLASS_RECORDED = platform === "win32" ? 233_984 : null;
 
 /** The complaint a recorded-figure check makes, or null when the size is
  * within one page of what was recorded. A string rather than a thrown
@@ -2513,7 +2517,7 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_510 : null;
  * helpers noinline and cold saves 48 bytes, so they stay as they are. The static class does not move (73_286 on main, 73_334 here). */
 /* 2026-12-26 (wave 5): REGEX_CLASS_TEXT_RECORDED 142_502 -> 142_822 (+320; win32 only). Same cross build of the regex program: emoji-r1 142_502 (the record), this stack 142_822. WHAT THE BYTES
  * BOUGHT (INFERRED): the concatenation memo recorded at STATIC_CLASS_TEXT_RECORDED, plus the runtime changes of the stack a regex program links (exact room for a spread array literal). */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 142_822 : null;
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 142_966 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
