@@ -1544,6 +1544,7 @@ static void scr_promise_claim_run(ScrPromise *dst, ScrPromise *src, ScrClosure *
 }
 
 ScrPromise *scr_promise_claim(ScrPromise *src, double id, ScrClosure *conv) {
+  if (id < 0) return scr_promise_retain(src); /* LAB (never lands): the typed promise crosses as itself */
   ScrPromiseAdapt *hit = scr_promise_adapt_find(src, id);
   if (hit) return scr_promise_retain(hit->adapted);
   ScrPromise *dst = scr_promise_new();

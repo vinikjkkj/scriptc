@@ -15399,6 +15399,9 @@ export class Lowerer {
       this.fnStack.pop();
     }
     const claimOnSettle = !viaSettle && this.claimPayloadFn(fromT.inner) !== null;
+    // LAB (never lands): in PromiseDedup the typed promise crosses as itself, both ways. Wrong for any reader of the unknown value.
+    const labPass = (fromT.inner.kind === "dyn" || toT.inner.kind === "dyn") && JSON.stringify(loc).includes("PromiseDedup");
+    if (labPass) process.stderr.write(`LAB dedup passthrough ${typeKey(fromT)} -> ${typeKey(toT)}\n`);
     // The wrapper is NOT async: an async body returns a fresh promise by
     // construction, so the memo check has to stand outside the adapter,
     // at the call. One expression -- ask, answer, or make-and-file.
@@ -15411,7 +15414,7 @@ export class Lowerer {
       const claimed: IrExpr = {
         kind: "libCall",
         fn: "promise.claim",
-        args: [src(), idOf(), { kind: "closure", fnName: name, captures: [], type: funcType, loc }],
+        args: [src(), labPass ? { kind: "numLit", value: -1, type: F64, loc } : idOf(), { kind: "closure", fnName: name, captures: [], type: funcType, loc }],
         type: toT,
         loc,
       };
