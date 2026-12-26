@@ -118,6 +118,16 @@ if [ "${PGDIAG:-0}" = 1 ]; then
       strace -f -e trace=setsockopt -o "$o.strace" timeout 120 "$o" > /dev/null; echo "TCP_NODELAY calls: $(grep -o 'TCP_NODELAY, \[[0-9]*\]' "$o.strace" | sort | uniq -c | tr '\n' ' ')"
     done; done
   done
+  for side in "${sides[@]}" node; do for be in c llvm; do
+    if [ "$side" = node ]; then [ $be = c ] || continue; cmd=("$BENCH_NODE" "$BENCH_DIR/harness/sockopt-matrix.cjs"); else
+      o=$BENCH_WORK/out/matrix-$side-$be
+      $BENCH_NODE "$(cli_of $side)" build "$BENCH_DIR/harness/sockopt-matrix.cjs" --backend $be -o "$o" || continue; cmd=("$o"); fi
+    for t in net tls; do for form in nodelay keepalive latenodelay latekeepalive optnodelay optkeepalive idle; do
+      tf=$BENCH_WORK/out/matrix.strace
+      out=$(strace -f -e trace=setsockopt -o "$tf" timeout 60 "${cmd[@]}" $t-$form 2>&1 | tr '\n' ';')
+      echo "matrix $side $be $t-$form: [$out] $(grep -oE '(TCP_NODELAY|TCP_KEEP[A-Z]+|SO_KEEPALIVE), \[[0-9]+\]' "$tf" | tr '\n' ' ')"
+    done; done
+  done; done 2>&1 | tee "$BENCH_WORK/result/matrix.txt"
   port=$ZAPO_TEST_PG_PORT; [ "$store" = redis ] && port=$ZAPO_TEST_REDIS_PORT; [ "$store" = mysql ] && port=$ZAPO_TEST_MYSQL_PORT
   traces=()
   for a in node "${arms[@]}"; do
@@ -129,6 +139,7 @@ if [ "${PGDIAG:-0}" = 1 ]; then
     traces+=("$f")
   done
   python3 "$BENCH_DIR/harness/pgdiag.py" "$port" "${traces[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  cat "$BENCH_WORK/result/matrix.txt" >> "$BENCH_WORK/result-summary.txt"
   rm -f "${traces[@]}"
   exit 0
 fi
