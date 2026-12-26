@@ -9787,6 +9787,14 @@ export function lowerClassMembers(L: Lowerer, info: ClassInfo): IrFunction[] {
         info.def.dynMethods = [...(info.def.dynMethods ?? []), { name: g.name.slice(className.length + 2), fn: g.name }];
       }
     }
+    if (GRAFTED_EMITTER_CLASSES.has(className)) {
+      const chain: string[] = [];
+      for (let c: ClassInfo | null = info; c; c = c.base) {
+        const names = (x: Set<string> | undefined): string => [...(x ?? [])].join(",");
+        chain.push(`${c.def.name}{decl=${c.decl !== null} proto=${c.protoClass === true} err=${c.builtinError === true} ee=${c.builtinEmitter === true} stream=${c.builtinStream !== undefined} runtime=${c.def.runtime === true} generic=${c.def.genericOf !== undefined} abstract=${c.def.abstract === true} captures=${c.captures?.length ?? 0} props=${c.hasPropsTable === true} box=${canBoxClassIntoDyn(c.def.name)} deferred=[${names(c.deferredInitFields)}] nullable=[${names(c.nullableFields)}] absent=[${names(c.absentTrackedFields)}] fields=[${c.def.fields.map((f) => f.name).join(",")}]}`);
+      }
+      process.stderr.write(`ZCLONE ${chain.join(" < ")} reachableSet=${L.reachable?.has(`%${className}.%dynset`) === true} generic=${info.generic}\n`);
+    }
     // A boxed class's method rows carry the method's VALUE (`const { m } = o` or `o.m` through the dyn side): the interned unbound
     // thunk, which calls the detached variant, so `m()` with no receiver runs the body and throws only where it touches `this`.
     // Without the thunk the row has no value and the read answers the box's call stub, which refuses any receiver that is not an
