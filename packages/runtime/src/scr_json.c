@@ -17352,6 +17352,10 @@ static void scr_error_props_drop_impl(void *obj) {
   e->props = NULL;
 }
 
+/* A bag about to be put on an Error by a writer that is not scr_error_prop_set (the symbol-keyed writes): the error unit
+ * only releases `props` through this hook, so the bag leaks without it. */
+void scr_error_bag_arm(void) { scr_error_install_props_drop(&scr_error_props_drop_impl); }
+
 /* The bag's own enumerable key count (scr_error_mark_own's anchor): a tombstone or a non-enumerable property is not one. */
 static size_t scr_error_props_count_impl(void *obj) {
   const ScrError *e = (const ScrError *)obj;
