@@ -755,6 +755,7 @@ struct ScrNetSocket {
    * dial_ips[dial_i]; the LAST failure's message surfaces (Node's
    * autoSelectFamily aggregate is the documented divergence) */
   bool lookup_wait;
+  bool lookup_one; /* the lookup was asked without `all`: it answers one address */
   /* a deferred dial (the http agent's maxSockets queue): registered and
    * "connecting" (writes buffer), the actual dial starts on
    * scr_net_sock_dial_start */
@@ -2356,7 +2357,13 @@ static void scr_net_server_accept(ScrNetServer *srv) {
  * unchanged: "localhost", an IP literal, and a resolution failure (whose
  * dial must keep delivering Node's deferred "getaddrinfo ENOTFOUND
  * host"). *out is malloc'd with +1 on every entry; the caller owns both. */
+static size_t scr_net_lookup_flags(ScrStr *host /*borrowed*/, int flags, ScrStr ***out);
 static size_t scr_net_lookup_candidates(ScrStr *host /*borrowed*/, ScrStr ***out) {
+  return scr_net_lookup_flags(host, 0, out);
+}
+
+/* The same with dns.lookup's `hints`, which are getaddrinfo's own flags. */
+static size_t scr_net_lookup_flags(ScrStr *host /*borrowed*/, int flags, ScrStr ***out) {
   *out = NULL;
   if (host == NULL || host->len == 0) return 0;
   struct in_addr a4;
@@ -2368,6 +2375,7 @@ static size_t scr_net_lookup_candidates(ScrStr *host /*borrowed*/, ScrStr ***out
   struct addrinfo hints;
   memset(&hints, 0, sizeof hints);
   hints.ai_socktype = SOCK_STREAM;
+  hints.ai_flags = flags;
   struct addrinfo *res = NULL;
   if (getaddrinfo(host->data, NULL, &hints, &res) != 0 || res == NULL) {
     if (res) freeaddrinfo(res);
@@ -3123,6 +3131,45 @@ static void scr_net_sock_revive(ScrNetSocket *s) {
 
 /* socket.connect(port, host?, cb?) on a socket made with new net.Socket()
  * (or any socket). Answers the socket, +1. */
+/* Dials `name` on a socket that exists, as Node's lookupAndConnect does: an IP literal as it is, a host name
+ * address by address (autoSelectFamily), and only the first address when `single` or a `family` is asked for. */
+static void scr_net_sock_dial_name(ScrNetSocket *s, const char *name, int family, int flags, bool single) {
+  if (scr_net_is_ip_literal(name)) {
+    snprintf(s->peer_ip, sizeof s->peer_ip, "%s", name);
+    scr_net_sock_dial_peer(s);
+    return;
+  }
+  ScrStr *hs = scr_str_new(name, strlen(name));
+  ScrStr **ips = NULL;
+  size_t n = scr_net_lookup_flags(hs, flags, &ips);
+  n = scr_net_keep_family(ips, n, family);
+  scr_str_release(hs);
+  if (n == 0) {
+    free(ips);
+    char msg[300];
+    snprintf(msg, sizeof msg, "getaddrinfo ENOTFOUND %s", name);
+    ScrStr *m = scr_str_new(msg, strlen(msg));
+    ScrError *e = scr_error_new(SCR_ERR_ERROR, m);
+    scr_str_release(m);
+    scr_error_set_code(e, "ENOTFOUND");
+    scr_error_set_ext_dns(e, -3008, "getaddrinfo", name);
+    scr_net_fail_connect(s, e);
+    return;
+  }
+  if (n == 1 || single || family != 0) {
+    snprintf(s->peer_ip, sizeof s->peer_ip, "%.*s", (int)(ips[0]->len < 63 ? ips[0]->len : 63), ips[0]->data);
+    for (size_t i = 0; i < n; i++) scr_str_release(ips[i]);
+    free(ips);
+    scr_net_sock_dial_peer(s);
+    return;
+  }
+  s->dial_ips = ips; /* the +1s move onto the socket */
+  s->dial_n = n;
+  s->dial_i = 0;
+  s->connecting = true;
+  scr_net_sock_dial_next(s);
+}
+
 ScrNetSocket *scr_net_sock_connect_cb(ScrNetSocket *s, double port, ScrStr *host /*borrowed, nullable*/,
                                       ScrClosure *cb /*moves, nullable*/) {
   if (!(trunc(port) == port && port >= 0 && port < 65536)) {
@@ -3144,14 +3191,11 @@ ScrNetSocket *scr_net_sock_connect_cb(ScrNetSocket *s, double port, ScrStr *host
   scr_net_sock_revive(s);
   if (cb) scr_net_ls_add(&s->conn_ls, cb, NULL, true);
   s->peer_port = (int)port;
-  const char *h = host && host->len > 0 ? host->data : "localhost";
-  if (strcmp(h, "localhost") == 0) h = "127.0.0.1";
-  snprintf(s->peer_ip, sizeof s->peer_ip, "%s", h);
   if (!scr_net_poller_init()) {
     fputs("scriptc: event poller init failed\n", stderr);
     abort();
   }
-  scr_net_sock_dial_peer(s);
+  scr_net_sock_dial_name(s, host && host->len > 0 ? host->data : "localhost", 0, 0, false);
   scr_net_sock_register(s);
   return scr_net_sock_retain(s);
 }
@@ -3304,7 +3348,12 @@ static bool scr_net_attempt_timeout_chk(const ScrDyn *t, const char *name) {
  * autoSelectFamily flag already takes. NULL with the throw pending. */
 ScrNetSocket *scr_net_connect_attempt(double port, ScrStr *host, const ScrDyn *t) {
   if (!scr_net_attempt_timeout_chk(t, "options.autoSelectFamilyAttemptTimeout")) return NULL;
-  return scr_net_connect(port, host, NULL);
+  ScrNetSocket *s = scr_net_connect(port, host, NULL);
+  if (s != NULL) {
+    s->dial_attempt_ms = t->v.num < 10 ? 10 : t->v.num; /* Node's floor */
+    if (s->dial_timer_armed) scr_net_sock_attempt_arm(s);
+  }
+  return s;
 }
 
 /* A string that cannot be a port: connect("path") is a unix-socket dial. */
@@ -3441,6 +3490,23 @@ static ScrDyn *scr_net_lookup_cb_answer(ScrNetSocket *s, ScrDyn *const *args, si
     return scr_dyn_retain(scr_dyn_undefined());
   }
   const ScrDyn *addrs = argc > 1 ? args[1] : NULL;
+  if (s->lookup_one) {
+    /* the callback(err, address, family) answer of a lookup asked without `all` */
+    const ScrStr *one = addrs != NULL && addrs->kind == SCR_DYN_STR ? addrs->v.str : NULL;
+    if (one != NULL && scr_net_is_ip_literal(one->data) && one->len < sizeof s->peer_ip) {
+      snprintf(s->peer_ip, sizeof s->peer_ip, "%.*s", (int)one->len, one->data);
+      scr_net_sock_dial_peer(s);
+    } else {
+      char msg[200];
+      snprintf(msg, sizeof msg, "Invalid IP address: %.*s", one != NULL ? (int)one->len : 9, one != NULL ? one->data : "undefined");
+      ScrStr *m = scr_str_new(msg, strlen(msg));
+      ScrError *e = scr_error_new(SCR_ERR_TYPE, m);
+      scr_str_release(m);
+      scr_error_set_code(e, "ERR_INVALID_IP_ADDRESS");
+      scr_net_fail_connect(s, e);
+    }
+    return scr_dyn_retain(scr_dyn_undefined());
+  }
   /* Node destructures addresses[0]: an empty or non-indexable answer throws
    * synchronously (out of the lookup), an element without an IP fails the dial */
   if (addrs == NULL || (addrs->kind != SCR_DYN_ARR && addrs->kind != SCR_DYN_STR) ||
@@ -3505,20 +3571,22 @@ static ScrDyn *scr_net_lookup_cb_thunk(ScrClosure *clo, ScrDyn *const *args, siz
 
 /* Ask the user's lookup(host, { hints, all: true }, callback) for the host. The
  * socket stays connecting until the callback answers (its answer dials). */
-static bool scr_net_lookup_start(ScrNetSocket *s, const ScrDyn *lookup_fn, ScrStr *host) {
+static bool scr_net_lookup_start(ScrNetSocket *s, const ScrDyn *lookup_fn, ScrStr *host, int family, int hints,
+                                 bool single) {
   s->lookup_wait = true;
+  s->lookup_one = single;
   s->connecting = true;
   scr_net_sock_register(s);
   ScrDyn *hostD = scr_dyn_new_str(host);
   ScrDyn *opts = scr_dyn_new_obj();
   /* Node's default dns hints: ADDRCONFIG (32) everywhere but Windows, where
    * it is not set (measured in the corpus 14928 expected text: 0). */
-#ifdef _WIN32
-  scr_dyn_obj_set(opts, "hints", 5, scr_dyn_new_num(0));
-#else
-  scr_dyn_obj_set(opts, "hints", 5, scr_dyn_new_num(32));
+#ifndef _WIN32
+  if (hints == 0 && family == 0) hints = 32;
 #endif
-  scr_dyn_obj_set(opts, "all", 3, scr_dyn_new_bool(true));
+  if (family != 0) scr_dyn_obj_set(opts, "family", 6, scr_dyn_new_num(family));
+  scr_dyn_obj_set(opts, "hints", 5, scr_dyn_new_num(hints));
+  if (!single) scr_dyn_obj_set(opts, "all", 3, scr_dyn_new_bool(true));
   ScrClosure *clo = scr_closure_new((void *)scr_net_lookup_cb_thunk, 1);
   ScrBox *box = scr_box_new_obj(&scr_net_sock_retain_v, &scr_net_sock_release_v, NULL);
   scr_box_set_ref(box, scr_net_sock_retain(s));
@@ -3533,16 +3601,34 @@ static bool scr_net_lookup_start(ScrNetSocket *s, const ScrDyn *lookup_fn, ScrSt
   return !scr_exc_pending();
 }
 
+/* dns.lookup's validation of `hints`. False with the exception pending. */
+static bool scr_net_hints_option(const ScrDyn *v, int *out) {
+  if (v == NULL || !scr_dyn_truthy(v)) return true;
+  if (v->kind != SCR_DYN_NUM) {
+    scr_dyn_prop_type_fail("options.hints", "of type number", v);
+    return false;
+  }
+  if (((int)v->v.num & ~(AI_ADDRCONFIG | AI_ALL | AI_V4MAPPED)) != 0) {
+    scr_dyn_arg_value_fail("hints", "is invalid", v);
+    return false;
+  }
+  *out = (int)v->v.num;
+  return true;
+}
+
 /* Node's connect() over a dyn value (net.js normalizeArgs, and the options it
  * reads): the socket method and net.connect(options) share it. A number or
  * numeric string is a port, a non-numeric string a path (IPC), an object the
  * options bag, and anything else reaches options.port. The trailing function
  * is the 'connect' listener. Keys Node ignores on connect() (timeout, signal,
- * onread, hints, unknown keys) are ignored here too; `family` narrows a name's answers. Errors Node throws
+ * onread, unknown keys) are ignored here too; `family` narrows a name's answers. Errors Node throws
  * synchronously are thrown before the socket changes. Answers the socket (+1),
  * or NULL with an exception pending. */
 ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, size_t argc) {
   size_t n = argc;
+  bool auto_select = true;
+  double attempt_ms = 0;
+  int family = 0, hints = 0;
   ScrDyn *listener = NULL;
   if (n > 0 && args[n - 1]->kind == SCR_DYN_FUNC) {
     listener = args[n - 1];
@@ -3629,6 +3715,11 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
           !scr_net_attempt_timeout_chk(attD, "options.autoSelectFamilyAttemptTimeout")) {
         return NULL;
       }
+      if (asfD != NULL && asfD->kind == SCR_DYN_BOOL) auto_select = scr_dyn_truthy(asfD);
+      if (attD != NULL && attD->kind == SCR_DYN_NUM) attempt_ms = attD->v.num;
+      family = scr_net_family_option(scr_dyn_obj_get(a0, "family", 6));
+      if (family < 0) return NULL;
+      if (!scr_net_hints_option(scr_dyn_obj_get(a0, "hints", 5), &hints)) return NULL;
       const ScrDyn *lk = scr_dyn_obj_get(a0, "lookup", 6);
       if (lk != NULL && lk->kind == SCR_DYN_FUNC) lookup_fn = lk;
     }
@@ -3690,50 +3781,19 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
     char hname[256];
     if (host != NULL) snprintf(hname, sizeof hname, "%.*s", (int)host->len, host->data);
     else snprintf(hname, sizeof hname, "%s", "localhost");
-    if (lookup_fn != NULL && strcmp(hname, "localhost") != 0 && !scr_net_is_ip_literal(hname)) {
+    /* Node tries every address of a name unless autoSelectFamily is off, or a family or a local address pins one */
+    const bool single = !auto_select || family != 0 || has_lip;
+    s->dial_attempt_ms = attempt_ms > 0 ? (attempt_ms < 10 ? 10 : attempt_ms) : scr_net_get_autosel_timeout();
+    if (lookup_fn != NULL && !scr_net_is_ip_literal(hname)) {
       /* the user's lookup decides (it is not called for an IP literal) */
       ScrStr *hs = scr_str_new(hname, strlen(hname));
-      bool ok = scr_net_lookup_start(s, lookup_fn, hs);
+      bool ok = scr_net_lookup_start(s, lookup_fn, hs, family, hints, single);
       scr_str_release(hs);
       if (host != NULL) scr_str_release(host);
       if (!ok) return NULL;
       return scr_net_sock_retain(s);
     }
-    int family = 0;
-    if (!scr_net_is_ip_literal(hname) && a0->kind == SCR_DYN_OBJ) {
-      family = scr_net_family_option(scr_dyn_obj_get(a0, "family", 6));
-      if (family < 0) {
-        if (host != NULL) scr_str_release(host);
-        return NULL;
-      }
-    }
-    if (family == 0 && strcmp(hname, "localhost") == 0) snprintf(hname, sizeof hname, "%s", "127.0.0.1");
-    if (scr_net_is_ip_literal(hname)) {
-      snprintf(s->peer_ip, sizeof s->peer_ip, "%s", hname);
-      scr_net_sock_dial_peer(s);
-    } else {
-      /* a name: the resolver's answer, in Node's order; none is ENOTFOUND */
-      ScrStr *hs = scr_str_new(hname, strlen(hname));
-      ScrStr **ips = NULL;
-      size_t cnt = scr_net_lookup_candidates(hs, &ips);
-      cnt = scr_net_keep_family(ips, cnt, family);
-      scr_str_release(hs);
-      if (cnt == 0) {
-        char msg[300];
-        snprintf(msg, sizeof msg, "getaddrinfo ENOTFOUND %s", hname);
-        ScrStr *m = scr_str_new(msg, strlen(msg));
-        ScrError *e = scr_error_new(SCR_ERR_ERROR, m);
-        scr_str_release(m);
-        scr_error_set_code(e, "ENOTFOUND");
-        scr_error_set_ext_dns(e, -3008, "getaddrinfo", hname);
-        scr_net_fail_connect(s, e);
-      } else {
-        snprintf(s->peer_ip, sizeof s->peer_ip, "%.*s", (int)(ips[0]->len < 63 ? ips[0]->len : 63), ips[0]->data);
-        for (size_t i = 0; i < cnt; i++) scr_str_release(ips[i]);
-        free(ips);
-        scr_net_sock_dial_peer(s);
-      }
-    }
+    scr_net_sock_dial_name(s, hname, family, hints, single);
     if (host != NULL) scr_str_release(host);
   }
   return scr_net_sock_retain(s);
@@ -3758,6 +3818,18 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts, const ScrDyn *a1, const Sc
       }
     }
   }
+  /* `new Socket(bag)` also reads signal and onread; neither is modelled, so a bag that asks for one is refused */
+  if (opts != NULL && opts->kind == SCR_DYN_OBJ) {
+    const ScrDyn *sig = scr_dyn_obj_get(opts, "signal", 6);
+    const ScrDyn *rd = scr_dyn_obj_get(opts, "onread", 6);
+    const bool has_sig = sig != NULL && scr_dyn_truthy(sig);
+    if (has_sig || (rd != NULL && rd->kind == SCR_DYN_OBJ)) {
+      const char *msg = has_sig ? "net.connect: the 'signal' option of a run-time options record is not supported"
+                                : "net.connect: the 'onread' option of a run-time options record is not supported";
+      scr_throw_error(SCR_ERR_ERROR, scr_str_new(msg, strlen(msg)));
+      return NULL;
+    }
+  }
   ScrNetSocket *s = scr_net_sock_idle_new();
   ScrDyn *args[3] = { (ScrDyn *)opts, (ScrDyn *)a1, (ScrDyn *)a2 };
   size_t argc = 3;
@@ -3767,15 +3839,21 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts, const ScrDyn *a1, const Sc
   return r;
 }
 
+/* socket.connect(value) where only the value says which form it is. */
+ScrNetSocket *scr_net_sock_connect_any(ScrNetSocket *s, const ScrDyn *a0, const ScrDyn *a1, const ScrDyn *a2) {
+  ScrDyn *args[3] = { (ScrDyn *)a0, (ScrDyn *)a1, (ScrDyn *)a2 };
+  size_t argc = 3;
+  while (argc > 1 && args[argc - 1]->kind == SCR_DYN_UNDEF) argc--;
+  return scr_net_sock_connect_dyn(s, args, argc);
+}
+
 /* A dial the caller starts LATER (the http agent's maxSockets queue):
  * the socket exists, registers, and buffers writes as "connecting" —
  * scr_net_sock_dial_start runs the actual dial when a slot frees. */
 ScrNetSocket *scr_net_connect_deferred(double port, ScrStr *host /*borrowed, nullable*/) {
   ScrNetSocket *s = scr_net_sock_new();
   s->peer_port = (int)port;
-  const char *h = host && host->len > 0 ? host->data : "localhost";
-  if (strcmp(h, "localhost") == 0) h = "127.0.0.1";
-  snprintf(s->peer_ip, sizeof s->peer_ip, "%s", h);
+  snprintf(s->peer_ip, sizeof s->peer_ip, "%s", host && host->len > 0 ? host->data : "localhost");
   if (!scr_net_poller_init()) {
     fputs("scriptc: event poller init failed\n", stderr);
     abort();
