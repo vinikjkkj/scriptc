@@ -4634,6 +4634,14 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
         const v = initializer !== null
           ? L.lowerExpr(initializer)
           : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment);
+        if (v.type.kind === "object" && !v.type.className.startsWith("%")) {
+          // The program's own agent (an instance of its class): it crosses
+          // by reference and the runtime calls its addRequest, Node's
+          // "Agent-like object".
+          const boxed: IrExpr = { kind: "dynFrom", value: v, type: DYN, loc: locOf(prop) };
+          agentVal = { kind: "libCall", fn: "http.agentLike", args: [boxed], type: DYN, loc: locOf(prop) };
+          break;
+        }
         if (v.type.kind !== "dyn") {
           L.noLowering(
             `a ${member} 'agent' option of '${L.fmt(v.type)}' values`,
@@ -5157,6 +5165,15 @@ function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
     }
     L.noLowering(`${name} of '${L.fmt(data.type)}' data`, args[0] ?? call, NARROW_DATA_HINT);
   }
+  if (name === "onSocket" && args.length === 1) {
+    requireStatementPosition(L, call, "request.onSocket(socket)");
+    const receiver = L.lowerExpr(access.expression);
+    const sock = L.lowerExpr(args[0]!);
+    if (sock.type.kind !== "netSocket") {
+      L.noLowering(`onSocket of '${L.fmt(sock.type)}'`, args[0]!, "the argument is a net.Socket");
+    }
+    return { kind: "libCall", fn: "http.clientAssignSocket", args: [receiver, sock], type: VOID, loc };
+  }
   if (name === "destroy") {
     requireStatementPosition(L, call, "request.destroy()");
     if (args.length > 1) {
@@ -5215,6 +5232,15 @@ function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
         [ERROR_T],
       );
       return { kind: "libCall", fn: "http.clientOnError", args: [receiver, cb, once], type: VOID, loc };
+    }
+    if (event === "socket") {
+      const { cb } = lowerCallbackArg(
+        L, args[1]!, "socket listeners", 1,
+        (p) => p.kind === "netSocket",
+        "use (socket) or ()",
+        [NETSOCKET_T],
+      );
+      return { kind: "libCall", fn: "http.clientOnSocket", args: [receiver, cb, once], type: VOID, loc };
     }
     if (event === "timeout" || event === "close") {
       const { cb } = lowerCallbackArg(L, args[1]!, `${event} listeners`, 0, () => false, "use ()", []);

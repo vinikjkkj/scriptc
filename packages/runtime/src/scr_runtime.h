@@ -12558,6 +12558,23 @@ ScrHttpClientReq *scr_http_request_url_agent(ScrStr *url /*borrowed*/, ScrStr *m
 ScrDyn *scr_http_agent_new(bool secure, bool keep_alive, double ka_msecs,
                             double max_sockets, double max_free, double timeout_ms,
                             double port /* < 0 = unset: the option-merge default */); /* +1 */
+/* req.onSocket / the 'socket' event, and the agent-like dispatch. */
+void scr_http_client_on_socket_assign(ScrHttpClientReq *c, ScrNetSocket *sock /*borrowed, nullable*/,
+                                      ScrError *err /*borrowed, nullable*/);
+void scr_http_client_assign_socket(ScrHttpClientReq *c, ScrNetSocket *sock /*borrowed*/);
+void scr_http_client_on_socket(ScrHttpClientReq *c, ScrClosure *cb /*moves*/, ScrNetConnFn fn, bool once);
+ScrHttpClientReq *scr_http_request_socketless(ScrStr *host /*borrowed*/, double port,
+                                              ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
+                                              double timeout_ms, ScrArr *header_pairs /*borrowed*/,
+                                              ScrClosure *cb /*moves, nullable*/, ScrHttpRespFn fn,
+                                              int default_port);
+typedef ScrHttpClientReq *(*ScrHttpAgentLikeFn)(ScrStr *host, double port, ScrStr *path, ScrStr *method,
+                                                double timeout_ms, ScrArr *header_pairs, bool auto_end,
+                                                const ScrDyn *agent, ScrClosure *cb /*moves*/,
+                                                ScrHttpRespFn fn, bool secure, bool url_form);
+extern ScrHttpAgentLikeFn scr_http_agent_like;
+extern ScrError *(*scr_http_agent_error)(const ScrDyn *d);
+ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/); /* scr_http_agentlike.c: +1 */
 ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double port,
                                              ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
                                              double timeout_ms, ScrArr *header_pairs /*borrowed*/,
