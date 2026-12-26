@@ -2156,6 +2156,9 @@ export interface IrRecordShape {
   view?: true;
   /** LAZY FUNCTION SLOTS (ir/lazy-func-slots.ts): a cast of an object leaves each function member's adapter to its first read. */
   lazyFn?: true;
+  /** LAZY DATA MEMBERS (ir/lazy-func-slots.ts markLazyViews): a cast of a plain object to this view shape reads no data member; each read of one
+   * goes to the object the record views. */
+  lazyData?: true;
   /** DYN VIEW IDENTITY: set by viewRewrite on a view shape whose records are the key of a Map / Set / WeakMap or searched by indexOf /
    * includes / lastIndexOf somewhere in the program. Only those shapes build ONE record per (dynamic object, shape) and pay for the
    * registry (scr_dynview_canon); a plain field read of any other view shape builds its record exactly as before. */

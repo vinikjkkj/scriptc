@@ -2871,10 +2871,21 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           d.push(`  r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(${wide || inst || jsv ? "(sc_orig->kind == SCR_DYN_OBJINST ? sc_orig : d)" : "d"});`);
         }
         const buildInternal = new Set(internalSlotFields(shape));
+        // LAZY DATA MEMBERS: a view of a plain object leaves them in the object.
+        const lazyData = !soft && shape.lazyData === true;
+        // A source projected from an instance, a function or the engine is read eagerly; only a plain object (`sc_proj == NULL`) is lazy.
+        const projected = Boolean(wide || inst || jsv);
+        let dataOpen = false;
         // Each member's emitted block, so a run of interchangeable ones becomes one loop over a table (field-loop.ts). A member on a special path
         // (an internal slot, the soft arm form) is a null entry: it ends a run.
         const buildBlocks: (FieldBlock | null)[] = [];
         for (const f of shape.fields) {
+          if (dataOpen) { d.push(`  }`); dataOpen = false; }
+          if (lazyData && f.type.kind !== "func") {
+            if (!projected) { buildBlocks.push(null); continue; }
+            d.push(`  if (sc_proj) {`);
+            dataOpen = true;
+          }
           const blockStart = d.length;
           const keyLit = cStringLiteral(Buffer.from(f.name, "utf8"));
           const keyLen = Buffer.byteLength(f.name, "utf8");
@@ -2916,7 +2927,6 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           const readFn = bind ? "scr_dyn_obj_member_get" : "scr_dyn_obj_data_get";
           const mDecl = bind ? "ScrDyn *m" : "const ScrDyn *m";
           const drop = bind ? `    scr_dyn_release(m);` : null;
-          // A source projected from an instance, a function or the engine is adapted here; only a plain object (`sc_proj == NULL`) is lazy.
           const lazy = !soft && shape.lazyFn === true && f.type.kind === "func";
           d.push(`  {`);
           d.push(`    ScrDynPath p = { path, ${keyLit}, 0 };`);
@@ -3094,7 +3104,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             });
           }
         }
-        compressFieldRuns(d, buildBlocks);
+        if (dataOpen) d.push(`  }`);
+        if (!(lazyData && projected)) compressFieldRuns(d, buildBlocks);
         // Index-signature shapes CAPTURE undeclared keys into the overflow
         // map (width tolerance became width capture — plain shapes above
         // keep ignoring extras). dyn value types retain the checked-dynamic tree subtree
