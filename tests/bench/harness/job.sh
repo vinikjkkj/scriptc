@@ -63,6 +63,17 @@ if [ "$program" = rest ]; then
 fi
 store=${program#messaging-}
 bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+# lab/dynmysql: LOSS=1 (extra_env) hunts the lost mailbox rows: node, slowed node and every requested compiled arm, many reps
+if [ "${LOSS:-0}" = 1 ]; then
+  for side in "${sides[@]}"; do
+    for be in ${LOSS_BACKENDS:-$BACKEND}; do
+      o=$BENCH_WORK/out/$side-$be
+      if SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/build.sh" "$store" "$be" "$o" plain; then arms+=("$side-$be:$o/messaging-$store-$be.bin"); else tail -30 "$o"/*.build.log; fi
+    done
+  done
+  $BENCH_NODE "$BENCH_DIR/harness/loss.mjs" --store "$store" --out "$BENCH_WORK/result" --reps "$REPS" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 for side in "${sides[@]}"; do
   o=$BENCH_WORK/out/$side
   for v in $VARIANTS; do
