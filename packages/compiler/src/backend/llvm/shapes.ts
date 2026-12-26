@@ -124,6 +124,7 @@ export function computeTraced(mod: IrModule): { shapes: Set<string>; unions: Set
       // captured `this` was graded acyclic here and leaked on the LLVM tier
       // (the C tier traced it).
       case "netSocket":
+      case "httpClientReq":
       case "abortSignal":
       case "abortController":
       case "event":
@@ -347,6 +348,9 @@ export function traceAdapter(host: ShapeHost, t: IrType): string | null {
     case "netSocket":
       host.declare(`declare void @scr_net_sock_trace_v(ptr, ptr, ptr)`);
       return "@scr_net_sock_trace_v";
+    case "httpClientReq":
+      host.declare(`declare void @scr_http_client_trace_v(ptr, ptr, ptr)`);
+      return "@scr_http_client_trace_v";
     case "promise":
       // Promises are unconditionally cycle-capable (a rejection payload
       // is an arbitrary thrown value) — emit-shapes.ts's row.

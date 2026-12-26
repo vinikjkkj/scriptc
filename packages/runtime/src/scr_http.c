@@ -3169,6 +3169,9 @@ static void scr_http_client_trace(void *o, ScrTraceVisit visit, void *ctx) {
   if (c->sym_bag != NULL) visit(c->sym_bag, ctx);
 }
 
+/* The trace a container of requests asks for. */
+void scr_http_client_trace_v(void *o, ScrTraceVisit visit, void *ctx) { scr_http_client_trace(o, visit, ctx); }
+
 static void scr_http_client_gcfree(void *o) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)o;
   /* the traced sockets are already accounted for */
@@ -4265,13 +4268,11 @@ static ScrHttpClientReq *scr_http_request_impl(ScrStr *host /*borrowed*/, double
     return NULL;
   }
   scr_http_install();
-  /* An own agent's request is a collector node: what the program stores on
-   * it may hold it back. An ordinary request is a plain block. */
-  ScrHttpClientReq *c = socketless
-                            ? SCR_CYC_ALLOC(sizeof *c, &scr_http_client_trace, &scr_http_client_gcfree)
-                            : calloc(1, sizeof *c);
+  /* Every request is a collector node: a listener or a property may name it back (`socket.once('error', () =>
+   * req.destroy())`), and a box holding it can only hand the collector a request that has a header. */
+  ScrHttpClientReq *c = SCR_CYC_ALLOC(sizeof *c, &scr_http_client_trace, &scr_http_client_gcfree);
   if (!c) scr_http_oom();
-  c->cyc = socketless;
+  c->cyc = true;
   c->rc = 1;
   scr_httpmsg_alloc_note();
   c->host = scr_str_retain(host);
