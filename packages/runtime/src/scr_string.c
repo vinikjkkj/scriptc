@@ -2756,7 +2756,24 @@ double scr_string_to_number(ScrStr *s) {
   return r;
 }
 
+/* lab: which values does Number->string see (never lands) */
+#include <stdio.h>
+#include <stdlib.h>
+static unsigned long long scr_intcen_n[12];
+static void scr_intcen_flush(void) {
+  static const char *const name[12] = {"lt10", "lt100", "lt256", "lt1000", "lt1024", "lt2048", "lt4096", "lt16384", "lt65536", "ge65536", "neg", "frac"};
+  for (int i = 0; i < 12; i++) fprintf(stderr, "INTCEN %s %llu\n", name[i], scr_intcen_n[i]);
+  fflush(stderr);
+}
+static void scr_intcen(double x) {
+  static int armed;
+  if (!armed) { armed = 1; atexit(scr_intcen_flush); }
+  int k = !(x == (double)(long long)x) ? 11 : x < 0 ? 10 : x < 10 ? 0 : x < 100 ? 1 : x < 256 ? 2 : x < 1000 ? 3 : x < 1024 ? 4 : x < 2048 ? 5 : x < 4096 ? 6 : x < 16384 ? 7 : x < 65536 ? 8 : 9;
+  scr_intcen_n[k]++;
+}
+
 ScrStr *scr_f64_to_scrstr(double x) {
+  scr_intcen(x);
   char buf[32];
   size_t len = scr_f64_to_str(x, buf);
   return scr_str_new(buf, len);
