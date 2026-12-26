@@ -981,6 +981,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "tlsca.root": { argTypes: [], result: arrayOf(STRING) },
   "tlsca.set": { argTypes: [arrayOf(STRING)], result: VOID },
   "https.createServer": { argTypes: [null, null, null], result: NETSERVER_T },
+  "https.createServerNoHandler": { argTypes: [null, null], result: NETSERVER_T },
   // http2's allowHTTP1 compatibility server (divergence 57): cert/key
   // like tls.createServer; the 'request' handler arrives separately via
   // http.serverOnRequest (shape checked in the libCall case, like

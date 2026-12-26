@@ -1838,7 +1838,7 @@ const USES_TIMERS_LIB_FNS = new Set<string>([
   // dgram calls that implicit-bind — emit-exprs.ts marks E.usesTimers on
   // exactly these, and a server whose loop never runs accepts nothing.
   "tls.createServer", "tls.createServerCb", "tls.createServerDyn", "tls.connect", "tls.connectCb",
-  "https.createServer", "https.createServerDyn", "https.createServerDynCb",
+  "https.createServer", "https.createServerNoHandler", "https.createServerDyn", "https.createServerDynCb",
   "tls.createServerDynCb",
   // The requestAgent / requestFn rows: an in-flight request holds the loop open (C: E.usesTimers).
   "https.requestAgent", "https.requestAgentCb", "https.requestFn", "https.requestFnCb",
@@ -20460,7 +20460,7 @@ class LlEmitter {
       if (MAY_THROW_LIB_FNS.has(e.fn)) this.emitPendingCheck();
       return out;
     }
-    if (e.fn === "tls.createServer" || e.fn === "tls.createServerCb" || e.fn === "https.createServer") {
+    if (e.fn === "tls.createServer" || e.fn === "tls.createServerCb" || e.fn === "https.createServer" || e.fn === "https.createServerNoHandler") {
       // The node:tls and node:https servers — the two rows in this tier's
       // refusal list that the generic path genuinely cannot take, because
       // cert and key are ONE IR argument each and TWO runtime arguments
@@ -20470,13 +20470,13 @@ class LlEmitter {
       // entry is a MAY_THROW_LIB_FNS member — bad PEM is the
       // construction-time print-and-die trap, not a catchable throw — so
       // there is no pending check here, exactly like the C tier's.
-      const isHttps = e.fn === "https.createServer";
+      const isHttps = e.fn === "https.createServer" || e.fn === "https.createServerNoHandler";
       const args = e.args.map((a) => this.emitExpr(a));
       const cert = this.pemDataLen(e.fn, args[0]!);
       const key = this.pemDataLen(e.fn, args[1]!);
       let cb = "null";
       let adapter = "null";
-      if (isHttps || e.fn === "tls.createServerCb") {
+      if (e.fn === "https.createServer" || e.fn === "tls.createServerCb") {
         const cbT = e.args[2]!.type;
         if (cbT.kind !== "func") throw new Error(`llvm emitter bug: ${e.fn} handler not a func`);
         this.moveTemp(args[2]!);
