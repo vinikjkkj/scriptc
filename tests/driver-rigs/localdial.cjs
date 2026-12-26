@@ -1,10 +1,11 @@
 /* eslint-disable @typescript-eslint/no-require-imports -- the checked-dynamic lane is the .cjs program */
-// Pools of 10 connections to "localhost" with the server on 127.0.0.1 only. argv: lane (typed|bag) rounds.
+// Pools of 10 connections to "localhost" with the server on 127.0.0.1 only. argv: lane (typed|bag|ip) rounds. "ip" names the address, so no lookup and no ::1 attempt.
 const net = require("node:net");
-const lane = process.argv[2] === "bag" ? "bag" : "typed";
+const lane = process.argv[2] === "bag" ? "bag" : process.argv[2] === "ip" ? "ip" : "typed";
 const rounds = Number(process.argv[3] || "5");
 const open = {
   typed: (port) => net.connect({ port, host: "localhost" }),
+  ip: (port) => net.connect({ port, host: "127.0.0.1" }),
   bag: (port) => {
     const options = JSON.parse(JSON.stringify({ port, host: "localhost" }));
     return net.connect(options);

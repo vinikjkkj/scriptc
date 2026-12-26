@@ -66,7 +66,15 @@ if [ "${driver%-llvm}" = localdial ]; then
     echo "=== $arm: calls of 1 ms or more"; awk '{d=$NF; gsub(/[<>]/,"",d); if (d+0>=0.001) print}' "$out/$arm-full.strace" | grep -v execve | tail -40 | cut -c1-200
   done
   echo "=== bin: the second round"; grep -n 'connect(' "$out/bin-full.strace" | sed -n '11p' | cut -d: -f1 | { read -r n; sed -n "${n},$((n+170))p" "$out/bin-full.strace" | cut -c1-170; }
-  for lane in typed bag; do
+  # wall and CPU of 2000 connections per lane, without a tracer
+  command -v /usr/bin/time >/dev/null || sudo apt-get install -y time >/dev/null
+  for lane in ip typed bag; do
+    for arm in node bin; do
+      if [ $arm = node ]; then cmd=("${run_node[@]}"); else cmd=("${run_bin[@]}"); fi
+      for r in 1 2 3; do /usr/bin/time -f "cpu $arm $lane user=%U sys=%S wall=%e" "${cmd[@]}" $lane 200 2>&1 >/dev/null | tr '\n' ' '; echo; done
+    done
+  done
+  for lane in ip typed bag; do
     for arm in node bin; do
       if [ $arm = node ]; then cmd=("${run_node[@]}"); else cmd=("${run_bin[@]}"); fi
       for r in 1 2 3; do echo "$arm $("${cmd[@]}" $lane 200 2>&1 | tr '\n' ' ')"; done
