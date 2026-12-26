@@ -1193,6 +1193,7 @@ ScrBox *scr_cap_from_dyn(ScrDyn *d) {
 }
 
 __attribute__((noinline)) void scr_dyn_release(ScrDyn *d) {
+  if (d) scr_ns_release[d->kind & 31][d->rc == SIZE_MAX]++;
   if (!d || d->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */
   if (--d->rc != 0) {
     /* Candidate-root buffering is restricted to the three kinds that OWN a
@@ -2924,7 +2925,30 @@ void scr_numslot_put_v(ScrDyn **p, double *n, ScrDyn *v) { scr_numslot_put(p, n,
 void scr_numslot_ghost_one(ScrDyn *p) { SCR_PROPS_GHOST_SUB(SCR_NUMSLOT_GHOSTS(p)); }
 void scr_cbit_note_v(void *o, const ScrDyn *v) { scr_cbit_note(o, v); }
 
+unsigned long long scr_ns_retain[32][2], scr_ns_release[32][2], scr_ns_num[8], scr_ns_op[8];
+static void scr_ns_dump(void) {
+  if (getenv("SCR_NUMSTAT") == NULL) return;
+  fprintf(stderr, "NUMSTAT num small=%llu int32=%llu int62=%llu negzero=%llu nan_inf=%llu fraction=%llu huge=%llu\n", scr_ns_num[0], scr_ns_num[1], scr_ns_num[2], scr_ns_num[3], scr_ns_num[4], scr_ns_num[5], scr_ns_num[6]);
+  fprintf(stderr, "NUMSTAT ops key_get=%llu key_set=%llu truthy=%llu add=%llu strict_eq=%llu idx_get=%llu\n", scr_ns_op[0], scr_ns_op[1], scr_ns_op[2], scr_ns_op[3], scr_ns_op[4], scr_ns_op[5]);
+  for (int k = 0; k < 32; k++)
+    if (scr_ns_retain[k][0] + scr_ns_retain[k][1] + scr_ns_release[k][0] + scr_ns_release[k][1])
+      fprintf(stderr, "NUMSTAT kind=%d retain=%llu retain_immortal=%llu release=%llu release_immortal=%llu\n", k, scr_ns_retain[k][0], scr_ns_retain[k][1], scr_ns_release[k][0], scr_ns_release[k][1]);
+}
+__attribute__((constructor)) static void scr_ns_init(void) { atexit(scr_ns_dump); }
+static void scr_ns_note_num(double n) {
+  int c;
+  if (n != n || n - n != 0) c = 4;
+  else if (n == 0 && __builtin_signbit(n)) c = 3;
+  else if (__builtin_trunc(n) != n) c = 5;
+  else if (n >= -128 && n <= 1023) c = 0;
+  else if (n >= -2147483648.0 && n <= 2147483647.0) c = 1;
+  else if (n >= -2305843009213693952.0 && n < 2305843009213693952.0) c = 2;
+  else c = 6;
+  scr_ns_num[c]++;
+}
+
 ScrDyn *scr_dyn_new_num(double n) {
+  scr_ns_note_num(n);
 #ifdef SCR_SMALLINT_LAB
   if (scr_smallint_lab_mode() == 2)
 #endif
@@ -7189,6 +7213,7 @@ void scr_dyn_obj_set_present(ScrDyn *obj, const char *key, size_t key_len, ScrDy
  * exactly when empty; obj/arr/bytes/func always true; undefined and null
  * always false — JS-exact for every kind. Borrowed; never throws. */
 bool scr_dyn_truthy(const ScrDyn *d) {
+  scr_ns_op[2]++;
   switch (d->kind) {
   case SCR_DYN_BOOL: return d->v.b;
   case SCR_DYN_NUM: return d->v.num == d->v.num && d->v.num != 0;
@@ -7331,6 +7356,7 @@ double scr_dyn_to_number(const ScrDyn *d) {
  * Borrows both; +1 result, or NULL with the exception pending when either
  * side is a reference kind. */
 ScrDyn *scr_dyn_add(const ScrDyn *pa_in, const ScrDyn *pb_in) {
+  scr_ns_op[3]++;
   /* ToPrimitive BOTH with no hint, which is what the doc above always
    * said the operator does and what the refusal below used to stand in
    * for. A bigint survives ToPrimitive unchanged and is still not
@@ -10198,6 +10224,7 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, 
  * primitive wrapper keeps its primitive in one) and not a StringDecoder (its class name). A named class instance is ordinary. Everything else, and
  * every miss, takes the full read from the start. */
 ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
+  scr_ns_op[0]++;
   if (__builtin_expect(recv->kind == SCR_DYN_OBJ && recv->rc != SIZE_MAX, 1)) {
     const ScrDynObjExt *ext = recv->v.obj.ext;
     if (ext == NULL || (ext->slots == NULL && (ext->cname == NULL || ext->cname[0] != 'S' || strcmp(ext->cname, "StringDecoder") != 0))) {
@@ -11495,6 +11522,7 @@ bool scr_dyn_key_delete_sloppy(ScrDyn *recv, ScrStr *key) {
 }
 
 ScrDyn *scr_dyn_idx_get(ScrDyn *d, double i, bool opt, ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool)) {
+  scr_ns_op[5]++;
   if (d->kind == SCR_DYN_ARR && !d->static_copy && i >= 0.0 && i < (double)d->v.arr.len) {
     size_t idx = (size_t)i;
     if ((double)idx == i) return scr_dyn_retain(d->v.arr.items[idx]);
@@ -11540,6 +11568,7 @@ ScrDyn *scr_dyn_key_idx_get(ScrDyn *d, const ScrDyn *key, bool opt, ScrStr *(*wa
 }
 
 void scr_dyn_key_set(ScrDyn *recv, ScrStr *key, ScrDyn *value) {
+  scr_ns_op[1]++;
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_korigin(SCR_DYNCEN_KO_KEYSET);
 #endif
@@ -13268,6 +13297,7 @@ const void *scr_dyn_fn_ident(const ScrDyn *d) {
 }
 
 bool scr_dyn_strict_eq(const ScrDyn *a, const ScrDyn *b) {
+  scr_ns_op[4]++;
   if (a->kind != b->kind) {
     /* The runtime's EventEmitter class has two dynamic spellings: the class value an emitter instance's `constructor`
      * answers (a function box over its descriptor), and the identity token the static name `EventEmitter` boxes to

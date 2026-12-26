@@ -5849,7 +5849,10 @@ static inline void scr_closure_init_static(ScrClosure *c, void *fn) {
 /* The closure a FUNC value calls: the value itself when it is an embedded closure (ScrClosure above), else the stand-alone node's pointer. */
 static inline ScrClosure *scr_dyn_fn_clo(const ScrDyn *d) { return ((const ScrClosure *)d)->isdyn ? (ScrClosure *)(uintptr_t)d : d->v.fn.clo; }
 
+/* lab/dynmysql-numstat: counts for pricing an immediate representation. [kind][0 counted, 1 immortal] */
+extern unsigned long long scr_ns_retain[32][2], scr_ns_release[32][2], scr_ns_num[8], scr_ns_op[8];
 static inline ScrDyn *scr_dyn_retain(ScrDyn *d) {
+  scr_ns_retain[d->kind & 31][d->rc == SIZE_MAX]++;
   if (d->rc != SIZE_MAX) {
     d->rc++;
     /* A dyn value carries a cycle header (scr_json.c): a re-retained
