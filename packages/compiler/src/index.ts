@@ -499,7 +499,7 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
   // A static build has no engine to load a package with: an installed package that an `import()` names by a constant joins the compiled set, and a
   // refusal in it stays a build error (it is never dropped to fallback). Its own files are scanned in the next round.
   const dynamicSites = new Map<string, SrcLoc>();
-  // Every installed package a constant import() reaches, opted in or not: each answers to the project's lockfile.
+  // The installed packages a constant import() reaches. One the program did not opt in answers to the project's lockfile.
   const dynamicReached = new Map<string, SrcLoc>();
   const explicit = new Set(requested);
   if (dynamicPackages && npmStatic !== "lib") {
@@ -609,6 +609,8 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
     preflight = [...preflight, { code: "SC1010", message: `import() of the installed package '${pkg}' cannot be compiled: ${reason}`, loc: site, milestone: "M4" }];
   }
   for (const [pkg, site] of dynamicReached) {
+    // An opted-in package compiles the same installed source for a static import of it, which checks no lockfile.
+    if (explicit.has(pkg)) continue;
     const lock = installedLockState(provenanceInstalledCounterpart(site.file) ?? site.file, pkg);
     if (lock.state === "mismatch") {
       preflight = [...preflight, {
@@ -620,7 +622,7 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
         loc: site,
         milestone: "M4",
       }];
-    } else if (lock.state === "no-lockfile" && !explicit.has(pkg)) {
+    } else if (lock.state === "no-lockfile") {
       // As a static import of the same package without --npm-static: it does not compile into the binary.
       preflight = [...preflight, {
         code: "SC2013",
