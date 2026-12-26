@@ -21208,6 +21208,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27476-net-connect-lookup-typed-literal.ts": {
+   "order": [
+    "<repo>/tests/corpus/27476-net-connect-lookup-typed-literal.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2748-freeze-fresh-local.ts": {
    "order": [
     "<repo>/tests/corpus/2748-freeze-fresh-local.ts"
