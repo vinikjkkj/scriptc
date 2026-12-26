@@ -71,9 +71,15 @@ async function main(): Promise<void> {
         if (chat === null || chat === undefined) return;
         const run = async (): Promise<void> => {
           if (event.message?.documentMessage) {
-            const bytes = await client.message.downloadBytes(event);
-            say(`${index} downloaded ${String(bytes.length)} ${sha(bytes)}`);
-            await client.message.send(chat, { conversation: "downloaded" });
+            let reply = "downloaded";
+            try {
+              const bytes = await client.message.downloadBytes(event);
+              say(`${index} downloaded ${String(bytes.length)} ${sha(bytes)}`);
+            } catch {
+              reply = "download failed";
+              say(`${index} ${reply}`);
+            }
+            await client.message.send(chat, { conversation: reply });
             return;
           }
           const text = event.message?.conversation;
@@ -82,7 +88,12 @@ async function main(): Promise<void> {
           if (text === "upload") {
             const bytes = payload(index);
             say(`${index} uploading ${String(bytes.length)} ${sha(bytes)}`);
-            await client.message.send(chat, { type: "document", media: bytes, mimetype: "application/pdf", fileName: `up${index}.pdf` });
+            try {
+              await client.message.send(chat, { type: "document", media: bytes, mimetype: "application/pdf", fileName: `up${index}.pdf` });
+            } catch {
+              say(`${index} upload failed`);
+              await client.message.send(chat, { conversation: "upload failed" });
+            }
           } else {
             await client.message.send(chat, { conversation: `re: ${text}` });
           }

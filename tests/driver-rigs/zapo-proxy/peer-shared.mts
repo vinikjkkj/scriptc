@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { createServer } from "node:http";
-import { connect, createServer as createTcpServer } from "node:net";
+import { connect, createServer as createTcpServer, Server } from "node:net";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -43,16 +43,37 @@ const AUTH = `Basic ${Buffer.from("user:secret").toString("base64")}`;
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 
+// Who reaches a fake server: every accepted connection, and the ports the proxies dial from. One that no proxy dialed
+// went round the proxy.
+const accepted: number[] = [];
+const dialed = new Set<number>();
+const proxies = new Set<Server>();
+const emit = Server.prototype.emit;
+Server.prototype.emit = function (this: Server, event: string | symbol, ...args: any[]): boolean {
+  if (event === "connection" && !proxies.has(this)) accepted.push(args[0].remotePort);
+  return emit.call(this, event, ...args);
+};
+
 // The fake server holds one account's keys: a session gets a server of its own.
 let socketPorts = new Set<number>();
 
 let tunnels = { socket: 0, media: 0 };
+// A dead proxy, for the media alone or for everything: a refused CONNECT is counted, and the client has no other way out.
+let dead: "none" | "media" | "all" = "none";
+const refused = { socket: 0, media: 0 };
+const refuses = (target: number): boolean => {
+  const media = !socketPorts.has(target);
+  if (dead === "none" || (dead === "media" && !media)) return false;
+  refused[media ? "media" : "socket"]++;
+  return true;
+};
 const open = new Set<any>();
 const count = (target: number): void => {
   if (socketPorts.has(target)) tunnels.socket++;
   else tunnels.media++;
 };
 const join_ = (socket: any, upstream: any): void => {
+  dialed.add(upstream.localPort);
   open.add(socket);
   socket.on("close", () => open.delete(socket));
   upstream.on("error", () => socket.destroy());
@@ -68,6 +89,10 @@ proxy.on("connect", (req, socket, head) => {
     return;
   }
   const [host, target] = String(req.url).split(":");
+  if (refuses(Number(target))) {
+    socket.end("HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    return;
+  }
   count(Number(target));
   const upstream = connect(Number(target), host, () => {
     socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
@@ -75,6 +100,7 @@ proxy.on("connect", (req, socket, head) => {
     join_(socket, upstream);
   });
 });
+proxies.add(proxy);
 await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
 
 // SOCKS5, no authentication, CONNECT only
@@ -99,6 +125,10 @@ const socks = createTcpServer((socket) => {
     const rest = buffer.subarray(4 + length + 2);
     socket.off("data", read);
     socket.pause();
+    if (refuses(target)) {
+      socket.end(Buffer.from([5, 5, 0, 1, 0, 0, 0, 0, 0, 0]));
+      return;
+    }
     count(target);
     const upstream = connect(target, host, () => {
       socket.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]));
@@ -110,16 +140,21 @@ const socks = createTcpServer((socket) => {
   };
   socket.on("data", read);
 });
+proxies.add(socks);
 await new Promise<void>((done) => socks.listen(0, "127.0.0.1", done));
 
 const out: string[] = [];
 let failures = 0;
 for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
-  for (const sessions of [2, 5]) {
-    const rounds = Number(process.env.ZAPO_ROUNDS ?? 6);
-    const label = `${kind} x${sessions}`;
+  for (const [sessions, dies] of [[2, false], [5, false], ...(kind === "bare" ? [] : [[2, true]])] as [number, boolean][]) {
+    const rounds = dies ? 1 : Number(process.env.ZAPO_ROUNDS ?? 6);
+    const label = `${kind} x${sessions}${dies ? " dead proxy" : ""}`;
+    dead = "none";
+    refused.socket = refused.media = 0;
     tunnels = { socket: 0, media: 0 };
     let round = 0;
+    accepted.length = 0;
+    dialed.clear();
     const servers: any[] = [];
     for (let i = 0; i < sessions; i++) {
       servers.push(await FakeWaServer.start({ host: "127.0.0.1", port: 0, path: "/ws/chat" }));
@@ -215,7 +250,50 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     try {
       for (; round < rounds; round++) {
         await within(`round ${round} connected`, appLine(`round ${round} connected ${sessions}`));
-        await Promise.all(
+        if (dies) {
+          const session = async (i: number, login: number) => {
+            const server = servers[i]!;
+            const pipeline = await within(`login ${i}`, nthLogin(i, login));
+            const peer = await server.createFakePeer({ jid: `${SELF + i}@s.whatsapp.net` }, pipeline);
+            const ask = async (text: string, send: () => Promise<void> = () => peer.sendConversation(text)): Promise<any> => {
+              const reply = peer.expectMessage({ timeoutMs: 80000 });
+              await send();
+              const received = await within(`reply ${i} to ${text}`, reply);
+              return received.message.deviceSentMessage?.message ?? received.message;
+            };
+            return { peer, ask };
+          };
+          const live = [];
+          for (let i = 0; i < sessions; i++) {
+            live.push(await session(i, 1));
+            phone[i]!.push(`phone got ${(await live[i]!.ask("ping")).conversation}`);
+          }
+          dead = "media";
+          for (let i = 0; i < sessions; i++) {
+            const { peer, ask } = live[i]!;
+            phone[i]!.push(`media refused: phone got ${(await ask("upload")).conversation}`);
+            const blob = await servers[i]!.publishMediaBlob({ mediaType: "document", plaintext: new Uint8Array(4096 + i) });
+            phone[i]!.push(`media refused: phone got ${(await ask("download", () => peer.sendDocumentMessage({
+              directPath: servers[i]!.mediaUrl(blob.path),
+              mediaKey: blob.mediaKey,
+              fileSha256: blob.fileSha256,
+              fileEncSha256: blob.fileEncSha256,
+              fileLength: blob.fileLength,
+              mimetype: "application/pdf",
+              fileName: "gift.pdf",
+            }))).conversation}`);
+          }
+          dead = "all";
+          for (const end of open) end.destroy();
+          open.clear();
+          await new Promise<void>((done) => setTimeout(done, 8000));
+          dead = "none";
+          for (let i = 0; i < sessions; i++) {
+            const { ask } = await session(i, 2);
+            phone[i]!.push(`proxy back: phone got ${(await ask("ping")).conversation}`);
+            phone[i]!.push(`phone got ${(await ask("bye")).conversation}`);
+          }
+        } else await Promise.all(
           Array.from({ length: sessions }, async (_, i) => {
             const server = servers[i]!;
             const pipeline = await within(`login ${i}`, nthLogin(i, round + 1));
@@ -280,11 +358,15 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
       failed = String(error);
     }
     client.kill();
-    console.error(`MEM ${label} sockets=${samples.map((s) => s.sockets).join(",")} rssKB=${samples.map((s) => s.rss).join(",")} tunnels=${samples.map((s) => s.tunnels).join(",")} opened socket=${tunnels.socket} media=${tunnels.media}`);
+    const direct = accepted.filter((p) => !dialed.has(p)).length;
+    console.error(`MEM ${label} accepted=${accepted.length} direct=${direct} refused=${refused.socket}/${refused.media} sockets=${samples.map((s) => s.sockets).join(",")} rssKB=${samples.map((s) => s.rss).join(",")} tunnels=${samples.map((s) => s.tunnels).join(",")} opened socket=${tunnels.socket} media=${tunnels.media}`);
     const flat = samples.length === rounds && samples.every((s) => s.tunnels === 0 && s.sockets === samples[0]!.sockets);
-    const used = kind === "bare" ? tunnels.socket + tunnels.media === 0 : tunnels.socket > 0 && tunnels.media > 0;
+    // bare is the positive control of the direct counter: nothing tunnels, and it must see the connections
+    const used = kind === "bare" ? tunnels.socket + tunnels.media === 0 && direct > 0
+      : tunnels.socket > 0 && tunnels.media > 0 && direct === 0 && (!dies || (refused.media > 0 && refused.socket > 0));
+    const connected = accepted.length + tunnels.socket + tunnels.media + refused.socket + refused.media > 0;
     out.push(`== ${label}`, ...said.flatMap((lines, i) => lines.map((l) => `${i} ${l}`)), ...rest, ...phone.flatMap((lines, i) => lines.map((l) => `${i} ${l}`)));
-    out.push(`after every disconnect: ${flat ? "no tunnel left, sockets flat" : "LEFT OPEN"}; proxy ${used ? "as expected" : "BYPASSED"}; client exit ${code}`);
+    out.push(`after every disconnect: ${flat ? "no tunnel left, sockets flat" : "LEFT OPEN"}; proxy ${!connected ? "no connection" : used ? "as expected" : `NOT AS EXPECTED (socket tunnels ${tunnels.socket}, media tunnels ${tunnels.media}, direct ${direct})`}; direct ${kind === "bare" ? (direct > 0 ? "seen" : "none") : String(direct)}; client exit ${code}`);
     if (failed !== "") out.push(failed);
     if (failed !== "" || code !== 0 || !used) failures++;
     for (const end of open) end.destroy();
