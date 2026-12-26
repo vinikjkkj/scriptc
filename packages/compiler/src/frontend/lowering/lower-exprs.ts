@@ -29510,7 +29510,8 @@ export function compoundCombine(
         const sum: IrExpr = { kind: "libCall", fn: "dyn.add", args: [l, r], type: DYN, loc };
         return {
           natural: sum,
-          toSlot: (v) => (slot.kind === "dyn" ? v : { kind: "dynCheck", value: v, type: F64, loc }),
+          // The checked cast is to the slot's own type: a `number | undefined` slot (a JavaScript field) takes the number arm.
+          toSlot: (v) => (slot.kind === "dyn" ? v : { kind: "dynCheck", value: v, type: slot.kind === "union" ? slot : F64, loc }),
         };
       }
       return null;
