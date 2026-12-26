@@ -19703,6 +19703,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/lib.cjs",
+    "<repo>/tests/corpus/27201-tsc-emitted-importstar-of-a-required-module-like-node/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2721-map-callback-returning-map.ts": {
    "order": [
     "<repo>/tests/corpus/2721-map-callback-returning-map.ts"
