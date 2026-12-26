@@ -5072,10 +5072,14 @@ function keptOptions(
       (ts.isIdentifier(bare) && bare.text === "undefined")) return null;
   // what the value IS, not what a cast says of it: `x as unknown as
   // http.Agent` is how a typed program hands over its own class
-  const type = L.mapTypeOf(L.typeOf(bare));
-  const typed = type?.kind === "object" && !type.className.startsWith("%");
+  // `{ agent }` names the variable: the shorthand's own name is typed by the
+  // option (Agent | boolean), which would pass any instance off as Node's
+  const shorthand = ts.isShorthandPropertyAssignment(agent) ? L.checker.getShorthandAssignmentValueSymbol(agent) : undefined;
+  const valueType = shorthand !== undefined ? L.checker.getTypeOfSymbol(shorthand) : L.typeOf(bare);
+  const type = L.mapTypeOf(valueType);
+  const typed = type?.kind === "object" && L.classes.get(type.className)?.decl != null;
   // any and unknown have no mapping of their own, or map to the dynamic value
-  if (!typed && !((type === null || type.kind === "dyn") && !declaredNativeAgent(L, bare))) return null;
+  if (!typed && !((type === null || type.kind === "dyn") && !declaredNativeAgent(valueType))) return null;
   // a spread or computed key keeps the walk's own refusal
   if (literal.properties.some((p) => nameOf(p) === null)) return null;
   const stmts: IrStmt[] = [];
@@ -5124,8 +5128,7 @@ function keptOptions(
 /** Whether every value the expression's declared type admits is a
  * `new http.Agent()` / `new https.Agent()` handle (or nothing), so the request
  * needs no Agent-like dispatch. */
-function declaredNativeAgent(L: Lowerer, node: ts.Expression): boolean {
-  const t = L.typeOf(node);
+function declaredNativeAgent(t: ts.Type): boolean {
   return (t.isUnionType() ? ts.constituentTypes(t) : [t]).every(
     (m) => (m.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Null | ts.TypeFlags.BooleanLiteral)) !== 0 ||
       m.getSymbol()?.name === "Agent",
