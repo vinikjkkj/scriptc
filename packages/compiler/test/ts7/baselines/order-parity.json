@@ -19532,6 +19532,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26735-http-server-closes-after-a-last-response-without-losing-bytes.ts": {
+   "order": [
+    "<repo>/tests/corpus/26735-http-server-closes-after-a-last-response-without-losing-bytes.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2674-generic-overload-implementation.ts": {
    "order": [
     "<repo>/tests/corpus/2674-generic-overload-implementation.ts"
