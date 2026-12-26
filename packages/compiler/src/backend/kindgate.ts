@@ -34,7 +34,7 @@
  * `String()` and `JSON.stringify` wrong — 11 new SILENT divergences over
  * a generated 35-case surface population against 9 loud refusals turned
  * correct. */
-import type { IrRecordShape, IrType } from "../ir/nodes.js";
+import type { IrExpr, IrRecordShape, IrType } from "../ir/nodes.js";
 
 /** The two dials, read once per emitter. */
 export interface KindgateDials {
@@ -150,4 +150,17 @@ export function kindgateFuncLane(_soft: boolean, shape: IrRecordShape): boolean 
     !shape.tuple && shape.indexValue === undefined && shape.fields.length > 0 &&
     shape.fields.every((f) => f.name === "name" || f.name === "length")
   );
+}
+
+/** The keys of a dynamic object literal when every one is a constant the image can hold, or null. Such a literal DEFINES each
+ * member on an object nothing else has seen, so the store points at the constant instead of copying it. A `__proto__` key
+ * sets the prototype, after which a write runs through it, and a computed key may be that one: both keep the keyed write.
+ * A key with a lone surrogate keeps it too, having no UTF-8 spelling of its own. */
+export function constantLiteralKeys(fields: readonly { readonly key: IrExpr }[]): string[] | null {
+  const keys: string[] = [];
+  for (const f of fields) {
+    if (f.key.kind !== "strLit" || f.key.value === "__proto__" || /\p{Surrogate}/u.test(f.key.value)) return null;
+    keys.push(f.key.value);
+  }
+  return keys;
 }
