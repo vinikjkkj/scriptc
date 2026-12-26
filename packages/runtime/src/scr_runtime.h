@@ -12603,6 +12603,7 @@ void scr_http_client_destroy_err(ScrHttpClientReq *c, ScrError *err /*borrowed*/
  * destroy(dyn) rule (scr_stream_dyn.c). value borrowed. */
 void scr_http_client_destroy_dyn(ScrHttpClientReq *c, ScrDyn *d /*borrowed*/);
 bool scr_http_client_destroyed(ScrHttpClientReq *c);
+bool scr_http_client_reused_socket(ScrHttpClientReq *c);
 /* The ABORT SEAM. scr_http.c must not name an scr_abort.c symbol and
  * scr_abort.c must not name an scr_http.c one: the two units are
  * independently link-gated (abortSignal / http), and an abort-free http
@@ -12698,6 +12699,11 @@ typedef struct ScrHttpOwnOps {
   void (*timeout)(ScrHttpClientReq *c);
   bool (*upgrade)(ScrHttpClientReq *c, ScrHttpReq *res, ScrNetSocket *sock, ScrBytes *head);
   void (*socket)(ScrHttpClientReq *c, ScrNetSocket *sock);
+  /* keep-alive: the server will close this connection; whether a finished exchange gives its socket back; and, after the
+   * request's 'close', the socket's 'free'. */
+  void (*closes)(ScrHttpClientReq *c);
+  bool (*keeps)(ScrHttpClientReq *c);
+  void (*freed)(ScrHttpClientReq *c);
   void (*settle)(ScrHttpClientReq *c);
   ScrDyn *(*invoke)(ScrHttpClientReq *c, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
                     const char *what);

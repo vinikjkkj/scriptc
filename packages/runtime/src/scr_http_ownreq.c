@@ -1778,13 +1778,27 @@ static bool own_upgrade(ScrHttpClientReq *c, ScrHttpReq *res, ScrNetSocket *sock
   return listened;
 }
 
+/* Node's tickOnSocket listens for the socket's timeout when the request has one or its agent was given one. */
+static bool agent_times_out(ScrOwn *o) {
+  ScrDyn *agent = field(o->st, "agent");
+  if (agent == NULL || agent->kind != SCR_DYN_OBJINST) return false;
+  ScrStr *key = scr_str_new("options", 7);
+  ScrDyn *options = scr_dyn_objinst_member_get(agent, key);
+  scr_str_release(key);
+  if (options == NULL) return false;
+  const ScrDyn *t = options->kind == SCR_DYN_OBJ ? field(options, "timeout") : NULL;
+  bool set = t != NULL && scr_dyn_truthy(t);
+  scr_dyn_release(options);
+  return set;
+}
+
 /* the socket arrived: Node's tickOnSocket up to the 'socket' event */
 static void own_socket(ScrHttpClientReq *c, ScrNetSocket *sock) {
   ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
   if (o->socket) scr_dyn_release(o->socket);
   o->socket = scr_dyn_new_handle(sock, SCR_DYNH_NET_SOCKET);
   o->assigned = true;
-  if (truthy(o, "timeout")) listen_socket_timeout(o);
+  if (truthy(o, "timeout") || agent_times_out(o)) listen_socket_timeout(o);
   ScrDyn *d = scr_dyn_retain(o->socket);
   own_emit(o, "socket", &d, 1);
   scr_dyn_release(d);
@@ -1828,9 +1842,30 @@ static void own_free(void *p, bool collected) {
 
 static ScrDyn *own_state(const ScrHttpClientReq *c) { return ((ScrOwn *)scr_http_client_own(c))->st; }
 
+/* Node's parserOnIncomingClient: a response that ends the connection turns the request's shouldKeepAlive off. */
+static void own_closes(ScrHttpClientReq *c) {
+  ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
+  put_bool(o, "shouldKeepAlive", false);
+}
+
+/* Node's responseOnEnd: the socket goes back to the agent when the exchange may be followed by another. */
+static bool own_keeps(ScrHttpClientReq *c) {
+  ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
+  return o->socket != NULL && truthy(o, "shouldKeepAlive") && !truthy(o, "destroyed") && writable_finished(o);
+}
+
+/* Node's emitFreeNT, after the request's 'close'. */
+static void own_freed(ScrHttpClientReq *c) {
+  ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
+  ScrDyn *name = cstr_dyn("free");
+  ScrDyn *r = scr_dyn_invoke(o->socket, "emit", &name, 1, "socket.emit");
+  scr_dyn_release(r);
+  scr_dyn_release(name);
+}
+
 static const ScrHttpOwnOps OWN_OPS = {
   &own_write, &own_end_native, &own_on, &own_response, &own_error, &own_close, &own_timeout, &own_upgrade,
-  &own_socket, &own_settle, &own_invoke, &own_get, &own_set, &own_free, &own_trace, &own_state,
+  &own_socket, &own_closes, &own_keeps, &own_freed, &own_settle, &own_invoke, &own_get, &own_set, &own_free, &own_trace, &own_state,
 };
 
 /* ── the constructor ──────────────────────────────────────────────────── */
