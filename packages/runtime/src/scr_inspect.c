@@ -4450,6 +4450,17 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
           scr_str_release(base);
           scr_str_release(b0);
           scr_str_release(b1);
+          /* Node's iterator closes with " }" even when it broke the entries onto lines of their own */
+          size_t at = out->len >= 2 ? out->len - 2 : 0; /* before the '}' */
+          while (at > 0 && out->data[at] == ' ') at--;
+          if (out->len >= 2 && out->data[out->len - 1] == '}' && out->data[at] == '\n') {
+            ScrStr *head = scr_str_new(out->data, at);
+            ScrStr *tail = scr_str_new(" }", 2);
+            scr_str_release(out);
+            out = scr_str_concat(head, tail);
+            scr_str_release(head);
+            scr_str_release(tail);
+          }
         }
         scr_dyn_release(rest);
         return out;

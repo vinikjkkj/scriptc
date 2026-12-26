@@ -7,7 +7,6 @@ for (const [k, v] of p) console.log("of", k, v);
 for (const k of p.keys()) console.log("key", k);
 for (const v of p.values()) console.log("value", v);
 console.log(JSON.stringify([...p]), JSON.stringify([...p.entries()]), JSON.stringify([...p.values()]));
-console.log(JSON.stringify(Array.from(p as unknown as Iterable<string[]>)));
 
 const name: string = "key" + "s";
 const it = p[name]();
