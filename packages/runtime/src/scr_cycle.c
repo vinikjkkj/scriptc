@@ -2410,6 +2410,11 @@ static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   scr_cyc_ext_at_pass = scr_cyc_ext_alloc;
 }
 
+#ifdef SCR_CYC_FREED_STAT /* tests/harness/evalclass-dead.test.ts: how much waited for the collector, printed at exit */
+static unsigned long long scr_cyc_freed_total = 0;
+static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_cyc_freed_total); }
+#endif
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
@@ -2449,6 +2454,10 @@ void scr_collect_cycles(void) {
   for (size_t i = 0; i < n; i++) scr_collect_white(scr_roots[i]);
   SCR_CS_PHASE_END(white);
   SCR_CS_ADD(freed, scr_nwhite);
+#ifdef SCR_CYC_FREED_STAT
+  if (scr_cyc_freed_total == 0 && scr_nwhite != 0) atexit(scr_cyc_freed_report);
+  scr_cyc_freed_total += scr_nwhite;
+#endif
   scr_cyc_repace();
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but

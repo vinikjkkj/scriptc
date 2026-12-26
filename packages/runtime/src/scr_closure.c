@@ -464,6 +464,9 @@ ScrBox *scr_closure_alias_props(const ScrClosure *c) {
   return x ? x->props : NULL;
 }
 
+const void *scr_closure_weak_fn = NULL;
+void (*scr_closure_weak_hook)(ScrClosure *c, bool dying) = NULL;
+
 ScrClosureExt *scr_closure_ext(ScrClosure *c) {
   ScrClosureExt *x = scr_closure_ext_of(c);
   if (x == NULL) {
@@ -472,6 +475,7 @@ ScrClosureExt *scr_closure_ext(ScrClosure *c) {
     x->ncaps = c->ncaps8;
     scr_cx_put(c, x);
     c->w |= 1u;
+    if (__builtin_expect(c->fn == scr_closure_weak_fn, 0)) scr_closure_weak_hook(c, false);
   }
   return x;
 }
@@ -498,6 +502,7 @@ static void scr_closure_gcfree(void *o) {
    * hook still runs — with release=false — because the `constructor`
    * registry entry keyed by that prototype is not a counted reference and
    * nothing else erases it. */
+  if (__builtin_expect(((ScrClosure *)o)->fn == scr_closure_weak_fn, 0)) scr_closure_weak_hook((ScrClosure *)o, true);
   if ((((ScrClosure *)o)->w & 1u) != 0) scr_closure_teardown_ext((ScrClosure *)o, false);
 #ifdef SCR_RC_AUDIT
   scr_live_closures--;
@@ -660,6 +665,7 @@ static inline bool scr_closure_may_cycle(const ScrClosure *c) {
 bool scr_closure_may_cycle_x(const ScrClosure *c) { return scr_closure_may_cycle(c); }
 
 void scr_closure_free_dead(ScrClosure *c) {
+  if (__builtin_expect(c->fn == scr_closure_weak_fn, 0)) scr_closure_weak_hook(c, true); /* before any capture is dropped */
   if (scr_closure_may_cycle(c)) scr_cyc_on_dead(c); /* see scr_box_release */
   const size_t ncaps = scr_closure_ncaps(c);
   for (size_t i = 0; i < ncaps; i++) {
