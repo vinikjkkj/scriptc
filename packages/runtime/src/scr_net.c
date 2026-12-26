@@ -1347,6 +1347,7 @@ static void scr_net_sock_close_fd(ScrNetSocket *s) {
     scr_net_close_fd_raw(s->fd);
     s->fd = -1;
     s->read_armed = s->write_armed = false;
+    scr_cyc_backoff = 1; /* whole graphs die with a socket: the next cycle pass is not held back by yield */
   }
   if (!s->close_emitted) {
     s->emit_close = true;
