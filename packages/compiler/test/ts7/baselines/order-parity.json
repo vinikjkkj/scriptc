@@ -21155,6 +21155,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27452-record-field-of-a-boxed-instance-keeps-identity/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27452-record-field-of-a-boxed-instance-keeps-identity/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2746-hkdf-sha256.ts": {
    "order": [
     "<repo>/tests/corpus/2746-hkdf-sha256.ts"
