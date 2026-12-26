@@ -19276,6 +19276,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26716-http-own-agent-reached-only-untyped.ts": {
+   "order": [
+    "<repo>/tests/corpus/26716-http-own-agent-reached-only-untyped.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2672-http-request-response-callback.ts": {
    "order": [
     "<repo>/tests/corpus/2672-http-request-response-callback.ts"
