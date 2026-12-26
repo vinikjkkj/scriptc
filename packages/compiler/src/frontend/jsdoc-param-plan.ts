@@ -232,6 +232,14 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
   widenReturns(program, checker, byName);
 }
 
+/** A required, annotated parameter claimed to be numbers, strings or booleans, alone or in a union (`{ Number | String }`). */
+function scalarsOnly(checker: ts.TypeChecker, p: ts.ParameterDeclaration): boolean {
+  if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.initializer || p.name.text === "this") return false;
+  const scalar = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike;
+  const t = checker.getTypeAtLocation(p.name);
+  return (t.isUnionType() ? ts.constituentTypes(t) : [t]).every((part) => (part.flags & scalar) !== 0);
+}
+
 /** A scalar claim on a METHOD parameter that a call of the program leaves out (`buff.writeUInt8(1)` against `@param offset {Number}`), or hands on from a
  * parameter that may itself be left out (`return this._write(value, offset)`): the slot takes undefined, as Node runs it. Only a parameter some call
  * proves undefined for moves; the plan is the function declarations' "undef". */
@@ -246,7 +254,7 @@ function planOmittedMethodParams(program: ts.Program, checker: ts.TypeChecker, b
         stack.push(c);
       });
       if (!ts.isMethodDeclaration(n) || n.body === undefined || !ts.isIdentifier(n.name)) continue;
-      const claimed = n.parameters.map((p, index) => ({ p, index })).filter(({ p }) => claimOf(checker, p) !== null && typeof claimOf(checker, p) === "string");
+      const claimed = n.parameters.map((p, index) => ({ p, index })).filter(({ p }) => scalarsOnly(checker, p));
       if (claimed.length === 0) continue;
       const sym = checker.getSymbolAtLocation(n.name);
       if (sym === undefined) continue;
