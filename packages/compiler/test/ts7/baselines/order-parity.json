@@ -20391,6 +20391,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27139-a-socket-handed-to-a-jsdoc-readable-through-a-scheduler.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27139-a-socket-handed-to-a-jsdoc-readable-through-a-scheduler.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts": {
    "order": [
     "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts"
