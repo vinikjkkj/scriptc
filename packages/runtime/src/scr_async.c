@@ -1021,6 +1021,7 @@ void scr_set_timeout(ScrClosure *cb, double ms) {
 
 static unsigned long scr_interval_next_id = 1;
 static unsigned long scr_firing_id = 0; /* interval currently running */
+static bool scr_firing_plain = false;   /* the running callback's timer has no handle (id 0) */
 static bool scr_firing_cleared = false;
 static bool scr_firing_reffed = true;  /* the running interval's ref state */
 static bool scr_firing_refresh = false; /* refresh() called mid-callback */
@@ -1155,19 +1156,20 @@ bool scr_timer_has_ref(double handle) {
 }
 
 /* ── process.getActiveResourcesInfo (the loop's own bookkeeping) ──────
- * 'Timeout' per armed heap timer — plus the firing, uncleared one (Node
- * counts a Timeout as active while its callback runs, until clearTimeout
- * drops it) — and 'Immediate' per queued, unfired immediate (a FIRED
- * immediate no longer counts, Node's current answer inside the
- * callback). Resource kinds this runtime does not model as loop handles
+ * 'Timeout' per REF'd armed heap timer — plus the firing one while it is
+ * ref'd and uncleared (Node counts a Timeout as active while its callback
+ * runs, until clearTimeout drops it) — and 'Immediate' per queued, unfired,
+ * ref'd immediate (a FIRED immediate no longer counts, Node's current answer
+ * inside the callback). Node counts neither kind once unref'd. Resource kinds this runtime does not model as loop handles
  * (TCP wraps, FS requests, ...) are absent — SEMANTICS.md names the
  * divergence. Result +1. */
-static size_t scr_pending_immediates; /* defined below with the queue */
+static size_t scr_reffed_immediates; /* defined below with the queue */
 ScrArr *scr_active_resources(void) {
   ScrArr *arr = scr_arr_new(SCR_ELEM_STR, 8);
-  size_t timeouts = scr_ntimers + ((scr_firing_id != 0 && !scr_firing_cleared) ? 1 : 0);
+  size_t timeouts = scr_reffed_timers + (scr_firing_plain ? 1 : 0) +
+                    ((scr_firing_id != 0 && !scr_firing_cleared && scr_firing_reffed) ? 1 : 0);
   for (size_t i = 0; i < timeouts; i++) scr_arr_push_ref(arr, scr_str_new("Timeout", 7));
-  for (size_t i = 0; i < scr_pending_immediates; i++) scr_arr_push_ref(arr, scr_str_new("Immediate", 9));
+  for (size_t i = 0; i < scr_reffed_immediates; i++) scr_arr_push_ref(arr, scr_str_new("Immediate", 9));
   return arr;
 }
 
@@ -4336,7 +4338,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         scr_firing_reffed = t.reffed; /* unref/ref during the callback lands here */
         scr_firing_refresh = false;
       }
+      scr_firing_plain = t.id == 0;
       ((void (*)(ScrClosure *))t.cb->fn)(t.cb);
+      scr_firing_plain = false;
       if (t.id != 0 && t.repeat_ms > 0 && !scr_firing_cleared && !scr_exc_pending()) {
         /* Re-arm relative to the post-callback clock (libuv's uv_timer
          * repeat behavior: no catch-up bursts after a slow callback). The

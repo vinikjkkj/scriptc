@@ -45,8 +45,38 @@ const h = setTimeout(() => {
   const im = setImmediate(() => {
     // A FIRED immediate no longer counts (Node's current answer).
     console.log("immediate firing:", process.getActiveResourcesInfo().filter((t) => t === "Immediate").length);
+    setTimeout(unrefdHandles, 5);
   });
   console.log("immediate armed:", process.getActiveResourcesInfo().filter((t) => t === "Immediate").length);
   void im;
 }, 0);
 console.log("armed:", JSON.stringify(process.getActiveResourcesInfo().filter((t) => t === "Timeout")));
+
+// unref'd handles are not active resources; ref() brings them back.
+// Runs after the immediate above, with nothing else left armed.
+const active = (): string =>
+  process
+    .getActiveResourcesInfo()
+    .filter((t) => t === "Timeout" || t === "Immediate")
+    .join(",");
+function unrefdHandles(): void {
+  const idle = setInterval(() => {}, 60000);
+  const once = setTimeout(() => {}, 60000);
+  console.log("two armed:", active());
+  idle.unref();
+  once.unref();
+  console.log("unref'd:", active() === "" ? "none" : active());
+  idle.ref();
+  console.log("ref'd again:", active());
+  clearInterval(idle);
+  clearTimeout(once);
+  const later = setImmediate(() => {});
+  later.unref();
+  console.log("immediate unref'd:", active() === "" ? "none" : active());
+  later.ref();
+  console.log("immediate ref'd:", active());
+  const firing = setTimeout(() => {
+    firing.unref();
+    console.log("firing unref'd:", active() === "" ? "none" : active());
+  }, 1);
+}
