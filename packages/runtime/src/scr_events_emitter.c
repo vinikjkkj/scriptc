@@ -95,6 +95,9 @@ typedef struct ScrEeEntry {
   bool once;
   bool fired; /* a once entry that already ran (snapshot skip rule) */
   uint32_t refs;
+#ifdef SCR_EE_SHARED
+  ScrEmitter *target; /* once entries: the emitter the registration was made on (owned) */
+#endif
 } ScrEeEntry;
 
 typedef struct ScrEeBucket {
@@ -112,9 +115,17 @@ typedef struct ScrEeBucket {
   struct ScrEeBucket *next;
 } ScrEeBucket;
 
-struct ScrEeReg {
+/* The listener table is Node's `_events` object; the counts are the emitter's own `_eventsCount` / `_maxListeners`.
+ * Only a program that CLONES an emitter (Object.create over its own descriptors, scr_emitter_fork) can have two
+ * emitters over one table: it compiles with SCR_EE_SHARED, where the table is its own collector object. Every other
+ * program keeps both in one struct, and EE_T is the identity. */
+#ifdef SCR_EE_SHARED
+typedef struct ScrEeTable ScrEeTable;
+#define EE_T(reg) ((reg)->t)
+#define EE_TARGET(e, em) ((e)->target != NULL ? (e)->target : (em))
+struct ScrEeTable {
+  size_t rc; /* emitters over this table; first word, collector-headered */
   ScrEeBucket *head; /* singly linked, first-registration order */
-  double max;        /* -1 = unset (follows the default), 0 = unlimited */
   /* Node's kShapeMode: set when names were PRE-CREATED (the stream
    * constructors). In shape mode removeListener KEEPS an emptied name's
    * rank (Node writes events[type] = undefined instead of deleting) —
@@ -127,6 +138,28 @@ struct ScrEeReg {
    * held reference keeps seeing the live table, as Node's does. Owned; NULL until first read. */
   ScrDyn *view;
   uint32_t ver, gen, view_ver, view_gen, epoch_seq;
+};
+struct ScrEeReg {
+  ScrEeTable *t;
+#else
+#define EE_T(reg) (reg)
+#define EE_TARGET(e, em) (em)
+struct ScrEeReg {
+  ScrEeBucket *head; /* singly linked, first-registration order */
+  /* Node's kShapeMode: set when names were PRE-CREATED (the stream
+   * constructors). In shape mode removeListener KEEPS an emptied name's
+   * rank (Node writes events[type] = undefined instead of deleting) —
+   * only removeAllListeners deletes: the named form drops the one key,
+   * the no-argument wipe resets everything and leaves shape mode. */
+  bool shape;
+  /* The `_events` object a dyn read answers (cached null-prototype view): `ver` counts every change of the
+   * listener table, `gen` every time Node REPLACES the object (the table emptying, removeAllListeners()).
+   * The view is rebuilt in place while `gen` is unchanged, so `this._events === this._events` holds and a
+   * held reference keeps seeing the live table, as Node's does. Owned; NULL until first read. */
+  ScrDyn *view;
+  uint32_t ver, gen, view_ver, view_gen, epoch_seq;
+#endif
+  double max; /* -1 = unset (follows the default), 0 = unlimited */
   /* Node's _eventsCount, maintained exactly as events.js does (+1 for a new name, -1 for a removed one, a
    * count reaching 0 replaces `_events`) so a program's own write to it behaves as in Node. */
   double ecount;
@@ -157,6 +190,9 @@ static void scr_ee_entry_unref(ScrEeEntry *e) {
   scr_closure_release(e->twin); /* NULL-tolerant */
   scr_closure_release(e->wrap); /* NULL-tolerant */
   if (e->wfired) scr_box_release(e->wfired);
+#ifdef SCR_EE_SHARED
+  if (e->target != NULL) scr_emitter_release(e->target);
+#endif
   free(e);
 }
 
@@ -171,10 +207,46 @@ static bool scr_ee_entry_is(const ScrEeEntry *e, const ScrClosure *c) {
   return scr_ee_entry_fn(e) == c || (e->twin != NULL && e->twin == c) || (e->wrap != NULL && e->wrap == c);
 }
 
+#ifdef SCR_EE_SHARED
+static void ee_table_clear(ScrEeTable *t);
+static void ee_table_trace(void *obj, ScrTraceVisit visit, void *ctx);
+static void ee_table_gcfree(void *obj);
+
+static ScrEeTable *ee_table_new(void) {
+  ScrEeTable *t = SCR_CYC_ALLOC(sizeof *t, &ee_table_trace, &ee_table_gcfree);
+  memset(t, 0, sizeof *t);
+  t->rc = 1;
+  scr_obj_alloc_note();
+  return t;
+}
+
+static void ee_table_release(ScrEeTable *t) {
+  if (--t->rc == 0) {
+    scr_cyc_on_dead(t);
+    ee_table_clear(t);
+    scr_obj_free_note();
+    scr_cyc_free(t);
+  } else {
+    scr_cyc_on_release(t);
+  }
+}
+
+/* Node replaces `this._events` on ONE emitter: that one takes a fresh table, the others keep the old one. */
+static void ee_detach(ScrEeReg *reg) {
+  ScrEeTable *old = reg->t;
+  reg->t = ee_table_new();
+  reg->t->shape = old->shape;
+  ee_table_release(old);
+}
+#endif
+
 static ScrEeReg *scr_ee_reg_ensure(ScrEmitter *em) {
   if (!em->reg) {
     em->reg = calloc(1, sizeof *em->reg);
     if (!em->reg) scr_ee_oom();
+#ifdef SCR_EE_SHARED
+    em->reg->t = ee_table_new();
+#endif
     em->reg->max = -1;
     em->reg->max_set = false;
   }
@@ -183,7 +255,7 @@ static ScrEeReg *scr_ee_reg_ensure(ScrEmitter *em) {
 
 static ScrEeBucket *scr_ee_bucket_find(ScrEeReg *reg, const char *name, size_t len) {
   if (!reg) return NULL;
-  for (ScrEeBucket *b = reg->head; b; b = b->next) {
+  for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) {
     if (b->name->len == len && memcmp(b->name->data, name, len) == 0) return b;
   }
   return NULL;
@@ -196,7 +268,7 @@ static ScrEeBucket *scr_ee_bucket_ensure(ScrEeReg *reg, ScrStr *name) {
   if (!b) scr_ee_oom();
   b->name = scr_str_retain(name);
   /* Append: bucket order IS eventNames() order. */
-  ScrEeBucket **link = &reg->head;
+  ScrEeBucket **link = &EE_T(reg)->head;
   while (*link) link = &(*link)->next;
   *link = b;
   return b;
@@ -210,7 +282,7 @@ static ScrEeBucket *scr_ee_bucket_ensure(ScrEeReg *reg, ScrStr *name) {
  * emptied by removal still drops — Node deleting the key. */
 void scr_emitter_reserve(ScrEmitter *em, const char *name) {
   ScrEeReg *reg = scr_ee_reg_ensure(em);
-  reg->shape = true;
+  EE_T(reg)->shape = true;
   if (scr_ee_bucket_find(reg, name, strlen(name))) return;
   ScrStr *n = scr_str_new(name, strlen(name));
   scr_ee_bucket_ensure(reg, n);
@@ -220,19 +292,19 @@ void scr_emitter_reserve(ScrEmitter *em, const char *name) {
 /* Drops an emptied bucket from the list (Node deletes the _events key; a
  * later add re-appends at the end). */
 static void scr_ee_bucket_drop(ScrEeReg *reg, ScrEeBucket *b) {
-  ScrEeBucket **link = &reg->head;
+  ScrEeBucket **link = &EE_T(reg)->head;
   while (*link != b) link = &(*link)->next;
   *link = b->next;
   /* Node: a removed name decrements _eventsCount, and the count reaching 0 replaces `_events` with a fresh
    * object. */
   if (b->counted) {
     reg->ecount -= 1;
-    if (reg->ecount == 0) reg->gen++;
+    if (reg->ecount == 0) EE_T(reg)->gen++;
   }
   scr_str_release(b->name);
   free(b->ls);
   free(b);
-  reg->ver++;
+  EE_T(reg)->ver++;
 }
 
 static void scr_ee_mark_fired(ScrEeEntry *e);
@@ -245,12 +317,10 @@ static bool scr_ee_has(ScrEeReg *reg, const char *name) {
 
 /* ── the emitter object (hierarchy prefix helpers) ────────────────────── */
 
-/* rc-0 teardown of the registry: releases EVERYTHING (closures included)
- * and frees the storage. The emitted subclass DIRECT releases call this
- * for their embedded prefix, exactly like a string field's release. */
-void scr_emitter_reg_drop(ScrEeReg *reg) {
-  if (!reg) return;
-  ScrEeBucket *b = reg->head;
+#ifdef SCR_EE_SHARED
+static void ee_table_clear(ScrEeTable *t) {
+  ScrEeBucket *b = t->head;
+  t->head = NULL;
   while (b) {
     ScrEeBucket *next = b->next;
     for (size_t i = 0; i < b->n; i++) scr_ee_entry_unref(b->ls[i]);
@@ -259,7 +329,86 @@ void scr_emitter_reg_drop(ScrEeReg *reg) {
     free(b);
     b = next;
   }
-  if (reg->view != NULL) scr_dyn_release(reg->view);
+  if (t->view != NULL) scr_dyn_release(t->view);
+  t->view = NULL;
+}
+
+static void ee_table_trace(void *obj, ScrTraceVisit visit, void *ctx) {
+  ScrEeTable *t = obj;
+  if (t->view != NULL) visit(t->view, ctx);
+  for (ScrEeBucket *b = t->head; b; b = b->next) {
+    for (size_t i = 0; i < b->n; i++) {
+      visit(b->ls[i]->cb, ctx);
+      if (b->ls[i]->orig) visit(b->ls[i]->orig, ctx);
+      if (b->ls[i]->twin) visit(b->ls[i]->twin, ctx);
+      if (b->ls[i]->wrap) visit(b->ls[i]->wrap, ctx);
+      if (b->ls[i]->target) visit(b->ls[i]->target, ctx);
+    }
+  }
+}
+
+static void ee_table_gcfree(void *obj) {
+  ScrEeTable *t = obj;
+  ScrEeBucket *b = t->head;
+  while (b) {
+    ScrEeBucket *next = b->next;
+    for (size_t i = 0; i < b->n; i++) {
+      if (--b->ls[i]->refs == 0) {
+        if (b->ls[i]->wfired) scr_box_release(b->ls[i]->wfired);
+        free(b->ls[i]);
+      }
+    }
+    scr_str_release(b->name);
+    free(b->ls);
+    free(b);
+    b = next;
+  }
+  scr_obj_free_note();
+  scr_cyc_free(t);
+}
+
+void scr_emitter_reg_drop(ScrEeReg *reg) {
+  if (!reg) return;
+  ee_table_release(reg->t);
+  free(reg);
+}
+
+void scr_emitter_reg_trace(ScrEeReg *reg, ScrTraceVisit visit, void *ctx) {
+  if (reg) visit(reg->t, ctx);
+}
+
+/* The table is a collector object of its own: the walk has already accounted the edge to it. */
+void scr_emitter_reg_gcfree(ScrEeReg *reg) { free(reg); }
+
+/* Object.create(Object.getPrototypeOf(o), Object.getOwnPropertyDescriptors(o)) over an emitter: the new emitter
+ * holds the SAME `_events` table and a COPY of the two numbers. */
+ScrEmitter *scr_emitter_fork(ScrEmitter *src) {
+  ScrEeReg *from = scr_ee_reg_ensure(src);
+  ScrEmitter *em = scr_emitter_new();
+  em->cls = src->cls;
+  em->reg = calloc(1, sizeof *em->reg);
+  if (!em->reg) scr_ee_oom();
+  *em->reg = *from;
+  from->t->rc++;
+  scr_cyc_mark_live(from->t);
+  return em;
+}
+#else
+/* rc-0 teardown of the registry: releases EVERYTHING (closures included)
+ * and frees the storage. The emitted subclass DIRECT releases call this
+ * for their embedded prefix, exactly like a string field's release. */
+void scr_emitter_reg_drop(ScrEeReg *reg) {
+  if (!reg) return;
+  ScrEeBucket *b = EE_T(reg)->head;
+  while (b) {
+    ScrEeBucket *next = b->next;
+    for (size_t i = 0; i < b->n; i++) scr_ee_entry_unref(b->ls[i]);
+    scr_str_release(b->name);
+    free(b->ls);
+    free(b);
+    b = next;
+  }
+  if (EE_T(reg)->view != NULL) scr_dyn_release(EE_T(reg)->view);
   free(reg);
 }
 
@@ -267,8 +416,8 @@ void scr_emitter_reg_drop(ScrEeReg *reg) {
  * cycle-headered children (bucket names are strings — acyclic). */
 void scr_emitter_reg_trace(ScrEeReg *reg, ScrTraceVisit visit, void *ctx) {
   if (!reg) return;
-  if (reg->view != NULL) visit(reg->view, ctx); /* the `_events` view holds boxes of the listeners */
-  for (ScrEeBucket *b = reg->head; b; b = b->next) {
+  if (EE_T(reg)->view != NULL) visit(EE_T(reg)->view, ctx); /* the `_events` view holds boxes of the listeners */
+  for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) {
     for (size_t i = 0; i < b->n; i++) {
       visit(b->ls[i]->cb, ctx);
       if (b->ls[i]->orig) visit(b->ls[i]->orig, ctx);
@@ -283,7 +432,7 @@ void scr_emitter_reg_trace(ScrEeReg *reg, ScrTraceVisit visit, void *ctx) {
  * already accounted by the collector). */
 void scr_emitter_reg_gcfree(ScrEeReg *reg) {
   if (!reg) return;
-  ScrEeBucket *b = reg->head;
+  ScrEeBucket *b = EE_T(reg)->head;
   while (b) {
     ScrEeBucket *next = b->next;
     for (size_t i = 0; i < b->n; i++) {
@@ -299,6 +448,8 @@ void scr_emitter_reg_gcfree(ScrEeReg *reg) {
   }
   free(reg);
 }
+
+#endif
 
 void scr_emitter_trace(void *obj, ScrTraceVisit visit, void *ctx) {
   scr_emitter_reg_trace(((ScrEmitter *)obj)->reg, visit, ctx);
@@ -472,6 +623,9 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
   e->inv = inv;
   e->once = once;
   e->refs = 1;
+#ifdef SCR_EE_SHARED
+  if (once) e->target = scr_emitter_retain(em);
+#endif
   if (b->n == b->cap) {
     b->cap = b->cap ? b->cap * 2 : 2;
     b->ls = realloc(b->ls, b->cap * sizeof *b->ls);
@@ -481,11 +635,11 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
     b->counted = true;
     em->reg->ecount += 1;
   } else if (b->n == 1) {
-    b->epoch = ++em->reg->epoch_seq; /* the second listener makes a NEW array */
+    b->epoch = ++EE_T(em->reg)->epoch_seq; /* the second listener makes a NEW array */
     b->emitting = 0;
     b->warned = false;
   } else if (b->emitting > 0) {
-    b->epoch = ++em->reg->epoch_seq; /* added during an emit: the array is cloned */
+    b->epoch = ++EE_T(em->reg)->epoch_seq; /* added during an emit: the array is cloned */
     b->emitting = 0;
   }
   if (prepend) {
@@ -495,7 +649,7 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
     b->ls[b->n] = e;
   }
   b->n++;
-  em->reg->ver++;
+  EE_T(em->reg)->ver++;
   scr_ee_warn_maybe(em, b);
   if (scr_emitter_on_hook != NULL) scr_emitter_on_hook(em, name);
   return scr_emitter_retain(em);
@@ -599,17 +753,26 @@ void scr_ee_inv_fixed4(ScrClosure *cb, va_list ap) {
  * bucket when emptied — except in shape mode, where the emptied name
  * keeps its rank (Node's events[type] = undefined). */
 static void scr_ee_remove_at(ScrEmitter *em, ScrEeBucket *b, size_t i) {
+#ifdef SCR_EE_SHARED
+  /* events.js: the name's one listener leaving as the count reaches 0 replaces `_events` on this emitter only; the
+   * table keeps the listener for the others, and no 'removeListener' fires. */
+  if (b->n == 1 && em->reg->ecount == 1 && em->reg->t->rc > 1 && !em->reg->t->shape) {
+    em->reg->ecount = 0;
+    ee_detach(em->reg);
+    return;
+  }
+#endif
   ScrEeEntry *e = b->ls[i];
   if (b->n >= 2 && b->emitting > 0) { /* removed during an emit: the array is cloned */
-    b->epoch = ++em->reg->epoch_seq;
+    b->epoch = ++EE_T(em->reg)->epoch_seq;
     b->emitting = 0;
   }
   memmove(b->ls + i, b->ls + i + 1, (b->n - i - 1) * sizeof *b->ls);
   b->n--;
-  if (b->n == 1) b->epoch = ++em->reg->epoch_seq; /* the array collapses to its one function */
-  em->reg->ver++;
+  if (b->n == 1) b->epoch = ++EE_T(em->reg)->epoch_seq; /* the array collapses to its one function */
+  EE_T(em->reg)->ver++;
   ScrStr *name = scr_str_retain(b->name);
-  if (b->n == 0 && !em->reg->shape) scr_ee_bucket_drop(em->reg, b);
+  if (b->n == 0 && !EE_T(em->reg)->shape) scr_ee_bucket_drop(em->reg, b);
   /* The removed entry outlives its list slot until the meta event has
    * fired: 'removeListener' hands the listener box it still holds. */
   scr_ee_emit_meta(em, "removeListener", name, e->has_idproto ? &e->idproto : e->has_fnproto ? &e->fnproto : NULL);
@@ -667,6 +830,13 @@ static void scr_ee_remove_all_named(ScrEmitter *em, ScrEeBucket *b, bool meta) {
     return;
   }
   if (!meta) {
+#ifdef SCR_EE_SHARED
+    if (em->reg->ecount == 1 && em->reg->t->rc > 1 && !em->reg->t->shape) {
+      em->reg->ecount = 0;
+      ee_detach(em->reg);
+      return;
+    }
+#endif
     for (size_t i = 0; i < b->n; i++) scr_ee_entry_unref(b->ls[i]);
     b->n = 0;
     scr_ee_bucket_drop(em->reg, b);
@@ -705,6 +875,14 @@ ScrEmitter *scr_emitter_remove_all(ScrEmitter *em, ScrStr *name, bool all) {
   ScrEeReg *reg = em->reg;
   if (!reg) return scr_emitter_retain(em);
   bool meta = scr_ee_has(reg, "removeListener");
+#ifdef SCR_EE_SHARED
+  if (all && !meta && reg->t->rc > 1) {
+    reg->ecount = 0;
+    ee_detach(reg);
+    reg->t->shape = false;
+    return scr_emitter_retain(em);
+  }
+#endif
   if (!all) {
     ScrEeBucket *b = scr_ee_bucket_find(reg, name->data, name->len);
     /* A rank-holding empty bucket is Node's `events[type] === undefined`:
@@ -719,11 +897,11 @@ ScrEmitter *scr_emitter_remove_all(ScrEmitter *em, ScrStr *name, bool all) {
          * _events wholesale — every rank (pre-created included) goes,
          * though kShapeMode itself stays set (Node's exact quirk). */
         bool any_live = false;
-        for (ScrEeBucket *w = reg->head; w; w = w->next) {
+        for (ScrEeBucket *w = EE_T(reg)->head; w; w = w->next) {
           if (w->n > 0) { any_live = true; break; }
         }
         if (!any_live) {
-          while (reg->head) scr_ee_bucket_drop(reg, reg->head);
+          while (EE_T(reg)->head) scr_ee_bucket_drop(reg, EE_T(reg)->head);
         }
       }
     }
@@ -734,7 +912,7 @@ ScrEmitter *scr_emitter_remove_all(ScrEmitter *em, ScrStr *name, bool all) {
    * meta listeners may add), so restart the scan after each bucket. */
   for (;;) {
     ScrEeBucket *pick = NULL;
-    for (ScrEeBucket *b = reg->head; b; b = b->next) {
+    for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) {
       if (b->name->len == 14 && memcmp(b->name->data, "removeListener", 14) == 0) continue;
       pick = b;
       break;
@@ -746,11 +924,14 @@ ScrEmitter *scr_emitter_remove_all(ScrEmitter *em, ScrStr *name, bool all) {
   if (rl) scr_ee_remove_all_named(em, rl, meta);
   /* The wipe replaces _events wholesale in Node — pre-created ranks are
    * gone and the emitter leaves shape mode. */
-  while (reg->head) scr_ee_bucket_drop(reg, reg->head);
-  reg->shape = false;
+#ifdef SCR_EE_SHARED
+  if (reg->t->rc > 1) ee_detach(reg);
+#endif
+  while (EE_T(reg)->head) scr_ee_bucket_drop(reg, EE_T(reg)->head);
+  EE_T(reg)->shape = false;
   reg->ecount = 0;
-  reg->gen++; /* removeAllListeners() always installs a fresh `_events` object, even over an empty one */
-  reg->ver++;
+  EE_T(reg)->gen++; /* removeAllListeners() always installs a fresh `_events` object, even over an empty one */
+  EE_T(reg)->ver++;
   return scr_emitter_retain(em);
 }
 
@@ -800,11 +981,12 @@ static bool scr_ee_emit_core(ScrEmitter *em, ScrStr *name, va_list *ap_template,
       /* Remove from the live list first (the wrapper's own removal). The
        * bucket may have been dropped/recreated by earlier listeners —
        * re-find it and match by entry identity. */
-      ScrEeBucket *live = scr_ee_bucket_find(em->reg, name->data, name->len);
+      ScrEmitter *target = EE_TARGET(e, em);
+      ScrEeBucket *live = scr_ee_bucket_find(target->reg, name->data, name->len);
       if (live) {
         for (size_t j = 0; j < live->n; j++) {
           if (live->ls[j] == e) {
-            scr_ee_remove_at(em, live, j);
+            scr_ee_remove_at(target, live, j);
             break;
           }
         }
@@ -922,11 +1104,12 @@ bool scr_emitter_emit_dyn_list(ScrEmitter *em, ScrDyn *self, ScrDyn *const *item
           continue;
         }
         scr_ee_mark_fired(e);
-        ScrEeBucket *live = scr_ee_bucket_find(em->reg, name->data, name->len);
+        ScrEmitter *target = EE_TARGET(e, em);
+        ScrEeBucket *live = scr_ee_bucket_find(target->reg, name->data, name->len);
         if (live) {
           for (size_t j = 0; j < live->n; j++) {
             if (live->ls[j] == e) {
-              scr_ee_remove_at(em, live, j);
+              scr_ee_remove_at(target, live, j);
               break;
             }
           }
@@ -1026,11 +1209,11 @@ static bool ee_name_index(const ScrStr *s, uint64_t *out) {
 /* The live buckets' names in JavaScript key order, as a malloc'd array of borrowed bucket names (count in *n). */
 static ScrStr **ee_names_ordered(ScrEeReg *reg, size_t *n) {
   size_t cnt = 0;
-  for (ScrEeBucket *b = reg->head; b; b = b->next) cnt += b->n > 0 ? 1 : 0;
+  for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) cnt += b->n > 0 ? 1 : 0;
   ScrStr **out = malloc((cnt ? cnt : 1) * sizeof *out);
   if (!out) scr_ee_oom();
   size_t k = 0;
-  for (ScrEeBucket *b = reg->head; b; b = b->next) {
+  for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) {
     uint64_t v;
     if (b->n > 0 && ee_name_index(b->name, &v)) {
       size_t at = k;
@@ -1043,7 +1226,7 @@ static ScrStr **ee_names_ordered(ScrEeReg *reg, size_t *n) {
       k++;
     }
   }
-  for (ScrEeBucket *b = reg->head; b; b = b->next) {
+  for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) {
     uint64_t v;
     if (b->n > 0 && !ee_name_index(b->name, &v)) out[k++] = b->name;
   }
@@ -1382,7 +1565,7 @@ void scr_dyn_ee_install(void) { scr_dyn_ee_ops = &scr_ee_dyn_ops; }
  * and nothing is stored twice: the count is the number of names with a listener, `_maxListeners` is
  * undefined until setMaxListeners ran, and `_events` is a null-prototype object over the live table.
  *
- * THE VIEW. One object per emitter, kept in the registry (reg->view): the table's names in registration
+ * THE VIEW. One object per emitter, kept in the registry (EE_T(reg)->view): the table's names in registration
  * order, each answering its listener (one listener: the function itself, or for a ONCE listener Node's
  * onceWrapper, a distinct function whose `listener` is the original) or an array of them (two or more).
  * It is rebuilt IN PLACE when the table changed since the last read, and replaced by a fresh object exactly
@@ -1492,25 +1675,25 @@ static ScrDyn *ee_bucket_array(ScrEeBucket *b, ScrDyn *recv, ScrDyn *into) {
 
 ScrDyn *scr_emitter_events_view(ScrDyn *recv, ScrEmitter *em) {
   ScrEeReg *reg = scr_ee_reg_ensure(em);
-  if (reg->view != NULL && reg->view_gen != reg->gen) {
-    scr_dyn_release(reg->view); /* Node replaced the object: a held reference keeps the old table */
-    reg->view = NULL;
-    for (ScrEeBucket *b = reg->head; b; b = b->next) b->view_epoch = 0;
+  if (EE_T(reg)->view != NULL && EE_T(reg)->view_gen != EE_T(reg)->gen) {
+    scr_dyn_release(EE_T(reg)->view); /* Node replaced the object: a held reference keeps the old table */
+    EE_T(reg)->view = NULL;
+    for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) b->view_epoch = 0;
   }
   /* The emit counter lives in the array itself, so a read while an emit is in flight must refresh it. */
   bool any_emitting = false;
-  for (ScrEeBucket *b = reg->head; b && !any_emitting; b = b->next) any_emitting = b->n >= 2 && b->emitting > 0;
-  if (reg->view != NULL && reg->view_ver == reg->ver && !any_emitting) {
+  for (ScrEeBucket *b = EE_T(reg)->head; b && !any_emitting; b = b->next) any_emitting = b->n >= 2 && b->emitting > 0;
+  if (EE_T(reg)->view != NULL && EE_T(reg)->view_ver == EE_T(reg)->ver && !any_emitting) {
     bool stale = false; /* an array that was emitting at the last build and no longer is */
-    for (ScrEeBucket *b = reg->head; b && !stale; b = b->next) {
+    for (ScrEeBucket *b = EE_T(reg)->head; b && !stale; b = b->next) {
       if (b->n < 2) continue;
-      const ScrDyn *a = scr_dyn_obj_get(reg->view, b->name->data, b->name->len);
+      const ScrDyn *a = scr_dyn_obj_get(EE_T(reg)->view, b->name->data, b->name->len);
       const ScrDyn *c = a != NULL && a->kind == SCR_DYN_ARR ? scr_dyn_obj_slot_get(a, "%eeList", 7) : NULL;
       stale = c == NULL || c->v.num != (double)b->emitting;
     }
-    if (!stale) return scr_dyn_retain(reg->view);
+    if (!stale) return scr_dyn_retain(EE_T(reg)->view);
   }
-  ScrDyn *v = reg->view;
+  ScrDyn *v = EE_T(reg)->view;
   ScrDyn *prev = NULL; /* the previous object's entries, so unchanged arrays keep their identity */
   if (v == NULL) {
     v = scr_dyn_new_obj_null_proto();
@@ -1527,7 +1710,7 @@ ScrDyn *scr_emitter_events_view(ScrDyn *recv, ScrEmitter *em) {
       scr_str_release(k);
     }
   }
-  for (ScrEeBucket *b = reg->head; b; b = b->next) {
+  for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) {
     if (b->n == 0) continue;
     ScrDyn *val;
     if (b->n == 1) {
@@ -1542,9 +1725,9 @@ ScrDyn *scr_emitter_events_view(ScrDyn *recv, ScrEmitter *em) {
   }
   if (prev != NULL) scr_dyn_release(prev);
   v->static_copy = true;
-  reg->view = v;
-  reg->view_ver = reg->ver;
-  reg->view_gen = reg->gen;
+  EE_T(reg)->view = v;
+  EE_T(reg)->view_ver = EE_T(reg)->ver;
+  EE_T(reg)->view_gen = EE_T(reg)->gen;
   return scr_dyn_retain(v);
 }
 
@@ -1554,7 +1737,7 @@ static bool ee_is_state(const char *name, size_t n) {
 }
 
 /* A stream's registry is in shape mode (pre-created keys holding undefined): its cells are not these. */
-static bool ee_shape(ScrEmitter *em) { return em->reg != NULL && em->reg->shape; }
+static bool ee_shape(ScrEmitter *em) { return em->reg != NULL && EE_T(em->reg)->shape; }
 
 /* The read of one of the three cells (+1), or NULL when `name` is not one (or the emitter is a stream: the
  * caller keeps its fence). */
@@ -1594,7 +1777,7 @@ static bool ee_state_write(ScrEmitter *em, const char *name, size_t n, const Scr
   if (ee_shape(em)) return false;
   if (n == 12 && memcmp(name, "_eventsCount", 12) == 0 && value->kind == SCR_DYN_NUM) {
     scr_ee_reg_ensure(em)->ecount = value->v.num;
-    em->reg->ver++;
+    EE_T(em->reg)->ver++;
     return true;
   }
   /* `x._events = {}` / `Object.create(null)` (the emitter-inheritance idiom): Node's table is replaced by that
@@ -1603,23 +1786,26 @@ static bool ee_state_write(ScrEmitter *em, const char *name, size_t n, const Scr
    * adopt, and is not stored. */
   if (n == 7 && memcmp(name, "_events", 7) == 0 && value->kind == SCR_DYN_OBJ) {
     ScrEeReg *reg = scr_ee_reg_ensure(em);
-    if (value == reg->view) return true; /* `this._events = this._events` */
+    if (value == EE_T(reg)->view) return true; /* `this._events = this._events` */
     if (value->v.obj.len != 0 || value->static_copy) return false;
     ScrDyn *obj = (ScrDyn *)value;
-    while (reg->head) {
-      ScrEeBucket *hb = reg->head;
+#ifdef SCR_EE_SHARED
+    if (reg->t->rc > 1) ee_detach(reg);
+#endif
+    while (EE_T(reg)->head) {
+      ScrEeBucket *hb = EE_T(reg)->head;
       for (size_t i = 0; i < hb->n; i++) scr_ee_entry_unref(hb->ls[i]);
       hb->n = 0;
       hb->counted = false; /* Node does not touch _eventsCount here */
       scr_ee_bucket_drop(reg, hb);
     }
-    if (reg->view != NULL) scr_dyn_release(reg->view);
-    reg->view = scr_dyn_retain(obj);
-    reg->gen++;
-    reg->view_gen = reg->gen;
-    reg->ver++;
-    reg->view_ver = reg->ver;
-    reg->shape = false;
+    if (EE_T(reg)->view != NULL) scr_dyn_release(EE_T(reg)->view);
+    EE_T(reg)->view = scr_dyn_retain(obj);
+    EE_T(reg)->gen++;
+    EE_T(reg)->view_gen = EE_T(reg)->gen;
+    EE_T(reg)->ver++;
+    EE_T(reg)->view_ver = EE_T(reg)->ver;
+    EE_T(reg)->shape = false;
     return true;
   }
   if (n == 13 && memcmp(name, "_maxListeners", 13) == 0) {
