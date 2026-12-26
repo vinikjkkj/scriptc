@@ -13,6 +13,8 @@ case "$driver" in
   zapo-core-llvm)   entry=zapo-core.ts;        extra=(--npm-static mysql2); backend=llvm ;;
   zapo-startup)     entry=zapo-startup.ts;     extra=(--npm-static mysql2) ;;
   zapo-startup-llvm) entry=zapo-startup.ts;    extra=(--npm-static mysql2); backend=llvm ;;
+  zapo-ctxinfo)      entry=zapo-ctxinfo.ts; extra=() ;;
+  zapo-ctxinfo-llvm) entry=zapo-ctxinfo.ts; extra=(); backend=llvm ;;
   mysql2-connect)   entry=mysql-connect.ts;    extra=(--npm-static mysql2) ;;
   pg-connect)       entry=pg-connect.ts;       extra=() ;;
   mysql2-roundtrip) entry=mysql-roundtrip.ts;  extra=(--npm-static mysql2) ;;
