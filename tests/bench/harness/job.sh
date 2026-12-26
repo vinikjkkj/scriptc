@@ -41,6 +41,18 @@ if [ -n "${IRCENSUS:-}" ] && [ "$program" != rest ]; then
   gzip -c "$ir" > "$ART/program.ir.json.gz"
   exit 0
 fi
+# PAGES=1 (lab, rest only): the resident pages of .rodata/.data/.bss by symbol, for the shipped binary and the profile-ordered one
+if [ -n "${PAGES:-}" ] && [ "$program" = rest ]; then
+  o=$BENCH_WORK/out/cand; L=$ART/layout; mkdir -p "$L"
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  SCC_CLI=$(cli_of cand) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -prof || exit 1
+  $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$L" --profile "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$L/profile.txt" || exit 1
+  $BENCH_NODE "$(cli_of cand)" layout-order "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$L/profile.txt" -o "$L/order.txt" || exit 1
+  SCC_CLI=$(cli_of cand) EXTRA_ARGS="--layout-order $L/order.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || exit 1
+  $BENCH_NODE "$BENCH_DIR/harness/map.mjs" rest "$o/zapo-rest-mysql-$BACKEND.bin" "$o/zapo-rest-mysql-$BACKEND-ordered.bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  cp "$BENCH_WORK"/result/pages-*.json "$ART/" 2>/dev/null
+  exit 0
+fi
 # MAP=1 (lab): the peak map instead of the timed runs: the shipped binary plus an owners build (no typed pools, frame pointers; clang only, same -o path so the
 # lowering is reused), then map.mjs
 if [ -n "${MAP:-}" ]; then

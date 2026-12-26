@@ -30,6 +30,22 @@ async function run(prefix) { // prefix = the command that ends with the binary; 
     console.log(`scenario exit=${r.status}`)
   }
 }
+if (process.env.PAGES) { // resident data pages only: the shipped binary (argument 2) and the ordered one (argument 3)
+  for (const [label, bin] of [['plain', plain], ['ordered', owners]]) {
+    const pj = `${out}/pages-${label}.json`
+    await run(['python3', `${ROOT}/harness/ramap.py`, pj, '--', bin])
+    const m = JSON.parse(readFileSync(pj, 'utf8'))
+    console.log(`\n=== PAGES ${program} ${label}: snapshot ${m.snap_vmrss_kb} kB ${m.data_error ?? ''}`)
+    for (const [k, v] of Object.entries(m.classes).sort((a, b) => b[1].Rss - a[1].Rss)) console.log(`class ${k} ${v.Rss} kB`)
+    for (const s of m.data_sections ?? []) {
+      if (s.resident < 8192) continue
+      console.log(`section ${s.name}: resident ${s.resident} of ${s.size} B, ${s.in_symbols} B of it in sized symbols`)
+      console.log('  groups: ' + s.groups.map((g) => `${g[0]}=${g[1]}(${g[2]})`).join(' '))
+      console.log('  top: ' + s.top.map((t) => `${t[0]}=${t[2]}/${t[1]}`).join(' '))
+    }
+  }
+  process.exit(0)
+}
 const sj = `${out}/ramap.json`
 await run(['python3', `${ROOT}/harness/ramap.py`, sj, '--', plain])
 try {

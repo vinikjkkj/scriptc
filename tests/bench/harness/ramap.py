@@ -99,8 +99,10 @@ def read_pagemap(maps):
     except Exception:
         return res
     try:
+        ends = {mp['end'] for mp in maps if os.path.basename(mp['name']) == exe_base}
         for mp in maps:
-            if os.path.basename(mp['name']) == exe_base and 'x' in mp['perms']:
+            # every mapping of the main binary, and the anonymous mapping that continues it (.bss past the file)
+            if os.path.basename(mp['name']) == exe_base or (mp['name'] in ('', '[anon]') and mp['start'] in ends):
                 npg = (mp['end'] - mp['start']) // 4096
                 raw = os.pread(fd, npg * 8, (mp['start'] // 4096) * 8)
                 if len(raw) != npg * 8: continue
@@ -229,8 +231,10 @@ def analyze(maps, pm, rss2, hwm2):
             for (s0, e0, bm) in pm:
                 for i, b in enumerate(bm):
                     if b: pages[(s0 + i * 4096)] = 1
-            res_pages = len(pages)
-            tot_pages = sum(len(bm) for (_, _, bm) in pm)
+            xr = [(m['start'], m['end']) for m in exe_maps if 'x' in m['perms']]
+            xpm = [e for e in pm if (e[0], e[1]) in xr]
+            res_pages = sum(sum(bm) for (_, _, bm) in xpm)
+            tot_pages = sum(len(bm) for (_, _, bm) in xpm)
             by_origin = {}; funcs = []; attributed = 0
             for (a, sz, name) in syms:
                 if sz <= 0: continue
@@ -257,6 +261,46 @@ def analyze(maps, pm, rss2, hwm2):
             res['text_top30'] = [{'name': n, 'size': sz, 'bytes_in_resident_pages': rb, 'origin': o} for (sz, rb, n, o) in funcs[:30]]
     except Exception as e:
         res['text_error'] = repr(e)
+    # ---- resident bytes of the data sections, by section and by symbol
+    try:
+        binp = exe_path or cmd[0]
+        exe_maps = [m for m in maps if os.path.basename(m['name']) == exe_base]
+        lowest = min(exe_maps, key=lambda m: m['start'])
+        secs = []
+        for l in subprocess.run(['readelf', '-S', '-W', binp], capture_output=True, text=True).stdout.split('\n'):
+            m = re.match(r'\s*\[\s*\d+\]\s+(\S+)\s+\S+\s+([0-9a-f]+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+[0-9a-f]+\s+([A-Za-z]*)\s', l)
+            if m and 'A' in m.group(4) and 'X' not in m.group(4) and 'T' not in m.group(4):
+                secs.append((m.group(1), int(m.group(2), 16), int(m.group(3), 16)))
+        bias = lowest['start'] - lowest['pgoff'] if secs and secs[0][1] < lowest['start'] else 0
+        pages = set()
+        for (s0, e0, bm) in pm:
+            for i, b in enumerate(bm):
+                if b: pages.add(s0 + i * 4096)
+        def resident(a, sz):
+            n = 0; pg = a & ~4095
+            while pg < a + sz:
+                if pg in pages: n += min(a + sz, pg + 4096) - max(a, pg)
+                pg += 4096
+            return n
+        syms = []
+        for l in subprocess.run(['nm', '-S', '--defined-only', '-n', binp], capture_output=True, text=True).stdout.split('\n'):
+            f = l.split()
+            if len(f) == 4 and f[2] in 'rRdDbBvVuG': syms.append((int(f[0], 16), int(f[1], 16), f[3]))
+        out_secs = []
+        for (name, addr, size) in secs:
+            mine = [(a, sz, n) for (a, sz, n) in syms if addr <= a < addr + size and sz > 0]
+            rs = [(resident(a + bias, sz), sz, n) for (a, sz, n) in mine]
+            grp = {}
+            for r, sz, n in rs:
+                if not r: continue
+                g = re.sub(r'(__x25_.*|_[0-9a-z]{5,7}|[.][0-9]+|_[0-9]+)$', '', n)[:32]
+                e = grp.setdefault(g, [0, 0]); e[0] += r; e[1] += 1
+            rs.sort(reverse=True)
+            out_secs.append({'name': name, 'size': size, 'resident': resident(addr + bias, size), 'in_symbols': sum(r for r, _, _ in rs),
+                             'top': [[n, sz, r] for r, sz, n in rs[:25] if r], 'groups': sorted([[g, v[0], v[1]] for g, v in grp.items()], key=lambda x: -x[1])[:15]})
+        res['data_sections'] = out_secs
+    except Exception as e:
+        res['data_error'] = repr(e)
 
     return res
 
