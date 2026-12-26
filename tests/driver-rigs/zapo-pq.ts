@@ -462,9 +462,10 @@ async function scheduled(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const [mode, first, second] = process.argv.slice(2);
-  if (mode === "init") return init(first!);
-  if (mode === "step") return step(first!, second!);
+  const args = process.argv.slice(2);
+  const mode = args.length > 0 ? args[0]! : "";
+  if (mode === "init") return init(args[1]!);
+  if (mode === "step") return step(args[1]!, args[2]!);
   console.log("x25519", (await X25519.generateKeyPair()).pubKey.length);
   await kem();
   coex();
