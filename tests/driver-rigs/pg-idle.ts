@@ -20,10 +20,10 @@ function reset(): Promise<void> {
 const admin = new Pool({ ...config, port: 5432, max: 1 });
 
 async function phase(name: string, port: number): Promise<void> {
+  let first = true;
   const step = (what: string): void => {
     if (first) console.error("step", name, what);
   };
-  let first = true;
   step("start");
   const pool = new Pool({ ...config, port });
   step("pool made");
