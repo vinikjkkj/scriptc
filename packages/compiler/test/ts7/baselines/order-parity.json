@@ -21458,6 +21458,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27720-stream-hooks-called-by-name.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27720-stream-hooks-called-by-name.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27721-stream-option-records-spread-on-every-class.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27721-stream-option-records-spread-on-every-class.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
