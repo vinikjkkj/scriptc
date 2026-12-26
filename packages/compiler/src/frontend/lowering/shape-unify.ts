@@ -283,6 +283,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     const built = unmasked.get(m);
     if (built !== undefined) return built;
     if (component.some((x) => keyedShapes().has(x))) return "computed-key";
+    if (component.some((x) => L.restSourceShapes.has(x))) return "rest";
     return component.some((x) => L.completedSpreadSites.some((site) => site.shapeId === x)) ? "spread" : null;
   };
 
