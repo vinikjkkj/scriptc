@@ -19420,6 +19420,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26745-https-uploads-arrive-intact.ts": {
+   "order": [
+    "<repo>/tests/corpus/26745-https-uploads-arrive-intact.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts": {
    "order": [
     "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts"
