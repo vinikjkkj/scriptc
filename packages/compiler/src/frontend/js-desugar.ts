@@ -871,6 +871,107 @@ function tsHelperVarEdits(fileName: string, text: string): string | null {
   return out + text.slice(at);
 }
 
+/* THE ASYNC FUNCTION tsc EMITS BELOW ES2017. A CommonJS package built for
+ * ES2015 spells every `async` function as
+ *
+ *     return __awaiter(this, void 0, void 0, function* () {
+ *       const a = yield step();
+ *     });
+ *
+ * over the `__awaiter` helper, whose generator parameter has no type: the
+ * generator cannot cross that call, and its `yield` results are implicit
+ * `any`. The helper defines the call as running the generator as the body of
+ * an async function (each `yield` is an `await`, the thrown value rejects,
+ * the returned one resolves), so the call becomes that function again,
+ * `(async () => { const a = await (step()); })()`: the arrow keeps the `this`
+ * the helper applies the generator with. Only the helper as tsc spells it,
+ * declared at the top level, and only a call whose generator takes nothing,
+ * delegates nothing (`yield*`) and reads no `arguments`; the helper goes when
+ * every use of it was rewritten. Line breaks are untouched. */
+const TS_AWAITER_PREFILTER = /\b__awaiter\s*\(/;
+
+function tsAwaiterEdits(fileName: string, text: string): string | null {
+  if (!TS_AWAITER_PREFILTER.test(text)) return null;
+  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  let helper: ts.VariableStatement | null = null;
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt) || stmt.declarationList.declarations.length !== 1) continue;
+    const d = stmt.declarationList.declarations[0]!;
+    if (!ts.isIdentifier(d.name) || d.name.text !== "__awaiter" || d.initializer === undefined) continue;
+    const body = d.initializer.getText(sf);
+    if (body.includes("generator.apply(thisArg, _arguments || [])") && body.includes("function adopt(value)")) helper = stmt;
+  }
+  if (helper === null) return null;
+  const isUndefined = (e: ts.Expression): boolean =>
+    (ts.isVoidExpression(e) && ts.isNumericLiteral(e.expression)) || (ts.isIdentifier(e) && e.text === "undefined");
+  const edits: Edit[] = [];
+  let kept = false;
+  // A generator body the async form answers the same way: collects its `yield`s.
+  const yieldsOf = (fn: ts.FunctionExpression, thisBound: boolean): ts.YieldExpression[] | null => {
+    const yields: ts.YieldExpression[] = [];
+    let ok = true;
+    const visit = (n: ts.Node, ownThis: boolean, ownYield: boolean): void => {
+      if (!ok) return;
+      if (ownThis && ts.isIdentifier(n) && n.text === "arguments") ok = false;
+      if (ownThis && !thisBound && n.kind === ts.SyntaxKind.ThisKeyword) ok = false;
+      if (ownYield && ts.isYieldExpression(n)) {
+        if (n.asteriskToken !== undefined) ok = false;
+        else yields.push(n);
+      }
+      // A nested function has its own `this` and `yield`; an arrow has only its own `yield` rules (it has none).
+      const nested = ts.isFunctionLike(n);
+      const arrow = ts.isArrowFunction(n);
+      n.forEachChild((c) => visit(c, ownThis && (!nested || arrow), ownYield && !nested));
+    };
+    fn.body.forEachChild((c) => visit(c, true, true));
+    return ok ? yields : null;
+  };
+  const visit = (n: ts.Node): void => {
+    if (n === helper) return;
+    if (ts.isIdentifier(n) && n.text === "__awaiter") {
+      const call = n.parent;
+      const rewrite = (): boolean => {
+        if (!ts.isCallExpression(call) || call.expression !== n || call.arguments.length !== 4) return false;
+        const [self, args, promise, gen] = call.arguments as unknown as [ts.Expression, ts.Expression, ts.Expression, ts.Expression];
+        const thisBound = self.kind === ts.SyntaxKind.ThisKeyword;
+        if ((!thisBound && !isUndefined(self)) || !isUndefined(args) || !isUndefined(promise)) return false;
+        if (!ts.isFunctionExpression(gen) || gen.asteriskToken === undefined || gen.name !== undefined || gen.parameters.length !== 0) return false;
+        const yields = yieldsOf(gen, thisBound);
+        if (yields === null) return false;
+        // As a statement of its own the call's value is dropped, and `void` keeps a leading `(` from joining the line above.
+        const lead = ts.isExpressionStatement(call.parent) ? "void " : "";
+        edits.push({ start: call.getStart(sf), end: gen.body.getStart(sf), text: `${lead}(async () => ` });
+        edits.push({ start: gen.body.getEnd(), end: call.getEnd(), text: ")()" });
+        for (const y of yields) {
+          if (y.expression === undefined) {
+            edits.push({ start: y.getStart(sf), end: y.getEnd(), text: "await void 0" });
+            continue;
+          }
+          edits.push({ start: y.getStart(sf), end: y.expression.getStart(sf), text: "await (" });
+          edits.push({ start: y.expression.getEnd(), end: y.expression.getEnd(), text: ")" });
+        }
+        return true;
+      };
+      if (!rewrite()) kept = true;
+    }
+    n.forEachChild(visit);
+  };
+  visit(sf);
+  if (edits.length === 0) return null;
+  if (!kept) {
+    const lines = "\n".repeat((helper.getText(sf).match(/\n/g) ?? []).length);
+    edits.push({ start: helper.getStart(sf), end: helper.getEnd(), text: lines });
+  }
+  edits.sort((a, b) => a.start - b.start || a.end - b.end);
+  let out = "";
+  let at = 0;
+  for (const ed of edits) {
+    out += text.slice(at, ed.start) + ed.text;
+    at = ed.end;
+  }
+  return out + text.slice(at);
+}
+
 /* FIELDS INITIALIZED TO UNDEFINED. A class field declared `next = undefined;`
  * (or `void 0`, the spelling tsc and Babel emit for a bare `#x;`) defines the
  * same own property as the bare declaration `next;`: both [[Define]] it as
@@ -2749,6 +2850,10 @@ export function jsDesugar(fileName: string, text: string): string | null {
   {
     const helpers = tsHelperVarEdits(fileName, text);
     if (helpers !== null) return jsDesugar(fileName, helpers) ?? helpers;
+  }
+  {
+    const awaiter = tsAwaiterEdits(fileName, text);
+    if (awaiter !== null) return jsDesugar(fileName, awaiter) ?? awaiter;
   }
   {
     const versioned = versionProbeEdits(fileName, text);
