@@ -415,7 +415,7 @@ function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { dispo
   // CONTEXT imports (`import(`./locales/${x}.js`)`, `import('./plugins/' + name)`): the files the pattern can name join the program as extra
   // roots, so each is a module of the compiled graph (to a fixpoint: an added file may hold its own context imports).
   for (let round = 0; round < 3; round++) {
-    const ctx = contextImportRoots(program);
+    const ctx = [...contextImportRoots(program), ...constantImportRoots(program)];
     if (ctx.length === 0) break;
     if (process.env["SCRIPTC_CTXIMPORT_WHY"] !== undefined) console.error(`[ctximport] round ${round}: +${ctx.length} file(s): ${ctx.join(" ")}`);
     baseRoots.push(...ctx);
@@ -4417,6 +4417,43 @@ export function packageInstalledFrom(fromFile: string, name: string): boolean {
   }
 }
 
+/** Under --provenance-sources, the entries of the packages the program loads with a constant `import(NAME)`: tsgo follows only a literal
+ * specifier, so without a root the package's surface never reaches the program. */
+function constantImportRoots(program: ts.Program): string[] {
+  if (!provenanceSourcesActive()) return [];
+  const have = new Set(program.getSourceFiles().map((s) => s.fileName));
+  const found = new Set<string>();
+  let checker: ts.TypeChecker | null = null;
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !sf.text.includes("import(")) continue;
+    checker ??= program.getTypeChecker();
+    for (const { spec } of constantImportsOf(checker, sf)) {
+      if (!isProvenanceSpecifier(spec)) continue;
+      const entry = resolveProjectImport(sf.fileName, spec);
+      if (entry !== null && !have.has(entry)) found.add(entry);
+    }
+  }
+  return [...found];
+}
+
+/** Every `import()` of a module whose argument the checker pins to one string (or a bounded set of them). */
+function constantImportsOf(checker: ts.TypeChecker, sf: ts.SourceFile): { spec: string; node: ts.CallExpression }[] {
+  const out: { spec: string; node: ts.CallExpression }[] = [];
+  const work: ts.Node[] = [sf];
+  while (work.length > 0) {
+    const node = work.pop()!;
+    if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] !== undefined) {
+      const arg = node.arguments[0];
+      const one = dynamicImportSpecOf(checker, arg);
+      for (const spec of one !== null ? [one] : (boundedImportSpecs(checker, arg) ?? [])) out.push({ spec, node });
+    }
+    ts.forEachChild(node, (child) => {
+      work.push(child);
+    });
+  }
+  return out;
+}
+
 /** The installed npm packages the program's modules load with a provably constant `import()`: each joins the statically compiled set, with the site
  * that asked first. `served` names are the runtime's own and are never compiled. Files with no `import(` text cost one substring test. */
 export function dynamicImportedPackages(load: LoadResult, known: ReadonlySet<string>): Map<string, ReturnType<typeof locOf7>> {
@@ -4425,21 +4462,13 @@ export function dynamicImportedPackages(load: LoadResult, known: ReadonlySet<str
   for (const sf of new Set([...load.moduleOrder, load.entry])) {
     if (sf.isDeclarationFile || !sf.text.includes("import(")) continue;
     checker ??= load.program.getTypeChecker();
-    const work: ts.Node[] = [sf];
-    while (work.length > 0) {
-      const node = work.pop()!;
-      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] !== undefined) {
-        const arg = node.arguments[0];
-        const one = dynamicImportSpecOf(checker, arg);
-        for (const spec of one !== null ? [one] : (boundedImportSpecs(checker, arg) ?? [])) {
-          const name = npmPackageOfSpec(spec);
-          if (name === null || known.has(name) || found.has(name) || isServedPackage(name)) continue;
-          if (packageInstalledFrom(sf.fileName, name)) found.set(name, locOf7(node));
-        }
-      }
-      ts.forEachChild(node, (child) => {
-        work.push(child);
-      });
+    for (const { spec, node } of constantImportsOf(checker, sf)) {
+      const name = npmPackageOfSpec(spec);
+      if (name === null || known.has(name) || found.has(name) || isServedPackage(name)) continue;
+      // A --provenance-sources tree that already answers the specifier compiles it as a static import of it does.
+      const mapped = isProvenanceSpecifier(spec) ? resolveProjectImportSf7(load.program, sf, spec) : null;
+      if (mapped !== null && (!mapped.isDeclarationFile || provenanceTwinDepSf7(load.program, sf, spec) !== null)) continue;
+      if (packageInstalledFrom(sf.fileName, name)) found.set(name, locOf7(node));
     }
   }
   return found;
