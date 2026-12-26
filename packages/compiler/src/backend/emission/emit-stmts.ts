@@ -7,7 +7,7 @@ import type { CEmitter, ScopeEntry } from "./emitter.js";
 import type { IrFunction, IrLocal, IrType } from "../../ir/nodes.js";
 import { isErrorRootedClass } from "../dyn-members.js";
 import { mangleField, mangleGlobal, mangleLocal, mangleRawParam } from "../mangle.js";
-import { BOOL, CAUGHT, numSlotHalf, narrowSlotOf, narrowExtArg, classCbit, errorChainHasInferredFields, errorOwnFlagFor, F64, IrExpr, IrStmt, ORD_MEMBER, orderRecordPlanCached, RUNTIME_ERROR_CLASSES, isRefCounted, ownMaskKeyBit, throwPayloadToDyn } from "../../ir/nodes.js";
+import { BOOL, CAUGHT, numSlotHalf, narrowSlotOf, narrowExtArg, classCbit, errorChainHasInferredFields, errorOwnFlagFor, CLASS_PROPS_FIELD, F64, IrExpr, IrStmt, ORD_MEMBER, orderRecordPlanCached, RUNTIME_ERROR_CLASSES, isRefCounted, ownMaskKeyBit, throwPayloadToDyn } from "../../ir/nodes.js";
 import { boxAccess, cDecl, cStringLiteral, cType, elemAccess, vAdapters } from "./emit-types.js";
 import { KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, ownPresentCondC } from "./emit-shapes.js";
 import { emitStableReceiver, predeclareFieldRunTables, recordKeyC } from "./emit-exprs.js";
@@ -971,7 +971,7 @@ export function emitStmt(E: CEmitter, s: IrStmt): void {
         // the name up in the same flattened list the def carries.)
         const member =
           s.kind === "fieldSet" && RUNTIME_ERROR_CLASSES.has(s.className)
-            ? (s.field === "%code" ? "code" : s.field)
+            ? (s.field === "%code" ? "code" : s.field === CLASS_PROPS_FIELD ? "props" : s.field)
             : mangleField(s.field);
         const field = `${obj.name}->${member}`;
         if (s.kind === "recordSet") {
