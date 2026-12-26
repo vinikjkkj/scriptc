@@ -114,7 +114,15 @@ jobs:
           DRIVER_NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
           SCRIPTC_UNIFY_REPORT: ${{ github.workspace }}/width/unify.jsonl
           SCRIPTC_WIDTH_CENSUS: ${{ github.workspace }}/width/width.jsonl
+          SCRIPTC_WRITEWATCH: "1"
         run: mkdir -p width && bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
+      - name: Run the watched binary (lab)
+        working-directory: rigsrc/tests/driver-rigs
+        run: |
+          set +e
+          timeout 900 "$GITHUB_WORKSPACE/out/${{ matrix.driver }}.bin" > "$GITHUB_WORKSPACE/width/run.out" 2> "$GITHUB_WORKSPACE/width/ww.txt"
+          echo "exit $?"
+          grep -c . "$GITHUB_WORKSPACE/width/ww.txt"; grep "^WW first" "$GITHUB_WORKSPACE/width/ww.txt" | head -100; tail -5 "$GITHUB_WORKSPACE/width/run.out"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
