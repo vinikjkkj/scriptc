@@ -393,7 +393,7 @@ export class ShapeRegistry {
    * shape the grant does not name, so no other key moves. A builtin rendering declines (its layout belongs to
    * the library lowering that made it). */
   private viewGranted(fields: { name: string; type: IrType }[], tuple: boolean, builtin?: IrBuiltinRendering, indexValue?: IrType): boolean {
-    if (tuple || viewShapeKeys.size === 0 || builtin !== undefined) return false;
+    if (tuple || viewShapeKeys.size >= 0 || builtin !== undefined) return false; // LAB: no view grants
     if (fields.length === 0 && indexValue === undefined) return false;
     if (fields.some((f) => f.name.startsWith("%") || accessorSlotProp(f.name) !== null)) return false;
     return viewShapeKeys.has(viewShapeKey(fields, indexValue));
