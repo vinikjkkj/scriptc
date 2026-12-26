@@ -1,7 +1,7 @@
 /* LAB ONLY (dynmysql): which fields and parameters of mysql2's classes end up untyped, and what is assigned to them. */
 import type { IrModule, IrType } from "./nodes.js";
 
-const WANT = /(^|_)(PacketParser|Packet|BaseConnection|Connection|PoolConnection|Command|Query|Execute|TextRow|ColumnDefinition)$/;
+const WANT = /(^|[._%])(PacketParser|Packet|BaseConnection|Connection|PoolConnection|Command|Query|Execute|TextRow|ColumnDefinition)$/;
 
 const show = (t: IrType | undefined): string => {
   if (t === undefined) return "?";
@@ -22,6 +22,7 @@ export function labCensus(mod: IrModule): void {
   const out = (s: string): void => console.error(`CENSUS ${s}`);
   const classes = (mod.classes ?? []).filter((c) => WANT.test(c.name));
   const names = new Set(classes.map((c) => c.name));
+  out(`classes ${(mod.classes ?? []).length}, wanted ${classes.length}; sample ${(mod.classes ?? []).slice(0, 8).map((c) => c.name).join(" ")}`);
   const sets = new Map<string, Map<string, number>>();
   const calls = new Map<string, Map<string, number>>();
   const closures = new Map<string, number>();
@@ -77,7 +78,7 @@ export function labCensus(mod: IrModule): void {
     const fields = (c as unknown as { fields: { name: string; type: IrType }[] }).fields;
     for (const f of fields) out(`  field ${c.name}.${f.name} ${show(f.type)} <= ${top(sets.get(`${c.name}.${f.name}`), 6)}`);
     for (const fn of mod.functions) {
-      if (!fn.name.startsWith(`%${c.name}.`) && !fn.name.startsWith(`%unbound.${c.name}.`)) continue;
+      if (!fn.name.includes(`${c.name}.`)) continue;
       const ps = fn.params.map((p, i) => `${p.name}:${show(p.type)}${p.type.kind === "dyn" ? ` <= ${top(calls.get(`${fn.name}#${i}`), 4)}` : ""}`);
       out(`  fn ${fn.name} (${ps.join("; ")}) -> ${show(fn.returnType)}`);
     }
