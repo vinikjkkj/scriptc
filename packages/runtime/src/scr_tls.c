@@ -415,6 +415,8 @@ typedef struct ScrTlsCli {
   /* tls.connect's `session` option: the decoded mbedTLS session, offered on
    * the handshake (mbedtls_ssl_set_session). NULL = a full handshake. Owned. */
   mbedtls_ssl_session *resume;
+  /* tls.connect's `secureContext` (+1): the conf points into its certificate and key */
+  ScrSecureCtx *ctx;
 } ScrTlsCli;
 
 /* The default trust anchors when no `ca` option is given: the system
@@ -587,6 +589,7 @@ static void scr_tls_cli_free(ScrTlsCli *c) {
   free(c->hostname);
   scr_dyn_release(c->identity);
   free(c->verify_name);
+  scr_secure_ctx_release(c->ctx);
   if (c->resume != NULL) {
     mbedtls_ssl_session_free(c->resume);
     free(c->resume);
@@ -3293,6 +3296,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   bool reject = true;
   ScrBytes *ca = NULL;
   ScrBytes *session_bytes = NULL; /* owned: the `session` option's bytes */
+  ScrSecureCtx *sctx = NULL;      /* borrowed: the `secureContext` option */
   ScrDyn *ident = NULL; /* owned: the checkServerIdentity option, moved into the client config */
   const ScrStr *servername = NULL;
   const ScrStr *opt_host = NULL;
@@ -3405,6 +3409,10 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
         if (idle_ms != 0 && !scr_net_timer_duration(&idle_ms, "msecs")) ok = false;
         continue;
       }
+      if (strcmp(e->key, "secureContext") == 0 && v->kind == SCR_DYN_HANDLE && v->v.handle.tag == SCR_DYNH_SECURE_CTX) {
+        sctx = (ScrSecureCtx *)v->v.handle.ptr;
+        continue;
+      }
       if (strcmp(e->key, "socket") == 0 && v->kind == SCR_DYN_HANDLE && v->v.handle.tag == SCR_DYNH_NET_SOCKET) {
         under = (ScrNetSocket *)v->v.handle.ptr;
         continue;
@@ -3455,9 +3463,19 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   } else {
     s = scr_net_connect_host(port, dial_host, cb); /* cb fires post-handshake — secureConnect */
   }
+  /* a secureContext replaces the `ca` option (Node builds the context from the options only without one) */
+  const ScrBytes *anchors = sctx != NULL ? sctx->ca : ca;
   ScrTlsCli *cli = scr_tls_cli_new2(verify_host, reject,
-                                     ca != NULL ? (const char *)ca->data : NULL,
-                                     ca != NULL ? ca->len : 0, !reject);
+                                     anchors != NULL ? (const char *)anchors->data : NULL,
+                                     anchors != NULL ? anchors->len : 0, !reject);
+  if (sctx != NULL) {
+    cli->ctx = scr_secure_ctx_retain(sctx);
+    if (sctx->has_cert && sctx->has_key && mbedtls_ssl_conf_own_cert(&cli->conf, &sctx->cert, &sctx->pk) != 0) scr_tls_oom();
+    if (sctx->minv != SCR_TLS_V_NONE)
+      mbedtls_ssl_conf_min_tls_version(&cli->conf, sctx->minv == SCR_TLS_V_TLS13 ? MBEDTLS_SSL_VERSION_TLS1_3 : MBEDTLS_SSL_VERSION_TLS1_2);
+    if (sctx->maxv != SCR_TLS_V_NONE && sctx->maxv != SCR_TLS_V_TLS13)
+      mbedtls_ssl_conf_max_tls_version(&cli->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+  }
   cli->identity = ident;
   ident = NULL;
   if (session_bytes != NULL) {
