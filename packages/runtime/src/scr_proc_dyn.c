@@ -95,7 +95,7 @@ static ScrDyn *scr_ps_write_dyn(int fd, ScrDyn *const *args, size_t argc) {
 #else
     ScrClosure *clo = scr_closure_new((void *)scr_ps_cb_fire, 1);
     /* The box traces its dyn payload, so the collector sees the callback's own references. */
-    clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+    clo->caps[0] = scr_box_new_dyn();
     scr_box_set_ref(clo->caps[0], scr_dyn_retain((ScrDyn *)cb));
     scr_next_tick(clo);
 #endif

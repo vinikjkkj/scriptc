@@ -120,7 +120,7 @@ bool scr_dyn_listener_is(const ScrClosure *cb) {
 
 static ScrClosure *scr_dyn_listener_closure(const ScrDyn *cb, void *fire) {
   ScrClosure *clo = scr_closure_new(fire, 1);
-  ScrBox *box = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, NULL);
+  ScrBox *box = scr_box_new_dyn();
   scr_box_set_ref(box, scr_dyn_retain((ScrDyn *)cb));
   clo->caps[0] = box;
   return clo;

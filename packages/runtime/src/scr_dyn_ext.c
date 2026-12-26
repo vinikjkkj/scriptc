@@ -163,7 +163,7 @@ static void scr_fs_cb_finish(ScrDyn *cb, ScrDyn *const *vals, size_t nvals, cons
 static ScrClosure *scr_fs_cb_closure(void (*fire)(ScrClosure *), size_t n, const ScrDyn *const *vals) {
   ScrClosure *clo = scr_closure_new((void *)fire, n);
   for (size_t i = 0; i < n; i++) {
-    clo->caps[i] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+    clo->caps[i] = scr_box_new_dyn();
     scr_box_set_ref(clo->caps[i], scr_dyn_retain((ScrDyn *)vals[i]));
   }
   return clo;
@@ -809,9 +809,9 @@ ScrDyn *scr_fs_read_cb(const ScrDyn *fd, const ScrDyn *buffer, const ScrDyn *a2,
       scr_trap("scriptc: internal error: fs.read callback reached in a library build — please report this");
 #else
       ScrClosure *clo = scr_closure_new((void *)scr_fs_read_zero_tick, 2);
-      clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+      clo->caps[0] = scr_box_new_dyn();
       scr_box_set_ref(clo->caps[0], scr_dyn_retain((ScrDyn *)buf));
-      clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+      clo->caps[1] = scr_box_new_dyn();
       scr_box_set_ref(clo->caps[1], scr_dyn_retain((ScrDyn *)callback));
       scr_next_tick(clo);
       result = scr_dyn_retain(scr_dyn_undefined());
@@ -960,7 +960,7 @@ ScrDyn *scr_fs_lchmod_sync_chk(const ScrDyn *path, const ScrDyn *mode) {
 ScrPromise *scr_fsp_readdir_dyn(const ScrDyn *path, const ScrDyn *opts) {
   ScrDyn *r = scr_fs_readdir_dyn(path, opts);
   if (r == NULL) r = scr_dyn_retain(scr_dyn_undefined());
-  return scr_promise_settled_ref(r, &scr_dyn_retain_v, &scr_dyn_release_v, NULL);
+  return scr_promise_settled_ref(r, &scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
 }
 
 ScrPromise *scr_fsp_lchmod_chk(const ScrDyn *path, const ScrDyn *mode) {

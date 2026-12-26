@@ -1709,14 +1709,14 @@ static ScrDyn *dyn_bind_func(ScrDyn *fn, ScrDyn *const *args, size_t argc) {
   /* The boxes are TRACED: a bound function stored on the very object it is bound to (an instance wrapping one of its methods) is a cycle
    * through these captures, and an untraced box hides it from the collector. */
   ScrClosure *clo = scr_closure_new((void *)dyn_bound_fn_thunk, 3 + nb);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain(fn));
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+  clo->caps[1] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[1], scr_dyn_retain(argc >= 1 ? args[0] : scr_dyn_undefined()));
-  clo->caps[2] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+  clo->caps[2] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[2], nameDyn); /* takes the +1 */
   for (size_t i = 0; i < nb; i++) {
-    clo->caps[3 + i] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+    clo->caps[3 + i] = scr_box_new_dyn();
     scr_box_set_ref(clo->caps[3 + i], scr_dyn_retain(args[1 + i]));
   }
   uint32_t target_len = scr_dyn_fn_len(fn);
@@ -1935,9 +1935,9 @@ ScrDyn *scr_dyn_intrinsic_method_get(ScrDyn *recv, const ScrStr *key) {
    * and `o.hasOwnProperty.call(x, k)` run it over the call's receiver, as Node does. */
   if (dyn_name_is(key->data, "hasOwnProperty")) return dyn_objproto_shared_fn("hasOwnProperty");
   ScrClosure *clo = scr_closure_new((void *)dyn_bound_intrinsic_thunk, 2);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain(recv));
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   ScrDyn *nameBox = scr_dyn_new_str((ScrStr *)key); /* retains key */
   scr_box_set_ref(clo->caps[1], nameBox);           /* takes the +1 */
   return scr_dyn_new_func(clo, dyn_bound_intrinsic_thunk, 0, "()", "bound");
@@ -2130,9 +2130,9 @@ ScrDyn *scr_dyn_objinst_miss(ScrDyn *d, const ScrStr *key) {
     /* Object.prototype's own methods read as functions, bound over the same
      * dispatch a call takes (the member-method rule above). */
     ScrClosure *clo = scr_closure_new((void *)dyn_bound_intrinsic_thunk, 2);
-    clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+    clo->caps[0] = scr_box_new_dyn();
     scr_box_set_ref(clo->caps[0], scr_dyn_retain(d));
-    clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+    clo->caps[1] = scr_box_new_dyn();
     ScrDyn *nameBox = scr_dyn_new_str((ScrStr *)key);
     scr_box_set_ref(clo->caps[1], nameBox);
     return scr_dyn_new_func(clo, dyn_bound_intrinsic_thunk, 0, "()", "bound");
@@ -2169,9 +2169,9 @@ ScrDyn *scr_dyn_objinst_miss(ScrDyn *d, const ScrStr *key) {
     if (key->len == 8 && memcmp(key->data, "toString", 8) == 0) {
       /* Error.prototype.toString, as a function bound over the call path. */
       ScrClosure *clo = scr_closure_new((void *)dyn_bound_intrinsic_thunk, 2);
-      clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+      clo->caps[0] = scr_box_new_dyn();
       scr_box_set_ref(clo->caps[0], scr_dyn_retain(d));
-      clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+      clo->caps[1] = scr_box_new_dyn();
       scr_box_set_ref(clo->caps[1], scr_dyn_new_str((ScrStr *)key));
       return scr_dyn_new_func(clo, dyn_bound_intrinsic_thunk, 0, "()", "bound");
     }
@@ -5249,7 +5249,7 @@ ScrDyn *scr_dyn_proxy_revocable(const ScrDyn *target, const ScrDyn *handler, boo
   ScrDyn *p = scr_dyn_proxy_new(target, handler, strict);
   if (p == NULL) return NULL;
   ScrClosure *clo = scr_closure_new((void *)scr_px_revoke_thunk, 1);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain(p));
   ScrDyn *revoke = scr_dyn_new_func(clo, scr_px_revoke_thunk, 0, "()", "");
   ScrDyn *out = scr_dyn_new_obj();
