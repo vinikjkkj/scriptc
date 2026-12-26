@@ -19916,6 +19916,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26794-tls-connect-alpn-and-dial-options.ts": {
+   "order": [
+    "<repo>/tests/corpus/26794-tls-connect-alpn-and-dial-options.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2680-nested-container-map-value.ts": {
    "order": [
     "<repo>/tests/corpus/2680-nested-container-map-value.ts"
