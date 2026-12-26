@@ -75,6 +75,12 @@ export function fallbackDtsPath(): string {
   return tsgoPath(require.resolve("@scriptc/compiler/scriptc-node-fallback.d.ts"));
 }
 
+/** Path of the shipped `Blob`/`File` fallback declarations — part of the program under the fallback's condition, unless a script
+ * file of the program declares one of the two names itself. */
+export function blobDtsPath(): string {
+  return tsgoPath(require.resolve("@scriptc/compiler/scriptc-blob-fallback.d.ts"));
+}
+
 /** Path of the shipped `better-sqlite3` declarations — part of the
  * program only when the project resolves no better-sqlite3 types of its
  * own, the fallback arrangement one function up and for its reason (with
