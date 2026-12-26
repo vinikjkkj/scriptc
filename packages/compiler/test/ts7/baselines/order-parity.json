@@ -20670,6 +20670,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27463-destructure-defaults-records/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27463-destructure-defaults-records/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27464-rest-keeps-undefined-keys/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27464-rest-keeps-undefined-keys/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27465-spread-undefined-into-record/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27465-spread-undefined-into-record/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts": {
    "order": [
     "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts"
