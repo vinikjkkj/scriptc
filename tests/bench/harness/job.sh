@@ -102,6 +102,11 @@ if [ "${PREPCOUNT:-0}" = 1 ]; then
   $BENCH_NODE "$BENCH_DIR/harness/prepcount.mjs" node "${arms[@]}" | tee "$BENCH_WORK/prepcount.txt"
   cp "$BENCH_WORK/prepcount.txt" "$ART/prepcount.txt"
 fi
+# lab/dynmysql: PERFPHASE=<scenario> (extra_env, with perf=1) profiles that scenario only, per compiled arm, and stops
+if [ -n "${PERFPHASE:-}" ]; then
+  $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" "$PERFPHASE" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit "${PIPESTATUS[0]}"
+fi
 # lab/dynmysql: PGDIAG=1 (extra_env) traces the socket calls of every built arm and of Node, and times corpus 27250 with every compiler
 if [ "${PGDIAG:-0}" = 1 ]; then
   sudo apt-get update -q >/dev/null && sudo apt-get install -y -q strace >/dev/null
