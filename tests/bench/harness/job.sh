@@ -31,7 +31,30 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
 }
 labecho() { for _f in "$ART"/*.txt; do [ -f "$_f" ] || continue; echo "=== LABECHO $(basename "$_f") ($(wc -c < "$_f") bytes, first 30000 shown)"; head -c 30000 "$_f"; echo; echo "=== END LABECHO"; done; }
 arms=()
+# lab/cpucore: ENVARMS="name:backend:VAR=value|..." = one arm per item, the candidate compiler built with that one variable set ("name:backend:" = none)
+envarms() { # <rest|store>
+  local item name be kv o f
+  IFS='|' read -ra _items <<< "$ENVARMS"
+  for item in "${_items[@]}"; do
+    name=${item%%:*}; be=${item#*:}; be=${be%%:*}; kv=${item#*:*:}; o=$BENCH_WORK/out/cand-$name
+    ( [ -n "$kv" ] && export "$kv"
+      if [ "$1" = rest ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$be" "$o"; else SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$1" "$be" "$o" plain; fi ) || echo "build of arm $name failed"
+    if [ "$1" = rest ]; then f=$o/zapo-rest-mysql-$be.bin; else f=$o/messaging-$1-$be.bin; fi
+    [ -f "$f" ] && { chmod +x "$f"; arms+=("cand-$name:$f"); echo "LABARM $name text=$(readelf -SW "$f" | awk '{sub(/^.*\] */,"")} $1==".text"{print strtonum("0x"$5)}') file=$(stat -c %s "$f")"; }
+    grep -h "SCR_LAB_RULE" "$o"/*.log | head -2
+  done
+}
+labsmaps() { # resident code and data of the binary at peak, per arm
+  for _j in "$BENCH_WORK"/result/*.smaps.json "$BENCH_WORK"/result/*.smaps/smaps.json; do [ -f "$_j" ] || continue
+    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); c=d.get("classes",{}); print("LABSMAPS", sys.argv[1].split("result/")[1], "peak", d.get("peak_vmrss_kb"), " ".join("%s=%d"%(k.split(":")[-1],v["Rss"]) for k,v in c.items() if k.startswith("main-binary")))' "$_j"; done
+}
 if [ "$program" = rest ]; then
+  if [ -n "${ENVARMS:-}" ]; then
+    envarms rest
+    [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
+    $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "$REPS" --smaps "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+    labsmaps; summary "$BENCH_WORK/result"; report "$BENCH_WORK/result"; exit 0
+  fi
   if [ -n "${BACKENDS:-}" ]; then
     for side in "${sides[@]}"; do
       for be in $BACKENDS; do
@@ -80,6 +103,7 @@ if [ -n "${BACKENDS:-}" ]; then # both backends as arms of one run: plain binari
   done
   VARIANTS=
 fi
+if [ -n "${ENVARMS:-}" ]; then envarms "$store"; VARIANTS=; fi
 for side in "${sides[@]}"; do
   [ -z "$VARIANTS" ] && break
   o=$BENCH_WORK/out/$side
@@ -115,6 +139,7 @@ flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${PERF:-0}" = 1 ] && flags+=(--perf)
 [ "${THREADS:-0}" = 1 ] && export PMON_THREADS=1   # pmon samples every thread of the lane and of its child (report.mjs prints them)
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+labsmaps
 summary "$BENCH_WORK/result"
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
 report "$BENCH_WORK/result"
