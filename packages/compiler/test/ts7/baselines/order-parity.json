@@ -19588,6 +19588,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26717-http-own-agent-receives-the-options.ts": {
+   "order": [
+    "<repo>/tests/corpus/26717-http-own-agent-receives-the-options.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2672-http-request-response-callback.ts": {
    "order": [
     "<repo>/tests/corpus/2672-http-request-response-callback.ts"
