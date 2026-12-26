@@ -19490,6 +19490,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26729-https-request-options-typed-the-way-config-passes-them.ts": {
+   "order": [
+    "<repo>/tests/corpus/26729-https-request-options-typed-the-way-config-passes-them.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts": {
    "order": [
     "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts"
