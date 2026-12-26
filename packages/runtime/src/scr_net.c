@@ -4470,6 +4470,10 @@ void *scr_net_server_get_http_ctx(ScrNetServer *s) { return s->http_ctx; }
 void scr_net_sock_set_native_reader(ScrNetSocket *s, ScrNetNativeDataFn data,
                                      ScrNetNativeEventFn eof, ScrNetNativeEventFn closed,
                                      void *ctx, void (*ctx_free)(void *)) {
+  /* a reader that stepped aside (scr_net_sock_clear_native_reader) left its ctx for whoever comes next to free */
+  if (s->native_data == NULL && s->native_closed == NULL && s->native_ctx != NULL && s->native_ctx != ctx && s->native_ctx_free) {
+    s->native_ctx_free(s->native_ctx);
+  }
   s->native_data = data;
   s->native_eof = eof;
   s->native_closed = closed;
