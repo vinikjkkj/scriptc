@@ -5487,6 +5487,37 @@ function lowerHttpSetTimeoutCall(L: Lowerer, call: ts.CallExpression,
   return { kind: "libCall", fn: fnOn, args: [receiver, ms, cb], type: handleT, loc };
 }
 
+/** The event names Node's ClientRequest emits itself: their listeners live in the native lists. */
+const CLIENT_REQUEST_EVENTS = new Set(["response", "error", "socket", "close", "timeout", "upgrade", "finish", "drain", "abort", "continue",
+  "information", "connect", "prefinish", "newListener", "removeListener"]);
+
+function isProgramEventName(L: Lowerer, node: ts.Expression): boolean {
+  const t = L.typeOf(node);
+  return t.isStringLiteralType() && !CLIENT_REQUEST_EVENTS.has(t.value);
+}
+
+function clientProgramEvent(L: Lowerer, call: ts.CallExpression, member: string): string {
+  const t = L.typeOf(call.arguments[0]!);
+  if (t.isStringLiteralType() && !CLIENT_REQUEST_EVENTS.has(t.value)) return t.value;
+  L.noLowering(
+    `request.${member}(${t.isStringLiteralType() ? `"${t.value}"` : "non-literal event"}, ...)`,
+    call.arguments[0]!,
+    "the event is a literal name the request does not emit itself (the request emits its own events)",
+  );
+}
+
+function clientEventArg(L: Lowerer, node: ts.Expression, value: IrExpr): IrExpr {
+  const out = L.coerceInto(node, value, DYN);
+  if (out.type.kind !== "dyn") L.noLowering(`a '${L.fmt(value.type)}' argument of a ClientRequest event`, node, NARROW_DATA_HINT);
+  return out;
+}
+
+/** `method` on the request as a dynamic value: the runtime's own ClientRequest members. */
+function clientEventsCall(receiver: IrExpr, method: string, args: IrExpr[], access: ts.PropertyAccessExpression, loc: SrcLoc): IrExpr {
+  const recv: IrExpr = { kind: "libCall", fn: "http.clientEvents", args: [receiver], type: DYN, loc };
+  return { kind: "dynInvoke", recv, method, calleeName: access.getText(), args, type: DYN, loc };
+}
+
 function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression,): IrExpr | null {
   if (L.mapTypeOf(L.typeOf(access.expression))?.kind !== "httpClientReq") return null;
@@ -5527,14 +5558,27 @@ function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
     }
     L.noLowering(`${name} of '${L.fmt(data.type)}' data`, args[0] ?? call, NARROW_DATA_HINT);
   }
-  if (name === "onSocket" && args.length === 1) {
+  if (name === "onSocket" && (args.length === 1 || args.length === 2)) {
     requireStatementPosition(L, call, "request.onSocket(socket)");
     const receiver = L.lowerExpr(access.expression);
     const sock = L.lowerExpr(args[0]!);
-    if (sock.type.kind !== "netSocket") {
-      L.noLowering(`onSocket of '${L.fmt(sock.type)}'`, args[0]!, "the argument is a net.Socket");
+    if (args.length === 1 && sock.type.kind === "netSocket") {
+      return { kind: "libCall", fn: "http.clientAssignSocket", args: [receiver, sock], type: VOID, loc };
     }
-    return { kind: "libCall", fn: "http.clientAssignSocket", args: [receiver, sock], type: VOID, loc };
+    // onSocket(null, error), or a socket known only at run time: the runtime's own member checks and takes both.
+    const passed = [clientEventArg(L, args[0]!, sock), ...args.slice(1).map((a) => clientEventArg(L, a, L.lowerExpr(a)))];
+    return clientEventsCall(receiver, "onSocket", passed, access, loc);
+  }
+  if (name === "emit" && args.length >= 1) {
+    const event = clientProgramEvent(L, call, name);
+    const receiver = L.lowerExpr(access.expression);
+    const passed: IrExpr[] = [{ kind: "dynFrom", value: { kind: "strLit", value: event, type: STRING, loc }, type: DYN, loc }];
+    for (const a of args.slice(1)) {
+      const literal = ts.isObjectLiteralExpression(a) || ts.isArrayLiteralExpression(a);
+      passed.push(clientEventArg(L, a, literal ? L.lowerExprExpecting(a, DYN) : L.lowerExpr(a)));
+    }
+    const emitted = clientEventsCall(receiver, "emit", passed, access, loc);
+    return ts.isExpressionStatement(call.parent) ? emitted : L.coerceInto(call, emitted, BOOL);
   }
   if (name === "destroy") {
     requireStatementPosition(L, call, "request.destroy()");
@@ -5570,6 +5614,35 @@ function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
       };
     }
     return { kind: "libCall", fn: "http.clientDestroy", args: [receiver], type: VOID, loc };
+  }
+  if (name === "listenerCount" && args.length === 1 && isProgramEventName(L, args[0]!)) {
+    const event = clientProgramEvent(L, call, name);
+    const receiver = L.lowerExpr(access.expression);
+    const passed: IrExpr[] = [{ kind: "dynFrom", value: { kind: "strLit", value: event, type: STRING, loc }, type: DYN, loc }];
+    return L.coerceInto(call, clientEventsCall(receiver, name, passed, access, loc), F64);
+  }
+  if ((name === "on" || name === "once" || name === "addListener" || name === "prependListener" || name === "prependOnceListener" ||
+    name === "off" || name === "removeListener") && args.length === 2 && isProgramEventName(L, args[0]!)) {
+    // An event name the request never emits itself: the program's own, held by the request's emitter.
+    const event = clientProgramEvent(L, call, name);
+    const receiver = L.lowerExpr(access.expression);
+    const passed: IrExpr[] = [
+      { kind: "dynFrom", value: { kind: "strLit", value: event, type: STRING, loc }, type: DYN, loc },
+      clientEventArg(L, args[1]!, L.lowerExpr(args[1]!)),
+    ];
+    if (ts.isExpressionStatement(call.parent)) return clientEventsCall(receiver, name, passed, access, loc);
+    const slot = L.declareHiddenLocal("%reqchain", receiver.type);
+    const held: IrExpr = { kind: "varRef", localId: slot.id, type: receiver.type, loc };
+    return {
+      kind: "seqExpr",
+      stmts: [
+        { kind: "varDecl", localId: slot.id, init: receiver, loc },
+        { kind: "exprStmt", expr: clientEventsCall(held, name, passed, access, loc), loc },
+      ],
+      result: held,
+      type: receiver.type,
+      loc,
+    };
   }
   if ((name === "on" || name === "once" || name === "addListener") && args.length === 2) {
     const once = boolLit(name === "once", loc);

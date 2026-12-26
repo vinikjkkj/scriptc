@@ -1091,6 +1091,47 @@ static bool own_set_timeout(ScrOwn *o, const ScrDyn *msecs, const ScrDyn *cb) {
   return true;
 }
 
+/* ── a plain request's own event names ────────────────────────────────── */
+
+static void custom_drop(void *ee) { scr_emitter_release((ScrEmitter *)ee); }
+
+static ScrDyn *custom_invoke(ScrHttpClientReq *c, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc) {
+  void **slot = scr_http_client_custom_slot(c);
+  if (*slot == NULL) *slot = scr_emitter_new();
+  ScrEmitter *ee = (ScrEmitter *)*slot;
+  ScrStr *name = args[0]->v.str;
+  if (strcmp(method, "emit") == 0) {
+    ScrDyn *items[8];
+    ScrDyn **v = argc <= 8 ? items : malloc(argc * sizeof *v);
+    if (!v) own_oom();
+    memcpy(v, args, argc * sizeof *v);
+    scr_http_client_retain(c);
+    bool had = scr_emitter_emit_dyn_list(ee, self, v, argc);
+    scr_http_client_release(c);
+    if (v != items) free(v);
+    return scr_exc_pending() ? NULL : scr_dyn_new_bool(had);
+  }
+  if (strcmp(method, "listenerCount") == 0) return scr_dyn_new_num(scr_emitter_listener_count(ee, name));
+  const ScrDyn *fn = argc > 1 ? args[1] : scr_dyn_undefined();
+  scr_dyn_check_listener(fn, "listener");
+  if (scr_exc_pending()) return NULL;
+  if (strcmp(method, "off") == 0 || strcmp(method, "removeListener") == 0) {
+    scr_emitter_release(scr_emitter_off_dyn(ee, name, fn));
+  } else {
+    bool once = strcmp(method, "once") == 0 || strcmp(method, "prependOnceListener") == 0;
+    bool prepend = method[0] == 'p';
+    scr_emitter_release(scr_emitter_on_dyn(ee, name, fn, scr_closure_retain(scr_dyn_fn_clo(fn)), NULL, once, prepend));
+  }
+  return scr_dyn_retain(self);
+}
+
+ScrDyn *scr_http_client_events(ScrHttpClientReq *c) {
+  scr_http_dyn_install();
+  scr_http_client_custom_invoke = &custom_invoke;
+  scr_http_client_custom_drop = &custom_drop;
+  return scr_dyn_new_handle(c, SCR_DYNH_HTTP_CLIENT);
+}
+
 /* ── the member table ─────────────────────────────────────────────────── */
 
 enum {
