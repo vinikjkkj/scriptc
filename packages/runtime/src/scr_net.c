@@ -3467,7 +3467,7 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
 
 /* net.connect(options) over a run-time value: a fresh socket, dialed with the
  * same normalizer as the socket method. Answers the socket (+1), or NULL. */
-ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts) {
+ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts, const ScrDyn *a1, const ScrDyn *a2) {
   /* net.createConnection(bag) builds `new Socket(bag)` first, and the
    * Socket constructor throws for the objectMode trio when truthy (Node
    * 24.15: "The property 'options.objectMode' is not supported. Received
@@ -3485,8 +3485,10 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts) {
     }
   }
   ScrNetSocket *s = scr_net_sock_idle_new();
-  ScrDyn *arg = (ScrDyn *)opts;
-  ScrNetSocket *r = scr_net_sock_connect_dyn(s, &arg, 1);
+  ScrDyn *args[3] = { (ScrDyn *)opts, (ScrDyn *)a1, (ScrDyn *)a2 };
+  size_t argc = 3;
+  while (argc > 1 && args[argc - 1]->kind == SCR_DYN_UNDEF) argc--;
+  ScrNetSocket *r = scr_net_sock_connect_dyn(s, args, argc);
   scr_net_sock_release(s);
   return r;
 }

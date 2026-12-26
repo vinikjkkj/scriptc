@@ -5778,7 +5778,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_net_connect(${arg(0)}, ${arg(1)}, NULL)`);
           case "net.connectDyn":
             E.usesTimers = true;
-            return finish(`scr_net_connect_dyn(${arg(0)})`);
+            return finish(`scr_net_connect_dyn(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "net.connectTimed":
             // createConnection({ timeout }): the delay validates before the dial.
             E.usesTimers = true;
