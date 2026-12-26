@@ -32475,6 +32475,12 @@
     "<repo>/tests/corpus/27702-instance-row-view-in-tuple-map-and-result.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27657-client-request-and-http2-handles-as-dynamic-values.ts": {
+   "order": [
+    "<repo>/tests/corpus/27657-client-request-and-http2-handles-as-dynamic-values.ts"
+   ],
+   "diags": []
   }
  }
 }
