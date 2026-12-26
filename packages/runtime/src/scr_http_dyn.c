@@ -8,7 +8,7 @@
 /* message.destroy(value) on an IncomingMessage, the same three cases. */
 void scr_http_req_destroy_dyn(ScrHttpReq *r, ScrDyn *d) {
   if (!scr_dyn_truthy(d)) { scr_http_req_destroy(r); return; }
-  ScrError *e = scr_dyn_is_error_encoding(d) ? scr_error_from_dyn(d) : scr_error_wrap_nonerr(d);
+  ScrError *e = scr_dyn_instanceof_error(d) ? scr_error_from_dyn(d) : scr_error_wrap_nonerr(d);
   scr_http_req_destroy_err(r, e);
   scr_error_release(e);
 }
@@ -19,7 +19,7 @@ void scr_http_req_destroy_dyn(ScrHttpReq *r, ScrDyn *d) {
  * non-Error wrapper and emitted unchanged on 'error'. value borrowed. */
 void scr_http_client_destroy_dyn(ScrHttpClientReq *c, ScrDyn *d) {
   if (!scr_dyn_truthy(d)) { scr_http_client_destroy(c); return; }
-  if (scr_dyn_is_error_encoding(d)) {
+  if (scr_dyn_instanceof_error(d)) {
     ScrError *e = scr_error_from_dyn(d);
     scr_http_client_destroy_err(c, e);
     scr_error_release(e);
