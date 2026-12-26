@@ -1,4 +1,4 @@
-import { ul, ANY } from "./union-rep.js";
+import { respell } from "./union-rep.js";
 
 /* String-arm unions in the LLVM lane. A union box whose arm is a string goes through scr_union_new_str, which shares one immortal box per tag for the
  * empty string (scr_union.c). The C emission gets this from a macro in scr_runtime.h that folds a comparison of two address constants; LLVM has no
@@ -11,7 +11,7 @@ const STR_UNION_CALL =
 const UNION_DECL = "declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)";
 
 export function rewriteStringUnions(text: string): string {
-  const out = text.replace(STR_UNION_CALL, (_m, tag: string, v: string) => `${ul.call(ANY, `ptr`, `new_str`, `i32 ${tag}`, `ptr ${v}`)}`);
+  const out = text.replace(STR_UNION_CALL, (_m, tag: string, v: string) => `${respell(`ptr`, `new_str`, `i32 ${tag}`, `ptr ${v}`)}`);
   if (out === text) return text;
   return out.split(UNION_DECL).join(`${UNION_DECL}\ndeclare ptr @scr_union_new_str(i32, ptr)`);
 }
