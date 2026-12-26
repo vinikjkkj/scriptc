@@ -1505,6 +1505,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "emitter.emitData": { argTypes: [null, STRING, null], result: BOOL },
   "emitter.setMax": { argTypes: [null, F64], result: VOID },
   "emitter.getMax": { argTypes: [null], result: F64 },
+  "emitter.fork": { argTypes: [null], result: VOID },
+  "cls.ordCopy": { argTypes: [null, null], result: VOID },
   "emitter.setDefaultMax": { argTypes: [F64], result: VOID },
   "emitter.getDefaultMax": { argTypes: [], result: F64 },
   // node:stream: receivers are stream-hierarchy objects and several
@@ -6090,6 +6092,10 @@ function validateFunction(
           }
           if (e.fn === "emitter.emitError" && e.args[2]?.type.kind !== "object") {
             err(`libCall emitter.emitError payload must be an error-hierarchy object`, e.loc);
+            break;
+          }
+          if (e.fn === "emitter.fork") {
+            if (e.type.kind !== "object" || e.type.className !== RUNTIME_EMITTER_CLASS) err(`libCall emitter.fork must answer the emitter`, e.loc);
             break;
           }
           if (e.fn === "emitter.names") {
