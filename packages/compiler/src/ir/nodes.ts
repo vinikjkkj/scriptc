@@ -6918,6 +6918,10 @@ export type IrLibFn =
   | "key.signAsync"
   | "key.verifyAsync"
   | "key.genAsync"
+  | "key.dhAsync"
+  | "key.dhCb"
+  | "key.dhCheck"
+  | "key.genFill"
   /** KeyObject.export({ format: "der", type }): the bool selects SPKI. */
   | "key.exportDer"
   /** The runtime curve number of a generateKeyPair type held in a variable. */
@@ -16277,6 +16281,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "key.fromPkcs8",
   "key.fromSpki",
   "key.dh",
+  "key.dhCheck",
   "key.sign",
   "key.verify",
   "key.pubRaw",

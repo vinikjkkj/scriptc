@@ -21558,6 +21558,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27740-asym-crypto-jobs-settle-and-refuse-as-node/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27740-asym-crypto-jobs-settle-and-refuse-as-node/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"

@@ -9404,6 +9404,14 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_key_secret_str(${arg(0)})`);
           case "key.dh":
             return finish(`scr_key_dh(${arg(0)}, ${arg(1)})`);
+          case "key.dhCheck":
+            return finish(`scr_key_dh_check(${arg(0)}, ${arg(1)})`);
+          case "key.dhAsync":
+            return finish(`scr_key_dh_async(${arg(0)}, ${arg(1)})`);
+          case "key.dhCb":
+            return finish(`scr_key_dh_cb(${arg(0)}, ${arg(1)})`);
+          case "key.genFill":
+            return finish(`scr_key_gen_fill(${arg(0)}, ${arg(1)})`);
           case "key.sign":
             return finish(`scr_key_sign(${arg(0)}, ${arg(1)})`);
           case "key.verify":
