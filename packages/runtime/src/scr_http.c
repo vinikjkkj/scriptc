@@ -2879,6 +2879,7 @@ ScrHttpReq *scr_http_h2_req_new(ScrNetSocket *sock /*borrowed, nullable*/,
   req->rc = 1;
   req->status = -1; /* server requests: statusCode is Node's undefined */
   req->http2 = true;
+  req->paused = true; /* nobody reads it yet */
   req->sock = sock ? scr_net_sock_retain(sock) : NULL;
   req->h2_stream = stream != NULL ? scr_http_h2_ops->retain(stream) : NULL;
   req->method = scr_str_new("GET", 3); /* :method replaces it */
@@ -2928,7 +2929,10 @@ void scr_http_h2_req_aborted(ScrHttpReq *r) {
   scr_net_ls_drop(&r->aborted_ls);
 }
 
-void scr_http_h2_req_close(ScrHttpReq *r) { scr_http_queue_req_close(r); }
+void scr_http_h2_req_close(ScrHttpReq *r) {
+  if (r->end_pending) scr_http_req_dump(r); /* the stream closed with the body unread */
+  scr_http_queue_req_close(r);
+}
 
 ScrHttpRes *scr_http_h2_res_new(ScrNetSocket *sock /*borrowed, nullable*/,
                                  void *stream /*borrowed*/) {
