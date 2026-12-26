@@ -31,7 +31,7 @@ async function main(): Promise<void> {
   const client = await registered();
   await attempt("plain", () => client.message.send(to, "hi"));
   await attempt("mentions", () => client.message.send(to, "hi", { mentions: [to] }));
-  await attempt("quote", () => client.message.send(to, "hi", { quote: { id: "3EB0QUOTED", remoteJid: to, fromMe: false, message: { conversation: "earlier" } } }));
+  await attempt("quote", () => client.message.send(to, "hi", { quote: { id: "3EB0QUOTED", remoteJid: to, fromMe: false } }));
   await attempt("forward", () => client.message.send(to, "hi", { forward: true }));
   await attempt("expiration", () => client.message.send(to, "hi", { expirationSeconds: 86400 }));
   await attempt("newsletter", () => client.message.send("120363000000000000@newsletter", "hi", { mentions: [to] }));
