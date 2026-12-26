@@ -32236,6 +32236,18 @@
     "<repo>/tests/corpus/27483-a-generic-export-crossed-untyped-works-on-its-own-arrays/main.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27720-stream-hooks-called-by-name.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27720-stream-hooks-called-by-name.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27721-stream-option-records-spread-on-every-class.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27721-stream-option-records-spread-on-every-class.cjs"
+   ],
+   "diags": []
   }
  }
 }
