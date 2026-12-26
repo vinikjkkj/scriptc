@@ -4556,6 +4556,7 @@ export type IrLibFn =
    * the requested host. Never throws. */
   | "net.listenOpts"
   | "net.listenOptsCb"
+  | "net.listenNode" /* listen(port, host, backlog, callback), Node's normalization at run time */
   | "net.serverPort"
   /** server.address() as the full AddressInfo record (the dgram.address
    * materialization pattern: the emitter builds the record from the three
@@ -15601,6 +15602,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // reads this same set, so no bespoke fixpoint entry is needed the way
   // recordKeyGet/unionKeyGet needed one -- those are a different IR node
   // KIND, not a libCall.
+  "net.listenNode",
   "rsa.publicEncrypt",
   "rsa.publicEncryptLabel",
   // RTCDataChannel.send on a channel that is not open. Node's
