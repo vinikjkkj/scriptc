@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# lab/cpucore: ceil.sh <cli> : codec ceiling. The zapo session codec as compiled today (dyn), the same codec hand-written with declared fields (typed),
+# both under Node; per-operation prices (mm); peak RSS of K kept records; perf of the dyn binary.
+set -u
+cli=$1
+W=$BENCH_WORK/ceil; mkdir -p "$W"
+cp -r "$(dirname "$0")"/ceil/. "$W/"
+mkdir -p "$W/spec/proto"
+python3 "$W/cut.py" "$TREE/spec/proto/index.js" "$W/spec/proto/index.js" || exit 3
+mv "$W/proto.d.ts" "$W/spec/proto/index.d.ts"
+printf '{"name":"zapo-protogen","private":true}\n' >"$W/spec/proto/package.json"
+cp "$W/spec/proto/package.json" "$W/micro/"
+printf '{ "compilerOptions": { "target": "ES2020", "module": "CommonJS", "moduleResolution": "Node", "strict": true, "lib": ["ES2020", "dom"] } }\n' >"$W/tsconfig.json"
+cd "$W" || exit 3
+T=$(dirname "$cli")/../../../node_modules/typescript/bin/tsc
+"$BENCH_NODE" "$T" common.ts dyn.ts typed.ts mm.ts ram.ts ramt.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
+mkdir -p nodeout/spec/proto nodeout/micro
+cp spec/proto/index.js spec/proto/package.json nodeout/spec/proto/
+cp micro/index.js micro/package.json nodeout/micro/
+for p in dyn typed mm ram ramt; do
+  for be in c llvm; do
+    "$BENCH_NODE" "$cli" build $p.ts --backend $be --provenance-sources -o $p-$be.bin >build-$p-$be.log 2>&1 || { echo "BUILD FAILED $p $be"; grep -m5 error build-$p-$be.log; }
+  done
+done
+for r in 1 2 3 4 5; do
+  for p in dyn typed; do
+    N=50000 "$BENCH_NODE" nodeout/$p.js | sed "s/^/CEIL node $r /"
+    for be in c llvm; do [ -x $p-$be.bin ] && N=50000 ./$p-$be.bin | sed "s/^/CEIL $be $r /"; done
+  done
+  "$BENCH_NODE" nodeout/mm.js 2>/dev/null | sed "s/^/MICRO node $r /"
+  for be in c llvm; do [ -x mm-$be.bin ] && ./mm-$be.bin | sed "s/^/MICRO $be $r /"; done
+done
+for p in ram ramt; do
+  for K in 0 5000 20000; do
+    K=$K /usr/bin/time -f "%M" -o rss.txt "$BENCH_NODE" nodeout/$p.js >/dev/null; echo "RSS node $p K=$K kB=$(cat rss.txt)"
+    [ -x $p-c.bin ] && { K=$K /usr/bin/time -f "%M" -o rss.txt ./$p-c.bin >/dev/null; echo "RSS c $p K=$K kB=$(cat rss.txt)"; }
+  done
+done
+if command -v perf >/dev/null; then
+  for p in dyn typed mm; do
+    [ -x $p-c.bin ] || continue
+    N=200000 perf record -q -o perf-$p.data ./$p-c.bin >/dev/null 2>&1
+    echo "PERF $p"; perf report -i perf-$p.data --no-children 2>/dev/null | grep -v '^#' | head -35
+  done
+fi
