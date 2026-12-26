@@ -4935,6 +4935,8 @@ export type IrLibFn =
   | "net.sockPause"
   | "net.sockResume"
   | "net.sockSetNoDelay"
+  | "net.sockOption"
+  | "net.sockSetSide"
   | "net.sockConnect"
   | "net.sockConnectCb"
   | "net.sockSetKeepAlive"

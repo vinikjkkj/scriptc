@@ -11998,6 +11998,8 @@ void scr_net_sock_on_connect(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool onc
 void scr_net_sock_on_readable(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool once);
 ScrBytes *scr_net_sock_read_bytes(ScrNetSocket *s, double n); /* +1 or NULL */
 void scr_net_sock_unshift_bytes(ScrNetSocket *s, ScrBytes *data /*borrowed*/);
+void scr_net_sock_set_side(ScrNetSocket *s, double which, bool value);
+ScrNetSocket *scr_net_sock_option(ScrNetSocket *s, double code, double value); /* +1 */
 void scr_net_server_emit_connection(ScrNetServer *srv, ScrNetSocket *sock /*borrowed*/);
 void scr_net_data_thunk0(ScrClosure *cb, ScrBytes *chunk);
 void scr_net_data_thunk_bytes(ScrClosure *cb, ScrBytes *chunk);

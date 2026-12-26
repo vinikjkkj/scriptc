@@ -8445,6 +8445,23 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
               };
             }
           }
+          // socket.readable = v / socket.writable = v (Node's Duplex setters).
+          {
+            const side = expr.left.name.text === "readable" ? 1 : expr.left.name.text === "writable" ? 2 : 0;
+            if (side !== 0 && !expr.left.questionDotToken && L.mapTypeOf(L.typeOf(expr.left.expression))?.kind === "netSocket") {
+              const loc = locOf(expr);
+              const recv = L.lowerExpr(expr.left.expression);
+              if (recv.type.kind === "netSocket") {
+                const which: IrExpr = { kind: "numLit", value: side, type: F64, loc };
+                const value = L.lowerExprExpecting(expr.right, BOOL);
+                return {
+                  kind: "exprStmt",
+                  expr: { kind: "libCall", fn: "net.sockSetSide", args: [recv, which, value], type: VOID, loc },
+                  loc,
+                };
+              }
+            }
+          }
           // The other URL setters (pathname, search, hash, port, hostname,
           // host, username, password, href): one runtime entry, the member
           // picked by a number (scr_url_set_part).
