@@ -2655,6 +2655,8 @@ export class Lowerer {
    * construction — the runtime reads it key by key. Marked by the
    * lowering that knows the position, never inferred. */
   readonly dynObjectLiterals = new Set<ts.ObjectLiteralExpression>();
+  /** Literals being lowered as the plain arm of viewSpreadSplit: the view branch of lowerObjectLiteral stands aside. */
+  readonly viewSpreadPlain = new Set<ts.ObjectLiteralExpression>();
   /** The subset of dynObjectLiterals whose methods read their own `this`
    * (`const o = { n: 1, inc() { this.n++ } }`): built as a dyn object, with
    * `this` resolving to the ambient receiver a dyn method call binds. */
