@@ -251,6 +251,7 @@ struct ScrHttpReq {
   bool close_pending; /* 'close' waits for the deferred 'end' */
   bool socket_waits;  /* the agent gets its socket back at that 'end' */
   struct ScrHttpClientReq *end_client; /* BORROWED (the registry holds it until its 'close'): the request closes after this response's 'end' */
+  struct ScrHttpClientReq *keep_client; /* BORROWED: a kept connection's request, released on the tick 'end' queues */
   bool end_pending;
   bool drain_queued;
   char *pend;
@@ -276,6 +277,7 @@ struct ScrHttpReq {
 static void scr_http_req_unhold(ScrHttpReq *r);
 static void scr_http_req_flow(ScrHttpReq *r);
 static void scr_http_req_abandon(ScrHttpReq *r);
+static void scr_http_free_later(struct ScrHttpClientReq *c);
 static void scr_http_req_after_end(ScrHttpReq *r);
 static void scr_http_req_dump(ScrHttpReq *r);
 struct ScrHttpConn;
@@ -705,6 +707,9 @@ static void scr_http_req_finish(ScrHttpReq *r, bool fire) {
   r->end_pending = false;
   r->ended = true;
   if (fire) r->completed = true; /* `fire` IS "the body arrived in full" */
+  /* Node's responseOnEnd runs before the program's 'end' listeners: what it queues comes before what they queue */
+  if (fire && r->keep_client != NULL) scr_http_free_later(r->keep_client);
+  r->keep_client = NULL;
   if (fire) scr_net_fire0_this(&r->end_ls, r, SCR_DYNH_HTTP_REQ);
   scr_net_ls_drop(&r->data_ls);
   scr_net_ls_drop(&r->end_ls);
@@ -1383,8 +1388,7 @@ enum {
   SCR_HTTP_EMIT_RES_FINISH = 5,  /* ScrHttpRes: the end(cb) callbacks */
   SCR_HTTP_EMIT_REQ_DRAIN = SCR_HTTP_EMIT_REQ_DRAIN_K, /* ScrHttpReq: resume()'s drain */
   SCR_HTTP_EMIT_RES_WCB = 7,     /* ScrHttpRes: write(chunk, cb) callbacks */
-  SCR_HTTP_EMIT_RES_DETACH = 8,  /* ScrHttpRes: the socket leaves the response (Node's resOnFinish) */
-  SCR_HTTP_EMIT_CLIENT_FREE = 9  /* ScrHttpClientReq: its kept socket's 'free' */
+  SCR_HTTP_EMIT_RES_DETACH = 8   /* ScrHttpRes: the socket leaves the response (Node's resOnFinish) */
 };
 
 typedef struct {
@@ -1443,9 +1447,6 @@ static void scr_http_emit_release(ScrHttpEmit *e) {
   case SCR_HTTP_EMIT_REQ_DRAIN:
   case SCR_HTTP_EMIT_REQ_ABORTED: scr_http_req_release((ScrHttpReq *)e->h); break;
   case SCR_HTTP_EMIT_CLIENT_CLOSE:
-    scr_http_client_release_internal((struct ScrHttpClientReq *)e->h);
-    break;
-  case SCR_HTTP_EMIT_CLIENT_FREE:
     scr_http_client_release_internal((struct ScrHttpClientReq *)e->h);
     break;
   }
@@ -1597,9 +1598,6 @@ static void scr_http_proto_sweep(void) {
     case SCR_HTTP_EMIT_CLIENT_CLOSE:
       scr_http_client_settle((struct ScrHttpClientReq *)e.h);
       break;
-    case SCR_HTTP_EMIT_CLIENT_FREE:
-      scr_http_client_freed((struct ScrHttpClientReq *)e.h);
-      break;
     case SCR_HTTP_EMIT_RES_FINISH: {
       ScrHttpRes *res = (ScrHttpRes *)e.h;
       res->finish_queued = false; /* a later end(cb) on the finished res re-queues */
@@ -1625,7 +1623,7 @@ static void scr_http_agents_cleanup(void);
 static void scr_http_idle_cleanup(void);
 static void scr_http_client_agent_timeout(struct ScrHttpClientReq *c);
 static bool scr_http_client_asks_close(const struct ScrHttpClientReq *c);
-static void scr_http_pool_return(ScrNetSocket *sock /*moves*/, ScrStr *key /*borrowed*/, double idle_ms);
+static void scr_http_free_later(struct ScrHttpClientReq *c);
 
 static void scr_http_cleanup_atexit(void) {
   scr_http_exiting = true;
@@ -3099,6 +3097,7 @@ struct ScrHttpClientReq {
   bool socket_emit_queued;
   ScrStr *pool_key; /* a request with no agent: the name its socket is kept under (+1), NULL = not kept */
   bool reused;      /* its socket is a kept one: req.reusedSocket */
+  struct ScrHttpFreeing *freeing; /* BORROWED: the release its response's 'end' queued */
 };
 
 static void scr_http_client_fire_err(ScrHttpClientReq *c, ScrError *err /*borrowed*/) {
@@ -3296,11 +3295,16 @@ static void scr_http_req_after_end(ScrHttpReq *r) {
   if (r->end_client != NULL) {
     ScrHttpClientReq *c = r->end_client;
     r->end_client = NULL;
-    scr_http_client_queue_close(c);
     if (r->socket_waits && c->sock != NULL && c->conn != NULL) { /* the socket waited for this 'end' */
       r->socket_waits = false;
-      if (r->completed && !r->self_destroyed && !c->destroyed) scr_http_client_leave_socket(c->conn, c);
-      else scr_net_sock_destroy(c->sock);
+      if (r->completed && !r->self_destroyed && !c->destroyed) {
+        scr_http_client_leave_socket(c->conn, c);
+      } else {
+        scr_http_client_queue_close(c);
+        scr_net_sock_destroy(c->sock);
+      }
+    } else {
+      scr_http_client_queue_close(c);
     }
   }
   if (r->close_pending && (!r->end_pending || r->ended)) {
@@ -3874,19 +3878,18 @@ static bool scr_http_client_parse_head(ScrHttpConn *conn, size_t head_len) {
  * Node sends such a request through its global agent: keepAlive, the most recently freed socket first, at most 256 free
  * sockets under one name, 5 s of idle time (less when the server's Keep-Alive hint says so), and idle sockets hold
  * neither the loop nor the process. One unref'd timer at the earliest deadline closes them; there is none when nothing
- * is kept. A socket enters on the tick after its response, like Node's 'free'. */
+ * is kept. A socket enters when Node's would be free, on the tick after its response. */
 #define SCR_HTTP_IDLE_PER_NAME 256
 
 typedef struct ScrHttpIdle {
   ScrStr *key;        /* +1 */
-  ScrNetSocket *sock; /* +1 while pending or listed; the entry itself is the socket's reader ctx once listed */
-  double idle_ms, deadline;
+  ScrNetSocket *sock; /* +1 while listed; the entry itself is the socket's reader ctx */
+  double deadline;
   bool listed;
   struct ScrHttpIdle *next;
 } ScrHttpIdle;
 
-static ScrHttpIdle *scr_http_idle = NULL;                                            /* newest first */
-static ScrHttpIdle *scr_http_idle_pending = NULL, **scr_http_idle_pending_tail = &scr_http_idle_pending;
+static ScrHttpIdle *scr_http_idle = NULL; /* newest first */
 static double scr_http_idle_timer = 0, scr_http_idle_at = 0;
 
 /* scr_tls.c installs these: what of a TLS config names a connection, and the config a reused socket does not need. */
@@ -3967,43 +3970,70 @@ static void scr_http_idle_fire(ScrClosure *self) {
   scr_http_idle_arm();
 }
 
-static void scr_http_idle_tick(void) {
-  ScrHttpIdle *e = scr_http_idle_pending;
-  if (e == NULL) return;
-  scr_http_idle_pending = e->next;
-  if (scr_http_idle_pending == NULL) scr_http_idle_pending_tail = &scr_http_idle_pending;
+static void scr_http_idle_add(ScrNetSocket *sock /*moves*/, ScrStr *key /*borrowed*/, double idle_ms) {
   size_t same = 0;
   for (const ScrHttpIdle *k = scr_http_idle; k != NULL; k = k->next) {
-    if (k->key->len == e->key->len && memcmp(k->key->data, e->key->data, e->key->len) == 0) same++;
+    if (k->key->len == key->len && memcmp(k->key->data, key->data, key->len) == 0) same++;
   }
-  if (same >= SCR_HTTP_IDLE_PER_NAME || scr_net_sock_destroyed(e->sock)) {
-    scr_net_sock_destroy(e->sock);
-    scr_net_sock_release(e->sock);
-    scr_str_release(e->key);
-    free(e);
+  if (same >= SCR_HTTP_IDLE_PER_NAME || scr_net_sock_destroyed(sock)) {
+    scr_net_sock_destroy(sock);
+    scr_net_sock_release(sock);
     return;
   }
-  e->deadline = scr_now_ms() + e->idle_ms;
-  e->listed = true;
-  e->next = scr_http_idle;
-  scr_http_idle = e;
-  scr_net_sock_set_timeout(e->sock, 0);
-  scr_net_sock_release(scr_net_sock_unref(e->sock));
-  scr_net_sock_set_native_reader(e->sock, &scr_http_idle_data, &scr_http_idle_gone, &scr_http_idle_gone, e,
-                                 &scr_http_idle_free);
-  scr_net_sock_set_native_events(e->sock, NULL, &scr_http_idle_err);
-  scr_http_idle_arm();
-}
-
-static void scr_http_pool_return(ScrNetSocket *sock /*moves*/, ScrStr *key /*borrowed*/, double idle_ms) {
   ScrHttpIdle *e = calloc(1, sizeof *e);
   if (!e) scr_http_oom();
   e->key = scr_str_retain(key);
   e->sock = sock;
-  e->idle_ms = idle_ms;
-  *scr_http_idle_pending_tail = e;
-  scr_http_idle_pending_tail = &e->next;
-  scr_next_tick_raw(&scr_http_idle_tick);
+  e->deadline = scr_now_ms() + idle_ms;
+  e->listed = true;
+  e->next = scr_http_idle;
+  scr_http_idle = e;
+  scr_net_sock_set_timeout(sock, 0);
+  scr_net_sock_release(scr_net_sock_unref(sock));
+  scr_net_sock_set_native_reader(sock, &scr_http_idle_data, &scr_http_idle_gone, &scr_http_idle_gone, e,
+                                 &scr_http_idle_free);
+  scr_net_sock_set_native_events(sock, NULL, &scr_http_idle_err);
+  scr_http_idle_arm();
+}
+
+/* Node's responseKeepAlive: what follows a response whose connection is kept runs on the next tick, after the 'end'
+ * listeners and before any promise they resolved: the request's 'close', and only then is the socket free (emitFreeNT).
+ * A request made inside 'end' or 'close' still finds no free socket. */
+typedef struct ScrHttpFreeing {
+  ScrHttpClientReq *c; /* +1 */
+  ScrNetSocket *sock;  /* +1 on its way to the pool, NULL for an agent's (its request holds it) */
+  double idle_ms;
+  struct ScrHttpFreeing *next;
+} ScrHttpFreeing;
+
+static ScrHttpFreeing *scr_http_freeing = NULL, **scr_http_freeing_tail = &scr_http_freeing;
+
+static void scr_http_free_tick(void) {
+  ScrHttpFreeing *f = scr_http_freeing;
+  if (f == NULL) return;
+  scr_http_freeing = f->next;
+  if (scr_http_freeing == NULL) scr_http_freeing_tail = &scr_http_freeing;
+  ScrHttpClientReq *c = f->c;
+  c->freeing = NULL;
+  scr_http_client_settle(c);
+  if (c->own != NULL) {
+    if (!scr_exc_pending()) scr_http_client_freed(c);
+  } else if (f->sock != NULL) { /* none: an 'end' listener destroyed the exchange */
+    scr_http_idle_add(f->sock, c->pool_key, f->idle_ms);
+  }
+  scr_http_client_release(c);
+  free(f);
+}
+
+static void scr_http_free_later(ScrHttpClientReq *c) {
+  ScrHttpFreeing *f = calloc(1, sizeof *f);
+  if (!f) scr_http_oom();
+  f->c = scr_http_client_retain(c);
+  c->freeing = f;
+  c->close_queued = true; /* this tick closes it */
+  *scr_http_freeing_tail = f;
+  scr_http_freeing_tail = &f->next;
+  scr_next_tick_raw(&scr_http_free_tick);
 }
 
 /* The newest kept socket under `key` (+1), or NULL. One the server has closed unseen is reused as Node reuses it:
@@ -4031,14 +4061,14 @@ static ScrNetSocket *scr_http_pool_take(const ScrStr *key) {
 
 /* At exit: the sockets still kept, or on their way in. */
 static void scr_http_idle_cleanup(void) {
-  while (scr_http_idle_pending != NULL) {
-    ScrHttpIdle *e = scr_http_idle_pending;
-    scr_http_idle_pending = e->next;
-    scr_net_sock_release(e->sock);
-    scr_str_release(e->key);
-    free(e);
+  while (scr_http_freeing != NULL) {
+    ScrHttpFreeing *f = scr_http_freeing;
+    scr_http_freeing = f->next;
+    if (f->sock != NULL) scr_net_sock_release(f->sock);
+    scr_http_client_release(f->c);
+    free(f);
   }
-  scr_http_idle_pending_tail = &scr_http_idle_pending;
+  scr_http_freeing_tail = &scr_http_freeing;
   while (scr_http_idle != NULL) scr_http_idle_evict(scr_http_idle);
 }
 
@@ -4083,13 +4113,12 @@ static void scr_http_client_leave_socket(ScrHttpConn *conn, ScrHttpClientReq *c)
   scr_net_sock_clear_native_reader(sock);
   scr_net_sock_set_native_events(sock, NULL, NULL);
   scr_net_sock_release(scr_net_sock_resume(sock));
-  if (c->own == NULL) {
-    scr_http_pool_return(sock /* moves */, c->pool_key, conn->idle_ms);
-    scr_http_client_release(c); /* the ctx's ref */
-    return;
+  if (c->own == NULL && c->freeing != NULL) {
+    c->freeing->sock = sock; /* moves: the tick keeps it */
+    c->freeing->idle_ms = conn->idle_ms;
+  } else {
+    scr_net_sock_release(sock);
   }
-  scr_net_sock_release(sock);
-  scr_http_emit_push(SCR_HTTP_EMIT_CLIENT_FREE, scr_http_client_retain(c));
   scr_http_client_release(c); /* the ctx's ref */
 }
 
@@ -4102,15 +4131,21 @@ static void scr_http_client_response_done(ScrHttpConn *conn) {
   if (!c || c->response_done) return;
   c->response_done = true;
   c->response_complete = true;
+  /* Node's responseOnEnd decides before the program's 'end' listeners run */
+  const bool keep = c->sock != NULL && !conn->close_after &&
+                    (c->own ? c->own_ops->keeps(c)
+                            : c->pool_key != NULL && c->ended && !c->destroyed && !scr_http_client_asks_close(c));
   if (res) {
     scr_http_req_retain(res);
+    res->keep_client = keep ? c : NULL;
     scr_http_req_finish(res, true); /* fires 'end' */
   }
   /* Node's order: the REQUEST's 'close' precedes the response's. Both
-   * follow 'end', which waits for a consumer. */
+   * follow 'end', which waits for a consumer. A kept connection's 'close'
+   * comes with its socket's release (scr_http_free_later). */
   const bool waits = res != NULL && res->end_pending;
   if (waits) res->end_client = c;
-  else scr_http_client_queue_close(c);
+  else if (!keep) scr_http_client_queue_close(c);
   if (res) {
     scr_http_queue_req_close(res);
     scr_http_req_release(res);
@@ -4120,9 +4155,7 @@ static void scr_http_client_response_done(ScrHttpConn *conn) {
     conn->req = NULL;
     scr_http_req_release(res);
   }
-  if (c->sock && !conn->close_after &&
-      (c->own ? c->own_ops->keeps(c)
-              : c->pool_key != NULL && c->ended && !c->destroyed && !scr_http_client_asks_close(c))) {
+  if (keep) {
     /* an unread response keeps the socket in use: it leaves at 'end' (scr_http_req_after_end) */
     if (!waits) scr_http_client_leave_socket(conn, c);
     else res->socket_waits = true;
