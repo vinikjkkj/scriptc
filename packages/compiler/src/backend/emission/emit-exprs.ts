@@ -8596,6 +8596,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(
               `(${cType(e.type).trim()})scr_emitter_off((ScrEmitter *)${arg(0)}, ${arg(1)}, ${arg(2)})`,
             );
+          case "emitter.bindNextThis":
+            return finish(`scr_emitter_bind_next_this(${arg(0)})`);
           case "emitter.checkListener":
             // Node's registration-family listener type check: a
             // non-function dyn throws the catchable ERR_INVALID_ARG_TYPE

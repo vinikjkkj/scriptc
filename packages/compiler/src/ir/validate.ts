@@ -1486,6 +1486,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // argument alone); onDyn carries (recv, name, cb dyn, adapter func,
   // once, prepend), offDyn (recv, name, cb dyn).
   "emitter.checkListener": { argTypes: [DYN], result: VOID },
+  "emitter.bindNextThis": { argTypes: [DYN], result: VOID },
   "emitter.onDyn": { argTypes: [null, STRING, DYN, null, BOOL, BOOL], result: VOID },
   "emitter.offDyn": { argTypes: [null, STRING, DYN], result: VOID },
   "emitter.removeAll": { argTypes: [null, STRING, BOOL], result: VOID },
@@ -6019,7 +6020,7 @@ function validateFunction(
         }
         if (e.fn.startsWith("emitter.") && e.fn !== "emitter.setDefaultMax" &&
             e.fn !== "emitter.setDefaultMaxChk" &&
-            e.fn !== "emitter.getDefaultMax" && e.fn !== "emitter.checkListener") {
+            e.fn !== "emitter.getDefaultMax" && e.fn !== "emitter.checkListener" && e.fn !== "emitter.bindNextThis") {
           // Receiver: an emitter-hierarchy object (the %EventEmitter class
           // itself, or a class whose base chain reaches it). emitter.new
           // has no receiver — its RESULT is the bare emitter class.
