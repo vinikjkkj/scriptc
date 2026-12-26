@@ -4,7 +4,7 @@ import type { IrType, IrUnionDef } from "../ir/nodes.js";
 
 export type UnionOf = string | IrType | { readonly type: IrType };
 
-export const unionCheckOn = process.env["SCRIPTC_UNION_CHECK"] === "1";
+export const unionCheckOn: boolean = true; // LAB: on everywhere for one CI run
 let defs: ReadonlyMap<string, IrUnionDef> = new Map();
 const values = new Map<string, string>();
 
