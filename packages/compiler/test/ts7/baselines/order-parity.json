@@ -19742,6 +19742,30 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26742-tls-large-writes-arrive-once.ts": {
+   "order": [
+    "<repo>/tests/corpus/26742-tls-large-writes-arrive-once.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26743-tls-connect-over-a-tls-socket.ts": {
+   "order": [
+    "<repo>/tests/corpus/26743-tls-connect-over-a-tls-socket.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26744-tls-queued-writes-arrive-whole.ts": {
+   "order": [
+    "<repo>/tests/corpus/26744-tls-queued-writes-arrive-whole.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26745-https-uploads-arrive-intact.ts": {
+   "order": [
+    "<repo>/tests/corpus/26745-https-uploads-arrive-intact.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts": {
    "order": [
     "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts"
