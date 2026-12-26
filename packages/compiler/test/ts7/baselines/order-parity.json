@@ -20614,6 +20614,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27413-view-of-a-plain-object-takes-no-snapshot.ts": {
+   "order": [
+    "<repo>/tests/corpus/27413-view-of-a-plain-object-takes-no-snapshot.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"

@@ -1515,6 +1515,26 @@ ScrDyn *scr_dyn_obj_data_get(const ScrDyn *d, const char *key, size_t key_len) {
   return scr_dyn_proto_get(d, key, key_len);
 }
 
+bool scr_dyn_view_lazy(const ScrDyn *d) {
+  return d->kind == SCR_DYN_OBJ && !d->static_copy && !d->module_ns && d->v.obj.ext == NULL;
+}
+
+void scr_dyn_view_fill(ScrMap *m, const ScrDyn *d, const char *const *declared, const uint32_t *lens, size_t n) {
+  scr_map_mark_filled(m);
+  for (size_t i = 0; i < d->v.obj.len; i++) {
+    const ScrDynEntry *e = &d->v.obj.entries[i];
+    size_t f = 0;
+    while (f < n && !(e->key_len == lens[f] && memcmp(e->key, declared[f], lens[f]) == 0)) f++;
+    if (f < n) continue;
+    bool skip = false;
+    ScrDyn *v = scr_dyn_obj_entry_read((ScrDyn *)d, e, &skip); /* +1; a plain object runs no getter */
+    if (skip || v == NULL) continue;
+    ScrStr *k = scr_str_new(e->key, e->key_len);
+    scr_map_set_str_ref(m, k, v);
+    scr_str_release(k);
+  }
+}
+
 /* caps[0] the function, caps[1] the receiver it was read from. */
 static ScrDyn *scr_bound_method_thunk(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
   ScrDyn *fn = scr_box_get_ref(clo->caps[0]);   /* +1 */

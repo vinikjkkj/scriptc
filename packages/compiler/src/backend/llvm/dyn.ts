@@ -1140,6 +1140,28 @@ export class LlDyn {
     const dc = this.dynCheckHelper({ kind: "record", shapeId });
     host.declare(`declare void @scr_rec_swap_body(ptr, ptr, i64)`);
     host.declare(`declare zeroext i1 @scr_recsrc_is(ptr)`);
+    const fill: string[] = [];
+    if (shape.indexValue?.kind === "dyn") {
+      host.declare(`declare zeroext i1 @scr_dyn_view_lazy(ptr)`);
+      host.declare(`declare void @scr_dyn_view_fill(ptr, ptr, ptr, ptr, i64)`);
+      let tables = "ptr null, ptr null";
+      const count = shape.fields.length;
+      if (count > 0) {
+        const keys = host.addGlobal("sc_vk", (sym) => `@${sym} = internal constant [${count} x ptr] [${shape.fields.map((f) => `ptr ${host.cstr(f.name)}`).join(", ")}]`);
+        const lens = host.addGlobal("sc_vl", (sym) => `@${sym} = internal constant [${count} x i32] [${shape.fields.map((f) => `i32 ${Buffer.byteLength(f.name, "utf8")}`).join(", ")}]`);
+        tables = `ptr ${keys}, ptr ${lens}`;
+      }
+      fill.push(
+        `  %lz = call zeroext i1 @scr_dyn_view_lazy(ptr %v)`,
+        `  br i1 %lz, label %fill, label %filled`,
+        `fill:`,
+        `  %op = getelementptr inbounds %${struct}, ptr %r, i64 0, i32 ${shape.fields.length + 1}`,
+        `  %om = load ptr, ptr %op`,
+        `  call void @scr_dyn_view_fill(ptr %om, ptr %v, ${tables}, i64 ${count})`,
+        `  br label %filled`,
+        `filled:`,
+      );
+    }
     this.defs.push(
       `define internal void @${name}(ptr %r) ${FN_ATTRS} { ; refresh the view's snapshot of ${shapeId}`,
       `  %vp = getelementptr inbounds %${struct}, ptr %r, i64 0, i32 ${viewSlotIndex(shape)}`,
@@ -1155,6 +1177,7 @@ export class LlDyn {
       `  br i1 %tn, label %done, label %swap`,
       `swap:`,
       `  call void @scr_rec_swap_body(ptr %r, ptr %t, i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 1) to i64))`,
+      ...fill,
       `  call void @${mangleRecordRelease(shapeId)}(ptr %t)`,
       `  br label %done`,
       `done:`,
@@ -2478,7 +2501,31 @@ export class LlDyn {
           const ovf = B.tmp();
           B.line(`${ovfp} = getelementptr inbounds %${struct}, ptr %r0, i64 0, i32 ${shape.fields.length + 1}`);
           B.line(`${ovf} = load ptr, ptr ${ovfp} ; overflow map`);
-          const n = this.lenOf(B, dRef);
+          const len = this.lenOf(B, dRef);
+          let n = len;
+          // The C twin's lazy view: a view over a plain object takes no snapshot of its undeclared keys.
+          if (shape.view === true && iv.kind === "dyn") {
+            host.declare(`declare zeroext i1 @scr_dyn_view_lazy(ptr)`);
+            host.declare(`declare void @scr_map_mark_unfilled(ptr)`);
+            let lazy = B.tmp();
+            B.line(`${lazy} = call zeroext i1 @scr_dyn_view_lazy(ptr ${dRef})`);
+            if (dRef !== "%d") {
+              const same = B.tmp();
+              const both = B.tmp();
+              B.line(`${same} = icmp eq ptr ${dRef}, %d`);
+              B.line(`${both} = and i1 ${lazy}, ${same}`);
+              lazy = both;
+            }
+            const lMark = B.newLabel("dcv.lm");
+            const lGo = B.newLabel("dcv.lg");
+            B.condBr(lazy, lMark, lGo);
+            B.startBlock(lMark);
+            B.line(`call void @scr_map_mark_unfilled(ptr ${ovf})`);
+            B.br(lGo);
+            B.startBlock(lGo);
+            n = B.tmp();
+            B.line(`${n} = select i1 ${lazy}, i64 0, i64 ${len}`);
+          }
           const entries = this.itemsOf(B, dRef);
           this.i64Loop(B, "dcv", n, (i, brNext) => {
             const ent = this.entryAt(B, entries, i);
