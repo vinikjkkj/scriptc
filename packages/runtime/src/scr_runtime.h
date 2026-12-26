@@ -12938,7 +12938,12 @@ typedef ScrHttpClientReq *(*ScrHttpAgentLikeFn)(ScrStr *host, double port, ScrSt
                                                 const ScrDyn *agent, ScrClosure *cb /*moves*/,
                                                 ScrHttpRespFn fn, bool secure);
 extern ScrHttpAgentLikeFn scr_http_agent_like;
-extern ScrError *(*scr_http_agent_error)(const ScrDyn *d);
+/* A plain request's emitter for names it never emits itself (scr_http_ownreq.c installs both). */
+extern ScrDyn *(*scr_http_client_custom_invoke)(ScrHttpClientReq *c, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc);
+extern void (*scr_http_client_custom_drop)(void *custom);
+void **scr_http_client_custom_slot(ScrHttpClientReq *c);
+/* The request as a dynamic value, for onSocket, emit and listeners of the program's own event names (+1). */
+ScrDyn *scr_http_client_events(ScrHttpClientReq *c);
 /* The caller's header object as wire pairs (+1), NULL when there is nothing
  * to convert (or with an exception pending). */
 extern ScrArr *(*scr_http_agent_pairs)(void);

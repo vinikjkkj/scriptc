@@ -307,15 +307,10 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
   return c;
 }
 
-static ScrError *agent_error(const ScrDyn *d) {
-  return scr_dyn_instanceof_error(d) ? scr_error_from_dyn(d) : scr_error_wrap_nonerr(d);
-}
-
 ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/, ScrDyn *options /*borrowed*/,
                                   ScrStr *url /*borrowed*/) {
   scr_http_dyn_install();
   scr_http_agent_like = &agent_request;
-  scr_http_agent_error = &agent_error;
   scr_http_agent_pairs = &option_pairs;
   if (pending_options) scr_dyn_release(pending_options);
   if (pending_url) scr_str_release(pending_url);
