@@ -678,6 +678,8 @@ typedef struct ScrNetXEv {
   bool warned; /* the leak warning was printed for this name */
 } ScrNetXEv;
 
+static size_t scr_net_batch = 1; /* the poller drain being delivered */
+
 struct ScrNetSocket {
   int kind; /* FIRST: poller udata routes on it */
   size_t rc;
@@ -706,6 +708,8 @@ struct ScrNetSocket {
    * the opposite order. Stamped once, when the fd goes; 0 = not closing. */
   size_t close_seq;
   size_t close_epoch; /* the epoch close_seq was taken in -- see scr_net_epoch */
+  bool lookup_first;  /* a dyn connect with a lookup and autoSelectFamily: false: the first answer alone is dialed */
+  size_t dial_batch;  /* scr_net_batch when the current fd was dialed: that batch's events name the fd before it */
   /* This socket was destroyed while ITS OWN event was being delivered.
    * See scr_net_sock_close_phase: such a socket's 'close' lands a whole
    * loop iteration ahead of the others on this platform. */
@@ -2451,6 +2455,7 @@ static void scr_net_fail_connect(ScrNetSocket *s, ScrError *e /*moves*/) {
 }
 
 static void scr_net_sock_dial_peer(ScrNetSocket *s) {
+  s->dial_batch = scr_net_batch;
   const char *h = s->peer_ip;
   struct sockaddr_in a4;
   struct sockaddr_in6 a6;
@@ -3685,6 +3690,7 @@ static ScrError *scr_net_dial_aggregate(ScrNetSocket *s) {
  * failure records the message (LAST-wins — the retry chain's contract),
  * closes any fd, and answers false without emitting. */
 static bool scr_net_sock_dial_ip(ScrNetSocket *s, const ScrStr *ip) {
+  s->dial_batch = scr_net_batch;
   char h[64];
   snprintf(h, sizeof h, "%.*s", (int)(ip->len < 63 ? ip->len : 63), ip->data);
   snprintf(s->peer_ip, sizeof s->peer_ip, "%s", h);
@@ -5286,6 +5292,7 @@ static void scr_net_dispatch(void) {
     if (scr_net_poller == NULL) return;
     ScrPollerEvent evs[64];
     int n = scrp_drain(scr_net_poller, evs, 64);
+    scr_net_batch++;
     for (int i = 0; i < n; i++) {
       if (i > 0) {
         /* Node's MakeCallback scope closes after each delivered event: the
@@ -5323,6 +5330,10 @@ static void scr_net_dispatch(void) {
           }
           scr_net_fire0_this(&s->timeout_ls, s, SCR_DYNH_NET_SOCKET);
         }
+        /* A socket dialed while this batch was being delivered (the next address of a chain, a reconnect in a
+         * listener) has a fresh fd: the rest of the batch is about the old one. Its own readiness is level-triggered
+         * and comes with the next drain. */
+        if (s->dial_batch == scr_net_batch) continue;
         /* kqueue delivers one direction per event (today's exact order);
          * epoll may coalesce both into one — writes first (connect
          * completion, flushes), then reads, re-checking the fd a write
@@ -5338,7 +5349,7 @@ static void scr_net_dispatch(void) {
             scr_net_sock_flush(s);
           }
         }
-        if ((evs[i].events & SCRP_READABLE) && !scr_exc_pending() && s->fd >= 0) {
+        if ((evs[i].events & SCRP_READABLE) && !scr_exc_pending() && s->fd >= 0 && s->dial_batch != scr_net_batch) {
           if (s->connecting) {
             /* Readiness on a socket still dialing without the write bit (a failed connect that the poller reports as
              * hang-up alone) is the connect's verdict, not data: reading here would answer ENOTCONN for a refusal. */
