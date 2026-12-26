@@ -21,15 +21,6 @@ def snap(pid):
     try:
         with open(f'/proc/{pid}/smaps') as f: return f.read()
     except Exception: return None
-while p.poll() is None:
-    r = rss_kb(p.pid)
-    if r is not None:
-        samples += 1
-        if samples % 50 == 0: tl.append((round(time.time() - t0, 2), r))
-        if r > best[0]:
-            s = snap(p.pid)
-            if s: best = (r, s); best_t = round(time.time() - t0, 3); pages = present(p.pid, s)
-    time.sleep(0.01)
 def present(pid, s):
     """lab/cpucore: which pages of the main binary's mappings are mapped in (pagemap bit 63), as [start, perms, file offset, bitstring]."""
     out_ = []
@@ -44,6 +35,15 @@ def present(pid, s):
     except Exception as e: out_.append(['error', str(e)])
     return out_
 pages = None
+while p.poll() is None:
+    r = rss_kb(p.pid)
+    if r is not None:
+        samples += 1
+        if samples % 50 == 0: tl.append((round(time.time() - t0, 2), r))
+        if r > best[0]:
+            s = snap(p.pid)
+            if s: best = (r, s); best_t = round(time.time() - t0, 3); pages = present(p.pid, s)
+    time.sleep(0.01)
 def parse(s):
     cls = {}; cur = None; perms = ''; name = ''
     for l in s.split('\n'):
