@@ -20958,6 +20958,15 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27420-module-namespace-held-in-a-record/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27420-module-namespace-held-in-a-record/helpers.ts",
+    "<repo>/tests/corpus/27420-module-namespace-held-in-a-record/plain.ts",
+    "<repo>/tests/corpus/27420-module-namespace-held-in-a-record/idx.ts",
+    "<repo>/tests/corpus/27420-module-namespace-held-in-a-record/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts"

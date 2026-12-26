@@ -10162,7 +10162,9 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
       const dt = mapType(d.type, ctx);
       if (dt !== null && dt.kind === "union") fields.push({ name: d.name, type: dt });
     }
-    const declaredOrder = esOwnKeyOrder(fields.filter((f) => accessorSlotProp(f.name) === null).map((f) => f.name));
+    const ownOrder = fields.filter((f) => accessorSlotProp(f.name) === null).map((f) => f.name);
+    // A module namespace object lists its names sorted, not in source order (`typeof import("./m")`, held as a record).
+    const declaredOrder = esOwnKeyOrder((widened.getSymbol()?.flags ?? 0) & ts.SymbolFlags.ValueModule ? ownOrder.sort() : ownOrder);
     // The full literal order with each accessor placed where it is declared
     // (its getter and setter slots collapse to one property name).
     const keyOrderAll: string[] = [];
