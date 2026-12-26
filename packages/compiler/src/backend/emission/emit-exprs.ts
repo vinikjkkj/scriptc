@@ -2604,7 +2604,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         return t;
       }
       case "callValue": {
-        const callee = E.emitExpr(e.callee);
+        let callee = E.emitExpr(e.callee);
+        if (e.construct === true) callee = E.newTemp(e.callee.type, `scr_dyn_construct_view(${callee.name})`);
         const args = e.args.map((a) => E.emitExpr(a));
         for (const a of args) E.moveTemp(a); // callee owns its params
         if (e.callee.type.kind !== "func") throw new Error("emitter bug: callValue on non-func");
