@@ -32450,6 +32450,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27583-object-values-over-a-record-a-wider-one-is-handed-on-as.ts": {
+   "order": [
+    "<repo>/tests/corpus/27583-object-values-over-a-record-a-wider-one-is-handed-on-as.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27600-finally-callback-that-throws-runs-once.ts": {
    "order": [
     "<repo>/tests/corpus/27600-finally-callback-that-throws-runs-once.ts"
