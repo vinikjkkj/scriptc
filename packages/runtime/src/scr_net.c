@@ -1592,7 +1592,7 @@ static bool scr_net_sock_deliver(ScrNetSocket *s, const char *buf, size_t n) {
   return true;
 }
 
-/* One readable wake: read until EAGAIN/EOF OR a bounded batch, one 'data'
+/* One readable wake: read until a short read/EAGAIN/EOF OR a bounded batch, one 'data'
  * emit per read(2) chunk (Node's chunking is arrival-driven too — only the
  * reassembled bytes are contractual, the stdin stance). The batch bound is
  * the loop's fairness fence: a continuously writing peer can otherwise keep
@@ -1721,6 +1721,9 @@ static void scr_net_sock_read(ScrNetSocket *s) {
      * destroyed handle's pending read, so this socket's 'close' does come first (see scr_net_sock_close_phase). */
 #if !defined(_WIN32)
     if (closes_at_entry != scr_net_sock_close_seq) return;
+    /* A read shorter than the buffer emptied the socket: the next one would only answer EAGAIN. libuv stops here too, and the
+     * level-triggered poller reports whatever arrives next, an EOF included. A transport may hold bytes of its own. */
+    if (!s->tops && (size_t)n < sizeof buf) return;
 #endif
     if (--reads_left == 0) return;
   }
