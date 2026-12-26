@@ -48,6 +48,28 @@ export function labCensus(mod: IrModule): void {
     for (const [k, v] of Object.entries(o)) if (k !== "type" && k !== "loc") walk(v, fn);
   };
   for (const f of mod.functions) walk(f.body, f.name);
+  // Fresh object literals handed straight to a function value (sinking candidates).
+  const lits = (n: unknown, fn: string): void => {
+    if (n === null || typeof n !== "object") return;
+    if (Array.isArray(n)) {
+      for (const x of n) lits(x, fn);
+      return;
+    }
+    const o = n as Record<string, unknown>;
+    if (o["kind"] === "callValue" || o["kind"] === "dynCall" || o["kind"] === "dynInvoke") {
+      (o["args"] as unknown[]).forEach((a, i) => {
+        let v = a as Record<string, unknown>;
+        while (v["kind"] === "dynFrom") v = v["value"] as Record<string, unknown>;
+        if (v["kind"] !== "recordLit" && v["kind"] !== "dynObjLit") return;
+        const l = (v["loc"] ?? o["loc"]) as { file?: string; line?: number; start?: number } | undefined;
+        const keys = JSON.stringify(v, (k, x) => (k === "type" || k === "loc" || k === "value" ? undefined : x));
+        const nm = [...keys.matchAll(/"(?:name|key)":"([^"]*)"/g)].map((m) => m[1]).slice(0, 14);
+        out(`lit ${String(o["kind"])} arg${i} ${String(v["kind"])} in ${fn} at ${JSON.stringify(l)} {${nm.join(",")}}`);
+      });
+    }
+    for (const [k, v] of Object.entries(o)) if (k !== "type" && k !== "loc") lits(v, fn);
+  };
+  for (const f of mod.functions) lits(f.body, f.name);
   const top = (m: Map<string, number> | undefined, n: number): string =>
     m === undefined ? "(never)" : [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => `${k} x${v}`).join(" | ");
   for (const c of classes) {
