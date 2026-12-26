@@ -30960,6 +30960,12 @@
     "<repo>/tests/corpus/27119-unhandled-socket-errors-reach-uncaught-exception.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27260-shared-number-boxes-keep-number-semantics.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27260-shared-number-boxes-keep-number-semantics.cjs"
+   ],
+   "diags": []
   }
  }
 }
