@@ -21016,6 +21016,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27414-getter-through-an-optional-field/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27414-getter-through-an-optional-field/lib.cjs",
+    "<repo>/tests/corpus/27414-getter-through-an-optional-field/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/main.cjs": {
    "order": [
     "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/lib.cjs",
