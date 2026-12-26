@@ -30,7 +30,10 @@ for (const name of ['execute', 'query']) {
   }
 }
 `)
-const names = ['node', ...(isMysql ? ['nodeslow'] : []), ...Object.keys(bins)]
+const names = ['node', ...(isMysql && process.env.LOSS_NOSLOW !== '1' ? ['nodeslow'] : []), ...Object.keys(bins)]
+// LOSS_COLLIDE_REPS=N: every arm also runs N times with two inbound messages sharing one id (ladder-uniqueids.mjs), arm name +collide
+const creps = Number(process.env.LOSS_COLLIDE_REPS || 0)
+if (creps) names.push(...names.map((x) => `${x}+collide`))
 const resetdb = () => {
   if (store === 'sqlite') { for (const s of ['', '-wal', '-shm']) rmSync(sqlitePath + s, { force: true }); return }
   const r = spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }); if (r.status !== 0) process.exit(3)
@@ -89,10 +92,12 @@ const table = []
 for (let rep = 0; rep < reps; rep++) {
   for (let i = 0; i < names.length; i++) {
     const n = names[(i + rep) % names.length]
+    const arm = n.replace('+collide', '')
+    if (n !== arm && rep >= creps) continue
     resetdb()
     if (db) { await db.query("SET GLOBAL general_log='OFF'"); await db.query('TRUNCATE mysql.general_log'); await db.query("SET GLOBAL general_log='ON'") }
-    const cmd = bins[n] ? [bins[n]] : [NODE, ...(n === 'nodeslow' ? ['--require', hook] : []), '--import', 'tsx', entry]
-    const env = { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_SQLITE_PATH: sqlitePath, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', SCR_LAB_THROWLOG: '1' }
+    const cmd = bins[arm] ? [bins[arm]] : [NODE, ...(arm === 'nodeslow' ? ['--require', hook] : []), '--import', 'tsx', entry]
+    const env = { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_SQLITE_PATH: sqlitePath, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', SCR_LAB_THROWLOG: '1', ZAPO_BENCH_COLLIDE: n === arm ? '0' : '1' }
     const r = spawnSync(cmd[0], cmd.slice(1), { cwd: TREE, env, maxBuffer: 1 << 29, timeout: 600e3, encoding: 'utf8' })
     if (db) await db.query("SET GLOBAL general_log='OFF'")
     const err = r.stderr ?? ''
@@ -114,13 +119,13 @@ for (let rep = 0; rep < reps; rep++) {
       const m = /^LABERR \d+ (.*)$/.exec(l)
       if (m) { errs.set(m[1], (errs.get(m[1]) || 0) + 1); cur = m[1]; continue }
       if (l.startsWith('LABBT ')) { bt = []; continue }
-      if (l.startsWith('LABEND ')) { if (cur && !seenErr.has(n.split('-')[0] + cur)) { seenErr.add(n.split('-')[0] + cur); console.log(`--- first stack of [${cur}] in ${n}`); for (const f of symbolize(bins[n], bt)) console.log('    ' + f) } continue }
+      if (l.startsWith('LABEND ')) { if (cur && !seenErr.has(n.split('-')[0] + cur)) { seenErr.add(n.split('-')[0] + cur); console.log(`--- first stack of [${cur}] in ${n}`); for (const f of symbolize(bins[arm], bt)) console.log('    ' + f) } continue }
       if (l.includes('(+0x')) bt.push(l)
     }
     const [log] = !db ? [[]] : await db.query("SELECT thread_id th, CONVERT(argument USING latin1) a FROM mysql.general_log WHERE argument LIKE '%mailbox_messages%' OR argument LIKE 'COMMIT%' OR argument LIKE 'ROLLBACK%' OR argument LIKE 'START TRANSACTION%'")
     const inserts = log.filter((x) => /^\s*INSERT/i.test(x.a) && /mailbox_messages/.test(x.a))
     const rollbacks = log.filter((x) => /^ROLLBACK/i.test(x.a)).length
-    console.log(`LOSS rep=${rep} arm=${n} exit=${r.status} sig=${r.signal} rows=${data.length} recv1=${recv.length} dup1=${lines.filter((l) => l.startsWith('DUP1 ')).length} dupg=${lines.filter((l) => l.startsWith('DUPG ')).length} recv1_not_stored=${recvLost.length} missing_keys=${missing.length} inserts=${inserts.length} rollbacks=${rollbacks} laberr=${[...errs.values()].reduce((a, b) => a + b, 0)}`)
+    console.log(`LOSS rep=${rep} arm=${n} exit=${r.status} sig=${r.signal} rows=${data.length} recv1=${recv.length} shared_ids=${recv.length - new Set(recv.map((x) => x[2])).size} dup1=${lines.filter((l) => l.startsWith('DUP1 ')).length} dupg=${lines.filter((l) => l.startsWith('DUPG ')).length} recv1_not_stored=${recvLost.length} missing_keys=${missing.length} inserts=${inserts.length} rollbacks=${rollbacks} laberr=${[...errs.values()].reduce((a, b) => a + b, 0)}`)
     for (const [k, c] of [...lib].slice(0, 12)) console.log(`  lib x${c} ${k}`)
     for (const [k, c] of [...errs].sort((a, b) => b[1] - a[1]).slice(0, 15)) console.log(`  err x${c} ${k}`)
     for (const x of recvLost.slice(0, 5)) {
