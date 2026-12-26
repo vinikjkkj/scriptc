@@ -312,7 +312,8 @@ export function splitPartCount(bodyBytes: number): number {
 
 /** LAB (ram10 union census): name the union type before each box construction in `expr`. */
 export function labUnion(unionId: string, expr: string): string {
-  return expr.replace(/scr_union_new_(f64|bool|ref|refd|str|ref_rt)\(/g, (_, k) => `(scr_lab_ut = ${Number(unionId.slice(1)) + 1}, scr_union_new_${k})(`);
+  // the assignment sits inside the first argument: parenthesising the NAME would disable the header's function-like macro (string arms share '' through it)
+  return expr.replace(/scr_union_new_(f64|bool|ref|refd|str|ref_rt)\(([^,()]+),/g, (_, k, tag) => `scr_union_new_${k}((scr_lab_ut = ${Number(unionId.slice(1)) + 1}, ${tag}),`);
 }
 
 export class CEmitter {
