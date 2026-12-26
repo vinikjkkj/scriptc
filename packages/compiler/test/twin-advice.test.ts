@@ -1,6 +1,6 @@
 /* What a typed emitter listener without an erased twin says (SC6005), and what it does NOT say.
  *   - a registration in a class field initializer has no statement position for the twin: SC6005 names the shape, the build succeeds;
- *   - a body the erased copy cannot lower (destructuring an `any` value): the twin load is refused by the lowering, the build keeps the typed
+ *   - a body the erased copy cannot lower (building a Set from an `any` value): the twin load is refused by the lowering, the build keeps the typed
  *     listener and says so with SC6005 naming the first refusal;
  *   - a callback written inside a listener body (`v.tags.map((t) => t.length)`) is implicitly `any` in the copy: that is NOT a reason to refuse
  *     the twin (the copy is not the author's text), so the listener is twinned and no SC6005 appears;
@@ -47,7 +47,7 @@ const h = new Holder(); const b = h.box; ${EMIT}
 test("a body the erased copy cannot lower keeps the typed listener and says why", () => {
   const r = advice(`${HEAD}
 const b = new Box();
-b.on("x", (v: R) => { const { id, ...rest } = v; console.log(id, Object.keys(rest).length); });
+b.on("x", (v: R) => { const s = new Set<string>(v.tags); console.log(s.size); });
 ${EMIT}
 `);
   expect(r.ok).toBe(true);
