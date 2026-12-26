@@ -1078,7 +1078,7 @@ export function emitStmt(E: CEmitter, s: IrStmt): void {
           );
           break;
         }
-        const helper = E.recordKeySetHelper(s.shapeId);
+        const helper = E.recordKeySetHelper(s.shapeId, s.dynFields === true);
         E.line(`${helper}(${obj.name}, ${key.name}, ${v.name});${E.srcComment(s.loc)}`);
         const shape = E.recordsById.get(s.shapeId);
         // MAY THROW: a dyn value validating against a declared field, or a

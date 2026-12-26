@@ -2637,8 +2637,8 @@ export class CEmitter {
     return recordKeyGetHelper(this, shapeId, t, overflowOnly);
   }
 
-  recordKeySetHelper(shapeId: string): string {
-    return recordKeySetHelper(this, shapeId);
+  recordKeySetHelper(shapeId: string, dynFields = false): string {
+    return recordKeySetHelper(this, shapeId, dynFields);
   }
 
   dynToStrHelper(): string {
