@@ -7984,6 +7984,7 @@ typedef struct ScrDynHandleOps {
 void scr_dyn_handle_install(ScrDynHandleTag tag, const ScrDynHandleOps *ops);
 /* Drains an iterable handle into `arr`: 0 = not iterable, 1 = drained, -1 = an exception is pending. */
 int scr_dyn_handle_drain(ScrDyn *arr, const ScrDyn *src);
+bool scr_url_dyn_instanceof(const ScrDyn *d);
 /* The tag's class display name ("IncomingMessage") — error texts across
  * units; answers "object" for an uninstalled tag (error paths only). */
 const char *scr_dyn_handle_cls(const ScrDyn *d);

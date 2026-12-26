@@ -8639,6 +8639,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             // `u instanceof tls.TLSSocket` on an unknown value: the net-socket handle's
             // TLS transport answers it (scr_tls.c). Borrowed; never throws.
             return finish(`scr_tls_dyn_instanceof(${arg(0)})`);
+          case "url.dynInstanceOf":
+            return finish(`scr_url_dyn_instanceof(${arg(0)})`);
           case "stream.dynInstanceOf":
             // `u instanceof Stream` on an unknown value (scr_stream.c). Borrowed; never throws.
             return finish(`scr_stream_dyn_instanceof(${arg(0)}, ${arg(1)})`);
