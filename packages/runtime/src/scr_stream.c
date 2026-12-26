@@ -107,7 +107,6 @@ struct ScrStreamState {
   bool passthrough;  /* identity transform (PassThrough) */
   bool is_transform; /* the writable side routes through transform/flush */
   const ScrStreamNativeOps *native; /* the backing's extra members (zlib), or NULL */
-  ScrDyn *sym_bag;                  /* symbol-keyed properties a program stores on the stream; NULL until the first */
   bool allow_half_open;
   bool auto_destroy, emit_close;
 
@@ -268,6 +267,9 @@ struct ScrStreamState {
    * NULL (with a NULL drop) on every other stream. */
   void *ext;
   void (*ext_drop)(void *ext);
+
+  /* cold, kept behind every field the data path reads */
+  ScrDyn *sym_bag;                  /* symbol-keyed properties a program stores on the stream; NULL until the first */
 };
 
 /* ── vtables and RC ───────────────────────────────────────────────────── */
