@@ -21534,6 +21534,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27725-two-hundred-held-connections-all-answer.ts": {
+   "order": [
+    "<repo>/tests/corpus/27725-two-hundred-held-connections-all-answer.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27726-a-closed-socket-named-by-its-own-listener-is-collected.ts": {
    "order": [
     "<repo>/tests/corpus/27726-a-closed-socket-named-by-its-own-listener-is-collected.ts"
