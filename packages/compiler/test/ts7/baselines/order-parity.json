@@ -19778,6 +19778,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26749-tls-connect-family-option.ts": {
+   "order": [
+    "<repo>/tests/corpus/26749-tls-connect-family-option.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts": {
    "order": [
     "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts"
