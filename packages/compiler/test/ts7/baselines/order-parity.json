@@ -21162,6 +21162,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27451-default-import-of-a-computed-commonjs-export/main.mjs": {
+   "order": [
+    "<repo>/tests/corpus/27451-default-import-of-a-computed-commonjs-export/cv.cjs",
+    "<repo>/tests/corpus/27451-default-import-of-a-computed-commonjs-export/fn.cjs",
+    "<repo>/tests/corpus/27451-default-import-of-a-computed-commonjs-export/re.cjs",
+    "<repo>/tests/corpus/27451-default-import-of-a-computed-commonjs-export/common.cjs",
+    "<repo>/tests/corpus/27451-default-import-of-a-computed-commonjs-export/impl.cjs",
+    "<repo>/tests/corpus/27451-default-import-of-a-computed-commonjs-export/idx.cjs",
+    "<repo>/tests/corpus/27451-default-import-of-a-computed-commonjs-export/main.mjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27452-record-field-of-a-boxed-instance-keeps-identity/main.ts": {
    "order": [
     "<repo>/tests/corpus/27452-record-field-of-a-boxed-instance-keeps-identity/main.ts"
