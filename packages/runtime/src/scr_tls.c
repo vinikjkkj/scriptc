@@ -608,8 +608,6 @@ typedef struct ScrTlsSock {
   ScrTlsSrv *srv;     /* +1 server side, NULL client side */
   ScrTlsCli *cli;     /* owned client side, NULL server side */
   bool notify_sent;
-  /* plaintext bytes of the record a write left queued (0 = none), see scr_tls_xwrite */
-  size_t wpend;
   bool established; /* the handshake stood — socket.authorized reads gate on it */
   /* the client 'session' event: listeners + the fired-once latch (Node
    * fires per received ticket; this surface fires once per socket) */
@@ -726,29 +724,9 @@ static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
 
 static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
-  /* mbedTLS asks for a WANT_WRITE write to be repeated with the same length,
-   * and trusts that the record is still queued. Neither holds by itself: the
-   * socket's buffer may have grown since, and a TLS 1.3 session ticket read in
-   * between flushes the queue from inside mbedtls_ssl_read, so the repeat
-   * would encrypt and send the same bytes again. */
-  if (t->wpend != 0) {
-    if (t->ssl.MBEDTLS_PRIVATE(out_left) == 0) {
-      int done = (int)t->wpend;
-      t->wpend = 0;
-      return done;
-    }
-    n = t->wpend;
-  }
   int r = mbedtls_ssl_write(&t->ssl, (const unsigned char *)buf, n);
-  if (r >= 0) {
-    t->wpend = 0;
-    return r;
-  }
+  if (r >= 0) return r;
   if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
-    if (t->wpend == 0 && t->ssl.MBEDTLS_PRIVATE(out_left) != 0 && mbedtls_ssl_is_handshake_over(&t->ssl)) {
-      int max = mbedtls_ssl_get_max_out_record_payload(&t->ssl);
-      t->wpend = max > 0 && n > (size_t)max ? (size_t)max : n;
-    }
     errno = EAGAIN;
     return -1;
   }
