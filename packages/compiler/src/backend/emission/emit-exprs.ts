@@ -6701,6 +6701,13 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const tlsDial = e.fn.startsWith("https.") ? "(void *)&scr_tls_connect_dyn" : "NULL";
             return finish(`scr_http_request_opts(${arg(0)}, ${arg(1)}, ${arg(2)}, ${cbExpr}, ${adapter}, ${tlsDial})`);
           }
+          case "http.requestAny": {
+            E.usesTimers = true;
+            // the last argument says a TLS dial can be asked for: a literal false keeps a plain program free of the TLS unit
+            const tls = e.args[5]!;
+            const tlsDial = tls.kind === "boolLit" && !tls.value ? "NULL" : "(void *)&scr_tls_connect_dyn";
+            return finish(`scr_http_request_any(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)}, ${arg(4)}, &scr_http_resp_thunk_res, ${tlsDial})`);
+          }
           case "http.requestUrl":
           case "http.requestUrlCb":
           case "https.requestUrl":
