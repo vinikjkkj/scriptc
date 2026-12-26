@@ -377,6 +377,7 @@ static ScrDyn *scr_blob_m_bytes(ScrClosure *clo, ScrDyn *const *args, size_t arg
   if (out != NULL && bd->v.bytes->len > 0) memcpy(out->data, bd->v.bytes->data, bd->v.bytes->len);
   scr_dyn_release(self);
   if (out == NULL) return NULL;
+  scr_bytes_stamp_plain(out); /* Node: a Uint8Array, never a Buffer */
   ScrDyn *dv = scr_dyn_new_bytes_ref(out); /* +1 */
   scr_bytes_release(out);
   ScrPromise *p = scr_blob_deferred(scr_blob_settle_dyn_later, dv, &scr_promise_retain_v, &scr_promise_release_v,
