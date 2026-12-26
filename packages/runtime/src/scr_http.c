@@ -76,44 +76,107 @@ static void scr_http_fire_aborted(ScrNetLs *ls, ScrHttpReq *req) {
   scr_str_release(msg);
 }
 
-/* Node's STATUS_CODES reason phrases (the slice's subset; everything the
- * fixtures and portless's handlers send, plus the common neighbors). */
+/* Node's STATUS_CODES, the whole table: the default reason phrases and `http.STATUS_CODES` read the same rows. */
+#define SCR_HTTP_STATUS(X) \
+  X(100, "Continue") \
+  X(101, "Switching Protocols") \
+  X(102, "Processing") \
+  X(103, "Early Hints") \
+  X(200, "OK") \
+  X(201, "Created") \
+  X(202, "Accepted") \
+  X(203, "Non-Authoritative Information") \
+  X(204, "No Content") \
+  X(205, "Reset Content") \
+  X(206, "Partial Content") \
+  X(207, "Multi-Status") \
+  X(208, "Already Reported") \
+  X(226, "IM Used") \
+  X(300, "Multiple Choices") \
+  X(301, "Moved Permanently") \
+  X(302, "Found") \
+  X(303, "See Other") \
+  X(304, "Not Modified") \
+  X(305, "Use Proxy") \
+  X(307, "Temporary Redirect") \
+  X(308, "Permanent Redirect") \
+  X(400, "Bad Request") \
+  X(401, "Unauthorized") \
+  X(402, "Payment Required") \
+  X(403, "Forbidden") \
+  X(404, "Not Found") \
+  X(405, "Method Not Allowed") \
+  X(406, "Not Acceptable") \
+  X(407, "Proxy Authentication Required") \
+  X(408, "Request Timeout") \
+  X(409, "Conflict") \
+  X(410, "Gone") \
+  X(411, "Length Required") \
+  X(412, "Precondition Failed") \
+  X(413, "Payload Too Large") \
+  X(414, "URI Too Long") \
+  X(415, "Unsupported Media Type") \
+  X(416, "Range Not Satisfiable") \
+  X(417, "Expectation Failed") \
+  X(418, "I'm a Teapot") \
+  X(421, "Misdirected Request") \
+  X(422, "Unprocessable Entity") \
+  X(423, "Locked") \
+  X(424, "Failed Dependency") \
+  X(425, "Too Early") \
+  X(426, "Upgrade Required") \
+  X(428, "Precondition Required") \
+  X(429, "Too Many Requests") \
+  X(431, "Request Header Fields Too Large") \
+  X(451, "Unavailable For Legal Reasons") \
+  X(500, "Internal Server Error") \
+  X(501, "Not Implemented") \
+  X(502, "Bad Gateway") \
+  X(503, "Service Unavailable") \
+  X(504, "Gateway Timeout") \
+  X(505, "HTTP Version Not Supported") \
+  X(506, "Variant Also Negotiates") \
+  X(507, "Insufficient Storage") \
+  X(508, "Loop Detected") \
+  X(509, "Bandwidth Limit Exceeded") \
+  X(510, "Not Extended") \
+  X(511, "Network Authentication Required")
+
 static const char *scr_http_reason(int code) {
   switch (code) {
-  case 100: return "Continue";
-  case 101: return "Switching Protocols";
-  case 200: return "OK";
-  case 201: return "Created";
-  case 202: return "Accepted";
-  case 204: return "No Content";
-  case 206: return "Partial Content";
-  case 301: return "Moved Permanently";
-  case 302: return "Found";
-  case 303: return "See Other";
-  case 304: return "Not Modified";
-  case 307: return "Temporary Redirect";
-  case 308: return "Permanent Redirect";
-  case 400: return "Bad Request";
-  case 401: return "Unauthorized";
-  case 403: return "Forbidden";
-  case 404: return "Not Found";
-  case 405: return "Method Not Allowed";
-  case 408: return "Request Timeout";
-  case 409: return "Conflict";
-  case 410: return "Gone";
-  case 413: return "Payload Too Large";
-  case 414: return "URI Too Long";
-  case 415: return "Unsupported Media Type";
-  case 429: return "Too Many Requests";
-  case 431: return "Request Header Fields Too Large";
-  case 500: return "Internal Server Error";
-  case 501: return "Not Implemented";
-  case 502: return "Bad Gateway";
-  case 503: return "Service Unavailable";
-  case 504: return "Gateway Timeout";
-  case 508: return "Loop Detected";
+#define SCR_HTTP_STATUS_CASE(c, t) case c: return t;
+  SCR_HTTP_STATUS(SCR_HTTP_STATUS_CASE)
+#undef SCR_HTTP_STATUS_CASE
   default: return "unknown";
   }
+}
+
+/* The object a program reads: one per process (identity and writes persist, as in Node). Returns +1. */
+static ScrDyn *scr_http_status_table = NULL;
+static void scr_http_status_teardown(void) {
+  scr_dyn_release(scr_http_status_table);
+  scr_http_status_table = NULL;
+}
+ScrDyn *scr_http_status_codes(void) {
+  if (scr_http_status_table == NULL) {
+    static const struct { const char *key; const char *text; } rows[] = {
+#define SCR_HTTP_STATUS_ROW(c, t) {#c, t},
+        SCR_HTTP_STATUS(SCR_HTTP_STATUS_ROW)
+#undef SCR_HTTP_STATUS_ROW
+    };
+    scr_http_status_table = scr_dyn_new_obj();
+    for (size_t i = 0; i < sizeof rows / sizeof *rows; i++) {
+      ScrStr *k = scr_str_new(rows[i].key, strlen(rows[i].key));
+      ScrStr *t = scr_str_new(rows[i].text, strlen(rows[i].text));
+      ScrDyn *v = scr_dyn_new_str(t);
+      scr_dyn_key_set(scr_http_status_table, k, v);
+      scr_dyn_release(v);
+      scr_str_release(t);
+      scr_str_release(k);
+    }
+    scr_atexit(scr_http_status_teardown);
+  }
+  return scr_dyn_retain(scr_http_status_table);
 }
 
 /* ── the h2 compat transport seam ────────────────────────────────────────

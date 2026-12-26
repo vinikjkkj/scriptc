@@ -3611,6 +3611,8 @@ function lowerTlsModuleCall(L: Lowerer, expr: ts.CallExpression,
  * rootCertificates). Null for other members (the property chains keep
  * trying). */
 export function lowerTlsRootCertificates(L: Lowerer, bi: { module: string; member: string }, loc: SrcLoc): IrExpr | null {
+  // `http.STATUS_CODES`, read through either binding spelling like the constant below.
+  if (bi.module === "http" && bi.member === "STATUS_CODES") return { kind: "libCall", fn: "http.statusCodes", args: [], type: DYN, loc };
   if (bi.module !== "tls" || bi.member !== "rootCertificates") return null;
   return { kind: "libCall", fn: "tlsca.root", args: [], type: arrayOf(STRING), loc };
 }
