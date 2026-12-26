@@ -2849,9 +2849,26 @@ static inline ScrDyn *scr_smallint_node(int32_t i) {
     d->rc = SIZE_MAX;
     d->kind = SCR_DYN_NUM;
     d->v.num = (double)i;
+#ifdef SCR_SMALLINT_PLANT
+    if (i == 7) d->v.num = 8; /* the planted write the exit audit must report */
+#endif
   }
   return d;
 }
+
+#ifdef SCR_RC_AUDIT
+/* One box serves every holder of its value, so a writer of a number payload changes that constant for the whole program. */
+void scr_smallint_audit(void) {
+  for (int32_t i = SCR_SMALLINT_LO; i <= SCR_SMALLINT_HI; i++) {
+    const ScrDyn *d = &scr_dyn_smallint[i - SCR_SMALLINT_LO];
+    if (d->rc == 0) continue; /* never handed out */
+    if (d->rc == SIZE_MAX && d->kind == SCR_DYN_NUM && d->v.num == (double)i && !(i == 0 && 1 / d->v.num < 0)) continue;
+    fflush(stdout);
+    fprintf(stderr, "scriptc RC AUDIT FAILED: the shared number box %d was written (it holds %g)\n", (int)i, d->v.num);
+    _Exit(99);
+  }
+}
+#endif
 
 /* The table is consulted where a number is MADE (scr_dyn_new_num) and, for a node that already exists, where it is retained (scr_dyn_keep).
  * At creation a shared handout skips the node's allocation, its final release and every count in between: on the mysql and redis benches most
