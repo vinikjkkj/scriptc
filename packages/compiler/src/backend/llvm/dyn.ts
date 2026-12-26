@@ -99,7 +99,8 @@ export const DYN_HANDLE_TAG_NUM: Record<string, number> = {
   httpRes: 1,
   netSocket: 2,
   netServer: 3,
-  // 4..7 (h2Session, h2Stream, httpClientReq, httpAgent) are not listed:
+  httpClientReq: 6,
+  // 4, 5, 7 (h2Session, h2Stream, httpAgent) are not listed:
   // this lane has never emitted one, and a WRONG number here is a
   // mis-tagged handle rather than a build error. See dynHandleTagNum.
   regex: 8,
