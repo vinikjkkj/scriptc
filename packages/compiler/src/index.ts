@@ -31,6 +31,7 @@ import { moduleBoxesFunctionLikeValues, moduleUsesDestroyDyn, moduleUsesTimersPr
 import { writeModuleFile } from "./ir/serialize.js";
 import { validateModule } from "./ir/validate.js";
 import { captureByValue } from "./ir/capture-by-value.js";
+import { dynTupleParamsPass } from "./ir/dyn-tuple-params.js";
 import { numSlotPass } from "./ir/num-slot.js";
 import { cbitPass } from "./ir/cbit.js";
 import { f64RawPass } from "./ir/f64-raw.js";
@@ -1572,6 +1573,7 @@ async function compileTracked(
     }
     if (lowered.module === null) return fail(lowered.diagnostics);
 
+    dynTupleParamsPass(lowered.module!);
     lazyInitPass(lowered.module!);
     captureByValue(lowered.module!);
     deadInitPass(lowered.module!);

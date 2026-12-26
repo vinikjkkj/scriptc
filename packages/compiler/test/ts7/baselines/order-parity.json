@@ -20466,6 +20466,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27340-tuple-parameter-read-only-at-an-unknown-element.ts": {
+   "order": [
+    "<repo>/tests/corpus/27340-tuple-parameter-read-only-at-an-unknown-element.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2735-dynamic-import-former-static-refusals/main.ts": {
    "order": [
     "<repo>/tests/corpus/2735-dynamic-import-former-static-refusals/main.ts"
