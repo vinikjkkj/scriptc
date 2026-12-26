@@ -33,8 +33,22 @@ const computed = new WeakSet<ts.Program>();
 
 type Claim = "number" | "string" | "boolean" | { emitter: string };
 
+/** Defaulted parameters of JavaScript function declarations that some caller, or an unseen one, can give another kind of value. */
+export const UNPROVEN_DEFAULTS = new WeakSet<ts.ParameterDeclaration>();
+
+/** The scalar a parameter's DEFAULT types it as (`(a = 1)`): in a JavaScript file that is inference, not a promise any caller made. */
+export function defaultClaimOf(checker: ts.TypeChecker, p: ts.ParameterDeclaration): "number" | "string" | "boolean" | null {
+  if (!ts.isIdentifier(p.name) || p.initializer === undefined || p.dotDotDotToken) return null;
+  const t = checker.getTypeAtLocation(p.name);
+  if ((t.flags & ts.TypeFlags.BooleanLike) !== 0) return "boolean";
+  if (t.isUnionType()) return null;
+  if ((t.flags & ts.TypeFlags.StringLike) !== 0) return "string";
+  return (t.flags & ts.TypeFlags.NumberLike) !== 0 ? "number" : null;
+}
+
 function claimOf(checker: ts.TypeChecker, p: ts.ParameterDeclaration): Claim | null {
-  if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.initializer || p.name.text === "this") return null;
+  if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.name.text === "this") return null;
+  if (p.initializer) return defaultClaimOf(checker, p);
   const t = checker.getTypeAtLocation(p.name);
   if (t.isUnionType()) return null;
   if ((t.flags & ts.TypeFlags.StringLike) !== 0) return "string";
@@ -176,8 +190,10 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
     if (sym === undefined) return;
     let escapes = decl.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword || m.kind === ts.SyntaxKind.DefaultKeyword) === true;
     const calls: { arguments: readonly ts.Expression[] }[] = [];
+    let listed = false; // `module.exports = { f }`: the shorthand's own symbol is the property's, so the walk below does not see it
     for (const id of byName.get(decl.name!.text) ?? []) {
       if (id === decl.name) continue;
+      if (id.parent !== undefined && ts.isShorthandPropertyAssignment(id.parent) && checker.getShorthandAssignmentValueSymbol(id.parent) === sym) listed = true;
       let target = checker.getSymbolAtLocation(id);
       if (target !== undefined && (target.flags & ts.SymbolFlags.Alias) !== 0) target = checker.getAliasedSymbol(target);
       if (target !== sym) continue;
@@ -210,6 +226,12 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
           break;
         }
         if (m === "undef") extra = "undef";
+      }
+      // A defaulted slot already takes undefined: only another kind of value, or a caller the program cannot see, moves it.
+      // It is not a slot plan: retype-pin.ts re-serves such a parameter untyped.
+      if (p.initializer !== undefined) {
+        if (extra === "other" || escapes || listed) UNPROVEN_DEFAULTS.add(p);
+        return;
       }
       // (an omitted or escaping emitter keeps its slot: only a value of another representation moves it)
       if (typeof claim === "object" && extra !== "other") return;
