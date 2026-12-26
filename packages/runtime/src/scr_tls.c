@@ -3210,6 +3210,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   ScrDyn *ident = NULL; /* owned: the checkServerIdentity option, moved into the client config */
   const ScrStr *servername = NULL;
   const ScrStr *opt_host = NULL;
+  ScrNetSocket *under = NULL; /* borrowed: the `socket` option, a connection to speak TLS over */
   bool ok = true;
   /* socket settings an agent passes with every dial */
   bool nodelay_set = false, nodelay = false, keepalive = false;
@@ -3318,6 +3319,14 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
         if (idle_ms != 0 && !scr_net_timer_duration(&idle_ms, "msecs")) ok = false;
         continue;
       }
+      if (strcmp(e->key, "socket") == 0 && v->kind == SCR_DYN_HANDLE && v->v.handle.tag == SCR_DYNH_NET_SOCKET) {
+        under = (ScrNetSocket *)v->v.handle.ptr;
+        if (scr_net_sock_encrypted(under)) {
+          scr_tls_opt_fence("tls.connect", e->key, "TLS inside an existing TLS connection is not implemented");
+          ok = false;
+        }
+        continue;
+      }
       /* null is "not given", and so is a falsy path or socket */
       if (v->kind == SCR_DYN_NULL) continue;
       if ((strcmp(e->key, "path") == 0 || strcmp(e->key, "socket") == 0) && !scr_tls_dyn_truthy(v)) continue;
@@ -3332,7 +3341,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       /* anything else: an undocumented key, dropped like Node drops it */
     }
   }
-  if (ok && port < 0) {
+  if (ok && port < 0 && under == NULL) {
     scr_dyn_arg_type_fail("options.port", "of type number", scr_dyn_undefined());
     ok = false;
   }
@@ -3355,8 +3364,14 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   /* Resolve for the dial only (the http client's rule): verify_host above
    * already holds the NAME, which is what SNI and certificate verification
    * must see. A null dial_host stays null — scr_net_connect's own arm. */
-  ScrNetSocket *s =
-      scr_net_connect_host(port, dial_host, cb); /* cb fires post-handshake — secureConnect */
+  ScrNetSocket *s;
+  if (under != NULL) {
+    /* the connection is upgraded in place: what it carries from here is the TLS stream */
+    s = scr_net_sock_retain(under);
+    if (cb != NULL) scr_net_sock_on_established(s, cb);
+  } else {
+    s = scr_net_connect_host(port, dial_host, cb); /* cb fires post-handshake — secureConnect */
+  }
   ScrTlsCli *cli = scr_tls_cli_new2(verify_host, reject,
                                      ca != NULL ? (const char *)ca->data : NULL,
                                      ca != NULL ? ca->len : 0, !reject);
@@ -3378,6 +3393,8 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   if (keepalive) scr_net_sock_release(scr_net_sock_set_keepalive(s, true, keepalive_ms));
   if (idle_ms > 0) scr_net_sock_set_timeout(s, idle_ms);
   scr_tls_cli_wrap(s, cli);
+  /* a connection already open has no connect completion to start the handshake: ask for writability */
+  if (under != NULL) scr_net_sock_transport_want_write(s);
   scr_str_release(localhost_fallback);
   scr_bytes_release(ca);
   scr_bytes_release(session_bytes);
