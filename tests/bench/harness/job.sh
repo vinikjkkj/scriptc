@@ -132,6 +132,9 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+if [ "${MICRO:-0}" = 1 ]; then # lab: ns per member read, the runtime as it is against a site cache
+  $BENCH_NODE "$(cli_of cand)" build --from-c "$BENCH_DIR/micro/read-ic.c" -o "$BENCH_WORK/read-ic" && "$BENCH_WORK/read-ic" | tee "$ART/read-ic.txt" || echo "micro read-ic failed"
+fi
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
