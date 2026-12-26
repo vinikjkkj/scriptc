@@ -20687,6 +20687,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27270-destructured-dyn-options-alias.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27270-destructured-dyn-options-alias.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2728-instantiated-empty-mapped-type.ts": {
    "order": [
     "<repo>/tests/corpus/2728-instantiated-empty-mapped-type.ts"
