@@ -21366,6 +21366,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27592-connect-next-address-is-not-connected-by-the-refused-ones-event.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27592-connect-next-address-is-not-connected-by-the-refused-ones-event.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js": {
    "order": [
     "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js"
