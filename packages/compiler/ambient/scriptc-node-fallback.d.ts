@@ -423,6 +423,30 @@ declare var AbortController: { new (): AbortController };
 declare function atob(data?: unknown): string;
 declare function btoa(data?: unknown): string;
 
+/* Blob and File: the runtime's classes carry every member, so both types lower to the checked-dynamic tree. */
+interface Blob {
+  readonly size: number;
+  readonly type: string;
+  readonly [Symbol.toStringTag]: string;
+  arrayBuffer(): Promise<ArrayBuffer>;
+  bytes(): Promise<Uint8Array>;
+  text(): Promise<string>;
+  slice(start?: number, end?: number, contentType?: string): Blob;
+  stream(): any;
+}
+declare var Blob: {
+  new (parts?: readonly unknown[], options?: { type?: string; endings?: string }): Blob;
+  readonly prototype: Blob;
+};
+interface File extends Blob {
+  readonly name: string;
+  readonly lastModified: number;
+}
+declare var File: {
+  new (parts: readonly unknown[], name: string, options?: { type?: string; endings?: string; lastModified?: number }): File;
+  readonly prototype: File;
+};
+
 /* DOMException — the web-standard error shape (a Node global since
  * v17): an Error subclass whose `code` is the WebIDL legacy NUMBER
  * (InvalidCharacterError = 5, 0 for off-table names) and whose options
@@ -3808,6 +3832,8 @@ declare module "buffer" {
   export const kMaxLength: number;
   export const kStringMaxLength: number;
   export const Buffer: BufferConstructor;
+  export const Blob: typeof globalThis.Blob;
+  export const File: typeof globalThis.File;
 }
 declare module "node:buffer" {
   export * from "buffer";
