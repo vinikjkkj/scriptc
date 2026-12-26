@@ -3,7 +3,7 @@
  * seeds), npm/JSON import collection, per-file %init functions, %main, and
  * the module artifacts (globals, embedded npm tables) the IR module carries. */
 import { enumAliasSymbolOf, enumDestructureDecl } from "./lower-enums.js";
-import { agentPortPath } from "../node-agent-port.js";
+import { agentPortPaths } from "../node-agent-port.js";
 import { isStringCallAliasDecl } from "./lower-builtins.js";
 import * as ts from "../ts7/adapter.js";
 import { poisonedRecordShapeDiag } from "../../diagnostics/diagnostic.js";
@@ -4325,10 +4325,12 @@ function activationsOf(L: Lowerer, sf: ts.SourceFile): Map<ts.Node, number> {
           }]
         : [];
     // The Agent port no program file imports (node-agent-port.ts): its statics exist before any module runs.
-    const agentPort = L.program.getSourceFile(agentPortPath());
-    const agentPortInit = agentPort === undefined ? undefined : L.initNameOf.get(agentPort);
-    if (initCall !== null && agentPortInit !== undefined) {
-      body.unshift({ kind: "exprStmt", expr: { kind: "call", callee: agentPortInit, args: [], type: VOID, loc }, loc });
+    for (const path of [...agentPortPaths()].reverse()) {
+      const agentPort = L.program.getSourceFile(path);
+      const agentPortInit = agentPort === undefined ? undefined : L.initNameOf.get(agentPort);
+      if (initCall !== null && agentPortInit !== undefined) {
+        body.unshift({ kind: "exprStmt", expr: { kind: "call", callee: agentPortInit, args: [], type: VOID, loc }, loc });
+      }
     }
     // Node's startup refusal (a resolution the graph carries that Node
     // rejects — preflight's Node-order resolution walk — or the module-
