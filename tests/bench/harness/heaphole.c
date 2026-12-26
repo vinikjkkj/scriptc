@@ -88,6 +88,8 @@ static struct {
   uint64_t obj_used, obj_slack, obj_ovh, obj_empty, obj_n, arr_used, arr_slack, arr_ovh, arr_n, key_n, key_b, key_static, ext_n, ext_b;
   uint64_t ev[NDK], ev_im[NDK], av[NDK], av_im[NDK];
 } D;
+/* objects by (members, capacity), both capped at 33 */
+static uint64_t shape[34][34], shape_parked[2][34];
 static int kind_of_node(uintptr_t v) {
   int k = *(int *)(v + 8);
   return k >= 0 && k < NDK - 1 ? k : NDK - 1;
@@ -99,6 +101,7 @@ static void dyn_node(uintptr_t d, uint32_t stride) {
   if (park_has(d)) {
     D.park_n++;
     D.park_b += stride;
+    if (k == 4 || k == 5) shape_parked[k == 5][!buf ? 0 : cap > 32 ? 33 : cap]++;
     if ((k == 4 || k == 5) && buf) D.park_buf += malloc_usable_size((void *)buf) + 8;
     return;
   }
@@ -108,7 +111,7 @@ static void dyn_node(uintptr_t d, uint32_t stride) {
   if (k != 4 && k != 5) return;
   uintptr_t ext = *(uintptr_t *)(d + 32);
   if (ext) D.ext_n++, D.ext_b += malloc_usable_size((void *)ext) + 8;
-  if (k == 5) D.obj_n++, D.obj_empty += len == 0;
+  if (k == 5) D.obj_n++, D.obj_empty += len == 0, shape[len > 32 ? 33 : len][!buf ? 0 : cap > 32 ? 33 : cap]++;
   else D.arr_n++;
   if (!buf) return;
   size_t each = k == 5 ? 24 : 8, have = malloc_usable_size((void *)buf) + 8;
@@ -141,6 +144,12 @@ static void dyn_parked(void) {
   }
 }
 static void dyn_print(FILE *o) {
+  for (int l = 0; l < 34; l++)
+    for (int c = 0; c < 34; c++)
+      if (shape[l][c] >= 64) fprintf(o, "HOLE dyn shape members=%d cap=%d n=%llu slack_kb=%llu\n", l, c, (unsigned long long)shape[l][c], (unsigned long long)shape[l][c] * (c > l ? c - l : 0) * 24 >> 10);
+  for (int a = 0; a < 2; a++)
+    for (int c = 0; c < 34; c++)
+      if (shape_parked[a][c]) fprintf(o, "HOLE dyn parked_%s cap=%d n=%llu\n", a ? "obj" : "arr", c, (unsigned long long)shape_parked[a][c]);
   for (int k = 0; k < NDK; k++)
     if (D.n[k]) fprintf(o, "HOLE dyn nodes %s n=%llu kb=%llu rc1=%llu\n", dk[k], (unsigned long long)D.n[k], (unsigned long long)D.b[k] >> 10, (unsigned long long)D.one[k]);
   fprintf(o, "HOLE dyn parked n=%llu node_kb=%llu buffers_kb=%llu\n", (unsigned long long)D.park_n, (unsigned long long)D.park_b >> 10, (unsigned long long)D.park_buf >> 10);
@@ -302,7 +311,34 @@ static void *sample(void *arg) {
   (void)arg;
   long best = 0, page_kb = sysconf(_SC_PAGESIZE) / 1024;
   const struct timespec nap = {0, 2000000};
+  const char *co = getenv("HH_COUNTOFF");
+  size_t *count = co && strtoull(co, 0, 16) ? (size_t *)strtoull(co, 0, 16) : NULL;
+  size_t at_peak = 0, low = 0, said = (size_t)-1;
+  if (count && getenv("HH_PIE")) {
+    FILE *m = fopen("/proc/self/maps", "r");
+    char l[512], exe[256];
+    ssize_t el = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    exe[el > 0 ? el : 0] = 0;
+    while (m && fgets(l, sizeof l, m))
+      if (strstr(l, exe)) {
+        uintptr_t b = strtoull(l, 0, 16);
+        if ((uintptr_t)count < b) count = (size_t *)((uintptr_t)count + b);
+        break;
+      }
+    if (m) fclose(m);
+  }
+  char low_path[512];
+  snprintf(low_path, sizeof low_path, "%s.low", out_path);
   for (;;) {
+    if (count) {
+      size_t now = __atomic_load_n(count, __ATOMIC_RELAXED);
+      if (now < low) low = now;
+      if (low != said) {
+        FILE *o = fopen(low_path, "w");
+        if (o) { fprintf(o, "parked_at_peak=%zu lowest_after=%zu\n", at_peak, low); fclose(o); }
+        said = low;
+      }
+    }
     char s[128];
     int fd = open("/proc/self/statm", O_RDONLY);
     ssize_t n = fd < 0 ? -1 : read(fd, s, sizeof s - 1);
@@ -312,6 +348,7 @@ static void *sample(void *arg) {
       long size, res;
       if (sscanf(s, "%ld %ld", &size, &res) == 2 && res * page_kb >= best + 1024) {
         best = res * page_kb;
+        if (count) at_peak = low = __atomic_load_n(count, __ATOMIC_RELAXED), said = (size_t)-1;
         pid_t c = fork();
         if (c == 0) { analyse(best); _exit(0); }
         if (c > 0) while (waitpid(c, 0, 0) < 0 && errno == EINTR) {}

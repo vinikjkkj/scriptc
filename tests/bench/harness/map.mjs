@@ -66,7 +66,7 @@ if (process.env.HOLEX) { // who leaves the free bytes and who moves the break (h
   const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1] }
   console.log(`TUNE ${program} | arm | reps | peak kB | user+sys ms | sys ms | minor faults | exits`)
   for (const [arm, rows] of got) console.log(`TUNE ${program} | ${arm} | ${rows.length} | ${med(rows.map((x) => x[0]))} | ${med(rows.map((x) => Math.round((x[1] + x[2]) * 1000)))} | ${med(rows.map((x) => Math.round(x[2] * 1000)))} | ${med(rows.map((x) => x[3]))} | ${[...new Set(rows.map((x) => x[4]))].join(',')}`)
-  process.exit(0)
+  if (!process.env.HOLEX_CENSUS) process.exit(0)
 }
 if (process.env.HOLES) { // where the free bytes of the main heap are at the resident peak (heaphole.c); messaging-mysql also with the app's pool
   const hh = `${W}/heaphole.so`
@@ -77,9 +77,10 @@ if (process.env.HOLES) { // where the free bytes of the main heap are at the res
   const name = (a) => { let lo = 0, hi = syms.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (syms[m][0] <= a) lo = m; else hi = m - 1 } return syms[lo] ? syms[lo][1] : '?' }
   for (const [label, extra] of program === 'messaging-mysql' ? [['plain-pool', []], ['app-pool', ['APP_POOL=1']]] : [['shipped', []]]) {
     const rec = `${out}/holes-${label}.txt`
-    await run(['env', `LD_PRELOAD=${hh}`, `HS_ONLY=${basename(plain)}`, `HA_OUT=${rec}`, `HH_TRACEOFF=${tab ? tab[0].toString(16) : '0'}`, `HH_FREEOFF=${(syms.find((s) => s[1].startsWith('scr_dyn_free_lists')) ?? [0])[0].toString(16)}`, ...extra, plain])
+    await run(['env', `LD_PRELOAD=${hh}`, `HS_ONLY=${basename(plain)}`, `HA_OUT=${rec}`, `HH_TRACEOFF=${tab ? tab[0].toString(16) : '0'}`, `HH_FREEOFF=${(syms.find((s) => s[1].startsWith('scr_dyn_free_lists')) ?? [0])[0].toString(16)}`, `HH_COUNTOFF=${(syms.find((s) => s[1].startsWith('scr_dyn_free_count')) ?? [0])[0].toString(16)}`, 'HH_PIE=1', ...extra, plain])
     try {
       for (const line of readFileSync(rec, 'utf8').trim().split('\n')) console.log(line.replace(/trace=([0-9a-f]+)/, (_, h) => `trace=${name(parseInt(h, 16))}`).replace(/^HOLE/, `HOLE ${program} [${label}]`))
+      try { console.log(`HOLE ${program} [${label}] dyn reuse ${readFileSync(`${rec}.low`, 'utf8').trim()}`) } catch { console.log(`HOLE ${program} [${label}] dyn reuse: no counter`) }
     } catch (e) { console.log(`HOLE ${program} [${label}] no record: ${e}`) }
   }
   process.exit(0)
