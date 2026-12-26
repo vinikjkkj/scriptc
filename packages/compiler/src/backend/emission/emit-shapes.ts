@@ -3,6 +3,7 @@
  * instances, exact-signature adapter thunks), and the capture-box
  * constructors. Everything here is driven by the class graph (ClassMeta,
  * VtSlot) the emitter builds up front; emission ORDER is part of the C. */
+import { appendFileSync } from "node:fs";
 import type { CEmitter } from "./emitter.js";
 import type { IrBuiltinRendering, IrFunction, OwnMaskShape } from "../../ir/nodes.js";
 import { isBlobArm, storageFields, DYN, IrClassDef, IrType, moduleUsesCtorName, ORD_MEMBER, orderRecordPlanCached, OWNMASK_SRC_NULL_PROTO, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, funcOf, isRefCounted, mapOf, nullProtoRule, ownMaskBytes, ownMaskKeyBit, STRING } from "../../ir/nodes.js";
@@ -258,6 +259,16 @@ export interface ClassMeta {
     ];
     if (shapes.length === 0) return;
     const inHierarchy = (s: StructShape): boolean => s.meta !== null && s.meta.hierarchy;
+    // LAB ONLY: per record shape, whether it has a cycle header and which hidden slots it carries.
+    const labReport = process.env["SCRIPTC_UNIFY_REPORT"];
+    if (labReport !== undefined && labReport !== "") {
+      appendFileSync(labReport, JSON.stringify({
+        layout: Object.fromEntries(shapes.filter((s) => s.meta === null).map((s) => [s.comment.split(" ")[1]!, {
+          traced: s.traced, view: s.view === true, ownmask: s.ownmask === true, tostr: s.tostr === true,
+          srcproto: s.srcproto === true, keyorders: s.keyOrders !== undefined, keylist: s.keyList === true, ord: s.ordBytes ?? 0,
+        }])),
+      }) + "\n");
+    }
     // The RC-relevant members of a shape: every field, plus the overflow
     // map on index-signature shapes — release/trace/teardown treat it as
     // one more map-typed member (traceAdapterC's map rule answers whether
