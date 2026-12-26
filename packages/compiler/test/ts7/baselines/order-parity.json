@@ -31628,6 +31628,22 @@
    ],
    "diags": []
   },
+  "<repo>/tests/fixtures/node-types/agent-events.ts": {
+   "order": [
+    "<repo>/tests/fixtures/node-types/agent-events.ts"
+   ],
+   "diags": [
+    {
+     "code": "SC0001",
+     "message": "Expected 1 arguments, but got 2.",
+     "loc": {
+      "file": "<repo>/tests/fixtures/node-types/agent-events.ts",
+      "start": 1142,
+      "end": 1156
+     }
+    }
+   ]
+  },
   "<repo>/tests/fixtures/node-types/agent-options.ts": {
    "order": [
     "<repo>/tests/fixtures/node-types/agent-options.ts"
