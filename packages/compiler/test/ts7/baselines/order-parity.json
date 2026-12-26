@@ -21378,6 +21378,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27594-net-socket-idle-timeout-runs-while-the-name-is-looked-up.ts": {
+   "order": [
+    "<repo>/tests/corpus/27594-net-socket-idle-timeout-runs-while-the-name-is-looked-up.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js": {
    "order": [
     "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js"
