@@ -9993,8 +9993,8 @@ export function canConvertToDyn(
     if (visiting.has(unionKey)) return true;
     visiting.add(unionKey);
     try {
-      return def.arms.some((a) => !dynNeverIn(a)) && def.arms.every((a) =>
-        a.kind === "undefinedT" || dynNeverIn(a) || isJsonSafeType(a, getRecord, getUnion) ||
+      return def.arms.every((a) =>
+        a.kind === "undefinedT" || isBlobArm(a) || isJsonSafeType(a, getRecord, getUnion) ||
         (a.kind === "func" && canBoxFuncIntoDyn(a, getRecord, getUnion, visiting)) ||
         (a.kind !== "func" &&
           canConvertToDyn(a, getRecord, getUnion, visiting)),
@@ -10216,7 +10216,8 @@ export function dynCheckArmOrder(
       out[p] = asorted[k]!;
     });
   }
-  return out;
+  // A Blob is an object too: an index-signature record arm would take it by width, so its own arm is asked first.
+  return [...out.filter((i) => isBlobArm(def.arms[i]!)), ...out.filter((i) => !isBlobArm(def.arms[i]!))];
 }
 
 /** How many distinct strings one field's discriminant set may carry
@@ -10299,28 +10300,20 @@ export function mergeArmLitSets(
   return out;
 }
 
-/** The IN-direction twin of dynNeverArm: a union arm no VALUE can inhabit, so a
- * static-to-dyn conversion has nothing to box for it. Only `Blob`: nothing in the
- * native tier constructs one. (`PromiseConstructor` is NOT here: the global
- * `Promise` value exists, so a union holding it must convert or refuse.) */
-export function dynNeverIn(t: IrType): boolean {
+/** The `Blob` ARM of a union that cannot collapse to the checked-dynamic tree (mysql2's `ExecuteValues`). A Blob alone is
+ * DYN, a runtime function object; this arm holds that same ScrDyn pointer under a tag of its own, so every ownership operation
+ * on it is the dyn one, `checked into` it asks whether the value is a Blob, and boxing it back hands out the pointer. */
+export function isBlobArm(t: IrType): boolean {
   return t.kind === "opaque" && t.name === "Blob";
 }
 
-/** A union ARM no checked-dynamic value can be. The dyn tree has no kind for a
- * named stdlib handle (Blob, PromiseConstructor) and canConvertToDyn refuses
- * it, so no static value ever crosses INTO an `unknown` as one and nothing
- * parses to one (nothing in the native tier can construct a Blob). A
- * dyn-to-union check therefore never has a value for that arm to match, and the
- * arm is skipped by the matcher and by the arm chain (both backends) rather than
- * failing the whole union: mysql2's `ExecuteValues` is `... | Date | null | Blob |
- * Buffer | ...` and must be checkable from an `unknown`. Only a union ARM
- * qualifies, and only beside at least one live arm: a bare field of this kind
- * would be a check that can never succeed, which stays a refusal. If a dyn kind
- * for it is ever added, this predicate is what to change. (Date was once on
- * this list; it now has a real handle kind, SCR_DYNH_DATE.) */
+/** A union ARM no checked-dynamic value can be. The dyn tree has no kind for the named stdlib handle PromiseConstructor and
+ * canConvertToDyn refuses it, so no static value crosses INTO an `unknown` as one: the arm is skipped by the matcher and by the
+ * arm chain (both backends) rather than failing the whole union. Only a union ARM qualifies, and only beside at least one live
+ * arm: a bare field of this kind would be a check that can never succeed, which stays a refusal. (`Blob` has a real arm,
+ * isBlobArm.) */
 export function dynNeverArm(t: IrType): boolean {
-  return t.kind === "opaque";
+  return t.kind === "opaque" && !isBlobArm(t);
 }
 
 export function canDynCheckTo(
@@ -10671,7 +10664,7 @@ export function canDynCheckTo(
       return (
         !!def &&
         def.arms.some((a) => !dynNeverArm(a)) &&
-        def.arms.every((a) => a.kind === "undefinedT" || dynNeverArm(a) || nestedOk(a))
+        def.arms.every((a) => a.kind === "undefinedT" || isBlobArm(a) || dynNeverArm(a) || nestedOk(a))
       );
     }
     return false;

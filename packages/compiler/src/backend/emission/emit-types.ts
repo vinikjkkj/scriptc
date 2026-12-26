@@ -4,7 +4,7 @@
  * functions of IrType/values — every emission module leans on these, so they
  * live in ONE place with no emitter state. */
 import type { IrBytesElem, IrType } from "../../ir/nodes.js";
-import { RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES } from "../../ir/nodes.js";
+import { isBlobArm, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES } from "../../ir/nodes.js";
 import {
   mangleClassRelease,
   mangleClassRetain,
@@ -109,7 +109,7 @@ export function cType(t: IrType): string {
     case "opaque":
       // A named stdlib handle (Blob, PromiseConstructor): the pointer is NULL
       // for a Blob, the immortal singleton for the PromiseConstructor.
-      return "ScrOpaque *";
+      return isBlobArm(t) ? "ScrDyn *" : "ScrOpaque *";
     case "rtcPeerConnection":
       // Declared so the record field and the union arm have a C type.
       // Nothing constructs one yet -- see the IrType comment.
@@ -261,7 +261,7 @@ export function retainCallC(type: IrType, expr: string): string {
     case "date":
       return `scr_date_retain(${expr})`;
     case "opaque":
-      return `scr_opaque_retain(${expr})`;
+      return isBlobArm(type) ? `scr_dyn_retain(${expr})` : `scr_opaque_retain(${expr})`;
     case "rtcPeerConnection":
       return `scr_rtc_peer_connection_retain(${expr})`;
     case "rtcDataChannel":
@@ -386,7 +386,7 @@ export function releaseCallC(type: IrType, expr: string): string {
     case "date":
       return `scr_date_release(${expr})`;
     case "opaque":
-      return `scr_opaque_release(${expr})`;
+      return isBlobArm(type) ? `scr_dyn_release(${expr})` : `scr_opaque_release(${expr})`;
     case "rtcPeerConnection":
       return `scr_rtc_peer_connection_release(${expr})`;
     case "rtcDataChannel":
@@ -648,7 +648,7 @@ export function rcAdapters(t: IrType): RcAdapters | null {
     case "date":
       return rt("scr_date_retain_v", "scr_date_release_v");
     case "opaque":
-      return rt("scr_opaque_retain_v", "scr_opaque_release_v");
+      return isBlobArm(t) ? rt("scr_dyn_retain_v", "scr_dyn_release_v") : rt("scr_opaque_retain_v", "scr_opaque_release_v");
     case "rtcPeerConnection":
       return rt("scr_rtc_peer_connection_retain_v", "scr_rtc_peer_connection_release_v");
     case "rtcDataChannel":

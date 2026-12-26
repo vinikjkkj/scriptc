@@ -32,7 +32,7 @@
  *   ScrDynPath { parent, key, index } — the %ScrDynPath type. */
 import type { IrBytesElem, IrClassDef, IrFunction, IrRecordShape, IrType } from "../../ir/nodes.js";
 import { EMITTER_MIXIN_FIELD_NAME, RUNTIME_EMITTER_CLASS, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, viewElemShape, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, dynErrorClassKind, isDynErrorClass } from "../../ir/nodes.js";
-import { armDiscrimLits, dynNeverArm, dynNeverIn, canAdaptDynFuncTo, dynRestApplyable, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, isRefCounted, strandedFuncReason, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
+import { armDiscrimLits, dynNeverArm, isBlobArm, canAdaptDynFuncTo, dynRestApplyable, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, isRefCounted, strandedFuncReason, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { EVAL_STATIC_CLASSES } from "../../ir/nodes.js";
 import { isIntegerKeyName } from "../../ir/nodes.js";
 import { nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit as maskKeyBit } from "../../ir/nodes.js";
@@ -692,6 +692,14 @@ export class LlDyn {
       case "undefinedT":
         kindIs(DK.UNDEF);
         break;
+      case "opaque": {
+        // The Blob arm (the C twin's case).
+        this.host.declare(`declare zeroext i1 @scr_dyn_is_blob(ptr)`);
+        const r = B.tmp();
+        B.line(`${r} = call zeroext i1 @scr_dyn_is_blob(ptr %d)`);
+        B.terminate(`ret i1 ${r}`);
+        break;
+      }
       case "dyn":
         // An `unknown` target: every dyn value fits, undefined included.
         B.terminate(`ret i1 true`);
@@ -1502,6 +1510,21 @@ export class LlDyn {
       }
       case "dyn": {
         // An `unknown` slot: the checked-dynamic tree subtree passes through as-is.
+        const r = this.retainDyn(B, "%d");
+        B.terminate(`ret ptr ${r}`);
+        break;
+      }
+      case "opaque": {
+        // The Blob arm: the value itself, retained (the C twin's case).
+        host.declare(`declare zeroext i1 @scr_dyn_is_blob(ptr)`);
+        const is = B.tmp();
+        B.line(`${is} = call zeroext i1 @scr_dyn_is_blob(ptr %d)`);
+        const lYes = B.newLabel("blob.y");
+        const lNo = B.newLabel("blob.n");
+        B.condBr(is, lYes, lNo);
+        B.startBlock(lNo);
+        failRet();
+        B.startBlock(lYes);
         const r = this.retainDyn(B, "%d");
         B.terminate(`ret ptr ${r}`);
         break;
@@ -4253,12 +4276,14 @@ export class LlDyn {
             B.line(`${p} = load ptr, ptr ${pp}`);
             B.line(`${r} = call ptr @scr_dyn_new_str_sh(ptr ${p}) ; retains the string`);
             B.terminate(`ret ptr ${r}`);
-          } else if (dynNeverIn(arm)) {
-            // No value inhabits this arm (a Blob cannot be constructed
-            // natively), so no box can carry its tag.
-            host.needBadTag();
-            B.line(`call void @sc_bad_tag()`);
-            B.terminate(`unreachable`);
+          } else if (isBlobArm(arm)) {
+            // The arm holds the Blob's own dyn value.
+            const pp = B.tmp();
+            const p = B.tmp();
+            B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr %v, i64 0, i32 3`);
+            B.line(`${p} = load ptr, ptr ${pp}`);
+            const r = this.retainDyn(B, p);
+            B.terminate(`ret ptr ${r}`);
           } else if (arm.kind === "func") {
             // A boxable function arm crosses through the checked-dynamic
             // function boundary (the dynFrom func special case, sans name).
