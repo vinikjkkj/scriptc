@@ -1742,7 +1742,7 @@ static void own_on(ScrHttpClientReq *c, int event, ScrClosure *cb /*moves*/, voi
 static void own_response(ScrHttpClientReq *c, ScrHttpReq *res /* +1 */) {
   ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
   ScrDyn *d = scr_dyn_new_handle(res, SCR_DYNH_HTTP_REQ);
-  own_emit(o, "response", &d, 1);
+  if (!own_emit(o, "response", &d, 1)) scr_http_req_resume(res); /* nobody to hand it to: Node dumps the body */
   scr_dyn_release(d);
   scr_http_req_release(res);
 }
