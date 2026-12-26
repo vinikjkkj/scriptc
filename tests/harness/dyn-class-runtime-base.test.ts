@@ -55,16 +55,6 @@ const BUS_HEAD =
  * value is known — and must then DIE rather than print an answer. */
 const ROWS: readonly { name: string; src: string; forbidden: string[] }[] = [
   {
-    name: "JSON.stringify of a boxed Error subclass",
-    src:
-      ERR_HEAD +
-      "function use(x: any): string { return JSON.stringify(x) }\n" +
-      "console.log('OUT ' + use(new MyErr()))\n",
-    // The exact strings the regression printed. `message` alone would also
-    // catch a partial answer that happened to drop `name`.
-    forbidden: ["OUT", "message", "name"],
-  },
-  {
     name: "JSON.stringify of a boxed EventEmitter subclass",
     src:
       BUS_HEAD +
@@ -97,6 +87,14 @@ const KEYS_EMPTY: readonly { name: string; src: string }[] = [
  * keys are the user's assigned `code` (`name` and `message` are not own
  * enumerable). */
 const ANSWERS: readonly { name: string; src: string; out: string }[] = [
+  {
+    name: "JSON.stringify of a boxed Error subclass",
+    src:
+      ERR_HEAD +
+      "function use(x: any): string { return JSON.stringify(x) }\n" +
+      "console.log('OUT ' + use(new MyErr()))\n",
+    out: 'OUT {"code":"X"}\n',
+  },
   {
     name: "String() of a boxed Error subclass",
     src:
