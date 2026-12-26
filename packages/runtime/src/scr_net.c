@@ -6541,7 +6541,7 @@ static const char *const scr_net_sock_methods[] = {
     "end", "destroy", "destroySoon", "pause", "resume", "isPaused", "read", "unshift", "setEncoding", "pipe", "unpipe",
     "push", "cork", "uncork", "setDefaultEncoding", "setNoDelay", "setKeepAlive", "setTimeout", "ref", "unref", "connect",
     "address", "resetAndDestroy"};
-static const char *const scr_net_tls_methods[] = {"getPeerCertificate", "isSessionReused", "getSession"};
+static const char *const scr_net_tls_methods[] = {"getPeerCertificate", "isSessionReused", "getSession", "getCipher", "getProtocol"};
 /* Members Node's Socket has that no value here stands for: a read refuses rather than answer undefined. */
 static const char *const scr_net_sock_unmodeled[] = {
     "wrap", "_write", "_writev", "_read", "_final", "_destroy", "_undestroy", "_reset", "_getpeername",
@@ -6551,7 +6551,7 @@ static const char *const scr_net_sock_unmodeled[] = {
     "forEach", "reduce", "toArray", "some", "find", "writableBuffer", "readableBuffer", "setTypeOfService",
     "getTypeOfService"};
 static const char *const scr_net_tls_unmodeled[] = {
-    "getCertificate", "getCipher", "getProtocol", "getTLSTicket", "getEphemeralKeyInfo", "getFinished",
+    "getCertificate", "getTLSTicket", "getEphemeralKeyInfo", "getFinished",
     "getPeerFinished", "getSharedSigalgs", "getPeerX509Certificate", "getX509Certificate", "exportKeyingMaterial",
     "renegotiate", "setMaxSendFragment", "enableTrace", "disableRenegotiation", "setServername", "setSession",
     "_tlsOptions", "_secureEstablished", "_securePending", "_newSessionPending", "_controlReleased",
