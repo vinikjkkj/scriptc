@@ -19790,6 +19790,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26748-urlsearchparams-iteration-through-unknown.ts": {
+   "order": [
+    "<repo>/tests/corpus/26748-urlsearchparams-iteration-through-unknown.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts": {
    "order": [
     "<repo>/tests/corpus/2675-mapped-alias-over-bound-type-param.ts"
