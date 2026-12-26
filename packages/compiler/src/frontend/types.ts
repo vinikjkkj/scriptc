@@ -2219,7 +2219,67 @@ export function admitWeakTableIr(
   return null;
 }
 
+/* AN OBJECT THAT TAKES `Object.defineProperty`. A record has no per-property attributes, so an interface whose values are
+ * defineProperty's target (socks-proxy-agent hides `userId` and `password` from enumeration this way) is checked-dynamic
+ * everywhere: one object, the same properties and attributes wherever it travels. A record copy of it would make the
+ * hidden members enumerable again. Keyed by the declaration; decided on the final load. */
+let definedOn: ReadonlySet<ts.Node> = new Set();
+
+function shapeDeclarationOf(checker: ts.TypeChecker, type: ts.Type): ts.Node | undefined {
+  const symbol = type.getSymbol();
+  if (symbol === undefined || !(symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeLiteral))) return undefined;
+  return checker.declarationsOf(symbol).find((d) => ts.isInterfaceDeclaration(d) || ts.isTypeLiteralNode(d));
+}
+
+/* A JAVASCRIPT LITERAL'S MEMBER A LATER WRITE FILLS WITH ANYTHING. `const r = { host: name(), port }` types `host` as a
+ * string, and `r.host = options.ipaddress` then stores whatever that untyped value is - `undefined` included, with no error.
+ * Such a member is checked-dynamic. Keyed by the property's declaration in the literal. */
+let writtenUntyped: ReadonlySet<ts.Node> = new Set();
+
+export function scanDefinePropertyShapes(program: ts.Program, isStdlibFile: (sf: ts.SourceFile) => boolean): void {
+  const found = new Set<ts.Node>();
+  const written = new Set<ts.Node>();
+  let checker: ts.TypeChecker | null = null;
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !/\.[cm]?jsx?$/.test(sf.fileName)) continue;
+    const visit = (node: ts.Node): void => {
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) {
+        checker ??= program.getTypeChecker();
+        const symbol = checker.getSymbolAtLocation(node.left.name);
+        const literal = symbol === undefined ? [] : checker.declarationsOf(symbol).filter((d) =>
+          (ts.isPropertyAssignment(d) || ts.isShorthandPropertyAssignment(d)) && /\.[cm]?jsx?$/.test(d.getSourceFile().fileName));
+        if (literal.length !== 0 && checker.getTypeAtLocation(node.right).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) {
+          for (const d of literal) written.add(d);
+        }
+      }
+      node.forEachChild(visit);
+    };
+    sf.forEachChild(visit);
+  }
+  writtenUntyped = written;
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !/\.[cm]?tsx?$/.test(sf.fileName) || !sf.text.includes("defineProperty")) continue;
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && node.arguments.length === 3 && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "defineProperty" && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "Object") {
+        checker ??= program.getTypeChecker();
+        const type = checker.getNonNullableType(checker.getTypeAtLocation(node.arguments[0]!));
+        const declaration = shapeDeclarationOf(checker, type);
+        if (declaration !== undefined && !isStdlibFile(declaration.getSourceFile()) &&
+          checker.getCallSignatures(type).length === 0 && checker.getConstructSignatures(type).length === 0) found.add(declaration);
+      }
+      node.forEachChild(visit);
+    };
+    sf.forEachChild(visit);
+  }
+  definedOn = found;
+}
+
 export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
+  if (definedOn.size !== 0) {
+    const declaration = shapeDeclarationOf(ctx.checker, type);
+    if (declaration !== undefined && definedOn.has(declaration)) return DYN;
+  }
   if (mapTypeDepth >= MAP_TYPE_MAX_DEPTH) return null;
   const slots = mapTypeMemoOff ? undefined : mapTypeMemo.get(type);
   const hit = slots?.get(memoModeKey(ctx));
@@ -2533,6 +2593,30 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
     if (bound) {
       contextResolutions++;
       return bound;
+    }
+  }
+  // `keyof T` in a body instantiated with a checked-dynamic T: a property key of an object nothing else is known about.
+  if (resolveTypeParam && type.isIndexType()) {
+    const target = type.getTarget();
+    if (target.flags & ts.TypeFlags.TypeParameter) {
+      memoSensitivity++;
+      if (resolveTypeParam(target)?.kind === "dyn") {
+        contextResolutions++;
+        return DYN;
+      }
+    }
+  }
+  // `T & { servername: string }` in a body instantiated with a checked-dynamic T: the same untyped object with a member set
+  // on it, never a fresh record of only the named members.
+  if (resolveTypeParam && type.isIntersectionType()) {
+    const parts = ts.constituentTypes(type);
+    const param = parts.find((p) => p.flags & ts.TypeFlags.TypeParameter);
+    if (param !== undefined && parts.every((p) => p === param || (p.flags & ts.TypeFlags.Object) !== 0)) {
+      memoSensitivity++;
+      if (resolveTypeParam(param)?.kind === "dyn") {
+        contextResolutions++;
+        return DYN;
+      }
     }
   }
   // Narrowed type parameters: `!== undefined` / `!== null` / truthiness on
@@ -9625,6 +9709,10 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
       if (indexInfos.length !== patternInfos.length) return null; // a plain index beside patterns: not this rule
       indexValue = DYN;
     } else {
+    // `{ [K in keyof T]: T[K] }` over an `any` T: every property key, symbols included, holding anything - the checked-dynamic
+    // object, which is what the value built into it is.
+    if (indexInfos.some((i) => i.keyType.flags & ts.TypeFlags.ESSymbol) && indexInfos.every((i) => i.valueType.flags & ts.TypeFlags.Any) &&
+      checker.getPropertiesOfType(widened).length === 0) return DYN;
     if (indexInfos.length > 2) return null;
     // The implicit affordance on an inferred literal type takes mapType's
     // answer for its value; a signature the program wrote takes the store's.
@@ -10249,6 +10337,7 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
       // BEARING composite fields (`content: any[]`) keep their static
       // shape — the lift covers them.
       if (pt.kind === "jsval") return JSVAL;
+      if (writtenUntyped.size !== 0 && checker.declarationsOf(p).some((d) => writtenUntyped.has(d))) pt = DYN;
       // A promise field some literal fills with `Promise.resolve(null as
       // never)`: node's promise FULFILS with `null` there, at a slot whose
       // declared payload is a record. No representation holds that, so the

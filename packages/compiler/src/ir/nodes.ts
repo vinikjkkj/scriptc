@@ -5312,6 +5312,7 @@ export type IrLibFn =
    * addRequest), passed to http.request: answers the same value and installs
    * scr_http_agentlike.c's dispatch. */
   | "http.agentLike"
+  | "http.clientEvents"
   /** req.on('socket', cb) and req.onSocket(socket). */
   | "http.clientOnSocket"
   | "http.clientAssignSocket"
@@ -14496,7 +14497,7 @@ export function moduleUsesAgentLike(mod: IrModule): boolean {
       return;
     }
     const node = v as { kind?: unknown; fn?: unknown };
-    if (node.kind === "libCall" && typeof node.fn === "string" && (node.fn === "http.agentLike" || /^https?\.requestOpts(Cb)?$|^http\.requestAny$/.test(node.fn))) {
+    if (node.kind === "libCall" && typeof node.fn === "string" && (node.fn === "http.agentLike" || node.fn === "http.clientEvents" || /^https?\.requestOpts(Cb)?$|^http\.requestAny$/.test(node.fn))) {
       found = true;
       return;
     }

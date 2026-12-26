@@ -41,6 +41,7 @@ import { lowerHttpResPropertyAssignment, lowerServerCloseOverrideAssignment, low
 import { namespaceConditionalOf } from "./lower-nsvalue.js";
 import { builtinMemberRequireDecl, builtinNamespaceCastAliasOf, builtinNamespaceDestructureModuleOf, createRequireBindingDecl, createRequireCalleeFileOf, createRequireNamespaceDecl, nodeRequireArgumentError, requireFnValueDeclType } from "./lower-builtins.js";
 import { lowerEnumDeclaration } from "./lower-enums.js";
+import { dynSourceSpelling, lowerDynPattern, type DynSource } from "./lower-dyn-destructure.js";
 import { dynReplaceOf, liveDynReplaceStmt, liveCompoundStmtOf, liveExportsOf, liveKeyOf, liveRecvBagOf, liveTableStmt, liveWriteBagOf, dynValueOf, orphanTableWriteOf, liveAccessorTargetOf, liveDefinePropOf, liveBagRef } from "./cjs-live-exports.js";
 import { cjsExportsBagOf, cjsModExpOf, cjsMemberOnlyInFunctions, ctorObjectGlobalValue, webCryptoGlobalDestructure, dynAssertionReceiver, errorExpandoReceiver, errorRefinementMember, lowerObjectAssignErrorStatement, lowerUndeclaredMemberWrite, isDynSafeReadWidth, isImmutablePrimitiveWidth, refuseUnloweredWebCryptoPattern, refuseUnloweredWebCryptoAssign, refuseWebCryptoIntrospection } from "./lower-exprs.js";
 import { detachedThisWriteFirst, hoistDetachedWriteRhs, keyedAccessOverIndexSignature, localTakesWidenedKeyedRead, narrowBridgeUnion, seqExprSafeStmt, unionFieldReadAt, unitArmsOf, cjsExportAccessorWriteStmt, cjsExportSetterWrite } from "./lower-exprs.js";
@@ -1931,7 +1932,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     if (
       L.anyOrigin(decl.initializer) &&
       !isJsSourceFile(decl.getSourceFile()) &&
-      init.type.kind !== "record" && init.type.kind !== "array" && init.type.kind !== "jsval"
+      init.type.kind !== "record" && init.type.kind !== "array" && init.type.kind !== "jsval" && init.type.kind !== "dyn"
     ) {
       L.anyOpFence("destructuring", decl);
     }
@@ -2085,6 +2086,30 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     return out;
   }
 
+  function dynPatternTakesAny(L: Lowerer, pattern: ts.ArrayBindingPattern | ts.ObjectBindingPattern): boolean {
+    if (ts.isObjectBindingPattern(pattern) && patternDestructuresImportNamespace(pattern)) return false;
+    if (isJsSourceFile(pattern.getSourceFile())) return true;
+    return (L.typeOf(pattern).flags & ts.TypeFlags.Any) !== 0;
+  }
+
+  function dynPatternSource(pattern: ts.ArrayBindingPattern | ts.ObjectBindingPattern): DynSource {
+    const host = pattern.parent;
+    if (ts.isParameter(host)) return { kind: "value" };
+    if (ts.isBindingElement(host)) return { kind: "nested" };
+    if (ts.isVariableDeclaration(host)) {
+      if (ts.isCatchClause(host.parent)) return { kind: "spelled", text: ".catch" };
+      if (ts.isForOfStatement(host.parent.parent)) return { kind: "spelled", text: ".for" };
+      if (host.initializer !== undefined) return { kind: "spelled", text: dynSourceSpelling(host.initializer) };
+    }
+    return { kind: "value" };
+  }
+
+  function dynPatternIterSpell(pattern: ts.ArrayBindingPattern | ts.ObjectBindingPattern, dynSpell: string | undefined): string {
+    const source = dynPatternSource(pattern);
+    if (source.kind === "spelled" && (source.text === ".for" || source.text === ".catch")) return `${source.text} is not iterable`;
+    return dynSpell ?? "";
+  }
+
 /** One pattern level: emits a declaration (or global assignment) per
    * bound name, recursing through hidden temps for nested patterns. */
   export function lowerBindingPattern(L: Lowerer, pattern: ts.ArrayBindingPattern | ts.ObjectBindingPattern,
@@ -2093,6 +2118,12 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     isLet: boolean,
     out: IrStmt[],
     dynSpell?: string,): void {
+    // An `any` source (every JavaScript source included): the one dynamic engine, full JS semantics. Connect-option values and module
+    // namespaces keep the object branch below, which gives their typed bindings the checked exit.
+    if (srcType.kind === "dyn" && dynPatternTakesAny(L, pattern)) {
+      lowerDynPattern(L, pattern, srcRef, isLet, out, dynPatternSource(pattern), dynPatternIterSpell(pattern, dynSpell));
+      return;
+    }
     if (ts.isArrayBindingPattern(pattern)) {
       // Tuple sources: each position is a field read of the tuple's record
       // shape — the positional twin of object destructuring below.
@@ -6804,9 +6835,23 @@ function unionCaseLiteralTest(L: Lowerer, disc: IrExpr, test: IrExpr, loc: SrcLo
     if (stmt.catchClause) {
       const vd = stmt.catchClause.variableDeclaration;
       if (vd && !ts.isIdentifier(vd.name)) {
-        L.unsupported("SC1062", vd);
-      }
-      if (vd && ts.isIdentifier(vd.name)) {
+        // `catch ({ code })`: the thrown value converts into the checked-dynamic tree once, then the pattern reads it.
+        const pattern = vd.name;
+        L.scopes.push(new Map());
+        try {
+          const loc = locOf(vd);
+          const local = L.declareHiddenLocal("%dcatch", CAUGHT);
+          catchLocalId = local.id;
+          const tmp = L.declareHiddenLocal("%destr", DYN);
+          const binds: IrStmt[] = [
+            { kind: "varDecl", localId: tmp.id, init: { kind: "caughtToDyn", value: { kind: "varRef", localId: local.id, type: CAUGHT, loc }, type: DYN, loc }, loc },
+          ];
+          L.lowerBindingPattern(pattern, () => ({ kind: "varRef", localId: tmp.id, type: DYN, loc }), DYN, true, binds);
+          catchBody = [...binds, ...lowerGuarded(stmt.catchClause.block, frameC)];
+        } finally {
+          L.scopes.pop();
+        }
+      } else if (vd && ts.isIdentifier(vd.name)) {
         L.scopes.push(new Map());
         try {
           const local = L.declareLocal(vd.name, vd.name.text, CAUGHT, false);
@@ -9848,8 +9893,9 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
    * targets keep fences. */
   export function lowerDestructuringAssignParts(L: Lowerer, target: ts.ObjectLiteralExpression | ts.ArrayLiteralExpression,
     rhs: ts.Expression,
-    loc: SrcLoc,): { stmts: IrStmt[]; value: IrExpr } {
-    return destructuringAssignInto(L, target, L.lowerExpr(rhs), rhs, rhs, loc);
+    loc: SrcLoc,
+    asValue = false,): { stmts: IrStmt[]; value: IrExpr } {
+    return destructuringAssignInto(L, target, L.lowerExpr(rhs), rhs, rhs, loc, asValue);
   }
 
 /** The shared assignment-destructuring core: `init` is the once-lowered
@@ -9861,7 +9907,8 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
     init: IrExpr,
     rhs: ts.Expression | null,
     blame: ts.Node,
-    loc: SrcLoc,): { stmts: IrStmt[]; value: IrExpr } {
+    loc: SrcLoc,
+    asValue = false,): { stmts: IrStmt[]; value: IrExpr } {
     // IR-string sources in JS files split two ways the carrier type
     // cannot: a STDLIB GLOBAL (`({ subtle } = globalThis.crypto)`) — the
     // declaration path binds member identity tokens into FRESH bindings,
@@ -9899,6 +9946,12 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
     const out: IrStmt[] = [{ kind: "varDecl", localId: tmp.id, init, loc }];
     const tmpRef = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: init.type, loc });
     const value = tmpRef();
+    // An `any` source (or a nested pattern of one) takes the dynamic engine: nesting, computed keys, defaults, rest, member targets.
+    if (init.type.kind === "dyn" && (rhs === null || isJsSourceFile(rhs.getSourceFile()) || (L.typeOf(rhs).flags & ts.TypeFlags.Any) !== 0)) {
+      const text = rhs === null ? null : dynSourceSpelling(rhs);
+      lowerDynPattern(L, target, tmpRef, false, out, text === null ? { kind: "value" } : { kind: "spelled", text }, text === null ? "" : `${text} is not iterable`, asValue);
+      return { stmts: out, value };
+    }
     if (ts.isArrayLiteralExpression(target)) {
       lowerArrayAssignInto(L, out, target, tmpRef, blame, loc);
       return { stmts: out, value };
@@ -10369,7 +10422,7 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
    * type to test against). Optional-chain targets are not assignment
    * targets in JS at all; index-signature runtime keys and island/dyn
    * receivers keep the fence below. */
-  function lowerAssignTargetInto(L: Lowerer, out: IrStmt[], targetNode: ts.Expression,
+  export function lowerAssignTargetInto(L: Lowerer, out: IrStmt[], targetNode: ts.Expression,
     blame: ts.Node,
     dflt: ts.Expression | null,
     valueOf: (targetT: IrType | null) => IrExpr,): void {

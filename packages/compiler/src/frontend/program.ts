@@ -63,9 +63,10 @@ import { provenanceAliasRewrite, readSourceForRewrite } from "./provenance-rewri
 import { setServedSourceText } from "../source-text.js";
 import { jsDesugar } from "./js-desugar.js";
 import { applySeedPins, computeSeedPins, type SeedPin } from "./seed-pin.js";
-import { programHasTsUntypedWeakNew, setTsUntypedWeakAdmission, scanUndefArrayElems } from "./types.js";
+import { programHasTsUntypedWeakNew, scanDefinePropertyShapes, setTsUntypedWeakAdmission, scanUndefArrayElems } from "./types.js";
 import { applyRetypePins, computeRetypePins, shiftRetypePins, type RetypePin } from "./retype-pin.js";
 import { computeOverridePins } from "./override-pin.js";
+import { computeTypeImportPins } from "./type-import-pin.js";
 import { computeEmptyCollectionPins } from "./empty-collection-pin.js";
 import { cjsLexerVisibleNames } from "./cjs-lexer.js";
 import { applyTwinEdits, clearTwinSpans, insideTwinSpan, type TwinEdit } from "./lowering/emitter-twin.js";
@@ -679,6 +680,10 @@ export function loadProgram(
   for (const [file, list] of computeOverridePins(load.program)) {
     retypePins.set(file, [...(retypePins.get(file) ?? []), ...list]);
   }
+  // THE TYPE IMPORT PIN (type-import-pin.ts): a consumer's type names come from the package's own declarations.
+  for (const [file, list] of computeTypeImportPins(load.program)) {
+    retypePins.set(file, [...(retypePins.get(file) ?? []), ...list]);
+  }
   if (retypePins.size > 0 && process.env["SCRIPTC_RETYPE_PIN_WHY"] !== undefined) {
     for (const [file, list] of retypePins) {
       for (const pin of list) process.stderr.write(`[retypepin] ${pin.why} at ${file}:${pin.start}\n`);
@@ -707,6 +712,7 @@ export function loadProgram(
   }
   // The untyped WeakMap admission is decided on the FINAL load (see types.ts).
   setTsUntypedWeakAdmission(programHasTsUntypedWeakNew(load.program));
+  scanDefinePropertyShapes(load.program, (sf) => load.program.isSourceFileDefaultLibrary(sf) || /[\\/]@types[\\/]/.test(sf.fileName));
   scanUndefArrayElems(load.program);
   return {
     ...load,

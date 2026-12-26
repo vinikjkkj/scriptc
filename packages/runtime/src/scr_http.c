@@ -3086,9 +3086,13 @@ struct ScrHttpClientReq {
   bool cyc; /* allocated with a collector header: an own agent's request */
   ScrDyn *sym_bag; /* symbol-keyed properties a program stores on the request; NULL until the first write */
   ScrNetLs socket_ls;
+  /* A plain request's listeners for event names Node's ClientRequest never emits itself; NULL until the first one. */
+  void *custom;
   bool socket_assigned; /* onSocket ran, or the constructor dialed */
   bool socket_emit_queued;
 };
+
+static void scr_http_client_drop_custom(ScrHttpClientReq *c);
 
 static void scr_http_client_fire_err(ScrHttpClientReq *c, ScrError *err /*borrowed*/) {
   if (c->own) c->own_ops->error(c, err);
@@ -3128,6 +3132,7 @@ void scr_http_client_set_abort(ScrHttpClientReq *c, void *sig /*moves*/, ScrHttp
 static void scr_http_client_teardown(ScrHttpClientReq *c, bool collected) {
   scr_http_client_abort_detach(c);
   if (c->own) c->own_ops->free(c->own, collected);
+  if (!collected) scr_http_client_drop_custom(c);
   if (c->sym_bag != NULL && !collected) scr_dyn_release(c->sym_bag);
   scr_net_ls_drop(&c->socket_ls);
   scr_net_ls_drop(&c->resp_ls);
@@ -3165,6 +3170,7 @@ static void scr_http_client_trace(void *o, ScrTraceVisit visit, void *ctx) {
   c->res_sock_traced = scr_http_client_owns_res_sock(c);
   if (c->res_sock_traced) visit(c->res->sock, ctx);
   if (c->own) c->own_ops->trace(c->own, (void (*)(void *, void *))visit, ctx);
+  if (c->custom != NULL) visit(c->custom, ctx);
   if (c->sym_bag != NULL) visit(c->sym_bag, ctx);
 }
 
@@ -3243,6 +3249,7 @@ static void scr_http_client_settle(struct ScrHttpClientReq *c) {
   scr_net_ls_drop(&c->close_ls);
   scr_net_ls_drop(&c->socket_ls);
   if (c->own) c->own_ops->settle(c);
+  scr_http_client_drop_custom(c);
   scr_http_client_unregister(c);
 }
 
@@ -3250,6 +3257,7 @@ void scr_http_client_discard(ScrHttpClientReq *c) {
   c->close_emitted = true;
   c->destroyed = true;
   if (c->own) c->own_ops->settle(c);
+  scr_http_client_drop_custom(c);
   scr_http_client_unregister(c);
 }
 
@@ -4588,7 +4596,6 @@ static void scr_http_agent_destroy(ScrHttpAgent *a) {
 /* An agent that is not the runtime's own (an object with addRequest):
  * scr_http_agentlike.c installs itself here in programs that pass one. */
 ScrHttpAgentLikeFn scr_http_agent_like = NULL;
-ScrError *(*scr_http_agent_error)(const ScrDyn *d) = NULL;
 ScrArr *(*scr_http_agent_pairs)(void) = NULL;
 
 ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double port,
@@ -5683,6 +5690,31 @@ static void scr_http_dynh_fire_socket(ScrClosure *cb, ScrNetSocket *sock /* +1 *
   scr_net_sock_release(sock);
 }
 
+ScrDyn *(*scr_http_client_custom_invoke)(ScrHttpClientReq *c, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc) = NULL;
+void (*scr_http_client_custom_drop)(void *custom) = NULL;
+void **scr_http_client_custom_slot(ScrHttpClientReq *c) { return &c->custom; }
+
+static void scr_http_client_drop_custom(ScrHttpClientReq *c) {
+  void *custom = c->custom;
+  if (custom == NULL) return;
+  c->custom = NULL;
+  scr_http_client_custom_drop(custom);
+}
+
+/* Is `method(name, ...)` an EventEmitter call over a name the request never emits itself? */
+static bool scr_http_dynh_custom_event(const char *method, ScrDyn *const *args, size_t argc) {
+  static const char *const methods[] = { "emit", "on", "addListener", "once", "off", "removeListener", "prependListener",
+                                         "prependOnceListener", "listenerCount" };
+  static const char *const own[] = { "response", "error", "socket", "close", "timeout", "upgrade", "finish", "drain", "abort",
+                                     "continue", "information", "connect", "prefinish" };
+  if (argc == 0 || args[0]->kind != SCR_DYN_STR) return false;
+  bool emitter = false;
+  for (size_t i = 0; i < sizeof methods / sizeof methods[0]; i++) emitter = emitter || strcmp(method, methods[i]) == 0;
+  for (size_t i = 0; emitter && i < sizeof own / sizeof own[0]; i++)
+    if (scr_http_dynh_name_is(args[0], own[i])) return false;
+  return emitter;
+}
+
 static ScrDyn *scr_http_dynh_client_invoke(void *h, ScrDyn *self, const char *method,
                                            ScrDyn *const *args, size_t argc, const char *what) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)h;
@@ -5697,6 +5729,8 @@ static ScrDyn *scr_http_dynh_client_invoke(void *h, ScrDyn *self, const char *me
     scr_dyn_release(fn);
     return r;
   }
+  if (scr_http_client_custom_invoke != NULL && scr_http_dynh_custom_event(method, args, argc))
+    return scr_http_client_custom_invoke(c, self, method, args, argc);
   bool once = false;
   if (scr_http_dynh_reg(method, &once)) {
     const ScrDyn *name = argc > 0 ? args[0] : scr_dyn_undefined();
@@ -5732,8 +5766,8 @@ static ScrDyn *scr_http_dynh_client_invoke(void *h, ScrDyn *self, const char *me
       return NULL;
     }
     ScrError *err = NULL;
-    if (e->kind != SCR_DYN_UNDEF && e->kind != SCR_DYN_NULL && scr_http_agent_error != NULL) {
-      err = scr_http_agent_error(e);
+    if (e->kind != SCR_DYN_UNDEF && e->kind != SCR_DYN_NULL) {
+      err = scr_dyn_instanceof_error(e) ? scr_error_from_dyn(e) : scr_error_wrap_nonerr(e);
     }
     scr_http_client_on_socket_assign(c, sock, err);
     if (err) scr_error_release(err);

@@ -1460,6 +1460,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   // signal FIRST — the IR row's order is the evaluation order it needs.
   "http.clientSignal": "scr_http_client_signal",
   "http.agentLike": "scr_http_agent_like_value",
+  "http.clientEvents": "scr_http_client_events",
   "http.clientAssignSocket": "scr_http_client_assign_socket",
   "http.clientDestroyed": "scr_http_client_destroyed",
   "http.clientReusedSocket": "scr_http_client_reused_socket",

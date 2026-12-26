@@ -80,6 +80,17 @@ function classRootsInRuntimeError(L: Lowerer, className: string): boolean {
  * function value's own signature differs from the checker's spelling of
  * it and the declaration rule that reconciles the two (lowerVarDecl and
  * collectGlobals) must not drift from this ABI. */
+/** An identifier rest parameter the checker types as a tuple of one element type (`...keys: ["a", "b"]`, a generic
+ * `...keys: K` bound to the call's own names) is that element's array, so the body's array members work on it. A tuple of
+ * differing types stays itself. */
+function restArrayOfTuple(L: Lowerer, type: IrType): IrType {
+  if (type.kind !== "record") return type;
+  const shape = L.shapes.get(type.shapeId);
+  const first = shape?.tuple === true ? shape.fields[0] : undefined;
+  if (first === undefined || !shape!.fields.every((f) => typeEquals(f.type, first.type))) return type;
+  return arrayOf(first.type);
+}
+
 export function isIslandRestParam(L: Lowerer, param: ts.ParameterDeclaration): boolean {
   if (param.dotDotDotToken === undefined || !L.dynamic) return false;
   if (!isJsSourceFile(param.getSourceFile())) return false;
@@ -422,9 +433,8 @@ export interface GenericInstance {
           return { type: DYN, mode: "dynRest" };
         }
       }
-      const type = L.irTypeOf(param.name);
-      // Tuple-typed rest params don't map to an array; generic rest is the
-      // generic path's business. Anything non-array here is unmappable.
+      const type = restArrayOfTuple(L, L.irTypeOf(param.name));
+      // Anything that is no array (and no one-element-type tuple) is unmappable.
       if (type.kind !== "array" && type.kind !== "dyn") L.badType(param.name, L.typeOf(param.name));
       return { type, mode: "rest" };
     }
@@ -2194,8 +2204,9 @@ export function genericFnOf(L: Lowerer, ident: ts.Identifier): GenericFnInfo | n
       const mapped = L.mapTypeOf(pt) ?? ((pt.flags & ts.TypeFlags.Any) !== 0 ? DYN : null);
       if (!mapped || mapped.kind === "void") L.badType(expr.arguments[i] ?? expr, pt);
       if (declParam.dotDotDotToken) {
-        if (mapped.kind !== "array" && mapped.kind !== "dyn") L.badType(expr.arguments[i] ?? expr, pt);
-        params.push({ type: mapped, mode: "rest" });
+        const rest = restArrayOfTuple(L, mapped);
+        if (rest.kind !== "array" && rest.kind !== "dyn") L.badType(expr.arguments[i] ?? expr, pt);
+        params.push({ type: rest, mode: "rest" });
       } else if (declParam.initializer) {
         if (mapped.kind === "dyn" || mapped.kind === "jsval") {
           // Dynamic-tier default: the slot holds its tier's undefined
@@ -3251,8 +3262,9 @@ const SYMBOLIC_PAIR_BUDGET = 256;
         const mapped = L.mapTypeOf(pt);
         if (!mapped || mapped.kind === "void") L.badType(declParam.name, pt);
         if (declParam.dotDotDotToken) {
-          if (mapped.kind !== "array" && mapped.kind !== "dyn") L.badType(declParam.name, pt);
-          params.push({ type: mapped, mode: "rest" });
+          const rest = restArrayOfTuple(L, mapped);
+          if (rest.kind !== "array" && rest.kind !== "dyn") L.badType(declParam.name, pt);
+          params.push({ type: rest, mode: "rest" });
         } else if (declParam.initializer) {
           if (mapped.kind === "dyn" || mapped.kind === "jsval") {
             // Dynamic-tier default: the slot holds its tier's undefined

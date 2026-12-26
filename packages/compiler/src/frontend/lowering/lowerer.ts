@@ -20250,8 +20250,8 @@ export class Lowerer {
     return lowerDestructuringDecl(this, decl, isLet);
   }
 
-  lowerDestructuringAssignParts(target: ts.ObjectLiteralExpression | ts.ArrayLiteralExpression, rhs: ts.Expression, loc: SrcLoc): { stmts: IrStmt[]; value: IrExpr } {
-    return lowerDestructuringAssignParts(this, target, rhs, loc);
+  lowerDestructuringAssignParts(target: ts.ObjectLiteralExpression | ts.ArrayLiteralExpression, rhs: ts.Expression, loc: SrcLoc, asValue = false): { stmts: IrStmt[]; value: IrExpr } {
+    return lowerDestructuringAssignParts(this, target, rhs, loc, asValue);
   }
 
   lowerBindingPattern(pattern: ts.ArrayBindingPattern | ts.ObjectBindingPattern,

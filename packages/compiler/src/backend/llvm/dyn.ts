@@ -1842,6 +1842,22 @@ export class LlDyn {
         // about it and a recovered record never pays for a projection it
         // would throw away.
         originRecover("dcr");
+        // The C twin's host-object view: no declared member, so the view alone answers every key.
+        if (!soft && shape.view === true && shape.fields.length === 0 && shape.indexValue !== undefined) {
+          const kh = this.kindOf(B, "%d");
+          const isH = B.tmp();
+          B.line(`${isH} = icmp eq i32 ${kh}, ${DK.HANDLE}`);
+          const lH = B.newLabel("dcr.hv");
+          const lN = B.newLabel("dcr.hn");
+          B.condBr(isH, lH, lN);
+          B.startBlock(lH);
+          B.line(`%rh = call ptr @${mangleRecordNew(t.shapeId)}()`);
+          const vhp = B.tmp();
+          B.line(`${vhp} = getelementptr inbounds %${struct}, ptr %rh, i64 0, i32 ${viewSlotIndex(shape)} ; <view>`);
+          B.line(`store ptr ${this.retainDyn(B, "%d")}, ptr ${vhp}`);
+          B.terminate(`ret ptr %rh`);
+          B.startBlock(lN);
+        }
         let dRef = "%d";
         // THE INSTANCE LANE (kindgateInstanceLane), the C twin's `inst`: a boxed class
         // instance reads through the record type by KIND, ahead of the dial lane, in

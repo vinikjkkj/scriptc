@@ -395,6 +395,17 @@ const JS_ONLY_CONDITIONS = new Set(["import", "default"]);
  * arrays first-resolvable. Returns the target path relative to the package
  * directory, or null. Mirrors npm.ts's runtime resolver with the TYPES
  * condition set. */
+/** The declaration file a package.json publishes for `subpath` ("." or "./x"), relative to the package: the `types`
+ * condition of its exports, else `types` / `typings` for the package itself. */
+export function declarationEntryOf(manifest: Record<string, unknown>, subpath: string): string | null {
+  if (manifest["exports"] !== undefined) {
+    const target = resolveExportsTypes(manifest["exports"], subpath);
+    return target !== null && /\.d\.[cm]?ts$/.test(target) ? target : null;
+  }
+  const entry = subpath === "." ? (manifest["types"] ?? manifest["typings"]) : undefined;
+  return typeof entry === "string" ? entry : null;
+}
+
 function resolveExportsTypes(
   exports: unknown,
   subpath: string,
