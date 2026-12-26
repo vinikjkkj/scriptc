@@ -2,7 +2,7 @@
 // round whose second small write waits for the first one's ACK costs a delayed-ACK interval (40 ms on Linux).
 import * as net from "node:net";
 
-const ROUNDS = 100;
+const ROUNDS = 200;
 
 const server = net.createServer((peer) => {
   let got = 0;
@@ -31,7 +31,7 @@ server.listen(0, "127.0.0.1", () => {
       return;
     }
     console.log("rounds", round);
-    console.log("no delayed-ACK stall", Date.now() - started < 1500);
+    console.log("no delayed-ACK stall", Date.now() - started < 3000);
     client.end();
     server.close();
   });
