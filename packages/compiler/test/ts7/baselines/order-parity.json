@@ -20901,6 +20901,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27602-net-idle-timers-moved-earlier-and-reads-after-a-short-read.ts": {
+   "order": [
+    "<repo>/tests/corpus/27602-net-idle-timers-moved-earlier-and-reads-after-a-short-read.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2761-function-own-properties.js": {
    "order": [
     "<repo>/tests/corpus/2761-function-own-properties.js"
