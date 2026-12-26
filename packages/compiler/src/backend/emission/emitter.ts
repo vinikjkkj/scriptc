@@ -1301,6 +1301,8 @@ export class CEmitter {
         // through the handle.
         case "abortSignal":
         case "abortController":
+        // A socket carries one too: its listeners and own properties are edges.
+        case "netSocket":
         // An Event holds signals (collector header, traced edges).
         case "event":
         // A dyn value carries a collector header of its own (scr_json.c's

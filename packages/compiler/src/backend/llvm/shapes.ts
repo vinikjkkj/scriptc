@@ -123,6 +123,7 @@ export function computeTraced(mod: IrModule): { shapes: Set<string>; unions: Set
       // copy was missing them, so a class holding a signal whose listener
       // captured `this` was graded acyclic here and leaked on the LLVM tier
       // (the C tier traced it).
+      case "netSocket":
       case "abortSignal":
       case "abortController":
       case "event":
@@ -342,6 +343,10 @@ export function traceAdapter(host: ShapeHost, t: IrType): string | null {
     case "requestInit":
       host.declare(`declare void @scr_fetch_init_trace_v(ptr, ptr, ptr)`);
       return "@scr_fetch_init_trace_v";
+    // The C twin's row: the socket's listeners and own properties.
+    case "netSocket":
+      host.declare(`declare void @scr_net_sock_trace_v(ptr, ptr, ptr)`);
+      return "@scr_net_sock_trace_v";
     case "promise":
       // Promises are unconditionally cycle-capable (a rejection payload
       // is an arbitrary thrown value) — emit-shapes.ts's row.

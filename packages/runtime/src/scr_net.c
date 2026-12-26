@@ -1049,6 +1049,9 @@ static void scr_net_sock_trace(void *o, ScrTraceVisit visit, void *ctx) {
   if (s->tops && s->tops->trace) s->tops->trace(s->tctx, visit, ctx);
 }
 
+/* The trace a container of sockets asks for: a box, record or array that holds one is a node of the collector. */
+void scr_net_sock_trace_v(void *o, ScrTraceVisit visit, void *ctx) { scr_net_sock_trace(o, visit, ctx); }
+
 static void scr_net_sock_gcfree(void *o) {
   scr_net_sock_teardown((ScrNetSocket *)o, true);
   scr_cyc_free(o);
@@ -1057,7 +1060,10 @@ static void scr_net_sock_gcfree(void *o) {
 void scr_net_sock_release(ScrNetSocket *s) {
   if (!s || s->rc == SIZE_MAX) return;
   if (--s->rc != 0) {
-    if (s->sym_bag != NULL) scr_cyc_on_release(s); /* possible cycle root; may collect */
+    /* A possible cycle root (may collect): a socket with its own properties, and a closed one. A closed socket keeps its
+     * listeners, and one that names the socket (`s.once('error', () => s.destroy())`) closes a ring nothing else would
+     * look at: without this every such connection stays for the life of the process. */
+    if (s->sym_bag != NULL || s->close_emitted) scr_cyc_on_release(s);
     return;
   }
   scr_cyc_on_dead(s);
