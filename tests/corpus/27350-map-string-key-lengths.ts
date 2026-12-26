@@ -49,3 +49,26 @@ for (const k of m.keys()) {
   order = (order * 31 + k.length + at) % 1000003
 }
 console.log(order, [...s].slice(0, 12).join("|"))
+// long keys (a joined list of addresses): every length around the block sizes, and keys that differ in a single byte
+const long = new Map<string, number>()
+let text = ""
+for (let i = 0; i < 2000; i++) text += alphabet[(i * 11) % alphabet.length]
+const made: string[] = []
+for (let n = 60; n <= 200; n++) made.push(text.slice(0, n))
+for (let at = 0; at < 320; at += 7) made.push(text.slice(0, at) + "#" + text.slice(at + 1, 320))
+const members: string[] = []
+for (let i = 0; i < 700; i++) members.push("55119" + (10000000 + i * 13) + "@s.whatsapp.net")
+for (let i = 0; i < 6; i++) made.push("group:" + members.slice(i).join(","))
+for (let i = 0; i < made.length; i++) long.set(made[i]!, i)
+let hits = 0
+for (let i = 0; i < made.length; i++) {
+  const copy = ("_" + made[i]!).slice(1)
+  if (long.get(copy) === i) hits++
+  if (long.has(copy + ",") || long.has(copy.slice(0, copy.length - 1) + "?")) console.log("phantom long", i)
+}
+console.log(made.length, long.size, hits)
+for (let i = 0; i < made.length; i += 2) long.delete(made[i]!)
+for (let i = 0; i < made.length; i += 4) long.set(made[i]!, -i)
+let longSum = 0
+for (const [k, v] of long) longSum = (longSum * 7 + v + k.length) % 1000003
+console.log(long.size, longSum)
