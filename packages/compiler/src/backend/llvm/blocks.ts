@@ -14,7 +14,7 @@
  * cross-park invariant below for why this is a hard build failure and not a
  * diagnostic. */
 import { crossLoadName, crossSlotName } from "./coro.js";
-import { unionCheckMint, unionCheckOn } from "../union-check.js";
+import { unionCheckLine, unionCheckOn } from "../union-check.js";
 
 /** An origin's name with the sigil stripped, FOR USE IN A COMMENT ONLY.
  *
@@ -1032,6 +1032,7 @@ export class BlockBuilder {
   }
 
   line(s: string): void {
+    if (unionCheckOn) unionCheckLine(this, s);
     if (this.cur.term !== null) return;
     // RENAME FIRST, THEN CHECK. A line naming a temp that the reload has
     // already replaced is not a violation -- it is the ordinary case this
@@ -1065,7 +1066,6 @@ export class BlockBuilder {
 
   tmp(): string {
     const n = `%t${this.tempCounter++}`;
-    if (unionCheckOn) unionCheckMint(this);
     if (this.coroFn !== null) this.tmpGen.set(n, this.gen);
     return n;
   }
@@ -1086,6 +1086,7 @@ export class BlockBuilder {
   }
 
   terminate(s: string): void {
+    if (unionCheckOn) unionCheckLine(this, s);
     if (this.cur.term !== null) return;
     const t0 = this.applyRename(s);
     const pre: string[] = [];
