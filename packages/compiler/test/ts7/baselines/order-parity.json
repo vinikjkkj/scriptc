@@ -19402,6 +19402,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts": {
+   "order": [
+    "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/26645-der-that-is-not-a-key-fails-with-nodes-error.ts": {
    "order": [
     "<repo>/tests/corpus/26645-der-that-is-not-a-key-fails-with-nodes-error.ts"
@@ -19730,9 +19736,57 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26737-url-through-unknown.ts": {
+   "order": [
+    "<repo>/tests/corpus/26737-url-through-unknown.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26739-tls-connect-over-an-open-socket.ts": {
+   "order": [
+    "<repo>/tests/corpus/26739-tls-connect-over-an-open-socket.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2674-generic-overload-implementation.ts": {
    "order": [
     "<repo>/tests/corpus/2674-generic-overload-implementation.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26740-agent-prototype-get-name.mjs": {
+   "order": [
+    "<repo>/tests/corpus/26740-agent-prototype-get-name.mjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26741-response-pushed-into-an-agent-socket.mjs": {
+   "order": [
+    "<repo>/tests/corpus/26741-response-pushed-into-an-agent-socket.mjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26742-tls-large-writes-arrive-once.ts": {
+   "order": [
+    "<repo>/tests/corpus/26742-tls-large-writes-arrive-once.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26743-tls-connect-over-a-tls-socket.ts": {
+   "order": [
+    "<repo>/tests/corpus/26743-tls-connect-over-a-tls-socket.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26744-tls-queued-writes-arrive-whole.ts": {
+   "order": [
+    "<repo>/tests/corpus/26744-tls-queued-writes-arrive-whole.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26745-https-uploads-arrive-intact.ts": {
+   "order": [
+    "<repo>/tests/corpus/26745-https-uploads-arrive-intact.ts"
    ],
    "diags": []
   },
@@ -20297,6 +20351,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27128-http-request-with-options-built-at-run-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27128-http-request-with-options-built-at-run-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27129-https-request-and-own-agent-with-run-time-options.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27129-https-request-and-own-agent-with-run-time-options.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts": {
    "order": [
     "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts"
@@ -20375,9 +20441,21 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27141-symbol-keys-on-a-dynamic-client-request.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27141-symbol-keys-on-a-dynamic-client-request.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27142-typed-error-listener-on-a-writable-stream.cjs": {
    "order": [
     "<repo>/tests/corpus/27142-typed-error-listener-on-a-writable-stream.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27143-https-server-created-without-a-handler.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27143-https-server-created-without-a-handler.cjs"
    ],
    "diags": []
   },
@@ -20393,6 +20471,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27146-request-arguments-decided-by-their-values-like-node.mjs": {
+   "order": [
+    "<repo>/tests/corpus/27146-request-arguments-decided-by-their-values-like-node.mjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27147-own-properties-on-a-socket.mjs": {
+   "order": [
+    "<repo>/tests/corpus/27147-own-properties-on-a-socket.mjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2715-data-only-decl-file-class-intersection.ts": {
    "order": [
     "<repo>/tests/corpus/2715-data-only-decl-file-class-intersection.ts"
@@ -20402,6 +20492,24 @@
   "<repo>/tests/corpus/2716-bigint-into-union.ts": {
    "order": [
     "<repo>/tests/corpus/2716-bigint-into-union.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27161-for-await-over-a-value-known-at-run-time.mjs": {
+   "order": [
+    "<repo>/tests/corpus/27161-for-await-over-a-value-known-at-run-time.mjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27164-for-await-over-a-typed-array-of-promises.ts": {
+   "order": [
+    "<repo>/tests/corpus/27164-for-await-over-a-typed-array-of-promises.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27165-http-thenable-request-kept-by-an-agent-path.ts": {
+   "order": [
+    "<repo>/tests/corpus/27165-http-thenable-request-kept-by-an-agent-path.ts"
    ],
    "diags": []
   },
@@ -20426,6 +20534,12 @@
   "<repo>/tests/corpus/2720-union-of-tuples-as-array.ts": {
    "order": [
     "<repo>/tests/corpus/2720-union-of-tuples-as-array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27200-import-of-a-missing-package-rejects-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/27200-import-of-a-missing-package-rejects-like-node.ts"
    ],
    "diags": []
   },
@@ -20539,9 +20653,27 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27302-spread-of-a-view-granted-record.ts": {
    "order": [
     "<repo>/tests/corpus/27302-spread-of-a-view-granted-record.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts": {
+   "order": [
+    "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts": {
+   "order": [
+    "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
    ],
    "diags": []
   },
@@ -31398,30 +31530,6 @@
   "<repo>/tests/fixtures/node-types/worker-pool.ts": {
    "order": [
     "<repo>/tests/fixtures/node-types/worker-pool.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts": {
-   "order": [
-    "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts": {
-   "order": [
-    "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts": {
-   "order": [
-    "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts": {
-   "order": [
-    "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
    ],
    "diags": []
   }
