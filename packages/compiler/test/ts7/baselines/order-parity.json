@@ -19706,6 +19706,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26733-net-properties-a-program-stores-on-a-socket-may-hold-it.ts": {
+   "order": [
+    "<repo>/tests/corpus/26733-net-properties-a-program-stores-on-a-socket-may-hold-it.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26734-http-agent-built-from-a-runtime-options-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/26734-http-agent-built-from-a-runtime-options-value.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2674-generic-overload-implementation.ts": {
    "order": [
     "<repo>/tests/corpus/2674-generic-overload-implementation.ts"
