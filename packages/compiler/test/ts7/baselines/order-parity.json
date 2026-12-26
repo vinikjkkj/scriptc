@@ -19209,6 +19209,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26634-node-sqlite-blobs-answer-as-uint8array.ts": {
+   "order": [
+    "<repo>/tests/corpus/26634-node-sqlite-blobs-answer-as-uint8array.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts": {
    "order": [
     "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts"
