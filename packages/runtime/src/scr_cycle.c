@@ -2333,6 +2333,18 @@ __attribute__((noinline)) void scr_wl_grow(void) {
   if (!scr_wl) scr_cyc_oom();
 }
 
+/* Every node the mark walk of this pass visited (SCR_CYC_KINDS). */
+static void **scr_lab_vis = NULL;
+static size_t scr_lab_nvis = 0, scr_lab_vis_cap = 0;
+static int scr_lab_kinds_on = -1;
+static void scr_lab_visit(void *o) {
+  if (scr_lab_nvis == scr_lab_vis_cap) {
+    scr_lab_vis_cap = scr_lab_vis_cap ? scr_lab_vis_cap * 2 : 4096;
+    scr_lab_vis = realloc(scr_lab_vis, scr_lab_vis_cap * sizeof *scr_lab_vis);
+    if (scr_lab_vis == NULL) scr_cyc_oom();
+  }
+  scr_lab_vis[scr_lab_nvis++] = o;
+}
 static void scr_mark_gray(void *obj) {
   ScrCycHdr *h = scr_cyc_hdr(obj);
   size_t floor = scr_wl_n;
@@ -2342,6 +2354,7 @@ static void scr_mark_gray(void *obj) {
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
     scr_cyc_visits++;
+    if (__builtin_expect(scr_lab_kinds_on > 0, 0)) scr_lab_visit(o);
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_cyc_mg_visit_fn, NULL);
   }
 }
@@ -2442,11 +2455,10 @@ static double scr_lab_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTON
 #define LAB_SLOTS 4096
 #define LAB_EDGES 16384
 #define LAB_OBJS (1u << 21)
-static struct { long long key; unsigned long long cand, again, again10, dead; int used; } scr_lab_kinds[LAB_SLOTS];
+static struct { long long key; unsigned long long cand, again, again10, dead, visits, walked; int used; } scr_lab_kinds[LAB_SLOTS];
 static struct { long long from, to; unsigned long long n, back; int used; } scr_lab_edges[LAB_EDGES];
 static struct { void *obj; unsigned n; } *scr_lab_objs = NULL;
 static size_t scr_lab_nobjs = 0;
-static int scr_lab_kinds_on = -1;
 static unsigned long long scr_lab_passes = 0;
 static unsigned long long scr_lab_hash(unsigned long long x) { return x * 0x9e3779b97f4a7c15ull >> 32; }
 static long long scr_lab_key(void *obj) {
@@ -2563,8 +2575,8 @@ static void scr_lab_dead(void **white, size_t n) {
 static void scr_lab_kinds_dump(void) {
   for (int i = 0; i < LAB_SLOTS; i++)
     if (scr_lab_kinds[i].used)
-      fprintf(stderr, "CYCKIND %llu %lld %llu %llu %llu %llu\n", scr_lab_passes, scr_lab_kinds[i].key, scr_lab_kinds[i].cand, scr_lab_kinds[i].again,
-              scr_lab_kinds[i].again10, scr_lab_kinds[i].dead);
+      fprintf(stderr, "CYCKIND %llu %lld %llu %llu %llu %llu %llu %llu\n", scr_lab_passes, scr_lab_kinds[i].key, scr_lab_kinds[i].cand, scr_lab_kinds[i].again,
+              scr_lab_kinds[i].again10, scr_lab_kinds[i].dead, scr_lab_kinds[i].visits, scr_lab_kinds[i].walked);
   for (int i = 0; i < LAB_EDGES; i++)
     if (scr_lab_edges[i].used)
       fprintf(stderr, "CYCEDGE %llu %lld %lld %llu %llu\n", scr_lab_passes, scr_lab_edges[i].from, scr_lab_edges[i].to, scr_lab_edges[i].n,
@@ -2593,7 +2605,9 @@ void scr_collect_cycles(void) {
     void *obj = scr_roots[i];
     ScrCycHdr *h = scr_cyc_hdr(obj);
     if (h->color == SCR_CYC_PURPLE) {
+      const size_t lab_before = scr_lab_nvis;
       scr_mark_gray(obj);
+      if (scr_lab_kinds_on > 0) scr_lab_kinds[scr_lab_slot(scr_lab_key(obj))].walked += scr_lab_nvis - lab_before;
       h->w = (h->w & ~SCR_CYC_IDX_MASK) | (uint32_t)out;
       scr_roots[out++] = obj;
     } else {
@@ -2601,6 +2615,8 @@ void scr_collect_cycles(void) {
     }
   }
   scr_nroots = out;
+  for (size_t i = 0; i < scr_lab_nvis; i++) scr_lab_kinds[scr_lab_slot(scr_lab_key(scr_lab_vis[i]))].visits++;
+  scr_lab_nvis = 0;
   SCR_CS_PHASE_END(mark);
   SCR_CS_ADD(roots, scr_nroots);
 
