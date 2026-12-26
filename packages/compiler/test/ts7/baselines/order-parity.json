@@ -19630,6 +19630,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26725-http-ordinary-request-failure-exits-deliver-and-exit.ts": {
+   "order": [
+    "<repo>/tests/corpus/26725-http-ordinary-request-failure-exits-deliver-and-exit.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts": {
    "order": [
     "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts"
