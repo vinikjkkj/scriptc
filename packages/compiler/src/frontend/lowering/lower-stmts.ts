@@ -7869,12 +7869,13 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
           }
         }
       }
-      if (isJsSourceFile(sf) && !ts.isExternalModule(sf)) {
-        const init = L.requireInitStmt(requireSpecOf(expr)!, expr);
-        if (init) return init;
-        return { kind: "block", body: [], loc: locOf(expr) };
+      // CommonJS by what Node runs, not by what the checker calls a module: a
+      // `.cjs` file is an "external module" to it, and asking only that
+      // dropped the load. In an ES module there is no `require` to call, and
+      // the statement is the ReferenceError below, never nothing.
+      if ((isJsSourceFile(sf) && !ts.isExternalModule(sf)) || (topLevelJs && isCjsJsFile(sf))) {
+        return requireLoadStmt(L, requireSpecOf(expr)!, expr);
       }
-      if (topLevelJs) return { kind: "block", body: [], loc: locOf(expr) };
       // An ES MODULE's `require(...)` in STATEMENT position. Node defines
       // no `require` binding there at all, so the statement is that
       // ReferenceError and nothing else — the same one fact the
@@ -13141,4 +13142,20 @@ export function lowerKeyedForEach(L: Lowerer, kf: CjsKeyedForEach): IrStmt {
     }
   }
   return { kind: "block", body: out, loc };
+}
+
+/** A bare `require(spec);` statement: the guarded load of the module it names.
+ * The statement is allowed to be nothing only when there is no module to run, a
+ * Node builtin or a JSON document. Any other specifier that yields no load is
+ * a module the program would silently go without, so it fails the build. */
+function requireLoadStmt(L: Lowerer, spec: string, expr: ts.CallExpression): IrStmt {
+  const load = L.requireInitStmt(spec, expr);
+  if (load !== null) return load;
+  const inert = isRelativeSpecifier(spec)
+    ? resolveImport(L.program, expr.getSourceFile(), spec)?.fileName.endsWith(".json") === true
+    : canonicalBuiltinModule(spec) !== null || spec.endsWith(".json");
+  if (!inert) {
+    L.unsupported("SC1090", expr, `a require('${spec}') statement whose module the build did not include (its code would never run)`);
+  }
+  return { kind: "block", body: [], loc: locOf(expr) };
 }
