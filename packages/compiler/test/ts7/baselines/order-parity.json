@@ -19538,6 +19538,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26736-http-server-pipelined-requests-run-as-they-arrive.ts": {
+   "order": [
+    "<repo>/tests/corpus/26736-http-server-pipelined-requests-run-as-they-arrive.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2674-generic-overload-implementation.ts": {
    "order": [
     "<repo>/tests/corpus/2674-generic-overload-implementation.ts"
