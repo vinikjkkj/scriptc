@@ -19688,6 +19688,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26730-http-agent-keeps-and-reuses-its-sockets.ts": {
+   "order": [
+    "<repo>/tests/corpus/26730-http-agent-keeps-and-reuses-its-sockets.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26731-http-kept-socket-framing-and-scheduling.ts": {
+   "order": [
+    "<repo>/tests/corpus/26731-http-kept-socket-framing-and-scheduling.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26732-http-agent-counters-subclass-and-https-keepalive.ts": {
+   "order": [
+    "<repo>/tests/corpus/26732-http-agent-counters-subclass-and-https-keepalive.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2674-generic-overload-implementation.ts": {
    "order": [
     "<repo>/tests/corpus/2674-generic-overload-implementation.ts"
