@@ -9504,6 +9504,15 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
     if (args.length === 1 && srcIr?.kind === "bytes" && srcIr.elem === "u8") {
       return markFlavor({ kind: "bytesNew", source: L.lowerExpr(first), type: BYTES_U8, loc }, "buffer", loc);
     }
+    // An untyped first argument (`buf.buffer` with `buf` out of an untyped
+    // list): the species constructor is Uint8Array's, decided at run time -
+    // an ArrayBuffer is a view, anything else is what `new Uint8Array(x)` does.
+    if (srcIr?.kind === "dyn" || (L.typeOf(first).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) !== 0) {
+      const dynArg = (i: number): IrExpr =>
+        args[i] !== undefined ? L.lowerExprExpecting(args[i]!, DYN) : dynUndefinedExpr(loc);
+      const v: IrExpr = { kind: "libCall", fn: "dyn.u8ViewNew", args: [dynArg(0), dynArg(1), dynArg(2)], type: BYTES_U8, loc };
+      return markFlavor(v, "buffer", loc);
+    }
     return L.noLowering(
       `new Buffer[Symbol.species] of '${srcIr ? L.fmt(srcIr) : L.checker.typeToString(L.typeOf(first))}' values`,
       first,
