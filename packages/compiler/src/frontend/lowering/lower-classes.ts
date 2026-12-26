@@ -2048,6 +2048,17 @@ function constStringReturnOf(body: ts.Block): ts.Expression | null {
    * A require() runs another module; a cycle back into this one is not modelled. */
   function inertBeforeInstall(L: Lowerer, info: ClassInfo, decl: ts.ClassDeclaration, classSymbol: ts.Symbol,
     sf: ts.SourceFile, stmt: ts.Statement): boolean {
+    // LAB ONLY: time spent in this walk, printed when the process ends
+    const g = globalThis as { __labInert?: { ms: number; n: number } };
+    if (!g.__labInert) {
+      const acc = (g.__labInert = { ms: 0, n: 0 });
+      process.on("exit", () => process.stderr.write(`LABP inert_ms=${acc.ms.toFixed(0)} calls=${acc.n}\n`));
+    }
+    const t0 = performance.now();
+    try { return inertBeforeInstallTimed(L, info, decl, classSymbol, sf, stmt); } finally { g.__labInert.ms += performance.now() - t0; g.__labInert.n++; }
+  }
+  function inertBeforeInstallTimed(L: Lowerer, info: ClassInfo, decl: ts.ClassDeclaration, classSymbol: ts.Symbol,
+    sf: ts.SourceFile, stmt: ts.Statement): boolean {
     const derivesFromC = (sym: ts.Symbol): boolean => {
       const d = L.classBySymbol.get(sym);
       for (let c: ClassInfo | null | undefined = d; c; c = c.base) if (c === info) return true;
@@ -2115,6 +2126,7 @@ function constStringReturnOf(body: ts.Block): ts.Expression | null {
    * not decide, a key the program does not bound, or a name installed twice refuses the whole
    * statement, which then keeps its refusal. */
   function registerComputedPrototypeInstalls(L: Lowerer, info: ClassInfo, decl: ts.ClassDeclaration, classSymbol: ts.Symbol): void {
+    if (process.env.LAB_NO_COMPUTED) return;
     const sf = decl.getSourceFile();
     if (!isJsSourceFile(sf)) return;
     for (const stmt of sf.statements) {
