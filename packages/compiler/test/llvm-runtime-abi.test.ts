@@ -579,6 +579,8 @@ describe("LLVM backend declares match scr_runtime.h prototypes", () => {
     event: { kind: "event" },
     response: { kind: "response" },
     headers: { kind: "headers" },
+    webStream: { kind: "webStream" },
+    webReader: { kind: "webReader" },
     requestInit: { kind: "requestInit" },
     // A TYPE with no values: nothing constructs a ScrRequest, and the RC
     // pair exists only so the union arm and every container that could
