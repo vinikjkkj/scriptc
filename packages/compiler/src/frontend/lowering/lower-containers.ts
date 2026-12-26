@@ -7859,6 +7859,36 @@ const ITER_TERMINALS = new Set(["toArray", "forEach", "reduce", "some", "every",
    * documented defaults; the IR never encodes them (Infinity isn't
    * JSON-safe). tsc has already checked arity and argument types against
    * ambient/scriptc.d.ts. */
+  /** The receiver of a string method typed `string | undefined` / `string | null` in a JavaScript source: its string, or Node's TypeError. */
+  function presentStringReceiver(L: Lowerer, access: ts.PropertyAccessExpression, armed: IrType & { kind: "union" }): (() => IrExpr) | undefined {
+    if (!isJsSourceFile(access.getSourceFile())) return undefined;
+    const arms = L.unions.get(armed.unionId)?.arms;
+    if (arms === undefined || !arms.some((a) => a.kind === "string") || !arms.every((a) => a.kind === "string" || isUnitType(a))) return undefined;
+    return () => {
+      const value = L.lowerExpr(access.expression);
+      if (value.type.kind !== "union") return value;
+      const loc = locOf(access);
+      const unionId = value.type.unionId;
+      const tmp = L.declareHiddenLocal("%strRecv", value.type);
+      const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: value.type, loc };
+      const valueArms = L.unions.get(unionId)!.arms;
+      let result: IrExpr = { kind: "unionNarrow", unionId, tag: valueArms.findIndex((a) => a.kind === "string"), value: ref, type: STRING, loc };
+      valueArms.forEach((arm, tag) => {
+        if (arm.kind === "string") return;
+        const what = arm.kind === "nullT" ? "null" : "undefined";
+        result = {
+          kind: "ternary",
+          cond: { kind: "unionIsTag", unionId, tag, negated: false, value: ref, type: BOOL, loc },
+          then: nodeThrowExpr(1, "", `Cannot read properties of ${what} (reading '${access.name.text}')`, STRING, loc),
+          else_: result,
+          type: STRING,
+          loc,
+        };
+      });
+      return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: tmp.id, init: value, loc }], result, type: STRING, loc };
+    };
+  }
+
   export function lowerStringMethodCall(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,
     dynReceiver?: () => IrExpr,): IrExpr | null {
@@ -7871,15 +7901,19 @@ const ITER_TERMINALS = new Set(["toArray", "forEach", "reduce", "some", "every",
     // value) arrives pre-extracted through `dynReceiver`; its checker type
     // is `any`, so the type/symbol gates don't apply — the dyn value's
     // methods can only BE the string intrinsics.
+    // `req.url.indexOf('?')` with `url?: string`, unchecked in JavaScript: the call runs on the string, and an absent receiver throws Node's own
+    // TypeError at the member read.
+    let armedReceiver: (() => IrExpr) | undefined;
     if (dynReceiver === undefined) {
       const receiverIr = L.mapTypeOf(L.typeOf(access.expression));
+      if (receiverIr?.kind === "union" && access.questionDotToken === undefined) armedReceiver = presentStringReceiver(L, access, receiverIr);
       // `require.main?.filename.startsWith(...)`: the checker types the
       // receiver `string | undefined` (the chain's short-circuit arm), but
       // the entry-module fold lowers it to a compile-time STRING — the
       // suite harness's skip() shape. Everything else keeps the strict
       // string gate.
       if (
-        receiverIr?.kind !== "string" &&
+        receiverIr?.kind !== "string" && armedReceiver === undefined &&
         !isRequireMainFilename(L, access.expression) &&
         !entryFoldStringChain(L, access.expression)
       ) {
@@ -7938,7 +7972,7 @@ const ITER_TERMINALS = new Set(["toArray", "forEach", "reduce", "some", "every",
           : undefined,
       );
     }
-    const receiver = dynReceiver ? dynReceiver() : L.lowerExpr(access.expression);
+    const receiver = dynReceiver ? dynReceiver() : armedReceiver ? armedReceiver() : L.lowerExpr(access.expression);
     const args = call.arguments.slice(0, loweredArgCount).map((a) => L.lowerExpr(a));
     // split's separator must BE a string here (a regex argument was
     // claimed by lowerRegexMethodCall before this path) — the lib's
