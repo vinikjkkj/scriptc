@@ -3185,6 +3185,46 @@ const SYMBOLIC_PAIR_BUDGET = 256;
     return { kind: "closure", fnName: inst.name, captures: [], type: funcType, loc };
   }
 
+/** The one instance a generic function takes when it crosses as an UNTYPED value (a module namespace member): no call site binds its
+ * type parameters, so each takes its default, else its constraint, else the checked-dynamic value. A string: why the body does not
+ * compile that way (its diagnostics are captured here and become the caller's warning, never the build's error). */
+  export function untypedGenericValue(L: Lowerer, info: GenericFnInfo): (IrExpr & { kind: "closure" }) | string {
+    const blame: ts.Node = (info.decl as { name?: ts.Node }).name ?? info.decl;
+    const before = new Set(info.instances.values());
+    const sink: ScrDiagnostic[] = [];
+    const outer = L.diagSink;
+    L.diagSink = sink;
+    let inst: GenericInstance | null = null;
+    try {
+      if (info.implicitParams) inst = implicitDefaultInstance(L, blame, info);
+      else {
+        const bindings = new Map<ts.Symbol, IrType>();
+        bindDefaultTypeParams(L, info.typeParams, info.decl.typeParameters, bindings);
+        const byConstraint = constraintTypeParamBindings(L, info, new Map());
+        for (const tp of info.typeParams) if (!bindings.has(tp)) bindings.set(tp, byConstraint?.get(tp) ?? DYN);
+        inst = genericValueInstance(L, blame as ts.Expression, info, bindings);
+      }
+    } catch (e) {
+      if (!(e instanceof PoisonError)) throw e;
+    } finally {
+      L.diagSink = outer;
+    }
+    if (inst === null || sink.length > 0) {
+      // A body that did not lower is no instance a later caller may reuse.
+      for (const [key, made] of info.instances) if (!before.has(made)) info.instances.delete(key);
+      return sink[0]?.message ?? "its body does not compile with untyped type arguments";
+    }
+    L.noteEdge(inst.name);
+    const type: IrType & { kind: "func" } = {
+      kind: "func",
+      params: inst.params.filter((p) => p.mode !== "dynRest").map((p) => p.type),
+      ret: inst.returnType,
+      ...(inst.params.some((p) => p.mode === "dynRest") ? { rest: true as const } : {}),
+      ...(inst.params.some((p) => p.mode === "rest") ? { restIn: true as const } : {}),
+    };
+    return { kind: "closure", fnName: inst.name, captures: [], type, loc: locOf(blame) };
+  }
+
 /** The instance a pinned VALUE reference names: the declaration's modes
    * over the DECLARED types mapped under the bindings (mapType's resolver
    * substitutes — the instance-body trick), which is the same result the
