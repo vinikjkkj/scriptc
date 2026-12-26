@@ -1,4 +1,4 @@
-import { pbkdf2 } from "node:crypto";
+import { randomFill } from "node:crypto";
 import { readFile } from "node:fs";
 import net from "node:net";
 
@@ -45,6 +45,6 @@ server.listen(0, "127.0.0.1", () => {
     literal.destroy();
   });
   literal.on("close", done);
-  pbkdf2("secret", "salt", 1000, 32, "sha256", () => console.log("pbkdf2 done, failures so far", failed));
+  randomFill(Buffer.alloc(100000), () => console.log("random fill done, failures so far", failed));
   readFile("/etc/hostname", () => console.log("file read, failures so far", failed));
 });
