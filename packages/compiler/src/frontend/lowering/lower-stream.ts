@@ -1178,7 +1178,7 @@ const hookUses = new WeakMap<ts.SourceFile, { calls: Set<string>; assigns: Set<s
 
 /** The `_name` members a file calls (`x._write(…)`) and assigns (`x._write = …`). */
 function hookUsesOf(sf: ts.SourceFile): { calls: Set<string>; assigns: Set<string> } {
-  let found = hookUses.get(sf);
+  const found = hookUses.get(sf);
   if (found !== undefined) return found;
   const uses = { calls: new Set<string>(), assigns: new Set<string>() };
   hookUses.set(sf, uses);

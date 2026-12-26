@@ -1450,7 +1450,7 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
             const exp = modSymbolOf(L, dep)?.getExports().get(n as ts.__String);
             let v: IrExpr | null = null;
             // (an export with no compiled storage, `exports.x = <expr>` on the replaced object, is read off the value, as Node reads it)
-            if (exp !== undefined) v = exportDynValue(L, n, L.cjsExportValueSymbol(exp) ?? exp, loc, false, true);
+            if (exp !== undefined) v = exportDynValue(L, n, L.cjsExportValueSymbol(exp) ?? exp, loc, true);
             return { key: key(n), value: v ?? ({ kind: "dynKeyGet" as const, key: key(n), optional: true, value: ref, type: DYN, loc } as IrExpr) };
           }),
       ],
@@ -1744,7 +1744,7 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
     // A CommonJS dependency whose export object is LIVE (cjs-live-exports.ts) reads each member from its bag.
     const liveSf = isCjsJsFile(dep) || dep.isDeclarationFile ? liveTwinOf(L, dep) : null;
     for (const [exportName, sym] of entries) {
-      const probe = exportDynValue(L, exportName, sym, loc, liveSf !== null);
+      const probe = exportDynValue(L, exportName, sym, loc);
       if (probe === null) continue;
       const value = liveSf !== null ? liveMemberRead(L, liveSf, exportName, loc) : probe;
       fields.push({ key: { kind: "strLit", value: exportName, type: STRING, loc }, value });
@@ -2444,7 +2444,7 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
    * builds (the island path's stance: Node resolves it; only the USE has
    * no compiled story). Null for exports that do not exist at runtime
    * (type-only). */
-  function exportDynValue(L: Lowerer, name: string, sym: ts.Symbol, loc: IrExpr["loc"], discarded = false, readable = false): IrExpr | null {
+  function exportDynValue(L: Lowerer, name: string, sym: ts.Symbol, loc: IrExpr["loc"], readable = false): IrExpr | null {
     const trap = (what: string): IrExpr => {
       return dynTrapFnValue(L, `the '${name}' export is ${what} of the compiled program, which cannot cross into 'unknown' yet`, loc);
     };
