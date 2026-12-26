@@ -46,8 +46,23 @@ for (const a of arms) {
     if (/poll/.test(call)) { ev.push({ t: t0, end: t0 + dur, k: 'wait', ret, body }); continue }
     const fd = body.match(/^\w+\((\d+)<(.*?)>[,)]/)
     const what = fd ? fd[2] : ''
+    const mark = fd && fd[1] === '1' && body.match(/\[phase-(begin|end)\] (\w+)/)
+    if (mark) { ev.push({ t: t0, end: t0 + dur, k: 'mark', edge: mark[1], phase: mark[2] }); continue }
     let cls = !fd ? '?' : fd[1] === '2' && body.includes('"RECVT') ? 'recvt' : PORT && new RegExp(`->.*:${PORT}\\]`).test(what) ? 'db' : /^TCP/.test(what) ? 'sock' : /^(pipe|UNIX|socket)/.test(what) ? 'ipc' : 'other'
     ev.push({ t: t0, end: t0 + dur, k: /^(read|recv)/.test(call) ? 'r' : 'w', cls, fd: fd?.[1], ret })
+  }
+  // where the loop thread spends the phase: blocked in a wait, inside other system calls, or in user code (the rest)
+  const b0 = ev.findIndex((e) => e.k === 'mark' && e.edge === 'begin' && e.phase === scenario), b1 = ev.findIndex((e) => e.k === 'mark' && e.edge === 'end' && e.phase === scenario)
+  if (b0 >= 0 && b1 > b0) {
+    const win = ev.slice(b0 + 1, b1), wall = ev[b1].t - ev[b0].t
+    const waits = win.filter((e) => e.k === 'wait'), io = win.filter((e) => e.k === 'r' || e.k === 'w')
+    const sum = (v) => v.reduce((t, e) => t + (e.end - e.t), 0)
+    console.log(`TRPH ${label} ${scenario} wall_ms=${wall.toFixed(0)} blocked_in_wait_ms=${sum(waits).toFixed(0)} in_io_syscalls_ms=${sum(io).toFixed(0)} rest_ms=${(wall - sum(waits) - sum(io)).toFixed(0)} waits=${waits.length} timed_out_waits=${waits.filter((e) => e.ret === 0).length} timed_out_ms=${sum(waits.filter((e) => e.ret === 0)).toFixed(0)} waits_over_1ms=${waits.filter((e) => e.end - e.t > 1).length} over_10ms=${waits.filter((e) => e.end - e.t > 10).length}`)
+    console.log(`TRPH ${label} ${scenario} wait_ms ${dist(waits.map((e) => e.end - e.t))}`)
+    for (const cls of ['sock', 'db', 'ipc', 'other']) for (const k of ['r', 'w']) {
+      const v = io.filter((e) => e.cls === cls && e.k === k && e.ret > 0)
+      if (v.length) console.log(`TRPH ${label} ${scenario} ${cls}.${k} calls=${v.length} bytes=${v.reduce((t, e) => t + e.ret, 0)} size ${dist(v.map((e) => e.ret))} ms=${sum(v).toFixed(0)}`)
+    }
   }
   const recvs = ev.filter((e) => e.cls === 'recvt')
   console.log(`TR ${label} exit=${code} events=${ev.length} recvt=${recvs.length}`)
