@@ -2300,7 +2300,11 @@ export const TEXT_DRIFT_TOLERANCE = 256;
  * (+144). The same cross build read 73_334 for the first form of the change, the figure CI reported. The collector and the string allocator are linked into every program, so
  * the bytes cannot leave this one: the pass decision (between-turns trigger, yield bookkeeping) and a counter of large string storage. What they bought, bench run
  * 51918251979 on the first form: messaging-memory cpu_self 0.614x, redis 0.944x, sqlite 0.969x, peak RSS unchanged. */
-export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_238 : null;
+/* 2026-12-26 (wave 5: the equal-long-concatenation memo and its companions): STATIC_CLASS_TEXT_RECORDED 73_238 -> 73_510 (+272; win32 only). MEASURED, local zig 0.16.0 x86_64-windows-gnu cross build
+ * (SCRIPTC_CC=zigcc SCRIPTC_TARGET=x86_64-windows-gnu --backend c, PE .text VirtualSize) of the hello program: main 4d9e18a8d1 73_302 (+64 on the record, drift), emoji-r1 73_350 (+48), this stack
+ * 73_510 (+160). WHAT THE BYTES BOUGHT (INFERRED, not measured per symbol): the always-linked part of scr_string.c, where a concatenation of 1-64 KiB equal to a recent one now answers that string
+ * instead of building it (probe, find, forget at release and regrow; 10 MB of equal SQL texts on the mysql bench with the application pool). */
+export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_510 : null;
 
 /** .text VirtualSize of the canonical regex program, same commit, same lane.
  * Recorded separately rather than derived: the two classes do not move
@@ -2507,7 +2511,9 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_238 : null;
  * measures the same 142_502. Main 4d9e18a8d1 measures 140_470 there (+64 of drift), so the change itself is +2_032. WHAT THE BYTES BOUGHT: scr_regex.c keeps a surrogate pair
  * whole across non-unicode regex operations (scr_jb_finish_halves, scr_jb_put_part, the halves read back by scr_to_utf16), where each half used to become U+FFFD. Marking the two
  * helpers noinline and cold saves 48 bytes, so they stay as they are. The static class does not move (73_286 on main, 73_334 here). */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 142_502 : null;
+/* 2026-12-26 (wave 5): REGEX_CLASS_TEXT_RECORDED 142_502 -> 142_822 (+320; win32 only). Same cross build of the regex program: emoji-r1 142_502 (the record), this stack 142_822. WHAT THE BYTES
+ * BOUGHT (INFERRED): the concatenation memo recorded at STATIC_CLASS_TEXT_RECORDED, plus the runtime changes of the stack a regex program links (exact room for a spread array literal). */
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 142_822 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
