@@ -19,6 +19,7 @@ def dist(name, xs):
 
 for path in sys.argv[2:]:
     pending, conns, opts, calls = {}, collections.defaultdict(list), collections.Counter(), collections.Counter()
+    nodelay = collections.Counter()  # every TCP_NODELAY of the process: one asked before connect has no peer to filter on yet
     for line in open(path, errors='replace'):
         m = HEAD.match(line.rstrip('\n'))
         if not m:
@@ -34,6 +35,9 @@ for path in sys.argv[2:]:
                 continue
             start, head = pending.pop(pid)
             rest = head + rest.split('resumed>', 1)[1]
+        o = re.search(r'^setsockopt\(.*TCP_NODELAY, \[(\d+)\]', rest)
+        if o:
+            nodelay['TCP_NODELAY=' + o.group(1)] += 1
         s = SOCK.match(rest)
         if not s or not s.group(4).endswith(':' + port):
             continue
@@ -50,7 +54,7 @@ for path in sys.argv[2:]:
             calls[call] += 1
         elif call in ('recvfrom', 'recvmsg', 'read') and n > 0:
             conns[conn].append((start + dur, 'r', n))
-    print('===== %s: connections to :%s = %d; write calls %s; setsockopt %s' % (path.rsplit('/', 1)[-1], port, len(conns), dict(calls), dict(opts)))
+    print('===== %s: connections to :%s = %d; write calls %s; setsockopt %s; all TCP_NODELAY calls %s' % (path.rsplit('/', 1)[-1], port, len(conns), dict(calls), dict(opts), dict(nodelay)))
     lat = collections.defaultdict(list)
     think, gaps, sizes = [], [], collections.Counter()
     for ev in conns.values():

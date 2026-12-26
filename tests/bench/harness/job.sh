@@ -103,7 +103,7 @@ if [ "${PGDIAG:-0}" = 1 ]; then
       strace -f -e trace=setsockopt -o "$o.strace" timeout 120 "$o" > /dev/null; echo "TCP_NODELAY calls: $(grep -o 'TCP_NODELAY, \[[0-9]*\]' "$o.strace" | sort | uniq -c | tr '\n' ' ')"
     done; done
   done
-  port=$ZAPO_TEST_PG_PORT
+  port=$ZAPO_TEST_PG_PORT; [ "$store" = redis ] && port=$ZAPO_TEST_REDIS_PORT; [ "$store" = mysql ] && port=$ZAPO_TEST_MYSQL_PORT
   traces=()
   for a in node "${arms[@]}"; do
     label=${a%%:*}; f=$BENCH_WORK/result/$label.strace
