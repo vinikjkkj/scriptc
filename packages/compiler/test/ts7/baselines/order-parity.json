@@ -32240,6 +32240,12 @@
     "<repo>/tests/corpus/27600-finally-callback-that-throws-runs-once.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27455-typed-override-of-an-untyped-method/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27455-typed-override-of-an-untyped-method/main.ts"
+   ],
+   "diags": []
   }
  }
 }
