@@ -21,6 +21,12 @@ long scr_str_live_count(void); /* provided by scr_string.c */
 long scr_map_live_count(void); /* provided by scr_map.c */
 #endif
 
+/* No checked-dynamic core in this link: scr_closure.c only compares a box's release hook with this address. */
+void scr_dyn_release_v(void *d) {
+  (void)d;
+  abort();
+}
+
 static long total = 0, failed = 0;
 
 static void check(bool ok, const char *what) {
