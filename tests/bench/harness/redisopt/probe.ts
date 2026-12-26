@@ -1,17 +1,15 @@
 // lab/dynmysql: one ioredis option set per run (argv[2]); prints what the SERVER saw of the connection (CLIENT INFO), compared with Node.
-import { Redis } from "ioredis";
-
-const base = { host: "127.0.0.1", port: 6379, maxRetriesPerRequest: 1, retryStrategy: () => null };
+import Redis from "ioredis";
 
 function make(which: string): Redis {
-  if (which === "password") return new Redis({ ...base, password: "pw", db: 3 });
-  if (which === "acl") return new Redis({ ...base, username: "bob", password: "bobpw", db: 3, connectionName: "probe" });
+  if (which === "password") return new Redis({ host: "127.0.0.1", port: 6379, maxRetriesPerRequest: 1, retryStrategy: () => null, password: "pw", db: 3 });
+  if (which === "acl") return new Redis({ host: "127.0.0.1", port: 6379, maxRetriesPerRequest: 1, retryStrategy: () => null, username: "bob", password: "bobpw", db: 3, connectionName: "probe" });
   if (which === "url") return new Redis("redis://:pw@127.0.0.1:6391/3", { maxRetriesPerRequest: 1 });
-  if (which === "keepalive") return new Redis({ ...base, password: "pw", keepAlive: 5000 });
-  if (which === "nodelayoff") return new Redis({ ...base, password: "pw", noDelay: false });
-  if (which === "tls") return new Redis({ ...base, port: 6390, password: "pw", db: 3, tls: { rejectUnauthorized: false } });
-  if (which === "port") return new Redis({ ...base, port: 6391, password: "pw" });
-  return new Redis({ ...base, password: "pw" });
+  if (which === "keepalive") return new Redis({ host: "127.0.0.1", port: 6379, maxRetriesPerRequest: 1, retryStrategy: () => null, password: "pw", keepAlive: 5000 });
+  if (which === "nodelayoff") return new Redis({ host: "127.0.0.1", port: 6379, maxRetriesPerRequest: 1, retryStrategy: () => null, password: "pw", noDelay: false });
+  if (which === "tls") return new Redis({ host: "127.0.0.1", port: 6390, maxRetriesPerRequest: 1, retryStrategy: () => null, password: "pw", db: 3, tls: { rejectUnauthorized: false } });
+  if (which === "port") return new Redis({ host: "127.0.0.1", port: 6391, maxRetriesPerRequest: 1, retryStrategy: () => null, password: "pw" });
+  return new Redis({ host: "127.0.0.1", port: 6379, maxRetriesPerRequest: 1, retryStrategy: () => null, password: "pw" });
 }
 
 async function main(): Promise<void> {
