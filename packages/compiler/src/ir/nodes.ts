@@ -8114,7 +8114,9 @@ export type IrExpr =
   /** Indirect call of a func-typed value. Args follow `call`'s convention
    * (callee owns its params, callers pass +1). The callee expression is an
    * ordinary owned temp, released at statement end. */
-  | { kind: "callValue"; callee: IrExpr; args: IrExpr[]; type: IrType; loc: SrcLoc }
+  /* `construct`: the call is `new v(...)` through a construct-signature slot, whose closure may be the adapter of a dynamic
+   * class value (the backends answer it with scr_dyn_construct_view). */
+  | { kind: "callValue"; callee: IrExpr; args: IrExpr[]; type: IrType; loc: SrcLoc; construct?: boolean }
   /** The currently-executing closure, as a value (+1). Valid only inside a
    * lifted function. Exists so a named nested function can recurse on itself
    * WITHOUT capturing its own binding — a box holding its own closure would

@@ -11134,7 +11134,13 @@ class LlEmitter {
         if (e.callee.type.kind !== "func") throw new Error("llvm emitter bug: callValue on non-func");
         const ft = e.callee.type;
         if (e.args.length !== ft.params.length) throw new LlvmUnsupportedError("callValue:arity", e.loc);
-        const callee = this.emitExpr(e.callee);
+        let callee = this.emitExpr(e.callee);
+        if (e.construct === true) {
+          this.declare(`declare ptr @scr_dyn_construct_view(ptr)`);
+          const view = B.tmp();
+          B.line(`${view} = call ptr @scr_dyn_construct_view(ptr ${callee.name})`);
+          callee = this.own({ name: view, type: e.callee.type });
+        }
         const args = e.args.map((a) => this.emitExpr(a));
         for (const a of args) this.moveTemp(a);
         const fnp = B.tmp();
