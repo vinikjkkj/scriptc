@@ -3,7 +3,7 @@
  * array element kinds, map key/value kinds), plus C literal spelling. Pure
  * functions of IrType/values — every emission module leans on these, so they
  * live in ONE place with no emitter state. */
-import { uc, ANY } from "./union-rep.js";
+import { uc } from "./union-rep.js";
 import type { IrBytesElem, IrType } from "../../ir/nodes.js";
 import { isBlobArm, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES } from "../../ir/nodes.js";
 import {
@@ -297,7 +297,7 @@ export function retainCallC(type: IrType, expr: string): string {
     case "asyncGenerator":
       return `scr_gen_retain(${expr})`;
     case "union":
-      return `${uc.retain(ANY, expr)}`;
+      return `${uc.retain(type, expr)}`;
     case "dyn":
       return `scr_dyn_retain(${expr})`;
     case "jsval":
@@ -421,7 +421,7 @@ export function releaseCallC(type: IrType, expr: string): string {
     case "asyncGenerator":
       return `scr_gen_release(${expr})`;
     case "union":
-      return `${uc.release(ANY, expr)}`;
+      return `${uc.release(type, expr)}`;
     case "dyn":
       return `scr_dyn_release(${expr})`;
     case "jsval":

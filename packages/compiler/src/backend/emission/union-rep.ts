@@ -2,8 +2,8 @@
 // change in this file. `of` names the union the value belongs to: the emitted value (or its IR type) where the site has one, ANY where it does not yet.
 import type { IrType } from "../../ir/nodes.js";
 
-export type UnionOf = { readonly type: IrType } | null;
-export const ANY: UnionOf = null;
+/** The union a site works on: its id, its IR type, or the emitted value that carries the type. */
+export type UnionOf = string | IrType | { readonly type: IrType };
 
 type Text = string | number;
 

@@ -1,7 +1,7 @@
 /* Expression C emission: the whole IrExpr dispatch (emitExpr) — every IR
  * expression lands in a fresh C temp, with RC ownership tracked on the
  * emitter's frames (see the discipline comment in emitter core). */
-import { uc, ANY } from "./union-rep.js";
+import { uc } from "./union-rep.js";
 import { type Fenced } from "../../ir/suspends.js";
 import { absentRecvMember, absentRegexRecvMember } from "./absent-recv.js";
 import { emitCoroYield } from "./emit-gen-coro.js";
@@ -948,10 +948,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           const wrapC = (arm: IrType): string => {
             const dst = resDef.arms.findIndex((b) => typeEquals(b, arm));
             if (dst < 0) throw new Error(`emitter bug: nullish retag arm ${arm.kind} outside the result union`);
-            if (arm.kind === "f64") return `${uc.newF64(ANY, dst, extractC(arm))}`;
-            if (arm.kind === "bool") return `${uc.newBool(ANY, dst, extractC(arm))}`;
+            if (arm.kind === "f64") return `${uc.newF64(e.type, dst, extractC(arm))}`;
+            if (arm.kind === "bool") return `${uc.newBool(e.type, dst, extractC(arm))}`;
             const rc = vAdapters(arm);
-            return `${uc.newRef(ANY, dst, extractC(arm), `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))}`;
+            return `${uc.newRef(e.type, dst, extractC(arm), `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))}`;
           };
           const nonUnit = def.arms.flatMap((a, t) => (isUnitType(a) ? [] : [[a, t] as const]));
           if (nonUnit.length === 0) throw new Error("emitter bug: nullish retag over an all-unit union");
@@ -1277,7 +1277,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const m = E.newTemp(arrayOf(STRING), `${method === "exec" ? "scr_regex_exec" : "scr_regex_match"}(${r.name}, ${args[0]!.name})`);
             E.moveTemp(m); // moves into the union box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, arrTag, m.name, `&scr_arr_retain_v`, `&scr_arr_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, arrTag, m.name, `&scr_arr_retain_v`, `&scr_arr_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return E.newTemp(e.type, `${m.name} ? ${present} : ${absent}`);
           }
@@ -1700,12 +1700,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             const present =
               elemT.kind === "f64"
-                ? `${uc.newF64(ANY, tag, `scr_arr_shift_f64(${r.name})`)}`
+                ? `${uc.newF64(e.type.unionId, tag, `scr_arr_shift_f64(${r.name})`)}`
                 : elemT.kind === "bool"
-                  ? `${uc.newBool(ANY, tag, `scr_arr_shift_bool(${r.name})`)}`
+                  ? `${uc.newBool(e.type.unionId, tag, `scr_arr_shift_bool(${r.name})`)}`
                   : (() => {
                       const rc = vAdapters(elemT);
-                      return `${uc.newRef(ANY, tag, `scr_arr_shift_ref(${r.name})`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(elemT))}`;
+                      return `${uc.newRef(e.type.unionId, tag, `scr_arr_shift_ref(${r.name})`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(elemT))}`;
                     })();
             return E.newTemp(e.type, `scr_arr_len(${r.name}) ? ${present} : ${absent}`);
           }
@@ -2250,7 +2250,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               const wval = E.newTemp(wv, `(${cType(wv).trim()})scr_weak${wDyn}_get_ref(${r.name}, ${wk.name})`);
               E.moveTemp(wval); // +1 on a hit, moves into the box; NULL on a miss
               const wPresent =
-                uc.newRef(ANY, wTag, wval.name, `&${wrc.retain}`, `&${wrc.release}`, E.traceArgC(wv));
+                uc.newRef(e.type.unionId, wTag, wval.name, `&${wrc.retain}`, `&${wrc.release}`, E.traceArgC(wv));
               return E.newTemp(e.type, `${wval.name} ? ${wPresent} : ${wAbsent}`);
             }
             case "set": {
@@ -2332,13 +2332,13 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               const found = `sc_t${E.tempCounter++}`;
               E.line(`${cDecl(value, out)} = 0;`);
               E.line(`bool ${found} = scr_map_get_${kAcc}_${vAcc}(${r.name}, ${k.name}, &${out});`);
-              const make = (value.kind === "f64" ? uc.newF64 : uc.newBool)(ANY, valueTag, out);
+              const make = (value.kind === "f64" ? uc.newF64 : uc.newBool)(e.type.unionId, valueTag, out);
               return E.newTemp(e.type, `${found} ? ${make} : ${absent}`);
             }
             const rc = vAdapters(value);
             const v = E.newTemp(value, `(${cType(value).trim()})scr_map_get_${kAcc}_ref(${r.name}, ${k.name})`);
             E.moveTemp(v); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, valueTag, v.name, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(value))}`;
+            const present = `${uc.newRef(e.type.unionId, valueTag, v.name, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(value))}`;
             return E.newTemp(e.type, `${v.name} ? ${present} : ${absent}`);
           }
           case "set": {
@@ -2813,7 +2813,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           }
         }
         if (e.kind === "fieldGet" && e.nullTest) return E.newTemp(e.type, `(${field} == NULL)`);
-        if (e.kind === "fieldGet" && e.tagTest) return E.newTemp(e.type, `(${uc.tag(ANY, field)} ${e.tagTest.negated ? "!=" : "=="} ${e.tagTest.tag})`);
+        if (e.kind === "fieldGet" && e.tagTest) return E.newTemp(e.type, `(${uc.tag(taggedFieldType(E, e), field)} ${e.tagTest.negated ? "!=" : "=="} ${e.tagTest.tag})`);
         return E.newTemp(e.type, isRefCounted(e.type) ? retainCallC(e.type, field) : field);
       }
       case "recordSlotFilled": {
@@ -2858,7 +2858,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         if (!shape) throw new Error(`emitter bug: recordKeyPresent of unknown shape ${e.shapeId}`);
         const f = shape.fields.find((x) => x.name === e.field);
         if (!f) throw new Error(`emitter bug: recordKeyPresent of unknown field ${e.shapeId}.${e.field}`);
-        const cond = ownPresentCondC(shape, e.field, obj.name, E.undefinedArmTag(f.type), false, e.orSlot === true);
+        const cond = ownPresentCondC(shape, e.field, obj.name, E.undefinedArmTag(f.type), f.type, false, e.orSlot === true);
         return E.newTemp(e.type, cond ?? "true");
       }
       case "recordGetAt": {
@@ -2901,7 +2901,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           bit = `${tb}[2 * (size_t)${ix.name} + 1]`;
         }
         const fieldRef = `(*(__typeof__(${obj.name}->${mangleField(e.run[0]!)}) *)((char *)${obj.name} + ${off}[(size_t)${ix.name}]))`;
-        const cond = ownPresentCondC(shape, e.run[0]!, obj.name, E.undefinedArmTag(f0.type), false, e.orSlot === true, { fieldRef, byte, bit, hasBit });
+        const cond = ownPresentCondC(shape, e.run[0]!, obj.name, E.undefinedArmTag(f0.type), f0.type, false, e.orSlot === true, { fieldRef, byte, bit, hasBit });
         return E.newTemp(e.type, cond ?? "true");
       }
       case "runKeyAt": {
@@ -3506,17 +3506,17 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           if (undefTag >= 0) {
             return E.newTemp(
               e.type,
-              `(scr_num_is_undef(${v.name}) ? (${cType(e.type).trim()})${E.unitInstanceRef(e.unionId, undefTag)} : ${uc.newF64(ANY, e.tag, v.name)})`,
+              `(scr_num_is_undef(${v.name}) ? (${cType(e.type).trim()})${E.unitInstanceRef(e.unionId, undefTag)} : ${uc.newF64(e.unionId, e.tag, v.name)})`,
             );
           }
         }
-        if (arm.kind === "f64") return E.newTemp(e.type, `${uc.newF64(ANY, e.tag, v.name)}`);
-        if (arm.kind === "bool") return E.newTemp(e.type, `${uc.newBool(ANY, e.tag, v.name)}`);
+        if (arm.kind === "f64") return E.newTemp(e.type, `${uc.newF64(e.unionId, e.tag, v.name)}`);
+        if (arm.kind === "bool") return E.newTemp(e.type, `${uc.newBool(e.unionId, e.tag, v.name)}`);
         E.moveTemp(v);
         const rc = vAdapters(arm);
         return E.newTemp(
           e.type,
-          `${uc.newRef(ANY, e.tag, v.name, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))}`,
+          `${uc.newRef(e.unionId, e.tag, v.name, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))}`,
         );
       }
       case "unionNarrow": {
@@ -3618,14 +3618,14 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const wrapped =
               arm.elem.kind === "f64"
-                ? `${uc.newF64(ANY, tag, read)}`
+                ? `${uc.newF64(e.type.unionId, tag, read)}`
                 : arm.elem.kind === "bool"
-                  ? `${uc.newBool(ANY, tag, read)}`
+                  ? `${uc.newBool(e.type.unionId, tag, read)}`
                   : (() => {
                       const rc = vAdapters(arm.elem);
                       // The element read is already owned (+1) — ownership
                       // MOVES into the union box, no extra retain.
-                      return `${uc.newRef(ANY, tag, read, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm.elem))}`;
+                      return `${uc.newRef(e.type.unionId, tag, read, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm.elem))}`;
                     })();
             E.line(`case ${i}: ${name} = ${wrapped}; break;`);
             return;
@@ -3647,12 +3647,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const wrapped =
               ft.kind === "f64"
-                ? `${uc.newF64(ANY, tag, read)}`
+                ? `${uc.newF64(e.type, tag, read)}`
                 : ft.kind === "bool"
-                  ? `${uc.newBool(ANY, tag, read)}`
+                  ? `${uc.newBool(e.type, tag, read)}`
                   : (() => {
                       const rc = vAdapters(ft);
-                      return `${uc.newRef(ANY, tag, retainCallC(ft, read), `&${rc.retain}`, `&${rc.release}`, E.traceArgC(ft))}`;
+                      return `${uc.newRef(e.type, tag, retainCallC(ft, read), `&${rc.retain}`, `&${rc.release}`, E.traceArgC(ft))}`;
                     })();
             E.line(`case ${i}: ${name} = ${wrapped}; break;`);
             return;
@@ -4672,7 +4672,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               const cs = `sc_t${E.tempCounter++}`;
               E.line(`ScrStr *${cs} = scr_os_ifaddrs_cidr(${snap}, ${i});`);
               E.line(
-                `${r}->${mangleField("cidr")} = ${cs} ? ${uc.newRef(ANY, cidrStrTag, cs, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)} : ${uc.retain(ANY, E.unitInstanceRef(cidrT.unionId, cidrNullTag))};`,
+                `${r}->${mangleField("cidr")} = ${cs} ? ${uc.newRef(cidrT.unionId, cidrStrTag, cs, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)} : ${uc.retain(cidrT.unionId, E.unitInstanceRef(cidrT.unionId, cidrNullTag))};`,
               );
               if (v6) {
                 E.line(`${r}->${mangleField("scopeid")} = scr_os_ifaddrs_scopeid(${snap}, ${i});`);
@@ -4680,10 +4680,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
                 const st = shape.fields.find((f) => f.name === "scopeid")?.type;
                 if (st?.kind !== "union") throw new Error("emitter bug: networkInterfaces IPv4 scopeid type");
                 const undefTag = E.undefinedArmTag(st);
-                E.line(`${r}->${mangleField("scopeid")} = ${uc.retain(ANY, E.unitInstanceRef(st.unionId, undefTag))};`);
+                E.line(`${r}->${mangleField("scopeid")} = ${uc.retain(st.unionId, E.unitInstanceRef(st.unionId, undefTag))};`);
               }
               const rc = vAdapters(t);
-              E.line(`${row} = ${uc.newRef(ANY, tag, r, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(t))};`);
+              E.line(`${row} = ${uc.newRef(infoT, tag, r, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(t))};`);
             };
             E.line(`if (scr_os_ifaddrs_ipv6(${snap}, ${i})) {`);
             E.indent++;
@@ -4702,15 +4702,15 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             E.line(`ScrArr *${rows};`);
             E.line(`if (${cell}) {`);
             E.indent++;
-            E.line(`${rows} = scr_arr_retain((ScrArr *)${uc.peek(ANY, cell)});`);
-            E.line(`${uc.release(ANY, cell)};`);
+            E.line(`${rows} = scr_arr_retain((ScrArr *)${uc.peek(iv, cell)});`);
+            E.line(`${uc.release(iv, cell)};`);
             E.indent--;
             E.line(`} else {`);
             E.indent++;
             E.line(`${rows} = ${E.arrNewC(infoT, 1)};`);
             const arrRc = vAdapters(arrT);
             E.line(
-              `scr_map_set_str_ref(${dict.name}->${OVERFLOW_MEMBER}, ${name}, ${uc.newRef(ANY, arrTag, `scr_arr_retain(${rows})`, `&${arrRc.retain}`, `&${arrRc.release}`, E.traceArgC(arrT))});`,
+              `scr_map_set_str_ref(${dict.name}->${OVERFLOW_MEMBER}, ${name}, ${uc.newRef(iv, arrTag, `scr_arr_retain(${rows})`, `&${arrRc.retain}`, `&${arrRc.release}`, E.traceArgC(arrT))});`,
             );
             E.indent--;
             E.line(`}`);
@@ -4955,7 +4955,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const get = e.fn === "sym.desc" ? "scr_sym_desc" : "scr_sym_key_for";
             const raw = E.newTemp(STRING, `${get}(${arg(0)})`);
             E.moveTemp(raw); // ownership passes into the union arm below
-            const present = `${uc.newRef(ANY, strTag, raw.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, raw.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${raw.name} != NULL ? ${present} : ${absent}`);
           }
@@ -5047,7 +5047,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const raw = E.newTemp(STRING, `scr_sp_get(${arg(0)}, ${arg(1)})`);
             E.moveTemp(raw); // ownership passes into the union arm below
-            const present = `${uc.newRef(ANY, strTag, raw.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, raw.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return E.newTemp(e.type, `${raw.name} != NULL ? ${present} : ${absent}`);
           }
@@ -5364,7 +5364,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const raw = E.newTemp(WEBSTREAM_T, `scr_response_body(${arg(0)})`);
             E.moveTemp(raw);
-            const present = `${uc.newRef(ANY, streamTag, raw.name, `&scr_response_retain_v`, `&scr_response_release_v`, `&scr_response_trace_v`)}`;
+            const present = `${uc.newRef(e.type.unionId, streamTag, raw.name, `&scr_response_retain_v`, `&scr_response_release_v`, `&scr_response_trace_v`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return finish(`(${raw.name} != NULL ? ${present} : ${absent})`);
           }
@@ -5382,7 +5382,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const raw = E.newTemp(STRING, `scr_fetch_headers_get(${arg(0)}, ${arg(1)})`);
             E.moveTemp(raw); // ownership passes into the union arm below
-            const present = `${uc.newRef(ANY, strTag, raw.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, raw.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return E.newTemp(e.type, `${raw.name} != NULL ? ${present} : ${absent}`);
           }
@@ -5459,7 +5459,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             if (f64Tag < 0 || nullTag < 0) {
               throw new Error("emitter bug: spawnRes.status union lacks its arms");
             }
-            const present = `${uc.newF64(ANY, f64Tag, `scr_spawn_res_status(${arg(0)})`)}`;
+            const present = `${uc.newF64(e.type.unionId, f64Tag, `scr_spawn_res_status(${arg(0)})`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return E.newTemp(
               e.type,
@@ -5490,7 +5490,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               `scr_spawn_res_has_signal(${arg(0)}) ? scr_spawn_res_signal(${arg(0)}) : NULL`,
             );
             E.moveTemp(sv); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, strTag, sv.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, sv.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return E.newTemp(e.type, `${sv.name} ? ${present} : ${absent}`);
           }
@@ -5510,7 +5510,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const errT: IrType = { kind: "object", className: "%Error" };
             const ev = E.newTemp(errT, `scr_spawn_res_error(${arg(0)})`);
             E.moveTemp(ev); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, errTag, ev.name, `&scr_error_retain_v`, `&scr_error_release_v`, E.traceArgC(errT))}`;
+            const present = `${uc.newRef(e.type.unionId, errTag, ev.name, `&scr_error_retain_v`, `&scr_error_release_v`, E.traceArgC(errT))}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${ev.name} ? ${present} : ${absent}`);
           }
@@ -5532,7 +5532,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const has = e.fn === "child.pid" ? "scr_child_has_pid" : "scr_child_has_exit_code";
             const get = e.fn === "child.pid" ? "scr_child_pid" : "scr_child_exit_code";
-            const present = `${uc.newF64(ANY, f64Tag, `${get}(${arg(0)})`)}`;
+            const present = `${uc.newF64(e.type.unionId, f64Tag, `${get}(${arg(0)})`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, unitTag);
             return E.newTemp(e.type, `${has}(${arg(0)}) ? ${present} : ${absent}`);
           }
@@ -5552,7 +5552,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const get = e.fn === "child.stdout" ? "scr_child_stdout" : "scr_child_stderr";
             const raw = E.newTemp(CHILDSTREAM_T, `${get}(${arg(0)})`);
             E.moveTemp(raw); // ownership passes into the union arm below
-            const present = `${uc.newRef(ANY, streamTag, raw.name, `&scr_child_stream_retain_v`, `&scr_child_stream_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, streamTag, raw.name, `&scr_child_stream_retain_v`, `&scr_child_stream_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return E.newTemp(e.type, `${raw.name} != NULL ? ${present} : ${absent}`);
           }
@@ -6294,7 +6294,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const s = E.newTemp(STRING, `scr_http_req_header(${arg(0)}, ${arg(1)})`);
             E.moveTemp(s); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${s.name} ? ${present} : ${absent}`);
           }
@@ -6359,7 +6359,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               throw new Error("emitter bug: http.reqStatusCode union lacks its arms");
             }
             const w = E.newTemp(F64, `scr_http_req_status(${arg(0)})`);
-            const present = `${uc.newF64(ANY, f64Tag, w.name)}`;
+            const present = `${uc.newF64(e.type.unionId, f64Tag, w.name)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${w.name} >= 0 ? ${present} : ${absent}`);
           }
@@ -6375,7 +6375,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               throw new Error("emitter bug: net.sockEncrypted union lacks its arms");
             }
             const w = E.newTemp(BOOL, `scr_net_sock_encrypted(${arg(0)})`);
-            const present = `${uc.newBool(ANY, boolTag, `true`)}`;
+            const present = `${uc.newBool(e.type.unionId, boolTag, `true`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${w.name} ? ${present} : ${absent}`);
           }
@@ -6398,7 +6398,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const m = E.newTemp(STRING, `scr_http_req_status_message(${arg(0)})`);
             E.moveTemp(m);
-            const present = `${uc.newRef(ANY, strTag, m.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, m.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${m.name} ? ${present} : ${absent}`);
           }
@@ -6535,7 +6535,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const s = E.newTemp(STRING, `scr_http_res_get_header(${arg(0)}, ${arg(1)})`);
             E.moveTemp(s); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${s.name} ? ${present} : ${absent}`);
           }
@@ -6593,7 +6593,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const b = E.newTemp(BYTES_U8, `scr_net_sock_read_bytes(${arg(0)}, ${arg(1)})`);
             E.moveTemp(b); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, bytesTag, b.name, `&scr_bytes_retain_v`, `&scr_bytes_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, bytesTag, b.name, `&scr_bytes_retain_v`, `&scr_bytes_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return E.newTemp(e.type, `${b.name} ? ${present} : ${absent}`);
           }
@@ -6610,7 +6610,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             if (bytesTag < 0 || undefTag < 0) throw new Error("emitter bug: tls.sockGetSession union lacks its arms");
             const b = E.newTemp(BYTES_U8, `scr_tls_sock_get_session(${arg(0)})`);
             E.moveTemp(b); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, bytesTag, b.name, `&scr_bytes_retain_v`, `&scr_bytes_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, bytesTag, b.name, `&scr_bytes_retain_v`, `&scr_bytes_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${b.name} ? ${present} : ${absent}`);
           }
@@ -6632,7 +6632,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const s = E.newTemp(STRING, `scr_net_sock_remote_address(${arg(0)})`);
             E.moveTemp(s);
-            const present = `${uc.newRef(ANY, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${s.name} ? ${present} : ${absent}`);
           }
@@ -6842,7 +6842,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const s = E.newTemp(STRING, `scr_tls_sock_auth_error(${arg(0)})`);
             E.moveTemp(s);
-            const present = `${uc.newRef(ANY, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, nullTag);
             return E.newTemp(e.type, `${s.name} ? ${present} : ${absent}`);
           }
@@ -8046,7 +8046,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const s = E.newTemp(STRING, `scr_env_get(${arg(0)})`);
             E.moveTemp(s); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${s.name} ? ${present} : ${absent}`);
           }
@@ -8997,11 +8997,11 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             if (ucb) E.moveTemp(ucb); // exactly one arm runs and takes it
             const cbName = ucb ? ucb.name : "NULL";
             const onBytes = pushing
-              ? `scr_stream_push(${recv}, (ScrBytes *)${uc.peek(ANY, u)})`
-              : `scr_stream_write(${recv}, (ScrBytes *)${uc.peek(ANY, u)}, ${cbName})`;
+              ? `scr_stream_push(${recv}, (ScrBytes *)${uc.peek(t.unionId, u)})`
+              : `scr_stream_write(${recv}, (ScrBytes *)${uc.peek(t.unionId, u)}, ${cbName})`;
             const onStr = pushing
-              ? `scr_stream_push_str(${recv}, (ScrStr *)${uc.peek(ANY, u)})`
-              : `scr_stream_write_str(${recv}, (ScrStr *)${uc.peek(ANY, u)}, ${cbName})`;
+              ? `scr_stream_push_str(${recv}, (ScrStr *)${uc.peek(t.unionId, u)})`
+              : `scr_stream_write_str(${recv}, (ScrStr *)${uc.peek(t.unionId, u)}, ${cbName})`;
             const onNull = pushing
               ? `scr_stream_push_null(${recv})`
               : `scr_stream_write_null(${recv})`;
@@ -9012,7 +9012,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             ];
             if (present.length === 0) throw new Error(`emitter bug: ${fn} union lacks its arms`);
             const tail = present[present.length - 1]!.expr;
-            const chain = present.slice(0, -1).map((a) => `${uc.tag(ANY, u)} == ${a.tag} ? ${a.expr}`);
+            const chain = present.slice(0, -1).map((a) => `${uc.tag(t.unionId, u)} == ${a.tag} ? ${a.expr}`);
             return finish(chain.length > 0 ? `(${chain.join(" : ")} : ${tail})` : tail);
           }
           case "readable.pushDyn":
@@ -9036,8 +9036,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const b = E.newTemp(bytesOf("u8"), `scr_stream_read((ScrStream *)${arg(0)}, ${arg(1)})`);
             E.emitPendingCheck();
             E.moveTemp(b); // moves into the union arm when present
-            const present = `${uc.newRef(ANY, bytesTag, b.name, `&scr_bytes_retain_v`, `&scr_bytes_release_v`, `NULL`)}`;
-            return E.newTemp(e.type, `${b.name} ? ${present} : ${uc.retain(ANY, E.unitInstanceRef(e.type.unionId, nullTag))}`);
+            const present = `${uc.newRef(e.type.unionId, bytesTag, b.name, `&scr_bytes_retain_v`, `&scr_bytes_release_v`, `NULL`)}`;
+            return E.newTemp(e.type, `${b.name} ? ${present} : ${uc.retain(e.type.unionId, E.unitInstanceRef(e.type.unionId, nullTag))}`);
           }
           case "readable.pause":
             return finish(`(${cType(e.type).trim()})scr_stream_pause((ScrStream *)${arg(0)})`);
@@ -9084,7 +9084,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const f = E.newTemp({ kind: "f64" }, `scr_stream_flowing((ScrStream *)${arg(0)})`);
             return E.newTemp(
               e.type,
-              `${f.name} < 0 ? ${uc.retain(ANY, E.unitInstanceRef(e.type.unionId, nullTag))} : ${uc.newBool(ANY, boolTag, `${f.name} > 0`)}`,
+              `${f.name} < 0 ? ${uc.retain(e.type.unionId, E.unitInstanceRef(e.type.unionId, nullTag))} : ${uc.newBool(e.type.unionId, boolTag, `${f.name} > 0`)}`,
             );
           }
           case "writable.writeDyn":
@@ -9167,8 +9167,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             if (errTag < 0 || nullTag < 0) throw new Error("emitter bug: stream.errored union lacks its arms");
             const er = E.newTemp({ kind: "object", className: "%Error" }, `scr_stream_errored((ScrStream *)${arg(0)})`);
             E.moveTemp(er);
-            const present = `${uc.newRef(ANY, errTag, er.name, `&scr_error_retain_v`, `&scr_error_release_v`, `scr_error_trace_arg()`)}`;
-            return E.newTemp(e.type, `${er.name} ? ${present} : ${uc.retain(ANY, E.unitInstanceRef(e.type.unionId, nullTag))}`);
+            const present = `${uc.newRef(e.type.unionId, errTag, er.name, `&scr_error_retain_v`, `&scr_error_release_v`, `scr_error_trace_arg()`)}`;
+            return E.newTemp(e.type, `${er.name} ? ${present} : ${uc.retain(e.type.unionId, E.unitInstanceRef(e.type.unionId, nullTag))}`);
           }
           case "error.code": {
             // `string | undefined`, constructed type-directedly like
@@ -9188,7 +9188,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             const s = E.newTemp(STRING, `scr_error_code((ScrError *)${arg(0)})`);
             E.moveTemp(s); // moves into the box when present; NULL otherwise
-            const present = `${uc.newRef(ANY, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
+            const present = `${uc.newRef(e.type.unionId, strTag, s.name, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${s.name} ? ${present} : ${absent}`);
           }
@@ -9729,7 +9729,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               throw new Error("emitter bug: process.columns union lacks its arms");
             }
             const w = E.newTemp(F64, `scr_process_columns(${arg(0)})`);
-            const present = `${uc.newF64(ANY, f64Tag, w.name)}`;
+            const present = `${uc.newF64(e.type.unionId, f64Tag, w.name)}`;
             const absent = E.unitInstanceRef(e.type.unionId, undefTag);
             return E.newTemp(e.type, `${w.name} >= 0 ? ${present} : ${absent}`);
           }
@@ -10115,7 +10115,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           // single call that cannot do either.
           const idx = E.coroDrawState(E.currentFn!.name, E.currentCoro.points.length);
           if (e.type.kind === "void") {
-            emitCoroUnionSuspend(E, E.currentFn!, E.currentCoro, idx, u.name, e.promiseTag, peek);
+            emitCoroUnionSuspend(E, E.currentFn!, E.currentCoro, idx, u.name, u.type, e.promiseTag, peek);
             // The promise is BORROWED from the union, so the take is followed
             // by no release -- the union still owns it and the union temp is
             // itself in the frame.
@@ -10138,23 +10138,23 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           const nm = `sc_t${E.tempCounter++}`;
           E.line(`${cDecl(e.type, nm)} = NULL;${E.srcComment(e.loc)}`);
           E.currentFrame().push({ name: nm, type: e.type });
-          emitCoroUnionSuspend(E, E.currentFn!, E.currentCoro, idx, u.name, e.promiseTag, peek);
+          emitCoroUnionSuspend(E, E.currentFn!, E.currentCoro, idx, u.name, u.type, e.promiseTag, peek);
           E.line(`if (sc_f->sc_awaited) {`);
           E.indent++;
           let cw: string;
           switch (inner.kind) {
             case "f64":
-              cw = `${uc.newF64(ANY, iTag, `scr_coro_take_f64(sc_b, sc_f->sc_awaited)`)}`;
+              cw = `${uc.newF64(e.type.unionId, iTag, `scr_coro_take_f64(sc_b, sc_f->sc_awaited)`)}`;
               break;
             case "bool":
-              cw = `${uc.newBool(ANY, iTag, `scr_coro_take_bool(sc_b, sc_f->sc_awaited)`)}`;
+              cw = `${uc.newBool(e.type.unionId, iTag, `scr_coro_take_bool(sc_b, sc_f->sc_awaited)`)}`;
               break;
             case "string":
-              cw = `${uc.newRef(ANY, iTag, `scr_coro_take_as(sc_b, sc_f->sc_awaited, SCR_REPR_TYPED)`, `scr_str_retain_v`, `scr_str_release_v`, `NULL`)}`;
+              cw = `${uc.newRef(e.type.unionId, iTag, `scr_coro_take_as(sc_b, sc_f->sc_awaited, SCR_REPR_TYPED)`, `scr_str_retain_v`, `scr_str_release_v`, `NULL`)}`;
               break;
             default: {
               const va = vAdapters(inner);
-              cw = `${uc.newRef(ANY, iTag, `scr_coro_take_as(sc_b, sc_f->sc_awaited, ${inner.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"})`, va.retain, va.release, E.traceArgC(inner))}`;
+              cw = `${uc.newRef(e.type.unionId, iTag, `scr_coro_take_as(sc_b, sc_f->sc_awaited, ${inner.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"})`, va.retain, va.release, E.traceArgC(inner))}`;
             }
           }
           E.line(`${nm} = ${cw};`);
@@ -10594,7 +10594,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
                 // the engine array exits BY REFERENCE into the data arm.
                 const arr = E.fallibleTemp(jsvalArr.a, `scr_jsval_exit_jsval_arr(${v.name})`);
                 E.moveTemp(arr);
-                E.line(`${name} = ${uc.newRef(ANY, jsvalArr.i, arr.name, `&scr_arr_retain_v`, `&scr_arr_release_v`, `NULL`)};`);
+                E.line(`${name} = ${uc.newRef(e.type.unionId, jsvalArr.i, arr.name, `&scr_arr_retain_v`, `&scr_arr_release_v`, `NULL`)};`);
               } else {
                 const json = E.fallibleTemp(STRING, `scr_jsval_to_json(${v.name})`);
                 const dom = E.fallibleTemp(DYN, `scr_json_parse(${json.name})`);
@@ -10670,4 +10670,10 @@ function emitAbsentMemberCheckC(E: CEmitter, recv: string, member: string): void
 export function recordKeyC(E: CEmitter, key: Temp): Temp {
   if (E.mod.absentStrings !== true || key.type.kind !== "string") return key;
   return { ...key, name: `(${key.name} == (ScrStr *)scr_str_absent_sentinel ? (ScrStr *)scr_str_undefined_key : ${key.name})` };
+}
+
+/** The union type of the field a tag test reads. */
+function taggedFieldType(E: CEmitter, e: Extract<IrExpr, { kind: "fieldGet" | "recordGet" }>): IrType {
+  const fields = e.kind === "recordGet" ? E.recordsById.get(e.shapeId)?.fields : E.mod.classes!.find((c) => c.name === e.className)?.fields;
+  return fields!.find((f) => f.name === e.field)!.type;
 }
