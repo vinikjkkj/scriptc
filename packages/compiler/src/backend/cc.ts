@@ -2897,7 +2897,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
       ? [
           "-I", vendorMonocypherDir(),
           rt(join(rtDir, "scr_asym.c")),
-          rt(join(rtDir, opts.mlkem ? "scr_mlkem.c" : "scr_mlkem_none.c")),
+          ...(opts.mlkem ? [] : [rt(join(rtDir, "scr_mlkem_none.c"))]),
           rt(join(vendorMonocypherDir(), "monocypher.c")),
           rt(join(vendorMonocypherDir(), "monocypher-ed25519.c")),
         ]
@@ -3172,6 +3172,9 @@ export async function compileC(opts: CcOptions): Promise<void> {
     // element.
     ...(opts.programUnits ?? []).map(pu),
     ...(opts.linkInputs ?? []),
+    // The ML-KEM arithmetic is last: the linker lays .text out in input order, and these 100 KB run only for a
+    // program that holds an ML-KEM key, so ahead of the other objects they would move every hot function after them.
+    ...(opts.asym && opts.mlkem ? [rt(join(rtDir, "scr_mlkem.c"))] : []),
     ...(opts.systemLibraries ?? []).map((name) => `-l${name}`),
     ...gcSectionsLinkArgs(driver),
     ...layoutLink,
