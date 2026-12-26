@@ -25755,6 +25755,13 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
       if (lIn) return lIn;
       L.unsupported("SC1090", expr, "'in' over index-signature keys (read the key and test '!== undefined' instead)");
     }
+    // A key the shape does not declare: false, unless shape unification later gives this shape the member (a wider record handed
+    // on as this one keeps it), and then the instance's own-key mask answers. Registered for that pass (L.undeclaredInGuards).
+    if (pureReemittable(recv) || pureRecvNode) {
+      const node: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+      L.undeclaredInGuards.push({ shapeId: recv.type.shapeId, key, node: node as unknown as Record<string, unknown>, obj: recv });
+      return node;
+    }
     return foldedAnswerKeepingOperand(recv, { kind: "boolLit", value: false, type: BOOL, loc });
   }
 

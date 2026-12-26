@@ -5063,6 +5063,9 @@ export class Lowerer {
    * program keeps the literal `true` it had: same IR, same bytes. */
   readonly slotFilledGuards: { shapeId: string; field: string; patch: SlotFilledPatch }[] = [];
 
+  /** `'k' in v` answered false because v's shape does not declare `k` (see unifyWidthShapes, which revisits them). */
+  readonly undeclaredInGuards: { shapeId: string; key: string; node: Record<string, unknown>; obj: IrExpr }[] = [];
+
   /** Register one `in` guard (see slotFilledGuards). */
   noteSlotFilledGuard(shapeId: string, field: string, patch: SlotFilledPatch): void {
     this.slotFilledGuards.push({ shapeId, field, patch });
