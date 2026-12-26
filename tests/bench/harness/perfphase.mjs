@@ -2,6 +2,8 @@
 // [phase-end] PHASE. Every sample is charged twice: to a LAYER (the innermost frame of the stack that belongs to the application or a
 // library) and to a KIND (what the leaf itself does). Printed in seconds of CPU, so that two stores and two lanes subtract.
 import { spawn, spawnSync } from 'node:child_process'
+import { writeFileSync } from 'node:fs'
+import { gzipSync } from 'node:zlib'
 const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE, W = process.env.BENCH_WORK
 const HZ = 499
 const [phase, store, ...arms] = process.argv.slice(2)
@@ -91,8 +93,16 @@ for (const a of arms) {
   const text = spawnSync('perf', ['script', '-i', data, '-F', 'comm,ip,sym,dso', '--no-inline'], { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout
   const table = new Map(), layers = new Map(), kinds = new Map(), leaves = new Map()
   let n = 0
+  writeFileSync(`${W}/result/perf-${store}-${label}.script.gz`, gzipSync(text))
+  /* one sample is either a header line followed by its frames, or (no call chain) header and leaf on one line */
+  const frameOf = (x) => { const m = /(?:^|\s)[0-9a-f]{4,16} (.*) \((.*)\)$/.exec(x); return m ? { sym: m[1], dso: m[2] } : null }
+  let blocks = 0, oneLine = 0
   for (const block of text.split('\n\n')) {
-    const frames = block.split('\n').slice(1).map((x) => { const m = /^\s*[0-9a-f]+ (.*) \(([^()]*(?:\([^()]*\))?)\)$/.exec(x); return m ? { sym: m[1], dso: m[2] } : null }).filter(Boolean)
+    if (!block.trim()) continue
+    blocks += 1
+    const lines = block.split('\n')
+    let frames = lines.slice(1).map(frameOf).filter(Boolean)
+    if (!frames.length) { frames = [frameOf(lines[0])].filter(Boolean); oneLine += 1 }
     if (!frames.length) continue
     n += 1
     const layer = isNode ? layerNode(frames) : layerCompiled(frames)
@@ -101,7 +111,7 @@ for (const a of arms) {
     bump(layers, layer); bump(kinds, kind); bump(table, `${layer} | ${kind}`); bump(leaves, `${layer} | ${frames[0].sym.slice(0, 110)}`)
   }
   const s = (c) => (c / HZ).toFixed(2)
-  console.log(`PHASE ${store} ${label} phase=${phase} exit=${code} wall_ms=${ms} samples=${n} cpu_s=${s(n)} (perf attached)`)
+  console.log(`PHASE ${store} ${label} phase=${phase} exit=${code} wall_ms=${ms} samples=${n} cpu_s=${s(n)} blocks=${blocks} one_line=${oneLine} (perf attached)`)
   for (const [k, c] of [...layers].sort((x, y) => y[1] - x[1]).slice(0, 16)) console.log(`LAYER ${store} ${label} | ${k} | ${s(c)}`)
   for (const [k, c] of [...kinds].sort((x, y) => y[1] - x[1])) console.log(`KIND ${store} ${label} | ${k} | ${s(c)}`)
   for (const [k, c] of [...table].sort((x, y) => y[1] - x[1]).slice(0, 45)) console.log(`CROSS ${store} ${label} | ${k} | ${s(c)}`)
