@@ -3277,17 +3277,40 @@ ScrNetServer *scr_https_create_server_dyn(const ScrDyn *opts /*borrowed*/,
  * throws (the server walk's stance). */
 static const char *const SCR_TLS_CONNECT_FENCED_OPTIONS[] = {
   "ALPNProtocols", "allowHalfOpen", "autoSelectFamily",
-  "autoSelectFamilyAttemptTimeout", "cert", "checkServerIdentity",
+  "autoSelectFamilyAttemptTimeout", "checkServerIdentity",
   "ciphers", "clientCertEngine", "crl", "dhparam", "ecdhCurve",
   "enableTrace", "fd", "hints", "highWaterMark",
-  "honorCipherOrder", "keepAlive", "keepAliveInitialDelay", "key",
-  "localAddress", "localPort", "lookup", "maxVersion", "minDHSize",
-  "minVersion", "noDelay", "onread", "passphrase", "path", "pfx",
+  "honorCipherOrder", "keepAlive", "keepAliveInitialDelay",
+  "localAddress", "localPort", "lookup", "minDHSize",
+  "noDelay", "onread", "path", "pfx",
   "privateKeyEngine", "privateKeyIdentifier", "pskCallback", "readable",
   "secureContext", "secureOptions", "secureProtocol", "session",
   "sessionIdContext", "sigalgs", "signal", "socket", "ticketKeys",
   "timeout", "writable", NULL,
 };
+
+/* The members of a connect record that are SecureContext material. Node hands the whole record to
+ * createSecureContext; the other members of the record are the connect walk's own. */
+static const char *const SCR_TLS_CONNECT_MATERIAL[] = { "cert", "key", "passphrase", "minVersion", "maxVersion", NULL };
+
+static bool scr_tls_connect_material(const char *name) {
+  for (size_t k = 0; SCR_TLS_CONNECT_MATERIAL[k] != NULL; k++) {
+    if (strcmp(name, SCR_TLS_CONNECT_MATERIAL[k]) == 0) return true;
+  }
+  return false;
+}
+
+/* The context a record with its own identity or version bounds asks for (+1), or NULL with the exception pending. */
+static ScrSecureCtx *scr_tls_connect_context(const ScrDyn *opts /*borrowed*/) {
+  ScrDyn *only = scr_dyn_new_obj();
+  for (size_t i = 0; i < opts->v.obj.len; i++) {
+    const ScrDynEntry *e = &opts->v.obj.entries[i];
+    if (scr_tls_connect_material(e->key) || strcmp(e->key, "ca") == 0) scr_dyn_obj_set(only, e->key, e->key_len, scr_dyn_retain(e->value));
+  }
+  ScrSecureCtx *c = scr_tls_create_secure_context_dyn(only);
+  scr_dyn_release(only);
+  return c;
+}
 
 ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable*/,
                                    const ScrDyn *opts /*borrowed, nullable*/,
@@ -3306,6 +3329,8 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   bool nodelay_set = false, nodelay = false, keepalive = false;
   double keepalive_ms = 0, idle_ms = 0;
   const ScrDyn *family = NULL; /* borrowed: the `family` option, read at the dial */
+  bool material = false; /* a member of SCR_TLS_CONNECT_MATERIAL is given */
+  ScrSecureCtx *built = NULL; /* owned: the context made from those members */
   /* tls.connect(value) with an untyped value that is a port, not options */
   if (port < 0 && opts != NULL && (opts->kind == SCR_DYN_NUM || opts->kind == SCR_DYN_STR)) {
     port = opts->kind == SCR_DYN_NUM ? opts->v.num : strtod(opts->v.str->data, NULL);
@@ -3341,6 +3366,10 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
         continue;
       }
       if (v->kind == SCR_DYN_UNDEF) continue;
+      if (scr_tls_connect_material(e->key)) {
+        material = true;
+        continue;
+      }
       if (strcmp(e->key, "port") == 0) {
         if (port >= 0) continue; /* the argument form wins, like Node */
         if (v->kind == SCR_DYN_NUM) port = v->v.num;
@@ -3436,11 +3465,18 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       /* anything else: an undocumented key, dropped like Node drops it */
     }
   }
+  /* a `secureContext` replaces them, as in Node */
+  if (ok && material && sctx == NULL) {
+    built = scr_tls_connect_context(opts);
+    if (built == NULL) ok = false;
+    sctx = built;
+  }
   if (ok && port < 0 && under == NULL) {
     scr_dyn_arg_type_fail("options.port", "of type number", scr_dyn_undefined());
     ok = false;
   }
   if (!ok) {
+    scr_secure_ctx_release(built);
     scr_bytes_release(ca);
     scr_bytes_release(session_bytes);
     scr_closure_release(cb);
@@ -3472,6 +3508,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       scr_bytes_release(ca);
       scr_bytes_release(session_bytes);
       scr_dyn_release(ident);
+      scr_secure_ctx_release(built);
       return NULL;
     }
   }
@@ -3490,6 +3527,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   }
   cli->identity = ident;
   ident = NULL;
+  scr_secure_ctx_release(built); /* the client config holds its own reference */
   if (session_bytes != NULL) {
     /* an undecodable blob is dropped (a full handshake), as Node's d2i does */
     mbedtls_ssl_session *sess = calloc(1, sizeof *sess);
