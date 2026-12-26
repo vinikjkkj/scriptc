@@ -20,6 +20,10 @@ case "${base%-llvm}" in
   mysql2-execunion) entry=mysql-execunion.ts;  extra=(--npm-static mysql2) ;;
   ws-roundtrip)     entry=ws/ws-roundtrip.ts; extra=(--npm-static ws) ;;
   ws-peer)          entry=ws/ws-peer.ts;      extra=(--npm-static ws) ;;
+  # zapo through an http.Agent proxy, so that zapo takes its transport from ws; run against the fake server on Node.
+  zapo-proxy)       entry=zapo-proxy/zapo-proxy.ts; extra=(--npm-static ws) ;;
+  zapo-proxy114)    entry=zapo-proxy114/zapo-proxy.ts; extra=(--npm-static ws)
+                    cp -f "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)

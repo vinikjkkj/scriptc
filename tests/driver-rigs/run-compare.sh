@@ -45,6 +45,29 @@ if [ "${driver#ws-peer}" != "$driver" ]; then
   echo "--- node stdout"; cat "$out/$driver.node.out"
   exit $rc
 fi
+# zapo-proxy is the client of a scenario: peer.mts (on Node) is the fake server, the CONNECT proxy and the phone. The Node
+# client runs first and has to finish the whole scenario, or there is no reference to compare with.
+if [ "${driver#zapo-proxy}" != "$driver" ]; then
+  rig=$here/${entry%/*}
+  case "$rig" in *114) sha=cdd1464f09f5ccd9944e501be2902a059efc8c76 ;; *) sha=1147011e218eff028b4b7ebcbf7aa7a3f8dc7284 ;; esac
+  mkdir -p "$rig/tree"
+  curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
+  peer() { ( cd "$rig/tree" && ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 400 node --no-warnings --import tsx "$here/zapo-proxy/peer.mts" "$@" ); }
+  peer node --no-warnings "$here/$entry" > "$out/$driver.node.out" 2> "$out/$driver.node.err" \
+    || { echo "$driver: the Node reference did not finish"; cat "$out/$driver.node.out"; tail -40 "$out/$driver.node.err"; exit 1; }
+  echo "--- node stdout"; cat "$out/$driver.node.out"
+  peer "$bin" > "$out/$driver.bin.out" 2> "$out/$driver.bin.err"
+  rc=$?
+  if cmp -s "$out/$driver.node.out" "$out/$driver.bin.out"; then
+    echo "$driver: stdout SAME ($(wc -c < "$out/$driver.node.out") bytes)"
+  else
+    echo "$driver: stdout DIFFERS (node vs binary):"
+    diff "$out/$driver.node.out" "$out/$driver.bin.out" | head -40
+    tail -40 "$out/$driver.bin.err"
+    rc=1
+  fi
+  exit $rc
+fi
 timeout 300 node --no-warnings "$entry" > "$out/$driver.node.out" 2> "$out/$driver.node.err"
 echo "exit=$?" >> "$out/$driver.node.out"
 timeout 300 "$bin" > "$out/$driver.bin.out" 2> "$out/$driver.bin.err"
