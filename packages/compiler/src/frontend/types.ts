@@ -2504,6 +2504,30 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       return bound;
     }
   }
+  // `keyof T` in a body instantiated with a checked-dynamic T: a property key of an object nothing else is known about.
+  if (resolveTypeParam && type.isIndexType()) {
+    const target = type.getTarget();
+    if (target.flags & ts.TypeFlags.TypeParameter) {
+      memoSensitivity++;
+      if (resolveTypeParam(target)?.kind === "dyn") {
+        contextResolutions++;
+        return DYN;
+      }
+    }
+  }
+  // `T & { servername: string }` in a body instantiated with a checked-dynamic T: the same untyped object with a member set
+  // on it, never a fresh record of only the named members.
+  if (resolveTypeParam && type.isIntersectionType()) {
+    const parts = ts.constituentTypes(type);
+    const param = parts.find((p) => p.flags & ts.TypeFlags.TypeParameter);
+    if (param !== undefined && parts.every((p) => p === param || (p.flags & ts.TypeFlags.Object) !== 0)) {
+      memoSensitivity++;
+      if (resolveTypeParam(param)?.kind === "dyn") {
+        contextResolutions++;
+        return DYN;
+      }
+    }
+  }
   // Narrowed type parameters: `!== undefined` / `!== null` / truthiness on
   // a `T | undefined`-flavored value inside a generic body leaves the
   // SYMBOLIC forms `T & {}`, `T & ({} | null)`, `(T & {}) | (T & null)`
@@ -9594,6 +9618,10 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
       if (indexInfos.length !== patternInfos.length) return null; // a plain index beside patterns: not this rule
       indexValue = DYN;
     } else {
+    // `{ [K in keyof T]: T[K] }` over an `any` T: every property key, symbols included, holding anything - the checked-dynamic
+    // object, which is what the value built into it is.
+    if (indexInfos.some((i) => i.keyType.flags & ts.TypeFlags.ESSymbol) && indexInfos.every((i) => i.valueType.flags & ts.TypeFlags.Any) &&
+      checker.getPropertiesOfType(widened).length === 0) return DYN;
     if (indexInfos.length > 2) return null;
     // The implicit affordance on an inferred literal type takes mapType's
     // answer for its value; a signature the program wrote takes the store's.
