@@ -20874,6 +20874,7 @@
    "order": [
     "<repo>/tests/corpus/27412-jsdoc-claims-on-methods-called-short/lib.cjs",
     "<repo>/tests/corpus/27412-jsdoc-claims-on-methods-called-short/writer.cjs",
+    "<repo>/tests/corpus/27412-jsdoc-claims-on-methods-called-short/connect.cjs",
     "<repo>/tests/corpus/27412-jsdoc-claims-on-methods-called-short/main.cjs"
    ],
    "diags": []
