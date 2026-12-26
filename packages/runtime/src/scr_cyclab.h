@@ -75,7 +75,48 @@ static void lab_root(void *obj, uint64_t walked) {
   lab_walk_hist[b]++;
   if (walked > lab_top_size) { lab_top_size = walked; lab_top_obj = obj; }
 }
+/* THE PERFECT PIN: after the gray walk a count above zero is a reference from outside the walked graph (an open handle, a timer, a queued job, a coroutine
+ * frame, a global; a stack temporary on a release-triggered pass). Walk the pass's roots again without touching anything and stop at every such node: the
+ * nodes still visited are what a pass would cost if every externally held object were treated as alive on sight. */
+static void **lab_seen, **lab_stk;
+static size_t lab_seen_cap, lab_seen_n, lab_stk_cap, lab_stk_n;
+static uint64_t lab_pin_visits, lab_pin_stops, lab_pin_rootstops;
+static LabKey lab_pinned[LAB_N];
+static int lab_seen_add(void *o) {
+  if (lab_seen_n * 2 >= lab_seen_cap) {
+    size_t cap = lab_seen_cap ? lab_seen_cap * 2 : 1 << 12;
+    void **t = calloc(cap, sizeof *t);
+    for (size_t i = 0; i < lab_seen_cap; i++) if (lab_seen[i]) { size_t j = ((uintptr_t)lab_seen[i] >> 4) * 2654435761u & (cap - 1); while (t[j]) j = (j + 1) & (cap - 1); t[j] = lab_seen[i]; }
+    free(lab_seen); lab_seen = t; lab_seen_cap = cap;
+  }
+  size_t j = ((uintptr_t)o >> 4) * 2654435761u & (lab_seen_cap - 1);
+  while (lab_seen[j]) { if (lab_seen[j] == o) return 0; j = (j + 1) & (lab_seen_cap - 1); }
+  lab_seen[j] = o; lab_seen_n++;
+  return 1;
+}
+static void lab_pin_child(void *c, void *ctx) {
+  (void)ctx;
+  if (SCR_CYC_SKIP(c)) return;
+  ScrCycHdr *h = scr_cyc_hdr(c);
+  if (h->kind_lo == SCR_CYC_KIND_DYN && ((1u << (unsigned)((ScrDyn *)c)->kind) & SCR_DYN_TRACED_MASK) == 0) return;
+  if (!lab_seen_add(c)) return;
+  if (SCR_RC(c) > 0) { lab_pin_stops++; lab_slot(lab_pinned, (const void *)scr_cyc_trace_of(h), NULL, NULL, lab_dk(h, c))->ins++; return; }
+  if (lab_stk_n == lab_stk_cap) { lab_stk_cap = lab_stk_cap ? lab_stk_cap * 2 : 1 << 12; lab_stk = realloc(lab_stk, lab_stk_cap * sizeof *lab_stk); }
+  lab_stk[lab_stk_n++] = c;
+}
+static void lab_pin_walk(size_t kept) {
+  if (lab_seen_cap) memset(lab_seen, 0, lab_seen_cap * sizeof *lab_seen);
+  lab_seen_n = 0;
+  for (size_t i = 0; i < kept; i++) {
+    void *r = scr_roots[i];
+    if (!lab_seen_add(r)) continue;
+    if (SCR_RC(r) > 0) { lab_pin_rootstops++; continue; }
+    lab_stk_n = 0; lab_stk = lab_stk ? lab_stk : malloc((lab_stk_cap = 1 << 12) * sizeof *lab_stk); lab_stk[lab_stk_n++] = r;
+    while (lab_stk_n) { void *o = lab_stk[--lab_stk_n]; lab_pin_visits++; scr_cyc_trace_call(scr_cyc_hdr(o), o, lab_pin_child, NULL); }
+  }
+}
 static void lab_marked(size_t kept) {
+  lab_pin_walk(kept);
   lab_passes++; lab_roots += kept;
   if (lab_top_obj) {
     LabHub *u = lab_hub(lab_top_obj);
@@ -140,6 +181,12 @@ static void lab_dump(void) {
     (unsigned long long)lab_passes, (unsigned long long)lab_calls, (unsigned long long)lab_ins, (unsigned long long)lab_roots, (unsigned long long)lab_freed_n, (unsigned long long)lab_passes_freed, (unsigned long long)lab_visits, (unsigned long long)lab_top1);
   for (int i = 0; i < 8; i++) fprintf(f, " %llu", (unsigned long long)lab_walk_hist[i]);
   fputc('\n', f);
+  fprintf(f, "PIN visits-left %llu of gray-visits %llu, roots stopped at once %llu, pinned nodes met %llu\n",
+    (unsigned long long)lab_pin_visits, (unsigned long long)lab_visits, (unsigned long long)lab_pin_rootstops, (unsigned long long)lab_pin_stops);
+  qsort(lab_pinned, LAB_N, sizeof *lab_pinned, lab_cmp);
+  for (int i = 0; i < 10 && lab_pinned[i].ins; i++) {
+    fprintf(f, "PINNED %llu dynkind %d type ", (unsigned long long)lab_pinned[i].ins, lab_pinned[i].dk); lab_sym(f, exe, base, (const char *)lab_pinned[i].trace + 1); fputc('\n', f);
+  }
   qsort(lab_keys, LAB_N, sizeof *lab_keys, lab_cmp);
   for (int i = 0; i < 30 && lab_keys[i].ins; i++) {
     LabKey *k = &lab_keys[i];
