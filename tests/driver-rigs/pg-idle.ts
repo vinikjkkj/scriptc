@@ -32,8 +32,15 @@ async function phase(name: string, port: number, admin: { query(text: string, va
     if (errors >= want) arrived();
   });
   for (let round = 1; round <= ROUNDS; round++) {
-    const clients: any[] = await Promise.all(Array.from({ length: K }, () => pool.connect()));
-    const pids: number[] = clients.map((c) => c.processID as number);
+    const pending: Promise<any>[] = [];
+    for (let i = 0; i < K; i++) pending.push(pool.connect());
+    const pids: number[] = [];
+    const clients: any[] = [];
+    for (const p of pending) {
+      const c: any = await p;
+      clients.push(c);
+      pids.push(Number(c.processID));
+    }
     for (const c of clients) c.release();
     want = round * K;
     const done = new Promise<void>((resolve) => {
