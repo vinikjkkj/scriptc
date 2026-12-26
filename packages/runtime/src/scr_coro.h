@@ -220,7 +220,7 @@ void scr_coro_finish_throw(ScrCoroBase *base);
  * value, exactly as the fiber forms do. */
 double scr_coro_take_f64(ScrCoroBase *base, ScrPromise *p);
 bool   scr_coro_take_bool(ScrCoroBase *base, ScrPromise *p);
-void  *scr_coro_take_ref(ScrCoroBase *base, ScrPromise *p);  /* +1, NULL on throw */
+void  *scr_coro_take_as(ScrCoroBase *base, ScrPromise *p, int repr);  /* +1, NULL on throw; repr is SCR_REPR_* of the reader's type */
 void   scr_coro_take_void(ScrCoroBase *base, ScrPromise *p);
 /** A dyn operand adopted through Promise.resolve(v): the fulfillment as a dyn (+1), whatever payload kind the promise carries (scr_async_dyn.c). */
 ScrDyn *scr_coro_take_dyn(ScrCoroBase *base, ScrPromise *p);
@@ -240,7 +240,7 @@ void   scr_coro_promise_rethrow(ScrPromise *p);
 bool   scr_coro_tick_poison(void);
 double scr_coro_promise_f64(const ScrPromise *p);
 bool   scr_coro_promise_bool(const ScrPromise *p);
-void  *scr_coro_promise_ref(const ScrPromise *p);
+void  *scr_coro_promise_as(const ScrPromise *p, int repr);
 
 
 /* ---- SYNCHRONOUS GENERATORS ON A FRAME -------------------------------
