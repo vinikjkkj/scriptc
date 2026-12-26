@@ -81,3 +81,41 @@ if pinsum:
     for k, n, b in runs:
         print(f'FREERUN|{1 << k}..{(2 << k) - 1}|runs={n}|bytes={b}')
     full('FULL blocks standing in mostly free pages', pins, 4096)
+
+# HS_HOLD: who keeps the converted trees. A COPY block is one a static-to-dyn converter (sc_td_*) allocated. From each, climb the holders while they
+# are copies too: the last copy is the ROOT of a tree; what holds the root and is no copy is the holder.
+if os.path.exists(dumpf + '.hold'):
+    st, bl = {}, []
+    for l in open(dumpf + '.hold'):
+        f = l.split()
+        if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
+        else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
+    cache = {}
+    def info(s):
+        if s not in cache:
+            ns = [name(a) for a in st[s]]
+            prog = [n for n in ns if not is_runtime(n)]
+            rt = []
+            for n in ns:
+                if not is_runtime(n): break
+                if not n.startswith(('lib:', '?')): rt.append(n)
+            conv = [n for n in prog if not n.startswith('sc_td_')]
+            cache[s] = (bool(prog) and prog[0].startswith('sc_td_'), ' < '.join(conv[:5]) or '-', (rt[-1] if rt else 'direct') + ' @ ' + (' < '.join(prog[:4]) or '-'))
+        return cache[s]
+    agg, trees, total = {}, {}, 0
+    for i, (s, phys, hs) in enumerate(bl):
+        if not info(s)[0]: continue
+        total += phys
+        cur, seen = i, {i}
+        while True:
+            up = next((h for h in bl[cur][2] if info(bl[h][0])[0] and h not in seen), None)
+            if up is None: break
+            cur = up; seen.add(up)
+        outer = [h for h in bl[cur][2] if not info(bl[h][0])[0]]
+        holder = ' ; '.join(sorted({info(bl[h][0])[2] for h in outer})) or 'no holder in the malloc heap (global, stack, register or a cycle of copies)'
+        key = (info(bl[cur][0])[1], holder)
+        r = agg.setdefault(key, [0, 0]); r[0] += phys; r[1] += 1
+        trees.setdefault(key, set()).add(cur)
+    print(f'\n## HOLD converted trees: {total} B in {sum(v[1] for v in agg.values())} blocks')
+    for k, v in sorted(agg.items(), key=lambda kv: -kv[1][0])[:40]:
+        print(f'HOLD|{v[0]}|blocks={v[1]}|roots={len(trees[k])}|converted at {k[0]}|held by {k[1]}')
