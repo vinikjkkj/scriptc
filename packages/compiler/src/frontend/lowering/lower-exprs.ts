@@ -25,7 +25,7 @@ import { lowerFetchProperty, lowerRequestInitLiteral } from "./lower-fetch.js";
 import { lowerWrtcProperty } from "./lower-wrtc.js";
 import { lowerSqliteProperty } from "./lower-sqlite.js";
 import { TIMER_GLOBAL_VALUE_NAMES, bigStaticHolderSlotFence, builtinFnValueOf, builtinNamespaceRecordOf, builtinMemberFnValueOf, builtinMemberIsFunction, jsGlobalFnValueOf, staticMemberDynFnValueOf, dynBuiltinFnPropertyOf, dynReceiverCallbackValue } from "./lower-fnvalue.js";
-import { lowerNavigatorProperty, requireFnValueOf, requireMemberFence, valuesCountdown, voidCountdown } from "./lower-builtins.js";
+import { isTimeoutTyped, lowerNavigatorProperty, requireFnValueOf, requireMemberFence, valuesCountdown, voidCountdown } from "./lower-builtins.js";
 import { funcObjectPropOf } from "./lower-fnprops.js";
 import { recordKeyReadRow, recordNarrowBridgeRow } from "./keyread-census.js";
 import { cjsClassExprWholeExportOf, dynReplaceOf, cjsExportsGetterDefineOf, cjsExportAssignmentOf, cjsExportDiscardReason, isCjsExportTableLiteral, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isNodeEsmFile, locOf } from "../program.js";
@@ -1705,6 +1705,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // member whose call form has a lowering row: the member is a function the binary has
       // (a module binding is never nullish, so `?.` asks the same question). mysql2's
       // tracing.js: `typeof dc?.tracingChannel === 'function'`.
+      if (ts.isPropertyAccessExpression(expr.expression) && isTimeoutMethodRead(L, expr.expression)) return { kind: "strLit", value: "function", type: STRING, loc };
       if (ts.isPropertyAccessExpression(expr.expression)) {
         // The namespace is resolved directly: chainBlocked keeps `?.` out of
         // builtinMemberOf, and a module binding is the one receiver `?.` never skips.
@@ -9198,6 +9199,11 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     return builtinModuleFnOf(L, bi.module, bi.member) !== undefined;
   }
 
+  /** `timer.unref` read (not called) off a binding typed Timeout: nothing to evaluate. */
+  function isTimeoutMethodRead(L: Lowerer, e: ts.PropertyAccessExpression): boolean {
+    return e.questionDotToken === undefined && ts.isIdentifier(e.expression) && /^(unref|ref|hasRef|refresh)$/.test(e.name.text) && isTimeoutTyped(L, e.expression) && L.isStdlibMember(e);
+  }
+
   export function lowerCondition(L: Lowerer, expr: ts.Expression): IrExpr {
     let e: ts.Expression = expr;
     while (ts.isParenthesizedExpression(e)) e = e.expression;
@@ -9208,6 +9214,8 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     if (ts.isPropertyAccessExpression(e) && e.name.text === "emitWarning" && L.stdlibGlobalMember(e, "process") === "emitWarning") {
       return { kind: "boolLit", value: true, type: BOOL, loc: locOf(e) };
     }
+    // A Timeout handle is a number here; the methods it answers as calls exist, so their presence test is true (`timer.unref && ...`).
+    if (ts.isPropertyAccessExpression(e) && isTimeoutMethodRead(L, e)) return { kind: "boolLit", value: true, type: BOOL, loc: locOf(e) };
     // The same existence question over a member of a builtin module whose call
     // form has a lowering row (`const net = require('net'); net.isIP && net.isIP(h)`
     // in pg's connection.js): the member is a function the binary has.

@@ -20923,6 +20923,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27415-timer-method-presence/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27415-timer-method-presence/lib.cjs",
+    "<repo>/tests/corpus/27415-timer-method-presence/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
