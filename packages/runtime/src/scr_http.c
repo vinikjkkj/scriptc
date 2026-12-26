@@ -4039,7 +4039,7 @@ static void scr_http_agent_destroy(ScrHttpAgent *a) {
  * scr_http_agentlike.c installs itself here in programs that pass one. */
 ScrHttpAgentLikeFn scr_http_agent_like = NULL;
 ScrError *(*scr_http_agent_error)(const ScrDyn *d) = NULL;
-static bool scr_http_agent_url = false; /* the URL-argument request form */
+ScrArr *(*scr_http_agent_pairs)(void) = NULL;
 
 ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double port,
                                              ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
@@ -4050,7 +4050,21 @@ ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double po
                                              void (*wrap)(ScrNetSocket *, void *), void *wrap_ctx) {
   if (scr_http_agent_like != NULL && agent != NULL && (agent->kind == SCR_DYN_OBJ || agent->kind == SCR_DYN_OBJINST)) {
     return scr_http_agent_like(host, port, path, method, timeout_ms, header_pairs, auto_end, agent,
-                               cb, fn, wrap != NULL, scr_http_agent_url);
+                               cb, fn, wrap != NULL);
+  }
+  if (scr_http_agent_pairs != NULL) {
+    ScrArr *mine = scr_http_agent_pairs();
+    if (mine != NULL) {
+      ScrHttpClientReq *c = scr_http_request_agent_ex(host, port, path, method, timeout_ms, mine,
+                                                       auto_end, agent, cb, fn, default_port, wrap,
+                                                       wrap_ctx);
+      scr_arr_release(mine);
+      return c;
+    }
+    if (scr_exc_pending()) {
+      if (cb) scr_closure_release(cb);
+      return NULL;
+    }
   }
   /* "" stands for an omitted method or path: the lowering leaves them out so
    * an Agent-like object sees the caller's options; every other agent gets
@@ -5536,11 +5550,9 @@ ScrHttpClientReq *scr_http_request_url_agent(ScrStr *url /*borrowed*/, ScrStr *m
     if (cb) scr_closure_release(cb);
     return NULL; /* Invalid URL / ERR_INVALID_PROTOCOL pending */
   }
-  scr_http_agent_url = true;
   ScrHttpClientReq *c = scr_http_request_agent_ex(host, explicit_port ? port : -1, path, method,
                                                    timeout_ms, header_pairs, auto_end, agent,
                                                    cb, fn, 80, NULL, NULL);
-  scr_http_agent_url = false;
   scr_str_release(host);
   scr_str_release(path);
   return c;

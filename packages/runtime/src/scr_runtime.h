@@ -12582,10 +12582,17 @@ ScrHttpClientReq *scr_http_request_socketless(ScrStr *host /*borrowed*/, double 
 typedef ScrHttpClientReq *(*ScrHttpAgentLikeFn)(ScrStr *host, double port, ScrStr *path, ScrStr *method,
                                                 double timeout_ms, ScrArr *header_pairs, bool auto_end,
                                                 const ScrDyn *agent, ScrClosure *cb /*moves*/,
-                                                ScrHttpRespFn fn, bool secure, bool url_form);
+                                                ScrHttpRespFn fn, bool secure);
 extern ScrHttpAgentLikeFn scr_http_agent_like;
 extern ScrError *(*scr_http_agent_error)(const ScrDyn *d);
-ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/); /* scr_http_agentlike.c: +1 */
+/* The caller's header object as wire pairs (+1), NULL when there is nothing
+ * to convert (or with an exception pending). */
+extern ScrArr *(*scr_http_agent_pairs)(void);
+/* scr_http_agentlike.c: keeps the caller's options (and URL, "" in the
+ * options form) for the request this expression is an argument of; answers
+ * the agent, +1. */
+ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/, ScrDyn *options /*borrowed*/,
+                                  ScrStr *url /*borrowed*/);
 ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double port,
                                              ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
                                              double timeout_ms, ScrArr *header_pairs /*borrowed*/,
