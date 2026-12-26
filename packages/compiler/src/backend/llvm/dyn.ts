@@ -4440,9 +4440,9 @@ export class LlDyn {
         // Ref-payload inners (records, arrays, bytes, %Error, unions,
         // nested promises, handles): extract (+1 via the stored retain),
         // convert through the shared to-dyn spelling, release the extract.
-        host.declare(`declare ptr @scr_promise_payload_ref(ptr)`);
+        host.declare(`declare ptr @scr_promise_payload_as(ptr, i32)`);
         const pv = B.tmp();
-        B.line(`${pv} = call ptr @scr_promise_payload_ref(ptr %src) ; +1`);
+        B.line(`${pv} = call ptr @scr_promise_payload_as(ptr %src, i32 ${inner.kind === "dyn" ? 1 : 0}) ; +1`);
         const dv = this.toDynExpr(B, inner, pv);
         if (isRefCounted(inner)) B.line(`call void ${releaseSym(host, inner)}(ptr ${pv})`);
         fulfill(dv);

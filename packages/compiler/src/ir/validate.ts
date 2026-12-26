@@ -1815,6 +1815,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "promise.adaptGet": { argTypes: [null, F64], result: VOID },
   "promise.adaptPut": { argTypes: [null, F64, null], result: VOID },
   "promise.claim": { argTypes: [null, F64, null], result: VOID },
+  "promise.asDyn": { argTypes: [null, F64, null], result: VOID },
+  "promise.asTyped": { argTypes: [null, F64, null, F64], result: VOID },
   "promise.payloadF64": { argTypes: [null], result: F64 },
   "promise.payloadBool": { argTypes: [null], result: BOOL },
   "promise.payloadStr": { argTypes: [null], result: VOID },
@@ -5014,7 +5016,7 @@ function validateFunction(
           }
           break;
         }
-        if (e.fn === "promise.claim") {
+        if (e.fn === "promise.claim" || e.fn === "promise.asDyn" || e.fn === "promise.asTyped") {
           if (e.args[0]?.type.kind !== "promise") err(`libCall promise.claim arg 0: expected a promise, got ${e.args[0]?.type.kind}`, e.loc);
           if (e.args[2]?.type.kind !== "func") err(`libCall promise.claim arg 2: expected a function value, got ${e.args[2]?.type.kind}`, e.loc);
           if (e.type.kind !== "promise") err(`libCall promise.claim must return a promise`, e.loc);

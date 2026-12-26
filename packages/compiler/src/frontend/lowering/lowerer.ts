@@ -2332,6 +2332,8 @@ export class Lowerer {
    * key. Separate from retagHelpers.size so the ids stay a dense little
    * range whatever else interned a helper in between. */
   promiseAdaptIds = 0;
+  /** typeKey of a payload type -> the number that names it on a promise cast to `Promise<unknown>` (scr_promise_as_dyn). */
+  readonly promiseViewIds = new Map<string, number>();
   /** Symbols bound by `const x = promisify(execFile)` — the one lowered
    * util.promisify shape. Declarations register here and emit nothing;
    * calls through the binding lower (lowerExecFileAsyncCall) and value
@@ -15429,7 +15431,22 @@ export class Lowerer {
         type: toT,
         loc,
       };
-      const memoised: IrExpr = claimOnSettle
+      // To or from `Promise<unknown>` the promise stays the object it is (Node's cast creates none): the adapter is filed on it and converts
+      // only when a reader asks for the other representation.
+      const toUnknown = claimOnSettle && toT.inner.kind === "dyn" && fromT.inner.kind !== "dyn";
+      const fromUnknown = claimOnSettle && fromT.inner.kind === "dyn" && toT.inner.kind !== "dyn";
+      const viewId = (t: IrType): IrExpr => {
+        const k = typeKey(t);
+        let n = this.promiseViewIds.get(k);
+        if (n === undefined) this.promiseViewIds.set(k, (n = this.promiseViewIds.size));
+        return { kind: "numLit", value: n, type: F64, loc };
+      };
+      const adapter = (): IrExpr => ({ kind: "closure", fnName: name, captures: [], type: funcType, loc });
+      const memoised: IrExpr = toUnknown
+        ? { kind: "libCall", fn: "promise.asDyn", args: [src(), viewId(fromT.inner), adapter()], type: toT, loc }
+        : fromUnknown
+        ? { kind: "libCall", fn: "promise.asTyped", args: [src(), idOf(), adapter(), viewId(toT.inner)], type: toT, loc }
+        : claimOnSettle
         ? claimed
         : {
         kind: "ternary",

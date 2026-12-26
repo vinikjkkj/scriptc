@@ -861,6 +861,10 @@ ScrDyn *scr_coro_take_dyn(ScrCoroBase *base, ScrPromise *p) {
 /* The fulfillment value of an already-settled, fulfilled promise as a dyn (+1) -- the part of scr_await_dyn after
  * the wait, shared with the stackless reaction (scr_dyn_promise_then). */
 ScrDyn *scr_dyn_from_settled(ScrPromise *p) {
+  {
+    ScrDyn *cast = scr_promise_view_dyn(p);
+    if (cast != NULL) return cast;
+  }
   switch (scr_promise_payload_kind(p)) {
   case SCR_EXC_F64: return scr_dyn_new_num(scr_promise_payload_num(p));
   case SCR_EXC_BOOL: return scr_dyn_new_bool(scr_promise_payload_flag(p));
@@ -871,7 +875,7 @@ ScrDyn *scr_dyn_from_settled(ScrPromise *p) {
     return d;
   }
   case SCR_EXC_REF: {
-    void *v = scr_promise_payload_ref(p);
+    void *v = scr_promise_payload_as(p, SCR_REPR_DYN);
     if (v) return (ScrDyn *)v; /* the dyn contract: a retained dyn */
     return scr_dyn_retain(scr_dyn_undefined());
   }
@@ -894,7 +898,7 @@ ScrDyn *scr_promise_reason_dyn(const ScrPromise *p) {
     return d;
   }
   case SCR_EXC_REF: {
-    void *v = scr_promise_payload_ref((ScrPromise *)p);
+    void *v = scr_promise_payload_as((ScrPromise *)p, SCR_REPR_TYPED);
     if (v == NULL) return scr_dyn_new_obj();
     if (scr_promise_payload_is_dyn(p)) return (ScrDyn *)v; /* retained */
     {
@@ -913,7 +917,7 @@ ScrDyn *scr_promise_reason_dyn(const ScrPromise *p) {
     return d;
   }
   case SCR_EXC_OBJ: {
-    void *v = scr_promise_payload_ref((ScrPromise *)p);
+    void *v = scr_promise_payload_as((ScrPromise *)p, SCR_REPR_TYPED);
     if (v != NULL && scr_error_is(v)) {
       ScrDyn *d = scr_dyn_from_error((const ScrError *)v);
       scr_promise_payload_release(p, v);
