@@ -308,7 +308,7 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
 }
 
 static ScrError *agent_error(const ScrDyn *d) {
-  return scr_dyn_is_error_encoding(d) ? scr_error_from_dyn(d) : scr_error_wrap_nonerr(d);
+  return scr_dyn_instanceof_error(d) ? scr_error_from_dyn(d) : scr_error_wrap_nonerr(d);
 }
 
 ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/, ScrDyn *options /*borrowed*/,

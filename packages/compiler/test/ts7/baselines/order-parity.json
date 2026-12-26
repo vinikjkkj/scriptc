@@ -20994,6 +20994,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27423-error-subclass-instance-through-an-agent-callback.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27423-error-subclass-instance-through-an-agent-callback.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts"
