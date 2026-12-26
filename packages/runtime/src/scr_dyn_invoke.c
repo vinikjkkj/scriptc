@@ -1401,6 +1401,7 @@ static bool dyn_is_buffer_recv(const ScrDyn *recv) {
  * else is ToNumber'd, as the static spelling's argument conversion does. */
 static double dyn_bufnum_arg(ScrDyn *const *args, size_t argc, size_t i, double dflt, bool *bad) {
   if (i >= argc || args[i]->kind == SCR_DYN_UNDEF) return dflt;
+  if (args[i]->kind == SCR_DYN_NUM) return args[i]->v.num;
   double d = scr_dyn_to_number(args[i]);
   if (scr_exc_pending()) *bad = true;
   return d;
@@ -1444,9 +1445,22 @@ refuse:
  * exactly the names in dyn_bufnum_rows): a Buffer receiver with no own properties goes straight to the accessor, skipping the walk of the
  * other receiver kinds that scr_dyn_invoke makes before its BYTES arm reaches the same dyn_buf_num_call. Everything else (a receiver that
  * is not a Buffer, a Buffer carrying an own method of that name, a DataView) takes scr_dyn_invoke itself, so those answer as they always did. */
+/* The row a call site found, by the address of its method name. Sound only here: `method` is always a literal the emitter wrote, so an address
+ * names the same bytes for the life of the program, and no strcmp has to confirm a hit (dyn_bufnum_find's own guess must, because
+ * dyn_kind_knows hands it computed strings). Two sites that collide overwrite each other and pay dyn_bufnum_find again. */
+static struct {
+  const char *name;
+  const DynBufNum *row;
+} dyn_bufnum_site[64];
+
 ScrDyn *scr_dyn_invoke_bufnum(ScrDyn *recv, const char *method, ScrDyn *const *args, size_t argc, const char *what) {
   if (recv->kind == SCR_DYN_BYTES && scr_bytes_own_of(recv->v.bytes) == NULL && recv->v.bytes->flavor != SCR_BF_DATAVIEW && dyn_is_buffer_recv(recv)) {
-    const DynBufNum *row = dyn_bufnum_find(method);
+    const size_t at = (((uintptr_t)method >> 3) ^ ((uintptr_t)method >> 9)) & 63u;
+    if (dyn_bufnum_site[at].name != method) {
+      dyn_bufnum_site[at].row = dyn_bufnum_find(method);
+      dyn_bufnum_site[at].name = method;
+    }
+    const DynBufNum *row = dyn_bufnum_site[at].row;
     if (row != NULL) return dyn_buf_num_call(recv, row, args, argc, what);
   }
   return scr_dyn_invoke(recv, method, args, argc, what);
