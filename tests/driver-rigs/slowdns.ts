@@ -9,6 +9,8 @@ const DIALS = 8;
 let failed = 0;
 let ticks = 0;
 const codes = new Set<string>();
+// A pool completion and a connect to loopback race for the same poll: they are reported together, in name order.
+const early: string[] = [];
 
 const server = net.createServer((c) => c.on("error", () => {}));
 server.listen(0, "127.0.0.1", () => {
@@ -19,6 +21,7 @@ server.listen(0, "127.0.0.1", () => {
   const done = (): void => {
     if (--left !== 0) return;
     clearInterval(ticker);
+    console.log(early.sort().join("; "));
     console.log("codes", [...codes].sort().join(","), "failed", failed);
     console.log("took 9 s or more", Date.now() - started >= 9000);
     server.close();
@@ -41,10 +44,10 @@ server.listen(0, "127.0.0.1", () => {
   timed.on("error", () => console.log("WRONG error"));
   timed.on("close", done);
   const literal = net.connect(port, "127.0.0.1", () => {
-    console.log("dial by address connected, failures so far", failed);
+    early.push("dial by address connected, failures so far " + failed);
     literal.destroy();
   });
   literal.on("close", done);
-  randomFill(Buffer.alloc(100000), () => console.log("random fill done, failures so far", failed));
-  readFile("/etc/hostname", () => console.log("file read, failures so far", failed));
+  randomFill(Buffer.alloc(100000), () => early.push("random fill done, failures so far " + failed));
+  readFile("/etc/hostname", () => early.push("file read, failures so far " + failed));
 });
