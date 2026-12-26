@@ -1444,6 +1444,16 @@ ScrDyn *scr_dyn_sym_tag(ScrDyn *recv) {
     break;
   case SCR_DYN_OBJ:
     if (recv->module_ns) tag = "Module";
+    else if (scr_dyn_obj_tag_hook != NULL) {
+      ScrStr *full = scr_dyn_obj_tag_hook(recv); /* "[object X]" */
+      if (full != NULL) {
+        ScrStr *name = scr_str_new(full->data + 8, full->len - 9);
+        ScrDyn *out = scr_dyn_new_str(name);
+        scr_str_release(name);
+        scr_str_release(full);
+        return out;
+      }
+    }
     break;
   default:
     scr_dsym_fence(recv, "reading Symbol.toStringTag of");
