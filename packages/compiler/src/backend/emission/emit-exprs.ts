@@ -8911,6 +8911,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             }
             return finish(`(${cType(e.type).trim()})${entry}(${head}, ${cbArgs.join(", ")})`);
           }
+          case "stream.hookOwn":
+            E.usesTimers = true;
+            return finish(`scr_stream_hook_own((ScrStream *)${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "stream.setRead":
           case "stream.setWrite":
           case "stream.setFinal":
@@ -9227,6 +9230,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "stream.destroyDyn":
             E.usesTimers = true;
             return finish(`(${cType(e.type).trim()})scr_stream_destroy_dyn((ScrStream *)${arg(0)}, ${arg(1)})`);
+          case "stream.dynThis":
+            E.usesTimers = true;
+            return finish(`(${cType(e.type).trim()})scr_stream_set_dyn_this((ScrStream *)${arg(0)}, ${arg(1)})`);
           case "readable.objectMode":
             E.usesTimers = true;
             return finish(`(${cType(e.type).trim()})scr_stream_set_objmode((ScrStream *)${arg(0)}, ${arg(1)})`);

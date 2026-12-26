@@ -3273,6 +3273,9 @@ void scr_stream_init_passthrough(ScrStream *s, double rhwm, double whwm, bool au
 ScrStream *scr_stream_new_readable_dyn(struct ScrDyn *opts);
 ScrStream *scr_stream_new_writable_dyn(struct ScrDyn *opts);
 ScrStream *scr_stream_new_duplex_dyn(struct ScrDyn *opts);
+/* `s._write = f` where the program also calls `s._write(…)`: the call by name runs f with s as `this`. Both borrowed. */
+void scr_stream_hook_own(ScrStream *s, ScrStr *name, struct ScrDyn *fn);
+ScrStream *scr_stream_set_dyn_this(ScrStream *s, struct ScrDyn *self); /* self borrowed; answers s +1 */
 ScrStream *scr_stream_new_transform_dyn(struct ScrDyn *opts);
 ScrStream *scr_stream_new_passthrough_dyn(struct ScrDyn *opts);
 void scr_stream_init_readable_dyn(ScrStream *s, struct ScrDyn *opts,
