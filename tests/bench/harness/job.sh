@@ -107,6 +107,15 @@ if [ -n "${PERFPHASE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" "$PERFPHASE" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/dynmysql: DECODE=1 (with a trace target) builds every messaging bench and the REST app on the C backend and lists the record decode sites
+if [ "${DECODE:-0}" = 1 ]; then
+  export SCRIPTC_DECODE_TRACE=1
+  for s in redis mysql postgres sqlite memory; do SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" $s c "$BENCH_WORK/out/decode" plain || echo "$s build failed"; done
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" c "$BENCH_WORK/out/decode" || echo "rest build failed"
+  python3 "$BENCH_DIR/harness/decode.py" "$BENCH_WORK"/out/decode/*.build.log > "$BENCH_WORK/result/decode.txt"
+  head -40 "$BENCH_WORK/result/decode.txt" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # lab/dynmysql: REDISOPT=1 runs compiled ioredis against a password-protected redis; FAMILY=1 runs the decode-to-record rows
 if [ "${REDISOPT:-0}" = 1 ] || [ "${FAMILY:-0}" = 1 ]; then
   : > "$BENCH_WORK/result-summary.txt"
