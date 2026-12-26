@@ -1515,6 +1515,28 @@ ScrDyn *scr_dyn_obj_data_get(const ScrDyn *d, const char *key, size_t key_len) {
   return scr_dyn_proto_get(d, key, key_len);
 }
 
+bool scr_dyn_plain_shape(const ScrDyn *d, const ScrPlainMember *members, size_t n) {
+  if (d->kind != SCR_DYN_OBJ || d->static_copy || d->v.obj.ext != NULL) return false;
+  for (size_t i = 0; i < n; i++) {
+    const ScrDyn *m = scr_dyn_obj_own_data(d, members[i].name, members[i].len);
+    uint32_t mask = members[i].mask;
+    if (m == NULL) {
+      if (mask & SCR_PLAIN_ABSENT) continue;
+      return false;
+    }
+    if (mask & SCR_PLAIN_ANY) continue;
+    uint32_t kind = m->kind == SCR_DYN_UNDEF  ? SCR_PLAIN_UNDEF
+                    : m->kind == SCR_DYN_NULL ? SCR_PLAIN_NULL
+                    : m->kind == SCR_DYN_BOOL ? SCR_PLAIN_BOOL
+                    : m->kind == SCR_DYN_NUM  ? SCR_PLAIN_NUM
+                    : m->kind == SCR_DYN_STR  ? SCR_PLAIN_STR
+                    : m->kind == SCR_DYN_FUNC ? SCR_PLAIN_FUNC
+                                              : 0;
+    if (!(mask & kind)) return false;
+  }
+  return true;
+}
+
 /* caps[0] the function, caps[1] the receiver it was read from. */
 static ScrDyn *scr_bound_method_thunk(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
   ScrDyn *fn = scr_box_get_ref(clo->caps[0]);   /* +1 */
