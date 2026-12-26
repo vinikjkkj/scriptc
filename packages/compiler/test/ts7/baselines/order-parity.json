@@ -32289,6 +32289,18 @@
     "<repo>/tests/corpus/27455-typed-override-of-an-untyped-method/main.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27481-connect-option-types-named-in-every-position/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27481-connect-option-types-named-in-every-position/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27482-optional-and-tag-additions-to-connect-options-keep-every-key/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27482-optional-and-tag-additions-to-connect-options-keep-every-key/main.ts"
+   ],
+   "diags": []
   }
  }
 }
