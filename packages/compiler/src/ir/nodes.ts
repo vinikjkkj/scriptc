@@ -6531,6 +6531,12 @@ export type IrLibFn =
   | "emitter.listeners"
   | "emitter.setMax"
   | "emitter.getMax"
+  /** The emitter of a CLONE of an emitter instance (%dynClone's emitter slot): a new emitter over the same listener
+   * table with its own copy of the counts (scr_emitter_fork). +1; never throws. A program that has one compiles the
+   * runtime with SCR_EE_SHARED (moduleUsesEmitterFork). */
+  | "emitter.fork"
+  /** (clone, source) of one class: the clone takes the source's order record. Nothing for a class without one. */
+  | "cls.ordCopy"
   /** Stream-'data' registration twins of emitter.on/onDyn (same args):
    * chosen at registration sites whose receiver is stream-rooted, so the
    * backend emits DATA thunks — the runtime's 'data' emission carries
@@ -13668,6 +13674,26 @@ export function moduleUsesPromiseStatics(mod: IrModule): boolean {
 /** The program can hold a primitive-wrapper SUBCLASS instance or relink a prototype (dyn.primInit from a `class C extends String` rewrite,
  * or Object.setPrototypeOf): the runtime then compiles in the epoch bookkeeping of its wrapper cache (-DSCR_WRAP_WATCH). Every other program
  * keeps the dyn-key insertion path exactly as before. A wrong `false` is a stale cache, so this matches the two libCalls exactly. */
+export function moduleUsesEmitterFork(mod: IrModule): boolean {
+  let found = false;
+  const visit = (v: unknown): void => {
+    if (found || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) visit(item);
+      return;
+    }
+    const node = v as { kind?: unknown; fn?: unknown };
+    if (node.kind === "libCall" && node.fn === "emitter.fork") {
+      found = true;
+      return;
+    }
+    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
+  };
+  visit(mod);
+  return found;
+}
+
+/** The program can relink a primitive-wrapper's prototype: see below. */
 export function moduleUsesWrapWatch(mod: IrModule): boolean {
   let found = false;
   const visit = (v: unknown): void => {

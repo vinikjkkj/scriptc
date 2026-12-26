@@ -12,7 +12,7 @@ import type { Lowerer } from "./lowerer.js";
 import { agentPortInfo, nodeAgentHeritage } from "../node-agent-port.js";
 import { inOwnShadowFamily } from "./lower-ownshadow.js";
 import { ctorFieldFillProven } from "./ctor-fill-proof.js";
-import { EMITTER_CELL_NAMES, GRAFTED_EMITTER_CELL_CLASSES, GRAFTED_EMITTER_CLASSES, BOOL, canBoxClassIntoDyn, canBoxFuncIntoDyn, canDynCheckTo, CLASS_PROPS_FIELD as IR_CLASS_PROPS_FIELD, DATE_T, DYN, F64, bytesOf, canConvertToDyn, IrClassDef, IrExpr, IrFunction, IrGlobal, IrLocal, IrParam, IrStmt, IrType, JSVAL, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, SrcLoc, NULL_T, UNDEFINED_T, URL_T, VOID, arrayOf, isRefCounted, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, weakMapOf, isUnitType, mapOf, setOf, typeEquals } from "../../ir/nodes.js";
+import { EMITTER_CELL_NAMES, GRAFTED_EMITTER_CELL_CLASSES, GRAFTED_EMITTER_CLASSES, BOOL, canBoxClassIntoDyn, canBoxFuncIntoDyn, canDynCheckTo, CLASS_PROPS_FIELD as IR_CLASS_PROPS_FIELD, EMITTER_MIXIN_FIELD_NAME, DATE_T, DYN, F64, bytesOf, canConvertToDyn, IrClassDef, IrExpr, IrFunction, IrGlobal, IrLocal, IrParam, IrStmt, IrType, JSVAL, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, SrcLoc, NULL_T, UNDEFINED_T, URL_T, VOID, arrayOf, isRefCounted, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, weakMapOf, isUnitType, mapOf, setOf, typeEquals } from "../../ir/nodes.js";
 import { lowerAbortControllerNew } from "./lower-abort.js";
 import { lowerEventNew } from "./lower-event.js";
 import { engineFunctionCtor } from "./lower-engine-fn.js";
@@ -9389,6 +9389,38 @@ export function dynCloneFn(L: Lowerer, info: ClassInfo): IrFunction | null {
     body,
     loc,
   };
+}
+
+/** Run once the whole program is lowered: a program that CLONES a boxed instance (dyn.cloneOwn) makes its %dynClone
+ * members exact. The clone takes the source's order record (the keys it has, in their order), and a grafted emitter's
+ * slot, which is no own property, takes an emitter of its own over the same listener table (emitter.fork). A program
+ * without a clone site keeps its functions as they were. */
+export function exactDynClones(functions: readonly IrFunction[]): void {
+  const clones = (v: unknown): boolean => {
+    if (v === null || typeof v !== "object") return false;
+    const n = v as { kind?: unknown; fn?: unknown };
+    if (n.kind === "libCall" && n.fn === "dyn.cloneOwn") return true;
+    return Object.values(v).some(clones);
+  };
+  if (!functions.some((f) => clones(f.body))) return;
+  for (const f of functions) {
+    if (!f.name.endsWith(".%dynClone")) continue;
+    for (const s of f.body) {
+      if (s.kind === "fieldSet" && s.field === EMITTER_MIXIN_FIELD_NAME) {
+        s.value = { kind: "libCall", fn: "emitter.fork", args: [s.value], type: s.value.type, loc: s.value.loc };
+      }
+    }
+    const [self, clone] = f.locals;
+    f.body.splice(f.body.length - 1, 0, {
+      kind: "exprStmt",
+      expr: {
+        kind: "libCall", fn: "cls.ordCopy",
+        args: [{ kind: "varRef", localId: clone!.id, type: clone!.type, loc: f.loc }, { kind: "varRef", localId: self!.id, type: self!.type, loc: f.loc }],
+        type: VOID, loc: f.loc,
+      },
+      loc: f.loc,
+    });
+  }
 }
 
 /** The DELETE half of the same box: `%C.%dynDel(this, key): boolean`, listed

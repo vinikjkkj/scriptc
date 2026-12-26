@@ -8492,6 +8492,11 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             // Object.create(getPrototypeOf(x), getOwnPropertyDescriptors(x)) over a dyn x:
             // borrowed in, +1 out; a class instance answers its own %dynClone member.
             return finish(`scr_dyn_clone_own(${arg(0)})`);
+          case "cls.ordCopy": {
+            const t = e.args[0]!.type;
+            const bytes = t.kind === "object" ? orderRecordPlanCached(E.mod.classes ?? []).recordBytes(t.className) : 0;
+            return finish(bytes > 0 ? `memcpy(${arg(0)}->${ORD_MEMBER}, ${arg(1)}->${ORD_MEMBER}, ${bytes})` : `(void)0`);
+          }
           case "cls.propsClone":
             // The field's current property table borrowed, the copy +1 (undefined stays undefined).
             return finish(`scr_cls_props_clone(${arg(0)})`);
@@ -8726,6 +8731,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(
               `(${cType(e.type).trim()})scr_emitter_set_max_chk((ScrEmitter *)${arg(0)}, ${arg(1)})`,
             );
+          case "emitter.fork":
+            return finish(`(${cType(e.type).trim()})scr_emitter_fork((ScrEmitter *)${arg(0)})`);
           case "emitter.getMax":
             return finish(`scr_emitter_get_max((ScrEmitter *)${arg(0)})`);
           case "emitter.setDefaultMax":
