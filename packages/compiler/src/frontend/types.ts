@@ -9663,6 +9663,11 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
   // stance), records of other shapes at theirs — the declaration itself is
   // representable.
   const anonSym = widened.getSymbol();
+  // A literal that sets its own prototype is no record shape: a record has no prototype to hold, and listed `__proto__` as
+  // a member of its own. It is a dynamic object wherever its type goes.
+  // Asked of the PROPERTY, whose declaration survives the mapped type Object.freeze answers with.
+  const protoProp = (widened.flags & ts.TypeFlags.Object) !== 0 ? checker.getPropertiesOfType(widened).find((p) => p.name === "__proto__" || p.name === "___proto__") : undefined;
+  if (protoProp !== undefined && checker.declarationsOf(protoProp).some((d) => ts.isPropertyAssignment(d) && ts.isObjectLiteralExpression(d.parent) && hasProtoSetter(d.parent))) return DYN;
   const anonymousEmpty =
     (anonSym === undefined || checker.declarationsOf(anonSym).length === 0) &&
     !widened.isIntersectionType() &&
@@ -10673,4 +10678,14 @@ function uniformTupleUnionElem(t: ts.UnionType, ctx: TypeMapperCtx): IrType | nu
     }
   }
   return elem;
+}
+
+/** Whether an object literal sets its own prototype: `__proto__: value`, not computed and not shorthand (those two define an
+ * ordinary member of that name). */
+export function hasProtoSetter(literal: ts.ObjectLiteralExpression): boolean {
+  return literal.properties.some(isProtoSetter);
+}
+
+export function isProtoSetter(p: ts.ObjectLiteralElementLike): boolean {
+  return ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name)) && p.name.text === "__proto__";
 }

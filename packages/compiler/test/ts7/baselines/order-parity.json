@@ -21341,6 +21341,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27705-literal-with-a-null-prototype.ts": {
+   "order": [
+    "<repo>/tests/corpus/27705-literal-with-a-null-prototype.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27706-literal-with-a-null-prototype-js.js": {
+   "order": [
+    "<repo>/tests/corpus/27706-literal-with-a-null-prototype-js.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27707-proto-named-members-that-are-ordinary.js": {
+   "order": [
+    "<repo>/tests/corpus/27707-proto-named-members-that-are-ordinary.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"

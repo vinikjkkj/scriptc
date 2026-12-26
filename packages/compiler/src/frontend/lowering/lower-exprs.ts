@@ -48,7 +48,7 @@ import { fenceNamespaceConditionalValue, lowerNamespaceConditionalDecl } from ".
 import { detachedMethodVariant, findGenericMethodOn, lowerStaticFieldRead, superGuardedThis } from "./lower-classes.js";
 import { dynCallWithThis, jsLetReadStaysDyn, type GenericFnInfo, type GenericInstance, type ParamShape, detachedThisClassOf, detachedDeclinable, inStrictCode, implicitDefaultInstance, implicitDetachedInstance, bindingNeverReassigned, classHasOwnValueOf, dynSpreadSource, classInstanceToString, implicitMonoFile, lowerIntlDefaultLocaleProperty, lowerTaggedTemplate, nullishGenericBindingUnitOf, objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericReceiver, lowerDynReceiverMethodCall } from "./lower-calls.js";
 import { mixinFnOfCallee } from "./lower-mixins.js";
-import { isUndefWidenedArray, esOwnKeyOrder, isArrayIndexKey, isConstAssertionTypeNode, isGenericCallableMemberType, overflowShapeKey, overflowShapeKeys, overflowShapeKeysDenied, underConstAssertion, unitOnlyUnion } from "../types.js";
+import { hasProtoSetter, isProtoSetter, isUndefWidenedArray, esOwnKeyOrder, isArrayIndexKey, isConstAssertionTypeNode, isGenericCallableMemberType, overflowShapeKey, overflowShapeKeys, overflowShapeKeysDenied, underConstAssertion, unitOnlyUnion } from "../types.js";
 import { lowerYield } from "./lower-generators.js";
 import { errorRootedType, lowerStreamProperty, lowerStreamStateProperty, streamInstanceOfExpr, streamSidesOf } from "./lower-stream.js";
 import { lowerWebSocketGlobal } from "./lower-ws.js";
@@ -11250,7 +11250,8 @@ function dynObjLitRun(
     // literal type is unmapped) into SC1090 even though the source's own keys
     // are known in declaration order and copy the same way.
     const build = (): IrExpr =>
-      expr.properties.some((p) => ts.isSpreadAssignment(p))
+      hasProtoSetter(expr) ? lowerProtoSetterLiteral(L, expr)
+        : expr.properties.some((p) => ts.isSpreadAssignment(p))
         ? lowerDynSpreadObjectLiteral(L, expr)
         : dynObjLitRun(L, expr, expr.properties, null, dynAccessorPlan(L, expr));
     if (!L.dynThisLiterals.has(expr)) return build();
@@ -11261,6 +11262,19 @@ function dynObjLitRun(
       L.dynThisInLiterals--;
     }
   }
+
+/** A literal that sets its prototype (types.ts hasProtoSetter). `__proto__: null` is built as the object of its other members,
+ * which are defined on it in order, and then loses its prototype. Any other prototype value is refused: a static object
+ * would reach the link as a copy, and a primitive is ignored by Node where the link's setter throws. */
+function lowerProtoSetterLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression): IrExpr {
+  const setter = expr.properties.find((p): p is ts.PropertyAssignment => isProtoSetter(p))!;
+  if (setter.initializer.kind !== ts.SyntaxKind.NullKeyword || expr.properties.some((p) => ts.isSpreadAssignment(p))) {
+    L.unsupported("SC1090", setter, "`__proto__:` in an object literal with a value other than null, or beside a spread (Object.create and Object.setPrototypeOf set a prototype)");
+  }
+  const members = dynObjLitRun(L, expr, expr.properties.filter((p) => p !== setter), null, dynAccessorPlan(L, expr));
+  const none = L.coerceToExpected(L.lowerExpr(setter.initializer), DYN);
+  return { kind: "libCall", fn: "dyn.setPrototypeOf", args: [members, none], type: DYN, loc: locOf(expr) };
+}
 
 /** A JS object literal one of whose SPREADS names a checked-dynamic value.
  *
@@ -12515,6 +12529,8 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     // in it — Lowerer.dynObjectLiterals says why the contextual type is
     // the wrong builder there).
     if (L.dynObjectLiterals.has(expr)) return lowerDynObjectLiteral(L, expr);
+    // A literal that sets its prototype (types.ts hasProtoSetter): only the dynamic object has one to set.
+    if (hasProtoSetter(expr)) return lowerDynObjectLiteral(L, expr);
     // The RUNTIME-KEYED literal (JS): a computed key that doesn't fold to a
     // compile-time string means the literal's shape is not a compile-time
     // fact — no record shape can hold it. The whole literal builds as a dyn
