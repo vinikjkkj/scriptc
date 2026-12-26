@@ -2924,13 +2924,28 @@ static void scr_http_client_teardown(ScrHttpClientReq *c, bool collected) {
   scr_httpmsg_free_note();
 }
 
+/* The response's socket is the request's edge while the request is the response's only owner (a response the program holds
+ * keeps its socket alive by itself). The collector never writes a response's count, so trace and gcfree agree. */
+static bool scr_http_client_owns_res_sock(const ScrHttpClientReq *c) {
+  return c->res != NULL && c->res->rc == 1 && c->res->sock != NULL;
+}
+
+ScrHttpReq *scr_http_client_response(const ScrHttpClientReq *c) { return c->res; }
+
 static void scr_http_client_trace(void *o, ScrTraceVisit visit, void *ctx) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)o;
+  /* sockets are collector nodes: `socket._httpMessage = req` closes a cycle through these */
+  if (c->sock != NULL) visit(c->sock, ctx);
+  if (scr_http_client_owns_res_sock(c)) visit(c->res->sock, ctx);
   if (c->own) c->own_ops->trace(c->own, (void (*)(void *, void *))visit, ctx);
 }
 
 static void scr_http_client_gcfree(void *o) {
-  scr_http_client_teardown((ScrHttpClientReq *)o, true);
+  ScrHttpClientReq *c = (ScrHttpClientReq *)o;
+  /* the traced sockets are already accounted for */
+  if (scr_http_client_owns_res_sock(c)) c->res->sock = NULL;
+  c->sock = NULL;
+  scr_http_client_teardown(c, true);
   scr_cyc_free(o);
 }
 
