@@ -4071,6 +4071,29 @@ static ScrStr *scr_http_agent_name(const char *host, size_t host_len, const char
   return scr_jb_finish(&b);
 }
 
+/* The `ca` option in any of its spellings (a PEM string, a Buffer, an array of either, or nothing) as one PEM text. */
+static void scr_https_ca_add(ScrJsonBuf *b, const ScrDyn *v) {
+  if (v->kind == SCR_DYN_STR) {
+    for (size_t i = 0; i < v->v.str->len; i++) scr_jb_putc(b, v->v.str->data[i]);
+  } else if (v->kind == SCR_DYN_BYTES) {
+    ScrBytes *bytes = scr_dyn_bytes_copy_out(v);
+    for (size_t i = 0; i < bytes->len; i++) scr_jb_putc(b, (char)bytes->data[i]);
+    scr_bytes_release(bytes);
+  } else if (v->kind == SCR_DYN_ARR) {
+    for (size_t i = 0; i < v->v.arr.len; i++) {
+      scr_https_ca_add(b, v->v.arr.items[i]);
+      scr_jb_putc(b, '\n');
+    }
+  }
+}
+
+ScrStr *scr_https_ca_text(const ScrDyn *ca /*borrowed*/) {
+  ScrJsonBuf b;
+  scr_jb_init(&b);
+  scr_https_ca_add(&b, ca);
+  return scr_jb_finish(&b);
+}
+
 /* `v instanceof http.Agent` / `https.Agent` for the runtime's own agents (subclass instances are a class test). */
 bool scr_http_is_native_agent(const ScrDyn *d, bool secure) {
   if (d->kind != SCR_DYN_HANDLE || d->v.handle.tag != SCR_DYNH_HTTP_AGENT) return false;

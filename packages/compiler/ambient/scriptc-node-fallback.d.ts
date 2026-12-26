@@ -3023,7 +3023,7 @@ declare module "https" {
     timeout?: number;
     headers?: { [name: string]: string };
     rejectUnauthorized?: boolean;
-    ca?: string | Uint8Array;
+    ca?: string | Uint8Array | ReadonlyArray<string | Uint8Array>;
     agent?: Agent | boolean | null;
     /* The options-record stance (see http.RequestOptions). */
     [option: string]: unknown;
