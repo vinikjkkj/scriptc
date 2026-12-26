@@ -7812,7 +7812,9 @@ export type IrExpr =
    * ArrayCreate, not ToLength. A negative, fractional, NaN or >= 2^32 length
    * is V8's catchable `RangeError: Invalid array length` (the emitters run
    * scr_arr_length_gate before anything is allocated). MAY THROW when set. */
-  | { kind: "arrayNewLen"; length: IrExpr; type: IrType; loc: SrcLoc; checked?: true }
+  | { kind: "arrayNewLen"; length: IrExpr; type: IrType; loc: SrcLoc; checked?: true;
+      /** `new Array(n).fill(+0)` as one operation: a number[] of n zeros built from untouched zero memory (set only with `checked`). */
+      zeros?: true }
   /** Element read `a[i]`. Index is f64; a non-integer or out-of-bounds index
    * traps at runtime (JS returns undefined — documented divergence). For
    * refcounted elements the result is a fresh owned (+1) reference. */
