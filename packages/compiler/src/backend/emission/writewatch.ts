@@ -1,4 +1,4 @@
-/* LAB ONLY: the runtime half of SCRIPTC_WRITEWATCH, emitted into the program. Never on a production branch.
+/* LAB ONLY: the runtime half of SCRIPTC_WRITEWATCH, emitted into the program. Weak definitions, because a split program emits this block in every unit. Never on a production branch.
  * Every width copy is kept (source and copy retained for ever) with the bytes of the members they share. A later difference on the source is a write the copy
  * does not see, one on the copy is a write the source does not see. `alive` says the OTHER side had a holder besides this registry when the write was found,
  * which is what somebody needs to observe the difference. Only executed paths are seen; keyed overflow members are not compared. */
@@ -9,10 +9,10 @@ export function writeWatchRuntime(): string[] {
 typedef unsigned (*ScrWwCmp)(void *, void *, unsigned char *, size_t *, const char **, const char **);
 typedef struct { const char *what; size_t regs, src, src_alive, cpy, cpy_alive; char fields[200]; } ScrWwSite;
 typedef struct { void *s, *c; unsigned char *snap; ScrWwCmp cmp; int site; unsigned char seen; } ScrWwEnt;
-static ScrWwEnt *scr_ww_e; static size_t scr_ww_n, scr_ww_cap, scr_ww_rr, scr_ww_dropped, scr_ww_next = 64;
-static ScrWwSite scr_ww_sites[4096]; static int scr_ww_nsites;
-static inline void scr_ww_hold(void *p) { if (p != NULL && *(size_t *)p != (size_t)-1) ++*(size_t *)p; }
-static unsigned scr_ww_arr(void *s, void *c, unsigned char *snap, size_t *bytes, const char **fs, const char **fc) {
+__attribute__((weak)) ScrWwEnt *scr_ww_e; __attribute__((weak)) size_t scr_ww_n, scr_ww_cap, scr_ww_rr, scr_ww_dropped, scr_ww_next = 64;
+__attribute__((weak)) ScrWwSite scr_ww_sites[4096]; __attribute__((weak)) int scr_ww_nsites;
+__attribute__((weak)) void scr_ww_hold(void *p) { if (p != NULL && *(size_t *)p != (size_t)-1) ++*(size_t *)p; }
+__attribute__((weak)) unsigned scr_ww_arr(void *s, void *c, unsigned char *snap, size_t *bytes, const char **fs, const char **fc) {
   ScrArr *a[2] = {s, c}; unsigned r = 0;
   if (bytes) { size_t n = 16 + 8 * (a[0]->len + a[1]->len); *bytes = n; if (!snap) return 0; }
   uint64_t *w = (uint64_t *)snap;
@@ -25,7 +25,7 @@ static unsigned scr_ww_arr(void *s, void *c, unsigned char *snap, size_t *bytes,
   }
   return r;
 }
-static void scr_ww_check(size_t i) {
+__attribute__((weak)) void scr_ww_check(size_t i) {
   ScrWwEnt *e = &scr_ww_e[i];
   if (e->seen == 3 || e->snap == NULL) return;
   const char *fs = "", *fc = "";
@@ -43,7 +43,7 @@ static void scr_ww_check(size_t i) {
     if (first == 0) fprintf(stderr, "WW first %s write alive=%d field=%s %s\n", d == 1 ? "SOURCE" : "COPY", alive, f, t->what);
   }
 }
-static void scr_ww_report(void) {
+__attribute__((weak)) void scr_ww_report(void) {
   for (size_t i = 0; i < scr_ww_n; i++) scr_ww_check(i);
   fprintf(stderr, "WW sum copies=%zu dropped=%zu sites=%d\n", scr_ww_n, scr_ww_dropped, scr_ww_nsites);
   for (int i = 0; i < scr_ww_nsites; i++) {
@@ -52,7 +52,7 @@ static void scr_ww_report(void) {
   }
   fflush(stderr);
 }
-static void scr_ww_add(void *s, void *c, ScrWwCmp cmp, const char *what) {
+__attribute__((weak)) void scr_ww_add(void *s, void *c, ScrWwCmp cmp, const char *what) {
   if (s == NULL || c == NULL) return;
   if (scr_ww_n >= (size_t)1 << 22) { scr_ww_dropped++; return; }
   if (scr_ww_n == 0 && scr_ww_cap == 0) atexit(scr_ww_report);
