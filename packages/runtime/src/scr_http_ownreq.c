@@ -18,6 +18,7 @@ typedef struct ScrOwn {
   ScrDyn *error;       /* destroy(err)'s argument */
   ScrDyn *unique;      /* uniqueHeaders, lowercased names */
   ScrDyn *socket;      /* NULL until the socket is assigned */
+  ScrDyn *statics;     /* the typed listeners, as [event, function] pairs */
   double chunk_len, bytes_written;
   int corked;
   bool need_drain, assigned;
@@ -197,7 +198,7 @@ static ScrDyn *make_fn(ScrDynThunk thunk, ScrDyn *a /*moves*/, ScrDyn *b /*moves
   ScrClosure *clo = scr_closure_new((void *)thunk, b != NULL ? 2 : 1);
   ScrDyn *v[2] = { a, b };
   for (int i = 0; i < (b != NULL ? 2 : 1); i++) {
-    ScrBox *box = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, NULL);
+    ScrBox *box = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
     scr_box_set_ref(box, v[i]);
     clo->caps[i] = box;
   }
@@ -1709,7 +1710,9 @@ static void own_on(ScrHttpClientReq *c, int event, ScrClosure *cb /*moves*/, voi
   clo->caps[1] = b;
   ScrDyn *f = scr_dyn_new_func(clo, &static_thunk, 1, "()", "");
   own_listen_c(o, EVENT_NAMES[event], f, once);
-  scr_dyn_release(f);
+  if (o->statics == NULL) o->statics = scr_dyn_new_arr();
+  scr_dyn_arr_push(o->statics, scr_dyn_new_num(event));
+  scr_dyn_arr_push(o->statics, f);
 }
 
 /* ── native events ────────────────────────────────────────────────────── */
@@ -1771,37 +1774,38 @@ static void own_socket(ScrHttpClientReq *c, ScrNetSocket *sock) {
   if (!scr_exc_pending() && !truthy(o, "destroyed")) flush(o);
 }
 
+/* What the program stored on the request and the listeners it added stay, as
+ * in Node: a cycle through them is the collector's. Only the typed listeners
+ * go: typed code cannot emit, and their captures are not traced. */
 static void own_settle(ScrHttpClientReq *c) {
   ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
-  scr_emitter_release(scr_emitter_remove_all(o->ee, NULL, true));
-  put(o->st, "outputData", scr_dyn_new_arr());
-  put(o->st, "timeoutCb", scr_dyn_new_null());
-  /* Nothing calls into a closed request, and a function stored on it that
-   * captured it (a wrapped req.end) is a cycle reference counting keeps. */
-  ScrDyn *keys = scr_dyn_obj_keys(o->st);
-  for (size_t i = 0; keys != NULL && i < keys->v.arr.len; i++) {
-    const ScrStr *k = keys->v.arr.items[i]->v.str;
-    ScrDyn *v = scr_dyn_obj_get(o->st, k->data, k->len);
-    if (v != NULL && v->kind == SCR_DYN_FUNC) scr_dyn_obj_set(o->st, k->data, k->len, undef());
+  if (o->statics == NULL) return;
+  for (size_t i = 0; i + 1 < o->statics->v.arr.len; i += 2) {
+    const char *event = EVENT_NAMES[(int)o->statics->v.arr.items[i]->v.num];
+    ScrStr *name = scr_str_new(event, strlen(event));
+    scr_emitter_release(scr_emitter_off_dyn(o->ee, name, o->statics->v.arr.items[i + 1]));
+    scr_str_release(name);
   }
-  if (keys) scr_dyn_release(keys);
-  if (o->methods) scr_dyn_release(o->methods);
-  o->methods = NULL;
-  if (o->chunks) scr_dyn_release(o->chunks);
-  o->chunks = NULL;
+  scr_dyn_release(o->statics);
+  o->statics = NULL;
 }
 
-static void own_free(void *p) {
+static void own_trace(void *p, void (*visit)(void *, void *), void *ctx) {
   ScrOwn *o = (ScrOwn *)p;
-  scr_dyn_release(o->st);
-  scr_emitter_release(o->ee);
-  if (o->methods) scr_dyn_release(o->methods);
-  if (o->headers) scr_dyn_release(o->headers);
-  if (o->chunks) scr_dyn_release(o->chunks);
-  if (o->path) scr_dyn_release(o->path);
-  if (o->error) scr_dyn_release(o->error);
-  if (o->unique) scr_dyn_release(o->unique);
-  if (o->socket) scr_dyn_release(o->socket);
+  ScrDyn *const held[] = { o->st, o->methods, o->headers, o->chunks, o->path, o->error, o->unique, o->socket, o->statics };
+  for (size_t i = 0; i < sizeof held / sizeof held[0]; i++)
+    if (held[i] != NULL) visit(held[i], ctx);
+  if (o->ee != NULL) visit(o->ee, ctx);
+}
+
+static void own_free(void *p, bool collected) {
+  ScrOwn *o = (ScrOwn *)p;
+  if (!collected) {
+    ScrDyn *const held[] = { o->st, o->methods, o->headers, o->chunks, o->path, o->error, o->unique, o->socket, o->statics };
+    for (size_t i = 0; i < sizeof held / sizeof held[0]; i++)
+      if (held[i] != NULL) scr_dyn_release(held[i]);
+    scr_emitter_release(o->ee);
+  }
   free(o);
 }
 
@@ -1809,7 +1813,7 @@ static ScrDyn *own_state(const ScrHttpClientReq *c) { return ((ScrOwn *)scr_http
 
 static const ScrHttpOwnOps OWN_OPS = {
   &own_write, &own_end_native, &own_on, &own_response, &own_error, &own_close, &own_timeout, &own_upgrade,
-  &own_socket, &own_settle, &own_invoke, &own_get, &own_set, &own_free, &own_state,
+  &own_socket, &own_settle, &own_invoke, &own_get, &own_set, &own_free, &own_trace, &own_state,
 };
 
 /* ── the constructor ──────────────────────────────────────────────────── */
