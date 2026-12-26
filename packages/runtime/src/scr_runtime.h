@@ -13,6 +13,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h> /* scr_zalloc */
 #include <string.h>    /* memcpy in the inline slot accessors */
 #include <sys/types.h> /* ssize_t in the transport ops table */
 
@@ -243,6 +244,22 @@ void scr_library_bytes_out(ScrBytes *b, const uint8_t **out, size_t *out_len);
 #else
 #define scr_atexit(fn) atexit(fn)
 #endif /* SCR_LIB */
+
+/* calloc for the small fixed-size objects of the hot paths. glibc before 2.42 never serves calloc from the per-thread cache, so
+ * every one walks _int_malloc; malloc takes the cache and the clear is a few stores. A size past the cache's largest bin stays
+ * with calloc, which gets fresh pages already zeroed. The empty asm keeps the compiler from folding the pair back into calloc. */
+#define SCR_TCACHE_MAX 1032u
+static inline void *scr_zalloc(size_t n) {
+  if (n > SCR_TCACHE_MAX) return calloc(1, n);
+  void *p = malloc(n);
+  if (p != NULL) {
+#if defined(__GNUC__) || defined(__clang__)
+    __asm__ __volatile__("" : : "r"(p) : "memory");
+#endif
+    memset(p, 0, n);
+  }
+  return p;
+}
 
 /* ── cycle collection (scr_cycle.c) ───────────────────────────────────
  * Reference counting alone cannot free cycles, so every object that can

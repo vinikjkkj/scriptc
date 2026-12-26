@@ -707,7 +707,7 @@ ScrMap *scr_map_new(ScrMapKeyKind key_kind, ScrMapValKind val_kind,
     /* Cycle-capable values can point back: collector header + trace. */
     m = SCR_CYC_ALLOC(sizeof *m, &scr_map_trace, &scr_map_gcfree);
   } else {
-    m = calloc(1, sizeof *m);
+    m = scr_zalloc(sizeof *m);
     if (!m) scr_map_oom();
   }
   m->rc = 1;

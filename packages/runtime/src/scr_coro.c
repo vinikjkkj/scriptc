@@ -70,7 +70,7 @@ void *scr_coro_alloc(size_t size, ScrCoroResume resume, bool has_exc) {
   /* calloc, not malloc: generated code assigns only the fields it uses, and
    * a frame's unassigned pointer slots must be NULL for the death path to be
    * able to release them unconditionally. */
-  ScrCoroBase *base = (ScrCoroBase *)calloc(1, size);
+  ScrCoroBase *base = (ScrCoroBase *)scr_zalloc(size);
   if (base == NULL) scr_coro_oom();
 #ifdef SCR_RC_AUDIT
   scr_note_coro_alloc();

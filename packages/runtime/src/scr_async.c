@@ -630,7 +630,7 @@ void scr_promise_trace_v(void *p, ScrTraceVisit visit, void *ctx) {
 
 /* A zeroed envelope. */
 static ScrFiber *scr_envelope_new(void) {
-  ScrFiber *f = calloc(1, sizeof *f);
+  ScrFiber *f = scr_zalloc(sizeof *f);
   if (!f) scr_oom();
   return f;
 }

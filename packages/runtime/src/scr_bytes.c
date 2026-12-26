@@ -95,13 +95,15 @@ size_t scr_bytes_elem_size(ScrBytesElem elem) {
  * scr_bytes_release is whether `data` still names the inline tail. Larger owners keep a separate calloc'd block. */
 #define SCR_BYTES_INLINE_MAX 512u
 
-static ScrBytes *scr_bytes_alloc(ScrBytesElem elem, size_t len) {
+static inline ScrBytes *scr_bytes_make(ScrBytesElem elem, size_t len, bool zero) {
   size_t esz = scr_bytes_elem_size(elem);
   /* len is bounded before the multiply, so len * esz (esz <= 8) cannot overflow */
   bool inl = len <= SCR_BYTES_INLINE_MAX && len * esz <= SCR_BYTES_INLINE_MAX;
   size_t nbytes = inl ? len * esz : 0;
-  ScrBytes *b = calloc(1, sizeof(ScrBytes) + (inl ? (nbytes ? nbytes : 1) : 0)) /* own = NULL */;
+  size_t total = sizeof(ScrBytes) + (inl ? (nbytes ? nbytes : 1) : 0);
+  ScrBytes *b = zero || total > SCR_TCACHE_MAX ? scr_zalloc(total) : malloc(total);
   if (!b) scr_bytes_oom();
+  if (!zero) memset(b, 0, sizeof *b);
   b->rc = 1;
   b->len = len;
   b->elem = elem;
@@ -112,7 +114,7 @@ static ScrBytes *scr_bytes_alloc(ScrBytesElem elem, size_t len) {
   if (inl) {
     b->data = (uint8_t *)(b + 1);
   } else {
-    b->data = calloc(len ? len : 1, esz);
+    b->data = zero ? scr_zalloc((len ? len : 1) * esz) : malloc(len * esz);
     if (!b->data) scr_bytes_oom();
   }
   b->backing = NULL;
@@ -123,6 +125,10 @@ static ScrBytes *scr_bytes_alloc(ScrBytesElem elem, size_t len) {
 #endif
   return b;
 }
+
+static ScrBytes *scr_bytes_alloc(ScrBytesElem elem, size_t len) { return scr_bytes_make(elem, len, true); }
+/* For a caller that writes all `len` elements before the value can be read: the elements are left as malloc gave them. */
+static ScrBytes *scr_bytes_alloc_filled(ScrBytesElem elem, size_t len) { return scr_bytes_make(elem, len, false); }
 
 ScrBytes *scr_bytes_new(ScrBytesElem elem, double n) {
   /* ToIndex: NaN → 0, truncate toward zero; a negative or > 2^53-1 result
@@ -142,7 +148,7 @@ ScrBytes *scr_bytes_new(ScrBytesElem elem, double n) {
 }
 
 ScrBytes *scr_bytes_copy(const ScrBytes *src) {
-  ScrBytes *b = scr_bytes_alloc(src->elem, src->len);
+  ScrBytes *b = scr_bytes_alloc_filled(src->elem, src->len);
   memcpy(b->data, src->data, src->len * scr_bytes_elem_size(src->elem));
   /* A copy of the SAME logical value keeps its flavor — the dyn/jsval
    * boundaries copy where Node passes the object through, so preserving
@@ -609,7 +615,7 @@ ScrBytes *scr_bytes_slice(const ScrBytes *b, double start, double end) {
   size_t e = scr_bytes_rel_index(end, b->len);
   size_t count = e > s ? e - s : 0;
   size_t esize = scr_bytes_elem_size(b->elem);
-  ScrBytes *out = scr_bytes_alloc(b->elem, count);
+  ScrBytes *out = scr_bytes_alloc_filled(b->elem, count);
   memcpy(out->data, b->data + s * esize, count * esize);
   /* TypedArray.prototype.slice builds through SpeciesConstructor, and
    * Buffer sets no Symbol.species, so a Buffer's slice IS a Buffer
@@ -664,7 +670,7 @@ ScrBytes *scr_bytes_subarray(ScrBytes *b, double start, double end) {
   size_t e = scr_bytes_rel_index(end, b->len);
   size_t count = e > s ? e - s : 0;
   ScrBytes *owner = b->backing ? b->backing : b;
-  ScrBytes *v = calloc(1, sizeof(ScrBytes)) /* own = NULL */;
+  ScrBytes *v = scr_zalloc(sizeof(ScrBytes)) /* own = NULL */;
   if (!v) scr_bytes_oom();
   v->rc = 1;
   v->len = count;
@@ -714,7 +720,7 @@ ScrBytes *scr_typed_view_over(ScrBytes *buf, ScrBytesElem elem) {
     scr_throw_error_msg(SCR_ERR_RANGE, msg, (size_t)n);
     return NULL;
   }
-  ScrBytes *v = calloc(1, sizeof(ScrBytes)) /* own = NULL */;
+  ScrBytes *v = scr_zalloc(sizeof(ScrBytes)) /* own = NULL */;
   if (!v) scr_bytes_oom();
   v->rc = 1;
   v->len = bytes / esz;
@@ -735,7 +741,7 @@ ScrBytes *scr_bytes_array_buffer(ScrBytes *b) {
   /* An owner that already IS an ArrayBuffer answers itself. */
   if (owner->elem == SCR_BYTES_BUF) return scr_bytes_retain(owner);
   if (owner->abuf != NULL) return scr_bytes_retain(owner->abuf);
-  ScrBytes *w = calloc(1, sizeof(ScrBytes)) /* own = NULL */;
+  ScrBytes *w = scr_zalloc(sizeof(ScrBytes)) /* own = NULL */;
   if (!w) scr_bytes_oom();
   w->rc = 1;
   w->len = owner->len * scr_bytes_elem_size(owner->elem); /* an ArrayBuffer counts BYTES */
@@ -787,7 +793,7 @@ ScrBytes *scr_dataview_new(ScrBytes *src, double byte_off, bool has_len, double 
   } else {
     len = buf_bytes - off;
   }
-  ScrBytes *v = calloc(1, sizeof(ScrBytes)) /* own = NULL */;
+  ScrBytes *v = scr_zalloc(sizeof(ScrBytes)) /* own = NULL */;
   if (!v) scr_bytes_oom();
   v->rc = 1;
   v->len = (size_t)len; /* elem u8 — len IS the byte length */
@@ -1634,7 +1640,7 @@ ScrBytes *scr_bytes_from_str(const ScrStr *s, const ScrStr *enc) {
     return b;
   }
   /* utf8: ScrStr storage IS the bytes */
-  ScrBytes *b = scr_bytes_alloc(SCR_BYTES_U8, n);
+  ScrBytes *b = scr_bytes_alloc_filled(SCR_BYTES_U8, n);
   memcpy(b->data, in, n);
   return b;
 }

@@ -87,7 +87,7 @@ ScrCipher *scr_cipher_new_raw(ScrStr *alg, const unsigned char *key, size_t keyl
     scr_cipher_throw("Invalid initialization vector");
     return NULL;
   }
-  ScrCipher *c = calloc(1, sizeof(ScrCipher));
+  ScrCipher *c = scr_zalloc(sizeof(ScrCipher));
   if (c) scr_cipher_alloc_note();
   if (!c) scr_trap("scriptc: out of memory\n");
   c->rc = 1;
