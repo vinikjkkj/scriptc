@@ -2922,6 +2922,9 @@ export interface IrGlobal {
    * checked-dynamic widening (Node answers `undefined`, not a throw) and
    * only falls back to this when the slot cannot hold a dyn. */
   tdz?: true;
+  /** A CommonJS export a require cycle can call before its statement ran: the call reads the slot, still NULL, before it evaluates the
+   * arguments and then throws Node's TypeError (lower-cycleflags.ts), so the read's retain tests it. */
+  unattached?: true;
 }
 
 export interface IrLocal {

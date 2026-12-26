@@ -2538,6 +2538,8 @@ export interface CycleExportCheck {
   key: string;
   form: "typeof" | "isUndefined" | "isDefined" | "guard" | "guardAfter";
   message: string;
+  /** "guardAfter": the export the call reads BEFORE its arguments run and the test after them. */
+  callee?: ts.PropertyAccessExpression;
 }
 
 interface CycleExportPlan {
@@ -2579,7 +2581,7 @@ function cycleReadCheck7(access: ts.PropertyAccessExpression, key: string): { si
     const last = p.arguments?.at(-1);
     if (last === undefined) return check("guard", message, p);
     if (ts.isSpreadElement(last)) return "spread into a call";
-    return check("guardAfter", message, last);
+    return { site: last, check: { key, form: "guardAfter", message, callee: access } };
   }
   if (ts.isTypeOfExpression(p)) return check("typeof", "", p);
   if (ts.isPropertyAccessExpression(p) && p.expression === used && p.questionDotToken === undefined) {

@@ -2060,6 +2060,7 @@ class LlEmitter {
   /** Module globals carrying IrGlobal.tdz → the source name for the
    * ReferenceError message: their reads test the slot for NULL first. */
   private readonly tdzGlobals = new Map<string, string>();
+  private readonly unattachedGlobals = new Set<string>();
   /** May-throw analysis (the C emitter's computeMayThrow, shared): pending
    * checks are emitted only after calls that can actually raise. */
   private readonly mayThrow: Set<string>;
@@ -2416,6 +2417,7 @@ class LlEmitter {
       }
       this.globalTypes.set(g.id, g.type);
       if (g.tdz) this.tdzGlobals.set(g.id, g.name);
+      if (g.unattached) this.unattachedGlobals.add(g.id);
     }
     // User classes are IN the tier (phase 3), and so are the runtime
     // error classes and the runtime EventEmitter/stream classes (phase 6
@@ -6678,6 +6680,21 @@ class LlEmitter {
    * pre-declaration window — throw Node's exact catchable ReferenceError
    * (emit-exprs.ts's varRef global guard). Pointer-backed slots only, so
    * the loaded value is already the sentinel and no box is involved. */
+  /** The retain of a slot that may still be NULL (IrGlobal.unattached). */
+  private retainIfSet(loaded: string, t: IrType): string {
+    const B = this.B;
+    const empty = B.tmp();
+    B.line(`${empty} = icmp eq ptr ${loaded}, null`);
+    const set = B.newLabel("xp.set");
+    const done = B.newLabel("xp.done");
+    B.condBr(empty, done, set);
+    B.startBlock(set);
+    this.retainValue(loaded, t);
+    B.br(done);
+    B.startBlock(done);
+    return loaded;
+  }
+
   private tdzGlobalGuard(loaded: string, name: string): void {
     const B = this.B;
     const empty = B.tmp();
@@ -9132,6 +9149,7 @@ class LlEmitter {
         // catchable ReferenceError.
         const tdzName = b.kind === "global" ? this.tdzGlobals.get(e.localId) : undefined;
         if (tdzName !== undefined) this.tdzGlobalGuard(t, tdzName);
+        if (isRefCounted(e.type) && b.kind === "global" && this.unattachedGlobals.has(e.localId)) return this.own({ name: this.retainIfSet(t, e.type), type: e.type });
         if (isRefCounted(e.type)) return this.own({ name: this.retainValue(t, e.type), type: e.type });
         return { name: t, type: e.type };
       }

@@ -4,7 +4,7 @@
  * TypeError). Only programs with such a cycle emit any of it.
  */
 
-import type * as ts from "../ts7/adapter.js";
+import * as ts from "../ts7/adapter.js";
 import { cycleExportPlanOf, locOf, type CycleExportCheck } from "../program.js";
 import { BOOL, IrExpr, IrStmt, IrType, STRING, VOID, type SrcLoc } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
@@ -84,6 +84,11 @@ export function withCycleChecks(L: Lowerer, node: ts.Expression, lower: () => Ir
     const fn = checkFnOf(L, loc);
     const stmts: IrStmt[] = checks.map((c): IrStmt => ({ kind: "exprStmt", expr: { kind: "call", callee: fn, args: [attached(c), text(c.message)], type: VOID, loc }, loc }));
     const value = lower();
+    // The callee is read, and retained, ahead of the test: its empty slot must survive that read.
+    for (const c of checks) {
+      const slot = c.callee !== undefined && ts.isIdentifier(c.callee.name) ? L.globalOf(c.callee.name) : null;
+      if (slot !== null) slot.unattached = true;
+    }
     if (test.form === "guard") return { kind: "seqExpr", stmts, result: value, type: value.type, loc };
     // After the last argument: JavaScript evaluates the arguments before it finds there is nothing to call.
     const held = L.declareHiddenLocal("%cycarg", value.type);

@@ -336,7 +336,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             E.indent--;
             E.line(`}`);
           }
-          return E.newTemp(e.type, isRefCounted(e.type) ? retainCallC(e.type, gname) : gname);
+          if (!isRefCounted(e.type)) return E.newTemp(e.type, gname);
+          return E.newTemp(e.type, gl.unattached ? `(${gname} == NULL ? NULL : ${retainCallC(e.type, gname)})` : retainCallC(e.type, gname));
         }
         const name = mangleLocal(e.localId);
         if (local?.boxed) {
