@@ -2104,7 +2104,9 @@ static size_t scr_cyc_floor = 0;
 #define SCR_CYC_BACKOFF_MAX 16u
 #define SCR_CYC_YIELD_DIV 64u  /* a pass that freed fewer than visits / this did not pay */
 #define SCR_CYC_COSTLY 4096u   /* a walk smaller than this is never backed off */
+#ifndef SCR_CYC_BYTES_FORCE /* tests/harness/cycle-dead-rings.test.ts plants a collector that never counts them */
 #define SCR_CYC_BYTES_FORCE (16u << 20)
+#endif
 size_t scr_cyc_ext_alloc = 0;  /* bytes of Buffer and large string storage ever allocated (scr_bytes.c, scr_string.c) */
 size_t scr_cyc_backoff = 1;
 static size_t scr_cyc_grown_at = 0, scr_cyc_ext_at_pass = 0, scr_cyc_visits = 0;
