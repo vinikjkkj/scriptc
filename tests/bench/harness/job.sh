@@ -76,6 +76,12 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+# lab/dynmysql-rows: ROWS=1 (extra_env) compares the final table contents of the compiled binaries with Node's
+if [ "${ROWS:-0}" = 1 ]; then
+  if SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS= bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/plain" plain; then arms+=("plain:$BENCH_WORK/out/plain/messaging-$store-$BACKEND.bin"); fi
+  $BENCH_NODE "$BENCH_DIR/harness/rows.mjs" --store "$store" --out "$BENCH_WORK/result" --reps "$REPS" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # lab/mysqlgap: GAP=1 (extra_env) replaces run.mjs by the time-attribution run
 if [ "${GAP:-0}" = 1 ]; then
   # lab/cpurank: a second build of the candidate without -g and frame pointers, to show what the profiling flags cost
