@@ -3050,6 +3050,7 @@ struct ScrHttpClientReq {
   bool destroyed;
   bool response_started; /* head parsed, res exists */
   bool response_done;
+  bool response_complete; /* the whole response arrived: destroy() no longer takes the socket with it */
   bool had_error;
   bool close_queued;
   bool close_emitted; /* settled: listeners dropped, off the registry */
@@ -3555,7 +3556,7 @@ void scr_http_client_destroy(ScrHttpClientReq *c) {
   if (c->destroyed) return;
   c->destroyed = true;
   if (c->res != NULL && c->res->end_pending) scr_http_req_abandon(c->res);
-  if (c->sock) scr_net_sock_destroy(c->sock);
+  if (c->sock && !(c->own && c->response_complete)) scr_net_sock_destroy(c->sock);
 }
 
 void scr_http_client_destroy_err(ScrHttpClientReq *c, ScrError *err /*borrowed*/) {
@@ -3566,7 +3567,7 @@ void scr_http_client_destroy_err(ScrHttpClientReq *c, ScrError *err /*borrowed*/
   c->destroyed = true;
   if (err != NULL && c->destroy_err == NULL) c->destroy_err = scr_error_retain(err);
   if (c->res != NULL && c->res->end_pending) scr_http_req_abandon(c->res);
-  if (c->sock) scr_net_sock_destroy(c->sock);
+  if (c->sock && !(c->own && c->response_complete)) scr_net_sock_destroy(c->sock);
 }
 
 /* Only a request with its own state can be given a kept socket (the port's reuseSocket says so there). */
@@ -3578,6 +3579,8 @@ bool scr_http_client_reused_socket(ScrHttpClientReq *c) {
   scr_dyn_release(v);
   return yes;
 }
+
+bool scr_http_client_response_complete(const ScrHttpClientReq *c) { return c->response_complete; }
 
 bool scr_http_client_destroyed(ScrHttpClientReq *c) {
   return c->destroyed || c->close_emitted;
@@ -3862,6 +3865,7 @@ static void scr_http_client_response_done(ScrHttpConn *conn) {
   ScrHttpReq *res = conn->req;
   if (!c || c->response_done) return;
   c->response_done = true;
+  c->response_complete = true;
   if (res) {
     scr_http_req_retain(res);
     scr_http_req_finish(res, true); /* fires 'end' */
@@ -4149,7 +4153,8 @@ static void scr_http_client_sock_tick(void) {
   } else if (c->close_emitted || c->destroyed || t->err != NULL || t->sock == NULL) {
     /* Node's onSocketNT failure arm: the socket is torn down, the error (a
      * hang-up when none was given) reaches the request, then 'close'. */
-    if (t->sock) scr_net_sock_destroy(t->sock);
+    if (t->sock && c->own && t->err == NULL) c->own_ops->unused(c, t->sock); /* Node: 'free' */
+    else if (t->sock) scr_net_sock_destroy(t->sock);
     if (!c->close_emitted) {
       c->destroyed = true;
       c->response_done = true;
