@@ -7609,6 +7609,17 @@ static const char *scr_dyn_typeof_native(const ScrDyn *d) {
   }
 }
 
+/* The answers of `typeof`, as immortal strings: an answer costs no allocation and its release is a no-op. */
+#define SCR_TYPEOF_LIT(id, text) static const SCR_STR_LIT(sizeof(text)) id = {SCR_STR_IMMORTAL, sizeof(text) - 1, sizeof(text), text}
+SCR_TYPEOF_LIT(scr_to_undefined, "undefined");
+SCR_TYPEOF_LIT(scr_to_object, "object");
+SCR_TYPEOF_LIT(scr_to_symbol, "symbol");
+SCR_TYPEOF_LIT(scr_to_function, "function");
+SCR_TYPEOF_LIT(scr_to_boolean, "boolean");
+SCR_TYPEOF_LIT(scr_to_number, "number");
+SCR_TYPEOF_LIT(scr_to_string, "string");
+SCR_TYPEOF_LIT(scr_to_bigint, "bigint");
+
 /* Bare `typeof v` on a dyn value: the dyn kind's JS answer (+1 string). */
 ScrStr *scr_dyn_typeof(const ScrDyn *d) {
   /* An island value answers the ENGINE's typeof — "object" for the
@@ -7616,7 +7627,14 @@ ScrStr *scr_dyn_typeof(const ScrDyn *d) {
    * the jsval→dyn op table; scalars normalized away at wrap time). */
   if (d->kind == SCR_DYN_JSVAL) return scr_dyn_jsval_ops()->type_of(d->v.jsval.cell);
   const char *s = scr_dyn_typeof_native(d);
-  return scr_str_new(s, strlen(s));
+  switch (s[0]) {
+  case 'o': return (ScrStr *)&scr_to_object;
+  case 'f': return (ScrStr *)&scr_to_function;
+  case 'n': return (ScrStr *)&scr_to_number;
+  case 'u': return (ScrStr *)&scr_to_undefined;
+  case 'b': return (ScrStr *)(s[1] == 'o' ? (const void *)&scr_to_boolean : (const void *)&scr_to_bigint);
+  default: return (ScrStr *)(s[1] == 't' ? (const void *)&scr_to_string : (const void *)&scr_to_symbol);
+  }
 }
 
 /* `typeof v === "object"` — the emitted form both backends call, reading
