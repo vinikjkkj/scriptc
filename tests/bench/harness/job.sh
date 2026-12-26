@@ -92,6 +92,11 @@ for side in "${sides[@]}"; do
   # lab/cpucore: CYCOFF=1 adds one arm per side: the SAME binary with every collector pass switched off by its two runtime knobs
   if [ "${CYCOFF:-0}" = 1 ] && [ -f "$plain" ]; then
     printf '#!/bin/sh\nSCR_CYCLE_IDLE_PACE=1 SCR_CYCLE_THRESHOLD=1000000000 exec %q "$@"\n' "$plain" > "$plain.off"; chmod +x "$plain.off"; arms+=("$side-off:$plain.off")
+    # CYCSPLIT=1: one arm with only the between-turns (idle) pass off, one with only the release-triggered passes off
+    if [ "${CYCSPLIT:-0}" = 1 ]; then
+      printf '#!/bin/sh\nSCR_CYCLE_IDLE_PACE=1 exec %q "$@"\n' "$plain" > "$plain.noidle"; chmod +x "$plain.noidle"; arms+=("$side-noidle:$plain.noidle")
+      printf '#!/bin/sh\nSCR_CYCLE_THRESHOLD=1000000000 exec %q "$@"\n' "$plain" > "$plain.norel"; chmod +x "$plain.norel"; arms+=("$side-norel:$plain.norel")
+    fi
   fi
   if [ "$LAYOUT" = order ] && [ -f "$plain" ]; then
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -prof || { echo "instrumented build of $side failed"; continue; }
