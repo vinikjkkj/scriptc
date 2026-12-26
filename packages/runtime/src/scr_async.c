@@ -16,6 +16,9 @@
 #define _DEFAULT_SOURCE 1 /* madvise and MADV_* under glibc, which _XOPEN_SOURCE alone hides */
 #endif
 #include "scr_runtime.h"
+#ifdef __linux__
+#include <malloc.h>
+#endif
 #include "scr_coro.h"
 
 #include <errno.h>
@@ -1163,6 +1166,20 @@ bool scr_timer_has_ref(double handle) {
  * divergence. Result +1. */
 static size_t scr_reffed_immediates; /* defined below with the queue */
 ScrArr *scr_active_resources(void) {
+#ifdef __linux__
+  if (getenv("SCR_TIMER_DUMP") != NULL) {
+    struct mallinfo2 mi = mallinfo2();
+    double now = scr_now_ms();
+    fprintf(stderr, "PROBE live=%zu mmap=%zu timers=%zu reffed=%zu base=%p\n", mi.uordblks, mi.hblkhd, scr_ntimers,
+            scr_reffed_timers, (void *)&scr_active_resources);
+    for (size_t i = 0; i < scr_ntimers; i++) {
+      const ScrTimer *t = &scr_timers[i];
+      fprintf(stderr, "TIMER reffed=%d repeat=%.0f delay=%.0f due=%.0f id=%lu fn=%p cap0=%p\n", t->reffed, t->repeat_ms,
+              t->delay_ms, t->deadline_ms - now, t->id, t->cb->fn,
+              t->cb->ncaps8 > 0 && t->cb->caps[0] != NULL ? (void *)t->cb->caps[0] : NULL);
+    }
+  }
+#endif
   ScrArr *arr = scr_arr_new(SCR_ELEM_STR, 8);
   size_t timeouts = scr_reffed_timers + (scr_firing_plain ? 1 : 0) +
                     ((scr_firing_id != 0 && !scr_firing_cleared && scr_firing_reffed) ? 1 : 0);
