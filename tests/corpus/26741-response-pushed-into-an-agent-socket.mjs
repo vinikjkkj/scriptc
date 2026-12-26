@@ -7,7 +7,6 @@ import * as net from "node:net";
 class Replay extends http.Agent {
   createConnection() {
     const fake = new net.Socket({ writable: false });
-    fake.readable = true;
     return fake;
   }
 }
