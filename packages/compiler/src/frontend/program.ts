@@ -65,6 +65,7 @@ import { jsDesugar } from "./js-desugar.js";
 import { applySeedPins, computeSeedPins, type SeedPin } from "./seed-pin.js";
 import { programHasTsUntypedWeakNew, setTsUntypedWeakAdmission, scanUndefArrayElems } from "./types.js";
 import { applyRetypePins, computeRetypePins, shiftRetypePins, type RetypePin } from "./retype-pin.js";
+import { computeOverridePins } from "./override-pin.js";
 import { computeEmptyCollectionPins } from "./empty-collection-pin.js";
 import { cjsLexerVisibleNames } from "./cjs-lexer.js";
 import { applyTwinEdits, clearTwinSpans, insideTwinSpan, type TwinEdit } from "./lowering/emitter-twin.js";
@@ -673,6 +674,10 @@ export function loadProgram(
     for (const [file, list] of computeEmptyCollectionPins(load.program)) {
       retypePins.set(file, [...(retypePins.get(file) ?? []), ...list]);
     }
+  }
+  // THE OVERRIDE PIN (override-pin.ts): a typed override of an untyped parameter keeps the checked-dynamic value.
+  for (const [file, list] of computeOverridePins(load.program)) {
+    retypePins.set(file, [...(retypePins.get(file) ?? []), ...list]);
   }
   if (retypePins.size > 0 && process.env["SCRIPTC_RETYPE_PIN_WHY"] !== undefined) {
     for (const [file, list] of retypePins) {
