@@ -2436,6 +2436,14 @@ static void scr_text_drop_tick(double now) {
 }
 #endif /* __linux__ && __GLIBC__ */
 
+#if defined(__linux__)
+static void scr_lab_collect(int sig) { /* LAB: not async-signal-safe; sent only while the program is idle in its sleep */
+  (void)sig;
+  scr_collect_cycles();
+  if (write(2, "LABCOLLECT done\n", 16) < 0) return;
+}
+#endif
+
 static void scr_heap_trim(double now) {
   size_t win = scr_heap_trim_ms();
   if (win == 0) return; /* trim off: the pre-trim runtime, exactly */
@@ -4060,6 +4068,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * block, so a heap-wide walk cannot land between two allocations
      * of one turn. Off unless SCR_HEAP_TRIM_MS says otherwise. */
     scr_heap_trim(now);
+#if defined(__linux__)
+    { static int lab; if (!lab) { lab = 1; if (getenv("SCR_LAB_COLLECT") != NULL) signal(SIGURG, scr_lab_collect); } } /* LAB */
+#endif
 #if defined(__linux__) && defined(__GLIBC__)
     scr_text_drop_tick(now);
 #endif
