@@ -3761,8 +3761,37 @@ export class Lowerer {
    * Member accesses on it resolve through the export table (property
    * symbols → resolveValueSymbol); the bare value keeps the
    * namespace-object fence, like ESM namespace imports of builtins. */
+  /** `import x from "m"` where m is a CommonJS module whose `module.exports` is COMPUTED (every write of it is a call:
+   * `module.exports = require("./node.js")`, `= require("./common")(exports)`): no declaration stands for the value,
+   * so the binding is the value itself, m's module.exports by Node's rule. Answers m, or null. */
+  cjsComputedDefaultImportOf(expr: ts.Expression): ts.SourceFile | null {
+    if (!ts.isIdentifier(expr)) return null;
+    const sym = referencedValueSymbol(this.checker, expr);
+    const decl = sym ? this.checker.declarationsOf(sym).find(ts.isImportClause) : undefined;
+    if (!decl || decl.name === undefined) return null;
+    const dep = this.cjsDefaultImportDepOf(decl);
+    if (dep === null) return null;
+    let calls = 0;
+    let others = 0;
+    const stack: ts.Node[] = [dep];
+    while (stack.length > 0) {
+      const n = stack.pop()!;
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && isModuleExportsAccess(n.left)) {
+        let r: ts.Expression = n.right;
+        while (ts.isParenthesizedExpression(r)) r = r.expression;
+        if (ts.isCallExpression(r)) calls++;
+        else others++;
+      }
+      ts.forEachChild(n, (c) => {
+        stack.push(c);
+      });
+    }
+    return calls > 0 && others === 0 ? dep : null;
+  }
+
   cjsLocalModuleBindingOf(expr: ts.Expression): boolean {
     if (!ts.isIdentifier(expr)) return false;
+    if (this.cjsComputedDefaultImportOf(expr) !== null) return false;
     const sym = referencedValueSymbol(this.checker, expr);
     const decls = sym ? this.checker.declarationsOf(sym) : [];
     const decl = decls.find(ts.isImportClause) ?? decls[0];
