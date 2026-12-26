@@ -42,6 +42,15 @@ a lone surrogate to stdout produces the same replacement bytes.
     packages/runtime/src/scr_lib.c:4275
     packages/runtime/src/scr_runtime.h:7509
 
+A half at the START or END of a string is remembered beside its bytes: the next
+join of a high half with a low half (`+`, `+=`, a template, `join`, `repeat`,
+`padStart`/`padEnd`) makes the character, and `charCodeAt` answers the half. Halves
+come from `String.fromCharCode`, `s[i]`, `charAt`, `slice`/`substring`/`substr`,
+`split` and string literals. NOT remembered, so still U+FFFD: a half in the middle
+of a string, one produced by `JSON.parse` escapes or a regular expression, and one
+whose bytes are copied by another operation (case conversion, `replace` with a `$`
+pattern, the crossing into the embedded engine or a worker).
+
 ### 2 - String indexing and empty-separator split inherit that policy
 
 Indexing and `split("")` work per UTF-16 code unit, so splitting an astral pair

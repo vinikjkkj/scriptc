@@ -31281,6 +31281,18 @@
     "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27461-lone-surrogate-halves-join/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27461-lone-surrogate-halves-join/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27462-lone-surrogate-halves-untyped/main.js": {
+   "order": [
+    "<repo>/tests/corpus/27462-lone-surrogate-halves-untyped/main.js"
+   ],
+   "diags": []
   }
  }
 }
