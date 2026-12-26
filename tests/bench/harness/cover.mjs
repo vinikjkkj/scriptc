@@ -25,6 +25,7 @@ for (const [label, cmd, extra] of [
   const after = await status()
   console.log(`CV ${label} exit=${r.status} ${VARS.map((v) => `${v}=${after[v] - before[v]}`).join(' ')}`)
   if (r.status !== 0) console.log(String(r.stderr).slice(-800))
+  for (const l of String(r.stderr).split('\n')) if (l.startsWith('INTCEN')) console.log(`${l} ${label}`)
 }
 const count = new Map()
 for (const f of readdirSync(cov)) {
