@@ -34,6 +34,7 @@ import { captureByValue } from "./ir/capture-by-value.js";
 import { numSlotPass } from "./ir/num-slot.js";
 import { cbitPass } from "./ir/cbit.js";
 import { f64RawPass } from "./ir/f64-raw.js";
+import { labCensus } from "./ir/lab-census.js";
 import { deadInitPass } from "./ir/dead-init.js";
 import { lazyInitPass } from "./ir/lazy-init.js";
 import { narrowSlotPass, reportNarrowScope } from "./ir/narrow-slot.js";
@@ -1574,6 +1575,7 @@ async function compileTracked(
 
     lazyInitPass(lowered.module!);
     captureByValue(lowered.module!);
+    labCensus(lowered.module!);
     deadInitPass(lowered.module!);
     reportNarrowScope(lowered.module!);
     narrowSlotPass(lowered.module!);
@@ -2552,6 +2554,7 @@ export async function compileLibrary(opts: CompileLibraryOptions): Promise<Compi
   }
 
   captureByValue(mod);
+  labCensus(mod);
   narrowSlotPass(mod);
   numSlotPass(mod);
   cbitPass(mod);
