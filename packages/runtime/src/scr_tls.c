@@ -2010,6 +2010,8 @@ static bool scr_tls_ident_run(ScrTlsSock *t) {
   return ok;
 }
 
+static const char *scr_tls_auth_code(ScrTlsSock *t);
+
 static int scr_tls_handshake(void *tctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
   if (t->sni_state == SCR_SNI_COLLECT) {
@@ -2050,6 +2052,13 @@ static int scr_tls_handshake(void *tctx) {
   char msg[160];
   if (r == MBEDTLS_ERR_X509_CERT_VERIFY_FAILED) {
     scr_tls_verify_msg(t, msg, sizeof msg);
+    /* Node's error carries the verify code, the string authorizationError answers */
+    ScrStr *text = scr_str_new(msg, strlen(msg));
+    ScrError *e = scr_error_new(SCR_ERR_ERROR, text);
+    scr_str_release(text);
+    scr_error_set_code(e, scr_tls_auth_code(t));
+    scr_net_sock_transport_error_obj(t->sock, e);
+    return -1;
   } else if (r == MBEDTLS_ERR_SSL_CONN_EOF || r == MBEDTLS_ERR_NET_CONN_RESET) {
     /* the peer died mid-handshake: the http layer's own premature-close
      * shape ('socket hang up') is Node's message — teardown silently at
