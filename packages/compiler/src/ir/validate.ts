@@ -1726,6 +1726,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "dyn.primPrototype": { argTypes: [F64], result: DYN },
   "dyn.primInstanceOf": { argTypes: [DYN, F64], result: BOOL },
   "http.isNativeAgent": { argTypes: [DYN, BOOL], result: BOOL },
+  "https.caText": { argTypes: [DYN], result: STRING },
   "dyn.primInit": { argTypes: [DYN, DYN, F64], result: DYN },
   "dyn.unwrapPrimStr": { argTypes: [DYN], result: DYN },
   "dyn.setPrototypeOf": { argTypes: [DYN, DYN], result: DYN },

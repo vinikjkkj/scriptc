@@ -4455,6 +4455,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
   const value = (prop: ts.ObjectLiteralElementLike, initializer: ts.Expression | null): IrExpr =>
     kept?.values.get(prop) ??
     (initializer !== null ? L.lowerExpr(initializer) : L.lowerShorthandValue(prop as ts.ShorthandPropertyAssignment));
+  const agentGiven = optsNode.properties.some((p) => !ts.isSpreadAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "agent");
   for (const prop of optsNode.properties) {
     // Shorthand entries ({ port } for { port: port }) are the natural
     // spelling at these call sites — the shorthand's VALUE lowering
@@ -4513,8 +4514,22 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
       );
     }
     const key = (prop.name as ts.Identifier | ts.StringLiteral).text;
+    /* `T | undefined`: absent is the option not given, so Node's default takes its place. */
+    const given = (v: IrExpr, absent: () => IrExpr): IrExpr => {
+      if (v.type.kind !== "union") return v;
+      const arms = L.unions.get(v.type.unionId)?.arms ?? [];
+      const held = arms.filter((a) => a.kind !== "undefinedT" && a.kind !== "nullT");
+      return held.length === 1 && held.length < arms.length
+        ? { kind: "nullish", left: v, right: absent(), type: held[0]!, loc: locOf(prop) }
+        : v;
+    };
     const lowerVal = (want: "string" | "f64"): IrExpr => {
-      const v = value(prop, initializer);
+      const v = given(value(prop, initializer), () => key === "port"
+        ? (binding !== null
+          ? { kind: "ternary", cond: secureExpr(), then: { kind: "numLit", value: 443, type: F64, loc }, else_: { kind: "numLit", value: 80, type: F64, loc }, type: F64, loc }
+          : { kind: "numLit", value: agentGiven ? -1 : secure === true ? 443 : 80, type: F64, loc })
+        : key === "timeout" ? { kind: "numLit", value: 0, type: F64, loc }
+        : { kind: "strLit", value: key === "method" ? (kept !== null ? "" : "GET") : key === "path" ? (kept !== null ? "" : "/") : "localhost", type: STRING, loc });
       // A checked-dynamic value (an untyped JS binding carrying the
       // port/path through a helper): dynCheck validates it into the
       // option's type — a mismatch is the catchable path-annotated
@@ -4616,7 +4631,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
             "rejectUnauthorized is an https.request option — the plain http client has no TLS layer",
           );
         }
-        const v = value(prop, initializer);
+        const v = given(value(prop, initializer), () => boolLit(true, loc));
         if (v.type.kind !== "bool") {
           L.noLowering(
             `a ${member} 'rejectUnauthorized' option of '${L.fmt(v.type)}' values`,
@@ -4643,7 +4658,11 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
             "ca is an https.request option — the plain http client has no TLS layer",
           );
         }
-        const v = value(prop, initializer);
+        let v = value(prop, initializer);
+        // a union, an array or an optional PEM: the runtime flattens it into one text
+        if ((v.type.kind === "union" || v.type.kind === "array") && canConvertToDyn(v.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
+          v = { kind: "libCall", fn: "https.caText", args: [{ kind: "dynFrom", value: v, type: DYN, loc: locOf(prop) }], type: STRING, loc: locOf(prop) };
+        }
         if (v.type.kind !== "string" && !(v.type.kind === "bytes" && v.type.elem === "u8")) {
           L.noLowering(
             `a ${member} 'ca' option of '${L.fmt(v.type)}' values`,
