@@ -64,7 +64,7 @@ function nonPlainObjectValue(value: unknown): boolean {
  * instance is the receiver). A non-constructor needs its text for Node's message.
  * The primitive constructors answer a wrapper object the runtime cannot hold, and a
  * static bind of a constructible target would construct with the wrong receiver. */
-function constructReasonOf(name: string, fn: IrFunction | undefined): string | null {
+function constructReasonOf(name: string, fn: IrFunction | undefined, reflects: boolean): string | null {
   if (PRIMITIVE_CTOR_CLOSURE.test(name)) {
     return "the primitive constructor answers a wrapper object (new String / Number / Boolean) this build does not represent";
   }
@@ -77,7 +77,8 @@ function constructReasonOf(name: string, fn: IrFunction | undefined): string | n
     // A bind of a provably non-constructor (an arrow, a method) answers Node's own refusal exactly.
     return nonCtor ? null : "a statically bound function of a constructible target reaching a checked-dynamic value: its [[Construct]] answer is not carried exactly by the bound closure";
   }
-  if (nonCtor && fn.srcText === undefined) {
+  // Node's message for `new v()` names the expression, not the function, so only Reflect.construct needs the text.
+  if (reflects && nonCtor && fn.srcText === undefined) {
     return "a non-constructor function has no exact source text for Node's TypeError message";
   }
   return null;
@@ -277,7 +278,7 @@ export function attachFnSrcText(
   }
   if (newConstruct !== null) {
     for (const [name, loc] of dynNames) {
-      const reason = constructReasonOf(name, byName.get(name));
+      const reason = constructReasonOf(name, byName.get(name), reflectConstruct !== null);
       if (reason !== null) {
         result.constructMissing = { loc, fnName: name, reason };
         break;
