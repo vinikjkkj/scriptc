@@ -64,11 +64,11 @@ try { await call('POST', '/s/drive/shutdown') } catch {}
 await sleep(1500); if (app.exitCode === null) app.kill('SIGTERM')
 
 const [gen] = await admin.query("SELECT UNIX_TIMESTAMP(event_time) AS t, thread_id, command_type AS c, CONVERT(argument USING utf8mb4) AS q FROM mysql.general_log WHERE command_type IN ('Query','Execute','Prepare','Connect','Quit') ORDER BY event_time")
-const [slow] = await admin.query('SELECT thread_id, TIME_TO_SEC(query_time) AS d, CONVERT(sql_text USING utf8mb4) AS q FROM mysql.slow_log ORDER BY start_time')
+const [slow] = await admin.query('SELECT thread_id, TIME_TO_SEC(query_time) AS d, CAST(sql_text AS CHAR CHARACTER SET utf8mb4) AS q FROM mysql.slow_log ORDER BY start_time')
 // the server time of a logged statement: the slow log's rows of one thread are in the order of the general log's
 const dur = new Map<string, number[]>()
-for (const r of slow as any[]) { const k = r.thread_id + '|' + r.q.slice(0, 200); if (!dur.has(k)) dur.set(k, []); dur.get(k)!.push(Number(r.d)) }
-const rows = (gen as any[]).map((r) => ({ t: Number(r.t), th: r.thread_id, c: r.c, q: r.q.replace(/\s+/g, ' '), d: r.c === 'Prepare' || r.c === 'Connect' ? undefined : dur.get(r.thread_id + '|' + r.q.slice(0, 200))?.shift() }))
+for (const r of slow as any[]) { const k = r.thread_id + '|' + String(r.q ?? '').slice(0, 200); if (!dur.has(k)) dur.set(k, []); dur.get(k)!.push(Number(r.d)) }
+const rows = (gen as any[]).map((r) => ({ t: Number(r.t), th: r.thread_id, c: r.c, q: String(r.q ?? '').replace(/\s+/g, ' '), d: r.c === 'Prepare' || r.c === 'Connect' ? undefined : dur.get(r.thread_id + '|' + String(r.q ?? '').slice(0, 200))?.shift() }))
 console.log(`RACE|${label}|general_log rows ${rows.length}, slow_log rows ${(slow as any[]).length}, statements with a server time ${rows.filter((r) => r.d !== undefined).length}`)
 
 const isLoad = (q: string) => q.startsWith('SELECT noise_pub_key')
