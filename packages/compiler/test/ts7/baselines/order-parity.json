@@ -19618,6 +19618,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26721-http-own-agent-request-keeps-what-is-stored-on-it.ts": {
+   "order": [
+    "<repo>/tests/corpus/26721-http-own-agent-request-keeps-what-is-stored-on-it.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts": {
    "order": [
     "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts"
