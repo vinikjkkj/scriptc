@@ -17,6 +17,9 @@ case "${base%-llvm}" in
   mysql2-pool)      entry=mysql-pool.ts;       extra=(--npm-static mysql2) ;;
   mysql2-pool-refused) entry=mysql-pool-refused.ts; extra=(--npm-static mysql2) ;;
   ioredis-roundtrip) entry=redis-roundtrip.ts; extra=() ;;
+  mysql2-tls)       entry=mysql-tls.ts;        extra=(--npm-static mysql2) ;;
+  pg-tls)           entry=pg-tls.ts;           extra=() ;;
+  ioredis-tls)      entry=redis-tls.ts;        extra=() ;;
   mysql2-execunion) entry=mysql-execunion.ts;  extra=(--npm-static mysql2) ;;
   ws-roundtrip)     entry=ws/ws-roundtrip.ts; extra=(--npm-static ws) ;;
   ws-peer)          entry=ws/ws-peer.ts;      extra=(--npm-static ws) ;;

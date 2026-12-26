@@ -1,0 +1,27 @@
+import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { Redis } from "ioredis";
+
+// ioredis over TLS against the TLS redis the workflow starts: a query, large values written back to back and read back.
+// Every printed line is compared with Node's.
+async function main(): Promise<void> {
+  const tls = { ca: readFileSync(process.env.REDIS_CA as string, "utf8") };
+  const r = new Redis({ host: "localhost", port: 6380, tls, lazyConnect: true, maxRetriesPerRequest: 1 });
+  await r.connect();
+  console.log("status", r.status);
+  console.log("ping", await r.ping());
+  const parts: string[] = [];
+  for (let i = 0; i < 600000; i++) parts.push(String(i));
+  const body = parts.join(";");
+  const sha = createHash("sha256").update(body).digest("hex");
+  const keys = ["tls:1", "tls:2", "tls:3"];
+  console.log("set", JSON.stringify(await Promise.all(keys.map((k) => r.set(k, body)))));
+  for (const k of keys) {
+    const got = await r.get(k);
+    console.log("get", k, got !== null && got.length, got !== null && createHash("sha256").update(got).digest("hex") === sha);
+  }
+  await r.del(...keys);
+  await r.quit();
+  console.log("closed");
+}
+main().catch((e) => console.log("failed", (e as Error).message));
