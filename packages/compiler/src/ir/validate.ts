@@ -929,6 +929,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // is the request argument itself, +1.
   "http.clientSignal": { argTypes: [ABORTSIGNAL_T, HTTPCLIENTREQ_T], result: HTTPCLIENTREQ_T },
   "http.agentLike": { argTypes: [DYN, DYN, STRING], result: DYN },
+  "http.clientEvents": { argTypes: [HTTPCLIENTREQ_T], result: DYN },
   "http.clientOnSocket": { argTypes: [HTTPCLIENTREQ_T, null, BOOL], result: VOID },
   "http.clientAssignSocket": { argTypes: [HTTPCLIENTREQ_T, NETSOCKET_T], result: VOID },
   "net.sockOnReadable": { argTypes: [NETSOCKET_T, null, BOOL], result: VOID },
