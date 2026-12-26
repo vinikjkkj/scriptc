@@ -28,13 +28,15 @@ async function watch(sqlitePath) {
     const { Redis } = req('ioredis')
     const c = new Redis({ host: process.env.ZAPO_TEST_REDIS_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_REDIS_PORT ?? 6379) })
     const mon = await c.monitor()
+    const pkCmds = {}
     mon.on('monitor', (time, args) => {
       const cmd = String(args[0]).toUpperCase()
       if (/^(H?M?GET|HGETALL|EXISTS|TTL|PTTL|SCAN|ZSCORE|ZRANGE\w*|SMEMBERS|SISMEMBER|INFO|PING|HEXISTS|LRANGE|MONITOR|AUTH|SELECT|CLIENT|FLUSHALL)$/.test(cmd)) return
+      if (/prekey/i.test(String(args[1] ?? ''))) pkCmds[cmd] = (pkCmds[cmd] ?? 0) + 1
       const ids = [...new Set(args.join(' ').match(ID) ?? [])]
       if (ids.length) seen.push({ t: Number(time) * 1000, ids, cmd })
     })
-    return { stop: async () => { await sleep(500); mon.disconnect(); c.disconnect(); return seen } }
+    return { stop: async () => { await sleep(500); mon.disconnect(); c.disconnect(); console.log(`CTPREKEY redis write commands on prekey keys ${JSON.stringify(pkCmds)}`); return seen } }
   }
   if (store === 'postgres') {
     await pgLog(true)
@@ -58,6 +60,12 @@ async function watch(sqlitePath) {
         const ids = [...new Set(e.q.match(ID) ?? [])]
         if (ids.length) seen.push({ t: e.t, ids, cmd: 'INSERT' })
       }
+      const pk = []
+      for (const e of entries) {
+        const m = e.kind === 'LOG' && /INSERT\s+INTO\s+\S*prekey\S*\s*\(([^)]*)\)/i.exec(e.q)
+        if (m) pk.push(Math.round((e.q.match(/\$\d+ = /g) ?? []).length / m[1].split(',').length))
+      }
+      console.log(`CTPREKEY inserts=${pk.length} rows=${pk.reduce((a, b) => a + b, 0)} batches_top=${pk.sort((a, b) => b - a).slice(0, 12).join(',')}`)
       console.log(`CTLOG entries=${entries.length} inserts_with_ids=${seen.length}`)
       return seen
     } }
