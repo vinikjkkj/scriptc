@@ -21020,6 +21020,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27426-concise-callback-over-a-listener-registration.ts": {
+   "order": [
+    "<repo>/tests/corpus/27426-concise-callback-over-a-listener-registration.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts"

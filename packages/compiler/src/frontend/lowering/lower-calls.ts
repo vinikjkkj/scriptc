@@ -10903,6 +10903,17 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     return null;
   }
 
+  /** True when the slot an arrow is written into declares a `void` return. */
+  function slotReturnsVoid(L: Lowerer, node: ts.Node): boolean {
+    if (!ts.isArrowFunction(node)) return false;
+    const slot = L.checker.getContextualType(node);
+    if (slot === undefined) return false;
+    // An overloaded slot spells the callback beside an options object (`RequestOptions | ((res) => void)`): the callable members answer.
+    const bare = L.checker.getNonNullableType(slot);
+    const sigs = (bare.isUnionType() ? bare.getTypes() : [bare]).flatMap((t) => L.checker.getCallSignatures(t));
+    return sigs.length === 1 && (L.checker.getReturnTypeOfSignature(sigs[0]!).flags & ts.TypeFlags.Void) !== 0;
+  }
+
   function lowerLambdaInner(L: Lowerer, node: ts.ArrowFunction | ts.FunctionExpression | ts.FunctionDeclaration | ts.MethodDeclaration | ts.GetAccessorDeclaration | ts.SetAccessorDeclaration,): IrExpr {
     const loc = locOf(node);
     const lamSig = L.lambdaSignature(node);
@@ -10970,7 +10981,7 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     // returns the TReturn channel (a `return v` is the done-value).
     const isGenerator = node.asteriskToken !== undefined;
     if (isGenerator && funcType.ret.kind !== (isAsync ? "asyncGenerator" : "generator")) L.badType(node, L.typeOf(node));
-    const bodyReturn = isGenerator
+    let bodyReturn = isGenerator
       ? L.genBodyReturnType(funcType.ret)
       : L.bodyReturnType(isAsync, funcType.ret);
 
@@ -11080,8 +11091,14 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
           // TypeError after the statement form was fixed
           // (estado-promiseunion.md §5).
           value = L.asyncReturnFlatten(value, bodyReturn, isAsync);
+          // `(res) => res.on(..)` in a `(res) => void` slot: the checker infers the call's value, which has none here, and no caller reads it.
+          const discarded = value.type.kind === "void" && !isAsync && !isGenerator && bodyReturn.kind !== "union" && slotReturnsVoid(L, node);
+          if (discarded) {
+            bodyReturn = VOID;
+            funcType = { ...funcType, ret: VOID };
+          }
           body =
-            value.type.kind === "void" && L.wrappedUndefined(bodyReturn, locOf(node.body!))
+            discarded || (value.type.kind === "void" && L.wrappedUndefined(bodyReturn, locOf(node.body!)))
               ? [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }]
               : [
                   {
