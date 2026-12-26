@@ -23,11 +23,11 @@ static inline void scr_wl_push(void *obj) {
   scr_wl[scr_wl_n++] = obj;
 }
 
-/* CHILDLESS DYN NODES. The dyn trace (scr_dyn_trace) visits children for exactly five kinds; every other kind of dyn node (numbers, strings, booleans, null, undefined,
- * bytes, bigints, handles, promises, maps, ...) has none. A child of that sort needs its colour and count updated by each phase and nothing else, so it never goes on
+/* CHILDLESS DYN NODES. The dyn trace (scr_dyn_trace) visits children for exactly six kinds (a handle only when it is itself a collector node, an own agent's request); every other kind of dyn node (numbers, strings, booleans, null, undefined,
+ * bytes, bigints, promises, maps, ...) has none. A child of that sort needs its colour and count updated by each phase and nothing else, so it never goes on
  * the worklist: it would be pushed, popped, and handed to a trace function that visits nothing. kind_lo == SCR_CYC_KIND_DYN alone identifies a dyn node (see
  * scr_runtime.h). If scr_dyn_trace ever visits children of another kind, add it to the mask. */
-#define SCR_DYN_TRACED_MASK ((1u << SCR_DYN_ARR) | (1u << SCR_DYN_OBJ) | (1u << SCR_DYN_FUNC) | (1u << SCR_DYN_PROXY) | (1u << SCR_DYN_OBJINST))
+#define SCR_DYN_TRACED_MASK ((1u << SCR_DYN_ARR) | (1u << SCR_DYN_OBJ) | (1u << SCR_DYN_FUNC) | (1u << SCR_DYN_PROXY) | (1u << SCR_DYN_OBJINST) | (1u << SCR_DYN_HANDLE))
 static inline __attribute__((always_inline)) int scr_cyc_childless(const ScrCycHdr *h, void *child) {
   return h->kind_lo == SCR_CYC_KIND_DYN && ((1u << (unsigned)((const ScrDyn *)child)->kind) & SCR_DYN_TRACED_MASK) == 0;
 }
