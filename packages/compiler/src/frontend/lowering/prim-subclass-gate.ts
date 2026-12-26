@@ -68,40 +68,74 @@ export function programAssignsNonPlainPrototype(L: Lowerer): boolean {
 
 const blobMemo = new WeakMap<object, boolean>();
 
-/** Does any non-declaration source file of the program use the standard library's `Blob` or `File` as a VALUE (`new Blob(..)`,
- * `const B = Blob`, `globalThis.File`)? Type positions and the right side of `instanceof` make no Blob. Without such a use no
- * value of either type exists in the program, which is what lets a union that cannot collapse to the checked-dynamic
- * representation keep an inert `Blob` arm. Decided once per program. */
+/** Can any value of the program be a `Blob` or a `File`? Asked by a union that cannot collapse to the checked-dynamic
+ * representation and would keep `Blob` as an inert arm: that is sound only while nothing can make one, so every way of making one
+ * answers true, over all non-declaration files (compiled-in packages included), type positions, `instanceof` and `typeof`
+ * operands excepted:
+ *   - `Blob`, `File`, `FormData` (its get() answers a File), `openAsBlob`, `resolveObjectURL` named as a value, unless the name is
+ *     the program's own declaration;
+ *   - a member `Blob`, `File`, `openAsBlob`, `resolveObjectURL` of the standard library or of an untyped value (`globalThis.Blob`,
+ *     `require("buffer").File`, `b.Blob` of a namespace import, `x["Blob"]`);
+ *   - the same names taken out by an import specifier or a destructuring pattern;
+ *   - `.blob` / `.formData` of the standard library (Response, Request), or called on an untyped value;
+ *   - `blob` imported from `node:stream/consumers`.
+ * A clone, a stream or a message can only carry a Blob that one of these made: the native WebSocket refuses a binary frame under
+ * binaryType "blob". Decided once per program. */
 export function programConstructsBlob(L: Lowerer): boolean {
   let r = blobMemo.get(L.program);
   if (r !== undefined) return r;
   r = false;
-  const isStdlibValue = (name: ts.Identifier): boolean => {
-    const p = name.parent;
-    if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword && p.right === name) return false;
-    if (ts.isPropertyAccessExpression(p) && p.name === name &&
-        !(ts.isIdentifier(p.expression) && p.expression.text === "globalThis")) return false;
-    let s = L.checker.getSymbolAtLocation(name);
+  const makers = new Set(["Blob", "File", "FormData", "openAsBlob", "resolveObjectURL"]);
+  const readers = new Set(["blob", "formData"]);
+  const symbolAt = (n: ts.Node): ts.Symbol | undefined => {
+    let s = L.checker.getSymbolAtLocation(n);
     if (s !== undefined && (s.flags & ts.SymbolFlags.Alias) !== 0) s = L.checker.getAliasedSymbol(s);
-    return s !== undefined && L.isStdlibSymbol(s);
+    return s;
+  };
+  const declaredBy = (s: ts.Symbol, test: (sf: ts.SourceFile) => boolean): boolean =>
+    L.checker.declarationsOf(s).some((d) => test(d.getSourceFile()));
+  const makes = (node: ts.Node): boolean => {
+    const p = node.parent;
+    if (ts.isImportSpecifier(node)) {
+      const from = (node.parent.parent.parent as ts.ImportDeclaration).moduleSpecifier;
+      const name = (node.propertyName ?? node.name) as ts.Identifier;
+      return makers.has(name.text) || (name.text === "blob" && ts.isStringLiteral(from) && from.text.endsWith("stream/consumers"));
+    }
+    if (ts.isBindingElement(node) && ts.isObjectBindingPattern(node.parent)) {
+      const name = node.propertyName ?? node.name;
+      return name !== undefined && ts.isIdentifier(name) && makers.has(name.text);
+    }
+    if (ts.isElementAccessExpression(node) && ts.isStringLiteral(node.argumentExpression)) {
+      return makers.has(node.argumentExpression.text);
+    }
+    if (ts.isPropertyAccessExpression(node)) {
+      const name = node.name.text;
+      if (!makers.has(name) && !readers.has(name)) return false;
+      const s = symbolAt(node.name);
+      if (s === undefined) return makers.has(name) || (ts.isCallExpression(p) && p.expression === node);
+      return declaredBy(s, (sf) => L.isStdlibFile(sf));
+    }
+    if (ts.isIdentifier(node) && makers.has(node.text)) {
+      // A name that declares or labels something is not a use of the value; the cases above cover the ones that are.
+      if ((p as { name?: ts.Node }).name === node && !ts.isShorthandPropertyAssignment(p)) return false;
+      if (ts.isBindingElement(p) || ts.isImportSpecifier(p)) return false;
+      const s = symbolAt(node);
+      return s === undefined || declaredBy(s, (sf) => L.isStdlibFile(sf) || sf.isDeclarationFile);
+    }
+    return false;
   };
   outer: for (const sf of L.program.getSourceFiles()) {
-    if (sf.isDeclarationFile || !/\b(Blob|File)\b/.test(sf.text)) continue;
+    if (sf.isDeclarationFile || !/Blob|File|FormData|blob|formData|resolveObjectURL/.test(sf.text)) continue;
     const stack: ts.Node[] = [sf];
     while (stack.length > 0) {
       const node = stack.pop()!;
       // A type position holds no value.
-      if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) continue;
-      // `import { Blob as B } from "node:buffer"` is a use under another name.
-      if (ts.isImportSpecifier(node) && node.propertyName !== undefined && ts.isIdentifier(node.propertyName) &&
-          (node.propertyName.text === "Blob" || node.propertyName.text === "File")) { r = true; break outer; }
-      if (ts.isImportDeclaration(node) && node.importClause?.namedBindings !== undefined &&
-          ts.isNamedImports(node.importClause.namedBindings)) {
-        for (const el of node.importClause.namedBindings.elements) stack.push(el);
+      if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node) || ts.isTypeOfExpression(node)) continue;
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword) {
+        stack.push(node.left);
         continue;
       }
-      if (ts.isIdentifier(node) && (node.text === "Blob" || node.text === "File") && !ts.isImportSpecifier(node.parent) &&
-          isStdlibValue(node)) { r = true; break outer; }
+      if (makes(node)) { r = true; break outer; }
       ts.forEachChild(node, (c) => { stack.push(c); });
     }
   }
