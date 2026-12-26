@@ -85,6 +85,8 @@ for (const r of slow as any[]) { const k = r.thread_id + '|' + String(r.q ?? '')
 const rows = (gen as any[]).map((r) => ({ t: Number(r.t), th: r.thread_id, c: r.c, q: String(r.q ?? '').replace(/\s+/g, ' '), d: r.c === 'Prepare' || r.c === 'Connect' ? undefined : dur.get(r.thread_id + '|' + String(r.q ?? '').slice(0, 200))?.shift() }))
 console.log(`RACE|${label}|general_log rows ${rows.length}, slow_log rows ${(slow as any[]).length}, statements with a server time ${rows.filter((r) => r.d !== undefined).length}`)
 
+// wall clock minus CLOCK_MONOTONIC, to place the runtime's CYCPASS lines (app.log) among the cases
+writeFileSync(join(OUT, 'shift.json'), JSON.stringify(Date.now() / 1000 - Number(process.hrtime.bigint()) / 1e9))
 const isLoad = (q: string) => q.startsWith('SELECT noise_pub_key')
 const pct = (v: number[], p: number) => v.length ? (v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(p * v.length))] * 1000).toFixed(2) : '-'
 let lo = 0
