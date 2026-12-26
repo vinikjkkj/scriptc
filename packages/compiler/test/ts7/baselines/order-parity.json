@@ -20403,6 +20403,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27140-emitter-roots-that-push-different-arguments-to-one-name.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27140-emitter-roots-that-push-different-arguments-to-one-name.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2715-data-only-decl-file-class-intersection.ts": {
    "order": [
     "<repo>/tests/corpus/2715-data-only-decl-file-class-intersection.ts"
