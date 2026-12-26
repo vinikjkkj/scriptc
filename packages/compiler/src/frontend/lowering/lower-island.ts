@@ -1449,7 +1449,8 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
             // does not carry the module's `exports` additions.
             const exp = modSymbolOf(L, dep)?.getExports().get(n as ts.__String);
             let v: IrExpr | null = null;
-            if (exp !== undefined) v = exportDynValue(L, n, L.cjsExportValueSymbol(exp) ?? exp, loc);
+            // (an export with no compiled storage, `exports.x = <expr>` on the replaced object, is read off the value, as Node reads it)
+            if (exp !== undefined) v = exportDynValue(L, n, L.cjsExportValueSymbol(exp) ?? exp, loc, false, true);
             return { key: key(n), value: v ?? ({ kind: "dynKeyGet" as const, key: key(n), optional: true, value: ref, type: DYN, loc } as IrExpr) };
           }),
       ],
@@ -2443,7 +2444,7 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
    * builds (the island path's stance: Node resolves it; only the USE has
    * no compiled story). Null for exports that do not exist at runtime
    * (type-only). */
-  function exportDynValue(L: Lowerer, name: string, sym: ts.Symbol, loc: IrExpr["loc"], discarded = false): IrExpr | null {
+  function exportDynValue(L: Lowerer, name: string, sym: ts.Symbol, loc: IrExpr["loc"], discarded = false, readable = false): IrExpr | null {
     const trap = (what: string): IrExpr => {
       return dynTrapFnValue(L, `the '${name}' export is ${what} of the compiled program, which cannot cross into 'unknown' yet`, loc);
     };
@@ -2515,11 +2516,48 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
       }
       return trap("a class");
     }
+    // A CommonJS module's whole value (a default import of it, re-exported): what `require` of that module answers.
+    const whole = wholeCjsModuleOf(L, resolved);
+    if (whole !== null && !wholeValuesBuilding.has(whole) && wholeValueBuildable(L, whole)) {
+      wholeValuesBuilding.add(whole);
+      try {
+        const value = requireDepValueOf(L, whole, loc);
+        if (value !== null) return value;
+      } finally {
+        wholeValuesBuilding.delete(whole);
+      }
+    }
     if (flags & ts.SymbolFlags.Enum) return trap("an enum object");
     if (flags & ts.SymbolFlags.ValueModule || flags & ts.SymbolFlags.NamespaceModule) {
       return trap("a namespace object");
     }
-    return trap("a binding");
+    return readable ? null : trap("a binding");
+  }
+
+  const wholeValuesBuilding = new Set<ts.SourceFile>();
+
+  /** True when `requireDepValueOf` builds `dep`'s value without refusing: a stub here must not turn into a build error. */
+  function wholeValueBuildable(L: Lowerer, dep: ts.SourceFile): boolean {
+    if (L.initNameOf.get(dep) === undefined || L.asyncInitFiles.has(dep)) return false;
+    const exports = L.checker.getSymbolAtLocation(dep)?.getExports();
+    let mutable = false;
+    exports?.forEach((sym: ts.Symbol) => {
+      mutable ||= L.checker.declarationsOf(sym).some((d) => ts.isVariableDeclaration(d) && ts.isVariableDeclarationList(d.parent) && (d.parent.flags & ts.NodeFlags.Const) === 0);
+    });
+    if (mutable) return false;
+    if (exports?.get("export=" as ts.__String) === undefined) return true;
+    const table = cjsKeptExportTableOf(dep);
+    return table !== null && table.properties.every((p) => (ts.isPropertyAssignment(p) && ts.isIdentifier(p.initializer)) || ts.isShorthandPropertyAssignment(p));
+  }
+
+  /** The CommonJS module `symbol` is the whole value of: its module symbol, or its `module.exports =` export. */
+  function wholeCjsModuleOf(L: Lowerer, symbol: ts.Symbol): ts.SourceFile | null {
+    const d = L.checker.declarationsOf(symbol)[0];
+    if (d === undefined) return null;
+    const sf = d.getSourceFile();
+    if (!isCjsJsFile(sf)) return null;
+    if (d === sf) return sf;
+    return L.checker.getSymbolAtLocation(sf)?.getExports().get("export=" as ts.__String) === symbol ? sf : null;
   }
 
 /** A checked-dynamic value whose any CALL throws the pointed fence: a
