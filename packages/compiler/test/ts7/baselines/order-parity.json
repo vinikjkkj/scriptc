@@ -20460,6 +20460,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27302-spread-of-a-view-granted-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27302-spread-of-a-view-granted-record.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2731-crypto-hash-handle.ts": {
    "order": [
     "<repo>/tests/corpus/2731-crypto-hash-handle.ts"
