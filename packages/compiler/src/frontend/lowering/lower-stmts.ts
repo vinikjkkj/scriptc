@@ -761,7 +761,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
 
 /** `const [a, b] = cond ? find(tags) : []`: the empty arm binds undefined to every name, so no value of the checker's `[...] | []` union is
  * built (mapping that union over a mapped tuple also crashes tsgo). The filled arm evaluates only when the condition holds. Null for every other shape. */
-function conditionalTupleDestructure(L: Lowerer, decl: ts.VariableDeclaration, isLet: boolean): IrStmt[] | null {
+function conditionalTupleDestructure(L: Lowerer, decl: ts.VariableDeclaration): IrStmt[] | null {
   const pattern = decl.name;
   if (!ts.isArrayBindingPattern(pattern) || decl.initializer === undefined) return null;
   const unwrap = (e: ts.Expression): ts.Expression => {
@@ -1870,7 +1870,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       if (tokenBound !== null) return tokenBound;
     }
     {
-      const guarded = conditionalTupleDestructure(L, decl, isLet);
+      const guarded = conditionalTupleDestructure(L, decl);
       if (guarded !== null) return guarded;
     }
     let init = L.lowerExpr(decl.initializer);
