@@ -99,9 +99,11 @@ export const DYN_HANDLE_TAG_NUM: Record<string, number> = {
   httpRes: 1,
   netSocket: 2,
   netServer: 3,
-  // 4..7 (h2Session, h2Stream, httpClientReq, httpAgent) are not listed:
-  // this lane has never emitted one, and a WRONG number here is a
-  // mis-tagged handle rather than a build error. See dynHandleTagNum.
+  // Every row of DYN_HANDLE_KINDS needs a number here (the enum of scr_runtime.h, by position): a missing one sends the build to
+  // the C emitter, and a WRONG one is a mis-tagged handle rather than a build error. See dynHandleTagNum.
+  http2Session: 4,
+  http2Stream: 5,
+  httpClientReq: 6,
   regex: 8,
   childStream: 9,
   date: 10,

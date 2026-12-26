@@ -20959,6 +20959,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27657-client-request-and-http2-handles-as-dynamic-values.ts": {
+   "order": [
+    "<repo>/tests/corpus/27657-client-request-and-http2-handles-as-dynamic-values.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2766-string-split-limit.ts": {
    "order": [
     "<repo>/tests/corpus/2766-string-split-limit.ts"
