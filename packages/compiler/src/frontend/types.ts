@@ -2425,13 +2425,14 @@ const NODE_CONNECT_OPTION_INTERFACES: ReadonlyMap<string, "net" | "tls"> = new M
   ["ConnectionOptions", "tls"],
 ]);
 
-/** True for those interfaces, an interface of the program's (or a package's) that extends one, an intersection
- * with one, and Partial / Readonly / Required / Pick / Omit over any of these. */
+/** True for those interfaces as @types/node declares them, the mapped types over them (Partial / Readonly /
+ * Required / Pick / Omit, a spread of one), and an interface or intersection that adds NO member of its own. A
+ * type that adds members (ioredis's RedisOptions) is the package's record, not Node's object. */
 function isNodeConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" | "isStdlibFile">, seen: Set<ts.Type> = new Set()): boolean {
   if (seen.has(t)) return false;
   seen.add(t);
   const { checker } = ctx;
-  if (t.flags & ts.TypeFlags.Intersection) return ts.constituentTypes(t).some((p) => isNodeConnectOptions(p, ctx, seen));
+  if (t.flags & ts.TypeFlags.Intersection) return ts.constituentTypes(t).every((p) => isNodeConnectOptions(p, ctx, seen));
   if (!(t.flags & ts.TypeFlags.Object)) return false;
   const alias = t.getAliasSymbol();
   if (alias && (alias.name === "Partial" || alias.name === "Readonly" || alias.name === "Required" || alias.name === "Pick" || alias.name === "Omit")) {
@@ -2445,18 +2446,14 @@ function isNodeConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" | "
   // No interface or class of its own: what a spread of one of these (or a mapped type over it) answers.
   if (!declarations.some((d) => ts.isInterfaceDeclaration(d) || ts.isClassDeclaration(d))) return holdsOnlyConnectOptions(t, ctx);
   const module = NODE_CONNECT_OPTION_INTERFACES.get(symbol!.name);
-  for (const d of declarations) {
-    if (!ts.isInterfaceDeclaration(d)) continue;
-    // A library declaration is in the set by NAME only: what it extends does not carry it in.
-    if (ctx.isStdlibFile(d.getSourceFile())) {
-      if (module !== undefined && isDeclaredInAmbientModule(d, module)) return true;
-      continue;
-    }
-    for (const clause of d.heritageClauses ?? []) {
-      if (clause.types.some((base) => isNodeConnectOptions(checker.getTypeAtLocation(base), ctx, seen))) return true;
-    }
-  }
-  return false;
+  const interfaces = declarations.filter(ts.isInterfaceDeclaration);
+  // Node's own, by where it is declared; what a library declaration extends does not carry it in.
+  if (module !== undefined && interfaces.some((d) => ctx.isStdlibFile(d.getSourceFile()) && isDeclaredInAmbientModule(d, module))) return true;
+  const own = interfaces.filter((d) => !ctx.isStdlibFile(d.getSourceFile()));
+  // `interface X extends TcpNetConnectOpts {}`: every base is one, and nothing is added.
+  if (own.length !== interfaces.length || own.some((d) => d.members.length !== 0)) return false;
+  const bases = own.flatMap((d) => (d.heritageClauses ?? []).flatMap((clause) => [...clause.types]));
+  return bases.length > 0 && bases.every((base) => isNodeConnectOptions(checker.getTypeAtLocation(base), ctx, seen));
 }
 
 /** An anonymous object type whose library members all come from the connect-option interfaces (and the two bases
@@ -2467,7 +2464,7 @@ function holdsOnlyConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" 
   let own = false;
   for (const p of checker.getPropertiesOfType(t)) {
     for (const d of checker.declarationsOf(p)) {
-      if (!ctx.isStdlibFile(d.getSourceFile())) continue;
+      if (!ctx.isStdlibFile(d.getSourceFile())) return false;
       const holder = d.parent;
       if (holder === undefined || !ts.isInterfaceDeclaration(holder) || holder.name === undefined) return false;
       const name = holder.name.text;
