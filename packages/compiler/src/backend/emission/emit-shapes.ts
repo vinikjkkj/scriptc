@@ -983,6 +983,9 @@ export interface ClassMeta {
         return "scr_fetch_init_trace_v";
       case "union":
         return E.tracedUnions.has(t.unionId) ? "scr_union_trace_v" : null;
+      // A socket holds its listeners and its own properties, and either may name what holds the socket.
+      case "netSocket":
+        return "scr_net_sock_trace_v";
       case "promise":
         return "scr_promise_trace_v";
       // A dyn value is unconditionally cycle-capable, and it was the one

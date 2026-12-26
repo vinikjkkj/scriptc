@@ -11977,6 +11977,7 @@ void scr_net_server_release_v(void *p);
 ScrNetSocket *scr_net_sock_retain(ScrNetSocket *s);
 void scr_net_sock_release(ScrNetSocket *s);
 void *scr_net_sock_retain_v(void *p);
+void scr_net_sock_trace_v(void *o, ScrTraceVisit visit, void *ctx);
 void scr_net_sock_release_v(void *p);
 
 ScrNetServer *scr_net_create_server(ScrClosure *handler /*moves, nullable*/, ScrNetConnFn fn); /* +1 */
