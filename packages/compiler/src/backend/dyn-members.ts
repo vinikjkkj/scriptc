@@ -369,6 +369,8 @@ export function dynMemberTable(
     }
     let nonEnumerable = false;
     for (let c: DynMemberClass | null = cls; c !== null; c = c.base) if (c.def.hiddenFields?.includes(f.name) === true) nonEnumerable = true;
+    // A symbol-keyed slot: a string-key walk (Object.keys, for-in, JSON) never lists a symbol key.
+    if (f.name.startsWith("Symbol(")) nonEnumerable = true;
     rows.push({ kind: "field", name: f.name, type: f.type, absentWhenUndefined: cls.def.absentFields?.includes(f.name) === true && cls.def.absentInit?.includes(f.name) !== true, ordk: ordinal === null ? 0 : ordinal + 1, ...(data !== undefined ? { data } : {}), ...(nonEnumerable ? { hidden: true as const } : {}) });
     pushShadows(f.name);
   }
