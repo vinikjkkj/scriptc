@@ -9,9 +9,14 @@ for l in subprocess.run(['nm', '-n', '--defined-only', binp], capture_output=Tru
     if len(f) == 3 and f[1] in 'tTwW': syms.append((int(f[0], 16), f[2]))
 addrs = [a for a, _ in syms]
 maps, stacks, head = [], [], []
+pins, runs, pinsum = [], [], ''
 for l in open(dumpf):
     if l.startswith('S '):
         f = l.split(); stacks.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
+    elif l.startswith('P '):
+        f = l.split(); pins.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
+    elif l.startswith('PINSUM'): pinsum = l.rstrip()
+    elif l.startswith('RUN '): runs.append([int(x) for x in l.split()[1:]])
     elif l.startswith('M '):
         f = l[2:].split()
         lo, hi = (int(x, 16) for x in f[0].split('-'))
@@ -54,3 +59,25 @@ def table(title, d, n, fmt):
 table('by allocator (runtime type)', types, 30, lambda k, v: k)
 table('by program owner (first program frame)', owners, 30, lambda k, v: k)
 table('by owner and allocator', rows, 45, lambda k, v: f'{k[0]} :: {k[1]}' + (f' (called by {v[2]})' if v[2] else ''))
+
+# every owner down to 16 KiB, with three program frames: the chain that says which object the block belongs to
+def chain(fr):
+    ns = [name(a) for a in fr]
+    prog = [n for n in ns if not is_runtime(n)][:3]
+    k = next((i for i, n in enumerate(ns) if not is_runtime(n)), None)
+    rt = [n for n in (ns if k is None else ns[:k]) if not n.startswith(('lib:', '?'))]
+    return (' < '.join(prog) or '(runtime only: ' + ' < '.join(rt[-3:] or ns[:3]) + ')'), (rt[0] if rt else 'direct') + (' via ' + rt[-1] if len(rt) > 1 else '')
+def full(title, items, floor):
+    agg = {}
+    for b, c, fr in items:
+        r = agg.setdefault(chain(fr), [0, 0]); r[0] += b; r[1] += c
+    shown = [(k, v) for k, v in sorted(agg.items(), key=lambda kv: -kv[1][0]) if v[0] >= floor]
+    print(f'\n## {title}: rows of {floor} B and more cover {sum(v[0] for _, v in shown)} of {sum(v[0] for v in agg.values())} B')
+    for (owner, typ), v in shown:
+        print(f'ROW|{v[0]}|{v[1]}|{typ}|{owner}')
+full('FULL owners at the live peak', stacks, 16384)
+if pinsum:
+    print('\n## ' + pinsum)
+    for k, n, b in runs:
+        print(f'FREERUN|{1 << k}..{(2 << k) - 1}|runs={n}|bytes={b}')
+    full('FULL blocks standing in mostly free pages', pins, 4096)

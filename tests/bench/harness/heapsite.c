@@ -34,6 +34,77 @@ static __thread int busy;
 static int on;
 static long long live, peak, lost, dirty, nstacks;
 static struct mallinfo2 peak_mi;
+/* HS_PIN=1: at every 4 MiB of new peak, the free runs of the brk heap between live blocks (by size), and the live blocks standing in pages that are
+ * mostly free (under 1 KiB live in 4 KiB), per stack: what keeps those pages from ever being returned. */
+static int pin_on;
+static char *heap_lo;
+static long long pin_peak;
+static uint8_t *cells;      /* one byte per 16 bytes of heap: covered by a live chunk */
+static uint32_t *page_live; /* live bytes per 4 KiB page */
+static long long pin_bytes[NSTACK], pin_count[NSTACK];
+static long long pin_runs[40], pin_run_bytes[40], pin_heap, pin_live, pin_pages, pin_sparse;
+#define PIN_SPAN ((size_t)1 << 30)
+/* the start of the brk heap as the kernel maps it */
+static char *heap_start(void) {
+  char *at = sbrk(0);
+  FILE *m = fopen("/proc/self/maps", "r");
+  if (m == NULL) return at;
+  char l[512];
+  while (fgets(l, sizeof l, m) != NULL)
+    if (strstr(l, "[heap]") != NULL) at = (char *)(uintptr_t)strtoull(l, NULL, 16);
+  fclose(m);
+  return at;
+}
+static void pin_scan(void) {
+  char *hi = sbrk(0);
+  size_t span = (size_t)(hi - heap_lo);
+  if (span == 0 || span > PIN_SPAN) return;
+  memset(cells, 0, span / 16);
+  memset(page_live, 0, (span / 4096 + 1) * sizeof *page_live);
+  memset(pin_bytes, 0, sizeof pin_bytes);
+  memset(pin_count, 0, sizeof pin_count);
+  memset(pin_runs, 0, sizeof pin_runs);
+  memset(pin_run_bytes, 0, sizeof pin_run_bytes);
+  pin_live = 0;
+  for (size_t i = 0; i < NPTR; i++) {
+    char *p = (char *)ptrs[i].p;
+    if (ptrs[i].p <= 1 || p < heap_lo + 16 || p >= hi) continue;
+    size_t a = (size_t)(p - 16 - heap_lo), n = ptrs[i].phys;
+    if (a + n > span) continue;
+    memset(cells + a / 16, 1, n / 16);
+    pin_live += (long long)n;
+    for (size_t o = a; o < a + n;) {
+      size_t take = 4096 - o % 4096;
+      if (take > a + n - o) take = a + n - o;
+      page_live[o / 4096] += (uint32_t)take;
+      o += take;
+    }
+  }
+  pin_heap = (long long)span;
+  for (size_t i = 0, start = 0; i <= span / 16; i++) {
+    if (i < span / 16 && !cells[i]) continue;
+    size_t n = (i - start) * 16;
+    if (n != 0) {
+      int k = 63 - __builtin_clzll((unsigned long long)n);
+      pin_runs[k]++;
+      pin_run_bytes[k] += (long long)n;
+    }
+    start = i + 1;
+  }
+  pin_pages = (long long)(span / 4096);
+  pin_sparse = 0;
+  for (size_t k = 0; k < span / 4096; k++)
+    if (page_live[k] > 0 && page_live[k] < 1024) pin_sparse++;
+  for (size_t i = 0; i < NPTR; i++) {
+    char *p = (char *)ptrs[i].p;
+    if (ptrs[i].p <= 1 || p < heap_lo + 16 || p >= hi) continue;
+    uint32_t v = page_live[(size_t)(p - heap_lo) / 4096];
+    if (v > 0 && v < 1024) {
+      pin_bytes[ptrs[i].stack] += (long long)ptrs[i].phys;
+      pin_count[ptrs[i].stack]++;
+    }
+  }
+}
 
 static void *raw_mmap(size_t n) {
   long r = syscall(SYS_mmap, NULL, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0L);
@@ -69,6 +140,10 @@ static void snapshot(void) {
   peak = live;
   for (uint32_t i = 0; i < NSTACK; i++) { stacks[i].pbytes = stacks[i].bytes; stacks[i].pcount = stacks[i].count; }
   peak_mi = mallinfo2();
+  if (pin_on && live > pin_peak + (4 << 20)) {
+    pin_peak = live;
+    pin_scan();
+  }
   dirty = 1;
 }
 
@@ -164,6 +239,17 @@ static void dump(void) {
         for (uint32_t k = 0; k < stacks[i].n; k++) fprintf(o, " %lx", (unsigned long)(uintptr_t)stacks[i].f[k]);
         fputc('\n', o);
       }
+      if (pin_on) {
+        fprintf(o, "PINSUM heap=%lld live_in_heap=%lld at_live=%lld pages=%lld sparse_pages=%lld\n", pin_heap, pin_live, pin_peak, pin_pages, pin_sparse);
+        for (int k = 0; k < 40; k++)
+          if (pin_runs[k] != 0) fprintf(o, "RUN %d %lld %lld\n", k, pin_runs[k], pin_run_bytes[k]);
+        for (uint32_t i = 0; i < NSTACK; i++) {
+          if (stacks[i].hash == 0 || pin_bytes[i] <= 0) continue;
+          fprintf(o, "P %lld %lld", pin_bytes[i], pin_count[i]);
+          for (uint32_t k = 0; k < stacks[i].n; k++) fprintf(o, " %lx", (unsigned long)(uintptr_t)stacks[i].f[k]);
+          fputc('\n', o);
+        }
+      }
       FILE *m = fopen("/proc/self/maps", "r");
       if (m != NULL) {
         char l[512];
@@ -205,6 +291,12 @@ __attribute__((constructor)) static void hs_init(void) {
   atexit(dump);
   pthread_t t;
   if (pthread_create(&t, NULL, writer, NULL) == 0) pthread_detach(t);
+  if (getenv("HS_PIN") != NULL) {
+    heap_lo = heap_start();
+    cells = raw_mmap(PIN_SPAN / 16);
+    page_live = raw_mmap((PIN_SPAN / 4096 + 1) * sizeof *page_live);
+    pin_on = cells != NULL && page_live != NULL;
+  }
   busy = 0;
   on = 1;
   hs_plant_three_mib();
