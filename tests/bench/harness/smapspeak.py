@@ -49,12 +49,14 @@ def idle_counters(pid):  # lab: CPU ticks of the process, voluntary context swit
         return (time.time(), ticks, sw, n, flt)
     except Exception: return None
 wake0 = None
+idle_rss = []  # lab: (time, VmRSS) over the idle window; its median is the idle figure, not one sample
 def snap(pid):
     try:
         with open(f'/proc/{pid}/smaps') as f: return f.read()
     except Exception: return None
 while p.poll() is None:
     r = rss_kb(p.pid)
+    if r is not None and wake0 is not None and idle is None and (not idle_rss or time.time() - idle_rss[-1][0] >= 0.25): idle_rss.append((time.time(), r))
     if r is not None:
         samples += 1
         if samples % 50 == 0: tl.append((round(time.time() - t0, 2), r))
@@ -87,6 +89,9 @@ while p.poll() is None:
                 print('SMAPSTRACE|calls|%d lines|%s' % (len(lines), ' '.join('%s=%d' % kv for kv in sorted(calls.items(), key=lambda kv: -kv[1]))), file=sys.stderr)
                 for l in lines[:700]: print('SMAPSTRACE|' + l[:200], file=sys.stderr)
             w = idle_counters(p.pid)
+            if idle_rss:
+                v = sorted(x for _, x in idle_rss)
+                print('SMAPS|%s|IDLERSS|n=%d|median=%d|min=%d|max=%d' % (os.path.basename(out), len(v), v[len(v) // 2], v[0], v[-1]), file=sys.stderr)
             if w and wake0:
                 print('SMAPS|%s|IDLEWAKE|secs=%.1f|cpu_ms=%d|wakeups=%d|threads=%d|minflt=%d|rss=%d' % (os.path.basename(out), w[0] - wake0[0], (w[1] - wake0[1]) * 1000 // os.sysconf('SC_CLK_TCK'), w[2] - wake0[2], w[3], w[4] - wake0[4], r or 0), file=sys.stderr)
     time.sleep(0.01)
