@@ -9349,6 +9349,35 @@ function implicitLiteralIndex(widened: ts.Type, ctx: TypeMapperCtx): boolean {
  * (`exports.errorObj.e = err`): that write is what the empty record could not hold. An options literal that merely CONTAINS `{}`
  * (`createSocket({ type: 'udp4', signal: {} })`) keeps its static shape. Over-approximate by name within one file, never across files. */
 const jsPropertyWrites = new WeakMap<ts.SourceFile, ReadonlySet<string>>();
+const jsUnknownWrites = new WeakMap<ts.SourceFile, Map<string, ts.BinaryExpression[]>>();
+
+/** True when property `p`, declared by an object literal of a JavaScript file, is assigned a value that file types as
+ * `any`/`unknown` or possibly undefined. */
+function jsPropertyTakesUnknown(checker: ts.TypeChecker, p: ts.Symbol): boolean {
+  const decl = checker.declarationsOf(p)[0];
+  if (decl === undefined || !(ts.isPropertyAssignment(decl) || ts.isShorthandPropertyAssignment(decl)) || !isJsSourceFile(decl.getSourceFile())) return false;
+  const sf = decl.getSourceFile();
+  let writes = jsUnknownWrites.get(sf);
+  if (writes === undefined) {
+    const found = new Map<string, ts.BinaryExpression[]>();
+    ts.walkPreorder(sf, (n) => {
+      if (!ts.isBinaryExpression(n) || n.operatorToken.kind !== ts.SyntaxKind.EqualsToken || !ts.isPropertyAccessExpression(n.left)) return;
+      const list = found.get(n.left.name.text);
+      if (list === undefined) found.set(n.left.name.text, [n]);
+      else list.push(n);
+    });
+    writes = found;
+    jsUnknownWrites.set(sf, writes);
+  }
+  const open = ts.TypeFlags.Any | ts.TypeFlags.Unknown | ts.TypeFlags.Undefined;
+  return (writes.get(p.name) ?? []).some((write) => {
+    const target = checker.getSymbolAtLocation((write.left as ts.PropertyAccessExpression).name);
+    if (target === undefined || checker.declarationsOf(target)[0] !== decl) return false;
+    const value = checker.getTypeAtLocation(write.right);
+    return (value.flags & open) !== 0 || (value.isUnionType() && ts.constituentTypes(value).some((t: ts.Type) => (t.flags & ts.TypeFlags.Undefined) !== 0));
+  });
+}
+
 function jsFileAssignsProperty(sf: ts.SourceFile, name: string): boolean {
   let names = jsPropertyWrites.get(sf);
   if (names === undefined) {
@@ -9836,6 +9865,12 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
         if (!dataMember && !ordinaryCallableMember) return null;
       }
       const fieldTs = checker.getTypeOfSymbol(p);
+      // A scalar field an authored-JavaScript literal starts with, that the file later assigns a value of unknown kind
+      // (socks: `remoteHost.host = this.options.proxy.ipaddress`): Node stores whatever it is, so the slot is the dyn.
+      if (fieldTs.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike) && jsPropertyTakesUnknown(checker, p)) {
+        fields.push({ name: p.name, type: DYN });
+        continue;
+      }
       // GENERIC-callable members leave the shape (no single closure slot
       // can hold them — see isGenericCallableMemberType): the shape keeps
       // its data fields, and calls of the member monomorphize per call
