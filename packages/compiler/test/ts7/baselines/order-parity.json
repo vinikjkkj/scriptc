@@ -20409,6 +20409,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27141-symbol-keys-on-a-dynamic-client-request.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27141-symbol-keys-on-a-dynamic-client-request.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2715-data-only-decl-file-class-intersection.ts": {
    "order": [
     "<repo>/tests/corpus/2715-data-only-decl-file-class-intersection.ts"
