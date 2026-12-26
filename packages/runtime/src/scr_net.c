@@ -320,7 +320,10 @@ static int scr_w32_getsockopt(int fd, int level, int name, void *val, socklen_t 
 
 static ssize_t scr_w32_read(int fd, void *buf, size_t len) {
   int n = recv((SOCKET)fd, (char *)buf, len > 0x40000000 ? 0x40000000 : (int)len, 0);
-  if (n < 0) scr_w32_seterr();
+  if (n < 0) {
+    scr_w32_seterr();
+    if (errno == ECONNABORTED) errno = ECONNRESET; /* libuv: a reset read is ECONNRESET on every platform */
+  }
   return n;
 }
 
