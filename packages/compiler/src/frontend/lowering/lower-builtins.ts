@@ -50,7 +50,7 @@ import { dynBuiltinFnValueOf } from "./lower-fnvalue.js";
 import { registerHttpClientFnBinding } from "./lower-server.js";
 import { lowerDateLocaleFormat } from "./lower-numfmt.js";
 import { dnsAnswerUnion } from "./lower-dgram.js";
-import { isDynErrorClass, STATS_TYPE_INDEX, KEYOBJ, HASH_T, HMAC_T, CIPHER_T, DECIPHER_T, BOOL, BYTES_U8, CAUGHT, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTREAM_T, IrExpr, IrFunction, IrLibFn, IrLocal, IrStmt, IrType, JSVAL, NULL_T, SEARCH_PARAMS_T, SPAWNRES_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, DATE_T, canBoxFuncIntoDyn, canConvertToDyn, funcOf, isUnitType, typeEquals, typeKey, BIGINT } from "../../ir/nodes.js";
+import { isBlobArm, isDynErrorClass, STATS_TYPE_INDEX, KEYOBJ, HASH_T, HMAC_T, CIPHER_T, DECIPHER_T, BOOL, BYTES_U8, CAUGHT, CHILD_T, CHILDSTREAM_T, DYN, F64, FSWATCHER_T, PROCSTREAM_T, IrExpr, IrFunction, IrLibFn, IrLocal, IrStmt, IrType, JSVAL, NULL_T, SEARCH_PARAMS_T, SPAWNRES_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, DATE_T, canBoxFuncIntoDyn, canConvertToDyn, funcOf, isUnitType, typeEquals, typeKey, BIGINT } from "../../ir/nodes.js";
 import { FN_CTOR_EXPORT_GLOBALS, jsonModuleOfRequire } from "./lower-modules.js";
 import { requireDepValueOf } from "./lower-island.js";
 import { lowerProvenRuntimeRequire } from "./lower-require-dead.js";
@@ -5187,9 +5187,14 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
             return shape.fields.every((f) => viaDynOk(f.type, seen)) && (shape.indexValue === undefined || viaDynOk(shape.indexValue, seen));
           }
           case "union": {
+            // A recursive union (`V = ... | V[] | { [k: string]: V }`) re-enters itself through its own arms.
+            if (seen.has(`u:${t.unionId}`)) return true;
+            seen.add(`u:${t.unionId}`);
             const def = L.unions.get(t.unionId);
             return def !== undefined && def.arms.every((a) => viaDynOk(a, seen));
           }
+          // The Blob arm holds its own dyn value.
+          case "opaque": return isBlobArm(t);
           default: return false;
         }
       };

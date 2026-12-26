@@ -13,7 +13,7 @@ import * as ts from "../ts7/adapter.js";
 import { dirname, relative } from "node:path";
 import type { Lowerer, WidthLift } from "./lowerer.js";
 import { strictAt } from "./lower-protoescape.js";
-import { EVAL_STATIC_CLASSES, RUNTIME_EMITTER_CLASS, STATS_FIELD_INDEX, DATE_T, strandTrap, BIGINT, BOOL, BYTES_ELEM_SIZE, bytesOf, BYTES_U8, bytesValueType, CAUGHT, DYN, internalSlotFields, ownMaskBit, isUndefinedArmedUnion, type IrLibFn, type IrNumBinOp, canBoxClassIntoDyn, DYN_HANDLE_KINDS, F64, IrExpr, IrFunction, IrGlobal, IrJsOp, IrLocal, type IrParam, IrRecordShape, IrStmt, IrType, JSVAL, KEYOBJ, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isDynBytes, isJsonSafeType, isRefCounted, isUnitType, jsOpResultKind, httpReqIsReadableIn, shapeHasAccessorSlots, streamDuplexWidensToWritable, typeEquals, typeKey } from "../../ir/nodes.js";
+import { isBlobArm, EVAL_STATIC_CLASSES, RUNTIME_EMITTER_CLASS, STATS_FIELD_INDEX, DATE_T, strandTrap, BIGINT, BOOL, BYTES_ELEM_SIZE, bytesOf, BYTES_U8, bytesValueType, CAUGHT, DYN, internalSlotFields, ownMaskBit, isUndefinedArmedUnion, type IrLibFn, type IrNumBinOp, canBoxClassIntoDyn, DYN_HANDLE_KINDS, F64, IrExpr, IrFunction, IrGlobal, IrJsOp, IrLocal, type IrParam, IrRecordShape, IrStmt, IrType, JSVAL, KEYOBJ, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isDynBytes, isJsonSafeType, isRefCounted, isUnitType, jsOpResultKind, httpReqIsReadableIn, shapeHasAccessorSlots, streamDuplexWidensToWritable, typeEquals, typeKey } from "../../ir/nodes.js";
 import { lowerAbortProperty } from "./lower-abort.js";
 import { lowerEventProperty } from "./lower-event.js";
 import { builtinImportAwaitSpecOf, cjsRequireAliasTargetOf, cjsRequireBindingValueOf, dynImportBindingDeclOf, requireDepValueOf } from "./lower-island.js";
@@ -6029,7 +6029,12 @@ function instanceofGuardArm(L: Lowerer, rhs: ts.Expression, unionId: string): Ir
       // the whole value, undefined arm included, so no sole-arm proof exists.
       // Bridging it threw `undefined is not representable in the target
       // union` for `(d as { _id?: unknown })._id` where Node answers undefined.
-      if (narrowed.kind === "dyn") return expr;
+      if (narrowed.kind === "dyn") {
+        // Except `Blob` / `File` (both DYN): the union's Blob arm holds the value, so an `instanceof` narrowing extracts it.
+        const name = L.typeOf(node).getSymbol()?.name;
+        const tag = name === "Blob" || name === "File" ? (L.unions.get(expr.type.unionId)?.arms.findIndex(isBlobArm) ?? -1) : -1;
+        return tag < 0 ? expr : { kind: "unionNarrow", unionId: expr.type.unionId, tag, value: expr, type: DYN, loc: expr.loc };
+      }
       const sole = soleSolidArm(L, expr.type.unionId);
       if (sole !== null) return checkedArmBridge(L, expr, sole, expr.loc);
       return expr;
@@ -22323,6 +22328,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
   function typeofAnswer(arm: IrType): string | null {
     // A per-evaluation class value answers like the class it stands for.
     if (arm.kind === "object" && EVAL_STATIC_CLASSES.has(arm.className)) return "function";
+    if (isBlobArm(arm)) return "object";
     switch (arm.kind) {
       case "f64": return "number";
       case "string": return "string";

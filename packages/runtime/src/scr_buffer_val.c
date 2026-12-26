@@ -28,7 +28,6 @@ const char *scr_enc_canon_dyn_pub(const ScrDyn *enc, bool lenient);
  * of Blob.prototype. Both are absent from the prototype, so reading them answers
  * undefined. That is recorded in the slice report as the remaining gap. */
 
-#define SCR_BLOB_KEY_BYTES "\x01" "b"
 #define SCR_BLOB_KEY_TYPE "\x01" "t"
 #define SCR_BLOB_KEY_NAME "\x01" "n"
 #define SCR_BLOB_KEY_LM "\x01" "m"
