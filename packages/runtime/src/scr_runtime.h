@@ -11955,6 +11955,7 @@ void scr_net_sock_on_close(ScrNetSocket *s, ScrClosure *cb /*moves*/, ScrNetClos
                             bool once);
 void scr_net_sock_on_error(ScrNetSocket *s, ScrClosure *cb /*moves*/, ScrChildErrFn fn, bool once);
 void scr_net_sock_on_connect(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool once);
+void scr_net_sock_drop_readers(ScrNetSocket *s);
 void scr_net_sock_on_established(ScrNetSocket *s, ScrClosure *cb /*moves*/);
 /* The paused-mode surface (the demux path: once('readable') + read(1) +
  * unshift + emit('connection')). 'readable' listeners are consumers —
