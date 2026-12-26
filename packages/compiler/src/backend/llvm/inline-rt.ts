@@ -185,36 +185,53 @@ function bytesSet(): string[] {
   ];
 }
 
+/** The rewrite over a whole text, for the tests. */
 export function inlineRuntimeHelpers(text: string): string {
-  let out = text;
-  const defs: string[] = [];
-  for (const r of RETAINS) {
-    const call = `call ptr @${r.sym}(`;
-    if (!out.includes(call)) continue;
-    out = out.split(call).join(`call ptr @${r.name}(`);
-    defs.push(...r.body(), ``);
-  }
-  const declared = (sym: string): boolean => out.includes(`@${sym}(`) && new RegExp(`^declare [^\\n]* @${sym}\\(`, "m").test(out);
-  const extra: string[] = [];
+  const blocks = [text];
+  inlineRuntimeBlocks(blocks);
+  return blocks.join("\n");
+}
+
+/** Rewrites the module's text blocks (text-blocks.ts) in place, in one pass over each. */
+export function inlineRuntimeBlocks(blocks: string[]): void {
+  const swaps: readonly { from: string; to: string; body: () => string[] }[] = [
+    { from: "double @scr_bytes_get_fast_undef", to: "sc_inl_bytes_get_undef", body: () => bytesGet(true) },
+    { from: "double @scr_bytes_get_fast", to: "sc_inl_bytes_get", body: () => bytesGet(false) },
+    { from: "void @scr_bytes_set_fast", to: "sc_inl_bytes_set", body: () => bytesSet() },
+  ];
+  // `<return type> @<callee>` of every call this pass renames.
+  const renames = new Map<string, string>();
+  for (const r of RETAINS) renames.set(`ptr @${r.sym}`, r.name);
   // The tables hold the TARGETS' full names (scr_big_release), so llvm-runtime-abi.test.ts checks each against its header prototype; the adapter is `<target>_v`.
+  for (const target of DIRECT_RETAINS) renames.set(`ptr @${target}_v`, target);
+  for (const target of DIRECT_RELEASES) renames.set(`void @${target}_v`, target);
+  for (const s of swaps) renames.set(s.from, s.to);
+
+  const called = new Set<string>();
+  const declared = new Set<string>();
+  const rename = (m: string, ret: string, sym: string): string => {
+    const key = `${ret} @${sym}`;
+    const to = renames.get(key);
+    if (to === undefined) return m;
+    called.add(key);
+    return `call ${ret} @${to}(`;
+  };
+  for (let i = 0; i < blocks.length; i++) {
+    const out = blocks[i]!.replace(/call (ptr|void|double) @(scr_\w+)\(/g, rename);
+    blocks[i] = out;
+    if (out.includes("declare ")) for (const m of out.matchAll(/^declare [^\n]* @(\w+)\(/gm)) declared.add(m[1]!);
+  }
+
+  const defs: string[] = [];
+  for (const r of RETAINS) if (called.has(`ptr @${r.sym}`)) defs.push(...r.body(), ``);
+  const extra: string[] = [];
   for (const [targets, ret] of [[DIRECT_RETAINS, "ptr"], [DIRECT_RELEASES, "void"]] as const) {
     for (const target of targets) {
-      const from = `call ${ret} @${target}_v(`;
-      if (!out.includes(from)) continue;
-      out = out.split(from).join(`call ${ret} @${target}(`);
-      if (!declared(target)) extra.push(`declare ${ret} @${target}(ptr)`);
+      if (called.has(`${ret} @${target}_v`) && !declared.has(target)) extra.push(`declare ${ret} @${target}(ptr)`);
     }
   }
-  if (extra.length > 0) out = `${out}\n${extra.join("\n")}\n`;
-  const swaps: readonly { from: string; to: string; body: () => string[] }[] = [
-    { from: "call double @scr_bytes_get_fast_undef(", to: "call double @sc_inl_bytes_get_undef(", body: () => bytesGet(true) },
-    { from: "call double @scr_bytes_get_fast(", to: "call double @sc_inl_bytes_get(", body: () => bytesGet(false) },
-    { from: "call void @scr_bytes_set_fast(", to: "call void @sc_inl_bytes_set(", body: () => bytesSet() },
-  ];
-  for (const s of swaps) {
-    if (!out.includes(s.from)) continue;
-    out = out.split(s.from).join(s.to);
-    defs.push(...s.body(), ``);
-  }
-  return defs.length === 0 ? out : `${out}\n; runtime helpers inlined into the program, see backend/llvm/inline-rt.ts\n${defs.join("\n")}\n`;
+  for (const s of swaps) if (called.has(s.from)) defs.push(...s.body(), ``);
+  const last = blocks.length - 1;
+  if (extra.length > 0) blocks[last] += `\n${extra.join("\n")}\n`;
+  if (defs.length > 0) blocks[last] += `\n; runtime helpers inlined into the program, see backend/llvm/inline-rt.ts\n${defs.join("\n")}\n`;
 }

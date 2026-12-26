@@ -10,8 +10,19 @@ const STR_UNION_CALL =
   /call ptr @scr_union_new_ref\(i32 ([^,()]+), ptr ([^,()]+), ptr @scr_str_retain_v, ptr @scr_str_release_v, ptr null\)/g;
 const UNION_DECL = "declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)";
 
-export function rewriteStringUnions(text: string): string {
-  const out = text.replace(STR_UNION_CALL, (_m, tag: string, v: string) => `${respell(`ptr`, `new_str`, `i32 ${tag}`, `ptr ${v}`)}`);
-  if (out === text) return text;
-  return out.split(UNION_DECL).join(`${UNION_DECL}\ndeclare ptr @scr_union_new_str(i32, ptr)`);
+/** Rewrites the module's text blocks (text-blocks.ts) in place. */
+export function rewriteStringUnions(blocks: string[]): void {
+  let called = false;
+  for (let i = 0; i < blocks.length; i++) {
+    const text = blocks[i]!;
+    const out = text.replace(STR_UNION_CALL, (_m, tag: string, v: string) => respell(`ptr`, `new_str`, `i32 ${tag}`, `ptr ${v}`));
+    if (out === text) continue;
+    called = true;
+    blocks[i] = out;
+  }
+  // The declaration goes in only once some block named the entry point.
+  if (!called) return;
+  for (let i = 0; i < blocks.length; i++) {
+    if (blocks[i]!.includes(UNION_DECL)) blocks[i] = blocks[i]!.split(UNION_DECL).join(`${UNION_DECL}\ndeclare ptr @scr_union_new_str(i32, ptr)`);
+  }
 }
