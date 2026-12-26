@@ -814,12 +814,19 @@ export function emitRecordShapes(host: ShapeHost, mod: IrModule): { typeDefs: st
         `  call void @scr_dynview_unreg(ptr %o, ptr %uvv, ptr @${mangleRecordRelease(shape.id)})`,
       );
     }
+    // A lazy slot's member owns either a closure or a dynamic function (IrRecordShape.lazyFn).
+    const lazySlot = (m: { type: IrType }): boolean => shape.lazyFn === true && m.type.kind === "func";
+    const memberRelease = (m: { type: IrType }): string => {
+      if (!lazySlot(m)) return releaseSym(host, m.type);
+      host.declare(`declare void @scr_lazy_clo_release(ptr)`);
+      return "@scr_lazy_clo_release";
+    };
     let t = 0;
     for (const m of refMembers) {
       rel.push(
         `  %f${t} = getelementptr inbounds %${struct}, ptr %o, i64 0, i32 ${m.index}`,
         `  %v${t} = load ptr, ptr %f${t}`,
-        `  call void ${releaseSym(host, m.type)}(ptr %v${t}) ; ${m.name}`,
+        `  call void ${memberRelease(m)}(ptr %v${t}) ; ${m.name}`,
       );
       t++;
     }
@@ -908,10 +915,13 @@ export function emitRecordShapes(host: ShapeHost, mod: IrModule): { typeDefs: st
         `entry:`,
       ];
       tracedMembers.forEach((m, i) => {
+        if (lazySlot(m)) host.declare(`declare void @scr_lazy_clo_trace(ptr, ptr, ptr)`);
         tr.push(
           `  %f${i} = getelementptr inbounds %${struct}, ptr %o, i64 0, i32 ${m.index}`,
           `  %v${i} = load ptr, ptr %f${i}`,
-          `  call void %visit(ptr %v${i}, ptr %ctx) ; ${m.name}`,
+          lazySlot(m)
+            ? `  call void @scr_lazy_clo_trace(ptr %v${i}, ptr %visit, ptr %ctx) ; ${m.name}`
+            : `  call void %visit(ptr %v${i}, ptr %ctx) ; ${m.name}`,
         );
       });
       tr.push(`  ret void`, `}`, ``);
@@ -933,7 +943,7 @@ export function emitRecordShapes(host: ShapeHost, mod: IrModule): { typeDefs: st
         gf.push(
           `  %f${i} = getelementptr inbounds %${struct}, ptr %o, i64 0, i32 ${m.index}`,
           `  %v${i} = load ptr, ptr %f${i}`,
-          `  call void ${releaseSym(host, m.type)}(ptr %v${i}) ; ${m.name} (acyclic)`,
+          `  call void ${memberRelease(m)}(ptr %v${i}) ; ${m.name} (acyclic)`,
         );
       });
       gf.push(`  call void @scr_obj_free_note()`, `  call void @scr_cyc_free(ptr %o)`, `  ret void`, `}`, ``);

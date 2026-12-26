@@ -9895,6 +9895,10 @@ class LlEmitter {
           }
         }
         const { ptr, type } = this.recordFieldPtr(obj.name, e.shapeId, e.field);
+        if (e.type.kind === "func" && this.recordsById.get(e.shapeId)?.lazyFn === true) {
+          this.declare(`declare void @scr_lazy_clo_fill(ptr, ptr)`);
+          B.line(`call void @scr_lazy_clo_fill(ptr ${ptr}, ptr @${this.dyn.dynCheckHelper(e.type)})`);
+        }
         const v = this.loadField(ptr, type);
         if (isRefCounted(e.type)) return this.own({ name: this.retainValue(v, e.type), type: e.type });
         return { name: v, type: e.type };

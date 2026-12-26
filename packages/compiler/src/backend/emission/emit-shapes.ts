@@ -54,6 +54,11 @@ export const KEYIX_MEMBER = "sc_kx";
  * ordinals in the order they were first written (the runtime's scr_ord_note / scr_ord_forget). Last in the struct. */
 export const KEYLIST_MEMBER = "sc_ol";
 
+/** The release of one member: a lazy slot's owns either a closure or a dynamic function. */
+function memberReleaseC(s: { lazyFn?: true }, type: IrType, expr: string): string {
+  return s.lazyFn === true && type.kind === "func" ? `scr_lazy_clo_release(${expr})` : releaseCallC(type, expr);
+}
+
 /** The C condition under which field `fieldName` of `shape` is one of the
  * receiver's OWN keys — the single question Object.keys, JSON.stringify,
  * the record→dyn walker and Object.hasOwn all ask, spelled once so they
@@ -204,6 +209,8 @@ export interface ClassMeta {
        * (dyn-typed) field by new/release/trace. */
       view?: true;
       canon?: true;
+      /** Lazy function slots (IrRecordShape.lazyFn): a function member holds a closure or the dynamic function it is adapted from. */
+      lazyFn?: true;
       /** A record with several key orders (IrRecordShape.keyOrders): one more trailing plain byte, carried by neither the RC
        * members nor the trace. */
       keyOrders?: string[][];
@@ -249,6 +256,7 @@ export interface ClassMeta {
         ...(rec.ownmask ? { ownmask: true as const } : {}),
         ...(rec.srcproto ? { srcproto: true as const } : {}),
         ...(rec.view ? { view: true as const } : {}),
+        ...(rec.lazyFn ? { lazyFn: true as const } : {}),
         ...(rec.canon ? { canon: true as const } : {}),
         ...(rec.keyOrders ? { keyOrders: rec.keyOrders } : {}),
         ...(rec.keyList ? { keyList: true as const } : {}),
@@ -430,7 +438,7 @@ export interface ClassMeta {
         for (const m of rcMembers(s)) {
           if (!isRefCounted(m.type)) continue;
           const field = `o->${m.member}`;
-          out.push(`    if (${field}) ${releaseCallC(m.type, field)};`);
+          out.push(`    if (${field}) ${memberReleaseC(s, m.type, field)};`);
         }
         out.push(
           `    scr_obj_free_note();`,
@@ -483,7 +491,7 @@ export interface ClassMeta {
       for (const m of rcMembers(s)) {
         if (!isRefCounted(m.type)) continue;
         const field = `o->${m.member}`;
-        out.push(`    if (${field}) ${releaseCallC(m.type, field)};`);
+        out.push(`    if (${field}) ${memberReleaseC(s, m.type, field)};`);
       }
       out.push(
         `    scr_obj_free_note();`,
@@ -507,7 +515,7 @@ export interface ClassMeta {
         `  ${s.struct} *o = (${s.struct} *)o0;`,
         ...(cbit ? [`  if (!(scr_cyc_hdr(o)->blk & SCR_CYC_CBIT)) return; /* no container ever stored: no edge to visit */`] : []),
         ...tracedFields.map(
-          (m) => `  visit(o->${m.member}, ctx); /* ${m.name} */`,
+          (m) => s.lazyFn === true && m.type.kind === "func" ? `  scr_lazy_clo_trace(o->${m.member}, visit, ctx); /* ${m.name} */` : `  visit(o->${m.member}, ctx); /* ${m.name} */`,
         ),
         `}`,
         `${E.link}void ${s.gcFree}(void *o0) {`,
@@ -520,13 +528,13 @@ export interface ClassMeta {
               ...(cbit
                 ? [
                     `  if (!(scr_cyc_hdr(o)->blk & SCR_CYC_CBIT)) {`,
-                    ...tracedFields.map((m) => `    if (o->${m.member}) ${releaseCallC(m.type, `o->${m.member}`)}; /* ${m.name} (bit clear) */`),
+                    ...tracedFields.map((m) => `    if (o->${m.member}) ${memberReleaseC(s, m.type, `o->${m.member}`)}; /* ${m.name} (bit clear) */`),
                     `  }`,
                   ]
                 : []),
               ...untracedRefFields.map((m) => {
                 const field = `o->${m.member}`;
-                return `  if (${field}) ${releaseCallC(m.type, field)}; /* ${m.name} (acyclic) */`;
+                return `  if (${field}) ${memberReleaseC(s, m.type, field)}; /* ${m.name} (acyclic) */`;
               }),
             ]
           : []),
