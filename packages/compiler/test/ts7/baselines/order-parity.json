@@ -20693,6 +20693,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27272-undeclared-member-through-a-declared-type.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27272-undeclared-member-through-a-declared-type.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2728-instantiated-empty-mapped-type.ts": {
    "order": [
     "<repo>/tests/corpus/2728-instantiated-empty-mapped-type.ts"
