@@ -115,6 +115,14 @@ describe("provenance sources", () => {
     expect(fromSource).toBe(island);
   });
 
+  // The greeter source imports `{ punct, PunctOptions }` from a CommonJS file: without elision the type is read as a link Node refuses, and
+  // the binary opens with Node's SyntaxError instead of running.
+  test("a type named beside a value in an attested source is no link of Node's", async () => {
+    process.env["SCRIPTC_PROVENANCE_MANIFEST"] = join(fixtureDir, "manifest.json");
+    setProvenanceSources(await resolveProvenanceSources(entry));
+    expect(await buildAndRun("greet-types", false)).toBe(EXPECTED);
+  });
+
   test("per-package attribution counts the source static; the @__PURE__ dead const elides", async () => {
     process.env["SCRIPTC_PROVENANCE_MANIFEST"] = join(fixtureDir, "manifest.json");
     setProvenanceSources(await resolveProvenanceSources(entry));
