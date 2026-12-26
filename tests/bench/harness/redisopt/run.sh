@@ -8,7 +8,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -keyout ke
 "$node_bin" "$here/proxy.mjs" key.pem cert.pem proxy.log & proxy=$!
 for v in 6.0.0 5.11.0; do
   d=$out/io$v; mkdir -p "$d"; cp "$here/probe.ts" "$here/setup.mjs" "$d/"
-  ( cd "$d" && echo '{"name":"p","private":true,"type":"module","dependencies":{"ioredis":"'$v'"},"devDependencies":{"@types/node":"22.20.5"}}' > package.json && npm install --no-audit --no-fund >/dev/null 2>&1 )
+  ( cd "$d" && echo '{"name":"p","private":true,"type":"module","dependencies":{"ioredis":"'$v'"}}' > package.json && npm install --no-audit --no-fund >/dev/null 2>&1 )
   [ "$v" = 6.0.0 ] && ( cd "$d" && "$node_bin" setup.mjs ) && echo "requirepass set"
   for side in base cand; do
     cli=$base; [ $side = cand ] && cli=$cand
