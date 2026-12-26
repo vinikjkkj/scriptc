@@ -2402,8 +2402,24 @@ static long scr_text_minflt(void) {
   return ru.ru_minflt;
 }
 
+/* A repeat only pays where the program is working: at rest it throws away the few pages every wake needs and the next
+ * wake faults them back. "Working" since the last drop: the process ran at least 1/16 of the time, or SCR_TEXT_DROP_CPU_MS
+ * in all (so what a slow trickle of work leaves behind still goes, a few times a minute at most). 0 drops as before. */
+#ifndef SCR_TEXT_DROP_CPU_MS
+#define SCR_TEXT_DROP_CPU_MS 20
+#endif
+static size_t scr_td_cpu_ms = 0;
+static double scr_td_last_cpu = 0;
+
+static double scr_text_cpu_now(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0;
+  return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1e6;
+}
+
 static void scr_td_resolve(void) {
   scr_td_state = 1;
+  scr_td_cpu_ms = scr_text_env_num("SCR_TEXT_DROP_CPU_MS", SCR_TEXT_DROP_CPU_MS);
   scr_td_every = scr_text_env_num("SCR_TEXT_DROP_EVERY_MS", SCR_TEXT_DROP_EVERY_MS);
   scr_td_faults = scr_text_env_num("SCR_TEXT_DROP_FAULTS", SCR_TEXT_DROP_FAULTS);
   if (scr_td_every == 0) scr_td_faults = 0; /* EVERY_MS=0 is "the first drop only", faults included */
@@ -2497,12 +2513,17 @@ static void scr_text_drop_tick(double now) {
     }
     /* A repeat: at most once per interval, unless the fault budget is spent. */
     if (!trigger && (scr_td_every == 0 || now - scr_text_drop_last_ms < (double)scr_td_every)) { scr_td_set_next(); return; }
+    if (scr_td_cpu_ms != 0) {
+      double ran = scr_text_cpu_now() - scr_td_last_cpu;
+      if (ran < (double)scr_td_cpu_ms && ran * 16 < now - scr_text_drop_last_ms) { scr_td_next_ms = now + scr_td_check_ms; return; }
+    }
   }
   bool stat = scr_td_stat;
   size_t before = stat ? scr_text_scan(false) : 0;
   size_t maps = scr_text_scan(true);
   scr_text_drop_last_ms = now;
   scr_text_drop_n++;
+  if (scr_td_cpu_ms != 0) scr_td_last_cpu = scr_text_cpu_now();
   if (scr_td_faults != 0) { scr_td_last_flt = flt != 0 ? flt : scr_text_minflt(); scr_td_next_check_ms = now + scr_td_check_ms; }
   if (scr_td_every == 0 && scr_td_faults == 0) scr_td_state = 2; /* the one-shot is done */
   else scr_td_set_next();

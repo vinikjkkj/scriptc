@@ -69,14 +69,20 @@ describe.skipIf(!linux)("the text drop fires once at the first idle seam, behind
     expect(Number(m![3])).toBeLessThanOrEqual(Number(m![2]));
   });
 
-  test("the repeat interval defaults to 500 ms: a 1.6 s program drops again, and 2000 or 0 drops once", async () => {
-    const dflt = await run(idleLong, { SCR_TEXT_DROP_STAT: "1" });
+  test("a program at rest drops once: a repeat waits for work", async () => {
+    const r = await run(idleLong, { SCR_TEXT_DROP_STAT: "1" });
+    expect(r.stdout).toBe("done 16\n");
+    expect(r.lines).toHaveLength(1);
+  });
+
+  test("the repeat interval defaults to 500 ms: with the work gate off a 1.6 s program drops again, and 2000 or 0 drops once", async () => {
+    const dflt = await run(idleLong, { SCR_TEXT_DROP_STAT: "1", SCR_TEXT_DROP_CPU_MS: "0" });
     expect(dflt.stdout).toBe("done 16\n");
     expect(dflt.lines.length).toBeGreaterThanOrEqual(2);
     expect(dflt.lines.length).toBeLessThanOrEqual(4);
     expect(dflt.lines[1]).toContain("drop #2");
     for (const every of ["2000", "0"]) {
-      const r = await run(idleLong, { SCR_TEXT_DROP_STAT: "1", SCR_TEXT_DROP_EVERY_MS: every });
+      const r = await run(idleLong, { SCR_TEXT_DROP_STAT: "1", SCR_TEXT_DROP_CPU_MS: "0", SCR_TEXT_DROP_EVERY_MS: every });
       expect(r.stdout).toBe("done 16\n");
       expect(r.lines, `SCR_TEXT_DROP_EVERY_MS=${every}`).toHaveLength(1);
     }
