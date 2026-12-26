@@ -2635,7 +2635,18 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         const liveTwin = twinSym ? liveNamedTwinOf(L, twinSym) : null;
         // `const x = require(spec)` over an `export =` declaration resolves to the exported value's own symbol: x is the
         // module.exports object itself, not a member named after the binding.
-        if (liveTwin !== null && L.cjsBindingRequireDepOf(expr) !== null) return liveBagRef(L, liveTwin, loc);
+        if (liveTwin !== null && L.cjsBindingRequireDepOf(expr) !== null) {
+          // LAB ONLY: what the old path (a member read named after the binding) would have found.
+          const src = expr.getSourceFile();
+          const before = src.text.slice(0, expr.getStart()).split("\n");
+          const name = expr.text;
+          const esc = name.replace(/\$/g, "\\$");
+          const member = new RegExp(`\\.${esc}\\s*=(?!=)`).test(liveTwin.text);
+          const own = L.checker.getSymbolAtLocation(expr);
+          const decl = own === undefined ? "?" : L.checker.declarationsOf(own)[0]?.getText().slice(0, 100);
+          process.stderr.write(`REQWHOLE file=${src.fileName} line=${before.length} name=${name} twin=${liveTwin.fileName} twinAssignsMemberOfThatName=${member} decl=[${decl}]\n`);
+          return liveBagRef(L, liveTwin, loc);
+        }
         if (liveTwin !== null) return { kind: "dynKeyGet", key: { kind: "strLit", value: expr.text, type: STRING, loc }, optional: true, value: liveBagRef(L, liveTwin, loc), type: DYN, loc };
         // ...and the same binding when the twin is NOT compiled: the
         // declaration module claims a value whose implementation this
