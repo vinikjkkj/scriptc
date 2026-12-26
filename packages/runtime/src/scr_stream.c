@@ -2457,14 +2457,114 @@ static ScrDyn *scr_stream_dyn_get(ScrStream *s, const char *key, size_t len) {
   return NULL;
 }
 
+/* _readableState / _writableState over a stream: the compat view's cells (scr_stream_prop); a name it does not
+ * keep refuses in the view. */
+static ScrDyn *scr_stream_state_read(void *h, bool writable, const char *key) {
+  static const struct { const char *name; bool boolean; } readable[] = {
+      {"ended", true}, {"endEmitted", true}, {"destroyed", true}, {"errorEmitted", true}, {"emittedReadable", true},
+      {"needReadable", true}, {"reading", true}, {"readableListening", true}, {"resumeScheduled", true},
+      {"objectMode", true}, {"constructed", true}, {"closed", true}, {"length", false}, {"highWaterMark", false}};
+  static const struct { const char *name; bool boolean; } writing[] = {
+      {"ended", true}, {"ending", true}, {"finished", true}, {"prefinished", true}, {"destroyed", true},
+      {"errorEmitted", true}, {"needDrain", true}, {"objectMode", true}, {"constructed", true}, {"closed", true},
+      {"length", false}, {"highWaterMark", false}, {"corked", false}, {"bufferedRequestCount", false}};
+  const size_t n = writable ? sizeof writing / sizeof *writing : sizeof readable / sizeof *readable;
+  for (size_t i = 0; i < n; i++) {
+    const char *name = writable ? writing[i].name : readable[i].name;
+    if (strcmp(key, name) != 0) continue;
+    char cell[32];
+    snprintf(cell, sizeof cell, "%s:%s", writable ? "ws" : "rs", name);
+    const double v = scr_stream_prop((ScrStream *)h, cell);
+    return (writable ? writing[i].boolean : readable[i].boolean) ? scr_dyn_new_bool(v != 0) : scr_dyn_new_num(v);
+  }
+  return NULL;
+}
+static void scr_stream_state_release(void *h) { scr_stream_release((ScrStream *)h); }
+
+/* The methods a stream hands out as values: the ones the dispatch above runs, for the halves it has. */
+static bool scr_stream_has_method(const ScrStream *s, const char *key) {
+  const ScrStreamState *st = s->st;
+  if (strcmp(key, "destroy") == 0) return true;
+  if (st->has_w && (strcmp(key, "write") == 0 || strcmp(key, "end") == 0 || strcmp(key, "cork") == 0 || strcmp(key, "uncork") == 0))
+    return true;
+  if (st->has_r && (strcmp(key, "pause") == 0 || strcmp(key, "resume") == 0 || strcmp(key, "isPaused") == 0 ||
+                    strcmp(key, "setEncoding") == 0 || strcmp(key, "read") == 0 || strcmp(key, "pipe") == 0 ||
+                    strcmp(key, "unpipe") == 0))
+    return true;
+  return st->native != NULL && (strcmp(key, "flush") == 0 || strcmp(key, "close") == 0 || strcmp(key, "reset") == 0 ||
+                                strcmp(key, "params") == 0);
+}
+
 static ScrDyn *scr_stream_hook_get(void *em, const char *key, size_t len) {
   if (!scr_stream_is((const ScrEmitter *)em)) return NULL;
   ScrStream *s = (ScrStream *)em;
+  if (s->st->sym_bag != NULL) { /* a property the program assigned */
+    ScrDyn *own = scr_dyn_obj_get(s->st->sym_bag, key, len);
+    if (own != NULL) return scr_dyn_retain(own);
+  }
   ScrDyn *v = s->st->native != NULL ? s->st->native->get(s, key, len) : NULL;
-  return v != NULL ? v : scr_stream_dyn_get(s, key, len);
+  if (v != NULL) return v;
+  v = scr_stream_dyn_get(s, key, len);
+  if (v != NULL) return v;
+  if (strcmp(key, "_readableState") == 0 ? s->st->has_r : strcmp(key, "_writableState") == 0 && s->st->has_w) {
+    return scr_dyn_state_view(scr_stream_retain(s), &scr_stream_state_release, &scr_stream_state_read, key[1] == 'w');
+  }
+  if (scr_stream_has_method(s, key)) return scr_dyn_method_value(key);
+  /* net.Socket's own members: a stream that is no socket reads them undefined, as in Node. */
+  static const char *const socket_only[] = {"setNoDelay", "setKeepAlive", "setTimeout", "ref", "unref", "connect",
+                                            "address", "resetAndDestroy", "destroySoon"};
+  for (size_t i = 0; i < sizeof socket_only / sizeof *socket_only; i++) {
+    if (strcmp(key, socket_only[i]) == 0) return scr_dyn_retain(scr_dyn_undefined());
+  }
+  return NULL;
 }
 
-static const ScrDynStreamHooks scr_stream_hooks = {&scr_stream_hook_sym_bag, &scr_stream_hook_invoke, &scr_stream_hook_get};
+static bool scr_stream_hook_has(void *em, const char *key, size_t len) {
+  if (!scr_stream_is((const ScrEmitter *)em)) return false;
+  ScrStream *s = (ScrStream *)em;
+  if (s->st->sym_bag != NULL && scr_dyn_obj_get(s->st->sym_bag, key, len) != NULL) return true;
+  if (scr_stream_has_method(s, key)) return true;
+  if (strcmp(key, "_readableState") == 0) return s->st->has_r;
+  if (strcmp(key, "_writableState") == 0) return s->st->has_w;
+  ScrDyn *cell = scr_stream_dyn_get(s, key, len);
+  if (cell != NULL) scr_dyn_release(cell);
+  return cell != NULL;
+}
+
+/* A call by name runs the program's own property when it assigned one. */
+static ScrDyn *scr_stream_hook_call(void *em, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
+                                    bool *handled) {
+  if (scr_stream_is((const ScrEmitter *)em) && ((ScrStream *)em)->st->sym_bag != NULL) {
+    ScrDyn *own = scr_dyn_obj_get(((ScrStream *)em)->st->sym_bag, method, strlen(method));
+    if (own != NULL) {
+      ScrDyn *fn = scr_dyn_retain(own);
+      scr_dyn_this_push_dyn(self);
+      ScrDyn *r = scr_dyn_call(fn, args, argc, method);
+      scr_dyn_this_pop();
+      scr_dyn_release(fn);
+      *handled = true;
+      return r;
+    }
+  }
+  return scr_stream_hook_invoke(em, self, method, args, argc, handled);
+}
+
+static bool scr_stream_hook_set(void *em, const char *key, size_t len, const ScrDyn *value) {
+  if (!scr_stream_is((const ScrEmitter *)em)) return false;
+  ScrStreamState *st = ((ScrStream *)em)->st;
+  if (strcmp(key, "_readableState") == 0 || strcmp(key, "_writableState") == 0) return false;
+  ScrDyn *cell = scr_stream_dyn_get((ScrStream *)em, key, len);
+  if (cell != NULL) { /* the stream's own state: the runtime's field would not move */
+    scr_dyn_release(cell);
+    return false;
+  }
+  if (st->sym_bag == NULL) st->sym_bag = scr_dyn_new_obj();
+  scr_dyn_obj_set(st->sym_bag, key, len, scr_dyn_retain((ScrDyn *)value));
+  return true;
+}
+
+static const ScrDynStreamHooks scr_stream_hooks = {&scr_stream_hook_sym_bag, &scr_stream_hook_call, &scr_stream_hook_get,
+                                                  &scr_stream_hook_invoke, &scr_stream_hook_set, &scr_stream_hook_has};
 
 /* The display name inspect reads back, so a zlib stream prints as
  * Unzip/Gunzip/Inflate the way Node's does instead of the bare
