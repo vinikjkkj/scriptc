@@ -858,6 +858,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "dyn.objectPrototype": "scr_dyn_object_prototype",
   "dyn.primPrototype": "scr_dyn_prim_prototype",
   "dyn.primInstanceOf": "scr_dyn_prim_instanceof",
+  "http.isNativeAgent": "scr_http_is_native_agent",
   "dyn.primInit": "scr_dyn_prim_init_ret",
   "dyn.unwrapPrimStr": "scr_dyn_unwrap_prim_str",
   "dyn.setPrototypeOf": "scr_dyn_set_prototype_of",

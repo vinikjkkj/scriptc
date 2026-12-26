@@ -4,6 +4,7 @@
  * comparisons, nullish coalescing and optional chains, conditions and
  * ToBoolean/ToString coercion helpers, and field/element reads and writes
  * (FieldTarget). */
+import { agentPortFunction, agentPortInfo, agentPortPath, nodeAgentHeritage } from "../node-agent-port.js";
 import { erasedViewMemberRefusal } from "./lower-erasedview.js";
 import { readFileSync } from "node:fs";
 import { evalStaticInfoOf, lowerEvalClassInstanceOf } from "./lower-evalclass.js";
@@ -24145,6 +24146,25 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
           expr,
           `'instanceof ${wrapper}' on a computed operand (bind it to a variable first — no boxed ${wrapper} object can exist, because 'new ${wrapper}(…)' has no lowering, so the answer is constantly false; the operand still has to evaluate)`,
         );
+      }
+      // `x instanceof http.Agent` / `https.Agent`: one of the runtime's own agents, or an instance of a subclass (which extends the Agent port).
+      const agentModule = nodeAgentHeritage(L.checker, expr.right);
+      if (agentModule !== null) {
+        const port = agentPortInfo(L, agentModule === "https" ? "HttpsAgent" : "Agent");
+        const held = L.lowerExpr(expr.left);
+        if (port !== undefined && held.type.kind === "object") {
+          for (let c: ClassInfo | null | undefined = L.classes.get(held.type.className); c; c = c.base) {
+            if (c === port) return { kind: "boolLit", value: true, type: BOOL, loc };
+          }
+          return { kind: "boolLit", value: false, type: BOOL, loc };
+        }
+        const value = L.lowerExprExpecting(expr.left, DYN);
+        const boxed: IrExpr = value.type.kind === "dyn" ? value : { kind: "dynFrom", value, type: DYN, loc };
+        // inside the port itself the test is the native arm alone
+        const two = port === undefined || expr.getSourceFile().fileName === agentPortPath() ? null
+          : agentPortFunction(L, agentModule === "https" ? "scIsHttpsAgent" : "scIsAgent");
+        if (two !== null) return { kind: "call", callee: two, args: [boxed], type: BOOL, loc };
+        return { kind: "libCall", fn: "http.isNativeAgent", args: [boxed, { kind: "boolLit", value: agentModule === "https", type: BOOL, loc }], type: BOOL, loc };
       }
       // `x instanceof Klass` where Klass is a plain FUNCTION value in a
       // JavaScript file — the completion of the pre-class constructor

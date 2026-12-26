@@ -9,6 +9,7 @@ import { protoDataFieldNames, registerProtoData } from "./lower-protodata.js";
 import { appliesEmitterMixin, EMITTER_MIXIN_FIELD, graftCtorEmitterInit } from "./lower-emitter-mixin.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
+import { agentPortInfo, nodeAgentHeritage } from "../node-agent-port.js";
 import { inOwnShadowFamily } from "./lower-ownshadow.js";
 import { ctorFieldFillProven } from "./ctor-fill-proof.js";
 import { EMITTER_CELL_NAMES, GRAFTED_EMITTER_CELL_CLASSES, GRAFTED_EMITTER_CLASSES, BOOL, canBoxClassIntoDyn, canBoxFuncIntoDyn, canDynCheckTo, CLASS_PROPS_FIELD as IR_CLASS_PROPS_FIELD, DATE_T, DYN, F64, bytesOf, canConvertToDyn, IrClassDef, IrExpr, IrFunction, IrGlobal, IrLocal, IrParam, IrStmt, IrType, JSVAL, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, SrcLoc, NULL_T, UNDEFINED_T, URL_T, VOID, arrayOf, isRefCounted, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, weakMapOf, isUnitType, mapOf, setOf, typeEquals } from "../../ir/nodes.js";
@@ -3229,6 +3230,13 @@ export function prototypeInstallerSteps(L: Lowerer, e: ts.Expression, classSymbo
     return declared ? (L.classes.get(RUNTIME_EMITTER_CLASS) ?? null) : null;
   }
 
+/** The class of the Agent port that stands for http.Agent / https.Agent as a base. */
+  function agentPortClass(L: Lowerer, name: "Agent" | "HttpsAgent", at: ts.Node): ClassInfo {
+    const info = agentPortInfo(L, name);
+    if (!info) L.unsupported("SC1090", at, "extending http.Agent (the base class has no lowering)");
+    return info!;
+  }
+
 /** The builtin error ClassInfo a VALUE symbol refers to (`new Error`,
    * `extends TypeError`, `x instanceof RangeError`), or null. Provenance-
    * checked: only the standard library's declarations count — a user's own
@@ -3694,6 +3702,11 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
         // question, owned by the shape-coercion fences at those sites.)
         if (clause.token === ts.SyntaxKind.ImplementsKeyword) continue;
         const t = clause.types[0];
+        const agentModule = t ? nodeAgentHeritage(L.checker, t.expression) : null;
+        if (agentModule !== null) {
+          base = agentPortClass(L, agentModule === "https" ? "HttpsAgent" : "Agent", t!);
+          continue;
+        }
         // `extends events.EventEmitter` — the namespace-member spelling of
         // the ambient emitter base resolves like the named import.
         if (t && ts.isPropertyAccessExpression(t.expression) && ts.isIdentifier(t.expression.name)) {

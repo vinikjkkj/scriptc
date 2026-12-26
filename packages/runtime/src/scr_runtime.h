@@ -12575,6 +12575,7 @@ ScrHttpClientReq *scr_http_request_url_agent(ScrStr *url /*borrowed*/, ScrStr *m
  * (undefined/null = the default path; false = one-shot with Connection:
  * close; an Agent handle = queue accounting); port < 0 means "no port
  * option" — the agent's (settable) defaultPort, then the scheme's. */
+bool scr_http_is_native_agent(const ScrDyn *d, bool secure);
 ScrDyn *scr_http_agent_new(bool secure, bool keep_alive, double ka_msecs,
                             double max_sockets, double max_free, double timeout_ms,
                             double port /* < 0 = unset: the option-merge default */); /* +1 */
