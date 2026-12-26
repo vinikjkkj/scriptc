@@ -1087,6 +1087,16 @@ export function lowerHttpResPropertyAssignment(L: Lowerer, left: ts.Expression,
   };
 }
 
+/** A chunk typed `string | undefined` (or with a Buffer arm): the checked-dynamic entry already asks the value what it
+ * is, and `end(undefined)` is `end()` there as in Node. A Buffer arm crosses by reference. */
+function optionalChunk(L: Lowerer, node: ts.Expression, data: IrExpr): IrExpr {
+  if (data.type.kind !== "union") return data;
+  const arms = L.unions.get(data.type.unionId)?.arms;
+  const plain = (t: IrType): boolean =>
+    t.kind === "string" || t.kind === "undefinedT" || t.kind === "nullT" || (t.kind === "bytes" && t.elem === "u8");
+  return arms !== undefined && arms.every(plain) ? L.coerceInto(node, data, DYN) : data;
+}
+
 /** `server.timeout = ms` (Node's writable server property; no validation at
  * assignment — the value validates per accepted socket). Routed from the
  * property-assignment path beside the close override. */
@@ -1796,7 +1806,7 @@ function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
     if (args.length === 0) {
       return { kind: "libCall", fn: "net.sockEnd", args: [receiver], type: VOID, loc };
     }
-    const data = L.lowerExpr(args[0]!);
+    const data = optionalChunk(L, args[0]!, L.lowerExpr(args[0]!));
     if (data.type.kind === "string") {
       const fn: IrLibFn = name === "write" ? "net.sockWrite" : "net.sockEndStr";
       return { kind: "libCall", fn, args: [receiver, data], type: VOID, loc };
@@ -1970,7 +1980,7 @@ function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
       L.noLowering(`unshift with ${args.length} arguments`, call, "the supported form is unshift(buffer)");
     }
     const receiver = handleReceiver(L, access.expression, NETSOCKET_T);
-    const data = L.lowerExpr(args[0]!);
+    const data = optionalChunk(L, args[0]!, L.lowerExpr(args[0]!));
     if (data.type.kind !== "bytes" || data.type.elem !== "u8") {
       L.noLowering(
         `unshift of '${L.fmt(data.type)}' data`,
@@ -2389,7 +2399,7 @@ function lowerH2StreamMethodCall(L: Lowerer, call: ts.CallExpression,
     if (args.length === 0) {
       return { kind: "libCall", fn: "http2.streamEnd", args: [receiver()], type: VOID, loc };
     }
-    const data = L.lowerExpr(args[0]!);
+    const data = optionalChunk(L, args[0]!, L.lowerExpr(args[0]!));
     const isBytes = data.type.kind === "bytes";
     if (data.type.kind !== "string" && !isBytes) {
       L.noLowering(`${name} with '${L.fmt(data.type)}' data`, args[0]!, "the chunk is a string or a Uint8Array here");
@@ -5154,7 +5164,7 @@ function lowerHttpClientMethodCall(L: Lowerer, call: ts.CallExpression,
     if (args.length === 0) {
       return { kind: "libCall", fn: "http.clientEnd", args: [receiver], type: VOID, loc };
     }
-    const data = L.lowerExpr(args[0]!);
+    const data = optionalChunk(L, args[0]!, L.lowerExpr(args[0]!));
     if (data.type.kind === "string") {
       const fn: IrLibFn = name === "write" ? "http.clientWrite" : "http.clientEndStr";
       return { kind: "libCall", fn, args: [receiver, data], type: VOID, loc };
@@ -5704,7 +5714,7 @@ function lowerHttpResMethodCall(L: Lowerer, call: ts.CallExpression,
       if (cbArg !== null) return endWithCb("http.resEnd", [receiver], cbArg);
       return { kind: "libCall", fn: "http.resEnd", args: [receiver], type: VOID, loc };
     }
-    const data = L.lowerExpr(dataNode);
+    const data = optionalChunk(L, dataNode, L.lowerExpr(dataNode));
     if (data.type.kind === "string") {
       const fn: IrLibFn = name === "write" ? "http.resWrite" : "http.resEndStr";
       if (cbArg !== null) return endWithCb(fn, [receiver, data], cbArg);
