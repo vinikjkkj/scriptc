@@ -1968,7 +1968,17 @@ function wholeExportRootNeedsStorage(L: Lowerer, root: ts.Identifier, exportExpr
   ) {
     return false;
   }
-  return !wholeExportRootRebindable(L, root, exportExpr);
+  if (wholeExportRootRebindable(L, root, exportExpr)) return false;
+  // `const C = require("./c"); module.exports = C` over a class or a function: the binding is another name of that declaration, the statement
+  // stores nothing (lowerCjsSingleValueExport), so a slot registered here would be read unfilled.
+  const value = L.resolveValueSymbol(root);
+  return !(
+    value !== null &&
+    (L.classBySymbol.has(value) ||
+      L.fnSigsBySymbol.has(value) ||
+      L.genericFnsBySymbol.has(value) ||
+      L.checker.declarationsOf(value).some((v) => ts.isClassDeclaration(v) || ts.isFunctionDeclaration(v)))
+  );
 }
 
 export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.Statement[]): void {
