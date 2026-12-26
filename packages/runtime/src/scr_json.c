@@ -7475,6 +7475,111 @@ SCR_DYN_REL_ENTRY(scr_dyn_le, 1, <=)
 SCR_DYN_REL_ENTRY(scr_dyn_gt, 2, >)
 SCR_DYN_REL_ENTRY(scr_dyn_ge, 3, >=)
 
+/* The same operators with one side still a double, and `+` answering a double where its result is only converted:
+ * a number on the dyn side is read in place, everything else boxes the double and takes the operator above. */
+#define SCR_DYN_REL_F64(name, cop) \
+  bool name##_df(const ScrDyn *a, double y) { \
+    if (a->kind == SCR_DYN_NUM) return a->v.num cop y; \
+    ScrDyn *b = scr_dyn_new_num(y); \
+    bool r = name(a, b); \
+    scr_dyn_release(b); \
+    return r; \
+  } \
+  bool name##_fd(double x, const ScrDyn *b) { \
+    if (b->kind == SCR_DYN_NUM) return x cop b->v.num; \
+    ScrDyn *a = scr_dyn_new_num(x); \
+    bool r = name(a, b); \
+    scr_dyn_release(a); \
+    return r; \
+  } \
+  bool name##_f_len(double x, ScrDyn *obj, ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool)) { \
+    double n; \
+    if (scr_dyn_plain_length(obj, &n)) return x cop n; \
+    ScrDyn *v = scr_dyn_length_read(obj, slow); \
+    if (v == NULL) return false; \
+    bool r = name##_fd(x, v); \
+    scr_dyn_release(v); \
+    return r; \
+  }
+
+/* `.length` where it is a fact of the storage: an array, a string, or a byte view with no own properties. */
+static bool scr_dyn_plain_length(const ScrDyn *d, double *out) {
+  if (d->kind == SCR_DYN_ARR && !d->static_copy) {
+    *out = (double)d->v.arr.len;
+    return true;
+  }
+  if (d->kind == SCR_DYN_STR) {
+    *out = (double)scr_str_utf16_len(d->v.str);
+    return true;
+  }
+  if (d->kind == SCR_DYN_BYTES && d->v.bytes->own == NULL && d->v.bytes->flavor != SCR_BF_DATAVIEW) {
+    *out = (double)d->v.bytes->len;
+    return true;
+  }
+  return false;
+}
+
+static ScrDyn *scr_dyn_length_read(ScrDyn *d, ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool)) {
+  ScrStr *k = scr_str_new("length", 6);
+  ScrDyn *v = slow(d, k, false);
+  scr_str_release(k);
+  return v;
+}
+
+SCR_DYN_REL_F64(scr_dyn_lt, <)
+SCR_DYN_REL_F64(scr_dyn_le, <=)
+SCR_DYN_REL_F64(scr_dyn_gt, >)
+SCR_DYN_REL_F64(scr_dyn_ge, >=)
+
+double scr_dyn_length_num(ScrDyn *obj, ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool)) {
+  double n;
+  if (scr_dyn_plain_length(obj, &n)) return n;
+  ScrDyn *v = scr_dyn_length_read(obj, slow);
+  if (v == NULL) return 0;
+  n = scr_dyn_to_number(v);
+  scr_dyn_release(v);
+  return n;
+}
+
+ScrDyn *scr_dyn_add_df(const ScrDyn *a, double y) {
+  if (a->kind == SCR_DYN_NUM) return scr_dyn_new_num(a->v.num + y);
+  ScrDyn *b = scr_dyn_new_num(y);
+  ScrDyn *r = scr_dyn_add(a, b);
+  scr_dyn_release(b);
+  return r;
+}
+
+ScrDyn *scr_dyn_add_fd(double x, const ScrDyn *b) {
+  if (b->kind == SCR_DYN_NUM) return scr_dyn_new_num(x + b->v.num);
+  ScrDyn *a = scr_dyn_new_num(x);
+  ScrDyn *r = scr_dyn_add(a, b);
+  scr_dyn_release(a);
+  return r;
+}
+
+/* Number(a + b). `r` is NULL with the exception pending. */
+static double scr_dyn_add_result_num(ScrDyn *r) {
+  if (r == NULL) return 0;
+  double n = scr_dyn_to_number(r);
+  scr_dyn_release(r);
+  return n;
+}
+
+double scr_dyn_add_num(const ScrDyn *a, const ScrDyn *b) {
+  if (a->kind == SCR_DYN_NUM && b->kind == SCR_DYN_NUM) return a->v.num + b->v.num;
+  return scr_dyn_add_result_num(scr_dyn_add(a, b));
+}
+
+double scr_dyn_add_num_df(const ScrDyn *a, double y) {
+  if (a->kind == SCR_DYN_NUM) return a->v.num + y;
+  return scr_dyn_add_result_num(scr_dyn_add_df(a, y));
+}
+
+double scr_dyn_add_num_fd(double x, const ScrDyn *b) {
+  if (b->kind == SCR_DYN_NUM) return x + b->v.num;
+  return scr_dyn_add_result_num(scr_dyn_add_fd(x, b));
+}
+
 /* THE typeof table for the native dyn kinds — one list, no allocation.
  * `typeof v` and `typeof v === "object"` are the same question asked two
  * ways, and both emitters ask the second one constantly (every predicate

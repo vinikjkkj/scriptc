@@ -4,6 +4,7 @@
 import { type Fenced } from "../../ir/suspends.js";
 import { absentRecvMember, absentRegexRecvMember } from "./absent-recv.js";
 import { emitCoroYield } from "./emit-gen-coro.js";
+import { dynFuse } from "../dyn-fuse.js";
 import type { CEmitter, Temp } from "./emitter.js";
 
 /* A number-typed result passes through scr_num_canon: arithmetic and libm
@@ -4152,6 +4153,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // member before it evaluates the argument pack, so the nullish
         // guard runs between the receiver and the pack (see the dynInvoke
         // arm). The method string is a literal: emitting it early is free.
+        const fused = dynFuse(e.fn, e.args);
+        if (fused !== null) {
+          const ops = fused.operands.map((a, i) => (a.type.kind === "dyn" ? emitBorrowedLocal(E, a, fused.operands.slice(i + 1)) : E.emitExpr(a)).name);
+          if (fused.lengthRead) ops.push(dynKeyGetHelper(E));
+          return E.fallibleTemp(e.type, `${fused.sym}(${ops.join(", ")})`);
+        }
         const args: Temp[] = [];
         if (e.fn === "dyn.invokePack") {
           args[0] = E.emitExpr(e.args[0]!);

@@ -123,6 +123,7 @@ import {
   type CoroSlotSpill,
   type CoroTempSpill,
 } from "./coro.js";
+import { dynFuse } from "../dyn-fuse.js";
 import { mangleCoroFrame, mangleCoroResume, setShapeTokens } from "../mangle.js";
 import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleResolveThunk, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import {
@@ -17981,6 +17982,22 @@ class LlEmitter {
     }
     if (e.fn === "async.awaitDyn") {
       throw new Error("llvm emitter bug: async.awaitDyn has no lowering (it was fiber-only and nothing mints it any more)");
+    }
+    const fused = dynFuse(e.fn, e.args);
+    if (fused !== null) {
+      const ops = fused.operands.map((a, i) =>
+        a.type.kind === "dyn"
+          ? { ty: "ptr", name: this.emitBorrowedLocal(a, fused.operands.slice(i + 1)).name }
+          : { ty: "double", name: this.emitExpr(a).name },
+      );
+      if (fused.lengthRead) ops.push({ ty: "ptr", name: `@${this.dyn.dynKeyGetHelper()}` });
+      const ret = e.type.kind === "bool" ? "i1" : e.type.kind === "f64" ? "double" : "ptr";
+      this.declare(`declare ${ret === "i1" ? "zeroext i1" : ret} @${fused.sym}(${ops.map((o) => o.ty).join(", ")})`);
+      const t = B.tmp();
+      B.line(`${t} = call ${ret === "i1" ? "zeroext i1" : ret} @${fused.sym}(${ops.map((o) => `${o.ty} ${o.name}`).join(", ")})`);
+      const out = ret === "ptr" ? this.own({ name: t, type: e.type }) : { name: t, type: e.type };
+      this.emitPendingCheck();
+      return out;
     }
     // The handful with non-generic shapes first.
     if (e.fn === "error.argTypeThrow") {
