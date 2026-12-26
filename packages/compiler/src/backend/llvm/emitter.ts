@@ -796,6 +796,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "wrtc.dcSendBytes": "scr_rtc_dc_send_bytes",
   "crypto.randomBytes": "scr_crypto_random_bytes",
   "crypto.randomFillSync": "scr_crypto_random_fill_sync",
+  "crypto.randomFillSyncDyn": "scr_crypto_random_fill_dyn",
   "crypto.getRandomValues": "scr_crypto_get_random_values",
   "crypto.randomInt": "scr_crypto_random_int",
   "crypto.randomIntAsync": "scr_crypto_random_int_async",

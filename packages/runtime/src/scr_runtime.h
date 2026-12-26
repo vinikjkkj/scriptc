@@ -11525,6 +11525,7 @@ ScrPromise *scr_fsp_read_file_bytes(ScrStr *path); /* +1 */
  * RangeError catchably (same check as scr_crypto_random_string). */
 ScrBytes *scr_crypto_random_bytes(double n);
 ScrBytes *scr_crypto_random_fill_sync(ScrBytes *b, double offset, double size, bool has_size);
+ScrDyn *scr_crypto_random_fill_dyn(ScrDyn *buf, double offset, double size, bool has_size);
 /* crypto.getRandomValues(a) over a static integer typed array: fills it, answers it (+1). Throws Node's TypeMismatchError / QuotaExceededError. scr_webcrypto.c (gated). */
 ScrBytes *scr_crypto_get_random_values(ScrBytes *b);
 ScrPromise *scr_crypto_random_bytes_async(double n);
