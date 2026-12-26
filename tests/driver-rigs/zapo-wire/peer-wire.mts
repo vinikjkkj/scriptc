@@ -175,11 +175,11 @@ try {
   await contact.sendMessage({ imageMessage: {
     directPath: server.mediaUrl(blob.path), mediaKey: blob.mediaKey, fileSha256: blob.fileSha256,
     fileEncSha256: blob.fileEncSha256, fileLength: blob.fileLength, mimetype: "image/jpeg", caption: "in @5511920387975",
-    width: 11, height: 12, contextInfo: { mentionedJid: [`${SELF}@s.whatsapp.net`], stanzaId: "W01", participant: `${SELF}@s.whatsapp.net`, quotedMessage: { conversation: "plain" } },
+    width: 11, height: 12, contextInfo: { mentionedJid: [`${SELF}@s.whatsapp.net`], stanzaId: "W01", participant: `${SELF}@s.whatsapp.net`, quotedMessage: { conversation: "plain \u{1F389} \u{1F468}\u200D\u{1F469}" } },
   } }, { id: "P02" });
-  await contact.sendMessage({ extendedTextMessage: { text: "see https://example.invalid/y", matchedText: "https://example.invalid/y", title: "In", description: "preview" } }, { id: "P03" });
+  await contact.sendMessage({ extendedTextMessage: { text: "see https://example.invalid/y \u{1F389}", matchedText: "https://example.invalid/y", title: "In \u{1F389}", description: "preview \u{1F600}" } }, { id: "P03" });
   await contact.sendReaction({ targetMessageId: "W01", emoji: "🎉" }, { id: "P04" });
-  await contact.sendMessageEdit({ targetMessageId: "P03", newText: "edited by the contact" }, { id: "P05" });
+  await contact.sendMessageEdit({ targetMessageId: "P03", newText: "edited by the contact \u{1F389}" }, { id: "P05" });
   await contact.sendMessageRevoke({ targetMessageId: "P02" }, { id: "P06" });
   await contact.sendMessage({ viewOnceMessage: { message: { imageMessage: { mimetype: "image/jpeg", viewOnce: true, width: 1, height: 2 } } } }, { id: "P07" });
   // a phone that has not talked to this client yet starts its own session: the one above only ever received
@@ -187,16 +187,18 @@ try {
   await primary.sendHistorySync({
     syncType: 0,
     conversations: [
-      { id: CONTACT, name: "Contact", unreadCount: 2, archived: false, pinned: 1, messages: [
+      { id: CONTACT, name: "Contact \u{1F389}", unreadCount: 2, archived: false, pinned: 1, messages: [
         { id: "H1", timestamp: 1700000000, message: { conversation: "old text" } },
-        { id: "H2", timestamp: 1700000001, fromMe: true, message: { imageMessage: { mimetype: "image/jpeg", caption: "old image", width: 3, height: 4 } } },
+        { id: "H2", timestamp: 1700000001, fromMe: true, message: { imageMessage: { mimetype: "image/jpeg", caption: "old image \u{1F389}", width: 3, height: 4 } } },
         { id: "H3", timestamp: 1700000002 },
       ] },
       { id: "5511888880000@s.whatsapp.net", name: "Empty" },
     ],
-    pushnames: [{ id: CONTACT, pushname: "Con Tact" }],
+    pushnames: [{ id: CONTACT, pushname: "Con \u{1F389} Tact" }],
   }, { id: "P08" });
   await sleep(5000);
+  await contact.sendConversation("text \u{1F389}\u{1F600}x\u{1F680}", { id: "P10" });
+  await contact.sendMessage({ pollCreationMessageV3: { name: "poll \u{1F389}", options: [{ optionName: "a \u{1F600}" }, { optionName: "\u{1F680}" }] } }, { id: "P11" });
   await contact.sendConversation("cmd bye", { id: "P09" });
   const code = await Promise.race([exited, sleep(60000).then(() => "did not exit")]);
   await chain;

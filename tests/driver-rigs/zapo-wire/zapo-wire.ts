@@ -130,8 +130,8 @@ async function main(): Promise<void> {
   };
   const thumb = bytes(300, 7);
 
-  await attempt("W01", () => client.message.send(CONTACT, { type: "text", text: "plain @5511920387975" }, { id: "W01", mentions: [me], quote: first }));
-  await attempt("W02", () => client.message.send(CONTACT, { type: "image", media: bytes(20011, 3), mimetype: "image/jpeg", caption: "img @5511920387975", width: 640, height: 480, jpegThumbnail: thumb }, { id: "W02", mentions: [me], quote: first }));
+  await attempt("W01", () => client.message.send(CONTACT, { type: "text", text: "plain @5511920387975 \u{1F389}" }, { id: "W01", mentions: [me], quote: first }));
+  await attempt("W02", () => client.message.send(CONTACT, { type: "image", media: bytes(20011, 3), mimetype: "image/jpeg", caption: "img @5511920387975 \u{1F600}", width: 640, height: 480, jpegThumbnail: thumb }, { id: "W02", mentions: [me], quote: first }));
   await attempt("W03", () => client.message.send(CONTACT, { type: "video", media: bytes(70001, 5), mimetype: "video/mp4", caption: "vid @5511920387975", width: 1280, height: 720, seconds: 12, gifPlayback: false, jpegThumbnail: thumb }, { id: "W03", mentions: [me], quote: first }));
   await attempt("W04", () => client.message.send(CONTACT, { type: "audio", media: bytes(30007, 9), mimetype: "audio/mpeg", seconds: 7 }, { id: "W04", quote: first }));
   await attempt("W05", () => client.message.send(CONTACT, { type: "audio", media: bytes(9001, 11), mimetype: "audio/ogg; codecs=opus", ptt: true, seconds: 3, waveform: bytes(64, 13) }, { id: "W05", quote: first }));
