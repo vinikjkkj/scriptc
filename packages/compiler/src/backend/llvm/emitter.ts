@@ -5513,7 +5513,7 @@ class LlEmitter {
 
     // ── the promise arm: park on the operand ──────────────────────────────
     B.startBlock(lp);
-    const peek = this.unionPeek(resType, u.name);
+    const peek = this.unionPeek(def.id, u.name);
     const pa = this.coroField(layout.awaitedIndex, "sc_awaited");
     B.line(`store ptr ${peek}, ptr ${pa} ; BORROWED from the union, never released here`);
     const parkSymU = fn.generator !== undefined && fn.async === true ? "scr_agen_coro_park" : "scr_coro_park";
@@ -10493,7 +10493,7 @@ class LlEmitter {
             // runtime getter answers owned (+1 for ref elements); invalid
             // indices trap. The result wraps into the join when unit arms
             // widened it.
-            const payload = this.unionPeek(e.type, u.name);
+            const payload = this.unionPeek(def.id, u.name);
             const acc = elemAccess(arm.elem);
             const accTy = acc === "f64" ? "double" : acc === "bool" ? "i1" : "ptr";
             this.declare(`declare ${acc === "bool" ? "zeroext i1" : accTy} @scr_arr_get_${acc}(ptr, double)`);
@@ -10516,7 +10516,7 @@ class LlEmitter {
           }
           if (arm.kind !== "record") throw new LlvmUnsupportedError(`unionKeyGet:${arm.kind}`, e.loc);
           const shape = this.recordShape(arm.shapeId);
-          const payload = this.unionPeek(e.type, u.name);
+          const payload = this.unionPeek(def.id, u.name);
           const declared = literal !== null ? shape.fields.find((f) => f.name === literal) : undefined;
           if (declared) {
             const { ptr, type: ft } = this.recordFieldPtr(payload, arm.shapeId, declared.name);
