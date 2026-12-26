@@ -1369,7 +1369,11 @@ static ScrNetSocket *scr_net_cur_sock = NULL;
 /* Stamps this socket's place in the close phase (see close_seq). */
 static size_t scr_net_sock_close_seq = 0; /* sockets stamped for the close phase so far */
 
+/* A socket was marked for its 'close' since the loop-hold scan last found none pending. */
+static bool scr_net_close_owed = false;
+
 static void scr_net_sock_mark_closing(ScrNetSocket *s) {
+  scr_net_close_owed = true;
   if (s->close_seq == 0 && !s->close_emitted) {
     s->close_seq = ++scr_net_sock_close_seq;
     s->close_epoch = scr_net_epoch;
@@ -3263,10 +3267,16 @@ ScrNetServer *scr_net_server_unref(ScrNetServer *s) { return scr_net_server_set_
 /* Loop liveness: a registered socket keeps the loop alive unless unref()'d. */
 static bool scr_net_socks_hold_loop(void) {
   for (ScrNetSocket *x = scr_net_socks; x; x = x->next) {
-    /* a destroyed socket whose 'close' is still to fire holds the loop whether or not it is ref'd, as a closing
-     * libuv handle does: an unref'd pooled socket the agent destroys must still close */
-    if (!x->unref_flag || (x->emit_close && !x->close_emitted)) return true;
+    if (!x->unref_flag) return true;
   }
+  /* A destroyed socket whose 'close' is still to fire holds the loop whether or not it is ref'd, as a closing libuv
+   * handle does: an unref'd pooled socket the agent destroys must still close. Looked for only after a socket was
+   * marked, so an idle loop over unref'd sockets pays one flag. */
+  if (!scr_net_close_owed) return false;
+  for (ScrNetSocket *x = scr_net_socks; x; x = x->next) {
+    if (x->emit_close && !x->close_emitted) return true;
+  }
+  scr_net_close_owed = false;
   return false;
 }
 
