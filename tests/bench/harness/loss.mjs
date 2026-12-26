@@ -63,7 +63,7 @@ async function stored() {
     const [log] = !db ? [[]] : await db.query("SELECT thread_id th, CONVERT(argument USING latin1) a FROM mysql.general_log WHERE argument LIKE '%mailbox_messages%' OR argument LIKE 'COMMIT%' OR argument LIKE 'ROLLBACK%' OR argument LIKE 'START TRANSACTION%'")
     const inserts = log.filter((x) => /^\s*INSERT/i.test(x.a) && /mailbox_messages/.test(x.a))
     const rollbacks = log.filter((x) => /^ROLLBACK/i.test(x.a)).length
-    console.log(`LOSS rep=${rep} arm=${n} exit=${r.status} sig=${r.signal} rows=${data.length} recv1=${recv.length} recv1_not_stored=${recvLost.length} missing_keys=${missing.length} inserts=${inserts.length} rollbacks=${rollbacks} laberr=${[...errs.values()].reduce((a, b) => a + b, 0)}`)
+    console.log(`LOSS rep=${rep} arm=${n} exit=${r.status} sig=${r.signal} rows=${data.length} recv1=${recv.length} dup1=${lines.filter((l) => l.startsWith('DUP1 ')).length} dupg=${lines.filter((l) => l.startsWith('DUPG ')).length} recv1_not_stored=${recvLost.length} missing_keys=${missing.length} inserts=${inserts.length} rollbacks=${rollbacks} laberr=${[...errs.values()].reduce((a, b) => a + b, 0)}`)
     for (const [k, c] of [...lib].slice(0, 12)) console.log(`  lib x${c} ${k}`)
     for (const [k, c] of [...errs].sort((a, b) => b[1] - a[1]).slice(0, 15)) console.log(`  err x${c} ${k}`)
     for (const x of recvLost.slice(0, 5)) {
