@@ -12723,6 +12723,11 @@ export function moduleInstanceLaneNeedsKg(mod: IrModule): boolean {
         case "union":
           reach.push(...(unions.get(t.unionId)?.arms ?? []));
           break;
+        case "func":
+          // a function crossing from dynamic answers through an adapter that checks its result: `new v(...)` through a
+          // construct-signature slot casts the instance here.
+          reach.push(t.ret);
+          break;
         case "record": {
           if (seenShapes.has(t.shapeId)) break;
           seenShapes.add(t.shapeId);
