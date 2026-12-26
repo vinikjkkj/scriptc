@@ -21250,7 +21250,8 @@ class LlEmitter {
       B.line(`${t} = call ptr @scr_promise_payload_as(ptr ${p.name}, i32 ${e.type.kind === "dyn" ? 1 : 0})`);
       return this.own({ name: t, type: e.type });
     }
-    const sym = LIB_FN_SYMS[e.fn];
+    // a library has no process unit: it takes the mark alone, as the C twin does
+    const sym = e.fn === "cjs.cycleLoading" && this.mod.lib === undefined ? "scr_proc_cycle_loading" : LIB_FN_SYMS[e.fn];
     if (sym === undefined) throw new LlvmUnsupportedError(`libCall:${e.fn}`, e.loc);
     const tail = LIB_FN_TAIL[e.fn] ?? [];
     let args: LlValue[];

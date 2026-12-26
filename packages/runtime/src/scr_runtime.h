@@ -9326,6 +9326,9 @@ void scr_proc_warn_set_hook(void (*fn)(const char *name, const char *code, ScrSt
 void scr_proc_warn_defer(const char *name, const char *msg, size_t len);
 /* The export object of a module in a require cycle, between these two calls: a property it lacks warns when read. */
 void scr_dyn_cycle_loading(ScrDyn *exports);
+/* scr_dyn_cycle_loading for a program that has a process to warn: it also arms the warning. */
+void scr_proc_cycle_loading(ScrDyn *exports);
+extern void (*scr_dyn_cycle_warn_hook)(const char *name, const char *msg, size_t len);
 void scr_dyn_cycle_loaded(ScrDyn *exports);
 void scr_nticks_teardown(void);
 /* ── the events unit (scr_events.c — OPTIONAL, link-gated) ────────────

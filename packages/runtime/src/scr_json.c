@@ -10253,13 +10253,17 @@ void scr_dyn_cycle_loaded(ScrDyn *exports) {
   scr_cyc_loading_cap = 0;
 }
 
+/* Filled by the process unit's scr_proc_cycle_loading. A library build has no process to warn (and no process unit): the
+ * mark is kept, the hook stays empty and a miss reads undefined with nothing printed. */
+void (*scr_dyn_cycle_warn_hook)(const char *name, const char *msg, size_t len);
+
 static __attribute__((noinline)) void scr_dyn_cycle_miss(const ScrDyn *recv, const char *key, size_t key_len) {
   static const char *const inherited[] = {"__esModule", "__proto__", "__defineGetter__", "__defineSetter__",
                                           "__lookupGetter__", "__lookupSetter__", "constructor", "hasOwnProperty",
                                           "isPrototypeOf", "propertyIsEnumerable", "toLocaleString", "toString", "valueOf"};
   size_t i = 0;
   while (i < scr_cyc_loading_n && scr_cyc_loading[i] != recv) i++;
-  if (i == scr_cyc_loading_n || scr_dyn_obj_has_own_prop(recv, key, key_len)) return;
+  if (scr_dyn_cycle_warn_hook == NULL || i == scr_cyc_loading_n || scr_dyn_obj_has_own_prop(recv, key, key_len)) return;
   for (size_t k = 0; k < sizeof inherited / sizeof *inherited; k++) {
     if (strlen(inherited[k]) == key_len && memcmp(inherited[k], key, key_len) == 0) return;
   }
@@ -10269,7 +10273,7 @@ static __attribute__((noinline)) void scr_dyn_cycle_miss(const ScrDyn *recv, con
   scr_jb_write(&b, key, key_len);
   scr_jb_puts(&b, "' of module exports inside circular dependency");
   ScrStr *text = scr_jb_finish(&b);
-  scr_proc_warn_defer("Warning", text->data, text->len);
+  scr_dyn_cycle_warn_hook("Warning", text->data, text->len);
   scr_str_release(text);
 }
 
