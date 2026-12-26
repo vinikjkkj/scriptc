@@ -2683,7 +2683,7 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
   /* A boxed runtime stream's own members (write/end/destroy/..., a zlib stream's flush/reset/close, and the
    * 'data'/'error' registrations whose argument only the stream knows), ahead of the prototype's EventEmitter API. */
   if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL && dyn_box_may_be_stream(recv->v.inst.cls) &&
-      dyn_stream_names_method(method)) {
+      (scr_dyn_stream_has_own || dyn_stream_names_method(method))) { /* an assigned hook (`_write`) is called by name too */
     ScrEmitter *em = scr_dyn_objinst_emitter(recv);
     if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
       bool handled = false;

@@ -1710,7 +1710,7 @@ function checkUtf8Encoding(L: Lowerer, member: string, arg: ts.Expression | unde
 export function lowerStreamMethodCall(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression, info: ClassInfo): IrExpr | null {
   const member = access.name.text;
-  if (member.startsWith("_") && L.findMethodOn(info, member) === undefined && callsHookByName(access.getSourceFile(), member) && assignsHook(access.getSourceFile(), member)) {
+  if (member.startsWith("_") && !L.findMethodOn(info, member) && callsHookByName(access.getSourceFile(), member) && assignsHook(access.getSourceFile(), member)) {
     const loc = locOf(call);
     return {
       kind: "dynInvoke",

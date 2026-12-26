@@ -17677,7 +17677,8 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
       const zlibCall = lowerZlibStreamCall(L, call, access);
       if (zlibCall) return zlibCall;
     }
-    if (info && !found && STREAM_API_MEMBERS.has(access.name.text) && streamSidesOf(L, info) !== null) {
+    // (`_write(…)` and the other hook names too: a call of an assigned hook by name, which lowerStreamMethodCall gates)
+    if (info && !found && (STREAM_API_MEMBERS.has(access.name.text) || access.name.text.startsWith("_")) && streamSidesOf(L, info) !== null) {
       const stream = lowerStreamMethodCall(L, call, access, info);
       if (stream) return stream;
     }
