@@ -19857,6 +19857,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27354-dead-rings-with-large-buffers-after-a-quiet-phase.ts": {
+   "order": [
+    "<repo>/tests/corpus/27354-dead-rings-with-large-buffers-after-a-quiet-phase.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2736-dynamic-import-context-module/main.ts": {
    "order": [
     "<repo>/tests/corpus/2736-dynamic-import-context-module/main.ts"
