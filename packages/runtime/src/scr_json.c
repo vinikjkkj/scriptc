@@ -587,7 +587,7 @@ static ScrDyn *scr_dyn_free_lists[6];
 static const uint8_t scr_dyn_fl_idx[SCR_DYN_KIND_COUNT] = {SCR_DYN_ARMS(SCR_DYN_FL_ROW) [SCR_DYN_ARR] = 4, [SCR_DYN_OBJ] = 5};
 static inline ScrDyn **scr_dyn_free_list(ScrDynKind k) { return &scr_dyn_free_lists[scr_dyn_fl_idx[k]]; }
 static size_t scr_dyn_free_count;
-#define SCR_DYN_FREE_MAX 8192
+#define SCR_DYN_FREE_MAX 512
 /* THE POST-COLLECTION TRIM. Park and reuse (and the allocation hit path) are unchanged: a parked ARR/OBJ node keeps its buffer, and a churn loop recycles it for free.
  * But the node is recycled by whatever container comes next, so after a burst (1,000 queued queries each holding a 751-slot params vector, 1,000 per-command 92-slot option
  * tables) settles, the parked nodes come back under three-element arrays and two-member objects still holding the big buffer (mysql bench census: 6.77 MB and 8.3 MB).
