@@ -19801,6 +19801,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27121-server-passed-as-a-jsdoc-event-emitter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27121-server-passed-as-a-jsdoc-event-emitter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27122-socket-passed-as-a-jsdoc-duplex.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27122-socket-passed-as-a-jsdoc-duplex.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts": {
    "order": [
     "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts"
