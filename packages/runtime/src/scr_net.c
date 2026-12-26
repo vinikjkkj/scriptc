@@ -798,6 +798,7 @@ struct ScrNetSocket {
   ScrStr *errored_msg;                          /* the error the socket was destroyed with (socket.errored) */
   ScrError *errored_obj;
   ScrDyn *errored_dyn;                          /* built on first read, then identity-stable */
+  ScrDyn *expando;                              /* properties a program stored on the socket; dropped when it settles */
   ScrNetXEv *xev;
   size_t nxev;
   long evseq[8], evctr;                         /* registration order of the fixed lists and the extras */
@@ -917,6 +918,14 @@ static void scr_net_sock_note_error(ScrNetSocket *s, ScrStr *msg, ScrError *obj)
   }
 }
 
+/* A stored value may reference the socket (`socket._httpMessage = req`), so the properties go with the settle. */
+static void scr_net_drop_expando(ScrNetSocket *s) {
+  ScrDyn *held = s->expando;
+  if (held == NULL) return;
+  s->expando = NULL;
+  scr_dyn_release(held);
+}
+
 static void scr_net_xev_free(ScrNetSocket *s) {
   for (size_t i = 0; i < s->nxev; i++) {
     scr_net_ls_drop(&s->xev[i].ls);
@@ -929,6 +938,7 @@ static void scr_net_xev_free(ScrNetSocket *s) {
   scr_str_release(s->errored_msg);
   scr_error_release(s->errored_obj);
   if (s->errored_dyn) scr_dyn_release(s->errored_dyn);
+  scr_net_drop_expando(s);
 }
 
 /* ── RC ──────────────────────────────────────────────────────────────── */
@@ -4830,6 +4840,7 @@ static bool scr_net_sock_emit_close(ScrNetSocket *sock, size_t due_floor) {
   if (scr_net_keeps_listeners(sock) && sock->ns_state == SCR_NET_NS_LIVE) return !scr_exc_pending();
   /* settle: the listeners stay on the socket (see scr_net_keeps_listeners);
    * the exit hook drops them, after every event has fired */
+  scr_net_drop_expando(sock);
   scr_net_keep_link(sock);
   if (sock->pipe_dst) {
     scr_net_sock_release(sock->pipe_dst);
@@ -5322,6 +5333,7 @@ static void scr_net_dispatch(void) {
 static void scr_net_cleanup_atexit(void) {
   while (scr_net_socks) {
     ScrNetSocket *s = scr_net_socks;
+    scr_net_drop_expando(s);
     scr_net_ls_drop(&s->data_ls);
     scr_net_ls_drop(&s->end_ls);
     scr_net_ls_drop(&s->close_ls);
@@ -6309,6 +6321,8 @@ static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
   return NULL;
 }
 
+/* A property of the program's own is stored on the socket. A name the socket itself answers, or one of its methods, stays
+ * refused: storing it would be silently shadowed by the builtin. */
 static bool scr_net_dynh_sock_set(void *h, const char *key, size_t key_len, const ScrDyn *value) {
   ScrNetSocket *s = (ScrNetSocket *)h;
   /* 'emit' and the stream hooks are called by the runtime itself: an assigned one would never run. */
