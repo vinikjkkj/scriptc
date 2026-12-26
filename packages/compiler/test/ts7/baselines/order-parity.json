@@ -21175,6 +21175,19 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27443-import-unsupported-specifier.ts": {
+   "order": [
+    "<repo>/tests/corpus/27443-import-unsupported-specifier.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27444-new-beside-method-value/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27444-new-beside-method-value/sender.mjs",
+    "<repo>/tests/corpus/27444-new-beside-method-value/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2745-digest-input-isarray-narrowed.ts": {
    "order": [
     "<repo>/tests/corpus/2745-digest-input-isarray-narrowed.ts"
