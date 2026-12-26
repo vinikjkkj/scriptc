@@ -58,11 +58,18 @@ if [ -n "${LATE:-}" ] && [ "$program" = rest ]; then
   SCC_CLI=$(cli_of cand) EXTRA_ARGS="--layout-order $L/order.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || exit 1
   plain=$o/zapo-rest-mysql-$BACKEND.bin; ord=$o/zapo-rest-mysql-$BACKEND-ordered.bin
   chmod +x "$plain" "$ord"
+  # major faults and file inputs per rep of the untraced arms (time -v), and how much of each file the page cache holds before the first rep
+  [ -x /usr/bin/time ] || sudo apt-get install -y time
   for a in plain ord; do
+    printf '#!/bin/sh\nexec /usr/bin/time -v -o "$RR_OUT/time.txt" %s "$@"\n' "${!a}" > "$o/tm-$a.sh"; chmod +x "$o/tm-$a.sh"
+  done
+  echo "LATE build order: plain, prof, ordered (ordered linked last)"; fincore "$plain" "$ord" 2>&1 || echo "fincore unavailable"
+    for a in plain ord; do
     printf '#!/bin/sh\nexec strace -f -ttt -T -s 64 -e signal=none -o "$RR_OUT/strace.txt" %s "$@"\n' "${!a}" > "$o/st-$a.sh"; chmod +x "$o/st-$a.sh"
   done
-  $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "${LATE_REPS:-30}" "ordered:$ord" "plain:$plain" "orderedst:$o/st-ord.sh" "plainst:$o/st-plain.sh" > "$BENCH_WORK/late-run.log" 2>&1
+  $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "${LATE_REPS:-30}" "ordered:$o/tm-ord.sh" "plain:$o/tm-plain.sh" "orderedst:$o/st-ord.sh" "plainst:$o/st-plain.sh" > "$BENCH_WORK/late-run.log" 2>&1
   tail -5 "$BENCH_WORK/late-run.log"
+  fincore "$plain" "$ord" 2>&1 || true
   python3 "$BENCH_DIR/harness/late.py" "$BENCH_WORK/result" "$ART" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
   exit 0
 fi

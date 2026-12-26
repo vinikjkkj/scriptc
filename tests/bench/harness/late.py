@@ -43,3 +43,17 @@ for arm, v in sorted(rows.items()):
             gaps = sorted(((win[i+1][0] - win[i][0], i) for i in range(len(win) - 1)), reverse=True)[:8]
             for g, i in sorted(gaps, key=lambda z: z[1]):
                 print(f'  gap {g*1000:7.1f} ms at +{(win[i][0]-lo)*1000:.1f}: [{win[i][1]}] {win[i][2][:170]}  -->  [{win[i+1][1]}] {win[i+1][2][:170]}')
+
+# page faults and disk reads per rep (time -v)
+for arm, v in sorted(rows.items()):
+    out = []
+    for x in v:
+        t = os.path.join(x[5], 'arm', 'time.txt')
+        if not os.path.exists(t): continue
+        s = open(t, errors='replace').read()
+        g = lambda k: int(re.search(re.escape(k) + r': (\d+)', s)[1])
+        out.append((x[0], g('Major (requiring I/O) page faults'), g('Minor (reclaiming a frame) page faults'), g('File system inputs'), x[2]))
+    if out:
+        print(f'FAULTS {arm}: (chunk ms, major, minor, fs inputs, rep) slowest 6 {sorted(out, reverse=True)[:6]}')
+        med = lambda i: sorted(o[i] for o in out)[len(out) // 2]
+        print(f'FAULTS {arm}: median major={med(1)} minor={med(2)} fsin={med(3)}; max major={max(o[1] for o in out)}')
