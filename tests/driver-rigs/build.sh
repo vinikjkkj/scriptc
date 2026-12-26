@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/entries.sh"
 mkdir -p "$(dirname "$out")"
 cd "$here"
-timeout 19800 node --max-old-space-size="${DRIVER_NODE_HEAP_MB:-12288}" "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.bin" > "$out.txt" 2>&1
+timeout 19800 node --max-old-space-size="${DRIVER_NODE_HEAP_MB:-12288}" --trace-gc -r "$here/mem-probe.cjs" "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.bin" > "$out.txt" 2>&1
 rc=$?
 # zapo-core entries: which zapo-js core sources the build reached. A lowered class keeps its name in the binary (error texts and
 # inspect names), so `lowered` counts the class-name strings of a successful build; `errors` counts the error lines a refused build
@@ -42,4 +42,9 @@ if [ "$strict" = 1 ]; then
   [ "$rc" = 0 ] || { echo "GATE FAIL: the build of $driver exited $rc"; exit "$rc"; }
   [ "$wlow" -gt 0 ] || { echo "GATE FAIL: the build of $driver lowered no WaClient (control at zero)"; exit 3; }
 fi
+# the compiler's own memory: its resident peak (mem-probe.cjs; the C compiler's children are not in it) and, from the GC
+# trace, the largest heap seen before a mark-compact and the largest that survived one.
+grep '^compiler: ' "$out.txt"
+awk '/Mark-Compact/ { for (i = 1; i <= NF; i++) if ($i == "Mark-Compact") { if ($(i+1) + 0 > b) b = $(i+1) + 0; for (k = i; k <= NF; k++) if ($k == "->") { if ($(k+1) + 0 > a) a = $(k+1) + 0 } } }
+     END { printf "compiler heap: max %d MB before a mark-compact, max %d MB alive after one\n", b, a }' "$out.txt"
 exit 0
