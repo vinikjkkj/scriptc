@@ -4967,7 +4967,9 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             ts.isIdentifier(member.name) &&
             inst === undefined && decl.typeParameters === undefined &&
             !fields.has(member.name.text) &&
-            !L.findMethodOn(base, member.name.text)
+            !L.findMethodOn(base, member.name.text) &&
+            // A stream's underscore method is called by the RUNTIME (ws's Receiver._write): no call site instantiates it.
+            !isStreamHookMethod(base, member.name.text)
           ) {
             const implicit = implicitAnyParamSymbolsOf(L, member);
             if (implicit && findGenericMethodOn(L, base, member.name.text)) {
@@ -8743,6 +8745,12 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
 
 /** The nearest GENERIC-method declaration of `name` at/above `info` —
    * findMethodOn's twin over the genericMethods tables. */
+  function isStreamHookMethod(base: ClassInfo | null, name: string): boolean {
+    let stream = false;
+    for (let c = base; c; c = c.base) if (c.builtinStream !== undefined) stream = true;
+    return stream && [...UNDERSCORE_METHODS.values()].includes(name);
+  }
+
   export function findGenericMethodOn(L: Lowerer, info: ClassInfo | null,
     name: string,): { declarer: ClassInfo; info: GenericFnInfo } | null {
     for (let c = info; c; c = c.base) {
