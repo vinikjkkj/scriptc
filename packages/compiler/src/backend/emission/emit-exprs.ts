@@ -2592,7 +2592,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           if (capLocal !== undefined && capLocal.boxed !== true) {
             if (capLocal.type.kind === "object") {
               const v = vAdapters(capLocal.type);
-              E.line(`${t.name}->caps[${i}] = scr_cap_from_obj(${retainCallC(capLocal.type, mangleLocal(localId))}, &${v.retain}, &${v.release}, ${E.traceArgC(capLocal.type)} != NULL);`);
+              E.line(`{ static uint32_t sc_ci; ${t.name}->caps[${i}] = scr_cap_from_obj_at(${retainCallC(capLocal.type, mangleLocal(localId))}, &${v.retain}, &${v.release}, ${E.traceArgC(capLocal.type)} != NULL, &sc_ci); }`);
             } else {
               E.line(`${t.name}->caps[${i}] = ${capLocal.type.kind === "func" ? "scr_cap_from_closure" : "scr_cap_from_dyn"}(${mangleLocal(localId)});`);
             }

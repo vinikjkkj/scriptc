@@ -2809,6 +2809,16 @@ ScrBox *scr_cap_from_closure(ScrClosure *c);
 /* The slot of a by-value capture of a class instance (SCR_CAP_TAG_OBJ): `p` is already retained for the closure. `retain`/`release` are the type's
  * void*-thunks (the pair a SCR_BOX_OBJ box would carry), `traced` whether the type carries a cycle header. */
 ScrBox *scr_cap_from_obj(void *p, void *(*retain)(void *), void (*release)(void *), bool traced);
+/* The same slot, built inline at a compiled capture site: `at` is that site's static cell, holding the thunk pair's descriptor index plus one (the pair is
+ * two literals there, so it never changes). The LLVM backend writes this out in IR. */
+uint32_t scr_cap_intern(void *(*retain)(void *), void (*release)(void *));
+_Noreturn void scr_cap_bad_pointer(void);
+static inline ScrBox *scr_cap_from_obj_at(void *p, void *(*retain)(void *), void (*release)(void *), bool traced, uint32_t *at) {
+  if (__builtin_expect((((uintptr_t)p >> 48) | ((uintptr_t)p & 7u)) != 0, 0)) scr_cap_bad_pointer();
+  uint32_t i = *at;
+  if (__builtin_expect(i == 0, 0)) *at = i = scr_cap_intern(retain, release);
+  return (ScrBox *)(((uintptr_t)p & (uintptr_t)0x0000FFFFFFFFFFF8ull) | SCR_CAP_TAG_OBJ | ((((uintptr_t)(i - 1) << 1) | (traced ? 1u : 0u)) << 48));
+}
 
 /* ── unions ─────────────────────────────────────────────────────────
  * A union value (`A | B`) is an IMMUTABLE tagged box: a refcounted header,

@@ -2269,6 +2269,8 @@ class LlEmitter {
   private unwindCounter = 0;
   /** The call sites of scr_dyn_member_strict_eq: one `@sc_member_at_N` entry-index cell each. */
   private memberSites = 0;
+  /** The capture sites of scr_cap_from_obj_at: one `@sc_cap_idx_N` descriptor-index cell each. */
+  private capSites = 0;
   /** Return type of the function being emitted — the unwind path returns
    * a dummy of this type (never read: callers check the flag first). */
   private currentReturnType: IrType = VOID;
@@ -2418,6 +2420,38 @@ class LlEmitter {
         lib: rec.lib,
       });
     }
+  }
+
+  /** scr_cap_from_obj_at of the C backend (scr_runtime.h), written out: the by-value capture slot of the object `p`, the thunk pair's descriptor index
+   * cached in this site's cell. */
+  private capFromObj(p: string, retain: string, release: string, traced: boolean): string {
+    const B = this.B;
+    const cell = `@sc_cap_idx_${this.capSites++}`;
+    const tmp = (ir: string): string => {
+      const t = B.tmp();
+      B.line(`${t} = ${ir}`);
+      return t;
+    };
+    const bad = B.newLabel("cap.b");
+    const fine = B.newLabel("cap.o");
+    const intern = B.newLabel("cap.i");
+    const have = B.newLabel("cap.h");
+    const x = tmp(`ptrtoint ptr ${p} to i64`);
+    B.condBr(tmp(`icmp eq i64 ${tmp(`or i64 ${tmp(`lshr i64 ${x}, 48`)}, ${tmp(`and i64 ${x}, 7`)}`)}, 0`), fine, bad);
+    B.startBlock(bad);
+    this.declare(`declare void @scr_cap_bad_pointer() noreturn`);
+    B.line(`call void @scr_cap_bad_pointer()`);
+    B.terminate("unreachable");
+    B.startBlock(fine);
+    B.condBr(tmp(`icmp eq i32 ${tmp(`load i32, ptr ${cell}`)}, 0`), intern, have);
+    B.startBlock(intern);
+    this.declare(`declare i32 @scr_cap_intern(ptr, ptr)`);
+    B.line(`store i32 ${tmp(`call i32 @scr_cap_intern(ptr ${retain}, ptr ${release})`)}, ptr ${cell}`);
+    B.br(have);
+    B.startBlock(have);
+    const idx = tmp(`zext i32 ${tmp(`sub i32 ${tmp(`load i32, ptr ${cell}`)}, 1`)} to i64`);
+    const high = tmp(`shl i64 ${tmp(`or i64 ${tmp(`shl i64 ${idx}, 1`)}, ${traced ? 1 : 0}`)}, 48`);
+    return tmp(`inttoptr i64 ${tmp(`or i64 ${tmp(`or i64 ${x}, 7`)}, ${high}`)} to ptr`);
   }
 
   // ── types ───────────────────────────────────────────────────────────────
@@ -3023,6 +3057,7 @@ class LlEmitter {
     }
     if (this.literals.size > 0) out.push(``);
     for (let i = 0; i < this.memberSites; i++) out.push(`@sc_member_at_${i} = internal global i32 0`);
+    for (let i = 0; i < this.capSites; i++) out.push(`@sc_cap_idx_${i} = internal global i32 0`);
     for (const [key, sym] of this.unitInstances) {
       // One immortal instance per unit-armed (union, tag): tag set, payload
       // slot and RC entry points zero — retain/release/collector all skip
@@ -11092,8 +11127,7 @@ class LlEmitter {
               const ad = vAdapters(this, capLocal.type);
               const tr = traceArg(this, capLocal.type);
               const rv = this.retainValue(v, capLocal.type);
-              this.declare(`declare ptr @scr_cap_from_obj(ptr, ptr, ptr, i1 zeroext)`);
-              B.line(`${retained} = call ptr @scr_cap_from_obj(ptr ${rv}, ptr ${ad.retain}, ptr ${ad.release}, i1 ${tr === "null" ? "false" : "true"})`);
+              retained = this.capFromObj(rv, ad.retain, ad.release, tr !== "null");
             } else {
               const helper = capLocal.type.kind === "func" ? "scr_cap_from_closure" : "scr_cap_from_dyn";
               this.declare(`declare ptr @${helper}(ptr)`);
