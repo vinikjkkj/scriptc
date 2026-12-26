@@ -1701,7 +1701,7 @@ static void scr_http_conn_response_finished(ScrHttpConn *conn, bool keep_alive) 
   scr_http_conn_drop_request(conn, fire_end && false);
   conn->idle_epoch = scr_net_epoch_now();
   if (!keep_alive || conn->close_after) {
-    scr_net_sock_end(conn->sock);
+    scr_net_sock_destroy_soon(conn->sock); /* Node's resOnFinish: a last response does not wait for the peer's FIN */
   } else if (conn->srv != NULL && conn->sock != NULL && conn->srv->keep_alive_ms > 0) {
     /* Node's responseKeepAlive: the idle clock is keepAliveTimeout plus the
      * 1000 ms buffer; the timeout destroys an idle socket nobody handles. */
@@ -1827,7 +1827,7 @@ static void scr_http_conn_body_done(ScrHttpConn *conn) {
   if (conn->res && conn->res->finished) {
     bool keep = conn->res->keep_alive && !conn->close_after;
     scr_http_conn_drop_request(conn, false);
-    if (!keep) scr_net_sock_end(conn->sock);
+    if (!keep) scr_net_sock_destroy_soon(conn->sock);
   }
 }
 

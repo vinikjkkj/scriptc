@@ -42,9 +42,22 @@ function raw(port: number, method: string, path: string): Promise<string> {
   });
 }
 
+/* a last response closes the server's socket without waiting for the peer's FIN: this client never reads, so never ends */
+async function unread(port: number): Promise<void> {
+  const before = closed;
+  const c = connect(port, "127.0.0.1", () => { c.write("GET /h HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"); });
+  c.pause();
+  await sleep(300);
+  console.log("unread client, server closed", closed - before);
+  c.destroy();
+}
+
 async function main(port: number): Promise<void> {
   console.log(await raw(port, "HEAD", "/h"));
   console.log(await raw(port, "GET", "/nocontent"));
+  await sleep(100);
+  await unread(port);
+  await sleep(100);
   socks.length = 0;
   closed = 0;
   const a = new http.Agent({ keepAlive: true, keepAliveMsecs: 2000 });
