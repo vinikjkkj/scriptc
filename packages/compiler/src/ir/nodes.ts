@@ -4634,6 +4634,7 @@ export type IrLibFn =
   /** connect over a RUNTIME argument (a computed-key option bag, a value of
    * unknown type): Node's validation order, then the dial. May-throw. */
   | "net.connectDyn"
+  | "net.sockConnectAny"
   | "net.connectCb"
   /** connect({ port, host, autoSelectFamily: true, lookup }) — the
    * caller-resolver dial (portless's createLoopbackConnection): args
@@ -16353,6 +16354,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "http.resSetTimeout",
   "http.resSetTimeoutOn",
   "net.connectDyn",
+  "net.sockConnectAny",
   "net.setAutoSelTimeout",
   "error.argTypeThrow",
   "error.propTypeThrow",
