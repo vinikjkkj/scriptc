@@ -81,6 +81,6 @@ describe.skipIf(!linux)("a split program that only names a process stream type",
     const out = join(dir, "proc-stream.profile");
     rmSync(out, { force: true });
     expect(execFileSync(prof, [], { encoding: "utf8", env: { ...process.env, SCR_LAYOUT_PROFILE_OUT: out } })).toBe("function null\n");
-    expect(readFileSync(out, "utf8").startsWith("# scr-layout-profile 1 ")).toBe(true);
+    expect(readFileSync(out, "utf8").startsWith("# scr-layout-profile 2 ")).toBe(true);
   });
 });
