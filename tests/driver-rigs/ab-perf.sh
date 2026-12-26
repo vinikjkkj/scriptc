@@ -14,7 +14,7 @@ measure() { ( cd "$rig/tree" && ZAPO_PERF_STAT=1 ZAPO_FAKE_SERVER=$rig/tree/pack
 one() { # <arm> <turn> <command...>
   local arm=$1 i=$2; shift 2
   measure "$@" > "$out/$driver.$arm.$i.out" 2> "$out/$driver.$arm.$i.err" \
-    || { echo "$driver: $arm turn $i did not finish"; tail -5 "$out/$driver.$arm.$i.out"; tail -30 "$out/$driver.$arm.$i.err"; rc=1; }
+    || { echo "$driver: $arm turn $i did not finish"; tail -5 "$out/$driver.$arm.$i.out"; tail -30 "$out/$driver.$arm.$i.err"; [ "$arm" = node ] || rc=1; } # a failed Node turn is reported by n, not by the job
 }
 rc=0
 for i in $(seq 1 "$reps"); do

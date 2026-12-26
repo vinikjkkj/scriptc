@@ -24,7 +24,7 @@ const row = (label, pick) => {
       `  cand/base paired ${median(pairs)?.toFixed(3)} below in ${pairs.filter((v) => v < 1).length}/${pairs.length}`,
   );
 };
-console.log(`${driver}: ${runs.base.length} turns; median [every turn]`);
+console.log(`${driver}: ${runs.base.length} turns; finished ${arms.map((arm) => `${arm} ${runs[arm].filter((r) => r !== undefined).length}`).join(", ")}; median [every turn]`);
 for (const step of ["upload", "download"]) {
   row(`${step}: cpu_self ms`, (r) => r.steps[step]?.cpuMs);
   row(`${step}: instructions`, (r) => r.steps[step]?.instructions);
