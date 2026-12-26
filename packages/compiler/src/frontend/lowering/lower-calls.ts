@@ -17453,7 +17453,13 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
       if (fieldType && (fieldType.kind === "func" || fieldType.kind === "dyn" || fieldType.kind === "union")) {
         const target = L.fieldTarget(access);
         const read = target ? L.fieldGetExpr(target, locOf(access), access) : null;
-        const callee = read !== null && read.type.kind === "union" ? L.maybeNarrow(read, access) : read;
+        let callee = read !== null && read.type.kind === "union" ? L.maybeNarrow(read, access) : read;
+        // JavaScript calls whatever the slot holds: a field assigned on some paths only stays `func | undefined` here, and calling
+        // it takes the checked-dynamic callee, which throws Node's TypeError when the slot holds no function.
+        if (callee?.type.kind === "union" && isJsSourceFile(call.getSourceFile())) {
+          const arms = L.unions.get(callee.type.unionId)?.arms ?? [];
+          if (arms.some((a) => a.kind === "func") && arms.every((a) => a.kind === "func" || isUnitType(a))) callee = L.coerceToExpected(callee, DYN);
+        }
         if (callee?.type.kind === "func") {
           const params = callee.type.params;
           const packedField = restPackedArgs(L, call, params, locOf(call), callee.type.restIn === true);
