@@ -8158,6 +8158,11 @@ function lowerDynEmitterReceiverCall(L: Lowerer, call: ts.CallExpression,
   const nameArg = call.arguments[0];
   if (nameArg === undefined) return null;
   const literalName = ts.isStringLiteralLike(nameArg);
+  // A runtime stream's own 'data' / 'error' carry an argument no typed emit site names: the plain dynamic call reaches
+  // the stream's registration (scr_stream.c), and any other emitter's `%eeReg` row, the same as this arm would.
+  if (ts.isStringLiteralLike(nameArg) && (nameArg.text === "data" || nameArg.text === "error") && /^(on|once|addListener|prependListener|prependOnceListener)$/.test(member)) {
+    return null;
+  }
   const info = L.classes.get(RUNTIME_EMITTER_CLASS);
   if (info === undefined) return null;
   const loc = locOf(call);
