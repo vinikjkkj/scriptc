@@ -147,9 +147,12 @@ describe("the idle seam trims the heap, behind a knob, and says so", () => {
     const { stdout, stderr } = await runArm(bin, 50);
     expect(stdout).toBe(expected);
     const windows = parseWindows(stderr);
-    /* The positive control: the seam must actually have been reached. A
-     * tail of 1200 ms over 50 ms windows leaves no room for zero. */
-    expect(windows.length).toBeGreaterThanOrEqual(4);
+    /* The positive control: the seam must actually have been reached, at least
+     * once during the work and once after it. */
+    expect(windows.length).toBeGreaterThanOrEqual(2);
+    /* And the trim is armed by activity, not a periodic timer: a tail of
+     * 1200 ms over 50 ms windows would hold two dozen of them. */
+    expect(windows.length).toBeLessThanOrEqual(8);
     /* The counter is monotonic and starts at 1, which is what tells a
      * reader that "released 0" means ran-and-found-nothing. */
     expect(windows[0]!.trims).toBe(1);
@@ -175,7 +178,7 @@ describe("the idle seam trims the heap, behind a knob, and says so", () => {
       expect(stdout).toBe(expected);
       expect(parseCensus(stderr)).toEqual([]);
       expect(stderr).not.toContain("[heaptrim] census");
-      expect(parseWindows(stderr).length).toBeGreaterThanOrEqual(4);
+      expect(parseWindows(stderr).length).toBeGreaterThanOrEqual(2);
     },
     240_000
   );
@@ -184,7 +187,7 @@ describe("the idle seam trims the heap, behind a knob, and says so", () => {
     const { stdout, stderr } = await runArm(bin, 50, { SCR_HEAP_TRIM_CENSUS: "1" });
     expect(stdout).toBe(expected);
     const census = parseCensus(stderr);
-    expect(census.length).toBeGreaterThanOrEqual(4);
+    expect(census.length).toBeGreaterThanOrEqual(2);
     /* A heap with a live program in it has busy blocks; a census that says
      * otherwise has walked the wrong heap. */
     for (const c of census) {
