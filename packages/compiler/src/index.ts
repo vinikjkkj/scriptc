@@ -267,6 +267,8 @@ export interface AnalyzeResult {
  * and the path-module binding are compile-time constants); a malformed
  * SCRIPTC_CC/SCRIPTC_TARGET combination reports at compileC exactly as
  * before, so analysis falls back to the host here rather than throwing. */
+// LAB ONLY: print the frontend phase times
+(globalThis as { __scrPhaseTap?: (n: string, ms: number) => void }).__scrPhaseTap ??= (n, ms) => { if (n.startsWith("fe.")) process.stderr.write(`LABP ${n} ${ms.toFixed(0)}\n`); };
 export function buildTargetPlatform(env: NodeJS.ProcessEnv = process.env): string {
   try {
     return targetPlatform(resolveCc(env));
