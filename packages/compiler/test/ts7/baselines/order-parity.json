@@ -21054,6 +21054,8 @@
    "order": [
     "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/client.cjs",
     "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/index.cjs",
+    "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/star-reader.cjs",
+    "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/star-first.cjs",
     "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/main.cjs"
    ],
    "diags": []
@@ -29651,7 +29653,7 @@
    "diags": [
     {
      "code": "SC1016",
-     "message": "circular imports (<repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js → <repo>/tests/diagnostics/cjs-cycle-class-attached-late/a.js → <repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js; 'c_1.C' is a class that <repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js:6 attaches after requiring into the cycle, and code at <repo>/tests/diagnostics/cjs-cycle-class-attached-late/a.js:9 can run before that: Node answers 'undefined' there and this lowering would answer the class) are not supported yet",
+     "message": "circular imports (<repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js → <repo>/tests/diagnostics/cjs-cycle-class-attached-late/a.js → <repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js; 'c_1.C' at <repo>/tests/diagnostics/cjs-cycle-class-attached-late/a.js:7 can run before <repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js:6 attaches it, and its bare value has no test that answers as Node does before that) are not supported yet",
      "loc": {
       "file": "<repo>/tests/diagnostics/cjs-cycle-class-attached-late/c.js",
       "start": 0,
@@ -29710,7 +29712,7 @@
    "diags": [
     {
      "code": "SC1016",
-     "message": "circular imports (<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js → <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/a.js → <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js; 'c_1.C' is a class that <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js:18 attaches after requiring into the cycle, and code at <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/a.js:9 can run before that: Node answers 'undefined' there and this lowering would answer the class) are not supported yet",
+     "message": "circular imports (<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js → <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/a.js → <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js; 'c_1.C' at <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/a.js:7 can run before <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js:18 attaches it, and its bare value has no test that answers as Node does before that) are not supported yet",
      "loc": {
       "file": "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js",
       "start": 0,
