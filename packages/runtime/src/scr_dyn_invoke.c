@@ -5789,6 +5789,7 @@ ScrDyn *scr_dyn_arr_from(const ScrDyn *src) {
     return out;
   }
   /* The object-like kinds: OBJ, OBJINST, PROXY, HANDLE, PROMISE. */
+  if (src->kind == SCR_DYN_HANDLE && scr_dyn_handle_drain(out, src) != 0) return out;
   size_t kl = 0;
   char *ikey = scr_af_iter_key(src, &kl);
   if (ikey != NULL) {
