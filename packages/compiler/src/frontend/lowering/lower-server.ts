@@ -4311,6 +4311,14 @@ function lowerHttp2ModuleCall(L: Lowerer, expr: ts.CallExpression,
  * supported options SPREAD is the conditional `...(c ? {
  * rejectUnauthorized: <bool> } : {})` (either orientation) — the
  * portless isProxyRunning shape. */
+/** A non-literal options argument as a run-time value, or null when it cannot cross into the checked-dynamic tree. */
+function runtimeRequestOptions(L: Lowerer, node: ts.Expression): IrExpr | null {
+  const value = L.lowerExpr(node);
+  if (value.type.kind === "dyn") return value;
+  if (value.type.kind !== "record" && value.type.kind !== "union" && value.type.kind !== "object") return null;
+  return L.dynConvertible(value.type) ? { kind: "dynFrom", value, type: DYN, loc: value.loc } : null;
+}
+
 function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "request" | "get",
   loc: SrcLoc, secure: boolean | HttpClientFnBinding = false): IrExpr {
   const binding = typeof secure === "object" ? secure : null;
@@ -4426,6 +4434,21 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
       );
       const fn = isTls ? "https.requestUrlCb" as const : "http.requestUrlCb" as const;
       return { kind: "libCall", fn, args: [url, methodLit, autoEnd, cb], type: HTTPCLIENTREQ_T, loc };
+    }
+    const boxed = t?.kind === "string" ? null : runtimeRequestOptions(L, optsNode);
+    if (boxed !== null) {
+      // Options known only at run time: the runtime reads them as Node's ClientRequest does (agent, createConnection or a dial of
+      // its own). A request-function binding decides the scheme at run time, so both of its arms ride the TLS-linked entry.
+      const tlsEntry = secureish;
+      const secureArg: IrExpr = binding !== null ? secureExpr() : boolLit(secure === true, loc);
+      const autoEnd = boolLit(member === "get", loc);
+      if (args.length === 1) {
+        const fn = tlsEntry ? "https.requestOpts" as const : "http.requestOpts" as const;
+        return { kind: "libCall", fn, args: [boxed, secureArg, autoEnd], type: HTTPCLIENTREQ_T, loc };
+      }
+      const { cb } = lowerCallbackArg(L, args[1]!, "response callbacks", 1, (p) => p.kind === "httpReq", "use (res) or ()", [HTTPREQ_T]);
+      const fn = tlsEntry ? "https.requestOptsCb" as const : "http.requestOptsCb" as const;
+      return { kind: "libCall", fn, args: [boxed, secureArg, autoEnd, cb], type: HTTPCLIENTREQ_T, loc };
     }
     L.noLowering(
       t?.kind === "string"
