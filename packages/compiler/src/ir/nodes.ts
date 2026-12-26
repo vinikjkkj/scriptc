@@ -4950,6 +4950,10 @@ export type IrLibFn =
   | "net.sockResume"
   | "net.sockSetNoDelay"
   | "net.sockOption"
+  | "net.blockListNew"
+  | "net.isBlockList"
+  | "net.sockBlockList"
+  | "net.serverBlockList"
   | "net.sockSetSide"
   | "net.sockConnect"
   | "net.sockConnectCb"
@@ -16348,6 +16352,8 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "http.resSetTimeout",
   "http.resSetTimeoutOn",
   "net.connectDyn",
+  "net.sockBlockList",
+  "net.serverBlockList",
   "net.sockConnectAny",
   "net.setAutoSelTimeout",
   "error.argTypeThrow",
