@@ -3404,6 +3404,8 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     srcType: IrType & { kind: "record" },
     shape: { fields: readonly { name: string; type: IrType }[]; indexValue?: IrType },): IrExpr {
     const loc = locOf(el);
+    // the rest object lists the source type's fields only, so a source shape that would gain a masked member must not (shape-unify)
+    L.restSourceShapes.add(srcType.shapeId);
     const restT = patternBindingType(L, el.name!); // callers skip nameless elisions
     // A DYN rest type is the top-type spelling (`const { ...rest } = src`
     // where the checker's rest type is `{}` — every field consumed, or the
@@ -10133,6 +10135,7 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
             if (n !== null) consumed.add(n);
           }
         }
+        L.restSourceShapes.add(srcType.shapeId);
         const remaining = shape.fields.filter((f) => !consumed.has(f.name));
         // The rest shape's order is DERIVED from the source's, right here.
         // Re-picking the source afterwards would leave the two disagreeing.
