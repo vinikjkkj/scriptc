@@ -32188,6 +32188,18 @@
     "<repo>/tests/corpus/27721-stream-option-records-spread-on-every-class.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27456-destructure-any/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27456-destructure-any/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27457-destructure-any-forms/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27457-destructure-any-forms/main.ts"
+   ],
+   "diags": []
   }
  }
 }
