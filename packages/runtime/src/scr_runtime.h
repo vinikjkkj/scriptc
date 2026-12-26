@@ -13428,6 +13428,7 @@ void scr_fetch_abort_install(void);
  * events hook, and `pollfd` exposes the unit's poller fd so the idle
  * poll(2) sleep wakes on socket readiness (-1 = no fd yet). */
 void scr_loop_set_net(bool (*pending)(void), void (*dispatch)(void), int (*pollfd)(void));
+void scr_loop_set_net_watching(bool (*fn)(void));
 /* The HTTP connections checker (scr_http.c): due() answers the next tick
  * strictly after now (HUGE_VAL when none; a sleep cap only, never liveness),
  * sweep() runs the expiry pass when that tick has come. */

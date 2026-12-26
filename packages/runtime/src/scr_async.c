@@ -3599,6 +3599,8 @@ void scr_loop_set_island_deadline(double (*fn)(void)) { scr_island_deadline_fn =
 static bool (*scr_net_pending_fn)(void) = NULL;
 static void (*scr_net_dispatch_fn)(void) = NULL;
 static int (*scr_net_pollfd_fn)(void) = NULL;
+/* Unref'd sockets with a watch armed: no liveness, but still polled while something else holds the loop. */
+static bool (*scr_net_watching_fn)(void) = NULL;
 
 /* The win32 readiness-driven idle wait (scr_loop_wsapoll.c's
  * scrp_wait_win32; see scr_platform.h for the contract and the numbers).
@@ -3617,6 +3619,8 @@ void scr_loop_set_http_timeouts(double (*due)(void), void (*sweep)(void)) {
   scr_http_due_fn = due;
   scr_http_sweep_fn = sweep;
 }
+
+void scr_loop_set_net_watching(bool (*fn)(void)) { scr_net_watching_fn = fn; }
 
 void scr_loop_set_net(bool (*pending)(void), void (*dispatch)(void), int (*pollfd)(void)) {
   scr_net_pending_fn = pending;
@@ -4112,6 +4116,8 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * while the loop runs (kids drives the sweeps and sleeps above) but
      * only reffed ones keep the process alive. */
     if (scr_reffed_timers == 0 && scr_reffed_immediates == 0 && !scr_children_reffed_pending() && !io && !events && !net && !dgram && !watch && !pool) break;
+    /* Past the liveness check, `net` only shapes the sleep: an unref'd socket must end it too. */
+    if (!net && scr_net_watching_fn != NULL && scr_net_watching_fn()) net = true;
 #ifdef SCR_LOOP_WHY
     scr_loop_why_report(kids, io, events, net, dgram, watch);
 #endif
