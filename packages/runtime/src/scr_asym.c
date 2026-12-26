@@ -974,28 +974,67 @@ static const unsigned char *scr_asym_private_pub(const ScrKeyObject *key) {
   return k->pub;
 }
 
-/* The X25519 shared secret. An all-zero result means the peer sent a
- * low-order point — Node throws for that, so the caller gets false and
- * raises. */
-bool scr_asym_dh(unsigned char out[32], const ScrKeyObject *priv, const ScrKeyObject *pub) {
-  if (priv->curve != SCR_CURVE_X25519 || pub->curve != SCR_CURVE_X25519) {
-    scr_asym_throw("diffieHellman requires two X25519 keys");
+/* Node's refusals for a key that cannot do the operation, by name and in
+ * Node's order: the private half must be private, then the two curves must
+ * agree. A private key is accepted where a public one is asked for (Node
+ * derives the point). */
+static const char *scr_asym_curve_name(int curve) {
+  static const char *const names[6] = {"x25519", "ed25519", "secret", "ml-kem-512", "ml-kem-768", "ml-kem-1024"};
+  return curve >= 0 && curve < 6 ? names[curve] : "unknown";
+}
+
+static const char SCR_ASYM_UNSUPPORTED[] =
+    "error:03000096:digital envelope routines::operation not supported for this keytype";
+static const char SCR_ASYM_DERIVATION[] = "error:1C8000A4:Provider routines::failed during derivation";
+
+static bool scr_asym_dh_check(const ScrKeyObject *priv, const ScrKeyObject *pub) {
+  if (!priv->is_private || priv->curve == SCR_KEY_SECRET) {
+    scr_asym_throw_code(SCR_ERR_TYPE, priv->curve == SCR_KEY_SECRET
+                                          ? "Invalid key object type secret, expected private."
+                                          : "Invalid key object type public, expected private.",
+                        "ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE");
     return false;
   }
-  if (!priv->is_private || pub->is_private) {
-    scr_asym_throw("diffieHellman needs a private key and a public key");
+  if (pub->curve == SCR_KEY_SECRET) {
+    scr_asym_throw_code(SCR_ERR_TYPE, "Invalid key object type secret, expected private or public.",
+                        "ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE");
     return false;
   }
-  crypto_x25519(out, priv->raw, pub->raw);
+  if (priv->curve != pub->curve || priv->curve != SCR_CURVE_X25519) {
+    char m[128];
+    snprintf(m, sizeof m, "Incompatible key types for Diffie-Hellman: %s and %s", scr_asym_curve_name(priv->curve),
+             scr_asym_curve_name(pub->curve));
+    scr_asym_throw_code(SCR_ERR_ERROR, m, "ERR_CRYPTO_INCOMPATIBLE_KEY");
+    return false;
+  }
+  return true;
+}
+
+/* The X25519 shared secret of a checked pair. An all-zero result means the
+ * peer sent a low-order point -- Node fails for that. */
+static bool scr_asym_dh_raw(unsigned char out[32], const unsigned char priv[32], const unsigned char pub[32]) {
+  crypto_x25519(out, priv, pub);
   unsigned char acc = 0;
   for (int i = 0; i < 32; i++) acc |= out[i];
   return acc != 0;
 }
 
+/* False means refused (an exception is pending) or a failed derivation
+ * (nothing pending: the caller raises). */
+bool scr_asym_dh(unsigned char out[32], const ScrKeyObject *priv, const ScrKeyObject *pub) {
+  if (!scr_asym_dh_check(priv, pub)) return false;
+  return scr_asym_dh_raw(out, priv->raw, pub->is_private ? scr_asym_private_pub(pub) : pub->raw);
+}
+
 void scr_asym_sign(unsigned char sig[64], const ScrKeyObject *key, const unsigned char *msg,
                    size_t n) {
-  if (key->curve != SCR_CURVE_ED25519 || !key->is_private) {
-    scr_asym_throw("sign requires an Ed25519 private key");
+  if (!key->is_private) {
+    scr_asym_throw_code(SCR_ERR_TYPE, "Invalid key object type public, expected private.",
+                        "ERR_CRYPTO_INVALID_KEY_OBJECT_TYPE");
+    return;
+  }
+  if (key->curve != SCR_CURVE_ED25519) {
+    scr_throw_error_msg(SCR_ERR_ERROR, SCR_ASYM_UNSUPPORTED, sizeof SCR_ASYM_UNSUPPORTED - 1);
     return;
   }
   /* Monocypher signs with the 64-byte secret (seed || public point); the
@@ -1010,11 +1049,11 @@ void scr_asym_sign(unsigned char sig[64], const ScrKeyObject *key, const unsigne
 
 bool scr_asym_verify(const unsigned char sig[64], const ScrKeyObject *key,
                      const unsigned char *msg, size_t n) {
-  if (key->curve != SCR_CURVE_ED25519 || key->is_private) {
-    scr_asym_throw("verify requires an Ed25519 public key");
+  if (key->curve != SCR_CURVE_ED25519) {
+    scr_throw_error_msg(SCR_ERR_ERROR, SCR_ASYM_UNSUPPORTED, sizeof SCR_ASYM_UNSUPPORTED - 1);
     return false;
   }
-  return crypto_ed25519_check(sig, key->raw, msg, n) == 0;
+  return crypto_ed25519_check(sig, key->is_private ? scr_asym_private_pub(key) : key->raw, msg, n) == 0;
 }
 
 static bool scr_asym_no_jwk(const ScrKeyObject *key) {
@@ -1130,13 +1169,42 @@ static ScrBytes *scr_asym_bytes(const unsigned char *src, size_t n) {
 ScrBytes *scr_key_dh(const ScrKeyObject *priv, const ScrKeyObject *pub) {
   unsigned char out[32];
   if (!scr_asym_dh(out, priv, pub)) {
-    if (!scr_exc_pending()) {
-      const char *m = "Unable to compute the shared secret";
-      scr_throw_error_msg(SCR_ERR_TYPE, m, strlen(m));
-    }
+    if (!scr_exc_pending())
+      scr_throw_error_msg(SCR_ERR_ERROR, SCR_ASYM_DERIVATION, sizeof SCR_ASYM_DERIVATION - 1);
     return scr_bytes_stamp_buffer(scr_bytes_new(SCR_BYTES_U8, 0));
   }
-  return scr_asym_bytes(out, 32);
+  ScrBytes *b = scr_asym_bytes(out, 32);
+  crypto_wipe(out, 32);
+  return b;
+}
+
+/* The callback form's synchronous half: what Node throws from the call. */
+void scr_key_dh_check(const ScrKeyObject *priv, const ScrKeyObject *pub) { (void)scr_asym_dh_check(priv, pub); }
+
+/* The promisified form: a refusal rejects, a failed derivation rejects
+ * when Node delivers it. */
+ScrPromise *scr_key_dh_async(const ScrKeyObject *priv, const ScrKeyObject *pub) {
+  if (!scr_asym_dh_check(priv, pub)) return scr_promise_settled_ref(NULL, &scr_bytes_retain_v, &scr_bytes_release_v, NULL);
+  ScrBytes *b = scr_key_dh(priv, pub);
+  return scr_promise_settle_later(scr_promise_settled_ref(b, &scr_bytes_retain_v, &scr_bytes_release_v, NULL));
+}
+
+/* The callback form's asynchronous half, after scr_key_dh_check: it never
+ * rejects; an empty result is the failed derivation. */
+ScrPromise *scr_key_dh_cb(const ScrKeyObject *priv, const ScrKeyObject *pub) {
+  unsigned char out[32];
+  bool ok = scr_asym_dh(out, priv, pub);
+  ScrBytes *b = ok ? scr_asym_bytes(out, 32) : scr_bytes_stamp_buffer(scr_bytes_new(SCR_BYTES_U8, 0));
+  crypto_wipe(out, 32);
+  return scr_promise_settle_later(scr_promise_settled_ref(b, &scr_bytes_retain_v, &scr_bytes_release_v, NULL));
+}
+
+/* promisify(generateKeyPair): the two key objects exist, the promise of the
+ * pair settles when Node's job would. */
+ScrPromise *scr_key_gen_fill(ScrKeyObject *priv, ScrKeyObject *pub) {
+  (void)priv;
+  (void)pub;
+  return scr_promise_settle_later(scr_promise_settled_void());
 }
 
 ScrBytes *scr_key_sign(const ScrBytes *msg, const ScrKeyObject *key) {
