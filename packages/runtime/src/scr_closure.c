@@ -342,6 +342,11 @@ void (*scr_cap_raw_release)(void *p) = NULL;
 /* Drops the counted reference of a by-value dyn capture; set by scr_cap_from_dyn. */
 void (*scr_cap_dyn_release)(void *p) = NULL;
 
+uint32_t scr_cap_intern(void *(*retain)(void *), void (*release)(void *)) {
+  return (uint32_t)(scr_armvt_rt_intern(retain, release) - scr_armvt_rt) + 1;
+}
+_Noreturn void scr_cap_bad_pointer(void) { scr_trap("scriptc: internal error: a by-value capture needs a user pointer below 2^48 and 8-aligned (see scr_cap_from_obj)\n"); }
+
 ScrBox *scr_cap_from_obj(void *p, void *(*retain)(void *), void (*release)(void *), bool traced) {
   /* THE SLOT PACKS THE DESCRIPTOR INDEX INTO THE POINTER'S TOP 16 BITS, so it holds only for a user address that fits in 48 bits and is 8-aligned. That is every
    * supported target's heap (x86-64 Linux and Windows hand out user addresses below 2^47 -- a 5-level-paging kernel only maps above that for an
