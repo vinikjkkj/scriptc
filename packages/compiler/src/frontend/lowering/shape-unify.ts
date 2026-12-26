@@ -84,7 +84,7 @@
  */
 import { appendFileSync } from "node:fs";
 import type { IrExpr, IrFunction, IrRecordShape, IrType, SrcLoc } from "../../ir/nodes.js";
-import { BOOL, canConvertToDyn, canDynCheckTo, DYN, internalSlotFields, STRING, typeEquals, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
+import { BOOL, canConvertToDyn, canDynCheckTo, DYN, internalSlotFields, isJsonSafeType, STRING, typeEquals, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynUndefinedExpr } from "./lowerer.js";
 import { rebuildRecordInspect } from "./lower-inspect.js";
@@ -273,7 +273,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     return s.declaredOrder ?? s.fields.map((f) => f.name);
   };
 
-  /** May this member's instances carry a REQUIRED scalar slot they never write? The own-key mask then says the key is absent on
+  /** May this member's instances carry a REQUIRED slot they never write? The own-key mask then says the key is absent on
    * every surface (the completed-literal machinery), which holds only if every value of the shape is built by a literal that
    * establishes the mask: no checked crossing builds it, no literal spells it through a spread, no spread copies it and no
    * computed key reads it (an unwritten required slot answers no read). */
@@ -340,9 +340,13 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
         if (reserved?.has(n) === true) return `added-shadows-a-drop-entry ${n}`;
         const t = byName.get(n)!.type;
         if (absentable(L, t)) continue;
-        const scalar = t.kind === "f64" || t.kind === "bool";
-        const block = !scalar ? null : valuesCannotHold(L, m, t) ? "values-type" : absentSlotBlock(m, ms);
-        if ((t.kind === "f64" || t.kind === "bool") && block === null) continue;
+        // A required member the own-key mask can hold absent: JSON data (number, boolean, string, record, array of them), whose
+        // clear bit is read before the slot on every surface and whose static read throws; never an internal slot (no bit).
+        // Other pointers stay out: a shape that gained one could no longer be serialized or printed where the program does.
+        const maskable = L.reqAbsentSlotOk(t) && isJsonSafeType(t, (x) => L.shapes.get(x), (x) => L.unions.get(x)) &&
+          !n.startsWith("%") && !ms.some((x) => internalSlotFields(shapeOf(x)).includes(n));
+        const block = !maskable ? null : valuesCannotHold(L, m, t) ? "values-type" : absentSlotBlock(m, ms);
+        if (maskable && block === null) continue;
         // MEASUREMENT ONLY, and REPORT-ONLY by construction (the rewrite
         // below refuses to run under it): what obligation 1 costs, counted
         // instead of assumed. Admitting a required added field needs a
@@ -352,11 +356,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
         // arm to fall back to, so it answers "present" for a key the
         // object does not have.
         if (process.env["SCRIPTC_UNIFY_COUNT_REQUIRED"] === "1") continue;
-        // Split for the report, not for the rule: a SCALAR added field is
-        // the one class the own-key mask could carry if it had a writer at
-        // every construction, and counting it separately is how the cost of
-        // not building that writer is stated rather than assumed.
-        return `${t.kind === "f64" || t.kind === "bool" ? "added-field-required-scalar" : "added-field-required-other"} ${m}+${n}:${t.kind}${block === null ? "" : ` (${block})`}`;
+        return `added-field-required ${m}+${n}:${t.kind}${block === null ? "" : ` (${block})`}`;
       }
     }
     // OBLIGATION 2 — one order that restricts to every member's own order.
@@ -717,7 +717,7 @@ function mergeable(L: Lowerer, id: string): string | null {
 function valuesCannotHold(L: Lowerer, id: string, t: IrType): boolean {
   return (L.enumOrderBakes.get(id)?.refills ?? []).some((r) => {
     const v = r.valueT;
-    if (v === null || typeEquals(t, v)) return false;
+    if (v === undefined || v === null || typeEquals(t, v)) return false;
     if (v.kind === "dyn") return !L.dynConvertible(t);
     return !(v.kind === "union" && t.kind !== "union" && L.armTag(v.unionId, t) >= 0);
   });
