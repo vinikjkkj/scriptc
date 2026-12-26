@@ -1557,6 +1557,8 @@ const LIB_FN_SYMS: Record<string, string> = {
   "process.onWarning": "scr_process_on_warning",
   "process.offWarning": "scr_process_off_warning",
   "process.emitWarning": "scr_process_emit_warning",
+  "cjs.cycleLoading": "scr_dyn_cycle_loading",
+  "cjs.cycleLoaded": "scr_dyn_cycle_loaded",
   "util.deprecationWarn": "scr_util_deprecation_warn",
   "process.onUnhandledRejection": "scr_process_on_unhandled_rejection",
   "process.offUnhandledRejection": "scr_process_off_unhandled_rejection",

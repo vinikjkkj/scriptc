@@ -7213,6 +7213,10 @@ export type IrLibFn =
   | "process.onWarning"
   | "process.offWarning"
   | "process.emitWarning"
+  /** The export object of a CommonJS module in a require cycle, while its init runs: a read of a property it does not
+   * have yet warns as Node does. args: [exports]. */
+  | "cjs.cycleLoading"
+  | "cjs.cycleLoaded"
   /** util.deprecate's wrapper warning: the emitWarning argument vector, once
    * per code (Node's codesWarned set; no code, no dedup here). */
   | "util.deprecationWarn"
