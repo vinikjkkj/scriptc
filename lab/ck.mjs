@@ -14,8 +14,10 @@ for (const [i, f] of all.entries()) {
   const dir = resolve(process.env.OUT, String(i)); mkdirSync(dir, { recursive: true })
   let err = ''
   try { await compile(join(corpus, f), { outDir: dir, outPath: join(dir, 'a'), backend: mode }) } catch (e) { err = String(e.message) }
-  const emitted = readdirSync(dir).some((g) => g.endsWith('.ll'))
+  const emitted = readdirSync(dir).some((g) => g.endsWith(mode === 'c' ? '.c' : '.ll'))
   console.log(err.startsWith('union check') ? `RED ${f}: ${err.split('\n')[0]}` : emitted ? `ok ${f}` : `NOLL ${f}: ${err.split('\n')[0].slice(0, 160)}`)
   rmSync(dir, { recursive: true, force: true })
 }
+const { unionCheckStats } = await import(pathToFileURL(resolve('packages/compiler/dist/backend/union-check.js')))
+console.log('STATS ' + JSON.stringify(unionCheckStats()))
 process.exit(0)
