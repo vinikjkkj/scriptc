@@ -6799,6 +6799,11 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               `scr_https_create_server((const char *)${arg(0)}->data, ${arg(0)}->len, (const char *)${arg(1)}->data, ${arg(1)}->len, ${cb.name}, &${adapter})`,
             );
           }
+          case "https.createServerNoHandler":
+            E.usesTimers = true;
+            return finish(
+              `scr_https_create_server((const char *)${arg(0)}->data, ${arg(0)}->len, (const char *)${arg(1)}->data, ${arg(1)}->len, NULL, NULL)`,
+            );
           // The RUNTIME options records (divergence 66's stance): the dyn
           // walks throw the catchable fence for out-of-bounds members.
           case "tls.pemDyn":
