@@ -21691,6 +21691,24 @@ export class Lowerer {
     return ts.isIdentifier(access.name) ? builtinImportOf(this, access.name) : null;
   }
 
+  /** `buffer.atob(s)`, `isUtf8(b)` ... through the module, by namespace or
+   * by name: the held function members the value table gives, called as the
+   * function object they are (a dynamic call on the value read). */
+  lowerHeldBufferCall(call: ts.CallExpression, bi: { module: string; member: string }, calleeName: string): IrExpr | null {
+    if (bi.module !== "buffer" || this.dynamic || call.arguments.some(ts.isSpreadElement)) return null;
+    const bIdx = bufferValueIndexOf(bi.member);
+    if (bIdx === undefined) return null;
+    const loc = locOf(call);
+    return {
+      kind: "dynCall",
+      callee: bufferValueOf(bIdx, loc),
+      calleeName,
+      args: call.arguments.map((a) => this.lowerExprExpecting(a, DYN)),
+      type: DYN,
+      loc,
+    };
+  }
+
   /** `ns.member(...)` on a builtin namespace import: exactly the named-
    * import dispatch — the module tables for lowered members, the module-
    * qualified per-member fence for the rest. Null for non-namespace
@@ -21723,22 +21741,8 @@ export class Lowerer {
         loc,
       };
     }
-    // `buffer.atob(s)`, `buffer.isUtf8(b)` ... through the module: the held function members the value
-    // table gives, called as the function object they are (a dynamic call on the value read).
-    if (bi.module === "buffer" && !this.dynamic && !call.arguments.some(ts.isSpreadElement)) {
-      const bIdx = bufferValueIndexOf(bi.member);
-      if (bIdx !== undefined) {
-        const loc = locOf(call);
-        return {
-          kind: "dynCall",
-          callee: bufferValueOf(bIdx, loc),
-          calleeName: access.getText(),
-          args: call.arguments.map((a) => this.lowerExprExpecting(a, DYN)),
-          type: DYN,
-          loc,
-        };
-      }
-    }
+    const held = this.lowerHeldBufferCall(call, bi, access.getText());
+    if (held) return held;
     // The timers spoke: `timers.setTimeout(...)` through a namespace or
     // require binding IS the global (Node's timers module re-exports
     // them) — the shared member lowering serves both spellings.
