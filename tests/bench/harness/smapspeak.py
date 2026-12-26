@@ -30,6 +30,17 @@ def rss_kb(pid):
             for l in f:
                 if l.startswith('VmRSS:'): return int(l.split()[1])
     except Exception: return None
+def idle_counters(pid):  # lab: CPU ticks of the process, voluntary context switches over its threads (wake-ups), thread count
+    try:
+        with open(f'/proc/{pid}/stat') as f: p_ = f.read().rsplit(')', 1)[1].split()
+        ticks = int(p_[11]) + int(p_[12]); sw = 0; n = 0
+        for t in os.listdir(f'/proc/{pid}/task'):
+            with open(f'/proc/{pid}/task/{t}/status') as f:
+                for l in f:
+                    if l.startswith('voluntary_ctxt_switches'): sw += int(l.split()[1]); n += 1
+        return (time.time(), ticks, sw, n)
+    except Exception: return None
+wake0 = None
 def snap(pid):
     try:
         with open(f'/proc/{pid}/smaps') as f: return f.read()
@@ -45,9 +56,14 @@ while p.poll() is None:
     if IDLE_S and idle is None:
         if idle_at is None:
             if samples % 20 == 0 and marked(): idle_at = time.time()
+        elif wake0 is None and time.time() - idle_at >= 5:
+            wake0 = idle_counters(p.pid)
         elif time.time() - idle_at >= IDLE_S - 5:
             s = snap(p.pid)
             if s and r: idle = (r, s)
+            w = idle_counters(p.pid)
+            if w and wake0:
+                print('SMAPS|%s|IDLEWAKE|secs=%.1f|cpu_ms=%d|wakeups=%d|threads=%d|rss=%d' % (os.path.basename(out), w[0] - wake0[0], (w[1] - wake0[1]) * 1000 // os.sysconf('SC_CLK_TCK'), w[2] - wake0[2], w[3], r or 0), file=sys.stderr)
     time.sleep(0.01)
 def parse(s):
     cls = {}; cur = None; perms = ''; name = ''
