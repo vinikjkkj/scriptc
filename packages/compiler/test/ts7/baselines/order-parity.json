@@ -21558,6 +21558,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27729-tls-connect-over-a-socket-does-not-repeat-its-connect.ts": {
+   "order": [
+    "<repo>/tests/corpus/27729-tls-connect-over-a-socket-does-not-repeat-its-connect.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
