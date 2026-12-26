@@ -14123,7 +14123,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
               }
               args.push(absent);
             }
-            const call: IrExpr = { kind: "callValue", callee, args, type: callee.type.ret, loc };
+            const call: IrExpr = { kind: "callValue", callee, args, type: callee.type.ret, loc, construct: true };
             // The slot may hold `DatabaseSync` read out of an untyped module value: the thunk call has no `new` of its own.
             return call.type.kind !== "void" && programNamesNodeSqlite(L) ? constructingNodeSqlite(L, call, loc) : call;
           }
