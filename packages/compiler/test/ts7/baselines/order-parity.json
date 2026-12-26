@@ -20688,6 +20688,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27466-defaulted-params-javascript.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27466-defaulted-params-javascript.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts": {
    "order": [
     "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts"
