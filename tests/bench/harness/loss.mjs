@@ -17,7 +17,7 @@ const isMysql = store === 'mysql'
 const sqlitePath = resolve(out, 'bench.sqlite')
 const req = createRequire(process.env.ZB_APP + '/package.json')
 const hook = `${out}/slow.cjs`
-writeFileSync(hook, `const path = require.resolve(${JSON.stringify(process.env.ZB_APP + '/node_modules/mysql2/lib/base/connection.js')})
+if (isMysql) writeFileSync(hook, `const path = require.resolve(${JSON.stringify(process.env.ZB_APP + '/node_modules/mysql2/lib/base/connection.js')})
 const C = require(path)
 const proto = (C.BaseConnection || C).prototype
 for (const name of ['execute', 'query']) {
@@ -37,9 +37,66 @@ const resetdb = () => {
 }
 const db = isMysql ? await req('mysql2/promise').createConnection({ host: process.env.ZAPO_TEST_MYSQL_HOST, port: Number(process.env.ZAPO_TEST_MYSQL_PORT), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' }) : null
 if (db) await db.query("SET GLOBAL log_output='TABLE'")
-/** Every stored mailbox message as { m: id, j: thread jid or '', f: from_me or '' }. */
+const env_ = process.env
+/** Every stored mailbox message as { m: id, j: thread jid, f: from_me }. */
 async function stored() {
   if (isMysql) {
+    const [rows] = await db.query("SELECT TABLE_NAME t FROM information_schema.TABLES WHERE TABLE_SCHEMA='zapo_test' AND TABLE_NAME LIKE '%mailbox_messages'")
+    return rows[0] ? (await db.query(`SELECT message_id m, thread_jid j, from_me f FROM zapo_test.\`${rows[0].t}\``))[0] : []
+  }
+  if (store === 'postgres') {
+    const { Client } = req('pg')
+    const c = new Client({ host: env_.ZAPO_TEST_PG_HOST, port: Number(env_.ZAPO_TEST_PG_PORT), user: env_.ZAPO_TEST_PG_USER ?? 'postgres', password: env_.ZAPO_TEST_PG_PASSWORD ?? 'test', database: env_.ZAPO_TEST_PG_DATABASE ?? 'zapo_test' })
+    await c.connect()
+    const t = (await c.query("SELECT schemaname s, tablename t FROM pg_tables WHERE tablename LIKE '%mailbox_messages'")).rows[0]
+    const rows = t ? (await c.query(`SELECT message_id m, thread_jid j, from_me::int f FROM "${t.s}"."${t.t}"`)).rows : []
+    await c.end()
+    return rows
+  }
+  if (store === 'sqlite') {
+    const D = req('better-sqlite3')
+    const d = new D(sqlitePath, { readonly: true })
+    const rows = d.prepare('SELECT message_id m, thread_jid j, from_me f FROM mailbox_messages').all()
+    d.close()
+    return rows
+  }
+  const m = req('ioredis')
+  const r = new (m.Redis || m.default || m)({ host: env_.ZAPO_TEST_REDIS_HOST, port: Number(env_.ZAPO_TEST_REDIS_PORT) })
+  const rows = []
+  let cursor = '0'
+  do {
+    const [next, keys] = await r.scan(cursor, 'MATCH', '*msg:*', 'COUNT', 1000)
+    cursor = next
+    for (const k of keys) {
+      if (k.includes('msg:idx:') || k.endsWith(':message_bytes') || (await r.type(k)) !== 'hash') continue
+      const [j, f] = await r.hmget(k, 'thread_jid', 'from_me')
+      rows.push({ m: k.slice(k.lastIndexOf(':') + 1), j, f })
+    }
+  } while (cursor !== '0')
+  r.disconnect()
+  return rows
+}
+const symbolizer = spawnSync('bash', ['-c', 'command -v llvm-symbolizer || ls /usr/lib/llvm-*/bin/llvm-symbolizer | tail -1']).stdout.toString().trim()
+function symbolize(bin, lines) {
+  const offs = lines.map((l) => /\(\+(0x[0-9a-f]+)\)/.exec(l)?.[1]).filter(Boolean)
+  if (!symbolizer || !offs.length) return lines.slice(0, 20)
+  const r = spawnSync(symbolizer, [`--obj=${bin}`, '--inlines', '--functions=linkage'], { input: offs.map((o) => '0x' + (Number(o) - 1).toString(16)).join('\n') + '\n', encoding: 'utf8' })
+  return r.stdout.split('\n\n').flatMap((b) => { const x = b.split('\n'); return x[0] ? [`${x[0]} ${(x[1] || '').replace(/^.*?\/(node_modules|packages|tree)\//, '$1/')}`] : [] }).slice(0, 30)
+}
+const seenErr = new Set()
+let base = null
+const table = []
+for (let rep = 0; rep < reps; rep++) {
+  for (let i = 0; i < names.length; i++) {
+    const n = names[(i + rep) % names.length]
+    resetdb()
+    if (db) { await db.query("SET GLOBAL general_log='OFF'"); await db.query('TRUNCATE mysql.general_log'); await db.query("SET GLOBAL general_log='ON'") }
+    const cmd = bins[n] ? [bins[n]] : [NODE, ...(n === 'nodeslow' ? ['--require', hook] : []), '--import', 'tsx', entry]
+    const env = { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_SQLITE_PATH: sqlitePath, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', SCR_LAB_THROWLOG: '1' }
+    const r = spawnSync(cmd[0], cmd.slice(1), { cwd: TREE, env, maxBuffer: 1 << 29, timeout: 600e3, encoding: 'utf8' })
+    if (db) await db.query("SET GLOBAL general_log='OFF'")
+    const err = r.stderr ?? ''
+    const lines = err.split('\n')
     const data = await stored()
     const have = new Set(data.map((x) => String(x.m)))
     const keys = new Map()
@@ -72,7 +129,7 @@ async function stored() {
     }
     for (const k of missing.slice(0, 5)) console.log(`  missing key ${k}: statements with that jid=${inserts.filter((s) => s.a.includes(k.split(' ')[0])).length}`)
     table.push({ n, rows: data.length, lost: recvLost.length })
-    if (recvLost.length || (base && data.length < [...base.values()].reduce((a, b) => a + b, 0))) {
+    if (recvLost.length || (base && data.length < [...base.values()].reduce((x, y) => x + y, 0))) {
       writeFileSync(`${out}/${n}.${rep}.stderr.txt.gz`, gzipSync(err))
       writeFileSync(`${out}/${n}.${rep}.general.json.gz`, gzipSync(JSON.stringify(log)))
       writeFileSync(`${out}/${n}.${rep}.ids.json.gz`, gzipSync(JSON.stringify([...have])))

@@ -72,7 +72,7 @@ if [ "${LOSS:-0}" = 1 ]; then
     done
   done
   $BENCH_NODE "$BENCH_DIR/harness/loss.mjs" --store "$store" --out "$BENCH_WORK/result" --reps "$REPS" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
-  exit 0
+  exit "${PIPESTATUS[0]}" # a crashed hunt must not report success
 fi
 for side in "${sides[@]}"; do
   o=$BENCH_WORK/out/$side
