@@ -3382,6 +3382,7 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
   ScrStr *host = NULL;        /* +1, NULL = localhost */
   const ScrDyn *lookup_fn = NULL;
   bool has_lip = false, has_lport = false, ka_set = false, ka = false, nd_set = false, nd = false;
+  double idle_ms = 0;
   char lip[64] = "";
   double lport = 0, ka_ms = 0;
   if (a0->kind == SCR_DYN_OBJ) {
@@ -3425,6 +3426,16 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
         ka = scr_dyn_truthy(kaD);
         const ScrDyn *dlyD = scr_dyn_obj_get(a0, "keepAliveInitialDelay", 20);
         ka_ms = dlyD != NULL && dlyD->kind == SCR_DYN_NUM ? dlyD->v.num : 0;
+      }
+      /* Node: `if (options.timeout) this.setTimeout(options.timeout)` */
+      const ScrDyn *toD = scr_dyn_obj_get(a0, "timeout", 7);
+      if (toD != NULL && scr_dyn_truthy(toD)) {
+        if (toD->kind != SCR_DYN_NUM) {
+          scr_dyn_arg_type_fail("msecs", "of type number", toD);
+          return NULL;
+        }
+        idle_ms = toD->v.num;
+        if (!scr_net_timer_duration(&idle_ms, "msecs")) return NULL;
       }
       const ScrDyn *ndD = scr_dyn_obj_get(a0, "noDelay", 7);
       if (ndD != NULL && ndD->kind != SCR_DYN_UNDEF) {
@@ -3488,6 +3499,7 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
     abort();
   }
   scr_net_sock_register(s);
+  if (idle_ms > 0) s->timeout_ms = idle_ms < 1 ? 1 : idle_ms; /* armed once the dial has an fd */
   if (is_pipe) {
     if (host != NULL) scr_str_release(host);
     scr_str_release(s->pipe_path);
