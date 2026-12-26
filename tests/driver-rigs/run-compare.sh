@@ -49,10 +49,12 @@ fi
 # client runs first and has to finish the whole scenario, or there is no reference to compare with.
 if [ "${driver#zapo-proxy}" != "$driver" ]; then
   rig=$here/${entry%/*}
+  scenario=$here/zapo-proxy/peer.mts
+  case "$entry" in */zapo-userform.ts) scenario=$here/zapo-proxy/peer-userform.mts ;; esac
   case "$rig" in *114) sha=cdd1464f09f5ccd9944e501be2902a059efc8c76 ;; *) sha=1147011e218eff028b4b7ebcbf7aa7a3f8dc7284 ;; esac
   mkdir -p "$rig/tree"
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
-  peer() { ( cd "$rig/tree" && ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 400 node --no-warnings --import tsx "$here/zapo-proxy/peer.mts" "$@" ); }
+  peer() { ( cd "$rig/tree" && ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 400 node --no-warnings --import tsx "$scenario" "$@" ); }
   peer node --no-warnings "$here/$entry" > "$out/$driver.node.out" 2> "$out/$driver.node.err" \
     || { echo "$driver: the Node reference did not finish"; cat "$out/$driver.node.out"; tail -40 "$out/$driver.node.err"; exit 1; }
   echo "--- node stdout"; cat "$out/$driver.node.out"

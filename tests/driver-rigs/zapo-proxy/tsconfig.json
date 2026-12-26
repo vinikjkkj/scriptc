@@ -1,4 +1,4 @@
 {
   "compilerOptions": { "target": "es2022", "module": "nodenext", "moduleResolution": "nodenext", "strict": true, "noEmit": true, "types": ["node"], "allowImportingTsExtensions": true },
-  "files": ["zapo-proxy.ts"]
+  "files": ["zapo-proxy.ts", "zapo-userform.ts"]
 }

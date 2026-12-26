@@ -23,7 +23,11 @@ case "${base%-llvm}" in
   # zapo through an http.Agent proxy, so that zapo takes its transport from ws; run against the fake server on Node.
   zapo-proxy)       entry=zapo-proxy/zapo-proxy.ts; extra=(--npm-static ws) ;;
   zapo-proxy114)    entry=zapo-proxy114/zapo-proxy.ts; extra=(--npm-static ws)
-                    cp -f "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
+                    cp -f "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy114/" ;;
+  # the complete user form: proxy auth and its 407, media up and down, link preview, a proxy cut and the reconnect.
+  zapo-proxyuser)   entry=zapo-proxy/zapo-userform.ts; extra=(--npm-static ws) ;;
+  zapo-proxy114user) entry=zapo-proxy114/zapo-userform.ts; extra=(--npm-static ws)
+                    cp -f "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy114/" ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)

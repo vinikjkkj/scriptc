@@ -48,7 +48,7 @@ jobs:
             case "$d" in
               mysql2|pg|ioredis|mongodb) out+=("\"$d\"") ;;
               ws-roundtrip|ws-roundtrip-llvm|ws-roundtrip-asan|ws-roundtrip-llvm-asan|ws-peer|ws-peer-llvm|ws-peer-asan|ws-peer-llvm-asan) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm|zapo-proxyuser|zapo-proxyuser-llvm|zapo-proxy114user|zapo-proxy114user-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
