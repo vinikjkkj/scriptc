@@ -21,6 +21,7 @@
  * the mangled form and every statement carries a `source line` comment.
  */
 import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
+import { textBlocks } from "../text-blocks.js";
 import { bestRank, cDefinedNames, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
 import { strLiteralCap } from "../str-literal-cap.js";
 import { canonPlanOf } from "../../ir/num-canon.js";
@@ -289,8 +290,9 @@ function stripStatic(line: string): string {
 /** One emitted program: the shared header (null when there is a single TU)
  * and the translation units, `units[0]` first. */
 export interface EmittedProgram {
-  header: string | null;
-  units: string[];
+  header: string[] | null;
+  /** Each unit as text blocks (text-blocks.ts). */
+  units: string[][];
 }
 
 /** How many translation units a program of this body size is emitted as.
@@ -1427,7 +1429,7 @@ export class CEmitter {
     if (p.header !== null || p.units.length !== 1) {
       throw new Error("emit(): this program is emitted as several TUs — use emitProgram()");
     }
-    return p.units[0]!;
+    return p.units[0]!.join("\n");
   }
 
   emitProgram(): EmittedProgram {
@@ -1802,7 +1804,7 @@ export class CEmitter {
       // above is unchanged (still all internal linkage).
       this.emitLibEntries(out, globals);
       out.splice(trapHelperSlot, 0, ...this.dcCountDefs(), ...this.rkCountDefs(), ...this.sharedTrapDefs());
-      return { header: null, units: [out.join("\n")] };
+      return { header: null, units: [textBlocks(out)] };
     }
     const refGlobals = globals.filter((g) => isRefCounted(g.type));
     // Interned function-value closures are IMMORTAL (rc == SIZE_MAX), so
@@ -2213,7 +2215,7 @@ export class CEmitter {
     );
     const trapLines = [...this.dcCountDefs(), ...this.rkCountDefs(), ...this.sharedTrapDefs()];
     out.splice(trapHelperSlot, 0, ...trapLines);
-    if (nParts <= 1) return { header: null, units: [out.join("\n")] };
+    if (nParts <= 1) return { header: null, units: [textBlocks(out)] };
     return this.assembleParts(out, banner, out.slice(0, trapHelperSlot),
       bodyStart + trapLines.length, bodyEnd + trapLines.length, nParts);
   }
@@ -2239,7 +2241,7 @@ export class CEmitter {
     nParts: number,
   ): EmittedProgram {
     const headerName = this.headerName;
-    const header = [
+    const header = textBlocks([
       banner,
       `/* The shared declarations of a program emitted as ${nParts} translation`,
       `   units. Every unit includes this and nothing else of the program. */`,
@@ -2260,7 +2262,7 @@ export class CEmitter {
       ``,
       `#endif`,
       ``,
-    ].join("\n");
+    ]);
 
     let bodyBytes = 0;
     for (let i = bodyStart; i < bodyEnd; i++) bodyBytes += out[i]!.length + 1;
@@ -2296,7 +2298,8 @@ export class CEmitter {
     // unit compiled against, which is the cheapest possible guard against
     // the two drifting.
     unit0.splice(1, 0, `#define ${UNIT0_GUARD} 1`, include);
-    const units = [unit0.join("\n")];
+    // Cut every unit from `out` before any is turned into blocks: textBlocks consumes its lines.
+    const unitLines = [unit0];
     for (let k = 0; k < cuts.length - 1; k++) {
       const part: string[] = [
         banner,
@@ -2306,8 +2309,10 @@ export class CEmitter {
       ];
       for (let i = cuts[k]!; i < cuts[k + 1]!; i++) part.push(out[i]!);
       part.push("");
-      units.push(part.join("\n"));
+      unitLines.push(part);
     }
+    out.length = 0;
+    const units = unitLines.map((lines) => textBlocks(lines));
     return { header, units };
   }
 
