@@ -19680,6 +19680,60 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27100-zlib-raw-streams.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27100-zlib-raw-streams.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27101-zlib-stream-options.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27101-zlib-stream-options.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27102-zlib-stream-errors.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27102-zlib-stream-errors.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27103-http-status-codes.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27103-http-status-codes.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27104-listener-this.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27104-listener-this.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27105-stream-untyped-receiver.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27105-stream-untyped-receiver.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27106-buffer-species-over-untyped-values.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27106-buffer-species-over-untyped-values.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27107-util-types-is-uint8array.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27107-util-types-is-uint8array.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27108-random-fill-untyped-target.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27108-random-fill-untyped-target.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2711-nested-empty-record-into-index-signature.ts": {
    "order": [
     "<repo>/tests/corpus/2711-nested-empty-record-into-index-signature.ts"
