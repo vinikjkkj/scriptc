@@ -105,6 +105,31 @@ console.log("done", acc);
     expect(r.stderr).toMatch(/not a regular expression/);
   });
 
+  test("a Linux build without an order file says how to record one; a file, --no-layout-order or a Windows target silence it", { timeout: 900_000 }, () => {
+    const sub = join(dir, "hint");
+    mkdirSync(sub, { recursive: true });
+    const entry = join(sub, "app.ts");
+    writeFileSync(entry, SRC(""));
+    const hint = /^scriptc: no layout order file; .*--pgo-run .*$/gm;
+    let r = run(["build", entry, "-o", join(sub, "none.bin")]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr.match(hint)?.length).toBe(1);
+    r = run(["build", entry, "--no-layout-order", "-o", join(sub, "off.bin")]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).not.toMatch(hint);
+    if (spawnSync("zig", ["version"]).status === 0) {
+      const env = { ...process.env, SCRIPTC_CC: "zigcc", SCRIPTC_TARGET: "x86_64-windows-gnu" };
+      r = spawnSync(process.execPath, [cli, "build", entry, "-o", join(sub, "win.exe")], { cwd: dir, encoding: "utf8", timeout: 600_000, env });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).not.toMatch(hint);
+    }
+    writeFileSync(join(sub, "app.scriptc-order.txt"), "# scriptc layout order: 0 functions\n");
+    r = run(["build", entry, "-o", join(sub, "file.bin")]);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/layout order applied/);
+    expect(r.stderr).not.toMatch(hint);
+  });
+
   for (const backend of ["c", "llvm"]) {
     test(`--pgo end to end, ${backend}: order file, identical output, applied once, --no-layout-order`, { timeout: 900_000 }, () => {
       const sub = join(dir, backend);
