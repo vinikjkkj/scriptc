@@ -783,6 +783,7 @@ struct ScrNetSocket {
    * (resume()'s flow-and-discard drain, how Node reaches 'end' on an
    * unconsumed stream). resume() clears user_paused and sets flowing. */
   bool user_paused;
+  bool http_hold; /* an unread http message is full: reads off until it flows */
   bool flowing;
   /* destroySoon(): end() now, destroy once the FIN actually went out */
   bool destroy_on_finish;
@@ -1312,7 +1313,7 @@ static void scr_net_sock_update_read(ScrNetSocket *s) {
                               * seen even with no consumer — Node resumes a
                               * finished socket the same way */;
   if (consumer) s->rd_probe_off = false; /* a consumer re-opens the peek */
-  bool want = s->fd >= 0 && !s->connecting && !s->rd_eof && !s->user_paused &&
+  bool want = s->fd >= 0 && !s->connecting && !s->rd_eof && !s->user_paused && !s->http_hold &&
               (consumer || !s->rd_probe_off);
   if (want && !s->read_armed) {
     scr_net_watch_read(s->fd, scr_net_sock_udata(s), true);
@@ -1613,7 +1614,7 @@ static void scr_net_sock_read(ScrNetSocket *s) {
   const size_t closes_at_entry = scr_net_sock_close_seq;
 #endif
   for (;;) {
-    if (s->fd < 0 || s->user_paused) return;
+    if (s->fd < 0 || s->user_paused || s->http_hold) return;
     bool flowing = s->data_ls.n > 0 || s->pipe_dst || s->native_data || s->flowing;
     /* buffered (peeked/unshifted) bytes first — they precede the
      * kernel's in the stream; a TLS engine drains them through its bio */
@@ -3983,6 +3984,11 @@ void scr_net_sock_end_str(ScrNetSocket *s, ScrStr *data /*borrowed*/) {
 void scr_net_sock_end_bytes(ScrNetSocket *s, ScrBytes *data /*borrowed*/) {
   scr_net_sock_write_bytes(s, data);
   scr_net_sock_end(s);
+}
+
+void scr_net_sock_hold(ScrNetSocket *s, bool hold) {
+  s->http_hold = hold;
+  scr_net_sock_update_read(s);
 }
 
 /* socket.pause(): reads stay off — the kernel buffer (and TCP flow
