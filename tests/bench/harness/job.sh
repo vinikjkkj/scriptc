@@ -135,6 +135,13 @@ if [ -n "${TRACE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/trace.mjs" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/cpucore: CYCWHITE=1 builds each side with the collector statistics, runs recv_1to1 once and lists what the collector freed (cycwhite.sh)
+if [ -n "${CYCWHITE:-}" ]; then
+  for side in "${sides[@]}"; do
+    SCC_CLI=$(cli_of $side) bash "$(dirname "${BASH_SOURCE[0]}")/cycwhite.sh" "$store" "$side" "$BENCH_WORK/out/$side"
+  done | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # lab/cpucore: CALLS=<reps> counts the server calls of a recv_1to1 run per arm (calls.mjs, redis and postgres), then stops
 if [ -n "${CALLS:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/calls.mjs" "$CALLS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
