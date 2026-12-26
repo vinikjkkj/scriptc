@@ -57,7 +57,8 @@ import { probeNodeImportRefusal, probeNodeRequireRefusal } from "./npm.js";
 import { deadTopLevelStatements, type RequireThrowCtx } from "./require-throws.js";
 import { isNpmStaticPackage, npmStaticActive, npmStaticFsShadow, npmStaticPackageOfPath, npmStaticPackages, npmStaticRewroteExports, reportNpmStaticOffender, setNpmStaticPackages } from "./npm-static.js";
 import { bodyAcceptsOtherObjects } from "./jsdoc-param-plan.js";
-import { isProvenanceSourceFile, isProvenanceSpecifier, provenanceActive as provenanceSourcesActive, provenancePaths } from "./provenance-registry.js";
+import { isProvenanceSourceFile, isProvenanceSpecifier, provenanceActive as provenanceSourcesActive, provenancePaths, provenanceInstalledCounterpart } from "./provenance-registry.js";
+import { trackedReadFile } from "./input-tracker.js";
 import { provenanceAliasRewrite, readSourceForRewrite } from "./provenance-rewrite.js";
 import { setServedSourceText } from "../source-text.js";
 import { jsDesugar } from "./js-desugar.js";
@@ -79,6 +80,7 @@ import {
   isRelativeSpecifier,
   isSqliteTypesPath,
   sqliteDtsPath,
+  isServedPackage,
   wrtcDtsPath,
   isWorkspacePackageName,
   JS_ANY_OPERATOR_CODES,
@@ -4529,6 +4531,54 @@ export function boundedImportSpecs(checker: ts.TypeChecker, arg: ts.Expression):
     });
   }
   return open || specs.size === 0 ? null : [...specs];
+}
+
+/** The npm package a specifier names; null for a relative, absolute, `#`, URL-like or builtin specifier. */
+export function npmPackageOfSpec(spec: string): string | null {
+  if (isRelativeSpecifier(spec) || spec.startsWith("/") || spec.startsWith("#") || spec.includes(":") || spec === "") return null;
+  if (canonicalBuiltinModule(spec) !== null) return null;
+  const parts = spec.split("/");
+  return spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0]!;
+}
+
+/** Whether Node, loading `name` from `fromFile`, finds the package: a `node_modules/<name>/package.json` in the file's directory or above. A file of a
+ * provenance source tree asks from its installed place. The reads are tracked, so installing the package later invalidates the cached answer. */
+export function packageInstalledFrom(fromFile: string, name: string): boolean {
+  let dir = dirname(provenanceInstalledCounterpart(fromFile) ?? fromFile);
+  for (;;) {
+    if (trackedReadFile(resolve(dir, "node_modules", name, "package.json")) !== null) return true;
+    const up = dirname(dir);
+    if (up === dir) return false;
+    dir = up;
+  }
+}
+
+/** The installed npm packages the program's modules load with a provably constant `import()`: each joins the statically compiled set, with the site
+ * that asked first. `served` names are the runtime's own and are never compiled. Files with no `import(` text cost one substring test. */
+export function dynamicImportedPackages(load: LoadResult, known: ReadonlySet<string>): Map<string, ReturnType<typeof locOf7>> {
+  const found = new Map<string, ReturnType<typeof locOf7>>();
+  let checker: ts.TypeChecker | null = null;
+  for (const sf of new Set([...load.moduleOrder, load.entry])) {
+    if (sf.isDeclarationFile || !sf.text.includes("import(")) continue;
+    checker ??= load.program.getTypeChecker();
+    const work: ts.Node[] = [sf];
+    while (work.length > 0) {
+      const node = work.pop()!;
+      if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] !== undefined) {
+        const arg = node.arguments[0];
+        const one = dynamicImportSpecOf(checker, arg);
+        for (const spec of one !== null ? [one] : (boundedImportSpecs(checker, arg) ?? [])) {
+          const name = npmPackageOfSpec(spec);
+          if (name === null || known.has(name) || found.has(name) || isServedPackage(name)) continue;
+          if (packageInstalledFrom(sf.fileName, name)) found.set(name, locOf7(node));
+        }
+      }
+      ts.forEachChild(node, (child) => {
+        work.push(child);
+      });
+    }
+  }
+  return found;
 }
 
 /** resolveProjectImport lifted to SourceFile answers: the program's file
