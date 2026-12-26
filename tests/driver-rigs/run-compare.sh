@@ -59,6 +59,13 @@ if [ "${driver%-llvm}" = localdial ]; then
   command -v strace >/dev/null || sudo apt-get install -y strace >/dev/null
   node -e 'require("dns").lookup("localhost",{all:true},(e,a)=>console.log("resolver:",a.map((x)=>x.address).join(" ")))'
   run_node=(node --no-warnings "$entry"); run_bin=("$bin")
+  # where a round's time goes: every system call of three rounds, with its time and duration
+  for arm in node bin; do
+    if [ $arm = node ]; then cmd=("${run_node[@]}"); else cmd=("${run_bin[@]}"); fi
+    strace -f -qq -tt -T -o "$out/$arm-full.strace" "${cmd[@]}" typed 3 > /dev/null 2>&1
+    echo "=== $arm: calls of 1 ms or more"; awk '{d=$NF; gsub(/[<>]/,"",d); if (d+0>=0.001) print}' "$out/$arm-full.strace" | grep -v execve | tail -40 | cut -c1-200
+  done
+  echo "=== bin: the second round"; grep -n 'connect(' "$out/bin-full.strace" | sed -n '11p' | cut -d: -f1 | { read -r n; sed -n "${n},$((n+170))p" "$out/bin-full.strace" | cut -c1-170; }
   for lane in typed bag; do
     for arm in node bin; do
       if [ $arm = node ]; then cmd=("${run_node[@]}"); else cmd=("${run_bin[@]}"); fi
