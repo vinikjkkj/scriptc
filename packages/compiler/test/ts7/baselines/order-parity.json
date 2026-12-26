@@ -20842,6 +20842,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27700-evalclass-class-value-dropped-and-taken-again.ts": {
+   "order": [
+    "<repo>/tests/corpus/27700-evalclass-class-value-dropped-and-taken-again.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2771-new-array-in-a-javascript-source.js": {
    "order": [
     "<repo>/tests/corpus/2771-new-array-in-a-javascript-source.js"

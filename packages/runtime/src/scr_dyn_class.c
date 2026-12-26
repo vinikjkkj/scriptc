@@ -137,28 +137,123 @@ static ScrDyn *dyn_eval_class_thunk(ScrClosure *clo, ScrDyn *const *args, size_t
   return NULL;
 }
 
+/* The class value of an evaluation is ONE function object while anything holds it, and the evaluation does not hold it. A strong
+ * slot on the evaluation made a ring of the runtime's own (evaluation -> box -> closure -> inner -> evaluation) that JS does not
+ * have: every `class` evaluated per call waited for the cycle collector. So a box with no state of its own is found through these two
+ * maps, which own nothing, and leaves them when it dies; identity is the evaluation's address (scr_dyn_fn_ident), so a box made again
+ * is the same function to the program. A box that gets state (an own property, a prototype object) moves to the evaluation's slot and
+ * is owned from then on, as before. So is a box that has to be made a second time: a program that keeps asking for a class value it
+ * does not hold (`x.constructor` in a loop) pays for one box again and then finds it in the slot. The slot holds `true` in between,
+ * the mark that one box was made. */
+typedef struct { const void *k; void *v; } EvalSlot;
+typedef struct { EvalSlot *tab; size_t cap, len; } EvalMap;
+static EvalMap eval_by_obj, eval_by_clo;
+
+static size_t eval_home(const EvalMap *m, const void *k) {
+  uint64_t x = (uint64_t)(uintptr_t)k * 0x9E3779B97F4A7C15ull;
+  return (size_t)(x >> 32) & (m->cap - 1);
+}
+static void *eval_get(const EvalMap *m, const void *k) {
+  if (m->cap == 0) return NULL;
+  for (size_t i = eval_home(m, k);; i = (i + 1) & (m->cap - 1)) {
+    if (m->tab[i].k == k) return m->tab[i].v;
+    if (m->tab[i].k == NULL) return NULL;
+  }
+}
+static void eval_put(EvalMap *m, const void *k, void *v) {
+  if ((m->len + 1) * 2 > m->cap) {
+    EvalMap big = { NULL, m->cap ? m->cap * 2 : 16, 0 };
+    big.tab = (EvalSlot *)calloc(big.cap, sizeof *big.tab);
+    if (big.tab == NULL) scr_trap("scriptc: out of memory\n");
+    for (size_t j = 0; j < m->cap; j++)
+      if (m->tab[j].k != NULL) eval_put(&big, m->tab[j].k, m->tab[j].v);
+    free(m->tab);
+    *m = big;
+  }
+  size_t i = eval_home(m, k);
+  while (m->tab[i].k != NULL && m->tab[i].k != k) i = (i + 1) & (m->cap - 1);
+  if (m->tab[i].k == NULL) m->len++;
+  m->tab[i].k = k;
+  m->tab[i].v = v;
+}
+static void eval_erase(EvalMap *m, const void *k) {
+  if (m->cap == 0) return;
+  size_t i = eval_home(m, k);
+  while (m->tab[i].k != k) {
+    if (m->tab[i].k == NULL) return;
+    i = (i + 1) & (m->cap - 1);
+  }
+  m->tab[i].k = NULL;
+  m->len--;
+  for (size_t j = (i + 1) & (m->cap - 1); m->tab[j].k != NULL; j = (j + 1) & (m->cap - 1)) {
+    EvalSlot s = m->tab[j];
+    m->tab[j].k = NULL;
+    m->len--;
+    eval_put(m, s.k, s.v);
+  }
+}
+
+/* The closure leaves both maps; the evaluation's entry only if it is still this closure's. */
+static void eval_forget(ScrClosure *c) {
+  void *o = eval_get(&eval_by_clo, c);
+  if (o == NULL) return;
+  eval_erase(&eval_by_clo, c);
+  if (eval_get(&eval_by_obj, o) == c) eval_erase(&eval_by_obj, o);
+}
+
+static void eval_box_hook(ScrClosure *c, bool dying) {
+  const bool weak = eval_get(&eval_by_clo, c) != NULL;
+  eval_forget(c);
+  if (dying || !weak) return;
+  const ScrDyn *inner = dyn_eval_inner_of_clo(c);
+  const ScrDynClassMember *bset = scr_dyn_objinst_member(inner, "%dynBoxSet", 10);
+  ScrDyn *av[1] = { (ScrDyn *)c }; /* the closure IS the box; the slot takes its one reference */
+  scr_dyn_release(bset->call(inner->v.inst.o, av, 1, "class value"));
+}
+
 ScrDyn *scr_dyn_new_evalclass(void *o, const ScrDynClass *cls) {
   ScrDyn *inner = scr_dyn_new_objinst(o, cls); /* +1, owned by the closure's box below */
   /* ONE box per evaluation: JS has one function object per class, so two crossings must share a closure (its own-property
-   * table, the expandos). The evaluation caches its box in a hidden slot; the ring evaluation -> box -> closure -> inner ->
-   * evaluation is traced (scr_dyn_trace_v on the closure's capture), so the cycle collector owns it. */
+   * table, the expandos). A box with state is in the evaluation's hidden slot (that ring is traced, scr_dyn_trace_v on the closure's
+   * capture, so the cycle collector owns it); a box without is in eval_by_obj. */
   const ScrDynClassMember *bget = scr_dyn_objinst_member(inner, "%dynBoxGet", 10);
   const ScrDynClassMember *bset = scr_dyn_objinst_member(inner, "%dynBoxSet", 10);
+  bool made_before = false;
   if (bget != NULL && bget->call != NULL) {
     ScrDyn *cached = bget->call(o, NULL, 0, "class value");
     if (cached != NULL && cached->kind == SCR_DYN_FUNC) {
       scr_dyn_release(inner);
       return cached; /* +1 */
     }
+    made_before = cached != NULL && cached->kind == SCR_DYN_BOOL;
     scr_dyn_release(cached);
+  }
+  ScrClosure *live = (ScrClosure *)eval_get(&eval_by_obj, o);
+  if (live != NULL && live->rc != 0) { /* a count of zero is a box already being released: never taken back */
+    scr_dyn_release(inner);
+    return (ScrDyn *)(uintptr_t)scr_closure_retain(live); /* +1 */
   }
   ScrClosure *clo = scr_closure_new((void *)dyn_eval_class_thunk, 1);
   clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
   scr_box_set_ref((ScrBox *)clo->caps[0], inner); /* takes the +1 */
   ScrDyn *made = scr_dyn_new_func_src(clo, dyn_eval_class_thunk, 0, "()", cls->name, NULL);
-  if (bset != NULL && bset->call != NULL) {
-    ScrDyn *av[1] = { made };
-    scr_dyn_release(bset->call(o, av, 1, "class value"));
+  /* The first boxing of a fresh closure answers the closure itself (ScrClosure): the maps hold that one object. */
+  if (bset != NULL && bset->call != NULL && (void *)made == (void *)clo) {
+#ifdef SCR_EVALBOX_OWNED /* tests/harness/evalclass-dead.test.ts plants the slot that owns every box */
+    made_before = true;
+#endif
+    if (made_before) {
+      ScrDyn *av[1] = { made };
+      scr_dyn_release(bset->call(o, av, 1, "class value"));
+    } else {
+      scr_closure_weak_fn = (const void *)dyn_eval_class_thunk;
+      scr_closure_weak_hook = eval_box_hook;
+      eval_put(&eval_by_obj, o, clo);
+      eval_put(&eval_by_clo, clo, o);
+      ScrDyn *av[1] = { scr_dyn_new_bool(true) };
+      scr_dyn_release(bset->call(o, av, 1, "class value"));
+      scr_dyn_release(av[0]);
+    }
   }
   return made;
 }
