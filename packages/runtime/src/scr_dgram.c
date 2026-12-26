@@ -2345,7 +2345,7 @@ static ScrDyn *scr_dns_lookup_thunk(ScrClosure *clo, ScrDyn *const *args, size_t
   }
   ScrStr *hs = host != NULL && host->kind == SCR_DYN_STR ? scr_str_retain(host->v.str) : scr_str_new("", 0);
   ScrClosure *c = scr_closure_new((void *)scr_dns_dyn_lookup_fn, 1);
-  c->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  c->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(c->caps[0], scr_dyn_retain(cb));
   scr_dns_lookup_flags = flags;
   scr_dns_lookup_all = all;
@@ -2593,9 +2593,9 @@ static void scr_dgram_send_cb_fire(ScrClosure *self) {
 
 static void scr_dgram_schedule_send_cb(const ScrDyn *cb, size_t nbytes) {
   ScrClosure *clo = scr_closure_new((void *)scr_dgram_send_cb_fire, 2);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain((ScrDyn *)cb));
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[1], scr_dyn_new_num((double)nbytes));
   /* libuv queues the completion of a send that went out synchronously onto
    * its pending list, run at the head of the next loop pass: before that

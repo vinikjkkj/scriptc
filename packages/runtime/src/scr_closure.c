@@ -134,6 +134,12 @@ const ScrArmVt *scr_armvt_rt_intern(void *(*retain)(void *), void (*release)(voi
 }
 
 ScrBox *scr_box_new_objd(const ScrArmVt *vt, bool trace) {
+#ifdef SCR_RC_AUDIT
+  if (!trace && vt->release == &scr_dyn_release_v) {
+    fputs("scriptc RC AUDIT FAILED: untraced dyn box\n", stderr);
+    abort();
+  }
+#endif
   ScrBox *b = scr_box_new(SCR_BOX_OBJ);
   b->vt = scr_armvt_enc(vt, trace);
   return b;

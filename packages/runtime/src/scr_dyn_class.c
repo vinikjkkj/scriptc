@@ -153,7 +153,7 @@ ScrDyn *scr_dyn_new_evalclass(void *o, const ScrDynClass *cls) {
     scr_dyn_release(cached);
   }
   ScrClosure *clo = scr_closure_new((void *)dyn_eval_class_thunk, 1);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref((ScrBox *)clo->caps[0], inner); /* takes the +1 */
   ScrDyn *made = scr_dyn_new_func_src(clo, dyn_eval_class_thunk, 0, "()", cls->name, NULL);
   if (bset != NULL && bset->call != NULL) {
@@ -193,9 +193,9 @@ static ScrDyn *dyn_eval_static_call_thunk(ScrClosure *clo, ScrDyn *const *args, 
 
 static ScrDyn *dyn_eval_static_method_value(const ScrDyn *inner, const ScrDynClassMember *m) {
   ScrClosure *clo = scr_closure_new((void *)dyn_eval_static_call_thunk, 2);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref((ScrBox *)clo->caps[0], scr_dyn_retain((ScrDyn *)inner));
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   ScrStr *s = scr_str_new(m->name, m->len);
   ScrDyn *nameBox = scr_dyn_new_str(s);
   scr_str_release(s);
@@ -582,7 +582,7 @@ static ScrDyn *dyn_class_static_method_value(const ScrDynClass *cls, const ScrDy
   ScrClosure *clo = scr_closure_new((void *)dyn_class_static_call_thunk, 2);
   clo->caps[0] = scr_box_new_obj(dyn_cls_noop_v, dyn_cls_noop_rel_v, NULL);
   scr_box_set_ref((ScrBox *)clo->caps[0], (void *)cls);
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   ScrStr *s = scr_str_new(m->name, m->len);
   ScrDyn *nameBox = scr_dyn_new_str(s);
   scr_str_release(s);

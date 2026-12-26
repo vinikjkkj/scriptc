@@ -583,7 +583,7 @@ static void dc_tp_step(void *ap) {
       scr_promise_reject_pending(a->dst); /* the subscriber throw */
       scr_dyn_release(v);
     } else {
-      scr_promise_fulfill_ref(a->dst, v, scr_dyn_retain_v, scr_dyn_release_v, NULL);
+      scr_promise_fulfill_ref(a->dst, v, scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
     }
   }
   scr_dyn_release(a->ctx);
@@ -602,7 +602,7 @@ static ScrPromise *dc_tp_promise_of(ScrDyn *r) {
   ScrPromise *p = scr_dyn_promise_of(r);
   if (p != NULL) return scr_promise_retain(p);
   ScrPromise *fresh = scr_promise_new();
-  scr_promise_fulfill_ref(fresh, scr_dyn_retain(r), scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  scr_promise_fulfill_ref(fresh, scr_dyn_retain(r), scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
   return fresh;
 }
 
@@ -742,9 +742,9 @@ ScrDyn *scr_dc_tc_trace_callback(double h, ScrDyn *fn, double position, ScrDyn *
   ScrClosure *clo = scr_closure_new((void *)dc_tc_wrapped_cb, 3);
   clo->caps[0] = scr_box_new(SCR_BOX_F64);
   scr_box_set_f64(clo->caps[0], h);
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[1], scr_dyn_retain(ctx));
-  clo->caps[2] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[2] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[2], scr_dyn_retain(cb));
   ScrDyn *wrapped = scr_dyn_new_func(clo, dc_tc_wrapped_cb, 2, "(err,res)", "wrappedCallback");
   ScrDyn **call_items = NULL;

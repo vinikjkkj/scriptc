@@ -443,9 +443,9 @@ ScrDyn *scr_fs_exists_async(const ScrDyn *path, const ScrDyn *cb) {
   return NULL;
 #else
   ScrClosure *clo = scr_closure_new((void *)scr_fs_exists_fire, 2);
-  clo->caps[0] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[0] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[0], scr_dyn_retain((ScrDyn *)path));
-  clo->caps[1] = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  clo->caps[1] = scr_box_new_dyn();
   scr_box_set_ref(clo->caps[1], scr_dyn_retain((ScrDyn *)cb));
   scr_set_timeout(clo, 0);
   return scr_dyn_retain(scr_dyn_undefined());

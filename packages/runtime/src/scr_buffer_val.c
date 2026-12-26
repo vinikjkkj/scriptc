@@ -345,7 +345,7 @@ static void scr_blob_settle_str_later(ScrClosure *self) {
 static void scr_blob_settle_dyn_later(ScrClosure *self) {
   ScrPromise *p = (ScrPromise *)scr_box_get_ref(self->caps[0]); /* +1 */
   ScrDyn *v = (ScrDyn *)scr_box_get_ref(self->caps[1]);         /* +1, moves into the promise */
-  scr_promise_fulfill_ref(p, v, scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  scr_promise_fulfill_ref(p, v, scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
   scr_promise_release(p);
 }
 
@@ -472,7 +472,7 @@ static ScrDyn *scr_bs_slot(const ScrDyn *o, const char *key) {
 static ScrDyn *scr_bs_promise(ScrDyn *v, const char *why) {
   ScrPromise *p = scr_promise_new();
   if (why == NULL) {
-    scr_promise_fulfill_ref(p, scr_dyn_retain(v), scr_dyn_retain_v, scr_dyn_release_v, NULL);
+    scr_promise_fulfill_ref(p, scr_dyn_retain(v), scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
   } else {
     ScrStr *m = scr_str_new(why, strlen(why));
     ScrError *e = scr_error_new(SCR_ERR_TYPE, m);
@@ -508,7 +508,7 @@ static void scr_bs_close(ScrDyn *stream, ScrDyn *reader) {
   scr_bs_set(scr_bs_slot(stream, SCR_BS_AT), 2, 1);
   ScrDyn *c = reader != NULL ? scr_bs_slot(reader, SCR_BS_CLOSED) : NULL;
   if (c != NULL && c->kind == SCR_DYN_PROMISE)
-    scr_promise_fulfill_ref(c->v.promise, scr_dyn_retain(scr_dyn_undefined()), scr_dyn_retain_v, scr_dyn_release_v, NULL);
+    scr_promise_fulfill_ref(c->v.promise, scr_dyn_retain(scr_dyn_undefined()), scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
 }
 
 static ScrDyn *scr_bs_result(ScrDyn *value /* moves */, bool done) {

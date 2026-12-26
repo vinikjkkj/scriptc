@@ -4262,7 +4262,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     E.walkerProtos.push(`${sig}; /* dyn-box settle adapter for promise<${key}> */`);
     const d: string[] = [`${sig} { /* dyn-box settle adapter for promise<${key}> */`];
     const fulfill = (expr: string) =>
-      `  scr_promise_fulfill_ref(dst, ${expr}, scr_dyn_retain_v, scr_dyn_release_v, NULL);`;
+      `  scr_promise_fulfill_ref(dst, ${expr}, scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);`;
     switch (inner.kind) {
       case "void":
       case "undefinedT":
