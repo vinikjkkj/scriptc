@@ -31903,6 +31903,12 @@
     "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27455-typed-override-of-an-untyped-method/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27455-typed-override-of-an-untyped-method/main.ts"
+   ],
+   "diags": []
   }
  }
 }
