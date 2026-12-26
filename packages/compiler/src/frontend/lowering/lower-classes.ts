@@ -5666,6 +5666,13 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
                   if (L.dynConvertible(type)) type = DYN;
                 }
               }
+              // A JavaScript field that starts as a parameterless function and is CALLED with arguments somewhere holds other
+              // functions later (ws's `this.onerror = NOOP`, set to a handler from another module): a `() => void` slot would
+              // hand that handler no argument.
+              if (type.kind === "func" && type.params.length === 0 && isJsSourceFile(decl.getSourceFile()) &&
+                  jsMembersCalledWithArguments(L.program).has(name) && L.dynConvertible(type)) {
+                type = DYN;
+              }
               fields.set(name, type);
               fieldOrder.push({ name, type, initializer: undefined });
               continue;
@@ -15465,6 +15472,26 @@ function dynAnyContainer(
  * text: a field written at two sites with another field's first write between
  * them (`if (c) { this.a = 1; this.b = 2 } else { this.b = 1; this.a = 2 }`
  * lists a, b or b, a depending on `c`). */
+const memberCallNames = new WeakMap<ts.Program, ReadonlySet<string>>();
+
+/** The names `n` that some JavaScript file of the program calls as `x.n(arg, ...)`. */
+function jsMembersCalledWithArguments(program: ts.Program): ReadonlySet<string> {
+  let names = memberCallNames.get(program);
+  if (names !== undefined) return names;
+  const found = new Set<string>();
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.arguments.length > 0 && ts.isPropertyAccessExpression(node.expression)) {
+      found.add(node.expression.name.text);
+    }
+    ts.forEachChild(node, visit);
+  };
+  for (const sf of program.getSourceFiles()) {
+    if (!sf.isDeclarationFile && isJsSourceFile(sf)) visit(sf);
+  }
+  memberCallNames.set(program, (names = found));
+  return names;
+}
+
 function reorderFieldsByCtorWrites(body: ts.Block, order: ClassInfo["fieldOrder"]): void {
   const writes: string[] = [];
   const walk = (n: ts.Node): void => {
