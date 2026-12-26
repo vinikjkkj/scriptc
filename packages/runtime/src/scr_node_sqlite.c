@@ -2515,7 +2515,7 @@ static void ns_backup_step(NsBackup *j) {
   }
   ns_backup_cleanup(j);
   ScrDyn *v = scr_dyn_new_num((double)total);
-  scr_promise_fulfill_ref(j->p, v, scr_dyn_retain_v, scr_dyn_release_v, NULL);
+  scr_promise_fulfill_ref(j->p, v, scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
 }
 
 static void ns_backup_turn(ScrClosure *self) {

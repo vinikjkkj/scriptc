@@ -134,6 +134,8 @@ const ScrArmVt *scr_armvt_rt_intern(void *(*retain)(void *), void (*release)(voi
 }
 
 ScrBox *scr_box_new_objd(const ScrArmVt *vt, bool trace) {
+/* A dynamic value is always a collector edge, whatever the caller said: the class is closed here, not per caller. */
+  if (vt->release == &scr_dyn_release_v) trace = true;
   ScrBox *b = scr_box_new(SCR_BOX_OBJ);
   b->vt = scr_armvt_enc(vt, trace);
   return b;

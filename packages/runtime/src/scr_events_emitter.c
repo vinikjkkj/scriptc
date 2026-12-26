@@ -1697,7 +1697,7 @@ static ScrDyn *ee_once_wrap_thunk(ScrClosure *clo, ScrDyn *const *args, size_t a
 }
 
 static ScrBox *ee_dyn_cap(ScrDyn *d /*moves*/) {
-  ScrBox *bx = scr_box_new_obj(scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
+  ScrBox *bx = scr_box_new_dyn();
   scr_box_set_ref(bx, d);
   return bx;
 }
