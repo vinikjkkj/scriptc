@@ -21534,6 +21534,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27726-a-closed-socket-named-by-its-own-listener-is-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/27726-a-closed-socket-named-by-its-own-listener-is-collected.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
