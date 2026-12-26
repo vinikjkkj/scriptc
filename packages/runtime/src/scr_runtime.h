@@ -3024,6 +3024,10 @@ ScrEmitter *scr_emitter_on_via_twin(ScrEmitter *em, ScrStr *name, ScrClosure *or
                                     ScrClosure *adapter /*moves*/, ScrClosure *twin /*moves*/,
                                     const ScrDyn *proto, const ScrDyn *ident, ScrEeInvoke inv, bool once, bool prepend);
 double scr_emitter_listener_count(ScrEmitter *em, ScrStr *name);
+ScrDyn *scr_emitter_listener_boxes(ScrEmitter *em, ScrStr *name); /* +1 */
+double scr_emitter_events_count(ScrEmitter *em);                  /* _eventsCount */
+ScrDyn *scr_emitter_max_value(ScrEmitter *em);                    /* +1: _maxListeners */
+ScrDyn *scr_emitter_events_view(ScrDyn *recv, ScrEmitter *em);   /* _events */
 double scr_emitter_listener_count_fn(ScrEmitter *em, ScrStr *name, ScrClosure *fn);
 ScrArr *scr_emitter_event_names(ScrEmitter *em);          /* +1 string[] */
 /* Pre-create a name's eventNames() rank with no listener (Node's stream
@@ -12558,6 +12562,44 @@ ScrHttpClientReq *scr_http_request_url_agent(ScrStr *url /*borrowed*/, ScrStr *m
 ScrDyn *scr_http_agent_new(bool secure, bool keep_alive, double ka_msecs,
                             double max_sockets, double max_free, double timeout_ms,
                             double port /* < 0 = unset: the option-merge default */); /* +1 */
+/* A request handed to an Agent-like agent keeps Node's ClientRequest state in
+ * scr_http_ownreq.c; the native request calls it through this table, so
+ * scr_http.c names no symbol of that unit. NULL ops = an ordinary request. */
+typedef struct ScrHttpOwnOps {
+  void (*write)(ScrHttpClientReq *c, const ScrDyn *chunk);
+  void (*end)(ScrHttpClientReq *c, const ScrDyn *chunk /*nullable*/);
+  void (*on)(ScrHttpClientReq *c, int event, ScrClosure *cb /*moves*/, void *fn, bool once);
+  void (*response)(ScrHttpClientReq *c, ScrHttpReq *res /* +1 */);
+  void (*error)(ScrHttpClientReq *c, ScrError *err /*borrowed*/);
+  void (*close)(ScrHttpClientReq *c);
+  void (*timeout)(ScrHttpClientReq *c);
+  bool (*upgrade)(ScrHttpClientReq *c, ScrHttpReq *res, ScrNetSocket *sock, ScrBytes *head);
+  void (*socket)(ScrHttpClientReq *c, ScrNetSocket *sock);
+  void (*settle)(ScrHttpClientReq *c);
+  ScrDyn *(*invoke)(ScrHttpClientReq *c, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
+                    const char *what);
+  ScrDyn *(*get)(ScrHttpClientReq *c, const char *key, size_t key_len);
+  bool (*set)(ScrHttpClientReq *c, const char *key, size_t key_len, const ScrDyn *value);
+  void (*free)(void *own);
+  ScrDyn *(*state)(const ScrHttpClientReq *c); /* borrowed: the object of its own properties */
+} ScrHttpOwnOps;
+/* The events ScrHttpOwnOps.on registers. */
+enum { SCR_HTTP_EV_RESPONSE, SCR_HTTP_EV_ERROR, SCR_HTTP_EV_CLOSE, SCR_HTTP_EV_TIMEOUT, SCR_HTTP_EV_UPGRADE,
+       SCR_HTTP_EV_SOCKET };
+void scr_http_client_own_install(ScrHttpClientReq *c, const ScrHttpOwnOps *ops, void *own);
+void *scr_http_client_own(const ScrHttpClientReq *c);
+void scr_http_client_own_set_ended(ScrHttpClientReq *c);
+void scr_http_client_own_set_aborted(ScrHttpClientReq *c); /* abort() before the socket raises no hang-up */
+void scr_http_client_own_set_method(ScrHttpClientReq *c, const ScrDyn *method);
+/* A request whose constructor threw: off the registry, no events. */
+void scr_http_client_discard(ScrHttpClientReq *c);
+/* Node's ClientRequest constructor over the options addRequest receives;
+ * false with the exception pending. */
+bool scr_http_own_new(ScrHttpClientReq *c, const ScrDyn *opts, const ScrDyn *agent, bool keep, const char *protocol,
+                      double default_port);
+void scr_http_dynh_not_fn(const char *what);
+ScrStr *scr_http_date_now(void); /* +1: utcDate() */
+
 /* req.onSocket / the 'socket' event, and the agent-like dispatch. */
 void scr_http_client_on_socket_assign(ScrHttpClientReq *c, ScrNetSocket *sock /*borrowed, nullable*/,
                                       ScrError *err /*borrowed, nullable*/);
