@@ -1621,20 +1621,46 @@ function closeListenerDynParams(L: Lowerer, listener: ts.Expression): ts.Node[] 
   return node ? L.dynParamsOf(node, true) : [];
 }
 
-/** The lowered `new net.Socket()` (no options, or an empty options literal).
- * Options (allowHalfOpen, fd, signal, onread, readable/writable) are not
- * modeled: fenced by name. */
+/** The `new net.Socket(options)` keys that lower, with the runtime's code for each (scr_net_sock_option). */
+const NET_SOCKET_OPTIONS: ReadonlyMap<string, { code: number; type: IrType }> = new Map([
+  ["readable", { code: 1, type: BOOL }],
+  ["writable", { code: 2, type: BOOL }],
+  ["allowHalfOpen", { code: 3, type: BOOL }],
+  ["noDelay", { code: 4, type: BOOL }],
+  ["keepAlive", { code: 5, type: BOOL }],
+  ["keepAliveInitialDelay", { code: 6, type: F64 }],
+]);
+
+/** The lowered `new net.Socket(options?)`: each option of the literal applies in source order. The others Node's
+ * constructor reads (fd, signal, onread, blockList, typeOfService, highWaterMark) refuse here, by name. */
 export function lowerNetSocketNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): IrExpr {
   const args = expr.arguments ?? [];
-  const emptyOpts = args.length === 1 && ts.isObjectLiteralExpression(args[0]!) && args[0]!.properties.length === 0;
-  if (args.length !== 0 && !emptyOpts) {
-    L.noLowering(
-      `new net.Socket with ${args.length} argument(s)`,
-      expr,
-      "new net.Socket() takes no options here (allowHalfOpen, fd, signal, onread, readable and writable are not modeled)",
-    );
+  let sock: IrExpr = { kind: "libCall", fn: "net.sockNew", args: [], type: NETSOCKET_T, loc };
+  if (args.length === 0) return sock;
+  const options = args[0]!;
+  if (args.length !== 1 || !ts.isObjectLiteralExpression(options)) {
+    L.noLowering("new net.Socket with options that are not an object literal", expr, "write the options inline");
   }
-  return { kind: "libCall", fn: "net.sockNew", args: [], type: NETSOCKET_T, loc };
+  for (const p of (options as ts.ObjectLiteralExpression).properties) {
+    const named = (ts.isPropertyAssignment(p) && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) || ts.isShorthandPropertyAssignment(p);
+    const key = named ? (p.name as ts.Identifier).text : "";
+    const option = NET_SOCKET_OPTIONS.get(key);
+    if (option === undefined) {
+      L.noLowering(
+        `new net.Socket with the option '${key === "" ? p.getText() : key}'`,
+        p,
+        `the lowered options are ${[...NET_SOCKET_OPTIONS.keys()].join(", ")}`,
+      );
+    }
+    const source = ts.isPropertyAssignment(p) ? p.initializer : ((p as ts.ShorthandPropertyAssignment).name as ts.Identifier);
+    let value = L.lowerExprExpecting(source, option.type);
+    if (option.type === BOOL) {
+      const num = (n: number): IrExpr => ({ kind: "numLit", value: n, type: F64, loc });
+      value = { kind: "ternary", cond: value, then: num(1), else_: num(0), type: F64, loc };
+    }
+    sock = { kind: "libCall", fn: "net.sockOption", args: [sock, { kind: "numLit", value: option.code, type: F64, loc }, value], type: NETSOCKET_T, loc };
+  }
+  return sock;
 }
 
 /** The call `getStream(...)` of a LOCAL function every one of whose return
