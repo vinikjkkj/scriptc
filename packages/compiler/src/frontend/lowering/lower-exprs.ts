@@ -16819,9 +16819,12 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
     // a static shape has no storage for a symbol key, so the read goes to the value's own symbol table.
     const narrowedDyn = recvIr !== null && recvIr.kind === "record" && !ts.isPropertyAccessExpression(access.argumentExpression);
     // A socket handle keeps its symbol-keyed properties in a table of its own (scr_symbol.c): boxed by reference, so every box shows them.
-    if (recvIr !== null && recvIr.kind !== "dyn" && recvIr.kind !== "func" && recvIr.kind !== "netSocket" && !narrowedDyn) return null;
+    // So does a union of runtime error classes (`(RangeError|Error)`): every arm's table is the value's own property bag.
+    const errorUnion = recvIr?.kind === "union" &&
+      (L.unions.get(recvIr.unionId)?.arms.every((a) => a.kind === "object" && RUNTIME_ERROR_CLASSES.has(a.className)) ?? false);
+    if (recvIr !== null && recvIr.kind !== "dyn" && recvIr.kind !== "func" && recvIr.kind !== "netSocket" && !errorUnion && !narrowedDyn) return null;
     let recv = L.lowerExpr(access.expression);
-    if (recv.type.kind === "netSocket") recv = { kind: "dynFrom", value: recv, type: DYN, loc: recv.loc };
+    if (recv.type.kind === "netSocket" || recv.type.kind === "union" && errorUnion) recv = { kind: "dynFrom", value: recv, type: DYN, loc: recv.loc };
     if (narrowedDyn && recv.kind === "dynCheck" && recv.value.type.kind === "dyn") recv = recv.value;
     if (recv.type.kind === "func" && canBoxFuncIntoDyn(recv.type, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
       recv = { kind: "dynFrom", value: recv, type: DYN, loc: recv.loc };
