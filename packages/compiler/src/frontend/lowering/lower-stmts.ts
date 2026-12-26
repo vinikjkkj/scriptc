@@ -2513,6 +2513,9 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
               out.push({ kind: "varDecl", localId: got.id, init: value, loc });
               value = { kind: "varRef", localId: got.id, type: value.type, loc };
             }
+          } else if (propName === "stack" && L.errorHierarchyClassOf(srcType.className)) {
+            // `const { stack } = err`: the same read `err.stack` makes.
+            value = { kind: "libCall", fn: "error.stack", args: [L.upcastTo(srcRef(), "%Error")], type: STRING, loc };
           } else {
             L.unsupported(
               "SC1031",
@@ -9890,6 +9893,8 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
                 out.push({ kind: "varDecl", localId: got.id, init: v, loc: propLoc });
                 v = { kind: "varRef", localId: got.id, type: v.type, loc: propLoc };
               }
+            } else if (fieldName === "stack" && L.errorHierarchyClassOf(objT.className)) {
+              v = { kind: "libCall", fn: "error.stack", args: [L.upcastTo(tmpRef(), "%Error")], type: STRING, loc: propLoc };
             } else {
               L.unsupported(
                 "SC1031",
