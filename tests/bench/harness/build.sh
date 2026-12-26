@@ -22,6 +22,8 @@ $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$SCC_CLI" build "tree/pa
 rc=$?
 set -e
 secs=$(( $(date +%s) - s ))
+# the emitted units, hashed with the two checkouts' and the two arms' paths made the same
+for f in "$O"/build/*.c "$O"/build/*.h "$O"/build/*.ll; do [ -f "$f" ] && echo "EMITTED $S-$BE$suffix ${f##*/} $(sed -e "s#/wt-base/#/wt/#g" -e "s#/out/\(base\|cand\)/#/out/X/#g" "$f" | sha256sum | cut -c1-64) $(wc -c < "$f")"; done
 echo "rc=$rc secs=$secs variant=$VAR" | tee -a "$O/messaging-$S-$BE$suffix.build.log"
 [ $rc -eq 0 ] && cp "$BUILD" "$O/messaging-$S-$BE$suffix.bin"
 echo "$S $BE $VAR$TAG rc=$rc build_secs=$secs" >> "$O/build-summary.txt"

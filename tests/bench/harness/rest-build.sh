@@ -17,6 +17,7 @@ cd "$R"
 s=$(date +%s); set +e
 $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$SCC_CLI" build zapo-rest-mysql.ts --provenance-sources --npm-static mysql2 ${EXTRA_ARGS:-} --backend "$BE" -o "$O/build-$BE$TAG.bin" > "$O/zapo-rest-mysql-$BE$TAG.build.log" 2>&1
 rc=$?; set -e
+for f in "$O"/*.c "$O"/*.h "$O"/*.ll; do [ -f "$f" ] && echo "EMITTED rest-$BE$TAG ${f##*/} $(sed -e "s#/wt-base/#/wt/#g" -e "s#/out/\(base\|cand\)/#/out/X/#g" "$f" | sha256sum | cut -c1-64) $(wc -c < "$f")"; done
 secs=$(( $(date +%s) - s ))
 echo "rc=$rc secs=$secs" | tee -a "$O/zapo-rest-mysql-$BE$TAG.build.log"
 [ $rc -eq 0 ] && cp "$O/build-$BE$TAG.bin" "$O/zapo-rest-mysql-$BE$TAG.bin"
