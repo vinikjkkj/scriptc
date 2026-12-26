@@ -434,12 +434,12 @@ export interface ClassMeta {
         }
         out.push(
           `    scr_obj_free_note();`,
-          `    free(o);`,
+          `    scr_ec_free(o);`, `    free(o);`,
           `  }`,
           `}`,
           `${E.link}${s.struct} *${s.newFn}(void) {`,
           `  ${s.struct} *o = calloc(1, sizeof *o);`,
-          `  if (!o) { ${E.oomAbortC()}; }`,
+          `  if (!o) { ${E.oomAbortC()}; }`, `  scr_ec_alloc(o, 4);`,
           `  o->rc = 1;`,
           ...undefFieldInitC(s),
           ...(s.indexValue ? [`  o->${OVERFLOW_MEMBER} = ${overflowNewC(s)};`] : []),
@@ -496,7 +496,7 @@ export interface ClassMeta {
         // The kind index of this (trace, free) pair is looked up once and cached in a function-local static (the 8-byte cycle header's kind, scr_runtime.h).
         `  static uint16_t sc_ck;`,
         `  if (__builtin_expect(sc_ck == 0, 0)) sc_ck = scr_cyc_kind_of(&${s.trace}, &${s.gcFree});`,
-        `  ${s.struct} *o = scr_cyc_alloc_k(sizeof *o, sc_ck);`,
+        `  ${s.struct} *o = scr_cyc_alloc_k(sizeof *o, sc_ck);`, `  scr_ec_kind(o, 3);`,
         `  o->rc = 1;`,
         ...undefFieldInitC(s),
         ...(s.indexValue ? [`  o->${OVERFLOW_MEMBER} = ${overflowNewC(s)};`] : []),
@@ -750,7 +750,7 @@ export interface ClassMeta {
     }
     out.push(
       `    scr_obj_free_note();`,
-      s.traced ? `    scr_cyc_free(o);` : `    free(o);`,
+      s.traced ? `    scr_cyc_free(o);` : `    scr_ec_free(o);`, `    free(o);`,
       ...(s.traced
         ? [`  } else${lazyCycleGateC(E, meta.def, s.fields) === null ? "" : ` if (${lazyCycleGateC(E, meta.def, s.fields)})`} {`, `    scr_cyc_on_release(o); /* possible cycle root; may collect */`, `  }`]
         : [`  }`]),
@@ -760,11 +760,11 @@ export interface ClassMeta {
         ? [
             `  static uint16_t sc_ck;`,
             `  if (__builtin_expect(sc_ck == 0, 0)) sc_ck = scr_cyc_kind_of(&${s.trace}, &${s.gcFree});`,
-            `  ${s.struct} *o = scr_cyc_alloc_k(sizeof *o, sc_ck);`,
+            `  ${s.struct} *o = scr_cyc_alloc_k(sizeof *o, sc_ck);`, `  scr_ec_kind(o, 3);`,
           ]
         : [
             `  ${s.struct} *o = calloc(1, sizeof *o);`,
-            `  if (!o) { ${E.oomAbortC()}; }`,
+            `  if (!o) { ${E.oomAbortC()}; }`, `  scr_ec_alloc(o, 4);`,
           ]),
       `  o->rc = 1;`,
       `  o->vt = &${mangleVtInstance(meta.def.name)}.head;`,

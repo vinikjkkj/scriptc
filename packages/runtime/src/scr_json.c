@@ -777,7 +777,13 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_alloc_fresh(ScrDynKind kind) {
 #endif
   return fresh;
 }
+static ScrDyn *scr_ec_dyn_alloc_inner(ScrDynKind kind);
 static ScrDyn *scr_dyn_alloc(ScrDynKind kind) {
+  ScrDyn *d = scr_ec_dyn_alloc_inner(kind);
+  scr_ec_alloc(d, 5);
+  return d;
+}
+static ScrDyn *scr_ec_dyn_alloc_inner(ScrDynKind kind) {
 #ifndef SCR_RC_AUDIT
   ScrDyn **list = scr_dyn_free_list(kind);
   ScrDyn *d = *list;
@@ -1171,6 +1177,7 @@ static __attribute__((noinline)) void scr_dyn_release_final_full(ScrDyn *d) {
  * else. That case is its own function with no call on its path, hence no register-saving prologue; any other node, a full freelist, and the
  * instrumented builds (which must see every death) take scr_dyn_release_final_full, which is the whole teardown in one piece. */
 static __attribute__((noinline)) void scr_dyn_release_final(ScrDyn *d) {
+  scr_ec_free(d);
 #if !defined(SCR_RC_AUDIT) && !defined(SCR_DYNCEN_ON) && !defined(SCR_CYCEN_ON)
   if (__builtin_expect(!SCR_CYC_BUFFERED(scr_cyc_hdr(d)) && (scr_cyc_hdr(d)->blk & SCR_CYC_WEAKKEY) == 0 &&
                            ((((1u << SCR_DYN_NULL) | (1u << SCR_DYN_BOOL) | (1u << SCR_DYN_NUM) | (1u << SCR_DYN_UNDEF)) >> (unsigned)d->kind) & 1u) != 0 &&

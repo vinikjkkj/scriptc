@@ -345,6 +345,7 @@ export function emitFunction(E: CEmitter, fn: IrFunction): void {
       E.line(`${E.signature(fn)} {${E.srcComment(fn.loc)}`);
       E.indent++;
     }
+    E.line("SCR_EC_FRAME;");
 
 
     // The pending-return slot: a `return` crossing a finally computes its

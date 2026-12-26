@@ -1924,7 +1924,7 @@ static __attribute__((noinline)) void *scr_cyc_alloc_miss(size_t size, uint32_t 
  *
  * Zeroed allocation with a cycle header in front; returns the OBJECT
  * pointer (header at scr_cyc_hdr). Aborts on OOM. */
-__attribute__((noinline)) void *scr_cyc_alloc_k(size_t size, uint32_t kind) {
+static __attribute__((noinline)) void *scr_ec_cyc_alloc_inner(size_t size, uint32_t kind) {
   SCR_LIFE_SITE();
   size_t phys = scr_pool_bytes(sizeof(ScrCycHdr) + size);
   ScrCycHdr *h = scr_cyc_ar_pop(phys);
@@ -1970,6 +1970,12 @@ __attribute__((noinline)) void *scr_cyc_alloc_k(size_t size, uint32_t kind) {
 #endif
 }
 
+__attribute__((noinline)) void *scr_cyc_alloc_k(size_t size, uint32_t kind) {
+  void *p = scr_ec_cyc_alloc_inner(size, kind);
+  scr_ec_alloc(p, 0);
+  return p;
+}
+
 /* The cycle-headered kinds' weak-key stamp, installed as a ScrWeakMap's
  * key_mark. Only ever reached for a key the compiler proved carries a
  * header (see the declaration in scr_runtime.h for why that proof is the
@@ -1994,6 +2000,7 @@ void scr_cyc_weak_mark(void *key) {
  * and every block in an SCR_CYCLE_ARENA=0 or SCR_RC_AUDIT process — is
  * offered to the pool and then to free(), exactly as before. */
 void scr_cyc_free(void *obj) {
+  scr_ec_free(obj);
   scr_cyc_live--;
   SCR_LIFE_NOTE_FREE(obj);
   ScrCycHdr *h = scr_cyc_hdr(obj);
@@ -2471,4 +2478,99 @@ void scr_collect_cycles(void) {
   scr_cyc_floor = scr_cyc_thr_base; /* 0 when the env was never read: the next release takes the slow path, which reads it */
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
+}
+
+/* LAB: escape census. */
+#include <stdio.h>
+#define SCR_EC_CAP (1u << 22)
+#define SCR_EC_SITES (1u << 13)
+typedef struct { const void *p; uint64_t serial; const char *fn; int kind; } ScrEcRec;
+typedef struct { const char *fn; int kind; uint64_t total, local; } ScrEcSite;
+static _Thread_local ScrEcFrame *scr_ec_top;
+static _Thread_local uint64_t scr_ec_serial;
+static ScrEcRec *scr_ec_tab;
+static ScrEcSite scr_ec_sites[SCR_EC_SITES];
+static size_t scr_ec_live;
+static int scr_ec_full;
+
+static size_t scr_ec_slot(const void *p) { return (size_t)((((uint64_t)(uintptr_t)p >> 3) * UINT64_C(0x9E3779B97F4A7C15)) >> 40) & (SCR_EC_CAP - 1); }
+static ScrEcSite *scr_ec_site(const char *fn, int kind) {
+  size_t i = (size_t)((((uint64_t)(uintptr_t)fn * 7u + (unsigned)kind) * UINT64_C(0x9E3779B97F4A7C15)) >> 40) & (SCR_EC_SITES - 1);
+  for (unsigned n = 0; n < SCR_EC_SITES; n++, i = (i + 1) & (SCR_EC_SITES - 1)) {
+    ScrEcSite *s = &scr_ec_sites[i];
+    if (s->fn == NULL) { s->fn = fn; s->kind = kind; return s; }
+    if (s->fn == fn && s->kind == kind) return s;
+  }
+  return &scr_ec_sites[0];
+}
+static void scr_ec_report(void) {
+  static const char *const names[] = {"othercyc", "closure", "box", "object", "record", "dyn"};
+  for (int k = 0; k < 6; k++) {
+    unsigned long long t = 0, l = 0;
+    for (unsigned i = 0; i < SCR_EC_SITES; i++)
+      if (scr_ec_sites[i].fn && scr_ec_sites[i].kind == k) { t += scr_ec_sites[i].total; l += scr_ec_sites[i].local; }
+    fprintf(stderr, "EC kind %s total %llu local %llu\n", names[k], t, l);
+  }
+  for (int n = 0; n < 60; n++) {
+    ScrEcSite *best = NULL;
+    for (unsigned i = 0; i < SCR_EC_SITES; i++)
+      if (scr_ec_sites[i].local && (!best || scr_ec_sites[i].local > best->local)) best = &scr_ec_sites[i];
+    if (!best) break;
+    fprintf(stderr, "EC site %llu of %llu %s %s\n", (unsigned long long)best->local, (unsigned long long)best->total, names[best->kind], best->fn);
+    best->local = 0;
+  }
+  if (scr_ec_full) fprintf(stderr, "EC table full %d\n", scr_ec_full);
+}
+void scr_ec_enter(ScrEcFrame *f, const char *fn) {
+  f->up = scr_ec_top;
+  f->serial = ++scr_ec_serial;
+  f->fn = fn;
+  scr_ec_top = f;
+}
+void scr_ec_leave(ScrEcFrame *f) { scr_ec_top = f->up; }
+void scr_ec_alloc(const void *p, int kind) {
+  if (!scr_ec_tab) {
+    scr_ec_tab = calloc(SCR_EC_CAP, sizeof *scr_ec_tab);
+    if (!scr_ec_tab) abort();
+    atexit(scr_ec_report);
+  }
+  if (scr_ec_live > SCR_EC_CAP / 2) { scr_ec_full++; return; }
+  size_t i = scr_ec_slot(p);
+  while (scr_ec_tab[i].p && scr_ec_tab[i].p != p) i = (i + 1) & (SCR_EC_CAP - 1);
+  if (!scr_ec_tab[i].p) scr_ec_live++;
+  const char *fn = scr_ec_top ? scr_ec_top->fn : "(runtime)";
+  scr_ec_tab[i] = (ScrEcRec){p, scr_ec_top ? scr_ec_top->serial : 0, fn, kind};
+  scr_ec_site(fn, kind)->total++;
+}
+static size_t scr_ec_find(const void *p) {
+  if (!scr_ec_tab) return SIZE_MAX;
+  for (size_t i = scr_ec_slot(p); scr_ec_tab[i].p; i = (i + 1) & (SCR_EC_CAP - 1))
+    if (scr_ec_tab[i].p == p) return i;
+  return SIZE_MAX;
+}
+void scr_ec_kind(const void *p, int kind) {
+  size_t i = scr_ec_find(p);
+  if (i == SIZE_MAX) return;
+  scr_ec_site(scr_ec_tab[i].fn, scr_ec_tab[i].kind)->total--;
+  scr_ec_tab[i].kind = kind;
+  scr_ec_site(scr_ec_tab[i].fn, kind)->total++;
+}
+void scr_ec_free(const void *p) {
+  size_t i = scr_ec_find(p);
+  if (i == SIZE_MAX) return;
+  uint64_t serial = scr_ec_tab[i].serial;
+  if (serial != 0) {
+    int depth = 0;
+    for (ScrEcFrame *f = scr_ec_top; f && f->serial >= serial && depth < 4096; f = f->up, depth++)
+      if (f->serial == serial) { scr_ec_site(scr_ec_tab[i].fn, scr_ec_tab[i].kind)->local++; break; }
+  }
+  /* backward-shift deletion */
+  for (size_t j = i;;) {
+    j = (j + 1) & (SCR_EC_CAP - 1);
+    if (!scr_ec_tab[j].p) break;
+    size_t h = scr_ec_slot(scr_ec_tab[j].p);
+    if (((j - h) & (SCR_EC_CAP - 1)) >= ((j - i) & (SCR_EC_CAP - 1))) { scr_ec_tab[i] = scr_ec_tab[j]; i = j; }
+  }
+  scr_ec_tab[i].p = NULL;
+  scr_ec_live--;
 }

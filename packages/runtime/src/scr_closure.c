@@ -110,6 +110,7 @@ ScrBox *scr_box_new(ScrBoxKind kind) {
   static uint16_t box_ck;
   if (__builtin_expect(box_ck == 0, 0)) box_ck = scr_cyc_kind_fixed(SCR_CYC_KIND_BOX, &scr_box_trace, &scr_box_gcfree);
   ScrBox *b = scr_cyc_alloc_k(sizeof(ScrBox), box_ck);
+  scr_ec_kind(b, 2);
   b->rc = 1;
   b->kind = kind;
 #ifdef SCR_RC_AUDIT
@@ -616,6 +617,7 @@ ScrClosure *scr_closure_new(void *fn, size_t ncaps) {
   static uint16_t clo_ck;
   if (__builtin_expect(clo_ck == 0, 0)) clo_ck = scr_cyc_kind_fixed(SCR_CYC_KIND_CLOSURE, &scr_closure_trace, &scr_closure_gcfree);
   ScrClosure *c = scr_cyc_alloc_k(sizeof(ScrClosure) + ncaps * sizeof(ScrBox *), clo_ck);
+  scr_ec_kind(c, 1);
   c->rc = 1;
   c->kind = (uint32_t)SCR_DYN_FUNC;
   c->isdyn = 1;

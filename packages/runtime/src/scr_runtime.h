@@ -716,6 +716,14 @@ void *scr_cyc_alloc_k(size_t size, uint32_t kind);
     scr_cyc_alloc_k((size), scr_ck_); \
   })
 void scr_cyc_free(void *obj); /* frees the block, header included */
+/* LAB (escape census): a block freed while the program function that was running at its allocation is still on the stack. */
+typedef struct ScrEcFrame { struct ScrEcFrame *up; uint64_t serial; const char *fn; } ScrEcFrame;
+void scr_ec_enter(ScrEcFrame *f, const char *fn);
+void scr_ec_leave(ScrEcFrame *f);
+void scr_ec_alloc(const void *p, int kind); /* 0 other-cyc, 1 closure, 2 box, 3 object, 4 record, 5 dyn */
+void scr_ec_kind(const void *p, int kind);
+void scr_ec_free(const void *p);
+#define SCR_EC_FRAME __attribute__((cleanup(scr_ec_leave))) ScrEcFrame sc_ecf; scr_ec_enter(&sc_ecf, __func__)
 
 /* RC hooks for cycle-headered types. on_release: rc was decremented and
  * stayed above zero — buffer the object as a possible cycle root (may run
