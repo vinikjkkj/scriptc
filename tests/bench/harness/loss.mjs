@@ -2,16 +2,19 @@
 // Arms: node, nodeslow (every mysql2 execute delayed 0..40 ms: what zapo itself loses under another timing) and each binary.
 // Per run: rows, the recv listener's ids, lib warn/error lines, every runtime-created Error (LABERR), and MySQL's general log.
 import { spawnSync } from 'node:child_process'
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { writeFileSync, mkdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
+import { resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const args = process.argv.slice(2)
-let out = 'out', reps = 10
+let out = 'out', reps = 10, store = 'mysql'
 const bins = {}
-for (let i = 0; i < args.length; i++) { const a = args[i]; if (a === '--store') i++; else if (a === '--out') out = args[++i]; else if (a === '--reps') reps = Number(args[++i]); else bins[a.slice(0, a.indexOf(':'))] = a.slice(a.indexOf(':') + 1) }
+for (let i = 0; i < args.length; i++) { const a = args[i]; if (a === '--store') store = args[++i]; else if (a === '--out') out = args[++i]; else if (a === '--reps') reps = Number(args[++i]); else bins[a.slice(0, a.indexOf(':'))] = a.slice(a.indexOf(':') + 1) }
 mkdirSync(out, { recursive: true })
-const entry = 'packages/fake-server/bench-messaging-mysql/messaging.bench.ts'
+const entry = `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`
+const isMysql = store === 'mysql'
+const sqlitePath = resolve(out, 'bench.sqlite')
 const req = createRequire(process.env.ZB_APP + '/package.json')
 const hook = `${out}/slow.cjs`
 writeFileSync(hook, `const path = require.resolve(${JSON.stringify(process.env.ZB_APP + '/node_modules/mysql2/lib/base/connection.js')})
@@ -27,35 +30,17 @@ for (const name of ['execute', 'query']) {
   }
 }
 `)
-const names = ['node', 'nodeslow', ...Object.keys(bins)]
-const resetdb = () => { const r = spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, 'mysql'], { stdio: 'inherit' }); if (r.status !== 0) process.exit(3) }
-const mysql = req('mysql2/promise')
-const db = await mysql.createConnection({ host: process.env.ZAPO_TEST_MYSQL_HOST, port: Number(process.env.ZAPO_TEST_MYSQL_PORT), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' })
-await db.query("SET GLOBAL log_output='TABLE'")
-const symbolizer = spawnSync('bash', ['-c', 'command -v llvm-symbolizer || ls /usr/lib/llvm-*/bin/llvm-symbolizer | tail -1']).stdout.toString().trim()
-function symbolize(bin, lines) {
-  const offs = lines.map((l) => /\(\+(0x[0-9a-f]+)\)/.exec(l)?.[1]).filter(Boolean)
-  if (!symbolizer || !offs.length) return lines.slice(0, 20)
-  const r = spawnSync(symbolizer, [`--obj=${bin}`, '--inlines', '--functions=linkage'], { input: offs.map((o) => '0x' + (Number(o) - 1).toString(16)).join('\n') + '\n', encoding: 'utf8' })
-  return r.stdout.split('\n\n').flatMap((b) => { const x = b.split('\n'); return x[0] ? [`${x[0]} ${(x[1] || '').replace(/^.*?\/(node_modules|packages|tree)\//, '$1/')}`] : [] }).slice(0, 30)
+const names = ['node', ...(isMysql ? ['nodeslow'] : []), ...Object.keys(bins)]
+const resetdb = () => {
+  if (store === 'sqlite') { for (const s of ['', '-wal', '-shm']) rmSync(sqlitePath + s, { force: true }); return }
+  const r = spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }); if (r.status !== 0) process.exit(3)
 }
-const seenErr = new Set()
-let base = null
-const table = []
-for (let rep = 0; rep < reps; rep++) {
-  for (let i = 0; i < names.length; i++) {
-    const n = names[(i + rep) % names.length]
-    resetdb()
-    await db.query("SET GLOBAL general_log='OFF'"); await db.query('TRUNCATE mysql.general_log'); await db.query("SET GLOBAL general_log='ON'")
-    const cmd = bins[n] ? [bins[n]] : [NODE, ...(n === 'nodeslow' ? ['--require', hook] : []), '--import', 'tsx', entry]
-    const env = { ...process.env, ZAPO_BENCH_STORE: 'mysql', ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', SCR_LAB_THROWLOG: '1' }
-    const r = spawnSync(cmd[0], cmd.slice(1), { cwd: TREE, env, maxBuffer: 1 << 29, timeout: 600e3, encoding: 'utf8' })
-    await db.query("SET GLOBAL general_log='OFF'")
-    const err = r.stderr ?? ''
-    const lines = err.split('\n')
-    const [rows] = await db.query("SELECT TABLE_NAME t FROM information_schema.TABLES WHERE TABLE_SCHEMA='zapo_test' AND TABLE_NAME LIKE '%mailbox_messages'")
-    const tn = rows[0]?.t
-    const [data] = tn ? await db.query(`SELECT message_id m, thread_jid j, from_me f FROM zapo_test.\`${tn}\``) : [[]]
+const db = isMysql ? await req('mysql2/promise').createConnection({ host: process.env.ZAPO_TEST_MYSQL_HOST, port: Number(process.env.ZAPO_TEST_MYSQL_PORT), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' }) : null
+if (db) await db.query("SET GLOBAL log_output='TABLE'")
+/** Every stored mailbox message as { m: id, j: thread jid or '', f: from_me or '' }. */
+async function stored() {
+  if (isMysql) {
+    const data = await stored()
     const have = new Set(data.map((x) => String(x.m)))
     const keys = new Map()
     for (const x of data) { const k = `${x.j} ${x.f}`; keys.set(k, (keys.get(k) || 0) + 1) }
@@ -75,7 +60,7 @@ for (let rep = 0; rep < reps; rep++) {
       if (l.startsWith('LABEND ')) { if (cur && !seenErr.has(n.split('-')[0] + cur)) { seenErr.add(n.split('-')[0] + cur); console.log(`--- first stack of [${cur}] in ${n}`); for (const f of symbolize(bins[n], bt)) console.log('    ' + f) } continue }
       if (l.includes('(+0x')) bt.push(l)
     }
-    const [log] = await db.query("SELECT thread_id th, CONVERT(argument USING latin1) a FROM mysql.general_log WHERE argument LIKE '%mailbox_messages%' OR argument LIKE 'COMMIT%' OR argument LIKE 'ROLLBACK%' OR argument LIKE 'START TRANSACTION%'")
+    const [log] = !db ? [[]] : await db.query("SELECT thread_id th, CONVERT(argument USING latin1) a FROM mysql.general_log WHERE argument LIKE '%mailbox_messages%' OR argument LIKE 'COMMIT%' OR argument LIKE 'ROLLBACK%' OR argument LIKE 'START TRANSACTION%'")
     const inserts = log.filter((x) => /^\s*INSERT/i.test(x.a) && /mailbox_messages/.test(x.a))
     const rollbacks = log.filter((x) => /^ROLLBACK/i.test(x.a)).length
     console.log(`LOSS rep=${rep} arm=${n} exit=${r.status} sig=${r.signal} rows=${data.length} recv1=${recv.length} recv1_not_stored=${recvLost.length} missing_keys=${missing.length} inserts=${inserts.length} rollbacks=${rollbacks} laberr=${[...errs.values()].reduce((a, b) => a + b, 0)}`)
@@ -87,13 +72,13 @@ for (let rep = 0; rep < reps; rep++) {
     }
     for (const k of missing.slice(0, 5)) console.log(`  missing key ${k}: statements with that jid=${inserts.filter((s) => s.a.includes(k.split(' ')[0])).length}`)
     table.push({ n, rows: data.length, lost: recvLost.length })
-    if (recvLost.length || data.length < 2004) {
+    if (recvLost.length || (base && data.length < [...base.values()].reduce((a, b) => a + b, 0))) {
       writeFileSync(`${out}/${n}.${rep}.stderr.txt.gz`, gzipSync(err))
       writeFileSync(`${out}/${n}.${rep}.general.json.gz`, gzipSync(JSON.stringify(log)))
       writeFileSync(`${out}/${n}.${rep}.ids.json.gz`, gzipSync(JSON.stringify([...have])))
     }
   }
 }
-await db.end()
+await db?.end()
 console.log('===== LOSS summary: arm | rows per rep | recv ids not stored per rep')
 for (const n of names) console.log(`${n} | ${table.filter((x) => x.n === n).map((x) => x.rows).join('/')} | ${table.filter((x) => x.n === n).map((x) => x.lost).join('/')}`)
