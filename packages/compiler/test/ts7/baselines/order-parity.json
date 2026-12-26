@@ -32362,6 +32362,25 @@
     "<repo>/tests/corpus/27457-destructure-any-forms/main.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27458-generic-any-bound/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27458-generic-any-bound/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27459-js-literal-any-write/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27459-js-literal-any-write/lib.mjs",
+    "<repo>/tests/corpus/27459-js-literal-any-write/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27460-define-property-interface/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27460-define-property-interface/main.ts"
+   ],
+   "diags": []
   }
  }
 }
