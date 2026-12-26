@@ -38,6 +38,8 @@ for path in sys.argv[2:]:
         o = re.search(r'^setsockopt\(.*TCP_NODELAY, \[(\d+)\]', rest)
         if o:
             nodelay['TCP_NODELAY=' + o.group(1)] += 1
+        if (o or (rest.startswith('connect(') and 'htons(%s)' % port in rest)) and sum(nodelay.values()) < 40:
+            print('  raw %s %.6f %s' % (path.rsplit('/', 1)[-1], t, rest[:170]))
         s = SOCK.match(rest)
         if not s or not s.group(4).endswith(':' + port):
             continue
