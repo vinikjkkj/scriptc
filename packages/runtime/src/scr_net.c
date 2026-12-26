@@ -2804,11 +2804,16 @@ enum { SCR_IDLE_CLOSE = 0, SCR_IDLE_WRITE = 1, SCR_IDLE_SERVER = 2, SCR_IDLE_FIN
 static ScrIdleEv *scr_idle_q[2] = {NULL, NULL};  /* [0] destroys, [1] failed writes */
 static ScrIdleEv *scr_idle_qt[2] = {NULL, NULL};
 
+static void scr_net_idle_tick(void);
+
+/* Each event takes a place in the nextTick queue at the call, as Node's process.nextTick does: it runs before the
+ * promise reactions queued meanwhile. The sweep drains whatever the ticks have not. */
 static void scr_net_idle_push(int q, ScrIdleEv *ev) {
   ev->clk = ++scr_net_clk;
   if (scr_idle_qt[q]) scr_idle_qt[q]->next = ev;
   else scr_idle_q[q] = ev;
   scr_idle_qt[q] = ev;
+  scr_next_tick_raw(&scr_net_idle_tick);
 }
 
 /* destroy(err) on an unconnected socket: 'error' then 'close' on the DESTROY hop (Node queues emitErrorCloseNT at the call, in call order with every
@@ -5144,6 +5149,10 @@ static bool scr_net_sock_fire_pending_error(ScrNetSocket *sock) {
   scr_str_release(msg);
   if (scr_exc_pending()) return false;
   return true;
+}
+
+static void scr_net_idle_tick(void) {
+  if (scr_net_idle_pending() && !scr_loop_stopping()) scr_net_idle_step(scr_idle_q[0] != NULL ? 0 : 1);
 }
 
 static void scr_net_idle_drain(void) {
