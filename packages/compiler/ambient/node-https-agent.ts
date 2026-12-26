@@ -11,7 +11,6 @@ function dialTls(options: any): any {
 export class HttpsAgent extends Agent {
   maxCachedSessions: any;
   _sessionCache: any;
-  scSecureAgentPort: any;
 
   constructor(options?: any) {
     const merged: any = Object.assign({}, options);
@@ -21,7 +20,6 @@ export class HttpsAgent extends Agent {
     this.maxCachedSessions = this.options.maxCachedSessions;
     if (this.maxCachedSessions === undefined) this.maxCachedSessions = 100;
     const cache: any = {};
-    this.scSecureAgentPort = true;
     cache.map = {};
     cache.list = [];
     this._sessionCache = cache;
@@ -94,7 +92,7 @@ export class HttpsAgent extends Agent {
 
 /* `v instanceof https.Agent` when this port is in the program. */
 export function scIsHttpsAgent(v: any): boolean {
-  return v instanceof https.Agent || (typeof v === "object" && v !== null && v.scSecureAgentPort === true);
+  return v instanceof https.Agent || v instanceof HttpsAgent;
 }
 
 /** https.Agent.prototype.getName, likewise a function of the options alone. */
