@@ -55,6 +55,25 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   mkdir -p "$rig/tree"
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
   # The measured twin: Node and the binary in turn, three times each, then one profiled run of the binary.
+  if [ "$driver" = zapo-proxy114cuts ]; then
+    gcc -O2 -fPIC -shared -o "$out/heapsite.so" "$here/zapo-proxy/heapsite.c" -lpthread || exit 1
+    rc=0
+    for mode in peer reconnect; do
+      for arm in node bin; do
+        stem=$out/$arm-$mode
+        if [ $arm = node ]; then
+          cmd=(env ZAPO_MEM_OUT="$stem.mem" node --no-warnings --expose-gc --import "$here/zapo-proxy/nodemem.mjs" "$here/$entry")
+        else
+          cmd=(env LD_PRELOAD="$out/heapsite.so" HS_ONLY="$(basename "$bin")" HS_OUT="$stem.hs" SCR_CYCLE_ARENA=0 "$bin")
+        fi
+        ( cd "$rig/tree" && CUTMODE=$mode ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 2400 node --no-warnings --import tsx "$here/zapo-proxy/peer-userperf.mts" "${cmd[@]}" ) \
+          > "$stem.out" 2> "$stem.err" || { echo "$driver: $arm $mode did not finish"; tail -5 "$stem.out"; tail -20 "$stem.err"; rc=1; }
+      done
+    done
+    python3 -I "$here/zapo-proxy/cutdiff.py" "$bin" "$out"
+    rm -f "$out"/*.hs.[0-9]*
+    exit $rc
+  fi
   case "$entry" in
     */zapo-userperf.ts)
       measure() { ( cd "$rig/tree" && ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 2400 node --no-warnings --import tsx "$here/zapo-proxy/peer-userperf.mts" "$@" ); }

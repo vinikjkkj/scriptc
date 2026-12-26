@@ -30,7 +30,8 @@ case "${base%-llvm}" in
                     cp -f "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
   # the measured twin of the user form: CPU and RSS beside Node per step, and what 20 reconnects leave behind.
   zapo-proxyperf)   entry=zapo-proxy/zapo-userperf.ts; extra=(--npm-static ws) ;;
-  zapo-proxy114perf) entry=zapo-proxy114/zapo-userperf.ts; extra=(--npm-static ws)
+  # what 200 reconnects keep, by owner: the same program built so that every object is its own malloc with its own stack.
+  zapo-proxy114perf|zapo-proxy114cuts) entry=zapo-proxy114/zapo-userperf.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac

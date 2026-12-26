@@ -13,6 +13,7 @@ mkdir -p "$(dirname "$out")"
 cd "$here"
 # the complete user-form programs need more than Node's default heap on a 16 GB runner; the compiler's own peak RSS and
 # wall time go to the job log.
+[ "$driver" = zapo-proxy114cuts ] && export SCRIPTC_PROF_CFLAGS="-fno-omit-frame-pointer -DSCR_POOL_BUDGET=0"
 clock=()
 [ -x /usr/bin/time ] && clock=(/usr/bin/time -f "compile: peak %M kB, wall %es, cpu %Us+%Ss" -o "$out.time")
 timeout 19800 "${clock[@]}" node --max-old-space-size=12288 "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.bin" > "$out.txt" 2>&1

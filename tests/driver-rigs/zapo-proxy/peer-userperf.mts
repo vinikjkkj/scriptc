@@ -251,14 +251,21 @@ try {
   });
 
   await step("cuts", async () => {
+    // CUTMODE=reconnect: the connection is cut and comes back, and nothing else happens (no new peer, no message).
+    const bare = process.env.CUTMODE === "reconnect";
     for (let n = 1; n <= CUTS; n++) {
       cut();
       pipeline = await within(`login after cut ${n}`, nthLogin(n + 1));
-      peer = await server.createFakePeer({ jid: `${SELF}@s.whatsapp.net` }, pipeline);
-      await ask("after");
+      if (!bare) {
+        peer = await server.createFakePeer({ jid: `${SELF}@s.whatsapp.net` }, pipeline);
+        await ask("after");
+      } else await sleep(700);
       if (!CHECKPOINTS.includes(n)) continue;
       await sleep(3000);
-      const reply = String((await ask("resources")).conversation).split(" ");
+      // the sample comes first, so the question that follows is not part of it
+      process.kill(pid, "SIGUSR2");
+      await sleep(4000);
+      const reply = bare ? ["", "0", "", "0"] : String((await ask("resources")).conversation).split(" ");
       const timers = Number(reply[1]);
       const listeners = Number(reply[3]);
       await sleep(500);
@@ -267,6 +274,7 @@ try {
   });
 
   totalCpuMs = cpuOf(`/proc/${pid}/stat`);
+  if (bare) peer = await server.createFakePeer({ jid: `${SELF}@s.whatsapp.net` }, pipeline);
   await ask("bye");
   code = await within("exit", exited);
 } catch (error) {
