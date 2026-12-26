@@ -11966,25 +11966,25 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
           type: inner,
           loc,
         };
-        const tryBody: IrStmt[] = [];
-        if (inner.kind === "void") {
-          tryBody.push({ kind: "exprStmt", expr: awaitE, loc });
-          tryBody.push(cbCall());
-          tryBody.push({ kind: "return", value: null, loc });
-        } else {
-          const vLocal = L.declareHiddenLocal("v", inner);
-          tryBody.push({ kind: "varDecl", localId: vLocal.id, init: awaitE, loc });
-          tryBody.push(cbCall());
-          tryBody.push({
-            kind: "return",
-            value: { kind: "varRef", localId: vLocal.id, type: inner, loc },
-            loc,
-          });
-        }
-        // catch (e) { cb(); throw e; } — a throwing callback replaces the
-        // in-flight rejection, exactly the spec's onFinally rule.
+        const vLocal = inner.kind === "void" ? null : L.declareHiddenLocal("v", inner);
+        // Assigned inside the try, read after it: a mutable slot.
+        if (vLocal) vLocal.mutable = true;
+        const tryBody: IrStmt[] = vLocal
+          ? [{ kind: "assign", localId: vLocal.id, value: awaitE, loc }]
+          : [{ kind: "exprStmt", expr: awaitE, loc }];
+        // catch (e) { cb(); throw e; } -- a throwing callback replaces the in-flight rejection, the spec's onFinally
+        // rule. The fulfilled path's call stands outside the try, so a callback that throws there runs once.
         const eLocal = L.declareHiddenLocal("e", CAUGHT);
         const catchBody: IrStmt[] = [cbCall(), { kind: "rethrow", localId: eLocal.id, loc }];
+        const body: IrStmt[] = [];
+        if (vLocal) body.push({ kind: "varDecl", localId: vLocal.id, init: null, loc });
+        body.push({ kind: "tryCatch", tryBody, catchBody, catchLocalId: eLocal.id, finallyBody: null, loc });
+        body.push(cbCall());
+        body.push({
+          kind: "return",
+          value: vLocal ? { kind: "varRef", localId: vLocal.id, type: inner, loc } : null,
+          loc,
+        });
         const ctx = L.ctx;
         const lifted: IrFunction = {
           name: fnName,
@@ -11995,7 +11995,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
           returnType: inner,
           locals: ctx.locals,
           captures: ctx.captures!,
-          body: [{ kind: "tryCatch", tryBody, catchBody, catchLocalId: eLocal.id, finallyBody: null, loc }],
+          body,
           loc,
           async: true,
         };

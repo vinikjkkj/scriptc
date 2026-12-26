@@ -19820,12 +19820,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/26790-http-request-socket-error-listeners.ts": {
-   "order": [
-    "<repo>/tests/corpus/26790-http-request-socket-error-listeners.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/26750-node-sqlite-statements-in-memory-and-on-a-file-like-node.ts": {
    "order": [
     "<repo>/tests/corpus/26750-node-sqlite-statements-in-memory-and-on-a-file-like-node.ts"
@@ -19913,6 +19907,12 @@
   "<repo>/tests/corpus/2679-then-two-handlers.ts": {
    "order": [
     "<repo>/tests/corpus/2679-then-two-handlers.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26790-http-request-socket-error-listeners.ts": {
+   "order": [
+    "<repo>/tests/corpus/26790-http-request-socket-error-listeners.ts"
    ],
    "diags": []
   },
@@ -21360,6 +21360,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27600-finally-callback-that-throws-runs-once.ts": {
+   "order": [
+    "<repo>/tests/corpus/27600-finally-callback-that-throws-runs-once.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27603-crypto-aes256-every-length-and-split.ts": {
    "order": [
     "<repo>/tests/corpus/27603-crypto-aes256-every-length-and-split.ts"
@@ -21516,6 +21522,36 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
+   "order": [
+    "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27723-a-scalar-literal-field-later-assigned-an-unknown-value-stores-it.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27723-a-scalar-literal-field-later-assigned-an-unknown-value-stores-it.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27724-a-socks5-client-reads-every-bind-answer-and-each-refusal.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27724-a-socks5-client-reads-every-bind-answer-and-each-refusal.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27726-a-closed-socket-named-by-its-own-listener-is-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/27726-a-closed-socket-named-by-its-own-listener-is-collected.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27727-a-request-named-by-its-sockets-listener-is-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/27727-a-request-named-by-its-sockets-listener-is-collected.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27730-async-concise-void-return.ts": {
    "order": [
     "<repo>/tests/corpus/27730-async-concise-void-return.ts"
@@ -21555,36 +21591,6 @@
   "<repo>/tests/corpus/27736-async-generator-return-promise.ts": {
    "order": [
     "<repo>/tests/corpus/27736-async-generator-return-promise.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
-   "order": [
-    "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27723-a-scalar-literal-field-later-assigned-an-unknown-value-stores-it.cjs": {
-   "order": [
-    "<repo>/tests/corpus/27723-a-scalar-literal-field-later-assigned-an-unknown-value-stores-it.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27724-a-socks5-client-reads-every-bind-answer-and-each-refusal.cjs": {
-   "order": [
-    "<repo>/tests/corpus/27724-a-socks5-client-reads-every-bind-answer-and-each-refusal.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27726-a-closed-socket-named-by-its-own-listener-is-collected.ts": {
-   "order": [
-    "<repo>/tests/corpus/27726-a-closed-socket-named-by-its-own-listener-is-collected.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27727-a-request-named-by-its-sockets-listener-is-collected.ts": {
-   "order": [
-    "<repo>/tests/corpus/27727-a-request-named-by-its-sockets-listener-is-collected.ts"
    ],
    "diags": []
   },
