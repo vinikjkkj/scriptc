@@ -2136,6 +2136,13 @@ function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
         : "net.sockOnConnect";
       return { kind: "libCall", fn, args: [receiver, cb, once], type: VOID, loc };
     }
+    if (event === "free") {
+      // The HTTP client's event on a connection it keeps: an agent's or the default requests' (scr_http.c emits it).
+      // It has no list of its own on the socket, so it registers as a dynamic socket's would.
+      const free = L.coerceInto(access.expression, receiver, DYN);
+      const listener = L.lowerExprExpecting(args[1]!, DYN);
+      return { kind: "dynInvoke", recv: free, method: name, calleeName: `socket.${name}`, args: [{ kind: "strLit", value: "free", type: STRING, loc }, listener], type: DYN, loc };
+    }
     if (event === "finish") {
       // The FIN event: once() takes one, on() keeps every life's (a socket
       // that reconnects finishes again).
