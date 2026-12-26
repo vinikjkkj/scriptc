@@ -1606,7 +1606,27 @@ export function isRefCounted(t: IrType): boolean {
 
 /* ── module ────────────────────────────────────────────────────────────── */
 
+/** One member of a record parameter that stays dynamic, with the dynamic kinds
+ * its declared type admits (ir/lean-record-params.ts). */
+export interface IrLeanMember {
+  name: string;
+  mask: number;
+}
+
+/** A closure with a second body for a plain-object argument: the thunk of
+ * signature `sigKey` calls `leanName` when the closure it holds is `fnName`
+ * and argument `param` passes the check of `members`. */
+export interface IrLeanThunk {
+  fnName: string;
+  leanName: string;
+  param: number;
+  sigKey: string;
+  members: IrLeanMember[];
+}
+
 export interface IrModule {
+  /** Filled by leanRecordParamsPass, read by both backends' call thunks. */
+  leanThunks?: IrLeanThunk[];
   /** Bumped on any breaking IR change; serialize.ts refuses mismatches. */
   irVersion: 4;
   sourceFile: string;
