@@ -17,7 +17,7 @@ import { lowerErasedMapArg } from "./lower-erasedmap.js";
 import { renameLiftedFunctions } from "./stable-names.js";
 import { markDeadSourceCrossings } from "../../ir/dead-source.js";
 import { compressFieldRunLoops } from "../../ir/field-run-loops.js";
-import { markLazyFuncSlots } from "../../ir/lazy-func-slots.js";
+import { lazyDataType, markLazyFuncSlots, markLazyViews } from "../../ir/lazy-func-slots.js";
 import { stdlibBufferTypes } from "../buffer-refinement.js";
 import { appendFileSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -833,6 +833,8 @@ const classViewNoted = new Set<string>();
 /** viewShapeKey of every record shape a CHECKED CAST or dynamic hand-off granted a view (noteViewCast): those records may carry a dynamic-object view in
  * their view slot. A class-sourced view target outside this set (and outside recordViewShapes) is read with the one-test fast path. */
 const objectViewKeys = new Set<string>();
+/** viewShapeKey of the record shapes granted because a function DYNAMIC CODE CALLS takes them as a parameter (noteCallbackParams). */
+const callbackViewKeys = new Set<string>();
 /** Field names some function OTHER than a constructor writes (a typed field or record write, a keyed dynamic write with that literal key) and the flag for a write whose
  * name is not known (a computed key, assign, defineProperty, reflect, the embedded engine). Discovery's census fills them (noteDynBoxEdges) and they persist across
  * its reruns, so the emit pass decides on the complete set. A class -> record view (classViewHelperFor) is only worth its per-access cost when the program can
@@ -931,6 +933,7 @@ export function lowerToIr(
   structViewDeniedKeys.clear();
   classViewNoted.clear();
   objectViewKeys.clear();
+  callbackViewKeys.clear();
   classViewWrites.clear();
   classViewWriteAny = false;
   classViewDeclined.clear();
@@ -993,7 +996,7 @@ export function lowerToIr(
       });
   const __t0 = performance.now();
   let reachable = discovery.discover(options.libRoots);
-  discovery.settleViewDenials();
+  discovery.settleCallbackViews(); discovery.settleViewDenials();
   discovery.analyzeClassViews();
   // A record-to-record conversion lowered through the view grant makes its shapes views, and a later statement that spreads
   // such a record lowers differently once the source is one. Discovery runs again, from a fresh lowerer, until the grant set
@@ -1009,7 +1012,7 @@ export function lowerToIr(
       ...(ffiImports.length === 0 ? {} : { ffiBindingSymbols: ffiValidation.symbolsByName }),
     });
     reachable = discovery.discover(options.libRoots);
-    discovery.settleViewDenials();
+    discovery.settleCallbackViews(); discovery.settleViewDenials();
     discovery.analyzeClassViews();
     if (grantSig() === before) break;
     resetClassFedInterfacesGrew();
@@ -4919,6 +4922,7 @@ export class Lowerer {
     // Closure names from what is stable (parent function + ordinal) instead of the module-wide counter (stable-names.ts).
     if (this.diags.length === 0) compressFieldRunLoops(functions, artifacts.records);
     if (this.diags.length === 0) markLazyFuncSlots(functions, artifacts.records, artifacts.unions);
+    if (this.diags.length === 0) markLazyViews(functions, artifacts.records, artifacts.unions, (s) => callbackViewKeys.has(viewShapeKey(s.fields, s.indexValue)));
     if (this.diags.length === 0) markDeadSourceCrossings(functions);
     if (this.diags.length === 0 && process.env["SCRIPTC_STABLE_NAMES"] !== "0") renameLiftedFunctions(functions, [functions, artifacts.classes, artifacts.records, artifacts.unions, this.globalsList], { records: artifacts.records, unions: artifacts.unions });
     const module: IrModule | null =
@@ -5972,6 +5976,8 @@ export class Lowerer {
       }
       // The member names untyped code uses (method calls, reads, destructured keys, `in`, hasOwn, writes): the roots of a class
       // that is only HELD in a field of a boxed class. A computed key, or code in the embedded engine, names them all.
+      const named = (o as { shapeId?: unknown }).shapeId;
+      if (typeof named === "string" && (o.kind === "recordKeyGet" || o.kind === "recordKeySet" || o.kind === "recordKeyDelete" || o.kind === "recordKeyPresent" || o.kind === "recordOvfHas" || o.kind === "recordOvfKeys" || o.kind === "recordOvfSlots")) this.snapshotReaders.add(named);
       if (o.kind === "dynInvoke") {
         const inv = o as unknown as { method: string; methodKey?: unknown };
         if (inv.methodKey !== undefined) noteKey(inv.methodKey);
@@ -5998,6 +6004,7 @@ export class Lowerer {
       }
       if (o.kind === "dynFrom" && o.value?.type !== undefined) {
         this.classesCrossingIntoDyn(o.value.type, found, seen);
+        this.noteCallbackParams(o.value.type);
         if (structViewTargetKeys.size > 0) this.noteStructViewCrossing(o.value.type, new Set());
       }
       if (o.kind === "dynCheck" && (o as { type?: IrType }).type !== undefined) {
@@ -6120,6 +6127,50 @@ export class Lowerer {
       for (const v of Object.values(o)) visit(v);
     };
     visit(fn.body);
+  }
+
+  /** A function that crosses into dyn is called by dynamic code, and its record parameters are built from the objects that code passes: a cast
+   * with no IR node of its own (the backend's per-signature thunk). A parameter whose data members are all cheap to read again takes the view
+   * grant, so that the thunk can leave them in the object (markLazyViews). A shape that some node enumerates or key-reads is left alone. */
+  private noteCallbackParams(t: IrType): void {
+    switch (t.kind) {
+      case "array":
+        this.noteCallbackParams(t.elem);
+        return;
+      case "union":
+        if (this.callbackSeen.has(t.unionId)) return;
+        this.callbackSeen.add(t.unionId);
+        for (const a of this.unions.get(t.unionId)?.arms ?? []) this.noteCallbackParams(a);
+        return;
+      case "record":
+        if (this.callbackSeen.has(t.shapeId)) return;
+        this.callbackSeen.add(t.shapeId);
+        for (const f of this.shapes.get(t.shapeId)?.fields ?? []) this.noteCallbackParams(f.type);
+        return;
+      case "func":
+        for (const p of t.params) if (p.kind === "record") this.callbackParams.add(p.shapeId);
+        return;
+      default:
+        return;
+    }
+  }
+
+  private readonly callbackSeen = new Set<string>();
+  private readonly callbackParams = new Set<string>();
+  /** Shape ids some node enumerates, syncs or key-reads: a view grant there would make every read go through the object for nothing. */
+  private readonly snapshotReaders = new Set<string>();
+
+  settleCallbackViews(): void {
+    const unions = this.unions;
+    for (const id of this.callbackParams) {
+      const sh = this.shapes.get(id);
+      if (sh === undefined || this.snapshotReaders.has(id) || sh.indexValue !== undefined || !this.viewCapableShape(sh)) continue;
+      if (!sh.fields.every((f) => f.type.kind === "func" || lazyDataType(f.type, unions))) continue;
+      const key = viewShapeKey(sh.fields, sh.indexValue);
+      viewShapeKeys.add(key);
+      objectViewKeys.add(key);
+      callbackViewKeys.add(key);
+    }
   }
 
   /** THE VIEW GRANT's census (types.ts viewShapeKeys). A checked cast from a dynamic value to `t` builds

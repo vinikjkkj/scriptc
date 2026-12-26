@@ -2345,13 +2345,6 @@ export class LlDyn {
             mem.setPath();
             // A lazy slot (ir/lazy-func-slots.ts) keeps the function; anything else takes the cast here, and throws here.
             if (lazyMember(f)) {
-              host.declare(`declare ptr @scr_lazy_clo_new(ptr)`);
-              const walker = this.dynCheckHelper(f.type);
-              const lz = B.tmp();
-              B.line(`${lz} = call ptr @scr_lazy_clo_new(ptr ${m})`);
-              mem.store(f.type, lz);
-              const none = B.tmp();
-              B.line(`${none} = icmp eq ptr ${lz}, null`);
               const lCast = B.newLabel("dcr.lc");
               const lDone = B.newLabel("dcr.ld");
               // A projected source takes the cast here (emit-walkers.ts's row); only a plain object keeps the function.
@@ -2360,6 +2353,13 @@ export class LlDyn {
                 B.condBr(this.isProjected(B, projSlot), lCast, lPlain);
                 B.startBlock(lPlain);
               }
+              host.declare(`declare ptr @scr_lazy_clo_new(ptr)`);
+              const walker = this.dynCheckHelper(f.type);
+              const lz = B.tmp();
+              B.line(`${lz} = call ptr @scr_lazy_clo_new(ptr ${m})`);
+              mem.store(f.type, lz);
+              const none = B.tmp();
+              B.line(`${none} = icmp eq ptr ${lz}, null`);
               B.condBr(none, lCast, lDone);
               B.startBlock(lCast);
               const v = B.tmp();
@@ -2467,17 +2467,31 @@ export class LlDyn {
         };
         {
           const min = fieldLoopMin();
+          // LAZY DATA MEMBERS: a view of a plain object leaves them in the object (emit-walkers.ts's row).
+          const lazyData = !soft && shape.lazyData === true;
+          const emitRange = (built: { name: string; type: IrType }[]): void => {
           let at = 0;
-          while (at < shape.fields.length) {
-            const sig = dcSig(shape.fields[at]!);
+          while (at < built.length) {
+            const sig = dcSig(built[at]!);
             let to = at + 1;
-            if (sig !== null) while (to < shape.fields.length && dcSig(shape.fields[to]!) === sig) to++;
+            if (sig !== null) while (to < built.length && dcSig(built[to]!) === sig) to++;
             if (sig !== null && min > 0 && to - at >= min) {
-              emitDcLoop(shape.fields.slice(at, to));
+              emitDcLoop(built.slice(at, to));
             } else {
-              for (let k = at; k < to; k++) emitDcMember(shape.fields[k]!, dcAcc(shape.fields[k]!));
+              for (let k = at; k < to; k++) emitDcMember(built[k]!, dcAcc(built[k]!));
             }
             at = to;
+          }
+          };
+          emitRange(lazyData ? shape.fields.filter((f) => f.type.kind === "func") : shape.fields);
+          if (lazyData && projSlot !== null) {
+            const lData = B.newLabel("dcr.ld1");
+            const lSkip = B.newLabel("dcr.ld2");
+            B.condBr(this.isProjected(B, projSlot), lData, lSkip);
+            B.startBlock(lData);
+            emitRange(shape.fields.filter((f) => f.type.kind !== "func"));
+            B.br(lSkip);
+            B.startBlock(lSkip);
           }
         }
         // Index-signature shapes CAPTURE undeclared keys into the

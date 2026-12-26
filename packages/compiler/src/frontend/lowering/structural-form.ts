@@ -63,7 +63,7 @@ const SHAPE_FIELD_ROLE: Record<keyof IrRecordShape, "identity" | "later-pass" | 
   tostr: "identity",
   builtin: "identity",
   ownmask: "later-pass",
-  reqabsent: "later-pass", lazyFn: "later-pass",
+  reqabsent: "later-pass", lazyFn: "later-pass", lazyData: "later-pass",
   srcproto: "later-pass",
   keyOrders: "later-pass",
   keyList: "later-pass",

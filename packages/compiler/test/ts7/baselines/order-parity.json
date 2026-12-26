@@ -20528,6 +20528,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27320-record-parameter-of-a-callback-reads-its-object.ts": {
+   "order": [
+    "<repo>/tests/corpus/27320-record-parameter-of-a-callback-reads-its-object.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2733-aes-cipher-handle.ts": {
    "order": [
     "<repo>/tests/corpus/2733-aes-cipher-handle.ts"
