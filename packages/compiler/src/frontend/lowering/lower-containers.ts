@@ -8181,8 +8181,11 @@ export function lowerBufferFlavorTest(L: Lowerer, v: IrExpr, argNode: ts.Node, w
     const hasBytesArm =
       v.type.kind === "union" &&
       (L.unions.get(v.type.unionId)?.arms.some((a) => a.kind === "bytes" || a.kind === "dyn" || a.kind === "jsval") ?? true);
-    if (v.type.kind !== "jsval" && v.type.kind !== "bytes" && !hasBytesArm) {
-      if (v.kind === "unitLit" || v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit") {
+    // Bytes of another element kind (an ArrayBuffer, a Uint32Array) are never a Buffer.
+    if (v.type.kind !== "jsval" && (v.type.kind !== "bytes" || v.type.elem !== "u8") && !hasBytesArm) {
+      // A plain read has no effects either, and a decided literal test lets the `if` drop its dead branch (ws's toBuffer
+      // instantiated for an ArrayBuffer returns its argument as a Buffer only there).
+      if (v.kind === "unitLit" || v.kind === "numLit" || v.kind === "strLit" || v.kind === "boolLit" || v.kind === "varRef") {
         return { kind: "boolLit", value: false, type: BOOL, loc };
       }
       return {
