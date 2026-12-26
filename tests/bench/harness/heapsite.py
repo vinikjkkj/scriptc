@@ -10,9 +10,14 @@ for l in subprocess.run(['nm', '-n', '--defined-only', binp], capture_output=Tru
 addrs = [a for a, _ in syms]
 maps, stacks, head = [], [], []
 pins, runs, pinsum = [], [], ''
+freed, grows = [], []
 for l in open(dumpf):
     if l.startswith('S '):
         f = l.split(); stacks.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
+    elif l.startswith('F '):
+        f = l.split(); freed.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
+    elif l.startswith('G '):
+        f = l.split(); grows.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
     elif l.startswith('P '):
         f = l.split(); pins.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
     elif l.startswith('PINSUM'): pinsum = l.rstrip()
@@ -81,3 +86,13 @@ if pinsum:
     for k, n, b in runs:
         print(f'FREERUN|{1 << k}..{(2 << k) - 1}|runs={n}|bytes={b}')
     full('FULL blocks standing in mostly free pages', pins, 4096)
+for c, label in enumerate(['<=1k', '1k-4k', '4k-16k', '16k-64k', '>64k']):
+    full(f'FREED: bytes of free runs {label} at the last pin scan, by the block that last held them', [(b, 1, fr) for k, b, fr in freed if k == c], 65536)
+for label, floor, ceil in [('the last 4 MiB', 0, 4 << 20), ('earlier', 4 << 20, 1 << 62)]:
+    part = [(n, 1, fr) for below, n, fr in grows if floor <= below < ceil]
+    print(f'\n## GROW {label}: {len(part)} requests moved the break, {sum(n for n, _, _ in part)} B asked')
+    hist = {}
+    for n, _, _ in part:
+        k = n.bit_length(); hist[k] = hist.get(k, 0) + 1
+    print('GROWHIST ' + ' '.join(f'<{1 << k}:{v}' for k, v in sorted(hist.items())))
+    full(f'GROW {label} by requester (bytes asked)', part, 65536)

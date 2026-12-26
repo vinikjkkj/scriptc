@@ -44,6 +44,13 @@ static uint32_t *page_live; /* live bytes per 4 KiB page */
 static long long pin_bytes[NSTACK], pin_count[NSTACK];
 static long long pin_runs[40], pin_run_bytes[40], pin_heap, pin_live, pin_pages, pin_sparse;
 #define PIN_SPAN ((size_t)1 << 30)
+/* HS_PIN: who last occupied each 16-byte cell of the heap, so the free runs at the peak are named by the blocks that left them; and every request that moved the break. */
+static uint32_t *ghost;
+static long long ghost_bytes[5][NSTACK];
+#define NGROW 16384
+static struct { uintptr_t brk; size_t size; uint32_t stack; } grow[NGROW];
+static int ngrow;
+static uintptr_t last_brk;
 /* the start of the brk heap as the kernel maps it */
 static char *heap_start(void) {
   char *at = sbrk(0);
@@ -81,6 +88,14 @@ static void pin_scan(void) {
     }
   }
   pin_heap = (long long)span;
+  memset(ghost_bytes, 0, sizeof ghost_bytes);
+  for (size_t i = 0, start = 0; i <= span / 16; i++) {
+    if (i < span / 16 && !cells[i]) continue;
+    size_t n = (i - start) * 16;
+    int cls = n <= 1024 ? 0 : n <= 4096 ? 1 : n <= 16384 ? 2 : n <= 65536 ? 3 : 4;
+    for (size_t j = start; j < i; j++) ghost_bytes[cls][ghost[j]] += 16;
+    start = i + 1;
+  }
   for (size_t i = 0, start = 0; i <= span / 16; i++) {
     if (i < span / 16 && !cells[i]) continue;
     size_t n = (i - start) * 16;
@@ -159,6 +174,13 @@ static __attribute__((noinline)) void add(void *p, size_t size, int mapped) {
       ptrs[i].p = (uintptr_t)p; ptrs[i].stack = s; ptrs[i].size = size; ptrs[i].phys = phys;
       stacks[s].bytes += (long long)phys; stacks[s].count++;
       live += (long long)phys;
+      if (pin_on) {
+        uintptr_t b = (uintptr_t)sbrk(0);
+        if (b > last_brk) {
+          if (ngrow < NGROW) { grow[ngrow].brk = b; grow[ngrow].size = size; grow[ngrow].stack = s; ngrow++; }
+          last_brk = b;
+        }
+      }
       snapshot();
       goto done;
     }
@@ -179,6 +201,10 @@ static void del(void *p) {
       uint32_t s = ptrs[i].stack;
       stacks[s].bytes -= (long long)ptrs[i].phys; stacks[s].count--;
       live -= (long long)ptrs[i].phys;
+      if (pin_on && (char *)p >= heap_lo + 16 && (size_t)((char *)p - 16 - heap_lo) + ptrs[i].phys <= PIN_SPAN) {
+        size_t a = (size_t)((char *)p - 16 - heap_lo) / 16;
+        for (size_t j = 0; j < ptrs[i].phys / 16; j++) ghost[a + j] = s;
+      }
       ptrs[i].p = 1; /* tombstone */
       break;
     }
@@ -249,6 +275,18 @@ static void dump(void) {
           for (uint32_t k = 0; k < stacks[i].n; k++) fprintf(o, " %lx", (unsigned long)(uintptr_t)stacks[i].f[k]);
           fputc('\n', o);
         }
+        for (int c = 0; c < 5; c++)
+          for (uint32_t i = 0; i < NSTACK; i++) {
+            if (ghost_bytes[c][i] < 4096) continue;
+            fprintf(o, "F %d %lld", c, ghost_bytes[c][i]);
+            for (uint32_t k = 0; k < stacks[i].n; k++) fprintf(o, " %lx", (unsigned long)(uintptr_t)stacks[i].f[k]);
+            fputc('\n', o);
+          }
+        for (int g = 0; g < ngrow; g++) {
+          fprintf(o, "G %llu %zu", (unsigned long long)(last_brk - grow[g].brk), grow[g].size);
+          for (uint32_t k = 0; k < stacks[grow[g].stack].n; k++) fprintf(o, " %lx", (unsigned long)(uintptr_t)stacks[grow[g].stack].f[k]);
+          fputc('\n', o);
+        }
       }
       FILE *m = fopen("/proc/self/maps", "r");
       if (m != NULL) {
@@ -295,7 +333,9 @@ __attribute__((constructor)) static void hs_init(void) {
     heap_lo = heap_start();
     cells = raw_mmap(PIN_SPAN / 16);
     page_live = raw_mmap((PIN_SPAN / 4096 + 1) * sizeof *page_live);
-    pin_on = cells != NULL && page_live != NULL;
+    ghost = raw_mmap(PIN_SPAN / 16 * sizeof *ghost);
+    last_brk = (uintptr_t)sbrk(0);
+    pin_on = cells != NULL && page_live != NULL && ghost != NULL;
   }
   busy = 0;
   on = 1;

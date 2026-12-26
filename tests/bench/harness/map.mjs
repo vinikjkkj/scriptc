@@ -46,6 +46,28 @@ if (process.env.PAGES) { // resident data pages only: the shipped binary (argume
   }
   process.exit(0)
 }
+if (process.env.HOLEX) { // who leaves the free bytes and who moves the break (heapsite.c, HS_PIN), then the glibc tunables one at a time
+  const so = `${W}/heapsite.so`
+  if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', so, `${ROOT}/harness/heapsite.c`, '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
+  const extra = program === 'messaging-mysql' ? ['APP_POOL=1'] : []
+  const dump = `${out}/hs-pin.txt`
+  await run(['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(plain)}`, `HS_OUT=${dump}`, 'HS_PIN=1', ...extra, plain])
+  const rep = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, plain, dump], { maxBuffer: 1 << 28 })
+  console.log(`=== HOLEX ${program}\n` + rep.stdout.toString() + rep.stderr.toString().slice(-3000))
+  const arms = [['default', ''], ['mmap64k', 'glibc.malloc.mmap_threshold=65536'], ['mmap128k', 'glibc.malloc.mmap_threshold=131072'], ['mmap1m', 'glibc.malloc.mmap_threshold=1048576'], ['mxfast0', 'glibc.malloc.mxfast=0'], ['trim128k', 'glibc.malloc.trim_threshold=131072:glibc.malloc.top_pad=0']]
+  const got = new Map(arms.map(([a]) => [a, []]))
+  for (let r = 0; r < Number(process.env.HOLEX_REPS ?? 7); r++) {
+    for (const [arm, tun] of r % 2 ? [...arms].reverse() : arms) {
+      const tm = `${out}/tm.txt`
+      await run(['python3', `${ROOT}/harness/tmeas.py`, tm, 'env', `GLIBC_TUNABLES=${tun}`, ...extra, plain])
+      try { got.get(arm).push(readFileSync(tm, 'utf8').trim().split(' ').map(Number)) } catch { console.log(`TUNE ${program} ${arm} rep ${r}: no record`) }
+    }
+  }
+  const med = (a) => { const s = [...a].sort((x, y) => x - y); return s[s.length >> 1] }
+  console.log(`TUNE ${program} | arm | reps | peak kB | user+sys ms | sys ms | minor faults | exits`)
+  for (const [arm, rows] of got) console.log(`TUNE ${program} | ${arm} | ${rows.length} | ${med(rows.map((x) => x[0]))} | ${med(rows.map((x) => Math.round((x[1] + x[2]) * 1000)))} | ${med(rows.map((x) => Math.round(x[2] * 1000)))} | ${med(rows.map((x) => x[3]))} | ${[...new Set(rows.map((x) => x[4]))].join(',')}`)
+  process.exit(0)
+}
 if (process.env.HOLES) { // where the free bytes of the main heap are at the resident peak (heaphole.c); messaging-mysql also with the app's pool
   const hh = `${W}/heaphole.so`
   if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', hh, `${ROOT}/harness/heaphole.c`, '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
