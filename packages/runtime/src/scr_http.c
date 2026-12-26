@@ -2860,6 +2860,7 @@ struct ScrHttpClientReq {
   double pend_timeout_ms; /* the constructor's timeout, armed when the socket arrives */
   bool own_aborted;
   bool cyc; /* allocated with a collector header: an own agent's request */
+  ScrDyn *sym_bag; /* symbol-keyed properties a program stores on the request; NULL until the first write */
   ScrNetLs socket_ls;
   bool socket_assigned; /* onSocket ran, or the constructor dialed */
   bool socket_emit_queued;
@@ -2903,6 +2904,7 @@ void scr_http_client_set_abort(ScrHttpClientReq *c, void *sig /*moves*/, ScrHttp
 static void scr_http_client_teardown(ScrHttpClientReq *c, bool collected) {
   scr_http_client_abort_detach(c);
   if (c->own) c->own_ops->free(c->own, collected);
+  if (c->sym_bag != NULL && !collected) scr_dyn_release(c->sym_bag);
   scr_net_ls_drop(&c->socket_ls);
   scr_net_ls_drop(&c->resp_ls);
   scr_net_ls_drop(&c->err_ls);
@@ -2927,6 +2929,7 @@ static void scr_http_client_teardown(ScrHttpClientReq *c, bool collected) {
 static void scr_http_client_trace(void *o, ScrTraceVisit visit, void *ctx) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)o;
   if (c->own) c->own_ops->trace(c->own, (void (*)(void *, void *))visit, ctx);
+  if (c->sym_bag != NULL) visit(c->sym_bag, ctx);
 }
 
 static void scr_http_client_gcfree(void *o) {
@@ -5506,6 +5509,12 @@ static ScrDyn *scr_http_dynh_client_own_props(void *h) {
 
 static bool scr_http_dynh_client_cyc(void *h) { return ((ScrHttpClientReq *)h)->cyc; }
 
+static ScrDyn *scr_http_dynh_client_sym_bag(void *h, bool create) {
+  ScrHttpClientReq *c = (ScrHttpClientReq *)h;
+  if (c->sym_bag == NULL && create) c->sym_bag = scr_dyn_new_obj();
+  return c->sym_bag;
+}
+
 static const ScrDynHandleOps scr_http_dynh_client_ops = {
   "ClientRequest",
   &scr_http_client_retain_v,
@@ -5516,6 +5525,7 @@ static const ScrDynHandleOps scr_http_dynh_client_ops = {
   NULL,
   &scr_http_dynh_client_own_props,
   &scr_http_dynh_client_cyc,
+  &scr_http_dynh_client_sym_bag,
 };
 
 /* ── Agent (SCR_DYNH_HTTP_AGENT) ─────────────────────────────────────── */
