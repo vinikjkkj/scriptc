@@ -20784,6 +20784,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27466-defaulted-params-javascript.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27466-defaulted-params-javascript.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2747-bytes-constructor-flavor.ts": {
    "order": [
     "<repo>/tests/corpus/2747-bytes-constructor-flavor.ts"
