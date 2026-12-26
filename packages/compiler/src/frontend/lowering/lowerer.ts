@@ -12595,7 +12595,7 @@ export class Lowerer {
   /** Can records of this shape be views at all? Not a tuple (positional), not a builtin rendering or an
    * accessor-carrying shape, not a compiler-internal one, not the empty field list. */
   viewCapableShape(sh: IrRecordShape): boolean {
-    return sh.tuple !== true && sh.builtin === undefined && !shapeHasAccessorSlots(sh) && (sh.fields.length > 0 || sh.indexValue !== undefined) && !sh.fields.some((f) => f.name.startsWith("%"));
+    return sh.tuple !== true && sh.builtin === undefined && !shapeHasAccessorSlots(sh) && !sh.fields.some((f) => f.name.startsWith("%"));
   }
 
   /** True when records of this shape may be VIEWS (the view grant, types.ts viewShapeKeys). */
