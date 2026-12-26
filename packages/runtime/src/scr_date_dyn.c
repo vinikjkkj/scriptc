@@ -153,8 +153,8 @@ static bool scr_date_dynh_set(void *h, const char *key, size_t key_len, const Sc
 static ScrDyn *scr_date_dynh_own_props(void *h) { return ((ScrDate *)h)->props; }
 
 static const ScrDynHandleOps scr_date_dynh_ops = {
-    "Date", &scr_date_retain_v, &scr_date_release_v, &scr_date_dynh_invoke, &scr_date_dynh_get,
-    &scr_date_dynh_set, NULL, &scr_date_dynh_own_props,
+    .cls = "Date", .retain = &scr_date_retain_v, .release = &scr_date_release_v, .invoke = &scr_date_dynh_invoke, .get = &scr_date_dynh_get,
+    .set = &scr_date_dynh_set, .pipe_from = NULL, .own_props = &scr_date_dynh_own_props,
 };
 
 /* A time value from the engine (scr_island.c) boxed as a Date handle. */
@@ -395,8 +395,8 @@ static bool scr_stats_dynh_set(void *h, const char *key, size_t key_len, const S
 static ScrDyn *scr_stats_dynh_own_props(void *h) { return scr_stats_members((ScrStats *)h); }
 
 static const ScrDynHandleOps scr_stats_dynh_ops = {
-    "Stats", &scr_stats_retain_v, &scr_stats_release_v, &scr_stats_dynh_invoke, &scr_stats_dynh_get,
-    &scr_stats_dynh_set, NULL, &scr_stats_dynh_own_props,
+    .cls = "Stats", .retain = &scr_stats_retain_v, .release = &scr_stats_release_v, .invoke = &scr_stats_dynh_invoke, .get = &scr_stats_dynh_get,
+    .set = &scr_stats_dynh_set, .pipe_from = NULL, .own_props = &scr_stats_dynh_own_props,
 };
 
 /* for-in's inherited enumerable members of a Stats box, in Node's prototype

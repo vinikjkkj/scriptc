@@ -1067,18 +1067,18 @@ static int scr_big_rel_str(const ScrBigInt *b, const ScrStr *s) {
 }
 
 static const ScrDynBigOps scr_big_dyn_ops = {
-  scr_big_retain,
-  scr_big_release,
-  scr_big_truthy,
-  scr_big_eq,
-  scr_big_to_str,
-  scr_big_eq_f64,
-  scr_big_eq_str,
-  scr_big_low_u64,
-  scr_big_rel_big,
-  scr_big_rel_f64,
-  scr_big_rel_str,
-  scr_big_to_f64,
+  .retain = scr_big_retain,
+  .release = scr_big_release,
+  .truthy = scr_big_truthy,
+  .eq = scr_big_eq,
+  .to_str = scr_big_to_str,
+  .eq_f64 = scr_big_eq_f64,
+  .eq_str = scr_big_eq_str,
+  .low_u64 = scr_big_low_u64,
+  .rel_big = scr_big_rel_big,
+  .rel_f64 = scr_big_rel_f64,
+  .rel_str = scr_big_rel_str,
+  .to_f64 = scr_big_to_f64,
 };
 
 ScrDyn *scr_dyn_from_big(ScrBigInt *b) {

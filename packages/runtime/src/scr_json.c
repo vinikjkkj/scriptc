@@ -5576,7 +5576,7 @@ static bool scr_tc_set(void *h, const char *key, size_t key_len, const ScrDyn *v
 }
 
 static const ScrDynHandleOps scr_tc_ops = {
-  "TextCodec", &scr_tc_retain, &scr_tc_release, &scr_tc_invoke, &scr_tc_get, &scr_tc_set, NULL,
+  .cls = "TextCodec", .retain = &scr_tc_retain, .release = &scr_tc_release, .invoke = &scr_tc_invoke, .get = &scr_tc_get, .set = &scr_tc_set, .pipe_from = NULL,
 };
 
 /* The other direction of the boundary. A codec crossed as a handle; a
@@ -10564,8 +10564,8 @@ static bool scr_stateview_set(void *p, const char *key, size_t len, const ScrDyn
   return false;
 }
 static const ScrDynHandleOps scr_stateview_ops = {
-    "Object", &scr_stateview_retain, &scr_stateview_release, &scr_stateview_invoke, &scr_stateview_get, &scr_stateview_set,
-    NULL, NULL, NULL, NULL, NULL,
+    .cls = "Object", .retain = &scr_stateview_retain, .release = &scr_stateview_release, .invoke = &scr_stateview_invoke, .get = &scr_stateview_get, .set = &scr_stateview_set,
+    .pipe_from = NULL, .own_props = NULL, .sym_bag = NULL, .builtin = NULL, .has = NULL,
 };
 
 ScrDyn *scr_dyn_state_view(void *owner, void (*release)(void *), ScrDyn *(*read)(void *, bool, const char *), bool writable) {
