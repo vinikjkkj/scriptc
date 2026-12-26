@@ -167,21 +167,26 @@ console.log("done", acc);
       let r = run(["build", entry, "--backend", backend, "--pgo-run", "{bin}", "-o", bin]);
       expect(r.status, r.stderr).toBe(0);
       const full = readFileSync(orderFile, "utf8");
+      const fullRun = r.stderr;
       expect(full).toMatch(/# tier: ran in \d+ window/);
       expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^done /);
       // the same program run with its work switched off records far less: the functions the file already lists are kept behind the new ones,
       // and forgotten after three runs in a row that did not record them
       const names = (text: string): string[] => [...parseLayoutOrder(text).rank.keys()];
+      let shortRun = "";
       const short = (): string => {
         const s = run(["build", entry, "--backend", backend, "--pgo-run", "env PGO_TEST_SHORT=1 {bin}", "-o", bin]);
         expect(s.status, s.stderr).toBe(0);
+        shortRun = s.stderr;
         return readFileSync(orderFile, "utf8");
       };
       const once = short();
       // what the short run missed is what the file holds behind the marker: at least the n functions it did not call
       const missed = new Set(names(once.slice(once.indexOf("# tier: not seen in the last 1 run"))));
       expect(once).toMatch(/# tier: not seen in the last 1 run/);
-      expect(missed.size).toBeGreaterThanOrEqual(n);
+      const ours = (text: string): number => names(text).filter((name) => /f\d+/.test(name)).length;
+      expect(missed.size, `functions of the program: full ${ours(full)}, after the short run ${ours(once)} of which missed ${missed.size}; ` +
+        `some: ${names(full).slice(0, 12).join(" ")}\nfull run said: ${fullRun.slice(-400)}\nshort run said: ${shortRun.slice(-400)}`).toBeGreaterThanOrEqual(n);
       expect(names(full).filter((name) => !parseLayoutOrder(once).rank.has(name))).toEqual([]); // nothing of the full run was lost
       expect(short()).toMatch(/# tier: not seen in the last 2 run/);
       expect(names(short()).filter((name) => missed.has(name)).length).toBeLessThan(missed.size / 10);
