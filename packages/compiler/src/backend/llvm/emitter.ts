@@ -62,6 +62,7 @@
  */
 import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
 import { ul, type UnionOf } from "./union-rep.js";
+import { constantLiteralKeys } from "../kindgate.js";
 import { dynRoundTripShare, storesFreshDynNumber } from "../../ir/dyn-keep.js";
 import { canonPlanOf, type CanonPlan } from "../../ir/num-canon.js";
 import { HelperNamer } from "../helper-names.js";
@@ -12680,10 +12681,21 @@ class LlEmitter {
           B.line(`call void @scr_dyn_obj_reserve(ptr ${obj}, i64 ${e.fields!.length})`);
         }
         const out = this.own({ name: obj, type: e.type });
-        for (const f of e.fields ?? []) {
-          const k = this.emitExpr(f.key);
-          const v = this.emitExpr(f.value);
-          B.line(`call void @scr_dyn_key_set(ptr ${obj}, ptr ${k.name}, ptr ${v.name})`);
+        const fixed = constantLiteralKeys(e.fields ?? []);
+        for (const [i, f] of (e.fields ?? []).entries()) {
+          if (fixed === null) {
+            const k = this.emitExpr(f.key);
+            const v = this.emitExpr(f.value);
+            B.line(`call void @scr_dyn_key_set(ptr ${obj}, ptr ${k.name}, ptr ${v.name})`);
+          } else {
+            const key = fixed[i]!;
+            const v = this.emitExpr(f.value);
+            this.declare(`declare ptr @scr_dyn_retain_v(ptr)`);
+            this.declare(`declare void @scr_dyn_obj_set_lit(ptr, ptr, i64, ptr)`);
+            const held = B.tmp();
+            B.line(`${held} = call ptr @scr_dyn_retain_v(ptr ${v.name})`);
+            B.line(`call void @scr_dyn_obj_set_lit(ptr ${obj}, ptr ${this.cstr(key)}, i64 ${Buffer.byteLength(key, "utf8")}, ptr ${held})`);
+          }
         }
         if (e.staticCopy) {
           this.declare(`declare ptr @scr_dyn_mark_module_ns(ptr)`);
