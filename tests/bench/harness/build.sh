@@ -16,12 +16,14 @@ fi
 suffix="$TAG"; [ "$VAR" = census ] && suffix="-census$TAG"
 BUILD=$O/build/messaging-$S-$BE$suffix.bin; mkdir -p "$O/build"
 cd "$ZB_APP"
+export SCRIPTC_FRAME_STAT=$O/frames-$S-$BE.jsonl SCRIPTC_NO_BUILD_CACHE=1; rm -f "$SCRIPTC_FRAME_STAT"
 s=$(date +%s)
 set +e
 $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$SCC_CLI" build "tree/packages/fake-server/bench-messaging-$S/messaging.bench.ts" --backend "$BE" --provenance-sources ${EXTRA_ARGS:-} "${extra[@]}" -o "$BUILD" > "$O/messaging-$S-$BE$suffix.build.log" 2>&1
 rc=$?
 set -e
 secs=$(( $(date +%s) - s ))
+[ -f "$SCRIPTC_FRAME_STAT" ] && gzip -9c "$SCRIPTC_FRAME_STAT" | base64 -w 400 | sed "s/^/FRAMEGZ $S /"
 # the emitted units, hashed with the two checkouts' and the two arms' paths made the same
 for f in "$O"/build/*.c "$O"/build/*.h "$O"/build/*.ll; do [ -f "$f" ] && echo "EMITTED $S-$BE$suffix ${f##*/} $(sed -e "s#/wt-base/#/wt/#g" -e "s#/out/\(base\|cand\)/#/out/X/#g" "$f" | sha256sum | cut -c1-64) $(wc -c < "$f")"; done
 echo "rc=$rc secs=$secs variant=$VAR" | tee -a "$O/messaging-$S-$BE$suffix.build.log"
