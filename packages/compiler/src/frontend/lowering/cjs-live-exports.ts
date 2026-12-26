@@ -29,7 +29,7 @@
  * guard, and errors.test.ts compiles a 7000-level nested expression. */
 import * as ts from "../ts7/adapter.js";
 import { BOOL, DYN, F64, STRING, VOID, type IrExpr, type IrStmt, type SrcLoc } from "../../ir/nodes.js";
-import { dynReplaceOf, cjsExportAssignmentOf, cjsWholeExportAssignmentOf, isCjsJsFile, isModuleExportsAccess, requireSpecOf, resolveImport } from "../program.js";
+import { dynReplaceOf, cjsExportAssignmentOf, cjsWholeExportAssignmentOf, isCjsJsFile, isModuleExportsAccess, requireSpecOf, resolveImport, isEarlyReadCycleExports } from "../program.js";
 import { isRelativeSpecifier } from "../shared.js";
 import type { Lowerer } from "./lowerer.js";
 import { compoundCombine, cjsExportsBagOf, cjsModExpOf } from "./lower-exprs.js";
@@ -243,7 +243,7 @@ function outsideEscapesOf(L: Lowerer): Set<ts.SourceFile> {
 
 function computeLive(L: Lowerer, sf: ts.SourceFile): boolean {
   if (!isCjsJsFile(sf)) return false;
-  if (dynReplaceOf(sf) !== null) return true;
+  if (dynReplaceOf(sf) !== null || isEarlyReadCycleExports(L.program, sf)) return true;
   const shape = tableShapeOf(sf);
   if (shape === "other") return false;
   if (outsideEscapesOf(L).has(sf)) return true;
