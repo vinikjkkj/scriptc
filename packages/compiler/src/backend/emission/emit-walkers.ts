@@ -5,7 +5,7 @@
  * dynMatchers, dynBuilders, unionTruthyFns, unionEqFns, walkerProtos/Defs) —
  * interning ORDER is part of the emitted C, so the registries stay on
  * CEmitter and these functions only consult them through it. */
-import { uc, ANY } from "./union-rep.js";
+import { uc } from "./union-rep.js";
 import type { CEmitter } from "./emitter.js";
 import { compressFieldRuns, type FieldBlock } from "./field-loop.js";
 import { rcSitesRequested } from "./emitter.js";
@@ -530,7 +530,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
     E.unionTruthyFns.set(unionId, name);
     const sig = `${E.link}bool ${name}(ScrUnion *v)`;
     E.walkerProtos.push(`${sig}; /* ToBoolean ${unionId} */`);
-    const d: string[] = [`${sig} { /* ToBoolean ${unionId} */`, `  switch (${uc.tag(ANY, `v`)}) {`];
+    const d: string[] = [`${sig} { /* ToBoolean ${unionId} */`, `  switch (${uc.tag(unionId, `v`)}) {`];
     def.arms.forEach((arm, i) => {
       switch (arm.kind) {
         case "undefinedT":
@@ -538,16 +538,16 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
           d.push(`  case ${i}: return false;`);
           break;
         case "f64":
-          d.push(`  case ${i}: { double x = ${uc.getF64(ANY, `v`)}; return x == x && x != 0; }`);
+          d.push(`  case ${i}: { double x = ${uc.getF64(unionId, `v`)}; return x == x && x != 0; }`);
           break;
         case "bool":
-          d.push(`  case ${i}: return ${uc.getBool(ANY, `v`)};`);
+          d.push(`  case ${i}: return ${uc.getBool(unionId, `v`)};`);
           break;
         case "string":
-          d.push(`  case ${i}: return ((ScrStr *)${uc.peek(ANY, `v`)})->len != 0;`);
+          d.push(`  case ${i}: return ((ScrStr *)${uc.peek(unionId, `v`)})->len != 0;`);
           break;
         case "jsval":
-          d.push(`  case ${i}: return scr_jsval_truthy((ScrJsval *)${uc.peek(ANY, `v`)}) != 0;`);
+          d.push(`  case ${i}: return scr_jsval_truthy((ScrJsval *)${uc.peek(unionId, `v`)}) != 0;`);
           break;
         case "bigint":
           // A bigint is a PRIMITIVE, not an object: `0n` is FALSY and every
@@ -555,7 +555,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
           // (emitter.ts's truthyC). This arm used to fall into the object
           // default below and report `0n` truthy — a silent wrong answer on
           // the shipping lane, and the reason that default is now closed.
-          d.push(`  case ${i}: return scr_big_truthy((ScrBigInt *)${uc.peek(ANY, `v`)});`);
+          d.push(`  case ${i}: return scr_big_truthy((ScrBigInt *)${uc.peek(unionId, `v`)});`);
           break;
         default:
           // Arrays, maps, sets, records, objects, functions, promises,
@@ -620,8 +620,8 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
     E.walkerProtos.push(`${sig}; /* ${what} ${unionId} */`);
     const d: string[] = [
       `${sig} { /* ${what} ${unionId} */`,
-      `  if (${uc.tag(ANY, `a`)} != ${uc.tag(ANY, `b`)}) return false;`,
-      `  switch (${uc.tag(ANY, `a`)}) {`,
+      `  if (${uc.tag(unionId, `a`)} != ${uc.tag(unionId, `b`)}) return false;`,
+      `  switch (${uc.tag(unionId, `a`)}) {`,
     ];
     def.arms.forEach((arm, i) => {
       switch (arm.kind) {
@@ -632,16 +632,16 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
         case "f64":
           d.push(
             sameValue
-              ? `  case ${i}: return scr_num_same_value(${uc.getF64(ANY, `a`)}, ${uc.getF64(ANY, `b`)});`
-              : `  case ${i}: return ${uc.getF64(ANY, `a`)} == ${uc.getF64(ANY, `b`)};`,
+              ? `  case ${i}: return scr_num_same_value(${uc.getF64(unionId, `a`)}, ${uc.getF64(unionId, `b`)});`
+              : `  case ${i}: return ${uc.getF64(unionId, `a`)} == ${uc.getF64(unionId, `b`)};`,
           );
           break;
         case "bool":
-          d.push(`  case ${i}: return ${uc.getBool(ANY, `a`)} == ${uc.getBool(ANY, `b`)};`);
+          d.push(`  case ${i}: return ${uc.getBool(unionId, `a`)} == ${uc.getBool(unionId, `b`)};`);
           break;
         case "string":
           d.push(
-            `  case ${i}: return scr_str_eq((ScrStr *)${uc.peek(ANY, `a`)}, (ScrStr *)${uc.peek(ANY, `b`)});`,
+            `  case ${i}: return scr_str_eq((ScrStr *)${uc.peek(unionId, `a`)}, (ScrStr *)${uc.peek(unionId, `b`)});`,
           );
           break;
         case "bigint":
@@ -652,7 +652,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
           // heap ScrBigInts by ADDRESS and said false. Silent wrong answer,
           // on BOTH backends; the LLVM lane carries the same fix.
           d.push(
-            `  case ${i}: return scr_big_eq((ScrBigInt *)${uc.peek(ANY, `a`)}, (ScrBigInt *)${uc.peek(ANY, `b`)});`,
+            `  case ${i}: return scr_big_eq((ScrBigInt *)${uc.peek(unionId, `a`)}, (ScrBigInt *)${uc.peek(unionId, `b`)});`,
           );
           break;
         default:
@@ -677,7 +677,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
                 `give the kind its own case or fence it in the frontend`,
             );
           }
-          d.push(`  case ${i}: return ${uc.peek(ANY, `a`)} == ${uc.peek(ANY, `b`)}; /* ${arm.kind} */`);
+          d.push(`  case ${i}: return ${uc.peek(unionId, `a`)} == ${uc.peek(unionId, `b`)}; /* ${arm.kind} */`);
       }
     });
     d.push(
@@ -705,7 +705,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
     E.unionToStrFns.set(unionId, name);
     const sig = `${E.link}ScrStr *${name}(ScrUnion *v)`;
     E.walkerProtos.push(`${sig}; /* ToString ${unionId} */`);
-    const d: string[] = [`${sig} { /* ToString ${unionId} */`, `  switch (${uc.tag(ANY, `v`)}) {`];
+    const d: string[] = [`${sig} { /* ToString ${unionId} */`, `  switch (${uc.tag(unionId, `v`)}) {`];
     def.arms.forEach((arm, i) => {
       switch (arm.kind) {
         case "undefinedT":
@@ -715,19 +715,19 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
           break;
         }
         case "string":
-          d.push(`  case ${i}: return scr_str_retain((ScrStr *)${uc.peek(ANY, `v`)});`);
+          d.push(`  case ${i}: return scr_str_retain((ScrStr *)${uc.peek(unionId, `v`)});`);
           break;
         case "f64":
-          d.push(`  case ${i}: return scr_f64_to_scrstr(${uc.getF64(ANY, `v`)});`);
+          d.push(`  case ${i}: return scr_f64_to_scrstr(${uc.getF64(unionId, `v`)});`);
           break;
         case "bool":
-          d.push(`  case ${i}: return scr_bool_to_scrstr(${uc.getBool(ANY, `v`)});`);
+          d.push(`  case ${i}: return scr_bool_to_scrstr(${uc.getBool(unionId, `v`)});`);
           break;
         case "bytes": {
           // Buffer.toString() IS the utf8 decode (Node's default
           // encoding) — the `Buffer | string` chunk idiom.
           const enc = E.internLiteral("utf8");
-          d.push(`  case ${i}: return scr_bytes_to_str((ScrBytes *)${uc.peek(ANY, `v`)}, (ScrStr *)&${enc});`);
+          d.push(`  case ${i}: return scr_bytes_to_str((ScrBytes *)${uc.peek(unionId, `v`)}, (ScrStr *)&${enc});`);
           break;
         }
         case "record": {
@@ -746,7 +746,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
           // conversion spelling folded the constant. One slot moves both.
           const shape = E.recordsById.get(arm.shapeId);
           if (shape?.tostr === true) {
-            d.push(`  case ${i}: return scr_rec_tostr(((${mangleRecordStruct(arm.shapeId)} *)${uc.peek(ANY, `v`)})->${TOSTR_MEMBER});`);
+            d.push(`  case ${i}: return scr_rec_tostr(((${mangleRecordStruct(arm.shapeId)} *)${uc.peek(unionId, `v`)})->${TOSTR_MEMBER});`);
             break;
           }
           const sym = E.internLiteral("[object Object]");
@@ -805,12 +805,12 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
       `    ScrUnion *u = (ScrUnion *)scr_arr_get_ref_or(a, (double)i, NULL);`,
       `    if (u == NULL) continue; /* a HOLE joins as empty */`,
       ...(unitTags.length > 0
-        ? [`    if (${unitTags.map((t) => `${uc.tag(ANY, `u`)} == ${t}`).join(" || ")}) { ${uc.release(ANY, `u`)}; continue; }`]
+        ? [`    if (${unitTags.map((t) => `${uc.tag(unionId, `u`)} == ${t}`).join(" || ")}) { ${uc.release(unionId, `u`)}; continue; }`]
         : []),
       `    ScrStr *s = ${toStr}(u);`,
       `    for (size_t j = 0; j < s->len; j++) scr_jb_putc(&b, s->data[j]);`,
       `    scr_str_release(s);`,
-      `    ${uc.release(ANY, `u`)};`,
+      `    ${uc.release(unionId, `u`)};`,
       `  }`,
       `  return scr_jb_finish(&b);`,
       `}`,
@@ -1167,7 +1167,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             // A position holding the undefined arm is an array slot, not a
             // droppable key: JSON.stringify([1, undefined]) is `[1,null]`.
             const utag = E.undefinedArmTag(f.type);
-            if (utag >= 0) d.push(`  if (${uc.tag(ANY, `v->${mangleField(f.name)}`)} == ${utag}) scr_jb_puts(b, "null"); else`);
+            if (utag >= 0) d.push(`  if (${uc.tag(f.type, `v->${mangleField(f.name)}`)} == ${utag}) scr_jb_puts(b, "null"); else`);
             d.push(`  ${E.jsonWriteHelper(f.type)}(b, v->${mangleField(f.name)});`);
           });
           d.push(`  scr_jb_putc(b, ']');`);
@@ -1234,7 +1234,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             // The own-key question, one spelling: an undefined-valued
             // field drops like Node, and on a shape a crossing wrote, so
             // does a member the source object only INHERITED.
-            let cond = ownPresentCondC(shape, f.name, "v", utag, true);
+            let cond = ownPresentCondC(shape, f.name, "v", utag, f.type, true);
             if (f.type.kind === "dyn") {
               const notDropped = `!scr_dyn_json_dropped(v->${mangleField(f.name)})`;
               cond = cond === null ? notDropped : `(${cond}) && ${notDropped}`;
@@ -1324,7 +1324,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
               iv.kind === "dyn"
                 ? `e->kind == SCR_DYN_UNDEF`
                 : E.undefinedArmTag(iv) >= 0
-                  ? `${uc.tag(ANY, `e`)} == ${E.undefinedArmTag(iv)}`
+                  ? `${uc.tag(iv, `e`)} == ${E.undefinedArmTag(iv)}`
                   : null;
             if (skipUndef) {
               d.push(`      if (${skipUndef}) { /* undefined-valued entry: dropped, like Node */`);
@@ -1389,7 +1389,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       case "union": {
         const def = E.unionsById.get(t.unionId);
         if (!def) throw new Error(`emitter bug: jsonStringify of unknown union ${t.unionId}`);
-        d.push(`  switch (${uc.tag(ANY, `v`)}) {`);
+        d.push(`  switch (${uc.tag(t.unionId, `v`)}) {`);
         def.arms.forEach((arm, i) => {
           if (arm.kind === "nullT") {
             // Payload-less arm: JSON.stringify(null) is the text `null`,
@@ -1408,12 +1408,12 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           }
           const w = E.jsonWriteHelper(arm);
           if (arm.kind === "f64") {
-            d.push(`  case ${i}: ${w}(b, ${uc.getF64(ANY, `v`)}); break;`);
+            d.push(`  case ${i}: ${w}(b, ${uc.getF64(t.unionId, `v`)}); break;`);
           } else if (arm.kind === "bool") {
-            d.push(`  case ${i}: ${w}(b, ${uc.getBool(ANY, `v`)}); break;`);
+            d.push(`  case ${i}: ${w}(b, ${uc.getBool(t.unionId, `v`)}); break;`);
           } else {
             // Payload is BORROWED out of the box for the write.
-            d.push(`  case ${i}: ${w}(b, (${cType(arm).trim()})${uc.peek(ANY, `v`)}); break;`);
+            d.push(`  case ${i}: ${w}(b, (${cType(arm).trim()})${uc.peek(t.unionId, `v`)}); break;`);
           }
         });
         d.push(`  default: ${E.badTagAbortC()};`);
@@ -3257,7 +3257,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             d.push(`    { bool aok = true;`);
             d.push(`      ${cDecl(arm, "av")} = ${a}(d, path, &aok);`);
             d.push(
-              `      if (aok) return ${uc.newRef(ANY, i, `av`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))};`,
+              `      if (aok) return ${uc.newRef(t, i, `av`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))};`,
             );
             d.push(`      if (scr_exc_pending()) { *ok = false; return NULL; } }`);
           });
@@ -3274,7 +3274,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           d.push(`  if (d->kind == SCR_DYN_OBJ) {`);
           d.push(`    ${cDecl(arm, "av")} = ${E.dynCheckHelper(arm)}(d, path);`);
           d.push(`    if (scr_exc_pending()) { *ok = false; return NULL; }`);
-          d.push(`    return ${uc.newRef(ANY, soleRecordFn, `av`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))};`);
+          d.push(`    return ${uc.newRef(t, soleRecordFn, `av`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))};`);
           d.push(`  }`);
         }
         const passes = unionHasDiscrim(def) ? [true, false] : [false];
@@ -3313,13 +3313,13 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             d.push(`    bool aok = true;`);
             d.push(`    ${cDecl(arm, "av")} = ${a}(d, path, &aok);`);
             if (arm.kind === "f64") {
-              d.push(`    if (aok) return ${uc.newF64(ANY, i, `av`)};`);
+              d.push(`    if (aok) return ${uc.newF64(t, i, `av`)};`);
             } else if (arm.kind === "bool") {
-              d.push(`    if (aok) return ${uc.newBool(ANY, i, `av`)};`);
+              d.push(`    if (aok) return ${uc.newBool(t, i, `av`)};`);
             } else {
               const rc = vAdapters(arm);
               d.push(
-                `    if (aok) return ${uc.newRef(ANY, i, `av`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))};`,
+                `    if (aok) return ${uc.newRef(t, i, `av`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))};`,
               );
             }
             d.push(`    if (scr_exc_pending()) { *ok = false; return NULL; }`);
@@ -3374,7 +3374,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             d.push(`    scr_box_set_thunk(ad->caps[1], scr_dyn_fn_thunk(d));`);
             d.push(`    scr_dyn_fn_share_props(ad, d); /* the adapter is the same function to JS: one own-property table */`);
             d.push(
-              `    return ${uc.newRef(ANY, i, `ad`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))};`,
+              `    return ${uc.newRef(t, i, `ad`, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(arm))};`,
             );
             d.push(`  }`);
           }
@@ -4182,26 +4182,26 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       case "union": {
         const def = E.unionsById.get(t.unionId);
         if (!def) throw new Error(`emitter bug: to-dyn of unknown union ${t.unionId}`);
-        d.push(`  switch (${uc.tag(ANY, `v`)}) {`);
+        d.push(`  switch (${uc.tag(t.unionId, `v`)}) {`);
         def.arms.forEach((arm, i) => {
           if (arm.kind === "undefinedT") {
             d.push(`  case ${i}: return scr_dyn_retain(scr_dyn_undefined());`);
           } else if (arm.kind === "nullT") {
             d.push(`  case ${i}: return scr_dyn_new_null();`);
           } else if (arm.kind === "f64") {
-            d.push(`  case ${i}: return scr_dyn_new_num_sh(${uc.getF64(ANY, `v`)});`);
+            d.push(`  case ${i}: return scr_dyn_new_num_sh(${uc.getF64(t.unionId, `v`)});`);
           } else if (arm.kind === "bool") {
-            d.push(`  case ${i}: return scr_dyn_new_bool(${uc.getBool(ANY, `v`)});`);
+            d.push(`  case ${i}: return scr_dyn_new_bool(${uc.getBool(t.unionId, `v`)});`);
           } else if (arm.kind === "string") {
             // The string arm boxes through the shared-empty form: a padded parameter list is hundreds of thousands of the same "".
-            d.push(`  case ${i}: return scr_dyn_new_str_sh((ScrStr *)${uc.peek(ANY, `v`)});`);
+            d.push(`  case ${i}: return scr_dyn_new_str_sh((ScrStr *)${uc.peek(t.unionId, `v`)});`);
           } else if (isBlobArm(arm)) {
             // The arm holds the Blob's own dyn value.
-            d.push(`  case ${i}: return scr_dyn_retain((ScrDyn *)${uc.peek(ANY, `v`)});`);
+            d.push(`  case ${i}: return scr_dyn_retain((ScrDyn *)${uc.peek(t.unionId, `v`)});`);
           } else if (arm.kind === "func") {
             // A boxable function arm crosses through the checked-dynamic
             // function boundary (the dynFrom func special case, sans name).
-            d.push(`  case ${i}: return ${dynFuncBoxHelper(E, arm)}((ScrClosure *)${uc.peek(ANY, `v`)}, NULL, NULL);`);
+            d.push(`  case ${i}: return ${dynFuncBoxHelper(E, arm)}((ScrClosure *)${uc.peek(t.unionId, `v`)}, NULL, NULL);`);
           } else if (arrayTypeHasLiveView(arm)) {
             // An array arm is the SAME array its other holders name (a map
             // value read out as \`T[] | undefined\`, a field): record the origin
@@ -4209,9 +4209,9 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             // views"), exactly as the dynFrom crossing does.
             const { retain, release } = vAdapters(arm);
             const tk = cStringLiteral(Buffer.from(typeKey(arm), "utf8"));
-            d.push(`  case ${i}: { ${cType(arm).trim()} sc_a = (${cType(arm).trim()})${uc.peek(ANY, `v`)}; return ${originMarkC(E, arm, `${E.toDynHelper(arm)}(sc_a)`, "sc_a", tk, retain, release)}; }`);
+            d.push(`  case ${i}: { ${cType(arm).trim()} sc_a = (${cType(arm).trim()})${uc.peek(t.unionId, `v`)}; return ${originMarkC(E, arm, `${E.toDynHelper(arm)}(sc_a)`, "sc_a", tk, retain, release)}; }`);
           } else {
-            d.push(`  case ${i}: return ${E.toDynHelper(arm)}((${cType(arm).trim()})${uc.peek(ANY, `v`)});`);
+            d.push(`  case ${i}: return ${E.toDynHelper(arm)}((${cType(arm).trim()})${uc.peek(t.unionId, `v`)});`);
           }
         });
         d.push(`  default: ${E.badTagAbortC()};`);
@@ -4928,11 +4928,11 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         const def = E.unionsById.get(t.unionId);
         const tag = def?.arms.findIndex((a) => typeEquals(a, vt)) ?? -1;
         if (tag < 0) throw new Error(`emitter bug: keyed read arm for ${typeKey(vt)} in ${typeKey(t)}`);
-        if (vt.kind === "f64") return `${uc.newF64(ANY, tag, expr)}`;
-        if (vt.kind === "bool") return `${uc.newBool(ANY, tag, expr)}`;
+        if (vt.kind === "f64") return `${uc.newF64(t.unionId, tag, expr)}`;
+        if (vt.kind === "bool") return `${uc.newBool(t.unionId, tag, expr)}`;
         const rc = vAdapters(vt);
         const payload = owned ? expr : retainCallC(vt, expr);
-        return `${uc.newRef(ANY, tag, payload, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(vt))}`;
+        return `${uc.newRef(t.unionId, tag, payload, `&${rc.retain}`, `&${rc.release}`, E.traceArgC(vt))}`;
       }
       throw new Error(`emitter bug: keyed read cannot surface ${typeKey(vt)} as ${typeKey(t)}`);
     };
@@ -5116,7 +5116,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       const noteList = (): void => {
         if (!shape.keyList) return;
         const ord = shape.fields.findIndex((x) => x.name === f.name);
-        const cond = ownPresentCondC(shape, f.name, "r", E.undefinedArmTag(f.type), false);
+        const cond = ownPresentCondC(shape, f.name, "r", E.undefinedArmTag(f.type), f.type, false);
         if (cond !== null) d.push(`    if (!(${cond})) scr_ord_note(r->${KEYLIST_MEMBER}, ${ord});`);
       };
       if (iv.kind === "dyn" && (shape.indexValue || dynFields)) {

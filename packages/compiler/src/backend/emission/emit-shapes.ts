@@ -3,7 +3,7 @@
  * instances, exact-signature adapter thunks), and the capture-box
  * constructors. Everything here is driven by the class graph (ClassMeta,
  * VtSlot) the emitter builds up front; emission ORDER is part of the C. */
-import { uc, ANY } from "./union-rep.js";
+import { uc } from "./union-rep.js";
 import type { CEmitter } from "./emitter.js";
 import type { IrBuiltinRendering, IrFunction, OwnMaskShape } from "../../ir/nodes.js";
 import { isBlobArm, storageFields, DYN, IrClassDef, IrType, moduleUsesCtorName, ORD_MEMBER, orderRecordPlanCached, OWNMASK_SRC_NULL_PROTO, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, funcOf, isRefCounted, mapOf, nullProtoRule, ownMaskBytes, ownMaskKeyBit, STRING } from "../../ir/nodes.js";
@@ -72,13 +72,14 @@ export function ownPresentCondC(
   fieldName: string,
   recv: string,
   utag: number,
+  fieldType: IrType,
   dropUndefined: boolean,
   orSlot = false,
   /** The FIELD-RUN LOOP's spelling (ir/field-run-loops.ts): the member is read through a table by the loop index, so its slot expression and its mask byte and bit are
    * C expressions, and `hasBit` says whether the run owns a bit at all. Absent for every per-field emission, which is unchanged byte for byte. */
   at?: { fieldRef: string; byte: string; bit: string; hasBit: boolean },
 ): string | null {
-  const armTest = utag >= 0 ? `${uc.tag(ANY, at !== undefined ? at.fieldRef : `${recv}->${mangleField(fieldName)}`)} != ${utag}` : null;
+  const armTest = utag >= 0 ? `${uc.tag(fieldType, at !== undefined ? at.fieldRef : `${recv}->${mangleField(fieldName)}`)} != ${utag}` : null;
   // INTERNAL SLOTS take no bit — ownMaskKeyBit carries the whole argument,
   // and it is the one question the builder, this condition, the write side
   // and the record→dyn walker all ask.
@@ -687,7 +688,7 @@ export interface ClassMeta {
     for (const f of traced) {
       const t = E.undefinedArmTag(f.type);
       if (t < 0) return null;
-      terms.push(`${uc.tag(ANY, `o->${mangleField(f.name)}`)} != ${t}`);
+      terms.push(`${uc.tag(f.type, `o->${mangleField(f.name)}`)} != ${t}`);
     }
     return terms.join(" || ");
   }

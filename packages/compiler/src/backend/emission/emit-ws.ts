@@ -26,7 +26,7 @@
  * arguments it is handed (+1) and releases them, and the event record
  * these thunks build moves into the listener the same way.
  */
-import { uc, ANY } from "./union-rep.js";
+import { uc } from "./union-rep.js";
 import type { CEmitter } from "./emitter.js";
 import { CLOSURE_C_STRUCT, closureStaticCInit } from "../closure-layout.js";
 import {
@@ -167,11 +167,11 @@ function eventBuilder(
     const tag = f.valueTag!;
     if (f.name === "code") {
       lines.push(
-        `  ${slot} = sc_which == SCR_WSG_CLOSE ? ${uc.newF64(ANY, tag, `(double)sc_code`)} : ${absent};`,
+        `  ${slot} = sc_which == SCR_WSG_CLOSE ? ${uc.newF64(f.unionId!, tag, `(double)sc_code`)} : ${absent};`,
       );
     } else if (f.name === "wasClean") {
       lines.push(
-        `  ${slot} = sc_which == SCR_WSG_CLOSE ? ${uc.newBool(ANY, tag, `sc_clean`)} : ${absent};`,
+        `  ${slot} = sc_which == SCR_WSG_CLOSE ? ${uc.newBool(f.unionId!, tag, `sc_clean`)} : ${absent};`,
       );
     } else {
       // reason: the close frame's, and only a close frame's. A browser
@@ -180,7 +180,7 @@ function eventBuilder(
       lines.push(
         `  if (sc_which == SCR_WSG_CLOSE) {`,
         `    ScrStr *sc_rs = scr_str_new(sc_text != NULL ? sc_text : "", sc_text != NULL ? sc_tlen : 0);`,
-        `    ${slot} = ${uc.newRef(ANY, tag, `sc_rs`, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)};`,
+        `    ${slot} = ${uc.newRef(f.unionId!, tag, `sc_rs`, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)};`,
         `  } else {`,
         `    ${slot} = ${absent};`,
         `  }`,
@@ -217,11 +217,11 @@ function dispatcher(
     lines.push(
       `    case ${arm[h.field]!}: {`,
       `      ScrUnion *sc_h = sc_self->${mangleField(h.field)};`,
-      `      if (sc_h == NULL || ${uc.tag(ANY, `sc_h`)} != ${h.fnTag}) return;`,
+      `      if (sc_h == NULL || ${uc.tag(h.unionId, `sc_h`)} != ${h.fnTag}) return;`,
       // Retained across the call: a listener that reassigns its own slot
       // (the self-detaching handler) would otherwise release the closure
       // out from under the invocation.
-      `      ScrClosure *sc_cb = scr_closure_retain((ScrClosure *)${uc.peek(ANY, `sc_h`)});`,
+      `      ScrClosure *sc_cb = scr_closure_retain((ScrClosure *)${uc.peek(h.unionId, `sc_h`)});`,
       `      ${evStruct} *sc_e = ${names.event}(sc_self, sc_which, sc_data, sc_len, sc_is_text, sc_code, sc_text, sc_tlen, sc_clean);`,
       // A fence inside the event build (binaryType 'blob') leaves the
       // exception pending: deliver nothing rather than a wrong payload.
@@ -258,10 +258,10 @@ function sendMethod(E: CEmitter, plan: WsGlobalPlan, sym: string, params: string
       : `scr_ws_global_send_bytes(sc_g, ${expr});`;
   const p = plan.sendParam;
   if (p.kind === "union") {
-    lines.push(`  switch (${uc.tag(ANY, `sc_a0`)}) {`);
+    lines.push(`  switch (${uc.tag(p, `sc_a0`)}) {`);
     plan.sendArms.forEach((armT, tag) => {
       lines.push(
-        `    case ${tag}: ${call(armT, `(${armT.kind === "string" ? "ScrStr" : "ScrBytes"} *)${uc.peek(ANY, `sc_a0`)}`)} break;`,
+        `    case ${tag}: ${call(armT, `(${armT.kind === "string" ? "ScrStr" : "ScrBytes"} *)${uc.peek(p, `sc_a0`)}`)} break;`,
       );
     });
     lines.push(`    default: break;`, `  }`);
@@ -291,10 +291,10 @@ function closeMethod(E: CEmitter, plan: WsGlobalPlan, sym: string, params: strin
     if (p.kind === "union") {
       const layout = plan.closeArms[n]!;
       lines.push(
-        `  if (${uc.tag(ANY, `sc_a${n}`)} != ${layout.absentTag}) {`,
+        `  if (${uc.tag(p, `sc_a${n}`)} != ${layout.absentTag}) {`,
         isCode
-          ? `    sc_has = true; sc_code = ${uc.getF64(ANY, `sc_a${n}`)};`
-          : `    sc_reason = (ScrStr *)${uc.peek(ANY, `sc_a${n}`)};`,
+          ? `    sc_has = true; sc_code = ${uc.getF64(p, `sc_a${n}`)};`
+          : `    sc_reason = (ScrStr *)${uc.peek(p, `sc_a${n}`)};`,
         `  }`,
       );
     } else if (isCode) {
@@ -378,7 +378,7 @@ function ctorWrapper(
             `${ind}  scr_str_release(sc_sep); }`,
           ];
         case "init":
-          return initBagBody(plan, expr, ind, site);
+          return initBagBody(E, plan, expr, ind, site);
         default:
           return [`${ind}${refuseC(FENCE_MSG, site)}`];
       }
@@ -388,9 +388,9 @@ function ctorWrapper(
       `      break;`,
     ];
     if (protoT.kind === "union") {
-      lines.push(`  switch (${uc.tag(ANY, `sc_a1`)}) {`);
+      lines.push(`  switch (${uc.tag(protoT, `sc_a1`)}) {`);
       plan.protocolsArms.forEach((k, tag) => {
-        lines.push(`    case ${tag}:`, ...armLines(k, `${uc.peek(ANY, `sc_a1`)}`));
+        lines.push(`    case ${tag}:`, ...armLines(k, `${uc.peek(protoT, `sc_a1`)}`));
       });
       lines.push(`    default: break;`, `  }`);
     } else {
@@ -538,7 +538,7 @@ function refuseC(msg: string, site: string | undefined): string {
 
 /** The init bag unfolded: refuse what cannot be honoured, then read the
  * bag's `protocols` and `headers` into the two locals the dial takes. */
-function initBagBody(plan: WsGlobalPlan, expr: string, ind: string, site: string | undefined): string[] {
+function initBagBody(E: CEmitter, plan: WsGlobalPlan, expr: string, ind: string, site: string | undefined): string[] {
   const ib = plan.initBag;
   if (ib === undefined || ib === null) return [`${ind}${refuseC(FENCE_MSG, site)}`];
   const rec = mangleRecordStruct(ib.shapeId);
@@ -553,7 +553,7 @@ function initBagBody(plan: WsGlobalPlan, expr: string, ind: string, site: string
     const present =
       r.kind === "dyn"
         ? `${slot}->kind != SCR_DYN_UNDEF`
-        : `${uc.tag(ANY, slot)} != ${r.absentTag!}`;
+        : `${uc.tag(bagFieldType(E, ib.shapeId, r.name), slot)} != ${r.absentTag!}`;
     out.push(`${b}if (${present}) { ${refuseC(initFieldMsg(r.name), site)} }`);
   }
   // The dispatcher, PICKED UP rather than refused. `absentTag` is -1 for a
@@ -562,18 +562,18 @@ function initBagBody(plan: WsGlobalPlan, expr: string, ind: string, site: string
     const d = ib.dispatcher;
     const slot = `sc_ib->${mangleField(d.name)}`;
     const drec = mangleRecordStruct(d.recShapeId);
-    const take = `sc_disp = scr_closure_retain(((${drec} *)${d.absentTag < 0 ? slot : `${uc.peek(ANY, slot)}`})->${mangleField(d.method)});`;
+    const take = `sc_disp = scr_closure_retain(((${drec} *)${d.absentTag < 0 ? slot : `${uc.peek(bagFieldType(E, ib.shapeId, d.name), slot)}`})->${mangleField(d.method)});`;
     if (d.absentTag < 0) out.push(`${b}${take}`);
-    else out.push(`${b}if (${uc.tag(ANY, slot)} != ${d.absentTag}) { ${take} }`);
+    else out.push(`${b}if (${uc.tag(bagFieldType(E, ib.shapeId, d.name), slot)} != ${d.absentTag}) { ${take} }`);
   }
   if (ib.refuseIfPresent.length > 0) out.push(`${b}if (!scr_exc_pending()) {`);
   const c = ib.refuseIfPresent.length > 0 ? `${b}  ` : b;
   if (ib.protocols !== null) {
     const slot = `sc_ib->${mangleField("protocols")}`;
     if (ib.protocols.unionId !== undefined) {
-      out.push(`${c}switch (${uc.tag(ANY, slot)}) {`);
+      out.push(`${c}switch (${uc.tag(bagFieldType(E, ib.shapeId, 'protocols'), slot)}) {`);
       ib.protocols.arms.forEach((k, tag) => {
-        out.push(`${c}  case ${tag}:`, ...bagProtoArm(k, `${uc.peek(ANY, slot)}`, `${c}    `), `${c}    break;`);
+        out.push(`${c}  case ${tag}:`, ...bagProtoArm(k, `${uc.peek(bagFieldType(E, ib.shapeId, 'protocols'), slot)}`, `${c}    `), `${c}    break;`);
       });
       out.push(`${c}  default: break;`, `${c}}`);
     } else {
@@ -584,8 +584,8 @@ function initBagBody(plan: WsGlobalPlan, expr: string, ind: string, site: string
     const slot = `sc_ib->${mangleField("headers")}`;
     const hrec = mangleRecordStruct(ib.headers.recShapeId);
     out.push(
-      `${c}if (${uc.tag(ANY, slot)} == ${ib.headers.valueTag}) {`,
-      `${c}  sc_hdrs = scr_ws_headers_block(((${hrec} *)${uc.peek(ANY, slot)})->${OVERFLOW_MEMBER});`,
+      `${c}if (${uc.tag(ib.headers.unionId, slot)} == ${ib.headers.valueTag}) {`,
+      `${c}  sc_hdrs = scr_ws_headers_block(((${hrec} *)${uc.peek(ib.headers.unionId, slot)})->${OVERFLOW_MEMBER});`,
       `${c}}`,
     );
   }
@@ -644,3 +644,8 @@ function cStr(s: string): string {
           // and ZERO of the generic FENCE_MSG. With lower-exprs.ts's
           // EventEmitter 'emit'-as-a-value fence that makes THREE untagged
           // refusals in the TU, not the two an earlier note recorded.
+
+/** The declared type of a field of the init bag's record. */
+function bagFieldType(E: CEmitter, shapeId: string, name: string): IrType {
+  return E.recordsById.get(shapeId)!.fields.find((f) => f.name === name)!.type;
+}

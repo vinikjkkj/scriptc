@@ -984,7 +984,7 @@ export function emitStmt(E: CEmitter, s: IrStmt): void {
               if (s.unset === true) {
                 E.line(`scr_ord_forget(${obj.name}->${KEYLIST_MEMBER}, ${ord});${E.srcComment(s.loc)}`);
               } else {
-                const cond = ownPresentCondC(ksh, s.field, obj.name, E.undefinedArmTag(ksh.fields[ord]!.type), false);
+                const cond = ownPresentCondC(ksh, s.field, obj.name, E.undefinedArmTag(ksh.fields[ord]!.type), ksh.fields[ord]!.type, false);
                 if (cond !== null) E.line(`if (!(${cond})) scr_ord_note(${obj.name}->${KEYLIST_MEMBER}, ${ord});${E.srcComment(s.loc)}`);
               }
             }
