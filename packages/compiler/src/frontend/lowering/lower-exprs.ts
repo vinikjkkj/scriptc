@@ -13,6 +13,7 @@ import { dynFnCheckedAsFunc, dynFnReadable, fnReturnsProjection, protoSlotOf, sl
 import * as ts from "../ts7/adapter.js";
 import { dirname, relative } from "node:path";
 import type { Lowerer, WidthLift } from "./lowerer.js";
+import { awaitHandle, handleExpando } from "./handle-expandos.js";
 import { strictAt } from "./lower-protoescape.js";
 import { isBlobArm, EVAL_STATIC_CLASSES, RUNTIME_EMITTER_CLASS, STATS_FIELD_INDEX, DATE_T, strandTrap, BIGINT, BOOL, BYTES_ELEM_SIZE, bytesOf, BYTES_U8, bytesValueType, CAUGHT, DYN, internalSlotFields, ownMaskBit, isUndefinedArmedUnion, type IrLibFn, type IrNumBinOp, canBoxClassIntoDyn, DYN_HANDLE_KINDS, F64, IrExpr, IrFunction, IrGlobal, IrJsOp, IrLocal, type IrParam, IrRecordShape, IrStmt, IrType, JSVAL, KEYOBJ, NULL_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, STRING, SYMBOL_T, SrcLoc, UNDEFINED_T, VOID, arrayOf, canBoxFuncIntoDyn, canDynCheckTo, funcOf, isDynBytes, isJsonSafeType, isRefCounted, isUnitType, jsOpResultKind, httpReqIsReadableIn, shapeHasAccessorSlots, streamDuplexWidensToWritable, typeEquals, typeKey } from "../../ir/nodes.js";
 import { lowerAbortProperty } from "./lower-abort.js";
@@ -3120,6 +3121,10 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         if (value.type.kind === "dyn") {
           return awaitDynOf(value, loc);
         }
+        {
+          const handle = awaitHandle(L, expr, value, awaitDynOf);
+          if (handle !== null) return handle;
+        }
         // A static record with a `then` member IS a thenable (Node adopts it):
         // its value crosses to the dyn tree and awaits through the same adoption.
         if (staticThenable(L, value.type)) {
@@ -4536,6 +4541,10 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       {
         const absentProcess = absentProcessMemberValue(L, expr);
         if (absentProcess !== null) return L.maybeNarrow(absentProcess, expr);
+      }
+      {
+        const own = handleExpando(L, expr);
+        if (own !== null) return L.maybeNarrow({ kind: "dynKeyGet", key: own.key, value: own.recv, type: DYN, loc: locOf(expr) }, expr);
       }
       {
         const why = erasedViewMemberRefusal(L, recvLowered.type, expr.name.text, L.checker.typeToString(L.typeOf(expr.expression)));
@@ -27650,6 +27659,18 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
     // the receiver is the defining literal's own const binding (the value
     // is the pinned instance's closure — no `this` exists); anything else
     // fences by name inside the helpers.
+    // `promise.then.bind(promise)` (a thenable handed on to another object): the method is the
+    // one the boxed promise answers.
+    if (
+      receiverIr?.kind === "promise" && expr.name.text === "then" &&
+      ts.isPropertyAccessExpression(expr.parent) && expr.parent.name.text === "bind"
+    ) {
+      const boxed = L.lowerExprExpecting(expr.expression, DYN);
+      if (boxed.type.kind === "dyn") {
+        const loc = locOf(expr);
+        return { kind: "dynKeyGet", key: { kind: "strLit", value: "then", type: STRING, loc }, value: boxed, type: DYN, loc };
+      }
+    }
     {
       const propSym = L.checker.getPropertyOfType(L.typeOf(expr.expression), expr.name.text);
       if (

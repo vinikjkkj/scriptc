@@ -7972,6 +7972,8 @@ ScrStr *scr_dyn_string_explicit(const ScrDyn *d, ScrStr *(*walker)(const ScrDyn 
  * the undefined singleton (the checked-dynamic tree's own-property stance — SEMANTICS.md)
  * unless the ops fence it loudly. +1, or NULL with a pending exception. */
 ScrDyn *scr_dyn_handle_key_get(const ScrDyn *d, const ScrStr *k);
+/* The borrowed table of the properties the program stored on handle d, or NULL. */
+ScrDyn *scr_dyn_handle_stored(const ScrDyn *d);
 /* The static handle ops for the always-linked Stats tag (scr_lib.c). */
 double *scr_stats_field_slot(ScrStats *s, int idx); /* the numeric field (0..13) as a writable slot */
 ScrDyn **scr_stats_props_slot(ScrStats *s);
