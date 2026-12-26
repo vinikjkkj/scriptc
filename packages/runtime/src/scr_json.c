@@ -3087,6 +3087,14 @@ ScrDyn *scr_dyn_new_str_sh(ScrStr *s) {
  * therefore cannot be freed and reused under the entry's key). It is weak in effect, not in mechanism: every SCR_BXC_SWEEP_EVERY insertions a sweep drops
  * the entries whose box nothing else holds (rc == 1), so a box lives at most that many insertions past its last user, and a collision evicts. No
  * work is added to the death of any node. An audit build releases the entries at exit so the leak audit sees the cache as it sees any other owner. */
+/* lab only: SCR_CACHE_STAT=1 prints what the two caches held. */
+static size_t scr_cs_err_max, scr_cs_err_total, scr_cs_bxc_inserts, scr_cs_bxc_maxocc, scr_cs_err_bytes, scr_cs_err_back;
+static void scr_cs_report(void);
+static void scr_cs_walk(void);
+static void scr_cs_arm(void) {
+  static int armed;
+  if (!armed) { armed = 1; if (getenv("SCR_CACHE_STAT")) atexit(scr_cs_report); }
+}
 #ifndef SCR_BXC_BITS
 #define SCR_BXC_BITS 12
 #endif
@@ -3138,11 +3146,26 @@ static __attribute__((noinline)) ScrDyn *scr_bxc_miss(ScrStr *s, ScrBxcEnt *e) {
     if (!reg) { reg = 1; atexit(scr_bxc_teardown); }
   }
 #endif
-  if (++scr_bxc_inserts % SCR_BXC_SWEEP_EVERY == 0) scr_bxc_sweep();
+  scr_cs_bxc_inserts++;
+  scr_cs_arm();
+  if (++scr_bxc_inserts % SCR_BXC_SWEEP_EVERY == 0) {
+    size_t occ = 0;
+    for (unsigned i = 0; i < (1u << SCR_BXC_BITS); i++) occ += scr_bxc[i].box != NULL;
+    if (occ > scr_cs_bxc_maxocc) scr_cs_bxc_maxocc = occ;
+    scr_bxc_sweep();
+  }
   return d;
 }
 /* The caller (the emitted string leaf, scr_dyn_new_str_sh) has already seen the string's count is >= 2. An entry exists only for an eligible string, so the
  * hit needs no eligibility test: the key is the block's address, and the entry's box keeps that block alive, so the key cannot belong to another string. */
+static void scr_cs_report(void) {
+  size_t occ = 0, bytes = 0;
+  scr_cs_walk();
+  for (unsigned i = 0; i < (1u << SCR_BXC_BITS); i++)
+    if (scr_bxc[i].box != NULL) { occ++; bytes += scr_bxc[i].s->len; }
+  fprintf(stderr, "SMAPS|cache|bxc_inserts=%zu|bxc_end=%zu|bxc_end_strbytes=%zu|bxc_max_at_sweep=%zu|errdyn_total=%zu|errdyn_max=%zu|errdyn_retained_bytes_floor=%zu|errdyn_backref_max=%zu\n",
+          scr_cs_bxc_inserts, occ, bytes, scr_cs_bxc_maxocc, scr_cs_err_total, scr_cs_err_max, scr_cs_err_bytes, scr_cs_err_back);
+}
 ScrDyn *scr_dyn_new_str_conv(ScrStr *s) {
   ScrBxcEnt *e = &scr_bxc[(unsigned)(((size_t)s >> 4) * 2654435761u) >> (32 - SCR_BXC_BITS)];
   if (e->s == s) {
@@ -8387,6 +8410,7 @@ static size_t scr_errdyn_sweep_at = 4096;
 /* Drop the dead entries (amortized: it runs when the cache has doubled since the last sweep). The survivors are compacted and
  * both indexes rebuilt BEFORE any release, because a release can run teardown code that re-enters the cache. */
 static void scr_errdyn_sweep(void) {
+  scr_cs_walk();
   size_t dead = 0;
   for (size_t i = 0; i < scr_errdyn_n; i++) {
     if (scr_errdyn_entry_dead(&scr_errdyn_cache[i])) dead++;
@@ -8415,6 +8439,47 @@ static void scr_errdyn_sweep(void) {
   } else {
     scr_errdyn_sweep_at = scr_errdyn_n * 2;
   }
+}
+
+/* lab only: what the entries' dyn nodes hold (strings, buffers, tables; closures and class boxes are not followed, so a floor),
+ * and how many have a property leading back to their own node. */
+static void scr_cs_walk(void) {
+  if (getenv("SCR_CACHE_STAT") == NULL) return;
+  enum { CAP = 4096 };
+  static const ScrDyn *seen[CAP];
+  size_t bytes = 0, back = 0;
+  for (size_t i = 0; i < scr_errdyn_n; i++) {
+    const ScrDyn *root = scr_errdyn_cache[i].dyn;
+    size_t n = 0, at = 0;
+    int isback = 0;
+    seen[n++] = root;
+    while (at < n) {
+      const ScrDyn *d = seen[at++];
+      const ScrDyn *kids[256];
+      size_t nk = 0;
+      bytes += sizeof(ScrDyn);
+      if (d->kind == SCR_DYN_STR) bytes += d->v.str->len;
+      else if (d->kind == SCR_DYN_BYTES || d->kind == SCR_DYN_ARRBUF) bytes += d->v.bytes->len;
+      else if (d->kind == SCR_DYN_ARR) {
+        bytes += (size_t)d->v.arr.cap * sizeof(ScrDyn *);
+        for (size_t k = 0; k < d->v.arr.len && nk < 256; k++) kids[nk++] = d->v.arr.items[k];
+      } else if (d->kind == SCR_DYN_OBJ) {
+        bytes += (size_t)d->v.obj.cap * sizeof(ScrDynEntry);
+        for (size_t k = 0; k < d->v.obj.len && nk < 255; k++) kids[nk++] = d->v.obj.entries[k].value;
+        if (scr_dyn_ext(d)->hidden != NULL) kids[nk++] = scr_dyn_ext(d)->hidden;
+      }
+      for (size_t k = 0; k < nk; k++) {
+        if (kids[k] == NULL) continue;
+        if (kids[k] == root) { isback = 1; continue; }
+        size_t j = 0;
+        while (j < n && seen[j] != kids[k]) j++;
+        if (j == n && n < CAP) seen[n++] = kids[k];
+      }
+    }
+    back += (size_t)isback;
+  }
+  if (bytes > scr_cs_err_bytes) scr_cs_err_bytes = bytes;
+  if (back > scr_cs_err_back) scr_cs_err_back = back;
 }
 
 static void scr_errdyn_teardown(void) {
@@ -8473,6 +8538,9 @@ static void scr_errdyn_enter(const ScrError *e, ScrDyn *d) {
   scr_errdyn_ix_insert(scr_errdyn_ix_err, scr_errdyn_n, true);
   scr_errdyn_ix_insert(scr_errdyn_ix_dyn, scr_errdyn_n, false);
   scr_errdyn_n++;
+  scr_cs_err_total++;
+  if (scr_errdyn_n > scr_cs_err_max) scr_cs_err_max = scr_errdyn_n;
+  scr_cs_arm();
 }
 
 /* The registry descriptor of the USER class whose EXACT instance `e` is
