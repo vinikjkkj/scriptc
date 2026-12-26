@@ -31,8 +31,18 @@ const env: NodeJS.ProcessEnv = { ...process.env, ZAPO_REST_HOST: '127.0.0.1', ZA
 const app = spawn(exe, exeArgs, { cwd: process.env.RR_APPDIR ?? OUT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 const log = createWriteStream(join(OUT, 'app.log'))
 // PROBE (lab/cpucore): sample the app and record its epoll calls on the wall clock the server logs
+// uprobes on the collector's two entries (compiled arm only) and every switch of the app off the CPU, with stacks
+const extra: string[] = []
+if (process.env.PROBE && !label.startsWith('node')) {
+  const { spawnSync } = await import('node:child_process')
+  for (const f of ['scr_collect_cycles', 'scr_collect_cycles_idle']) for (const spec of [f, f + '%return']) {
+    const r = spawnSync('sudo', ['perf', 'probe', '-x', exe, '-a', spec], { encoding: 'utf8' })
+    for (const m of String(r.stdout + r.stderr).matchAll(/^\s+(probe_\w+:\w+)/gm)) extra.push('-e', m[1])
+    if (r.status !== 0) console.log('PROBE uprobe failed', spec, String(r.stderr).slice(0, 300))
+  }
+}
 const PERF = process.env.PROBE ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F', '999', '-g', '-m', '16M', '-e', 'cpu-clock', '-e', 'syscalls:sys_enter_epoll_wait', '-e', 'syscalls:sys_exit_epoll_wait',
-  '-e', 'syscalls:sys_enter_epoll_pwait', '-e', 'syscalls:sys_exit_epoll_pwait', '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
+  '-e', 'syscalls:sys_enter_epoll_pwait', '-e', 'syscalls:sys_exit_epoll_pwait', '-e', 'sched:sched_switch', ...extra, '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
 app.stdout.on('data', (d) => log.write(d)); app.stderr.on('data', (d) => log.write(d))
 
 async function call(method: string, path: string) {
@@ -63,7 +73,7 @@ for (const mode of ['bare', 'withget']) {
 }
 await sleep(1000)
 await admin.query('SET GLOBAL general_log=0'); await admin.query('SET GLOBAL slow_query_log=0')
-if (PERF) { spawn('sudo', ['pkill', '-INT', '-f', 'perf record -k CLOCK_REALTIME']); for (let i = 0; i < 100 && PERF.exitCode === null; i++) await sleep(100) }
+if (PERF) { spawn('sudo', ['pkill', '-INT', '-f', 'perf record -k CLOCK_MONOTONIC']); for (let i = 0; i < 100 && PERF.exitCode === null; i++) await sleep(100) }
 try { await call('POST', '/s/drive/shutdown') } catch {}
 await sleep(1500); if (app.exitCode === null) app.kill('SIGTERM')
 
@@ -91,6 +101,7 @@ for (const mode of ['bare', 'withget']) {
     const load = win.find((r) => r.c === 'Execute' && isLoad(r.q) && r.q.includes(`'${c.id}'`))
     if (load) (c.creds === 0 ? toLoadBad : toLoad).push(load.t - c.create.sent)
     ;(c as any).loadAt = load?.t ?? null
+    ;(c as any).stmts = win.filter((r) => r.t >= c.create.sent && r.t <= (load ? load.t : c.remove.got)).map((r) => [+((r.t - c.create.sent) * 1000).toFixed(3), r.th, r.c[0], r.d === undefined ? null : +(r.d * 1000).toFixed(3), r.q.slice(0, 40)])
     toRemove.push(c.remove.sent - c.create.sent)
     if (c.creds === 0 && shown < 4) {
       shown++
@@ -107,7 +118,7 @@ for (const mode of ['bare', 'withget']) {
   console.log(`RACE|${label}|${mode}|cases ${of.length}|remove overtook load ${overtaken.length}|no answer ${of.filter((c) => c.creds === null).length}|create->load SELECT arrival ms, others p50 ${pct(toLoad, 0.5)} p99 ${pct(toLoad, 0.99)} max ${pct(toLoad, 1)}; overtaken p50 ${pct(toLoadBad, 0.5)} max ${pct(toLoadBad, 1)}|create->remove sent p50 ${pct(toRemove, 0.5)}`)
 }
 for (const l of report) console.log(l)
-writeFileSync(join(OUT, 'cases.json'), JSON.stringify(cases.map((c) => ({ id: c.id, creds: c.creds, createSent: c.create.sent, removeSent: c.remove.sent, removeGot: c.remove.got, loadAt: (c as any).loadAt }))))
+writeFileSync(join(OUT, 'cases.json'), JSON.stringify(cases.map((c) => ({ id: c.id, creds: c.creds, createSent: c.create.sent, removeSent: c.remove.sent, removeGot: c.remove.got, createGot: c.create.got, mode: c.mode, loadAt: (c as any).loadAt, stmts: (c as any).stmts }))))
 if (PERF) {
   const { execSync } = await import('node:child_process')
   execSync(`sudo perf script -i ${join(OUT, 'perf.data')} -F comm,tid,time,event,trace,ip,sym > ${join(OUT, 'perf.txt')}`, { maxBuffer: 1 << 28 })
