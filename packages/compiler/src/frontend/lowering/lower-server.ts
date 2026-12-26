@@ -604,10 +604,18 @@ export function lowerNetModuleCall(L: Lowerer, expr: ts.CallExpression,
         if (raw.type.kind === "dyn" || raw.kind === "unitLit" || L.dynConvertible(raw.type)) {
           const d: IrExpr = raw.type.kind === "dyn" ? raw : { kind: "dynFrom", value: raw, type: DYN, loc };
           {
-            return { kind: "libCall", fn: "net.connectDyn", args: [d], type: NETSOCKET_T, loc };
+            return { kind: "libCall", fn: "net.connectDyn", args: [d, dynUndefinedExpr(loc), dynUndefinedExpr(loc)], type: NETSOCKET_T, loc };
           }
         }
       }
+    }
+    // An UNTYPED first argument is an options object or a port, and only the
+    // value says which (Node's normalizeArgs): the runtime reads it, with
+    // whatever follows (host, connect listener) at run time too.
+    if (args.length >= 1 && args.length <= 3 && !args.some((a) => ts.isSpreadElement(a)) &&
+        probeLower(L, args[0]!)?.type.kind === "dyn") {
+      const rest = [0, 1, 2].map((i) => (args[i] ? L.lowerExprExpecting(args[i]!, DYN) : dynUndefinedExpr(loc)));
+      return { kind: "libCall", fn: "net.connectDyn", args: rest, type: NETSOCKET_T, loc };
     }
     if (args.length < 1 || args.length > 3) {
       L.noLowering(
