@@ -25,5 +25,6 @@ echo "rest $BE$TAG rc=$rc build_secs=$secs" >> "$O/build-summary.txt"
 if [ $rc -eq 0 ]; then
   { echo "LABSIZE rest $(basename "$(dirname "$(dirname "$SCC_CLI")")") $(size "$O/build-$BE$TAG.bin" | tail -1)"
     echo "LABSITES rest $(cat "$O"/*.c 2>/dev/null | grep -o 'scr_dyn_member_num_eq(' | wc -l) $SCC_CLI"; } | tee -a "$O/build-summary.txt"
+  echo "LABBUF rest $(cat "$O"/*.c 2>/dev/null | grep -oE 'scr_dyn_invoke[a-z_]*\([A-Za-z0-9_]+, "(asciiSlice|base64Slice|base64urlSlice|latin1Slice|hexSlice|ucs2Slice|utf8Slice|toString|read[A-Za-z0-9]*(LE|BE)|readUInt8|readInt8|subarray|slice)"' | sed 's/.*, //' | sort | uniq -c | tr -d '\n')"  | tee -a "$O/build-summary.txt"
 fi
 exit $rc
