@@ -3396,7 +3396,9 @@ function lowerTlsConnectCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): 
   let host: IrExpr = { kind: "strLit", value: "", type: STRING, loc }; // "": options.host / localhost
   let optsNode: ts.Expression | null = null;
   let i = 0;
-  if (isObjectish(args[0]!)) {
+  // A lone untyped value is the options object or a port: the runtime reads which.
+  const loneDyn = (args.length === 1 || (args.length === 2 && isFuncish(args[1]!))) && probeLower(L, args[0]!)?.type.kind === "dyn";
+  if (isObjectish(args[0]!) || loneDyn) {
     optsNode = args[0]!;
     i = 1;
   } else if (isFuncish(args[0]!)) {
