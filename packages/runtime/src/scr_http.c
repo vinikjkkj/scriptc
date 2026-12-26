@@ -5687,6 +5687,16 @@ static ScrDyn *scr_http_dynh_client_invoke(void *h, ScrDyn *self, const char *me
                                            ScrDyn *const *args, size_t argc, const char *what) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)h;
   if (c->own) return c->own_ops->invoke(c, self, method, args, argc, what);
+  /* A call by name runs the program's own property when it assigned one. */
+  ScrDyn *stored = c->sym_bag != NULL ? scr_dyn_obj_get(c->sym_bag, method, strlen(method)) : NULL;
+  if (stored != NULL) {
+    ScrDyn *fn = scr_dyn_retain(stored);
+    scr_dyn_this_push_dyn(self);
+    ScrDyn *r = scr_dyn_call(fn, args, argc, what);
+    scr_dyn_this_pop();
+    scr_dyn_release(fn);
+    return r;
+  }
   bool once = false;
   if (scr_http_dynh_reg(method, &once)) {
     const ScrDyn *name = argc > 0 ? args[0] : scr_dyn_undefined();
@@ -5789,6 +5799,10 @@ static ScrDyn *scr_http_dynh_client_invoke(void *h, ScrDyn *self, const char *me
 static ScrDyn *scr_http_dynh_client_get(void *h, const char *key, size_t key_len) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)h;
   if (c->own) return c->own_ops->get(c, key, key_len);
+  if (c->sym_bag != NULL) {
+    ScrDyn *stored = scr_dyn_obj_get(c->sym_bag, key, key_len);
+    if (stored != NULL) return scr_dyn_retain(stored);
+  }
   if (strcmp(key, "socket") == 0 || strcmp(key, "connection") == 0) {
     if (!c->sock) return scr_dyn_new_null();
     return scr_dyn_new_handle(c->sock, SCR_DYNH_NET_SOCKET);
@@ -5813,7 +5827,15 @@ static ScrDyn *scr_http_dynh_client_get(void *h, const char *key, size_t key_len
 
 static bool scr_http_dynh_client_set(void *h, const char *key, size_t key_len, const ScrDyn *value) {
   ScrHttpClientReq *c = (ScrHttpClientReq *)h;
-  return c->own ? c->own_ops->set(c, key, key_len, value) : false;
+  if (c->own) return c->own_ops->set(c, key, key_len, value);
+  /* The request's own state is not the program's to assign, and 'emit' is
+   * called by the runtime itself: an assigned one would never run. */
+  static const char *const state[] = { "socket", "connection", "destroyed", "writableEnded", "path", "method",
+    "aborted", "host", "protocol", "res", "reusedSocket", "maxHeadersCount", "headersSent", "writableFinished", "emit", NULL };
+  if (scr_http_dynh_in(key, state)) return false;
+  if (c->sym_bag == NULL) c->sym_bag = scr_dyn_new_obj();
+  scr_dyn_obj_set(c->sym_bag, key, key_len, scr_dyn_retain((ScrDyn *)value));
+  return true;
 }
 
 static ScrDyn *scr_http_dynh_client_own_props(void *h) {
