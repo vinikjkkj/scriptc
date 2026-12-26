@@ -1825,6 +1825,7 @@ static __attribute__((noinline)) void *scr_cyc_alloc_miss(size_t size, uint32_t 
   }
   scr_cyc_stamp(h, kind, blk);
   scr_cyc_live++; /* the pacing denominator; see below */
+  scr_lab_real++;
   SCR_CYCEN_NOTE_ALLOC(h, phys, size, scr_cyc_free_of(h), 0);
   SCR_LIFE_NOTE_ALLOC(h, phys, scr_cyc_free_of(h));
   /* calloc's contract, kept, and only over the payload; see the note in
@@ -2429,6 +2430,29 @@ static __attribute__((noinline, minsize)) void scr_cyc_repace(size_t batch) {
 static int scr_lab_on = -1;
 static double scr_lab_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + 1e-9 * (double)t.tv_nsec; }
 
+/* LAB (cpucore): SCR_CYC_KINDS=1 counts, per type, the candidates a pass starts from and how many of them it finds dead. A dyn node is keyed by
+ * its kind (0x10000 | kind), anything else by its trace function's offset from scr_collect_cycles (resolve with nm). */
+#define LAB_SLOTS 2048
+static struct { long long key; unsigned long long cand, live_purple, dead; int used; } scr_lab_kinds[LAB_SLOTS];
+static int scr_lab_kinds_on = -1;
+static unsigned long long scr_lab_passes = 0;
+static int scr_lab_slot(void *obj) {
+  ScrCycHdr *h = scr_cyc_hdr(obj);
+  long long key = h->kind_lo == SCR_CYC_KIND_DYN ? 0x10000000000ll + (long long)((const ScrDyn *)obj)->kind
+                                                 : (long long)scr_cyc_off((const void *)scr_cyc_trace_of(h));
+  unsigned i = (unsigned)((unsigned long long)key * 0x9e3779b97f4a7c15ull >> 40) % LAB_SLOTS;
+  while (scr_lab_kinds[i].used && scr_lab_kinds[i].key != key) i = (i + 1) % LAB_SLOTS;
+  scr_lab_kinds[i].used = 1;
+  scr_lab_kinds[i].key = key;
+  return (int)i;
+}
+static void scr_lab_kinds_dump(void) {
+  for (int i = 0; i < LAB_SLOTS; i++)
+    if (scr_lab_kinds[i].used)
+      fprintf(stderr, "CYCKIND %llu %lld %llu %llu %llu\n", scr_lab_passes, scr_lab_kinds[i].key, scr_lab_kinds[i].cand, scr_lab_kinds[i].live_purple,
+              scr_lab_kinds[i].dead);
+}
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   if (scr_lab_on < 0) scr_lab_on = getenv("SCR_CYC_PASSLOG") != NULL;
@@ -2442,6 +2466,13 @@ void scr_collect_cycles(void) {
    * candidate's walk is already covered by that candidate's subgraph. */
   SCR_CS_PHASE_BEGIN();
   size_t out = 0;
+  if (scr_lab_kinds_on < 0) scr_lab_kinds_on = getenv("SCR_CYC_KINDS") != NULL;
+  if (scr_lab_kinds_on)
+    for (size_t i = 0; i < scr_nroots; i++) {
+      const int k = scr_lab_slot(scr_roots[i]);
+      scr_lab_kinds[k].cand++;
+      if (scr_cyc_hdr(scr_roots[i])->color == SCR_CYC_PURPLE) scr_lab_kinds[k].live_purple++;
+    }
   for (size_t i = 0; i < scr_nroots; i++) {
     void *obj = scr_roots[i];
     ScrCycHdr *h = scr_cyc_hdr(obj);
@@ -2464,6 +2495,11 @@ void scr_collect_cycles(void) {
   /* collectWhite over a drained buffer: clear every buffered flag first so
    * the recursion can gather buffered members of an earlier root's cycle. */
   size_t n = scr_nroots;
+  if (scr_lab_kinds_on) {
+    for (size_t i = 0; i < n; i++)
+      if (scr_cyc_hdr(scr_roots[i])->color == SCR_CYC_WHITE) scr_lab_kinds[scr_lab_slot(scr_roots[i])].dead++;
+    if (++scr_lab_passes % 10 == 0) scr_lab_kinds_dump();
+  }
   scr_nroots = 0;
   for (size_t i = 0; i < n; i++) SCR_CYC_CLR_BUFFERED(scr_cyc_hdr(scr_roots[i]));
   scr_nwhite = 0;
