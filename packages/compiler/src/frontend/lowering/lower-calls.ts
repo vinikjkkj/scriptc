@@ -4,6 +4,7 @@
  * generic instantiation (bounded by MAX_GENERIC_INSTANCES). */
 import { agentProtoGetName, agentPortFunction, nodeAgentHeritage } from "../node-agent-port.js";
 import { programAssignsNonPlainPrototype } from "./prim-subclass-gate.js";
+import { fieldHoldsThisFn } from "./lower-thisfields.js";
 import { stringFromCharCodeCallAliasOf, timerDelayArg } from "./lower-builtins.js";
 import { lowerAbsentRequireCall } from "./lower-require-absent.js";
 import * as ts from "../ts7/adapter.js";
@@ -17702,7 +17703,9 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
           // a stored, detached class method). bindThisClosure is the real
           // bound function; it declines for rest signatures and unboxable
           // receivers, which keep the plain call.
-          if (isJsSourceFile(call.getSourceFile()) && (access.expression.kind === ts.SyntaxKind.ThisKeyword || ts.isIdentifier(access.expression))) {
+          const bindsThis = fieldHoldsThisFn(L, info, access.name.text);
+          if (bindsThis || (isJsSourceFile(call.getSourceFile()) && (access.expression.kind === ts.SyntaxKind.ThisKeyword || ts.isIdentifier(access.expression)))) {
+            if (bindsThis) L.noteDynBoxedClass(info.def.name);
             const recvDyn = L.coerceToExpected(L.lowerExpr(access.expression), DYN);
             if (recvDyn.type.kind === "dyn") {
               const bound = L.bindThisClosure(callee, recvDyn, [], locOf(call));
@@ -17715,6 +17718,7 @@ function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, ac
                 return { kind: "callValue", callee: bound, args, type: callee.type.ret, loc: locOf(call) };
               }
             }
+            if (bindsThis) L.unsupported("SC1090", call, `calling '${access.name.text}' with the instance as its declared 'this' (this signature cannot be bound)`);
           }
           for (let i = args.length; i < params.length; i++) {
             const absent = omittedArgFor(L, params[i]!, locOf(call));

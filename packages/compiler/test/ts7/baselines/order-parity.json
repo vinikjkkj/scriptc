@@ -20949,6 +20949,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27422-this-functions-bound-through-class-fields/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27422-this-functions-bound-through-class-fields/common.ts",
+    "<repo>/tests/corpus/27422-this-functions-bound-through-class-fields/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts"
@@ -30814,6 +30821,13 @@
   "<repo>/tests/diagnostics/symbol-keyed-record-member-crossing-into-an-untyped-read.ts": {
    "order": [
     "<repo>/tests/diagnostics/symbol-keyed-record-member-crossing-into-an-untyped-read.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/diagnostics/this-function-held-across-modules/main.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/this-function-held-across-modules/box.ts",
+    "<repo>/tests/diagnostics/this-function-held-across-modules/main.ts"
    ],
    "diags": []
   },
