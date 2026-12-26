@@ -22,5 +22,35 @@ for s in out err; do
     rc=1
   fi
 done
+# zapo-pq also crosses the two implementations: the state each step leaves (sessions, keys, messages in flight) is continued
+# by the other one, and every step must print what Node alone prints. The control flips one byte of a message in flight
+# and must change the output, or the comparison proves nothing.
+case "$driver" in zapo-pq|zapo-pq-llvm)
+  run_node() { timeout 300 node --no-warnings "$entry" "$@" 2>&1; echo "exit=$?"; }
+  run_bin() { timeout 300 "$bin" "$@" 2>&1; echo "exit=$?"; }
+  d="$out/state"; mkdir -p "$d"
+  run_node init "$d/r0.json" > "$d/r0.out"; run_node step "$d/r0.json" "$d/r1.json" > "$d/r1.out"; run_node step "$d/r1.json" "$d/r2.json" > "$d/r2.out"
+  # chain a: binary, Node, binary. chain b: Node, binary, Node.
+  run_bin init "$d/a0.json" > "$d/a0.out"; run_node step "$d/a0.json" "$d/a1.json" > "$d/a1.out"; run_bin step "$d/a1.json" "$d/a2.json" > "$d/a2.out"
+  run_node init "$d/b0.json" > "$d/b0.out"; run_bin step "$d/b0.json" "$d/b1.json" > "$d/b1.out"; run_node step "$d/b1.json" "$d/b2.json" > "$d/b2.out"
+  for i in 0 1 2; do
+    grep -qx "exit=0" "$d/r$i.out" || { echo "$driver: the Node reference step $i failed:"; cat "$d/r$i.out"; rc=1; }
+    for c in a b; do
+      if cmp -s "$d/r$i.out" "$d/$c$i.out"; then
+        echo "$driver: chain $c step $i SAME ($(wc -l < "$d/r$i.out") lines)"
+      else
+        echo "$driver: chain $c step $i DIFFERS (node alone vs crossed):"; diff "$d/r$i.out" "$d/$c$i.out" | head -20; rc=1
+      fi
+    done
+  done
+  node -e 'const fs=require("fs");const s=JSON.parse(fs.readFileSync(process.argv[1]));const c=Buffer.from(s.flights[0].ciphertext,"base64");c[c.length-1]^=1;s.flights[0].ciphertext=c.toString("base64");fs.writeFileSync(process.argv[2],JSON.stringify(s))' "$d/b0.json" "$d/plant.json"
+  run_bin step "$d/plant.json" "$d/plant1.json" > "$d/plant.out"
+  if cmp -s "$d/r1.out" "$d/plant.out"; then
+    echo "$driver: CONTROL DID NOT FIRE: a corrupted message in flight left the output unchanged"; rc=1
+  else
+    echo "$driver: control fired on a flipped byte:"; diff "$d/r1.out" "$d/plant.out" | head -6
+  fi
+  ;;
+esac
 echo "--- node stdout"; cat "$out/$driver.node.out"
 exit $rc
