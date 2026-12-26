@@ -20,6 +20,7 @@
     "./scriptc-sqlite.d.ts": "./ambient/scriptc-sqlite.d.ts",
     "./scriptc-wrtc.d.ts": "./ambient/scriptc-wrtc.d.ts",
     "./node-http-agent.ts": "./ambient/node-http-agent.ts",
+    "./node-https-agent.ts": "./ambient/node-https-agent.ts",
     "./surface-manifest.json": "./surface-manifest.json"
   },
   "files": [
