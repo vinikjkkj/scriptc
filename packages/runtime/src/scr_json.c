@@ -2450,6 +2450,13 @@ bool scr_dyn_iter_close_b(const ScrDyn *it) {
 /* Bumped whenever a prototype link is installed or a member named toString / valueOf appears or goes (the wrapper-subclass cache's clock). */
 uint32_t scr_wrap_epoch = 1;
 
+/* lab/reserve-reach */
+static unsigned long long scr_lab_res[6];
+static void scr_lab_res_dump(void) {
+  if (getenv("SCR_NUMSTAT") == NULL) return;
+  fprintf(stderr, "NUMSTAT reserve growths=%llu growths_from_exact=%llu exact_pow2=%llu exact_odd=%llu shrunk=%llu kept_larger=%llu\n",
+          scr_lab_res[0], scr_lab_res[1], scr_lab_res[2], scr_lab_res[3], scr_lab_res[4], scr_lab_res[5]);
+}
 static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *value,
                               uint32_t key_static) {
 #ifdef SCR_DYNCEN_ON
@@ -2513,6 +2520,8 @@ static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *va
     /* A table sized for an exact member count goes back to the doubling sizes: the next power of two, so that it never ends larger
      * than a table that only ever doubled. */
     while ((cap & (cap - 1)) != 0) cap &= cap - 1;
+    scr_lab_res[0]++;
+    if ((obj->v.obj.cap & (obj->v.obj.cap - 1)) != 0) scr_lab_res[1]++;
     ScrDynEntry *entries =
         cap > SCR_DYN_LEN_MAX ? NULL : realloc(obj->v.obj.entries, cap * sizeof *entries);
     if (!entries) scr_json_oom();
@@ -2543,7 +2552,9 @@ void scr_dyn_obj_reserve(ScrDyn *obj, size_t n) {
   /* Only an object has a member table, and a node is allocated at its kind's size: reading v.obj of any other kind would run past it. */
   if (obj->kind != SCR_DYN_OBJ || n == (size_t)obj->v.obj.cap || n > SCR_DYN_LEN_MAX) return;
   /* A buffer a recycled node brought along is kept when it is at most three members too big, and cut to size otherwise. */
-  if (n < (size_t)obj->v.obj.cap && (obj->v.obj.len != 0 || n == 0 || (size_t)obj->v.obj.cap - n <= 3)) return;
+  if (n < (size_t)obj->v.obj.cap && (obj->v.obj.len != 0 || n == 0 || (size_t)obj->v.obj.cap - n <= 3)) { scr_lab_res[5]++; return; }
+  scr_lab_res[n < (size_t)obj->v.obj.cap ? 4 : (n & (n - 1)) != 0 ? 3 : 2]++;
+  if (scr_lab_res[2] + scr_lab_res[3] + scr_lab_res[4] == 1) atexit(scr_lab_res_dump);
   ScrDynEntry *entries = realloc(obj->v.obj.entries, n * sizeof *entries);
   if (!entries) scr_json_oom();
 #ifdef SCR_DYNCEN_ON
