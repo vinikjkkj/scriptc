@@ -2409,6 +2409,36 @@ static size_t scr_net_lookup_candidates(ScrStr *host /*borrowed*/, ScrStr ***out
   return n;
 }
 
+static bool scr_net_is_ip_literal(const char *h);
+
+/* The `family` connect option as dns.lookup reads it: 0, 4 or 6, or -1 with the exception pending. */
+static int scr_net_family_option(const ScrDyn *v) {
+  if (v == NULL || v->kind == SCR_DYN_UNDEF || v->kind == SCR_DYN_NULL) return 0;
+  if (v->kind == SCR_DYN_NUM && (v->v.num == 0 || v->v.num == 4 || v->v.num == 6)) return (int)v->v.num;
+  if (v->kind == SCR_DYN_STR && strcmp(v->v.str->data, "IPv4") == 0) return 4;
+  if (v->kind == SCR_DYN_STR && strcmp(v->v.str->data, "IPv6") == 0) return 6;
+  char detail[96], msg[220];
+  const char *d = scr_dyn_specific_type(v, detail, sizeof detail);
+  if (v->kind == SCR_DYN_NUM) {
+    scr_num_received(v->v.num, detail);
+    d = detail;
+  }
+  int len = snprintf(msg, sizeof msg, "The property 'options.family' must be one of: 0, 4, 6. Received %s", d);
+  scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)len, "ERR_INVALID_ARG_VALUE");
+  return -1;
+}
+
+/* Drops every candidate of the other family; 0 = any. The survivors stay in order. */
+static size_t scr_net_keep_family(ScrStr **ips, size_t n, int family) {
+  if (family == 0) return n;
+  size_t k = 0;
+  for (size_t i = 0; i < n; i++) {
+    if ((strchr(ips[i]->data, ':') != NULL ? 6 : 4) == family) ips[k++] = ips[i];
+    else scr_str_release(ips[i]);
+  }
+  return k;
+}
+
 ScrStr *scr_net_blocking_lookup(ScrStr *host /*borrowed*/) {
   ScrStr **ips = NULL;
   size_t n = scr_net_lookup_candidates(host, &ips);
@@ -3206,6 +3236,32 @@ ScrNetSocket *scr_net_connect_host(double port, ScrStr *host /*borrowed, nullabl
   return s;
 }
 
+/* A dial that names a `family`: a host name answers with that family's first address and no other (Node tries one
+ * address then). An IP literal is used as it is, and a name with no address of the family is ENOTFOUND. */
+ScrNetSocket *scr_net_connect_family(double port, ScrStr *host /*borrowed, nullable*/, const ScrDyn *family,
+                                      ScrClosure *cb /*moves, nullable*/) {
+  if (family == NULL || family->kind == SCR_DYN_UNDEF || family->kind == SCR_DYN_NULL ||
+      (host != NULL && host->len > 0 && scr_net_is_ip_literal(host->data))) {
+    return scr_net_connect_host(port, host, cb);
+  }
+  const int want = scr_net_family_option(family);
+  if (want < 0) {
+    if (cb) scr_closure_release(cb);
+    return NULL;
+  }
+  if (want == 0) return scr_net_connect_host(port, host, cb);
+  ScrStr *name = host != NULL && host->len > 0 ? scr_str_retain(host) : scr_str_new("localhost", 9);
+  ScrStr **ips = NULL;
+  size_t n = scr_net_lookup_candidates(name, &ips);
+  n = scr_net_keep_family(ips, n, want);
+  /* none of the family: the name itself reaches the dial, which answers ENOTFOUND as the loop turns */
+  ScrNetSocket *s = scr_net_connect_one(port, n > 0 ? ips[0] : name, cb);
+  for (size_t i = 0; i < n; i++) scr_str_release(ips[i]);
+  free(ips);
+  scr_str_release(name);
+  return s;
+}
+
 /* ── the connect option-bag validation ladders (checked-dynamic lane) ──
  * Node-order validation over dyn option values with Node's exact typed
  * errors; the honest tail (connect for the validated forms, the
@@ -3477,7 +3533,7 @@ static bool scr_net_lookup_start(ScrNetSocket *s, const ScrDyn *lookup_fn, ScrSt
  * numeric string is a port, a non-numeric string a path (IPC), an object the
  * options bag, and anything else reaches options.port. The trailing function
  * is the 'connect' listener. Keys Node ignores on connect() (timeout, signal,
- * onread, family, hints, unknown keys) are ignored here too. Errors Node throws
+ * onread, hints, unknown keys) are ignored here too; `family` narrows a name's answers. Errors Node throws
  * synchronously are thrown before the socket changes. Answers the socket (+1),
  * or NULL with an exception pending. */
 ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, size_t argc) {
@@ -3638,7 +3694,15 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
       if (!ok) return NULL;
       return scr_net_sock_retain(s);
     }
-    if (strcmp(hname, "localhost") == 0) snprintf(hname, sizeof hname, "%s", "127.0.0.1");
+    int family = 0;
+    if (!scr_net_is_ip_literal(hname) && a0->kind == SCR_DYN_OBJ) {
+      family = scr_net_family_option(scr_dyn_obj_get(a0, "family", 6));
+      if (family < 0) {
+        if (host != NULL) scr_str_release(host);
+        return NULL;
+      }
+    }
+    if (family == 0 && strcmp(hname, "localhost") == 0) snprintf(hname, sizeof hname, "%s", "127.0.0.1");
     if (scr_net_is_ip_literal(hname)) {
       snprintf(s->peer_ip, sizeof s->peer_ip, "%s", hname);
       scr_net_sock_dial_peer(s);
@@ -3647,6 +3711,7 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
       ScrStr *hs = scr_str_new(hname, strlen(hname));
       ScrStr **ips = NULL;
       size_t cnt = scr_net_lookup_candidates(hs, &ips);
+      cnt = scr_net_keep_family(ips, cnt, family);
       scr_str_release(hs);
       if (cnt == 0) {
         char msg[300];
