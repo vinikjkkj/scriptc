@@ -60,9 +60,35 @@ ScrSym *scr_sym_new(ScrStr *desc) {
 
 /* `Symbol(desc)` whose creation site the compiler recorded: a boxed class instance's member table matches a symbol-keyed
  * member by this site, so two symbols that share a description stay two keys. */
+/* The first symbol made at each tagged site, chained through reg_next (a tagged symbol is never a registry one): a class's
+ * symbol-keyed field is keyed by a module-level Symbol(), which runs once, so its site names exactly that symbol. */
+static ScrSym *g_sym_sited = NULL;
+
+static void scr_sym_sited_cleanup(void) {
+  ScrSym *s = g_sym_sited;
+  g_sym_sited = NULL;
+  while (s) {
+    ScrSym *next = s->reg_next;
+    scr_sym_release(s);
+    s = next;
+  }
+}
+
+static ScrSym *scr_sym_at_site(const ScrStr *site) {
+  for (ScrSym *s = g_sym_sited; s; s = s->reg_next)
+    if (scr_str_eq(s->site, site)) return s;
+  return NULL;
+}
+
 ScrSym *scr_sym_new_tagged(ScrStr *desc, ScrStr *site) {
   ScrSym *s = scr_sym_new(desc);
   s->site = scr_str_retain(site);
+  if (scr_sym_at_site(site) == NULL) {
+    scr_dsym_install_hooks();
+    if (!g_sym_sited) scr_atexit(scr_sym_sited_cleanup);
+    s->reg_next = g_sym_sited;
+    g_sym_sited = scr_sym_retain(s);
+  }
   return s;
 }
 ScrSym *scr_sym_new_anon_tagged(ScrStr *site) { return scr_sym_new_tagged(NULL, site); }
@@ -361,6 +387,8 @@ static const ScrDynSymTab *scr_dsym_map_table(const ScrMap *m) {
   return r == NULL ? NULL : r->x->syms;
 }
 
+static ScrDyn *scr_dsym_inst_view(const ScrDyn *d);
+
 static void scr_dsym_install_hooks(void) {
   scr_map_symx_table_hook = &scr_dsym_map_table;
   scr_map_symx_drop = &scr_dsym_map_drop;
@@ -370,6 +398,7 @@ static void scr_dsym_install_hooks(void) {
   scr_dyn_sym_key_release = &scr_sym_key_release_hook;
   scr_dyn_sym_key_str = &scr_sym_to_string;
   scr_dyn_sym_copy_enum = &scr_dsym_copy_enum;
+  scr_dyn_inst_sym_view = &scr_dsym_inst_view;
   scr_dyn_sym_row_value = &scr_dsym_row_value;
   scr_dyn_sym_proto_test = &scr_dsym_proto_test;
 }
@@ -1261,6 +1290,57 @@ ScrDyn *scr_dyn_sym_define(ScrDyn *recv, ScrSym *k, ScrDyn *desc) {
 bool scr_dyn_sym_delete(ScrDyn *recv, ScrSym *k) { return scr_dsym_delete(recv, k, true, recv); }
 bool scr_dyn_sym_delete_sloppy(ScrDyn *recv, ScrSym *k) { return scr_dsym_delete(recv, k, false, recv); }
 
+static bool scr_dsym_is_field_row(const ScrDynClassMember *m) {
+  return m != NULL && m->get != NULL && m->len > 7 && memcmp(m->name, "Symbol(", 7) == 0;
+}
+
+/* The symbol keying a declared field row, borrowed; NULL when the row's %symid site names no live symbol. `*hidden`: the
+ * compiler marks the site of a non-enumerable slot (Object.defineProperty) with a leading '~'. */
+static ScrSym *scr_dsym_field_sym(const ScrDyn *d, const ScrDynClassMember *m, bool *hidden) {
+  *hidden = false;
+  const ScrDynClassMember *cm = scr_dsym_inst_row(d, "%symid:", 7, m->name, m->len);
+  if (cm == NULL || cm->call == NULL) return NULL;
+  ScrDyn *r = cm->call(d->v.inst.o, NULL, 0, "a symbol-keyed member");
+  if (r == NULL) return NULL;
+  ScrSym *k = NULL;
+  if (r->kind == SCR_DYN_STR) {
+    if (r->v.str->len > 0 && r->v.str->data[0] == '~') {
+      *hidden = true;
+    } else {
+      k = scr_sym_at_site(r->v.str);
+    }
+  }
+  scr_dyn_release(r);
+  return k;
+}
+
+static ScrDyn *scr_dsym_inst_view(const ScrDyn *d) {
+  ScrDyn *bag = scr_dsym_inst_bag(d, false);
+  ScrDyn *view = NULL;
+  bool none;
+  for (size_t i = 0, n = scr_dyn_objinst_member_count(d); i < n; i++) {
+    const ScrDynClassMember *m = scr_dyn_objinst_member_at(d, i);
+    if (!scr_dsym_is_field_row(m)) continue;
+    bool hidden;
+    ScrSym *k = scr_dsym_field_sym(d, m, &hidden);
+    if (k == NULL) continue;
+    ScrDyn *v = m->get(d->v.inst.o); /* +1 */
+    if (v == NULL) break;            /* the read threw: pending */
+    if (view == NULL) view = scr_dyn_new_obj();
+    scr_dsym_set(view, k, v, true, view);
+    scr_dyn_release(v);
+  }
+  if (view == NULL) return bag;
+  ScrDynObjExt *x = bag != NULL ? scr_dsym_host(bag, false, &none) : NULL;
+  ScrDynObjExt *vx = scr_dsym_host(view, true, &none);
+  for (uint32_t i = 0; x != NULL && x->syms != NULL && i < x->syms->len; i++) {
+    const ScrDynSymEnt *r = &x->syms->e[i];
+    scr_dsym_add(vx, r->key, scr_dyn_retain(r->val), r->flags);
+  }
+  scr_dyn_release(bag);
+  return view;
+}
+
 static ScrArr *scr_dsym_keys(ScrDyn *recv, bool enum_only) {
   if (recv != NULL && recv->kind == SCR_DYN_JSVAL) {
     ScrDyn *flag = scr_dyn_new_bool(enum_only);
@@ -1313,10 +1393,11 @@ static ScrArr *scr_dsym_keys(ScrDyn *recv, bool enum_only) {
     return NULL;
   }
   if (cls == SCR_DSYM_INST) {
-    /* a class that declares a symbol-keyed member has own symbols this list cannot name; one that declares none has none */
+    /* a declared symbol field whose symbol cannot be named here (non-enumerable, or untraced) keeps the fence */
     for (size_t i = 0, n = scr_dyn_objinst_member_count(recv); i < n; i++) {
       const ScrDynClassMember *m = scr_dyn_objinst_member_at(recv, i);
-      if (m != NULL && m->len > 7 && memcmp(m->name, "Symbol(", 7) == 0) {
+      bool hidden;
+      if (scr_dsym_is_field_row(m) && scr_dsym_field_sym(recv, m, &hidden) == NULL) {
         scr_dsym_fence(recv, "listing");
         return NULL;
       }
@@ -1324,7 +1405,7 @@ static ScrArr *scr_dsym_keys(ScrDyn *recv, bool enum_only) {
   }
   ScrArr *out = scr_arr_new_ref(&scr_sym_retain_v, &scr_sym_release_v, NULL, 4);
   bool none;
-  ScrDyn *held = cls == SCR_DSYM_INST ? scr_dsym_inst_bag(recv, false) : NULL; /* the instance's table, +1 */
+  ScrDyn *held = cls == SCR_DSYM_INST ? scr_dsym_inst_view(recv) : NULL; /* the instance's symbol table, +1 */
   ScrDynObjExt *x = held != NULL ? scr_dsym_host(held, false, &none)
                     : scr_dsym_class(recv) == SCR_DSYM_STORE
                         ? scr_dsym_host(recv, false, &none)
@@ -1372,6 +1453,21 @@ static void scr_dsym_copy_enum(ScrDyn *target, const ScrDyn *src) {
   if (src->kind == SCR_DYN_PROXY) {
     scr_dsym_copy_enum_keyed(target, src);
     return;
+  }
+  if (src->kind == SCR_DYN_OBJINST) {
+    /* the declared symbol-keyed fields come first, then whatever the run-time table holds */
+    for (size_t i = 0, n = scr_dyn_objinst_member_count(src); i < n && !scr_exc_pending(); i++) {
+      const ScrDynClassMember *m = scr_dyn_objinst_member_at(src, i);
+      if (!scr_dsym_is_field_row(m)) continue;
+      bool hidden;
+      ScrSym *k = scr_dsym_field_sym(src, m, &hidden);
+      if (k == NULL) continue;
+      ScrDyn *v = m->get(src->v.inst.o); /* +1 */
+      if (v != NULL) {
+        scr_dsym_set(target, k, v, true, target);
+        scr_dyn_release(v);
+      }
+    }
   }
   ScrDyn *held = src->kind == SCR_DYN_OBJINST ? scr_dsym_inst_bag(src, false) : NULL; /* the instance's table, +1 */
   if (src->kind == SCR_DYN_OBJINST && held == NULL) return;

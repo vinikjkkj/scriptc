@@ -97,7 +97,8 @@ export function fenceSymbolRecordCrossings(
   }
   // A program that keeps symbol properties on untyped values matches a class's symbol-keyed members by the symbol's creation site
   // (the class side names it in a %symid member), so every Symbol() call records its site. Other programs emit exactly as before.
-  if (anyDyn) {
+  // The same for a program that boxes a class with a symbol-keyed field: the box hands the field's symbol back by site.
+  if (anyDyn || (mod.classes ?? []).some((c) => (c.dynMethods ?? []).some((m) => m.name.startsWith("%symid:")))) {
     for (const c of creations) {
       const site: IrExpr = { kind: "strLit", value: c.symSite!, type: STRING, loc: c.loc };
       if (c.fn === "sym.new") {

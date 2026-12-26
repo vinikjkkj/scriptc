@@ -9969,8 +9969,11 @@ export function lowerClassMembers(L: Lowerer, info: ClassInfo): IrFunction[] {
         }
         // The symbol-keyed half (scr_symbol.c): a program that stores symbol properties through a checked-dynamic
         // receiver asks a boxed instance for its run-time property table, created on demand.
-        if (L.reachable?.has("%symdyn") === true) {
-          const bagFn = dynBagFn(L, info);
+        // A class with symbol-keyed fields names their symbols whatever the program does with the box: spread, Object.assign,
+        // util.inspect and the own-symbol listings carry those slots as symbol properties.
+        const symdyn = L.reachable?.has("%symdyn") === true;
+        if (symdyn || (info.symbolFields?.size ?? 0) > 0) {
+          const bagFn = symdyn ? dynBagFn(L, info) : null;
           if (bagFn !== null) {
             out.push(bagFn);
             info.def.dynMethods = [...(info.def.dynMethods ?? []), { name: "%dynBag", fn: bagFn.name }];
@@ -9980,7 +9983,7 @@ export function lowerClassMembers(L: Lowerer, info: ClassInfo): IrFunction[] {
           const unresolvedSyms: ts.Node[] = [];
           const memberSites = symbolMemberSites(L, info, unresolvedSyms);
           for (const bad of unresolvedSyms) {
-            if (bad.kind === undefined) continue;
+            if (bad.kind === undefined || !symdyn) continue;
             L.pushDiag(unsupportedDiag(
               "SC1101",
               locOf(bad),
@@ -9989,7 +9992,7 @@ export function lowerClassMembers(L: Lowerer, info: ClassInfo): IrFunction[] {
             ));
           }
           for (const [row, site] of memberSites) {
-            const fn = symIdFn(info, row, site);
+            const fn = symIdFn(info, row, info.hiddenSymbolFields?.has(row) === true ? `~${site}` : site);
             out.push(fn);
             info.def.dynMethods = [...(info.def.dynMethods ?? []), { name: `%symid:${row}`, fn: fn.name }];
           }
