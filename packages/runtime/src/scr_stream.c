@@ -1064,6 +1064,8 @@ static ScrError *scr_stream_dyn_err(ScrDyn *const *args, size_t argc) {
     ScrError *e = scr_error_new(SCR_ERR_ERROR, a->v.str);
     return e;
   }
+  /* An Error instance is the error itself (same object, class and message). */
+  if ((a->kind == SCR_DYN_OBJ || a->kind == SCR_DYN_OBJINST) && scr_dyn_instanceof_error(a)) return scr_error_from_dyn(a);
   if (a->kind == SCR_DYN_OBJ) {
     ScrDyn *m = scr_dyn_obj_get((ScrDyn *)a, "message", 7);
     ScrStr *msg = m && m->kind == SCR_DYN_STR ? scr_str_retain(m->v.str) : scr_str_new("", 0);
@@ -2250,18 +2252,214 @@ static ScrDyn *scr_stream_hook_sym_bag(void *em, bool create) {
   return st->sym_bag;
 }
 
+/* ── the dyn view of a stream's own members ──────────────────────────────
+ * A stream that reached an untyped JavaScript parameter is a boxed instance: these are the members it has on
+ * EventEmitter.prototype's side of the chain (on/emit/... have their own arm). */
+
+static void scr_stream_dyncb_fn(ScrClosure *c) {
+  ScrDyn *fn = (ScrDyn *)scr_box_get_ref(c->caps[0]); /* +1 */
+  ScrDyn *r = scr_dyn_call(fn, NULL, 0, "callback");
+  if (r != NULL) scr_dyn_release(r);
+  scr_dyn_release(fn);
+}
+
+/* A dyn function as a completion callback (NULL for anything else). */
+static ScrClosure *scr_stream_dyncb(const ScrDyn *fn) {
+  if (fn == NULL || fn->kind != SCR_DYN_FUNC) return NULL;
+  ScrClosure *c = scr_closure_new((void *)&scr_stream_dyncb_fn, 1);
+  c->caps[0] = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+  scr_box_set_ref(c->caps[0], scr_dyn_retain((ScrDyn *)fn));
+  return c;
+}
+
+static bool scr_stream_dyn_nullish(const ScrDyn *d) {
+  return d == NULL || d->kind == SCR_DYN_UNDEF || d->kind == SCR_DYN_NULL;
+}
+
+/* (chunk, encoding) into the writable side: a string decodes by its encoding (utf8 without one). False with a
+ * TypeError pending for a chunk that is neither text nor bytes. */
+static bool scr_stream_dyn_write(ScrStream *s, const ScrDyn *chunk, const ScrDyn *enc, ScrClosure *cb /*moves*/,
+                                 bool *accepted) {
+  if (chunk != NULL && chunk->kind == SCR_DYN_STR && enc != NULL && enc->kind == SCR_DYN_STR) {
+    ScrBytes *bytes = scr_bytes_from_str(chunk->v.str, enc->v.str);
+    if (scr_exc_pending()) {
+      if (cb) scr_closure_release(cb);
+      return false;
+    }
+    *accepted = scr_stream_write(s, bytes, cb);
+    scr_bytes_release(bytes);
+    return true;
+  }
+  if (chunk != NULL && (chunk->kind == SCR_DYN_STR || chunk->kind == SCR_DYN_BYTES || chunk->kind == SCR_DYN_NULL)) {
+    *accepted = scr_stream_write_dyn(s, chunk, cb);
+    return true;
+  }
+  if (cb) scr_closure_release(cb);
+  static const char msg[] = "The \"chunk\" argument must be of type string or an instance of Buffer, TypedArray, or DataView";
+  scr_throw_error_msg_code(SCR_ERR_TYPE, msg, sizeof msg - 1, "ERR_INVALID_ARG_TYPE");
+  return false;
+}
+
+/* 'data' and 'error' registered by a run-time receiver: the stream itself emits them, so no typed emit site names their
+ * argument; these adapters read it (the capture is the program's function, which stays the listener's identity). */
+static void scr_stream_dyn_listen_call(ScrClosure *cb, ScrDyn *arg /*moves*/) {
+  ScrDyn *fn = (ScrDyn *)scr_box_get_ref(cb->caps[0]); /* +1 */
+  ScrDyn *argv[1] = {arg};
+  ScrDyn *r = scr_dyn_call(fn, argv, 1, "listener");
+  if (r != NULL) scr_dyn_release(r);
+  scr_dyn_release(arg);
+  scr_dyn_release(fn);
+}
+
+static void scr_stream_dyn_data_inv(ScrClosure *cb, va_list ap) {
+  ScrBytes *bytes = va_arg(ap, ScrBytes *);
+  ScrStr *str = va_arg(ap, ScrStr *);
+  ScrDyn *arg = bytes != NULL ? scr_dyn_new_buffer_copy(bytes)
+                : str != NULL ? scr_dyn_new_str(str)
+                : scr_dyn_retain(scr_stream_data_dyn_cur() != NULL ? scr_stream_data_dyn_cur() : scr_dyn_undefined());
+  scr_stream_dyn_listen_call(cb, arg);
+}
+
+static void scr_stream_dyn_error_inv(ScrClosure *cb, va_list ap) {
+  ScrError *err = va_arg(ap, ScrError *);
+  scr_stream_dyn_listen_call(cb, scr_dyn_from_error(err));
+}
+
+/* True when the call was a registration of one of those two (handled either way). */
+static bool scr_stream_dyn_listen(ScrStream *s, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc) {
+  const bool once = strcmp(method, "once") == 0 || strcmp(method, "prependOnceListener") == 0;
+  const bool prepend = strncmp(method, "prepend", 7) == 0;
+  if (!once && !prepend && strcmp(method, "on") != 0 && strcmp(method, "addListener") != 0) return false;
+  if (argc < 2 || args[0]->kind != SCR_DYN_STR || args[1]->kind != SCR_DYN_FUNC) return false;
+  ScrStr *name = args[0]->v.str;
+  const bool data = name->len == 4 && memcmp(name->data, "data", 4) == 0;
+  if (!data && !(name->len == 5 && memcmp(name->data, "error", 5) == 0)) return false;
+  ScrClosure *adapter = scr_closure_new(NULL, 1);
+  adapter->caps[0] = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+  scr_box_set_ref(adapter->caps[0], scr_dyn_retain((ScrDyn *)args[1]));
+  scr_emitter_bind_next_this(self);
+  scr_emitter_release(scr_emitter_on_dyn((ScrEmitter *)s, name, args[1], adapter,
+                                         data ? &scr_stream_dyn_data_inv : &scr_stream_dyn_error_inv, once, prepend));
+  return true;
+}
+
+static ScrDyn *scr_stream_dyn_invoke(ScrStream *s, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
+                                     bool *handled) {
+  ScrStreamState *st = s->st;
+  *handled = true;
+  const ScrDyn *a0 = argc > 0 ? args[0] : NULL;
+  const ScrDyn *a1 = argc > 1 ? args[1] : NULL;
+  if (scr_stream_dyn_listen(s, self, method, args, argc)) {
+    return scr_exc_pending() ? NULL : scr_dyn_retain(self);
+  }
+  if (st->has_w && (strcmp(method, "write") == 0 || strcmp(method, "end") == 0)) {
+    const bool end = method[0] == 'e';
+    /* The callback is the last argument that is a function: write(c, cb), write(c, enc, cb), end(cb). */
+    size_t n = argc;
+    const ScrDyn *fn = NULL;
+    if (n > 0 && args[n - 1] != NULL && args[n - 1]->kind == SCR_DYN_FUNC) fn = args[--n];
+    const ScrDyn *chunk = n > 0 ? args[0] : NULL;
+    const ScrDyn *enc = n > 1 ? args[1] : NULL;
+    ScrClosure *cb = scr_stream_dyncb(fn);
+    bool accepted = false;
+    if (!end) {
+      if (!scr_stream_dyn_write(s, chunk != NULL ? chunk : scr_dyn_undefined(), enc, cb, &accepted)) return NULL;
+      return scr_dyn_new_bool(accepted);
+    }
+    if (!scr_stream_dyn_nullish(chunk) && !scr_stream_dyn_write(s, chunk, enc, NULL, &accepted)) {
+      if (cb) scr_closure_release(cb);
+      return NULL;
+    }
+    scr_stream_release(scr_stream_end(s, NULL, NULL, cb));
+    return scr_dyn_retain(self);
+  }
+  if (strcmp(method, "destroy") == 0) {
+    ScrError *err = NULL;
+    if (!scr_stream_dyn_nullish(a0)) err = scr_stream_dyn_err(args, argc);
+    scr_stream_release(scr_stream_destroy(s, err));
+    if (err) scr_error_release(err);
+    return scr_dyn_retain(self);
+  }
+  if (st->has_r && strcmp(method, "pause") == 0) {
+    scr_stream_release(scr_stream_pause(s));
+    return scr_dyn_retain(self);
+  }
+  if (st->has_r && strcmp(method, "resume") == 0) {
+    scr_stream_release(scr_stream_resume(s));
+    return scr_dyn_retain(self);
+  }
+  if (st->has_r && strcmp(method, "isPaused") == 0) return scr_dyn_new_bool(scr_stream_is_paused(s));
+  if (st->has_r && strcmp(method, "setEncoding") == 0) {
+    ScrStr *enc = a0 != NULL && a0->kind == SCR_DYN_STR ? scr_str_retain(a0->v.str) : scr_str_new("utf8", 4);
+    scr_stream_release(scr_stream_set_encoding(s, enc));
+    scr_str_release(enc);
+    return scr_dyn_retain(self);
+  }
+  if (st->has_r && strcmp(method, "read") == 0) {
+    return scr_stream_read_dyn(s, a0 != NULL && a0->kind == SCR_DYN_NUM ? a0->v.num : -1);
+  }
+  if (st->has_w && strcmp(method, "cork") == 0) {
+    scr_stream_cork(s);
+    return scr_dyn_retain(scr_dyn_undefined());
+  }
+  if (st->has_w && strcmp(method, "uncork") == 0) {
+    scr_stream_uncork(s);
+    return scr_dyn_retain(scr_dyn_undefined());
+  }
+  if (st->has_r && (strcmp(method, "pipe") == 0 || strcmp(method, "unpipe") == 0)) {
+    ScrEmitter *dst = a0 != NULL && a0->kind == SCR_DYN_OBJINST ? scr_dyn_objinst_emitter(a0) : NULL;
+    if (dst != NULL && scr_stream_is(dst)) {
+      if (method[0] == 'u') {
+        scr_stream_release(scr_stream_unpipe(s, (ScrStream *)dst));
+        return scr_dyn_retain(self);
+      }
+      const ScrDyn *opt = a1 != NULL && a1->kind == SCR_DYN_OBJ ? scr_dyn_obj_get(a1, "end", 3) : NULL;
+      scr_stream_release(scr_stream_pipe(s, (ScrStream *)dst, !(opt != NULL && opt->kind == SCR_DYN_BOOL && !opt->v.b)));
+      return scr_dyn_retain((ScrDyn *)a0);
+    }
+  }
+  (void)a1;
+  *handled = false;
+  return NULL;
+}
+
 static ScrDyn *scr_stream_hook_invoke(void *em, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc,
                                       bool *handled) {
   *handled = false;
   if (!scr_stream_is((const ScrEmitter *)em)) return NULL;
   ScrStream *s = (ScrStream *)em;
-  return s->st->native != NULL ? s->st->native->invoke(s, self, method, args, argc, handled) : NULL;
+  if (s->st->native != NULL) {
+    ScrDyn *r = s->st->native->invoke(s, self, method, args, argc, handled);
+    if (*handled) return r;
+  }
+  return scr_stream_dyn_invoke(s, self, method, args, argc, handled);
+}
+
+/* The state members a JavaScript reader asks a stream for. */
+static ScrDyn *scr_stream_dyn_get(ScrStream *s, const char *key, size_t len) {
+  static const struct { const char *name; bool boolean; } members[] = {
+      {"readable", true},        {"readableEnded", true},     {"readableLength", false},
+      {"readableHighWaterMark", false},                       {"readableObjectMode", true},
+      {"writable", true},        {"writableEnded", true},     {"writableFinished", true},
+      {"writableNeedDrain", true},                            {"writableLength", false},
+      {"writableHighWaterMark", false},                       {"writableCorked", false},
+      {"destroyed", true},       {"closed", true},            {"allowHalfOpen", true}};
+  for (size_t i = 0; i < sizeof members / sizeof *members; i++) {
+    if (strlen(members[i].name) != len || memcmp(members[i].name, key, len) != 0) continue;
+    /* A half the stream does not have reads undefined, as in Node. */
+    if (strncmp(key, "readable", 8) == 0 && !s->st->has_r) return NULL;
+    if (strncmp(key, "writable", 8) == 0 && !s->st->has_w) return NULL;
+    double v = scr_stream_prop(s, members[i].name);
+    return members[i].boolean ? scr_dyn_new_bool(v != 0) : scr_dyn_new_num(v);
+  }
+  return NULL;
 }
 
 static ScrDyn *scr_stream_hook_get(void *em, const char *key, size_t len) {
   if (!scr_stream_is((const ScrEmitter *)em)) return NULL;
   ScrStream *s = (ScrStream *)em;
-  return s->st->native != NULL ? s->st->native->get(s, key, len) : NULL;
+  ScrDyn *v = s->st->native != NULL ? s->st->native->get(s, key, len) : NULL;
+  return v != NULL ? v : scr_stream_dyn_get(s, key, len);
 }
 
 static const ScrDynStreamHooks scr_stream_hooks = {&scr_stream_hook_sym_bag, &scr_stream_hook_invoke, &scr_stream_hook_get};

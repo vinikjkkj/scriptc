@@ -2638,6 +2638,16 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
    *
    * A class with NO table falls through exactly as before, so a program
    * whose classes carry none cannot tell this arm was added. */
+  /* A boxed runtime stream's own members (write/end/destroy/..., a zlib stream's flush/reset/close, and the
+   * 'data'/'error' registrations whose argument only the stream knows), ahead of the prototype's EventEmitter API. */
+  if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL) {
+    ScrEmitter *em = scr_dyn_objinst_emitter(recv);
+    if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
+      bool handled = false;
+      ScrDyn *r = scr_dyn_stream_hooks->invoke(em, recv, method, args, argc, &handled);
+      if (handled) return r;
+    }
+  }
   /* An EventEmitter instance (a subclass of the runtime emitter, or a class grafted by
    * applyMixin(Y, EventEmitter)) answers the prototype's API through the emitter unit, unless
    * the class declares a member of that name (the user's override wins, as in JS). */
@@ -2645,15 +2655,6 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
     ScrEmitter *em = scr_dyn_objinst_emitter(recv);
     if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
       return scr_dyn_ee_ops->call(recv, em, method, strlen(method), args, argc, what);
-    }
-  }
-  /* A runtime stream's backing members (a zlib stream's flush/reset/close) on a boxed stream. */
-  if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL) {
-    ScrEmitter *em = scr_dyn_objinst_emitter(recv);
-    if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
-      bool handled = false;
-      ScrDyn *r = scr_dyn_stream_hooks->invoke(em, recv, method, args, argc, &handled);
-      if (handled) return r;
     }
   }
   if (recv->kind == SCR_DYN_OBJINST && (scr_dyn_objinst_has_members(recv) || scr_dyn_objinst_error_rooted(recv))) {
