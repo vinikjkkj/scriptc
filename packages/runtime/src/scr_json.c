@@ -8030,7 +8030,7 @@ static ScrDyn *scr_dyn_json_tojson(const ScrDyn *d, const char *key, size_t key_
     scr_dyn_release(ikarg);
     return ir;
   }
-  if (d->kind == SCR_DYN_HANDLE && d->v.handle.tag == SCR_DYNH_URL) {
+  if (d->kind == SCR_DYN_HANDLE && (d->v.handle.tag == SCR_DYNH_URL || d->v.handle.tag == SCR_DYNH_BLOCKLIST)) {
     const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
     return ops->invoke(d->v.handle.ptr, (ScrDyn *)d, "toJSON", NULL, 0, "toJSON");
   }

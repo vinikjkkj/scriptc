@@ -5300,6 +5300,7 @@ typedef enum {
   SCR_DYNH_SPITER,       /* scr_url_dyn.c: a URLSearchParams entries()/keys()/values() iterator */
   SCR_DYNH_STATEVIEW,    /* socket/stream _readableState and _writableState: a live read-only view (scr_dyn_invoke.c) */
   SCR_DYNH_AITER,        /* scr_dyn_aiter.c: the iterator state of a `for await` (never a program-visible value) */
+  SCR_DYNH_BLOCKLIST,   /* scr_net.c — net.BlockList (refcounted rule list, by reference) */
   SCR_DYNH_COUNT,
 } ScrDynHandleTag;
 
@@ -11877,6 +11878,10 @@ void scr_zlib_island_install(void);
  * hook. The emitted main calls scr_net_install() before %main; net-free
  * builds keep their exact link line. Full design note atop scr_net.c. */
 typedef struct ScrNetServer ScrNetServer;
+/* net.BlockList: a handle in the checked-dynamic tree. */
+typedef struct ScrBlockList ScrBlockList;
+ScrDyn *scr_net_blocklist_new(void);                /* +1 */
+bool scr_net_blocklist_is(const ScrDyn *v);         /* net.BlockList.isBlockList */
 typedef struct ScrNetSocket ScrNetSocket;
 typedef void (*ScrNetConnFn)(ScrClosure *cb, ScrNetSocket *sock); /* sock +1 */
 typedef void (*ScrNetDataFn)(ScrClosure *cb, ScrBytes *chunk);    /* borrowed */
@@ -12131,6 +12136,8 @@ ScrBytes *scr_net_sock_read_bytes(ScrNetSocket *s, double n); /* +1 or NULL */
 void scr_net_sock_unshift_bytes(ScrNetSocket *s, ScrBytes *data /*borrowed*/);
 void scr_net_sock_set_side(ScrNetSocket *s, double which, bool value);
 ScrNetSocket *scr_net_sock_option(ScrNetSocket *s, double code, double value); /* +1 */
+ScrNetSocket *scr_net_sock_block_list(ScrNetSocket *s, const ScrDyn *v);    /* +1, NULL = threw */
+ScrNetServer *scr_net_server_block_list(ScrNetServer *s, const ScrDyn *v);  /* +1, NULL = threw */
 void scr_net_server_emit_connection(ScrNetServer *srv, ScrNetSocket *sock /*borrowed*/);
 void scr_net_data_thunk0(ScrClosure *cb, ScrBytes *chunk);
 void scr_net_data_thunk_bytes(ScrClosure *cb, ScrBytes *chunk);

@@ -3513,9 +3513,10 @@ static const char *const SCR_TLS_CONNECT_DIAL[] = {
   "autoSelectFamily", "autoSelectFamilyAttemptTimeout", "family", "hints", "localAddress", "localPort", "lookup", "path", NULL,
 };
 
-/* Options a client record may carry that are refused only when the value asks for something. A blockList is one
- * whatever it holds: connecting without consulting it reaches the addresses it forbids. */
-static const char *const SCR_TLS_CONNECT_ASKED[] = { "allowPartialTrustChain", "blockList", "certificateCompression", "requestOCSP", NULL };
+/* Options a client record may carry that are refused only when the value asks for something. A blockList is not one:
+ * Node's tls.connect does not hand it to the socket it dials with (24.15 connects to a listed address), and neither
+ * does this one. */
+static const char *const SCR_TLS_CONNECT_ASKED[] = { "allowPartialTrustChain", "certificateCompression", "requestOCSP", NULL };
 
 static bool scr_tls_connect_asks(const char *name, const ScrDyn *v) {
   for (size_t k = 0; SCR_TLS_CONNECT_ASKED[k] != NULL; k++) {
