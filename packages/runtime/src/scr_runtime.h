@@ -1160,6 +1160,8 @@ void scr_throw_domex_str(const char *name, ScrStr *message);
 /* Switch runtime-side error allocation to collector-headered (called from
  * main() when the compiler's cycle fixpoint marks the hierarchy). */
 void scr_error_set_traced(void);
+/* scr_json.c: errors get a cycle header, and a release that leaves a bagged error alive is reported (the error/dyn pair). */
+void scr_error_install_ring(void (*fn)(struct ScrError *e));
 
 /* Allocate + initialize (name = the kind's builtin name, message retained
  * from the borrowed argument; NULL means ""). Returns +1. */
@@ -1231,7 +1233,7 @@ ScrError *scr_error_retain(ScrError *e);
 void scr_error_release(ScrError *e); /* dispatches through e->vt */
 void *scr_error_retain_v(void *e);
 void scr_error_release_v(void *e);
-void scr_error_trace(void *e, ScrTraceVisit visit, void *ctx); /* no headered children */
+void scr_error_trace(void *e, ScrTraceVisit visit, void *ctx); /* visits the expando bag */
 ScrTraceFn scr_error_trace_arg(void); /* &scr_error_trace when traced, else NULL */
 
 /* True when a thrown hierarchy object (SCR_EXC_OBJ payload) is an Error —
@@ -5615,6 +5617,7 @@ typedef struct ScrDynObjExt {
   const char *cname; /* static literal, never owned */
   ScrDyn *hidden;    /* owned; the own NON-ENUMERABLE / accessor table */
   ScrDyn *slots;     /* owned; scriptc's internal-slot table */
+  struct ScrError *err; /* owned, traced: the Error this object is the dyn side of (scr_dyn_from_error) */
   /* ARRAY receivers only: the own ENUMERABLE named properties of a dyn
    * array (an OBJ dyn, owned). `exec`'s result is the motivating owner —
    * `index`, `input`, `groups` (and `indices`) ride a real array — but any
@@ -7536,7 +7539,7 @@ ScrDyn *scr_error_nonerr_payload(const ScrError *e);
 /* The cache's runtime-internal access pair (scr_json.c owns the storage;
  * the gated extraction reads/writes through these). */
 ScrError *scr_errdyn_err_of(const ScrDyn *d); /* +1 or NULL */
-void scr_errdyn_put(ScrError *e, ScrDyn *d);  /* retains both sides */
+void scr_errdyn_put(ScrError *e, ScrDyn *d);  /* pairs them: each holds the other */
 /* ToBoolean over the dyn kind (JS-exact); borrowed, never throws. */
 bool scr_dyn_truthy(const ScrDyn *d);
 /* `typeof v === "object"` over a dyn value — the emitted test both

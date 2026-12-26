@@ -27,7 +27,16 @@ static double scr_error_stack_limit = 10;
 double scr_error_stack_limit_get(void) { return scr_error_stack_limit; }
 void scr_error_stack_limit_set(double v) { scr_error_stack_limit = v; }
 
-void scr_error_set_traced(void) { scr_error_traced = true; }
+static bool scr_error_headered;
+void scr_error_set_traced(void) { scr_error_traced = true; scr_error_headered = true; }
+/* Runtime-made errors carry a cycle header when the program's fixpoint marked them (scr_error_traced: every release is then a
+ * candidate) or when the checked-dynamic tree is linked: an error and the dyn node built for it hold each other (scr_json.c), so
+ * the collector must be able to walk the pair. In the second case alone only scr_error_ring_release makes a candidate. */
+static void (*scr_error_ring_release)(struct ScrError *e) = NULL;
+void scr_error_install_ring(void (*fn)(struct ScrError *e)) {
+  scr_error_headered = true;
+  scr_error_ring_release = fn;
+}
 
 static const char *const scr_error_names[SCR_ERR_KINDS] = {
     "Error", "TypeError", "RangeError", "SyntaxError",
@@ -63,11 +72,10 @@ int scr_error_kind_of(const ScrError *e) {
   return -1;
 }
 
-void scr_error_trace(void *e, ScrTraceVisit visit, void *ctx) {
-  /* name/message are strings — never collector-headered; nothing to visit. */
-  (void)e;
-  (void)visit;
-  (void)ctx;
+void scr_error_trace(void *obj, ScrTraceVisit visit, void *ctx) {
+  /* name/message are strings — never collector-headered. The expando bag is a counted dyn node. */
+  const ScrError *e = (const ScrError *)obj;
+  if (e->props != NULL) visit(e->props, ctx);
 }
 
 static size_t scr_err_ext_count;
@@ -168,7 +176,7 @@ void scr_error_mark_own(ScrError *e, int which) {
 
 static void scr_error_gcfree(void *obj) {
   ScrError *e = (ScrError *)obj;
-  if (e->props != NULL && scr_error_props_drop != NULL) scr_error_props_drop(obj);
+  e->props = NULL; /* traced (scr_error_trace): the collector has already accounted for it */
   scr_str_release(e->name);
   scr_str_release(e->message);
   scr_str_release(e->code); /* NULL-safe: absent on most errors */
@@ -200,7 +208,7 @@ static void scr_domex_gcfree(void *obj) {
 static void scr_error_reld(void *obj) {
   ScrError *e = (ScrError *)obj;
   if (--e->rc == 0) {
-    if (scr_error_traced) scr_cyc_on_dead(e);
+    if (scr_error_headered) scr_cyc_on_dead(e);
     if (e->props != NULL && scr_error_props_drop != NULL) scr_error_props_drop(obj);
     scr_str_release(e->name);
     scr_str_release(e->message);
@@ -208,10 +216,12 @@ static void scr_error_reld(void *obj) {
     scr_str_release(e->stack); /* NULL-safe: absent until `.stack` is read */
     if (scr_err_ext_count) scr_err_ext_drop(e);
     scr_obj_free_note();
-    if (scr_error_traced) scr_cyc_free(e);
+    if (scr_error_headered) scr_cyc_free(e);
     else free(e);
   } else if (scr_error_traced) {
     scr_cyc_on_release(e); /* possible cycle root; may collect */
+  } else if (e->props != NULL && scr_error_ring_release != NULL) {
+    scr_error_ring_release(e);
   }
 }
 
@@ -240,7 +250,7 @@ ScrVt scr_error_vts[SCR_ERR_KINDS] = {
 ScrError *scr_error_retain(ScrError *e) {
   if (e && e->rc != SIZE_MAX) {
     e->rc++;
-    if (scr_error_traced) scr_cyc_mark_live(e);
+    if (scr_error_headered) scr_cyc_mark_live(e);
   }
   return e;
 }
@@ -282,7 +292,7 @@ static ScrError *scr_error_alloc(int kind) {
   size_t size = kind == SCR_ERR_DOMEX ? sizeof(ScrDomException) : sizeof(ScrError);
   void (*gcfree)(void *) = kind == SCR_ERR_DOMEX ? &scr_domex_gcfree : &scr_error_gcfree;
   ScrError *e;
-  if (scr_error_traced) {
+  if (scr_error_headered) {
     e = scr_cyc_alloc(size, &scr_error_trace, gcfree);
   } else {
     e = calloc(1, size);
