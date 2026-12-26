@@ -76,6 +76,27 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+# lab/dynmysql: PGDIAG=1 (extra_env) traces the socket calls of every built arm and of Node, and times corpus 27250 with every compiler
+if [ "${PGDIAG:-0}" = 1 ]; then
+  sudo apt-get update -q >/dev/null && sudo apt-get install -y -q strace >/dev/null
+  row=$WT_DIR/tests/corpus/27250-nodelay-set-before-connect.ts
+  for side in "${sides[@]}"; do for be in c llvm; do
+    $BENCH_NODE "$(cli_of $side)" build "$row" --backend $be -o "$BENCH_WORK/out/row-$side-$be" && { echo "row27250 $side $be:"; ( TIMEFORMAT='wall %R s'; time timeout 120 "$BENCH_WORK/out/row-$side-$be" ); }
+  done; done
+  port=$ZAPO_TEST_PG_PORT
+  traces=()
+  for a in node "${arms[@]}"; do
+    label=${a%%:*}; f=$BENCH_WORK/result/$label.strace
+    if [ "$a" = node ]; then cmd=("$BENCH_NODE" --import tsx "packages/fake-server/bench-messaging-$store/messaging.bench.ts"); else cmd=("${a#*:}"); fi
+    $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
+    ( cd "$TREE" && ZAPO_BENCH_STORE="$store" ZAPO_BENCH_JSON=1 timeout 1800 strace -f -tt -T -yy -s 0 -e trace=connect,setsockopt,sendto,sendmsg,recvfrom,recvmsg,read,write,writev -o "$f" "${cmd[@]}" > "$BENCH_WORK/result/$label.stdout.txt" 2> "$BENCH_WORK/result/$label.stderr.txt" ); echo "$label rc=$?"
+    grep -E "elapsed|perSec" "$BENCH_WORK/result/$label.stdout.txt" | head -12
+    traces+=("$f")
+  done
+  python3 "$BENCH_DIR/harness/pgdiag.py" "$port" "${traces[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  rm -f "${traces[@]}"
+  exit 0
+fi
 # lab/dynmysql: LABCEN=1 (extra_env, with a target that carries scr_labcen.h) runs the built binary once and prints the dyn census
 if [ "${LABCEN:-0}" = 1 ]; then
   bin=${arms[0]#*:}
