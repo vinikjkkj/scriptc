@@ -750,7 +750,7 @@ export interface ClassMeta {
     }
     out.push(
       `    scr_obj_free_note();`,
-      s.traced ? `    scr_cyc_free(o);` : `    scr_ec_free(o);`, `    free(o);`,
+      s.traced ? `    scr_cyc_free(o);` : `    scr_ec_free(o); free(o);`,
       ...(s.traced
         ? [`  } else${lazyCycleGateC(E, meta.def, s.fields) === null ? "" : ` if (${lazyCycleGateC(E, meta.def, s.fields)})`} {`, `    scr_cyc_on_release(o); /* possible cycle root; may collect */`, `  }`]
         : [`  }`]),
