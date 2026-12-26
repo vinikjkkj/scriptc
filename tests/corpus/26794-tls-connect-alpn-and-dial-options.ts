@@ -112,7 +112,10 @@ server.listen(0, "127.0.0.1", async () => {
       s.once("data", () => {
         console.log("h2 server speaks first");
         s.destroy();
-        h2.close();
+        // a server that shares no protocol with the client says so in an alert, whose code the error carries
+        const refused = tls.connect(box({ host: "127.0.0.1", port: h2port, rejectUnauthorized: false, ALPNProtocols: ["foo"] }));
+        refused.on("error", (e) => console.log("no shared protocol", (e as NodeJS.ErrnoException).code));
+        refused.on("close", () => h2.close());
       });
     });
     s.on("error", () => console.log("h2 error"));
