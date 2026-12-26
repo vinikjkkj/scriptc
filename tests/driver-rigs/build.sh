@@ -11,10 +11,15 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/entries.sh"
 mkdir -p "$(dirname "$out")"
 cd "$here"
-timeout 19800 node "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.bin" > "$out.txt" 2>&1
+# the complete user-form programs need more than Node's default heap on a 16 GB runner; the compiler's own peak RSS and
+# wall time go to the job log.
+clock=()
+[ -x /usr/bin/time ] && clock=(/usr/bin/time -f "compile: peak %M kB, wall %es, cpu %Us+%Ss" -o "$out.time")
+timeout 19800 "${clock[@]}" node --max-old-space-size=12288 "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.bin" > "$out.txt" 2>&1
 rc=$?
 echo "rc=$rc" >> "$out.txt"
 # keep the binary of a successful build (uploaded as its own artifact); drop a partial one
 [ "$rc" = 0 ] || rm -f "$out.bin"
 echo "$driver: $(tail -1 "$out.txt") errors=$(grep -c ' - error SC' "$out.txt")"
+[ -f "$out.time" ] && tail -1 "$out.time"
 exit 0
