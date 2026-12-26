@@ -27008,6 +27008,7 @@ function subclassMethodReadConfined(L: Lowerer, expr: ts.PropertyAccessExpressio
           name,
           jsName: method,
           valueCode: 4,
+          ...methodTextLoc(L, cls, method),
           params: irParams,
           returnType: base.returnType,
           locals: [
@@ -27080,6 +27081,13 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
     return arms;
   }
 
+/** Where the source text of the method `method` declared by class `cls` lives, for the value read from it. */
+  function methodTextLoc(L: Lowerer, cls: string, method: string): { textLoc?: SrcLoc } {
+    const decl = [...L.classes.values()].find((c) => c.def.name === cls)?.decl?.members.find((m) => ts.isMethodDeclaration(m) &&
+      ts.isIdentifier(m.name) && m.name.text === method && ts.getModifiers(m)?.some((x) => x.kind === ts.SyntaxKind.StaticKeyword) !== true);
+    return decl === undefined ? {} : { textLoc: locOf(decl) };
+  }
+
 /** The detached-function closure of class method `method` of `info` (see
    * lowerUnboundClassMethodValue); also what an object-literal method adopted
    * as a late method becomes inside its literal. */
@@ -27128,6 +27136,7 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
         name,
         jsName: method,
         valueCode: 4,
+        ...methodTextLoc(L, found.declarer.def.name, method),
         params: irParams,
         returnType: found.sig.ret,
         locals: irParams.map((p) => ({ id: p.localId, name: p.name, type: p.type, mutable: false })),
@@ -27156,6 +27165,8 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
         name,
         jsName: method,
         valueCode: 4,
+        // An override makes the value depend on the receiver, so only a method nobody overrides has one text.
+        ...(virtual ? {} : methodTextLoc(L, found.declarer.def.name, method)),
         params: irParams,
         returnType: found.sig.ret,
         locals: [

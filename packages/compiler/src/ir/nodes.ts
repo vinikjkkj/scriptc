@@ -2818,6 +2818,8 @@ export interface IrFunction {
    * only for closure targets of a program that uses `fn.text`). Absent for
    * every other function, so no backend reads it unless the table exists. */
   srcText?: string;
+  /** Where the source text of a detached method value lives, when `loc` is the read that made it: the declaration. */
+  textLoc?: SrcLoc;
   /** Set (instead of srcText) on an adapter closure body (`%fn.adapt.N.impl`,
    * lowerer funcCoerceAdapter), whose one capture (slot 0) is the function
    * value it wraps. Its text is that closure's, found at run time: the text
