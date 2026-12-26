@@ -699,6 +699,20 @@ static void scr_map_gcfree(void *o) {
   scr_cyc_free(m);
 }
 
+#ifdef SCR_RC_AUDIT
+void scr_map_mark_unfilled(ScrMap *m) { m->unfilled = true; }
+void scr_map_mark_filled(ScrMap *m) { m->unfilled = false; }
+static void scr_map_check_filled(const ScrMap *m) {
+  if (!m->unfilled) return;
+  fprintf(stderr, "scriptc: read of the unfilled snapshot of a view record (compiler defect)\n");
+  abort();
+}
+#else
+void scr_map_mark_unfilled(ScrMap *m) { (void)m; }
+void scr_map_mark_filled(ScrMap *m) { (void)m; }
+#define scr_map_check_filled(m) ((void)0)
+#endif
+
 ScrMap *scr_map_new(ScrMapKeyKind key_kind, ScrMapValKind val_kind,
                      void *(*val_retain)(void *), void (*val_release)(void *),
                      ScrTraceFn val_trace) {
@@ -762,7 +776,7 @@ void scr_map_trace_v(void *m, ScrTraceVisit visit, void *ctx) {
   scr_map_trace(m, visit, ctx);
 }
 
-double scr_map_size(const ScrMap *m) { return (double)m->nlive; }
+double scr_map_size(const ScrMap *m) { scr_map_check_filled(m);  return (double)m->nlive; }
 
 /* A RETENTION BUG IN ITS OWN RIGHT, and not a subclause of the idle
  * shrink below: clear() releases every key and value and sets nentries to
@@ -803,7 +817,7 @@ bool scr_map_has_f64(const ScrMap *m, double key) {
   return scr_map_find(m, scr_map_hash_bytes((const unsigned char *)&k, 8), k) != SCR_MAP_EMPTY;
 }
 
-bool scr_map_has_str(const ScrMap *m, const ScrStr *key) {
+bool scr_map_has_str(const ScrMap *m, const ScrStr *key) { scr_map_check_filled(m); 
   uint64_t k = scr_map_slot_from_ptr((void *)key);
   return scr_map_find(m, scr_map_hash_str(key), k) != SCR_MAP_EMPTY;
 }
@@ -1058,21 +1072,21 @@ void *scr_map_get_f64_ref(const ScrMap *m, double key) {
   return m->val_retain(scr_map_slot_to_ptr(m->entries[e].val)); /* +1 */
 }
 
-bool scr_map_get_str_f64(const ScrMap *m, const ScrStr *key, double *out) {
+bool scr_map_get_str_f64(const ScrMap *m, const ScrStr *key, double *out) { scr_map_check_filled(m); 
   size_t e = scr_map_find_str(m, key);
   if (e == SCR_MAP_EMPTY) return false;
   *out = scr_map_slot_to_f64(m->entries[e].val);
   return true;
 }
 
-bool scr_map_get_str_bool(const ScrMap *m, const ScrStr *key, bool *out) {
+bool scr_map_get_str_bool(const ScrMap *m, const ScrStr *key, bool *out) { scr_map_check_filled(m); 
   size_t e = scr_map_find_str(m, key);
   if (e == SCR_MAP_EMPTY) return false;
   *out = m->entries[e].val != 0;
   return true;
 }
 
-void *scr_map_get_str_ref(const ScrMap *m, const ScrStr *key) {
+void *scr_map_get_str_ref(const ScrMap *m, const ScrStr *key) { scr_map_check_filled(m); 
   size_t e = scr_map_find_str(m, key);
   if (e == SCR_MAP_EMPTY) return NULL;
   return m->val_retain(scr_map_slot_to_ptr(m->entries[e].val)); /* +1 */
@@ -1128,7 +1142,7 @@ double scr_map_iter_key_f64(const ScrMap *m, double i) {
   return scr_map_slot_to_f64(scr_map_iter_at(m, i)->key);
 }
 
-ScrStr *scr_map_iter_key_str(const ScrMap *m, double i) {
+ScrStr *scr_map_iter_key_str(const ScrMap *m, double i) { scr_map_check_filled(m); 
   return scr_str_retain((ScrStr *)scr_map_slot_to_ptr(scr_map_iter_at(m, i)->key));
 }
 
@@ -1147,7 +1161,7 @@ bool scr_map_iter_val_bool(const ScrMap *m, double i) {
   return scr_map_iter_at(m, i)->val != 0;
 }
 
-void *scr_map_iter_val_ref(const ScrMap *m, double i) {
+void *scr_map_iter_val_ref(const ScrMap *m, double i) { scr_map_check_filled(m); 
   return m->val_retain(scr_map_slot_to_ptr(scr_map_iter_at(m, i)->val)); /* +1 */
 }
 
@@ -1225,8 +1239,8 @@ static bool scr_map_key_is_symbol(const ScrStr *k) {
 
 static ScrArr *scr_map_keys_js_order_impl(const ScrMap *m, bool with_symbols);
 
-ScrArr *scr_map_keys_js_order(const ScrMap *m) { return scr_map_keys_js_order_impl(m, false); }
-ScrArr *scr_map_keys_js_order_all(const ScrMap *m) { return scr_map_keys_js_order_impl(m, true); }
+ScrArr *scr_map_keys_js_order(const ScrMap *m) { scr_map_check_filled(m);  return scr_map_keys_js_order_impl(m, false); }
+ScrArr *scr_map_keys_js_order_all(const ScrMap *m) { scr_map_check_filled(m);  return scr_map_keys_js_order_impl(m, true); }
 
 static ScrArr *scr_map_keys_js_order_impl(const ScrMap *m, bool with_symbols) {
 #ifdef SCR_ARRCEN_ON
@@ -1278,7 +1292,7 @@ static ScrArr *scr_map_keys_js_order_impl(const ScrMap *m, bool with_symbols) {
  * so such a walker never reaches the by-key helper's "record has no key"
  * trap. Every index pushed is LIVE, so scr_map_iter_at cannot trap either.
  * Borrows m; returns a +1 f64 array. */
-ScrArr *scr_map_slots_js_order(const ScrMap *m) {
+ScrArr *scr_map_slots_js_order(const ScrMap *m) { scr_map_check_filled(m); 
   size_t n = m->nentries;
   ScrArr *out = scr_arr_new(SCR_ELEM_F64, m->nlive);
   size_t nidx = 0;
