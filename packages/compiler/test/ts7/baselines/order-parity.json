@@ -18532,6 +18532,67 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26900-jsdoc-dotted-param-is-open.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26900-jsdoc-dotted-param-is-open.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26901-runtime-event-names-on-typed-emitter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26901-runtime-event-names-on-typed-emitter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26902-jsdoc-function-claim-keeps-identity.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26902-jsdoc-function-claim-keeps-identity.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26903-symbol-keys-on-sockets-and-errors.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26903-symbol-keys-on-sockets-and-errors.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26904-symbol-key-on-a-typed-error.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26904-symbol-key-on-a-typed-error.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26905-call-of-a-field-assigned-on-some-paths.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26905-call-of-a-field-assigned-on-some-paths.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26906-chained-write-of-an-undeclared-member.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26906-chained-write-of-an-undeclared-member.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26907-symbol-key-on-a-union-of-errors.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26907-symbol-key-on-a-union-of-errors.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26908-negated-logical-over-mixed-operands.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26908-negated-logical-over-mixed-operands.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26909-imported-symbol-as-a-literal-key/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26909-imported-symbol-as-a-literal-key/keys.cjs",
+    "<repo>/tests/corpus/26909-imported-symbol-as-a-literal-key/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2691-published-class-behind-interface.ts": {
    "order": [
     "<repo>/tests/corpus/2691-published-class-behind-interface.ts"
