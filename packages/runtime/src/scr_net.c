@@ -737,6 +737,7 @@ struct ScrNetSocket {
    * value read while connected survives destroy; never-read sockets
    * answer undefined after close */
   ScrStr *remote_cache;
+  ScrDyn *sym_bag; /* symbol-keyed properties a program stores on the socket; NULL until the first write */
   ScrStr *pending_err; /* deferred connect failure */
   /* the Error object behind pending_err, when a transport produced one
    * (tls.connect's checkServerIdentity): listeners receive it with its
@@ -985,6 +986,7 @@ void scr_net_sock_release(ScrNetSocket *s) {
     if (s->keep_linked) scr_net_idle_unlink(s);
     scr_str_release(s->pipe_path);
     scr_str_release(s->remote_cache);
+    scr_dyn_release(s->sym_bag);
     scr_net_dial_log_clear(s);
     for (size_t i = 0; i < s->dial_n; i++) scr_str_release(s->dial_ips[i]);
     free(s->dial_ips);
@@ -6135,6 +6137,12 @@ static bool scr_net_dynh_sock_set(void *h, const char *key, size_t key_len, cons
   return false;
 }
 
+static ScrDyn *scr_net_dynh_sock_sym_bag(void *h, bool create) {
+  ScrNetSocket *s = (ScrNetSocket *)h;
+  if (s->sym_bag == NULL && create) s->sym_bag = scr_dyn_new_obj();
+  return s->sym_bag;
+}
+
 static const ScrDynHandleOps scr_net_dynh_sock_ops = {
   "Socket",
   &scr_net_sock_retain_v,
@@ -6143,6 +6151,8 @@ static const ScrDynHandleOps scr_net_dynh_sock_ops = {
   &scr_net_dynh_sock_get,
   &scr_net_dynh_sock_set,
   NULL,
+  NULL,
+  &scr_net_dynh_sock_sym_bag,
 };
 
 /* ── checked-dynamic handle dispatch (SCR_DYNH_NET_SERVER ops) ─────────
