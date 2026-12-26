@@ -19904,6 +19904,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26792-tls-connect-identity-and-versions-at-run-time.ts": {
+   "order": [
+    "<repo>/tests/corpus/26792-tls-connect-identity-and-versions-at-run-time.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2680-nested-container-map-value.ts": {
    "order": [
     "<repo>/tests/corpus/2680-nested-container-map-value.ts"
