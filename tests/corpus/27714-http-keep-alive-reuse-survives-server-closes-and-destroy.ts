@@ -1,5 +1,6 @@
 // A keep-alive agent never reuses a connection the server has closed, and keeps one across a destroy() made before
 // the socket was assigned or once the response has ended: outcomes and connection counts as on Node.
+// Nine requests per agent: from the eleventh, Node warns about the error listeners its own agent piles on the socket.
 import http from "node:http";
 
 let connections = 0;
@@ -42,7 +43,7 @@ async function run(port: number): Promise<void> {
     const agent = new http.Agent({ keepAlive: true });
     const seen: string[] = [];
     const before = connections;
-    for (let i = 0; i < 40; i++) await once(port, agent, String(path), String(when), seen);
+    for (let i = 0; i < 9; i++) await once(port, agent, String(path), String(when), seen);
     const count = (k: string): number => seen.filter((s) => s === k).length;
     console.log(String(path), String(when), "end", count("end"), "errors", seen.length - count("end"), "connections", connections - before);
     agent.destroy();
