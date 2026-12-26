@@ -786,6 +786,8 @@ struct ScrNetSocket {
   bool flowing;
   /* destroySoon(): end() now, destroy once the FIN actually went out */
   bool destroy_on_finish;
+  /* destroySoon() sent the FIN inside the call: the destroy is the sweep's, after the ticks */
+  bool destroy_in_call, destroy_due;
   /* socket.bytesWritten: every byte accepted by the write paths (user
    * writes, protocol heads, pipe deliveries — plaintext on TLS sockets) */
   size_t bytes_written;
@@ -1416,7 +1418,8 @@ static void scr_net_sock_maybe_finish_write(ScrNetSocket *s) {
   if (s->destroy_on_finish) {
     /* destroySoon(): the FIN is out — tear down now (Node's 'finish'-then-
      * destroy). The close emits through the ordinary sweep. */
-    scr_net_sock_close_fd(s);
+    if (s->destroy_in_call) s->destroy_due = true;
+    else scr_net_sock_close_fd(s);
     return;
   }
   if (s->rd_eof) scr_net_sock_close_fd(s);
@@ -2976,7 +2979,7 @@ static void scr_net_sock_revive(ScrNetSocket *s) {
   s->wr_ending = false;
   s->wr_done = false;
   s->finish_pending = false;
-  s->destroy_on_finish = false;
+  s->destroy_on_finish = s->destroy_due = false;
   s->had_error = false;
   s->close_undef = false;
   s->emit_close = false;
@@ -4028,7 +4031,10 @@ void scr_net_sock_destroy_soon(ScrNetSocket *s) {
   }
   s->destroy_on_finish = true;
   s->wr_ending = true;
+  /* Node's 'finish' is never raised inside end(): the socket still counts for its server until the loop turns */
+  s->destroy_in_call = true;
   scr_net_sock_maybe_finish_write(s);
+  s->destroy_in_call = false;
 }
 
 /* end(callback): fires once the FIN went out ('finish'), from the sweep. */
@@ -4706,7 +4712,7 @@ static bool scr_net_flags_pending(void) {
   if (scr_net_proto_pending()) return true;
   for (ScrNetSocket *s = scr_net_socks; s; s = s->next) {
     if (s->pending_err || (s->emit_close && !s->close_emitted)) return true;
-    if (s->finish_pending && s->finish_ls.n > 0) return true;
+    if (s->destroy_due || (s->finish_pending && s->finish_ls.n > 0)) return true;
     if (s->wcb_ls.n > 0 && (s->wlen == s->whead || s->fd < 0)) return true;
     /* bytes already out of the kernel with a consumer waiting — decrypted
      * plaintext inside a transport, or unshifted bytes in the receive
@@ -5188,6 +5194,10 @@ static void scr_net_sweep(void) {
         scr_net_sock_release(sock);
         return;
       }
+    }
+    if (sock->destroy_due) { /* destroySoon's destroy, after the 'finish' listeners */
+      sock->destroy_due = false;
+      scr_net_sock_close_fd(sock);
     }
     if (sock->pending_err) {
       if (!scr_net_sock_fire_pending_error(sock)) {
