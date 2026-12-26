@@ -19402,6 +19402,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts": {
+   "order": [
+    "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/26645-der-that-is-not-a-key-fails-with-nodes-error.ts": {
    "order": [
     "<repo>/tests/corpus/26645-der-that-is-not-a-key-fails-with-nodes-error.ts"
@@ -20420,9 +20426,27 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27302-spread-of-a-view-granted-record.ts": {
    "order": [
     "<repo>/tests/corpus/27302-spread-of-a-view-granted-record.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts": {
+   "order": [
+    "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts": {
+   "order": [
+    "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
    ],
    "diags": []
   },
@@ -20492,6 +20516,12 @@
   "<repo>/tests/corpus/27331-widened-const-table-kept-as-a-copy.ts": {
    "order": [
     "<repo>/tests/corpus/27331-widened-const-table-kept-as-a-copy.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27332-keyed-read-of-a-large-table.ts": {
+   "order": [
+    "<repo>/tests/corpus/27332-keyed-read-of-a-large-table.ts"
    ],
    "diags": []
   },
@@ -20670,19 +20700,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts": {
-   "order": [
-    "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/main.ts": {
-   "order": [
-    "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/lib.d.ts",
-    "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/main.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
@@ -20737,6 +20754,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27461-lone-surrogate-halves-join/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27461-lone-surrogate-halves-join/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27462-lone-surrogate-halves-untyped/main.js": {
+   "order": [
+    "<repo>/tests/corpus/27462-lone-surrogate-halves-untyped/main.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2747-bytes-constructor-flavor.ts": {
    "order": [
     "<repo>/tests/corpus/2747-bytes-constructor-flavor.ts"
@@ -20782,6 +20811,19 @@
   "<repo>/tests/corpus/27500-view-of-a-plain-object-takes-no-snapshot.ts": {
    "order": [
     "<repo>/tests/corpus/27500-view-of-a-plain-object-takes-no-snapshot.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts": {
+   "order": [
+    "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/lib.d.ts",
+    "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/main.ts"
    ],
    "diags": []
   },
@@ -20884,6 +20926,36 @@
   "<repo>/tests/corpus/2765-own-key-order-across-every-enumeration.js": {
    "order": [
     "<repo>/tests/corpus/2765-own-key-order-across-every-enumeration.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27650-narrow-cold-slot-order.js": {
+   "order": [
+    "<repo>/tests/corpus/27650-narrow-cold-slot-order.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27651-long-concat-shared-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/27651-long-concat-shared-result.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27652-array-literal-spread-exact-room.ts": {
+   "order": [
+    "<repo>/tests/corpus/27652-array-literal-spread-exact-room.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27653-untyped-stream-listener-released.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27653-untyped-stream-listener-released.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27654-evalclass-beside-untyped-stream-listener.ts": {
+   "order": [
+    "<repo>/tests/corpus/27654-evalclass-beside-untyped-stream-listener.ts"
    ],
    "diags": []
   },
@@ -31356,48 +31428,6 @@
   "<repo>/tests/fixtures/node-types/worker-pool.ts": {
    "order": [
     "<repo>/tests/fixtures/node-types/worker-pool.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts": {
-   "order": [
-    "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts": {
-   "order": [
-    "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts": {
-   "order": [
-    "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts": {
-   "order": [
-    "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27461-lone-surrogate-halves-join/main.ts": {
-   "order": [
-    "<repo>/tests/corpus/27461-lone-surrogate-halves-join/main.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27462-lone-surrogate-halves-untyped/main.js": {
-   "order": [
-    "<repo>/tests/corpus/27462-lone-surrogate-halves-untyped/main.js"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/27332-keyed-read-of-a-large-table.ts": {
-   "order": [
-    "<repo>/tests/corpus/27332-keyed-read-of-a-large-table.ts"
    ],
    "diags": []
   }
