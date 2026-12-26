@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { layoutMatchStats, layoutStaleWarning, parseLayoutOrder } from "../../packages/compiler/src/backend/layout-order.js";
+import { mergeLayoutOrder } from "../../packages/compiler/src/backend/layout-profile.js";
 import { splitArgv } from "../../packages/cli/src/pgo.js";
 
 const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
@@ -51,6 +52,21 @@ describe("layoutStaleWarning", () => {
     const defined = new Set(Array.from({ length: 40 }, (_, i) => `sc_f${i}`));
     expect(layoutMatchStats(order, defined)).toEqual({ listed: 40, found: 40 });
     expect(layoutMatchStats(order, new Set())).toEqual({ listed: 40, found: 0 });
+  });
+});
+
+describe("mergeLayoutOrder", () => {
+  const names = (text: string): string[] => [...parseLayoutOrder(text).rank.keys()];
+  test("keeps what a run missed, newest first, and forgets it after three misses", () => {
+    const defined = new Set(["a", "b", "c", "d"]);
+    let file = "a\nb\nc\ngone\n";
+    file = mergeLayoutOrder("# h\nd\na\n", file, defined);
+    expect(names(file)).toEqual(["d", "a", "b", "c"]); // "gone" is not defined any more
+    file = mergeLayoutOrder("# h\na\nb\n", file, defined);
+    expect(names(file)).toEqual(["a", "b", "d", "c"]); // d missed once, c twice
+    expect(file).toMatch(/last 1 run\(s\)[^\n]*\nd\n# tier: not seen in the last 2 run\(s\)[^\n]*\nc\n/);
+    file = mergeLayoutOrder("# h\na\n", file, defined);
+    expect(names(file)).toEqual(["a", "b", "d"]); // c missed three times
   });
 });
 
@@ -153,12 +169,22 @@ console.log("done", acc);
       const full = readFileSync(orderFile, "utf8");
       expect(full).toMatch(/# tier: ran in \d+ window/);
       expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^done /);
-      // the same program run with its work switched off records under half of that: the file stays
-      r = run(["build", entry, "--backend", backend, "--pgo-run", "env PGO_TEST_SHORT=1 {bin}", "-o", bin]);
-      const listed = parseLayoutOrder(full).rank.size;
-      expect(r.status, `the full run listed ${listed} functions; ${r.stderr}`).not.toBe(0);
-      expect(r.stderr).toMatch(/was left as it was/);
-      expect(readFileSync(orderFile, "utf8")).toBe(full);
+      // the same program run with its work switched off records far less: the functions the file already lists are kept behind the new ones,
+      // and forgotten after three runs in a row that did not record them
+      const names = (text: string): string[] => [...parseLayoutOrder(text).rank.keys()];
+      const short = (): string => {
+        const s = run(["build", entry, "--backend", backend, "--pgo-run", "env PGO_TEST_SHORT=1 {bin}", "-o", bin]);
+        expect(s.status, s.stderr).toBe(0);
+        return readFileSync(orderFile, "utf8");
+      };
+      const once = short();
+      // what the short run missed is what the file holds behind the marker: at least the n functions it did not call
+      const missed = new Set(names(once.slice(once.indexOf("# tier: not seen in the last 1 run"))));
+      expect(once).toMatch(/# tier: not seen in the last 1 run/);
+      expect(missed.size).toBeGreaterThanOrEqual(n);
+      expect(names(full).filter((name) => !parseLayoutOrder(once).rank.has(name))).toEqual([]); // nothing of the full run was lost
+      expect(short()).toMatch(/# tier: not seen in the last 2 run/);
+      expect(names(short()).filter((name) => missed.has(name)).length).toBeLessThan(missed.size / 10);
     });
 
     test(`a server nobody connects to writes no order file, ${backend}`, { timeout: 900_000 }, () => {

@@ -67,7 +67,7 @@ export const VERSION = "0.0.1";
 
 export { compileC, runtimeSrcDir, type CcOptions } from "./backend/cc.js";
 export { emitModule } from "./backend/emission/emitter.js";
-export { definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic } from "./backend/layout-profile.js";
+export { definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder } from "./backend/layout-profile.js";
 export { parseLayoutOrder } from "./backend/layout-order.js";
 export type { ScrDiagnostic } from "./diagnostics/diagnostic.js";
 export { renderAll, renderDiagnostic } from "./diagnostics/render.js";

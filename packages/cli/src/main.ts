@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { analyze, compile, compileC, compileKept, compileLibrary, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources } from "@scriptc/compiler";
+import { analyze, compile, compileC, compileKept, compileLibrary, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources } from "@scriptc/compiler";
 import { defaultExecutableName } from "./paths.js";
 import { runProfiling, splitArgv } from "./pgo.js";
 
@@ -87,8 +87,9 @@ Options:
                      The command has to DRIVE the program the way it is used: the order
                      records what ran, so a server that is only started and stopped
                      gains little. A run in which a listening program got no connection
-                     writes no order file, and neither does one that covers less than
-                     half of what the existing file lists.
+                     writes no order file. An existing file is merged with the new run
+                     (what this run missed follows, for up to three runs); delete it to
+                     start over.
       --pgo-signal <regex>
                      optional: send the epoch signal (SIGUSR1) to the profiled program
                      when a line of the command's output first matches <regex> (where
@@ -522,9 +523,9 @@ async function main(): Promise<number> {
       process.stderr.write(`pgo: 3/4 order file ${orderOut}\n`);
       const profile = readFileSync(profilePath, "utf8");
       const text = layoutOrderFromProfile(profBin, profile);
-      const refusal = poorOrderRefusal(profBin, profile, text, orderOut);
+      const refusal = poorOrderRefusal(profile, text, orderOut);
       if (refusal !== null) fail(refusal);
-      writeFileSync(orderOut, text);
+      writeFileSync(orderOut, existsSync(orderOut) ? mergeLayoutOrder(text, readFileSync(orderOut, "utf8"), definedFunctionNames(profBin)) : text);
       process.stderr.write(`pgo: 4/4 ordered build\n`);
       const finalBinary = await build({ layoutOrder: orderOut });
       process.stderr.write(`scriptc: layout order applied: ${orderOut}\n`);
@@ -555,23 +556,15 @@ async function main(): Promise<number> {
   return 0;
 }
 
-/** Why the order a profiling run gave must not be written, or null. A run nobody connected to records startup only; a run that covers far
- * less than the file already there would replace a good order with a poor one. */
-function poorOrderRefusal(exe: string, profile: string, text: string, orderOut: string): string | null {
-  const listed = parseLayoutOrder(text).rank.size;
+/** Why the order a profiling run gave must not be written, or null: a run that recorded nothing, or a server nobody connected to (it
+ * records startup only). A run that merely covers less than an earlier one is merged with it, not judged. */
+function poorOrderRefusal(profile: string, text: string, orderOut: string): string | null {
   const kept = existsSync(orderOut) ? `${orderOut} was left as it was` : "no order file was written";
-  if (listed === 0) return `--pgo-run: the run recorded no function; ${kept}`;
+  if (parseLayoutOrder(text).rank.size === 0) return `--pgo-run: the run recorded no function; ${kept}`;
   const traffic = layoutProfileTraffic(profile);
   if (traffic.listens > 0 && traffic.accepts === 0) {
     return `--pgo-run: the program listened for connections and none arrived, so the run saw no traffic and recorded startup only; ${kept}. ` +
       `Make the --pgo-run command send the program the requests it serves.`;
-  }
-  if (!existsSync(orderOut)) return null;
-  const defined = definedFunctionNames(exe);
-  const old = [...parseLayoutOrder(readFileSync(orderOut, "utf8")).rank.keys()].filter((n) => defined.has(n)).length;
-  if (old >= 100 && listed * 2 < old) {
-    return `--pgo-run: this run recorded ${listed} functions and ${orderOut} already lists ${old} functions of this program, more than twice as many; ` +
-      `${kept}. Run the program as it is used, or delete the file to replace it.`;
   }
   return null;
 }
