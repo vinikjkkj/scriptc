@@ -32439,6 +32439,18 @@
     "<repo>/tests/corpus/27582-a-plugin-context-binds-the-client-s-generic-emit.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27701-instance-row-view-in-optional-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/27701-instance-row-view-in-optional-array.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27702-instance-row-view-in-tuple-map-and-result.ts": {
+   "order": [
+    "<repo>/tests/corpus/27702-instance-row-view-in-tuple-map-and-result.ts"
+   ],
+   "diags": []
   }
  }
 }

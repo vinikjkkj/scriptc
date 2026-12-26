@@ -41,7 +41,7 @@ import { INTERNAL_SLOT_WANT_TEXT } from "../emission/emit-walkers.js";
 import { mangleAsyncSpawn, mangleClassRelease, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
 import { dynMemberRows, dynStaticTable, type DynMemberClass } from "../dyn-members.js";
 import { classFieldIndex, type LlClassMeta } from "./classes.js";
-import { KINDGATE_WIDE_KINDS, kindgateJsvalLane, soleRecordArmWithFuncMember, kindgateFuncLane, kindgateInstanceLane, kindgateWideLane, readKindgateDials } from "../kindgate.js";
+import { KINDGATE_WIDE_KINDS, kindgateJsvalLane, soleRecordArmWithFuncMember, soleArmReachesView, soleValueArm, kindgateFuncLane, kindgateInstanceLane, kindgateWideLane, readKindgateDials } from "../kindgate.js";
 import { BlockBuilder } from "./blocks.js";
 import { keyIxSlotIndex, keyListSlotIndex, arrNewCall, elemAccess, llFieldType, ownMaskSlotIndex, releaseSym, srcProtoSlotIndex, toStrSlotIndex, traceAdapter, traceArg, vAdapters, viewSlotIndex } from "./shapes.js";
 import { LlvmUnsupportedError } from "./unsupported.js";
@@ -1328,14 +1328,26 @@ export class LlDyn {
    * keeps both halves including the accessor's throw, and a member that
    * may hold a FUNCTION keeps its matcher call because
    * scr_dyn_obj_member_get hands an inherited method back BOUND. */
-  dynArmHelper(t: IrType): string {
-    const key = typeKey(t);
+  /** Whether the checked cast of this record shape takes a class instance as a view of it, reading nothing at the cast. */
+  private takesInstanceView(shape: IrRecordShape): boolean {
+    return (
+      shape.tuple !== true &&
+      kindgateInstanceLane(shape, this.host.usesInstanceRecordLane) !== null &&
+      shape.view === true &&
+      shape.indexValue === undefined &&
+      !shape.fields.some((f) => this.mayHoldFunc(f.type))
+    );
+  }
+
+  dynArmHelper(t: IrType, wantSole = false): string {
+    const sole = wantSole && soleArmReachesView(t, this.host.recordsById, this.host.unionsById, (s) => this.takesInstanceView(s));
+    const key = sole ? `${typeKey(t)} sole` : typeKey(t);
     const existing = this.dynArmBuilders.get(key);
     if (existing) return existing;
     const name = this.namer.name("sc_da", key, this.dynArmBuilders.size);
     this.dynArmBuilders.set(key, name);
     const B = new BlockBuilder();
-    this.dynWalkerBody(t, name, B, true);
+    this.dynWalkerBody(t, name, B, true, sole);
     const retTy = this.valTy(t);
     this.defs.push(
       `define internal ${retTy === "i1" ? "zeroext i1" : retTy} @${name}(ptr %d, ptr %path, ptr %ok) ${FN_ATTRS} { ; arm ${key}`,
@@ -1352,7 +1364,7 @@ export class LlDyn {
    * could: a hard body refuses with the path-annotated catchable
    * TypeError (scr_dyn_check_fail), a soft one stores `false` through
    * `%ok` and returns. Every recursive edge follows the mode it is in. */
-  private dynWalkerBody(t: IrType, name: string, B: BlockBuilder, soft: boolean): void {
+  private dynWalkerBody(t: IrType, name: string, B: BlockBuilder, soft: boolean, sole = false): void {
     const key = typeKey(t);
     const host = this.host;
     const retTy = this.valTy(t);
@@ -1941,7 +1953,7 @@ export class LlDyn {
           B.startBlock(lk);
           // VIEW GRANT, INSTANCE RECEIVER (hard builder only) - emit-walkers.ts's row: the record is a view of
           // the instance and nothing is read at the cast (a getter runs at each READ of the member).
-          if (inst && !soft && shape.view === true && shape.indexValue === undefined && !shape.fields.some((f) => this.mayHoldFunc(f.type))) {
+          if ((!soft || sole) && this.takesInstanceView(shape)) {
             const lLazy = B.newLabel("dcr.vl");
             const lEager = B.newLabel("dcr.ve");
             B.condBr(isInst, lLazy, lEager);
@@ -2654,7 +2666,7 @@ export class LlDyn {
       }
       case "array": {
         const elem = t.elem;
-        const c = childC(elem);
+        const c = sole ? this.dynArmHelper(elem, true) : childC(elem);
         requireKind(DK.ARR, "dca");
         originRecover("dca");
         // The typed array this dyn array was built from, while the two still agree element for element (scr_dyn_arr_note_source).
@@ -2729,7 +2741,7 @@ export class LlDyn {
         // could not do this (its refusal names the MEMBER, at the member's
         // path) and neither could an array (the element index).
         if (!soft) {
-          const a = this.dynArmHelper(t);
+          const a = this.dynArmHelper(t, soleValueArm(def.arms) !== null);
           const okSlot = "%dcuok";
           B.entryAllocas.push(`${okSlot} = alloca i1`);
           B.line(`store i1 true, ptr ${okSlot}`);
@@ -2893,7 +2905,7 @@ export class LlDyn {
               B.condBr(lp, lTry, lAfter);
               B.startBlock(lTry);
             }
-            const a = this.dynArmHelper(arm);
+            const a = this.dynArmHelper(arm, sole && soleValueArm(def.arms) !== null);
             B.line(`store i1 true, ptr ${armOk}`);
             const av = B.tmp();
             // `zeroext` at the call site, matching the callee's own return
