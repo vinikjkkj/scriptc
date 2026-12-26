@@ -21250,6 +21250,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27604-tls-records-of-every-size-and-a-flipped-byte.ts": {
+   "order": [
+    "<repo>/tests/corpus/27604-tls-records-of-every-size-and-a-flipped-byte.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2761-function-own-properties.js": {
    "order": [
     "<repo>/tests/corpus/2761-function-own-properties.js"

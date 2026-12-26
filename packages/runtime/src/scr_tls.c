@@ -99,6 +99,7 @@
 #include "mbedtls/ctr_drbg.h"
 #include "mbedtls/entropy.h"
 #include "mbedtls/error.h"
+#include "mbedtls/gcm.h"
 #include "mbedtls/oid.h"
 #include "mbedtls/net_sockets.h" /* the MBEDTLS_ERR_NET_* codes the BIOs answer */
 #include "mbedtls/pk.h"
@@ -106,6 +107,11 @@
 #include "mbedtls/ssl_ticket.h"
 #include "../vendor/mbedtls/library/ssl_misc.h" /* handshake->new_session_tickets_count (resumed server: zero tickets, Node) */
 #include "mbedtls/x509_crt.h"
+
+/* The archive and this unit must agree on scriptc's mbedtls config (mbedtls-alt/scr_mbedtls_config.h): it changes the GCM context. */
+#if defined(__x86_64__) && !defined(MBEDTLS_GCM_ALT)
+#error "compiled without MBEDTLS_USER_CONFIG_FILE: see mbedtlsCompileArgs in backend/cc.ts"
+#endif
 
 static void scr_tls_oom(void) {
   fputs("scriptc: out of memory\n", stderr);
@@ -168,6 +174,12 @@ static void scr_tls_rng_init(void) {
   if (scr_tls_rng_ready) return;
   mbedtls_entropy_init(&scr_tls_entropy);
   mbedtls_ctr_drbg_init(&scr_tls_drbg);
+#ifdef MBEDTLS_GCM_ALT
+  if (scr_gcm_alt_context_size() != sizeof(mbedtls_gcm_context)) {
+    fputs("scriptc: libmbedtls.a and scr_tls.c were compiled with different mbedTLS configs\n", stderr);
+    abort();
+  }
+#endif
   if (mbedtls_ctr_drbg_seed(&scr_tls_drbg, mbedtls_entropy_func, &scr_tls_entropy,
                             (const unsigned char *)"scriptc-tls", 11) != 0) {
     fputs("scriptc: tls: RNG seeding failed\n", stderr);

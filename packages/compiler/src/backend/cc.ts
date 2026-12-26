@@ -1923,6 +1923,35 @@ function vendorTlsDir(): string {
   return join(runtimeSrcDir(), "..", "vendor", "mbedtls");
 }
 
+/** What every translation unit that includes an mbedTLS header compiles with, the archive's and the runtime's alike: the vendored
+ * headers plus scriptc's user config, which on x86-64 replaces mbedTLS's GCM by the AES-NI/PCLMULQDQ one of src/mbedtls-alt. A unit
+ * built without it sees another GCM context, so this is the only spelling of the include path. The revision is a hash of those
+ * sources: it names the archive's cache directory and, being a flag, keys the cached runtime objects too. */
+function mbedtlsCompileArgs(): string[] {
+  return [
+    "-I", join(vendorTlsDir(), "include"),
+    "-I", mbedtlsAltDir(),
+    '-DMBEDTLS_USER_CONFIG_FILE="scr_mbedtls_config.h"',
+    `-DSCR_MBEDTLS_ALT_REV=0x${mbedtlsAltRevision()}`,
+  ];
+}
+
+function mbedtlsAltDir(): string {
+  return join(runtimeSrcDir(), "mbedtls-alt");
+}
+
+/** The units of src/mbedtls-alt that join libmbedtls.a. */
+const MBEDTLS_ALT_SOURCES = ["scr_gcm_alt.c", "scr_gcm_orig.c"];
+
+function mbedtlsAltRevision(): string {
+  const hash = createHash("sha256");
+  for (const name of ["scr_mbedtls_config.h", "gcm_alt.h", ...MBEDTLS_ALT_SOURCES, "../scr_aes_kernels.h", "../scr_ghash_kernels.h"]) {
+    hash.update(`\0${name}\0`);
+    hash.update(readFileSync(join(mbedtlsAltDir(), name)));
+  }
+  return hash.digest("hex").slice(0, 8);
+}
+
 /** The mbedTLS archive for one flavor, compiled lazily on the first
  * TLS-using build (~15s over ~110 TUs, parallelized) and cached like the
  * engine archive — vendor/.cache/mbedtls-<version>-<flavor>/libmbedtls.a —
@@ -1944,7 +1973,7 @@ async function ensureTlsArchive(sanitize: boolean, driver: CcDriver): Promise<st
   const arArgv = driver.target !== null ? [...driver.argv.slice(0, 1), "ar"] : ["ar"];
   const vendor = vendorTlsDir();
   const cacheRoot = join(vendor, "..", ".cache");
-  const cacheDir = join(cacheRoot, `mbedtls-${MBEDTLS_VERSION}-${flavor}`);
+  const cacheDir = join(cacheRoot, `mbedtls-${MBEDTLS_VERSION}-${mbedtlsAltRevision()}-${flavor}`);
   const archive = join(cacheDir, "libmbedtls.a");
   if (await fileExists(archive)) {
     await checkToolchain(cacheDir, driver, "mbedtls");
@@ -1969,13 +1998,16 @@ async function buildTlsArchiveLocked(
 ): Promise<string> {
   const buildDir = await mkdtemp(join(cacheRoot, `build-mbedtls-${flavor}-`));
   try {
-    const sources = (await readdir(join(vendor, "library"))).filter((n) => n.endsWith(".c")).sort();
+    const sources = [
+      ...(await readdir(join(vendor, "library"))).filter((n) => n.endsWith(".c")).sort().map((n) => join(vendor, "library", n)),
+      ...MBEDTLS_ALT_SOURCES.map((n) => join(mbedtlsAltDir(), n)),
+    ];
     const cflags = [
       "-std=c11",
       ...driver.targetArgs,
       ...(sanitize ? ["-O1", "-fsanitize=address"] : ["-Os"]),
       ...gcSectionsCompileArgs(),
-      "-I", join(vendor, "include"),
+      ...mbedtlsCompileArgs(),
       "-I", join(vendor, "library"),
       ...profCflags(),
       ...layoutCovFlags(),
@@ -1986,7 +2018,8 @@ async function buildTlsArchiveLocked(
         sources.slice(i, i + width).map((src) =>
           execFileAsync(
             compileArgv[0] ?? "clang",
-            [...compileArgv.slice(1), ...cflags, "-c", join(vendor, "library", src), "-o", join(buildDir, `${basename(src, ".c")}.o`)],
+            // The alt units are the record path itself: -O2 over the archive's -Os (a later -O wins).
+            [...compileArgv.slice(1), ...cflags, ...(!sanitize && MBEDTLS_ALT_SOURCES.includes(basename(src)) ? ["-O2"] : []), "-c", src, "-o", join(buildDir, `${basename(src, ".c")}.o`)],
           ),
         ),
       );
@@ -3121,7 +3154,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
       : []),
     ...(tlsArchive
       ? [
-          "-I", join(vendorTlsDir(), "include"),
+          ...mbedtlsCompileArgs(),
           ...(tls ? [rt(join(rtDir, "scr_tls.c"))] : []),
           ...(rsaPubEnc ? [rt(join(rtDir, "scr_rsa_pubenc.c"))] : []),
           tlsArchive,
@@ -3282,6 +3315,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...gcSectionsCompileArgs(),
     "-Wno-deprecated-declarations",
     ...includeArgs,
+    ...cmdLine.filter((a) => a.startsWith("-DMBEDTLS_") || a.startsWith("-DSCR_MBEDTLS_")), // see mbedtlsCompileArgs
     ...(dynamic ? ["-DSCR_DYNAMIC"] : []),
     ...(engineOnly ? ["-DSCR_ENGINE"] : []),
     ...(engineAny ? ["-DSCR_ISL_INST"] : []),
