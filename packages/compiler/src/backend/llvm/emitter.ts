@@ -19354,6 +19354,11 @@ class LlEmitter {
       if (!def) throw new Error(`llvm emitter bug: ${e.fn} union unknown`);
       const args = e.args.map((a) => this.emitExpr(a));
       const pushing = e.fn === "readable.pushU";
+      let ucb = "null";
+      if (!pushing && args.length > 2) {
+        this.moveTemp(args[2]!); // exactly one arm runs and takes it
+        ucb = args[2]!.name;
+      }
       const entries: Record<string, string> = pushing
         ? { bytes: "scr_stream_push", string: "scr_stream_push_str", nullT: "scr_stream_push_null" }
         : { bytes: "scr_stream_write", string: "scr_stream_write_str", nullT: "scr_stream_write_null" };
@@ -19387,7 +19392,7 @@ class LlEmitter {
           B.line(`${r} = call zeroext i1 @${entry}(ptr ${args[0]!.name}, ptr ${pv})`);
         } else {
           this.declare(`declare zeroext i1 @${entry}(ptr, ptr, ptr)`);
-          B.line(`${r} = call zeroext i1 @${entry}(ptr ${args[0]!.name}, ptr ${pv}, ptr null)`);
+          B.line(`${r} = call zeroext i1 @${entry}(ptr ${args[0]!.name}, ptr ${pv}, ptr ${ucb})`);
         }
         B.line(`store i1 ${r}, ptr ${slot}`);
       };
