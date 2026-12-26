@@ -1,13 +1,14 @@
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
-import { cDefinedNames, layoutMatchStats, layoutStaleWarning, llvmDefinedNames, parseLayoutOrder, reorderLlvmText, type LayoutOrder } from "./backend/layout-order.js";
+import { createReadStream, readFileSync } from "node:fs";
+import { createInterface } from "node:readline";
+import { cDefinedNames, layoutMatchStats, layoutStaleWarning, llvmDefinedNames, parseLayoutOrder, reorderLlvmBlocks, type LayoutOrder } from "./backend/layout-order.js";
 import { tapPhase, tapped } from "./phase-tap.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { cacheRootDir, CcCompileError, compileC, compileLibArchive, layoutLinkOrderingAvailable, resolveCc, targetPlatform } from "./backend/cc.js";
 import { emitModule, emitModuleProgram } from "./backend/emission/emitter.js";
 import { coroPlans } from "./ir/coro-plans.js";
 import { emitFinalKeyReadWidths, emitFinalNarrowBridges, flushKeyReadCensus, flushNarrowBridgeCensus, keyReadCensusOnly } from "./frontend/lowering/keyread-census.js";
-import { emitLlvmModule, LlvmUnsupportedError, type LlvmEmitStats } from "./backend/llvm/emitter.js";
+import { emitLlvmBlocks, LlvmUnsupportedError, type LlvmEmitStats } from "./backend/llvm/emitter.js";
 import { checkerPanicDiag, ffiNativeBuildDiag, unsupportedDiag, libAsyncExportDiag, libAsyncSurfaceDiag, libExportUnresolvedDiag, libGenericExportDiag, libIntBoundaryDiag, libNpmIneligibleDiag, libSidecarDiag, libUnmappableSignatureDiag, iceDiag, twinMissingAdvice, isCheckerPanic, LIB_INBOUND_BYTES_TRAP_CODE, LIB_RUNTIME_TRAP_CODES, type ScrDiagnostic } from "./diagnostics/diagnostic.js";
 import { checkLibraryIntegerSlots, classSeed, hasIntSlots, numberCarrierKind, type FnIntSlots, type IntSlotConfig } from "./library/int-infer.js";
 import { loadLibraryProfile, profileRemediation, profileTeaching, type LibraryProfile } from "./library/profile.js";
@@ -1362,10 +1363,10 @@ async function warnIfLayoutOrderStale(
   const defined = new Set<string>();
   try {
     if (backend === "llvm") {
-      for (const n of llvmDefinedNames(await readFile(programPath, "utf8"))) defined.add(n);
+      for (const line of await fileLines(programPath)) for (const n of llvmDefinedNames(line)) defined.add(n);
     } else {
       for (const file of [programPath, ...programUnits.map((u) => (u.includes("/") || u.includes("\\") ? u : join(outDir, u)))]) {
-        for (const n of cDefinedNames((await readFile(file, "utf8")).split("\n"))) defined.add(n);
+        for (const n of cDefinedNames(await fileLines(file))) defined.add(n);
       }
     }
   } catch {
@@ -1761,13 +1762,25 @@ async function compileTracked(
   return linkProgram(entryPath, opts, ffi, plan, sourceTexts);
 }
 
+/** Whether any block of an emitted text (backend/text-blocks.ts) names what `ref` matches: a symbol never spans a line. */
+function textNames(blocks: readonly string[], ref: RegExp): boolean {
+  return blocks.some((block) => ref.test(block));
+}
+
+/** The lines of a file, read without ever holding it as one string. */
+async function fileLines(path: string): Promise<string[]> {
+  const lines: string[] = [];
+  for await (const line of createInterface({ input: createReadStream(path, "utf8"), crlfDelay: Infinity })) lines.push(line);
+  return lines;
+}
+
 /** The LLVM unit, written; the emitted text is local to this call so it does not outlive the write in the caller's frame. Answers
  * whether the text reads class-box members (the dyn dispatch unit must then link). */
 async function emitLlvmFile(mod: IrModule, llStats: LlvmEmitStats, llPath: string, audit: boolean, layout?: LayoutOrder): Promise<{ members: boolean; lit: boolean; procStream: boolean }> {
-  let ll = tapped("emit.llvm", () => emitLlvmModule(mod, llStats, audit));
-  if (layout !== undefined) ll = reorderLlvmText(ll, layout);
+  let ll = tapped("emit.llvm", () => emitLlvmBlocks(mod, llStats, audit));
+  if (layout !== undefined) ll = reorderLlvmBlocks(ll, layout);
   await writeEmitted(llPath, ll);
-  return { members: DYN_DISPATCH_REF.test(ll), lit: DYN_LIT_REF.test(ll), procStream: PROC_STREAM_REF.test(ll) };
+  return { members: textNames(ll, DYN_DISPATCH_REF), lit: textNames(ll, DYN_LIT_REF), procStream: textNames(ll, PROC_STREAM_REF) };
 }
 
 /** The C units (and the header a split program shares), written; the emitted text stays local to this call. */
@@ -2576,9 +2589,9 @@ export async function compileLibrary(opts: CompileLibraryOptions): Promise<Compi
       // referencing a ScrPromise window compiled out -- undefined symbols at
       // archive time. So there is no link switch to feed here and no stats
       // object to thread; the omission is deliberate and not an oversight.
-      const ll = emitLlvmModule(mod, undefined, opts.sanitize ?? false);
+      const ll = emitLlvmBlocks(mod, undefined, opts.sanitize ?? false);
       cPath = join(opts.outDir, `${stem}.lib.ll`);
-      await writeFile(cPath, ll);
+      await writeEmitted(cPath, ll);
     } catch (err) {
       if (!(err instanceof LlvmUnsupportedError)) throw err;
       // The profile PINS the emission — fail-loudly, never a lane change.
