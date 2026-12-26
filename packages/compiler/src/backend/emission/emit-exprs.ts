@@ -1417,6 +1417,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           E.line(`scr_arr_length_gate(${n.name});`);
           E.emitPendingCheck();
         }
+        if (e.zeros === true) return E.newTemp(e.type, `scr_arr_new_zeros(${n.name})`);
         const arr = E.newTemp(e.type, E.arrNewC(elem, 0));
         // The ABSENT value, one spelling for all three producers (this
         // node, setLength's growth arm, and arrayClear's tombstone write).
