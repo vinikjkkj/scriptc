@@ -2929,6 +2929,9 @@ extern ScrVt scr_emitter_vt; /* main() stamps pre/post */
 extern double scr_emitter_default_max;
 
 ScrEmitter *scr_emitter_new(void); /* +1, collector-headered */
+/* A clone's emitter: the same listener table, its own copy of _eventsCount / _maxListeners (+1). Only under
+ * SCR_EE_SHARED, which the compiler sets for a program that clones an emitter. */
+ScrEmitter *scr_emitter_fork(ScrEmitter *src);
 void scr_emitter_init(void *obj);  /* super() into the prefix (no-op today) */
 ScrEmitter *scr_emitter_retain(ScrEmitter *em);
 void scr_emitter_release(ScrEmitter *em); /* dispatches through em->vt */
