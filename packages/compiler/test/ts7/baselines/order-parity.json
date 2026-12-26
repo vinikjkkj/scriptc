@@ -20436,6 +20436,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27202-client-request-listener-registrations-chain-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/27202-client-request-listener-registrations-chain-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2721-map-callback-returning-map.ts": {
    "order": [
     "<repo>/tests/corpus/2721-map-callback-returning-map.ts"
