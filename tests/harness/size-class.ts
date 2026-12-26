@@ -2295,7 +2295,12 @@ export const TEXT_DRIFT_TOLERANCE = 256;
  * two-sweep candidate mask), always linked; scr_box_new_objd / scr_armvt_enc and the descriptor-decoding release and retain paths in scr_closure.c;
  * the static shared-box tables' constructors checks in scr_union_new_f64 / scr_union_new_bool. Against that, a box and a union no longer store three
  * function pointers each. */
-export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 72_998 : null;
+/* 2026-12-26 (perf(runtime), the cycle collector waits longer after passes that free next to nothing): STATIC_CLASS_TEXT_RECORDED 72_998 -> 73_238 (+240; win32 only).
+ * MEASURED with the local zig 0.16.0 windows-gnu cross build, --backend c, the test's own program: 73_094 without the change (+96 of drift already there), 73_238 with it
+ * (+144). The same cross build read 73_334 for the first form of the change, the figure CI reported. The collector and the string allocator are linked into every program, so
+ * the bytes cannot leave this one: the pass decision (between-turns trigger, yield bookkeeping) and a counter of large string storage. What they bought, bench run
+ * 51918251979 on the first form: messaging-memory cpu_self 0.614x, redis 0.944x, sqlite 0.969x, peak RSS unchanged. */
+export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_238 : null;
 
 /** .text VirtualSize of the canonical regex program, same commit, same lane.
  * Recorded separately rather than derived: the two classes do not move
@@ -2494,7 +2499,10 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 72_998 : null;
  * inlined where a number is made (scr_smallint_of, it was out of line at the store sites). Out of line again it would add a call to every number made. What it bought, with the
  * commits that followed it: dyn allocations on the timed workload mysql 180M -> 73.1M (number boxes 149.3M -> 42.2M) and redis 62M -> 26.9M (census runs 51897549381 and
  * 51903670199); a shared box costs 1.5 ns (C) / 2.8 ns (LLVM) against 2.6 / 3.8 for an allocated one (run 51900700192). */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 140_246 : null;
+/* 2026-12-26 (wave 2 and the cycle pacing above): REGEX_CLASS_TEXT_RECORDED 139_942 -> 140_406 (+464; win32 only). Same cross build, --backend c, the test's own program:
+ * 140_246 before the pacing change (CI run 51921227952 reported the same: the shared small-integer box inlined where a number is made, e4ff79a778, plus 80 of earlier drift),
+ * 140_406 with it (+160). */
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 140_406 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
