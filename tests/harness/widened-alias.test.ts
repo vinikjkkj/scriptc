@@ -1,4 +1,4 @@
-/* A constant table cast to a wider Record is read through, not converted (ir/widened-alias.ts). The corpus rows 27320/27321 pin the behaviour against Node, which is the
+/* A constant table cast to a wider Record is read through, not converted (ir/widened-alias.ts). The corpus rows 27330/27331 pin the behaviour against Node, which is the
  * same with and without the rule; this file pins that the rule fires where it should and nowhere else. */
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -18,9 +18,9 @@ async function helpers(row: string): Promise<number> {
 
 describe("widened casts of a constant table", () => {
   test("member reads go through the table", async () => {
-    expect(await helpers("27320-widened-const-table-read-through.ts")).toBe(1);
+    expect(await helpers("27330-widened-const-table-read-through.ts")).toBe(1);
   });
   test("a use that could tell the copy apart keeps the cast; the one plain use in the same program is read through", async () => {
-    expect(await helpers("27321-widened-const-table-kept-as-a-copy.ts")).toBe(1);
+    expect(await helpers("27331-widened-const-table-kept-as-a-copy.ts")).toBe(1);
   });
 });
