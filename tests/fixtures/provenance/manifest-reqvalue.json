@@ -1,0 +1,19 @@
+{
+  "packages": {
+    "reqleaf": {
+      "dir": "./attested-src/reqleaf",
+      "commit": "8888888888888888888888888888888888888888",
+      "repo": "https://github.com/example/reqleaf"
+    },
+    "reqplain": {
+      "dir": "./attested-src/reqplain",
+      "commit": "7777777777777777777777777777777777777777",
+      "repo": "https://github.com/example/reqplain"
+    },
+    "reqval": {
+      "dir": "./attested-src/reqval",
+      "commit": "9999999999999999999999999999999999999999",
+      "repo": "https://github.com/example/reqval"
+    }
+  }
+}
