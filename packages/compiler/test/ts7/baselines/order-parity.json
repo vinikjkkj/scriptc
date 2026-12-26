@@ -21000,6 +21000,20 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27412-jsdoc-claims-on-methods-called-short/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27412-jsdoc-claims-on-methods-called-short/lib.cjs",
+    "<repo>/tests/corpus/27412-jsdoc-claims-on-methods-called-short/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27413-buffer-methods-as-values/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27413-buffer-methods-as-values/lib.cjs",
+    "<repo>/tests/corpus/27413-buffer-methods-as-values/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/main.cjs": {
    "order": [
     "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/lib.cjs",
