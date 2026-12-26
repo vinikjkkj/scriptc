@@ -4466,10 +4466,12 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
   }
 
   /** A class FIELD read as dyn: the converter's copy, marked with the field's
-   * own array as its origin when the live view applies (arrayTypeHasLiveView). */
+   * own record or live-view array as its origin. */
   function fieldDynC(E: CEmitter, t: IrType, expr: string): string {
     const conv = toDynExprC(E, t, expr);
-    if (!arrayTypeHasLiveView(t)) return conv;
+    // A record field is the SAME object the instance holds, like the array: without the origin two reads of it are two
+    // boxes that answer false to ===.
+    if (!arrayTypeHasLiveView(t) && t.kind !== "record") return conv;
     const { retain, release } = vAdapters(t);
     const tk = cStringLiteral(Buffer.from(typeKey(t), "utf8"));
     return originMarkC(E, t, conv, expr, tk, retain, release);
