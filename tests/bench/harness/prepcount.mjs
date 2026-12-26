@@ -30,7 +30,7 @@ for (const a of process.argv.slice(2)) {
     if (r.c === 'Prepare') e.texts.add(r.a)
   }
   const tot = (c) => log.filter((r) => r.c === c).length
-  console.log(`PREP arm=${label} exit=${code} prepare=${tot('Prepare')} execute=${tot('Execute')} close=${tot('Close stmt')} query=${tot('Query')} distinct_prepared=${new Set(log.filter((r) => r.c === 'Prepare').map((r) => r.a)).size} connections=${new Set(log.map((r) => r.th)).size}`)
+  console.log(`PREP arm=${label} exit=${code} marks=${marks.length} prepare=${tot('Prepare')} execute=${tot('Execute')} close=${tot('Close stmt')} query=${tot('Query')} distinct_prepared=${new Set(log.filter((r) => r.c === 'Prepare').map((r) => r.a)).size} connections=${new Set(log.map((r) => r.th)).size}`)
   for (const [k, e] of per) console.log(`PREP arm=${label} phase=${k} prepare=${e.Prepare} execute=${e.Execute} close=${e['Close stmt']} query=${e.Query} distinct_prepared=${e.texts.size} connections=${e.conns.size}`)
   const by = new Map()
   for (const r of log) if (r.c === 'Prepare') { const s = shape(r.a); by.set(s, (by.get(s) || 0) + 1) }
