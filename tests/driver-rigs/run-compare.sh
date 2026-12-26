@@ -115,10 +115,12 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   fi
   exit $rc
 fi
+if [ "${driver#pg-idle}" != "$driver" ]; then node "$here/pg-idle-proxy.mjs" & sleep 1; fi
 timeout 300 node --no-warnings "$entry" > "$out/$driver.node.out" 2> "$out/$driver.node.err"
 echo "exit=$?" >> "$out/$driver.node.out"
 timeout 300 "$bin" > "$out/$driver.bin.out" 2> "$out/$driver.bin.err"
 echo "exit=$?" >> "$out/$driver.bin.out"
+if [ "${driver#pg-idle}" != "$driver" ]; then echo "--- node"; cat "$out/$driver.node.out" "$out/$driver.node.err"; echo "--- binary"; cat "$out/$driver.bin.out"; tail -20 "$out/$driver.bin.err"; fi
 rc=0
 for s in out err; do
   if cmp -s "$out/$driver.node.$s" "$out/$driver.bin.$s"; then

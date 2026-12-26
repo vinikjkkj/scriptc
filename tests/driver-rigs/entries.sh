@@ -8,6 +8,7 @@ case "$base" in *-llvm) backend=llvm ;; esac
 case "${base%-llvm}" in
   mysql2)           entry=mysql-entry.ts;      extra=(--npm-static mysql2) ;;
   pg)               entry=pg-entry.ts;         extra=() ;;
+  pg-idle)          entry=pg-idle.ts;          extra=() ;;
   ioredis)          entry=redis-entry.ts;      extra=() ;;
   mongodb)          entry=mongo-entry.ts;      extra=() ;;
   mysql2-connect)   entry=mysql-connect.ts;    extra=(--npm-static mysql2) ;;
