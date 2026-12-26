@@ -21037,6 +21037,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27715-box-closes-a-ring-after-its-frame-left.ts": {
+   "order": [
+    "<repo>/tests/corpus/27715-box-closes-a-ring-after-its-frame-left.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"
