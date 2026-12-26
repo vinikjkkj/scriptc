@@ -2325,7 +2325,11 @@ ScrHttpClientReq *scr_https_request_agent(ScrStr *host /*borrowed*/, double port
                                            const char *ca /*borrowed, len 0 = none*/, size_t ca_len,
                                            const ScrDyn *agent /*borrowed*/,
                                            ScrClosure *cb /*moves, nullable*/, ScrHttpRespFn fn) {
-  ScrTlsCli *cli = scr_tls_cli_new(host, reject_unauthorized, ca, ca_len);
+  /* an Agent-like object dials itself: the TLS options are its business,
+   * so nothing is parsed here (Node reads them when the agent connects) */
+  bool own = scr_http_agent_like != NULL && agent != NULL &&
+             (agent->kind == SCR_DYN_OBJ || agent->kind == SCR_DYN_OBJINST);
+  ScrTlsCli *cli = own ? NULL : scr_tls_cli_new(host, reject_unauthorized, ca, ca_len);
   return scr_http_request_agent_ex(host, port, path, method, timeout_ms, header_pairs, auto_end,
                                     agent, cb, fn, 443, &scr_tls_cli_wrap, cli);
 }
