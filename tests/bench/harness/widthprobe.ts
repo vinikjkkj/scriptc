@@ -30,8 +30,13 @@ const incoming = {
 export function runWidthProbe(): void {
     for (let i = 0; i < all.length; i += 1) {
         const m = all[i]
-        console.log('PROBE resolve ' + i + ' ' + JSON.stringify(resolveMediaPayload(m)))
-        console.log('PROBE plain ' + i + ' ' + JSON.stringify(resolvePlaintextMediaPayload(m)))
+        const r = resolveMediaPayload(m)
+        console.log(
+            'PROBE resolve ' + i + ' ' +
+                (r === null ? 'null' : [r.mediaType, r.directPath, hex(r.mediaKey), r.mimetype, String(r.fileLength), r.fileSha256 ? hex(r.fileSha256) : '-', r.fileEncSha256 ? hex(r.fileEncSha256) : '-'].join('|'))
+        )
+        const p = resolvePlaintextMediaPayload(m)
+        console.log('PROBE plain ' + i + ' ' + (p === null ? 'null' : [p.mediaType, p.directPath, p.url, p.mimetype, String(p.fileLength)].join('|')))
         const ctx = resolveSendContextInfo({
             contentLevel: { mentionedJids: ['1@s.whatsapp.net'], isSpoiler: true },
             optionsLevel: { expirationSeconds: 86400, ephemeralSettingTimestamp: 1700000000 },
