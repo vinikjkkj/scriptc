@@ -109,6 +109,20 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+# lab/dynmysql: LABDUMP=1 uploads the emitted C of each side and stops. LABPATCH=<script under harness/> rewrites a copy of the candidate's
+# kept C by hand, rebuilds only the native stage (--from-kept) and A/Bs it as cand:patched against base:unpatched (same build).
+if [ -n "${LABDUMP:-}" ]; then
+  for side in "${sides[@]}"; do tar czf "$ART/c-$side.tar.gz" -C "$BENCH_WORK/out/$side/build" --exclude='*.bin' . && ls -l "$ART/c-$side.tar.gz"; done
+  exit 0
+fi
+if [ -n "${LABPATCH:-}" ]; then
+  o=$BENCH_WORK/out/cand; rm -rf "$o/patched"; cp -r "$o/build" "$o/patched"
+  python3 "$BENCH_DIR/harness/$LABPATCH" "$o/patched" || { echo "patch script failed"; exit 1; }
+  k=$(ls "$o/patched"/*.keep.json | head -1); s0=$(date +%s)
+  (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/patched.bin") > "$o/patched.build.log" 2>&1 || { tail -40 "$o/patched.build.log"; echo "patched build failed"; exit 1; }
+  echo "patched rebuild secs=$(( $(date +%s) - s0 ))"; size "$o/messaging-$store-$BACKEND.bin" "$o/patched.bin"
+  arms=("base:$o/messaging-$store-$BACKEND.bin" "cand:$o/patched.bin")
+fi
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
