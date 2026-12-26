@@ -32205,6 +32205,13 @@
     "<repo>/tests/corpus/27482-optional-and-tag-additions-to-connect-options-keep-every-key/main.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27483-a-generic-export-crossed-untyped-works-on-its-own-arrays/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27483-a-generic-export-crossed-untyped-works-on-its-own-arrays/lib.ts",
+    "<repo>/tests/corpus/27483-a-generic-export-crossed-untyped-works-on-its-own-arrays/main.ts"
+   ],
+   "diags": []
   }
  }
 }
