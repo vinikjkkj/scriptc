@@ -4075,7 +4075,9 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   // bytes<u8> so that `x instanceof Uint8Array` can still discriminate an
   // `ArrayBuffer | Uint8Array` arm -- the test that rules out mapping the
   // two to one type. Members lower per-member like any stdlib surface.
-  if (isStdlibInterface("ArrayBuffer")) return bytesOf("buf");
+  // SharedArrayBuffer only as a TYPE: no lowering builds one as a value, so
+  // lib's `ArrayBufferLike` (what `buf.buffer` is declared) is an ArrayBuffer.
+  if (isStdlibInterface("ArrayBuffer") || isStdlibInterface("SharedArrayBuffer")) return bytesOf("buf");
   if (isStdlibInterface("Uint8Array")) return bytesOf("u8");
   if (isStdlibInterface("Uint8ClampedArray")) return bytesOf("u8c");
   if (isStdlibInterface("Float16Array")) return bytesOf("f16");

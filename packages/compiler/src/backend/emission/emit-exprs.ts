@@ -1999,6 +1999,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             // 0 for owners, the view's offset into its owner for a
             // DataView. Never throws.
             return E.newTemp(e.type, `scr_bytes_byte_offset(${r.name})`);
+          case "arrayBuffer":
+            // +1: the one window cached on the owner, so x.buffer === x.buffer.
+            return E.newTemp(e.type, `scr_bytes_array_buffer(${r.name})`);
           case "dataViewNew": {
             // new DataView(x.buffer, byteOffset?, byteLength?) — receiver
             // is x itself (the frontend peeled `.buffer`). Omitted offset
