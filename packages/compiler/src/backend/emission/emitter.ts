@@ -3527,15 +3527,29 @@ function labRecords(r: EmittedProgram): EmittedProgram {
     const traced = all.includes(`&sc_rgcfree_${suffix})`) || all.includes(`&sc_gcfree_${suffix})`);
     process.stderr.write(`RDEF ${k} ${name} ${traced ? "cyc" : "plain"} [${fields.join("|")}] ${m[2]!.slice(0, 200)}\n`);
   }
+  const sites = new Map<string, number>();
   const unit = (text: string): string => {
     let cur = 0;
+    let site = 0;
+    let conv = false;
     return text.split("\n").map((l) => {
       if (/^[A-Za-z].*\{\r?$/.test(l)) {
         const f = /\bsc_r?(?:release|new|gcfree)_(\w+)\(/.exec(l);
         cur = f ? (ids.get(f[1]!) ?? 0) : 0;
+        const n = /\b(\w+)\(/.exec(l)?.[1];
+        site = 0;
+        if (n) {
+          site = sites.get(n) ?? sites.size + 1;
+          if (!sites.has(n)) { sites.set(n, site); process.stderr.write(`USITE ${site} ${n}\n`); }
+          conv = /^sc_d[a-z]*_/.test(n);
+        }
+        return l;
       }
-      if (cur === 0) return l;
-      return l
+      let out = l.replace(/scr_lab_ut = (\d+), /g, `scr_lab_ut = $1, scr_lab_site = ${site}, `);
+      if (!conv && site && /\bsc_d[acf]_\w+\(/.test(out) && /^\s+[A-Za-z_(*]/.test(out) && !/^\s+(?:else|case|return)\b/.test(out)) out = out.replace(/^(\s+)/, `$1{ scr_lab_ctx = ${site}; } `);
+      else if (!conv && site && /^\s+return\b.*\bsc_d[acf]_\w+\(/.test(out)) out = out.replace(/^(\s+)/, `$1scr_lab_ctx = ${site}; `);
+      if (cur === 0) return out;
+      return out
         .replace("scr_obj_alloc_note();", `{ extern void scr_lab_rec(unsigned, unsigned long, int); scr_lab_rec(${cur}, sizeof *o, 1); } scr_obj_alloc_note();`)
         .replace("scr_obj_free_note();", `{ extern void scr_lab_rec(unsigned, unsigned long, int); scr_lab_rec(${cur}, 0, -1); } scr_obj_free_note();`);
     }).join("\n");

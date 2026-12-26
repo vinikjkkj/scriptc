@@ -23,32 +23,54 @@ long scr_union_live_count(void) { return scr_live_unions; }
  * (0 = a construction the runtime does itself). Dumped to stderr at exit: UCEN <type> <allocated> <live at the peak of all boxes> <live at exit>. */
 #include <stdio.h>
 #include <stdlib.h>
-unsigned scr_lab_ut = 0;
+unsigned scr_lab_ut = 0, scr_lab_site = 0, scr_lab_ctx = 0;
 #define LAB_TYPES 8192u
 #define LAB_SLOTS (1u << 22)
-static unsigned long long lab_alloc[LAB_TYPES], lab_live[LAB_TYPES], lab_peak[LAB_TYPES], lab_total, lab_top;
-static struct { void *p; unsigned k; } *lab_map;
+#define LAB_KEYS (1u << 16)
+#include <time.h>
+static unsigned long long lab_total, lab_top;
+typedef struct { unsigned k, site, ctx; unsigned long long alloc, live, peak, deaths, life_ms; } LabKey;
+static LabKey lab_keys[LAB_KEYS];
+static struct { void *p; unsigned key, born; } *lab_map;
 static unsigned lab_at(void *p) { return (unsigned)((((uintptr_t)p >> 4) * 0x9E3779B97F4A7C15ull) >> 42); }
+static unsigned lab_ms(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (unsigned)(t.tv_sec * 1000 + t.tv_nsec / 1000000); }
 static void lab_dump(void) {
+  static unsigned long long al[LAB_TYPES], pk[LAB_TYPES], lv[LAB_TYPES];
+  for (unsigned i = 0; i < LAB_KEYS; i++) {
+    LabKey *e = &lab_keys[i];
+    if (!e->alloc) continue;
+    al[e->k] += e->alloc; pk[e->k] += e->peak; lv[e->k] += e->live;
+    if (e->peak >= 500 || e->alloc >= 100000)
+      fprintf(stderr, "USIT %u %u %u %llu %llu %llu %llu\n", e->k, e->site, e->ctx, e->alloc, e->peak, e->live, e->deaths ? e->life_ms / e->deaths : 0);
+  }
   for (unsigned k = 0; k < LAB_TYPES; k++)
-    if (lab_alloc[k]) fprintf(stderr, "UCEN %u %llu %llu %llu\n", k, lab_alloc[k], lab_peak[k], lab_live[k]);
+    if (al[k]) fprintf(stderr, "UCEN %u %llu %llu %llu\n", k, al[k], pk[k], lv[k]);
   fprintf(stderr, "UCEN-TOTAL peak %llu\n", lab_top);
 }
+void scr_lab_rec_dump(void);
+void scr_lab_flush(void) { static int done; if (done) return; done = 1; if (lab_map) lab_dump(); scr_lab_rec_dump(); }
 static void lab_born(void *p) {
   unsigned k = scr_lab_ut < LAB_TYPES ? scr_lab_ut : 0;
+  unsigned site = k ? scr_lab_site : 0, ctx = k ? scr_lab_ctx : 0;
   scr_lab_ut = 0;
-  if (!lab_map) { lab_map = calloc(LAB_SLOTS, sizeof *lab_map); if (!lab_map) return; atexit(lab_dump); }
+  if (!lab_map) { lab_map = calloc(LAB_SLOTS, sizeof *lab_map); if (!lab_map) return; atexit(scr_lab_flush); }
+  unsigned h = (unsigned)(((k * 0x9E3779B1u) ^ (site * 0x85EBCA6Bu) ^ (ctx * 0xC2B2AE35u)) >> 16);
+  while (lab_keys[h].alloc && (lab_keys[h].k != k || lab_keys[h].site != site || lab_keys[h].ctx != ctx)) h = (h + 1) & (LAB_KEYS - 1);
+  LabKey *e = &lab_keys[h];
+  e->k = k; e->site = site; e->ctx = ctx; e->alloc++; e->live++; lab_total++;
   unsigned i = lab_at(p);
   while (lab_map[i].p && lab_map[i].p != p) i = (i + 1) & (LAB_SLOTS - 1);
-  lab_map[i].p = p; lab_map[i].k = k + 1;
-  lab_alloc[k]++; lab_live[k]++; lab_total++;
-  if (lab_total >= lab_top + 2048) { lab_top = lab_total; for (unsigned t = 0; t < LAB_TYPES; t++) lab_peak[t] = lab_live[t]; }
+  lab_map[i].p = p; lab_map[i].key = h + 1; lab_map[i].born = lab_ms();
+  if (lab_total >= lab_top + 2048) { lab_top = lab_total; for (unsigned t = 0; t < LAB_KEYS; t++) lab_keys[t].peak = lab_keys[t].live; }
 }
 static void lab_died(void *p) { /* the slot stays as a tombstone for its address; a new box there takes it again */
   if (!lab_map) return;
   unsigned i = lab_at(p);
   while (lab_map[i].p && lab_map[i].p != p) i = (i + 1) & (LAB_SLOTS - 1);
-  if (lab_map[i].p && lab_map[i].k) { lab_live[lab_map[i].k - 1]--; lab_total--; lab_map[i].k = 0; }
+  if (lab_map[i].p && lab_map[i].key) {
+    LabKey *e = &lab_keys[lab_map[i].key - 1];
+    e->live--; e->deaths++; e->life_ms += lab_ms() - lab_map[i].born; lab_total--; lab_map[i].key = 0;
+  }
 }
 
 static void scr_union_trace(void *o, ScrTraceVisit visit, void *ctx) {
@@ -202,14 +224,14 @@ void scr_union_trace_v(void *u, ScrTraceVisit visit, void *ctx) {
 static long labr_all[LABR], labr_live[LABR], labr_peak[LABR];
 static unsigned long labr_size[LABR];
 static long labr_bytes, labr_top, labr_shot;
-static void labr_dump(void) {
+void scr_lab_rec_dump(void) {
   for (int k = 1; k < LABR; k++)
     if (labr_all[k] != 0) fprintf(stderr, "RCEN %d %ld %ld %ld %lu\n", k, labr_all[k], labr_peak[k], labr_live[k], labr_size[k]);
   fprintf(stderr, "RCEN-TOTAL peak-bytes %ld exit-bytes %ld\n", labr_top, labr_bytes);
 }
 void scr_lab_rec(unsigned k, unsigned long size, int d) {
   static int reg;
-  if (!reg) { reg = 1; atexit(labr_dump); }
+  if (!reg) { reg = 1; atexit(scr_lab_flush); }
   if (k >= LABR) return;
   if (d > 0) { labr_all[k]++; labr_size[k] = size; }
   labr_live[k] += d;
