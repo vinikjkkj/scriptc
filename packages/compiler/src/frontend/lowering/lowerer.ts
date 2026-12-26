@@ -180,7 +180,7 @@ import { lowerComptime, comptimeBakeable, rejectComptimeCaptures, comptimeValueT
 import { lowerDeleteValue, lowerElemValuePosition, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, probeBindWhy, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
 import { callOnlyThisReceiverType, lowerNewTargetMember, unboundMethodThunk, recordKeyResultOk, narrowBridgeDyn, FieldTarget, bufferValueIndexOf, bufferValueOf, lowerDynObjectLiteral, lowerDynSpreadObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, numberConvAtDynWidth, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import { assertExpandoAccounting, expandoCounters, type ExpandoBind, type ExpandoMember } from "./lower-expando.js";
-import { dynCallWithThis, isWidenedValueNode, lowerRecordFieldCall, lowerObjectMethodCall, classHasOwnValueOf, classToStringDispatch, throwOnlyValueType } from "./lower-calls.js";
+import { lowerUtilTypesCall, dynCallWithThis, isWidenedValueNode, lowerRecordFieldCall, lowerObjectMethodCall, classHasOwnValueOf, classToStringDispatch, throwOnlyValueType } from "./lower-calls.js";
 import { fenceCrossBlockNsRef, nsPathPrefix } from "./lower-namespaces.js";
 import { dtsWitnessClassOf } from "./lower-twin-witness.js";
 import { pairedProtoInstanceType } from "./proto-class-consume.js";
@@ -21547,8 +21547,9 @@ export class Lowerer {
       // name and answers null — builtinImportOf owns those).
       if (ts.isBindingElement(decl) && ts.isObjectBindingPattern(decl.parent) &&
           ts.isVariableDeclaration(decl.parent.parent) && decl.parent.parent.initializer !== undefined &&
-          decl.propertyName === undefined && decl.initializer === undefined) {
-        const name = decl.name;
+          (decl.propertyName === undefined || ts.isIdentifier(decl.propertyName)) && decl.initializer === undefined) {
+        // `const { types: t } = require("util")` renames the same sub-namespace.
+        const name = decl.propertyName ?? decl.name;
         if (name === undefined || !ts.isIdentifier(name)) return null;
         const init = decl.parent.parent.initializer;
         const spec = requireSpecOf(init);
@@ -21696,6 +21697,8 @@ export class Lowerer {
     if (testServed) return testServed;
     // The util spoke owns inspect/format the same way (per-type
     // synthesized traversal helpers, compile-time format strings).
+    const utilTypesServed = lowerUtilTypesCall(this, call, bi, locOf(access));
+    if (utilTypesServed) return utilTypesServed;
     const utilServed = this.lowerUtilModuleCall(call, bi, locOf(access));
     if (utilServed) return utilServed;
     // The dgram/dns spoke owns those modules for namespace imports too
