@@ -32,6 +32,18 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
 labecho() { for _f in "$ART"/*.txt; do [ -f "$_f" ] || continue; echo "=== LABECHO $(basename "$_f") ($(wc -c < "$_f") bytes, first 30000 shown)"; head -c 30000 "$_f"; echo; echo "=== END LABECHO"; done; }
 arms=()
 if [ "$program" = rest ]; then
+  if [ -n "${BACKENDS:-}" ]; then
+    for side in "${sides[@]}"; do
+      for be in $BACKENDS; do
+        o=$BENCH_WORK/out/$side-$be
+        SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/rest-build.sh" "$be" "$o" || echo "REST build of $side/$be failed"
+        [ -f "$o/zapo-rest-mysql-$be.bin" ] && arms+=("$side-$be:$o/zapo-rest-mysql-$be.bin")
+      done
+    done
+    [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
+    $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "$REPS" --smaps "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+    summary "$BENCH_WORK/result"; report "$BENCH_WORK/result"; exit 0
+  fi
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side
     SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || echo "REST build of $side failed"
@@ -58,7 +70,18 @@ if [ "$program" = rest ]; then
 fi
 store=${program#messaging-}
 bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+if [ -n "${BACKENDS:-}" ]; then # both backends as arms of one run: plain binaries only
+  for side in "${sides[@]}"; do
+    for be in $BACKENDS; do
+      o=$BENCH_WORK/out/$side-$be
+      SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/build.sh" "$store" "$be" "$o" plain || echo "build of $side/$be failed"
+      f=$o/messaging-$store-$be.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-$be:$f"); }
+    done
+  done
+  VARIANTS=
+fi
 for side in "${sides[@]}"; do
+  [ -z "$VARIANTS" ] && break
   o=$BENCH_WORK/out/$side
   for v in $VARIANTS; do
     SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" "$v" || echo "build of $side/$v failed"
