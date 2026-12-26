@@ -12917,6 +12917,8 @@ extern bool (*scr_handle_own_extra_hook)(const ScrDyn *v, const char *key, size_
  * union or record that mentions one has a representation at all; nothing builds
  * a Blob, and the PromiseConstructor is one immortal singleton. See scr_opaque.c. */
 typedef struct ScrOpaque ScrOpaque;
+/* The hidden key a Blob instance keeps its bytes under (scr_buffer_val.c), and the test for it (scr_opaque.c). */
+#define SCR_BLOB_KEY_BYTES "\x01" "b"
 /* The WebRTC data-channel handles. Types with no values today: mapped so
  * that a record with an `RTCPeerConnection | null` field, and the Map
  * holding that record, have a representation at all. Every member still
@@ -13052,6 +13054,7 @@ ScrOpaque *scr_opaque_retain(ScrOpaque *p);
 void scr_opaque_release(ScrOpaque *p);
 void *scr_opaque_retain_v(void *p);
 void scr_opaque_release_v(void *p);
+bool scr_dyn_is_blob(const ScrDyn *d);
 ScrOpaque *scr_opaque_promise_ctor(void);
 
 /* The Date ownership pair. LIVE as of the Date-value slice:

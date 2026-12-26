@@ -9,7 +9,7 @@ import type { CEmitter } from "./emitter.js";
 import { compressFieldRuns, type FieldBlock } from "./field-loop.js";
 import { rcSitesRequested } from "./emitter.js";
 import { DYN, viewElemShape, moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
-import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, dynNeverIn, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
+import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, isBlobArm, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { cDecl, cStringLiteral, cType, elemAccess, releaseCallC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleAsyncSpawn, mangleClassStruct, mangleField, mangleFunction, mangleFnClosure, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
 import type { ClassMeta } from "./emit-shapes.js";
@@ -1457,6 +1457,10 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // union-arm matcher — bare null is not a valid dynCheck target).
         d.push(`  return d->kind == SCR_DYN_NULL;`);
         break;
+      case "opaque":
+        // The Blob arm (the one opaque a matcher is asked for).
+        d.push(`  return scr_dyn_is_blob(d);`);
+        break;
       case "undefinedT":
         // JSON text never parses to undefined, but the checked-dynamic tree can HOLD it now
         // (overflow reads/conversions under `unknown` index signatures):
@@ -2460,6 +2464,12 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // form matches every value, exactly as the predicate for `dyn` did.
         d.push(`  (void)path;`);
         if (soft) d.push(`  (void)ok;`);
+        d.push(`  return scr_dyn_retain((ScrDyn *)d);`);
+        break;
+      case "opaque":
+        // The Blob arm: the value itself, retained.
+        if (soft) d.push(`  (void)path;`);
+        d.push(fail(`  `, "handle.blob", `!scr_dyn_is_blob(d)`, `NULL`));
         d.push(`  return scr_dyn_retain((ScrDyn *)d);`);
         break;
       case "bigint":
@@ -4175,10 +4185,9 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           } else if (arm.kind === "string") {
             // The string arm boxes through the shared-empty form: a padded parameter list is hundreds of thousands of the same "".
             d.push(`  case ${i}: return scr_dyn_new_str_sh((ScrStr *)scr_union_peek(v));`);
-          } else if (dynNeverIn(arm)) {
-            // No value inhabits this arm (a Blob cannot be constructed
-            // natively), so no box can carry its tag.
-            d.push(`  case ${i}: ${E.badTagAbortC()};`);
+          } else if (isBlobArm(arm)) {
+            // The arm holds the Blob's own dyn value.
+            d.push(`  case ${i}: return scr_dyn_retain((ScrDyn *)scr_union_peek(v));`);
           } else if (arm.kind === "func") {
             // A boxable function arm crosses through the checked-dynamic
             // function boundary (the dynFrom func special case, sans name).
