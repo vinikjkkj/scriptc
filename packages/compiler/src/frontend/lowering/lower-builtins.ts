@@ -13259,7 +13259,7 @@ function allSettledDrain(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): IrEx
       (d) => ts.isInterfaceDeclaration(d) && L.isStdlibFile(d.getSourceFile()),
     );
   }
-  function isTimeoutTyped(L: Lowerer, node: ts.Expression): boolean {
+  export function isTimeoutTyped(L: Lowerer, node: ts.Expression): boolean {
     return isTimerHandleTyped(L, node, "Timeout");
   }
 
