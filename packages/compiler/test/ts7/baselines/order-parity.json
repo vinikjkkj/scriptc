@@ -20937,6 +20937,14 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/client.cjs",
+    "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/index.cjs",
+    "<repo>/tests/corpus/27417-tsc-export-star-of-a-class/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
