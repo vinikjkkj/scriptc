@@ -11843,7 +11843,7 @@ ScrNetSocket *scr_net_connect_timed(double port, ScrStr *host /*borrowed, nullab
 /* net.connect/createConnection over a RUNTIME argument (a computed-key bag, a
  * value of unknown type): Node-order validation, then the dial. +1 socket, or
  * NULL with the exception pending. Borrowed. */
-ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts);
+ScrNetSocket *scr_net_connect_dyn(const ScrDyn *a0, const ScrDyn *a1, const ScrDyn *a2); /* net.connect(...args); trailing undefined = absent */
 /* connect with a caller lookup (net.connect({ ..., lookup })): invokes
  * lookup(hostname, options, answer-closure) synchronously; answer_fn is
  * the emitted per-shape thunk that decodes the answer down to

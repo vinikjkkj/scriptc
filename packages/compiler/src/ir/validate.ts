@@ -703,7 +703,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "net.connectAttempt": { argTypes: [F64, STRING, DYN], result: NETSOCKET_T },
   "net.connectTimed": { argTypes: [F64, STRING, F64], result: NETSOCKET_T },
   "net.connectTimedCb": { argTypes: [F64, STRING, F64, { kind: "func", params: [], ret: VOID }], result: NETSOCKET_T },
-  "net.connectDyn": { argTypes: [DYN], result: NETSOCKET_T },
+  "net.connectDyn": { argTypes: [DYN, DYN, DYN], result: NETSOCKET_T },
   "net.connectCb": { argTypes: [F64, STRING, { kind: "func", params: [], ret: VOID }], result: NETSOCKET_T },
   // The lookup's exact func shape is program data (its answer callback's
   // union/record types) — checked specially in the libCall case.
