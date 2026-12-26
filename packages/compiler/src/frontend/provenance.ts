@@ -33,7 +33,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { cp, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { builtinModules } from "node:module";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve, basename, sep } from "node:path";
 import { promisify } from "node:util";
 import ts from "typescript5";
 import { canonicalRealpathSync } from "./input-tracker.js";
@@ -876,21 +876,23 @@ function sourceAliasesOf(pkgDir: string): Record<string, string[]> | undefined {
 
 const assignmentFieldsMemo = new Map<string, boolean>();
 
-/** True when the tsconfig chain above `fileName` publishes class fields as ASSIGNMENTS (useDefineForClassFields false,
- * said or implied by a target below ES2022): the JavaScript Node runs has no statement for a field without an
- * initializer. A chain that names no target says nothing, and the field keeps define semantics. */
-export function publishesFieldsAsAssignments(fileName: string): boolean {
-  const start = dirname(fileName);
-  const known = assignmentFieldsMemo.get(start);
+/** True when the package's own build publishes class fields as ASSIGNMENTS (useDefineForClassFields false, said or
+ * implied by a target below ES2022), so the JavaScript Node runs has no statement for a field without an initializer.
+ * Evidence only: the package's build script runs tsc, and the config that run reads says so. `root` is the top of the
+ * source checkout; nothing above it is the package's. Anything unsaid keeps define semantics. */
+export function publishesFieldsAsAssignments(pkgDir: string, root: string): boolean {
+  const known = assignmentFieldsMemo.get(pkgDir);
   if (known !== undefined) return known;
-  let dir = start;
-  while (!isFile(join(dir, "tsconfig.json")) && dirname(dir) !== dir) dir = dirname(dir);
+  const top = resolve(root);
+  const inTree = (file: string): boolean => file.startsWith(top + sep);
+  const scripts = (readJson(join(pkgDir, "package.json"))?.["scripts"] ?? {}) as Record<string, unknown>;
+  const build = typeof scripts["build"] === "string" ? scripts["build"] : "";
   let target: string | undefined;
   let define: boolean | undefined;
   const seen = new Set<string>();
   const load = (file: string): void => {
     const abs = resolve(file);
-    if (seen.has(abs) || !isFile(abs)) return;
+    if (seen.has(abs) || !inTree(abs) || !isFile(abs)) return;
     seen.add(abs);
     const json = readJson(abs);
     if (json === null) return;
@@ -905,15 +907,26 @@ export function publishesFieldsAsAssignments(fileName: string): boolean {
       else {
         // A workspace package of the same checkout ("tsconfig/base.json" beside the packages).
         let up = dirname(abs);
-        while (!isFile(join(up, named)) && dirname(up) !== up) up = dirname(up);
+        while (!isFile(join(up, named)) && inTree(up)) up = dirname(up);
         load(join(up, named));
       }
     }
   };
-  load(join(dir, "tsconfig.json"));
+  if (/(^|&&|;)\s*tsc(\s|$)/.test(build)) {
+    const project = /(?:^|\s)(?:-p|--project|-b|--build)\s+([^\s&;]+)/.exec(build)?.[1];
+    load(join(pkgDir, project === undefined ? "tsconfig.json" : project.endsWith(".json") ? project : join(project, "tsconfig.json")));
+  }
   const answer = define === false || (define === undefined && target !== undefined && /^es(3|5|6|201[5-9]|202[01])$/.test(target));
-  assignmentFieldsMemo.set(start, answer);
+  assignmentFieldsMemo.set(pkgDir, answer);
   return answer;
+}
+
+/** The top of the source checkout holding `pkgDir`: the cached tree is named by its commit, a manifest package is its
+ * own root. */
+export function provenanceTreeRoot(pkgDir: string, commit: string): string {
+  let dir = resolve(pkgDir);
+  while (basename(dir) !== commit && dirname(dir) !== dir) dir = dirname(dir);
+  return basename(dir) === commit ? dir : resolve(pkgDir);
 }
 
 /* ── the pipeline ─────────────────────────────────────────────────────── */
