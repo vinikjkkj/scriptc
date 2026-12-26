@@ -1986,6 +1986,38 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     E.dynBuilders.set(memoKey, name);
     const sig = `${E.link}ScrDyn *${name}(ScrDyn *d, ScrStr *k, bool opt)`;
     E.walkerProtos.push(`${sig}; /* d[k] on dyn */`);
+    const variant = lit ? process.env["SC_SITE"] : undefined;
+    if (variant) {
+      E.dynBuilders.set(memoKey, "sc_dyn_site_get");
+      const retain = variant === "3" ? "scr_dyn_retain(sc_v)" : "sc_site_retain(sc_v)";
+      E.walkerProtos.push([
+        "__attribute__((noinline)) static ScrDyn *sc_site_retain(ScrDyn *v) { return scr_dyn_retain(v); }",
+        "__attribute__((noinline)) static ScrDyn *sc_site_miss(ScrDyn *d, ScrStr *k, bool opt, uint32_t *at) {",
+        "  if (d->kind == SCR_DYN_OBJ && d->rc != SIZE_MAX && d->v.obj.ext == NULL)",
+        "    for (size_t i = 0; i < d->v.obj.len; i++)",
+        "      if (d->v.obj.entries[i].key_len == k->len && memcmp(d->v.obj.entries[i].key, k->data, k->len) == 0) { *at = (uint32_t)i; break; }",
+        "  return sc_dyn_key_get_lit(d, k, opt);",
+        "}",
+        "#define sc_dyn_site_get(dd, kk, oo) ({ static uint32_t sc_at; ScrDyn *sc_d = (dd); ScrStr *sc_k = (kk); ScrDyn *sc_r; \\",
+        "  if (__builtin_expect(sc_d->kind == SCR_DYN_OBJ && sc_d->rc != SIZE_MAX && sc_d->v.obj.ext == NULL && sc_at < sc_d->v.obj.len \\",
+        "      && (const void *)sc_d->v.obj.entries[sc_at].key == (const void *)sc_k->data && sc_d->v.obj.entries[sc_at].key_len == sc_k->len \\",
+        "      && sc_d->v.obj.entries[sc_at].value != scr_dyn_acc_slot(), 1)) { ScrDyn *sc_v = sc_d->v.obj.entries[sc_at].value; sc_r = RETAIN; } \\",
+        "  else sc_r = sc_site_miss(sc_d, sc_k, (oo), &sc_at); sc_r; })",
+      ].join("\n").replace("RETAIN", retain));
+      // variant 4: the guard and the load live in one out-of-line function; a site costs its position word and a call.
+      if (variant === "4") {
+        E.walkerProtos.push([
+          "#undef sc_dyn_site_get",
+          "__attribute__((noinline)) static ScrDyn *sc_site_hit(ScrDyn *d, ScrStr *k, bool opt, uint32_t *at) {",
+          "  if (__builtin_expect(d->kind == SCR_DYN_OBJ && d->rc != SIZE_MAX && d->v.obj.ext == NULL && *at < d->v.obj.len",
+          "      && (const void *)d->v.obj.entries[*at].key == (const void *)k->data && d->v.obj.entries[*at].key_len == k->len",
+          "      && d->v.obj.entries[*at].value != scr_dyn_acc_slot(), 1)) return scr_dyn_retain(d->v.obj.entries[*at].value);",
+          "  return sc_site_miss(d, k, opt, at);",
+          "}",
+          "#define sc_dyn_site_get(dd, kk, oo) ({ static uint32_t sc_at; sc_site_hit((dd), (kk), (oo), &sc_at); })",
+        ].join("\n"));
+      }
+    }
     // The view read is the cold side of every array read: say so where the call is compiled (the header's prototype stays attribute-free for the ABI scan).
     if (moduleUsesDynView(E.mod)) E.walkerProtos.push(`#if defined(__GNUC__) || defined(__clang__)\n__attribute__((cold)) ScrDyn *scr_dyn_view_key_get(ScrDyn *d, ScrStr *k);\n#endif`);
     const d: string[] = [`${sig} { /* d[k] on dyn */`];
@@ -2156,7 +2188,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     d.push(`  return scr_dyn_retain(scr_dyn_undefined());`);
     d.push(`}`, ``);
     E.walkerDefs.push(...d);
-    return name;
+    return variant ? "sc_dyn_site_get" : name;
   }
 
   /** The record builder's WIDE LANE, shared by every record shape that has
