@@ -21216,6 +21216,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27471-net-connect-run-time-record-allow-half-open.ts": {
+   "order": [
+    "<repo>/tests/corpus/27471-net-connect-run-time-record-allow-half-open.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27475-instanceof-url-narrows-an-unknown-value-to-its-handle.ts": {
    "order": [
     "<repo>/tests/corpus/27475-instanceof-url-narrows-an-unknown-value-to-its-handle.ts"
