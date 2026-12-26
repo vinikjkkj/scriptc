@@ -20901,6 +20901,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27600-http-write-head-leaves-with-the-first-body.ts": {
+   "order": [
+    "<repo>/tests/corpus/27600-http-write-head-leaves-with-the-first-body.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2761-function-own-properties.js": {
    "order": [
     "<repo>/tests/corpus/2761-function-own-properties.js"

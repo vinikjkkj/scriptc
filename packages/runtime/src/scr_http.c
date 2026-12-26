@@ -772,6 +772,7 @@ struct ScrHttpRes {
   struct ScrHttpRes *pipe_next; /* the next one in request order; the connection owns a ref on each */
   char *held_buf;
   size_t held_len, held_cap;
+  bool gather; /* the pieces of one head, chunk or end() collect in held_buf and leave as one send */
   bool waiting;         /* behind an earlier response */
   bool orphaned;        /* the connection gave up before this one's turn: its bytes go nowhere */
   bool destroy_on_turn; /* res.destroy() while waiting: the socket goes when it gets here */
@@ -970,12 +971,28 @@ static void scr_http_buf_str(ScrHttpBuf *b, const char *s) { scr_http_buf_append
  * then the injected Date / Connection (+Keep-Alive) / framing header. */
 static double scr_http_res_keepalive_ms(const ScrHttpRes *r);
 /* Where a response's bytes go: the socket, or its own buffer while it waits for its turn. */
+/* A piece longer than this is sent on its own instead of being copied behind what is held. */
+#define SCR_HTTP_GATHER_MAX ((size_t)64 << 10)
+
+/* Sends what was gathered for a response that has its socket. */
+static void scr_http_res_ungather(ScrHttpRes *r) {
+  if (r->waiting || r->held_len == 0) return;
+  const size_t n = r->held_len;
+  r->held_len = 0;
+  if (r->sock) scr_net_sock_write_native(r->sock, r->held_buf, n);
+}
+
 static void scr_http_res_wire(ScrHttpRes *r, const char *data, size_t len) {
   if (!r->waiting) {
-    if (r->sock) scr_net_sock_write_native(r->sock, data, len);
+    if ((!r->gather && r->held_len == 0) || len > SCR_HTTP_GATHER_MAX) {
+      scr_http_res_ungather(r);
+      if (r->sock) scr_net_sock_write_native(r->sock, data, len);
+      return;
+    }
+  } else if (r->orphaned) {
     return;
   }
-  if (r->orphaned || len == 0) return;
+  if (len == 0) return;
   if (r->held_len + len > r->held_cap) {
     size_t cap = r->held_cap ? r->held_cap : 256;
     while (cap < r->held_len + len) cap *= 2;
@@ -985,6 +1002,7 @@ static void scr_http_res_wire(ScrHttpRes *r, const char *data, size_t len) {
   }
   memcpy(r->held_buf + r->held_len, data, len);
   r->held_len += len;
+  if (!r->gather) scr_http_res_ungather(r);
 }
 
 /* Node's utcDate: "Wed, 16 Jul 2026 04:20:00 GMT" */
@@ -1103,13 +1121,17 @@ static void scr_http_res_write_raw(ScrHttpRes *r, const char *data, size_t len) 
     scr_http_res_cork_buffer(r, data, len);
     return;
   }
+  const bool outer = r->gather;
+  r->gather = true;
   if (!r->head_sent) scr_http_res_send_head(r, -1); /* streaming: chunked */
   if (r->h2_stream != NULL) {
+    r->gather = outer;
     scr_http_h2_ops->write(r->h2_stream, data, len);
     return;
   }
-  if (!r->sock || r->no_body) return;
-  if (r->chunked) {
+  if (!r->sock || r->no_body) {
+    /* nothing of the body goes out, the head still does */
+  } else if (r->chunked) {
     char size[32];
     snprintf(size, sizeof size, "%zx\r\n", len);
     if (len > 0) {
@@ -1120,6 +1142,8 @@ static void scr_http_res_write_raw(ScrHttpRes *r, const char *data, size_t len) 
   } else {
     scr_http_res_wire(r, data, len);
   }
+  r->gather = outer;
+  if (!outer) scr_http_res_ungather(r);
 }
 
 void scr_http_res_write_str(ScrHttpRes *r, ScrStr *data /*borrowed*/) {
@@ -1134,6 +1158,7 @@ void scr_http_res_write_bytes(ScrHttpRes *r, ScrBytes *data /*borrowed*/) {
  * unless the user fixed the length; the h2 lane's HEADERS frame). */
 void scr_http_res_flush_headers(ScrHttpRes *r) {
   if (!r->head_sent && !r->finished) scr_http_res_send_head(r, -1);
+  scr_http_res_ungather(r); /* a head writeHead() left behind */
 }
 
 /* cork()/uncork(): the count IS res.writableCorked; the last uncork
@@ -1209,6 +1234,7 @@ static void scr_http_res_end_raw(ScrHttpRes *r, const char *data, size_t len) {
     scr_http_queue_res_detach(r);
     return;
   }
+  r->gather = true;
   if (!r->head_sent) {
     /* whole body known NOW: Content-Length framing, Node's implicit head */
     scr_http_res_send_head(r, (long long)len);
@@ -1217,6 +1243,8 @@ static void scr_http_res_end_raw(ScrHttpRes *r, const char *data, size_t len) {
     scr_http_res_write_raw(r, data, len);
     if (r->chunked) scr_http_res_wire(r, "0\r\n\r\n", 5);
   }
+  r->gather = false;
+  scr_http_res_ungather(r);
   r->finished = true;
   if (r->waiting) return; /* 'finish' and the connection's turn come when the socket does */
   if (r->finish_ls.n > 0) scr_http_queue_res_finish(r);
@@ -1237,7 +1265,10 @@ void scr_http_res_end_bytes(ScrHttpRes *r, ScrBytes *data /*borrowed*/) {
 void scr_http_res_write_head(ScrHttpRes *r, double status) {
   if (r->head_sent) return;
   r->status = (int)status;
-  scr_http_res_send_head(r, -1); /* Node: an explicit writeHead means chunked unless CL was set */
+  /* Node's writeHead() only composes the head (chunked unless CL was set): it leaves with the first write(), end() or flushHeaders(). */
+  r->gather = true;
+  scr_http_res_send_head(r, -1);
+  r->gather = false;
 }
 
 /* writeHead(status, { ...literal headers... }): the packed form — names
