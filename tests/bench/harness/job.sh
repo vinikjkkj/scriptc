@@ -10,6 +10,9 @@ set -u
 program=${1:?program}
 ART=$BENCH_WORK/artifacts; mkdir -p "$ART" "$BENCH_WORK/out" "$BENCH_WORK/result"
 LAB=${WT_DIR:?}
+order_counts() { # how many program functions (sc_*) and runtime ones each order file of a side lists
+  for _f in "$1"/order*.txt; do [ -f "$_f" ] && echo "ORDERCOUNT ${_f#$ART/layout/}: sc_ $(grep -c '^sc_' "$_f") scr_ $(grep -c '^scr_' "$_f") all $(grep -vc '^#' "$_f")" | tee -a "$ART/ordercounts.txt"; done
+}
 BACKEND=${BACKEND:-c}; VARIANTS=${VARIANTS:-plain}; VARIANTS=${VARIANTS//,/ }; REPS=${REPS:-3}; LAYOUT=${LAYOUT:-none}
 # extra_env: K=V pairs separated by ';', never evaluated; the key must be a plain identifier
 IFS=';' read -ra _kv <<< "${EXTRA_ENV:-}"
@@ -85,6 +88,13 @@ if [ "$program" = rest ]; then
           SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order-win.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -windows &&
           arms+=("$side-windows:$o/zapo-rest-mysql-$BACKEND-windows.bin")
       fi
+      # lab/cpucore: PGO_CLI=1 adds the arm a user gets from the one command (--pgo-run, no signal), beside the harness's --layout-profile arms
+      if [ "${PGO_CLI:-0}" = 1 ]; then
+        printf '#!/bin/sh\nRR_NOSIG=1 exec %q %q --out %q --profile "$SCR_PGO_BIN" "$SCR_LAYOUT_PROFILE_OUT"\n' "$BENCH_NODE" "$BENCH_DIR/harness/rest-run.mjs" "$ART/layout/$side/cli" > "$ART/layout/$side/pgo-cmd.sh"; chmod +x "$ART/layout/$side/pgo-cmd.sh"
+        SCC_CLI=$(cli_of $side) EXTRA_ARGS="--pgo-run $ART/layout/$side/pgo-cmd.sh --pgo-timeout 900 --layout-order-out $ART/layout/$side/order-cli.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -cli &&
+          arms+=("$side-cli:$o/zapo-rest-mysql-$BACKEND-cli.bin")
+        order_counts "$ART/layout/$side"
+      fi
     fi
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
@@ -141,6 +151,12 @@ for side in "${sides[@]}"; do
       $BENCH_NODE "$(cli_of $side)" layout-order "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile-win.txt" -o "$ART/layout/$side/order-win.txt" &&
         SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order-win.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -windows
       f=$o/messaging-$store-$BACKEND-windows.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-windows:$f"); }
+    fi
+    if [ "${PGO_CLI:-0}" = 1 ]; then
+      printf '#!/bin/sh\ncd %q && %q %q %q && ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 exec "$SCR_PGO_BIN"\n' "$TREE" "$BENCH_NODE" "$BENCH_DIR/harness/resetdb.mjs" "$store" "$store" > "$ART/layout/$side/pgo-cmd.sh"; chmod +x "$ART/layout/$side/pgo-cmd.sh"
+      SCC_CLI=$(cli_of $side) EXTRA_ARGS="--pgo-run $ART/layout/$side/pgo-cmd.sh --pgo-timeout 900 --layout-order-out $ART/layout/$side/order-cli.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cli
+      f=$o/messaging-$store-$BACKEND-cli.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-cli:$f"); }
+      order_counts "$ART/layout/$side"
     fi
   fi
 done

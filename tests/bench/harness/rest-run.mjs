@@ -35,7 +35,7 @@ if (profile !== null) { // one run of a --layout-profile binary, SIGUSR1 where t
   const db = 'zapo_profile'
   const c = await mysql.createConnection({ host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' })
   await c.query(`DROP DATABASE IF EXISTS ${db}`); await c.query(`CREATE DATABASE ${db}`); await c.end()
-  const env = { ...process.env, RR_OUT: out, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, RR_SIGUSR1: '1', SCR_LAYOUT_PROFILE_OUT: profile[1] }
+  const env = { ...process.env, RR_OUT: out, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, RR_SIGUSR1: process.env.RR_NOSIG ? '' : '1', SCR_LAYOUT_PROFILE_OUT: profile[1] }
   const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'profile', db, profile[0]], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
   writeFileSync(`${out}/profile-run.stdout.txt`, r.stdout.toString()); writeFileSync(`${out}/profile-run.stderr.txt`, r.stderr.toString().slice(-20000))
   console.log(`rest profile run exit=${r.status} profile=${profile[1]}`)
