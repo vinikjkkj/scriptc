@@ -241,6 +241,29 @@ ScrStr *scr_str_replace_str(ScrStr *s, ScrStr *pat, ScrStr *rep, bool all) {
   size_t len = 0, cap = 0;
   size_t from = 0; /* bytes of s already copied */
   size_t plen = pat->len;
+  /* A replacement or subject holding a lone half at an edge is joined piece by piece, so halves meeting at a seam make their pair. */
+  if (__builtin_expect(scr_str_halved(rep) || scr_str_halved(s), 0) && plen != 0 && memchr(rep->data, '$', rep->len) == NULL) {
+    ScrStr *out = scr_str_slice(s, 0, 0);
+    size_t at16 = 0;
+    for (;;) {
+      double hit = scr_str_index_of(s, pat, (double)at16);
+      if (hit < 0) break;
+      ScrStr *head = scr_str_slice(s, (double)at16, hit);
+      ScrStr *const ops[] = {out, head, rep};
+      ScrStr *next = scr_str_join_halves(ops, 3);
+      scr_str_release(head);
+      scr_str_release(out);
+      out = next;
+      at16 = (size_t)hit + (size_t)scr_str_utf16_len(pat);
+      if (!all) break;
+    }
+    ScrStr *rest = scr_str_slice(s, (double)at16, (double)scr_str_utf16_len(s));
+    ScrStr *const ops[] = {out, rest};
+    ScrStr *next = scr_str_join_halves(ops, 2);
+    scr_str_release(rest);
+    scr_str_release(out);
+    return next;
+  }
   if (plen == 0) {
     size_t i = 0;
     for (;;) {

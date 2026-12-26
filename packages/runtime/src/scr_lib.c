@@ -5053,7 +5053,13 @@ static ScrStr *scr_str_from_units(size_t n, uint32_t (*unit)(void *, size_t), vo
       out[o++] = (char)(0x80 | (cp & 0x3F));
     }
   }
-  ScrStr *s = scr_str_new(out, o);
+  /* A half at an edge of the result keeps its identity for the join that completes it. */
+  uint32_t first = n != 0 ? unit(src, 0) : 0, last = n != 0 ? unit(src, n - 1) : 0;
+  int32_t head = first >= 0xDC00 && first <= 0xDFFF ? (int32_t)first : -1;
+  int32_t tail = last >= 0xD800 && last <= 0xDBFF ? (int32_t)last : -1;
+  ScrStr *s = head < 0 && tail < 0 ? scr_str_new(out, o)
+              : n == 1 ? scr_str_half(first)
+              : scr_str_new_halved(out, o, head, tail);
   free(out);
   return s;
 }

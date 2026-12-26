@@ -21,6 +21,7 @@
  * the mangled form and every statement carries a `source line` comment.
  */
 import { bestRank, cDefinedNames, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
+import { strLiteralCap } from "../str-literal-cap.js";
 import { canonPlanOf } from "../../ir/num-canon.js";
 import { CLOSURE_C_STRUCT, closureStaticCInit } from "../closure-layout.js";
 import type {
@@ -1620,7 +1621,7 @@ export class CEmitter {
       this.declData(`extern SCR_STR_LIT(${bytes.length + 1}) ${sym};`);
       out.push(
         `${this.link}SCR_STR_LIT(${bytes.length + 1}) ${sym} =`,
-        `    { SCR_STR_IMMORTAL, ${bytes.length}, ${bytes.length}, ${cStringLiteral(bytes)} };`,
+        `    { SCR_STR_IMMORTAL, ${bytes.length}, ${strLiteralCap(text, bytes.length)}u, ${cStringLiteral(bytes)} };`,
       );
     }
     if (this.literals.size > 0) out.push("");

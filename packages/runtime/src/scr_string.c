@@ -1153,6 +1153,7 @@ int scr_str_idle_drain(int *drained_out) {
 #endif /* SCR_RC_AUDIT */
 
 static ScrStr *scr_str_alloc(size_t len, size_t cap) {
+  if (__builtin_expect(cap - SCR_STR_HALF_BASE < SCR_STR_HALF_SPAN, 0)) cap = (size_t)SCR_STR_HALF_BASE + SCR_STR_HALF_SPAN; /* the mark range */
   /* The one fence every heap string passes through. len <= cap at every call
    * site, but checking both costs one predictable branch and makes the
    * invariant a property of this function rather than of its callers. */
@@ -1316,6 +1317,7 @@ ScrStr *scr_str_regrow(ScrStr *s, size_t newcap) {
  * register-saving prologue: the decrement that does not free, and the immortal and NULL early outs, are a handful of instructions. */
 static __attribute__((noinline)) void scr_str_release_final(ScrStr *s) {
   {
+    if (__builtin_expect(scr_str_halved(s), 0)) s->cap = s->len; /* a marked block holds exactly its bytes */
     /* A WEAK ENTRY MUST DIE WITH ITS STRING, AND IT MUST DIE HERE. Below
      * this point the block can go to the pool, to the spare slot or to
      * free(), and every one of those RECYCLES THE ADDRESS -- a stale entry
@@ -1364,6 +1366,95 @@ __attribute__((noinline)) void scr_str_release(ScrStr *s) {
   if (--s->rc == 0) scr_str_release_final(s);
 }
 
+static ScrStr *scr_str_from_span(const char *bytes, size_t len);
+static uint32_t scr_str_half_mark(int32_t head, int32_t tail) {
+  return SCR_STR_HALF_BASE | (head >= 0 ? SCR_STR_HALF_HEAD | ((uint32_t)head & 0x3FFu) : 0u) |
+         (tail >= 0 ? SCR_STR_HALF_TAIL | (((uint32_t)tail & 0x3FFu) << 10) : 0u);
+}
+
+ScrStr *scr_str_new_halved(const char *bytes, size_t len, int32_t head, int32_t tail) {
+  ScrStr *s = scr_str_alloc(len, len);
+  memcpy(s->data, bytes, len);
+  s->data[len] = '\0';
+  if (head >= 0 || tail >= 0) s->cap = scr_str_half_mark(head, tail);
+  return s;
+}
+
+ScrStr *scr_str_half(uint32_t unit) {
+  static ScrStr *halves[0x800];
+  uint32_t at = unit - 0xD800u;
+  ScrStr *s = halves[at];
+  if (s != NULL) return s;
+  s = (ScrStr *)malloc(sizeof(ScrStr) + 4);
+  if (s == NULL) scr_oom();
+  s->rc = SCR_STR_IMMORTAL;
+  s->len = 3;
+  s->cap = scr_str_half_mark(unit >= 0xDC00u ? (int32_t)unit : -1, unit < 0xDC00u ? (int32_t)unit : -1);
+  memcpy(s->data, "\xEF\xBF\xBD", 4);
+  halves[at] = s;
+  return s;
+}
+
+ScrStr *scr_str_join_halves(ScrStr *const *ops, size_t n) {
+  /* Sized first: a marked result's block must hold exactly its bytes, and each pair made is 4 bytes for the 6 of its two halves. */
+  size_t total = 0;
+  int32_t open = -1;
+  for (size_t i = 0; i < n; i++) {
+    const ScrStr *s = ops[i];
+    if (s->len == 0) continue;
+    total += (size_t)s->len;
+    if (open >= 0 && scr_str_head_half(s) >= 0) total -= 2;
+    open = scr_str_tail_half(s);
+    scr_str_size_check(total);
+  }
+  ScrStr *r = scr_str_alloc(total, total);
+  size_t off = 0;
+  int32_t head = -1;
+  open = -1;
+  for (size_t i = 0; i < n; i++) {
+    const ScrStr *s = ops[i];
+    if (s->len == 0) continue;
+    const char *p = s->data;
+    size_t l = s->len;
+    int32_t low = scr_str_head_half(s);
+    if (open >= 0 && low >= 0) {
+      uint32_t cp = 0x10000u + (((uint32_t)open - 0xD800u) << 10) + ((uint32_t)low - 0xDC00u);
+      off -= 3;
+      r->data[off++] = (char)(0xF0u | (cp >> 18));
+      r->data[off++] = (char)(0x80u | ((cp >> 12) & 0x3Fu));
+      r->data[off++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+      r->data[off++] = (char)(0x80u | (cp & 0x3Fu));
+      p += 3;
+      l -= 3;
+    } else if (off == 0) {
+      head = low;
+    }
+    memcpy(r->data + off, p, l);
+    off += l;
+    open = scr_str_tail_half(s);
+  }
+  r->data[off] = '\0';
+  if (head >= 0 || open >= 0) r->cap = scr_str_half_mark(head, open);
+  return r;
+}
+
+/* The bytes [b, e) of `s` as a string (+1), keeping the half at whichever edge of `s` they reach. */
+static ScrStr *scr_str_part(const ScrStr *s, size_t b, size_t e) {
+  if (__builtin_expect(scr_str_halved(s), 0) && b < e) {
+    int32_t head = b == 0 ? scr_str_head_half(s) : -1;
+    int32_t tail = e == s->len ? scr_str_tail_half(s) : -1;
+    if (head >= 0 || tail >= 0) return scr_str_new_halved(s->data + b, e - b, head, tail);
+  }
+  return scr_str_from_span(s->data + b, e - b);
+}
+
+/* The lone half stored at byte offset `off` of `s`, else -1. */
+static int32_t scr_str_half_at(const ScrStr *s, size_t off) {
+  if (__builtin_expect(!scr_str_halved(s), 1)) return -1;
+  if (off == 0 && scr_str_head_half(s) >= 0) return scr_str_head_half(s);
+  return off + 3 == s->len ? scr_str_tail_half(s) : -1;
+}
+
 ScrStr *scr_str_concat(ScrStr *a, ScrStr *b) {
   /* The cast is on an OPERAND, not on the sum. With 32-bit lengths
    * `a->len + b->len` is evaluated in unsigned int and WRAPS before the
@@ -1372,6 +1463,11 @@ ScrStr *scr_str_concat(ScrStr *a, ScrStr *b) {
    * catch. Same reason for every (size_t) below. */
   size_t newlen = (size_t)a->len + (size_t)b->len;
   scr_str_size_check(newlen);
+  /* One compare on the normal path (a mark lives above every capacity); the arms below never see a marked operand. */
+  if (__builtin_expect((a->cap | b->cap) >= SCR_STR_HALF_BASE, 0) && (scr_str_halved(a) || scr_str_halved(b))) {
+    ScrStr *const ops[] = {a, b};
+    return scr_str_join_halves(ops, 2);
+  }
   /* An empty operand and one ASCII byte: the shared immortal one-byte string, not a fresh block (see scr_str_new). */
   if (newlen == 1) {
     unsigned char only = (unsigned char)(a->len != 0 ? a->data[0] : b->data[0]);
@@ -1468,9 +1564,15 @@ static ScrStr *scr_str_concat_fold(ScrStr *const *ops, size_t n) {
 
 static ScrStr *scr_str_concat_n(ScrStr *const *ops, size_t n) {
   size_t total = 0;
+  uint32_t caps = 0;
   for (size_t i = 0; i < n; i++) {
     total += (size_t)ops[i]->len;
+    caps |= ops[i]->cap;
     scr_str_size_check(total);
+  }
+  if (__builtin_expect(caps >= SCR_STR_HALF_BASE, 0)) {
+    for (size_t i = 0; i < n; i++)
+      if (scr_str_halved(ops[i])) return scr_str_join_halves(ops, n);
   }
   if (total <= SCR_STR_INTERN_MAXLEN) return scr_str_concat_fold(ops, n);
   ScrStr *a = ops[0];
@@ -1885,6 +1987,8 @@ double scr_str_char_code_at(ScrStr *s, double i) {
   bool mid;
   size_t off = scr_u16_to_byte_c(s, e, (size_t)idx, &mid);
   if (off >= s->len) return NAN; /* idx >= length */
+  int32_t half = scr_str_half_at(s, off);
+  if (half >= 0) return (double)half;
   size_t adv;
   uint32_t cp = scr_utf8_decode(s->data + off, &adv);
   if (cp < 0x10000) return (double)cp;
@@ -2015,9 +2119,14 @@ ScrStr *scr_str_slice(ScrStr *s, double start, double end) {
   size_t content_len = to_b - content_b;
 
   if (!from_mid && !to_mid)
-    return scr_str_from_span(s->data + from_b, content_len);
+    return scr_str_part(s, from_b, from_b + content_len);
 
-  /* Divergence: JS would emit the lone surrogate half; we emit U+FFFD. */
+  /* A boundary inside a pair keeps the half on its side. */
+  size_t adv;
+  int32_t head = from_mid ? (int32_t)(0xDC00u + ((scr_utf8_decode(s->data + from_b, &adv) - 0x10000u) & 0x3FFu))
+                 : from_b == 0 ? scr_str_head_half(s) : -1;
+  int32_t tail = to_mid ? (int32_t)(0xD800u + ((scr_utf8_decode(s->data + to_b, &adv) - 0x10000u) >> 10))
+                 : to_b == s->len ? scr_str_tail_half(s) : -1;
   size_t total = content_len + (from_mid ? SCR_REPLACEMENT_LEN : 0) +
                  (to_mid ? SCR_REPLACEMENT_LEN : 0);
   char *tmp = malloc(total);
@@ -2030,7 +2139,7 @@ ScrStr *scr_str_slice(ScrStr *s, double start, double end) {
   memcpy(tmp + o, s->data + content_b, content_len);
   o += content_len;
   if (to_mid) memcpy(tmp + o, SCR_REPLACEMENT, SCR_REPLACEMENT_LEN);
-  ScrStr *r = scr_str_new(tmp, total);
+  ScrStr *r = scr_str_new_halved(tmp, total, head, tail);
   free(tmp);
   return r;
 }
@@ -2044,6 +2153,15 @@ ScrStr *scr_str_repeat(ScrStr *s, double count) {
   /* n is a finite non-negative integer here. Reject sizes malloc could not
    * satisfy anyway before the double→size_t conversion can overflow. */
   if (n > (double)(SCR_STR_MAX_LEN / s->len)) scr_oom();
+  if (__builtin_expect(scr_str_halved(s), 0)) { /* copies of a string that ends high and starts low make pairs */
+    size_t k = (size_t)n;
+    ScrStr **ops = (ScrStr **)malloc(k * sizeof *ops);
+    if (ops == NULL) scr_oom();
+    for (size_t i = 0; i < k; i++) ops[i] = s;
+    ScrStr *joined = scr_str_join_halves(ops, k);
+    free(ops);
+    return joined;
+  }
   size_t total = (size_t)n * s->len;
   ScrStr *r = scr_str_alloc(total, total);
   memcpy(r->data, s->data, s->len);
@@ -2101,10 +2219,9 @@ ScrStr *scr_str_char_at(ScrStr *s, double i) {
   if (off >= s->len) return scr_str_empty(); /* out of range */
   size_t adv;
   uint32_t cp = scr_utf8_decode(s->data + off, &adv);
-  if (cp >= 0x10000) {
-    /* Divergence: JS returns the lone surrogate half; we return U+FFFD. */
-    return scr_str_new(SCR_REPLACEMENT, SCR_REPLACEMENT_LEN);
-  }
+  if (cp >= 0x10000) return scr_str_half(mid ? 0xDC00u + ((cp - 0x10000u) & 0x3FFu) : 0xD800u + ((cp - 0x10000u) >> 10));
+  int32_t half = scr_str_half_at(s, off);
+  if (half >= 0) return scr_str_half((uint32_t)half);
   return scr_str_from_span(s->data + off, adv);
 }
 
@@ -2156,9 +2273,12 @@ ScrArr *scr_str_split(ScrStr *s, ScrStr *sep) {
     while (i < s->len) {
       size_t adv;
       uint32_t cp = scr_utf8_decode(s->data + i, &adv);
-      if (cp >= 0x10000) { /* two units in JS: both halves become U+FFFD */
-        scr_arr_push_ref(out, scr_str_retain((ScrStr *)&scr_lit_fffd));
-        scr_arr_push_ref(out, scr_str_retain((ScrStr *)&scr_lit_fffd));
+      int32_t half = scr_str_half_at(s, i);
+      if (cp >= 0x10000) { /* two units in JS: the two halves */
+        scr_arr_push_ref(out, scr_str_half(0xD800u + ((cp - 0x10000u) >> 10)));
+        scr_arr_push_ref(out, scr_str_half(0xDC00u + ((cp - 0x10000u) & 0x3FFu)));
+      } else if (half >= 0) {
+        scr_arr_push_ref(out, scr_str_half((uint32_t)half));
       } else {
         scr_arr_push_ref(out, scr_str_from_span(s->data + i, adv));
       }
@@ -2172,10 +2292,10 @@ ScrArr *scr_str_split(ScrStr *s, ScrStr *sep) {
                                        sep->data, sep->len);
     if (!found) break;
     size_t at = (size_t)(found - s->data);
-    scr_arr_push_ref(out, scr_str_from_span(s->data + start, at - start));
+    scr_arr_push_ref(out, scr_str_part(s, start, at));
     start = at + sep->len;
   }
-  scr_arr_push_ref(out, scr_str_from_span(s->data + start, s->len - start));
+  scr_arr_push_ref(out, scr_str_part(s, start, s->len));
   return out;
 }
 
@@ -2198,6 +2318,22 @@ static ScrStr *scr_pad_impl(ScrStr *s, double maxLength, ScrStr *fill,
    * and the U+FFFD stand-in; astral chars are 4 bytes for 2 units). */
   if (target > (double)(SCR_STR_MAX_LEN / 4)) scr_oom();
   size_t pad16 = (size_t)target - len16;
+  if (__builtin_expect(scr_str_halved(s) || scr_str_halved(fill), 0)) {
+    size_t unit = scr_sidx_len(fill, scr_sidx(fill));
+    size_t k = pad16 / unit, rem = pad16 % unit;
+    ScrStr **ops = (ScrStr **)malloc((k + 2) * sizeof *ops);
+    if (ops == NULL) scr_oom();
+    ScrStr *cut = scr_str_slice(fill, 0, (double)rem);
+    size_t o = 0;
+    if (!at_start) ops[o++] = s;
+    for (size_t i = 0; i < k; i++) ops[o++] = fill;
+    ops[o++] = cut;
+    if (at_start) ops[o++] = s;
+    ScrStr *joined = scr_str_join_halves(ops, o);
+    scr_str_release(cut);
+    free(ops);
+    return joined;
+  }
   size_t fill16 = scr_sidx_len(fill, scr_sidx(fill));
   size_t reps = pad16 / fill16, rem16 = pad16 % fill16;
   /* The truncated prefix of fill: whole chars while they fit in rem16
@@ -2657,7 +2793,10 @@ ScrStr *scr_str_cp_at(ScrStr *s, double i) {
   size_t off = scr_u16_to_byte_c(s, e, (size_t)idx, &mid);
   if (off >= s->len) return scr_str_empty(); /* out of range */
   size_t adv;
-  (void)scr_utf8_decode(s->data + off, &adv);
+  uint32_t cp = scr_utf8_decode(s->data + off, &adv);
+  if (mid) return scr_str_half(0xDC00u + ((cp - 0x10000u) & 0x3FFu));
+  int32_t half = scr_str_half_at(s, off);
+  if (half >= 0) return scr_str_half((uint32_t)half);
   return scr_str_from_span(s->data + off, adv);
 }
 

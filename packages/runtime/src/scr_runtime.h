@@ -834,6 +834,30 @@ typedef struct ScrStr {
   char data[];
 } ScrStr;
 
+/* A LONE SURROGATE HALF AT AN EDGE. Storage is UTF-8, so a half is stored as U+FFFD: the bytes stay well-formed and every byte sink writes what
+ * Node writes. WHICH half it was travels in `cap`, a range no capacity takes (below the TextDecoder codec range at 0xFFFD0000): bits 0-9 the low
+ * half the string STARTS with (bit 20 set), bits 10-19 the high half it ENDS with (bit 21 set). Every join of a tail-high with a head-low makes the
+ * 4-byte pair, so `o += String.fromCharCode(hi); o += String.fromCharCode(lo)` is the character Node has. Anything that copies the bytes alone
+ * drops the mark and keeps U+FFFD. A marked string's block holds exactly its bytes and is never interned or appended to in place. */
+#define SCR_STR_HALF_BASE 0xF0000000u
+#define SCR_STR_HALF_SPAN 0x00400000u
+#define SCR_STR_HALF_HEAD 0x00100000u
+#define SCR_STR_HALF_TAIL 0x00200000u
+static inline bool scr_str_halved(const ScrStr *s) { return s->cap - SCR_STR_HALF_BASE < SCR_STR_HALF_SPAN; }
+/* The code unit of the lone low half `s` starts with / the lone high half it ends with, else -1. */
+static inline int32_t scr_str_head_half(const ScrStr *s) {
+  return scr_str_halved(s) && (s->cap & SCR_STR_HALF_HEAD) != 0 ? (int32_t)(0xDC00u + (s->cap & 0x3FFu)) : -1;
+}
+static inline int32_t scr_str_tail_half(const ScrStr *s) {
+  return scr_str_halved(s) && (s->cap & SCR_STR_HALF_TAIL) != 0 ? (int32_t)(0xD800u + ((s->cap >> 10) & 0x3FFu)) : -1;
+}
+/* The one-unit string of the half `unit` (0xD800-0xDFFF): immortal, one per unit. */
+ScrStr *scr_str_half(uint32_t unit);
+/* A fresh marked string of `len` bytes (+1); `head` / `tail` are units or -1, and their U+FFFD bytes are part of `bytes`. */
+ScrStr *scr_str_new_halved(const char *bytes, size_t len, int32_t head, int32_t tail);
+/* The concatenation of `ops` (borrowed, +1), halves meeting across an operand boundary joined. */
+ScrStr *scr_str_join_halves(ScrStr *const *ops, size_t n);
+
 /* The literal layout, spelled ONCE.
  *
  * An ScrStr has a flexible array member, so no immortal literal can be

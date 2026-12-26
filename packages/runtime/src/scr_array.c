@@ -1225,6 +1225,7 @@ ScrStr *scr_arr_join(ScrArr *a, ScrStr *sep) {
   size_t cap = 64, len = 0;
   char *buf = malloc(cap);
   if (!buf) scr_arr_oom();
+  uint32_t caps = sep->cap; /* the OR of the capacities: a lone-half mark lives above every one of them */
   for (size_t i = 0; i < a->len; i++) {
     if (i > 0) scr_join_append(&buf, &len, &cap, sep->data, sep->len);
     switch (a->elem) {
@@ -1243,7 +1244,10 @@ ScrStr *scr_arr_join(ScrArr *a, ScrStr *sep) {
         break;
       case SCR_ELEM_STR: {
         const ScrStr *s = (const ScrStr *)scr_slot_to_ptr(a->data[i]);
-        if (s != NULL && s != (const ScrStr *)scr_str_absent_sentinel) scr_join_append(&buf, &len, &cap, s->data, s->len); /* a hole and the absent string (undefined) join as empty */
+        if (s != NULL && s != (const ScrStr *)scr_str_absent_sentinel) {
+          caps |= s->cap;
+          scr_join_append(&buf, &len, &cap, s->data, s->len); /* a hole and the absent string (undefined) join as empty */
+        }
         break;
       }
       case SCR_ELEM_ARR:
@@ -1262,7 +1266,22 @@ ScrStr *scr_arr_join(ScrArr *a, ScrStr *sep) {
   scr_arrcen_note(SCR_ARRCEN_JOIN_OUT, (long long)len);
 #endif
 #endif
-  ScrStr *out = scr_str_new(buf, len);
+  ScrStr *out;
+  if (__builtin_expect(caps >= SCR_STR_HALF_BASE && a->elem == SCR_ELEM_STR, 0)) {
+    /* Some piece may hold a lone half at an edge: join the pieces themselves, so halves meeting here make their pair. */
+    ScrStr **ops = (ScrStr **)malloc((2 * (size_t)a->len + 1) * sizeof *ops);
+    if (ops == NULL) scr_arr_oom();
+    size_t n = 0;
+    for (size_t i = 0; i < a->len; i++) {
+      if (i > 0) ops[n++] = sep;
+      ScrStr *piece = (ScrStr *)scr_slot_to_ptr(a->data[i]);
+      if (piece != NULL && piece != (ScrStr *)scr_str_absent_sentinel) ops[n++] = piece;
+    }
+    out = scr_str_join_halves(ops, n);
+    free(ops);
+  } else {
+    out = scr_str_new(buf, len);
+  }
   free(buf);
   return out;
 }

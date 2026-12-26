@@ -125,6 +125,7 @@ import {
 } from "./coro.js";
 import { dynFuse } from "../dyn-fuse.js";
 import { mangleCoroFrame, mangleCoroResume, setShapeTokens } from "../mangle.js";
+import { strLiteralCap } from "../str-literal-cap.js";
 import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleResolveThunk, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import {
   BlockBuilder,
@@ -3015,7 +3016,7 @@ class LlEmitter {
       // — the C emitter's static table, retain/release skip rc == UINT32_MAX.
       out.push(
         `@${lit.sym} = internal global { i32, i32, i32, [${lit.len + 1} x i8] } ` +
-          `{ i32 -1, i32 ${lit.len}, i32 ${lit.len}, [${lit.len + 1} x i8] c"${llStrBytes(text)}" }`,
+          `{ i32 -1, i32 ${lit.len}, i32 ${strLiteralCap(text, lit.len) | 0}, [${lit.len + 1} x i8] c"${llStrBytes(text)}" }`,
       );
     }
     if (this.literals.size > 0) out.push(``);

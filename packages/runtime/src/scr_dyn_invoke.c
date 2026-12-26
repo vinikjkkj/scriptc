@@ -3255,6 +3255,7 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
 
       ScrJsonBuf b;
       scr_jb_init(&b);
+      bool halves = scr_str_halved(sep), other = false; /* lone halves among the pieces; a piece that is no string */
       for (size_t i = 0; i < len; i++) {
         if (i > 0) for (size_t j = 0; j < sep->len; j++) scr_jb_putc(&b, sep->data[j]);
         /* `len` is the spec's up-front snapshot, but an element's own
@@ -3268,6 +3269,8 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
         if (i >= recv->v.arr.len) continue;
         ScrDyn *e = scr_dyn_retain(recv->v.arr.items[i]);
         if (e->kind == SCR_DYN_UNDEF || e->kind == SCR_DYN_NULL) { scr_dyn_release(e); continue; }
+        if (e->kind != SCR_DYN_STR) other = true;
+        else if (scr_str_halved(e->v.str)) halves = true;
         scr_dyn_display_buf(&b, e);
         scr_dyn_release(e);
         /* An element's own toString threw: JS stops there, so the
@@ -3282,6 +3285,20 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
       }
       scr_str_release(sep);
       ScrStr *joined = scr_jb_finish(&b);
+      /* Strings only, so reading them again runs nothing: join the pieces themselves where halves may meet. */
+      if (halves && !other && !scr_exc_pending()) {
+        size_t have = recv->v.arr.len < len ? recv->v.arr.len : len;
+        ScrStr **ops = (ScrStr **)malloc((2 * len + 1) * sizeof *ops);
+        if (ops == NULL) scr_trap("scriptc: out of memory\n");
+        size_t n = 0;
+        for (size_t i = 0; i < len; i++) {
+          if (i > 0) ops[n++] = sep;
+          if (i < have && recv->v.arr.items[i]->kind == SCR_DYN_STR) ops[n++] = recv->v.arr.items[i]->v.str;
+        }
+        scr_str_release(joined);
+        joined = scr_str_join_halves(ops, n);
+        free(ops);
+      }
       ScrDyn *r = scr_dyn_new_str(joined); /* retains */
       scr_str_release(joined);
       return r;

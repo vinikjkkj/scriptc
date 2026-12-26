@@ -91,11 +91,14 @@ ScrStr *scr_arr_join_dyn(ScrArr *a, ScrStr *sep) {
   char *buf = malloc(cap);
   if (!buf) scr_arr_oom_ext();
   size_t n = a->len;
+  bool halves = scr_str_halved(sep), other = false; /* lone halves among the pieces; a piece that is no string */
   for (size_t i = 0; i < n; i++) {
     if (i > 0) scr_join_append_ext(&buf, &len, &cap, sep->data, sep->len);
     /* Re-read the slot each step: a toString may have changed the array. */
     const ScrDyn *d = i < a->len ? (const ScrDyn *)scr_slot_to_ptr_ext(a->data[i]) : NULL;
     if (d == NULL || scr_dyn_is_nullish(d)) continue;
+    if (d->kind != SCR_DYN_STR) other = true;
+    else if (scr_str_halved(d->v.str)) halves = true;
     ScrStr *s = scr_dyn_string_coerce_js(d);
     if (s == NULL) {
       free(buf);
@@ -104,7 +107,21 @@ ScrStr *scr_arr_join_dyn(ScrArr *a, ScrStr *sep) {
     scr_join_append_ext(&buf, &len, &cap, s->data, s->len);
     scr_str_release(s);
   }
-  ScrStr *out = scr_str_new(buf, len);
+  ScrStr *out;
+  if (halves && !other) { /* strings only, so reading them again runs nothing: join the pieces where halves may meet */
+    ScrStr **ops = (ScrStr **)malloc((2 * n + 1) * sizeof *ops);
+    if (ops == NULL) scr_arr_oom_ext();
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+      if (i > 0) ops[k++] = sep;
+      const ScrDyn *d = i < a->len ? (const ScrDyn *)scr_slot_to_ptr_ext(a->data[i]) : NULL;
+      if (d != NULL && d->kind == SCR_DYN_STR) ops[k++] = d->v.str;
+    }
+    out = scr_str_join_halves(ops, k);
+    free(ops);
+  } else {
+    out = scr_str_new(buf, len);
+  }
   free(buf);
   return out;
 }
