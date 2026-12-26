@@ -29364,6 +29364,27 @@
     }
    ]
   },
+  "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/main.js": {
+   "order": [
+    "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/a.js",
+    "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/x.js",
+    "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js",
+    "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/main.js"
+   ],
+   "diags": [
+    {
+     "code": "SC1016",
+     "message": "circular imports (<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js → <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/a.js → <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js; 'c_1.C' is a class that <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js:18 attaches after requiring into the cycle, and code at <repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/a.js:9 can run before that: Node answers 'undefined' there and this lowering would answer the class) are not supported yet",
+     "loc": {
+      "file": "<repo>/tests/diagnostics/cjs-cycle-class-star-reexported-late/c.js",
+      "start": 0,
+      "end": 0
+     },
+     "milestone": "later",
+     "hint": "ES-module cycles with declaration-only top levels compile as-is, and so do CommonJS cycles whose cycle-crossing require bindings are read only inside function bodies; the fix depends on which the message names — move the named read or call into a function body, attach members to 'exports' instead of replacing 'module.exports', or break the named edge"
+    }
+   ]
+  },
   "<repo>/tests/diagnostics/cjs-cycle-export-replacement/main.js": {
    "order": [
     "<repo>/tests/diagnostics/cjs-cycle-export-replacement/b.js",
