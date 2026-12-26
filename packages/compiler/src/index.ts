@@ -1846,9 +1846,10 @@ async function emitCFiles(
 ): Promise<{ programUnits: string[]; programHeader: string | undefined; readsObjinstMembers: boolean; readsLitKey: boolean; readsProcStream: boolean }> {
   const program = tapped("emit.c", () => emitModuleProgram(mod, entryText, headerName, layout));
   await writeEmitted(cPath, program.units[0]!);
-  const readsObjinstMembers = program.units.some((u) => DYN_DISPATCH_REF.test(u)) || (program.header !== null && DYN_DISPATCH_REF.test(program.header));
-  const readsLitKey = program.units.some((u) => DYN_LIT_REF.test(u)) || (program.header !== null && DYN_LIT_REF.test(program.header));
-  const readsProcStream = program.units.some((u) => PROC_STREAM_REF.test(u)) || (program.header !== null && PROC_STREAM_REF.test(program.header));
+  const names = (ref: RegExp): boolean => program.units.some((u) => textNames(u, ref)) || (program.header !== null && textNames(program.header, ref));
+  const readsObjinstMembers = names(DYN_DISPATCH_REF);
+  const readsLitKey = names(DYN_LIT_REF);
+  const readsProcStream = names(PROC_STREAM_REF);
   let programHeader: string | undefined;
   let programUnits: string[] = [];
   if (program.header !== null) {
