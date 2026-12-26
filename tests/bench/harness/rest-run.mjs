@@ -3,7 +3,8 @@
 // `node zapo-rest-mysql.ts` for the Node arm. The app runs under pmon, so VmHWM of the app pid (pmon's rss_peak_kb) is the REST metric. Each run gets its own MySQL database.
 // Parity: http.json, stanzas.json and exit.json of every compiled arm are normalised (ids, timestamps, qr, db names) and compared with the first Node arm.
 import { spawnSync } from 'node:child_process'
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs'
+import { nodeCommand, nodeRep, judge } from './noderef.mjs'
 import { createRequire } from 'node:module'
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const args = process.argv.slice(2)
@@ -42,7 +43,7 @@ if (profile !== null) { // one run of a --layout-profile binary, SIGUSR1 where t
 }
 const all = [`node:NODE`, ...arms]
 const results = { reps, node: spawnSync(NODE, ['--version']).stdout.toString().trim(), runs: [] }
-let nodeFp = null
+const good = (r) => r.exit === 0 && r.complete
 for (let rep = 0; rep < reps; rep++) {
   const order = all.map((_, i) => all[(i + rep) % all.length])
   for (const a of order) {
@@ -51,16 +52,23 @@ for (let rep = 0; rep < reps; rep++) {
     const c = await mysql.createConnection({ host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' })
     await c.query(`DROP DATABASE IF EXISTS ${db}`); await c.query(`CREATE DATABASE ${db}`); await c.end()
     const run = `${out}/${label}.${rep}`; mkdirSync(run, { recursive: true })
+    const attempt = async () => {
     const pj = `${run}/pmon.json`
     const cmd = label === 'node' ? [NODE, `${APPDIR}/zapo-rest-mysql.ts`] : [bin]
     const env = { ...process.env, RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server` }
-    const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, `${W}/pmon`, '-o', pj, '--', ...cmd], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
+    for (const f of [pj, `${run}/arm/http.json`, `${run}/arm/stanzas.json`, `${run}/arm/exit.json`]) rmSync(f, { force: true })
+    const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, `${W}/pmon`, '-o', pj, '--', ...(label === 'node' ? nodeCommand(cmd) : cmd)], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
     writeFileSync(`${run}/arm.stdout.txt`, r.stdout.toString()); writeFileSync(`${run}/arm.stderr.txt`, r.stderr.toString().slice(-20000))
     let pm = null; try { pm = JSON.parse(readFileSync(pj, 'utf8')) } catch {}
     const fp = fingerprint(`${run}/arm`)
-    if (label === 'node' && nodeFp === null) nodeFp = fp
-    results.runs.push({ label, rep, exit: pm ? pm.exit : r.status, vmhwm_kb: pm?.rss_peak_kb ?? null, cpu_ms: pm?.cpu_self_ms ?? null, cpu_ru_ms: pm?.cpu_ru_ms ?? null, cpu_ru_utime_us: pm?.cpu_ru_utime_us ?? null, cpu_ru_stime_us: pm?.cpu_ru_stime_us ?? null, fp })
+    const complete = r.status === 0 && ['http.json', 'stanzas.json', 'exit.json'].every((f) => existsSync(`${run}/arm/${f}`))
+    const rec = ({ label, rep, exit: pm ? pm.exit : r.status, vmhwm_kb: pm?.rss_peak_kb ?? null, cpu_ms: pm?.cpu_self_ms ?? null, cpu_ru_ms: pm?.cpu_ru_ms ?? null, cpu_ru_utime_us: pm?.cpu_ru_utime_us ?? null, cpu_ru_stime_us: pm?.cpu_ru_stime_us ?? null, fp, complete })
+    results.runs.push(rec)
     console.error(`rep ${rep} ${label}: exit=${pm ? pm.exit : r.status} vmhwm_kb=${pm?.rss_peak_kb}`)
+    return rec
+    }
+    if (label === 'node') await nodeRep(attempt, good, results)
+    else await attempt()
   }
 }
 // --smaps: one extra run per arm (the Node arm too) under smapspeak.py, which polls VmRSS every 10 ms and keeps the /proc/<pid>/smaps snapshot at the highest VmRSS, bucketed (code, rodata, data,
@@ -98,7 +106,7 @@ if (ir) for (const a of arms) {
   results.ir[label] = ok
   console.error(`callgrind ${label}: exit=${r.status} Ir=${ok}; http requests ${(() => { try { return JSON.parse(readFileSync(`${run}/arm/http.json`, 'utf8')).length } catch { return '?' } })()}`)
 }
-for (const r of results.runs) r.parity = nodeFp === null ? 'no-node-ref' : r.fp === nodeFp ? 'SAME' : 'DIFFERS'
+const nodeRun = judge(results.runs, 'fp', good)
 // PARITYDIFF: for every compiled run that DIFFERS, print what differs against the first node run (same normalisation as fingerprint), per file: the first 12 differing
 // positions, whether the two sides hold the SAME multiset of records (ordering-only) or not (content), and the records only one side has. Log only; no verdict changes.
 const recsOf = (dir, f) => {
@@ -110,7 +118,6 @@ const recsOf = (dir, f) => {
   } catch {}
   return norm(t).split('\n')
 }
-const nodeRun = results.runs.find((r) => r.label === 'node')
 // stanza-order: the verdict above compares stanzas.json as a sorted multiset; this line keeps a reorder visible per compiled run (positions that differ vs the first node run).
 if (nodeRun) for (const r of results.runs) {
   if (r.label === 'node') continue
