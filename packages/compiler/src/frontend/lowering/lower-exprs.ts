@@ -12411,22 +12411,24 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         (p) =>
           ts.isSpreadAssignment(p) && conditionalSpreadOf(p.expression) === null &&
           pureMemberChain(p.expression) && viewSpreadSource(L, p.expression),
-      ) &&
-      // The dyn build reads back at the literal's own type, a view only when THAT shape took the grant in discovery. A shape
-      // that did not (the source became a view only through a conversion elsewhere) would come back as a copy of its declared
-      // members, losing the spread's other keys without a refusal: it keeps the declared-field build and its key-risk fence.
-      (L.onEdge !== null || L.isViewShape(L.irTypeOf(expr)))
+      )
     ) {
-      const want = L.irTypeOf(expr);
       // A literal the context types as a UNION (a message field's `A | null`) keeps the declared-field build,
       // which picks the arm the context asks for; the dyn build would answer the literal's own shape.
       const ctxTs = L.checker.getContextualType(expr);
       const ctxIr = ctxTs !== undefined ? L.mapTypeOf(ctxTs) : null;
+      // A literal that goes into an `unknown` slot is never read back at its own type: the object IS the value.
+      if (ctxIr?.kind === "dyn") return lowerDynSpreadObjectLiteral(L, expr);
+      // The dyn build reads back at the literal's own type, a view only when THAT shape took the grant in discovery. A shape
+      // that did not (the source became a view only through a conversion elsewhere) would come back as a copy of its declared
+      // members, losing the spread's other keys without a refusal: it keeps the declared-field build and its key-risk fence.
+      const readsBack = L.onEdge !== null || L.isViewShape(L.irTypeOf(expr));
+      const want = L.irTypeOf(expr);
       // A literal whose own shape is not the shape the context asks for (an empty array member the context types as a record
       // list, a member the context widens) would be read back at the wrong shape, which then refuses to lift into the context:
       // it keeps the declared-field build, which converts each member at the contextual type.
       const ctxSameShape = ctxIr?.kind !== "record" || (want.kind === "record" && ctxIr.shapeId === want.shapeId);
-      if (want.kind === "record" && !L.shapes.get(want.shapeId)?.indexValue && ctxIr?.kind !== "union" && ctxSameShape) {
+      if (readsBack && want.kind === "record" && !L.shapes.get(want.shapeId)?.indexValue && ctxIr?.kind !== "union" && ctxSameShape) {
         return L.coerceToExpected(lowerDynSpreadObjectLiteral(L, expr), want);
       }
     }
