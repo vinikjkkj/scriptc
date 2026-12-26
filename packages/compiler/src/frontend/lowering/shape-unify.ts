@@ -125,7 +125,7 @@ export interface UnifyOutcome {
 export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutcome {
   const notes: string[] = [];
   const note = (line: string): void => {
-    if (process.env["SCRIPTC_UNIFY_WHY"]) notes.push(line);
+    if (process.env["SCRIPTC_UNIFY_WHY"] || process.env["SCRIPTC_UNIFY_REPORT"]) notes.push(line);
   };
   const declined: Record<string, number> = {};
   const decline = (why: string): false => {
@@ -428,6 +428,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
   // compiler. SCRIPTC_UNIFY=0 is the OFF dial for a differential against the
   // copy this pass replaces.
   const report = process.env["SCRIPTC_UNIFY_REPORT"];
+  labCrossed = null;
   if (report !== undefined && report !== "") {
     try {
       appendFileSync(
@@ -439,6 +440,25 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
           // The width census's own flows, and how many of them this closed.
           sites: L.allWidthSites.length,
           closedSites: L.allWidthSites.filter((s) => find(s.fromId) === find(s.toId)).length,
+          // LAB ONLY: every interned width helper and identity pair, the full field list of every shape they name, the decline
+          // reason per edge, and which shapes reach a key listing or are written.
+          allHelpers: [...L.widthHelpers.keys()],
+          pairs: pairs.map((p) => [p.from, p.to, p.helper]),
+          notes,
+          shapes: Object.fromEntries(
+            [...new Set(pairs.flatMap((p) => [p.from, p.to]))].map((id) => {
+              const sh = L.shapes.get(id);
+              return [id, sh === undefined ? null : {
+                fields: sh.fields.map((f) => `${f.name}:${typeKey(f.type)}`),
+                order: sh.declaredOrder ?? null,
+                text: L.fmt({ kind: "record", shapeId: id }).slice(0, 200),
+                keyed: keyedShapes().has(id),
+                listedByBake: L.enumOrderBakes.has(id),
+                crosses: labCrossings(functions, L).has(id),
+                written: [...(writtenFields().get(id) ?? [])],
+              }];
+            }),
+          ),
           // Every merged shape and the component it landed in, so the
           // width census's own site rows can be joined against it.
           roots: Object.fromEntries(
@@ -883,6 +903,49 @@ function dynSlotWhy(L: Lowerer, t: IrType): string | null {
 }
 
 /** Shape ids some node reads or writes through a COMPUTED key, an order record, a view, or a null-proto marker. */
+/** LAB ONLY: record shapes (nested ones included) that are an operand of a JSON.stringify or of a static-to-dyn crossing. */
+let labCrossed: Set<string> | null = null;
+function labCrossings(functions: IrFunction[], L: Lowerer): Set<string> {
+  if (labCrossed !== null) return labCrossed;
+  const out = new Set<string>();
+  const types = new Set<string>();
+  const addType = (t: unknown, depth: number): void => {
+    if (t === null || typeof t !== "object" || depth > 12) return;
+    const o = t as Record<string, unknown>;
+    if (o["kind"] === "record" && typeof o["shapeId"] === "string") {
+      const id = o["shapeId"] as string;
+      if (out.has(id)) return;
+      out.add(id);
+      for (const f of L.shapes.get(id)?.fields ?? []) addType(f.type, depth + 1);
+      return;
+    }
+    if (o["kind"] === "union" && typeof o["unionId"] === "string") {
+      const key = `u:${o["unionId"] as string}`;
+      if (types.has(key)) return;
+      types.add(key);
+      const u = (L as unknown as { unions: { get(id: string): { arms: unknown[] } | undefined } }).unions.get(o["unionId"] as string);
+      for (const a of u?.arms ?? []) addType(a, depth + 1);
+      return;
+    }
+    for (const v of Object.values(o)) addType(v, depth + 1);
+  };
+  const seen = new Set<object>();
+  const walk = (n: unknown): void => {
+    if (n === null || typeof n !== "object" || seen.has(n)) return;
+    seen.add(n);
+    if (Array.isArray(n)) { for (const x of n) walk(x); return; }
+    const o = n as Record<string, unknown>;
+    if (o["kind"] === "jsonStringify" || o["kind"] === "dynFrom") {
+      for (const v of Object.values(o)) if (v !== null && typeof v === "object") addType((v as Record<string, unknown>)["type"], 0);
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(functions);
+  walk(L.globalsList);
+  labCrossed = out;
+  return out;
+}
+
 function collectKeyedShapes(functions: IrFunction[], L: Lowerer): { keyed: Set<string>; written: Map<string, Set<string>> } {
   const kinds = new Set([
     "recordKeyGet", "recordKeySet", "recordKeyDelete", "recordOrd", "recordProtoHasKey", "recordOvfKeys", "recordOvfHas",
