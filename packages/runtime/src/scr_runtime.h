@@ -12731,7 +12731,7 @@ void scr_http_req_attach_body_view(ScrHttpReq *r, void *view, void (*settle)(voi
                                     void (*freefn)(void *));
 
 /* node:http, the CLIENT slice (http.request/http.get over the net client
- * machinery — one dialed connection per request, no agent pooling; the
+ * machinery — connections are kept for requests with no agent only; the
  * wire head is Node's exactly). The response arrives as a ScrHttpReq. */
 typedef struct ScrHttpClientReq ScrHttpClientReq;
 typedef void (*ScrHttpRespFn)(ScrClosure *cb, ScrHttpReq *res); /* res +1 */
@@ -12807,6 +12807,15 @@ void scr_http_resp_thunk_res(ScrClosure *cb, ScrHttpReq *res);
  * establishes), and `default_port` is the port the Host header omits
  * (80 for http, 443 for https — Node's rule). scr_http_request is this
  * with no wrap and port 80. */
+/* http.request with no `agent` keeps its connection for the next request (Node's global agent). The hooks are scr_tls.c's. */
+extern void (*scr_http_tls_pool_key)(ScrJsonBuf *b, const void *ctx);
+extern void (*scr_http_tls_pool_drop)(void *ctx);
+ScrHttpClientReq *scr_http_request_default_ex(ScrStr *host /*borrowed*/, double port,
+                                               ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
+                                               double timeout_ms, ScrArr *header_pairs /*borrowed*/,
+                                               bool auto_end, ScrClosure *cb /*moves, nullable*/,
+                                               ScrHttpRespFn fn, int default_port,
+                                               void (*wrap)(ScrNetSocket *, void *), void *wrap_ctx);
 ScrHttpClientReq *scr_http_request_ex(ScrStr *host /*borrowed*/, double port,
                                        ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
                                        double timeout_ms, ScrArr *header_pairs /*borrowed*/,
