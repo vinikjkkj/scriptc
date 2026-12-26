@@ -224,6 +224,8 @@ struct ScrSecureCtx {
   int minv, maxv;
   /* the `ca` PEM bundle, retained (+1) for the client trust store. */
   ScrBytes *ca;
+  int *suites; /* the `ciphers` option as scr_ciph_select answers it, NULL when absent */
+  bool only13; /* `ciphers` named TLS 1.3 suites alone */
 };
 
 
@@ -259,6 +261,7 @@ void scr_secure_ctx_release(ScrSecureCtx *c) {
   mbedtls_x509_crt_free(&c->cert);
   mbedtls_pk_free(&c->pk);
   scr_bytes_release(c->ca);
+  free(c->suites);
   free(c);
   scr_tlsctx_free_note();
 }
@@ -734,11 +737,11 @@ static void scr_tls_fire_session_bytes(ScrTlsSock *t, ScrBytes *buf);
  * ECONNRESET here would be retried for ever). NULL for an alert OpenSSL has no name for. */
 static ScrError *scr_tls_alert_error(const ScrTlsSock *t) {
   static const struct { unsigned char id; const char *prefix, *name; } ALERTS[] = {
-    {10, "SSLV3", "unexpected message"}, {20, "SSLV3", "bad record mac"}, {21, "TLSV1", "decryption failed"},
-    {22, "TLSV1", "record overflow"}, {30, "SSLV3", "decompression failure"}, {40, "SSLV3", "handshake failure"},
-    {41, "SSLV3", "no certificate"}, {42, "SSLV3", "bad certificate"}, {43, "SSLV3", "unsupported certificate"},
-    {44, "SSLV3", "certificate revoked"}, {45, "SSLV3", "certificate expired"}, {46, "SSLV3", "certificate unknown"},
-    {47, "SSLV3", "illegal parameter"}, {48, "TLSV1", "unknown ca"}, {49, "TLSV1", "access denied"},
+    {10, "SSL/TLS", "unexpected message"}, {20, "SSL/TLS", "bad record mac"}, {21, "TLSV1", "decryption failed"},
+    {22, "TLSV1", "record overflow"}, {30, "SSL/TLS", "decompression failure"}, {40, "SSL/TLS", "handshake failure"},
+    {41, "SSL/TLS", "no certificate"}, {42, "SSL/TLS", "bad certificate"}, {43, "SSL/TLS", "unsupported certificate"},
+    {44, "SSL/TLS", "certificate revoked"}, {45, "SSL/TLS", "certificate expired"}, {46, "SSL/TLS", "certificate unknown"},
+    {47, "SSL/TLS", "illegal parameter"}, {48, "TLSV1", "unknown ca"}, {49, "TLSV1", "access denied"},
     {50, "TLSV1", "decode error"}, {51, "TLSV1", "decrypt error"}, {60, "TLSV1", "export restriction"},
     {70, "TLSV1", "protocol version"}, {71, "TLSV1", "insufficient security"}, {80, "TLSV1", "internal error"},
     {86, "TLSV1", "inappropriate fallback"}, {90, "TLSV1", "user cancelled"}, {100, "TLSV1", "no renegotiation"},
@@ -2626,7 +2629,42 @@ static const char *const SCR_TLS_SRV_FENCED_OPTIONS[] = {
  * ERR_INVALID_ARG_VALUE). */
 typedef enum { SCR_CIPH_OK = 0, SCR_CIPH_NO_MATCH, SCR_CIPH_INVALID_CMD, SCR_CIPH_EMPTY_PARTS } ScrCiphVerdict;
 
-typedef struct { uint64_t in[SCR_CIPH_WORDS], killed[SCR_CIPH_WORDS]; } ScrCiphState;
+typedef struct {
+  uint64_t in[SCR_CIPH_WORDS], killed[SCR_CIPH_WORDS];
+  unsigned char order[SCR_CIPH_WORDS * 64]; /* the bits of `in`, in the order of the list */
+  size_t norder;
+  uint64_t named[SCR_CIPH_WORDS];           /* bits a name of one suite asked for */
+} ScrCiphState;
+
+static bool scr_ciph_bit(const uint64_t set[SCR_CIPH_WORDS], size_t b) { return (set[b / 64] >> (b % 64)) & 1; }
+
+/* The list after `in` changed: what left it goes, what joined it is appended. */
+static void scr_ciph_reorder(ScrCiphState *st) {
+  uint64_t seen[SCR_CIPH_WORDS] = {0};
+  size_t k = 0;
+  for (size_t i = 0; i < st->norder; i++) {
+    const size_t b = st->order[i];
+    if (!scr_ciph_bit(st->in, b)) continue;
+    st->order[k++] = (unsigned char)b;
+    seen[b / 64] |= 1ULL << (b % 64);
+  }
+  for (size_t b = 0; b < SCR_CIPH_BITS; b++) {
+    if (scr_ciph_bit(st->in, b) && !scr_ciph_bit(seen, b)) st->order[k++] = (unsigned char)b;
+  }
+  st->norder = k;
+}
+
+/* '+': the members of `set` already listed move to the end. */
+static void scr_ciph_to_end(ScrCiphState *st, const uint64_t set[SCR_CIPH_WORDS]) {
+  unsigned char moved[SCR_CIPH_WORDS * 64];
+  size_t k = 0, m = 0;
+  for (size_t i = 0; i < st->norder; i++) {
+    const unsigned char b = st->order[i];
+    if (scr_ciph_bit(set, b)) moved[m++] = b;
+    else st->order[k++] = b;
+  }
+  memcpy(st->order + k, moved, m);
+}
 
 static bool scr_ciph_sep(char c) { return c == ':' || c == ' ' || c == ';' || c == ','; }
 static bool scr_ciph_op(char c) { return c == '!' || c == '-' || c == '+'; }
@@ -2660,6 +2698,7 @@ static void scr_ciph_apply(ScrCiphState *st, char op, const uint64_t set[SCR_CIP
     else if (op == '!') { st->in[w] &= ~set[w]; st->killed[w] |= set[w]; }
     else st->in[w] |= set[w] & ~st->killed[w];
   }
+  scr_ciph_reorder(st);
 }
 
 static bool scr_ciph_hit(const ScrCiphState *st, const uint64_t set[SCR_CIPH_WORDS]) {
@@ -2674,7 +2713,7 @@ static bool scr_ciph_empty(const uint64_t in[SCR_CIPH_WORDS]) {
 
 /* SSL_CTX_set_cipher_list over one TLS<=1.2 list (TLS_ parts are filtered out
  * by the caller, as Node does). */
-static ScrCiphVerdict scr_ciph_list_verdict(const char *in, size_t n) {
+static ScrCiphVerdict scr_ciph_list_verdict(const char *in, size_t n, ScrCiphState *out) {
   n = strnlen(in, n); /* a C string: the list ends at the first NUL */
   /* a SUITEB prefix: never empty, and its directives are not checked */
   if (n >= 9 && (memcmp(in, "SUITEB128", 9) == 0 || memcmp(in, "SUITEB192", 9) == 0)) return SCR_CIPH_OK;
@@ -2747,10 +2786,16 @@ static ScrCiphVerdict scr_ciph_list_verdict(const char *in, size_t n) {
     if (op == '+') {
       /* MEASURED: an infix '+' (no separator before it) clears the list when its operand matches nothing */
       if (infix && !scr_ciph_hit(&st, set)) memset(st.in, 0, sizeof st.in);
+      scr_ciph_to_end(&st, set);
       continue;
     }
+    size_t members = 0;
+    for (size_t b = 0; b < SCR_CIPH_BITS; b++) members += scr_ciph_bit(set, b);
+    if (op == 'a' && members == 1)
+      for (int w = 0; w < SCR_CIPH_WORDS; w++) st.named[w] |= set[w];
     scr_ciph_apply(&st, op, set);
   }
+  if (out != NULL) *out = st;
   free(buf);
   if (verdict != SCR_CIPH_OK) return verdict;
   return scr_ciph_empty(st.in) ? SCR_CIPH_NO_MATCH : SCR_CIPH_OK;
@@ -2812,12 +2857,89 @@ static ScrCiphVerdict scr_ciph_verdict(const char *ciphers) {
   if (nonempty == 0) v = SCR_CIPH_EMPTY_PARTS;
   else {
     if (ns > 0) v = scr_ciph_suites_verdict(cs);
-    if (v == SCR_CIPH_OK && nl > 0) v = scr_ciph_list_verdict(cl, nl);
+    if (v == SCR_CIPH_OK && nl > 0) v = scr_ciph_list_verdict(cl, nl, NULL);
   }
   (void)nparts;
   free(cl);
   free(cs);
   return v;
+}
+
+/* The suites a ciphers string that passed the verdict offers, as mbedTLS ids in the list's order, 0-ended
+ * (malloc'd). TLS 1.3 suites are a list of their own, as in Node: the TLS_ parts name it, else it is the default;
+ * a string of TLS_ parts only leaves no TLS 1.2 (*only13). NULL with the exception pending: a suite asked for by
+ * name that this TLS library does not have, or nothing left to offer. */
+static int *scr_ciph_select(const char *ciphers, bool *only13) {
+  static const struct { const char *name; int id; } T13[] = {
+    {"TLS_AES_256_GCM_SHA384", 0x1302}, {"TLS_CHACHA20_POLY1305_SHA256", 0x1303}, {"TLS_AES_128_GCM_SHA256", 0x1301},
+    {"TLS_AES_128_CCM_SHA256", 0x1304}, {"TLS_AES_128_CCM_8_SHA256", 0x1305},
+  };
+  int *ids = malloc((SCR_CIPH_BITS + 8) * sizeof *ids);
+  char *cl = malloc(strlen(ciphers) + 1);
+  if (!ids || !cl) scr_tls_oom();
+  size_t n = 0, nl = 0, named13 = 0;
+  bool any_tls13 = false;
+  const char *missing = NULL;
+  for (const char *p = ciphers;;) {
+    const char *e = strchr(p, ':');
+    const size_t plen = e ? (size_t)(e - p) : strlen(p);
+    if (plen >= 4 && memcmp(p, "TLS_", 4) == 0) {
+      any_tls13 = true;
+      for (size_t k = 0; k < 5; k++) {
+        if (strlen(T13[k].name) != plen || memcmp(T13[k].name, p, plen) != 0) continue;
+        if (mbedtls_ssl_ciphersuite_from_id(T13[k].id) == NULL) missing = T13[k].name;
+        else if (named13 < 5) {
+          ids[n++] = T13[k].id;
+          named13++;
+        }
+      }
+    } else if (plen > 0 && !(plen >= 5 && p[0] == '!' && memcmp(p + 1, "TLS_", 4) == 0)) {
+      if (nl > 0) cl[nl++] = ':';
+      memcpy(cl + nl, p, plen);
+      nl += plen;
+    }
+    if (!e) break;
+    p = e + 1;
+  }
+  cl[nl] = '\0';
+  if (!any_tls13)
+    for (size_t k = 0; k < 3; k++) ids[n++] = T13[k].id;
+  *only13 = nl == 0;
+  size_t n12 = 0;
+  char missing12[80];
+  if (nl > 0) {
+    ScrCiphState st;
+    memset(&st, 0, sizeof st);
+    scr_ciph_list_verdict(cl, nl, &st);
+    for (size_t i = 0; i < st.norder; i++) {
+      const size_t b = st.order[i];
+      const int id = SCR_CIPH_IDS[b];
+      if (mbedtls_ssl_ciphersuite_from_id(id) != NULL) {
+        ids[n++] = id;
+        n12++;
+      } else if (scr_ciph_bit(st.named, b) && missing == NULL) {
+        for (size_t k = 0; k < sizeof SCR_CIPH_NAMES / sizeof *SCR_CIPH_NAMES; k++) {
+          if (SCR_CIPH_NAMES[k].id != id) continue;
+          snprintf(missing12, sizeof missing12, "%s", SCR_CIPH_NAMES[k].name);
+          missing = missing12;
+        }
+      }
+    }
+  }
+  free(cl);
+  if (missing != NULL) {
+    char msg[200];
+    snprintf(msg, sizeof msg, "tls: the cipher suite %s is not available in this runtime", missing);
+    scr_throw_error_msg(SCR_ERR_ERROR, msg, strlen(msg));
+  } else if (n == 0 || (nl > 0 && n12 == 0)) {
+    static const char m[] = "error:0A0000B9:SSL routines::no cipher match";
+    scr_throw_error_msg_code(SCR_ERR_ERROR, m, sizeof m - 1, "ERR_SSL_NO_CIPHER_MATCH");
+  } else {
+    ids[n] = 0;
+    return ids;
+  }
+  free(ids);
+  return NULL;
 }
 
 /* ERR_INVALID_ARG_VALUE for a ciphers string of only ':' separators: Node's
@@ -3134,8 +3256,7 @@ static bool scr_tls_opts_collect(const ScrDyn *opts, const char *api, bool ctx, 
       ok = false;
       continue;
     }
-    /* createSecureContext's ciphers: the verdict ran above and the list is
-     * not consumed by any handshake yet (see the report); not a fence */
+    /* createSecureContext's ciphers: the verdict ran above, the caller selects the suites */
     if (ctx && strcmp(e->key, "ciphers") == 0) continue;
     for (size_t k = 0; SCR_TLS_SRV_FENCED_OPTIONS[k] != NULL; k++) {
       if (strcmp(e->key, SCR_TLS_SRV_FENCED_OPTIONS[k]) == 0) {
@@ -3238,6 +3359,11 @@ ScrSecureCtx *scr_tls_create_secure_context_dyn(const ScrDyn *opts /*borrowed*/)
   ScrSecureCtx *c = scr_secure_ctx_alloc();
   c->minv = o.minv;
   c->maxv = o.maxv;
+  const ScrDyn *ciphers = scr_dyn_obj_get(opts, "ciphers", 7);
+  if (ciphers != NULL && ciphers->kind == SCR_DYN_STR && ciphers->v.str->len > 0) {
+    c->suites = scr_ciph_select(ciphers->v.str->data, &c->only13);
+    if (c->suites == NULL) goto fail;
+  }
   c->ca = o.ca; /* moves */
   o.ca = NULL;
   if (o.cert != NULL && !scr_tls_ctx_load_cert(c, o.cert)) goto fail;
@@ -3330,7 +3456,7 @@ ScrNetServer *scr_https_create_server_dyn(const ScrDyn *opts /*borrowed*/,
  * throws (the server walk's stance). */
 static const char *const SCR_TLS_CONNECT_FENCED_OPTIONS[] = {
   "allowHalfOpen", "checkServerIdentity",
-  "ciphers", "clientCertEngine", "crl", "dhparam", "ecdhCurve",
+  "clientCertEngine", "crl", "dhparam", "ecdhCurve",
   "enableTrace", "fd", "highWaterMark",
   "honorCipherOrder", "keepAlive", "keepAliveInitialDelay", "minDHSize",
   "noDelay", "onread", "pfx",
@@ -3342,7 +3468,7 @@ static const char *const SCR_TLS_CONNECT_FENCED_OPTIONS[] = {
 
 /* The members of a connect record that are SecureContext material. Node hands the whole record to
  * createSecureContext; the other members of the record are the connect walk's own. */
-static const char *const SCR_TLS_CONNECT_MATERIAL[] = { "cert", "key", "passphrase", "minVersion", "maxVersion", NULL };
+static const char *const SCR_TLS_CONNECT_MATERIAL[] = { "cert", "key", "passphrase", "minVersion", "maxVersion", "ciphers", NULL };
 
 static bool scr_tls_connect_material(const char *name) {
   for (size_t k = 0; SCR_TLS_CONNECT_MATERIAL[k] != NULL; k++) {
@@ -3681,6 +3807,9 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       mbedtls_ssl_conf_min_tls_version(&cli->conf, sctx->minv == SCR_TLS_V_TLS13 ? MBEDTLS_SSL_VERSION_TLS1_3 : MBEDTLS_SSL_VERSION_TLS1_2);
     if (sctx->maxv != SCR_TLS_V_NONE && sctx->maxv != SCR_TLS_V_TLS13)
       mbedtls_ssl_conf_max_tls_version(&cli->conf, MBEDTLS_SSL_VERSION_TLS1_2);
+    /* cli->ctx keeps the list alive */
+    if (sctx->suites != NULL) mbedtls_ssl_conf_ciphersuites(&cli->conf, sctx->suites);
+    if (sctx->suites != NULL && sctx->only13) mbedtls_ssl_conf_min_tls_version(&cli->conf, MBEDTLS_SSL_VERSION_TLS1_3);
   }
   cli->identity = ident;
   ident = NULL;
@@ -3967,6 +4096,12 @@ static bool scr_tls_dynh_on(ScrNetSocket *s, const char *event, const ScrDyn *cb
   return false;
 }
 
+static void scr_tls_dynh_str(ScrDyn *obj, const char *key, const char *value) {
+  ScrStr *s = scr_str_new(value, strlen(value));
+  scr_dyn_obj_set(obj, key, strlen(key), scr_dyn_new_str(s));
+  scr_str_release(s);
+}
+
 static bool scr_tls_dynh_invoke(ScrNetSocket *s, const char *method, ScrDyn *const *args,
                                  size_t argc, ScrDyn **out) {
   (void)args;
@@ -3992,8 +4127,37 @@ static bool scr_tls_dynh_invoke(ScrNetSocket *s, const char *method, ScrDyn *con
     }
     return true;
   }
+  if (strcmp(method, "getCipher") == 0) {
+    ScrTlsSock *t = scr_tls_sock_of(s);
+    const int id = t->established ? mbedtls_ssl_get_ciphersuite_id_from_ssl(&t->ssl) : 0;
+    for (size_t k = 0; k < sizeof SCR_CIPH_NAMES / sizeof *SCR_CIPH_NAMES; k++) {
+      if (SCR_CIPH_NAMES[k].id != id) continue;
+      /* the IANA name is mbedTLS's own with '_' for '-' (its TLS 1.3 names start "TLS1-3-") */
+      const char *own = mbedtls_ssl_get_ciphersuite(&t->ssl);
+      char std[80];
+      snprintf(std, sizeof std, "%s", own);
+      if (strncmp(own, "TLS1-3-", 7) == 0) snprintf(std, sizeof std, "TLS_%s", own + 7);
+      for (char *p = std; *p; p++)
+        if (*p == '-') *p = '_';
+      *out = scr_dyn_new_obj();
+      scr_tls_dynh_str(*out, "name", SCR_CIPH_NAMES[k].name);
+      scr_tls_dynh_str(*out, "standardName", std);
+      scr_tls_dynh_str(*out, "version", SCR_CIPH_NAMES[k].version);
+      return true;
+    }
+    *out = scr_dyn_undefined();
+    return true;
+  }
+  if (strcmp(method, "getProtocol") == 0) {
+    ScrTlsSock *t = scr_tls_sock_of(s);
+    const char *v = t->established ? mbedtls_ssl_get_version(&t->ssl) : NULL;
+    ScrStr *str = v == NULL ? NULL : scr_str_new(strstr(v, "1.3") != NULL ? "TLSv1.3" : "TLSv1.2", 7);
+    *out = str == NULL ? scr_dyn_undefined() : scr_dyn_new_str(str);
+    if (str != NULL) scr_str_release(str);
+    return true;
+  }
   static const char *const tls_methods[] = {
-    "getCertificate", "getCipher", "getProtocol",
+    "getCertificate",
     "getTLSTicket", "getEphemeralKeyInfo", "getFinished", "getPeerFinished",
     "getSharedSigalgs", "getPeerX509Certificate", "getX509Certificate",
     "exportKeyingMaterial", "renegotiate", "setMaxSendFragment",
