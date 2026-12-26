@@ -103,7 +103,7 @@ if [ "$program" = rest ]; then
     mkdir -p "$BENCH_WORK/result"
     for _n in 1 2; do
       for _l in cand node; do
-        if [ $_l = node ]; then _cmd=("$BENCH_NODE" "$BENCH_WORK/rest/zapo-rest-mysql.ts"); else _cmd=("$BENCH_WORK/out/cand/zapo-rest-mysql-$BACKEND.bin"); fi
+        if [ $_l = node ]; then _cmd=("$BENCH_NODE" ${PROBE:+--perf-basic-prof} "$BENCH_WORK/rest/zapo-rest-mysql.ts"); else _cmd=("$BENCH_WORK/out/cand/zapo-rest-mysql-$BACKEND.bin"); fi
         ( cd "$TREE" && RR_OUT="$BENCH_WORK/result" RR_APPDIR="$BENCH_WORK/rest" RR_DBPORT="${ZAPO_TEST_MYSQL_PORT:-3306}" ZAPO_FAKE_SERVER="$TREE/packages/fake-server" \
             "$BENCH_NODE" --import tsx "$BENCH_DIR/harness/racecreate.mts" "$_l$_n" "zapo_race_$_l$_n" "${_cmd[@]}" ) 2>&1 | tee -a "$ART/race.txt"
       done

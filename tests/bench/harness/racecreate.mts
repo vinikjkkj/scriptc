@@ -30,6 +30,9 @@ const env: NodeJS.ProcessEnv = { ...process.env, ZAPO_REST_HOST: '127.0.0.1', ZA
   ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
 const app = spawn(exe, exeArgs, { cwd: process.env.RR_APPDIR ?? OUT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 const log = createWriteStream(join(OUT, 'app.log'))
+// PROBE (lab/cpucore): sample the app and record its epoll calls on the wall clock the server logs
+const PERF = process.env.PROBE ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_REALTIME', '-F', '4999', '-g', '-m', '16M', '-e', 'cpu-clock', '-e', 'syscalls:sys_enter_epoll_wait', '-e', 'syscalls:sys_exit_epoll_wait',
+  '-e', 'syscalls:sys_enter_epoll_pwait', '-e', 'syscalls:sys_exit_epoll_pwait', '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
 app.stdout.on('data', (d) => log.write(d)); app.stderr.on('data', (d) => log.write(d))
 
 async function call(method: string, path: string) {
@@ -60,6 +63,7 @@ for (const mode of ['bare', 'withget']) {
 }
 await sleep(1000)
 await admin.query('SET GLOBAL general_log=0'); await admin.query('SET GLOBAL slow_query_log=0')
+if (PERF) { spawn('sudo', ['pkill', '-INT', '-f', 'perf record -k CLOCK_REALTIME']); for (let i = 0; i < 100 && PERF.exitCode === null; i++) await sleep(100) }
 try { await call('POST', '/s/drive/shutdown') } catch {}
 await sleep(1500); if (app.exitCode === null) app.kill('SIGTERM')
 
@@ -86,6 +90,7 @@ for (const mode of ['bare', 'withget']) {
     for (let j = lo; j < rows.length && rows[j].t <= c.remove.got + 0.5; j++) win.push(rows[j])
     const load = win.find((r) => r.c === 'Execute' && isLoad(r.q) && r.q.includes(`'${c.id}'`))
     if (load) (c.creds === 0 ? toLoadBad : toLoad).push(load.t - c.create.sent)
+    ;(c as any).loadAt = load?.t ?? null
     toRemove.push(c.remove.sent - c.create.sent)
     if (c.creds === 0 && shown < 4) {
       shown++
@@ -102,6 +107,12 @@ for (const mode of ['bare', 'withget']) {
   console.log(`RACE|${label}|${mode}|cases ${of.length}|remove overtook load ${overtaken.length}|no answer ${of.filter((c) => c.creds === null).length}|create->load SELECT arrival ms, others p50 ${pct(toLoad, 0.5)} p99 ${pct(toLoad, 0.99)} max ${pct(toLoad, 1)}; overtaken p50 ${pct(toLoadBad, 0.5)} max ${pct(toLoadBad, 1)}|create->remove sent p50 ${pct(toRemove, 0.5)}`)
 }
 for (const l of report) console.log(l)
-writeFileSync(join(OUT, 'cases.json'), JSON.stringify(cases.map((c) => ({ id: c.id, creds: c.creds, createSent: c.create.sent, removeSent: c.remove.sent, removeGot: c.remove.got }))))
+writeFileSync(join(OUT, 'cases.json'), JSON.stringify(cases.map((c) => ({ id: c.id, creds: c.creds, createSent: c.create.sent, removeSent: c.remove.sent, removeGot: c.remove.got, loadAt: (c as any).loadAt }))))
+if (PERF) {
+  const { execSync } = await import('node:child_process')
+  execSync(`sudo perf script -i ${join(OUT, 'perf.data')} -F comm,tid,time,event,trace,ip,sym > ${join(OUT, 'perf.txt')}`, { maxBuffer: 1 << 28 })
+  console.log(`PROBE|${label}`); console.log(execSync(`python3 ${join(import.meta.dirname, 'probe.py')} ${join(OUT, 'perf.txt')} ${app.pid} ${join(OUT, 'cases.json')}`, { maxBuffer: 1 << 28 }).toString())
+  execSync(`sudo rm -f ${join(OUT, 'perf.data')} ${join(OUT, 'perf.txt')}`)
+}
 await server.stop(); log.end(); await admin.end()
 process.exit(0)
