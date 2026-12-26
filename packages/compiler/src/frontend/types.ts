@@ -2425,9 +2425,31 @@ export const NODE_CONNECT_OPTION_INTERFACES: ReadonlyMap<string, "net" | "tls"> 
   ["ConnectionOptions", "tls"],
 ]);
 
+/** Primitives, literals, units and unions of those: a member the dynamic object carries without loss. */
+function isPlainDataType(t: ts.Type): boolean {
+  if (t.isUnionType()) return ts.constituentTypes(t).every(isPlainDataType);
+  const plain = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.BigIntLike | ts.TypeFlags.Undefined | ts.TypeFlags.Null;
+  return (t.flags & plain) !== 0;
+}
+
+/** A member a program adds to Node's connect options that leaves them Node's object: an optional plain member, a
+ * literal tag (`secureEndpoint: false`), or a Node member declared again. A required data member of its own, a
+ * function or an object makes the interface the program's record.
+ * OPEN: a plain extension with only optional extras, used in a union with a class, is refused (the dynamic object
+ * cannot share that union). */
+function isAddedOptionMember(m: ts.TypeElement, checker: ts.TypeChecker, isNodeMember: (name: string) => boolean): boolean {
+  if (!ts.isPropertySignature(m) || m.type === undefined) return false;
+  const t = checker.getTypeAtLocation(m.type);
+  if (!isPlainDataType(t)) return false;
+  const tag = ts.TypeFlags.StringLiteral | ts.TypeFlags.NumberLiteral | ts.TypeFlags.Undefined | ts.TypeFlags.Null;
+  return m.postfixToken?.kind === ts.SyntaxKind.QuestionToken || (t.flags & (tag | ts.TypeFlags.BooleanLiteral)) !== 0 ||
+    ((ts.isIdentifier(m.name) || ts.isStringLiteral(m.name)) && isNodeMember(m.name.text));
+}
+
 /** True for those interfaces as @types/node declares them, the mapped types over them (Partial / Readonly /
- * Required / Pick / Omit, a spread of one), and an interface or intersection that adds NO member of its own. A
- * type that adds members (ioredis's RedisOptions) is the package's record, not Node's object. */
+ * Required / Pick / Omit, a spread of one), and an interface or intersection over them that adds only what
+ * isAddedOptionMember admits (agent-base's `secureEndpoint` / `protocol`). Any other addition (ioredis's
+ * RedisOptions) makes it the package's record, not Node's object. */
 function isNodeConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" | "isStdlibFile">, seen: Set<ts.Type> = new Set()): boolean {
   if (seen.has(t)) return false;
   seen.add(t);
@@ -2450,9 +2472,11 @@ function isNodeConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" | "
   // Node's own, by where it is declared; what a library declaration extends does not carry it in.
   if (module !== undefined && interfaces.some((d) => ctx.isStdlibFile(d.getSourceFile()) && isDeclaredInAmbientModule(d, module))) return true;
   const own = interfaces.filter((d) => !ctx.isStdlibFile(d.getSourceFile()));
-  // `interface X extends TcpNetConnectOpts {}`: every base is one, and nothing is added.
-  if (own.length !== interfaces.length || own.some((d) => d.members.length !== 0)) return false;
+  // `interface X extends TcpNetConnectOpts { secureEndpoint: false }`: every base is one, and little is added.
+  if (own.length !== interfaces.length) return false;
   const bases = own.flatMap((d) => (d.heritageClauses ?? []).flatMap((clause) => [...clause.types]));
+  const inBase = (name: string): boolean => bases.some((b) => checker.getPropertyOfType(checker.getTypeAtLocation(b), name) !== undefined);
+  if (!own.every((d) => d.members.every((m) => isAddedOptionMember(m, checker, inBase)))) return false;
   return bases.length > 0 && bases.every((base) => isNodeConnectOptions(checker.getTypeAtLocation(base), ctx, seen));
 }
 
@@ -2464,7 +2488,14 @@ function holdsOnlyConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" 
   let own = false;
   for (const p of checker.getPropertiesOfType(t)) {
     for (const d of checker.declarationsOf(p)) {
-      if (!ctx.isStdlibFile(d.getSourceFile())) return false;
+      // The program's own plain members beside Node's: a spread of an extending interface, or one set over it.
+      if (!ctx.isStdlibFile(d.getSourceFile())) {
+        const added = ts.isPropertySignature(d)
+          ? isAddedOptionMember(d, checker, () => false)
+          : isPlainDataType(checker.getTypeOfSymbol(p));
+        if (added) continue;
+        return false;
+      }
       const holder = d.parent;
       if (holder === undefined || !ts.isInterfaceDeclaration(holder) || holder.name === undefined) return false;
       const name = holder.name.text;
