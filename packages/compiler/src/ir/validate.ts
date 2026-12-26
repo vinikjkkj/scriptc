@@ -1487,6 +1487,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // once, prepend), offDyn (recv, name, cb dyn).
   "emitter.checkListener": { argTypes: [DYN], result: VOID },
   "emitter.bindNextThis": { argTypes: [DYN], result: VOID },
+  "http.statusCodes": { argTypes: [], result: DYN },
   "emitter.onDyn": { argTypes: [null, STRING, DYN, null, BOOL, BOOL], result: VOID },
   "emitter.offDyn": { argTypes: [null, STRING, DYN], result: VOID },
   "emitter.removeAll": { argTypes: [null, STRING, BOOL], result: VOID },
