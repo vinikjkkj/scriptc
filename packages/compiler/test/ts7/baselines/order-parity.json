@@ -21178,6 +21178,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27470-tls-connect-options-keep-every-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/27470-tls-connect-options-keep-every-key.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2748-freeze-fresh-local.ts": {
    "order": [
     "<repo>/tests/corpus/2748-freeze-fresh-local.ts"
