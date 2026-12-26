@@ -2847,6 +2847,7 @@ struct ScrHttpClientReq {
   void *own;
   double pend_timeout_ms; /* the constructor's timeout, armed when the socket arrives */
   bool own_aborted;
+  bool cyc; /* allocated with a collector header: an own agent's request */
   ScrNetLs socket_ls;
   bool socket_assigned; /* onSocket ran, or the constructor dialed */
   bool socket_emit_queued;
@@ -2860,7 +2861,10 @@ static void scr_http_client_fire_err(ScrHttpClientReq *c, ScrError *err /*borrow
 static ScrHttpClientReq *scr_http_clients = NULL; /* registry: +1 each */
 
 ScrHttpClientReq *scr_http_client_retain(ScrHttpClientReq *c) {
-  if (c->rc != SIZE_MAX) c->rc++;
+  if (c->rc != SIZE_MAX) {
+    c->rc++;
+    if (c->cyc) scr_cyc_mark_live(c);
+  }
   return c;
 }
 
@@ -2882,32 +2886,53 @@ void scr_http_client_set_abort(ScrHttpClientReq *c, void *sig /*moves*/, ScrHttp
   c->abort_detach = detach;
 }
 
+/* Everything a dead request holds. `collected`: the cycle collector's
+ * teardown, whose traced edges are already accounted for. */
+static void scr_http_client_teardown(ScrHttpClientReq *c, bool collected) {
+  scr_http_client_abort_detach(c);
+  if (c->own) c->own_ops->free(c->own, collected);
+  scr_net_ls_drop(&c->socket_ls);
+  scr_net_ls_drop(&c->resp_ls);
+  scr_net_ls_drop(&c->err_ls);
+  scr_net_ls_drop(&c->timeout_ls);
+  scr_net_ls_drop(&c->close_ls);
+  scr_net_ls_drop(&c->upgrade_ls);
+  scr_str_release(c->host);
+  scr_str_release(c->path);
+  scr_str_release(c->method);
+  for (size_t i = 0; i < c->nheaders; i++) {
+    scr_str_release(c->hnames[i]);
+    scr_str_release(c->hvalues[i]);
+  }
+  free(c->hnames);
+  free(c->hvalues);
+  if (c->res) scr_http_req_release(c->res);
+  if (c->sock) scr_net_sock_release(c->sock);
+  if (c->destroy_err) scr_error_release(c->destroy_err);
+  scr_httpmsg_free_note();
+}
+
+static void scr_http_client_trace(void *o, ScrTraceVisit visit, void *ctx) {
+  ScrHttpClientReq *c = (ScrHttpClientReq *)o;
+  if (c->own) c->own_ops->trace(c->own, (void (*)(void *, void *))visit, ctx);
+}
+
+static void scr_http_client_gcfree(void *o) {
+  scr_http_client_teardown((ScrHttpClientReq *)o, true);
+  scr_cyc_free(o);
+}
+
 void scr_http_client_release(ScrHttpClientReq *c) {
   if (!c || c->rc == SIZE_MAX) return;
-  if (--c->rc == 0) {
-    scr_http_client_abort_detach(c);
-    if (c->own) c->own_ops->free(c->own);
-    scr_net_ls_drop(&c->socket_ls);
-    scr_net_ls_drop(&c->resp_ls);
-    scr_net_ls_drop(&c->err_ls);
-    scr_net_ls_drop(&c->timeout_ls);
-    scr_net_ls_drop(&c->close_ls);
-    scr_net_ls_drop(&c->upgrade_ls);
-    scr_str_release(c->host);
-    scr_str_release(c->path);
-    scr_str_release(c->method);
-    for (size_t i = 0; i < c->nheaders; i++) {
-      scr_str_release(c->hnames[i]);
-      scr_str_release(c->hvalues[i]);
-    }
-    free(c->hnames);
-    free(c->hvalues);
-    if (c->res) scr_http_req_release(c->res);
-    if (c->sock) scr_net_sock_release(c->sock);
-    if (c->destroy_err) scr_error_release(c->destroy_err);
-    scr_httpmsg_free_note();
-    free(c);
+  if (--c->rc != 0) {
+    if (c->cyc) scr_cyc_on_release(c); /* possible cycle root; may collect */
+    return;
   }
+  bool cyc = c->cyc;
+  if (cyc) scr_cyc_on_dead(c);
+  scr_http_client_teardown(c, false);
+  if (cyc) scr_cyc_free(c);
+  else free(c);
 }
 
 static void scr_http_client_release_internal(struct ScrHttpClientReq *c) {
@@ -3867,8 +3892,13 @@ static ScrHttpClientReq *scr_http_request_impl(ScrStr *host /*borrowed*/, double
     return NULL;
   }
   scr_http_install();
-  ScrHttpClientReq *c = calloc(1, sizeof *c);
+  /* An own agent's request is a collector node: what the program stores on
+   * it may hold it back. An ordinary request is a plain block. */
+  ScrHttpClientReq *c = socketless
+                            ? SCR_CYC_ALLOC(sizeof *c, &scr_http_client_trace, &scr_http_client_gcfree)
+                            : calloc(1, sizeof *c);
   if (!c) scr_http_oom();
+  c->cyc = socketless;
   c->rc = 1;
   scr_httpmsg_alloc_note();
   c->host = scr_str_retain(host);
@@ -5356,6 +5386,8 @@ static ScrDyn *scr_http_dynh_client_own_props(void *h) {
   return c->own ? c->own_ops->state(c) : NULL;
 }
 
+static bool scr_http_dynh_client_cyc(void *h) { return ((ScrHttpClientReq *)h)->cyc; }
+
 static const ScrDynHandleOps scr_http_dynh_client_ops = {
   "ClientRequest",
   &scr_http_client_retain_v,
@@ -5365,6 +5397,8 @@ static const ScrDynHandleOps scr_http_dynh_client_ops = {
   &scr_http_dynh_client_set,
   NULL,
   &scr_http_dynh_client_own_props,
+  NULL, NULL, NULL, /* sym_bag, builtin, has */
+  &scr_http_dynh_client_cyc,
 };
 
 /* ── Agent (SCR_DYNH_HTTP_AGENT) ─────────────────────────────────────── */
