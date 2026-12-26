@@ -1384,6 +1384,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             const v = E.emitExpr(el);
             if (spreadSet.has(i)) {
               const n = `sc_i${E.tempCounter++}`;
+              E.line(`scr_arr_reserve_spread(${arr.name}, ${v.name}, ${e.elems.length - i - 1});`);
               E.line(`for (size_t ${n} = 0, ${n}_len = (size_t)scr_arr_len(${v.name}); ${n} < ${n}_len; ${n}++) {`);
               E.indent++;
               // A COPY: an ABSENT slot copies through as absent (JS spreads
