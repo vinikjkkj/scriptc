@@ -17129,9 +17129,9 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/25660-instanceof-url-over-an-unknown-operand-is-false-for-every-value-the-program-can-hold.ts": {
+  "<repo>/tests/corpus/25660-instanceof-url-over-an-unknown-operand-that-holds-no-url-is-false.ts": {
    "order": [
-    "<repo>/tests/corpus/25660-instanceof-url-over-an-unknown-operand-is-false-for-every-value-the-program-can-hold.ts"
+    "<repo>/tests/corpus/25660-instanceof-url-over-an-unknown-operand-that-holds-no-url-is-false.ts"
    ],
    "diags": []
   },
