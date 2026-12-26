@@ -6228,6 +6228,10 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
     const ScrDyn *name = argc > 0 ? args[0] : scr_dyn_undefined();
     ScrNetLs *l = scr_net_sock_ls_named(s, name);
     const bool is_end = scr_net_dynh_name_is(name, "end"); /* Node's Socket registers onReadableStreamEnd itself */
+    /* the HTTP parser reads through a native reader where Node's adds a 'data' listener */
+    const bool parsed = s->native_data != NULL && scr_net_dynh_name_is(name, "data") &&
+                        (argc < 2 || args[1]->kind == SCR_DYN_UNDEF);
+    if (parsed) return scr_dyn_new_num((double)(l != NULL ? l->n : 0) + 1);
     if (l == NULL) return scr_dyn_new_num(is_end ? 1 : 0);
     if (argc > 1 && args[1]->kind != SCR_DYN_UNDEF) {
       size_t c = 0;
