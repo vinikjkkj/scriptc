@@ -130,6 +130,11 @@ flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${PERF:-0}" = 1 ] && flags+=(--perf)
 [ "${THREADS:-0}" = 1 ] && export PMON_THREADS=1   # pmon samples every thread of the lane and of its child (report.mjs prints them)
 # lab/dynmysql: COUNTS=<reps> (server counters per phase) and/or PERFPHASE=<scenario> (profile of that scenario), from extra_env; then stop
+# lab/cpucore: TRACE=1 runs one recv_1to1 per arm with the main thread under strace (trace.mjs), then stops
+if [ -n "${TRACE:-}" ]; then
+  $BENCH_NODE "$BENCH_DIR/harness/trace.mjs" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit "${PIPESTATUS[0]}"
+fi
 # lab/cpucore: CONTENTS=<reps> compares the final table contents with Node (contents.mjs), then stops
 if [ -n "${CONTENTS:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/contents.mjs" "$CONTENTS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
