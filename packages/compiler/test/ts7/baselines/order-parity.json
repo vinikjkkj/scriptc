@@ -20463,6 +20463,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27141-symbol-keys-on-a-dynamic-client-request.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27141-symbol-keys-on-a-dynamic-client-request.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27142-typed-error-listener-on-a-writable-stream.cjs": {
    "order": [
     "<repo>/tests/corpus/27142-typed-error-listener-on-a-writable-stream.cjs"
