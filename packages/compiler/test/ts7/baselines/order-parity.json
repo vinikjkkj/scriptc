@@ -20327,6 +20327,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27144-blob-arm-in-a-recursive-union.ts": {
+   "order": [
+    "<repo>/tests/corpus/27144-blob-arm-in-a-recursive-union.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2715-data-only-decl-file-class-intersection.ts": {
    "order": [
     "<repo>/tests/corpus/2715-data-only-decl-file-class-intersection.ts"
