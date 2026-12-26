@@ -3367,6 +3367,8 @@ export async function compileC(opts: CcOptions): Promise<void> {
   // the guard keeps an ordinary build's key byte-for-byte historical.
   if (profFlavor() !== "") key.update("\0prof\0").update(profFlavor());
   if (stripTool !== null) key.update("\0strmerge\0");
+  // The coverage flag is a compile-only flag the command line above does not spell.
+  if (opts.layoutProfile) key.update("\0layoutcov\0");
   // The shared header and the other units of a split program. Every byte
   // the compiler will read has to be in the key, or an edit that lands in
   // one part alone is served the previous binary out of the cache.
@@ -3444,7 +3446,9 @@ export async function compileC(opts: CcOptions): Promise<void> {
   let unitObjects: Map<string, string> | null = null;
   let unitDir: string | null = null;
   const jobs = ccJobCount();
-  if (objects !== null && ((units.length > 1 && jobs > 1) || stripTool !== null)) {
+  // A profiled build compiles its units on their own too: only `cflags` carries the coverage flag, so a program compiled inside the
+  // link command records none of its functions.
+  if (opts.layoutProfile || (objects !== null && ((units.length > 1 && jobs > 1) || stripTool !== null))) {
     await mkdir(objStagingRoot(root), { recursive: true });
     unitDir = await mkdtemp(join(objStagingRoot(root), "units-"));
     try {
