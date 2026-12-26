@@ -299,7 +299,7 @@ function inlineRequireEdits(fileName: string, text: string): string | null {
  * module tsc emitted is all of them. The helper declarations are then dead
  * and are removed only when nothing else reads them. Newlines are kept so no
  * line moves. Top-level statements only. */
-const TS_CJS_PREFILTER = /Object\.defineProperty\(\s*exports|__exportStar|=\s*exports\.\w+\s*=|exports\.\w+\s*=\s*exports\.\w+\s*=/;
+const TS_CJS_PREFILTER = /Object\.defineProperty\(\s*exports|__exportStar|__importStar\(\s*require|=\s*exports\.\w+\s*=|exports\.\w+\s*=\s*exports\.\w+\s*=/;
 
 function isExportsMember(n: ts.Node): n is ts.PropertyAccessExpression {
   return ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "exports" && ts.isIdentifier(n.name);
@@ -315,6 +315,83 @@ function resolveRelativeJs(fromFile: string, spec: string): string | null {
     }
   }
   return null;
+}
+
+/** Whether a namespace reference is only ever read through: `B.name` (not `default`), directly or as a branch of the object of such a read. */
+function onlyMemberRead(ref: ts.Node): boolean {
+  let n: ts.Node = ref;
+  while (ts.isParenthesizedExpression(n.parent) || (ts.isConditionalExpression(n.parent) && n.parent.condition !== n)) n = n.parent;
+  const access = n.parent;
+  if (!ts.isPropertyAccessExpression(access) || access.expression !== n || access.name.text === "default") return false;
+  const use = access.parent;
+  if (ts.isBinaryExpression(use) && use.left === access) {
+    return use.operatorToken.kind < ts.SyntaxKind.FirstAssignment || use.operatorToken.kind > ts.SyntaxKind.LastAssignment;
+  }
+  return !ts.isDeleteExpression(use) && !ts.isPrefixUnaryExpression(use) && !ts.isPostfixUnaryExpression(use);
+}
+
+/** `B = __importStar(require("m"))`: the helper answers `m` itself for a compiled ES module and otherwise a copy of its own members plus
+ * `default`. A binding only ever read through (onlyMemberRead) cannot tell the copy from `m`, so it becomes the plain require binding. */
+function importStarEdits(sf: ts.SourceFile): { edits: Edit[]; handled: ts.Node[] } {
+  const edits: Edit[] = [];
+  const handled: ts.Node[] = [];
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt)) continue;
+    for (const d of stmt.declarationList.declarations) {
+      const init = d.initializer;
+      if (
+        !ts.isIdentifier(d.name) || init === undefined || !ts.isCallExpression(init) || !ts.isIdentifier(init.expression) ||
+        init.expression.text !== "__importStar" || init.arguments.length !== 1
+      ) continue;
+      const req = init.arguments[0]!;
+      if (!ts.isCallExpression(req) || !ts.isIdentifier(req.expression) || req.expression.text !== "require" || req.arguments.length !== 1 || !ts.isStringLiteral(req.arguments[0]!)) continue;
+      const name = d.name.text;
+      let exact = true;
+      const visit = (n: ts.Node): void => {
+        if (!exact) return;
+        if (ts.isIdentifier(n) && n.text === name && n !== d.name) {
+          const member = (ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) || (ts.isPropertyAssignment(n.parent) && n.parent.name === n);
+          if (!member && !onlyMemberRead(n)) exact = false;
+        }
+        n.forEachChild(visit);
+      };
+      visit(sf);
+      if (!exact) continue;
+      edits.push({ start: init.getStart(sf), end: init.getEnd(), text: req.getText(sf) });
+      handled.push(init);
+    }
+  }
+  return { edits, handled };
+}
+
+/** tsc's emitted helpers whose every use was rewritten: `var __X = (this && this.__X) || ...;`. A helper another live helper calls stays. */
+function deadHelperEdits(sf: ts.SourceFile, handled: ReadonlySet<ts.Node>, nlOf: (n: ts.Node) => string): Edit[] {
+  const helpers = new Map<string, ts.Statement>();
+  for (const stmt of sf.statements) {
+    if (!ts.isVariableStatement(stmt) || stmt.declarationList.declarations.length !== 1) continue;
+    const d = stmt.declarationList.declarations[0]!;
+    if (!ts.isIdentifier(d.name) || !["__createBinding", "__exportStar", "__importStar", "__setModuleDefault"].includes(d.name.text)) continue;
+    if (d.initializer !== undefined && d.initializer.getText(sf).startsWith(`(this && this.${d.name.text})`)) helpers.set(d.name.text, stmt);
+  }
+  const live = new Set<string>();
+  const scan = (root: ts.Node): void => {
+    const visit = (n: ts.Node): void => {
+      if (handled.has(n)) return;
+      const own = ts.isIdentifier(n) ? helpers.get(n.text) : undefined;
+      if (own !== undefined && !live.has((n as ts.Identifier).text) && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n)) {
+        const name = (n as ts.Identifier).text;
+        if (root !== own) {
+          live.add(name);
+          scan(own);
+        }
+      }
+      n.forEachChild(visit);
+    };
+    visit(root);
+  };
+  const definitions = new Set<ts.Statement>(helpers.values());
+  for (const stmt of sf.statements) if (!definitions.has(stmt)) scan(stmt);
+  return [...helpers].filter(([name]) => !live.has(name)).map(([, stmt]) => ({ start: stmt.getStart(sf), end: stmt.getEnd(), text: nlOf(stmt) }));
 }
 
 function tsCjsEdits(fileName: string, text: string): string | null {
@@ -447,37 +524,10 @@ function tsCjsEdits(fileName: string, text: string): string | null {
     }
     noteOwn(stmt);
   }
+  const imports = importStarEdits(sf);
+  edits.push(...imports.edits);
   if (edits.length === 0) return null;
-  // Dead helpers: `var __createBinding|__exportStar = (this && this.__X) || ...;`
-  if (starUses.length > 0) {
-    const handled = new Set<ts.Node>(starUses);
-    const stray = (name: string): boolean => {
-      let found = false;
-      const visit = (n: ts.Node): void => {
-        if (found) return;
-        if (ts.isIdentifier(n) && n.text === name) {
-          for (let p: ts.Node | undefined = n; p !== undefined; p = p.parent) {
-            if (handled.has(p)) return;
-            if (ts.isVariableStatement(p) && p.declarationList.declarations.some((d) => ts.isIdentifier(d.name) && (d.name.text === "__createBinding" || d.name.text === "__exportStar") && ts.isSourceFile(p.parent))) return;
-          }
-          found = true;
-          return;
-        }
-        n.forEachChild(visit);
-      };
-      visit(sf);
-      return found;
-    };
-    if (!stray("__exportStar") && !stray("__createBinding")) {
-      for (const stmt of sf.statements) {
-        if (!ts.isVariableStatement(stmt) || stmt.declarationList.declarations.length !== 1) continue;
-        const d = stmt.declarationList.declarations[0]!;
-        if (!ts.isIdentifier(d.name) || (d.name.text !== "__createBinding" && d.name.text !== "__exportStar")) continue;
-        if (d.initializer === undefined || !d.initializer.getText(sf).startsWith(`(this && this.${d.name.text})`)) continue;
-        edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), text: nlOf(stmt) });
-      }
-    }
-  }
+  if (starUses.length > 0 || imports.handled.length > 0) edits.push(...deadHelperEdits(sf, new Set<ts.Node>([...starUses, ...imports.handled]), nlOf));
   edits.sort((a, b) => a.start - b.start || a.end - b.end);
   let out = "";
   let at = 0;
