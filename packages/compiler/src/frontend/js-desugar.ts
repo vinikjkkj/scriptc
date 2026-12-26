@@ -972,6 +972,110 @@ function tsAwaiterEdits(fileName: string, text: string): string | null {
   return out + text.slice(at);
 }
 
+/* THE ENUM tsc EMITS. A TypeScript `enum` reaches a CommonJS package as
+ *
+ *     var Command;
+ *     (function (Command) {
+ *         Command[Command["connect"] = 1] = "connect";
+ *     })(Command || (exports.Command = Command = {}));
+ *
+ * an object filled by keyed writes through the `exports` member, neither of
+ * which the lowering models on a fresh `{}`. The object is complete and
+ * constant once the statement has run, so it is the literal
+ *
+ *     var Command = { "connect": 1, "1": "connect" }; exports.Command = Command;
+ *
+ * with the keys, order and values the writes leave (a later write to a key
+ * replaces its value and keeps its place). Only a top-level `var X;` directly
+ * followed by that call, only member writes of literals, and only a name the
+ * file writes nowhere else. Line breaks are kept. */
+const TS_ENUM_PREFILTER = /\}\)\((\w+) \|\| \((?:exports\.\w+ = )?\1 = \{\}\)\);/;
+
+function tsEnumEdits(fileName: string, text: string): string | null {
+  if (!TS_ENUM_PREFILTER.test(text)) return null;
+  const sf = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const edits: Edit[] = [];
+  const nlOf = (n: ts.Node): string => "\n".repeat((n.getText(sf).match(/\n/g) ?? []).length);
+  const bare = (e: ts.Expression): ts.Expression => (ts.isParenthesizedExpression(e) ? bare(e.expression) : e);
+  const assignment = (e: ts.Expression): ts.BinaryExpression | null =>
+    ts.isBinaryExpression(e) && e.operatorToken.kind === ts.SyntaxKind.EqualsToken ? e : null;
+  const isLiteral = (e: ts.Expression): boolean =>
+    ts.isStringLiteral(e) || ts.isNumericLiteral(e) ||
+    (ts.isPrefixUnaryExpression(e) && e.operator === ts.SyntaxKind.MinusToken && ts.isNumericLiteral(e.operand));
+  const keyOf = (e: ts.Expression): string => (ts.isStringLiteral(e) ? e.text : String(Number(e.getText(sf))));
+  for (let i = 0; i + 1 < sf.statements.length; i++) {
+    const decl = sf.statements[i]!;
+    const stmt = sf.statements[i + 1]!;
+    if (!ts.isVariableStatement(decl) || decl.declarationList.declarations.length !== 1) continue;
+    const d = decl.declarationList.declarations[0]!;
+    if (!ts.isIdentifier(d.name) || d.initializer !== undefined) continue;
+    const name = d.name.text;
+    const isName = (e: ts.Expression): boolean => ts.isIdentifier(e) && e.text === name;
+    if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression) || stmt.expression.arguments.length !== 1) continue;
+    const fn = bare(stmt.expression.expression);
+    if (!ts.isFunctionExpression(fn) || fn.parameters.length !== 1 || fn.name !== undefined) continue;
+    const param = fn.parameters[0]!.name;
+    if (!ts.isIdentifier(param) || param.text !== name) continue;
+    // the argument: `X || (X = {})`, or with `exports.Y = X = {}`
+    const arg = stmt.expression.arguments[0]!;
+    if (!ts.isBinaryExpression(arg) || arg.operatorToken.kind !== ts.SyntaxKind.BarBarToken || !isName(arg.left)) continue;
+    let made = assignment(bare(arg.right));
+    let exported: string | null = null;
+    if (made !== null && isExportsMember(made.left)) {
+      exported = made.left.name.text;
+      made = assignment(made.right);
+    }
+    if (made === null || !isName(made.left) || !ts.isObjectLiteralExpression(made.right) || made.right.properties.length !== 0) continue;
+    const entries = new Map<string, string>();
+    // `X["k"]`, the member the writes target
+    const member = (e: ts.Expression): ts.Expression | null =>
+      ts.isElementAccessExpression(e) && isName(e.expression) ? e.argumentExpression : null;
+    const plain = fn.body.statements.every((s) => {
+      if (!ts.isExpressionStatement(s)) return false;
+      const write = assignment(s.expression);
+      if (write === null) return false;
+      const key = member(write.left);
+      if (key === null || !isLiteral(write.right)) return false;
+      const inner = assignment(key);
+      if (inner === null) {
+        if (!ts.isStringLiteral(key)) return false;
+        entries.set(key.text, write.right.getText(sf));
+        return true;
+      }
+      const forward = member(inner.left);
+      if (forward === null || !ts.isStringLiteral(forward) || !isLiteral(inner.right) || !ts.isStringLiteral(write.right)) return false;
+      entries.set(forward.text, inner.right.getText(sf));
+      entries.set(keyOf(inner.right), write.right.getText(sf));
+      return true;
+    });
+    if (!plain || entries.size === 0 || entries.has("__proto__")) continue;
+    // No other write to the object or to the name anywhere in the file.
+    let written = false;
+    const visit = (n: ts.Node): void => {
+      if (written || n === stmt) return;
+      if (ts.isBinaryExpression(n) && n.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && n.operatorToken.kind <= ts.SyntaxKind.LastAssignment) {
+        const to = n.left;
+        if (isName(to) || ((ts.isPropertyAccessExpression(to) || ts.isElementAccessExpression(to)) && isName(to.expression))) written = true;
+      }
+      n.forEachChild(visit);
+    };
+    visit(sf);
+    if (written) continue;
+    const literal = [...entries].map(([k, v]) => `${JSON.stringify(k)}: ${v}`).join(", ");
+    const alias = exported === null ? "" : ` exports.${exported} = ${name};`;
+    edits.push({ start: decl.getStart(sf), end: decl.getEnd(), text: "" });
+    edits.push({ start: stmt.getStart(sf), end: stmt.getEnd(), text: `var ${name} = { ${literal} };${alias}${nlOf(stmt)}` });
+  }
+  if (edits.length === 0) return null;
+  let out = "";
+  let at = 0;
+  for (const ed of edits) {
+    out += text.slice(at, ed.start) + ed.text;
+    at = ed.end;
+  }
+  return out + text.slice(at);
+}
+
 /* FIELDS INITIALIZED TO UNDEFINED. A class field declared `next = undefined;`
  * (or `void 0`, the spelling tsc and Babel emit for a bare `#x;`) defines the
  * same own property as the bare declaration `next;`: both [[Define]] it as
@@ -2834,6 +2938,10 @@ export function jsDesugar(fileName: string, text: string): string | null {
   {
     const nullable = jsdocNullableParamEdits(fileName, text);
     if (nullable !== null) return jsDesugar(fileName, nullable) ?? nullable;
+  }
+  {
+    const enums = tsEnumEdits(fileName, text);
+    if (enums !== null) return jsDesugar(fileName, enums) ?? enums;
   }
   {
     const tsCjs = tsCjsEdits(fileName, text);
