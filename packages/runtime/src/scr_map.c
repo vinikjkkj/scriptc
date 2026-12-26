@@ -209,7 +209,7 @@ static inline uint64_t scr_map_mix(uint64_t h, uint64_t w) {
   return h ^ (h >> 32);
 }
 
-static uint64_t scr_map_hash_bytes(const unsigned char *bytes, size_t n) {
+uint64_t scr_map_hash_bytes(const unsigned char *bytes, size_t n) {
   if (n <= 4) { /* too short for the word path to gain */
     uint64_t f = UINT64_C(0xcbf29ce484222325);
     for (size_t i = 0; i < n; i++) {
