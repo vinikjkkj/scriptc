@@ -31243,6 +31243,12 @@
     "<repo>/tests/corpus/26644-destructure-past-the-end-binds-undefined.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts": {
+   "order": [
+    "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
+   ],
+   "diags": []
   }
  }
 }
