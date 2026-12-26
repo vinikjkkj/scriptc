@@ -65,3 +65,46 @@ export function programAssignsNonPlainPrototype(L: Lowerer): boolean {
   protoAssignMemo.set(L.program, r);
   return r;
 }
+
+const blobMemo = new WeakMap<object, boolean>();
+
+/** Does any non-declaration source file of the program use the standard library's `Blob` or `File` as a VALUE (`new Blob(..)`,
+ * `const B = Blob`, `globalThis.File`)? Type positions and the right side of `instanceof` make no Blob. Without such a use no
+ * value of either type exists in the program, which is what lets a union that cannot collapse to the checked-dynamic
+ * representation keep an inert `Blob` arm. Decided once per program. */
+export function programConstructsBlob(L: Lowerer): boolean {
+  let r = blobMemo.get(L.program);
+  if (r !== undefined) return r;
+  r = false;
+  const isStdlibValue = (name: ts.Identifier): boolean => {
+    const p = name.parent;
+    if (ts.isBinaryExpression(p) && p.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword && p.right === name) return false;
+    if (ts.isPropertyAccessExpression(p) && p.name === name &&
+        !(ts.isIdentifier(p.expression) && p.expression.text === "globalThis")) return false;
+    let s = L.checker.getSymbolAtLocation(name);
+    if (s !== undefined && (s.flags & ts.SymbolFlags.Alias) !== 0) s = L.checker.getAliasedSymbol(s);
+    return s !== undefined && L.isStdlibSymbol(s);
+  };
+  outer: for (const sf of L.program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !/\b(Blob|File)\b/.test(sf.text)) continue;
+    const stack: ts.Node[] = [sf];
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      // A type position holds no value.
+      if (ts.isTypeNode(node) || ts.isInterfaceDeclaration(node) || ts.isTypeAliasDeclaration(node)) continue;
+      // `import { Blob as B } from "node:buffer"` is a use under another name.
+      if (ts.isImportSpecifier(node) && node.propertyName !== undefined && ts.isIdentifier(node.propertyName) &&
+          (node.propertyName.text === "Blob" || node.propertyName.text === "File")) { r = true; break outer; }
+      if (ts.isImportDeclaration(node) && node.importClause?.namedBindings !== undefined &&
+          ts.isNamedImports(node.importClause.namedBindings)) {
+        for (const el of node.importClause.namedBindings.elements) stack.push(el);
+        continue;
+      }
+      if (ts.isIdentifier(node) && (node.text === "Blob" || node.text === "File") && !ts.isImportSpecifier(node.parent) &&
+          isStdlibValue(node)) { r = true; break outer; }
+      ts.forEachChild(node, (c) => { stack.push(c); });
+    }
+  }
+  blobMemo.set(L.program, r);
+  return r;
+}
