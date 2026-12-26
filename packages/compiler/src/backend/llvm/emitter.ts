@@ -18014,6 +18014,57 @@ class LlEmitter {
       this.emitPendingCheck();
       return out;
     }
+    // The sunk object literal (ir/sink-literal.ts); the C lane's twin cases.
+    if (e.fn === "dyn.sinkBail") {
+      this.declare(`declare ptr @scr_dyn_sink_bail()`);
+      const t = B.tmp();
+      B.line(`${t} = call ptr @scr_dyn_sink_bail()`);
+      return this.own({ name: t, type: e.type });
+    }
+    if (e.fn === "dyn.sinkBailed") {
+      const v = this.emitExpr(e.args[0]!);
+      this.declare(`declare zeroext i1 @scr_dyn_is_sink_bail(ptr)`);
+      const t = B.tmp();
+      B.line(`${t} = call zeroext i1 @scr_dyn_is_sink_bail(ptr ${v.name})`);
+      return { name: t, type: e.type };
+    }
+    if (e.fn === "dyn.sinkNote") {
+      this.declare(`declare void @scr_dyn_sink_note(double)`);
+      B.line(`call void @scr_dyn_sink_note(double ${this.emitExpr(e.args[0]!).name})`);
+      return { name: "", type: e.type };
+    }
+    if (e.fn === "dyn.sinkIs") {
+      const callee = this.emitExpr(e.args[0]!);
+      const fnName = (e.args[1] as { value: string }).value;
+      this.declare(`declare zeroext i1 @scr_dyn_is_closure_of(ptr, ptr)`);
+      this.declare(`declare zeroext i1 @scr_dyn_in_mask(ptr, i32)`);
+      let acc = B.tmp();
+      B.line(`${acc} = call zeroext i1 @scr_dyn_is_closure_of(ptr ${callee.name}, ptr @${this.callTarget(fnName)})`);
+      // Both tests only read: evaluating all of them costs nothing observable.
+      for (let i = 2; i + 1 < e.args.length; i += 2) {
+        const v = this.emitExpr(e.args[i + 1]!);
+        const one = B.tmp();
+        B.line(`${one} = call zeroext i1 @scr_dyn_in_mask(ptr ${v.name}, i32 ${(e.args[i] as { value: number }).value})`);
+        const both = B.tmp();
+        B.line(`${both} = and i1 ${acc}, ${one}`);
+        acc = both;
+      }
+      return { name: acc, type: e.type };
+    }
+    if (e.fn === "dyn.sinkCall") {
+      const callee = this.emitExpr(e.args[0]!);
+      const fnName = (e.args[1] as { value: string }).value;
+      const passed = e.args.slice(2).map((a) => this.emitExpr(a));
+      this.declare(`declare ptr @scr_dyn_closure_of(ptr)`);
+      const clo = B.tmp();
+      B.line(`${clo} = call ptr @scr_dyn_closure_of(ptr ${callee.name})`);
+      const owned = passed.map((v, i) => this.retainValue(v.name, e.args[i + 2]!.type));
+      const t = B.tmp();
+      B.line(`${t} = call ptr @${this.callTarget(fnName)}(${[`ptr ${clo}`, ...owned.map((v) => `ptr ${v}`)].join(", ")})`);
+      const out = this.own({ name: t, type: e.type });
+      this.emitPendingCheck();
+      return out;
+    }
     // The handful with non-generic shapes first.
     if (e.fn === "error.argTypeThrow") {
       // Always throws with the runtime-rendered Received tail (the

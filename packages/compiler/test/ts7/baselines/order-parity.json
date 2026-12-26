@@ -20632,6 +20632,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/lib.d.ts",
+    "<repo>/tests/corpus/27502-literal-handed-to-a-callback-that-reads-two-members/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
