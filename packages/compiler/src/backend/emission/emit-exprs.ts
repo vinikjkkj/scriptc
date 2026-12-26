@@ -7699,6 +7699,31 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_zlib_create_gunzip()`);
           case "zlib.createUnzip":
             return finish(`scr_zlib_create_unzip()`);
+          case "zlib.createStream":
+            E.usesTimers = true;
+            return finish(`scr_zlib_create_stream(${arg(0)}, ${arg(1)})`);
+          case "zlib.flush":
+            E.usesTimers = true;
+            return finish(`scr_zlib_flush((ScrStream *)${arg(0)}, ${arg(1)}, NULL)`);
+          case "zlib.flushCb": {
+            E.usesTimers = true;
+            const cb = args[2]!;
+            E.moveTemp(cb); // the user's callback MOVES
+            return finish(`scr_zlib_flush((ScrStream *)${arg(0)}, ${arg(1)}, ${cb.name})`);
+          }
+          case "zlib.params": {
+            E.usesTimers = true;
+            const cb = args[3]!;
+            E.moveTemp(cb);
+            return finish(`scr_zlib_params((ScrStream *)${arg(0)}, ${arg(1)}, ${arg(2)}, ${cb.name})`);
+          }
+          case "zlib.reset":
+            return finish(`scr_zlib_reset((ScrStream *)${arg(0)})`);
+          case "zlib.close":
+            E.usesTimers = true;
+            return finish(`scr_zlib_close((ScrStream *)${arg(0)}, ${arg(1)})`);
+          case "zlib.bytesWritten":
+            return finish(`scr_zlib_bytes_written((ScrStream *)${arg(0)})`);
           case "process.stdoutWriteBytes":
             return finish(`scr_process_stdout_write_bytes(${arg(0)})`);
           case "process.stderrWriteBytes":
