@@ -21630,6 +21630,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27749-a-kept-connection-is-freed-after-the-requests-close.ts": {
+   "order": [
+    "<repo>/tests/corpus/27749-a-kept-connection-is-freed-after-the-requests-close.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
