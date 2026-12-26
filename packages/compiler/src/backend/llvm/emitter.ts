@@ -64,7 +64,7 @@ import { dynRoundTripShare, storesFreshDynNumber } from "../../ir/dyn-keep.js";
 import { canonPlanOf, type CanonPlan } from "../../ir/num-canon.js";
 import { HelperNamer } from "../helper-names.js";
 import { CLOSURE_LLVM_TYPE, closureStaticLlvmInit } from "../closure-layout.js";
-import type {
+import type { IrLeanThunk,
   IrExpr,
   IrFfiImport,
   IrFunction,
@@ -2309,6 +2309,9 @@ class LlEmitter {
   }
   get funcLaneShapes(): ReadonlySet<string> {
     return moduleFuncLaneShapes(this.mod);
+  }
+  get leanThunks(): readonly IrLeanThunk[] {
+    return this.mod.leanThunks ?? [];
   }
   get usesInstanceRecordLane(): boolean {
     return moduleUsesInstanceRecordLane(this.mod);
@@ -6689,7 +6692,7 @@ class LlEmitter {
    * the fiber eagerly to its first suspension and returns the promise);
    * generator bodies via theirs (which only ALLOCATES the suspended
    * fiber and returns the generator object) — CEmitter.callTargetC. */
-  private callTarget(fnName: string): string {
+  callTarget(fnName: string): string {
     const fn = this.fnByName.get(fnName);
     // ORDER MATTERS: an async GENERATOR sets BOTH flags and enters through
     // the LAZY gen-spawn wrapper, never the eager async one -- nothing may

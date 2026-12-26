@@ -34,6 +34,7 @@ import { captureByValue } from "./ir/capture-by-value.js";
 import { numSlotPass } from "./ir/num-slot.js";
 import { cbitPass } from "./ir/cbit.js";
 import { f64RawPass } from "./ir/f64-raw.js";
+import { leanRecordParamsPass } from "./ir/lean-record-params.js";
 import { deadInitPass } from "./ir/dead-init.js";
 import { lazyInitPass } from "./ir/lazy-init.js";
 import { narrowSlotPass, reportNarrowScope } from "./ir/narrow-slot.js";
@@ -1580,6 +1581,7 @@ async function compileTracked(
     numSlotPass(lowered.module!);
     cbitPass(lowered.module!);
     tapped("fe.f64raw", () => f64RawPass(lowered.module!));
+    tapped("fe.leanparams", () => leanRecordParamsPass(lowered.module!));
     const validation = tapped("fe.validate", () => validateModule(lowered.module!));
     if (validation.length > 0) {
       return fail(validation.map((v) => iceDiag(v.message, v.loc)));
@@ -2556,6 +2558,7 @@ export async function compileLibrary(opts: CompileLibraryOptions): Promise<Compi
   numSlotPass(mod);
   cbitPass(mod);
   tapped("fe.f64raw", () => f64RawPass(mod));
+  tapped("fe.leanparams", () => leanRecordParamsPass(mod));
   const validation = validateModule(mod);
   if (validation.length > 0) return fail(validation.map((v) => iceDiag(v.message, v.loc)));
 

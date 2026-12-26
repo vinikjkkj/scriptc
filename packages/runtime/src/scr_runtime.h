@@ -6078,6 +6078,26 @@ ScrDyn *scr_dyn_obj_member_get(const ScrDyn *d, const char *key, size_t key_len)
  * the caller must unwind. A SET-only accessor reads as undefined, which
  * is JS's own answer and not an absence. */
 ScrDyn *scr_dyn_obj_accessor_get(const ScrDyn *d, const char *key, size_t key_len);
+
+/* The kinds a ScrPlainMember admits (compiler: ir/lean-record-params.ts). */
+#define SCR_PLAIN_UNDEF 1u
+#define SCR_PLAIN_NULL 2u
+#define SCR_PLAIN_BOOL 4u
+#define SCR_PLAIN_NUM 8u
+#define SCR_PLAIN_STR 16u
+#define SCR_PLAIN_FUNC 32u
+#define SCR_PLAIN_ANY 64u
+#define SCR_PLAIN_ABSENT 128u
+typedef struct {
+  const char *name;
+  uint32_t len;
+  uint32_t mask;
+} ScrPlainMember;
+/* True when `d` is a plain data object (no prototype, accessor or other side
+ * table, not a boundary copy of a static value) whose listed members all have
+ * an admitted kind: converting it to the record cannot refuse or run code, and
+ * reading a member from it answers what the record would hold. Borrows. */
+bool scr_dyn_plain_shape(const ScrDyn *d, const ScrPlainMember *members, size_t n);
 /* An OWN property a BORROW-only caller can have: the member table, then
  * the hidden table's DATA entries. The coercion protocols (toString /
  * valueOf / Symbol.toPrimitive / inspect's %s) ask through this and
