@@ -2245,7 +2245,7 @@ export function scanDefinePropertyShapes(program: ts.Program, isStdlibFile: (sf:
   let checker: ts.TypeChecker | null = null;
   for (const sf of program.getSourceFiles()) {
     if (sf.isDeclarationFile || !/\.[cm]?jsx?$/.test(sf.fileName)) continue;
-    const visit = (node: ts.Node): void => {
+    ts.walkPreorder(sf, (node) => {
       if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) {
         checker ??= program.getTypeChecker();
         const symbol = checker.getSymbolAtLocation(node.left.name);
@@ -2255,14 +2255,12 @@ export function scanDefinePropertyShapes(program: ts.Program, isStdlibFile: (sf:
           for (const d of literal) written.add(d);
         }
       }
-      node.forEachChild(visit);
-    };
-    sf.forEachChild(visit);
+    });
   }
   writtenUntyped = written;
   for (const sf of program.getSourceFiles()) {
     if (sf.isDeclarationFile || !/\.[cm]?tsx?$/.test(sf.fileName) || !sf.text.includes("defineProperty")) continue;
-    const visit = (node: ts.Node): void => {
+    ts.walkPreorder(sf, (node) => {
       if (ts.isCallExpression(node) && node.arguments.length === 3 && ts.isPropertyAccessExpression(node.expression) &&
         node.expression.name.text === "defineProperty" && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "Object") {
         checker ??= program.getTypeChecker();
@@ -2272,9 +2270,7 @@ export function scanDefinePropertyShapes(program: ts.Program, isStdlibFile: (sf:
           checker.getCallSignatures(type).length === 0 && checker.getConstructSignatures(type).length === 0 &&
           isDataShape(checker, type)) found.add(declaration);
       }
-      node.forEachChild(visit);
-    };
-    sf.forEachChild(visit);
+    });
   }
   definedOn = found;
 }
