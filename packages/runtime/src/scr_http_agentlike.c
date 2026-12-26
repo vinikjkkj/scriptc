@@ -47,10 +47,152 @@ static void pairs_push(ScrArr *pairs, const char *name, const char *value) {
   scr_arr_push_ref(pairs, scr_str_new(value, strlen(value)));
 }
 
+/* What the caller handed to this request: the options object as written, and
+ * the URL argument when there was one. Set while the request's arguments are
+ * evaluated (nothing that can throw runs after it), used by that request. */
+static ScrDyn *pending_options = NULL;
+static ScrStr *pending_url = NULL;
+static bool pending_headers = false; /* not yet turned into wire pairs */
+
+static bool header_push(ScrArr *pairs, const ScrStr *name, const ScrDyn *v) {
+  ScrStr *value;
+  if (v->kind == SCR_DYN_STR) value = scr_str_retain(v->v.str);
+  else if (v->kind == SCR_DYN_UNDEF) {
+    char msg[256];
+    int n = snprintf(msg, sizeof msg, "Invalid value \"undefined\" for header \"%.*s\"",
+                     (int)(name->len < 180 ? name->len : 180), name->data);
+    scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)n, "ERR_HTTP_INVALID_HEADER_VALUE");
+    return false;
+  } else value = scr_dyn_to_string(v, NULL);
+  if (value == NULL) return false;
+  scr_arr_push_ref(pairs, scr_str_retain((ScrStr *)name));
+  scr_arr_push_ref(pairs, value);
+  return true;
+}
+
+static ScrArr *option_pairs(void) {
+  if (!pending_headers || pending_options == NULL) return NULL;
+  pending_headers = false;
+  ScrArr *pairs = scr_arr_new(SCR_ELEM_STR, 8);
+  ScrDyn *h = scr_dyn_obj_key_get(pending_options, "headers", 7);
+  if (h != NULL && h->kind == SCR_DYN_OBJ) {
+    ScrDyn *keys = scr_dyn_obj_keys(h);
+    for (size_t i = 0; keys != NULL && i < keys->v.arr.len && !scr_exc_pending(); i++) {
+      const ScrStr *name = keys->v.arr.items[i]->v.str;
+      ScrDyn *v = scr_dyn_obj_key_get(h, name->data, name->len);
+      if (v == NULL) continue;
+      if (v->kind == SCR_DYN_ARR) {
+        for (size_t j = 0; j < v->v.arr.len; j++)
+          if (!header_push(pairs, name, v->v.arr.items[j])) break;
+      } else {
+        header_push(pairs, name, v);
+      }
+      scr_dyn_release(v);
+    }
+    if (keys) scr_dyn_release(keys);
+  }
+  if (h) scr_dyn_release(h);
+  if (scr_exc_pending()) {
+    scr_arr_release(pairs);
+    return NULL;
+  }
+  return pairs;
+}
+
+/* obj[key] when truthy, +1; NULL otherwise. */
+static ScrDyn *truthy_member(ScrDyn *obj, const char *key) {
+  ScrDyn *v = scr_dyn_obj_key_get(obj, key, strlen(key));
+  if (v != NULL && !scr_dyn_truthy(v)) {
+    scr_dyn_release(v);
+    v = NULL;
+  }
+  return v;
+}
+
+/* Node's urlToHttpOptions, key for key and in its order. */
+static bool url_options(ScrDyn *out, ScrStr *url) {
+  ScrUrl *u = scr_url_new(url);
+  if (u == NULL) return false;
+  ScrStr *protocol = scr_url_protocol(u), *hostname = scr_url_hostname(u), *hash = scr_url_hash(u),
+         *search = scr_url_search(u), *pathname = scr_url_pathname(u), *href = scr_url_href(u),
+         *port = scr_url_port(u), *user = scr_url_username(u), *pass = scr_url_password(u);
+  set_str(out, "protocol", protocol->data, protocol->len);
+  if (hostname->len > 1 && hostname->data[0] == '[') set_str(out, "hostname", hostname->data + 1, hostname->len - 2);
+  else set_str(out, "hostname", hostname->data, hostname->len);
+  set_str(out, "hash", hash->data, hash->len);
+  set_str(out, "search", search->data, search->len);
+  set_str(out, "pathname", pathname->data, pathname->len);
+  ScrStr *path = scr_str_concat(pathname, search);
+  set_str(out, "path", path->data, path->len);
+  set_str(out, "href", href->data, href->len);
+  if (port->len) scr_dyn_obj_set(out, "port", 4, scr_dyn_new_num(strtod(port->data, NULL)));
+  if (user->len || pass->len) {
+    /* the URL holds these percent-encoded; Node hands them over decoded */
+    ScrStr *du = scr_str_decode_uri_component(user), *dp = du ? scr_str_decode_uri_component(pass) : NULL;
+    if (dp != NULL) {
+      ScrStr *colon = scr_str_new(":", 1), *head = scr_str_concat(du, colon), *auth = scr_str_concat(head, dp);
+      set_str(out, "auth", auth->data, auth->len);
+      scr_str_release(colon);
+      scr_str_release(head);
+      scr_str_release(auth);
+    }
+    if (du) scr_str_release(du);
+    if (dp) scr_str_release(dp);
+  }
+  ScrStr *all[] = { protocol, hostname, hash, search, pathname, path, href, port, user, pass };
+  for (size_t i = 0; i < sizeof all / sizeof all[0]; i++) scr_str_release(all[i]);
+  scr_url_release(u);
+  return !scr_exc_pending();
+}
+
+static void copy_members(ScrDyn *out, ScrDyn *from, const char *skip) {
+  ScrDyn *keys = scr_dyn_obj_keys(from);
+  if (keys == NULL) return;
+  for (size_t i = 0; i < keys->v.arr.len; i++) {
+    const ScrStr *k = keys->v.arr.items[i]->v.str;
+    if (skip != NULL && strcmp(k->data, skip) == 0) continue;
+    ScrDyn *v = scr_dyn_obj_key_get(from, k->data, k->len);
+    if (v != NULL) scr_dyn_obj_set(out, k->data, k->len, v);
+  }
+  scr_dyn_release(keys);
+}
+
+/* The object addRequest receives: the URL's parts, the caller's members over
+ * them, a truthy signal removed (the request owns it), then the module's
+ * default agent (https), port and host. */
+static ScrDyn *request_options(int default_port, bool secure) {
+  static ScrDyn *https_default = NULL;
+  ScrDyn *opts = scr_dyn_new_obj();
+  if (pending_options == NULL) return opts;
+  if (pending_url != NULL && pending_url->len > 0 && !url_options(opts, pending_url)) {
+    scr_dyn_release(opts);
+    return NULL;
+  }
+  ScrDyn *signal = truthy_member(pending_options, "signal");
+  copy_members(opts, pending_options, signal ? "signal" : NULL);
+  if (signal) scr_dyn_release(signal);
+  if (secure) {
+    if (https_default == NULL)
+      https_default = scr_http_agent_new(true, false, 1000, 1.0 / 0.0, 256, 0, -1);
+    scr_dyn_obj_set(opts, "_defaultAgent", 13, scr_dyn_retain(https_default));
+  }
+  ScrDyn *port = truthy_member(opts, "port");
+  if (port == NULL) port = scr_dyn_new_num(default_port ? default_port : 80);
+  scr_dyn_obj_set(opts, "port", 4, port);
+  ScrDyn *host = truthy_member(opts, "hostname");
+  if (host == NULL) host = truthy_member(opts, "host");
+  if (host == NULL) {
+    set_str(opts, "host", "localhost", 9);
+  } else {
+    scr_dyn_obj_set(opts, "host", 4, host);
+  }
+  return opts;
+}
+
 static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, ScrStr *method,
                                        double timeout_ms, ScrArr *header_pairs, bool auto_end,
                                        const ScrDyn *agent_c, ScrClosure *cb /*moves*/,
-                                       ScrHttpRespFn fn, bool secure, bool url_form) {
+                                       ScrHttpRespFn fn, bool secure) {
   ScrDyn *agent = (ScrDyn *)agent_c;
   ScrDyn *add = agent_member(agent, "addRequest");
   if (add == NULL || add->kind != SCR_DYN_FUNC) {
@@ -92,6 +234,12 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
   }
 
   /* the head: the caller's headers, then Host, then Connection */
+  ScrArr *mine = option_pairs();
+  if (mine == NULL && scr_exc_pending()) {
+    if (cb) scr_closure_release(cb);
+    return NULL;
+  }
+  if (mine != NULL) header_pairs = mine;
   size_t npairs = (size_t)scr_arr_len(header_pairs);
   ScrArr *pairs = scr_arr_new(SCR_ELEM_STR, npairs + 4);
   for (size_t i = 0; i < npairs; i++) scr_arr_push_ref(pairs, scr_arr_get_ref(header_pairs, (double)i));
@@ -112,28 +260,19 @@ static ScrHttpClientReq *agent_request(ScrStr *host, double port, ScrStr *path, 
   scr_str_release(sent_path);
   scr_str_release(sent_method);
   scr_arr_release(pairs);
+  if (mine != NULL) scr_arr_release(mine);
   if (c == NULL) return NULL;
 
-  ScrDyn *opts = scr_dyn_new_obj();
-  if (url_form) {
-    set_str(opts, "protocol", want, strlen(want));
-    set_str(opts, "hostname", host->data, host->len);
+  ScrDyn *opts = request_options(default_port, secure);
+  /* used: nothing of this request's object outlives it */
+  if (pending_options) scr_dyn_release(pending_options);
+  if (pending_url) scr_str_release(pending_url);
+  pending_options = NULL;
+  pending_url = NULL;
+  if (opts == NULL) {
+    scr_http_client_release(c);
+    return NULL;
   }
-  if (path->len) set_str(opts, "path", path->data, path->len);
-  scr_dyn_obj_set(opts, "port", 4, scr_dyn_new_num(p));
-  if (method->len) set_str(opts, "method", method->data, method->len);
-  ScrDyn *headers = scr_dyn_new_obj();
-  for (size_t i = 0; i + 1 < npairs; i += 2) {
-    ScrStr *n = (ScrStr *)scr_arr_get_ref(header_pairs, (double)i);
-    ScrStr *v = (ScrStr *)scr_arr_get_ref(header_pairs, (double)(i + 1));
-    scr_dyn_obj_set(headers, n->data, n->len, scr_dyn_new_str(v));
-    scr_str_release(n);
-    scr_str_release(v);
-  }
-  if (npairs > 0) scr_dyn_obj_set(opts, "headers", 7, headers);
-  else scr_dyn_release(headers);
-  set_str(opts, "host", host->data, host->len);
-
   ScrDyn *req = scr_dyn_new_handle(c, SCR_DYNH_HTTP_CLIENT);
   ScrDyn *args[2] = { req, opts };
   ScrDyn *r = scr_dyn_invoke(agent, "addRequest", args, 2, "agent.addRequest");
@@ -152,9 +291,16 @@ static ScrError *agent_error(const ScrDyn *d) {
   return scr_dyn_is_error_encoding(d) ? scr_error_from_dyn(d) : scr_error_wrap_nonerr(d);
 }
 
-ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/) {
+ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/, ScrDyn *options /*borrowed*/,
+                                  ScrStr *url /*borrowed*/) {
   scr_http_dyn_install();
   scr_http_agent_like = &agent_request;
   scr_http_agent_error = &agent_error;
+  scr_http_agent_pairs = &option_pairs;
+  if (pending_options) scr_dyn_release(pending_options);
+  if (pending_url) scr_str_release(pending_url);
+  pending_options = scr_dyn_retain(options);
+  pending_url = scr_str_retain(url);
+  pending_headers = true;
   return scr_dyn_retain(agent);
 }
