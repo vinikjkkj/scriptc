@@ -5912,7 +5912,9 @@ void scr_dyn_release_v(void *d);
  * function for an emitter that cannot inline (LLVM IR). */
 ScrDyn *scr_dyn_keep_num(ScrDyn *d);
 ScrDyn *scr_dyn_keep_v(ScrDyn *d);
+void scr_lab_write(int site, const ScrDyn *v);
 static inline ScrDyn *scr_dyn_keep(ScrDyn *d) {
+  scr_lab_write(5, d);
   return d != NULL && d->kind == SCR_DYN_NUM && d->rc != SIZE_MAX ? scr_dyn_keep_num(d) : d;
 }
 
@@ -7245,6 +7247,7 @@ static inline ScrDyn *scr_nw_get(const uint32_t *lanes, const uint8_t *mask, Scr
   return scr_dyn_undefined();
 }
 static inline void scr_nw_put(uint32_t *lanes, uint8_t *mask, ScrDyn **ext, unsigned idx, unsigned n, ScrDyn *v) {
+  scr_lab_write(4, v);
   const unsigned bit = 1u << idx;
   if (v->kind == SCR_DYN_NUM && scr_nw_fits(v->v.num)) {
     lanes[idx] = (uint32_t)v->v.num;

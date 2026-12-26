@@ -22,6 +22,7 @@
  *   serializers (and the error messages here).
  */
 #include "scr_runtime.h"
+void scr_lab_write(int site, const ScrDyn *v);
 
 #include <math.h>
 #include <stdio.h>
@@ -2057,6 +2058,7 @@ void scr_dyn_arr_push_slot(ScrDyn *arr, ScrDyn *item) {
  * as a value it is undefined. Slot-for-slot copies that must PRESERVE holes
  * use scr_dyn_arr_push_slot. */
 void scr_dyn_arr_push(ScrDyn *arr, ScrDyn *item) {
+  scr_lab_write(3, item);
   scr_dyn_arr_push_slot(arr, scr_dyn_is_hole(item) ? scr_dyn_undefined() : item);
 }
 
@@ -3007,7 +3009,25 @@ void scr_numslot_put_v(ScrDyn **p, double *n, ScrDyn *v) { scr_numslot_put(p, n,
 void scr_numslot_ghost_one(ScrDyn *p) { SCR_PROPS_GHOST_SUB(SCR_NUMSLOT_GHOSTS(p)); }
 void scr_cbit_note_v(void *o, const ScrDyn *v) { scr_cbit_note(o, v); }
 
+/* LAB (lab/numw, never lands): dyn writes by value kind and number boxes, printed at exit. */
+#include <stdio.h>
+#include <stdlib.h>
+static unsigned long long scr_labw[8][3], scr_labn_calls, scr_labn_alloc;
+static const char *const scr_labw_name[8] = {"key_set", "obj_set", "obj_set_lit", "arr_push", "nw_put", "field_keep", "-", "-"};
+static void scr_labw_dump(void) {
+  for (int i = 0; i < 6; i++) fprintf(stderr, "LABNW write %s nonnum=%llu smallint=%llu boxed=%llu\n", scr_labw_name[i], scr_labw[i][0], scr_labw[i][1], scr_labw[i][2]);
+  fprintf(stderr, "LABNW new_num calls=%llu allocated=%llu\n", scr_labn_calls, scr_labn_alloc);
+}
+static void scr_labw_arm(void) { static int armed; if (!armed) { armed = 1; atexit(scr_labw_dump); } }
+void scr_lab_write(int site, const ScrDyn *v) {
+  scr_labw_arm();
+  if (v == NULL || v->kind != SCR_DYN_NUM) { scr_labw[site][0]++; return; }
+  double n = v->v.num;
+  scr_labw[site][(n >= -128 && n <= 1023 && n == (double)(int32_t)n) ? 1 : 2]++;
+}
+
 ScrDyn *scr_dyn_new_num(double n) {
+  scr_labw_arm(); scr_labn_calls++;
 #ifdef SCR_SMALLINT_LAB
   if (scr_smallint_lab_mode() == 2)
 #endif
@@ -3018,6 +3038,7 @@ ScrDyn *scr_dyn_new_num(double n) {
       return sh;
     }
   }
+  scr_labn_alloc++;
   ScrDyn *d = scr_dyn_alloc(SCR_DYN_NUM);
   d->v.num = n;
   return d;
@@ -7181,6 +7202,7 @@ static void scr_dyn_handle_key_set(ScrDyn *recv, ScrStr *key, ScrDyn *value) {
 /* Public obj insertion: COPIES the key bytes (the internal put takes a
  * malloc'd buffer), owns the value, later duplicate keys win. */
 void scr_dyn_obj_set(ScrDyn *obj, const char *key, size_t key_len, ScrDyn *value) {
+  scr_lab_write(1, value);
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_korigin(SCR_DYNCEN_KO_SET);
 #endif
@@ -7219,6 +7241,7 @@ void scr_dyn_obj_set_borrowed(ScrDyn *obj, const char *key, size_t key_len, ScrD
  * bytes are pointed at, not copied, and no free site will ever hand them
  * back. scr_runtime.h states what `key` must outlive. */
 void scr_dyn_obj_set_lit(ScrDyn *obj, const char *key, size_t key_len, ScrDyn *value) {
+  scr_lab_write(2, value);
   if (key_len > SCR_DYN_KEY_MAX) scr_json_oom();
   scr_dyn_obj_put_k(obj, (char *)key, key_len, value, 1);
 }
@@ -11623,6 +11646,7 @@ ScrDyn *scr_dyn_key_idx_get(ScrDyn *d, const ScrDyn *key, bool opt, ScrStr *(*wa
 }
 
 void scr_dyn_key_set(ScrDyn *recv, ScrStr *key, ScrDyn *value) {
+  scr_lab_write(0, value);
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_korigin(SCR_DYNCEN_KO_KEYSET);
 #endif
