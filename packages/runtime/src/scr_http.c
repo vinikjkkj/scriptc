@@ -5494,16 +5494,14 @@ static ScrDyn *scr_http_dynh_client_own_props(void *h) {
 static bool scr_http_dynh_client_cyc(void *h) { return ((ScrHttpClientReq *)h)->cyc; }
 
 static const ScrDynHandleOps scr_http_dynh_client_ops = {
-  "ClientRequest",
-  &scr_http_client_retain_v,
-  &scr_http_client_release_v,
-  &scr_http_dynh_client_invoke,
-  &scr_http_dynh_client_get,
-  &scr_http_dynh_client_set,
-  NULL,
-  &scr_http_dynh_client_own_props,
-  NULL, NULL, NULL, /* sym_bag, builtin, has */
-  &scr_http_dynh_client_cyc,
+  .cls = "ClientRequest",
+  .retain = &scr_http_client_retain_v,
+  .release = &scr_http_client_release_v,
+  .invoke = &scr_http_dynh_client_invoke,
+  .get = &scr_http_dynh_client_get,
+  .set = &scr_http_dynh_client_set,
+  .own_props = &scr_http_dynh_client_own_props,
+  .cyc = &scr_http_dynh_client_cyc,
 };
 
 /* ── Agent (SCR_DYNH_HTTP_AGENT) ─────────────────────────────────────── */
