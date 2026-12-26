@@ -6,18 +6,28 @@ export type UnionOf = string | IrType | { readonly type: IrType };
 
 export const unionCheckOn = process.env["SCRIPTC_UNION_CHECK"] === "1";
 let defs: ReadonlyMap<string, IrUnionDef> = new Map();
-const values = new Map<string, string>();
+// Emitted names are unique only within one BlockBuilder of the LLVM backend (walker helpers restart at %t0, sometimes in the middle of a function), so a value is
+// remembered under the builder that emitted it and looked up under the builder that minted a name last. The C backend has one scope.
+const moduleScope = {};
+let active: object = moduleScope;
+let values = new WeakMap<object, Map<string, string>>();
 
 export function unionCheckModule(unions: ReadonlyMap<string, IrUnionDef>): void {
   defs = unions;
-  values.clear();
+  active = moduleScope;
+  values = new WeakMap();
 }
 export function unionCheckFunction(): void {
-  values.clear();
+  values = new WeakMap();
 }
-export function unionCheckValue(name: string, type: IrType): void {
-  if (type.kind === "union") values.set(name, type.unionId);
-  else values.delete(name);
+export function unionCheckMint(builder: object): void {
+  active = builder;
+}
+export function unionCheckValue(name: string, type: IrType, scope: object = moduleScope): void {
+  let names = values.get(scope);
+  if (!names) values.set(scope, (names = new Map()));
+  if (type.kind === "union") names.set(name, type.unionId);
+  else names.delete(name);
 }
 
 function idOf(of: UnionOf): string {
@@ -33,7 +43,7 @@ export function unionCheck(of: UnionOf, value?: string, tag?: string | number, c
   const id = idOf(of);
   const def = defs.get(id);
   if (!def) throw new Error(`union check: unknown union ${id}`);
-  const known = value === undefined ? undefined : values.get(value);
+  const known = value === undefined ? undefined : values.get(active)?.get(value);
   if (known !== undefined && known !== id) throw new Error(`union check: ${value} is ${known}, the site names ${id}`);
   if (ctor === undefined) return;
   const arm = def.arms[Number(tag)];
