@@ -173,6 +173,37 @@ static void scr_box_release_payload(ScrBox *b, void *p) {
   }
 }
 
+/* TEMP lab counters: boxes that ENTER the candidate list, by what they hold */
+static unsigned long long rootct[16];
+static void scr_rootct_print(void) {
+  static const char *const names[] = {"func", "dyn-empty", "dyn-scalar", "dyn-arr", "dyn-obj", "dyn-func", "dyn-proxy-inst",
+                                      "dyn-map-promise-other", "obj-empty", "obj-other", "closure"};
+  fprintf(stderr, "BOXROOTS");
+  for (int i = 0; i < 11; i++) fprintf(stderr, " %s=%llu", names[i], rootct[i]);
+  fprintf(stderr, "\n");
+}
+__attribute__((constructor)) static void scr_rootct_init(void) { atexit(scr_rootct_print); }
+static __attribute__((noinline)) void scr_rootct(const ScrBox *b) {
+  if (SCR_CYC_BUFFERED(scr_cyc_hdr((void *)b))) return;
+  int i = 0;
+  if (b->kind == SCR_BOX_OBJ) {
+    void *p = scr_box_ptr(b);
+    if (scr_armvt_dec(b->vt)->release == &scr_dyn_release_v) {
+      const ScrDyn *d = (const ScrDyn *)p;
+      if (!d) i = 1;
+      else if (d->kind == SCR_DYN_ARR) i = 3;
+      else if (d->kind == SCR_DYN_OBJ) i = 4;
+      else if (d->kind == SCR_DYN_FUNC) i = 5;
+      else if (d->kind == SCR_DYN_PROXY || d->kind == SCR_DYN_OBJINST) i = 6;
+      else if (d->kind == SCR_DYN_MAP || d->kind == SCR_DYN_PROMISE || d->kind == SCR_DYN_HANDLE || d->kind == SCR_DYN_JSVAL) i = 7;
+      else i = 2;
+    } else {
+      i = p ? 9 : 8;
+    }
+  }
+  rootct[i]++;
+}
+
 /* True iff scr_box_trace can visit a child; see the note above it. */
 static inline bool scr_box_may_cycle(const ScrBox *b) {
 #if SCR_CYC_LEAF_SKIP
@@ -198,6 +229,7 @@ void scr_box_release(ScrBox *b) {
 #endif
     scr_cyc_free(b);
   } else if (scr_box_may_cycle(b)) {
+    scr_rootct(b);
     scr_cyc_on_release(b); /* possible cycle root; may collect — b is done */
   }
 }
@@ -678,6 +710,7 @@ void scr_closure_release(ScrClosure *c) {
   if (--c->rc == 0) {
     scr_closure_free_dead(c);
   } else if (scr_closure_may_cycle(c)) {
+    if (!SCR_CYC_BUFFERED(scr_cyc_hdr(c))) rootct[10]++;
     scr_cyc_on_release(c); /* possible cycle root; may collect — c is done */
   }
 }
