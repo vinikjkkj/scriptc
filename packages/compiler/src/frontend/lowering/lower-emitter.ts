@@ -1652,6 +1652,32 @@ function listenerReadsThis(L: Lowerer, arg: ts.Expression): boolean {
   return false;
 }
 
+const MIXIN_THIS = new WeakMap<Lowerer, boolean>();
+
+/** True when some class mixes the emitter in AND some registration's listener reads `this`: such a program stores on each
+ * mixed-in instance's hidden emitter the instance it belongs to (emitter.setOwner), so that listener gets the instance
+ * as in Node. Every other program emits nothing for it. */
+export function mixinListenersReadThis(L: Lowerer): boolean {
+  let found = MIXIN_THIS.get(L);
+  if (found !== undefined) return found;
+  found = false;
+  if ([...L.classes.values()].some((c) => c.emitterMixin === true)) {
+    for (const sf of L.program.getSourceFiles()) {
+      if (sf.isDeclarationFile) continue;
+      ts.walkPreorder(sf, (n) => {
+        if (!ts.isCallExpression(n) || !ts.isPropertyAccessExpression(n.expression) || !REGISTRATIONS.has(n.expression.name.text)) return undefined;
+        const listener = n.arguments[1];
+        if (listener === undefined || !listenerReadsThis(L, listener)) return undefined;
+        found = true;
+        return "stop";
+      });
+      if (found) break;
+    }
+  }
+  MIXIN_THIS.set(L, found);
+  return found;
+}
+
 export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression, info: ClassInfo,
   superRecv?: { thisRef: IrExpr; cls: ClassInfo },

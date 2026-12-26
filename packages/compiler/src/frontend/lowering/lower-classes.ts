@@ -7,6 +7,7 @@ import { isPrintArgLiteral } from "./inspect-any-literal.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { protoDataFieldNames, registerProtoData } from "./lower-protodata.js";
 import { appliesEmitterMixin, EMITTER_MIXIN_FIELD, graftCtorEmitterInit } from "./lower-emitter-mixin.js";
+import { mixinListenersReadThis } from "./lower-emitter.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { agentPortInfo, nodeAgentHeritage } from "../node-agent-port.js";
@@ -9391,6 +9392,12 @@ export function dynCloneFn(L: Lowerer, info: ClassInfo): IrFunction | null {
   };
 }
 
+/** Tell a mixed-in instance's hidden emitter which instance it belongs to. */
+function emitterOwnerStmt(obj: IrExpr, className: string, loc: SrcLoc): IrStmt {
+  const slot: IrExpr = { kind: "fieldGet", obj, className, field: EMITTER_MIXIN_FIELD_NAME, type: { kind: "object", className: RUNTIME_EMITTER_CLASS }, loc };
+  return { kind: "exprStmt", expr: { kind: "libCall", fn: "emitter.setOwner", args: [slot, { kind: "dynFrom", value: obj, type: DYN, loc }], type: VOID, loc }, loc };
+}
+
 /** Run once the whole program is lowered: a program that CLONES a boxed instance (dyn.cloneOwn) makes its %dynClone
  * members exact. The clone takes the source's order record (the keys it has, in their order), and a grafted emitter's
  * slot, which is no own property, takes an emitter of its own over the same listener table (emitter.fork). A program
@@ -9403,11 +9410,19 @@ export function exactDynClones(functions: readonly IrFunction[]): void {
     return Object.values(v).some(clones);
   };
   if (!functions.some((f) => clones(f.body))) return;
+  const ownsEmitter = (v: unknown): boolean => {
+    if (v === null || typeof v !== "object") return false;
+    const n = v as { kind?: unknown; fn?: unknown };
+    return (n.kind === "libCall" && n.fn === "emitter.setOwner") || Object.values(v).some(ownsEmitter);
+  };
+  const owned = functions.some((f) => ownsEmitter(f.body));
   for (const f of functions) {
     if (!f.name.endsWith(".%dynClone")) continue;
-    for (const s of f.body) {
+    for (let i = 0; i < f.body.length; i++) {
+      const s = f.body[i]!;
       if (s.kind === "fieldSet" && s.field === EMITTER_MIXIN_FIELD_NAME) {
         s.value = { kind: "libCall", fn: "emitter.fork", args: [s.value], type: s.value.type, loc: s.value.loc };
+        if (owned) f.body.splice(++i, 0, emitterOwnerStmt(s.obj, s.className, s.loc));
       }
     }
     const [self, clone] = f.locals;
@@ -11014,6 +11029,9 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
           value: { kind: "libCall", fn: "emitter.new", args: [], type: { kind: "object", className: RUNTIME_EMITTER_CLASS }, loc },
           loc,
         });
+        if (mixinListenersReadThis(L) && L.dynConvertible(thisType)) {
+          out.push(emitterOwnerStmt({ kind: "varRef", localId: thisLocal.id, type: thisType, loc }, info.def.name, loc));
+        }
         continue;
       }
       // An own-shadow flag starts false by the zero of its slot; its initializer would note the

@@ -19239,6 +19239,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26639-mixin-listener-this-is-the-instance.js": {
+   "order": [
+    "<repo>/tests/corpus/26639-mixin-listener-this-is-the-instance.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts": {
    "order": [
     "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts"
