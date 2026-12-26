@@ -1982,6 +1982,18 @@ function wholeExportRootNeedsStorage(L: Lowerer, root: ts.Identifier, exportExpr
 }
 
 export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.Statement[]): void {
+  // The names this file exports as `exports.C = C` over a class declaration, computed on the first `void 0` hoist that asks.
+  let classExports: Set<string> | null = null;
+  const isClassExportName = (name: string): boolean => {
+    if (classExports === null) {
+      classExports = new Set();
+      for (const stmt of sf.statements) {
+        const cjs = cjsExportAssignmentOf(stmt);
+        if (cjs?.kind === "member" && cjs.text !== null && ts.isIdentifier(cjs.value) && L.cjsMemberExportClassSymbol(cjs.expr) !== null) classExports.add(cjs.text);
+      }
+    }
+    return classExports.has(name);
+  };
     // Segment-tagged so mangled names can't collide across files (user
     // identifiers cannot contain '.'): entry globals "e.<name>", others
     // "m<i>.<name>".
@@ -2194,11 +2206,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
           if (L.cjsMemberExportClassSymbol(cjs.expr) !== null) continue;
           // tsc's `exports.C = void 0` above `class C {}` and `exports.C = C`: the same alias, and a slot registered here would hide the class from
           // `ns.C.staticMethod()` and `new ns.C()`.
-          const name = cjs.text;
-          if (ts.isVoidExpression(cjs.value) && sf.statements.some((later) => {
-            const real = cjsExportAssignmentOf(later);
-            return real?.kind === "member" && real.text === name && L.cjsMemberExportClassSymbol(real.expr) !== null;
-          })) continue;
+          if (ts.isVoidExpression(cjs.value) && isClassExportName(cjs.text)) continue;
           registerExport(cjs.name, cjs.text, cjs.value);
           continue;
         }
