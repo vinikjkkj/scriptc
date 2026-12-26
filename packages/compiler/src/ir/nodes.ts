@@ -721,7 +721,7 @@ export const NULL_T: IrType = { kind: "nullT" };
  * form nor the `%m<N>.` prefix. */
 export function irFunctionJsName(fn: IrFunction): string | null {
   if (fn.jsName !== undefined) return fn.jsName === "" ? null : fn.jsName;
-  const qualified = /^%m\d+\.([A-Za-z_$][A-Za-z0-9_$]*)$/.exec(fn.name);
+  const qualified = /^%m\d+\.([A-Za-z_$][A-Za-z0-9_$]*)(?:%\d+)?$/.exec(fn.name);
   if (qualified) return qualified[1]!;
   return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(fn.name) ? fn.name : null;
 }
