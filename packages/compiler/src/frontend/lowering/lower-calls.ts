@@ -45,7 +45,7 @@ import { lowerSqliteMethodCall } from "./lower-sqlite.js";
 import { lowerDnsResolverMethodCall } from "./lower-dgram.js";
 import { lowerWrtcMethodCall } from "./lower-wrtc.js";
 import { dynSymbolKeyOf, classSymbolBag, lowerSubclassFieldRead, pureReemittable, classHasKeyHelper, classInMemberNames, droppableStatic, dynAssertionReceiver, fnOwnCounters, keyedCalleeAtUndefinedArm, spawnResStreamArg, jsonStringifySpawnStreamArg, unionArmBridge, fnOwnPropBox, fnOwnRoutableKey, fnOwnWhy, lowerPromiseAllTupleCall, lowerPromiseRejectCall, narrowBridgeDyn, probeLower, recordArmStringable, templateRawTextOf, armTagsTest } from "./lower-exprs.js";
-import { httpClientFnBindingOf, isStreamUndefCallExpr, lowerHttpClientConditionalCall, lowerHttpClientFnCall } from "./lower-server.js";
+import { lowerNetBlockListStatic, httpClientFnBindingOf, isStreamUndefCallExpr, lowerHttpClientConditionalCall, lowerHttpClientFnCall } from "./lower-server.js";
 import { lowerHandleThenCall } from "./handle-expandos.js";
 import { isAnyDynContainer, lowerProxyNew, CLASS_PROPS_FIELD, EMITTER_API_MEMBERS, definePropSlotSiteOf, errorWithCause, definePropTableSiteOf, exactInstanceClassOf, findGenericMethodOn, lowerClassGenericMethodCall, lowerStaticMethodCall, requireVirtualSlotFit, virtualViewFitsSlot, type ClassInfo } from "./lower-classes.js";
 import { boundEmitDispatcher, boundSubscribeDispatcher, emitterEventNames, emitterRooted, emitterRootsDisagree, lowerEmitApplyCall, lowerEmitterMethodCall, lowerUnnamedEmitterCall } from "./lower-emitter.js";
@@ -6856,6 +6856,7 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
         // URL.revokeObjectURL's zero-argument contract (the one-argument
         // form keeps the fence — createObjectURL does too).
         lowerUrlStaticCall(L, expr, expr.expression) ??
+        lowerNetBlockListStatic(L, expr, expr.expression) ??
         // Readable.from — the stream classes' one static (before the
         // stdlib chokepoint claims the member).
         lowerStreamStaticCall(L, expr, expr.expression) ??

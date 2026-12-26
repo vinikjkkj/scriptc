@@ -39,7 +39,7 @@ import { emitOverrideShapeReason, emitSpecSuperForward, emitterRooted, lowerEmit
 import { declSymbolOf, identifierIndexOf } from "./lower-modules.js";
 import { erasedViewOfRef, viewBaseOfInstance, withoutErasedViews } from "./lower-erasedview.js";
 import { boundedKeyValuesOf, bufferValueOf, uniqueSymbolKeyOf } from "./lower-exprs.js";
-import { isNetSocketCtor, lowerHttpAgentNew, lowerHttpServerNew, lowerNetSocketNew } from "./lower-server.js";
+import { isNetBlockListCtor, isNetSocketCtor, lowerNetBlockListNew, lowerHttpAgentNew, lowerHttpServerNew, lowerNetSocketNew } from "./lower-server.js";
 import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedClassSymbolOf, ambientUndefinedFnSymbolOf, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "./lower-namespaces.js";
 import { classSourceText } from "../fn-srctext.js";
 import { classProtoPlan, dynProtoFns } from "./lower-evalclass.js";
@@ -12565,6 +12565,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
     // `new net.Socket()` through a namespace/require binding, the inline
     // require, or a named import: one constructor (lower-server.ts).
     if (isNetSocketCtor(L, expr.expression)) return lowerNetSocketNew(L, expr, loc);
+    if (isNetBlockListCtor(L, expr.expression)) return lowerNetBlockListNew(L, expr, loc);
     // `new url.URL(...)` through the node:url namespace: the same
     // construction as the global (lowerUrlNew).
     if (ts.isPropertyAccessExpression(expr.expression)) {
