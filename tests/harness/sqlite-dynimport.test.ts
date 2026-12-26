@@ -619,6 +619,13 @@ describe("the boundary: a specifier that should not route must refuse by name", 
       );
       writeFileSync(join(pkg, "index.js"), "export function hello() {\n  return 41 + 1;\n}\n");
       writeFileSync(join(pkg, "index.d.ts"), "export declare function hello(): number;\n");
+      // The lockfile the compiled package is checked against.
+      const lock = (version: string): void =>
+        writeFileSync(
+          join(workDir, "neg-unserved/package-lock.json"),
+          JSON.stringify({ lockfileVersion: 3, packages: { "node_modules/notserved": { version, integrity: "sha512-AAAA" } } }),
+        );
+      lock("1.0.0");
       const r = await build(
         "unserved",
         "const NAME = 'notserved';\n" +
@@ -636,6 +643,14 @@ describe("the boundary: a specifier that should not route must refuse by name", 
       expect(r.ok, `the installed-package form must compile:\n${r.diags}`).toBe(true);
       const out = await run(r.binaryPath!, [], join(workDir, "neg-unserved"));
       expect(out.stdout).toBe("LOADED 42\nMISSING ERR_MODULE_NOT_FOUND Cannot find package 'notinstalled-anywhere'\n");
+
+      lock("2.0.0");
+      const stale = await build(
+        "unserved",
+        "const NAME = 'notserved';\nasync function main(): Promise<void> {\n  await import(NAME);\n}\nvoid main();\n",
+      );
+      expect(stale.ok, "a version the lockfile does not lock must refuse the build").toBe(false);
+      expect(stale.diags).toContain("locks notserved@2.0.0, notserved@1.0.0 is installed");
     },
     900_000,
   );
