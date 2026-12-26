@@ -38,8 +38,7 @@ function run(port: number, securePort: number, freePort: number, agent: http.Age
   };
   if (leg === "untrusted-certificate") {
     const tls = https.request({ host: "127.0.0.1", port: securePort, path: "/" }, () => console.log(tag, "response"));
-    // the message only: the error's code is not set natively for this request
-    tls.on("error", (e: any) => console.log(tag, "error", String(e.message).startsWith("unable to verify")));
+    tls.on("error", (e: any) => console.log(tag, "error", e.code, String(e.message).startsWith("unable to verify")));
     tls.on("close", onClose);
     tls.end();
     return;
