@@ -295,14 +295,14 @@ static bool scr_secure_ctx_dynh_set(void *h, const char *key, size_t key_len, co
 }
 
 static const ScrDynHandleOps scr_secure_ctx_dynh_ops = {
-  "SecureContext",
-  &scr_secure_ctx_retain_v,
-  &scr_secure_ctx_release_v,
-  &scr_secure_ctx_dynh_invoke,
-  &scr_secure_ctx_dynh_get,
-  &scr_secure_ctx_dynh_set,
-  NULL, /* no pipe destination */
-  NULL, /* no expandos: a SecureContext takes no JS own properties */
+  .cls = "SecureContext",
+  .retain = &scr_secure_ctx_retain_v,
+  .release = &scr_secure_ctx_release_v,
+  .invoke = &scr_secure_ctx_dynh_invoke,
+  .get = &scr_secure_ctx_dynh_get,
+  .set = &scr_secure_ctx_dynh_set,
+  .pipe_from = NULL, /* no pipe destination */
+  .own_props = NULL, /* no expandos: a SecureContext takes no JS own properties */
 };
 
 void scr_tls_dyn_install(void) {

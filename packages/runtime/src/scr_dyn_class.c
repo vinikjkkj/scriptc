@@ -1412,20 +1412,20 @@ static int dyn_cls_impl_static_accessor(const ScrDyn *v, const char *key, size_t
 }
 
 static const ScrDynClassOps dyn_cls_ops_impl = {
-  dyn_cls_impl_box, dyn_cls_impl_of_value,
-  dyn_cls_impl_err_get, dyn_cls_impl_err_set, dyn_cls_impl_err_has, dyn_cls_impl_err_delete,
-  dyn_cls_ops_fn_get, dyn_cls_ops_construct, dyn_cls_ops_set, dyn_cls_ops_delete, dyn_cls_ops_walk_error,
-  dyn_cls_ops_error_rooted, dyn_cls_ops_error_instanceof,
-  dyn_cls_objinst_to_primitive, dyn_cls_objinst_to_string, dyn_cls_objinst_user_tostring,
-  dyn_cls_eval_inner, dyn_cls_ops_instance_of, dyn_cls_ops_class_walk, dyn_cls_ops_class_text, dyn_cls_ops_is_class_proto,
-  dyn_cls_objinst_props_has,
-  dyn_cls_objinst_own_shadows,
-  dyn_cls_objinst_snapshot,
-  dyn_cls_objinst_extra_get,
-  dyn_cls_objinst_proto_keys,
-  dyn_cls_impl_box,
-  dyn_cls_impl_prototype,
-  dyn_cls_impl_static_accessor,
+  .class_box = dyn_cls_impl_box, .class_of_value = dyn_cls_impl_of_value,
+  .error_get = dyn_cls_impl_err_get, .error_set = dyn_cls_impl_err_set, .error_has = dyn_cls_impl_err_has, .error_delete = dyn_cls_impl_err_delete,
+  .fn_get = dyn_cls_ops_fn_get, .construct = dyn_cls_ops_construct, .set = dyn_cls_ops_set, .objinst_delete = dyn_cls_ops_delete, .walk_error = dyn_cls_ops_walk_error,
+  .error_rooted = dyn_cls_ops_error_rooted, .error_instanceof = dyn_cls_ops_error_instanceof,
+  .objinst_to_primitive = dyn_cls_objinst_to_primitive, .objinst_to_string = dyn_cls_objinst_to_string, .objinst_user_tostring = dyn_cls_objinst_user_tostring,
+  .eval_inner = dyn_cls_eval_inner, .instance_of = dyn_cls_ops_instance_of, .class_walk = dyn_cls_ops_class_walk, .class_text = dyn_cls_ops_class_text, .is_class_proto = dyn_cls_ops_is_class_proto,
+  .objinst_props_has = dyn_cls_objinst_props_has,
+  .objinst_own_shadows = dyn_cls_objinst_own_shadows,
+  .objinst_snapshot = dyn_cls_objinst_snapshot,
+  .objinst_extra_get = dyn_cls_objinst_extra_get,
+  .objinst_proto_keys = dyn_cls_objinst_proto_keys,
+  .class_value_of = dyn_cls_impl_box,
+  .class_prototype = dyn_cls_impl_prototype,
+  .class_static_accessor = dyn_cls_impl_static_accessor,
 };
 
 void scr_dyn_class_install(void) { scr_dyn_class_ops = &dyn_cls_ops_impl; }

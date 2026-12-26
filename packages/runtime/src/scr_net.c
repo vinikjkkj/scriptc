@@ -6747,19 +6747,19 @@ static bool scr_net_dynh_sock_cyc(void *h) {
 }
 
 static const ScrDynHandleOps scr_net_dynh_sock_ops = {
-  "Socket",
-  &scr_net_sock_retain_v,
-  &scr_net_sock_release_v,
-  &scr_net_dynh_sock_call,
-  &scr_net_dynh_sock_get,
-  &scr_net_dynh_sock_set,
-  NULL,
-  NULL,
-  &scr_net_dynh_sock_sym_bag,
-  &scr_net_dynh_sock_invoke,
-  &scr_net_dynh_sock_has,
-  NULL, /* iterate: a socket is not iterable */
-  &scr_net_dynh_sock_cyc,
+  .cls = "Socket",
+  .retain = &scr_net_sock_retain_v,
+  .release = &scr_net_sock_release_v,
+  .invoke = &scr_net_dynh_sock_call,
+  .get = &scr_net_dynh_sock_get,
+  .set = &scr_net_dynh_sock_set,
+  .pipe_from = NULL,
+  .own_props = NULL,
+  .sym_bag = &scr_net_dynh_sock_sym_bag,
+  .builtin = &scr_net_dynh_sock_invoke,
+  .has = &scr_net_dynh_sock_has,
+  .iterate = NULL, /* iterate: a socket is not iterable */
+  .cyc = &scr_net_dynh_sock_cyc,
 };
 
 /* ── checked-dynamic handle dispatch (SCR_DYNH_NET_SERVER ops) ─────────
@@ -7000,13 +7000,13 @@ static bool scr_net_dynh_srv_set(void *h, const char *key, size_t key_len, const
 }
 
 static const ScrDynHandleOps scr_net_dynh_srv_ops = {
-  "Server",
-  &scr_net_server_retain_v,
-  &scr_net_server_release_v,
-  &scr_net_dynh_srv_invoke,
-  &scr_net_dynh_srv_get,
-  &scr_net_dynh_srv_set,
-  NULL,
+  .cls = "Server",
+  .retain = &scr_net_server_retain_v,
+  .release = &scr_net_server_release_v,
+  .invoke = &scr_net_dynh_srv_invoke,
+  .get = &scr_net_dynh_srv_get,
+  .set = &scr_net_dynh_srv_set,
+  .pipe_from = NULL,
 };
 
 static ScrNetSocket *scr_net_errtick_q = NULL;

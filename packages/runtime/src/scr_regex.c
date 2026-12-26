@@ -2379,13 +2379,13 @@ static bool scr_regex_dynh_set(void *h, const char *key, size_t key_len, const S
 }
 
 static const ScrDynHandleOps scr_regex_dynh_ops = {
-  "RegExp",
-  &scr_regex_retain_v,
-  &scr_regex_release_v,
-  &scr_regex_dynh_invoke,
-  &scr_regex_dynh_get,
-  &scr_regex_dynh_set,
-  NULL, /* no pipe destination */
+  .cls = "RegExp",
+  .retain = &scr_regex_retain_v,
+  .release = &scr_regex_release_v,
+  .invoke = &scr_regex_dynh_invoke,
+  .get = &scr_regex_dynh_get,
+  .set = &scr_regex_dynh_set,
+  .pipe_from = NULL, /* no pipe destination */
 };
 
 void scr_regex_dyn_install(void) {
