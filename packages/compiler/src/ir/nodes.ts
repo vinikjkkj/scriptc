@@ -6261,7 +6261,6 @@ export type IrLibFn =
   | "dyn.sinkCall"
   | "dyn.sinkBail"
   | "dyn.sinkBailed"
-  | "dyn.sinkNote"
   /** IsLooselyEqual over two checked-dynamic operands (scr_dyn_loose_eq):
    * null/undefined only equal each other, same kinds compare strictly,
    * number/string/boolean/bigint coerce per 7.2.14, and an object runs

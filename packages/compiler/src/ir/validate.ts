@@ -229,7 +229,6 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "dyn.sinkCall": { argTypes: [DYN], result: DYN },
   "dyn.sinkBail": { argTypes: [], result: DYN },
   "dyn.sinkBailed": { argTypes: [DYN], result: BOOL },
-  "dyn.sinkNote": { argTypes: [F64], result: VOID },
   "dyn.looseEq": { argTypes: [DYN, DYN], result: BOOL },
   "timers.setTimeout": { argTypes: [{ kind: "func", params: [], ret: VOID }, F64], result: VOID },
   "timers.setInterval": { argTypes: [{ kind: "func", params: [], ret: VOID }, F64], result: F64 },

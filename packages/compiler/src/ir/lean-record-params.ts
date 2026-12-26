@@ -164,7 +164,6 @@ function scanExpr(e: IrExpr, s: Scan, asCallee = false): void {
   }
   for (const c of children(e)) scanExpr(c, s);
   if (!INERT.has(e.kind)) {
-    if (process.env["SCRIPTC_LEAN_PARAM_WHY"] !== undefined && !s.dirty) console.error(`leanparam: dirty after ${e.kind}`);
     s.dirty = true;
   }
 }
@@ -250,7 +249,6 @@ function closureTargets(node: unknown, out: Set<string>): void {
 }
 
 export function leanRecordParamsPass(mod: IrModule): void {
-  const why = process.env["SCRIPTC_LEAN_PARAM_WHY"] !== undefined;
   const shapes = new Map((mod.records ?? []).map((r) => [r.id, r]));
   const values = new Set<string>();
   closureTargets(mod.functions, values);
@@ -277,7 +275,6 @@ export function leanRecordParamsPass(mod: IrModule): void {
         if (s.reads.size === 0) throw new Refuse("reads no member");
       } catch (e) {
         if (!(e instanceof Refuse)) throw e;
-        if (why) console.error(`leanparam: ${fn.name} param ${i} kept: ${e.message}`);
         continue;
       }
       const leanName = `${fn.name}%lean`;
@@ -296,7 +293,6 @@ export function leanRecordParamsPass(mod: IrModule): void {
         sigKey: typeKey({ kind: "func", params: fn.params.map((q) => q.type), ret: fn.returnType }),
         members,
       });
-      if (why) console.error(`leanparam: ${fn.name} param ${i} reads ${[...s.reads].join(",")} of ${members.length}, handed on at ${s.handovers}`);
       break;
     }
   }

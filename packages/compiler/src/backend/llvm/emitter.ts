@@ -18098,11 +18098,6 @@ class LlEmitter {
       B.line(`${t} = call zeroext i1 @scr_dyn_is_sink_bail(ptr ${v.name})`);
       return { name: t, type: e.type };
     }
-    if (e.fn === "dyn.sinkNote") {
-      this.declare(`declare void @scr_dyn_sink_note(double)`);
-      B.line(`call void @scr_dyn_sink_note(double ${this.emitExpr(e.args[0]!).name})`);
-      return { name: "", type: e.type };
-    }
     if (e.fn === "dyn.sinkIs") {
       const callee = this.emitExpr(e.args[0]!);
       const fnName = (e.args[1] as { value: string }).value;
