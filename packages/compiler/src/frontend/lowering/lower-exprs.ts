@@ -19252,7 +19252,12 @@ export function lowerPrefixUnary(L: Lowerer, expr: ts.PrefixUnaryExpression): Ir
           const bi = ts.isPropertyAccessExpression(e) && !e.questionDotToken ? L.builtinMemberOf(e) : null;
           if (bi !== null && isBuiltinFnMember(L, bi)) return { kind: "boolLit", value: false, type: BOOL, loc };
         }
-        const operand = L.ensureBool(L.lowerExpr(expr.operand), expr.operand);
+        // `!(a || b)` only needs each side's truth, as a condition does: the value itself is never built (and need not have a type).
+        let inner: ts.Expression = expr.operand;
+        while (ts.isParenthesizedExpression(inner)) inner = inner.expression;
+        const logical = ts.isBinaryExpression(inner) &&
+          (inner.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken || inner.operatorToken.kind === ts.SyntaxKind.BarBarToken);
+        const operand = logical ? L.lowerCondition(inner) : L.ensureBool(L.lowerExpr(expr.operand), expr.operand);
         return { kind: "unary", op: "!", operand, type: BOOL, loc };
       }
       case ts.SyntaxKind.TildeToken: {
