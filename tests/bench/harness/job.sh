@@ -64,6 +64,10 @@ if [ "$program" = rest ]; then
       $BENCH_NODE "$(cli_of $side)" layout-order "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" -o "$ART/layout/$side/order.txt" || continue
       SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || { echo "ordered build of $side failed"; continue; }
       arms+=("$side-ordered:$o/zapo-rest-mysql-$BACKEND-ordered.bin")
+      if [ -n "${RTORDER:-}" ]; then # the same profile, cut to the names a compiler release could ship (no emitted sc_* function)
+        grep -v '^sc_' "$ART/layout/$side/order.txt" > "$ART/layout/$side/order-rt.txt"; echo "order: $(wc -l < "$ART/layout/$side/order.txt") lines, runtime-only $(wc -l < "$ART/layout/$side/order-rt.txt")"
+        SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order-rt.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -rtorder && arms+=("$side-rtorder:$o/zapo-rest-mysql-$BACKEND-rtorder.bin")
+      fi
     fi
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
@@ -94,6 +98,11 @@ for side in "${sides[@]}"; do
     $BENCH_NODE "$(cli_of $side)" layout-order "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" -o "$ART/layout/$side/order.txt" || continue
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { echo "ordered build of $side failed"; continue; }
     f=$o/messaging-$store-$BACKEND-ordered.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-ordered:$f"); }
+    if [ -n "${RTORDER:-}" ]; then
+      grep -v '^sc_' "$ART/layout/$side/order.txt" > "$ART/layout/$side/order-rt.txt"; echo "order: $(wc -l < "$ART/layout/$side/order.txt") lines, runtime-only $(wc -l < "$ART/layout/$side/order-rt.txt")"
+      SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order-rt.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -rtorder || continue
+      f=$o/messaging-$store-$BACKEND-rtorder.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-rtorder:$f"); }
+    fi
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
