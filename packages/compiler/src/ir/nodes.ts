@@ -3046,7 +3046,10 @@ export type IrStmt =
    * `overflowOnly` (a LITERAL key naming no declared field): a pure
    * overflow insert — no declared collision exists, so no validation, no
    * throw, and declared fields need not take the index-value type. */
-  | { kind: "recordKeySet"; obj: IrExpr; shapeId: string; key: IrExpr; value: IrExpr; overflowOnly?: true; loc: SrcLoc }
+  | { kind: "recordKeySet"; obj: IrExpr; shapeId: string; key: IrExpr; value: IrExpr; overflowOnly?: true; loc: SrcLoc;
+      /** A signature-free shape written through a `Record<string, unknown>` assertion: the value is dyn, each declared field
+       * validates it against its own type, and a key naming no field throws. */
+      dynFields?: true }
   /** Statement-position `delete obj[k]` on a PURE index-signature shape
    * (no declared fields — the frontend fences hybrids: a struct slot
    * cannot be removed): drop the overflow entry, releasing its key and
