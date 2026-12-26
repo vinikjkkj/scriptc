@@ -19752,6 +19752,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27118-tls-upgraded-socket-reset-and-error.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27118-tls-upgraded-socket-reset-and-error.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2712-number-tostring-radix.ts": {
    "order": [
     "<repo>/tests/corpus/2712-number-tostring-radix.ts"
