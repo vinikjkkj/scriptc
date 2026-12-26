@@ -10986,6 +10986,15 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
 /** The class's OWN field initializers as fieldSet statements (declaration
    * order) — a base constructor's prologue, a derived constructor's
    * super()-return continuation. */
+  /** The declared instance fields that exist when the initializer of `upTo` runs: every base's (parameter properties too)
+   * and the ones declared before it. Error's own `name` / `message` slots are no field rows and private fields list nowhere. */
+  function declaredFieldsBefore(info: ClassInfo, upTo: ClassInfo["fieldOrder"][number]): number {
+    const counts = (f: ClassInfo["fieldOrder"][number]): boolean => !f.redeclared && !f.resetsToUndefined && !f.emitterSlot && f.name !== "name" && f.name !== "message" && !f.name.startsWith("#");
+    let n = info.fieldOrder.slice(0, info.fieldOrder.indexOf(upTo)).filter(counts).length;
+    for (let c = info.base; c !== null && c !== undefined; c = c.base) n += c.fieldOrder.filter(counts).length + (c.paramProps?.length ?? 0);
+    return n;
+  }
+
   export function fieldInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal): IrStmt[] {
     const out: IrStmt[] = [];
     const thisType: IrType = { kind: "object", className: info.def.name };
@@ -11077,6 +11086,7 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
           className: info.def.name,
           field: f.name,
           value,
+          ...(f.name === "name" || f.name === "message" ? { declaredAt: declaredFieldsBefore(info, f) } : {}),
           loc: locOf(f.initializer),
         });
       } catch (e) {
