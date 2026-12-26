@@ -21564,6 +21564,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27704-assign-onto-a-full-table.js": {
+   "order": [
+    "<repo>/tests/corpus/27704-assign-onto-a-full-table.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"
