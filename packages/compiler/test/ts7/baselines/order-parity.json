@@ -21273,6 +21273,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27475-instanceof-url-narrows-an-unknown-value-to-its-handle.ts": {
+   "order": [
+    "<repo>/tests/corpus/27475-instanceof-url-narrows-an-unknown-value-to-its-handle.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2748-freeze-fresh-local.ts": {
    "order": [
     "<repo>/tests/corpus/2748-freeze-fresh-local.ts"
