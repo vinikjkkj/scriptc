@@ -1808,6 +1808,42 @@ function lowerNetSocketConnect(L: Lowerer, call: ts.CallExpression,
 /** Method calls on net.Socket receivers: write/end/destroy/pipe and
  * on/once("data" | "end" | "close" | "error" | "connect"). Null for
  * other receivers. */
+/** The EventEmitter members a socket answers from the runtime's own listener tables, the ones a checked-dynamic
+ * socket reaches. */
+const SOCKET_EMITTER_MEMBERS = new Set(["setMaxListeners", "getMaxListeners", "listenerCount", "listeners", "rawListeners", "eventNames"]);
+
+/** `socket.listenerCount(name)` and its siblings, through the socket's checked-dynamic view. setMaxListeners answers
+ * the socket itself. */
+function socketEmitterCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression): IrExpr {
+  const loc = locOf(call);
+  const name = access.name.text;
+  const receiver = handleReceiver(L, access.expression, NETSOCKET_T);
+  const self = L.declareHiddenLocal("%emitter", NETSOCKET_T);
+  const ref: IrExpr = { kind: "varRef", localId: self.id, type: NETSOCKET_T, loc };
+  const args = call.arguments.map((a) => L.lowerExprExpecting(a, DYN));
+  const invoke: IrExpr = {
+    kind: "dynInvoke",
+    recv: { kind: "dynFrom", value: ref, type: DYN, loc },
+    method: name,
+    calleeName: access.getText(),
+    args,
+    type: DYN,
+    loc,
+  };
+  if (name === "setMaxListeners") {
+    return {
+      kind: "seqExpr",
+      stmts: [{ kind: "varDecl", localId: self.id, init: receiver, loc }, { kind: "exprStmt", expr: invoke, loc }],
+      result: ref,
+      type: NETSOCKET_T,
+      loc,
+    };
+  }
+  const want = L.mapTypeOf(L.typeOf(call));
+  const result = want === null || want.kind === "dyn" ? invoke : L.coerceToExpected(invoke, want);
+  return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: self.id, init: receiver, loc }], result, type: result.type, loc };
+}
+
 function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression,): IrExpr | null {
   if (L.mapTypeOf(L.typeOf(access.expression))?.kind !== "netSocket") return null;
@@ -1815,6 +1851,7 @@ function lowerNetSocketMethodCall(L: Lowerer, call: ts.CallExpression,
   const name = access.name.text;
   const loc = locOf(call);
   const args = call.arguments;
+  if (SOCKET_EMITTER_MEMBERS.has(name)) return socketEmitterCall(L, call, access);
   if (name === "write" || name === "end") {
     requireStatementPosition(L, call, `socket.${name}(...)`);
     // write(chunk, encoding) — the two-argument encoding form: 'buffer'
