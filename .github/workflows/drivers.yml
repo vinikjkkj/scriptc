@@ -196,7 +196,7 @@ jobs:
           set -euo pipefail
           d="$RUNNER_TEMP/tls"; mkdir -p "$d"
           docker cp "$MYSQL_ID:/var/lib/mysql/ca.pem" "$d/mysql-ca.pem"
-          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost \
+          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 \
             -keyout "$d/server.key" -out "$d/server.crt"
           chmod 644 "$d/server.key" "$d/server.crt"
           docker cp "$d/server.crt" "$PG_ID:/tmp/server.crt"

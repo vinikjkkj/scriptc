@@ -59,5 +59,9 @@ for s in out err; do
     rc=1
   fi
 done
+if [ $rc != 0 ]; then
+  echo "--- binary stdout"; head -60 "$out/$driver.bin.out"
+  echo "--- binary stderr"; head -60 "$out/$driver.bin.err"
+fi
 echo "--- node stdout"; cat "$out/$driver.node.out"
 exit $rc
