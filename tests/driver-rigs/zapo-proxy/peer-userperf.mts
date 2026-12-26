@@ -185,7 +185,23 @@ const record = async (name: string): Promise<() => Promise<void>> => {
   };
 };
 
-const steps: Record<string, { cpuMs: number; peakKb: number; rssKb: number }> = {};
+// Instructions retired by the client in one step, where the runner exposes hardware counters; undefined where it does not.
+const count = async (): Promise<() => Promise<number | undefined>> => {
+  if (process.env.ZAPO_PERF_STAT === undefined) return async () => undefined;
+  const stat = spawn("perf", ["stat", "-x", ",", "-e", "instructions", "-p", String(pid)], { stdio: ["ignore", "ignore", "pipe"] });
+  let text = "";
+  stat.stderr.on("data", (chunk: Buffer) => (text += chunk.toString("utf8")));
+  const gone = new Promise<void>((done) => stat.on("close", () => done()));
+  await sleep(200);
+  return async () => {
+    stat.kill("SIGINT");
+    await gone;
+    const value = Number(/^(\d+),/m.exec(text)?.[1]);
+    return value > 0 ? value : undefined;
+  };
+};
+
+const steps: Record<string, { cpuMs: number; peakKb: number; rssKb: number; instructions?: number | undefined }> = {};
 const checkpoints: Record<string, { fds: number; sockets: number; timers: number; listeners: number; threads: number; rssKb: number }> = {};
 let peakKb = 0;
 let totalCpuMs = 0;
@@ -193,12 +209,13 @@ const step = async (name: string, work: () => Promise<void>): Promise<void> => {
   const stop = await record(name);
   peakKb = Math.max(peakKb, statusKb(pid, "VmHWM"));
   writeFileSync(`/proc/${pid}/clear_refs`, "5");
+  const counted = await count();
   const before = cpuOf(`/proc/${pid}/stat`);
   await work();
   await sleep(500);
   const peak = statusKb(pid, "VmHWM");
   peakKb = Math.max(peakKb, peak);
-  steps[name] = { cpuMs: cpuOf(`/proc/${pid}/stat`) - before, peakKb: peak, rssKb: statusKb(pid, "VmRSS") };
+  steps[name] = { cpuMs: cpuOf(`/proc/${pid}/stat`) - before, peakKb: peak, rssKb: statusKb(pid, "VmRSS"), instructions: await counted() };
   await stop();
 };
 
