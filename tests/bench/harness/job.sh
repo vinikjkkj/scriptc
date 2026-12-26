@@ -135,6 +135,11 @@ if [ -n "${TRACE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/trace.mjs" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/cpucore: CALLS=<reps> counts the server calls of a recv_1to1 run per arm (calls.mjs, redis and postgres), then stops
+if [ -n "${CALLS:-}" ]; then
+  $BENCH_NODE "$BENCH_DIR/harness/calls.mjs" "$CALLS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit "${PIPESTATUS[0]}"
+fi
 # lab/cpucore: CONTENTS=<reps> compares the final table contents with Node (contents.mjs), then stops
 if [ -n "${CONTENTS:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/contents.mjs" "$CONTENTS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
