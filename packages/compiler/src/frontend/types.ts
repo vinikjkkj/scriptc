@@ -2219,12 +2219,25 @@ export function admitWeakTableIr(
   return null;
 }
 
+/* AN OBJECT THAT TAKES `Object.defineProperty`. A record has no per-property attributes, so an interface whose values are
+ * defineProperty's target (socks-proxy-agent hides `userId` and `password` from enumeration this way) is checked-dynamic
+ * everywhere: one object, the same properties and attributes wherever it travels. A record copy of it would make the
+ * hidden members enumerable again. Keyed by the declaration; decided on the final load. */
+let definedOn: ReadonlySet<ts.Node> = new Set();
+
+function shapeDeclarationOf(checker: ts.TypeChecker, type: ts.Type): ts.Node | undefined {
+  const symbol = type.getSymbol();
+  if (symbol === undefined || !(symbol.flags & (ts.SymbolFlags.Interface | ts.SymbolFlags.TypeLiteral))) return undefined;
+  return checker.declarationsOf(symbol).find((d) => ts.isInterfaceDeclaration(d) || ts.isTypeLiteralNode(d));
+}
+
 /* A JAVASCRIPT LITERAL'S MEMBER A LATER WRITE FILLS WITH ANYTHING. `const r = { host: name(), port }` types `host` as a
  * string, and `r.host = options.ipaddress` then stores whatever that untyped value is - `undefined` included, with no error.
  * Such a member is checked-dynamic. Keyed by the property's declaration in the literal. */
 let writtenUntyped: ReadonlySet<ts.Node> = new Set();
 
-export function scanWrittenShapes(program: ts.Program): void {
+export function scanDefinePropertyShapes(program: ts.Program, isStdlibFile: (sf: ts.SourceFile) => boolean): void {
+  const found = new Set<ts.Node>();
   const written = new Set<ts.Node>();
   let checker: ts.TypeChecker | null = null;
   for (const sf of program.getSourceFiles()) {
@@ -2244,9 +2257,29 @@ export function scanWrittenShapes(program: ts.Program): void {
     sf.forEachChild(visit);
   }
   writtenUntyped = written;
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !/\.[cm]?tsx?$/.test(sf.fileName) || !sf.text.includes("defineProperty")) continue;
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node) && node.arguments.length === 3 && ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "defineProperty" && ts.isIdentifier(node.expression.expression) && node.expression.expression.text === "Object") {
+        checker ??= program.getTypeChecker();
+        const type = checker.getNonNullableType(checker.getTypeAtLocation(node.arguments[0]!));
+        const declaration = shapeDeclarationOf(checker, type);
+        if (declaration !== undefined && !isStdlibFile(declaration.getSourceFile()) &&
+          checker.getCallSignatures(type).length === 0 && checker.getConstructSignatures(type).length === 0) found.add(declaration);
+      }
+      node.forEachChild(visit);
+    };
+    sf.forEachChild(visit);
+  }
+  definedOn = found;
 }
 
 export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
+  if (definedOn.size !== 0) {
+    const declaration = shapeDeclarationOf(ctx.checker, type);
+    if (declaration !== undefined && definedOn.has(declaration)) return DYN;
+  }
   if (mapTypeDepth >= MAP_TYPE_MAX_DEPTH) return null;
   const slots = mapTypeMemoOff ? undefined : mapTypeMemo.get(type);
   const hit = slots?.get(memoModeKey(ctx));
