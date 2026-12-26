@@ -2094,6 +2094,21 @@ static size_t scr_cyc_floor = 0;
  */
 #define SCR_CYC_PACE 8
 
+/* ── pacing by yield ──────────────────────────────────────────
+ * A pass over a large live graph that frees next to nothing of what it walked (an open client: every candidate inside it reaches the
+ * whole graph, and something outside holds it) will do the same again. Such a pass doubles the number of candidates the next one waits
+ * for at the between-turns trigger (the release trigger keeps its own pace), up to SCR_CYC_BACKOFF_MAX; a pass that pays, or a cheap one, restores the normal pace. The backoff never
+ * applies once the cycle nodes have grown by an eighth since the last pass; closing a socket, where a whole client usually becomes
+ * garbage, restores the normal pace too. New Buffer and large string storage ends the wait by itself: a dead ring of a few nodes can
+ * own megabytes, so past SCR_CYC_BYTES_FORCE of it the next turn passes whatever the candidate count. */
+#define SCR_CYC_BACKOFF_MAX 16u
+#define SCR_CYC_YIELD_DIV 64u  /* a pass that freed fewer than visits / this did not pay */
+#define SCR_CYC_COSTLY 4096u   /* a walk smaller than this is never backed off */
+#define SCR_CYC_BYTES_FORCE (16u << 20)
+size_t scr_cyc_ext_alloc = 0;  /* bytes of Buffer and large string storage ever allocated (scr_bytes.c, scr_string.c) */
+size_t scr_cyc_backoff = 1;
+static size_t scr_cyc_grown_at = 0, scr_cyc_ext_at_pass = 0, scr_cyc_visits = 0;
+
 /* ── the event loop's between-turns pass ──────────────────────
  * The loop calls this every time the ready queue drains (scr_loop_run's
  * quiescence point), and it used to be an UNCONDITIONAL full pass. On an
@@ -2157,7 +2172,7 @@ void (*scr_cyc_idle_hook)(void) = NULL;
 /* Run by scr_collect_cycles once its sweep has finished (scr_json.c's parked-buffer trim). */
 void (*scr_cyc_idle_trim_hook)(void) = NULL;
 
-void scr_collect_cycles_idle(void) {
+__attribute__((minsize)) void scr_collect_cycles_idle(void) {
   /* Runs FIRST, before the pace gate below can return early. This is not a
    * collection: pacing it by the cycle-root count would tie "does memory
    * come back" to an unrelated threshold, and a burst that leaves sparse
@@ -2165,9 +2180,11 @@ void scr_collect_cycles_idle(void) {
   if (scr_cyc_idle_hook != NULL) scr_cyc_idle_hook();
 
   size_t pace = scr_cyc_idle_pace();
-  if (pace != 0) {
+  if (pace != 0 && scr_cyc_ext_alloc - scr_cyc_ext_at_pass <= SCR_CYC_BYTES_FORCE) {
     size_t want = scr_cyc_live / pace;
-    if (scr_nroots < (want > 1 ? want : 1)) return;
+    if (want < 1) want = 1;
+    if (scr_cyc_live <= scr_cyc_grown_at) want *= scr_cyc_backoff;
+    if (scr_nroots < want) return;
   }
   scr_collect_cycles();
 }
@@ -2306,6 +2323,7 @@ static void scr_mark_gray(void *obj) {
   scr_wl_push(obj);
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
+    scr_cyc_visits++;
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_cyc_mg_visit_fn, NULL);
   }
 }
@@ -2381,6 +2399,15 @@ static void scr_collect_white(void *obj) {
   }
 }
 
+/* After the walk, before the teardowns: did this pass pay, and where the heap stands for the growth tests. */
+static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
+  bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
+  scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
+  scr_cyc_visits = 0;
+  scr_cyc_grown_at = (scr_cyc_live - scr_nwhite) / 8u * 9u;
+  scr_cyc_ext_at_pass = scr_cyc_ext_alloc;
+}
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
@@ -2420,6 +2447,7 @@ void scr_collect_cycles(void) {
   for (size_t i = 0; i < n; i++) scr_collect_white(scr_roots[i]);
   SCR_CS_PHASE_END(white);
   SCR_CS_ADD(freed, scr_nwhite);
+  scr_cyc_repace();
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but
    * never touch traced (white, already-accounted) edges. */
