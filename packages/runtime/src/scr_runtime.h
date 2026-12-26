@@ -7860,6 +7860,12 @@ typedef struct ScrDynHandleOps {
   ScrDyn *(*builtin)(void *h, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc, const char *what);
   /* `key in h` for the members the tag's class has; NULL answers none. */
   bool (*has)(void *h, const char *key, size_t key_len);
+
+  /* True when THIS handle is a cycle-collector node (it has a collector
+   * header): the dyn trace visits it and the collector's teardown leaves it
+   * alone. NULL = the tag's handles never are. Only tags the dyn trace asks
+   * about (the HTTP client request) may answer true. */
+  bool (*cyc)(void *h);
 } ScrDynHandleOps;
 
 void scr_dyn_handle_install(ScrDynHandleTag tag, const ScrDynHandleOps *ops);
@@ -12698,7 +12704,8 @@ typedef struct ScrHttpOwnOps {
                     const char *what);
   ScrDyn *(*get)(ScrHttpClientReq *c, const char *key, size_t key_len);
   bool (*set)(ScrHttpClientReq *c, const char *key, size_t key_len, const ScrDyn *value);
-  void (*free)(void *own);
+  void (*free)(void *own, bool collected); /* collected: the traced values are already accounted for */
+  void (*trace)(void *own, void (*visit)(void *, void *), void *ctx);
   ScrDyn *(*state)(const ScrHttpClientReq *c); /* borrowed: the object of its own properties */
 } ScrHttpOwnOps;
 /* The events ScrHttpOwnOps.on registers. */
