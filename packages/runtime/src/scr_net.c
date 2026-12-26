@@ -4566,8 +4566,9 @@ void scr_net_sock_clear_native_reader(ScrNetSocket *s) {
 /* socket.destroyed — true once the fd is gone (destroy() or full close),
  * Node's flag for "this stream is done". */
 bool scr_net_sock_destroyed(ScrNetSocket *s) {
+  /* A socket whose name is still being looked up has no fd yet and is not destroyed. */
   /* An idle socket destroyed through destroy(err) is destroyed from that call on: its 'error' and 'close' are only QUEUED. */
-  return s->ns_state == SCR_NET_NS_CLOSED || (s->ns_state == SCR_NET_NS_LIVE && s->fd < 0) || s->idle_destroyed;
+  return s->ns_state == SCR_NET_NS_CLOSED || (s->ns_state == SCR_NET_NS_LIVE && s->fd < 0 && !(s->lookup_wait && !s->emit_close && !s->close_emitted)) || s->idle_destroyed;
 }
 
 /* socket.writable — Node's stream flag: the write half is open (no end()
@@ -5362,7 +5363,8 @@ static void scr_net_dispatch(void) {
         /* A callback earlier in this batch may have closed this fd
          * (destroy inside a data listener) — its remaining events are
          * stale; the handle itself stays alive until the sweep. */
-        if (s->fd < 0) continue;
+        /* The idle timer also runs while a name is looked up: that socket has no fd yet. */
+        if (s->fd < 0 && !((evs[i].events & SCRP_TIMER) && s->lookup_wait && !s->close_emitted)) continue;
         if (evs[i].events & SCRP_TIMER) {
           /* the idle period elapsed: 'timeout' fires once (one-shot — the
            * next activity re-arms); the socket stays open, like Node */
