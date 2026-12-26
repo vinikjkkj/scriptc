@@ -12764,6 +12764,8 @@ extern ScrArr *(*scr_http_agent_pairs)(void);
  * the agent, +1. */
 ScrHttpClientReq *scr_http_request_opts(const ScrDyn *options /*borrowed*/, bool secure, bool auto_end, ScrClosure *cb /*moves, nullable*/,
                                         ScrHttpRespFn fn, void *tls_dial);
+ScrHttpClientReq *scr_http_request_any(bool secure, const ScrDyn *input /*borrowed*/, const ScrDyn *options /*borrowed*/,
+                                       const ScrDyn *cb /*borrowed*/, bool auto_end, ScrHttpRespFn fn, void *tls_dial);
 ScrDyn *scr_http_agent_like_value(ScrDyn *agent /*borrowed*/, ScrDyn *options /*borrowed*/,
                                   ScrStr *url /*borrowed*/);
 ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double port,

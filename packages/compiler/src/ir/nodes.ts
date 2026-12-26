@@ -5088,6 +5088,7 @@ export type IrLibFn =
   /** request(options[, cb]) with options known only at run time: [options, secure, autoEnd[, cb]] (scr_http_agentlike.c). */
   | "http.requestOpts"
   | "http.requestOptsCb"
+  | "http.requestAny"
   | "https.requestOpts"
   | "https.requestOptsCb"
   /** The URL-string first argument, the http.requestUrl row over TLS:
@@ -14408,7 +14409,7 @@ export function moduleUsesAgentLike(mod: IrModule): boolean {
       return;
     }
     const node = v as { kind?: unknown; fn?: unknown };
-    if (node.kind === "libCall" && typeof node.fn === "string" && (node.fn === "http.agentLike" || /^https?\.requestOpts(Cb)?$/.test(node.fn))) {
+    if (node.kind === "libCall" && typeof node.fn === "string" && (node.fn === "http.agentLike" || /^https?\.requestOpts(Cb)?$|^http\.requestAny$/.test(node.fn))) {
       found = true;
       return;
     }
@@ -14550,6 +14551,12 @@ export function moduleUsesHttp2(mod: IrModule): boolean {
   return found;
 }
 
+/** http.requestAny's last argument: false only where no call of the site can reach the https module. */
+function mayDialTls(node: unknown): boolean {
+  const flag = (node as { args?: { kind?: string; value?: unknown }[] }).args?.[5];
+  return !(flag?.kind === "boolLit" && flag.value === false);
+}
+
 /** True when the module contains any tls.* or https.* libCall — the link
  * switch that pulls scr_tls.c and the vendored mbedTLS archive into the
  * binary (cc.ts; moduleUsesNet and moduleUsesHttpServer already answer
@@ -14565,7 +14572,7 @@ export function moduleUsesTls(mod: IrModule): boolean {
     }
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
-        (node.fn.startsWith("tls.") || node.fn.startsWith("https.") ||
+        (node.fn.startsWith("tls.") || node.fn.startsWith("https.") || (node.fn === "http.requestAny" && mayDialTls(v)) ||
          node.fn.startsWith("http2."))) {
       found = true;
       return;
@@ -15760,7 +15767,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // ("Invalid URL") or a non-http scheme (ERR_INVALID_PROTOCOL).
   "http.requestUrl",
   "http.requestUrlCb",
-  "http.requestOpts", "http.requestOptsCb", "https.requestOpts", "https.requestOptsCb",
+  "http.requestOpts", "http.requestOptsCb", "https.requestOpts", "https.requestOptsCb", "http.requestAny",
   "http.requestUrlOpts",
   "http.requestUrlOptsCb",
   "http.requestUrlAgent",
