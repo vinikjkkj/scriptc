@@ -62,6 +62,17 @@ has no undefined to hold); its writes are ignored like every other. One exceptio
 files get an OOB-SAFE read answering `elem | undefined`, because package JS is
 inference-typed guard-style code whose last-element probes the trap would break.
 
+An array pattern follows the same rule as the index read it stands for
+(`const [a, b] = xs` is `const a = xs[0], b = xs[1]`). Past the end: a number
+element, or an element type that has `undefined` (a `T | undefined` union,
+`any`), reads undefined; a binding the program tests (printing, a template,
+`!b`, `??`, `=== undefined`) holds `T | undefined`; a `const` record, instance,
+string or boolean with a member use throws Node's TypeError at the use; a
+default fills it; a nested pattern over a missing position throws. Anything
+else still traps. A string binding with an assignment pattern (`[a, b] = xs`),
+and a use that needs the `string` itself after a test (`b === "x"`), are the
+open cases.
+
     packages/compiler/src/frontend/lowering/lower-exprs.ts:12822
     packages/compiler/src/frontend/lowering/lower-containers.ts:1386
 
