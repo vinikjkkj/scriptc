@@ -24403,6 +24403,13 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
           }
         }
       }
+      // `x instanceof Blob` / `File`: the runtime's classes, read through their prototype chain.
+      if (ts.isIdentifier(expr.right) && (expr.right.text === "Blob" || expr.right.text === "File") && L.isStdlibGlobal(expr.right, expr.right.text)) {
+        const value = L.lowerExprExpecting(expr.left, DYN);
+        if (value.type.kind === "dyn") {
+          return { kind: "libCall", fn: "dyn.instanceOf", args: [value, bufferValueOf(expr.right.text === "Blob" ? 12 : 13, loc)], type: BOOL, loc };
+        }
+      }
       L.unsupported(
         "SC1090",
         expr.right,

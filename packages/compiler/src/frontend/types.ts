@@ -5342,24 +5342,19 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   if (!ctx.dynamic && isStdlibInterface("Function")) {
     return { kind: "func", params: [DYN], ret: DYN, restIn: true };
   }
-  // `Blob` and `PromiseConstructor`: named standard-library handles (IrType
-  // "opaque"). Type first: nothing builds a Blob, and the global `Promise`
-  // value is the one PromiseConstructor there is. Every member still refuses
-  // through the standard-library fence, so the handle is inert.
+  // `Blob`, `File` and `PromiseConstructor` values are function-object instances of the checked-dynamic tree: the runtime's Blob and File
+  // classes (scr_buffer_val.c) carry every member, and the one Promise constructor is a value like every other function object.
   if (
     !ctx.dynamic &&
     psym !== undefined &&
-    (psym.name === "Blob" || psym.name === "PromiseConstructor") &&
+    (psym.name === "Blob" || psym.name === "File" || psym.name === "PromiseConstructor") &&
     checker.declarationsOf(psym).some(
       (d) =>
         (ts.isInterfaceDeclaration(d) || ts.isClassDeclaration(d) || ts.isVariableDeclaration(d)) &&
         ctx.isStdlibFile(d.getSourceFile()),
     )
   ) {
-    // The Promise constructor is a function VALUE (identity, statics, construct), so it takes the checked-dynamic tree like
-    // every other function object; only Blob stays an inert handle.
-    if (psym.name === "PromiseConstructor") return DYN;
-    return { kind: "opaque", name: psym.name };
+    return DYN;
   }
   if (isStdlibInterface("PromiseRejectedResult")) {
     return {
