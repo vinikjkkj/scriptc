@@ -3721,6 +3721,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             d.push(`  scr_dyn_arr_push(d, ${E.toDynHelper(f.type)}(v->${mangleField(f.name)}));`);
           }
           if (cyclicRec) d.push(`  scr_dyn_from_leave();`);
+          d.push(`  d->buffer = true; /* LAB: a static record's dynamic copy */`);
           d.push(`  return d;`);
           break;
         }
@@ -4130,7 +4131,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           d.push(`  scr_rec_view_promote(&v->${VIEW_MEMBER}, d);`);
         }
         if (cyclicRec) d.push(`  scr_dyn_from_leave();`);
-        d.push(`  return d;`);
+        d.push(`  d->buffer = true; /* LAB: a static record's dynamic copy */`);
+          d.push(`  return d;`);
         break;
       }
       case "array": {
@@ -4156,6 +4158,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // Every element of a view shape is now a view of d's own items: remember `v`, so the cast back hands out this array instead of a new one.
         if (viewElemShape(E.recordsById, elem) !== null) d.push(`  scr_dyn_arr_note_source(d, v);`);
         if (cyclicArr) d.push(`  scr_dyn_from_leave();`);
+        if (elem.kind === "record") d.push(`  d->buffer = true; /* LAB */`);
         d.push(`  return d;`);
         break;
       }

@@ -2003,7 +2003,23 @@ void scr_dyn_arr_push_slot(ScrDyn *arr, ScrDyn *item) {
 /* A VALUE push: a hole read out of another slot carries the absent node, and
  * as a value it is undefined. Slot-for-slot copies that must PRESERVE holes
  * use scr_dyn_arr_push_slot. */
+/* LAB (z114-nestlab, never lands): a write that lands on a static record's (or array of records') dynamic copy and
+ * nowhere else -- Node writes the object the program still holds. */
+static void scr_lab_write(const ScrDyn *d, const char *op, const char *key, size_t klen) {
+  static int left = 300;
+  if (left <= 0) return;
+  left--;
+  fprintf(stderr, "SCLABWRITE %s %s key=%.*s keys=", d->kind == SCR_DYN_ARR ? "arr" : "obj", op, (int)klen, key);
+  if (d->kind == SCR_DYN_OBJ)
+    for (size_t i = 0; i < d->v.obj.len && i < 12; i++) fprintf(stderr, "%.*s,", (int)d->v.obj.entries[i].key_len, d->v.obj.entries[i].key);
+  else
+    fprintf(stderr, "len:%u", (unsigned)d->v.arr.len);
+  fputc('\n', stderr);
+}
+#define SCR_LAB_COPY(d) (((d)->kind == SCR_DYN_OBJ || (d)->kind == SCR_DYN_ARR) && (d)->buffer && !(d)->static_copy)
+
 void scr_dyn_arr_push(ScrDyn *arr, ScrDyn *item) {
+  if (SCR_LAB_COPY(arr)) scr_lab_write(arr, "push", "", 0);
   scr_dyn_arr_push_slot(arr, scr_dyn_is_hole(item) ? scr_dyn_undefined() : item);
 }
 
@@ -11145,6 +11161,7 @@ static ScrDyn *scr_dyn_native_own(const ScrDyn *d) {
 }
 
 bool scr_dyn_key_delete(ScrDyn *recv, ScrStr *key) {
+  if (SCR_LAB_COPY(recv)) scr_lab_write(recv, "delete", key->data, key->len);
   if (recv != NULL && recv->kind == SCR_DYN_PROXY) return SCR_PX->del(recv, key);
   if (recv != NULL && recv->kind == SCR_DYN_BYTES && !recv->static_copy && recv->v.bytes->own != NULL) {
     if (scr_bytes_own_ops->del(recv->v.bytes, key->data, key->len)) return true;
@@ -11551,6 +11568,7 @@ ScrDyn *scr_dyn_key_idx_get(ScrDyn *d, const ScrDyn *key, bool opt, ScrStr *(*wa
 }
 
 void scr_dyn_key_set(ScrDyn *recv, ScrStr *key, ScrDyn *value) {
+  if (SCR_LAB_COPY(recv)) scr_lab_write(recv, "set", key->data, key->len);
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_korigin(SCR_DYNCEN_KO_KEYSET);
 #endif
