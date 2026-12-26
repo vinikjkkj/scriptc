@@ -256,6 +256,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
         E.walkerProtos.push(`${E.link}ScrDyn *${sym}(void *o); /* member get ${className}.${row.name} */`);
         defs.push(
           `${E.link}ScrDyn *${sym}(void *o) { /* member get ${className}.${row.name} */`,
+          `  scr_lab_site = ${JSON.stringify(`member ${className}.${row.name}`)};`,
           // BORROWED: every toDyn walker retains or copies, and the
           // instance stays owned by the box the caller is holding.
           // An array field the view can write back is the SAME array the
@@ -3721,7 +3722,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             d.push(`  scr_dyn_arr_push(d, ${E.toDynHelper(f.type)}(v->${mangleField(f.name)}));`);
           }
           if (cyclicRec) d.push(`  scr_dyn_from_leave();`);
-          d.push(`  d->buffer = true; /* LAB: a static record's dynamic copy */`);
+          d.push(`  scr_lab_copy(d, ${cStringLiteral(Buffer.from("{" + shape.fields.slice(0, 8).map((f) => f.name).join(",") + "}" + shape.fields.length, "utf8"))}, 1);`);
           d.push(`  return d;`);
           break;
         }
@@ -4131,7 +4132,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           d.push(`  scr_rec_view_promote(&v->${VIEW_MEMBER}, d);`);
         }
         if (cyclicRec) d.push(`  scr_dyn_from_leave();`);
-        d.push(`  d->buffer = true; /* LAB: a static record's dynamic copy */`);
+        d.push(`  scr_lab_copy(d, ${cStringLiteral(Buffer.from("{" + shape.fields.slice(0, 8).map((f) => f.name).join(",") + "}" + shape.fields.length, "utf8"))}, 1);`);
           d.push(`  return d;`);
         break;
       }
@@ -4158,7 +4159,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // Every element of a view shape is now a view of d's own items: remember `v`, so the cast back hands out this array instead of a new one.
         if (viewElemShape(E.recordsById, elem) !== null) d.push(`  scr_dyn_arr_note_source(d, v);`);
         if (cyclicArr) d.push(`  scr_dyn_from_leave();`);
-        if (elem.kind === "record") d.push(`  d->buffer = true; /* LAB */`);
+        d.push(`  scr_lab_copy(d, "[]${elem.kind}", ${elem.kind === "record" ? 1 : 0});`);
         d.push(`  return d;`);
         break;
       }

@@ -2016,6 +2016,38 @@ static void scr_lab_write(const ScrDyn *d, const char *op, const char *key, size
     fprintf(stderr, "len:%u", (unsigned)d->v.arr.len);
   fputc('\n', stderr);
 }
+/* LAB: how many dynamic copies of static records and arrays are built, by conversion site and shape. */
+const char *scr_lab_site = "?";
+static struct { const char *site, *shape; unsigned long long n, bytes; } scr_lab_tab[4096];
+static void scr_lab_print(size_t i) {
+  fprintf(stderr, "SCLABCOPY n=%llu bytes=%llu shape=%s site=%s\n", scr_lab_tab[i].n, scr_lab_tab[i].bytes, scr_lab_tab[i].shape, scr_lab_tab[i].site);
+}
+static void scr_lab_totals(void) {
+  unsigned long long n = 0, bytes = 0;
+  for (size_t i = 0; i < 4096; i++)
+    if (scr_lab_tab[i].n != 0) { scr_lab_print(i); n += scr_lab_tab[i].n; bytes += scr_lab_tab[i].bytes; }
+  fprintf(stderr, "SCLABTOTAL copies=%llu bytes=%llu\n", n, bytes);
+}
+void scr_lab_copy(ScrDyn *d, const char *shape, int writable) {
+  static int armed = 0;
+  if (!armed) { armed = 1; atexit(scr_lab_totals); }
+  if (writable) d->buffer = true;
+  /* Shallow size: the node, and per member its entry (or slot) and value node. Nested records count themselves. */
+  unsigned long long bytes = sizeof(ScrDyn);
+  if (d->kind == SCR_DYN_OBJ) bytes += (unsigned long long)d->v.obj.len * (sizeof(ScrDynEntry) + sizeof(ScrDyn));
+  else if (d->kind == SCR_DYN_ARR) bytes += (unsigned long long)d->v.arr.len * (sizeof(ScrDyn *) + sizeof(ScrDyn));
+  size_t i = (((uintptr_t)scr_lab_site >> 3) * 31 + ((uintptr_t)shape >> 3)) & 4095;
+  for (size_t probe = 0; probe < 4096; probe++, i = (i + 1) & 4095) {
+    if (scr_lab_tab[i].n == 0) { scr_lab_tab[i].site = scr_lab_site; scr_lab_tab[i].shape = shape; }
+    if (scr_lab_tab[i].site != scr_lab_site || scr_lab_tab[i].shape != shape) continue;
+    scr_lab_tab[i].n++;
+    scr_lab_tab[i].bytes += bytes;
+    /* also as it grows: a killed process never reaches atexit */
+    const unsigned long long n = scr_lab_tab[i].n;
+    if (n == 100 || n == 1000 || n == 10000 || n == 100000 || n == 1000000 || n == 10000000) scr_lab_print(i);
+    return;
+  }
+}
 #define SCR_LAB_COPY(d) (((d)->kind == SCR_DYN_OBJ || (d)->kind == SCR_DYN_ARR) && (d)->buffer && !(d)->static_copy)
 
 void scr_dyn_arr_push(ScrDyn *arr, ScrDyn *item) {

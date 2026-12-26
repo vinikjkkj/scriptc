@@ -3215,6 +3215,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           }
           return E.newTemp(e.type, `scr_dyn_retain(${inner.name})`);
         }
+        if (e.value.type.kind === "record" || e.value.type.kind === "array" || e.value.type.kind === "union") {
+          const site = `${E.currentFn?.name ?? "?"}@${e.loc.file.split(/[\\/]/).slice(-2).join("/")}:${String(e.loc.start)}`;
+          E.line(`scr_lab_site = ${JSON.stringify(site)};`);
+        }
         // Static value → fresh dyn tree (+1) through the interned per-type
         // converter; the operand stays borrowed (frame-released as usual).
         // Bare unit literals (an `undefined`/`null` stored under an

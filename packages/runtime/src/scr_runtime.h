@@ -6856,6 +6856,8 @@ ScrDyn *scr_dyn_new_bytes_ref(ScrBytes *b);
  * the converter's own freshly built, acyclic output (cycle-capable shapes
  * trap before reaching here), so the walk terminates. */
 ScrDyn *scr_dyn_mark_static_copy(ScrDyn *d);
+extern const char *scr_lab_site;
+void scr_lab_copy(ScrDyn *d, const char *shape, int writable);
 /* scr_dyn_mark_static_copy's whole effect, plus the ORIGIN: the static
  * array or record this copy was made from, RETAINED for as long as the
  * copy lives, under the compiler's interned typeKey of its static type.
