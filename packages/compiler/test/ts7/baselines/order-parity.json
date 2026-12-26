@@ -19113,9 +19113,117 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26602-conditional-spread-changeable-condition-and-source.ts": {
+   "order": [
+    "<repo>/tests/corpus/26602-conditional-spread-changeable-condition-and-source.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26603-crypto-mlkem-nist-vectors.ts": {
+   "order": [
+    "<repo>/tests/corpus/26603-crypto-mlkem-nist-vectors.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26604-enum-object-alias-and-destructure.ts": {
+   "order": [
+    "<repo>/tests/corpus/26604-enum-object-alias-and-destructure.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26605-union-arm-literal-with-spreads.ts": {
+   "order": [
+    "<repo>/tests/corpus/26605-union-arm-literal-with-spreads.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26606-async-generator-function-expressions.ts": {
+   "order": [
+    "<repo>/tests/corpus/26606-async-generator-function-expressions.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26607-for-await-async-or-sync-iterable.ts": {
+   "order": [
+    "<repo>/tests/corpus/26607-for-await-async-or-sync-iterable.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26608-for-await-iterable-of-promises.ts": {
+   "order": [
+    "<repo>/tests/corpus/26608-for-await-iterable-of-promises.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26609-async-generator-expression-source.ts": {
+   "order": [
+    "<repo>/tests/corpus/26609-async-generator-expression-source.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2661-top-level-await-dynamic-runtime-root/main.ts": {
    "order": [
     "<repo>/tests/corpus/2661-top-level-await-dynamic-runtime-root/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26610-generator-expression-takes-slot-channels.ts": {
+   "order": [
+    "<repo>/tests/corpus/26610-generator-expression-takes-slot-channels.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26611-object-create-clone-of-a-dictionary.ts": {
+   "order": [
+    "<repo>/tests/corpus/26611-object-create-clone-of-a-dictionary.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26612-typeof-several-arms-over-an-effectful-operand.ts": {
+   "order": [
+    "<repo>/tests/corpus/26612-typeof-several-arms-over-an-effectful-operand.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26613-date-now-as-a-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/26613-date-now-as-a-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26614-promise-resolve-of-a-narrowed-maybe-promise.ts": {
+   "order": [
+    "<repo>/tests/corpus/26614-promise-resolve-of-a-narrowed-maybe-promise.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26615-destructure-an-abort-handle.ts": {
+   "order": [
+    "<repo>/tests/corpus/26615-destructure-an-abort-handle.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26616-discarded-allsettled-over-maybe-promises.ts": {
+   "order": [
+    "<repo>/tests/corpus/26616-discarded-allsettled-over-maybe-promises.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26617-optional-call-under-a-member-tail.ts": {
+   "order": [
+    "<repo>/tests/corpus/26617-optional-call-under-a-member-tail.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26618-then-handler-answers-work-or-undefined.ts": {
+   "order": [
+    "<repo>/tests/corpus/26618-then-handler-answers-work-or-undefined.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26619-pick-of-a-getter-carrying-interface.ts": {
+   "order": [
+    "<repo>/tests/corpus/26619-pick-of-a-getter-carrying-interface.ts"
    ],
    "diags": []
   },
@@ -19125,6 +19233,18 @@
     "<repo>/tests/corpus/2662-top-level-await-cycle-external-wait/a.ts",
     "<repo>/tests/corpus/2662-top-level-await-cycle-external-wait/waiter.ts",
     "<repo>/tests/corpus/2662-top-level-await-cycle-external-wait/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26620-empty-array-member-typed-by-its-slot.ts": {
+   "order": [
+    "<repo>/tests/corpus/26620-empty-array-member-typed-by-its-slot.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26621-destructure-a-conditional-with-an-empty-arm.ts": {
+   "order": [
+    "<repo>/tests/corpus/26621-destructure-a-conditional-with-an-empty-arm.ts"
    ],
    "diags": []
   },
@@ -19252,6 +19372,66 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26650-fetch-body-is-null-exactly-where-node-gives-null.ts": {
+   "order": [
+    "<repo>/tests/corpus/26650-fetch-body-is-null-exactly-where-node-gives-null.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26651-fetch-body-reader-delivers-as-the-network-does.ts": {
+   "order": [
+    "<repo>/tests/corpus/26651-fetch-body-reader-delivers-as-the-network-does.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26652-fetch-body-size-cap-cancels-the-transfer.ts": {
+   "order": [
+    "<repo>/tests/corpus/26652-fetch-body-size-cap-cancels-the-transfer.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26653-fetch-body-abort-errors-the-stream.ts": {
+   "order": [
+    "<repo>/tests/corpus/26653-fetch-body-abort-errors-the-stream.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26654-fetch-body-locked-and-used-errors.ts": {
+   "order": [
+    "<repo>/tests/corpus/26654-fetch-body-locked-and-used-errors.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26655-fetch-body-cancel-stops-the-server.ts": {
+   "order": [
+    "<repo>/tests/corpus/26655-fetch-body-cancel-stops-the-server.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26656-fetch-body-slow-reader-holds-back-the-server.ts": {
+   "order": [
+    "<repo>/tests/corpus/26656-fetch-body-slow-reader-holds-back-the-server.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26657-fetch-body-lost-connection-terminates.ts": {
+   "order": [
+    "<repo>/tests/corpus/26657-fetch-body-lost-connection-terminates.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26658-fetch-body-read-settles-on-nodes-turns.ts": {
+   "order": [
+    "<repo>/tests/corpus/26658-fetch-body-read-settles-on-nodes-turns.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26659-fetch-body-reader-as-a-stored-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/26659-fetch-body-reader-as-a-stored-value.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2666-array-to-sorted.ts": {
    "order": [
     "<repo>/tests/corpus/2666-array-to-sorted.ts"
@@ -19303,6 +19483,24 @@
   "<repo>/tests/corpus/2670-uint8array-copy-iterate.ts": {
    "order": [
     "<repo>/tests/corpus/2670-uint8array-copy-iterate.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26700-zlib-module-constants.ts": {
+   "order": [
+    "<repo>/tests/corpus/26700-zlib-module-constants.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26701-random-fill-sync.ts": {
+   "order": [
+    "<repo>/tests/corpus/26701-random-fill-sync.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26702-zlib-require-constants.cjs": {
+   "order": [
+    "<repo>/tests/corpus/26702-zlib-require-constants.cjs"
    ],
    "diags": []
   },
@@ -19420,15 +19618,15 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts": {
-   "order": [
-    "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/2676-promise-payload-coercion.ts": {
    "order": [
     "<repo>/tests/corpus/2676-promise-payload-coercion.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/26760-node-sqlite-import-through-a-bounded-specifier-like-node.ts"
    ],
    "diags": []
   },
@@ -19453,6 +19651,12 @@
   "<repo>/tests/corpus/2680-nested-container-map-value.ts": {
    "order": [
     "<repo>/tests/corpus/2680-nested-container-map-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts"
    ],
    "diags": []
   },
@@ -19678,6 +19882,108 @@
     "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27130-blob-built-from-parts-and-its-members.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27130-blob-built-from-parts-and-its-members.cjs"
+   ],
+   "diags": [
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27130-blob-built-from-parts-and-its-members.cjs",
+      "start": 14,
+      "end": 18
+     }
+    },
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27130-blob-built-from-parts-and-its-members.cjs",
+      "start": 118,
+      "end": 122
+     }
+    }
+   ]
+  },
+  "<repo>/tests/corpus/27131-typed-blob-parameter.ts": {
+   "order": [
+    "<repo>/tests/corpus/27131-typed-blob-parameter.ts"
+   ],
+   "diags": [
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27131-typed-blob-parameter.ts",
+      "start": 17,
+      "end": 21
+     }
+    },
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27131-typed-blob-parameter.ts",
+      "start": 74,
+      "end": 78
+     }
+    },
+    {
+     "code": "SC0001",
+     "message": "Parameter 't' implicitly has an 'any' type.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27131-typed-blob-parameter.ts",
+      "start": 246,
+      "end": 247
+     }
+    },
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27131-typed-blob-parameter.ts",
+      "start": 280,
+      "end": 284
+     }
+    }
+   ]
+  },
+  "<repo>/tests/corpus/27132-blob-stream-and-its-default-reader.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27132-blob-stream-and-its-default-reader.cjs"
+   ],
+   "diags": [
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27132-blob-stream-and-its-default-reader.cjs",
+      "start": 72,
+      "end": 76
+     }
+    },
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27132-blob-stream-and-its-default-reader.cjs",
+      "start": 111,
+      "end": 115
+     }
+    },
+    {
+     "code": "SC0001",
+     "message": "Cannot find name 'Blob'.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27132-blob-stream-and-its-default-reader.cjs",
+      "start": 696,
+      "end": 700
+     }
+    }
+   ]
   },
   "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts": {
    "order": [
@@ -30590,210 +30896,6 @@
   "<repo>/tests/fixtures/node-types/worker-pool.ts": {
    "order": [
     "<repo>/tests/fixtures/node-types/worker-pool.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26700-zlib-module-constants.ts": {
-   "order": [
-    "<repo>/tests/corpus/26700-zlib-module-constants.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26701-random-fill-sync.ts": {
-   "order": [
-    "<repo>/tests/corpus/26701-random-fill-sync.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26702-zlib-require-constants.cjs": {
-   "order": [
-    "<repo>/tests/corpus/26702-zlib-require-constants.cjs"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts": {
-   "order": [
-    "<repo>/tests/corpus/26800-a-record-array-read-off-a-view-after-the-node-crossed-to-unknown-is-the-same-array.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26602-conditional-spread-changeable-condition-and-source.ts": {
-   "order": [
-    "<repo>/tests/corpus/26602-conditional-spread-changeable-condition-and-source.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26603-crypto-mlkem-nist-vectors.ts": {
-   "order": [
-    "<repo>/tests/corpus/26603-crypto-mlkem-nist-vectors.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26604-enum-object-alias-and-destructure.ts": {
-   "order": [
-    "<repo>/tests/corpus/26604-enum-object-alias-and-destructure.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26605-union-arm-literal-with-spreads.ts": {
-   "order": [
-    "<repo>/tests/corpus/26605-union-arm-literal-with-spreads.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26606-async-generator-function-expressions.ts": {
-   "order": [
-    "<repo>/tests/corpus/26606-async-generator-function-expressions.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26607-for-await-async-or-sync-iterable.ts": {
-   "order": [
-    "<repo>/tests/corpus/26607-for-await-async-or-sync-iterable.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26608-for-await-iterable-of-promises.ts": {
-   "order": [
-    "<repo>/tests/corpus/26608-for-await-iterable-of-promises.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26609-async-generator-expression-source.ts": {
-   "order": [
-    "<repo>/tests/corpus/26609-async-generator-expression-source.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26610-generator-expression-takes-slot-channels.ts": {
-   "order": [
-    "<repo>/tests/corpus/26610-generator-expression-takes-slot-channels.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26611-object-create-clone-of-a-dictionary.ts": {
-   "order": [
-    "<repo>/tests/corpus/26611-object-create-clone-of-a-dictionary.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26612-typeof-several-arms-over-an-effectful-operand.ts": {
-   "order": [
-    "<repo>/tests/corpus/26612-typeof-several-arms-over-an-effectful-operand.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26613-date-now-as-a-value.ts": {
-   "order": [
-    "<repo>/tests/corpus/26613-date-now-as-a-value.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26614-promise-resolve-of-a-narrowed-maybe-promise.ts": {
-   "order": [
-    "<repo>/tests/corpus/26614-promise-resolve-of-a-narrowed-maybe-promise.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26615-destructure-an-abort-handle.ts": {
-   "order": [
-    "<repo>/tests/corpus/26615-destructure-an-abort-handle.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26616-discarded-allsettled-over-maybe-promises.ts": {
-   "order": [
-    "<repo>/tests/corpus/26616-discarded-allsettled-over-maybe-promises.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26617-optional-call-under-a-member-tail.ts": {
-   "order": [
-    "<repo>/tests/corpus/26617-optional-call-under-a-member-tail.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26618-then-handler-answers-work-or-undefined.ts": {
-   "order": [
-    "<repo>/tests/corpus/26618-then-handler-answers-work-or-undefined.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26619-pick-of-a-getter-carrying-interface.ts": {
-   "order": [
-    "<repo>/tests/corpus/26619-pick-of-a-getter-carrying-interface.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26620-empty-array-member-typed-by-its-slot.ts": {
-   "order": [
-    "<repo>/tests/corpus/26620-empty-array-member-typed-by-its-slot.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26621-destructure-a-conditional-with-an-empty-arm.ts": {
-   "order": [
-    "<repo>/tests/corpus/26621-destructure-a-conditional-with-an-empty-arm.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26650-fetch-body-is-null-exactly-where-node-gives-null.ts": {
-   "order": [
-    "<repo>/tests/corpus/26650-fetch-body-is-null-exactly-where-node-gives-null.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26651-fetch-body-reader-delivers-as-the-network-does.ts": {
-   "order": [
-    "<repo>/tests/corpus/26651-fetch-body-reader-delivers-as-the-network-does.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26652-fetch-body-size-cap-cancels-the-transfer.ts": {
-   "order": [
-    "<repo>/tests/corpus/26652-fetch-body-size-cap-cancels-the-transfer.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26653-fetch-body-abort-errors-the-stream.ts": {
-   "order": [
-    "<repo>/tests/corpus/26653-fetch-body-abort-errors-the-stream.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26654-fetch-body-locked-and-used-errors.ts": {
-   "order": [
-    "<repo>/tests/corpus/26654-fetch-body-locked-and-used-errors.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26655-fetch-body-cancel-stops-the-server.ts": {
-   "order": [
-    "<repo>/tests/corpus/26655-fetch-body-cancel-stops-the-server.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26656-fetch-body-slow-reader-holds-back-the-server.ts": {
-   "order": [
-    "<repo>/tests/corpus/26656-fetch-body-slow-reader-holds-back-the-server.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26657-fetch-body-lost-connection-terminates.ts": {
-   "order": [
-    "<repo>/tests/corpus/26657-fetch-body-lost-connection-terminates.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26658-fetch-body-read-settles-on-nodes-turns.ts": {
-   "order": [
-    "<repo>/tests/corpus/26658-fetch-body-read-settles-on-nodes-turns.ts"
-   ],
-   "diags": []
-  },
-  "<repo>/tests/corpus/26659-fetch-body-reader-as-a-stored-value.ts": {
-   "order": [
-    "<repo>/tests/corpus/26659-fetch-body-reader-as-a-stored-value.ts"
    ],
    "diags": []
   }
