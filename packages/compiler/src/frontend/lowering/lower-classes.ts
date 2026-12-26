@@ -3,6 +3,8 @@
  * synthesized derived ctors and field initializers, super calls and super
  * accessor access, upcasts, `new` expressions, and the builtin Error
  * hierarchy registration. */
+import { publishesFieldsAsAssignments } from "../provenance.js";
+import { isProvenanceSourceFile } from "../provenance-registry.js";
 import { isPrintArgLiteral } from "./inspect-any-literal.js";
 import type { ScrDiagnostic } from "../../diagnostics/diagnostic.js";
 import { protoDataFieldNames, registerProtoData } from "./lower-protodata.js";
@@ -4646,6 +4648,11 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             // erasing a reset the program can observe is a silently wrong
             // answer, not a missing feature.
             if (!member.initializer) {
+              // (0) NO STATEMENT AT ALL. A package published with assignment semantics for class fields has nothing for
+              // this declaration in the JavaScript Node runs, so the inherited slot keeps what super() gave it. A dyn
+              // slot keeps its type too: reads check what they need.
+              if ((sameType || baseType.kind === "dyn") && isProvenanceSourceFile(member.getSourceFile().fileName) &&
+                  publishesFieldsAsAssignments(member.getSourceFile().fileName)) continue;
               // (1) THE SLOT CAN HOLD IT. The inherited slot is an
               // undefined-armed union and the redeclaration is that same
               // union, or that union with the undefined arm removed (the
