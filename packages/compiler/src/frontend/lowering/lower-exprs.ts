@@ -5,6 +5,7 @@
  * ToBoolean/ToString coercion helpers, and field/element reads and writes
  * (FieldTarget). */
 import { agentPortFunction, agentPortInfo, isAgentPortFile, nodeAgentHeritage } from "../node-agent-port.js";
+import { declaredThisIsBound } from "./lower-thisfields.js";
 import { erasedViewMemberRefusal } from "./lower-erasedview.js";
 import { readFileSync } from "node:fs";
 import { evalStaticInfoOf, lowerEvalClassInstanceOf } from "./lower-evalclass.js";
@@ -2874,32 +2875,8 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       const declaresThis = ((): boolean => {
         let o: ts.Node | undefined = expr.parent;
         while (o !== undefined && !(ts.isFunctionLike(o) && !ts.isArrowFunction(o))) o = o.parent;
-        if (o === undefined || !ts.isFunctionLike(o)) return false;
-        const first = o.parameters[0];
-        if (!(first !== undefined && ts.isIdentifier(first.name) && first.name.text === "this")) return false;
-        // Only where the receiver always arrives through .call / .apply (or the function is handed to a call as a callback): a method-position
-        // call on an object that merely holds the function does not bind it in the static object model, so those keep the fence.
-        let nameNode: ts.Identifier | undefined;
-        if (ts.isFunctionDeclaration(o) && o.name !== undefined) nameNode = o.name;
-        else if (ts.isFunctionExpression(o) && ts.isVariableDeclaration(o.parent) && ts.isIdentifier(o.parent.name)) nameNode = o.parent.name;
-        else return ts.isFunctionExpression(o) && ts.isCallExpression(o.parent); // an inline callback
-        const sym = L.resolveValueSymbol(nameNode) ?? L.checker.getSymbolAtLocation(nameNode);
-        if (sym === undefined || sym === null) return false;
-        let ok = true;
-        const visit = (n: ts.Node): void => {
-          if (!ok) return;
-          if (ts.isIdentifier(n) && n !== nameNode && n.text === nameNode!.text && (L.resolveValueSymbol(n) ?? L.checker.getSymbolAtLocation(n)) === sym) {
-            const pa = n.parent;
-            const viaCall = pa !== undefined && ts.isPropertyAccessExpression(pa) && pa.expression === n && (pa.name.text === "call" || pa.name.text === "apply") &&
-              pa.parent !== undefined && ts.isCallExpression(pa.parent) && pa.parent.expression === pa;
-            const asArg = pa !== undefined && ts.isCallExpression(pa) && pa.arguments.some((a) => a === n);
-            ok = viaCall || asArg;
-            return;
-          }
-          ts.forEachChild(n, visit);
-        };
-        visit(nameNode.getSourceFile());
-        return ok;
+        // Only where the receiver always arrives through .call / .apply, a callback or a class field (lower-thisfields.ts).
+        return o !== undefined && declaredThisIsBound(L, o);
       })();
       if (isJsSourceFile(expr.getSourceFile()) || L.dynThisInLiterals > 0 || declaresThis) {
         return { kind: "libCall", fn: sloppyThisFnOf(expr) ? "dyn.thisSloppy" : "dyn.this", args: [], type: DYN, loc };
@@ -7016,7 +6993,7 @@ export function keyedCalleeAtUndefinedArm(L: Lowerer, expr: ts.CallExpression, c
     return e.args[0] ?? null;
   }
 
-/** The declared receiver type of a `function f(this: T, ...)` whose every reference is the callee of a `.call` / `.apply` — so the receiver
+/** The declared receiver type of a `function f(this: T, ...)` whose every reference is the callee of a `.call` / `.apply` or a class field initializer — so the receiver
    * ALWAYS arrives boxed from the caller's own record or object — when T is a record or a class instance (the by-reference kinds). Null for
    * anything else (the ambient-receiver arm of lowerExpr's ThisKeyword case still serves those). declareParams reads this to materialise the
    * receiver once, at the function's entry, as the caller's own object. */
@@ -7025,25 +7002,10 @@ export function callOnlyThisReceiverType(L: Lowerer, o: ts.Node): IrType | null 
   if (isJsSourceFile(o.getSourceFile())) return null;
   const first = o.parameters[0];
   if (first === undefined || !ts.isIdentifier(first.name) || first.name.text !== "this" || first.type === undefined) return null;
-  let nameNode: ts.Identifier | undefined;
-  if (ts.isFunctionDeclaration(o) && o.name !== undefined) nameNode = o.name;
-  else if (ts.isFunctionExpression(o) && o.parent !== undefined && ts.isVariableDeclaration(o.parent) && ts.isIdentifier(o.parent.name)) nameNode = o.parent.name;
-  else return null;
-  const sym = L.resolveValueSymbol(nameNode) ?? L.checker.getSymbolAtLocation(nameNode);
-  if (sym === undefined || sym === null) return null;
-  let ok = true;
-  const visit = (n: ts.Node): void => {
-    if (!ok) return;
-    if (ts.isIdentifier(n) && n !== nameNode && n.text === nameNode!.text && (L.resolveValueSymbol(n) ?? L.checker.getSymbolAtLocation(n)) === sym) {
-      const pa = n.parent;
-      ok = pa !== undefined && ts.isPropertyAccessExpression(pa) && pa.expression === n && (pa.name.text === "call" || pa.name.text === "apply") &&
-        pa.parent !== undefined && ts.isCallExpression(pa.parent) && pa.parent.expression === pa;
-      return;
-    }
-    ts.forEachChild(n, visit);
-  };
-  visit(nameNode.getSourceFile());
-  if (!ok) return null;
+  const named = (ts.isFunctionDeclaration(o) && o.name !== undefined) ||
+    (ts.isFunctionExpression(o) && o.parent !== undefined && ts.isVariableDeclaration(o.parent) && ts.isIdentifier(o.parent.name));
+  // Every use of the function, in any module, hands the receiver over (an argument position does not: that one stays ambient).
+  if (!named || !declaredThisIsBound(L, o, false)) return null;
   const t = L.mapTypeOf(L.checker.getTypeFromTypeNode(first.type));
   return t !== undefined && t !== null && (t.kind === "record" || t.kind === "object") ? t : null;
 }
