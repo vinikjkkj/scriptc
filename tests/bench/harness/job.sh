@@ -65,13 +65,14 @@ if [ -n "${MAP:-}" ]; then
   else
     store=${program#messaging-}
     bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+    [ -n "${IDLEHEAP:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/ladder-inflight.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1; }
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
     SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="$hsflags" OUTSUFFIX="" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -hs || exit 1
     plain=$o/messaging-$store-$BACKEND.bin; owners=$o/messaging-$store-$BACKEND-hs.bin
   fi
   chmod +x "$plain" "$owners"
-  $BENCH_NODE "$BENCH_DIR/harness/map.mjs" "$program" "$plain" "$owners" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
-  cp "$BENCH_WORK"/result/hs-*.txt "$BENCH_WORK/result/ramap.json" "$ART/" 2>/dev/null
+  $BENCH_NODE "$BENCH_DIR/harness/$([ -n "${IDLEHEAP:-}" ] && echo idleheap.mjs || echo map.mjs)" "$program" "$plain" "$owners" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  cp "$BENCH_WORK"/result/hs-*.txt "$BENCH_WORK/result/ramap.json" "$BENCH_WORK/result/idle-heap.txt" "$ART/" 2>/dev/null
   exit 0
 fi
 if [ "$program" = rest ]; then

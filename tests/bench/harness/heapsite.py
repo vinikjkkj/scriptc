@@ -63,7 +63,7 @@ table('by owner and allocator', rows, 45, lambda k, v: f'{k[0]} :: {k[1]}' + (f'
 # every owner down to 16 KiB, with three program frames: the chain that says which object the block belongs to
 def chain(fr):
     ns = [name(a) for a in fr]
-    prog = [n for n in ns if not is_runtime(n)][:3]
+    prog = [n for n in ns if not is_runtime(n)][:int(os.environ.get('HS_FRAMES', '3'))]
     k = next((i for i, n in enumerate(ns) if not is_runtime(n)), None)
     rt = [n for n in (ns if k is None else ns[:k]) if not n.startswith(('lib:', '?'))]
     return (' < '.join(prog) or '(runtime only: ' + ' < '.join(rt[-3:] or ns[:3]) + ')'), (rt[0] if rt else 'direct') + (' via ' + rt[-1] if len(rt) > 1 else '')

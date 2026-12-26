@@ -7,6 +7,7 @@
 #include <execinfo.h>
 #include <malloc.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -32,6 +33,8 @@ static Ptr *ptrs;
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static __thread int busy;
 static int on;
+static volatile sig_atomic_t want_now; /* HS_SIG=1: SIGUSR2 freezes the snapshot at the live state of that instant */
+static int frozen;
 static long long live, peak, lost, dirty, nstacks;
 static struct mallinfo2 peak_mi;
 /* HS_PIN=1: at every 4 MiB of new peak, the free runs of the brk heap between live blocks (by size), and the live blocks standing in pages that are
@@ -189,7 +192,7 @@ static __attribute__((noinline)) uint32_t stack_id(void) {
 }
 
 static void snapshot(void) {
-  if (live <= peak + (256 << 10)) return;
+  if (frozen || live <= peak + (256 << 10)) return;
   peak = live;
   for (uint32_t i = 0; i < NSTACK; i++) { stacks[i].pbytes = stacks[i].bytes; stacks[i].pcount = stacks[i].count; }
   peak_mi = mallinfo2();
@@ -321,9 +324,19 @@ static void dump(void) {
   pthread_mutex_unlock(&lock);
   busy = 0;
 }
+static void on_sig(int s) { (void)s; want_now = 1; }
+static void take_now(void) {
+  busy = 1;
+  pthread_mutex_lock(&lock);
+  for (uint32_t i = 0; i < NSTACK; i++) { stacks[i].pbytes = stacks[i].bytes; stacks[i].pcount = stacks[i].count; }
+  peak = live; peak_mi = mallinfo2(); frozen = 1; dirty = 1;
+  if (hold_on) hold_scan();
+  pthread_mutex_unlock(&lock);
+  busy = 0;
+}
 static void *writer(void *x) {
   (void)x;
-  for (;;) { usleep(250000); dump(); }
+  for (;;) { usleep(250000); if (want_now && !frozen) take_now(); dump(); }
   return NULL;
 }
 void _Exit(int c) { dump(); syscall(SYS_exit_group, c); __builtin_unreachable(); }
@@ -358,6 +371,7 @@ __attribute__((constructor)) static void hs_init(void) {
     blks = raw_mmap(sizeof(Blk) * (size_t)NBLK);
     hold_on = blks != NULL;
   }
+  if (getenv("HS_SIG") != NULL) signal(SIGUSR2, on_sig);
   busy = 0;
   on = 1;
   hs_plant_three_mib();

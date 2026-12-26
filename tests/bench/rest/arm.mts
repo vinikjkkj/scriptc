@@ -85,6 +85,7 @@ try {
     await self.sendMessage(buildAppStateSyncKeyShareMessage({ keys } as any))
     times.keyShareSent = Date.now() - t0
     await sleep(3000)
+    if (process.env.RR_HS_SIG) { client.kill('SIGUSR2'); await sleep(2000) } // lab: heap snapshot, connected and idle
     for (let c = 1; c <= 2; c++) {
         await self.sendHistorySync({ chunkOrder: c, progress: c * 50, conversations: Array.from({ length: 3 }, (_, i) => ({
             id: `55119${100000 + c * 1000 + i}@s.whatsapp.net`, name: `Contact ${c}-${i}`, unreadCount: i,
