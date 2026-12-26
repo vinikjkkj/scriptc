@@ -179,6 +179,23 @@ import {
   viewSlotIndex,
 } from "./shapes.js";
 
+/** LAB ONLY (never lands): SCR_LAB_RULE puts an attribute on the generated conversion helpers, to price one inlining rule per bench arm. */
+function labInlineRule(ir: string): string {
+  const rule = process.env["SCR_LAB_RULE"];
+  if (!rule) return ir;
+  const attr = rule === "minsize" ? "minsize optsize" : rule === "cold" ? "cold" : "noinline";
+  const uses = new Map<string, number>();
+  for (const m of ir.matchAll(/call [^@\n]*@(sc_(?:da|td|dc|dfk)_[A-Za-z0-9_]+)\(/g)) uses.set(m[1]!, (uses.get(m[1]!) ?? 0) + 1);
+  let hit = 0;
+  const out = ir.replace(/^(define internal [^@\n]*@(sc_(?:da|td|dc|dfk)_[A-Za-z0-9_]+)\(.*\)) #0( .*)?$/gm, (line, head, name, tail) => {
+    if (rule === "noinline2" && (uses.get(name) ?? 0) < 2) return line;
+    hit++;
+    return `${head} #0 ${attr}${tail ?? ""}`;
+  });
+  process.stderr.write(`SCR_LAB_RULE ${rule}: ${hit} helpers marked\n`);
+  return out;
+}
+
 export { LlvmCensus, llvmCensusEnabled, LlvmUnsupportedError } from "./unsupported.js";
 
 /** An emitted value: an LLVM value string (SSA name or immediate) plus its
@@ -3208,7 +3225,7 @@ class LlEmitter {
       // symbols instead, from the same IR facts the C emission consumes.
       appendAll(out, this.emitLibDefs(globals, globalReleaseLines, stamps));
       out.push(`attributes #0 = { sanitize_address }`, `attributes #9 = { cold noinline }`, ``);
-      return rewriteArmDescriptors(rewriteStringUnions(out.join("\n")));
+      return labInlineRule(rewriteArmDescriptors(rewriteStringUnions(out.join("\n"))));
     }
     out.push(
       `define i32 @main(i32 %argc, ptr %argv) ${FN_ATTRS} {`,
@@ -3386,7 +3403,7 @@ class LlEmitter {
       `attributes #9 = { cold noinline }`,
       ``,
     );
-    return rewriteArmDescriptors(rewriteStringUnions(out.join("\n")));
+    return labInlineRule(rewriteArmDescriptors(rewriteStringUnions(out.join("\n"))));
   }
 
   /** LIBRARY mode: the profile-declared external definitions — the
