@@ -1591,7 +1591,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // under `unknown` index signatures — and it matches exactly the
         // undefined arm.
         // An arm no dyn value can be (dynNeverArm) has nothing to match.
-        const arms = def.arms.filter((a) => !dynNeverArm(a)).map((a) => `${E.dynMatchHelper(a)}(d)`);
+        const arms = def.arms.filter((a) => !dynNeverArm(a)).sort((a, b) => Number(isBlobArm(a)) - Number(isBlobArm(b))).map((a) => `${E.dynMatchHelper(a)}(d)`);
         d.push(arms.length === 0 ? `  return false;` : `  return ${arms.join(" || ")};`);
         break;
       }
