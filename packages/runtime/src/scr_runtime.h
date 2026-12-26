@@ -915,6 +915,10 @@ ScrStr *scr_str_concat7(ScrStr *a, ScrStr *b, ScrStr *c, ScrStr *d, ScrStr *e, S
 ScrStr *scr_str_concat8(ScrStr *a, ScrStr *b, ScrStr *c, ScrStr *d, ScrStr *e, ScrStr *f, ScrStr *g, ScrStr *h);
 
 bool scr_str_eq(ScrStr *a, ScrStr *b);
+/* Keyed reads of a large record (backend/keyed-table.ts builds the tables, constant data): the entry whose name is `k`, or NULL. One hash, one probe, one
+ * compare. `off`/`len` are the name's bytes in `blob`, `field` the member's offset in the struct, `cls` which member type it is. */
+typedef struct { uint32_t off; uint32_t field; uint16_t cls; uint16_t len; } ScrKeyEnt;
+const ScrKeyEnt *scr_keytab_find(const ScrStr *k, const uint16_t *slots, uint32_t mask, const uint16_t *disp, uint32_t rmask, const ScrKeyEnt *ent, const unsigned char *blob);
 /* Absent-aware twins (see scr_string.c "ABSENT-AWARE STRING OPERATIONS"): selected per program by IrModule.absentStrings. */
 /* ===/switch over strings in an absent-aware program (IrModule.absentStrings): scr_str_eq (whose body callers inline, and which treats the absent marker as
  * the text "undefined") plus the identity test that keeps the marker apart from the real string "undefined". Pointer compares run only on equal text. */

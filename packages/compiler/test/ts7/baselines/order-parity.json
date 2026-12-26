@@ -31231,6 +31231,12 @@
     "<repo>/tests/corpus/27331-widened-const-table-kept-as-a-copy.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27332-keyed-read-of-a-large-table.ts": {
+   "order": [
+    "<repo>/tests/corpus/27332-keyed-read-of-a-large-table.ts"
+   ],
+   "diags": []
   }
  }
 }

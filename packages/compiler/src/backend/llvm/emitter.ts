@@ -125,6 +125,7 @@ import {
 } from "./coro.js";
 import { dynFuse } from "../dyn-fuse.js";
 import { mangleCoroFrame, mangleCoroResume, setShapeTokens } from "../mangle.js";
+import { keyedTable, type KeyedTable } from "../keyed-table.js";
 import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleResolveThunk, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import {
   BlockBuilder,
@@ -3066,6 +3067,8 @@ class LlEmitter {
       );
     }
     if (this.cstrs.size > 0) out.push(``);
+    for (const g of this.keyTableDefs) out.push(g);
+    if (this.keyTableDefs.length > 0) out.push(``);
     for (const g of this.extraGlobals) out.push(g);
     if (this.extraGlobals.length > 0) out.push(``);
     if (npm !== null) {
@@ -4086,6 +4089,9 @@ class LlEmitter {
     this.needsBadTag = true;
   }
 
+  /** Constant tables of large keyed reads (backend/keyed-table.ts). */
+  private keyTables = 0;
+  private readonly keyTableDefs: string[] = [];
   /** Module-level constants the walkers add (the record field tables), rendered after the C-string constants. */
   readonly extraGlobals: string[] = [];
   addGlobal(prefix: string, body: (sym: string) => string): string {
@@ -17773,7 +17779,9 @@ class LlEmitter {
       return this.unionNewOwned(tag, { name: payload, type: vt });
     };
     this.declare(`declare zeroext i1 @scr_str_eq(ptr, ptr)`);
-    for (const f of overflowOnly ? [] : shape.fields) {
+    const table = overflowOnly ? null : keyedTable(shape.fields);
+    if (table) this.keyedTableInto(table, slot, join, objName, keyName, shapeId, ty, surface);
+    for (const f of overflowOnly || table ? [] : shape.fields) {
       const lit = this.internLiteral(f.name);
       const hit = B.tmp();
       B.line(`${hit} = call zeroext i1 @scr_str_eq(ptr ${keyName}, ptr ${lit}) ; ${f.name}`);
@@ -17829,6 +17837,66 @@ class LlEmitter {
     // The miss path: the result union's undefined arm.
     B.line(`store ptr ${this.unitInstanceRef(resultType.unionId, undefTag)}, ptr ${slot}`);
     B.br(join);
+  }
+
+  /** The hit arms of a large record's keyed read (backend/keyed-table.ts): look the key up in constant tables, then one load per member TYPE. Leaves the
+   * builder in the block a miss continues in. */
+  private keyedTableInto(
+    table: KeyedTable,
+    slot: string,
+    join: string,
+    objName: string,
+    keyName: string,
+    shapeId: string,
+    ty: string,
+    surface: (vt: IrType, expr: string, owned: boolean) => string,
+  ): void {
+    const B = this.B;
+    const shape = this.recordShape(shapeId);
+    const struct = `%${mangleRecordStruct(shapeId)}`;
+    const id = `@sc_kt_${this.keyTables++}`;
+    const array = (name: string, type: string, items: readonly (string | number)[]): void => {
+      this.keyTableDefs.push(`${id}_${name} = private unnamed_addr constant [${items.length} x ${type}] [${items.map((v) => `${type} ${v}`).join(", ")}]`);
+    };
+    array("blob", "i8", table.blob);
+    array("slots", "i16", table.slots);
+    array("disp", "i16", table.disp);
+    const ent = table.entries.map((e, i) => {
+      const at = i + 1; // after the header, as recordFieldPtr counts
+      return `{ i32, i32, i16, i16 } { i32 ${e.off}, i32 ptrtoint (ptr getelementptr (${struct}, ptr null, i32 0, i32 ${at}) to i32), i16 ${e.cls}, i16 ${e.len} }`;
+    });
+    this.keyTableDefs.push(`${id}_ent = private unnamed_addr constant [${ent.length} x { i32, i32, i16, i16 }] [${ent.join(", ")}]`);
+    this.declare(`declare ptr @scr_keytab_find(ptr, ptr, i32, ptr, i32, ptr, ptr)`);
+    const e = B.tmp();
+    B.line(`${e} = call ptr @scr_keytab_find(ptr ${keyName}, ptr ${id}_slots, i32 ${table.slots.length - 1}, ptr ${id}_disp, i32 ${table.disp.length - 1}, ptr ${id}_ent, ptr ${id}_blob)`);
+    const isnull = B.tmp();
+    B.line(`${isnull} = icmp eq ptr ${e}, null`);
+    const lh = B.newLabel("rkt.h");
+    const ln = B.newLabel("rkt.n");
+    B.condBr(isnull, ln, lh);
+    B.startBlock(lh);
+    const fp = B.tmp();
+    B.line(`${fp} = getelementptr inbounds { i32, i32, i16, i16 }, ptr ${e}, i32 0, i32 1`);
+    const off = B.tmp();
+    B.line(`${off} = load i32, ptr ${fp}`);
+    const at = B.tmp();
+    B.line(`${at} = zext i32 ${off} to i64`);
+    const member = B.tmp();
+    B.line(`${member} = getelementptr inbounds i8, ptr ${objName}, i64 ${at}`);
+    const cp = B.tmp();
+    B.line(`${cp} = getelementptr inbounds { i32, i32, i16, i16 }, ptr ${e}, i32 0, i32 2`);
+    const cls16 = B.tmp();
+    B.line(`${cls16} = load i16, ptr ${cp}`);
+    const cls = B.tmp();
+    B.line(`${cls} = zext i16 ${cls16} to i32`);
+    const labels = table.classes.map(() => B.newLabel("rkt.c"));
+    B.terminate(`switch i32 ${cls}, label %${ln} [ ${labels.map((l, i) => `i32 ${i}, label %${l}`).join(" ")} ]`);
+    table.classes.forEach((vt, i) => {
+      B.startBlock(labels[i]!);
+      B.line(`store ${ty} ${surface(vt, this.loadField(member, vt), false)}, ptr ${slot}`);
+      B.br(join);
+    });
+    B.startBlock(ln);
   }
 
   /** The keyed-read chain for a result type that cannot say `undefined`

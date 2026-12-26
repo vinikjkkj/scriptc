@@ -15,6 +15,7 @@ import { mangleAsyncSpawn, mangleClassStruct, mangleField, mangleFunction, mangl
 import type { ClassMeta } from "./emit-shapes.js";
 import { RUNTIME_EMITTER_CLASS as RUNTIME_EMITTER_CLASS_W } from "../../ir/nodes.js";
 import { isIntegerKeyName } from "../../ir/nodes.js";
+import { keyedTable } from "../keyed-table.js";
 import { classvalCandidates, dynClassDisplayName, dynDescBase, dynEmitterSlot, dynRuntimeBaseInfo, dynRuntimeRoot, dynEnumerationFenced, dynMemberRows, dynMemberTable, dynStaticTable, isErrorRootedClass } from "../dyn-members.js";
 import { EMITTER_MIXIN_FIELD_NAME, ORD_MEMBER, orderRecordPlanCached, numSlotHalf, narrowSlotOf } from "../../ir/nodes.js";
 import { KINDGATE_WIDE_KINDS, kindgateInstanceLane, kindgateWideLane, kindgateFuncLane, soleRecordArmWithFuncMember, kindgateJsvalLane } from "../kindgate.js";
@@ -4899,7 +4900,21 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     };
     // overflowOnly (a literal key naming no declared field): the declared
     // switch can never hit — only the overflow answers.
-    for (const f of overflowOnly ? [] : shape.fields) {
+    const table = !overflowOnly && t.kind === "union" && !aborts ? keyedTable(shape.fields) : null;
+    if (table) {
+      const ent = table.entries.map((e, i) => `{${e.off},offsetof(${struct},${mangleField(shape.fields[i]!.name)}),${e.cls},${e.len}}`);
+      d.push(`  static const unsigned char sc_blob[] = {${table.blob.join(",")}};`);
+      d.push(`  static const uint16_t sc_slots[] = {${table.slots.join(",")}};`);
+      d.push(`  static const uint16_t sc_disp[] = {${table.disp.join(",")}};`);
+      d.push(`  static const ScrKeyEnt sc_ent[] = {${ent.join(",")}};`);
+      d.push(`  const ScrKeyEnt *e = scr_keytab_find(k, sc_slots, ${table.slots.length - 1}u, sc_disp, ${table.disp.length - 1}u, sc_ent, sc_blob);`);
+      d.push(`  if (e) switch (e->cls) {`);
+      table.classes.forEach((vt, i) => {
+        d.push(`  case ${i}: return ${surface(vt, `*(${cType(vt).trim()} *)((char *)r + e->field)`, false, "<member>")};`);
+      });
+      d.push(`  }`);
+    }
+    for (const f of overflowOnly || table ? [] : shape.fields) {
       const lit = E.internLiteral(f.name);
       d.push(`  if (scr_str_eq(k, (ScrStr *)&${lit})) { /* ${f.name} */`);
       d.push(`    return ${surface(f.type, `r->${mangleField(f.name)}`, false, f.name)};`);

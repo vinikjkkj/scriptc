@@ -24,3 +24,12 @@ describe("widened casts of a constant table", () => {
     expect(await helpers("27331-widened-const-table-kept-as-a-copy.ts")).toBe(1);
   });
 });
+
+describe("keyed reads of a large record", () => {
+  test("go through the constant table, not a chain of compares", async () => {
+    const out = mkdtempSync(join(tmpdir(), "scriptc-keytab-"));
+    const r = await compile(join(corpus, "27332-keyed-read-of-a-large-table.ts"), { outPath: join(out, exeName("m")), outDir: out, backend: "c" });
+    if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+    expect(readFileSync(r.cPath, "utf8")).toContain("scr_keytab_find(k,");
+  });
+});

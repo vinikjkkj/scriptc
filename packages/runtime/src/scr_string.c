@@ -1513,6 +1513,16 @@ ScrStr *scr_str_concat8(ScrStr *a, ScrStr *b, ScrStr *c, ScrStr *d, ScrStr *e, S
 /* The absent marker (see "ABSENT-AWARE STRING OPERATIONS" below): Node's undefined held in a string slot, text "undefined", one immortal object. Defined here so
  * scr_str_eq can test its address inline. */
 static const SCR_STR_LIT(10) scr_lit_absent = {SCR_STR_IMMORTAL, 9, 9, "undefined"};
+const ScrKeyEnt *scr_keytab_find(const ScrStr *k, const uint16_t *slots, uint32_t mask, const uint16_t *disp, uint32_t rmask, const ScrKeyEnt *ent, const unsigned char *blob) {
+  uint32_t h = 2166136261u; /* FNV-1a; keyed-table.ts computes the same */
+  for (uint32_t i = 0; i < k->len; i++) h = (h ^ (unsigned char)k->data[i]) * 16777619u;
+  uint32_t v = ((h >> 8) ^ (disp[h & rmask] * 0x9E3779B1u)) * 0x85ebca6bu;
+  uint32_t at = slots[(v ^ (v >> 16)) & mask];
+  if (at == 0) return NULL;
+  const ScrKeyEnt *e = &ent[at - 1];
+  return e->len == k->len && memcmp(blob + e->off, k->data, k->len) == 0 ? e : NULL;
+}
+
 bool scr_str_eq(ScrStr *a, ScrStr *b) {
   return a == b || (a->len == b->len && memcmp(a->data, b->data, a->len) == 0);
 }
