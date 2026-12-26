@@ -559,7 +559,6 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
   // between its members go too: the elements are the same values now, and JavaScript hands on the array itself.
   for (const [root, ms] of members) {
     if (ms.size < 2) continue;
-    const m = merged.get(root)!;
     if (!L.requiredAbsentTargets.has(remap.get(root)!)) continue;
     for (const [key, name] of L.widthHelpers) {
       if (!key.startsWith("arr:")) continue;
