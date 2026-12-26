@@ -738,6 +738,24 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
        * reported as `optional dependency "better-sqlite3" is not
        * installed`, which is a package-manager instruction for a package
        * the binary already contains. */
+      // A specifier no loader takes (`bun:sqlite`, `node:nope`): Node rejects whatever is installed, and so does the binary.
+      const scheme = /^([A-Za-z][A-Za-z0-9+.-]+):/.exec(spec)?.[1]?.toLowerCase();
+      if (scheme !== undefined && scheme !== "data" && scheme !== "file" && canonicalBuiltinModule(spec) === null) {
+        const str = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
+        return {
+          kind: "call",
+          callee: importRejectFnOf(L, loc),
+          args: [
+            str(scheme === "node" ? "ERR_UNKNOWN_BUILTIN_MODULE" : "ERR_UNSUPPORTED_ESM_URL_SCHEME"),
+            str(scheme === "node"
+              ? `No such built-in module: ${spec}`
+              : `Only URLs with a scheme in: file, data, and node are supported by the default ESM loader. Received protocol '${scheme}:'`),
+            str(""),
+          ],
+          type: { kind: "promise", inner: DYN },
+          loc,
+        };
+      }
       // A package that is not installed where the importer sits: Node rejects, and so does the binary.
       const bare = npmPackageOfSpec(spec);
       if (
