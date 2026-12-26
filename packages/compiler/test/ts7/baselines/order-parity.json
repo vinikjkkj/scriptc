@@ -20191,6 +20191,26 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27410-bare-require-runs-the-module/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/top.cjs",
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/deep.cjs",
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/mid.cjs",
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/b.cjs",
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/a.cjs",
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/voided.cjs",
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/comma.cjs",
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/paren.cjs",
+    "<repo>/tests/corpus/27410-bare-require-runs-the-module/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27411-bare-require-in-blocks-and-functions/main.js": {
+   "order": [
+    "<repo>/tests/corpus/27411-bare-require-in-blocks-and-functions/main.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
