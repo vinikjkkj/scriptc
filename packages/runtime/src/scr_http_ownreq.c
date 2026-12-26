@@ -1855,7 +1855,8 @@ static void own_closes(ScrHttpClientReq *c) {
 /* Node's responseOnEnd: the socket goes back to the agent when the exchange may be followed by another. */
 static bool own_keeps(ScrHttpClientReq *c) {
   ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
-  return o->socket != NULL && truthy(o, "shouldKeepAlive") && !truthy(o, "destroyed") && writable_finished(o);
+  return o->socket != NULL && truthy(o, "shouldKeepAlive") && (!truthy(o, "destroyed") || scr_http_client_response_complete(c)) &&
+         writable_finished(o);
 }
 
 /* Node's emitFreeNT, after the request's 'close'. */
@@ -1865,6 +1866,16 @@ static void own_freed(ScrHttpClientReq *c) {
   ScrDyn *r = scr_dyn_invoke(o->socket, "emit", &name, 1, "socket.emit");
   scr_dyn_release(r);
   scr_dyn_release(name);
+}
+
+static void own_unused(ScrHttpClientReq *c, ScrNetSocket *sock) {
+  (void)c;
+  ScrDyn *s = scr_dyn_new_handle(sock, SCR_DYNH_NET_SOCKET);
+  ScrDyn *name = cstr_dyn("free");
+  ScrDyn *r = scr_dyn_invoke(s, "emit", &name, 1, "socket.emit");
+  scr_dyn_release(r);
+  scr_dyn_release(name);
+  scr_dyn_release(s);
 }
 
 static const ScrHttpOwnOps OWN_OPS = {
@@ -1880,6 +1891,7 @@ static const ScrHttpOwnOps OWN_OPS = {
   .closes = &own_closes,
   .keeps = &own_keeps,
   .freed = &own_freed,
+  .unused = &own_unused,
   .settle = &own_settle,
   .invoke = &own_invoke,
   .get = &own_get,
