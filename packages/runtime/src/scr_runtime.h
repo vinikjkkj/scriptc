@@ -1157,6 +1157,7 @@ ScrStr *scr_error_report_header(ScrError *e);
 /* `e.stack` -- the header a zero-frame capture produces, MEMOISED at the
  * first read the way V8 memoises its formatted stack. +1. */
 ScrStr *scr_error_stack(ScrError *e);
+extern const char *scr_error_builtin_frame;
 /* Error.captureStackTrace(e): forget the memoised stack header (the next read re-formats it). */
 void scr_error_capture_stack(ScrError *e);
 /* `Error.stackTraceLimit`: the process-wide slot (default 10, as in Node). No frames are
