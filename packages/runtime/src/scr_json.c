@@ -2004,26 +2004,39 @@ void scr_dyn_arr_push_slot(ScrDyn *arr, ScrDyn *item) {
  * as a value it is undefined. Slot-for-slot copies that must PRESERVE holes
  * use scr_dyn_arr_push_slot. */
 /* LAB (z114-nestlab, never lands): a write that lands on a static record's (or array of records') dynamic copy and
- * nowhere else -- Node writes the object the program still holds. */
-static void scr_lab_write(const ScrDyn *d, const char *op, const char *key, size_t klen) {
-  static int left = 300;
-  if (left <= 0) return;
-  left--;
-  fprintf(stderr, "SCLABWRITE %s %s key=%.*s keys=", d->kind == SCR_DYN_ARR ? "arr" : "obj", op, (int)klen, key);
-  if (d->kind == SCR_DYN_OBJ)
-    for (size_t i = 0; i < d->v.obj.len && i < 12; i++) fprintf(stderr, "%.*s,", (int)d->v.obj.entries[i].key_len, d->v.obj.entries[i].key);
-  else
-    fprintf(stderr, "len:%u", (unsigned)d->v.arr.len);
-  fputc('\n', stderr);
-}
-/* LAB: how many dynamic copies of static records and arrays are built, by conversion site and shape. */
+ * nowhere else -- Node writes the object the program still holds. Counted by the site and shape that BUILT the copy. */
 const char *scr_lab_site = "?";
+static struct { const ScrDyn *d; const char *site, *shape; } scr_lab_origin[1 << 18]; /* last writer wins */
+#define SCR_LAB_SLOT(d) (((uintptr_t)(d) >> 4) & ((1 << 18) - 1))
+static struct { const char *site, *shape, *op; char key[32]; unsigned long long n; } scr_lab_w[1024];
+static void scr_lab_wprint(size_t i) {
+  fprintf(stderr, "SCLABWSITE n=%llu op=%s key=%s shape=%s site=%s\n", scr_lab_w[i].n, scr_lab_w[i].op, scr_lab_w[i].key, scr_lab_w[i].shape, scr_lab_w[i].site);
+}
+static void scr_lab_write(const ScrDyn *d, const char *op, const char *key, size_t klen) {
+  const char *site = "?", *shape = "?";
+  if (scr_lab_origin[SCR_LAB_SLOT(d)].d == d) { site = scr_lab_origin[SCR_LAB_SLOT(d)].site; shape = scr_lab_origin[SCR_LAB_SLOT(d)].shape; }
+  char k[32];
+  size_t n = klen < 31 ? klen : 31;
+  /* indices and ids collapse, so the table holds sites and member names */
+  for (size_t i = 0; i < n; i++) k[i] = key[i] >= '0' && key[i] <= '9' ? '#' : key[i];
+  k[n] = 0;
+  for (size_t i = 0; i < 1024; i++) {
+    if (scr_lab_w[i].n == 0) { scr_lab_w[i].site = site; scr_lab_w[i].shape = shape; scr_lab_w[i].op = op; memcpy(scr_lab_w[i].key, k, n + 1); }
+    else if (scr_lab_w[i].site != site || scr_lab_w[i].shape != shape || strcmp(scr_lab_w[i].op, op) != 0 || strcmp(scr_lab_w[i].key, k) != 0) continue;
+    if (++scr_lab_w[i].n == 1) scr_lab_wprint(i);
+    return;
+  }
+}
+
+/* LAB: how many dynamic copies of static records and arrays are built, by conversion site and shape. */
 static struct { const char *site, *shape; unsigned long long n, bytes; } scr_lab_tab[4096];
 static void scr_lab_print(size_t i) {
   fprintf(stderr, "SCLABCOPY n=%llu bytes=%llu shape=%s site=%s\n", scr_lab_tab[i].n, scr_lab_tab[i].bytes, scr_lab_tab[i].shape, scr_lab_tab[i].site);
 }
 static void scr_lab_totals(void) {
   unsigned long long n = 0, bytes = 0;
+  for (size_t i = 0; i < 1024; i++)
+    if (scr_lab_w[i].n != 0) scr_lab_wprint(i);
   for (size_t i = 0; i < 4096; i++)
     if (scr_lab_tab[i].n != 0) { scr_lab_print(i); n += scr_lab_tab[i].n; bytes += scr_lab_tab[i].bytes; }
   fprintf(stderr, "SCLABTOTAL copies=%llu bytes=%llu\n", n, bytes);
@@ -2032,6 +2045,9 @@ void scr_lab_copy(ScrDyn *d, const char *shape, int writable) {
   static int armed = 0;
   if (!armed) { armed = 1; atexit(scr_lab_totals); }
   if (writable) d->buffer = true;
+  scr_lab_origin[SCR_LAB_SLOT(d)].d = d;
+  scr_lab_origin[SCR_LAB_SLOT(d)].site = scr_lab_site;
+  scr_lab_origin[SCR_LAB_SLOT(d)].shape = shape;
   /* Shallow size: the node, and per member its entry (or slot) and value node. Nested records count themselves. */
   unsigned long long bytes = sizeof(ScrDyn);
   if (d->kind == SCR_DYN_OBJ) bytes += (unsigned long long)d->v.obj.len * (sizeof(ScrDynEntry) + sizeof(ScrDyn));
@@ -2044,7 +2060,7 @@ void scr_lab_copy(ScrDyn *d, const char *shape, int writable) {
     scr_lab_tab[i].bytes += bytes;
     /* also as it grows: a killed process never reaches atexit */
     const unsigned long long n = scr_lab_tab[i].n;
-    if (n == 100 || n == 1000 || n == 10000 || n == 100000 || n == 1000000 || n == 10000000) scr_lab_print(i);
+    if (n == 1000 || n == 100000) scr_lab_print(i);
     return;
   }
 }
