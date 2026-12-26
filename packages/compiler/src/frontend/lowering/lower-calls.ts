@@ -2,6 +2,7 @@
  * argument completion (optional/default/rest, explicit-undefined ≡ omission),
  * function/lambda lowering and signature collection, and monomorphizing
  * generic instantiation (bounded by MAX_GENERIC_INSTANCES). */
+import { agentProtoGetName, agentPortFunction, nodeAgentHeritage } from "../node-agent-port.js";
 import { programAssignsNonPlainPrototype } from "./prim-subclass-gate.js";
 import { stringFromCharCodeCallAliasOf, timerDelayArg } from "./lower-builtins.js";
 import { lowerAbsentRequireCall } from "./lower-require-absent.js";
@@ -16890,6 +16891,8 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration, sigOverr
       // untyped parameters make it a monomorphized generic: the method has no plain function
       // value (every call site instantiates it), but the call IS the direct, non-virtual call of
       // the declaring class's method on `recv`, instantiated over the arguments that follow it.
+      const agentName = lowerAgentProtoGetName(L, call, access, name);
+      if (agentName !== null) return agentName;
       const protoCall = lowerPrototypeGenericMethodCall(L, call, access, name);
       if (protoCall !== null) return protoCall;
       // Function.prototype.apply/call/bind spelled through a FUNCTION
@@ -17454,6 +17457,24 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration, sigOverr
  * `recv` converts to C: an instance of C or a subclass passes, a dynamic value is checked against
  * C at run time (a non-instance throws, as the method body's first `this` read would). Null for
  * every other shape, which keeps its fence. */
+function lowerAgentProtoGetName(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression,
+  name: string): IrExpr | null {
+  if (name !== "call" || call.arguments.length < 1 || call.arguments.length > 2 || call.arguments.some((a) => ts.isSpreadElement(a))) return null;
+  const agent = agentProtoGetName(access.expression);
+  const module = agent === null ? null : nodeAgentHeritage(L.checker, agent);
+  if (module === null) return null;
+  // Node's getName reads only its options: the receiver is not used, so it must have no effect of its own.
+  const recv = call.arguments[0]!;
+  if (recv.kind !== ts.SyntaxKind.ThisKeyword && !ts.isIdentifier(recv)) return null;
+  const callee = agentPortFunction(L, module === "https" ? "scHttpsAgentName" : "scHttpAgentName");
+  if (callee === null) return null;
+  const loc = locOf(call);
+  const options: IrExpr = call.arguments[1] === undefined
+    ? { kind: "dynObjLit", fields: [], type: DYN, loc }
+    : L.lowerExprExpecting(call.arguments[1], DYN);
+  return { kind: "call", callee, args: [options], type: DYN, loc };
+}
+
 function lowerPrototypeGenericMethodCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression,
   name: string): IrExpr | null {
   if ((name !== "call" && name !== "apply") || !isJsSourceFile(call.getSourceFile())) return null;
