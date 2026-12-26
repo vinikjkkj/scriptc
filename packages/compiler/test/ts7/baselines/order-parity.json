@@ -19857,6 +19857,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27353-small-allocations-start-zeroed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27353-small-allocations-start-zeroed.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2736-dynamic-import-context-module/main.ts": {
    "order": [
     "<repo>/tests/corpus/2736-dynamic-import-context-module/main.ts"
