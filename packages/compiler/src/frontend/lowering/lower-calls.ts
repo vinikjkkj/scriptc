@@ -6142,6 +6142,11 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
         // destructured require twin land here).
         const testServed = L.lowerNodeTestModuleCall(expr, bi, loc);
         if (testServed) return testServed;
+        // `const { isUtf8 } = require("buffer")`: the held function members.
+        if (bi.member === "isUtf8" || bi.member === "isAscii") {
+          const held = L.lowerHeldBufferCall(expr, bi, expr.expression.getText());
+          if (held) return held;
+        }
         // The util spoke (lower-inspect.ts) owns inspect/format —
         // `const { inspect } = require('util')` and the named-import
         // twin land here.
