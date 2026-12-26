@@ -21154,6 +21154,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27450-symbol-keyed-class-fields/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27450-symbol-keyed-class-fields/lib.ts",
+    "<repo>/tests/corpus/27450-symbol-keyed-class-fields/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2746-hkdf-sha256.ts": {
    "order": [
     "<repo>/tests/corpus/2746-hkdf-sha256.ts"

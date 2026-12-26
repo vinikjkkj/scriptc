@@ -573,6 +573,11 @@ export interface GenericClassInfo {
    * that shape (well-known-symbol members like `[Symbol.iterator]`). */
   function lateBoundKeySymOf(L: Lowerer, p: ts.Symbol): ts.Symbol | null {
     for (const d of L.checker.declarationsOf(p)) {
+      // A declared computed field (`[K]: T`) names its key in the member itself.
+      if (ts.isPropertyDeclaration(d) && ts.isComputedPropertyName(d.name)) {
+        const key = computedSymbolKey(L, d.name);
+        if (key !== null) return key.sym;
+      }
       const access =
         ts.isBinaryExpression(d) && ts.isElementAccessExpression(d.left)
           ? d.left
@@ -4477,8 +4482,16 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
           // #private fields ride the ordinary field machinery — the '#'
           // name is unspellable publicly, so the slot never collides, and
           // enumeration surfaces (inspect) exclude it like Node.
-          if (!ts.isIdentifier(member.name) && !ts.isPrivateIdentifier(member.name)) {
+          // `[K]: T` keyed by a module-level unique symbol: the key is a compile-time identity, so the member is an
+          // ordinary field of the static layout under Node's spelling of it; `this[K]` resolves to the slot through
+          // symbolFields. Every rule below reads the field's name from `mName`, never from the syntax.
+          const symKey = ts.isComputedPropertyName(member.name) ? computedSymbolKey(L, member.name) : null;
+          if (symKey === null && !ts.isIdentifier(member.name) && !ts.isPrivateIdentifier(member.name)) {
             L.unsupported("SC1090", member, "computed field names");
+          }
+          const mName = symKey !== null ? symKey.fieldName : (member.name as ts.Identifier | ts.PrivateIdentifier).text;
+          if (symKey !== null && !symbolFields.has(symKey.sym) && fields.has(mName)) {
+            L.unsupported("SC1090", member.name, `distinct symbol keys sharing the printable name '${mName}' in one class`);
           }
           // A field initialized with a GENERIC arrow/function expression
           // (`time = async <T>(label, fn) => {...}` — the Output.time
@@ -4493,20 +4506,21 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
           // an annotation that pins a concrete signature makes an ordinary
           // closure field, which the normal path below owns.
           if (
+            symKey === null &&
             genericFieldFnNodeOf(member) !== null &&
             isGenericCallableMemberType(L.typeOf(member.name), L.checker)
           ) {
-            if (fields.has(member.name.text)) {
+            if (fields.has(mName)) {
               L.unsupported("SC1090", member.name, "redeclaring inherited fields");
             }
-            if (L.findMethodOn(base, member.name.text)) {
+            if (L.findMethodOn(base, mName)) {
               L.unsupported("SC1090", member.name, "fields shadowing inherited methods");
             }
-            if (findGenericMethodOn(L, base, member.name.text)) {
+            if (findGenericMethodOn(L, base, mName)) {
               L.unsupported(
                 "SC1090",
                 member.name,
-                `redeclaring the inherited generic member '${member.name.text}' (generic members dispatch statically, so the base's call sites could never reach this redeclaration)`,
+                `redeclaring the inherited generic member '${mName}' (generic members dispatch statically, so the base's call sites could never reach this redeclaration)`,
               );
             }
             collectGenericMember(member, false);
@@ -4516,11 +4530,11 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
           // the two dispatch worlds (static per-instantiation calls would
           // never see the field's value) — the method-vs-generic mixing
           // fence, field form.
-          if (findGenericMethodOn(L, base, member.name.text)) {
+          if (findGenericMethodOn(L, base, mName)) {
             L.unsupported(
               "SC1090",
               member.name,
-              `fields shadowing the inherited generic member '${member.name.text}' (generic members dispatch statically and would never reach this field's value)`,
+              `fields shadowing the inherited generic member '${mName}' (generic members dispatch statically and would never reach this field's value)`,
             );
           }
           // OPTIONAL fields (`a?: string`) are the record-field precedent
@@ -4529,7 +4543,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
           // undefined arm (undefFieldInitLineC — Node defines the property
           // as undefined on construction, verified), and reads/writes ride
           // the ordinary undefined-armed union machinery.
-          const type = L.irTypeOf(member.name);
+          const type = symKey === null ? L.irTypeOf(member.name) : symbolFieldTypeOf(L, decl, symKey.sym, member);
           if (type.kind === "void") L.badType(member.name, L.typeOf(member.name));
           // A dyn (`unknown`-typed) class field stores a boxed dyn value,
           // exactly like a dyn local: the named slot holds a ScrDyn,
@@ -4564,7 +4578,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
           // one — which is why that case falls through to the ordinary
           // redeclare path (slot-exact, initializer required) unchanged.
           if (
-            member.name.text === "code" &&
+            mName === "code" &&
             errorRootedBase &&
             !fields.has("code") &&
             typeEquals(type, STRING)
@@ -4599,7 +4613,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             }
             continue;
           }
-          if (fields.has(member.name.text)) {
+          if (fields.has(mName)) {
             // REDECLARING an inherited field: Node [[Define]]s the OWN
             // property again when THIS class's field initializers run
             // (after super()), so the base slot simply takes the new
@@ -4617,10 +4631,10 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             // inherited `o: Narrow` needs that slot to answer both
             // spellings, which the record model (a narrowing conversion
             // COPIES into the narrower shape) cannot do.
-            const baseType = fields.get(member.name.text)!;
+            const baseType = fields.get(mName)!;
             const sameType = typeEquals(type, baseType);
             if (member.initializer && sameType) {
-              fieldOrder.push({ name: member.name.text, type, initializer: member.initializer, redeclared: true });
+              fieldOrder.push({ name: mName, type, initializer: member.initializer, redeclared: true });
               continue;
             }
             // A BARE redeclare (`override options: T;`) — the reset. Node
@@ -4651,13 +4665,13 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
               const baseAdmitsUndefined = baseArms?.some((a) => a.kind === "undefinedT") ?? false;
               if (baseAdmitsUndefined && (sameType || typeEquals(type, L.stripUndefinedArm(baseType)))) {
                 fieldOrder.push({
-                  name: member.name.text,
+                  name: mName,
                   type: baseType,
                   initializer: undefined,
                   redeclared: true,
                   resetsToUndefined: { decl: member },
                 });
-                if (!sameType) armedRedeclares.push(member.name.text);
+                if (!sameType) armedRedeclares.push(mName);
                 continue;
               }
               // (2) THE RESET IS DEAD. The slot cannot hold undefined, so
@@ -4694,7 +4708,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             }
             L.unsupported("SC1090", member.name, `redeclaring inherited fields ${reasons.join(", and ")}`);
           }
-          if (L.findMethodOn(base, member.name.text)) {
+          if (L.findMethodOn(base, mName)) {
             L.unsupported("SC1090", member.name, "fields shadowing inherited methods");
           }
           // Initializer-less fields whose type ADMITS undefined start as
@@ -4723,14 +4737,14 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             if (member.postfixToken?.kind === ts.SyntaxKind.ExclamationToken) {
               unguardedFields.push({
                 node: member.name,
-                name: member.name.text,
-                why: `definite assignment assertions on fields not assigned at the constructor's top level ('${member.name.text}!' defers the first assignment past construction — the field would hold garbage, not undefined, until it runs; assign it in the constructor or include undefined in its type)`,
+                name: mName,
+                why: `definite assignment assertions on fields not assigned at the constructor's top level ('${mName}!' defers the first assignment past construction — the field would hold garbage, not undefined, until it runs; assign it in the constructor or include undefined in its type)`,
               });
             } else if (!spi) {
               unguardedFields.push({
                 node: member.name,
-                name: member.name.text,
-                why: `initializer-less fields not assigned at the constructor's top level when strictPropertyInitialization is off (nothing guarantees '${member.name.text}' is assigned before a read — enable the option, assign it unconditionally at the top of the constructor, or include undefined in its type)`,
+                name: mName,
+                why: `initializer-less fields not assigned at the constructor's top level when strictPropertyInitialization is off (nothing guarantees '${mName}' is assigned before a read — enable the option, assign it unconditionally at the top of the constructor, or include undefined in its type)`,
               });
             }
           }
@@ -4749,16 +4763,17 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             baseT.kind !== "generator" && baseT.kind !== "caught"
           ) {
             slotType = ph === "null" ? L.withNullArm(baseT) : L.withUndefinedArm(baseT);
-            placeholderFields.add(member.name.text);
+            placeholderFields.add(mName);
           }
           // An INFERRED slot (no annotation, no JSDoc claim): a candidate for
           // the dyn pin (see DynPins) if untyped code writes it another type.
-          if (member.type === undefined && member.initializer !== undefined && !hasJsDocTypeClaim(member) &&
+          if (symKey === null && member.type === undefined && member.initializer !== undefined && !hasJsDocTypeClaim(member) &&
               pinnableSlot(L, slotType)) {
-            L.noteInferredField(className, member.name.text, slotType, member.initializer);
+            L.noteInferredField(className, mName, slotType, member.initializer);
           }
-          fields.set(member.name.text, slotType);
-          fieldOrder.push({ name: member.name.text, type: slotType, initializer: member.initializer });
+          fields.set(mName, slotType);
+          if (symKey !== null) symbolFields.set(symKey.sym, mName);
+          fieldOrder.push({ name: mName, type: slotType, initializer: member.initializer });
         } else if (ts.isConstructorDeclaration(member)) {
           // A body-less constructor is an OVERLOAD SIGNATURE: type-world,
           // lowers to nothing — tsc resolved each `new` against the
@@ -5406,6 +5421,17 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
             stmt.expression.left.expression.kind === ts.SyntaxKind.ThisKeyword
           ) {
             if (!earlyRead && !topAssigned.has(stmt.expression.left.name.text)) topAssigned.add(stmt.expression.left.name.text);
+            if (mentionsThis(stmt.expression.right)) earlyRead = true;
+          } else if (
+            ts.isExpressionStatement(stmt) &&
+            ts.isBinaryExpression(stmt.expression) &&
+            stmt.expression.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+            ts.isElementAccessExpression(stmt.expression.left) &&
+            stmt.expression.left.expression.kind === ts.SyntaxKind.ThisKeyword &&
+            uniqueSymbolKeyOf(L, stmt.expression.left.argumentExpression) !== null
+          ) {
+            const slot = symbolFields.get(uniqueSymbolKeyOf(L, stmt.expression.left.argumentExpression)!.sym);
+            if (!earlyRead && slot !== undefined) topAssigned.add(slot);
             if (mentionsThis(stmt.expression.right)) earlyRead = true;
           } else if (
             ts.isExpressionStatement(stmt) && ts.isCallExpression(stmt.expression) &&
@@ -9289,6 +9315,27 @@ export function symbolCreationSiteOf(L: Lowerer, sym: ts.Symbol): string | null 
     }
   }
   return null;
+}
+
+/** The unique-symbol key a computed field name spells (`[K]`, K a module-level `Symbol()` const), else null. */
+function computedSymbolKey(L: Lowerer, name: ts.ComputedPropertyName): { sym: ts.Symbol; fieldName: string } | null {
+  let e: ts.Expression = name.expression;
+  while (ts.isParenthesizedExpression(e)) e = e.expression;
+  return ts.isIdentifier(e) ? uniqueSymbolKeyOf(L, e) : null;
+}
+
+/** The slot type of a symbol-keyed field declaration: the checker's late-bound property of the instance type. */
+function symbolFieldTypeOf(L: Lowerer, decl: ts.ClassLikeDeclaration, key: ts.Symbol, member: ts.PropertyDeclaration): IrType {
+  const classSym = decl.name ? L.checker.getSymbolAtLocation(decl.name) : ts.isClassDeclaration(decl) ? declSymbolOf(L, decl) : undefined;
+  const instType = classSym ? L.checker.getDeclaredTypeOfSymbol(classSym) : undefined;
+  for (const p of instType ? L.checker.getPropertiesOfType(instType) : []) {
+    if (!p.name.startsWith("__@") || lateBoundKeySymOf(L, p) !== key) continue;
+    const t = L.checker.getTypeOfSymbol(p);
+    const mapped = L.mapTypeOf(t) ?? dynFallbackType(L, member, t);
+    if (mapped) return mapped;
+    L.badType(member, t);
+  }
+  L.unsupported("SC1090", member, "computed field names");
 }
 
 /** Row name -> creation site for the symbol-keyed members THIS class declares itself (fields keyed `Symbol(desc)`, methods and
