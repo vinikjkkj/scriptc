@@ -7760,6 +7760,9 @@ typedef struct ScrDynHandleOps {
    * when it has none. util.inspect prints it after the handle's own text, as Node does. NULL when the tag
    * takes no expandos. */
   ScrDyn *(*own_props)(void *h);
+  /* The BORROWED table object SYMBOL-keyed properties of this handle live in (`socket[kWebSocket] = ws`),
+   * created when `create` is set; NULL while there is none. NULL tag member: the tag stores none, a write fences. */
+  ScrDyn *(*sym_bag)(void *h, bool create);
 } ScrDynHandleOps;
 
 void scr_dyn_handle_install(ScrDynHandleTag tag, const ScrDynHandleOps *ops);
