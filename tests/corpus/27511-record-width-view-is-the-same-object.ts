@@ -26,3 +26,15 @@ list.push({ a: 3, extra: 'q' })
 console.log('array length', view.length)
 view.push({ a: 4 })
 console.log('array length', list.length)
+const store = new Map<string, Wide>()
+store.set('k', { a: 1, extra: 'x' })
+const read = (k: string): Narrow | null => {
+    const r = store.get(k)
+    if (!r) return null
+    return r
+}
+const got = read('k')!
+got.a = 7
+console.log('stored after write through the narrow read', store.get('k')!.a)
+store.get('k')!.a = 8
+console.log('narrow read after write through the store', got.a)
