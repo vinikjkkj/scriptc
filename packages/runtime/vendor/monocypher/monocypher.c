@@ -1591,13 +1591,6 @@ void crypto_x25519(u8       raw_shared_secret[32],
 	WIPE_BUFFER(e);
 }
 
-void crypto_x25519_public_key(u8       public_key[32],
-                              const u8 secret_key[32])
-{
-	static const u8 base_point[32] = {9};
-	crypto_x25519(public_key, secret_key, base_point);
-}
-
 ///////////////////////////
 /// Arithmetic modulo L ///
 ///////////////////////////
@@ -2602,6 +2595,28 @@ void crypto_x25519_dirty_fast(u8 public_key[32], const u8 secret_key[32])
 	WIPE_BUFFER(t1);    WIPE_CTX(&pk);
 	WIPE_BUFFER(t2);    WIPE_CTX(&low_order_point);
 	WIPE_BUFFER(scalar);
+}
+
+// scriptc: the public key is [scalar]B on the Edwards form of the curve, whose u coordinate is (Z+Y)/(Z-Y). The twin comb
+// that Ed25519 uses (b_comb_low/high, lookup by masked copy of every entry) costs far less than a ladder on u=9 and gives
+// the same bytes. A clamped scalar is never a multiple of L, so Z-Y is never zero. Shared secrets stay on the ladder.
+void crypto_x25519_public_key(u8       public_key[32],
+                              const u8 secret_key[32])
+{
+	u8 e[32];
+	crypto_eddsa_trim_scalar(e, secret_key);
+	ge P;
+	ge_scalarmult_base(&P, e);
+	fe t1, t2;
+	fe_add(t1, P.Z, P.Y);
+	fe_sub(t2, P.Z, P.Y);
+	fe_invert(t2, t2);
+	fe_mul(t1, t1, t2);
+	fe_tobytes(public_key, t1);
+	WIPE_BUFFER(e);
+	WIPE_CTX(&P);
+	WIPE_BUFFER(t1);
+	WIPE_BUFFER(t2);
 }
 
 ///////////////////
