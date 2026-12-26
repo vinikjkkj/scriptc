@@ -232,12 +232,12 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
   widenReturns(program, checker, byName);
 }
 
-/** A required, annotated parameter claimed to be numbers, strings or booleans, alone or in a union (`{ Number | String }`). */
+/** A required, annotated parameter claimed to be numbers, strings, booleans or a `Function`, alone or in a union (`{ Number | String }`). */
 function scalarsOnly(checker: ts.TypeChecker, p: ts.ParameterDeclaration): boolean {
   if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.initializer || p.name.text === "this") return false;
   const scalar = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike;
   const t = checker.getTypeAtLocation(p.name);
-  return (t.isUnionType() ? ts.constituentTypes(t) : [t]).every((part) => (part.flags & scalar) !== 0);
+  return (t.isUnionType() ? ts.constituentTypes(t) : [t]).every((part) => (part.flags & scalar) !== 0 || part.getSymbol()?.name === "Function");
 }
 
 /** A scalar claim on a METHOD parameter that a call of the program leaves out (`buff.writeUInt8(1)` against `@param offset {Number}`), or hands on from a
