@@ -91,7 +91,7 @@ size_t scr_bytes_elem_size(ScrBytesElem elem) {
 /* ── lifecycle ─────────────────────────────────────────────────────────── */
 
 /* A small owner's storage rides in the SAME allocation as its header: `data` points just past the struct, and release frees one block instead of two.
- * sizeof(ScrBytes) is a multiple of 8, so every element size (at most 8) stays aligned. A view never owns storage (backing is set), so the one test in
+ * sizeof(ScrBytes) is 40, a multiple of 8, so every element size (at most 8) stays aligned. A view never owns storage (SCR_BYTES_IS_VIEW), so the one test in
  * scr_bytes_release is whether `data` still names the inline tail. Larger owners keep a separate calloc'd block. */
 #define SCR_BYTES_INLINE_MAX 512u
 
@@ -100,7 +100,7 @@ static ScrBytes *scr_bytes_alloc(ScrBytesElem elem, size_t len) {
   /* len is bounded before the multiply, so len * esz (esz <= 8) cannot overflow */
   bool inl = len <= SCR_BYTES_INLINE_MAX && len * esz <= SCR_BYTES_INLINE_MAX;
   size_t nbytes = inl ? len * esz : 0;
-  ScrBytes *b = calloc(1, sizeof(ScrBytes) + (inl ? (nbytes ? nbytes : 1) : 0)) /* own = NULL */;
+  ScrBytes *b = calloc(1, sizeof(ScrBytes) + (inl ? (nbytes ? nbytes : 1) : 0));
   if (!b) scr_bytes_oom();
   scr_cyc_ext_alloc += len * esz;
   b->rc = 1;
@@ -116,9 +116,7 @@ static ScrBytes *scr_bytes_alloc(ScrBytesElem elem, size_t len) {
     b->data = calloc(len ? len : 1, esz);
     if (!b->data) scr_bytes_oom();
   }
-  b->backing = NULL;
   b->weakkey = 0;
-  b->abuf = NULL;
 #ifdef SCR_RC_AUDIT
   scr_live_bytes++;
 #endif
@@ -242,6 +240,16 @@ void scr_bytes_weak_mark(void *key) {
   if (key != NULL) ((ScrBytes *)key)->weakkey = 1;
 }
 
+/* The own-property table of `b`, made on first use (it takes the link over). */
+ScrBytesOwn *scr_bytes_own_ensure(ScrBytes *b) {
+  if (b->links & SCR_BYTES_HAS_OWN) return (ScrBytesOwn *)b->aux;
+  ScrBytesOwn *t = (ScrBytesOwn *)calloc(1, sizeof(ScrBytesOwn));
+  if (t == NULL) scr_trap("scriptc: out of memory\n");
+  t->link = (ScrBytes *)b->aux;
+  b->aux = t;
+  b->links |= SCR_BYTES_HAS_OWN;
+  return t;
+}
 void scr_bytes_release(ScrBytes *b) {
   if (!b || b->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */
   if (--b->rc == 0) {
@@ -253,11 +261,12 @@ void scr_bytes_release(ScrBytes *b) {
      * at the head of scr_weak.c. Two loads on the cold rc == 0 path, and
      * only for a value that has actually been a key. */
     if (b->weakkey && scr_weak_died_hook != NULL) scr_weak_died_hook(b);
-    if (b->backing) {
+    ScrBytes *owner = scr_bytes_backing(b);
+    if (owner != NULL) {
       /* An ArrayBuffer window over an owner's storage clears the owner's
        * weak cache slot as it dies (see ScrBytes.abuf). */
-      if (b->elem == SCR_BYTES_BUF && b->backing->abuf == b) b->backing->abuf = NULL;
-      scr_bytes_release(b->backing); /* a view: data points into the owner */
+      if (b->elem == SCR_BYTES_BUF && scr_bytes_abuf(owner) == b) scr_bytes_set_link(owner, NULL);
+      scr_bytes_release(owner); /* a view: data points into the owner */
     } else if (b->data != (uint8_t *)(b + 1)
 #ifdef SCR_OBJ_PLANT_BUG
                || SCR_OBJ_PLANT_BUG == 21 /* the planted defect: an inline tail is handed to free() */
@@ -265,7 +274,7 @@ void scr_bytes_release(ScrBytes *b) {
     ) {
       free(b->data);
     }
-    if (b->own != NULL) scr_bytes_own_ops->free(b);
+    if (b->links & SCR_BYTES_HAS_OWN) scr_bytes_own_ops->free(b);
 #ifdef SCR_RC_AUDIT
     scr_live_bytes--;
 #endif
@@ -664,8 +673,8 @@ ScrBytes *scr_bytes_subarray(ScrBytes *b, double start, double end) {
   size_t s = scr_bytes_rel_index(start, b->len);
   size_t e = scr_bytes_rel_index(end, b->len);
   size_t count = e > s ? e - s : 0;
-  ScrBytes *owner = b->backing ? b->backing : b;
-  ScrBytes *v = calloc(1, sizeof(ScrBytes)) /* own = NULL */;
+  ScrBytes *owner = scr_bytes_backing(b) ? scr_bytes_backing(b) : b;
+  ScrBytes *v = calloc(1, sizeof(ScrBytes));
   if (!v) scr_bytes_oom();
   v->rc = 1;
   v->len = count;
@@ -674,9 +683,8 @@ ScrBytes *scr_bytes_subarray(ScrBytes *b, double start, double end) {
    * Buffer.prototype.slice IS this function. */
   v->flavor = b->flavor;
   v->data = b->data + s * scr_bytes_elem_size(b->elem);
-  v->backing = scr_bytes_retain(owner);
+  scr_bytes_set_backing(v, scr_bytes_retain(owner));
   v->weakkey = 0;
-  v->abuf = NULL;
 #ifdef SCR_RC_AUDIT
   scr_live_bytes++;
 #endif
@@ -701,7 +709,7 @@ void scr_bytes_set_from(ScrBytes *dst, const ScrBytes *src, double offset) {
  * byteLength / size. A byte length that is not a multiple of the element
  * size is V8's RangeError. NULL with the exception pending on that. */
 ScrBytes *scr_typed_view_over(ScrBytes *buf, ScrBytesElem elem) {
-  ScrBytes *owner = buf->backing ? buf->backing : buf;
+  ScrBytes *owner = scr_bytes_backing(buf) ? scr_bytes_backing(buf) : buf;
   const size_t esz = scr_bytes_elem_size(elem);
   const size_t bytes = buf->len * (buf->elem == SCR_BYTES_BUF ? 1 : scr_bytes_elem_size(buf->elem));
   if (bytes % esz != 0) {
@@ -715,7 +723,7 @@ ScrBytes *scr_typed_view_over(ScrBytes *buf, ScrBytesElem elem) {
     scr_throw_error_msg(SCR_ERR_RANGE, msg, (size_t)n);
     return NULL;
   }
-  ScrBytes *v = calloc(1, sizeof(ScrBytes)) /* own = NULL */;
+  ScrBytes *v = calloc(1, sizeof(ScrBytes));
   if (!v) scr_bytes_oom();
   v->rc = 1;
   v->len = bytes / esz;
@@ -723,8 +731,7 @@ ScrBytes *scr_typed_view_over(ScrBytes *buf, ScrBytesElem elem) {
   v->flavor = SCR_BF_PLAIN;
   v->weakkey = 0;
   v->data = buf->data;
-  v->backing = scr_bytes_retain(owner);
-  v->abuf = NULL;
+  scr_bytes_set_backing(v, scr_bytes_retain(owner));
 #ifdef SCR_RC_AUDIT
   scr_live_bytes++;
 #endif
@@ -732,11 +739,11 @@ ScrBytes *scr_typed_view_over(ScrBytes *buf, ScrBytesElem elem) {
 }
 
 ScrBytes *scr_bytes_array_buffer(ScrBytes *b) {
-  ScrBytes *owner = b->backing ? b->backing : b;
+  ScrBytes *owner = scr_bytes_backing(b) ? scr_bytes_backing(b) : b;
   /* An owner that already IS an ArrayBuffer answers itself. */
   if (owner->elem == SCR_BYTES_BUF) return scr_bytes_retain(owner);
-  if (owner->abuf != NULL) return scr_bytes_retain(owner->abuf);
-  ScrBytes *w = calloc(1, sizeof(ScrBytes)) /* own = NULL */;
+  if (scr_bytes_abuf(owner) != NULL) return scr_bytes_retain(scr_bytes_abuf(owner));
+  ScrBytes *w = calloc(1, sizeof(ScrBytes));
   if (!w) scr_bytes_oom();
   w->rc = 1;
   w->len = owner->len * scr_bytes_elem_size(owner->elem); /* an ArrayBuffer counts BYTES */
@@ -744,9 +751,8 @@ ScrBytes *scr_bytes_array_buffer(ScrBytes *b) {
   w->flavor = SCR_BF_PLAIN;
   w->weakkey = 0;
   w->data = owner->data; /* the same storage: a window, not a copy */
-  w->backing = scr_bytes_retain(owner);
-  w->abuf = NULL;
-  owner->abuf = w; /* weak; cleared when w dies (scr_bytes_release) */
+  scr_bytes_set_backing(w, scr_bytes_retain(owner));
+  scr_bytes_set_link(owner, w); /* weak; cleared when w dies (scr_bytes_release) */
 #ifdef SCR_RC_AUDIT
   scr_live_bytes++;
 #endif
@@ -754,13 +760,14 @@ ScrBytes *scr_bytes_array_buffer(ScrBytes *b) {
 }
 
 double scr_bytes_byte_offset(const ScrBytes *b) {
-  return b->backing ? (double)(size_t)(b->data - b->backing->data) : 0;
+  const ScrBytes *owner = scr_bytes_backing(b);
+  return owner != NULL ? (double)(size_t)(b->data - owner->data) : 0;
 }
 
 ScrBytes *scr_dataview_new(ScrBytes *src, double byte_off, bool has_len, double byte_len) {
   /* `x.buffer` names the ONE buffer behind x — for a view src that is its
    * owner's storage, so indices stay buffer-relative exactly like JS. */
-  ScrBytes *owner = src->backing ? src->backing : src;
+  ScrBytes *owner = scr_bytes_backing(src) ? scr_bytes_backing(src) : src;
   double buf_bytes = (double)(owner->len * scr_bytes_elem_size(owner->elem));
   /* ToIndex on the offset; every bad value takes Node's ONE message
    * (negative, > 2^53-1, Infinity, and past-the-end alike). */
@@ -788,7 +795,7 @@ ScrBytes *scr_dataview_new(ScrBytes *src, double byte_off, bool has_len, double 
   } else {
     len = buf_bytes - off;
   }
-  ScrBytes *v = calloc(1, sizeof(ScrBytes)) /* own = NULL */;
+  ScrBytes *v = calloc(1, sizeof(ScrBytes));
   if (!v) scr_bytes_oom();
   v->rc = 1;
   v->len = (size_t)len; /* elem u8 — len IS the byte length */
@@ -804,9 +811,8 @@ ScrBytes *scr_dataview_new(ScrBytes *src, double byte_off, bool has_len, double 
    * stamp their own, are unaffected. */
   v->flavor = SCR_BF_UNKNOWN;
   v->data = owner->data + (size_t)off;
-  v->backing = scr_bytes_retain(owner);
+  scr_bytes_set_backing(v, scr_bytes_retain(owner));
   v->weakkey = 0;
-  v->abuf = NULL;
 #ifdef SCR_RC_AUDIT
   scr_live_bytes++;
 #endif
@@ -1373,7 +1379,7 @@ ScrStr *scr_bytes_to_str_range(const ScrBytes *b, const ScrStr *enc, double star
   size_t s0 = start <= 0 ? 0 : ((size_t)start > len ? len : (size_t)start);
   size_t e0 = end <= 0 ? 0 : ((size_t)end > len ? len : (size_t)end);
   if (e0 < s0) e0 = s0;
-  ScrBytes view = { .rc = 1, .len = e0 - s0, .elem = b->elem, .data = b->data + s0, .backing = NULL };
+  ScrBytes view = { .rc = 1, .len = e0 - s0, .elem = b->elem, .data = b->data + s0 };
   return scr_bytes_to_str(&view, enc);
 }
 
@@ -1800,7 +1806,7 @@ double scr_bytes_index_of(const ScrBytes *b, const ScrBytes *needle, double off,
 
 double scr_bytes_index_of_num(const ScrBytes *b, double v, double off, bool fwd) {
   uint8_t byte = (uint8_t)scr_bytes_to_u32(v);
-  ScrBytes needle = { .rc = 1, .len = 1, .elem = SCR_BYTES_U8, .data = &byte, .backing = NULL };
+  ScrBytes needle = { .rc = 1, .len = 1, .elem = SCR_BYTES_U8, .data = &byte };
   return scr_bytes_index_of(b, &needle, off, 1, fwd);
 }
 

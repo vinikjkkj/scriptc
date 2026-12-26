@@ -10517,6 +10517,8 @@ typedef struct ScrBytesOwn {
   ScrBytesOwnEnt *ents;
   /* the symbol-keyed own properties (scr_symbol.c keeps them in ext.syms; only that member is used here) */
   ScrDynObjExt ext;
+  /* the link this table displaced from ScrBytes.aux */
+  struct ScrBytes *link;
 } ScrBytesOwn;
 
 typedef struct ScrBytes {
@@ -10524,35 +10526,51 @@ typedef struct ScrBytes {
   size_t len; /* ELEMENT count, fixed at construction */
   ScrBytesElem elem;
   /* ScrBytesFlavor, widened to a byte: it lands in the padding `elem`
-   * already carried before the pointer, so sizeof(ScrBytes) is unchanged
-   * and no allocation, layout, or refcount assumption moves. */
+   * already carried before the pointer, so it costs no byte
+   * of the header. */
   uint8_t flavor;
   /* Set once this value has ever been used as a WeakMap key, and never
-   * cleared. It rides in the SAME padding `flavor` documented above, so
-   * sizeof(ScrBytes) is still unchanged and no allocation or refcount
-   * assumption moves. Its only reader is scr_bytes_release, which uses it
+   * cleared. It rides in the SAME padding `flavor` documented above. Its
+   * only reader is scr_bytes_release, which uses it
    * to skip the weak-registry walk for the overwhelming majority of byte
    * values that are not keys — see the head of scr_weak.c for why the
    * eviction it guards has to happen in the free path and not later. */
   uint8_t weakkey;
-  uint8_t *data; /* len * elem_size bytes; owned unless backing is set */
-  /* NULL for owners. A view (DataView, subarray, Buffer-slice) sets this
-   * to the retained OWNER it aliases (chain depth is always exactly 1:
-   * views over views resolve to the owner at construction) and its `data`
-   * points into backing->data — released, never freed. */
-  struct ScrBytes *backing;
-  /* OWNERS only: a WEAK back-pointer to the ArrayBuffer window handed out
-   * for this storage by scr_bytes_array_buffer, so `x.buffer === x.buffer`
-   * and two views of one buffer name the same ArrayBuffer. Never retained
-   * (the window retains the owner, so a strong edge would be a cycle); the
-   * window clears it when it dies. NULL until `.buffer` is first read.
-   * APPENDED after `backing`, so no offset the LLVM lane hardcodes moves. */
-  struct ScrBytes *abuf;
-  /* OWN named properties (see ScrBytesOwn). APPENDED last: no offset the LLVM
-   * lane hardcodes moves, and NULL is the state of every value that never took
-   * a named write. */
-  struct ScrBytesOwn *own;
+  /* SCR_BYTES_IS_VIEW | SCR_BYTES_HAS_OWN: what `aux` holds. Also in the padding before `data`. */
+  uint8_t links;
+  uint8_t *data; /* len * elem_size bytes; owned unless the value is a view */
+  /* ONE word for three rare-or-exclusive members, read ONLY through the accessors below (sizeof(ScrBytes) is 40: a 32-byte payload
+   * lands in an 80-byte chunk). Without SCR_BYTES_HAS_OWN it is the LINK; with it, the ScrBytesOwn table, which then holds the link.
+   * The link of a VIEW (DataView, subarray, Buffer slice, ArrayBuffer window) is the retained OWNER it aliases (chain depth is always
+   * exactly 1: views over views resolve to the owner at construction) and its `data` points into that owner's storage -- released,
+   * never freed. The link of an OWNER is a WEAK back-pointer to the ArrayBuffer window handed out by scr_bytes_array_buffer, so
+   * `x.buffer === x.buffer`; never retained (the window retains the owner), cleared by the window when it dies. */
+  void *aux;
 } ScrBytes;
+_Static_assert(sizeof(void *) != 8 || sizeof(ScrBytes) == 40, "ScrBytes: 40 bytes, one malloc class below the 56 it was");
+
+#define SCR_BYTES_IS_VIEW 1u
+#define SCR_BYTES_HAS_OWN 2u
+
+static inline ScrBytes *scr_bytes_link(const ScrBytes *b) {
+  return (b->links & SCR_BYTES_HAS_OWN) ? ((const ScrBytesOwn *)b->aux)->link : (ScrBytes *)b->aux;
+}
+static inline void scr_bytes_set_link(ScrBytes *b, ScrBytes *v) {
+  if (b->links & SCR_BYTES_HAS_OWN) ((ScrBytesOwn *)b->aux)->link = v;
+  else b->aux = v;
+}
+/* The owner a view aliases; NULL for an owner. */
+static inline ScrBytes *scr_bytes_backing(const ScrBytes *b) { return (b->links & SCR_BYTES_IS_VIEW) ? scr_bytes_link(b) : NULL; }
+/* The ArrayBuffer window cached on an owner; NULL for a view. */
+static inline ScrBytes *scr_bytes_abuf(const ScrBytes *b) { return (b->links & SCR_BYTES_IS_VIEW) ? NULL : scr_bytes_link(b); }
+static inline ScrBytesOwn *scr_bytes_own_of(const ScrBytes *b) { return (b->links & SCR_BYTES_HAS_OWN) ? (ScrBytesOwn *)b->aux : NULL; }
+/* The own-property table of `b`, made on first use (it takes the link over). */
+ScrBytesOwn *scr_bytes_own_ensure(ScrBytes *b);
+/* Makes `v` (fresh, not yet linked) a view of `owner`, whose reference the caller passes in. */
+static inline void scr_bytes_set_backing(ScrBytes *v, ScrBytes *owner) {
+  v->links |= SCR_BYTES_IS_VIEW;
+  scr_bytes_set_link(v, owner);
+}
 
 size_t scr_bytes_elem_size(ScrBytesElem elem); /* 1, 2, 4, 8 */
 /* The bounds-checked element index (the one every accessor uses). Traps as

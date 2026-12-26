@@ -479,7 +479,7 @@ static bool scr_assert_dyn_deep_eq(const ScrDyn *a, const ScrDyn *b);
  * deep-equal. Bodies of objects that never stored one skip it on two NULL tests. */
 #ifdef SCR_SYMTAB /* the symbol-property comparison and rendering are compiled in only for a program that links scr_symbol.c */
 static const ScrDynSymTab *scr_assert_syms_of(const ScrDyn *d) {
-  if (d->kind == SCR_DYN_BYTES) return d->v.bytes->own != NULL ? d->v.bytes->own->ext.syms : NULL;
+  if (d->kind == SCR_DYN_BYTES) return scr_bytes_own_of(d->v.bytes) != NULL ? scr_bytes_own_of(d->v.bytes)->ext.syms : NULL;
   return scr_dyn_ext(d)->syms;
 }
 

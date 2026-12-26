@@ -1613,8 +1613,8 @@ ScrStr *scr_insp_buffer(ScrBytes *b) {
   }
   /* the enumerable symbol-keyed own properties follow the bytes, after ", " (`<Buffer 01 02, Symbol(k): 5>`) */
 #ifdef SCR_SYMTAB
-  if (b->own != NULL && b->own->ext.syms != NULL) {
-    const ScrDynSymTab *bst = b->own->ext.syms;
+  if (scr_bytes_own_of(b) != NULL && scr_bytes_own_of(b)->ext.syms != NULL) {
+    const ScrDynSymTab *bst = scr_bytes_own_of(b)->ext.syms;
     bool first = b->len == 0;
     for (uint32_t i = 0; i < bst->len; i++) {
       if (!(bst->e[i].flags & SCR_SYMP_ENUM)) continue;
@@ -4621,7 +4621,7 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
       char prefix[64];
       int pn = snprintf(prefix, sizeof prefix, "%s(%zu) [", vname, b->len);
 #ifdef SCR_SYMTAB
-      const ScrDynSymTab *ust = b->own != NULL ? b->own->ext.syms : NULL;
+      const ScrDynSymTab *ust = scr_bytes_own_of(b) != NULL ? scr_bytes_own_of(b)->ext.syms : NULL;
 #else
       const ScrDynSymTab *ust = NULL;
 #endif
@@ -4677,12 +4677,13 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
       if (INSP_SH) {
         /* formatRaw's extraKeys for a typed array under showHidden: the five non-own accessors, `buffer` last as a bare
          * `ArrayBuffer { [byteLength]: N }` (the underlying buffer's size, not the view's). */
-        const size_t boff = b->backing != NULL ? (size_t)(b->data - b->backing->data) : 0;
+        const ScrBytes *owner = scr_bytes_backing(b);
+        const size_t boff = owner != NULL ? (size_t)(b->data - owner->data) : 0;
         unsigned osz = 1;
-        if (b->backing != NULL) {
-          for (size_t vi = 0; vi < sizeof vk / sizeof vk[0]; vi++) if ((int)b->backing->elem == vk[vi].elem) osz = vk[vi].size;
+        if (owner != NULL) {
+          for (size_t vi = 0; vi < sizeof vk / sizeof vk[0]; vi++) if ((int)owner->elem == vk[vi].elem) osz = vk[vi].size;
         }
-        const size_t btot = b->backing != NULL ? b->backing->len * osz : b->len * vsize;
+        const size_t btot = owner != NULL ? owner->len * osz : b->len * vsize;
         const double xv[4] = {(double)vsize, (double)b->len, (double)(b->len * vsize), (double)boff};
         static const char *const xn[4] = {"[BYTES_PER_ELEMENT]", "[length]", "[byteLength]", "[byteOffset]"};
         /* Node's grid order reads `typeof value[i]` at each entry position: the typed array's own elements are numbers */

@@ -52,9 +52,10 @@ static bool scr_canonical_numeric_name_own(const char *k, size_t kl) {
 /* ── own named properties (ScrBytesOwn) ─────────────────────────────── */
 
 static ScrDyn *scr_bytes_own_get(const ScrBytes *b, const char *k, size_t kl) {
-  if (b->own == NULL) return NULL;
-  for (size_t i = 0; i < b->own->n; i++) {
-    const ScrBytesOwnEnt *e = &b->own->ents[i];
+  const ScrBytesOwn *t = scr_bytes_own_of(b);
+  if (t == NULL) return NULL;
+  for (size_t i = 0; i < t->n; i++) {
+    const ScrBytesOwnEnt *e = &t->ents[i];
     if (e->klen == kl && memcmp(e->key, k, kl) == 0) return e->val;
   }
   return NULL;
@@ -64,11 +65,7 @@ static void scr_bytes_own_set(ScrBytes *b, const char *k, size_t kl, ScrDyn *v) 
   /* CanonicalNumericIndexString names are integer-indexed exotic keys: the write is ignored. */
   if (scr_canonical_numeric_name_own(k, kl)) return;
   ScrDyn *nv = scr_dyn_retain(v);
-  if (b->own == NULL) {
-    b->own = calloc(1, sizeof(ScrBytesOwn));
-    if (b->own == NULL) scr_trap("scriptc: out of memory\n");
-  }
-  ScrBytesOwn *t = b->own;
+  ScrBytesOwn *t = scr_bytes_own_ensure(b);
   for (size_t i = 0; i < t->n; i++) {
     ScrBytesOwnEnt *e = &t->ents[i];
     if (e->klen == kl && memcmp(e->key, k, kl) == 0) {
@@ -95,8 +92,8 @@ static void scr_bytes_own_set(ScrBytes *b, const char *k, size_t kl, ScrDyn *v) 
 }
 
 static bool scr_bytes_own_delete(ScrBytes *b, const char *k, size_t kl) {
-  if (b->own == NULL) return false;
-  ScrBytesOwn *t = b->own;
+  ScrBytesOwn *t = scr_bytes_own_of(b);
+  if (t == NULL) return false;
   for (size_t i = 0; i < t->n; i++) {
     ScrBytesOwnEnt *e = &t->ents[i];
     if (e->klen != kl || memcmp(e->key, k, kl) != 0) continue;
@@ -111,8 +108,9 @@ static bool scr_bytes_own_delete(ScrBytes *b, const char *k, size_t kl) {
 }
 
 static void scr_bytes_own_free(ScrBytes *b) {
-  ScrBytesOwn *t = b->own;
-  b->own = NULL;
+  ScrBytesOwn *t = scr_bytes_own_of(b);
+  b->aux = t->link; /* the link moves back into the value */
+  b->links &= (uint8_t)~SCR_BYTES_HAS_OWN;
 #ifdef SCR_SYMTAB
   if (t->ext.syms != NULL) scr_dyn_sym_free_table(t->ext.syms, true); /* symbol-keyed properties */
 #endif

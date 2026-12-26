@@ -1486,7 +1486,7 @@ static void scr_stream_next_fulfill(ScrStream *s, ScrPromise *w /*moves*/, void 
        * and three compares against a memcpy of the whole chunk cost
        * nothing; they can only ever fall back to the copy. */
       ScrBytes *cb = (ScrBytes *)chunk;
-      if (fresh && cb->rc == 1 && cb->backing == NULL &&
+      if (fresh && cb->rc == 1 && scr_bytes_backing(cb) == NULL &&
           cb->flavor == SCR_BF_BUFFER) {
         d = scr_dyn_new_bytes_ref(cb); /* +1; the release below returns to 1 */
       } else {

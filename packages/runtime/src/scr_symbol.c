@@ -592,16 +592,14 @@ static ScrDynObjExt *scr_dsym_host(ScrDyn *recv, bool create, bool *none) {
   if (recv->kind == SCR_DYN_BYTES) {
     /* a typed array / Buffer / DataView: the table rides its own-property block, shared by every box of the value */
     ScrBytes *b = recv->v.bytes;
-    if (b->own == NULL) {
+    if (!(b->links & SCR_BYTES_HAS_OWN)) {
       if (!create) {
         *none = true;
         return NULL;
       }
       if (scr_bytes_own_ops == NULL) return NULL; /* the own-property unit is linked by every sym write; a read of a never-written value is "none" */
-      b->own = (struct ScrBytesOwn *)calloc(1, sizeof(ScrBytesOwn));
-      if (b->own == NULL) scr_trap("scriptc: out of memory\n");
     }
-    return &b->own->ext;
+    return &scr_bytes_own_ensure(b)->ext;
   }
   if (recv->kind == SCR_DYN_FUNC) {
     if (!create && scr_closure_props(scr_dyn_fn_clo(recv)) == NULL) {
