@@ -1,5 +1,6 @@
-/** `class X extends http.Agent` / `https.Agent`: the base is a port of Node's Agent (ambient/node-http-agent.ts) compiled
- * as program code, added to the program only when some class extends one of the two. `new http.Agent()` stays native. */
+/** Node's Agent compiled as program code (ambient/node-http-agent.ts, a port of 24.15's). It joins the program only when a
+ * class extends http.Agent / https.Agent or one is constructed with options; those agents pool and reuse sockets by Node's
+ * own rules. A bare `new http.Agent()` stays the runtime's. */
 import { createRequire } from "node:module";
 import * as ts from "./ts7/adapter.js";
 import { tsgoPath } from "./shared.js";
@@ -54,16 +55,19 @@ export function agentPortFunction(L: Lowerer, name: string): string | null {
   return sig.name;
 }
 
-export function programExtendsNodeAgent(program: ts.Program): boolean {
+export function programNeedsAgentPort(program: ts.Program): boolean {
   let checker: ts.TypeChecker | null = null;
   let found = false;
   for (const sf of program.getSourceFiles()) {
-    if (sf.isDeclarationFile || !sf.text.includes("Agent") || !sf.text.includes("extends")) continue;
+    if (sf.isDeclarationFile || !sf.text.includes("Agent") || !(sf.text.includes("extends") || sf.text.includes("new "))) continue;
     ts.walkPreorder(sf, (n) => {
       if (found) return undefined;
       if (ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ExtendsKeyword && n.types.length === 1) {
         checker ??= program.getTypeChecker();
         if (nodeAgentHeritage(checker, n.types[0]!.expression) !== null) found = true;
+      } else if (ts.isNewExpression(n) && (n.arguments?.length ?? 0) > 0) {
+        checker ??= program.getTypeChecker();
+        if (nodeAgentHeritage(checker, n.expression) !== null) found = true;
       }
       return undefined;
     });
