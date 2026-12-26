@@ -800,6 +800,23 @@ static ScrDyn *dyn_cls_ops_construct(const ScrDyn *fn, const ScrDyn *args, bool 
   return NULL;
 }
 
+/* The boxed spelling of a LITERAL property name, made once: a write `inst.name = v` through a checked-dynamic receiver hands the name to the
+ * class's %dynSet as a value, and boxing it on every write allocated and freed a node each time. Immortal keys only (they are the program's
+ * literals, so the set is bounded), one slot per hash: a second key on a taken slot is boxed as before and nothing is ever evicted. */
+static ScrDyn *dyn_cls_key_box(ScrStr *key) {
+  static struct { const ScrStr *key; ScrDyn *box; } made[512];
+  if (key->rc != SCR_STR_IMMORTAL) return scr_dyn_new_str(key);
+  const size_t at = (((uintptr_t)key >> 3) ^ ((uintptr_t)key >> 12)) & 511;
+  if (made[at].key == key) return made[at].box;
+  ScrDyn *box = scr_dyn_new_str(key);
+  if (made[at].key == NULL && box->rc != SIZE_MAX) {
+    scr_dyn_make_immortal(box);
+    made[at].key = key;
+    made[at].box = box;
+  }
+  return box;
+}
+
 static bool dyn_cls_ops_set(ScrDyn *recv, const ScrStr *key, const ScrDyn *value) {
   if (recv->kind == SCR_DYN_FUNC && key->len == 9 && memcmp(key->data, "prototype", 9) == 0 &&
       (dyn_cls_eval_inner(recv) != NULL || dyn_cls_impl_of_value(recv) != NULL)) {
@@ -850,7 +867,7 @@ static bool dyn_cls_ops_set(ScrDyn *recv, const ScrStr *key, const ScrDyn *value
         scr_dyn_objinst_fence(recv, "re-adding a deleted field");
         return true;
       }
-      ScrDyn *kd = scr_dyn_new_str((ScrStr *)key);
+      ScrDyn *kd = dyn_cls_key_box((ScrStr *)key);
       ScrDyn *av[2] = { kd, (ScrDyn *)value };
       ScrDyn *r = ds->call(recv->v.inst.o, av, 2, "a property write");
       scr_dyn_release(kd);
