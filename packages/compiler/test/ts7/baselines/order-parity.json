@@ -19961,6 +19961,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27128-http-request-with-options-built-at-run-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27128-http-request-with-options-built-at-run-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27129-https-request-and-own-agent-with-run-time-options.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27129-https-request-and-own-agent-with-run-time-options.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts": {
    "order": [
     "<repo>/tests/corpus/2713-array-from-iterable-mapper.ts"
