@@ -19203,6 +19203,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26633-async-generator-in-expression-method-and-nested-positions.ts": {
+   "order": [
+    "<repo>/tests/corpus/26633-async-generator-in-expression-method-and-nested-positions.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts": {
    "order": [
     "<repo>/tests/corpus/2664-top-level-await-same-checkpoint-rejection.ts"
