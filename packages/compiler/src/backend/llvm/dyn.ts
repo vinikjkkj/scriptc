@@ -30,10 +30,10 @@
  *               FUNC=8 HANDLE=9.
  *   ScrBytes { rc +0; len +8; elem +16; data +24 }.
  *   ScrDynPath { parent, key, index } — the %ScrDynPath type. */
-import type { IrBytesElem, IrClassDef, IrFunction, IrRecordShape, IrType } from "../../ir/nodes.js";
+import type { IrBytesElem, IrClassDef, IrFunction, IrLeanThunk, IrRecordShape, IrType } from "../../ir/nodes.js";
 import { EMITTER_MIXIN_FIELD_NAME, RUNTIME_EMITTER_CLASS, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, viewElemShape, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, dynErrorClassKind, isDynErrorClass } from "../../ir/nodes.js";
 import { armDiscrimLits, dynNeverArm, isBlobArm, canAdaptDynFuncTo, dynRestApplyable, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, isRefCounted, strandedFuncReason, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
-import { EVAL_STATIC_CLASSES } from "../../ir/nodes.js";
+import { DYN, EVAL_STATIC_CLASSES } from "../../ir/nodes.js";
 import { isIntegerKeyName } from "../../ir/nodes.js";
 import { nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit as maskKeyBit } from "../../ir/nodes.js";
 import { INTERNAL_SLOT_WANT_TEXT } from "../emission/emit-walkers.js";
@@ -162,6 +162,10 @@ export const DK = {
 /** What the dyn helpers need beyond the walker host: interned immortal
  * unit instances (undefined-armed dynCheck targets build them). */
 export interface DynHost extends WalkerHost {
+  /** The closures with a second body for a plain-object argument (ir/lean-record-params.ts). */
+  readonly leanThunks: readonly IrLeanThunk[];
+  /** The symbol a closure over `fnName` holds. */
+  callTarget(fnName: string): string;
   /** The module links the live array view (moduleUsesDynView): the keyed read then consults it. */
   readonly usesDynView: boolean;
   /** moduleUsesInstanceRecordLane: the record builder's instance lane is emitted. */
@@ -5986,8 +5990,47 @@ export class LlDyn {
   /** The call thunk for one closure signature: validate each dyn arg
    * into the declared param type, call through the closure, convert the
    * result back to a dyn value (+1). */
-  dynFuncThunkHelper(t: IrType & { kind: "func" }): string {
-    const key = typeKey(t);
+  /** The head of a thunk with a second body: the closure it holds is the one
+   * analysed and the argument is a plain object of the right kinds. */
+  private leanBranch(B: BlockBuilder, t: IrType & { kind: "func" }, lean: IrLeanThunk): void {
+    const host = this.host;
+    const params = t.params.map((p, j) => (j === lean.param ? DYN : p));
+    const other = this.dynFuncThunkHelper({ ...t, params }, host.callTarget(lean.leanName));
+    const rows = lean.members.map((m) => `{ ptr, i32, i32 } { ptr ${host.cstr(m.name)}, i32 ${Buffer.byteLength(m.name, "utf8")}, i32 ${m.mask} }`);
+    const table = host.addGlobal("sc_pm", (sym) => `@${sym} = internal constant [${rows.length} x { ptr, i32, i32 }] [${rows.join(", ")}]`);
+    host.declare(`declare zeroext i1 @scr_dyn_plain_shape(ptr, ptr, i64)`);
+    const lArgs = B.newLabel("dfk.ln");
+    const lShape = B.newLabel("dfk.ls");
+    const lTake = B.newLabel("dfk.lt");
+    const lNext = B.newLabel("dfk.lx");
+    const fnp = B.tmp();
+    const fn = B.tmp();
+    const same = B.tmp();
+    B.line(`${fnp} = getelementptr inbounds %ScrClosure, ptr %c, i64 0, i32 6`);
+    B.line(`${fn} = load ptr, ptr ${fnp}`);
+    B.line(`${same} = icmp eq ptr ${fn}, @${host.callTarget(lean.fnName)}`);
+    B.condBr(same, lArgs, lNext);
+    B.startBlock(lArgs);
+    const has = B.tmp();
+    B.line(`${has} = icmp ugt i64 %argc, ${lean.param}`);
+    B.condBr(has, lShape, lNext);
+    B.startBlock(lShape);
+    const ap = B.tmp();
+    const av = B.tmp();
+    const ok = B.tmp();
+    B.line(`${ap} = getelementptr inbounds ptr, ptr %args, i64 ${lean.param}`);
+    B.line(`${av} = load ptr, ptr ${ap}`);
+    B.line(`${ok} = call zeroext i1 @scr_dyn_plain_shape(ptr ${av}, ptr ${table}, i64 ${lean.members.length})`);
+    B.condBr(ok, lTake, lNext);
+    B.startBlock(lTake);
+    const r = B.tmp();
+    B.line(`${r} = call ptr @${other}(ptr %c, ptr %args, i64 %argc)`);
+    B.terminate(`ret ptr ${r}`);
+    B.startBlock(lNext);
+  }
+
+  dynFuncThunkHelper(t: IrType & { kind: "func" }, callee?: string): string {
+    const key = callee === undefined ? typeKey(t) : `${typeKey(t)} via ${callee}`;
     const existing = this.dynFuncThunks.get(key);
     if (existing) return existing;
     const name = this.namer.name("sc_dfk", key, this.dynFuncThunks.size);
@@ -5995,6 +6038,9 @@ export class LlDyn {
     const host = this.host;
     const B = new BlockBuilder();
     const argNames: string[] = [];
+    for (const lean of callee === undefined ? host.leanThunks : []) {
+      if (lean.sigKey === key) this.leanBranch(B, t, lean);
+    }
     // The LAST parameter of a restIn signature IS the pack (`...args:
     // unknown[]`), not a positional: the call's arguments from that index
     // on go INTO it. Taking args[L] alone bound the callee's `args` to the
@@ -6168,6 +6214,7 @@ export class LlDyn {
     const fn = B.tmp();
     B.line(`${fnp} = getelementptr inbounds %ScrClosure, ptr %c, i64 0, i32 6`);
     B.line(`${fn} = load ptr, ptr ${fnp}`);
+    const target = callee === undefined ? fn : `@${callee}`;
     const retTy = t.ret.kind === "void" ? "void" : this.valTy(t.ret);
     const callArgs = [
       `ptr %c`,
@@ -6175,19 +6222,19 @@ export class LlDyn {
       ...(rest !== null ? [`ptr ${rest}`] : []),
     ].join(", ");
     if (t.ret.kind === "void") {
-      B.line(`call void ${fn}(${callArgs})`);
+      B.line(`call void ${target}(${callArgs})`);
       this.pendingBail(B, "dfkr", () => {}, "ptr null");
       const u = this.undef(B);
       const r = this.retainDyn(B, u);
       B.terminate(`ret ptr ${r}`);
     } else if (t.ret.kind === "dyn") {
       const r = B.tmp();
-      B.line(`${r} = call ptr ${fn}(${callArgs})`);
+      B.line(`${r} = call ptr ${target}(${callArgs})`);
       this.pendingBail(B, "dfkr", () => {}, "ptr null");
       B.terminate(`ret ptr ${r}`);
     } else {
       const r = B.tmp();
-      B.line(`${r} = call ${retTy} ${fn}(${callArgs})`);
+      B.line(`${r} = call ${retTy} ${target}(${callArgs})`);
       this.pendingBail(B, "dfkr", () => {}, "ptr null");
       let out = this.toDynExpr(B, t.ret, r);
       if (arrayTypeHasLiveView(t.ret)) {
