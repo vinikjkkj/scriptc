@@ -32113,6 +32113,12 @@
     "<repo>/tests/fixtures/node-types/worker-pool.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27580-a-wider-record-handed-on-as-the-narrow-one-keeps-its-member.ts": {
+   "order": [
+    "<repo>/tests/corpus/27580-a-wider-record-handed-on-as-the-narrow-one-keeps-its-member.ts"
+   ],
+   "diags": []
   }
  }
 }
