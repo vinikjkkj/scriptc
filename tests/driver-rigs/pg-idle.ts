@@ -16,7 +16,10 @@ function reset(): Promise<void> {
   });
 }
 
-async function phase(name: string, port: number, admin: { query(text: string, values: unknown[]): Promise<unknown> }): Promise<void> {
+// The server side's hand: one connection that ends the pool's backends.
+const admin = new Pool({ ...config, port: 5432, max: 1 });
+
+async function phase(name: string, port: number): Promise<void> {
   const pool = new Pool({ ...config, port });
   let errors = 0;
   let stamped = 0;
@@ -59,10 +62,19 @@ async function phase(name: string, port: number, admin: { query(text: string, va
 }
 
 async function main(): Promise<void> {
-  const admin = new Client({ ...config, port: 5432 });
-  await admin.connect();
-  await phase("term", 5432, admin);
-  await phase("rst", 6432, admin);
+  // a lone Client's connect stopped the compiled program with "expected number at $, got Client": kept, on stderr, to name the step
+  try {
+    const lone = new Client({ ...config, port: 5432 });
+    console.error("step lone client made");
+    await lone.connect();
+    console.error("step lone client connected");
+    await lone.end();
+    console.error("step lone client ended");
+  } catch (e) {
+    console.error("step lone client failed:", (e as Error).message);
+  }
+  await phase("term", 5432);
+  await phase("rst", 6432);
   await admin.end();
   console.log("closed");
 }
