@@ -65,9 +65,12 @@ function declarationsFor(file: string, specifier: string): string | null {
   const subpath = `.${specifier.slice(owner.name.length)}`;
   const entry = declarationEntryOf(JSON.parse(readFileSync(manifest, "utf8")) as Record<string, unknown>, subpath);
   if (entry === null) return null;
-  const path = join(owner.dir, entry).split("\\").join("/");
-  const stem = path.replace(/\.d\.[cm]?ts$/, "");
-  return stem !== path && existsSync(path) ? stem : null;
+  const path = join(owner.dir, entry).split("\\").join("/").replace(/\/$/, "");
+  // As TypeScript reads `types`: the file, the .d.ts beside a .js entry, the name without its extension, a directory.
+  for (const file of [path, path.replace(/\.js$/, ".d.ts"), `${path}.d.ts`, `${path}/index.d.ts`]) {
+    if (/\.d\.[cm]?ts$/.test(file) && existsSync(file)) return file.replace(/\.d\.[cm]?ts$/, "");
+  }
+  return null;
 }
 
 /** Whether every use of the imported name `name` in `sf` is a type position. */
