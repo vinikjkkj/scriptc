@@ -2777,6 +2777,10 @@ const SYMBOLIC_PAIR_BUDGET = 256;
     const prevSuppress = L.suppressStats;
     const prevClass = L.currentClass;
     const prevImplicit = L.implicitParamTypes;
+    // The instance is interned: a body asked for inside a speculative probe must report its own refusals, or the probe
+    // throws them away and every later caller runs a body with the refused statements missing.
+    const prevSink = L.diagSink;
+    L.diagSink = null;
     // A generic METHOD of a generic-class INSTANTIATION lowers under BOTH
     // binding sets: the receiver instantiation's class type parameters
     // underneath, the method instantiation's own on top (disjoint symbol
@@ -2954,6 +2958,7 @@ const SYMBOLIC_PAIR_BUDGET = 256;
       L.genericInstanceDepth = prevInstDepth;
       L.instantiationContext = prevContext;
       L.suppressStats = prevSuppress;
+      L.diagSink = prevSink;
     }
   }
 
