@@ -5393,6 +5393,8 @@ export type IrLibFn =
   /** crypto.randomFillSync(buf, offset, size): the CSPRNG fill of a caller-owned Uint8Array/Buffer, answering it
    * (+1). args[3] says whether size was written; an omitted size fills to the end. */
   | "crypto.randomFillSync"
+  /** The same over an untyped target (scr_crypto_random_fill_dyn): args[0] is dyn, the answer is that same value. */
+  | "crypto.randomFillSyncDyn"
   /** crypto.getRandomValues(a) on a STATIC integer typed array (the lowering of `crypto.getRandomValues(a)` in a
    * TypeScript source, and the JavaScript call over a typed array): the runtime fills `a` from the CSPRNG and answers
    * the SAME array (Node identity). Node's checks run in the runtime (TypeMismatchError for non-integer element
@@ -16055,6 +16057,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "crypto.randomBytes",
   // The offset/size ladder throws Node's ERR_OUT_OF_RANGE.
   "crypto.randomFillSync",
+  "crypto.randomFillSyncDyn",
   // The offset/size ladder throws BEFORE the deferral is scheduled (and
   // releases the thunk on the way out) — Node validates synchronously
   // too, so the RangeError reaches the caller's catch, never the callback.

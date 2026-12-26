@@ -7467,6 +7467,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_crypto_get_random_values(${arg(0)})`);
           case "crypto.randomFillSync":
             return finish(`scr_crypto_random_fill_sync(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
+          case "crypto.randomFillSyncDyn":
+            return finish(`scr_crypto_random_fill_dyn(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "crypto.randomBytes":
             // A real u8 Buffer (+1); same RangeError as the composed form.
             return finish(`scr_crypto_random_bytes(${arg(0)})`);
