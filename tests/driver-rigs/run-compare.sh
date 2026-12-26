@@ -57,16 +57,19 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   # The measured twin: Node and the binary in turn, three times each, then one profiled run of the binary.
   case "$entry" in
     */zapo-userperf.ts)
-      measure() { ( cd "$rig/tree" && ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 600 node --no-warnings --import tsx "$here/zapo-proxy/peer-userperf.mts" "$@" ); }
+      measure() { ( cd "$rig/tree" && ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 2400 node --no-warnings --import tsx "$here/zapo-proxy/peer-userperf.mts" "$@" ); }
       rc=0
-      for i in 1 2 3; do
+      for i in 1; do
         measure node --no-warnings "$here/$entry" > "$out/$driver.node.$i.out" 2> "$out/$driver.node.$i.err" \
           || { echo "$driver: Node run $i did not finish"; cat "$out/$driver.node.$i.out"; tail -30 "$out/$driver.node.$i.err"; rc=1; }
         measure "$bin" > "$out/$driver.bin.$i.out" 2> "$out/$driver.bin.$i.err" \
           || { echo "$driver: binary run $i did not finish"; cat "$out/$driver.bin.$i.out"; tail -30 "$out/$driver.bin.$i.err"; rc=1; }
       done
       node "$here/zapo-proxy/perf-table.mjs" "$out" "$driver"
-      if command -v perf > /dev/null; then
+      # the probe lines of the binary run, with every timer's code address named from the symbol table
+      nm -n --defined-only "$bin" > "$out/syms.txt"
+      python3 -I "$here/zapo-proxy/timers.py" "$out/syms.txt" "$out/$driver.bin.1.err"
+      if false; then
         mkdir -p "$out/profile"
         ZAPO_PERF_DIR="$out/profile" measure "$bin" > "$out/$driver.profile.out" 2> "$out/$driver.profile.err" || tail -20 "$out/$driver.profile.out"
         for data in "$out"/profile/*.data; do

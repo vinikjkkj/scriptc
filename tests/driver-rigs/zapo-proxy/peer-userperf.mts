@@ -112,8 +112,8 @@ server.onAuthenticatedPipeline(async (pipeline: any) => {
 
 // Linux only: CPU is utime+stime of /proc/<pid>/stat (all threads, 10 ms ticks), peak is VmHWM, reset between steps.
 const REPS = 10;
-const CUTS = 20;
-const CHECKPOINTS = Array.from({ length: CUTS }, (_, i) => i + 1);
+const CUTS = 200;
+const CHECKPOINTS = Array.from({ length: 10 }, (_, i) => (i + 1) * (CUTS / 10));
 const cpuOf = (file: string, children = false): number => {
   const fields = readFileSync(file, "utf8").split(") ")[1]!.split(" ");
   const at = children ? 13 : 11;
@@ -148,6 +148,7 @@ const client = spawn(exe!, exeArgs, {
     ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial),
     ZAPO_PROXY: `http://user:secret@127.0.0.1:${(proxy.address() as AddressInfo).port}`,
     ZAPO_LINK_URL: `http://127.0.0.1:${pagePort}/article`,
+    SCR_TIMER_DUMP: "1",
     NODE_EXTRA_CA_CERTS: caFile,
   },
 });
