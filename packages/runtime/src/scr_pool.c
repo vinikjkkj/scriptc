@@ -79,6 +79,8 @@ static struct {
   /* guarded by m */
   ScrWork *wq_head, *wq_tail; /* submitted, not started */
   size_t wq_len;
+  size_t wq_slow;             /* of those, the slow ones */
+  unsigned slow_running;      /* slow jobs inside run() */
   ScrWork *dq_head, *dq_tail; /* finished, not taken */
   unsigned nthreads;          /* spawned (guarded: spawn is reserved under m) */
   unsigned idle;              /* workers parked in cond_wait */
@@ -149,6 +151,35 @@ static double scr_pl_thread_cpu_ns(void) {
 #endif
 }
 
+/* libuv's rule for "slow I/O" (getaddrinfo): it may hold at most half of the
+ * threads, rounded up, so a resolver that hangs leaves workers for the rest. */
+static unsigned scr_pl_slow_limit(void) { return (P.max + 1) / 2; }
+
+/* Queued jobs a worker may start now (m held). */
+static size_t scr_pl_startable_locked(void) {
+  size_t room = scr_pl_slow_limit() - P.slow_running;
+  return P.wq_len - P.wq_slow + (P.wq_slow < room ? P.wq_slow : room);
+}
+
+/* The oldest job a worker may start, unlinked, or NULL (m held). */
+static ScrWork *scr_pl_take_locked(void) {
+  bool slow_ok = P.slow_running < scr_pl_slow_limit();
+  ScrWork *prev = NULL;
+  for (ScrWork *w = P.wq_head; w != NULL; prev = w, w = w->next) {
+    if (w->slow && !slow_ok) continue;
+    if (prev != NULL) prev->next = w->next;
+    else P.wq_head = w->next;
+    if (P.wq_tail == w) P.wq_tail = prev;
+    P.wq_len--;
+    if (w->slow) {
+      P.wq_slow--;
+      P.slow_running++;
+    }
+    return w;
+  }
+  return NULL;
+}
+
 static void scr_pl_push_done_locked(ScrWork *w, bool *was_empty) {
   w->next = NULL;
   *was_empty = P.dq_head == NULL;
@@ -171,7 +202,8 @@ static void *scr_pl_worker(void *arg)
 #endif
   SCR_PL_LOCK(&P.m);
   for (;;) {
-    while (P.wq_head == NULL && !P.stop) {
+    ScrWork *w = NULL;
+    while (!P.stop && (w = scr_pl_take_locked()) == NULL) {
       P.idle++;
 #if defined(_WIN32)
       SleepConditionVariableCS(&P.cv, &P.m, INFINITE);
@@ -181,10 +213,6 @@ static void *scr_pl_worker(void *arg)
       P.idle--;
     }
     if (P.stop) break; /* queued-unstarted jobs stay for teardown to drop */
-    ScrWork *w = P.wq_head;
-    P.wq_head = w->next;
-    if (P.wq_head == NULL) P.wq_tail = NULL;
-    P.wq_len--;
     SCR_PL_UNLOCK(&P.m);
     double t0 = P.stats ? scr_pl_thread_cpu_ns() : 0;
     w->run(w);
@@ -192,6 +220,7 @@ static void *scr_pl_worker(void *arg)
     bool was_empty;
     SCR_PL_LOCK(&P.m);
     P.worker_cpu_ns += dt;
+    if (w->slow) P.slow_running--; /* this worker looks at the queue again itself */
     scr_pl_push_done_locked(w, &was_empty);
     if (was_empty) scr_pl_wake();
   }
@@ -325,6 +354,7 @@ static void scr_pl_teardown(void) {
   P.wq_head = P.wq_tail = NULL;
   P.dq_head = P.dq_tail = NULL;
   P.wq_len = 0;
+  P.wq_slow = 0;
   SCR_PL_UNLOCK(&P.m);
   ScrWork *b = P.batch_head;
   P.batch_head = P.batch_tail = NULL;
@@ -428,7 +458,11 @@ static void scr_pl_init(void) {
   scr_loop_set_pool(&scr_pl_hooks);
 }
 
-void scr_work_submit(ScrWork *w) { scr_work_submit_cost(w, 1e18); }
+static void scr_pl_submit(ScrWork *w, double est_us, bool slow);
+
+void scr_work_submit(ScrWork *w) { scr_pl_submit(w, 1e18, false); }
+
+void scr_work_submit_slow(ScrWork *w) { scr_pl_submit(w, 1e18, true); }
 
 /* Small jobs do not pay a thread hand-off. A futex wake plus the eventfd
  * round trip costs the main thread more than a 16-byte draw does, so a job
@@ -439,9 +473,12 @@ void scr_work_submit(ScrWork *w) { scr_work_submit_cost(w, 1e18); }
  * completes through the done queue and is delivered by the poll station,
  * after the checkpoint that follows the call. SCR_WORK_INLINE_US=0 sends
  * every job to a worker (the tests that pin worker behavior use it). */
-void scr_work_submit_cost(ScrWork *w, double est_us) {
+void scr_work_submit_cost(ScrWork *w, double est_us) { scr_pl_submit(w, est_us, false); }
+
+static void scr_pl_submit(ScrWork *w, double est_us, bool slow) {
   if (!P.inited) scr_pl_init();
   w->next = NULL;
+  w->slow = slow;
   P.outstanding++;
   P.n_submitted++;
   SCR_PL_LOCK(&P.m);
@@ -465,7 +502,8 @@ void scr_work_submit_cost(ScrWork *w, double est_us) {
   else P.wq_head = w;
   P.wq_tail = w;
   P.wq_len++;
-  bool spawn = P.wq_len > P.idle && P.nthreads < P.max;
+  if (slow) P.wq_slow++;
+  bool spawn = scr_pl_startable_locked() > P.idle && P.nthreads < P.max;
   if (spawn) P.nthreads++;
 #if defined(_WIN32)
   WakeConditionVariable(&P.cv);
@@ -483,17 +521,13 @@ void scr_work_submit_cost(ScrWork *w, double est_us) {
     SCR_PL_UNLOCK(&P.m);
     return; /* an existing worker will reach it */
   }
-  ScrWork *job = P.wq_head;
-  if (job != NULL) {
-    P.wq_head = job->next;
-    if (P.wq_head == NULL) P.wq_tail = NULL;
-    P.wq_len--;
-  }
+  ScrWork *job = scr_pl_take_locked(); /* no worker: nothing is running, so it is startable */
   SCR_PL_UNLOCK(&P.m);
   if (job == NULL) return;
   job->run(job);
   bool was_empty;
   SCR_PL_LOCK(&P.m);
+  if (job->slow) P.slow_running--;
   scr_pl_push_done_locked(job, &was_empty);
   if (was_empty) scr_pl_wake();
   SCR_PL_UNLOCK(&P.m);

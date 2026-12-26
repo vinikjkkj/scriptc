@@ -317,6 +317,31 @@ int main(int argc, char **argv) {
     for (int i = 0; i < idx; i++) CHECK(pool_jobs[i].done_count == 1);
   }
 
+  /* 10. slow jobs hold at most half of the threads: with eight of them stuck,
+   * a plain job still runs at once. */
+  {
+    enum { N = 8 };
+    Job *js[N];
+    running_max = 0;
+    delivered_seq = 0;
+    for (int i = 0; i < N; i++) {
+      js[i] = mk(700 + i, 150);
+      scr_work_submit_slow(&js[i]->w);
+    }
+    struct timespec ts = {0, 40 * 1000000L};
+    nanosleep(&ts, NULL);
+    CHECK(running_max == 2);
+    Job *fast = mk(799, 0);
+    scr_work_submit(&fast->w);
+    drain_all(N + 1, 20000);
+    CHECK(fast->seq == 1);
+    for (int i = 0; i < N; i++) {
+      CHECK(js[i]->done_count == 1);
+      free(js[i]);
+    }
+    free(fast);
+  }
+
   /* 9. settle-later: the pending promise takes the settled one's outcome from
    * the poll station only, the carrier is marked handled at once, and a
    * teardown drops it without copying. */
