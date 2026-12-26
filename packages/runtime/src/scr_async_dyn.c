@@ -1104,6 +1104,11 @@ static ScrDyn *scr_dyn_then_method(ScrDyn *v) {
     case SCR_DYN_PROXY: m = scr_dyn_proxy_get(v, k); break;
     case SCR_DYN_OBJINST: m = scr_dyn_objinst_member_get(v, k); break;
     case SCR_DYN_ARR: m = scr_dyn_arr_key_get(v, k); break;
+    case SCR_DYN_HANDLE: { /* only a then the program stored on the handle */
+      ScrDyn *bag = scr_dyn_handle_stored(v);
+      if (bag != NULL) m = scr_dyn_obj_key_get(bag, "then", 4);
+      break;
+    }
     default: break;
   }
   scr_str_release(k);
@@ -1118,7 +1123,8 @@ static ScrDyn *scr_dyn_then_method(ScrDyn *v) {
 /* May v be a thenable at all (the kinds whose [[Get]] can see a then)? */
 bool scr_dyn_may_be_thenable(const ScrDyn *v) {
   return v->kind == SCR_DYN_OBJ || v->kind == SCR_DYN_FUNC || v->kind == SCR_DYN_PROXY ||
-         v->kind == SCR_DYN_OBJINST || v->kind == SCR_DYN_ARR;
+         v->kind == SCR_DYN_OBJINST || v->kind == SCR_DYN_ARR ||
+         v->kind == SCR_DYN_HANDLE;
 }
 
 /* The promise resolve function, on the dyn value v (owned) into the pending
