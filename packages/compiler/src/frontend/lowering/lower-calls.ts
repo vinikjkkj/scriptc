@@ -16832,6 +16832,15 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration, sigOverr
       }
     }
     const recvT = L.typeOf(access.expression);
+    // A receiver typed only `Function` (`@param func {Function}`) has no signature to compile a direct call from. Held as the checked-dynamic value it
+    // is, `.call` / `.apply` / `.bind` run on it by name, receiver window included, exactly as on an `any`.
+    if ((name === "call" || name === "apply" || name === "bind") && L.checker.getCallSignatures(recvT).length === 0 && L.checker.typeToString(recvT) === "Function") {
+      const held = probeLower(L, access.expression);
+      if (held !== null && (held.type.kind === "dyn" || (held.type.kind === "func" && L.dynConvertible(held.type)))) {
+        const fn = L.lowerExpr(access.expression);
+        return dynInvokeWithSpread(L, call, fn.type.kind === "dyn" ? fn : { kind: "dynFrom", value: fn, type: DYN, loc: fn.loc }, access);
+      }
+    }
     const propSym = L.checker.getPropertyOfType(recvT, name);
     if (!propSym) return null;
     if (!isGenericCallableMemberType(L.checker.getTypeOfSymbol(propSym), L.checker)) return null;
