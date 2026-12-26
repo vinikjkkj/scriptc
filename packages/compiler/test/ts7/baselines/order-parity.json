@@ -19796,6 +19796,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26748-urlsearchparams-iteration-through-unknown.ts": {
+   "order": [
+    "<repo>/tests/corpus/26748-urlsearchparams-iteration-through-unknown.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/26749-tls-connect-family-option.ts": {
    "order": [
     "<repo>/tests/corpus/26749-tls-connect-family-option.ts"
