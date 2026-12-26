@@ -627,7 +627,8 @@ export function emitCoroUnionSuspend(
  * ONE scr_coro_hop per libCall point, so `parks + hops` is what must equal
  * the dispatch's case count -- the countable invariant now has two spellings
  * and `stackless-values` asserts their SUM rather than one of them. */
-export function emitCoroHop(E: CEmitter, fn: IrFunction, plan: StacklessPlan, index: number): void {
+export function emitCoroHop(E: CEmitter, fn: IrFunction, plan: StacklessPlan, index: number, node: object): void {
+  coroReleaseDead(E, fn, plan, node);
   const owned: Temp[] = [];
   for (const fr of E.frames) for (const t of fr) owned.push(t);
   if (owned.length > 0) {

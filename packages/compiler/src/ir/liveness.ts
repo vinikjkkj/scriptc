@@ -514,7 +514,10 @@ function recordPoints(
     for (const s of susps) {
       const loc = s.node["loc"] as SrcLoc | undefined;
       let keepAtPark: Set<string> | undefined;
-      if ((s.node["kind"] === "awaitExpr" || s.node["kind"] === "awaitUnionExpr") && e !== null) {
+      // The one runtime call among them is the bare hop of `await <non-promise>`: it takes no argument, so the runtime holds no
+      // pointer of ours across it.
+      const hop = s.node["kind"] === "libCall" && s.node["fn"] === "async.hop";
+      if ((s.node["kind"] === "awaitExpr" || s.node["kind"] === "awaitUnionExpr" || hop) && e !== null) {
         // The reads of the enclosing expression OTHER THAN this await's own operand (the operands of other
         // suspensions in the expression stay: they may run after this park).
         keepAtPark = new Set(base);

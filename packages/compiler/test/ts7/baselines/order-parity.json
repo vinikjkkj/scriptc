@@ -21347,6 +21347,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27711-hop-releases-dead-locals.ts": {
+   "order": [
+    "<repo>/tests/corpus/27711-hop-releases-dead-locals.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"

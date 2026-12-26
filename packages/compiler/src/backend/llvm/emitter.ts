@@ -5404,6 +5404,7 @@ class LlEmitter {
     // observation, and it is fenced in coro.ts -- see the re-keyed
     // assertBareSuspendingLibCalls, which fails the build if a hop ever
     // acquires one.
+    this.emitCoroReleaseDead(fn, index);
     this.emitCoroTempSpill(index);
     this.emitCoroSpill();
     this.emitCoroSlotSpill(index);

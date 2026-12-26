@@ -7975,6 +7975,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
                 E.currentFn!,
                 E.currentCoro,
                 E.coroDrawState(E.currentFn!.name, E.currentCoro.points.length),
+                e,
               );
               // No pending check: a hop carries no operand, so there is no
               // rejection for it to re-throw. The fiber arm emits none either.
