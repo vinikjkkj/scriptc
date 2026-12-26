@@ -1445,7 +1445,7 @@ refuse:
  * other receiver kinds that scr_dyn_invoke makes before its BYTES arm reaches the same dyn_buf_num_call. Everything else (a receiver that
  * is not a Buffer, a Buffer carrying an own method of that name, a DataView) takes scr_dyn_invoke itself, so those answer as they always did. */
 ScrDyn *scr_dyn_invoke_bufnum(ScrDyn *recv, const char *method, ScrDyn *const *args, size_t argc, const char *what) {
-  if (recv->kind == SCR_DYN_BYTES && recv->v.bytes->own == NULL && recv->v.bytes->flavor != SCR_BF_DATAVIEW && dyn_is_buffer_recv(recv)) {
+  if (recv->kind == SCR_DYN_BYTES && scr_bytes_own_of(recv->v.bytes) == NULL && recv->v.bytes->flavor != SCR_BF_DATAVIEW && dyn_is_buffer_recv(recv)) {
     const DynBufNum *row = dyn_bufnum_find(method);
     if (row != NULL) return dyn_buf_num_call(recv, row, args, argc, what);
   }
@@ -3675,7 +3675,7 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
 
   /* An OWN named property of a bytes value (mysql2's MockBuffer) is called
    * instead of the native method of the same name. */
-  if (recv->kind == SCR_DYN_BYTES && recv->v.bytes->own != NULL) {
+  if (recv->kind == SCR_DYN_BYTES && scr_bytes_own_of(recv->v.bytes) != NULL) {
     ScrDyn *own = scr_bytes_own_ops->get(recv->v.bytes, method, strlen(method));
     if (own != NULL) return scr_dyn_call(own, args, argc, what);
   }
