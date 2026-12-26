@@ -3849,6 +3849,19 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     return t.kind === "jsval" || (t.kind === "array" && t.elem.kind === "jsval");
   }
 
+  /** `const { options } = this` in a JavaScript file over a checked-dynamic value: the destructured twin of
+   * dynAliasBindingName. A record slot would hold a COPY of the object, and an empty shape (`this.options = {}`)
+   * would drop every member, so each later read answered undefined. A reassignable binding with a shape that
+   * has members keeps its slot, since a later write may rely on it. */
+  function destructuredAliasStaysDyn(L: Lowerer, name: ts.Identifier, value: IrExpr, isLet: boolean): boolean {
+    if (value.type.kind !== "dyn" || !isJsSourceFile(name.getSourceFile())) return false;
+    const mapped = L.mapTypeOf(L.typeOf(name));
+    if (mapped?.kind !== "record") return false;
+    const shape = L.shapes.get(mapped.shapeId);
+    if (shape === undefined || shape.tuple) return false;
+    return !isLet || (shape.fields.length === 0 && !shape.indexValue);
+  }
+
   export function bindPatternTarget(L: Lowerer, name: ts.BindingName,
     value: IrExpr,
     isLet: boolean,
@@ -3895,7 +3908,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
           const mapped = L.mapTypeOf(L.typeOf(name));
           return mapped === null || (L.dynamic && jsvalFlavoredType(mapped));
         })();
-      let type = dynStays ? DYN : L.irTypeOf(name);
+      let type = dynStays || destructuredAliasStaysDyn(L, name, value, isLet) ? DYN : L.irTypeOf(name);
       if (type.kind === "void") L.badType(name, L.typeOf(name));
       // A tuple slot Node may leave undefined (see tupleElementRead): the
       // binding keeps the undefined-armed slot width.
