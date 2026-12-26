@@ -175,8 +175,6 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
           L.stats.statementsTotal++;
           if (sf !== undefined) L.bumpFileStat(sf.fileName, "total");
         }
-        const sink = L.diagSink ?? L.diags;
-        const mark = sink.length;
         try {
           const lowered = L.lowerStmt(stmt);
           // The lib-boundary chokepoint (lib-boundary.ts): checked-dynamic
@@ -231,7 +229,6 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
             if (sf !== undefined) L.bumpFileStat(sf.fileName, "failed");
           }
           L.noteBlockedBindings(stmt);
-          L.noteDroppedStatement(locOf(stmt), (L.diagSink ?? L.diags).slice(mark));
         }
       }
     } finally {
