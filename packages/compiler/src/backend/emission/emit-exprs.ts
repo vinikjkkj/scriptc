@@ -8440,8 +8440,6 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_dyn_sink_bail()`);
           case "dyn.sinkBailed":
             return finish(`scr_dyn_is_sink_bail(${arg(0)})`);
-          case "dyn.sinkNote":
-            return finish(`scr_dyn_sink_note(${arg(0)})`);
           case "dyn.looseEqNum":
             return finish(`scr_dyn_loose_eq_num(${arg(0)}, ${arg(1)})`);
           case "dyn.looseEq":

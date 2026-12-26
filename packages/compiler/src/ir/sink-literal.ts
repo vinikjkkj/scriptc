@@ -199,8 +199,6 @@ function fits(c: Candidate, entries: Entry[]): boolean {
 export function sinkLiteralPass(mod: IrModule): void {
   const thunks = mod.leanThunks ?? [];
   if (thunks.length === 0) return;
-  const why = process.env["SCRIPTC_SINK_WHY"] !== undefined;
-  const count = process.env["SCRIPTC_SINK_COUNT"] !== undefined;
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
   const built = new Map<string, Candidate | null>();
   const candidate = (t: IrLeanThunk): Candidate | null => {
@@ -210,7 +208,6 @@ export function sinkLiteralPass(mod: IrModule): void {
         c = build(mod, t, byName);
       } catch (e) {
         if (!(e instanceof Refuse)) throw e;
-        if (why) console.error(`sinklit: ${t.fnName} has no second body: ${e.message}`);
         c = null;
       }
       built.set(t.fnName, c);
@@ -245,10 +242,6 @@ export function sinkLiteralPass(mod: IrModule): void {
     const result = temp("r", DYN, lib("dyn.sinkBail", [], DYN, loc));
     const bailed = (): IrExpr => lib("dyn.sinkBailed", [result], BOOL, loc);
     const set = (value: IrExpr): IrStmt => ({ kind: "assign", localId: (result as { localId: string }).localId, value, loc }) as IrStmt;
-    const noted = (what: number, value: IrExpr): IrExpr =>
-      count
-        ? ({ kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: lib("dyn.sinkNote", [num(what, loc)], { kind: "void" }, loc), loc }], result: value, type: value.type, loc } as unknown as IrExpr)
-        : value;
     // A seqExpr holds straight-line statements only: the branches are ternaries.
     const unlessDone = (value: IrExpr): IrStmt => set({ kind: "ternary", cond: bailed(), then: value, else_: result, type: DYN, loc } as IrExpr);
     const by = new Map(entries.map((x, i) => [x.name, i]));
@@ -273,7 +266,7 @@ export function sinkLiteralPass(mod: IrModule): void {
         unlessDone({
           kind: "ternary",
           cond: lib("dyn.sinkIs", checks, BOOL, loc),
-          then: noted(0, lib("dyn.sinkCall", args, DYN, loc)),
+          then: lib("dyn.sinkCall", args, DYN, loc),
           else_: lib("dyn.sinkBail", [], DYN, loc),
           type: DYN,
           loc,
@@ -285,11 +278,10 @@ export function sinkLiteralPass(mod: IrModule): void {
       ...(lit as object),
       fields: (lit as { fields?: { key: IrExpr; value: IrExpr }[] }).fields?.map((f, i) => ({ key: f.key, value: values[i] ?? f.value })),
     } as unknown as IrExpr;
-    stmts.push(unlessDone(noted(1, { ...node, callee, args: [full, ...rest] })));
+    stmts.push(unlessDone({ ...node, callee, args: [full, ...rest] }));
     const type = node.type;
     for (const k of Object.keys(node)) delete (node as unknown as Record<string, unknown>)[k];
     Object.assign(node, { kind: "seqExpr", stmts, result, type, loc });
-    if (why) console.error(`sinklit: site in ${fn.name} takes ${matching.map((c) => `${c.thunk.fnName}(${c.reads.join(",")})`).join(" ")}`);
   };
   const walk = (n: unknown, fn: IrFunction): void => {
     if (n === null || typeof n !== "object") return;

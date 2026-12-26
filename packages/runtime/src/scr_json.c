@@ -1537,15 +1537,6 @@ static ScrDyn scr_sink_bail_value = {.rc = SIZE_MAX, .kind = SCR_DYN_UNDEF};
 ScrDyn *scr_dyn_sink_bail(void) { return &scr_sink_bail_value; }
 bool scr_dyn_is_sink_bail(const ScrDyn *d) { return d == &scr_sink_bail_value; }
 
-/* The positive-control counter (SCRIPTC_SINK_COUNT builds only): 0 = a second body was entered, 1 = the full call was made. */
-static unsigned long long scr_sink_counts[2];
-static void scr_sink_report(void) { fprintf(stderr, "sinklit: lean %llu full %llu\n", scr_sink_counts[0], scr_sink_counts[1]); }
-void scr_dyn_sink_note(double what) {
-  static bool armed;
-  if (!armed) { armed = true; atexit(scr_sink_report); }
-  scr_sink_counts[what != 0]++;
-}
-
 bool scr_dyn_plain_shape(const ScrDyn *d, const ScrPlainMember *members, size_t n) {
   if (d->kind != SCR_DYN_OBJ || d->static_copy || d->v.obj.ext != NULL) return false;
   for (size_t i = 0; i < n; i++) {
