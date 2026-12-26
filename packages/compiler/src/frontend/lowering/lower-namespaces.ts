@@ -43,7 +43,7 @@ import type { FileParts } from "./lower-modules.js";
 import { cjsHiddenAccessorExport, cjsInsertionOrderOf, isCjsJsFile, isNodeEsmFile, locOf, requireSpecOf, resolveImport } from "../program.js";
 import { nsObjectValueOf } from "./lower-island.js";
 import { nearestPackageTypeOf, nearestPkgJsonPath } from "../resolve.js";
-import { F64, IrExpr, IrStmt, IrType, STRING } from "../../ir/nodes.js";
+import { BOOL, F64, IrExpr, IrStmt, IrType, STRING } from "../../ir/nodes.js";
 import { normalize as nativePath } from "node:path";
 import { ambientBufferProven } from "../buffer-refinement.js";
 import { canonicalBuiltinModule } from "../shared.js";
@@ -227,7 +227,10 @@ export function nsBlockKindOfSymbol(L: Lowerer, sym: ts.Symbol): "flattened" | "
 export function moduleNsSourceFileOf(L: Lowerer, e: ts.Expression): ts.SourceFile | null {
   let sym: ts.Symbol | undefined;
   if (ts.isIdentifier(e)) {
-    sym = L.checker.getSymbolAtLocation(e);
+    // `{ helpers }` names the property; the value it reads is the shorthand-value symbol.
+    sym = e.parent !== undefined && ts.isShorthandPropertyAssignment(e.parent) && e.parent.name === e
+      ? L.checker.getShorthandAssignmentValueSymbol(e.parent)
+      : L.checker.getSymbolAtLocation(e);
   } else if (
     ts.isPropertyAccessExpression(e) &&
     e.questionDotToken === undefined &&
@@ -1289,6 +1292,63 @@ export function lowerImportEquals(L: Lowerer, stmt: ts.ImportEqualsDeclaration):
   return null;
 }
 
+const nsRecords = new WeakMap<Lowerer, Map<ts.SourceFile, { value: string; built: string }>>();
+
+/** The namespace of a module that exports only declared functions, some with optional or default parameters, as a typed record of them. The
+ * checked-dynamic namespace (nsObjectValueOf) cannot box such a function and would hand out one that throws when used. Null for every other module. */
+function nsRecordValueOf(L: Lowerer, ident: ts.Identifier, dep: ts.SourceFile): IrExpr | null {
+  if (isCjsJsFile(dep)) return null;
+  const exported: [string, ts.Symbol][] = [];
+  L.checker.getSymbolAtLocation(dep)?.getExports().forEach((sym: ts.Symbol, key: ts.__String) => {
+    if (sym.flags & (ts.SymbolFlags.Value | ts.SymbolFlags.Alias)) exported.push([String(key), sym]);
+  });
+  const sigs = new Map(exported.map(([name, sym]) => [name, L.fnSigsBySymbol.get(sym)]));
+  if (exported.length === 0 || ![...sigs.values()].every((sig) => sig !== undefined)) return null;
+  if ([...sigs.values()].every((sig) => sig!.params.every((p) => p.mode === "required"))) return null;
+  const type = L.mapTypeOf(L.typeOf(ident));
+  const shape = type?.kind === "record" ? L.shapes.get(type.shapeId) : undefined;
+  if (type?.kind !== "record" || shape === undefined || shape.fields.length !== exported.length) return null;
+  const loc = locOf(ident);
+  const fields: { name: string; value: IrExpr }[] = [];
+  for (const field of shape.fields) {
+    const sig = sigs.get(field.name);
+    if (sig === undefined || field.type.kind !== "func" || field.type.params.length !== sig.params.length) return null;
+    const funcType: IrType = { kind: "func", params: sig.params.map((p) => p.type), ret: sig.returnType };
+    L.requireExactArityValue(ident, ident, sig.params, funcType);
+    L.noteEdge(sig.name);
+    fields.push({ name: field.name, value: L.coerceInto(ident, { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc }, field.type) });
+  }
+  let byDep = nsRecords.get(L);
+  if (byDep === undefined) nsRecords.set(L, (byDep = new Map()));
+  let slots = byDep.get(dep);
+  if (slots === undefined) {
+    const tag = (L.fileTag.get(dep) ?? "").replace(/^%/, "") || "e.";
+    slots = { value: `%g.${tag}%nsrec`, built: `%g.${tag}%nsrecbuilt` };
+    byDep.set(dep, slots);
+    L.globalsList.push({ id: slots.value, name: "%nsrec", type, mutable: true });
+    L.globalsList.push({ id: slots.built, name: "%nsrecbuilt", type: BOOL, mutable: true });
+  }
+  // One object per module, built at its first use as a value.
+  const held: IrExpr = { kind: "varRef", localId: slots.value, type, loc };
+  return {
+    kind: "ternary",
+    cond: { kind: "varRef", localId: slots.built, type: BOOL, loc },
+    then: held,
+    else_: {
+      kind: "seqExpr",
+      stmts: [
+        { kind: "assign", localId: slots.value, value: { kind: "recordLit", fields, type, loc }, loc },
+        { kind: "assign", localId: slots.built, value: { kind: "boolLit", value: true, type: BOOL, loc }, loc },
+      ],
+      result: held,
+      type,
+      loc,
+    },
+    type,
+    loc,
+  };
+}
+
 /** The bare-identifier fence for namespace objects used as VALUES: the
  * namespace has no first-class runtime object here — members lower at
  * their qualified access sites. Ambient namespaces compile to Node's
@@ -1334,6 +1394,8 @@ export function lowerNsIdentifierValue(L: Lowerer, ident: ts.Identifier): IrExpr
     const nsDep = moduleNsSourceFileOf(L, ident);
     // The namespace OBJECT: the module's interned checked-dynamic namespace (one per module, so identity with an import() result holds).
     const memberRead = ts.isPropertyAccessExpression(ident.parent) && ident.parent.expression === ident; // `ns.x` resolves statically; only a VALUE use needs the object
+    const nsRec = nsDep === null || memberRead ? null : nsRecordValueOf(L, ident, nsDep);
+    if (nsRec !== null) return nsRec;
     const nsVal = nsDep === null || memberRead ? null : nsObjectValueOf(L, nsDep, locOf(ident));
     if (nsVal !== null) return nsVal;
   }
