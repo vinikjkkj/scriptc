@@ -6644,6 +6644,8 @@ void scr_dyn_obj_set_ctor_name(ScrDyn *d, const char *name);
  * "<name> is not a constructor" TypeError. All borrowed; +1 or NULL with
  * the exception pending. */
 ScrDyn *scr_dyn_construct(const ScrDyn *fn, const ScrDyn *args, const ScrStr *what);
+/* The callee of `new` through a construct-signature slot (scr_json.c): +1. */
+ScrClosure *scr_dyn_construct_view(ScrClosure *c);
 /* The Promise constructor as a checked-dynamic value (scr_async_dyn.c, gated by dyn.promiseCtor):
  * one process singleton, +1 per read. scr_dyn_construct routes `new` through it by pointer identity
  * to the hook the unit installs (the hook and the box are NULL until the value is first read). */
