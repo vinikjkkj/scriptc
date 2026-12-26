@@ -3263,7 +3263,9 @@ ScrNetServer *scr_net_server_unref(ScrNetServer *s) { return scr_net_server_set_
 /* Loop liveness: a registered socket keeps the loop alive unless unref()'d. */
 static bool scr_net_socks_hold_loop(void) {
   for (ScrNetSocket *x = scr_net_socks; x; x = x->next) {
-    if (!x->unref_flag) return true;
+    /* a destroyed socket whose 'close' is still to fire holds the loop whether or not it is ref'd, as a closing
+     * libuv handle does: an unref'd pooled socket the agent destroys must still close */
+    if (!x->unref_flag || (x->emit_close && !x->close_emitted)) return true;
   }
   return false;
 }
