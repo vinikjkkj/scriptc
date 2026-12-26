@@ -364,7 +364,7 @@ export function dynNewDrivable(L: Lowerer, info: ClassInfo, evaluated: boolean):
   return info.ctorParams.every(
     (p) =>
       (p.mode === "required" || p.mode === "omittable" || p.mode === "rest" || p.mode === "dynRest") &&
-      (p.type.kind === "dyn" || canDynCheckTo(p.type, getRec, getUni)),
+      (p.type.kind === "dyn" || canDynCheckTo(p.type, getRec, getUni) || checkableWithoutUrl(L, p.type) !== null),
   );
 }
 
@@ -447,6 +447,19 @@ export function dynSrcFn(name: string, text: string, thisT: IrType | null, loc: 
   };
 }
 
+/** No checked-dynamic value is a URL, so a parameter `T | URL | units` is checked against `T | units` exactly; null when `t` is
+ * not that shape. */
+function checkableWithoutUrl(L: Lowerer, t: IrType): IrType | null {
+  if (t.kind !== "union") return null;
+  const arms = L.unions.get(t.unionId)?.arms ?? [];
+  if (!arms.some((a) => a.kind === "url")) return null;
+  const rest = arms.filter((a) => a.kind !== "url" && a.kind !== "nullT" && a.kind !== "undefinedT");
+  if (rest.length !== 1) return null;
+  let narrow: IrType = rest[0]!;
+  for (const unit of arms.filter((a) => a.kind === "nullT" || a.kind === "undefinedT")) narrow = L.withUnitArmOf(narrow, unit) ?? narrow;
+  return canDynCheckTo(narrow, (id) => L.shapes.get(id), (id) => L.unions.get(id)) ? narrow : null;
+}
+
 /** One constructor argument of a `%dynNew(args)` function, checked out of the dyn argument array: parameter
  * `i` reads `args[i]` (a missing one is undefined); a REST parameter takes `args.slice(i)` checked into its
  * array type. Null when the parameter's type has no dyn check (the class then gets no `%dynNew`). */
@@ -468,6 +481,8 @@ export function dynNewArgExpr(
   } else {
     got = { kind: "dynKeyGet", key: { kind: "strLit", value: String(i), type: STRING, loc }, value: argsRef, type: DYN, loc };
   }
+  const narrow = checkableWithoutUrl(L, p.type);
+  if (narrow !== null) return L.coerceToExpected({ kind: "dynCheck", value: got, type: narrow, loc }, p.type);
   if (p.type.kind === "dyn") return got;
   if (canDynCheckTo(p.type, getRec, getUni)) return { kind: "dynCheck", value: got, type: p.type, loc };
   return null;
