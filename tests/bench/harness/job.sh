@@ -123,6 +123,15 @@ if [ -n "${LABPATCH:-}" ]; then
   echo "patched rebuild secs=$(( $(date +%s) - s0 ))"; size "$o/messaging-$store-$BACKEND.bin" "$o/patched.bin"
   arms=("base:$o/messaging-$store-$BACKEND.bin" "cand:$o/patched.bin")
 fi
+if [ -n "${SITEC:-}" ]; then # lab/dynmysql: the site-cache variants of one emitted row loop: time (7 interleaved reps) and callgrind
+  for v in 1 2 3 4; do $BENCH_NODE "$(cli_of cand)" build --from-c "$BENCH_DIR/micro/site$v.c" -o "$BENCH_WORK/site$v" || exit 1; done
+  for r in 1 2 3 4 5 6 7; do for v in 1 2 3 4; do echo "T v$v $("$BENCH_WORK/site$v" 1000000 2>&1 >/dev/null)" | tee -a "$ART/site.txt"; done; done
+  for v in 1 2 3 4; do
+    valgrind --tool=callgrind --callgrind-out-file="$ART/site$v.callgrind" "$BENCH_WORK/site$v" 100000 >/dev/null 2>&1
+    echo "IR v$v $(grep -m1 ^summary: "$ART/site$v.callgrind") text $(size "$BENCH_WORK/site$v" | awk 'NR==2{print $1}')" | tee -a "$ART/site.txt"
+  done
+  exit 0
+fi
 if [ -n "${MICROC:-}" ]; then # lab/dynmysql: build tests/bench/micro/$MICROC.c against the runtime, run it, upload its lines, and stop
   $BENCH_NODE "$(cli_of cand)" build --from-c "$BENCH_DIR/micro/$MICROC.c" -o "$BENCH_WORK/$MICROC" || exit 1
   "$BENCH_WORK/$MICROC" | tee "$ART/$MICROC.txt"; exit 0
