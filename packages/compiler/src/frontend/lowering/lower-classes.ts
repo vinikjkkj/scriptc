@@ -5720,7 +5720,13 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
               // checked-dynamic slot, which holds undefined and whatever is
               // stored later.
               const undefOnly = t !== undefined && (t.flags & ts.TypeFlags.Undefined) !== 0;
-              const type = undefOnly ? DYN : t ? (L.mapTypeOf(t) ?? dynFallbackType(L, lhs, t)) : null;
+              // A JavaScript `this[k] = {}` is an open object (agent-base
+              // writes members into it from its methods), exactly like the
+              // dotted spelling: an empty record could not take the write.
+              const openBag =
+                isJsSourceFile(decl.getSourceFile()) && rhs !== undefined &&
+                ts.isObjectLiteralExpression(rhs) && rhs.properties.length === 0;
+              const type = undefOnly || openBag ? DYN : t ? (L.mapTypeOf(t) ?? dynFallbackType(L, lhs, t)) : null;
               if (!type || type.kind === "void") L.badType(lhs, t ?? L.typeOf(lhs));
               fields.set(key.fieldName, type);
               symbolFields.set(key.sym, key.fieldName);
