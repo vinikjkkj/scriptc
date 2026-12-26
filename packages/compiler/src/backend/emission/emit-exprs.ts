@@ -9823,6 +9823,16 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // TypeError-shaped, path-annotated string. The dyn temp is BORROWED;
         // the result joins the frame BEFORE the pending check so an unwind
         // releases the dummy (NULL for refcounted targets) harmlessly.
+        if (process.env["SCRIPTC_DECODE_TRACE"] && (e.type.kind === "record" || e.type.kind === "union" || e.type.kind === "array")) {
+          const show = (t: IrType, depth: number): string =>
+            t.kind === "record"
+              ? `{${(E.recordsById.get(t.shapeId)?.fields ?? []).map((f) => f.name).join(",")}}${E.recordsById.get(t.shapeId)?.indexValue ? "+index" : ""}`
+              : t.kind === "array" && depth < 2 ? `${show(t.elem, depth + 1)}[]`
+              : t.kind === "union" && depth < 2 ? (E.unionsById.get(t.unionId)?.arms ?? []).map((x) => show(x, depth + 1)).join("|")
+              : t.kind;
+          const spelled = show(e.type, 0);
+          if (spelled.includes("{")) process.stderr.write(`[decode] ${e.loc.file}@${String(e.loc.start)} ${spelled}\n`);
+        }
         return dynCheckOn(E, e, E.emitExpr(e.value));
       }
       case "yieldExpr": {
