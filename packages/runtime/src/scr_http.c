@@ -1495,8 +1495,9 @@ static void scr_http_proto_sweep(void) {
     case SCR_HTTP_EMIT_REQ_ABORTED: {
       ScrHttpReq *req = (ScrHttpReq *)e.h;
       if (!req->close_emitted) {
-        if (req->destroy_err == NULL) scr_http_fire_aborted(&req->err_ls, req);
-        else if (req->err_ls.n > 0) scr_net_fire_err_obj_this(&req->err_ls, req->destroy_err, req, SCR_DYNH_HTTP_REQ);
+        /* Node raises a response's 'aborted' error only for a listener */
+        if (req->destroy_err == NULL && req->err_ls.n > 0) scr_http_fire_aborted(&req->err_ls, req);
+        else if (req->destroy_err != NULL && req->err_ls.n > 0) scr_net_fire_err_obj_this(&req->err_ls, req->destroy_err, req, SCR_DYNH_HTTP_REQ);
       }
       break;
     }
