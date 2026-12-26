@@ -38,6 +38,8 @@ case "${base%-llvm}" in
   # zapo dialing a host whose first address never answers (run-compare.sh sets the host up on the runner).
   zapo-proxy114hole) entry=zapo-proxy114/zapo-hole.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-hole.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy114/" ;;
+  # time and system calls of a localhost connect, beside Node (run-compare.sh).
+  localdial)        entry=localdial.cjs;       extra=() ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)

@@ -45,6 +45,36 @@ if [ "${driver#ws-peer}" != "$driver" ]; then
   echo "--- node stdout"; cat "$out/$driver.node.out"
   exit $rc
 fi
+# A localhost connect beside Node: the addresses, their order, the time, and the system calls per connection.
+if [ "${driver%-llvm}" = localdial ]; then
+  grep -qE '^::1[[:space:]].*\blocalhost\b' /etc/hosts || echo '::1 localhost' | sudo tee -a /etc/hosts >/dev/null
+  command -v strace >/dev/null || sudo apt-get install -y strace >/dev/null
+  node -e 'require("dns").lookup("localhost",{all:true},(e,a)=>console.log("resolver:",a.map((x)=>x.address).join(" ")))'
+  run_node=(node --no-warnings "$entry"); run_bin=("$bin")
+  for lane in typed bag; do
+    for arm in node bin; do
+      if [ $arm = node ]; then cmd=("${run_node[@]}"); else cmd=("${run_bin[@]}"); fi
+      for r in 1 2 3; do echo "$arm $("${cmd[@]}" $lane 200 2>&1 | tr '\n' ' ')"; done
+      for n in 1 101; do
+        strace -f -qq -e trace=network,close,openat,read,fcntl,ioctl,epoll_ctl,epoll_wait,epoll_pwait,poll,ppoll -o "$out/$arm-$lane-$n.strace" "${cmd[@]}" $lane $n > /dev/null 2>&1
+      done
+      python3 -I - "$out/$arm-$lane-1.strace" "$out/$arm-$lane-101.strace" "$arm $lane" <<'PY'
+import re, sys, collections
+def count(p):
+    c = collections.Counter()
+    for line in open(p, errors="replace"):
+        m = re.match(r"(?:\d+\s+)?([a-z_0-9]+)\(", line)
+        if m: c[m.group(1)] += 1
+    return c
+a, b = count(sys.argv[1]), count(sys.argv[2])
+per = {k: (b[k] - a[k]) / 1000 for k in b if abs(b[k] - a[k]) >= 50}
+print(sys.argv[3], "syscalls per connection:", " ".join(f"{k}={v:.2f}" for k, v in sorted(per.items())), "total", round(sum(per.values()), 2))
+PY
+      echo "$arm $lane first connects:"; grep -m6 -E 'connect\(' "$out/$arm-$lane-1.strace" | grep -oE 'connect\(.*' | sed -E 's/sin6?_port=htons\([0-9]+\)/port/' | cut -c1-140
+    done
+  done
+  exit 0
+fi
 # A black hole: an IPv6 address on a dummy link, which drops every packet, listed before 127.0.0.1 for hole.test.
 if [ "${driver%-llvm}" = zapo-proxy114hole ]; then
   sudo ip link add hole0 type dummy && sudo ip addr add 2001:db8::1/64 dev hole0 nodad && sudo ip link set hole0 up || exit 1
