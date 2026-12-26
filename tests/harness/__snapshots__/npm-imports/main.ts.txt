@@ -1,38 +1,34 @@
-npm-imports/main.ts:5:1 - error SC2013: importing 'mathkit' requires the embedded dynamic engine, which this build does not include — the package's implementation runs there
+npm-imports/main.ts:5:1 - error SC2013: importing 'mathkit': this build has no static compilation of the package, and a static binary has no engine to run its JavaScript
 
   4 | // never the type name. Type-only imports are free.
   5 | import { Calc, origin } from "mathkit";
     | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   6 | import { convert } from "@acme/units";
 
-  hint: build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it
+  hint: --provenance-sources may compile 'mathkit' from its verified source (an npm attestation, or else the tarball matching your lockfile's integrity digest)
 
-npm-imports/main.ts:6:1 - error SC2013: importing '@acme/units' requires the embedded dynamic engine, which this build does not include — the package's implementation runs there
+npm-imports/main.ts:6:1 - error SC2013: importing '@acme/units': this build has no static compilation of the package, and a static binary has no engine to run its JavaScript
 
   5 | import { Calc, origin } from "mathkit";
   6 | import { convert } from "@acme/units";
     | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
   7 | import type { Vector } from "mathkit";
 
-  hint: build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it
+  hint: --provenance-sources may compile '@acme/units' from its verified source (an npm attestation, or else the tarball matching your lockfile's integrity digest)
 
-npm-imports/main.ts:12:7 - error SC2013: values from the 'mathkit' package run in the embedded dynamic engine, which this build does not include
+npm-imports/main.ts:12:7 - error SC2013: values from the 'mathkit' package have no static compilation in this build, and a static binary has no engine to run them
 
   11 | 
   12 | const calc = new Calc(1);
      |       ^~~~
   13 | console.log(calc.value());
 
-  hint: build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it
-
-npm-imports/main.ts:12:14 - error SC2013: values from the 'mathkit' package run in the embedded dynamic engine, which this build does not include
+npm-imports/main.ts:12:14 - error SC2013: values from the 'mathkit' package have no static compilation in this build, and a static binary has no engine to run them
 
   11 | 
   12 | const calc = new Calc(1);
      |              ^~~~~~~~~~~
   13 | console.log(calc.value());
-
-  hint: build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it
 
 npm-imports/main.ts:13:13 - error SC1090: calling 'calc.value' (it has no compiled implementation: its module 'mathkit' ships only a declaration file; this call cannot run in a static build) is not supported yet
 
@@ -41,20 +37,16 @@ npm-imports/main.ts:13:13 - error SC1090: calling 'calc.value' (it has no compil
      |             ^~~~~~~~~~~~
   14 | console.log(convert(3, "km"));
 
-npm-imports/main.ts:14:13 - error SC2013: values from the '@acme/units' package run in the embedded dynamic engine, which this build does not include
+npm-imports/main.ts:14:13 - error SC2013: values from the '@acme/units' package have no static compilation in this build, and a static binary has no engine to run them
 
   13 | console.log(calc.value());
   14 | console.log(convert(3, "km"));
      |             ^~~~~~~
   15 | console.log(origin.x);
 
-  hint: build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it
-
-npm-imports/main.ts:15:13 - error SC2013: values from the 'mathkit' package run in the embedded dynamic engine, which this build does not include
+npm-imports/main.ts:15:13 - error SC2013: values from the 'mathkit' package have no static compilation in this build, and a static binary has no engine to run them
 
   14 | console.log(convert(3, "km"));
   15 | console.log(origin.x);
      |             ^~~~~~
   16 | 
-
-  hint: build with --dynamic to run npm package code in the embedded engine (adds ~620KB to the binary); static builds never include it
