@@ -1634,6 +1634,8 @@ export interface TypeMapperCtx {
    * type `any` is unaffected; only a function TYPE's return, and only while
    * mapType is attempting one constituent of a union, reads this flag. */
   unionArmAnyReturn?: boolean | undefined;
+  /** programConstructsBlob (lowering/prim-subclass-gate.ts). */
+  constructsBlob?: (() => boolean) | undefined;
   /** Mapping a CALLABLE MEMBER of a body-less .d.ts class instance (set only
    * by mapRecordTypeInner's member loop for such an owner). Inside it, the
    * library author's lazy `any` reads as the checked-dynamic tier wherever
@@ -6309,6 +6311,15 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
       ) {
         return DYN;
       }
+      // A union that cannot collapse (a typed arm, or a recursive spelling: mysql2's `ExecuteValues`) keeps `Blob` as the
+      // inert named arm when the program never makes a Blob, so there is no value the arm could lose.
+      const dynAt = arms.findIndex((a) => a.kind === "dyn");
+      if (dynAt >= 0 && ctx.constructsBlob?.() === false) {
+        const dynParts = ts.constituentTypes(widened).filter((p) => mapType(p, ctx)?.kind === "dyn");
+        if (dynParts.length > 0 && dynParts.every((p) => isStdlibBlob(p, ctx))) {
+          arms.splice(dynAt, 1, { kind: "opaque", name: "Blob" });
+        }
+      }
       if (!unionArmsHaveHomes(arms, unions)) {
         return null;
       }
@@ -10209,6 +10220,12 @@ const STDLIB_CONTAINERS: Record<string, { role: (i: number) => string }> = {
  * machinery), promises, regexes, generators, handles, nested unions —
  * would DEGRADE (identity, methods, dispatch) riding dyn, so those arms
  * keep their existing homes and fences. */
+/** The standard library's `Blob` (mysql2's `ExecuteValues` names it). */
+function isStdlibBlob(t: ts.Type, ctx: TypeMapperCtx): boolean {
+  const sym = t.getSymbol();
+  return sym?.name === "Blob" && ctx.checker.declarationsOf(sym).some((d) => ctx.isStdlibFile(d.getSourceFile()));
+}
+
 export function dynSubsumableUnionArm(arm: IrType, ctx: TypeMapperCtx): boolean {
   switch (arm.kind) {
     case "dyn":
