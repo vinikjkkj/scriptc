@@ -5829,6 +5829,20 @@ let digestInputValueDispatches = 0;
       }
       const bufNode = expr.arguments[0]!;
       const bufT = L.mapTypeOf(L.typeOf(bufNode));
+      // An untyped target (`let pool;` filled with a Buffer later): the runtime fills the value's own storage.
+      // The value decides, not the checker: a module-level `let pool;` reads `undefined` outside its assigning function.
+      if (bufT?.kind !== "bytes" && L.lowerExpr(bufNode).type.kind === "dyn") {
+        const at = (k: number): IrExpr =>
+          n > k ? L.lowerExprExpecting(expr.arguments[k]!, F64) : { kind: "numLit", value: 0, type: F64, loc };
+        const target = L.lowerExprExpecting(bufNode, DYN);
+        return {
+          kind: "libCall",
+          fn: "crypto.randomFillSyncDyn",
+          args: [target, at(1), at(2), { kind: "boolLit", value: n === 3, type: BOOL, loc }],
+          type: DYN,
+          loc,
+        };
+      }
       if (bufT?.kind !== "bytes" || bufT.elem !== "u8") {
         L.noLowering(
           `randomFillSync into a '${bufT ? L.fmt(bufT) : L.checker.typeToString(L.typeOf(bufNode))}' target`,
