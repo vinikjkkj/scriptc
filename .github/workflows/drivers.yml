@@ -109,6 +109,7 @@ jobs:
           key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
       - name: Build the driver
         env:
+          AB_REPS: "3"
           AB_BASE: 83777c32ccdbde7f5ef16eba271d624add20eb6e
         run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
       - uses: actions/upload-artifact@v4
