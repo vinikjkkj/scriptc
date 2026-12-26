@@ -106,7 +106,7 @@ function aborted(done: () => void): void {
   req.abort();
   req.abort();
   console.log("aborted", req.aborted, req.destroyed);
-  req.onSocket(net.connect(listening, "127.0.0.1"));
+  req.onSocket(null);
 }
 
 function destroyed(done: () => void): void {
@@ -119,7 +119,7 @@ function destroyed(done: () => void): void {
     done();
   });
   console.log("chained", typeof req.destroy(boom), req.destroyed);
-  req.onSocket(net.connect(listening, "127.0.0.1"));
+  req.onSocket(null);
 }
 
 server.listen(0, () => {
