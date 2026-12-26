@@ -147,15 +147,23 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
     const sym = checker.getSymbolAtLocation(decl.name!);
     if (sym === undefined) return;
     let escapes = decl.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword || m.kind === ts.SyntaxKind.DefaultKeyword) === true;
-    const calls: ts.CallExpression[] = [];
+    const calls: { arguments: readonly ts.Expression[] }[] = [];
     for (const id of byName.get(decl.name!.text) ?? []) {
       if (id === decl.name) continue;
       let target = checker.getSymbolAtLocation(id);
       if (target !== undefined && (target.flags & ts.SymbolFlags.Alias) !== 0) target = checker.getAliasedSymbol(target);
       if (target !== sym) continue;
       const par = id.parent;
-      if (par !== undefined && ts.isCallExpression(par) && par.expression === id) calls.push(par);
-      else escapes = true;
+      if (par !== undefined && ts.isCallExpression(par) && par.expression === id) {
+        calls.push(par);
+        continue;
+      }
+      escapes = true;
+      // `process.nextTick(resume, socket)` calls it with the trailing arguments: they are call-site values too.
+      if (par !== undefined && ts.isCallExpression(par) && par.arguments[0] === id) {
+        const skip = scheduledArgsStart(par.expression);
+        if (skip !== null) calls.push({ arguments: par.arguments.slice(skip) });
+      }
     }
     if (escapes) JSDOC_ESCAPING_FNS.add(decl);
     decl.parameters.forEach((p, i) => {
@@ -190,6 +198,13 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
     for (const decl of decls) decide(decl);
   } while (grew);
   widenReturns(program, checker, byName);
+}
+
+/** Where the callback's own arguments start in `process.nextTick(f, ...)`, `setImmediate(f, ...)` or `setTimeout(f, ms, ...)`. */
+function scheduledArgsStart(callee: ts.Expression): number | null {
+  if (ts.isIdentifier(callee)) return callee.text === "setImmediate" ? 1 : callee.text === "setTimeout" || callee.text === "setInterval" ? 2 : null;
+  return ts.isPropertyAccessExpression(callee) && ts.isIdentifier(callee.expression) && callee.expression.text === "process" &&
+    callee.name.text === "nextTick" ? 1 : null;
 }
 
 function scalarClaim(t: ts.Type): boolean {
