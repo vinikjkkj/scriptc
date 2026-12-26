@@ -7925,6 +7925,8 @@ ScrStats *scr_stats_from_fields(const double *f);    /* the fs.Stats constructor
  * adapters). `cls` is a static compiler-emitted descriptor; the box does
  * not own it. */
 ScrDyn *scr_dyn_new_objinst(void *o, const ScrDynClass *cls);
+/* The next emitter registration binds `this` to its emitter (boxed like `emitter`) around each call. */
+void scr_emitter_bind_next_this(const ScrDyn *emitter);
 /* The instance's OWN preorder position — its vtable's when the class is a
  * hierarchy member (so a base-typed box of a derived instance still
  * answers the derived position, exactly like `x instanceof C`), the

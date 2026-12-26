@@ -6496,6 +6496,7 @@ export type IrLibFn =
    * setMax/setDefaultMax/getDefaultMax are the introspection surface. */
   | "emitter.new"
   | "emitter.ctor"
+  | "emitter.bindNextThis"
   | "emitter.on"
   /* emitter.onTwin: (recv, name, cb /moves/, once, prepend, twin /moves/) -- emitter.on for a listener a
    * dynamic emit can reach: `twin` is the SAME listener lowered a second time with its annotated parameter
