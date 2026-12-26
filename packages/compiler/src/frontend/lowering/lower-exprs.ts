@@ -12968,6 +12968,9 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     // descriptor records with `any` values) — builds as a dyn OBJECT:
     // each field converts through the usual dyn boundary, and dynamic
     // consumers ride the keyed-dyn paths. TypeScript keeps the fence.
+    // `{ ...options, servername }` over a checked-dynamic `options` in a generic body: the literal is that object with the
+    // members set on it, so it builds as one.
+    if (mapped?.kind === "dyn" && expr.properties.some(ts.isSpreadAssignment)) return lowerDynSpreadObjectLiteral(L, expr);
     if ((!mapped || mapped.kind === "dyn") && isJsSourceFile(expr.getSourceFile())) {
       return lowerDynObjectLiteral(L, expr);
     }
