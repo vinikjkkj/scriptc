@@ -19,6 +19,7 @@
  * Emitter- and stream-rooted classes stay out of the tier (their prefixes
  * embed runtime registry/state slots and their surfaces are async-shaped);
  * the emitter refuses them by name before anything here runs. */
+import { ul } from "./union-rep.js";
 import type { IrClassDef, IrFunction, IrModule, IrType } from "../../ir/nodes.js";
 import { storageFields, isRefCounted, moduleUsesCtorName, ORD_MEMBER, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES } from "../../ir/nodes.js";
 import { getDynOrderPlan } from "../dyn-members.js";
@@ -394,7 +395,7 @@ export function emitClassShapes(
         lines.push(
           `  %lg${k}p = getelementptr inbounds %${struct}, ptr %o, i64 0, i32 ${f.index}`,
           `  %lg${k}u = load ptr, ptr %lg${k}p`,
-          `  %lg${k}tp = getelementptr inbounds %ScrUnion, ptr %lg${k}u, i64 0, i32 1`,
+          `  %lg${k}tp = ${ul.tagPtr(f.type, `%lg${k}u`)}`,
           `  %lg${k}t = load i32, ptr %lg${k}tp`,
           `  %lg${k}c = icmp ne i32 %lg${k}t, ${tag}`,
         );

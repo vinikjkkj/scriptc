@@ -34,7 +34,7 @@
  * arguments it is handed (+1) and releases them, and the event record
  * these thunks build moves into the listener the same way.
  */
-import { ul, ANY } from "./union-rep.js";
+import { ul, type UnionOf } from "./union-rep.js";
 import type { IrRecordShape, IrType, IrUnionDef, WsGlobalPlan } from "../../ir/nodes.js";
 import { isRefCounted, typeKey, wsGlobalPlan, wsRefusalText } from "../../ir/nodes.js";
 import { closureStaticLlvmInit } from "../closure-layout.js";
@@ -239,10 +239,10 @@ function eventBuilder(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[
       host.declare(`declare ptr @scr_union_new_f64(i32, double)`);
       const d = B.tmp();
       B.line(`${d} = sitofp i32 %code to double`);
-      B.line(`${v1} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double ${d}`)}`);
+      B.line(`${v1} = ${ul.call(f.unionId!, `ptr`, `new_f64`, `i32 ${tag}`, `double ${d}`)}`);
     } else if (f.name === "wasClean") {
       host.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
-      B.line(`${v1} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 zeroext %clean`)}`);
+      B.line(`${v1} = ${ul.call(f.unionId!, `ptr`, `new_bool`, `i32 ${tag}`, `i1 zeroext %clean`)}`);
     } else {
       // reason: the close frame's, and only a close frame's. A browser
       // error Event carries no reason either — the message
@@ -260,7 +260,7 @@ function eventBuilder(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[
       B.line(`${tl} = select i1 ${has}, i64 %tlen, i64 0`);
       B.line(`${rs} = call ptr @scr_str_new(ptr ${tp}, i64 ${tl})`);
       B.line(
-        `${v1} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${rs}`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
+        `${v1} = ${ul.call(f.unionId!, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${rs}`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
       );
     }
     B.line(`br label %${end}`);
@@ -334,12 +334,12 @@ function dispatcher(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[] 
     B.line(`${isnull} = icmp eq ptr ${hv}, null`);
     B.line(`br i1 ${isnull}, label %${out}, label %${chk}`);
     B.label(chk);
-    B.line(`${tp} = getelementptr inbounds %ScrUnion, ptr ${hv}, i64 0, i32 1`);
+    B.line(`${tp} = ${ul.tagPtr(h.unionId, `${hv}`)}`);
     B.line(`${tv} = load i32, ptr ${tp}`);
     B.line(`${ok} = icmp eq i32 ${tv}, ${h.fnTag}`);
     B.line(`br i1 ${ok}, label %${go}, label %${out}`);
     B.label(go);
-    B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr ${hv}, i64 0, i32 3`);
+    B.line(`${pp} = ${ul.slotPtr(h.unionId, `${hv}`)}`);
     B.line(`${pv} = load ptr, ptr ${pp}`);
     // Retained across the call: a listener that reassigns its own slot
     // (the self-detaching handler) would otherwise release the closure
@@ -402,7 +402,7 @@ function sendMethod(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[] 
     const tp = B.tmp();
     const tv = B.tmp();
     const arms = plan.sendArms.map((armT, tag) => ({ armT, tag, lbl: B.lbl("sarm") }));
-    B.line(`${tp} = getelementptr inbounds %ScrUnion, ptr %a0, i64 0, i32 1`);
+    B.line(`${tp} = ${ul.tagPtr(p, `%a0`)}`);
     B.line(`${tv} = load i32, ptr ${tp}`);
     B.line(
       `switch i32 ${tv}, label %${fin} [ ` + arms.map((a) => `i32 ${a.tag}, label %${a.lbl}`).join(" ") + ` ]`,
@@ -411,7 +411,7 @@ function sendMethod(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[] 
       const pp = B.tmp();
       const pv = B.tmp();
       B.label(a.lbl);
-      B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr %a0, i64 0, i32 3`);
+      B.line(`${pp} = ${ul.slotPtr(p, `%a0`)}`);
       B.line(`${pv} = load ptr, ptr ${pp}`);
       B.line(sendCall(a.armT, pv));
       B.line(`br label %${fin}`);
@@ -455,7 +455,7 @@ function closeMethod(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[]
       const tp = B.tmp();
       const tv = B.tmp();
       const isabs = B.tmp();
-      B.line(`${tp} = getelementptr inbounds %ScrUnion, ptr %a${n}, i64 0, i32 1`);
+      B.line(`${tp} = ${ul.tagPtr(p, `%a${n}`)}`);
       B.line(`${tv} = load i32, ptr ${tp}`);
       B.line(`${isabs} = icmp eq i32 ${tv}, ${layout!.absentTag}`);
       B.line(`br i1 ${isabs}, label %${skip}, label %${use}`);
@@ -463,13 +463,13 @@ function closeMethod(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[]
       if (isCode) {
         host.declare(`declare double @scr_union_get_f64(ptr)`);
         const d = B.tmp();
-        B.line(`${d} = ${ul.call(ANY, `double`, `get_f64`, `ptr %a${n}`)}`);
+        B.line(`${d} = ${ul.call(p, `double`, `get_f64`, `ptr %a${n}`)}`);
         B.line(`store i1 true, ptr %hasp`);
         B.line(`store double ${d}, ptr %codep`);
       } else {
         const pp = B.tmp();
         const pv = B.tmp();
-        B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr %a${n}, i64 0, i32 3`);
+        B.line(`${pp} = ${ul.slotPtr(p, `%a${n}`)}`);
         B.line(`${pv} = load ptr, ptr ${pp}`);
         B.line(`store ptr ${pv}, ptr %reasp`);
       }
@@ -543,17 +543,17 @@ function initBagArm(
     B.line(`${v} = load ptr, ptr ${p}`);
     return v;
   };
-  const unionTag = (u: string): string => {
+  const unionTag = (of: UnionOf, u: string): string => {
     const p = B.tmp();
     const v = B.tmp();
-    B.line(`${p} = getelementptr inbounds %ScrUnion, ptr ${u}, i64 0, i32 1`);
+    B.line(`${p} = ${ul.tagPtr(of, `${u}`)}`);
     B.line(`${v} = load i32, ptr ${p}`);
     return v;
   };
-  const unionPayload = (u: string): string => {
+  const unionPayload = (of: UnionOf, u: string): string => {
     const p = B.tmp();
     const v = B.tmp();
-    B.line(`${p} = getelementptr inbounds %ScrUnion, ptr ${u}, i64 0, i32 3`);
+    B.line(`${p} = ${ul.slotPtr(of, `${u}`)}`);
     B.line(`${v} = load ptr, ptr ${p}`);
     return v;
   };
@@ -575,7 +575,7 @@ function initBagArm(
       B.line(`${kd} = load i32, ptr ${kp}`);
       B.line(`${cond} = icmp ne i32 ${kd}, 6 ; != SCR_DYN_UNDEF`);
     } else {
-      B.line(`${cond} = icmp ne i32 ${unionTag(v)}, ${r.absentTag!}`);
+      B.line(`${cond} = icmp ne i32 ${unionTag(bagFieldType(host, ib.shapeId, r.name), v)}, ${r.absentTag!}`);
     }
     const bad = B.lbl("bagbad");
     const ok = B.lbl("bagok");
@@ -614,10 +614,10 @@ function initBagArm(
       const cond = B.tmp();
       const has = B.lbl("bagdisp");
       const no = B.lbl("bagnodisp");
-      B.line(`${cond} = icmp ne i32 ${unionTag(v)}, ${d.absentTag}`);
+      B.line(`${cond} = icmp ne i32 ${unionTag(bagFieldType(host, ib.shapeId, d.name), v)}, ${d.absentTag}`);
       B.line(`br i1 ${cond}, label %${has}, label %${no}`);
       B.label(has);
-      take(unionPayload(v));
+      take(unionPayload(bagFieldType(host, ib.shapeId, d.name), v));
       B.line(`br label %${no}`);
       B.label(no);
     }
@@ -629,13 +629,13 @@ function initBagArm(
       const merge = B.lbl("bagpm");
       const arms = ib.protocols.arms.map((kind, tag) => ({ kind, tag, lbl: B.lbl("bagparm") }));
       B.line(
-        `switch i32 ${unionTag(v)}, label %${merge} [ ` +
+        `switch i32 ${unionTag(bagFieldType(host, ib.shapeId, 'protocols'), v)}, label %${merge} [ ` +
           arms.map((a) => `i32 ${a.tag}, label %${a.lbl}`).join(" ") +
           ` ]`,
       );
       for (const a of arms) {
         B.label(a.lbl);
-        if (a.kind !== "absent") storeProto(a.kind, unionPayload(v));
+        if (a.kind !== "absent") storeProto(a.kind, unionPayload(bagFieldType(host, ib.shapeId, 'protocols'), v));
         B.line(`br label %${merge}`);
       }
       B.label(merge);
@@ -651,12 +651,12 @@ function initBagArm(
     const hrec = mangleRecordStruct(ib.headers.recShapeId);
     const v = slot("headers");
     const cond = B.tmp();
-    B.line(`${cond} = icmp eq i32 ${unionTag(v)}, ${ib.headers.valueTag}`);
+    B.line(`${cond} = icmp eq i32 ${unionTag(ib.headers.unionId, v)}, ${ib.headers.valueTag}`);
     const yes = B.lbl("baghdr");
     const merge = B.lbl("baghm");
     B.line(`br i1 ${cond}, label %${yes}, label %${merge}`);
     B.label(yes);
-    const recp = unionPayload(v);
+    const recp = unionPayload(ib.headers.unionId, v);
     const ovfp = B.tmp();
     const ovf = B.tmp();
     const blk = B.tmp();
@@ -775,7 +775,7 @@ function ctorWrapper(
       const tp = B.tmp();
       const tv = B.tmp();
       const arms = plan.protocolsArms.map((kind, tag) => ({ kind, tag, lbl: B.lbl("parm") }));
-      B.line(`${tp} = getelementptr inbounds %ScrUnion, ptr %a1, i64 0, i32 1`);
+      B.line(`${tp} = ${ul.tagPtr(protoT, `%a1`)}`);
       B.line(`${tv} = load i32, ptr ${tp}`);
       B.line(
         `switch i32 ${tv}, label %${done} [ ` + arms.map((a) => `i32 ${a.tag}, label %${a.lbl}`).join(" ") + ` ]`,
@@ -785,7 +785,7 @@ function ctorWrapper(
         const pp = B.tmp();
         const pv = B.tmp();
         if (a.kind !== "absent") {
-          B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr %a1, i64 0, i32 3`);
+          B.line(`${pp} = ${ul.slotPtr(protoT, `%a1`)}`);
           B.line(`${pv} = load ptr, ptr ${pp}`);
         }
         armLines(a.kind, pv);
@@ -920,4 +920,9 @@ function ctorWrapper(
     ...B.lines,
     `}`,
   ];
+}
+
+/** The declared type of a field of the init bag's record. */
+function bagFieldType(host: WsHost, shapeId: string, name: string): IrType {
+  return host.recordsById.get(shapeId)!.fields.find((f) => f.name === name)!.type;
 }

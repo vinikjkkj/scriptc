@@ -10,6 +10,7 @@
  *
  * Anything outside the tier refuses loudly (LlvmUnsupportedError naming
  * the type kind) — the tables never guess. */
+import { ul } from "./union-rep.js";
 import type { IrModule, IrRecordShape, IrType } from "../../ir/nodes.js";
 import { isBlobArm, DYN, funcOf, isRefCounted, isRuntimeRootedClassName, mapOf, moduleUsesObjectWeakKeys, ownMaskBytes, ownMaskKeyBit, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, STRING, VOID } from "../../ir/nodes.js";
 import {
@@ -605,7 +606,7 @@ export function emitOwnPresentLl(
     const u = B.tmp();
     B.line(`${u} = load ptr, ptr ${p}`);
     const tp = B.tmp();
-    B.line(`${tp} = getelementptr inbounds %ScrUnion, ptr ${u}, i64 0, i32 1`);
+    B.line(`${tp} = ${ul.tagPtr(shape.fields[fieldIdx]!, `${u}`)}`);
     const tg = B.tmp();
     B.line(`${tg} = load i32, ptr ${tp}`);
     const r = B.tmp();

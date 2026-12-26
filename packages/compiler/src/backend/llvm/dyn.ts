@@ -30,7 +30,7 @@
  *               FUNC=8 HANDLE=9.
  *   ScrBytes { rc +0; len +8; elem +16; data +24 }.
  *   ScrDynPath { parent, key, index } — the %ScrDynPath type. */
-import { ul, ANY } from "./union-rep.js";
+import { ul } from "./union-rep.js";
 import type { IrBytesElem, IrClassDef, IrFunction, IrLeanThunk, IrRecordShape, IrType } from "../../ir/nodes.js";
 import { EMITTER_MIXIN_FIELD_NAME, RUNTIME_EMITTER_CLASS, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, viewElemShape, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, dynErrorClassKind, isDynErrorClass } from "../../ir/nodes.js";
 import { armDiscrimLits, dynNeverArm, isBlobArm, canAdaptDynFuncTo, dynRestApplyable, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, isRefCounted, strandedFuncReason, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
@@ -2778,7 +2778,7 @@ export class LlDyn {
             host.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
             const u = B.tmp();
             B.line(
-              `${u} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${i}`, `ptr ${av}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(host, arm)}`)}`,
+              `${u} = ${ul.call(t.unionId, `ptr`, `new_ref`, `i32 ${i}`, `ptr ${av}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(host, arm)}`)}`,
             );
             B.terminate(`ret ptr ${u}`);
             B.startBlock(lMiss);
@@ -2821,7 +2821,7 @@ export class LlDyn {
           const src = vAdapters(host, arm);
           host.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
           const su = B.tmp();
-          B.line(`${su} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${soleRecordFn}`, `ptr ${sv}`, `ptr ${src.retain}`, `ptr ${src.release}`, `ptr ${traceArg(host, arm)}`)}`);
+          B.line(`${su} = ${ul.call(t.unionId, `ptr`, `new_ref`, `i32 ${soleRecordFn}`, `ptr ${sv}`, `ptr ${src.retain}`, `ptr ${src.release}`, `ptr ${traceArg(host, arm)}`)}`);
           B.terminate(`ret ptr ${su}`);
           B.startBlock(lRest);
         }
@@ -2892,19 +2892,19 @@ export class LlDyn {
             if (arm.kind === "f64") {
               host.declare(`declare ptr @scr_union_new_f64(i32, double)`);
               const u = B.tmp();
-              B.line(`${u} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${i}`, `double ${av}`)}`);
+              B.line(`${u} = ${ul.call(t.unionId, `ptr`, `new_f64`, `i32 ${i}`, `double ${av}`)}`);
               B.terminate(`ret ptr ${u}`);
             } else if (arm.kind === "bool") {
               host.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
               const u = B.tmp();
-              B.line(`${u} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${i}`, `i1 ${av}`)}`);
+              B.line(`${u} = ${ul.call(t.unionId, `ptr`, `new_bool`, `i32 ${i}`, `i1 ${av}`)}`);
               B.terminate(`ret ptr ${u}`);
             } else {
               const rc = vAdapters(host, arm);
               host.declare(`declare ptr @scr_union_new_ref(i32, ptr, ptr, ptr, ptr)`);
               const u = B.tmp();
               B.line(
-                `${u} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${i}`, `ptr ${av}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(host, arm)}`)}`,
+                `${u} = ${ul.call(t.unionId, `ptr`, `new_ref`, `i32 ${i}`, `ptr ${av}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(host, arm)}`)}`,
               );
               B.terminate(`ret ptr ${u}`);
             }
@@ -2996,7 +2996,7 @@ export class LlDyn {
           const rc = vAdapters(host, arm);
           const u = B.tmp();
           B.line(
-            `${u} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${i}`, `ptr ${ad}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(host, arm)}`)}`,
+            `${u} = ${ul.call(t.unionId, `ptr`, `new_ref`, `i32 ${i}`, `ptr ${ad}`, `ptr ${rc.retain}`, `ptr ${rc.release}`, `ptr ${traceArg(host, arm)}`)}`,
           );
           B.terminate(`ret ptr ${u}`);
           B.startBlock(lSkip);
@@ -4283,7 +4283,7 @@ export class LlDyn {
         if (!def) throw new Error(`llvm emitter bug: to-dyn of unknown union ${t.unionId}`);
         const tagp = B.tmp();
         const tag = B.tmp();
-        B.line(`${tagp} = getelementptr inbounds %ScrUnion, ptr %v, i64 0, i32 1`);
+        B.line(`${tagp} = ${ul.tagPtr(t.unionId, `%v`)}`);
         B.line(`${tag} = load i32, ptr ${tagp}`);
         const bad = B.newLabel("tdu.bad");
         const labels = def.arms.map(() => B.newLabel("tdu.a"));
@@ -4306,7 +4306,7 @@ export class LlDyn {
             host.declare(`declare ptr @scr_dyn_new_num_sh(double)`);
             const x = B.tmp();
             const r = B.tmp();
-            B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr %v`)}`);
+            B.line(`${x} = ${ul.call(t.unionId, `double`, `get_f64`, `ptr %v`)}`);
             B.line(`${r} = call ptr @scr_dyn_new_num_sh(double ${x})`);
             B.terminate(`ret ptr ${r}`);
           } else if (arm.kind === "bool") {
@@ -4314,7 +4314,7 @@ export class LlDyn {
             host.declare(`declare ptr @scr_dyn_new_bool(i1 zeroext)`);
             const x = B.tmp();
             const r = B.tmp();
-            B.line(`${x} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %v`)}`);
+            B.line(`${x} = ${ul.call(t.unionId, `zeroext i1`, `get_bool`, `ptr %v`)}`);
             B.line(`${r} = call ptr @scr_dyn_new_bool(i1 ${x})`);
             B.terminate(`ret ptr ${r}`);
           } else if (arm.kind === "string") {
@@ -4323,7 +4323,7 @@ export class LlDyn {
             const pp = B.tmp();
             const p = B.tmp();
             const r = B.tmp();
-            B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr %v, i64 0, i32 3`);
+            B.line(`${pp} = ${ul.slotPtr(t.unionId, `%v`)}`);
             B.line(`${p} = load ptr, ptr ${pp}`);
             B.line(`${r} = call ptr @scr_dyn_new_str_sh(ptr ${p}) ; retains the string`);
             B.terminate(`ret ptr ${r}`);
@@ -4331,7 +4331,7 @@ export class LlDyn {
             // The arm holds the Blob's own dyn value.
             const pp = B.tmp();
             const p = B.tmp();
-            B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr %v, i64 0, i32 3`);
+            B.line(`${pp} = ${ul.slotPtr(t.unionId, `%v`)}`);
             B.line(`${p} = load ptr, ptr ${pp}`);
             const r = this.retainDyn(B, p);
             B.terminate(`ret ptr ${r}`);
@@ -4340,7 +4340,7 @@ export class LlDyn {
             // function boundary (the dynFrom func special case, sans name).
             const pp = B.tmp();
             const p = B.tmp();
-            B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr %v, i64 0, i32 3`);
+            B.line(`${pp} = ${ul.slotPtr(t.unionId, `%v`)}`);
             B.line(`${p} = load ptr, ptr ${pp}`);
             const r = B.tmp();
             B.line(`${r} = call ptr @${this.dynFuncBoxHelper(arm)}(ptr ${p}, ptr null, ptr null)`);
@@ -4348,7 +4348,7 @@ export class LlDyn {
           } else {
             const pp = B.tmp();
             const p = B.tmp();
-            B.line(`${pp} = getelementptr inbounds %ScrUnion, ptr %v, i64 0, i32 3`);
+            B.line(`${pp} = ${ul.slotPtr(t.unionId, `%v`)}`);
             B.line(`${p} = load ptr, ptr ${pp}`);
             const r = B.tmp();
             B.line(`${r} = call ptr @${this.toDynHelper(arm)}(ptr ${p}) ; ${arm.kind}`);
