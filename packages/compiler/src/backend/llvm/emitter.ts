@@ -3751,7 +3751,7 @@ class LlEmitter {
       // wrapper: the call answers the promise / generator object (+1),
       // never the inner return type.
       const ret = fn.async === true || fn.generator !== undefined ? "ptr" : this.llType(fn.returnType);
-      const call = `call ${ret} @${this.callTarget(name)}(${args})`;
+      const call = `call ${ret} @${this.callTarget(name)}(${args}) noinline`; // the wrapper jumps to its target: inlining it here only duplicates the body
       out.push(
         `define internal ${ret} @${mangleWrapper(name)}(ptr %env${params.length ? ", " + params.join(", ") : ""}) ${FN_ATTRS} { ; ${name} as a value`,
         `entry:`,
