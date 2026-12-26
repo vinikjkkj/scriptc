@@ -196,3 +196,26 @@ void scr_union_release_v(void *u) { scr_union_release((ScrUnion *)u); }
 void scr_union_trace_v(void *u, ScrTraceVisit visit, void *ctx) {
   scr_union_trace(u, visit, ctx);
 }
+
+/* LAB (ram10 record census): per shape allocations, live at the peak of live record bytes, live at exit. */
+#define LABR 8192
+static long labr_all[LABR], labr_live[LABR], labr_peak[LABR];
+static unsigned long labr_size[LABR];
+static long labr_bytes, labr_top, labr_shot;
+static void labr_dump(void) {
+  for (int k = 1; k < LABR; k++)
+    if (labr_all[k] != 0) fprintf(stderr, "RCEN %d %ld %ld %ld %lu\n", k, labr_all[k], labr_peak[k], labr_live[k], labr_size[k]);
+  fprintf(stderr, "RCEN-TOTAL peak-bytes %ld exit-bytes %ld\n", labr_top, labr_bytes);
+}
+void scr_lab_rec(unsigned k, unsigned long size, int d) {
+  static int reg;
+  if (!reg) { reg = 1; atexit(labr_dump); }
+  if (k >= LABR) return;
+  if (d > 0) { labr_all[k]++; labr_size[k] = size; }
+  labr_live[k] += d;
+  labr_bytes += d * (long)labr_size[k];
+  if (labr_bytes > labr_top) {
+    labr_top = labr_bytes;
+    if (labr_top > labr_shot + 16384) { labr_shot = labr_top; for (int i = 0; i < LABR; i++) labr_peak[i] = labr_live[i]; }
+  }
+}

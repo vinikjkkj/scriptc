@@ -1434,6 +1434,10 @@ export class CEmitter {
   }
 
   emitProgram(): EmittedProgram {
+    return labRecords(this.emitProgramRaw()); // LAB
+  }
+
+  emitProgramRaw(): EmittedProgram {
     const body: string[] = [];
     // Decided once, before any body: emit-async.ts must skip exactly the
     // functions emitted here, or the module gets two spawn wrappers with the
@@ -3507,4 +3511,34 @@ export class CEmitter {
   promiseAdoptAdapterFor(sov: IrType, inner: IrType): string {
     return promiseAdoptAdapterFor(this, sov, inner);
   }
+}
+
+/** LAB (ram10 record census): count every record/class instance at create and free, by shape, and print each shape's layout at emit. */
+function labRecords(r: EmittedProgram): EmittedProgram {
+  const all = [r.header ?? "", ...r.units].join("\n").replace(/\r/g, "");
+  const ids = new Map<string, number>();
+  for (const m of all.matchAll(/^struct (sc_(?:rs|o)_\w+) \{ \/\* (.*?) \*\/\n([\s\S]*?)^\};/gm)) {
+    const name = m[1]!;
+    const suffix = name.startsWith("sc_rs_") ? name.slice(6) : name.slice(5);
+    if (ids.has(suffix)) continue;
+    const k = ids.size + 1;
+    ids.set(suffix, k);
+    const fields = m[3]!.split("\n").map((l) => l.trim().replace(/;\s*\/\*.*$/, "").replace(/;$/, "")).filter((l) => l !== "");
+    const traced = all.includes(`&sc_rgcfree_${suffix})`) || all.includes(`&sc_gcfree_${suffix})`);
+    process.stderr.write(`RDEF ${k} ${name} ${traced ? "cyc" : "plain"} [${fields.join("|")}] ${m[2]!.slice(0, 200)}\n`);
+  }
+  const unit = (text: string): string => {
+    let cur = 0;
+    return text.split("\n").map((l) => {
+      if (/^[A-Za-z].*\{\r?$/.test(l)) {
+        const f = /\bsc_r?(?:release|new|gcfree)_(\w+)\(/.exec(l);
+        cur = f ? (ids.get(f[1]!) ?? 0) : 0;
+      }
+      if (cur === 0) return l;
+      return l
+        .replace("scr_obj_alloc_note();", `{ extern void scr_lab_rec(unsigned, unsigned long, int); scr_lab_rec(${cur}, sizeof *o, 1); } scr_obj_alloc_note();`)
+        .replace("scr_obj_free_note();", `{ extern void scr_lab_rec(unsigned, unsigned long, int); scr_lab_rec(${cur}, 0, -1); } scr_obj_free_note();`);
+    }).join("\n");
+  };
+  return { ...r, units: r.units.map(unit) };
 }
