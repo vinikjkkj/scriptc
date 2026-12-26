@@ -31231,6 +31231,12 @@
     "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts": {
+   "order": [
+    "<repo>/tests/corpus/27303-a-typed-promise-cast-to-unknown-stays-the-same-promise.ts"
+   ],
+   "diags": []
   }
  }
 }
