@@ -2071,6 +2071,10 @@ ScrDyn *scr_dyn_objinst_miss(ScrDyn *d, const ScrStr *key) {
     if (ex != NULL) return ex;
     if (scr_exc_pending()) return NULL;
   }
+  if (scr_dyn_stream_hooks != NULL && scr_dyn_objinst_emitter(d) != NULL) {
+    ScrDyn *v = scr_dyn_stream_hooks->get(scr_dyn_objinst_emitter(d), key->data, key->len);
+    if (v != NULL) return v;
+  }
   if (scr_dyn_ee_ops != NULL && scr_dyn_objinst_emitter(d) != NULL && scr_dyn_ee_ops->knows(key->data, key->len)) {
     return scr_dyn_ee_ops->value(key->data, key->len); /* EventEmitter.prototype's own member */
   }
@@ -2641,6 +2645,15 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
     ScrEmitter *em = scr_dyn_objinst_emitter(recv);
     if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
       return scr_dyn_ee_ops->call(recv, em, method, strlen(method), args, argc, what);
+    }
+  }
+  /* A runtime stream's backing members (a zlib stream's flush/reset/close) on a boxed stream. */
+  if (recv->kind == SCR_DYN_OBJINST && scr_dyn_stream_hooks != NULL) {
+    ScrEmitter *em = scr_dyn_objinst_emitter(recv);
+    if (em != NULL && scr_dyn_objinst_member(recv, method, strlen(method)) == NULL) {
+      bool handled = false;
+      ScrDyn *r = scr_dyn_stream_hooks->invoke(em, recv, method, args, argc, &handled);
+      if (handled) return r;
     }
   }
   if (recv->kind == SCR_DYN_OBJINST && (scr_dyn_objinst_has_members(recv) || scr_dyn_objinst_error_rooted(recv))) {

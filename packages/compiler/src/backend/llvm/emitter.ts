@@ -674,6 +674,10 @@ const LIB_FN_SYMS: Record<string, string> = {
   "zlib.createInflateRaw": "scr_zlib_create_inflate_raw",
   "zlib.createGunzip": "scr_zlib_create_gunzip",
   "zlib.createUnzip": "scr_zlib_create_unzip",
+  "zlib.createStream": "scr_zlib_create_stream",
+  "zlib.reset": "scr_zlib_reset",
+  "zlib.close": "scr_zlib_close",
+  "zlib.bytesWritten": "scr_zlib_bytes_written",
   "zlib.deflateRawAsync": "scr_zlib_deflate_raw_async",
   "zlib.inflateRawAsync": "scr_zlib_inflate_raw_async",
   // The CA-store unit. get/set throw (an unknown type name, a
@@ -1808,6 +1812,7 @@ const USES_TIMERS_LIB_FNS = new Set<string>([
   "stream.setRead", "stream.setWrite", "stream.setFinal", "stream.setDestroy",
   "stream.setTransform", "stream.setFlush",
   "process.activeResources", "zlib.cbDyn",
+  "zlib.createStream", "zlib.flush", "zlib.flushCb", "zlib.params", "zlib.close",
   "stream.finished", "stream.finishedDyn", "stream.pipeline", "stream.pipelineDyn",
   "sp.finished", "sp.pipeline",
   "sc.text", "sc.json", "sc.buffer",
@@ -19424,6 +19429,25 @@ class LlEmitter {
       const out = this.own({ name: t, type: e.type });
       this.emitPendingCheck();
       return out;
+    }
+    if (e.fn === "zlib.flush" || e.fn === "zlib.flushCb" || e.fn === "zlib.params") {
+      // The stream is borrowed; the user's callback MOVES.
+      const args = e.args.map((a) => this.emitExpr(a));
+      if (e.fn === "zlib.params") {
+        this.moveTemp(args[3]!);
+        this.declare(`declare void @scr_zlib_params(ptr, double, double, ptr)`);
+        B.line(`call void @scr_zlib_params(ptr ${args[0]!.name}, double ${args[1]!.name}, double ${args[2]!.name}, ptr ${args[3]!.name})`);
+      } else {
+        let cb = "null";
+        if (e.fn === "zlib.flushCb") {
+          this.moveTemp(args[2]!);
+          cb = args[2]!.name;
+        }
+        this.declare(`declare void @scr_zlib_flush(ptr, double, ptr)`);
+        B.line(`call void @scr_zlib_flush(ptr ${args[0]!.name}, double ${args[1]!.name}, ptr ${cb})`);
+      }
+      this.emitPendingCheck();
+      return { name: "", type: e.type };
     }
     if (e.fn === "writable.write" || e.fn === "writable.writeStr" || e.fn === "writable.writeDyn") {
       // write borrows its chunk; the optional completion callback MOVES.

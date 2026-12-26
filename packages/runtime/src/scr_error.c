@@ -517,6 +517,10 @@ void scr_error_set_ext(ScrError *e, int err_no, const char *syscall, const char 
   scr_error_set_ext_val(e, scr_uv_errno(err_no), syscall, path, dest);
 }
 
+void scr_error_set_errno(ScrError *e, double errno_value) {
+  scr_error_set_ext_val(e, errno_value, NULL, NULL, NULL);
+}
+
 /* A dns.lookup failure's extension: errno is the libuv value itself
  * (already negative, e.g. UV_EAI_NONAME -3008), syscall "getaddrinfo", and
  * the hostname Node sets as an own property. */
