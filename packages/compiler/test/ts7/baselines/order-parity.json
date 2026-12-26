@@ -32219,6 +32219,18 @@
     "<repo>/tests/corpus/27460-define-property-interface/main.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27581-define-property-on-a-class-behind-an-interface-keeps-its-generic-method.ts": {
+   "order": [
+    "<repo>/tests/corpus/27581-define-property-on-a-class-behind-an-interface-keeps-its-generic-method.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27582-a-plugin-context-binds-the-client-s-generic-emit.ts": {
+   "order": [
+    "<repo>/tests/corpus/27582-a-plugin-context-binds-the-client-s-generic-emit.ts"
+   ],
+   "diags": []
   }
  }
 }
