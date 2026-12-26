@@ -10,23 +10,32 @@ python3 "$W/cut.py" "$TREE/spec/proto/index.js" "$W/spec/proto/index.js" || exit
 mv "$W/proto.d.ts" "$W/spec/proto/index.d.ts"
 printf '{"name":"zapo-protogen","private":true}\n' >"$W/spec/proto/package.json"
 cp "$W/spec/proto/package.json" "$W/micro/"
+mkdir -p "$W/es" && python3 "$W/gen.py" "$W/es" && cp "$W/spec/proto/package.json" "$W/es/" || exit 3
 printf '{ "compilerOptions": { "target": "ES2020", "module": "CommonJS", "moduleResolution": "Node", "strict": true, "lib": ["ES2020", "dom"] } }\n' >"$W/tsconfig.json"
 cd "$W" || exit 3
 T=$(dirname "$cli")/../../../node_modules/typescript/bin/tsc
-"$BENCH_NODE" "$T" common.ts dyn.ts typed.ts mm.ts ram.ts ramt.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
-mkdir -p nodeout/spec/proto nodeout/micro
+"$BENCH_NODE" "$T" common.ts dyn.ts typed.ts mm.ts ram.ts ramt.ts es5main.ts es6main.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
+mkdir -p nodeout/spec/proto nodeout/micro nodeout/es
+cp es/es5.js es/es6.js es/package.json nodeout/es/
 cp spec/proto/index.js spec/proto/package.json nodeout/spec/proto/
 cp micro/index.js micro/package.json nodeout/micro/
-for p in dyn typed mm ram ramt; do
+for p in dyn typed mm ram ramt es5main es6main; do
   for be in c llvm; do
     "$BENCH_NODE" "$cli" build $p.ts --backend $be --provenance-sources -o $p-$be.bin >build-$p-$be.log 2>&1 || { echo "BUILD FAILED $p $be"; grep -m5 error build-$p-$be.log; }
   done
 done
+# the same three sources with the prototype-class arm (off by default): what a constructor function lowered as a class gives today
+for p in dyn es5main mm; do
+  SCRIPTC_PROTOCLASS=1 SCRIPTC_PROTOCLASS_WHY=1 "$BENCH_NODE" "$cli" build $p.ts --backend c --provenance-sources -o $p-pc.bin >build-$p-pc.log 2>&1 || { echo "BUILD FAILED $p protoclass"; grep -c 'error SC' build-$p-pc.log; grep 'error SC' build-$p-pc.log | sed -E 's/^[^ ]+ - //' | cut -c1-200 | sort | uniq -c | sort -rn | head -12; }
+  grep -E '\[protoclass\]' build-$p-pc.log | sed -E 's# at [^ ]+:([0-9]+)# @\1#' | sort -u | sed "s/^/PC $p /" | head -60
+done
 for r in 1 2 3 4 5; do
-  for p in dyn typed; do
+  for p in dyn typed es5main es6main; do
     N=50000 "$BENCH_NODE" nodeout/$p.js | sed "s/^/CEIL node $r /"
     for be in c llvm; do [ -x $p-$be.bin ] && N=50000 ./$p-$be.bin | sed "s/^/CEIL $be $r /"; done
   done
+  for p in dyn es5main; do [ -x $p-pc.bin ] && N=50000 ./$p-pc.bin | sed "s/^/CEIL protoclass $r $p /"; done
+  [ -x mm-pc.bin ] && ./mm-pc.bin | sed "s/^/MICRO protoclass $r /"
   "$BENCH_NODE" nodeout/mm.js 2>/dev/null | sed "s/^/MICRO node $r /"
   for be in c llvm; do [ -x mm-$be.bin ] && ./mm-$be.bin | sed "s/^/MICRO $be $r /"; done
 done
@@ -37,7 +46,7 @@ for p in ram ramt; do
   done
 done
 if command -v perf >/dev/null; then
-  for p in dyn typed mm; do
+  for p in dyn typed mm es5main es6main; do
     [ -x $p-c.bin ] || continue
     N=200000 perf record -q -o perf-$p.data ./$p-c.bin >/dev/null 2>&1
     echo "PERF $p"; perf report -i perf-$p.data --no-children 2>/dev/null | grep -v '^#' | head -35
