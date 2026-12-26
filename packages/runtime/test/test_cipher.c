@@ -404,7 +404,124 @@ static void test_aes_arms(void) {
   check_true("aes-ni arm equals the T-table loop", bad == 0);
 }
 
+/* ── the bulk cores against one-block-at-a-time references built from the portable arms ───────────────────────────────── */
+static void ref_ctr_next(unsigned char c[16], int low) {
+  for (int i = 15; i >= low; i--)
+    if (++c[i] != 0) break;
+}
+
+static void test_bulk(void) {
+  static unsigned char key[32], in[4200], a[4232], b[4232], ref[4232], iv[16], iv1[16], iv2[16];
+  for (int i = 0; i < 32; i++) key[i] = (unsigned char)(i * 11 + 3);
+  for (size_t i = 0; i < sizeof in; i++) in[i] = (unsigned char)(i * 37 + (i >> 8));
+  ScrAes256 st;
+  ScrGcm g;
+  scr_aes256_init(&st, key);
+  scr_gcm256_init(&g, key);
+  char what[64];
+  for (size_t len = 0; len <= 4128; len += len < 400 ? 1 : 16 + (len % 3) * 5) {
+    const size_t off = len % 4; /* every alignment */
+    unsigned char ks[16], blk[16], ctr[16];
+    /* CTR, from a counter that carries across all sixteen bytes */
+    memset(iv1, 0xff, 16);
+    iv1[15] = (unsigned char)(0xfe - len % 9);
+    memcpy(ctr, iv1, 16);
+    for (size_t i = 0; i < len; i++) {
+      if (i % 16 == 0) {
+        scr_aes256_encrypt_block_portable(&st, ctr, ks);
+        ref_ctr_next(ctr, 0);
+      }
+      ref[i] = (unsigned char)(in[off + i] ^ ks[i % 16]);
+    }
+    memcpy(iv, iv1, 16);
+    scr_aes256_ctr(&st, iv, in + off, len, a + off);
+    snprintf(what, sizeof what, "ctr bulk len %zu", len);
+    check(what, a + off, ref, len);
+    check(what, iv, ctr, 16);
+    memcpy(iv, iv1, 16);
+    memcpy(b + off, in + off, len);
+    scr_aes256_ctr(&st, iv, b + off, len, b + off);
+    check(what, b + off, ref, len);
+    /* CBC both ways, whole blocks, apart and in place */
+    const size_t whole = len - len % 16;
+    for (int j = 0; j < 16; j++) iv1[j] = (unsigned char)(j * 5 + len);
+    memcpy(iv2, iv1, 16);
+    for (size_t o = 0; o < whole; o += 16) {
+      for (int j = 0; j < 16; j++) blk[j] = (unsigned char)(in[off + o + j] ^ iv2[j]);
+      scr_aes256_encrypt_block_portable(&st, blk, ref + o);
+      memcpy(iv2, ref + o, 16);
+    }
+    memcpy(iv, iv1, 16);
+    scr_aes256_cbc_encrypt(&st, iv, in + off, whole, a + off);
+    snprintf(what, sizeof what, "cbc encrypt bulk len %zu", whole);
+    check(what, a + off, ref, whole);
+    check(what, iv, iv2, 16);
+    memcpy(iv, iv1, 16);
+    scr_aes256_cbc_decrypt(&st, iv, a + off, whole, b + off);
+    snprintf(what, sizeof what, "cbc decrypt bulk len %zu", whole);
+    check(what, b + off, in + off, whole);
+    check(what, iv, iv2, 16);
+    memcpy(iv, iv1, 16);
+    scr_aes256_cbc_decrypt(&st, iv, a + off, whole, a + off);
+    check(what, a + off, in + off, whole);
+    /* GCM: the one-shot against its definition, the stream in uneven pieces against the one-shot, in place too */
+    unsigned char tag[16], tag2[16], gctr[16], aad[13] = "additional";
+    memcpy(gctr, iv1, 12);
+    gctr[12] = gctr[13] = gctr[14] = 0;
+    gctr[15] = 2;
+    for (size_t i = 0; i < len; i++) {
+      if (i % 16 == 0) {
+        scr_aes256_encrypt_block_portable(&st, gctr, ks);
+        ref_ctr_next(gctr, 12);
+      }
+      ref[i] = (unsigned char)(in[off + i] ^ ks[i % 16]);
+    }
+    scr_gcm256_encrypt(&g, iv1, 12, aad, sizeof aad, in + off, len, a + off, tag);
+    snprintf(what, sizeof what, "gcm bulk len %zu", len);
+    check(what, a + off, ref, len);
+    uint64_t y[2] = {0, 0};
+    const unsigned char *parts[2] = {aad, ref};
+    const size_t lens_of[2] = {sizeof aad, len};
+    for (int part = 0; part < 2; part++)
+      for (size_t o = 0; o < lens_of[part]; o += 16) {
+        memset(blk, 0, 16);
+        memcpy(blk, parts[part] + o, lens_of[part] - o < 16 ? lens_of[part] - o : 16);
+        for (int j = 0; j < 8; j++) y[0] ^= (uint64_t)blk[j] << (56 - 8 * j), y[1] ^= (uint64_t)blk[8 + j] << (56 - 8 * j);
+        scr_ghash_mul_portable(y, g.hkey);
+      }
+    y[0] ^= (uint64_t)sizeof aad * 8;
+    y[1] ^= (uint64_t)len * 8;
+    scr_ghash_mul_portable(y, g.hkey);
+    gctr[12] = gctr[13] = gctr[14] = 0;
+    gctr[15] = 1;
+    scr_aes256_encrypt_block_portable(&st, gctr, ks);
+    for (int j = 0; j < 8; j++) ks[j] ^= (unsigned char)(y[0] >> (56 - 8 * j)), ks[8 + j] ^= (unsigned char)(y[1] >> (56 - 8 * j));
+    check(what, tag, ks, 16);
+    for (int dec = 0; dec < 2; dec++) {
+      ScrGcmCtx c;
+      scr_gcm256_start(&c, key, iv1, 12);
+      scr_gcm256_aad(&c, aad, sizeof aad);
+      const unsigned char *src = dec ? a + off : in + off;
+      memcpy(b + off, src, len);
+      for (size_t o = 0, step = 1 + len % 23; o < len; step = step * 3 % 71 + 1) {
+        const size_t n = len - o < step ? len - o : step;
+        scr_gcm256_stream(&c, dec != 0, b + off + o, n, b + off + o);
+        o += n;
+      }
+      scr_gcm256_finish(&c, tag2);
+      snprintf(what, sizeof what, "gcm stream %s len %zu", dec ? "decrypt" : "encrypt", len);
+      check(what, b + off, dec ? in + off : a + off, len);
+      check(what, tag2, tag, 16);
+    }
+    check_true("gcm one-shot decrypt", scr_gcm256_decrypt(&g, iv1, 12, aad, sizeof aad, a + off, len, tag, 16, b + off));
+    check("gcm one-shot plaintext", b + off, in + off, len);
+    tag[len % 16] ^= 1;
+    check_true("gcm wrong tag refused", !scr_gcm256_decrypt(&g, iv1, 12, aad, sizeof aad, a + off, len, tag, 16, b + off));
+  }
+}
+
 int main(void) {
+  test_bulk();
   test_aes_arms();
   test_ghash_arms();
   test_block();

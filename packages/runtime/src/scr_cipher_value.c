@@ -177,18 +177,19 @@ ScrBytes *scr_cipher_update(ScrCipher *c, ScrBytes *data) {
     ScrBytes *out = scr_bytes_stamp_buffer(scr_bytes_new(SCR_BYTES_U8, (double)(blocks * SCR_AES_BLOCK)));
     size_t produced = 0, consumed = 0;
     unsigned char blk[SCR_AES_BLOCK];
-    for (size_t b = 0; b < blocks; b++) {
-      size_t k = 0;
-      while (k < SCR_AES_BLOCK && k < c->partlen) { blk[k] = c->part[k]; k++; }
-      const size_t from_part = k;
-      while (k < SCR_AES_BLOCK) { blk[k] = in[consumed + k - from_part]; k++; }
-      consumed += SCR_AES_BLOCK - from_part;
-      if (from_part > 0) {
-        memmove(c->part, c->part + from_part, c->partlen - from_part);
-        c->partlen -= from_part;
-      }
-      scr_aes256_cbc_encrypt(&c->aes, c->iv, blk, SCR_AES_BLOCK, out->data + produced);
-      produced += SCR_AES_BLOCK;
+    /* Only a block that starts in the carried bytes is assembled; the rest are contiguous in `in` and go to the cipher in one call. */
+    if (blocks > 0 && c->partlen > 0) {
+      consumed = SCR_AES_BLOCK - c->partlen;
+      memcpy(blk, c->part, c->partlen);
+      memcpy(blk + c->partlen, in, consumed);
+      c->partlen = 0;
+      scr_aes256_cbc_encrypt(&c->aes, c->iv, blk, SCR_AES_BLOCK, out->data);
+      produced = SCR_AES_BLOCK;
+    }
+    const size_t bulk = blocks * SCR_AES_BLOCK - produced;
+    if (bulk > 0) {
+      scr_aes256_cbc_encrypt(&c->aes, c->iv, in + consumed, bulk, out->data + produced);
+      consumed += bulk;
     }
     const size_t rest = n - consumed;
     memcpy(c->part + c->partlen, in + consumed, rest);
@@ -213,18 +214,19 @@ ScrBytes *scr_cipher_update(ScrCipher *c, ScrBytes *data) {
   ScrBytes *out = scr_bytes_stamp_buffer(scr_bytes_new(SCR_BYTES_U8, (double)(blocks * SCR_AES_BLOCK)));
   size_t produced = 0, consumed = 0;
   unsigned char blk[SCR_AES_BLOCK];
-  for (size_t b = 0; b < blocks; b++) {
-    size_t k = 0;
-    while (k < SCR_AES_BLOCK && k < c->partlen) { blk[k] = c->part[k]; k++; }
-    const size_t from_part = k;
-    while (k < SCR_AES_BLOCK) { blk[k] = in[consumed + k - from_part]; k++; }
-    consumed += SCR_AES_BLOCK - from_part;
-    if (from_part > 0) {
-      memmove(c->part, c->part + from_part, c->partlen - from_part);
-      c->partlen -= from_part;
-    }
-    scr_aes256_cbc_decrypt(&c->aes, c->iv, blk, SCR_AES_BLOCK, out->data + produced);
-    produced += SCR_AES_BLOCK;
+  /* Only a block that starts in the carried bytes is assembled; the rest are contiguous in `in` and go to the cipher in one call. */
+  if (blocks > 0 && c->partlen > 0) {
+    consumed = SCR_AES_BLOCK - c->partlen;
+    memcpy(blk, c->part, c->partlen);
+    memcpy(blk + c->partlen, in, consumed);
+    c->partlen = 0;
+    scr_aes256_cbc_decrypt(&c->aes, c->iv, blk, SCR_AES_BLOCK, out->data);
+    produced = SCR_AES_BLOCK;
+  }
+  const size_t bulk = blocks * SCR_AES_BLOCK - produced;
+  if (bulk > 0) {
+    scr_aes256_cbc_decrypt(&c->aes, c->iv, in + consumed, bulk, out->data + produced);
+    consumed += bulk;
   }
   const size_t rest = n - consumed;
   memcpy(c->part + c->partlen, in + consumed, rest);

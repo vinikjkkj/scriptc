@@ -133,6 +133,7 @@ void scr_aes256_init(ScrAes256 *st, const unsigned char key[SCR_AES256_KEY]) {
     st->dec[i] = scr_td[0][scr_sbox[(w >> 24) & 0xff]] ^ scr_td[1][scr_sbox[(w >> 16) & 0xff]] ^
                  scr_td[2][scr_sbox[(w >> 8) & 0xff]] ^ scr_td[3][scr_sbox[w & 0xff]];
   }
+  for (int i = 0; i < total; i++) scr_store_be32(st->decb + 4 * i, st->dec[i]);
 }
 
 /* ── block encrypt / decrypt ─────────────────────────────────────────── */
@@ -175,6 +176,16 @@ void scr_aes256_encrypt_block_portable(const ScrAes256 *st, const unsigned char 
                             ((uint32_t)scr_sbox[(s0 >> 16) & 0xff]) << 16 |
                             ((uint32_t)scr_sbox[(s1 >> 8) & 0xff]) << 8 |
                             (uint32_t)scr_sbox[s2 & 0xff]) ^ rk[3]);
+}
+
+/* The 16-byte big-endian counter plus n, over its low `bits` bits (128 for CTR; 32 for GCM's inc32). */
+static inline void scr_ctr_add(unsigned char c[SCR_AES_BLOCK], uint32_t n, int bits) {
+  uint32_t carry = n;
+  for (int i = SCR_AES_BLOCK - 1; i >= SCR_AES_BLOCK - bits / 8 && carry != 0; i--) {
+    carry += c[i];
+    c[i] = (unsigned char)carry;
+    carry >>= 8;
+  }
 }
 
 /* The AES-NI arm of the block encrypt: one aesenc per round over the byte-order schedule (encb). Chosen by CPUID at first use, x86-64 with
@@ -223,6 +234,135 @@ __attribute__((target("aes,sse2"))) void scr_aes256_encrypt_block_ni(const ScrAe
 #endif
   _mm_storeu_si128((__m128i *)(void *)out, b);
 }
+
+/* The bulk cores. A block cipher call per block leaves the AES units idle: aesenc/aesdec take a few cycles to answer and accept a new block
+ * every cycle, so where blocks do not depend on each other (CTR, CBC decrypt) eight go through the rounds together. CBC encrypt chains each
+ * block into the next and stays serial; it only stops reloading the schedule. */
+#define SCR_AES_WIDE 8
+
+#define SCR_AES_LOAD(p) _mm_loadu_si128((const __m128i *)(const void *)(p))
+#define SCR_AES_STORE(p, v) _mm_storeu_si128((__m128i *)(void *)(p), (v))
+#define SCR_AES_ALL(stmt) \
+  do { stmt(0) stmt(1) stmt(2) stmt(3) stmt(4) stmt(5) stmt(6) stmt(7) } while (0)
+
+__attribute__((target("aes,sse2"))) static inline void scr_aes_schedule(__m128i rk[SCR_AES256_ROUNDS + 1], const unsigned char *bytes) {
+  for (int r = 0; r <= SCR_AES256_ROUNDS; r++) rk[r] = SCR_AES_LOAD(bytes + 16 * r);
+}
+
+__attribute__((target("aes,sse2"))) static inline __m128i scr_aes_enc1(const __m128i *rk, __m128i b) {
+  b = _mm_xor_si128(b, rk[0]);
+  for (int r = 1; r < SCR_AES256_ROUNDS; r++) b = _mm_aesenc_si128(b, rk[r]);
+  return _mm_aesenclast_si128(b, rk[SCR_AES256_ROUNDS]);
+}
+
+__attribute__((target("aes,sse2"))) static inline __m128i scr_aes_dec1(const __m128i *rk, __m128i b) {
+  b = _mm_xor_si128(b, rk[0]);
+  for (int r = 1; r < SCR_AES256_ROUNDS; r++) b = _mm_aesdec_si128(b, rk[r]);
+  return _mm_aesdeclast_si128(b, rk[SCR_AES256_ROUNDS]);
+}
+
+__attribute__((target("aes,sse2"))) static void scr_aes_cbc_encrypt_ni(const ScrAes256 *st, unsigned char iv[SCR_AES_BLOCK],
+                                                                       const unsigned char *in, size_t len, unsigned char *out) {
+  __m128i rk[SCR_AES256_ROUNDS + 1];
+  scr_aes_schedule(rk, st->encb);
+  __m128i chain = SCR_AES_LOAD(iv);
+  for (size_t off = 0; off < len; off += SCR_AES_BLOCK) {
+    chain = scr_aes_enc1(rk, _mm_xor_si128(chain, SCR_AES_LOAD(in + off)));
+    SCR_AES_STORE(out + off, chain);
+  }
+  SCR_AES_STORE(iv, chain);
+}
+
+__attribute__((target("aes,sse2"))) static void scr_aes_cbc_decrypt_ni(const ScrAes256 *st, unsigned char iv[SCR_AES_BLOCK],
+                                                                       const unsigned char *in, size_t len, unsigned char *out) {
+  __m128i rk[SCR_AES256_ROUNDS + 1];
+  scr_aes_schedule(rk, st->decb);
+  __m128i chain = SCR_AES_LOAD(iv);
+  size_t off = 0;
+  while (len - off >= SCR_AES_WIDE * SCR_AES_BLOCK) {
+    /* every ciphertext block is read before any plaintext is written, so in == out is safe */
+    __m128i c[SCR_AES_WIDE], b[SCR_AES_WIDE];
+#define SCR_STEP(i) c[i] = SCR_AES_LOAD(in + off + 16 * i); b[i] = _mm_xor_si128(c[i], rk[0]);
+    SCR_AES_ALL(SCR_STEP);
+#undef SCR_STEP
+    for (int r = 1; r < SCR_AES256_ROUNDS; r++) {
+#define SCR_STEP(i) b[i] = _mm_aesdec_si128(b[i], rk[r]);
+      SCR_AES_ALL(SCR_STEP);
+#undef SCR_STEP
+    }
+#define SCR_STEP(i) b[i] = _mm_aesdeclast_si128(b[i], rk[SCR_AES256_ROUNDS]);
+    SCR_AES_ALL(SCR_STEP);
+#undef SCR_STEP
+    b[0] = _mm_xor_si128(b[0], chain);
+    for (int i = 1; i < SCR_AES_WIDE; i++) b[i] = _mm_xor_si128(b[i], c[i - 1]);
+    chain = c[SCR_AES_WIDE - 1];
+#define SCR_STEP(i) SCR_AES_STORE(out + off + 16 * i, b[i]);
+    SCR_AES_ALL(SCR_STEP);
+#undef SCR_STEP
+    off += SCR_AES_WIDE * SCR_AES_BLOCK;
+  }
+  for (; off < len; off += SCR_AES_BLOCK) {
+    const __m128i c = SCR_AES_LOAD(in + off);
+    SCR_AES_STORE(out + off, _mm_xor_si128(scr_aes_dec1(rk, c), chain));
+    chain = c;
+  }
+  SCR_AES_STORE(iv, chain);
+}
+
+/* Whole blocks of keystream xored over `in`, the counter advanced past them. */
+__attribute__((target("aes,sse2"))) static void scr_aes_ctr_ni(const ScrAes256 *st, unsigned char counter[SCR_AES_BLOCK], int bits,
+                                                               const unsigned char *in, size_t blocks, unsigned char *out) {
+  __m128i rk[SCR_AES256_ROUNDS + 1];
+  scr_aes_schedule(rk, st->encb);
+  /* the counter as two native words, rebuilt in byte order per block: no byte-wise carry and no trip through memory */
+  uint64_t hi = 0, lo = 0;
+  for (int i = 0; i < 8; i++) {
+    hi = (hi << 8) | counter[i];
+    lo = (lo << 8) | counter[8 + i];
+  }
+  const uint64_t keep = bits == 32 ? ~(uint64_t)0xffffffffu : 0; /* GCM's inc32 wraps within the low word */
+#define SCR_CTR_NEXT(v)                                                                                                        \
+  do {                                                                                                                         \
+    (v) = _mm_set_epi64x((long long)__builtin_bswap64(lo), (long long)__builtin_bswap64(hi));                                  \
+    const uint64_t next = (lo & keep) | ((lo + 1) & ~keep);                                                                    \
+    hi += (uint64_t)(next == 0 && keep == 0);                                                                                  \
+    lo = next;                                                                                                                 \
+  } while (0)
+  while (blocks >= SCR_AES_WIDE) {
+    __m128i b[SCR_AES_WIDE];
+#define SCR_STEP(i) SCR_CTR_NEXT(b[i]); b[i] = _mm_xor_si128(b[i], rk[0]);
+    SCR_AES_ALL(SCR_STEP);
+#undef SCR_STEP
+    for (int r = 1; r < SCR_AES256_ROUNDS; r++) {
+#define SCR_STEP(i) b[i] = _mm_aesenc_si128(b[i], rk[r]);
+      SCR_AES_ALL(SCR_STEP);
+#undef SCR_STEP
+    }
+#define SCR_STEP(i) SCR_AES_STORE(out + 16 * i, _mm_xor_si128(_mm_aesenclast_si128(b[i], rk[SCR_AES256_ROUNDS]), SCR_AES_LOAD(in + 16 * i)));
+    SCR_AES_ALL(SCR_STEP);
+#undef SCR_STEP
+    in += SCR_AES_WIDE * SCR_AES_BLOCK;
+    out += SCR_AES_WIDE * SCR_AES_BLOCK;
+    blocks -= SCR_AES_WIDE;
+  }
+  for (; blocks > 0; blocks--, in += SCR_AES_BLOCK, out += SCR_AES_BLOCK) {
+    __m128i b;
+    SCR_CTR_NEXT(b);
+    SCR_AES_STORE(out, _mm_xor_si128(scr_aes_enc1(rk, b), SCR_AES_LOAD(in)));
+  }
+#undef SCR_CTR_NEXT
+  for (int i = 0; i < 8; i++) {
+    counter[i] = (unsigned char)(hi >> (56 - 8 * i));
+    counter[8 + i] = (unsigned char)(lo >> (56 - 8 * i));
+  }
+}
+
+__attribute__((target("aes,sse2"))) static void scr_aes_decrypt_block_ni(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK],
+                                                                         unsigned char out[SCR_AES_BLOCK]) {
+  __m128i rk[SCR_AES256_ROUNDS + 1];
+  scr_aes_schedule(rk, st->decb);
+  SCR_AES_STORE(out, scr_aes_dec1(rk, SCR_AES_LOAD(in)));
+}
 #else
 int scr_aes_have_ni(void) { return 0; }
 void scr_aes256_encrypt_block_ni(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK], unsigned char out[SCR_AES_BLOCK]) {
@@ -240,8 +380,8 @@ void scr_aes256_encrypt_block(const ScrAes256 *st, const unsigned char in[SCR_AE
   scr_aes256_encrypt_block_portable(st, in, out);
 }
 
-void scr_aes256_decrypt_block(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK],
-                              unsigned char out[SCR_AES_BLOCK]) {
+void scr_aes256_decrypt_block_portable(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK],
+                                       unsigned char out[SCR_AES_BLOCK]) {
   const uint32_t *rk = st->dec;
   uint32_t s0 = scr_load_be32(in) ^ rk[0];
   uint32_t s1 = scr_load_be32(in + 4) ^ rk[1];
@@ -280,6 +420,16 @@ void scr_aes256_decrypt_block(const ScrAes256 *st, const unsigned char in[SCR_AE
                             (uint32_t)scr_rsbox[s0 & 0xff]) ^ rk[3]);
 }
 
+void scr_aes256_decrypt_block(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK], unsigned char out[SCR_AES_BLOCK]) {
+#if SCR_AES_NI
+  if (scr_aes_have_ni()) {
+    scr_aes_decrypt_block_ni(st, in, out);
+    return;
+  }
+#endif
+  scr_aes256_decrypt_block_portable(st, in, out);
+}
+
 /* ── CTR ─────────────────────────────────────────────────────────────── */
 
 static void scr_ctr_inc(unsigned char c[SCR_AES_BLOCK]) {
@@ -292,6 +442,12 @@ void scr_aes256_ctr(const ScrAes256 *st, unsigned char counter[SCR_AES_BLOCK],
                     const unsigned char *in, size_t len, unsigned char *out) {
   unsigned char ks[SCR_AES_BLOCK];
   size_t i = 0;
+#if SCR_AES_NI
+  if (scr_aes_have_ni()) {
+    scr_aes_ctr_ni(st, counter, 128, in, len / SCR_AES_BLOCK, out);
+    i = len - len % SCR_AES_BLOCK;
+  }
+#endif
   while (i < len) {
     scr_aes256_encrypt_block(st, counter, ks);
     scr_ctr_inc(counter);
@@ -305,6 +461,12 @@ void scr_aes256_ctr(const ScrAes256 *st, unsigned char counter[SCR_AES_BLOCK],
 
 void scr_aes256_cbc_encrypt(const ScrAes256 *st, unsigned char iv[SCR_AES_BLOCK],
                             const unsigned char *in, size_t len, unsigned char *out) {
+#if SCR_AES_NI
+  if (scr_aes_have_ni()) {
+    scr_aes_cbc_encrypt_ni(st, iv, in, len, out);
+    return;
+  }
+#endif
   unsigned char blk[SCR_AES_BLOCK];
   for (size_t off = 0; off < len; off += SCR_AES_BLOCK) {
     for (int j = 0; j < SCR_AES_BLOCK; j++) blk[j] = (unsigned char)(in[off + j] ^ iv[j]);
@@ -315,6 +477,12 @@ void scr_aes256_cbc_encrypt(const ScrAes256 *st, unsigned char iv[SCR_AES_BLOCK]
 
 void scr_aes256_cbc_decrypt(const ScrAes256 *st, unsigned char iv[SCR_AES_BLOCK],
                             const unsigned char *in, size_t len, unsigned char *out) {
+#if SCR_AES_NI
+  if (scr_aes_have_ni()) {
+    scr_aes_cbc_decrypt_ni(st, iv, in, len, out);
+    return;
+  }
+#endif
   unsigned char carry[SCR_AES_BLOCK], blk[SCR_AES_BLOCK];
   for (size_t off = 0; off < len; off += SCR_AES_BLOCK) {
     /* in and out may alias, so the ciphertext block is saved first. */
@@ -415,9 +583,8 @@ int scr_ghash_have_clmul(void) {
   return v;
 }
 
-__attribute__((target("pclmul,sse2"))) void scr_ghash_mul_clmul(uint64_t z[2], const uint64_t h[2]) {
-  const __m128i a = _mm_set_epi64x((long long)z[0], (long long)z[1]);
-  const __m128i b = _mm_set_epi64x((long long)h[0], (long long)h[1]);
+/* The 256-bit carry-less product a*b, XORed into (lo, hi). Sums of products reduce like one product, so several blocks share a reduction. */
+__attribute__((target("pclmul,sse2"))) static inline void scr_clmul_add(__m128i a, __m128i b, __m128i *lo, __m128i *hi) {
   __m128i t3 = _mm_clmulepi64_si128(a, b, 0x00);
   __m128i t4 = _mm_clmulepi64_si128(a, b, 0x10);
   __m128i t5 = _mm_clmulepi64_si128(a, b, 0x01);
@@ -425,8 +592,11 @@ __attribute__((target("pclmul,sse2"))) void scr_ghash_mul_clmul(uint64_t z[2], c
   t4 = _mm_xor_si128(t4, t5);
   t5 = _mm_slli_si128(t4, 8);
   t4 = _mm_srli_si128(t4, 8);
-  t3 = _mm_xor_si128(t3, t5);
-  t6 = _mm_xor_si128(t6, t4);
+  *lo = _mm_xor_si128(*lo, _mm_xor_si128(t3, t5));
+  *hi = _mm_xor_si128(*hi, _mm_xor_si128(t6, t4));
+}
+
+__attribute__((target("pclmul,sse2"))) static inline __m128i scr_ghash_reduce(__m128i t3, __m128i t6) {
   /* shift the 256-bit product left by one: the reflected form's extra bit */
   __m128i t7 = _mm_srli_epi32(t3, 31);
   __m128i t8 = _mm_srli_epi32(t6, 31);
@@ -458,8 +628,43 @@ __attribute__((target("pclmul,sse2"))) void scr_ghash_mul_clmul(uint64_t z[2], c
 #ifdef SCR_GHASH_TEST_MUTATE
   t6 = _mm_xor_si128(t6, _mm_set_epi64x(0, 1)); /* the mutation control: one wrong bit */
 #endif
-  z[0] = (uint64_t)_mm_cvtsi128_si64(_mm_srli_si128(t6, 8));
-  z[1] = (uint64_t)_mm_cvtsi128_si64(t6);
+  return t6;
+}
+
+/* The field element (hi, lo) = (w[0], w[1]) in a register, and back. */
+__attribute__((target("sse2"))) static inline __m128i scr_ghash_reg(const uint64_t w[2]) { return _mm_set_epi64x((long long)w[0], (long long)w[1]); }
+
+__attribute__((target("sse2"))) static inline void scr_ghash_words(__m128i v, uint64_t w[2]) {
+  w[0] = (uint64_t)_mm_cvtsi128_si64(_mm_srli_si128(v, 8));
+  w[1] = (uint64_t)_mm_cvtsi128_si64(v);
+}
+
+__attribute__((target("pclmul,sse2"))) void scr_ghash_mul_clmul(uint64_t z[2], const uint64_t h[2]) {
+  __m128i lo = _mm_setzero_si128(), hi = _mm_setzero_si128();
+  scr_clmul_add(scr_ghash_reg(z), scr_ghash_reg(h), &lo, &hi);
+  scr_ghash_words(scr_ghash_reduce(lo, hi), z);
+}
+
+/* Y = (..((Y + X1)H + X2)H..)H over whole blocks, eight at a time as (Y + X1)H^8 + X2 H^7 + .. + X8 H with one reduction. */
+__attribute__((target("pclmul,ssse3"))) static void scr_ghash_blocks_clmul(uint64_t y[2], const uint64_t hpow[SCR_GHASH_WIDE][2], const unsigned char *p,
+                                                                          size_t blocks) {
+  const __m128i rev = _mm_set_epi8(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+  __m128i acc = scr_ghash_reg(y);
+  __m128i h[SCR_GHASH_WIDE];
+  for (int i = 0; i < SCR_GHASH_WIDE; i++) h[i] = scr_ghash_reg(hpow[i]);
+  while (blocks > 0) {
+    const int k = blocks < SCR_GHASH_WIDE ? (int)blocks : SCR_GHASH_WIDE;
+    __m128i lo = _mm_setzero_si128(), hi = _mm_setzero_si128();
+    for (int i = 0; i < k; i++) {
+      __m128i x = _mm_shuffle_epi8(_mm_loadu_si128((const __m128i *)(const void *)(p + 16 * i)), rev);
+      if (i == 0) x = _mm_xor_si128(x, acc);
+      scr_clmul_add(x, h[k - 1 - i], &lo, &hi);
+    }
+    acc = scr_ghash_reduce(lo, hi);
+    p += 16 * (size_t)k;
+    blocks -= (size_t)k;
+  }
+  scr_ghash_words(acc, y);
 }
 #else
 int scr_ghash_have_clmul(void) { return 0; }
@@ -486,11 +691,27 @@ static void scr_store_be64(unsigned char *p, uint64_t v) {
   for (int i = 0; i < 8; i++) p[i] = (unsigned char)(v >> (56 - 8 * i));
 }
 
+static void scr_ghash_blocks(uint64_t y[2], const ScrGcm *g, const unsigned char *p, size_t blocks) {
+#if SCR_GHASH_PCLMUL
+  if (scr_ghash_have_clmul()) {
+    scr_ghash_blocks_clmul(y, g->hpow, p, blocks);
+    return;
+  }
+#endif
+  for (; blocks > 0; blocks--, p += SCR_AES_BLOCK) {
+    y[0] ^= scr_load_be64(p);
+    y[1] ^= scr_load_be64(p + 8);
+    scr_ghash_mul(y, g->hkey);
+  }
+}
+
 /* Absorbs `len` bytes, zero-padded to the block, into the running Y. */
-static void scr_ghash_update(uint64_t y[2], const uint64_t h[2], const unsigned char *p,
+static void scr_ghash_update(uint64_t y[2], const ScrGcm *g, const unsigned char *p,
                              size_t len) {
   unsigned char blk[SCR_AES_BLOCK];
-  size_t off = 0;
+  const uint64_t *h = g->hkey;
+  size_t off = len - len % SCR_AES_BLOCK;
+  scr_ghash_blocks(y, g, p, off / SCR_AES_BLOCK);
   while (off < len) {
     const size_t n = len - off < SCR_AES_BLOCK ? len - off : (size_t)SCR_AES_BLOCK;
     memset(blk, 0, SCR_AES_BLOCK);
@@ -508,6 +729,30 @@ void scr_gcm256_init(ScrGcm *g, const unsigned char key[SCR_AES256_KEY]) {
   scr_aes256_encrypt_block(&g->aes, zero, hbytes);
   g->hkey[0] = scr_load_be64(hbytes);
   g->hkey[1] = scr_load_be64(hbytes + 8);
+  memcpy(g->hpow[0], g->hkey, sizeof g->hkey);
+  for (int i = 1; i < SCR_GHASH_WIDE; i++) {
+    memcpy(g->hpow[i], g->hpow[i - 1], sizeof g->hkey);
+    scr_ghash_mul(g->hpow[i], g->hkey);
+  }
+}
+
+/* GCM's counter mode: inc32, only the low 32 bits of the counter block count (SP 800-38D). */
+static void scr_gcm_ctr(const ScrGcm *g, unsigned char ctr[SCR_AES_BLOCK], const unsigned char *in, size_t len, unsigned char *out) {
+  size_t i = 0;
+#if SCR_AES_NI
+  if (scr_aes_have_ni()) {
+    scr_aes_ctr_ni(&g->aes, ctr, 32, in, len / SCR_AES_BLOCK, out);
+    i = len - len % SCR_AES_BLOCK;
+  }
+#endif
+  unsigned char ks[SCR_AES_BLOCK];
+  while (i < len) {
+    scr_aes256_encrypt_block(&g->aes, ctr, ks);
+    scr_ctr_add(ctr, 1, 32);
+    const size_t n = len - i < SCR_AES_BLOCK ? len - i : (size_t)SCR_AES_BLOCK;
+    for (size_t j = 0; j < n; j++) out[i + j] = (unsigned char)(in[i + j] ^ ks[j]);
+    i += n;
+  }
 }
 
 /* J0, the pre-counter block. A 12-byte IV is used directly with a
@@ -521,7 +766,7 @@ static void scr_gcm_j0(const ScrGcm *g, const unsigned char *iv, size_t iv_len,
     return;
   }
   uint64_t y[2] = {0, 0};
-  scr_ghash_update(y, g->hkey, iv, iv_len);
+  scr_ghash_update(y, g, iv, iv_len);
   unsigned char lens[SCR_AES_BLOCK];
   memset(lens, 0, 8);
   scr_store_be64(lens + 8, (uint64_t)iv_len * 8);
@@ -537,8 +782,8 @@ static void scr_gcm_tag(const ScrGcm *g, const unsigned char j0[SCR_AES_BLOCK],
                         const unsigned char *aad, size_t aad_len,
                         const unsigned char *ct, size_t ct_len, unsigned char tag[SCR_GCM_TAG]) {
   uint64_t y[2] = {0, 0};
-  if (aad_len > 0) scr_ghash_update(y, g->hkey, aad, aad_len);
-  if (ct_len > 0) scr_ghash_update(y, g->hkey, ct, ct_len);
+  if (aad_len > 0) scr_ghash_update(y, g, aad, aad_len);
+  if (ct_len > 0) scr_ghash_update(y, g, ct, ct_len);
   unsigned char lens[SCR_AES_BLOCK];
   scr_store_be64(lens, (uint64_t)aad_len * 8);
   scr_store_be64(lens + 8, (uint64_t)ct_len * 8);
@@ -559,7 +804,7 @@ void scr_gcm256_start(ScrGcmCtx *c, const unsigned char key[SCR_AES256_KEY],
   scr_gcm256_init(&c->g, key);
   scr_gcm_j0(&c->g, iv, iv_len, c->j0);
   memcpy(c->ctr, c->j0, SCR_AES_BLOCK);
-  scr_ctr_inc(c->ctr);
+  scr_ctr_add(c->ctr, 1, 32);
   c->y[0] = 0;
   c->y[1] = 0;
   c->buflen = 0;
@@ -606,6 +851,8 @@ void scr_gcm256_aad(ScrGcmCtx *c, const unsigned char *p, size_t n) {
   c->aad_len += n;
 }
 
+static void scr_gcm_bytes(ScrGcmCtx *c, bool decrypt, const unsigned char *in, size_t n, unsigned char *out);
+
 void scr_gcm256_stream(ScrGcmCtx *c, bool decrypt, const unsigned char *in, size_t n,
                        unsigned char *out) {
   if (!c->in_data) {
@@ -613,6 +860,24 @@ void scr_gcm256_stream(ScrGcmCtx *c, bool decrypt, const unsigned char *in, size
     c->in_data = true;
   }
   if (n == 0) return;
+  /* Head: what the last keystream block still owes. Then the whole blocks in bulk, the GHASH buffer being empty there, then the tail. */
+  const size_t head = c->ksleft < n ? c->ksleft : n;
+  if (head > 0) scr_gcm_bytes(c, decrypt, in, head, out);
+  size_t off = head;
+  while (n - off >= SCR_AES_BLOCK) {
+    /* a slice at a time, so that hashing and ciphering meet the same cache lines */
+    const size_t len = n - off < 4096 ? (n - off) - (n - off) % SCR_AES_BLOCK : 4096;
+    if (decrypt) scr_ghash_blocks(c->y, &c->g, in + off, len / SCR_AES_BLOCK); /* before an in-place write */
+    scr_gcm_ctr(&c->g, c->ctr, in + off, len, out + off);
+    if (!decrypt) scr_ghash_blocks(c->y, &c->g, out + off, len / SCR_AES_BLOCK);
+    c->ct_len += len;
+    off += len;
+  }
+  if (off < n) scr_gcm_bytes(c, decrypt, in + off, n - off, out + off);
+}
+
+/* Fewer bytes than a block, or what completes one: through the keystream remainder and the GHASH buffer. */
+static void scr_gcm_bytes(ScrGcmCtx *c, bool decrypt, const unsigned char *in, size_t n, unsigned char *out) {
   /* Decryption hashes the input, encryption hashes the output; both are
    * the ciphertext. The input is hashed BEFORE the keystream is applied,
    * so in == out is safe. */
@@ -623,7 +888,7 @@ void scr_gcm256_stream(ScrGcmCtx *c, bool decrypt, const unsigned char *in, size
   while (off < n) {
     if (c->ksleft == 0) {
       scr_aes256_encrypt_block(&c->g.aes, c->ctr, c->ks);
-      scr_ctr_inc(c->ctr);
+      scr_ctr_add(c->ctr, 1, 32);
       c->ksleft = SCR_AES_BLOCK;
     }
     const size_t take = c->ksleft < n - off ? c->ksleft : n - off;
@@ -659,8 +924,8 @@ void scr_gcm256_encrypt(const ScrGcm *g, const unsigned char *iv, size_t iv_len,
   unsigned char j0[SCR_AES_BLOCK], ctr[SCR_AES_BLOCK];
   scr_gcm_j0(g, iv, iv_len, j0);
   memcpy(ctr, j0, SCR_AES_BLOCK);
-  scr_ctr_inc(ctr); /* the keystream starts at J0 + 1 */
-  if (len > 0) scr_aes256_ctr(&g->aes, ctr, in, len, out);
+  scr_ctr_add(ctr, 1, 32); /* the keystream starts at J0 + 1 */
+  if (len > 0) scr_gcm_ctr(g, ctr, in, len, out);
   scr_gcm_tag(g, j0, aad, aad_len, out, len, tag);
 }
 
@@ -679,7 +944,7 @@ bool scr_gcm256_decrypt(const ScrGcm *g, const unsigned char *iv, size_t iv_len,
   for (size_t i = 0; i < tag_len; i++) diff = (unsigned char)(diff | (want[i] ^ tag[i]));
   if (diff != 0) return false;
   memcpy(ctr, j0, SCR_AES_BLOCK);
-  scr_ctr_inc(ctr);
-  if (len > 0) scr_aes256_ctr(&g->aes, ctr, in, len, out);
+  scr_ctr_add(ctr, 1, 32);
+  if (len > 0) scr_gcm_ctr(g, ctr, in, len, out);
   return true;
 }

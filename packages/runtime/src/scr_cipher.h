@@ -32,6 +32,7 @@
 #define SCR_AES_BLOCK 16
 #define SCR_AES256_KEY 32
 #define SCR_GCM_TAG 16
+#define SCR_GHASH_WIDE 8
 
 typedef struct ScrAes256 {
   uint32_t enc[4 * (SCR_AES256_ROUNDS + 1)];
@@ -39,6 +40,8 @@ typedef struct ScrAes256 {
   /* The encrypt schedule as bytes in the order AES-NI wants it (each word big-endian): filled by scr_aes256_init on every target, read only by
    * the AES-NI arm of the block encrypt. */
   unsigned char encb[16 * (SCR_AES256_ROUNDS + 1)];
+  /* The same for the inverse schedule `dec`, for aesdec. */
+  unsigned char decb[16 * (SCR_AES256_ROUNDS + 1)];
 } ScrAes256;
 
 /* Expands a 32-byte key into both schedules. */
@@ -50,6 +53,7 @@ void scr_aes256_encrypt_block_ni(const ScrAes256 *st, const unsigned char in[SCR
 int scr_aes_have_ni(void);
 void scr_aes256_encrypt_block(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK],
                               unsigned char out[SCR_AES_BLOCK]);
+void scr_aes256_decrypt_block_portable(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK], unsigned char out[SCR_AES_BLOCK]);
 void scr_aes256_decrypt_block(const ScrAes256 *st, const unsigned char in[SCR_AES_BLOCK],
                               unsigned char out[SCR_AES_BLOCK]);
 
@@ -94,6 +98,7 @@ void scr_aes256_cbc_decrypt(const ScrAes256 *st, unsigned char iv[SCR_AES_BLOCK]
 typedef struct ScrGcm {
   ScrAes256 aes;
   uint64_t hkey[2]; /* H = E(K, 0^128), as two big-endian halves */
+  uint64_t hpow[SCR_GHASH_WIDE][2]; /* H^1 .. H^8, for blocks hashed together */
 } ScrGcm;
 
 /* GHASH's GF(2^128) multiply, both arms, exported so test_cipher.c can run them against each other: the portable shift-and-add loop, the
