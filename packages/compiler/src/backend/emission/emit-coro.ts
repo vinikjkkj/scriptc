@@ -583,7 +583,10 @@ export function emitCoroUnionSuspend(
   unionName: string,
   promiseTag: number,
   peek: string,
+  node: object,
 ): void {
+  // Both arms suspend, so the release of what neither reads again sits before the branch, as at a plain await.
+  coroReleaseDead(E, fn, plan, node);
   const owned = coroOwnedTemps(E, fn);
   const spill = (): void => {
     for (const t of owned) E.line(`sc_f->sc_tmp_${t.name} = ${t.name};`);

@@ -5511,6 +5511,7 @@ class LlEmitter {
     const index = this.coroDrawState(fn, node, "awaitUnionExpr", loc, "union suspension");
 
     // HOISTED -- see the header. One index, two sites, one spill.
+    this.emitCoroReleaseDead(fn, index);
     this.emitCoroTempSpill(index);
     this.emitCoroSpill();
     // THE SLOT CARRY IS HOISTED FOR THE SAME REASON AND WAS MISSING HERE.

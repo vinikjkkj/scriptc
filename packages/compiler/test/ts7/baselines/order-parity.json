@@ -21239,6 +21239,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27540-union-await-releases-dead-locals.ts": {
+   "order": [
+    "<repo>/tests/corpus/27540-union-await-releases-dead-locals.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js": {
    "order": [
     "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js"

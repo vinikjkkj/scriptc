@@ -10168,7 +10168,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           // single call that cannot do either.
           const idx = E.coroDrawState(E.currentFn!.name, E.currentCoro.points.length);
           if (e.type.kind === "void") {
-            emitCoroUnionSuspend(E, E.currentFn!, E.currentCoro, idx, u.name, e.promiseTag, peek);
+            emitCoroUnionSuspend(E, E.currentFn!, E.currentCoro, idx, u.name, e.promiseTag, peek, e);
             // The promise is BORROWED from the union, so the take is followed
             // by no release -- the union still owns it and the union temp is
             // itself in the frame.
@@ -10191,7 +10191,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           const nm = `sc_t${E.tempCounter++}`;
           E.line(`${cDecl(e.type, nm)} = NULL;${E.srcComment(e.loc)}`);
           E.currentFrame().push({ name: nm, type: e.type });
-          emitCoroUnionSuspend(E, E.currentFn!, E.currentCoro, idx, u.name, e.promiseTag, peek);
+          emitCoroUnionSuspend(E, E.currentFn!, E.currentCoro, idx, u.name, e.promiseTag, peek, e);
           E.line(`if (sc_f->sc_awaited) {`);
           E.indent++;
           let cw: string;

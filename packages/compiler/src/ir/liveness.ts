@@ -514,7 +514,7 @@ function recordPoints(
     for (const s of susps) {
       const loc = s.node["loc"] as SrcLoc | undefined;
       let keepAtPark: Set<string> | undefined;
-      if (s.node["kind"] === "awaitExpr" && e !== null) {
+      if ((s.node["kind"] === "awaitExpr" || s.node["kind"] === "awaitUnionExpr") && e !== null) {
         // The reads of the enclosing expression OTHER THAN this await's own operand (the operands of other
         // suspensions in the expression stay: they may run after this park).
         keepAtPark = new Set(base);
