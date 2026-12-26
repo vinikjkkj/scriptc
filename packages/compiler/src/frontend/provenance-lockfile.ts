@@ -23,11 +23,12 @@
  * edited after install, and the lockfile says nothing about it. */
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join, relative, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
+import { trackedReadFile } from "./input-tracker.js";
 
 /** What a lockfile records for one locked package. */
 export interface LockedPackage {
@@ -439,5 +440,75 @@ export async function extractVerifiedTarball(bytes: Buffer, dest: string, opts: 
     }
   } finally {
     await rm(tmp, { recursive: true, force: true });
+  }
+}
+
+/* ── installed version against the lockfile ────────────────────────────── */
+
+export type InstalledLockState =
+  | { state: "locked" }
+  /** No lockfile at or above the importer. */
+  | { state: "no-lockfile"; installed: string }
+  /** The nearest lockfile locks other versions of the name, or none (`locked` empty). */
+  | { state: "mismatch"; installed: string; locked: string[]; lockfile: string };
+
+/** Every version of `name` a pnpm lockfile's package keys lock (v5 `/name/1.0.0`, v6 `/name@1.0.0`, v9 `name@1.0.0`). */
+function pnpmLockedVersions(text: string, name: string): string[] {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const key = new RegExp(`^  '?/?${escaped}[@/](\\d[^:'(_\\s]*)(?:[(_][^\\n]*)?'?:`, "gm");
+  return [...new Set([...text.matchAll(key)].map((m) => m[1]!))];
+}
+
+function npmLockedVersions(json: unknown, name: string, relInstalled: string): string[] {
+  if (json === null || typeof json !== "object") return [];
+  const root = json as { packages?: Record<string, NpmLockEntry>; dependencies?: Record<string, NpmLockEntry> };
+  const out = new Set<string>();
+  if (root.packages !== undefined && typeof root.packages === "object") {
+    const direct = root.packages[relInstalled]?.version;
+    if (typeof direct === "string") return [direct];
+    for (const [key, e] of Object.entries(root.packages)) {
+      if ((key === `node_modules/${name}` || key.endsWith(`/node_modules/${name}`)) && typeof e.version === "string") out.add(e.version);
+    }
+    return [...out];
+  }
+  const walk = (deps: Record<string, NpmLockEntry> | undefined): void => {
+    for (const [n, e] of Object.entries(deps ?? {})) {
+      if (n === name && typeof e.version === "string") out.add(e.version);
+      walk(e.dependencies);
+    }
+  };
+  walk(root.dependencies);
+  return [...out];
+}
+
+/** Whether the package `importer` would load is at a version its project's lockfile locks. A package whose files live outside every
+ * node_modules (a workspace member linked in) is the project's own source and counts as locked. */
+export function installedLockState(importer: string, name: string): InstalledLockState {
+  let dir = dirname(importer);
+  let installedDir: string | null = null;
+  for (;;) {
+    const at = join(dir, "node_modules", name);
+    if (existsSync(join(at, "package.json"))) {
+      installedDir = at;
+      break;
+    }
+    const up = dirname(dir);
+    if (up === dir) return { state: "locked" };
+    dir = up;
+  }
+  if (!realpathSync(installedDir).split(sep).includes("node_modules")) return { state: "locked" };
+  const installed = String((JSON.parse(readFileSync(join(installedDir, "package.json"), "utf8")) as { version?: unknown }).version ?? "");
+  for (let at = dirname(importer); ; ) {
+    for (const file of ["pnpm-lock.yaml", "package-lock.json", "npm-shrinkwrap.json"]) {
+      const path = join(at, file);
+      const text = trackedReadFile(path);
+      if (text === null) continue;
+      const locked =
+        file === "pnpm-lock.yaml" ? pnpmLockedVersions(text, name) : npmLockedVersions(JSON.parse(text), name, relative(at, installedDir).split(sep).join("/"));
+      return locked.includes(installed) ? { state: "locked" } : { state: "mismatch", installed, locked, lockfile: path };
+    }
+    const up = dirname(at);
+    if (up === at) return { state: "no-lockfile", installed };
+    at = up;
   }
 }
