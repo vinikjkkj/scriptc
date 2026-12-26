@@ -10,8 +10,9 @@
  * external DNS dependency. SCRIPTC_SAN=1 rebuilds with ASan + the RC audit:
  * dgram handle hygiene runs over every case. */
 import { spawn } from "node:child_process";
+import { endServerOfDriver, isNodeCrash, NodeCrash, rerunLane } from "./node-crash.js";
 import { createHash } from "node:crypto";
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { closeSync, existsSync, globSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
@@ -30,14 +31,31 @@ interface ProgramRun {
   driverStdout: string;
 }
 
+/** A file for a driver's stderr (a pipe write is lost when node fast-fails). `take` returns it, echoes it and removes it. */
+function driverStderrFile(): { fd: number; take: () => string } {
+  mkdirSync(cacheDir, { recursive: true });
+  const dir = mkdtempSync(join(cacheDir, "driver-stderr-"));
+  const path = join(dir, "stderr");
+  return {
+    fd: openSync(path, "w"),
+    take: () => {
+      const text = readFileSync(path, "utf8");
+      process.stderr.write(text);
+      rmSync(dir, { recursive: true, force: true });
+      return text;
+    },
+  };
+}
+
 /** Runs one lane: spawn the fixture, follow the PORT protocol when the
  * case has a driver, and collect all three compared legs. */
-function runLane(cmd: string, args: string[], driver: string | null): Promise<ProgramRun> {
+function runLaneOnce(cmd: string, args: string[], driver: string | null): Promise<ProgramRun> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
     const out: Buffer[] = [];
     let errText = "";
     let driverStarted = false;
+    let driverFailed = false;
     let driverStdout = "";
     let driverDone: Promise<void> = Promise.resolve();
     const timer = setTimeout(() => {
@@ -52,11 +70,20 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
         if (m) {
           driverStarted = true;
           driverDone = new Promise<void>((res, rej) => {
-            const d = spawn("node", [driver, m[1]!], { stdio: ["ignore", "pipe", "inherit"] });
+            const derr = driverStderrFile();
+            const d = spawn("node", [driver, m[1]!], { stdio: ["ignore", "pipe", derr.fd] });
+            closeSync(derr.fd);
             d.stdout.on("data", (c: Buffer) => (driverStdout += c.toString("utf8")));
             d.on("close", (code) => {
+              const stderr = derr.take();
               if (code === 0) res();
-              else rej(new Error(`driver exited ${code}`));
+              else if (!isNodeCrash(code, stderr)) rej(new Error(`driver exited ${code}`));
+              else {
+                driverFailed = true;
+                clearTimeout(timer);
+                const why = new Error(`driver exited ${code}`);
+                void endServerOfDriver(child, cmd === "node", () => errText, { exit: code, stderr }, why).then(reject);
+              }
             });
           });
         }
@@ -64,6 +91,11 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
     });
     child.on("close", (code, signal) => {
       clearTimeout(timer);
+      if (driverFailed) return;
+      if (cmd === "node" && isNodeCrash(code, errText)) {
+        reject(new NodeCrash(`node dgram program exited ${code}`));
+        return;
+      }
       if (signal) {
         reject(new Error(`dgram program died to ${signal}\nstderr:\n${errText}`));
         return;
@@ -78,6 +110,11 @@ function runLane(cmd: string, args: string[], driver: string | null): Promise<Pr
       );
     });
   });
+}
+
+/** A lane whose Node driver (or Node program) fast-failed is run again; see node-crash.ts. */
+function runLane(cmd: string, args: string[], driver: string | null): Promise<ProgramRun> {
+  return rerunLane(`lane ${driver ?? args[0] ?? cmd}`, () => runLaneOnce(cmd, args, driver));
 }
 
 /** The LLVM lane's REFUSALS, pinned by case name and by the construct the
