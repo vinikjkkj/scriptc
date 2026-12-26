@@ -30882,6 +30882,12 @@
     "<repo>/tests/corpus/26659-fetch-body-reader-as-a-stored-value.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27116-upgraded-socket-delivers-error-to-its-listeners.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27116-upgraded-socket-delivers-error-to-its-listeners.cjs"
+   ],
+   "diags": []
   }
  }
 }
