@@ -9367,9 +9367,12 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
         cond = nullishTestOf(L, cur.type, curRef, loc);
       } else {
         // ToBoolean: a dyn value asks the runtime kind test (toBool's operand is typed).
-        const truthy: IrExpr = cur.type.kind === "dyn"
-          ? { kind: "dynTest", test: "truthy", value: curRef(), type: BOOL, loc }
-          : { kind: "toBool", operand: curRef(), type: BOOL, loc };
+        // A bool is its own answer: toBool's operand is never one.
+        const truthy: IrExpr = cur.type.kind === "bool"
+          ? curRef()
+          : cur.type.kind === "dyn"
+            ? { kind: "dynTest", test: "truthy", value: curRef(), type: BOOL, loc }
+            : { kind: "toBool", operand: curRef(), type: BOOL, loc };
         cond = op === "||" ? { kind: "unary", op: "!", operand: truthy, type: BOOL, loc } : truthy;
       }
       if (cond === null) return { kind: "block", body: stmts, loc };
