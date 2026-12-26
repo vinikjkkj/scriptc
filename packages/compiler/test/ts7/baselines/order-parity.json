@@ -20924,6 +20924,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/lib.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
