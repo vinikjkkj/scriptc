@@ -1,3 +1,6 @@
+// `PunctOptions` is only a type: the published build names no such export, so no link of it is Node's.
+import { punct, PunctOptions } from "./legacy/punct.js";
+
 export interface GreetOptions {
   loud?: boolean;
 }
@@ -16,6 +19,6 @@ export function greet(name: string, options?: GreetOptions): string {
   return options?.loud ? base.toUpperCase() + "!" : base;
 }
 
-export function exclaim(s: string): string {
-  return s + "!";
+export function exclaim(s: string, options?: PunctOptions): string {
+  return options?.mark === undefined ? punct(s) : s + options.mark;
 }

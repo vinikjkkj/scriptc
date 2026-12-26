@@ -4383,7 +4383,7 @@ function cjsNamedImportLinkCheck(
       const dep = cjsDepOf(sf, spec);
       if (dep === null) continue;
       for (const e of clause.namedBindings.elements) {
-        if (e.isTypeOnly) continue;
+        if (e.isTypeOnly || elidedBinding7(sf, e.name.text)) continue;
         const nameNode = e.propertyName ?? e.name;
         entries.push({ local: e.name.text, exportName: nameNode.text, nameNode, spec, dep });
       }
@@ -4597,6 +4597,13 @@ function elidedByEmit7(stmt: ts.ImportDeclaration, clause: ts.ImportClause): boo
   known = names.size > 0 && isProvenanceSourceFile(sf.fileName) && !keepsUnusedImports7(sf.fileName) && !readsAsValue7(sf, names);
   elidedImportMemo7.set(stmt, known);
   return known;
+}
+
+/** One binding of an import that stays (`import { Client, ClientOptions } from "pkg"`) in a provenance source, read only in types: what runs is
+ * the published build, which cannot name an export the package lacks and still load, so the source's mention of it is no link of Node's. The
+ * tsconfig is not asked: it keeps unused values, never a type, and the package's types may not resolve from the source tree. */
+function elidedBinding7(sf: ts.SourceFile, name: string): boolean {
+  return isProvenanceSourceFile(sf.fileName) && !readsAsValue7(sf, new Set([name]));
 }
 
 /** Whether the nearest tsconfig above the file may keep unused imports: it, or a config it extends by a relative path, says so, or it
