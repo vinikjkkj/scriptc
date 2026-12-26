@@ -8,10 +8,18 @@ import type { ClassInfo } from "./lowering/lower-classes.js";
 import type { Lowerer } from "./lowering/lowerer.js";
 
 const require = createRequire(import.meta.url);
-let cachedPath: string | null = null;
+let cachedPaths: readonly [string, string] | null = null;
 
-export function agentPortPath(): string {
-  return (cachedPath ??= tsgoPath(require.resolve("@scriptc/compiler/node-http-agent.ts")));
+/** The port's files: http.Agent's, then https.Agent's (which imports it). */
+export function agentPortPaths(): readonly [string, string] {
+  return (cachedPaths ??= [
+    tsgoPath(require.resolve("@scriptc/compiler/node-http-agent.ts")),
+    tsgoPath(require.resolve("@scriptc/compiler/node-https-agent.ts")),
+  ]);
+}
+
+export function isAgentPortFile(fileName: string): boolean {
+  return agentPortPaths().includes(fileName);
 }
 
 /** Which builtin Agent a symbol names ("http" / "https"), or null. */
@@ -38,7 +46,7 @@ export function nodeAgentHeritage(checker: ts.TypeChecker, expr: ts.Expression):
 
 /** The port's class in this program, or undefined when no class extends a builtin Agent. */
 export function agentPortInfo(L: Lowerer, name: "Agent" | "HttpsAgent"): ClassInfo | undefined {
-  const port = L.program.getSourceFile(agentPortPath());
+  const port = L.program.getSourceFile(agentPortPaths()[name === "HttpsAgent" ? 1 : 0]);
   const decl = port?.statements.find((s): s is ts.ClassDeclaration => ts.isClassDeclaration(s) && s.name?.text === name);
   const symbol = decl?.name ? L.checker.getSymbolAtLocation(decl.name) : undefined;
   return symbol ? L.classBySymbol.get(symbol) : undefined;
@@ -46,7 +54,7 @@ export function agentPortInfo(L: Lowerer, name: "Agent" | "HttpsAgent"): ClassIn
 
 /** The IR name of one of the port's exported functions. */
 export function agentPortFunction(L: Lowerer, name: string): string | null {
-  const port = L.program.getSourceFile(agentPortPath());
+  const port = L.program.getSourceFile(agentPortPaths()[name === "scIsHttpsAgent" ? 1 : 0]);
   const decl = port?.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name);
   const symbol = decl?.name ? L.checker.getSymbolAtLocation(decl.name) : undefined;
   const sig = symbol ? L.fnSigsBySymbol.get(symbol) : undefined;
@@ -71,23 +79,26 @@ export function nativeAgentOptions(args: ts.NodeArray<ts.Expression> | undefined
 
 const NATIVE_AGENT_KEYS = new Set(["keepAliveMsecs", "maxSockets", "maxFreeSockets", "timeout", "port", "scheduling"]);
 
-export function programNeedsAgentPort(program: ts.Program): boolean {
+/** The port files this program needs: none, http.Agent's, or both (an https.Agent is extended or built with options). */
+export function agentPortRoots(program: ts.Program): string[] {
   let checker: ts.TypeChecker | null = null;
-  let found = false;
+  let http = false;
+  let https = false;
   for (const sf of program.getSourceFiles()) {
     if (sf.isDeclarationFile || !sf.text.includes("Agent") || !(sf.text.includes("extends") || sf.text.includes("new "))) continue;
     ts.walkPreorder(sf, (n) => {
-      if (found) return undefined;
-      if (ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ExtendsKeyword && n.types.length === 1) {
-        checker ??= program.getTypeChecker();
-        if (nodeAgentHeritage(checker, n.types[0]!.expression) !== null) found = true;
-      } else if (ts.isNewExpression(n) && !nativeAgentOptions(n.arguments)) {
-        checker ??= program.getTypeChecker();
-        if (nodeAgentHeritage(checker, n.expression) !== null) found = true;
-      }
+      if (https) return undefined;
+      let used: ts.Expression | null = null;
+      if (ts.isHeritageClause(n) && n.token === ts.SyntaxKind.ExtendsKeyword && n.types.length === 1) used = n.types[0]!.expression;
+      else if (ts.isNewExpression(n) && !nativeAgentOptions(n.arguments)) used = n.expression;
+      if (used === null) return undefined;
+      checker ??= program.getTypeChecker();
+      const module = nodeAgentHeritage(checker, used);
+      if (module !== null) http = true;
+      if (module === "https") https = true;
       return undefined;
     });
-    if (found) return true;
+    if (https) break;
   }
-  return false;
+  return agentPortPaths().slice(0, https ? 2 : http ? 1 : 0);
 }
