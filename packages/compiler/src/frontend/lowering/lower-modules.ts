@@ -3106,7 +3106,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
             // before the first assignment answers Node's undefined.
             const bangT = ts.isIdentifier(decl.name) && nameNode === decl.name
               ? (L.bangWidens(decl, type, locOf(decl)) ?? L.lyingBindWidens(decl, type))
-              : null;
+              : ts.isBindingElement(nameNode.parent) ? L.lyingElementWidens(nameNode.parent, type) : null;
             const window = bangT !== null ? { type: bangT, tdz: false } : preDeclarationSlot(L, sf, symbol, nameNode, decl, type);
             type = window.type;
             // `var parseLine = module.exports.parseLine = function () {}` binds a

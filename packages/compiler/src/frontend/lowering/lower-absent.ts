@@ -91,12 +91,11 @@ function shapeOf(L: Lowerer, decl: ts.VariableDeclaration): Shape | null {
 /** Does any later use of the binding take the value in a way a plain slot
  * answers wrongly when it is absent: a member use / call (Node's TypeError
  * at the use) or arithmetic (NaN)? */
-function hasAbsentSensitiveUse(L: Lowerer, decl: ts.VariableDeclaration, type: IrType): boolean {
-  if (!ts.isIdentifier(decl.name)) return false;
+function hasAbsentSensitiveUse(L: Lowerer, decl: ts.VariableDeclaration | ts.BindingElement, type: IrType): boolean {
+  if (decl.name === undefined || !ts.isIdentifier(decl.name)) return false;
   const name = decl.name.text;
-  const list = decl.parent;
-  if (!ts.isVariableDeclarationList(list) || !ts.isVariableStatement(list.parent)) return false;
-  const container = list.parent.parent;
+  const container = bindingScopeOf(decl);
+  if (container === null) return false;
   let found = false;
   const visit = (n: ts.Node): void => {
     if (found) return;
@@ -110,6 +109,48 @@ function hasAbsentSensitiveUse(L: Lowerer, decl: ts.VariableDeclaration, type: I
   };
   visit(container);
   return found;
+}
+
+/** The node whose uses of a binding are the binding's: the statement list
+ * around a declaration (a pattern element climbs to its pattern's host), a
+ * loop body, or a function for a parameter pattern. */
+export function bindingScopeOf(decl: ts.VariableDeclaration | ts.BindingElement): ts.Node | null {
+  let host: ts.Node = decl;
+  while (ts.isBindingElement(host)) host = host.parent.parent;
+  if (ts.isParameter(host)) return host.parent;
+  if (!ts.isVariableDeclaration(host)) return null;
+  const list = host.parent;
+  if (!ts.isVariableDeclarationList(list)) return null;
+  if (ts.isVariableStatement(list.parent)) return list.parent.parent;
+  return host !== decl && ts.isForOfStatement(list.parent) ? list.parent : null;
+}
+
+/** `[p, q] = arr`, `q` a record, instance, bool or string with a member use or
+ * arithmetic: the flagged binding `const q = arr[1]` gets (absentFlags).
+ * Null when the shape does not hold. */
+export function lowerAbsentElement(L: Lowerer, el: ts.BindingElement, srcRef: () => IrExpr, index: number, elem: IrType): IrStmt[] | null {
+  const name = el.name;
+  // Numbers have the undefined marker of their own (holeOnMiss).
+  if (name === undefined || !ts.isIdentifier(name) || elem.kind === "f64" || !flaggableKind(elem)) return null;
+  const symbol = L.checker.getSymbolAtLocation(name);
+  if (!symbol || L.globalsBySymbol.has(symbol)) return null;
+  let host: ts.Node = el;
+  while (ts.isBindingElement(host)) host = host.parent.parent;
+  // `let`, `var` and parameters can be reassigned, which the flag would not see.
+  if (!ts.isVariableDeclaration(host) || !ts.isVariableDeclarationList(host.parent) || (host.parent.flags & ts.NodeFlags.Const) === 0) return null;
+  if (plainKind(elem) && L.bindHasEvidence(el)) return null;
+  if (!hasAbsentSensitiveUse(L, el, elem)) return null;
+  const own = L.mapTypeOf(L.typeOf(name));
+  const source = srcRef();
+  if (own === null || !typeEquals(own, elem) || source.type.kind !== "array") return null;
+  const loc = locOf(el);
+  const arr = source as IrExpr & { type: { kind: "array" } };
+  const at: IrExpr = { kind: "numLit", value: index, type: F64, loc };
+  const ok: IrExpr = { kind: "arrIntrinsic", method: "hasIndex", receiver: arr, args: [at], type: BOOL, loc };
+  const init: Init = elem.kind === "bool"
+    ? { pre: [], ok, val: { kind: "arrayGet", arr, index: at, type: elem, inRange: true, loc }, type: elem }
+    : { pre: [], ok, val: { kind: "arrayGet", arr, index: at, type: elem, loc }, type: elem, tryGet: { kind: "arrayGet", arr, index: at, type: elem, tryRef: true, loc } };
+  return declareFlagged(L, name, init, loc);
 }
 
 /** Candidate test shared by locals and globals (purely syntactic). */
@@ -201,11 +242,15 @@ export function lowerAbsentLocal(L: Lowerer, decl: ts.VariableDeclaration): IrSt
   // A declared type the element/arm type does not equal needs the ordinary
   // coercion (width subtyping, upcast): not this path.
   if (!typeEquals(init.type, declType)) return null;
-  const okLocal = L.declareHiddenLocal(`${decl.name.text}%ok`, BOOL);
-  const v = L.declareLocal(decl.name, decl.name.text, init.type, true);
-  const bsym = L.checker.getSymbolAtLocation(decl.name);
+  return declareFlagged(L, decl.name, init, loc);
+}
+
+function declareFlagged(L: Lowerer, name: ts.Identifier, init: Init, loc: SrcLoc): IrStmt[] | null {
+  const okLocal = L.declareHiddenLocal(`${name.text}%ok`, BOOL);
+  const v = L.declareLocal(name, name.text, init.type, true);
+  const bsym = L.checker.getSymbolAtLocation(name);
   if (!bsym) return null;
-  const fake = { name: `${decl.name.text}%ok` } as unknown as ts.Symbol;
+  const fake = { name: `${name.text}%ok` } as unknown as ts.Symbol;
   const ctx = L.ctx;
   ctx.scopes[ctx.scopes.length - 1]!.set(fake, okLocal);
   L.absentFlags.set(bsym, { sym: fake, global: null });

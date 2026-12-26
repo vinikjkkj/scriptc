@@ -12,7 +12,7 @@ import type { Lowerer } from "./lowerer.js";
 import { lowerCastViewOverrideWrite } from "./lower-instoverride.js";
 import { isEmitterMixinStatement } from "./lower-emitter-mixin.js";
 import { timersPromisesIntervalCallOf, lowerForAwaitTimersInterval, lowerForAwaitAsyncGenerator, lowerForOfGenerator, lowerYieldStarStatement, hasEscapingLabeledJump, genIterableOf, genIterableOpenCall } from "./lower-generators.js";
-import { RUNTIME_STREAM_CLASSES, canConvertToDyn, BIGINT, BOOL, isRefCounted, BYTES_U8, bytesValueType, CAUGHT, DYN, F64, IrExpr, IrGlobal, IrLocal, type IrRecordShape, IrStmt, IrType, JSVAL, SEARCH_PARAMS_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, isUnitType, shapeHasAccessorSlots, typeEquals } from "../../ir/nodes.js";
+import { strandTrap, RUNTIME_STREAM_CLASSES, canConvertToDyn, BIGINT, BOOL, isRefCounted, BYTES_U8, bytesValueType, CAUGHT, DYN, F64, IrExpr, IrGlobal, IrLocal, type IrRecordShape, IrStmt, IrType, JSVAL, SEARCH_PARAMS_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, isUnitType, shapeHasAccessorSlots, typeEquals } from "../../ir/nodes.js";
 import { PoisonError, boundIdentifiersOf, dynFallbackType, dynUndefinedExpr, importCallHandleType, neverTaintedJsType, nodeThrowExpr, stmtUsesIsland, uncheckedOverloadHandleCall } from "./lowerer.js";
 import { dtsTwinOwnedConst, wholeExportRootRebindable } from "./lower-modules.js";
 import { builtinImportAwaitSpecOf, builtinImportBindingStmts, dynImportBindingDeclOf, dynImportBindingStmts } from "./lower-island.js";
@@ -27,7 +27,7 @@ import { lowerWrtcWrite } from "./lower-wrtc.js";
 import { isProvenanceSourceFile } from "../provenance-registry.js";
 import { ambientUndefVarRootOf, lowerImportEquals, nsUndefRead, nsWritableTarget, trapDeclRootOf } from "./lower-namespaces.js";
 import { expandoWritableTarget, lowerExpandoAssignStmt } from "./lower-expando.js";
-import { bufferSpeciesAliasDecl, ForOfIterProjection, lowerForOfArrayIter, lowerForOfMap, lowerForOfUnionContainer, lowerForOfSearchParams, lowerForOfSet, objectIterOverIndexShape, strCharsCall } from "./lower-containers.js";
+import { bufferSpeciesAliasDecl, ForOfIterProjection, lowerForOfArrayIter, lowerForOfMap, lowerForOfUnionContainer, lowerForOfSearchParams, lowerForOfSet, objectIterOverIndexShape, strCharsCall, lowerNpmStaticSafeIndexRead } from "./lower-containers.js";
 import { jsLetWidened, jsWidenedCallBinding, bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, deadUnmappableBinding, implicitLocalFnInfoOf, implicitLocalFnNodeOf, islandRestFunctionLiteral, nullishExprUnitOf, nullishGenericBindingUnitOf, recordKeysArrayCall, hasOwnPropertyAliasDecl } from "./lower-calls.js";
 import { isMixinFnBinding, mixinResultBindingClassOf } from "./lower-mixins.js";
 import type { ClassInfo, ClassIteratorInfo } from "./lower-classes.js";
@@ -46,7 +46,7 @@ import { UNSUPPORTED, checkerPanicDiag, isCheckerPanic, requiresDynamicDiag } fr
 import { esOwnKeyOrder, isUnitOnlyBoundTsType, isUnitOnlyTsType, unitOnlyUnion, undefSlotWiden } from "../types.js";
 import { canonicalBuiltinModule, isRelativeSpecifier } from "../shared.js";
 import { probeNodeRequireRefusal } from "../npm.js";
-import { lowerAbsentGlobal, lowerAbsentLocal } from "./lower-absent.js";
+import { lowerAbsentElement, lowerAbsentGlobal, lowerAbsentLocal } from "./lower-absent.js";
 import { deadBranchSkippable, relativeRequireRefusal, statementAlwaysThrowsOnRequire } from "../require-throws.js";
 import { refusalMessage } from "./lower-requirestack.js";
 import { refuseWebCryptoFlowsAt } from "./lower-webcrypto-fence.js";
@@ -2260,6 +2260,14 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         // traps — so a defaulted position carries its own bounds test.
         if (el.initializer) {
           value = arrayPositionDefault(L, el, value, srcRef, i, srcType.elem, out);
+        } else if (srcType.kind === "array") {
+          if (ts.isIdentifier(el.name)) {
+            const flagged = lowerAbsentElement(L, el, srcRef, i, srcType.elem);
+            if (flagged) { out.push(...flagged); return; }
+            value = arrayPositionMaybeAbsent(L, el, srcRef, i, srcType.elem) ?? value;
+          } else {
+            out.push(nestedPatternPresent(L, el.name, srcRef, i));
+          }
         }
         L.bindPatternTarget(el.name, value, isLet, out);
       });
@@ -3089,6 +3097,56 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     return arrayPositionDefaultValue(L, name, el.initializer!, read, srcRef, index, elemT, bodyT, out);
   }
 
+/** `[p, q] = arr` with no default, `q` possibly past the end (Node binds
+   * undefined). The binding takes the answer `const q = arr[1]` takes: a
+   * number reads the number-undefined marker, an element type that has
+   * undefined (a `T | undefined` union, dyn) reads it, and a binding the
+   * program tests against undefined widens to `T | undefined`. Null keeps
+   * the plain read, which traps past the end (no representation). */
+  function arrayPositionMaybeAbsent(L: Lowerer, el: ts.BindingElement, srcRef: () => IrExpr, index: number, elemT: IrType): IrExpr | null {
+    const source = srcRef();
+    if (source.type.kind !== "array") return null;
+    const arr = source as IrExpr & { type: { kind: "array" } };
+    const loc = locOf(el);
+    const at: IrExpr = { kind: "numLit", value: index, type: F64, loc };
+    if (elemT.kind === "f64") return { kind: "arrayGet", arr, index: at, type: elemT, holeOnMiss: true, loc };
+    if (elemT.kind === "dyn" || (elemT.kind === "union" && L.armTag(elemT.unionId, UNDEFINED_T) >= 0)) {
+      const miss = L.unassignedSlotInit(elemT, loc);
+      if (miss === null) return null;
+      const inRange: IrExpr = { kind: "arrIntrinsic", method: "hasIndex", receiver: arr, args: [at], type: BOOL, loc };
+      return { kind: "ternary", cond: inRange, then: { kind: "arrayGet", arr, index: at, type: elemT, loc }, else_: miss, type: elemT, loc };
+    }
+    if (elemT.kind !== "string" && elemT.kind !== "bool" && elemT.kind !== "object" && elemT.kind !== "record") return null;
+    const name = el.name as ts.Identifier;
+    const symbol = L.checker.getSymbolAtLocation(name);
+    if (!symbol) return null;
+    // A file-scope binding's slot was decided at registration (lyingElementWidens).
+    if (L.globalsBySymbol.has(symbol) ? !L.bangSymbols.has(symbol) : !L.bindHasEvidence(el)) return null;
+    const own = L.mapTypeOf(L.typeOf(name));
+    if (own === null || !typeEquals(own, elemT)) return null;
+    const safe = lowerNpmStaticSafeIndexRead(L, arr, at, loc);
+    if (safe === null) return null;
+    L.bangSymbols.add(symbol);
+    return safe;
+  }
+
+/** `[[a], {b}] = arr`: a nested pattern over a position past the end is a
+   * catchable TypeError in Node. */
+  function nestedPatternPresent(L: Lowerer, pattern: ts.BindingPattern, srcRef: () => IrExpr, index: number): IrStmt {
+    const loc = locOf(pattern);
+    const first = pattern.elements[0];
+    const key = first !== undefined && ts.isObjectBindingPattern(pattern) && ts.isBindingElement(first)
+      ? (first.propertyName ?? first.name) : undefined;
+    const message = ts.isArrayBindingPattern(pattern)
+      ? "undefined is not iterable (cannot read property Symbol(Symbol.iterator))"
+      : key !== undefined && ts.isIdentifier(key)
+        ? `Cannot read properties of undefined (reading '${key.text}')`
+        : "Cannot destructure 'undefined' as it is undefined.";
+    const at: IrExpr = { kind: "numLit", value: index, type: F64, loc };
+    const inRange: IrExpr = { kind: "arrIntrinsic", method: "hasIndex", receiver: srcRef(), args: [at], type: BOOL, loc };
+    return { kind: "if", cond: inRange, then: [], else_: [strandTrap(message, loc)], loc };
+  }
+
 /** The array-position default core (the bounds test + undefined-arm
    * machinery), shared with destructuring ASSIGNMENT, whose target type
    * arrives from the existing binding instead of the checker. */
@@ -3808,10 +3866,12 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         })();
       let type = dynStays ? DYN : L.irTypeOf(name);
       if (type.kind === "void") L.badType(name, L.typeOf(name));
-      // A tuple slot Node may leave undefined (see tupleElementRead): the
-      // binding keeps the undefined-armed slot width.
+      // A tuple slot Node may leave undefined (see tupleElementRead), or an
+      // array position that may be past the end (arrayPositionMaybeAbsent):
+      // the binding keeps the undefined-armed slot width.
       if (
-        value.kind === "recordGet" && value.type.kind === "union" && type.kind !== "union" &&
+        (value.kind === "recordGet" || (symbol !== undefined && L.bangSymbols.has(symbol))) &&
+        value.type.kind === "union" && type.kind !== "union" &&
         L.armTag(value.type.unionId, UNDEFINED_T) >= 0 && typeEquals(L.stripUndefinedArm(value.type), type)
       ) {
         type = value.type;
@@ -10330,7 +10390,15 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
       // array traps (the arrayGet discipline, divergence 4's policy; JS
       // would answer undefined).
       const elemType = (srcType as IrType & { kind: "array" }).elem;
-      return { kind: "arrayGet", arr: tmpRef(), index: { kind: "numLit", value: i, type: F64, loc: locOf(at) }, type: elemType, loc: locOf(at) };
+      // An element type that can hold undefined answers it past the end, as the
+      // declaration form does (arrayPositionMaybeAbsent).
+      const read: IrExpr = { kind: "arrayGet", arr: tmpRef(), index: { kind: "numLit", value: i, type: F64, loc: locOf(at) }, type: elemType, loc: locOf(at) };
+      if (elemType.kind === "f64") return { ...read, holeOnMiss: true };
+      const miss = elemType.kind === "dyn" || (elemType.kind === "union" && L.armTag(elemType.unionId, UNDEFINED_T) >= 0)
+        ? L.unassignedSlotInit(elemType, locOf(at)) : null;
+      if (miss === null) return read;
+      const inRange: IrExpr = { kind: "arrIntrinsic", method: "hasIndex", receiver: tmpRef(), args: [{ kind: "numLit", value: i, type: F64, loc: locOf(at) }], type: BOOL, loc: locOf(at) };
+      return { kind: "ternary", cond: inRange, then: read, else_: miss, type: elemType, loc: locOf(at) };
     };
     elements.forEach((el, i) => {
       if (ts.isOmittedExpression(el)) return; // elision: position consumed, nothing assigned
