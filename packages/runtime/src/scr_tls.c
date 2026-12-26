@@ -2406,6 +2406,25 @@ void scr_tls_fetch_client_wrap(ScrNetSocket *sock, void *ctx) {
   scr_tls_cli_wrap(sock, ctx);
 }
 
+/* What of a client config decides whether a kept connection serves it: verification, the name verified and the CA. */
+static void scr_tls_pool_key(ScrJsonBuf *b, const void *ctx) {
+  const ScrTlsCli *c = (const ScrTlsCli *)ctx;
+  scr_jb_putc(b, c->reject ? '1' : '0');
+  scr_jb_putc(b, ':');
+  scr_jb_puts(b, c->verify_name);
+  for (const mbedtls_x509_crt *crt = &c->ca; crt != NULL && crt->raw.len > 0; crt = crt->next) {
+    scr_jb_putc(b, ':');
+    for (size_t i = 0; i < crt->raw.len; i++) scr_jb_putc(b, (char)crt->raw.p[i]);
+  }
+}
+
+static void scr_tls_pool_drop(void *ctx) { scr_tls_cli_free((ScrTlsCli *)ctx); }
+
+static void scr_tls_pool_install(void) {
+  scr_http_tls_pool_key = &scr_tls_pool_key;
+  scr_http_tls_pool_drop = &scr_tls_pool_drop;
+}
+
 ScrHttpClientReq *scr_https_request(ScrStr *host /*borrowed*/, double port,
                                      ScrStr *path /*borrowed*/, ScrStr *method /*borrowed*/,
                                      double timeout_ms, ScrArr *header_pairs /*borrowed*/,
@@ -2413,8 +2432,9 @@ ScrHttpClientReq *scr_https_request(ScrStr *host /*borrowed*/, double port,
                                      const char *ca /*borrowed, len 0 = none*/, size_t ca_len,
                                      ScrClosure *cb /*moves, nullable*/, ScrHttpRespFn fn) {
   ScrTlsCli *cli = scr_tls_cli_new(host, reject_unauthorized, ca, ca_len);
-  return scr_http_request_ex(host, port, path, method, timeout_ms, header_pairs, auto_end, cb,
-                              fn, 443, &scr_tls_cli_wrap, cli);
+  scr_tls_pool_install();
+  return scr_http_request_default_ex(host, port, path, method, timeout_ms, header_pairs, auto_end, cb,
+                                      fn, 443, &scr_tls_cli_wrap, cli);
 }
 
 /* https.get('https://host/path') — the URL-string spelling, sharing
@@ -2504,6 +2524,7 @@ ScrHttpClientReq *scr_https_request_agent(ScrStr *host /*borrowed*/, double port
   bool own = scr_http_agent_like != NULL && agent != NULL &&
              (agent->kind == SCR_DYN_OBJ || agent->kind == SCR_DYN_OBJINST);
   ScrTlsCli *cli = own ? NULL : scr_tls_cli_new(host, reject_unauthorized, ca, ca_len);
+  scr_tls_pool_install();
   return scr_http_request_agent_ex(host, port, path, method, timeout_ms, header_pairs, auto_end,
                                     agent, cb, fn, 443, &scr_tls_cli_wrap, cli);
 }
