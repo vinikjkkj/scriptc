@@ -159,6 +159,15 @@ if [ "${PGDIAG:-0}" = 1 ]; then
   rm -f "${traces[@]}"
   exit 0
 fi
+# lab/dynmysql: NUMSTAT=1 (with a counting target) runs the built binary once on the timed workload and prints the runtime's counters
+if [ "${NUMSTAT:-0}" = 1 ]; then
+  bin=${arms[0]#*:}
+  $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
+  ( cd "$TREE" && SCR_NUMSTAT=1 ZAPO_BENCH_STORE="$store" ZAPO_BENCH_JSON=1 timeout 3000 "$bin" > "$BENCH_WORK/result/numstat.stdout.txt" 2> "$BENCH_WORK/result/numstat.stderr.txt" ); echo "numstat run rc=$?"
+  grep -E "elapsed|perSec|messages" "$BENCH_WORK/result/numstat.stdout.txt" | head -12
+  grep NUMSTAT "$BENCH_WORK/result/numstat.stderr.txt" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # lab/dynmysql: LABCEN=1 (extra_env, with a target that carries scr_labcen.h) runs the built binary once and prints the dyn census
 if [ "${LABCEN:-0}" = 1 ]; then
   bin=${arms[0]#*:}
