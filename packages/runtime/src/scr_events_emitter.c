@@ -1339,6 +1339,27 @@ ScrArr *scr_emitter_listeners(ScrEmitter *em, ScrStr *name) {
   return out;
 }
 
+/* listeners(name) as a checked-dynamic array of the functions themselves. */
+ScrDyn *scr_emitter_listener_boxes(ScrEmitter *em, ScrStr *name) {
+  ScrDyn *out = scr_dyn_new_arr();
+  ScrEeBucket *b = em->reg ? scr_ee_bucket_find(em->reg, name->data, name->len) : NULL;
+  for (size_t i = 0; b != NULL && i < b->n; i++) {
+    const ScrDyn *p = &b->ls[i]->fnproto;
+    if (!b->ls[i]->has_fnproto) continue;
+    scr_dyn_arr_push(out, scr_dyn_new_func_src(scr_closure_retain(scr_dyn_fn_clo(p)), scr_dyn_fn_thunk(p),
+                                               scr_dyn_fn_arity_word(p), scr_dyn_fn_sig(p), scr_dyn_fn_name(p),
+                                               scr_dyn_fn_src(p)));
+  }
+  return out;
+}
+
+double scr_emitter_events_count(ScrEmitter *em) { return em->reg ? em->reg->ecount : 0; }
+
+ScrDyn *scr_emitter_max_value(ScrEmitter *em) {
+  if (em->reg && em->reg->max_set) return scr_dyn_new_num(em->reg->max);
+  return scr_dyn_retain(scr_dyn_undefined());
+}
+
 /* ── max listeners ────────────────────────────────────────────────────── */
 
 /* The checked-dynamic setMaxListeners ladder: non-numbers throw Node's
