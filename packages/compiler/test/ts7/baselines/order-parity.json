@@ -21295,6 +21295,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27483-a-generic-export-crossed-untyped-works-on-its-own-arrays/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27483-a-generic-export-crossed-untyped-works-on-its-own-arrays/lib.ts",
+    "<repo>/tests/corpus/27483-a-generic-export-crossed-untyped-works-on-its-own-arrays/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2749-async-lambda-into-union-promise-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2749-async-lambda-into-union-promise-slot.ts"

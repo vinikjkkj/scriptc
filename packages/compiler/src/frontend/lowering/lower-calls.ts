@@ -3276,7 +3276,12 @@ const SYMBOLIC_PAIR_BUDGET = 256;
         fenceGenericSignatureResult(L, ref, retTs);
         L.badType(ref, retTs);
       }
-      return internGenericInstance(L, ref, info, params, returnType, () => bindings);
+      // A parameter bound to the dynamic value reads as `any` in the body, as when an untyped call infers it: an array of
+      // it (`(K | undefined)[]`) is then a typed array of dynamic elements.
+      return internGenericInstance(L, ref, info, params, returnType, (tsBindings) => {
+        for (const [tp, bound] of bindings) if (bound.kind === "dyn") tsBindings.set(tp, L.checker.getAnyType());
+        return bindings;
+      });
     } finally {
       L.typeParamBindings = prevBindings;
       L.instantiationContext = prevContext;
