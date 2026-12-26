@@ -15,6 +15,7 @@
 import { lowerErasedMapArg } from "./lower-erasedmap.js";
 import { renameLiftedFunctions } from "./stable-names.js";
 import { markDeadSourceCrossings } from "../../ir/dead-source.js";
+import { aliasWidenedCasts } from "../../ir/widened-alias.js";
 import { compressFieldRunLoops } from "../../ir/field-run-loops.js";
 import { stdlibBufferTypes } from "../buffer-refinement.js";
 import { appendFileSync, readFileSync } from "node:fs";
@@ -4667,6 +4668,8 @@ export class Lowerer {
     // needs no interning, so it only has to wait for the WRITE SET, which
     // is not complete until the last body is lowered.
     this.reportRecordWidthCopies(functions);
+    // before the view rewrite: the rule reads plain member reads, and the view rewrite then covers the ones it adds
+    if (this.diags.length === 0 && !this.npmEmbedded) aliasWidenedCasts(functions, this.globalsList, this.shapes, this.unions);
     this.viewRewrite(functions);
     this.frozenArrayRewrite(functions);
     this.fenceDynArrFromOnStrandedBox(functions);

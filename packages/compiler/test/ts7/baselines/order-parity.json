@@ -31219,6 +31219,18 @@
     "<repo>/tests/fixtures/node-types/worker-pool.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27320-widened-const-table-read-through.ts": {
+   "order": [
+    "<repo>/tests/corpus/27320-widened-const-table-read-through.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27321-widened-const-table-kept-as-a-copy.ts": {
+   "order": [
+    "<repo>/tests/corpus/27321-widened-const-table-kept-as-a-copy.ts"
+   ],
+   "diags": []
   }
  }
 }
