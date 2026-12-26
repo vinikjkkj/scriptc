@@ -151,3 +151,32 @@ export function kindgateFuncLane(_soft: boolean, shape: IrRecordShape): boolean 
     shape.fields.every((f) => f.name === "name" || f.name === "length")
   );
 }
+
+/** Whether a SOLE arm walker of `t` differs from the ordinary one: `t` reaches, through array elements and unions with one
+ * arm besides undefined and null, a record that a hard cast takes as a VIEW of a class instance. A walker is SOLE when no
+ * sibling arm waits on its answer (it was reached from a checked cast through such unions and arrays only), so it may take
+ * the view and leave each member to its read, as the checked cast of the record itself does. */
+export function soleArmReachesView(
+  t: IrType,
+  records: ReadonlyMap<string, IrRecordShape>,
+  unions: ReadonlyMap<string, { readonly arms: readonly IrType[] }>,
+  takesView: (shape: IrRecordShape) => boolean,
+  seen: Set<string> = new Set(),
+): boolean {
+  if (t.kind === "array") return soleArmReachesView(t.elem, records, unions, takesView, seen);
+  if (t.kind === "union") {
+    if (seen.has(t.unionId)) return false;
+    seen.add(t.unionId);
+    const only = soleValueArm(unions.get(t.unionId)?.arms ?? []);
+    return only !== null && soleArmReachesView(only, records, unions, takesView, seen);
+  }
+  if (t.kind !== "record") return false;
+  const shape = records.get(t.shapeId);
+  return shape !== undefined && takesView(shape);
+}
+
+/** The one arm of a union that is not undefined or null, or null when there are none or several. */
+export function soleValueArm(arms: readonly IrType[]): IrType | null {
+  const values = arms.filter((a) => a.kind !== "undefinedT" && a.kind !== "nullT");
+  return values.length === 1 ? values[0]! : null;
+}
