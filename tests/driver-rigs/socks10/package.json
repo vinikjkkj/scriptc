@@ -1,0 +1,13 @@
+{
+  "name": "socks10-rig",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "socks-proxy-agent": "10.1.1",
+    "ws": "8.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/ws": "8.18.1"
+  }
+}

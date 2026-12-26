@@ -45,6 +45,30 @@ if [ "${driver#ws-peer}" != "$driver" ]; then
   echo "--- node stdout"; cat "$out/$driver.node.out"
   exit $rc
 fi
+# socks: the client behind psrv.mjs (on Node), once per kind of bind address the proxy can answer with.
+if [ "${driver#socks}" != "$driver" ]; then
+  openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 \
+    -keyout "$out/key.pem" -out "$out/cert.pem" 2> /dev/null || exit 1
+  export TLS_KEY=$out/key.pem TLS_CERT=$out/cert.pem
+  rc=0
+  for bind in 127.0.0.1 0.0.0.0; do
+    BIND=$bind timeout 200 node --no-warnings "${entry%/*}/psrv.mjs" node --no-warnings "$entry" > "$out/$driver.$bind.node.out" 2> "$out/$driver.$bind.node.err"
+    grep -q 'client exit 0$' "$out/$driver.$bind.node.out" \
+      || { echo "$driver bind $bind: the Node reference did not finish"; cat "$out/$driver.$bind.node.out" "$out/$driver.$bind.node.err"; exit 1; }
+    echo "--- node stdout, bind $bind"; cat "$out/$driver.$bind.node.out"
+    BIND=$bind timeout 200 node --no-warnings "${entry%/*}/psrv.mjs" "$bin" > "$out/$driver.$bind.bin.out" 2> "$out/$driver.$bind.bin.err"
+    if cmp -s "$out/$driver.$bind.node.out" "$out/$driver.$bind.bin.out"; then
+      echo "$driver bind $bind: stdout SAME ($(wc -c < "$out/$driver.$bind.node.out") bytes)"
+    else
+      echo "$driver bind $bind: stdout DIFFERS (node vs binary):"
+      diff "$out/$driver.$bind.node.out" "$out/$driver.$bind.bin.out" | head -40
+      tail -40 "$out/$driver.$bind.bin.err"
+      rc=1
+    fi
+  done
+  rm -f "$out/key.pem"
+  exit $rc
+fi
 # zapo-proxy is the client of a scenario: peer.mts (on Node) is the fake server, the CONNECT proxy and the phone. The Node
 # client runs first and has to finish the whole scenario, or there is no reference to compare with.
 if [ "${driver#zapo-proxy}" != "$driver" ]; then

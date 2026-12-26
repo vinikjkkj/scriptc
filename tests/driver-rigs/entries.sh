@@ -32,6 +32,9 @@ case "${base%-llvm}" in
   zapo-proxyperf)   entry=zapo-proxy/zapo-userperf.ts; extra=(--npm-static ws) ;;
   zapo-proxy114perf) entry=zapo-proxy114/zapo-userperf.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
+  # a SOCKS5 proxy by way of http.Agent (socks-proxy-agent 8 and 10); run against psrv.mjs on Node.
+  socks8)           entry=socks8/client.ts; extra=(--npm-static ws) ;;
+  socks10)          entry=socks10/client.ts; extra=(--npm-static ws) ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)

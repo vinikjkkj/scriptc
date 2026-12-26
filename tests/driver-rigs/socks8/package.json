@@ -1,0 +1,13 @@
+{
+  "name": "socks8-rig",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "socks-proxy-agent": "8.0.5",
+    "ws": "8.21.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/ws": "8.18.1"
+  }
+}
