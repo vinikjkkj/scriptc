@@ -1930,6 +1930,9 @@ static void scr_net_listen_any(ScrNetServer *s, double port, int backlog, ScrClo
   }
   s->fd = fd;
   s->listening = true;
+#ifdef SCR_LAYOUT_PROFILE
+  { extern void scr_layout_prof_net(int accepted); scr_layout_prof_net(0); }
+#endif
   s->emit_listening = true;
   s->bound_v6 = v6;
   scr_net_watch_read(fd, s, true);
@@ -2025,6 +2028,9 @@ static void scr_net_listen_at(ScrNetServer *s, double port, ScrStr *host /*borro
   }
   s->fd = fd;
   s->listening = true;
+#ifdef SCR_LAYOUT_PROFILE
+  { extern void scr_layout_prof_net(int accepted); scr_layout_prof_net(0); }
+#endif
   s->emit_listening = true;
   s->bound_v6 = v6;
   scr_str_release(s->bound_host);
@@ -2226,6 +2232,9 @@ static void scr_net_server_accept(ScrNetServer *srv) {
       return; /* EAGAIN or a transient failure: the next wake retries */
     }
     scr_net_nonblock(fd);
+#ifdef SCR_LAYOUT_PROFILE
+    { extern void scr_layout_prof_net(int accepted); scr_layout_prof_net(1); }
+#endif
     int one = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
     ScrNetSocket *sock = scr_net_sock_new();

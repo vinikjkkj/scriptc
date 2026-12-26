@@ -1,10 +1,13 @@
 /* Turns a --layout-profile run's log into the order file --layout-order reads (see runtime/src/scr_layout_prof.c for the log).
  *
- * The log holds, per epoch, the address of each function's first entry (relative to the image base). Epochs are separated by
- * SIGUSR1 during the profiled run, so a function's LAST epoch says how late in the run it was still needed: the order is
- *     last epoch (highest first)  ->  the steady set, then what stopped being needed earlier, down to startup-only (epoch 0 only)
- * and inside one tier the order the functions were first reached in that epoch. What the log never saw is cold and is simply not
- * listed (the consumer puts unlisted functions last). Symbols come from `nm` (binutils or llvm-nm): the binary is the one that ran. */
+ * The log names, per function that ran, the number of recording WINDOWS it ran in (the runtime re-arms its probes at the event loop's idle
+ * seam every half second), the last EPOCH it ran in and when it first ran in that epoch. An epoch ends only when the caller sends SIGUSR1.
+ *   - with the signal (two or more epochs): the order is last epoch (highest first), then first run. The steady set comes first, the code
+ *     that only startup needed last.
+ *   - without it: the order is window count (highest first), then first run. Code that keeps being run is in many windows, startup code in
+ *     the few that cover startup, so no one has to say where startup ended.
+ * What the log never saw is cold and is simply not listed (the consumer puts unlisted functions last). Symbols come from `nm` (binutils or
+ * llvm-nm): the binary is the one that ran. A version 1 log (one line per first entry and epoch) is still read. */
 import { execFileSync } from "node:child_process";
 
 interface Sym {
@@ -50,15 +53,38 @@ function symbolAt(syms: readonly Sym[], addr: number): string | undefined {
   return addr < s.addr + Math.max(s.size, 1) ? s.name : undefined;
 }
 
+/** What a profile says about the run itself: TCP servers that started listening and connections they accepted (version 2; else 0). */
+export function layoutProfileTraffic(profile: string): { listens: number; accepts: number } {
+  const head = /^# scr-layout-profile 2 [^\n]*? listens=(\d+) accepts=(\d+)/.exec(profile);
+  return head === null ? { listens: 0, accepts: 0 } : { listens: Number(head[1]), accepts: Number(head[2]) };
+}
+
+/** The function names a binary defines. */
+export function definedFunctionNames(exe: string): Set<string> {
+  return new Set(readSymbols(exe).map((s) => s.name));
+}
+
+interface Seen {
+  epoch: number;
+  first: number;
+  windows: number;
+}
+
 export function layoutOrderFromProfile(exe: string, profile: string): string {
   const lines = profile.split("\n");
-  const head = /^# scr-layout-profile 1 base=([0-9a-f]+) guards=(\d+) epochs=(\d+)/.exec(lines[0] ?? "");
-  if (head === null) throw new Error("layout-order: not a scr-layout-profile v1 file");
-  const base = parseInt(head[1]!, 16);
-  const entries: { epoch: number; off: number }[] = [];
+  const head = /^# scr-layout-profile ([12]) base=([0-9a-f]+) guards=(\d+) epochs=(\d+)/.exec(lines[0] ?? "");
+  if (head === null) throw new Error("layout-order: not a scr-layout-profile file (version 1 or 2)");
+  const version = Number(head[1]);
+  const base = parseInt(head[2]!, 16);
+  const entries: { off: number; epoch: number; first: number; windows: number }[] = [];
   for (let i = 1; i < lines.length; i++) {
-    const m = /^(\d+) ([0-9a-f]+)$/.exec(lines[i]!);
-    if (m !== null) entries.push({ epoch: Number(m[1]), off: parseInt(m[2]!, 16) });
+    if (version === 2) {
+      const m = /^([0-9a-f]+) (\d+) (\d+) (\d+)$/.exec(lines[i]!);
+      if (m !== null) entries.push({ off: parseInt(m[1]!, 16), epoch: Number(m[2]), first: Number(m[3]), windows: Number(m[4]) });
+    } else {
+      const m = /^(\d+) ([0-9a-f]+)$/.exec(lines[i]!);
+      if (m !== null) entries.push({ off: parseInt(m[2]!, 16), epoch: Number(m[1]), first: i, windows: 0 });
+    }
   }
   const syms = readSymbols(exe);
   // A PIE's symbols are image-relative (offset = address); a fixed-address executable's are absolute (base + offset).
@@ -68,20 +94,32 @@ export function layoutOrderFromProfile(exe: string, profile: string): string {
     return n;
   };
   const shift = hits(0) >= hits(base) ? 0 : base;
-  const last = new Map<string, { epoch: number; first: number }>();
-  entries.forEach((e, idx) => {
+  const seen = new Map<string, Seen>();
+  for (const e of entries) {
     const name = symbolAt(syms, e.off + shift);
-    if (name === undefined) return;
-    const cur = last.get(name);
-    if (cur === undefined || e.epoch > cur.epoch) last.set(name, { epoch: e.epoch, first: idx });
-  });
-  const ordered = [...last.entries()].sort((a, b) => (a[1].epoch !== b[1].epoch ? b[1].epoch - a[1].epoch : a[1].first - b[1].first));
-  const out: string[] = [`# scriptc layout order: ${ordered.length} functions, last-epoch tiers (highest first = steady set; epoch 0 only = startup-only)`];
+    if (name === undefined) continue;
+    const cur = seen.get(name);
+    if (cur === undefined) seen.set(name, { epoch: e.epoch, first: e.first, windows: e.windows });
+    else {
+      cur.windows = Math.max(cur.windows, e.windows);
+      if (e.epoch > cur.epoch) {
+        cur.epoch = e.epoch;
+        cur.first = e.first;
+      }
+    }
+  }
+  const signalled = Number(head[4]) > 1;
+  const tierOf = (s: Seen): number => (signalled || version === 1 ? s.epoch : s.windows);
+  const ordered = [...seen.entries()].sort((a, b) => (tierOf(a[1]) !== tierOf(b[1]) ? tierOf(b[1]) - tierOf(a[1]) : a[1].first - b[1].first));
+  const byWindows = !signalled && version === 2;
+  const out: string[] = [
+    `# scriptc layout order: ${ordered.length} functions, ${byWindows ? "window-count tiers (highest first = the code that keeps running)" : "last-epoch tiers (highest first = steady set; epoch 0 only = startup-only)"}`,
+  ];
   let tier = -1;
   for (const [name, v] of ordered) {
-    if (v.epoch !== tier) {
-      tier = v.epoch;
-      out.push(`# tier: last executed in epoch ${tier}`);
+    if (tierOf(v) !== tier) {
+      tier = tierOf(v);
+      out.push(byWindows ? `# tier: ran in ${tier} window(s)` : `# tier: last executed in epoch ${tier}`);
     }
     out.push(name);
   }

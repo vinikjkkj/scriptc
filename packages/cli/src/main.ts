@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { analyze, compile, compileC, compileKept, compileLibrary, layoutOrderFromProfile, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources } from "@scriptc/compiler";
+import { analyze, compile, compileC, compileKept, compileLibrary, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources } from "@scriptc/compiler";
 import { defaultExecutableName } from "./paths.js";
 import { runProfiling, splitArgv } from "./pgo.js";
 
@@ -66,7 +66,7 @@ Options:
                      do not pick up \`<entry>.scriptc-order.txt\` automatically
       --pgo          profile-guided layout in one command: an instrumented build, one
                      profiling run, the order file, and the final ordered binary.
-                     Requires --pgo-run and either --pgo-signal or --pgo-no-signal.
+                     Implied by --pgo-run, which is all it needs.
                      Writes \`<entry>.scriptc-order.txt\` (check it in) or the path
                      --layout-order-out names. Linux and macOS only.
                      An order-file edit later costs only the native compile and link when
@@ -84,15 +84,20 @@ Options:
                      {bin} in any word is replaced by the instrumented binary, which
                      is also exported as $SCR_PGO_BIN for a driver that starts it. The
                      program must exit (or be terminated: SIGTERM keeps the profile).
+                     The command has to DRIVE the program the way it is used: the order
+                     records what ran, so a server that is only started and stopped
+                     gains little. A run in which a listening program got no connection
+                     writes no order file, and neither does one that covers less than
+                     half of what the existing file lists.
       --pgo-signal <regex>
-                     send the epoch signal (SIGUSR1) to the profiled program when a
-                     line of the command's output first matches <regex>: put it where
-                     startup is over and the real work begins. The run fails if it
-                     never matches.
+                     optional: send the epoch signal (SIGUSR1) to the profiled program
+                     when a line of the command's output first matches <regex> (where
+                     startup is over and the real work begins). The order then puts what
+                     ran after it first. The run fails if it never matches. Without it
+                     the profiler counts in how many half-second windows each function
+                     ran and puts the code that keeps running first.
       --pgo-no-signal
-                     profile without an epoch signal: one epoch, so the order is
-                     first-reached order only (weaker for servers, whose steady-state
-                     code is what an epoch signal separates from startup).
+                     accepted and ignored: running without a signal is the default
       --pgo-timeout <seconds>
                      stop the profiling run after this long (default 120)
       --layout-order-out <path>
@@ -467,8 +472,8 @@ async function main(): Promise<number> {
     return result.binaryPath;
   };
 
-  if (values.pgo) {
-    if (command !== "build") fail(`--pgo is a build mode (scriptc build <entry> --pgo --pgo-run "<cmd>" ...)\n\n${USAGE}`);
+  if (values.pgo || values["pgo-run"] !== undefined) {
+    if (command !== "build") fail(`--pgo-run is a build mode (scriptc build <entry> --pgo-run "<cmd>" ...)\n\n${USAGE}`);
     if (values["from-kept"] || values["from-c"] || values["layout-profile"] || values["layout-order"] !== undefined) {
       fail(`--pgo drives its own instrumented and ordered builds: it cannot be combined with --from-kept, --from-c, --layout-profile or --layout-order\n\n${USAGE}`);
     }
@@ -478,8 +483,8 @@ async function main(): Promise<number> {
       fail(`--pgo needs --pgo-run "<cmd>": the profiling run executes your program and is never inferred\n\n${USAGE}`);
     }
     const sig = values["pgo-signal"];
-    if ((sig === undefined) === !values["pgo-no-signal"]) {
-      fail(`--pgo needs exactly one of --pgo-signal <regex> and --pgo-no-signal\n\n${USAGE}`);
+    if (sig !== undefined && values["pgo-no-signal"]) {
+      fail(`--pgo takes at most one of --pgo-signal <regex> and --pgo-no-signal\n\n${USAGE}`);
     }
     let signalRe: RegExp | null = null;
     if (sig !== undefined) {
@@ -515,7 +520,10 @@ async function main(): Promise<number> {
       if (!run.timedOut && run.exitCode !== 0) fail(`--pgo-run exited with status ${run.exitCode}; the profile of a failed run is not trusted`);
       if (run.timedOut) process.stderr.write(`pgo: the run reached --pgo-timeout (${timeoutS}s) and was stopped; its profile is used\n`);
       process.stderr.write(`pgo: 3/4 order file ${orderOut}\n`);
-      const text = layoutOrderFromProfile(profBin, readFileSync(profilePath, "utf8"));
+      const profile = readFileSync(profilePath, "utf8");
+      const text = layoutOrderFromProfile(profBin, profile);
+      const refusal = poorOrderRefusal(profBin, profile, text, orderOut);
+      if (refusal !== null) fail(refusal);
       writeFileSync(orderOut, text);
       process.stderr.write(`pgo: 4/4 ordered build\n`);
       const finalBinary = await build({ layoutOrder: orderOut });
@@ -545,6 +553,27 @@ async function main(): Promise<number> {
   }
   process.stdout.write(`${binary}\n`);
   return 0;
+}
+
+/** Why the order a profiling run gave must not be written, or null. A run nobody connected to records startup only; a run that covers far
+ * less than the file already there would replace a good order with a poor one. */
+function poorOrderRefusal(exe: string, profile: string, text: string, orderOut: string): string | null {
+  const listed = parseLayoutOrder(text).rank.size;
+  const kept = existsSync(orderOut) ? `${orderOut} was left as it was` : "no order file was written";
+  if (listed === 0) return `--pgo-run: the run recorded no function; ${kept}`;
+  const traffic = layoutProfileTraffic(profile);
+  if (traffic.listens > 0 && traffic.accepts === 0) {
+    return `--pgo-run: the program listened for connections and none arrived, so the run saw no traffic and recorded startup only; ${kept}. ` +
+      `Make the --pgo-run command send the program the requests it serves.`;
+  }
+  if (!existsSync(orderOut)) return null;
+  const defined = definedFunctionNames(exe);
+  const old = [...parseLayoutOrder(readFileSync(orderOut, "utf8")).rank.keys()].filter((n) => defined.has(n)).length;
+  if (old >= 100 && listed * 2 < old) {
+    return `--pgo-run: this run recorded ${listed} functions and ${orderOut} already lists ${old} functions of this program, more than twice as many; ` +
+      `${kept}. Run the program as it is used, or delete the file to replace it.`;
+  }
+  return null;
 }
 
 try {
