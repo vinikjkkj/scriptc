@@ -1434,6 +1434,8 @@ const LIB_FN_SYMS: Record<string, string> = {
   // two pointers positionally, which is exactly why the C entry takes the
   // signal FIRST — the IR row's order is the evaluation order it needs.
   "http.clientSignal": "scr_http_client_signal",
+  "http.agentLike": "scr_http_agent_like_value",
+  "http.clientAssignSocket": "scr_http_client_assign_socket",
   "http.clientDestroyed": "scr_http_client_destroyed",
   "http2.streamUndefCall": "scr_http2_stream_undef_call",
   "http.agentNew": "scr_http_agent_new",
@@ -19817,7 +19819,7 @@ class LlEmitter {
       B.line(`call void @${entry}(ptr ${args[0]!.name}, ptr ${args[1]!.name}, i1 ${args[2]!.name})`);
       return { name: "", type: e.type };
     }
-    if (e.fn === "net.serverOnConnection" || e.fn === "net.serverOnSecureConnection") {
+    if (e.fn === "net.serverOnConnection" || e.fn === "net.serverOnSecureConnection" || e.fn === "http.clientOnSocket") {
       // The plain and the TLS 'connection'-shaped listeners share one C
       // case (emit-exprs.ts): same adapter choice, two entry points.
       const cbT = e.args[1]!.type;
@@ -19825,7 +19827,7 @@ class LlEmitter {
       const args = e.args.map((a) => this.emitExpr(a));
       this.moveTemp(args[1]!);
       const adapter = cbT.params.length === 0 ? "scr_net_conn_thunk0" : "scr_net_conn_thunk_sock";
-      const entry = e.fn === "net.serverOnConnection" ? "scr_net_server_on_connection" : "scr_net_server_on_secure_connection";
+      const entry = e.fn === "http.clientOnSocket" ? "scr_http_client_on_socket" : e.fn === "net.serverOnConnection" ? "scr_net_server_on_connection" : "scr_net_server_on_secure_connection";
       this.declare(`declare void @${adapter}(ptr, ptr)`);
       this.declare(`declare void @${entry}(ptr, ptr, ptr, i1 zeroext)`);
       B.line(`call void @${entry}(ptr ${args[0]!.name}, ptr ${args[1]!.name}, ptr @${adapter}, i1 ${args[2]!.name})`);
