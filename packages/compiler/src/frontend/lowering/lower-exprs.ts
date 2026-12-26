@@ -2633,6 +2633,9 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         // A named import whose compiled twin is a LIVE export object (cjs-live-exports.ts): the
         // member is the bag's, read through the declaration's name.
         const liveTwin = twinSym ? liveNamedTwinOf(L, twinSym) : null;
+        // `const x = require(spec)` over an `export =` declaration resolves to the exported value's own symbol: x is the
+        // module.exports object itself, not a member named after the binding.
+        if (liveTwin !== null && L.cjsBindingRequireDepOf(expr) !== null) return liveBagRef(L, liveTwin, loc);
         if (liveTwin !== null) return { kind: "dynKeyGet", key: { kind: "strLit", value: expr.text, type: STRING, loc }, optional: true, value: liveBagRef(L, liveTwin, loc), type: DYN, loc };
         // ...and the same binding when the twin is NOT compiled: the
         // declaration module claims a value whose implementation this
