@@ -8,6 +8,7 @@
  * socket.remoteAddress, request.destroyed). Everything the lib declares
  * beyond these shapes fences member-qualified — never a generic
  * rejection, never silence. */
+import { agentPortInfo } from "../node-agent-port.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynUndefinedExpr, nodeThrowExpr } from "./lowerer.js";
@@ -5097,7 +5098,7 @@ function keptOptions(
   const type = L.mapTypeOf(valueType);
   const typed = type?.kind === "object" && L.classes.get(type.className)?.decl != null;
   // any and unknown have no mapping of their own, or map to the dynamic value
-  if (!typed && !((type === null || type.kind === "dyn") && !declaredNativeAgent(valueType))) return null;
+  if (!typed && !((type === null || type.kind === "dyn") && !(agentPortInfo(L, "Agent") === undefined && declaredNativeAgent(valueType)))) return null;
   // a spread or computed key keeps the walk's own refusal
   if (literal.properties.some((p) => nameOf(p) === null)) return null;
   const stmts: IrStmt[] = [];

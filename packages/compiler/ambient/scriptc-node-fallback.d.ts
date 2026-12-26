@@ -2917,14 +2917,20 @@ declare module "http" {
     destroy(): void;
     /* Node's exact key shape: host:port:localAddress[:family][:socketPath]. */
     getName(options?: { host?: string; port?: number; localAddress?: string; family?: number; socketPath?: string; [option: string]: unknown }): string;
+    /* The methods a subclass overrides (and reaches through super). */
+    createConnection(options: any, callback?: (err: Error | null, socket?: any) => void): any;
+    keepSocketAlive(socket: any): void;
+    reuseSocket(socket: any, request: any): void;
     maxSockets: number;
     maxFreeSockets: number;
     keepAliveMsecs: number;
     readonly keepAlive: boolean;
-    readonly protocol: string;
+    get protocol(): string;
+    set protocol(value: string);
     /* Settable — a portless request through this agent dials it (Node's
      * option merge). */
-    defaultPort: number;
+    get defaultPort(): number;
+    set defaultPort(value: number);
     readonly totalSocketCount: number;
     readonly sockets: { [key: string]: unknown[] };
     readonly freeSockets: { [key: string]: unknown[] };
@@ -3098,8 +3104,11 @@ declare module "node:tls" {
  * for Node's bundled roots. */
 declare module "https" {
   import { Server } from "net";
-  import { Agent, ClientRequest, IncomingMessage, ServerResponse } from "http";
-  export { Agent, Server };
+  import { Agent as HttpAgent, AgentOptions, ClientRequest, IncomingMessage, ServerResponse } from "http";
+  export class Agent extends HttpAgent {
+    constructor(options?: AgentOptions);
+  }
+  export { Server };
   export interface ServerOptions {
     cert: string | Uint8Array;
     key: string | Uint8Array;

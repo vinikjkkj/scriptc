@@ -40,6 +40,7 @@
  *    JSON.parse's wording rather than tsc's, the one message-text delta on
  *    that path (no snapshot pins it). */
 
+import { agentPortPath, programExtendsNodeAgent } from "./node-agent-port.js";
 import { builtinModules } from "node:module";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
@@ -441,6 +442,11 @@ function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { dispo
     baseRoots.push(...ctx);
     program = ts.createProgram(baseRoots, options, host);
   }
+  // A class extending http.Agent / https.Agent brings in the port of Node's Agent it extends.
+  if (programExtendsNodeAgent(program)) {
+    baseRoots.push(agentPortPath());
+    program = ts.createProgram(baseRoots, options, host);
+  }
   /* The two-phase ORACLE for the prescan`s spec-twin selection (see
    * provenanceSpecTwinsInProgram). Off by default -- the scan already put the
    * reached twins in baseRoots -- and reachable so a new driver`s selection can
@@ -738,6 +744,9 @@ export function checkPreflight(load: LoadResult): ScrDiagnostic[] {
     if (twin !== undefined && !withTwins.includes(twin)) withTwins.push(twin);
     withTwins.push(sf);
   }
+  // The Agent port imports only builtins and no program file imports it: it evaluates first.
+  const agentPort = load.program.getSourceFile(agentPortPath());
+  if (agentPort !== undefined && !withTwins.includes(agentPort)) withTwins.unshift(agentPort);
   load.moduleOrder = withTwins;
   load.startupCrash = startupCrash;
   return diags;
@@ -3144,7 +3153,7 @@ function preflight7(load: LoadResult): {
         sf.fileName !== ambient &&
         !sf.isDeclarationFile &&
         !sf.fileName.endsWith(".json") &&
-        (!isNodeModulesPath(sf.fileName) || npmStaticPackageOfPath(sf.fileName) !== null) &&
+        (!isNodeModulesPath(sf.fileName) || npmStaticPackageOfPath(sf.fileName) !== null || sf.fileName === agentPortPath()) &&
         // Workspace-linked shipped JS (see islandJsFile): its execution
         // home is the island exactly like node_modules JS, so no import
         // fences, no module edges, no statement counts from it. Its .ts
