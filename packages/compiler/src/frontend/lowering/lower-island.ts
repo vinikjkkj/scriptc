@@ -6,14 +6,15 @@ import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { STATS_T, BOOL, DYN, F64, IrExpr, IrStmt, IrType, JSVAL, MAX_ISLAND_CALLBACK_ARITY, STRING, URL_T, VOID, arrayOf, canBoxFuncIntoDyn, canMarshalTypedFuncIntoIsland, funcOf, islandPromisePayloadTag, isUnitType, typeEquals } from "../../ir/nodes.js";
 import { ISLAND_SURFACE, IslandFnEntry, STATIC_MATH_CONSTS, STATIC_MATH_FNS, boundaryIntoIslandMsg } from "./surfaces.js";
-import { requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/diagnostic.js";
+import { namespaceExportStubAdvice, requiresDynamicApiDiag, requiresDynamicPackageDiag } from "../../diagnostics/diagnostic.js";
 import { contextImportFiles, contextImportPattern, orderedImportsOf } from "../program.js";
 import { boundedImportSpecs, npmPackageOfSpec, packageInstalledFrom, resolveProjectImportSf7, canonicalBuiltinModule, isModuleExportsAccess, cjsExportAssignmentOf, cjsExportDiscardReason, cjsExportTargetLiteral, cjsHiddenAccessorExport, cjsInsertionOrderOf, dynamicImportSpecOf, isCjsJsFile, locOf, npmPackageNameOf, npmStaticDepSf7, provenanceTwinDepSf7, requireSpecOf, resolveImport } from "../program.js";
 import { isProvenanceSpecifier, provenanceInstalledCounterpart } from "../provenance-registry.js";
 import { runtimePackageOfTypesPackage } from "../shared.js";
 import { isRelativeSpecifier } from "../shared.js";
 import { dynamicImportModuleTargetOf, dynamicImportProgramTargetOf, staticDynImportBindingShape } from "./lower-modules.js";
-import { nodeSqliteValueOf, pureReemittable } from "./lower-exprs.js";
+import { declaredFnValueType, nodeSqliteValueOf, pureReemittable } from "./lower-exprs.js";
+import { untypedGenericValue } from "./lower-calls.js";
 import { isEsModuleStamp } from "./lower-stmts.js";
 import { liveBagRef, liveTwinOf } from "./cjs-live-exports.js";
 import { cjsLexedExportsOf, cjsLexerVisibleNames } from "../cjs-lexer.js";
@@ -1742,7 +1743,7 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
     // A CommonJS dependency whose export object is LIVE (cjs-live-exports.ts) reads each member from its bag.
     const liveSf = isCjsJsFile(dep) || dep.isDeclarationFile ? liveTwinOf(L, dep) : null;
     for (const [exportName, sym] of entries) {
-      const probe = exportDynValue(L, exportName, sym, loc);
+      const probe = exportDynValue(L, exportName, sym, loc, liveSf !== null);
       if (probe === null) continue;
       const value = liveSf !== null ? liveMemberRead(L, liveSf, exportName, loc) : probe;
       fields.push({ key: { kind: "strLit", value: exportName, type: STRING, loc }, value });
@@ -2442,13 +2443,12 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
    * builds (the island path's stance: Node resolves it; only the USE has
    * no compiled story). Null for exports that do not exist at runtime
    * (type-only). */
-  function exportDynValue(L: Lowerer, name: string, sym: ts.Symbol, loc: IrExpr["loc"]): IrExpr | null {
-    const trap = (what: string): IrExpr =>
-      dynTrapFnValue(
-        L,
-        `the '${name}' export is ${what} of the compiled program, which cannot cross into 'unknown' yet`,
-        loc,
-      );
+  function exportDynValue(L: Lowerer, name: string, sym: ts.Symbol, loc: IrExpr["loc"], discarded = false): IrExpr | null {
+    const trap = (what: string): IrExpr => {
+      const at = L.checker.declarationsOf(resolved)[0];
+      if (!discarded && at !== undefined) L.pushAdvice(namespaceExportStubAdvice(name, baseNameOf(at.getSourceFile().fileName), `it is ${what}`, locOf(at)));
+      return dynTrapFnValue(L, `the '${name}' export is ${what} of the compiled program, which cannot cross into 'unknown' yet`, loc);
+    };
     let resolved = sym;
     if (sym.flags & ts.SymbolFlags.Alias) {
       for (const d of L.checker.declarationsOf(sym)) {
@@ -2482,14 +2482,8 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
       (d) => ts.isFunctionDeclaration(d) && (ts.isSourceFile(d.parent) || L.nsBlocks.get(d.parent) === "flattened"),
     );
     if (sig && decl0) {
-      if (!sig.params.every((p) => p.mode === "required")) {
-        return trap("a function with optional, default, or rest parameters");
-      }
-      const funcType: IrType & { kind: "func" } = {
-        kind: "func",
-        params: sig.params.map((p) => p.type),
-        ret: sig.returnType,
-      };
+      // The same value the identifier spelling takes: an omitted argument arrives as undefined and the callee applies its default.
+      const funcType = declaredFnValueType(sig);
       if (!canBoxFuncIntoDyn(funcType, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
         return trap(`a function of type '${L.fmt(funcType)}'`);
       }
@@ -2501,7 +2495,14 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
         loc,
       };
     }
-    if (L.genericFnsBySymbol.has(resolved)) return trap("a generic function");
+    const generic = L.genericFnsBySymbol.get(resolved);
+    if (generic !== undefined) {
+      const value = untypedGenericValue(L, generic);
+      if (typeof value === "string") return trap(`a generic function (${value})`);
+      const valueType = value.type as IrType & { kind: "func" };
+      if (!canBoxFuncIntoDyn(valueType, (id) => L.shapes.get(id), (id) => L.unions.get(id))) return trap(`a generic function of type '${L.fmt(valueType)}'`);
+      return { kind: "dynFrom", value, type: DYN, loc };
+    }
     const flags = resolved.flags;
     if (flags & ts.SymbolFlags.Class) {
       // A class the program compiled crosses as its class VALUE (a classval box), the same box `new Cls` and `x instanceof Cls` read through; only a
