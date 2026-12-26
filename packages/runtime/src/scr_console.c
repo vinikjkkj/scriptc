@@ -52,6 +52,7 @@ extern long scr_closure_live_count(void); /* scr_closure.c */
 extern long scr_obj_live_count(void);     /* scr_object.c */
 extern long scr_union_live_count(void);   /* scr_union.c */
 extern long scr_dyn_live_count(void);     /* scr_json.c */
+extern void scr_smallint_audit(void);     /* scr_json.c */
 extern long scr_bytes_live_count(void);   /* scr_bytes.c */
 extern long scr_timers_live_count(void); /* scr_object.c (mirrored by scr_async.c) */
 extern long scr_netsock_live_count(void); /* scr_object.c */
@@ -72,6 +73,7 @@ extern long scr_jsval_live_count(void); /* scr_island.c */
 
 static void scr_rc_audit_at_exit(void) {
   if (scr_audit_release_hook != NULL) scr_audit_release_hook();
+  scr_smallint_audit();
   /* COROUTINES, reported and NOT exempted. The noun is the whole claim: this
    * counts FRAMES, never the values inside them -- the runtime is handed a
    * frame's size, never its owned-slot count, so a value total cannot be
