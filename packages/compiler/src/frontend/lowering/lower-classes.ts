@@ -5740,8 +5740,10 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
               // the owning WebSocket from another module) has no type of its
               // own: the declaring assignment says only `undefined`. It is a
               // checked-dynamic slot, which holds undefined and whatever is
-              // stored later.
-              const undefOnly = t !== undefined && (t.flags & ts.TypeFlags.Undefined) !== 0;
+              // stored later. JavaScript's `this[k] = null` says no more
+              // (ws's `event[kTarget] = this`, over the constructor's null).
+              const nullOnly = isJsSourceFile(decl.getSourceFile()) && t !== undefined && (t.flags & ts.TypeFlags.Null) !== 0;
+              const undefOnly = nullOnly || (t !== undefined && (t.flags & ts.TypeFlags.Undefined) !== 0);
               // A JavaScript `this[k] = {}` is an open object (agent-base
               // writes members into it from its methods), exactly like the
               // dotted spelling: an empty record could not take the write.
