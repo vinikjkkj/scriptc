@@ -8559,6 +8559,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(
               `(${cType(e.type).trim()})scr_emitter_off((ScrEmitter *)${arg(0)}, ${arg(1)}, ${arg(2)})`,
             );
+          case "http.statusCodes":
+            return finish(`scr_http_status_codes()`);
           case "emitter.bindNextThis":
             return finish(`scr_emitter_bind_next_this(${arg(0)})`);
           case "emitter.checkListener":

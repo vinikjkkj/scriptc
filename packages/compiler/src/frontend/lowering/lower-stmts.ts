@@ -11872,6 +11872,8 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
       if (shape && !shape.tuple) {
         const receiver = L.lowerExpr(stmt.expression);
         L.noteKeyEnumeration(receiver, loc, "for-in");
+        // A value already held checked-dynamic under a record type (http.STATUS_CODES): the dyn walk.
+        if (receiver.type.kind === "dyn") return lowerForInDyn(L, stmt, labels);
         if (receiver.type.kind !== "record") L.badType(stmt.expression, L.typeOf(stmt.expression));
         const rShape = L.shapes.get(receiver.type.shapeId);
         if (!rShape) throw new Error(`lowerer bug: unknown shape ${receiver.type.shapeId}`);

@@ -2682,6 +2682,11 @@ declare module "http" {
   /* IncomingMessage IS a Readable (see the interface below); the pipe
    * overload it inherits is typed in Writable. */
   import { Readable, Writable } from "stream";
+  /* Every status code's reason phrase, keyed by the code. */
+  export const STATUS_CODES: {
+    [code: number]: string | undefined;
+    [code: string]: string | undefined;
+  };
   /* http.Server: a net.Server plus the HTTP server's own members (Node's
    * http.Server.prototype). A plain net.Server has none of them, so the
    * members exist only on this type: a net.Server value refuses at build. */
