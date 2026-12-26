@@ -7,15 +7,17 @@ import * as ts from "./ts7/adapter.js";
 import { tsgoPath } from "./shared.js";
 import type { ClassInfo } from "./lowering/lower-classes.js";
 import type { Lowerer } from "./lowering/lowerer.js";
+import type { FnSig } from "./lowering/lower-calls.js";
 
 const require = createRequire(import.meta.url);
-let cachedPaths: readonly [string, string] | null = null;
+let cachedPaths: readonly [string, string, string] | null = null;
 
-/** The port's files: http.Agent's, then https.Agent's (which imports it). */
-export function agentPortPaths(): readonly [string, string] {
+/** The port's files: http.Agent's, https.Agent's (which imports it), and events.once's. */
+export function agentPortPaths(): readonly [string, string, string] {
   return (cachedPaths ??= [
     tsgoPath(require.resolve("@scriptc/compiler/node-http-agent.ts")),
     tsgoPath(require.resolve("@scriptc/compiler/node-https-agent.ts")),
+    tsgoPath(require.resolve("@scriptc/compiler/node-events-once.ts")),
   ]);
 }
 
@@ -53,9 +55,20 @@ export function agentPortInfo(L: Lowerer, name: "Agent" | "HttpsAgent"): ClassIn
   return symbol ? L.classBySymbol.get(symbol) : undefined;
 }
 
+/** An events.once port function's signature. */
+export function eventsOnceSig(L: Lowerer, fn: string): FnSig | null {
+  const port = L.program.getSourceFile(agentPortPaths()[2]);
+  const decl = port?.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === fn);
+  const symbol = decl?.name ? L.checker.getSymbolAtLocation(decl.name) : undefined;
+  const sig = symbol ? L.fnSigsBySymbol.get(symbol) : undefined;
+  if (sig !== undefined) L.noteEdge(sig.name);
+  return sig ?? null;
+}
+
 /** The IR name of one of the port's exported functions. */
 export function agentPortFunction(L: Lowerer, name: string): string | null {
-  const port = L.program.getSourceFile(agentPortPaths()[name === "scIsHttpsAgent" || name === "scHttpsAgentName" ? 1 : 0]);
+  const file = name === "scIsHttpsAgent" || name === "scHttpsAgentName" ? 1 : 0;
+  const port = L.program.getSourceFile(agentPortPaths()[file]);
   const decl = port?.statements.find((s): s is ts.FunctionDeclaration => ts.isFunctionDeclaration(s) && s.name?.text === name);
   const symbol = decl?.name ? L.checker.getSymbolAtLocation(decl.name) : undefined;
   const sig = symbol ? L.fnSigsBySymbol.get(symbol) : undefined;
@@ -142,7 +155,14 @@ export function agentProtoGetName(n: ts.Node): ts.Expression | null {
   return ts.isPropertyAccessExpression(proto) && proto.name.text === "prototype" ? proto.expression : null;
 }
 
-/** The port files this program needs: none, http.Agent's, or both (an https.Agent is extended or built with options). */
+/** Whether a source may call events.once: an import or require of "events" and the word. Over-including only compiles
+ * a function nothing reaches. */
+function callsEventsOnce(sf: ts.SourceFile): boolean {
+  return /["'](?:node:)?events["']/.test(sf.text) && /\bonce\b/.test(sf.text);
+}
+
+/** The port files this program needs: http.Agent's and https.Agent's (one is extended or built with options), and
+ * events.once's. */
 export function agentPortRoots(program: ts.Program): string[] {
   let checker: ts.TypeChecker | null = null;
   let http = false;
@@ -164,5 +184,6 @@ export function agentPortRoots(program: ts.Program): string[] {
     });
     if (https) break;
   }
-  return agentPortPaths().slice(0, https ? 2 : http ? 1 : 0);
+  const once = program.getSourceFiles().some((sf) => !sf.isDeclarationFile && callsEventsOnce(sf));
+  return [...agentPortPaths().slice(0, https ? 2 : http ? 1 : 0), ...(once ? [agentPortPaths()[2]] : [])];
 }
