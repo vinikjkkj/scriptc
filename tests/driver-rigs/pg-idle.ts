@@ -16,7 +16,7 @@ function reset(): Promise<void> {
   });
 }
 
-async function phase(name: string, port: number, admin: Client): Promise<void> {
+async function phase(name: string, port: number, admin: { query(text: string, values: unknown[]): Promise<unknown> }): Promise<void> {
   const pool = new Pool({ ...config, port });
   let errors = 0;
   let stamped = 0;
