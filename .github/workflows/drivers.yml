@@ -21,37 +21,25 @@ jobs:
           node-version-file: .node-version
       - run: pnpm install --frozen-lockfile && pnpm build
       - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - name: Build, time and count
+      - name: Build the typed stand-in, patch its closures by hand, time and count
         run: |
           set -eu
           cli=$PWD/packages/cli/dist/main.js
           cd lab-s3
           mkdir out
-          for b in c llvm; do
-            for v in v0 v1 v2 v3 v4 v5 v6 v7 untyped; do
-              src=$v.ts; [ $v = untyped ] && src=untyped.js
-              node $cli build $src -o out/$v-$b --backend $b > out/$v-$b.build.log 2>&1 || { cat out/$v-$b.build.log; exit 1; }
-            done
+          SCRIPTC_NO_CACHE=1 SCRIPTC_CC_ARGV=$PWD/out/argv.jsonl node $cli build v0.ts -o out/v0.exe --backend c > out/build.log 2>&1 || { cat out/build.log; exit 1; }
+          for m in reuse stack; do
+            python3 -I patch.py out/v0.c out/$m.c $m
+            python3 -I replay.py out/argv.jsonl out/v0.c out/$m.c $PWD/out/$m.exe
           done
-          for r in 1 2 3 4 5; do
-            for v in v0 v1 v2 v3 v4 v5 v6 v7 untyped; do
-              src=$v.ts; [ $v = untyped ] && src=untyped.js
-              echo "$v c $(out/$v-c 2>&1 >/dev/null | cut -c4-)"
-              echo "$v llvm $(out/$v-llvm 2>&1 >/dev/null | cut -c4-)"
-              echo "$v node $(node $src 2>&1 >/dev/null | grep ms | cut -c4-)"
-            done
-          done | tee out/times.txt
-          for b in c llvm; do
-            for v in v0 v1 v2 v3 v4 v5 v6 v7 untyped; do
-              for n in 20000 40000; do
-                valgrind --tool=callgrind --callgrind-out-file=out/$v-$b-$n.cg out/$v-$b $n > /dev/null 2>&1
-              done
-              echo "===== $v $b"
-              python3 split.py out/$v-$b-20000.cg out/$v-$b-40000.cg 20000
-            done
+          for r in 1 2 3 4 5; do for v in v0 reuse stack; do echo "$v $(out/$v.exe 2>&1 >/dev/null | cut -c4-)"; out/$v.exe 1000 | head -1; done; done | tee out/times.txt
+          for v in v0 reuse stack; do
+            for n in 20000 40000; do valgrind --tool=callgrind --callgrind-out-file=out/$v-$n.cg out/$v.exe $n > /dev/null 2>&1; done
+            echo "===== $v"
+            python3 split.py out/$v-20000.cg out/$v-40000.cg 20000
           done | tee out/split.txt
-          size out/*-c out/*-llvm | tee out/size.txt
-          rm out/v?-c out/v?-llvm out/untyped-c out/untyped-llvm
+          size out/*.exe | tee out/size.txt
+          rm out/*.exe
       - uses: actions/upload-artifact@v4
         if: always()
         with:
