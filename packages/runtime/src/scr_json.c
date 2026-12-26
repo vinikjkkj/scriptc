@@ -7520,7 +7520,7 @@ static bool scr_dyn_plain_length(const ScrDyn *d, double *out) {
     *out = (double)scr_str_utf16_len(d->v.str);
     return true;
   }
-  if (d->kind == SCR_DYN_BYTES && d->v.bytes->own == NULL && d->v.bytes->flavor != SCR_BF_DATAVIEW) {
+  if (d->kind == SCR_DYN_BYTES && scr_bytes_own_of(d->v.bytes) == NULL && d->v.bytes->flavor != SCR_BF_DATAVIEW) {
     *out = (double)d->v.bytes->len;
     return true;
   }
@@ -11170,7 +11170,7 @@ static ScrDyn *scr_dyn_native_own(const ScrDyn *d) {
 
 bool scr_dyn_key_delete(ScrDyn *recv, ScrStr *key) {
   if (recv != NULL && recv->kind == SCR_DYN_PROXY) return SCR_PX->del(recv, key);
-  if (recv != NULL && recv->kind == SCR_DYN_BYTES && !recv->static_copy && recv->v.bytes->own != NULL) {
+  if (recv != NULL && recv->kind == SCR_DYN_BYTES && !recv->static_copy && scr_bytes_own_of(recv->v.bytes) != NULL) {
     if (scr_bytes_own_ops->del(recv->v.bytes, key->data, key->len)) return true;
   }
   if (recv == NULL || recv->kind == SCR_DYN_UNDEF || recv->kind == SCR_DYN_NULL) {
@@ -11548,7 +11548,7 @@ ScrDyn *scr_dyn_idx_get(ScrDyn *d, double i, bool opt, ScrDyn *(*slow)(ScrDyn *,
    * parsing the key back. An own property would shadow it and a DataView has no elements, so both take the general read. */
   if (d->kind == SCR_DYN_BYTES && i >= 0.0) {
     const ScrBytes *b = d->v.bytes;
-    if (b->own == NULL && b->flavor != SCR_BF_DATAVIEW && i < (double)b->len) {
+    if (scr_bytes_own_of(b) == NULL && b->flavor != SCR_BF_DATAVIEW && i < (double)b->len) {
       size_t idx = (size_t)i;
       if ((double)idx == i) return scr_dyn_bytes_elem(b, idx);
     }
@@ -16087,7 +16087,7 @@ ScrDyn *scr_dyn_bytes_key_get(const ScrDyn *d, const ScrStr *k) {
   const char *kd = k->data;
   const size_t kl = k->len;
   /* An OWN named property shadows everything below, the prototype included. */
-  if (b->own != NULL) {
+  if (scr_bytes_own_of(b) != NULL) {
     ScrDyn *own = scr_bytes_own_ops->get(b, kd, kl);
     if (own != NULL) return scr_dyn_retain(own);
   }
@@ -16884,8 +16884,8 @@ ScrDyn *scr_dyn_objwalk(const ScrDyn *v, ScrObjWalk mode) {
       }
     }
     /* …then a bytes value's own NAMED properties, in insertion order. */
-    if (v->kind == SCR_DYN_BYTES && v->v.bytes->own != NULL) {
-      const ScrBytesOwn *t = v->v.bytes->own;
+    if (v->kind == SCR_DYN_BYTES && scr_bytes_own_of(v->v.bytes) != NULL) {
+      const ScrBytesOwn *t = scr_bytes_own_of(v->v.bytes);
       for (size_t i = 0; i < t->n; i++) {
         const ScrBytesOwnEnt *e = &t->ents[i];
         scr_dyn_objwalk_push(out, mode, e->key, e->klen, e->val);
@@ -17080,7 +17080,7 @@ static void scr_dyn_assign_from(ScrDyn *target, const ScrDyn *src) {
   } else if (src->kind == SCR_DYN_FUNC) {
     if (scr_closure_props(scr_dyn_fn_clo(src)) != NULL && !scr_exc_pending()) scr_dyn_sym_copy_enum(target, src);
   } else if (src->kind == SCR_DYN_BYTES) {
-    if (src->v.bytes->own != NULL && src->v.bytes->own->ext.syms != NULL && !scr_exc_pending()) scr_dyn_sym_copy_enum(target, src);
+    if (scr_bytes_own_of(src->v.bytes) != NULL && scr_bytes_own_of(src->v.bytes)->ext.syms != NULL && !scr_exc_pending()) scr_dyn_sym_copy_enum(target, src);
   } else if (src->kind == SCR_DYN_MAP) {
     if (scr_map_symx_table(src->v.map.m) != NULL && !scr_exc_pending()) scr_dyn_sym_copy_enum(target, src);
   }
@@ -17363,7 +17363,7 @@ bool scr_dyn_has_own(const ScrDyn *v, const ScrStr *key) {
     const ScrDyn *own = scr_handle_own_props(v);
     return own != NULL && scr_dyn_obj_has_own_prop(own, key->data, key->len);
   }
-  if (v->kind == SCR_DYN_BYTES && v->v.bytes->own != NULL &&
+  if (v->kind == SCR_DYN_BYTES && scr_bytes_own_of(v->v.bytes) != NULL &&
       scr_bytes_own_ops->get(v->v.bytes, key->data, key->len) != NULL) {
     return true;
   }
