@@ -898,6 +898,10 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "http.requestAgentCb": { argTypes: [STRING, F64, STRING, STRING, F64, arrayOf(STRING), BOOL, DYN, null], result: HTTPCLIENTREQ_T },
   "http.requestUrl": { argTypes: [STRING, STRING, BOOL], result: HTTPCLIENTREQ_T },
   "http.requestUrlCb": { argTypes: [STRING, STRING, BOOL, null], result: HTTPCLIENTREQ_T },
+  "http.requestOpts": { argTypes: [DYN, BOOL, BOOL], result: HTTPCLIENTREQ_T },
+  "http.requestOptsCb": { argTypes: [DYN, BOOL, BOOL, null], result: HTTPCLIENTREQ_T },
+  "https.requestOpts": { argTypes: [DYN, BOOL, BOOL], result: HTTPCLIENTREQ_T },
+  "https.requestOptsCb": { argTypes: [DYN, BOOL, BOOL, null], result: HTTPCLIENTREQ_T },
   // request(url, options[, cb]) — the URL row plus the option slots the
   // middle argument fills (timeout, headers).
   "http.requestUrlOpts": { argTypes: [STRING, STRING, F64, arrayOf(STRING), BOOL], result: HTTPCLIENTREQ_T },
@@ -5181,7 +5185,7 @@ function validateFunction(
         if (e.fn === "http.requestCb" || e.fn === "https.requestCb" ||
             e.fn === "http.requestUrlCb" || e.fn === "http.clientOnResponse" ||
             e.fn === "http.requestAgentCb" || e.fn === "https.requestAgentCb" ||
-            e.fn === "https.requestUrlCb" ||
+            e.fn === "https.requestUrlCb" || e.fn === "http.requestOptsCb" || e.fn === "https.requestOptsCb" ||
             e.fn === "http.requestUrlOptsCb" || e.fn === "https.requestUrlOptsCb" ||
             e.fn === "http.requestUrlAgentCb" || e.fn === "https.requestUrlAgentCb") {
           // The response listener: void, no params or exactly (res: httpReq).
@@ -5189,6 +5193,7 @@ function validateFunction(
             e.fn === "http.requestCb" ? 7
             : e.fn === "https.requestCb" ? 9
             : e.fn === "http.requestUrlCb" || e.fn === "https.requestUrlCb" ? 3
+            : e.fn === "http.requestOptsCb" || e.fn === "https.requestOptsCb" ? 3
             : e.fn === "http.requestUrlOptsCb" ? 5
             : e.fn === "https.requestUrlOptsCb" ? 7
             : e.fn === "http.requestUrlAgentCb" ? 6
