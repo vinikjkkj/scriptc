@@ -19981,6 +19981,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27271-empty-literal-object-filled-later.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27271-empty-literal-object-filled-later.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2728-instantiated-empty-mapped-type.ts": {
    "order": [
     "<repo>/tests/corpus/2728-instantiated-empty-mapped-type.ts"
