@@ -18,7 +18,7 @@ typedef struct ScrOwn {
   ScrDyn *error;       /* destroy(err)'s argument */
   ScrDyn *unique;      /* uniqueHeaders, lowercased names */
   ScrDyn *socket;      /* NULL until the socket is assigned */
-  ScrDyn *statics;     /* the typed listeners, as [event, function] pairs */
+  ScrDyn *typed_ls;    /* the typed listeners, as [event, function] pairs */
   double chunk_len, bytes_written;
   int corked;
   bool need_drain, assigned;
@@ -1727,9 +1727,9 @@ static void own_on(ScrHttpClientReq *c, int event, ScrClosure *cb /*moves*/, voi
   clo->caps[1] = b;
   ScrDyn *f = scr_dyn_new_func(clo, &static_thunk, 1, "()", "");
   own_listen_c(o, EVENT_NAMES[event], f, once);
-  if (o->statics == NULL) o->statics = scr_dyn_new_arr();
-  scr_dyn_arr_push(o->statics, scr_dyn_new_num(event));
-  scr_dyn_arr_push(o->statics, f);
+  if (o->typed_ls == NULL) o->typed_ls = scr_dyn_new_arr();
+  scr_dyn_arr_push(o->typed_ls, scr_dyn_new_num(event));
+  scr_dyn_arr_push(o->typed_ls, f);
 }
 
 /* ── native events ────────────────────────────────────────────────────── */
@@ -1796,20 +1796,20 @@ static void own_socket(ScrHttpClientReq *c, ScrNetSocket *sock) {
  * go: typed code cannot emit, and their captures are not traced. */
 static void own_settle(ScrHttpClientReq *c) {
   ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
-  if (o->statics == NULL) return;
-  for (size_t i = 0; i + 1 < o->statics->v.arr.len; i += 2) {
-    const char *event = EVENT_NAMES[(int)o->statics->v.arr.items[i]->v.num];
+  if (o->typed_ls == NULL) return;
+  for (size_t i = 0; i + 1 < o->typed_ls->v.arr.len; i += 2) {
+    const char *event = EVENT_NAMES[(int)o->typed_ls->v.arr.items[i]->v.num];
     ScrStr *name = scr_str_new(event, strlen(event));
-    scr_emitter_release(scr_emitter_off_dyn(o->ee, name, o->statics->v.arr.items[i + 1]));
+    scr_emitter_release(scr_emitter_off_dyn(o->ee, name, o->typed_ls->v.arr.items[i + 1]));
     scr_str_release(name);
   }
-  scr_dyn_release(o->statics);
-  o->statics = NULL;
+  scr_dyn_release(o->typed_ls);
+  o->typed_ls = NULL;
 }
 
 static void own_trace(void *p, void (*visit)(void *, void *), void *ctx) {
   ScrOwn *o = (ScrOwn *)p;
-  ScrDyn *const held[] = { o->st, o->methods, o->headers, o->chunks, o->path, o->error, o->unique, o->socket, o->statics };
+  ScrDyn *const held[] = { o->st, o->methods, o->headers, o->chunks, o->path, o->error, o->unique, o->socket, o->typed_ls };
   for (size_t i = 0; i < sizeof held / sizeof held[0]; i++)
     if (held[i] != NULL) visit(held[i], ctx);
   if (o->ee != NULL) visit(o->ee, ctx);
@@ -1818,7 +1818,7 @@ static void own_trace(void *p, void (*visit)(void *, void *), void *ctx) {
 static void own_free(void *p, bool collected) {
   ScrOwn *o = (ScrOwn *)p;
   if (!collected) {
-    ScrDyn *const held[] = { o->st, o->methods, o->headers, o->chunks, o->path, o->error, o->unique, o->socket, o->statics };
+    ScrDyn *const held[] = { o->st, o->methods, o->headers, o->chunks, o->path, o->error, o->unique, o->socket, o->typed_ls };
     for (size_t i = 0; i < sizeof held / sizeof held[0]; i++)
       if (held[i] != NULL) scr_dyn_release(held[i]);
     scr_emitter_release(o->ee);
