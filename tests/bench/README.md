@@ -4,6 +4,8 @@
 
 Inputs: `target` (candidate compiler), `base` (optional second compiler; both are built and measured on the same runner), `programs` (messaging-redis, messaging-mysql, messaging-postgres, messaging-sqlite, messaging-memory, rest), `reps`, `ir` (callgrind messages per scenario, 0 = off), `massif` (same, massif), `extra_env` (`K=V;K=V` exported for the build and the run; `@LAB@` = the candidate tree, `@OUT@` = the artifacts directory that is uploaded, `@BENCHSRC@` = the dispatched ref), `layout` (`order`: instrumented build, one run with SIGUSR1 where the work starts, order.txt, ordered build, ordered A/B'd against plain), `report` (functions per arm printed to the job log, default 40, 0 = off), `perf` (1: perf record per arm and Node, top leaves in the log), `variants` (plain, census), `backend`, `node_ref`, `node_heap_mb`, `tag`. `rest` needs `tests/bench/rest/zapo-rest-mysql.ts` (the REST app copy) in the dispatched ref.
 
+**mysql pool.** messaging-mysql builds its pool with `createMysqlPool` of `@zapo-js/store-mysql` (ten connections, `disableEval`), as the REST application does, for the Node and the compiled arms alike; `extra_env='PLAIN_POOL=1'` gives the raw mysql2 pool back. The result header names the pool. **mysql figures from before 63173473dc used the raw pool** (no `typeCast`, sixteen connections) **and are not comparable with later ones.**
+
 One job per program. The compiler under test is checked out from `target`; this directory, `tests/perf/dyncensus` and the clientbench transport come from the dispatched ref.
 
 | step | script | what |
