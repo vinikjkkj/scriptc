@@ -1,0 +1,15 @@
+{
+  "name": "zapo-wire-rig",
+  "private": true,
+  "dependencies": {
+    "@zapo-js/store-postgres": "1.4.0",
+    "pg": "8.23.1",
+    "ws": "8.21.0",
+    "zapo-js": "1.14.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.6",
+    "@types/pg": "8.11.0",
+    "tsx": "4.22.4"
+  }
+}
