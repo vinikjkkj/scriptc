@@ -1,0 +1,234 @@
+/* heaphole.so (LAB): where the free bytes of the main heap are at the resident peak. A thread watches statm; at each new resident maximum (steps of 2 MB) it forks and
+ * the child (a consistent copy: fork holds the allocator's locks) walks the glibc chunks and the runtime's 64 KiB cycle arenas and writes HA_OUT.
+ * HS_ONLY = the program's basename. HH_TRACEOFF = nm value of scr_cyc_trace_abs (to name what pins sparse pages). */
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <malloc.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+#define PG 4096u
+#define MAXPG (1u << 18)
+static char *out_path;
+static uint32_t freeb[MAXPG];  /* free bytes per page */
+static uint8_t resident[MAXPG];
+static uintptr_t lo, hi, exe_base;
+
+static void mark(uintptr_t a, uintptr_t e) {
+  if (a < lo) a = lo;
+  if (e > hi) e = hi;
+  while (a < e) {
+    size_t i = (a - lo) / PG;
+    uintptr_t stop = lo + (i + 1) * PG;
+    if (stop > e) stop = e;
+    if (i < MAXPG) freeb[i] += (uint32_t)(stop - a);
+    a = stop;
+  }
+}
+/* free bytes of [a,e) that sit on resident pages */
+static uint64_t res_bytes(uintptr_t a, uintptr_t e) {
+  uint64_t n = 0;
+  if (e > hi) e = hi;
+  while (a < e) {
+    size_t i = (a - lo) / PG;
+    uintptr_t stop = lo + (i + 1) * PG;
+    if (stop > e) stop = e;
+    if (i < MAXPG && resident[i]) n += stop - a;
+    a = stop;
+  }
+  return n;
+}
+static int bucket(size_t n) {
+  static const size_t edge[] = {64, 128, 512, 1024, 4096, 16384, 65536};
+  int i = 0;
+  while (i < 7 && n > edge[i]) i++;
+  return i;
+}
+static const char *bname[8] = {"<=64", "<=128", "<=512", "<=1k", "<=4k", "<=16k", "<=64k", ">64k"};
+
+typedef struct { void *next, **prevp, *raw, *freelist; unsigned char *bump, *lim; uint32_t used, stride; uint8_t blk, avail; } Chunk;
+#define NPIN 4096
+static struct { uint32_t stride; uintptr_t trace; uint64_t n, bytes; } pin[NPIN];
+static uint64_t glive_pin_n[8], glive_pin_b[8];
+static void pin_add(uint32_t stride, uintptr_t trace) {
+  size_t h = (stride * 31u + trace / 16) % NPIN;
+  for (int k = 0; k < NPIN; k++, h = (h + 1) % NPIN) {
+    if (!pin[h].n) { pin[h].stride = stride; pin[h].trace = trace; }
+    if (pin[h].stride == stride && pin[h].trace == trace) { pin[h].n++; pin[h].bytes += stride; return; }
+  }
+}
+
+static void analyse(long rss_kb) {
+  FILE *maps = fopen("/proc/self/maps", "r");
+  char line[512], exe[256];
+  ssize_t el = readlink("/proc/self/exe", exe, sizeof exe - 1);
+  exe[el > 0 ? el : 0] = 0;
+  while (fgets(line, sizeof line, maps)) {
+    unsigned long a, b;
+    if (sscanf(line, "%lx-%lx", &a, &b) != 2) continue;
+    if (strstr(line, "[heap]")) { lo = a; hi = b; }
+    if (!exe_base && *exe && strstr(line, exe)) exe_base = a;
+  }
+  fclose(maps);
+  if (!lo || (hi - lo) / PG > MAXPG) return;
+  int pm = open("/proc/self/pagemap", O_RDONLY);
+  size_t npg = (hi - lo) / PG;
+  for (size_t i = 0; i < npg; i++) {
+    uint64_t e = 0;
+    if (pread(pm, &e, 8, (off_t)((lo / PG + i) * 8)) == 8) resident[i] = (e >> 63) & 1;
+  }
+  const char *to = getenv("HH_TRACEOFF");
+  uintptr_t tab = to ? strtoull(to, 0, 16) : 0;
+  if (tab && tab < exe_base) tab += exe_base;
+
+  /* first pass: glibc chunks, then arenas */
+  uint64_t gfree_n[8] = {0}, gfree_b[8] = {0}, gfree_res[8] = {0}, glive_b = 0, gtop = 0, bad = 0, mism = 0;
+  uint64_t ar_chunks = 0, ar_live_b = 0, ar_free_b = 0, ar_free_res = 0, ar_uncarved_res = 0;
+  static uint64_t st_chunks[40], st_live[40], st_free[40];
+  uintptr_t p = lo;
+  while (p + 32 <= hi) {
+    size_t sz = *(size_t *)(p + 8) & ~(size_t)7;
+    if (sz < 32 || (sz & 15) || p + sz > hi) { bad++; break; }
+    if (p + sz + 16 > hi) { gtop = sz; mark(p + 16, p + sz); break; }
+    int inuse = *(size_t *)(p + sz + 8) & 1;
+    if (!inuse) {
+      int b = bucket(sz);
+      gfree_n[b]++;
+      gfree_b[b] += sz;
+      uintptr_t a = p + (sz >= 1024 ? 48 : 32), e = p + sz;
+      if (a < e) { mark(a, e); gfree_res[b] += res_bytes(a, e); }
+    } else {
+      glive_b += sz;
+      uintptr_t user = p + 16, base = (user + 255) & ~(uintptr_t)255;
+      Chunk *c = (Chunk *)base;
+      if (sz >= 65552 && sz <= 65600 && c->raw == (void *)user && c->stride >= 16 && c->stride <= 264 && !(c->stride & 7)) {
+        ar_chunks++;
+        uintptr_t first = base + 256, bump = (uintptr_t)c->bump, lim = (uintptr_t)c->lim;
+        unsigned cls = c->stride / 8;
+        st_chunks[cls]++;
+        static uint8_t isfree[65536 / 16 + 2];
+        memset(isfree, 0, sizeof isfree);
+        size_t carved = (bump - first) / c->stride, nf = 0;
+        for (void *h = c->freelist; h && nf <= carved; h = *(void **)((char *)h + 8)) {
+          uintptr_t a = (uintptr_t)h;
+          if (a < first || a >= bump || (a - first) % c->stride) { mism++; break; }
+          isfree[(a - first) / c->stride] = 1;
+          nf++;
+          mark(a, a + c->stride);
+          ar_free_b += c->stride;
+          ar_free_res += res_bytes(a, a + c->stride);
+        }
+        if (nf != carved - c->used) mism++;
+        st_live[cls] += c->used;
+        st_free[cls] += nf;
+        ar_live_b += (uint64_t)c->used * c->stride;
+        mark(bump, lim);
+        ar_uncarved_res += res_bytes(bump, lim);
+      }
+    }
+    p += sz;
+  }
+  /* page classes */
+  uint64_t res_pg = 0, whole = 0, part_n[4] = {0}, part_free[4] = {0};
+  for (size_t i = 0; i < npg; i++) {
+    if (!resident[i]) continue;
+    res_pg++;
+    uint32_t f = freeb[i] > PG ? PG : freeb[i];
+    if (f >= PG - 64) whole++;
+    else if (f) { int q = (int)(f * 4 / PG); if (q > 3) q = 3; part_n[q]++; part_free[q] += f; }
+  }
+  /* second pass: what is alive on pages that are at least 75% free but not wholly */
+  p = lo;
+  while (p + 32 <= hi) {
+    size_t sz = *(size_t *)(p + 8) & ~(size_t)7;
+    if (sz < 32 || (sz & 15) || p + sz + 16 > hi) break;
+    if (*(size_t *)(p + sz + 8) & 1) {
+      uintptr_t user = p + 16, base = (user + 255) & ~(uintptr_t)255;
+      Chunk *c = (Chunk *)base;
+      if (sz >= 65552 && sz <= 65600 && c->raw == (void *)user && c->stride >= 16 && c->stride <= 264 && !(c->stride & 7)) {
+        static uint8_t isfree[65536 / 16 + 2];
+        memset(isfree, 0, sizeof isfree);
+        uintptr_t first = base + 256, bump = (uintptr_t)c->bump;
+        size_t carved = (bump - first) / c->stride, nf = 0;
+        for (void *h = c->freelist; h && nf <= carved; h = *(void **)((char *)h + 8), nf++) {
+          uintptr_t a = (uintptr_t)h;
+          if (a < first || a >= bump || (a - first) % c->stride) break;
+          isfree[(a - first) / c->stride] = 1;
+        }
+        for (size_t k = 0; k < carved; k++) {
+          uintptr_t a = first + k * c->stride;
+          size_t i = (a - lo) / PG;
+          if (isfree[k] || i >= npg || !resident[i] || freeb[i] < PG * 3 / 4 || freeb[i] >= PG - 64) continue;
+          unsigned kind = *(uint8_t *)(a + 3) | ((*(uint32_t *)(a + 4) >> 28) << 8);
+          pin_add(c->stride, tab ? ((uintptr_t *)tab)[kind] : kind);
+        }
+      } else {
+        size_t i = (p - lo) / PG;
+        if (i < npg && resident[i] && freeb[i] >= PG * 3 / 4 && freeb[i] < PG - 64) { int b = bucket(sz); glive_pin_n[b]++; glive_pin_b[b] += sz; }
+      }
+    }
+    p += sz;
+  }
+  char tmp[512];
+  snprintf(tmp, sizeof tmp, "%s.tmp", out_path);
+  FILE *o = fopen(tmp, "w");
+  struct mallinfo2 m = mallinfo2();
+  fprintf(o, "HOLE rss_kb=%ld heap_kb=%zu heap_resident_kb=%llu inuse_kb=%zu fordblks_kb=%zu mmapped_kb=%zu\n", rss_kb, (size_t)(hi - lo) >> 10, (unsigned long long)res_pg * 4,
+          m.uordblks >> 10, m.fordblks >> 10, m.hblkhd >> 10);
+  uint64_t gf = 0, gr = 0;
+  for (int b = 0; b < 8; b++) { gf += gfree_b[b]; gr += gfree_res[b]; }
+  fprintf(o, "HOLE control walk_bad=%llu arena_freelist_mismatch=%llu glibc_free_walk_kb=%llu top_kb=%llu\n", (unsigned long long)bad, (unsigned long long)mism, (unsigned long long)gf >> 10, (unsigned long long)gtop >> 10);
+  fprintf(o, "HOLE free_resident_kb glibc_chunks=%llu arena_slots=%llu arena_uncarved=%llu | arenas=%llu live_kb=%llu\n", (unsigned long long)gr >> 10, (unsigned long long)ar_free_res >> 10,
+          (unsigned long long)ar_uncarved_res >> 10, (unsigned long long)ar_chunks, (unsigned long long)ar_live_b >> 10);
+  fprintf(o, "HOLE pages whole_free_kb=%llu", (unsigned long long)whole * 4);
+  for (int q = 0; q < 4; q++) fprintf(o, " part_free%d-%d%%: pages_kb=%llu free_kb=%llu", q * 25, q * 25 + 25, (unsigned long long)part_n[q] * 4, (unsigned long long)part_free[q] >> 10);
+  fprintf(o, "\n");
+  for (int b = 0; b < 8; b++)
+    if (gfree_n[b]) fprintf(o, "HOLE gfree %s n=%llu kb=%llu resident_kb=%llu\n", bname[b], (unsigned long long)gfree_n[b], (unsigned long long)gfree_b[b] >> 10, (unsigned long long)gfree_res[b] >> 10);
+  for (int c = 0; c < 40; c++)
+    if (st_chunks[c]) fprintf(o, "HOLE arena stride=%d chunks=%llu live_kb=%llu free_slots_kb=%llu\n", c * 8, (unsigned long long)st_chunks[c], (unsigned long long)st_live[c] * c * 8 >> 10, (unsigned long long)st_free[c] * c * 8 >> 10);
+  for (int b = 0; b < 8; b++)
+    if (glive_pin_n[b]) fprintf(o, "HOLE pin_glibc %s n=%llu kb=%llu\n", bname[b], (unsigned long long)glive_pin_n[b], (unsigned long long)glive_pin_b[b] >> 10);
+  for (int i = 0; i < NPIN; i++)
+    if (pin[i].n && pin[i].bytes >= 8192) fprintf(o, "HOLE pin_arena stride=%u trace=%llx n=%llu kb=%llu\n", pin[i].stride, (unsigned long long)(tab ? pin[i].trace - exe_base : pin[i].trace), (unsigned long long)pin[i].n, (unsigned long long)pin[i].bytes >> 10);
+  fclose(o);
+  rename(tmp, out_path);
+}
+
+static void *sample(void *arg) {
+  (void)arg;
+  long best = 0, page_kb = sysconf(_SC_PAGESIZE) / 1024;
+  const struct timespec nap = {0, 2000000};
+  for (;;) {
+    char s[128];
+    int fd = open("/proc/self/statm", O_RDONLY);
+    ssize_t n = fd < 0 ? -1 : read(fd, s, sizeof s - 1);
+    if (fd >= 0) close(fd);
+    if (n > 0) {
+      s[n] = 0;
+      long size, res;
+      if (sscanf(s, "%ld %ld", &size, &res) == 2 && res * page_kb >= best + 1024) {
+        best = res * page_kb;
+        pid_t c = fork();
+        if (c == 0) { analyse(best); _exit(0); }
+        if (c > 0) while (waitpid(c, 0, 0) < 0 && errno == EINTR) {}
+      }
+    }
+    nanosleep(&nap, NULL);
+  }
+  return NULL;
+}
+__attribute__((constructor)) static void start(void) {
+  const char *only = getenv("HS_ONLY"), *o = getenv("HA_OUT");
+  if (!only || !o || strcmp(program_invocation_short_name, only) != 0) return;
+  out_path = strdup(o);
+  pthread_t t;
+  if (pthread_create(&t, NULL, sample, NULL) == 0) pthread_detach(t);
+}
