@@ -31307,6 +31307,12 @@
     "<repo>/tests/fixtures/node-types/worker-pool.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts"
+   ],
+   "diags": []
   }
  }
 }
