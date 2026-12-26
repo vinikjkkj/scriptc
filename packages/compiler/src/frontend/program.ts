@@ -2518,6 +2518,61 @@ function cjsClassAttachments7(program: ts.Program, sf: ts.SourceFile, seen: Set<
   return out;
 }
 
+const earlyReadCycleExports = new WeakMap<ts.Program, Set<ts.SourceFile>>();
+
+/** True for a CommonJS module of a require cycle whose member can be read before its `exports.name =` statement ran: its export object is held as
+ * the run-time object (cjs-live-exports.ts), so that read answers what Node answers. */
+export function isEarlyReadCycleExports(program: ts.Program, sf: ts.SourceFile): boolean {
+  return earlyReadCycleExports.get(program)?.has(sf) === true;
+}
+
+/** Records `e.dep` for isEarlyReadCycleExports. A module that exports a class stays static: the run-time object does not hold a class export. */
+function markEarlyReadCycleExports7(program: ts.Program, importer: ts.SourceFile, e: CycleEdge, comp: readonly ts.SourceFile[]): void {
+  const decl = e.req?.decl;
+  if (decl === undefined || decl === null || !ts.isIdentifier(decl.name)) return;
+  const binding = decl.name.text;
+  const read = new Set<string>();
+  ts.walkPreorder(importer, (n) => {
+    if (ts.isPropertyAccessExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === binding) read.add(n.name.text);
+  });
+  const dep = e.dep;
+  const classes = new Set<string>();
+  let last: ts.Statement | null = null;
+  for (const stmt of dep.statements) {
+    if (ts.isClassDeclaration(stmt) && stmt.name !== undefined) classes.add(stmt.name.text);
+    if (!ts.isExpressionStatement(stmt)) continue;
+    let x: ts.Expression = stmt.expression;
+    const names: string[] = [];
+    while (ts.isBinaryExpression(x) && x.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(x.left) && x.left.expression.getText() === "exports") {
+      names.push(x.left.name.text);
+      x = x.right;
+    }
+    if (names.length === 0 || ts.isVoidExpression(x)) continue;
+    if (ts.isClassExpression(x) || (ts.isIdentifier(x) && classes.has(x.text))) return;
+    if (names.some((n) => read.has(n))) last = stmt;
+  }
+  if (last === null || !requiresCycleBefore7(program, dep, comp, last.getStart(dep))) return;
+  const at = last.getStart(dep);
+  if (!comp.some((m) => m.statements.some((s) => !(m === dep && s.getStart(dep) >= at) && runsCode7(s)))) return;
+  let marked = earlyReadCycleExports.get(program);
+  if (marked === undefined) earlyReadCycleExports.set(program, (marked = new Set()));
+  marked.add(dep);
+}
+
+/** True when `dep` requires a member of its cycle textually before `at`, or from inside a function. */
+function requiresCycleBefore7(program: ts.Program, dep: ts.SourceFile, comp: readonly ts.SourceFile[], at: number): boolean {
+  const members = new Set(comp);
+  let early = false;
+  ts.walkPreorder(dep, (n) => {
+    if (early || !ts.isCallExpression(n) || n.expression.getText() !== "require") return;
+    const spec = n.arguments[0];
+    if (spec === undefined || !ts.isStringLiteral(spec)) return;
+    const to = resolveImport7(program, dep, spec.text);
+    if (to !== null && to !== dep && members.has(to) && (n.getStart(dep) < at || inDeferredPosition7(n))) early = true;
+  });
+  return early;
+}
+
 /** tsc's `export class C` (`exports.C = void 0` above the class, `exports.C = C` below) is compiled as the class itself, which has no "not attached yet":
  * a member read before that statement ran must answer undefined and cannot. So a back edge onto such a module is admitted only when `importer` cannot
  * run before the statement: the exporter requires nothing of the cluster above it, or no top level that executes before it runs any code. */
@@ -2541,16 +2596,7 @@ function cjsClassExportBeforeCycleOffence7(
   const attach = cjsClassAttachments7(program, dep, new Set()).filter((a) => read.has(a.name)).at(-1);
   if (attach === undefined) return null;
   const at = attach.stmt.getStart(dep);
-  const members = new Set(comp);
-  let early = false;
-  ts.walkPreorder(dep, (n) => {
-    if (early || !ts.isCallExpression(n) || n.expression.getText() !== "require") return;
-    const spec = n.arguments[0];
-    if (spec === undefined || !ts.isStringLiteral(spec)) return;
-    const to = resolveImport7(program, dep, spec.text);
-    if (to !== null && to !== dep && members.has(to) && (n.getStart(dep) < at || inDeferredPosition7(n))) early = true;
-  });
-  if (!early) return null;
+  if (!requiresCycleBefore7(program, dep, comp, at)) return null;
   const ran = comp.flatMap((m) => m.statements.filter((s) => !(m === dep && s.getStart(dep) >= at)));
   const code = ran.find((s) => runsCode7(s));
   if (code === undefined) return null;
@@ -2754,7 +2800,7 @@ export function makeCycleAdmission(
     // it keeps the fence.
     if (e.stmt === undefined) {
       return comp.every((m) => m.isDeclarationFile || isCjsJsFile7(m))
-        ? cjsBackEdgeUseOffence7(program, importer, e, lineOf) ?? cjsClassExportBeforeCycleOffence7(program, importer, e, comp, lineOf)
+        ? cjsBackEdgeUseOffence7(program, importer, e, lineOf) ?? cjsClassExportBeforeCycleOffence7(program, importer, e, comp, lineOf) ?? (markEarlyReadCycleExports7(program, importer, e, comp), null)
         : "the cycle closes through a require() edge into a module cluster that is not all CommonJS";
     }
     const use = backEdgeUseOffence7(program, importer, e.stmt, evaluated);
