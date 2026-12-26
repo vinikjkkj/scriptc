@@ -20361,6 +20361,24 @@
     }
    ]
   },
+  "<repo>/tests/corpus/27136-an-emitter-member-read-from-an-instance-with-run-time-properties.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27136-an-emitter-member-read-from-an-instance-with-run-time-properties.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27137-concat-of-an-untyped-argument-onto-a-string-array.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27137-concat-of-an-untyped-argument-onto-a-string-array.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27138-new-through-a-class-value-with-a-string-or-url-parameter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27138-new-through-a-class-value-with-a-string-or-url-parameter.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts": {
    "order": [
     "<repo>/tests/corpus/2714-data-only-decl-file-interface.ts"
