@@ -2211,9 +2211,20 @@ static __attribute__((noinline, cold, minsize)) void scr_cyc_release_slow(void *
   if (scr_nroots >= (paced > base ? paced : base)) scr_collect_cycles();
 }
 
+#ifdef SCR_CYCLAB
+#include "scr_cyclab.h"
+static uint64_t lab_walked;
+#endif
+#ifdef SCR_CYCLAB
+__attribute__((noinline))
+#endif
 void scr_cyc_on_release(void *obj) {
   ScrCycHdr *h = scr_cyc_hdr(obj);
   h->color = SCR_CYC_PURPLE;
+#ifdef SCR_CYCLAB
+  lab_calls++;
+  if (!SCR_CYC_BUFFERED(h) && scr_nroots != scr_roots_cap) lab_insert(obj, __builtin_return_address(0), __builtin_return_address(1));
+#endif
   if (!SCR_CYC_BUFFERED(h)) {
     if (__builtin_expect(scr_nroots == scr_roots_cap, 0)) {
       scr_cyc_release_slow(obj); /* grows, inserts, and runs the trigger test */
@@ -2306,6 +2317,10 @@ static void scr_mark_gray(void *obj) {
   scr_wl_push(obj);
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
+#ifdef SCR_CYCLAB
+    lab_walked++;
+    lab_popped(o);
+#endif
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_cyc_mg_visit_fn, NULL);
   }
 }
@@ -2395,14 +2410,26 @@ void scr_collect_cycles(void) {
     void *obj = scr_roots[i];
     ScrCycHdr *h = scr_cyc_hdr(obj);
     if (h->color == SCR_CYC_PURPLE) {
+#ifdef SCR_CYCLAB
+      lab_walked = 0;
+#endif
       scr_mark_gray(obj);
+#ifdef SCR_CYCLAB
+      lab_root(obj, lab_walked);
+#endif
       h->w = (h->w & ~SCR_CYC_IDX_MASK) | (uint32_t)out;
       scr_roots[out++] = obj;
     } else {
       SCR_CYC_CLR_BUFFERED(h);
+#ifdef SCR_CYCLAB
+      lab_dropped++;
+#endif
     }
   }
   scr_nroots = out;
+#ifdef SCR_CYCLAB
+  lab_marked(out);
+#endif
   SCR_CS_PHASE_END(mark);
   SCR_CS_ADD(roots, scr_nroots);
 
@@ -2423,6 +2450,10 @@ void scr_collect_cycles(void) {
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but
    * never touch traced (white, already-accounted) edges. */
+#ifdef SCR_CYCLAB
+  if (scr_nwhite) lab_passes_freed++;
+  for (size_t i = 0; i < scr_nwhite; i++) lab_free_obj(scr_white[i]);
+#endif
   SCR_CS_PHASE_BEGIN();
   for (size_t i = 0; i < scr_nwhite; i++) {
     void *obj = scr_white[i];
