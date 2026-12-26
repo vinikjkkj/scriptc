@@ -20644,6 +20644,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/lib.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/two.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/fn.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/cn.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/back.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/cycle.cjs",
+    "<repo>/tests/corpus/27416-tsc-exported-class-through-a-namespace/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts": {
    "order": [
     "<repo>/tests/corpus/27501-record-parameter-of-an-untyped-callback-read-by-member.ts"
