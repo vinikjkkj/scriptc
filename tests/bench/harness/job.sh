@@ -76,6 +76,15 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+# lab/dynmysql: LABCEN=1 (extra_env, with a target that carries scr_labcen.h) runs the built binary once and prints the dyn census
+if [ "${LABCEN:-0}" = 1 ]; then
+  bin=${arms[0]#*:}
+  $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
+  ( cd "$TREE" && SCR_LABCEN_OUT="$BENCH_WORK/result/labcen-raw.txt" SCR_LABCEN_PLANT=1 ZAPO_BENCH_STORE="$store" ZAPO_BENCH_JSON=1 timeout 3000 "$bin" > "$BENCH_WORK/result/labcen.stdout.txt" 2> "$BENCH_WORK/result/labcen.stderr.txt" ); echo "labcen run rc=$?"
+  tail -5 "$BENCH_WORK/result/labcen.stderr.txt"; grep -E "elapsed|perSec|messages" "$BENCH_WORK/result/labcen.stdout.txt" | head -12
+  python3 "$BENCH_DIR/harness/labcen.py" "$bin" "$BENCH_WORK/result/labcen-raw.txt" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # lab/dynmysql-rows: ROWS=1 (extra_env) compares the final table contents of the compiled binaries with Node's
 if [ "${ROWS:-0}" = 1 ]; then
   if SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS= bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/plain" plain; then arms+=("plain:$BENCH_WORK/out/plain/messaging-$store-$BACKEND.bin"); fi
