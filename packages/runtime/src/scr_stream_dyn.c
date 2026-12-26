@@ -14,7 +14,7 @@ ScrError *scr_insp_unhandled_nonerr(const ScrDyn *payload);
  * and emitted unchanged on 'error'. */
 ScrStream *scr_stream_destroy_dyn(ScrStream *s, ScrDyn *d) {
   if (!scr_dyn_truthy(d)) return scr_stream_destroy(s, NULL);
-  if (scr_dyn_is_error_encoding(d)) {
+  if (scr_dyn_instanceof_error(d)) {
     ScrError *e = scr_error_from_dyn(d);
     ScrStream *r = scr_stream_destroy(s, e);
     scr_error_release(e);
