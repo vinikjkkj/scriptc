@@ -1,11 +1,8 @@
-/* http.Agent and https.Agent for a program that EXTENDS them: Node 24.15's lib/_http_agent.js and the Agent half of
- * lib/https.js, compiled as part of the program. `new http.Agent()` does not come here (it stays the native handle). */
+/* http.Agent as program code: Node 24.15's lib/_http_agent.js, for a program that extends it or constructs one that can
+ * keep a socket. `new http.Agent()` does not come here (it stays the native handle). https.Agent is node-https-agent.ts. */
 import { EventEmitter } from "node:events";
 import * as http from "node:http";
-import * as https from "node:https";
 import * as net from "node:net";
-import * as tls from "node:tls";
-
 
 function withCode(error: any, code: string): any {
   error.code = code;
@@ -90,6 +87,14 @@ function setRequestSocket(agent: Agent, req: any, socket: any): void {
   const agentTimeout: any = agent.options.timeout || 0;
   if (req.timeout === undefined || req.timeout === agentTimeout) return;
   socket.setTimeout(req.timeout);
+}
+
+/* /^timeout=(\d+)/ by hand: a regular expression would link the engine for this one line. */
+function timeoutHint(value: string): string {
+  if (!value.startsWith("timeout=")) return "";
+  let end = 8;
+  while (end < value.length && value.charCodeAt(end) >= 48 && value.charCodeAt(end) <= 57) end++;
+  return value.slice(8, end);
 }
 
 export class Agent extends EventEmitter {
@@ -334,7 +339,7 @@ export class Agent extends EventEmitter {
     if (response) {
       const keepAliveHint: any = response.headers["keep-alive"];
       if (keepAliveHint) {
-        const hint: any = /^timeout=(\d+)/.exec(String(keepAliveHint))?.[1];
+        const hint: any = timeoutHint(String(keepAliveHint));
         if (hint) {
           let serverHintTimeout: number = Number.parseInt(String(hint), 10) * 1000 - Number(this.agentKeepAliveTimeoutBuffer);
           serverHintTimeout = serverHintTimeout > 0 ? serverHintTimeout : 0;
@@ -366,140 +371,7 @@ export class Agent extends EventEmitter {
   }
 }
 
-function dialTls(options: any): any {
-  return tls.connect(options);
-}
-
-export class HttpsAgent extends Agent {
-  maxCachedSessions: any;
-  _sessionCache: any;
-  scSecureAgentPort: any;
-
-  constructor(options?: any) {
-    const merged: any = Object.assign({}, options);
-    merged.defaultPort ??= 443;
-    merged.protocol ??= "https:";
-    super(merged);
-    this.maxCachedSessions = this.options.maxCachedSessions;
-    if (this.maxCachedSessions === undefined) this.maxCachedSessions = 100;
-    const cache: any = {};
-    this.scSecureAgentPort = true;
-    cache.map = {};
-    cache.list = [];
-    this._sessionCache = cache;
-  }
-
-  createConnection(a0: any, a1?: any, a2?: any): any {
-    let options: any;
-    let cb: any;
-    if (a0 !== null && typeof a0 === "object") options = a0;
-    else if (a1 !== null && typeof a1 === "object") options = Object.assign({}, a1);
-    else if (a2 === null || typeof a2 !== "object") options = {};
-    else options = Object.assign({}, a2);
-    if (typeof a0 === "number") options.port = a0;
-    if (typeof a1 === "string") options.host = a1;
-    if (typeof a2 === "function") cb = a2;
-    else if (a2 === undefined && typeof a1 === "function") cb = a1;
-
-    if (options._agentKey) {
-      const session: any = this._getSession(options._agentKey);
-      if (session) {
-        const resumed: any = {};
-        resumed.session = session;
-        options = Object.assign(resumed, options);
-      }
-    }
-
-    const socket: any = dialTls(options);
-
-    if (options._agentKey) {
-      const key: any = options._agentKey;
-      socket.on("session", (session: any) => {
-        this._cacheSession(key, session);
-      });
-      socket.once("close", (err: any) => {
-        if (err) this._evictSession(key);
-      });
-    }
-    return socket;
-  }
-
-  getName(options: any = {}): any {
-    let name: string = String(super.getName(options));
-    name += ":";
-    if (options.ca) name += options.ca;
-    name += ":";
-    if (options.cert) name += options.cert;
-    name += ":";
-    if (options.clientCertEngine) name += options.clientCertEngine;
-    name += ":";
-    if (options.ciphers) name += options.ciphers;
-    name += ":";
-    if (options.key) name += options.key;
-    name += ":";
-    if (options.pfx) name += options.pfx;
-    name += ":";
-    if (options.rejectUnauthorized !== undefined) name += options.rejectUnauthorized;
-    name += ":";
-    if (options.servername && options.servername !== options.host) name += options.servername;
-    name += ":";
-    if (options.minVersion) name += options.minVersion;
-    name += ":";
-    if (options.maxVersion) name += options.maxVersion;
-    name += ":";
-    if (options.secureProtocol) name += options.secureProtocol;
-    name += ":";
-    if (options.crl) name += options.crl;
-    name += ":";
-    if (options.honorCipherOrder !== undefined) name += options.honorCipherOrder;
-    name += ":";
-    if (options.ecdhCurve) name += options.ecdhCurve;
-    name += ":";
-    if (options.dhparam) name += options.dhparam;
-    name += ":";
-    if (options.secureOptions !== undefined) name += options.secureOptions;
-    name += ":";
-    if (options.sessionIdContext) name += options.sessionIdContext;
-    name += ":";
-    if (options.sigalgs) name += JSON.stringify(options.sigalgs);
-    name += ":";
-    if (options.privateKeyIdentifier) name += options.privateKeyIdentifier;
-    name += ":";
-    if (options.privateKeyEngine) name += options.privateKeyEngine;
-    return name;
-  }
-
-  _getSession(key: any): any {
-    return this._sessionCache.map[key];
-  }
-
-  _cacheSession(key: any, session: any): void {
-    if (this.maxCachedSessions === 0) return;
-    if (this._sessionCache.map[key]) {
-      this._sessionCache.map[key] = session;
-      return;
-    }
-    if (this._sessionCache.list.length >= this.maxCachedSessions) {
-      const oldKey: any = this._sessionCache.list.shift();
-      delete this._sessionCache.map[oldKey];
-    }
-    this._sessionCache.list.push(key);
-    this._sessionCache.map[key] = session;
-  }
-
-  _evictSession(key: any): void {
-    const index: number = this._sessionCache.list.indexOf(key);
-    if (index === -1) return;
-    this._sessionCache.list.splice(index, 1);
-    delete this._sessionCache.map[key];
-  }
-}
-
-/* `v instanceof http.Agent` / `https.Agent` when a class extends one of them: the runtime's own agent, or a subclass instance. */
+/* `v instanceof http.Agent` when the port is in the program: the runtime's own agent, or a port instance. */
 export function scIsAgent(v: any): boolean {
   return v instanceof http.Agent || (typeof v === "object" && v !== null && v.scAgentPort === true);
-}
-
-export function scIsHttpsAgent(v: any): boolean {
-  return v instanceof https.Agent || (typeof v === "object" && v !== null && v.scSecureAgentPort === true);
 }

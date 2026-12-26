@@ -40,7 +40,7 @@
  *    JSON.parse's wording rather than tsc's, the one message-text delta on
  *    that path (no snapshot pins it). */
 
-import { agentPortPath, programNeedsAgentPort } from "./node-agent-port.js";
+import { agentPortPaths, agentPortRoots, isAgentPortFile } from "./node-agent-port.js";
 import { builtinModules } from "node:module";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
@@ -442,8 +442,9 @@ function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { dispo
     program = ts.createProgram(baseRoots, options, host);
   }
   // A class extending http.Agent / https.Agent, or one constructed with options, brings in the port of Node's Agent.
-  if (programNeedsAgentPort(program)) {
-    baseRoots.push(agentPortPath());
+  const portRoots = agentPortRoots(program);
+  if (portRoots.length > 0) {
+    baseRoots.push(...portRoots);
     program = ts.createProgram(baseRoots, options, host);
   }
   /* The two-phase ORACLE for the prescan`s spec-twin selection (see
@@ -744,8 +745,10 @@ export function checkPreflight(load: LoadResult): ScrDiagnostic[] {
     withTwins.push(sf);
   }
   // The Agent port imports only builtins and no program file imports it: it evaluates first.
-  const agentPort = load.program.getSourceFile(agentPortPath());
-  if (agentPort !== undefined && !withTwins.includes(agentPort)) withTwins.unshift(agentPort);
+  for (const path of [...agentPortPaths()].reverse()) {
+    const agentPort = load.program.getSourceFile(path);
+    if (agentPort !== undefined && !withTwins.includes(agentPort)) withTwins.unshift(agentPort);
+  }
   load.moduleOrder = withTwins;
   load.startupCrash = startupCrash;
   return diags;
@@ -3122,7 +3125,7 @@ function preflight7(load: LoadResult): {
         sf.fileName !== ambient &&
         !sf.isDeclarationFile &&
         !sf.fileName.endsWith(".json") &&
-        (!isNodeModulesPath(sf.fileName) || npmStaticPackageOfPath(sf.fileName) !== null || sf.fileName === agentPortPath()) &&
+        (!isNodeModulesPath(sf.fileName) || npmStaticPackageOfPath(sf.fileName) !== null || isAgentPortFile(sf.fileName)) &&
         // Workspace-linked shipped JS (see islandJsFile): its execution
         // home is the island exactly like node_modules JS, so no import
         // fences, no module edges, no statement counts from it. Its .ts
