@@ -198,7 +198,7 @@ static ScrDyn *make_fn(ScrDynThunk thunk, ScrDyn *a /*moves*/, ScrDyn *b /*moves
   ScrClosure *clo = scr_closure_new((void *)thunk, b != NULL ? 2 : 1);
   ScrDyn *v[2] = { a, b };
   for (int i = 0; i < (b != NULL ? 2 : 1); i++) {
-    ScrBox *box = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, &scr_dyn_trace_v);
+    ScrBox *box = scr_box_new_dyn();
     scr_box_set_ref(box, v[i]);
     clo->caps[i] = box;
   }
@@ -1727,7 +1727,7 @@ static void own_on(ScrHttpClientReq *c, int event, ScrClosure *cb /*moves*/, voi
   ScrBox *a = scr_box_new_obj(&static_retain_v, &static_release_v, NULL);
   scr_box_set_ref(a, s);
   clo->caps[0] = a;
-  ScrBox *b = scr_box_new_obj(&scr_dyn_retain_v, &scr_dyn_release_v, NULL);
+  ScrBox *b = scr_box_new_dyn();
   scr_box_set_ref(b, scr_dyn_new_num(event));
   clo->caps[1] = b;
   ScrDyn *f = scr_dyn_new_func(clo, &static_thunk, 1, "()", "");
