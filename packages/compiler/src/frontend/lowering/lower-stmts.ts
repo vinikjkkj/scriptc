@@ -2790,7 +2790,9 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
           type: shape.indexValue,
           loc,
         };
-        if (el.initializer) value = applyBindingDefault(L, el, value);
+        if (el.initializer) {
+          value = indexKeyDefault(L, el, el.initializer, srcRef, srcType.shapeId, shape.indexValue, propName, patternBindingType(L, el.name), loc);
+        }
         L.bindPatternTarget(el.name, value, isLet, out);
         continue;
       }
@@ -3120,6 +3122,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
    * alike (the caller's bindPatternTarget recurses through the latter). */
   function applyBindingDefault(L: Lowerer, el: ts.BindingElement, value: IrExpr): IrExpr {
     const name = el.name!; // callers skip nameless elisions
+    if (value.type.kind === "dyn") return dynDefault(L, el, el.initializer!, value, patternBindingType(L, name));
     if (value.type.kind !== "union") return value; // no undefined arm: dead default
     if (L.armTag(value.type.unionId, UNDEFINED_T) < 0) return value;
     const bodyT = patternBindingType(L, name);
@@ -3133,6 +3136,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
    * destructuring assignment, and the array-position bounds machinery. */
   function undefArmDefault(L: Lowerer, blame: ts.Node, init: ts.Expression, value: IrExpr, bodyT: IrType): IrExpr {
     const fieldType = value.type;
+    if (fieldType.kind === "dyn") return dynDefault(L, blame, init, value, bodyT);
     if (fieldType.kind !== "union") return value; // no undefined arm: dead default
     const undefTag = L.armTag(fieldType.unionId, UNDEFINED_T);
     if (undefTag < 0) return value;
@@ -3167,6 +3171,49 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     }
     const dflt = L.lowerExprExpecting(init, bodyT);
     return { kind: "ternary", cond: isUndef, then: dflt, else_: present, type: bodyT, loc };
+  }
+
+/** The default over a checked-dynamic read (a property of a `Record<string, unknown>`, an `unknown` field): it fires on the
+   * dyn undefined only (null keeps), and its expression runs only then. The read runs once. */
+  function dynDefault(L: Lowerer, blame: ts.Node, init: ts.Expression, value: IrExpr, targetT: IrType | null): IrExpr {
+    const loc = value.loc;
+    const bodyT = targetT && targetT.kind !== "void" ? targetT : DYN;
+    const got = L.declareHiddenLocal("%dflt", DYN);
+    const ref = (): IrExpr => ({ kind: "varRef", localId: got.id, type: DYN, loc });
+    const dflt = bodyT.kind === "dyn" ? L.coerceToExpected(L.lowerExpr(init), DYN) : L.lowerExprExpecting(init, bodyT);
+    if (bodyT.kind === "dyn" && dflt.type.kind !== "dyn") {
+      L.unsupported("SC1031", blame, `defaults of '${L.fmt(dflt.type)}' type over checked-dynamic sources (the value cannot convert into the checked-dynamic tree)`);
+    }
+    const present = bodyT.kind === "dyn" ? ref() : L.coerceInto(blame, ref(), bodyT);
+    const cond: IrExpr = { kind: "dynTest", test: "undefined", value: ref(), type: BOOL, loc };
+    return {
+      kind: "seqExpr",
+      stmts: [{ kind: "varDecl", localId: got.id, init: value, loc }],
+      result: { kind: "ternary", cond, then: dflt, else_: present, type: bodyT, loc },
+      type: bodyT,
+      loc,
+    };
+  }
+
+/** A defaulted read of a key an index-signature shape does not declare, where the value type carries no `undefined`: a
+   * missing key takes the default (the plain keyed read would throw there). An inherited key of a crossed record counts as
+   * present. A dyn or undefined-armed value type needs no test: the read itself answers undefined. */
+  function indexKeyDefault(L: Lowerer, blame: ts.Node, init: ts.Expression, srcRef: () => IrExpr, shapeId: string,
+    valueT: IrType, key: string, targetT: IrType | null, loc: SrcLoc,): IrExpr {
+    const keyLit = (): IrExpr => ({ kind: "strLit", value: key, type: STRING, loc });
+    const read: IrExpr = { kind: "recordKeyGet", obj: srcRef(), shapeId, key: keyLit(), overflowOnly: true, type: valueT, loc };
+    if (valueT.kind === "dyn") return dynDefault(L, blame, init, read, targetT);
+    if (!targetT || targetT.kind === "void") L.unsupported("SC1031", blame, `a default for the '${key}' entry whose binding type has no static mapping`);
+    if (valueT.kind === "union" && L.armTag(valueT.unionId, UNDEFINED_T) >= 0) return undefArmDefault(L, blame, init, read, targetT);
+    const cond: IrExpr = {
+      kind: "logical",
+      op: "||",
+      left: { kind: "recordOvfHas", obj: srcRef(), shapeId, key: keyLit(), type: BOOL, loc },
+      right: { kind: "recordProtoHasKey", obj: srcRef(), shapeId, key: keyLit(), type: BOOL, loc },
+      type: BOOL,
+      loc,
+    };
+    return { kind: "ternary", cond, then: L.coerceInto(blame, read, targetT), else_: L.lowerExprExpecting(init, targetT), type: targetT, loc };
   }
 
 /** `[a = dflt]` over an ARRAY source: the default fires when the position
@@ -10188,6 +10235,10 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
         const fieldT = shape.fields.find((f) => f.name === fieldName)?.type;
         const dflt = dfltInit;
         lowerAssignTargetInto(L, out, bindTo, prop, dflt, (targetT) => {
+          if (!fieldT && dflt && targetT && shape.indexValue !== undefined && !shape.tuple) {
+            const src = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) });
+            return indexKeyDefault(L, prop, dflt, src, srcType.shapeId, shape.indexValue, fieldName, targetT, locOf(prop));
+          }
           if (!fieldT) {
             // The defaulted read of a field the shape does not carry is
             // always undefined — the default IS the value (the identifier
@@ -10225,6 +10276,12 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
         L.rejectUnresolved(bindTo, `assignment to '${bindTo.text}' (not a writable local or module global)`);
       }
       const fieldType = shape.fields.find((f) => f.name === fieldName)?.type;
+      if (!fieldType && dfltInit && shape.indexValue !== undefined && !shape.tuple) {
+        const src = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) });
+        const value = indexKeyDefault(L, prop, dfltInit, src, srcType.shapeId, shape.indexValue, fieldName, targetBinding.type, locOf(prop));
+        out.push({ kind: "assign", localId: targetBinding.id, value: L.coerceInto(prop, value, targetBinding.type), loc: locOf(prop) });
+        continue;
+      }
       if (!fieldType) {
         // A defaulted target over a field the shape does not carry: the
         // read is always undefined, so the default IS the assignment (the
