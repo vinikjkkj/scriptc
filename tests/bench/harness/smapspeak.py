@@ -28,8 +28,22 @@ while p.poll() is None:
         if samples % 50 == 0: tl.append((round(time.time() - t0, 2), r))
         if r > best[0]:
             s = snap(p.pid)
-            if s: best = (r, s); best_t = round(time.time() - t0, 3)
+            if s: best = (r, s); best_t = round(time.time() - t0, 3); pages = present(p.pid, s)
     time.sleep(0.01)
+def present(pid, s):
+    """lab/cpucore: which pages of the main binary's mappings are mapped in (pagemap bit 63), as [start, perms, file offset, bitstring]."""
+    out_ = []
+    try:
+        with open(f'/proc/{pid}/pagemap', 'rb') as pm:
+            for l in s.split('\n'):
+                m = re.match(r'^([0-9a-f]+)-([0-9a-f]+) (\S+) ([0-9a-f]+) \S+ \S+\s*(/.*)$', l)
+                if not m or os.path.basename(m.group(5)) != os.path.basename(cmd[0]): continue
+                a, b = int(m.group(1), 16), int(m.group(2), 16)
+                pm.seek(a // 4096 * 8); raw = pm.read((b - a) // 4096 * 8)
+                out_.append([a, m.group(3), int(m.group(4), 16), ''.join('1' if raw[i + 7] & 0x80 else '0' for i in range(0, len(raw), 8))])
+    except Exception as e: out_.append(['error', str(e)])
+    return out_
+pages = None
 def parse(s):
     cls = {}; cur = None; perms = ''; name = ''
     for l in s.split('\n'):
@@ -53,4 +67,9 @@ def parse(s):
 res = {'cmd': cmd, 'exit': p.returncode, 'peak_vmrss_kb': best[0], 'peak_at_s': best_t, 'samples': samples, 'timeline': tl[::max(1, len(tl) // 40)]}
 if best[1]: res['classes'] = parse(best[1]); res['sum_rss_kb'] = sum(v['Rss'] for v in res['classes'].values())
 json.dump(res, open(out, 'w'), indent=1)
+if pages is not None:
+    import base64, zlib
+    # to the job log too, so no artifact is needed: LABPAGES <arm> <base64 zlib json>
+    print('LABPAGES', os.path.basename(cmd[0]), base64.b64encode(zlib.compress(json.dumps(pages).encode())).decode(), file=sys.stderr, flush=True)
+    json.dump(pages, open(out + '.pages.json', 'w'))
 print(out, 'exit', p.returncode, 'peak', best[0], 'kB')
