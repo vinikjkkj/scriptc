@@ -8,7 +8,7 @@ import { protoDataAssignStmt } from "./lower-protodata.js";
 import { classOfValueNode, lateInstallMark, lateInstallStmt, protoSlotOf, protoSlotWriteStmt } from "./lower-protoslots.js";
 import { protoTabReadChain, protoTabWriteStmt } from "./lower-prototab.js";
 import { strictAt } from "./lower-protoescape.js";
-import { isShadowableMethodRead, lowerUnboundClassMethodValue, dynSymbolKeyOf, classSymbolBag } from "./lower-exprs.js";
+import { isShadowableMethodRead, lowerUnboundClassMethodValue, dynSymbolKeyOf, classSymbolBag, awaitDynOf } from "./lower-exprs.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { handleExpando } from "./handle-expandos.js";
@@ -10718,6 +10718,24 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
           }
         }
       }
+      // Every other program value, the one known only at run time and an IncomingMessage included: GetIterator(async) runs on the
+      // value. Runtime handles and classes of the runtime's own keep the refusal: their iterators are not on this path.
+      {
+        const srcT = L.mapTypeOf(L.typeOf(stmt.expression));
+        const onValue = (t: IrType): boolean =>
+          t.kind === "dyn" || t.kind === "httpReq" || t.kind === "array" || t.kind === "record" || t.kind === "union" || t.kind === "string" ||
+          (t.kind === "object" && !t.className.startsWith("%"));
+        if (srcT === null || onValue(srcT)) {
+          const it = L.lowerExpr(stmt.expression);
+          // a stream the checker sees as `any` is still its own class here
+          const stream = it.type.kind === "object" && /^r/.test(streamSidesOf(L, L.classes.get(it.type.className)) ?? "");
+          if ((onValue(it.type) || stream) && (it.type.kind === "dyn" || it.type.kind === "httpReq" || canConvertToDyn(it.type, (id) => L.shapes.get(id), (id) => L.unions.get(id)))) {
+            if (!L.ctx.isAsync) L.unsupported("SC1090", stmt, "top-level 'for await' (await outside async functions)");
+            const source: IrExpr = it.type.kind === "dyn" ? it : { kind: "dynFrom", value: it, type: DYN, loc: it.loc };
+            return lowerForOfDyn(L, stmt, source, labels);
+          }
+        }
+      }
       L.unsupported("SC1070", stmt, "'for await' (async iteration over anything but process.stdin, readable streams, async generators, and classes whose [Symbol.asyncIterator]() answers an async generator)");
     }
     // A stored numeric value iterator declared in this function keeps its
@@ -11610,6 +11628,49 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
    * source don't extend the iteration where JS's live array iterator
    * would — documented divergence; engine sources drain through their
    * own protocol, so generators/Maps/Sets step exactly once like Node. */
+  /** `if (the iterator is still open) await it.return()`; a rejection is dropped when a throw is already on its way out. */
+  function asyncIteratorClose(L: Lowerer, packRef: () => IrExpr, threw: IrExpr | null, loc: SrcLoc): IrStmt {
+    const awaited = (): IrExpr => awaitDynOf({ kind: "libCall", fn: "dyn.aiterClose", args: [packRef()], type: DYN, loc }, loc);
+    const checked: IrStmt = {
+      kind: "exprStmt",
+      expr: { kind: "libCall", fn: "dyn.aiterClosed", args: [packRef(), awaited()], type: BOOL, loc },
+      loc,
+    };
+    let close: IrStmt = checked;
+    if (threw !== null) {
+      const dropped = L.declareHiddenLocal("%dofclose", CAUGHT);
+      const quiet: IrStmt = {
+        kind: "tryCatch",
+        tryBody: [{ kind: "exprStmt", expr: awaited(), loc }],
+        catchBody: [],
+        catchLocalId: dropped.id,
+        finallyBody: null,
+        loc,
+      };
+      close = { kind: "if", cond: threw, then: [quiet], else_: [checked], loc };
+    }
+    return { kind: "if", cond: { kind: "libCall", fn: "dyn.aiterLive", args: [packRef()], type: BOOL, loc }, then: [close], else_: null, loc };
+  }
+
+  /** `try { loop } catch (e) { threw = true; throw e } finally { close }`. */
+  function asyncLoopWithClose(L: Lowerer, loop: IrStmt, threwId: string, close: IrStmt, loc: SrcLoc): IrStmt[] {
+    const caught = L.declareHiddenLocal("%dofcaught", CAUGHT);
+    return [
+      { kind: "varDecl", localId: threwId, init: { kind: "boolLit", value: false, type: BOOL, loc }, loc },
+      {
+        kind: "tryCatch",
+        tryBody: [loop],
+        catchBody: [
+          { kind: "assign", localId: threwId, value: { kind: "boolLit", value: true, type: BOOL, loc }, loc },
+          { kind: "rethrow", localId: caught.id, loc },
+        ],
+        catchLocalId: caught.id,
+        finallyBody: [close],
+        loc,
+      },
+    ];
+  }
+
   function lowerForOfDyn(L: Lowerer, stmt: ts.ForOfStatement, iterable: IrExpr, labels?: string[]): IrStmt {
     const loc = locOf(stmt);
     const head = stmt.expression;
@@ -11633,8 +11694,11 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
     let headCore: ts.Expression = head;
     while (ts.isAsExpression(headCore) || ts.isTypeAssertion(headCore) || ts.isNonNullExpression(headCore)) headCore = headCore.expression;
     const calleeName = ts.isCallExpression(headCore) ? headText(headCore.expression) : null;
-    const spell =
-      headName !== null
+    // `for await` runs the same element mechanics over an async iterator state: every step, and the close, are awaited.
+    const isAsync = stmt.awaitModifier !== undefined;
+    const spell = isAsync
+      ? `${headName ?? calleeName ?? "value"} is not async iterable`
+      : headName !== null
         ? `${headName} is not iterable`
         : calleeName !== null
           ? `${calleeName} is not a function or its return value is not iterable`
@@ -11644,7 +11708,10 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
     idx.mutable = true;
     const packRef = (): IrExpr => ({ kind: "varRef", localId: pack.id, type: DYN, loc });
     const iRef = (): IrExpr => ({ kind: "varRef", localId: idx.id, type: F64, loc });
-    const elemInit = (): IrExpr => ({ kind: "libCall", fn: "dyn.iterVal", args: [packRef(), iRef()], type: DYN, loc });
+    const elemInit = (): IrExpr =>
+      isAsync
+        ? { kind: "libCall", fn: "dyn.aiterValue", args: [packRef()], type: DYN, loc }
+        : { kind: "libCall", fn: "dyn.iterVal", args: [packRef(), iRef()], type: DYN, loc };
     L.scopes.push(new Map());
     try {
       const binds: IrStmt[] = [];
@@ -11722,14 +11789,28 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
       const body = wrap
         ? L.inCtl("tryFinally", () => L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels))
         : L.inCtl("loop", () => L.lowerScopedBlock(stmt.statement), labels);
-      const close: IrStmt = { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.iterClose", args: [packRef()], type: BOOL, loc }, loc };
+      // Whether the loop is being left by a throw: AsyncIteratorClose then drops what return() answers.
+      const threw = isAsync && wrap ? L.declareHiddenLocal("%dofthrew", BOOL) : null;
+      if (threw !== null) threw.mutable = true;
+      const close: IrStmt = isAsync
+        ? asyncIteratorClose(L, packRef, threw === null ? null : { kind: "varRef", localId: threw.id, type: BOOL, loc }, loc)
+        : { kind: "exprStmt", expr: { kind: "libCall", fn: "dyn.iterClose", args: [packRef()], type: BOOL, loc }, loc };
+      const step: IrExpr = isAsync
+        ? {
+            kind: "libCall",
+            fn: "dyn.aiterStep",
+            args: [packRef(), awaitDynOf({ kind: "libCall", fn: "dyn.aiterNext", args: [packRef()], type: DYN, loc }, loc)],
+            type: BOOL,
+            loc,
+          }
+        : { kind: "libCall", fn: "dyn.iterStep", args: [packRef(), iRef()], type: BOOL, loc };
       const loop: IrStmt = {
         kind: "while",
         cond: { kind: "boolLit", value: true, type: BOOL, loc },
         body: [
           {
             kind: "if",
-            cond: { kind: "unary", op: "!", operand: { kind: "libCall", fn: "dyn.iterStep", args: [packRef(), iRef()], type: BOOL, loc }, type: BOOL, loc },
+            cond: { kind: "unary", op: "!", operand: step, type: BOOL, loc },
             then: [{ kind: "break", loc }],
             else_: null,
             loc,
@@ -11754,7 +11835,7 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
             localId: pack.id,
             init: {
               kind: "libCall",
-              fn: "dyn.iterOpen",
+              fn: isAsync ? "dyn.aiterOpen" : "dyn.iterOpen",
               args: [iterable, { kind: "strLit", value: spell, type: STRING, loc }],
               type: DYN,
               loc,
@@ -11762,7 +11843,9 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
             loc,
           },
           { kind: "varDecl", localId: idx.id, init: { kind: "numLit", value: 0, type: F64, loc }, loc },
-          wrap ? { kind: "tryCatch", tryBody: [loop], catchBody: null, catchLocalId: null, finallyBody: [close], loc } : loop,
+          ...(threw !== null
+            ? asyncLoopWithClose(L, loop, threw.id, close, loc)
+            : [wrap ? { kind: "tryCatch" as const, tryBody: [loop], catchBody: null, catchLocalId: null, finallyBody: [close], loc } : loop]),
           ...(wrap ? [] : [close]),
         ],
         loc,

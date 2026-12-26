@@ -3155,6 +3155,9 @@ typedef struct ScrDynStreamHooks {
   bool (*set)(void *emitter, const char *key, size_t len, const struct ScrDyn *value);
   /* `key in stream` for a member or own property of a runtime stream. */
   bool (*has)(void *emitter, const char *key, size_t len);
+  /* `for await` over the boxed stream: whether the emitter is a readable stream, and its next chunk. */
+  bool (*readable)(void *emitter);
+  struct ScrPromise *(*next_chunk)(void *emitter);
 } ScrDynStreamHooks;
 /* `key in v` for the members of a native socket or a runtime stream (scr_json.c). */
 bool scr_dyn_native_has(const struct ScrDyn *d, const char *key, size_t key_len);
@@ -5247,6 +5250,7 @@ typedef enum {
   SCR_DYNH_SEARCHPARAMS, /* scr_url_dyn.c: ScrSearchParams, by reference (a URL's searchParams) */
   SCR_DYNH_RECSRC,       /* scr_json.c — the source struct a STRUCT VIEW record reads and writes in place (ScrRecSrc; never a program-visible value) */
   SCR_DYNH_STATEVIEW,    /* socket/stream _readableState and _writableState: a live read-only view (scr_dyn_invoke.c) */
+  SCR_DYNH_AITER,        /* scr_dyn_aiter.c: the iterator state of a `for await` (never a program-visible value) */
   SCR_DYNH_COUNT,
 } ScrDynHandleTag;
 
@@ -7035,6 +7039,22 @@ ScrDyn *scr_dyn_iter_open(const ScrDyn *src, const ScrStr *msg);
 bool scr_dyn_iter_step(const ScrDyn *it, double i);
 ScrDyn *scr_dyn_iter_val(const ScrDyn *it, double i);
 void scr_dyn_iter_close(const ScrDyn *it);
+
+/* The iterator protocol's steps, for `for await` (scr_dyn_aiter.c). open_async: true with +1 iterator and next;
+ * false with *no_method set (no [Symbol.asyncIterator]) or with an exception pending. */
+bool scr_dyn_itp_open_async(ScrDyn *src, ScrDyn **iter, ScrDyn **next, bool *no_method);
+ScrDyn *scr_dyn_itp_next(ScrDyn *iter, ScrDyn *next);
+bool scr_dyn_itp_result(ScrDyn *res, ScrDyn **val);
+ScrDyn *scr_dyn_itp_return(ScrDyn *iter, bool *called);
+void scr_dyn_itp_require_object(ScrDyn *res);
+
+ScrDyn *scr_dyn_aiter_open(const ScrDyn *src, const ScrStr *msg);
+ScrDyn *scr_dyn_aiter_next(const ScrDyn *it);
+bool scr_dyn_aiter_step(const ScrDyn *it, const ScrDyn *w);
+ScrDyn *scr_dyn_aiter_value(const ScrDyn *it);
+bool scr_dyn_aiter_live(const ScrDyn *it);
+ScrDyn *scr_dyn_aiter_close(const ScrDyn *it);
+bool scr_dyn_aiter_closed(const ScrDyn *it, const ScrDyn *r);
 bool scr_dyn_iter_close_b(const ScrDyn *it); /* the same, answering true (the IR's libCall form) */
 bool scr_dyn_iter_close_b(const ScrDyn *it); /* the same, answering true (the IR's libCall form) */
 /* any[] helpers over dyn values (scr_array.c): iterable spread and the apply-argument copy. */
