@@ -47,9 +47,12 @@ async function main(): Promise<void> {
         store: stores[index]!,
         sessionId: `s${index}`,
         connectTimeoutMs: 30000,
-        chatSocketUrls: [env("ZAPO_WS_URL")],
+        chatSocketUrls: [env(`ZAPO_WS_URL_${index}`)],
         testHooks: {
-          noiseRootCa: { publicKey: Buffer.from(env("ZAPO_WS_CA_PUB"), "hex"), serial: Number(env("ZAPO_WS_CA_SERIAL")) },
+          noiseRootCa: {
+            publicKey: Buffer.from(env(`ZAPO_WS_CA_PUB_${index}`), "hex"),
+            serial: Number(env(`ZAPO_WS_CA_SERIAL_${index}`)),
+          },
         },
         proxy: transports,
       });

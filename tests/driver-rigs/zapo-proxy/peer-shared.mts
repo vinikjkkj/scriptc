@@ -43,13 +43,13 @@ const AUTH = `Basic ${Buffer.from("user:secret").toString("base64")}`;
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
 
-const server = await FakeWaServer.start({ host: "127.0.0.1", port: 0, path: "/ws/chat" });
-const port = Number(new URL(server.url).port);
+// The fake server holds one account's keys: a session gets a server of its own.
+let socketPorts = new Set<number>();
 
 let tunnels = { socket: 0, media: 0 };
 const open = new Set<any>();
 const count = (target: number): void => {
-  if (target === port) tunnels.socket++;
+  if (socketPorts.has(target)) tunnels.socket++;
   else tunnels.media++;
 };
 const join_ = (socket: any, upstream: any): void => {
@@ -119,27 +119,32 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     const rounds = Number(process.env.ZAPO_ROUNDS ?? 6);
     const label = `${kind} x${sessions}`;
     tunnels = { socket: 0, media: 0 };
-    let index = 0;
     let round = 0;
+    const servers: any[] = [];
+    for (let i = 0; i < sessions; i++) {
+      servers.push(await FakeWaServer.start({ host: "127.0.0.1", port: 0, path: "/ws/chat" }));
+    }
+    socketPorts = new Set(servers.map((s) => Number(new URL(s.url).port)));
     const qrs: ((qr: string) => void)[] = [];
     const qrOf = Array.from({ length: sessions }, (_, i) => new Promise<string>((done) => (qrs[i] = done)));
-    const paired = new Set<number>();
-    const logins: any[] = [];
-    let wake: () => void = () => {};
-    server.onAuthenticatedPipeline(async (pipeline: any) => {
-      const who = index;
-      if (pipeline.clientPayload?.kind === "registration" && !paired.has(who)) {
-        paired.add(who);
-        await server.runPairing(pipeline, { deviceJid: `${SELF + who}:63@s.whatsapp.net` }, async () => {
-          const p = parsePairingQrString((await qrOf[who]!).trim());
-          return { advSecretKey: p.advSecretKey, identityPublicKey: p.identityPublicKey };
-        });
-        return;
-      }
-      if (pipeline.clientPayload?.kind === "login") {
-        logins.push(pipeline);
-        wake();
-      }
+    const logins: any[][] = servers.map(() => []);
+    const wake: (() => void)[] = servers.map(() => () => {});
+    servers.forEach((server, who) => {
+      let paired = false;
+      server.onAuthenticatedPipeline(async (pipeline: any) => {
+        if (pipeline.clientPayload?.kind === "registration" && !paired) {
+          paired = true;
+          await server.runPairing(pipeline, { deviceJid: `${SELF + who}:63@s.whatsapp.net` }, async () => {
+            const p = parsePairingQrString((await qrOf[who]!).trim());
+            return { advSecretKey: p.advSecretKey, identityPublicKey: p.identityPublicKey };
+          });
+          return;
+        }
+        if (pipeline.clientPayload?.kind === "login") {
+          logins[who]!.push(pipeline);
+          wake[who]!();
+        }
+      });
     });
     const client = spawn(exe!, exeArgs, {
       stdio: ["ignore", "pipe", "pipe"],
@@ -148,9 +153,13 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         ZAPO_KIND: kind,
         ZAPO_SESSIONS: String(sessions),
         ZAPO_ROUNDS: String(rounds),
-        ZAPO_WS_URL: server.url,
-        ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey),
-        ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial),
+        ...Object.fromEntries(
+          servers.flatMap((s, i) => [
+            [`ZAPO_WS_URL_${i}`, s.url],
+            [`ZAPO_WS_CA_PUB_${i}`, bytesToHex(s.noiseRootCa.publicKey)],
+            [`ZAPO_WS_CA_SERIAL_${i}`, String(s.noiseRootCa.serial)],
+          ]),
+        ),
         ZAPO_PROXY: `http://user:secret@127.0.0.1:${(proxy.address() as AddressInfo).port}`,
         ZAPO_SOCKS: `socks5://127.0.0.1:${(socks.address() as AddressInfo).port}`,
         NODE_EXTRA_CA_CERTS: caFile,
@@ -181,7 +190,6 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         else if (own !== null) said[Number(own[1])]!.push(own[2]!);
         else rest.push(line);
         seen.add(line);
-        if (/^\d+ open$/.test(line)) index = Number(own![1]) + 1;
         for (const w of waiting.filter((w) => w.line === line)) w.done();
         waiting = waiting.filter((w) => w.line !== line);
       }
@@ -194,11 +202,11 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         exited.then((code) => Promise.reject(new Error(`the client exited (${code}) before ${what}`))),
         new Promise<never>((_, fail) => setTimeout(() => fail(new Error(`no ${what} in 90s`)), 90000).unref()),
       ]);
-    const nthLogin = (n: number): Promise<any> =>
+    const nthLogin = (who: number, n: number): Promise<any> =>
       new Promise((done) => {
         const look = (): void => {
-          if (logins.length >= n) done(logins[n - 1]);
-          else wake = look;
+          if (logins[who]!.length >= n) done(logins[who]![n - 1]);
+          else wake[who] = look;
         };
         look();
       });
@@ -206,12 +214,11 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     let failed = "";
     try {
       for (; round < rounds; round++) {
-        if (round > 0) index = 0;
         await within(`round ${round} connected`, appLine(`round ${round} connected ${sessions}`));
-        await within("logins", nthLogin((round + 1) * sessions));
         await Promise.all(
           Array.from({ length: sessions }, async (_, i) => {
-            const pipeline = logins[round * sessions + i];
+            const server = servers[i]!;
+            const pipeline = await within(`login ${i}`, nthLogin(i, round + 1));
             const peer = await server.createFakePeer({ jid: `${SELF + i}@s.whatsapp.net` }, pipeline);
             const ask = async (text: string, send: () => Promise<void> = () => peer.sendConversation(text)): Promise<any> => {
               const reply = peer.expectMessage({ timeoutMs: 80000 });
@@ -282,10 +289,10 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     if (failed !== "" || code !== 0 || !used) failures++;
     for (const end of open) end.destroy();
     open.clear();
+    for (const s of servers) await s.stop();
   }
 }
 console.log(out.join("\n"));
 proxy.close();
 socks.close();
-await server.stop();
 process.exit(failures === 0 ? 0 : 1);
