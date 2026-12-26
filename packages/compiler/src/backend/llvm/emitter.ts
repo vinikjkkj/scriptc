@@ -20634,6 +20634,30 @@ class LlEmitter {
       if (MAY_THROW_LIB_FNS.has(e.fn)) this.emitPendingCheck();
       return out;
     }
+    if (e.fn === "http.requestConn" || e.fn === "http.requestConnCb") {
+      // request({ createConnection }) (C: emit-exprs.ts): the dial closure and the optional response callback move.
+      const args = e.args.map((a) => this.emitExpr(a));
+      let cb = "null";
+      let adapter = "null";
+      if (e.fn === "http.requestConnCb") {
+        const cbT = e.args[6]!.type;
+        if (cbT.kind !== "func") throw new Error(`llvm emitter bug: ${e.fn} callback not a func`);
+        this.moveTemp(args[6]!);
+        cb = args[6]!.name;
+        const sym = cbT.params.length === 0 ? "scr_http_resp_thunk0" : "scr_http_resp_thunk_res";
+        this.declare(`declare void @${sym}(ptr, ptr)`);
+        adapter = `@${sym}`;
+      }
+      this.moveTemp(args[0]!);
+      this.declare(`declare ptr @scr_http_request_conn(ptr, ptr, ptr, double, ptr, i1 zeroext, ptr, ptr)`);
+      const t = B.tmp();
+      B.line(
+        `${t} = call ptr @scr_http_request_conn(ptr ${args[0]!.name}, ptr ${args[1]!.name}, ptr ${args[2]!.name}, double ${args[3]!.name}, ptr ${args[4]!.name}, i1 ${args[5]!.name}, ptr ${cb}, ptr ${adapter})`,
+      );
+      const out = this.own({ name: t, type: e.type });
+      if (MAY_THROW_LIB_FNS.has(e.fn)) this.emitPendingCheck();
+      return out;
+    }
     if (e.fn === "https.requestFn" || e.fn === "https.requestFnCb") {
       // The requestFn binding (C: emit-exprs.ts's ternary): arg 0 picks the
       // client, and exactly ONE entry runs over the same evaluated argument
