@@ -156,9 +156,9 @@ async function main(): Promise<void> {
   // The record flows the width-copy census left visible: a group-history share (the direct group path) and the memory stores' own records with their expiry.
   await attempt("W22", async () => (await client.message.shareGroupHistory(GROUP, { toJids: [CONTACT], messages: [{ key: { id: "HIST-1", remoteJid: GROUP, fromMe: false, participant: CONTACT }, message: { conversation: "old message" }, messageTimestamp: 1700000000 }] })).historyReceivers);
   const rows = store.session("wire");
-  await rows.deviceList.upsertUserDevicesBatch([{ userJid: CONTACT, deviceJids: [CONTACT], updatedAtMs: 5 }]);
-  await rows.chatMetadata.upsertChatMetadata({ chatJid: CONTACT, ephemeralExpiration: 60, updatedAtMs: 6 });
-  await rows.groupMetadata.upsertGroupMetadata({ groupJid: GROUP, participants: [CONTACT], updatedAtMs: 7 });
+  await rows.deviceList.upsertUserDevicesBatch([{ userJid: CONTACT, deviceJids: [CONTACT], updatedAtMs: Date.now() }]);
+  await rows.chatMetadata.upsertChatMetadata({ chatJid: CONTACT, ephemeralExpiration: 60, updatedAtMs: Date.now() });
+  await rows.groupMetadata.upsertGroupMetadata({ groupJid: GROUP, participants: [CONTACT], updatedAtMs: Date.now() });
   say("row deviceList", await rows.deviceList.getUserDevicesBatch([CONTACT]));
   say("row chatMetadata", await rows.chatMetadata.getChatMetadata(CONTACT));
   say("row groupMetadata", await rows.groupMetadata.getGroupMetadata(GROUP));

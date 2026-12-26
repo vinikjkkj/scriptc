@@ -36,6 +36,7 @@ MASK = {
     "deviceListMetadata": None,
     "ciphertext": "encrypted under random ratchet keys",
     "expiresAtMs": "wall clock",
+    "updatedAtMs": "wall clock",
     "plaintextHash": None,
 }
 MASK = {k: v for k, v in MASK.items() if v}

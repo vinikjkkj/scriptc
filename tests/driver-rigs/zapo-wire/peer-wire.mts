@@ -59,6 +59,8 @@ const page = createServer((_req, res) => {
 });
 await new Promise<void>((done) => page.listen(0, "127.0.0.1", done));
 const server = await FakeWaServer.start({ host: "127.0.0.1", port: 0, path: "/ws/chat" });
+// `group_history_send`: WhatsApp gates the sender side of a history share per account
+server.setAbProps({ props: [{ configCode: 15313, configValue: "true" }] });
 
 let qrSeen!: (qr: string) => void;
 const qr = new Promise<string>((done) => (qrSeen = done));
