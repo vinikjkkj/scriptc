@@ -133,26 +133,32 @@ console.log("done", acc);
       const sub = join(dir, `auto-${backend}`);
       mkdirSync(sub, { recursive: true });
       const entry = join(sub, "app.ts");
-      writeFileSync(entry, SRC(""));
+      // many program functions behind indirect calls, so a run either records them all or none of them
+      const n = 2000;
+      writeFileSync(
+        entry,
+        `${Array.from({ length: n }, (_, i) => `function f${i}(x: number): number {\n  return (x * 3 + ${i}) % 1000003;\n}`).join("\n")}
+const all = [${Array.from({ length: n }, (_, i) => `f${i}`).join(", ")}];
+let acc = 1;
+if (process.env.PGO_TEST_SHORT === undefined) {
+  for (const f of all) acc = f(acc);
+}
+console.log("done", acc);
+`,
+      );
       const orderFile = join(sub, "app.scriptc-order.txt");
       const bin = join(sub, "auto.bin");
       let r = run(["build", entry, "--backend", backend, "--pgo-run", "{bin}", "-o", bin]);
       expect(r.status, r.stderr).toBe(0);
-      expect(readFileSync(orderFile, "utf8")).toMatch(/# tier: ran in \d+ window/);
-      expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^boot /);
-      // a file that lists far more of this program than a run records is not overwritten: the run here is `true`-like (the program is
-      // started with its work cut short by the timeout), the file holds every defined function
-      const full = execFileSync("nm", ["--defined-only", bin], { encoding: "utf8", maxBuffer: 1 << 28 })
-        .split("\n")
-        .map((l) => l.trim().split(/\s+/))
-        .filter((p) => p.length === 3 && /^[tT]$/.test(p[1]!))
-        .map((p) => p[2]!)
-        .join("\n");
-      writeFileSync(orderFile, `${full}\n`);
-      r = run(["build", entry, "--backend", backend, "--pgo-run", "{bin}", "-o", bin]);
-      expect(r.status).not.toBe(0);
+      const full = readFileSync(orderFile, "utf8");
+      expect(full).toMatch(/# tier: ran in \d+ window/);
+      expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^done /);
+      // the same program run with its work switched off records under half of that: the file stays
+      r = run(["build", entry, "--backend", backend, "--pgo-run", "env PGO_TEST_SHORT=1 {bin}", "-o", bin]);
+      const listed = parseLayoutOrder(full).rank.size;
+      expect(r.status, `the full run listed ${listed} functions; ${r.stderr}`).not.toBe(0);
       expect(r.stderr).toMatch(/was left as it was/);
-      expect(readFileSync(orderFile, "utf8")).toBe(`${full}\n`);
+      expect(readFileSync(orderFile, "utf8")).toBe(full);
     });
 
     test(`a server nobody connects to writes no order file, ${backend}`, { timeout: 900_000 }, () => {
