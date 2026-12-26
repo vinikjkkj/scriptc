@@ -2855,7 +2855,7 @@ struct ScrHttpClientReq {
 
 static void scr_http_client_fire_err(ScrHttpClientReq *c, ScrError *err /*borrowed*/) {
   if (c->own) c->own_ops->error(c, err);
-  else scr_http_client_fire_err(c, err);
+  else scr_net_fire_err_obj(&c->err_ls, err);
 }
 
 static ScrHttpClientReq *scr_http_clients = NULL; /* registry: +1 each */
