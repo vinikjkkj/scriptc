@@ -12593,6 +12593,18 @@ class LlEmitter {
           this.emitPendingCheck();
           return oi;
         }
+        // `d[key]` with a checked-dynamic key: a number inside it reads the element without formatting a string.
+        if (e.key.kind === "toString" && e.key.operand.type.kind === "dyn" && e.key.hint === undefined) {
+          const di = this.emitBorrowedLocal(e.value, [e.key.operand]);
+          const kv = this.emitBorrowedLocal(e.key.operand, []);
+          const walker = this.dyn.dynToStrHelper();
+          this.declare(`declare ptr @scr_dyn_key_idx_get(ptr, ptr, i1, ptr, ptr)`);
+          const ti = B.tmp();
+          B.line(`${ti} = call ptr @scr_dyn_key_idx_get(ptr ${di.name}, ptr ${kv.name}, i1 ${e.optional ? "true" : "false"}, ptr @${walker}, ptr @${this.dyn.dynKeyGetHelper()})`);
+          const oi = this.own({ name: ti, type: e.type });
+          this.emitPendingCheck();
+          return oi;
+        }
         const d = this.emitBorrowedLocal(e.value, [e.key]);
         const k = this.emitBorrowedLocal(e.key, []);
         // A key that is an emitted string literal (an immortal interned static) takes the literal-key entry; a computed key keeps the general one.

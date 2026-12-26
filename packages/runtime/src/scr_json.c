@@ -11368,7 +11368,31 @@ ScrDyn *scr_dyn_idx_get(ScrDyn *d, double i, bool opt, ScrDyn *(*slow)(ScrDyn *,
       return r;
     }
   }
+  /* A typed array (or Buffer) answers an in-range integer from its storage: the answer scr_dyn_bytes_key_get reaches by
+   * parsing the key back. An own property would shadow it and a DataView has no elements, so both take the general read. */
+  if (d->kind == SCR_DYN_BYTES && i >= 0.0) {
+    const ScrBytes *b = d->v.bytes;
+    if (b->own == NULL && b->flavor != SCR_BF_DATAVIEW && i < (double)b->len) {
+      size_t idx = (size_t)i;
+      if ((double)idx == i) return scr_dyn_bytes_elem(b, idx);
+    }
+  }
   ScrStr *k = scr_f64_to_scrstr(i);
+  ScrDyn *r = slow(d, k, opt);
+  scr_str_release(k);
+  return r;
+}
+
+/* `d[key]` with a checked-dynamic key. A key that holds a number takes scr_dyn_idx_get, so an element read formats no
+ * string (ToString of a number runs no user code); every other key is converted first, as before, then read. */
+ScrDyn *scr_dyn_key_idx_get(ScrDyn *d, const ScrDyn *key, bool opt, ScrStr *(*walker)(const ScrDyn *),
+                            ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool)) {
+  if (key->kind == SCR_DYN_NUM) return scr_dyn_idx_get(d, key->v.num, opt, slow);
+  ScrStr *k = scr_dyn_string_explicit(key, walker);
+  if (scr_exc_pending()) {
+    scr_str_release(k);
+    return NULL;
+  }
   ScrDyn *r = slow(d, k, opt);
   scr_str_release(k);
   return r;
