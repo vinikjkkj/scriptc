@@ -23,6 +23,6 @@ setTimeout(() => {
     const h = new net.Socket({ allowHalfOpen: true });
     h.on("data", (d: Buffer) => console.log("client", String(d)));
     h.on("end", () => { console.log("client end", h.writable); h.end("bye"); });
-    h.connect((server.address() as net.AddressInfo).port, "127.0.0.1");
+    h.connect((server.address() as { port: number }).port, "127.0.0.1");
   });
 }, 100);

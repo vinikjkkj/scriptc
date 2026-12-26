@@ -12,7 +12,7 @@ const server = tls.createServer({ key, cert }, (c) => {
 });
 
 server.listen(0, "127.0.0.1", () => {
-  const port = (server.address() as net.AddressInfo).port;
+  const port = (server.address() as { port: number }).port;
   const raw = net.connect(port, "127.0.0.1", () => {
     let got = "";
     const more: any = { servername: "localhost" };
