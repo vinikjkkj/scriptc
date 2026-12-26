@@ -1008,7 +1008,7 @@ static void req_destroy(ScrOwn *o, const ScrDyn *err) {
   if (err != NULL && !nullish(err)) {
     scr_dyn_release(o->error ? o->error : undef());
     o->error = scr_dyn_retain((ScrDyn *)err);
-    ScrError *e = scr_dyn_is_error_encoding(err) ? scr_error_from_dyn(err) : scr_error_wrap_nonerr(err);
+    ScrError *e = scr_dyn_instanceof_error(err) ? scr_error_from_dyn(err) : scr_error_wrap_nonerr(err);
     scr_http_client_destroy_err(o->c, e);
     scr_error_release(e);
   } else {
@@ -1159,7 +1159,7 @@ static ScrDyn *call_member(ScrOwn *o, ScrDyn *self, int id, ScrDyn *const *args,
     }
     ScrError *err = NULL;
     ScrDyn *e = ARG(1);
-    if (!nullish(e)) err = scr_dyn_is_error_encoding(e) ? scr_error_from_dyn(e) : scr_error_wrap_nonerr(e);
+    if (!nullish(e)) err = scr_dyn_instanceof_error(e) ? scr_error_from_dyn(e) : scr_error_wrap_nonerr(e);
     scr_http_client_on_socket_assign(o->c, sock, err);
     if (err) scr_error_release(err);
     break;
@@ -1687,7 +1687,7 @@ static ScrDyn *static_thunk(ScrClosure *clo, ScrDyn *const *args, size_t argc) {
       ((ScrHttpRespFn)s->fn)(s->cb, scr_http_req_retain((ScrHttpReq *)args[0]->v.handle.ptr));
     break;
   case SCR_HTTP_EV_ERROR: {
-    ScrError *e = argc > 0 && scr_dyn_is_error_encoding(args[0]) ? scr_error_from_dyn(args[0])
+    ScrError *e = argc > 0 && scr_dyn_instanceof_error(args[0]) ? scr_error_from_dyn(args[0])
                                                                  : scr_error_wrap_nonerr(argc > 0 ? args[0] : scr_dyn_undefined());
     if (s->fn == (void *)&scr_child_err_thunk_error) {
       ((void (*)(ScrClosure *, ScrError *))s->cb->fn)(s->cb, scr_error_retain(e));
