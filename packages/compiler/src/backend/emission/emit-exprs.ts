@@ -8419,6 +8419,28 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_dyn_gt(${arg(0)}, ${arg(1)})`);
           case "dyn.ge":
             return finish(`scr_dyn_ge(${arg(0)}, ${arg(1)})`);
+          case "dyn.sinkIs": {
+            const callee = arg(0);
+            const fnName = (e.args[1] as { value: string }).value;
+            const tests = [`scr_dyn_is_closure_of(${callee}, (void *)&${E.callTargetC(fnName)})`];
+            for (let i = 2; i + 1 < e.args.length; i += 2) {
+              tests.push(`scr_dyn_in_mask(${arg(i + 1)}, ${(e.args[i] as { value: number }).value}u)`);
+            }
+            return finish(tests.join(" && "));
+          }
+          case "dyn.sinkCall": {
+            const fnName = (e.args[1] as { value: string }).value;
+            const passed = e.args.slice(2).map((_, i) => `scr_dyn_retain(${arg(i + 2)})`);
+            const t = E.newTemp(e.type, `${E.callTargetC(fnName)}(${[`scr_dyn_closure_of(${arg(0)})`, ...passed].join(", ")})`);
+            E.emitPendingCheck();
+            return t;
+          }
+          case "dyn.sinkBail":
+            return finish(`scr_dyn_sink_bail()`);
+          case "dyn.sinkBailed":
+            return finish(`scr_dyn_is_sink_bail(${arg(0)})`);
+          case "dyn.sinkNote":
+            return finish(`scr_dyn_sink_note(${arg(0)})`);
           case "dyn.looseEqNum":
             return finish(`scr_dyn_loose_eq_num(${arg(0)}, ${arg(1)})`);
           case "dyn.looseEq":
