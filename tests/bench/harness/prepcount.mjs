@@ -12,14 +12,16 @@ for (const a of process.argv.slice(2)) {
   const cmd = a === 'node' ? [NODE, '--import', 'tsx', 'packages/fake-server/bench-messaging-mysql/messaging.bench.ts'] : [a.slice(a.indexOf(':') + 1)]
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, 'mysql'], { stdio: 'inherit' }).status !== 0) process.exit(3)
   await db.query("SET GLOBAL general_log='OFF'"); await db.query('TRUNCATE mysql.general_log'); await db.query("SET GLOBAL general_log='ON'")
-  const marks = []
+  const marks = [], snaps = []
+  const snap = async (m) => { const [rows] = await db.query("SHOW GLOBAL STATUS WHERE Variable_name IN ('Bytes_received','Bytes_sent','Com_stmt_execute','Innodb_rows_read','Innodb_rows_inserted','Innodb_rows_updated','Innodb_rows_deleted')"); snaps.push({ m, v: Object.fromEntries(rows.map((r) => [r.Variable_name, Number(r.Value)])) }) }
   const code = await new Promise((done) => {
     const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: 'mysql', ZAPO_BENCH_JSON: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
     let buf = ''
-    const on = (d) => { buf += d; const l = buf.split('\n'); buf = l.pop(); for (const x of l) { const m = /^\[phase-(begin|end)\] (\w+)/.exec(x); if (m) marks.push({ kind: m[1], name: m[2], t: Date.now() / 1000 }) } }
+    const on = (d) => { buf += d; const l = buf.split('\n'); buf = l.pop(); for (const x of l) { const m = /^\[phase-(begin|end)\] (\w+)/.exec(x); if (m) { marks.push({ kind: m[1], name: m[2], t: Date.now() / 1000 }); void snap(`${m[1]} ${m[2]}`) } } }
     p.stdout.on('data', on); p.stderr.resume(); p.on('close', done)
   })
   await db.query("SET GLOBAL general_log='OFF'")
+  for (const s of snaps) if (s.m.startsWith('begin ')) { const e = snaps.find((x) => x.m === `end ${s.m.slice(6)}`); if (e) console.log(`PREP arm=${label} status phase=${s.m.slice(6)} ${Object.keys(s.v).map((k) => `${k}=${e.v[k] - s.v[k]}`).join(' ')}`) }
   const [log] = await db.query("SELECT UNIX_TIMESTAMP(event_time) t, thread_id th, command_type c, CONVERT(argument USING latin1) a FROM mysql.general_log WHERE command_type IN ('Prepare','Execute','Close stmt','Query')")
   const phaseAt = (t) => { let cur = 'setup'; for (const m of marks) { if (m.t > t) break; cur = m.kind === 'begin' ? m.name : 'between' } return cur }
   const per = new Map()
