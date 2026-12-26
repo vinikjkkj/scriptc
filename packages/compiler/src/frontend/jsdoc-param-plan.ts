@@ -95,7 +95,7 @@ function meets(checker: ts.TypeChecker, t: ts.Type, claim: Claim): "ok" | "undef
 }
 
 /** A parameter claimed to be primitives or arrays of them, which the body nevertheless tests for being another object. */
-function bodyAcceptsOtherObjects(checker: ts.TypeChecker, p: ts.ParameterDeclaration, body: ts.Node): boolean {
+export function bodyAcceptsOtherObjects(checker: ts.TypeChecker, p: ts.ParameterDeclaration, body: ts.Node): boolean {
   const name = (p.name as ts.Identifier).text;
   const t = checker.getTypeAtLocation(p.name);
   if (!t.isUnionType()) return false;
