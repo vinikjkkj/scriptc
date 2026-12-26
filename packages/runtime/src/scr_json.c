@@ -667,9 +667,10 @@ static void dyn_origin_forget_x(ScrDyn *d, bool from_collector);
 static void scr_dyn_gcfree(void *o);
 /* TEMP lab counters */
 static long dynct_box_new[2], dynct_box_dead[2], dynct_key_new[2];
+long scr_dynct_keydead;
 void scr_dynct_print(void) {
-  fprintf(stderr, "DYNCOUNT mapbox new %ld live %ld promisebox new %ld live %ld dynkey map %ld set %ld\n", dynct_box_new[0],
-          dynct_box_new[0] - dynct_box_dead[0], dynct_box_new[1], dynct_box_new[1] - dynct_box_dead[1], dynct_key_new[0], dynct_key_new[1]);
+  fprintf(stderr, "DYNCOUNT mapbox new %ld live %ld promisebox new %ld live %ld dynkey map %ld set %ld dynkey live %ld\n", dynct_box_new[0],
+          dynct_box_new[0] - dynct_box_dead[0], dynct_box_new[1], dynct_box_new[1] - dynct_box_dead[1], dynct_key_new[0], dynct_key_new[1], dynct_key_new[0] + dynct_key_new[1] - scr_dynct_keydead);
 }
 static void scr_dynct_dead(int kind) {
   if (kind == SCR_DYN_MAP) dynct_box_dead[0]++;

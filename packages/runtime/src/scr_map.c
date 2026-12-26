@@ -681,6 +681,7 @@ static void scr_map_trace(void *o, ScrTraceVisit visit, void *ctx) {
  * here would free them a second time. */
 static void scr_map_gcfree(void *o) {
   ScrMap *m = (ScrMap *)o;
+  { extern long scr_dynct_keydead __attribute__((weak)); if (m->key_kind == SCR_MAP_KEY_DYN && &scr_dynct_keydead) scr_dynct_keydead++; }
   if (!m->key_trace) {
     for (size_t e = 0; e < m->nentries; e++) {
       if (m->live[e]) scr_map_release_key(m, m->entries[e].key);
@@ -744,7 +745,9 @@ ScrMap *scr_map_retain(ScrMap *m) {
   return m;
 }
 
+extern long scr_dynct_keydead __attribute__((weak));
 void scr_map_release(ScrMap *m) {
+  if (m && m->rc == 1 && m->key_kind == SCR_MAP_KEY_DYN && &scr_dynct_keydead) scr_dynct_keydead++;
   if (!m || m->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */
   if (--m->rc == 0) {
     if (scr_map_headered(m)) scr_cyc_on_dead(m);
