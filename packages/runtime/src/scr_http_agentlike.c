@@ -447,3 +447,88 @@ ScrHttpClientReq *scr_http_request_opts(const ScrDyn *options /*borrowed*/, bool
   scr_dyn_release(agent);
   return c;
 }
+
+/* http.request / https.request / get over arguments only their values tell apart, as Node's ClientRequest reads them: a string or a URL
+ * first is parsed and the options that follow merge over it; anything else is the options, and a function there is the callback. */
+ScrHttpClientReq *scr_http_request_any(bool secure, const ScrDyn *input /*borrowed*/, const ScrDyn *options /*borrowed*/,
+                                       const ScrDyn *cb /*borrowed*/, bool auto_end, ScrHttpRespFn fn, void *tls_dial) {
+  ScrDyn *base = NULL;
+  if (input->kind == SCR_DYN_STR) {
+    base = scr_dyn_new_obj();
+    if (!url_options(base, input->v.str)) {
+      scr_dyn_release(base);
+      return NULL;
+    }
+  } else if (input->kind == SCR_DYN_HANDLE || input->kind == SCR_DYN_OBJ || input->kind == SCR_DYN_OBJINST) {
+    /* Node's isURL: an href and a protocol, and neither auth nor path. */
+    ScrDyn *href = agent_member((ScrDyn *)input, "href");
+    ScrDyn *protocol = agent_member((ScrDyn *)input, "protocol");
+    ScrDyn *auth = agent_member((ScrDyn *)input, "auth");
+    ScrDyn *path = agent_member((ScrDyn *)input, "path");
+    bool url = href != NULL && href->kind == SCR_DYN_STR && protocol != NULL && scr_dyn_truthy(protocol) &&
+               (auth == NULL || auth->kind == SCR_DYN_UNDEF) && (path == NULL || path->kind == SCR_DYN_UNDEF);
+    bool parsed = true;
+    if (url) {
+      base = scr_dyn_new_obj();
+      parsed = url_options(base, href->v.str);
+    }
+    if (href) scr_dyn_release(href);
+    if (protocol) scr_dyn_release(protocol);
+    if (auth) scr_dyn_release(auth);
+    if (path) scr_dyn_release(path);
+    if (!parsed || scr_exc_pending()) {
+      if (base) scr_dyn_release(base);
+      return NULL;
+    }
+  }
+  const ScrDyn *listener = cb;
+  const ScrDyn *over = options;
+  if (base == NULL) {
+    listener = options;
+    over = input;
+  }
+  ScrDyn *merged;
+  if (over->kind == SCR_DYN_FUNC) {
+    listener = over;
+    merged = base != NULL ? base : scr_dyn_new_obj();
+  } else if (base == NULL && (over->kind == SCR_DYN_OBJ || over->kind == SCR_DYN_OBJINST)) {
+    merged = scr_dyn_retain((ScrDyn *)over);
+  } else {
+    merged = base != NULL ? base : scr_dyn_new_obj();
+    if (over->kind == SCR_DYN_OBJ) copy_members(merged, (ScrDyn *)over, NULL);
+  }
+  ScrDyn *protocol = truthy_member(merged, "protocol");
+  const char *want = secure ? "https:" : "http:";
+  if (protocol != NULL && protocol->kind == SCR_DYN_STR && strcmp(protocol->v.str->data, want) != 0) {
+    ScrDyn *agent = truthy_member(merged, "agent");
+    if (agent == NULL) {
+      char msg[256];
+      int n = snprintf(msg, sizeof msg, "Protocol \"%s\" not supported. Expected \"%s\"", protocol->v.str->data, want);
+      scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)n < sizeof msg ? (size_t)n : sizeof msg - 1, "ERR_INVALID_PROTOCOL");
+      scr_dyn_release(protocol);
+      scr_dyn_release(merged);
+      return NULL;
+    }
+    scr_dyn_release(agent);
+  }
+  if (protocol) scr_dyn_release(protocol);
+  ScrHttpClientReq *req = scr_http_request_opts(merged, secure, auto_end, NULL, fn, tls_dial);
+  scr_dyn_release(merged);
+  if (req != NULL && scr_dyn_truthy(listener)) {
+    ScrDyn *self = scr_dyn_new_handle(req, SCR_DYNH_HTTP_CLIENT);
+    ScrStr *event = scr_str_new("response", 8);
+    ScrDyn *args[2] = { scr_dyn_new_str(event), (ScrDyn *)listener };
+    scr_str_release(event);
+    ScrStr *once = scr_str_new("once", 4);
+    ScrDyn *answered = scr_dyn_invoke_key(self, once, args, 2, "once");
+    if (answered) scr_dyn_release(answered);
+    scr_str_release(once);
+    scr_dyn_release(args[0]);
+    scr_dyn_release(self);
+    if (scr_exc_pending()) {
+      scr_http_client_release(req);
+      return NULL;
+    }
+  }
+  return req;
+}

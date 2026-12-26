@@ -4319,6 +4319,51 @@ function runtimeRequestOptions(L: Lowerer, node: ts.Expression): IrExpr | null {
   return L.dynConvertible(value.type) ? { kind: "dynFrom", value, type: DYN, loc: value.loc } : null;
 }
 
+/** `request(a[, b[, c]])` whose meaning only the values tell: a first argument that is checked-dynamic or a union (a URL or the options),
+ * or a second one that may be the options or the callback. The runtime reads them as Node's ClientRequest does. Null for the calls
+ * the typed forms below serve. */
+function lowerHttpClientAnyCall(L: Lowerer, expr: ts.CallExpression, member: "request" | "get", secure: IrExpr, mayTls: boolean,
+  loc: SrcLoc, forced: boolean): IrExpr | null {
+  const args = expr.arguments;
+  if (args.length < 1 || args.length > 3 || args.some(ts.isSpreadElement)) return null;
+  const kindOf = (n: ts.Expression): string =>
+    ts.isObjectLiteralExpression(n) ? "literal" : (L.mapTypeOf(L.typeOf(n))?.kind ?? "unmapped");
+  // "unmapped" is an 'any' the source never typed: its value is as open as a checked-dynamic one.
+  const open = (k: string): boolean => k === "dyn" || k === "union" || k === "unmapped";
+  const second = args.length > 1 ? kindOf(args[1]!) : null;
+  if (!forced && !open(kindOf(args[0]!)) && !(second !== null && open(second))) return null;
+  const absent = dynUndefinedExpr(loc);
+  const boxed = (i: number): IrExpr => {
+    const n = args[i];
+    if (n === undefined) return absent;
+    // Node reads a URL object as it reads its href, parsed again.
+    if (kindOf(n) === "url") {
+      const href: IrExpr = { kind: "libCall", fn: "url.href", args: [L.lowerExpr(n)], type: STRING, loc };
+      return { kind: "dynFrom", value: href, type: DYN, loc };
+    }
+    return L.lowerExprExpecting(n, DYN);
+  };
+  const call: IrExpr[] = [secure, boxed(0), boxed(1), boxed(2), boolLit(member === "get", loc), boolLit(mayTls, loc)];
+  return { kind: "libCall", fn: "http.requestAny", args: call, type: HTTPCLIENTREQ_T, loc };
+}
+
+/** `(cond ? https : http).request(...)`: the client of the module the condition picks, decided at each call. */
+export function lowerHttpClientConditionalCall(L: Lowerer, expr: ts.CallExpression, loc: SrcLoc): IrExpr | null {
+  const callee = expr.expression;
+  if (!ts.isPropertyAccessExpression(callee) || (callee.name.text !== "request" && callee.name.text !== "get")) return null;
+  let recv: ts.Expression = callee.expression;
+  while (ts.isParenthesizedExpression(recv)) recv = recv.expression;
+  if (!ts.isConditionalExpression(recv)) return null;
+  const whenTrue = L.builtinNamespaceModuleOf(recv.whenTrue);
+  const whenFalse = L.builtinNamespaceModuleOf(recv.whenFalse);
+  if ((whenTrue !== "http" && whenTrue !== "https") || (whenFalse !== "http" && whenFalse !== "https")) return null;
+  const cond = L.lowerCondition(recv.condition);
+  const secure: IrExpr = {
+    kind: "ternary", cond, then: boolLit(whenTrue === "https", loc), else_: boolLit(whenFalse === "https", loc), type: BOOL, loc,
+  };
+  return lowerHttpClientAnyCall(L, expr, callee.name.text, secure, whenTrue === "https" || whenFalse === "https", loc, true);
+}
+
 function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "request" | "get",
   loc: SrcLoc, secure: boolean | HttpClientFnBinding = false): IrExpr {
   const binding = typeof secure === "object" ? secure : null;
@@ -4332,6 +4377,10 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
       : { kind: "unary", op: "!", operand: c, type: BOOL, loc };
   };
   const args = expr.arguments;
+  if (binding === null) {
+    const open = lowerHttpClientAnyCall(L, expr, member, boolLit(secure === true, loc), secure === true, loc, false);
+    if (open !== null) return open;
+  }
   /* Node's `request(url[, options][, callback])`: the MIDDLE slot is an
    * options record that merges OVER the URL's own parts (Node's
    * ObjectAssign order), so the URL still supplies host/port/path and
