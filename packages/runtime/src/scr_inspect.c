@@ -4409,6 +4409,60 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
       /* A Symbol is a primitive: util.inspect prints its descriptive string,
        * `Symbol(desc)`, bare (no quotes, unlike a string). */
       if (scr_dyn_is_symbol(d)) return insp_sty(scr_dyn_symbol_descriptive(d), INSP_STY_SYMBOL);
+      if (d->v.handle.tag == SCR_DYNH_URL) {
+        /* Node's URL[util.inspect.custom], its members in its order. */
+        static const char *const members[12] = {"href", "origin", "protocol", "username", "password", "host",
+                                                "hostname", "port", "pathname", "search", "searchParams", "hash"};
+        if (recurse > depth) return scr_str_new("URL {}", 6); /* Node formats it as a plain object there */
+        const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
+        ScrDyn *obj = scr_dyn_new_obj();
+        for (int i = 0; i < 12; i++) {
+          ScrDyn *v = ops->get(d->v.handle.ptr, members[i], strlen(members[i]));
+          if (v != NULL) scr_dyn_obj_set(obj, members[i], strlen(members[i]), v);
+        }
+        ScrStr *base = scr_str_new("URL", 3);
+        ScrStr *with = insp_with_base(base, obj, recurse, depth, -1.0);
+        scr_str_release(base);
+        scr_dyn_release(obj);
+        return with;
+      }
+      if (d->v.handle.tag == SCR_DYNH_SEARCHPARAMS) {
+        const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(d);
+        ScrDyn *pairs = ops->invoke(d->v.handle.ptr, (ScrDyn *)d, "%pairs", NULL, 0, "%pairs");
+        if (pairs == NULL) return scr_str_new("", 0);
+        const size_t n = pairs->v.arr.len;
+        ScrStr *out;
+        if (n == 0) {
+          out = scr_str_new("URLSearchParams {}", 18);
+        } else if (recurse > depth) {
+          out = insp_sty(scr_str_new("[Object]", 8), INSP_STY_SPECIAL);
+        } else {
+          scr_insp_begin(recurse + 1);
+          for (size_t i = 0; i < n; i++) {
+            const ScrDyn *pair = pairs->v.arr.items[i];
+            ScrStr *k = scr_insp_dyn(pair->v.arr.items[0], recurse + 1, depth);
+            ScrStr *v = scr_insp_dyn(pair->v.arr.items[1], recurse + 1, depth);
+            InspBuf eb = {0};
+            ib_bytes(&eb, k->data, k->len);
+            ib_cstr(&eb, " => ");
+            ib_bytes(&eb, v->data, v->len);
+            scr_str_release(k);
+            scr_str_release(v);
+            ScrStr *entry = ib_take(&eb);
+            scr_insp_entry(entry, false);
+            scr_str_release(entry);
+          }
+          ScrStr *base = scr_str_new("", 0);
+          ScrStr *b0 = scr_str_new("URLSearchParams {", 17);
+          ScrStr *b1 = scr_str_new("}", 1);
+          out = scr_insp_end(base, b0, b1, recurse + 1, false, false);
+          scr_str_release(base);
+          scr_str_release(b0);
+          scr_str_release(b1);
+        }
+        scr_dyn_release(pairs);
+        return out;
+      }
       if (d->v.handle.tag == SCR_DYNH_DATE) {
         /* A Date renders as its ISO form (Invalid Date when NaN). Asked
          * through the handle's toJSON so this unit names no Date entry
