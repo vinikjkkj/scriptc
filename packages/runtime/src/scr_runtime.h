@@ -4577,6 +4577,7 @@ const char *scr_fs_err_path(const ScrStr *path, char *buf /* PATH_MAX */);
  * non-empty host); scr_url_from_path resolves against the cwd and never
  * throws. Compiler-emitted pending checks follow every throwing call. */
 typedef struct ScrUrl ScrUrl;
+void scr_url_dyn_install(void); /* scr_url_dyn.c: the dynamic URL and URLSearchParams handles */
 
 ScrUrl *scr_url_new(ScrStr *input); /* +1, or throws */
 ScrUrl *scr_url_new_rel(ScrStr *input, ScrUrl *base); /* +1, or throws */
@@ -5244,6 +5245,8 @@ typedef enum {
   SCR_DYNH_KEYOBJ,       /* ScrKeyObject — crypto.KeyObject (scr_asym.c; retained, by reference) */
   SCR_DYNH_STATS,        /* ScrStats — fs.Stats (scr_lib.c; by reference, static ops) */
   SCR_DYNH_PROC_STREAM,  /* process.stdout/stderr (scr_lib.c): the handle pointer is the fd (1 or 2) */
+  SCR_DYNH_URL,          /* scr_url_dyn.c: ScrUrl, by reference */
+  SCR_DYNH_SEARCHPARAMS, /* scr_url_dyn.c: ScrSearchParams, by reference (a URL's searchParams) */
   SCR_DYNH_RECSRC,       /* scr_json.c — the source struct a STRUCT VIEW record reads and writes in place (ScrRecSrc; never a program-visible value) */
   SCR_DYNH_STATEVIEW,    /* socket/stream _readableState and _writableState: a live read-only view (scr_dyn_invoke.c) */
   SCR_DYNH_COUNT,

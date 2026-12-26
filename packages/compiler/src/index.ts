@@ -26,7 +26,7 @@ import {
 import { validateSidecar } from "./library/sidecar-validate.js";
 import { entryFunctionExports, type EntryExportInfo } from "./frontend/lib-exports.js";
 import { entryContractFacts, type ContractFacts } from "./frontend/lib-contract.js";
-import { moduleBoxesFunctionLikeValues, moduleUsesDestroyDyn, moduleUsesTimersPromisesValue, moduleUsesHttpDestroyDyn, moduleUsesBufferValue, moduleUsesBytesOwn, moduleUsesDynArrayOps, moduleUsesFrozenArrays, moduleLibAsyncSurface, moduleLibNondeterministicSurface, moduleEmbedsNetIsland, moduleEmbedsCompressedNpm, moduleUsesAbortSignal, moduleUsesEvent, moduleUsesAssert, moduleUsesChildStream, moduleUsesCopying, moduleUsesDc, moduleUsesDgram, moduleUsesDynAsync, moduleBoxesAsyncClassMethod, moduleUsesWebCrypto, moduleUsesDynExt, moduleUsesDynInvoke, moduleUsesEmitter, moduleUsesFetch, moduleUsesFetchBody, moduleUsesFetchStatic, moduleUsesFetchDispatch, moduleUsesFileHandle, moduleUsesFsWatch, moduleUsesAbortHttp, moduleUsesHttpBody, moduleUsesHttpPipe, moduleUsesHttp2, moduleUsesHttpServer, moduleUsesInspect, moduleUsesEngineFn, moduleUsesNet, moduleUsesNodeTest, moduleUsesProcessEvents, moduleUsesQs, moduleUsesRegex, moduleUsesCollate, moduleUsesSearchParams, moduleUsesSqlite, moduleUsesSqliteValue, moduleUsesNodeSqlite, moduleUsesStream, moduleUsesUrl, moduleUsesSymbol, moduleUsesInspColors, moduleUsesWrapWatch, moduleUsesFnText, moduleUsesWeakMap, moduleUsesTls, moduleUsesTlsCa, moduleUsesWsGlobal, moduleUsesWsDispatch, moduleUsesWrtc, moduleUsesDate, moduleUsesOpaque, moduleUsesDynGopd, moduleUsesDynGopdAny, moduleUsesDynProto, moduleUsesUrjReason, moduleUsesPromiseStatics, moduleUsesBigInt, moduleUsesDateDyn, moduleUsesDynView, moduleUsesDynClass, moduleBoxesEmitters, moduleUsesDateFmt, moduleUsesDateTz, moduleUsesDateIntl, moduleIcuUse, type IcuUse, moduleUsesAsym, moduleUsesMlkem, moduleUsesRsaPubEnc, moduleUsesCipher, moduleUsesZlib, moduleUsesZlibStream, moduleUsesTextMb, type IrLibSection, type IrModule, type IrRecordShape, type IrType, type SrcLoc, moduleBoxesProcStream, procStreamLibWriteFence, moduleUsesAgentLike, moduleUsesEmitterFork } from "./ir/nodes.js";
+import { moduleBoxesFunctionLikeValues, moduleUsesDestroyDyn, moduleUsesTimersPromisesValue, moduleUsesHttpDestroyDyn, moduleUsesBufferValue, moduleUsesBytesOwn, moduleUsesDynArrayOps, moduleUsesFrozenArrays, moduleLibAsyncSurface, moduleLibNondeterministicSurface, moduleEmbedsNetIsland, moduleEmbedsCompressedNpm, moduleUsesAbortSignal, moduleUsesEvent, moduleUsesAssert, moduleUsesChildStream, moduleUsesCopying, moduleUsesDc, moduleUsesDgram, moduleUsesDynAsync, moduleBoxesAsyncClassMethod, moduleUsesWebCrypto, moduleUsesDynExt, moduleUsesDynInvoke, moduleUsesEmitter, moduleUsesFetch, moduleUsesFetchBody, moduleUsesFetchStatic, moduleUsesFetchDispatch, moduleUsesFileHandle, moduleUsesFsWatch, moduleUsesAbortHttp, moduleUsesHttpBody, moduleUsesHttpPipe, moduleUsesHttp2, moduleUsesHttpServer, moduleUsesInspect, moduleUsesEngineFn, moduleUsesNet, moduleUsesNodeTest, moduleUsesProcessEvents, moduleUsesQs, moduleUsesRegex, moduleUsesCollate, moduleUsesSearchParams, moduleUsesSqlite, moduleUsesSqliteValue, moduleUsesNodeSqlite, moduleUsesStream, moduleUsesUrl, moduleUsesSymbol, moduleUsesInspColors, moduleUsesWrapWatch, moduleUsesFnText, moduleUsesWeakMap, moduleUsesTls, moduleUsesTlsCa, moduleUsesWsGlobal, moduleUsesWsDispatch, moduleUsesWrtc, moduleUsesDate, moduleUsesOpaque, moduleUsesDynGopd, moduleUsesDynGopdAny, moduleUsesDynProto, moduleUsesUrjReason, moduleUsesPromiseStatics, moduleUsesBigInt, moduleUsesDateDyn, moduleUsesDynView, moduleUsesDynClass, moduleBoxesEmitters, moduleUsesDateFmt, moduleUsesDateTz, moduleUsesDateIntl, moduleIcuUse, type IcuUse, moduleUsesAsym, moduleBoxesUrl, moduleUsesMlkem, moduleUsesRsaPubEnc, moduleUsesCipher, moduleUsesZlib, moduleUsesZlibStream, moduleUsesTextMb, type IrLibSection, type IrModule, type IrRecordShape, type IrType, type SrcLoc, moduleBoxesProcStream, procStreamLibWriteFence, moduleUsesAgentLike, moduleUsesEmitterFork } from "./ir/nodes.js";
 import { writeModuleFile } from "./ir/serialize.js";
 import { validateModule } from "./ir/validate.js";
 import { captureByValue } from "./ir/capture-by-value.js";
@@ -1284,6 +1284,7 @@ function programNativeFeatures(
     ...icuFeatureFlags(moduleIcuUse(mod)),
     dateDyn: moduleUsesDateDyn(mod),
     procDyn: moduleBoxesProcStream(mod),
+    urlDyn: moduleBoxesUrl(mod),
     dynView: moduleUsesDynView(mod),
     opaque: moduleUsesOpaque(mod),
     dynProto: moduleUsesDynProto(mod),
@@ -2671,6 +2672,7 @@ export async function compileLibrary(opts: CompileLibraryOptions): Promise<Compi
     event: moduleUsesEvent(mod),
     tpValue: moduleUsesTimersPromisesValue(mod),
     procDyn: moduleBoxesProcStream(mod),
+    urlDyn: moduleBoxesUrl(mod),
   });
 
   // The sidecar lands beside the compiled object, written by the same

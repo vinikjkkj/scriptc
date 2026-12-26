@@ -677,6 +677,8 @@ export interface CcOptions {
   dateDyn?: boolean;
   /** A process.stdout / process.stderr value is boxed into the dyn tree (moduleBoxesProcStream): compiles scr_proc_dyn.c. */
   procDyn?: boolean;
+  /** A URL can reach the dynamic tree (moduleBoxesUrl): links scr_url_dyn.c. */
+  urlDyn?: boolean;
   /** A static array can cross into a dyn slot (moduleUsesDynView): compiles scr_dyn_view.c, the live array view. */
   dynView?: boolean;
   /** The program holds a named stdlib handle, `Blob` or `PromiseConstructor`
@@ -2125,6 +2127,8 @@ export interface LibArchiveOptions {
   tpValue?: boolean;
   /** A process stream value is boxed into the dyn tree: links scr_proc_dyn.c (the same gate as the program lane). */
   procDyn?: boolean;
+  /** A URL can reach the dynamic tree (moduleBoxesUrl): links scr_url_dyn.c. */
+  urlDyn?: boolean;
 }
 
 export async function compileLibArchive(opts: LibArchiveOptions): Promise<void> {
@@ -2152,7 +2156,7 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void> 
     ...(opts.symbol ? ["scr_symbol.c"] : []),
     ...(opts.fntext ? ["scr_fntext.c"] : []),
     ...(opts.weak ? ["scr_weak.c"] : []),
-    ...(opts.searchParams ? ["scr_url_params.c"] : []),
+    ...(opts.searchParams || opts.urlDyn ? ["scr_url_params.c"] : []),
     ...(opts.emitter ? ["scr_events_emitter.c", "scr_dyn_handle.c"] : []),
     // scr_zlib_stream.c is deliberately absent: it needs scr_stream.c,
     // and library mode has no stream surface at all (no `stream` gate
@@ -2162,6 +2166,7 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void> 
     ...(opts.zlib ? ["scr_zlib.c"] : []),
     ...(opts.bigint ? ["scr_bigint.c"] : []),
     ...(opts.procDyn ? ["scr_proc_dyn.c"] : []),
+    ...(opts.urlDyn ? ["scr_url_dyn.c"] : []),
     ...(opts.bigint && opts.inspect ? ["scr_bigint_inspect.c"] : []),
     ...(opts.asym ? ["scr_asym.c", opts.mlkem ? "scr_mlkem.c" : "scr_mlkem_none.c"] : []),
     ...(opts.cipher ? ["scr_cipher.c", "scr_cipher_value.c"] : []),
@@ -2981,7 +2986,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(opts.symbol ? [rt(join(rtDir, "scr_symbol.c"))] : []),
     ...(opts.fntext ? [rt(join(rtDir, "scr_fntext.c"))] : []),
     ...(opts.weak ? [rt(join(rtDir, "scr_weak.c"))] : []),
-    ...(opts.searchParams ? [rt(join(rtDir, "scr_url_params.c"))] : []),
+    ...(opts.searchParams || opts.urlDyn ? [rt(join(rtDir, "scr_url_params.c"))] : []),
     // node:querystring's own escape/unescape live in scr_qs.c: the unit
     // names NO scr_url_ symbol (measured — the only mentions in it are
     // comments), so qs does not imply the url gate.
@@ -3006,6 +3011,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(dateUnit ? [rt(join(rtDir, "scr_date.c"))] : []),
     ...(dateDynUnit ? [rt(join(rtDir, "scr_date_dyn.c"))] : []),
     ...((opts.procDyn ?? false) ? [rt(join(rtDir, "scr_proc_dyn.c"))] : []),
+    ...((opts.urlDyn ?? false) ? [rt(join(rtDir, "scr_url_dyn.c"))] : []),
     ...((opts.dynView ?? false) ? [rt(join(rtDir, "scr_dyn_view.c"))] : []),
     ...(dateFmtUnit ? [rt(join(rtDir, "scr_date_fmt.c")), rt(join(rtDir, "scr_date_zones.c"))] : []),
     ...(dateIntlUnit

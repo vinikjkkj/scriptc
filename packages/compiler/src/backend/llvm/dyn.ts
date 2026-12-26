@@ -114,6 +114,7 @@ export const DYN_HANDLE_TAG_NUM: Record<string, number> = {
   stats: 17,
   // SCR_DYNH_PROC_STREAM (scr_runtime.h: after SCR_DYNH_STATS). The handle pointer is the fd.
   procStream: 18,
+  url: 19,
 };
 
 /** The tag's numeric value, or the LLVM lane's honest miss.
