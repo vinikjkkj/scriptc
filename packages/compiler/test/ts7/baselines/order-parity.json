@@ -30954,6 +30954,12 @@
     "<repo>/tests/corpus/27118-tls-upgraded-socket-reset-and-error.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27119-unhandled-socket-errors-reach-uncaught-exception.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27119-unhandled-socket-errors-reach-uncaught-exception.cjs"
+   ],
+   "diags": []
   }
  }
 }
