@@ -882,7 +882,7 @@ export function promiseAdoptAdapterFor(E: CEmitter, sov: IrType, inner: IrType):
     `  ScrUnion *sc_u = (ScrUnion *)scr_promise_payload_as(sc_src, SCR_REPR_TYPED);`,
     `  switch (${uc.tag(sov, `sc_u`)}) {`,
     `  case ${promiseTag}:`,
-    `    scr_promise_race_add(sc_dst, (ScrPromise *)${uc.peek(sov, `sc_u`)}, scr_promise_adapt_copy);`,
+    `    scr_promise_adopt_thenable(sc_dst, (ScrPromise *)${uc.peek(sov, `sc_u`)});`,
     `    break;`,
   ];
   def.arms.forEach((arm, tag) => {

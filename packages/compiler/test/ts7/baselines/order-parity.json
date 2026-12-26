@@ -21372,6 +21372,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27602-promise-reactions-take-the-jobs-node-takes.ts": {
+   "order": [
+    "<repo>/tests/corpus/27602-promise-reactions-take-the-jobs-node-takes.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27603-crypto-aes256-every-length-and-split.ts": {
    "order": [
     "<repo>/tests/corpus/27603-crypto-aes256-every-length-and-split.ts"

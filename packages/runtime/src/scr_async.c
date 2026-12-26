@@ -137,6 +137,8 @@ struct ScrPromiseExt {
      * `via` (a pending claim aliases its source's reaction list): it consumes
      * `via`, not the list's owner. +1. */
     struct ScrPromise *via;
+    /* `adapt` runs in a microtask of its own, queued by the settle (a then() reaction), not inside it. */
+    bool job;
   } *cbs;
   uint32_t ncbs, cbs_cap;
   /* Payload-conversion memo (scr_runtime.h states the contract): the
@@ -1527,6 +1529,7 @@ static struct ScrPromiseCbWaiter *scr_prom_cb_add(ScrPromise *in) {
 }
 
 static void scr_promise_claim_run(ScrPromise *dst, ScrPromise *src, ScrClosure *conv);
+static void scr_prom_react_queue(ScrPromise *dst, ScrPromise *src, void (*adapt)(ScrPromise *dst, ScrPromise *src));
 static void scr_promise_settle_wake(ScrPromise *p) {
   size_t nw = p->nwaiters, w = 0;
   /* Take the waiter list: p ends with none (a settled promise parks nothing
@@ -1558,6 +1561,8 @@ static void scr_promise_settle_wake(ScrPromise *p) {
     if (cbs[i].all) {
       scr_promise_all_settle(cbs[i].all, cbs[i].dst, cbs[i].all_idx, s);
       scr_promise_all_state_release(cbs[i].all);
+    } else if (cbs[i].job) {
+      scr_prom_react_queue(cbs[i].dst, s, cbs[i].adapt);
     } else if (s->state == SCR_PROM_FULFILLED) {
       if (cbs[i].conv) {
         scr_promise_claim_run(cbs[i].dst, s, cbs[i].conv);
@@ -1601,6 +1606,67 @@ void scr_promise_race_add(ScrPromise *race, ScrPromise *in,
   struct ScrPromiseCbWaiter *cb = scr_prom_cb_add(in);
   cb->adapt = adapt;
   cb->dst = scr_promise_retain(race);
+}
+
+/* -- Reactions that take their own job -------------------------------------
+ * race_add above settles its destination INSIDE the source's settle: right for a box or a claim, which are the
+ * source itself in JS. Promise.race and the adoption of a promise by a resolve function are then() calls: their
+ * reaction is a job queued when the source settles (at once when it already has), so whatever awaits the
+ * destination runs one turn later. */
+typedef struct {
+  ScrPromise *dst, *src; /* both owned */
+  void (*adapt)(ScrPromise *dst, ScrPromise *src);
+} ScrPromReact;
+
+static void scr_prom_react_run(void *ap) {
+  ScrPromReact *r = (ScrPromReact *)ap;
+  if (r->src->state == SCR_PROM_FULFILLED) r->adapt(r->dst, r->src);
+  else scr_promise_settle_from(r->dst, r->src);
+}
+
+static void scr_prom_react_free(void *ap) {
+  ScrPromReact *r = (ScrPromReact *)ap;
+  scr_promise_release(r->src);
+  scr_promise_release(r->dst);
+  free(r);
+}
+
+static void scr_prom_react_queue(ScrPromise *dst, ScrPromise *src, void (*adapt)(ScrPromise *dst, ScrPromise *src)) {
+  ScrPromReact *r = malloc(sizeof *r);
+  if (!r) scr_oom();
+  r->dst = scr_promise_retain(dst);
+  r->src = scr_promise_retain(src);
+  r->adapt = adapt;
+  scr_queue_microtask_raw(scr_prom_react_run, r, scr_prom_react_free);
+}
+
+void scr_promise_react(ScrPromise *dst, ScrPromise *in, void (*adapt)(ScrPromise *dst, ScrPromise *src)) {
+  scr_promise_mark_handled(in);
+  if (in->state != SCR_PROM_PENDING) {
+    scr_prom_react_queue(dst, in, adapt);
+    return;
+  }
+  struct ScrPromiseCbWaiter *cb = scr_prom_cb_add(in);
+  cb->adapt = adapt;
+  cb->dst = scr_promise_retain(dst);
+  cb->job = true;
+}
+
+/* A resolve function handed a promise (NewPromiseResolveThenableJob): one job to call its then(), one more for
+ * the reaction that then() registers. */
+static void scr_prom_adopt_run(void *ap) {
+  ScrPromReact *r = (ScrPromReact *)ap;
+  scr_promise_react(r->dst, r->src, scr_promise_adapt_copy);
+}
+
+void scr_promise_adopt_thenable(ScrPromise *dst, ScrPromise *src) {
+  ScrPromReact *r = malloc(sizeof *r);
+  if (!r) scr_oom();
+  r->dst = scr_promise_retain(dst);
+  r->src = scr_promise_retain(src);
+  r->adapt = NULL;
+  scr_promise_mark_handled(src);
+  scr_queue_microtask_raw(scr_prom_adopt_run, r, scr_prom_react_free);
 }
 
 /* ── Declaration-claimed promises ─────────────────────────────────────
@@ -3255,6 +3321,15 @@ void scr_promise_wait_embedded(ScrPromise *p, ScrFiber *env, void (*fn)(void *))
   }
   p = scr_prom_reg_target(p);
   scr_prom_wadd(p, env);
+}
+
+/* One more turn for a continuation that carries its own envelope (scr_promise_wait_embedded). */
+void scr_envelope_hop(ScrFiber *env, void (*fn)(void *)) {
+  env->micro_cb = NULL;
+  env->micro_raw = fn;
+  env->micro_arg = env;
+  env->micro_arg_release = NULL;
+  scr_ready_push(env);
 }
 
 void scr_promise_wait_raw(ScrPromise *p, void (*fn)(void *), void *arg) {

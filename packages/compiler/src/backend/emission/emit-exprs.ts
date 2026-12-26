@@ -4123,7 +4123,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             if (entry.type.kind !== "promise") throw new Error("emitter bug: promise.race entry");
             const p = E.emitExpr(entry);
             const adapter = E.raceAdapterFor(entry.type.inner, e.type.inner);
-            E.line(`scr_promise_race_add(${result.name}, ${p.name}, &${adapter});${E.srcComment(e.loc)}`);
+            E.line(`scr_promise_react(${result.name}, ${p.name}, &${adapter});${E.srcComment(e.loc)}`);
           }
           return result;
         }

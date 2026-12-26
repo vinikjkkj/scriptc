@@ -400,8 +400,10 @@ ScrPromise *scr_immediate_promise(void) {
  * stage state the old pack carried (the fulfilment value, the rejection, the rejected flag) lives in locals of one turn: it is dead before the
  * reaction ever parks again. The one slot that changes meaning is `u`: the source while the reaction waits for it (mode 0/1), the dyn promise
  * a handler returned while the reaction waits to adopt it (mode 2, the source released at that point). The MODE is which entry the envelope
- * was parked with (env.micro_raw), so it costs no field: 0 = then/catch, 1 = finally, 2 = adopting a returned promise, 3 = finally
- * waiting for the promise its callback returned (held in h1). */
+ * was parked with (env.micro_raw), so it costs no field: 0 = then/catch, 1 = finally, 2 = adopting a returned promise, and the turns
+ * the specification's job order puts in between: 3 = about to adopt (then() on the returned promise is a job of its own), 4 = finally
+ * waiting for the promise its callback returned (held in h1), 5 = finally passing the settlement through next turn, 6 = in two,
+ * 7 = finally passing that promise's rejection on. */
 typedef struct ScrDynThenPack {
   ScrFiber env;              /* first: the envelope the waiter list holds */
   union {
@@ -418,14 +420,18 @@ _Static_assert(sizeof(ScrDynThenPack) == 72, "one 72-byte reaction block (an 80-
 static void scr_dyn_then_step(void *ap);
 static void scr_dyn_fin_step(void *ap);
 static void scr_dyn_adopt_step(void *ap);
+static void scr_dyn_toadopt_step(void *ap);
 static void scr_dyn_finwait_step(void *ap);
+static void scr_dyn_finpass_step(void *ap);
+static void scr_dyn_finhop_step(void *ap);
+static void scr_dyn_finfail_step(void *ap);
 
 static void scr_dyn_then_park(ScrDynThenPack *a, ScrPromise *p, int mode) {
   scr_promise_wait_embedded(p, &a->env, mode == 0 ? scr_dyn_then_step : mode == 1 ? scr_dyn_fin_step : scr_dyn_adopt_step);
 }
 
 static void scr_dyn_then_finish(ScrDynThenPack *a, int mode) {
-  if (mode == 2) scr_dyn_release(a->u.r);
+  if (mode == 2 || mode == 3) scr_dyn_release(a->u.r);
   else scr_promise_release(a->u.src);
   scr_promise_release(a->dst);
   scr_dyn_release(a->h0);
@@ -439,14 +445,34 @@ static bool scr_dyn_then_run(ScrDynThenPack *a, int mode) {
   ScrDyn *r = NULL;
   if (mode == 2) goto adopt_resumed;
   if (mode == 3) {
+    scr_dyn_then_park(a, a->u.r->v.promise, 2);
+    return true;
+  }
+  if (mode == 4) {
     ScrPromise *ip = a->h1->v.promise;
     int t = scr_promise_settled_try_take(ip);
     if (t < 0) {
       scr_promise_wait_embedded(ip, &a->env, scr_dyn_finwait_step);
-      return true;
+    } else if (t == 1) {
+      scr_envelope_hop(&a->env, scr_dyn_finpass_step);
+    } else {
+      /* The rejection of the callback's promise replaces the source's settlement, a turn later like its value. */
+      scr_exc_clear();
+      scr_envelope_hop(&a->env, scr_dyn_finfail_step);
     }
-    /* The callback's rejection replaces the source's settlement; otherwise the source's passes through. */
-    if (t == 1 && scr_promise_settled_try_take(a->u.src) == 1) {
+    return true;
+  }
+  if (mode == 6) {
+    scr_envelope_hop(&a->env, scr_dyn_finpass_step);
+    return true;
+  }
+  if (mode == 7) {
+    (void)scr_promise_settled_try_take(a->h1->v.promise);
+    scr_promise_reject_pending(a->dst);
+    return false;
+  }
+  if (mode == 5) {
+    if (scr_promise_settled_try_take(a->u.src) == 1) {
       scr_promise_fulfill_ref(a->dst, scr_dyn_from_settled(a->u.src), scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
     } else {
       scr_promise_reject_pending(a->dst);
@@ -479,23 +505,19 @@ static bool scr_dyn_then_run(ScrDynThenPack *a, int mode) {
         /* The handler threw: dst rejects with that. */
         scr_promise_reject_pending(a->dst);
       } else if (fin) {
-        /* finally: the callback's value is dropped and the source settlement passes through, after a promise it
-         * returned has settled. */
+        /* finally: the callback's value is dropped and the source settlement passes through two turns later (the
+         * specification resolves the callback's result and returns then() of it); a promise is waited for first. */
+        scr_caught_release(c);
+        scr_dyn_release(v);
         if (r->kind == SCR_DYN_PROMISE) {
           a->h1 = r;
-          scr_caught_release(c);
-          scr_dyn_release(v);
           scr_promise_mark_handled(r->v.promise);
           scr_promise_wait_embedded(r->v.promise, &a->env, scr_dyn_finwait_step);
-          return true;
-        }
-        scr_dyn_release(r);
-        if (rejected) {
-          scr_rethrow(c);
-          scr_promise_reject_pending(a->dst);
         } else {
-          scr_promise_fulfill_ref(a->dst, scr_dyn_retain(v), scr_dyn_retain_v, scr_dyn_release_v, &scr_dyn_trace_v);
+          scr_dyn_release(r);
+          scr_envelope_hop(&a->env, scr_dyn_finhop_step);
         }
+        return true;
       } else {
         /* Adopt dyn-promise results (JS's resolve walk): the source's value and rejection are dead from here on. */
         scr_caught_release(c);
@@ -539,7 +561,12 @@ adopt_loop:
       /* Already adopting: the previous inner promise was released above. */
     }
     a->u.r = r;
-    scr_dyn_then_park(a, r->v.promise, 2);
+    if (mode != 2) {
+      scr_promise_mark_handled(r->v.promise);
+      scr_envelope_hop(&a->env, scr_dyn_toadopt_step);
+    } else {
+      scr_dyn_then_park(a, r->v.promise, 2);
+    }
     return true;
   }
   if (r != NULL) {
@@ -562,7 +589,11 @@ static void scr_dyn_then_turn(void *ap, int mode) {
 static void scr_dyn_then_step(void *ap) { scr_dyn_then_turn(ap, 0); }
 static void scr_dyn_fin_step(void *ap) { scr_dyn_then_turn(ap, 1); }
 static void scr_dyn_adopt_step(void *ap) { scr_dyn_then_turn(ap, 2); }
-static void scr_dyn_finwait_step(void *ap) { scr_dyn_then_turn(ap, 3); }
+static void scr_dyn_toadopt_step(void *ap) { scr_dyn_then_turn(ap, 3); }
+static void scr_dyn_finwait_step(void *ap) { scr_dyn_then_turn(ap, 4); }
+static void scr_dyn_finpass_step(void *ap) { scr_dyn_then_turn(ap, 5); }
+static void scr_dyn_finhop_step(void *ap) { scr_dyn_then_turn(ap, 6); }
+static void scr_dyn_finfail_step(void *ap) { scr_dyn_then_turn(ap, 7); }
 
 ScrDyn *scr_dyn_promise_then(ScrPromise *src, ScrDyn *onf, ScrDyn *onr, ScrDyn *onfin) {
   /* A rejection HANDLER marks the source handled at attach (Node's
