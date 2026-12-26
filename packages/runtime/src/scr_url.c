@@ -21,7 +21,7 @@
  *     path kept verbatim (data:text/plain,hi there)
  *
  * DOCUMENTED DIVERGENCES (SEMANTICS.md): non-ASCII and %-escaped hosts are
- * rejected with "Invalid URL" (no IDNA/punycode), IPv6 hosts are rejected,
+ * rejected with "Invalid URL" (no IDNA/punycode),
  * and opaque paths skip the spec's C0-encode pass (kept verbatim).
  *
  * Failures THROW catchable TypeErrors through the exception cell with
@@ -247,6 +247,98 @@ static ScrStr *parse_rooted_path(const char *raw, size_t len, bool special) {
   return ub_take(&ser);
 }
 
+/* WHATWG IPv6 parser and serializer: "[...]" lowercase, the first longest run of two or more zero pieces as "::". */
+static bool url_ipv6_host(UrlBuf *out, const char *in, size_t len) {
+  uint16_t piece[8] = {0};
+  int n = 0, compress = -1;
+  size_t i = 0;
+  if (i < len && in[i] == ':') {
+    if (len < 2 || in[1] != ':') return false;
+    i = 2;
+    compress = n;
+  }
+  while (i < len) {
+    if (n == 8) return false;
+    if (in[i] == ':') {
+      if (compress >= 0) return false;
+      i++;
+      compress = n;
+      continue;
+    }
+    unsigned value = 0;
+    size_t start = i, digits = 0;
+    for (; i < len && digits < 4; i++, digits++) {
+      char c = in[i];
+      int d = c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+      if (d < 0) break;
+      value = value * 16 + (unsigned)d;
+    }
+    if (i < len && in[i] == '.') {
+      if (digits == 0 || n > 6) return false;
+      unsigned part[4];
+      size_t j = start;
+      for (int k = 0; k < 4; k++) {
+        if (k > 0) {
+          if (j >= len || in[j] != '.') return false;
+          j++;
+        }
+        size_t first = j;
+        unsigned v = 0;
+        while (j < len && in[j] >= '0' && in[j] <= '9') {
+          if (j > first && v == 0) return false;
+          v = v * 10 + (unsigned)(in[j++] - '0');
+          if (v > 255) return false;
+        }
+        if (j == first) return false;
+        part[k] = v;
+      }
+      if (j != len) return false;
+      piece[n++] = (uint16_t)(part[0] * 256 + part[1]);
+      piece[n++] = (uint16_t)(part[2] * 256 + part[3]);
+      break;
+    }
+    if (digits == 0) return false;
+    piece[n++] = (uint16_t)value;
+    if (i < len) {
+      if (in[i] != ':') return false;
+      i++;
+      if (i == len) return false;
+    }
+  }
+  if (compress >= 0) {
+    if (n == 8) return false;
+    int tail = n - compress;
+    memmove(&piece[8 - tail], &piece[compress], (size_t)tail * sizeof piece[0]);
+    memset(&piece[compress], 0, (size_t)(8 - n) * sizeof piece[0]);
+  } else if (n != 8) {
+    return false;
+  }
+  int best = -1, best_len = 1;
+  for (int k = 0; k < 8;) {
+    int e = k;
+    while (e < 8 && piece[e] == 0) e++;
+    if (e - k > best_len) {
+      best = k;
+      best_len = e - k;
+    }
+    k = e > k ? e : k + 1;
+  }
+  ub_push(out, '[');
+  for (int k = 0; k < 8; k++) {
+    if (k == best) {
+      ub_append(out, k == 0 ? "::" : ":", k == 0 ? 2 : 1);
+      k += best_len - 1;
+      continue;
+    }
+    char hex[8];
+    int w = snprintf(hex, sizeof hex, "%x", piece[k]);
+    ub_append(out, hex, (size_t)w);
+    if (k < 7) ub_push(out, ':');
+  }
+  ub_push(out, ']');
+  return true;
+}
+
 /* Parses `authority` (between the slashes and the path/query/fragment):
  * [userinfo@]host[:port]. Returns false (throws) on invalid input. */
 static bool parse_authority(const char *raw, size_t len, bool special, bool is_file,
@@ -275,17 +367,27 @@ static bool parse_authority(const char *raw, size_t len, bool special, bool is_f
   *userinfo = ub_take(&ub);
   const char *hp = at >= 0 ? raw + at + 1 : raw;
   size_t hp_len = at >= 0 ? len - (size_t)at - 1 : len;
-  /* host[:port] — no IPv6 ('[' rejected below). */
+  /* host[:port] — a bracketed IPv6 address holds its own colons. */
   long colon = -1;
-  for (size_t i = 0; i < hp_len; i++) {
+  size_t after = 0;
+  bool bracketed = hp_len > 0 && hp[0] == '[';
+  if (bracketed) {
+    while (after < hp_len && hp[after] != ']') after++;
+    if (after == hp_len || (after + 1 < hp_len && hp[after + 1] != ':')) return false;
+  }
+  for (size_t i = after; i < hp_len; i++) {
     if (hp[i] == ':') colon = (long)i;
   }
   size_t host_len = colon >= 0 ? (size_t)colon : hp_len;
   /* Validate + lowercase (special) the host. Divergence: non-ASCII and
-   * %-escapes (IDNA territory) and IPv6 are rejected outright. */
+   * %-escapes (IDNA territory) are rejected outright. */
   UrlBuf hb;
   ub_init(&hb);
-  for (size_t i = 0; i < host_len; i++) {
+  if (bracketed && !url_ipv6_host(&hb, hp + 1, after - 1)) {
+    free(hb.data);
+    return false;
+  }
+  for (size_t i = bracketed ? host_len : 0; i < host_len; i++) {
     unsigned char c = (unsigned char)hp[i];
     if (c >= 0x80 || c == '%' || c == '[' || c == ']' || c <= 0x20 || c == '#' || c == '/' ||
         c == '<' || c == '>' || c == '?' || c == '@' || c == '\\' || c == '^' || c == '|') {
@@ -709,8 +811,7 @@ ScrStr *scr_url_host(ScrUrl *u) {
 }
 
 /* WHATWG hostname getter: the stored port-less host verbatim ("" for
- * authority-less URLs). Node would keep IPv6 brackets here; the parser
- * rejects IPv6 hosts (documented divergence), so none reach this getter. */
+ * authority-less URLs). An IPv6 host keeps its brackets, as in Node. */
 ScrStr *scr_url_hostname(ScrUrl *u) { return scr_str_retain(u->host); }
 
 ScrStr *scr_url_href(ScrUrl *u) {
