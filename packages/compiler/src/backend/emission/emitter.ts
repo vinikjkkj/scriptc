@@ -2614,8 +2614,8 @@ export class CEmitter {
     return dynCheckHelper(this, t);
   }
 
-  dynArmHelper(t: IrType): string {
-    return dynArmHelper(this, t);
+  dynArmHelper(t: IrType, sole = false): string {
+    return dynArmHelper(this, t, sole);
   }
 
   recordWideHelper(): string {
