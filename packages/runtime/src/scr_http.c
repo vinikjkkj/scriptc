@@ -3820,7 +3820,7 @@ static bool scr_http_client_parse_head(ScrHttpConn *conn, size_t head_len) {
   if (c->own) c->own_ops->response(c, scr_http_req_retain(res));
   ScrNetL *snap;
   size_t n = scr_net_ls_snapshot(&c->resp_ls, &snap);
-  if (n == 0) res->paused = false; /* nobody to hand it to: Node dumps the body */
+  if (n == 0 && !c->own) res->paused = false; /* nobody to hand it to: Node dumps the body */
   for (size_t i = 0; i < n; i++) {
     if (!scr_exc_pending()) ((ScrHttpRespFn)snap[i].fn)(snap[i].cb, scr_http_req_retain(res));
     scr_closure_release(snap[i].cb);
