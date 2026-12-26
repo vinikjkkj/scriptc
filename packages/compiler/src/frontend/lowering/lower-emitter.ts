@@ -1620,7 +1620,60 @@ function lowerListenerArg(
  * NEVER dispatches through an override at-or-below the lexical class —
  * JS's static super dispatch (the nearest override STRICTLY ABOVE the
  * lexical class still answers, exactly like a prototype-chain walk). */
+const REGISTRATIONS = new Set(["on", "once", "addListener", "prependListener", "prependOnceListener"]);
+
+/** True when the listener argument is a non-arrow function of a JavaScript source (or one declaring `this:`) whose own
+ * body reads `this`: Node calls it with the emitter as `this`. */
+function listenerReadsThis(L: Lowerer, arg: ts.Expression): boolean {
+  let fn: ts.Node = arg;
+  if (ts.isIdentifier(arg)) {
+    const sym = L.resolveValueSymbol(arg) ?? L.checker.getSymbolAtLocation(arg);
+    const decl = sym ? L.checker.valueDeclarationOf(sym) : undefined;
+    if (decl === undefined) return false;
+    const d = decl as ts.Declaration;
+    fn = ts.isVariableDeclaration(d) && d.initializer !== undefined ? d.initializer : d;
+  }
+  if (!ts.isFunctionExpression(fn) && !ts.isFunctionDeclaration(fn)) return false;
+  const first = fn.parameters[0];
+  const declared = first !== undefined && ts.isIdentifier(first.name) && first.name.text === "this";
+  if (fn.body === undefined || (!declared && !isJsSourceFile(fn.getSourceFile()))) return false;
+  const stack: ts.Node[] = [fn.body];
+  while (stack.length > 0) {
+    const n = stack.pop()!;
+    if (n.kind === ts.SyntaxKind.ThisKeyword) return true;
+    if (ts.isFunctionExpression(n) || ts.isFunctionDeclaration(n) || ts.isClassDeclaration(n) || ts.isClassExpression(n) || ts.isMethodDeclaration(n)) continue;
+    ts.forEachChild(n, (c) => {
+      stack.push(c);
+    });
+  }
+  return false;
+}
+
 export function lowerEmitterMethodCall(L: Lowerer, call: ts.CallExpression,
+  access: ts.PropertyAccessExpression, info: ClassInfo,
+  superRecv?: { thisRef: IrExpr; cls: ClassInfo },
+  loweredRecv?: IrExpr,
+  nameLit?: string): IrExpr | null {
+  const result = lowerEmitterMethodCallBare(L, call, access, info, superRecv, loweredRecv, nameLit);
+  const listener = call.arguments[1];
+  if (result === null || (result.kind !== "libCall" && result.kind !== "call") || listener === undefined || !REGISTRATIONS.has(access.name.text) ||
+      !listenerReadsThis(L, listener)) {
+    return result;
+  }
+  // The receiver is evaluated once, into a hidden local, and names the emitter both for the binding and the registration.
+  const recv = result.args[0];
+  if (recv === undefined || recv.type.kind !== "object" || !L.dynConvertible(recv.type)) return result;
+  const loc = locOf(call);
+  const tmp = L.declareHiddenLocal("%thisEmitter", recv.type);
+  const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: recv.type, loc };
+  const stmts: IrStmt[] = [
+    { kind: "varDecl", localId: tmp.id, init: recv, loc },
+    { kind: "exprStmt", expr: { kind: "libCall", fn: "emitter.bindNextThis", args: [{ kind: "dynFrom", value: ref, type: DYN, loc }], type: VOID, loc }, loc },
+  ];
+  return { kind: "seqExpr", stmts, result: { ...result, args: [ref, ...result.args.slice(1)] }, type: result.type, loc };
+}
+
+function lowerEmitterMethodCallBare(L: Lowerer, call: ts.CallExpression,
   access: ts.PropertyAccessExpression, info: ClassInfo,
   superRecv?: { thisRef: IrExpr; cls: ClassInfo },
   /** A receiver the caller already lowered to the emitter object (the

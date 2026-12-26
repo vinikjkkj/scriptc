@@ -90,6 +90,10 @@ typedef struct ScrEeEntry {
   /* The identity Node's `_events` shows for a ONCE listener: its onceWrapper (a distinct function whose
    * `listener` is the original). Minted on the first `_events` read, owned (NULL otherwise). */
   ScrClosure *wrap;
+  /* A listener that reads `this` (JavaScript, a non-arrow function): the descriptor the emitter is boxed with around
+   * each call, so `this` is the emitter as in Node. NULL otherwise: the box is minted per call, never stored, so no
+   * cycle. */
+  const ScrDynClass *this_cls;
   ScrBox *wfired; /* the wrapper's shared `fired` flag (Node's wrapper.fired); NULL until a wrapper exists */
   ScrEeInvoke inv;
   bool once;
@@ -427,6 +431,12 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
                                const ScrDyn *proto /*borrowed; stored only; NULL for none*/,
                                ScrClosure *twin /*moves; may be NULL*/, const ScrDyn *ident /*borrowed; may be NULL*/,
                                ScrEeInvoke inv, bool once, bool prepend);
+
+/* Set by the statement the compiler emits right before a registration whose listener reads `this`. */
+static const ScrDynClass *scr_ee_next_this_cls = NULL;
+void scr_emitter_bind_next_this(const ScrDyn *emitter) {
+  scr_ee_next_this_cls = emitter != NULL && emitter->kind == SCR_DYN_OBJINST ? emitter->v.inst.cls : NULL;
+}
 static ScrEmitter *scr_ee_add2(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*moves*/,
                                ScrClosure *orig /*moves; may be NULL*/,
                                const ScrDyn *box /*borrowed; NULL for direct*/,
@@ -446,6 +456,8 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
                                const ScrDyn *proto /*borrowed; stored only; NULL for none*/,
                                ScrClosure *twin /*moves; may be NULL*/, const ScrDyn *ident /*borrowed; may be NULL*/,
                                ScrEeInvoke inv, bool once, bool prepend) {
+  const ScrDynClass *this_cls = scr_ee_next_this_cls;
+  scr_ee_next_this_cls = NULL;
   scr_ee_reg_ensure(em);
   scr_ee_emit_meta(em, "newListener", name, box);
   ScrEeBucket *b = scr_ee_bucket_ensure(em->reg, name);
@@ -454,6 +466,7 @@ static ScrEmitter *scr_ee_add3(ScrEmitter *em, ScrStr *name, ScrClosure *cb /*mo
   e->cb = cb;
   e->orig = orig;
   e->twin = twin;
+  e->this_cls = this_cls;
   if (ident != NULL) {
     scr_ee_copy_fnbox(&e->idproto, ident);
     e->has_idproto = true;
@@ -817,7 +830,15 @@ static bool scr_ee_emit_core(ScrEmitter *em, ScrStr *name, va_list *ap_template,
     va_list ap;
     va_copy(ap, *ap_template);
     scr_ee_cur_argc = argc;
-    e->inv(e->cb, ap);
+    if (e->this_cls != NULL) {
+      ScrDyn *self = scr_dyn_new_objinst(em, e->this_cls);
+      scr_dyn_this_push_dyn(self);
+      e->inv(e->cb, ap);
+      scr_dyn_this_pop();
+      scr_dyn_release(self);
+    } else {
+      e->inv(e->cb, ap);
+    }
     va_end(ap);
     scr_ee_entry_unref(e);
   }
@@ -937,9 +958,11 @@ bool scr_emitter_emit_dyn_list(ScrEmitter *em, ScrDyn *self, ScrDyn *const *item
         }
       }
       if (!e->has_fnproto) scr_trap("scriptc: emit with a dynamic argument list reached a typed listener\n");
-      if (self != NULL) scr_dyn_this_push_dyn(self);
+      ScrDyn *bound = self == NULL && e->this_cls != NULL ? scr_dyn_new_objinst(em, e->this_cls) : NULL;
+      if (self != NULL || bound != NULL) scr_dyn_this_push_dyn(self != NULL ? self : bound);
       ScrDyn *r = scr_dyn_call(&e->fnproto, (ScrDyn **)argv, argc, "listener");
-      if (self != NULL) scr_dyn_this_pop();
+      if (self != NULL || bound != NULL) scr_dyn_this_pop();
+      if (bound != NULL) scr_dyn_release(bound);
       scr_dyn_release(r);
       scr_ee_entry_unref(e);
     }

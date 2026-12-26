@@ -1267,6 +1267,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "emitter.off": "scr_emitter_off",
   "emitter.offDyn": "scr_emitter_off_dyn",
   "emitter.checkListener": "scr_emitter_check_listener",
+  "emitter.bindNextThis": "scr_emitter_bind_next_this",
   "emitter.removeAll": "scr_emitter_remove_all",
   "emitter.emitError": "scr_emitter_emit_error",
   "emitter.emitDyn": "scr_emitter_emit_dyn_array",
