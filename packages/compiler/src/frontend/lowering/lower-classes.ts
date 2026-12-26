@@ -10965,12 +10965,12 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
 /** The class's OWN field initializers as fieldSet statements (declaration
    * order) — a base constructor's prologue, a derived constructor's
    * super()-return continuation. */
-  /** The declared instance fields that exist when the initializer of `upTo` runs: every base's (parameter properties too)
-   * and the ones declared before it. Error's own `name` / `message` slots are no field rows and private fields list nowhere. */
+  /** The declared instance fields that exist when the initializer of `upTo` runs: every base's and the ones declared
+   * before it (`fieldOrder` lists the parameter properties too). Error's own `name` / `message` slots are no field rows and private fields list nowhere. */
   function declaredFieldsBefore(info: ClassInfo, upTo: ClassInfo["fieldOrder"][number]): number {
     const counts = (f: ClassInfo["fieldOrder"][number]): boolean => !f.redeclared && !f.resetsToUndefined && !f.emitterSlot && f.name !== "name" && f.name !== "message" && !f.name.startsWith("#");
     let n = info.fieldOrder.slice(0, info.fieldOrder.indexOf(upTo)).filter(counts).length;
-    for (let c = info.base; c !== null && c !== undefined; c = c.base) n += c.fieldOrder.filter(counts).length + (c.paramProps?.length ?? 0);
+    for (let c = info.base; c !== null && c !== undefined; c = c.base) n += c.fieldOrder.filter(counts).length;
     return n;
   }
 
