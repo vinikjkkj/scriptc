@@ -3592,6 +3592,8 @@ void scr_loop_set_island_deadline(double (*fn)(void)) { scr_island_deadline_fn =
 static bool (*scr_net_pending_fn)(void) = NULL;
 static void (*scr_net_dispatch_fn)(void) = NULL;
 static int (*scr_net_pollfd_fn)(void) = NULL;
+/* Unref'd sockets with a watch armed: no liveness, but still polled while something else holds the loop. */
+static bool (*scr_net_watching_fn)(void) = NULL;
 
 /* The win32 readiness-driven idle wait (scr_loop_wsapoll.c's
  * scrp_wait_win32; see scr_platform.h for the contract and the numbers).
@@ -3610,6 +3612,8 @@ void scr_loop_set_http_timeouts(double (*due)(void), void (*sweep)(void)) {
   scr_http_due_fn = due;
   scr_http_sweep_fn = sweep;
 }
+
+void scr_loop_set_net_watching(bool (*fn)(void)) { scr_net_watching_fn = fn; }
 
 void scr_loop_set_net(bool (*pending)(void), void (*dispatch)(void), int (*pollfd)(void)) {
   scr_net_pending_fn = pending;
@@ -4105,6 +4109,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * while the loop runs (kids drives the sweeps and sleeps above) but
      * only reffed ones keep the process alive. */
     if (scr_reffed_timers == 0 && scr_reffed_immediates == 0 && !scr_children_reffed_pending() && !io && !events && !net && !dgram && !watch && !pool) break;
+    /* Past the liveness check, `net` only shapes the sleep: an unref'd socket must end it too. */
+    bool watched_only = !net && scr_net_watching_fn != NULL && scr_net_watching_fn();
+    if (watched_only) net = true;
 #ifdef SCR_LOOP_WHY
     scr_loop_why_report(kids, io, events, net, dgram, watch);
 #endif
@@ -4191,7 +4198,8 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
        * show up in a profile, the upgrade is a real waitable arm —
        * WaitForMultipleObjects over WSAEVENTs, or IOCP. */
       if (evw && due > now + SCR_SIGNAL_POLL_MS) due = now + SCR_SIGNAL_POLL_MS;
-      if ((net || dgram || watch) && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
+      /* Only unref'd sockets: the readiness wait ends on their events, so it needs no cap and an idle process stays asleep. */
+      if (((net && !watched_only) || dgram || watch) && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       if (kids && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       if (pool && (evw || net || dgram || watch || kids) && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       if (pool && !evw && !net && !dgram && !watch && !kids && scr_pool_hooks->wait != NULL) {
@@ -4206,7 +4214,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
          * ends it. Declines (no watched sockets, no high-resolution
          * timer, SCRIPTC_NET_WAIT=0) fall through to the plain sleep. */
         if (scr_netwait_fn == NULL || !scr_netwait_fn(due - now)) {
-          scr_sleep_ms(due - now);
+          scr_sleep_ms(watched_only && due - now > SCR_CHILD_POLL_MS ? SCR_CHILD_POLL_MS : due - now);
         }
       }
       now = scr_now_ms();
