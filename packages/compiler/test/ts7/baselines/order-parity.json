@@ -20943,6 +20943,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27421-method-call-on-a-union-of-classes.ts": {
+   "order": [
+    "<repo>/tests/corpus/27421-method-call-on-a-union-of-classes.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts"

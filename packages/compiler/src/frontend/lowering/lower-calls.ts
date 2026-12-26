@@ -6922,6 +6922,7 @@ export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
         // or through a class VALUE (devirtualized; shadowing fences).
         lowerStaticMethodCall(L, expr, expr.expression) ??
         lowerNullableObjectMethodCall(L, expr, expr.expression) ??
+        lowerUnionObjectMethodCall(L, expr, expr.expression) ??
         L.lowerObjectMethodCall(expr, expr.expression) ??
         L.lowerRecordFieldCall(expr, expr.expression) ??
         // Object-literal GENERIC methods (excluded from record shapes) —
@@ -16670,6 +16671,45 @@ export function lowerFunction(L: Lowerer, decl: ts.FunctionDeclaration, sigOverr
       return { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: guard, loc }], result: inner, type: inner.type, loc };
     }
     return { kind: "ternary", cond, then: thrown, else_: inner, type: inner.type, loc };
+  }
+
+  /** `x.m(..)` where `x: A | B` are classes that each have `m` (`Address4 | Address6`): the tag picks the arm, and each arm is that class's own method
+   * call. The arguments are lowered per arm and only the taken arm evaluates them. */
+  function lowerUnionObjectMethodCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression): IrExpr | null {
+    if (call.questionDotToken !== undefined || access.questionDotToken !== undefined || L.exprOverrides.has(access.expression)) return null;
+    const pure = (e: ts.Expression): boolean =>
+      e.kind === ts.SyntaxKind.ThisKeyword || ts.isIdentifier(e) || (ts.isPropertyAccessExpression(e) && e.questionDotToken === undefined && pure(e.expression));
+    if (!pure(access.expression) || call.arguments.some((a) => ts.isSpreadElement(a) || ts.isArrowFunction(a) || ts.isFunctionExpression(a))) return null;
+    const recv = L.mapTypeOf(L.typeOf(access.expression));
+    if (recv?.kind !== "union") return null;
+    const arms = L.unions.get(recv.unionId)?.arms ?? [];
+    if (arms.length < 2 || !arms.every((a) => a.kind === "object" && L.classes.get(a.className) !== undefined && L.findMethodOn(L.classes.get(a.className)!, access.name.text) !== null)) return null;
+    const value = L.lowerExpr(access.expression);
+    if (value.type.kind !== "union") return null;
+    const unionId = value.type.unionId;
+    const loc = locOf(call);
+    const branches: { tag: number; expr: IrExpr }[] = [];
+    for (const arm of arms) {
+      const tag = L.armTag(unionId, arm);
+      if (tag < 0) return null;
+      L.exprOverrides.set(access.expression, { kind: "unionNarrow", unionId, tag, value, type: arm, loc });
+      let inner: IrExpr | null;
+      try {
+        inner = lowerObjectMethodCall(L, call, access);
+      } finally {
+        L.exprOverrides.delete(access.expression);
+      }
+      if (inner === null) return null;
+      branches.push({ tag, expr: inner });
+    }
+    const type = branches[0]!.expr.type;
+    if (type.kind === "void" || !branches.every((b) => typeEquals(b.expr.type, type))) return null;
+    let out = branches[branches.length - 1]!.expr;
+    for (let i = branches.length - 2; i >= 0; i--) {
+      const cond: IrExpr = { kind: "unionIsTag", unionId, tag: branches[i]!.tag, negated: false, value, type: BOOL, loc };
+      out = { kind: "ternary", cond, then: branches[i]!.expr, else_: out, type, loc };
+    }
+    return out;
   }
 
   /** `f.call(t, ...)` / `f.apply(t, [...])` where `f` is a compiled function value that is ALSO
