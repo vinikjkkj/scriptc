@@ -2137,6 +2137,12 @@ static void scr_tls_after_connect(void *tctx) {
   scr_tls_fire_session_bytes(t, b); /* consumes b */
 }
 
+static void scr_tls_trace(void *tctx, ScrTraceVisit visit, void *ctx) {
+  ScrTlsSock *t = (ScrTlsSock *)tctx;
+  for (size_t i = 0; i < t->session_ls.n; i++) visit(t->session_ls.ls[i].cb, ctx);
+}
+static void scr_tls_forget(void *tctx) { ((ScrTlsSock *)tctx)->session_ls.n = 0; }
+
 static const ScrNetTransportOps SCR_TLS_OPS = {
   .xread = scr_tls_xread,
   .xwrite = scr_tls_xwrite,
@@ -2146,6 +2152,8 @@ static const ScrNetTransportOps SCR_TLS_OPS = {
   .shutdown_write = scr_tls_shutdown_write,
   .free_fn = scr_tls_free,
   .after_connect = scr_tls_after_connect,
+  .trace = scr_tls_trace,
+  .forget = scr_tls_forget,
 };
 
 /* ── the server surface ──────────────────────────────────────────────── */
