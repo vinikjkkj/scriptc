@@ -545,9 +545,8 @@ static void scr_net_fire_close(ScrNetLs *l, void *self, ScrDynHandleTag tag, boo
 static void scr_net_fire_err_impl(ScrNetLs *l, ScrStr *msg, ScrError *obj,
                                   void *self, ScrDynHandleTag tag) {
   if (l->n == 0) {
-    fflush(stdout);
-    fprintf(stderr, "Unhandled 'error' event: Error: %s\n", msg->data);
-    _Exit(1);
+    scr_throw_unhandled_event(obj, msg, NULL);
+    return;
   }
   ScrNetL *snap;
   size_t n = scr_net_ls_snapshot(l, &snap);
