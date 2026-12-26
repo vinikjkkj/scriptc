@@ -9023,7 +9023,7 @@ class LlEmitter {
 
   private emitExpr(e: IrExpr): LlValue {
     const value = this.emitExprInner(e);
-    unionCheckValue(value.name, value.type);
+    unionCheckValue(value.name, value.type, this.B);
     return value;
   }
 

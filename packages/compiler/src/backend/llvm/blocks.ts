@@ -14,6 +14,7 @@
  * cross-park invariant below for why this is a hard build failure and not a
  * diagnostic. */
 import { crossLoadName, crossSlotName } from "./coro.js";
+import { unionCheckMint, unionCheckOn } from "../union-check.js";
 
 /** An origin's name with the sigil stripped, FOR USE IN A COMMENT ONLY.
  *
@@ -1064,6 +1065,7 @@ export class BlockBuilder {
 
   tmp(): string {
     const n = `%t${this.tempCounter++}`;
+    if (unionCheckOn) unionCheckMint(this);
     if (this.coroFn !== null) this.tmpGen.set(n, this.gen);
     return n;
   }
