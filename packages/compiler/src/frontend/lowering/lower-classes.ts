@@ -12382,7 +12382,7 @@ function lowerNodeSqliteNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): Ir
       return L.lowerExprExpecting(a.expression, DYN);
     });
     const pack: IrExpr = { kind: "dynArrLit", elems: args, ...(spreads.length > 0 ? { spreads } : {}), type: DYN, loc };
-    const what: IrExpr = { kind: "strLit", value: expr.expression.getText(), type: STRING, loc };
+    const what: IrExpr = { kind: "strLit", value: constructedText(expr.expression), type: STRING, loc };
     return { kind: "libCall", fn: "dyn.construct", args: [callee, pack, what], type: DYN, loc };
 }
 
@@ -14288,7 +14288,7 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
           const pack: IrExpr = { kind: "dynArrLit", elems: args, ...(spreads.length > 0 ? { spreads } : {}), type: DYN, loc };
           const what: IrExpr = {
             kind: "strLit",
-            value: expr.expression.getText(),
+            value: constructedText(expr.expression),
             type: STRING,
             loc,
           };
@@ -15641,4 +15641,11 @@ function dynShapedParamRead(L: Lowerer, stmt: ts.Statement): boolean {
   return d !== undefined && ts.isParameter(d) && isJsSourceFile(d.getSourceFile()) &&
     d.type === undefined && d.dotDotDotToken === undefined && d.initializer !== undefined &&
     ts.isObjectLiteralExpression(d.initializer) && d.initializer.properties.length === 0;
+}
+
+/** The callee of a `new` as Node names it: it runs the source with the type syntax erased, so `(f as any)` is `f`. */
+function constructedText(callee: ts.Expression): string {
+  let e = callee;
+  while (ts.isParenthesizedExpression(e) || ts.isAssertionExpression(e) || ts.isNonNullExpression(e) || ts.isSatisfiesExpression(e)) e = e.expression;
+  return e.getText();
 }
