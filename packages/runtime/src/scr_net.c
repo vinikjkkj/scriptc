@@ -3429,48 +3429,45 @@ void scr_net_listen_node(ScrNetServer *s, ScrDyn *port, ScrDyn *host, ScrDyn *ba
   scr_net_listen_at(s, p, h, false, queue, cb->kind == SCR_DYN_FUNC ? scr_dyn_listener_closure0(cb) : NULL);
 }
 
-/* A lookup that answered several addresses: dialed on the attempt schedule, the two families interleaved and the
- * first answer's leading (net.js lookupAndConnectMultiple). False when fewer than two are addresses. */
-static bool scr_net_lookup_chain(ScrNetSocket *s, const ScrDyn *addrs) {
-  size_t len = scr_dyn_arr_len(addrs);
-  if (len < 2) return false;
-  ScrStr **g[2];
+/* An `all` answer naming several addresses is tried address by address (autoSelectFamily), in Node's order: the two
+ * families interleaved starting with the first answer's, each address once. False when fewer than two of them are
+ * IP literals: that answer is judged as a single one. */
+static bool scr_net_dial_answers(ScrNetSocket *s, const ScrDyn *addrs) {
+  ScrStr *g[2][SCR_NET_HE_MAX];
   size_t gn[2] = {0, 0};
-  g[0] = malloc(len * sizeof *g[0]);
-  g[1] = malloc(len * sizeof *g[1]);
-  if (!g[0] || !g[1]) scr_net_oom();
-  int lead = -1;
-  for (size_t i = 0; i < len; i++) {
-    ScrDyn *one = scr_dyn_arr_at(addrs, i);
-    const ScrDyn *addr = one->kind == SCR_DYN_OBJ ? scr_dyn_obj_get(one, "address", 7) : NULL;
-    if (addr != NULL && addr->kind == SCR_DYN_STR && addr->v.str->len < sizeof s->peer_ip &&
-        scr_net_is_ip_literal(addr->v.str->data)) {
-      int v6 = strchr(addr->v.str->data, ':') != NULL;
-      if (lead < 0) lead = v6;
-      size_t d = v6 == lead ? 0 : 1;
-      g[d][gn[d]++] = scr_str_retain(addr->v.str);
+  int lead = 0;
+  const size_t count = (size_t)scr_dyn_arr_len(addrs);
+  for (size_t i = 0; i < count; i++) {
+    ScrDyn *item = scr_dyn_arr_at(addrs, i);
+    const ScrDyn *addr = item->kind == SCR_DYN_OBJ ? scr_dyn_obj_get(item, "address", 7) : NULL;
+    if (addr != NULL && addr->kind == SCR_DYN_STR && addr->v.str->len < sizeof s->peer_ip && scr_net_is_ip_literal(addr->v.str->data)) {
+      const int family = strchr(addr->v.str->data, ':') != NULL ? 6 : 4;
+      if (lead == 0) lead = family;
+      const size_t d = family == lead ? 0 : 1;
+      bool dup = false;
+      for (size_t k = 0; k < gn[d] && !dup; k++) {
+        dup = g[d][k]->len == addr->v.str->len && memcmp(g[d][k]->data, addr->v.str->data, addr->v.str->len) == 0;
+      }
+      if (!dup && gn[d] < SCR_NET_HE_MAX) g[d][gn[d]++] = scr_str_retain(addr->v.str);
     }
-    scr_dyn_release(one);
+    scr_dyn_release(item);
   }
-  size_t n = gn[0] + gn[1];
-  if (n >= 2) {
-    s->dial_ips = malloc(n * sizeof *s->dial_ips);
-    if (!s->dial_ips) scr_net_oom();
-    size_t k = 0;
-    for (size_t i = 0; i < gn[0] || i < gn[1]; i++) {
-      if (i < gn[0]) s->dial_ips[k++] = g[0][i];
-      if (i < gn[1]) s->dial_ips[k++] = g[1][i];
-    }
-    s->dial_n = n;
-    s->dial_i = 0;
-    scr_net_sock_dial_next(s);
-  } else {
+  const size_t n = gn[0] + gn[1];
+  if (n < 2) {
     for (size_t d = 0; d < 2; d++)
-      for (size_t i = 0; i < gn[d]; i++) scr_str_release(g[d][i]);
+      for (size_t k = 0; k < gn[d]; k++) scr_str_release(g[d][k]);
+    return false;
   }
-  free(g[0]);
-  free(g[1]);
-  return n >= 2;
+  s->dial_ips = malloc(n * sizeof *s->dial_ips);
+  if (!s->dial_ips) scr_net_oom();
+  size_t j = 0;
+  for (size_t k = 0; k < SCR_NET_HE_MAX; k++)
+    for (size_t d = 0; d < 2; d++)
+      if (k < gn[d]) s->dial_ips[j++] = g[d][k];
+  s->dial_n = n;
+  s->dial_i = 0;
+  scr_net_sock_dial_next(s);
+  return true;
 }
 
 /* The lookup callback's thunk (a dyn function over the socket): the first
@@ -3511,7 +3508,7 @@ static ScrDyn *scr_net_lookup_cb_answer(ScrNetSocket *s, ScrDyn *const *args, si
     return scr_dyn_retain(scr_dyn_undefined());
   }
   const ScrStr *text = NULL;
-  if (addrs->kind == SCR_DYN_ARR && scr_net_lookup_chain(s, addrs)) return scr_dyn_retain(scr_dyn_undefined());
+  if (addrs->kind == SCR_DYN_ARR && scr_net_dial_answers(s, addrs)) return scr_dyn_retain(scr_dyn_undefined());
   if (addrs->kind == SCR_DYN_ARR) {
     ScrDyn *first = scr_dyn_arr_at(addrs, 0);
     const ScrDyn *addr = first->kind == SCR_DYN_OBJ ? scr_dyn_obj_get(first, "address", 7) : NULL;
