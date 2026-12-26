@@ -31038,6 +31038,12 @@
     "<repo>/tests/corpus/27140-emitter-roots-that-push-different-arguments-to-one-name.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27301-new-array-filled-with-zero-is-built-zeroed.ts"
+   ],
+   "diags": []
   }
  }
 }
