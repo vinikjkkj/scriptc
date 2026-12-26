@@ -4430,6 +4430,9 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
   let agentClose: ts.Node | null = null;
   /** agent: <Agent value> — the requestAgent rows thread the handle. */
   let agentVal: IrExpr | null = null;
+  /* the program's own agent sees the options the caller GAVE: an omitted
+   * method or path travels as "" and the runtime dispatch leaves it out */
+  let ownAgent = false;
   /** signal: <AbortSignal | undefined> — wired into the handle AFTER the
    * row builds it (http.clientSignal), which is where Node applies it too. */
   let signal: IrExpr | null = null;
@@ -4662,6 +4665,7 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
           // "Agent-like object".
           const boxed: IrExpr = { kind: "dynFrom", value: v, type: DYN, loc: locOf(prop) };
           agentVal = { kind: "libCall", fn: "http.agentLike", args: [boxed], type: DYN, loc: locOf(prop) };
+          ownAgent = true;
           break;
         }
         if (v.type.kind !== "dyn") {
@@ -4820,8 +4824,8 @@ function lowerHttpClientCall(L: Lowerer, expr: ts.CallExpression, member: "reque
     ? { kind: "ternary", cond: secureExpr(), then: numLit(443), else_: numLit(80), type: F64, loc }
     : agentVal !== null ? numLit(-1)
     : numLit(secure === true ? 443 : 80);
-  path ??= strLit("/");
-  method ??= strLit("GET");
+  path ??= strLit(ownAgent ? "" : "/");
+  method ??= strLit(ownAgent ? "" : "GET");
   timeout ??= numLit(0);
   headers ??= { kind: "arrayLit", elems: [], type: arrayOf(STRING), loc };
   const autoEnd = boolLit(member === "get", loc);
