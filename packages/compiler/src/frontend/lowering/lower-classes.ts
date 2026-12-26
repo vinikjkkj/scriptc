@@ -2120,9 +2120,11 @@ function constStringReturnOf(body: ts.Block): ts.Expression | null {
     for (const stmt of sf.statements) {
       if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) continue;
       const top = stmt.expression;
-      if (!inertBeforeInstall(L, info, decl, classSymbol, sf, stmt)) continue;
+      // The shape first: it rejects an ordinary call at its first node, while the inertness walk reads every statement above this one, and this
+      // loop runs once per class (a file of many classes and many top-level calls pays classes x calls x statements the other way round).
       const installs = computedInstallsOf(L, classSymbol, top);
       if (installs === null) continue;
+      if (!inertBeforeInstall(L, info, decl, classSymbol, sf, stmt)) continue;
       const plan: { name: string; inst: ComputedInstall }[] = [];
       let decided = true;
       for (const inst of installs) {
