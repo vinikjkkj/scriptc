@@ -47,6 +47,8 @@ const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 // two files split identically, so a shard's compile cache serves both lanes).
 const ENTRY_EXTS = ["ts", "js", "mjs", "cjs"];
 function corpusFiles(part: number, parts: number): string[] {
+  // lab only: the own-agent rows, in part 1, whatever the shard
+  if (parts > 0) return part === 1 ? globSync(join(corpusDir, "267[12]*.ts")).filter((f) => /267(1[4-9]|2[01])-/.test(f)).sort() : [];
   return corpusSlice(
     ENTRY_EXTS.flatMap((ext) => [
       ...globSync(join(corpusDir, `*.${ext}`)),

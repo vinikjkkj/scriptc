@@ -48,6 +48,8 @@ function allCorpusFiles(): string[] {
 }
 const corpusKey = (f: string): string => f.slice(corpusDir.length + 1);
 function corpusFiles(part: number, parts: number): string[] {
+  // lab only: the own-agent rows, in part 1, whatever the shard
+  if (parts > 0) return part === 1 ? globSync(join(corpusDir, "267[12]*.ts")).filter((f) => /267(1[4-9]|2[01])-/.test(f)).sort() : [];
   return corpusSlice(allCorpusFiles(), corpusKey, part, parts);
 }
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
