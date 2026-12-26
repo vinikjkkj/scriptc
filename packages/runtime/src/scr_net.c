@@ -3259,6 +3259,50 @@ void scr_net_listen_node(ScrNetServer *s, ScrDyn *port, ScrDyn *host, ScrDyn *ba
   scr_net_listen_at(s, p, h, false, queue, cb->kind == SCR_DYN_FUNC ? scr_dyn_listener_closure0(cb) : NULL);
 }
 
+/* A lookup that answered several addresses: dialed on the attempt schedule, the two families interleaved and the
+ * first answer's leading (net.js lookupAndConnectMultiple). False when fewer than two are addresses. */
+static bool scr_net_lookup_chain(ScrNetSocket *s, const ScrDyn *addrs) {
+  size_t len = scr_dyn_arr_len(addrs);
+  if (len < 2 || s->lookup_first) return false;
+  ScrStr **g[2];
+  size_t gn[2] = {0, 0};
+  g[0] = malloc(len * sizeof *g[0]);
+  g[1] = malloc(len * sizeof *g[1]);
+  if (!g[0] || !g[1]) scr_net_oom();
+  int lead = -1;
+  for (size_t i = 0; i < len; i++) {
+    ScrDyn *one = scr_dyn_arr_at(addrs, i);
+    const ScrDyn *addr = one->kind == SCR_DYN_OBJ ? scr_dyn_obj_get(one, "address", 7) : NULL;
+    if (addr != NULL && addr->kind == SCR_DYN_STR && addr->v.str->len < sizeof s->peer_ip &&
+        scr_net_is_ip_literal(addr->v.str->data)) {
+      int v6 = strchr(addr->v.str->data, ':') != NULL;
+      if (lead < 0) lead = v6;
+      size_t d = v6 == lead ? 0 : 1;
+      g[d][gn[d]++] = scr_str_retain(addr->v.str);
+    }
+    scr_dyn_release(one);
+  }
+  size_t n = gn[0] + gn[1];
+  if (n >= 2) {
+    s->dial_ips = malloc(n * sizeof *s->dial_ips);
+    if (!s->dial_ips) scr_net_oom();
+    size_t k = 0;
+    for (size_t i = 0; i < gn[0] || i < gn[1]; i++) {
+      if (i < gn[0]) s->dial_ips[k++] = g[0][i];
+      if (i < gn[1]) s->dial_ips[k++] = g[1][i];
+    }
+    s->dial_n = n;
+    s->dial_i = 0;
+    scr_net_sock_dial_next(s);
+  } else {
+    for (size_t d = 0; d < 2; d++)
+      for (size_t i = 0; i < gn[d]; i++) scr_str_release(g[d][i]);
+  }
+  free(g[0]);
+  free(g[1]);
+  return n >= 2;
+}
+
 /* The lookup callback's thunk (a dyn function over the socket): the first
  * answer decides. The user passes an error (fails the dial with that Error), or
  * an addresses array of { address, family } (Node's all:true answer). */
@@ -3280,6 +3324,7 @@ static ScrDyn *scr_net_lookup_cb_answer(ScrNetSocket *s, ScrDyn *const *args, si
     return scr_dyn_retain(scr_dyn_undefined());
   }
   const ScrStr *text = NULL;
+  if (addrs->kind == SCR_DYN_ARR && scr_net_lookup_chain(s, addrs)) return scr_dyn_retain(scr_dyn_undefined());
   if (addrs->kind == SCR_DYN_ARR) {
     ScrDyn *first = scr_dyn_arr_at(addrs, 0);
     const ScrDyn *addr = first->kind == SCR_DYN_OBJ ? scr_dyn_obj_get(first, "address", 7) : NULL;
@@ -3520,6 +3565,7 @@ ScrNetSocket *scr_net_sock_connect_dyn(ScrNetSocket *s, ScrDyn *const *args, siz
     if (lookup_fn != NULL && strcmp(hname, "localhost") != 0 && !scr_net_is_ip_literal(hname)) {
       /* the user's lookup decides (it is not called for an IP literal) */
       ScrStr *hs = scr_str_new(hname, strlen(hname));
+      s->lookup_first = !autosel;
       bool ok = scr_net_lookup_start(s, lookup_fn, hs);
       scr_str_release(hs);
       if (host != NULL) scr_str_release(host);
