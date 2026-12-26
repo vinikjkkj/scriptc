@@ -110,6 +110,11 @@ if [ "${LABCEN:-0}" = 1 ]; then
   python3 "$BENCH_DIR/harness/labcen.py" "$bin" "$BENCH_WORK/result/labcen-raw.txt" | tee "$BENCH_WORK/result-summary.txt"
   exit 0
 fi
+# lab/dynmysql: MICRO=1 (extra_env) times the dyn number box micro and stops
+if [ "${MICRO:-0}" = 1 ]; then
+  . "$BENCH_DIR/harness/micro/run.sh" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # lab/dynmysql-rows: ROWS=1 (extra_env) compares the final table contents of the compiled binaries with Node's
 if [ "${ROWS:-0}" = 1 ]; then
   if SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS= bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/plain" plain; then arms+=("plain:$BENCH_WORK/out/plain/messaging-$store-$BACKEND.bin"); fi
