@@ -38,7 +38,7 @@ async function main(): Promise<void> {
   await attempt("quote", () => client.message.send(to, "hi", { quote: { id: "3EB0QUOTED", remoteJid: to, fromMe: false } }));
   await attempt("forward", () => client.message.send(to, "hi", { forward: true }));
   await attempt("expiration", () => client.message.send(to, "hi", { expirationSeconds: 86400 }));
-  const quoted = { id: "3EB0QUOTED", remoteJid: to, fromMe: false, message: { conversation: "earlier" } };
+  const quoted = { id: "3EB0QUOTED", remoteJid: to, message: { conversation: "earlier" } };
   await attempt("quote-message", () => client.message.send(to, "hi", { quote: quoted }));
   await attempt("all", () => client.message.send(to, "hi", { mentions: [to], forward: true, expirationSeconds: 86400, quote: { id: "3EB0QUOTED", remoteJid: to, fromMe: false } }));
   const image = {
