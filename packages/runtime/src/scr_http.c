@@ -1634,6 +1634,7 @@ typedef struct ScrHttpConn {
                     * +1; NULL between requests / before the head */
   ScrHttpRes *res; /* +1; server mode only */
   bool close_after; /* client mode: the response said Connection: close */
+  bool req_last;    /* server mode: the parsed request said it is the last; nothing after it is read */
   bool closing;    /* server mode: a last response went out; requests already read still run, with no socket to answer on */
   ScrHttpRes *res_tail; /* server mode: the newest of res and the ones waiting behind it (no ref of its own) */
   bool client_mode; /* RESPONSE parsing: status line, EOF bodies */
@@ -2123,6 +2124,7 @@ static bool scr_http_conn_parse_head(ScrHttpConn *conn, size_t head_len) {
     conn->res_tail->pipe_next = res;
   }
   conn->res_tail = res;
+  conn->req_last = !req_keep_alive;
 
   conn->hdr_done = true; /* the head is complete: headersTimeout stops here */
   if (chunked) {
@@ -2163,6 +2165,20 @@ static bool scr_http_conn_parse_head(ScrHttpConn *conn, size_t head_len) {
 }
 
 /* The parse pump: consume as much of conn->buf as the state machine can. */
+/* Bytes after the request that said it was the last one (llhttp's HPE_CLOSED_CONNECTION, blank lines aside): nothing of them
+ * reaches a handler. Node's socketOnError answers 400 when the pending response has sent nothing, and destroys the socket. */
+static void scr_http_conn_after_last(ScrHttpConn *conn) {
+  size_t i = 0;
+  while (i < conn->len && (conn->buf[i] == '\r' || conn->buf[i] == '\n')) i++;
+  const bool junk = i < conn->len;
+  conn->len = 0;
+  if (!junk || conn->res == NULL || conn->res->finished) return; /* answered: the socket is closing already */
+  static const char bad[] = "HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n";
+  if (!conn->res->head_sent) scr_net_sock_write_native(conn->sock, bad, sizeof bad - 1);
+  scr_net_sock_destroy_soon(conn->sock);
+  scr_http_conn_drop_request(conn, false);
+}
+
 static void scr_http_conn_pump(ScrHttpConn *conn) {
   for (;;) {
     if (scr_exc_pending()) return;
@@ -2179,6 +2195,10 @@ static void scr_http_conn_pump(ScrHttpConn *conn) {
       }
       /* between requests, or awaiting a head */
       if (conn->len == 0) return;
+      if (!conn->client_mode && conn->req_last) {
+        scr_http_conn_after_last(conn);
+        return;
+      }
       /* the first byte of a message starts its timeout clock (Node's
        * on_message_begin); a fresh connection was stamped at accept */
       if (!conn->client_mode && conn->msg_start == 0) conn->msg_start = scr_now_ms();
