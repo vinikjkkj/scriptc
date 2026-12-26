@@ -427,6 +427,7 @@ typedef struct ScrTlsCli {
   /* tls.connect's `session` option: the decoded mbedTLS session, offered on
    * the handshake (mbedtls_ssl_set_session). NULL = a full handshake. Owned. */
   mbedtls_ssl_session *resume;
+  char **alpn; /* the offered protocols, NULL-ended; mbedTLS points into it */
   /* tls.connect's `secureContext` (+1): the conf points into its certificate and key */
   ScrSecureCtx *ctx;
 } ScrTlsCli;
@@ -598,6 +599,8 @@ static ScrTlsCli *scr_tls_cli_new(ScrStr *host, bool reject_unauthorized, const 
 static void scr_tls_cli_free(ScrTlsCli *c) {
   mbedtls_ssl_config_free(&c->conf);
   mbedtls_x509_crt_free(&c->ca);
+  for (size_t i = 0; c->alpn != NULL && c->alpn[i] != NULL; i++) free(c->alpn[i]);
+  free(c->alpn);
   free(c->hostname);
   scr_dyn_release(c->identity);
   free(c->verify_name);
@@ -3288,13 +3291,11 @@ ScrNetServer *scr_https_create_server_dyn(const ScrDyn *opts /*borrowed*/,
 /* tls.connect's documented keys outside the implemented set: present
  * throws (the server walk's stance). */
 static const char *const SCR_TLS_CONNECT_FENCED_OPTIONS[] = {
-  "ALPNProtocols", "allowHalfOpen", "autoSelectFamily",
-  "autoSelectFamilyAttemptTimeout", "checkServerIdentity",
+  "allowHalfOpen", "checkServerIdentity",
   "ciphers", "clientCertEngine", "crl", "dhparam", "ecdhCurve",
-  "enableTrace", "fd", "hints", "highWaterMark",
-  "honorCipherOrder", "keepAlive", "keepAliveInitialDelay",
-  "localAddress", "localPort", "lookup", "minDHSize",
-  "noDelay", "onread", "path", "pfx",
+  "enableTrace", "fd", "highWaterMark",
+  "honorCipherOrder", "keepAlive", "keepAliveInitialDelay", "minDHSize",
+  "noDelay", "onread", "pfx",
   "privateKeyEngine", "privateKeyIdentifier", "pskCallback", "readable",
   "secureContext", "secureOptions", "secureProtocol", "session",
   "sessionIdContext", "sigalgs", "signal", "socket", "ticketKeys",
@@ -3324,6 +3325,96 @@ static ScrSecureCtx *scr_tls_connect_context(const ScrDyn *opts /*borrowed*/) {
   return c;
 }
 
+/* The members of a connect record that only say how to dial. net.connect's own walk reads them; with a `socket`
+ * there is nothing to dial and Node never looks. */
+static const char *const SCR_TLS_CONNECT_DIAL[] = {
+  "autoSelectFamily", "autoSelectFamilyAttemptTimeout", "family", "hints", "localAddress", "localPort", "lookup", "path", NULL,
+};
+
+static bool scr_tls_connect_dial_member(const char *name) {
+  for (size_t k = 0; SCR_TLS_CONNECT_DIAL[k] != NULL; k++) {
+    if (strcmp(name, SCR_TLS_CONNECT_DIAL[k]) == 0) return true;
+  }
+  return false;
+}
+
+/* The dial of a record that names how: a fresh socket connecting as net.connect would, or NULL with the throw
+ * pending. */
+static ScrNetSocket *scr_tls_connect_dial(double port, ScrStr *host /*borrowed, nullable*/, const ScrDyn *opts,
+                                          bool is_path) {
+  ScrDyn *rec = scr_dyn_new_obj();
+  for (size_t i = 0; i < opts->v.obj.len; i++) {
+    const ScrDynEntry *e = &opts->v.obj.entries[i];
+    if (scr_tls_connect_dial_member(e->key) && (is_path || strcmp(e->key, "path") != 0))
+      scr_dyn_obj_set(rec, e->key, e->key_len, scr_dyn_retain(e->value));
+  }
+  if (!is_path) {
+    scr_dyn_obj_set(rec, "port", 4, scr_dyn_new_num(port));
+    if (host != NULL) scr_dyn_obj_set(rec, "host", 4, scr_dyn_new_str(host));
+  }
+  ScrNetSocket *s = scr_net_connect_dyn(rec, scr_dyn_undefined(), scr_dyn_undefined());
+  scr_dyn_release(rec);
+  return s;
+}
+
+/* tls.connect's ALPNProtocols, as the NULL-ended list mbedTLS keeps a pointer to: an array of protocol names, or
+ * the wire form (length byte then name) in a byte array. NULL with the throw pending; an empty list offers none. */
+static char **scr_tls_alpn_list(const ScrDyn *v) {
+  size_t n = 0, cap = 4;
+  char **list = calloc(cap, sizeof *list);
+  if (!list) scr_tls_oom();
+  ScrBytes *wire = v->kind == SCR_DYN_BYTES ? scr_dyn_bytes_copy_out(v) : NULL;
+  const size_t items = wire != NULL ? wire->len : v->kind == SCR_DYN_ARR ? v->v.arr.len : 0;
+  bool ok = wire != NULL || v->kind == SCR_DYN_ARR;
+  for (size_t i = 0; ok && i < items;) {
+    const char *name = NULL;
+    size_t len = 0;
+    if (wire != NULL) {
+      len = wire->data[i];
+      name = (const char *)wire->data + i + 1;
+      if (i + 1 + len > items) break;
+      i += 1 + len;
+    } else {
+      const ScrDyn *item = v->v.arr.items[i++];
+      if (item->kind != SCR_DYN_STR) {
+        ok = false;
+        break;
+      }
+      name = item->v.str->data;
+      len = item->v.str->len;
+    }
+    if (len == 0 || len > 255) {
+      static const char m[] = "The byte length of the protocol at index 0 in protocols exceeds the maximum length.";
+      scr_throw_error_msg_code(SCR_ERR_RANGE, m, sizeof m - 1, "ERR_OUT_OF_RANGE");
+      break;
+    }
+    if (n + 2 > cap) {
+      cap *= 2;
+      list = realloc(list, cap * sizeof *list);
+      if (!list) scr_tls_oom();
+    }
+    list[n] = malloc(len + 1);
+    if (!list[n]) scr_tls_oom();
+    memcpy(list[n], name, len);
+    list[n][len] = 0;
+    list[++n] = NULL;
+  }
+  scr_bytes_release(wire);
+  if (!ok) scr_dyn_arg_type_fail("options.ALPNProtocols", "an instance of Array, Buffer, TypedArray, or DataView", v);
+  if (scr_exc_pending()) {
+    for (size_t i = 0; i < n; i++) free(list[i]);
+    free(list);
+    return NULL;
+  }
+  return list;
+}
+
+static void scr_tls_alpn_free(char **list) {
+  if (list == NULL) return;
+  for (size_t i = 0; list[i] != NULL; i++) free(list[i]);
+  free(list);
+}
+
 ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable*/,
                                    const ScrDyn *opts /*borrowed, nullable*/,
                                    ScrClosure *cb /*moves, nullable*/) {
@@ -3340,7 +3431,8 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   /* socket settings an agent passes with every dial */
   bool nodelay_set = false, nodelay = false, keepalive = false;
   double keepalive_ms = 0, idle_ms = 0;
-  const ScrDyn *family = NULL; /* borrowed: the `family` option, read at the dial */
+  bool dial = false, by_path = false; /* a member of SCR_TLS_CONNECT_DIAL is given; `path` is */
+  char **alpn = NULL; /* owned, moved into the client config */
   bool material = false; /* a member of SCR_TLS_CONNECT_MATERIAL is given */
   ScrSecureCtx *built = NULL; /* owned: the context made from those members */
   /* tls.connect(value) with an untyped value that is a port, not options */
@@ -3433,8 +3525,15 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
         }
         continue;
       }
-      if (strcmp(e->key, "family") == 0) {
-        family = v;
+      if (scr_tls_connect_dial_member(e->key)) {
+        if (strcmp(e->key, "path") == 0) by_path = scr_tls_dyn_truthy(v);
+        dial = dial || strcmp(e->key, "path") != 0 || by_path;
+        continue;
+      }
+      if (strcmp(e->key, "ALPNProtocols") == 0) {
+        scr_tls_alpn_free(alpn);
+        alpn = scr_tls_alpn_list(v);
+        if (alpn == NULL) ok = false;
         continue;
       }
       if (strcmp(e->key, "noDelay") == 0) {
@@ -3465,7 +3564,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       }
       /* null is "not given", and so is a falsy path or socket */
       if (v->kind == SCR_DYN_NULL) continue;
-      if ((strcmp(e->key, "path") == 0 || strcmp(e->key, "socket") == 0) && !scr_tls_dyn_truthy(v)) continue;
+      if (strcmp(e->key, "socket") == 0 && !scr_tls_dyn_truthy(v)) continue;
       for (size_t k = 0; SCR_TLS_CONNECT_FENCED_OPTIONS[k] != NULL; k++) {
         if (strcmp(e->key, SCR_TLS_CONNECT_FENCED_OPTIONS[k]) == 0) {
           scr_tls_opt_fence("tls.connect", e->key,
@@ -3483,11 +3582,12 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
     if (built == NULL) ok = false;
     sctx = built;
   }
-  if (ok && port < 0 && under == NULL) {
+  if (ok && port < 0 && under == NULL && !by_path) {
     scr_dyn_arg_type_fail("options.port", "of type number", scr_dyn_undefined());
     ok = false;
   }
   if (!ok) {
+    scr_tls_alpn_free(alpn);
     scr_secure_ctx_release(built);
     scr_bytes_release(ca);
     scr_bytes_release(session_bytes);
@@ -3514,8 +3614,15 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
     scr_net_sock_drop_readers(s);
     if (cb != NULL) scr_net_sock_on_established(s, cb);
   } else {
-    s = scr_net_connect_family(port, dial_host, family, cb); /* cb fires post-handshake — secureConnect */
+    if (dial) {
+      s = scr_tls_connect_dial(port, dial_host, opts, by_path);
+      if (s == NULL) scr_closure_release(cb);
+      else if (cb != NULL) scr_net_sock_on_established(s, cb);
+    } else {
+      s = scr_net_connect(port, dial_host, cb); /* cb fires post-handshake — secureConnect */
+    }
     if (s == NULL) {
+      scr_tls_alpn_free(alpn);
       scr_str_release(localhost_fallback);
       scr_bytes_release(ca);
       scr_bytes_release(session_bytes);
@@ -3539,6 +3646,10 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   }
   cli->identity = ident;
   ident = NULL;
+  if (alpn != NULL) {
+    cli->alpn = alpn;
+    if (alpn[0] != NULL && mbedtls_ssl_conf_alpn_protocols(&cli->conf, (const char **)alpn) != 0) scr_tls_oom();
+  }
   scr_secure_ctx_release(built); /* the client config holds its own reference */
   if (session_bytes != NULL) {
     /* an undecodable blob is dropped (a full handshake), as Node's d2i does */
@@ -3557,7 +3668,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   if (idle_ms > 0) scr_net_sock_set_timeout(s, idle_ms);
   scr_tls_cli_wrap(s, cli);
   /* a connection already open has no connect completion to start the handshake: ask for writability */
-  if (under != NULL) scr_net_sock_transport_want_write(s);
+  if (under != NULL || by_path) scr_net_sock_transport_want_write(s);
   scr_str_release(localhost_fallback);
   scr_bytes_release(ca);
   scr_bytes_release(session_bytes);
