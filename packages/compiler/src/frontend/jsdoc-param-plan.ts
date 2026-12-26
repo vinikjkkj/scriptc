@@ -7,8 +7,8 @@
  *  - "undef": the only extra that can arrive is undefined (an omitted argument, a `T | undefined` argument), or the function escapes as a value
  *    (a callee through a dyn box, a record or expando slot, an export), whose callers are open-world: the claim plus the undefined JS callers omit;
  *  - "dyn": a type other than the claim arrives at a function that does not escape.
- * An `@param {EventEmitter}` claim is planned too: only the runtime emitter class and the program's own subclasses of it are represented by it, so a
- * call that passes anything else (a `http.Server`, an untyped value) makes the slot "dyn".
+ * A claim of Node's emitter classes (`{EventEmitter}`, `{Duplex}`, ...) is planned too: a call that passes a value the claimed class does not represent
+ * (a `http.Server`, a `net.Socket`, an untyped value) makes the slot "dyn", which keeps the value itself.
  * The plans are computed once per program, before any type is mapped, because a function VALUE's type (a slot the function is stored in) spells the same
  * parameter types as the function itself.
  */
@@ -19,6 +19,10 @@ export type JsDocParamPlan = "keep" | "undef" | "dyn";
 
 /** Parameters whose representation is not the claim's: "undef" or "dyn". Absent = "keep". */
 export const JSDOC_PARAM_PLANS = new WeakMap<ts.Node, "undef" | "dyn">();
+/** Parameters whose emitter claim is not proven: the checker's type for them answers no question, so every read is typed `any` (Lowerer.typeOf). */
+export const JSDOC_UNTYPED_EMITTERS = new WeakSet<ts.Node>();
+/** Their names, per program, so a read of any other name costs one set test. */
+export const JSDOC_UNTYPED_NAMES = new WeakMap<ts.Program, Set<string>>();
 /** Function declarations whose value escapes (any reference other than a direct call, or an export). */
 export const JSDOC_ESCAPING_FNS = new WeakSet<ts.Node>();
 /** JS function declarations whose JSDoc scalar RETURN claim the body contradicts (a bare `return;`, a returned value whose own type admits undefined,
@@ -27,7 +31,7 @@ export const JSDOC_ESCAPING_FNS = new WeakSet<ts.Node>();
 export const JSDOC_WIDENED_RETURNS = new WeakSet<ts.Node>();
 const computed = new WeakSet<ts.Program>();
 
-type Claim = "number" | "string" | "boolean" | "emitter";
+type Claim = "number" | "string" | "boolean" | { emitter: string };
 
 function claimOf(checker: ts.TypeChecker, p: ts.ParameterDeclaration): Claim | null {
   if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.initializer || p.name.text === "this") return null;
@@ -36,32 +40,47 @@ function claimOf(checker: ts.TypeChecker, p: ts.ParameterDeclaration): Claim | n
   if ((t.flags & ts.TypeFlags.StringLike) !== 0) return "string";
   if ((t.flags & ts.TypeFlags.NumberLike) !== 0) return "number";
   if ((t.flags & ts.TypeFlags.BooleanLike) !== 0) return "boolean";
-  if (isNodeEmitter(checker, t)) return "emitter";
-  return null;
+  const emitter = nodeEmitterName(checker, t);
+  return emitter === null ? null : { emitter };
 }
 
-/** `EventEmitter` itself, as the Node typings declare it. */
-function isNodeEmitter(checker: ts.TypeChecker, t: ts.Type): boolean {
+/** Node's emitter classes a program's JSDoc names, each with the ones the runtime represents it by (itself and its subclasses). A `net.Socket` or an
+ * `http.Server` is an EventEmitter and a stream to the checker, but not one of these representations. */
+const EMITTER_FAMILY = new Map<string, readonly string[]>([
+  ["EventEmitter", ["EventEmitter", "Stream", "Readable", "Writable", "Duplex", "Transform", "PassThrough"]],
+  ["Stream", ["Stream", "Readable", "Writable", "Duplex", "Transform", "PassThrough"]],
+  ["Readable", ["Readable", "Duplex", "Transform", "PassThrough"]],
+  ["Writable", ["Writable", "Duplex", "Transform", "PassThrough"]],
+  ["Duplex", ["Duplex", "Transform", "PassThrough"]],
+  ["Transform", ["Transform", "PassThrough"]],
+  ["PassThrough", ["PassThrough"]],
+]);
+
+/** The name of the Node emitter class `t` is, as the typings declare it, or null. */
+function nodeEmitterName(checker: ts.TypeChecker, t: ts.Type): string | null {
   const sym = t.getSymbol();
-  return sym !== undefined && sym.name === "EventEmitter" && checker.declarationsOf(sym).some((d) => d.getSourceFile().isDeclarationFile);
+  if (sym === undefined || !EMITTER_FAMILY.has(sym.name)) return null;
+  return checker.declarationsOf(sym).some((d) => d.getSourceFile().isDeclarationFile) ? sym.name : null;
 }
 
-/** A value the runtime emitter class represents: an instance of it, or of a class of the program that extends it. */
-function isRepresentedEmitter(checker: ts.TypeChecker, t: ts.Type): boolean {
+/** A value the runtime represents as the claimed emitter class: an instance of one of its representations, or of a class of the program that
+ * extends one. */
+function isRepresentedEmitter(checker: ts.TypeChecker, t: ts.Type, claim: string): boolean {
   if (t.isUnionType()) return false;
-  if (isNodeEmitter(checker, t)) return true;
+  const name = nodeEmitterName(checker, t);
+  if (name !== null) return EMITTER_FAMILY.get(claim)!.includes(name);
   const sym = t.getSymbol();
   if (sym === undefined) return false;
   return checker.declarationsOf(sym).some((d) => {
     if (!(ts.isClassDeclaration(d) || ts.isClassExpression(d)) || d.getSourceFile().isDeclarationFile) return false;
     const base = d.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
-    return base !== undefined && isRepresentedEmitter(checker, checker.getTypeAtLocation(base));
+    return base !== undefined && isRepresentedEmitter(checker, checker.getTypeAtLocation(base), claim);
   });
 }
 
 /** How the argument type `t` meets the scalar claim: "ok", "undef" (undefined is the only extra) or "other". */
 function meets(checker: ts.TypeChecker, t: ts.Type, claim: Claim): "ok" | "undef" | "other" {
-  if (claim === "emitter") return isRepresentedEmitter(checker, t) ? "ok" : "other";
+  if (typeof claim === "object") return isRepresentedEmitter(checker, t, claim.emitter) ? "ok" : "other";
   const wanted = claim === "number" ? ts.TypeFlags.NumberLike : claim === "string" ? ts.TypeFlags.StringLike : ts.TypeFlags.BooleanLike;
   const parts = t.isUnionType() ? ts.constituentTypes(t) : [t];
   let undef = false;
@@ -134,9 +153,15 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
         if (m === "undef") extra = "undef";
       }
       // (an omitted or escaping emitter keeps its slot: only a value of another representation moves it)
-      if (claim === "emitter" && extra !== "other") return;
+      if (typeof claim === "object" && extra !== "other") return;
       const plan: JsDocParamPlan = extra === "other" ? (escapes ? "undef" : "dyn") : extra === "undef" || escapes ? "undef" : "keep";
       if (plan !== "keep") JSDOC_PARAM_PLANS.set(p, plan);
+      if (plan !== "keep" && typeof claim === "object" && ts.isIdentifier(p.name)) {
+        JSDOC_UNTYPED_EMITTERS.add(p);
+        let untyped = JSDOC_UNTYPED_NAMES.get(program);
+        if (untyped === undefined) JSDOC_UNTYPED_NAMES.set(program, (untyped = new Set()));
+        untyped.add(p.name.text);
+      }
     });
   }
   widenReturns(program, checker, byName);
