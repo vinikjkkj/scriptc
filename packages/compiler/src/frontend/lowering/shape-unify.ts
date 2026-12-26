@@ -82,7 +82,7 @@
  * and shapes carrying internal `%` slots (both are part of a shape's
  * interned identity, and merging would move it).
  */
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync } from "node:fs";
 import type { IrExpr, IrFunction, IrRecordShape, IrType, SrcLoc } from "../../ir/nodes.js";
 import { BOOL, canConvertToDyn, canDynCheckTo, DYN, internalSlotFields, isJsonSafeType, STRING, typeEquals, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
@@ -471,6 +471,45 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     const prog = process.env["SCRIPTC_WIDTH_CENSUS_PROG"] ?? "";
     for (const e of edges) if (admitted.has(e)) notes.push(`${e.from}->${e.to} ADMITTED`);
     for (const n of notes) console.error(`[unify] ${prog} ${n}`);
+  }
+  if (process.env["SCRIPTC_UNIFY_WHY"]) {
+    const why = new Map<string, string>();
+    for (const n of notes) { const at = n.indexOf(" "); if (!why.has(n.slice(0, at))) why.set(n.slice(0, at), n.slice(at + 1)); }
+    const callers = new Map<string, { fn: string; loc: SrcLoc }[]>();
+    const walk = (node: unknown, fn: string): void => {
+      if (Array.isArray(node)) { for (const x of node) walk(x, fn); return; }
+      if (node === null || typeof node !== "object") return;
+      const o = node as Record<string, unknown>;
+      if (o["kind"] === "call" && typeof o["callee"] === "string" && /^%(rec|arr)\./.test(o["callee"])) {
+        const list = callers.get(o["callee"]) ?? [];
+        list.push({ fn, loc: o["loc"] as SrcLoc });
+        callers.set(o["callee"], list);
+      }
+      for (const v of Object.values(o)) if (v !== null && typeof v === "object") walk(v, fn);
+    };
+    for (const f of functions) walk(f.body, f.name);
+    const texts = new Map<string, string>();
+    const at = (loc: SrcLoc): string => {
+      let t = texts.get(loc.file);
+      if (t === undefined) { try { t = readFileSync(loc.file, "utf8"); } catch { t = ""; } texts.set(loc.file, t); }
+      return `${loc.file.replace(/^.*?(provenance\/[0-9a-f]+|npm-trees\/[^/]+)\//, "")}:${t.slice(0, loc.start).split("\n").length}`;
+    };
+    const sites = (name: string, seen: Set<string>): string[] => {
+      if (seen.has(name)) return [];
+      seen.add(name);
+      return (callers.get(name) ?? []).flatMap((c) => /^%(rec|arr)\./.test(c.fn) ? sites(c.fn, seen).map((s) => `${s}${name.startsWith("%arr") ? "" : " (nested)"}`) : [`${at(c.loc)}${name.startsWith("%arr") ? " [array]" : ""}`]);
+    };
+    for (const [key, name] of L.widthHelpers) {
+      const [kind, from, to] = key.split(":");
+      if (kind !== "rec" || find(from!) === find(to!)) continue;
+      const fs_ = L.shapes.get(from!);
+      const ts2 = L.shapes.get(to!);
+      if (fs_ === undefined || ts2 === undefined) continue;
+      const have = new Set(ts2.fields.map((f) => f.name));
+      const drop = fs_.fields.filter((f) => !have.has(f.name)).map((f) => `${f.name}:${f.type.kind}`);
+      if (drop.length === 0) continue;
+      console.error(`[copy] ${from}->${to} why=${why.get(`${from}->${to}`) ?? "?"} drop=${drop.join(",")} sites=${[...new Set(sites(name, new Set()))].join(";") || "(none left)"}`);
+    }
   }
   if (process.env["SCRIPTC_UNIFY"] === "0") return outcome;
   // The counting dial admits edges this pass cannot correctly rewrite.
