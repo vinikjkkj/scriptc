@@ -9547,6 +9547,8 @@ class LlEmitter {
           try {
             const v = this.emitExpr(el);
             if (spreadSet.has(i)) {
+              this.declare(`declare void @scr_arr_reserve_spread(ptr, ptr, i32)`);
+              B.line(`call void @scr_arr_reserve_spread(ptr ${arr}, ptr ${v.name}, i32 ${e.elems.length - i - 1})`);
               this.emitArrayCopyLoop(arr, v.name, acc, (v.type as IrType & { kind: "array" }).elem);
               return;
             }

@@ -395,6 +395,18 @@ static void scr_arr_vm_release(void *base) {
 
 /* ── lifecycle ─────────────────────────────────────────────────────────── */
 
+/* An array literal about to copy `src` in, with `after` more elements to follow: room for exactly that many, so a literal built from a spread does not end on the next power of two (751
+ * values held 1024 slots for as long as the array lived). Only for buffers that stay ordinary heap blocks; larger ones are left to the doubling growth. */
+#define SCR_ARR_SPREAD_EXACT_MAX 4096u
+void scr_arr_reserve_spread(ScrArr *a, const ScrArr *src, uint32_t after) {
+  const size_t need = a->len + src->len + after;
+  if (need <= a->cap || need > SCR_ARR_SPREAD_EXACT_MAX || a->vmbacked) return;
+  uint64_t *data = (uint64_t *)realloc(a->data, need * sizeof *data);
+  if (!data) return; /* the pushes that follow report it */
+  a->data = data;
+  a->cap = need;
+}
+
 static void scr_arr_grow(ScrArr *a, size_t need) {
   if (need <= a->cap) return;
   size_t cap = a->cap ? a->cap : 4;
