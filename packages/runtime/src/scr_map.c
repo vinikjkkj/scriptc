@@ -222,6 +222,22 @@ static uint64_t scr_map_hash_bytes(const unsigned char *bytes, size_t n) {
   uint64_t w = 0;
   if (n >= 8) {
     size_t i = 0;
+    if (n >= 64) {
+      /* A long key (a joined list of addresses runs to tens of kilobytes) is
+       * hashed in four lanes, whose multiplies do not wait on each other. */
+      uint64_t l1 = h ^ UINT64_C(0x8ebc6af09c88c6e3);
+      uint64_t l2 = h ^ UINT64_C(0x589965cc75374cc3);
+      uint64_t l3 = h ^ UINT64_C(0x1d8e4e27c47d124f);
+      for (; i + 32 < n; i += 32) {
+        uint64_t q[4];
+        memcpy(q, bytes + i, 32);
+        h = scr_map_mix(h, q[0]);
+        l1 = scr_map_mix(l1, q[1]);
+        l2 = scr_map_mix(l2, q[2]);
+        l3 = scr_map_mix(l3, q[3]);
+      }
+      h = scr_map_mix(scr_map_mix(h, l1), scr_map_mix(l2, l3));
+    }
     for (; i + 8 < n; i += 8) {
       memcpy(&w, bytes + i, 8);
       h = scr_map_mix(h, w);
