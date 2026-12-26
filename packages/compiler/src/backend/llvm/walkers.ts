@@ -12,6 +12,7 @@
  * enter set the pending TypeError and the walker chain return early — the
  * jsonStringify emission site runs the pending check (join still walks
  * only f64/string/bool/unit arms — the frontend's fence). */
+import { ul, ANY } from "./union-rep.js";
 import type { IrRecordShape, IrType, IrUnionDef } from "../../ir/nodes.js";
 import { isIntegerKeyName, isRefCounted, typeKey } from "../../ir/nodes.js";
 import { mangleRecordStruct } from "../mangle.js";
@@ -743,12 +744,12 @@ export class LlWalkers {
       if (arm.kind === "f64") {
         this.host.declare(`declare double @scr_union_get_f64(ptr)`);
         const x = B.tmp();
-        B.line(`${x} = call double @scr_union_get_f64(ptr %v)`);
+        B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr %v`)}`);
         B.line(`call void @${w}(ptr %b, double ${x})`);
       } else if (arm.kind === "bool") {
         this.host.declare(`declare zeroext i1 @scr_union_get_bool(ptr)`);
         const x = B.tmp();
-        B.line(`${x} = call zeroext i1 @scr_union_get_bool(ptr %v)`);
+        B.line(`${x} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %v`)}`);
         B.line(`call void @${w}(ptr %b, i1 ${x})`);
       } else {
         // Payload is BORROWED out of the box for the write.
@@ -1033,7 +1034,7 @@ export class LlWalkers {
           host.declare(`declare ptr @scr_f64_to_scrstr(double)`);
           const x = B.tmp();
           const r = B.tmp();
-          B.line(`${x} = call double @scr_union_get_f64(ptr %v)`);
+          B.line(`${x} = ${ul.call(ANY, `double`, `get_f64`, `ptr %v`)}`);
           B.line(`${r} = call ptr @scr_f64_to_scrstr(double ${x})`);
           B.terminate(`ret ptr ${r}`);
           break;
@@ -1043,7 +1044,7 @@ export class LlWalkers {
           host.declare(`declare ptr @scr_bool_to_scrstr(i1 zeroext)`);
           const x = B.tmp();
           const r = B.tmp();
-          B.line(`${x} = call zeroext i1 @scr_union_get_bool(ptr %v)`);
+          B.line(`${x} = ${ul.call(ANY, `zeroext i1`, `get_bool`, `ptr %v`)}`);
           B.line(`${r} = call ptr @scr_bool_to_scrstr(i1 zeroext ${x})`);
           B.terminate(`ret ptr ${r}`);
           break;
@@ -1155,7 +1156,7 @@ export class LlWalkers {
       const lwrite = B.newLabel("uj.w");
       B.condBr(acc, lskip, lwrite);
       B.startBlock(lskip);
-      B.line(`call void @scr_union_release(ptr ${u})`);
+      B.line(`${ul.call(ANY, `void`, `release`, `ptr ${u}`)}`);
       B.br(ln);
       B.startBlock(lwrite);
     }
@@ -1163,7 +1164,7 @@ export class LlWalkers {
     B.line(`${s} = call ptr @${toStr}(ptr ${u})`);
     this.putScrStr(B, buf, s);
     B.line(`call void @scr_str_release(ptr ${s})`);
-    B.line(`call void @scr_union_release(ptr ${u})`);
+    B.line(`${ul.call(ANY, `void`, `release`, `ptr ${u}`)}`);
     B.br(ln);
     B.startBlock(ln);
     const i2 = B.tmp();

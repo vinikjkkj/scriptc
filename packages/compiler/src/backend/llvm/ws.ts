@@ -34,6 +34,7 @@
  * arguments it is handed (+1) and releases them, and the event record
  * these thunks build moves into the listener the same way.
  */
+import { ul, ANY } from "./union-rep.js";
 import type { IrRecordShape, IrType, IrUnionDef, WsGlobalPlan } from "../../ir/nodes.js";
 import { isRefCounted, typeKey, wsGlobalPlan, wsRefusalText } from "../../ir/nodes.js";
 import { closureStaticLlvmInit } from "../closure-layout.js";
@@ -238,10 +239,10 @@ function eventBuilder(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[
       host.declare(`declare ptr @scr_union_new_f64(i32, double)`);
       const d = B.tmp();
       B.line(`${d} = sitofp i32 %code to double`);
-      B.line(`${v1} = call ptr @scr_union_new_f64(i32 ${tag}, double ${d})`);
+      B.line(`${v1} = ${ul.call(ANY, `ptr`, `new_f64`, `i32 ${tag}`, `double ${d}`)}`);
     } else if (f.name === "wasClean") {
       host.declare(`declare ptr @scr_union_new_bool(i32, i1 zeroext)`);
-      B.line(`${v1} = call ptr @scr_union_new_bool(i32 ${tag}, i1 zeroext %clean)`);
+      B.line(`${v1} = ${ul.call(ANY, `ptr`, `new_bool`, `i32 ${tag}`, `i1 zeroext %clean`)}`);
     } else {
       // reason: the close frame's, and only a close frame's. A browser
       // error Event carries no reason either — the message
@@ -259,7 +260,7 @@ function eventBuilder(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[
       B.line(`${tl} = select i1 ${has}, i64 %tlen, i64 0`);
       B.line(`${rs} = call ptr @scr_str_new(ptr ${tp}, i64 ${tl})`);
       B.line(
-        `${v1} = call ptr @scr_union_new_ref(i32 ${tag}, ptr ${rs}, ptr @scr_str_retain_v, ptr @scr_str_release_v, ptr null)`,
+        `${v1} = ${ul.call(ANY, `ptr`, `new_ref`, `i32 ${tag}`, `ptr ${rs}`, `ptr @scr_str_retain_v`, `ptr @scr_str_release_v`, `ptr null`)}`,
       );
     }
     B.line(`br label %${end}`);
@@ -462,7 +463,7 @@ function closeMethod(host: WsHost, plan: WsGlobalPlan, names: WsNames): string[]
       if (isCode) {
         host.declare(`declare double @scr_union_get_f64(ptr)`);
         const d = B.tmp();
-        B.line(`${d} = call double @scr_union_get_f64(ptr %a${n})`);
+        B.line(`${d} = ${ul.call(ANY, `double`, `get_f64`, `ptr %a${n}`)}`);
         B.line(`store i1 true, ptr %hasp`);
         B.line(`store double ${d}, ptr %codep`);
       } else {

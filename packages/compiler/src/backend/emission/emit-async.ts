@@ -1,5 +1,6 @@
 /* Async C emission: the check that every async function and generator has a stackless frame, plus the interned resolve/child-exit thunks
  * that adapt typed payloads onto the runtime's promise and child-process machinery. */
+import { uc, ANY } from "./union-rep.js";
 import { type CEmitter } from "./emitter.js";
 import { emitGenCoroSpawn } from "./emit-gen-coro.js";
 import { mangleAgenSettleThunk, mangleChildDataThunk, mangleChildExitThunk, mangleCloseBindThunk, mangleCloseOverrideWrap, mangleConnectSockThunk, mangleDgramMsgThunk, mangleDnsLookupThunk, mangleFsStatThunk, mangleField, mangleGenResThunk, mangleRaceThunk, mangleNetLookupAnswerThunk, mangleEmitterInvokeThunk, mangleStreamCbThunk, mangleStreamDoneFn, mangleRecordNew, mangleRecordRelease, mangleRecordStruct, mangleResolveThunk, mangleSniAnswerThunk } from "../mangle.js";
@@ -87,7 +88,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       E.walkerDefs.push(
         `${E.link}void ${sym}(ScrClosure *sc_cb, bool sc_has, double sc_code, const char *sc_sig) {`,
         `  (void)sc_sig;`,
-        `  ScrUnion *sc_u = sc_has ? scr_union_new_f64(${f64Tag}, sc_code)`,
+        `  ScrUnion *sc_u = sc_has ? ${uc.newF64(ANY, f64Tag, `sc_code`)}`,
         `                           : ${E.unitInstanceRef(param.unionId, nullTag)};`,
         `  ((void (*)(ScrClosure *, ScrUnion *))sc_cb->fn)(sc_cb, sc_u);`,
         `}`,
@@ -123,10 +124,10 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       );
       E.walkerDefs.push(
         `${E.link}void ${sym}(ScrClosure *sc_cb, bool sc_has, double sc_code, const char *sc_sig) {`,
-        `  ScrUnion *sc_u = sc_has ? scr_union_new_f64(${f64Tag}, sc_code)`,
+        `  ScrUnion *sc_u = sc_has ? ${uc.newF64(ANY, f64Tag, `sc_code`)}`,
         `                           : ${E.unitInstanceRef(codeParam.unionId, codeNullTag)};`,
         `  ScrUnion *sc_s = sc_sig`,
-        `      ? scr_union_new_ref(${strTag}, scr_str_new(sc_sig, strlen(sc_sig)), &scr_str_retain_v, &scr_str_release_v, NULL)`,
+        `      ? ${uc.newRef(ANY, strTag, `scr_str_new(sc_sig, strlen(sc_sig))`, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`,
         `      : ${E.unitInstanceRef(sigParam.unionId, sigNullTag)};`,
         `  ((void (*)(ScrClosure *, ScrUnion *, ScrUnion *))sc_cb->fn)(sc_cb, sc_u, sc_s);`,
         `}`,
@@ -158,7 +159,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       );
       E.walkerDefs.push(
         `${E.link}void ${sym}(ScrClosure *sc_cb, ScrBytes *sc_chunk) {`,
-        `  ScrUnion *sc_u = scr_union_new_ref(${bytesTag}, scr_bytes_retain(sc_chunk), &scr_bytes_retain_v, &scr_bytes_release_v, NULL);`,
+        `  ScrUnion *sc_u = ${uc.newRef(ANY, bytesTag, `scr_bytes_retain(sc_chunk)`, `&scr_bytes_retain_v`, `&scr_bytes_release_v`, `NULL`)};`,
         `  ((void (*)(ScrClosure *, ScrUnion *))sc_cb->fn)(sc_cb, sc_u);`,
         `}`,
       );
@@ -211,16 +212,16 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       `${E.link}${retC}${retServer ? "" : " "}${sym}(ScrClosure *sc_self, ScrUnion *sc_cb) { /* bound server.close */`,
       `  ScrNetServer *sc_srv = (ScrNetServer *)scr_box_get_ref(sc_self->caps[0]); /* +1 */`,
       `  ScrClosure *sc_reg = NULL;`,
-      `  if (sc_cb->tag == ${funcTag}) {`,
+      `  if (${uc.tag(ANY, `sc_cb`)} == ${funcTag}) {`,
       ...(oneParam
         ? [
             `    sc_reg = scr_closure_new((void *)&${trampoline}, 1);`,
             `    sc_reg->caps[0] = scr_box_new(SCR_BOX_FUNC);`,
-            `    scr_box_set_ref(sc_reg->caps[0], scr_closure_retain((ScrClosure *)scr_union_peek(sc_cb)));`,
+            `    scr_box_set_ref(sc_reg->caps[0], scr_closure_retain((ScrClosure *)${uc.peek(ANY, `sc_cb`)}));`,
           ]
-        : [`    sc_reg = scr_closure_retain((ScrClosure *)scr_union_peek(sc_cb));`]),
+        : [`    sc_reg = scr_closure_retain((ScrClosure *)${uc.peek(ANY, `sc_cb`)});`]),
       `  }`,
-      `  scr_union_release(sc_cb); /* the callee owns its +1 param */`,
+      `  ${uc.release(ANY, `sc_cb`)}; /* the callee owns its +1 param */`,
       `  scr_net_server_close_direct(sc_srv, sc_reg); /* sc_reg moves */`,
       ...(retServer
         ? [`  return sc_srv; /* +1 from the env read */`]
@@ -343,12 +344,12 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
         }
         const callTy = nparams >= 2 ? "ScrClosure *, ScrUnion *, ScrUnion *" : "ScrClosure *, ScrUnion *";
         const statsArg = nparams >= 2 && statsT?.kind === "union"
-          ? `, sc_st ? scr_union_new_ref(${statsTag}, scr_stats_retain(sc_st), &scr_stats_retain_v, &scr_stats_release_v, NULL) : ${E.unitInstanceRef(statsT.unionId, undefTag)}`
+          ? `, sc_st ? ${uc.newRef(ANY, statsTag, `scr_stats_retain(sc_st)`, `&scr_stats_retain_v`, `&scr_stats_release_v`, `NULL`)} : ${E.unitInstanceRef(statsT.unionId, undefTag)}`
           : "";
         E.walkerDefs.push(
           `${E.link}void ${sym}(ScrClosure *sc_cb, ScrError *sc_err, ScrStats *sc_st) {`,
           `  ScrUnion *sc_u = sc_err`,
-          `      ? scr_union_new_ref(${errTag}, scr_error_retain_v(sc_err), &scr_error_retain_v, &scr_error_release_v, NULL)`,
+          `      ? ${uc.newRef(ANY, errTag, `scr_error_retain_v(sc_err)`, `&scr_error_retain_v`, `&scr_error_release_v`, `NULL`)}`,
           `      : ${E.unitInstanceRef(errT.unionId, nullTag)};`,
           `  ((void (*)(${callTy}))sc_cb->fn)(sc_cb, sc_u${statsArg});`,
           `}`,
@@ -395,7 +396,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       const unit = (unionId: string, tag: number): string => E.unitInstanceRef(unionId, tag);
       const lines: string[] = [
         `  ScrUnion *sc_u = sc_err`,
-        `      ? scr_union_new_ref(${errTag}, scr_dns_error_new(sc_err), &scr_error_retain_v, &scr_error_release_v, NULL)`,
+        `      ? ${uc.newRef(ANY, errTag, `scr_dns_error_new(sc_err)`, `&scr_error_retain_v`, `&scr_error_release_v`, `NULL`)}`,
         `      : ${unit(errU, nullErrTag)};`,
       ];
       const callArgs = ["sc_cb", "sc_u"];
@@ -405,7 +406,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
           `  ScrUnion *sc_a = sc_err`,
           `      ? ${unit(addrU, addrUndefTag)}`,
           `      : sc_addr`,
-          `          ? scr_union_new_ref(${strTag}, scr_str_retain(sc_addr), &scr_str_retain_v, &scr_str_release_v, NULL)`,
+          `          ? ${uc.newRef(ANY, strTag, `scr_str_retain(sc_addr)`, `&scr_str_retain_v`, `&scr_str_release_v`, `NULL`)}`,
           `          : ${unit(addrU, addrNullTag)};`,
         );
         callArgs.push("sc_a");
@@ -415,7 +416,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
         lines.push(
           `  ScrUnion *sc_f = sc_err`,
           `      ? ${unit(famU, famUndefTag)}`,
-          `      : scr_union_new_f64(${famNumTag}, sc_family);`,
+          `      : ${uc.newF64(ANY, famNumTag, `sc_family`)};`,
         );
         callArgs.push("sc_f");
         callSig.push("ScrUnion *");
@@ -460,7 +461,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
     E.walkerDefs.push(
       `${E.link}void ${sym}(ScrClosure *sc_cb, ScrHttpReq *sc_req, ScrNetSocket *sc_sock, ScrBytes *sc_head) {`,
       ...(three ? [] : [`  scr_bytes_release(sc_head);`]),
-      `  ScrUnion *sc_u = scr_union_new_ref(${tag}, sc_sock, &scr_net_sock_retain_v, &scr_net_sock_release_v, NULL);`,
+      `  ScrUnion *sc_u = ${uc.newRef(ANY, tag, `sc_sock`, `&scr_net_sock_retain_v`, `&scr_net_sock_release_v`, `NULL`)};`,
       three
         ? `  ((void (*)(ScrClosure *, ScrHttpReq *, ScrUnion *, ScrBytes *))sc_cb->fn)(sc_cb, sc_req, sc_u, sc_head);`
         : `  ((void (*)(ScrClosure *, ScrHttpReq *, ScrUnion *))sc_cb->fn)(sc_cb, sc_req, sc_u);`,
@@ -501,9 +502,9 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
     E.walkerProtos.push(`${E.link}void ${sym}(ScrClosure *sc_self, ScrUnion *sc_err, ScrArr *sc_addrs);`);
     E.walkerDefs.push(
       `${E.link}void ${sym}(ScrClosure *sc_self, ScrUnion *sc_err, ScrArr *sc_addrs) {`,
-      `  bool sc_has_err = sc_err->tag != ${nullTag};`,
+      `  bool sc_has_err = ${uc.tag(ANY, `sc_err`)} != ${nullTag};`,
       `  ScrStr *sc_msg = NULL;`,
-      `  if (sc_has_err) sc_msg = scr_str_retain(((ScrError *)scr_union_peek(sc_err))->message);`,
+      `  if (sc_has_err) sc_msg = scr_str_retain(((ScrError *)${uc.peek(ANY, `sc_err`)})->message);`,
       `  ScrArr *sc_ips = NULL;`,
       `  if (!sc_has_err) {`,
       `    double sc_n = scr_arr_len(sc_addrs);`,
@@ -517,7 +518,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       `  scr_net_lookup_answer(sc_self, sc_has_err, sc_msg, sc_ips);`,
       `  scr_str_release(sc_msg);`,
       `  scr_arr_release(sc_ips);`,
-      `  scr_union_release(sc_err);`,
+      `  ${uc.release(ANY, `sc_err`)};`,
       `  scr_arr_release(sc_addrs);`,
       `}`,
     );
@@ -550,7 +551,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       const nullTag = def ? def.arms.findIndex((a) => a.kind === "nullT") : -1;
       if (nullTag < 0) throw new Error("emitter bug: SNI answer err union lacks its null arm");
       params.push("ScrUnion *sc_err");
-      hasErr = `sc_err->tag != ${nullTag}`;
+      hasErr = `${uc.tag(ANY, `sc_err`)} != ${nullTag}`;
     }
     let ctx = "NULL";
     if (nparams >= 2) {
@@ -561,13 +562,13 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       if (ctxTag < 0) throw new Error("emitter bug: SNI answer ctx union lacks its SecureContext arm");
       params.push("ScrUnion *sc_ctx");
       body.push(
-        `  ScrSecureCtx *sc_c = sc_ctx->tag == ${ctxTag} ? scr_secure_ctx_retain((ScrSecureCtx *)scr_union_peek(sc_ctx)) : NULL;`,
-        `  scr_union_release(sc_ctx);`,
+        `  ScrSecureCtx *sc_c = ${uc.tag(ANY, `sc_ctx`)} == ${ctxTag} ? scr_secure_ctx_retain((ScrSecureCtx *)${uc.peek(ANY, `sc_ctx`)}) : NULL;`,
+        `  ${uc.release(ANY, `sc_ctx`)};`,
       );
       ctx = "sc_c";
     }
     body.push(`  bool sc_has_err = ${hasErr};`);
-    if (nparams >= 1) body.push(`  scr_union_release(sc_err);`);
+    if (nparams >= 1) body.push(`  ${uc.release(ANY, `sc_err`)};`);
     body.push(`  scr_tls_sni_answer(sc_self, sc_has_err, ${ctx});`);
     E.walkerProtos.push(`${E.link}void ${sym}(${params.join(", ")});`);
     E.walkerDefs.push(`${E.link}void ${sym}(${params.join(", ")}) {`, ...body, `}`);
@@ -607,17 +608,17 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       let value: string;
       switch (from.kind) {
         case "f64":
-          value = `scr_union_new_f64(${tag}, scr_promise_payload_f64(sc_src))`;
+          value = `${uc.newF64(ANY, tag, `scr_promise_payload_f64(sc_src)`)}`;
           break;
         case "bool":
-          value = `scr_union_new_bool(${tag}, scr_promise_payload_bool(sc_src))`;
+          value = `${uc.newBool(ANY, tag, `scr_promise_payload_bool(sc_src)`)}`;
           break;
         case "string":
-          value = `scr_union_new_ref(${tag}, scr_promise_payload_str(sc_src), scr_str_retain_v, scr_str_release_v, NULL)`;
+          value = `${uc.newRef(ANY, tag, `scr_promise_payload_str(sc_src)`, `scr_str_retain_v`, `scr_str_release_v`, `NULL`)}`;
           break;
         default: {
           const fv = vAdapters(from);
-          value = `scr_union_new_ref(${tag}, scr_promise_payload_as(sc_src, ${from.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"}), ${fv.retain}, ${fv.release}, ${E.traceArgC(from)})`;
+          value = `${uc.newRef(ANY, tag, `scr_promise_payload_as(sc_src, ${from.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"})`, fv.retain, fv.release, E.traceArgC(from))}`;
         }
       }
       E.walkerDefs.push(
@@ -637,12 +638,12 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       if (isUnitType(arm)) {
         build = E.unitInstanceRef(to.unionId, tag);
       } else if (arm.kind === "f64") {
-        build = `scr_union_new_f64(${tag}, scr_union_get_f64(sc_u))`;
+        build = `${uc.newF64(ANY, tag, uc.getF64(ANY, `sc_u`))}`;
       } else if (arm.kind === "bool") {
-        build = `scr_union_new_bool(${tag}, scr_union_get_bool(sc_u))`;
+        build = `${uc.newBool(ANY, tag, uc.getBool(ANY, `sc_u`))}`;
       } else {
         const av = vAdapters(arm);
-        build = `scr_union_new_ref(${tag}, ${av.retain}(scr_union_peek(sc_u)), ${av.retain}, ${av.release}, ${E.traceArgC(arm)})`;
+        build = `${uc.newRef(ANY, tag, `${av.retain}(${uc.peek(ANY, `sc_u`)})`, av.retain, av.release, E.traceArgC(arm))}`;
       }
       return `  case ${i}: sc_v = ${build}; break;`;
     });
@@ -650,11 +651,11 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       `${E.link}void ${sym}(ScrPromise *sc_dst, ScrPromise *sc_src) {`,
       `  ScrUnion *sc_u = (ScrUnion *)scr_promise_payload_as(sc_src, SCR_REPR_TYPED);`,
       `  ScrUnion *sc_v = NULL;`,
-      `  switch (sc_u->tag) {`,
+      `  switch (${uc.tag(ANY, `sc_u`)}) {`,
       ...cases,
       `  default: break;`,
       `  }`,
-      `  scr_union_release(sc_u);`,
+      `  ${uc.release(ANY, `sc_u`)};`,
       `  ${fulfill("sc_v")}`,
       `}`,
     );
@@ -718,15 +719,15 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
       // Lines that leave the wrapped value in `sc_v`, taking OUT's payload.
       const wrapFrom = (srcT: IrType): string[] => {
         if (srcT.kind === "f64") {
-          return [`    sc_v = scr_union_new_f64(${tagOf(srcT)}, scr_gen_take_out_f64(sc_g));`];
+          return [`    sc_v = ${uc.newF64(ANY, tagOf(srcT), `scr_gen_take_out_f64(sc_g)`)};`];
         }
         if (srcT.kind === "bool") {
-          return [`    sc_v = scr_union_new_bool(${tagOf(srcT)}, scr_gen_take_out_bool(sc_g));`];
+          return [`    sc_v = ${uc.newBool(ANY, tagOf(srcT), `scr_gen_take_out_bool(sc_g)`)};`];
         }
         if (srcT.kind !== "union") {
           const v = vAdapters(srcT);
           return [
-            `    sc_v = scr_union_new_ref(${tagOf(srcT)}, scr_gen_take_out_ref(sc_g), ${v.retain}, ${v.release}, ${E.traceArgC(srcT)});`,
+            `    sc_v = ${uc.newRef(ANY, tagOf(srcT), `scr_gen_take_out_ref(sc_g)`, v.retain, v.release, E.traceArgC(srcT))};`,
           ];
         }
         // A union channel: OUT holds the union box itself. Identical V
@@ -743,22 +744,22 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
           if (isUnitType(arm)) {
             build = E.unitInstanceRef(valueT.unionId, tag);
           } else if (arm.kind === "f64") {
-            build = `scr_union_new_f64(${tag}, scr_union_get_f64(sc_u))`;
+            build = `${uc.newF64(ANY, tag, uc.getF64(ANY, `sc_u`))}`;
           } else if (arm.kind === "bool") {
-            build = `scr_union_new_bool(${tag}, scr_union_get_bool(sc_u))`;
+            build = `${uc.newBool(ANY, tag, uc.getBool(ANY, `sc_u`))}`;
           } else {
             const av = vAdapters(arm);
-            build = `scr_union_new_ref(${tag}, ${av.retain}(scr_union_peek(sc_u)), ${av.retain}, ${av.release}, ${E.traceArgC(arm)})`;
+            build = `${uc.newRef(ANY, tag, `${av.retain}(${uc.peek(ANY, `sc_u`)})`, av.retain, av.release, E.traceArgC(arm))}`;
           }
           return `    case ${i}: sc_v = ${build}; break;`;
         });
         return [
           `    { ScrUnion *sc_u = (ScrUnion *)scr_gen_take_out_ref(sc_g);`,
-          `    switch (sc_u->tag) {`,
+          `    switch (${uc.tag(ANY, `sc_u`)}) {`,
           ...cases,
           `    default: sc_v = ${E.unitInstanceRef(valueT.unionId, undefTag)}; break;`,
           `    }`,
-          `    scr_union_release(sc_u); }`,
+          `    ${uc.release(ANY, `sc_u`)}; }`,
         ];
       };
       const undefLine = `    sc_v = ${E.unitInstanceRef(valueT.unionId, undefTag)};`;
@@ -852,12 +853,12 @@ export function promiseAdoptAdapterFor(E: CEmitter, sov: IrType, inner: IrType):
       if (isUnitType(arm)) {
         build = E.unitInstanceRef(inner.unionId, innerTag);
       } else if (arm.kind === "f64") {
-        build = `scr_union_new_f64(${innerTag}, scr_union_get_f64(sc_u))`;
+        build = `${uc.newF64(ANY, innerTag, uc.getF64(ANY, `sc_u`))}`;
       } else if (arm.kind === "bool") {
-        build = `scr_union_new_bool(${innerTag}, scr_union_get_bool(sc_u))`;
+        build = `${uc.newBool(ANY, innerTag, uc.getBool(ANY, `sc_u`))}`;
       } else {
         const av = vAdapters(arm);
-        build = `scr_union_new_ref(${innerTag}, ${av.retain}(scr_union_peek(sc_u)), ${av.retain}, ${av.release}, ${E.traceArgC(arm)})`;
+        build = `${uc.newRef(ANY, innerTag, `${av.retain}(${uc.peek(ANY, `sc_u`)})`, av.retain, av.release, E.traceArgC(arm))}`;
       }
       const iv = vAdapters(inner);
       return `scr_promise_fulfill_ref(sc_dst, ${build}, ${iv.retain}, ${iv.release}, ${E.traceArgC(inner)});`;
@@ -865,23 +866,23 @@ export function promiseAdoptAdapterFor(E: CEmitter, sov: IrType, inner: IrType):
     void tag;
     switch (arm.kind) {
       case "f64":
-        return `scr_promise_fulfill_f64(sc_dst, scr_union_get_f64(sc_u));`;
+        return `scr_promise_fulfill_f64(sc_dst, ${uc.getF64(ANY, `sc_u`)});`;
       case "bool":
-        return `scr_promise_fulfill_bool(sc_dst, scr_union_get_bool(sc_u));`;
+        return `scr_promise_fulfill_bool(sc_dst, ${uc.getBool(ANY, `sc_u`)});`;
       case "string":
-        return `scr_promise_fulfill_str(sc_dst, scr_str_retain((ScrStr *)scr_union_peek(sc_u)));`;
+        return `scr_promise_fulfill_str(sc_dst, scr_str_retain((ScrStr *)${uc.peek(ANY, `sc_u`)}));`;
       default: {
         const av = vAdapters(arm);
-        return `scr_promise_fulfill_ref(sc_dst, ${av.retain}(scr_union_peek(sc_u)), ${av.retain}, ${av.release}, ${E.traceArgC(arm)});`;
+        return `scr_promise_fulfill_ref(sc_dst, ${av.retain}(${uc.peek(ANY, `sc_u`)}), ${av.retain}, ${av.release}, ${E.traceArgC(arm)});`;
       }
     }
   };
   const lines: string[] = [
     `${E.link}void ${sym}(ScrPromise *sc_dst, ScrPromise *sc_src) {`,
     `  ScrUnion *sc_u = (ScrUnion *)scr_promise_payload_as(sc_src, SCR_REPR_TYPED);`,
-    `  switch (sc_u->tag) {`,
+    `  switch (${uc.tag(ANY, `sc_u`)}) {`,
     `  case ${promiseTag}:`,
-    `    scr_promise_race_add(sc_dst, (ScrPromise *)scr_union_peek(sc_u), scr_promise_adapt_copy);`,
+    `    scr_promise_race_add(sc_dst, (ScrPromise *)${uc.peek(ANY, `sc_u`)}, scr_promise_adapt_copy);`,
     `    break;`,
   ];
   def.arms.forEach((arm, tag) => {
@@ -891,7 +892,7 @@ export function promiseAdoptAdapterFor(E: CEmitter, sov: IrType, inner: IrType):
   lines.push(
     `  default: break;`,
     `  }`,
-    `  scr_union_release(sc_u);`,
+    `  ${uc.release(ANY, `sc_u`)};`,
     `}`,
   );
   E.walkerProtos.push(`${E.link}void ${sym}(ScrPromise *sc_dst, ScrPromise *sc_src);`);
@@ -1067,7 +1068,7 @@ export function streamDoneFnFor(E: CEmitter, kind: "w" | "f" | "d" | "t" | "l", 
     if (errTag < 0) throw new Error("emitter bug: stream done err union lacks its Error arm");
     params.push("ScrUnion *sc_e");
     body.push(
-      `  if (sc_e && sc_e->tag == ${errTag}) sc_err = scr_error_retain((ScrError *)scr_union_peek(sc_e));`,
+      `  if (sc_e && ${uc.tag(ANY, `sc_e`)} == ${errTag}) sc_err = scr_error_retain((ScrError *)${uc.peek(ANY, `sc_e`)});`,
     );
   }
   const dataLines: string[] = [`  ScrBytes *sc_data = NULL;`, `  ScrStr *sc_dataStr = NULL;`];
@@ -1082,10 +1083,10 @@ export function streamDoneFnFor(E: CEmitter, kind: "w" | "f" | "d" | "t" | "l", 
       params.push("ScrUnion *sc_d");
       body.push(
         ...(bytesTag >= 0
-          ? [`  if (sc_d && sc_d->tag == ${bytesTag}) sc_data = scr_bytes_retain((ScrBytes *)scr_union_peek(sc_d));`]
+          ? [`  if (sc_d && ${uc.tag(ANY, `sc_d`)} == ${bytesTag}) sc_data = scr_bytes_retain((ScrBytes *)${uc.peek(ANY, `sc_d`)});`]
           : []),
         ...(strTag >= 0
-          ? [`  if (sc_d && sc_d->tag == ${strTag}) sc_dataStr = scr_str_retain((ScrStr *)scr_union_peek(sc_d));`]
+          ? [`  if (sc_d && ${uc.tag(ANY, `sc_d`)} == ${strTag}) sc_dataStr = scr_str_retain((ScrStr *)${uc.peek(ANY, `sc_d`)});`]
           : []),
       );
     }
@@ -1105,8 +1106,8 @@ export function streamDoneFnFor(E: CEmitter, kind: "w" | "f" | "d" | "t" | "l", 
     ...body,
     `  ${tail} /* moves sc_err/sc_data; borrows sc_s */`,
     `  scr_stream_release(sc_s);`,
-    ...(errT !== undefined ? [`  if (sc_e) scr_union_release(sc_e);`] : []),
-    ...((kind === "t" || kind === "l") && dataT !== undefined ? [`  if (sc_d) scr_union_release(sc_d);`] : []),
+    ...(errT !== undefined ? [`  if (sc_e) ${uc.release(ANY, `sc_e`)};`] : []),
+    ...((kind === "t" || kind === "l") && dataT !== undefined ? [`  if (sc_d) ${uc.release(ANY, `sc_d`)};`] : []),
     `}`,
     ``,
   );
@@ -1297,7 +1298,7 @@ export function streamCbThunkFor(E: CEmitter, kind: "r" | "w" | "f" | "d" | "t" 
         : -1;
       if (errTag < 0 || nullTag < 0) throw new Error("emitter bug: stream destroy err union lacks its arms");
       body.push(
-        `  ScrUnion *sc_eu = sc_err ? scr_union_new_ref(${errTag}, scr_error_retain(sc_err), &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg()) : scr_union_retain(${E.unitInstanceRef(p.unionId, nullTag)});`,
+        `  ScrUnion *sc_eu = sc_err ? ${uc.newRef(ANY, errTag, `scr_error_retain(sc_err)`, `&scr_error_retain_v`, `&scr_error_release_v`, `scr_error_trace_arg()`)} : ${uc.retain(ANY, E.unitInstanceRef(p.unionId, nullTag))};`,
       );
       passed.push(`sc_eu`);
     } else if (isDonePos) {

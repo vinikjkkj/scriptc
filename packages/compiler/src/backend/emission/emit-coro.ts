@@ -41,6 +41,7 @@
  * locals declared at their `varDecl` instead, every jump would be a jump
  * past an initialiser into a scope the label cannot see, and the whole
  * transformation would need the body restructured first. */
+import { uc, ANY } from "./union-rep.js";
 import { appendLines, type CEmitter, type Temp } from "./emitter.js";
 import { mangleGlobal, mangleCoroField, mangleCoroFrame, mangleCoroResume, mangleAsyncSpawn, mangleLocal, mangleRawParam } from "../mangle.js";
 import { boxAccess, cDecl, cType, vAdapters } from "./emit-types.js";
@@ -589,7 +590,7 @@ export function emitCoroUnionSuspend(
     for (const t of owned) E.line(`sc_f->sc_tmp_${t.name} = ${t.name};`);
     for (const line of coroSpill(E, fn, plan)) E.line(line);
   };
-  E.line(`if (${unionName}->tag == ${promiseTag}) {`);
+  E.line(`if (${uc.tag(ANY, unionName)} == ${promiseTag}) {`);
   E.indent++;
   spill();
   E.line(`sc_f->sc_awaited = ${peek}; /* BORROWED from the union, never released here */`);
