@@ -325,7 +325,7 @@ export class Agent extends EventEmitter {
     }
   }
 
-  keepSocketAlive(socket: any): boolean {
+  keepSocketAlive(socket: any): any {
     socket.setKeepAlive(true, this.keepAliveMsecs);
     socket.unref();
     let agentTimeout: any = this.options.timeout || 0;
