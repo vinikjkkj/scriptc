@@ -31032,6 +31032,12 @@
     "<repo>/tests/corpus/27260-shared-number-boxes-keep-number-semantics.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27140-emitter-roots-that-push-different-arguments-to-one-name.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27140-emitter-roots-that-push-different-arguments-to-one-name.cjs"
+   ],
+   "diags": []
   }
  }
 }
