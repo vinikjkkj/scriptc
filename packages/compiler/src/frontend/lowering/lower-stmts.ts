@@ -3483,9 +3483,11 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       }
       const packedOf = (src: () => IrExpr): IrExpr => ({
         kind: "recordLit",
+        presence: true,
         fields: rem.map((f) => ({
           name: f.name,
           value: { kind: "recordGet", obj: src(), shapeId: srcType.shapeId, field: f.name, type: f.type, loc } as IrExpr,
+          ...restOwn(L, src(), srcType.shapeId, f, loc),
         })),
         type: { kind: "record", shapeId: L.shapes.intern(rem.map((f) => ({ name: f.name, type: f.type }))) },
         loc,
@@ -3540,7 +3542,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         L.unsupported("SC1031", el, `the rest field '${f.name}' the source's shape does not carry`);
       }
       const read: IrExpr = { kind: "recordGet", obj: srcRef(), shapeId: srcType.shapeId, field: srcField.name, type: srcField.type, loc };
-      return { name: f.name, value: L.coerceInto(el, read, f.type) };
+      return { name: f.name, value: L.coerceInto(el, read, f.type), ...restOwn(L, srcRef(), srcType.shapeId, srcField, loc) };
     });
     // The packed keys come out in the SOURCE's own-key order (CopyDataProperties). That is the source shape's declared order,
     // and its per-instance key-order index when it has several: the rest literal follows the source instance's index at run time
@@ -3555,7 +3557,13 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         L.noteSpreadLiteral(loc, { shapeId: restT.shapeId, srcShapeId: srcType.shapeId, srcRef: srcRead, parts: [{ spread: srcType.shapeId, names: spelled }], exclude: [] });
       }
     }
-    return { kind: "recordLit", fields, type: restT, loc };
+    return { kind: "recordLit", fields, presence: true, type: restT, loc };
+  }
+
+/** Which keys a rest record owns (recordLit.presence): what the source owns, so a member written `undefined` stays a key. */
+  function restOwn(L: Lowerer, src: IrExpr, shapeId: string, f: { name: string; type: IrType }, loc: SrcLoc): { own: true } | { ownIf: IrExpr } {
+    const optional = f.type.kind === "union" && L.armTag(f.type.unionId, UNDEFINED_T) >= 0;
+    return optional ? { ownIf: { kind: "recordKeyPresent", obj: src, shapeId, field: f.name, type: BOOL, loc } } : { own: true };
   }
 
 /** The fresh record for `{ a, ...rest }` over a CLASS-INSTANCE source:
@@ -3642,9 +3650,9 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         blame,
       );
       const restFT = restShape.fields.find((rf) => rf.name === f.name)!.type;
-      return { name: f.name, value: L.coerceInto(blame, read, restFT) };
+      return { name: f.name, value: L.coerceInto(blame, read, restFT), own: true as const }; // a declared field is an own property, `undefined` or not
     });
-    return { kind: "recordLit", fields, type: restT, loc };
+    return { kind: "recordLit", fields, presence: true, type: restT, loc };
   }
 
 /** The fences the island's element-wise object path shares: no rest
@@ -10192,9 +10200,11 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
         );
         const packed: IrExpr = {
           kind: "recordLit",
+          presence: true,
           fields: remaining.map((f) => ({
             name: f.name,
             value: { kind: "recordGet", obj: { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, shapeId: srcType.shapeId, field: f.name, type: f.type, loc: locOf(prop) },
+            ...restOwn(L, { kind: "varRef", localId: tmp.id, type: srcType, loc: locOf(prop) }, srcType.shapeId, f, locOf(prop)),
           })),
           type: { kind: "record", shapeId: restShapeId },
           loc: locOf(prop),
