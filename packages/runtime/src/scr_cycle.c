@@ -63,6 +63,7 @@ static void scr_cyc_oom(void) {
  * the "pacing" note under the candidate-root buffer. Declared here because
  * the two functions that move it are the allocator and the free below. */
 size_t scr_cyc_live = 0; /* external: scr_json.c folds its pacing estimate into it (see scr_dyn_phantom_update) */
+static size_t scr_lab_real = 0; /* LAB: cycle-headered objects alive, without the phantom and ghost pacing weight */
 static int scr_lab_idle = 0; /* LAB: the running pass came from the between-turns entry */
 
 /* Cycle-headered objects are the OTHER hot allocation site a compiled
@@ -1959,6 +1960,7 @@ __attribute__((noinline)) void *scr_cyc_alloc_k(size_t size, uint32_t kind) {
    * restores the old single memset. */
 #endif
   scr_cyc_live++;
+  scr_lab_real++;
   SCR_CYCEN_NOTE_ALLOC(h, phys, size, scr_cyc_free_of(h), 1);
   SCR_LIFE_NOTE_ALLOC(h, phys, scr_cyc_free_of(h));
 #if SCR_CYC_ZERO_WHOLE
@@ -1996,6 +1998,7 @@ void scr_cyc_weak_mark(void *key) {
  * offered to the pool and then to free(), exactly as before. */
 void scr_cyc_free(void *obj) {
   scr_cyc_live--;
+  scr_lab_real--;
   SCR_LIFE_NOTE_FREE(obj);
   ScrCycHdr *h = scr_cyc_hdr(obj);
   /* THE WEAKMAP DEATH HOOK, AND IT IS FIRST ON PURPOSE — before the arena
@@ -2185,7 +2188,9 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
 
   size_t pace = scr_cyc_idle_pace();
   if (pace != 0 && scr_cyc_ext_alloc - scr_cyc_ext_at_pass <= SCR_CYC_BYTES_FORCE) {
-    size_t want = scr_cyc_live / pace;
+    static long by_real = -1; /* LAB: pace the between-turns batch on real objects */
+    if (by_real < 0) by_real = scr_cyc_env_long("SCR_CYCLE_IDLE_REAL", 0);
+    size_t want = (by_real > 0 ? scr_lab_real : scr_cyc_live) / pace;
     if (want < 1) want = 1;
     /* A pass costs what its candidates reach, so a batch paced by a large heap is a long pause. While batches stay cheap per candidate, take them smaller. */
     static long cap = -1;
@@ -2430,7 +2435,7 @@ void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   if (scr_lab_on < 0) scr_lab_on = getenv("SCR_CYC_PASSLOG") != NULL;
   const double lab_t0 = scr_lab_on ? scr_lab_now() : 0;
-  const size_t lab_roots = scr_nroots, lab_live = scr_cyc_live, lab_backoff = scr_cyc_backoff;
+  const size_t lab_roots = scr_nroots, lab_live = scr_cyc_live, lab_real = scr_lab_real, lab_backoff = scr_cyc_backoff;
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
   SCR_CS_PASS_BEGIN();
 
@@ -2488,8 +2493,8 @@ void scr_collect_cycles(void) {
    * Nothing at all unless SCR_PAGECEN_EVERY says otherwise. */
   SCR_CYC_PR_SWEEP();
   SCR_PC_PASS();
-  if (scr_lab_on) fprintf(stderr, "CYCPASS %.6f %.3f %s %zu %zu %zu %zu %zu\n", lab_t0, (scr_lab_now() - lab_t0) * 1000, scr_lab_idle ? "idle" : "release",
-                          lab_roots, lab_live, lab_visits, lab_white, lab_backoff);
+  if (scr_lab_on) fprintf(stderr, "CYCPASS %.6f %.3f %s %zu %zu %zu %zu %zu %zu\n", lab_t0, (scr_lab_now() - lab_t0) * 1000, scr_lab_idle ? "idle" : "release",
+                          lab_roots, lab_live, lab_visits, lab_white, lab_backoff, lab_real);
   scr_cyc_floor = scr_cyc_thr_base; /* 0 when the env was never read: the next release takes the slow path, which reads it */
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
