@@ -47,6 +47,26 @@ async function delays(scenario, label, rep, errs) {
   const d = [...recv].filter(([id]) => first.has(id)).map(([id, t]) => first.get(id) - t).sort((a, b) => a - b)
   const t0 = Math.min(...recv.values()), t1 = Math.max(...recv.values())
   console.log(`CTDELAY ${scenario} ${label} ${rep} received=${recv.size} inserted_of_those=${d.length} delay_ms p50=${pct(d, 0.5)} p90=${pct(d, 0.9)} p99=${pct(d, 0.99)} max=${d.at(-1) ?? '-'} | receive_span_ms=${t1 - t0} inserts=${batches.length} rows_per_insert=${batches.map((b) => b[1]).sort((a, b) => b - a).slice(0, 12).join(',')} inserts_after_last_receive=${batches.filter((b) => b[0] > t1).length} rows_after_last_receive=${batches.filter((b) => b[0] > t1).reduce((s, b) => s + b[1], 0)}`)
+  // the order of the work: statements by verb and table per 200 ms from the first receive, and the frame queue's own state
+  const [all] = await conn.query("SELECT UNIX_TIMESTAMP(event_time) * 1000 AS t, CONVERT(LEFT(argument, 200) USING latin1) AS q FROM mysql.general_log WHERE command_type = 'Execute' ORDER BY event_time")
+  const kinds = new Map(), rows = new Map()
+  for (const r of all) {
+    const m = r.q.match(/^\s*(SELECT|INSERT|UPDATE|DELETE)\b[\s\S]*?\b(?:FROM|INTO|UPDATE)?\s*`?bench_[0-9a-z]+_[0-9a-z]+_mysql_([a-z_]+)/i) ?? r.q.match(/^\s*(\w+)[\s\S]*?mysql_([a-z_]+)/)
+    const k = m ? `${m[1].toUpperCase().slice(0, 3)}.${m[2]}` : 'other'
+    kinds.set(k, (kinds.get(k) ?? 0) + 1)
+    const b = Math.floor((Number(r.t) - t0) / 200)
+    if (b < -5 || b > 30) continue
+    const x = rows.get(b) ?? new Map(); x.set(k, (x.get(k) ?? 0) + 1); rows.set(b, x)
+  }
+  const top = [...kinds].sort((a, b) => b[1] - a[1]).slice(0, 14)
+  console.log(`CTKINDS ${scenario} ${label} ${rep} ${top.map(([k, n], i) => `${i}=${k}:${n}`).join(' ')}`)
+  const q = [...errs.matchAll(/^BTQ (s|e) (\d+) (\d+) (\d+) (\d+)$/gm)].filter((m) => m[2] === '8')
+  console.log(`CTQUEUE ${scenario} ${label} ${rep} starts=${q.filter((m) => m[1] === 's').length} max_running=${Math.max(0, ...q.map((m) => Number(m[3])))} max_pending=${Math.max(0, ...q.map((m) => Number(m[4])))}`)
+  for (const [b, x] of [...rows].sort((a, c) => a[0] - c[0])) {
+    const inb = q.filter((m) => Math.floor((Number(m[5]) - t0) / 200) === b)
+    const recvn = [...recv.values()].filter((t) => Math.floor((t - t0) / 200) === b).length
+    console.log(`CTKIND ${scenario} ${label} ${rep} ${b * 200} recv=${recvn} q_start=${inb.filter((m) => m[1] === 's').length} q_end=${inb.filter((m) => m[1] === 'e').length} q_pend=${inb.length ? inb.at(-1)[4] : '-'} stmts ${top.map((k, i) => x.get(k[0]) ? `${i}:${x.get(k[0])}` : '').filter(Boolean).join(' ')}`)
+  }
   console.log(`CTBATCH ${scenario} ${label} ${rep} ms_after_first_receive:rows ${batches.slice(0, 40).map((b) => `${Math.round(b[0] - t0)}:${b[1]}`).join(' ')}`)
 }
 const scenarios = (process.env.CONTENTS_SCENARIOS ?? 'recv_1to1 send_group').split(' ')
