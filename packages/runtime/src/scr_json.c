@@ -17095,6 +17095,14 @@ static void scr_dyn_assign_strs(ScrDyn *target, const ScrDyn *src) {
   if (src->kind == SCR_DYN_UNDEF || src->kind == SCR_DYN_NULL) return;
   if (src->kind == SCR_DYN_OBJ) {
     const size_t n = src->v.obj.len;
+    /* A table this copy would double for a key or two (a literal's is exact, so full) is sized for the members it will
+     * hold, with an eighth of slack so that a target copied onto again and again still grows geometrically. */
+    const size_t have = target->v.obj.len, cap = target->v.obj.cap;
+    if (have + n > cap) {
+      size_t added = 0;
+      for (size_t i = 0; i < n; i++) added += scr_dyn_obj_get(target, src->v.obj.entries[i].key, src->v.obj.entries[i].key_len) == NULL;
+      if (have + added > cap) scr_dyn_obj_reserve(target, have + added > cap + cap / 8 ? have + added : cap + cap / 8);
+    }
     for (size_t i = 0; i < n; i++) {
       if (src->v.obj.len != n) break; /* a getter below resized the source */
       const ScrDynEntry *e = &src->v.obj.entries[i];
