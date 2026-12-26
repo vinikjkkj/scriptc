@@ -16,7 +16,7 @@ const pct = (v, p) => v.length ? v[Math.min(v.length - 1, Math.floor(p * v.lengt
 const dist = (v) => { const s = [...v].sort((a, b) => a - b); return `n=${s.length} p50=${pct(s, 0.5).toFixed(1)} p90=${pct(s, 0.9).toFixed(1)} p99=${pct(s, 0.99).toFixed(1)} max=${(s.at(-1) ?? 0).toFixed(1)}` }
 for (const a of arms) {
   const isNode = a === 'node', label = isNode ? 'node' : a.slice(0, a.indexOf(':'))
-  if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
+  if (store !== 'memory' && spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const cmd = isNode ? [NODE, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`] : [a.slice(a.indexOf(':') + 1)]
   const file = `${OUT}/${label}.strace`
   const code = await new Promise((end) => {
