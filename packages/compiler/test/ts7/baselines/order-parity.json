@@ -21354,6 +21354,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27590-connect-every-address-refused-is-an-aggregate-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/27590-connect-every-address-refused-is-an-aggregate-error.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27591-dynamic-connect-by-name-reads-family-and-autoselect.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27591-dynamic-connect-by-name-reads-family-and-autoselect.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js": {
    "order": [
     "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js"

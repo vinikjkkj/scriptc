@@ -3296,7 +3296,9 @@ static bool scr_net_socks_hold_loop(void) {
 ScrNetSocket *scr_net_connect_host(double port, ScrStr *host /*borrowed, nullable*/,
                                     ScrClosure *cb /*moves, nullable*/) {
   ScrStr **ips = NULL;
-  size_t n = host != NULL ? scr_net_lookup_candidates(host, &ips) : 0;
+  ScrStr *local = host == NULL || host->len == 0 ? scr_str_new("localhost", 9) : NULL;
+  size_t n = scr_net_lookup_candidates(local != NULL ? local : host, &ips);
+  if (local != NULL) scr_str_release(local);
   if (n <= 1) {
     ScrStr *one = n == 1 ? ips[0] : NULL;
     free(ips);
