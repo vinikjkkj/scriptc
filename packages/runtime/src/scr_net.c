@@ -5235,9 +5235,20 @@ static bool scr_net_ticks_between_events(void) {
 #endif
 }
 
+/* Unref'd handles with a watch armed (a pooled keep-alive socket): Node polls them while the loop runs. */
+static bool scr_net_watching(void) {
+  for (ScrNetSocket *x = scr_net_socks; x; x = x->next) {
+    if (x->fd >= 0 && x->read_armed) return true;
+  }
+  for (ScrNetServer *v = scr_net_servers; v; v = v->next) {
+    if (v->fd >= 0) return true;
+  }
+  return false;
+}
+
 static void scr_net_dispatch(void) {
   if (!scr_net_servers_hold_loop() && !scr_net_socks_hold_loop() && !scr_net_idle_pending() &&
-      !scr_net_proto_pending()) {
+      !scr_net_proto_pending() && !scr_net_watching()) {
     return;
   }
   for (;;) {
@@ -5416,6 +5427,7 @@ void scr_net_install(void) {
   installed = true;
   atexit(scr_net_cleanup_atexit);
   scr_loop_set_net(&scr_net_pending, &scr_net_dispatch, &scr_net_pollfd);
+  scr_loop_set_net_watching(&scr_net_watching);
 #ifdef SCR_LOOP_WHY
   scr_loop_why_register("net", &scr_net_why);
 #endif

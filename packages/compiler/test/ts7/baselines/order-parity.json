@@ -21007,6 +21007,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27713-unrefd-sockets-are-still-polled-while-a-timer-holds-the-loop.ts": {
+   "order": [
+    "<repo>/tests/corpus/27713-unrefd-sockets-are-still-polled-while-a-timer-holds-the-loop.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2772-new-array-into-a-dynamic-array-slot.ts"
