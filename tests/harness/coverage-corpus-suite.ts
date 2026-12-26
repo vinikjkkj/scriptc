@@ -37,7 +37,11 @@ export function defineCoverageCorpusSweep(part = 1, parts = 1): void {
         part,
         parts,
       );
+    // LAB ONLY: per-program and per-stretch timing
+    let lastYield = Date.now();
+    process.stderr.write(`LABT programs=${flatEntries.length}\n`);
     for (const file of flatEntries) {
+      const t0 = Date.now();
       const firstLine = readFileSync(file, "utf8").split("\n", 1)[0] ?? "";
       const { coverage } = analyze(file, { dynamic: /^\/\/ @dynamic\s*$/.test(firstLine) });
       expect.soft(coverage.diagnostics, file).toEqual([]);
@@ -52,7 +56,8 @@ export function defineCoverageCorpusSweep(part = 1, parts = 1): void {
       // reached it, across four validator sites and three receiver kinds.
       expect.soft(coverage.ice ?? [], file).toEqual([]);
       expect.soft(coverage.stats.statementsFailed, file).toBe(0);
-      if (++n % 10 === 0) await new Promise((r) => setImmediate(r));
+      process.stderr.write(`LABT n=${n + 1} ms=${Date.now() - t0} stretch=${Date.now() - lastYield} ${file.slice(repoRoot.length + 1, repoRoot.length + 101)}\n`);
+      if (++n % 10 === 0) { await new Promise((r) => setImmediate(r)); lastYield = Date.now(); }
     }
     // 1617 corpus files at ~370 ms each. The old 600 s budget was not a
     // correctness bound and it stopped being a time bound too: this test
