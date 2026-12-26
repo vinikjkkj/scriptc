@@ -179,6 +179,7 @@ import { lowerAssertModuleCall, lowerAssertDirectCall } from "./lower-assert.js"
 import { lowerUtilModuleCall, patchRegexRowInspect, rebuildRecordInspect } from "./lower-inspect.js";
 import { lowerComptime, comptimeBakeable, rejectComptimeCaptures, comptimeValueToIr } from "./lower-comptime.js";
 import { lowerDeleteValue, lowerElemValuePosition, lowerStmts, noteBlockedBindings, isBlockedBinding, lowerScopedBlock, predeclareForwardCapture, probeBindWhy, predeclareForwardFnDecl, predeclareForwardVar, rejectJumpCrossingFinally, lowerStmt, lowerVarStatement, lowerDestructuringDecl, lowerDestructuringAssignParts, lowerBindingPattern, lowerJsvalBindingPattern, checkBindingElement, bindPatternTarget, lowerVarDeclList, lowerVarDecl, lowerSwitch, lowerTry, lowerExprStatement, lowerForOf, lowerForStatement } from "./lower-stmts.js";
+import { cycleAttachStmts, withCycleChecks } from "./lower-cycleflags.js";
 import { callOnlyThisReceiverType, lowerNewTargetMember, unboundMethodThunk, recordKeyResultOk, narrowBridgeDyn, FieldTarget, bufferValueIndexOf, bufferValueOf, lowerDynObjectLiteral, lowerDynSpreadObjectLiteral, lowerExpr, maybeNarrow, lowerUnitComparison, lowerNullishCoalesce, lowerOptionalChain, finishOptionalChain, lowerCondition, ensureBool, requireTruthyUnion, eqComparableUnion, lowerIntrinsicProperty, lowerArrayLiteral, lowerObjectLiteral, lowerShorthandValue, rejectThisInObjectMethod, lowerElementAccess, lowerElementWrite, lowerRecordKeyRead, ensureString, numberConvAtDynWidth, lowerTemplate, lowerAsExpression, lowerPrefixUnary, lowerBinary, lowerCaughtTypeofTest, caughtRead, caughtLocalOf, caughtToString, lowerInstanceOf, lowerRegexLiteral, lowerFieldRead, lowerUnionProperty, fieldTarget, fieldGetExpr, fieldSetStmt, lowerFieldCompound, uniqueSymbolKeyOf, foldedStringKeyOf } from "./lower-exprs.js";
 import { assertExpandoAccounting, expandoCounters, type ExpandoBind, type ExpandoMember } from "./lower-expando.js";
 import { lowerUtilTypesCall, dynCallWithThis, isWidenedValueNode, lowerRecordFieldCall, lowerObjectMethodCall, classHasOwnValueOf, classToStringDispatch, throwOnlyValueType } from "./lower-calls.js";
@@ -18088,6 +18089,10 @@ export class Lowerer {
    * API answers nothing (binding-element defaults: `{ json = [] }`) and
    * the literal's own never[] would build the f64 representation. */
   lowerExprExpecting(node: ts.Expression, expected: IrType | undefined): IrExpr {
+    return withCycleChecks(this, node, () => this.lowerExprExpectingUnchecked(node, expected));
+  }
+
+  private lowerExprExpectingUnchecked(node: ts.Expression, expected: IrType | undefined): IrExpr {
     // `Object.freeze(<literal>)` in a slot with a known type. Freeze is
     // IDENTITY over a fresh literal -- the call lowering says so and
     // returns the literal untouched -- but it rebuilds that literal at the
@@ -20070,7 +20075,9 @@ export class Lowerer {
   }
 
   lowerStmt(stmt: ts.Statement): IrStmt | IrStmt[] | null {
-    return lowerStmt(this, stmt);
+    const lowered = lowerStmt(this, stmt);
+    const raised = cycleAttachStmts(this, stmt);
+    return raised === null ? lowered : [...(lowered === null ? [] : Array.isArray(lowered) ? lowered : [lowered]), ...raised];
   }
 
   lowerVarStatement(stmt: ts.VariableStatement): IrStmt[] {
@@ -20326,7 +20333,7 @@ export class Lowerer {
     // narrowed value stands for the expression for that call only.
     const ov = this.exprOverrides.get(expr);
     if (ov !== undefined) return ov;
-    const lowered = lowerExpr(this, expr);
+    const lowered = withCycleChecks(this, expr, () => lowerExpr(this, expr));
     const pre = this.callPreludes.get(expr);
     if (pre === undefined) return lowered;
     this.callPreludes.delete(expr);

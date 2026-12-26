@@ -1,4 +1,4 @@
-cjs-cycle-class-star-reexported-late/c.js:1:1 - error SC1016: circular imports (cjs-cycle-class-star-reexported-late/c.js → cjs-cycle-class-star-reexported-late/a.js → cjs-cycle-class-star-reexported-late/c.js; 'c_1.C' is a class that cjs-cycle-class-star-reexported-late/c.js:18 attaches after requiring into the cycle, and code at cjs-cycle-class-star-reexported-late/a.js:9 can run before that: Node answers 'undefined' there and this lowering would answer the class) are not supported yet
+cjs-cycle-class-star-reexported-late/c.js:1:1 - error SC1016: circular imports (cjs-cycle-class-star-reexported-late/c.js → cjs-cycle-class-star-reexported-late/a.js → cjs-cycle-class-star-reexported-late/c.js; 'c_1.C' at cjs-cycle-class-star-reexported-late/a.js:7 can run before cjs-cycle-class-star-reexported-late/c.js:18 attaches it, and its bare value has no test that answers as Node does before that) are not supported yet
 
   1 | "use strict";
     | ^
