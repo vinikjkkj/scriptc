@@ -9560,6 +9560,12 @@ class LlEmitter {
           B.line(`call void @scr_arr_length_gate(double ${n.name})`);
           this.emitPendingCheck();
         }
+        if (e.zeros === true) {
+          this.declare(`declare ptr @scr_arr_new_zeros(double)`);
+          const z = B.tmp();
+          B.line(`${z} = call ptr @scr_arr_new_zeros(double ${n.name})`);
+          return this.own({ name: z, type: e.type });
+        }
         const arr = B.tmp();
         B.line(`${arr} = ${arrNewCall(this, elem, "0")}`);
         const out = this.own({ name: arr, type: e.type });
