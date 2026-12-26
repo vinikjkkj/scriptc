@@ -4460,8 +4460,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
   }
 
 /** The call thunk for one closure signature (see the block comment). */
-  export function dynFuncThunkHelper(E: CEmitter, t: IrType & { kind: "func" }): string {
-    const key = typeKey(t);
+  export function dynFuncThunkHelper(E: CEmitter, t: IrType & { kind: "func" }, callee?: string): string {
+    const key = callee === undefined ? typeKey(t) : `${typeKey(t)} via ${callee}`;
     const existing = E.dynFuncThunks.get(key);
     if (existing) return existing;
     const name = E.namer.name("sc_dfk", key, E.dynFuncThunks.size);
@@ -4471,6 +4471,18 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     const d: string[] = [`${sig} { /* dyn call thunk for ${key} */`];
     if (t.params.length === 0) d.push(`  (void)args;`);
     d.push(`  (void)argc;`);
+    // A closure with a second body for a plain-object argument (ir/lean-record-params.ts).
+    for (const lean of callee === undefined ? (E.mod.leanThunks ?? []) : []) {
+      if (lean.sigKey !== key) continue;
+      const other = dynFuncThunkHelper(E, { ...t, params: t.params.map((p, j) => (j === lean.param ? DYN : p)) }, E.callTargetC(lean.leanName));
+      const members = `${other}_m`;
+      E.walkerProtos.push(
+        `static const ScrPlainMember ${members}[] = { ${lean.members.map((m) => `{ ${cStringLiteral(Buffer.from(m.name, "utf8"))}, ${Buffer.byteLength(m.name, "utf8")}, ${m.mask} }`).join(", ")} };`,
+      );
+      d.push(
+        `  if (c->fn == (void *)&${E.callTargetC(lean.fnName)} && argc > ${lean.param} && scr_dyn_plain_shape(args[${lean.param}], ${members}, ${lean.members.length})) return ${other}(c, args, argc);`,
+      );
+    }
     // The LAST parameter of a restIn signature IS the pack (`...args:
     // unknown[]`), not a positional: the call's arguments from that index
     // on go INTO it. Taking `args[L]` alone bound the callee's `args` to
@@ -4543,7 +4555,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     // The closure CONSUMES its params (+1 each moved in — exactly what the
     // builders above returned).
     const castParams = ["ScrClosure *", ...t.params.map((p) => cType(p).trim()), ...(t.rest ? ["ScrDyn *"] : [])].join(", ");
-    const call = `((${cType(t.ret).trim()} (*)(${castParams}))c->fn)(${["c", ...t.params.map((_, i) => `a${i}`), ...(t.rest ? ["rest"] : [])].join(", ")})`;
+    const call = `((${cType(t.ret).trim()} (*)(${castParams}))${callee === undefined ? "c->fn" : `&${callee}`})(${["c", ...t.params.map((_, i) => `a${i}`), ...(t.rest ? ["rest"] : [])].join(", ")})`;
     if (t.ret.kind === "void") {
       d.push(`  ${call};`);
       d.push(`  if (scr_exc_pending()) return NULL;`);

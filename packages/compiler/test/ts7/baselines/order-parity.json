@@ -20614,6 +20614,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27412-record-parameter-of-an-untyped-callback-read-by-member.ts": {
+   "order": [
+    "<repo>/tests/corpus/27412-record-parameter-of-an-untyped-callback-read-by-member.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2742-script-dts-global-ambient.ts": {
    "order": [
     "<repo>/tests/corpus/2742-script-dts-global-ambient.ts"
