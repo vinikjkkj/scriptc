@@ -94,6 +94,27 @@ function meets(checker: ts.TypeChecker, t: ts.Type, claim: Claim): "ok" | "undef
   return undef ? "undef" : "ok";
 }
 
+/** A parameter claimed to be primitives or arrays of them, which the body nevertheless tests for being another object. */
+function bodyAcceptsOtherObjects(checker: ts.TypeChecker, p: ts.ParameterDeclaration, body: ts.Node): boolean {
+  const name = (p.name as ts.Identifier).text;
+  const t = checker.getTypeAtLocation(p.name);
+  if (!t.isUnionType()) return false;
+  const plain = ts.TypeFlags.StringLike | ts.TypeFlags.NumberLike | ts.TypeFlags.BooleanLike | ts.TypeFlags.Undefined | ts.TypeFlags.Null;
+  if (!ts.constituentTypes(t).every((a) => (a.flags & plain) !== 0 || checker.isArrayType(a))) return false;
+  let found = false;
+  const visit = (n: ts.Node): void => {
+    if (found) return;
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken && ts.isTypeOfExpression(n.left) &&
+        ts.isIdentifier(n.left.expression) && n.left.expression.text === name && ts.isStringLiteral(n.right) && n.right.text === "object") {
+      found = true;
+      return;
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(body);
+  return found;
+}
+
 export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChecker): void {
   if (computed.has(program)) return;
   computed.add(program);
@@ -123,6 +144,13 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
           untype(p as ts.ParameterDeclaration & { name: ts.Identifier });
           JSDOC_PARAM_PLANS.set(p, "dyn");
           JSDOC_ESCAPING_FNS.add(n);
+        }
+        // `@param {(String|String[])} [protocols]` on ws's constructor, whose body then takes the options object passed in that
+        // position (`typeof protocols === 'object'`): the body itself says other values arrive, so the claim types nothing.
+        for (const p of n.parameters) {
+          if (!ts.isIdentifier(p.name) || !bodyAcceptsOtherObjects(checker, p, n.body)) continue;
+          untype(p as ts.ParameterDeclaration & { name: ts.Identifier });
+          JSDOC_PARAM_PLANS.set(p, "dyn");
         }
       }
       if (ts.isIdentifier(n)) {
