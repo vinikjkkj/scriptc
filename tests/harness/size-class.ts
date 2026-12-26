@@ -2502,7 +2502,12 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_238 : null;
 /* 2026-12-26 (wave 2 and the cycle pacing above): REGEX_CLASS_TEXT_RECORDED 139_942 -> 140_406 (+464; win32 only). Same cross build, --backend c, the test's own program:
  * 140_246 before the pacing change (CI run 51921227952 reported the same: the shared small-integer box inlined where a number is made, e4ff79a778, plus 80 of earlier drift),
  * 140_406 with it (+160). */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 140_406 : null;
+/* 2026-12-26 (fix(runtime), lone surrogate halves pair into their character): REGEX_CLASS_TEXT_RECORDED 140_406 -> 142_502 (+2_096; win32 only). SOURCE: CI Windows 3/20 of run
+ * 51985271146 on 610aa884fc, "the regex program .text GREW by 2096 bytes: 142502 against the recorded 140406"; the local zig 0.16.0 x86_64-windows-gnu cross build of the probe
+ * measures the same 142_502. Main 4d9e18a8d1 measures 140_470 there (+64 of drift), so the change itself is +2_032. WHAT THE BYTES BOUGHT: scr_regex.c keeps a surrogate pair
+ * whole across non-unicode regex operations (scr_jb_finish_halves, scr_jb_put_part, the halves read back by scr_to_utf16), where each half used to become U+FFFD. Marking the two
+ * helpers noinline and cold saves 48 bytes, so they stay as they are. The static class does not move (73_286 on main, 73_334 here). */
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 142_502 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
