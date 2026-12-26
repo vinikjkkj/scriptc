@@ -41,6 +41,25 @@ if [ -n "${IRCENSUS:-}" ] && [ "$program" != rest ]; then
   gzip -c "$ir" > "$ART/program.ir.json.gz"
   exit 0
 fi
+# LATE=1 (lab, rest only): the late first history chunk. Plain and profile-ordered binaries, many reps, with and without strace; then late.py
+if [ -n "${LATE:-}" ] && [ "$program" = rest ]; then
+  o=$BENCH_WORK/out/cand; L=$ART/layout; mkdir -p "$L"
+  command -v strace >/dev/null || sudo apt-get install -y strace
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  SCC_CLI=$(cli_of cand) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -prof || exit 1
+  $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$L" --profile "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$L/profile.txt" || exit 1
+  $BENCH_NODE "$(cli_of cand)" layout-order "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$L/profile.txt" -o "$L/order.txt" || exit 1
+  SCC_CLI=$(cli_of cand) EXTRA_ARGS="--layout-order $L/order.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || exit 1
+  plain=$o/zapo-rest-mysql-$BACKEND.bin; ord=$o/zapo-rest-mysql-$BACKEND-ordered.bin
+  chmod +x "$plain" "$ord"
+  for a in plain ord; do
+    printf '#!/bin/sh\nexec strace -f -ttt -T -s 64 -e signal=none -o "$RR_OUT/strace.txt" %s "$@"\n' "${!a}" > "$o/st-$a.sh"; chmod +x "$o/st-$a.sh"
+  done
+  $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "${LATE_REPS:-30}" "ordered:$ord" "plain:$plain" "orderedst:$o/st-ord.sh" "plainst:$o/st-plain.sh" > "$BENCH_WORK/late-run.log" 2>&1
+  tail -5 "$BENCH_WORK/late-run.log"
+  python3 "$BENCH_DIR/harness/late.py" "$BENCH_WORK/result" "$ART" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # PAGES=1 (lab, rest only): the resident pages of .rodata/.data/.bss by symbol, for the shipped binary and the profile-ordered one
 if [ -n "${PAGES:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand; L=$ART/layout; mkdir -p "$L"
