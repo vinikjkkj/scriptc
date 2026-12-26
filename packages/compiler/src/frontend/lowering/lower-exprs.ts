@@ -1131,6 +1131,20 @@ export function refuseUnloweredWebCryptoPattern(L: Lowerer, pattern: ts.ObjectBi
 }
 
 
+/** A name whose CommonJS export binding is reassigned reads the live bag. Out of lowerExprInner: that frame is
+ * what every level of expression recursion pays. */
+function rewrittenBindingOf(L: Lowerer, expr: ts.Expression): ReturnType<typeof liveRewrittenBinding> {
+  if (!ts.isIdentifier(expr)) return null;
+  const sym = L.checker.getSymbolAtLocation(expr);
+  const decl = sym ? L.checker.declarationsOf(sym)[0] : undefined;
+  return decl === undefined ? null : liveRewrittenBinding(L, decl);
+}
+
+function rewrittenBindingRead(L: Lowerer, expr: ts.Expression, loc: SrcLoc): IrExpr {
+  const rb = rewrittenBindingOf(L, expr)!;
+  return { kind: "dynKeyGet", key: { kind: "strLit", value: rb.name, type: STRING, loc }, optional: true, value: liveBagRef(L, rb.sf, loc), type: DYN, loc };
+}
+
 function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
   refuseWebCryptoFlowsAt(L, expr);
   if (ts.isBinaryExpression(expr)) refuseUnloweredWebCryptoAssign(L, expr);
@@ -2277,12 +2291,8 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // their access sites only. The CommonJS namespace binding
       // (`const lib = require("./lib.js")`) gets the same fence.
       if (liveDepOfBinding(L, expr) !== null) return liveBagRef(L, liveDepOfBinding(L, expr)!, locOf(expr));
-      if (ts.isIdentifier(expr)) {
-        const sym = L.checker.getSymbolAtLocation(expr);
-        const decl = sym ? L.checker.declarationsOf(sym)[0] : undefined;
-        const rb = decl === undefined ? null : liveRewrittenBinding(L, decl);
-        if (rb !== null) return { kind: "dynKeyGet", key: { kind: "strLit", value: rb.name, type: STRING, loc }, optional: true, value: liveBagRef(L, rb.sf, loc), type: DYN, loc };
-      }
+      // Asked and then built: a local holding the answer is one more register in this frame.
+      if (rewrittenBindingOf(L, expr) !== null) return rewrittenBindingRead(L, expr, loc);
       if (L.builtinNamespaceModuleOf(expr) !== null || L.cjsLocalModuleBindingOf(expr)) {
         if (ts.isIdentifier(expr) && L.builtinNamespaceModuleOf(expr) === null) {
           const tableValue = cjsRequireBindingValueOf(L, expr);
