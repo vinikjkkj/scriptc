@@ -1393,7 +1393,7 @@ static inline void scr_dyn_obj_idx_drop(ScrDyn *obj) {
   }
 }
 
-ScrDyn *scr_dyn_obj_get(const ScrDyn *d, const char *key, size_t key_len) {
+static inline __attribute__((always_inline)) ScrDyn *scr_dyn_obj_get_own(const ScrDyn *d, const char *key, size_t key_len) {
   /* A COUNT-DOWN WALK THAT KEEPS ITS COUNTER. With 24-byte entries clang rewrites a counted loop into "advance until the end pointer", whose setup
    * is len * 24 (an lea and a shift) on every call where the 32-byte entry was one shift; this is the hottest loop over dyn objects, so that one
    * instruction per call showed up as +0.75% on a lookup-dominated micro. The empty asm makes the counter a live value the loop must keep, so the
@@ -1420,6 +1420,8 @@ ScrDyn *scr_dyn_obj_get(const ScrDyn *d, const char *key, size_t key_len) {
   }
   return NULL;
 }
+
+ScrDyn *scr_dyn_obj_get(const ScrDyn *d, const char *key, size_t key_len) { return scr_dyn_obj_get_own(d, key, key_len); }
 
 int scr_dyn_member_strict_eq(const ScrDyn *x, const ScrDyn *o, const char *key, size_t key_len, uint32_t *at) {
   /* The receivers scr_dyn_obj_key_get answers from the plain walk, and no other (an intrinsic prototype, a wrapper, a decoder). */
@@ -10068,7 +10070,8 @@ static inline __attribute__((always_inline)) ScrPropKind scr_dyn_obj_resolve(con
  * BOTH backends' keyed-read walkers call exactly this rather than
  * reimplementing the walk, so neither can answer a property the other
  * cannot — the split estado-protochain.md §2e found the hard way. */
-ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
+/* The whole read, for every receiver the fast path of scr_dyn_obj_key_get (below) does not answer. */
+static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, const char *key, size_t key_len) {
   /* The two special-surface probes below (an intrinsic prototype or primitive wrapper in scr_dyn_proto.c, a StringDecoder here) both answer
    * nothing for an ordinary OBJECT with no ext, or an ext with neither slots nor cname (a large table's member index lives there): a wrapper keeps
    * its primitive in ext->slots, a decoder its name in ext->cname, and an intrinsic prototype is the immortal (rc == SIZE_MAX) sentinel. Such an
@@ -10181,6 +10184,21 @@ ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
     }
   }
   return scr_dyn_retain(scr_dyn_undefined());
+}
+
+/* The read a program makes most: an own data member of an ordinary object. It answers here, with no frame for the cold arms of the full read.
+ * "Ordinary" is every object the two special-surface probes of the full read answer nothing for: not an intrinsic prototype (immortal), no slot (a
+ * primitive wrapper keeps its primitive in one) and not a StringDecoder (its class name). A named class instance is ordinary. Everything else, and
+ * every miss, takes the full read from the start. */
+ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
+  if (__builtin_expect(recv->kind == SCR_DYN_OBJ && recv->rc != SIZE_MAX, 1)) {
+    const ScrDynObjExt *ext = recv->v.obj.ext;
+    if (ext == NULL || (ext->slots == NULL && (ext->cname == NULL || ext->cname[0] != 'S' || strcmp(ext->cname, "StringDecoder") != 0))) {
+      ScrDyn *v = scr_dyn_obj_get_own(recv, key, key_len);
+      if (v != NULL) return scr_dyn_retain(v);
+    }
+  }
+  return scr_dyn_obj_key_get_full(recv, key, key_len);
 }
 
 /* The ACCESSOR half of JS's [[Get]] on an OBJ receiver, and only that
