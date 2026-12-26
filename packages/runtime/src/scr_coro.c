@@ -440,9 +440,9 @@ bool scr_coro_take_bool(ScrCoroBase *base, ScrPromise *p) {
   return scr_coro_settled_ok(p) ? scr_coro_promise_bool(p) : false;
 }
 
-void *scr_coro_take_ref(ScrCoroBase *base, ScrPromise *p) {
+void *scr_coro_take_as(ScrCoroBase *base, ScrPromise *p, int repr) {
   (void)base;
-  return scr_coro_settled_ok(p) ? scr_coro_promise_ref(p) : NULL;
+  return scr_coro_settled_ok(p) ? scr_coro_promise_as(p, repr) : NULL;
 }
 
 void scr_coro_take_void(ScrCoroBase *base, ScrPromise *p) {

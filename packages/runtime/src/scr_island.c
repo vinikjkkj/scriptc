@@ -3073,9 +3073,9 @@ static void isl_prom_wrap_step(void *arg) {
     switch (w->payload) {
     case SCR_ISLP_F64: f = scr_promise_value_f64(w->p); break;
     case SCR_ISLP_BOOL: b = scr_promise_value_bool(w->p); break;
-    case SCR_ISLP_STR: s = (ScrStr *)scr_promise_value_ref(w->p); break;
-    case SCR_ISLP_JSVAL: j = (ScrJsval *)scr_promise_value_ref(w->p); break;
-    case SCR_ISLP_JSVAL_ARR: ja = (ScrArr *)scr_promise_value_ref(w->p); break;
+    case SCR_ISLP_STR: s = (ScrStr *)scr_promise_value_as(w->p, SCR_REPR_TYPED); break;
+    case SCR_ISLP_JSVAL: j = (ScrJsval *)scr_promise_value_as(w->p, SCR_REPR_TYPED); break;
+    case SCR_ISLP_JSVAL_ARR: ja = (ScrArr *)scr_promise_value_as(w->p, SCR_REPR_TYPED); break;
     default: break;
     }
   }
