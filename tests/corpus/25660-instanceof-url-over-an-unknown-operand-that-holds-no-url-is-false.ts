@@ -1,5 +1,5 @@
-// `value instanceof URL` where `value` is `unknown` (the proxy-agent shape: a field typed `unknown`). No URL can sit in an `unknown` of a compiled program
-// (typed values do not convert to it), so the test answers false for every value that can be there; a URL-typed or `string | URL` operand keeps its own answer.
+// `value instanceof URL` where `value` is `unknown` (the proxy-agent shape: a field typed `unknown`). No value put there here is
+// a URL, so the test answers false and the later arms run (row 27475 puts one there); URL-typed and `string | URL` operands too.
 interface AgentLike { readonly proxy?: unknown }
 function readProxy(agent: AgentLike): string {
   const value = agent.proxy;
