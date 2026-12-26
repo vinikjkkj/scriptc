@@ -858,6 +858,10 @@ struct ScrNetSocket {
   /* created by new net.Socket(): its listeners survive a settle so a
    * later connect() still reaches them (Node keeps them on the object) */
   bool idle_origin;
+  /* push(): bytes queued in rbuf by the program, and its push(null) */
+  bool pushed, push_eof, push_queued, push_ended;
+  bool readable_off, writable_off; /* `socket.readable = false` / `.writable = false` */
+  bool allow_half;                 /* new net.Socket({ allowHalfOpen: true }): the peer's FIN leaves writing open */
   bool nodelay_pref;   /* setNoDelay asked while there is no fd */
   bool keepalive_pref; /* setKeepAlive asked while there is no fd */
   double keepalive_ms;
@@ -1295,7 +1299,10 @@ static ssize_t scr_net_peek1(int fd) {
  * moment the peek finds bytes nobody wants. An explicitly PAUSED socket
  * is watched by neither rule — Node's paused socket does not observe EOF
  * either (measured against the oracle). */
+static void scr_net_sock_push_kick(ScrNetSocket *s);
+
 static void scr_net_sock_update_read(ScrNetSocket *s) {
+  if (s->pushed) scr_net_sock_push_kick(s);
   bool consumer = s->data_ls.n > 0 || s->pipe_dst != NULL || s->native_data != NULL ||
                   s->flowing /* resume(): flow (and discard sans listeners) */ ||
                   s->readable_ls.n > 0 /* paused-mode consumer: bytes buffer */ ||
@@ -1545,7 +1552,7 @@ static void scr_net_sock_eof(ScrNetSocket *s) {
   s->end_emitted = true; /* Node sets endEmitted, then emits */
   scr_net_fire0_this(&s->end_ls, s, SCR_DYNH_NET_SOCKET);
   if (scr_exc_pending()) return;
-  if (!s->wr_ending) {
+  if (!s->wr_ending && !s->allow_half) {
     s->wr_ending = true;
     scr_net_sock_maybe_finish_write(s);
   }
@@ -2792,9 +2799,11 @@ typedef struct ScrIdleEv {
   ScrNetServer *srv; /* +1 for the queue (kind IDLE_SERVER) */
   int kind;
   size_t clk; /* scr_net_clk when queued */
+  ScrBytes *chunk;  /* IDLE_PUSHED: the pushed bytes (+1) */
+  bool eof;         /* IDLE_PUSHED: push(null) */
   struct ScrIdleEv *next;
 } ScrIdleEv;
-enum { SCR_IDLE_CLOSE = 0, SCR_IDLE_WRITE = 1, SCR_IDLE_SERVER = 2, SCR_IDLE_FINISH = 3, SCR_IDLE_DESTROYERR = 4 };
+enum { SCR_IDLE_CLOSE = 0, SCR_IDLE_WRITE = 1, SCR_IDLE_SERVER = 2, SCR_IDLE_FINISH = 3, SCR_IDLE_DESTROYERR = 4, SCR_IDLE_PUSHED = 5 };
 
 static ScrIdleEv *scr_idle_q[2] = {NULL, NULL};  /* [0] destroys, [1] failed writes */
 static ScrIdleEv *scr_idle_qt[2] = {NULL, NULL};
@@ -2833,6 +2842,75 @@ static void scr_net_idle_enqueue_finish(ScrNetSocket *s) {
   ev->s = scr_net_sock_retain(s);
   ev->kind = SCR_IDLE_FINISH;
   scr_net_idle_push(0, ev);
+}
+
+static void scr_net_sock_idle_close(ScrNetSocket *s, bool had_error);
+
+/* push(): each chunk (and the null) reaches the consumers on a later tick, one 'data' per push. Without a
+ * consumer it waits in the receive buffer, and the one that attaches gets it from a flush event. */
+static bool scr_net_sock_flows(const ScrNetSocket *s) {
+  return !s->user_paused && (s->data_ls.n > 0 || s->pipe_dst != NULL || s->native_data != NULL || s->flowing);
+}
+
+static void scr_net_sock_push_event(ScrNetSocket *s, ScrBytes *chunk /*moves*/, bool eof) {
+  ScrIdleEv *ev = (ScrIdleEv *)calloc(1, sizeof *ev);
+  if (!ev) scr_net_oom();
+  ev->s = scr_net_sock_retain(s);
+  ev->kind = SCR_IDLE_PUSHED;
+  ev->chunk = chunk;
+  ev->eof = eof;
+  scr_net_idle_push(0, ev);
+}
+
+static void scr_net_sock_push_kick(ScrNetSocket *s) {
+  if (s->push_queued || s->close_emitted || (s->rlen == s->rhead && !s->push_eof) || !scr_net_sock_flows(s)) return;
+  s->push_queued = true;
+  scr_net_sock_push_event(s, NULL, false);
+}
+
+static void scr_net_sock_push_deliver(ScrNetSocket *s, ScrBytes *chunk /*moves, nullable*/, bool eof) {
+  if (chunk == NULL && !eof) s->push_queued = false;
+  if (s->close_emitted) {
+    if (chunk != NULL) scr_bytes_release(chunk);
+    return;
+  }
+  while (s->rlen > s->rhead && scr_net_sock_flows(s)) {
+    char buf[65536];
+    size_t take = scr_net_sock_take_buffered(s, buf, sizeof buf);
+    if (!scr_net_sock_deliver(s, buf, take)) break;
+  }
+  if (chunk != NULL) {
+    if (!scr_exc_pending()) {
+      if (s->rlen == s->rhead && scr_net_sock_flows(s)) scr_net_sock_deliver(s, (const char *)chunk->data, chunk->len);
+      else scr_net_sock_append_rbuf(s, (const char *)chunk->data, chunk->len);
+    }
+    scr_bytes_release(chunk);
+  }
+  if (eof) s->push_eof = true;
+  if (scr_exc_pending() || !s->push_eof || s->rlen > s->rhead || s->rd_eof || s->close_emitted || !scr_net_sock_flows(s))
+    return;
+  s->push_eof = false;
+  s->pushed = false;
+  scr_net_sock_eof(s);
+  if (scr_exc_pending()) return;
+  if (s->ns_state == SCR_NET_NS_IDLE && s->wr_done && !s->idle_queued) scr_net_sock_idle_close(s, false);
+}
+
+/* socket.push(chunk) / push(null): the program feeds the readable side. */
+static bool scr_net_sock_push(ScrNetSocket *s, const ScrBytes *data) {
+  if (s->close_emitted || s->readable_off || s->rd_eof || s->push_ended) return false;
+  s->pushed = true;
+  if (data == NULL) {
+    s->push_ended = true;
+    scr_net_sock_push_event(s, NULL, true);
+    return false;
+  }
+  if (data->len > 0) {
+    ScrBytes *copy = scr_bytes_new(SCR_BYTES_U8, (double)data->len);
+    memcpy(copy->data, data->data, data->len);
+    scr_net_sock_push_event(s, copy, false);
+  }
+  return data->len < 65536;
 }
 
 /* A server closed with no connection left: its 'close' is the destroy hop too. */
@@ -4058,7 +4136,7 @@ void scr_net_sock_on_write_flush(ScrNetSocket *s, ScrClosure *cb /*moves*/) {
 double scr_net_sock_bytes_written(ScrNetSocket *s) { return (double)s->bytes_written; }
 
 /* socket.readable: true until the read half is done (peer FIN / destroy). */
-bool scr_net_sock_readable(ScrNetSocket *s) { return (s->fd >= 0 || s->ns_state == SCR_NET_NS_IDLE) && !s->rd_eof; }
+bool scr_net_sock_readable(ScrNetSocket *s) { return !s->readable_off && (s->fd >= 0 || s->ns_state == SCR_NET_NS_IDLE) && !s->rd_eof; }
 
 /* Node's getTimerDuration(msecs, name) (lib/internal/timers.js): the one
  * validator behind socket.setTimeout, the http request timeout option and
@@ -4552,7 +4630,33 @@ bool scr_net_sock_destroyed(ScrNetSocket *s) {
  * yet, no FIN sent, fd alive). Connecting sockets answer true — writes
  * queue, exactly Node. */
 bool scr_net_sock_writable(ScrNetSocket *s) {
-  return (s->fd >= 0 || s->ns_state == SCR_NET_NS_IDLE) && !s->wr_ending && !s->wr_done;
+  return !s->writable_off && (s->fd >= 0 || s->ns_state == SCR_NET_NS_IDLE) && !s->wr_ending && !s->wr_done;
+}
+
+/* `socket.readable = v` / `socket.writable = v` (which 2 = writable): Node's setters store the flag the getter
+ * reads; a side that already ended stays ended. */
+void scr_net_sock_set_side(ScrNetSocket *s, double which, bool value) {
+  if (which == 2) s->writable_off = !value;
+  else s->readable_off = !value;
+}
+
+/* One option of new net.Socket(options), in the order the literal wrote it; +1 for chaining.
+ * 1 readable, 2 writable, 3 allowHalfOpen, 4 noDelay, 5 keepAlive, 6 keepAliveInitialDelay. */
+ScrNetSocket *scr_net_sock_option(ScrNetSocket *s, double code, double value) {
+  switch ((int)code) {
+    case 1:
+      if (value == 0) s->rd_eof = s->end_emitted = s->readable_off = true;
+      break;
+    case 2:
+      /* a Duplex built unwritable is one already ended and finished */
+      if (value == 0) s->wr_ending = s->wr_done = s->finished = true;
+      break;
+    case 3: s->allow_half = value != 0; break;
+    case 4: s->nodelay_pref = value != 0; break;
+    case 5: s->keepalive_pref = value != 0; break;
+    default: s->keepalive_ms = value > 0 ? value : 0; break;
+  }
+  return scr_net_sock_retain(s);
 }
 
 /* The protocol layer's timeout/error hooks (scr_http.c's client and the
@@ -5060,6 +5164,15 @@ static void scr_net_idle_step(int q) {
       fs->finished = true;
       if (!fs->close_emitted) scr_net_fire0_this(&fs->finish_ls, fs, SCR_DYNH_NET_SOCKET);
       scr_net_sock_release(fs);
+      return;
+    }
+    if (ev->kind == SCR_IDLE_PUSHED) {
+      ScrNetSocket *ps = ev->s;
+      ScrBytes *chunk = ev->chunk;
+      const bool eof = ev->eof;
+      free(ev);
+      scr_net_sock_push_deliver(ps, chunk, eof);
+      scr_net_sock_release(ps);
       return;
     }
     if (ev->kind == SCR_IDLE_SERVER) {
@@ -6047,6 +6160,19 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
   }
   if (strcmp(method, "isPaused") == 0) return scr_dyn_new_bool(s->user_paused);
   if (strcmp(method, "setDefaultEncoding") == 0) return scr_dyn_retain(self); /* writes are bytes/utf8 here */
+  if (strcmp(method, "push") == 0) {
+    const ScrDyn *chunk = argc > 0 ? args[0] : scr_dyn_undefined();
+    if (chunk->kind == SCR_DYN_NULL) return scr_dyn_new_bool(scr_net_sock_push(s, NULL));
+    bool owned;
+    ScrBytes *b = scr_net_emit_bytes_arg(chunk, &owned);
+    if (b == NULL) {
+      scr_dyn_arg_type_fail("chunk", "of type string or an instance of Buffer or Uint8Array", chunk);
+      return NULL;
+    }
+    bool more = scr_net_sock_push(s, b);
+    if (owned) scr_bytes_release(b);
+    return scr_dyn_new_bool(more);
+  }
   if (strcmp(method, "unshift") == 0) {
     const ScrDyn *chunk = argc > 0 ? args[0] : scr_dyn_undefined();
     bool owned;
@@ -6200,12 +6326,12 @@ static const char *const scr_net_sock_methods[] = {
     "on", "addListener", "once", "off", "removeListener", "removeAllListeners", "prependListener", "prependOnceListener",
     "emit", "listenerCount", "listeners", "rawListeners", "eventNames", "setMaxListeners", "getMaxListeners", "write",
     "end", "destroy", "destroySoon", "pause", "resume", "isPaused", "read", "unshift", "setEncoding", "pipe", "unpipe",
-    "cork", "uncork", "setDefaultEncoding", "setNoDelay", "setKeepAlive", "setTimeout", "ref", "unref", "connect",
+    "push", "cork", "uncork", "setDefaultEncoding", "setNoDelay", "setKeepAlive", "setTimeout", "ref", "unref", "connect",
     "address", "resetAndDestroy"};
 static const char *const scr_net_tls_methods[] = {"getPeerCertificate", "isSessionReused", "getSession"};
 /* Members Node's Socket has that no value here stands for: a read refuses rather than answer undefined. */
 static const char *const scr_net_sock_unmodeled[] = {
-    "push", "wrap", "_write", "_writev", "_read", "_final", "_destroy", "_undestroy", "_reset", "_getpeername",
+    "wrap", "_write", "_writev", "_read", "_final", "_destroy", "_undestroy", "_reset", "_getpeername",
     "_getsockname", "_onTimeout", "_unrefTimer", "_writeGeneric", "_bytesDispatched", "_handle", "_server", "server",
     "_parent", "_host", "_hadError", "_sockname", "_pendingData", "_pendingEncoding", "_events", "_eventsCount",
     "_maxListeners", "constructor", "iterator", "compose", "drop", "filter", "flatMap", "map", "take", "every",
@@ -6319,7 +6445,7 @@ static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
     scr_error_release(e);
     return scr_dyn_retain(s->errored_dyn);
   }
-  if (strcmp(key, "allowHalfOpen") == 0) return scr_dyn_new_bool(false);
+  if (strcmp(key, "allowHalfOpen") == 0) return scr_dyn_new_bool(s->allow_half);
   if (strcmp(key, "readableFlowing") == 0) {
     if (s->user_paused || s->readable_ls.n > 0) return scr_dyn_new_bool(false); /* a 'readable' listener turns flow off */
     if (s->flowing || s->data_ls.n > 0 || s->pipe_dst) return scr_dyn_new_bool(true);
@@ -6379,6 +6505,10 @@ static bool scr_net_dynh_sock_set(void *h, const char *key, size_t key_len, cons
   ScrNetSocket *s = (ScrNetSocket *)h;
   /* 'emit' and the stream hooks are called by the runtime itself: an assigned one would never run. */
   static const char *const internal[] = {"emit", "push", "_read", "_write", "_writev", "_destroy", "_final"};
+  if (key_len == 8 && (memcmp(key, "readable", 8) == 0 || memcmp(key, "writable", 8) == 0)) {
+    scr_net_sock_set_side(s, key[0] == 'w' ? 2 : 1, scr_dyn_truthy(value));
+    return true;
+  }
   if (SCR_NET_NAME_IN(key, scr_net_sock_state) || SCR_NET_NAME_IN(key, internal)) return false;
   if (s->sym_bag == NULL) s->sym_bag = scr_dyn_new_obj();
   scr_dyn_obj_set(s->sym_bag, key, key_len, scr_dyn_retain((ScrDyn *)value));
