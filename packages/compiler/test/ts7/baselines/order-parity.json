@@ -32186,6 +32186,24 @@
     "<repo>/tests/corpus/27776-array-filled-undefined-observed.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27760-small-integer-strings.ts": {
+   "order": [
+    "<repo>/tests/corpus/27760-small-integer-strings.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27761-buffer-numeric-methods-untyped.js": {
+   "order": [
+    "<repo>/tests/corpus/27761-buffer-numeric-methods-untyped.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27762-bigint-integer-range-checks.ts": {
+   "order": [
+    "<repo>/tests/corpus/27762-bigint-integer-range-checks.ts"
+   ],
+   "diags": []
   }
  }
 }
