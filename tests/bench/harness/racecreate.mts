@@ -4,7 +4,7 @@
  * (auth_credentials 0 in remove's answer) and, for those cases, when each statement arrived and how long the server took. */
 import { spawn } from 'node:child_process'
 import { createRequire } from 'node:module'
-import { createWriteStream, mkdirSync, writeFileSync } from 'node:fs'
+import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -49,6 +49,12 @@ const PERF = CPU ? spawn('sudo', ['perf', 'record', '-k', 'CLOCK_MONOTONIC', '-F
   '-e', 'syscalls:sys_enter_epoll_pwait', '-e', 'syscalls:sys_exit_epoll_pwait', '-e', 'sched:sched_switch', ...extra, '-o', join(OUT, 'perf.data'), '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
 app.stdout.on('data', (d) => log.write(d)); app.stderr.on('data', (d) => log.write(d))
 
+function cpuMs() {
+  const f = readFileSync(`/proc/${app.pid}/stat`, 'utf8')
+  const v = f.slice(f.lastIndexOf(')') + 2).split(' ')
+  return (Number(v[11]) + Number(v[12])) * 10 // clock ticks of 1/100 s
+}
+
 async function call(method: string, path: string) {
   const sent = now()
   const r = await fetch(`http://127.0.0.1:${PORT}${path}`, { method })
@@ -70,8 +76,13 @@ const MODES: [string, string, number][] = [['bare', 'b', 0], ['withget', 'w', 0]
 let seed = 12345
 const uniform = () => ((seed = (seed * 48271) % 2147483647) / 2147483647)
 for (const [mode, tag, gap] of MODES) {
+  // RACE_SKIP=<n> (lab): the app's own CPU (utime + stime of every thread, /proc/<pid>/stat) per case after the first n of the
+  // mode, with a pause at the end so work left to idle time is counted
+  const SKIP = Number(process.env.RACE_SKIP ?? 0)
+  let cpu0 = 0, wall0 = 0
   for (let i = 0; i < N; i++) {
     const id = `${tag}${i}x`
+    if (SKIP > 0 && i === SKIP) { await sleep(500); cpu0 = cpuMs(); wall0 = now() }
     if (gap > 0) await sleep(-gap * Math.log(uniform()))
     const create = await call('POST', `/sessions/create?id=${id}`)
     if (mode.endsWith('withget')) await call('GET', '/sessions')
@@ -79,6 +90,11 @@ for (const [mode, tag, gap] of MODES) {
     const m = /"auth_credentials":(\d+)/.exec(remove.body)
     cases.push({ id, mode, create, remove, creds: m ? Number(m[1]) : null })
     await call('POST', `/sessions/remove?id=${id}&purge=1`) // keeps the tables small; "no such session" when nothing was saved
+  }
+  if (SKIP > 0 && N > SKIP) {
+    const wall = now() - wall0
+    await sleep(500)
+    console.log(`CPUCASE ${label} ${mode} cases=${N - SKIP} cpu_ms_per_case=${((cpuMs() - cpu0) / (N - SKIP)).toFixed(4)} wall_ms_per_case=${((wall * 1000) / (N - SKIP)).toFixed(4)}`)
   }
 }
 await sleep(1000)
