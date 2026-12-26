@@ -1,4 +1,4 @@
-/* JSDoc scalar parameter claims in JavaScript sources.
+/* JSDoc scalar and EventEmitter parameter claims in JavaScript sources.
  *
  * Node never enforces JSDoc. A `@param {string}` on a JS function declaration is the checker's type for the parameter, and an IR slot typed from it
  * would make the compiled program throw or trap where Node runs (an `undefined` arrives, a number arrives). The claim may only be an optimisation that
@@ -7,6 +7,8 @@
  *  - "undef": the only extra that can arrive is undefined (an omitted argument, a `T | undefined` argument), or the function escapes as a value
  *    (a callee through a dyn box, a record or expando slot, an export), whose callers are open-world: the claim plus the undefined JS callers omit;
  *  - "dyn": a type other than the claim arrives at a function that does not escape.
+ * An `@param {EventEmitter}` claim is planned too: only the runtime emitter class and the program's own subclasses of it are represented by it, so a
+ * call that passes anything else (a `http.Server`, an untyped value) makes the slot "dyn".
  * The plans are computed once per program, before any type is mapped, because a function VALUE's type (a slot the function is stored in) spells the same
  * parameter types as the function itself.
  */
@@ -25,7 +27,7 @@ export const JSDOC_ESCAPING_FNS = new WeakSet<ts.Node>();
 export const JSDOC_WIDENED_RETURNS = new WeakSet<ts.Node>();
 const computed = new WeakSet<ts.Program>();
 
-type Claim = "number" | "string" | "boolean";
+type Claim = "number" | "string" | "boolean" | "emitter";
 
 function claimOf(checker: ts.TypeChecker, p: ts.ParameterDeclaration): Claim | null {
   if (!ts.isIdentifier(p.name) || p.dotDotDotToken || p.questionToken || p.initializer || p.name.text === "this") return null;
@@ -34,11 +36,32 @@ function claimOf(checker: ts.TypeChecker, p: ts.ParameterDeclaration): Claim | n
   if ((t.flags & ts.TypeFlags.StringLike) !== 0) return "string";
   if ((t.flags & ts.TypeFlags.NumberLike) !== 0) return "number";
   if ((t.flags & ts.TypeFlags.BooleanLike) !== 0) return "boolean";
+  if (isNodeEmitter(checker, t)) return "emitter";
   return null;
 }
 
+/** `EventEmitter` itself, as the Node typings declare it. */
+function isNodeEmitter(checker: ts.TypeChecker, t: ts.Type): boolean {
+  const sym = t.getSymbol();
+  return sym !== undefined && sym.name === "EventEmitter" && checker.declarationsOf(sym).some((d) => d.getSourceFile().isDeclarationFile);
+}
+
+/** A value the runtime emitter class represents: an instance of it, or of a class of the program that extends it. */
+function isRepresentedEmitter(checker: ts.TypeChecker, t: ts.Type): boolean {
+  if (t.isUnionType()) return false;
+  if (isNodeEmitter(checker, t)) return true;
+  const sym = t.getSymbol();
+  if (sym === undefined) return false;
+  return checker.declarationsOf(sym).some((d) => {
+    if (!(ts.isClassDeclaration(d) || ts.isClassExpression(d)) || d.getSourceFile().isDeclarationFile) return false;
+    const base = d.heritageClauses?.find((h) => h.token === ts.SyntaxKind.ExtendsKeyword)?.types[0];
+    return base !== undefined && isRepresentedEmitter(checker, checker.getTypeAtLocation(base));
+  });
+}
+
 /** How the argument type `t` meets the scalar claim: "ok", "undef" (undefined is the only extra) or "other". */
-function meets(t: ts.Type, claim: Claim): "ok" | "undef" | "other" {
+function meets(checker: ts.TypeChecker, t: ts.Type, claim: Claim): "ok" | "undef" | "other" {
+  if (claim === "emitter") return isRepresentedEmitter(checker, t) ? "ok" : "other";
   const wanted = claim === "number" ? ts.TypeFlags.NumberLike : claim === "string" ? ts.TypeFlags.StringLike : ts.TypeFlags.BooleanLike;
   const parts = t.isUnionType() ? ts.constituentTypes(t) : [t];
   let undef = false;
@@ -103,13 +126,15 @@ export function computeJsDocParamPlans(program: ts.Program, checker: ts.TypeChec
           break;
         }
         const arg = call.arguments[i];
-        const m = arg === undefined ? "undef" : meets(checker.getTypeAtLocation(arg), claim);
+        const m = arg === undefined ? "undef" : meets(checker, checker.getTypeAtLocation(arg), claim);
         if (m === "other") {
           extra = "other";
           break;
         }
         if (m === "undef") extra = "undef";
       }
+      // (an omitted or escaping emitter keeps its slot: only a value of another representation moves it)
+      if (claim === "emitter" && extra !== "other") return;
       const plan: JsDocParamPlan = extra === "other" ? (escapes ? "undef" : "dyn") : extra === "undef" || escapes ? "undef" : "keep";
       if (plan !== "keep") JSDOC_PARAM_PLANS.set(p, plan);
     });
