@@ -3279,7 +3279,7 @@ static const char *const SCR_TLS_CONNECT_FENCED_OPTIONS[] = {
   "ALPNProtocols", "allowHalfOpen", "autoSelectFamily",
   "autoSelectFamilyAttemptTimeout", "cert", "checkServerIdentity",
   "ciphers", "clientCertEngine", "crl", "dhparam", "ecdhCurve",
-  "enableTrace", "family", "fd", "hints", "highWaterMark",
+  "enableTrace", "fd", "hints", "highWaterMark",
   "honorCipherOrder", "keepAlive", "keepAliveInitialDelay", "key",
   "localAddress", "localPort", "lookup", "maxVersion", "minDHSize",
   "minVersion", "noDelay", "onread", "passphrase", "path", "pfx",
@@ -3305,6 +3305,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   /* socket settings an agent passes with every dial */
   bool nodelay_set = false, nodelay = false, keepalive = false;
   double keepalive_ms = 0, idle_ms = 0;
+  const ScrDyn *family = NULL; /* borrowed: the `family` option, read at the dial */
   /* tls.connect(value) with an untyped value that is a port, not options */
   if (port < 0 && opts != NULL && (opts->kind == SCR_DYN_NUM || opts->kind == SCR_DYN_STR)) {
     port = opts->kind == SCR_DYN_NUM ? opts->v.num : strtod(opts->v.str->data, NULL);
@@ -3391,6 +3392,10 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
         }
         continue;
       }
+      if (strcmp(e->key, "family") == 0) {
+        family = v;
+        continue;
+      }
       if (strcmp(e->key, "noDelay") == 0) {
         nodelay_set = true;
         nodelay = scr_tls_dyn_truthy(v);
@@ -3461,7 +3466,14 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
     scr_net_sock_drop_readers(s);
     if (cb != NULL) scr_net_sock_on_established(s, cb);
   } else {
-    s = scr_net_connect_host(port, dial_host, cb); /* cb fires post-handshake — secureConnect */
+    s = scr_net_connect_family(port, dial_host, family, cb); /* cb fires post-handshake — secureConnect */
+    if (s == NULL) {
+      scr_str_release(localhost_fallback);
+      scr_bytes_release(ca);
+      scr_bytes_release(session_bytes);
+      scr_dyn_release(ident);
+      return NULL;
+    }
   }
   /* a secureContext replaces the `ca` option (Node builds the context from the options only without one) */
   const ScrBytes *anchors = sctx != NULL ? sctx->ca : ca;

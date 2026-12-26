@@ -11892,6 +11892,8 @@ ScrStr *scr_net_blocking_lookup(ScrStr *host /*borrowed*/);
  * process-wide autoSelectFamilyAttemptTimeout per non-final candidate,
  * families alternating). The protocol clients that
  * dial by name use this instead of resolving first-answer themselves. */
+ScrNetSocket *scr_net_connect_family(double port, ScrStr *host /*borrowed, nullable*/, const ScrDyn *family,
+                                      ScrClosure *cb /*moves, nullable*/);
 ScrNetSocket *scr_net_connect_host(double port, ScrStr *host /*borrowed, nullable*/,
                                     ScrClosure *cb /*moves, nullable*/);
 ScrNetSocket *scr_net_connect_lookup(double port, ScrStr *host /*borrowed*/,
