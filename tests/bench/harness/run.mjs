@@ -7,6 +7,8 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { countIds } from './ids.mjs'
+import { resolve } from 'node:path'
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const args = process.argv.slice(2)
 let store = 'memory', out = 'out', reps = 3, withNode = false, smaps = false, irMsgs = 0, massifMsgs = 0, perf = false
@@ -30,15 +32,18 @@ function scenarios(stdout) {
 const mask = (sc) => (sc === null ? 'NOPARSE' : md5(JSON.stringify(sc.map((s) => ({ name: s.name, messages: s.messages })))))
 const results = { store, reps, node: spawnSync(NODE, ['--version']).stdout.toString().trim(), started: new Date().toISOString(), runs: [], smaps: {}, ir: {} }
 const lines = []
-function one(label, cmd, rep) {
+async function one(label, cmd, rep) {
   resetdb()
+  const idsFile = resolve(out, `${label}.${rep}.ids.txt`)
   const pj = `${out}/${label}.${rep}.pmon.json`
-  const r = spawnSync(`${W}/pmon`, ['-o', pj, '--', ...cmd], { cwd: TREE, env: envFor(), maxBuffer: 1 << 28, timeout: 3600e3 })
+  const r = spawnSync(`${W}/pmon`, ['-o', pj, '--', ...cmd], { cwd: TREE, env: { ...envFor(), BENCH_IDS_FILE: idsFile }, maxBuffer: 1 << 28, timeout: 3600e3 })
   const stdout = r.stdout.toString()
   writeFileSync(`${out}/${label}.${rep}.stdout.txt`, stdout)
   writeFileSync(`${out}/${label}.${rep}.stderr.txt`, r.stderr.toString().slice(-20000))
   let pm = null; try { pm = JSON.parse(readFileSync(pj, 'utf8')) } catch {}
   const run = { label, rep, exit: pm ? pm.exit : r.status, rss_peak_kb: pm?.rss_peak_kb ?? null, cpu_self_ms: pm?.cpu_self_ms ?? null, cpu_ru_ms: pm?.cpu_ru_ms ?? null, cpu_ru_utime_us: pm?.cpu_ru_utime_us ?? null, cpu_ru_stime_us: pm?.cpu_ru_stime_us ?? null, wall_ms: pm?.wall_ms ?? null, parity_md5: mask(scenarios(stdout)) }
+  run.ids = await countIds(store, idsFile)
+  console.log(`IDS ${store} ${label} rep=${rep} ${run.ids}`)
   results.runs.push(run)
   return run
 }
@@ -50,7 +55,7 @@ for (let rep = 0; rep < reps; rep++) {
   const order = all.map((_, i) => all[(i + rep) % all.length])
   for (const a of order) {
     const label = a.split(':')[0]
-    const run = label === 'node' ? one('node', [NODE, '--import', 'tsx', entry], rep) : one(label, [bin(a)], rep)
+    const run = await (label === 'node' ? one('node', [NODE, '--import', 'tsx', entry], rep) : one(label, [bin(a)], rep))
     if (label === 'node' && nodeHash === null) nodeHash = run.parity_md5
   }
 }
