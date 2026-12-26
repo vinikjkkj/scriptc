@@ -2862,12 +2862,11 @@ static inline ScrDyn *scr_smallint_node(int32_t i) {
   return d;
 }
 
-/* WHEN the table is consulted: where a number is RETAINED, not where it is made. Arithmetic on dyn operands makes a node per result and drops
- * it a moment later; a check at creation costs every one of those and saves nothing (+4.0% instructions on big or fractional dyn arithmetic,
- * measured). A number that is STORED (an array element, an object member, a parsed JSON value) lives as long as its holder, and a million of
- * the same small integer held that way is the memory the table exists to stop. So the stores ask (scr_dyn_keep, defined with the allocator
- * above) and the creation path is untouched. */
-static __attribute__((noinline)) ScrDyn *scr_smallint_of(double n) {
+/* The table is consulted where a number is MADE (scr_dyn_new_num) and, for a node that already exists, where it is retained (scr_dyn_keep).
+ * At creation a shared handout skips the node's allocation, its final release and every count in between: on the mysql and redis benches most
+ * dyn nodes are numbers that die in the function that made them (byte values, lengths, cursors, digit sums). A number outside the range pays
+ * two compares. */
+static inline ScrDyn *scr_smallint_of(double n) {
   if (n >= (double)SCR_SMALLINT_LO && n <= (double)SCR_SMALLINT_HI) { /* false for NaN, and the infinities are out of range */
     int32_t i = (int32_t)n;
     if ((double)i == n) {
@@ -2894,13 +2893,7 @@ __attribute__((noinline)) ScrDyn *scr_dyn_keep_num(ScrDyn *d) {
 }
 
 /* A parsed JSON number is always stored. */
-static ScrDyn *scr_dyn_new_num_kept(double n) {
-#ifdef SCR_SMALLINT_LAB
-  if (scr_smallint_lab_mode() == 0) return scr_dyn_new_num(n);
-#endif
-  ScrDyn *sh = scr_smallint_of(n);
-  return sh != NULL ? sh : scr_dyn_new_num(n);
-}
+static ScrDyn *scr_dyn_new_num_kept(double n) { return scr_dyn_new_num(n); }
 
 /* The number-slot marker (scr_runtime.h): immortal, undefined-kind, never handed to a reader. */
 ScrDyn scr_numslot_node = { SIZE_MAX, SCR_DYN_UNDEF, { false } };
@@ -2942,11 +2935,15 @@ void scr_cbit_note_v(void *o, const ScrDyn *v) { scr_cbit_note(o, v); }
 
 ScrDyn *scr_dyn_new_num(double n) {
 #ifdef SCR_SMALLINT_LAB
-  if (scr_smallint_lab_mode() == 2) {
-    ScrDyn *sh = scr_smallint_of(n);
-    if (sh != NULL) return sh;
-  }
+  if (scr_smallint_lab_mode() == 2)
 #endif
+  {
+    ScrDyn *sh = scr_smallint_of(n);
+    if (sh != NULL) {
+      scr_dyn_phantom_note(); /* a slot holding a shared box counts in the collector's pacing estimate like an immortal one */
+      return sh;
+    }
+  }
   ScrDyn *d = scr_dyn_alloc(SCR_DYN_NUM);
   d->v.num = n;
   return d;
@@ -2985,9 +2982,8 @@ ScrDyn *scr_dyn_new_str(ScrStr *s) {
  * string are one immortal node each, like the bool and null singletons: a padded parameter list converts to hundreds of thousands of
  * identical boxes otherwise. Exact bit pattern, so -0.0 and NaN allocate. The pacing estimator counts NUM as shared already; it
  * learns the empty STR in the same place. */
-/* The union walkers box the padded entries of a parameter list through here (a store pads a 750-slot IN-list with {"", "", -1}), and a stored
- * small integer is the shared immortal box. scr_dyn_new_num no longer consults the table (only the stores do, see scr_dyn_keep), so this must:
- * a forward to scr_dyn_new_num made every padded -1 and 0 a fresh 40-byte node (246,296 live at the mysql bench peak, ~9.9 MB). */
+/* The union walkers box the padded entries of a parameter list through here (a store pads a 750-slot IN-list with {"", "", -1}): the
+ * numbers must be the shared immortal boxes (a fresh node per padded -1 and 0 was 246,296 live at the mysql bench peak, ~9.9 MB). */
 ScrDyn *scr_dyn_new_num_sh(double n) { return scr_dyn_new_num_kept(n); }
 
 ScrDyn *scr_dyn_new_str_sh(ScrStr *s) {
