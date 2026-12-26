@@ -21277,6 +21277,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27480-a-namespace-member-that-does-not-compile-is-a-stub-not-a-build-error/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27480-a-namespace-member-that-does-not-compile-is-a-stub-not-a-build-error/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2749-async-lambda-into-union-promise-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2749-async-lambda-into-union-promise-slot.ts"

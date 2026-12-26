@@ -2481,13 +2481,21 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
     const decl0 = L.checker.declarationsOf(resolved).find(
       (d) => ts.isFunctionDeclaration(d) && (ts.isSourceFile(d.parent) || L.nsBlocks.get(d.parent) === "flattened"),
     );
+    // A member whose body does not compile is a warned stub (Lowerer.denyUnloweredExports).
+    const weakKeyOf = (): string => {
+      const at = L.checker.declarationsOf(resolved)[0]!;
+      return `${at.getSourceFile().fileName}:${at.pos}`;
+    };
+    const generic = L.genericFnsBySymbol.get(resolved);
+    const why = (sig && decl0) || generic !== undefined ? L.deniedExports.get(weakKeyOf()) : undefined;
+    if (why !== undefined) return trap(`a function whose body does not compile (${why})`);
     if (sig && decl0) {
       // The same value the identifier spelling takes: an omitted argument arrives as undefined and the callee applies its default.
       const funcType = declaredFnValueType(sig);
       if (!canBoxFuncIntoDyn(funcType, (id) => L.shapes.get(id), (id) => L.unions.get(id))) {
         return trap(`a function of type '${L.fmt(funcType)}'`);
       }
-      L.noteEdge(sig.name);
+      L.weakly(weakKeyOf(), () => L.noteEdge(sig.name));
       return {
         kind: "dynFrom",
         value: { kind: "closure", fnName: sig.name, captures: [], type: funcType, loc },
@@ -2495,9 +2503,8 @@ function namespaceBindingUsedAsValue(L: Lowerer, decl: ts.VariableDeclaration): 
         loc,
       };
     }
-    const generic = L.genericFnsBySymbol.get(resolved);
     if (generic !== undefined) {
-      const value = untypedGenericValue(L, generic);
+      const value = L.weakly(weakKeyOf(), () => untypedGenericValue(L, generic));
       if (typeof value === "string") return trap(`a generic function (${value})`);
       const valueType = value.type as IrType & { kind: "func" };
       if (!canBoxFuncIntoDyn(valueType, (id) => L.shapes.get(id), (id) => L.unions.get(id))) return trap(`a generic function of type '${L.fmt(valueType)}'`);

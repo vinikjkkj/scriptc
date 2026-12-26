@@ -650,6 +650,8 @@ export interface LowerOptions {
 export interface LowererMode {
   /** Names of bodies the discovery pass reached; null lowers everything. */
   reachable?: ReadonlySet<string> | null;
+  /** Discovery's verdict (denyUnloweredExports): exports of a namespace value whose body does not compile, by export key, with why. */
+  deniedExports?: ReadonlyMap<string, string>;
   /** Coverage remainder: lower ONLY bodies outside `reachable`, skip the
    * always-reachable init bodies and module building, and report deferred
    * collection diagnostics nothing flushed. */
@@ -1067,12 +1069,14 @@ export function lowerToIr(
   }
   // The discovery pass answered what it was built for (the reachable set, the pin edits): its lowerer, type tables and lowered units
   // are not read again, and the emit pass builds a second full set beside them. Dropped here so the emit pass does not hold both.
+  const deniedExports = discovery.deniedExports;
   discovery = null;
   validation = null;
   const __ovfAfterDiscovery = new Set(overflowShapeKeys);
   const __ovfDeniedAfterDiscovery = new Set(overflowShapeKeysDenied);
   const emit = new Lowerer(program, entry, moduleOrder, dynamic, {
     reachable,
+    deniedExports,
     targetPlatform,
     startupCrash,
     ffiImports,
@@ -2859,6 +2863,14 @@ export class Lowerer {
   /** Names of bodies the discovery pass reached; null lowers everything
    * (the discovery pass itself). */
   readonly reachable: ReadonlySet<string> | null;
+  deniedExports: ReadonlyMap<string, string>;
+  /* WEAK ROOTS. A function crossing only as a member of a namespace value was not asked for by name: if its body (or anything only it
+   * reaches) does not compile, the member becomes a warned stub instead of the build failing. Discovery records who reached whom. */
+  private currentUnit = "";
+  private weakKey: string | null = null;
+  private readonly strongEdges = new Map<string, Set<string>>();
+  private readonly weakEdges: { from: string; to: string; key: string }[] = [];
+  private readonly failedUnits = new Map<string, string>();
   /** Coverage remainder mode: the reachability gate inverts (see wantBody)
    * and no module is built. */
   readonly remainder: boolean;
@@ -3002,6 +3014,7 @@ export class Lowerer {
     CLASS_NO_DYN_NEW.clear();
     CLASS_BUILTIN_CTORLESS.clear();
     this.reachable = mode.reachable ?? null;
+    this.deniedExports = mode.deniedExports ?? new Map();
     this.remainder = mode.remainder ?? false;
     this.alreadyFlushed = mode.alreadyFlushed ?? new Set();
     this.targetPlatform = mode.targetPlatform ?? process.platform;
@@ -5557,6 +5570,12 @@ export class Lowerer {
     const reachable = new Set<string>();
     const queue: string[] = [];
     this.onEdge = (name: string): void => {
+      if (this.weakKey !== null) this.weakEdges.push({ from: this.currentUnit, to: name, key: this.weakKey });
+      else {
+        let to = this.strongEdges.get(this.currentUnit);
+        if (to === undefined) this.strongEdges.set(this.currentUnit, (to = new Set()));
+        to.add(name);
+      }
       if (reachable.has(name)) return;
       reachable.add(name);
       if (units.has(name)) queue.push(name);
@@ -5571,7 +5590,7 @@ export class Lowerer {
         const thunk = this.vtThunkUnit(name);
         if (thunk) {
           units.set(`${name}%vt`, thunk);
-          this.onEdge!(`${name}%vt`);
+          this.asUnit(name, () => this.onEdge!(`${name}%vt`));
         }
       }
     };
@@ -5621,11 +5640,7 @@ export class Lowerer {
           // Body-level poisons skip the instance here too (the emit pass
           // re-records the diagnostic; discovery only needs the edges the
           // body fired before poisoning).
-          try {
-            this.noteDynBoxEdges(this.lowerGenericInstance(info, inst));
-          } catch (e) {
-            if (!(e instanceof PoisonError)) throw e;
-          }
+          this.asUnit(inst.name, () => this.noteDynBoxEdges(this.lowerGenericInstance(info, inst)));
         }
         while (clsInstLowered < this.genericClassInstances.length) {
           this.lowerClassMembers(this.genericClassInstances[clsInstLowered++]!);
@@ -5645,7 +5660,8 @@ export class Lowerer {
 
     parts.forEach((fp) => {
       const __dfT = performance.now();
-      this.noteDynBoxEdges(this.lowerFileInit(fp.sf, fp.topStmts, this.initNameOf.get(fp.sf)!));
+      const initName = this.initNameOf.get(fp.sf)!;
+      this.asUnit(initName, () => this.noteDynBoxEdges(this.lowerFileInit(fp.sf, fp.topStmts, initName)));
       drainInstances();
       lowerProfileNote("D:" + fp.sf.fileName, performance.now() - __dfT);
     });
@@ -5713,13 +5729,12 @@ export class Lowerer {
       // discovery only needs the edges the body fired before poisoning —
       // the emit pass re-records the diagnostic and skips the member.
       const __qT = performance.now();
-      try {
-        const __fn = units.get(queue.shift()!)!();
+      const unit = queue.shift()!;
+      this.asUnit(unit, () => {
+        const __fn = units.get(unit)!();
         lowerProfileNote("Q:" + (__fn?.loc?.file ?? "%unknown"), performance.now() - __qT);
         this.noteDynBoxEdges(__fn);
-      } catch (e) {
-        if (!(e instanceof PoisonError)) throw e;
-      }
+      });
       // THE GENERIC-INSTANCE DRAIN, which the Q: tap above does not cover:
       // its bucket closes before this line. The emit pass taps its own
       // drain per instance (G:), so leaving this one untapped made the two
@@ -5735,7 +5750,81 @@ export class Lowerer {
     }
     } while (scanProduced() || queue.length > 0);
     if (!widthPairsSettled) this.settleWidthPairs();
-    return reachable;
+    return this.denyUnloweredExports(reachable, [...this.initNameOf.values(), ...(extraRoots ?? [])]);
+  }
+
+  /** Runs one discovery unit: its edges and its failure are its own. A body-level poison is swallowed here: discovery only needs the
+   * edges the body fired before poisoning, the emit pass re-records the diagnostic. */
+  private asUnit(name: string, lower: () => void): void {
+    const outer = this.currentUnit;
+    const before = this.diags.length;
+    this.currentUnit = name;
+    let poisoned = false;
+    try {
+      lower();
+    } catch (e) {
+      if (!(e instanceof PoisonError)) throw e;
+      poisoned = true;
+    } finally {
+      this.currentUnit = outer;
+      if (this.diags.length > before) this.failedUnits.set(name, this.diags[before]!.message);
+      else if (poisoned) this.failedUnits.set(name, "its body does not compile");
+    }
+  }
+
+  /** Lowers a namespace member's value: what it reaches, it reaches weakly (see WEAK ROOTS). */
+  weakly<T>(key: string, build: () => T): T {
+    const outer = this.weakKey;
+    this.weakKey = key;
+    try {
+      return build();
+    } finally {
+      this.weakKey = outer;
+    }
+  }
+
+  /** The reachable set without the namespace members that do not compile: a member is denied when something only it reaches failed. A
+   * failed body the program also reaches by name keeps its error. */
+  private denyUnloweredExports(reachable: Set<string>, roots: readonly string[]): Set<string> {
+    if (this.weakEdges.length === 0 || this.failedUnits.size === 0) return reachable;
+    const next = new Map(this.strongEdges);
+    const walk = (seeds: Iterable<string>, seen: Set<string>): Set<string> => {
+      const queue = [...seeds];
+      while (queue.length > 0) {
+        const n = queue.pop()!;
+        if (seen.has(n)) continue;
+        seen.add(n);
+        for (const to of next.get(n) ?? []) queue.push(to);
+      }
+      return seen;
+    };
+    const top = ["", ...roots];
+    const strong = walk(top, new Set());
+    const denied = new Map<string, string>();
+    const weakOf = new Map<string, string[]>();
+    for (const e of this.weakEdges) {
+      let list = weakOf.get(e.key);
+      if (list === undefined) weakOf.set(e.key, (list = []));
+      list.push(e.to);
+    }
+    // What a member reaches includes what its own nested members reach, so this walks every edge.
+    for (const e of this.weakEdges) next.set(e.from, new Set([...(next.get(e.from) ?? []), e.to]));
+    for (const [key, targets] of weakOf) {
+      for (const n of walk(targets, new Set())) {
+        const why = strong.has(n) ? undefined : this.failedUnits.get(n);
+        if (why !== undefined) {
+          denied.set(key, why);
+          break;
+        }
+      }
+    }
+    if (denied.size === 0) return reachable;
+    this.deniedExports = denied;
+    next.clear();
+    for (const [from, to] of this.strongEdges) next.set(from, to);
+    for (const e of this.weakEdges) if (!denied.has(e.key)) next.set(e.from, new Set([...(next.get(e.from) ?? []), e.to]));
+    const live = walk(top, new Set());
+    return new Set([...reachable].filter((n) => live.has(n)));
   }
 
 
