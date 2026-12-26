@@ -3262,6 +3262,7 @@ static __attribute__((noinline)) ScrDyn *scr_bxc_miss(ScrStr *s, ScrBxcEnt *e) {
 #endif
   scr_cs_bxc_inserts++;
   scr_cs_arm();
+  if (scr_cs_bxc_inserts >= 64 && (scr_cs_bxc_inserts & (scr_cs_bxc_inserts - 1)) == 0 && getenv("SCR_CACHE_STAT")) scr_cs_report();
   if (++scr_bxc_inserts % SCR_BXC_SWEEP_EVERY == 0) {
     size_t occ = 0;
     for (unsigned i = 0; i < (1u << SCR_BXC_BITS); i++) occ += scr_bxc[i].box != NULL;
@@ -3277,8 +3278,11 @@ static void scr_cs_report(void) {
   scr_cs_walk();
   for (unsigned i = 0; i < (1u << SCR_BXC_BITS); i++)
     if (scr_bxc[i].box != NULL) { occ++; bytes += scr_bxc[i].s->len; }
-  fprintf(stderr, "SMAPS|cache|bxc_inserts=%zu|bxc_end=%zu|bxc_end_strbytes=%zu|bxc_max_at_sweep=%zu|errdyn_total=%zu|errdyn_max=%zu|errdyn_retained_bytes_floor=%zu|errdyn_backref_max=%zu\n",
+  const char *path = getenv("SCR_CACHE_STAT");
+  FILE *out = path != NULL && path[1] != 0 ? fopen(path, "a") : NULL;
+  fprintf(out != NULL ? out : stderr, "SMAPS|cache|bxc_inserts=%zu|bxc_end=%zu|bxc_end_strbytes=%zu|bxc_max_at_sweep=%zu|errdyn_total=%zu|errdyn_max=%zu|errdyn_retained_bytes_floor=%zu|errdyn_backref_max=%zu\n",
           scr_cs_bxc_inserts, occ, bytes, scr_cs_bxc_maxocc, scr_cs_err_total, scr_cs_err_max, scr_cs_err_bytes, scr_cs_err_back);
+  if (out != NULL) fclose(out);
 }
 ScrDyn *scr_dyn_new_str_conv(ScrStr *s) {
   ScrBxcEnt *e = &scr_bxc[(unsigned)(((size_t)s >> 4) * 2654435761u) >> (32 - SCR_BXC_BITS)];
@@ -8670,8 +8674,10 @@ static void scr_errdyn_enter(const ScrError *e, ScrDyn *d) {
   scr_errdyn_ix_insert(scr_errdyn_ix_dyn, scr_errdyn_n, false);
   scr_errdyn_n++;
   scr_cs_err_total++;
+  const int scr_cs_due = (scr_cs_err_total & (scr_cs_err_total - 1)) == 0;
   if (scr_errdyn_n > scr_cs_err_max) scr_cs_err_max = scr_errdyn_n;
   scr_cs_arm();
+  if (scr_cs_due && getenv("SCR_CACHE_STAT")) scr_cs_report();
 }
 
 /* The registry descriptor of the USER class whose EXACT instance `e` is
