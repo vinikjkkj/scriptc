@@ -60,11 +60,17 @@ await sleep(3000)
 
 type Case = { id: string; mode: string; create: any; remove: any; creds: number | null }
 const cases: Case[] = []
-for (const mode of ['bare', 'withget']) {
+// RACE_GAP_MS=<mean> adds the same two modes paced: each create after a random (exponential) gap of that mean, the same gaps in every arm
+const GAP = Number(process.env.RACE_GAP_MS ?? 0)
+const MODES: [string, string, number][] = [['bare', 'b', 0], ['withget', 'w', 0], ...(GAP > 0 ? [['paced-bare', 'q', GAP], ['paced-withget', 'r', GAP]] as [string, string, number][] : [])]
+let seed = 12345
+const uniform = () => ((seed = (seed * 48271) % 2147483647) / 2147483647)
+for (const [mode, tag, gap] of MODES) {
   for (let i = 0; i < N; i++) {
-    const id = `${mode[0]}${i}x`
+    const id = `${tag}${i}x`
+    if (gap > 0) await sleep(-gap * Math.log(uniform()))
     const create = await call('POST', `/sessions/create?id=${id}`)
-    if (mode === 'withget') await call('GET', '/sessions')
+    if (mode.endsWith('withget')) await call('GET', '/sessions')
     const remove = await call('POST', `/sessions/remove?id=${id}`)
     const m = /"auth_credentials":(\d+)/.exec(remove.body)
     cases.push({ id, mode, create, remove, creds: m ? Number(m[1]) : null })
@@ -91,7 +97,7 @@ const isLoad = (q: string) => q.startsWith('SELECT noise_pub_key')
 const pct = (v: number[], p: number) => v.length ? (v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(p * v.length))] * 1000).toFixed(2) : '-'
 let lo = 0
 const report: string[] = []
-for (const mode of ['bare', 'withget']) {
+for (const [mode] of MODES) {
   const of = cases.filter((c) => c.mode === mode)
   const overtaken = of.filter((c) => c.creds === 0)
   const toLoad: number[] = [], toRemove: number[] = [], toLoadBad: number[] = []
