@@ -38,6 +38,7 @@ const bytes = (length: number, seed: number): Uint8Array => {
 
 const CONTACT = "5511999990000@s.whatsapp.net";
 const NEWSLETTER = "120363000000000001@newsletter";
+const GROUP = "120363000000000777@g.us";
 
 async function main(): Promise<void> {
   const postgres = createPostgresStore({ pool: { connectionString: env("ZW_PG") === "memory" ? "postgres://x" : env("ZW_PG") } });
@@ -152,6 +153,18 @@ async function main(): Promise<void> {
   await attempt("W20", () => client.newsletter.send(NEWSLETTER, { type: "image", media: bytes(2503, 29), mimetype: "image/jpeg", caption: "nl image", width: 33, height: 44 }, { stanzaId: "W20" }));
   await attempt("W21", () => client.message.send(CONTACT, { type: "image", media: bytes(777, 31), mimetype: "image/jpeg", caption: "asked again", width: 8, height: 9 }, { id: "W21", quote: first }));
   await command("retried");
+  // The record flows the width-copy census left visible: a group-history share (the direct group path), a newsletter image
+  // whose content carries names the proto does not have, and the memory stores' own records with their expiry.
+  await attempt("W22", async () => (await client.message.shareGroupHistory(GROUP, { toJids: [CONTACT], messages: [{ key: { id: "HIST-1", remoteJid: GROUP, fromMe: false, participant: CONTACT }, message: { conversation: "old message" }, messageTimestamp: 1700000000 }] })).historyReceivers);
+  const rich = { type: "image" as const, media: bytes(1501, 33), mimetype: "image/jpeg", caption: "nl rich", width: 5, height: 6, expirationSeconds: 86400, mentionedJids: [me], quotedMessageId: "Q1", quotedParticipant: me, quotedRemoteJid: CONTACT };
+  await attempt("W23", () => client.newsletter.send(NEWSLETTER, rich, { stanzaId: "W23" }));
+  const rows = store.session("wire");
+  await rows.deviceList.upsertUserDevicesBatch([{ userJid: CONTACT, deviceJids: [CONTACT], updatedAtMs: 5 }]);
+  await rows.chatMetadata.upsertChatMetadata({ chatJid: CONTACT, ephemeralExpiration: 60, updatedAtMs: 6 });
+  await rows.groupMetadata.upsertGroupMetadata({ groupJid: GROUP, participants: [CONTACT], updatedAtMs: 7 });
+  say("row deviceList", await rows.deviceList.getUserDevicesBatch([CONTACT]));
+  say("row chatMetadata", await rows.chatMetadata.getChatMetadata(CONTACT));
+  say("row groupMetadata", await rows.groupMetadata.getGroupMetadata(GROUP));
   await attempt("done", () => client.message.send(CONTACT, { conversation: "done" }, { id: "Wdone" }));
   await command("bye");
   await new Promise<void>((done) => setTimeout(done, 3000));

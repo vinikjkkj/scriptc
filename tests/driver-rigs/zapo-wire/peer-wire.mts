@@ -161,6 +161,7 @@ try {
       (error: unknown) => record("wire status undecodable", String(error)),
     );
   const statuses = status(2);
+  server.createFakeGroup({ groupJid: "120363000000000777@g.us", subject: "wire", participants: [contact], creator: SELF });
 
   await contact.sendConversation("cmd go", { id: "P00" });
   if (!(await arrived("W21", 1, 240000))) record("peer missing", "W21");

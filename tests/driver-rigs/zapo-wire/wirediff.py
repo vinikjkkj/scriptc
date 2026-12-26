@@ -35,6 +35,7 @@ MASK = {
     "recipientKeyHash": "from the random identity keys",
     "deviceListMetadata": None,
     "ciphertext": "encrypted under random ratchet keys",
+    "expiresAtMs": "wall clock",
     "plaintextHash": None,
 }
 MASK = {k: v for k, v in MASK.items() if v}
@@ -77,7 +78,7 @@ def load(name):
     groups = {}
     for line in open(name, encoding="utf-8"):
         # the link page and the media server listen on a random port per run
-        label, value = json.loads(re.sub(r"127\.0\.0\.1:\d+", "127.0.0.1:P", line))
+        label, value = json.loads(re.sub(r"3EB0[0-9A-F]{6,}", "3EB0X", re.sub(r"127\.0\.0\.1:\d+", "127.0.0.1:P", line)))
         groups.setdefault(label, []).append(value)
     return groups
 
