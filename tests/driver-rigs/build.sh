@@ -15,7 +15,7 @@ cd "$here"
 # wall time go to the job log.
 clock=()
 [ -x /usr/bin/time ] && clock=(/usr/bin/time -f "compile: peak %M kB, wall %es, cpu %Us+%Ss" -o "$out.time")
-timeout 19800 "${clock[@]}" node --max-old-space-size=12288 --trace-gc -r "$here/mem-probe.cjs" "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.bin" > "$out.txt" 2>&1
+SCRIPTC_DC_CENSUS=1 timeout 19800 "${clock[@]}" node --max-old-space-size=12288 --trace-gc -r "$here/mem-probe.cjs" "$cli" build "$entry" --provenance-sources "${extra[@]}" --backend "$backend" -o "$out.bin" > "$out.txt" 2>&1
 rc=$?
 echo "rc=$rc" >> "$out.txt"
 # keep the binary of a successful build (uploaded as its own artifact); drop a partial one
