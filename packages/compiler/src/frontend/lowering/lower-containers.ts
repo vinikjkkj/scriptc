@@ -618,6 +618,9 @@ function lowerOptionalDefaultArg(
       const receiver = L.lowerExpr(access.expression);
       const v = L.lowerExprExpecting(call.arguments[0]!, elem);
       const idx = call.arguments.slice(1).map((a) => L.lowerExprExpecting(a, F64));
+      // `new Array(n).fill(0)`: nobody else holds the array and the whole range takes +0 (all zero bits; -0 is not), so it is built zeroed and its
+      // untouched pages never become resident.
+      if (receiver.kind === "arrayNewLen" && receiver.checked === true && elem.kind === "f64" && idx.length === 0 && v.kind === "numLit" && Object.is(v.value, 0)) return { ...receiver, zeros: true };
       return { kind: "arrIntrinsic", method: "fill", receiver, args: [v, ...idx], type: receiver.type, loc };
     }
     if (name === "indexOf" || name === "includes") {
