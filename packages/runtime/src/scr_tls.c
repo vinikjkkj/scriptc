@@ -3203,6 +3203,14 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   const ScrStr *servername = NULL;
   const ScrStr *opt_host = NULL;
   bool ok = true;
+  /* socket settings an agent passes with every dial */
+  bool nodelay_set = false, nodelay = false, keepalive = false;
+  double keepalive_ms = 0, idle_ms = 0;
+  /* tls.connect(value) with an untyped value that is a port, not options */
+  if (port < 0 && opts != NULL && (opts->kind == SCR_DYN_NUM || opts->kind == SCR_DYN_STR)) {
+    port = opts->kind == SCR_DYN_NUM ? opts->v.num : strtod(opts->v.str->data, NULL);
+    opts = NULL;
+  }
   if (opts != NULL && opts->kind != SCR_DYN_UNDEF && opts->kind != SCR_DYN_NULL) {
     if (opts->kind != SCR_DYN_OBJ) {
       scr_dyn_arg_type_fail("options", "of type object", opts);
@@ -3284,6 +3292,26 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
         }
         continue;
       }
+      if (strcmp(e->key, "noDelay") == 0) {
+        nodelay_set = true;
+        nodelay = scr_tls_dyn_truthy(v);
+        continue;
+      }
+      if (strcmp(e->key, "keepAlive") == 0) {
+        keepalive = scr_tls_dyn_truthy(v);
+        continue;
+      }
+      if (strcmp(e->key, "keepAliveInitialDelay") == 0) {
+        if (v->kind == SCR_DYN_NUM) keepalive_ms = v->v.num;
+        continue;
+      }
+      if (strcmp(e->key, "timeout") == 0 && v->kind == SCR_DYN_NUM) {
+        idle_ms = v->v.num;
+        continue;
+      }
+      /* null is "not given", and so is a falsy path or socket */
+      if (v->kind == SCR_DYN_NULL) continue;
+      if ((strcmp(e->key, "path") == 0 || strcmp(e->key, "socket") == 0) && !scr_tls_dyn_truthy(v)) continue;
       for (size_t k = 0; SCR_TLS_CONNECT_FENCED_OPTIONS[k] != NULL; k++) {
         if (strcmp(e->key, SCR_TLS_CONNECT_FENCED_OPTIONS[k]) == 0) {
           scr_tls_opt_fence("tls.connect", e->key,
@@ -3337,6 +3365,9 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       free(sess);
     }
   }
+  if (nodelay_set) scr_net_sock_release(scr_net_sock_set_nodelay(s, nodelay));
+  if (keepalive) scr_net_sock_release(scr_net_sock_set_keepalive(s, true, keepalive_ms));
+  if (idle_ms > 0) scr_net_sock_set_timeout(s, idle_ms);
   scr_tls_cli_wrap(s, cli);
   scr_str_release(localhost_fallback);
   scr_bytes_release(ca);
