@@ -11634,7 +11634,7 @@ ScrError *scr_errno_error_build(int err_no, const char *code, const char *messag
                                 const char *syscall, const char *path, const char *dest);
 void scr_throw_error_value(ScrError *e); /* takes its +1 */
 void scr_throw_unhandled_event(ScrError *obj, ScrStr *msg, const char *code);
-const char *scr_err_msg_code(const ScrStr *msg); /* the errno code a runtime message names, or NULL (scr_child.c) */
+const char *scr_err_msg_code(const ScrStr *msg); /* the errno code a runtime message names, or NULL (scr_error.c) */
 
 /* ── zlib (scr_zlib.c — compiled and linked with -lz only when the
  * program uses zlib, like scr_regex.c/libregexp; see cc.ts) ──────────

@@ -616,6 +616,32 @@ void scr_throw_error_value(ScrError *e) {
   scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_traced ? &scr_error_trace : NULL);
 }
 
+/* The errno name embedded in an errnoException-style message ("connect ECONNREFUSED 127.0.0.1:80", "listen
+ * EADDRINUSE: address already in use :::4000", "bind EADDRINUSE 0.0.0.0:4000"): the SECOND space-separated token when
+ * it spells an errno name (E + capitals/digits, a colon or space terminating). Every message read here is this
+ * runtime's own construction, and exactly the ones carrying a code embed it in this shape -- Node builds the same
+ * messages FROM the code (errnoException), so parsing it back is exact over the closed message set. Fallback only (an
+ * explicit context wins); returns a static buffer valid until the next call, or NULL for code-less messages ("socket
+ * hang up" stays undefined -- divergence 54's documented bound). It lives here because the uncaught path below needs
+ * it in every program, and the child unit is not in every program. */
+const char *scr_err_msg_code(const ScrStr *msg) {
+  static char buf[32];
+  const char *sp = strchr((const char *)msg->data, ' ');
+  if (sp == NULL || sp[1] != 'E') return NULL;
+  const char *tok = sp + 1;
+  size_t n = 1;
+  while (tok[n] != '\0' && tok[n] != ' ' && tok[n] != ':') {
+    char c = tok[n];
+    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return NULL;
+    if (n + 1 >= sizeof buf) return NULL;
+    n++;
+  }
+  if (n < 3) return NULL; /* "EIO" is the shortest real name */
+  memcpy(buf, tok, n);
+  buf[n] = '\0';
+  return buf;
+}
+
 /* A native emitter's 'error' with no listener: Node throws the error from emit, so it is an uncaught exception
  * (process.on('uncaughtException') sees it, else the process reports it, fires 'exit' and exits 1). `obj` is the
  * error when the runtime holds one (borrowed); otherwise one is built from `msg`.

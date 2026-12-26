@@ -2012,26 +2012,6 @@ void scr_child_err_thunk0(ScrClosure *cb, ScrStr *msg) {
 
 static const char *scr_child_err_code = NULL;
 
-/* The errno name embedded in an errnoException-style message — the
- * POSIX arm's parser, shared story (see its comment). */
-const char *scr_err_msg_code(const ScrStr *msg) {
-  static char buf[32];
-  const char *sp = strchr((const char *)msg->data, ' ');
-  if (sp == NULL || sp[1] != 'E') return NULL;
-  const char *tok = sp + 1;
-  size_t n = 1;
-  while (tok[n] != '\0' && tok[n] != ' ' && tok[n] != ':') {
-    char ch = tok[n];
-    if (!((ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9'))) return NULL;
-    if (n + 1 >= sizeof buf) return NULL;
-    n++;
-  }
-  if (n < 3) return NULL; /* "EIO" is the shortest real name */
-  memcpy(buf, tok, n);
-  buf[n] = '\0';
-  return buf;
-}
-
 void scr_child_err_thunk_error(ScrClosure *cb, ScrStr *msg) {
   ScrError *e = scr_error_new(0 /* Error */, msg);
   if (scr_child_err_code != NULL) {
@@ -3923,41 +3903,11 @@ void scr_child_err_thunk0(ScrClosure *cb, ScrStr *msg) {
  * below). NULL outside a spawn-failure settle. */
 static const char *scr_child_err_code = NULL;
 
-/* [.code on event errors — net/http/dgram parity with spawn failures]
- * The errno name embedded in an errnoException-style message ("connect
- * ECONNREFUSED 127.0.0.1:80", "listen EADDRINUSE: address already in use
- * :::4000", "bind EADDRINUSE 0.0.0.0:4000"): the SECOND space-separated
- * token when it spells an errno name (E + capitals/digits, a colon or
- * space terminating). Every message fired through this thunk is this
- * runtime's own construction, and exactly the ones carrying a code embed
- * it in this shape — Node builds the same messages FROM the code
- * (errnoException), so parsing it back is exact over the closed message
- * set. Fallback only (an explicit context wins); returns a static buffer
- * valid until the next call, or NULL for code-less messages ("socket
- * hang up" stays undefined — divergence 54's documented bound). */
-const char *scr_err_msg_code(const ScrStr *msg) {
-  static char buf[32];
-  const char *sp = strchr((const char *)msg->data, ' ');
-  if (sp == NULL || sp[1] != 'E') return NULL;
-  const char *tok = sp + 1;
-  size_t n = 1;
-  while (tok[n] != '\0' && tok[n] != ' ' && tok[n] != ':') {
-    char c = tok[n];
-    if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9'))) return NULL;
-    if (n + 1 >= sizeof buf) return NULL;
-    n++;
-  }
-  if (n < 3) return NULL; /* "EIO" is the shortest real name */
-  memcpy(buf, tok, n);
-  buf[n] = '\0';
-  return buf;
-}
-
 /* An (err: Error) listener: constructs the %Error instance from the
  * message (borrowed; scr_error_new retains its copy) — the listener owns
  * the +1 error param per the universal convention. `code` stamps from the
  * settle context (spawn failures) or the message's own embedded errno name
- * (net/http/dgram 'error' events — see scr_err_msg_code). */
+ * (net/http/dgram 'error' events — see scr_err_msg_code, scr_error.c). */
 void scr_child_err_thunk_error(ScrClosure *cb, ScrStr *msg) {
   ScrError *e = scr_error_new(0 /* Error */, msg);
   if (scr_child_err_code != NULL) {
