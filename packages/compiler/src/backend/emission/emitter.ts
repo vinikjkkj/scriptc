@@ -1428,6 +1428,11 @@ export class CEmitter {
   }
 
   emitProgram(): EmittedProgram {
+    const r = this.emitProgramRaw(); // LAB
+    return { ...r, units: r.units.map(labPark) };
+  }
+
+  emitProgramRaw(): EmittedProgram {
     const body: string[] = [];
     // Decided once, before any body: emit-async.ts must skip exactly the
     // functions emitted here, or the module gets two spawn wrappers with the
@@ -3498,4 +3503,80 @@ export class CEmitter {
   promiseAdoptAdapterFor(sov: IrType, inner: IrType): string {
     return promiseAdoptAdapterFor(this, sov, inner);
   }
+}
+
+/** LAB (ram10): the frame-held temporaries of each park that the resumed code only releases, registered with the runtime while parked. */
+function labPark(text: string): string {
+  const lines = text.split("\n");
+  let start = 0;
+  let fn = "";
+  let sites = 0;
+  const out: string[] = [];
+  const flush = (end: number): void => {
+    const body = lines.slice(start, end);
+    const decl = new Map<string, string>();
+    for (const l of body) {
+      const m = /^\s*(ScrArr|ScrDyn|ScrStr|ScrBytes|ScrUnion|ScrPromise|ScrClosure|ScrMap|sc_rs_\w+|sc_o_\w+) \*(sc_t\d+)\b/.exec(l);
+      if (m) decl.set(m[2]!, m[1]!);
+    }
+    const before = new Map<number, string>();
+    const after = new Map<number, string>();
+    let saved: string[] = [];
+    let block: number[] = [];
+    for (let i = 0; i < body.length; i++) {
+      const l = body[i]!;
+      const s = /^\s*sc_f->sc_tmp_(sc_t\d+) = sc_t\d+;/.exec(l);
+      if (s) { saved.push(s[1]!); continue; }
+      if (!/\b\w*_park\w*\(sc_b\b/.test(l)) continue;
+      let r = i + 1;
+      while (r < body.length && !/^\s*sc_S\d+:;/.test(body[r]!)) r++;
+      if (r === body.length) { saved = []; continue; }
+      let callAt = i - 1;
+      const dead: string[] = [];
+      for (const t of saved) {
+        const ty = decl.get(t);
+        if (ty === undefined) continue;
+        const word = new RegExp(`\\b${t}\\b`);
+        let live = false;
+        for (let j = r + 1; j < body.length && !live; j++) {
+          const u = body[j]!;
+          if (!word.test(u)) continue;
+          if (new RegExp(`^\\s*${t} = (?:sc_f->sc_tmp_${t}|NULL);`).test(u)) continue;
+          if (new RegExp(`^\\s*(?:if \\([^)]*\\) )?\\w*release\\w*\\(${t}\\);(?: ${t} = NULL;)?`).test(u)) continue;
+          live = true;
+        }
+        if (!live) dead.push(t);
+      }
+      saved = [];
+      if (dead.length === 0) continue;
+      // "a" = also an argument of a call emitted before this park (the callee may only borrow it); "i" = an input nothing else was handed
+      const calls = body.slice(Math.max(0, i - 60), i).filter((x) => /\bsc_as\w*\(/.test(x)).join(" ");
+      const kinds = dead.map((t) => (new RegExp(`\\bsc_as\\w*\\([^;]*\\b${t}\\b`).test(calls) ? "a" : "i")).join("");
+      const id = ++sites;
+      const types = dead.map((t) => decl.get(t)!);
+      process.stderr.write(`PSITE ${id} ${fn} ${dead.map((t, k) => `${types[k]}:${kinds[k]}`).join(",")}\n`);
+      const code = types.map((ty) => ({ ScrArr: "a", ScrDyn: "d", ScrStr: "s", ScrBytes: "b", ScrUnion: "u" } as Record<string, string>)[ty] ?? (ty.startsWith("sc_") ? "r" : "o")).join("");
+      before.set(i, `{ extern void scr_lab_park(void *, unsigned, int, void *const *, const char *, const unsigned long *); void *const lp[] = {${dead.map((t) => `(void *)${t}`).join(", ")}}; static const unsigned long ls[] = {${dead.map((t) => `sizeof *${t}`).join(", ")}}; scr_lab_park((void *)sc_b, ${id}, ${dead.length}, lp, "${code}", ls); }`);
+      after.set(r, `{ extern void scr_lab_unpark(void *); scr_lab_unpark((void *)sc_b); }`);
+      void callAt;
+      void block;
+    }
+    for (let i = 0; i < body.length; i++) {
+      const b = before.get(i);
+      if (b !== undefined) out.push(b);
+      out.push(body[i]!);
+      const a = after.get(i);
+      if (a !== undefined) out.push(a);
+    }
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const h = /^[A-Za-z].*?\b(\w+)\([^;]*\{\r?$/.exec(lines[i]!);
+    if (h) {
+      flush(i);
+      start = i;
+      fn = h[1]!;
+    }
+  }
+  flush(lines.length);
+  return out.join("\n");
 }

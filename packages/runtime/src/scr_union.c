@@ -161,3 +161,89 @@ void scr_union_release_v(void *u) { scr_union_release((ScrUnion *)u); }
 void scr_union_trace_v(void *u, ScrTraceVisit visit, void *ctx) {
   scr_union_trace(u, visit, ctx);
 }
+
+/* LAB (ram10 parked temporaries): bytes held only by temporaries of parked frames that the resumed code merely releases. Dumped at exit. */
+#include <stdio.h>
+#define LP_SLOTS (1u << 16)
+#define LP_SITES 4096
+typedef struct { void *fr; unsigned site; int n; void *p[8]; char code[8]; unsigned long sz[8]; } LpEnt;
+static LpEnt *lp;
+static unsigned long lp_live, lp_next, lp_events;
+static unsigned long long lp_best[2], lp_site_best[2][LP_SITES];
+static unsigned long lp_best_parked;
+static unsigned long long lp_one(void *p, char code, unsigned long sz, int *shared) {
+  if (p == NULL) return 0;
+  if (code == 's') { ScrStr *s = p; if (s->rc == (uint32_t)-1) return 0; *shared = s->rc > 1; return sizeof *s + s->cap + 1; }
+  if (*(size_t *)p == SIZE_MAX) return 0;
+  *shared = *(size_t *)p > 1;
+  if (code == 'a') {
+    ScrArr *a = p;
+    unsigned long long b = sizeof *a + a->cap * 8ull;
+    for (size_t i = 0; i < a->len; i++) {
+      void *e = (void *)(uintptr_t)a->data[i];
+      if (e == NULL) continue;
+      if (a->elem == SCR_ELEM_STR) { ScrStr *s = e; if (s->rc == 1) b += sizeof *s + s->cap + 1; }
+      else if (a->elem_release == scr_union_release_v && *(size_t *)e == 1) b += 32;
+    }
+    return b;
+  }
+  if (code == 'd') {
+    ScrDyn *d = p;
+    unsigned long long b = sizeof *d;
+    if (d->kind == SCR_DYN_ARR) {
+      b += d->v.arr.cap * 8ull;
+      for (uint32_t i = 0; i < d->v.arr.len; i++) { ScrDyn *e = d->v.arr.items[i]; if (e != NULL && e->rc == 1) b += sizeof *e; }
+    }
+    return b;
+  }
+  if (code == 'b') return 40 + ((ScrBytes *)p)->len;
+  if (code == 'u') return 32;
+  return sz + 8;
+}
+static unsigned long long lp_sum(unsigned long long *site, int which) {
+  unsigned long long total = 0;
+  for (unsigned i = 0; i < LP_SLOTS; i++) {
+    LpEnt *e = &lp[i];
+    if (!e->fr) continue;
+    for (int k = 0; k < e->n; k++) {
+      int shared = 0;
+      unsigned long long b = lp_one(e->p[k], e->code[k], e->sz[k], &shared);
+      if (b && shared == which) { total += b; if (site && e->site < LP_SITES) site[e->site] += b; }
+    }
+  }
+  return total;
+}
+static void lp_dump(void) {
+  static int done;
+  if (done) return;
+  done = 1;
+  fprintf(stderr, "PARK-TOTAL only %llu shared %llu parked %lu\n", lp_best[0], lp_best[1], lp_best_parked);
+  for (int w = 0; w < 2; w++)
+    for (int s = 0; s < LP_SITES; s++)
+      if (lp_site_best[w][s] >= 4096) fprintf(stderr, "PSUM %d %d %llu\n", w, s, lp_site_best[w][s]);
+}
+void scr_lab_flush(void) { if (lp) lp_dump(); }
+static void lp_sample(void) {
+  static unsigned long long tmp[LP_SITES];
+  for (int w = 0; w < 2; w++) {
+    memset(tmp, 0, sizeof tmp);
+    unsigned long long t = lp_sum(tmp, w);
+    if (t > lp_best[w]) { lp_best[w] = t; memcpy(lp_site_best[w], tmp, sizeof tmp); if (w == 0) lp_best_parked = lp_live; }
+  }
+}
+static unsigned lp_at(void *fr) { return (unsigned)((((uintptr_t)fr >> 4) * 0x9E3779B97F4A7C15ull) >> 48); }
+void scr_lab_park(void *fr, unsigned site, int n, void *const *p, const char *code, const unsigned long *sz) {
+  if (!lp) { lp = calloc(LP_SLOTS, sizeof *lp); if (!lp) return; atexit(scr_lab_flush); }
+  unsigned i = lp_at(fr);
+  while (lp[i].fr && lp[i].fr != fr && lp[i].fr != (void *)1) i = (i + 1) & (LP_SLOTS - 1);
+  if (!lp[i].fr || lp[i].fr == (void *)1) lp_live++;
+  lp[i].fr = fr; lp[i].site = site; lp[i].n = n > 8 ? 8 : n;
+  for (int k = 0; k < lp[i].n; k++) { lp[i].p[k] = p[k]; lp[i].code[k] = code[k]; lp[i].sz[k] = sz[k]; }
+  if (lp_live >= lp_next + 64 || lp_events++ % 8192 == 0) { if (lp_live > lp_next) lp_next = lp_live; lp_sample(); }
+}
+void scr_lab_unpark(void *fr) {
+  if (!lp) return;
+  unsigned i = lp_at(fr);
+  for (unsigned n = 0; n < LP_SLOTS && lp[i].fr; n++, i = (i + 1) & (LP_SLOTS - 1))
+    if (lp[i].fr == fr) { lp[i].fr = (void *)1; lp[i].n = 0; lp_live--; return; }
+}
