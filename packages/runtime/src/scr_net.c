@@ -967,6 +967,7 @@ ScrNetSocket *scr_net_sock_retain(ScrNetSocket *s) {
   return s;
 }
 
+long scr_lab_socks;
 void scr_net_sock_release(ScrNetSocket *s) {
   if (!s || s->rc == SIZE_MAX) return;
   if (--s->rc == 0) {
@@ -1004,6 +1005,7 @@ void scr_net_sock_release(ScrNetSocket *s) {
     if (s->server) scr_net_server_release(s->server);
     if (s->fd >= 0) scr_net_close_fd_raw(s->fd);
     scr_netsock_free_note();
+    scr_lab_socks--;
     free(s);
   }
 }
@@ -1200,7 +1202,9 @@ static void scr_net_sock_unregister(ScrNetSocket *s) {
 
 /* ── socket state machine ────────────────────────────────────────────── */
 
+/* TEMP lab counters: live sockets and errors, printed where the program reads its resident set */
 static ScrNetSocket *scr_net_sock_new(void) {
+  scr_lab_socks++;
   ScrNetSocket *s = calloc(1, sizeof *s);
   if (!s) scr_net_oom();
   s->kind = SCR_NET_K_SOCKET;

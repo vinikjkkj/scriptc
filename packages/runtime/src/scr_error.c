@@ -160,7 +160,9 @@ void scr_error_mark_own(ScrError *e, int which) {
   scr_error_own_pos_put(e, which, first ? 0 : pos);
 }
 
+long scr_lab_errors;
 static void scr_error_gcfree(void *obj) {
+  scr_lab_errors--;
   ScrError *e = (ScrError *)obj;
   if (e->props != NULL && scr_error_props_drop != NULL) scr_error_props_drop(obj);
   scr_str_release(e->name);
@@ -194,6 +196,7 @@ static void scr_domex_gcfree(void *obj) {
 static void scr_error_reld(void *obj) {
   ScrError *e = (ScrError *)obj;
   if (--e->rc == 0) {
+    scr_lab_errors--;
     if (scr_error_traced) scr_cyc_on_dead(e);
     if (e->props != NULL && scr_error_props_drop != NULL) scr_error_props_drop(obj);
     scr_str_release(e->name);
@@ -273,6 +276,7 @@ ScrTraceFn scr_error_trace_arg(void) {
  * that drops the cause); calloc/cyc_alloc zeroing covers the extra
  * slots' defaults (code 0, no cause). */
 static ScrError *scr_error_alloc(int kind) {
+  scr_lab_errors++;
   size_t size = kind == SCR_ERR_DOMEX ? sizeof(ScrDomException) : sizeof(ScrError);
   void (*gcfree)(void *) = kind == SCR_ERR_DOMEX ? &scr_domex_gcfree : &scr_error_gcfree;
   ScrError *e;

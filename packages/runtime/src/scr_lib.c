@@ -1770,6 +1770,9 @@ double scr_process_rusage(double idx) {
  * platform that cannot answer returns 0, the same stance the maxRSS row
  * of scr_process_rusage takes. */
 double scr_process_rss(void) {
+  { extern long scr_lab_errors; extern long scr_lab_socks __attribute__((weak)); void scr_collect_cycles(void);
+    for (int i = 0; i < 3; i++) scr_collect_cycles();
+    fprintf(stderr, "ERRRING sockets %ld errors %ld\n", &scr_lab_socks ? scr_lab_socks : -1L, scr_lab_errors); }
 #ifdef _WIN32
   ScrWinProcMem m;
   if (!scr_win_proc_mem(&m)) return 0;
