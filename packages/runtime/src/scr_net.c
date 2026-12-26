@@ -3651,6 +3651,7 @@ static bool scr_net_sock_dial_ip(ScrNetSocket *s, const ScrStr *ip) {
   if (s->nodelay_set) one = s->nodelay_pref ? 1 : 0;   /* the caller's noDelay */
   else if (s->idle_origin) one = 0;                    /* Node: noDelay defaults off */
   setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof one);
+  if (s->keepalive_pref) scr_net_fd_keepalive(fd, true, s->keepalive_ms);
   int rc = connect(fd, sa, salen);
   if (rc == 0) scr_net_dial_log_clear(s); /* connected at once: no failed attempt to report */
   if (rc == 0 || errno == EINPROGRESS) {
