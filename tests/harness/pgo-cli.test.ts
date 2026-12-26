@@ -186,7 +186,7 @@ console.log("done", acc);
       expect(once).toMatch(/# tier: not seen in the last 1 run/);
       const ours = (text: string): number => names(text).filter((name) => /f\d+/.test(name)).length;
       expect(missed.size, `functions of the program: full ${ours(full)}, after the short run ${ours(once)} of which missed ${missed.size}; ` +
-        `some: ${names(full).slice(0, 12).join(" ")}\nfull run said: ${fullRun.slice(-400)}\nshort run said: ${shortRun.slice(-400)}`).toBeGreaterThanOrEqual(n);
+        `full lists ${names(full).length}, of them sc_ ${names(full).filter((x) => x.startsWith("sc_")).length}: ${names(full).filter((x) => x.startsWith("sc_")).slice(0, 40).join(" ")}\nfull run said: ${fullRun.slice(-400)}\nshort run said: ${shortRun.slice(-400)}`).toBeGreaterThanOrEqual(n);
       expect(names(full).filter((name) => !parseLayoutOrder(once).rank.has(name))).toEqual([]); // nothing of the full run was lost
       expect(short()).toMatch(/# tier: not seen in the last 2 run/);
       expect(names(short()).filter((name) => missed.has(name)).length).toBeLessThan(missed.size / 10);
