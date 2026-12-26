@@ -114,6 +114,20 @@ for (const k of Object.keys(st.cand)) console.log([k, ...Object.values(st).map((
 }
 const prep = Number(process.env.GAP_PERF_REPS || 3)
 const got = {}
+// the hottest instructions of the ten hottest leaf symbols of the binary: a load or a count write that holds most of a function's samples is a cache miss
+function annotate(data, j) {
+  const self = cmdOf('cand')[0].split('/').pop()
+  const tops = j.syms.filter(([d]) => self.startsWith(d) || d.startsWith(self.slice(0, 18)) || /libc/.test(d)).slice(0, 14)
+  console.log(`===== CPU9 compiled rep 0: hottest instructions of the top leaf symbols (percent of the symbol's samples | address: instruction), 3 before each =====`)
+  for (const [d, sym, group, ms] of tops) {
+    const r = spawnSync('perf', ['annotate', '--stdio', '--no-source', '-i', data, '-s', sym], { cwd: TREE, encoding: 'utf8', maxBuffer: 1 << 28, timeout: 600e3 })
+    const ls = String(r.stdout).split('\n').filter((l) => /^\s*(\d+\.\d+)?\s*:\s+[0-9a-f]+:/.test(l))
+    const pc = ls.map((l) => Number(/^\s*(\d+\.\d+)/.exec(l)?.[1] ?? 0))
+    console.log(`--- ${sym} [${d}] ${ms} ms (${group}); ${ls.length} instructions ${ls.length ? '' : String(r.stderr).slice(-300)}`)
+    const hot = pc.map((v, i) => [v, i]).sort((a, b) => b[0] - a[0]).slice(0, 6).filter(([v]) => v >= 3).sort((a, b) => a[1] - b[1])
+    for (const [v, i] of hot) { for (let k = Math.max(0, i - 3); k < i; k++) console.log(`        ${ls[k].replace(/\s+/g, ' ').slice(0, 130)}`); console.log(`  ${v.toFixed(1).padStart(5)} ${ls[i].replace(/\s+/g, ' ').slice(0, 130)}`) }
+  }
+}
 for (const n of listOf('GAP_PERF', ['node', 'cand', 'busy'])) {
   got[n] = []
   for (let k = 0; k < (n === 'busy' ? 1 : prep); k++) {
@@ -128,6 +142,7 @@ for (const n of listOf('GAP_PERF', ['node', 'cand', 'busy'])) {
     const b = spawnSync('bash', ['-c', `perf script -i ${data} --show-mmap-events -F comm,pid,tid,time,period,ip,sym,dso 2>/dev/null | python3 ${ROOT}/harness/gapcpu.py ${pj} ${ARMS[n].node ? 'node' : cmdOf(n)[0]} ${js}`], { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 3600e3 })
     if (b.status !== 0) console.log(b.stderr.slice(-3000))
     if (existsSync(js)) got[n].push(JSON.parse(readFileSync(js, 'utf8')))
+    if (n === 'cand' && k === 0 && existsSync(js)) annotate(data, JSON.parse(readFileSync(js, 'utf8')))
     spawnSync('rm', ['-f', data])
   }
 }
@@ -154,5 +169,10 @@ for (const n of ['cand', 'node']) {
   console.log(`===== CPU6 ${n}: top symbols of rep 0 (rank | ms | ${PH.join('/')} | group | dso | symbol), then its top caller chains =====`)
   ;(got[n][0]?.syms ?? []).forEach(([d, sym, k, v, ph, cs], i) => { console.log(`${i + 1} | ${v} | ${PH.map((p) => ph[p] ?? 0).join('/')} | ${k} | ${d} | ${sym}`); for (const [c, ms] of cs) if (ms >= 3) console.log(`      ${ms} <- ${c}`) })
 }
+const sum = (f, ns) => { const o = {}; for (const k of keys(f, ns)) o[k] = mm(ns[0], (r) => f(r)[k]); return Object.entries(o).sort((a, b) => b[1] - a[1]) }
+console.log('===== CPU7 compiled: group x kind of thing, ms (medians) =====')
+for (const g of keys((r) => r.things, ['cand'])) console.log(`${g}: ` + sum((r) => r.things[g] ?? {}, ['cand']).map(([k, v]) => `${k}=${Math.round(v)}`).join(' '))
+console.log('===== CPU8 compiled rep 0: group, the 40 emitted functions that asked for the most of it, ms =====')
+for (const [g, list] of Object.entries(got.cand?.[0]?.askers ?? {})) { console.log(`--- ${g}`); for (const [f, v] of list) console.log(`${Math.round(v)} | ${f}`) }
 for (const n of ['cand', 'node']) { console.log(`===== CPU4 ${n}: top symbols of rep 0 (ms | dso | symbol) =====`); for (const [d, sym, v] of got[n][0]?.top ?? []) console.log(`${v} | ${d} | ${sym}`) }
 if (db) await db.end()

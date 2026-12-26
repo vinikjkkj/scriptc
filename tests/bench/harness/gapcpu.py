@@ -110,6 +110,19 @@ def node_kind(s, d):
     return 'unclassified'
 kinds, owners, pids, top, threads = collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter(), collections.Counter()
 busy = 0.0; total = 0.0
+# split of the two big groups: by the kind of thing the runtime works on, by leaf symbol, and by the emitted function that asked
+THINGS = [('dyn node', r'scr_dyn|sc_dyn'), ('string', r'scr_str|intern'), ('array', r'scr_arr|sc_arr'), ('map/set', r'scr_map|scr_set'), ('typed record', r'sc_r|sc_release__|sc_rrelease|sc_retain__|sc_gc'),
+          ('closure', r'closure|scr_box|sc_cr|sc_clo'), ('promise/async', r'promise|scr_prom|coro|microtask'), ('bytes', r'scr_bytes|scr_buf'), ('union', r'union'), ('bigint', r'scr_big'), ('cycle/arena', r'scr_cyc|scr_pool')]
+things = collections.defaultdict(collections.Counter); askers = collections.defaultdict(collections.Counter)
+def split(k, chain, ms):
+    if not (k.startswith('allocation') or k.startswith('dyn property') or k.startswith('conversions') or k.startswith('GC')): return
+    thing = None
+    for _, s, _ in chain[:6]:
+        for name_, r in THINGS:
+            if re.search(r, s): thing = name_; break
+        if thing and thing != 'cycle/arena': break
+    things[k][thing or 'other'] += ms
+    askers[k][next((clean(s) for _, s, _ in chain if s.startswith('sc_')), 'no emitted frame')] += ms
 phk = collections.defaultdict(collections.Counter); syms = collections.defaultdict(collections.Counter)
 callers = collections.defaultdict(collections.Counter); skind = {}
 def clean(x): return re.sub(r'file://\S+/(node_modules|tree)/', r'\1/', re.sub(r'/home/runner/\S+?/(node_modules|tree)/', r'\1/', x))[:110]
@@ -127,6 +140,7 @@ for comm, pid, tid, period, chain, tm in samples:
     else: k = comp_kind(s, d, own)
     if node and tid != pid and k != 'GC / cycle collector': k = 'other threads of the program (jit, uv pool)'
     kinds[k] += ms
+    if not node and not iskern: split(k, chain, ms)
     ph = phase(tm); phk[ph][k] += ms
     key = (d.rsplit('/', 1)[-1][:18], clean(s))
     syms[key][ph] += ms; skind[key] = k
@@ -139,7 +153,7 @@ for comm, pid, tid, period, chain, tm in samples:
     if 'scr_lab_busy' in s: busy += ms
     if not node: owners[own + ' | ' + ('kernel' if iskern else k.split(':')[0])] += ms
     top[(d.rsplit('/', 1)[-1][:18], re.sub(r'file://\S+/(node_modules|tree)/', r'\1/', s)[:90])] += ms
-json.dump({'total': total, 'kinds': kinds, 'owners': owners, 'pids': pids, 'threads': threads, 'busy_ms': busy, 'tool': tool, 'resolved': len(res),
+json.dump({'things': things, 'askers': {k: v.most_common(40) for k, v in askers.items()}, 'total': total, 'kinds': kinds, 'owners': owners, 'pids': pids, 'threads': threads, 'busy_ms': busy, 'tool': tool, 'resolved': len(res),
            'phk': phk, 'syms': [[d, s, skind[(d, s)], round(sum(c.values())), {p: round(v) for p, v in c.items()}, [[ch, round(v)] for ch, v in callers[(d, s)].most_common(4)]]
                                 for (d, s), c in sorted(syms.items(), key=lambda kv: -sum(kv[1].values()))[:int(os.environ.get('GAP_SYMS', '90'))]],
            'top': [[d, s, round(v)] for (d, s), v in top.most_common(45)]}, open(sys.argv[3], 'w'))
