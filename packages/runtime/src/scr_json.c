@@ -14309,6 +14309,24 @@ ScrBytes *scr_bytes_from_dyn(ScrBytesElem elem, const ScrDyn *d) {
   return scr_bytes_new(elem, 0);
 }
 
+/* The canonical encoding names as immortal strings (release is a no-op), so naming one costs no allocation. */
+static ScrStr *scr_bo_enc_lit(const char *name) {
+  static const SCR_STR_LIT(5) utf8 = {SCR_STR_IMMORTAL, 4, 4, "utf8"};
+  static const SCR_STR_LIT(4) hex = {SCR_STR_IMMORTAL, 3, 3, "hex"};
+  static const SCR_STR_LIT(7) base64 = {SCR_STR_IMMORTAL, 6, 6, "base64"};
+  static const SCR_STR_LIT(10) base64url = {SCR_STR_IMMORTAL, 9, 9, "base64url"};
+  static const SCR_STR_LIT(7) latin1 = {SCR_STR_IMMORTAL, 6, 6, "latin1"};
+  static const SCR_STR_LIT(6) ascii = {SCR_STR_IMMORTAL, 5, 5, "ascii"};
+  static const SCR_STR_LIT(8) utf16le = {SCR_STR_IMMORTAL, 7, 7, "utf16le"};
+  switch (name[0]) {
+    case 'u': return (ScrStr *)(name[3] == '8' ? (const void *)&utf8 : (const void *)&utf16le);
+    case 'h': return (ScrStr *)&hex;
+    case 'b': return (ScrStr *)(name[6] == 0 ? (const void *)&base64 : (const void *)&base64url);
+    case 'l': return (ScrStr *)&latin1;
+    default: return (ScrStr *)&ascii;
+  }
+}
+
 /* The runtime twin of the frontend's literal-encoding fold
  * (BUF_ENCODINGS, lower-containers.ts) for a RUNTIME-valued encoding:
  * canonicalizes, or throws Node's ERR_UNKNOWN_ENCODING TypeError. The
@@ -14326,9 +14344,7 @@ static ScrStr *scr_dyn_bytes_enc_canon(const ScrStr *raw) {
   };
   for (size_t i = 0; i < sizeof map / sizeof map[0]; i++) {
     size_t n = strlen(map[i].from);
-    if (raw->len == n && memcmp(raw->data, map[i].from, n) == 0) {
-      return scr_str_new(map[i].to, strlen(map[i].to));
-    }
+    if (raw->len == n && memcmp(raw->data, map[i].from, n) == 0) return scr_bo_enc_lit(map[i].to);
   }
   char msg[128];
   int len = snprintf(msg, sizeof msg, "Unknown encoding: %.*s",
@@ -15119,6 +15135,19 @@ ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *a
   *known = true;
   const ScrBytes *b = recv->v.bytes;
   const char *enc = scr_bo_slice_enc(m);
+  if (enc != NULL && recv->buffer) {
+    /* xSlice(start, end) on a Buffer is toString(enc, start, end): the same two index conversions and the same decoder, without building the
+     * encoding name as a string and a box and walking the method names a second time. */
+    double st = scr_dyn_index_arg(args, argc, 0, 0, what);
+    if (scr_exc_pending()) return NULL;
+    double en = scr_dyn_index_arg(args, argc, 1, (double)b->len, what);
+    if (scr_exc_pending()) return NULL;
+    ScrStr *s = scr_bytes_to_str_range(b, scr_bo_enc_lit(strcmp(enc, "ucs2") == 0 ? "utf16le" : enc), st, en);
+    if (scr_exc_pending()) { if (s) scr_str_release(s); return NULL; }
+    ScrDyn *d = scr_dyn_new_str(s);
+    scr_str_release(s);
+    return d;
+  }
   if (enc != NULL) {
     /* xSlice(start, end) is toString(enc, start, end) with Node's validation. */
     ScrStr *encs = scr_str_new(enc, strlen(enc)); /* +1; scr_dyn_new_str retains it, so release our ref below */
