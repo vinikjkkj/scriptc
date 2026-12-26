@@ -1252,6 +1252,7 @@ static void fs_push_chunk(FsTransfer *t, const uint8_t *data, size_t len) {
   if (len == 0 || t->resp == NULL) return;
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)len);
   memcpy(b->data, data, len);
+  scr_bytes_stamp_plain(b); /* Node: a body chunk is a Uint8Array */
   if (t->resp->web != NULL && fs_body_hooks->data(t->resp, b)) return;
   scr_arr_push_ref(t->resp->chunks, b);
 }
