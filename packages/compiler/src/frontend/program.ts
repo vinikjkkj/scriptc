@@ -40,7 +40,7 @@
  *    JSON.parse's wording rather than tsc's, the one message-text delta on
  *    that path (no snapshot pins it). */
 
-import { agentPortPath, programExtendsNodeAgent } from "./node-agent-port.js";
+import { agentPortPath, programNeedsAgentPort } from "./node-agent-port.js";
 import { builtinModules } from "node:module";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
@@ -442,8 +442,8 @@ function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { dispo
     baseRoots.push(...ctx);
     program = ts.createProgram(baseRoots, options, host);
   }
-  // A class extending http.Agent / https.Agent brings in the port of Node's Agent it extends.
-  if (programExtendsNodeAgent(program)) {
+  // A class extending http.Agent / https.Agent, or one constructed with options, brings in the port of Node's Agent.
+  if (programNeedsAgentPort(program)) {
     baseRoots.push(agentPortPath());
     program = ts.createProgram(baseRoots, options, host);
   }
