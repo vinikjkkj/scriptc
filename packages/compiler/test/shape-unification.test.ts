@@ -20,8 +20,8 @@
  *     pass can serve; `the nested pair` below is exactly that shape.
  *   THE OWN-KEY OBLIGATION. A grown shape must not start reporting its added
  *     members to Object.keys. An OPTIONAL-flavored member's unset slot answers
- *     "absent"; a required number or boolean is carried under the own-key mask;
- *     any other required member declines the edge.
+ *     "absent"; a required one is carried under the own-key mask;
+ *     what no mask can hold declines the edge.
  */
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -103,23 +103,23 @@ test("an OPTIONAL extra member is carried: the two shapes become one and the cop
   ).toBe(0);
 });
 
-test("a REQUIRED number member is carried under the own-key mask", () => {
-  const l = lower(PAIR("{ a: number; b: number }", "{ a: number }", "{ a: 1, b: 2 }"));
-  expect(widthHelpers(l.module), "one object is handed on, so nothing is copied").toEqual([]);
-  expect(shapesWith(l.module, "a"), "the narrow shape is gone").toBe(1);
-  expect(
-    shapeWith(l.module, "a", "b")?.ownmask,
-    "a narrow literal leaves `b` unwritten: the mask is what keeps it out of Object.keys",
-  ).toBe(true);
-  expect(sc6004(l)).toBe(0);
+test("a REQUIRED number or string member is carried under the own-key mask", () => {
+  for (const [type, value] of [["number", "2"], ["string", '"2"']] as const) {
+    const l = lower(PAIR(`{ a: number; b: ${type} }`, "{ a: number }", `{ a: 1, b: ${value} }`));
+    expect(widthHelpers(l.module), "one object is handed on, so nothing is copied").toEqual([]);
+    expect(shapesWith(l.module, "a"), "the narrow shape is gone").toBe(1);
+    expect(
+      shapeWith(l.module, "a", "b")?.ownmask,
+      "a narrow literal leaves `b` unwritten: the mask is what keeps it out of Object.keys",
+    ).toBe(true);
+    expect(sc6004(l)).toBe(0);
+  }
 });
 
-test("a REQUIRED string member declines: its unwritten slot has no value to hold", () => {
-  const l = lower(PAIR("{ a: number; b: string }", "{ a: number }", '{ a: 1, b: "2" }'));
-  expect(shapesWith(l.module, "a"), "the shapes stay apart").toBe(2);
-  expect(widthHelpers(l.module), "...and the pair is a view of the wide record, not a copy").toEqual([]);
-  expect(hasView(l.module), "the view is the declined edge's answer").toBe(true);
-  expect(sc6004(l), "no copy, so SC6004 has nothing to advise about").toBe(0);
+test("a REQUIRED member a spread literal builds declines: that literal writes no mask", () => {
+  const l = lower(PAIR("{ a: number; b: number }", "{ a: number }", "{ ...{ a: 1, b: 2 } }"));
+  expect(shapesWith(l.module, "a"), "the shapes stay apart").toBeGreaterThan(1);
+  expect(sc6004(l)).toBe(0);
 });
 
 test("the cap is +2 members: a third declines the whole edge", () => {
