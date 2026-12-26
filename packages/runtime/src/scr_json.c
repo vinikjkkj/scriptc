@@ -2905,10 +2905,11 @@ void scr_nw_ext_store(ScrDyn **ext, unsigned idx, unsigned n, ScrDyn *v) {
   if (a == NULL || a->kind != SCR_DYN_ARR) {
     ScrDyn *old = a;
     a = scr_dyn_new_arr();
-    /* `n` is the entry count in its low byte and, above it, one bit per COLD field (entry 16+k) that starts as the absent marker (the compiler's narrowExtArg): a class
-     * with no cold field passes its plain field count, so the high bits are 0 and every entry starts undefined, as before. */
-    const unsigned len = n & 0xffu, absent = n >> 8;
-    for (unsigned i = 0; i < len; i++) scr_dyn_arr_push_slot(a, (i >= 16 && ((absent >> (i - 16)) & 1u)) ? scr_dyn_absent() : scr_dyn_undefined()); /* _slot: scr_dyn_arr_push turns the absent marker into undefined */
+    /* `n` (the compiler's narrowExtArg): the entry count in the low byte, the first COLD entry in the second and, above it, one bit per cold field that starts as the
+     * absent marker. A class with no cold field passes its plain field count: no bit is set and every entry starts undefined. The buffer is sized exactly: it never grows. */
+    const unsigned len = n & 0xffu, cold = (n >> 8) & 0xffu, absent = n >> 16;
+    scr_dyn_arr_reserve(a, len);
+    for (unsigned i = 0; i < len; i++) scr_dyn_arr_push_slot(a, (i >= cold && ((absent >> (i - cold)) & 1u)) ? scr_dyn_absent() : scr_dyn_undefined()); /* _slot: scr_dyn_arr_push turns the absent marker into undefined */
     *ext = a;
     scr_dyn_release(old); /* the undefined the field was initialised with: immortal, a no-op */
   }

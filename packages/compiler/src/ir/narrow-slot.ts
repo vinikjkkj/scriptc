@@ -10,7 +10,7 @@
  *  - no struct view (`%class:<C>`) names the class, no unionDisc names the field.
  * A class is worth a narrow block when it has at least NARROW_MIN_FIELDS such fields (the mask word and the overflow pointer cost 16 B).
  * COLD fields ride the same block: a dyn field that no constructor writes and that starts as the ABSENT marker (`absentInit`: prototype data under an instance name, a lazily
- *    filled cache) owns no struct word and no lane; it is entry 16+k of the overflow array and reads as the absent marker until a write (ir/nodes.ts narrowSlotOf). A class with
+ *    filled cache) owns no struct word and no lane; it is entry (lane fields + k) of the overflow array and reads as the absent marker until a write (ir/nodes.ts narrowSlotOf). A class with
  *    at least NARROW_MIN_FIELDS cold fields is narrowed even without lane fields.
  * SCRIPTC_NARROW_WHY=1 prints one `NARROW class <name> fields=<n> [<list>]` line per class with at least one eligible field, and a refusal line per
  * constructor-written dyn field of an otherwise standalone class that failed a condition, with the reason. */
