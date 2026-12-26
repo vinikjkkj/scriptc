@@ -3307,6 +3307,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       }
       if (strcmp(e->key, "timeout") == 0 && v->kind == SCR_DYN_NUM) {
         idle_ms = v->v.num;
+        if (idle_ms != 0 && !scr_net_timer_duration(&idle_ms, "msecs")) ok = false;
         continue;
       }
       /* null is "not given", and so is a falsy path or socket */
