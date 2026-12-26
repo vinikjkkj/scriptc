@@ -607,6 +607,11 @@ typedef struct ScrTlsSock {
   ScrNetSocket *sock; /* BORROWED: the tctx lives and dies with the socket */
   ScrTlsSrv *srv;     /* +1 server side, NULL client side */
   ScrTlsCli *cli;     /* owned client side, NULL server side */
+  /* TLS inside TLS (tls.connect over a socket that already speaks it): the
+   * layer this one reads and writes through, owned. The socket's transport is
+   * the outermost layer of the chain; `covered` marks the ones below it. */
+  struct ScrTlsSock *under;
+  bool covered;
   bool notify_sent;
   /* plaintext bytes of the record a write left queued (0 = none), see scr_tls_xwrite */
   size_t wpend;
@@ -662,8 +667,17 @@ static int scr_tls_vrfy_cb(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t
 /* The BIOs: nonblocking fd I/O in mbedTLS's own convention. A send that
  * would block arms the socket's write filter so the handshake resumes on
  * writability. */
+static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n);
+static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n);
+
 static int scr_tls_bio_send(void *ctx, const unsigned char *buf, size_t len) {
   ScrTlsSock *t = (ScrTlsSock *)ctx;
+  if (t->under != NULL) {
+    /* the layer below arms the write filter itself when the fd is full */
+    ssize_t w = scr_tls_xwrite(t->under, (const char *)buf, len);
+    if (w >= 0) return (int)w;
+    return errno == EAGAIN ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_CONN_RESET;
+  }
   int fd = scr_net_sock_fd(t->sock);
   if (fd < 0) return MBEDTLS_ERR_NET_CONN_RESET;
   ssize_t n = scr_net_write_nosig(fd, buf, len); /* a closed peer: EPIPE, not SIGPIPE */
@@ -681,9 +695,17 @@ static int scr_tls_bio_recv(void *ctx, unsigned char *buf, size_t len) {
   int fd = scr_net_sock_fd(t->sock);
   if (fd < 0) return MBEDTLS_ERR_NET_CONN_RESET;
   /* bytes a consumer peeked and unshifted (the demux path) re-enter the
-   * stream here, ahead of the kernel's */
-  size_t took = scr_net_sock_take_buffered(t->sock, (char *)buf, len);
-  if (took > 0) return (int)took;
+   * stream here, ahead of the kernel's. They belong to what the outermost
+   * layer carries, so a covered layer leaves them alone. */
+  if (!t->covered) {
+    size_t took = scr_net_sock_take_buffered(t->sock, (char *)buf, len);
+    if (took > 0) return (int)took;
+  }
+  if (t->under != NULL) {
+    ssize_t r = scr_tls_xread(t->under, (char *)buf, len);
+    if (r >= 0) return (int)r;
+    return errno == EAGAIN ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_CONN_RESET;
+  }
   ssize_t n = read(fd, buf, len);
   if (n >= 0) return (int)n; /* 0 = EOF; mbedTLS maps it to CONN_EOF */
   if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
@@ -2068,6 +2090,12 @@ static int scr_tls_handshake(void *tctx) {
     if (c <= 0) return c;
   }
   if (t->sni_state == SCR_SNI_WAIT) return 0; /* the callback is deciding */
+  if (t->under != NULL && !t->under->established) {
+    /* connected over a TLS socket whose own handshake has not finished */
+    int below = scr_tls_handshake(t->under);
+    if (below != 1) return below;
+    t->under->established = true;
+  }
   scr_tls_current = t;
   int r = mbedtls_ssl_handshake(&t->ssl);
   /* a ticket absorbed mid-handshake is not a handshake failure: keep going,
@@ -2152,7 +2180,8 @@ static bool scr_tls_pending(void *tctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
   return mbedtls_ssl_check_pending(&t->ssl) != 0 ||
          mbedtls_ssl_get_bytes_avail(&t->ssl) > 0 ||
-         (t->pending_session != NULL && t->established);
+         (t->pending_session != NULL && t->established) ||
+         (t->under != NULL && scr_tls_pending(t->under));
 }
 
 static void scr_tls_shutdown_write(void *tctx) {
@@ -2160,6 +2189,7 @@ static void scr_tls_shutdown_write(void *tctx) {
   if (t->notify_sent) return;
   t->notify_sent = true;
   (void)mbedtls_ssl_close_notify(&t->ssl); /* best effort; EAGAIN drops it */
+  if (t->under != NULL) scr_tls_shutdown_write(t->under);
 }
 
 static void scr_tls_free(void *tctx) {
@@ -2172,6 +2202,7 @@ static void scr_tls_free(void *tctx) {
   scr_net_ls_drop(&t->session_ls);
   free(t->hello);
   scr_secure_ctx_release(t->sni_ctx);
+  if (t->under != NULL) scr_tls_free(t->under);
   scr_tlssock_free_note();
   free(t);
 }
@@ -2188,8 +2219,13 @@ static void scr_tls_after_connect(void *tctx) {
 static void scr_tls_trace(void *tctx, ScrTraceVisit visit, void *ctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
   for (size_t i = 0; i < t->session_ls.n; i++) visit(t->session_ls.ls[i].cb, ctx);
+  if (t->under != NULL) scr_tls_trace(t->under, visit, ctx);
 }
-static void scr_tls_forget(void *tctx) { ((ScrTlsSock *)tctx)->session_ls.n = 0; }
+static void scr_tls_forget(void *tctx) {
+  ScrTlsSock *t = (ScrTlsSock *)tctx;
+  t->session_ls.n = 0;
+  if (t->under != NULL) scr_tls_forget(t->under);
+}
 
 static const ScrNetTransportOps SCR_TLS_OPS = {
   .xread = scr_tls_xread,
@@ -2281,6 +2317,8 @@ static void scr_tls_cli_wrap(ScrNetSocket *sock, void *ctx) {
   mbedtls_ssl_set_verify(&t->ssl, &scr_tls_vrfy_cb, t);
   t->sock = sock;
   t->cli = cli; /* the tctx owns the per-request config now */
+  t->under = (ScrTlsSock *)scr_net_sock_transport_ctx_for(sock, &SCR_TLS_OPS);
+  if (t->under != NULL) t->under->covered = true;
   mbedtls_ssl_set_bio(&t->ssl, t, scr_tls_bio_send, scr_tls_bio_recv, NULL);
   scr_net_sock_set_transport(sock, &SCR_TLS_OPS, t);
 }
@@ -3369,10 +3407,6 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
       }
       if (strcmp(e->key, "socket") == 0 && v->kind == SCR_DYN_HANDLE && v->v.handle.tag == SCR_DYNH_NET_SOCKET) {
         under = (ScrNetSocket *)v->v.handle.ptr;
-        if (scr_net_sock_encrypted(under)) {
-          scr_tls_opt_fence("tls.connect", e->key, "TLS inside an existing TLS connection is not implemented");
-          ok = false;
-        }
         continue;
       }
       /* null is "not given", and so is a falsy path or socket */
@@ -3416,6 +3450,7 @@ ScrNetSocket *scr_tls_connect_dyn(double port, ScrStr *host /*borrowed, nullable
   if (under != NULL) {
     /* the connection is upgraded in place: what it carries from here is the TLS stream */
     s = scr_net_sock_retain(under);
+    scr_net_sock_drop_readers(s);
     if (cb != NULL) scr_net_sock_on_established(s, cb);
   } else {
     s = scr_net_connect_host(port, dial_host, cb); /* cb fires post-handshake — secureConnect */
