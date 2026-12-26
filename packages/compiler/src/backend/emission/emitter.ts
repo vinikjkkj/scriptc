@@ -311,6 +311,15 @@ export function splitPartCount(bodyBytes: number): number {
   return Math.max(2, Math.min(SPLIT_MAX_PARTS, Math.ceil(bodyBytes / SPLIT_PART_BYTES)));
 }
 
+/** Where main() (or the library's init) turns on the pairing of an error with its dynamic node, resolved once the text is whole. */
+const ERROR_PAIRING_MARK = "  /* error pairing */";
+
+/** Only a program that calls into the dynamic tree can hold an error as a dynamic value; every other one must not link the pairing. */
+function stampErrorPairing(out: string[]): void {
+  const dynamic = out.some((line) => line.includes("scr_dyn_") || line.includes("scr_caught_to_dyn"));
+  for (let i = 0; i < out.length; i++) if (out[i] === ERROR_PAIRING_MARK) out[i] = dynamic ? "  scr_error_pairing_init();" : "";
+}
+
 export class CEmitter {
   readonly lines: string[] = [];
   indent = 0;
@@ -1799,6 +1808,7 @@ export class CEmitter {
       // loop — the profile-declared external symbols instead. Everything
       // above is unchanged (still all internal linkage).
       this.emitLibEntries(out, globals);
+      stampErrorPairing(out);
       out.splice(trapHelperSlot, 0, ...this.dcCountDefs(), ...this.rkCountDefs(), ...this.sharedTrapDefs());
       return { header: null, units: [out.join("\n")] };
     }
@@ -1979,6 +1989,7 @@ export class CEmitter {
       // the uncaught printer's Error-range test agree between runtime-made
       // and compiled error objects) — stamp them before any code runs.
       ...this.errorVtStampLines(),
+      ERROR_PAIRING_MARK,
       // The runtime emitter vtable's interval, when the program touches
       // node:events (the class def rides the module exactly then).
       ...emitterVtStampLines(this),
@@ -2211,6 +2222,7 @@ export class CEmitter {
     );
     const trapLines = [...this.dcCountDefs(), ...this.rkCountDefs(), ...this.sharedTrapDefs()];
     out.splice(trapHelperSlot, 0, ...trapLines);
+    stampErrorPairing(out);
     if (nParts <= 1) return { header: null, units: [out.join("\n")] };
     return this.assembleParts(out, banner, out.slice(0, trapHelperSlot),
       bodyStart + trapLines.length, bodyEnd + trapLines.length, nParts);
@@ -2363,6 +2375,7 @@ export class CEmitter {
       `  sc_lib_release_globals();`,
       `  scr_library_reset();`,
       ...this.errorVtStampLines(),
+      ERROR_PAIRING_MARK,
       ...emitterVtStampLines(this),
       `  ${mangleFunction(this.mod.entry)}();`,
       `  scr_library_check_exc();`,

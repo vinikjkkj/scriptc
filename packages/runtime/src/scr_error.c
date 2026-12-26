@@ -33,6 +33,7 @@ void scr_error_set_traced(void) { scr_error_traced = true; scr_error_headered = 
  * candidate) or when the checked-dynamic tree is linked: an error and the dyn node built for it hold each other (scr_json.c), so
  * the collector must be able to walk the pair. In the second case alone only scr_error_ring_release makes a candidate. */
 static void (*scr_error_ring_release)(struct ScrError *e) = NULL;
+bool scr_error_has_header(void) { return scr_error_headered; }
 void scr_error_install_ring(void (*fn)(struct ScrError *e)) {
   scr_error_headered = true;
   scr_error_ring_release = fn;

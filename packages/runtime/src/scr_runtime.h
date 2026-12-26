@@ -1162,6 +1162,8 @@ void scr_throw_domex_str(const char *name, ScrStr *message);
 void scr_error_set_traced(void);
 /* scr_json.c: errors get a cycle header, and a release that leaves a bagged error alive is reported (the error/dyn pair). */
 void scr_error_install_ring(void (*fn)(struct ScrError *e));
+bool scr_error_has_header(void);
+void scr_error_pairing_init(void); /* scr_json.c */
 
 /* Allocate + initialize (name = the kind's builtin name, message retained
  * from the borrowed argument; NULL means ""). Returns +1. */
