@@ -35,7 +35,7 @@ import { erasableSuperDelegation } from "./lower-emitter.js";
 import { emitOverrideShapeReason, emitSpecSuperForward, emitterRooted, lowerEmitterSuperCall, type EmitOverrideRec } from "./lower-emitter.js";
 import { declSymbolOf, identifierIndexOf } from "./lower-modules.js";
 import { erasedViewOfRef, viewBaseOfInstance, withoutErasedViews } from "./lower-erasedview.js";
-import { boundedKeyValuesOf, uniqueSymbolKeyOf } from "./lower-exprs.js";
+import { boundedKeyValuesOf, bufferValueOf, uniqueSymbolKeyOf } from "./lower-exprs.js";
 import { isNetSocketCtor, lowerHttpAgentNew, lowerHttpServerNew, lowerNetSocketNew } from "./lower-server.js";
 import { ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedClassSymbolOf, ambientUndefinedFnSymbolOf, fenceEarlyAliasUse, fenceEarlyNsMemberRef, nsMemberIdentOf, nsUndefRead } from "./lower-namespaces.js";
 import { classSourceText } from "../fn-srctext.js";
@@ -12342,6 +12342,18 @@ function lowerNodeSqliteNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): Ir
     return { kind: "libCall", fn: "dyn.construct", args: [callee, pack, what], type: DYN, loc };
 }
 
+/** `new Blob(parts, options)` / `new File(parts, name, options)`: the runtime's Blob and File classes are function objects of the
+ * checked-dynamic tree (scr_buffer_val.c), so the construction is an ordinary dynamic one. */
+function lowerBlobNew(L: Lowerer, expr: ts.NewExpression, loc: SrcLoc): IrExpr | null {
+  const callee = expr.expression;
+  if (!ts.isIdentifier(callee) || (callee.text !== "Blob" && callee.text !== "File") || !L.isStdlibGlobal(callee, callee.text)) return null;
+  const argNodes = expr.arguments ?? ([] as unknown as ts.NodeArray<ts.Expression>);
+  if (argNodes.some((a) => ts.isSpreadElement(a))) return null;
+  const pack: IrExpr = { kind: "dynArrLit", elems: argNodes.map((a) => L.lowerExprExpecting(a, DYN)), type: DYN, loc };
+  const what: IrExpr = { kind: "strLit", value: callee.text, type: STRING, loc };
+  return { kind: "libCall", fn: "dyn.construct", args: [bufferValueOf(callee.text === "Blob" ? 12 : 13, loc), pack, what], type: DYN, loc };
+}
+
 const nodeSqlitePrograms = new WeakMap<ts.Program, boolean>();
 
 function programNamesNodeSqlite(L: Lowerer): boolean {
@@ -12378,6 +12390,8 @@ export function lowerNew(L: Lowerer, expr: ts.NewExpression): IrExpr {
       // exactly as the sqlite row below is, so it runs before the
       // "constructing values other than classes declared in the
       // program" refusal at the end of this function.
+      const blob = lowerBlobNew(L, expr, loc);
+      if (blob !== null) return blob;
       const nodeSqlite = lowerNodeSqliteNew(L, expr, loc);
       if (nodeSqlite !== null) return nodeSqlite;
       const rtc = lowerWrtcNew(L, expr);
