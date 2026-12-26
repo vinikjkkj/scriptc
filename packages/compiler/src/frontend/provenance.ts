@@ -874,6 +874,48 @@ function sourceAliasesOf(pkgDir: string): Record<string, string[]> | undefined {
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+const assignmentFieldsMemo = new Map<string, boolean>();
+
+/** True when the tsconfig chain above `fileName` publishes class fields as ASSIGNMENTS (useDefineForClassFields false,
+ * said or implied by a target below ES2022): the JavaScript Node runs has no statement for a field without an
+ * initializer. A chain that names no target says nothing, and the field keeps define semantics. */
+export function publishesFieldsAsAssignments(fileName: string): boolean {
+  const start = dirname(fileName);
+  const known = assignmentFieldsMemo.get(start);
+  if (known !== undefined) return known;
+  let dir = start;
+  while (!isFile(join(dir, "tsconfig.json")) && dirname(dir) !== dir) dir = dirname(dir);
+  let target: string | undefined;
+  let define: boolean | undefined;
+  const seen = new Set<string>();
+  const load = (file: string): void => {
+    const abs = resolve(file);
+    if (seen.has(abs) || !isFile(abs)) return;
+    seen.add(abs);
+    const json = readJson(abs);
+    if (json === null) return;
+    const o = (json["compilerOptions"] ?? {}) as Record<string, unknown>;
+    if (define === undefined && typeof o["useDefineForClassFields"] === "boolean") define = o["useDefineForClassFields"];
+    if (target === undefined && typeof o["target"] === "string") target = o["target"].toLowerCase();
+    const ext = json["extends"];
+    for (const e of typeof ext === "string" ? [ext] : Array.isArray(ext) ? ext : []) {
+      if (typeof e !== "string") continue;
+      const named = e.endsWith(".json") ? e : `${e}.json`;
+      if (e.startsWith("./") || e.startsWith("../")) load(join(dirname(abs), named));
+      else {
+        // A workspace package of the same checkout ("tsconfig/base.json" beside the packages).
+        let up = dirname(abs);
+        while (!isFile(join(up, named)) && dirname(up) !== up) up = dirname(up);
+        load(join(up, named));
+      }
+    }
+  };
+  load(join(dir, "tsconfig.json"));
+  const answer = define === false || (define === undefined && target !== undefined && /^es(3|5|6|201[5-9]|202[01])$/.test(target));
+  assignmentFieldsMemo.set(start, answer);
+  return answer;
+}
+
 /* ── the pipeline ─────────────────────────────────────────────────────── */
 
 interface ManifestEntry {
