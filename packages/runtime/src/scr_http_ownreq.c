@@ -1541,6 +1541,22 @@ static ScrDyn *own_invoke(ScrHttpClientReq *c, ScrDyn *self, const char *method,
 static const char *const GETTERS[] = { "errored", "closed", "writableFinished", "writableObjectMode", "writableLength",
   "writableHighWaterMark", "writableCorked", "headersSent", "writableEnded", "writableNeedDrain", NULL };
 
+/* req.constructor: one function named ClientRequest for every such request. */
+static ScrDyn *ctor_fn = NULL;
+
+static void ctor_teardown(void) {
+  scr_dyn_release(ctor_fn);
+  ctor_fn = NULL;
+}
+
+static ScrDyn *own_ctor(void) {
+  if (ctor_fn == NULL) {
+    ctor_fn = make_fn(&noop_thunk_call, undef(), NULL, 3, "ClientRequest");
+    atexit(&ctor_teardown);
+  }
+  return scr_dyn_retain(ctor_fn);
+}
+
 static ScrDyn *own_get(ScrHttpClientReq *c, const char *key, size_t key_len) {
   ScrOwn *o = (ScrOwn *)scr_http_client_own(c);
   if (strcmp(key, "path") == 0) return scr_dyn_retain(o->path);
@@ -1571,6 +1587,7 @@ static ScrDyn *own_get(ScrHttpClientReq *c, const char *key, size_t key_len) {
   }
   ScrDyn *v = scr_dyn_obj_get(o->st, key, key_len);
   if (v != NULL) return scr_dyn_retain(v);
+  if (strcmp(key, "constructor") == 0) return own_ctor();
   int i = member_of(key);
   if (i < 0) return NULL;
   if (o->methods == NULL) o->methods = scr_dyn_new_obj_null_proto();
