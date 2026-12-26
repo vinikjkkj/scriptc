@@ -19758,6 +19758,31 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27112-listen-four-arguments.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27112-listen-four-arguments.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27113-arraybuffer-as-a-value.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27113-arraybuffer-as-a-value.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27114-live-table-member-replaced/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27114-live-table-member-replaced/lib.cjs",
+    "<repo>/tests/corpus/27114-live-table-member-replaced/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27115-element-read-of-an-unset-buffer.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27115-element-read-of-an-unset-buffer.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27116-upgraded-socket-delivers-error-to-its-listeners.cjs": {
    "order": [
     "<repo>/tests/corpus/27116-upgraded-socket-delivers-error-to-its-listeners.cjs"
@@ -19767,6 +19792,12 @@
   "<repo>/tests/corpus/2712-number-tostring-radix.ts": {
    "order": [
     "<repo>/tests/corpus/2712-number-tostring-radix.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27120-emitter-event-names-known-at-run-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27120-emitter-event-names-known-at-run-time.cjs"
    ],
    "diags": []
   },
