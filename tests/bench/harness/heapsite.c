@@ -15,6 +15,7 @@
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
 
 extern void *__libc_malloc(size_t);
@@ -35,6 +36,14 @@ static __thread int busy;
 static int on;
 static volatile sig_atomic_t want_now; /* HS_SIG=1: SIGUSR2 freezes the snapshot at the live state of that instant */
 static int frozen;
+static int shots;
+static char shot_path[1100];
+static long rss_kb(void) {
+  long pages = 0, res = 0;
+  FILE *s = fopen("/proc/self/statm", "r");
+  if (s != NULL) { if (fscanf(s, "%ld %ld", &pages, &res) != 2) res = 0; fclose(s); }
+  return res * (sysconf(_SC_PAGESIZE) / 1024);
+}
 static long long live, peak, lost, dirty, nstacks;
 static struct mallinfo2 peak_mi;
 /* HS_PIN=1: at every 4 MiB of new peak, the free runs of the brk heap between live blocks (by size), and the live blocks standing in pages that are
@@ -282,13 +291,13 @@ int mprotect(void *a, size_t n, int prot) {
 int munmap(void *a, size_t n) { del(a); return (int)syscall(SYS_munmap, a, n); }
 
 static const char *outpath;
-static void dump(void) {
-  if (!on || outpath == NULL) return;
+static void dump_to(const char *to) {
+  if (!on || to == NULL) return;
   busy = 1;
   pthread_mutex_lock(&lock);
   if (dirty) {
     char tmp[1024];
-    snprintf(tmp, sizeof tmp, "%s.tmp", outpath);
+    snprintf(tmp, sizeof tmp, "%s.tmp", to);
     FILE *o = fopen(tmp, "w");
     if (o != NULL) {
       fprintf(o, "PEAK %lld lost=%lld stacks=%lld\n", peak, lost, nstacks);
@@ -317,26 +326,44 @@ static void dump(void) {
         fclose(m);
       }
       fclose(o);
-      rename(tmp, outpath);
+      rename(tmp, to);
     }
     dirty = 0;
   }
   pthread_mutex_unlock(&lock);
   busy = 0;
 }
+static void dump(void) { if (getenv("HS_SIG") == NULL) dump_to(outpath); }
 static void on_sig(int s) { (void)s; want_now = 1; }
 static void take_now(void) {
   busy = 1;
   pthread_mutex_lock(&lock);
   for (uint32_t i = 0; i < NSTACK; i++) { stacks[i].pbytes = stacks[i].bytes; stacks[i].pcount = stacks[i].count; }
-  peak = live; peak_mi = mallinfo2(); frozen = 1; dirty = 1;
-  if (hold_on) hold_scan();
+  peak = live; peak_mi = mallinfo2(); dirty = 1;
+  if (heap_lo != NULL && cells != NULL) { pin_peak = live; pin_scan(); }
   pthread_mutex_unlock(&lock);
+  snprintf(shot_path, sizeof shot_path, "%s.%d", outpath, ++shots);
+  busy = 0;
+  dump_to(shot_path);
+  busy = 1;
+  long r0 = rss_kb();
+  struct timespec a, b;
+  clock_gettime(CLOCK_MONOTONIC, &a);
+  int released = malloc_trim(0);
+  clock_gettime(CLOCK_MONOTONIC, &b);
+  long r1 = rss_kb();
+  struct mallinfo2 m = mallinfo2();
+  FILE *o = fopen(shot_path, "a");
+  if (o != NULL) {
+    fprintf(o, "TRIM rss_before_kb=%ld rss_after_kb=%ld released=%d us=%ld arena_kb=%zu inuse_kb=%zu free_kb=%zu mmapped_kb=%zu topfree_kb=%zu\n", r0, r1, released,
+      (long)((b.tv_sec - a.tv_sec) * 1000000L + (b.tv_nsec - a.tv_nsec) / 1000L), m.arena / 1024, m.uordblks / 1024, m.fordblks / 1024, m.hblkhd / 1024, m.keepcost / 1024);
+    fclose(o);
+  }
   busy = 0;
 }
 static void *writer(void *x) {
   (void)x;
-  for (;;) { usleep(250000); if (want_now && !frozen) take_now(); dump(); }
+  for (;;) { usleep(250000); if (want_now) { want_now = 0; take_now(); } dump(); }
   return NULL;
 }
 void _Exit(int c) { dump(); syscall(SYS_exit_group, c); __builtin_unreachable(); }
@@ -371,7 +398,7 @@ __attribute__((constructor)) static void hs_init(void) {
     blks = raw_mmap(sizeof(Blk) * (size_t)NBLK);
     hold_on = blks != NULL;
   }
-  if (getenv("HS_SIG") != NULL) signal(SIGUSR2, on_sig);
+  if (getenv("HS_SIG") != NULL) { frozen = 1; signal(SIGUSR2, on_sig); }
   busy = 0;
   on = 1;
   hs_plant_three_mib();

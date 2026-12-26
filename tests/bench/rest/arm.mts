@@ -63,6 +63,12 @@ const times: any = { spawn: Date.now() - t0 }
 client.on('exit', (c, s) => { exited = { code: c, signal: s } })
 
 const results: any[] = []
+async function idleAt(n: number) {
+    if (!process.env.RR_HS_SIG) return
+    const { smapsAt } = await import('../harness/smapsat.mjs' as string)
+    try { console.log(`IDLEAT ${n} ${smapsAt(client.pid, process.env.RR_SMAPS_EXE!)}`) } catch (e) { console.log(String(e)) }
+    if (exeArgs.length > 0) { client.kill('SIGUSR2'); await sleep(3000) }
+}
 async function req(method: string, path: string, body?: any) {
     const o: any = { method, headers: {} }
     if (body !== undefined) { o.body = typeof body === 'string' ? body : JSON.stringify(body); o.headers['content-type'] = 'application/json' }
@@ -85,7 +91,7 @@ try {
     await self.sendMessage(buildAppStateSyncKeyShareMessage({ keys } as any))
     times.keyShareSent = Date.now() - t0
     await sleep(3000)
-    if (process.env.RR_HS_SIG) { client.kill('SIGUSR2'); await sleep(2000) } // lab: heap snapshot, connected and idle
+    await idleAt(1) // lab: connected and idle, before the requests
     for (let c = 1; c <= 2; c++) {
         await self.sendHistorySync({ chunkOrder: c, progress: c * 50, conversations: Array.from({ length: 3 }, (_, i) => ({
             id: `55119${100000 + c * 1000 + i}@s.whatsapp.net`, name: `Contact ${c}-${i}`, unreadCount: i,
@@ -119,6 +125,7 @@ try {
     await req('POST', '/x', 'not json at all')
     await sleep(2000)
     for (const g of ['/store/messages?thread=55119101000@s.whatsapp.net', '/store/threads', '/store/counts', '/events']) await req('GET', g)
+    await sleep(3000); await idleAt(2) // lab: idle after all the requests
     await req('POST', '/s/drive/shutdown')
 } catch (e) { results.push({ driverError: String(e) }) }
 for (let i = 0; i < 40 * SLOW && exited === null; i++) await sleep(250)

@@ -18,7 +18,7 @@ rep('                    await sender.sendConversation(', '                    w
 rep('        const groupSendChains = groups.map(', '        let issued = 0\n        const groupSendChains = groups.map(', 1)
 rep('                await group.designatedSender.sendGroupConversation(\n', '                while (INFLIGHT > 0 && issued - received >= INFLIGHT) await new Promise<void>((r) => setTimeout(r, 1))\n                issued += 1\n                await group.designatedSender.sendGroupConversation(\n', 1)
 // idle windows
-const idle = (tag) => `    console.log('@@IDLE ${tag} begin')\n    await new Promise<void>((r) => setTimeout(r, 5000))\n    console.log('@@IDLE ${tag} end')\n`
+const idle = (tag) => `    console.log('@@IDLE ${tag} begin')\n    await new Promise<void>((r) => setTimeout(r, 10000))\n    console.log('@@IDLE ${tag} end')\n`
 rep("    if (config.scenarios.has('send_1to1')) {\n        await runOne(", idle('before') + "    if (config.scenarios.has('send_1to1')) {\n        await runOne(", 1)
 rep("scenarioRecvGroup(client, groups, config.messages))\n    }\n", "scenarioRecvGroup(client, groups, config.messages))\n    }\n" + idle('after'), 1)
 writeFileSync(file, t)

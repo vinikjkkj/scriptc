@@ -16,6 +16,7 @@ for l in open(dumpf):
     elif l.startswith('P '):
         f = l.split(); pins.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
     elif l.startswith('PINSUM'): pinsum = l.rstrip()
+    elif l.startswith('TRIM'): head.append(l.rstrip())
     elif l.startswith('RUN '): runs.append([int(x) for x in l.split()[1:]])
     elif l.startswith('M '):
         f = l[2:].split()
