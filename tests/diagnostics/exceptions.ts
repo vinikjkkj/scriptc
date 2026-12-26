@@ -1,8 +1,8 @@
-try {
-  throw "boom";
-} catch ({ message }: any) {
-  console.log("destructuring catch bindings are fenced");
-}
+// Destructuring catch bindings compile (corpus 27456): no fence here.
+//
+//
+//
+//
 function f(): number {
   try {
     console.log("body");

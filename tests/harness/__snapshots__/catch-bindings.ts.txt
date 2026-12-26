@@ -5,15 +5,6 @@ catch-bindings.ts:21:7 - error SC1090: 'instanceof' on a catch binding against t
      |       ^~~~~~~~~~~~~~~~~~~~~~~
   22 |     // standalone classes carry no vtable for the payload test
 
-catch-bindings.ts:28:10 - error SC1062: destructuring catch clause bindings are not supported yet
-
-  27 |   throw 4;
-  28 | } catch ({ message }: any) {
-     |          ^~~~~~~~~~~~~~~~
-  29 |   // destructuring patterns stay out
-
-  hint: bind an identifier (catch (e)) and narrow it — 'e instanceof Error' exposes .name/.message, typeof tests expose primitives
-
 catch-bindings.ts:35:3 - error SC1090: assignments to catch bindings are not supported yet
 
   34 | } catch (e) {
