@@ -15,6 +15,7 @@ cp $CT/transport/rpc-frame.ts $BENCH_DIR/src/__inspector-stub.ts "$D/"
 if [ "$BN" = messaging ]; then
   for l in uniqueids clientonly noprofile phasemarks qrparse glue; do $BENCH_NODE $H/ladder-$l.mjs "$D"; done
 fi
+[ "${DELAY:-0}" = 1 ] && $BENCH_NODE $H/ladder-recvtime.mjs "$D"
 KEEP=$([ "$S" = memory ] && echo none || echo "$S") $BENCH_NODE $H/ladder-onestore.mjs "$D"
 if [ "$S" = mysql ] || [ "$S" = postgres ]; then KEEP=$S $BENCH_NODE $H/ladder-notrace.mjs "$D"; fi
 if [ "$S" = postgres ]; then $BENCH_NODE $H/ladder-pgstatic.mjs "$D"; fi

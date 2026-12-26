@@ -31,21 +31,41 @@ async function dump() {
   return out
 }
 const runs = []
+// DELAY=1: receive time (the listener's RECVT line) against the server's arrival of the INSERT that carries the message id (general log)
+const DELAY = process.env.DELAY === '1'
+const pct = (v, p) => v.length ? v[Math.min(v.length - 1, Math.floor(p * v.length))] : '-'
+async function delays(scenario, label, rep, errs) {
+  const [log] = await conn.query("SELECT UNIX_TIMESTAMP(event_time) * 1000 AS t, CONVERT(argument USING latin1) AS q FROM mysql.general_log WHERE command_type = 'Execute' AND argument LIKE 'INSERT%mailbox\\_messages%' ORDER BY event_time")
+  const recv = new Map()
+  for (const m of errs.matchAll(/^RECVT (\S+) (\d+)$/gm)) if (!recv.has(m[1])) recv.set(m[1], Number(m[2]))
+  const first = new Map(), batches = []
+  for (const r of log) {
+    const ids = [...new Set(r.q.match(/3EB0[0-9A-F]{19}/g) ?? [])]
+    batches.push([Number(r.t), ids.length])
+    for (const id of ids) if (!first.has(id)) first.set(id, Number(r.t))
+  }
+  const d = [...recv].filter(([id]) => first.has(id)).map(([id, t]) => first.get(id) - t).sort((a, b) => a - b)
+  const t0 = Math.min(...recv.values()), t1 = Math.max(...recv.values())
+  console.log(`CTDELAY ${scenario} ${label} ${rep} received=${recv.size} inserted_of_those=${d.length} delay_ms p50=${pct(d, 0.5)} p90=${pct(d, 0.9)} p99=${pct(d, 0.99)} max=${d.at(-1) ?? '-'} | receive_span_ms=${t1 - t0} inserts=${batches.length} rows_per_insert=${batches.map((b) => b[1]).sort((a, b) => b - a).slice(0, 12).join(',')} inserts_after_last_receive=${batches.filter((b) => b[0] > t1).length} rows_after_last_receive=${batches.filter((b) => b[0] > t1).reduce((s, b) => s + b[1], 0)}`)
+  console.log(`CTBATCH ${scenario} ${label} ${rep} ms_after_first_receive:rows ${batches.slice(0, 40).map((b) => `${Math.round(b[0] - t0)}:${b[1]}`).join(' ')}`)
+}
 const scenarios = (process.env.CONTENTS_SCENARIOS ?? 'recv_1to1 send_group').split(' ')
 for (const scenario of scenarios) for (let rep = 0; rep < Number(reps); rep++) for (let i = 0; i < arms.length; i++) {
   const a = arms[(i + rep) % arms.length]
   const isNode = a === 'node', label = isNode ? 'node' : a.slice(0, a.indexOf(':'))
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
+  if (DELAY) for (const q of ['SET GLOBAL general_log=0', "SET GLOBAL log_output='TABLE'", 'TRUNCATE mysql.general_log', 'SET GLOBAL general_log=1']) await conn.query(q)
   const before = await status()
   const cmd = isNode ? [NODE, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`] : [a.slice(a.indexOf(':') + 1)]
   let errs = ''
   const code = await new Promise((end) => {
     const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_SCENARIOS: scenario }, stdio: ['ignore', 'ignore', 'pipe'] })
-    p.stderr.on('data', (d) => { errs = (errs + d).slice(-4000) })
+    p.stderr.on('data', (d) => { errs = DELAY ? errs + d : (errs + d).slice(-4000) })
     const timer = setTimeout(() => p.kill('SIGKILL'), 600000)
     p.on('close', (c) => { clearTimeout(timer); end(c) })
   })
   const after = await status()
+  if (DELAY) { await conn.query('SET GLOBAL general_log=0'); await delays(scenario, label, rep, errs) }
   const tables = await dump()
   writeFileSync(`${OUT}/${scenario}.${label}.${rep}.json.gz`, gzipSync(JSON.stringify(tables)))
   runs.push({ scenario, label, rep, code, tables })
