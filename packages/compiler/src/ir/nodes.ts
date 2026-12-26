@@ -10200,8 +10200,21 @@ export function dynCheckArmOrder(
       out[p] = asorted[k]!;
     });
   }
-  // A Blob is an object too: an index-signature record arm would take it by width, so its own arm is asked first.
-  return [...out.filter((i) => isBlobArm(def.arms[i]!)), ...out.filter((i) => !isBlobArm(def.arms[i]!))];
+  return blobArmLate(def, out);
+}
+
+/** The walk order with the `Blob` arm as late as it can be, so that the values a program actually binds never pay its test. A
+ * Blob is an object: an index-signature record arm would take it by width, so its arm stays ahead of the records. The scalar and
+ * unit arms can take no object, so they move ahead of it from wherever they stood. */
+function blobArmLate(def: IrUnionDef, order: number[]): number[] {
+  const blob = order.filter((i) => isBlobArm(def.arms[i]!));
+  if (blob.length === 0) return order;
+  const rest = order.filter((i) => !isBlobArm(def.arms[i]!));
+  const at = rest.findIndex((i) => def.arms[i]!.kind === "record");
+  if (at < 0) return [...rest, ...blob];
+  const scalar = (i: number): boolean => ["f64", "string", "bool", "bigint", "nullT", "undefinedT"].includes(def.arms[i]!.kind);
+  const tail = rest.slice(at);
+  return [...rest.slice(0, at), ...tail.filter(scalar), ...blob, ...tail.filter((i) => !scalar(i))];
 }
 
 /** How many distinct strings one field's discriminant set may carry
