@@ -2265,6 +2265,10 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     // An `any[]` / `T[]` / tuple binding maps to the dyn-element array, which the runtime
     // converts element by element like any array.
     if (isArrayOrTupleType(L, t)) return;
+    // `Reflect.apply(f, this, params.slice(1))` over an untyped `params`: what `slice` hands back is an array (or a typed array, or a string,
+    // which throws Node's own TypeError), all of which the runtime converts exactly.
+    if (fn === "dyn.reflectApply" && (t.flags & ts.TypeFlags.Any) !== 0 && ts.isCallExpression(x) &&
+      ts.isPropertyAccessExpression(x.expression) && x.expression.name.text === "slice") return;
     const which = fn === "dyn.reflectApply" ? "Reflect.apply" : "Reflect.construct";
     L.noLowering(
       `${which} with an argument list of type '${L.checker.typeToString(t)}'`,
