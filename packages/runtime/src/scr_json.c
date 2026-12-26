@@ -18295,3 +18295,36 @@ void scr_rec_swap_body(void *a, void *b, size_t size) {
   unsigned char *x = (unsigned char *)a + sizeof(size_t), *y = (unsigned char *)b + sizeof(size_t);
   for (size_t i = 0; i + sizeof(size_t) < size; i++) { unsigned char t = x[i]; x[i] = y[i]; y[i] = t; }
 }
+
+/* LAZY FUNCTION SLOTS (scr_runtime.h). The slot's tagged word owns one reference of the dynamic function, exactly the edge the adapter
+ * would have owned through it. */
+ScrClosure *scr_lazy_clo_new(const void *d) {
+#if UINTPTR_MAX > 0xffffffffu
+  if (((const ScrDyn *)d)->kind != SCR_DYN_FUNC) return NULL;
+  return (ScrClosure *)((uintptr_t)scr_dyn_retain((ScrDyn *)d) | ((uintptr_t)1 << SCR_LAZY_SLOT_BIT));
+#else
+  (void)d;
+  return NULL;
+#endif
+}
+
+void *scr_lazy_clo_dyn(const void *slot) {
+  return (void *)(uintptr_t)((uint64_t)(uintptr_t)slot & ~((uint64_t)1 << SCR_LAZY_SLOT_BIT));
+}
+
+void scr_lazy_clo_fill(void *slot, void *cast) {
+  void **at = (void **)slot;
+  if (!scr_lazy_clo_is(*at)) return;
+  ScrDyn *d = (ScrDyn *)scr_lazy_clo_dyn(*at);
+  *at = ((void *(*)(const ScrDyn *, const void *))cast)(d, NULL);
+  scr_dyn_release(d);
+}
+
+void scr_lazy_clo_release(void *slot) {
+  if (scr_lazy_clo_is(slot)) scr_dyn_release((ScrDyn *)scr_lazy_clo_dyn(slot));
+  else scr_closure_release((ScrClosure *)slot);
+}
+
+void scr_lazy_clo_trace(void *slot, ScrTraceVisit visit, void *ctx) {
+  visit(scr_lazy_clo_is(slot) ? scr_lazy_clo_dyn(slot) : slot, ctx);
+}

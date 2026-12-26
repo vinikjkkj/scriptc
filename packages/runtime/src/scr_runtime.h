@@ -2793,6 +2793,16 @@ static inline ScrClosure *scr_closure_retain(ScrClosure *c) {
 }
 
 void scr_closure_release(ScrClosure *c); /* releases the boxes; NULL-tolerant */
+/* A LAZY FUNCTION SLOT (compiler ir/lazy-func-slots.ts): a record's function member that still holds the dynamic function it will be adapted
+ * from. Bit 55 makes the address non-canonical on x86-64 and a kernel address on arm64: a reader that does not test for it faults. */
+#define SCR_LAZY_SLOT_BIT 55
+static inline bool scr_lazy_clo_is(const void *slot) { return (((uint64_t)(uintptr_t)slot >> SCR_LAZY_SLOT_BIT) & 1u) != 0; }
+ScrClosure *scr_lazy_clo_new(const void *d); /* +1 on the dynamic function; NULL when `d` is none or the target has no spare bit */
+void *scr_lazy_clo_dyn(const void *slot);    /* the dynamic function a lazy slot holds (borrowed) */
+void scr_lazy_clo_release(void *slot);       /* a lazy slot or a closure */
+/* The first read of a slot: a lazy one is replaced by `cast` of its function (the adapter walker, which cannot fail on a function). */
+void scr_lazy_clo_fill(void *slot, void *cast);
+void scr_lazy_clo_trace(void *slot, ScrTraceVisit visit, void *ctx);
 bool scr_closure_may_cycle_x(const ScrClosure *c); /* the predicate that admits a closure to the cycle-root buffer */
 void scr_closure_free_dead(ScrClosure *c); /* the teardown once the count reached zero (scr_dyn_release reaches it too) */
 
