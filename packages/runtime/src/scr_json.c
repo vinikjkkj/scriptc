@@ -10484,7 +10484,7 @@ bool (*scr_handle_inherited_has_hook)(const ScrDyn *v, const char *key, size_t k
 static const char *const scr_dynm_names[] = {
     "on", "once", "removeListener", "removeAllListeners", "prependListener", "prependOnceListener", "emit",
     "listenerCount", "listeners", "rawListeners", "eventNames", "setMaxListeners", "getMaxListeners", "write", "end",
-    "destroy", "destroySoon", "pause", "resume", "isPaused", "read", "unshift", "setEncoding", "pipe", "unpipe", "cork",
+    "destroy", "destroySoon", "pause", "resume", "isPaused", "read", "push", "unshift", "setEncoding", "pipe", "unpipe", "cork",
     "uncork", "setDefaultEncoding", "setNoDelay", "setKeepAlive", "setTimeout", "ref", "unref", "connect", "address",
     "resetAndDestroy", "getPeerCertificate", "isSessionReused", "getSession", "flush", "close", "reset", "params",
     "next", "entries", "keys", "values"};

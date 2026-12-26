@@ -1560,6 +1560,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "stream.setDestroy": { argTypes: [null, null], result: VOID },
   "stream.setTransform": { argTypes: [null, null], result: VOID },
   "stream.setFlush": { argTypes: [null, null], result: VOID },
+  "stream.hookOwn": { argTypes: [null, STRING, DYN], result: VOID },
   "stream.finished": { argTypes: [null, null], result: VOID },
   "stream.finishedDyn": { argTypes: [null, DYN], result: VOID },
   "stream.pipeline": { argTypes: [F64], result: VOID },
@@ -1617,6 +1618,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "stream.destroy": { argTypes: [null], result: VOID },
   "stream.destroyErr": { argTypes: [null, null], result: VOID },
   "stream.destroyDyn": { argTypes: [null, DYN], result: VOID },
+  "stream.dynThis": { argTypes: [null, DYN], result: VOID },
   "stream.prop": { argTypes: [null, STRING], result: VOID },
   "stream.errored": { argTypes: [null], result: VOID },
   // node:assert: pass/negated/deep/hasMsg are frontend-computed bools; the
@@ -5890,7 +5892,7 @@ function validateFunction(
           e.fn.startsWith("readable.") || e.fn.startsWith("writable.") ||
           e.fn.startsWith("duplex.") || e.fn.startsWith("transform.") ||
           e.fn.startsWith("passthrough.") || e.fn === "stream.destroy" ||
-          e.fn === "stream.destroyErr" || e.fn === "stream.destroyDyn" || e.fn === "stream.prop" ||
+          e.fn === "stream.destroyErr" || e.fn === "stream.destroyDyn" || e.fn === "stream.prop" || e.fn === "stream.dynThis" ||
           e.fn === "stream.errored" || e.fn === "stream.finished" ||
           e.fn === "stream.finishedDyn" || e.fn === "stream.pipeline" ||
           e.fn === "stream.pipelineDyn"
@@ -6012,7 +6014,7 @@ function validateFunction(
               e.fn === "readable.unpipe" || e.fn === "writable.end" ||
               e.fn === "readable.setEncoding" || e.fn === "readable.pushEncoding" ||
               e.fn === "stream.destroy" || e.fn === "stream.destroyErr" ||
-              e.fn === "stream.destroyDyn" || e.fn === "readable.objectMode") {
+              e.fn === "stream.destroyDyn" || e.fn === "stream.dynThis" || e.fn === "readable.objectMode") {
             if (!typeEquals(e.type, e.args[0]!.type)) {
               err(`libCall ${e.fn} must return its receiver's type (the chaining 'this')`, e.loc);
             }

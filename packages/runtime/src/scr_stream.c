@@ -269,6 +269,7 @@ struct ScrStreamState {
 
   /* cold, kept behind every field the data path reads */
   ScrDyn *sym_bag;                  /* symbol-keyed properties a program stores on the stream; NULL until the first */
+  ScrDyn *dyn_self;                 /* the boxed stream: `this` of option functions the constructor got at run time, or NULL */
   const ScrStreamNativeOps *native; /* the backing's extra members (zlib), or NULL */
 };
 
@@ -369,6 +370,7 @@ static void scr_stream_state_drop(ScrStreamState *st, bool gc) {
   free(st->drain_srcs.src);
   scr_fs_backing_drop(st->fs); /* closes a still-open fd — no leak on any path */
   if (!gc) scr_dyn_release(st->sym_bag); /* traced below: the collector accounts for it itself */
+  if (!gc) scr_dyn_release(st->dyn_self);
   /* The generic native backing (scr_zlib_stream.c's inflater today):
    * runs on BOTH teardown paths, so an inflateEnd is never skipped. */
   if (st->ext_drop != NULL) st->ext_drop(st->ext);
@@ -387,6 +389,7 @@ void scr_stream_st_trace(ScrStreamState *st, ScrTraceVisit visit, void *ctx) {
   if (!st) return;
   if (st->r.next_waiter) visit(st->r.next_waiter, ctx);
   if (st->sym_bag) visit(st->sym_bag, ctx);
+  if (st->dyn_self) visit(st->dyn_self, ctx);
   if (st->r.read_cb) visit(st->r.read_cb, ctx);
   if (st->w.write_cb) visit(st->w.write_cb, ctx);
   if (st->w.final_cb) visit(st->w.final_cb, ctx);
@@ -2375,6 +2378,11 @@ static ScrDyn *scr_stream_dyn_invoke(ScrStream *s, ScrDyn *self, const char *met
     scr_stream_release(scr_stream_end(s, NULL, NULL, cb));
     return scr_dyn_retain(self);
   }
+  /* A push by name: an options function reaches its stream through a dynamic `this`. */
+  if (st->has_r && strcmp(method, "push") == 0) {
+    const bool more = scr_stream_push_dyn(s, a0 != NULL ? a0 : scr_dyn_undefined());
+    return scr_exc_pending() ? NULL : scr_dyn_new_bool(more);
+  }
   if (strcmp(method, "destroy") == 0) {
     ScrError *err = NULL;
     if (!scr_stream_dyn_nullish(a0)) err = scr_stream_dyn_err(args, argc);
@@ -2487,7 +2495,7 @@ static bool scr_stream_has_method(const ScrStream *s, const char *key) {
   if (strcmp(key, "destroy") == 0) return true;
   if (st->has_w && (strcmp(key, "write") == 0 || strcmp(key, "end") == 0 || strcmp(key, "cork") == 0 || strcmp(key, "uncork") == 0))
     return true;
-  if (st->has_r && (strcmp(key, "pause") == 0 || strcmp(key, "resume") == 0 || strcmp(key, "isPaused") == 0 ||
+  if (st->has_r && (strcmp(key, "push") == 0 || strcmp(key, "pause") == 0 || strcmp(key, "resume") == 0 || strcmp(key, "isPaused") == 0 ||
                     strcmp(key, "setEncoding") == 0 || strcmp(key, "read") == 0 || strcmp(key, "pipe") == 0 ||
                     strcmp(key, "unpipe") == 0))
     return true;
@@ -2778,11 +2786,31 @@ static ScrDyn *scr_stream_dynopt_done(ScrStream *s, ScrDynThunk glue, uint32_t a
   return scr_dyn_new_func(c, glue, arity, sig, "callback");
 }
 
+/* The options function runs with the stream as `this`, as Node calls it. */
+static ScrDyn *scr_stream_dynopt_call(ScrStream *s, ScrDyn *fn, ScrDyn *const *args, size_t argc, const char *what) {
+  ScrDyn *self = s->st->dyn_self;
+  if (self != NULL) scr_dyn_this_push_dyn(self);
+  ScrDyn *r = scr_dyn_call(fn, args, argc, what);
+  if (self != NULL) scr_dyn_this_pop();
+  return r;
+}
+
+ScrStream *scr_stream_set_dyn_this(ScrStream *s, ScrDyn *self) {
+  scr_dyn_release(s->st->dyn_self);
+  s->st->dyn_self = scr_dyn_retain(self);
+  return scr_stream_retain(s);
+}
+
+void scr_stream_hook_own(ScrStream *s, ScrStr *name, ScrDyn *fn) {
+  if (s->st->sym_bag == NULL) s->st->sym_bag = scr_dyn_new_obj();
+  scr_dyn_obj_set(s->st->sym_bag, name->data, name->len, scr_dyn_retain(fn));
+  scr_dyn_stream_has_own = true;
+}
+
 static void scr_stream_dynopt_read_inv(ScrClosure *cb, ScrStream *s, double size) {
-  (void)s;
   ScrDyn *fn = scr_stream_dynopt_target(cb);
   ScrDyn *a = scr_dyn_new_num(size);
-  ScrDyn *r = scr_dyn_call(fn, &a, 1, "read");
+  ScrDyn *r = scr_stream_dynopt_call(s, fn, &a, 1, "read");
   scr_dyn_release(a);
   scr_dyn_release(fn);
   if (r != NULL) scr_dyn_release(r);
@@ -2797,7 +2825,7 @@ static void scr_stream_dynopt_chunk3(ScrClosure *cb, ScrStream *s, ScrBytes *chu
   scr_str_release(enc);
   args[2] = scr_stream_dynopt_done(s, glue, 1, "(error)");
   ScrDyn *fn = scr_stream_dynopt_target(cb);
-  ScrDyn *r = scr_dyn_call(fn, args, 3, what);
+  ScrDyn *r = scr_stream_dynopt_call(s, fn, args, 3, what);
   for (int i = 0; i < 3; i++) scr_dyn_release(args[i]);
   scr_dyn_release(fn);
   if (r != NULL) scr_dyn_release(r);
@@ -2815,7 +2843,7 @@ static void scr_stream_dynopt_transform_inv(ScrClosure *cb, ScrStream *s, ScrByt
   scr_str_release(enc);
   args[2] = scr_stream_dynopt_done(s, &scr_stream_done_dyn_t, 2, "(error,data)");
   ScrDyn *fn = scr_stream_dynopt_target(cb);
-  ScrDyn *r = scr_dyn_call(fn, args, 3, "transform");
+  ScrDyn *r = scr_stream_dynopt_call(s, fn, args, 3, "transform");
   for (int i = 0; i < 3; i++) scr_dyn_release(args[i]);
   scr_dyn_release(fn);
   if (r != NULL) scr_dyn_release(r);
@@ -2824,7 +2852,7 @@ static void scr_stream_dynopt_transform_inv(ScrClosure *cb, ScrStream *s, ScrByt
 static void scr_stream_dynopt_final_inv(ScrClosure *cb, ScrStream *s) {
   ScrDyn *fn = scr_stream_dynopt_target(cb);
   ScrDyn *a = scr_stream_dynopt_done(s, &scr_stream_done_dyn_f, 1, "(error)");
-  ScrDyn *r = scr_dyn_call(fn, &a, 1, "final");
+  ScrDyn *r = scr_stream_dynopt_call(s, fn, &a, 1, "final");
   scr_dyn_release(a);
   scr_dyn_release(fn);
   if (r != NULL) scr_dyn_release(r);
@@ -2833,7 +2861,7 @@ static void scr_stream_dynopt_final_inv(ScrClosure *cb, ScrStream *s) {
 static void scr_stream_dynopt_flush_inv(ScrClosure *cb, ScrStream *s) {
   ScrDyn *fn = scr_stream_dynopt_target(cb);
   ScrDyn *a = scr_stream_dynopt_done(s, &scr_stream_done_dyn_l, 2, "(error,data)");
-  ScrDyn *r = scr_dyn_call(fn, &a, 1, "flush");
+  ScrDyn *r = scr_stream_dynopt_call(s, fn, &a, 1, "flush");
   scr_dyn_release(a);
   scr_dyn_release(fn);
   if (r != NULL) scr_dyn_release(r);
@@ -2844,7 +2872,7 @@ static void scr_stream_dynopt_destroy_inv(ScrClosure *cb, ScrStream *s, ScrError
   args[0] = err != NULL ? scr_dyn_from_error(err) : scr_dyn_new_null();
   args[1] = scr_stream_dynopt_done(s, &scr_stream_done_dyn_d, 1, "(error)");
   ScrDyn *fn = scr_stream_dynopt_target(cb);
-  ScrDyn *r = scr_dyn_call(fn, args, 2, "destroy");
+  ScrDyn *r = scr_stream_dynopt_call(s, fn, args, 2, "destroy");
   scr_dyn_release(args[0]);
   scr_dyn_release(args[1]);
   scr_dyn_release(fn);

@@ -2059,7 +2059,7 @@ static bool dyn_stream_names_method(const char *m) {
   case 'w': return strcmp(m, "write") == 0;
   case 'e': return strcmp(m, "end") == 0;
   case 'd': return strcmp(m, "destroy") == 0;
-  case 'p': return strcmp(m, "pause") == 0 || strcmp(m, "pipe") == 0 || strcmp(m, "params") == 0 ||
+  case 'p': return strcmp(m, "pause") == 0 || strcmp(m, "push") == 0 || strcmp(m, "pipe") == 0 || strcmp(m, "params") == 0 ||
                    strcmp(m, "prependListener") == 0 || strcmp(m, "prependOnceListener") == 0;
   case 'r': return strcmp(m, "resume") == 0 || strcmp(m, "read") == 0 || strcmp(m, "reset") == 0;
   case 'i': return strcmp(m, "isPaused") == 0;
