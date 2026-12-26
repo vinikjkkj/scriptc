@@ -4,7 +4,7 @@
  * comparisons, nullish coalescing and optional chains, conditions and
  * ToBoolean/ToString coercion helpers, and field/element reads and writes
  * (FieldTarget). */
-import { agentPortFunction, agentPortInfo, agentPortPath, nodeAgentHeritage } from "../node-agent-port.js";
+import { agentPortFunction, agentPortInfo, isAgentPortFile, nodeAgentHeritage } from "../node-agent-port.js";
 import { erasedViewMemberRefusal } from "./lower-erasedview.js";
 import { readFileSync } from "node:fs";
 import { evalStaticInfoOf, lowerEvalClassInstanceOf } from "./lower-evalclass.js";
@@ -24474,7 +24474,7 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
         const value = L.lowerExprExpecting(expr.left, DYN);
         const boxed: IrExpr = value.type.kind === "dyn" ? value : { kind: "dynFrom", value, type: DYN, loc };
         // inside the port itself the test is the native arm alone
-        const two = port === undefined || expr.getSourceFile().fileName === agentPortPath() ? null
+        const two = port === undefined || isAgentPortFile(expr.getSourceFile().fileName) ? null
           : agentPortFunction(L, agentModule === "https" ? "scIsHttpsAgent" : "scIsAgent");
         if (two !== null) return { kind: "call", callee: two, args: [boxed], type: BOOL, loc };
         return { kind: "libCall", fn: "http.isNativeAgent", args: [boxed, { kind: "boolLit", value: agentModule === "https", type: BOOL, loc }], type: BOOL, loc };
