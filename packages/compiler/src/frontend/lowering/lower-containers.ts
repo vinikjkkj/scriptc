@@ -687,6 +687,21 @@ function lowerOptionalDefaultArg(
       // an array-of-arrays receiver given a bare inner array, where TS
       // types it as an element but JS would SPREAD it — is fenced.
       const receiver = L.lowerExpr(access.expression);
+      // An untyped argument (ws's `[extension].concat(Object.keys(params).map(...))`): whether it spreads or appends is a
+      // run-time fact. Over primitive elements the dynamic concat is exact, and the checked exit copies nothing with identity.
+      if ((elem.kind === "string" || elem.kind === "f64" || elem.kind === "bool") && !call.arguments.some(ts.isSpreadElement) &&
+          call.arguments.some((a) => probeLower(L, a)?.type.kind === "dyn")) {
+        const inv: IrExpr = {
+          kind: "dynInvoke",
+          recv: { kind: "dynFrom", value: receiver, type: DYN, loc },
+          method: name,
+          calleeName: access.getText(),
+          args: call.arguments.map((a) => L.lowerExprExpecting(a, DYN)),
+          type: DYN,
+          loc,
+        };
+        return { kind: "dynCheck", value: inv, type: receiverIr, loc };
+      }
       const shape: ("e" | "a")[] = [];
       const args: IrExpr[] = [];
       for (const argNode of call.arguments) {
