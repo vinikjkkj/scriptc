@@ -3795,6 +3795,14 @@ export type IrLibFn =
   | "dyn.iterStep"
   | "dyn.iterVal"
   | "dyn.iterClose"
+  /* `for await` over a checked-dynamic value (scr_dyn_aiter.c): the iterator state, one step, its value and IteratorClose. */
+  | "dyn.aiterOpen"
+  | "dyn.aiterNext"
+  | "dyn.aiterStep"
+  | "dyn.aiterValue"
+  | "dyn.aiterLive"
+  | "dyn.aiterClose"
+  | "dyn.aiterClosed"
   /** The checked-dynamic value as a promise, for the all combinators' entries
    * (args: value dyn; result promise<dyn>, +1): a boxed promise is the promise
    * itself, any other value a promise fulfilled with it — Promise.resolve(v).
@@ -14381,6 +14389,26 @@ export function moduleUsesHttpPipe(mod: IrModule): boolean {
  * legitimately answer false while scr_http_body.o needs the unit's
  * symbols. The RUNTIME_UNIT_DEPS edge turns a wrong gate into a named
  * selection error instead of an lld-link undefined symbol. */
+/** `for await` over a checked-dynamic value: links scr_dyn_aiter.c. */
+export function moduleUsesDynAiter(mod: IrModule): boolean {
+  let found = false;
+  const visit = (v: unknown): void => {
+    if (found || v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) visit(item);
+      return;
+    }
+    const node = v as { kind?: unknown; fn?: unknown };
+    if (node.kind === "libCall" && node.fn === "dyn.aiterOpen") {
+      found = true;
+      return;
+    }
+    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
+  };
+  visit(mod);
+  return found;
+}
+
 export function moduleUsesHttpBody(mod: IrModule): boolean {
   let found = false;
   const visit = (v: unknown): void => {
@@ -16090,6 +16118,11 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dyn.iterPack",
   "dyn.iterOpen",
   "dyn.iterClose",
+  "dyn.aiterOpen",
+  "dyn.aiterNext",
+  "dyn.aiterStep",
+  "dyn.aiterClose",
+  "dyn.aiterClosed",
   "dyn.requireFn",
   "dyn.toString",
   // the range twin throws the same nullish/null-prototype TypeErrors,

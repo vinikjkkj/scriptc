@@ -4464,6 +4464,20 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "dyn.iterOpen":
             // for-of over a dyn value: the packed array or a lazy iterator state (+1; may throw).
             return finish(`scr_dyn_iter_open(${arg(0)}, ${arg(1)})`);
+          case "dyn.aiterOpen":
+            return finish(`scr_dyn_aiter_open(${arg(0)}, ${arg(1)})`);
+          case "dyn.aiterNext":
+            return finish(`scr_dyn_aiter_next(${arg(0)})`);
+          case "dyn.aiterStep":
+            return finish(`scr_dyn_aiter_step(${arg(0)}, ${arg(1)})`);
+          case "dyn.aiterValue":
+            return finish(`scr_dyn_aiter_value(${arg(0)})`);
+          case "dyn.aiterLive":
+            return finish(`scr_dyn_aiter_live(${arg(0)})`);
+          case "dyn.aiterClose":
+            return finish(`scr_dyn_aiter_close(${arg(0)})`);
+          case "dyn.aiterClosed":
+            return finish(`scr_dyn_aiter_closed(${arg(0)}, ${arg(1)})`);
           case "dyn.iterStep":
             return finish(`scr_dyn_iter_step(${arg(0)}, ${arg(1)})`);
           case "dyn.iterVal":
