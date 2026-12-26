@@ -342,6 +342,47 @@ export function liveNamedTwinOf(L: Lowerer, sym: ts.Symbol): ts.SourceFile | nul
   return liveTwinOf(L, sf);
 }
 
+const rewrittenMemo = new WeakMap<ts.SourceFile, Set<string>>();
+
+/** The member names a module assigns on its own export object (`module.exports.k = v`, `exports.k = v`)
+ * anywhere in the file. Iterative: this runs before the depth guard. */
+function rewrittenMembersOf(sf: ts.SourceFile): Set<string> {
+  const known = rewrittenMemo.get(sf);
+  if (known !== undefined) return known;
+  const out = new Set<string>();
+  const stack: ts.Node[] = [sf];
+  while (stack.length > 0) {
+    const n = stack.pop()!;
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(n.left)) {
+      const recv = n.left.expression;
+      if (isModuleExportsAccess(recv) || (ts.isIdentifier(recv) && recv.text === "exports")) out.add(n.left.name.text);
+    }
+    ts.forEachChild(n, (c) => {
+      stack.push(c);
+    });
+  }
+  rewrittenMemo.set(sf, out);
+  return out;
+}
+
+/** `const { k } = require(spec)` over a LIVE table export whose module reassigns `k` (ws's validation.js
+ * replaces isValidUTF8 inside an `if`): the binding holds what the bag holds, not the table entry's
+ * declaration. The module and the member, or null. */
+export function liveRewrittenBinding(L: Lowerer, el: ts.Node): { sf: ts.SourceFile; name: string } | null {
+  if (!ts.isBindingElement(el) || el.dotDotDotToken !== undefined || el.initializer !== undefined || !ts.isObjectBindingPattern(el.parent)) return null;
+  const decl = el.parent.parent;
+  if (!ts.isVariableDeclaration(decl) || decl.initializer === undefined) return null;
+  const spec = requireSpecOf(decl.initializer);
+  const key: ts.Node | undefined = el.propertyName ?? el.name;
+  if (spec === null || key === undefined || !ts.isIdentifier(key)) return null;
+  const from = decl.getSourceFile();
+  if (!isCjsJsFile(from)) return null;
+  const live = requireTargetOfSpec(L, from, spec);
+  if (live === null || tableShapeOf(live) !== "table" || !rewrittenMembersOf(live).has(key.text)) return null;
+  if (!liveExportsOf(L, live) || L.initNameOf.get(live) === undefined || L.asyncInitFiles.has(live)) return null;
+  return { sf: live, name: key.text };
+}
+
 /** True when `init` evaluates to a live export object: the module's own `exports` / `module.exports`
  * (in a live file), or a requirer's namespace binding over a live module. */
 export function isLiveExportValue(L: Lowerer, init: ts.Expression): boolean {

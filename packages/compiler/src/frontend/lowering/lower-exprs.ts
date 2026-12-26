@@ -17,7 +17,7 @@ import { EVAL_STATIC_CLASSES, RUNTIME_EMITTER_CLASS, STATS_FIELD_INDEX, DATE_T, 
 import { lowerAbortProperty } from "./lower-abort.js";
 import { lowerEventProperty } from "./lower-event.js";
 import { builtinImportAwaitSpecOf, cjsRequireAliasTargetOf, cjsRequireBindingValueOf, dynImportBindingDeclOf, requireDepValueOf } from "./lower-island.js";
-import { liveExportsOf, liveBagRef, liveDepOfBinding, isValueUse, liveNamedTwinOf, liveRecvBagOf, liveKeyOf, liveIdentityRefOf, dynValueOf } from "./cjs-live-exports.js";
+import { liveExportsOf, liveBagRef, liveDepOfBinding, isValueUse, liveNamedTwinOf, liveRecvBagOf, liveKeyOf, liveIdentityRefOf, dynValueOf, liveRewrittenBinding } from "./cjs-live-exports.js";
 import { cjsExportRecordOf, cjsExportRecordField, cjsExportRecordRead, cjsExportRecordReadDyn, cjsExportRecordRef, isBareExportsAccess } from "./cjs-export-record.js";
 import { lowerFetchProperty, lowerRequestInitLiteral } from "./lower-fetch.js";
 import { lowerWrtcProperty } from "./lower-wrtc.js";
@@ -2277,6 +2277,12 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
       // their access sites only. The CommonJS namespace binding
       // (`const lib = require("./lib.js")`) gets the same fence.
       if (liveDepOfBinding(L, expr) !== null) return liveBagRef(L, liveDepOfBinding(L, expr)!, locOf(expr));
+      if (ts.isIdentifier(expr)) {
+        const sym = L.checker.getSymbolAtLocation(expr);
+        const decl = sym ? L.checker.declarationsOf(sym)[0] : undefined;
+        const rb = decl === undefined ? null : liveRewrittenBinding(L, decl);
+        if (rb !== null) return { kind: "dynKeyGet", key: { kind: "strLit", value: rb.name, type: STRING, loc }, optional: true, value: liveBagRef(L, rb.sf, loc), type: DYN, loc };
+      }
       if (L.builtinNamespaceModuleOf(expr) !== null || L.cjsLocalModuleBindingOf(expr)) {
         if (ts.isIdentifier(expr) && L.builtinNamespaceModuleOf(expr) === null) {
           const tableValue = cjsRequireBindingValueOf(L, expr);

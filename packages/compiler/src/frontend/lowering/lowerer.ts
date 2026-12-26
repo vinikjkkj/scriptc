@@ -22,7 +22,7 @@ import { basename } from "node:path";
 import { isRelativeSpecifier } from "../shared.js";
 import type { RequireThrowCtx } from "../require-throws.js";
 import type { CjsExportRecord } from "./cjs-export-record.js";
-import { isLiveAliasName } from "./cjs-live-exports.js";
+import { isLiveAliasName, liveRewrittenBinding } from "./cjs-live-exports.js";
 import { copyListStmts, type CopyPart } from "./key-list-fill.js";
 import { applyEnumRefill, applyNullProto, applyOwnKey, applySlotFilled, flushPatchCensus } from "./ir-patch.js";
 import { refreshMapTypeEnv, CLASS_FED_MIXED, classFedInterfacesNoted, clearClassFedInterfaces, flushMintOrder, mintPhaseControl, noteClassFedInterface, resetClassFedInterfacesGrew, resetMintLog, setGenGateKeys, setMintPhase, undefSlotWiden, CLASS_FED_INTERFACES } from "../types.js";
@@ -3229,6 +3229,8 @@ export class Lowerer {
     const destructured = symbol.flags & ts.SymbolFlags.Alias
       ? this.checker.declarationsOf(symbol)[0]
       : undefined;
+    // A binding of a member its live module reassigns names no declaration: reads go through the bag.
+    if (destructured !== undefined && liveRewrittenBinding(this, destructured) !== null) return symbol;
     if (
       destructured !== undefined &&
       ts.isBindingElement(destructured) &&
