@@ -4048,6 +4048,23 @@ ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double po
                                              ScrClosure *cb /*moves, nullable*/,
                                              ScrHttpRespFn fn, int default_port,
                                              void (*wrap)(ScrNetSocket *, void *), void *wrap_ctx) {
+  if (scr_http_agent_like != NULL && agent != NULL && (agent->kind == SCR_DYN_OBJ || agent->kind == SCR_DYN_OBJINST)) {
+    return scr_http_agent_like(host, port, path, method, timeout_ms, header_pairs, auto_end, agent,
+                               cb, fn, wrap != NULL, scr_http_agent_url);
+  }
+  /* "" stands for an omitted method or path: the lowering leaves them out so
+   * an Agent-like object sees the caller's options; every other agent gets
+   * Node's defaults here ("" means the same in Node) */
+  if (method->len == 0 || path->len == 0) {
+    ScrStr *m = method->len == 0 ? scr_str_new("GET", 3) : NULL;
+    ScrStr *p = path->len == 0 ? scr_str_new("/", 1) : NULL;
+    ScrHttpClientReq *c = scr_http_request_agent_ex(host, port, p ? p : path, m ? m : method,
+                                                     timeout_ms, header_pairs, auto_end, agent, cb,
+                                                     fn, default_port, wrap, wrap_ctx);
+    if (m) scr_str_release(m);
+    if (p) scr_str_release(p);
+    return c;
+  }
   /* the null/undefined arms: the default path (port < 0 = no port option) */
   if (agent == NULL || agent->kind == SCR_DYN_UNDEF || agent->kind == SCR_DYN_NULL) {
     double p = port >= 0 ? port : (double)default_port;
@@ -4084,10 +4101,6 @@ ScrHttpClientReq *scr_http_request_agent_ex(ScrStr *host /*borrowed*/, double po
                                                  auto_end, cb, fn, default_port, wrap, wrap_ctx, NULL, false);
     if (copy) scr_arr_release(copy);
     return c;
-  }
-  if (scr_http_agent_like != NULL && (agent->kind == SCR_DYN_OBJ || agent->kind == SCR_DYN_OBJINST)) {
-    return scr_http_agent_like(host, port, path, method, timeout_ms, header_pairs, auto_end, agent,
-                               cb, fn, wrap != NULL, scr_http_agent_url);
   }
   if (agent->kind != SCR_DYN_HANDLE || agent->v.handle.tag != SCR_DYNH_HTTP_AGENT) {
     if (cb) scr_closure_release(cb);
