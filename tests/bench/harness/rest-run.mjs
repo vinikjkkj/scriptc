@@ -146,6 +146,31 @@ if (nodeRun) for (const r of results.runs) {
     }
   }
 }
+// KEYPARITY: every route's JSON body, key by key and in order, against the first Node arm. Values are not looked at (the fingerprint does that);
+// this names the route and the key a compiled arm drops, adds or reorders, which a masked or random value cannot hide.
+const keyShape = (v, path, into) => {
+  if (Array.isArray(v)) { for (const x of v) keyShape(x, `${path}[]`, into) } else if (v !== null && typeof v === 'object') {
+    const ks = Object.keys(v); into.add(`${path}{${ks.join(',')}}`); for (const k of ks) keyShape(v[k], `${path}.${k}`, into)
+  }
+  return into
+}
+const routeKeys = (dir) => { try { return JSON.parse(readFileSync(`${dir}/http.json`, 'utf8')).map((r) => { let body; try { body = JSON.parse(r.body_resp) } catch { body = null } return { route: `${r.method} ${r.path}`, keys: keyShape(body, '$', new Set()) } }) } catch { return null } }
+const keyLines = []
+if (nodeRun) for (const r of results.runs) {
+  if (r.label === 'node') continue
+  const A = routeKeys(`${out}/node.${nodeRun.rep}/arm`), B = routeKeys(`${out}/${r.label}.${r.rep}/arm`)
+  if (A === null || B === null || A.length !== B.length) { r.keys = 'UNREADABLE'; keyLines.push(`${r.label} rep ${r.rep}: http.json unreadable or a different number of requests`); continue }
+  let bad = 0
+  for (let i = 0; i < A.length; i++) {
+    const onlyNode = [...A[i].keys].filter((k) => !B[i].keys.has(k)), onlyComp = [...B[i].keys].filter((k) => !A[i].keys.has(k))
+    if (onlyNode.length + onlyComp.length === 0) continue
+    bad++; keyLines.push(`${r.label} rep ${r.rep} [${i}] ${A[i].route}: only-node ${onlyNode.slice(0, 6).join(' ')} | only-compiled ${onlyComp.slice(0, 6).join(' ')}`)
+  }
+  r.keys = bad === 0 ? 'SAME' : `DIFFERS(${bad}/${A.length})`
+  keyLines.push(`${r.label} rep ${r.rep}: ${A.length} routes, keys ${r.keys}`)
+}
+writeFileSync(`${out}/keys.txt`, keyLines.join('\n') + '\n')
+for (const l of keyLines) console.error(`KEYPARITY ${l}`)
 writeFileSync(`${out}/results.json`, JSON.stringify(results, null, 1))
 const med = (xs) => { const s = xs.filter((x) => x != null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null }
 const pct = (a, b) => (a == null || b == null || a === 0 ? '' : `${b >= a ? '+' : ''}${(((b - a) / a) * 100).toFixed(2)}%`)
@@ -164,5 +189,5 @@ for (const l of labels) { const sm = results.smaps[l]; if (!sm) continue
   smapsLines.push(`timeline (s, VmRSS kB): ${JSON.stringify(sm.timeline)}`)
 }
 writeFileSync(`${out}/summary.md`, `REST (zapo-rest-mysql), reps: ${reps}, node ${results.node}\n\n` + rows.join('\n') + '\n' + smapsLines.join('\n') + '\n')
-writeFileSync(`${out}/summary.txt`, labels.map((l) => { const rs = results.runs.filter((r) => r.label === l); return `rest ${l} reps=${rs.length} exit=${rs.map((r) => r.exit).join(',')} vmhwm_kb=${rs.map((r) => r.vmhwm_kb).join(',')} median=${med(rs.map((r) => r.vmhwm_kb))} parity=${[...new Set(rs.map((r) => r.parity))].join('/')}` }).join('\n') + '\n')
+writeFileSync(`${out}/summary.txt`, labels.map((l) => { const rs = results.runs.filter((r) => r.label === l); return `rest ${l} reps=${rs.length} exit=${rs.map((r) => r.exit).join(',')} vmhwm_kb=${rs.map((r) => r.vmhwm_kb).join(',')} median=${med(rs.map((r) => r.vmhwm_kb))} parity=${[...new Set(rs.map((r) => r.parity))].join('/')} keys=${[...new Set(rs.map((r) => r.keys ?? '-'))].join('/')}` }).join('\n') + '\n')
 console.log(readFileSync(`${out}/summary.txt`, 'utf8'))
