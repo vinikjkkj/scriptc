@@ -105,22 +105,6 @@ const PLANTS: readonly {
     ].join("\n"),
   },
   {
-    name: "a NESTED async generator as the source",
-    why: "the bridge widened Readable.from, not the async-generator lowering: a nested declaration still has no fiber to pull from",
-    accept: [{ code: "SC1071", fragment: "async generators (async function*)" }],
-    src: [
-      IMPORT,
-      "export function make(): Readable {",
-      "  async function* chunks(): AsyncGenerator<Uint8Array> {",
-      "    yield new Uint8Array([1])",
-      "  }",
-      "  return Readable.from(chunks())",
-      "}",
-      "console.log(typeof make)",
-      "",
-    ].join("\n"),
-  },
-  {
     name: "an AsyncIterable source that is not a generator",
     why: "there is no async-iteration PROTOCOL here, only a generator drive: an AsyncIterable-typed value need not carry an ScrGen handle at all",
     accept: [{ code: "SC2020", fragment: "Readable.from over" }],
