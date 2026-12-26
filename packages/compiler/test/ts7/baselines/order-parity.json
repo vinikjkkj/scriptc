@@ -31044,6 +31044,12 @@
     "<repo>/tests/corpus/27302-spread-of-a-view-granted-record.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts": {
+   "order": [
+    "<repo>/tests/corpus/27304-bytes-views-buffers-and-own-properties-share-one-link.ts"
+   ],
+   "diags": []
   }
  }
 }
