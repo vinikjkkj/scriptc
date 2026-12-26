@@ -1331,6 +1331,31 @@ function dynListenerRegistration(
  * statically). `mode` is one of on, once, prependListener, prependOnceListener. The row lives on the runtime emitter
  * class (so every subclass inherits it through the flattened table) and, for a class grafted with the emitter API,
  * on a wrapper that hands over its hidden emitter. Returns the functions to add to the module. */
+/** The tuple one emitter root pushes for `name`, or null when that root never names the event. */
+function rootTupleAt(L: Lowerer, info: ClassInfo, name: string): IrType[] | null {
+  const sig = sigAt(emitterEvents(L), evTableKey(info, name));
+  return sig === undefined || sig.conflict !== null ? null : sig.tuple;
+}
+
+/** The topmost program class of each emitter root (the class its event table keys name). */
+function emitterRootClasses(L: Lowerer): ClassInfo[] {
+  return [...L.classes.values()].filter((c) => c.builtinEmitter !== true && c.base !== null && c.base.builtinEmitter === true);
+}
+
+/** Whether some emitter root pushes another tuple for `name` than the runtime class's own bucket, which is what a
+ * receiver of unknown class registers by. An adapter built from that bucket would read arguments the emit never
+ * passed, so such a registration takes the instance's own `%eeReg` row. */
+export function emitterRootsDisagree(L: Lowerer, name: string): boolean {
+  const bInfo = L.classes.get(RUNTIME_EMITTER_CLASS);
+  if (bInfo === undefined || name === "error" || META_EVENTS.has(name)) return false;
+  const shared = rootTupleAt(L, bInfo, name) ?? [];
+  return emitterRootClasses(L).some((c) => {
+    if (streamForcedTuple(L, c, name) !== null) return false;
+    const own = rootTupleAt(L, c, name);
+    return own !== null && (own.length !== shared.length || !own.every((t, i) => typeEquals(t, shared[i]!)));
+  });
+}
+
 export function synthEeRegFns(L: Lowerer, graftedClasses: ClassInfo[], loc: SrcLoc): IrFunction[] {
   const bInfo = L.classes.get(RUNTIME_EMITTER_CLASS);
   if (bInfo === undefined) return [];
@@ -1367,33 +1392,49 @@ export function synthEeRegFns(L: Lowerer, graftedClasses: ClassInfo[], loc: SrcL
       else_: null,
       loc,
     }));
-  let chain: IrStmt[] = regArms([], ref("s.0", STRING));
-  for (const name of emitterEventNames(L).reverse()) {
-    const sig = sigAt(table, evTableKey(bInfo, name));
-    if (sig?.conflict) continue; // an event with conflicting tuples refuses at every static site: nothing can emit it
-    chain = [{
-      kind: "if",
-      cond: eq(ref("s.0", STRING), lit(name)),
-      then: regArms(sig?.tuple ?? [], lit(name)),
-      else_: chain,
+  const regFn = (fnName: string, tupleOf: (name: string) => IrType[] | null): IrFunction => {
+    let chain: IrStmt[] = regArms([], ref("s.0", STRING));
+    for (const name of emitterEventNames(L).reverse()) {
+      const tuple = tupleOf(name);
+      if (tuple === null) continue; // an event with conflicting tuples refuses at every static site: nothing can emit it
+      chain = [{
+        kind: "if",
+        cond: eq(ref("s.0", STRING), lit(name)),
+        then: regArms(tuple, lit(name)),
+        else_: chain,
+        loc,
+      }];
+    }
+    return {
+      name: fnName,
+      params,
+      returnType: VOID,
+      locals: [...locals],
+      body: [
+        { kind: "varDecl", localId: "s.0", init: { kind: "libCall", fn: "dyn.toStringCoerce", args: [ref("n.0", DYN)], type: STRING, loc }, loc },
+        ...chain,
+      ],
       loc,
-    }];
-  }
-  const sharedName = "%eeReg.shared";
-  const shared: IrFunction = {
-    name: sharedName,
-    params,
-    returnType: VOID,
-    locals,
-    body: [
-      { kind: "varDecl", localId: "s.0", init: { kind: "libCall", fn: "dyn.toStringCoerce", args: [ref("n.0", DYN)], type: STRING, loc }, loc },
-      ...chain,
-    ],
-    loc,
+    };
   };
-  const out: IrFunction[] = [shared];
+  const sharedTuple = (name: string): IrType[] | null => {
+    const sig = sigAt(table, evTableKey(bInfo, name));
+    return sig?.conflict ? null : sig?.tuple ?? [];
+  };
+  const sharedName = "%eeReg.shared";
+  const out: IrFunction[] = [regFn(sharedName, sharedTuple)];
   const rtDef = bInfo.def;
   rtDef.dynMethods = [...(rtDef.dynMethods ?? []).filter((d) => d.name !== "%eeReg"), { name: "%eeReg", fn: sharedName }];
+  // A root whose own tuples differ from the shared ones registers by its own, for itself and its subclasses.
+  const differing = emitterEventNames(L).filter((n) => emitterRootsDisagree(L, n));
+  for (const root of differing.length === 0 ? [] : emitterRootClasses(L)) {
+    const tupleOf = (name: string): IrType[] | null =>
+      streamForcedTuple(L, root, name) === null ? rootTupleAt(L, root, name) ?? sharedTuple(name) : sharedTuple(name);
+    if (!differing.some((n) => rootTupleAt(L, root, n) !== null)) continue;
+    const fnName = `%${root.def.name}.%eeReg.root`;
+    out.push(regFn(fnName, tupleOf));
+    root.def.dynMethods = [...(root.def.dynMethods ?? []).filter((d) => d.name !== "%eeReg"), { name: "%eeReg", fn: fnName }];
+  }
   for (const info of graftedClasses) {
     const cn = info.def.name;
     const cT: IrType = { kind: "object", className: cn };

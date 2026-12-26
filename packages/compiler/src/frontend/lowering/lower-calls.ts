@@ -45,7 +45,7 @@ import { lowerWrtcMethodCall } from "./lower-wrtc.js";
 import { dynSymbolKeyOf, classSymbolBag, lowerSubclassFieldRead, pureReemittable, classHasKeyHelper, classInMemberNames, droppableStatic, dynAssertionReceiver, fnOwnCounters, keyedCalleeAtUndefinedArm, spawnResStreamArg, jsonStringifySpawnStreamArg, unionArmBridge, fnOwnPropBox, fnOwnRoutableKey, fnOwnWhy, lowerPromiseAllTupleCall, lowerPromiseRejectCall, narrowBridgeDyn, probeLower, recordArmStringable, templateRawTextOf, armTagsTest } from "./lower-exprs.js";
 import { httpClientFnBindingOf, isStreamUndefCallExpr, lowerHttpClientFnCall } from "./lower-server.js";
 import { isAnyDynContainer, lowerProxyNew, CLASS_PROPS_FIELD, EMITTER_API_MEMBERS, definePropSlotSiteOf, errorWithCause, definePropTableSiteOf, exactInstanceClassOf, findGenericMethodOn, lowerClassGenericMethodCall, lowerStaticMethodCall, requireVirtualSlotFit, virtualViewFitsSlot, type ClassInfo } from "./lower-classes.js";
-import { boundEmitDispatcher, boundSubscribeDispatcher, emitterEventNames, emitterRooted, lowerEmitApplyCall, lowerEmitterMethodCall, lowerUnnamedEmitterCall } from "./lower-emitter.js";
+import { boundEmitDispatcher, boundSubscribeDispatcher, emitterEventNames, emitterRooted, emitterRootsDisagree, lowerEmitApplyCall, lowerEmitterMethodCall, lowerUnnamedEmitterCall } from "./lower-emitter.js";
 import { emitterCtorCallOnGraft, lowerEmitterMixinCall, refuseUnmodelledCopyLoopCall } from "./lower-emitter-mixin.js";
 import { familyRebindsConstructor } from "./lower-protodata.js";
 import { internalBox } from "./lower-ownshadow.js";
@@ -8165,6 +8165,13 @@ function lowerDynEmitterReceiverCall(L: Lowerer, call: ts.CallExpression,
   }
   const info = L.classes.get(RUNTIME_EMITTER_CLASS);
   if (info === undefined) return null;
+  // Where the emitter roots push different arguments for the name, only the instance knows which: the plain dynamic
+  // call reaches its class's `%eeReg` row.
+  if (/^(on|once|addListener|prependListener|prependOnceListener)$/.test(member) &&
+      (ts.isStringLiteralLike(nameArg) ? emitterRootsDisagree(L, nameArg.text) : emitterEventNames(L).some((n) => emitterRootsDisagree(L, n)))) {
+    L.emitterRowsNeeded = true;
+    return null;
+  }
   const loc = locOf(call);
   const ctx = L.ctx;
   const fresh = (base: string): string => {
