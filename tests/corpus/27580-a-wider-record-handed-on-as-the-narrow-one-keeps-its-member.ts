@@ -25,6 +25,18 @@ async function main(): Promise<void> {
   const got = apply()
   all.push(...got)
   console.log(kept.length, got.length)
+  // the array is shared too: a push and a field write through one name are seen through the other
+  got.push({ collection: 'late', version: 3, index: 'c' })
+  console.log(kept.length, got.length)
+  ;(got[0] as { version: number }).version = 7
+  console.log(kept[0]!.version, JSON.stringify(kept))
+  for (const m of all) console.log('operationCode' in m, 'version' in m)
+  for (const m of all) console.log(Object.hasOwn(m, 'operationCode'), Object.prototype.hasOwnProperty.call(m, 'index'), Object.hasOwn(m, 'nope'))
+  for (const m of all) {
+    const ks: string[] = []
+    for (const k in m) ks.push(k)
+    console.log(ks.join(), Object.values(m).length, Object.entries(m).length)
+  }
   console.log(JSON.stringify(all))
   console.log(all)
   for (const m of all) console.log(Object.keys(m).join(), m.version)

@@ -84,7 +84,7 @@
  */
 import { appendFileSync } from "node:fs";
 import type { IrExpr, IrFunction, IrRecordShape, IrType, SrcLoc } from "../../ir/nodes.js";
-import { canConvertToDyn, canDynCheckTo, DYN, internalSlotFields, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
+import { BOOL, canConvertToDyn, canDynCheckTo, DYN, internalSlotFields, STRING, typeKey, UNDEFINED_T } from "../../ir/nodes.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynUndefinedExpr } from "./lowerer.js";
 import { rebuildRecordInspect } from "./lower-inspect.js";
@@ -277,10 +277,13 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
    * every surface (the completed-literal machinery), which holds only if every value of the shape is built by a literal that
    * establishes the mask: no checked crossing builds it, no literal spells it through a spread, no spread copies it and no
    * computed key reads it (an unwritten required slot answers no read). */
-  let unmasked: Set<string> | null = null;
-  const absentSlotOk = (m: string, component: string[]): boolean => {
+  let unmasked: Map<string, string> | null = null;
+  const absentSlotBlock = (m: string, component: string[]): string | null => {
     unmasked ??= collectUnmaskedShapes(functions, L);
-    return !unmasked.has(m) && !component.some((x) => keyedShapes().has(x) || L.completedSpreadSites.some((site) => site.shapeId === x));
+    const built = unmasked.get(m);
+    if (built !== undefined) return built;
+    if (component.some((x) => keyedShapes().has(x))) return "computed-key";
+    return component.some((x) => L.completedSpreadSites.some((site) => site.shapeId === x)) ? "spread" : null;
   };
 
   /** Would merging these two components hold? The answer is a merged field
@@ -336,7 +339,8 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
         if (reserved?.has(n) === true) return `added-shadows-a-drop-entry ${n}`;
         const t = byName.get(n)!.type;
         if (absentable(L, t)) continue;
-        if ((t.kind === "f64" || t.kind === "bool") && absentSlotOk(m, ms)) continue;
+        const block = t.kind === "f64" || t.kind === "bool" ? absentSlotBlock(m, ms) : null;
+        if ((t.kind === "f64" || t.kind === "bool") && block === null) continue;
         // MEASUREMENT ONLY, and REPORT-ONLY by construction (the rewrite
         // below refuses to run under it): what obligation 1 costs, counted
         // instead of assumed. Admitting a required added field needs a
@@ -350,7 +354,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
         // the one class the own-key mask could carry if it had a writer at
         // every construction, and counting it separately is how the cost of
         // not building that writer is stated rather than assumed.
-        return `${t.kind === "f64" || t.kind === "bool" ? "added-field-required-scalar" : "added-field-required-other"} ${m}+${n}:${t.kind}`;
+        return `${t.kind === "f64" || t.kind === "bool" ? "added-field-required-scalar" : "added-field-required-other"} ${m}+${n}:${t.kind}${block === null ? "" : ` (${block})`}`;
       }
     }
     // OBLIGATION 2 — one order that restricts to every member's own order.
@@ -566,6 +570,36 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     }
   }
 
+  // `'k' in v` over a shape that just gained `k` under the mask: the instance answers. Before the rewrite, which renames the ids.
+  for (const g of L.undeclaredInGuards) {
+    const canon = remap.get(g.shapeId);
+    if (canon === undefined || !L.requiredAbsentTargets.has(canon) || !shapeOf(canon).fields.some((f) => f.name === g.key)) continue;
+    delete g.node["value"];
+    Object.assign(g.node, { kind: "recordKeyPresent", obj: g.obj, shapeId: g.shapeId, field: g.key });
+  }
+
+  // `Object.hasOwn` over a shape that gained a masked member: its membership walk was built from the narrow field list.
+  for (const [id, own] of before) {
+    const canon = remap.get(id);
+    if (canon === undefined || !L.requiredAbsentTargets.has(canon)) continue;
+    const name = L.arrHofHelpers.get(`obj.hasOwn:${id}`);
+    const fn = name === undefined ? undefined : functions.find((x) => x.name === name);
+    if (fn === undefined) continue;
+    const loc = fn.loc;
+    const rRef: IrExpr = { kind: "varRef", localId: "r.0", type: { kind: "record", shapeId: id }, loc };
+    const kRef: IrExpr = { kind: "varRef", localId: "k.0", type: STRING, loc };
+    for (const f of shapeOf(canon).fields) {
+      if (own.has(f.name) || absentable(L, f.type)) continue;
+      fn.body.splice(fn.body.length - 1, 0, {
+        kind: "if",
+        cond: { kind: "strEq", negated: false, left: kRef, right: { kind: "strLit", value: f.name, type: STRING, loc }, type: BOOL, loc },
+        then: [{ kind: "return", value: { kind: "recordKeyPresent", obj: rRef, shapeId: id, field: f.name, type: BOOL, loc }, loc }],
+        else_: null,
+        loc,
+      });
+    }
+  }
+
   L.unifyRemap = remap;
   substitute(L, functions, remap, elided, adapt);
 
@@ -583,14 +617,14 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
 
 /** The shapes some value of which is built without a literal that establishes the own-key mask: a checked crossing's targets,
  * and the literals a spread or a desugaring spells. */
-function collectUnmaskedShapes(functions: IrFunction[], L: Lowerer): Set<string> {
-  const out = new Set<string>();
+function collectUnmaskedShapes(functions: IrFunction[], L: Lowerer): Map<string, string> {
+  const out = new Map<string, string>();
   const types = new Set<string>();
   const reach = (t: IrType): void => {
     if (t.kind === "record") {
       if (types.has(t.shapeId)) return;
       types.add(t.shapeId);
-      out.add(t.shapeId);
+      out.set(t.shapeId, "checked-cast");
       const s = L.shapes.get(t.shapeId);
       for (const f of s?.fields ?? []) reach(f.type);
       if (s?.indexValue) reach(s.indexValue);
@@ -614,7 +648,7 @@ function collectUnmaskedShapes(functions: IrFunction[], L: Lowerer): Set<string>
     if (o["kind"] === "dynCheck") reach(o["type"] as IrType);
     if (o["kind"] === "recordLit" && o["presence"] !== true) {
       const t = o["type"] as { kind?: string; shapeId?: string } | undefined;
-      if (t?.kind === "record" && t.shapeId !== undefined) out.add(t.shapeId);
+      if (t?.kind === "record" && t.shapeId !== undefined && !out.has(t.shapeId)) out.set(t.shapeId, "spread-literal");
     }
     for (const [k, v] of Object.entries(o)) if (k !== "loc") walk(v);
   };
