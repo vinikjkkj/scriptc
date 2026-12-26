@@ -18516,12 +18516,82 @@ export class Lowerer {
         loc,
       };
     }
+    if (expected.kind === "void" && value.type.kind === "dyn") return this.voidDynReturn(value);
     if (value.type.kind !== "union" || typeEquals(value.type, expected)) return value;
+    if (expected.kind === "void") return this.voidSettleReturn(value) ?? value;
     const def = this.unions.get(value.type.unionId);
     const promiseArm = def?.arms.find((a) => a.kind === "promise");
     if (promiseArm === undefined) return value;
     if (expected.kind === "union" && this.armTag(expected.unionId, promiseArm) >= 0) return value;
     return this.settleOrValueAwait(value, value.loc) ?? this.widerSettleReturn(value, def!, promiseArm, expected) ?? value;
+  }
+
+  /** `return u` in an async function of a void promise, where `u` may hold a promise (`void | Promise<void>`, `p | undefined`): the value
+   * is discarded but a promise is still adopted, so each promise arm takes `return p`'s two turns; the other arms return at once. */
+  voidSettleReturn(value: IrExpr): IrExpr | null {
+    if (value.type.kind !== "union") return null;
+    const unionId = value.type.unionId;
+    const def = this.unions.get(unionId);
+    if (!def || !def.arms.some((a) => a.kind === "promise")) return null;
+    const loc = value.loc;
+    const tmp = this.declareHiddenLocal("%retv", value.type);
+    const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: value.type, loc };
+    // A boolean chain, for the IR has no void ternary: which arm ran is read by nobody.
+    let chain: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+    def.arms.forEach((arm, tag) => {
+      if (arm.kind !== "promise") return;
+      const awaited: IrExpr = { kind: "awaitExpr", value: { kind: "unionNarrow", unionId, tag, value: ref, type: arm, loc }, type: arm.inner, loc };
+      chain = {
+        kind: "ternary",
+        cond: { kind: "unionIsTag", unionId, tag, negated: false, value: ref, type: BOOL, loc },
+        then: {
+          kind: "seqExpr",
+          stmts: [
+            { kind: "exprStmt", expr: { kind: "libCall", fn: "async.hop", args: [], type: VOID, loc }, loc },
+            { kind: "exprStmt", expr: awaited, loc },
+          ],
+          result: { kind: "boolLit", value: true, type: BOOL, loc },
+          type: BOOL,
+          loc,
+        },
+        else_: chain,
+        type: BOOL,
+        loc,
+      };
+    });
+    return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: tmp.id, init: value, loc }], result: chain, type: BOOL, loc };
+  }
+
+  /** The same for a checked-dynamic value (`return anything` in an async function of a void promise): adopted only when it is a thenable at
+   * run time; any other value returns at once. */
+  voidDynReturn(value: IrExpr): IrExpr {
+    const loc = value.loc;
+    const tmp = this.declareHiddenLocal("%retd", value.type);
+    const ref: IrExpr = { kind: "varRef", localId: tmp.id, type: value.type, loc };
+    const adopted: IrExpr = { kind: "awaitExpr", value: { kind: "libCall", fn: "dyn.adoptPromise", args: [ref], type: { kind: "promise", inner: DYN }, loc }, type: DYN, loc };
+    return {
+      kind: "seqExpr",
+      stmts: [{ kind: "varDecl", localId: tmp.id, init: value, loc }],
+      result: {
+        kind: "ternary",
+        cond: { kind: "libCall", fn: "dyn.isThenable", args: [ref], type: BOOL, loc },
+        then: {
+          kind: "seqExpr",
+          stmts: [
+            { kind: "exprStmt", expr: { kind: "libCall", fn: "async.hop", args: [], type: VOID, loc }, loc },
+            { kind: "exprStmt", expr: adopted, loc },
+          ],
+          result: { kind: "boolLit", value: true, type: BOOL, loc },
+          type: BOOL,
+          loc,
+        },
+        else_: { kind: "boolLit", value: false, type: BOOL, loc },
+        type: BOOL,
+        loc,
+      },
+      type: BOOL,
+      loc,
+    };
   }
 
   /** `return p` where `p: null | Promise<T>` and the declared payload also holds the other arms (`async () => c ? send() : null`): each arm

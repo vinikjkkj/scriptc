@@ -11059,7 +11059,10 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
           ) {
             body = [L.lowerExprStatement(stripped)];
           } else {
-            const value = L.lowerExpr(bodyExpr);
+            // An async concise body of a void promise still RETURNS its value: a
+            // returned promise is adopted before the arrow's own settles, and its
+            // rejection is the arrow's.
+            const value = L.asyncReturnFlatten(L.lowerExpr(bodyExpr), bodyReturn, isAsync);
             body = value.kind === "unitLit" ? [] : [{ kind: "exprStmt", expr: value, loc: locOf(node.body!) }];
           }
         } else {

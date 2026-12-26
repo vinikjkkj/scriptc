@@ -1193,6 +1193,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "dyn.iterVal": "scr_dyn_iter_val",
   "dyn.iterClose": "scr_dyn_iter_close_b",
   "dyn.adoptPromise": "scr_dyn_adopt_promise",
+  "dyn.isThenable": "scr_dyn_is_thenable",
   // the stored walk PLUS the unstored prototype methods (emit-exprs.ts twin)
   "dyn.hasKey": "scr_dyn_has_key_full",
   "dyn.invokePack": "scr_dyn_invoke_pack",

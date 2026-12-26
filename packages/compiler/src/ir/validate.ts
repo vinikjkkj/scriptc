@@ -189,6 +189,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "dyn.iterVal": { argTypes: [DYN, F64], result: DYN },
   "dyn.iterClose": { argTypes: [DYN], result: BOOL },
   "dyn.adoptPromise": { argTypes: [DYN], result: { kind: "promise", inner: DYN } },
+  "dyn.isThenable": { argTypes: [DYN], result: BOOL },
   "dyn.hasKey": { argTypes: [DYN, STRING], result: BOOL },
   "dyn.invokePack": { argTypes: [DYN, DYN, STRING, STRING], result: DYN },
   "dyn.construct": { argTypes: [DYN, DYN, STRING], result: DYN },

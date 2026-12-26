@@ -4490,6 +4490,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "dyn.adoptPromise":
             // Promise.resolve(v) for a checked-dynamic entry (+1; borrows v; never throws).
             return finish(`scr_dyn_adopt_promise(${arg(0)})`);
+          case "dyn.isThenable":
+            return finish(`scr_dyn_is_thenable(${arg(0)})`);
           case "dyn.typeof":
             // Bare typeof on a dyn value: the dyn kind's JS answer (+1).
             return finish(`scr_dyn_typeof(${arg(0)})`);
