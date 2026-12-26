@@ -207,6 +207,7 @@ struct ScrStreamState {
     size_t tlen_entry;
     bool theld;
     bool ending, finished, prefinished, final_called, finish_scheduled;
+    bool finish_committed; /* the tick follows a completed _final/_flush: a later destroy() does not cancel 'finish' */
     ScrClosure *inflight_cb; /* owned or NULL */
     ScrClosure *write_cb;
     ScrStreamChunkInv write_inv;
@@ -2077,6 +2078,9 @@ static void scr_stream_finish_maybe(ScrStream *s) {
     if (scr_exc_pending()) return;
   }
   st->w.finish_scheduled = true;
+  /* Node's onFinish (the _final callback; a Transform's flush is its _final) queues finish() unconditionally,
+   * while end() without one rechecks destroyed in the tick. */
+  st->w.finish_committed = st->w.final_called || st->is_transform || st->passthrough;
   scr_st_tick(s, SCR_ST_FINISH, NULL, NULL);
 }
 
@@ -4972,7 +4976,7 @@ static void scr_stream_run_tick(ScrStreamTick *t) {
     }
     case SCR_ST_FINISH: {
       st->w.finish_scheduled = false;
-      if (st->destroyed || st->w.finished) break;
+      if ((st->destroyed && !st->w.finish_committed) || st->w.finished) break;
       st->w.finished = true;
       /* Node runs the end(cb) callbacks (kOnFinished) BEFORE 'finish'. */
       while (st->w.end_cbs_n > 0) {
