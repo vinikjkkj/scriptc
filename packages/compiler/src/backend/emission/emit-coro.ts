@@ -520,7 +520,7 @@ export function emitCoroAwait(
         ? "scr_coro_take_f64"
         : resultType.kind === "bool"
           ? "scr_coro_take_bool"
-          : "scr_coro_take_ref";
+          : "scr_coro_take_as";
   // Identity unless SCRIPTC_CORO_VALUE_POISON=take-arm.
   const take = take0 === null ? null : poisonTakeArm(resultType, take0);
   if (take === null) {
@@ -528,8 +528,10 @@ export function emitCoroAwait(
     E.line(`scr_promise_release(sc_f->sc_awaited); sc_f->sc_awaited = NULL;`);
     return "";
   }
-  const cast = take === "scr_coro_take_ref" ? `(${cType(resultType).trim()})` : "";
-  const t = E.newTemp(resultType, `${cast}${take}(sc_b, sc_f->sc_awaited)`);
+  const isRef = take === "scr_coro_take_as";
+  const cast = isRef ? `(${cType(resultType).trim()})` : "";
+  const repr = isRef ? `, ${resultType.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"}` : "";
+  const t = E.newTemp(resultType, `${cast}${take}(sc_b, sc_f->sc_awaited${repr})`);
   E.line(`scr_promise_release(sc_f->sc_awaited); sc_f->sc_awaited = NULL;`);
   return t.name;
 }

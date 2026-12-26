@@ -8989,6 +8989,10 @@ ScrPromise *scr_promise_adapt_put(ScrPromise *src, double id, ScrPromise *made);
  * through `conv`, the async helper `(src) => coerce(payload(src))`. +1,
  * memoised per (src, id). See scr_async.c. */
 ScrPromise *scr_promise_claim(ScrPromise *src, double id, ScrClosure *conv);
+/* A `Promise<T>` / `Promise<unknown>` cast keeps the object (scr_async.c): these file and answer it. */
+ScrPromise *scr_promise_as_dyn(ScrPromise *src, double tid, ScrClosure *conv);
+ScrPromise *scr_promise_as_typed(ScrPromise *src, double id, ScrClosure *conv, double tid);
+ScrDyn *scr_promise_view_dyn(ScrPromise *p);
 
 /* THE MICROTASK RECORD (runtime-internal; here so a reaction can embed one). Everything on the ready queue is a stackless envelope: a queueMicrotask closure, a raw hook plus one owned argument
  * (scr_coro_park's resume entry, the async-generator sink), or a parked await's continuation. There are no fibers and no stacks: every
@@ -9030,7 +9034,10 @@ void scr_promise_wait_raw(ScrPromise *p, void (*fn)(void *), void *arg);
 bool scr_promise_settled_take(ScrPromise *p);
 double scr_promise_value_f64(const ScrPromise *p);
 bool scr_promise_value_bool(const ScrPromise *p);
-void *scr_promise_value_ref(const ScrPromise *p);
+/* The representation a payload reader's static type asks for: every reference read of a settled promise names it. */
+#define SCR_REPR_TYPED 0
+#define SCR_REPR_DYN 1
+void *scr_promise_value_as(const ScrPromise *p, int repr);
 int scr_promise_settled_try_take(ScrPromise *p); /* -1 pending, 0 rejected (reason rethrown), 1 fulfilled */
 /* ── AsyncLocalStorage (node:async_hooks — scr_async.c) ───────────────
  * Stores are process-lived f64 handles; the CONTEXT is an immutable
@@ -9168,12 +9175,13 @@ ScrPromise *scr_promise_all(ScrArr *ps, ScrArr *values,
 void scr_promise_all_store_f64(ScrArr *a, double i, ScrPromise *src);
 void scr_promise_all_store_bool(ScrArr *a, double i, ScrPromise *src);
 void scr_promise_all_store_str(ScrArr *a, double i, ScrPromise *src);
-void scr_promise_all_store_ref(ScrArr *a, double i, ScrPromise *src);
+void scr_promise_all_store_typed(ScrArr *a, double i, ScrPromise *src);
+void scr_promise_all_store_dyn(ScrArr *a, double i, ScrPromise *src);
 void scr_promise_adapt_copy(ScrPromise *dst, ScrPromise *src);
 double scr_promise_payload_f64(ScrPromise *p);
 bool scr_promise_payload_bool(ScrPromise *p);
 ScrStr *scr_promise_payload_str(ScrPromise *p); /* +1 */
-void *scr_promise_payload_ref(ScrPromise *p);   /* +1 via the stored retain */
+void *scr_promise_payload_as(ScrPromise *p, int repr);   /* +1 via the stored retain */
 /* Thin payload views for the gated dyn-async TU (scr_async_dyn.c). */
 int scr_promise_payload_kind(const ScrPromise *p);   /* ScrExcKind */
 bool scr_promise_payload_is_dyn(const ScrPromise *p);

@@ -4289,7 +4289,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // Ref-payload inners (records, arrays, bytes, %Error, unions,
         // nested promises, handles): extract (+1 via the stored retain),
         // convert through the shared to-dyn spelling, release the extract.
-        d.push(`  ${cDecl(inner, "pv")} = (${cType(inner).trim()})scr_promise_payload_ref(src);`);
+        d.push(`  ${cDecl(inner, "pv")} = (${cType(inner).trim()})scr_promise_payload_as(src, ${inner.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"});`);
         d.push(`  ScrDyn *dv = ${toDynExprC(E, inner, "pv")};`);
         if (isRefCounted(inner)) d.push(`  ${releaseCallC(inner, "pv")};`);
         d.push(fulfill(`dv`));

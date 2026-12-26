@@ -151,6 +151,12 @@ struct ScrPromiseExt {
    * once, by construction of promiseCoerceAdapter), decremented by the
    * first observation that arrives. See scr_prom_observe. */
   unsigned adapter_observes_pending;
+  /* THE UNKNOWN VIEW of a typed promise (scr_promise_as_dyn): a `Promise<T>` cast to `Promise<unknown>` is this same object. view_conv is T's claim
+   * adapter (NULL = never cast), view_tid names T, view_value is T's payload as a dyn value, converted by the first reader that asks for the unknown
+   * representation and then the answer to every later one. Owned; the value is traced like a dyn payload. */
+  double view_tid;
+  ScrClosure *view_conv;
+  ScrDyn *view_value;
 };
 
 static void scr_oom(void);
@@ -179,6 +185,12 @@ static inline void *scr_prom_ptr_checked(const ScrPromise *p) {
 #else
 #define scr_prom_ptr(p) ((p)->payload)
 #endif
+
+static struct ScrPromiseExt *scr_prom_xmk(ScrPromise *p);
+static inline ScrDyn *scr_prom_view(ScrPromise *p);
+
+/* The ONE read of a fulfilled reference payload, by the representation the reader's static type asks for. */
+static inline void *scr_prom_read(ScrPromise *p, int repr);
 
 /* Append waiter `f` to `p`. */
 static inline void scr_prom_wadd(ScrPromise *p, ScrFiber *f) {
@@ -314,6 +326,53 @@ static void scr_oom(void) {
   abort();
 }
 
+/* The cast promise's value as a dyn (borrowed). The adapter is T's claim form: it reads the settled payload and returns a fulfilled promise. */
+static inline ScrDyn *scr_prom_view(ScrPromise *p) {
+  struct ScrPromiseExt *x = p->ext;
+  if (x->view_value == NULL) {
+    ScrPromise *h = ((ScrPromise *(*)(ScrClosure *, ScrPromise *))x->view_conv->fn)(x->view_conv, scr_promise_retain(p));
+    x->view_value = (ScrDyn *)scr_prom_read(h, SCR_REPR_DYN);
+    scr_promise_release(h);
+  }
+  return x->view_value;
+}
+
+static inline void *scr_prom_read(ScrPromise *p, int repr) {
+  if (repr == SCR_REPR_DYN && p->ext != NULL && p->ext->view_conv != NULL) return scr_dyn_retain(scr_prom_view(p));
+  void *pl = scr_prom_ptr(p);
+#ifdef SCR_RC_AUDIT
+  /* A reader that asks for the wrong representation would read a typed pointer as a dyn (or the reverse): abort, never dereference. */
+  if (pl != NULL && p->state == SCR_PROM_FULFILLED && p->payload_kind == SCR_EXC_REF && (repr == SCR_REPR_DYN) != (PV(p)->retain == scr_dyn_retain_v)) {
+    fputs("scriptc: audit: a promise payload read in the wrong representation\n", stderr);
+    abort();
+  }
+#endif
+  return pl ? PV(p)->retain(pl) : NULL;
+}
+
+/* `Promise<T>` cast to `Promise<unknown>`: the same promise (identity and reaction order are Node's by construction), with T's converter filed for
+ * the readers of the unknown value. The first cast's converter stays. +1. */
+ScrPromise *scr_promise_as_dyn(ScrPromise *src, double tid, ScrClosure *conv) {
+  struct ScrPromiseExt *x = scr_prom_xmk(src);
+  if (x->view_conv == NULL) {
+    x->view_tid = tid;
+    x->view_conv = scr_closure_retain(conv);
+  }
+  return scr_promise_retain(src);
+}
+
+/* The cast back to `Promise<T>`: the promise itself when it was cast from T, else the claim conversion from its unknown value. +1. */
+ScrPromise *scr_promise_as_typed(ScrPromise *src, double id, ScrClosure *conv, double tid) {
+  if (src->ext != NULL && src->ext->view_conv != NULL && src->ext->view_tid == tid) return scr_promise_retain(src);
+  return scr_promise_claim(src, id, conv);
+}
+
+/* For the checked-dynamic readers (scr_async_dyn.c): the cast value (+1), or NULL when the promise was never cast. */
+ScrDyn *scr_promise_view_dyn(ScrPromise *p) {
+  if (p->ext == NULL || p->ext->view_conv == NULL || p->state != SCR_PROM_FULFILLED) return NULL;
+  return scr_dyn_retain(scr_prom_view(p));
+}
+
 static void scr_promise_trace(void *o, ScrTraceVisit visit, void *ctx) {
   ScrPromise *p = (ScrPromise *)o;
   /* Waiters are fibers (not refcounted objects) — the settled payload and
@@ -326,6 +385,7 @@ static void scr_promise_trace(void *o, ScrTraceVisit visit, void *ctx) {
   struct ScrPromiseExt *x = p->ext;
   if (x == NULL) return;
   if (x->alias) visit(x->alias, ctx);
+  if (x->view_value) visit(x->view_value, ctx);
   for (size_t i = 0; i < x->ncbs; i++) {
     visit(x->cbs[i].dst, ctx);
     if (x->cbs[i].via) visit(x->cbs[i].via, ctx);
@@ -358,6 +418,7 @@ static void scr_promise_gcfree(void *o) {
     /* Memo entries ARE visited by the trace, so only the spine frees
      * here -- the collector owns the adapted promises' releases. */
     scr_promise_adapts_free(p, false);
+    if (p->ext->view_conv) scr_closure_release(p->ext->view_conv); /* the value is traced: the collector owns its release */
     free(p->ext->cbs);
     free(p->ext);
     p->ext = NULL;
@@ -528,6 +589,8 @@ void scr_promise_release(ScrPromise *p) {
     scr_prom_wfree(p);
     if (p->ext != NULL) {
       scr_promise_adapts_free(p, true);
+      if (p->ext->view_conv) scr_closure_release(p->ext->view_conv);
+      if (p->ext->view_value) scr_dyn_release(p->ext->view_value);
       if (p->ext->alias) scr_promise_release(p->ext->alias);
       for (size_t i = 0; i < p->ext->ncbs; i++) {
         scr_promise_release(p->ext->cbs[i].dst);
@@ -1367,6 +1430,16 @@ static void scr_promise_settle_wake(ScrPromise *p);
  * same-inner-type adapter and the rejection path both land here. */
 static void scr_promise_settle_from(ScrPromise *dst, ScrPromise *src) {
   if (dst->state == SCR_PROM_PENDING) {
+    /* A copy of a cast promise carries the cast, and ONE converted value: an await of the copy and of the source answer the same object. */
+    if (src->state == SCR_PROM_FULFILLED && src->ext != NULL && src->ext->view_conv != NULL) {
+      ScrDyn *v = scr_prom_view(src);
+      struct ScrPromiseExt *dx = scr_prom_xmk(dst);
+      if (dx->view_conv == NULL) {
+        dx->view_tid = src->ext->view_tid;
+        dx->view_conv = scr_closure_retain(src->ext->view_conv);
+        dx->view_value = scr_dyn_retain(v);
+      }
+    }
     dst->state = src->state;
     dst->payload_kind = src->payload_kind;
     dst->vt = src->vt;
@@ -1629,8 +1702,11 @@ void scr_promise_all_store_bool(ScrArr *a, double i, ScrPromise *src) {
 void scr_promise_all_store_str(ScrArr *a, double i, ScrPromise *src) {
   scr_arr_set_ref(a, i, scr_promise_payload_str(src));
 }
-void scr_promise_all_store_ref(ScrArr *a, double i, ScrPromise *src) {
-  scr_arr_set_ref(a, i, scr_promise_payload_ref(src));
+void scr_promise_all_store_typed(ScrArr *a, double i, ScrPromise *src) {
+  scr_arr_set_ref(a, i, scr_promise_payload_as(src, SCR_REPR_TYPED));
+}
+void scr_promise_all_store_dyn(ScrArr *a, double i, ScrPromise *src) {
+  scr_arr_set_ref(a, i, scr_promise_payload_as(src, SCR_REPR_DYN));
 }
 
 /* Fulfillment payload accessors for the emitted race adapters — all
@@ -1652,9 +1728,8 @@ double scr_promise_payload_num(const ScrPromise *p) { SCR_PROM_SCALAR_KIND(p, SC
 bool scr_promise_payload_flag(const ScrPromise *p) { SCR_PROM_SCALAR_KIND(p, SCR_EXC_BOOL); return p->b; }
 void scr_promise_payload_release(const ScrPromise *p, void *v) { PV(p)->release(v); }
 
-void *scr_promise_payload_ref(ScrPromise *p) {
-  void *pl = scr_prom_ptr(p);
-  return pl ? PV(p)->retain(pl) : NULL;
+void *scr_promise_payload_as(ScrPromise *p, int repr) {
+  return scr_prom_read(p, repr);
 }
 
 /* MOVES a pending exception out of `cell` into `p` as its rejection payload
@@ -3207,7 +3282,7 @@ bool scr_promise_settled_take(ScrPromise *p) {
  * (scr_promise_wait_raw) after scr_promise_settled_take answered true. */
 double scr_promise_value_f64(const ScrPromise *p) { return p->f64; }
 bool scr_promise_value_bool(const ScrPromise *p) { return p->b; }
-void *scr_promise_value_ref(const ScrPromise *p) { void *pl = scr_prom_ptr(p); return pl ? PV(p)->retain(pl) : NULL; }
+void *scr_promise_value_as(const ScrPromise *p, int repr) { return scr_prom_read((ScrPromise *)p, repr); }
 
 /* The part of scr_await_settled after the wait, fused with the "is it settled yet" test so the caller pays ONE call
  * for both: -1 while the promise is still pending (nothing consumed: the caller waits again, which is the
@@ -3306,9 +3381,8 @@ void scr_coro_promise_rethrow(ScrPromise *p) { scr_promise_rethrow(p); }
  * already established that the promise is settled and fulfilled. */
 double scr_coro_promise_f64(const ScrPromise *p) { SCR_PROM_SCALAR_KIND(p, SCR_EXC_F64); return p->f64; }
 bool   scr_coro_promise_bool(const ScrPromise *p) { SCR_PROM_SCALAR_KIND(p, SCR_EXC_BOOL); return p->b; }
-void  *scr_coro_promise_ref(const ScrPromise *p) {
-  void *pl = scr_prom_ptr(p);
-  return pl ? PV(p)->retain(pl) : NULL;
+void  *scr_coro_promise_as(const ScrPromise *p, int repr) {
+  return scr_prom_read((ScrPromise *)p, repr);
 }
 #endif /* SCR_CORO_LANE */
 

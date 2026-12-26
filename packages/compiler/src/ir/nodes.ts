@@ -7123,6 +7123,10 @@ export type IrLibFn =
    * reads the settled payload with the four accessors below (no await,
    * so it returns an already-settled promise). None throws. */
   | "promise.claim"
+  /** `Promise<T>` cast to `Promise<unknown>` and back: the SAME promise (scr_async.c). asDyn(source, T's id, claim closure converting T to the
+   *  unknown value); asTyped(source, adapter id, claim closure converting the unknown value to T, T's id). */
+  | "promise.asDyn"
+  | "promise.asTyped"
   | "promise.payloadF64"
   | "promise.payloadBool"
   | "promise.payloadStr"

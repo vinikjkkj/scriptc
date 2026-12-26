@@ -3999,7 +3999,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
                 ? "scr_promise_all_store_bool"
                 : elem.kind === "string"
                   ? "scr_promise_all_store_str"
-                  : "scr_promise_all_store_ref";
+                  : elem.kind === "dyn"
+                    ? "scr_promise_all_store_dyn"
+                    : "scr_promise_all_store_typed";
           // Entry array and values array both stay frame-owned; the
           // combinator BORROWS them and retains what it keeps (the race
           // convention).
@@ -7925,6 +7927,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_promise_adapt_put(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "promise.claim":
             return finish(`scr_promise_claim(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "promise.asDyn":
+            return finish(`scr_promise_as_dyn(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "promise.asTyped":
+            return finish(`scr_promise_as_typed(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "promise.payloadF64":
             return finish(`scr_promise_payload_f64(${arg(0)})`);
           case "promise.payloadBool":
@@ -7932,7 +7938,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "promise.payloadStr":
             return finish(`scr_promise_payload_str(${arg(0)})`);
           case "promise.payloadRef":
-            return finish(`(${cType(e.type).trim()})scr_promise_payload_ref(${arg(0)})`);
+            return finish(`(${cType(e.type).trim()})scr_promise_payload_as(${arg(0)}, ${e.type.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"})`);
           case "async.awaitDyn":
             throw new Error("emitter bug: async.awaitDyn has no lowering (it was fiber-only and nothing mints it any more)");
           case "als.new":
@@ -10123,11 +10129,11 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
               cw = `scr_union_new_bool(${iTag}, scr_coro_take_bool(sc_b, sc_f->sc_awaited))`;
               break;
             case "string":
-              cw = `scr_union_new_ref(${iTag}, scr_coro_take_ref(sc_b, sc_f->sc_awaited), scr_str_retain_v, scr_str_release_v, NULL)`;
+              cw = `scr_union_new_ref(${iTag}, scr_coro_take_as(sc_b, sc_f->sc_awaited, SCR_REPR_TYPED), scr_str_retain_v, scr_str_release_v, NULL)`;
               break;
             default: {
               const va = vAdapters(inner);
-              cw = `scr_union_new_ref(${iTag}, scr_coro_take_ref(sc_b, sc_f->sc_awaited), ${va.retain}, ${va.release}, ${E.traceArgC(inner)})`;
+              cw = `scr_union_new_ref(${iTag}, scr_coro_take_as(sc_b, sc_f->sc_awaited, ${inner.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"}), ${va.retain}, ${va.release}, ${E.traceArgC(inner)})`;
             }
           }
           E.line(`${nm} = ${cw};`);

@@ -617,7 +617,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
           break;
         default: {
           const fv = vAdapters(from);
-          value = `scr_union_new_ref(${tag}, scr_promise_payload_ref(sc_src), ${fv.retain}, ${fv.release}, ${E.traceArgC(from)})`;
+          value = `scr_union_new_ref(${tag}, scr_promise_payload_as(sc_src, ${from.kind === "dyn" ? "SCR_REPR_DYN" : "SCR_REPR_TYPED"}), ${fv.retain}, ${fv.release}, ${E.traceArgC(from)})`;
         }
       }
       E.walkerDefs.push(
@@ -648,7 +648,7 @@ function agenResultTypeOf(fn: IrFunction): IrType & { kind: "record" } {
     });
     E.walkerDefs.push(
       `${E.link}void ${sym}(ScrPromise *sc_dst, ScrPromise *sc_src) {`,
-      `  ScrUnion *sc_u = (ScrUnion *)scr_promise_payload_ref(sc_src);`,
+      `  ScrUnion *sc_u = (ScrUnion *)scr_promise_payload_as(sc_src, SCR_REPR_TYPED);`,
       `  ScrUnion *sc_v = NULL;`,
       `  switch (sc_u->tag) {`,
       ...cases,
@@ -878,7 +878,7 @@ export function promiseAdoptAdapterFor(E: CEmitter, sov: IrType, inner: IrType):
   };
   const lines: string[] = [
     `${E.link}void ${sym}(ScrPromise *sc_dst, ScrPromise *sc_src) {`,
-    `  ScrUnion *sc_u = (ScrUnion *)scr_promise_payload_ref(sc_src);`,
+    `  ScrUnion *sc_u = (ScrUnion *)scr_promise_payload_as(sc_src, SCR_REPR_TYPED);`,
     `  switch (sc_u->tag) {`,
     `  case ${promiseTag}:`,
     `    scr_promise_race_add(sc_dst, (ScrPromise *)scr_union_peek(sc_u), scr_promise_adapt_copy);`,
