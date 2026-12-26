@@ -3686,6 +3686,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           const iv = E.emitExpr(e.key.operand);
           return E.fallibleTemp(e.type, `scr_dyn_idx_get(${di.name}, ${iv.name}, ${e.optional ? "true" : "false"}, ${dynKeyGetHelper(E)})`);
         }
+        // `d[key]` with a checked-dynamic key: a number inside it reads the element without formatting a string.
+        if (e.key.kind === "toString" && e.key.operand.type.kind === "dyn" && e.key.hint === undefined) {
+          const di = emitBorrowedLocal(E, e.value, [e.key.operand]);
+          const kv = emitBorrowedLocal(E, e.key.operand, []);
+          return E.fallibleTemp(e.type, `scr_dyn_key_idx_get(${di.name}, ${kv.name}, ${e.optional ? "true" : "false"}, ${E.dynToStrHelper()}, ${dynKeyGetHelper(E)})`);
+        }
         const d = emitBorrowedLocal(E, e.value, [e.key]);
         const k = emitBorrowedLocal(E, e.key, []);
         // A key that is an emitted string literal (an immortal interned static) takes the literal-key entry; a computed key keeps the general one.

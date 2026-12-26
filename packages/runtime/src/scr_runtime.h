@@ -7241,6 +7241,8 @@ void scr_dyn_key_set(ScrDyn *recv, ScrStr *key, ScrDyn *value);
  * and every other index takes `slow`, the emitted keyed read, with the index spelled as its canonical string, so the answer is the one
  * `d[String(i)]` always gave. Borrows d; the result is +1 like the keyed read. */
 ScrDyn *scr_dyn_idx_get(ScrDyn *d, double i, bool opt, ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool));
+ScrDyn *scr_dyn_key_idx_get(ScrDyn *d, const ScrDyn *key, bool opt, ScrStr *(*walker)(const ScrDyn *),
+                            ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool));
 /* `delete recv[key]` — JS's [[Delete]], own-property only, and an ANSWER:
  * true when nothing of that name is own or when it was removed. Both
  * borrowed. Throws: V8's strict-mode "Cannot delete property" for a
