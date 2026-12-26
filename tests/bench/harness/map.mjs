@@ -51,8 +51,11 @@ if (process.env.HOLEX) { // who leaves the free bytes and who moves the break (h
   if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', so, `${ROOT}/harness/heapsite.c`, '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
   const extra = program === 'messaging-mysql' ? ['APP_POOL=1'] : []
   const dump = `${out}/hs-pin.txt`
-  await run(['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(plain)}`, `HS_OUT=${dump}`, 'HS_PIN=1', ...extra, plain])
-  const rep = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, plain, dump], { maxBuffer: 1 << 28 })
+  // HOLEX_OWNERS: the owners build (frame pointers, no typed pools) with the cycle arenas off, so every object is its own block
+  const bin = process.env.HOLEX_OWNERS ? owners : plain
+  const how = process.env.HOLEX_OWNERS ? ['SCR_CYCLE_ARENA=0'] : ['HS_PIN=1']
+  await run(['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(bin)}`, `HS_OUT=${dump}`, ...how, ...extra, bin])
+  const rep = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, bin, dump], { maxBuffer: 1 << 28 })
   console.log(`=== HOLEX ${program}\n` + rep.stdout.toString() + rep.stderr.toString().slice(-3000))
   const arms = [['default', ''], ['mmap64k', 'glibc.malloc.mmap_threshold=65536'], ['mmap128k', 'glibc.malloc.mmap_threshold=131072'], ['mmap1m', 'glibc.malloc.mmap_threshold=1048576'], ['mxfast0', 'glibc.malloc.mxfast=0'], ['trim128k', 'glibc.malloc.trim_threshold=131072:glibc.malloc.top_pad=0']]
   const got = new Map(arms.map(([a]) => [a, []]))

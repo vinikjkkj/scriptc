@@ -10,10 +10,12 @@ for l in subprocess.run(['nm', '-n', '--defined-only', binp], capture_output=Tru
 addrs = [a for a, _ in syms]
 maps, stacks, head = [], [], []
 pins, runs, pinsum = [], [], ''
-freed, grows = [], []
+freed, grows, asked = [], [], []
 for l in open(dumpf):
     if l.startswith('S '):
         f = l.split(); stacks.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
+    elif l.startswith('A '):
+        f = l.split(); asked.append((int(f[1]), int(f[2]), int(f[3]), [int(x, 16) for x in f[4:]]))
     elif l.startswith('F '):
         f = l.split(); freed.append((int(f[1]), int(f[2]), [int(x, 16) for x in f[3:]]))
     elif l.startswith('G '):
@@ -96,3 +98,18 @@ for label, floor, ceil in [('the last 4 MiB', 0, 4 << 20), ('earlier', 4 << 20, 
         k = n.bit_length(); hist[k] = hist.get(k, 0) + 1
     print('GROWHIST ' + ' '.join(f'<{1 << k}:{v}' for k, v in sorted(hist.items())))
     full(f'GROW {label} by requester (bytes asked)', part, 65536)
+
+# every live block at the peak by runtime allocator chain and program frame: count, bytes asked, bytes used (usable size + header)
+kinds = {}
+for b, c, a, fr in asked:
+    owner, typ = chain(fr)
+    r = kinds.setdefault((typ, owner.split(' < ')[0]), [0, 0, 0]); r[0] += c; r[1] += a; r[2] += b
+print('\n## KIND rows of 16384 B and more: count|asked|used|allocator|owner')
+for (typ, owner), (c, a, b) in sorted(kinds.items(), key=lambda kv: -kv[1][2]):
+    if b >= 16384: print(f'KIND|{c}|{a}|{b}|{typ}|{owner}')
+by = {}
+for (typ, _), (c, a, b) in kinds.items():
+    r = by.setdefault(typ, [0, 0, 0]); r[0] += c; r[1] += a; r[2] += b
+for typ, (c, a, b) in sorted(by.items(), key=lambda kv: -kv[1][2]):
+    if b >= 16384: print(f'KTYPE|{c}|{a}|{b}|{typ}')
+print(f'KTOTAL|{sum(v[0] for v in by.values())}|{sum(v[1] for v in by.values())}|{sum(v[2] for v in by.values())}')

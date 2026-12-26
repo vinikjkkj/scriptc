@@ -25,7 +25,7 @@ extern void *__libc_memalign(size_t, size_t);
 #define DEPTH 20
 #define NSTACK (1u << 18)
 #define NPTR (1u << 24)
-typedef struct { uint64_t hash; uint32_t n; void *f[DEPTH]; long long bytes, count, pbytes, pcount; } Stack;
+typedef struct { uint64_t hash; uint32_t n; void *f[DEPTH]; long long bytes, count, pbytes, pcount, asked, pasked; } Stack;
 typedef struct { uintptr_t p; uint32_t stack; size_t size; size_t phys; } Ptr;
 static Stack *stacks;
 static Ptr *ptrs;
@@ -153,7 +153,7 @@ static __attribute__((noinline)) uint32_t stack_id(void) {
 static void snapshot(void) {
   if (live <= peak + (256 << 10)) return;
   peak = live;
-  for (uint32_t i = 0; i < NSTACK; i++) { stacks[i].pbytes = stacks[i].bytes; stacks[i].pcount = stacks[i].count; }
+  for (uint32_t i = 0; i < NSTACK; i++) { stacks[i].pbytes = stacks[i].bytes; stacks[i].pcount = stacks[i].count; stacks[i].pasked = stacks[i].asked; }
   peak_mi = mallinfo2();
   if (pin_on && live > pin_peak + (4 << 20)) {
     pin_peak = live;
@@ -172,7 +172,7 @@ static __attribute__((noinline)) void add(void *p, size_t size, int mapped) {
   for (size_t k = 0; k < 4096; k++, i = (i + 1) & (NPTR - 1)) {
     if (ptrs[i].p <= 1) {
       ptrs[i].p = (uintptr_t)p; ptrs[i].stack = s; ptrs[i].size = size; ptrs[i].phys = phys;
-      stacks[s].bytes += (long long)phys; stacks[s].count++;
+      stacks[s].bytes += (long long)phys; stacks[s].count++; stacks[s].asked += (long long)size;
       live += (long long)phys;
       if (pin_on) {
         uintptr_t b = (uintptr_t)sbrk(0);
@@ -199,7 +199,7 @@ static void del(void *p) {
   for (size_t k = 0; k < 4096; k++, i = (i + 1) & (NPTR - 1)) {
     if (ptrs[i].p == (uintptr_t)p) {
       uint32_t s = ptrs[i].stack;
-      stacks[s].bytes -= (long long)ptrs[i].phys; stacks[s].count--;
+      stacks[s].bytes -= (long long)ptrs[i].phys; stacks[s].count--; stacks[s].asked -= (long long)ptrs[i].size;
       live -= (long long)ptrs[i].phys;
       if (pin_on && (char *)p >= heap_lo + 16 && (size_t)((char *)p - 16 - heap_lo) + ptrs[i].phys <= PIN_SPAN) {
         size_t a = (size_t)((char *)p - 16 - heap_lo) / 16;
@@ -261,6 +261,9 @@ static void dump(void) {
       fprintf(o, "MALLINFO arena=%zu uordblks=%zu fordblks=%zu keepcost=%zu hblkhd=%zu\n", peak_mi.arena, peak_mi.uordblks, peak_mi.fordblks, peak_mi.keepcost, peak_mi.hblkhd);
       for (uint32_t i = 0; i < NSTACK; i++) {
         if (stacks[i].hash == 0 || stacks[i].pbytes <= 0) continue;
+        fprintf(o, "A %lld %lld %lld", stacks[i].pbytes, stacks[i].pcount, stacks[i].pasked);
+        for (uint32_t k = 0; k < stacks[i].n; k++) fprintf(o, " %lx", (unsigned long)(uintptr_t)stacks[i].f[k]);
+        fputc('\n', o);
         fprintf(o, "S %lld %lld", stacks[i].pbytes, stacks[i].pcount);
         for (uint32_t k = 0; k < stacks[i].n; k++) fprintf(o, " %lx", (unsigned long)(uintptr_t)stacks[i].f[k]);
         fputc('\n', o);
