@@ -3776,28 +3776,31 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     return name;
   }
 
-/** promisify(generateKeyPair): the pair, then the wait for Node's job. */
-  function genPairHelper(L: Lowerer, recT: Extract<IrType, { kind: "record" }>, loc: SrcLoc): string {
-    const key = `key.genPair:${recT.shapeId}`;
+/** promisify(generateKeyPair): the pair, then the wait for Node's job. A
+   * literal curve stays inside the helper, where the link switch for the
+   * ML-KEM arithmetic reads it; any other curve is the helper's parameter. */
+  function genPairHelper(L: Lowerer, recT: Extract<IrType, { kind: "record" }>, curveArg: IrExpr, loc: SrcLoc): string {
+    const literal = curveArg.kind === "numLit" ? curveArg : null;
+    const key = `key.genPair:${recT.shapeId}:${literal === null ? "" : literal.value}`;
     const existing = L.arrHofHelpers.get(key);
     if (existing !== undefined) return existing;
     const name = `%crypto.genpair.${L.arrHofHelpers.size}`;
     L.arrHofHelpers.set(key, name);
-    const curve: IrExpr = { kind: "varRef", localId: "curve.0", type: F64, loc };
+    const curve: IrExpr = literal ?? { kind: "varRef", localId: "curve.0", type: F64, loc };
     const ref = (localId: string): IrExpr => ({ kind: "varRef", localId, type: KEYOBJ, loc });
     const gen = (localId: string, wantPrivate: boolean): IrStmt => ({
       kind: "varDecl",
       localId,
-      init: { kind: "libCall", fn: "key.gen", args: [curve, { kind: "boolLit", value: wantPrivate, type: BOOL, loc }], type: KEYOBJ, loc },
+      init: { kind: "libCall", fn: "key.genSlot", args: [curve, { kind: "boolLit", value: wantPrivate, type: BOOL, loc }], type: KEYOBJ, loc },
       loc,
     });
     L.liftedFns.push({
       name,
-      params: [{ localId: "curve.0", name: "curve", type: F64 }],
+      params: literal === null ? [{ localId: "curve.0", name: "curve", type: F64 }] : [],
       returnType: recT,
       async: true,
       locals: [
-        { id: "curve.0", name: "curve", type: F64, mutable: false },
+        ...(literal === null ? [{ id: "curve.0", name: "curve", type: F64, mutable: false }] : []),
         { id: "priv.0", name: "priv", type: KEYOBJ, mutable: false },
         { id: "pub.0", name: "pub", type: KEYOBJ, mutable: false },
       ],
@@ -4279,7 +4282,8 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
         L.noLowering("the promisified generateKeyPair at this type", expr);
       }
       const site = locOf(expr);
-      return { kind: "call", callee: genPairHelper(L, resultT.inner, site), args: [curve], type: resultT, loc: site };
+      const args = curve.kind === "numLit" ? [] : [curve];
+      return { kind: "call", callee: genPairHelper(L, resultT.inner, curve, site), args, type: resultT, loc: site };
     }
     if (target.nullArg !== undefined) {
       const nullSlot = expr.arguments[target.nullArg]!;

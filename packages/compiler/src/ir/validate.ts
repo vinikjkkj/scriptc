@@ -1691,6 +1691,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "key.dhCheck": { argTypes: [KEYOBJ_T, KEYOBJ_T], result: VOID },
   "key.dhAsync": { argTypes: [KEYOBJ_T, KEYOBJ_T], result: { kind: "promise", inner: BYTES_U8_T } },
   "key.dhCb": { argTypes: [KEYOBJ_T, KEYOBJ_T], result: { kind: "promise", inner: BYTES_U8_T } },
+  "key.genSlot": { argTypes: [F64, BOOL], result: KEYOBJ_T },
   "key.genFill": { argTypes: [KEYOBJ_T, KEYOBJ_T], result: { kind: "promise", inner: VOID } },
   "key.sign": { argTypes: [BYTES_U8_T, KEYOBJ_T], result: BYTES_U8_T },
   "key.verify": { argTypes: [BYTES_U8_T, KEYOBJ_T, BYTES_U8_T], result: BOOL },

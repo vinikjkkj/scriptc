@@ -956,7 +956,7 @@ void scr_asym_keypair(int curve, unsigned char priv[32], unsigned char pub[32]) 
 /* The public point of a private key, derived on first need and kept in the
  * object. It is a pure function of `raw`, which never changes after
  * construction. Key objects live on the main thread only (their refcount is
- * not atomic and nothing hands one to the worker pool), so the fill needs no
+ * not atomic; a pool job takes copies of the bytes), so the fill needs no
  * publication order. */
 static const unsigned char *scr_asym_private_pub(const ScrKeyObject *key) {
   ScrKeyObject *k = (ScrKeyObject *)key;
@@ -1181,31 +1181,6 @@ ScrBytes *scr_key_dh(const ScrKeyObject *priv, const ScrKeyObject *pub) {
 /* The callback form's synchronous half: what Node throws from the call. */
 void scr_key_dh_check(const ScrKeyObject *priv, const ScrKeyObject *pub) { (void)scr_asym_dh_check(priv, pub); }
 
-/* The promisified form: a refusal rejects, a failed derivation rejects
- * when Node delivers it. */
-ScrPromise *scr_key_dh_async(const ScrKeyObject *priv, const ScrKeyObject *pub) {
-  if (!scr_asym_dh_check(priv, pub)) return scr_promise_settled_ref(NULL, &scr_bytes_retain_v, &scr_bytes_release_v, NULL);
-  ScrBytes *b = scr_key_dh(priv, pub);
-  return scr_promise_settle_later(scr_promise_settled_ref(b, &scr_bytes_retain_v, &scr_bytes_release_v, NULL));
-}
-
-/* The callback form's asynchronous half, after scr_key_dh_check: it never
- * rejects; an empty result is the failed derivation. */
-ScrPromise *scr_key_dh_cb(const ScrKeyObject *priv, const ScrKeyObject *pub) {
-  unsigned char out[32];
-  bool ok = scr_asym_dh(out, priv, pub);
-  ScrBytes *b = ok ? scr_asym_bytes(out, 32) : scr_bytes_stamp_buffer(scr_bytes_new(SCR_BYTES_U8, 0));
-  crypto_wipe(out, 32);
-  return scr_promise_settle_later(scr_promise_settled_ref(b, &scr_bytes_retain_v, &scr_bytes_release_v, NULL));
-}
-
-/* promisify(generateKeyPair): the two key objects exist, the promise of the
- * pair settles when Node's job would. */
-ScrPromise *scr_key_gen_fill(ScrKeyObject *priv, ScrKeyObject *pub) {
-  (void)priv;
-  (void)pub;
-  return scr_promise_settle_later(scr_promise_settled_void());
-}
 
 ScrBytes *scr_key_sign(const ScrBytes *msg, const ScrKeyObject *key) {
   unsigned char sig[64];
@@ -1326,24 +1301,180 @@ ScrStr *scr_key_crv(const ScrKeyObject *key) {
   return key->curve == SCR_CURVE_ED25519 ? scr_str_new("Ed25519", 7) : scr_str_new("X25519", 6);
 }
 
-/* The promisified twins. All three are microseconds of work done here, on
- * the main thread (the keygen cache below is main-thread state and the rest
- * is cheaper than a hand-off); the promise they return is pending and takes
- * the outcome from the worker pool's poll station, which is when Node
- * settles it. */
+/* ── the pool jobs ──────────────────────────────────────────────────────
+ * Node runs the callback and promisified forms of diffieHellman, sign, verify
+ * and generateKeyPair on libuv's threadpool; here they are jobs of scr_pool.c.
+ * Every refusal is decided on the main thread before the submit. A job owns
+ * plain copies of the key and message bytes: the worker touches no runtime
+ * object, and every copy is wiped before the job is freed, delivered or
+ * dropped. Keys that lack their public point derive it on the main thread,
+ * once, where the key object keeps it. */
+typedef enum { SCR_AJ_DH, SCR_AJ_DH_CB, SCR_AJ_SIGN, SCR_AJ_VERIFY, SCR_AJ_GEN } ScrAsymOp;
+
+typedef struct {
+  ScrWork w;
+  ScrAsymOp op;
+  int curve;             /* GEN */
+  bool ok;               /* DH: derived; VERIFY: the signature holds */
+  unsigned char a[64];   /* DH: private scalar; SIGN: seed||point; VERIFY: point */
+  unsigned char b[64];   /* DH: peer point; VERIFY: signature */
+  unsigned char out[64]; /* DH: secret; SIGN: signature; GEN: public point */
+  unsigned char *msg;    /* SIGN, VERIFY: a copy */
+  size_t n;
+  ScrKeyObject *priv, *pub; /* GEN: retained and released by the main thread */
+  ScrPromise *p;            /* retained by the main thread */
+} ScrAsymJob;
+
+static void scr_aj_run(ScrWork *w) {
+  ScrAsymJob *j = (ScrAsymJob *)w;
+  switch (j->op) {
+    case SCR_AJ_DH:
+    case SCR_AJ_DH_CB: j->ok = scr_asym_dh_raw(j->out, j->a, j->b); break;
+    case SCR_AJ_SIGN: crypto_ed25519_sign(j->out, j->a, j->msg, j->n); break;
+    case SCR_AJ_VERIFY: j->ok = crypto_ed25519_check(j->b, j->a, j->msg, j->n) == 0; break;
+    case SCR_AJ_GEN:
+      if (j->curve == SCR_CURVE_ED25519) {
+        /* The key-pair call wipes the seed it is handed and answers
+         * seed||point; Node's private half is that seed. */
+        crypto_ed25519_key_pair(j->b, j->out, j->a);
+        memcpy(j->a, j->b, 32);
+      } else {
+        crypto_x25519_public_key(j->out, j->a);
+      }
+      break;
+  }
+}
+
+static void scr_aj_done(ScrWork *w, bool ran) {
+  ScrAsymJob *j = (ScrAsymJob *)w;
+  ScrPromise *p = j->p;
+  if (ran) {
+    switch (j->op) {
+      case SCR_AJ_DH:
+      case SCR_AJ_DH_CB:
+        if (!j->ok && j->op == SCR_AJ_DH) {
+          scr_throw_error_msg(SCR_ERR_ERROR, SCR_ASYM_DERIVATION, sizeof SCR_ASYM_DERIVATION - 1);
+          scr_promise_reject_pending(p);
+        } else {
+          scr_promise_fulfill_ref(p, scr_asym_bytes(j->out, j->ok ? 32 : 0), &scr_bytes_retain_v,
+                                  &scr_bytes_release_v, NULL);
+        }
+        break;
+      case SCR_AJ_SIGN:
+        scr_promise_fulfill_ref(p, scr_asym_bytes(j->out, 64), &scr_bytes_retain_v, &scr_bytes_release_v, NULL);
+        break;
+      case SCR_AJ_VERIFY: scr_promise_fulfill_bool(p, j->ok); break;
+      case SCR_AJ_GEN:
+        memcpy(j->priv->raw, j->a, 32);
+        memcpy(j->priv->pub, j->out, 32);
+        j->priv->has_pub = true;
+        memcpy(j->pub->raw, j->out, 32);
+        scr_promise_fulfill_void(p);
+        break;
+    }
+  }
+  if (j->op == SCR_AJ_GEN) {
+    scr_keyobj_release(j->priv);
+    scr_keyobj_release(j->pub);
+  }
+  crypto_wipe(j->a, sizeof j->a);
+  crypto_wipe(j->out, sizeof j->out);
+  if (j->msg != NULL) {
+    crypto_wipe(j->msg, j->n);
+    free(j->msg);
+  }
+  free(j);
+  scr_promise_release(p);
+}
+
+static ScrAsymJob *scr_aj_new(ScrAsymOp op, const char *name) {
+  ScrAsymJob *j = calloc(1, sizeof *j);
+  if (j == NULL) scr_trap("scriptc: out of memory\n");
+  j->w.name = name;
+  j->w.run = scr_aj_run;
+  j->w.done = scr_aj_done;
+  j->op = op;
+  return j;
+}
+
+static void scr_aj_msg(ScrAsymJob *j, const ScrBytes *msg) {
+  j->n = msg->len;
+  j->msg = malloc(j->n + 1);
+  if (j->msg == NULL) scr_trap("scriptc: out of memory\n");
+  if (j->n > 0) memcpy(j->msg, msg->data, j->n);
+}
+
+/* `est_us` is the job's own cost, above the pool's inline threshold for all
+ * four: the point of the pool here is the work leaving the main thread. */
+static ScrPromise *scr_aj_submit(ScrAsymJob *j, double est_us) {
+  ScrPromise *p = scr_promise_new();
+  j->p = scr_promise_retain(p);
+  scr_work_submit_cost(&j->w, est_us);
+  return p;
+}
+
+static ScrPromise *scr_aj_dh(ScrAsymOp op, const ScrKeyObject *priv, const ScrKeyObject *pub) {
+  ScrAsymJob *j = scr_aj_new(op, "diffieHellman");
+  memcpy(j->a, priv->raw, 32);
+  memcpy(j->b, pub->is_private ? scr_asym_private_pub(pub) : pub->raw, 32);
+  return scr_aj_submit(j, 50.0);
+}
+
+/* The promisified form: a refusal rejects now, a failed derivation when the
+ * job is delivered. */
+ScrPromise *scr_key_dh_async(const ScrKeyObject *priv, const ScrKeyObject *pub) {
+  if (!scr_asym_dh_check(priv, pub)) return scr_promise_settled_ref(NULL, &scr_bytes_retain_v, &scr_bytes_release_v, NULL);
+  return scr_aj_dh(SCR_AJ_DH, priv, pub);
+}
+
+/* The callback form's asynchronous half, after scr_key_dh_check: it never
+ * rejects; an empty result is the failed derivation. */
+ScrPromise *scr_key_dh_cb(const ScrKeyObject *priv, const ScrKeyObject *pub) { return scr_aj_dh(SCR_AJ_DH_CB, priv, pub); }
+
 ScrPromise *scr_key_sign_async(const ScrBytes *msg, const ScrKeyObject *key) {
-  ScrBytes *sig = scr_key_sign(msg, key);
-  return scr_promise_settle_later(scr_promise_settled_ref(sig, &scr_bytes_retain_v, &scr_bytes_release_v, NULL));
+  if (!key->is_private || key->curve != SCR_CURVE_ED25519) {
+    ScrBytes *none = scr_key_sign(msg, key); /* raises Node's refusal */
+    return scr_promise_settle_later(scr_promise_settled_ref(none, &scr_bytes_retain_v, &scr_bytes_release_v, NULL));
+  }
+  ScrAsymJob *j = scr_aj_new(SCR_AJ_SIGN, "sign");
+  memcpy(j->a, key->raw, 32);
+  memcpy(j->a + 32, scr_asym_private_pub(key), 32);
+  scr_aj_msg(j, msg);
+  return scr_aj_submit(j, 30.0);
 }
 
 ScrPromise *scr_key_verify_async(const ScrBytes *msg, const ScrKeyObject *key,
                                  const ScrBytes *sig) {
-  return scr_promise_settle_later(scr_promise_settled_bool(scr_key_verify(msg, key, sig)));
+  if (key->curve != SCR_CURVE_ED25519 || sig->len != 64)
+    return scr_promise_settle_later(scr_promise_settled_bool(scr_key_verify(msg, key, sig)));
+  ScrAsymJob *j = scr_aj_new(SCR_AJ_VERIFY, "verify");
+  memcpy(j->a, key->is_private ? scr_asym_private_pub(key) : key->raw, 32);
+  memcpy(j->b, sig->data, 64);
+  scr_aj_msg(j, msg);
+  return scr_aj_submit(j, 70.0);
 }
 
-ScrPromise *scr_key_gen_async(double curve, bool want_private) {
-  ScrKeyObject *k = scr_key_gen(curve, want_private);
-  return scr_promise_settle_later(scr_promise_settled_ref(k, &scr_keyobj_retain_v, &scr_keyobj_release_v, NULL));
+/* promisify(generateKeyPair): a half that the job fills (X25519, Ed25519) or,
+ * for the ML-KEM sizes, the drawn key itself. */
+ScrKeyObject *scr_key_gen_slot(double curve, bool want_private) {
+  static const unsigned char blank[32] = {0};
+  int c = (int)curve;
+  if (c != SCR_CURVE_X25519 && c != SCR_CURVE_ED25519) return scr_key_gen(curve, want_private);
+  return scr_keyobj_new(c, want_private, blank);
+}
+
+/* The pair of the two slots. The bytes are drawn here; the public point is
+ * the job's work, and both halves are written back on delivery, before the
+ * program can see either key. */
+ScrPromise *scr_key_gen_fill(ScrKeyObject *priv, ScrKeyObject *pub) {
+  if (priv->curve != SCR_CURVE_X25519 && priv->curve != SCR_CURVE_ED25519)
+    return scr_promise_settle_later(scr_promise_settled_void());
+  ScrAsymJob *j = scr_aj_new(SCR_AJ_GEN, "generateKeyPair");
+  j->curve = priv->curve;
+  arc4random_buf(j->a, 32);
+  j->priv = scr_keyobj_retain(priv);
+  j->pub = scr_keyobj_retain(pub);
+  return scr_aj_submit(j, 25.0);
 }
 
 double scr_key_curve_named(const ScrStr *name) {

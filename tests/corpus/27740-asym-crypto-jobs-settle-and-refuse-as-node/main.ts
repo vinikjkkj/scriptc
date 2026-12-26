@@ -81,6 +81,28 @@ async function main(): Promise<void> {
     await order('sign', () => signP(null, msg, e.privateKey))
     await order('verify', () => verifyP(null, msg, e.publicKey, sig))
     await order('cb', () => new Promise<void>((r) => dhCb({ privateKey: x.privateKey, publicKey: x2.publicKey }, () => r())))
+    // Many jobs in flight at once, each with its own key and message bytes.
+    const work: Promise<boolean>[] = []
+    for (let i = 0; i < 64; i++) {
+        work.push((async (): Promise<boolean> => {
+            const mine = await genP('x25519')
+            const [k1, k2] = await Promise.all([
+                dhP({ privateKey: mine.privateKey, publicKey: x.publicKey }),
+                dhP({ privateKey: x.privateKey, publicKey: mine.publicKey }),
+            ])
+            const body = Buffer.from(`body ${i}`)
+            const signed = await signP(null, body, e.privateKey)
+            const good = await verifyP(null, body, e.publicKey, signed)
+            body[0] = 0
+            return k1.equals(k2) && good && !(await verifyP(null, body, e.publicKey, signed))
+        })())
+    }
+    console.log('many', (await Promise.all(work)).every((v) => v))
+    // The input bytes are taken at the call: a later write does not reach the job.
+    const early = Buffer.from('early')
+    const pendingSig = signP(null, early, e.privateKey)
+    early.fill(0)
+    console.log('copied', await verifyP(null, Buffer.from('early'), e.publicKey, await pendingSig))
     const probe = (diffieHellman as unknown as (o: Opts, cb: Cb) => Buffer | undefined)({ privateKey: x.privateKey, publicKey: x2.publicKey }, () => console.log('probe cb'))
     console.log('probe', probe === undefined)
 }

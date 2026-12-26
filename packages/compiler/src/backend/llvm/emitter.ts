@@ -1251,6 +1251,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "key.dhAsync": "scr_key_dh_async",
   "key.dhCb": "scr_key_dh_cb",
   "key.genFill": "scr_key_gen_fill",
+  "key.genSlot": "scr_key_gen_slot",
   "key.sign": "scr_key_sign",
   "key.verify": "scr_key_verify",
   "key.pubRaw": "scr_key_pub_raw",

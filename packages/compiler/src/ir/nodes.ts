@@ -6922,6 +6922,7 @@ export type IrLibFn =
   | "key.dhCb"
   | "key.dhCheck"
   | "key.genFill"
+  | "key.genSlot"
   /** KeyObject.export({ format: "der", type }): the bool selects SPKI. */
   | "key.exportDer"
   /** The runtime curve number of a generateKeyPair type held in a variable. */
@@ -12252,7 +12253,7 @@ export function moduleUsesMlkem(mod: IrModule): boolean {
         node.fn === "key.fromSpki" ||
         node.fn === "key.curveNamed" ||
         // 0 and 1 are x25519 and ed25519 (SCR_CURVE_* in scr_runtime.h).
-        ((node.fn === "key.gen" || node.fn === "key.genAsync") && !(curve?.kind === "numLit" && (curve.value === 0 || curve.value === 1)))
+        ((node.fn === "key.gen" || node.fn === "key.genAsync" || node.fn === "key.genSlot") && !(curve?.kind === "numLit" && (curve.value === 0 || curve.value === 1)))
       ) {
         found = true;
         return;

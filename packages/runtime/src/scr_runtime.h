@@ -4450,6 +4450,7 @@ void scr_key_dh_check(const ScrKeyObject *priv, const ScrKeyObject *pub);
 ScrPromise *scr_key_dh_async(const ScrKeyObject *priv, const ScrKeyObject *pub);
 ScrPromise *scr_key_dh_cb(const ScrKeyObject *priv, const ScrKeyObject *pub);
 ScrPromise *scr_key_gen_fill(ScrKeyObject *priv, ScrKeyObject *pub);
+ScrKeyObject *scr_key_gen_slot(double curve, bool want_private);
 ScrStr *scr_crypto_random_string(double n, ScrStr *enc); /* +1, or throws */
 /* The composed createHash(alg).update(data).digest(enc) chain, fused by
  * the compiler (no Hash handle exists). alg is "sha256" | "sha512" |
