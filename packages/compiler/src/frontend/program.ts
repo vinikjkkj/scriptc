@@ -2629,9 +2629,17 @@ function cjsEarlyCycleReads7(
   }
   // `const { C } = b` (or `= require("./b")`) and `b["C"]` copy an export without the property access the tests below hang on.
   const copies: { name: string; node: ts.Node }[] = [];
+  // The binding passed on whole (`use(b)`, `const m = b`): the reader of its members is out of sight.
+  let whole: ts.Node | undefined;
   for (const m of comp) {
     const bound = cjsRequireBindings7(program, m).filter((b) => b.to === dep);
     ts.walkPreorder(m, (n) => {
+      if (whole === undefined && ts.isIdentifier(n) && bound.some((b) => b.name !== n && b.name.text === n.text && checker.getSymbolAtLocation(b.name) === checker.getSymbolAtLocation(n))) {
+        const p = n.parent;
+        const member = (ts.isPropertyAccessExpression(p) || ts.isElementAccessExpression(p)) && p.expression === n;
+        const pattern = ts.isVariableDeclaration(p) && ts.isObjectBindingPattern(p.name) && p.initializer === n;
+        if (!member && !pattern && inDeferredPosition7(n)) whole = n;
+      }
       let from: ts.Expression | undefined;
       let names: string[] = [];
       if (ts.isVariableDeclaration(n) && ts.isObjectBindingPattern(n.name)) {
@@ -2650,6 +2658,7 @@ function cjsEarlyCycleReads7(
     });
   }
   const read = new Set([...reads.map((r) => r.name.text), ...copies.map((c) => c.name)]);
+  if (whole !== undefined) for (const stmt of dep.statements) for (const name of cjsExportChain7(stmt)?.names ?? []) read.add(name);
   const attaching = dep.statements.flatMap((stmt) => {
     const names = cjsExportChain7(stmt)?.names.filter((n) => read.has(n)) ?? [];
     return names.length === 0 ? [] : [{ stmt, names }];
@@ -2665,6 +2674,7 @@ function cjsEarlyCycleReads7(
     return null;
   }
   const attached = new Set(attaching.flatMap((a) => a.names));
+  if (whole !== undefined) return `'${whole.getText()}' is passed on whole at ${lineOf(whole)} inside the cycle, and a module whose classes are exported has no object that fills in as Node's does`;
   const copy = copies.find((c) => attached.has(c.name));
   if (copy !== undefined) return `'${copy.name}' is destructured or indexed at ${lineOf(copy.node)}, which can run before the exporter attaches it, and has no test that answers as Node does before that`;
   for (const access of reads) {
