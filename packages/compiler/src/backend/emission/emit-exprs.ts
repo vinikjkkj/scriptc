@@ -5799,6 +5799,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "net.connect":
             E.usesTimers = true; // a connecting/open socket holds the loop open
             return finish(`scr_net_connect(${arg(0)}, ${arg(1)}, NULL)`);
+          case "net.sockConnectAny":
+            E.usesTimers = true;
+            return finish(`scr_net_sock_connect_any(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "net.connectDyn":
             E.usesTimers = true;
             return finish(`scr_net_connect_dyn(${arg(0)}, ${arg(1)}, ${arg(2)})`);
