@@ -1855,7 +1855,7 @@ ScrNetServer *scr_net_create_server(ScrClosure *handler /*moves, nullable*/, Scr
  * 'error'); success defers the listen callback ('listening') to the next
  * dispatch pass, Node's next-tick emit. Binds like Node's host-less
  * listen: IPv6 any with dual-stack when the kernel allows, IPv4 fallback. */
-void scr_net_listen(ScrNetServer *s, double port, ScrClosure *cb /*moves, nullable*/) {
+static void scr_net_listen_any(ScrNetServer *s, double port, int backlog, ScrClosure *cb /*moves, nullable*/) {
   if (cb) scr_net_ls_add(&s->listening_cbs, cb, NULL, true);
   if (s->listening || s->close_emitted) return;
   if (!scr_net_poller_init()) {
@@ -1893,7 +1893,7 @@ void scr_net_listen(ScrNetServer *s, double port, ScrClosure *cb /*moves, nullab
     addr.sin_port = htons((uint16_t)p);
     rc = bind(fd, (struct sockaddr *)&addr, sizeof addr);
   }
-  if (rc == 0) rc = listen(fd, 511); /* Node's default backlog */
+  if (rc == 0) rc = listen(fd, backlog);
   if (rc != 0) {
     int err = errno;
     close(fd);
@@ -1922,6 +1922,10 @@ void scr_net_listen(ScrNetServer *s, double port, ScrClosure *cb /*moves, nullab
   scr_net_server_register(s);
 }
 
+void scr_net_listen(ScrNetServer *s, double port, ScrClosure *cb /*moves, nullable*/) {
+  scr_net_listen_any(s, port, 511, cb); /* Node's default backlog */
+}
+
 /* listen({ port, host, ipv6Only }) — the explicit-interface bind
  * (portless's listenOnProxyInterface): host is an IP literal ("" = the
  * host-less dual-stack default above; "localhost" pins to 127.0.0.1, the
@@ -1930,10 +1934,10 @@ void scr_net_listen(ScrNetServer *s, double port, ScrClosure *cb /*moves, nullab
  * listener, exactly the portless pair). Failures are the async 'error'
  * with Node's listen message naming the requested host; a non-IP host is
  * the async getaddrinfo ENOTFOUND (no resolver in this slice). */
-void scr_net_listen_opts(ScrNetServer *s, double port, ScrStr *host /*borrowed*/,
-                          bool ipv6_only, ScrClosure *cb /*moves, nullable*/) {
+static void scr_net_listen_at(ScrNetServer *s, double port, ScrStr *host /*borrowed*/,
+                              bool ipv6_only, int backlog, ScrClosure *cb /*moves, nullable*/) {
   if (host == NULL || host->len == 0) {
-    scr_net_listen(s, port, cb);
+    scr_net_listen_any(s, port, backlog, cb);
     return;
   }
   if (cb) scr_net_ls_add(&s->listening_cbs, cb, NULL, true);
@@ -1984,7 +1988,7 @@ void scr_net_listen_opts(ScrNetServer *s, double port, ScrStr *host /*borrowed*/
   scr_net_listen_reuseaddr(fd);
   scr_net_nonblock(fd);
   int rc = bind(fd, sa, salen);
-  if (rc == 0) rc = listen(fd, 511); /* Node's default backlog */
+  if (rc == 0) rc = listen(fd, backlog);
   if (rc != 0) {
     int err = errno;
     close(fd);
@@ -2013,6 +2017,11 @@ void scr_net_listen_opts(ScrNetServer *s, double port, ScrStr *host /*borrowed*/
   s->bound_host = scr_str_new(h, strlen(h));
   scr_net_watch_read(fd, s, true);
   scr_net_server_register(s);
+}
+
+void scr_net_listen_opts(ScrNetServer *s, double port, ScrStr *host /*borrowed*/,
+                          bool ipv6_only, ScrClosure *cb /*moves, nullable*/) {
+  scr_net_listen_at(s, port, host, ipv6_only, 511, cb);
 }
 
 double scr_net_server_port(ScrNetServer *s) { return (double)s->port; }
@@ -3161,6 +3170,63 @@ static bool scr_net_dyn_port_arg(const ScrDyn *v, double *out) {
     return false;
   }
   return scr_net_dyn_port_val(v, out);
+}
+
+static void scr_net_dynh_srv_unsupported(const char *member, const char *why);
+
+/* listen(port, host, backlog, callback) over run-time values, normalized as
+ * Node's Server.prototype.listen does: the port is a number or numeric string
+ * (undefined, null or a function listen on a free port), only a string second
+ * argument is a host, the backlog is the first of the second and third that
+ * converts to a positive number, and only a function fourth argument is the
+ * 'listening' listener. The options-object and pipe-path first arguments are
+ * not modeled and throw. All arguments borrowed. */
+void scr_net_listen_node(ScrNetServer *s, ScrDyn *port, ScrDyn *host, ScrDyn *backlog, ScrDyn *cb) {
+  double bl = 0;
+  const ScrDyn *cand[2] = { host, backlog };
+  for (int i = 0; i < 2 && bl == 0; i++) {
+    double v = scr_dyn_to_number(cand[i]);
+    if (scr_exc_pending()) return;
+    if (v > 0) bl = v;
+  }
+  int queue = 511; /* Node's default */
+  if (bl != 0) { /* ToInt32, what the handle's listen() applies */
+    queue = isfinite(bl) ? (int)(uint32_t)fmod(trunc(bl), 4294967296.0) : 0;
+  }
+  double p = 0;
+  if (port->kind == SCR_DYN_NUM || port->kind == SCR_DYN_STR) {
+    if (port->kind == SCR_DYN_STR) {
+      double n = scr_net_str_number(port->v.str);
+      if (!(n >= 0)) {
+        scr_net_dynh_srv_unsupported("listen", "a pipe path is not modeled");
+        return;
+      }
+    }
+    double n = port->kind == SCR_DYN_NUM ? port->v.num : scr_net_str_number(port->v.str);
+    bool blank = port->kind == SCR_DYN_STR;
+    for (size_t i = 0; blank && i < port->v.str->len; i++) {
+      blank = strchr(" \t\n\r\f\v", port->v.str->data[i]) != NULL;
+    }
+    if (blank || !(trunc(n) == n && n >= 0 && n <= 65535)) {
+      char detail[96], msg[220];
+      const char *d = scr_dyn_specific_type(port, detail, sizeof detail);
+      int len = snprintf(msg, sizeof msg, "options.port should be >= 0 and < 65536. Received %s.", d);
+      scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)len, "ERR_SOCKET_BAD_PORT");
+      return;
+    }
+    p = n;
+  } else if (port->kind == SCR_DYN_OBJ || port->kind == SCR_DYN_ARR || port->kind == SCR_DYN_HANDLE) {
+    scr_net_dynh_srv_unsupported("listen", "the options-object form on a dynamic value is not modeled");
+    return;
+  } else if (port->kind != SCR_DYN_UNDEF && port->kind != SCR_DYN_NULL && port->kind != SCR_DYN_FUNC) {
+    char insp[160], msg[240];
+    int len = snprintf(msg, sizeof msg, "The argument 'options' is invalid. Received { port: %s }",
+                       scr_dyn_inspect_lite(port, insp, sizeof insp));
+    scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)len, "ERR_INVALID_ARG_VALUE");
+    return;
+  }
+  ScrStr *h = host->kind == SCR_DYN_STR ? host->v.str : NULL;
+  scr_net_listen_at(s, p, h, false, queue, cb->kind == SCR_DYN_FUNC ? scr_dyn_listener_closure0(cb) : NULL);
 }
 
 /* The lookup callback's thunk (a dyn function over the socket): the first
@@ -6253,6 +6319,10 @@ static ScrDyn *scr_net_dynh_srv_invoke(void *h, ScrDyn *self, const char *method
     return scr_dyn_retain(self);
   }
   if (strcmp(method, "listen") == 0) {
+    if (argc == 4) {
+      scr_net_listen_node(s, args[0], args[1], args[2], args[3]);
+      return scr_exc_pending() ? NULL : scr_dyn_retain(self);
+    }
     /* listen([port][, host][, cb]) — the static lowering's shapes over
      * dyn arguments; the options-object form fences loudly. */
     double port = 0;

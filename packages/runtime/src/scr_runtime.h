@@ -11760,6 +11760,8 @@ void scr_net_listen(ScrNetServer *s, double port, ScrClosure *cb /*moves, nullab
  * dual-stack any default); ipv6Only sets IPV6_V6ONLY before the bind. */
 void scr_net_listen_opts(ScrNetServer *s, double port, ScrStr *host /*borrowed*/,
                           bool ipv6_only, ScrClosure *cb /*moves, nullable*/);
+/* listen(port, host, backlog, callback) over run-time values (borrowed). */
+void scr_net_listen_node(ScrNetServer *s, ScrDyn *port, ScrDyn *host, ScrDyn *backlog, ScrDyn *cb);
 double scr_net_server_port(ScrNetServer *s); /* address().port */
 /* address()'s null discriminator: Node answers the record while the handle
  * is bound, and null both before listen and after close. */

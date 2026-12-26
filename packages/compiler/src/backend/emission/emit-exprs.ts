@@ -5603,6 +5603,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             E.line(`scr_net_listen(${arg(0)}, ${arg(1)}, ${cb.name});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           }
+          case "net.listenNode":
+            E.usesTimers = true;
+            return stmt(`scr_net_listen_node(${args.map((a) => a.name).join(", ")})`);
           case "net.listenOpts":
             E.usesTimers = true;
             E.line(`scr_net_listen_opts(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)}, NULL);${E.srcComment(e.loc)}`);

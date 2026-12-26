@@ -604,6 +604,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "fs.chmodCb": "scr_fs_chmod_cb",
   "net.connectAttempt": "scr_net_connect_attempt",
   "net.connectDyn": "scr_net_connect_dyn",
+  "net.listenNode": "scr_net_listen_node",
   "fs.lchmodSyncChk": "scr_fs_lchmod_sync_chk",
   "fsp.lchmodChk": "scr_fsp_lchmod_chk",
   "fsp.readdirDyn": "scr_fsp_readdir_dyn",
@@ -1805,7 +1806,7 @@ const USES_TIMERS_LIB_FNS = new Set<string>([
   "stream.finished", "stream.finishedDyn", "stream.pipeline", "stream.pipelineDyn",
   "sp.finished", "sp.pipeline",
   "sc.text", "sc.json", "sc.buffer",
-  "net.listen", "net.listenCb", "net.listenOpts", "net.listenOptsCb",
+  "net.listen", "net.listenCb", "net.listenOpts", "net.listenOptsCb", "net.listenNode",
   "net.connect", "net.connectCb", "net.connectLookup", "net.connectAttempt", "net.connectDyn",
   "net.connectTimed", "net.connectTimedCb",
   // node:tls / node:https servers and the TLS client socket, and the
