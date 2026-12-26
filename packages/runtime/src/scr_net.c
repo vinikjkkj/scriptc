@@ -3836,6 +3836,19 @@ ScrNetSocket *scr_net_connect_dyn(const ScrDyn *opts, const ScrDyn *a1, const Sc
       return NULL;
     }
   }
+  /* `new Socket(bag)` also reads these, and connecting without them would not be what the program asked for: a
+   * blockList that is not consulted reaches the address it forbids. */
+  if (opts != NULL && opts->kind == SCR_DYN_OBJ) {
+    static const char *const unmodelled[] = { "blockList", "fd", "handle", "typeOfService" };
+    for (size_t i = 0; i < sizeof unmodelled / sizeof unmodelled[0]; i++) {
+      const ScrDyn *v = scr_dyn_obj_get(opts, unmodelled[i], strlen(unmodelled[i]));
+      if (v == NULL || v->kind == SCR_DYN_UNDEF || v->kind == SCR_DYN_NULL) continue;
+      char msg[96];
+      snprintf(msg, sizeof msg, "net.connect: the '%s' option of a run-time options record is not supported", unmodelled[i]);
+      scr_throw_error(SCR_ERR_ERROR, scr_str_new(msg, strlen(msg)));
+      return NULL;
+    }
+  }
   ScrNetSocket *s = scr_net_sock_idle_new();
   ScrDyn *args[3] = { (ScrDyn *)opts, (ScrDyn *)a1, (ScrDyn *)a2 };
   size_t argc = 3;
