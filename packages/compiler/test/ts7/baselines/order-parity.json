@@ -21365,6 +21365,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27723-a-scalar-literal-field-later-assigned-an-unknown-value-stores-it.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27723-a-scalar-literal-field-later-assigned-an-unknown-value-stores-it.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
