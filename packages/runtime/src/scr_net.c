@@ -4315,6 +4315,29 @@ void scr_net_lookup_answer(ScrClosure *self, bool has_err, ScrStr *msg /*borrowe
   scr_net_sock_release(s);
 }
 
+/* The answer thunk's work for a backend that does not spell the record in C: `err` is the callback's
+ * `Error | null` and `addrs` its array of `{ address, family }` records, both owned and released here. */
+void scr_net_lookup_answer_typed(ScrClosure *self, ScrUnion *err, ScrArr *addrs, int32_t null_tag, int64_t address_offset,
+                                 void (*record_release)(void *)) {
+  const bool has_err = err->tag != null_tag;
+  ScrStr *msg = has_err ? scr_str_retain(((ScrError *)scr_union_peek(err))->message) : NULL;
+  ScrArr *ips = NULL;
+  if (!has_err) {
+    const double n = scr_arr_len(addrs);
+    ips = scr_arr_new(SCR_ELEM_STR, (size_t)n);
+    for (double i = 0; i < n; i++) {
+      void *record = scr_arr_get_ref(addrs, i);
+      scr_arr_push_ref(ips, scr_str_retain(*(ScrStr **)((char *)record + address_offset)));
+      record_release(record);
+    }
+  }
+  scr_net_lookup_answer(self, has_err, msg, ips);
+  scr_str_release(msg);
+  scr_arr_release(ips);
+  scr_union_release(err);
+  scr_arr_release(addrs);
+}
+
 /* ── the socket surface ──────────────────────────────────────────────── */
 
 void scr_net_sock_write_str(ScrNetSocket *s, ScrStr *data /*borrowed*/) {
