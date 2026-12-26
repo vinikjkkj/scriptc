@@ -21006,6 +21006,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27424-url-ipv6-host.ts": {
+   "order": [
+    "<repo>/tests/corpus/27424-url-ipv6-host.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2743-cond-spread-index-value-slot.ts"
