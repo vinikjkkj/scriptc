@@ -33,7 +33,7 @@ import { PoisonError, dynUndefinedExpr, jsFuncValueNameOf, jsFuncValueSourceOf, 
 import { isPrintedLiteral } from "./inspect-any-literal.js";
 import { pairedProtoClassOfValue, protoDataNameAnywhere, protoDataNamesOf, protoDataReadOf, protoThisType } from "./proto-class-consume.js";
 import { absentRead, lowerLyingPlus, lowerNullablePointerChain, nullableFieldRead, presenceComparison } from "./lower-absent.js";
-import { arrayAtOf, BYTES_CTORS, lowerBufferFlavorTest, condPresenceSlot, IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, lowerOobTolerantIndexRead, mapIterDrainHelperCall, oobTolerantElem, regexToStringExpr, strCharsCall, ovfGrantViable } from "./lower-containers.js";
+import { arrayAtOf, BYTES_CTORS, lowerBufferFlavorTest, condPresenceSlot, IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, lowerOobTolerantIndexRead, mapIterDrainHelperCall, lowerFirstOfIterator, oobTolerantElem, regexToStringExpr, strCharsCall, ovfGrantViable } from "./lower-containers.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
 import { unsupportedModuleFeatureOf } from "../shared.js";
 import { FN_CTOR_EXPORT_GLOBALS, declModuleWithoutTwin, declTwinBindingWithoutStorage, declTwinGlobalOf, jsonRequireTypeOverride } from "./lower-modules.js";
@@ -3985,6 +3985,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
         // the inner access maps no type of its own.
         lowerStreamStateProperty(L, expr) ??
         lowerStreamObjectProperty(L, expr) ??
+        lowerFirstOfIterator(L, expr) ??
         // `globalThis.WebSocket` — the WHATWG global, matched
         // STRUCTURALLY against the record the program declared for it
         // (there is no lib.dom to anchor on). Ahead of lowerFieldRead

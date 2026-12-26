@@ -12439,3 +12439,136 @@ function isSpreadEquivalentIterableType(L: Lowerer, t: ts.Type): boolean {
     .declarationsOf(sym)
     .some((d) => ts.isInterfaceDeclaration(d) && L.isStdlibFile(d.getSourceFile()));
 }
+
+/** `set.values().next().value` / `map.keys().next().value` (and `.done`): the first element of a container, read off an iterator nothing else
+ * holds. No iterator object exists for it: a helper scans to the first live slot. Null for every other shape. */
+export function lowerFirstOfIterator(L: Lowerer, expr: ts.PropertyAccessExpression): IrExpr | null {
+  const want = expr.name.text;
+  if (want !== "value" && want !== "done") return null;
+  const nextCall = expr.expression;
+  if (!ts.isCallExpression(nextCall) || nextCall.arguments.length !== 0 || nextCall.questionDotToken !== undefined) return null;
+  const next = nextCall.expression;
+  if (!ts.isPropertyAccessExpression(next) || next.name.text !== "next") return null;
+  const makeCall = next.expression;
+  if (!ts.isCallExpression(makeCall) || makeCall.arguments.length !== 0) return null;
+  const make = makeCall.expression;
+  if (!ts.isPropertyAccessExpression(make) || (make.name.text !== "values" && make.name.text !== "keys")) return null;
+  const contT = L.mapTypeOf(L.typeOf(make.expression));
+  if (contT?.kind !== "set" && contT?.kind !== "map") return lowerFirstOfDynIterator(L, expr, make);
+  if ((contT as { weak?: true }).weak === true) return null;
+  const byKey = contT.kind === "set" || make.name.text === "keys";
+  const elem = contT.kind === "set" ? contT.elem : byKey ? contT.key : contT.value;
+  if (elem.kind !== "dyn" && elem.kind !== "string" && elem.kind !== "f64" && elem.kind !== "object") return null;
+  const loc = locOf(expr);
+  const receiver = L.lowerExpr(make.expression);
+  if (receiver.type.kind !== contT.kind) return null;
+  let result: IrType = BOOL;
+  let miss: IrExpr = { kind: "boolLit", value: true, type: BOOL, loc };
+  let found: (v: IrExpr) => IrExpr = () => ({ kind: "boolLit", value: false, type: BOOL, loc });
+  if (want === "value" && elem.kind === "dyn") {
+    result = DYN;
+    miss = dynUndefinedExpr(loc);
+    found = (v) => v;
+  } else if (want === "value") {
+    const union = L.withUndefinedArm(elem);
+    if (union.kind !== "union") return null;
+    const undefTag = L.armTag(union.unionId, UNDEFINED_T);
+    const foundTag = L.armTag(union.unionId, elem);
+    result = union;
+    miss = { kind: "unionWrap", unionId: union.unionId, tag: undefTag, value: { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc }, type: union, loc };
+    found = (v) => ({ kind: "unionWrap", unionId: union.unionId, tag: foundTag, value: v, type: union, loc });
+  }
+  const key = `firstOf:${typeKey(contT)}:${byKey ? "k" : "v"}:${want}`;
+  let name = L.arrHofHelpers.get(key);
+  if (!name) {
+    name = `%iter.first.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, name);
+    const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+    const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+    const iter = (method: string, args: IrExpr[], type: IrType): IrExpr =>
+      contT.kind === "map"
+        ? { kind: "mapIntrinsic", method: method as IrMapIntrinsicMethod, receiver: ref("c.0", contT), args, type, loc }
+        : { kind: "setIntrinsic", method: method as IrSetIntrinsicMethod, receiver: ref("c.0", contT), args, type, loc };
+    const i = ref("i.0", F64);
+    L.liftedFns.push({
+      name,
+      params: [{ localId: "c.0", name: "c", type: contT }],
+      returnType: result,
+      locals: [{ id: "c.0", name: "c", type: contT, mutable: false }, { id: "i.0", name: "i", type: F64, mutable: true }],
+      body: [
+        {
+          kind: "for",
+          init: { kind: "varDecl", localId: "i.0", init: num(0), loc },
+          cond: { kind: "bin", op: "<", left: i, right: iter("iterCount", [], F64), type: BOOL, loc },
+          update: { kind: "assign", localId: "i.0", value: { kind: "bin", op: "+", left: i, right: num(1), type: F64, loc }, loc },
+          body: [{
+            kind: "if",
+            cond: iter("iterLive", [i], BOOL),
+            then: [{ kind: "return", value: found(iter(byKey ? "iterKey" : "iterValue", [i], elem)), loc }],
+            else_: null,
+            loc,
+          }],
+          loc,
+        },
+        { kind: "return", value: miss, loc },
+      ],
+      loc,
+    });
+  }
+  const call: IrExpr = { kind: "call", callee: name, args: [receiver], type: result, loc };
+  return want === "value" && result.kind === "union" ? L.maybeNarrow(call, expr) : call;
+}
+
+/** The same read on an untyped receiver (a JS `new Set()`). A Map or Set answers a `values()`/`keys()` call with its contents here, so their first
+ * entry is read; any other object runs its own iterator, `next()` once. */
+function lowerFirstOfDynIterator(L: Lowerer, expr: ts.PropertyAccessExpression, make: ts.PropertyAccessExpression): IrExpr | null {
+  if (L.checker.typeToString(L.typeOf(make.expression)).match(/^(Readonly)?(Set|Map)\b/) === null) return null;
+  const want = expr.name.text;
+  const loc = locOf(expr);
+  const receiver = L.lowerExpr(make.expression);
+  if (receiver.type.kind !== "dyn") return null;
+  const key = `firstOfDyn:${make.name.text}:${want}`;
+  let name = L.arrHofHelpers.get(key);
+  if (!name) {
+    name = `%iter.firstDyn.${L.arrHofHelpers.size}`;
+    L.arrHofHelpers.set(key, name);
+    const ref = (localId: string): IrExpr => ({ kind: "varRef", localId, type: DYN, loc });
+    const str = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc });
+    const read = (value: IrExpr, k: string): IrExpr => ({ kind: "dynKeyGet", key: str(k), value, type: DYN, loc });
+    const invoke = (recv: IrExpr, method: string): IrExpr => ({ kind: "dynInvoke", recv, method, calleeName: method, args: [], type: DYN, loc });
+    const test = (t: "set" | "map"): IrExpr => ({ kind: "dynTest", test: t, value: ref("x.0"), type: BOOL, loc });
+    const fromSnapshot: IrExpr = want === "value"
+      ? read(ref("a.0"), "0")
+      : {
+          kind: "dynFrom",
+          value: {
+            kind: "bin", op: "===",
+            left: { kind: "dynCheck", value: read(ref("a.0"), "length"), type: F64, loc },
+            right: { kind: "numLit", value: 0, type: F64, loc },
+            type: BOOL, loc,
+          },
+          type: DYN, loc,
+        };
+    L.liftedFns.push({
+      name,
+      params: [{ localId: "x.0", name: "x", type: DYN }],
+      returnType: DYN,
+      locals: [{ id: "x.0", name: "x", type: DYN, mutable: false }, { id: "a.0", name: "a", type: DYN, mutable: false }],
+      body: [
+        {
+          kind: "if",
+          cond: { kind: "logical", op: "||", left: test("set"), right: test("map"), type: BOOL, loc },
+          then: [
+            { kind: "varDecl", localId: "a.0", init: invoke(ref("x.0"), make.name.text), loc },
+            { kind: "return", value: fromSnapshot, loc },
+          ],
+          else_: null,
+          loc,
+        },
+        { kind: "return", value: read(invoke(invoke(ref("x.0"), make.name.text), "next"), want), loc },
+      ],
+      loc,
+    });
+  }
+  return { kind: "call", callee: name, args: [receiver], type: DYN, loc };
+}
