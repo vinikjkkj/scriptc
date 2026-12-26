@@ -3638,8 +3638,9 @@ export class Lowerer {
     // VALUE global would fence — builtin-derived classes have no
     // first-class value form). Only CLASS targets re-resolve this way;
     // every other member export keeps its snapshot storage semantics.
-    const memberClass = this.cjsMemberExportClassSymbol(d);
-    if (memberClass) return memberClass;
+    // Every write of the member that names a class names the same one: tsc's `exports.C = void 0` hoist precedes the real write.
+    const named = new Set(this.checker.declarationsOf(symbol).map((write) => this.cjsMemberExportClassSymbol(write)).filter((found) => found !== null));
+    if (named.size === 1) return [...named][0]!;
     const isShorthand = ts.isShorthandPropertyAssignment(d);
     const isIdentProp = ts.isPropertyAssignment(d) && ts.isIdentifier(d.initializer);
     if (!isShorthand && !isIdentProp) return null;
@@ -3664,13 +3665,26 @@ export class Lowerer {
         ? d.parent
         : null;
     if (!assign || assign.operatorToken.kind !== ts.SyntaxKind.EqualsToken) return null;
-    if (!ts.isIdentifier(assign.right)) return null;
+    // `export * from "./m"` as desugared (`const __sc_es = require("./m"); exports.C = __sc_es.C;`): the same class, one module further.
+    const star = ts.isPropertyAccessExpression(assign.right) && ts.isIdentifier(assign.right.expression) && assign.right.expression.text.startsWith("__sc_es") ? assign.right : null;
+    if (star === null && !ts.isIdentifier(assign.right)) return null;
     const stmt = assign.parent;
     if (!stmt || !ts.isExpressionStatement(stmt) || !ts.isSourceFile(stmt.parent)) return null;
     if (!isJsSourceFile(stmt.parent)) return null;
     const cjs = cjsExportAssignmentOf(stmt);
     if (cjs?.kind !== "member" || cjs.expr !== assign) return null;
     if (cjsExportDiscardReason(stmt) !== null) return null;
+    if (star !== null) {
+      const dep = this.cjsBindingRequireDepOf(star.expression);
+      const member = dep === null ? undefined : this.cjsModuleExportSymbol(dep, star.name.text);
+      if (member === undefined) return null;
+      // The member's own writes name the class (`exports.C = C`, past a `void 0` hoist), or re-export it again.
+      for (const write of this.checker.declarationsOf(member)) {
+        const target = this.cjsMemberExportClassSymbol(write);
+        if (target !== null) return target;
+      }
+      return null;
+    }
     let value = this.checker.getSymbolAtLocation(assign.right);
     if (!value) return null;
     if (value.flags & ts.SymbolFlags.Alias) value = this.checker.getAliasedSymbol(value);
