@@ -27888,6 +27888,8 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
         }
       }
     }
+    const nilGetter = lowerNilUnionGetterRead(L, expr, value, field);
+    if (nilGetter) return nilGetter;
     const nullableDyn = lowerUnionNullableDynRead(L, expr, value, field);
     if (nullableDyn) return nullableDyn;
     L.unsupported(
@@ -27897,6 +27899,29 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
         `with a same-typed field '${field}'; ` +
         `${NARROW_FIRST})`,
     );
+  }
+
+  /** A plain read of a class GETTER in JavaScript through `K | undefined` / `K | null` (a field first assigned outside the constructor): the unit arm
+   * throws Node's TypeError, the object arm is the ordinary read on a receiver narrowed to the class, virtual dispatch included. */
+  function lowerNilUnionGetterRead(L: Lowerer, expr: ts.PropertyAccessExpression, value: IrExpr, field: string): IrExpr | null {
+    if (value.type.kind !== "union" || inOptionalChainOf(expr) || !isJsSourceFile(expr.getSourceFile())) return null;
+    const pure = (e: ts.Expression): boolean =>
+      e.kind === ts.SyntaxKind.ThisKeyword || ts.isIdentifier(e) || (ts.isPropertyAccessExpression(e) && e.questionDotToken === undefined && pure(e.expression));
+    if (!pure(expr.expression)) return null;
+    const unionId = value.type.unionId;
+    const arms = L.unions.get(unionId)?.arms ?? [];
+    const objArm = arms.find((a) => a.kind === "object");
+    const nilArm = arms.find((a) => a.kind === "nullT" || a.kind === "undefinedT");
+    if (arms.length !== 2 || objArm?.kind !== "object" || nilArm === undefined) return null;
+    const info = L.classes.get(objArm.className);
+    const getter = info === undefined ? null : L.findMethodOn(info, `get:${field}`);
+    if (getter === null) return null;
+    const loc = locOf(expr);
+    const recv: IrExpr = { kind: "unionNarrow", unionId, tag: L.armTag(unionId, objArm), value, type: objArm, loc };
+    const inner = L.maybeNarrow(L.accessorCall(objArm.className, `get:${field}`, recv, [], getter.sig.ret, loc), expr);
+    const cond: IrExpr = { kind: "unionIsTag", unionId, tag: L.armTag(unionId, nilArm), negated: false, value, type: BOOL, loc };
+    const word = nilArm.kind === "nullT" ? "null" : "undefined";
+    return { kind: "ternary", cond, then: nodeThrowExpr(1, "", `Cannot read properties of ${word} (reading '${field}')`, inner.type, loc), else_: inner, type: inner.type, loc };
   }
 
   /** The three ways a union receiver answers a literal field read, in
