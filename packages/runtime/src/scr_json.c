@@ -2058,7 +2058,11 @@ static bool dyn_bytes_is_dataview(const ScrDyn *d) {
 
 /* The kinds the iterator PROTOCOL is consulted for: a plain object and a boxed class instance. Everything else with no eager arm
  * keeps its not-iterable answer. */
-static bool dyn_iter_proto_kind(const ScrDyn *d) { return d->kind == SCR_DYN_OBJ || d->kind == SCR_DYN_OBJINST; }
+static bool dyn_handle_iterable(const ScrDyn *d);
+
+static bool dyn_iter_proto_kind(const ScrDyn *d) {
+  return d->kind == SCR_DYN_OBJ || d->kind == SCR_DYN_OBJINST || (d->kind == SCR_DYN_HANDLE && dyn_handle_iterable(d));
+}
 
 static bool dyn_iter_is_object(const ScrDyn *d) {
   switch (d->kind) {
@@ -2113,6 +2117,10 @@ static ScrDyn *dyn_iter_prop(ScrDyn *d, const char *name) {
  * false when there is nothing callable by that name. +1 result, or NULL (exception pending, or !found). */
 static ScrDyn *dyn_iter_call(ScrDyn *iter, ScrDyn *fn, const char *name, bool *found) {
   *found = true;
+  if (iter->kind == SCR_DYN_HANDLE && strcmp(name, "next") == 0) {
+    const ScrDynHandleOps *ops = scr_dyn_handle_ops_of(iter);
+    return ops->invoke(iter->v.handle.ptr, iter, name, NULL, 0, name);
+  }
   if (iter->kind == SCR_DYN_OBJINST) {
     const ScrDynClassMember *m = dyn_iter_inst_member(iter, name);
     if (m != NULL) return m->call(iter->v.inst.o, NULL, 0, name);
@@ -2145,7 +2153,9 @@ static bool dyn_iter_state_done(const ScrDyn *st) {
 /* GetIterator: +1 state, or NULL with *no_method set (no [Symbol.iterator] function) or an exception pending. */
 static ScrDyn *dyn_iter_proto_open(ScrDyn *src, bool *no_method) {
   ScrDyn *iter = NULL;
-  if (src->kind == SCR_DYN_OBJINST) {
+  if (src->kind == SCR_DYN_HANDLE) {
+    iter = scr_dyn_handle_ops_of(src)->iterate(src->v.handle.ptr, src);
+  } else if (src->kind == SCR_DYN_OBJINST) {
     const ScrDynClassMember *m = dyn_iter_inst_member(src, "sym:iterator");
     if (m == NULL) {
       *no_method = true;
@@ -4650,6 +4660,13 @@ ScrDyn *scr_dyn_thunk_apply(ScrClosure *clo, ScrDynThunk thunk, const ScrDyn *ar
  * is an internal error: emitted programs install a unit's ops whenever
  * they can box its handles. */
 static const ScrDynHandleOps *scr_dynh_ops[SCR_DYNH_COUNT];
+
+static bool dyn_handle_iterable(const ScrDyn *d) {
+  const ScrDynHandleOps *ops = scr_dynh_ops[d->v.handle.tag];
+  return ops != NULL && ops->iterate != NULL;
+}
+
+int scr_dyn_handle_drain(ScrDyn *arr, const ScrDyn *src) { return dyn_iter_drain_proto(arr, src); }
 
 void scr_dyn_handle_install(ScrDynHandleTag tag, const ScrDynHandleOps *ops) {
   scr_dynh_ops[tag] = ops;
@@ -10392,7 +10409,8 @@ static const char *const scr_dynm_names[] = {
     "listenerCount", "listeners", "rawListeners", "eventNames", "setMaxListeners", "getMaxListeners", "write", "end",
     "destroy", "destroySoon", "pause", "resume", "isPaused", "read", "unshift", "setEncoding", "pipe", "unpipe", "cork",
     "uncork", "setDefaultEncoding", "setNoDelay", "setKeepAlive", "setTimeout", "ref", "unref", "connect", "address",
-    "resetAndDestroy", "getPeerCertificate", "isSessionReused", "getSession", "flush", "close", "reset", "params"};
+    "resetAndDestroy", "getPeerCertificate", "isSessionReused", "getSession", "flush", "close", "reset", "params",
+    "next", "entries", "keys", "values"};
 #define SCR_DYNM_N (sizeof scr_dynm_names / sizeof *scr_dynm_names)
 static struct {
   ScrClosure clo;

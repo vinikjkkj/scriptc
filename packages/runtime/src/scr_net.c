@@ -6758,6 +6758,7 @@ static const ScrDynHandleOps scr_net_dynh_sock_ops = {
   &scr_net_dynh_sock_sym_bag,
   &scr_net_dynh_sock_invoke,
   &scr_net_dynh_sock_has,
+  NULL, /* iterate: a socket is not iterable */
   &scr_net_dynh_sock_cyc,
 };
 

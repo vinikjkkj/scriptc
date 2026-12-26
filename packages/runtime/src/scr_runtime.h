@@ -5252,6 +5252,7 @@ typedef enum {
   SCR_DYNH_URL,          /* scr_url_dyn.c: ScrUrl, by reference */
   SCR_DYNH_SEARCHPARAMS, /* scr_url_dyn.c: ScrSearchParams, by reference (a URL's searchParams) */
   SCR_DYNH_RECSRC,       /* scr_json.c — the source struct a STRUCT VIEW record reads and writes in place (ScrRecSrc; never a program-visible value) */
+  SCR_DYNH_SPITER,       /* scr_url_dyn.c: a URLSearchParams entries()/keys()/values() iterator */
   SCR_DYNH_STATEVIEW,    /* socket/stream _readableState and _writableState: a live read-only view (scr_dyn_invoke.c) */
   SCR_DYNH_AITER,        /* scr_dyn_aiter.c: the iterator state of a `for await` (never a program-visible value) */
   SCR_DYNH_COUNT,
@@ -7891,6 +7892,8 @@ typedef struct ScrDynHandleOps {
   ScrDyn *(*builtin)(void *h, ScrDyn *self, const char *method, ScrDyn *const *args, size_t argc, const char *what);
   /* `key in h` for the members the tag's class has; NULL answers none. */
   bool (*has)(void *h, const char *key, size_t key_len);
+  /* The handle's [Symbol.iterator](): a +1 iterator box whose next() `invoke` answers. NULL = the tag is not iterable. */
+  ScrDyn *(*iterate)(void *h, ScrDyn *self);
 
   /* True when THIS handle is a cycle-collector node (it has a collector
    * header): the dyn trace visits it and the collector's teardown leaves it
@@ -7900,6 +7903,8 @@ typedef struct ScrDynHandleOps {
 } ScrDynHandleOps;
 
 void scr_dyn_handle_install(ScrDynHandleTag tag, const ScrDynHandleOps *ops);
+/* Drains an iterable handle into `arr`: 0 = not iterable, 1 = drained, -1 = an exception is pending. */
+int scr_dyn_handle_drain(ScrDyn *arr, const ScrDyn *src);
 /* The tag's class display name ("IncomingMessage") — error texts across
  * units; answers "object" for an uninstalled tag (error paths only). */
 const char *scr_dyn_handle_cls(const ScrDyn *d);
