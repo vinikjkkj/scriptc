@@ -2416,6 +2416,7 @@ static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_
 #endif
 
 void scr_collect_cycles(void) {
+  { void scr_dynct_print(void) __attribute__((weak)); static unsigned long n; if (scr_dynct_print && (n++ & 63) == 0) scr_dynct_print(); }
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
   SCR_CS_PASS_BEGIN();

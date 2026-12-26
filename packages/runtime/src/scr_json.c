@@ -665,6 +665,17 @@ static size_t dyn_origin_ntraced;
 static void dyn_origin_trace(ScrDyn *d, ScrTraceVisit visit, void *ctx);
 static void dyn_origin_forget_x(ScrDyn *d, bool from_collector);
 static void scr_dyn_gcfree(void *o);
+/* TEMP lab counters */
+static long dynct_box_new[2], dynct_box_dead[2], dynct_key_new[2];
+void scr_dynct_print(void) {
+  fprintf(stderr, "DYNCOUNT mapbox new %ld live %ld promisebox new %ld live %ld dynkey map %ld set %ld\n", dynct_box_new[0],
+          dynct_box_new[0] - dynct_box_dead[0], dynct_box_new[1], dynct_box_new[1] - dynct_box_dead[1], dynct_key_new[0], dynct_key_new[1]);
+}
+static void scr_dynct_dead(int kind) {
+  if (kind == SCR_DYN_MAP) dynct_box_dead[0]++;
+  else if (kind == SCR_DYN_PROMISE) dynct_box_dead[1]++;
+}
+__attribute__((constructor)) static void scr_dynct_init(void) { atexit(scr_dynct_print); }
 /* The ghost weight (scr_runtime.h SCR_PROPS_GHOST) of a property table that is being torn down: one out-of-line copy for the release and the
  * collector's teardown, so neither carries the loop. */
 static __attribute__((noinline, cold)) void scr_props_ghost_drop(const ScrDyn *d) {
@@ -926,6 +937,7 @@ void scr_dyn_trace_v(void *o, ScrTraceVisit visit, void *ctx) {
  * they are not references at all. */
 static void scr_dyn_gcfree(void *o) {
   ScrDyn *d = (ScrDyn *)o;
+  scr_dynct_dead(d->kind);
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_dead(d); /* the collector's exit from the live set; the
                             * fields are still intact at this point */
@@ -1008,6 +1020,7 @@ static void scr_dyn_gcfree(void *o) {
 
 /* The whole teardown of a dead dyn, any kind; scr_dyn_release_final below is its scalar fast path. */
 static __attribute__((noinline)) void scr_dyn_release_final_full(ScrDyn *d) {
+  scr_dynct_dead(d->kind);
   if (SCR_CYC_BUFFERED(scr_cyc_hdr(d))) scr_cyc_on_dead(d); /* drop any candidate-buffer entry before teardown (the test is inline: most dyn nodes were never buffered) */
   /* THE WEAK-KEY DEATH HOOK, AND THE ROUTE scr_cyc_free CANNOT SEE.
    *
@@ -6499,6 +6512,7 @@ ScrDyn *scr_dyn_new_map_ref(ScrMap *m, const char *tkey) {
     scr_trap("emitter bug: a dyn Map box with no interned type key");
   }
   ScrDyn *d = scr_dyn_alloc(SCR_DYN_MAP);
+  dynct_box_new[0]++;
   /* The SAME ScrMap, retained — a write through either side is seen by
    * the other, the reference stance the shared representation forces. */
   d->v.map.m = scr_map_retain(m);
@@ -6705,6 +6719,7 @@ static bool dm_eq_key(void *pa, void *pb) {
  * adapters, no trace: cycles through the checked-dynamic tree are never
  * collected, the tree's standing stance); a Set has no value side. */
 ScrMap *scr_map_new_dynkey(void) {
+  dynct_key_new[0]++;
   ScrMap *m = scr_map_new(SCR_MAP_KEY_DYN, SCR_MAP_VAL_REF, scr_dyn_retain_v, scr_dyn_release_v, NULL);
   m->key_retain = scr_dyn_retain_v;
   m->key_release = scr_dyn_release_v;
@@ -6714,6 +6729,7 @@ ScrMap *scr_map_new_dynkey(void) {
 }
 
 ScrMap *scr_set_new_dynkey(void) {
+  dynct_key_new[1]++;
   ScrMap *m = scr_map_new(SCR_MAP_KEY_DYN, SCR_MAP_VAL_F64, NULL, NULL, NULL);
   m->key_retain = scr_dyn_retain_v;
   m->key_release = scr_dyn_release_v;
@@ -7123,6 +7139,7 @@ void (*scr_dyn_promise_release_fn)(ScrPromise *p) = NULL;
 
 ScrDyn *scr_dyn_alloc_promise(void (*release_fn)(ScrPromise *p)) {
   scr_dyn_promise_release_fn = release_fn;
+  dynct_box_new[1]++;
   return scr_dyn_alloc(SCR_DYN_PROMISE);
 }
 
