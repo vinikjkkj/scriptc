@@ -4697,8 +4697,12 @@ void scr_net_sock_on_connect(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool onc
 
 /* tls.connect over an open socket: the listener waits for the handshake, which fires the connect list. */
 /* A TLS layer takes over the stream (tls.connect over this socket): Node's readers of the old object get nothing
- * from then on, and here the two objects are one, so they leave. */
-void scr_net_sock_drop_readers(ScrNetSocket *s) { scr_net_ls_drop(&s->data_ls); }
+ * from then on, and here the two objects are one, so they leave. So do the 'connect' listeners of a socket that has
+ * connected: they have had their event, and the handshake fires this list again. */
+void scr_net_sock_drop_readers(ScrNetSocket *s) {
+  scr_net_ls_drop(&s->data_ls);
+  if (!s->connecting) scr_net_ls_drop(&s->conn_ls);
+}
 
 void scr_net_sock_on_established(ScrNetSocket *s, ScrClosure *cb /*moves*/) {
   if (s->close_emitted) scr_closure_release(cb);
