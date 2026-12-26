@@ -199,17 +199,61 @@ static uint64_t scr_map_f64_bits(double k) {
   return bits;
 }
 
-static uint64_t scr_map_fnv1a(const unsigned char *bytes, size_t n) {
-  uint64_t h = UINT64_C(0xcbf29ce484222325);
-  for (size_t i = 0; i < n; i++) {
-    h ^= bytes[i];
-    h *= UINT64_C(0x100000001b3);
+/* Bucket hash of a byte string: eight bytes per step (the byte-at-a-time FNV-1a
+ * this replaced is one multiply per byte, each waiting on the one before).
+ * The length seeds the state, so the zero padding of the last word cannot make
+ * two lengths collide. Only bucket placement depends on the value: iteration
+ * order is the dense entry array, so no program can observe it. */
+static inline uint64_t scr_map_mix(uint64_t h, uint64_t w) {
+  h = (h ^ w) * UINT64_C(0x9E3779B97F4A7C15);
+  return h ^ (h >> 32);
+}
+
+static uint64_t scr_map_hash_bytes(const unsigned char *bytes, size_t n) {
+  if (n <= 4) { /* too short for the word path to gain */
+    uint64_t f = UINT64_C(0xcbf29ce484222325);
+    for (size_t i = 0; i < n; i++) {
+      f ^= bytes[i];
+      f *= UINT64_C(0x100000001b3);
+    }
+    return f;
   }
-  return h;
+  uint64_t h = UINT64_C(0xcbf29ce484222325) ^ (uint64_t)n;
+  uint64_t w = 0;
+  if (n >= 8) {
+    size_t i = 0;
+    for (; i + 8 < n; i += 8) {
+      memcpy(&w, bytes + i, 8);
+      h = scr_map_mix(h, w);
+    }
+    memcpy(&w, bytes + n - 8, 8); /* the last eight bytes, overlapping the previous word */
+  } else { /* 5..7 */
+    uint32_t lo, hi;
+    memcpy(&lo, bytes, 4);
+    memcpy(&hi, bytes + n - 4, 4);
+    w = (uint64_t)lo | ((uint64_t)hi << 32);
+  }
+  /* The table takes the low bits, so the last word needs every input bit to
+   * reach them: two 64x64 multiplies, each folded high onto low, do it.
+   * A multiply that keeps only the low half clusters keys that
+   * differ in few places (decimal strings, device addresses). */
+  h ^= w ^ UINT64_C(0xe7037ed1a0b428db);
+#ifdef __SIZEOF_INT128__
+  __extension__ typedef unsigned __int128 scr_u128;
+  scr_u128 p = (scr_u128)h * UINT64_C(0x9E3779B97F4A7C15);
+  p = (scr_u128)((uint64_t)p ^ (uint64_t)(p >> 64)) * UINT64_C(0xbf58476d1ce4e5b9);
+  return (uint64_t)p ^ (uint64_t)(p >> 64);
+#else
+  h ^= h >> 32;
+  h *= UINT64_C(0xff51afd7ed558ccd);
+  h ^= h >> 32;
+  h *= UINT64_C(0xc4ceb9fe1a85ec53);
+  return h ^ (h >> 32);
+#endif
 }
 
 static uint64_t scr_map_hash_str(const ScrStr *k) {
-  return scr_map_fnv1a((const unsigned char *)k->data, k->len);
+  return scr_map_hash_bytes((const unsigned char *)k->data, k->len);
 }
 
 /* ── slot packing (8-byte slots, like ScrArr) ──────────────────────────── */
@@ -265,7 +309,7 @@ static uint64_t scr_map_hash_union(const ScrMap *m, const ScrUnion *u) {
       break;
     case '2': {
       const ScrBigInt *b = (const ScrBigInt *)scr_union_peek(u);
-      uint64_t h = scr_map_fnv1a((const unsigned char *)b->limbs, b->n * sizeof(uint32_t));
+      uint64_t h = scr_map_hash_bytes((const unsigned char *)b->limbs, b->n * sizeof(uint32_t));
       parts[1] = h ^ (uint64_t)(b->sign < 0 ? 1 : 0);
       break;
     }
@@ -273,7 +317,7 @@ static uint64_t scr_map_hash_union(const ScrMap *m, const ScrUnion *u) {
       parts[1] = (uint64_t)(uintptr_t)scr_union_peek(u);
       break;
   }
-  return scr_map_fnv1a((const unsigned char *)parts, sizeof parts);
+  return scr_map_hash_bytes((const unsigned char *)parts, sizeof parts);
 }
 
 static bool scr_map_union_eq(const ScrMap *m, const ScrUnion *a, const ScrUnion *b) {
@@ -307,7 +351,7 @@ static uint64_t scr_map_hash_slot(const ScrMap *m, uint64_t key) {
   if (m->key_kind == SCR_MAP_KEY_STR) return scr_map_hash_str((const ScrStr *)scr_map_slot_to_ptr(key));
   if (m->key_kind == SCR_MAP_KEY_UNION) return scr_map_hash_union(m, (const ScrUnion *)scr_map_slot_to_ptr(key));
   if (m->key_kind == SCR_MAP_KEY_DYN) return m->key_hash(scr_map_slot_to_ptr(key));
-  return scr_map_fnv1a((const unsigned char *)&key, 8);
+  return scr_map_hash_bytes((const unsigned char *)&key, 8);
 }
 
 /* Stored keys are pre-normalized, so bit equality IS SameValueZero for f64
@@ -740,7 +784,7 @@ void scr_map_clear(ScrMap *m) {
 
 bool scr_map_has_f64(const ScrMap *m, double key) {
   uint64_t k = scr_map_f64_bits(key);
-  return scr_map_find(m, scr_map_fnv1a((const unsigned char *)&k, 8), k) != SCR_MAP_EMPTY;
+  return scr_map_find(m, scr_map_hash_bytes((const unsigned char *)&k, 8), k) != SCR_MAP_EMPTY;
 }
 
 bool scr_map_has_str(const ScrMap *m, const ScrStr *key) {
@@ -760,7 +804,7 @@ static bool scr_map_delete_found(ScrMap *m, size_t e) {
 
 bool scr_map_delete_f64(ScrMap *m, double key) {
   uint64_t k = scr_map_f64_bits(key);
-  return scr_map_delete_found(m, scr_map_find(m, scr_map_fnv1a((const unsigned char *)&k, 8), k));
+  return scr_map_delete_found(m, scr_map_find(m, scr_map_hash_bytes((const unsigned char *)&k, 8), k));
 }
 
 bool scr_map_delete_str(ScrMap *m, const ScrStr *key) {
@@ -816,7 +860,7 @@ static void scr_map_set(ScrMap *m, uint64_t hash, uint64_t key, uint64_t val) {
 
 static void scr_map_set_f64_key(ScrMap *m, double key, uint64_t val) {
   uint64_t k = scr_map_f64_bits(key); /* stores +0 for -0, canonical NaN */
-  scr_map_set(m, scr_map_fnv1a((const unsigned char *)&k, 8), k, val);
+  scr_map_set(m, scr_map_hash_bytes((const unsigned char *)&k, 8), k, val);
 }
 
 static void scr_map_set_str_key(ScrMap *m, ScrStr *key, uint64_t val) {
@@ -971,7 +1015,7 @@ ScrMap *scr_set_new_union(void *(*elem_retain)(void *), void (*elem_release)(voi
 
 static size_t scr_map_find_f64(const ScrMap *m, double key) {
   uint64_t k = scr_map_f64_bits(key);
-  return scr_map_find(m, scr_map_fnv1a((const unsigned char *)&k, 8), k);
+  return scr_map_find(m, scr_map_hash_bytes((const unsigned char *)&k, 8), k);
 }
 
 static size_t scr_map_find_str(const ScrMap *m, const ScrStr *key) {
