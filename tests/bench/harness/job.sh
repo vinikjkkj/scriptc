@@ -123,6 +123,10 @@ if [ -n "${LABPATCH:-}" ]; then
   echo "patched rebuild secs=$(( $(date +%s) - s0 ))"; size "$o/messaging-$store-$BACKEND.bin" "$o/patched.bin"
   arms=("base:$o/messaging-$store-$BACKEND.bin" "cand:$o/patched.bin")
 fi
+if [ -n "${MICROC:-}" ]; then # lab/dynmysql: build tests/bench/micro/$MICROC.c against the runtime, run it, upload its lines, and stop
+  $BENCH_NODE "$(cli_of cand)" build --from-c "$BENCH_DIR/micro/$MICROC.c" -o "$BENCH_WORK/$MICROC" || exit 1
+  "$BENCH_WORK/$MICROC" | tee "$ART/$MICROC.txt"; exit 0
+fi
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
