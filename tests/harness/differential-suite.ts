@@ -18,6 +18,7 @@ import { describe, expect, test } from "vitest";
 import ts5 from "typescript";
 import { compile } from "@scriptc/compiler";
 import { oracleTextFor, publishOracle } from "./oracle-route.js";
+import { isNodeCrash, rerunNodeCrash } from "./node-crash.js";
 import { corpusSlice, partOf, partSuffix, shardSuffix } from "./shard.js";
 import { defineEmptyShardTest } from "./shard-guard.js";
 import { tapPhase } from "../../packages/compiler/src/phase-tap.js";
@@ -386,7 +387,11 @@ async function runNode(file: string): Promise<RunResult> {
   // construction — except `// @transform-types` programs (namespaces),
   // which run under Node's transform mode.
   const spawnT0 = performance.now();
-  const res = await runBinary("node", nodeOracleArgs(file));
+  const res = await rerunNodeCrash(
+    `oracle ${file}`,
+    () => runBinary("node", nodeOracleArgs(file)),
+    (r) => isNodeCrash(r.exitCode, r.stderr),
+  );
   tapPhase("oracle.spawn", performance.now() - spawnT0);
   if (cachePath !== null && oracleIsTrustworthy(res, file)) {
     try {
