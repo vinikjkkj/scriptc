@@ -19662,6 +19662,20 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/26727-classes-extending-http-and-https-agent.ts": {
+   "order": [
+    "<repo>/tests/corpus/26727-classes-extending-http-and-https-agent.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/26728-agent-base-shaped-subclass-connects.ts": {
+   "order": [
+    "<repo>/tests/corpus/fixtures/26728-agent-base/base.cjs",
+    "<repo>/tests/corpus/fixtures/26728-agent-base/direct.cjs",
+    "<repo>/tests/corpus/26728-agent-base-shaped-subclass-connects.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts": {
    "order": [
     "<repo>/tests/corpus/2673-generic-class-two-record-instantiations.ts"
