@@ -6467,6 +6467,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
       const blame: ts.Node = f.initializer ?? f.decl;
       L.stats.statementsTotal++;
       L.bumpFileStat(locOf(blame).file, "total");
+      const dropMark = (L.diagSink ?? L.diags).length;
       try {
         if (!f.initializer) {
           // `static tag?: string` — JS's [[Define]] to undefined, at this
@@ -6514,6 +6515,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
         out.push({ kind: "assign", localId: f.globalId, value, loc: locOf(f.initializer) });
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;
+        L.noteDroppedStatement(locOf(blame), (L.diagSink ?? L.diags).slice(dropMark));
         L.stats.statementsFailed++;
         L.bumpFileStat(locOf(blame).file, "failed");
       }
@@ -6722,6 +6724,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
     if (!cd || cd.poisoned || cd.shapes === undefined || info.decl === null) return [];
     const loc = locOf(info.decl);
     const stmts: IrStmt[] = [];
+    const dropMark = (L.diagSink ?? L.diags).length;
     try {
       // 1. Decorator expressions evaluate in source order, into hidden
       // locals — a later factory's side effects must not precede an
@@ -6775,6 +6778,7 @@ export function collectClassShapeInner(L: Lowerer, decl: ts.ClassLikeDeclaration
       return stmts;
     } catch (e) {
       if (!(e instanceof PoisonError)) throw e;
+      L.noteDroppedStatement(loc, (L.diagSink ?? L.diags).slice(dropMark));
       L.stats.statementsFailed++;
       L.bumpFileStat(loc.file, "failed");
       return [];
@@ -11020,6 +11024,7 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
       if (!f.initializer || f.name.startsWith("#__sc_own$")) continue;
       L.stats.statementsTotal++;
       L.bumpFileStat(locOf(f.initializer).file, "total");
+      const dropMark = (L.diagSink ?? L.diags).length;
       try {
         const value = L.lowerExprExpecting(f.initializer, f.type);
         out.push({
@@ -11032,6 +11037,7 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
         });
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;
+        L.noteDroppedStatement(locOf(f.initializer), (L.diagSink ?? L.diags).slice(dropMark));
         L.stats.statementsFailed++;
         L.bumpFileStat(locOf(f.initializer).file, "failed");
       }
@@ -11326,6 +11332,7 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
         L.stats.statementsTotal++;
         L.bumpFileStat(locOf(stmt).file, "total");
       }
+      const dropMark = (L.diagSink ?? L.diags).length;
       try {
         if (L.ctx.superFlag) {
           // SUPER-FLAG mode (superIsNested): the same invocation with the
@@ -11390,6 +11397,7 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
         out.push(...paramPropInitStmts(L, info, thisLocal));
       } catch (e) {
         if (!(e instanceof PoisonError)) throw e;
+        L.noteDroppedStatement(locOf(stmt), (L.diagSink ?? L.diags).slice(dropMark));
         if (!L.suppressStats) {
           L.stats.statementsFailed++;
           L.bumpFileStat(locOf(stmt).file, "failed");
