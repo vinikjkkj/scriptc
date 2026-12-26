@@ -11051,7 +11051,12 @@ function dynObjLitRun(
   });
   const join = (b: IrExpr | null, next: IrExpr): IrExpr =>
     b === null ? next : { kind: "libCall", fn: "dyn.assign", args: [b, next], type: DYN, loc };
-  if (plan === null) return join(base, lit(props));
+  // A member under a SYMBOL value (`{ [kTag]: true }` with an imported kTag) interrupts the run the way an accessor does: the
+  // key table holds strings, so the object is built up to here and the symbol write follows, key before value.
+  const symbolKeyed = (p: ts.ObjectLiteralElementLike): p is ts.PropertyAssignment =>
+    ts.isPropertyAssignment(p) && ts.isComputedPropertyName(p.name) && literalComputedKey(L, p.name) === null &&
+    L.mapTypeOf(L.typeOf(p.name.expression))?.kind === "symbol";
+  if (plan === null && !props.some(symbolKeyed)) return join(base, lit(props));
   let acc = base;
   let run: ts.ObjectLiteralElementLike[] = [];
   const flush = (): void => {
@@ -11061,8 +11066,30 @@ function dynObjLitRun(
     acc = join(acc, lit(ps));
   };
   for (const prop of props) {
+    if (symbolKeyed(prop)) {
+      flush();
+      const target = L.declareHiddenLocal("%symLit", DYN);
+      const ref = (): IrExpr => ({ kind: "varRef", localId: target.id, type: DYN, loc });
+      const init = acc ?? { kind: "dynObjLit" as const, fields: [], type: DYN, loc };
+      const key = dynSymbolKeyOf(L, (prop.name as ts.ComputedPropertyName).expression);
+      const value = L.coerceToExpected(L.lowerExpr(prop.initializer), DYN);
+      if (key === null || value.type.kind !== "dyn") {
+        L.unsupported("SC1101", prop, "this symbol-keyed member of an object literal");
+      }
+      acc = {
+        kind: "seqExpr",
+        stmts: [
+          { kind: "varDecl", localId: target.id, init, loc },
+          { kind: "exprStmt", expr: { kind: "libCall", fn: "sym.dynSet", args: [ref(), key, value], type: VOID, loc }, loc },
+        ],
+        result: ref(),
+        type: DYN,
+        loc,
+      };
+      continue;
+    }
     if (isDynAccessor(prop)) {
-      const g = plan.get(prop);
+      const g = plan?.get(prop);
       // The SECOND half of a pair: already carried by its group's call.
       if (g === undefined) continue;
       flush();
