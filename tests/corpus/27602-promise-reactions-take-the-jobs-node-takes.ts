@@ -40,7 +40,11 @@ async function main(): Promise<void> {
   await T("x catch sync", () => J().catch(() => {}));
   await T("x then rej pass", () => J().then(() => 1));
   await T("x await rejected", () => J());
+  await T("x catch async", () => J().catch(async () => {}));
   await T("x then async", () => R().then(async () => {}));
+  await T("catch async cb", () => J().catch(async () => {}));
+  await T("catch async cb await", () => J().catch(async () => { await R(); }));
+  await T("catch async throws", () => J().catch(async (e: unknown) => { throw new MyP("again"); }));
   await T("finally async", () => R().finally(async () => {}));
   await T("finally async await", () => R().finally(async () => { await R(); }));
   await T("finally pending cbresult", () => R().finally(() => later()));
@@ -64,6 +68,7 @@ async function main(): Promise<void> {
   await T("dyn then promise", () => asAny(R()).then(() => R()));
   await T("dyn then pending", () => asAny(R()).then(() => later()));
   await T("dyn then async", () => asAny(R()).then(async () => 1));
+  await T("dyn catch async", () => asAny(J()).catch(async () => 1));
   await T("dyn finally sync", () => asAny(R()).finally(() => {}));
   await T("dyn finally async", () => asAny(R()).finally(async () => {}));
   await T("dyn finally pending", () => asAny(R()).finally(() => later()));
