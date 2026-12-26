@@ -46,7 +46,7 @@ import { cjsExportsBagOf, cjsModExpOf, cjsMemberOnlyInFunctions, ctorObjectGloba
 import { detachedThisWriteFirst, hoistDetachedWriteRhs, keyedAccessOverIndexSignature, localTakesWidenedKeyedRead, narrowBridgeUnion, seqExprSafeStmt, unionFieldReadAt, unitArmsOf, cjsExportAccessorWriteStmt, cjsExportSetterWrite } from "./lower-exprs.js";
 import { abstractPropertyDeclOf, aliasTypeofNarrows, checkedJsNumber, compoundCombine, unionNumericCompoundRead, writeTypeOf, fnOwnCounters, fnOwnPropBox, fnOwnRoutableKey, fnOwnWhy, isMatchSliceType, lowerGroupsProjection, matchResultNamedGroupsOf, probeLower, pureReemittable, symbolFieldInfo, tonumWhy } from "./lower-exprs.js";
 import { UNSUPPORTED, checkerPanicDiag, isCheckerPanic, requiresDynamicDiag } from "../../diagnostics/diagnostic.js";
-import { esOwnKeyOrder, isUnitOnlyBoundTsType, isUnitOnlyTsType, unitOnlyUnion, undefSlotWiden } from "../types.js";
+import { esOwnKeyOrder, isUnitOnlyBoundTsType, isUnitOnlyTsType, unitOnlyUnion, undefSlotWiden, isNodeConnectOptionsValue } from "../types.js";
 import { canonicalBuiltinModule, isRelativeSpecifier } from "../shared.js";
 import { probeNodeRequireRefusal } from "../npm.js";
 import { lowerAbsentElement, lowerAbsentGlobal, lowerAbsentLocal } from "./lower-absent.js";
@@ -2436,19 +2436,31 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     // kind the runtime can read. The refusal was never protecting the
     // reads; what it protected against is a binding whose own type is not
     // dyn, and that is what the predicate keeps refusing.
+    // A connect-option source (types.ts) is checked-dynamic in TypeScript too: each typed binding takes the checked
+    // exit, and a rest element copies the other keys the object holds.
+    const connectOptions = srcType.kind === "dyn" &&
+      isNodeConnectOptionsValue(L.typeOf(pattern), { checker: L.checker, isStdlibFile: (sf) => L.isStdlibFile(sf) });
     if (
       srcType.kind === "dyn" &&
-      (isJsSourceFile(pattern.getSourceFile()) || dynObjectPatternBindsOnlyDyn(L, pattern) || patternDestructuresImportNamespace(pattern))
+      (connectOptions || isJsSourceFile(pattern.getSourceFile()) || dynObjectPatternBindsOnlyDyn(L, pattern) || patternDestructuresImportNamespace(pattern))
     ) {
+      const taken: IrExpr[] = [];
       for (const el of pattern.elements) {
         if (el.name === undefined) continue;
         const loc = locOf(el);
         if (el.dotDotDotToken) {
-          L.unsupported(
-            "SC1031",
-            el,
-            "rest elements over checked-dynamic sources (the remaining-fields object has no lowering yet)",
-          );
+          if (!connectOptions) {
+            L.unsupported(
+              "SC1031",
+              el,
+              "rest elements over checked-dynamic sources (the remaining-fields object has no lowering yet)",
+            );
+          }
+          const skip: IrExpr = { kind: "dynArrLit", elems: taken, type: DYN, loc };
+          const restOf: IrExpr = { kind: "libCall", fn: "dyn.restOf", args: [srcRef(), skip], type: DYN, loc };
+          const restT = ts.isIdentifier(el.name) ? patternBindingType(L, el.name) : null;
+          L.bindPatternTarget(el.name, restT !== null && restT.kind !== "dyn" ? L.coerceInto(el, restOf, restT) : restOf, isLet, out);
+          continue;
         }
         const prop = el.propertyName ?? el.name;
         const propName = ts.isIdentifier(prop) || ts.isComputedPropertyName(prop) || ts.isStringLiteralLike(prop) || ts.isNumericLiteral(prop)
@@ -2457,9 +2469,11 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         if (propName === null) {
           L.unsupported("SC1031", el, "destructuring with computed keys that do not fold to one property name");
         }
+        if (connectOptions) taken.push(L.coerceInto(el, { kind: "strLit", value: propName, type: STRING, loc }, DYN));
         let value: IrExpr = {
           kind: "dynKeyGet",
           key: { kind: "strLit", value: propName, type: STRING, loc },
+          ...(connectOptions ? { option: true as const } : {}),
           value: srcRef(),
           type: DYN,
           loc,
@@ -2482,7 +2496,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
         // `const { Redis } = await import("ioredis")`: the source is a MODULE NAMESPACE, whose member types the checker states, so a binding of
         // another type than dyn takes the member through the same checked extraction every dyn-to-typed read takes: it binds exactly what
         // `const ns = await import(..); const { Redis } = ns` binds, and a member of the wrong kind fails the check at run time like any cast.
-        if (ts.isIdentifier(el.name) && patternDestructuresImportNamespace(pattern)) {
+        if (ts.isIdentifier(el.name) && (connectOptions || patternDestructuresImportNamespace(pattern))) {
           const bindT = patternBindingType(L, el.name);
           if (bindT !== null && bindT.kind !== "dyn") value = L.coerceInto(el, value, bindT);
         }

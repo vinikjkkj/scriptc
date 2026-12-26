@@ -2408,6 +2408,80 @@ function elemViaTypeParamAny(t: ts.Type, ctx: TypeMapperCtx): boolean {
   return parts.length > 0 && parts.every(bound);
 }
 
+/** @types/node's (and the fallback's) net / tls CONNECT-OPTION interfaces. A value typed by one is the
+ * checked-dynamic object, not a record: net.connect / tls.connect read whatever keys it carries, a program may
+ * leave one absent, set it to undefined, delete it or add its own, and a fixed shape keeps none of that (and its
+ * entry from a run-time object threw on values Node accepts). http / https RequestOptions and AgentOptions are
+ * NOT in the set, although @types/node builds some of them from these. */
+const NODE_CONNECT_OPTION_INTERFACES: ReadonlyMap<string, "net" | "tls"> = new Map([
+  ["SocketConstructorOpts", "net"],
+  ["TcpSocketConnectOpts", "net"],
+  ["IpcSocketConnectOpts", "net"],
+  ["TcpNetConnectOpts", "net"],
+  ["IpcNetConnectOpts", "net"],
+  ["ConnectionOptions", "tls"],
+]);
+
+/** True for those interfaces, an interface of the program's (or a package's) that extends one, an intersection
+ * with one, and Partial / Readonly / Required / Pick / Omit over any of these. */
+function isNodeConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" | "isStdlibFile">, seen: Set<ts.Type> = new Set()): boolean {
+  if (seen.has(t)) return false;
+  seen.add(t);
+  const { checker } = ctx;
+  if (t.flags & ts.TypeFlags.Intersection) return ts.constituentTypes(t).some((p) => isNodeConnectOptions(p, ctx, seen));
+  if (!(t.flags & ts.TypeFlags.Object)) return false;
+  const alias = t.getAliasSymbol();
+  if (alias && (alias.name === "Partial" || alias.name === "Readonly" || alias.name === "Required" || alias.name === "Pick" || alias.name === "Omit")) {
+    const arg = t.getAliasTypeArguments()?.[0];
+    if (arg !== undefined && checker.declarationsOf(alias).some((d) => ctx.isStdlibFile(d.getSourceFile()))) {
+      return isNodeConnectOptions(arg, ctx, seen);
+    }
+  }
+  const symbol = t.getSymbol();
+  const declarations = symbol ? checker.declarationsOf(symbol) : [];
+  // No interface or class of its own: what a spread of one of these (or a mapped type over it) answers.
+  if (!declarations.some((d) => ts.isInterfaceDeclaration(d) || ts.isClassDeclaration(d))) return holdsOnlyConnectOptions(t, ctx);
+  const module = NODE_CONNECT_OPTION_INTERFACES.get(symbol!.name);
+  for (const d of declarations) {
+    if (!ts.isInterfaceDeclaration(d)) continue;
+    // A library declaration is in the set by NAME only: what it extends does not carry it in.
+    if (ctx.isStdlibFile(d.getSourceFile())) {
+      if (module !== undefined && isDeclaredInAmbientModule(d, module)) return true;
+      continue;
+    }
+    for (const clause of d.heritageClauses ?? []) {
+      if (clause.types.some((base) => isNodeConnectOptions(checker.getTypeAtLocation(base), ctx, seen))) return true;
+    }
+  }
+  return false;
+}
+
+/** An anonymous object type whose library members all come from the connect-option interfaces (and the two bases
+ * ConnectionOptions is made of), with at least one from the interfaces themselves. One member of AgentOptions,
+ * RequestOptions or any other library declaration keeps the type a record. */
+function holdsOnlyConnectOptions(t: ts.Type, ctx: Pick<TypeMapperCtx, "checker" | "isStdlibFile">): boolean {
+  const { checker } = ctx;
+  let own = false;
+  for (const p of checker.getPropertiesOfType(t)) {
+    for (const d of checker.declarationsOf(p)) {
+      if (!ctx.isStdlibFile(d.getSourceFile())) continue;
+      const holder = d.parent;
+      if (holder === undefined || !ts.isInterfaceDeclaration(holder) || holder.name === undefined) return false;
+      const name = holder.name.text;
+      const module = NODE_CONNECT_OPTION_INTERFACES.get(name);
+      if (module !== undefined && isDeclaredInAmbientModule(holder, module)) own = true;
+      else if (!((name === "SecureContextOptions" || name === "CommonConnectionOptions") && isDeclaredInAmbientModule(holder, "tls"))) return false;
+    }
+  }
+  return own;
+}
+
+/** A value of one of the connect-option types, possibly absent: what a spread of it must copy key by key. */
+export function isNodeConnectOptionsValue(t: ts.Type, ctx: { checker: ts.TypeChecker; isStdlibFile: (sf: ts.SourceFile) => boolean }): boolean {
+  const parts = t.isUnionType() ? ts.constituentTypes(t) : [t];
+  return parts.some((p) => isNodeConnectOptions(p, ctx));
+}
+
 function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   if (process.env["SCRIPTC_INNER_WHY"] !== undefined && ctx.checker.typeToString(type).includes("keyof EvMap")) {
     console.error(`[innerwhy] enter: ${ctx.checker.typeToString(type).slice(0, 90)}`);
@@ -2499,6 +2573,7 @@ function mapTypeInner(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   if (viaThisIndexed !== null) return viaThisIndexed;
   const widened = checker.getBaseTypeOfLiteralType(type);
   const flags = widened.flags;
+  if (!ctx.dynamic && (flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0 && isNodeConnectOptions(widened, ctx)) return DYN;
 
   // node:sqlite is served in the checked-dynamic tree (scr_node_sqlite.c):
   // its classes, constants, functions, option and value types are dyn, and
