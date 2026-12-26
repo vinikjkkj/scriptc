@@ -583,6 +583,7 @@ export class CEmitter {
    * emitted into `lines` before the preamble is assembled), which is what
    * makes recording them late workable. */
   coroTempSpills = new Map<string, Temp[]>();
+  frameStatTemps = new Map<string, number[]>();
   captureIds = new Set<string>();
   /** Hidden locals whose ENTIRE live range is one seqExpr: released when
    * that seqExpr's value has been produced, not at block exit. See

@@ -41,6 +41,7 @@
  * locals declared at their `varDecl` instead, every jump would be a jump
  * past an initialiser into a scope the label cannot see, and the whole
  * transformation would need the body restructured first. */
+import { appendFileSync } from "node:fs";
 import { appendLines, type CEmitter, type Temp } from "./emitter.js";
 import { mangleGlobal, mangleCoroField, mangleCoroFrame, mangleCoroResume, mangleAsyncSpawn, mangleLocal, mangleRawParam } from "../mangle.js";
 import { boxAccess, cDecl, cType, vAdapters } from "./emit-types.js";
@@ -211,6 +212,22 @@ export function emitCoroFrames(E: CEmitter, out: string[], plans: Map<string, St
     fields.push("ScrPromise *sc_awaited; /* the operand being awaited */");
     for (const t of E.coroTempSpills.get(fn.name) ?? []) {
       fields.push(`${cDecl(t.type, "sc_tmp_" + t.name)}; /* owned across a park */`);
+    }
+    if (process.env["SCRIPTC_FRAME_STAT"] !== undefined) {
+      // lab only: one line per frame with what each field is and at which parks it is read again
+      const live = (id: string): number[] => plan.points.flatMap((pt, i) => (pt.live.has(id) ? [i] : []));
+      const params = new Set(fn.params.map((q) => q.localId));
+      appendFileSync(process.env["SCRIPTC_FRAME_STAT"], JSON.stringify({
+        fn: fn.name, frame, fat, env: fn.captures !== undefined, gen: fn.generator !== undefined, pret: E.coroPretByFn.get(fn.name)?.kind,
+        fexc: (E.coroFinExcByFn.get(fn.name) ?? []).length, points: plan.points.length,
+        keep: plan.points.map((pt) => pt.keepAtPark !== undefined),
+        locals: coroFrameLocals(fn, plan).map((id) => {
+          const l = byId.get(id)!;
+          return { id, name: l.name, type: l.boxed === true ? "box" : l.type.kind, param: params.has(id), live: live(id),
+            kept: plan.points.flatMap((pt, i) => (pt.keepAtPark?.has(id) === true ? [i] : [])) };
+        }),
+        temps: (E.coroTempSpills.get(fn.name) ?? []).map((t) => ({ name: t.name, type: t.type.kind, at: E.frameStatTemps.get(fn.name + " " + t.name) ?? [] })),
+      }) + "\n");
     }
     // BOTH of these go where PROTOTYPES go, which is the shared header when
     // the program splits and `out` when it does not -- so a single TU keeps
@@ -497,7 +514,11 @@ export function emitCoroAwait(
     for (const t of owned) if (!seen.some((x) => x.name === t.name)) seen.push(t);
     E.coroTempSpills.set(fn.name, seen);
   }
-  for (const t of owned) E.line(`sc_f->sc_tmp_${t.name} = ${t.name};`);
+  for (const t of owned) {
+    E.line(`sc_f->sc_tmp_${t.name} = ${t.name};`);
+    const key = fn.name + " " + t.name;
+    E.frameStatTemps.set(key, [...(E.frameStatTemps.get(key) ?? []), index]);
+  }
   for (const line of coroSpill(E, fn, plan)) E.line(line);
   E.line(`sc_f->sc_awaited = ${promiseTemp.name};`);
   E.line(`sc_b->state = ${index + 1};`);
