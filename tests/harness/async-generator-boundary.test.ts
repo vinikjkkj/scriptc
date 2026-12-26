@@ -32,6 +32,10 @@
  * the paragraph above prescribes. What replaced them is the narrower boundary
  * that surface actually has: the resume must be AWAITED IN PLACE, because the
  * runtime still keeps no request queue.
+ *
+ * Object-literal methods, function expressions and nested declarations were
+ * three more plants; they compile now and tests/corpus/26633 scores them
+ * against Node.
  */
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -81,47 +85,6 @@ const PLANTS: readonly {
       "  for await (const v of h.chunks(1)) console.log(v)",
       "}",
       "main()",
-      "",
-    ].join("\n"),
-  },
-  {
-    name: "an async generator OBJECT-LITERAL method",
-    why: "the lowering keys on a function DECLARATION -- what carries a stable emitted name for the spawn wrapper and the settle thunk",
-    accept: [{ code: "SC1071", fragment: "async generators (async function*)" }],
-    src: [
-      "const bag = {",
-      "  async *chunks(): AsyncGenerator<number, void, void> {",
-      "    yield 1",
-      "  },",
-      "}",
-      "console.log(typeof bag)",
-      "",
-    ].join("\n"),
-  },
-  {
-    name: "an async generator FUNCTION EXPRESSION",
-    why: "same reason as the object-literal method: no declaration, no stable emitted name",
-    accept: [{ code: "SC1071", fragment: "async generators (async function*)" }],
-    src: [
-      "const expr = async function* (): AsyncGenerator<number, void, void> {",
-      "  yield 1",
-      "}",
-      "console.log(typeof expr)",
-      "",
-    ].join("\n"),
-  },
-  {
-    name: "a NESTED async generator",
-    why: "a closure over the enclosing frame, which this argument pack does not carry",
-    accept: [{ code: "SC1071", fragment: "async generators (async function*)" }],
-    src: [
-      "async function outer(): Promise<void> {",
-      "  async function* nested(): AsyncGenerator<number, void, void> {",
-      "    yield 1",
-      "  }",
-      "  for await (const v of nested()) console.log(v)",
-      "}",
-      "outer()",
       "",
     ].join("\n"),
   },
