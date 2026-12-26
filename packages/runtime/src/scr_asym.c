@@ -13,6 +13,7 @@
  * signatures Node rejects — the two must never be mixed up. */
 #include "scr_runtime.h"
 
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -310,77 +311,629 @@ static ScrKeyObject *scr_mlkem_from_seed(const ScrMlkem *m, const unsigned char 
   return k;
 }
 
-/* The three ML-KEM PKCS#8 shapes OpenSSL reads (both, seed only, expanded
- * only), matched by rebuilding the canonical framing and comparing it. NULL
- * when the bytes are not an ML-KEM private key. */
-static ScrKeyObject *scr_mlkem_from_pkcs8(const unsigned char *der, size_t len) {
+/* The three ML-KEM private key shapes OpenSSL reads (both, expanded only,
+ * seed only), as the contents of the PKCS#8 OCTET STRING: the framing is the
+ * canonical one, matched by rebuilding it. NULL when this is not a key;
+ * `*shaped` says whether it at least has one of the shapes. */
+static ScrKeyObject *scr_mlkem_from_private(const ScrMlkem *m, const unsigned char *in, size_t len,
+                                            bool *shaped) {
   unsigned char probe[SCR_MLK_DER_MAX];
-  for (int i = 0; i < 3; i++) {
-    const ScrMlkem *m = &scr_mlkems[i];
-    const size_t both = 30 + SCR_MLK_SEED + 4 + m->dk;
-    if (len == both) {
-      const unsigned char *seed = der + 30, *dk = der + len - m->dk;
-      const bool match = scr_mlkem_pkcs8(m, seed, dk, probe) == len && memcmp(probe, der, len) == 0;
-      crypto_wipe(probe, len);
-      if (match) return scr_mlkem_from_seed(m, seed, dk);
-    }
-    if (len == 28 + m->dk) {
-      const unsigned char *dk = der + len - m->dk;
-      const bool match = scr_mlkem_pkcs8(m, NULL, dk, probe) == len && memcmp(probe, der, len) == 0;
-      crypto_wipe(probe, len);
-      if (match && m->check_sk(dk) == 0)
-        return scr_keyobj_long_new(m->curve, true, dk, m->dk);
-    }
-    if (len == 86) {
-      /* [0] IMPLICIT seed */
-      unsigned char head[22] = { 0x30, 0x54, 0x02, 0x01, 0x00 };
-      scr_mlkem_algid(m, head + 5);
-      head[18] = 0x04;
-      head[19] = 0x42;
-      head[20] = 0x80;
-      head[21] = 0x40;
-      if (memcmp(der, head, 22) == 0) return scr_mlkem_from_seed(m, der + 22, NULL);
-    }
+  *shaped = false;
+  const size_t dk_tlv = scr_der_tl_size(m->dk) + m->dk;
+  const size_t body = 2 + SCR_MLK_SEED + dk_tlv;
+  if (len == scr_der_tl_size(body) + body || len == dk_tlv) {
+    const bool both = len != dk_tlv;
+    const unsigned char *dk = in + len - m->dk;
+    const unsigned char *seed = both ? in + scr_der_tl_size(body) + 2 : NULL;
+    const size_t n = scr_mlkem_pkcs8(m, seed, dk, probe);
+    const bool match = memcmp(probe + n - len, in, len) == 0;
+    crypto_wipe(probe, n);
+    if (!match) return NULL;
+    *shaped = true;
+    if (both) return scr_mlkem_from_seed(m, seed, dk);
+    return m->check_sk(dk) == 0 ? scr_keyobj_long_new(m->curve, true, dk, m->dk) : NULL;
+  }
+  /* [0] IMPLICIT seed */
+  if (len == 2 + SCR_MLK_SEED && in[0] == 0x80 && in[1] == SCR_MLK_SEED) {
+    *shaped = true;
+    return scr_mlkem_from_seed(m, in + 2, NULL);
   }
   return NULL;
 }
 
-static ScrKeyObject *scr_mlkem_from_spki(const unsigned char *der, size_t len) {
-  unsigned char probe[SCR_MLK_DER_MAX];
-  for (int i = 0; i < 3; i++) {
-    const ScrMlkem *m = &scr_mlkems[i];
-    if (len != 22 + m->ek) continue;
-    const unsigned char *ek = der + 22;
-    if (scr_mlkem_spki(m, ek, probe) == len && memcmp(probe, der, len) == 0 && m->check_pk(ek) == 0)
-      return scr_keyobj_long_new(m->curve, false, ek, m->ek);
+/* ── what Node says about DER that is not a key ──────────────────────────
+ * createPrivateKey/createPublicKey report OpenSSL's own error queue: the
+ * ASN.1 decoder names where the bytes stop being the structure it expects, and
+ * the key decoder what it found inside one that is well formed. So the two
+ * structures are read the way OpenSSL 3.5 reads them (ASN1_get_object,
+ * asn1_item_embed_d2i and its templates, asn1_d2i_read_bio), raising what it
+ * raises in the order it raises it; the texts were read from Node v24.15.0. */
+enum {
+  SCR_DE_NESTED, SCR_DE_TAG, SCR_DE_FIELD, SCR_DE_BADHDR, SCR_DE_HDRLONG, SCR_DE_TOOLONG, SCR_DE_SHORT,
+  SCR_DE_SMALL, SCR_DE_AUX, SCR_DE_SEQLEN, SCR_DE_NOTCONS, SCR_DE_UNEXPEOC, SCR_DE_EOC, SCR_DE_OBJENC,
+  SCR_DE_PADDING, SCR_DE_ZEROLEN, SCR_DE_BOOLLEN, SCR_DE_NULLLEN, SCR_DE_STRSHORT, SCR_DE_BITSLEFT,
+  SCR_DE_NOTPRIM, SCR_DE_STRNEST, SCR_DE_EC, SCR_DE_PRIVALG, SCR_DE_ALG, SCR_DE_DECODER, SCR_DE_PROVKEY,
+  SCR_DE_DECODE, SCR_DE_ANYPRIM
+};
+
+#define SCR_DE_ASN1(hex, what) "error:" hex ":asn1 encoding routines::" what
+static const struct { const char *text, *code; } scr_der_errors[] = {
+    { SCR_DE_ASN1("0688010A", "nested asn1 error"), "ERR_OSSL_ASN1_NESTED_ASN1_ERROR" },
+    { SCR_DE_ASN1("068000A8", "wrong tag"), "ERR_OSSL_ASN1_WRONG_TAG" },
+    { SCR_DE_ASN1("06800079", "field missing"), "ERR_OSSL_ASN1_FIELD_MISSING" },
+    { SCR_DE_ASN1("06800066", "bad object header"), "ERR_OSSL_ASN1_BAD_OBJECT_HEADER" },
+    { SCR_DE_ASN1("0680007B", "header too long"), "ERR_OSSL_ASN1_HEADER_TOO_LONG" },
+    { SCR_DE_ASN1("0680009B", "too long"), "ERR_OSSL_ASN1_TOO_LONG" },
+    { SCR_DE_ASN1("0680008E", "not enough data"), "ERR_OSSL_ASN1_NOT_ENOUGH_DATA" },
+    { SCR_DE_ASN1("068000E0", "too small"), "ERR_OSSL_ASN1_TOO_SMALL" },
+    { SCR_DE_ASN1("06800064", "aux error"), "ERR_OSSL_ASN1_AUX_ERROR" },
+    { SCR_DE_ASN1("06800094", "sequence length mismatch"), "ERR_OSSL_ASN1_SEQUENCE_LENGTH_MISMATCH" },
+    { SCR_DE_ASN1("06800095", "sequence not constructed"), "ERR_OSSL_ASN1_SEQUENCE_NOT_CONSTRUCTED" },
+    { SCR_DE_ASN1("0680009F", "unexpected eoc"), "ERR_OSSL_ASN1_UNEXPECTED_EOC" },
+    { SCR_DE_ASN1("06800089", "missing eoc"), "ERR_OSSL_ASN1_MISSING_EOC" },
+    { SCR_DE_ASN1("068000D8", "invalid object encoding"), "ERR_OSSL_ASN1_INVALID_OBJECT_ENCODING" },
+    { SCR_DE_ASN1("068000DD", "illegal padding"), "ERR_OSSL_ASN1_ILLEGAL_PADDING" },
+    { SCR_DE_ASN1("068000DE", "illegal zero content"), "ERR_OSSL_ASN1_ILLEGAL_ZERO_CONTENT" },
+    { SCR_DE_ASN1("0680006A", "boolean is wrong length"), "ERR_OSSL_ASN1_BOOLEAN_IS_WRONG_LENGTH" },
+    { SCR_DE_ASN1("06800090", "null is wrong length"), "ERR_OSSL_ASN1_NULL_IS_WRONG_LENGTH" },
+    { SCR_DE_ASN1("06800098", "string too short"), "ERR_OSSL_ASN1_STRING_TOO_SHORT" },
+    { SCR_DE_ASN1("068000DC", "invalid bit string bits left"), "ERR_OSSL_ASN1_INVALID_BIT_STRING_BITS_LEFT" },
+    { SCR_DE_ASN1("068000C3", "type not primitive"), "ERR_OSSL_ASN1_TYPE_NOT_PRIMITIVE" },
+    { SCR_DE_ASN1("068000C5", "nested asn1 string"), "ERR_OSSL_ASN1_NESTED_ASN1_STRING" },
+    { "error:08000066:elliptic curve routines::invalid encoding", "ERR_OSSL_EC_INVALID_ENCODING" },
+    { "error:03000076:digital envelope routines::unsupported private key algorithm", NULL },
+    { "error:0300009C:digital envelope routines::unsupported algorithm", NULL },
+    { "error:1E08010C:DECODER routines::unsupported", "ERR_OSSL_UNSUPPORTED" },
+    { "error:1C80009E:Provider routines::invalid key", "ERR_OSSL_INVALID_KEY" },
+    { "error:03000072:digital envelope routines::decode error", NULL },
+    { SCR_DE_ASN1("0680009C", "type not constructed"), "ERR_OSSL_ASN1_TYPE_NOT_CONSTRUCTED" },
+};
+
+/* The queue, oldest first; OpenSSL's holds sixteen. */
+typedef struct {
+  unsigned char at[16];
+  int n;
+} ScrDerStack;
+
+static void scr_der_push(ScrDerStack *s, int e) {
+  if (s->n < (int)sizeof s->at) s->at[s->n++] = (unsigned char)e;
+}
+
+static int scr_der_fail(ScrDerStack *s, int e) {
+  scr_der_push(s, e);
+  return 0;
+}
+
+static void scr_der_prop(ScrError *e, const char *key, ScrDyn *value) {
+  ScrStr *k = scr_str_new(key, strlen(key));
+  scr_error_prop_set(e, k, value);
+  scr_dyn_release(value);
+  scr_str_release(k);
+}
+
+static ScrDyn *scr_der_str(const char *p, size_t n) {
+  ScrStr *s = scr_str_new(p, n);
+  ScrDyn *d = scr_dyn_new_str(s);
+  scr_str_release(s);
+  return d;
+}
+
+/* opensslErrorStack lists the queue newest first. A private key's failure is
+ * named by the OLDEST entry, which also gives the error its `library`,
+ * `reason` and `code`; a public key's carries one fixed message and the stack
+ * alone. With no entry there is no property at all. */
+static void scr_der_throw(const char *message, const ScrDerStack *s, bool named) {
+  const char *first = s->n ? scr_der_errors[s->at[0]].text : NULL;
+  if (named && first) message = first;
+  ScrStr *m = scr_str_new(message, strlen(message));
+  ScrError *e = scr_error_new(SCR_ERR_ERROR, m);
+  scr_str_release(m);
+  if (s->n) {
+    ScrDyn *arr = scr_dyn_new_arr();
+    for (int i = s->n - 1; i >= 0; i--) {
+      const char *t = scr_der_errors[s->at[i]].text;
+      scr_dyn_arr_push(arr, scr_der_str(t, strlen(t)));
+    }
+    scr_der_prop(e, "opensslErrorStack", arr);
   }
-  return NULL;
+  if (named && first) {
+    const char *lib = strchr(strchr(first, ':') + 1, ':') + 1;
+    const char *sep = strstr(lib, "::");
+    scr_der_prop(e, "library", scr_der_str(lib, (size_t)(sep - lib)));
+    scr_der_prop(e, "reason", scr_der_str(sep + 2, strlen(sep + 2)));
+    scr_error_set_code(e, scr_der_errors[s->at[0]].code);
+    scr_error_mark_own(e, 1); /* listed after the three above, as Node creates it */
+  }
+  scr_throw_obj(e, &scr_error_retain_v, &scr_error_release_v, scr_error_trace_arg());
+}
+
+typedef struct {
+  const unsigned char *body;
+  size_t len; /* of the contents; an indefinite length takes the rest */
+  unsigned long tag;
+  int cls;
+  bool cons, inf;
+} ScrDer;
+
+/* ASN1_get_object: false with `*why` filled. */
+static bool scr_der_object(const unsigned char *p, size_t avail, ScrDer *h, int *why) {
+  const unsigned char *q = p;
+  size_t max = avail;
+  if (max == 0) {
+    *why = SCR_DE_SMALL;
+    return false;
+  }
+  *why = SCR_DE_HDRLONG;
+  h->cls = *q & 0xc0;
+  h->cons = (*q & 0x20) != 0;
+  unsigned long tag = *q & 0x1f;
+  if (tag == 0x1f) {
+    q++;
+    if (--max == 0) return false;
+    tag = 0;
+    while (*q & 0x80) {
+      tag = (tag << 7) | (*q++ & 0x7f);
+      if (--max == 0 || tag > (0x7fffffffUL >> 7)) return false;
+    }
+    tag = (tag << 7) | (*q++ & 0x7f);
+  } else {
+    q++;
+  }
+  if (--max == 0) return false;
+  h->tag = tag;
+  unsigned long len = 0;
+  h->inf = *q == 0x80;
+  if (h->inf) {
+    q++;
+    if (!h->cons) return false;
+  } else if (*q & 0x80) {
+    size_t n = *q++ & 0x7f;
+    if (max - 1 < n + 1) return false; /* OpenSSL wants one byte past the length */
+    for (; n > 0 && *q == 0; n--) q++;
+    if (n > sizeof(long)) return false; /* 4 bytes on Windows, as there */
+    for (; n > 0; n--) len = (len << 8) | *q++;
+    if (len > (unsigned long)LONG_MAX) return false;
+  } else {
+    len = *q++;
+  }
+  h->body = q;
+  h->len = h->inf ? avail - (size_t)(q - p) : (size_t)len;
+  if (!h->inf && len > avail - (size_t)(q - p)) {
+    *why = SCR_DE_TOOLONG;
+    return false;
+  }
+  return true;
+}
+
+/* asn1_check_tlen: 1 read, 0 failed, -1 an optional member that is not here.
+ * `tag` < 0 takes any. */
+static int scr_der_tlen(ScrDerStack *s, const unsigned char *p, size_t avail, long tag, int cls, bool opt,
+                        ScrDer *h) {
+  int why;
+  if (!scr_der_object(p, avail, h, &why)) {
+    scr_der_push(s, why);
+    return scr_der_fail(s, SCR_DE_BADHDR);
+  }
+  if (tag >= 0 && (h->tag != (unsigned long)tag || h->cls != cls)) {
+    if (opt) return -1;
+    return scr_der_fail(s, SCR_DE_TAG);
+  }
+  return 1;
+}
+
+static bool scr_der_eoc(const unsigned char **p, size_t len) {
+  if (len < 2 || (*p)[0] != 0 || (*p)[1] != 0) return false;
+  *p += 2;
+  return true;
+}
+
+/* The pieces of a constructed string (asn1_collect). */
+static int scr_der_collect(ScrDerStack *s, const unsigned char **pp, size_t len, bool inf, int depth,
+                           unsigned char *out, size_t *n) {
+  const unsigned char *p = *pp;
+  while (len > 0) {
+    const unsigned char *q = p;
+    if (scr_der_eoc(&p, len)) {
+      if (!inf) return scr_der_fail(s, SCR_DE_UNEXPEOC);
+      inf = false;
+      break;
+    }
+    ScrDer h;
+    if (scr_der_tlen(s, p, len, -1, 0, false, &h) != 1) return scr_der_fail(s, SCR_DE_NESTED);
+    p = h.body;
+    if (h.cons) {
+      if (depth >= 5) return scr_der_fail(s, SCR_DE_STRNEST);
+      if (!scr_der_collect(s, &p, h.len, h.inf, depth + 1, out, n)) return 0;
+    } else {
+      memcpy(out + *n, p, h.len);
+      *n += h.len;
+      p += h.len;
+    }
+    len -= (size_t)(p - q);
+  }
+  if (inf) return scr_der_fail(s, SCR_DE_EOC);
+  *pp = p;
+  return 1;
+}
+
+/* A value's contents; a constructed string's live in `owned`. */
+typedef struct {
+  const unsigned char *at;
+  size_t len;
+  unsigned char *owned;
+} ScrDerVal;
+
+enum { SCR_DT_ANY = -4, SCR_DT_BOOL = 1, SCR_DT_INT = 2, SCR_DT_BITS = 3, SCR_DT_OCTETS = 4, SCR_DT_NULL = 5,
+       SCR_DT_OID = 6, SCR_DT_SEQ = 16, SCR_DT_SET = 17 };
+
+/* asn1_d2i_ex_primitive under its item: 1, 0, or -1 (optional, absent). */
+static int scr_der_prim(ScrDerStack *s, const unsigned char **pp, size_t len, long tag, int cls, bool opt,
+                        long type, ScrDerVal *v) {
+  const unsigned char *p = *pp;
+  ScrDer h;
+  if (len == 0) return scr_der_fail(s, SCR_DE_SMALL);
+  if (type == SCR_DT_ANY) {
+    if (scr_der_tlen(s, p, len, -1, 0, false, &h) != 1) return scr_der_fail(s, SCR_DE_NESTED);
+    type = h.cls == 0 ? (long)h.tag : -3;
+  } else {
+    const int r = scr_der_tlen(s, p, len, tag < 0 ? type : tag, cls, opt, &h);
+    if (r == 0) return scr_der_fail(s, SCR_DE_NESTED);
+    if (r < 0) return -1;
+  }
+  p = h.body;
+  if ((type == SCR_DT_SEQ || type == SCR_DT_SET) && !h.cons) return scr_der_fail(s, SCR_DE_ANYPRIM);
+  if (type == SCR_DT_SEQ || type == SCR_DT_SET || type == -3) {
+    if (h.inf) { /* asn1_find_end */
+      size_t open = 1, left = h.len;
+      while (left > 0) {
+        const unsigned char *q = p;
+        if (scr_der_eoc(&p, left)) {
+          if (--open == 0) break;
+        } else {
+          ScrDer in;
+          if (scr_der_tlen(s, p, left, -1, 0, false, &in) != 1) return scr_der_fail(s, SCR_DE_NESTED);
+          p = in.body;
+          if (in.inf) open++;
+          else p += in.len;
+        }
+        left -= (size_t)(p - q);
+      }
+      if (open) return scr_der_fail(s, SCR_DE_EOC);
+    } else {
+      p += h.len;
+    }
+    v->at = h.body;
+    v->len = (size_t)(p - h.body);
+    *pp = p;
+    return 1;
+  }
+  if (h.cons) {
+    if (type == SCR_DT_NULL || type == SCR_DT_BOOL || type == SCR_DT_OID || type == SCR_DT_INT || type == 10)
+      return scr_der_fail(s, SCR_DE_NOTPRIM);
+    free(v->owned);
+    v->owned = malloc(h.len ? h.len : 1);
+    if (!v->owned) scr_trap("scriptc: out of memory\n");
+    size_t n = 0;
+    if (!scr_der_collect(s, &p, h.len, h.inf, 0, v->owned, &n)) return 0;
+    v->at = v->owned;
+    v->len = n;
+  } else {
+    v->at = h.body;
+    v->len = h.len;
+    p += h.len;
+  }
+  const unsigned char *c = v->at;
+  const size_t n = v->len;
+  if (type == SCR_DT_OID) {
+    if (n == 0 || (c[n - 1] & 0x80)) return scr_der_fail(s, SCR_DE_OBJENC);
+    for (size_t i = 0; i < n; i++)
+      if (c[i] == 0x80 && (i == 0 || !(c[i - 1] & 0x80))) return scr_der_fail(s, SCR_DE_OBJENC);
+  } else if (type == SCR_DT_INT || type == 10) {
+    if (n == 0) return scr_der_fail(s, SCR_DE_ZEROLEN);
+    if (n > 1 && (c[0] == 0 || c[0] == 0xff)) {
+      bool pad = c[0] == 0;
+      for (size_t i = 1; !pad && i < n; i++) pad = c[i] != 0;
+      if (pad && (c[0] & 0x80) == (c[1] & 0x80)) return scr_der_fail(s, SCR_DE_PADDING);
+    }
+  } else if (type == SCR_DT_BOOL && n != 1) {
+    return scr_der_fail(s, SCR_DE_BOOLLEN);
+  } else if (type == SCR_DT_NULL && n != 0) {
+    return scr_der_fail(s, SCR_DE_NULLLEN);
+  } else if (type == SCR_DT_BITS) {
+    if (n == 0) return scr_der_fail(s, SCR_DE_STRSHORT);
+    if (c[0] > 7) return scr_der_fail(s, SCR_DE_BITSLEFT);
+  }
+  *pp = p;
+  return 1;
+}
+
+/* The members of the structures, as their templates name them. */
+enum { SCR_DF_VERSION, SCR_DF_ALGOR, SCR_DF_KEY, SCR_DF_ATTRS, SCR_DF_KPUB, SCR_DF_BITS, SCR_DF_OID,
+       SCR_DF_PARAM, SCR_DF_ATTR_OID, SCR_DF_ATTR_SET };
+
+typedef struct {
+  ScrDerVal version, oid, key, bits, param, other;
+  bool params, kpub;
+} ScrDerKey;
+
+static int scr_der_seq(ScrDerStack *s, const unsigned char **pp, size_t len, const unsigned char *fields,
+                       int count, ScrDerKey *k);
+
+/* One template: 1, 0, or -1 (optional, absent). */
+static int scr_der_member(ScrDerStack *s, const unsigned char **pp, size_t len, int field, bool opt,
+                          ScrDerKey *k) {
+  static const unsigned char algor[2] = { SCR_DF_OID, SCR_DF_PARAM };
+  static const unsigned char attr[2] = { SCR_DF_ATTR_OID, SCR_DF_ATTR_SET };
+  int r = 0;
+  switch (field) {
+  case SCR_DF_VERSION: r = scr_der_prim(s, pp, len, -1, 0, opt, SCR_DT_INT, &k->version); break;
+  case SCR_DF_ALGOR: r = scr_der_seq(s, pp, len, algor, 2, k); break;
+  case SCR_DF_KEY: r = scr_der_prim(s, pp, len, -1, 0, opt, SCR_DT_OCTETS, &k->key); break;
+  case SCR_DF_OID: r = scr_der_prim(s, pp, len, -1, 0, opt, SCR_DT_OID, &k->oid); break;
+  case SCR_DF_ATTR_OID: r = scr_der_prim(s, pp, len, -1, 0, opt, SCR_DT_OID, &k->other); break;
+  case SCR_DF_BITS: r = scr_der_prim(s, pp, len, -1, 0, opt, SCR_DT_BITS, &k->bits); break;
+  case SCR_DF_KPUB:
+    r = scr_der_prim(s, pp, len, 1, 0x80, opt, SCR_DT_BITS, &k->other);
+    if (r == 1) k->kpub = true;
+    break;
+  case SCR_DF_PARAM:
+    k->params = true;
+    r = scr_der_prim(s, pp, len, -1, 0, false, SCR_DT_ANY, &k->param);
+    break;
+  default: { /* a SET OF: the attributes [0], or one attribute's values */
+    const bool attrs = field == SCR_DF_ATTRS;
+    const unsigned char *p = *pp;
+    ScrDer h;
+    const int t = scr_der_tlen(s, p, len, attrs ? 0 : SCR_DT_SET, attrs ? 0x80 : 0, opt, &h);
+    if (t == 0) return scr_der_fail(s, SCR_DE_NESTED);
+    if (t < 0) return -1;
+    p = h.body;
+    size_t left = h.len;
+    bool inf = h.inf;
+    while (left > 0) {
+      const unsigned char *q = p;
+      if (scr_der_eoc(&p, left)) {
+        if (!inf) return scr_der_fail(s, SCR_DE_UNEXPEOC);
+        inf = false;
+        break;
+      }
+      const int item = attrs ? scr_der_seq(s, &p, left, attr, 2, k)
+                             : scr_der_prim(s, &p, left, -1, 0, false, SCR_DT_ANY, &k->other);
+      if (item != 1) return scr_der_fail(s, SCR_DE_NESTED);
+      left -= (size_t)(p - q);
+    }
+    if (inf) return scr_der_fail(s, SCR_DE_EOC);
+    *pp = p;
+    return 1;
+  }
+  }
+  return r == 0 ? scr_der_fail(s, SCR_DE_NESTED) : r;
+}
+
+static bool scr_der_optional(int field) {
+  return field == SCR_DF_ATTRS || field == SCR_DF_KPUB || field == SCR_DF_PARAM;
+}
+
+/* asn1_item_embed_d2i over a SEQUENCE. */
+static int scr_der_seq(ScrDerStack *s, const unsigned char **pp, size_t len, const unsigned char *fields,
+                       int count, ScrDerKey *k) {
+  const unsigned char *p = *pp;
+  ScrDer h;
+  if (len == 0) return scr_der_fail(s, SCR_DE_SMALL);
+  if (scr_der_tlen(s, p, len, SCR_DT_SEQ, 0, false, &h) != 1) return scr_der_fail(s, SCR_DE_NESTED);
+  if (!h.cons) return scr_der_fail(s, SCR_DE_NOTCONS);
+  p = h.body;
+  size_t left = h.len;
+  bool open = h.inf;
+  int i = 0;
+  for (; i < count && left > 0; i++) {
+    const unsigned char *q = p;
+    if (scr_der_eoc(&p, left)) {
+      if (!open) return scr_der_fail(s, SCR_DE_UNEXPEOC);
+      left -= 2;
+      open = false;
+      break;
+    }
+    /* the last member is never treated as optional once there are bytes for it */
+    const int r = scr_der_member(s, &p, left, fields[i], i != count - 1 && scr_der_optional(fields[i]), k);
+    if (r == 0) return 0;
+    if (r > 0) left -= (size_t)(p - q);
+  }
+  if (open && !scr_der_eoc(&p, left)) return scr_der_fail(s, SCR_DE_EOC);
+  if (!h.inf && left > 0) return scr_der_fail(s, SCR_DE_SEQLEN);
+  for (; i < count; i++)
+    if (!scr_der_optional(fields[i])) return scr_der_fail(s, SCR_DE_FIELD);
+  *pp = p;
+  return 1;
+}
+
+/* asn1_d2i_read_bio: a private key's one object is taken off the input first.
+ * Its length, or 0 with the queue filled (running out between the pieces of an
+ * indefinite one raises nothing). */
+static size_t scr_der_take(ScrDerStack *s, const unsigned char *der, size_t len) {
+  size_t off = 0, open = 0;
+  for (;;) {
+    ScrDer h;
+    int why;
+    if (off == len) return 0;
+    const bool ok = scr_der_object(der + off, len - off, &h, &why);
+    if (!ok && why != SCR_DE_TOOLONG) {
+      scr_der_push(s, why);
+      return 0;
+    }
+    if (!ok) {
+      scr_der_push(s, SCR_DE_SHORT);
+      return 0;
+    }
+    off = (size_t)(h.body - der);
+    if (h.inf) {
+      open++;
+    } else if (open && h.len == 0 && h.tag == 0) {
+      if (--open == 0) return off;
+    } else {
+      off += h.len;
+      if (open == 0) return off;
+    }
+  }
+}
+
+static void scr_der_key_free(ScrDerKey *k) {
+  free(k->version.owned);
+  free(k->oid.owned);
+  free(k->key.owned);
+  free(k->bits.owned);
+  free(k->param.owned);
+  free(k->other.owned);
+}
+
+/* Node's own test (IsEncryptedPrivateKeyInfo): a SEQUENCE whose first member
+ * is not an INTEGER is read as an EncryptedPrivateKeyInfo. */
+static bool scr_der_encrypted(const unsigned char *der, size_t len) {
+  if (len < 2 || der[0] != 0x30) return false;
+  size_t at = 2, inside = der[1];
+  if (der[1] & 0x80) {
+    const size_t n = der[1] & 0x7f;
+    if (n + 2 > len || n > sizeof(size_t)) return false;
+    size_t length = 0;
+    for (size_t i = 0; i < n; i++) length = (length << 8) | der[i + 2];
+    at = 2 + n;
+    inside = length < len - at ? length : len - at;
+  } else if (inside > len - 2) {
+    inside = len - 2;
+  }
+  return inside >= 1 && der[at] != 2;
+}
+
+/* The algorithm an AlgorithmIdentifier names, as far as this runtime cares. */
+enum { SCR_OID_UNKNOWN, SCR_OID_X25519, SCR_OID_ED25519, SCR_OID_MLKEM, SCR_OID_OTHER };
+
+/* OTHER is a key type Node reads and this runtime does not: those keep the
+ * refusal that says so. */
+static int scr_der_oid(const ScrDerVal *oid, int *level) {
+  static const struct { unsigned char len, at[9]; } other[] = {
+      { 3, { 0x2b, 0x65, 0x6f } },                                     /* X448 */
+      { 3, { 0x2b, 0x65, 0x71 } },                                     /* Ed448 */
+      { 9, { 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01 } }, /* RSA */
+      { 9, { 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0a } }, /* RSA-PSS */
+      { 9, { 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x03, 0x01 } }, /* DH */
+      { 7, { 0x2a, 0x86, 0x48, 0xce, 0x38, 0x04, 0x01 } },             /* DSA */
+      { 7, { 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01 } },             /* EC */
+      { 7, { 0x2a, 0x86, 0x48, 0xce, 0x3e, 0x02, 0x01 } },             /* X9.42 DH */
+  };
+  static const unsigned char nist[7] = { 0x60, 0x86, 0x48, 0x01, 0x65, 0x03, 0x04 };
+  const unsigned char *o = oid->at;
+  if (oid->len == 3 && o[0] == 0x2b && o[1] == 0x65) {
+    if (o[2] == 0x6e) return SCR_OID_X25519;
+    if (o[2] == 0x70) return SCR_OID_ED25519;
+  }
+  if (oid->len == 9 && memcmp(o, nist, 7) == 0) {
+    if (o[7] == 0x04 && o[8] >= 1 && o[8] <= 3) {
+      *level = o[8] - 1;
+      return SCR_OID_MLKEM;
+    }
+    if (o[7] == 0x03) return SCR_OID_OTHER; /* ML-DSA, SLH-DSA */
+  }
+  for (size_t i = 0; i < sizeof other / sizeof *other; i++)
+    if (oid->len == other[i].len && memcmp(o, other[i].at, oid->len) == 0) return SCR_OID_OTHER;
+  return SCR_OID_UNKNOWN;
 }
 
 ScrKeyObject *scr_keyobj_from_pkcs8(const unsigned char *der, size_t len) {
-  if (len == 48 && memcmp(der, pkcs8_ed25519, 16) == 0) {
-    return scr_keyobj_new(SCR_CURVE_ED25519, true, der + 16);
+  static const unsigned char info[5] = { SCR_DF_VERSION, SCR_DF_ALGOR, SCR_DF_KEY, SCR_DF_ATTRS, SCR_DF_KPUB };
+  static const unsigned char sealed[2] = { SCR_DF_ALGOR, SCR_DF_KEY };
+  ScrDerStack s = { { 0 }, 0 };
+  ScrDerKey k;
+  memset(&k, 0, sizeof k);
+  ScrKeyObject *out = NULL;
+  const unsigned char *p = der;
+  int level = 0;
+  const size_t total = len ? scr_der_take(&s, der, len) : 0;
+  if (total == 0) goto fail;
+  if (scr_der_encrypted(der, len)) {
+    /* createPrivateKey reaches here with no passphrase to open it with */
+    if (!scr_der_seq(&s, &p, total, sealed, 2, &k)) goto fail;
+    static const char need[] = "Passphrase required for encrypted key";
+    scr_asym_throw_code(SCR_ERR_TYPE, need, "ERR_MISSING_PASSPHRASE");
+    goto done;
   }
-  if (len == 48 && memcmp(der, pkcs8_x25519, 16) == 0) {
-    return scr_keyobj_new(SCR_CURVE_X25519, true, der + 16);
+  if (!scr_der_seq(&s, &p, total, info, 5, &k)) goto fail;
+  /* version 1 is the one that may carry the public key */
+  if (k.version.len != 1 || k.version.at[0] > 1 || (k.version.at[0] == 0 && k.kpub)) {
+    scr_der_push(&s, SCR_DE_AUX);
+    goto fail;
   }
-  ScrKeyObject *mlk = scr_mlkem_from_pkcs8(der, len);
-  if (mlk) return mlk;
-  scr_asym_throw("Invalid PKCS#8 key: only X25519, Ed25519 and ML-KEM private keys are supported");
-  return NULL;
+  const int kind = scr_der_oid(&k.oid, &level);
+  if (kind == SCR_OID_X25519 || kind == SCR_OID_ED25519) {
+    /* The key is an OCTET STRING inside the OCTET STRING, and takes no
+     * algorithm parameters. */
+    scr_der_push(&s, SCR_DE_DECODER);
+    const unsigned char *q = k.key.at;
+    ScrDerVal inner = { NULL, 0, NULL };
+    if (scr_der_prim(&s, &q, k.key.len, -1, 0, false, SCR_DT_OCTETS, &inner) == 1 && inner.len == 32 &&
+        !k.params) {
+      out = scr_keyobj_new(kind == SCR_OID_X25519 ? SCR_CURVE_X25519 : SCR_CURVE_ED25519, true, inner.at);
+      free(inner.owned);
+      goto done;
+    }
+    free(inner.owned);
+    scr_der_push(&s, SCR_DE_EC);
+    goto fail;
+  }
+  if (kind == SCR_OID_MLKEM) {
+    bool shaped;
+    out = scr_mlkem_from_private(&scr_mlkems[level], k.key.at, k.key.len, &shaped);
+    if (out) goto done;
+    /* One of the three shapes with the wrong bytes in it is an invalid key;
+     * anything else no decoder takes. */
+    scr_der_push(&s, shaped ? SCR_DE_PROVKEY : SCR_DE_DECODER);
+  } else if (kind == SCR_OID_OTHER) {
+    scr_asym_throw("Invalid PKCS#8 key: only X25519, Ed25519 and ML-KEM private keys are supported");
+    goto done;
+  } else {
+    scr_der_push(&s, SCR_DE_DECODER);
+  }
+  scr_der_push(&s, SCR_DE_ALG);
+  scr_der_push(&s, SCR_DE_PRIVALG);
+fail:
+  scr_der_throw("Failed to read private key", &s, true);
+done:
+  scr_der_key_free(&k);
+  return out;
 }
 
 ScrKeyObject *scr_keyobj_from_spki(const unsigned char *der, size_t len) {
-  if (len == 44 && memcmp(der, spki_ed25519, 12) == 0) {
-    return scr_keyobj_new(SCR_CURVE_ED25519, false, der + 12);
+  static const unsigned char spki[2] = { SCR_DF_ALGOR, SCR_DF_BITS };
+  ScrDerStack s = { { 0 }, 0 };
+  ScrDerKey k;
+  memset(&k, 0, sizeof k);
+  ScrKeyObject *out = NULL;
+  const unsigned char *p = der;
+  int level = 0;
+  if (!scr_der_seq(&s, &p, len, spki, 2, &k)) goto fail;
+  const int kind = scr_der_oid(&k.oid, &level);
+  if ((kind == SCR_OID_X25519 || kind == SCR_OID_ED25519) && !k.params && k.bits.len == 33) {
+    unsigned char raw[32];
+    memcpy(raw, k.bits.at + 1, 32);
+    raw[31] &= (unsigned char)(0xff << k.bits.at[0]); /* the unused bits */
+    out = scr_keyobj_new(kind == SCR_OID_X25519 ? SCR_CURVE_X25519 : SCR_CURVE_ED25519, false, raw);
+    goto done;
   }
-  if (len == 44 && memcmp(der, spki_x25519, 12) == 0) {
-    return scr_keyobj_new(SCR_CURVE_X25519, false, der + 12);
+  const ScrMlkem *m = &scr_mlkems[level];
+  if (kind == SCR_OID_MLKEM && !k.params && k.bits.len == 1 + m->ek && k.bits.at[0] == 0 &&
+      m->check_pk(k.bits.at + 1) == 0) {
+    out = scr_keyobj_long_new(m->curve, false, k.bits.at + 1, m->ek);
+    goto done;
   }
-  ScrKeyObject *mlk = scr_mlkem_from_spki(der, len);
-  if (mlk) return mlk;
-  scr_asym_throw("Invalid SPKI key: only X25519, Ed25519 and ML-KEM public keys are supported");
-  return NULL;
+  if (kind == SCR_OID_OTHER) {
+    scr_asym_throw("Invalid SPKI key: only X25519, Ed25519 and ML-KEM public keys are supported");
+    goto done;
+  }
+  scr_der_push(&s, SCR_DE_DECODE);
+fail:
+  scr_der_throw("Failed to read asymmetric key", &s, false);
+done:
+  scr_der_key_free(&k);
+  return out;
 }
 
 /* ── the operations ───────────────────────────────────────────────────── */
