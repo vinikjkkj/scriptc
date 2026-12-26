@@ -351,12 +351,29 @@ function providerQr(bytes: number[]): string {
   return `HOSTED_${Buffer.from(new Uint8Array(bytes)).toString("base64")}`;
 }
 
-function show(label: string, run: () => unknown): void {
+function show(label: string, run: () => string): void {
   try {
-    console.log(label, JSON.stringify(run(), (_key, value: unknown) => (value instanceof Uint8Array ? hex(value) : typeof value === "bigint" ? String(value) : value)));
+    console.log(label, run());
   } catch (error) {
     console.log(label, "threw", (error as Error).message.slice(0, 200));
   }
+}
+
+const optional = (bytes: Uint8Array | undefined): string => (bytes === undefined ? "-" : hex(bytes));
+
+function qr(value: string): string {
+  return JSON.stringify(parseCoexProviderQr(value));
+}
+
+function pairing(value: string): string {
+  const p = parseCoexPairingString(value);
+  return [p.ref, hex(p.noisePublicKey), hex(p.identityPublicKey), hex(p.advSecretKey), p.platform, p.refCert, p.onboardingVariant ?? "-"].join(" ");
+}
+
+function media(message: Parameters<typeof resolvePlaintextMediaPayload>[0]): string {
+  const m = resolvePlaintextMediaPayload(message);
+  if (m === null) return "null";
+  return [m.mediaType, m.directPath ?? "-", m.url ?? "-", optional(m.fileSha256), m.mimetype ?? "-", m.fileLength ?? "-"].join(" ");
 }
 
 function coex(): void {
@@ -369,42 +386,40 @@ function coex(): void {
     ...field(5, [...field(1, 1234567), ...field(2, "provider")]),
   ];
   console.log("isQr", isCoexProviderQr(providerQr(full)), isCoexProviderQr("  HOSTED_x"), isCoexProviderQr("ref,a,b"));
-  show("qr full", () => parseCoexProviderQr(providerQr(full)));
-  show("qr minimal", () => parseCoexProviderQr(`  ${providerQr([...field(1, "n"), ...field(2, "s")])}\n`));
-  show("qr no nonce", () => parseCoexProviderQr(providerQr(field(2, "s"))));
-  show("qr no data", () => parseCoexProviderQr(providerQr(field(1, "n"))));
-  show("qr bad utf8", () => parseCoexProviderQr(providerQr([...field(1, [255, 254]), ...field(2, "s")])));
-  show("qr truncated", () => parseCoexProviderQr(providerQr([10, 50, 1])));
-  show("qr bad base64", () => parseCoexProviderQr("HOSTED_@@@"));
-  show("qr no prefix", () => parseCoexProviderQr("abc"));
+  show("qr full", () => qr(providerQr(full)));
+  show("qr minimal", () => qr(`  ${providerQr([...field(1, "n"), ...field(2, "s")])}\n`));
+  show("qr no nonce", () => qr(providerQr(field(2, "s"))));
+  show("qr no data", () => qr(providerQr(field(1, "n"))));
+  show("qr bad utf8", () => qr(providerQr([...field(1, [255, 254]), ...field(2, "s")])));
+  show("qr truncated", () => qr(providerQr([10, 50, 1])));
+  show("qr bad base64", () => qr("HOSTED_@@@"));
+  show("qr no prefix", () => qr("abc"));
 
   const key = (seed: number): string => Buffer.from(new Uint8Array(32).fill(seed)).toString("base64");
   const tail = `${key(1)},${key(2)},${key(3)}`;
-  show("pair bare", () => parseCoexPairingString(`ref-1,${tail},j,cert`));
-  show("pair capi", () => parseCoexPairingString(`CAPI_ref,with,commas,${tail},j,cert`));
-  show("pair variant", () => parseCoexPairingString(`CAPI-7_ref,${tail},j,cert`));
-  for (const platform of ["1", "J", "0", "jj", "CLOUD_API"]) show(`pair platform ${platform}`, () => parseCoexPairingString(`ref,${tail},${platform},cert`).platform);
-  show("pair bad prefix", () => parseCoexPairingString(`CAPIx_ref,${tail},j,cert`));
-  show("pair few parts", () => parseCoexPairingString("a,b,c"));
-  show("pair empty ref", () => parseCoexPairingString(`,${tail},j,cert`));
-  show("pair empty cert", () => parseCoexPairingString(`ref,${tail},j,`));
-  show("pair short key", () => parseCoexPairingString(`ref,AAAA,${key(2)},${key(3)},j,cert`));
+  show("pair bare", () => pairing(`ref-1,${tail},j,cert`));
+  show("pair capi", () => pairing(`CAPI_ref,with,commas,${tail},j,cert`));
+  show("pair variant", () => pairing(`CAPI-7_ref,${tail},j,cert`));
+  for (const platform of ["1", "J", "0", "jj", "CLOUD_API"]) show(`pair platform ${platform}`, () => pairing(`ref,${tail},${platform},cert`));
+  show("pair bad prefix", () => pairing(`CAPIx_ref,${tail},j,cert`));
+  show("pair few parts", () => pairing("a,b,c"));
+  show("pair empty ref", () => pairing(`,${tail},j,cert`));
+  show("pair empty cert", () => pairing(`ref,${tail},j,`));
+  show("pair short key", () => pairing(`ref,AAAA,${key(2)},${key(3)},j,cert`));
 
-  const errors = [
-    new WaCoexError("pairing_failed", "nope", { iqCode: 409, retryTimestampSeconds: 1700000000 }),
-    new WaCoexError("not_business_primary", "plain"),
-    new WaCoexSmbTokenError("timeout" as never, "token", 500),
-    new WaMetaGraphError("http" as never, "graph", { httpStatus: 400 }),
-  ];
-  for (const error of errors) {
-    console.log("error", error.name, error.message, error.code, error instanceof Error, error instanceof WaCoexError, JSON.stringify(error));
-  }
-
-  show("media none", () => resolvePlaintextMediaPayload(undefined));
-  show("media text", () => resolvePlaintextMediaPayload({ conversation: "x" }));
-  show("media image", () => resolvePlaintextMediaPayload({ imageMessage: { directPath: "/m1/x", mimetype: "image/jpeg", fileSha256: new Uint8Array(32).fill(5), fileLength: 10 } }));
-  show("media url", () => resolvePlaintextMediaPayload({ videoMessage: { url: "https://mmg.whatsapp.net/v/x", mimetype: "video/mp4" } }));
-  show("media encrypted", () => resolvePlaintextMediaPayload({ imageMessage: { directPath: "/m1/x", mediaKey: new Uint8Array(32).fill(1) } }));
+  const failed = new WaCoexError("pairing_failed", "nope", { iqCode: 409, retryTimestampSeconds: 1700000000 });
+  console.log("error", failed.name, failed.message, failed.code, failed.iqCode, failed.retryTimestampSeconds, JSON.stringify(failed));
+  const plain = new WaCoexError("not_business_primary", "plain");
+  console.log("error", plain.name, plain.message, plain.code, plain.iqCode, JSON.stringify(plain));
+  const token = new WaCoexSmbTokenError("timeout" as never, "token", 500);
+  console.log("error", token.name, token.message, token.code, token.iqCode);
+  const graph = new WaMetaGraphError("http" as never, "graph", { httpStatus: 400 });
+  console.log("error", graph.name, graph.message, graph.code, graph.httpStatus, graph.errorCode, graph.errors.length);
+  show("media none", () => media(undefined));
+  show("media text", () => media({ conversation: "x" }));
+  show("media image", () => media({ imageMessage: { directPath: "/m1/x", mimetype: "image/jpeg", fileSha256: new Uint8Array(32).fill(5), fileLength: 10 } }));
+  show("media url", () => media({ videoMessage: { url: "https://mmg.whatsapp.net/v/x", mimetype: "video/mp4" } }));
+  show("media encrypted", () => media({ imageMessage: { directPath: "/m1/x", mediaKey: new Uint8Array(32).fill(1) } }));
 }
 
 // ---------------------------------------------------------------- a scheduled send: its checks, and what the client reports before it needs a connection
