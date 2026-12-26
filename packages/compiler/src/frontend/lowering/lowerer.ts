@@ -5820,11 +5820,15 @@ export class Lowerer {
     }
     if (denied.size === 0) return reachable;
     this.deniedExports = denied;
+    // Only what a denied member reaches may leave: an edge is missing for some bodies the program emits anyway (a generic instance),
+    // so whatever else discovery reached stays.
+    const gone = walk([...weakOf].flatMap(([key, targets]) => (denied.has(key) ? targets : [])), new Set());
     next.clear();
     for (const [from, to] of this.strongEdges) next.set(from, to);
     for (const e of this.weakEdges) if (!denied.has(e.key)) next.set(e.from, new Set([...(next.get(e.from) ?? []), e.to]));
-    const live = walk(top, new Set());
-    return new Set([...reachable].filter((n) => live.has(n)));
+    const stays = [...next.keys(), ...this.instantiationQueue.map((q) => q.inst.name)].filter((n) => !gone.has(n));
+    const live = walk([...top, ...stays], new Set());
+    return new Set([...reachable].filter((n) => !gone.has(n) || live.has(n)));
   }
 
 
