@@ -2129,6 +2129,8 @@ function thisOwnedBy(node: ts.Node, fn: ts.Node | null): boolean {
 }
 
 export class Lowerer {
+  /** A registration on a dyn receiver was left to the instance's `%eeReg` row (emitterRootsDisagree): synthesize the rows. */
+  emitterRowsNeeded = false;
   readonly checker: ts.TypeChecker;
   /** The lowering program, kept for the ambient answer-type aliases a
    * lowering reads by declaration (lower-dgram.ts's dns.lookup answers). */
@@ -4527,7 +4529,7 @@ export class Lowerer {
     // reach a dynamic value.
     {
       const defs = [...this.classes.values()].map((i) => i.def);
-      if (moduleBoxesEmitters({ classes: defs, functions } as unknown as IrModule)) {
+      if (this.emitterRowsNeeded || moduleBoxesEmitters({ classes: defs, functions } as unknown as IrModule)) {
         // An emitter's state cells and `_events` table are its registry's: a program that lets one reach a dyn value
         // may not delete a dyn key or write one through a computed key (the key may be `_events`, the receiver the
         // emitter or its `_events` view), nor write `_events` or a non-number into `_eventsCount` / `_maxListeners`.
