@@ -45,6 +45,7 @@ import { lowerDnsResolverMethodCall } from "./lower-dgram.js";
 import { lowerWrtcMethodCall } from "./lower-wrtc.js";
 import { dynSymbolKeyOf, classSymbolBag, lowerSubclassFieldRead, pureReemittable, classHasKeyHelper, classInMemberNames, droppableStatic, dynAssertionReceiver, fnOwnCounters, keyedCalleeAtUndefinedArm, spawnResStreamArg, jsonStringifySpawnStreamArg, unionArmBridge, fnOwnPropBox, fnOwnRoutableKey, fnOwnWhy, lowerPromiseAllTupleCall, lowerPromiseRejectCall, narrowBridgeDyn, probeLower, recordArmStringable, templateRawTextOf, armTagsTest } from "./lower-exprs.js";
 import { httpClientFnBindingOf, isStreamUndefCallExpr, lowerHttpClientConditionalCall, lowerHttpClientFnCall } from "./lower-server.js";
+import { lowerHandleThenCall } from "./handle-expandos.js";
 import { isAnyDynContainer, lowerProxyNew, CLASS_PROPS_FIELD, EMITTER_API_MEMBERS, definePropSlotSiteOf, errorWithCause, definePropTableSiteOf, exactInstanceClassOf, findGenericMethodOn, lowerClassGenericMethodCall, lowerStaticMethodCall, requireVirtualSlotFit, virtualViewFitsSlot, type ClassInfo } from "./lower-classes.js";
 import { boundEmitDispatcher, boundSubscribeDispatcher, emitterEventNames, emitterRooted, emitterRootsDisagree, lowerEmitApplyCall, lowerEmitterMethodCall, lowerUnnamedEmitterCall } from "./lower-emitter.js";
 import { emitterCtorCallOnGraft, lowerEmitterMixinCall, refuseUnmodelledCopyLoopCall } from "./lower-emitter-mixin.js";
@@ -4885,6 +4886,8 @@ function lowerNodeSqliteCall(L: Lowerer, expr: ts.CallExpression): IrExpr | null
 export function lowerCall(L: Lowerer, expr: ts.CallExpression): IrExpr {
   const eitherModule = lowerHttpClientConditionalCall(L, expr, locOf(expr));
   if (eitherModule !== null) return eitherModule;
+  const storedThen = lowerHandleThenCall(L, expr);
+  if (storedThen !== null) return storedThen;
     const nodeSqlite = lowerNodeSqliteCall(L, expr);
     if (nodeSqlite !== null) return nodeSqlite;
     // A codec reaching a string sink (String, JSON, Object.prototype.toString, toString/join): refuse.
