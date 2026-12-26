@@ -2219,6 +2219,33 @@ export function admitWeakTableIr(
   return null;
 }
 
+/* A JAVASCRIPT LITERAL'S MEMBER A LATER WRITE FILLS WITH ANYTHING. `const r = { host: name(), port }` types `host` as a
+ * string, and `r.host = options.ipaddress` then stores whatever that untyped value is - `undefined` included, with no error.
+ * Such a member is checked-dynamic. Keyed by the property's declaration in the literal. */
+let writtenUntyped: ReadonlySet<ts.Node> = new Set();
+
+export function scanWrittenShapes(program: ts.Program): void {
+  const written = new Set<ts.Node>();
+  let checker: ts.TypeChecker | null = null;
+  for (const sf of program.getSourceFiles()) {
+    if (sf.isDeclarationFile || !/\.[cm]?jsx?$/.test(sf.fileName)) continue;
+    const visit = (node: ts.Node): void => {
+      if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isPropertyAccessExpression(node.left)) {
+        checker ??= program.getTypeChecker();
+        const symbol = checker.getSymbolAtLocation(node.left.name);
+        const literal = symbol === undefined ? [] : checker.declarationsOf(symbol).filter((d) =>
+          (ts.isPropertyAssignment(d) || ts.isShorthandPropertyAssignment(d)) && /\.[cm]?jsx?$/.test(d.getSourceFile().fileName));
+        if (literal.length !== 0 && checker.getTypeAtLocation(node.right).flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) {
+          for (const d of literal) written.add(d);
+        }
+      }
+      node.forEachChild(visit);
+    };
+    sf.forEachChild(visit);
+  }
+  writtenUntyped = written;
+}
+
 export function mapType(type: ts.Type, ctx: TypeMapperCtx): IrType | null {
   if (mapTypeDepth >= MAP_TYPE_MAX_DEPTH) return null;
   const slots = mapTypeMemoOff ? undefined : mapTypeMemo.get(type);
@@ -10246,6 +10273,7 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
       // BEARING composite fields (`content: any[]`) keep their static
       // shape — the lift covers them.
       if (pt.kind === "jsval") return JSVAL;
+      if (writtenUntyped.size !== 0 && checker.declarationsOf(p).some((d) => writtenUntyped.has(d))) pt = DYN;
       // A promise field some literal fills with `Promise.resolve(null as
       // never)`: node's promise FULFILS with `null` there, at a slot whose
       // declared payload is a record. No representation holds that, so the
