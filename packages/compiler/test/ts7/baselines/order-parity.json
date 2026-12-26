@@ -32344,6 +32344,12 @@
     "<repo>/tests/corpus/27721-stream-option-records-spread-on-every-class.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27722-a-re-exported-commonjs-default-import-has-its-value-on-the-namespace/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27722-a-re-exported-commonjs-default-import-has-its-value-on-the-namespace/main.ts"
+   ],
+   "diags": []
   }
  }
 }
