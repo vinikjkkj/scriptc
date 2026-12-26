@@ -20442,6 +20442,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/lib.cjs",
+    "<repo>/tests/corpus/27203-tsc-emitted-importdefault-of-a-required-builtin-like-node/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2721-map-callback-returning-map.ts": {
    "order": [
     "<repo>/tests/corpus/2721-map-callback-returning-map.ts"
