@@ -6011,6 +6011,12 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
     return scr_dyn_retain(self);
   }
   if (strcmp(method, "resetAndDestroy") == 0) {
+    if (s->fd >= 0 && scr_net_sock_encrypted(s)) {
+      /* Node: a TLS wrap is no TCP handle to reset */
+      static const char msg[] = "This handle type cannot be sent";
+      scr_throw_error_msg_code(SCR_ERR_TYPE, msg, sizeof msg - 1, "ERR_INVALID_HANDLE_TYPE");
+      return NULL;
+    }
     if (s->fd >= 0) {
       /* an RST, not a FIN: SO_LINGER 0 then close */
       struct linger lg = {1, 0};
