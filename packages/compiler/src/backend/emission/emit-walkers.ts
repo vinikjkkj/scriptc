@@ -2916,7 +2916,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           const readFn = bind ? "scr_dyn_obj_member_get" : "scr_dyn_obj_data_get";
           const mDecl = bind ? "ScrDyn *m" : "const ScrDyn *m";
           const drop = bind ? `    scr_dyn_release(m);` : null;
-          const lazy = !soft && !wide && !inst && !jsv && shape.lazyFn === true && f.type.kind === "func";
+          // A source projected from an instance, a function or the engine is adapted here; only a plain object (`sc_proj == NULL`) is lazy.
+          const lazy = !soft && shape.lazyFn === true && f.type.kind === "func";
           d.push(`  {`);
           d.push(`    ScrDynPath p = { path, ${keyLit}, 0 };`);
           // The OWN half of the read the field itself takes through
@@ -3064,7 +3065,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           } else {
             d.push(fail(`    `, "record.field", `!m`, `NULL`, `${rel("r")}; `, fieldWant, `NULL`, `&p`));
             // A lazy slot (ir/lazy-func-slots.ts) keeps the function; anything else takes the cast here, and throws here.
-            if (lazy) d.push(`    r->${mangleField(f.name)} = scr_lazy_clo_new(m);`, `    if (r->${mangleField(f.name)} == NULL) r->${mangleField(f.name)} = ${E.dynCheckHelper(f.type)}(m, &p);`);
+            if (lazy) d.push(`    r->${mangleField(f.name)} = ${wide || inst || jsv ? "sc_proj ? NULL : " : ""}scr_lazy_clo_new(m);`, `    if (r->${mangleField(f.name)} == NULL) r->${mangleField(f.name)} = ${E.dynCheckHelper(f.type)}(m, &p);`);
             else d.push(`    r->${mangleField(f.name)} = ${E.dynCheckHelper(f.type)}(m, &p);`);
             if (drop) d.push(drop);
             if (dropAcc) d.push(dropAcc);
