@@ -13508,6 +13508,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         }
       }
       if (dependent !== null) {
+        console.error(`CONDDEP literalArms=${literalArms} ${locOf(expr).file}@${locOf(expr).start}`);
         // Refused at an enumeration unless the object can carry the order: the index needs a test per conditional spread,
         // which the slot of a spread SOURCE gives.
         L.noteKeyRiskLiteral(locOf(expr), "order", "the order of this literal's keys depends on which conditional spreads are taken");
