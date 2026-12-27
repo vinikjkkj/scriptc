@@ -18377,7 +18377,7 @@ static size_t recsrc_hash(const void *src, const ScrRecSrcMap *map, size_t cap) 
   uintptr_t x = (uintptr_t)src * 0x9E3779B97F4A7C15ull;
   return (size_t)((x >> 17) ^ x) & (cap - 1);
 }
-void *scr_recsrc_find(void *src, const ScrRecSrcMap *map) {
+static void *recsrc_find_key(const void *src, const ScrRecSrcMap *map) {
   if (recsrc_cap == 0) return NULL;
   for (size_t i = recsrc_hash(src, map, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {
     ScrRecSrcEnt *e = &recsrc_tab[i];
@@ -18429,19 +18429,22 @@ static bool recsrc_remove(void *src, const ScrRecSrcMap *map) {
   }
   return false;
 }
-/* A view over a source that can be promoted is entered twice: under the source (identity) and under the address of the
- * source's view slot, which is what scr_rec_view_promote holds. An interior address is no record's and no object's. */
+/* One entry per view. A view over a source that can be promoted is entered under the address of the source's view slot,
+ * which is what scr_rec_view_promote holds, and its identity lookup asks under the same address. An interior address is
+ * no record's and no object's. */
 static size_t recsrc_follow_live = 0;
+static void *recsrc_key(void *src, const ScrRecSrcMap *map) {
+  return map->follow_off != 0 ? (void *)((char *)src + map->follow_off) : src;
+}
+void *scr_recsrc_find(void *src, const ScrRecSrcMap *map) {
+  return recsrc_find_key(recsrc_key(src, map), map);
+}
 void scr_recsrc_register(void *rec, void *src, const ScrRecSrcMap *map) {
-  recsrc_insert(rec, src, map);
-  if (map->follow_off != 0) {
-    recsrc_insert(rec, (char *)src + map->follow_off, map);
-    recsrc_follow_live++;
-  }
+  recsrc_insert(rec, recsrc_key(src, map), map);
+  if (map->follow_off != 0) recsrc_follow_live++;
 }
 static void recsrc_unregister(void *src, const ScrRecSrcMap *map) {
-  recsrc_remove(src, map);
-  if (map->follow_off != 0 && recsrc_remove((char *)src + map->follow_off, map)) recsrc_follow_live--;
+  if (recsrc_remove(recsrc_key(src, map), map) && map->follow_off != 0) recsrc_follow_live--;
 }
 /* The source behind `slot` has just become `obj`: every struct view of it becomes a view of that object, so both names
  * keep reading and writing one thing. The record stays the record, so `===` holds across the promotion. */
@@ -18460,7 +18463,7 @@ static void recsrc_follow(ScrDyn **slot, ScrDyn *obj) {
     ScrDyn *box = *own;
     recsrc_unregister((char *)slot - map->follow_off, map);
     *own = scr_dyn_retain(obj);
-    if (map->canon_key != NULL && scr_recsrc_find(obj, (const ScrRecSrcMap *)map->canon_key) == NULL) {
+    if (map->canon_key != NULL && recsrc_find_key(obj, (const ScrRecSrcMap *)map->canon_key) == NULL) {
       recsrc_insert(rec, obj, (const ScrRecSrcMap *)map->canon_key);
     }
     scr_dyn_release(box);
@@ -18635,7 +18638,7 @@ void *scr_dynview_canon(void *rec, const void *view, const void *key, size_t siz
     if (dynview_check) atexit(dynview_exit_check);
 #endif
   }
-  void *f = scr_recsrc_find((void *)view, (const ScrRecSrcMap *)key);
+  void *f = recsrc_find_key(view, (const ScrRecSrcMap *)key);
   if (f == NULL) {
     recsrc_insert(rec, (void *)view, (const ScrRecSrcMap *)key);
     if (dynview_check) {
