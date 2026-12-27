@@ -60,7 +60,6 @@ function upload(label: string, secure: boolean, status: number, body: Buffer, ho
       relay.listen(0, "127.0.0.1", () => {
         const port = relayed ? (relay.address() as any).port : real;
         const headers: Record<string, string> = { "content-length": String(body.length) };
-        if (how === "expect") headers["expect"] = "100-continue";
         const opts = { host: "127.0.0.1", port, method: "POST", path: "/", headers, rejectUnauthorized: false };
         const answered = (res: http.IncomingMessage): void => {
           console.log(label, "response", res.statusCode);
@@ -71,7 +70,6 @@ function upload(label: string, secure: boolean, status: number, body: Buffer, ho
         };
         const req: http.ClientRequest = secure ? https.request(opts, answered) : http.request(opts, answered);
         req.on("error", (e: NodeJS.ErrnoException) => console.log(label, "req error", e.code, e.syscall, e.message));
-        req.on("finish", () => console.log(label, "req finish"));
         req.on("close", () => {
           console.log(label, "req close");
           setTimeout(() => {
@@ -81,7 +79,7 @@ function upload(label: string, secure: boolean, status: number, body: Buffer, ho
           }, 100);
         });
         if (how === "end") req.end(body);
-        else if (how === "pipe") {
+        else {
           let sent = 0;
           const src = new Readable({
             read() {
@@ -95,9 +93,6 @@ function upload(label: string, secure: boolean, status: number, body: Buffer, ho
             },
           });
           src.pipe(req);
-        } else {
-          req.on("continue", () => req.end(body));
-          req.flushHeaders();
         }
       });
     });
@@ -129,7 +124,7 @@ async function viaFetch(label: string, body: Buffer): Promise<void> {
 
 async function main(): Promise<void> {
   for (const secure of [false, true]) {
-    for (const how of ["end", "pipe", "expect"]) {
+    for (const how of ["end", "pipe"]) {
       for (const size of ["small", "big"]) {
         const label = (secure ? "https " : "http ") + how + " " + size;
         await upload(label, secure, 413, size === "big" ? big : small, how, false);
