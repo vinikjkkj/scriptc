@@ -28,10 +28,21 @@ class Store {
   }
 }
 
-const raw: any = JSON.parse('{"userJid":"a","deviceJids":["a:0","a:1"],"updatedAtMs":5,"extra":true}');
-const parsed: Snapshot = raw;
+// altUserJid is required here and optional in Snapshot, so the Snapshot below is a view of this object, not its struct.
+interface Loaded {
+  userJid: string;
+  altUserJid: string;
+  deviceJids: string[];
+  updatedAtMs: number;
+  extra: boolean;
+}
+function load(userJid: string, at: number): Loaded {
+  return { userJid, altUserJid: userJid + "@alt", deviceJids: [userJid + ":0", userJid + ":1"], updatedAtMs: at, extra: true };
+}
+const first: Snapshot = load("a", 5);
+const second: Snapshot = load("b", 7);
 const store = new Store();
-store.upsert([parsed, { userJid: "b", altUserJid: "c", deviceJids: [], updatedAtMs: 7 }], 100);
+store.upsert([first, second], 100);
 
 for (const id of ["a", "b", "z"]) {
   const narrow = store.readLive(id, 10);
