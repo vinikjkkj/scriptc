@@ -53,6 +53,21 @@ if [ "${CEIL:-}" = pin ]; then
   done
   exit $bad
 fi
+if [ "${CEIL:-}" = bounded ]; then
+  "$BENCH_NODE" "$T" bounded.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
+  bad=0
+  for be in c llvm; do
+    "$BENCH_NODE" "$cli" build bounded.ts --backend $be -o bounded-$be.bin >build-bounded-$be.log 2>&1; rc=$?; echo "ARM bounded $be rc=$rc"
+    [ $rc = 0 ] || { bad=1; grep 'error SC' build-bounded-$be.log | head -8; continue; }
+    "$BENCH_NODE" nodeout/bounded.js >bounded.node; ./bounded-$be.bin >bounded.$be
+    if cmp -s bounded.node bounded.$be; then echo "SEMANTICS $be SAME"; else echo "SEMANTICS $be DIFF"; diff bounded.node bounded.$be | head -8; bad=1; fi
+  done
+  for r in 1 2 3; do
+    TIMED=1 "$BENCH_NODE" nodeout/bounded.js | sed "s/^/CEIL node $r /"
+    for be in c llvm; do [ -x bounded-$be.bin ] && TIMED=1 ./bounded-$be.bin | sed "s/^/CEIL $be $r /"; done
+  done
+  exit $bad
+fi
 if [ "${CEIL:-}" = classes ]; then
   "$BENCH_NODE" "$T" common.ts dyn.ts typed.ts es5mix.ts es5mix2.ts es5main.ts es5nmain.ts es6nmain.ts es6amain.ts es6cmain.ts es6tmain.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
   mkdir -p nodeout/es && cp es/*.js es/package.json nodeout/es/
