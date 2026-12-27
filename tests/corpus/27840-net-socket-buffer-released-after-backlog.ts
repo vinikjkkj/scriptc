@@ -53,7 +53,7 @@ srv.listen(0, '127.0.0.1', () => {
     for (let k = 0; k < d.length; k++) next()
   })
   c.on('end', () => {
-    console.log('client writableLength', c.writableLength)
+    console.log('client saw end')
     c.end()
   })
   c.on('close', () => srv.close(() => console.log('closed')))
