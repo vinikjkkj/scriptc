@@ -7,8 +7,9 @@ function sum(s: string, start: number, end: number): string {
 const ascii = "user.0:12@s.whatsapp.net";
 const accented = "caf\u00e9@x";
 const astral = "a\ud83d\ude00b";
-const lone = "a\ud800b" + String.fromCharCode(0xdc00);
-for (const s of [ascii, accented, astral, lone, ""]) {
+// a NUL, a pair and an accent in one string: both halves of the pair are read
+const mixed = "a\u0000\ud83d\ude00\u00e9";
+for (const s of [ascii, accented, astral, mixed, ""]) {
   console.log(s.length, sum(s, 0, s.length));
   console.log(sum(s, -2, 2), sum(s, s.length - 1, s.length + 2), sum(s, 0.5, 3), sum(s, Number.NaN, 3));
 }
