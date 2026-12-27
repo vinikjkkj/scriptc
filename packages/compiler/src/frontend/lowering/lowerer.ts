@@ -929,6 +929,14 @@ export function lowerToIr(
   overflowShapeKeysDenied.clear();
   overflowShapeKeysAsked.clear();
   viewShapeKeys.clear();
+  if (!(viewShapeKeys as { labbed?: boolean }).labbed) {
+    (viewShapeKeys as { labbed?: boolean }).labbed = true;
+    const add = viewShapeKeys.add.bind(viewShapeKeys);
+    viewShapeKeys.add = (k: string) => {
+      if (!viewShapeKeys.has(k) && k.includes("expiresAtMs")) console.error(`[vgrant] ${k} :: ${(new Error().stack ?? "").split("\n").slice(2, 7).map((l) => l.trim().replace(/\(.*\/([^/]+)\)$/, "($1)")).join(" < ")}`);
+      return add(k);
+    };
+  }
   viewConversionNoted = false;
   structViewTargetKeys.clear();
   structViewDeniedKeys.clear();
@@ -10631,6 +10639,7 @@ export class Lowerer {
       this.recordViewShapes.add(expected.shapeId);
       return { kind: "recordSrcView", src: expr, srcShapeId: (expr.type as IrType & { kind: "record" }).shapeId, shapeId: expected.shapeId, type: expected, loc: expr.loc };
     }
+    if (this.onEdge === null && expected.kind === "record" && from.fields.some((f) => f.name === "expiresAtMs")) console.error(`[vwhy] ${expr.loc.file.replace(/^.*(provenance\/[0-9a-f]{8}|bench-work)/, "$1")}@${expr.loc.start} ${(expr.type as { shapeId: string }).shapeId}->${expected.shapeId} srcIsView=${srcIsView} denied=${structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue))} mismatch=${to.fields.filter((f) => { const l = plan.get(f.name); return !(l !== undefined && "src" in l && typeEquals(l.src, f.type)); }).map((f) => f.name).join(",")} key=${viewShapeKey(from.fields, from.indexValue)}`);
     // The grant is decided by the DISCOVERY pass, before shapes are interned. The emit pass converts through views only where
     // both shapes were granted there: a conversion that first appears in the emit pass (a spread that became a dynamic copy
     // once its source was granted) would cast into a shape with no view slot, a silent copy, so it keeps the field copy and the
