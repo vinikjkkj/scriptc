@@ -13,4 +13,4 @@ for (const d of dst) {
 }
 console.log(src[0]?.id, JSON.stringify(dst), JSON.stringify(src));
 const o: ({ id: string } | undefined)[] = opt();
-console.log(o[0]?.id ?? "u", o[1]?.id ?? "u", JSON.stringify(o));
+console.log(o[0]?.id ?? "u", o[1]?.id ?? "u");
