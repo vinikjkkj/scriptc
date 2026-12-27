@@ -28814,7 +28814,17 @@ export function slotBypassTarget(L: Lowerer, declarer: ClassInfo, method: string
         // declines its own dyn-valued receiver: the dyn keyed read answers,
         // and where it cannot, its fence names the construct.
         if (obj.type.kind !== "object") return null;
-        return { container: "class", obj, className: receiverIr.className, field: access.name.text, fieldType };
+        // The checker can type the receiver narrower than its value: `(t = new B()).f` over `t: A` is B to tsc and A
+        // here. An inherited field is read through the value's own class; one the subclass adds takes the checked narrow.
+        const className = receiverIr.className;
+        if (obj.type.className !== className && L.isSubclassOf(className, obj.type.className)) {
+          const inherited = L.classes.get(obj.type.className)?.fields.get(access.name.text);
+          if (inherited !== undefined) return { container: "class", obj, className: obj.type.className, field: access.name.text, fieldType: inherited };
+          const narrow = L.narrowedClassHelper(obj.type.className, className, locOf(access));
+          if (narrow === null) return null;
+          return { container: "class", obj: { kind: "call", callee: narrow, args: [obj], type: receiverIr, loc: obj.loc }, className, field: access.name.text, fieldType };
+        }
+        return { container: "class", obj, className, field: access.name.text, fieldType };
       }
       // Accessor property: either half declared anywhere on the chain
       // makes the name an accessor target (fields and accessors share a
