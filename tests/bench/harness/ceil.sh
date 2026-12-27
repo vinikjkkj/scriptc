@@ -30,6 +30,15 @@ for f in ctor cls; do
   done
 done
 [ "${CEIL:-}" = probe ] && exit 0
+if [ "${CEIL:-}" = callgrind ]; then
+  command -v valgrind >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq valgrind >/dev/null; } || exit 3
+  for p in dynenc dyndec typedenc typeddec es5enc es6enc; do
+    "$BENCH_NODE" "$cli" build $p.ts --backend c --provenance-sources -o $p.bin >build-$p.log 2>&1 || { echo "BUILD FAILED $p"; grep -m5 error build-$p.log | cut -c1-200; continue; }
+    N=3000 valgrind --tool=callgrind --callgrind-out-file=$p.cg -q ./$p.bin || { echo "callgrind failed $p"; continue; }
+    python3 split.py $p $p.cg 3000 | head -45
+  done
+  exit 0
+fi
 for p in dyn typed mm ram ramt es5main es6main; do
   for be in c llvm; do
     "$BENCH_NODE" "$cli" build $p.ts --backend $be --provenance-sources -o $p-$be.bin >build-$p-$be.log 2>&1 || { echo "BUILD FAILED $p $be"; grep -m5 error build-$p-$be.log; }
