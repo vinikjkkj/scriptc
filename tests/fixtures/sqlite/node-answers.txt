@@ -59,13 +59,14 @@ e.bool TypeError|undefined|SQLite3 can only bind numbers, strings, bigints, buff
 e.twoobj RangeError|undefined|Missing named parameter "b"
 comment 1
 chain 2
-rows.mutated [{"g":"changed","n":1700000000000,"b":{"type":"Buffer","data":[9,2]},"t":"same"},{"g":"group@g.us","b":{"type":"Buffer","data":[1,2]},"t":"same"},{"g":"group@g.us","n":1700000000000,"b":{"type":"Buffer","data":[1,2]},"t":"other2","extra":7},{"g":"group@g.us","n":1700000000000,"b":{"type":"Buffer","data":[1,2]},"t":"other3"}]
+rows.blob 9 1
+rows.mutated [{"g":"changed","n":1700000000000,"t":"same"},{"g":"group@g.us","t":"same"},{"g":"group@g.us","n":1700000000000,"t":"other2","extra":7},{"g":"group@g.us","n":1700000000000,"t":"other3"}]
 rows.zero true false 3
 rows.long 80 true
-rows.again [{"g":"group@g.us","n":1700000000000,"b":{"type":"Buffer","data":[1,2]},"t":"same"},{"g":"group@g.us","n":1700000000000,"b":{"type":"Buffer","data":[1,2]},"t":"same"}]
+rows.again [{"g":"group@g.us","n":1700000000000,"t":"same"},{"g":"group@g.us","n":1700000000000,"t":"same"}]
 rows.dup [{"k":"same"},{"k":"same"}]
-rows.star [{"g":"group@g.us","n":1700000000000,"b":{"type":"Buffer","data":[1,2]},"t":"same","z":3}]
-rows.reprepared [{"g":"group@g.us","n":1700000000000,"b":{"type":"Buffer","data":[1,2]},"t":"same","zz":3}] {"g":"group@g.us","n":1700000000000,"b":{"type":"Buffer","data":[1,2]},"t":"same","zz":3}
+rows.star [{"g":"group@g.us","n":1700000000000,"t":"same","z":3}]
+rows.reprepared [{"g":"group@g.us","n":1700000000000,"t":"same","zz":3}] [{"g":"group@g.us","n":1700000000000,"t":"same","zz":3}]
 closed.open false
 e.closed TypeError|undefined|The database connection is not open
 END done
