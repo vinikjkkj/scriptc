@@ -19,3 +19,6 @@ function bad(src: A | B): void {
   console.log(m.kind)
 }
 bad({ kind: "a" })
+
+const o: ({ id: string } | undefined)[] = [undefined]
+console.log(JSON.stringify(o))
