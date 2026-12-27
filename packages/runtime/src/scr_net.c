@@ -3468,10 +3468,14 @@ void scr_net_listen_node(ScrNetServer *s, ScrDyn *port, ScrDyn *host, ScrDyn *ba
  * families interleaved starting with the first answer's, each address once. False when fewer than two of them are
  * IP literals: that answer is judged as a single one. */
 static bool scr_net_dial_answers(ScrNetSocket *s, const ScrDyn *addrs) {
-  ScrStr *g[2][SCR_NET_HE_MAX];
-  size_t gn[2] = {0, 0};
-  int lead = 0;
   const size_t count = (size_t)scr_dyn_arr_len(addrs);
+  if (count < 2) return false;
+  ScrStr **g[2];
+  size_t gn[2] = {0, 0};
+  g[0] = malloc(count * sizeof *g[0]);
+  g[1] = malloc(count * sizeof *g[1]);
+  if (!g[0] || !g[1]) scr_net_oom();
+  int lead = 0;
   for (size_t i = 0; i < count; i++) {
     ScrDyn *item = scr_dyn_arr_at(addrs, i);
     const ScrDyn *addr = item->kind == SCR_DYN_OBJ ? scr_dyn_obj_get(item, "address", 7) : NULL;
@@ -3483,7 +3487,7 @@ static bool scr_net_dial_answers(ScrNetSocket *s, const ScrDyn *addrs) {
       for (size_t k = 0; k < gn[d] && !dup; k++) {
         dup = g[d][k]->len == addr->v.str->len && memcmp(g[d][k]->data, addr->v.str->data, addr->v.str->len) == 0;
       }
-      if (!dup && gn[d] < SCR_NET_HE_MAX) g[d][gn[d]++] = scr_str_retain(addr->v.str);
+      if (!dup) g[d][gn[d]++] = scr_str_retain(addr->v.str);
     }
     scr_dyn_release(item);
   }
@@ -3491,14 +3495,18 @@ static bool scr_net_dial_answers(ScrNetSocket *s, const ScrDyn *addrs) {
   if (n < 2) {
     for (size_t d = 0; d < 2; d++)
       for (size_t k = 0; k < gn[d]; k++) scr_str_release(g[d][k]);
+    free(g[0]);
+    free(g[1]);
     return false;
   }
   s->dial_ips = malloc(n * sizeof *s->dial_ips);
   if (!s->dial_ips) scr_net_oom();
   size_t j = 0;
-  for (size_t k = 0; k < SCR_NET_HE_MAX; k++)
+  for (size_t k = 0; k < gn[0] || k < gn[1]; k++)
     for (size_t d = 0; d < 2; d++)
       if (k < gn[d]) s->dial_ips[j++] = g[d][k];
+  free(g[0]);
+  free(g[1]);
   s->dial_n = n;
   s->dial_i = 0;
   scr_net_sock_dial_next(s);
