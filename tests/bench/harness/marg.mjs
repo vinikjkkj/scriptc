@@ -15,6 +15,8 @@ const cpu = (pid) => {
   } catch { return NaN }
 }
 function lane(cmd, n) {
+  // every run starts from an empty database, as run.mjs does: postgres has no zapo_test until someone makes it
+  if (store !== 'memory' && spawnSync(NODE, [`${process.env.BENCH_DIR}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   return new Promise((end) => {
     const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_MESSAGES: String(n) }, stdio: ['ignore', 'pipe', 'pipe'] })
     const begin = {}, out = {}
