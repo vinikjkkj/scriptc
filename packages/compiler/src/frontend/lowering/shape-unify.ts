@@ -601,6 +601,15 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     }
   }
 
+  // A copy closed by adding only required members under the mask ends no key, so its refusal goes with it. A merge that
+  // adds an optional member keeps it: the key surfaces do not answer for that one.
+  for (const e of edges) {
+    const canon = remap.get(e.to);
+    if (canon === undefined || !elided.has(e.helper) || !L.requiredAbsentTargets.has(canon)) continue;
+    const had = before.get(e.to)!;
+    if (shapeOf(canon).fields.every((f) => had.has(f.name) || !absentable(L, f.type))) L.closedWidthHelpers.add(e.helper);
+  }
+
   L.unifyRemap = remap;
   substitute(L, functions, remap, elided, adapt);
 
