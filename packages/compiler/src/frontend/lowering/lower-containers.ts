@@ -6,6 +6,7 @@ import { programHasPrimSubclass } from "./prim-subclass-gate.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { fillWithKeyList } from "./key-list-fill.js";
+import { initializesIndexOnlyLocal } from "./index-only-binding.js";
 import { collatorModeOf } from "./lower-collator.js";
 import { canBoxFuncIntoDyn, canConvertToDyn, isRuntimeRootedClassName, strandTrap } from "../../ir/nodes.js";
 import { isProvenBufferRefinement } from "../buffer-refinement.js";
@@ -621,6 +622,11 @@ function lowerOptionalDefaultArg(
       // `new Array(n).fill(0)`: nobody else holds the array and the whole range takes +0 (all zero bits; -0 is not), so it is built zeroed and its
       // untouched pages never become resident.
       if (receiver.kind === "arrayNewLen" && receiver.checked === true && elem.kind === "f64" && idx.length === 0 && v.kind === "numLit" && Object.is(v.value, 0)) return { ...receiver, zeros: true };
+      // `new Array(n).fill(undefined)` on a local that only ever indexes it: the holes `new Array` leaves read as undefined, so the fill
+      // is not written and untouched pages never become resident.
+      if (receiver.kind === "arrayNewLen" && receiver.checked === true && idx.length === 0 && ts.isIdentifier(call.arguments[0]!) && call.arguments[0].text === "undefined"
+        && (elem.kind === "dyn" || (elem.kind === "union" && (L.unions.get(elem.unionId)?.arms ?? []).some((a) => a.kind === "undefinedT")))
+        && initializesIndexOnlyLocal(call)) return receiver;
       return { kind: "arrIntrinsic", method: "fill", receiver, args: [v, ...idx], type: receiver.type, loc };
     }
     if (name === "indexOf" || name === "includes") {

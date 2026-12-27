@@ -21661,6 +21661,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27775-array-filled-undefined-index-only.ts": {
+   "order": [
+    "<repo>/tests/corpus/27775-array-filled-undefined-index-only.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27776-array-filled-undefined-observed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27776-array-filled-undefined-observed.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"

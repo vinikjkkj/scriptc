@@ -1428,6 +1428,11 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // node, setLength's growth arm, and arrayClear's tombstone write).
         // `new Array(n)` (checked) makes HOLES (the in-band marker); the
         // mapper-less Array.from({length: n}) fills explicit undefined.
+        // A ref-element hole is a zero word: the slots come zeroed, so the pages nothing writes stay unmapped.
+        if (e.checked === true && elemAccess(elem) === "ref") {
+          E.line(`scr_arr_set_holes(${arr.name}, ${n.name});`);
+          return arr;
+        }
         const fill = e.checked === true ? E.holeElemC(elem) : E.absentElemC(elem);
         // SCALAR slots take their zero. They have no absent value that
         // isn't a lie on read, so the frontend only builds this node for
