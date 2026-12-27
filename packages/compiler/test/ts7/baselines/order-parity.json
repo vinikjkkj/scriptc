@@ -21956,6 +21956,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27946-the-order-of-an-uploads-answer-and-a-tls-write-errno.ts": {
+   "order": [
+    "<repo>/tests/corpus/27946-the-order-of-an-uploads-answer-and-a-tls-write-errno.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27947-a-completed-write-is-told-while-a-later-one-waits.ts": {
    "order": [
     "<repo>/tests/corpus/27947-a-completed-write-is-told-while-a-later-one-waits.ts"
