@@ -12490,7 +12490,7 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
     if (from.keyOrders !== undefined || shape.keyOrders !== undefined || from.declaredOrder === undefined) return labNo(expr, 8);
     if (!from.fields.every((f) => shape.fields.some((g) => g.name === f.name && (written.includes(f.name) || typeEquals(f.type, g.type))))) return labNo(expr, 9);
     const carried = declared.filter((n) => from.declaredOrder!.includes(n));
-    if (carried.length !== from.declaredOrder.length || carried.some((n, i) => n !== from.declaredOrder![i])) return labNo(expr, 10);
+    if (carried.length !== from.declaredOrder.length || carried.some((n, i) => n !== from.declaredOrder![i])) { process.stderr.write(`LABGRANT\torders from=${sourceId}:${from.declaredOrder.join(",")} want=${want.shapeId}:${declared.join(",")} src=${probed.type.kind === "record" ? probed.type.shapeId : "-"} written=${written.join(",")}\n`); return labNo(expr, 10); }
   }
   // A member the source lacks is appended by the copy of the object, and built at its declared place by the field build.
   let last = Math.max(-1, ...from.fields.map((f) => declared.indexOf(f.name)));
