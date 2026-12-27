@@ -190,7 +190,7 @@ static void scr_rc_audit_at_exit(void) {
 
 static void scr_flush_at_exit(void) { fflush(stdout); }
 
-static void scr_collect_cycles_at_exit(void) { scr_collect_cycles(); }
+static void scr_collect_cycles_at_exit(void) { scr_collect_cycles_settled(); }
 
 void scr_init(void) {
 #ifdef SIGPIPE
