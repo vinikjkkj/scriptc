@@ -1762,6 +1762,7 @@ _Noreturn void scr_arr_trap_tombstone(const ScrArr *a, size_t i);
 void scr_arr_reserve_spread(ScrArr *a, const ScrArr *src, uint32_t after);
 ScrArr *scr_arr_new(ScrElemKind elem, size_t initial_cap); /* returns +1 */
 ScrArr *scr_arr_new_zeros(double n); /* returns +1: a number[] of n (an already validated length) zeros */
+void scr_arr_set_holes(ScrArr *a, double n); /* a fresh empty ref array takes n holes (an already validated length) */
 
 /* SCR_ELEM_REF construction: retain/release must be non-NULL (the compiler
  * passes the element type's `_v` adapters); trace is non-NULL iff the

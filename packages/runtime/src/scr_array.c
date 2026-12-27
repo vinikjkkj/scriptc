@@ -511,12 +511,10 @@ ScrArr *scr_arr_new(ScrElemKind elem, size_t initial_cap) {
   return a;
 }
 
-/* `new Array(n).fill(0)`: n zeros without writing them. The capacity is the one growth by doubling reaches, and the storage is the one scr_arr_grow would
+/* n zero words in an EMPTY array, without writing them. The capacity is the one growth by doubling reaches, and the storage is the one scr_arr_grow would
  * pick: a fresh reservation (zero pages) for a large array, calloc otherwise, so slots the program never writes need not become resident. */
-ScrArr *scr_arr_new_zeros(double n) {
-  ScrArr *a = scr_arr_new(SCR_ELEM_F64, 0);
-  const size_t len = (size_t)n;
-  if (len == 0) return a;
+static void scr_arr_zero_slots(ScrArr *a, size_t len) {
+  if (len == 0) return;
   size_t cap = 4;
   while (cap < len) {
     if (cap > SIZE_MAX / 2 / sizeof(uint64_t)) scr_arr_oom();
@@ -527,15 +525,24 @@ ScrArr *scr_arr_new_zeros(double n) {
     scr_arr_grow(a, len);
     if (!a->vmbacked) memset(a->data, 0, len * sizeof(uint64_t)); /* the reservation was refused: a plain heap block */
     a->len = len;
-    return a;
+    return;
   }
 #endif
   a->data = (uint64_t *)calloc(cap, sizeof(uint64_t));
   if (!a->data) scr_arr_oom();
   a->cap = cap;
   a->len = len;
+}
+
+/* `new Array(n).fill(0)`: n zeros. */
+ScrArr *scr_arr_new_zeros(double n) {
+  ScrArr *a = scr_arr_new(SCR_ELEM_F64, 0);
+  scr_arr_zero_slots(a, (size_t)n);
   return a;
 }
+
+/* `new Array(n)` over ref elements: a fresh, empty array takes n holes (NULL slots). */
+void scr_arr_set_holes(ScrArr *a, double n) { scr_arr_zero_slots(a, (size_t)n); }
 
 /* Collector trace of a cycle-capable array: every element is a headered
  * child (elem_trace non-NULL means the element TYPE carries a header, and
