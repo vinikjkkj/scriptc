@@ -6061,16 +6061,19 @@ export class Lowerer {
         if (structViewTargetKeys.size > 0) this.noteStructViewCrossing(o.value.type, new Set());
       }
       if (o.kind === "dynCheck" && (o as { type?: IrType }).type !== undefined) {
+        { const l = ((o as { loc?: { file: string; start: number } }).loc); this.scvAt = l ? `${l.file}@${l.start}` : "-"; this.scvRoot = "dynCheck"; }
         this.noteViewCast((o as { type: IrType }).type, this.viewCastSeen);
         // A record cast straight out of its own crossing (a record-to-record conversion, viewConversion): the SOURCE is the
         // object the target views, so its shape takes the grant too and the crossing promotes it instead of copying it.
         const crossed = (o as { value?: { kind?: string; value?: { type?: IrType } } }).value;
+        this.scvRoot = "crossedSource";
         if (crossed?.kind === "dynFrom" && crossed.value?.type !== undefined) this.noteViewCast(crossed.value.type, this.viewCastSeen);
       }
       // ...and a record handed to a CALLEE as a dynamic argument (an untyped JS method's options object): the
       // callee may write it, and the caller's next read must see that write, so the record has to be able to
       // BE the object it crosses as (the converter promotes it to a view - emit-walkers.ts).
       if (o.kind !== "libCall" && o.kind !== "intrinsic" && Array.isArray((o as { args?: unknown }).args)) {
+        { const l = ((o as { loc?: { file: string; start: number } }).loc); this.scvAt = l ? `${l.file}@${l.start}` : "-"; this.scvRoot = "argToCallee"; }
         for (const a of (o as unknown as { args: { kind?: string; value?: { type?: IrType } }[] }).args) {
           if (a !== null && typeof a === "object" && a.kind === "dynFrom" && a.value?.type !== undefined) this.noteViewCast(a.value.type, this.viewCastSeen);
         }
@@ -6193,6 +6196,17 @@ export class Lowerer {
    * visited once answers for every later path to it (a big union graph is walked once per program). */
   private readonly viewCastSeen = new Set<string>();
 
+  /** LAB */
+  private scvAt = "-";
+  private scvRoot = "-";
+  private scvWhy(site: string, shapeId: string): void {
+    const sh = this.shapes.get(shapeId);
+    if (sh === undefined || viewShapeKeys.has(viewShapeKey(sh.fields, sh.indexValue))) return;
+    const d = sh.fields.map((f) => `${f.name}:${f.type.kind}`).join(",").slice(0, 300);
+    const stack = (new Error().stack ?? "").split("\n").slice(3, 9).map((l) => l.trim().replace(/^at /, "").replace(/\(.*[\\/]([^\\/]+:\d+):\d+\)/, "$1")).join(" < ");
+    process.stderr.write(`SCVG ${site} fields=${d} root=${this.scvRoot} at=${this.scvAt} stack=${stack}\n`);
+  }
+
   private noteViewCast(t: IrType, seen: Set<string>): void {
     switch (t.kind) {
       case "func":
@@ -6216,6 +6230,7 @@ export class Lowerer {
         for (const f of sh.fields) this.noteViewCast(f.type, seen);
         if (sh.indexValue !== undefined) this.noteViewCast(sh.indexValue, seen);
         if (!this.viewCapableShape(sh)) return;
+        this.scvWhy("cast", t.shapeId);
         viewShapeKeys.add(viewShapeKey(sh.fields, sh.indexValue));
         objectViewKeys.add(viewShapeKey(sh.fields, sh.indexValue));
         return;
@@ -9830,7 +9845,11 @@ export class Lowerer {
    * named refusal, never a copy. */
   dynRecordProjection(value: IrExpr, rec: IrType & { kind: "record" }, loc: SrcLoc, absentOk = true): IrExpr {
     const sh = this.shapes.get(rec.shapeId)!;
-    if (this.onEdge !== undefined) this.noteViewCast(rec, this.viewCastSeen);
+    if (this.onEdge !== undefined) {
+      this.scvAt = `${loc.file}@${loc.start}`;
+      this.scvRoot = "projection";
+      this.noteViewCast(rec, this.viewCastSeen);
+    }
     else if (sh.view !== true) {
       this.pushDiag(unsupportedDiag(
         "SC1100",
@@ -10672,6 +10691,8 @@ export class Lowerer {
     if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); }) && !srcIsView && !structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue))) {
       if (this.onEdge !== null) {
         viewConversionNoted = true;
+        this.scvAt = `${expr.loc.file}@${expr.loc.start}`;
+        this.scvWhy("structview", expected.shapeId);
         structViewTargetKeys.add(viewShapeKey(to.fields, to.indexValue));
         viewShapeKeys.add(viewShapeKey(to.fields, to.indexValue));
       } else if (!this.isViewShape(expected)) return null;
@@ -10702,6 +10723,8 @@ export class Lowerer {
     if (srcIsView && identical && !structViewDeniedKeys.has(toKey)) {
       if (this.onEdge !== null) {
         structViewTargetKeys.add(toKey);
+        this.scvAt = `${expr.loc.file}@${expr.loc.start}`;
+        this.scvWhy("narrowview", expected.shapeId);
         viewShapeKeys.add(toKey);
       }
       this.structViewShapes.add(expected.shapeId);
