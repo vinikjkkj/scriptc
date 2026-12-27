@@ -58,6 +58,7 @@ const onOut = (d: Buffer) => { const s = d.toString(); log.write(s); buf += s
         const q = l.indexOf('[qr] ')
         if (q >= 0 && !l.includes('ttlMs=') && l.split(',').length >= 5) resolveQr(l.slice(q + 5)) } }
 client.stdout.on('data', onOut); client.stderr.on('data', onOut)
+client.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABCOLLECT')) console.log(l) })
 let exited: any = null
 const times: any = { spawn: Date.now() - t0 }
 client.on('exit', (c, s) => { exited = { code: c, signal: s } })
@@ -67,7 +68,11 @@ async function idleAt(n: number) {
     if (!process.env.RR_HS_SIG) return
     const { smapsAt } = await import('../harness/smapsat.mjs' as string)
     try { console.log(`IDLEAT ${n} ${smapsAt(client.pid, process.env.RR_SMAPS_EXE!)}`) } catch (e) { console.log(String(e)) }
-    if (exeArgs.length > 0) { client.kill('SIGUSR2'); await sleep(3000) }
+    const hs = exeArgs.some((a) => a.startsWith('LD_PRELOAD='))
+    if (hs) { client.kill('SIGUSR2'); await sleep(3000) }
+    client.kill('SIGURG'); await sleep(2000)
+    try { console.log(`IDLEAT_COLLECTED ${n} ${smapsAt(client.pid, process.env.RR_SMAPS_EXE!)}`) } catch (e) { console.log(String(e)) }
+    if (hs) { client.kill('SIGUSR2'); await sleep(3000) }
 }
 async function req(method: string, path: string, body?: any) {
     const o: any = { method, headers: {} }

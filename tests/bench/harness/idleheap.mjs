@@ -23,7 +23,7 @@ async function run(label, prefix, bin, dump) {
     const env = { ...process.env, RR_OUT: `${out}/${db}`, RR_APPDIR: `${W}/rest`, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, RR_HS_SIG: '1', RR_SMAPS_EXE: basename(bin) }
     const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, ...prefix], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
     console.log(`run ${label}: exit=${r.status}`)
-    for (const l of r.stdout.toString().split('\n')) if (l.startsWith('IDLEAT')) console.log(`${l} [run ${label}]`)
+    for (const l of r.stdout.toString().split('\n')) if (l.startsWith('IDLEAT') || l.startsWith('LABCOLLECT')) console.log(`${l} [run ${label}]`)
   } else {
     const store = program.replace('messaging-', '')
     if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
@@ -35,7 +35,13 @@ async function run(label, prefix, bin, dump) {
         armed.add(n)
         setTimeout(async () => {
           try { console.log(`IDLEAT ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
-          if (label === 'A') return
+          if (label === 'A') {
+            // the shipped binary: resident before and after a full collection
+            p.kill('SIGURG')
+            await new Promise((r) => setTimeout(r, 2000))
+            try { console.log(`IDLEAT_COLLECTED ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
+            return
+          }
           p.kill('SIGUSR2')
           // each idle point twice: as it stands (odd) and after a forced cycle collection (even); run C only
           if (label === 'C') {
@@ -55,7 +61,7 @@ async function run(label, prefix, bin, dump) {
 const env = (bin, dump, extra) => ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(bin)}`, `HS_OUT=${dump}`, 'HS_SIG=1', ...extra, bin]
 const store = program.replace('messaging-', '')
 mkdirSync(`${out}/node`, { recursive: true })
-if (!process.env.NODEONLY) await run('A', [plain], plain)
+if (!process.env.NODEONLY) await run('A', ['env', 'SCR_LAB_COLLECT=1', plain], plain)
 const dump = `${out}/idle-owners.txt`
 if (!process.env.NODEONLY) await run('C', env(owners, dump, ['SCR_CYCLE_ARENA=0', 'HS_HOLD=1', 'SCR_LAB_COLLECT=1']), owners, dump)
 // Node, the same bench entry: a heap snapshot at each idle point (Node collects first)
