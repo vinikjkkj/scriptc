@@ -32,6 +32,7 @@ import { writeModuleFile } from "./ir/serialize.js";
 import { validateModule } from "./ir/validate.js";
 import { captureByValue } from "./ir/capture-by-value.js";
 import { numSlotPass } from "./ir/num-slot.js";
+import { strAsciiSpanPass } from "./ir/str-ascii-span.js";
 import { cbitPass } from "./ir/cbit.js";
 import { f64RawPass } from "./ir/f64-raw.js";
 import { leanRecordParamsPass } from "./ir/lean-record-params.js";
@@ -1639,6 +1640,7 @@ async function compileTracked(
     narrowSlotPass(lowered.module!);
     numSlotPass(lowered.module!);
     cbitPass(lowered.module!);
+    strAsciiSpanPass(lowered.module!);
     tapped("fe.f64raw", () => f64RawPass(lowered.module!));
     tapped("fe.leanparams", () => leanRecordParamsPass(lowered.module!));
     tapped("fe.sinklit", () => sinkLiteralPass(lowered.module!));
@@ -2630,6 +2632,7 @@ export async function compileLibrary(opts: CompileLibraryOptions): Promise<Compi
   narrowSlotPass(mod);
   numSlotPass(mod);
   cbitPass(mod);
+  strAsciiSpanPass(mod);
   tapped("fe.f64raw", () => f64RawPass(mod));
   tapped("fe.leanparams", () => leanRecordParamsPass(mod));
   tapped("fe.sinklit", () => sinkLiteralPass(mod));

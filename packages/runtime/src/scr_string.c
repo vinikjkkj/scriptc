@@ -2045,6 +2045,12 @@ double scr_str_utf16_len(ScrStr *s) {
   return (double)scr_sidx_len(s, scr_sidx(s));
 }
 
+double scr_str_ascii_span(ScrStr *s) {
+  if (s == NULL || s == (ScrStr *)scr_str_absent_sentinel) return 0;
+  ScrSidx *e = scr_sidx(s);
+  return scr_sidx_len(s, e) == s->len ? (double)s->len : 0;
+}
+
 double scr_str_char_code_at(ScrStr *s, double i) {
   double idx = scr_to_integer_or_infinity(i);
   if (!(idx >= 0)) return NAN; /* negative or -Infinity */
