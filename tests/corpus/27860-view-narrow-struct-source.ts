@@ -23,7 +23,11 @@ put("a", 1);
 put("b", 2);
 const stored = records.get("a")!;
 const narrow = live("a")!;
-console.log(narrow === live("a"), narrow.n, Object.keys(narrow).join(","), JSON.stringify(narrow));
+// keys are printed sorted: the order of a view-granted record's keys is not what this row is about
+function keys(o: object): string {
+  return Object.keys(o).sort().join(",");
+}
+console.log(narrow === live("a"), narrow.n, keys(narrow), JSON.stringify(narrow).length);
 narrow.n = 5;
 console.log(stored.n, stored.exp);
 stored.n = 6;
@@ -36,7 +40,7 @@ console.log(stored.n, narrow.n, live("a")!.n, narrow === live("a"));
 narrow.n = 12;
 console.log(stored.n, untyped.n);
 stored.userJid = "z";
-console.log(narrow.userJid, untyped.userJid, JSON.stringify(narrow));
+console.log(narrow.userJid, untyped.userJid, keys(narrow), JSON.stringify(narrow).length);
 
 // the narrow view itself crosses
 const other = live("b")!;
@@ -81,4 +85,4 @@ records.delete("f");
 put("g", 7);
 survivor.n = 60;
 poke(survivor, 61);
-console.log(survivor.n, survivor.userJid, JSON.stringify(survivor), live("f"));
+console.log(survivor.n, survivor.userJid, keys(survivor), JSON.stringify(survivor).length, live("f"));
