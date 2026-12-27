@@ -11,7 +11,7 @@ export interface ConnectResponse {
 }
 
 export function parseProxyResponse(
-	socket: Readable
+	socket: import('net').Socket
 ): Promise<{ connect: ConnectResponse; buffered: Buffer }> {
 	return new Promise((resolve, reject) => {
 		// we need to buffer any HTTP traffic that happens with the proxy before we get
