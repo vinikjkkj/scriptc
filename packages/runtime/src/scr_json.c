@@ -2632,43 +2632,8 @@ bool scr_dyn_iter_close_b(const ScrDyn *it) {
 /* Bumped whenever a prototype link is installed or a member named toString / valueOf appears or goes (the wrapper-subclass cache's clock). */
 uint32_t scr_wrap_epoch = 1;
 
-static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *value,
-                              uint32_t key_static) {
-#ifdef SCR_DYNCEN_ON
-  /* tests/perf/dyncensus: EVERY key store, before the duplicate scan, so
-   * an overwrite -- which allocated a key buffer and is about to free it
-   * again -- is counted like any other allocation of that name. */
-  scr_dyncen_key_note(&scr_dyncen_keyrun, key, (long long)key_len);
-#endif
-  ScrDynEntry *se = obj->v.obj.entries;
-  size_t scan_n = obj->v.obj.len;
-#ifndef SCR_OBJ_NOIDX
-  if (__builtin_expect(scan_n >= SCR_OBJ_IDX_MIN, 0)) {
-    /* A large table: the duplicate check is one index probe, and a hit is handled by the SAME branch below (a one-entry walk from the hit). */
-    se = (ScrDynEntry *)scr_dyn_obj_idx_find(obj, key, key_len);
-    scan_n = se != NULL ? 1 : 0;
-  }
-#endif
-  for (size_t n = scan_n; n != 0; n--, se++) {
-    __asm__("" : "+r"(n)); /* keep the counter: see scr_dyn_obj_get */
-    if (SCR_DYN_KEY_EQ(se, key, key_len)) {
-      /* UNLINK BEFORE RELEASE (scr_cycle.c's second global invariant): the
-       * slot must already hold the new value when the old one's release
-       * runs, because that release can trigger a collection and the walk
-       * must not see an edge whose count was just given up. Harmless while
-       * dyn values were invisible to the collector; a double decrement now
-       * that they are nodes. */
-      ScrDyn *old = se->value;
-      bool old_owned = !se->value_borrowed;
-      se->value = value;
-      se->value_borrowed = 0;
-      /* the surviving entry keeps its own, equal key; the loser's bytes
-       * go back only if this call owned them */
-      if (!key_static) scr_json_key_free(key, key_len);
-      if (old_owned) scr_dyn_release(old);
-      return;
-    }
-  }
+/* A member the caller knows is not in the table yet: room made if needed, the entry filled, the index and the wrapper epoch told. */
+static inline __attribute__((always_inline)) void scr_dyn_obj_append(ScrDyn *obj, char *key, size_t key_len, ScrDyn *value, uint32_t key_static) {
   if (obj->v.obj.len == obj->v.obj.cap) {
     /* FIRST allocation is EXACT, then double. The four-slot floor was
      * the single largest term in this table's spare capacity: at zapo's
@@ -2716,6 +2681,46 @@ static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *va
   if ((size_t)(key_len - 7) <= 1 && (key[0] == 't' || key[0] == 'v') &&
       ((key_len == 8 && memcmp(key, "toString", 8) == 0) || (key_len == 7 && memcmp(key, "valueOf", 7) == 0))) scr_wrap_epoch++;
 #endif
+}
+
+static void scr_dyn_obj_put_k(ScrDyn *obj, char *key, size_t key_len, ScrDyn *value,
+                              uint32_t key_static) {
+#ifdef SCR_DYNCEN_ON
+  /* tests/perf/dyncensus: EVERY key store, before the duplicate scan, so
+   * an overwrite -- which allocated a key buffer and is about to free it
+   * again -- is counted like any other allocation of that name. */
+  scr_dyncen_key_note(&scr_dyncen_keyrun, key, (long long)key_len);
+#endif
+  ScrDynEntry *se = obj->v.obj.entries;
+  size_t scan_n = obj->v.obj.len;
+#ifndef SCR_OBJ_NOIDX
+  if (__builtin_expect(scan_n >= SCR_OBJ_IDX_MIN, 0)) {
+    /* A large table: the duplicate check is one index probe, and a hit is handled by the SAME branch below (a one-entry walk from the hit). */
+    se = (ScrDynEntry *)scr_dyn_obj_idx_find(obj, key, key_len);
+    scan_n = se != NULL ? 1 : 0;
+  }
+#endif
+  for (size_t n = scan_n; n != 0; n--, se++) {
+    __asm__("" : "+r"(n)); /* keep the counter: see scr_dyn_obj_get */
+    if (SCR_DYN_KEY_EQ(se, key, key_len)) {
+      /* UNLINK BEFORE RELEASE (scr_cycle.c's second global invariant): the
+       * slot must already hold the new value when the old one's release
+       * runs, because that release can trigger a collection and the walk
+       * must not see an edge whose count was just given up. Harmless while
+       * dyn values were invisible to the collector; a double decrement now
+       * that they are nodes. */
+      ScrDyn *old = se->value;
+      bool old_owned = !se->value_borrowed;
+      se->value = value;
+      se->value_borrowed = 0;
+      /* the surviving entry keeps its own, equal key; the loser's bytes
+       * go back only if this call owned them */
+      if (!key_static) scr_json_key_free(key, key_len);
+      if (old_owned) scr_dyn_release(old);
+      return;
+    }
+  }
+  scr_dyn_obj_append(obj, key, key_len, value, key_static);
 }
 
 /* The copying put, unchanged for every caller that had one. */
@@ -7364,6 +7369,16 @@ void scr_dyn_obj_set_borrowed(ScrDyn *obj, const char *key, size_t key_len, ScrD
 void scr_dyn_obj_set_lit(ScrDyn *obj, const char *key, size_t key_len, ScrDyn *value) {
   if (key_len > SCR_DYN_KEY_MAX) scr_json_oom();
   scr_dyn_obj_put_k(obj, (char *)key, key_len, value, 1);
+}
+
+/* A member of an object LITERAL whose keys the compiler holds and has seen to be distinct, stored into the object the literal is
+ * building: nothing can have written that key, so the table is not searched for it. The table is sized by scr_dyn_obj_reserve. */
+void scr_dyn_obj_add_lit(ScrDyn *obj, const char *key, size_t key_len, ScrDyn *value) {
+  if (key_len > SCR_DYN_KEY_MAX) scr_json_oom();
+#ifdef SCR_DYNCEN_ON
+  scr_dyncen_key_note(&scr_dyncen_keyrun, key, (long long)key_len);
+#endif
+  scr_dyn_obj_append(obj, (char *)key, key_len, value, 1);
 }
 
 /* scr_dyn_obj_set_present's literal twin: the same presence gate, and the
