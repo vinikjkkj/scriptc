@@ -145,7 +145,10 @@ if os.path.exists(dumpf + '.hold'):
             i = todo.pop()
             for j in kids.get(i, []):
                 if j not in label: label[j] = label[i]; todo.append(j)
-    flood([(i, 'heap ' + info(bl[h][0])[2]) for i, (_, _, hs) in enumerate(bl) if copy[i] for h in hs if not copy[h]])
+    # the collector's buffers and the JSON writer's buffer keep stale pointers in their slack: they hold nothing
+    stale = ('scr_cyc_release_slow @', 'scr_cyc_mg_visit_fn @', 'scr_jb_putc @', 'scr_jb_', 'scr_cyc_collect', 'scr_collect_cycles')
+    real = lambda h: not info(bl[h][0])[2].startswith(stale)
+    flood([(i, 'heap ' + info(bl[h][0])[2]) for i, (_, _, hs) in enumerate(bl) if copy[i] for h in hs if not copy[h] and real(h)])
     flood([(i, 'global ' + gname(a[0])) for i, a in gl.items() if copy[i]])
     agg2 = {}
     for i, (s, phys, _) in enumerate(bl):
