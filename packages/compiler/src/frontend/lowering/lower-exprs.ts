@@ -12508,8 +12508,40 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
   return { kind: "ternary", cond, then: viaDyn, else_: plain, type: want, loc };
 }
 
+/** ONE order every sequence is a subsequence of (ties in first-seen order), or null when two of them disagree. */
+function commonOrder(seqs: readonly string[][]): string[] | null {
+  const after = new Map<string, Set<string>>();
+  const pending = new Map<string, number>();
+  for (const seq of seqs) {
+    seq.forEach((n, i) => {
+      if (!pending.has(n)) {
+        pending.set(n, 0);
+        after.set(n, new Set());
+      }
+      if (i === 0) return;
+      const next = after.get(seq[i - 1]!)!;
+      if (!next.has(n)) {
+        next.add(n);
+        pending.set(n, pending.get(n)! + 1);
+      }
+    });
+  }
+  const names = [...pending.keys()];
+  const out: string[] = [];
+  while (out.length < names.length) {
+    const free = names.find((n) => pending.get(n) === 0);
+    if (free === undefined) return null;
+    pending.set(free, -1);
+    out.push(free);
+    for (const n of after.get(free)!) pending.set(n, pending.get(n)! - 1);
+  }
+  return out;
+}
+
 export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression): IrExpr {
     const loc = locOf(expr);
+    /** Set when the literal's key order depends on its conditional spreads: the desugar fills one test per spread. */
+    let condOrder: { bits: Map<ts.SpreadAssignment, number>; tests: (IrExpr | null)[] } | null = null;
     // A literal the LOWERING marked as a dyn object (the property-
     // descriptor map of `Object.create(proto, descs)` and the descriptors
     // in it — Lowerer.dynObjectLiterals says why the contextual type is
@@ -13316,43 +13348,50 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       const spreadNodes: ts.Expression[] = [];
       const spreadSrcShapes: string[] = [];
       let spreadRegistered = false;
+      // One key sequence per outcome of the conditional spreads: bit i of the index is set when the i-th was NOT taken (or
+      // took its other arm). Without a conditional spread there is one.
+      let outcomes: string[][] = [[]];
+      let literalArms = 0;
+      const condSources = new Map<ts.SpreadAssignment, number>();
+      const extend = (seq: string[], names: readonly string[]): string[] => [...seq, ...names.filter((n) => !seq.includes(n))];
       const contribute = (n: string): void => {
         if (!spelledNames.includes(n)) spelledNames.push(n);
+        for (const seq of outcomes) if (!seq.includes(n)) seq.push(n);
+      };
+      const branchOutcomes = (taken: readonly string[], other: readonly string[]): boolean => {
+        if (outcomes.length >= 16) return false;
+        for (const n of [...taken, ...other]) if (!spelledNames.includes(n)) spelledNames.push(n);
+        outcomes = [...outcomes.map((s) => extend(s, taken)), ...outcomes.map((s) => extend(s, other))];
+        return true;
       };
       for (const p of expr.properties) {
         if (ts.isSpreadAssignment(p)) {
-          const condSpread = conditionalSpreadOf(p.expression);
-          if (condSpread !== null) {
-            // `...(c ? { k: v } : {})` contributes its carrier's keys only sometimes, but WHERE they sit is static: JS fixes a
-            // key's position where it is first defined, so when no other property of the literal names them (and no other
-            // spread could) the written order is this literal's order whether the spread fires or not. Anything else gives up.
-            if (condSpread !== "unsupported") {
-              const carried = condSpread.props.map((q) => propNameText(L, q.name));
-              // Every other contributor must name keys of its own: a plain name, a conditional spread's carrier, or a spread of a
-              // plain record (its declared members; an optional one is the source branch's own concern below).
-              const disjoint = expr.properties.every((q) => {
-                if (q === p) return true;
-                if (ts.isSpreadAssignment(q)) {
-                  const oc = conditionalSpreadOf(q.expression);
-                  if (oc !== null) return oc !== "unsupported" && oc.props.every((c) => !carried.includes(propNameText(L, c.name)));
-                  const qt = L.mapTypeOf(L.typeOf(q.expression));
-                  const qs = qt?.kind === "record" ? L.shapes.get(qt.shapeId) : undefined;
-                  return qs !== undefined && !qs.tuple && !qs.indexValue && qs.fields.every((f) => !carried.includes(f.name));
-                }
-                // A plain property BEFORE the spread that names a carried key fixes that key's position first, and the spread only
-                // overwrites its value; one AFTER it is refused by the desugar ("'x' after a conditional spread of the same name").
-                return (ts.isPropertyAssignment(q) || ts.isShorthandPropertyAssignment(q)) &&
-                  q.name !== undefined && !ts.isComputedPropertyName(q.name) && !ts.isPrivateIdentifier(q.name) &&
-                  (!carried.includes(propNameText(L, q.name)) || expr.properties.indexOf(q) < expr.properties.indexOf(p));
-              });
-              if (disjoint && new Set(carried).size === carried.length) {
-                for (const n of carried) contribute(n);
-                listParts = false;
-                continue;
-              }
-            }
-            simpleSpelling = false; listParts = false; break;
+          // A CONDITIONAL spread writes its keys where it stands, or not at all: every outcome gets its own sequence.
+          const entries = conditionalSpreadEntriesOf(p.expression);
+          if (entries !== null && entries !== "unsupported") {
+            const arm = (on: boolean): string[] => entries.entries.filter((e) => e.whenTrue === on).map((e) => propNameText(L, e.prop.name));
+            listParts = false;
+            literalArms++;
+            // beside a plain spread these are names the source's order is read around, present or not
+            orderParts.push(...[...arm(true), ...arm(false)].map((name) => ({ name })));
+            if (!branchOutcomes(arm(true), arm(false))) { simpleSpelling = false; break; }
+            continue;
           }
+          const condSource = conditionalSourceSpreadOf(p.expression);
+          if (condSource !== null) {
+            const ct = L.mapTypeOf(L.typeOf(condSource.source));
+            const cs = ct?.kind === "record" ? L.shapes.get(ct.shapeId) : undefined;
+            if (ct?.kind !== "record" || !cs || cs.tuple || cs.indexValue || !cs.declaredOrder) { simpleSpelling = false; listParts = false; break; }
+            // The spelling reads the source's order here, so that order may not be re-picked afterwards (the plain spread's rule).
+            L.noteEnumOrderBake(ct.shapeId, null, "spread");
+            spreadSrcShapes.push(ct.shapeId);
+            listParts = false;
+            condSources.set(p, condSources.size + literalArms);
+            orderParts.push(...cs.declaredOrder.map((name) => ({ name })));
+            if (!branchOutcomes(cs.declaredOrder, [])) { simpleSpelling = false; break; }
+            continue;
+          }
+          if (conditionalSpreadOf(p.expression) !== null) { simpleSpelling = false; listParts = false; break; }
           const st = L.mapTypeOf(L.typeOf(p.expression));
           if (st?.kind !== "record") { simpleSpelling = false; listParts = false; break; }
           const ss = L.shapes.get(st.shapeId);
@@ -13406,6 +13445,17 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         orderParts.push({ name: propNameText(L, p.name) });
         contribute(propNameText(L, p.name));
       }
+      // Conditional spreads: ONE order that every outcome is a subsequence of costs nothing. Without one the order depends on
+      // the condition, and the object carries which it was built in (IrRecordShape.keyOrders).
+      let dependent: string[][] | null = null;
+      if (simpleSpelling && outcomes.length > 1) {
+        const merged = commonOrder(outcomes.map((seq) => esOwnKeyOrder(seq)));
+        if (merged !== null) spelledNames.splice(0, spelledNames.length, ...merged);
+        else {
+          dependent = outcomes.map((seq) => esOwnKeyOrder(extend(seq, spelledNames)));
+          spelledNames.splice(0, spelledNames.length, ...dependent[0]!);
+        }
+      }
       // The spelling is also what starts the WRITE-ORDER tracking for a
       // literal that does not name every field (noteKeyPresenceInit).
       if (simpleSpelling) L.noteLiteralSpelling(locOf(expr), spelledNames);
@@ -13419,7 +13469,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       L.noteLiteralOrderEvidence(type.shapeId, locOf(expr), simpleSpelling ? esOwnKeyOrder(spelledNames) : null);
       // A literal with ONE spread of a plain read: if that source's shape turns out to have several key orders, this literal's
       // order follows the source's at run time (Lowerer.spreadLiterals, decided after the whole walk).
-      if ((simpleSpelling || (listParts && optionalNotAlone)) && orderSpreads === 1 && spreadNode !== null && pureOrderRead(spreadNode)) {
+      if ((simpleSpelling || (listParts && optionalNotAlone)) && dependent === null && orderSpreads === 1 && spreadNode !== null && pureOrderRead(spreadNode)) {
         const srcIr = L.lowerExpr(spreadNode);
         const sp = orderParts.find((x): x is Extract<SpreadOrderPart, { spread: string }> => "spread" in x)!;
         if (srcIr.type.kind === "record" && srcIr.type.shapeId === sp.spread && (srcIr.kind === "varRef" || srcIr.kind === "recordGet" || srcIr.kind === "fieldGet")) {
@@ -13451,6 +13501,15 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
             "order",
             `this literal spells ${JSON.stringify(spelled.join(","))} where its shape enumerates ${JSON.stringify(want.join(","))}`,
           );
+        }
+      }
+      if (dependent !== null) {
+        // Refused at an enumeration unless the object can carry the order: the index needs a test per conditional spread,
+        // which the slot of a spread SOURCE gives.
+        L.noteKeyRiskLiteral(locOf(expr), "order", "the order of this literal's keys depends on which conditional spreads are taken");
+        if (literalArms === 0) {
+          condOrder = { bits: condSources, tests: new Array<IrExpr | null>(condSources.size).fill(null) };
+          L.noteConditionalOrder(locOf(expr), { shapeId: type.shapeId, variants: dependent, tests: condOrder.tests });
         }
       }
     }
@@ -14153,6 +14212,10 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
             }
           }
           const srcRef = (): IrExpr => srcLowered ?? L.lowerExpr(srcNode);
+          const bit = condOrder?.bits.get(prop);
+          if (bit !== undefined && recArms.length === 1) {
+            condOrder!.tests[bit] = { kind: "unionIsTag", unionId: srcUnionId, tag: armTags[0]!, negated: false, value: srcRef(), type: BOOL, loc: locOf(prop) };
+          }
           // Every name any arm declares, in arm-then-field order.
           const spreadNames: string[] = [];
           for (const s of armShapes) {

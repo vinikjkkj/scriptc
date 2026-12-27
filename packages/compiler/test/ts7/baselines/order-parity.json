@@ -21612,6 +21612,30 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27760-a-conditional-spread-of-a-variable-keeps-its-place.ts": {
+   "order": [
+    "<repo>/tests/corpus/27760-a-conditional-spread-of-a-variable-keeps-its-place.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27761-a-conditional-spread-of-a-literal-keeps-its-place.ts": {
+   "order": [
+    "<repo>/tests/corpus/27761-a-conditional-spread-of-a-literal-keeps-its-place.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27764-a-key-repeated-around-a-conditional-spread.ts": {
+   "order": [
+    "<repo>/tests/corpus/27764-a-key-repeated-around-a-conditional-spread.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27765-two-conditional-spreads-in-a-row.ts": {
+   "order": [
+    "<repo>/tests/corpus/27765-two-conditional-spreads-in-a-row.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"

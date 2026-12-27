@@ -6371,6 +6371,14 @@ export class Lowerer {
     /** Registered only so a key list can be copied (the literal's spelling is not one the key-order index can follow). */
     listOnly?: true;
   }>();
+  /** Literals whose key order depends on which conditional spreads are taken: one order per outcome (bit i of the index set
+   * when the i-th spread was not taken) and the test of each spread. Keyed by site and shape; reconcileKeyOrders reads it. */
+  readonly conditionalOrders = new Map<string, { loc: string; shapeId: string; variants: string[][]; tests: (IrExpr | null)[] }>();
+  noteConditionalOrder(loc: SrcLoc, e: { shapeId: string; variants: string[][]; tests: (IrExpr | null)[] }): void {
+    const at = this.keyRiskLocKey(loc);
+    this.conditionalOrders.set(`${at}|${e.shapeId}`, { ...e, loc: at });
+  }
+
   noteSpreadLiteral(loc: SrcLoc, e: {
     shapeId: string;
     srcShapeId: string;
@@ -7557,6 +7565,30 @@ export class Lowerer {
       if (!indexed.has(sl.shapeId)) indexed.set(sl.shapeId, new Map());
       spreadChains.set(lk, ixs);
     }
+    // A literal whose order depends on its conditional spreads names it at run time, from the test of each.
+    const condChains = new Map<string, number[]>();
+    for (const [key, co] of this.conditionalOrders) {
+      const T = this.shapes.get(co.shapeId);
+      if (!T?.declaredOrder || co.tests.some((t) => t === null)) continue;
+      const declared = T.declaredOrder;
+      const variants = co.variants.map((v) => esOwnKeyOrder([...v.filter((n) => declared.includes(n)), ...declared.filter((n) => !v.includes(n))]));
+      if (T.keyOrders === undefined) {
+        const ev = this.shapeOrderEvidence.get(co.shapeId);
+        if (ev === undefined || !tryIndex(co.shapeId, ev, variants)) continue;
+      }
+      const orders = T.keyOrders!;
+      const ixs = variants.map((v) => {
+        let ix = orders.findIndex((o) => o.join(",") === v.join(","));
+        if (ix < 0 && orders.length < 255) {
+          orders.push(v);
+          ix = orders.length - 1;
+        }
+        return ix;
+      });
+      if (ixs.some((x) => x < 0)) continue;
+      if (!indexed.has(co.shapeId)) indexed.set(co.shapeId, new Map());
+      condChains.set(key, ixs);
+    }
     // Each literal of an indexed shape names the order it was written in.
     if (indexed.size > 0) {
       const seenLit = new Set<object>();
@@ -7573,7 +7605,16 @@ export class Lowerer {
             const lk = this.keyRiskLocKey(loc);
             const chain = spreadChains.get(lk);
             const sl = this.spreadLiterals.get(lk);
-            if (chain !== undefined && sl !== undefined) {
+            const key = `${lk}|${(t as { shapeId: string }).shapeId}`;
+            const byCond = condChains.get(key);
+            if (byCond !== undefined) {
+              const tests = this.conditionalOrders.get(key)!.tests as IrExpr[];
+              const pick = (i: number, ix: number): IrExpr =>
+                i === tests.length
+                  ? { kind: "numLit", value: byCond[ix]!, type: F64, loc }
+                  : { kind: "ternary", cond: JSON.parse(JSON.stringify(tests[i])) as IrExpr, then: pick(i + 1, ix), else_: pick(i + 1, ix | (1 << i)), type: F64, loc };
+              o["ordIxExpr"] = pick(0, 0);
+            } else if (chain !== undefined && sl !== undefined) {
               // The index of the SOURCE instance maps to this shape's order index: a chain of tests on the source's index.
               let e: IrExpr = { kind: "numLit", value: chain[chain.length - 1]!, type: F64, loc };
               for (let i = chain.length - 2; i >= 0; i--) {
@@ -7639,6 +7680,8 @@ export class Lowerer {
         // caught it.
         const prev = this.keyRiskLiterals.get(locKey);
         if (prev && prev.why !== "order") continue;
+        // No rewrite of the shape's order settles a literal whose own order depends on a condition.
+        if ([...this.conditionalOrders.values()].some((c) => c.loc === locKey)) continue;
         this.keyRiskLiterals.delete(locKey);
         if (spelled.length < 2) continue;
         const want = shape.declaredOrder.filter((n) => spelled.includes(n));
