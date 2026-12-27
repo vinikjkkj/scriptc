@@ -598,6 +598,10 @@ void scr_weak_dyn_set(ScrWeakMap *m, ScrDyn *key, void *val) {
    * order is the one scr_weak_set uses: insert, then mark. */
   scr_weak_set(m, k.addr, val);
   k.mark(k.addr);
+  /* The stamp must not leave as a tail call. It is read from `k`, in this frame, and clang folds that load into the jump AFTER the frame is
+   * released (`add $0x168,%rsp; ...; jmp *-0x180(%rsp)`): a read further below the stack pointer than the red zone, which a signal arriving
+   * between the two instructions overwrites. The barrier keeps the call a call. */
+  __asm__ __volatile__("" : : : "memory");
 }
 
 void *scr_weak_dyn_get_ref(ScrWeakMap *m, const ScrDyn *key) {
