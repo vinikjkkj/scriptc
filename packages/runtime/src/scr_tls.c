@@ -729,6 +729,9 @@ static void scr_tls_obuf_free(ScrTlsSock *t) {
 #ifndef SCR_TLS_BATCH
 #define SCR_TLS_BATCH (128u * 1024u)
 #endif
+#ifndef SCR_TLS_VARIANT
+#define SCR_TLS_VARIANT 1
+#endif
 
 static bool scr_tls_obuf_append(ScrTlsSock *t, const char *buf, size_t len) {
   if (t->olen + len > t->ocap) {
@@ -908,12 +911,18 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
   }
   /* a write of more than one record is gathered into one send; one record or less goes as it is, uncopied */
   const int record = mbedtls_ssl_is_handshake_over(&t->ssl) ? mbedtls_ssl_get_max_out_record_payload(&t->ssl) : 0;
-  t->collecting = SCR_TLS_BATCH > 0 && record > 0 && n > (size_t)record;
+  /* 1: only a write larger than a batch is gathered. 2: any write of more than one record sends its first record at once. */
+  const bool batch = SCR_TLS_BATCH > 0 && record > 0 && n > (SCR_TLS_VARIANT == 1 ? (size_t)SCR_TLS_BATCH : (size_t)record);
+  t->collecting = batch && SCR_TLS_VARIANT == 1;
   size_t done = 0;
   for (;;) {
     int r = mbedtls_ssl_write(&t->ssl, (const unsigned char *)buf + done, n - done);
     if (r >= 0) {
       done += (size_t)r;
+      if (batch && SCR_TLS_VARIANT == 2 && !t->collecting && done < n && done <= (size_t)record && scr_tls_drain(t) == 0) {
+        t->collecting = true;
+        continue;
+      }
       if (t->collecting && done < n && t->olen - t->ohead < SCR_TLS_BATCH) continue;
       t->collecting = false;
       if (scr_tls_drain(t) == 0) return (ssize_t)done;

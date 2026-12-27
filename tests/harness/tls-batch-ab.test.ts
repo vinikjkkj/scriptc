@@ -17,11 +17,11 @@ test("batched writes before and after", async () => {
   console.log(`CPUINFO ${/^model name\s*:\s*(.*)$/m.exec(cpu)?.[1]} avx512f=${/\bavx512f\b/.test(cpu)}`);
   const dir = holdScratch(join(repoRoot, "node_modules/.cache/scriptc-tests"), "tls-batchns");
   const original = readFileSync(source, "utf8");
-  const arms = ["w1", "b64", "b128"];
+  const arms = ["w1", "v1", "v2"];
   const bins: Record<string, string> = {};
   try {
-    for (const [arm, kb] of [["w1", 0], ["b64", 64], ["b128", 128]] as const) {
-      writeFileSync(source, `#define SCR_TLS_BATCH (${kb}u * 1024u)\n` + original);
+    for (const [arm, kb, variant] of [["w1", 0, 1], ["v1", 64, 1], ["v2", 64, 2]] as const) {
+      writeFileSync(source, `#define SCR_TLS_BATCH (${kb}u * 1024u)\n#define SCR_TLS_VARIANT ${variant}\n` + original);
       const outPath = join(dir, exeName(`cli-${arm}`));
       const result = await compile(join(fixtures, "client.ts"), { outPath, outDir: join(dir, arm), backend: "c" });
       expect(result.ok, JSON.stringify(result)).toBe(true);
@@ -38,7 +38,7 @@ test("batched writes before and after", async () => {
     const m = /^PORT (\d+) (\d+)$/m.exec(out);
     if (m) resolve(m[1]!);
   }));
-  const cases = [["up16M", 16 * 1024 * 1024, 200], ["up64K", 65536, 32_000]] as const;
+  const cases = [["up16M", 16 * 1024 * 1024, 60], ["up256K", 262144, 3200], ["up64K", 65536, 10_000], ["up16K1", 16385, 20_000]] as const;
   const names = ["total_us", "user_us", "sys_us", "wall_us", "peakKB"];
   const rows: Record<string, number[]> = {};
   for (let rep = 0; rep < 7; rep++) {
