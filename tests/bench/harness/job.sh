@@ -205,8 +205,10 @@ fi
 if [ -n "${COUNTS:-}${PERFPHASE:-}" ]; then
   : > "$BENCH_WORK/result-summary.txt"
   [ -n "${COUNTS:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/counts.mjs" "$COUNTS" "$store" node "${arms[@]}" | tee -a "$BENCH_WORK/result-summary.txt"; }
-  [ -n "${PERFPHASE:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" "$PERFPHASE" "$store" node "${arms[@]}" | tee -a "$BENCH_WORK/result-summary.txt"; }
-  exit 0
+  # PERFPHASE may name several phases ("send_1to1 send_group"); PERFTHEN=1 goes on to the ordinary timed reps in the same job
+  for _ph in ${PERFPHASE:-}; do $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" "$_ph" "$store" node "${arms[@]}" | tee -a "$BENCH_WORK/result-summary.txt"; done
+  [ -n "${PERFTHEN:-}" ] || exit 0
+  cp "$BENCH_WORK/result-summary.txt" "$ART/perfphase.txt"
 fi
 RAN=1
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
