@@ -1,11 +1,11 @@
 // `{ ...o }` into an empty literal copies own members in Node's order, runs getters when there are any, and shares nothing but the values.
-function spread(o: any): any {
+function spread(o) {
   return { ...o };
 }
-function show(x: any): void {
+function show(x) {
   console.log(Object.keys(x).join(","), JSON.stringify(x));
 }
-const plain: any = JSON.parse('{"b":1,"a":"two","10":true,"2":null,"c":{"d":[1,2]},"-1":0,"01":5}');
+const plain = JSON.parse('{"b":1,"a":"two","10":true,"2":null,"c":{"d":[1,2]},"-1":0,"01":5}');
 const copy = spread(plain);
 show(copy);
 console.log(copy !== plain, copy.c === plain.c, "a" in copy, copy.a);
@@ -17,7 +17,7 @@ show(plain);
 plain.later = 1;
 console.log(copy.later);
 
-const built: any = {};
+const built = {};
 for (let i = 0; i < 40; i += 1) built["k" + i] = i;
 built[7] = "seven";
 const big = spread(built);
@@ -25,7 +25,7 @@ show(big);
 console.log(big.k39, big["7"], Object.keys(big).length);
 
 let reads = 0;
-const getter: any = { first: 1 };
+const getter = { first: 1 };
 Object.defineProperty(getter, "second", { get: () => ++reads, enumerable: true });
 Object.defineProperty(getter, "hidden", { value: 3, enumerable: false });
 getter.third = 3;
@@ -39,14 +39,17 @@ show(spread(undefined));
 show(spread("hi"));
 show(spread([4, 5]));
 
-const nullProto: any = Object.create(null);
+const nullProto = Object.create(null);
 nullProto.x = 1;
 const n = spread(nullProto);
 show(n);
 console.log(Object.getPrototypeOf(n) === Object.prototype);
 
-const child: any = Object.create({ inherited: 1 });
-child.own = 2;
+function Base() {
+  this.own = 2;
+}
+Base.prototype.inherited = 1;
+const child = new Base();
 show(spread(child));
 
 let total = 0;
