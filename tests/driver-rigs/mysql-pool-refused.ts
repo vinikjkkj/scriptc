@@ -1,27 +1,79 @@
-import { createPool } from "mysql2/promise";
+import { createConnection, createPool } from "mysql2/promise";
+import * as net from "node:net";
 
-// The pool's first round trip against a port nobody listens on, as the REST app's readiness check does it: pool.execute rejects, the
-// application's own handler reports it, and the process keeps running. The error is raised on the socket's connection-error path
-// (a pooled connection with no handshake yet); an uncaught throw there kills the process, a rejection is the answer. Server independent:
-// port 1 is closed whether or not the workflow's mysql service is up.
-async function main(): Promise<void> {
-  const pool = createPool({ host: "127.0.0.1", port: 1, user: "u", password: "p", database: "d", connectionLimit: 2, waitForConnections: true, disableEval: true });
-  pool.on("connection", () => console.log("connection (must not)"));
-  const outcome = await pool.execute("SELECT 1 AS n", []).then(
-    () => "reached",
-    (err: unknown) => {
-      const e = err as NodeJS.ErrnoException;
-      return `FAILED to reach: ${e.code} ${e.errno} ${e.syscall} ${e.message}`;
-    },
-  );
-  console.log(outcome);
-  const second = await pool.query("SELECT 2 AS n").then(
-    () => "reached",
-    (err: unknown) => `second FAILED: ${(err as NodeJS.ErrnoException).code}`,
-  );
-  console.log(second);
-  await pool.end();
-  await new Promise<void>((resolve) => setTimeout(resolve, 50));
-  console.log("alive");
+// A MySQL server that answers the handshake and drops the connection when a query arrives, in the way the case asks.
+let how = "destroy";
+
+function packet(seq: number, body: Buffer): Buffer {
+  const head = Buffer.alloc(4);
+  head.writeUIntLE(body.length, 0, 3);
+  head[3] = seq;
+  return Buffer.concat([head, body]);
 }
-main().catch((e) => console.log("failed", (e as Error).message));
+
+const hello = Buffer.concat([
+  Buffer.from([10]),
+  Buffer.from("8.0.30\0"),
+  Buffer.from([1, 0, 0, 0]),
+  Buffer.from("abcdefgh"),
+  Buffer.from([0, 0x09, 0x82, 33, 2, 0, 0x08, 0, 21, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+  Buffer.from("ijklmnopqrst\0"),
+  Buffer.from("mysql_native_password\0"),
+]);
+const ok = Buffer.from([0, 0, 0, 2, 0, 0, 0]);
+
+const server = net.createServer((s) => {
+  let authed = false;
+  s.on("error", () => {});
+  s.write(packet(0, hello));
+  s.on("data", (d: Buffer) => {
+    if (!authed) {
+      authed = true;
+      s.write(packet((d[3] as number) + 1, ok));
+      return;
+    }
+    if (how === "end") s.end();
+    else if (how === "reset") s.resetAndDestroy();
+    else s.destroy();
+  });
+});
+
+function said(err: unknown): string {
+  const e = err as NodeJS.ErrnoException & { fatal?: boolean };
+  return `rejected ${e.code} fatal=${e.fatal} ${e.message}`;
+}
+
+async function one(port: number, mode: string, sql: string): Promise<void> {
+  how = mode;
+  const connection = await createConnection({ host: "127.0.0.1", port, user: "u", password: "p", disableEval: true });
+  connection.on("error", (e: Error) => console.log(mode, "connection error", e.message));
+  const first = connection.query(sql).then(() => "reached", said);
+  const queued = connection.query("SELECT 2").then(() => "reached", said);
+  console.log(mode, sql.length, "pending", await first);
+  console.log(mode, sql.length, "queued", await queued);
+  console.log(mode, sql.length, "after", await connection.query("SELECT 3").then(() => "reached", said));
+  connection.destroy();
+}
+
+async function pooled(port: number, mode: string): Promise<void> {
+  how = mode;
+  const pool = createPool({ host: "127.0.0.1", port, user: "u", password: "p", connectionLimit: 1, disableEval: true });
+  console.log(mode, "pool", await pool.query("SELECT 1").then(() => "reached", said));
+  console.log(mode, "pool again", await pool.query("SELECT 2").then(() => "reached", said));
+  await pool.end();
+}
+
+async function main(port: number): Promise<void> {
+  const big = "SELECT '" + "x".repeat(8 << 20) + "'";
+  for (const mode of ["destroy", "end", "reset"]) {
+    await one(port, mode, "SELECT 1");
+    await one(port, mode, big);
+    await pooled(port, mode);
+  }
+  server.close();
+  console.log("done");
+}
+
+server.listen(0, "127.0.0.1", () => {
+  main((server.address() as net.AddressInfo).port).catch((e) => console.log("failed", (e as Error).message));
+});
