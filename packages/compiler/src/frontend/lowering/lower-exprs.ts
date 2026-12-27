@@ -14231,6 +14231,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
               type: f.type,
               loc: locOf(prop),
             });
+            if (L.onEdge === null && f.type.kind === "union" && L.armTag(f.type.unionId, UNDEFINED_T) >= 0 && !(targetType.kind === "union" && L.armTag(targetType.unionId, UNDEFINED_T) >= 0)) console.error(`[spreadundef] union-arm ${locOf(prop).file}@${locOf(prop).start} .${f.name} ${L.fmt(f.type)} -> ${L.fmt(targetType)}`);
             let cond: IrExpr = { kind: "unionIsTag", unionId: srcUnionId, tag: recTag, negated: false, value: srcRef(), type: BOOL, loc: locOf(prop) };
             let thenVal: IrExpr;
             if (typeEquals(f.type, targetType)) {
@@ -14376,6 +14377,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
             L.pushDiag(recordShapeMismatchDiag(L.fmt(type), L.fmt(srcType), locOf(prop), `spread field '${f.name}': '${L.fmt(f.type)}' does not lift into '${L.fmt(targetType)}'`));
             throw new PoisonError();
           }
+          if (L.onEdge === null && f.type.kind === "union" && L.armTag(f.type.unionId, UNDEFINED_T) >= 0 && !(targetType.kind === "union" && L.armTag(targetType.unionId, UNDEFINED_T) >= 0)) console.error(`[spreadundef] record ${locOf(prop).file}@${locOf(prop).start} .${f.name} ${L.fmt(f.type)} -> ${L.fmt(targetType)} earlier=${fields.some((x) => x.name === f.name)}`);
           const obj = srcLowered ?? L.lowerExpr(srcNode);
           // The INHERITANCE above, for the source spelling it could not
           // reach: `srcLowered` is deliberately null for a bare IDENTIFIER
