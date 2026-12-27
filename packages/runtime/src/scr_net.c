@@ -1149,6 +1149,11 @@ ssize_t scr_net_write_nosig(int fd, const void *buf, size_t len) { return scr_ne
 /* The idle timer rides the same poller: one-shot, keyed by the socket
  * pointer (kqueue: EVFILT_TIMER ident; epoll: a per-key timerfd), in
  * milliseconds. Re-arming an armed key replaces the deadline. */
+/* A socket whose name is still being looked up: no fd yet, and to the program a connecting socket like any other. */
+static bool scr_net_sock_looking_up(const ScrNetSocket *s) {
+  return s->fd < 0 && s->lookup_wait && !s->emit_close && !s->close_emitted;
+}
+
 static void scr_net_sock_timer_arm(ScrNetSocket *s) {
   if (scr_net_poller == NULL || (s->fd < 0 && !s->lookup_wait) || s->timeout_ms <= 0) return;
   (void)scrp_timer_arm(scr_net_poller, scr_net_sock_udata(s), s->timeout_ms, scr_net_sock_udata(s));
@@ -4261,7 +4266,8 @@ void scr_net_sock_end(ScrNetSocket *s) {
     scr_net_idle_enqueue_finish(s);
     return;
   }
-  if (s->fd < 0 || s->wr_ending) return;
+  /* before the fd exists the end is only noted: the FIN follows the buffered bytes once the dial is through */
+  if ((s->fd < 0 && !scr_net_sock_looking_up(s)) || s->wr_ending) return;
   s->wr_ending = true;
   if (s->cork_n > 0) { /* Node: end() uncorks fully */
     s->cork_n = 0;
@@ -4325,7 +4331,7 @@ ScrNetSocket *scr_net_sock_set_nodelay(ScrNetSocket *s, bool enable) {
 /* socket.destroySoon(): end the write half now, destroy once the FIN is
  * actually out (buffered bytes flush first — Node's 'finish'-then-destroy). */
 void scr_net_sock_destroy_soon(ScrNetSocket *s) {
-  if (s->fd < 0) return;
+  if (s->fd < 0 && !scr_net_sock_looking_up(s)) return;
   if (s->wr_done) {
     scr_net_sock_close_fd(s);
     return;
@@ -4366,7 +4372,7 @@ void scr_net_sock_on_write_flush(ScrNetSocket *s, ScrClosure *cb /*moves*/) {
 double scr_net_sock_bytes_written(ScrNetSocket *s) { return (double)s->bytes_written; }
 
 /* socket.readable: true until the read half is done (peer FIN / destroy). */
-bool scr_net_sock_readable(ScrNetSocket *s) { return !s->readable_off && (s->fd >= 0 || s->ns_state == SCR_NET_NS_IDLE) && !s->rd_eof; }
+bool scr_net_sock_readable(ScrNetSocket *s) { return !s->readable_off && (s->fd >= 0 || scr_net_sock_looking_up(s) || s->ns_state == SCR_NET_NS_IDLE) && !s->rd_eof; }
 
 /* Node's getTimerDuration(msecs, name) (lib/internal/timers.js): the one
  * validator behind socket.setTimeout, the http request timeout option and
@@ -4868,14 +4874,15 @@ void scr_net_sock_clear_native_reader(ScrNetSocket *s) {
 bool scr_net_sock_destroyed(ScrNetSocket *s) {
   /* A socket whose name is still being looked up has no fd yet and is not destroyed. */
   /* An idle socket destroyed through destroy(err) is destroyed from that call on: its 'error' and 'close' are only QUEUED. */
-  return s->ns_state == SCR_NET_NS_CLOSED || (s->ns_state == SCR_NET_NS_LIVE && s->fd < 0 && !(s->lookup_wait && !s->emit_close && !s->close_emitted)) || s->idle_destroyed;
+  return s->ns_state == SCR_NET_NS_CLOSED || (s->ns_state == SCR_NET_NS_LIVE && s->fd < 0 && !scr_net_sock_looking_up(s)) || s->idle_destroyed;
 }
 
 /* socket.writable — Node's stream flag: the write half is open (no end()
  * yet, no FIN sent, fd alive). Connecting sockets answer true — writes
  * queue, exactly Node. */
 bool scr_net_sock_writable(ScrNetSocket *s) {
-  return !s->writable_off && (s->fd >= 0 || s->ns_state == SCR_NET_NS_IDLE) && !s->wr_ending && !s->wr_done;
+  return !s->writable_off && (s->fd >= 0 || scr_net_sock_looking_up(s) || s->ns_state == SCR_NET_NS_IDLE) && !s->wr_ending &&
+         !s->wr_done;
 }
 
 /* `socket.readable = v` / `socket.writable = v` (which 2 = writable): Node's setters store the flag the getter
