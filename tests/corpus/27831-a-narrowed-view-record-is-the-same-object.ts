@@ -9,7 +9,7 @@ function decode(): Wide {
 
 const wide = decode()
 const narrow: Narrow = wide
-console.log(narrow === wide, narrow.name, wide.name)
+console.log((narrow as unknown) === (wide as unknown), narrow.name, wide.name)
 narrow.name = 'through-narrow'
 console.log(wide.name, narrow.name)
 wide.name = 'through-wide'
@@ -25,7 +25,7 @@ console.log('name' in wide, 'name' in narrow, wide.name, JSON.stringify(wide))
 wide.name = 'late'
 console.log(narrow.name, Object.keys(narrow).join())
 const again: Narrow = wide
-console.log(again === narrow, again === wide)
+console.log((again as unknown) === (narrow as unknown), (again as unknown) === (wide as unknown))
 
 // A source built by a literal has no object behind it and is read as before.
 const literal: Wide = { id: 'l', name: 'b', tags: [], messages: ['z'] }
