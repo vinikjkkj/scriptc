@@ -6143,7 +6143,11 @@ export class Lowerer {
     }
     for (const id of denied) {
       const sh = this.shapes.get(id);
-      if (sh !== undefined) viewShapeKeys.delete(viewShapeKey(sh.fields, sh.indexValue));
+      if (sh === undefined) continue;
+      const key = viewShapeKey(sh.fields, sh.indexValue);
+      // lab: a struct view reads and writes its source, so a container write denies only object views
+      if (structViewTargetKeys.has(key) && !objectViewKeys.has(key)) continue;
+      viewShapeKeys.delete(key);
     }
   }
 
