@@ -413,7 +413,15 @@ ScrBigInt *scr_big_shl(const ScrBigInt *a, const ScrBigInt *b) {
     scr_big_release(nb);
     return r;
   }
-  return scr_big_shl_bits(a, scr_big_shift_count(b));
+  const uint64_t s = scr_big_shift_count(b);
+  if (a->n <= 2 && s < 64) {
+    /* A magnitude that still fits in 64 bits after the shift is built from the word itself. */
+    uint64_t mag = 0;
+    if (a->n > 0) mag = a->limbs[0];
+    if (a->n > 1) mag |= (uint64_t)a->limbs[1] << 32;
+    if (mag <= (UINT64_MAX >> s)) return scr_big_from_u64_signed(mag << s, a->sign);
+  }
+  return scr_big_shl_bits(a, s);
 }
 
 ScrBigInt *scr_big_shr(const ScrBigInt *a, const ScrBigInt *b) {
@@ -523,6 +531,13 @@ ScrBigInt *scr_big_as_n(const ScrBigInt *a, double bits_d, bool is_signed) {
   }
   uint64_t bits = (uint64_t)bd;
   if (bits == 0) return scr_big_zero();
+  if (bits <= 64) {
+    /* The result is a function of a's low 64 bits alone, so no two's-complement buffer is needed. */
+    const uint64_t mask = bits == 64 ? UINT64_MAX : ((uint64_t)1 << bits) - 1u;
+    const uint64_t u = scr_big_low_u64(a) & mask;
+    if (is_signed && ((u >> (bits - 1)) & 1u) != 0) return scr_big_from_u64_signed((0u - u) & mask, -1);
+    return scr_big_from_u64_signed(u, 1);
+  }
   size_t w = (size_t)((bits + 31) / 32); /* limbs covering bits 0..bits-1 */
   size_t wz = w + 1;                     /* +1: a sign limb the mask owns */
   uint32_t *t = malloc(wz * sizeof(uint32_t));
