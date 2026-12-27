@@ -792,6 +792,129 @@ static ScrDyn *scr_sqlite_col(sqlite3_stmt *h, int i, bool safe_ints) {
   }
 }
 
+/* ── flat rows: static keys, repeated values ──────────────────────────
+ * A flat row's member keys point at column names interned here for the life of the process (the dyn entry's key_static), so a row costs no
+ * name measure, no duplicate probe and no key copy per column, and may outlive its statement and its connection. Bounded: at most
+ * SCR_SQL_NAMES names in SCR_SQL_NAME_BYTES of static storage; past either, or for a shape listed in scr_sql_plan_build, the row is built
+ * the general way. Nothing is kept on the statement: the plan below lives for one execution, read after its first step, so a statement that
+ * SQLite re-prepares on a schema change is read with its new names. */
+#define SCR_SQL_NAMES 192
+#define SCR_SQL_NAME_SLOTS 256
+#define SCR_SQL_NAME_BYTES 4096
+#define SCR_SQL_PLAN_COLS 32
+#define SCR_SQL_SAME_MAX 64 /* a longer string is never compared with the row before */
+#define SCR_SQL_SAME_MISSES 4
+
+static const char *scr_sql_name_intern(const char *name, size_t len) {
+  static char bytes[SCR_SQL_NAME_BYTES];
+  static struct { uint16_t off, len; } names[SCR_SQL_NAMES];
+  static uint8_t slots[SCR_SQL_NAME_SLOTS]; /* 1 + index into names; 0 is empty */
+  static unsigned count, used;
+  uint32_t h = 2166136261u;
+  size_t i;
+  unsigned at;
+  for (i = 0; i < len; i++) h = (h ^ (unsigned char)name[i]) * 16777619u;
+  for (at = h % SCR_SQL_NAME_SLOTS; slots[at] != 0; at = (at + 1) % SCR_SQL_NAME_SLOTS) {
+    unsigned k = slots[at] - 1u;
+    if (names[k].len == len && memcmp(bytes + names[k].off, name, len) == 0) return bytes + names[k].off;
+  }
+  if (count == SCR_SQL_NAMES || len >= SCR_SQL_NAME_BYTES - used) return NULL;
+  memcpy(bytes + used, name, len);
+  bytes[used + len] = '\0';
+  names[count].off = (uint16_t)used;
+  names[count].len = (uint16_t)len;
+  slots[at] = (uint8_t)(++count);
+  used += (unsigned)len + 1u;
+  return bytes + names[count - 1].off;
+}
+
+typedef struct {
+  int n; /* 0: not read yet; -1: build rows the general way */
+  const char *key[SCR_SQL_PLAN_COLS];
+  uint32_t len[SCR_SQL_PLAN_COLS];
+  ScrDyn *same[SCR_SQL_PLAN_COLS]; /* owned: the column's node in the row before, when it may be shared */
+  uint8_t type[SCR_SQL_PLAN_COLS]; /* its SQLite type */
+  uint8_t miss[SCR_SQL_PLAN_COLS]; /* consecutive rows that did not repeat; at the cap the column is left alone */
+} ScrSqlPlan;
+
+static void scr_sql_plan_build(ScrSqlPlan *p, sqlite3_stmt *h, int mode) {
+  int n = sqlite3_column_count(h), i, j;
+  p->n = -1;
+  if (mode != SCR_SQL_FLAT || n < 1 || n > SCR_SQL_PLAN_COLS) return;
+  for (i = 0; i < n; i++) {
+    const char *col = sqlite3_column_name(h, i);
+    size_t len = col == NULL ? 0 : strlen(col);
+    /* toString / valueOf move the wrapper cache's clock and __proto__ is special to readers: the general store handles all three. */
+    if (col == NULL || strcmp(col, "toString") == 0 || strcmp(col, "valueOf") == 0 || strcmp(col, "__proto__") == 0) return;
+    p->key[i] = scr_sql_name_intern(col, len);
+    if (p->key[i] == NULL) return;
+    p->len[i] = (uint32_t)len;
+    for (j = 0; j < i; j++)
+      if (p->key[j] == p->key[i]) return; /* a repeated column: the later one wins, which only the general store does */
+    p->same[i] = NULL;
+    p->miss[i] = 0;
+  }
+  p->n = n;
+}
+
+static void scr_sql_plan_drop(ScrSqlPlan *p) {
+  int i;
+  for (i = 0; i < p->n; i++) {
+    if (p->same[i] != NULL) scr_dyn_release(p->same[i]);
+    p->same[i] = NULL;
+  }
+}
+
+/* The column's value, handing out the node of the row before when it holds the same string or the same number. Only those two kinds: a
+ * primitive has no identity a program can see. A Buffer does, and is always new. */
+static ScrDyn *scr_sql_col_same(ScrSqlPlan *p, sqlite3_stmt *h, int i, bool safe_ints) {
+  int type = sqlite3_column_type(h, i);
+  ScrDyn *last = p->same[i], *v;
+  bool text = type == SQLITE_TEXT;
+  if (p->miss[i] >= SCR_SQL_SAME_MISSES || !(text || type == SQLITE_FLOAT || (type == SQLITE_INTEGER && !safe_ints)))
+    return scr_sqlite_col(h, i, safe_ints);
+  if (last != NULL && p->type[i] == (uint8_t)type) {
+    if (text) {
+      const unsigned char *t = sqlite3_column_text(h, i);
+      int n = sqlite3_column_bytes(h, i);
+      if (t != NULL && n >= 0 && last->v.str->len == (size_t)n && memcmp(last->v.str->data, t, (size_t)n) == 0) {
+        p->miss[i] = 0;
+        return scr_dyn_retain(last);
+      }
+    } else {
+      double d = sqlite3_column_double(h, i);
+      if (memcmp(&d, &last->v.num, sizeof d) == 0) { /* by bits: -0 is not 0 */
+        p->miss[i] = 0;
+        return scr_dyn_retain(last);
+      }
+    }
+  }
+  v = scr_sqlite_col(h, i, safe_ints);
+  if (last != NULL) {
+    p->miss[i]++;
+    scr_dyn_release(last);
+    p->same[i] = NULL;
+  }
+  if (v != NULL && p->miss[i] < SCR_SQL_SAME_MISSES &&
+      (text ? v->kind == SCR_DYN_STR && v->v.str->len <= SCR_SQL_SAME_MAX : v->kind == SCR_DYN_NUM)) {
+    p->same[i] = scr_dyn_retain(v);
+    p->type[i] = (uint8_t)type;
+  }
+  return v;
+}
+
+static ScrDyn *scr_sql_plan_row(ScrSqlPlan *p, sqlite3_stmt *h, bool safe_ints, bool same) {
+  ScrDyn *row = scr_dyn_new_obj();
+  int i;
+  scr_dyn_obj_reserve(row, (size_t)p->n);
+  for (i = 0; i < p->n; i++) {
+    ScrDyn *v = same ? scr_sql_col_same(p, h, i, safe_ints) : scr_sqlite_col(h, i, safe_ints);
+    if (v == NULL) { scr_dyn_release(row); return NULL; }
+    scr_dyn_obj_append_lit(row, p->key[i], p->len[i], v);
+  }
+  return row;
+}
+
 /* Data::GetRowJS across the four modes. */
 static ScrDyn *scr_sqlite_row(sqlite3_stmt *h, int mode, bool safe_ints) {
   int n = sqlite3_column_count(h), i;
@@ -1110,7 +1233,9 @@ ScrDyn *scr_sqlite_get(ScrSqliteStmt *st, const ScrDyn *args) {
 
   status = sqlite3_step(st->h);
   if (status == SQLITE_ROW) {
-    row = scr_sqlite_row(st->h, st->mode, st->safe_ints);
+    ScrSqlPlan plan;
+    scr_sql_plan_build(&plan, st->h, st->mode);
+    row = plan.n > 0 ? scr_sql_plan_row(&plan, st->h, st->safe_ints, false) : scr_sqlite_row(st->h, st->mode, st->safe_ints);
     sqlite3_reset(st->h);
     sqlite3_clear_bindings(st->h);
     return row;
@@ -1133,9 +1258,14 @@ ScrDyn *scr_sqlite_all(ScrSqliteStmt *st, const ScrDyn *args) {
   if (!scr_sqlite_bind(st->h, args)) return NULL;
 
   rows = scr_dyn_new_arr();
+  ScrSqlPlan plan;
+  plan.n = 0;
   while (sqlite3_step(st->h) == SQLITE_ROW) {
-    ScrDyn *row = scr_sqlite_row(st->h, st->mode, st->safe_ints);
+    ScrDyn *row;
+    if (plan.n == 0) scr_sql_plan_build(&plan, st->h, st->mode);
+    row = plan.n > 0 ? scr_sql_plan_row(&plan, st->h, st->safe_ints, true) : scr_sqlite_row(st->h, st->mode, st->safe_ints);
     if (row == NULL) {
+      scr_sql_plan_drop(&plan);
       scr_dyn_release(rows);
       sqlite3_reset(st->h);
       sqlite3_clear_bindings(st->h);
@@ -1143,6 +1273,7 @@ ScrDyn *scr_sqlite_all(ScrSqliteStmt *st, const ScrDyn *args) {
     }
     scr_dyn_arr_push(rows, row);
   }
+  scr_sql_plan_drop(&plan);
   if (sqlite3_reset(st->h) != SQLITE_OK) {
     scr_dyn_release(rows);
     scr_sqlite_throw_db(st->db->h);
