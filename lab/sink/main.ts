@@ -1,4 +1,4 @@
-import { Conversation, type IConv } from './proto.cjs'
+import { Conversation, type IConv } from './proto.js'
 type Item = { kind: 'conversations'; value: IConv } | { kind: 'other'; value: number }
 function show(label: string, v: IConv): void {
     console.log(label, JSON.stringify(v), 'newJid' in v, Object.keys(v).join(), v.newJid === null, v.newJid === undefined)
