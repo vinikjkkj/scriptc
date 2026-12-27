@@ -6482,6 +6482,7 @@ export class Lowerer {
     for (const e of edges) {
       const risk = this.keyRiskHelpers.get(e.helper);
       if (risk !== undefined && !built.has(e.fromId)) this.keptKeyRisks.add(risk);
+      process.stderr.write(`SINKWHY settle ${e.helper} from=${e.fromId} built=${[...built].join()} risk=${risk?.detail} lit=${this.keyRiskLiterals.size} helpers=${[...this.keyRiskHelpers.keys()].join()}\n`);
     }
   }
 
