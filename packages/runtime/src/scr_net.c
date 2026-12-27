@@ -812,6 +812,7 @@ struct ScrNetSocket {
    * holds the rest; `inflight_end` is the bytes_written offset that in-flight one ends at */
   size_t inflight_end, sent_at_death;
   bool fin_sent, write_failed, died_connecting, destroyed_by_call;
+  bool hup_read; /* this read pass runs for an SCRP_HUP event */
   bool peer_cached;                             /* remote_cache/rport/rfam hold the peer (Node's _peername) */
   int rport, rfam;                              /* remotePort; 4 or 6 */
   int cork_n;                                   /* cork() depth: writes buffer until it reaches 0 */
@@ -1782,6 +1783,15 @@ static void scr_net_sock_read(ScrNetSocket *s) {
     scr_net_sock_touch(s);
     if (flowing) {
       if (!scr_net_sock_deliver(s, buf, (size_t)n)) return;
+      /* libuv stops at a short read, and with a hang-up pending ends the readable side there without asking the kernel
+       * again: a reset's errno is then left for the write that is waiting */
+      if (s->hup_read && !s->tops && (size_t)n < sizeof buf) {
+        if (s->fd < 0 || s->rd_eof || s->user_paused) return;
+        scr_net_fire0_this(&s->readable_ls, s, SCR_DYNH_NET_SOCKET);
+        if (scr_exc_pending()) return;
+        scr_net_sock_eof(s);
+        return;
+      }
     } else if (s->readable_ls.n == 0) {
       /* the drain-to-EOF modes (wr_done, or an established transport
        * with no consumer): bytes arriving with nobody listening drop —
@@ -6011,7 +6021,11 @@ static void scr_net_dispatch(void) {
                  * hang-up alone) is the connect's verdict, not data: reading here would answer ENOTCONN for a refusal. */
                 scr_net_sock_connect_done(s);
               } else if (s->tops && !s->t_est) scr_net_sock_transport_pump(s);
-              else scr_net_sock_read(s);
+              else {
+                s->hup_read = (evs[i].events & SCRP_HUP) != 0;
+                scr_net_sock_read(s);
+                s->hup_read = false;
+              }
             }
           } else {
             if ((evs[i].events & SCRP_WRITABLE) && !scr_exc_pending() && s->fd >= 0 && s->dial_batch != scr_net_batch) {
