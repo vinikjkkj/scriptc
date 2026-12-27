@@ -32,6 +32,7 @@ for (const san of ["none", "address", "thread"] as const) {
         join(srcDir, "scr_stack_margin.c"),
         ...(process.platform === "linux" ? ["-D_GNU_SOURCE", "-lm", "-lpthread"] : []),
       ]);
+      for (let i = 0; i < 4; i++) await execFileAsync(bin, [], { timeout: 120_000 });
       const { stderr } = await execFileAsync(bin, [], { timeout: 120_000 });
       expect(stderr.trim()).toBe("all pool tests passed");
     },
