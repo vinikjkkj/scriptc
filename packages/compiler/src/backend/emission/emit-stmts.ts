@@ -345,6 +345,11 @@ export function emitFunction(E: CEmitter, fn: IrFunction): void {
       E.line(`${E.signature(fn)} {${E.srcComment(fn.loc)}`);
       E.indent++;
     }
+    if (fn.edgeNote !== undefined && coro === null) {
+      const p = mangleLocal(fn.params[0]!.localId);
+      const text = JSON.stringify(fn.edgeNote.replace(/[^ -~]|%|\?/g, "_"));
+      E.line(`{ static unsigned long sc_en, sc_ev; sc_en++; if (${p}->sc_view) sc_ev++; if (sc_en <= 16 || (sc_en & 63) == 0) fprintf(stderr, "SCEDGE %lu view=%lu %s\\n", sc_en, sc_ev, ${text}); }`);
+    }
 
 
     // The pending-return slot: a `return` crossing a finally computes its

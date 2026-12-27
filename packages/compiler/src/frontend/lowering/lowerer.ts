@@ -13802,6 +13802,14 @@ export class Lowerer {
       ],
       loc,
     };
+    {
+      const optional = (sh: IrRecordShape): boolean => sh.fields.some((f) => f.type.kind === "union" && this.armTag(f.type.unionId, UNDEFINED_T) >= 0);
+      if (from.view === true && (droppedByWidth.length > 0 || optional(from) || optional(to))) {
+        const lc = this.fmt(fromT) + " -> " + this.fmt(toT);
+        widthFn.edgeNote = `${name} ${fromId}:${toId} drop=${droppedByWidth.length} to=${to.fields.length} at=${loc.file.split(/[\\/]/).slice(-3).join("/")}@${loc.start} ${lc.slice(0, 120)}`;
+        process.stderr.write(`SCEDGE-SITE ${widthFn.edgeNote}\n`);
+      }
+    }
     this.liftedFns.push(widthFn);
     // A PURE index-signature source (`Record<string, V>` filled by assignment) enumerates in INSERTION order, which the typed
     // destination cannot carry in its fields: the copy fills the destination's key list from the source's slots, in order.

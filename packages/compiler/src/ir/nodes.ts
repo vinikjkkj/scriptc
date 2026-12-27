@@ -2809,6 +2809,8 @@ export interface IrUnionDef {
 }
 
 export interface IrFunction {
+  /** LAB ONLY: count this width helper's calls (and those whose source is a view). */
+  edgeNote?: string;
   /** The LAST parameter is a declared REST slot (`m(a, ...args: unknown[])`): a call through the dyn side (a boxed receiver's member row, scr_dyn_invoke)
    * hands the function its arguments one by one, so the member row packs every argument from this parameter's position on into one array for it. A
    * statically typed call packs at the call site and never reads this. */
