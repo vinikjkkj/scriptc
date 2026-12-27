@@ -8,12 +8,17 @@ function pick(n: number): Media {
 function mark(media: Media): Media {
     return { ...media, url: media.url + '!' }
 }
+function copy(media: Media): Media {
+    return { ...media }
+}
+function show(media: Media): void {
+    console.log(JSON.stringify(media))
+}
 for (const n of [0, 1]) {
     const media = pick(n)
-    console.log(JSON.stringify({ ...media }))
-    console.log(JSON.stringify({ ...media, extra: 1 }))
-    console.log(JSON.stringify(mark(media)))
-    const either = n === 0 ? media : pick(1)
-    console.log(JSON.stringify({ ...either, z: true }))
-    console.log(Object.keys({ ...media }).join())
+    show(copy(media))
+    show(mark(media))
+    const made: Media = { ...media }
+    show(made)
+    show({ ...(n === 0 ? media : pick(1)) })
 }

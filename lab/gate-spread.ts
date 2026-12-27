@@ -4,6 +4,6 @@ interface Outer extends Inner { note: string }
 const full: Outer = { id: 1, name: 'n', note: 'x' }
 function view(): Inner { return full }
 const seen = view()
-console.log(JSON.stringify(seen))
+console.log(seen.id, seen.name)
 const again: { id: number } = { ...seen }
 console.log(again.id, JSON.stringify(again))
