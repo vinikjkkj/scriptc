@@ -27,8 +27,11 @@ function summarize(sites: readonly ClassFlowSite[], shown: number): string {
   const types = new Map<string, number>();
   for (const s of sites) types.set(s.type, (types.get(s.type) ?? 0) + 1);
   const at = [...new Set(sites.map((s) => `${s.loc.file}@${s.loc.start}`))];
+  const files = new Map<string, number>();
+  for (const s of sites) files.set(s.loc.file, (files.get(s.loc.file) ?? 0) + 1);
+  const fileList = [...files].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${f.split("/").slice(-3).join("/")}:${n}`);
   const typeList = [...types].map(([t, n]) => `${t}:${n}`).join(",");
-  return `writes=${sites.length} sites=${at.length} types={${typeList}} at ${at.slice(0, shown).join(" ")}`;
+  return `writes=${sites.length} sites=${at.length} types={${typeList}} files=${files.size} {${fileList.slice(0, 12).join(",")}} at ${at.slice(0, shown).join(" ")}`;
 }
 
 export function classFlowReport(files: Iterable<ts.SourceFile>, sites: readonly ClassFlowSite[]): string[] {
