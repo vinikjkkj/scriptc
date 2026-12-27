@@ -48,6 +48,10 @@ note_build() { # <arm> <rc> <build log>
 plant_of() { [ "${PLANT_BUILD_FAIL:-}" = "$1" ] && echo "--planted-build-failure" || true; }
 finish() {
   local st=$? lines
+  # lab/dynmysql: SCRIPTC_CLASSFLOW=report prints its lines in the build log; echo them, per build
+  if [ -n "${SCRIPTC_CLASSFLOW:-}" ]; then
+    for _l in "$BENCH_WORK"/out/*/*.build.log; do [ -f "$_l" ] || continue; echo "=== CLASSFLOW $program $(basename "$(dirname "$_l")") lines=$(grep -c '^\[classflow\]' "$_l")"; grep '^\[classflow\]' "$_l" | head -c 120000; grep -m3 -E 'classflow |%classflow|%discovery' "$_l"; done
+  fi
   lines=$(printf '%s\n' "${BUILDS[@]}"; if [ "$RAN" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/verdict.mjs" "$BENCH_WORK/result"; fi)
   if [ "$RAN" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/verdict.mjs" "$BENCH_WORK/result" >/dev/null || FAILED=1; fi
   printf '%s\n' "$lines"
@@ -88,6 +92,7 @@ if [ "$program" = rest ]; then
     fi
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
+  [ -n "${SCRIPTC_CLASSFLOW:-}" ] && exit 0
   # RESTREACH: the compiler's own diagnostics of each REST build (warnings, SC codes, fences, refusals) go to the log through LABECHO
   for side in "${sides[@]}"; do
     _bl=$BENCH_WORK/out/$side/zapo-rest-mysql-$BACKEND.build.log
@@ -123,6 +128,7 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+[ -n "${SCRIPTC_CLASSFLOW:-}" ] && exit 0
 # lab/dynmysql: LABDUMP=1 uploads the emitted C of each side and stops. LABPATCH=<script under harness/> rewrites a copy of the candidate's
 # kept C by hand, rebuilds only the native stage (--from-kept) and A/Bs it as cand:patched against base:unpatched (same build).
 if [ -n "${LABDUMP:-}" ]; then
