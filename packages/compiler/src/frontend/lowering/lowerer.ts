@@ -6481,7 +6481,7 @@ export class Lowerer {
       // The positive control of the rows that judge this proof (tests/harness/view-read-only.test.ts): blind, they must fail.
       const plain = answer.readOnly || process.env["SCRIPTC_VIEW_PROOF_BLIND"] === "1";
       if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) {
-        console.error(`[viewedge] ${plain ? "read-only" : "grant"} ${e.helper} ${to.fields.map((f) => f.name).join(",")}${plain && answer.awaits ? " awaits" : ""}`);
+        console.error(`[viewedge] ${plain ? "read-only" : "grant"} ${e.helper} ${to.fields.map((f) => f.name).join(",")}${plain && answer.awaits ? " awaits" : ""}${plain ? "" : ` WHY ${answer.why}`}`);
       }
       if (plain) continue;
       this.noteViewCast({ kind: "record", shapeId: e.toId }, new Set());

@@ -17,6 +17,7 @@ const WIDTH = "%rec.width.";
 export interface ReadOnlyAnswer {
   readOnly: boolean;
   awaits: boolean;
+  why?: string;
 }
 
 export interface ReadOnlySources {
@@ -84,9 +85,14 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
 
   return (helper, members, sourceMembers) => {
     let awaits = false;
+    let why = "";
+    const fail = (t: string): false => {
+      if (why === "") why = t.replace(/\s+/g, " ").slice(0, 160);
+      return false;
+    };
     const no = { readOnly: false, awaits: false };
     const list = sites.get(helper);
-    if (list === undefined || named.has(helper)) return no;
+    if (list === undefined || named.has(helper)) return { ...no, why: list === undefined ? "no-call" : "helper-named" };
 
     /* parameters whose proof is under way: a recursion is as read-only as the rest of its uses */
     const proving = new Set<ts.Node>();
@@ -95,6 +101,13 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
 
     /** Is the value of `expr` only read? */
     const readOnlyValue = (expr: ts.Node): boolean => {
+      if (value_(expr)) return true;
+      let n = expr;
+      while (n.parent !== undefined && (ts.isParenthesizedExpression(n.parent) || ts.isNonNullExpression(n.parent))) n = n.parent;
+      const q = n.parent;
+      return fail(q === undefined ? "no-parent" : `use ${q.kind} ${q.getSourceFile().fileName.split("/").slice(-3).join("/")}:${q.getStart()} ${q.getText()}`);
+    };
+    const value_ = (expr: ts.Node): boolean => {
       let node = expr;
       while (node.parent !== undefined && (ts.isParenthesizedExpression(node.parent) || ts.isNonNullExpression(node.parent))) node = node.parent;
       const p = node.parent;
@@ -212,15 +225,15 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
 
     const readOnlySite = (site: Site): boolean => {
       /* a copy made inside another helper (a nested record, an array's element) keeps the grant */
-      if (site.loc === undefined || (site.caller.startsWith("%") && !site.caller.startsWith("%init."))) return false;
+      if (site.loc === undefined || (site.caller.startsWith("%") && !site.caller.startsWith("%init."))) return fail(`caller ${site.caller}`);
       const node = nodeAt(site.loc);
-      if (node === undefined) return false;
+      if (node === undefined) return fail(`no-node ${site.loc.file.split("/").slice(-3).join("/")}:${site.loc.start} in ${site.caller}`);
       /* the node must be the value copied: it has every member the copy's source has */
       const has = new Set(checker.getPropertiesOfType(checker.getTypeAtLocation(node)).map((s) => s.name));
-      return sourceMembers.every((m) => has.has(m)) && readOnlyValue(node);
+      return (sourceMembers.every((m) => has.has(m)) || fail(`members ${node.kind} ${node.getText()} at ${node.getSourceFile().fileName.split("/").slice(-3).join("/")}`)) && readOnlyValue(node);
     };
 
     const readOnly = list.every(readOnlySite);
-    return { readOnly, awaits };
+    return { readOnly, awaits, why };
   };
 }
