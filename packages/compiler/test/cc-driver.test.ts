@@ -20,7 +20,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, test } from "vitest";
-import { assertRuntimeUnitsClosed, compileC, resolveCc, runtimeSrcDir, runtimeUnitDeps } from "../src/backend/cc.js";
+import { assertRuntimeUnitsClosed, compileC, resolveCc, runtimeSrcDir, runtimeUnitDeps, tlsArchiveToolchain } from "../src/backend/cc.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -304,6 +304,26 @@ describe.skipIf(!ZIG)("zig cc builds (zig on PATH)", () => {
  *
  * The tables are the MEASURED cross-unit reference graph; the check runs on
  * the real argv of every build, so the two cannot drift apart. */
+describe("the TLS archive is built by the driver's own compiler", () => {
+  // its flags are that compiler's spellings: clang refuses zig's -march=x86_64_v2 as an unknown CPU
+  test("native zigcc builds it with zig cc and zig ar, in a cache of its own", () => {
+    const tools = tlsArchiveToolchain(resolveCc({ SCRIPTC_CC: "zigcc" }));
+    expect(tools.compileArgv).toEqual(["zig", "cc"]);
+    expect(tools.arArgv).toEqual(["zig", "ar"]);
+    expect(tools.flavor).toBe("-zigcc");
+  });
+
+  test("the default path keeps clang, the host ar and its cache name", () => {
+    expect(tlsArchiveToolchain(resolveCc({}))).toEqual({ compileArgv: ["clang"], arArgv: ["ar"], flavor: "" });
+  });
+
+  test("a cross target keeps zig and names the triple", () => {
+    const tools = tlsArchiveToolchain(resolveCc({ SCRIPTC_CC: "zigcc", SCRIPTC_TARGET: "x86_64-linux-gnu" }));
+    expect(tools.compileArgv).toEqual(["zig", "cc"]);
+    expect(tools.flavor).toBe("-x86_64-linux-gnu");
+  });
+});
+
 describe("runtime link closure", () => {
   test("both dependency tables name units that actually exist", async () => {
     const present = new Set((await readdir(runtimeSrcDir())).filter((f) => f.endsWith(".c")));
