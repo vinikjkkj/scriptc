@@ -13,7 +13,7 @@ let done = () => {};
 process.on('uncaughtException', (e, origin) => console.log('uncaught', e.name, e.code, e.message, origin));
 
 function run(label, secure, callback) {
-  return new Promise((resolve) => {
+  return /** @type {Promise<void>} */ (new Promise((resolve) => {
     const peer = (c) => {
       c.on('error', () => {});
       c.on('data', () => {});
@@ -33,7 +33,7 @@ function run(label, secure, callback) {
         srv.close(() => resolve());
       });
     });
-  });
+  }));
 }
 
 async function main() {
