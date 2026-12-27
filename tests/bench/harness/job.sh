@@ -128,6 +128,9 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+# lab: the emitted C of every build, and the grant log
+for f in "$BENCH_WORK"/out/*/build/*.c; do [ -f "$f" ] && gzip -c "$f" > "$ART/$(basename "$(dirname "$(dirname "$f")")")-$(basename "$f").gz"; done; ls -l "$ART"
+echo GRANT-BEGIN; grep -h "^LABGRANT" "$BENCH_WORK"/out/*/*.log | sort | uniq -c | head -80; echo GRANT-END
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
@@ -136,6 +139,17 @@ flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${THREADS:-0}" = 1 ] && export PMON_THREADS=1   # pmon samples every thread of the lane and of its child (report.mjs prints them)
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
 summary "$BENCH_WORK/result"
+# lab: conversions and view reads by call chain; one block per process, the busiest first
+for arm in base cand; do
+  bin=$(find "$BENCH_WORK" -path "*/$arm/*" -name "*.bin" -type f | head -1)
+  for f in $(ls -S /tmp/conv.$arm.* 2>/dev/null | head -3); do
+    echo "CONV-BEGIN $arm ${f##*.}"; head -1 "$f"
+    grep "^SITE" "$f" | sort -k3 -n -r | head -60 | while read -r _ s n addrs; do
+      echo "CONV $s $n $([ -n "$addrs" ] && addr2line -i -f -e "$bin" $addrs | paste - - | cut -f1 | tr "\n" " ")"
+    done
+    echo CONV-END
+  done
+done
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
 report "$BENCH_WORK/result"
 # lab counters (extra_env pointing @OUT@/x.txt at a file) reach the log too: every *.txt under artifacts/, capped, between LABECHO markers
