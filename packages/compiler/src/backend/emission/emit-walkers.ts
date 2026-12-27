@@ -4460,6 +4460,10 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     // A source that cannot become a dynamic value (a member that is a platform object) has no copy to hand out: the map carries
     // no converters and the runtime refuses the surface that asks for one.
     const boxable = canConvertToDyn(srcT, (id) => E.recordsById.get(id), (id) => E.unionsById.get(id));
+    // A record source that can be promoted to an object takes its struct views with it (scr_rec_view_promote).
+    const follow = from !== undefined && from.view === true
+      ? `, offsetof(${st}, ${VIEW_MEMBER}), offsetof(${mangleRecordStruct(shapeId)}, ${VIEW_MEMBER}), ${to.canon === true ? `(const void *)&${mangleRecordRelease(shapeId)}` : "NULL"}`
+      : "";
     E.walkerProtos.push(
       ...(boxable ? [`static ScrDyn *${name}_snap(void *p);`, `static ScrDyn *${name}_cross(void *p);`] : []),
       `static const ScrRecSrcMap ${name};`,
@@ -4472,7 +4476,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         `static ScrDyn *${name}_snap(void *p) { return ${toDynExprC(E, srcT, `(${st} *)p`)}; }`,
         `static ScrDyn *${name}_cross(void *p) { return ${originMarkC(E, srcT, toDynExprC(E, srcT, `(${st} *)p`), "p", tk, retain, release)}; }`,
       ] : []),
-      `static const ScrRecSrcMap ${name} = { ${to.fields.length}, ${name}_off, ${from !== undefined && from.ownmask === true ? `(long long)offsetof(${st}, ${OWNMASK_MEMBER})` : "-1"}, ${name}_ob, ${name}_obit, ${retain}, ${release}, ${boxable ? `${name}_snap, ${name}_cross` : "NULL, NULL"} };`,
+      `static const ScrRecSrcMap ${name} = { ${to.fields.length}, ${name}_off, ${from !== undefined && from.ownmask === true ? `(long long)offsetof(${st}, ${OWNMASK_MEMBER})` : "-1"}, ${name}_ob, ${name}_obit, ${retain}, ${release}, ${boxable ? `${name}_snap, ${name}_cross` : "NULL, NULL"}${follow} };`,
       `static ${mangleRecordStruct(shapeId)} *${name}_view(void *p) { /* the one view of this source in this shape */`,
       `  ${mangleRecordStruct(shapeId)} *r = (${mangleRecordStruct(shapeId)} *)scr_recsrc_find(p, &${name});`,
       `  if (r != NULL) return ${vAdapters({ kind: "record", shapeId }).retain}((void *)r);`,
