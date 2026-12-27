@@ -1,9 +1,10 @@
-export interface IConv { id?: string | null; newJid?: string | null; name?: string | null; participant?: string[] | null }
-export declare class Conversation implements IConv {
-    constructor(p?: IConv)
-    id: string
-    newJid?: string | null
-    name?: string | null
-    participant: string[]
-    static decode(): Conversation
+export interface IConversation { id?: string | null; newJid?: string | null; name?: string | null; unreadCount?: number | null; participant?: string[] | null }
+export declare class Conversation implements IConversation {
+  constructor(p?: IConversation)
+  id: string
+  newJid?: string | null
+  name?: string | null
+  unreadCount?: number | null
+  participant: string[]
 }
+export declare function decode(): Conversation
