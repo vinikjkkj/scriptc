@@ -62,6 +62,11 @@ if [ "${CEIL:-}" = bounded ]; then
     "$BENCH_NODE" nodeout/bounded.js >bounded.node; ./bounded-$be.bin >bounded.$be
     if cmp -s bounded.node bounded.$be; then echo "SEMANTICS $be SAME"; else echo "SEMANTICS $be DIFF"; diff bounded.node bounded.$be | head -8; bad=1; fi
   done
+  peak='import resource,subprocess,sys; subprocess.run(sys.argv[1:]); print("peak_kb", resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss)'
+  for f in helper keys forof set; do
+    echo "CHURN node $f $(CHURN=$f python3 -c "$peak" "$BENCH_NODE" nodeout/bounded.js | tr '\n' ' ')"
+    for be in c llvm; do [ -x bounded-$be.bin ] && echo "CHURN $be $f $(CHURN=$f python3 -c "$peak" ./bounded-$be.bin | tr '\n' ' ')"; done
+  done
   for r in 1 2 3; do
     TIMED=1 "$BENCH_NODE" nodeout/bounded.js | sed "s/^/CEIL node $r /"
     for be in c llvm; do [ -x bounded-$be.bin ] && TIMED=1 ./bounded-$be.bin | sed "s/^/CEIL $be $r /"; done
