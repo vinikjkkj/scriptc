@@ -51,7 +51,7 @@ const proxies = new Set<Server>();
 const emit = Server.prototype.emit;
 Server.prototype.emit = function (this: Server, event: string | symbol, ...args: any[]): boolean {
   if (event === "connection" && !proxies.has(this)) accepted.push(args[0].remotePort);
-  return serverEmit.call(this, event, ...args);
+  return emit.call(this, event, ...args);
 };
 
 // The fake server holds one account's keys: a session gets a server of its own.
