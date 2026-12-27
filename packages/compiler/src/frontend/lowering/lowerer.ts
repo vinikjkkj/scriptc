@@ -12134,6 +12134,7 @@ export class Lowerer {
         // Not where unification will grow the target past this source: the element copy stays, and the merge with it.
         const viewed = this.outgrownByUnification(value.type.shapeId, dst.shapeId) ? null : this.viewConversion(value, dst);
         if (viewed !== null) return viewed;
+        if (this.onEdge === null) console.error(`[ucopy] ${loc.file}@${loc.start} ${this.fmt(value.type)} -> ${this.fmt(dst)}`);
         const helper = this.recordWidthHelper(value.type.shapeId, dst.shapeId, loc);
         if (!helper) throw new Error("lowerer bug: planned width lift failed to intern");
         this.censusSite(value.type.shapeId, dst.shapeId, loc, value);
