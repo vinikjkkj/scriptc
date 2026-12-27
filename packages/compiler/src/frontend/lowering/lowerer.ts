@@ -157,6 +157,7 @@ import { FileParts, isNestedClassDeclaration, splitFiles, collectProgram, collec
 import { isAnyLiteralAssignRhs, isAnyLiteralBinding, isAnyResultCall, isDynArgLiteral, isPrintedLiteral } from "./inspect-any-literal.js";
 import { exactDynClones, scanDefinePropStringTables, scanDefinePropSymbolSlots, scanUntypedSymbolWrites } from "./lower-classes.js";
 import { protoClassArmOn, protoClassInstanceType } from "./proto-class-consume.js";
+import { classFlowReport, classFlowReportOn, type ClassFlowSite } from "./class-flow.js";
 import { genIterableDrainCall, genValueDrainCall, scanGenGate } from "./lower-generators.js";
 import { dynBoxedMethodInstances, ClassInfo, ClassIteratorInfo, GenericClassInfo, registerBuiltinErrorClasses, registerBuiltinEmitterClass, registerBuiltinStreamClasses, builtinErrorInfoOf, builtinEmitterInfoOf, builtinStreamInfoOf, analyzeClassDecoration, classIteratorDrainCall, classIteratorNextCall, classIteratorOf, classIteratorOpenCall, classIteratorRestDrainCall, classMemberNameOf, symbolSlotAccessorName, classValueRef, collectClassShape, exactClassOfReceiver, collectClassShapeInner, ctorAbiEquals, findMethodOn, findStaticOn, findGenericMethodOn, findGenericStaticOn, genericClassInstanceType, isSubclassOf, inHierarchy, overrideBelow, staticShadowBelow, upcastTo, lowerClassMembers, lowerClassCtor, lowerClassExpression, lowerClassExpressionInfo, lowerClassMethodMember, lowerProtoMethodMember, lowerClassValueProperty, lowerConstructorName, lowerStaticMethod, isProvenStaticThis, throwingSetterFn, shadowMethodFn, fieldInitStmts, lowerStaticFieldInits, lowerStaticFieldRead, lowerClassPrototypeRead, lowerClassPrototypeMember, protoRootClassOf as protoRootClassOfImpl, lowerDerivedCtorBody, superCallStmt, lowerSuperMethodCall, superThisRef, lowerSuperAccessorRead, lowerSuperAccessorWrite, inheritsBuiltinErrorCtor, inheritsBuiltinEmitterCtor, errorMessageArg, lowerNew, accessorCall, virtualViewFitsSlot, vtThunkFn, findStaticAccessorOn, staticAccessorWrite, staticCompoundTarget, genericOverrideBelow } from "./lower-classes.js";
 import { MixinFnShape, mixinCallClassInfoOf, mixinIntersectionInstanceType } from "./lower-mixins.js";
@@ -1016,6 +1017,11 @@ export function lowerToIr(
     resetClassFedInterfacesGrew();
   }
   lowerProfileNote("%discovery", performance.now() - __t0);
+  if (classFlowReportOn()) {
+    const __cf = performance.now();
+    for (const line of classFlowReport(discovery.fileTag.keys(), discovery.classFlowSites)) console.error(line);
+    lowerProfileNote("%classflow", performance.now() - __cf);
+  }
   if (options.noPinReload !== true) {
     const pinReload = discovery.computeDynPinEdits();
     if (pinReload !== null) {
@@ -2773,6 +2779,8 @@ export class Lowerer {
   readonly twinApplied: ts.Expression[] = [];
   readonly dynWriteByName = new Map<string, Set<string>>();
   readonly dynWriteAnyKey = new Set<string>();
+  /** The same writes with their sites, kept only for the class-flow report. */
+  readonly classFlowSites: ClassFlowSite[] = [];
   /** Every inferred, pinnable field slot the class collection met (class
    * name -> field -> slot type): the candidates computeDynPins tests. */
   readonly inferredFieldSlots = new Map<string, Map<string, { slot: IrType; node: ts.Node }>>();
@@ -6231,6 +6239,7 @@ export class Lowerer {
     const val = args[2];
     if (key === undefined || val === undefined) return;
     const tk = forceKey ?? (val.kind === "dynFrom" ? typeKey(val.value.type) : val.kind === "unitLit" ? typeKey(val.type) : "dyn");
+    if (classFlowReportOn()) this.classFlowSites.push({ key: key.kind === "strLit" ? key.value : null, type: tk, loc: val.loc });
     if (key.kind === "strLit") {
       let s = this.dynWriteByName.get(key.value);
       if (s === undefined) this.dynWriteByName.set(key.value, (s = new Set()));
