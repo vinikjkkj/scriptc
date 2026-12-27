@@ -19,6 +19,20 @@ mkdir -p nodeout/spec/proto nodeout/micro nodeout/es
 cp es/es5.js es/es6.js es/package.json nodeout/es/
 cp spec/proto/index.js spec/proto/package.json nodeout/spec/proto/
 cp micro/index.js micro/package.json nodeout/micro/
+if [ "${CEIL:-}" = pin ]; then
+  printf '{"type":"commonjs"}\n' >pin/package.json
+  bad=0
+  for p in alone write del; do
+    for be in c llvm; do
+      SCRIPTC_DYNPIN_WHY=1 "$BENCH_NODE" "$cli" build pin/$p.js --backend $be --emit-ir -o pin-$p-$be.bin >build-pin-$p-$be.log 2>&1; rc=$?; echo "ARM $p $be rc=$rc"
+      [ $rc = 0 ] || { bad=1; grep 'error SC' build-pin-$p-$be.log | head -5; continue; }
+      echo "OUT $p $be $(./pin-$p-$be.bin | tr '\n' ' ')"
+    done
+    ir=$(ls -t *.ir.json 2>/dev/null | head -1); python3 irfields.py $p $ir | grep -E ' [^ ]*Box:'
+    grep -a 'PINWHY' build-pin-$p-c.log | sed -E 's#[^ ]*/pin/#pin/#' | sort | uniq -c | head -20
+  done
+  exit $bad
+fi
 if [ "${CEIL:-}" = classes ]; then
   "$BENCH_NODE" "$T" common.ts dyn.ts typed.ts es5mix.ts es5main.ts es5nmain.ts es6nmain.ts es6amain.ts es6cmain.ts es6tmain.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
   mkdir -p nodeout/es && cp es/*.js es/package.json nodeout/es/
