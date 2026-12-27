@@ -203,35 +203,35 @@ err("e.twoobj", () => void db.prepare("select :a as a, :b as b").get({ a: 1 }, {
 // A trailing comment is NOT a second statement.
 show("comment", String(db.prepare("select 1 as one -- trailing\n").pluck().get()));
 
-// â”€â”€ rows are independent objects â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
+// ── rows are independent objects ────────────────────────────────────
 // Rows of one result repeat values and share their column names: writing,
 // deleting or adding a member of one row must leave the others alone.
 db.exec("create table r(g text, n real, b blob, t text)");
-const ins = db.prepare("insert into r values(?, ?, ?, ?)");
-for (let i = 0; i < 4; i++) ins.run("group@g.us", 1700000000000, Buffer.from([1, 2]), i < 2 ? "same" : "other" + i);
-ins.run("group@g.us", -0, null, "x".repeat(80));
-ins.run("group@g.us", 0, null, "x".repeat(80));
-const all = db.prepare("select g, n, b, t from r order by rowid");
-const rows = all.all() as Record<string, unknown>[];
-rows[0]!.g = "changed";
-delete rows[1]!.n;
-rows[2]!.extra = 7;
-(rows[0]!.b as Buffer)[0] = 9;
-show("rows.mutated", JSON.stringify(rows.slice(0, 4)));
+const insRow = db.prepare("insert into r values(?, ?, ?, ?)");
+for (let i = 0; i < 4; i++) insRow.run("group@g.us", 1700000000000, Buffer.from([1, 2]), i < 2 ? "same" : "other" + i);
+insRow.run("group@g.us", -0, null, "x".repeat(80));
+insRow.run("group@g.us", 0, null, "x".repeat(80));
+const allRows = db.prepare("select g, n, b, t from r order by rowid");
+const got = allRows.all() as Record<string, unknown>[];
+got[0]!.g = "changed";
+delete got[1]!.n;
+got[2]!.extra = 7;
+(got[0]!.b as Buffer)[0] = 9;
+show("rows.mutated", JSON.stringify(got.slice(0, 4)));
 // get() reads one row at a time: all() must answer the same value bit for bit (-0 is not 0).
-const one = db.prepare("select column1 as v from (values (?), (?), (?), (?))");
-const signed = [-0, 0, 1.5, 1.5];
-const many = one.all(...signed) as { v: number }[];
-const first = one.get(...signed) as { v: number };
-show("rows.zero", String(Object.is(many[0]!.v, first.v)) + " " + String(Object.is(many[1]!.v, -0)) + " " + String(many[2]!.v + many[3]!.v));
-show("rows.long", String((rows[4]!.t as string).length) + " " + String(rows[4]!.t === rows[5]!.t));
-show("rows.again", JSON.stringify(all.all().slice(0, 2)));
+const single = db.prepare("select column1 as v from (values (?), (?), (?), (?))");
+const signs = [-0, 0, 1.5, 1.5];
+const several = single.all(...signs) as { v: number }[];
+const head = single.get(...signs) as { v: number };
+show("rows.zero", String(Object.is(several[0]!.v, head.v)) + " " + String(Object.is(several[1]!.v, -0)) + " " + String(several[2]!.v + several[3]!.v));
+show("rows.long", String((got[4]!.t as string).length) + " " + String(got[4]!.t === got[5]!.t));
+show("rows.again", JSON.stringify(allRows.all().slice(0, 2)));
 show("rows.dup", JSON.stringify(db.prepare("select g as k, t as k from r limit 2").all()));
 db.exec("alter table r add column z integer default 3");
-const star = db.prepare("select * from r limit 1");
-show("rows.star", JSON.stringify(star.all()));
+const starRows = db.prepare("select * from r limit 1");
+show("rows.star", JSON.stringify(starRows.all()));
 db.exec("alter table r rename column z to zz");
-show("rows.reprepared", JSON.stringify(star.all()) + " " + JSON.stringify(star.get()));
+show("rows.reprepared", JSON.stringify(starRows.all()) + " " + JSON.stringify(starRows.get()));
 
 // exec() and close() answer the DATABASE, so both chain — the shipped
 // declarations say so and the lowering must agree, or `const x =
