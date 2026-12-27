@@ -26,7 +26,7 @@ CLASSES = [
     ('bytes', '', 'var n = this.uint32(), s = this.pos; this.pos = s + n; return this.buf.subarray(s, s + n)'),
   ]),
 ]
-def emit(es6):
+def emit(es6, oneof):
   o = ['"use strict";', 'function noop() {}',
        'function writeByte(v, buf, pos) { buf[pos] = v & 255 }',
        'function writeVarint(v, buf, pos) { while (v > 127) { buf[pos++] = v & 127 | 128; v >>>= 7 } buf[pos] = v }',
@@ -46,10 +46,22 @@ def emit(es6):
   for c in CLASSES: decl(*c)
   for name, fields in MSGS:
     body = '; '.join('this.%s = []' % f for _, f, t in fields if t.startswith('r:'))
-    decl(name, '', body, [])
+    if oneof == 'accessor':
+      o.append('var names_%s = {}' % name)
+      o.append('class %s {' % name); o.append('  constructor() { %s }' % body)
+      for _, f, t in fields:
+        if not t.startswith('r:'):
+          o.append('  get _%s() { return names_%s.g_%s.call(this) }' % (f, name, f))
+          o.append('  set _%s(v) { names_%s.s_%s.call(this, v) }' % (f, name, f))
+      o.append('}')
+      for _, f, t in fields:
+        if not t.startswith('r:'):
+          o.append('names_%s.g_%s = oneOfGetter(names = ["%s"]); names_%s.s_%s = oneOfSetter(names)' % (name, f, f, name, f))
+    else:
+      decl(name, '', body, [])
     for _, f, t in fields:
       o.append('%s.prototype.%s = %s' % (name, f, 'emptyArray' if t.startswith('r:') else 'null'))
-      if not t.startswith('r:'):
+      if not t.startswith('r:') and oneof == 'define':
         o.append('Object.defineProperty(%s.prototype, "_%s", { get: oneOfGetter(names = ["%s"]), set: oneOfSetter(names) })' % (name, f, f))
     e = ['function encode%s(m, w) {' % name]
     for n, f, t in fields:
@@ -61,7 +73,7 @@ def emit(es6):
     e.append('  return w'); e.append('}'); o.extend(e)
     d = ['function decode%s(r, len) {' % name, '  var end = r.pos + len, m = new %s()' % name, '  while (r.pos < end) {', '    var tag = r.uint32()', '    switch (tag >>> 3) {']
     for n, f, t in fields:
-      one = ', m._%s = "%s"' % (f, f)
+      one = '' if oneof == 'none' else ', m._%s = "%s"' % (f, f)
       if t == 'u': d.append('      case %d: m.%s = r.uint32()%s; break' % (n, f, one))
       elif t == 'b': d.append('      case %d: m.%s = r.bytes()%s; break' % (n, f, one))
       elif t.startswith('m:'): d.append('      case %d: m.%s = decode%s(r, r.uint32())%s; break' % (n, f, t[2:], one))
@@ -71,6 +83,6 @@ def emit(es6):
   o.append('exports.decode = function (b) { return decodeRec(new Reader(b), b.length) }')
   o.append('exports.encode = function (m) { return encodeRec(m, new Writer()).finish() }')
   return '\n'.join(o) + '\n'
-for es6, n in ((False, 'es5'), (True, 'es6')):
-  open('%s/%s.js' % (sys.argv[1], n), 'w').write(emit(es6))
+for es6, oneof, n in ((False, 'define', 'es5'), (True, 'define', 'es6'), (False, 'none', 'es5n'), (True, 'none', 'es6n'), (True, 'accessor', 'es6a')):
+  open('%s/%s.js' % (sys.argv[1], n), 'w').write(emit(es6, oneof))
   open('%s/%s.d.ts' % (sys.argv[1], n), 'w').write('export declare function decode(b: Uint8Array): object\nexport declare function encode(m: object): Uint8Array\n')

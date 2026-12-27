@@ -19,6 +19,26 @@ mkdir -p nodeout/spec/proto nodeout/micro nodeout/es
 cp es/es5.js es/es6.js es/package.json nodeout/es/
 cp spec/proto/index.js spec/proto/package.json nodeout/spec/proto/
 cp micro/index.js micro/package.json nodeout/micro/
+if [ "${CEIL:-}" = classes ]; then
+  "$BENCH_NODE" "$T" common.ts es5main.ts es5nmain.ts es6nmain.ts es6amain.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
+  mkdir -p nodeout/es && cp es/*.js es/package.json nodeout/es/
+  L="es5main es6amain es5nmain es6nmain"
+  for p in $L; do
+    for be in c llvm; do
+      "$BENCH_NODE" "$cli" build $p.ts --backend $be --provenance-sources -o $p-$be.bin >build-$p-$be.log 2>&1 || { echo "BUILD FAILED $p $be"; grep 'error SC' build-$p-$be.log | sed -E 's/^[^ ]+ - //' | sort | uniq -c | cut -c1-200 | head -8; }
+    done
+    SCRIPTC_PROTOCLASS=1 SCRIPTC_PROTOCLASS_WHY=1 "$BENCH_NODE" "$cli" build $p.ts --backend c --provenance-sources -o $p-pc.bin >build-$p-pc.log 2>&1 || { echo "BUILD FAILED $p switch"; grep 'error SC' build-$p-pc.log | sed -E 's/^[^ ]+ - //' | sort | uniq -c | cut -c1-200 | head -8; }
+    grep -E '\[protoclass\] (USABLE|refused)' build-$p-pc.log | sed -E 's# at [^ ]+:([0-9]+)# @\1#' | sort -u | sed "s/^/PC $p /" | head -30
+  done
+  for r in 1 2 3 4 5; do
+    for p in $L; do
+      N=50000 "$BENCH_NODE" nodeout/$p.js | sed "s/^/CEIL node $r /"
+      for be in c llvm; do [ -x $p-$be.bin ] && N=50000 ./$p-$be.bin | sed "s/^/CEIL $be $r /"; done
+      [ -x $p-pc.bin ] && N=50000 ./$p-pc.bin | sed "s/^/CEIL protoclass $r $p /"
+    done
+  done
+  exit 0
+fi
 # identity and expando probes, constructor function and declared class, switch off and on, both backends
 for f in ctor cls; do
   "$BENCH_NODE" probe/$f.js 2>&1 | sed "s/^/PROBE $f node /"
