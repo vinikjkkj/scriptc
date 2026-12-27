@@ -12522,6 +12522,18 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
 }
 
 export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression): IrExpr {
+  if (process.env["SCRIPTC_UNIFY_WHY"] !== undefined) {
+    for (const p of expr.properties) {
+      if (!ts.isSpreadAssignment(p)) continue;
+      const type = L.checker.getNonNullableType(L.checker.getTypeAtLocation(p.expression));
+      if (!type.isUnionType()) continue;
+      const arms = type.types.filter((arm) => (arm.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0);
+      if (arms.length < 2) continue;
+      const keys = arms.map((arm) => L.checker.getPropertiesOfType(arm).map((s) => s.name).sort().join(","));
+      const sf = p.getSourceFile();
+      console.error(`[uspread] ${sf.fileName}:${sf.text.slice(0, p.getStart()).split("\n").length} arms=${arms.length} shapes=${new Set(keys).size}`);
+    }
+  }
     const loc = locOf(expr);
     // A literal the LOWERING marked as a dyn object (the property-
     // descriptor map of `Object.create(proto, descs)` and the descriptors
