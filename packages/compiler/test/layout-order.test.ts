@@ -96,7 +96,7 @@ describe("reorderLlvmText", () => {
 });
 
 describe("data literals", () => {
-  const lit = (n: number, text: string): string => `@sc_lit_${n} = internal global { i32, i32, i32, [${text.length + 1} x i8] } { i32 -1, i32 ${text.length}, i32 ${text.length}, [${text.length + 1} x i8] c"${text}\\00" }`;
+  const lit = (n: number, text: string): string => `@sc_lit_${n} = internal constant { i32, i32, i32, [${text.length + 1} x i8] } { i32 -1, i32 ${text.length}, i32 ${text.length}, [${text.length + 1} x i8] c"${text}\\00" }`;
   const ll = [
     "target triple = \"x\"",
     lit(0, "cold-a"),
@@ -137,8 +137,8 @@ describe("data literals", () => {
   });
   it("the same list from C text: definitions and extern declarations are not references", () => {
     const c = [
-      "extern SCR_STR_LIT(6) sc_lit_0;",
-      "SCR_STR_LIT(6) sc_lit_0 =",
+      "extern const SCR_STR_LIT(6) sc_lit_0;",
+      "const SCR_STR_LIT(6) sc_lit_0 =",
       "    { SCR_STR_IMMORTAL, 5, 5, \"cold!\" };",
       "static void sc_cold(void) { /* a.ts:1 */",
       "  use(&sc_lit_0);",
