@@ -42,7 +42,25 @@ function insert(form: string, map: Map<string, Rec>, i: number, cap: number): vo
   evicted += 1
 }
 
-const forms: string[] = ['helper', 'keys', 'forof']
+// A queue that only ever inserts at the tail and evicts at the head: resident memory has to stay flat.
+function churn(form: string): void {
+  const map = new Map<string, Rec>()
+  const set = new Set<number>()
+  for (let i = 0; i < 1000000; i += 1) {
+    if (form === 'set') {
+      set.add(i)
+      if (set.size > 1000) {
+        const first = set.values().next().value
+        if (first !== undefined) set.delete(first)
+      }
+    } else insert(form, map, i, 1000)
+  }
+  console.log('churn', form, map.size + set.size)
+}
+
+const churned = process.env.CHURN ?? ''
+const forms: string[] = churned === '' ? ['helper', 'keys', 'forof'] : []
+if (churned !== '') churn(churned)
 const caps: number[] = [1000, 10000, 100000]
 for (const form of forms) {
   for (const cap of caps) {
