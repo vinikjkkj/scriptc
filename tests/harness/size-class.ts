@@ -2517,7 +2517,12 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_510 : null;
  * helpers noinline and cold saves 48 bytes, so they stay as they are. The static class does not move (73_286 on main, 73_334 here). */
 /* 2026-12-26 (wave 5): REGEX_CLASS_TEXT_RECORDED 142_502 -> 142_822 (+320; win32 only). Same cross build of the regex program: emoji-r1 142_502 (the record), this stack 142_822. WHAT THE BYTES
  * BOUGHT (INFERRED): the concatenation memo recorded at STATIC_CLASS_TEXT_RECORDED, plus the runtime changes of the stack a regex program links (exact room for a spread array literal). */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 142_966 : null;
+/* 2026-12-27 (wave 6): REGEX_CLASS_TEXT_RECORDED 142_966 -> 143_398 (+432; win32 only). SOURCE: CI Windows 3/20 of run 52041107115 on d8de9646e8; .text of this program per commit
+ * of the stack from run 52047052024, main fec486e426 142_838 (-128 of drift from the record). WHAT THE BYTES BOUGHT (+560 over main): +224 perf(runtime) 60c99fc4f9, an ascii run
+ * is decoded with one scan and one copy; +144 the error/node pairing that replaced the process-wide table of boxed errors (32ebfbe505, 15a56b15b4: the table pinned every
+ * error); +128 fix(runtime) c7fa7d4c2b, the exit collection runs until the teardowns of each pass are collected too (a leak report otherwise), bounded so that a collector
+ * defect reports itself instead of hanging; +64 perf(runtime) 83d861203b, String(n) of a small integer is static data. All four are reached by this program. */
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 143_398 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
