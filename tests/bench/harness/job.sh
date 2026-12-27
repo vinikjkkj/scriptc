@@ -46,6 +46,12 @@ note_build() { # <arm> <rc> <build log>
   BUILDS+=("BUILD $1 rc=$2 errors=${n:-0}${first:+ ${first:0:300}}")
 }
 plant_of() { [ "${PLANT_BUILD_FAIL:-}" = "$1" ] && echo "--planted-build-failure" || true; }
+# lab/dynmysql: TAILSCAN=1: every indirect jump of a built binary that reads its target from below the stack pointer (a tail call folded past the
+# frame release), with its function; offsets over 0x80 are past the red zone
+tailscan() { # <arm:binary>
+  local l=${1%%:*} b=${1#*:}
+  objdump -d --no-show-raw-insn "$b" | awk -v l="$l" -v p="$program" '/^[0-9a-f]+ <.*>:$/{f=$2} /jmp +\*-0x[0-9a-f]+\(%rsp/{n++; print "TAILSCAN " p " " l " " f " " $2 " " $3} END{print "TAILSCAN " p " " l " total=" n+0}'
+}
 finish() {
   local st=$? lines
   # lab/dynmysql: SCRIPTC_CLASSFLOW=report prints its lines in the build log; echo them, per build
@@ -97,6 +103,7 @@ if [ "$program" = rest ]; then
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
   [ -n "${SCRIPTC_CLASSFLOW:-}" ] && exit 0
+  [ -n "${TAILSCAN:-}" ] && { for a in "${arms[@]}"; do tailscan "$a"; done; exit 0; }
   # RESTREACH: the compiler's own diagnostics of each REST build (warnings, SC codes, fences, refusals) go to the log through LABECHO
   for side in "${sides[@]}"; do
     _bl=$BENCH_WORK/out/$side/zapo-rest-mysql-$BACKEND.build.log
@@ -133,6 +140,7 @@ for side in "${sides[@]}"; do
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
 [ -n "${SCRIPTC_CLASSFLOW:-}" ] && exit 0
+[ -n "${TAILSCAN:-}" ] && { for a in "${arms[@]}"; do tailscan "$a"; done; exit 0; }
 # lab/dynmysql: LABDUMP=1 uploads the emitted C of each side and stops. LABPATCH=<script under harness/> rewrites a copy of the candidate's
 # kept C by hand, rebuilds only the native stage (--from-kept) and A/Bs it as cand:patched against base:unpatched (same build).
 if [ -n "${LABDUMP:-}" ]; then
