@@ -35,7 +35,7 @@ say("d unknown", unknownValue);
 const asInterface: Proto.IConversation = conversation;
 say("e interface", asInterface);
 const omitted: Omit<Proto.IConversation, "messages"> = conversation;
-say("f omit", omitted);
+console.log("app f in", "messages" in omitted, "newJid" in omitted);
 say("g omit after", conversation);
 deliver({ kind: "conversations", value: conversation });
 deliver({ kind: "conversations", value: proto.Conversation.decode(bytes) });
