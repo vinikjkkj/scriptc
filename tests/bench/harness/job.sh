@@ -138,7 +138,7 @@ fi
 # lab/cpucore: CEIL=1 runs the codec ceiling programs (ceil.sh) with the first side's compiler, then stops
 if [ -n "${CEIL:-}" ]; then
   bash "$(dirname "${BASH_SOURCE[0]}")/ceil.sh" "$(cli_of ${sides[0]})" | tee "$BENCH_WORK/result-summary.txt"
-  exit 0
+  exit "${PIPESTATUS[0]}"
 fi
 # lab/cpucore: CYCWHITE=1 builds each side with the collector statistics, runs recv_1to1 once and lists what the collector freed (cycwhite.sh)
 if [ -n "${CYCWHITE:-}" ]; then
