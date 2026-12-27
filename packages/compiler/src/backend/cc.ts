@@ -238,7 +238,7 @@ const MBEDTLS_VERSION = "3.6.7";
  * vendor/README.md — update both together). Keys the per-target object
  * cache and joins the runtime fingerprint. Host builds never compile it —
  * they keep the historical system `-lz` link; the vendored copy exists so
- * zlib-using programs CROSS-compile (zig has no target sysroot libz). */
+ * zlib-using programs CROSS-compile and build with zig cc (zig has no sysroot libz). */
 const ZLIB_VERSION = "1.3.1";
 /** The vendored SQLite amalgamation's version — see vendor/README.md for
  * the release's published SHA3-256 and how it was checked. Bumping this
@@ -1625,19 +1625,19 @@ function vendorZlibDir(): string {
   return join(runtimeSrcDir(), "..", "vendor", "zlib");
 }
 
-/** The vendored zlib TUs behind CROSS-target zlib support: every root *.c
+/** The vendored zlib TUs behind CROSS-target and zig cc zlib support: every root *.c
  * except the gzFile file-I/O units (gz*.c — nothing in scr_zlib.c
  * references the gzFile API, and those TUs alone want unistd/io headers).
- * Host builds never touch this list — they link the system libz. */
+ * Other host builds never touch this list — they link the system libz. */
 const ZLIB_SOURCES = ["adler32.c", "compress.c", "crc32.c", "deflate.c", "infback.c", "inffast.c", "inflate.c", "inftrees.c", "trees.c", "uncompr.c", "zutil.c"];
 
 /** The zlib objects for one flavor, compiled lazily on the first zlib-using
- * CROSS build (~1s) and cached like the lre objects —
+ * cross or zig cc build (~1s) and cached like the lre objects —
  * vendor/.cache/zlib-<version>-<flavor>/*.o — with the same atomic-rename
  * publish (parallel first builds race safely; losers discard their work).
  * Plain is -Os, asan matches the final link so the sanitized lane
  * instruments the codec too. The flavor keys the driver and target exactly
- * like the lre flavor: only cross builds call this today, but the keying
+ * like the lre flavor: cross and zig cc builds call this, and the keying
  * must never hand a zig-built object set to a clang link off a shared
  * directory. */
 async function ensureZlibObjects(sanitize: boolean, driver: CcDriver): Promise<string[]> {
@@ -2867,11 +2867,12 @@ export async function compileC(opts: CcOptions): Promise<void> {
   // static builds only.
   // The engine-only build (SCR_ENGINE) links the same archive, so it shares the archive's libregexp and hooks too.
   const lreObjects = regex && !dynamic && !engineOnly ? await ensureLreObjects(opts.sanitize ?? false, driver) : [];
-  // Vendored zlib is the CROSS story only — host builds keep the exact
-  // historical `-lz` system link (see CcOptions.zlib). The native fetch's
-  // gzip decoder rides the same objects/link.
+  // Vendored zlib is for cross builds and for zig cc, which finds no libz on a
+  // Windows host; other host builds keep the historical `-lz` system link (see
+  // CcOptions.zlib). The native fetch's gzip decoder rides the same objects/link.
+  const vendorZlib = driver.target !== null || driver.argv[0] === "zig";
   const zlibObjects =
-    ((opts.zlib ?? false) || nativeFetch || (opts.fetchStatic ?? false)) && driver.target !== null
+    ((opts.zlib ?? false) || nativeFetch || (opts.fetchStatic ?? false)) && vendorZlib
       ? await ensureZlibObjects(opts.sanitize ?? false, driver)
       : [];
   // The vendored database engine — one object, both host and cross (the
@@ -3000,11 +3001,11 @@ export async function compileC(opts: CcOptions): Promise<void> {
     // libz on hosts, the vendored per-target objects on cross builds)
     // also serves the native fetch's gzip decoder — spread exactly once.
     ...(opts.zlib
-      ? driver.target !== null
+      ? vendorZlib
         ? ["-I", vendorZlibDir(), rt(join(rtDir, "scr_zlib.c")), ...zlibObjects]
         : [rt(join(rtDir, "scr_zlib.c")), "-lz"]
       : nativeFetch || fetchStatic
-        ? driver.target !== null
+        ? vendorZlib
           ? ["-I", vendorZlibDir(), ...zlibObjects]
           : ["-lz"]
         : []),
