@@ -2,7 +2,7 @@
 import { mangleRecordGcFree, mangleRecordRelease, mangleRecordTrace } from "./mangle.js";
 import type { IrModule } from "../ir/nodes.js";
 
-const ARM: "a" | "b" = "a";
+const ARM: "a" | "b" = "b";
 const MIN = { da: 4, dc: 5, td: 10 } as const;
 const TEARDOWN_MIN = 8;
 const walkers = new Set<string>();
