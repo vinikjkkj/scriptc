@@ -14,3 +14,12 @@ console.log(JSON.stringify(narrow))
 narrow.a = "A2"
 wide.b = "B2"
 console.log(wide.a, narrow.b, "extra" in narrow, JSON.stringify(narrow), JSON.stringify(wide))
+// the same where the extra member is optional, set on one value and not on the other
+interface Loose { a: string; extra?: string }
+interface Tight { a: string }
+const full: Loose = { a: "F", extra: "Y" }
+const bare: Loose = { a: "G" }
+for (const w of [full, bare]) {
+  const t: Tight = w
+  console.log(Object.keys(t).join("|"), JSON.stringify(t), "extra" in t)
+}

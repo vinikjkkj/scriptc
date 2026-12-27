@@ -2135,6 +2135,15 @@ function thisOwnedBy(node: ts.Node, fn: ts.Node | null): boolean {
   return false;
 }
 
+/** Why a value's own keys may not be the ones its shape lists. `helper` names the width copy that ended them and `under`
+ * is what the copied value already carried. */
+export interface KeyRisk {
+  why: "set" | "order" | "dyn";
+  detail: string;
+  helper?: string;
+  under?: KeyRisk;
+}
+
 export class Lowerer {
   /** A registration on a dyn receiver was left to the instance's `%eeReg` row (emitterRootsDisagree): synthesize the rows. */
   emitterRowsNeeded = false;
@@ -6394,7 +6403,9 @@ export class Lowerer {
    * this set is waived at the enumeration surfaces that read the index and still refuses at the ones that do not. */
   readonly indexedOrderRisks = new WeakSet<object>();
   readonly keyRiskLiterals = new Map<string, { why: "set" | "order" | "dyn"; detail: string }>();
-  readonly keyRiskHelpers = new Map<string, { why: "set" | "order" | "dyn"; detail: string }>();
+  readonly keyRiskHelpers = new Map<string, KeyRisk>();
+  /** The width helpers shape unification turned into the identity (see KeyRisk.helper). */
+  readonly closedWidthHelpers = new Set<string>();
   readonly keyRiskValues = new Map<string, { why: "set" | "order" | "dyn"; detail: string }>();
 
   /** THE RISK OF WHAT A FUNCTION RETURNS, keyed by IrFunction.name — which
@@ -6871,7 +6882,13 @@ export class Lowerer {
     }
     // A compiler-generated helper first (it is the more specific fact),
     // then the USER function's own return risk.
-    if (e.kind === "call") return this.keyRiskHelpers.get(e.callee) ?? this.keyRiskFnReturns.get(e.callee) ?? null;
+    if (e.kind === "call") {
+      const helper = this.keyRiskHelpers.get(e.callee);
+      if (helper === undefined) return this.keyRiskFnReturns.get(e.callee) ?? null;
+      // What the source itself carries stays if unification later closes this copy.
+      const under = helper.helper !== undefined && e.args.length === 1 ? this.exprKeyRisk(e.args[0]!) : null;
+      return under ? { ...helper, under } : helper;
+    }
     if (e.kind === "recordLit") {
       const own = this.keyRiskLiterals.get(this.keyRiskLocKey(e.loc));
       if (own) return own;
@@ -7693,11 +7710,12 @@ export class Lowerer {
           if (!other || (other.why === "order" && this.indexedOrderRisks.has(other))) continue;
         }
       }
-      const risk =
+      let risk: KeyRisk | null =
         (this.keyOrderReconciled ? null : u.risk) ??
         (u.ref !== null
           ? this.keyRiskValues.get(u.ref) ?? this.resolvePendingRisk(u.ref) ?? this.presenceOrderRisk(u.ref, u.loc)
           : this.deferredUseRisk(u));
+      while (risk?.helper !== undefined && this.closedWidthHelpers.has(risk.helper)) risk = risk.under ?? null;
       if (why) {
         console.error(
           `[keyrisk] ${u.loc.file}@${u.loc.start} ${u.crossing ? "CROSSING" : u.surface} ${u.ref ?? "-"} ` +
@@ -10565,17 +10583,6 @@ export class Lowerer {
     if (gained === undefined) return false;
     const have = new Set([...from.fields.map((f) => f.name), ...(unifiedGrowth.get(viewShapeKey(from.fields, from.indexValue)) ?? [])]);
     return gained.some((name) => !have.has(name));
-  }
-
-  /** The struct view below serves this pair: every member of the target sits in the source at the identical type, so the
-   * source's own struct is read and written as the target and neither shape has to change. */
-  servedByStructView(fromId: string, toId: string): boolean {
-    const from = this.shapes.get(fromId);
-    const to = this.shapes.get(toId);
-    if (from === undefined || to === undefined || !this.viewCapableShape(from) || !this.viewCapableShape(to)) return false;
-    if (from.indexValue !== undefined || to.indexValue !== undefined) return false;
-    if (structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue))) return false;
-    return to.fields.every((f) => from.fields.some((s) => s.name === f.name && typeEquals(s.type, f.type)));
   }
 
   /** The identity-preserving form of a record-to-record width coercion (value model, phase 1: members of scalar, string, union and
@@ -13645,6 +13652,7 @@ export class Lowerer {
     if (droppedByWidth.length > 0) {
       this.keyRiskHelpers.set(name, {
         why: "set",
+        helper: name,
         detail: `a width copy from ${fromId} into ${toId} ends ${droppedByWidth.map((f) => JSON.stringify(f.name)).join(", ")}`,
       });
     }
