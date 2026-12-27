@@ -11,9 +11,11 @@ const sh = (c) => { const r = spawnSync('bash', ['-c', c], { stdio: 'inherit' })
 writeFileSync(`${W}/incg.sh`, '#!/bin/bash\necho $$ | sudo tee "$LAB_CG/cgroup.procs" >/dev/null\nexec "$@"\n')
 chmodSync(`${W}/incg.sh`, 0o755)
 let seq = 0
+sh('echo +memory | sudo tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null; cat /sys/fs/cgroup/cgroup.controllers /sys/fs/cgroup/cgroup.subtree_control; stat -fc %T /sys/fs/cgroup')
 async function arm(rep, name, extra) {
   const cg = `${CG}.${seq++}`
   sh(`sudo mkdir -p ${cg}; sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null`)
+  sh(`ls ${cg}/memory.current ${cg}/memory.stat || true`)
   const env = { ...process.env, ...extra, LAB_CG: cg, SCR_LAB_WAKE: '1', ZAPO_BENCH_WAKE: '1' }
   const tag = `WAKE ${program} rep=${rep} arm=${name}`
   if (program === 'rest') {
