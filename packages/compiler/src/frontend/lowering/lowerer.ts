@@ -998,6 +998,7 @@ export function lowerToIr(
   const __t0 = performance.now();
   let reachable = discovery.discover(options.libRoots);
   discovery.settleViewDenials();
+  discovery.settleViewEdges();
   discovery.analyzeClassViews();
   // A record-to-record conversion lowered through the view grant makes its shapes views, and a later statement that spreads
   // such a record lowers differently once the source is one. Discovery runs again, from a fresh lowerer, until the grant set
@@ -1014,6 +1015,7 @@ export function lowerToIr(
     });
     reachable = discovery.discover(options.libRoots);
     discovery.settleViewDenials();
+    discovery.settleViewEdges();
     discovery.analyzeClassViews();
     if (grantSig() === before) break;
     resetClassFedInterfacesGrew();
@@ -4727,6 +4729,7 @@ export class Lowerer {
     }
     this.checkIdentityEdges();
     this.armKeyRiskFnReturns(functions);
+    this.settleViewEdgeRisks(functions);
     this.reportKeyEnumerationRisks();
     // SC6004 rides the same timing, and for a weaker reason: an advisory
     // needs no interning, so it only has to wait for the WRITE SET, which
@@ -6450,6 +6453,49 @@ export class Lowerer {
    * must not depend on which. */
   readonly keyRiskFnReturns = new Map<string, { why: "set" | "order" | "dyn"; detail: string }>();
 
+  /** Width copies that drop or may omit members: (source shape, target shape, helper). A source that is a view hands its
+   * object on (recordWidthHelper), so the pair needs the grant and its helper carries no key risk. */
+  private readonly viewEdges: { fromId: string; toId: string; helper: string }[] = [];
+  private readonly keptKeyRisks = new WeakSet<object>();
+
+  /** Discovery: an edge whose source some cast made a view grants its target, whichever of the two was lowered first. */
+  settleViewEdges(): void {
+    for (const e of this.viewEdges) {
+      const from = this.shapes.get(e.fromId);
+      const to = this.shapes.get(e.toId);
+      if (from === undefined || to === undefined) continue;
+      if (!viewShapeKeys.has(viewShapeKey(from.fields, from.indexValue)) || viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) continue;
+      this.noteViewCast({ kind: "record", shapeId: e.toId }, new Set());
+      viewConversionNoted = true;
+    }
+  }
+
+  /** A helper whose source records are only ever views (no literal builds the shape) ends no key. */
+  private settleViewEdgeRisks(functions: IrFunction[]): void {
+    const edges = this.viewEdges.filter((e) => this.isViewShape({ kind: "record", shapeId: e.fromId }) && this.isViewShape({ kind: "record", shapeId: e.toId }));
+    if (edges.length === 0) return;
+    const built = new Set<string>();
+    const seen = new Set<object>();
+    const walk = (n: unknown): void => {
+      if (n === null || typeof n !== "object" || seen.has(n)) return;
+      seen.add(n);
+      if (Array.isArray(n)) {
+        for (const x of n) walk(x);
+        return;
+      }
+      const o = n as Record<string, unknown>;
+      const t = o["type"] as IrType | undefined;
+      if (o["kind"] === "recordLit" && t?.kind === "record") built.add(t.shapeId);
+      for (const v of Object.values(o)) walk(v);
+    };
+    walk(functions);
+    walk(this.globalsList);
+    for (const e of edges) {
+      const risk = this.keyRiskHelpers.get(e.helper);
+      if (risk !== undefined && !built.has(e.fromId)) this.keptKeyRisks.add(risk);
+    }
+  }
+
   /** Bindings whose initializer carried NO risk when it was noted, kept
    * with the frame their local ids belong to so the question can be asked
    * again once the deferred facts (a callee's return risk) exist. Resolved
@@ -7764,11 +7810,12 @@ export class Lowerer {
           if (!other || (other.why === "order" && this.indexedOrderRisks.has(other))) continue;
         }
       }
-      const risk =
+      const found =
         (this.keyOrderReconciled ? null : u.risk) ??
         (u.ref !== null
           ? this.keyRiskValues.get(u.ref) ?? this.resolvePendingRisk(u.ref) ?? this.presenceOrderRisk(u.ref, u.loc)
           : this.deferredUseRisk(u));
+      const risk = found && this.keptKeyRisks.has(found) ? null : found;
       if (why) {
         console.error(
           `[keyrisk] ${u.loc.file}@${u.loc.start} ${u.crossing ? "CROSSING" : u.surface} ${u.ref ?? "-"} ` +
@@ -13813,6 +13860,25 @@ export class Lowerer {
     const fromT: IrType = { kind: "record", shapeId: fromId };
     const toT: IrType = { kind: "record", shapeId: toId };
     const r: IrExpr = { kind: "varRef", localId: "r.0", type: fromT, loc };
+    // A SOURCE THAT IS A VIEW hands its object on: a copy would write a prototype's inherited members as own keys and end
+    // the members the target does not name, where JavaScript's narrowed value is the same object.
+    const optional = (sh: IrRecordShape): boolean => sh.fields.some((f) => f.type.kind === "union" && this.armTag(f.type.unionId, UNDEFINED_T) >= 0);
+    let viaView = false;
+    if (
+      !from.tuple && !to.tuple && !from.indexValue && !to.indexValue && this.viewCapableShape(from) && this.viewCapableShape(to) &&
+      (droppedByWidth.length > 0 || optional(from) || optional(to)) &&
+      canDynCheckTo(toT, (id) => this.shapes.get(id), (id) => this.unions.get(id))
+    ) {
+      this.viewEdges.push({ fromId, toId, helper: name });
+      viaView = this.isViewShape(fromT) && this.isViewShape(toT);
+    }
+    const handOn: IrStmt[] = !viaView ? [] : [{
+      kind: "if",
+      cond: { kind: "recordIsView", obj: r, shapeId: fromId, type: BOOL, loc },
+      then: [{ kind: "return", value: { kind: "dynCheck", value: { kind: "recordView", obj: r, shapeId: fromId, type: DYN, loc }, type: toT, loc }, loc }],
+      else_: null,
+      loc,
+    }];
     // THE COPY CARRIES PRESENCE. The destination's own-key mask (when it
     // arms) says each member is own exactly when it is own in the source -
     // `ownIf` asks the same node every own-key surface asks. A member the
@@ -13835,6 +13901,7 @@ export class Lowerer {
       returnType: toT,
       locals: [{ id: "r.0", name: "r", type: fromT, mutable: true }],
       body: [
+        ...handOn,
         {
           kind: "return",
           value: {
