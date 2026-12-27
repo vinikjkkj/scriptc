@@ -8808,7 +8808,8 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
   /** Calls being lowered a second time for the arm where the receiver has no own properties. */
   const ownGateBypass = new WeakSet<ts.CallExpression>();
 
-  /** The value methods whose gated call splits on the receiver at run time: each answers a value of one static type, so both arms agree. */
+  /** The value methods whose gated call splits on the receiver at run time: each answers a value of one static type, so both arms agree.
+   * The numeric read/write families split the same way (hasExactNumericArgs). */
   const OWN_GATE_SPLIT: ReadonlySet<string> = new Set(["subarray", "slice", "toString"]);
 
   /** The arguments of a split call are lowered once per arm, so they may hold nothing that lowers to a declaration or a suspension. */
@@ -8826,10 +8827,12 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
    * String()) must see what it answered. A consumer that asks for the method's own type gets the typed form (L.ownSplitTyped), where the
    * check sits on the dynamic arm alone and the direct arm boxes nothing. */
   function splitOwnGatedCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, receiverIr: IrType): IrExpr | null {
-    if (!OWN_GATE_SPLIT.has(access.name.text) || L.exprOverrides.has(access.expression) || !call.arguments.every(lowersTwice)) return null;
     const name = access.name.text;
+    const numeric = own(BUF_NUM_METHODS, name) !== undefined || own(BUF_NUM_VAR_METHODS, name) !== undefined;
+    if (!(numeric || OWN_GATE_SPLIT.has(name)) || L.exprOverrides.has(access.expression) || !call.arguments.every(lowersTwice)) return null;
+    if (numeric && !hasExactNumericArgs(L, call, name)) return null;
     const onBuffer = bytesMemberDeclaredOnBuffer(L, access);
-    if (name === "toString" && !onBuffer) return null;
+    if ((numeric || name === "toString") && !onBuffer) return null;
     // 0: any flavor, 1: a plain typed array, 2: a Buffer
     const flavor = name === "subarray" ? 0 : onBuffer ? 2 : 1;
     const loc = locOf(call);
@@ -8863,15 +8866,31 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
       ownGateBypass.delete(call);
       L.exprOverrides.delete(access.expression);
     }
-    if (fast === null || (fast.type.kind !== "bytes" && fast.type.kind !== "string")) return null;
+    if (fast === null || (fast.type.kind !== (numeric ? "f64" : "bytes") && fast.type.kind !== (numeric ? "f64" : "string"))) return null;
     const cond: IrExpr = { kind: "libCall", fn: "bytes.takesNative", args: [ref(), { kind: "numLit", value: flavor, type: F64, loc }], type: BOOL, loc };
     const wrap = (then: IrExpr, else_: IrExpr, type: IrType): IrExpr => {
       const result: IrExpr = { kind: "ternary", cond, then, else_, type, loc };
       return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type, loc };
     };
+    // A numeric call whose value is dropped stays typed: nothing reads what an own method answered, and the direct arm boxes nothing.
+    if (numeric && ts.isExpressionStatement(call.parent)) {
+      const dropped: IrExpr = { kind: "seqExpr", stmts: [{ kind: "exprStmt", expr: slow, loc }], result: { kind: "numLit", value: 0, type: F64, loc }, type: F64, loc };
+      return wrap(fast, dropped, F64);
+    }
     const answer = wrap(L.coerceToExpected(fast, DYN), slow, DYN);
     L.ownSplitTyped.set(answer, wrap(fast, { kind: "dynCheck", value: slow, type: fast.type, loc }, fast.type));
     return answer;
+  }
+
+  /** The direct numeric accessors take a number in every position and a fixed count: a call with any other count or with an argument of
+   * another static type (an omitted-by-union offset, an `any`, a noAssert flag) keeps the dynamic call, which checks it as Node does. */
+  function hasExactNumericArgs(L: Lowerer, call: ts.CallExpression, name: string): boolean {
+    const write = name.startsWith("write");
+    const variable = own(BUF_NUM_VAR_METHODS, name) !== undefined;
+    const min = variable ? (write ? 3 : 2) : write ? 1 : 0;
+    const max = variable ? min : min + 1;
+    const n = call.arguments.length;
+    return n >= min && n <= max && call.arguments.every((a) => L.mapTypeOf(L.typeOf(a))?.kind === "f64");
   }
 
   export function lowerBytesMethodCall(L: Lowerer, call: ts.CallExpression,
