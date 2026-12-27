@@ -21854,6 +21854,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27793-buffer-int-accessors-range-edges-untyped.js": {
+   "order": [
+    "<repo>/tests/corpus/27793-buffer-int-accessors-range-edges-untyped.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27794-bigint-asn-shl-64-bit-edges.js": {
+   "order": [
+    "<repo>/tests/corpus/27794-bigint-asn-shl-64-bit-edges.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27795-untyped-literal-constant-keys.js": {
+   "order": [
+    "<repo>/tests/corpus/27795-untyped-literal-constant-keys.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
