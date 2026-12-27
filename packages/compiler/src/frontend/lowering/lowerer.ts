@@ -10764,19 +10764,37 @@ export class Lowerer {
       this.structViewShapes.add(expected.shapeId);
       this.recordViewShapes.add(expected.shapeId);
       const srcT = expr.type as IrType & { kind: "record" };
-      const held = this.declareHiddenLocal("%narrowsrc", srcT);
-      const ref = (): IrExpr => ({ kind: "varRef", localId: held.id, type: srcT, loc });
-      const result: IrExpr = {
-        kind: "ternary",
-        cond: { kind: "recordIsView", obj: ref(), shapeId: srcT.shapeId, type: BOOL, loc },
-        then: { kind: "dynCheck", value: { kind: "dynFrom", value: ref(), type: DYN, loc }, type: expected, loc },
-        else_: { kind: "recordSrcView", src: ref(), srcShapeId: srcT.shapeId, shapeId: expected.shapeId, type: expected, loc },
-        type: expected,
-        loc,
-      };
-      return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: held.id, init: expr, loc }], result, type: expected, loc };
+      return { kind: "call", callee: this.narrowViewHelper(srcT, expected, loc), args: [expr], type: expected, loc };
     }
     return { kind: "dynCheck", value: boxed, type: expected, loc };
+  }
+
+  /** The run-time choice of the narrowing above, as a function of the source: a conversion happens inside lifted width
+   * helpers as well as in program code, and the source is read twice. */
+  private narrowViewHelper(srcT: IrType & { kind: "record" }, toT: IrType & { kind: "record" }, loc: SrcLoc): string {
+    const key = `narrowview:${srcT.shapeId}:${toT.shapeId}`;
+    const existing = this.widthHelpers.get(key);
+    if (existing) return existing;
+    const name = `%view.narrow.${this.widthHelpers.size}`;
+    this.widthHelpers.set(key, name);
+    const ref = (): IrExpr => ({ kind: "varRef", localId: "s.0", type: srcT, loc });
+    const value: IrExpr = {
+      kind: "ternary",
+      cond: { kind: "recordIsView", obj: ref(), shapeId: srcT.shapeId, type: BOOL, loc },
+      then: { kind: "dynCheck", value: { kind: "dynFrom", value: ref(), type: DYN, loc }, type: toT, loc },
+      else_: { kind: "recordSrcView", src: ref(), srcShapeId: srcT.shapeId, shapeId: toT.shapeId, type: toT, loc },
+      type: toT,
+      loc,
+    };
+    this.liftedFns.push({
+      name,
+      params: [{ localId: "s.0", name: "s", type: srcT }],
+      returnType: toT,
+      locals: [{ id: "s.0", name: "s", type: srcT, mutable: true }],
+      body: [{ kind: "return", value, loc }],
+      loc,
+    });
+    return name;
   }
 
   /** A CLASS INSTANCE read through a record naming METHODS, as the same object (SEMANTICS #305's copy was the defect): the record is a
