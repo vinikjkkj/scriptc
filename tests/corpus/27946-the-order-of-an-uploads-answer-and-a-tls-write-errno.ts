@@ -3,6 +3,7 @@
 import * as fs from "node:fs";
 import * as http from "node:http";
 import * as https from "node:https";
+import * as net from "node:net";
 import * as tls from "node:tls";
 
 const key = fs.readFileSync("tests/fixtures/server/certs/localhost-key.pem");
@@ -20,7 +21,7 @@ function upload(secure: boolean, close: boolean): Promise<void> {
         res.end("too big");
       });
     };
-    const srv: http.Server = secure ? https.createServer({ key, cert }, answer) : http.createServer(answer);
+    const srv: net.Server = secure ? https.createServer({ key, cert }, answer) : http.createServer(answer);
     srv.listen(0, () => {
       const port = (srv.address() as any).port;
       const opts = { host: "localhost", port, ca, method: "POST", path: "/", headers: { "content-length": "4" } };
