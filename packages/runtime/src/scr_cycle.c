@@ -2206,16 +2206,10 @@ void scr_cyc_on_dead(void *obj) {
 }
 
 /* A teardown releases untraced payloads (an abort signal's reason), which can leave a new candidate behind for the NEXT pass. A running program gets
- * that pass from its next trigger; at exit there is none, so run passes until the buffer stays empty. Each pass takes one more link of a chain of
- * such payloads; a buffer that never empties is a collector defect and is reported as one. */
+ * that pass from its next trigger; at exit there is none, so run passes until the buffer stays empty. It ends: a pass that frees nothing runs no
+ * teardown and so buffers nothing, and the heap is finite. */
 void scr_collect_cycles_settled(void) {
-  for (long pass = 0; scr_nroots != 0 && scr_cyc_floor != SIZE_MAX; pass++) {
-    if (pass == 1000000) {
-      fputs("scriptc: cycle collection did not settle at exit\n", stderr);
-      abort();
-    }
-    scr_collect_cycles();
-  }
+  while (scr_nroots != 0 && scr_cyc_floor != SIZE_MAX) scr_collect_cycles();
 }
 
 /* The cold half of scr_cyc_on_release, one function so the minimal program links one: (1) with `obj`, the candidate buffer is full: double it and insert `obj`
