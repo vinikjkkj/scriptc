@@ -60,6 +60,8 @@ enum {
   SCRP_READABLE = 1u << 0,
   SCRP_WRITABLE = 1u << 1,
   SCRP_TIMER = 1u << 2,
+  /* the fd has an error or a hang-up pending (with READABLE/WRITABLE): the reader goes first, as libuv's does */
+  SCRP_ERROR = 1u << 3,
 };
 
 typedef struct {

@@ -226,6 +226,7 @@ int scrp_drain(ScrPoller *p, ScrPollerEvent *out, int max) {
       got |= SCRP_WRITABLE;
     got &= e->mask | SCRP_READABLE; /* EOF/err always reads; writes only if armed */
     if (got == 0) continue;
+    if ((ep & (EPOLLHUP | EPOLLERR)) != 0) got |= SCRP_ERROR;
     out[filled].udata = e->udata;
     out[filled++].events = got;
   }
