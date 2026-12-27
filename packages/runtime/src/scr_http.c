@@ -2574,6 +2574,7 @@ static void scr_http_on_connection(void *ctx, ScrNetSocket *sock) {
                                   &scr_http_conn_closed, conn, &scr_http_conn_free);
   scr_net_sock_set_native_idle(sock, &scr_http_conn_idle);
   scr_net_sock_set_native_events(sock, &scr_http_conn_timeout, &scr_http_conn_err);
+  scr_net_sock_set_role(sock, SCR_NET_ROLE_HTTP_SERVER);
   double t = srv->timeout_ms;
   if (t != 0 && !isnan(t)) scr_net_sock_set_timeout(sock, t);
 }
@@ -3853,6 +3854,7 @@ static void scr_http_client_leave_socket(ScrHttpConn *conn, ScrHttpClientReq *c)
   c->conn = NULL;
   conn->client = NULL;
   scr_net_sock_clear_native_reader(sock);
+  scr_net_sock_set_role(sock, SCR_NET_ROLE_HTTP_FREE);
   scr_net_sock_set_native_events(sock, NULL, NULL);
   scr_net_sock_release(scr_net_sock_resume(sock));
   scr_net_sock_release(sock);
@@ -4115,6 +4117,7 @@ static void scr_http_client_attach(ScrHttpClientReq *c, ScrNetSocket *sock /*mov
   scr_net_sock_set_native_reader(c->sock, &scr_http_conn_data, &scr_http_conn_eof,
                                   &scr_http_conn_closed, conn, &scr_http_conn_free);
   scr_net_sock_set_native_events(c->sock, &scr_http_client_sock_timeout, &scr_http_conn_err);
+  scr_net_sock_set_role(c->sock, SCR_NET_ROLE_HTTP_CLIENT);
   /* the transport (scr_tls.c's https) wraps the dialed socket before any
    * bytes go out — everything below buffers until its handshake ends */
   if (wrap) wrap(c->sock, wrap_ctx);
