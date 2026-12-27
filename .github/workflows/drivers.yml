@@ -1,11 +1,11 @@
 name: drivers
-run-name: textsize ${{ inputs.target }} ${{ inputs.tag }}
+run-name: textsize ${{ inputs.commits }} ${{ inputs.tag }}
 
 # lab/ram10-size: .text of the regex and regex-free programs on Windows (zig cc) at each commit of a list.
 on:
   workflow_dispatch:
     inputs:
-      target:
+      commits:
         description: Commits, oldest first, space separated
         required: true
       tag:
@@ -23,7 +23,7 @@ jobs:
     env:
       SCRIPTC_NO_BIN_CACHE: "1"
       SCRIPTC_CC: zigcc
-      COMMITS: ${{ inputs.target }}
+      COMMITS: ${{ inputs.commits }}
     defaults:
       run:
         shell: bash
