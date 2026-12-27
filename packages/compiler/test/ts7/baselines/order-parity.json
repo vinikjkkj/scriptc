@@ -21812,6 +21812,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27820-unknown-member-index-row.ts": {
+   "order": [
+    "<repo>/tests/corpus/27820-unknown-member-index-row.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27840-net-socket-buffer-released-after-backlog.ts": {
    "order": [
     "<repo>/tests/corpus/27840-net-socket-buffer-released-after-backlog.ts"
