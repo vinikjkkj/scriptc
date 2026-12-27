@@ -13,6 +13,26 @@ cp "$W/spec/proto/package.json" "$W/micro/"
 mkdir -p "$W/es" && python3 "$W/gen.py" "$W/es" && cp "$W/spec/proto/package.json" "$W/es/" || exit 3
 printf '{ "compilerOptions": { "target": "ES2020", "module": "CommonJS", "moduleResolution": "Node", "strict": true, "lib": ["ES2020", "dom"] } }\n' >"$W/tsconfig.json"
 cd "$W" || exit 3
+if [ "${CEIL:-}" = protorows ]; then
+  cp -r protorows protorun; printf '{"type":"commonjs"}\n' >protorun/package.json
+  for f in protorun/*.js; do
+    n=$(basename "$f" .js)
+    "$BENCH_NODE" "$f" >"$n.node" 2>&1
+    for sw in 0 1; do
+      for be in c llvm; do
+        if ! SCRIPTC_PROTOCLASS=$sw SCRIPTC_PROTOCLASS_WHY=1 "$BENCH_NODE" "$cli" build "$f" --backend $be -o row.bin >"$n-$sw-$be.log" 2>&1; then
+          echo "ROW $n sw=$sw $be BUILDFAIL $(grep -m2 'error' "$n-$sw-$be.log" | sed -E 's/^[^ ]+ - //' | cut -c1-160 | tr '\n' ' ')"; continue
+        fi
+        timeout 20 ./row.bin >"$n-$sw-$be.out" 2>&1; rc=$?
+        if cmp -s "$n.node" "$n-$sw-$be.out"; then echo "ROW $n sw=$sw $be SAME"
+        else echo "ROW $n sw=$sw $be DIFF rc=$rc"; diff "$n.node" "$n-$sw-$be.out" | head -12 | cut -c1-160 | sed "s/^/  $n sw=$sw $be /"; fi
+        rm -f row.bin
+      done
+    done
+    grep -E '\[protoclass\]' "$n-1-c.log" | sed -E 's# at [^ ]+:([0-9]+)# @\1#' | sort -u | cut -c1-200 | sed "s/^/PC $n /"
+  done
+  exit 0
+fi
 T=$(dirname "$cli")/../../../node_modules/typescript/bin/tsc
 "$BENCH_NODE" "$T" common.ts dyn.ts typed.ts mm.ts ram.ts ramt.ts es5main.ts es6main.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
 mkdir -p nodeout/spec/proto nodeout/micro nodeout/es
