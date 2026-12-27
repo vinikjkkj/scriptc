@@ -55,3 +55,5 @@ server.listen(0, () => {
     }, 10);
   });
 });
+
+process.on("exit", () => { process.exitCode = 1; });
