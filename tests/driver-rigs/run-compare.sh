@@ -37,7 +37,7 @@ if [ "${driver#ws-peer}" != "$driver" ]; then
         echo "$driver: binary $combo std$s SAME ($(wc -c < "$out/$driver.node.$s") bytes)"
       else
         echo "$driver: binary $combo std$s DIFFERS (node vs binary):"
-        diff "$out/$driver.node.$s" "$out/$driver.$combo.$s" | head -40
+        diff "$out/$driver.node.$s" "$out/$driver.$combo.$s" | head -300
         rc=1
       fi
     done
@@ -185,7 +185,7 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     echo "$driver: stdout SAME ($(wc -c < "$out/$driver.node.out") bytes)"
   else
     echo "$driver: stdout DIFFERS (node vs binary):"
-    diff "$out/$driver.node.out" "$out/$driver.bin.out" | head -40
+    diff "$out/$driver.node.out" "$out/$driver.bin.out" | head -300
     tail -40 "$out/$driver.bin.err"
     rc=1
   fi
@@ -203,7 +203,7 @@ for s in out err; do
     echo "$driver: std$s SAME ($(wc -c < "$out/$driver.node.$s") bytes)"
   else
     echo "$driver: std$s DIFFERS (node vs binary):"
-    diff "$out/$driver.node.$s" "$out/$driver.bin.$s" | head -40
+    diff "$out/$driver.node.$s" "$out/$driver.bin.$s" | head -300
     rc=1
   fi
 done
