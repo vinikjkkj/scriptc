@@ -808,6 +808,10 @@ struct ScrNetSocket {
   size_t bytes_read;                            /* bytes taken off the fd */
   bool did_read, end_emitted, finished;         /* readableDidRead, readableEnded, writableFinished */
   bool in_data_listeners;                       /* the program's 'data' listeners are running (see close_fd) */
+  /* what a write()/end() callback is told when the socket dies (scr_net_sock_fire_writes): Node has ONE write in flight and
+   * holds the rest; `inflight_end` is the bytes_written offset that in-flight one ends at */
+  size_t inflight_end, sent_at_death;
+  bool fin_sent, write_failed, died_connecting, destroyed_by_call;
   bool peer_cached;                             /* remote_cache/rport/rfam hold the peer (Node's _peername) */
   int rport, rfam;                              /* remotePort; 4 or 6 */
   int cork_n;                                   /* cork() depth: writes buffer until it reaches 0 */
@@ -1441,6 +1445,8 @@ static void scr_net_sock_close_fd(ScrNetSocket *s) {
   scr_net_sock_timer_cancel(s);
   scr_net_sock_attempt_cancel(s);
   if (s->fd >= 0) {
+    s->sent_at_death = s->bytes_written - (s->wlen - s->whead);
+    if (s->connecting) s->died_connecting = true;
     /* destroy() from inside this socket's own 'data' listeners: Node has read nothing past the chunk in hand, closes
      * with the rest unread and the peer is reset. Anywhere else Node's loop would have read what is queued. */
     scr_net_close_fd_drain(s->fd, !s->in_data_listeners);
@@ -1463,6 +1469,7 @@ static void scr_net_sock_maybe_finish_write(ScrNetSocket *s) {
   if (s->tops && s->t_est) s->tops->shutdown_write(s->tctx);
   shutdown(s->fd, SHUT_WR);
   s->wr_done = true;
+  s->fin_sent = true;
   if (s->finish_ls.n > 0) s->finish_pending = true; /* end(cb): the sweep fires it */
   if (s->destroy_on_finish) {
     /* destroySoon(): the FIN is out — tear down now (Node's 'finish'-then-
@@ -1489,6 +1496,7 @@ static void scr_net_sock_io_fail(ScrNetSocket *s, const char *syscall, int err) 
     s->pending_obj = e;
   }
   s->had_error = true;
+  if (strcmp(syscall, "write") == 0) s->write_failed = true;
   scr_net_sock_close_fd(s);
 }
 
@@ -1559,6 +1567,7 @@ static void scr_net_sock_write_raw(ScrNetSocket *s, const char *data, size_t len
   if (pre_dial || s->connecting || s->wlen > s->whead || (s->tops && !s->t_est) || s->cork_n > 0) {
     /* mid-connect and mid-handshake bytes buffer; the flush after
      * 'connect'/establishment sends them */
+    if (s->wlen == s->whead) s->inflight_end = s->bytes_written;
     scr_net_sock_buffer(s, data, len);
     scr_net_sock_update_write(s);
     return;
@@ -1574,6 +1583,7 @@ static void scr_net_sock_write_raw(ScrNetSocket *s, const char *data, size_t len
     }
   }
   if ((size_t)sent < len) {
+    s->inflight_end = s->bytes_written;
     scr_net_sock_buffer(s, data + sent, len - (size_t)sent);
     scr_net_sock_update_write(s);
   }
@@ -1594,6 +1604,8 @@ static void scr_net_sock_flush(ScrNetSocket *s) {
     }
     if (sent > 0) scr_net_sock_touch(s);
     s->whead += (size_t)sent;
+    /* the in-flight write is out: what was held behind it goes as one */
+    if (s->wlen > s->whead && s->bytes_written - (s->wlen - s->whead) >= s->inflight_end) s->inflight_end = s->bytes_written;
   }
   if (s->wlen == s->whead) {
     s->whead = s->wlen = 0;
@@ -1848,6 +1860,8 @@ static void scr_net_sock_connect_done(ScrNetSocket *s) {
  * attempt failed with this errno. */
 static void scr_net_sock_connect_done_err(ScrNetSocket *s, int err) {
   s->connecting = false;
+  if (err != 0) s->died_connecting = true; /* a later address that connects clears it */
+  else s->died_connecting = false;
   /* this attempt has ANSWERED (either way): its budget is spent, and a
    * stale timer must not fire into the next attempt's fd */
   scr_net_sock_attempt_cancel(s);
@@ -3095,6 +3109,7 @@ static void scr_net_sock_destroy_err(ScrNetSocket *s, ScrDyn *err) {
   ScrError *e = err == NULL ? scr_net_coded_err("ERR_SOCKET_CLOSED", "Socket is closed")
                 : scr_dyn_instanceof_error(err) ? scr_error_from_dyn(err) : scr_error_wrap_nonerr(err);
   scr_net_sock_note_error(s, e->message, e);
+  s->destroyed_by_call = true;
   s->wr_ending = true;
   s->wr_done = true;
   s->rd_eof = true;
@@ -3178,6 +3193,8 @@ static void scr_net_sock_revive(ScrNetSocket *s) {
   s->wr_done = false;
   s->finish_pending = false;
   s->destroy_on_finish = s->destroy_due = false;
+  s->fin_sent = s->write_failed = s->died_connecting = s->destroyed_by_call = false;
+  s->inflight_end = s->sent_at_death = s->bytes_written;
   s->had_error = false;
   s->close_undef = false;
   s->emit_close = false;
@@ -4508,12 +4525,18 @@ void scr_net_sock_on_finish(ScrNetSocket *s, ScrClosure *cb /*moves*/) {
 
 /* write(chunk, callback): fires when the write buffer drains (this
  * surface's flush moment), from the sweep. */
-void scr_net_sock_on_write_flush(ScrNetSocket *s, ScrClosure *cb /*moves*/) {
+/* wcb_ls holds write() and end() callbacks in call order: the entry's `fn` is the bytes_written offset the call ends at,
+ * `once` is true for a write() and false for an end(), which waits for the FIN. */
+static void scr_net_sock_await(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool is_write) {
   if (LISTEN_DEAD(s)) {
     scr_closure_release(cb);
     return;
   }
-  scr_net_ls_add(&s->wcb_ls, cb, NULL, true);
+  scr_net_ls_add(&s->wcb_ls, cb, (void *)(uintptr_t)s->bytes_written, is_write);
+}
+
+void scr_net_sock_on_write_flush(ScrNetSocket *s, ScrClosure *cb /*moves*/) {
+  scr_net_sock_await(s, cb, true);
 }
 
 double scr_net_sock_bytes_written(ScrNetSocket *s) { return (double)s->bytes_written; }
@@ -4683,6 +4706,7 @@ void scr_net_sock_destroy(ScrNetSocket *s) {
   if (s->fd < 0 && !s->in_registry) return;
   s->rd_eof = true;
   s->wr_done = true;
+  s->destroyed_by_call = true;
   scr_net_sock_close_fd(s); /* 'close' fires at the next sweep */
 }
 
@@ -5216,12 +5240,56 @@ static void scr_net_proto_sweep(void) {
   }
 }
 
+/* Set by the checked-dynamic path, the only one that registers write()/end() callbacks. Takes `err` (may be NULL). */
+static void (*scr_net_wcb_call)(ScrNetSocket *, ScrClosure *, ScrError *) = NULL;
+
+/* The head of wcb_ls can be answered now: its bytes are out (an end(): the FIN too), or the socket is dead. */
+static bool scr_net_wcb_ready(const ScrNetSocket *s) {
+  if (s->wcb_ls.n == 0 || s->pending_err) return false; /* 'error' goes first */
+  if (s->emit_close || s->close_emitted) return !s->died_connecting || s->close_emitted; /* never connected: after 'close' */
+  if (s->wlen != s->whead) return false;
+  return s->wcb_ls.ls[0].once || s->fin_sent;
+}
+
+/* The error a callback is called with on a dead socket, NULL when its call had completed. */
+static ScrError *scr_net_wcb_error(ScrNetSocket *s, size_t at, bool is_write) {
+  if (s->died_connecting) {
+    return scr_net_coded_err("ERR_SOCKET_CLOSED_BEFORE_CONNECTION", "Socket closed before the connection was established");
+  }
+  if (is_write) {
+    if (at <= s->sent_at_death) return NULL;
+  } else {
+    if (s->fin_sent && !s->destroyed_by_call) return NULL;
+    if (s->inflight_end <= s->sent_at_death) return scr_net_coded_err("ERR_STREAM_DESTROYED", "Cannot call end after a stream was destroyed");
+    at = s->inflight_end;
+  }
+  /* Node: the write in flight is cancelled (or meets the write error itself); those held behind it get the socket's error,
+   * which without one is the same cancellation */
+  if (s->errored_obj && (at > s->inflight_end || s->write_failed)) return scr_error_retain(s->errored_obj);
+  ScrError *e = scr_net_coded_err("ECANCELED", "write ECANCELED");
+  scr_error_set_ext_sys(e, ECANCELED, "write", NULL, false, 0);
+  return e;
+}
+
+static void scr_net_sock_fire_writes(ScrNetSocket *s) {
+  /* a callback that writes again waits for the next pass */
+  for (size_t left = s->wcb_ls.n; left > 0 && scr_net_wcb_ready(s); left--) {
+    ScrNetL head = s->wcb_ls.ls[0];
+    memmove(s->wcb_ls.ls, s->wcb_ls.ls + 1, --s->wcb_ls.n * sizeof *s->wcb_ls.ls);
+    ScrError *e = s->emit_close || s->close_emitted ? scr_net_wcb_error(s, (size_t)(uintptr_t)head.fn, head.once) : NULL;
+    scr_net_wcb_call(s, head.cb, e);
+    if (e) scr_error_release(e);
+    scr_closure_release(head.cb);
+    if (scr_exc_pending()) return;
+  }
+}
+
 static bool scr_net_flags_pending(void) {
   if (scr_net_proto_pending()) return true;
   for (ScrNetSocket *s = scr_net_socks; s; s = s->next) {
     if (s->pending_err || (s->emit_close && !s->close_emitted)) return true;
     if (s->destroy_due || (s->finish_pending && s->finish_ls.n > 0)) return true;
-    if (s->wcb_ls.n > 0 && (s->wlen == s->whead || s->fd < 0)) return true;
+    if (scr_net_wcb_ready(s)) return true;
     /* bytes already out of the kernel with a consumer waiting — decrypted
      * plaintext inside a transport, or unshifted bytes in the receive
      * buffer: the poller can't re-signal them, the sweep must deliver */
@@ -5402,8 +5470,16 @@ static bool scr_net_sock_emit_close(ScrNetSocket *sock, size_t due_floor) {
     sock->native_closed(sock->native_ctx);
     if (scr_exc_pending()) return false;
   }
+  /* Node counts what reached the handle: the write in flight whole, nothing held behind it */
+  if (!sock->died_connecting && sock->wlen > sock->whead && sock->inflight_end > sock->sent_at_death) {
+    sock->bytes_written = sock->inflight_end;
+  }
+  /* write callbacks come before 'close', but after it on a socket that never connected */
+  if (!sock->died_connecting) scr_net_sock_fire_writes(sock);
+  if (scr_exc_pending()) return false;
   scr_net_sock_drop_buffers(sock); /* before the listeners: Node shows them writableLength 0 */
   scr_net_fire_close(&sock->close_ls, sock, SCR_DYNH_NET_SOCKET, sock->had_error, sock->close_undef);
+  if (sock->died_connecting && !scr_exc_pending()) scr_net_sock_fire_writes(sock);
   /* a 'close' listener that connect()ed this socket again (Node: the same
    * object lives on): the new life is registered and owns the state, so
    * the settle below must not drop its listeners or unregister it */
@@ -5700,17 +5776,11 @@ static void scr_net_sweep(void) {
         return;
       }
     }
-    if (sock->wcb_ls.n > 0 && (sock->wlen == sock->whead || sock->fd < 0)) {
-      /* write(chunk, cb): the buffer drained (this surface's flush
-       * moment) — the callbacks fire off the sweep, never the writing
-       * stack. A dead socket fires them too (the buffered bytes are
-       * gone either way; Node errors them — documented divergence,
-       * the no-backpressure stance). */
-      scr_net_fire0_this(&sock->wcb_ls, sock, SCR_DYNH_NET_SOCKET);
-      if (scr_exc_pending()) {
-        scr_net_sock_release(sock);
-        return;
-      }
+    /* write(chunk, cb) and end(cb) fire off the sweep, never the writing stack */
+    scr_net_sock_fire_writes(sock);
+    if (scr_exc_pending()) {
+      scr_net_sock_release(sock);
+      return;
     }
     if (sock->wr_done) sock->finished = true; /* the FIN went a sweep ago: Node's 'finish' has run */
     if (sock->finish_pending) {
@@ -5727,6 +5797,11 @@ static void scr_net_sweep(void) {
     }
     if (sock->pending_err) {
       if (!scr_net_sock_fire_pending_error(sock)) {
+        scr_net_sock_release(sock);
+        return;
+      }
+      scr_net_sock_fire_writes(sock); /* the callbacks an 'error' held back */
+      if (scr_exc_pending()) {
         scr_net_sock_release(sock);
         return;
       }
@@ -6392,6 +6467,50 @@ static bool scr_net_sock_meta_event(ScrNetSocket *s, const char *meta, ScrDyn *a
   return ok;
 }
 
+/* The Error a write() is refused with, NULL when the stream takes it. */
+static ScrError *scr_net_sock_write_refusal(const ScrNetSocket *s) {
+  if (s->end_emitted && !s->allow_half) return scr_net_coded_err("EPIPE", "This socket has been ended by the other party");
+  if (!s->destroyed_by_call && s->wr_ending) return scr_net_coded_err("ERR_STREAM_WRITE_AFTER_END", "write after end");
+  if (s->destroyed_by_call || s->emit_close || s->close_emitted) {
+    return scr_net_coded_err("ERR_STREAM_DESTROYED", "Cannot call write after a stream was destroyed");
+  }
+  return NULL;
+}
+
+static void scr_net_wcb_apply(ScrDyn *fn, const ScrError *e) {
+  ScrDyn *arg = e ? scr_dyn_from_error(e) : scr_dyn_new_null();
+  ScrDyn *r = scr_dyn_call(fn, &arg, 1, "callback");
+  if (r != NULL) scr_dyn_release(r);
+  scr_dyn_release(arg);
+}
+
+static void scr_net_wcb_call_dyn(ScrNetSocket *s, ScrClosure *cb, ScrError *e) {
+  ScrDyn *fn = scr_dyn_listener_fn(cb);
+  scr_dyn_this_push(s, SCR_DYNH_NET_SOCKET);
+  scr_net_wcb_apply(fn, e);
+  scr_dyn_this_pop();
+  scr_dyn_release(fn);
+}
+
+static void scr_net_wcb_tick_run(ScrClosure *clo) {
+  ScrDyn *fn = (ScrDyn *)scr_box_get_ref(clo->caps[0]); /* +1 */
+  ScrDyn *arg = (ScrDyn *)scr_box_get_ref(clo->caps[1]); /* +1 */
+  ScrDyn *r = scr_dyn_call(fn, &arg, 1, "callback");
+  if (r != NULL) scr_dyn_release(r);
+  scr_dyn_release(fn);
+  scr_dyn_release(arg);
+}
+
+static void scr_net_wcb_tick(ScrDyn *cb, ScrError *e /*moves*/) {
+  ScrClosure *clo = scr_closure_new((void *)scr_net_wcb_tick_run, 2);
+  clo->caps[0] = scr_box_new_dyn();
+  scr_box_set_ref(clo->caps[0], scr_dyn_retain(cb));
+  clo->caps[1] = scr_box_new_dyn();
+  scr_box_set_ref(clo->caps[1], scr_dyn_from_error(e));
+  scr_error_release(e);
+  scr_next_tick(clo);
+}
+
 static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *method,
                                         ScrDyn *const *args, size_t argc, const char *what) {
   ScrNetSocket *s = (ScrNetSocket *)h;
@@ -6494,11 +6613,17 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
       scr_dyn_arg_type_fail("chunk", "of type string or an instance of Buffer or Uint8Array", chunk);
       return NULL;
     }
+    ScrDyn *cb = argc > 1 && args[1]->kind == SCR_DYN_FUNC ? args[1] : NULL;
+    /* a write() the stream refuses answers its callback on the next tick */
+    ScrError *refused = NULL;
+    if (cb != NULL && s->ns_state != SCR_NET_NS_IDLE) refused = scr_net_sock_write_refusal(s);
     if (chunk->kind == SCR_DYN_STR) scr_net_sock_write_str(s, chunk->v.str);
     else scr_net_sock_write_bytes(s, chunk->v.bytes);
-    if (argc > 1 && args[1]->kind == SCR_DYN_FUNC) {
-      /* write(chunk, cb): fires when the buffer drains (sweep-deferred) */
-      scr_net_sock_on_write_flush(s, scr_dyn_listener_closure0(args[1]));
+    if (refused != NULL) {
+      scr_net_wcb_tick(cb, refused);
+    } else if (cb != NULL) {
+      scr_net_wcb_call = &scr_net_wcb_call_dyn;
+      scr_net_sock_await(s, scr_dyn_listener_closure0(cb), true);
     }
     return scr_dyn_new_bool(true); /* backpressure is not modeled (SEMANTICS.md) */
   }
@@ -6511,7 +6636,13 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
     } else if (argc > 1 && args[1]->kind == SCR_DYN_FUNC) {
       cb = args[1]; /* end(chunk, callback) */
     }
-    if (cb != NULL) scr_net_sock_on_finish(s, scr_dyn_listener_closure0(cb));
+    /* Node never calls end(cb) on a destroyed stream */
+    const bool destroyed = s->destroyed_by_call || s->emit_close || s->close_emitted;
+    if (cb != NULL && s->ns_state == SCR_NET_NS_IDLE) scr_net_sock_on_finish(s, scr_dyn_listener_closure0(cb));
+    else if (cb != NULL && !destroyed) {
+      scr_net_wcb_call = &scr_net_wcb_call_dyn;
+      scr_net_sock_await(s, scr_dyn_listener_closure0(cb), false);
+    }
     if (chunk->kind == SCR_DYN_STR) scr_net_sock_end_str(s, chunk->v.str);
     else if (chunk->kind == SCR_DYN_BYTES) scr_net_sock_end_bytes(s, chunk->v.bytes);
     else if (chunk->kind == SCR_DYN_UNDEF || argc == 0) scr_net_sock_end(s);
