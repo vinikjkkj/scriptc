@@ -88,6 +88,24 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   case "$rig" in *114) sha=cdd1464f09f5ccd9944e501be2902a059efc8c76 ;; *) sha=1147011e218eff028b4b7ebcbf7aa7a3f8dc7284 ;; esac
   mkdir -p "$rig/tree"
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
+  # The leak hunt: ours alone under the heap map (or, built -asan, under the RC audit), rounds of reconnects.
+  if [ "${driver#zapo-proxy114leak}" != "$driver" ]; then
+    export ZAPO_KINDS=socks
+    if [ "${driver%-asan}" = "$driver" ]; then
+      gcc -O2 -fPIC -shared -o "$out/heapsite.so" "$here/zapo-proxy/heapsite.c" -lpthread || exit 1
+      export ZAPO_HS_DIR=$out ZAPO_ROUNDS=20 ZAPO_CASES="1:1024 5:1024 1:8192"
+    else
+      export SCRIPTC_RC_AUDIT=1 ZAPO_ROUNDS=6 ZAPO_CASES="1:1024 5:1024"
+    fi
+    ( cd "$rig/tree" && ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 2400 node --no-warnings --import tsx "$scenario" "$bin" ) > "$out/$driver.bin.out" 2> "$out/$driver.bin.err"
+    echo "peer exit=$?"
+    grep -E '^==|after every' "$out/$driver.bin.out"
+    grep '^MEM ' "$out/$driver.bin.err"
+    grep -iE -A12 'leak|RC audit|AddressSanitizer' "$out/$driver.bin.err" | head -120
+    [ "${driver%-asan}" = "$driver" ] && python3 -I "$here/zapo-proxy/roundsdiff.py" "$bin" "$out"
+    rm -f "$out"/*.hs.[0-9]*
+    exit 0
+  fi
   # The measured twin: Node and the binary in turn, three times each, then one profiled run of the binary.
   if [ "$driver" = zapo-proxy114cuts ]; then
     gcc -O2 -fPIC -shared -o "$out/heapsite.so" "$here/zapo-proxy/heapsite.c" -lpthread || exit 1
@@ -147,8 +165,8 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     tail -40 "$out/$driver.bin.err"
     rc=1
   fi
-  grep -h '^MEM ' "$out/$driver.node.err" | sed 's/^/node /'
-  grep -h '^MEM ' "$out/$driver.bin.err" | sed 's/^/bin  /'
+  grep -h -E '^(MEM|ENDS) ' "$out/$driver.node.err" | sed 's/^/node /'
+  grep -h -E '^(MEM|ENDS) ' "$out/$driver.bin.err" | sed 's/^/bin  /'
   exit $rc
 fi
 timeout 300 node --no-warnings "$entry" > "$out/$driver.node.out" 2> "$out/$driver.node.err"

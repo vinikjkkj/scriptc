@@ -30,7 +30,7 @@ const sharedAgent = (): https.Agent => {
 };
 
 const payload = (index: number): Uint8Array => {
-  const bytes = new Uint8Array(1024 * 1024 + 4321);
+  const bytes = new Uint8Array((Number(process.env["ZAPO_MEDIA_KB"] ?? "0") || 1024) * 1024 + 4321);
   for (let i = 0; i < bytes.length; i++) bytes[i] = (i * 31 + (i >>> 8) * 7 + index) & 0xff;
   return bytes;
 };

@@ -68,6 +68,9 @@ const refuses = (target: number): boolean => {
   return true;
 };
 const open = new Set<any>();
+// How the client's side of each tunnel ends: a FIN ('end' here), or an error (ECONNRESET is an RST).
+const ends = { fin: 0, errors: {} as Record<string, number> };
+const finned = new Set<any>();
 const count = (target: number): void => {
   if (socketPorts.has(target)) tunnels.socket++;
   else tunnels.media++;
@@ -75,6 +78,11 @@ const count = (target: number): void => {
 const join_ = (socket: any, upstream: any): void => {
   dialed.add(upstream.localPort);
   open.add(socket);
+  socket.on("end", () => {
+    ends.fin++;
+    finned.add(socket);
+  });
+  socket.on("error", (error: any) => (ends.errors[error.code] = (ends.errors[error.code] ?? 0) + 1));
   socket.on("close", () => open.delete(socket));
   upstream.on("error", () => socket.destroy());
   socket.on("error", () => upstream.destroy());
@@ -146,13 +154,21 @@ await new Promise<void>((done) => socks.listen(0, "127.0.0.1", done));
 const out: string[] = [];
 let failures = 0;
 for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
-  for (const [sessions, dies] of [[2, false], [5, false], ...(kind === "bare" ? [] : [[2, true]])] as [number, boolean][]) {
+  // ZAPO_CASES="sessions:mediaKB ..." is the leak hunt: those cases alone, sampled by the heap map after every round.
+  const asked = process.env.ZAPO_CASES?.split(" ").map((c) => c.split(":").map(Number));
+  const cases = asked?.map(([n, kb]) => [n, false, kb] as const)
+    ?? ([[2, false], [5, false], ...(kind === "bare" ? [] : [[2, true]])] as [number, boolean][]).map(([n, d]) => [n, d, 0] as const);
+  for (const [sessions, dies, mediaKb] of cases) {
     const rounds = dies ? 1 : Number(process.env.ZAPO_ROUNDS ?? 6);
-    const label = `${kind} x${sessions}${dies ? " dead proxy" : ""}`;
+    const label = `${kind} x${sessions}${dies ? " dead proxy" : ""}${mediaKb > 0 ? ` media ${mediaKb}K` : ""}`;
+    const census = process.env.ZAPO_HS_DIR;
     dead = "none";
     refused.socket = refused.media = 0;
     tunnels = { socket: 0, media: 0 };
     let round = 0;
+    ends.fin = 0;
+    ends.errors = {};
+    finned.clear();
     accepted.length = 0;
     dialed.clear();
     const servers: any[] = [];
@@ -188,6 +204,10 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         ZAPO_KIND: kind,
         ZAPO_SESSIONS: String(sessions),
         ZAPO_ROUNDS: String(rounds),
+        ...(mediaKb > 0 ? { ZAPO_MEDIA_KB: String(mediaKb) } : {}),
+        ...(census !== undefined
+          ? { LD_PRELOAD: `${census}/heapsite.so`, HS_ONLY: exe!.split("/").pop(), HS_OUT: `${census}/${kind}-${sessions}-${mediaKb}.hs`, SCR_CYCLE_ARENA: "0" }
+          : {}),
         ...Object.fromEntries(
           servers.flatMap((s, i) => [
             [`ZAPO_WS_URL_${i}`, s.url],
@@ -203,7 +223,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     const said: string[][] = Array.from({ length: sessions }, () => []);
     const phone: string[][] = Array.from({ length: sessions }, () => []);
     const rest: string[] = [];
-    const samples: { sockets: number; rss: number; tunnels: number }[] = [];
+    const samples: { sockets: number; rss: number; tunnels: number; halfClosed: number }[] = [];
     let waiting: { line: string; done: () => void }[] = [];
     const seen = new Set<string>();
     const appLine = (line: string): Promise<void> =>
@@ -331,7 +351,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
               }
             }
             phone[i]!.push(`phone got document ${sent.fileName} ${bytes?.length} ${bytes === null ? "?" : sha(bytes)}`);
-            const gift = new Uint8Array(1024 * 1024 + 777 + i);
+            const gift = new Uint8Array((mediaKb > 0 ? mediaKb * 1024 : 1024 * 1024) + 777 + i);
             for (let k = 0; k < gift.length; k++) gift[k] = (k * 13 + (k >>> 11) + 5 + i) & 0xff;
             const blob = await server.publishMediaBlob({ mediaType: "document", plaintext: gift });
             phone[i]!.push(`phone sends document ${gift.length} ${sha(gift)}`);
@@ -362,7 +382,11 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         } catch {
           // not Linux
         }
-        samples.push({ sockets, rss, tunnels: open.size });
+        samples.push({ sockets, rss, tunnels: open.size, halfClosed: [...open].filter((s) => finned.has(s)).length });
+        if (census !== undefined) {
+          client.kill("SIGUSR2"); // the client idles for two seconds after saying so
+          await new Promise<void>((done) => setTimeout(done, 1500));
+        }
       }
       code = await within("exit", exited);
     } catch (error) {
@@ -370,6 +394,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     }
     client.kill();
     const direct = accepted.filter((p) => !dialed.has(p)).length;
+    console.error(`ENDS ${label} fin=${ends.fin} errors=${JSON.stringify(ends.errors)} open=${samples.map((s) => s.tunnels).join(",")} of which finned=${samples.map((s) => s.halfClosed).join(",")}`);
     console.error(`MEM ${label} accepted=${accepted.length} direct=${direct} refused=${refused.socket}/${refused.media} sockets=${samples.map((s) => s.sockets).join(",")} rssKB=${samples.map((s) => s.rss).join(",")} tunnels=${samples.map((s) => s.tunnels).join(",")} opened socket=${tunnels.socket} media=${tunnels.media}`);
     const flat = samples.length === rounds && samples.every((s) => s.tunnels === 0 && s.sockets === samples[0]!.sockets);
     // bare is the positive control of the direct counter: nothing tunnels, and it must see the connections
