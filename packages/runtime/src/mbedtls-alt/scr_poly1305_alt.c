@@ -1,5 +1,6 @@
 /* MBEDTLS_POLY1305_ALT: Poly1305 (RFC 8439) over 64x64->128 multiplications in limbs of 44, 44 and 42 bits, four blocks per reduction
  * with the powers of r, where mbedTLS does one block in 32-bit limbs. Constant time: no table and no secret-dependent branch. */
+#define MBEDTLS_ALLOW_PRIVATE_ACCESS
 #include "mbedtls/build_info.h"
 
 #if defined(MBEDTLS_POLY1305_C) && defined(MBEDTLS_POLY1305_ALT)

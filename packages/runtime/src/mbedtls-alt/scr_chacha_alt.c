@@ -1,6 +1,7 @@
 /* MBEDTLS_CHACHA20_ALT: ChaCha20 (RFC 8439) eight blocks at once with AVX2 where the CPU has it, else four at once with SSSE3 (inside
  * the x86-64-v2 baseline). The argument checks, the partial blocks and the counter exhaustion follow mbedTLS 3.6's chacha20.c. Constant
  * time: additions, XORs and fixed rotations, no table and no secret-dependent branch. */
+#define MBEDTLS_ALLOW_PRIVATE_ACCESS
 #include "mbedtls/build_info.h"
 
 #if defined(MBEDTLS_CHACHA20_C) && defined(MBEDTLS_CHACHA20_ALT)
