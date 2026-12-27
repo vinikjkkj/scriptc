@@ -21956,6 +21956,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27947-a-completed-write-is-told-while-a-later-one-waits.ts": {
+   "order": [
+    "<repo>/tests/corpus/27947-a-completed-write-is-told-while-a-later-one-waits.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2791-compound-assignment-in-value-position.js": {
    "order": [
     "<repo>/tests/corpus/2791-compound-assignment-in-value-position.js"
