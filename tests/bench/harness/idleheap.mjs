@@ -23,22 +23,21 @@ async function run(label, prefix, bin, dump) {
     const env = { ...process.env, RR_OUT: `${out}/${db}`, RR_APPDIR: `${W}/rest`, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, RR_HS_SIG: '1', RR_SMAPS_EXE: basename(bin) }
     const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, ...prefix], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
     console.log(`run ${label}: exit=${r.status}`)
-    for (const l of r.stdout.toString().split('\n')) if (l.startsWith('IDLEAT') || l.startsWith('LABCOLLECT')) console.log(`${l} [run ${label}]`)
+    for (const l of r.stdout.toString().split('\n')) if (l.startsWith('IDLEAT') || l.startsWith('LABQUIET')) console.log(`${l} [run ${label}]`)
   } else {
     const store = program.replace('messaging-', '')
     if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
     const p = spawn(prefix[0], prefix.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1' }, stdio: ['ignore', 'pipe', 'pipe'] })
-    p.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABCOLLECT')) console.log(l) })
+    p.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABQUIET')) console.log(l) })
     const armed = new Set()
     p.stdout.on('data', (d) => {
       for (const [n, tag] of [[1, 'before'], [2, 'after']]) if (!armed.has(n) && d.toString().includes(`@@IDLE ${tag} begin`)) {
         armed.add(n)
+        if (label === 'A') { setTimeout(() => p.kill('SIGURG'), 500); setTimeout(() => p.kill('SIGURG'), 9000) }
         setTimeout(async () => {
           try { console.log(`IDLEAT ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
           if (label === 'A') {
             // the shipped binary: resident before and after a full collection
-            p.kill('SIGURG')
-            await new Promise((r) => setTimeout(r, 2000))
             try { console.log(`IDLEAT_COLLECTED ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
             return
           }

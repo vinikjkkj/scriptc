@@ -58,7 +58,7 @@ const onOut = (d: Buffer) => { const s = d.toString(); log.write(s); buf += s
         const q = l.indexOf('[qr] ')
         if (q >= 0 && !l.includes('ttlMs=') && l.split(',').length >= 5) resolveQr(l.slice(q + 5)) } }
 client.stdout.on('data', onOut); client.stderr.on('data', onOut)
-client.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABCOLLECT')) console.log(l) })
+client.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABQUIET')) console.log(l) })
 let exited: any = null
 const times: any = { spawn: Date.now() - t0 }
 client.on('exit', (c, s) => { exited = { code: c, signal: s } })
@@ -70,7 +70,7 @@ async function idleAt(n: number) {
     try { console.log(`IDLEAT ${n} ${smapsAt(client.pid, process.env.RR_SMAPS_EXE!)}`) } catch (e) { console.log(String(e)) }
     const hs = exeArgs.some((a) => a.startsWith('LD_PRELOAD='))
     if (hs) { client.kill('SIGUSR2'); await sleep(3000) }
-    client.kill('SIGURG'); await sleep(2000)
+    client.kill('SIGURG'); await sleep(8000); client.kill('SIGURG'); await sleep(500)
     try { console.log(`IDLEAT_COLLECTED ${n} ${smapsAt(client.pid, process.env.RR_SMAPS_EXE!)}`) } catch (e) { console.log(String(e)) }
     if (hs) { client.kill('SIGUSR2'); await sleep(3000) }
 }
