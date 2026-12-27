@@ -1,6 +1,7 @@
 // A keep-alive agent never reuses a connection the server has closed, and keeps one across a destroy() made before
 // the socket was assigned or once the response has ended: outcomes and connection counts as on Node.
-// Nine requests per agent: from the eleventh, Node warns about the error listeners its own agent piles on the socket.
+// Nine requests per agent. From the eleventh, Node warns: its own agent leaves one error listener on the socket for
+// each request destroyed before the socket was assigned. This runtime has no such leak and stays silent there.
 import http from "node:http";
 
 let connections = 0;
