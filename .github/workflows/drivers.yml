@@ -1,26 +1,13 @@
 name: drivers
-run-name: rows ${{ inputs.target }} [${{ inputs.rows }} ${{ inputs.files }}] ${{ inputs.flags }} ${{ inputs.tag }}
+run-name: textsize ${{ inputs.target }} ${{ inputs.tag }}
 
-# lab/rows: THE ROWS LANE (tools/ci-rows.sh). Named corpus rows and probe files of any commit on Node, C and LLVM, byte comparison, without
-# the full CI. The compiler under test is `target`; the runner script and its controls come from this ref.
+# lab/ram10-size: .text of the regex and regex-free programs on Windows (zig cc) at each commit of a list.
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: Commit or branch under test
+        description: Commits, oldest first, space separated
         required: true
-      rows:
-        description: Corpus row names or numbers, space separated
-        default: ""
-      files:
-        description: Files of the target tree (probes), space separated
-        default: ""
-      flags:
-        description: "any of: san windows tsc lint baselines controls"
-        default: ""
-      vitest:
-        description: '"<test file> -t <name>"'
-        default: ""
       tag:
         description: Free text in the run name
         default: ""
@@ -29,24 +16,14 @@ permissions:
   contents: read
 
 jobs:
-  rows:
-    name: rows (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        os: ${{ fromJSON(contains(inputs.flags, 'windows') && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04"]') }}
+  size:
+    name: textsize (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 90
     env:
-      ASAN_OPTIONS: detect_leaks=0
-      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/.rows-cas
       SCRIPTC_NO_BIN_CACHE: "1"
-      SCRIPTC_PROVENANCE_CACHE: ${{ github.workspace }}/.scriptc-provenance-cache
-      SCRIPTC_CC: ${{ matrix.os == 'windows-latest' && 'zigcc' || '' }}
-      FLAGS: ${{ inputs.flags }}
-      ROWS: ${{ inputs.rows }}
-      FILES: ${{ inputs.files }}
-      VITEST_ARGS: ${{ inputs.vitest }}
+      SCRIPTC_CC: zigcc
+      COMMITS: ${{ inputs.target }}
     defaults:
       run:
         shell: bash
@@ -54,12 +31,7 @@ jobs:
       - run: git config --global core.autocrlf false && git config --global core.longpaths true
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target }}
           fetch-depth: 0
-      - uses: actions/checkout@v4
-        with:
-          path: .rig
-          sparse-checkout: tests/lab
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
@@ -67,68 +39,13 @@ jobs:
         with:
           node-version-file: .node-version
           cache: pnpm
-      - if: matrix.os == 'windows-latest'
-        uses: ./.github/actions/zig
-      - run: pnpm install --frozen-lockfile --ignore-scripts
-      # the same key as ci.yml's build job, so a tree CI has built is not built again
-      - id: dist
-        uses: actions/cache/restore@v4
-        with:
-          path: |
-            packages/cli/dist
-            packages/compiler/dist
-          key: scriptc-dist-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('packages/cli/**', 'packages/compiler/**', 'packages/runtime/**', 'tsconfig.base.json', '**/tsconfig.json', '**/package.json', 'pnpm-lock.yaml', '.node-version', '.github/workflows/ci.yml') }}
-      - name: Build (tsc of every package)
-        if: steps.dist.outputs.cache-hit != 'true' || contains(inputs.flags, 'tsc')
-        run: pnpm build
-      - uses: actions/cache/save@v4
-        if: steps.dist.outputs.cache-hit != 'true'
-        with:
-          path: |
-            packages/cli/dist
-            packages/compiler/dist
-          key: ${{ steps.dist.outputs.cache-primary-key }}
-      - uses: actions/cache/restore@v4
-        with:
-          path: .rows-cas
-          key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}-${{ github.run_id }}
-          restore-keys: |
-            rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}-
-            rows-cas-${{ runner.os }}-
-      - name: Controls (each must fire)
-        if: contains(inputs.flags, 'controls') && matrix.os != 'windows-latest'
-        run: bash .rig/tests/lab/controls.sh .rig/tests/lab/rows.mjs
-      - name: Rows
-        if: inputs.rows != '' || inputs.files != ''
+      - uses: ./.github/actions/zig
+      - name: Sizes
         run: |
-          extra=(); case " $FLAGS " in *" san "*) extra=(--san) ;; esac
-          node .rig/tests/lab/rows.mjs --rows "$ROWS" --files "$FILES" "${extra[@]}"
-      - uses: actions/cache/save@v4
-        if: always()
-        with:
-          path: .rows-cas
-          key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}-${{ github.run_id }}
-      - name: ESLint on the touched sources
-        if: (success() || failure()) && contains(inputs.flags, 'lint') && matrix.os != 'windows-latest'
-        run: |
-          base=$(git merge-base HEAD origin/main)
-          mapfile -t f < <(git diff --name-only --diff-filter=d "$base" HEAD -- 'packages/compiler/src/*.ts' 'packages/cli/src/*.ts')
-          echo "eslint over ${#f[@]} files touched since $base"
-          [ ${#f[@]} = 0 ] || pnpm exec eslint "${f[@]}"
-      - name: Vitest
-        if: (success() || failure()) && inputs.vitest != ''
-        run: |
-          [ "${FLAGS/san/}" = "$FLAGS" ] || export SCRIPTC_SAN=1
-          if [[ $VITEST_ARGS == *" -t "* ]]; then pnpm exec vitest run "${VITEST_ARGS%% -t *}" -t "${VITEST_ARGS#* -t }"
-          else pnpm exec vitest run $VITEST_ARGS; fi
-      - name: Order-parity baselines (additive)
-        if: (success() || failure()) && contains(inputs.flags, 'baselines') && matrix.os != 'windows-latest'
-        run: |
-          case " $FLAGS " in *" controls "*) node .rig/tests/lab/baselines.mjs --control ;; esac
-          node .rig/tests/lab/baselines.mjs
-      - uses: actions/upload-artifact@v4
-        if: (success() || failure()) && contains(inputs.flags, 'baselines') && matrix.os != 'windows-latest'
-        with:
-          name: baselines
-          path: .baselines
-          include-hidden-files: true
+          cp tests/lab/textsize.mjs "$RUNNER_TEMP/textsize.mjs"
+          for c in $COMMITS; do
+            git checkout -q --detach "$c"
+            pnpm install --frozen-lockfile --ignore-scripts > /dev/null
+            pnpm build > build.log 2>&1 || { tail -40 build.log; exit 1; }
+            node "$RUNNER_TEMP/textsize.mjs" "$c"
+          done
