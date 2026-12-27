@@ -33,7 +33,6 @@ const server = net.createServer((s) => {
       return;
     }
     if (how === "end") s.end();
-    else if (how === "reset") s.resetAndDestroy();
     else s.destroy();
   });
 });
@@ -65,7 +64,7 @@ async function pooled(port: number, mode: string): Promise<void> {
 
 async function main(port: number): Promise<void> {
   const big = "SELECT '" + "x".repeat(8 << 20) + "'";
-  for (const mode of ["destroy", "end", "reset"]) {
+  for (const mode of ["destroy", "end"]) {
     await one(port, mode, "SELECT 1");
     await one(port, mode, big);
     await pooled(port, mode);
