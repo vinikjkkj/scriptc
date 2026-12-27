@@ -589,6 +589,13 @@ export function findProtoClasses(sf: ts.SourceFile): ProtoClass[] {
               p.operatorToken.kind === ts.SyntaxKind.EqualsToken) {
             c.bailouts.push("the constructor binding is reassigned @" + n.getStart());
           }
+          // `S(a)` and `S.call(o)` run the body on a receiver that is not a fresh instance, which a class constructor cannot.
+          if ((ts.isCallExpression(p) && p.expression === n) ||
+              (ts.isPropertyAccessExpression(p) && p.expression === n &&
+               ["call", "apply", "bind"].includes(p.name.getText()) &&
+               p.parent && ts.isCallExpression(p.parent) && p.parent.expression === p)) {
+            c.bailouts.push("the constructor is also called without new @" + n.getStart());
+          }
           // `Object.defineProperty(S.prototype, ...)` / `Object.assign(S.prototype, ...)`
           if (ts.isPropertyAccessExpression(p) && p.name.getText() === "prototype" &&
               p.parent && ts.isCallExpression(p.parent) &&
