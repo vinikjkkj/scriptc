@@ -1,6 +1,5 @@
 // An event nothing listens to is a no-op whatever its arguments are: a destructured local beside the request it
 // answers, as a proxy agent announces the reply to its CONNECT.
-import { EventEmitter } from "node:events";
 import * as http from "node:http";
 
 interface Reply {
@@ -12,7 +11,7 @@ async function answer(): Promise<{ connect: Reply; rest: string }> {
   return { connect: { statusCode: 200, headers: {} }, rest: "tail" };
 }
 
-class Proxy extends EventEmitter {
+class Proxy extends http.Agent {
   async announce(req: http.ClientRequest): Promise<boolean> {
     const { connect, rest } = await answer();
     const heard = this.emit("proxyConnect", connect, req);
