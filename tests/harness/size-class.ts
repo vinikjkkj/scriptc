@@ -2527,7 +2527,11 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_510 : null;
  * is decoded with one scan and one copy; +144 the error/node pairing that replaced the process-wide table of boxed errors (32ebfbe505, 15a56b15b4: the table pinned every
  * error); +128 fix(runtime) c7fa7d4c2b, the exit collection runs until the teardowns of each pass are collected too (a leak report otherwise), bounded so that a collector
  * defect reports itself instead of hanging; +64 perf(runtime) 83d861203b, String(n) of a small integer is static data. All four are reached by this program. */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 143_398 : null;
+/* 2026-12-27 (perf(runtime), anchored character-class test): REGEX_CLASS_TEXT_RECORDED 143_398 -> 144_854 (+1_456; win32 only). SOURCE: CI Windows 3/20 of run 52133413758,
+ * "the regex program .text GREW by 1456 bytes: 144854 against the recorded 143398"; main 95620e7ca3 passes the same check (52127242487), so it sits within 256 of the old record.
+ * WHAT THE BYTES BOUGHT (INFERRED, the stack's only change to a TU this program runs): scr_regex.c answers test() of an anchored character class with a scan instead of the engine.
+ * The static class does not move. */
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 144_854 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
