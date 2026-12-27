@@ -604,6 +604,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "bytes.markDataView": "scr_bytes_mark_dataview",
   "bytes.isBuffer": "scr_bytes_is_buffer",
   "str.asciiSpan": "scr_str_ascii_span",
+  "bytes.copyAsciiLoop": "scr_bytes_copy_ascii_loop",
   "bytes.takesNative": "scr_bytes_takes_native",
   "dyn.isBuffer": "scr_dyn_is_buffer",
   "bytes.isDataView": "scr_bytes_is_dataview",
