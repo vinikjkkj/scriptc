@@ -46,7 +46,7 @@ for (const a of arms) {
   for (const n of counts) {
     const data = `${W}/growth-${label}-${n}.data`
     const r = await lane(cmd, { ZAPO_BENCH_MESSAGES: String(n) }, data)
-    const text = spawnSync('perf', ['script', '-i', data, '-F', 'pid,time,ip,sym', '--no-inline'], { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout
+    const text = spawnSync('perf', ['script', '-i', data, '-F', 'pid,time,ip,sym,dso', '--no-inline'], { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout
     for (const ph of PHASES) per[`${ph} ${n}`] = new Map()
     for (const line of text.split('\n')) {
       const m = /^\s*(\d+)\s+([\d.]+):\s+[0-9a-f]+\s+(.*)$/.exec(line)
@@ -55,7 +55,9 @@ for (const a of arms) {
       for (const ph of PHASES) {
         const w = r.win[ph]
         if (!w || t < w.begin || t > w.end) continue
-        const s = m[3].trim().slice(0, 120) || '[unresolved]'
+        const d = /^(.*) \(([^()]*)\)$/.exec(m[3].trim())
+        const sym = d ? d[1] : m[3].trim()
+        const s = (sym === '[unknown]' && d ? `[unknown] ${d[2].split('/').pop()}` : sym.slice(0, 120)) || '[unresolved]'
         const map = per[`${ph} ${n}`]
         map.set(s, (map.get(s) || 0) + 1)
       }
