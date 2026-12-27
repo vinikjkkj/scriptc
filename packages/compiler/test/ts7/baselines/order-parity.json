@@ -21926,6 +21926,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27940-a-closed-tls-socket-answers-like-nodes.ts": {
+   "order": [
+    "<repo>/tests/corpus/27940-a-closed-tls-socket-answers-like-nodes.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2791-compound-assignment-in-value-position.js": {
    "order": [
     "<repo>/tests/corpus/2791-compound-assignment-in-value-position.js"

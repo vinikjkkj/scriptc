@@ -650,6 +650,10 @@ typedef struct ScrTlsSock {
    * next ticket replaces the session. */
   ScrBytes *sess_cache;
   bool resumed; /* the handshake resumed the offered session (isSessionReused) */
+  /* the socket closed and `ssl` is freed (scr_tls_release): what is still asked about the peer was taken first */
+  bool released;
+  bool final_authorized;
+  const char *final_auth_code; /* NULL = authorizationError is null */
   /* what the verify callback saw (the peer chain is gone once the
    * handshake has failed, so the shape is recorded as it verifies) */
   bool vrfy_leaf_self;
@@ -785,6 +789,7 @@ static ScrError *scr_tls_alert_error(const ScrTlsSock *t) {
 
 static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
+  if (t->released) return 0;
   if (t->pending_session != NULL && t->established) {
     ScrBytes *b = t->pending_session;
     t->pending_session = NULL;
@@ -818,6 +823,10 @@ static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
 
 static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
+  if (t->released) {
+    errno = EPIPE;
+    return -1;
+  }
   for (;;) {
     /* mbedTLS asks for a WANT_WRITE write to be repeated with the same length,
      * and trusts that the record is still queued. Neither holds by itself: the
@@ -2249,6 +2258,7 @@ static void scr_tls_on_established(void *tctx) {
 
 static bool scr_tls_pending(void *tctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
+  if (t->released) return false;
   return mbedtls_ssl_check_pending(&t->ssl) != 0 ||
          mbedtls_ssl_get_bytes_avail(&t->ssl) > 0 ||
          (t->pending_session != NULL && t->established) ||
@@ -2257,7 +2267,7 @@ static bool scr_tls_pending(void *tctx) {
 
 static void scr_tls_shutdown_write(void *tctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
-  if (t->notify_sent) return;
+  if (t->notify_sent || t->released) return;
   t->notify_sent = true;
   (void)mbedtls_ssl_close_notify(&t->ssl); /* best effort; EAGAIN drops it */
   if (t->under != NULL) scr_tls_shutdown_write(t->under);
@@ -2276,6 +2286,28 @@ static void scr_tls_free(void *tctx) {
   if (t->under != NULL) scr_tls_free(t->under);
   scr_tlssock_free_note();
   free(t);
+}
+
+static bool scr_tls_authorized_now(ScrTlsSock *t);
+static const char *scr_tls_auth_code_now(ScrTlsSock *t);
+
+static void scr_tls_release(void *tctx) {
+  ScrTlsSock *t = (ScrTlsSock *)tctx;
+  if (t->released) return;
+  t->final_authorized = scr_tls_authorized_now(t);
+  t->final_auth_code = scr_tls_auth_code_now(t);
+  if (t->under != NULL) scr_tls_release(t->under);
+  t->released = true;
+  scr_bytes_release(t->pending_session);
+  t->pending_session = NULL;
+  scr_bytes_release(t->sess_cache);
+  t->sess_cache = NULL;
+  free(t->hello);
+  t->hello = NULL;
+  t->hello_len = t->hello_cap = 0;
+  /* freed now and left initialised, so the free at teardown finds an empty context */
+  mbedtls_ssl_free(&t->ssl);
+  mbedtls_ssl_init(&t->ssl);
 }
 
 static void scr_tls_fire_session_bytes(ScrTlsSock *t, ScrBytes *buf);
@@ -2309,6 +2341,7 @@ static const ScrNetTransportOps SCR_TLS_OPS = {
   .after_connect = scr_tls_after_connect,
   .trace = scr_tls_trace,
   .forget = scr_tls_forget,
+  .release = scr_tls_release,
 };
 
 /* ── the server surface ──────────────────────────────────────────────── */
@@ -4051,12 +4084,26 @@ static bool scr_tls_resumed(ScrTlsSock *t) {
          memcmp(n->MBEDTLS_PRIVATE(id), o->MBEDTLS_PRIVATE(id), o->MBEDTLS_PRIVATE(id_len)) == 0;
 }
 
+/* authorized and authorizationError, from the live context; after the release, from what it left */
+static bool scr_tls_authorized_now(ScrTlsSock *t) {
+  if (t->released) return t->final_authorized;
+  return t->established && t->cli != NULL && t->cli->verify_recorded && scr_tls_verified_ok(t);
+}
+
+static const char *scr_tls_auth_code_now(ScrTlsSock *t) {
+  if (t->released) return t->final_auth_code;
+  if (!t->established || t->cli == NULL || !t->cli->verify_recorded || scr_tls_verified_ok(t)) {
+    return NULL; /* the null arm — authorized, or never verified */
+  }
+  return scr_tls_auth_code(t);
+}
+
 /* The STATIC-lane TLSSocket members (the lowered socket surface). */
 
 /* TLSSocket.isSessionReused(): true iff the handshake resumed the offered session. */
 bool scr_tls_sock_session_reused(ScrNetSocket *s) {
   ScrTlsSock *t = scr_tls_sock_of(s);
-  return t != NULL && t->established && t->resumed;
+  return t != NULL && scr_net_sock_has_handle(s) && t->established && t->resumed;
 }
 
 /* TLSSocket.getSession(): the serialized session (+1), or NULL (Node's undefined)
@@ -4064,7 +4111,7 @@ bool scr_tls_sock_session_reused(ScrNetSocket *s) {
  * completed. */
 ScrBytes *scr_tls_sock_get_session(ScrNetSocket *s) {
   ScrTlsSock *t = scr_tls_sock_of(s);
-  if (t == NULL || !t->established || t->cli == NULL) return NULL;
+  if (t == NULL || !scr_net_sock_has_handle(s) || !t->established || t->cli == NULL) return NULL;
   return scr_tls_session_bytes(t);
 }
 
@@ -4074,6 +4121,7 @@ ScrBytes *scr_tls_sock_get_session(ScrNetSocket *s) {
 ScrDyn *scr_tls_sock_peer_cert(ScrNetSocket *s, bool detailed) {
   (void)detailed;
   ScrTlsSock *t = scr_tls_sock_of(s);
+  if (t != NULL && !scr_net_sock_has_handle(s)) return scr_dyn_new_null(); /* Node: no handle, null */
   const mbedtls_x509_crt *crt = t != NULL ? mbedtls_ssl_get_peer_cert(&t->ssl) : NULL;
   if (crt == NULL) return scr_dyn_new_obj();
   return scr_tls_cert_obj(crt, crt, 0);
@@ -4082,18 +4130,13 @@ ScrDyn *scr_tls_sock_peer_cert(ScrNetSocket *s, bool detailed) {
 
 bool scr_tls_sock_authorized(ScrNetSocket *s) {
   ScrTlsSock *t = scr_tls_sock_of(s);
-  return t != NULL && t->established && t->cli != NULL && t->cli->verify_recorded &&
-         scr_tls_verified_ok(t);
+  return t != NULL && scr_tls_authorized_now(t);
 }
 
 ScrStr *scr_tls_sock_auth_error(ScrNetSocket *s) {
   ScrTlsSock *t = scr_tls_sock_of(s);
-  if (t == NULL || !t->established || t->cli == NULL || !t->cli->verify_recorded ||
-      scr_tls_verified_ok(t)) {
-    return NULL; /* the null arm — authorized, or never verified */
-  }
-  const char *code = scr_tls_auth_code(t);
-  return scr_str_new(code, strlen(code));
+  const char *code = t != NULL ? scr_tls_auth_code_now(t) : NULL;
+  return code != NULL ? scr_str_new(code, strlen(code)) : NULL;
 }
 
 void scr_tls_sock_on_secure_connect(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool once) {
@@ -4117,18 +4160,15 @@ static bool scr_tls_dynh_get(ScrNetSocket *s, const char *key, ScrDyn **out) {
   ScrTlsSock *t = scr_tls_sock_of(s);
   if (t == NULL) return false; /* a plain socket: the net dispatch answers */
   if (strcmp(key, "authorized") == 0) {
-    bool a = t->established && t->cli != NULL && t->cli->verify_recorded &&
-             scr_tls_verified_ok(t);
-    *out = scr_dyn_new_bool(a);
+    *out = scr_dyn_new_bool(scr_tls_authorized_now(t));
     return true;
   }
   if (strcmp(key, "authorizationError") == 0) {
-    if (!t->established || t->cli == NULL || !t->cli->verify_recorded ||
-        scr_tls_verified_ok(t)) {
+    const char *code = scr_tls_auth_code_now(t);
+    if (code == NULL) {
       *out = scr_dyn_new_null();
       return true;
     }
-    const char *code = scr_tls_auth_code(t);
     ScrStr *str = scr_str_new(code, strlen(code));
     *out = scr_dyn_new_str(str);
     scr_str_release(str);
@@ -4167,6 +4207,13 @@ static bool scr_tls_dynh_invoke(ScrNetSocket *s, const char *method, ScrDyn *con
   (void)args;
   (void)argc;
   if (scr_tls_sock_of(s) == NULL) return false;
+  /* destroyed or closed: Node has dropped the handle these read, and each answers null */
+  if (!scr_net_sock_has_handle(s) &&
+      (strcmp(method, "getPeerCertificate") == 0 || strcmp(method, "isSessionReused") == 0 || strcmp(method, "getSession") == 0 ||
+       strcmp(method, "getCipher") == 0 || strcmp(method, "getProtocol") == 0)) {
+    *out = scr_dyn_new_null();
+    return true;
+  }
   /* the members a dynamic receiver answers with the same values the static
    * lowering does (scr_tls_sock_peer_cert, _session_reused, _get_session) */
   if (strcmp(method, "getPeerCertificate") == 0) {
