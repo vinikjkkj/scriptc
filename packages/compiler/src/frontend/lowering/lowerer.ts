@@ -352,6 +352,11 @@ export interface FnCtx {
    * its own closure would be an RC cycle and leak). */
   selfSymbol: ts.Symbol | null;
   selfType: IrType | null;
+  /** The self name is an immutable binding (a const holding this function, or a function expression's own name), so a
+   * function nested inside may take the running closure instead of capturing the outer box. */
+  selfStable?: boolean;
+  /** This frame's own copy of the running closure, made for nested functions that name it; declared by lowerLambda. */
+  selfLocal?: IrLocal;
   /** Await is legal here (async function body). */
   isAsync?: boolean;
   /** Yield is legal here (generator function body): the yield/next value
@@ -19767,6 +19772,21 @@ export class Lowerer {
     return ctx.captureBySymbol.get(symbol) ?? null;
   }
 
+  /** A function naming itself from a function nested inside it. Capturing the enclosing const's box would close a cycle
+   * (closure -> box -> closure), so the frame of the named function holds the running closure in a local of its own and
+   * the nested functions capture that: they keep the closure alive, and the closure holds nothing of theirs. */
+  selfBindingIn(ctx: FnCtx, symbol: ts.Symbol): IrLocal | null {
+    if (ctx.selfStable !== true || ctx.selfSymbol !== symbol) return null;
+    if (ctx.selfLocal === undefined) {
+      const name = symbol.name;
+      const count = ctx.localCounters.get(name) ?? 0;
+      ctx.localCounters.set(name, count + 1);
+      ctx.selfLocal = { id: `${name}.${count}`, name, type: ctx.selfType!, mutable: false };
+      ctx.locals.push(ctx.selfLocal);
+    }
+    return ctx.selfLocal;
+  }
+
   /** Resolves an identifier to a local of the CURRENT function, creating
    * capture entries (and boxing the origin binding) when the name lives in
    * an enclosing function. Self-references of a named lambda are NOT
@@ -20081,7 +20101,7 @@ export class Lowerer {
 
     // Search enclosing functions, innermost first.
     for (let depth = this.fnStack.length - 2; depth >= 0; depth--) {
-      let origin = this.bindingIn(this.fnStack[depth]!, symbol);
+      let origin = this.bindingIn(this.fnStack[depth]!, symbol) ?? this.selfBindingIn(this.fnStack[depth]!, symbol);
       if (!origin) continue;
       // `this` is NOT a capturable binding: JS binds it afresh in every
       // non-arrow function, and only arrows inherit it. A frame in the

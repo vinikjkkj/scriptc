@@ -10142,6 +10142,22 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
     return { kind: "varDecl", localId: local.id, init, loc: locOf(stmt) };
   }
 
+/** The symbol of the function-scoped `const` whose initialiser IS this function, when the binding holds it at its own
+   * type (an annotation that widens the value is left to the capture, which reads the binding as declared). Module
+   * bindings are not captured, so they are not asked about. */
+  function constBindingOf(L: Lowerer, node: ts.Node, funcType: IrType): ts.Symbol | null {
+    if (!ts.isArrowFunction(node) && !ts.isFunctionExpression(node)) return null;
+    let value: ts.Node = node;
+    while (ts.isParenthesizedExpression(value.parent)) value = value.parent;
+    const decl = value.parent;
+    if (!ts.isVariableDeclaration(decl) || decl.initializer !== value || !ts.isIdentifier(decl.name)) return null;
+    if ((ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0) return null;
+    const symbol = L.checker.getSymbolAtLocation(decl.name);
+    if (!symbol || L.globalsBySymbol.has(symbol)) return null;
+    const declared = L.mapTypeOf(L.typeOf(decl.name));
+    return declared !== null && typeEquals(declared, funcType) ? symbol : null;
+  }
+
 /** Signature checks + param shapes + IR func type for any lambda-like
    * node. The func type's params are the ABI types, so a lambda with
    * optional/default params has the same IR type as one spelling the
@@ -11025,10 +11041,19 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
       : (nameIdent ? nameIdent.text : (jsFuncNameOf(node, L) ?? ""));
     // Named function expressions/declarations can self-reference by name; an
     // object-literal method's name is a PROPERTY, not a binding — no self.
-    const selfSymbol =
+    let selfSymbol =
       nameIdent && !ts.isMethodDeclaration(node) && !ts.isAccessor(node)
         ? (L.checker.getSymbolAtLocation(nameIdent) ?? null)
         : null;
+    // `const f = (...) => ... f ...` names itself as surely as `function f` does, through a binding nothing can reassign.
+    let selfStable = selfSymbol !== null && ts.isFunctionExpression(node);
+    if (selfSymbol === null) {
+      const bound = constBindingOf(L, node, funcType);
+      if (bound !== null) {
+        selfSymbol = bound;
+        selfStable = true;
+      }
+    }
 
     // Async lambdas — object-literal async METHODS included (a method in
     // an object literal is a function value in a record field; no vtable
@@ -11049,6 +11074,7 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
 
     const fnCtx = newFnCtx(true, selfSymbol, funcType, bodyReturn);
     fnCtx.isAsync = isAsync;
+    fnCtx.selfStable = selfStable;
     // An arrow binds neither `this` nor `arguments` (JS scoping): the
     // ARGUMENTS_BINDING walk resolves outward through this frame.
     fnCtx.isArrow = ts.isArrowFunction(node);
@@ -11183,6 +11209,9 @@ export function reconcileOverloadMemberDyn(L: Lowerer, expr: ts.CallExpression, 
       appendImplicitUndefinedReturn(L, body, bodyReturn, loc);
 
       const ctx = L.ctx;
+      if (ctx.selfLocal !== undefined) {
+        body.unshift({ kind: "varDecl", localId: ctx.selfLocal.id, init: { kind: "selfRef", type: ctx.selfType!, loc }, loc });
+      }
       const lifted: IrFunction = {
         name: fnName,
         jsName,
