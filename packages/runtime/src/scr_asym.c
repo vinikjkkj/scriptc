@@ -1127,7 +1127,9 @@ static ScrBytes *scr_asym_bytes(const unsigned char *src, size_t n) {
   return scr_bytes_stamp_buffer(b);
 }
 
+extern unsigned long long scr_cen_crypto[8];
 ScrBytes *scr_key_dh(const ScrKeyObject *priv, const ScrKeyObject *pub) {
+  scr_cen_crypto[0]++;
   unsigned char out[32];
   if (!scr_asym_dh(out, priv, pub)) {
     if (!scr_exc_pending()) {
@@ -1139,14 +1141,18 @@ ScrBytes *scr_key_dh(const ScrKeyObject *priv, const ScrKeyObject *pub) {
   return scr_asym_bytes(out, 32);
 }
 
+extern unsigned long long scr_cen_crypto[8];
 ScrBytes *scr_key_sign(const ScrBytes *msg, const ScrKeyObject *key) {
+  scr_cen_crypto[2]++;
   unsigned char sig[64];
   scr_asym_sign(sig, key, msg->data, msg->len);
   if (scr_exc_pending()) return scr_bytes_stamp_buffer(scr_bytes_new(SCR_BYTES_U8, 0));
   return scr_asym_bytes(sig, 64);
 }
 
+extern unsigned long long scr_cen_crypto[8];
 bool scr_key_verify(const ScrBytes *msg, const ScrKeyObject *key, const ScrBytes *sig) {
+  scr_cen_crypto[3]++;
   if (sig->len != 64) return false;
   return scr_asym_verify(sig->data, key, msg->data, msg->len);
 }
@@ -1198,7 +1204,9 @@ static ScrKeyObject *scr_mlkem_gen(const ScrMlkem *m, bool want_private) {
   return pub;
 }
 
+extern unsigned long long scr_cen_crypto[8];
 ScrKeyObject *scr_key_gen(double curve, bool want_private) {
+  scr_cen_crypto[1]++;
   int c = (int)curve;
   const ScrMlkem *m = scr_mlkem_of(c);
   if (m) return scr_mlkem_gen(m, want_private);
@@ -1263,13 +1271,17 @@ ScrStr *scr_key_crv(const ScrKeyObject *key) {
  * is cheaper than a hand-off); the promise they return is pending and takes
  * the outcome from the worker pool's poll station, which is when Node
  * settles it. */
+extern unsigned long long scr_cen_crypto[8];
 ScrPromise *scr_key_sign_async(const ScrBytes *msg, const ScrKeyObject *key) {
+  scr_cen_crypto[2]++;
   ScrBytes *sig = scr_key_sign(msg, key);
   return scr_promise_settle_later(scr_promise_settled_ref(sig, &scr_bytes_retain_v, &scr_bytes_release_v, NULL));
 }
 
+extern unsigned long long scr_cen_crypto[8];
 ScrPromise *scr_key_verify_async(const ScrBytes *msg, const ScrKeyObject *key,
                                  const ScrBytes *sig) {
+  scr_cen_crypto[3]++;
   return scr_promise_settle_later(scr_promise_settled_bool(scr_key_verify(msg, key, sig)));
 }
 

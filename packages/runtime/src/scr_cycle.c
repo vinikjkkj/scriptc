@@ -62,6 +62,7 @@ static void scr_cyc_oom(void) {
 /* Cycle-headered objects currently allocated — the pacing denominator, see
  * the "pacing" note under the candidate-root buffer. Declared here because
  * the two functions that move it are the allocator and the free below. */
+static int cen_on = -1, cen_idle = 0; /* LAB census */
 size_t scr_cyc_live = 0; /* external: scr_json.c folds its pacing estimate into it (see scr_dyn_phantom_update) */
 
 /* Cycle-headered objects are the OTHER hot allocation site a compiled
@@ -1993,8 +1994,10 @@ void scr_cyc_weak_mark(void *key) {
  * zero. Everything else — the >SCR_POOL_MAX sizes, the calloc fallback,
  * and every block in an SCR_CYCLE_ARENA=0 or SCR_RC_AUDIT process — is
  * offered to the pool and then to free(), exactly as before. */
+static void cen_note_free(void *obj);
 void scr_cyc_free(void *obj) {
   scr_cyc_live--;
+  cen_note_free(obj);
   SCR_LIFE_NOTE_FREE(obj);
   ScrCycHdr *h = scr_cyc_hdr(obj);
   /* THE WEAKMAP DEATH HOOK, AND IT IS FIRST ON PURPOSE — before the arena
@@ -2188,7 +2191,9 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
     if (scr_cyc_live <= scr_cyc_grown_at) want *= scr_cyc_backoff;
     if (scr_nroots < want) return;
   }
+  cen_idle = 1;
   scr_collect_cycles();
+  cen_idle = 0;
 }
 
 void scr_cyc_on_dead(void *obj) {
@@ -2317,6 +2322,7 @@ __attribute__((noinline)) void scr_wl_grow(void) {
   if (!scr_wl) scr_cyc_oom();
 }
 
+static void cen_note_visit(void *o);
 static void scr_mark_gray(void *obj) {
   ScrCycHdr *h = scr_cyc_hdr(obj);
   size_t floor = scr_wl_n;
@@ -2326,6 +2332,7 @@ static void scr_mark_gray(void *obj) {
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
     scr_cyc_visits++;
+    cen_note_visit(o);
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_cyc_mg_visit_fn, NULL);
   }
 }
@@ -2415,7 +2422,139 @@ static unsigned long long scr_cyc_freed_total = 0;
 static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_cyc_freed_total); }
 #endif
 
+
+/* LAB census, never lands (SCR_CYC_CENSUS=1): ages of the cycle objects in passes survived, and what a young-only pass at k = 1, 2, 3 would visit and leave
+ * for a full pass. Counting only: the pass itself is unchanged. One "CEN" line per pass on stdout (ordered with the bench's phase marks). */
+unsigned long long scr_cen_crypto[8];
+typedef struct { void *k; uint8_t age, bits; } ScrCenEnt;
+static ScrCenEnt *cen_tab = NULL;
+static size_t cen_cap = 0, cen_n = 0;
+
+static void **cen_vis = NULL, **cen_st = NULL;
+static size_t cen_nvis = 0, cen_viscap = 0, cen_nst = 0, cen_stcap = 0;
+static size_t cen_full_live = 0, cen_held_obj[3], cen_held_bytes[3];
+static size_t cen_at(const void *k) { return (size_t)(((uintptr_t)k >> 3) * 0x9E3779B97F4A7C15ull) & (cen_cap - 1); }
+static ScrCenEnt *cen_find(const void *k) {
+  if (cen_cap == 0) return NULL;
+  for (size_t i = cen_at(k); cen_tab[i].k != NULL; i = (i + 1) & (cen_cap - 1))
+    if (cen_tab[i].k == k) return &cen_tab[i];
+  return NULL;
+}
+static void cen_add(void *k) {
+  if (cen_find(k) != NULL) return;
+  if ((cen_n + 1) * 2 > cen_cap) {
+    size_t oc = cen_cap;
+    ScrCenEnt *ot = cen_tab;
+    cen_cap = oc ? oc * 2 : 1024;
+    cen_tab = calloc(cen_cap, sizeof *cen_tab);
+    if (!cen_tab) scr_cyc_oom();
+    for (size_t j = 0; j < oc; j++)
+      if (ot[j].k != NULL) {
+        size_t i = cen_at(ot[j].k);
+        while (cen_tab[i].k != NULL) i = (i + 1) & (cen_cap - 1);
+        cen_tab[i] = ot[j];
+      }
+    free(ot);
+  }
+  size_t i = cen_at(k);
+  while (cen_tab[i].k != NULL) i = (i + 1) & (cen_cap - 1);
+  cen_tab[i] = (ScrCenEnt){k, 0, 0};
+  cen_n++;
+}
+static void cen_del(const void *k) {
+  ScrCenEnt *e = cen_find(k);
+  if (e == NULL) return;
+  size_t hole = (size_t)(e - cen_tab);
+  for (size_t j = (hole + 1) & (cen_cap - 1); cen_tab[j].k != NULL; j = (j + 1) & (cen_cap - 1)) {
+    size_t home = cen_at(cen_tab[j].k);
+    if (((j - home) & (cen_cap - 1)) >= ((j - hole) & (cen_cap - 1))) {
+      cen_tab[hole] = cen_tab[j];
+      hole = j;
+    }
+  }
+  cen_tab[hole].k = NULL;
+  cen_n--;
+}
+static void cen_push(void ***a, size_t *n, size_t *cap, void *o) {
+  if (*n == *cap) {
+    *cap = *cap ? *cap * 2 : 1024;
+    *a = realloc(*a, *cap * sizeof **a);
+    if (!*a) scr_cyc_oom();
+  }
+  (*a)[(*n)++] = o;
+}
+static size_t cen_bytes(void *obj) {
+  ScrCycHdr *h = scr_cyc_hdr(obj);
+  if (h->pad != 0) return scr_cyc_ar_chunk(h)->stride;
+  const uint8_t cls = h->blk & SCR_CYC_BLK_MASK;
+  return cls != 0 ? (size_t)cls * SCR_POOL_GRAIN : 64;
+}
+/* bits: 1 = white in this pass; 2, 4, 8 = held back under k = 1, 2, 3 */
+static unsigned cen_bit;
+static void cen_held_visit(void *child, void *ctx) {
+  (void)ctx;
+  if (SCR_CYC_SKIP(child)) return;
+  ScrCenEnt *e = cen_find(child);
+  if (e == NULL || !(e->bits & 1u) || (e->bits & cen_bit)) return;
+  e->bits |= (uint8_t)cen_bit;
+  cen_push(&cen_st, &cen_nst, &cen_stcap, child);
+}
+static void cen_pass(void) {
+  size_t v[4] = {cen_nvis, 0, 0, 0}, f[4] = {scr_nwhite, 0, 0, 0};
+  for (size_t i = 0; i < cen_nvis; i++) {
+    ScrCenEnt *e = cen_find(cen_vis[i]);
+    for (int k = 1; k <= 3; k++)
+      if (e != NULL && e->age < k) v[k]++;
+  }
+  for (size_t i = 0; i < scr_nwhite; i++) {
+    ScrCenEnt *e = cen_find(scr_white[i]);
+    if (e != NULL) e->bits = 1;
+  }
+  const bool full = cen_idle || scr_cyc_live > cen_full_live + cen_full_live / 4u;
+  if (full) {
+    cen_full_live = scr_cyc_live;
+    for (int k = 0; k < 3; k++) cen_held_obj[k] = cen_held_bytes[k] = 0;
+  }
+  for (int k = 1; k <= 3; k++) {
+    cen_bit = 1u << k;
+    cen_nst = 0;
+    for (size_t i = 0; i < scr_nwhite; i++) {
+      ScrCenEnt *e = cen_find(scr_white[i]);
+      if (e != NULL && e->age >= k) {
+        e->bits |= (uint8_t)cen_bit;
+        cen_push(&cen_st, &cen_nst, &cen_stcap, scr_white[i]);
+      }
+    }
+    size_t n = 0, b = 0;
+    while (cen_nst > 0) {
+      void *o = cen_st[--cen_nst];
+      n++;
+      b += cen_bytes(o);
+      scr_cyc_trace_call(scr_cyc_hdr(o), o, cen_held_visit, NULL);
+    }
+    f[k] = n;
+    if (!full) {
+      cen_held_obj[k - 1] += n;
+      cen_held_bytes[k - 1] += b;
+    }
+  }
+  fprintf(stdout, "CEN %d %d %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %llu %llu %llu %llu %llu %llu %llu\n", cen_idle, (int)full, v[0], v[1], v[2], v[3], f[0], f[1], f[2], f[3],
+          cen_held_obj[0], cen_held_bytes[0], cen_held_obj[1], cen_held_bytes[1], cen_held_obj[2], cen_held_bytes[2], scr_cyc_live, scr_cen_crypto[0], scr_cen_crypto[1], scr_cen_crypto[2],
+          scr_cen_crypto[3], scr_cen_crypto[4], scr_cen_crypto[5], scr_cen_crypto[6]);
+  fflush(stdout);
+  for (size_t i = 0; i < cen_nvis; i++) {
+    ScrCenEnt *e = cen_find(cen_vis[i]);
+    if (e != NULL) {
+      e->bits = 0;
+      if (scr_cyc_hdr(cen_vis[i])->color != SCR_CYC_WHITE && e->age < 250) e->age++;
+    }
+  }
+  /* the white ones are about to be freed: scr_cyc_free drops their entries (colour is BLACK after collectWhite, hence the bump above; the drop undoes it) */
+  cen_nvis = 0;
+}
+
 void scr_collect_cycles(void) {
+  if (cen_on < 0) cen_on = getenv("SCR_CYC_CENSUS") != NULL;
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
   SCR_CS_PASS_BEGIN();
@@ -2458,6 +2597,8 @@ void scr_collect_cycles(void) {
   if (scr_cyc_freed_total == 0 && scr_nwhite != 0) atexit(scr_cyc_freed_report);
   scr_cyc_freed_total += scr_nwhite;
 #endif
+  if (cen_on > 0) cen_pass();
+  cen_idle = 0;
   scr_cyc_repace();
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but
@@ -2480,4 +2621,14 @@ void scr_collect_cycles(void) {
   scr_cyc_floor = scr_cyc_thr_base; /* 0 when the env was never read: the next release takes the slow path, which reads it */
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
+}
+
+static void cen_note_visit(void *o) {
+  if (cen_on > 0) {
+    cen_add(o);
+    cen_push(&cen_vis, &cen_nvis, &cen_viscap, o);
+  }
+}
+static void cen_note_free(void *obj) {
+  if (cen_on > 0) cen_del(obj);
 }

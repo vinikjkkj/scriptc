@@ -692,8 +692,10 @@ ScrBytes *scr_crypto_pbkdf2_sha256(const ScrBytes *password, const ScrBytes *sal
  * (NaN and the infinities among them), an out-of-bounds one, a ZERO length
  * (OpenSSL's bare "Deriving bits failed", not a range error), and more than
  * 255*32 bytes. */
+extern unsigned long long scr_cen_crypto[8];
 ScrBytes *scr_crypto_hkdf_sha256(const ScrBytes *ikm, const ScrBytes *salt,
                                  const ScrBytes *info, double keylen) {
+  scr_cen_crypto[5]++;
   const size_t HLEN = 32;
   char num[32];
   char msg[160];

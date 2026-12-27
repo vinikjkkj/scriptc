@@ -4417,8 +4417,10 @@ static size_t scr_md5_digest(const unsigned char *data, size_t len, unsigned cha
 /* One-shot digest by algorithm name — the island crypto shim's bridge
  * (createHash concatenates its update() chunks JS-side). Returns the
  * digest length, 0 for an unknown algorithm. */
+extern unsigned long long scr_cen_crypto[8];
 size_t scr_crypto_digest_raw(const char *alg, const unsigned char *data, size_t len,
                              unsigned char out[32]) {
+  scr_cen_crypto[4]++;
   if (strcmp(alg, "sha256") == 0) return scr_sha256_digest(data, len, out);
   if (strcmp(alg, "sha1") == 0) return scr_sha1_digest(data, len, out);
   if (strcmp(alg, "md5") == 0) return scr_md5_digest(data, len, out);
@@ -4435,8 +4437,10 @@ size_t scr_crypto_digest_raw(const char *alg, const unsigned char *data, size_t 
 #define SCR_HMAC_INNER_STACK 512
 
 /* HMAC (RFC 2104) over the same digests — block size 64 for all three. */
+extern unsigned long long scr_cen_crypto[8];
 size_t scr_crypto_hmac_raw(const char *alg, const unsigned char *key, size_t keylen,
                            const unsigned char *data, size_t len, unsigned char out[32]) {
+  scr_cen_crypto[5]++;
   unsigned char kblock[64];
   unsigned char kd[32];
 #ifdef SCR_SHACEN_ON
@@ -4705,7 +4709,9 @@ ScrHmac *scr_hmac_update_bytes(ScrHmac *h, ScrBytes *data) {
   return scr_hmac_retain(h);
 }
 
+extern unsigned long long scr_cen_crypto[8];
 static size_t scr_hmac_finish(ScrHmac *h, unsigned char out[64]) {
+  scr_cen_crypto[5]++;
   const size_t block = h->alg == SCR_HASH_SHA512 ? 128u : 64u;
 #ifdef SCR_SHACEN_ON
   scr_shacen_note(SCR_SHACEN_HMAC, (long long)h->len);

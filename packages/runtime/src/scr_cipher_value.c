@@ -75,8 +75,10 @@ static int scr_cipher_mode_of(const ScrStr *alg) {
   return SCR_CMODE_CTR;
 }
 
+extern unsigned long long scr_cen_crypto[8];
 ScrCipher *scr_cipher_new_raw(ScrStr *alg, const unsigned char *key, size_t keylen,
                               const unsigned char *iv, size_t ivlen, bool decrypt) {
+  scr_cen_crypto[6]++;
   const int mode = scr_cipher_mode_of(alg);
   /* Node's own two argument errors, by their own messages. */
   if (keylen != SCR_AES256_KEY) {
