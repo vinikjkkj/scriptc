@@ -66,7 +66,13 @@ if [ -n "${MAP:-}" ]; then
     store=${program#messaging-}
     bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
     [ -n "${IDLEHEAP:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/ladder-inflight.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1; }
-    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    if [ -n "${FTIME:-}" ]; then
+      mkdir -p "$BENCH_WORK/ftime"
+      SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="${SCRIPTC_PROF_CFLAGS:-} -ftime-trace=$BENCH_WORK/ftime/ -ftime-trace-granularity=50" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+      python3 "$BENCH_DIR/harness/ftime.py" "$BENCH_WORK/ftime" | tee "$ART/ftime.txt"
+    else
+      SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    fi
     SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="$hsflags" OUTSUFFIX="" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -hs || exit 1
     plain=$o/messaging-$store-$BACKEND.bin; owners=$o/messaging-$store-$BACKEND-hs.bin
   fi
