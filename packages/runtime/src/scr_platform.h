@@ -62,6 +62,8 @@ enum {
   SCRP_TIMER = 1u << 2,
   /* the fd has an error or a hang-up pending (with READABLE/WRITABLE): the reader goes first, as libuv's does */
   SCRP_ERROR = 1u << 3,
+  /* both directions are down (epoll's EPOLLHUP), where libuv synthesizes the EOF a short read left unread */
+  SCRP_HUP = 1u << 4,
 };
 
 typedef struct {
