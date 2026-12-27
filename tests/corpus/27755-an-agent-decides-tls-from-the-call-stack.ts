@@ -71,8 +71,8 @@ function read(res: http.IncomingMessage, done: () => void): void {
 
 plain.listen(0, () => {
   secure.listen(0, () => {
-    const port = (plain.address() as net.AddressInfo).port;
-    const securePort = (secure.address() as net.AddressInfo).port;
+    const port = (plain.address() as { port: number }).port;
+    const securePort = (secure.address() as { port: number }).port;
     const ways: [string, (agent: http.Agent, done: () => void) => void][] = [
       ["https.request", (agent, done) => {
         const req = https.request({ host: "localhost", port: securePort, path: "/", agent }, (res) => read(res, done));
