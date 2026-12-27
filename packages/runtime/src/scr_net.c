@@ -807,6 +807,7 @@ struct ScrNetSocket {
   /* the read-side and lifecycle facts Node's Socket/Duplex flags report */
   size_t bytes_read;                            /* bytes taken off the fd */
   bool did_read, end_emitted, finished;         /* readableDidRead, readableEnded, writableFinished */
+  bool in_data_listeners;                       /* the program's 'data' listeners are running (see close_fd) */
   bool peer_cached;                             /* remote_cache/rport/rfam hold the peer (Node's _peername) */
   int rport, rfam;                              /* remotePort; 4 or 6 */
   int cork_n;                                   /* cork() depth: writes buffer until it reaches 0 */
@@ -1206,7 +1207,7 @@ static void scr_net_sock_touch(ScrNetSocket *s) {
  * close(2) under epoll (see scr_platform.h; the kqueue forget is a
  * no-op). Every close of a possibly-watched fd in this unit goes through
  * here. */
-static void scr_net_close_fd_raw(int fd) {
+static void scr_net_close_fd_drain(int fd, bool drain) {
   if (fd < 0) return;
   if (scr_net_poller != NULL) scrp_forget(scr_net_poller, fd);
 #if !defined(_WIN32)
@@ -1214,7 +1215,7 @@ static void scr_net_close_fd_raw(int fd) {
    * makes the kernel send RST, and the peer sees ECONNRESET/EPIPE where Node's
    * socket (which reads them into its own buffer) closes with a plain FIN.
    * Read what is already queued, without blocking, before the close. */
-  {
+  if (drain) {
     char sink[4096];
     size_t total = 0;
     for (;;) {
@@ -1226,6 +1227,10 @@ static void scr_net_close_fd_raw(int fd) {
   }
 #endif
   close(fd);
+}
+
+static void scr_net_close_fd_raw(int fd) {
+  scr_net_close_fd_drain(fd, true);
 }
 
 /* NULL-poller-safe watch wrappers (the historical scr_net_filter guards);
@@ -1436,7 +1441,9 @@ static void scr_net_sock_close_fd(ScrNetSocket *s) {
   scr_net_sock_timer_cancel(s);
   scr_net_sock_attempt_cancel(s);
   if (s->fd >= 0) {
-    scr_net_close_fd_raw(s->fd);
+    /* destroy() from inside this socket's own 'data' listeners: Node has read nothing past the chunk in hand, closes
+     * with the rest unread and the peer is reset. Anywhere else Node's loop would have read what is queued. */
+    scr_net_close_fd_drain(s->fd, !s->in_data_listeners);
     s->fd = -1;
     s->read_armed = s->write_armed = false;
     scr_cyc_backoff = 1; /* whole graphs die with a socket: the next cycle pass is not held back by yield */
@@ -1646,10 +1653,13 @@ static bool scr_net_sock_deliver(ScrNetSocket *s, const char *buf, size_t n) {
     size_t nl = scr_net_ls_snapshot(&s->data_ls, &snap);
     scr_dyn_this_push(s, SCR_DYNH_NET_SOCKET);
     scr_dyn_chunk_enc(s->enc_utf8);
+    const bool was_in_data = s->in_data_listeners;
+    s->in_data_listeners = true;
     for (size_t i = 0; i < nl; i++) {
       if (!scr_exc_pending()) ((ScrNetDataFn)snap[i].fn)(snap[i].cb, chunk);
       scr_closure_release(snap[i].cb);
     }
+    s->in_data_listeners = was_in_data;
     scr_dyn_chunk_enc(false);
     scr_dyn_this_pop();
     free(snap);
