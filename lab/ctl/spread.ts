@@ -12,8 +12,10 @@ run({ n: undefined, s: undefined })
 run({})
 run({ n: 5, s: 'x' })
 
-function bad(): void {
-  eval(process.argv[2]!)
-  const w = new WeakRef({})
-  with (w) {}
+type A = { kind: "a"; n?: number }
+type B = { kind: "b"; n?: number }
+function bad(src: A | B): void {
+  const m = { ...{ n: 1 }, ...src }
+  console.log(m.kind)
 }
+bad({ kind: "a" })
