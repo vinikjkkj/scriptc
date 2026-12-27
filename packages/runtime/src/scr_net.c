@@ -4444,6 +4444,7 @@ static void scr_net_sock_write_after_end(ScrNetSocket *s) {
   ScrError *e = s->end_emitted && !s->allow_half
                     ? scr_net_coded_err("EPIPE", "This socket has been ended by the other party")
                     : scr_net_coded_err("ERR_STREAM_WRITE_AFTER_END", "write after end");
+  s->finish_pending = false; /* an errored stream emits no 'finish' */
   scr_net_sock_fail_live(s, e);
 }
 
@@ -5282,7 +5283,8 @@ static void (*scr_net_wcb_call)(ScrNetSocket *, ScrClosure *, ScrError *) = NULL
 
 /* The head of wcb_ls can be answered now: its bytes are out (an end(): the FIN too), or the socket is dead. */
 static bool scr_net_wcb_ready(const ScrNetSocket *s) {
-  if (s->wcb_ls.n == 0 || s->pending_err) return false; /* 'error' goes first */
+  /* 'error' goes first, except when a write is what failed: Node calls that write's callback before it emits the error */
+  if (s->wcb_ls.n == 0 || (s->pending_err && !s->write_failed)) return false;
   if (s->emit_close || s->close_emitted) return !s->died_connecting || s->close_emitted; /* never connected: after 'close' */
   if (s->wlen != s->whead) return false;
   return s->wcb_ls.ls[0].once || s->fin_sent;
