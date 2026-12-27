@@ -1,4 +1,4 @@
-// A record held as a view (built by spreading another view) and returned as a narrower interface is the SAME object: writes through either
+// A record held as a view and returned as a narrower interface is the SAME object: writes through either
 // name are seen through the other, and the narrower name hides no member from Object.keys, spread, JSON or `in`.
 interface Snapshot {
   userJid: string;
@@ -12,10 +12,8 @@ interface Stored extends Snapshot {
 
 class Store {
   private readonly records = new Map<string, Stored>();
-  upsert(snapshots: Snapshot[], ttl: number): void {
-    for (const snapshot of snapshots) {
-      this.records.set(snapshot.userJid, { ...snapshot, expiresAtMs: snapshot.updatedAtMs + ttl });
-    }
+  put(record: Stored): void {
+    this.records.set(record.userJid, record);
   }
   stored(userJid: string): Stored | undefined {
     return this.records.get(userJid);
@@ -28,21 +26,24 @@ class Store {
   }
 }
 
-// altUserJid is required here and optional in Snapshot, so the Snapshot below is a view of this object, not its struct.
+// altUserJid is required here and optional in Stored and Snapshot, so both are views of this object, not its struct.
 interface Loaded {
   userJid: string;
   altUserJid: string;
   deviceJids: string[];
   updatedAtMs: number;
+  expiresAtMs: number;
   extra: boolean;
 }
 function load(userJid: string, at: number): Loaded {
-  return { userJid, altUserJid: userJid + "@alt", deviceJids: [userJid + ":0", userJid + ":1"], updatedAtMs: at, extra: true };
+  const deviceJids = [userJid + ":0", userJid + ":1"];
+  return { userJid, altUserJid: userJid + "@alt", deviceJids, updatedAtMs: at, expiresAtMs: at + 100, extra: true };
 }
-const first: Snapshot = load("a", 5);
-const second: Snapshot = load("b", 7);
 const store = new Store();
-store.upsert([first, second], 100);
+const first: Stored = load("a", 5);
+const second: Stored = load("b", 7);
+store.put(first);
+store.put(second);
 
 for (const id of ["a", "b", "z"]) {
   const narrow = store.readLive(id, 10);
