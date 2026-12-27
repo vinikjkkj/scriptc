@@ -33,14 +33,7 @@
  *     5962-a-parked-for-await-wakes-on-a-tick-not-on-the-push
  *     7470-promiselike-is-a-promise-slot  7791-awaiting-a-promise-that-may-be-absent
  *
- * ONE ROW WHERE THIS RUNTIME DIVERGES FROM NODE BY ONE TURN (Promise.race; the returned-promise row and
- * Promise.all match Node now). It is
- * pinned here with the scriptc number and the Node number beside it,
- * deliberately and as it is today -- see the row comment. It is NOT
- * a bug this file is waiting to have fixed; changing it is separate work with
- * its own differential, because moving observable order and changing the async
- * representation in one diff makes it impossible to say which change moved
- * what.
+ * Every row is the same number on Node and on both backends.
  *
  * TWO CLOCKS. The fixture explains them; the short version is that a clock
  * built out of the construct under test cannot see that construct move, so
@@ -88,8 +81,7 @@ const NODE_EXPECTED = [
   "3  for await over a 1-yield async generator",
   "5  for await over a 2-yield async generator",
   "7  for await over a 3-yield async generator",
-  // Same shape as Promise.all: scr_promise_race_add settles inline when the
-  // entry is already settled (scr_async.c). SEMANTICS.md records it, unnumbered.
+  // A race reaction is a job of its own, also over an already-settled entry.
   "2  await Promise.race([settled, settled])",
   "2  await a pending promise resolved by queueMicrotask",
   "1  await a pending promise resolved by process.nextTick",
@@ -99,12 +91,8 @@ const NODE_EXPECTED = [
   "",
 ].join("\n");
 
-/* scriptc, both backends. Identical to Node except the one row whose comment above says why, which is ONE turn
- * cheaper here. */
-const NATIVE_EXPECTED = NODE_EXPECTED.replace(
-  "2  await Promise.race([settled, settled])",
-  "1  await Promise.race([settled, settled])",
-);
+/* scriptc, both backends. */
+const NATIVE_EXPECTED = NODE_EXPECTED;
 
 async function run(cmd: string, args: string[], poison: boolean): Promise<string> {
   const env = { ...process.env } as Record<string, string>;
