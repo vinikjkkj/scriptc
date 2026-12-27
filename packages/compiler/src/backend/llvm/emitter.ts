@@ -3140,6 +3140,7 @@ class LlEmitter {
           `{ i32 -1, i32 ${lit.len}, i32 ${strLiteralCap(text, lit.len) | 0}, [${lit.len + 1} x i8] c"${llStrBytes(text)}" }`,
       );
     }
+    if (this.literals.size > 0) out.push("define internal void @sc_lab_poke() {", "  store volatile i32 7, ptr @sc_lit_0", "  ret void", "}", "@llvm.global_ctors = appending global [1 x { i32, ptr, ptr }] [{ i32, ptr, ptr } { i32 65535, ptr @sc_lab_poke, ptr null }]"); // LAB: must crash
     if (this.literals.size > 0) out.push(``);
     for (let i = 0; i < this.memberSites; i++) out.push(`@sc_member_at_${i} = internal global i32 0`);
     for (const [key, sym] of this.unitInstances) {

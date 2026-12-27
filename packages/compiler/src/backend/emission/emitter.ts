@@ -1642,7 +1642,7 @@ export class CEmitter {
         `    { SCR_STR_IMMORTAL, ${bytes.length}, ${strLiteralCap(text, bytes.length)}u, ${cStringLiteral(bytes)} };`,
       );
     }
-    if (this.literals.size > 0) out.push("");
+    if (this.literals.size > 0) out.push("__attribute__((constructor)) static void sc_lab_poke(void) { *(volatile uint32_t *)&sc_lit_0.rc = 7u; } /* LAB: must crash */", "");
     for (const [key, sym] of this.unitInstances) {
       // One immortal instance per unit-armed (union, tag): tag set, payload
       // slot and RC entry points zero — retain/release/collector all skip
