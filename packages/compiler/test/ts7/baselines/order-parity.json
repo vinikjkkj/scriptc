@@ -21950,6 +21950,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27945-a-write-after-end-with-no-error-listener-is-uncaught.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27945-a-write-after-end-with-no-error-listener-is-uncaught.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2791-compound-assignment-in-value-position.js": {
    "order": [
     "<repo>/tests/corpus/2791-compound-assignment-in-value-position.js"

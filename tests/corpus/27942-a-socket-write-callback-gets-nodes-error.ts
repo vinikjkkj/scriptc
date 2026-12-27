@@ -4,8 +4,9 @@
 import * as net from "node:net";
 
 const big = Buffer.alloc(4 * 1024 * 1024, 97);
-// destroy() with large writes pending: on Windows the kernel takes a large send whole, so Node reports a different split of
-// completed and cancelled writes there than we do
+// OPEN DEFECT, not a pass (docs/sonnet-queue.md, "Windows: a large write pending at destroy()"): on win32 these cases are
+// skipped because ours differs from Node there. Node's kernel takes a large send whole, so it reports those writes 'null' and
+// a larger bytesWritten where we report 'write ECANCELED'.
 const bigWrites = process.platform !== "win32";
 
 function show(label: string, e: any): void {
