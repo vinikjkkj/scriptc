@@ -13160,6 +13160,10 @@ export class Lowerer {
     this.downgradeClassViews(functions);
     const viewShapes = new Set<string>();
     for (const sh of this.shapes.shapes) if (sh.view === true) viewShapes.add(sh.id);
+    {
+      const d = (sh: { fields: { name: string; type: IrType }[] }): string => sh.fields.map((f) => `${f.name}:${f.type.kind}`).join(",").slice(0, 400);
+      for (const sh of this.shapes.shapes) if (sh.view === true) process.stderr.write(`SCVS ${d(sh)} obj=${objectViewKeys.has(viewShapeKey(sh.fields, sh.indexValue))} rec=${this.recordViewShapes.has(sh.id)}\n`);
+    }
     for (const id of this.classViewDead) {
       const sh = this.shapes.get(id);
       if (sh !== undefined && !this.recordViewShapes.has(id) && !objectViewKeys.has(viewShapeKey(sh.fields, sh.indexValue))) viewShapes.delete(id);
@@ -13956,6 +13960,10 @@ export class Lowerer {
       loc,
     };
     this.liftedFns.push(widthFn);
+    {
+      const d = (sh: { fields: { name: string; type: IrType }[] }): string => sh.fields.map((f) => `${f.name}:${f.type.kind}`).join(",").slice(0, 400);
+      process.stderr.write(`SCVW ${name} ${fromId}:${toId} fromView=${this.isViewShape(fromT)} toView=${this.isViewShape(toT)} from=${d(from)} to=${d(to)}\n`);
+    }
     // A PURE index-signature source (`Record<string, V>` filled by assignment) enumerates in INSERTION order, which the typed
     // destination cannot carry in its fields: the copy fills the destination's key list from the source's slots, in order.
     // Registered as a list consumer, so markKeyLists gives the destination a list when it is enumerated, and rebuilt then.
