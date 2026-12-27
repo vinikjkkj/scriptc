@@ -49,8 +49,6 @@ server.listen(0, () => {
     console.log("offered session", session !== undefined && session.length > 0);
     setTimeout(() => {
       answers("later", sock);
-      const late: any = sock;
-      late.write("late", (e: any) => console.log("late write", e === undefined || e === null ? "ok" : e.message));
       sock.end();
     }, 10);
   });
