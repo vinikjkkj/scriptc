@@ -42,17 +42,39 @@ const listen = (name, srv) => {
     });
   });
 };
+const http = require("node:http");
+const https = require("node:https");
 for (const status of [413, 403, 401]) {
   listen("h" + status, net.createServer(early(status)));
   listen("s" + status, tls.createServer({ key, cert }, early(status)));
 }
+// graceful ones: the answer and a FIN while the upload is still read; and Node's own HTTP server, closing or keeping the socket
+const fin = (c) => {
+  let first = true;
+  c.on("error", () => {});
+  c.on("data", () => {
+    if (!first) return;
+    first = false;
+    c.end("HTTP/1.1 413 Refused\\r\\nconnection: close\\r\\ncontent-length: 7\\r\\n\\r\\ntoo big");
+  });
+};
+const refuse = (close) => (req, res) => {
+  res.writeHead(413, close ? { connection: "close", "content-length": "7" } : { "content-length": "7" });
+  res.end("too big");
+};
+listen("hfin", net.createServer(fin));
+listen("sfin", tls.createServer({ key, cert }, fin));
+listen("hclose", http.createServer(refuse(true)));
+listen("sclose", https.createServer({ key, cert }, refuse(true)));
+listen("hkeep", http.createServer(refuse(false)));
+listen("skeep", https.createServer({ key, cert }, refuse(false)));
 setTimeout(() => process.exit(0), 120000);
 `;
 const big = Buffer.alloc(16 * 1024 * 1024, 97);
 const small = Buffer.alloc(16, 97);
-function upload(ports: Record<string, number>, label: string, secure: boolean, status: number, body: Buffer, how: string, relayed: boolean): Promise<void> {
+function upload(ports: Record<string, number>, label: string, secure: boolean, status: number, body: Buffer, how: string, relayed: boolean, mode = ""): Promise<void> {
   return new Promise<void>((done) => {
-        const port = ports[(relayed ? "r" : "") + (secure ? "s" : "h") + status]!;
+        const port = ports[(relayed ? "r" : "") + (secure ? "s" : "h") + (mode === "" ? String(status) : mode)]!;
         const headers: Record<string, string> = { "content-length": String(body.length) };
         const opts = { host: "127.0.0.1", port, method: "POST", path: "/", headers, rejectUnauthorized: false };
         const answered = (res: http.IncomingMessage): void => {
@@ -109,6 +131,14 @@ async function main(ports: Record<string, number>): Promise<void> {
     for (const status of [403, 401]) await upload(ports, (secure ? "https " : "http ") + status, secure, status, big, "end", false);
     for (const how of ["end", "pipe"]) await upload(ports, (secure ? "https " : "http ") + "relayed " + how, secure, 413, big, how, true);
   }
+  for (const secure of [false, true]) {
+    for (const mode of ["fin", "close", "keep"]) {
+      for (const how of ["end", "pipe"]) {
+        await upload(ports, (secure ? "https " : "http ") + mode + " " + how, secure, 413, big, how, false, mode);
+      }
+    }
+  }
+  for (const mode of ["fin", "close", "keep"]) await viaFetch("fetch " + mode, ports["h" + mode]!, big);
   await viaFetch("fetch small", ports["h413"]!, small);
   await viaFetch("fetch big", ports["h413"]!, big);
   console.log("done");
@@ -121,6 +151,12 @@ for (const status of [413, 403, 401]) {
   for (const kind of ["h", "s"]) {
     ports[kind + status] = port++;
     ports["r" + kind + status] = port++;
+  }
+}
+for (const mode of ["fin", "close", "keep"]) {
+  for (const kind of ["h", "s"]) {
+    ports[kind + mode] = port++;
+    ports["r" + kind + mode] = port++;
   }
 }
 setTimeout(() => {
