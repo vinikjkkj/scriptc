@@ -18379,8 +18379,10 @@ typedef struct ScrRecSrcEnt {
 } ScrRecSrcEnt;
 static ScrRecSrcEnt *recsrc_tab = NULL;
 static size_t recsrc_cap = 0, recsrc_used = 0;
+/* By source alone: a promotion asks for every view of one source slot, whatever the pair. */
 static size_t recsrc_hash(const void *src, const ScrRecSrcMap *map, size_t cap) {
-  uintptr_t x = (uintptr_t)src * 0x9E3779B97F4A7C15ull ^ (uintptr_t)map * 0xC2B2AE3D27D4EB4Full;
+  (void)map;
+  uintptr_t x = (uintptr_t)src * 0x9E3779B97F4A7C15ull;
   return (size_t)((x >> 17) ^ x) & (cap - 1);
 }
 void *scr_recsrc_find(void *src, const ScrRecSrcMap *map) {
@@ -18408,7 +18410,7 @@ static void recsrc_grow(void) {
   recsrc_used = 0;
   for (size_t i = 0; i < ncap; i++) if (nt[i].state == 1) recsrc_used++;
 }
-void scr_recsrc_register(void *rec, void *src, const ScrRecSrcMap *map) {
+static void recsrc_insert(void *rec, void *src, const ScrRecSrcMap *map) {
   if ((recsrc_used + 1) * 2 > recsrc_cap) recsrc_grow();
   size_t i = recsrc_hash(src, map, recsrc_cap);
   while (recsrc_tab[i].state == 1) i = (i + 1) & (recsrc_cap - 1);
@@ -18419,15 +18421,53 @@ void scr_recsrc_register(void *rec, void *src, const ScrRecSrcMap *map) {
   recsrc_tab[i].dyn_held = 0;
   recsrc_tab[i].state = 1;
 }
-static void recsrc_unregister(void *src, const ScrRecSrcMap *map) {
-  if (recsrc_cap == 0) return;
+static bool recsrc_remove(void *src, const ScrRecSrcMap *map) {
+  if (recsrc_cap == 0) return false;
   for (size_t i = recsrc_hash(src, map, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {
     ScrRecSrcEnt *e = &recsrc_tab[i];
-    if (e->state == 0) return;
+    if (e->state == 0) return false;
     if (e->state == 1 && e->src == src && e->map == map) {
       e->state = 2;
-      return;
+      return true;
     }
+  }
+  return false;
+}
+/* A view over a source that can be promoted is entered twice: under the source (identity) and under the address of the
+ * source's view slot, which is what scr_rec_view_promote holds. An interior address is no record's and no object's. */
+static size_t recsrc_follow_live = 0;
+void scr_recsrc_register(void *rec, void *src, const ScrRecSrcMap *map) {
+  recsrc_insert(rec, src, map);
+  if (map->follow_off != 0) {
+    recsrc_insert(rec, (char *)src + map->follow_off, map);
+    recsrc_follow_live++;
+  }
+}
+static void recsrc_unregister(void *src, const ScrRecSrcMap *map) {
+  recsrc_remove(src, map);
+  if (map->follow_off != 0 && recsrc_remove((char *)src + map->follow_off, map)) recsrc_follow_live--;
+}
+/* The source behind `slot` has just become `obj`: every struct view of it becomes a view of that object, so both names
+ * keep reading and writing one thing. The record stays the record, so `===` holds across the promotion. */
+static void recsrc_follow(ScrDyn **slot, ScrDyn *obj) {
+  for (;;) {
+    ScrRecSrcEnt *found = NULL;
+    for (size_t i = recsrc_hash(slot, NULL, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {
+      ScrRecSrcEnt *e = &recsrc_tab[i];
+      if (e->state == 0) break;
+      if (e->state == 1 && e->src == (void *)slot) { found = e; break; }
+    }
+    if (found == NULL) return;
+    const ScrRecSrcMap *map = found->map;
+    void *rec = found->rec;
+    ScrDyn **own = (ScrDyn **)((char *)rec + map->rview_off);
+    ScrDyn *box = *own;
+    recsrc_unregister((char *)slot - map->follow_off, map);
+    *own = scr_dyn_retain(obj);
+    if (map->canon_key != NULL && scr_recsrc_find(obj, (const ScrRecSrcMap *)map->canon_key) == NULL) {
+      recsrc_insert(rec, obj, (const ScrRecSrcMap *)map->canon_key);
+    }
+    scr_dyn_release(box);
   }
 }
 static void *scr_recsrc_h_retain(void *h) {
@@ -18508,7 +18548,13 @@ ScrDyn *scr_rec_view_get(ScrDyn *slot) {
   const ScrRecSrc *r = scr_recsrc_of(slot);
   if (r != NULL) {
     if (r->map->snapshot == NULL) return scr_rec_view_unboxable();
-    return r->map->snapshot(r->src);
+    if (r->map->follow_off == 0) return r->map->snapshot(r->src);
+    /* Converting the source may promote it, which drops this view's box: hold the source across the call. */
+    const ScrRecSrcMap *map = r->map;
+    void *src = map->retain(r->src);
+    ScrDyn *d = map->snapshot(src);
+    map->release(src);
+    return d;
   }
   return scr_dyn_retain(slot);
 }
@@ -18516,7 +18562,12 @@ ScrDyn *scr_rec_view_cross(ScrDyn *slot) {
   const ScrRecSrc *r = scr_recsrc_of(slot);
   if (r != NULL) {
     if (r->map->cross == NULL) return scr_rec_view_unboxable();
-    return r->map->cross(r->src);
+    if (r->map->follow_off == 0) return r->map->cross(r->src);
+    const ScrRecSrcMap *map = r->map;
+    void *src = map->retain(r->src);
+    ScrDyn *d = map->cross(src);
+    map->release(src);
+    return d;
   }
   return scr_rec_view_get(slot);
 }
@@ -18524,6 +18575,7 @@ void scr_rec_view_promote(ScrDyn **slot, ScrDyn *obj) {
   ScrDyn *old = *slot;
   *slot = scr_dyn_retain(obj);
   if (old != NULL) scr_dyn_release(old);
+  if (__builtin_expect(recsrc_follow_live != 0, 0)) recsrc_follow(slot, obj);
 }
 
 /* VIEW GRANT, union-element live arrays: the converters ride the origin entry of the copy (every union array
@@ -18589,7 +18641,7 @@ void *scr_dynview_canon(void *rec, const void *view, const void *key, size_t siz
   }
   void *f = scr_recsrc_find((void *)view, (const ScrRecSrcMap *)key);
   if (f == NULL) {
-    scr_recsrc_register(rec, (void *)view, (const ScrRecSrcMap *)key);
+    recsrc_insert(rec, (void *)view, (const ScrRecSrcMap *)key);
     if (dynview_check) {
       scr_dyn_retain((ScrDyn *)view);
       for (size_t i = recsrc_hash(view, (const ScrRecSrcMap *)key, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {

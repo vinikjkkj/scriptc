@@ -10751,6 +10751,31 @@ export class Lowerer {
     if (this.onEdge !== null) viewConversionNoted = true;
     const loc = expr.loc;
     const boxed: IrExpr = { kind: "dynFrom", value: expr, type: DYN, loc };
+    // A source that MAY be a view (its shape is granted) but has no object at run time is read and written in place, as the
+    // struct view above does: going through an object would promote every record handed on, for the rest of its life. Where it
+    // has one, the object is what both names share. The runtime moves such a view along if the source is promoted later.
+    const toKey = viewShapeKey(to.fields, to.indexValue);
+    const identical = to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); });
+    if (srcIsView && identical && !structViewDeniedKeys.has(toKey)) {
+      if (this.onEdge !== null) {
+        structViewTargetKeys.add(toKey);
+        viewShapeKeys.add(toKey);
+      }
+      this.structViewShapes.add(expected.shapeId);
+      this.recordViewShapes.add(expected.shapeId);
+      const srcT = expr.type as IrType & { kind: "record" };
+      const held = this.declareHiddenLocal("%narrowsrc", srcT);
+      const ref = (): IrExpr => ({ kind: "varRef", localId: held.id, type: srcT, loc });
+      const result: IrExpr = {
+        kind: "ternary",
+        cond: { kind: "recordIsView", obj: ref(), shapeId: srcT.shapeId, type: BOOL, loc },
+        then: { kind: "dynCheck", value: { kind: "dynFrom", value: ref(), type: DYN, loc }, type: expected, loc },
+        else_: { kind: "recordSrcView", src: ref(), srcShapeId: srcT.shapeId, shapeId: expected.shapeId, type: expected, loc },
+        type: expected,
+        loc,
+      };
+      return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: held.id, init: expr, loc }], result, type: expected, loc };
+    }
     return { kind: "dynCheck", value: boxed, type: expected, loc };
   }
 

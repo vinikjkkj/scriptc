@@ -6945,6 +6945,11 @@ typedef struct ScrRecSrcMap {
   void (*release)(void *src);
   ScrDyn *(*snapshot)(void *src);  /* +1 fresh dynamic copy */
   ScrDyn *(*cross)(void *src);     /* +1 what the source becomes when it crosses into a dynamic slot */
+  /* A source that may be PROMOTED to an object after the view was built (scr_rec_view_promote): its struct stops being
+   * authoritative then, so the view moves to the object with it. All zero for any other source. */
+  size_t follow_off;               /* offsetof the source's view slot; 0 = the source is never promoted */
+  size_t rview_off;                /* offsetof the view record's own view slot */
+  const void *canon_key;           /* the view shape's DYN VIEW IDENTITY key, or NULL */
 } ScrRecSrcMap;
 typedef struct ScrRecSrc {
   size_t rc;

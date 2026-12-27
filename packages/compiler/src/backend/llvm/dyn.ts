@@ -1230,6 +1230,11 @@ export class LlDyn {
       return offOf(i + 1);
     });
     const bits = to.fields.map((f) => (from === undefined ? null : maskKeyBit(from, f.name)));
+    // emit-walkers.ts's follow row: zero for a source that is never promoted.
+    const slotOff = (struct: string, idx: number): string => `i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 0, i32 ${idx}) to i64)`;
+    const follow = from !== undefined && from.view === true
+      ? `${slotOff(st, viewSlotIndex(from))}, ${slotOff(mangleRecordStruct(shapeId), viewSlotIndex(to))}, ptr ${to.canon === true ? `@${mangleRecordRelease(shapeId)}` : "null"}`
+      : "i64 0, i64 0, ptr null";
     const n = to.fields.length;
     const ownOff = from !== undefined && from.ownmask === true ? offOf(ownMaskSlotIndex(from)) : "i64 -1";
     this.defs.push(
@@ -1247,7 +1252,7 @@ export class LlDyn {
         `  ret ptr %m`,
         `}`,
       ] : []),
-      `@${name} = internal constant { i64, ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr } { i64 ${n}, ptr @${name}_off, ${ownOff}, ptr @${name}_ob, ptr @${name}_obit, ptr ${retain}, ptr ${release}, ptr ${boxable ? `@${name}_snap` : "null"}, ptr ${boxable ? `@${name}_cross` : "null"} }`,
+      `@${name} = internal constant { i64, ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr, i64, i64, ptr } { i64 ${n}, ptr @${name}_off, ${ownOff}, ptr @${name}_ob, ptr @${name}_obit, ptr ${retain}, ptr ${release}, ptr ${boxable ? `@${name}_snap` : "null"}, ptr ${boxable ? `@${name}_cross` : "null"}, ${follow} }`,
       `define internal ptr @${name}_view(ptr %p) ${FN_ATTRS} { ; the one view of this source in this shape`,
       `  %f = call ptr @scr_recsrc_find(ptr %p, ptr @${name})`,
       `  %has = icmp ne ptr %f, null`,
