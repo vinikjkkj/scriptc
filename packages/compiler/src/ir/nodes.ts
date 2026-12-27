@@ -5586,6 +5586,9 @@ export type IrLibFn =
   /** Whether a bytes value takes the native method directly: no own named property, and the flavor the second argument names (0 any
    * typed array, 1 plain, 2 Buffer). Borrows, never throws. */
   | "bytes.takesNative"
+  /** `buf.toString(enc, start, end)` with a run-time encoding string and numeric bounds: args [bytes, string, f64, f64].
+   * Borrows. May throw ERR_UNKNOWN_ENCODING. */
+  | "bytes.toStringEnc"
   /** Buffer.isBuffer over a checked-dynamic value: false for every kind but
    * a bytes box, whose flavor stamp answers (borrows; throws only for an
    * unclassified producer, like bytes.isBuffer). */
@@ -16204,6 +16207,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   // plus the number receiver's radix RangeError
   "dyn.toStringRange",
   "dyn.toStringRangeDyn",
+  "bytes.toStringEnc",
   "buffer.fromDynEnc",
   "buffer.fromDyn3",
   // util.format's %s runs an object's OWN toString (Node's
