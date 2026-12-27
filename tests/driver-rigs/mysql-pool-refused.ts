@@ -69,10 +69,11 @@ setTimeout(() => process.exit(0), 300000);
 `;
 
 async function one(label: string, port: number, piped: boolean, via: string): Promise<void> {
+  const options = { keepAlive: true, rejectUnauthorized: false };
   const agent =
     via === "connect"
-      ? new HttpsProxyAgent("http://127.0.0.1:39600", { keepAlive: true, rejectUnauthorized: false })
-      : new SocksProxyAgent("socks5://127.0.0.1:39601", { keepAlive: true, rejectUnauthorized: false });
+      ? new HttpsProxyAgent("http://127.0.0.1:39600", options)
+      : new SocksProxyAgent("socks5://127.0.0.1:39601", options);
   const client = new WaMediaTransferClient({});
   const bytes = Buffer.alloc(16 * 1024 * 1024, 97);
   let sent = 0;
