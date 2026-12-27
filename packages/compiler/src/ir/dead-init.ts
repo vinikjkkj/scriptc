@@ -382,9 +382,9 @@ function deadInitPassImpl(mod: IrModule): DeadInitResult {
         return sub(e["arr"]) && sub(e["index"]);
       case "seqExpr": {
         // A union member read the view rewrite spelled out: as pure as the read it stands for.
-        const read = e["memberRead"] as { kind: string; unionId: string; field: string } | undefined;
+        const read = e["memberRead"] as { keyed: boolean; unionId: string; field: string } | undefined;
         if (read === undefined) return no("expression kind seqExpr");
-        const ok = read.kind === "unionDisc" ? unionArmsHave(read.unionId, read.field) : unionAllRecords(read.unionId);
+        const ok = !read.keyed ? unionArmsHave(read.unionId, read.field) : unionAllRecords(read.unionId);
         return ok ? sub((e["stmts"] as Node[])[0]!["init"]) : no("union member read over an arm that lacks the field");
       }
       case "unionDisc":

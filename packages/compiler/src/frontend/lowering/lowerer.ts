@@ -13347,7 +13347,7 @@ export class Lowerer {
         };
       }
     }
-    const memberRead = { kind: e.kind, unionId: e.unionId, field };
+    const memberRead = { keyed: e.kind !== "unionDisc", unionId: e.unionId, field };
     const out: IrExpr = { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: u.id, init: e.value, loc }], result, type: e.type, loc, memberRead };
     for (const k of Object.keys(e)) delete (e as unknown as Record<string, unknown>)[k];
     Object.assign(e, out);

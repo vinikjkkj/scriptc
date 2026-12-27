@@ -8843,7 +8843,7 @@ export type IrExpr =
    * straight-line (varDecl/assign/exprStmt/field-and-record writes — no
    * control flow, no jumps; the validator enforces the subset), and any
    * varDecl-introduced local is a function local like every hidden temp. */
-  | { kind: "seqExpr"; stmts: IrStmt[]; result: IrExpr; type: IrType; loc: SrcLoc; memberRead?: { kind: "unionDisc" | "unionKeyGet"; unionId: string; field: string } }
+  | { kind: "seqExpr"; stmts: IrStmt[]; result: IrExpr; type: IrType; loc: SrcLoc; memberRead?: { keyed: boolean; unionId: string; field: string } }
   /** RequireObjectCoercible with V8's destructuring TypeError: throws
    * "Cannot destructure 'SPELLING' as it is undefined." (or "…null.") on
    * a nullish value — the property form "Cannot destructure property
