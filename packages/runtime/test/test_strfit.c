@@ -118,8 +118,98 @@ static void t_spare(void) {
 }
 #endif
 
+/* The n-ary join answers what the pairwise fold answers: every length around the interning band, and the edges the fold handled. */
+static ScrStr *fold_ref(ScrStr *const *ops, int n) {
+  ScrStr *acc = scr_str_concat(ops[0], ops[1]);
+  for (int i = 2; i < n; i++) {
+    ScrStr *next = scr_str_concat(acc, ops[i]);
+    scr_str_release(acc);
+    acc = next;
+  }
+  return acc;
+}
+
+static ScrStr *filled(size_t len, char c) {
+  char buf[256];
+  memset(buf, c, len);
+  return scr_str_new(buf, len);
+}
+
+static void same_text(ScrStr *const *ops) {
+  ScrStr *got = scr_str_concat3(ops[0], ops[1], ops[2]);
+  ScrStr *ref = fold_ref(ops, 3);
+  CHECK(got->len == ref->len);
+  CHECK(memcmp(got->data, ref->data, (size_t)ref->len + 1) == 0);
+  scr_str_release(got);
+  scr_str_release(ref);
+}
+
+static void t_concat_n(void) {
+  static const size_t lens[] = {0, 1, 2, 7, 8, 9, 15, 16, 17, 63, 111, 112, 126, 127, 128, 129, 130};
+  const size_t count = sizeof lens / sizeof lens[0];
+  for (size_t i = 0; i < count; i++)
+    for (size_t j = 0; j < count; j++)
+      for (size_t k = 0; k < count; k += 4) {
+        ScrStr *ops[3] = {filled(lens[i], 'a'), filled(lens[j], 'b'), filled(lens[k], 'c')};
+        same_text(ops);
+        for (int x = 0; x < 3; x++) scr_str_release(ops[x]);
+      }
+  /* One non-empty part is the answer itself. */
+  {
+    ScrStr *e = scr_str_new("", 0);
+    ScrStr *w = scr_str_new("only this part has bytes in it", 30);
+    ScrStr *r = scr_str_concat3(e, w, e);
+    CHECK(r == w);
+    scr_str_release(r);
+    scr_str_release(w);
+    scr_str_release(e);
+  }
+  /* Two builds of one key are one object while the first is alive, and the program's two references are what hold it. */
+  {
+    ScrStr *u = scr_str_new("5511999999999", 13), *bar = scr_str_new("|", 1), *srv = scr_str_new("s.whatsapp.net", 14);
+    ScrStr *k1 = scr_str_concat3(u, bar, srv);
+    ScrStr *k2 = scr_str_concat3(u, bar, srv);
+    CHECK(k1 == k2);
+    CHECK(k1->rc == 2);
+    scr_str_release(k2);
+    CHECK(k1->rc == 1 && k1->cap >= k1->len);
+    scr_str_release(k1);
+    scr_str_release(u);
+    scr_str_release(bar);
+    scr_str_release(srv);
+  }
+  /* The destination is also a later operand: the bytes read are the ones it had. */
+  {
+    ScrStr *head = filled(20, 's'), *dot = filled(1, '.');
+    ScrStr *s = scr_str_concat(head, dot);
+    ScrStr *x = filled(3, 'x');
+    ScrStr *r = scr_str_concat3(s, s, x);
+    CHECK(r->len == 45);
+    CHECK(r->data[20] == '.' && r->data[21] == 's' && r->data[41] == '.' && r->data[42] == 'x');
+    scr_str_release(r);
+    scr_str_release(x);
+    scr_str_release(s);
+    scr_str_release(head);
+    scr_str_release(dot);
+  }
+  /* A high and a low half join into one 4-byte sequence, across an empty part too. */
+  {
+    ScrStr *hi = scr_str_half(0xD83Du), *lo = scr_str_half(0xDE00u), *e = scr_str_new("", 0);
+    ScrStr *a = scr_str_concat3(hi, e, lo);
+    CHECK(a->len == 4 && memcmp(a->data, "\xF0\x9F\x98\x80", 4) == 0);
+    ScrStr *t = scr_str_new("0123456789abcdef", 16);
+    ScrStr *b = scr_str_concat3(t, hi, lo);
+    CHECK(b->len == 20 && memcmp(b->data + 16, "\xF0\x9F\x98\x80", 4) == 0);
+    scr_str_release(a);
+    scr_str_release(b);
+    scr_str_release(t);
+    scr_str_release(e);
+  }
+}
+
 int main(void) {
   t_one_byte();
+  t_concat_n();
 #ifndef SCR_RC_AUDIT
   t_spare();
 #endif
