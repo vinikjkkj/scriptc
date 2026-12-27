@@ -94,7 +94,10 @@ function diff(label, want, got) {
 
 let serial = 0
 async function native(file, backend, sanitized, oracle, expected) {
-  const bin = join(out, `p${serial++}-${backend}${sanitized ? '-san' : ''}${windows ? '.exe' : ''}`)
+  // a directory per build: the compiler writes main.c / main.ll beside -o, and every directory program is called main
+  const dir = join(out, `p${serial++}-${backend}${sanitized ? '-san' : ''}`)
+  mkdirSync(dir, { recursive: true })
+  const bin = join(dir, `prog${windows ? '.exe' : ''}`)
   const flags = [...(sanitized ? ['--sanitize'] : []), ...(has(file, /^\/\/ @dynamic\s*$/) ? ['--dynamic'] : [])]
   const b = await run('node', [join(root, 'packages/cli/dist/main.js'), 'build', file, '--backend', backend, '-o', bin, ...flags], 900000)
   if (b.code !== 0) return { cell: 'BUILD', log: `  build exit ${b.code}\n${(b.stdout.toString() + b.stderr.toString()).split('\n').slice(0, 30).join('\n')}` }
