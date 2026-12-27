@@ -345,7 +345,10 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
         // Other pointers stay out: a shape that gained one could no longer be serialized or printed where the program does.
         const maskable = L.reqAbsentSlotOk(t) && isJsonSafeType(t, (x) => L.shapes.get(x), (x) => L.unions.get(x)) &&
           !n.startsWith("%") && !ms.some((x) => internalSlotFields(shapeOf(x)).includes(n));
-        const block = !maskable ? null : valuesCannotHold(L, m, t) ? "values-type" : absentSlotBlock(m, ms);
+        // A pair the struct view already answers is left to it: nothing is lost there, and a merged shape would turn that
+        // view back into a helper call, which the own-key surfaces refuse.
+        const block = !maskable ? null : edges.some((e) => e.to === m && ms.includes(e.from) && L.servedByStructView(e.from, m)) ? "struct-view"
+          : valuesCannotHold(L, m, t) ? "values-type" : absentSlotBlock(m, ms);
         if (maskable && block === null) continue;
         // MEASUREMENT ONLY, and REPORT-ONLY by construction (the rewrite
         // below refuses to run under it): what obligation 1 costs, counted

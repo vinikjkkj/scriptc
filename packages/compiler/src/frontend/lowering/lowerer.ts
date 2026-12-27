@@ -10567,6 +10567,17 @@ export class Lowerer {
     return gained.some((name) => !have.has(name));
   }
 
+  /** The struct view below serves this pair: every member of the target sits in the source at the identical type, so the
+   * source's own struct is read and written as the target and neither shape has to change. */
+  servedByStructView(fromId: string, toId: string): boolean {
+    const from = this.shapes.get(fromId);
+    const to = this.shapes.get(toId);
+    if (from === undefined || to === undefined || !this.viewCapableShape(from) || !this.viewCapableShape(to)) return false;
+    if (from.indexValue !== undefined || to.indexValue !== undefined) return false;
+    if (structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue))) return false;
+    return to.fields.every((f) => from.fields.some((s) => s.name === f.name && typeEquals(s.type, f.type)));
+  }
+
   /** The identity-preserving form of a record-to-record width coercion (value model, phase 1: members of scalar, string, union and
    * dyn kinds). Null when the pair keeps its field copy: a shape that cannot be a view (tuples, accessors, builtins, index
    * signatures), a plan the copy would decline, or a target the checked cast cannot read. The copy a null leaves is exactly
