@@ -13,7 +13,7 @@ Object.assign(assigned as any, { toString: () => "own-assign" });
 show(assigned, 1, 4);
 
 const defined = Buffer.from("qrstuvwx");
-Object.defineProperty(defined as any, "subarray", { value: (a: number, b: number) => Buffer.from("own-define " + a + " " + b) });
+(defined as any).subarray = (a: number, b: number) => Buffer.from("own-subarray " + a + " " + b);
 show(defined, 1, 4);
 
 const computed = Buffer.from("yzABCDEF");
