@@ -12115,7 +12115,13 @@ export class Lowerer {
         // A lifted record is the same object seen through the narrower type, as a lone one is (widthCoerce): an array handed on
         // whole gets a fresh array of views, never element copies that end the members the narrow type does not name.
         // Not where unification will grow the target past this source: the element copy stays, and the merge with it.
-        const viewed = this.outgrownByUnification(value.type.shapeId, dst.shapeId) ? null : this.viewConversion(value, dst);
+        const outgrown = this.outgrownByUnification(value.type.shapeId, dst.shapeId);
+        if (outgrown && this.onEdge === null) {
+          const have = new Set(this.shapes.get(dst.shapeId)!.fields.map((f) => f.name));
+          const lost = this.shapes.get(value.type.shapeId)!.fields.map((f) => f.name).filter((n) => !have.has(n));
+          console.error(`[outgrown] ${loc.file}@${loc.start} ${value.type.shapeId}->${dst.shapeId} drops=${lost.join(",")} keeps=${[...have].join(",")}`);
+        }
+        const viewed = outgrown ? null : this.viewConversion(value, dst);
         if (viewed !== null) return viewed;
         const helper = this.recordWidthHelper(value.type.shapeId, dst.shapeId, loc);
         if (!helper) throw new Error("lowerer bug: planned width lift failed to intern");
