@@ -10,8 +10,9 @@ class Box {
   }
 }
 const b = new Box()
-const mixed = [b, { other: true }, 'x']
-const anyBox = mixed[Number('0')]
+const holder = JSON.parse('{}')
+holder.box = b
+const anyBox = holder.box
 anyBox[['p', 'q'][Number('0')]] = Promise.resolve(2)
 anyBox[['n', 'q'][Number('0')]] = 2
 console.log('typed n', b.n)
