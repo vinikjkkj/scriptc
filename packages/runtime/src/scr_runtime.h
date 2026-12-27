@@ -7023,6 +7023,7 @@ typedef struct ScrDynElemOps {
 ScrDyn *scr_dyn_origin_mark_elem(ScrDyn *d, void *obj, const char *tkey, void *(*retain)(void *),
                                  void (*release)(void *), const ScrDynElemOps *ops);
 const ScrDynElemOps *scr_dyn_origin_elem_ops(const ScrDyn *d);
+void scr_lab_conv(int native_copy); /* lab only */
 ScrDyn *scr_dyn_origin_mark(ScrDyn *d, void *obj, const char *tkey,
                             void *(*retain)(void *), void (*release)(void *));
 /* scr_dyn_origin_mark for a crossing whose origin is a record or class of a TRACED shape (a cycle node): the entry is flagged at birth so the collector follows

@@ -18495,7 +18495,9 @@ static ScrDyn *scr_rec_view_unboxable(void) {
   scr_throw_error_msg(SCR_ERR_ERROR, msg, sizeof msg - 1);
   return scr_dyn_undefined();
 }
+void scr_lab_conv(int native_copy);
 ScrDyn *scr_rec_view_get(ScrDyn *slot) {
+  scr_lab_conv(slot == NULL ? 2 : scr_recsrc_of(slot) != NULL ? 3 : 4);
   if (slot == NULL) return scr_dyn_undefined();
   const ScrRecSrc *r = scr_recsrc_of(slot);
   if (r != NULL) {
@@ -18621,3 +18623,54 @@ void scr_rec_swap_body(void *a, void *b, size_t size) {
   unsigned char *x = (unsigned char *)a + sizeof(size_t), *y = (unsigned char *)b + sizeof(size_t);
   for (size_t i = 0; i + sizeof(size_t) < size; i++) { unsigned char t = x[i]; x[i] = y[i]; y[i] = t; }
 }
+
+/* lab only: array conversions of a checked cast, by source and call chain */
+#ifdef __linux__
+#include <execinfo.h>
+#include <unistd.h>
+#include <pthread.h>
+extern char __executable_start[];
+#define LABN 7
+typedef struct { void *f[LABN]; int s; unsigned long n; } LabSite;
+static LabSite lab_tab[16384];
+static unsigned long lab_total[5], lab_hits;
+static pthread_mutex_t lab_mu = PTHREAD_MUTEX_INITIALIZER;
+__attribute__((destructor)) static void lab_dump(void) {
+  char exe[512], out[64];
+  if (lab_hits == 0) return;
+  ssize_t k = readlink("/proc/self/exe", exe, sizeof exe - 1);
+  if (k < 0) return;
+  exe[k] = 0;
+  snprintf(out, sizeof out, "/tmp/conv.%s.%d", strstr(exe, "/cand/") ? "cand" : "base", (int)getpid());
+  FILE *f = fopen(out, "w");
+  if (!f) return;
+  fprintf(f, "TOTAL S1=%lu S2=%lu GETPLAIN=%lu GETSTRUCT=%lu GETOBJ=%lu\n", lab_total[0], lab_total[1], lab_total[2], lab_total[3], lab_total[4]);
+  for (int i = 0; i < 16384; i++) {
+    if (lab_tab[i].n == 0) continue;
+    fprintf(f, "SITE K%d %lu", lab_tab[i].s, lab_tab[i].n);
+    for (int j = 0; j < LABN; j++)
+      if (lab_tab[i].f[j]) fprintf(f, " 0x%lx", (unsigned long)((char *)lab_tab[i].f[j] - __executable_start - 1));
+    fprintf(f, "\n");
+  }
+  fclose(f);
+}
+void scr_lab_conv(int native_copy) {
+  void *fr[LABN + 1] = {0};
+  int s = native_copy >= 2 ? native_copy : native_copy != 0;
+  backtrace(fr, LABN + 1);
+  size_t h = (size_t)s;
+  for (int i = 0; i < LABN; i++) h = h * 1000003u ^ (size_t)fr[i + 1];
+  pthread_mutex_lock(&lab_mu);
+  for (size_t k = 0; k < 16384; k++) {
+    LabSite *t = &lab_tab[(h + k) & 16383];
+    if (t->n == 0) { memcpy(t->f, fr + 1, sizeof t->f); t->s = s; t->n = 1; break; }
+    if (t->s == s && memcmp(t->f, fr + 1, sizeof t->f) == 0) { t->n++; break; }
+  }
+  lab_total[s]++;
+  lab_hits++;
+  if ((lab_hits & (lab_hits - 1)) == 0 || lab_hits % 1024 == 0) lab_dump();
+  pthread_mutex_unlock(&lab_mu);
+}
+#else
+void scr_lab_conv(int native_copy) { (void)native_copy; }
+#endif
