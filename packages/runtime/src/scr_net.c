@@ -1635,6 +1635,8 @@ static void scr_net_sock_flush(ScrNetSocket *s) {
     scr_net_buf_release(&s->wbuf, &s->wcap);
     scr_net_sock_update_write(s);
     scr_net_sock_maybe_finish_write(s);
+  } else {
+    scr_net_sock_update_write(s); /* stopped at the bound: the rest waits for the next writable event */
   }
 }
 
@@ -6034,14 +6036,12 @@ static void scr_net_dispatch(void) {
          * listener) has a fresh fd: the rest of the batch is about the old one. Its own readiness is level-triggered
          * and comes with the next drain. */
         if (s->dial_batch == scr_net_batch) continue;
-        /* kqueue delivers one direction per event (today's exact order);
-         * epoll may coalesce both into one — writes first (connect
-         * completion, flushes), then reads, re-checking the fd a write
-         * failure may have closed. With an error or a hang-up pending the
-         * read goes first, as in libuv: the call that meets the reset is the
-         * one the 'error' names (read ECONNRESET, not write), and bytes that
-         * arrived before it are delivered. */
-        const bool read_first = (evs[i].events & SCRP_ERROR) != 0 && !s->connecting && !(s->tops && !s->t_est);
+        /* kqueue delivers one direction per event; epoll and WSAPoll may report both at once. An established socket reads
+         * first, as libuv does: what the peer sent is delivered before a write meets the close behind it, and with a reset
+         * pending the call that meets it is the one the 'error' names (read ECONNRESET, not write). A socket still dialing
+         * or in its handshake takes the write side first (connect completion, the queued flight); a write failure may have
+         * closed the fd, so each side checks it. */
+        const bool read_first = !s->connecting && !(s->tops && !s->t_est);
         for (int turn = 0; turn < 2; turn++) {
           if ((turn == 0) == read_first) {
             if ((evs[i].events & SCRP_READABLE) && !scr_exc_pending() && s->fd >= 0 && s->dial_batch != scr_net_batch) {
