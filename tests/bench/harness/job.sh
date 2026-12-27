@@ -148,6 +148,12 @@ if [ -n "${COVER:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/cover.mjs" "$COVER" "${SCENARIO:-send_1to1}" "$store" "${arms[0]}" | tee "$BENCH_WORK/result-summary.txt"; cp "$BENCH_WORK/result-summary.txt" "$ART/cover.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/dynmysql: CENSUS=<reps>: cycle passes on/off on base, the census of cand, crypto call counts; then stops
+if [ -n "${CENSUS:-}" ]; then
+  mkdir -p "$BENCH_WORK/result"
+  $BENCH_NODE "$BENCH_DIR/harness/cyc.mjs" "$CENSUS" "$store" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit "${PIPESTATUS[0]}"
+fi
 # lab/dynmysql: COUNTS=<reps> (server counters per phase) and/or PERFPHASE=<scenario> (profile of that scenario), from extra_env; then stop
 if [ -n "${COUNTS:-}${PERFPHASE:-}" ]; then
   : > "$BENCH_WORK/result-summary.txt"
