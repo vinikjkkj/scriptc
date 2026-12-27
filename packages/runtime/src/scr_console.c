@@ -190,7 +190,9 @@ static void scr_rc_audit_at_exit(void) {
 
 static void scr_flush_at_exit(void) { fflush(stdout); }
 
-static void scr_collect_cycles_at_exit(void) { scr_collect_cycles(); }
+/* A teardown releases untraced payloads (an abort reason), which can leave a new cycle candidate behind: run until a few passes have had their
+ * turn. A pass over an empty buffer returns at once. */
+static void scr_collect_cycles_at_exit(void) { for (int i = 0; i < 8; i++) scr_collect_cycles(); }
 
 void scr_init(void) {
 #ifdef SIGPIPE
