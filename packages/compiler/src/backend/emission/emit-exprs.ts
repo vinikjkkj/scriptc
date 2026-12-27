@@ -2369,6 +2369,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return { name: "", type: e.type };
           case "iterCount":
             return E.newTemp(e.type, `scr_map_iter_count(${r.name})`);
+          case "iterFirst":
+            return E.newTemp(e.type, `scr_map_iter_first(${r.name})`);
           case "iterLive": {
             const i = E.emitExpr(e.args[0]!);
             return E.newTemp(e.type, `scr_map_iter_live(${r.name}, ${i.name})`);
@@ -2467,6 +2469,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return { name: "", type: e.type };
           case "iterCount":
             return E.newTemp(e.type, `scr_map_iter_count(${r.name})`);
+          case "iterFirst":
+            return E.newTemp(e.type, `scr_map_iter_first(${r.name})`);
           case "iterLive": {
             const i = E.emitExpr(e.args[0]!);
             return E.newTemp(e.type, `scr_map_iter_live(${r.name}, ${i.name})`);

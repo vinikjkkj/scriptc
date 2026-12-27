@@ -16920,6 +16920,12 @@ class LlEmitter {
         B.line(`${t} = call double @scr_map_iter_count(ptr ${r.name})`);
         return { name: t, type: e.type };
       }
+      case "iterFirst": {
+        this.declare(`declare double @scr_map_iter_first(ptr)`);
+        const t = B.tmp();
+        B.line(`${t} = call double @scr_map_iter_first(ptr ${r.name})`);
+        return { name: t, type: e.type };
+      }
       case "iterLive": {
         const i = this.emitExpr(e.args[0]!);
         this.declare(`declare zeroext i1 @scr_map_iter_live(ptr, double)`);
@@ -17051,6 +17057,12 @@ class LlEmitter {
         this.declare(`declare double @scr_map_iter_count(ptr)`);
         const t = B.tmp();
         B.line(`${t} = call double @scr_map_iter_count(ptr ${r.name})`);
+        return { name: t, type: e.type };
+      }
+      case "iterFirst": {
+        this.declare(`declare double @scr_map_iter_first(ptr)`);
+        const t = B.tmp();
+        B.line(`${t} = call double @scr_map_iter_first(ptr ${r.name})`);
         return { name: t, type: e.type };
       }
       case "iterLive": {
