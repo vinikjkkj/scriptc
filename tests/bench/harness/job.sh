@@ -157,6 +157,11 @@ if [ -n "${CONTENTS:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/contents.mjs" "$CONTENTS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/cpucore: PERFRUN=<reps> profiles whole runs from launch and cuts them by phase (perfrun.mjs), then stops; needs perf=1
+if [ -n "${PERFRUN:-}" ]; then
+  $BENCH_NODE "$BENCH_DIR/harness/perfrun.mjs" "$PERFRUN" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit "${PIPESTATUS[0]}"
+fi
 if [ -n "${COUNTS:-}${PERFPHASE:-}" ]; then
   : > "$BENCH_WORK/result-summary.txt"
   [ -n "${COUNTS:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/counts.mjs" "$COUNTS" "$store" node "${arms[@]}" | tee -a "$BENCH_WORK/result-summary.txt"; }
