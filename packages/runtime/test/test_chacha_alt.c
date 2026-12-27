@@ -33,7 +33,7 @@ static void hex(const unsigned char *p, size_t n) {
   for (size_t i = 0; i < n; i++) printf("%02x", p[i]);
 }
 
-#define MAXLEN 4096
+#define MAXLEN 16385 /* a TLS record of 16 KB, and one byte more */
 static unsigned char key[32], nonce[12], aad[64], plain[MAXLEN + 64], ref[MAXLEN + 64], out[MAXLEN + 64], back[MAXLEN + 64];
 
 int main(void) {
@@ -48,10 +48,12 @@ int main(void) {
   for (unsigned long n = 0; n < 6000; n++) {
     fill(key, sizeof key);
     fill(nonce, sizeof nonce);
-    /* every length up to 4096, and the counter near its end now and then: blocks must stop there, not wrap */
-    const size_t len = n <= MAXLEN ? n : next(MAXLEN + 1);
+    /* every length up to 4096, then the record sizes and random ones up to 16 KB + 1; the counter near its end now and then: blocks must
+     * stop there, not wrap */
+    const size_t len = n <= 4096 ? n : n < 4105 ? MAXLEN - (n - 4097) : next(MAXLEN + 1);
     const uint32_t counter = n % 11 == 0 ? UINT32_MAX - next(80) : n % 7 == 0 ? next(5) : (uint32_t)next(0x7fffffffu);
-    const size_t shift = next(16);
+    const size_t shift = next(16), out_shift = next(16);
+    unsigned char *const dst = out + out_shift;
     fill(plain, len + shift);
     mbedtls_chacha20_context ctx;
     mbedtls_chacha20_init(&ctx);
@@ -61,15 +63,15 @@ int main(void) {
     mbedtls_chacha20_starts(&ctx, nonce, counter);
     ref_chacha20_starts(ref_ctx, nonce, counter);
     const int in_place = n % 3 == 0;
-    if (in_place) memcpy(out, plain + shift, len);
+    if (in_place) memcpy(dst, plain + shift, len);
     for (size_t at = 0; at < len;) {
       size_t take = n % 2 == 0 ? len - at : 1 + next(n % 5 == 0 ? 1100 : 90);
       if (take > len - at) take = len - at;
-      const int a = mbedtls_chacha20_update(&ctx, take, in_place ? out + at : plain + shift + at, out + at);
+      const int a = mbedtls_chacha20_update(&ctx, take, in_place ? dst + at : plain + shift + at, dst + at);
       const int b = ref_chacha20_update(ref_ctx, take, plain + shift + at, ref + at);
       check("update result", n, a == b);
       if (a != 0 || b != 0) break;
-      check("stream", n, memcmp(out + at, ref + at, take) == 0);
+      check("stream", n, memcmp(dst + at, ref + at, take) == 0);
       at += take;
     }
     mbedtls_chacha20_free(&ctx);
@@ -104,7 +106,7 @@ int main(void) {
     fill(key, sizeof key);
     fill(nonce, sizeof nonce);
     const size_t aad_len = next(33);
-    const size_t len = n < 100 ? n * 3 : next(MAXLEN + 1);
+    const size_t len = n < 100 ? n * 3 + (n > 0) : n < 104 ? MAXLEN - (n - 100) : next(n % 4 == 0 ? MAXLEN + 1 : 1500);
     fill(aad, aad_len);
     fill(plain, len);
     unsigned char tag[16];
@@ -112,6 +114,14 @@ int main(void) {
     mbedtls_chachapoly_setkey(&aead, key);
     check("seal", n, mbedtls_chachapoly_encrypt_and_tag(&aead, len, nonce, aad, aad_len, plain, out, tag) == 0);
     check("open", n, mbedtls_chachapoly_auth_decrypt(&aead, len, nonce, aad, aad_len, tag, out, back) == 0 && memcmp(back, plain, len) == 0);
+    /* in place, misaligned: how a TLS record is sealed and opened */
+    const size_t at = 1 + next(15);
+    unsigned char tag2[16];
+    memcpy(ref + at, plain, len);
+    check("seal in place", n, mbedtls_chachapoly_encrypt_and_tag(&aead, len, nonce, aad, aad_len, ref + at, ref + at, tag2) == 0 &&
+                                  memcmp(ref + at, out, len) == 0 && memcmp(tag2, tag, 16) == 0);
+    check("open in place", n, mbedtls_chachapoly_auth_decrypt(&aead, len, nonce, aad, aad_len, tag, ref + at, ref + at) == 0 &&
+                                  memcmp(ref + at, plain, len) == 0);
     printf("CASE ");
     hex(key, 32), printf(" "), hex(nonce, 12), printf(" ."), hex(aad, aad_len), printf(" ."), hex(plain, len), printf(" ."),
         hex(out, len), printf(" "), hex(tag, 16), printf("\n");
