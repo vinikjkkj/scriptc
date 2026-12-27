@@ -7,17 +7,15 @@ const key = fs.readFileSync("tests/fixtures/server/certs/localhost-key.pem");
 const cert = fs.readFileSync("tests/fixtures/server/certs/localhost.pem");
 const ca = fs.readFileSync("tests/fixtures/server/certs/ca.pem");
 
+function kind(value: any): string {
+  return value === null ? "null" : value === undefined ? "undefined" : "set";
+}
+
 function answers(label: string, sock: any): void {
-  console.log(label, "authorized", sock.authorized, "error", sock.authorizationError);
-  console.log(label, "encrypted", sock.encrypted, "destroyed", sock.destroyed);
   const peer = sock.getPeerCertificate();
-  console.log(label, "peer", peer === null ? "null" : peer === undefined ? "undefined" : Object.keys(peer).length > 0 ? "cert" : "empty");
-  console.log(label, "protocol", sock.getProtocol());
-  const cipher = sock.getCipher();
-  console.log(label, "cipher", cipher === null ? "null" : cipher === undefined ? "undefined" : cipher.name);
-  console.log(label, "reused", sock.isSessionReused());
-  const session = sock.getSession();
-  console.log(label, "session", session === null ? "null" : session === undefined ? "undefined" : "bytes");
+  const shown = peer === null || peer === undefined ? kind(peer) : Object.keys(peer).length > 0 ? "cert" : "empty";
+  console.log(label, "authorized", sock.authorized, sock.authorizationError, "encrypted", sock.encrypted, "destroyed", sock.destroyed,
+    "peer", shown, "protocol", sock.getProtocol(), "cipher", kind(sock.getCipher()), "reused", sock.isSessionReused(), "session", kind(sock.getSession()));
 }
 
 const server = tls.createServer({ key, cert }, (s) => {
