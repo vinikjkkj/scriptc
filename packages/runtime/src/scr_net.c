@@ -5058,6 +5058,10 @@ void scr_net_sock_set_transport(ScrNetSocket *s, const ScrNetTransportOps *ops, 
 
 int scr_net_sock_fd(ScrNetSocket *s) { return s->fd; }
 
+bool scr_net_sock_has_handle(ScrNetSocket *s) {
+  return s->fd >= 0 || s->connecting || ((s->dial_deferred || s->lookup_wait) && !s->close_emitted);
+}
+
 /* Drain up to n bytes of the receive buffer (peeked/unshifted bytes) —
  * consumers call this BEFORE the fd so re-queued bytes keep their
  * position in the stream. */
@@ -5367,6 +5371,9 @@ static bool scr_net_sock_emit_close(ScrNetSocket *sock, size_t due_floor) {
   /* settle: the listeners stay on the socket (see scr_net_keeps_listeners);
    * the exit hook drops them, after every event has fired */
   scr_net_keep_link(sock);
+  /* A closed socket waits in a ring through its own listeners for the cycle collector, which does not count the bytes
+   * behind it: what the transport holds goes now, as Node drops its handle at destroy(). */
+  if (sock->tops && sock->tops->release) sock->tops->release(sock->tctx);
   if (sock->pipe_dst) {
     scr_net_sock_release(sock->pipe_dst);
     sock->pipe_dst = NULL;
@@ -6893,7 +6900,7 @@ static ScrDyn *scr_net_dynh_sock_get(void *h, const char *key, size_t key_len) {
   }
   /* bufferSize is writableLength while a handle exists (Node's deprecated alias), undefined before and after */
   if (strcmp(key, "bufferSize") == 0) {
-    bool handle = s->fd >= 0 || s->connecting || ((s->dial_deferred || s->lookup_wait) && !s->close_emitted);
+    bool handle = scr_net_sock_has_handle(s);
     return handle ? scr_dyn_new_num((double)(s->wlen - s->whead)) : NULL;
   }
   if (strcmp(key, "writableLength") == 0) return scr_dyn_new_num((double)(s->wlen - s->whead));

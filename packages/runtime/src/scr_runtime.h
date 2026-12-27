@@ -12239,9 +12239,13 @@ typedef struct ScrNetTransportOps {
    * releasing, before free_fn, when the collector took the socket */
   void (*trace)(void *tctx, ScrTraceVisit visit, void *ctx);
   void (*forget)(void *tctx);
+  /* the socket is closed and its 'close' delivered: give back everything that moves bytes and keep what is still asked */
+  void (*release)(void *tctx);
 } ScrNetTransportOps;
 void scr_net_sock_set_transport(ScrNetSocket *s, const ScrNetTransportOps *ops, void *tctx);
 int scr_net_sock_fd(ScrNetSocket *s);
+/* whether Node would still hold a handle: false once the socket is destroyed or closed */
+bool scr_net_sock_has_handle(ScrNetSocket *s);
 /* Drain up to n bytes of the socket's receive buffer (peeked/unshifted
  * bytes — the demux path); consumers call it before the fd. */
 size_t scr_net_sock_take_buffered(ScrNetSocket *s, char *buf, size_t n);
