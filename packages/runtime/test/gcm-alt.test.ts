@@ -26,6 +26,8 @@ beforeAll(async () => {
       '-DMBEDTLS_USER_CONFIG_FILE="scr_mbedtls_config.h"',
       "-o", bin(name),
       join(testDir, "test_gcm_alt.c"), join(alt, "scr_gcm_alt.c"), join(alt, "scr_gcm_orig.c"),
+      // the config replaces ChaCha20 and Poly1305 too
+      join(alt, "scr_chacha_alt.c"), join(alt, "scr_poly1305_alt.c"),
       ...library,
       ...(process.platform === "win32" ? ["-lbcrypt"] : []),
     ]);
