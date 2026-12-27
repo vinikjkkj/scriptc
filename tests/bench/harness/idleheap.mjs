@@ -33,6 +33,7 @@ async function run(label, prefix, bin, dump) {
     p.stdout.on('data', (d) => {
       for (const [n, tag] of [[1, 'before'], [2, 'after']]) if (!armed.has(n) && d.toString().includes(`@@IDLE ${tag} begin`)) {
         armed.add(n)
+        if (n === 1) setTimeout(() => { try { console.log(`IDLEAT30 ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) } }, 30000)
         setTimeout(async () => {
           try { console.log(`IDLEAT ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
           if (label === 'A') return
@@ -48,6 +49,8 @@ async function run(label, prefix, bin, dump) {
         }, 5000)
       }
     })
+    let tail = ''
+    p.stdout.on('data', (d) => { const l = (tail + d.toString()).split('\n'); tail = l.pop(); for (const x of l) if (x.startsWith('LABEXEC') || x.startsWith('@@IDLE')) console.log(`${x} [run ${label}]`) })
     const code = await new Promise((res) => p.on('exit', res))
     console.log(`run ${label}: exit=${code} idle points=${armed.size}`)
   }
