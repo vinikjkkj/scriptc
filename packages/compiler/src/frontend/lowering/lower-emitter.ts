@@ -780,12 +780,37 @@ function bindsAParameter(L: Lowerer, sym: ts.Symbol | undefined): boolean {
   return decls.length > 0 && decls.every((d) => ts.isParameter(d) && ts.isIdentifier(d.name));
 }
 
+/** True when `use` reads a local its own function has already initialized: the declaration stands earlier in a block
+ * that encloses the read, with no function or `case` clause in between, so the read cannot meet the temporal dead zone
+ * (`const { connect } = await proxyResponse; this.emit('proxyConnect', connect)`). */
+function bindsAnEarlierLocal(L: Lowerer, sym: ts.Symbol | undefined, use: ts.Node): boolean {
+  if (!sym) return false;
+  let decls: readonly ts.Node[];
+  try {
+    decls = L.checker.declarationsOf(sym);
+  } catch {
+    return false;
+  }
+  if (decls.length !== 1) return false;
+  let d: ts.Node = decls[0]!;
+  while (ts.isBindingElement(d) || ts.isObjectBindingPattern(d) || ts.isArrayBindingPattern(d)) d = d.parent;
+  if (!ts.isVariableDeclaration(d) || !ts.isVariableDeclarationList(d.parent) || !ts.isVariableStatement(d.parent.parent)) return false;
+  const block = d.parent.parent.parent;
+  if (!ts.isBlock(block) && !ts.isSourceFile(block)) return false;
+  if (d.getSourceFile() !== use.getSourceFile() || d.end > use.getStart()) return false;
+  for (let n: ts.Node | undefined = use.parent; n !== undefined; n = n.parent) {
+    if (n === block) return true;
+    if (ts.isFunctionLike(n)) return false;
+  }
+  return false;
+}
+
 /** True when producing `e`'s value is UNOBSERVABLE beyond the value: it
- * reads a parameter or a literal and may build a fresh literal aggregate
+ * reads a parameter, an already initialized local or a literal and may build a fresh literal aggregate
  * out of those, and that is all. No call, no getter, no `new`, no spread
  * (which iterates, and iteration is a call), no computed key (whose
- * `toString` is a call), no accessor or method member, no bare
- * non-parameter identifier (a read above a `let` is a TDZ throw Node WOULD
+ * `toString` is a call), no accessor or method member, no identifier
+ * that could be read before its binding is initialized (a read above a `let` is a TDZ throw Node WOULD
  * serve — the dead-binding rule's own carve-out, sideEffectFreeValueExpr).
  *
  * This is what lets the no-op below DROP an argument rather than lower it,
@@ -808,9 +833,9 @@ function inertEmitArg(L: Lowerer, e: ts.Expression): boolean {
   }
   if (ts.isIdentifier(v)) {
     if (v.text === "undefined") return true;
-    // PARAMETERS only. A parameter is bound before the body runs, so its
-    // read can neither throw nor observe an initializer.
-    return bindsAParameter(L, L.checker.getSymbolAtLocation(v));
+    // A parameter is bound before the body runs, and an earlier local of this function is initialized by now.
+    const sym = L.checker.getSymbolAtLocation(v);
+    return bindsAParameter(L, sym) || bindsAnEarlierLocal(L, sym, v);
   }
   if (ts.isObjectLiteralExpression(v)) {
     return v.properties.every((p) => {
