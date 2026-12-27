@@ -1,8 +1,9 @@
-// Probe: zapo's own media uploader against a Node server that refuses the upload, in a process of its own.
-import * as https from "node:https";
+// Probe: zapo's own media uploader, through an http.Agent proxy, against a Node server that refuses the upload.
 import { spawn } from "node:child_process";
 import { Readable } from "node:stream";
 import { WaMediaTransferClient } from "zapo-js";
+import { HttpsProxyAgent } from "https-proxy-agent";
+import { SocksProxyAgent } from "socks-proxy-agent";
 
 const serverSource = `
 const net = require("node:net");
@@ -23,11 +24,55 @@ for (const status of [413, 403]) {
     }
   }
 }
-setTimeout(() => process.exit(0), 120000);
+const net2 = require("node:net");
+// HTTP CONNECT proxy
+net2.createServer((c) => {
+  c.on("error", () => {});
+  c.once("data", (d) => {
+    const m = /^CONNECT ([^: ]+):([0-9]+) /.exec(d.toString("latin1"));
+    if (!m) return c.destroy();
+    const u = net2.connect(Number(m[2]), m[1], () => {
+      c.write("HTTP/1.1 200 Connection established\\r\\n\\r\\n");
+      c.pipe(u);
+      u.pipe(c);
+    });
+    u.on("error", () => c.destroy());
+    c.on("error", () => u.destroy());
+  });
+}).listen(39600, "127.0.0.1");
+// SOCKS5 proxy, no authentication, CONNECT only
+net2.createServer((c) => {
+  c.on("error", () => {});
+  c.once("data", () => {
+    c.write(Buffer.from([5, 0]));
+    c.once("data", (d) => {
+      let host;
+      let at;
+      if (d[3] === 1) {
+        host = d[4] + "." + d[5] + "." + d[6] + "." + d[7];
+        at = 8;
+      } else {
+        host = d.toString("latin1", 5, 5 + d[4]);
+        at = 5 + d[4];
+      }
+      const u = net2.connect(d.readUInt16BE(at), host, () => {
+        c.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]));
+        c.pipe(u);
+        u.pipe(c);
+      });
+      u.on("error", () => c.destroy());
+      c.on("error", () => u.destroy());
+    });
+  });
+}).listen(39601, "127.0.0.1");
+setTimeout(() => process.exit(0), 300000);
 `;
 
-async function one(label: string, port: number, piped: boolean): Promise<void> {
-  const agent = new https.Agent({ keepAlive: true, rejectUnauthorized: false });
+async function one(label: string, port: number, piped: boolean, via: string): Promise<void> {
+  const agent =
+    via === "connect"
+      ? new HttpsProxyAgent("http://127.0.0.1:39600", { keepAlive: true, rejectUnauthorized: false })
+      : new SocksProxyAgent("socks5://127.0.0.1:39601", { keepAlive: true, rejectUnauthorized: false });
   const client = new WaMediaTransferClient({});
   const bytes = Buffer.alloc(16 * 1024 * 1024, 97);
   let sent = 0;
@@ -61,16 +106,18 @@ async function one(label: string, port: number, piped: boolean): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  let port = 39500;
-  for (const status of [413, 403]) {
-    for (const close of ["close", "keep"]) {
-      for (const tlsv of ["1.3", "1.2"]) {
-        for (const piped of [false, true]) {
-          const label = status + " " + close + " " + tlsv + (piped ? " stream" : " buffer");
-          console.error("lab case", label);
-          await one(label, port, piped);
+  for (const via of ["connect", "socks"]) {
+    let port = 39500;
+    for (const status of [413, 403]) {
+      for (const close of ["close", "keep"]) {
+        for (const tlsv of ["1.3", "1.2"]) {
+          for (const piped of [false, true]) {
+            const label = via + " " + status + " " + close + " " + tlsv + (piped ? " stream" : " buffer");
+            console.error("lab case", label);
+            await one(label, port, piped, via);
+          }
+          port++;
         }
-        port++;
       }
     }
   }
