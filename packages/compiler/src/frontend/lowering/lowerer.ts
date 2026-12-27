@@ -12,6 +12,7 @@
  * - Lexical scoping is resolved here: locals get function-unique ids
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
+import { readOnlyCopies } from "./view-read-only.js";
 import { agentPortPaths } from "../node-agent-port.js";
 import { lowerErasedMapArg } from "./lower-erasedmap.js";
 import { renameLiftedFunctions } from "./stable-names.js";
@@ -5986,6 +5987,7 @@ export class Lowerer {
   noteDynBoxEdges(fn: IrFunction | null | undefined): void {
     if (!this.onEdge || !fn) return;
     this.classIr.push(fn);
+    this.proofFns.push(fn);
     if (!widthPairsSettled) this.discoveredFns.push(fn);
     const found = new Set<string>();
     const seen = new Set<string>();
@@ -6460,14 +6462,27 @@ export class Lowerer {
 
   /** Discovery: an edge whose source some cast made a view grants its target, whichever of the two was lowered first. */
   settleViewEdges(): void {
+    let readOnly: ((helper: string) => boolean) | null = null;
     for (const e of this.viewEdges) {
       const from = this.shapes.get(e.fromId);
       const to = this.shapes.get(e.toId);
       if (from === undefined || to === undefined) continue;
       if (!viewShapeKeys.has(viewShapeKey(from.fields, from.indexValue)) || viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) continue;
+      // A copy that is only ever read by member answers as the object would (view-read-only.ts): no grant for its sake.
+      readOnly ??= readOnlyCopies(this.proofFns, (t) => this.holdsFunction(t));
+      const plain = readOnly(e.helper);
+      if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) console.error(`[viewedge] ${plain ? "read-only" : "grant"} ${e.helper} ${to.fields.map((f) => f.name).join(",")}`);
+      if (plain) continue;
       this.noteViewCast({ kind: "record", shapeId: e.toId }, new Set());
       viewConversionNoted = true;
     }
+  }
+
+  /** Every body this discovery lowered, for the proof above. */
+  private readonly proofFns: IrFunction[] = [];
+
+  private holdsFunction(t: IrType): boolean {
+    return t.kind === "func" || (t.kind === "union" && (this.unions.get(t.unionId)?.arms ?? []).some((a) => a.kind === "func"));
   }
 
   /** A helper whose source records are only ever views (no literal builds the shape) ends no key. */
