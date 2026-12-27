@@ -64,10 +64,11 @@ function layerNode(frames) {
   return '(no JS frame of these)'
 }
 
-for (const a of arms) {
+const REPS = Number(process.env.PERFREPS || 1)
+for (const [a, rep] of Array.from({ length: REPS }, (_, r) => arms.map((x) => [x, r + 1])).flat()) {
   const isNode = a === 'node'
   const label = isNode ? 'node' : a.slice(0, a.indexOf(':')), bin = isNode ? null : a.slice(a.indexOf(':') + 1)
-  const data = `${W}/perf-${store}-${label}-${phase}.data`
+  const data = `${W}/perf-${store}-${label}-${phase}-${rep}.data`
   if (store !== 'memory' && spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const cmd = isNode ? [NODE, '--perf-basic-prof', '--interpreted-frames-native-stack', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`] : [bin]
   let perf = null, done = null, began = 0, ms = 0
@@ -93,7 +94,7 @@ for (const a of arms) {
   const text = spawnSync('perf', ['script', '-i', data, '-F', 'comm,ip,sym,dso', '--no-inline'], { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout
   const table = new Map(), layers = new Map(), kinds = new Map(), leaves = new Map()
   let n = 0
-  writeFileSync(`${W}/result/perf-${store}-${label}-${phase}.script.gz`, gzipSync(text))
+  writeFileSync(`${W}/result/perf-${store}-${label}-${phase}-${rep}.script.gz`, gzipSync(text))
   /* one sample is either a header line followed by its frames, or (no call chain) header and leaf on one line */
   const frameOf = (x) => { const m = /(?:^|\s)[0-9a-f]{4,16} (.*) \((.*)\)$/.exec(x); return m ? { sym: m[1], dso: m[2] } : null }
   let blocks = 0, oneLine = 0
