@@ -19,6 +19,17 @@ mkdir -p nodeout/spec/proto nodeout/micro nodeout/es
 cp es/es5.js es/es6.js es/package.json nodeout/es/
 cp spec/proto/index.js spec/proto/package.json nodeout/spec/proto/
 cp micro/index.js micro/package.json nodeout/micro/
+# identity and expando probes, constructor function and declared class, switch off and on, both backends
+for f in ctor cls; do
+  "$BENCH_NODE" probe/$f.js 2>&1 | sed "s/^/PROBE $f node /"
+  for sw in 0 1; do
+    for be in c llvm; do
+      SCRIPTC_PROTOCLASS=$sw "$BENCH_NODE" "$cli" build probe/$f.js --backend $be -o probe-$f.bin >probe-$f.log 2>&1 || { echo "PROBE $f switch=$sw $be BUILD FAILED"; grep -m4 'error' probe-$f.log | cut -c1-200; continue; }
+      ./probe-$f.bin 2>&1 | head -12 | sed "s/^/PROBE $f switch=$sw $be /"
+    done
+  done
+done
+[ "${CEIL:-}" = probe ] && exit 0
 for p in dyn typed mm ram ramt es5main es6main; do
   for be in c llvm; do
     "$BENCH_NODE" "$cli" build $p.ts --backend $be --provenance-sources -o $p-$be.bin >build-$p-$be.log 2>&1 || { echo "BUILD FAILED $p $be"; grep -m5 error build-$p-$be.log; }
