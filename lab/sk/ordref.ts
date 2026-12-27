@@ -1,7 +1,7 @@
 type Wide = { id: string; name?: string; extra?: string }
 type Narrow = { id: string; name?: string }
 function say(v: unknown): void {
-  console.log(Object.keys(v as object).join(), JSON.stringify(v), Object.keys({ ...(v as object) }).join())
+  console.log(Object.keys(v as object).join(), JSON.stringify(v))
 }
 const made: unknown = JSON.parse('{"extra":"e","id":"x"}')
 const wide = made as Wide
