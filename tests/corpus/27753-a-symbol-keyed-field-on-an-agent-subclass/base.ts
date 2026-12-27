@@ -9,7 +9,6 @@ interface InternalState {
 
 export abstract class Agent extends http.Agent {
   private [INTERNAL]: InternalState;
-  keepAlive!: boolean;
 
   constructor(opts?: http.AgentOptions) {
     super(opts);

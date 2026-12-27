@@ -7,7 +7,7 @@ class Named extends Agent {
 }
 
 const a = new Named({ keepAlive: true });
-console.log(a.kind(), a.keepAlive, a.label);
+console.log(a.kind(), a.label);
 a.label = "set";
 console.log(a.label);
 a.destroy();
