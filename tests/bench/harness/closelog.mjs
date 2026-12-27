@@ -2,6 +2,7 @@
 // WebSocket close with its side, code, reason, the age of the last message each way and of the last ping/pong, and every event-loop stall.
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
+Error.stackTraceLimit = 40
 const t0 = Date.now()
 const who = `${(process.argv[1] ?? '').split(/[\\/]/).pop()}#${process.pid}`
 const log = (m) => process.stderr.write(`CLOSELOG +${Date.now() - t0}ms ${who} ${m}\n`)
@@ -14,7 +15,7 @@ setInterval(() => {
 const stamps = new WeakMap()
 const stamp = (s) => stamps.get(s) ?? stamps.set(s, {}).get(s)
 const ages = (s) => Object.entries(stamp(s)).map(([k, v]) => `last_${k}=${Date.now() - v}ms_ago`).join(' ') || 'no_traffic'
-const caller = () => (new Error().stack ?? '').split('\n').slice(3, 7).map((l) => l.trim()).join(' | ')
+const caller = () => (new Error().stack ?? '').split('\n').slice(3, 24).map((l) => l.trim()).join(' | ')
 
 const Native = globalThis.WebSocket
 if (Native) {
