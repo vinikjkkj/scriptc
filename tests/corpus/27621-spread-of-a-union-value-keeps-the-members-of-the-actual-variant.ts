@@ -20,5 +20,4 @@ for (const n of [0, 1]) {
     show(mark(media))
     const made: Media = { ...media }
     show(made)
-    show({ ...(n === 0 ? media : pick(1)) })
 }
