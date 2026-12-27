@@ -20,9 +20,9 @@ cp es/es5.js es/es6.js es/package.json nodeout/es/
 cp spec/proto/index.js spec/proto/package.json nodeout/spec/proto/
 cp micro/index.js micro/package.json nodeout/micro/
 if [ "${CEIL:-}" = classes ]; then
-  "$BENCH_NODE" "$T" common.ts dyn.ts typed.ts es5main.ts es5nmain.ts es6nmain.ts es6amain.ts es6cmain.ts es6tmain.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
+  "$BENCH_NODE" "$T" common.ts dyn.ts typed.ts es5mix.ts es5main.ts es5nmain.ts es6nmain.ts es6amain.ts es6cmain.ts es6tmain.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
   mkdir -p nodeout/es && cp es/*.js es/package.json nodeout/es/
-  L="dyn typed es5main es6amain es5nmain es6nmain es6cmain es6tmain"
+  L="dyn typed es5mix es5main es6amain es5nmain es6nmain es6cmain es6tmain"
   bad=0
   for p in $L; do
     for be in c llvm; do
