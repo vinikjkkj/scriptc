@@ -1,129 +1,223 @@
-/** Can a width copy's members that it drops, or its identity, be seen? Not when every use of the copy, followed into the functions it
- * is handed to, is a read of a declared member: then a plain copy answers as the object would, and the copy needs no view grant.
- * Everything else is unknown and keeps the grant: enumeration, `in`, a computed read, a cast, a store, a return, a comparison, a
- * capture, a write through the copy, a method read (a call may bind it), a callee whose body is not at hand.
+/** Can a width copy's members that it drops, or its identity, be seen? Judged on the TypeScript SOURCE at each copy's site, not on
+ * the lowered IR: a record that is not yet a view lowers its observers statically (`Object.keys` of it is a list of literals, `in`
+ * is a constant, a spread is member reads), so the IR cannot tell that anything looks.
  *
- * A write to the SOURCE after the copy stays open, as it is on the plain copy this answers for. */
-import type { IrFunction, IrType } from "../../ir/nodes.js";
-
-type Node = Record<string, unknown>;
-interface Use {
-  parent: Node;
-  key: string;
-  /** Position in `parent[key]` when that is an array. */
-  index: number;
-}
-interface Body {
-  fn: IrFunction;
-  /** Where each node sits. */
-  use: Map<Node, Use>;
-  /** The reads of each local. */
-  reads: Map<string, Node[]>;
-  /** Locals named by a node this does not understand. */
-  unknown: Set<string>;
-}
+ * The answer is "no" only when every reference the copy flows into is one of: a property access of a declared member by a literal
+ * name (not a write, `delete`, `++` or a call of it), a destructuring without rest, a `const` in a function that is itself only
+ * used so, or an argument of a statically resolved function whose parameter is itself only used so. Only parentheses and `!` are
+ * transparent. Everything else is unknown and keeps the view grant.
+ *
+ * A write to the SOURCE after the copy stays open, as it is on the plain copy this answers for; `awaits` says whether one of the
+ * functions read suspends. */
+import type { IrFunction, SrcLoc } from "../../ir/nodes.js";
+import * as ts from "../ts7/adapter.js";
 
 const WIDTH = "%rec.width.";
 
-export function readOnlyCopies(functions: readonly IrFunction[], holdsFunction: (t: IrType) => boolean): (helper: string) => boolean {
-  const byName = new Map<string, IrFunction>();
-  for (const fn of functions) byName.set(fn.name, fn);
-  const bodies = new Map<IrFunction, Body>();
-  /* every call of a helper, and the helpers named in any other way */
-  const calls = new Map<string, { body: Body; call: Node }[]>();
+export interface ReadOnlyAnswer {
+  readOnly: boolean;
+  awaits: boolean;
+}
+
+export interface ReadOnlySources {
+  /** Every body discovery lowered: where the copies' call sites are. */
+  functions: readonly IrFunction[];
+  checker: ts.TypeChecker;
+  sourceFile: (fileName: string) => ts.SourceFile | undefined;
+  /** The symbol an identifier reads (a shorthand property reads its value). */
+  symbolOf: (id: ts.Identifier) => ts.Symbol | undefined;
+}
+
+interface Site {
+  caller: string;
+  loc: SrcLoc | undefined;
+}
+
+export function readOnlyCopies(sources: ReadOnlySources): (helper: string, members: ReadonlySet<string>, sourceMembers: readonly string[]) => ReadOnlyAnswer {
+  const { checker } = sources;
+  const sites = new Map<string, Site[]>();
+  /* helpers named in any way but as a call's callee */
   const named = new Set<string>();
-
-  const index = (fn: IrFunction): Body => {
-    let body = bodies.get(fn);
-    if (body !== undefined) return body;
-    body = { fn, use: new Map(), reads: new Map(), unknown: new Set() };
-    bodies.set(fn, body);
-    const locals = new Set([...fn.locals, ...fn.params].map((l) => ("id" in l ? l.id : l.localId)));
-    const seen = new Set<Node>();
-    const visit = (node: Node): void => {
-      if (seen.has(node)) return;
-      seen.add(node);
-      const kind = node["kind"];
-      for (const key of Object.keys(node)) {
-        if (key === "type" || key === "loc" || key === "spillAfter") continue;
-        const v = node[key];
-        if (typeof v === "string") {
-          if (key === "localId" && kind === "varRef") {
-            let list = body!.reads.get(v);
-            if (list === undefined) body!.reads.set(v, (list = []));
-            list.push(node);
-          } else if (locals.has(v) && !(key === "localId" && (kind === "varDecl" || kind === "assign"))) body!.unknown.add(v);
-          if (v.startsWith(WIDTH) && !(kind === "call" && key === "callee")) named.add(v);
-        } else if (Array.isArray(v)) {
-          v.forEach((x: unknown, i) => {
-            if (typeof x === "string") {
-              if (locals.has(x)) body!.unknown.add(x);
-            } else if (x !== null && typeof x === "object") {
-              body!.use.set(x as Node, { parent: node, key, index: i });
-              visit(x as Node);
-            }
-          });
-        } else if (v !== null && typeof v === "object") {
-          body!.use.set(v as Node, { parent: node, key, index: -1 });
-          visit(v as Node);
+  const seen = new Set<object>();
+  const walk = (node: unknown, caller: string): void => {
+    if (node === null || typeof node !== "object" || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const x of node) {
+        if (typeof x === "string" && x.startsWith(WIDTH)) named.add(x);
+        else walk(x, caller);
+      }
+      return;
+    }
+    const o = node as Record<string, unknown>;
+    const isCall = o["kind"] === "call";
+    for (const key of Object.keys(o)) {
+      if (key === "type" || key === "loc") continue;
+      const v = o[key];
+      if (typeof v === "string") {
+        if (!v.startsWith(WIDTH)) continue;
+        if (!(isCall && key === "callee")) {
+          named.add(v);
+          continue;
         }
-      }
-      if (kind === "call" && typeof node["callee"] === "string" && node["callee"].startsWith(WIDTH)) {
-        let list = calls.get(node["callee"]);
-        if (list === undefined) calls.set(node["callee"], (list = []));
-        list.push({ body: body!, call: node });
-      }
-    };
-    for (const s of fn.body) visit(s as unknown as Node);
-    return body;
-  };
-  for (const fn of functions) index(fn);
-
-  const visiting = new Set<string>();
-  const readOnlyValue = (body: Body, node: Node): boolean => {
-    const u = body.use.get(node);
-    if (u === undefined) return false;
-    const p = u.parent;
-    switch (p["kind"]) {
-      case "recordGet":
-        return u.key === "obj" && !holdsFunction(p["type"] as IrType);
-      case "exprStmt":
-        return true;
-      case "varDecl":
-        return u.key === "init" && readOnlyLocal(body, p["localId"] as string);
-      case "assign":
-        return u.key === "value" && readOnlyLocal(body, p["localId"] as string);
-      case "call": {
-        const callee = p["callee"] as string;
-        if (u.key !== "args") return false;
-        /* a narrower copy of the copy: its own uses are what is seen */
-        if (callee.startsWith(WIDTH)) return readOnlyValue(body, p);
-        return readOnlyParam(callee, u.index);
-      }
-      default:
-        return false;
+        let list = sites.get(v);
+        if (list === undefined) sites.set(v, (list = []));
+        list.push({ caller, loc: o["loc"] as SrcLoc | undefined });
+      } else walk(v, caller);
     }
   };
-  const readOnlyLocal = (body: Body, id: string): boolean => {
-    const local = body.fn.locals.find((l) => l.id === id);
-    if ((local === undefined && !body.fn.params.some((p) => p.localId === id)) || local?.boxed === true || body.unknown.has(id)) return false;
-    return (body.reads.get(id) ?? []).every((r) => readOnlyValue(body, r));
-  };
-  const readOnlyParam = (callee: string, i: number): boolean => {
-    const fn = byName.get(callee);
-    const param = fn?.params[i];
-    if (fn === undefined || param === undefined) return false;
-    const key = `${callee} ${i}`;
-    /* a recursion is as read-only as the rest of its uses */
-    if (visiting.has(key)) return true;
-    visiting.add(key);
-    const answer = readOnlyLocal(index(fn), param.localId);
-    visiting.delete(key);
-    return answer;
+  for (const fn of sources.functions) walk(fn.body, fn.name);
+
+  /** The innermost node spanning exactly `loc`. */
+  const nodeAt = (loc: SrcLoc): ts.Node | undefined => {
+    const sf = sources.sourceFile(loc.file);
+    if (sf === undefined) return undefined;
+    let found: ts.Node | undefined;
+    const down = (n: ts.Node): void => {
+      if (n.getStart(sf) > loc.start || n.getEnd() < loc.end) return;
+      if (n.getStart(sf) === loc.start && n.getEnd() === loc.end) found = n;
+      ts.forEachChild(n, (c) => { down(c); });
+    };
+    ts.forEachChild(sf, (c) => { down(c); });
+    return found;
   };
 
-  return (helper: string): boolean => {
-    const sites = calls.get(helper);
-    return sites !== undefined && !named.has(helper) && sites.every((s) => readOnlyValue(s.body, s.call));
+  return (helper, members, sourceMembers) => {
+    let awaits = false;
+    const no = { readOnly: false, awaits: false };
+    const list = sites.get(helper);
+    if (list === undefined || named.has(helper)) return no;
+
+    /* parameters whose proof is under way: a recursion is as read-only as the rest of its uses */
+    const proving = new Set<ts.Node>();
+
+    const isMember = (name: ts.Node): boolean => (ts.isIdentifier(name) || ts.isStringLiteral(name)) && members.has(name.text);
+
+    /** Is the value of `expr` only read? */
+    const readOnlyValue = (expr: ts.Node): boolean => {
+      let node = expr;
+      while (node.parent !== undefined && (ts.isParenthesizedExpression(node.parent) || ts.isNonNullExpression(node.parent))) node = node.parent;
+      const p = node.parent;
+      if (p === undefined) return false;
+      if (ts.isPropertyAccessExpression(p)) return p.expression === node && isMember(p.name) && readOnlyMember(p);
+      if (ts.isElementAccessExpression(p)) return p.expression === node && ts.isStringLiteral(p.argumentExpression) && isMember(p.argumentExpression) && readOnlyMember(p);
+      if (ts.isExpressionStatement(p)) return true;
+      if (ts.isVariableDeclaration(p)) return p.initializer === node && readOnlyDeclaration(p);
+      if (ts.isCallExpression(p)) {
+        const at = p.arguments.indexOf(node as ts.Expression);
+        return at >= 0 && !p.arguments.slice(0, at + 1).some((a) => ts.isSpreadElement(a)) && readOnlyArgument(p.expression, at);
+      }
+      return false;
+    };
+
+    /** A member's read: not written, deleted, stepped or called (a call passes the object as `this`). */
+    const readOnlyMember = (access: ts.Node): boolean => {
+      let node = access;
+      while (node.parent !== undefined && (ts.isParenthesizedExpression(node.parent) || ts.isNonNullExpression(node.parent))) node = node.parent;
+      const p = node.parent;
+      if (p === undefined) return false;
+      if (ts.isBinaryExpression(p)) {
+        const op = p.operatorToken.kind;
+        return !(p.left === node && op >= ts.SyntaxKind.FirstAssignment && op <= ts.SyntaxKind.LastAssignment);
+      }
+      if (ts.isDeleteExpression(p)) return false;
+      if ((ts.isPrefixUnaryExpression(p) || ts.isPostfixUnaryExpression(p)) && (p.operator === ts.SyntaxKind.PlusPlusToken || p.operator === ts.SyntaxKind.MinusMinusToken)) return false;
+      if ((ts.isCallExpression(p) || ts.isNewExpression(p)) && p.expression === node) return false;
+      if (ts.isTaggedTemplateExpression(p) && p.tag === node) return false;
+      /* a destructuring assignment's target */
+      if (ts.isArrayLiteralExpression(p) || (ts.isPropertyAssignment(p) && p.initializer === node) || ts.isSpreadElement(p)) {
+        for (let q: ts.Node | undefined = p; q !== undefined; q = q.parent) {
+          if (ts.isBinaryExpression(q) && q.operatorToken.kind === ts.SyntaxKind.EqualsToken && q.left.getStart() <= node.getStart() && q.left.getEnd() >= node.getEnd()) return false;
+          if ((ts.isForOfStatement(q) || ts.isForInStatement(q)) && q.initializer.getStart() <= node.getStart() && q.initializer.getEnd() >= node.getEnd()) return false;
+        }
+      }
+      if ((ts.isForOfStatement(p) || ts.isForInStatement(p)) && p.initializer === node) return false;
+      return true;
+    };
+
+    const readOnlyPattern = (pattern: ts.ObjectBindingPattern): boolean =>
+      pattern.elements.every((e) => e.dotDotDotToken === undefined && isMember(e.propertyName ?? e.name));
+
+    /** `const x = copy` or `const { a } = copy`, inside a function: at module level a use may sit in another file. */
+    const readOnlyDeclaration = (d: ts.VariableDeclaration): boolean => {
+      if (ts.isObjectBindingPattern(d.name)) return readOnlyPattern(d.name);
+      if (!ts.isIdentifier(d.name) || !ts.isVariableDeclarationList(d.parent) || (d.parent.flags & ts.NodeFlags.Const) === 0) return false;
+      let scope: ts.Node | undefined = d.parent;
+      while (scope !== undefined && !ts.isFunctionLike(scope)) scope = scope.parent;
+      return scope !== undefined && readOnlyReferences(d.name, scope);
+    };
+
+    const suspends = (fn: ts.Node): boolean => {
+      let found = false;
+      const down = (n: ts.Node): void => {
+        if (found || (n !== fn && ts.isFunctionLike(n))) return;
+        if (ts.isAwaitExpression(n) || ts.isYieldExpression(n) || (ts.isForOfStatement(n) && n.awaitModifier !== undefined)) found = true;
+        else ts.forEachChild(n, (c) => { down(c); });
+      };
+      down(fn);
+      return found;
+    };
+
+    /** Every reference of the binding `name` declares, all of them directly in `scope`. */
+    const readOnlyReferences = (name: ts.Identifier, scope: ts.Node): boolean => {
+      const symbol = checker.getSymbolAtLocation(name);
+      if (symbol === undefined) return false;
+      if (suspends(scope)) awaits = true;
+      let ok = true;
+      const down = (n: ts.Node, captured: boolean): void => {
+        if (!ok) return;
+        if (ts.isIdentifier(n) && n !== name) {
+          /* `arguments` reaches every parameter */
+          if (n.text === "arguments") ok = false;
+          else if (n.text === name.text && !(ts.isPropertyAccessExpression(n.parent) && n.parent.name === n) && sources.symbolOf(n) === symbol) {
+            ok = !captured && readOnlyValue(n);
+          }
+          return;
+        }
+        const inner = captured || (n !== scope && (ts.isFunctionLike(n) || ts.isClassLike(n)));
+        ts.forEachChild(n, (c) => { down(c, inner); });
+      };
+      down(scope, false);
+      return ok;
+    };
+
+    /** Argument `at` of a call: the callee must be one function with its body at hand. */
+    const readOnlyArgument = (callee: ts.Expression, at: number): boolean => {
+      if (!ts.isIdentifier(callee)) return false;
+      let symbol = checker.getSymbolAtLocation(callee);
+      if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) symbol = checker.getAliasedSymbol(symbol);
+      const declarations = symbol?.declarations ?? [];
+      if (declarations.length !== 1) return false;
+      const d = declarations[0]!;
+      let fn: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression | undefined;
+      if (ts.isFunctionDeclaration(d)) fn = d;
+      else if (ts.isVariableDeclaration(d) && ts.isVariableDeclarationList(d.parent) && (d.parent.flags & ts.NodeFlags.Const) !== 0 && d.type === undefined &&
+        d.initializer !== undefined && (ts.isArrowFunction(d.initializer) || ts.isFunctionExpression(d.initializer))) fn = d.initializer;
+      if (fn === undefined || fn.body === undefined || (fn.typeParameters?.length ?? 0) > 0) return false;
+      const first = fn.parameters[0];
+      if (first !== undefined && ts.isIdentifier(first.name) && first.name.text === "this") return false;
+      const param = fn.parameters[at];
+      if (param === undefined || param.dotDotDotToken !== undefined) return false;
+      if (ts.isObjectBindingPattern(param.name)) return readOnlyPattern(param.name);
+      if (!ts.isIdentifier(param.name)) return false;
+      if (proving.has(param)) return true;
+      proving.add(param);
+      const answer = readOnlyReferences(param.name, fn);
+      proving.delete(param);
+      return answer;
+    };
+
+    const readOnlySite = (site: Site): boolean => {
+      /* a copy made inside another helper (a nested record, an array's element) keeps the grant */
+      if (site.loc === undefined || (site.caller.startsWith("%") && !site.caller.startsWith("%init."))) return false;
+      const node = nodeAt(site.loc);
+      if (node === undefined) return false;
+      /* the node must be the value copied: it has every member the copy's source has */
+      const has = new Set(checker.getPropertiesOfType(checker.getTypeAtLocation(node)).map((s) => s.name));
+      return sourceMembers.every((m) => has.has(m)) && readOnlyValue(node);
+    };
+
+    const readOnly = list.every(readOnlySite);
+    return { readOnly, awaits };
   };
 }
