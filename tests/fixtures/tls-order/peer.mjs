@@ -23,6 +23,10 @@ if (role === "server") {
   const s = tls.connect({ maxVersion, port: Number(port), host: "127.0.0.1", ca: pem("ca"), servername: "localhost" }, () => {
     console.log(s.getCipher().name, s.getProtocol());
     s.end();
+    console.error("C secureConnect", s.getProtocol());
+    s.on("end", () => console.error("C end"));
+    s.on("close", () => console.error("C close"));
+    s.on("error", (e) => console.error("C error", e.message));
   });
   s.on("data", () => {});
 } else {

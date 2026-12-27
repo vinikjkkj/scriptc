@@ -90,6 +90,9 @@
  */
 #include "scr_platform.h"
 #include "scr_runtime.h"
+#include <stdio.h>
+#include <stdlib.h>
+#define SCR_HT(...) do { if (getenv("SCR_HTRACE")) { fprintf(stderr, __VA_ARGS__); fflush(stderr); } } while (0)
 
 #include <errno.h>
 #include <math.h>
@@ -1445,6 +1448,7 @@ static void scr_net_sock_detach_server(ScrNetSocket *s) {
 /* Close the fd (registrations dropped first — the epoll obligation) and
  * flag the 'close' sweep. */
 static void scr_net_sock_close_fd(ScrNetSocket *s) {
+  SCR_HT("HT close_fd fd=%d\n", (int)s->fd);
   scr_net_sock_timer_cancel(s);
   scr_net_sock_attempt_cancel(s);
   if (s->fd >= 0) {
@@ -1629,6 +1633,7 @@ static void scr_net_sock_flush(ScrNetSocket *s) {
  * write half ends (allowHalfOpen false), and the fd closes once the FIN
  * is out. 'close' waits for the sweep. */
 static void scr_net_sock_eof(ScrNetSocket *s) {
+  SCR_HT("HT eof fd=%d\n", (int)s->fd);
   s->rd_eof = true;
   scr_net_sock_update_read(s);
   if (s->native_eof) {
@@ -1770,6 +1775,7 @@ static void scr_net_sock_read(ScrNetSocket *s) {
     }
     char buf[65536];
     ssize_t n = s->tops ? s->tops->xread(s->tctx, buf, sizeof buf) : read(s->fd, buf, sizeof buf);
+    SCR_HT("HT read fd=%d n=%d errno=%d\n", (int)s->fd, (int)n, n < 0 ? errno : 0);
     if (n < 0) {
       if (errno == EINTR) continue;
       if (errno == EAGAIN || errno == EWOULDBLOCK) return;
@@ -1963,6 +1969,7 @@ static void scr_net_sock_connect_done_err(ScrNetSocket *s, int err) {
 static void scr_net_sock_transport_pump(ScrNetSocket *s) {
   if (!s->tops || s->t_est || s->fd < 0 || s->connecting) return;
   int r = s->tops->handshake(s->tctx);
+  SCR_HT("HT handshake fd=%d r=%d\n", (int)s->fd, r);
   if (r == 0) {
     scr_net_sock_update_read(s);
     scr_net_sock_update_write(s);
@@ -2389,6 +2396,7 @@ void scr_net_server_on_connection(ScrNetServer *s, ScrClosure *cb /*moves*/, Scr
  * runs this connection's nextTicks and promise jobs before it, as Node's
  * MakeCallback scope does. */
 static void scr_net_server_accept(ScrNetServer *srv) {
+  SCR_HT("HT accept\n");
   for (;;) {
     if (!srv->listening || srv->fd < 0) return;
     int fd = accept(srv->fd, NULL, NULL);
@@ -6001,6 +6009,7 @@ static void scr_net_dispatch(void) {
       } else if (kind == SCR_NET_K_SOCKET) {
         ScrNetSocket *s = scr_net_sock_of_udata(udata);
         scr_net_cur_sock = s;
+        SCR_HT("HT event fd=%d events=%u\n", (int)s->fd, evs[i].events);
         /* A callback earlier in this batch may have closed this fd
          * (destroy inside a data listener) — its remaining events are
          * stale; the handle itself stays alive until the sweep. */
