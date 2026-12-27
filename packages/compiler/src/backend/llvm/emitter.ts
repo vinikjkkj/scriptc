@@ -140,7 +140,7 @@ import {
   PromotedTempInPhiError,
 } from "./blocks.js";
 import { BORROWING_DYN_LIBCALLS, isStableReceiverOperand, operandsKeepBinding, singleWriterLocals, writesLocal } from "../../ir/analysis.js";
-import { SCR_BYTES_DATA_OFFSET, SCR_BYTES_ELEM_OFFSET, SCR_BYTES_LEN_OFFSET } from "./runtime-layout.js";
+import { SCR_BYTES_DATA_OFFSET, SCR_BYTES_ELEM_OFFSET, SCR_BYTES_LEN_OFFSET, SCR_STR_DATA_OFFSET } from "./runtime-layout.js";
 import {
   buildClassGraph,
   classFieldIndex,
@@ -603,6 +603,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "bytes.markPlain": "scr_bytes_mark_plain",
   "bytes.markDataView": "scr_bytes_mark_dataview",
   "bytes.isBuffer": "scr_bytes_is_buffer",
+  "str.asciiSpan": "scr_str_ascii_span",
   "dyn.isBuffer": "scr_dyn_is_buffer",
   "bytes.isDataView": "scr_bytes_is_dataview",
   "bytes.isPlainU8": "scr_bytes_is_plain_u8",
@@ -16051,8 +16052,43 @@ class LlEmitter {
     switch (method) {
       case "length":
         return call("scr_str_utf16_len", "double (ptr)", `ptr ${r.name}`, "double", false);
-      case "charCodeAt":
-        return call("scr_str_char_code_at", "double (ptr, double)", `ptr ${r.name}, double ${args[0]!.name}`, "double", false);
+      case "charCodeAt": {
+        if (e.asciiSpan === undefined) return call("scr_str_char_code_at", "double (ptr, double)", `ptr ${r.name}, double ${args[0]!.name}`, "double", false);
+        // scr_str_code_in_span (scr_runtime.h) spelled in IR: the byte while 0 <= i < span, else the ordinary call.
+        const span = this.emitExpr({ kind: "varRef", localId: e.asciiSpan, type: F64, loc: e.loc });
+        this.declare(`declare double @scr_str_char_code_at(ptr, double)`);
+        const i = args[0]!.name;
+        const lo = B.tmp();
+        const hi = B.tmp();
+        const both = B.tmp();
+        B.line(`${lo} = fcmp oge double ${i}, ${f64Lit(0)}`);
+        B.line(`${hi} = fcmp olt double ${i}, ${span.name}`);
+        B.line(`${both} = and i1 ${lo}, ${hi}`);
+        const lByte = B.newLabel("cc.b");
+        const lCall = B.newLabel("cc.c");
+        const lJoin = B.newLabel("cc.j");
+        B.condBr(both, lByte, lCall);
+        B.startBlock(lByte);
+        const k = B.tmp();
+        const at = B.tmp();
+        const p = B.tmp();
+        const byte = B.tmp();
+        const fast = B.tmp();
+        B.line(`${k} = fptoui double ${i} to i64`);
+        B.line(`${at} = getelementptr inbounds i8, ptr ${r.name}, i64 ${SCR_STR_DATA_OFFSET}`);
+        B.line(`${p} = getelementptr inbounds i8, ptr ${at}, i64 ${k}`);
+        B.line(`${byte} = load i8, ptr ${p}`);
+        B.line(`${fast} = uitofp i8 ${byte} to double`);
+        B.br(lJoin);
+        B.startBlock(lCall);
+        const slow = B.tmp();
+        B.line(`${slow} = call double @scr_str_char_code_at(ptr ${r.name}, double ${i})`);
+        B.br(lJoin);
+        B.startBlock(lJoin);
+        const out = B.tmp();
+        B.line(`${out} = phi double [ ${fast}, %${lByte} ], [ ${slow}, %${lCall} ]`);
+        return { name: out, type: e.type };
+      }
       case "charAt":
         return call("scr_str_char_at", "ptr (ptr, double)", `ptr ${r.name}, double ${args[0]!.name}`, "ptr", true);
       case "indexOf":

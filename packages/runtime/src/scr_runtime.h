@@ -1454,6 +1454,14 @@ double scr_str_utf16_len(ScrStr *s);
  * which half i addresses. NaN when ToIntegerOrInfinity(i) is outside
  * [0, length) — note charCodeAt(1.5) is index 1, matching Node. */
 double scr_str_char_code_at(ScrStr *s, double i);
+/* The length of an all-ASCII string, 0 for any other (and for NULL and the absent string). */
+double scr_str_ascii_span(ScrStr *s);
+/* charCodeAt against a span scr_str_ascii_span answered for this same string: the byte while 0 <= i < span (a fraction truncates, as
+ * charCodeAt does), else the ordinary call. */
+static inline double scr_str_code_in_span(ScrStr *s, double i, double span) {
+  if (i >= 0 && i < span) return (double)(unsigned char)s->data[(size_t)i];
+  return scr_str_char_code_at(s, i);
+}
 
 /* indexOf(needle, fromIndex): UTF-16 index of the first occurrence at or
  * after fromIndex (clamped to [0, length]), or -1. Empty needle returns the
