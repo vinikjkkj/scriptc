@@ -59,18 +59,18 @@ function upload(label: string, secure: boolean, status: number, body: Buffer, ho
       });
       relay.listen(0, "127.0.0.1", () => {
         const port = relayed ? (relay.address() as any).port : real;
-        const headers: any = { "content-length": String(body.length) };
+        const headers: Record<string, string> = { "content-length": String(body.length) };
         if (how === "expect") headers["expect"] = "100-continue";
-        const opts: any = { host: "127.0.0.1", port, method: "POST", path: "/", headers, rejectUnauthorized: false };
-        const transport: any = secure ? https : http;
-        const req: any = transport.request(opts, (res: any) => {
+        const opts = { host: "127.0.0.1", port, method: "POST", path: "/", headers, rejectUnauthorized: false };
+        const answered = (res: http.IncomingMessage): void => {
           console.log(label, "response", res.statusCode);
           res.on("data", (d: Buffer) => console.log(label, "data", d.toString()));
           res.on("end", () => console.log(label, "res end"));
-          res.on("error", (e: any) => console.log(label, "res error", e.code, e.message));
+          res.on("error", (e: NodeJS.ErrnoException) => console.log(label, "res error", e.code, e.message));
           res.on("close", () => console.log(label, "res close", res.complete));
-        });
-        req.on("error", (e: any) => console.log(label, "req error", e.code, e.syscall, e.message));
+        };
+        const req: http.ClientRequest = secure ? https.request(opts, answered) : http.request(opts, answered);
+        req.on("error", (e: NodeJS.ErrnoException) => console.log(label, "req error", e.code, e.syscall, e.message));
         req.on("finish", () => console.log(label, "req finish"));
         req.on("close", () => {
           console.log(label, "req close");
@@ -120,8 +120,9 @@ async function viaFetch(label: string, body: Buffer): Promise<void> {
     const res = await fetch("http://127.0.0.1:" + (srv.address() as any).port + "/", { method: "POST", body });
     console.log(label, "status", res.status);
     console.log(label, "text", await res.text());
-  } catch (e: any) {
-    console.log(label, "rejected", e.name, e.message, e.cause === undefined ? "" : e.cause.code);
+  } catch (e) {
+    const x = e as Error & { cause?: NodeJS.ErrnoException };
+    console.log(label, "rejected", x.name, x.message, x.cause === undefined ? "" : x.cause.code);
   }
   await new Promise<void>((r) => srv.close(() => r()));
 }
