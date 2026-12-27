@@ -1048,6 +1048,7 @@ static void scr_net_sock_teardown(ScrNetSocket *s, bool collected) {
     if (s->server) scr_net_server_release(s->server);
     if (s->fd >= 0) scr_net_close_fd_raw(s->fd);
     scr_netsock_free_note();
+    scr_lab_live(-1);
 }
 
 /* The edges a cycle through a socket closes over: the properties a program stored (`socket._httpMessage = req`) and the
@@ -1284,6 +1285,13 @@ static void scr_net_sock_unregister(ScrNetSocket *s) {
   }
 }
 
+/* LAB: sockets allocated and not yet torn down. */
+static void scr_lab_live(int d) {
+  static long n;
+  n += d;
+  if (getenv("SCR_LAB_LIVE") != NULL) fprintf(stderr, "SOCKLIVE %ld\n", n);
+}
+
 /* ── socket state machine ────────────────────────────────────────────── */
 
 static ScrNetSocket *scr_net_sock_new(void) {
@@ -1301,6 +1309,7 @@ static ScrNetSocket *scr_net_sock_new(void) {
    * effect and one after it does not */
   s->dial_attempt_ms = scr_net_get_autosel_timeout();
   scr_netsock_alloc_note();
+  scr_lab_live(1);
   return s;
 }
 
