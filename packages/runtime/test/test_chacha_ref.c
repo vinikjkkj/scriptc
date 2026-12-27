@@ -16,4 +16,11 @@
 #define mbedtls_poly1305_mac ref_poly1305_mac
 #define mbedtls_poly1305_self_test ref_poly1305_self_test
 #include "../vendor/mbedtls/library/chacha20.c"
+/* both files name their self test vectors alike */
+#define test_keys ref_poly1305_keys
+#define test_nonces ref_poly1305_nonces
+#define test_counters ref_poly1305_counters
+#define test_input ref_poly1305_input
+#define test_output ref_poly1305_output
+#define test_lengths ref_poly1305_lengths
 #include "../vendor/mbedtls/library/poly1305.c"
