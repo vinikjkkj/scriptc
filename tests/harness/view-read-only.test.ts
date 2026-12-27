@@ -72,20 +72,36 @@ test("every listed use is decided as listed", async () => {
   expect(got, lines.join("\n")).toEqual(expected.map(([n, v]) => `${n} ${v}`));
 }, 600_000);
 
-/* The rows' own positive control: a proof told that every copy is only read must change what the program prints. */
-test("the row sees a proof that answers read-only for everything", async () => {
-  const row = join(repoRoot, "tests/corpus/27833-a-narrowed-record-that-is-only-read-or-is-looked-at.ts");
-  const dir = holdScratch(join(repoRoot, "node_modules/.cache/scriptc-tests"), "view-read-only-blind");
-  const out = join(dir, exeName("blind"));
-  process.env["SCRIPTC_VIEW_PROOF_BLIND"] = "1";
+/* A pair that shape unification merges has no copy at all, so the rows are run again with it off: there every narrowing copies and
+ * only the view grant keeps the object. */
+async function printed(row: string, env: Record<string, string>): Promise<{ node: string; own: string }> {
+  const path = join(repoRoot, "tests/corpus", row);
+  const dir = holdScratch(join(repoRoot, "node_modules/.cache/scriptc-tests"), "view-read-only-copies");
+  const out = join(dir, exeName("copies"));
+  Object.assign(process.env, env);
   try {
-    const result = await compile(row, { outPath: out, outDir: dir, backend: "c" });
+    const result = await compile(path, { outPath: out, outDir: dir, backend: "c" });
     expect(result.ok, JSON.stringify(result)).toBe(true);
   } finally {
-    delete process.env["SCRIPTC_VIEW_PROOF_BLIND"];
+    for (const k of Object.keys(env)) delete process.env[k];
   }
-  const run = (cmd: string, args: string[]): string => spawnSync(cmd, args, { encoding: "utf8", timeout: 60_000 }).stdout;
-  const node = run(process.execPath, [row]);
+  const run = (cmd: string, args: string[]): string => spawnSync(cmd, args, { encoding: "utf8", timeout: 60_000 }).stdout.replace(/\r/g, "");
+  return { node: run(process.execPath, [path]), own: run(out, []) };
+}
+
+test.each([
+  "27833-a-narrowed-record-that-is-only-read-or-is-looked-at.ts",
+  "27834-a-narrowed-record-read-at-the-top-keeps-its-nested-objects.ts",
+  "27835-every-use-of-a-narrowed-record.ts",
+])("%s prints what Node prints with every narrowing a copy", async (row) => {
+  const { node, own } = await printed(row, { SCRIPTC_UNIFY: "0" });
   expect(node).toContain("x");
-  expect(run(out, [])).not.toEqual(node);
+  expect(own).toBe(node);
+}, 600_000);
+
+/* The rows' own positive control: a proof told that every copy is only read must change what a program prints. */
+test("the rows see a proof that answers read-only for everything", async () => {
+  const { node, own } = await printed("27833-a-narrowed-record-that-is-only-read-or-is-looked-at.ts", { SCRIPTC_UNIFY: "0", SCRIPTC_VIEW_PROOF_BLIND: "1" });
+  expect(node).toContain("x");
+  expect(own).not.toBe(node);
 }, 600_000);

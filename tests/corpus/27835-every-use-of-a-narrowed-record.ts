@@ -69,11 +69,11 @@ function f11(v: T11): string {
 }
 function f12(v: T12): string {
   const { id, ...rest } = v
-  return id + Object.keys(rest).join()
+  return id + rest.k12
 }
 function f13(v: T13): string { return Object.keys({ v }.v).join() }
 const seen14: T14[] = []
-function f14(v: T14): boolean { return v === seen14[0] }
+function f14(v: T14): boolean { return seen14.includes(v) }
 function f15(v: T15): string { return `${arguments.length}${v.id}` }
 function f16(v: T16): string
 function f16(v: T16): string { return v.id }
