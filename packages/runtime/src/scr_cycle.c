@@ -2191,6 +2191,40 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
   scr_collect_cycles();
 }
 
+/* ── the quiet pass ──────────────────────────────────────────
+ * The between-turns pass above waits longer (scr_cyc_backoff) after passes that free nothing, and a program that then goes quiet buffers no more
+ * candidates: the dead rings of its last turns stay until traffic returns. MEASURED on the zapo redis bench, connected and before traffic: one
+ * prekey batch of ioredis commands, 124,065 dead nodes, 8 MB of resident heap, waiting for 65,600 candidates with 13,554 buffered.
+ *
+ * So the loop, when it is about to block, asks scr_collect_cycles_quiet_wanted and, if nothing arrives for SCR_IDLE_COLLECT_MS, runs one pass.
+ * It wants one only at the normal pace (live / SCR_CYC_IDLE_PACE candidates, the between-turns backoff ignored), and has a backoff of its own:
+ * a program fed sparsely is quiet after every message, so a quiet pass that freed little of what it walked doubles what the next one waits for.
+ * The between-turns backoff is put back as it was: this pass never changes how often the loaded program collects. SCR_IDLE_COLLECT=0 is the
+ * negative control; SCR_IDLE_COLLECT_STAT=1 prints one line per quiet pass. */
+#define SCR_CYC_QUIET_BACKOFF_MAX 64u
+static size_t scr_cyc_quiet_backoff = 1;
+
+bool scr_collect_cycles_quiet_wanted(void) {
+  static int on = -1;
+  if (on < 0) on = scr_cyc_env_long("SCR_IDLE_COLLECT", 1) != 0;
+  if (!on || scr_nroots == 0 || scr_cyc_floor == SIZE_MAX) return false;
+  size_t want = scr_cyc_live / 64u;
+  if (want < 1) want = 1;
+  return scr_nroots >= want * scr_cyc_quiet_backoff;
+}
+
+__attribute__((minsize)) void scr_collect_cycles_quiet(void) {
+  size_t between = scr_cyc_backoff, roots = scr_nroots, live = scr_cyc_live;
+  scr_collect_cycles();
+  /* scr_cyc_repace left 1 for a pass that paid (or was too cheap to matter) */
+  if (scr_cyc_backoff == 1) scr_cyc_quiet_backoff = 1;
+  else if (scr_cyc_quiet_backoff < SCR_CYC_QUIET_BACKOFF_MAX) scr_cyc_quiet_backoff *= 2;
+  scr_cyc_backoff = between;
+  static int stat = -1;
+  if (stat < 0) stat = scr_cyc_env_long("SCR_IDLE_COLLECT_STAT", 0) != 0;
+  if (stat) fprintf(stderr, "[idlecollect] roots=%zu freed=%zu live=%zu next=%zu\n", roots, live > scr_cyc_live ? live - scr_cyc_live : 0, scr_cyc_live, scr_cyc_quiet_backoff);
+}
+
 void scr_cyc_on_dead(void *obj) {
   ScrCycHdr *h = scr_cyc_hdr(obj);
   if (!SCR_CYC_BUFFERED(h)) return;

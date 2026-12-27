@@ -738,6 +738,9 @@ void scr_collect_cycles_settled(void);
 /* The event loop's between-turns collection point: a PACED pass (see
  * scr_cycle.c) rather than the unconditional one scr_collect_cycles is. */
 void scr_collect_cycles_idle(void);
+/* the pass of a loop that has been quiet for SCR_IDLE_COLLECT_MS (scr_cycle.c) */
+bool scr_collect_cycles_quiet_wanted(void);
+void scr_collect_cycles_quiet(void);
 
 /* ── class hierarchies (single inheritance) ───────────────────────────
  * Classes in an `extends` hierarchy share a two-word object prefix: the
