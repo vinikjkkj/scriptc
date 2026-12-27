@@ -136,7 +136,10 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
     };
 
     const readOnlyPattern = (pattern: ts.ObjectBindingPattern): boolean =>
-      pattern.elements.every((e) => e.dotDotDotToken === undefined && isMember(e.propertyName ?? e.name));
+      pattern.elements.every((e) => {
+        const key = e.propertyName ?? e.name;
+        return e.dotDotDotToken === undefined && key !== undefined && isMember(key);
+      });
 
     /** `const x = copy` or `const { a } = copy`, inside a function: at module level a use may sit in another file. */
     const readOnlyDeclaration = (d: ts.VariableDeclaration): boolean => {
@@ -174,7 +177,7 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
           }
           return;
         }
-        const inner = captured || (n !== scope && (ts.isFunctionLike(n) || ts.isClassLike(n)));
+        const inner = captured || (n !== scope && (ts.isFunctionLike(n) || ts.isClassDeclaration(n) || ts.isClassExpression(n)));
         ts.forEachChild(n, (c) => { down(c, inner); });
       };
       down(scope, false);
@@ -186,7 +189,7 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
       if (!ts.isIdentifier(callee)) return false;
       let symbol = checker.getSymbolAtLocation(callee);
       if (symbol !== undefined && (symbol.flags & ts.SymbolFlags.Alias) !== 0) symbol = checker.getAliasedSymbol(symbol);
-      const declarations = symbol?.declarations ?? [];
+      const declarations = symbol === undefined ? [] : checker.declarationsOf(symbol);
       if (declarations.length !== 1) return false;
       const d = declarations[0]!;
       let fn: ts.FunctionDeclaration | ts.ArrowFunction | ts.FunctionExpression | undefined;
