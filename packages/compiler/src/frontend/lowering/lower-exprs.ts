@@ -12479,12 +12479,21 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
   const sourceId = probed.type.shapeId;
   const from: IrRecordShape | undefined = L.shapes.get(sourceId);
   if (from === undefined || from.tuple === true || from.indexValue !== undefined) return null;
-  const declared = shape.declaredOrder;
+  let declared = shape.declaredOrder;
+  // The target enumerates in an order the source's members do not follow. Node's order of the copy is the source's own, then the new
+  // names as written; the field build is kept only if every construction of the target shape agrees on it (reconcileKeyOrders, which
+  // restores the object build otherwise).
+  let fromSites = false;
   if (from !== shape) {
     if (from.keyOrders !== undefined || shape.keyOrders !== undefined || from.declaredOrder === undefined) return null;
     if (!from.fields.every((f) => shape.fields.some((g) => g.name === f.name && (written.includes(f.name) || typeEquals(f.type, g.type))))) return null;
     const carried = declared.filter((n) => from.declaredOrder!.includes(n));
-    if (carried.length !== from.declaredOrder.length || carried.some((n, i) => n !== from.declaredOrder![i])) return null;
+    if (carried.length !== from.declaredOrder.length || carried.some((n, i) => n !== from.declaredOrder![i])) {
+      const spelled = [...from.declaredOrder, ...new Set(written.filter((n) => !from.declaredOrder!.includes(n)))];
+      if (shape.fields.some((f) => !spelled.includes(f.name)) || spelled.length !== shape.fields.length) return null;
+      declared = spelled;
+      fromSites = true;
+    }
   }
   // A member the source lacks is appended by the copy of the object, and built at its declared place by the field build.
   let last = Math.max(-1, ...from.fields.map((f) => declared.indexOf(f.name)));
@@ -12521,7 +12530,9 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
     const present: IrExpr = { kind: "recordKeyPresent", obj: source(), shapeId: sourceId, field: name, type: BOOL, loc };
     cond = { kind: "logical", op: "||", left: cond, right: { kind: "unary", op: "!", operand: present, type: BOOL, loc }, type: BOOL, loc };
   }
-  return { kind: "ternary", cond, then: viaDyn, else_: plain, type: want, loc };
+  const split: IrExpr = { kind: "ternary", cond, then: viaDyn, else_: plain, type: want, loc };
+  if (fromSites) L.spreadOrders.push({ split, viaDyn, shapeId: want.shapeId, sourceId, spelled: declared, locKey: L.keyRiskLocKey(loc) });
+  return split;
 }
 
 /** ONE order every sequence is a subsequence of (ties in first-seen order), or null when two of them disagree. */
