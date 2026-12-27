@@ -35,7 +35,9 @@ class Store implements Contract {
 
 async function main(): Promise<void> {
   const impl = new Store();
-  const store: Contract = impl;
+  const backend: Record<string, unknown> = { store: impl };
+  const typed = backend["store"] as unknown as Contract;
+  const store: Contract = typed;
   const plain: Snapshot = { userJid: "plain", deviceJids: ["d0"], updatedAtMs: 1 };
   const undef: Snapshot = { userJid: "undef", altUserJid: undefined, deviceJids: [], updatedAtMs: 2 };
   const full: Snapshot = { userJid: "full", altUserJid: "lid", deviceJids: ["d1", "d2"], updatedAtMs: 3 };
@@ -48,6 +50,9 @@ async function main(): Promise<void> {
     if (!a || !b) continue;
     console.log("read", a.userJid, a.altUserJid, a.deviceJids.join(","), a.updatedAtMs);
     console.log("same", a === b, a === s, a.deviceJids === s.deviceJids, b.deviceJids === a.deviceJids);
+    const boxed: unknown = a;
+    const back = boxed as Snapshot;
+    console.log("back", back === a, back.userJid, back.updatedAtMs);
   }
 }
 
