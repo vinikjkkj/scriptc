@@ -26,6 +26,14 @@ class Deciding extends http.Agent {
     return fromStack();
   }
 
+  get protocol(): string {
+    const answer = this.isSecureEndpoint() ? "https:" : "http:";
+    console.log(way, "asked protocol", answer);
+    return answer;
+  }
+
+  set protocol(_v: string) {}
+
   createSocket(req: http.ClientRequest, options: any, cb: (err: Error | null, s?: any) => void): void {
     const secure = this.isSecureEndpoint(options);
     console.log(way, "secureEndpoint", secure, "protocol", String(options.protocol));
@@ -33,16 +41,6 @@ class Deciding extends http.Agent {
     cb(null, secure ? tls.connect({ host: "localhost", port, ca: cert }) : net.connect({ host: "localhost", port }));
   }
 }
-
-Object.defineProperty(Deciding.prototype, "protocol", {
-  configurable: true,
-  get(this: Deciding) {
-    const answer = this.isSecureEndpoint() ? "https:" : "http:";
-    console.log(way, "asked protocol", answer);
-    return answer;
-  },
-  set() {},
-});
 
 const plain = http.createServer((_q, s) => s.end("plain"));
 const secure = https.createServer({ cert, key }, (_q, s) => s.end("secure"));
@@ -82,12 +80,11 @@ plain.listen(0, () => {
       ["https.get", (agent, done) => {
         answer(https.get({ host: "localhost", port: securePort, path: "/", agent }, (res) => read(res, done)), done);
       }],
-      // what ws does for wss: https.request with an upgrade and its own createConnection beside the agent
+      // the shape of a wss dial: https.request asking for an upgrade
       ["wss dial", (agent, done) => {
         const req = https.request({
           host: "localhost", port: securePort, path: "/", agent,
           headers: { Connection: "Upgrade", Upgrade: "x" },
-          createConnection: () => tls.connect({ host: "localhost", port: securePort, ca: cert }),
         });
         answer(req, done);
         req.end();
