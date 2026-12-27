@@ -124,10 +124,8 @@ jobs:
       - name: Order-parity baselines (additive)
         if: (success() || failure()) && contains(inputs.flags, 'baselines') && matrix.os != 'windows-latest'
         run: |
-          f=packages/compiler/test/ts7/baselines/order-parity.json
-          SCRIPTC_UPDATE_BASELINES=1 pnpm exec vitest run packages/compiler/test/ts7/order-parity.test.ts
-          mkdir -p .baselines && cp $f .baselines/ && git diff $f > .baselines/order-parity.patch
-          git diff --numstat $f | awk '{print "baselines: +" $1 " -" $2} END {if (NR == 0) print "baselines: nothing to add"}'
+          case " $FLAGS " in *" controls "*) node .rig/tests/lab/baselines.mjs --control ;; esac
+          node .rig/tests/lab/baselines.mjs
       - uses: actions/upload-artifact@v4
         if: (success() || failure()) && contains(inputs.flags, 'baselines') && matrix.os != 'windows-latest'
         with:
