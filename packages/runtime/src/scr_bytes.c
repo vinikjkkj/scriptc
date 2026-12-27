@@ -1555,6 +1555,35 @@ ScrStr *scr_bytes_to_str(const ScrBytes *b, const ScrStr *enc) {
   return scr_bytes_decode_utf8(in, n);
 }
 
+ScrStr *scr_bytes_to_str_enc(const ScrBytes *b, const ScrStr *enc, double start, double end) {
+  double len = (double)b->len;
+  /* NaN fails every comparison and lands on 0, as Node's `MathTrunc(x) || 0` does. */
+  if (start >= len) return scr_str_new("", 0);
+  size_t s = start > 0 ? (size_t)start : 0;
+  size_t e = end > len ? b->len : end > 0 ? (size_t)end : 0;
+  if (e <= s) return scr_str_new("", 0);
+  ScrBytes view = { .rc = 1, .len = e - s, .elem = b->elem, .data = b->data + s };
+  if ((enc->len == 4 && memcmp(enc->data, "utf8", 4) == 0) || (enc->len == 5 && memcmp(enc->data, "utf-8", 5) == 0)) {
+    return scr_bytes_decode_utf8(view.data, view.len);
+  }
+  const char *canon = scr_bytes_enc_canon(enc);
+  if (canon == NULL) {
+    static const char lead[] = "Unknown encoding: ";
+    size_t lead_n = sizeof lead - 1;
+    char *msg = malloc(lead_n + enc->len);
+    if (!msg) scr_bytes_oom();
+    memcpy(msg, lead, lead_n);
+    memcpy(msg + lead_n, enc->data, enc->len);
+    scr_throw_error_msg_code(SCR_ERR_TYPE, msg, lead_n + enc->len, "ERR_UNKNOWN_ENCODING");
+    free(msg);
+    return scr_str_new("", 0);
+  }
+  ScrStr *name = scr_str_new(canon, strlen(canon));
+  ScrStr *r = scr_bytes_to_str(&view, name);
+  scr_str_release(name);
+  return r;
+}
+
 static int scr_hex_val(uint8_t c) {
   if (c >= '0' && c <= '9') return c - '0';
   if (c >= 'a' && c <= 'f') return c - 'a' + 10;
