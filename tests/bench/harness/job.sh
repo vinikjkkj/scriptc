@@ -136,6 +136,26 @@ if [ -n "${MICROC:-}" ]; then # lab/dynmysql: build tests/bench/micro/$MICROC.c 
   $BENCH_NODE "$(cli_of cand)" build --from-c "$BENCH_DIR/micro/$MICROC.c" -o "$BENCH_WORK/$MICROC" || exit 1
   "$BENCH_WORK/$MICROC" | tee "$ART/$MICROC.txt"; exit 0
 fi
+# lab/dynmysql: ALLOC="mimalloc jemalloc": copies of the candidate binary that load another malloc from the runner's Ubuntu archive (DT_NEEDED placed
+# first by patchelf, so timed, callgrind and smaps runs all use it). The loader's own binding lines show, for each copy, where malloc and free resolve.
+if [ -n "${ALLOC:-}" ]; then
+  sudo apt-get update -q && sudo apt-get install -y -q patchelf libmimalloc2.0 libjemalloc2 || { echo "ALLOC: install failed"; exit 1; }
+  src=${arms[0]#*:}
+  for a in $ALLOC; do
+    lib=$(ldconfig -p | awk -v n="lib$a.so.2" '$1==n{print $NF; exit}'); [ -n "$lib" ] || { echo "ALLOC: no lib$a.so.2"; exit 1; }
+    out=$BENCH_WORK/out/cand/$program-$a.bin; cp "$src" "$out" && patchelf --add-needed "lib$a.so.2" "$out" && chmod +x "$out" || exit 1
+    arms+=("cand-$a:$out")
+  done
+  : > "$ART/alloc-proof.txt"
+  for arm in "${arms[@]}"; do
+    l=${arm%%:*}; b=${arm#*:}
+    $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 1
+    (cd "$TREE" && LD_DEBUG=bindings LD_BIND_NOW=1 LD_DEBUG_OUTPUT="$BENCH_WORK/bind-$l" MIMALLOC_SHOW_STATS=1 MALLOC_CONF=stats_print:true ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=20 timeout 900 "$b" > "$BENCH_WORK/proof-$l.out" 2> "$BENCH_WORK/proof-$l.err"; echo "PROOF $l rc=$?") | tee -a "$ART/alloc-proof.txt"
+    cat "$BENCH_WORK/bind-$l".* 2>/dev/null | grep -F "binding file $b " | grep -E "symbol .(malloc|calloc|realloc|free)'" | sed "s/^.*binding file/PROOF $l bind/" | tee -a "$ART/alloc-proof.txt"
+    grep -E -m4 'heap stats|committed:|Allocated: |jemalloc statistics' "$BENCH_WORK/proof-$l.err" | sed "s/^/PROOF $l stat /" | tee -a "$ART/alloc-proof.txt"
+    rm -f "$BENCH_WORK/bind-$l".*
+  done
+fi
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
