@@ -187,6 +187,16 @@ if [ -n "${STEADY:-}" ]; then
   SCRIPTC_PROF_CFLAGS="-include $BENCH_DIR/harness/cyc/scr_cyc_stat.h -I$BENCH_DIR/harness/cyc -DSCR_CYCSTAT_ON" SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cyc || exit 3
   chmod +x "$o/messaging-$store-$BACKEND-cyc.bin"
   $BENCH_NODE "$BENCH_DIR/harness/steady.mjs" "${STEADY/+/,}" 3 "$store" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  # lab/dynmysql: MEMTOO=1 runs the memory program on the same runner, so that store minus memory does not compare machines
+  if [ -n "${MEMTOO:-}" ]; then
+    cp "$BENCH_WORK/result/steady.json.gz" "$ART/steady-$store.json.gz"
+    bash "$BENCH_DIR/harness/mkbench.sh" memory messaging
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" memory "$BACKEND" "$o" plain || exit 3
+    chmod +x "$o/messaging-memory-$BACKEND.bin"
+    $BENCH_NODE "$BENCH_DIR/harness/steady.mjs" "${STEADY/+/,}" 3 memory "cand:$o/messaging-memory-$BACKEND.bin" | tee -a "$BENCH_WORK/result-summary.txt"
+    cp "$BENCH_WORK/result/steady.json.gz" "$ART/steady-memory.json.gz"
+    exit 0
+  fi
   CYC=${CYCSIZES:-2000+8000}
   $BENCH_NODE "$BENCH_DIR/harness/growth.mjs" "${CYC/+/,}" "$store" "cyc:$o/messaging-$store-$BACKEND-cyc.bin" | tee -a "$BENCH_WORK/result-summary.txt"
   exit 0
