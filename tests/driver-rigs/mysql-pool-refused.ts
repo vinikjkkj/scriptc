@@ -10,6 +10,7 @@ const tls = require("node:tls");
 const key = "-----BEGIN EC PRIVATE KEY-----\\nMHcCAQEEIBRbyFqnFoJ1Ptp+e85J1kZdfXOgZC3AVhuknG4vCdFHoAoGCCqGSM49\\nAwEHoUQDQgAE+Q5kA/xmP5NAsE5Iry7b3M6+2R+EDlMjYYAfGy8tY+Bm1NbM/MS8\\nrX5FWa5axU0LtFgID7zztcQs9kF18ACXrA==\\n-----END EC PRIVATE KEY-----\\n";
 const cert = "-----BEGIN CERTIFICATE-----\\nMIIB0jCCAXigAwIBAgIUQ5nO7P8omev2Wtrf+4VkXVcHca8wCgYIKoZIzj0EAwIw\\nGzEZMBcGA1UEAwwQdHNuYXRpdmUgdGVzdCBDQTAgFw0yNjA3MTYyMDM3MDhaGA8y\\nMTI2MDYyMjIwMzcwOFowFDESMBAGA1UEAwwJbG9jYWxob3N0MFkwEwYHKoZIzj0C\\nAQYIKoZIzj0DAQcDQgAE+Q5kA/xmP5NAsE5Iry7b3M6+2R+EDlMjYYAfGy8tY+Bm\\n1NbM/MS8rX5FWa5axU0LtFgID7zztcQs9kF18ACXrKOBnjCBmzAJBgNVHRMEAjAA\\nMAsGA1UdDwQEAwIFoDATBgNVHSUEDDAKBggrBgEFBQcDATAsBgNVHREEJTAjggls\\nb2NhbGhvc3SHBH8AAAGHEAAAAAAAAAAAAAAAAAAAAAEwHQYDVR0OBBYEFEd3Olw5\\nl3MYObGKBheMvKX+obJeMB8GA1UdIwQYMBaAFPshJbeBgppdQm5lhrY6sPogFlsF\\nMAoGCCqGSM49BAMCA0gAMEUCIQCP7PdVl7Ypk341DahJ0clD8EyY20r3s2qgXI+l\\n56OBTwIga88H3XE/9nagiF1pNHG6LtP6cnykORufpW8/KKi9hm8=\\n-----END CERTIFICATE-----\\n";
 const ports = {};
+let next = 39400;
 const early = (status) => (c) => {
   let first = true;
   c.on("error", () => {});
@@ -23,7 +24,9 @@ const early = (status) => (c) => {
 let left = 0;
 const listen = (name, srv) => {
   left++;
-  srv.listen(0, "127.0.0.1", () => {
+  const own = next++;
+  const front = next++;
+  srv.listen(own, "127.0.0.1", () => {
     ports[name] = srv.address().port;
     const relay = net.createServer((c) => {
       const u = net.connect(ports[name], "127.0.0.1");
@@ -33,11 +36,10 @@ const listen = (name, srv) => {
       u.pipe(c);
     });
     left++;
-    relay.listen(0, "127.0.0.1", () => {
+    relay.listen(front, "127.0.0.1", () => {
       ports["r" + name] = relay.address().port;
-      if (--left === 0) console.log(JSON.stringify(ports));
+      left--;
     });
-    left--;
   });
 };
 for (const status of [413, 403, 401]) {
@@ -112,14 +114,17 @@ async function main(ports: Record<string, number>): Promise<void> {
   console.log("done");
 }
 
-const child = spawn("node", ["-e", serverSource]);
-let said = "";
-let started = false;
-child.stdout!.on("data", (d: Buffer) => {
-  said += d.toString();
-  if (started || said.indexOf("\n") < 0) return;
-  started = true;
-  main(JSON.parse(said) as Record<string, number>).then(() => {
+const child = spawn("node", ["-e", serverSource], { stdio: "ignore" });
+const ports: Record<string, number> = {};
+let port = 39400;
+for (const status of [413, 403, 401]) {
+  for (const kind of ["h", "s"]) {
+    ports[kind + status] = port++;
+    ports["r" + kind + status] = port++;
+  }
+}
+setTimeout(() => {
+  main(ports).then(() => {
     child.kill();
   });
-});
+}, 2000);
