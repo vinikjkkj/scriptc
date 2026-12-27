@@ -21962,6 +21962,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27965-a-late-answer-is-read-while-a-tls-write-is-stuck.ts": {
+   "order": [
+    "<repo>/tests/corpus/27965-a-late-answer-is-read-while-a-tls-write-is-stuck.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27948-a-tls-socket-reads-while-its-write-is-stuck.ts": {
    "order": [
     "<repo>/tests/corpus/27948-a-tls-socket-reads-while-its-write-is-stuck.ts"
