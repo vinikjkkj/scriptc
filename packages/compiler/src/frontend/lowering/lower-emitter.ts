@@ -878,7 +878,7 @@ function listenerlessEmitNoop(
   loc: SrcLoc,
 ): IrExpr | null {
   const why = (r: string): null => {
-    if (process.env["SCRIPTC_NOOPEMIT_WHY"] !== undefined) console.error(`[noopemit] '${name}': ${r}`);
+    console.error(`[noopemit] '${name}': ${r}`);
     return null;
   };
   if (superRecv !== undefined) return why("super.emit forwards up the prototype chain");
@@ -2268,6 +2268,7 @@ function lowerEmitterMethodCallBare(L: Lowerer, call: ts.CallExpression,
         console.error(`[drop] ${loc.file}@${loc.start} '${name}': ${args.length - 1} args, tuple ${tuple.length}`);
       }
       if (!droppable) {
+        console.error(`[lab] ${name} key=${key} sig=${JSON.stringify(sig)} keys=${[...emitterRegistrations(L).keys].filter((k) => k.includes(name)).join("|")}`);
         L.noLowering(
           `emit('${name}') with ${args.length - 1} arguments where the event's tuple has ${tuple.length}`,
           call,
