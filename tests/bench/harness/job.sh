@@ -53,6 +53,17 @@ if [ -n "${PAGES:-}" ] && [ "$program" = rest ]; then
   cp "$BENCH_WORK"/result/pages-*.json "$ART/" 2>/dev/null
   exit 0
 fi
+# SPARSE=1 (lab): one message every 500 ms after the scenarios (sparse.mjs)
+if [ -n "${SPARSE:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  store=${program#messaging-}
+  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+  $BENCH_NODE "$BENCH_DIR/harness/ladder-sparse.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+  chmod +x "$o/messaging-$store-$BACKEND.bin"
+  $BENCH_NODE "$BENCH_DIR/harness/sparse.mjs" "$program" "$o/messaging-$store-$BACKEND.bin" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # MAP=1 (lab): the peak map instead of the timed runs: the shipped binary plus an owners build (no typed pools, frame pointers; clang only, same -o path so the
 # lowering is reused), then map.mjs
 if [ -n "${MAP:-}" ]; then
