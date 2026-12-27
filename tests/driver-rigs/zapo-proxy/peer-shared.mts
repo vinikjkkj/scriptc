@@ -289,8 +289,19 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
           await new Promise<void>((done) => setTimeout(done, 8000));
           dead = "none";
           for (let i = 0; i < sessions; i++) {
-            const { ask } = await session(i, 2);
+            const { peer, ask } = await session(i, 2);
             phone[i]!.push(`proxy back: phone got ${(await ask("ping")).conversation}`);
+            phone[i]!.push(`proxy back: phone got ${(await ask("upload")).documentMessage.fileName}`);
+            const blob = await servers[i]!.publishMediaBlob({ mediaType: "document", plaintext: new Uint8Array(8192 + i) });
+            phone[i]!.push(`proxy back: phone got ${(await ask("download", () => peer.sendDocumentMessage({
+              directPath: servers[i]!.mediaUrl(blob.path),
+              mediaKey: blob.mediaKey,
+              fileSha256: blob.fileSha256,
+              fileEncSha256: blob.fileEncSha256,
+              fileLength: blob.fileLength,
+              mimetype: "application/pdf",
+              fileName: "gift.pdf",
+            }))).conversation}`);
             phone[i]!.push(`phone got ${(await ask("bye")).conversation}`);
           }
         } else await Promise.all(
@@ -366,7 +377,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
       : tunnels.socket > 0 && tunnels.media > 0 && direct === 0 && (!dies || (refused.media > 0 && refused.socket > 0));
     const connected = accepted.length + tunnels.socket + tunnels.media + refused.socket + refused.media > 0;
     out.push(`== ${label}`, ...said.flatMap((lines, i) => lines.map((l) => `${i} ${l}`)), ...rest, ...phone.flatMap((lines, i) => lines.map((l) => `${i} ${l}`)));
-    out.push(`after every disconnect: ${flat ? "no tunnel left, sockets flat" : "LEFT OPEN"}; proxy ${!connected ? "no connection" : used ? "as expected" : `NOT AS EXPECTED (socket tunnels ${tunnels.socket}, media tunnels ${tunnels.media}, direct ${direct})`}; direct ${kind === "bare" ? (direct > 0 ? "seen" : "none") : String(direct)}; client exit ${code}`);
+    out.push(`after every disconnect: ${flat ? "no tunnel left, sockets flat" : "LEFT OPEN"}; proxy ${!connected ? "no connection" : used ? "as expected" : `NOT AS EXPECTED (socket tunnels ${tunnels.socket}, media tunnels ${tunnels.media}, direct ${direct}, refused ${refused.socket}/${refused.media})`}; direct ${kind === "bare" ? (direct > 0 ? "seen" : "none") : String(direct)}; client exit ${code}`);
     if (failed !== "") out.push(failed);
     if (failed !== "" || code !== 0 || !used) failures++;
     for (const end of open) end.destroy();
