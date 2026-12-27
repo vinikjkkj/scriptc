@@ -21612,6 +21612,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27800-view-union-lone.ts": {
+   "order": [
+    "<repo>/tests/corpus/27800-view-union-lone.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27801-view-union-lone-member-types.ts": {
+   "order": [
+    "<repo>/tests/corpus/27801-view-union-lone-member-types.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
