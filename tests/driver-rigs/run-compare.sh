@@ -89,7 +89,7 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   mkdir -p "$rig/tree"
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
   # Does the RSS of five sessions plateau: twenty rounds of reconnects, SOCKS beside HTTPS, both arms.
-  [ "$driver" = zapo-proxy114long ] && export ZAPO_KINDS="https socks" ZAPO_ROUNDS=20 ZAPO_CASES="1:1024 5:1024"
+  [ "$driver" = zapo-proxy114long ] && export ZAPO_KINDS="https socks bare" ZAPO_ROUNDS=20 ZAPO_CASES="1:1024 5:1024" ZAPO_HEAP_PROBE=1
   # The leak hunt: ours alone under the heap map (or, built -asan, under the RC audit), rounds of reconnects.
   if [ "${driver#zapo-proxy114leak}" != "$driver" ]; then
     export ZAPO_KINDS=socks
@@ -167,7 +167,7 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     tail -40 "$out/$driver.bin.err"
     rc=1
   fi
-  grep -h -E '^(MEM|ENDS) ' "$out/$driver.node.err" | sed 's/^/node /'
+  grep -h -E '^(MEM|ENDS|NODEHEAP) ' "$out/$driver.node.err" | sed 's/^/node /'
   grep -h -E '^(MEM|ENDS) ' "$out/$driver.bin.err" | sed 's/^/bin  /'
   exit $rc
 fi

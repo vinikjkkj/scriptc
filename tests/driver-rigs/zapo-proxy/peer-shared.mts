@@ -197,6 +197,8 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         }
       });
     });
+    // only the Node arm has a handler for the signal: it would end a compiled client that no heap map watches
+    const nodeProbe = process.env.ZAPO_HEAP_PROBE === "1" && exe === "node";
     const client = spawn(exe!, exeArgs, {
       stdio: ["ignore", "pipe", "pipe"],
       env: {
@@ -218,12 +220,13 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         ZAPO_PROXY: `http://user:secret@127.0.0.1:${(proxy.address() as AddressInfo).port}`,
         ZAPO_SOCKS: `socks5://127.0.0.1:${(socks.address() as AddressInfo).port}`,
         NODE_EXTRA_CA_CERTS: caFile,
+        ...(nodeProbe ? { NODE_OPTIONS: `--import=${new URL("./heapprobe.mjs", import.meta.url).href}` } : {}),
       },
     });
     const said: string[][] = Array.from({ length: sessions }, () => []);
     const phone: string[][] = Array.from({ length: sessions }, () => []);
     const rest: string[] = [];
-    const samples: { sockets: number; rss: number; tunnels: number; halfClosed: number }[] = [];
+    const samples: { sockets: number; rss: number; tunnels: number; halfClosed: number; connects: number }[] = [];
     let waiting: { line: string; done: () => void }[] = [];
     const seen = new Set<string>();
     const appLine = (line: string): Promise<void> =>
@@ -382,8 +385,8 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         } catch {
           // not Linux
         }
-        samples.push({ sockets, rss, tunnels: open.size, halfClosed: [...open].filter((s) => finned.has(s)).length });
-        if (census !== undefined) {
+        samples.push({ sockets, rss, tunnels: open.size, halfClosed: [...open].filter((s) => finned.has(s)).length, connects: tunnels.socket + tunnels.media });
+        if (census !== undefined || nodeProbe) {
           client.kill("SIGUSR2"); // the client idles for two seconds after saying so
           await new Promise<void>((done) => setTimeout(done, 1500));
         }
@@ -394,7 +397,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     }
     client.kill();
     const direct = accepted.filter((p) => !dialed.has(p)).length;
-    console.error(`ENDS ${label} fin=${ends.fin} errors=${JSON.stringify(ends.errors)} open=${samples.map((s) => s.tunnels).join(",")} of which finned=${samples.map((s) => s.halfClosed).join(",")}`);
+    console.error(`ENDS ${label} fin=${ends.fin} errors=${JSON.stringify(ends.errors)} open=${samples.map((s) => s.tunnels).join(",")} of which finned=${samples.map((s) => s.halfClosed).join(",")} connects per round=${samples.map((s, i) => s.connects - (samples[i - 1]?.connects ?? 0)).join(",")}`);
     console.error(`MEM ${label} accepted=${accepted.length} direct=${direct} refused=${refused.socket}/${refused.media} sockets=${samples.map((s) => s.sockets).join(",")} rssKB=${samples.map((s) => s.rss).join(",")} tunnels=${samples.map((s) => s.tunnels).join(",")} opened socket=${tunnels.socket} media=${tunnels.media}`);
     const flat = samples.length === rounds && samples.every((s) => s.tunnels === 0 && s.sockets === samples[0]!.sockets);
     // bare is the positive control of the direct counter: nothing tunnels, and it must see the connections
