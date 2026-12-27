@@ -21800,6 +21800,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27797-regexp-test-anchored-class.ts": {
+   "order": [
+    "<repo>/tests/corpus/27797-regexp-test-anchored-class.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27800-view-union-lone.ts": {
    "order": [
     "<repo>/tests/corpus/27800-view-union-lone.ts"
