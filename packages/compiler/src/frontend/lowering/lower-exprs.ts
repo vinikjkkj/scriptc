@@ -12527,7 +12527,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       if (!ts.isSpreadAssignment(p)) continue;
       const type = L.checker.getNonNullableType(L.checker.getTypeAtLocation(p.expression));
       if (!type.isUnionType()) continue;
-      const arms = type.types.filter((arm) => (arm.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0);
+      const arms = ts.constituentTypes(type).filter((arm) => (arm.flags & (ts.TypeFlags.Object | ts.TypeFlags.Intersection)) !== 0);
       if (arms.length < 2) continue;
       const keys = arms.map((arm) => L.checker.getPropertiesOfType(arm).map((s) => s.name).sort().join(","));
       const sf = p.getSourceFile();
