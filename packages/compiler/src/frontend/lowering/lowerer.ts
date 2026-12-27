@@ -827,6 +827,7 @@ const unifiedPairKeys = new Set<string>();
 /** The members discovery's unification added to a shape, by the shape's key before it ran (see outgrownByUnification). */
 const unifiedGrowth = new Map<string, string[]>();
 let widthPairsSettled = false;
+const labWhy: string[] = [];
 let viewConversionAttempted = false;
 const structViewDeniedKeys = new Set<string>();
 /** `Class->viewShapeKey` pairs the DISCOVERY pass converted through a class-sourced struct view (classViewConversion). The emit pass must
@@ -10655,6 +10656,12 @@ export class Lowerer {
     if (!this.viewCapableShape(from) || !this.viewCapableShape(to)) return null;
     if (from.indexValue !== undefined || to.indexValue !== undefined) return null;
     const plan = this.recordWidthPlan(expr.type.shapeId, expected.shapeId);
+    if (to.fields.some((f) => f.name === "updatedAtMs")) {
+      const k = viewShapeKey(to.fields, to.indexValue);
+      const line = `${this.onEdge !== null ? "disc" : "EMIT"} settled=${widthPairsSettled} plan=${plan !== null} unified=${unifiedPairKeys.has(`${viewShapeKey(from.fields, from.indexValue)}->${k}`)} srcIsView=${this.isViewShape(expr.type as IrType)} toView=${this.isViewShape(expected)} granted=${viewShapeKeys.has(k)} target=${structViewTargetKeys.has(k)} denied=${structViewDeniedKeys.has(k)} at=${expr.loc.start} from=${expr.type.shapeId} to=${expected.shapeId}`;
+      labWhy.push(line);
+      if (this.onEdge === null) throw new Error("WHYRV\n" + labWhy.join("\n"));
+    }
     if (plan === null) return null;
     // Shape unification gets the pair first (see unifiedPairKeys): the copy stays until it has judged the edge.
     if (!widthPairsSettled) {
