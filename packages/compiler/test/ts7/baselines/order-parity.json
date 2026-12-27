@@ -21860,6 +21860,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27850-first-entry-of-a-map-read-without-a-copy.ts": {
+   "order": [
+    "<repo>/tests/corpus/27850-first-entry-of-a-map-read-without-a-copy.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27851-first-entry-after-copy-and-churn.ts": {
+   "order": [
+    "<repo>/tests/corpus/27851-first-entry-after-copy-and-churn.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2791-compound-assignment-in-value-position.js": {
    "order": [
     "<repo>/tests/corpus/2791-compound-assignment-in-value-position.js"
