@@ -60,12 +60,16 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
       measure() { ( cd "$rig/tree" && ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 600 node --no-warnings --import tsx "$here/zapo-proxy/peer-userperf.mts" "$@" ); }
       rc=0
       for i in 1 2 3; do
-        measure node --no-warnings "$here/$entry" > "$out/$driver.node.$i.out" 2> "$out/$driver.node.$i.err" \
+        measure node --trace-warnings "$here/$entry" > "$out/$driver.node.$i.out" 2> "$out/$driver.node.$i.err" \
           || { echo "$driver: Node run $i did not finish"; cat "$out/$driver.node.$i.out"; tail -30 "$out/$driver.node.$i.err"; rc=1; }
         measure "$bin" > "$out/$driver.bin.$i.out" 2> "$out/$driver.bin.$i.err" \
           || { echo "$driver: binary run $i did not finish"; cat "$out/$driver.bin.$i.out"; tail -30 "$out/$driver.bin.$i.err"; rc=1; }
       done
       node "$here/zapo-proxy/perf-table.mjs" "$out" "$driver"
+      for f in "$out/$driver".node.*.err "$out/$driver".bin.*.err; do
+        echo "warnings $(basename "$f"): $(grep -c 'Warning' "$f") of $(wc -l < "$f") lines"; grep -A3 'Warning' "$f" | head -20
+      done
+      echo "control: $(echo 'MaxListenersExceededWarning' | grep -c 'Warning')"
       if command -v perf > /dev/null; then
         mkdir -p "$out/profile"
         ZAPO_PERF_DIR="$out/profile" measure "$bin" > "$out/$driver.profile.out" 2> "$out/$driver.profile.err" || tail -20 "$out/$driver.profile.out"
