@@ -2759,7 +2759,8 @@ double scr_string_to_number(ScrStr *s) {
 /* String(n) of a small non-negative integer is one immortal string per number: no release, and every holder of the same number shares the bytes.
  * The table is zero-fill, so it adds nothing to the file, and an entry is written the first time its number is asked for: only the pages of the
  * numbers in use become resident. A consumer never mutates or frees a string of rc == IMMORTAL, the contract the one-byte strings of
- * scr_str_new already rely on. Threads that fill the same entry write the same bytes; `len` is stored last and read first (release/acquire). */
+ * scr_str_new already rely on. The first write needs no care: only the main thread makes strings (worker_threads are not supported, and the pool's
+ * workers touch raw bytes only, the contract of scr_pool.c). */
 #define SCR_SMALLINT_MAX 1000
 static SCR_STR_LIT(4) scr_smallint[SCR_SMALLINT_MAX];
 
@@ -2769,7 +2770,7 @@ static __attribute__((noinline)) void scr_smallint_fill(uint32_t i) {
   memcpy(scr_smallint[i].data, buf, len); /* the NUL is the zero-fill */
   scr_smallint[i].rc = SCR_STR_IMMORTAL;
   scr_smallint[i].cap = len;
-  __atomic_store_n(&scr_smallint[i].len, len, __ATOMIC_RELEASE);
+  scr_smallint[i].len = len;
 }
 
 ScrStr *scr_f64_to_scrstr(double x) {
@@ -2777,7 +2778,7 @@ ScrStr *scr_f64_to_scrstr(double x) {
   if (x >= 0 && x < SCR_SMALLINT_MAX) {
     const uint32_t i = (uint32_t)x;
     if ((double)i == x) {
-      if (__builtin_expect(__atomic_load_n(&scr_smallint[i].len, __ATOMIC_ACQUIRE) == 0, 0)) scr_smallint_fill(i);
+      if (__builtin_expect(scr_smallint[i].len == 0, 0)) scr_smallint_fill(i);
       return (ScrStr *)&scr_smallint[i];
     }
   }
