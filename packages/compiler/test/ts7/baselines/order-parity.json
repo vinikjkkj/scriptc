@@ -21824,6 +21824,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27880-weakmap-array-keys-beside-short-lived-arrays.ts": {
+   "order": [
+    "<repo>/tests/corpus/27880-weakmap-array-keys-beside-short-lived-arrays.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27852-field-read-off-a-subclass-assignment.ts": {
    "order": [
     "<repo>/tests/corpus/27852-field-read-off-a-subclass-assignment.ts"
