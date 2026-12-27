@@ -1,5 +1,6 @@
 /* MBEDTLS_POLY1305_ALT: Poly1305 (RFC 8439) over 64x64->128 multiplications in limbs of 44, 44 and 42 bits, four blocks per reduction
- * with the powers of r, where mbedTLS does one block in 32-bit limbs. Constant time: no table and no secret-dependent branch. */
+ * with the powers of r, where mbedTLS does one block in 32-bit limbs; from 16 blocks on, where the CPU has AVX2, four lanes of five
+ * 26-bit limbs. Constant time: no table and no secret-dependent branch. */
 #define MBEDTLS_ALLOW_PRIVATE_ACCESS
 #include "mbedtls/build_info.h"
 
@@ -8,7 +9,10 @@
 #include "mbedtls/platform_util.h"
 #include "mbedtls/poly1305.h"
 
+#include <immintrin.h>
 #include <string.h>
+
+int scr_cc_has_avx2(void); /* scr_chacha_alt.c */
 
 #define SCR_P_M44 0xfffffffffffULL
 #define SCR_P_M42 0x3ffffffffffULL
@@ -52,9 +56,106 @@ static inline void scr_p_limbs(uint64_t m[3], const unsigned char *p, uint64_t h
   m[2] = ((t1 >> 24) & SCR_P_M42) | hibit;
 }
 
+#define SCR_P_M26 0x3ffffffULL
+
+/* 44-bit limbs to five of 26 bits; the value is carried first, the top limb may keep its excess. */
+static inline void scr_p_to26(uint64_t l[5], const uint64_t h[3]) {
+  const uint64_t h0 = h[0], h1 = h[1] & SCR_P_M44, h2 = h[2] + (h[1] >> 44);
+  l[0] = h0 & SCR_P_M26;
+  l[1] = ((h0 >> 26) | (h1 << 18)) & SCR_P_M26;
+  l[2] = (h1 >> 8) & SCR_P_M26;
+  l[3] = ((h1 >> 34) | (h2 << 10)) & SCR_P_M26;
+  l[4] = h2 >> 16;
+}
+
+static inline void scr_p_from26(uint64_t h[3], const uint64_t l[5]) {
+  uint64_t c, h0, h1, h2;
+  h0 = l[0] + (l[1] << 26), c = h0 >> 44, h0 &= SCR_P_M44;
+  h1 = c + (l[2] << 8) + (l[3] << 34), c = h1 >> 44, h1 &= SCR_P_M44;
+  h2 = c + (l[4] << 16), c = h2 >> 42, h2 &= SCR_P_M42;
+  h0 += c * 5, c = h0 >> 44, h0 &= SCR_P_M44;
+  h[0] = h0, h[1] = h1 + c, h[2] = h2;
+}
+
+/* h = h * r mod 2^130-5 in every lane; s is 5r, the fold of the limbs above 2^130. */
+__attribute__((target("avx2"), always_inline)) static inline void scr_p_mul4(__m256i h[5], const __m256i r[5], const __m256i s[5]) {
+#define SCR_P_T(a, b) _mm256_mul_epu32(a, b)
+#define SCR_P_SUM(a, b, c, d, e) _mm256_add_epi64(_mm256_add_epi64(_mm256_add_epi64(a, b), _mm256_add_epi64(c, d)), e)
+  __m256i d0 = SCR_P_SUM(SCR_P_T(h[0], r[0]), SCR_P_T(h[1], s[4]), SCR_P_T(h[2], s[3]), SCR_P_T(h[3], s[2]), SCR_P_T(h[4], s[1]));
+  __m256i d1 = SCR_P_SUM(SCR_P_T(h[0], r[1]), SCR_P_T(h[1], r[0]), SCR_P_T(h[2], s[4]), SCR_P_T(h[3], s[3]), SCR_P_T(h[4], s[2]));
+  __m256i d2 = SCR_P_SUM(SCR_P_T(h[0], r[2]), SCR_P_T(h[1], r[1]), SCR_P_T(h[2], r[0]), SCR_P_T(h[3], s[4]), SCR_P_T(h[4], s[3]));
+  __m256i d3 = SCR_P_SUM(SCR_P_T(h[0], r[3]), SCR_P_T(h[1], r[2]), SCR_P_T(h[2], r[1]), SCR_P_T(h[3], r[0]), SCR_P_T(h[4], s[4]));
+  __m256i d4 = SCR_P_SUM(SCR_P_T(h[0], r[4]), SCR_P_T(h[1], r[3]), SCR_P_T(h[2], r[2]), SCR_P_T(h[3], r[1]), SCR_P_T(h[4], r[0]));
+  const __m256i m = _mm256_set1_epi64x((long long)SCR_P_M26);
+  __m256i c;
+#define SCR_P_CARRY(from, to) (c = _mm256_srli_epi64(from, 26), from = _mm256_and_si256(from, m), to = _mm256_add_epi64(to, c))
+  SCR_P_CARRY(d0, d1);
+  SCR_P_CARRY(d1, d2);
+  SCR_P_CARRY(d2, d3);
+  SCR_P_CARRY(d3, d4);
+  c = _mm256_srli_epi64(d4, 26), d4 = _mm256_and_si256(d4, m);
+  d0 = _mm256_add_epi64(d0, _mm256_add_epi64(c, _mm256_slli_epi64(c, 2)));
+  SCR_P_CARRY(d0, d1);
+  h[0] = d0, h[1] = d1, h[2] = d2, h[3] = d3, h[4] = d4;
+}
+
+/* Four whole blocks added to h, a block a lane. The lanes hold blocks 0, 2, 1, 3, which the last multiplication's powers follow. */
+__attribute__((target("avx2"), always_inline)) static inline void scr_p_add4(__m256i h[5], const unsigned char *p) {
+  const __m256i a = _mm256_loadu_si256((const __m256i *)(const void *)p);
+  const __m256i b = _mm256_loadu_si256((const __m256i *)(const void *)(p + 32));
+  const __m256i lo = _mm256_unpacklo_epi64(a, b), hi = _mm256_unpackhi_epi64(a, b);
+  const __m256i m = _mm256_set1_epi64x((long long)SCR_P_M26);
+  h[0] = _mm256_add_epi64(h[0], _mm256_and_si256(lo, m));
+  h[1] = _mm256_add_epi64(h[1], _mm256_and_si256(_mm256_srli_epi64(lo, 26), m));
+  h[2] = _mm256_add_epi64(h[2], _mm256_and_si256(_mm256_or_si256(_mm256_srli_epi64(lo, 52), _mm256_slli_epi64(hi, 12)), m));
+  h[3] = _mm256_add_epi64(h[3], _mm256_and_si256(_mm256_srli_epi64(hi, 14), m));
+  h[4] = _mm256_add_epi64(h[4], _mm256_or_si256(_mm256_srli_epi64(hi, 40), _mm256_set1_epi64x(1 << 24)));
+}
+
+/* Whole blocks, a multiple of four: each lane takes every fourth block and is multiplied by r^4; at the end the lanes are multiplied by
+ * r^4, r^3, r^2 and r as their blocks stand, and summed. */
+__attribute__((target("avx2"))) static void scr_p_blocks_avx2(const uint64_t pow[4][3], uint64_t acc[3], const unsigned char *in,
+                                                              size_t blocks) {
+  uint64_t l[4][5], a[5];
+  __m256i h[5], r[5], s[5];
+  for (int k = 0; k < 4; k++) scr_p_to26(l[k], pow[k]);
+  scr_p_to26(a, acc);
+  for (int i = 0; i < 5; i++) {
+    r[i] = _mm256_set1_epi64x((long long)l[3][i]);
+    s[i] = _mm256_add_epi64(r[i], _mm256_slli_epi64(r[i], 2));
+    h[i] = _mm256_setr_epi64x((long long)a[i], 0, 0, 0);
+  }
+  scr_p_add4(h, in);
+  for (in += 64, blocks -= 4; blocks > 0; in += 64, blocks -= 4) {
+    scr_p_mul4(h, r, s);
+    scr_p_add4(h, in);
+  }
+  for (int i = 0; i < 5; i++) {
+    r[i] = _mm256_setr_epi64x((long long)l[3][i], (long long)l[1][i], (long long)l[2][i], (long long)l[0][i]);
+    s[i] = _mm256_add_epi64(r[i], _mm256_slli_epi64(r[i], 2));
+  }
+  scr_p_mul4(h, r, s);
+  for (int i = 0; i < 5; i++) {
+    const __m128i x = _mm_add_epi64(_mm256_castsi256_si128(h[i]), _mm256_extracti128_si256(h[i], 1));
+    a[i] = (uint64_t)_mm_cvtsi128_si64(x) + (uint64_t)_mm_cvtsi128_si64(_mm_unpackhi_epi64(x, x));
+  }
+  for (int i = 0; i < 4; i++) a[i + 1] += a[i] >> 26, a[i] &= SCR_P_M26;
+  a[0] += (a[4] >> 26) * 5, a[4] &= SCR_P_M26;
+  scr_p_from26(acc, a);
+  mbedtls_platform_zeroize(l, sizeof l);
+  mbedtls_platform_zeroize(r, sizeof r);
+  mbedtls_platform_zeroize(s, sizeof s);
+  _mm256_zeroupper();
+}
+
 static void scr_p_blocks(mbedtls_poly1305_context *ctx, const unsigned char *in, size_t blocks, uint64_t hibit) {
   uint64_t h[3] = {ctx->h[0], ctx->h[1], ctx->h[2]};
   uint64_t m[3];
+  if (blocks >= 16 && hibit != 0 && scr_cc_has_avx2()) {
+    const size_t n = blocks & ~(size_t)3;
+    scr_p_blocks_avx2((const uint64_t (*)[3])ctx->r, h, in, n);
+    in += 16 * n, blocks -= n;
+  }
   for (; blocks >= 4; blocks -= 4, in += 64) {
     scr_u128 d[3] = {0, 0, 0};
     scr_p_limbs(m, in, hibit);
