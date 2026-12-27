@@ -38,6 +38,7 @@ import { DYN, EVAL_STATIC_CLASSES } from "../../ir/nodes.js";
 import { isIntegerKeyName } from "../../ir/nodes.js";
 import { nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit as maskKeyBit } from "../../ir/nodes.js";
 import { INTERNAL_SLOT_WANT_TEXT } from "../emission/emit-walkers.js";
+import { labWalker } from "../lab-wsec.js";
 import { mangleAsyncSpawn, mangleClassRelease, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
 import { dynMemberRows, dynStaticTable, type DynMemberClass } from "../dyn-members.js";
 import { classFieldIndex, type LlClassMeta } from "./classes.js";
@@ -1296,6 +1297,7 @@ export class LlDyn {
     if (existing) return existing;
     const name = this.namer.name("sc_dc", key, this.dynBuilders.size);
     this.dynBuilders.set(key, name);
+    if (t.kind === "record") labWalker(name, this.host.recordsById.get(t.shapeId)?.fields.length, "dc");
     const B = new BlockBuilder();
     this.dynWalkerBody(t, name, B, false);
     const retTy = this.valTy(t);
@@ -1375,6 +1377,7 @@ export class LlDyn {
     if (existing) return existing;
     const name = this.namer.name("sc_da", key, this.dynArmBuilders.size);
     this.dynArmBuilders.set(key, name);
+    if (t.kind === "record") labWalker(name, this.host.recordsById.get(t.shapeId)?.fields.length, "da");
     const B = new BlockBuilder();
     const retTy = this.valTy(t);
     if (sole && t.kind === "record") {
@@ -3408,6 +3411,7 @@ export class LlDyn {
     if (existing) return existing;
     const name = this.namer.name("sc_td", key, this.toDynFns.size);
     this.toDynFns.set(key, name);
+    if (t.kind === "record") labWalker(name, this.host.recordsById.get(t.shapeId)?.fields.length, "td");
     const host = this.host;
     const B = new BlockBuilder();
     switch (t.kind) {

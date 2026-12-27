@@ -131,6 +131,7 @@ import { dynFuse } from "../dyn-fuse.js";
 import { mangleCoroFrame, mangleCoroResume, setShapeTokens } from "../mangle.js";
 import { strLiteralCap } from "../str-literal-cap.js";
 import { keyedTable, type KeyedTable } from "../keyed-table.js";
+import { labWsecLl, labWsecReset } from "../lab-wsec.js";
 import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleResolveThunk, mangleVtStruct, mangleWrapper, mangleRecordRelease } from "../mangle.js";
 import {
   BlockBuilder,
@@ -276,8 +277,9 @@ export function emitLlvmBlocks(mod: IrModule, stats?: LlvmEmitStats, audit = fal
   resetSrcSiteCache();
   setDynOrderPlan(orderRecordPlanCached(mod.classes ?? []));
   setDynInspExt(moduleUsesInspColors(mod));
+  labWsecReset();
   const e = new LlEmitter(mod, audit);
-  const out = e.emit();
+  const out = labWsecLl(mod, e.emit());
   // An audit (--sanitize) build keeps the runtime's own adapters: scr_arr_retain checks the dead-source tombstone there.
   if (!audit) inlineRuntimeBlocks(out);
   if (stats !== undefined) stats.coroLowered = e.coroLoweredCount();

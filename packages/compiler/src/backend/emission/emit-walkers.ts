@@ -12,6 +12,7 @@ import { rcSitesRequested } from "./emitter.js";
 import { DYN, viewElemShape, moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
 import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, isBlobArm, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, IrRecordShape, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { cDecl, cStringLiteral, cType, elemAccess, releaseCallC, retainCallC, vAdapters } from "./emit-types.js";
+import { labWalker } from "../lab-wsec.js";
 import { mangleAsyncSpawn, mangleClassStruct, mangleField, mangleFunction, mangleFnClosure, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
 import type { ClassMeta } from "./emit-shapes.js";
 import { RUNTIME_EMITTER_CLASS as RUNTIME_EMITTER_CLASS_W } from "../../ir/nodes.js";
@@ -2273,6 +2274,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     if (existing) return existing;
     const name = E.namer.name("sc_dc", key, E.dynBuilders.size);
     E.dynBuilders.set(key, name);
+    if (t.kind === "record") labWalker(name, E.recordsById.get(t.shapeId)?.fields.length, "dc");
     const sig = `${E.link}${cType(t)}${cType(t).endsWith("*") ? "" : " "}${name}(const ScrDyn *d, const ScrDynPath *path)`;
     E.walkerProtos.push(`${sig}; /* check ${key} */`);
     const d: string[] = [`${sig} { /* check ${key} */`];
@@ -2339,6 +2341,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     if (existing) return existing;
     const name = E.namer.name("sc_da", key, E.dynArmBuilders.size);
     E.dynArmBuilders.set(key, name);
+    if (t.kind === "record") labWalker(name, E.recordsById.get(t.shapeId)?.fields.length, "da");
     const sig = `${E.link}${cType(t)}${cType(t).endsWith("*") ? "" : " "}${name}(const ScrDyn *d, const ScrDynPath *path, bool *ok)`;
     E.walkerProtos.push(`${sig}; /* arm ${key} */`);
     const d: string[] = [`${sig} { /* arm ${key} */`];
@@ -3641,6 +3644,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     if (existing) return existing;
     const name = E.namer.name("sc_td", key, E.toDynFns.size);
     E.toDynFns.set(key, name);
+    if (t.kind === "record") labWalker(name, E.recordsById.get(t.shapeId)?.fields.length, "td");
     const sig = `${E.link}ScrDyn *${name}(${cDecl(t, "v")})`;
     E.walkerProtos.push(`${sig}; /* to-dyn ${key} */`);
     const d: string[] = [`${sig} { /* to-dyn ${key} */`];

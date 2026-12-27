@@ -22,6 +22,7 @@
  */
 import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
 import { textBlocks } from "../text-blocks.js";
+import { labWsecC, labWsecReset } from "../lab-wsec.js";
 import { bestRank, cDefinedNames, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
 import { strLiteralCap } from "../str-literal-cap.js";
 import { canonPlanOf } from "../../ir/num-canon.js";
@@ -150,7 +151,9 @@ export function rcSiteLabel(loc: { file: string; start: number } | undefined, na
 export function emitModule(mod: IrModule, sourceText?: string): string {
   setDynInspExt(moduleUsesInspColors(mod));
   resetSrcSiteCache();
-  return new CEmitter(mod, sourceText).emit();
+  labWsecReset();
+  const text = new CEmitter(mod, sourceText).emit();
+  return labWsecC(mod, [text])[0]!;
 }
 
 /** The emission the CLI drives: one translation unit for everything a person
@@ -168,7 +171,9 @@ export function emitModuleProgram(
   const E = new CEmitter(mod, sourceText);
   E.headerName = headerName;
   E.layoutOrder = layout;
-  return E.emitProgram();
+  labWsecReset();
+  const p = E.emitProgram();
+  return { header: p.header === null ? null : labWsecC(mod, p.header), units: p.units.map((u) => labWsecC(mod, u)) };
 }
 
 /** `dst.push(...src)` for a WHOLE FUNCTION BODY, which is unbounded.
