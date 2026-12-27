@@ -32174,6 +32174,18 @@
     "<repo>/tests/corpus/27657-client-request-and-http2-handles-as-dynamic-values.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27775-array-filled-undefined-index-only.ts": {
+   "order": [
+    "<repo>/tests/corpus/27775-array-filled-undefined-index-only.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27776-array-filled-undefined-observed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27776-array-filled-undefined-observed.ts"
+   ],
+   "diags": []
   }
  }
 }
