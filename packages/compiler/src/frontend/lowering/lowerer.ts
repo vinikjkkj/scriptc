@@ -6465,7 +6465,7 @@ export class Lowerer {
       const to = this.shapes.get(e.toId);
       if (from === undefined || to === undefined) continue;
       if (!viewShapeKeys.has(viewShapeKey(from.fields, from.indexValue)) || viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) continue;
-      this.noteViewCast({ kind: "record", shapeId: e.toId }, new Set());
+      /* lab: hand-on only, no extra grant */
       viewConversionNoted = true;
     }
   }
