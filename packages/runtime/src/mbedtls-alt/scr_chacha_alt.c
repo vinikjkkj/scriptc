@@ -93,8 +93,8 @@ __attribute__((target("ssse3"))) static void scr_cc_blocks4(uint32_t state[16], 
 #define V12(v) _mm_or_si128(_mm_slli_epi32(v, 12), _mm_srli_epi32(v, 20))
 #define V7(v) _mm_or_si128(_mm_slli_epi32(v, 7), _mm_srli_epi32(v, 25))
 #define QR4(a, b, c, d) SCR_CC_QR(A4, X4, V16, V12, V8, V7, a, b, c, d)
+  __m128i x[16], s[16];
   for (; groups > 0; groups--, in += 256, out += 256, state[12] += 4) {
-    __m128i x[16], s[16];
     for (int i = 0; i < 16; i++) s[i] = _mm_set1_epi32((int)state[i]);
     s[12] = _mm_add_epi32(s[12], _mm_setr_epi32(0, 1, 2, 3));
     for (int i = 0; i < 16; i++) x[i] = s[i];
@@ -102,6 +102,8 @@ __attribute__((target("ssse3"))) static void scr_cc_blocks4(uint32_t state[16], 
     for (int i = 0; i < 16; i++) x[i] = _mm_add_epi32(x[i], s[i]);
     for (int g = 0; g < 4; g++) scr_cc_out4(x[4 * g], x[4 * g + 1], x[4 * g + 2], x[4 * g + 3], in + 16 * g, out + 16 * g);
   }
+  mbedtls_platform_zeroize(x, sizeof x);
+  mbedtls_platform_zeroize(s, sizeof s);
 }
 
 __attribute__((target("avx2"))) static void scr_cc_blocks8(uint32_t state[16], const unsigned char *in, unsigned char *out, size_t groups) {
@@ -116,8 +118,8 @@ __attribute__((target("avx2"))) static void scr_cc_blocks8(uint32_t state[16], c
 #define W12(v) _mm256_or_si256(_mm256_slli_epi32(v, 12), _mm256_srli_epi32(v, 20))
 #define W7(v) _mm256_or_si256(_mm256_slli_epi32(v, 7), _mm256_srli_epi32(v, 25))
 #define QR8(a, b, c, d) SCR_CC_QR(A8, X8, W16, W12, W8, W7, a, b, c, d)
+  __m256i x[16], s[16];
   for (; groups > 0; groups--, in += 512, out += 512, state[12] += 8) {
-    __m256i x[16], s[16];
     for (int i = 0; i < 16; i++) s[i] = _mm256_set1_epi32((int)state[i]);
     s[12] = _mm256_add_epi32(s[12], _mm256_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7));
     for (int i = 0; i < 16; i++) x[i] = s[i];
@@ -132,6 +134,9 @@ __attribute__((target("avx2"))) static void scr_cc_blocks8(uint32_t state[16], c
                   _mm256_extracti128_si256(q[3], 1), in + 256 + 16 * g, out + 256 + 16 * g);
     }
   }
+  mbedtls_platform_zeroize(x, sizeof x);
+  mbedtls_platform_zeroize(s, sizeof s);
+  _mm256_zeroupper();
 }
 
 /* AVX2 with the OS saving the ymm registers. SCR_CHACHA_NO_AVX2 builds the four-block path alone, for its test. */
