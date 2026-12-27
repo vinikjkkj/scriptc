@@ -21566,6 +21566,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27640-a-viewed-record-target-is-not-grown-by-a-later-width-merge.ts": {
+   "order": [
+    "<repo>/tests/corpus/27640-a-viewed-record-target-is-not-grown-by-a-later-width-merge.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2765-define-property-accessors.js": {
    "order": [
     "<repo>/tests/corpus/2765-define-property-accessors.js"
