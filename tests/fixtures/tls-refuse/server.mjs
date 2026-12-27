@@ -3,7 +3,7 @@ import https from "node:https";
 
 const pem = (name) => readFileSync(`tests/fixtures/server/certs/${name}.pem`);
 const refuse = (req, res) => {
-  res.writeHead(413, { "content-length": "7" });
+  res.writeHead(413, { connection: "close", "content-length": "7" });
   res.end("too big");
 };
 const options = { key: pem("localhost-key"), cert: pem("localhost") };
