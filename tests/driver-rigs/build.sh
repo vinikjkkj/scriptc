@@ -11,6 +11,40 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/entries.sh"
 mkdir -p "$(dirname "$out")"
 cd "$here"
+if [ "${driver%-llvm}" = agents ]; then
+  bins=$(mktemp -d); rc=0; : > "$out.txt"
+  for f in proxy-agents/m*/*.ts; do
+    dir=${f%/*}; name=$(basename "$f" .ts)
+    ( cd "$dir" && timeout 1800 node --max-old-space-size=12288 "$cli" build "$name.ts" --provenance-sources --backend "$backend" -o "$bins/$name" ) > "$bins/$name.log" 2>&1 || rc=1
+    echo "$driver: $name $([ -f "$bins/$name" ] && echo built || echo REFUSED)" | tee -a "$out.txt"
+    [ -f "$bins/$name" ] || grep -E -A6 'error SC' "$bins/$name.log" | head -40 | tee -a "$out.txt"
+  done
+  tar -cf "$out.bin" -C "$bins" --exclude='*.log' .
+  echo "rc=$rc" >> "$out.txt"
+  exit 0
+fi
+if [ "$driver" = rows ]; then
+  wt=$(cd "$(dirname "$cli")/../../.." && pwd); tmp=$(mktemp -d); rc=0; : > "$out.txt"
+  while read -r row; do
+    [ -n "$row" ] || continue
+    src=$(ls "$wt"/tests/corpus/$row-*) || { rc=1; continue; }
+    ( cd "$wt" && timeout 60 node "$src" ) > "$tmp/$row.node" 2>/dev/null
+    for b in c llvm; do
+      if ! node "$cli" build "$src" --backend $b -o "$tmp/$row-$b" > "$tmp/$row-$b.log" 2>&1; then
+        echo "$row $b REFUSED"; grep -A6 'error SC' "$tmp/$row-$b.log" | head -20; rc=1; continue
+      fi
+      SCRIPTC_RC_AUDIT=1 timeout 60 "$tmp/$row-$b" > "$tmp/$row-$b.out" 2>&1
+      if cmp -s "$tmp/$row.node" "$tmp/$row-$b.out"; then echo "$row $b SAME ($(wc -l < "$tmp/$row.node") lines)"
+      else echo "$row $b DIFFERS"; diff "$tmp/$row.node" "$tmp/$row-$b.out" | head -20; rc=1; fi
+    done
+  done < rows.txt >> "$out.txt"
+  json=packages/compiler/test/ts7/baselines/order-parity.json
+  ( cd "$wt" && SCRIPTC_UPDATE_BASELINES=1 timeout 1800 node node_modules/vitest/vitest.mjs run packages/compiler/test/ts7/order-parity.test.ts -t "record MISSING" ) > "$tmp/rec.log" 2>&1 || { tail -30 "$tmp/rec.log" >> "$out.txt"; rc=1; }
+  cp "$wt/$json" "$out.bin"
+  cat "$out.txt"
+  echo "rc=$rc" >> "$out.txt"
+  exit 0
+fi
 # the complete user-form programs need more than Node's default heap on a 16 GB runner; the compiler's own peak RSS and
 # wall time go to the job log.
 [ "$driver" = zapo-proxy114cuts ] && export SCRIPTC_PROF_CFLAGS="-fno-omit-frame-pointer -DSCR_POOL_BUDGET=0"

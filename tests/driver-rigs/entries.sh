@@ -38,6 +38,10 @@ case "${base%-llvm}" in
                     cp -f "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
   zapo-proxy114shared) entry=zapo-proxy114/zapo-shared.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-shared.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
+  # http-, https- and socks-proxy-agent, one probe per package and major, ws and media each, beside Node.
+  agents)           entry=proxy-agents;        extra=() ;;
+  # corpus rows (rows.txt) on Node, C and LLVM, and the order-parity baselines still missing.
+  rows)             entry=rows.txt;            extra=() ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)

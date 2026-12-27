@@ -1,0 +1,1 @@
+{"name":"m","version":"1.0.0","type":"module","dependencies":{"@types/node":"^24.19.5","@types/ws":"^8.18.2","http-proxy-agent":"^5.0.0","https-proxy-agent":"^5.0.1","socks-proxy-agent":"^6.2.1","ws":"^8.21.0"}}

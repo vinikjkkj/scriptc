@@ -45,6 +45,19 @@ if [ "${driver#ws-peer}" != "$driver" ]; then
   echo "--- node stdout"; cat "$out/$driver.node.out"
   exit $rc
 fi
+if [ "${driver%-llvm}" = agents ]; then
+  bins=$(mktemp -d); tar -xf "$bin" -C "$bins"; rc=0
+  for f in proxy-agents/m*/*.ts; do
+    dir=${f%/*}; name=$(basename "$f" .ts); kind=https
+    case $name in http[0-9]) kind=http ;; socks*) kind=socks ;; esac
+    ( cd "$dir" && timeout 120 node ../peer.mjs $kind node --no-warnings --experimental-strip-types "$name.ts" ) > "$out/$name.node.out" 2>&1
+    if [ ! -f "$bins/$name" ]; then echo "$name: REFUSED (see the build job); node: $(tail -1 "$out/$name.node.out")"; rc=1; continue; fi
+    ( cd "$dir" && timeout 120 node ../peer.mjs $kind "$bins/$name" ) > "$out/$name.bin.out" 2>&1
+    if cmp -s "$out/$name.node.out" "$out/$name.bin.out"; then echo "$name: SAME; $(tail -1 "$out/$name.node.out")"
+    else echo "$name: DIFFERS; node: $(tail -1 "$out/$name.node.out")"; diff "$out/$name.node.out" "$out/$name.bin.out" | head -20 | cut -c1-300; rc=1; fi
+  done
+  exit $rc
+fi
 # zapo-wire: peer-wire.mts (on Node) is the fake server, the contact and the phone; each arm starts from an empty database,
 # once with the stores' history handling alone and once with a custom history sink.
 if [ "${driver#zapo-wire}" != "$driver" ]; then
