@@ -1,5 +1,5 @@
-/** AES-GCM records between a compiled program and Node, both directions, with the version and suite forced on the Node side: the
- * compiled client and server cannot choose them. scriptc's own GCM for mbedTLS (packages/runtime/src/mbedtls-alt) is under all of it. */
+/** AES-GCM and ChaCha20-Poly1305 records between a compiled program and Node, both directions, with the version and suite forced on the Node side: the
+ * compiled client and server cannot choose them. scriptc's own GCM, ChaCha20 and Poly1305 for mbedTLS (packages/runtime/src/mbedtls-alt) are under all of it. */
 import { spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
@@ -17,6 +17,8 @@ const SUITES: [string, string, string][] = [
   ["TLSv1.2", "ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-AES256-GCM-SHA384", "AES_256_GCM"],
   ["TLSv1.3", "TLS_AES_128_GCM_SHA256", "AES_128_GCM"],
   ["TLSv1.3", "TLS_AES_256_GCM_SHA384", "AES_256_GCM"],
+  ["TLSv1.2", "ECDHE-RSA-CHACHA20-POLY1305:ECDHE-ECDSA-CHACHA20-POLY1305", "CHACHA20_POLY1305"],
+  ["TLSv1.3", "TLS_CHACHA20_POLY1305_SHA256", "CHACHA20_POLY1305"],
 ];
 
 interface Run {
