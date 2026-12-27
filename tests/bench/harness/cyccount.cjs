@@ -9,6 +9,8 @@ for (const [name, kind] of Object.entries(KIND)) {
   if (typeof real !== 'function') continue
   const counted = (fn) => function (...args) { count[kind] = (count[kind] ?? 0) + 1; return fn.apply(this, args) }
   const wrapped = counted(real)
+  // generateKeyPair resolves to { publicKey, privateKey } through an internal symbol on the function: keep every one
+  for (const s of Object.getOwnPropertySymbols(real)) wrapped[s] = real[s]
   if (real[util.promisify.custom]) wrapped[util.promisify.custom] = counted(real[util.promisify.custom])
   crypto[name] = wrapped
 }
