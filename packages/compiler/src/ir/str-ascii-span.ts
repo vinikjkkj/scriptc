@@ -75,6 +75,5 @@ function hoist(fn: IrFunction): void {
 }
 
 export function strAsciiSpanPass(mod: IrModule): void {
-  if (process.env["SCRIPTC_ASCII_SPAN"] === "0") return;
   for (const fn of mod.functions) if (fn.async !== true && fn.generator === undefined) hoist(fn);
 }
