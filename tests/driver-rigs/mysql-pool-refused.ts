@@ -71,8 +71,8 @@ function upload(label: string, onRequest: (req: http.IncomingMessage, res: http.
         if (finished) return;
         finished = true;
         setTimeout(() => {
-          srv.closeAllConnections();
-          srv.close(() => done());
+          srv.close();
+          done();
         }, 300);
       };
       const req = http.request({ port, host: "127.0.0.1", method: "POST", headers: { "content-length": String(big.length) } }, (res) => {
