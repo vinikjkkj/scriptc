@@ -1406,7 +1406,7 @@ async function withBuildLock(lockDir: string, product: string, build: () => Prom
  * same flags CMake's MinSizeRel/Debug+ASan configurations apply, packed
  * with `zig ar`. Host builds keep the exact historical CMake recipe. */
 async function ensureEngineArchive(sanitize: boolean, driver: CcDriver): Promise<string> {
-  const flavor = `${sanitize ? "asan" : "plain"}${driver.target !== null ? `-${driver.target}` : ""}${gcFlavor()}${profFlavor()}`;
+  const flavor = `${sanitize ? "asan" : "plain"}${vendorArchiveToolchain(driver).flavor}${gcFlavor()}${profFlavor()}`;
   const vendor = vendorEngineDir();
   const cacheRoot = join(vendor, "..", ".cache");
   const cacheDir = join(cacheRoot, `${QJS_COMMIT.slice(0, 12)}-${QJS_LOCAL_PATCH}-${flavor}`);
@@ -1431,7 +1431,8 @@ async function buildEngineArchiveLocked(
   vendor: string,
   archive: string,
 ): Promise<string> {
-  if (driver.target !== null) return buildEngineArchiveCross(sanitize, driver, cacheRoot, cacheDir);
+  // CMake would pick the host's own compiler and archiver, so zig builds the units itself, cross target or not
+  if (driver.target !== null || driver.argv[0] === "zig") return buildEngineArchiveCross(sanitize, driver, cacheRoot, cacheDir);
 
   const buildDir = await mkdtemp(join(cacheRoot, `build-${flavor}-`));
   const stageDir = `${buildDir}.stage`;
@@ -1966,11 +1967,22 @@ function mbedtlsAltRevision(): string {
  * SCRIPTC_TARGET adds a per-target cache flavor (the lre-objects story):
  * TUs compile with `zig cc -target <triple>` and the archive is packed
  * with `zig ar` (llvm-ar — the host BSD ar has no business indexing ELF
- * objects). Host builds keep the exact historical clang + ar recipe. */
+ * objects). Host clang builds keep the exact historical clang + ar recipe; a host `zig cc` builds with itself, in a cache of its own. */
+/** Who builds a vendored archive (libmbedtls.a, libqjs.a), and what tells its cache directory from another toolchain's: the driver's own compiler, whose
+ * spellings its flags are in (`zig cc` with or without a cross target; `clang` otherwise), and the `ar` beside it. */
+export function vendorArchiveToolchain(driver: Pick<CcDriver, "argv" | "target">): { compileArgv: string[]; arArgv: string[]; flavor: string } {
+  const zig = driver.argv[0] === "zig";
+  return {
+    compileArgv: driver.argv,
+    arArgv: zig ? ["zig", "ar"] : ["ar"],
+    flavor: driver.target !== null ? `-${driver.target}` : zig ? "-zigcc" : "",
+  };
+}
+
 async function ensureTlsArchive(sanitize: boolean, driver: CcDriver): Promise<string> {
-  const flavor = `${sanitize ? "asan" : "plain"}${driver.target !== null ? `-${driver.target}` : ""}${gcFlavor()}${profFlavor()}`;
-  const compileArgv = driver.target !== null ? driver.argv : ["clang"];
-  const arArgv = driver.target !== null ? [...driver.argv.slice(0, 1), "ar"] : ["ar"];
+  const toolchain = vendorArchiveToolchain(driver);
+  const { compileArgv, arArgv } = toolchain;
+  const flavor = `${sanitize ? "asan" : "plain"}${toolchain.flavor}${gcFlavor()}${profFlavor()}`;
   const vendor = vendorTlsDir();
   const cacheRoot = join(vendor, "..", ".cache");
   const cacheDir = join(cacheRoot, `mbedtls-${MBEDTLS_VERSION}-${mbedtlsAltRevision()}-${flavor}`);
