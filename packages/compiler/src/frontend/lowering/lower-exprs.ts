@@ -12454,47 +12454,53 @@ function relowerable(node: ts.Node): boolean {
  * `the source is a view, or lacks a member the literal writes ? viaDyn : the declared-field build`, or null when the declared-field build could
  * differ from the copy of the object. Served: one spread, written first, from a shape whose members the target holds (at the same type unless the
  * literal overwrites them) in the same order, with every new name declared after them, and members that can be lowered twice. */
+function labNo(expr: ts.ObjectLiteralExpression, why: number): null {
+  const sf = expr.getSourceFile();
+  if (sf.fileName.includes("device-list")) process.stderr.write(`LABGRANT\tsplit-null\t${String(why)}\t${sf.fileName}:${String(sf.getLineAndCharacterOfPosition(expr.getStart()).line + 1)}\n`);
+  return null;
+}
+
 function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrType & { kind: "record" }, viaDyn: IrExpr): IrExpr | null {
   const shape = L.shapes.get(want.shapeId);
-  if (shape === undefined || shape.tuple === true || shape.indexValue !== undefined || shape.declaredOrder === undefined) return null;
+  if (shape === undefined || shape.tuple === true || shape.indexValue !== undefined || shape.declaredOrder === undefined) return labNo(expr, 1);
   const first = expr.properties[0];
-  if (first === undefined || !ts.isSpreadAssignment(first) || conditionalSpreadOf(first.expression) !== null || !pureMemberChain(first.expression)) return null;
+  if (first === undefined || !ts.isSpreadAssignment(first) || conditionalSpreadOf(first.expression) !== null || !pureMemberChain(first.expression)) return labNo(expr, 2);
   // The names the literal writes, in the order it writes them.
   const written: string[] = [];
   for (const p of expr.properties.slice(1)) {
-    if (!relowerable(p)) return null;
+    if (!relowerable(p)) return labNo(expr, 3);
     if (ts.isSpreadAssignment(p)) {
       // `...(c ? { k: v } : {})` writes k on one arm; any other second spread has its own key order.
       const conditional = conditionalSpreadOf(p.expression);
-      if (conditional === null || conditional === "unsupported") return null;
+      if (conditional === null || conditional === "unsupported") return labNo(expr, 4);
       for (const q of conditional.props) written.push((q.name as ts.Identifier | ts.StringLiteral).text);
     } else if (p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name))) {
       written.push(p.name.text);
     } else {
-      return null;
+      return labNo(expr, 5);
     }
   }
   const probed = probeLower(L, first.expression);
-  if (probed === null || probed.type.kind !== "record" || !L.isViewShape(probed.type)) return null;
+  if (probed === null || probed.type.kind !== "record" || !L.isViewShape(probed.type)) return labNo(expr, 6);
   const sourceId = probed.type.shapeId;
   const from: IrRecordShape | undefined = L.shapes.get(sourceId);
-  if (from === undefined || from.tuple === true || from.indexValue !== undefined) return null;
+  if (from === undefined || from.tuple === true || from.indexValue !== undefined) return labNo(expr, 7);
   const declared = shape.declaredOrder;
   if (from !== shape) {
-    if (from.keyOrders !== undefined || shape.keyOrders !== undefined || from.declaredOrder === undefined) return null;
-    if (!from.fields.every((f) => shape.fields.some((g) => g.name === f.name && (written.includes(f.name) || typeEquals(f.type, g.type))))) return null;
+    if (from.keyOrders !== undefined || shape.keyOrders !== undefined || from.declaredOrder === undefined) return labNo(expr, 8);
+    if (!from.fields.every((f) => shape.fields.some((g) => g.name === f.name && (written.includes(f.name) || typeEquals(f.type, g.type))))) return labNo(expr, 9);
     const carried = declared.filter((n) => from.declaredOrder!.includes(n));
-    if (carried.length !== from.declaredOrder.length || carried.some((n, i) => n !== from.declaredOrder![i])) return null;
+    if (carried.length !== from.declaredOrder.length || carried.some((n, i) => n !== from.declaredOrder![i])) return labNo(expr, 10);
   }
   // A member the source lacks is appended by the copy of the object, and built at its declared place by the field build.
   let last = Math.max(-1, ...from.fields.map((f) => declared.indexOf(f.name)));
   const mayBeAbsent: string[] = [];
   for (const name of written) {
     const at = declared.indexOf(name);
-    if (at < 0) return null;
+    if (at < 0) return labNo(expr, 11);
     const own = from.fields.find((f) => f.name === name);
     if (own === undefined) {
-      if (at < last) return null;
+      if (at < last) return labNo(expr, 12);
       last = at;
     } else if (at !== declared.length - 1 && own.type.kind === "union" && isUndefinedArmedUnion(own.type, (id) => L.unions.get(id))) {
       mayBeAbsent.push(name);
@@ -12513,7 +12519,7 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
     L.viewSpreadPlain.delete(expr);
     L.diagSink = saved;
   }
-  if (plain === null || captured.length > 0 || plain.type.kind !== "record" || plain.type.shapeId !== want.shapeId) return null;
+  if (plain === null || captured.length > 0 || plain.type.kind !== "record" || plain.type.shapeId !== want.shapeId) return labNo(expr, 13);
   const loc = locOf(expr);
   const source = (): IrExpr => L.lowerExpr(first.expression);
   let cond: IrExpr = { kind: "recordIsView", obj: source(), shapeId: sourceId, type: BOOL, loc };
@@ -12644,6 +12650,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       // list, a member the context widens) would be read back at the wrong shape, which then refuses to lift into the context:
       // it keeps the declared-field build, which converts each member at the contextual type.
       const ctxSameShape = ctxIr?.kind !== "record" || (want.kind === "record" && ctxIr.shapeId === want.shapeId);
+      if (expr.getSourceFile().fileName.includes("device-list")) process.stderr.write(`LABGRANT\tspread\treadsBack=${String(readsBack)} want=${want.kind} ctx=${String(ctxIr?.kind)} same=${String(ctxSameShape)} declared=${want.kind === "record" ? String(L.shapes.get(want.shapeId)?.declaredOrder?.join(",")) : "-"} keyOrders=${want.kind === "record" ? String(L.shapes.get(want.shapeId)?.keyOrders?.length) : "-"}\t${expr.getSourceFile().fileName}\n`);
       if (readsBack && want.kind === "record" && !L.shapes.get(want.shapeId)?.indexValue && ctxIr?.kind !== "union" && ctxSameShape) {
         const viaDyn = L.coerceToExpected(lowerDynSpreadObjectLiteral(L, expr), want);
         return viewSpreadSplit(L, expr, want, viaDyn) ?? viaDyn;
