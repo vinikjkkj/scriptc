@@ -30,6 +30,10 @@ function resume(port: number, session: Buffer): void {
   again.on("close", () => agent());
 }
 
+function kept(label: string, sock: any): void {
+  console.log(label, "authorized", sock.authorized, "protocol", sock.getProtocol());
+}
+
 // an https agent keeping its socket for the second request, then dropping it
 function agent(): void {
   const web = https.createServer({ key, cert }, (q, r) => r.end("ok"));
@@ -39,13 +43,13 @@ function agent(): void {
     let left = 3;
     const ask = (): void => {
       https.get({ host: "localhost", port, ca, agent: keep }, (res) => {
-        const sock: any = res.socket;
+        const raw = res.socket;
         res.on("data", () => {});
         res.on("end", () => {
-          console.log("request", left, "authorized", sock.authorized, "protocol", sock.getProtocol());
+          kept("request", raw);
           if (--left > 0) return void setImmediate(ask);
-          sock.on("close", () => {
-            console.log("agent socket closed", sock.getProtocol(), sock.authorized);
+          raw.on("close", () => {
+            kept("agent socket closed", raw);
             web.close();
           });
           keep.destroy();
