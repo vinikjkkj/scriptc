@@ -121,7 +121,7 @@ static void pin_scan(void) {
 static void *raw_mmap(size_t n);
 /* HS_HOLD=1: at every 4 MiB of new peak, every live block and up to HOLDERS live blocks that contain a pointer into it (a conservative scan of the
  * malloc'd blocks: globals, stacks and registers are not read). Written to <HS_OUT>.hold, the last scan wins. */
-#define HOLDERS 3
+#define HOLDERS 8
 static int hold_on;
 static long long hold_peak;
 typedef struct { uintptr_t p; size_t phys; uint32_t stack; uint32_t h[HOLDERS]; uint32_t nh; } Blk;
@@ -168,6 +168,32 @@ static void hold_scan(void) {
     fprintf(o, "B %u %zu", blks[i].stack, blks[i].phys);
     for (uint32_t k = 0; k < blks[i].nh; k++) fprintf(o, " %u", blks[i].h[k]);
     fputc('\n', o);
+  }
+  /* "G block address": a word of the program's own data or bss that points into a block */
+  FILE *m = n != 0 ? fopen("/proc/self/maps", "r") : NULL;
+  if (m != NULL) {
+    char l[1200];
+    unsigned long prev_end = 0;
+    while (fgets(l, sizeof l, m) != NULL) {
+      unsigned long a, b, ino;
+      char perm[8], name[1024];
+      name[0] = 0;
+      if (sscanf(l, "%lx-%lx %7s %*x %*s %lu %1023s", &a, &b, perm, &ino, name) < 4) continue;
+      const char *base = strrchr(name, '/');
+      int mine = base != NULL && strcmp(base + 1, program_invocation_short_name) == 0;
+      int bss = name[0] == 0 && a == prev_end;
+      if (perm[1] != 'w' || (!mine && !bss)) continue;
+      prev_end = b;
+      for (const uintptr_t *w = (const uintptr_t *)a; w < (const uintptr_t *)b; w++) {
+        uintptr_t v = *w;
+        if (v < blks[0].p || v >= blks[n - 1].p + blks[n - 1].phys) continue;
+        size_t lo = 0, hi = n;
+        while (hi - lo > 1) { size_t mid = (lo + hi) / 2; if (blks[mid].p <= v) lo = mid; else hi = mid; }
+        if (v >= blks[lo].p + blks[lo].phys - 8) continue;
+        fprintf(o, "G %zu %lx\n", lo, (unsigned long)(uintptr_t)w);
+      }
+    }
+    fclose(m);
   }
   fclose(o);
 }

@@ -86,10 +86,11 @@ if pinsum:
 # HS_HOLD: who keeps the converted trees. A COPY block is one a static-to-dyn converter (sc_td_*) allocated. From each, climb the holders while they
 # are copies too: the last copy is the ROOT of a tree; what holds the root and is no copy is the holder.
 if os.path.exists(dumpf + '.hold'):
-    st, bl = {}, []
+    st, bl, gl = {}, [], {}
     for l in open(dumpf + '.hold'):
         f = l.split()
         if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
+        elif f[0] == 'G': gl.setdefault(int(f[1]), []).append(int(f[2], 16))
         else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
     cache = {}
     def info(s):
@@ -120,13 +121,50 @@ if os.path.exists(dumpf + '.hold'):
     print(f'\n## HOLD converted trees: {total} B in {sum(v[1] for v in agg.values())} blocks')
     for k, v in sorted(agg.items(), key=lambda kv: -kv[1][0])[:40]:
         print(f'HOLD|{v[0]}|blocks={v[1]}|roots={len(trees[k])}|converted at {k[0]}|held by {k[1]}')
+    # HOLD2: reachability, not a climb. Every copy reachable through copies from one held outside them, by the holder that reaches it first
+    # (a heap block that is no copy before a global); the rest is held by a stack or a register, or is a garbage cycle.
+    dsyms = []
+    for l in subprocess.run(['nm', '-n', '--defined-only', binp], capture_output=True, text=True).stdout.split('\n'):
+        f = l.split()
+        if len(f) == 3 and f[1] in 'dDbBvV': dsyms.append((int(f[0], 16), f[2]))
+    daddr = [a for a, _ in dsyms]
+    def gname(a):
+        i = bisect.bisect_right(daddr, a - base) - 1
+        return dsyms[i][1] if i >= 0 else '?'
+    copy = [info(s)[0] for s, _, _ in bl]
+    kids = {}
+    for i, (_, _, hs) in enumerate(bl):
+        if copy[i]:
+            for h in hs:
+                if copy[h]: kids.setdefault(h, []).append(i)
+    label = {}
+    def flood(seeds):
+        todo = [i for i, _ in seeds]
+        for i, why in seeds: label.setdefault(i, why)
+        while todo:
+            i = todo.pop()
+            for j in kids.get(i, []):
+                if j not in label: label[j] = label[i]; todo.append(j)
+    flood([(i, 'heap ' + info(bl[h][0])[2]) for i, (_, _, hs) in enumerate(bl) if copy[i] for h in hs if not copy[h]])
+    flood([(i, 'global ' + gname(a[0])) for i, a in gl.items() if copy[i]])
+    agg2 = {}
+    for i, (s, phys, _) in enumerate(bl):
+        if not copy[i]: continue
+        r = agg2.setdefault((info(s)[1], label.get(i, 'nothing in the heap or the globals (stack, register or a garbage cycle)')), [0, 0]); r[0] += phys; r[1] += 1
+    by = {}
+    for k, v in agg2.items():
+        by[k[1].split(' ')[0]] = by.get(k[1].split(' ')[0], 0) + v[0]
+    print(f'\n## HOLD2 by kind of holder: {by}; G words pointing at a block: {sum(len(a) for a in gl.values())}')
+    for k, v in sorted(agg2.items(), key=lambda kv: -kv[1][0])[:40]:
+        print(f'HOLD2|{v[0]}|blocks={v[1]}|converted at {k[0]}|held by {k[1]}')
 
 # HS_WHO=<substring>: who keeps the promises allocated under a program frame of that name. From each, the first holder, then its holder, five levels.
 if os.environ.get('HS_WHO') and os.path.exists(dumpf + '.hold'):
-    st, bl = {}, []
+    st, bl, gl = {}, [], {}
     for l in open(dumpf + '.hold'):
         f = l.split()
         if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
+        elif f[0] == 'G': gl.setdefault(int(f[1]), []).append(int(f[2], 16))
         else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
     memo = {}
     def who(s):

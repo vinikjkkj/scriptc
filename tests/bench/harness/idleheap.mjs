@@ -37,12 +37,13 @@ async function run(label, prefix, bin, dump) {
           try { console.log(`IDLEAT ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
           if (label === 'A') return
           p.kill('SIGUSR2')
-          // state 3 = state 2 after a forced cycle collection
-          if (label === 'C' && n === 2) {
-            if (!(await until(() => existsSync(`${dump}.2`), 60000))) return console.log('no dump 2')
+          // each idle point twice: as it stands (odd) and after a forced cycle collection (even); run C only
+          if (label === 'C') {
+            const first = 2 * n - 1
+            if (!(await until(() => existsSync(`${dump}.${first}`), 60000))) return console.log(`no dump ${first}`)
             await new Promise((r) => setTimeout(r, 1000)); p.kill('SIGURG')
             await new Promise((r) => setTimeout(r, 2000)); p.kill('SIGUSR2')
-            console.log(`dump 3: ${await until(() => existsSync(`${dump}.3`), 60000)}`)
+            console.log(`dump ${first + 1}: ${await until(() => existsSync(`${dump}.${first + 1}`), 60000)}`)
           }
         }, 5000)
       }
@@ -60,17 +61,17 @@ if (!process.env.NODEONLY) await run('C', env(owners, dump, ['SCR_CYCLE_ARENA=0'
 // Node, the same bench entry: a heap snapshot at each idle point (Node collects first)
 await run('N', [NODE, '--heapsnapshot-signal=SIGUSR2', `--diagnostic-dir=${out}/node`, '--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], 'node')
 const rows = {}
-for (const n of [1, 2, 3]) {
-  console.log(`\n=== IDLE HEAP ${program} idle-owners state ${n} (${['connected, before traffic', 'after all traffic', 'after all traffic and a forced collect'][n - 1]})`)
+for (const n of [1, 2, 3, 4]) {
+  console.log(`\n=== IDLE HEAP ${program} idle-owners state ${n} (${['connected, before traffic', 'the same after a forced collect', 'after all traffic', 'after all traffic and a forced collect'][n - 1]})`)
   if (!existsSync(`${dump}.${n}`)) { console.log('no dump'); continue }
-  const r = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, owners, `${dump}.${n}`], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '6', ...(n > 1 ? { HS_WHO: 'generateKeyPair' } : {}) } })
+  const r = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, owners, `${dump}.${n}`], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '6',  } })
   const text = r.stdout.toString()
   console.log(text + r.stderr.toString().slice(-3000))
   rows[n] = new Map(text.split('\n').filter((l) => l.startsWith('ROW|')).map((l) => { const f = l.split('|'); return [`${f[3]}|${f[4]}`, [Number(f[1]), Number(f[2])]] }))
 }
-if (rows[2] && rows[3]) {
-  console.log('\n=== COLLECTED by the forced collect (state 2 minus state 3; rows of 16 KiB and more in either)')
-  const d = [...new Set([...rows[2].keys(), ...rows[3].keys()])].map((k) => { const a = rows[2].get(k) ?? [0, 0], b = rows[3].get(k) ?? [0, 0]; return [a[0] - b[0], a[1] - b[1], k] }).filter((x) => x[0] !== 0).sort((x, y) => y[0] - x[0])
+for (const [u, v] of [[1, 2], [3, 4]]) if (rows[u] && rows[v]) {
+  console.log(`\n=== COLLECTED by the forced collect (state ${u} minus state ${v}; rows of 16 KiB and more in either)`)
+  const d = [...new Set([...rows[u].keys(), ...rows[v].keys()])].map((k) => { const a = rows[u].get(k) ?? [0, 0], b = rows[v].get(k) ?? [0, 0]; return [a[0] - b[0], a[1] - b[1], k] }).filter((x) => x[0] !== 0).sort((x, y) => y[0] - x[0])
   console.log(`GONE total ${d.reduce((t, x) => t + x[0], 0)} B, ${d.reduce((t, x) => t + x[1], 0)} blocks`)
   for (const x of d.slice(0, 40)) console.log(`GONE|${x[0]}|${x[1]}|${x[2]}`)
 }
