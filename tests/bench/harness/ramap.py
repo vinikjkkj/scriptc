@@ -255,6 +255,8 @@ def analyze(maps, pm, rss2, hwm2):
                     d['functions_with_resident_page'] += 1; attributed += resb
                     funcs.append((sz, resb, name, o))
             funcs.sort(key=lambda r: -r[0])
+            with open(out + '.funcs.tsv', 'w') as fh:
+                for (sz, rb, n, o) in funcs: fh.write(f'{n}\t{sz}\t{rb}\n')
             res['text_pages'] = {'resident': res_pages, 'mapped': tot_pages, 'resident_kb': res_pages * 4, 'bytes_attributed_to_symbols': attributed,
                                  'symbols_with_size': len(syms), 'symfile_entries': len(symfile), 'bias': bias}
             res['text_origin'] = dict(sorted(by_origin.items(), key=lambda kv: -kv[1]['bytes_in_resident_pages']))
