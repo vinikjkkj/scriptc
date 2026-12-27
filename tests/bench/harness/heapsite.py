@@ -175,7 +175,7 @@ if os.path.exists(dumpf + '.hold'):
             if not copy[h] and real(h):
                 seeds.setdefault((info(s_)[1], 'heap ' + info(bl[h][0])[2]), []).append((i, h))
     # PATH: the shortest chain of referrers from a global to a converted tree, not through the runtime's own registries (they point at every block).
-    weak = ('scr_cyc_', 'scr_white', 'recsrc_tab', 'scr_gray', 'scr_roots', 'scr_dead')
+    weak = ('scr_cyc_', 'scr_white', 'recsrc_tab', 'scr_gray', 'scr_roots', 'scr_dead', 'scr_wl', 'scr_cx_tab', 'scr_bxc', 'scr_ctor_tab')
     fwd = {}
     for i, (_, _, hs) in enumerate(bl):
         if not real(i): continue
@@ -199,6 +199,64 @@ if os.path.exists(dumpf + '.hold'):
             i = up
         out.reverse()
         return out if len(out) <= 14 else out[:7] + [f'... {len(out) - 14} more ...'] + out[-7:]
+    if os.environ.get('HS_AT'):
+        want = os.environ['HS_AT']
+        hit = [i for i, (s_, _, _) in enumerate(bl) if want in info(s_)[2].split(' @ ', 1)[1].split(' < ')[0]]
+        reach = [i for i in hit if i in parent]
+        print(f'\nAT {want}: {len(hit)} blocks, {len(reach)} reachable from a global')
+        seen_sig = {}
+        for i in reach[:200]:
+            sig, x = [], i
+            while x is not None and len(sig) < 400:
+                sig.append(info(bl[x][0])[2][:60]); up, g = parent[x]
+                if up is None: sig.append('global ' + g)
+                x = up
+            # runs of the same allocator collapse: a queue of N commands is one shape
+            rev = sig[::-1]
+            short = [a for n, a in enumerate(rev) if n == 0 or a != rev[n - 1]]
+            seen_sig.setdefault(tuple(short), []).append((i, len(sig)))
+        for sig, l in sorted(seen_sig.items(), key=lambda kv: -len(kv[1]))[:3]:
+            print(f'AT-SHAPE x{len(l)} depth {l[0][1]}')
+            x = l[0][0]; out = []
+            while x is not None:
+                up, g = parent[x]
+                off = ''
+                if up is not None and x in offs and up in bl[x][2] and len(offs[x]) == len(bl[x][2]): off = f'+{offs[x][bl[x][2].index(up)]}'
+                out.append(f'{off} #{x} {bl[x][1]}B {info(bl[x][0])[2][:230]}')
+                if up is None: out.append(f'global {g}')
+                x = up
+            for line in out[::-1][:60]: print('ATP|  ' + line)
+        first = {}
+        for i in hit:
+            key = ' ; '.join(sorted({info(bl[h][0])[2][:200] for h in bl[i][2] if real(h)})) or 'no referrer in the heap: ' + str([gname(a) for a in gl.get(i, [])][:3])
+            first[key] = first.get(key, 0) + 1
+        for key, n in sorted(first.items(), key=lambda kv: -kv[1])[:10]: print(f'AT-REF|{n}|{key[:600]}')
+        # upward from blocks no global reaches: every referrer, to the blocks nothing refers to. rc (first word) against referrers found.
+        def rc(x): w = words.get(x); return ','.join(hex(v) for v in w[1:4]) if w else None
+        def ups(x): return [u for u in bl[x][2] if real(u) and u != x]
+        lost = [i for i in hit if i not in parent]
+        for start in (lost[0], lost[len(lost) // 2], lost[-1]) if lost else ():
+            back, q2 = {start: None}, [start]
+            for x in q2:
+                for u in ups(x):
+                    if u not in back and len(back) < 200000: back[u] = x; q2.append(u)
+            sinks = [x for x in q2 if not ups(x)]
+            print(f'\nUP from #{start} rc={rc(start)} refs={len(ups(start))}: {len(q2)} ancestors, {len(sinks)} with no referrer')
+            def chain_to(x):
+                out = []
+                while x is not None:
+                    out.append(x); x = back[x]
+                return out
+            def line(x):
+                c = back[x]
+                off = f'+{offs[c][bl[c][2].index(x)]}' if c is not None and c in offs and len(offs[c]) == len(bl[c][2]) else ''
+                return f'#{x} {bl[x][1]}B rc={rc(x)} refs={len(ups(x))} child_at={off} globals={[gname(a) for a in gl.get(x, [])][:3]} {info(bl[x][0])[2][:200]}'
+            print('UPNEAR| the first levels:')
+            for x in q2[:14]: print('UPN|  ' + line(x))
+            for k in sorted(sinks, key=lambda x: -bl[x][1])[:5]:
+                ch = chain_to(k)
+                print(f'UPSINK chain of {len(ch)}:')
+                for x in (ch if len(ch) <= 16 else ch[:8] + ch[-8:]): print('UPS|  ' + line(x))
     for k, v in sorted(agg2.items(), key=lambda kv: -kv[1][0])[:8]:
         if k not in seeds: continue
         got = [c for c, _ in seeds[k] if c in parent]
