@@ -1495,6 +1495,21 @@ static void scr_net_buf_release(char **buf, size_t *cap) {
   *cap = 0;
 }
 
+/* A closed socket sends and reads nothing more, and waits for the cycle collector with whatever it holds. Unsent bytes go once no
+ * write callback is waiting on them; received bytes nobody has read stay, read() can still ask for them. */
+static void scr_net_sock_drop_buffers(ScrNetSocket *s) {
+  if (s->wcb_ls.n == 0) {
+    free(s->wbuf);
+    s->wbuf = NULL;
+    s->wcap = s->wlen = s->whead = 0;
+  }
+  if (s->rhead == s->rlen) {
+    free(s->rbuf);
+    s->rbuf = NULL;
+    s->rcap = s->rlen = s->rhead = 0;
+  }
+}
+
 /* Append bytes to the write buffer (post-immediate-write remainder, or
  * everything while connecting/buffered). */
 static void scr_net_sock_buffer(ScrNetSocket *s, const char *data, size_t len) {
@@ -5377,6 +5392,7 @@ static bool scr_net_sock_emit_close(ScrNetSocket *sock, size_t due_floor) {
     sock->native_closed(sock->native_ctx);
     if (scr_exc_pending()) return false;
   }
+  scr_net_sock_drop_buffers(sock); /* before the listeners: Node shows them writableLength 0 */
   scr_net_fire_close(&sock->close_ls, sock, SCR_DYNH_NET_SOCKET, sock->had_error, sock->close_undef);
   /* a 'close' listener that connect()ed this socket again (Node: the same
    * object lives on): the new life is registered and owns the state, so
