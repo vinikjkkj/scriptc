@@ -2136,6 +2136,15 @@ function thisOwnedBy(node: ts.Node, fn: ts.Node | null): boolean {
   return false;
 }
 
+/** Why a value's own keys may not be the ones its shape lists. `helper` names the width copy that ended them and `under`
+ * is what the copied value already carried. */
+export interface KeyRisk {
+  why: "set" | "order" | "dyn";
+  detail: string;
+  helper?: string;
+  under?: KeyRisk;
+}
+
 export class Lowerer {
   /** A registration on a dyn receiver was left to the instance's `%eeReg` row (emitterRootsDisagree): synthesize the rows. */
   emitterRowsNeeded = false;
@@ -6435,9 +6444,11 @@ export class Lowerer {
   /** The "order" risks of literals whose shape now carries several key orders (IrRecordShape.keyOrders). A risk object in
    * this set is waived at the enumeration surfaces that read the index and still refuses at the ones that do not. */
   readonly indexedOrderRisks = new WeakSet<object>();
-  readonly keyRiskLiterals = new Map<string, { why: "set" | "order" | "dyn"; detail: string }>();
-  readonly keyRiskHelpers = new Map<string, { why: "set" | "order" | "dyn"; detail: string }>();
-  readonly keyRiskValues = new Map<string, { why: "set" | "order" | "dyn"; detail: string }>();
+  readonly keyRiskLiterals = new Map<string, KeyRisk>();
+  readonly keyRiskHelpers = new Map<string, KeyRisk>();
+  /** The width helpers shape unification turned into the identity (see KeyRisk.helper). */
+  readonly closedWidthHelpers = new Set<string>();
+  readonly keyRiskValues = new Map<string, KeyRisk>();
 
   /** THE RISK OF WHAT A FUNCTION RETURNS, keyed by IrFunction.name — which
    * is exactly the name an IrCall's `callee` carries.
@@ -6454,7 +6465,7 @@ export class Lowerer {
    * Filled by armKeyRiskFnReturns AFTER the whole walk, for armOwnMasks's
    * reasons: a function can be lowered after its own caller, and the answer
    * must not depend on which. */
-  readonly keyRiskFnReturns = new Map<string, { why: "set" | "order" | "dyn"; detail: string }>();
+  readonly keyRiskFnReturns = new Map<string, KeyRisk>();
 
   /** Bindings whose initializer carried NO risk when it was noted, kept
    * with the frame their local ids belong to so the question can be asked
@@ -6474,7 +6485,7 @@ export class Lowerer {
    * puts its value at risk (a literal inside a function declared further
    * down, a width copy in a later module) - an eager test would miss
    * exactly the programs that make the answer wrong. */
-  readonly keyEnumUses: { ref: string | null; risk: { why: "set" | "order" | "dyn"; detail: string } | null; expr?: IrExpr; frame?: object | null; loc: SrcLoc; surface: string; crossing?: boolean }[] = [];
+  readonly keyEnumUses: { ref: string | null; risk: KeyRisk | null; expr?: IrExpr; frame?: object | null; loc: SrcLoc; surface: string; crossing?: boolean }[] = [];
 
   keyRiskLocKey(loc: SrcLoc): string {
     return `${loc.file}@${loc.start}`;
@@ -6785,7 +6796,7 @@ export class Lowerer {
    * order the shape enumerates. Null when they agree, when fewer than two
    * keys are in hand (one key has one order), or when the binding is not
    * tracked. */
-  presenceOrderRisk(ref: string, at: SrcLoc): { why: "set" | "order" | "dyn"; detail: string } | null {
+  presenceOrderRisk(ref: string, at: SrcLoc): KeyRisk | null {
     const e = this.keyPresenceOrder.get(ref);
     if (!e) return null;
     // AN UNKNOWABLE run-time key leaves `names` incomplete, and a
@@ -6860,7 +6871,7 @@ export class Lowerer {
    * cannot point at its construction (a parameter, a field read, a call
    * result). Null means SAY NOTHING: a refusal has to name the site that
    * makes the answer wrong, or it is refusing a program at random. */
-  exprKeyRisk(e: IrExpr): { why: "set" | "order" | "dyn"; detail: string } | null {
+  exprKeyRisk(e: IrExpr): KeyRisk | null {
     if (e.kind === "dynCheck") {
       // A cast to a UNION materialises exactly ONE arm (widest first, first
       // full match wins) and that arm alone, so every record arm carries the
@@ -6913,7 +6924,13 @@ export class Lowerer {
     }
     // A compiler-generated helper first (it is the more specific fact),
     // then the USER function's own return risk.
-    if (e.kind === "call") return this.keyRiskHelpers.get(e.callee) ?? this.keyRiskFnReturns.get(e.callee) ?? null;
+    if (e.kind === "call") {
+      const helper = this.keyRiskHelpers.get(e.callee);
+      if (helper === undefined) return this.keyRiskFnReturns.get(e.callee) ?? null;
+      // What the source itself carries stays if unification later closes this copy.
+      const under = helper.helper !== undefined && e.args.length === 1 ? this.exprKeyRisk(e.args[0]!) : null;
+      return under ? { ...helper, under } : helper;
+    }
     if (e.kind === "recordLit") {
       const own = this.keyRiskLiterals.get(this.keyRiskLocKey(e.loc));
       if (own) return own;
@@ -6949,7 +6966,7 @@ export class Lowerer {
   /** Ask a binding's initializer again, in ITS frame, now that the deferred
    * facts exist. Null is not memoized (the fact may still be on its way);
    * a hit is, so a value read a hundred times costs one walk. */
-  resolvePendingRisk(k: string): { why: "set" | "order" | "dyn"; detail: string } | null {
+  resolvePendingRisk(k: string): KeyRisk | null {
     const p = this.keyRiskPending.get(k);
     if (!p || this.keyRiskResolving.has(k)) return null;
     this.keyRiskResolving.add(k);
@@ -7746,7 +7763,7 @@ export class Lowerer {
   /** The risk of a use whose value was not a local: asked again here, in
    * the frame it was lowered in, now that every function's return risk is
    * known. */
-  private deferredUseRisk(u: { expr?: IrExpr; frame?: object | null }): { why: "set" | "order" | "dyn"; detail: string } | null {
+  private deferredUseRisk(u: { expr?: IrExpr; frame?: object | null }): KeyRisk | null {
     if (!u.expr) return null;
     const saved = this.keyRiskFrameOverride;
     this.keyRiskFrameOverride = u.frame ?? null;
@@ -7770,11 +7787,12 @@ export class Lowerer {
           if (!other || (other.why === "order" && this.indexedOrderRisks.has(other))) continue;
         }
       }
-      const risk =
+      let risk: KeyRisk | null =
         (this.keyOrderReconciled ? null : u.risk) ??
         (u.ref !== null
           ? this.keyRiskValues.get(u.ref) ?? this.resolvePendingRisk(u.ref) ?? this.presenceOrderRisk(u.ref, u.loc)
           : this.deferredUseRisk(u));
+      while (risk?.helper !== undefined && this.closedWidthHelpers.has(risk.helper)) risk = risk.under ?? null;
       if (why) {
         console.error(
           `[keyrisk] ${u.loc.file}@${u.loc.start} ${u.crossing ? "CROSSING" : u.surface} ${u.ref ?? "-"} ` +
@@ -13806,6 +13824,7 @@ export class Lowerer {
     if (droppedByWidth.length > 0) {
       this.keyRiskHelpers.set(name, {
         why: "set",
+        helper: name,
         detail: `a width copy from ${fromId} into ${toId} ends ${droppedByWidth.map((f) => JSON.stringify(f.name)).join(", ")}`,
       });
     }
