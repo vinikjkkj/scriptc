@@ -1,0 +1,33 @@
+/** A server, in a process of its own, refuses a large https upload while it is still being sent: the compiled client gets
+ * the answer, as Node does. A peer in the same process cannot show this: it only reads between the client's turns. */
+import { spawn, execFileSync } from "node:child_process";
+import { join } from "node:path";
+import { expect, test } from "vitest";
+import { compile } from "@scriptc/compiler";
+import { exeName } from "./exe.js";
+import { holdScratch } from "./scratch-lease.mjs";
+
+const repoRoot = join(import.meta.dirname, "../..");
+const fixtures = join(repoRoot, "tests/fixtures/tls-refuse");
+
+test("an upload refused early is answered", async () => {
+  const dir = holdScratch(join(repoRoot, "node_modules/.cache/scriptc-tests"), "tls-refuse");
+  const server = spawn("node", [join(fixtures, "server.mjs")], { cwd: repoRoot, stdio: ["ignore", "pipe", "inherit"] });
+  try {
+    let out = "";
+    const ports = await new Promise<string[]>((resolve) => server.stdout!.on("data", (c: Buffer) => {
+      out += c.toString();
+      const m = /^PORT (\d+) (\d+)$/m.exec(out);
+      if (m) resolve([m[1]!, m[2]!]);
+    }));
+    const expected = execFileSync("node", [join(fixtures, "client.ts"), ...ports], { encoding: "utf8", timeout: 60_000 });
+    for (const backend of ["c", "llvm"] as const) {
+      const outPath = join(dir, exeName(`cli-${backend}`));
+      const result = await compile(join(fixtures, "client.ts"), { outPath, outDir: join(dir, backend), backend });
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      expect(execFileSync(outPath, ports, { encoding: "utf8", timeout: 60_000 }), backend).toBe(expected);
+    }
+  } finally {
+    server.kill();
+  }
+}, 600_000);
