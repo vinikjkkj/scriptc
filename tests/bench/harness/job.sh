@@ -160,6 +160,19 @@ if [ -n "${MYSQLTOP:-}" ]; then
   { $BENCH_NODE "$BENCH_DIR/harness/counts.mjs" 1 "$store" node "${arms[@]}" && $BENCH_NODE "$BENCH_DIR/harness/mysqltop.mjs" "$MYSQLTOP" "$store" "${arms[0]}"; } | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/dynmysql: PARAMS=1: what toPacket is given per phase (Node lane), then Ir per parameter kind from a compiled micro; then stops
+if [ -n "${PARAMS:-}" ]; then
+  : > "$BENCH_WORK/result-summary.txt"
+  $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 1
+  (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 $BENCH_NODE --require "$BENCH_DIR/harness/params.cjs" --import tsx "packages/fake-server/bench-messaging-$store/messaging.bench.ts") | grep '^PARAMS' | tee -a "$BENCH_WORK/result-summary.txt"
+  cp "$BENCH_DIR/harness/param-micro.ts" "$ZB_APP/tree/packages/fake-server/bench-messaging-$store/param-micro.ts"
+  (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=7000 "$(cli_of cand)" build "tree/packages/fake-server/bench-messaging-$store/param-micro.ts" --backend "$BACKEND" --provenance-sources --npm-static mysql2 -o "$BENCH_WORK/param-micro") || { echo "micro build failed"; exit 1; }
+  for k in none int double str16 str4k buf32 buf8k u8a32; do
+    KIND=$k N=400 valgrind --tool=callgrind --callgrind-out-file="$ART/micro-$k.callgrind" "$BENCH_WORK/param-micro" 2>/dev/null | tee -a "$BENCH_WORK/result-summary.txt"
+    python3 -I "$BENCH_DIR/harness/paramir.py" "$k" "$ART/micro-$k.callgrind" 400 | tee -a "$BENCH_WORK/result-summary.txt"
+  done
+  exit 0
+fi
 # lab/dynmysql: COUNTS=<reps> (server counters per phase) and/or PERFPHASE=<scenario> (profile of that scenario), from extra_env; then stop
 if [ -n "${COUNTS:-}${PERFPHASE:-}" ]; then
   : > "$BENCH_WORK/result-summary.txt"
