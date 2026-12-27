@@ -12,8 +12,10 @@ async function answer(): Promise<{ connect: Reply; rest: string }> {
 }
 
 class Proxy<Uri extends string> extends http.Agent {
-  constructor(readonly target: Uri) {
+  readonly target: Uri;
+  constructor(target: Uri) {
     super();
+    this.target = target;
   }
 
   async announce(req: http.ClientRequest): Promise<void> {
