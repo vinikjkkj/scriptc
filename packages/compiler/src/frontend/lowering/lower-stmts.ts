@@ -10016,8 +10016,9 @@ function prototypeInstallerCallStmt(L: Lowerer, expr: ts.Expression): IrStmt | n
     const value = tmpRef();
     // An `any` source (or a nested pattern of one) takes the dynamic engine: nesting, computed keys, defaults, rest, member targets.
     if (init.type.kind === "dyn" && (rhs === null || isJsSourceFile(rhs.getSourceFile()) || (L.typeOf(rhs).flags & ts.TypeFlags.Any) !== 0)) {
+      // Node names the source of an object pattern; an array assignment reports the value's own kind (no source text).
       const text = rhs === null ? null : dynSourceSpelling(rhs);
-      lowerDynPattern(L, target, tmpRef, false, out, text === null ? { kind: "value" } : { kind: "spelled", text }, text === null ? "" : `${text} is not iterable`, asValue);
+      lowerDynPattern(L, target, tmpRef, false, out, text === null ? { kind: "value" } : { kind: "spelled", text }, "", asValue);
       return { stmts: out, value };
     }
     if (ts.isArrayLiteralExpression(target)) {
