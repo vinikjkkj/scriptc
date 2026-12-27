@@ -6454,8 +6454,10 @@ export class Lowerer {
       const to = this.shapes.get(e.toId);
       if (from === undefined || to === undefined) continue;
       if (!viewShapeKeys.has(viewShapeKey(from.fields, from.indexValue)) || viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) continue;
+      const had = new Set(viewShapeKeys);
       this.noteViewCast({ kind: "record", shapeId: e.toId }, new Set());
       viewConversionNoted = true;
+      for (const k of viewShapeKeys) if (!had.has(k)) process.stderr.write(`SCVNOTE ${e.helper} ${e.fromId}->${e.toId} new=${k.replace(/\s+/g, " ").slice(0, 300)}\n`);
     }
   }
 
