@@ -11,8 +11,8 @@
   ],
   "typesVersion": "24.13.3",
   "counts": {
-    "total": 47,
-    "TYPE": 34,
+    "total": 46,
+    "TYPE": 33,
     "FENCE": 13
   },
   "fenceClusters": {
@@ -247,13 +247,6 @@
     },
     {
       "name": "2645-https-client-url-argument.ts",
-      "mode": "TYPE",
-      "codes": [
-        "SC0001"
-      ]
-    },
-    {
-      "name": "2672-http-request-response-callback.ts",
       "mode": "TYPE",
       "codes": [
         "SC0001"
