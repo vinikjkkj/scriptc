@@ -11706,6 +11706,14 @@ ScrDyn *scr_dyn_idx_get(ScrDyn *d, double i, bool opt, ScrDyn *(*slow)(ScrDyn *,
     size_t idx = (size_t)i;
     if ((double)idx == i) return scr_dyn_retain(d->v.arr.items[idx]);
   }
+  /* A live view of a static array answers an integer index from its origin, without spelling the index as a key. */
+  if (d->kind == SCR_DYN_ARR && d->static_copy && scr_dyn_view_ops != NULL && i >= 0.0 && i < 4294967295.0) {
+    size_t idx = (size_t)i;
+    if ((double)idx == i) {
+      ScrDyn *r = scr_dyn_view_ops->at(d, idx);
+      if (r != NULL) return r;
+    }
+  }
   /* A string answers its one-code-unit character, the same box the keyed read builds for a canonical index. */
   if (d->kind == SCR_DYN_STR && i >= 0.0 && i < scr_str_utf16_len(d->v.str)) {
     size_t idx = (size_t)i;

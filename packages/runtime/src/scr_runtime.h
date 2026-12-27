@@ -7060,6 +7060,7 @@ typedef struct ScrDynViewOps {
   bool (*live)(ScrDyn *d);
   bool (*before)(ScrDyn *d, const char *method, ScrDyn *const *args, size_t argc);
   void (*after)(ScrDyn *d, const char *method, size_t argc);
+  ScrDyn *(*at)(ScrDyn *d, size_t idx);
 } ScrDynViewOps;
 /* NULL until scr_dyn_view_install runs; the unit (scr_dyn_view.c) links only into
  * a program that can make a live view (moduleUsesDynView), so the always-linked
