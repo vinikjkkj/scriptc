@@ -278,6 +278,8 @@ function dynCheckOn(E: CEmitter, e: Extract<IrExpr, { kind: "dynCheck" }>, dyn: 
 }
 
 export function emitExpr(E: CEmitter, e: IrExpr): Temp {
+  const sc_at = (e as { probe?: string }).probe;
+  if (sc_at !== undefined) E.line(`{ static unsigned long sc_n; if ((++sc_n & (sc_n - 1)) == 0) { FILE *f = fopen("/tmp/viewhit.log", "a"); if (f) { fprintf(f, "RUN %s %lu\\n", ${JSON.stringify(sc_at)}, sc_n); fclose(f); } } }`);
     switch (e.kind) {
       case "numLit":
         return E.newTemp(e.type, cNumberLiteral(e.value));

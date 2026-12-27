@@ -12133,7 +12133,12 @@ export class Lowerer {
         // whole gets a fresh array of views, never element copies that end the members the narrow type does not name.
         // Not where unification will grow the target past this source: the element copy stays, and the merge with it.
         const viewed = this.outgrownByUnification(value.type.shapeId, dst.shapeId) ? null : this.viewConversion(value, dst);
-        if (viewed !== null) return viewed;
+        if (viewed !== null) {
+          const at = `${viewed.kind} ${loc.file.replace(/^.*(provenance\/[0-9a-f]{8}|bench-work)/, "$1")}@${loc.start} ${value.type.shapeId}->${dst.shapeId}`;
+          if (this.onEdge === null) console.error(`[vsite] ${at} ${this.fmt(value.type)} -> ${this.fmt(dst)}`);
+          (viewed as { probe?: string }).probe = at;
+          return viewed;
+        }
         const helper = this.recordWidthHelper(value.type.shapeId, dst.shapeId, loc);
         if (!helper) throw new Error("lowerer bug: planned width lift failed to intern");
         this.censusSite(value.type.shapeId, dst.shapeId, loc, value);
