@@ -18370,13 +18370,15 @@ const char *scr_enc_canon_dyn_pub(const ScrDyn *enc, bool lenient) {
 }
 
 /* VIEW GRANT: see scr_runtime.h. */
+/* Linear probing with backward-shift deletion: a removal leaves no mark behind, so the table is only as full as the views
+ * that are alive and views that come and go never grow it. */
 typedef struct ScrRecSrcEnt {
-  void *src;
+  void *src; /* NULL = empty slot */
   const ScrRecSrcMap *map;
-  void *rec;
-  int state; /* 0 empty, 1 live, 2 deleted */
-  int dyn_held; /* check mode: this entry holds an extra reference on its dynamic object */
+  uintptr_t rec; /* the record; its low bit, in check mode, says this entry holds a reference on its dynamic object */
 } ScrRecSrcEnt;
+#define RECSRC_HELD ((uintptr_t)1)
+#define RECSRC_REC(e) ((void *)((e)->rec & ~RECSRC_HELD))
 static ScrRecSrcEnt *recsrc_tab = NULL;
 static size_t recsrc_cap = 0, recsrc_used = 0;
 /* By source alone: a promotion asks for every view of one source slot, whatever the pair. */
@@ -18385,58 +18387,66 @@ static size_t recsrc_hash(const void *src, const ScrRecSrcMap *map, size_t cap) 
   uintptr_t x = (uintptr_t)src * 0x9E3779B97F4A7C15ull;
   return (size_t)((x >> 17) ^ x) & (cap - 1);
 }
-static void *recsrc_find_key(const void *src, const ScrRecSrcMap *map) {
+static ScrRecSrcEnt *recsrc_entry(const void *src, const ScrRecSrcMap *map) {
   if (recsrc_cap == 0) return NULL;
-  for (size_t i = recsrc_hash(src, map, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {
+  /* The table is never full, so every probe ends on an empty slot. */
+  for (size_t i = recsrc_hash(src, map, recsrc_cap);; i = (i + 1) & (recsrc_cap - 1)) {
     ScrRecSrcEnt *e = &recsrc_tab[i];
-    if (e->state == 0) return NULL;
-    if (e->state == 1 && e->src == src && e->map == map) return e->rec;
+    if (e->src == NULL) return NULL;
+    if (e->src == src && e->map == map) return e;
   }
-  return NULL;
+}
+static void *recsrc_find_key(const void *src, const ScrRecSrcMap *map) {
+  ScrRecSrcEnt *e = recsrc_entry(src, map);
+  return e == NULL ? NULL : RECSRC_REC(e);
 }
 static void recsrc_grow(void) {
-  /* Sized by what is live: views come and go with every read of a stored record, and doubling on tombstones alone would
-   * make the table grow with the number of views ever built. */
-  size_t live = 0;
-  for (size_t i = 0; i < recsrc_cap; i++) if (recsrc_tab[i].state == 1) live++;
-  size_t ncap = recsrc_cap == 0 ? 64 : (live * 16 >= recsrc_cap * 7 ? recsrc_cap * 2 : recsrc_cap);
+  size_t ncap = recsrc_cap == 0 ? 64 : recsrc_cap * 2;
   ScrRecSrcEnt *nt = (ScrRecSrcEnt *)calloc(ncap, sizeof *nt);
   if (nt == NULL) scr_json_oom();
   for (size_t i = 0; i < recsrc_cap; i++) {
-    if (recsrc_tab[i].state != 1) continue;
+    if (recsrc_tab[i].src == NULL) continue;
     size_t j = recsrc_hash(recsrc_tab[i].src, recsrc_tab[i].map, ncap);
-    while (nt[j].state != 0) j = (j + 1) & (ncap - 1);
+    while (nt[j].src != NULL) j = (j + 1) & (ncap - 1);
     nt[j] = recsrc_tab[i];
   }
   free(recsrc_tab);
   recsrc_tab = nt;
   recsrc_cap = ncap;
-  recsrc_used = 0;
-  for (size_t i = 0; i < ncap; i++) if (nt[i].state == 1) recsrc_used++;
 }
 static void recsrc_insert(void *rec, void *src, const ScrRecSrcMap *map) {
   if ((recsrc_used + 1) * 8 > recsrc_cap * 5) recsrc_grow();
   size_t i = recsrc_hash(src, map, recsrc_cap);
-  while (recsrc_tab[i].state == 1) i = (i + 1) & (recsrc_cap - 1);
-  if (recsrc_tab[i].state == 0) recsrc_used++;
+  while (recsrc_tab[i].src != NULL) i = (i + 1) & (recsrc_cap - 1);
   recsrc_tab[i].src = src;
   recsrc_tab[i].map = map;
-  recsrc_tab[i].rec = rec;
-  recsrc_tab[i].dyn_held = 0;
-  recsrc_tab[i].state = 1;
+  recsrc_tab[i].rec = (uintptr_t)rec;
+  recsrc_used++;
 }
-static bool recsrc_remove(void *src, const ScrRecSrcMap *map) {
-  if (recsrc_cap == 0) return false;
-  for (size_t i = recsrc_hash(src, map, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {
-    ScrRecSrcEnt *e = &recsrc_tab[i];
-    if (e->state == 0) return false;
-    if (e->state == 1 && e->src == src && e->map == map) {
-      e->state = 2;
-      return true;
+/* Empty the slot `e` and pull back every later entry of the cluster whose home is not between the hole and itself. */
+static void recsrc_erase(ScrRecSrcEnt *e) {
+  size_t mask = recsrc_cap - 1, hole = (size_t)(e - recsrc_tab);
+  for (size_t j = (hole + 1) & mask; recsrc_tab[j].src != NULL; j = (j + 1) & mask) {
+    size_t home = recsrc_hash(recsrc_tab[j].src, recsrc_tab[j].map, recsrc_cap);
+    if (((j - home) & mask) >= ((j - hole) & mask)) {
+      recsrc_tab[hole] = recsrc_tab[j];
+      hole = j;
     }
   }
-  return false;
+  recsrc_tab[hole].src = NULL;
+  recsrc_used--;
 }
+static bool recsrc_remove(void *src, const ScrRecSrcMap *map) {
+  ScrRecSrcEnt *e = recsrc_entry(src, map);
+  if (e == NULL) return false;
+  recsrc_erase(e);
+  return true;
+}
+#ifdef SCR_RC_AUDIT
+/* Unit test only (test_recsrc.c). */
+size_t scr_recsrc_slots(void) { return recsrc_cap; }
+size_t scr_recsrc_live(void) { return recsrc_used; }
+#endif
 /* One entry per view. A view over a source that can be promoted is entered under the address of the source's view slot,
  * which is what scr_rec_view_promote holds, and its identity lookup asks under the same address. An interior address is
  * no record's and no object's. */
@@ -18461,12 +18471,12 @@ static void recsrc_follow(ScrDyn **slot, ScrDyn *obj) {
     ScrRecSrcEnt *found = NULL;
     for (size_t i = recsrc_hash(slot, NULL, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {
       ScrRecSrcEnt *e = &recsrc_tab[i];
-      if (e->state == 0) break;
-      if (e->state == 1 && e->src == (void *)slot) { found = e; break; }
+      if (e->src == NULL) break;
+      if (e->src == (void *)slot) { found = e; break; }
     }
     if (found == NULL) return;
     const ScrRecSrcMap *map = found->map;
-    void *rec = found->rec;
+    void *rec = RECSRC_REC(found);
     ScrDyn **own = (ScrDyn **)((char *)rec + map->rview_off);
     ScrDyn *box = *own;
     recsrc_unregister((char *)slot - map->follow_off, map);
@@ -18627,7 +18637,7 @@ static void dynview_exit_check(void) {
   size_t left = 0;
   for (size_t i = 0; i < recsrc_cap; i++) {
     ScrRecSrcEnt *e = &recsrc_tab[i];
-    if (e->state == 1 && e->dyn_held) left++;
+    if (e->src != NULL && (e->rec & RECSRC_HELD) != 0) left++;
   }
   if (left != 0) {
     fprintf(stderr, "scr_dynview: %zu registry entr%s outlived the record%s (a release hook missed)\n", left, left == 1 ? "y" : "ies", left == 1 ? "" : "s");
@@ -18651,10 +18661,7 @@ void *scr_dynview_canon(void *rec, const void *view, const void *key, size_t siz
     recsrc_insert(rec, (void *)view, (const ScrRecSrcMap *)key);
     if (dynview_check) {
       scr_dyn_retain((ScrDyn *)view);
-      for (size_t i = recsrc_hash(view, (const ScrRecSrcMap *)key, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {
-        ScrRecSrcEnt *e = &recsrc_tab[i];
-        if (e->state == 1 && e->src == view && e->map == (const ScrRecSrcMap *)key) { e->dyn_held = 1; break; }
-      }
+      recsrc_entry(view, (const ScrRecSrcMap *)key)->rec |= RECSRC_HELD;
       dynview_live++;
     }
     return rec;
@@ -18671,17 +18678,14 @@ void *scr_dynview_canon(void *rec, const void *view, const void *key, size_t siz
   return retain(f);
 }
 void scr_dynview_unreg(void *rec, const void *view, const void *key) {
-  if (recsrc_cap == 0 || view == NULL) return;
-  for (size_t i = recsrc_hash(view, (const ScrRecSrcMap *)key, recsrc_cap), n = 0; n < recsrc_cap; i = (i + 1) & (recsrc_cap - 1), n++) {
-    ScrRecSrcEnt *e = &recsrc_tab[i];
-    if (e->state == 0) return;
-    if (e->state == 1 && e->src == view && e->map == (const ScrRecSrcMap *)key) {
-      if (e->rec == rec) {
-        e->state = 2;
-        if (e->dyn_held) { e->dyn_held = 0; dynview_live--; scr_dyn_release((ScrDyn *)view); }
-      }
-      return;
-    }
+  if (view == NULL) return;
+  ScrRecSrcEnt *e = recsrc_entry(view, (const ScrRecSrcMap *)key);
+  if (e == NULL || RECSRC_REC(e) != rec) return;
+  bool held = (e->rec & RECSRC_HELD) != 0;
+  recsrc_erase(e); /* before the release below, which may come back into the table */
+  if (held) {
+    dynview_live--;
+    scr_dyn_release((ScrDyn *)view);
   }
 }
 void scr_rec_swap_body(void *a, void *b, size_t size) {
