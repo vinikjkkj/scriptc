@@ -5576,6 +5576,8 @@ export type IrLibFn =
   | "bytes.markBuffer"
   | "bytes.markPlain"
   | "bytes.isBuffer"
+  /** The length of an all-ASCII string, 0 for any other (str-ascii-span.ts). Borrows, never throws. */
+  | "str.asciiSpan"
   /** Buffer.isBuffer over a checked-dynamic value: false for every kind but
    * a bytes box, whose flavor stamp answers (borrows; throws only for an
    * unclassified producer, like bytes.isBuffer). */
@@ -7912,6 +7914,8 @@ export type IrExpr =
       receiver: IrExpr;
       args: IrExpr[];
       type: IrType;
+      /** charCodeAt in a loop (str-ascii-span.ts): the f64 local holding the receiver's ASCII span. */
+      asciiSpan?: string;
       loc: SrcLoc;
     }
   /** A regex literal `/ab+c/gi`. `pattern` is the text between the slashes
