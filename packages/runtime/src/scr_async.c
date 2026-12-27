@@ -2601,6 +2601,34 @@ static void scr_text_drop_run(double now, long flt) {
 }
 #endif /* __linux__ && __GLIBC__ */
 
+#if defined(__linux__) /* LAB: what the loop's sleeps look like between two SIGURG */
+#include <signal.h>
+static unsigned long scr_lab_n, scr_lab_short, scr_lab_wanted, scr_lab_passes, scr_lab_d_n[8];
+static long scr_lab_d[8];
+static double scr_lab_since;
+static void scr_lab_report(int sig) {
+  (void)sig;
+  char b[600];
+  int n = snprintf(b, sizeof b, "LABQUIET sleeps=%lu under100=%lu wanted=%lu passes=%lu ms=%.0f short_by_timer_delay_ms", scr_lab_n, scr_lab_short, scr_lab_wanted, scr_lab_passes,
+                   scr_now_ms() - scr_lab_since);
+  for (int i = 0; i < 8 && scr_lab_d_n[i] != 0; i++) n += snprintf(b + n, sizeof b - (size_t)n, " %ld:%lu", scr_lab_d[i], scr_lab_d_n[i]);
+  n += snprintf(b + n, sizeof b - (size_t)n, "\n");
+  if (write(2, b, (size_t)n) < 0) return;
+  scr_lab_n = scr_lab_short = scr_lab_wanted = scr_lab_passes = 0;
+  for (int i = 0; i < 8; i++) scr_lab_d_n[i] = 0;
+  scr_lab_since = scr_now_ms();
+}
+static void scr_lab_note(double natural, double timer_delay) {
+  static int on;
+  if (!on) { on = 1; if (getenv("SCR_LAB_COLLECT") != NULL) signal(SIGURG, scr_lab_report); }
+  scr_lab_n++;
+  if (natural >= 100.0) return;
+  scr_lab_short++;
+  long d = (long)timer_delay;
+  for (int i = 0; i < 8; i++)
+    if (scr_lab_d_n[i] == 0 || scr_lab_d[i] == d) { scr_lab_d[i] = d; scr_lab_d_n[i]++; return; }
+}
+#endif
 static void scr_heap_trim(double now) {
   size_t win = scr_heap_trim_ms();
   if (win == 0) return; /* trim off: the pre-trim runtime, exactly */
@@ -4285,6 +4313,10 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     if (scr_pending_immediates > 0) due = now;
     /* Candidates are waiting and the loop is about to block: if nothing arrives for SCR_IDLE_COLLECT_MS, collect (scr_cycle.c, the quiet pass).
      * A program with no candidates gets no wake-up from this, and one that is exiting left the loop above. */
+#if defined(__linux__)
+    scr_lab_note(due - now, scr_ntimers > 0 && scr_timers[0].deadline_ms - now < 100.0 ? scr_timers[0].delay_ms : -1.0); /* LAB: -1 = not a timer */
+    if (scr_collect_cycles_quiet_wanted()) scr_lab_wanted++;
+#endif
     double quiet_due = -1.0;
     if (due > now + SCR_IDLE_COLLECT_MS && scr_collect_cycles_quiet_wanted()) due = quiet_due = now + SCR_IDLE_COLLECT_MS;
     if (io) {
@@ -4432,6 +4464,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * the text drop, so the code its teardowns ran does not stay resident. What the pass queued runs at the next turn's checkpoint. */
     if (due == quiet_due && now >= quiet_due - 1.0) {
       scr_collect_cycles_quiet();
+#if defined(__linux__)
+      scr_lab_passes++;
+#endif
       if (scr_exc_pending()) return false;
 #if defined(__linux__) && defined(__GLIBC__)
       scr_text_drop_again(scr_now_ms());
