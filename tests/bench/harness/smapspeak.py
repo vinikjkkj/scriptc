@@ -7,6 +7,10 @@ Reports per class: Rss, Pss, Private_Dirty, Anonymous (kB). Also records the VmH
 Stdout of the lane goes to <out>.stdout. This is an OUTSIDE measurement with the same instrument for every lane."""
 import sys, os, time, json, subprocess, re
 out = sys.argv[1]; cmd = sys.argv[sys.argv.index('--') + 1:]
+# lab: SMAPS_IDLE_REPS=<n> runs the idle measurement n times in this job; the repeats are named <arm>.idle<i>.smaps.json and only print
+if int(os.environ.get('SMAPS_IDLE_REPS') or 0) > 1:
+    for i in range(1, int(os.environ['SMAPS_IDLE_REPS'])):
+        subprocess.run([sys.executable, os.path.abspath(__file__), out.replace('.smaps.json', '.idle%d.smaps.json' % i), '--'] + cmd, env=dict(os.environ, SMAPS_IDLE_REPS='0', SMAPS_STDOUT=''))
 # SMAPS_STDOUT=inherit: the lane's output stays on this process's stdout (the REST scenario reads the app's QR line from it); default: <out>.stdout
 so = None if os.environ.get('SMAPS_STDOUT') == 'inherit' else open(out + '.stdout', 'wb')
 # lab idle snapshot: SMAPS_IDLE_S=<seconds the lane stays idle>; the idle window starts when the file SMAPS_IDLE_MARK appears or the lane prints IDLE-BEGIN
