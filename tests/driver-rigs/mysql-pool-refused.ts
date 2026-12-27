@@ -123,7 +123,9 @@ async function viaFetch(label: string, port: number, body: Buffer): Promise<void
 }
 
 async function main(ports: Record<string, number>): Promise<void> {
-  await upload(ports, "https keep12 pipe", true, 413, big, "pipe", false, "keep12");
+  const plain = process.env["LAB_PLAIN"] === "1";
+  if (plain) await upload(ports, "http keep pipe", false, 413, big, "pipe", false, "keep");
+  else await upload(ports, "https keep12 pipe", true, 413, big, "pipe", false, "keep12");
   console.log("done");
 }
 

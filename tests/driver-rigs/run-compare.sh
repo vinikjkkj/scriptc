@@ -209,18 +209,23 @@ for s in out err; do
 done
 echo "--- node stdout"; cat "$out/$driver.node.out"
 if [ "$driver" = mysql2-pool-refused ]; then
-  for arm in node bin; do
-    if [ $arm = node ]; then cmd=(node --no-warnings "$entry"); else cmd=("$bin"); fi
-    timeout 300 strace -f -yy -s 0 -e trace=connect,sendto,recvfrom,read,write,writev,sendmsg,shutdown,close,epoll_wait,epoll_pwait -o "$out/$arm.strace" "${cmd[@]}" >/dev/null 2>&1
-    echo "--- strace $arm"
+  for arm in node bin binplain; do
+    case $arm in
+      node) cmd=(node --no-warnings "$entry") ;;
+      bin) cmd=("$bin") ;;
+      binplain) cmd=(env LAB_PLAIN=1 "$bin") ;;
+    esac
+    timeout 300 strace -f -yy -s 0 -e trace=connect,sendto,recvfrom,read,write,writev,sendmsg,shutdown,close,setsockopt -o "$out/$arm.strace" "${cmd[@]}" >"$out/$arm.sout" 2>&1
+    echo "--- strace $arm"; grep -E "response|req error" "$out/$arm.sout" | head -5
+    # every TCP call of the client and of the server child, runs of one call folded; C = the process that connected
     cpid=$(grep -m1 -E 'connect\([0-9]+<TCP' "$out/$arm.strace" | awk '{print $1}')
-    echo "client pid $cpid"
-    grep -E "^$cpid +|shutdown|close\([0-9]+<TCP" "$out/$arm.strace" | grep -E 'TCP|epoll|shutdown' | awk '
-      { line=$0; gsub(/"[^"]*"(\.\.\.)?/,"S",line); key=line; gsub(/[0-9]+/,"N",key);
-        if (key==last) { n++; lastline=line; next }
-        if (n>0) print "    ... " n " more, last: " substr(lastline,1,170)
-        print substr(line,1,190); last=key; n=0 }
-      END { if (n>0) print "    ... " n " more, last: " substr(lastline,1,170) }' | tail -150
+    grep -E 'TCP' "$out/$arm.strace" | grep -vE 'setsockopt' | awk -v c="$cpid" '
+      { line=$0; who=($1==c)?"C":"S"; sub(/^[0-9]+ +/,"",line); gsub(/"[^"]*"(\.\.\.)?/,"S",line); line=who" "line
+        key=line; gsub(/= [0-9]+.*/,"= ok",key); gsub(/, [0-9]+/,"",key)
+        if (key==last) { n++; sum+=$NF; lastline=line; next }
+        if (n>0) print "    ... " n " more, bytes " sum ", last: " substr(lastline,1,200)
+        print substr(line,1,200); last=key; n=0; sum=0 }
+      END { if (n>0) print "    ... " n " more, bytes " sum ", last: " substr(lastline,1,200) }' | head -170
   done
 fi
 exit $rc
