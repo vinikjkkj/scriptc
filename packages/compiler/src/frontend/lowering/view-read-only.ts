@@ -33,7 +33,14 @@ interface Site {
   loc: SrcLoc | undefined;
 }
 
-export function readOnlyCopies(sources: ReadOnlySources): (helper: string, members: ReadonlySet<string>, sourceMembers: readonly string[]) => ReadOnlyAnswer {
+export interface ReadOnlyProof {
+  /** Every call site of a width helper. */
+  helper: (helper: string, members: ReadonlySet<string>, sourceMembers: readonly string[]) => ReadOnlyAnswer;
+  /** One narrowing, by the source span of the value it takes. */
+  site: (loc: SrcLoc, members: ReadonlySet<string>, sourceMembers: readonly string[]) => ReadOnlyAnswer;
+}
+
+export function readOnlyCopies(sources: ReadOnlySources): ReadOnlyProof {
   const { checker } = sources;
   const sites = new Map<string, Site[]>();
   /* helpers named in any way but as a call's callee */
@@ -66,7 +73,7 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
       } else walk(v, caller);
     }
   };
-  for (const fn of sources.functions) walk(fn.body, fn.name);
+  let walked = false;
 
   /** The innermost node spanning exactly `loc`. */
   const nodeAt = (loc: SrcLoc): ts.Node | undefined => {
@@ -82,11 +89,8 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
     return found;
   };
 
-  return (helper, members, sourceMembers) => {
+  const prove = (list: readonly Site[], members: ReadonlySet<string>, sourceMembers: readonly string[]): ReadOnlyAnswer => {
     let awaits = false;
-    const no = { readOnly: false, awaits: false };
-    const list = sites.get(helper);
-    if (list === undefined || named.has(helper)) return no;
 
     /* parameters whose proof is under way: a recursion is as read-only as the rest of its uses */
     const proving = new Set<ts.Node>();
@@ -222,5 +226,17 @@ export function readOnlyCopies(sources: ReadOnlySources): (helper: string, membe
 
     const readOnly = list.every(readOnlySite);
     return { readOnly, awaits };
+  };
+
+  return {
+    helper: (helper, members, sourceMembers) => {
+      if (!walked) {
+        walked = true;
+        for (const fn of sources.functions) walk(fn.body, fn.name);
+      }
+      const list = sites.get(helper);
+      return list === undefined || named.has(helper) ? { readOnly: false, awaits: false } : prove(list, members, sourceMembers);
+    },
+    site: (loc, members, sourceMembers) => prove([{ caller: "", loc }], members, sourceMembers),
   };
 }

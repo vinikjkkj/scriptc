@@ -12,7 +12,7 @@
  * - Lexical scoping is resolved here: locals get function-unique ids
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
-import { readOnlyCopies } from "./view-read-only.js";
+import { readOnlyCopies, type ReadOnlyProof } from "./view-read-only.js";
 import { agentPortPaths } from "../node-agent-port.js";
 import { lowerErasedMapArg } from "./lower-erasedmap.js";
 import { renameLiftedFunctions } from "./stable-names.js";
@@ -6462,22 +6462,14 @@ export class Lowerer {
 
   /** Discovery: an edge whose source some cast made a view grants its target, whichever of the two was lowered first. */
   settleViewEdges(): void {
-    let readOnly: ReturnType<typeof readOnlyCopies> | null = null;
-    let files: Map<string, ts.SourceFile> | null = null;
     for (const e of this.viewEdges) {
       const from = this.shapes.get(e.fromId);
       const to = this.shapes.get(e.toId);
       if (from === undefined || to === undefined) continue;
       if (!viewShapeKeys.has(viewShapeKey(from.fields, from.indexValue)) || viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) continue;
       // A copy that is only ever read by member answers as the object would (view-read-only.ts): no grant for its sake.
-      readOnly ??= readOnlyCopies({
-        functions: this.proofFns,
-        checker: this.checker,
-        sourceFile: (f) => (files ??= new Map(this.program.getSourceFiles().map((sf) => [sf.fileName, sf]))).get(f),
-        symbolOf: (id) => referencedValueSymbol(this.checker, id),
-      });
-      const members = new Set(to.fields.filter((f) => !f.name.startsWith("%") && !this.holdsFunction(f.type)).map((f) => f.name));
-      const answer = readOnly(e.helper, members, from.fields.filter((f) => !f.name.startsWith("%")).map((f) => f.name));
+      const members = this.readableMembers(to);
+      const answer = this.readOnlyProof().helper(e.helper, members, this.memberNames(from));
       // The positive control of the rows that judge this proof (tests/harness/view-read-only.test.ts): blind, they must fail.
       const plain = answer.readOnly || process.env["SCRIPTC_VIEW_PROOF_BLIND"] === "1";
       if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) {
@@ -6487,6 +6479,26 @@ export class Lowerer {
       this.noteViewCast({ kind: "record", shapeId: e.toId }, new Set());
       viewConversionNoted = true;
     }
+  }
+
+  private proof: ReadOnlyProof | null = null;
+
+  private readOnlyProof(): ReadOnlyProof {
+    let files: Map<string, ts.SourceFile> | null = null;
+    return (this.proof ??= readOnlyCopies({
+      functions: this.proofFns,
+      checker: this.checker,
+      sourceFile: (f) => (files ??= new Map(this.program.getSourceFiles().map((sf) => [sf.fileName, sf]))).get(f),
+      symbolOf: (id) => referencedValueSymbol(this.checker, id),
+    }));
+  }
+
+  private memberNames(sh: IrRecordShape): string[] {
+    return sh.fields.filter((f) => !f.name.startsWith("%")).map((f) => f.name);
+  }
+
+  private readableMembers(sh: IrRecordShape): Set<string> {
+    return new Set(sh.fields.filter((f) => !f.name.startsWith("%") && !this.holdsFunction(f.type)).map((f) => f.name));
   }
 
   /** Every body this discovery lowered, for the proof above. */
@@ -10738,6 +10750,16 @@ export class Lowerer {
       return null;
     }
     if (unifiedPairKeys.has(`${viewShapeKey(from.fields, from.indexValue)}->${viewShapeKey(to.fields, to.indexValue)}`)) return null;
+    // A copy every use of which reads a declared member loses nothing by staying a copy: it asks for no grant of its own. A shape
+    // another site grants is converted here as anywhere.
+    if (!viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) {
+      const answer = this.readOnlyProof().site(expr.loc, this.readableMembers(to), this.memberNames(from));
+      if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) {
+        console.error(`[viewsite] ${answer.readOnly && !answer.awaits ? "read-only" : "grant"} ${to.fields.map((f) => f.name).join(",")}${answer.awaits ? " awaits" : ""}`);
+      }
+      // For the shapes this path already granted: a suspension between the copy and a read keeps the grant.
+      if ((answer.readOnly && !answer.awaits) || process.env["SCRIPTC_VIEW_PROOF_BLIND"] === "1") return null;
+    }
     const srcIsView = this.isViewShape(expr.type as IrType);
     // STRUCT VIEW: when every field of the target exists in the source at the IDENTICAL type, the target reads and writes the
     // source's own struct in place (any field kind: bytes, promises and functions included), and the source shape is left an
