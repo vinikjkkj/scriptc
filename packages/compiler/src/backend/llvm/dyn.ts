@@ -1308,6 +1308,34 @@ export class LlDyn {
     return name;
   }
 
+  /** The C twin's instanceViewLines: ends the current block by returning the view of `%d`. */
+  private emitInstanceView(B: BlockBuilder, t: IrType & { kind: "record" }, shape: IrRecordShape): void {
+    const host = this.host;
+    const struct = mangleRecordStruct(t.shapeId);
+    B.line(`%rl = call ptr @${mangleRecordNew(t.shapeId)}()`);
+    const vlp = B.tmp();
+    B.line(`${vlp} = getelementptr inbounds %${struct}, ptr %rl, i64 0, i32 ${viewSlotIndex(shape)} ; <view>`);
+    B.line(`store ptr ${this.retainDyn(B, "%d")}, ptr ${vlp}`);
+    if (shape.tostr) {
+      host.declare(`declare ptr @scr_dyn_tostr_closure(ptr)`);
+      const ts = B.tmp();
+      const tsp = B.tmp();
+      B.line(`${ts} = call ptr @scr_dyn_tostr_closure(ptr %d)`);
+      B.line(`${tsp} = getelementptr inbounds %${struct}, ptr %rl, i64 0, i32 ${toStrSlotIndex(shape)}`);
+      B.line(`store ptr ${ts}, ptr ${tsp}`);
+    }
+    if (shape.canon === true) {
+      host.declare(`declare ptr @scr_dynview_canon(ptr, ptr, ptr, i64, i64, ptr, ptr)`);
+      const lcv = B.tmp();
+      const lvv = B.tmp();
+      B.line(`${lvv} = load ptr, ptr ${vlp}`);
+      B.line(`${lcv} = call ptr @scr_dynview_canon(ptr %rl, ptr ${lvv}, ptr @${mangleRecordRelease(t.shapeId)}, i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 1) to i64), i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 0, i32 ${viewSlotIndex(shape)}) to i64), ptr @${mangleRecordRetain(t.shapeId)}, ptr @${mangleRecordRelease(t.shapeId)})`);
+      B.terminate(`ret ptr ${lcv}`);
+    } else {
+      B.terminate(`ret ptr %rl`);
+    }
+  }
+
   /** The emitted ARM walker for one union-arm type — the MERGE of the
    * match predicate and the checked builder into ONE function:
    * `sc_da_<n>(ptr d, ptr path, ptr ok) -> T`, with `ok` a `ptr` to the
@@ -1348,8 +1376,24 @@ export class LlDyn {
     const name = this.namer.name("sc_da", key, this.dynArmBuilders.size);
     this.dynArmBuilders.set(key, name);
     const B = new BlockBuilder();
-    this.dynWalkerBody(t, name, B, true, sole);
     const retTy = this.valTy(t);
+    if (sole && t.kind === "record") {
+      // The C twin's sole record walker: the instance view, or the ordinary walker.
+      const plain = this.dynArmHelper(t);
+      const isInst = B.tmp();
+      B.line(`${isInst} = icmp eq i32 ${this.kindOf(B, "%d")}, ${DK.OBJINST}`);
+      const lView = B.newLabel("dcr.vl");
+      const lPlain = B.newLabel("dcr.ve");
+      B.condBr(isInst, lView, lPlain);
+      B.startBlock(lView);
+      this.emitInstanceView(B, t, this.host.recordsById.get(t.shapeId)!);
+      B.startBlock(lPlain);
+      const r = B.tmp();
+      B.line(`${r} = call ${retTy} @${plain}(ptr %d, ptr %path, ptr %ok)`);
+      B.terminate(`ret ${retTy} ${r}`);
+    } else {
+      this.dynWalkerBody(t, name, B, true, sole);
+    }
     this.defs.push(
       `define internal ${retTy === "i1" ? "zeroext i1" : retTy} @${name}(ptr %d, ptr %path, ptr %ok) ${FN_ATTRS} { ; arm ${key}`,
       B.render(),
@@ -1954,33 +1998,12 @@ export class LlDyn {
           B.startBlock(lk);
           // VIEW GRANT, INSTANCE RECEIVER (hard builder only) - emit-walkers.ts's row: the record is a view of
           // the instance and nothing is read at the cast (a getter runs at each READ of the member).
-          if ((!soft || sole) && this.takesInstanceView(shape)) {
+          if (!soft && this.takesInstanceView(shape)) {
             const lLazy = B.newLabel("dcr.vl");
             const lEager = B.newLabel("dcr.ve");
             B.condBr(isInst, lLazy, lEager);
             B.startBlock(lLazy);
-            B.line(`%rl = call ptr @${mangleRecordNew(t.shapeId)}()`);
-            const vlp = B.tmp();
-            B.line(`${vlp} = getelementptr inbounds %${struct}, ptr %rl, i64 0, i32 ${viewSlotIndex(shape)} ; <view>`);
-            B.line(`store ptr ${this.retainDyn(B, "%d")}, ptr ${vlp}`);
-            if (shape.tostr) {
-              host.declare(`declare ptr @scr_dyn_tostr_closure(ptr)`);
-              const ts = B.tmp();
-              const tsp = B.tmp();
-              B.line(`${ts} = call ptr @scr_dyn_tostr_closure(ptr %d)`);
-              B.line(`${tsp} = getelementptr inbounds %${struct}, ptr %rl, i64 0, i32 ${toStrSlotIndex(shape)}`);
-              B.line(`store ptr ${ts}, ptr ${tsp}`);
-            }
-            if (shape.canon === true) {
-              host.declare(`declare ptr @scr_dynview_canon(ptr, ptr, ptr, i64, i64, ptr, ptr)`);
-              const lcv = B.tmp();
-              const lvv = B.tmp();
-              B.line(`${lvv} = load ptr, ptr ${vlp}`);
-              B.line(`${lcv} = call ptr @scr_dynview_canon(ptr %rl, ptr ${lvv}, ptr @${mangleRecordRelease(t.shapeId)}, i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 1) to i64), i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 0, i32 ${viewSlotIndex(shape)}) to i64), ptr @${mangleRecordRetain(t.shapeId)}, ptr @${mangleRecordRelease(t.shapeId)})`);
-              B.terminate(`ret ptr ${lcv}`);
-            } else {
-              B.terminate(`ret ptr %rl`);
-            }
+            this.emitInstanceView(B, t, shape);
             B.startBlock(lEager);
           }
           const lObj = B.newLabel("dcr.wo");
