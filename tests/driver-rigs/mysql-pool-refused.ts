@@ -44,8 +44,7 @@ for (const status of [413, 403, 401]) {
   listen("h" + status, net.createServer(early(status)));
   listen("s" + status, tls.createServer({ key, cert }, early(status)));
 }
-process.stdin.on("data", () => {});
-process.stdin.on("end", () => process.exit(0));
+setTimeout(() => process.exit(0), 120000);
 `;
 const big = Buffer.alloc(16 * 1024 * 1024, 97);
 const small = Buffer.alloc(16, 97);
@@ -113,12 +112,14 @@ async function main(ports: Record<string, number>): Promise<void> {
   console.log("done");
 }
 
-const child = spawn("node", ["-e", serverSource], { stdio: ["pipe", "pipe", "inherit"] });
+const child = spawn("node", ["-e", serverSource]);
 let said = "";
 let started = false;
 child.stdout!.on("data", (d: Buffer) => {
   said += d.toString();
   if (started || said.indexOf("\n") < 0) return;
   started = true;
-  main(JSON.parse(said) as Record<string, number>).then(() => child.stdin!.end());
+  main(JSON.parse(said) as Record<string, number>).then(() => {
+    child.kill();
+  });
 });
