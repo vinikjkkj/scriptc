@@ -7772,6 +7772,7 @@ export class Lowerer {
       }
       if (risk && (risk as { viaView?: boolean }).viaView === true) {
         console.error(`[vrisk] ${risk.why} ${u.crossing ? "CROSSING" : u.surface} ${u.loc.file.replace(/^.*(provenance\/[0-9a-f]{8}|bench-work|rigsrc)/, "$1")}@${u.loc.start} :: ${risk.detail.slice(0, 200)}`);
+        throw new Error("vrisk-control");
         continue;
       }
       if (risk && risk.why === "order" && this.indexedOrderRisks.has(risk) && (u.crossing || INDEX_SURFACES.has(u.surface))) {
