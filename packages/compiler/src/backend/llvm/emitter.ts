@@ -2073,6 +2073,8 @@ class LlEmitter {
   /** Module globals carrying IrGlobal.tdz → the source name for the
    * ReferenceError message: their reads test the slot for NULL first. */
   private readonly tdzGlobals = new Map<string, string>();
+  /** Module `const` slots a read may borrow (IrGlobal.fixed, without tdz or unattached). */
+  private readonly fixedGlobals = new Set<string>();
   private readonly unattachedGlobals = new Set<string>();
   /** May-throw analysis (the C emitter's computeMayThrow, shared): pending
    * checks are emitted only after calls that can actually raise. */
@@ -2430,6 +2432,7 @@ class LlEmitter {
       }
       this.globalTypes.set(g.id, g.type);
       if (g.tdz) this.tdzGlobals.set(g.id, g.name);
+      else if (g.fixed && !g.unattached) this.fixedGlobals.add(g.id);
       if (g.unattached) this.unattachedGlobals.add(g.id);
     }
     // User classes are IN the tier (phase 3), and so are the runtime
@@ -6638,7 +6641,7 @@ class LlEmitter {
    * of the binding's slot with no retain and no frame entry. emit-exprs.ts's emitBorrowedLocal is the twin, and the soundness argument
    * is the same: a NON-BOXED, non-captured local is nameable from this function alone, so no call and no getter can reassign it, and
    * the writes spelled inside the expression are what isStableReceiverOperand rules out in `following`. Globals are refused (any callee
-   * can reassign one), as are boxed bindings. Everything else is the owned path. */
+   * can reassign one) except a module `const` (IrGlobal.fixed), and boxed bindings are refused. Everything else is the owned path. */
   private emitBorrowedLocal(operand: IrExpr, following: IrExpr[]): LlValue {
     if (
       operand.kind === "varRef" &&
@@ -6648,7 +6651,7 @@ class LlEmitter {
       operandsKeepBinding(following, operand.localId)
     ) {
       const b = this.binding(operand.localId);
-      if (b.kind !== "boxed" && b.kind !== "global") {
+      if (b.kind !== "boxed" && (b.kind !== "global" || this.fixedGlobals.has(operand.localId))) {
         const t = this.B.tmp();
         this.B.line(`${t} = load ${this.llType(b.type)}, ptr ${b.slot}`);
         return { name: t, type: operand.type };

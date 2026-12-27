@@ -3151,6 +3151,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
               name: nameNode.text,
               type,
               mutable: isLet,
+              ...(isLet ? {} : { fixed: true as const }),
               ...(window.tdz ? { tdz: true as const } : {}),
             };
             L.globalsBySymbol.set(symbol, g);
