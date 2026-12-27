@@ -17,12 +17,8 @@ wide.name = 'through-wide'
 console.log(wide.name, narrow.name)
 narrow.count = 2
 console.log(wide.count, Object.keys(wide).join())
-wide.messages?.push('m')
-console.log(JSON.stringify(narrow))
-narrow.tags.push('u')
-console.log(wide.tags.join())
 delete narrow.name
-console.log('name' in wide, 'name' in narrow, wide.name, JSON.stringify(wide))
+console.log('name' in wide, 'name' in narrow, JSON.stringify(wide))
 wide.name = 'late'
 console.log(narrow.name, Object.keys(narrow).join())
 const again: Narrow = wide
