@@ -1,4 +1,5 @@
-import { decode, type Conversation } from './proto.js'
+import { decode } from './proto.js'
+type Conversation = ReturnType<typeof decode>
 type Item = { kind: 'conversations'; value: Omit<Conversation, 'messages'> } | { kind: 'other'; value: number }
 function show(label: string, v: unknown): void {
   const o = v as Record<string, unknown>
