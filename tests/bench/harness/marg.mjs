@@ -1,0 +1,53 @@
+// lab/cpucore: marg.mjs SIZES REPS STORE node|label:binary... (SIZES = "2000,4000,8000"). CPU of the client process per phase at several
+// session sizes, all on ONE runner and interleaved, and the MARGINAL cost per message between consecutive sizes. CPU comes from
+// /proc/<pid>/stat (all threads) read when the phase marker arrives.
+import { spawn, spawnSync } from 'node:child_process'
+import { readFileSync } from 'node:fs'
+const NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
+const [sizesArg, repsArg, store, ...arms] = process.argv.slice(2)
+const sizes = sizesArg.split(',').map(Number), reps = Number(repsArg)
+const HZ = Number(spawnSync('getconf', ['CLK_TCK'], { encoding: 'utf8' }).stdout) || 100
+const cpu = (pid) => {
+  try {
+    const s = readFileSync(`/proc/${pid}/stat`, 'utf8')
+    const f = s.slice(s.lastIndexOf(')') + 2).split(' ')
+    return (Number(f[11]) + Number(f[12])) / HZ
+  } catch { return NaN }
+}
+function lane(cmd, n) {
+  return new Promise((end) => {
+    const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_MESSAGES: String(n) }, stdio: ['ignore', 'pipe', 'pipe'] })
+    const begin = {}, out = {}
+    let buf = '', err = ''
+    p.stderr.on('data', (d) => { err += d })
+    p.stdout.on('data', (d) => {
+      buf += d
+      const l = buf.split('\n'); buf = l.pop()
+      for (const x of l) {
+        const m = /^\[phase-(begin|end)\] (\w+)/.exec(x)
+        if (!m) continue
+        if (m[1] === 'begin') { begin[m[2]] = cpu(p.pid); out.setup ??= begin[m[2]] } else out[m[2]] = cpu(p.pid) - begin[m[2]]
+      }
+    })
+    p.on('close', (code) => end({ code, out, err }))
+  })
+}
+const got = {}
+for (let r = 0; r < reps; r += 1) for (const n of sizes) for (const a of arms) {
+  const isNode = a === 'node'
+  const label = isNode ? 'node' : a.slice(0, a.indexOf(':'))
+  const cmd = isNode ? [NODE, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`] : [a.slice(a.indexOf(':') + 1)]
+  const res = await lane(cmd, n)
+  console.log(`MARGRAW ${label} msgs=${n} rep=${r} exit=${res.code} ${Object.entries(res.out).map(([k, v]) => `${k}=${v.toFixed(2)}`).join(' ')}`)
+  if (res.code !== 0) console.log(`MARGERR ${label} msgs=${n} ${res.err.split('\n').find((l) => /Error/.test(l)) ?? ''}`)
+  else ((got[label] ??= {})[n] ??= []).push(res.out)
+}
+const median = (v) => [...v].sort((x, y) => x - y)[Math.floor(v.length / 2)]
+for (const [label, bySize] of Object.entries(got)) {
+  const phases = Object.keys(Object.values(bySize)[0][0])
+  for (const ph of phases) {
+    const med = sizes.map((n) => (bySize[n] ? median(bySize[n].map((o) => o[ph])) : NaN))
+    const marg = sizes.slice(1).map((n, i) => `${sizes[i]}->${n}=${(((med[i + 1] - med[i]) / (n - sizes[i])) * 1e6).toFixed(0)}us`)
+    console.log(`MARGSUM ${label} ${ph} cpu_s=${med.map((x) => x.toFixed(2)).join('/')} ${ph === 'setup' ? '' : `marginal ${marg.join(' ')}`}`)
+  }
+}

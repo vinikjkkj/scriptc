@@ -175,6 +175,11 @@ if [ -n "${PERFRUN:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/perfrun.mjs" "$PERFRUN" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/cpucore: MARG=<a+b+c> (message counts) measures CPU per phase at each on this one runner, x REPS, then stops
+if [ -n "${MARG:-}" ]; then
+  $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${MARG//+/,}" "$REPS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # lab/cpucore: GROWTH=<lo,hi> (message counts, "," written as +) profiles per message what grows with the session, then stops
 if [ -n "${GROWTH:-}" ]; then
   o=$BENCH_WORK/out/cand
