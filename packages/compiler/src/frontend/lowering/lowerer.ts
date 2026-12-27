@@ -7691,7 +7691,7 @@ export class Lowerer {
         if (o["kind"] === "recordLit" && o["loc"] && this.condSpreadSites.has(this.keyRiskLocKey(o["loc"] as SrcLoc))) {
           const id = (o["type"] as { shapeId?: string }).shapeId;
           const s = id === undefined ? undefined : this.shapes.get(id);
-          if (s?.declaredOrder) lines.add(`CONDORDER ${this.keyRiskLocKey(o["loc"] as SrcLoc)} orders=${s.keyOrders?.length ?? 1} runtime=${o["ordIxExpr"] !== undefined} ${s.declaredOrder.join(",")}`);
+          if (s?.declaredOrder) lines.add(`CONDORDER ${this.keyRiskLocKey(o["loc"] as SrcLoc)} orders=${s.keyOrders?.length ?? 1} list=${JSON.stringify(s.keyOrders ?? [])} runtime=${o["ordIxExpr"] !== undefined} ${s.declaredOrder.join(",")}`);
         }
         for (const v of Object.values(o)) walkLit(v);
       };
