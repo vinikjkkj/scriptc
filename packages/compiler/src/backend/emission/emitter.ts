@@ -1622,6 +1622,8 @@ export class CEmitter {
     if (layout !== undefined) for (const r of litCold) if (!litHot.has(r)) litCols.add(r);
     const literalEntries = layout === undefined || litCols.size === 0 ? [...this.literals] : hotFirst([...this.literals], (e) => e[1], litCols);
     for (const [text, sym] of literalEntries) {
+      // const: nothing writes an immortal string's header or bytes (retain and release test rc first, every other writer holds a string it just
+      // allocated or owns alone), so the table belongs in read-only data: pages a quiet loop can drop, and a stray write faults at its own site.
       // The SHAPE is scr_runtime.h's SCR_STR_LIT macro, not a struct spelled
       // out here, and that is deliberate. An ScrStr has a flexible array
       // member, so no literal can be declared with the type itself: every one
@@ -1634,9 +1636,9 @@ export class CEmitter {
       // layout single-sourced and scr_runtime.h static-asserts it against the
       // real type.
       const bytes = Buffer.from(text, "utf8");
-      this.declData(`extern SCR_STR_LIT(${bytes.length + 1}) ${sym};`);
+      this.declData(`extern const SCR_STR_LIT(${bytes.length + 1}) ${sym};`);
       out.push(
-        `${this.link}SCR_STR_LIT(${bytes.length + 1}) ${sym} =`,
+        `${this.link}const SCR_STR_LIT(${bytes.length + 1}) ${sym} =`,
         `    { SCR_STR_IMMORTAL, ${bytes.length}, ${strLiteralCap(text, bytes.length)}u, ${cStringLiteral(bytes)} };`,
       );
     }
