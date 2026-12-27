@@ -21354,6 +21354,31 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27540-switch-case-members-of-an-object/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27540-switch-case-members-of-an-object/types.cjs",
+    "<repo>/tests/corpus/27540-switch-case-members-of-an-object/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27550-utf8-decode-ascii-run.ts": {
+   "order": [
+    "<repo>/tests/corpus/27550-utf8-decode-ascii-run.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27560-buffer-slice-methods-on-an-untyped-receiver.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27560-buffer-slice-methods-on-an-untyped-receiver.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27570-untyped-map-and-set-string-keys.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27570-untyped-map-and-set-string-keys.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js": {
    "order": [
     "<repo>/tests/corpus/2760-declarator-and-comma-sequencing.js"
