@@ -58,7 +58,7 @@ if [ "${CEIL:-}" = callgrind ]; then
     "$BENCH_NODE" "$cli" build $p.ts --backend c --provenance-sources -o $p.bin >build-$p.log 2>&1 || { echo "BUILD FAILED $p"; grep -m5 error build-$p.log | cut -c1-200; continue; }
     N=3000 valgrind --tool=callgrind --callgrind-out-file=$p.cg -q ./$p.bin || { echo "callgrind failed $p"; continue; }
     "$BENCH_NODE" "$cli" build $p.ts --backend c --provenance-sources --emit-ir -o $p-ir.bin >/dev/null 2>&1
-    ir=$(ls $p-ir.bin*.json 2>/dev/null | head -1); [ -n "$ir" ] || ir=$(ls -t *.json 2>/dev/null | grep -vE 'tsconfig|package' | head -1)
+    ir=$(ls -t *.ir.json 2>/dev/null | head -1)
     case $p in dyn*) src=spec/proto/index.js ;; es5*) src=es/es5.js ;; *) src=es/es6a.js ;; esac
     if [ -n "$ir" ]; then python3 split.py $p $p.cg 3000 "$ir" $src | head -75; else echo "no IR file for $p: $(ls $p-ir* 2>/dev/null)"; python3 split.py $p $p.cg 3000 | head -60; fi
   done

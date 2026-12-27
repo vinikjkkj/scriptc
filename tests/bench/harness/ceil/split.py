@@ -51,14 +51,12 @@ print('SITES %s property reads made directly by emitted functions: %.0f/iter' % 
 where = {}
 if len(sys.argv) > 5:
     ir = json.load(open(sys.argv[4]))
-    lines = open(sys.argv[5], encoding='utf-8').read().split('\n')
     for fn in ir.get('functions', []):
         loc = fn.get('loc') or {}
         where['sc_f_' + fn.get('name', '').replace('%', '_x25_').replace('.', '_')] = loc
 for f, v in sorted(by.items(), key=lambda kv: -sum(kv[1].values()))[:18]:
     loc = where.get(f.split("'")[0], {})
     text = ''
-    if loc.get('file', '').endswith('index.js') and loc.get('line'):
-        start = loc.get('column', loc.get('col', 1))
-        text = lines[loc['line'] - 1][max(start - 1, 0):][:170]
+    try: text = ' '.join(open(loc['file'], encoding='utf-8').read()[loc['start']:loc['end']].split())[:200]
+    except Exception: pass
     print('SITE %s %6.1f/iter %s %s | %s' % (label, sum(v.values()) / n, f[:36], ' '.join('%s=%.0f' % (k[:22], x / n) for k, x in v.most_common(3)), text or json.dumps(loc)[:120]))
