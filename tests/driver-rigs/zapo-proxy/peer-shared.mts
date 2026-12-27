@@ -402,6 +402,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     const flat = samples.length === rounds && samples.every((s) => s.tunnels === 0 && s.sockets === samples[0]!.sockets);
     // bare is the positive control of the direct counter: nothing tunnels, and it must see the connections
     const used = kind === "bare" ? tunnels.socket + tunnels.media === 0 && direct > 0
+      : kind === "socksws" ? tunnels.socket > 0 && tunnels.media === 0 && direct > 0
       : tunnels.socket > 0 && tunnels.media > 0 && direct === 0 && (!dies || (refused.media > 0 && refused.socket > 0));
     const connected = accepted.length + tunnels.socket + tunnels.media + refused.socket + refused.media > 0;
     out.push(`== ${label}`, ...said.flatMap((lines, i) => lines.map((l) => `${i} ${l}`)), ...rest, ...phone.flatMap((lines, i) => lines.map((l) => `${i} ${l}`)));

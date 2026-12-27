@@ -94,7 +94,7 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   # preload), then the heap map with the cycle arena on and off (live bytes by owner per round, arena and free bytes).
   if [ "${driver#zapo-proxy114held}" != "$driver" ]; then
     gcc -O2 -fPIC -shared -o "$out/heapsite.so" "$here/zapo-proxy/heapsite.c" -lpthread || exit 1
-    export ZAPO_KINDS="https socks" ZAPO_CASES="5:1024"
+    export ZAPO_KINDS="https socks socksws" ZAPO_CASES="5:1024" HS_TRIM=9
     held() { ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server "$@" timeout 2400 node --no-warnings --import tsx "$scenario" "$bin" ); }
     for arm in ${ZAPO_HELD_ARMS-}; do
       held ZAPO_ROUNDS=12 "${arm#*:}" > "$out/$driver.${arm%%:*}.out" 2> "$out/$driver.${arm%%:*}.err"

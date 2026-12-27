@@ -15,10 +15,12 @@ RUNTIME = ("scr_", "scrs_", "lib:", "hs_", "mbedtls", "sqlite3", "psa_", "?", "_
 
 
 def load(path):
-    head, rows, maps, kern = {}, [], [], {}
+    head, rows, maps, kern, notes = {}, [], [], {}, []
     for l in open(path):
         if l.startswith("SAMPLE "):
             head = dict((k, int(v)) for k, v in (p.split("=") for p in l.split()[1:]))
+        elif l.startswith(("TOP ", "MAPS ")):
+            notes.append(l.strip())
         elif l.startswith("S "):
             f = l.split()
             rows.append((int(f[1]), int(f[2]), int(f[3]), [int(x, 16) for x in f[4:]]))
@@ -59,6 +61,7 @@ def load(path):
         v[0] += b
         v[1] += c
         v[2] += r
+    head["notes"] = notes
     return head, kern, agg
 
 
@@ -74,6 +77,9 @@ for path in sorted(__import__("glob").glob(f"{out}/*.hs.1")):
     for i, (h, k, _) in enumerate(rounds):
         kb = lambda v: str(v // 1024)
         print(" | ".join([str(i + 1), kb(h.get("live", 0)), kb(h.get("live_resident", 0)), str(k.get("VmRSS", 0)), kb(h.get("uordblks", 0)), kb(h.get("fordblks", 0)), kb(h.get("hblkhd", 0))]))
+    for i, (h, _, _) in enumerate(rounds):
+        for n in h.get("notes", []):
+            print(f"NOTE|{case}|round {i + 1}|{n}")
     if 0 < show_round <= len(rounds):
         top = sorted(((v[2], v[0], v[1], key) for key, v in rounds[show_round - 1][2].items()), reverse=True)[:15]
         print(f"owners at round {show_round} (resident B | live B | count)")

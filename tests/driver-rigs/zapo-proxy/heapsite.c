@@ -148,6 +148,9 @@ static void snapshot(void) {
   dirty = 1;
 }
 
+/* mbedTLS record buffers (16 KiB plus overhead, two per live TLS context): live now and the most since the last sample. */
+#define TLSBUF(n) ((n) >= 16500 && (n) <= 17500)
+static long tlsbuf, tlsbuf_max;
 static __attribute__((noinline)) void add(void *p, size_t size, int mapped) {
   if (!on || busy || p == NULL) return;
   busy = 1;
@@ -160,6 +163,7 @@ static __attribute__((noinline)) void add(void *p, size_t size, int mapped) {
       ptrs[i].p = (uintptr_t)p; ptrs[i].stack = s; ptrs[i].size = size; ptrs[i].phys = phys;
       stacks[s].bytes += (long long)phys; stacks[s].count++;
       live += (long long)phys;
+      if (!mapped && TLSBUF(size) && ++tlsbuf > tlsbuf_max) tlsbuf_max = tlsbuf;
       snapshot();
       goto done;
     }
@@ -180,6 +184,7 @@ static void del(void *p) {
       uint32_t s = ptrs[i].stack;
       stacks[s].bytes -= (long long)ptrs[i].phys; stacks[s].count--;
       live -= (long long)ptrs[i].phys;
+      if (TLSBUF(ptrs[i].size)) tlsbuf--;
       ptrs[i].p = 1; /* tombstone */
       break;
     }
@@ -270,6 +275,59 @@ static volatile sig_atomic_t asked;
 static int samples;
 static void on_ask(int s) { (void)s; asked = 1; }
 static long long res[NSTACK];
+/* Resident kB by kind of mapping. */
+static void by_mapping(FILE *o, const char *when) {
+  FILE *m = fopen("/proc/self/smaps", "r");
+  if (m == NULL) return;
+  char l[512];
+  long heap = 0, anon = 0, stack = 0, file = 0, own = 0, v;
+  int kind = 1;
+  while (fgets(l, sizeof l, m) != NULL) {
+    unsigned long lo, hi;
+    char perms[8];
+    int at = 0;
+    if (sscanf(l, "%lx-%lx %7s %*s %*s %*s %n", &lo, &hi, perms, &at) == 3) {
+      const char *path = l + at;
+      if ((uintptr_t)stacks == lo || (uintptr_t)ptrs == lo || (cells != NULL && (uintptr_t)cells == lo) || strstr(path, "heapsite") != NULL) kind = 4;
+      else if (strncmp(path, "[heap]", 6) == 0) kind = 0;
+      else if (strncmp(path, "[stack", 6) == 0) kind = 2;
+      else if (path[0] == '/') kind = 3;
+      else kind = 1;
+    } else if (sscanf(l, "Rss: %ld", &v) == 1) {
+      if (kind == 0) heap += v;
+      else if (kind == 1) anon += v;
+      else if (kind == 2) stack += v;
+      else if (kind == 3) file += v;
+      else own += v;
+    }
+  }
+  fclose(m);
+  struct mallinfo2 mi = mallinfo2();
+  fprintf(o, "MAPS %s heap=%ld anon=%ld stack=%ld file=%ld heapsite=%ld uordblks=%zu fordblks=%zu hblkhd=%zu\n", when, heap, anon, stack, file, own,
+          mi.uordblks >> 10, mi.fordblks >> 10, mi.hblkhd >> 10);
+}
+/* The most resident memory since the last sample, with the sockets and record buffers alive at that moment. */
+static long top_rss, top_sockets, top_tlsbuf, max_sockets;
+static void watch(void) {
+  FILE *m = fopen("/proc/self/statm", "r");
+  if (m == NULL) return;
+  long size = 0, pages = 0;
+  if (fscanf(m, "%ld %ld", &size, &pages) != 2) pages = 0;
+  fclose(m);
+  long sockets = 0;
+  char path[64], link[64];
+  for (int fd = 0; fd < 1024; fd++) {
+    snprintf(path, sizeof path, "/proc/self/fd/%d", fd);
+    ssize_t n = readlink(path, link, sizeof link - 1);
+    if (n > 7 && strncmp(link, "socket:", 7) == 0) sockets++;
+  }
+  if (sockets > max_sockets) max_sockets = sockets;
+  if (pages * 4 > top_rss) {
+    top_rss = pages * 4;
+    top_sockets = sockets;
+    top_tlsbuf = tlsbuf;
+  }
+}
 static void sample(void) {
   if (outpath == NULL) return;
   busy = 1;
@@ -308,6 +366,16 @@ static void sample(void) {
       while (fgets(l, sizeof l, m) != NULL) fprintf(o, "%s %s", f == 2 ? "M" : "K", l);
       fclose(m);
     }
+    fprintf(o, "TOP rss=%ld sockets=%ld tlsbuf=%ld max_sockets=%ld max_tlsbuf=%ld now_tlsbuf=%ld\n", top_rss, top_sockets, top_tlsbuf, max_sockets, tlsbuf_max, tlsbuf);
+    top_rss = max_sockets = 0;
+    tlsbuf_max = tlsbuf;
+    by_mapping(o, "asked");
+    /* control: what malloc_trim gives back was free memory */
+    const char *trim = getenv("HS_TRIM");
+    if (trim != NULL && atoi(trim) == samples) {
+      malloc_trim(0);
+      by_mapping(o, "trimmed");
+    }
     fclose(o);
   }
   pthread_mutex_unlock(&lock);
@@ -316,7 +384,10 @@ static void sample(void) {
 static void *writer(void *x) {
   (void)x;
   for (;;) {
-    usleep(250000);
+    usleep(20000);
+    busy = 1;
+    watch();
+    busy = 0;
     if (asked) { asked = 0; sample(); }
   }
   return NULL;

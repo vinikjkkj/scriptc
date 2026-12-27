@@ -25,7 +25,7 @@ const KIND = env("ZAPO_KIND");
 
 const sharedAgent = (): https.Agent => {
   if (KIND === "https") return new HttpsProxyAgent(env("ZAPO_PROXY"));
-  if (KIND === "socks") return new SocksProxyAgent(env("ZAPO_SOCKS"));
+  if (KIND === "socks" || KIND === "socksws") return new SocksProxyAgent(env("ZAPO_SOCKS"));
   return new https.Agent();
 };
 
@@ -37,7 +37,9 @@ const payload = (index: number): Uint8Array => {
 
 async function main(): Promise<void> {
   const agent = sharedAgent();
-  const transports = { ws: KIND === "bare" ? undefined : agent, mediaUpload: agent, mediaDownload: agent };
+  // socksws: one tunnel per session (the socket's), the media of the same traffic dialled directly
+  const media = KIND === "socksws" ? new https.Agent() : agent;
+  const transports = { ws: KIND === "bare" ? undefined : agent, mediaUpload: media, mediaDownload: media };
   const stores = Array.from({ length: SESSIONS }, () => createStore());
   for (let round = 0; round < ROUNDS; round++) {
     const clients: WaClient[] = [];
