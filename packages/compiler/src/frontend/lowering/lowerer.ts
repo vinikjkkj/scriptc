@@ -2669,6 +2669,8 @@ export class Lowerer {
   readonly dynObjectLiterals = new Set<ts.ObjectLiteralExpression>();
   /** Literals being lowered as the plain arm of viewSpreadSplit: the view branch of lowerObjectLiteral stands aside. */
   readonly viewSpreadPlain = new Set<ts.ObjectLiteralExpression>();
+  /** Splits of viewSpreadSplit whose field build is exact only if the target shape's order is re-picked to `spelled`. */
+  readonly spreadOrders: { split: IrExpr; viaDyn: IrExpr; shapeId: string; sourceId: string; spelled: string[]; locKey: string }[] = [];
   /** The subset of dynObjectLiterals whose methods read their own `this`
    * (`const o = { n: 1, inc() { this.n++ } }`): built as a dyn object, with
    * `this` resolving to the ambient receiver a dyn method call binds. */
@@ -7343,7 +7345,33 @@ export class Lowerer {
 
   reconcileKeyOrders(functions: IrFunction[]): void {
     const why = process.env["SCRIPTC_KEYORDER_WHY"] !== undefined;
-    if (this.shapeOrderEvidence.size === 0) return;
+    // A split whose field build the order rewrite below does not justify goes back to the object build, evidence and all.
+    const restore = (p: (typeof this.spreadOrders)[number]): void => {
+      const node = p.split as unknown as Record<string, unknown>;
+      for (const k of Object.keys(node)) delete node[k];
+      Object.assign(node, p.viaDyn);
+      const ev = this.shapeOrderEvidence.get(p.shapeId);
+      if (ev !== undefined) {
+        ev.locs.delete(p.locKey);
+        ev.spellings = new Set([...ev.locs.values()].map((v) => v.join(",")));
+      }
+      if (this.keyRiskLiterals.get(p.locKey)?.why === "order") this.keyRiskLiterals.delete(p.locKey);
+    };
+    if (this.shapeOrderEvidence.size === 0) {
+      this.spreadOrders.forEach(restore);
+      return;
+    }
+    // The object build inside such a split casts to the shape itself: its object already carries the order the field build spells.
+    const guardedChecks = new Set<object>();
+    for (const p of this.spreadOrders) {
+      const find = (n: unknown): void => {
+        if (n === null || typeof n !== "object") return;
+        const o = n as { kind?: unknown; type?: { kind?: string; shapeId?: string } };
+        if (o.kind === "dynCheck" && o.type?.kind === "record" && o.type.shapeId === p.shapeId) guardedChecks.add(n);
+        for (const v of Object.values(n)) find(v);
+      };
+      find(p.viaDyn);
+    }
     // ONE walk over everything the program can emit: every recordLit's
     // shape and loc (completeness) and every dynCheck's target shapes
     // (the run-time-order veto).
@@ -7368,7 +7396,7 @@ export class Lowerer {
           if (!s) litSites.set(t.shapeId, (s = new Set()));
           s.add(this.keyRiskLocKey(loc));
         }
-      } else if (kind === "dynCheck") {
+      } else if (kind === "dynCheck" && !guardedChecks.has(o)) {
         const t = o["type"] as { kind?: string; shapeId?: string; unionId?: string } | undefined;
         if (t?.kind === "record" && typeof t.shapeId === "string") castShapes.add(t.shapeId);
         else if (t?.kind === "union" && typeof t.unionId === "string") {
@@ -7379,8 +7407,14 @@ export class Lowerer {
       }
       for (const v of Object.values(o)) walk(v);
     };
-    walk(functions);
-    walk(this.globalsList);
+    const scan = (): void => {
+      litSites.clear();
+      castShapes.clear();
+      seen.clear();
+      walk(functions);
+      walk(this.globalsList);
+    };
+    scan();
 
     // A WRITE-ORDER-TRACKED BINDING IS A VETO — except when its whole
     // order is KNOWN, and then it is EVIDENCE. The veto is right for the
@@ -7553,6 +7587,19 @@ export class Lowerer {
         );
       }
     };
+    // The source's order is the one the field build spells only if this pass leaves it alone.
+    const spreadAgrees = (p: (typeof this.spreadOrders)[number]): boolean => {
+      const src = this.shapes.get(p.sourceId);
+      return src?.keyOrders === undefined && src?.declaredOrder?.every((n, i) => n === p.spelled[i]) === true;
+    };
+    const pendingSpreads = this.spreadOrders.filter((p) => {
+      const ev = this.shapeOrderEvidence.get(p.shapeId);
+      const agreed = ev !== undefined && !ev.blocked && ev.spellings.size === 1 && ev.spellings.has(p.spelled.join(",")) && !castShapes.has(p.shapeId);
+      if (!agreed) restore(p);
+      return agreed;
+    });
+    // A restored site casts again, and its field literal is gone.
+    if (pendingSpreads.length !== this.spreadOrders.length) scan();
     // PASS 1 — every shape that no fill targets. Their orders are final
     // after this, which is what makes the plans readable.
     for (const [shapeId, ev] of this.shapeOrderEvidence) {
@@ -7566,6 +7613,11 @@ export class Lowerer {
     for (const [shapeId, ev] of this.shapeOrderEvidence) {
       if (!fillTargets.has(shapeId)) continue;
       decide(shapeId, ev);
+    }
+    for (const p of pendingSpreads) {
+      const agreed = spreadAgrees(p) && this.shapes.get(p.shapeId)?.declaredOrder?.join(",") === p.spelled.join(",");
+      if (!agreed) restore(p);
+      if (why) console.error(`[keyorder] ${p.shapeId} SPREAD ${agreed ? "field build" : "object build"} ${p.locKey}`);
     }
     // A literal that spreads a source with several key orders takes the order of the source instance it copies, so its own
     // shape gets one order per source order, and the literal names its order from the source's index at run time.
