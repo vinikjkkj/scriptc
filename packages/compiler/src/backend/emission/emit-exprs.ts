@@ -2,7 +2,7 @@
  * expression lands in a fresh C temp, with RC ownership tracked on the
  * emitter's frames (see the discipline comment in emitter core). */
 import { uc } from "./union-rep.js";
-import { constantLiteralKeys } from "../kindgate.js";
+import { constantLiteralKeys, distinctKeys } from "../kindgate.js";
 import { type Fenced } from "../../ir/suspends.js";
 import { absentRecvMember, absentRegexRecvMember } from "./absent-recv.js";
 import { emitCoroYield } from "./emit-gen-coro.js";
@@ -3468,6 +3468,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // The member count is known, so the table is sized once (one member is already exact).
         if ((e.fields?.length ?? 0) >= 2) E.line(`scr_dyn_obj_reserve(${obj.name}, ${e.fields!.length});`);
         const fixed = constantLiteralKeys(e.fields ?? []);
+        // Distinct constant keys on a fresh object are appended without a search; a repeated one keeps the store that overwrites.
+        const put = fixed !== null && distinctKeys(fixed) ? "scr_dyn_obj_add_lit" : "scr_dyn_obj_set_lit";
         for (const [i, f] of (e.fields ?? []).entries()) {
           if (fixed === null) {
             const k = E.emitExpr(f.key);
@@ -3476,7 +3478,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           } else {
             const bytes = Buffer.from(fixed[i]!, "utf8");
             const v = E.emitExpr(f.value);
-            E.line(`scr_dyn_obj_set_lit(${obj.name}, ${cStringLiteral(bytes)}, ${bytes.length}, scr_dyn_retain(${v.name}));`);
+            E.line(`${put}(${obj.name}, ${cStringLiteral(bytes)}, ${bytes.length}, scr_dyn_retain(${v.name}));`);
           }
         }
         // The namespace builders' snapshot: mutating it would write where

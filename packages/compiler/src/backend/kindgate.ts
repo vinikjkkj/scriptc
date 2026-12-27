@@ -185,6 +185,10 @@ export function soleValueArm(arms: readonly IrType[]): IrType | null {
  * member on an object nothing else has seen, so the store points at the constant instead of copying it. A `__proto__` key
  * sets the prototype, after which a write runs through it, and a computed key may be that one: both keep the keyed write.
  * A key with a lone surrogate keeps it too, having no UTF-8 spelling of its own. */
+export function distinctKeys(keys: readonly string[]): boolean {
+  return new Set(keys).size === keys.length;
+}
+
 export function constantLiteralKeys(fields: readonly { readonly key: IrExpr }[]): string[] | null {
   const keys: string[] = [];
   for (const f of fields) {
