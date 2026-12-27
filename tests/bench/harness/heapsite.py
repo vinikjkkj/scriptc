@@ -177,17 +177,22 @@ if os.path.exists(dumpf + '.hold'):
     for k, v in sorted(agg2.items(), key=lambda kv: -kv[1][0])[:6]:
         if k not in seeds: continue
         print(f'\nCHAIN for {v[0]} B: converted at {k[0][:200]}; {len(seeds[k])} direct references from such holders')
-        i, h = seeds[k][0]
-        print('CHAIN|0|' + show(i))
-        seen, cur, child = {i}, h, i
-        for depth in range(1, 9):
-            at = [o for x, o in zip(bl[child][2], offs.get(child, [])) if x == cur]
-            print(f'CHAIN|{depth}|' + show(cur) + f' points_at_below_from_offset={at}')
-            seen.add(cur)
-            up = [x for x in bl[cur][2] if x not in seen and real(x)]
-            if not up: break
-            for x in up[1:4]: print(f'CHAIN|{depth}+|' + show(x))
-            child, cur = cur, up[0]
+        # every ancestor of the seeds, through any block: the SINKS (no referrer found: a stack, a register, a global or a lost count) and the
+        # ancestors a global points at. Recycling must be off (pool and node parking), or a block's allocation stack is not its content.
+        seen, todo = set(), [h for _, h in seeds[k]]
+        while todo:
+            x = todo.pop()
+            if x in seen or not real(x): continue
+            seen.add(x); todo.extend(bl[x][2])
+        sinks = [x for x in seen if not [u for u in bl[x][2] if real(u)]]
+        glob = [x for x in seen if gl.get(x)]
+        kinds = {}
+        for x in seen:
+            kk = info(bl[x][0])[2].split(' < ')[0]; kinds[kk] = kinds.get(kk, 0) + 1
+        print(f'ANCESTORS {len(seen)} blocks, {len(sinks)} sinks, {len(glob)} pointed at by a global')
+        for kk, n in sorted(kinds.items(), key=lambda kv: -kv[1])[:16]: print(f'ANC|{n}|{kk[:200]}')
+        for x in sorted(sinks, key=lambda x: -bl[x][1])[:8]: print('SINK|' + show(x))
+        for x in sorted(glob, key=lambda x: -bl[x][1])[:8]: print('GLOB|' + show(x))
 
 # HS_WHO=<substring>: who keeps the promises allocated under a program frame of that name. From each, the first holder, then its holder, five levels.
 if os.environ.get('HS_WHO') and os.path.exists(dumpf + '.hold'):
