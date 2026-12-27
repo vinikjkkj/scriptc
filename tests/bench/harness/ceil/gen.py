@@ -87,10 +87,10 @@ def emit(es6, oneof):
       else: d.append('      case %d: m.%s && m.%s.length || (m.%s = []); m.%s.push(decode%s(r, r.uint32())); break' % (n, f, f, f, f, t[2:]))
     d += ['      default: throw new Error("tag " + tag)', '    }', '  }', '  return m', '}']
     o.extend(d)
-  for name, _f in MSGS: o.append('exports.%s = %s' % (name, name))
+  for name, _f in MSGS: o.append('exports.new%s = function () { return new %s() }' % (name, name))
   o.append('exports.decode = function (b) { return decodeRec(new Reader(b), b.length) }')
   o.append('exports.encode = function (m) { return encodeRec(m, new Writer()).finish() }')
   return '\n'.join(o) + '\n'
 for es6, oneof, n in ((False, 'define', 'es5'), (True, 'define', 'es6'), (False, 'none', 'es5n'), (True, 'none', 'es6n'), (True, 'accessor', 'es6a'), (True, 'ctor', 'es6c'), (True, 'typed', 'es6t')):
   open('%s/%s.js' % (sys.argv[1], n), 'w').write(emit(es6, oneof))
-  open('%s/%s.d.ts' % (sys.argv[1], n), 'w').write('export declare function decode(b: Uint8Array): object\nexport declare function encode(m: object): Uint8Array\nexport declare const ChainKey: any\nexport declare const Chain: any\nexport declare const Session: any\nexport declare const Rec: any\n')
+  open('%s/%s.d.ts' % (sys.argv[1], n), 'w').write('export declare function decode(b: Uint8Array): object\nexport declare function encode(m: object): Uint8Array\nexport declare function newChainKey(): any\nexport declare function newChain(): any\nexport declare function newSession(): any\nexport declare function newRec(): any\n')

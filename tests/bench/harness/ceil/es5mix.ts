@@ -1,4 +1,4 @@
-import { Rec, Session, Chain, ChainKey } from './es/es5'
+import { newRec, newSession, newChain, newChainKey } from './es/es5'
 import { PAYLOAD, N, report } from './common'
 // Upper bound of typing only what a whole-program proof could reach: Reader and Writer (and Op, State) are typed classes with direct calls;
 // the message objects are the same untyped ones es5.js builds (prototype defaults and oneof accessors), so every field stays dynamic.
@@ -126,15 +126,17 @@ function encodeChainKey(m: any, w: Writer): Writer {
 }
 function decodeChainKey(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new ChainKey()
+  const m: any = newChainKey()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        ;(m.index = r.uint32()), m._index = 'index'
+        m.index = r.uint32()
+        m._index = 'index'
         break
       case 2:
-        ;(m.key = r.bytes()), m._key = 'key'
+        m.key = r.bytes()
+        m._key = 'key'
         break
       default:
         throw new Error('tag ' + tag)
@@ -151,18 +153,21 @@ function encodeChain(m: any, w: Writer): Writer {
 }
 function decodeChain(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new Chain()
+  const m: any = newChain()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        ;(m.senderRatchetKey = r.bytes()), m._senderRatchetKey = 'senderRatchetKey'
+        m.senderRatchetKey = r.bytes()
+        m._senderRatchetKey = 'senderRatchetKey'
         break
       case 2:
-        ;(m.senderRatchetKeyPrivate = r.bytes()), m._senderRatchetKeyPrivate = 'senderRatchetKeyPrivate'
+        m.senderRatchetKeyPrivate = r.bytes()
+        m._senderRatchetKeyPrivate = 'senderRatchetKeyPrivate'
         break
       case 3:
-        ;(m.chainKey = decodeChainKey(r, r.uint32())), m._chainKey = 'chainKey'
+        m.chainKey = decodeChainKey(r, r.uint32())
+        m._chainKey = 'chainKey'
         break
       case 4:
         if (!(m.messageKeys && m.messageKeys.length)) m.messageKeys = []
@@ -189,40 +194,49 @@ function encodeSession(m: any, w: Writer): Writer {
 }
 function decodeSession(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new Session()
+  const m: any = newSession()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        ;(m.sessionVersion = r.uint32()), m._sessionVersion = 'sessionVersion'
+        m.sessionVersion = r.uint32()
+        m._sessionVersion = 'sessionVersion'
         break
       case 2:
-        ;(m.localIdentityPublic = r.bytes()), m._localIdentityPublic = 'localIdentityPublic'
+        m.localIdentityPublic = r.bytes()
+        m._localIdentityPublic = 'localIdentityPublic'
         break
       case 3:
-        ;(m.remoteIdentityPublic = r.bytes()), m._remoteIdentityPublic = 'remoteIdentityPublic'
+        m.remoteIdentityPublic = r.bytes()
+        m._remoteIdentityPublic = 'remoteIdentityPublic'
         break
       case 4:
-        ;(m.rootKey = r.bytes()), m._rootKey = 'rootKey'
+        m.rootKey = r.bytes()
+        m._rootKey = 'rootKey'
         break
       case 5:
-        ;(m.previousCounter = r.uint32()), m._previousCounter = 'previousCounter'
+        m.previousCounter = r.uint32()
+        m._previousCounter = 'previousCounter'
         break
       case 6:
-        ;(m.senderChain = decodeChain(r, r.uint32())), m._senderChain = 'senderChain'
+        m.senderChain = decodeChain(r, r.uint32())
+        m._senderChain = 'senderChain'
         break
       case 7:
         if (!(m.receiverChains && m.receiverChains.length)) m.receiverChains = []
         m.receiverChains.push(decodeChain(r, r.uint32()))
         break
       case 10:
-        ;(m.remoteRegistrationId = r.uint32()), m._remoteRegistrationId = 'remoteRegistrationId'
+        m.remoteRegistrationId = r.uint32()
+        m._remoteRegistrationId = 'remoteRegistrationId'
         break
       case 11:
-        ;(m.localRegistrationId = r.uint32()), m._localRegistrationId = 'localRegistrationId'
+        m.localRegistrationId = r.uint32()
+        m._localRegistrationId = 'localRegistrationId'
         break
       case 13:
-        ;(m.aliceBaseKey = r.bytes()), m._aliceBaseKey = 'aliceBaseKey'
+        m.aliceBaseKey = r.bytes()
+        m._aliceBaseKey = 'aliceBaseKey'
         break
       default:
         throw new Error('tag ' + tag)
@@ -237,12 +251,13 @@ function encodeRec(m: any, w: Writer): Writer {
 }
 function decodeRec(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new Rec()
+  const m: any = newRec()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
       case 1:
-        ;(m.currentSession = decodeSession(r, r.uint32())), m._currentSession = 'currentSession'
+        m.currentSession = decodeSession(r, r.uint32())
+        m._currentSession = 'currentSession'
         break
       case 2:
         if (!(m.previousSessions && m.previousSessions.length)) m.previousSessions = []
