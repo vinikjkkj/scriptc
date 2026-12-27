@@ -25,7 +25,7 @@ if [ "${driver%-llvm}" = agents ]; then
 fi
 if [ "$driver" = rows ]; then
   wt=$(cd "$(dirname "$cli")/../../.." && pwd); tmp=$(mktemp -d); rc=0; : > "$out.txt"
-  while read -r row; do
+  while read -r row reps; do
     [ -n "$row" ] || continue
     src=$(ls "$wt"/tests/corpus/$row-*) || { rc=1; continue; }
     ( cd "$wt" && timeout 60 node "$src" ) > "$tmp/$row.node" 2>/dev/null
@@ -33,9 +33,12 @@ if [ "$driver" = rows ]; then
       if ! node "$cli" build "$src" --backend $b -o "$tmp/$row-$b" > "$tmp/$row-$b.log" 2>&1; then
         echo "$row $b REFUSED"; grep -A6 'error SC' "$tmp/$row-$b.log" | head -20; rc=1; continue
       fi
-      SCRIPTC_RC_AUDIT=1 timeout 60 "$tmp/$row-$b" > "$tmp/$row-$b.out" 2>&1
-      if cmp -s "$tmp/$row.node" "$tmp/$row-$b.out"; then echo "$row $b SAME ($(wc -l < "$tmp/$row.node") lines)"
-      else echo "$row $b DIFFERS"; diff "$tmp/$row.node" "$tmp/$row-$b.out" | head -20; rc=1; fi
+      for i in $(seq "${reps:-1}"); do
+        SCRIPTC_RC_AUDIT=1 timeout 60 "$tmp/$row-$b" > "$tmp/$row-$b.out" 2>&1
+        code=$?
+        if cmp -s "$tmp/$row.node" "$tmp/$row-$b.out"; then echo "$row $b run $i SAME ($(wc -l < "$tmp/$row.node") lines, exit $code)"
+        else echo "$row $b run $i DIFFERS (exit $code)"; diff "$tmp/$row.node" "$tmp/$row-$b.out" | head -20; rc=1; fi
+      done
     done
   done < rows.txt >> "$out.txt"
   json=packages/compiler/test/ts7/baselines/order-parity.json
