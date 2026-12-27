@@ -2925,6 +2925,9 @@ export interface IrGlobal {
   /** A CommonJS export a require cycle can call before its statement ran: the call reads the slot, still NULL, before it evaluates the
    * arguments and then throws Node's TypeError (lower-cycleflags.ts), so the read's retain tests it. */
   unattached?: true;
+  /** A module-scope `const`: written only by its own declaration, so no call, getter or re-entered function can replace the value and a
+   * read that only looks at it may borrow it from the slot. */
+  fixed?: true;
 }
 
 export interface IrLocal {
