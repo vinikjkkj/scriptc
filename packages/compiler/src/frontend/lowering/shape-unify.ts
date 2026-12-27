@@ -287,6 +287,9 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     return component.some((x) => L.completedSpreadSites.some((site) => site.shapeId === x)) ? "spread" : null;
   };
 
+  /** The record shapes each struct view (recordSrcView) reads, by target shape; collected on first need. */
+  let viewed: Map<string, Set<string>> | null = null;
+
   /** Would merging these two components hold? The answer is a merged field
    * list, or a reason it is not one. */
   const tryMerge = (
@@ -326,6 +329,15 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     // source's fields at identical types, and a carried member would change that type. The carry edge then stays a struct view of the
     // wide struct, which is exact and never crosses the dyn boundary.
     if (carries) for (const m of ms) if (!L.carryShapes.has(m) && L.isStructViewTarget(m) && names.length > ownFields(m).length) return `carry-grows-a-view-target ${m}`;
+    // Nor may it grow a member a viewed source lacks, carried or not: the view would read a field that is not in the struct.
+    viewed ??= collectViewSources(functions, L);
+    for (const m of ms) {
+      for (const src of viewed.get(m) ?? []) {
+        if (ms.includes(src)) continue;
+        const have = new Map(ownFields(src).map((f) => [f.name, canon(f.type)]));
+        for (const f of byName.values()) if (have.get(f.name) !== canon(f.type)) return `grows-a-viewed-target ${m} ${f.name}`;
+      }
+    }
     for (const m of ms) {
       if (!carries && names.length - ownFields(m).length > GROWTH_CAP) return `over-cap ${m} +${names.length - ownFields(m).length}`;
     }
@@ -867,6 +879,31 @@ function collectDropNames(functions: IrFunction[], L: Lowerer, out: Map<string, 
   };
   walk(functions);
   walk(L.globalsList);
+}
+
+function collectViewSources(functions: IrFunction[], L: Lowerer): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const seen = new Set<object>();
+  const walk = (n: unknown): void => {
+    if (n === null || typeof n !== "object" || seen.has(n)) return;
+    seen.add(n);
+    if (Array.isArray(n)) {
+      for (const x of n) walk(x);
+      return;
+    }
+    const o = n as Record<string, unknown>;
+    // A class source is not a shape this pass merges.
+    if (o["kind"] === "recordSrcView" && L.shapes.has(o["srcShapeId"] as string)) {
+      const to = o["shapeId"] as string;
+      const from = out.get(to) ?? new Set<string>();
+      from.add(o["srcShapeId"] as string);
+      out.set(to, from);
+    }
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(functions);
+  walk(L.globalsList);
+  return out;
 }
 
 /** The whole-IR rewrite: every shape id its component's canonical id, every
