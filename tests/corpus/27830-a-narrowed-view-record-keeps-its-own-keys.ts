@@ -16,9 +16,6 @@ function decode(): Wide {
 function show(label: string, value: Omit<Wide, 'messages'>): void {
   console.log(label, Object.keys(value).join(), 'messages' in value, 'newJid' in value, 'pinned' in value, value.newJid === null, value.name)
   console.log(label, JSON.stringify(value), Object.keys({ ...value }).join())
-  const seen: string[] = []
-  for (const k in value) seen.push(k)
-  console.log(label, seen.join())
 }
 
 function deliver(item: Item): void {
