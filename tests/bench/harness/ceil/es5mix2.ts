@@ -9,11 +9,12 @@ function writeByte(val: any, buf: any, pos: any): void {
   buf[pos] = val & 255
 }
 function writeVarint32(val: any, buf: any, pos: any): void {
-  while (val > 127) {
-    buf[pos++] = (val & 127) | 128
-    val >>>= 7
+  let v: number = val
+  while (v > 127) {
+    buf[pos++] = (v & 127) | 128
+    v >>>= 7
   }
-  buf[pos] = val
+  buf[pos] = v
 }
 function writeBytes(val: any, buf: any, pos: any): void {
   buf.set(val, pos)
