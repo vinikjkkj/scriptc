@@ -120,6 +120,11 @@ RAN=1
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "run.mjs failed"; FAILED=1; }
 summary "$BENCH_WORK/result"
+# lab: live bytes at the phase marks, every cycle object through malloc
+if gcc -O2 -fPIC -shared -o /tmp/livemem.so "$BENCH_DIR/harness/livemem.c" -ldl; then
+  LD_PRELOAD=/tmp/livemem.so SCR_CYCLE_ARENA=0 SCR_CYCLE_ARENA_VM=0 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store "$store" --out "$BENCH_WORK/memres" --reps 3 "${arms[@]}" || echo "livemem run failed"
+  echo MEMLOG-BEGIN; cat /tmp/mem.log; grep "^|" "$BENCH_WORK/memres/summary.md"; echo MEMLOG-END
+fi
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
 report "$BENCH_WORK/result"
 # lab counters (extra_env pointing @OUT@/x.txt at a file) reach the log too: every *.txt under artifacts/, capped, between LABECHO markers
