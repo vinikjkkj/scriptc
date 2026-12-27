@@ -2205,6 +2205,19 @@ void scr_cyc_on_dead(void *obj) {
   SCR_CYC_CLR_BUFFERED(h);
 }
 
+/* A teardown releases untraced payloads (an abort signal's reason), which can leave a new candidate behind for the NEXT pass. A running program gets
+ * that pass from its next trigger; at exit there is none, so run passes until the buffer stays empty. Each pass takes one more link of a chain of
+ * such payloads; a buffer that never empties is a collector defect and is reported as one. */
+void scr_collect_cycles_settled(void) {
+  for (long pass = 0; scr_nroots != 0 && scr_cyc_floor != SIZE_MAX; pass++) {
+    if (pass == 1000000) {
+      fputs("scriptc: cycle collection did not settle at exit\n", stderr);
+      abort();
+    }
+    scr_collect_cycles();
+  }
+}
+
 /* The cold half of scr_cyc_on_release, one function so the minimal program links one: (1) with `obj`, the candidate buffer is full: double it and insert `obj`
  * (the caller has already bought the header); (2) the trigger test, reached when the inline compare says the buffered count is at or above the limit, or after
  * a growth: the exact condition the release path always had (`nroots >= max(live / PACE, base)` outside a pass), plus the one-time read of the env. Out of

@@ -32518,6 +32518,12 @@
     "<repo>/tests/corpus/27570-untyped-map-and-set-string-keys.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27780-aborts-between-timers-free-their-errors.ts": {
+   "order": [
+    "<repo>/tests/corpus/27780-aborts-between-timers-free-their-errors.ts"
+   ],
+   "diags": []
   }
  }
 }
