@@ -21614,6 +21614,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27661-a-typed-socket-warns-about-a-listener-leak.ts": {
+   "order": [
+    "<repo>/tests/corpus/27661-a-typed-socket-warns-about-a-listener-leak.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27662-http-sockets-count-the-listeners-node-keeps-on-them.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27662-http-sockets-count-the-listeners-node-keeps-on-them.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2767-arguments-with-declared-parameters.cjs": {
    "order": [
     "<repo>/tests/corpus/2767-arguments-with-declared-parameters.cjs"
