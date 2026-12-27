@@ -42,7 +42,7 @@ function run(label: string, server: (c: net.Socket) => void, client: (s: net.Soc
       server(c);
     });
     srv.listen(0, "127.0.0.1", () => {
-      const port = (srv.address() as net.AddressInfo).port;
+      const port = (srv.address() as any).port;
       const s: net.Socket = net.connect(port, "127.0.0.1", () => {
         if (connected) client(s);
       });
@@ -101,10 +101,7 @@ async function main(): Promise<void> {
     s.destroy();
   }, false);
   await run("peer reset", (c) => {
-    c.once("data", () => {
-      c.pause();
-      setTimeout(() => c.destroy(), 100);
-    });
+    c.on("data", () => c.destroy());
   }, (s) => {
     write(s, "reset w1", big);
     write(s, "reset w2", big);
