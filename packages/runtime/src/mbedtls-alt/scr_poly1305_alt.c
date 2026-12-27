@@ -12,7 +12,7 @@
 #include <immintrin.h>
 #include <string.h>
 
-int scr_cc_has_avx2(void); /* scr_chacha_alt.c */
+int scr_cc_width(void); /* scr_chacha_alt.c */
 
 #define SCR_P_M44 0xfffffffffffULL
 #define SCR_P_M42 0x3ffffffffffULL
@@ -151,7 +151,7 @@ __attribute__((target("avx2"))) static void scr_p_blocks_avx2(const uint64_t pow
 static void scr_p_blocks(mbedtls_poly1305_context *ctx, const unsigned char *in, size_t blocks, uint64_t hibit) {
   uint64_t h[3] = {ctx->h[0], ctx->h[1], ctx->h[2]};
   uint64_t m[3];
-  if (blocks >= 16 && hibit != 0 && scr_cc_has_avx2()) {
+  if (blocks >= 16 && hibit != 0 && scr_cc_width() >= 256) {
     const size_t n = blocks & ~(size_t)3;
     scr_p_blocks_avx2((const uint64_t (*)[3])ctx->r, h, in, n);
     in += 16 * n, blocks -= n;

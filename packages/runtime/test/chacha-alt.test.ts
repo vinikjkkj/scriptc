@@ -13,8 +13,8 @@ const mbedtls = join(testDir, "../vendor/mbedtls");
 const alt = join(testDir, "../src/mbedtls-alt");
 
 // scriptc replaces mbedTLS's ChaCha20 and Poly1305 on x86-64. test_chacha_alt.c holds them against mbedTLS's own on random inputs,
-// once with the eight-block AVX2 path and once without it, and its AEAD cases are sealed again with Node.
-const variants: [string, string[]][] = [["avx2", []], ["ssse3", ["-DSCR_CHACHA_NO_AVX2"]]];
+// with the widest path the CPU has, without AVX-512 and without AVX2, and its AEAD cases are sealed again with Node.
+const variants: [string, string[]][] = [["widest", []], ["avx2", ["-DSCR_CHACHA_NO_AVX512"]], ["ssse3", ["-DSCR_CHACHA_NO_AVX2"]]];
 const bin = (name: string): string => join(testDir, "build", `test_chacha_alt_${name}${exeSuffix}`);
 
 beforeAll(async () => {
@@ -38,6 +38,9 @@ test.each(variants)("tls chacha20-poly1305 (%s): mbedTLS's own code and Node on 
   const { stdout } = await execFileAsync(bin(name), [], { maxBuffer: 1 << 26 });
   const lines = stdout.trim().split(/\r?\n/);
   expect(lines.at(-1)).toBe("chacha ok");
+  /* which path ran: without this a runner that lacks AVX-512 would prove nothing about it */
+  console.log(name, lines.find((l) => l.startsWith("PATH ")));
+  if (name === "ssse3") expect(lines).toContain("PATH 128");
   let cases = 0;
   for (const line of lines) {
     if (!line.startsWith("CASE ")) continue;
