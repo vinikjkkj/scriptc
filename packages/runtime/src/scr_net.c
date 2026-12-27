@@ -6067,6 +6067,12 @@ static void scr_net_dispatch(void) {
               } else {
                 s->t_want_write = false;
                 scr_net_sock_flush(s);
+                /* A write that went out here is answered here: left to the sweep, its callback came after the rest of the
+                 * batch, and a peer in this process could read the bytes and the end behind them first. A failure keeps the
+                 * sweep's order, after the 'error' is made. */
+                if (!scr_exc_pending() && s->fd >= 0 && s->wlen == s->whead && !s->pending_err && !s->emit_close) {
+                  scr_net_sock_fire_writes(s);
+                }
               }
             }
           }
