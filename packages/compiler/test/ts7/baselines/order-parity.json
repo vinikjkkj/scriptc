@@ -21974,6 +21974,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27960-spread-into-a-reordered-shape.ts": {
+   "order": [
+    "<repo>/tests/corpus/27960-spread-into-a-reordered-shape.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
