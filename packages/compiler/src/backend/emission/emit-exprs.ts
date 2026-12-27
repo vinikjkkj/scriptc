@@ -7694,8 +7694,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_bytes_mark_dataview(${arg(0)})`);
           case "bytes.isDataView":
             return finish(`scr_bytes_is_dataview(${arg(0)})`);
-          case "bytes.hasOwn":
-            return finish(`scr_bytes_has_own(${arg(0)})`);
+          case "bytes.takesNative":
+            return finish(`scr_bytes_takes_native(${arg(0)}, ${arg(1)})`);
           case "bytes.isBuffer":
             return finish(`scr_bytes_is_buffer(${arg(0)}, ${arg(1)})`);
           case "dyn.isBuffer":

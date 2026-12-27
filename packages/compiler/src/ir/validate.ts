@@ -1278,7 +1278,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "bytes.markPlain": { argTypes: [BYTES_U8], result: BYTES_U8 },
   "bytes.markDataView": { argTypes: [BYTES_U8], result: BYTES_U8 },
   "bytes.isBuffer": { argTypes: [BYTES_U8, STRING], result: BOOL },
-  "bytes.hasOwn": { argTypes: [BYTES_U8], result: BOOL },
+  "bytes.takesNative": { argTypes: [BYTES_U8, F64], result: BOOL },
   "dyn.isBuffer": { argTypes: [DYN, STRING], result: BOOL },
   "bytes.isDataView": { argTypes: [BYTES_U8], result: BOOL },
   "bytes.isPlainU8": { argTypes: [BYTES_U8, STRING], result: BOOL },

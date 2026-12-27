@@ -5574,8 +5574,9 @@ export type IrLibFn =
   | "bytes.markBuffer"
   | "bytes.markPlain"
   | "bytes.isBuffer"
-  /** Whether a bytes value holds any own named property (borrows, never throws). */
-  | "bytes.hasOwn"
+  /** Whether a bytes value takes the native method directly: no own named property, and the flavor the second argument names (0 any
+   * typed array, 1 plain, 2 Buffer). Borrows, never throws. */
+  | "bytes.takesNative"
   /** Buffer.isBuffer over a checked-dynamic value: false for every kind but
    * a bytes box, whose flavor stamp answers (borrows; throws only for an
    * unclassified producer, like bytes.isBuffer). */

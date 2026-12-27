@@ -8807,10 +8807,17 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
     return ts.forEachChild(e, (c) => (lowersTwice(c) ? undefined : true)) !== true;
   }
 
-  /** A gated call, decided by the value: only a receiver that holds an own property can shadow the native method, so every other receiver
-   * takes the direct intrinsic. Null when the call has no direct form to split with. */
+  /** A gated call, decided by the value. The direct intrinsic is exact only when the value holds no own property AND its run-time flavor is
+   * the one the static type chose the method for (a Buffer held as Uint8Array slices into a view and decodes its toString; a Uint8Array
+   * asserted to Buffer joins its elements), so every other value keeps the dynamic call, which asks the value. subarray means the same in
+   * both flavors. Null when the call has no direct form to split with. */
   function splitOwnGatedCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, receiverIr: IrType): IrExpr | null {
     if (!OWN_GATE_SPLIT.has(access.name.text) || L.exprOverrides.has(access.expression) || !call.arguments.every(lowersTwice)) return null;
+    const name = access.name.text;
+    const onBuffer = bytesMemberDeclaredOnBuffer(L, access);
+    if (name === "toString" && !onBuffer) return null;
+    // 0: any flavor, 1: a plain typed array, 2: a Buffer
+    const flavor = name === "subarray" ? 0 : onBuffer ? 2 : 1;
     const loc = locOf(call);
     const stmts: IrStmt[] = [];
     const lowered = L.coerceToExpected(L.lowerExpr(access.expression), receiverIr);
@@ -8843,9 +8850,9 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
     if (fast === null || (fast.type.kind !== "bytes" && fast.type.kind !== "string")) return null;
     const result: IrExpr = {
       kind: "ternary",
-      cond: { kind: "libCall", fn: "bytes.hasOwn", args: [ref()], type: BOOL, loc },
-      then: { kind: "dynCheck", value: slow, type: fast.type, loc },
-      else_: fast,
+      cond: { kind: "libCall", fn: "bytes.takesNative", args: [ref(), { kind: "numLit", value: flavor, type: F64, loc }], type: BOOL, loc },
+      then: fast,
+      else_: { kind: "dynCheck", value: slow, type: fast.type, loc },
       type: fast.type,
       loc,
     };
