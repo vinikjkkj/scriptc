@@ -39,7 +39,7 @@ copy[0] = 9;
 console.log(real.join(","), copy.join(","), real.toString());
 // a plain Uint8Array asserted to be a Buffer
 const posing = new Uint8Array([5, 6, 7]) as Buffer;
-console.log(posing.toString(), String(posing.subarray(1, 2).length));
+console.log(posing.toString(), posing.subarray(1, 2).toString());
 
 let receivers = 0;
 let args = 0;

@@ -8810,7 +8810,11 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
   /** A gated call, decided by the value. The direct intrinsic is exact only when the value holds no own property AND its run-time flavor is
    * the one the static type chose the method for (a Buffer held as Uint8Array slices into a view and decodes its toString; a Uint8Array
    * asserted to Buffer joins its elements), so every other value keeps the dynamic call, which asks the value. subarray means the same in
-   * both flavors. Null when the call has no direct form to split with. */
+   * both flavors. Null when the call has no direct form to split with.
+   *
+   * The answer is DYN, as the dynamic call's is: an own method may answer anything, and a consumer that takes any value (a template,
+   * String()) must see what it answered. A consumer that asks for the method's own type gets the typed form (L.ownSplitTyped), where the
+   * check sits on the dynamic arm alone and the direct arm boxes nothing. */
   function splitOwnGatedCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, receiverIr: IrType): IrExpr | null {
     if (!OWN_GATE_SPLIT.has(access.name.text) || L.exprOverrides.has(access.expression) || !call.arguments.every(lowersTwice)) return null;
     const name = access.name.text;
@@ -8820,7 +8824,9 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
     const flavor = name === "subarray" ? 0 : onBuffer ? 2 : 1;
     const loc = locOf(call);
     const stmts: IrStmt[] = [];
-    const lowered = L.coerceToExpected(L.lowerExpr(access.expression), receiverIr);
+    const lowered = L.lowerExpr(access.expression);
+    // A receiver that is itself dynamic is handed to the method as it is, by the dynamic call.
+    if (!typeEquals(lowered.type, receiverIr)) return null;
     let ref: () => IrExpr;
     if (lowered.kind === "varRef") ref = () => ({ ...lowered });
     else {
@@ -8848,15 +8854,14 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
       L.exprOverrides.delete(access.expression);
     }
     if (fast === null || (fast.type.kind !== "bytes" && fast.type.kind !== "string")) return null;
-    const result: IrExpr = {
-      kind: "ternary",
-      cond: { kind: "libCall", fn: "bytes.takesNative", args: [ref(), { kind: "numLit", value: flavor, type: F64, loc }], type: BOOL, loc },
-      then: fast,
-      else_: { kind: "dynCheck", value: slow, type: fast.type, loc },
-      type: fast.type,
-      loc,
+    const cond: IrExpr = { kind: "libCall", fn: "bytes.takesNative", args: [ref(), { kind: "numLit", value: flavor, type: F64, loc }], type: BOOL, loc };
+    const wrap = (then: IrExpr, else_: IrExpr, type: IrType): IrExpr => {
+      const result: IrExpr = { kind: "ternary", cond, then, else_, type, loc };
+      return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type, loc };
     };
-    return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type: fast.type, loc };
+    const answer = wrap(L.coerceToExpected(fast, DYN), slow, DYN);
+    L.ownSplitTyped.set(answer, wrap(fast, { kind: "dynCheck", value: slow, type: fast.type, loc }, fast.type));
+    return answer;
   }
 
   export function lowerBytesMethodCall(L: Lowerer, call: ts.CallExpression,

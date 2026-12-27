@@ -9892,7 +9892,12 @@ export class Lowerer {
     return out;
   }
 
+  /** A split own-property call's DYN answer -> the same call typed as the method's own type (lower-containers splitOwnGatedCall). */
+  readonly ownSplitTyped = new WeakMap<IrExpr, IrExpr>();
+
   coerceToExpected(expr: IrExpr, expected: IrType): IrExpr {
+    const typed = this.ownSplitTyped.get(expr);
+    if (typed !== undefined && typeEquals(typed.type, expected)) return typed;
     // An index-signature keyed read into a DYN slot reads at that slot's
     // width, so an absent key answers undefined the way JS does instead of
     // trapping (recordKeyReadAtSlotWidth). It runs first because the
