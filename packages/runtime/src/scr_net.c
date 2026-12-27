@@ -825,6 +825,7 @@ struct ScrNetSocket {
   struct ScrNetSocket *errtick_next; /* destroy(err): the 'error' event rides one nextTick, like Node's emitErrorNT */
   bool errtick_queued;
   bool max_set;
+  unsigned char role; /* SCR_NET_ROLE_* */
   unsigned fwarned; /* leak warning printed, per fixed list */
   double max_listeners;
   /* end(callback)/write(chunk, callback): 'finish'-shaped callbacks fire
@@ -1166,6 +1167,8 @@ ssize_t scr_net_write_nosig(int fd, const void *buf, size_t len) { return scr_ne
 static bool scr_net_sock_looking_up(const ScrNetSocket *s) {
   return s->fd < 0 && s->lookup_wait && !s->emit_close && !s->close_emitted;
 }
+
+static void scr_net_sock_listen(ScrNetSocket *s, ScrNetLs *ls, int fixed, ScrClosure *cb, void *fn, bool once);
 
 static void scr_net_sock_timer_arm(ScrNetSocket *s) {
   if (scr_net_poller == NULL || (s->fd < 0 && !s->lookup_wait) || s->timeout_ms <= 0) return;
@@ -4450,7 +4453,7 @@ void scr_net_sock_on_finish_opt(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool 
     scr_closure_release(cb);
     return;
   }
-  scr_net_ls_add(&s->finish_ls, cb, NULL, once);
+  scr_net_sock_listen(s, &s->finish_ls, 7, cb, NULL, once);
   if (s->wr_done) s->finish_pending = true; /* already finished: next sweep */
 }
 
@@ -4526,7 +4529,7 @@ void scr_net_sock_on_timeout(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool onc
     scr_closure_release(cb);
     return;
   }
-  scr_net_ls_add(&s->timeout_ls, cb, NULL, once);
+  scr_net_sock_listen(s, &s->timeout_ls, 5, cb, NULL, once);
 }
 
 /* socket.setTimeout(ms) as an expression: Node answers the socket (`return
@@ -4666,7 +4669,7 @@ void scr_net_sock_on_readable(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool on
     scr_closure_release(cb);
     return;
   }
-  scr_net_ls_add(&s->readable_ls, cb, NULL, once);
+  scr_net_sock_listen(s, &s->readable_ls, 6, cb, NULL, once);
   scr_net_sock_update_read(s);
 }
 
@@ -4784,7 +4787,7 @@ void scr_net_sock_on_data(ScrNetSocket *s, ScrClosure *cb /*moves*/, ScrNetDataF
   }
   /* the first 'data' listener of a stream whose flow was never decided starts it: Node's 'resume' follows a tick later */
   const bool starts_flow = !s->user_paused && !s->flowing && s->data_ls.n == 0 && !s->pipe_dst && s->readable_ls.n == 0;
-  scr_net_ls_add(&s->data_ls, cb, (void *)fn, once);
+  scr_net_sock_listen(s, &s->data_ls, 0, cb, (void *)fn, once);
   scr_net_sock_update_read(s);
   if (starts_flow && s->nxev > 0 && scr_net_dyn_queue_resume != NULL) scr_net_dyn_queue_resume(s);
 }
@@ -4794,7 +4797,7 @@ void scr_net_sock_on_end(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool once) {
     scr_closure_release(cb);
     return;
   }
-  scr_net_ls_add(&s->end_ls, cb, NULL, once);
+  scr_net_sock_listen(s, &s->end_ls, 1, cb, NULL, once);
 }
 
 void scr_net_sock_on_close(ScrNetSocket *s, ScrClosure *cb /*moves*/, ScrNetCloseFn fn,
@@ -4803,7 +4806,7 @@ void scr_net_sock_on_close(ScrNetSocket *s, ScrClosure *cb /*moves*/, ScrNetClos
     scr_closure_release(cb);
     return;
   }
-  scr_net_ls_add(&s->close_ls, cb, (void *)fn, once);
+  scr_net_sock_listen(s, &s->close_ls, 2, cb, (void *)fn, once);
 }
 
 /* The `hadError` adapter. The listener owns a plain bool -- nothing to
@@ -4824,7 +4827,7 @@ void scr_net_sock_on_error(ScrNetSocket *s, ScrClosure *cb /*moves*/, ScrChildEr
     scr_closure_release(cb);
     return;
   }
-  scr_net_ls_add(&s->err_ls, cb, (void *)fn, once);
+  scr_net_sock_listen(s, &s->err_ls, 3, cb, (void *)fn, once);
 }
 
 void scr_net_sock_on_connect(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool once) {
@@ -4836,7 +4839,7 @@ void scr_net_sock_on_connect(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool onc
       scr_closure_release(cb);
       return;
     }
-    scr_net_ls_add(&s->conn_ls, cb, NULL, once);
+    scr_net_sock_listen(s, &s->conn_ls, 4, cb, NULL, once);
     return;
   }
   if (s->close_emitted || (!s->connecting && s->fd < 0)) {
@@ -4849,7 +4852,7 @@ void scr_net_sock_on_connect(ScrNetSocket *s, ScrClosure *cb /*moves*/, bool onc
     scr_closure_release(cb);
     return;
   }
-  scr_net_ls_add(&s->conn_ls, cb, NULL, once);
+  scr_net_sock_listen(s, &s->conn_ls, 4, cb, NULL, once);
 }
 
 /* tls.connect over an open socket: the listener waits for the handshake, which fires the connect list. */
@@ -4947,6 +4950,8 @@ void scr_net_sock_set_native_reader(ScrNetSocket *s, ScrNetNativeDataFn data,
   scr_net_sock_update_read(s);
 }
 
+void scr_net_sock_set_role(ScrNetSocket *s, int role) { s->role = (unsigned char)role; }
+
 void scr_net_sock_set_native_idle(ScrNetSocket *s, ScrNetNativeIdleFn idle) {
   s->native_idle = idle;
 }
@@ -4966,6 +4971,7 @@ void scr_net_sock_clear_native_reader(ScrNetSocket *s) {
   s->native_closed = NULL;
   s->native_err = NULL;
   s->native_idle = NULL;
+  s->role = SCR_NET_ROLE_PLAIN; /* Node removes its own listeners from a socket it hands over */
   scr_net_sock_update_read(s);
 }
 
@@ -6215,38 +6221,80 @@ static void scr_net_queue_resume(ScrNetSocket *s) {
   }
 }
 
-/* After a registration: the order stamp eventNames() reads, and Node's one-time leak warning. */
+/* How many listeners Node itself keeps on a socket for `name`, measured on Node 24.15: they count towards the leak
+ * warning and listenerCount(). */
+static size_t scr_net_node_listeners(const ScrNetSocket *s, const char *name) {
+  const bool tls = s->tops != NULL, accepted = s->server != NULL;
+  const bool server = s->role == SCR_NET_ROLE_HTTP_SERVER, client = s->role == SCR_NET_ROLE_HTTP_CLIENT;
+  const bool pooled = s->role == SCR_NET_ROLE_HTTP_FREE;
+  const bool idle = server && s->native_idle != NULL && s->native_idle(s->native_ctx);
+  if (strcmp(name, "end") == 0) {
+    if (server || client) return 2;
+    if (pooled) return 1;
+    return tls && !accepted ? 2 : 1;
+  }
+  if (strcmp(name, "close") == 0) {
+    size_t n = idle || pooled ? 1 : server || client ? 2 : 0;
+    if (tls) n += server || client || pooled ? 2 : accepted ? 2 : 1;
+    return n;
+  }
+  if (strcmp(name, "error") == 0) {
+    size_t n = server || client || pooled ? 1 : 0;
+    if (tls && accepted) n++;
+    return n;
+  }
+  if (strcmp(name, "data") == 0) {
+    size_t n = server || client || (s->role == SCR_NET_ROLE_PLAIN && s->native_data != NULL) ? 1 : 0;
+    return n + (s->pipe_dst != NULL ? 1 : 0);
+  }
+  if (strcmp(name, "drain") == 0) return server || client ? 1 : 0;
+  if (strcmp(name, "timeout") == 0) return server || client || pooled ? 1 : 0;
+  if (strcmp(name, "resume") == 0 || strcmp(name, "pause") == 0) return server ? 1 : 0;
+  if (strcmp(name, "free") == 0 || strcmp(name, "agentRemove") == 0) return client || pooled ? 1 : 0;
+  if (strcmp(name, "connect") == 0) return client && s->connecting ? 1 : 0;
+  return 0;
+}
+
+/* Node's one-time leak warning, after a registration on `ls`. The name is checked again when the list is new. */
+static void scr_net_leak_check(ScrNetSocket *s, const ScrNetLs *ls, const char *name, int fixed, bool *warned) {
+  const double max = s->max_set ? s->max_listeners : scr_net_default_max();
+  if (max <= 0 || (double)(ls->n + 4) <= max) return; /* Node keeps at most four of its own */
+  const size_t n = ls->n + scr_net_node_listeners(s, name);
+  if (n <= 2) { /* a list that was a single function starts over, as Node's does */
+    if (warned != NULL) *warned = false;
+    else s->fwarned &= ~(1u << fixed);
+  }
+  if ((double)n <= max) return;
+  if (warned != NULL ? *warned : ((s->fwarned >> fixed) & 1u) != 0) return;
+  if (warned != NULL) *warned = true;
+  else s->fwarned |= 1u << fixed;
+  char msg[512];
+  int len = snprintf(msg, sizeof msg,
+                     "Possible EventEmitter memory leak detected. %zu %s listeners added to [%s]. "
+                     "MaxListeners is %g. Use emitter.setMaxListeners() to increase limit",
+                     n, name, s->tops != NULL ? "TLSSocket" : "Socket", max);
+  if (len >= (int)sizeof msg) len = (int)sizeof msg - 1;
+  scr_proc_warn_defer("MaxListenersExceededWarning", msg, (size_t)len);
+}
+
+/* The typed registrations: one add to a fixed list, then the leak check. */
+static void scr_net_sock_listen(ScrNetSocket *s, ScrNetLs *ls, int fixed, ScrClosure *cb, void *fn, bool once) {
+  scr_net_ls_add(ls, cb, fn, once);
+  scr_net_leak_check(s, ls, scr_net_sock_fixed_names[fixed], fixed, NULL);
+}
+
+/* After a registration: the order stamp eventNames() reads, and the leak warning for a name outside the fixed lists
+ * (a fixed list warned as it took the listener). */
 static void scr_net_sock_after_reg(ScrNetSocket *s, const ScrDyn *name) {
   int fi = scr_net_sock_fixed_idx(name);
-  ScrNetLs *ls = NULL;
-  bool *warned = NULL;
   if (fi >= 0) {
-    ls = scr_net_sock_fixed_ls(s, fi);
-    if (ls->n == 1) s->evseq[fi] = ++s->evctr;
-  } else {
-    ScrNetXEv *x = scr_net_xev_get(s, name, false);
-    if (x == NULL) return;
-    ls = &x->ls;
-    if (ls->n == 1) x->seq = ++s->evctr;
-    warned = &x->warned;
+    if (scr_net_sock_fixed_ls(s, fi)->n == 1) s->evseq[fi] = ++s->evctr;
+    return;
   }
-  double max = s->max_set ? s->max_listeners : scr_net_default_max();
-  if (max <= 0 || (double)ls->n <= max) return;
-  bool already = false;
-  if (warned != NULL) {
-    already = *warned;
-    *warned = true;
-  } else {
-    already = (s->fwarned >> fi) & 1u;
-    s->fwarned |= 1u << fi;
-  }
-  if (already || name->kind != SCR_DYN_STR) return;
-  char msg[512];
-  snprintf(msg, sizeof msg,
-           "Possible EventEmitter memory leak detected. %zu %s listeners added to [Socket]. "
-           "MaxListeners is %g. Use emitter.setMaxListeners() to increase limit",
-           ls->n, name->v.str->data, max);
-  scr_warn_report("MaxListenersExceededWarning", NULL, msg, NULL);
+  ScrNetXEv *x = scr_net_xev_get(s, name, false);
+  if (x == NULL) return;
+  if (x->ls.n == 1) x->seq = ++s->evctr;
+  scr_net_leak_check(s, &x->ls, (const char *)x->name->data, 0, &x->warned);
 }
 
 /* A meta event ('newListener' / 'removeListener') over two arguments, when somebody listens to it. */
@@ -6585,12 +6633,10 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
   if (strcmp(method, "listenerCount") == 0) {
     const ScrDyn *name = argc > 0 ? args[0] : scr_dyn_undefined();
     ScrNetLs *l = scr_net_sock_ls_named(s, name);
-    const bool is_end = scr_net_dynh_name_is(name, "end"); /* Node's Socket registers onReadableStreamEnd itself */
-    /* the HTTP parser reads through a native reader where Node's adds a 'data' listener */
-    const bool parsed = s->native_data != NULL && scr_net_dynh_name_is(name, "data") &&
-                        (argc < 2 || args[1]->kind == SCR_DYN_UNDEF);
-    if (parsed) return scr_dyn_new_num((double)(l != NULL ? l->n : 0) + 1);
-    if (l == NULL) return scr_dyn_new_num(is_end ? 1 : 0);
+    /* Node's own listeners count too, unless a particular function is asked about */
+    const size_t own = name->kind == SCR_DYN_STR ? scr_net_node_listeners(s, (const char *)name->v.str->data) : 0;
+    const bool any = argc < 2 || args[1]->kind == SCR_DYN_UNDEF;
+    if (l == NULL) return scr_dyn_new_num(any ? (double)own : 0);
     if (argc > 1 && args[1]->kind != SCR_DYN_UNDEF) {
       size_t c = 0;
       for (size_t i = 0; i < l->n; i++) {
@@ -6601,7 +6647,7 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
       }
       return scr_dyn_new_num((double)c);
     }
-    return scr_dyn_new_num((double)l->n + (is_end ? 1 : 0));
+    return scr_dyn_new_num((double)(l->n + own));
   }
   if (strcmp(method, "listeners") == 0 || strcmp(method, "rawListeners") == 0) {
     const ScrDyn *name = argc > 0 ? args[0] : scr_dyn_undefined();
