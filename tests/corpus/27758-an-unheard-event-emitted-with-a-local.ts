@@ -1,18 +1,29 @@
-// An event nothing listens to is a no-op whatever its arguments are, a destructured local included.
+// An event nothing listens to is a no-op whatever its arguments are: a destructured local beside the request it
+// answers, as a proxy agent announces the reply to its CONNECT.
 import { EventEmitter } from "node:events";
+import * as http from "node:http";
 
-async function answer(): Promise<{ status: number; rest: string }> {
-  return { status: 200, rest: "tail" };
+interface Reply {
+  statusCode: number;
+  headers: http.IncomingHttpHeaders;
+}
+
+async function answer(): Promise<{ connect: Reply; rest: string }> {
+  return { connect: { statusCode: 200, headers: {} }, rest: "tail" };
 }
 
 class Proxy extends EventEmitter {
-  async connect(target: string): Promise<boolean> {
-    const { status, rest } = await answer();
-    const label = "to " + target;
-    const heard = this.emit("proxyConnect", status, label);
-    console.log(status, rest, label);
+  async announce(req: http.ClientRequest): Promise<boolean> {
+    const { connect, rest } = await answer();
+    const heard = this.emit("proxyConnect", connect, req);
+    console.log(connect.statusCode, rest);
     return heard;
   }
 }
 
-new Proxy().connect("peer").then((heard) => console.log(heard));
+const req = http.request({ host: "127.0.0.1", port: 1 });
+req.on("error", () => {});
+new Proxy().announce(req).then((heard) => {
+  console.log(heard);
+  req.destroy();
+});
