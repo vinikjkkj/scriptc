@@ -1,6 +1,6 @@
 /* A loop that goes quiet with cycle candidates waiting collects them (scr_cycle.c, "the quiet pass"): the dead rings of the last busy turns do not
  * stay until traffic returns, and a program fed sparsely does not pay a pass after every burst when the passes free nothing. The program is corpus
- * row 27860; the runtime's own count is read from SCR_IDLE_COLLECT_STAT=1.
+ * row 27955; the runtime's own count is read from SCR_IDLE_COLLECT_STAT=1.
  *
  * NEGATIVE CONTROL: the same binary with SCR_IDLE_COLLECT=0 makes no quiet pass, and prints the same output. */
 import { spawnSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { exeName } from "./exe.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
-const row = "tests/corpus/27860-cycle-dead-rings-collected-when-quiet.ts";
+const row = "tests/corpus/27955-cycle-dead-rings-collected-when-quiet.ts";
 const output = "touched 0\nrings 1500\nquiet over\nsparse over 0 128000\n";
 
 // Windows caps the sleep at about 1 ms while sockets are watched, so only the sleeps of a program without them reach the window there; the row

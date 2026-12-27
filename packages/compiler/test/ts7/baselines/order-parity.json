@@ -21908,9 +21908,9 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/27860-cycle-dead-rings-collected-when-quiet.ts": {
+  "<repo>/tests/corpus/27955-cycle-dead-rings-collected-when-quiet.ts": {
    "order": [
-    "<repo>/tests/corpus/27860-cycle-dead-rings-collected-when-quiet.ts"
+    "<repo>/tests/corpus/27955-cycle-dead-rings-collected-when-quiet.ts"
    ],
    "diags": []
   },
