@@ -6471,7 +6471,7 @@ export class Lowerer {
       // A copy that is only ever read by member answers as the object would (view-read-only.ts): no grant for its sake.
       readOnly ??= readOnlyCopies(this.proofFns, (t) => this.holdsFunction(t));
       const plain = readOnly(e.helper);
-      if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) console.error(`[viewedge] ${plain ? "read-only" : "grant"} ${e.helper} ${to.fields.map((f) => f.name).join(",")}`);
+      process.stderr.write(`SCVD ${plain ? "read-only" : "grant"} ${e.helper} ${to.fields.map((f) => f.name).join(",")}\n`);
       if (plain) continue;
       this.noteViewCast({ kind: "record", shapeId: e.toId }, new Set());
       viewConversionNoted = true;
