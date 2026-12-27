@@ -3136,7 +3136,7 @@ class LlEmitter {
       // Immortal interned ScrStr: { rc = UINT32_MAX, len, cap = len, bytes\0 }
       // — the C emitter's static table, retain/release skip rc == UINT32_MAX.
       out.push(
-        `@${lit.sym} = internal global { i32, i32, i32, [${lit.len + 1} x i8] } ` +
+        `@${lit.sym} = internal constant { i32, i32, i32, [${lit.len + 1} x i8] } ` +
           `{ i32 -1, i32 ${lit.len}, i32 ${strLiteralCap(text, lit.len) | 0}, [${lit.len + 1} x i8] c"${llStrBytes(text)}" }`,
       );
     }
