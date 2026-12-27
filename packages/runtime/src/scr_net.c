@@ -1488,8 +1488,24 @@ static void scr_net_sock_io_fail(ScrNetSocket *s, const char *syscall, int err) 
 /* A socket buffer keeps its capacity for the next write or read, so a busy socket allocates nothing. One that a backlog grew past
  * SCR_NET_BUF_KEEP is freed as soon as it drains: otherwise every socket that once lagged holds its peak until the object dies. */
 #define SCR_NET_BUF_KEEP ((size_t)64 * 1024)
+static unsigned long long lab_appends, lab_grows, lab_releases, lab_max;
+static void lab_netbuf_dump(void) {
+  const char *p = getenv("SCR_LAB_NETBUF");
+  if (p == NULL) return;
+  FILE *f = fopen(p, "a");
+  if (f == NULL) return;
+  fprintf(f, "NETBUF appends=%llu grows=%llu releases=%llu maxcap=%llu\n", lab_appends, lab_grows, lab_releases, lab_max);
+  fclose(f);
+}
+static void lab_netbuf_note(size_t cap) {
+  static int on;
+  if (!on) { on = 1; atexit(lab_netbuf_dump); }
+  lab_appends++;
+  if (cap > lab_max) lab_max = cap;
+}
 static void scr_net_buf_release(char **buf, size_t *cap) {
   if (*cap <= SCR_NET_BUF_KEEP) return;
+  lab_releases++;
   free(*buf);
   *buf = NULL;
   *cap = 0;
@@ -1508,10 +1524,12 @@ static void scr_net_sock_buffer(ScrNetSocket *s, const char *data, size_t len) {
   if (s->wlen + len > s->wcap) {
     size_t cap = s->wcap ? s->wcap : 4096;
     while (cap < s->wlen + len) cap *= 2;
+    lab_grows++;
     s->wbuf = realloc(s->wbuf, cap);
     if (!s->wbuf) scr_net_oom();
     s->wcap = cap;
   }
+  lab_netbuf_note(s->wcap);
   memcpy(s->wbuf + s->wlen, data, len);
   s->wlen += len;
 }
