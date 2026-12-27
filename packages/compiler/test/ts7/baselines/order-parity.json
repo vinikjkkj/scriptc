@@ -32692,6 +32692,18 @@
     "<repo>/tests/corpus/27766-a-conditional-spread-beside-a-copy-of-a-record-built-in-two-orders.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27942-a-socket-write-callback-gets-nodes-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/27942-a-socket-write-callback-gets-nodes-error.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27944-a-write-after-end-raises-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/27944-a-write-after-end-raises-error.ts"
+   ],
+   "diags": []
   }
  }
 }
