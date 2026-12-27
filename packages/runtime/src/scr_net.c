@@ -592,10 +592,6 @@ void scr_net_fire_err_obj_this(ScrNetLs *l, ScrError *err /*borrowed*/, void *se
 
 enum { SCR_NET_K_SERVER = 1, SCR_NET_K_SOCKET = 2, SCR_NET_K_DIAL = 3 };
 
-/* Per family, the most candidate addresses a dial chain will hold. Node
- * has no cap; a chain longer than this stops growing (documented). */
-#define SCR_NET_HE_MAX 16
-
 /* The attempt timer's poller identity. The idle timer is keyed by the
  * SOCKET pointer, so this one needs a key of its own — a sub-struct
  * whose address is unique and whose FIRST int routes the drain, exactly
@@ -2407,8 +2403,6 @@ static void scr_net_server_accept(ScrNetServer *srv) {
  * socket is "connecting" with no fd until the answer comes back through the
  * poll station, and a resolver that hangs holds up nothing else. An address
  * literal dials at call time. */
-#define SCR_NET_DIAL_MAX (2 * SCR_NET_HE_MAX)
-
 static bool scr_net_is_ip_literal(const char *h);
 
 /* The `family` connect option as dns.lookup reads it: 0, 4 or 6, or -1 with the exception pending. */
@@ -2436,9 +2430,13 @@ static int scr_net_family_option(const ScrDyn *v) {
  * INTERLEAVED — g0[0], g1[0], g0[1], g1[1], … — so a preference for a
  * family that cannot egress still costs only one attempt budget.
  *
+ * The list is as long as the answer: the resolver bounds it, as it does
+ * Node's. *out is the caller's to free (NULL when it answers 0).
+ *
  * Answers 0 when the name does not resolve, with getaddrinfo's result in
  * *rc. Plain C memory only: it runs on a worker thread. */
-static size_t scr_net_resolve(const char *host, int flags /* dns.lookup's hints */, char (*out)[INET6_ADDRSTRLEN], int *rc) {
+static size_t scr_net_resolve(const char *host, int flags /* dns.lookup's hints */, char (**out)[INET6_ADDRSTRLEN], int *rc) {
+  *out = NULL;
   struct addrinfo hints;
   memset(&hints, 0, sizeof hints);
   hints.ai_socktype = SOCK_STREAM;
@@ -2449,7 +2447,12 @@ static size_t scr_net_resolve(const char *host, int flags /* dns.lookup's hints 
     if (res) freeaddrinfo(res);
     return 0;
   }
-  char g[2][SCR_NET_HE_MAX][INET6_ADDRSTRLEN];
+  size_t count = 0;
+  for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) count++;
+  /* the two family groups, each with room for the whole answer */
+  char (*g[2])[INET6_ADDRSTRLEN] = {malloc(count * sizeof *g[0]), malloc(count * sizeof *g[1])};
+  char (*list)[INET6_ADDRSTRLEN] = malloc(count * sizeof *list);
+  if (!g[0] || !g[1] || !list) scr_net_oom();
   size_t gn[2] = {0, 0};
   int lead = 0; /* the first answer's ai_family; 0 = none seen yet */
   for (struct addrinfo *ai = res; ai != NULL; ai = ai->ai_next) {
@@ -2463,7 +2466,6 @@ static size_t scr_net_resolve(const char *host, int flags /* dns.lookup's hints 
     if (o == NULL) continue; /* neither family, or unprintable: not a candidate */
     if (lead == 0) lead = ai->ai_family;
     size_t d = ai->ai_family == lead ? 0 : 1;
-    if (gn[d] >= SCR_NET_HE_MAX) continue;
     bool dup = false;
     for (size_t i = 0; i < gn[d]; i++) {
       if (strcmp(g[d][i], ip) == 0) {
@@ -2478,9 +2480,13 @@ static size_t scr_net_resolve(const char *host, int flags /* dns.lookup's hints 
   size_t k = 0;
   size_t m = gn[0] > gn[1] ? gn[0] : gn[1];
   for (size_t i = 0; i < m; i++) {
-    if (i < gn[0]) memcpy(out[k++], g[0][i], INET6_ADDRSTRLEN);
-    if (i < gn[1]) memcpy(out[k++], g[1][i], INET6_ADDRSTRLEN);
+    if (i < gn[0]) memcpy(list[k++], g[0][i], INET6_ADDRSTRLEN);
+    if (i < gn[1]) memcpy(list[k++], g[1][i], INET6_ADDRSTRLEN);
   }
+  free(g[0]);
+  free(g[1]);
+  if (k == 0) free(list);
+  else *out = list;
   return k;
 }
 
@@ -4174,13 +4180,13 @@ typedef struct {
   bool single;
   size_t n;
   int rc; /* getaddrinfo's */
-  char ips[SCR_NET_DIAL_MAX][INET6_ADDRSTRLEN];
+  char (*ips)[INET6_ADDRSTRLEN]; /* the answer, malloc'd by the worker */
   char host[];
 } ScrDialJob;
 
 static void scr_net_dial_job_run(ScrWork *w) {
   ScrDialJob *j = (ScrDialJob *)w;
-  j->n = scr_net_resolve(j->host, j->flags, j->ips, &j->rc);
+  j->n = scr_net_resolve(j->host, j->flags, &j->ips, &j->rc);
 }
 
 static void scr_net_dial_job_done(ScrWork *w, bool ran) {
@@ -4190,6 +4196,7 @@ static void scr_net_dial_job_done(ScrWork *w, bool ran) {
     s->lookup_wait = false;
     scr_net_dial_answer(s, j->host, j->ips, j->n, j->family, j->single, j->rc);
   }
+  free(j->ips);
   free(j);
   scr_net_sock_release(s);
 }
@@ -4214,6 +4221,7 @@ static void scr_net_dial_name(ScrNetSocket *s, const char *hname, int family, in
   j->family = family;
   j->flags = flags;
   j->single = single;
+  j->ips = NULL;
   j->n = 0;
   j->rc = 0;
   s->peer_ip[0] = '\0';
