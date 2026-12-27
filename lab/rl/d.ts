@@ -21,7 +21,8 @@ class Store implements Contract {
   }
 
   stored(jid: string): string {
-    return JSON.stringify(this.records.get(jid));
+    const r = this.records.get(jid);
+    return r ? [r.userJid, r.altUserJid, r.deviceJids.length, r.updatedAtMs, r.expiresAtMs].join("|") : "none";
   }
 
   async find(jid: string, nowMs: number): Promise<Snapshot | null> {
