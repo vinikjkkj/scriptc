@@ -45,13 +45,19 @@ function run(label, cmd, extra, onLine) {
 const KEYS = ['dh', 'keygen', 'sign', 'verify', 'digest', 'hmac', 'cipher']
 let phase = 'outside', last = KEYS.map(() => 0)
 const phases = new Map()
+const POL = ['k1 N2', 'k1 N4', 'k1 N8', 'k1 N16', 'k2 N2', 'k2 N4', 'k2 N8', 'k2 N16']
 const bucket = () => {
-  if (!phases.has(phase)) phases.set(phase, { passes: 0, idle: 0, full: 0, v: [0, 0, 0, 0], f: [0, 0, 0, 0], held: [[0, 0], [0, 0], [0, 0]], live: 0, cry: KEYS.map(() => 0) })
+  if (!phases.has(phase)) phases.set(phase, { passes: 0, idle: 0, full: 0, v: [0, 0, 0, 0], f: [0, 0, 0, 0], held: [[0, 0], [0, 0], [0, 0]], live: 0, cry: KEYS.map(() => 0), pol: POL.map(() => [0, 0, 0]) })
   return phases.get(phase)
 }
 await run('census', [bin('cand')], { SCR_CYC_CENSUS: '1' }, (x) => {
   const m = /^\[phase-(begin|end)\] (.+)$/.exec(x)
   if (m) { phase = m[1] === 'begin' ? m[2] : 'outside'; return }
+  if (x.startsWith('CENP ')) {
+    const n = x.slice(5).split(' ').map(Number)
+    bucket().pol.forEach((p, i) => { p[0] += n[3 * i]; p[1] = Math.max(p[1], n[3 * i + 1]); p[2] = Math.max(p[2], n[3 * i + 2]) })
+    return
+  }
   if (!x.startsWith('CEN ')) return
   const n = x.slice(4).split(' ').map(Number)
   const b = bucket()
@@ -68,6 +74,7 @@ for (const [name, b] of phases) {
     const sim = (b.v[k] * (b.passes - b.full) / Math.max(b.passes, 1)) + (b.v[0] * b.full / Math.max(b.passes, 1))
     console.log(`CENSUSK ${store} ${name} k=${k} young_visited=${b.v[k]} (${(100 * b.v[k] / Math.max(b.v[0], 1)).toFixed(1)}%) with_full_passes=${Math.round(sim)} (saving ${(100 * (1 - sim / Math.max(b.v[0], 1))).toFixed(1)}% of visits) freed_left_for_full=${b.f[k]} held_max_objects=${b.held[k - 1][0]} held_max_block_bytes=${b.held[k - 1][1]}`)
   }
+  b.pol.forEach(([visits, obj, bytes], i) => console.log(`CENSUSP ${store} ${name} ${POL[i]} visits=${visits} of ${b.v[0]} (saving ${(100 * (1 - visits / Math.max(b.v[0], 1))).toFixed(1)}%) held_max_objects=${obj} held_max_block_bytes=${bytes}`))
   console.log(`CRYPTO ${store} compiled ${name} ${KEYS.map((k, i) => `${k}=${b.cry[i]}`).join(' ')}`)
 }
 
