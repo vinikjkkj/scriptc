@@ -105,3 +105,13 @@ test("the rows see a proof that answers read-only for everything", async () => {
   expect(node).toContain("x");
   expect(own).not.toBe(node);
 }, 600_000);
+
+/* The same control in the shipped configuration, on a pair unification refuses. */
+test("with the shipped flags the object is kept by the grant alone", async () => {
+  const row = "27836-a-narrowed-record-that-unification-leaves-a-copy.ts";
+  const on = await printed(row, {});
+  expect(on.node).toContain("prev");
+  expect(on.own).toBe(on.node);
+  const blind = await printed(row, { SCRIPTC_VIEW_PROOF_BLIND: "1" });
+  expect(blind.own).not.toBe(blind.node);
+}, 600_000);
