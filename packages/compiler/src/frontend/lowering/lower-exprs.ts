@@ -9380,6 +9380,9 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
     if (iterName !== "entries" && iterName !== "keys" && iterName !== "values") return null;
     const recvKind = L.mapTypeOf(L.typeOf(iterCall.expression.expression))?.kind;
     if (recvKind !== "map" && recvKind !== "set") return null;
+    // keys()/values() of a scalar or reference element need no array at all.
+    const direct = lowerFirstOfIterator(L, expr);
+    if (direct) return direct;
     const drained = L.lowerExpr(iterCall);
     if (drained.type.kind !== "array") return null;
     // The result type is built FROM the drained element, not read off the

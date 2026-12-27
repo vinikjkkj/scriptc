@@ -428,6 +428,7 @@ static void scr_map_compact(ScrMap *m) {
     w++;
   }
   m->nentries = w;
+  m->head = 0;
   if (m->nbuckets > 0) scr_map_rebuild_buckets(m, m->nbuckets);
 }
 
@@ -805,6 +806,7 @@ void scr_map_clear(ScrMap *m) {
      * entries so its indices stay stable — entries added by the callback
      * after the clear append past them and ARE visited (Node-exact). */
     m->nentries = 0;
+    m->head = 0;
   }
   for (size_t i = 0; i < m->nbuckets; i++) m->buckets[i] = SCR_MAP_BUCKET_EMPTY;
   scr_map_sh_queue(m);
@@ -1125,6 +1127,13 @@ void scr_map_set_slot(ScrMap *m, uint64_t key, uint64_t val) {
 /* ── iteration primitives (the forEach desugar) ────────────────────────── */
 
 double scr_map_iter_count(const ScrMap *m) { return (double)m->nentries; }
+
+double scr_map_iter_first(ScrMap *m) {
+  size_t h = m->head;
+  while (h < m->nentries && !m->live[h]) h++;
+  m->head = (uint32_t)h; /* nentries is capped below UINT32_MAX (scr_map_reserve_append) */
+  return (double)h;
+}
 
 bool scr_map_iter_live(const ScrMap *m, double i) {
   if (!(i >= 0) || i >= (double)m->nentries) return false;

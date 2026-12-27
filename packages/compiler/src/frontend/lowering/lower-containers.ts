@@ -4645,7 +4645,7 @@ function weakKeyArgIsIdentity(L: Lowerer, arg: ts.Expression, keyT: IrType, valu
       tupleT = mapped as IrType & { kind: "record" }; // narrowed by the check above
       elemT = tupleT!;
     }
-    return mapIterDrainHelperCall(L, receiver, mapT, method, elemT, tupleT, loc);
+    return mapIterDrainHelperCall(L, receiver, mapT, method, elemT, tupleT, loc, inFirstStep);
   }
 
   /** The drain helper call shared by `m.keys()` / `m.values()` / `m.entries()`
@@ -4656,13 +4656,14 @@ function weakKeyArgIsIdentity(L: Lowerer, arg: ts.Expression, keyT: IrType, valu
     method: "keys" | "values" | "entries",
     elemT: IrType,
     tupleT: (IrType & { kind: "record" }) | null,
-    loc: SrcLoc): IrExpr {
-    const key = `${method}:${typeKey(mapT.key)}:${typeKey(mapT.value)}`;
+    loc: SrcLoc,
+    firstOnly = false): IrExpr {
+    const key = `${method}:${typeKey(mapT.key)}:${typeKey(mapT.value)}${firstOnly ? ":first" : ""}`;
     let helper = L.mapHofHelpers.get(key);
     if (!helper) {
       helper = `%map.${method}.${L.mapHofHelpers.size}`;
       L.mapHofHelpers.set(key, helper);
-      L.liftedFns.push(buildMapIterDrainFn(helper, mapT, method, elemT, tupleT, loc));
+      L.liftedFns.push(buildMapIterDrainFn(helper, mapT, method, elemT, tupleT, loc, firstOnly));
     }
     return { kind: "call", callee: helper, args: [receiver], type: arrayOf(elemT), loc };
   }
@@ -4680,12 +4681,13 @@ function weakKeyArgIsIdentity(L: Lowerer, arg: ts.Expression, keyT: IrType, valu
     method: "keys" | "values" | "entries",
     elemT: IrType,
     tupleT: (IrType & { kind: "record" }) | null,
-    loc: SrcLoc,): IrFunction {
+    loc: SrcLoc,
+    firstOnly: boolean): IrFunction {
     const outT = arrayOf(elemT);
     const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
     const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
     const iter = (
-      m: "iterCount" | "iterLive" | "iterKey" | "iterValue",
+      m: "iterCount" | "iterFirst" | "iterLive" | "iterKey" | "iterValue",
       args: IrExpr[],
       type: IrType,
     ): IrExpr => ({ kind: "mapIntrinsic", method: m, receiver: ref("m.0", mapT), args, type, loc });
@@ -4709,7 +4711,7 @@ function weakKeyArgIsIdentity(L: Lowerer, arg: ts.Expression, keyT: IrType, valu
       { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: outT, loc }, loc },
       {
         kind: "for",
-        init: { kind: "varDecl", localId: "i.0", init: num(0), loc },
+        init: { kind: "varDecl", localId: "i.0", init: iter("iterFirst", [], F64), loc },
         cond: { kind: "bin", op: "<", left: ref("i.0", F64), right: iter("iterCount", [], F64), type: BOOL, loc },
         update: {
           kind: "assign",
@@ -4727,6 +4729,8 @@ function weakKeyArgIsIdentity(L: Lowerer, arg: ts.Expression, keyT: IrType, valu
                 expr: { kind: "arrIntrinsic", method: "push", receiver: ref("out.0", outT), args: [pushed], type: F64, loc },
                 loc,
               },
+              // A stepped-once iterator reads one entry.
+              ...(firstOnly ? [{ kind: "return", value: ref("out.0", outT), loc } satisfies IrStmt] : []),
             ],
             else_: null,
             loc,
@@ -6812,7 +6816,7 @@ const ITER_TERMINALS = new Set(["toArray", "forEach", "reduce", "some", "every",
       const exitStmt = (): IrStmt => ({ kind: "exprStmt", expr: iter("iterExit", [], VOID), loc });
       const loop: IrStmt = {
         kind: "for",
-        init: { kind: "varDecl", localId: i.id, init: num(0), loc },
+        init: { kind: "varDecl", localId: i.id, init: iter("iterFirst", [], F64), loc },
         cond: { kind: "bin", op: "<", left: ref(i.id, F64), right: iter("iterCount", [], F64), type: BOOL, loc },
         update: {
           kind: "assign",
@@ -12498,7 +12502,7 @@ export function lowerFirstOfIterator(L: Lowerer, expr: ts.PropertyAccessExpressi
   if ((contT as { weak?: true }).weak === true) return null;
   const byKey = contT.kind === "set" || make.name.text === "keys";
   const elem = contT.kind === "set" ? contT.elem : byKey ? contT.key : contT.value;
-  if (elem.kind !== "dyn" && elem.kind !== "string" && elem.kind !== "f64" && elem.kind !== "object") return null;
+  if (!["dyn", "string", "f64", "bool", "object", "record", "array"].includes(elem.kind)) return null;
   const loc = locOf(expr);
   const receiver = L.lowerExpr(make.expression);
   if (receiver.type.kind !== contT.kind) return null;
@@ -12538,7 +12542,7 @@ export function lowerFirstOfIterator(L: Lowerer, expr: ts.PropertyAccessExpressi
       body: [
         {
           kind: "for",
-          init: { kind: "varDecl", localId: "i.0", init: num(0), loc },
+          init: { kind: "varDecl", localId: "i.0", init: iter("iterFirst", [], F64), loc },
           cond: { kind: "bin", op: "<", left: i, right: iter("iterCount", [], F64), type: BOOL, loc },
           update: { kind: "assign", localId: "i.0", value: { kind: "bin", op: "+", left: i, right: num(1), type: F64, loc }, loc },
           body: [{

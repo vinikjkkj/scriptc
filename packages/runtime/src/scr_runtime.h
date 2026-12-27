@@ -2396,6 +2396,8 @@ typedef struct ScrMap {
    * this map's identity (scr_symbol.c), so the flag costs no size (it fills the padding) and a map that never carried one
    * pays one byte test at teardown. */
   uint8_t has_symx;
+  /* No entry below this index is live (scr_map_iter_first). Fills padding; compaction and a full reset zero it. */
+  uint32_t head;
 } ScrMap;
 
 /* retain/release/trace are NULL for scalar value kinds; retain/release are
@@ -2492,6 +2494,8 @@ void *scr_map_get_str_ref(const ScrMap *m, const ScrStr *key);
  * iter_key/iter_val on an out-of-range or dead index abort (the desugar
  * guards with iter_live first — reaching one is a compiler bug). */
 double scr_map_iter_count(const ScrMap *m); /* entries incl. tombstones */
+/* Where a walk starts: the first live entry, or the count. Remembered, so a map evicted from its front is not rescanned. */
+double scr_map_iter_first(ScrMap *m);
 bool scr_map_iter_live(const ScrMap *m, double i);
 double scr_map_iter_key_f64(const ScrMap *m, double i);
 ScrStr *scr_map_iter_key_str(const ScrMap *m, double i); /* +1 */
