@@ -23,7 +23,7 @@ alloc = (n) => Buffer.allocUnsafe(n)
 class Op {
   fn: Fn
   len: number
-  next: Op | undefined = undefined
+  next: Op | null = null
   val: any
   constructor(fn: Fn, len: any, val: any) {
     this.fn = fn
@@ -107,7 +107,7 @@ class Writer {
     let op = this.head.next
     const buf = alloc(this.len)
     let pos = 0
-    while (op !== undefined) {
+    while (op !== null) {
       op.fn(op.val, buf, pos)
       pos += op.len
       op = op.next
