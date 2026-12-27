@@ -32758,6 +32758,12 @@
         "<repo>/tests/corpus/27812-view-elem-mapvalue.ts"
       ],
       "diags": []
+    },
+    "<repo>/tests/corpus/27860-view-narrow-struct-source.ts": {
+      "order": [
+        "<repo>/tests/corpus/27860-view-narrow-struct-source.ts"
+      ],
+      "diags": []
     }
   }
 }
