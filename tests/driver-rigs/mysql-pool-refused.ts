@@ -12,6 +12,10 @@ function write(s: any, label: string, data: Buffer | string): void {
   console.log(label, "returned", typeof s.write(data, (e: any) => show(label, e)));
 }
 
+function counts(s: any, label: string): void {
+  console.log(label, "written", s.bytesWritten, "waiting", s.writableLength);
+}
+
 function end(s: any, label: string): void {
   s.end((e: any) => show(label, e));
 }
@@ -20,7 +24,8 @@ function watch(s: net.Socket, label: string, done: () => void): void {
   s.on("error", (e: Error) => show(label + " 'error'", e));
   s.on("finish", () => console.log(label, "'finish'"));
   s.on("close", (hadError: boolean) => {
-    console.log(label, "'close'", hadError, s.bytesWritten, s.writableLength);
+    console.log(label, "'close'", hadError);
+    counts(s, label);
     setTimeout(done, 100);
   });
 }
@@ -64,7 +69,7 @@ async function main(): Promise<void> {
     write(s, "destroy small", "a");
     for (let i = 1; i <= 4; i++) write(s, "destroy w" + i, big);
     s.destroy();
-    console.log("destroy after", s.bytesWritten, s.writableLength);
+    counts(s, "destroy after");
   }, true);
   await run("destroy later", idle, (s) => {
     write(s, "later small", "a");
