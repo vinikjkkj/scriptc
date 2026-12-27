@@ -32,7 +32,7 @@ if (mode === "echo") {
   const body = Buffer.alloc(mode === "up" ? size : 0, 7);
   const one = (): void => {
     const req = https.request(
-      { host: "127.0.0.1", port, path: "/" + (mode === "up" ? 0 : size), method: mode === "up" ? "POST" : "GET", rejectUnauthorized: false, headers: { "content-length": body.length } },
+      { host: "127.0.0.1", port, path: "/" + (mode === "up" ? 0 : size), method: mode === "up" ? "POST" : "GET", rejectUnauthorized: false, headers: { "content-length": String(body.length) } },
       (res) => {
         res.on("data", (d: Buffer) => { total += d.length; });
         res.on("end", () => {
