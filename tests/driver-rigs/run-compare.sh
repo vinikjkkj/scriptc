@@ -208,4 +208,19 @@ for s in out err; do
   fi
 done
 echo "--- node stdout"; cat "$out/$driver.node.out"
+if [ "$driver" = mysql2-pool-refused ]; then
+  for arm in node bin; do
+    if [ $arm = node ]; then cmd=(node --no-warnings "$entry"); else cmd=("$bin"); fi
+    timeout 300 strace -f -yy -s 0 -e trace=connect,sendto,recvfrom,read,write,writev,sendmsg,shutdown,close,epoll_wait,epoll_pwait -o "$out/$arm.strace" "${cmd[@]}" >/dev/null 2>&1
+    echo "--- strace $arm"
+    cpid=$(grep -m1 -E 'connect\([0-9]+<TCP' "$out/$arm.strace" | awk '{print $1}')
+    echo "client pid $cpid"
+    grep -E "^$cpid +|shutdown|close\([0-9]+<TCP" "$out/$arm.strace" | grep -E 'TCP|epoll|shutdown' | awk '
+      { line=$0; gsub(/"[^"]*"(\.\.\.)?/,"S",line); key=line; gsub(/[0-9]+/,"N",key);
+        if (key==last) { n++; lastline=line; next }
+        if (n>0) print "    ... " n " more, last: " substr(lastline,1,170)
+        print substr(line,1,190); last=key; n=0 }
+      END { if (n>0) print "    ... " n " more, last: " substr(lastline,1,170) }' | tail -150
+  done
+fi
 exit $rc

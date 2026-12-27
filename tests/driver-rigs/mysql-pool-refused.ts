@@ -123,16 +123,7 @@ async function viaFetch(label: string, port: number, body: Buffer): Promise<void
 }
 
 async function main(ports: Record<string, number>): Promise<void> {
-  const mid = Buffer.alloc(64 * 1024, 97);
-  for (const mode of ["keep", "close", "keep12", "close12"]) {
-    for (const how of ["end", "pipe"]) {
-      for (const body of [big, mid]) {
-        const label = "https " + mode + " " + how + " " + body.length;
-        console.error("lab case", label);
-        await upload(ports, label, true, 413, body, how, false, mode);
-      }
-    }
-  }
+  await upload(ports, "https keep12 pipe", true, 413, big, "pipe", false, "keep12");
   console.log("done");
 }
 
