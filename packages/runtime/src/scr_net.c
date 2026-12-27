@@ -1612,7 +1612,7 @@ static void scr_net_sock_flush(ScrNetSocket *s) {
    * the bound a whole body went out before the peer's answer, already queued, was looked at, and the peer's close behind it
    * failed the write first and lost the answer. */
   size_t done = 0;
-  while (s->fd >= 0 && s->wlen > s->whead && done < SCR_NET_FLUSH_PER_EVENT) {
+  while (s->fd >= 0 && s->wlen > s->whead && (done < SCR_NET_FLUSH_PER_EVENT || 1)) {
     ssize_t sent = s->tops ? s->tops->xwrite(s->tctx, s->wbuf + s->whead, s->wlen - s->whead)
                            : scr_net_send(s->fd, s->wbuf + s->whead, s->wlen - s->whead);
     if (sent < 0) {
