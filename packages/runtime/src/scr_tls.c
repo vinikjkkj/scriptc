@@ -647,6 +647,9 @@ typedef struct ScrTlsSock {
   bool notify_sent;
   /* plaintext bytes of the record a write left queued (0 = none), see scr_tls_xwrite */
   size_t wpend;
+  /* ciphertext mbedtls has handed over and the layer below has not taken yet: obuf[ohead, olen). NULL when there is none */
+  char *obuf;
+  size_t ohead, olen, ocap;
   int io_errno; /* what send() or recv() failed with inside the running xread or xwrite, 0 otherwise */
   bool established; /* the handshake stood — socket.authorized reads gate on it */
   /* the client 'session' event: listeners + the fired-once latch (Node
@@ -706,27 +709,80 @@ static int scr_tls_vrfy_cb(void *ctx, mbedtls_x509_crt *crt, int depth, uint32_t
  * writability. */
 static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n);
 static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n);
+static int scr_tls_drain(void *tctx);
 
+/* What the layer below takes now: the fd, or the TLS layer this one runs inside. write(2)'s shape; EAGAIN arms the writer. */
+static ssize_t scr_tls_lower_send(ScrTlsSock *t, const char *buf, size_t len) {
+  /* the layer below arms the write filter itself when the fd is full */
+  if (t->under != NULL) return scr_tls_xwrite(t->under, buf, len);
+  int fd = scr_net_sock_fd(t->sock);
+  if (fd < 0) {
+    errno = ECONNRESET;
+    return -1;
+  }
+  ssize_t n = scr_net_write_nosig(fd, (const unsigned char *)buf, len); /* a closed peer: EPIPE, not SIGPIPE */
+  if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) {
+    scr_net_sock_transport_want_write(t->sock);
+    errno = EAGAIN;
+  }
+  return n;
+}
+
+static void scr_tls_obuf_free(ScrTlsSock *t) {
+  free(t->obuf);
+  t->obuf = NULL;
+  t->ohead = t->olen = t->ocap = 0;
+}
+
+static bool scr_tls_obuf_append(ScrTlsSock *t, const char *buf, size_t len) {
+  if (t->olen + len > t->ocap) {
+    size_t cap = t->ocap != 0 ? t->ocap * 2 : len;
+    if (cap < t->olen + len) cap = t->olen + len;
+    char *grown = realloc(t->obuf, cap);
+    if (grown == NULL) return false;
+    t->obuf = grown;
+    t->ocap = cap;
+  }
+  memcpy(t->obuf + t->olen, buf, len);
+  t->olen += len;
+  return true;
+}
+
+/* Sends what this layer and the ones below still hold: 0 when nothing is left, -1 with errno otherwise. Only the tail of obuf
+ * grows and what is offered again after EAGAIN starts at ohead with the same bytes: a layer below counts on that (its wpend). */
+static int scr_tls_drain(void *tctx) {
+  ScrTlsSock *t = (ScrTlsSock *)tctx;
+  while (t->ohead < t->olen) {
+    ssize_t w = scr_tls_lower_send(t, t->obuf + t->ohead, t->olen - t->ohead);
+    if (w < 0) {
+      if (errno != EAGAIN) t->io_errno = errno;
+      return -1;
+    }
+    t->ohead += (size_t)w;
+  }
+  if (t->obuf != NULL) scr_tls_obuf_free(t);
+  return t->under != NULL ? scr_tls_drain(t->under) : 0;
+}
+
+/* mbedtls is always told the whole record left: what the layer below did not take waits in obuf. Answering WANT_WRITE instead
+ * leaves half a record inside mbedtls, and then mbedtls_ssl_read answers WANT_WRITE too, so a peer's answer cannot be read
+ * while our write is stuck. */
 static int scr_tls_bio_send(void *ctx, const unsigned char *buf, size_t len) {
   ScrTlsSock *t = (ScrTlsSock *)ctx;
-  if (t->under != NULL) {
-    /* the layer below arms the write filter itself when the fd is full */
-    ssize_t w = scr_tls_xwrite(t->under, (const char *)buf, len);
-    if (w >= 0) return (int)w;
-    if (errno != EAGAIN) t->io_errno = errno;
-    return errno == EAGAIN ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_CONN_RESET;
+  size_t sent = 0;
+  if (t->obuf == NULL) { /* never past queued bytes: records and alerts keep their order */
+    ssize_t w = scr_tls_lower_send(t, (const char *)buf, len);
+    if (w < 0 && errno != EAGAIN) {
+      t->io_errno = errno;
+      return errno == EPIPE || errno == ECONNRESET ? MBEDTLS_ERR_NET_CONN_RESET : MBEDTLS_ERR_NET_SEND_FAILED;
+    }
+    if (w > 0) sent = (size_t)w;
   }
-  int fd = scr_net_sock_fd(t->sock);
-  if (fd < 0) return MBEDTLS_ERR_NET_CONN_RESET;
-  ssize_t n = scr_net_write_nosig(fd, buf, len); /* a closed peer: EPIPE, not SIGPIPE */
-  if (n >= 0) return (int)n;
-  if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
-    scr_net_sock_transport_want_write(t->sock);
-    return MBEDTLS_ERR_SSL_WANT_WRITE;
+  if (sent < len) {
+    if (!scr_tls_obuf_append(t, (const char *)buf + sent, len - sent)) return MBEDTLS_ERR_SSL_ALLOC_FAILED;
+    if (t->under == NULL) scr_net_sock_transport_want_write(t->sock);
   }
-  t->io_errno = errno;
-  if (errno == EPIPE || errno == ECONNRESET) return MBEDTLS_ERR_NET_CONN_RESET;
-  return MBEDTLS_ERR_NET_SEND_FAILED;
+  return (int)len;
 }
 
 static int scr_tls_bio_recv(void *ctx, unsigned char *buf, size_t len) {
@@ -845,25 +901,20 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
     return -1;
   }
   t->io_errno = 0;
+  /* what an earlier call left queued goes first; the plaintext it carried is reported once it has left */
+  if (scr_tls_drain(t) < 0) return -1;
+  if (t->wpend != 0) {
+    int done = (int)t->wpend;
+    t->wpend = 0;
+    return done;
+  }
   for (;;) {
-    /* mbedTLS asks for a WANT_WRITE write to be repeated with the same length,
-     * and trusts that the record is still queued. Neither holds by itself: the
-     * socket's buffer may have grown since, and a TLS 1.3 session ticket read
-     * in between flushes the queue from inside mbedtls_ssl_read, so the repeat
-     * would encrypt and send the same bytes again. */
     size_t len = n;
-    if (t->wpend != 0) {
-      if (t->ssl.MBEDTLS_PRIVATE(out_left) == 0) {
-        int done = (int)t->wpend;
-        t->wpend = 0;
-        return done;
-      }
-      len = t->wpend;
-    }
     int r = mbedtls_ssl_write(&t->ssl, (const unsigned char *)buf, len);
     if (r >= 0) {
-      t->wpend = 0;
-      return r;
+      if (scr_tls_drain(t) == 0) return r;
+      if (errno == EAGAIN) t->wpend = (size_t)r;
+      return -1;
     }
 #if defined(MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)
     if (r == MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET) {
@@ -881,10 +932,6 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
     }
 #endif
     if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
-      if (t->wpend == 0 && t->ssl.MBEDTLS_PRIVATE(out_left) != 0 && mbedtls_ssl_is_handshake_over(&t->ssl)) {
-        int max = mbedtls_ssl_get_max_out_record_payload(&t->ssl);
-        t->wpend = max > 0 && len > (size_t)max ? (size_t)max : len;
-      }
       errno = EAGAIN;
       return -1;
     }
@@ -2285,10 +2332,13 @@ static bool scr_tls_pending(void *tctx) {
 
 static void scr_tls_shutdown_write(void *tctx) {
   ScrTlsSock *t = (ScrTlsSock *)tctx;
-  if (t->notify_sent || t->released) return;
-  t->notify_sent = true;
-  (void)mbedtls_ssl_close_notify(&t->ssl); /* best effort; EAGAIN drops it */
-  if (t->under != NULL) scr_tls_shutdown_write(t->under);
+  if (t->released) return;
+  if (!t->notify_sent) {
+    t->notify_sent = true;
+    (void)mbedtls_ssl_close_notify(&t->ssl); /* best effort */
+  }
+  /* a tunnel says its own goodbye only after ours has gone into it; the socket calls again once the writer has drained */
+  if (t->under != NULL && scr_tls_drain(t) == 0) scr_tls_shutdown_write(t->under);
 }
 
 static void scr_tls_free(void *tctx) {
@@ -2301,6 +2351,7 @@ static void scr_tls_free(void *tctx) {
   scr_net_ls_drop(&t->session_ls);
   free(t->hello);
   scr_secure_ctx_release(t->sni_ctx);
+  scr_tls_obuf_free(t);
   if (t->under != NULL) scr_tls_free(t->under);
   scr_tlssock_free_note();
   free(t);
@@ -2316,6 +2367,7 @@ static void scr_tls_release(void *tctx) {
   t->final_auth_code = scr_tls_auth_code_now(t);
   if (t->under != NULL) scr_tls_release(t->under);
   t->released = true;
+  scr_tls_obuf_free(t);
   scr_bytes_release(t->pending_session);
   t->pending_session = NULL;
   scr_bytes_release(t->sess_cache);
@@ -2355,6 +2407,7 @@ static const ScrNetTransportOps SCR_TLS_OPS = {
   .on_established = scr_tls_on_established,
   .pending = scr_tls_pending,
   .shutdown_write = scr_tls_shutdown_write,
+  .drain = scr_tls_drain,
   .free_fn = scr_tls_free,
   .after_connect = scr_tls_after_connect,
   .trace = scr_tls_trace,

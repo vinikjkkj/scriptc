@@ -1469,7 +1469,11 @@ static void scr_net_sock_close_fd(ScrNetSocket *s) {
 static void scr_net_sock_maybe_finish_write(ScrNetSocket *s) {
   if (s->fd < 0 || !s->wr_ending || s->wr_done || s->wlen > s->whead) return;
   /* a transport says goodbye first (TLS close_notify), best-effort */
-  if (s->tops && s->t_est) s->tops->shutdown_write(s->tctx);
+  if (s->tops && s->t_est) {
+    s->tops->shutdown_write(s->tctx);
+    /* the FIN waits for what the transport still holds */
+    if (s->tops->drain(s->tctx) < 0 && errno == EAGAIN) return;
+  }
   shutdown(s->fd, SHUT_WR);
   s->wr_done = true;
   s->fin_sent = true;
@@ -1600,6 +1604,8 @@ static void scr_net_sock_write_raw(ScrNetSocket *s, const char *data, size_t len
 /* Flush on write-readiness; drives the FIN when ENDING. */
 static void scr_net_sock_flush(ScrNetSocket *s) {
   if (s->tops && !s->t_est) return; /* nothing moves until the handshake ends */
+  /* records with no plaintext behind them (handshake, alerts); a failure is reported by the next read or write */
+  if (s->tops && s->tops->drain(s->tctx) < 0 && errno == EAGAIN && s->wlen == s->whead) return;
   if (s->cork_n > 0 && !s->connecting) return; /* corked: uncork() sends */
   /* One bounded amount per writable event, then back to the poller, as libuv does after a send: the loop must get to read
    * while a long write goes on. A TLS transport takes a record at a time and a fast peer never fills the socket, so without
@@ -1971,6 +1977,7 @@ static void scr_net_sock_connect_done_err(ScrNetSocket *s, int err) {
  * scr_net_sock_transport_error. */
 static void scr_net_sock_transport_pump(ScrNetSocket *s) {
   if (!s->tops || s->t_est || s->fd < 0 || s->connecting) return;
+  (void)s->tops->drain(s->tctx); /* a flight the writer could not take whole */
   int r = s->tops->handshake(s->tctx);
   if (r == 0) {
     scr_net_sock_update_read(s);
