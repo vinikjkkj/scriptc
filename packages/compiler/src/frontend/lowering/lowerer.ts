@@ -6461,7 +6461,34 @@ export class Lowerer {
   readonly endedKeyRisks = new WeakSet<object>();
 
   /** Discovery: an edge whose source some cast made a view grants its target, whichever of the two was lowered first. */
+  private censusRound(): void {
+    if (process.env["SCRIPTC_VIEW_EDGE_WHY"] === undefined) return;
+    const out = new Set<string>();
+    const seen = new Set<object>();
+    const walk = (n: unknown): void => {
+      if (n === null || typeof n !== "object" || seen.has(n)) return;
+      seen.add(n);
+      if (Array.isArray(n)) {
+        for (const x of n) walk(x);
+        return;
+      }
+      const o = n as Record<string, unknown>;
+      const k = o["kind"];
+      if (k === "recordSet" || k === "recordSrcSet") out.add(`set\t${String(o["shapeId"])}\t${String(o["field"])}`);
+      else if (k === "recordKeySet" || k === "recordKeyDelete") out.add(`keyset\t${String(o["shapeId"])}\t*`);
+      else if (k === "dynFrom") {
+        const t = (o["value"] as { type?: IrType } | undefined)?.type;
+        if (t?.kind === "record") out.add(`crossed\t${t.shapeId}\t*`);
+        else if (t?.kind === "array" && t.elem.kind === "record") out.add(`crossed\t${t.elem.shapeId}\t*`);
+      }
+      for (const [key, v] of Object.entries(o)) if (key !== "type" && key !== "loc") walk(v);
+    };
+    for (const f of this.proofFns) walk(f.body);
+    console.error(`[census-begin]\n${[...out].map((l) => `[w]\t${l}`).join("\n")}\n[census-end]`);
+  }
+
   settleViewEdges(): void {
+    this.censusRound();
     for (const e of this.viewEdges) {
       const from = this.shapes.get(e.fromId);
       const to = this.shapes.get(e.toId);
@@ -10755,7 +10782,10 @@ export class Lowerer {
     if (!viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) {
       const answer = this.readOnlyProof().site(expr.loc, this.readableMembers(to), this.memberNames(from));
       if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) {
-        console.error(`[viewsite] ${answer.readOnly && !answer.awaits ? "read-only" : "grant"} ${to.fields.map((f) => f.name).join(",")}${answer.awaits ? " awaits" : ""}`);
+        const sf = this.program.getSourceFiles().find((x) => x.fileName === expr.loc.file);
+        const line = sf === undefined ? -1 : sf.text.slice(0, expr.loc.start).split("\n").length;
+        const text = sf === undefined ? "" : sf.text.slice(expr.loc.start, expr.loc.end).replace(/\s+/g, " ").slice(0, 80);
+        console.error(`[vs] ${answer.readOnly && !answer.awaits ? "read-only" : "grant"}\t${expr.type.kind === "record" ? expr.type.shapeId : "-"}\t${expected.shapeId}\t${expr.loc.file.split("/node_modules/").pop()}:${line}\t${expr.kind}\t${text}\t${from.fields.map((f) => f.name).join(",")}\t${to.fields.map((f) => f.name).join(",")}`);
       }
       // For the shapes this path already granted: a suspension between the copy and a read keeps the grant.
       if ((answer.readOnly && !answer.awaits) || process.env["SCRIPTC_VIEW_PROOF_BLIND"] === "1") return null;
