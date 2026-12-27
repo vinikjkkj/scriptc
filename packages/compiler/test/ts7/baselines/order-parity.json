@@ -32439,6 +32439,36 @@
     "<repo>/tests/corpus/27582-a-plugin-context-binds-the-client-s-generic-emit.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27760-a-conditional-spread-of-a-variable-keeps-its-place.ts": {
+   "order": [
+    "<repo>/tests/corpus/27760-a-conditional-spread-of-a-variable-keeps-its-place.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27761-a-conditional-spread-of-a-literal-keeps-its-place.ts": {
+   "order": [
+    "<repo>/tests/corpus/27761-a-conditional-spread-of-a-literal-keeps-its-place.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27764-a-key-repeated-around-a-conditional-spread.ts": {
+   "order": [
+    "<repo>/tests/corpus/27764-a-key-repeated-around-a-conditional-spread.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27765-two-conditional-spreads-in-a-row.ts": {
+   "order": [
+    "<repo>/tests/corpus/27765-two-conditional-spreads-in-a-row.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27766-a-conditional-spread-beside-a-copy-of-a-record-built-in-two-orders.ts": {
+   "order": [
+    "<repo>/tests/corpus/27766-a-conditional-spread-beside-a-copy-of-a-record-built-in-two-orders.ts"
+   ],
+   "diags": []
   }
  }
 }
