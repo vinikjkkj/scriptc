@@ -35,7 +35,13 @@ async function run(label, prefix, bin, dump) {
         armed.add(n)
         setTimeout(async () => {
           try { console.log(`IDLEAT ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
-          if (label === 'A') return
+          if (label === 'A') {
+            // the shipped binary: resident before and after a full collection
+            p.kill('SIGURG')
+            await new Promise((r) => setTimeout(r, 2000))
+            try { console.log(`IDLEAT_COLLECTED ${n} ${smapsAt(p.pid, basename(bin))} [run ${label}]`) } catch (e) { console.log(String(e)) }
+            return
+          }
           p.kill('SIGUSR2')
           // each idle point twice: as it stands (odd) and after a forced cycle collection (even); run C only
           if (label === 'C') {
@@ -55,7 +61,7 @@ async function run(label, prefix, bin, dump) {
 const env = (bin, dump, extra) => ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(bin)}`, `HS_OUT=${dump}`, 'HS_SIG=1', ...extra, bin]
 const store = program.replace('messaging-', '')
 mkdirSync(`${out}/node`, { recursive: true })
-if (!process.env.NODEONLY) await run('A', [plain], plain)
+if (!process.env.NODEONLY) await run('A', ['env', 'SCR_LAB_COLLECT=1', plain], plain)
 const dump = `${out}/idle-owners.txt`
 if (!process.env.NODEONLY) await run('C', env(owners, dump, ['SCR_CYCLE_ARENA=0', 'HS_HOLD=1', 'SCR_LAB_COLLECT=1']), owners, dump)
 // Node, the same bench entry: a heap snapshot at each idle point (Node collects first)
