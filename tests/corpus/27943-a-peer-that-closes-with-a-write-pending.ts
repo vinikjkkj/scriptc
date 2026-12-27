@@ -4,14 +4,22 @@ import * as net from "node:net";
 
 const big = Buffer.alloc(8 * 1024 * 1024, 97);
 
+function told(label: string, e: any): string {
+  if (e === undefined) return label + " undefined";
+  if (e === null) return label + " null";
+  return [label, e.name, e.code, e.syscall, e.message].map((part) => String(part)).join(" ");
+}
+
 function show(label: string, e: any): void {
-  if (e === undefined) console.log(label, "undefined");
-  else if (e === null) console.log(label, "null");
-  else console.log(label, e.name, e.code, e.syscall, e.message);
+  console.log(told(label, e));
 }
 
 function write(s: any, label: string, data: Buffer | string): void {
   s.write(data, (e: any) => show(label, e));
+}
+
+function writeThen(s: any, done: (e: any) => void): void {
+  s.write("late", done);
 }
 
 function watch(s: net.Socket, label: string, done: () => void): void {
@@ -27,7 +35,8 @@ function watch(s: net.Socket, label: string, done: () => void): void {
   });
 }
 
-function run(label: string, server: (c: net.Socket) => void, client: (s: net.Socket) => void): Promise<void> {
+// keep: the server's side still has something to say once the client has closed, so it is left to close by itself
+function run(label: string, server: (c: net.Socket) => void, client: (s: net.Socket) => void, keep = false): Promise<void> {
   return new Promise<void>((done) => {
     const peers: net.Socket[] = [];
     const srv = net.createServer((c) => {
@@ -38,7 +47,7 @@ function run(label: string, server: (c: net.Socket) => void, client: (s: net.Soc
       const port = (srv.address() as any).port;
       const s: net.Socket = net.connect(port, "127.0.0.1", () => client(s));
       watch(s, label, () => {
-        for (const c of peers) c.destroy();
+        if (!keep) for (const c of peers) c.destroy();
         srv.close(() => done());
       });
     });
@@ -59,7 +68,6 @@ function early(how: string, answer: string): (c: net.Socket) => void {
       first = false;
       if (answer !== "") c.write(answer);
       if (how === "destroy") c.destroy();
-      else if (how === "later") setTimeout(() => c.destroy(), 100);
       else c.end();
     });
   };
@@ -72,18 +80,30 @@ async function main(): Promise<void> {
       write(s, label + " w1", big);
     });
   }
-  // the client destroys inside its own 'data' listener, then the server writes: with nothing unread, and with more on the way
+  // the client destroys inside its own 'data' listener, then the server writes: with nothing unread, and with more on the way.
+  // The server writes from its 'close', and its lines are printed after the client's: nothing orders the two sides.
   for (const [label, size] of [["client all read", 4], ["client unread", 4 * 1024 * 1024]] as const) {
+    const said: string[] = [];
+    let spoke: () => void = () => {};
+    const settled = new Promise<void>((done) => {
+      spoke = done;
+    });
     await run(label, (c) => {
-      quiet(c);
       c.on("data", () => {});
-      c.on("end", () => console.log(label, "server 'end'"));
-      c.on("error", (e: Error) => show(label + " server 'error'", e));
+      c.on("end", () => said.push(label + " server 'end'"));
+      c.on("error", (e: Error) => said.push(told(label + " server 'error'", e)));
+      c.on("close", () =>
+        writeThen(c, (e: any) => {
+          said.push(told(label + " server w", e));
+          spoke();
+        }),
+      );
       c.write(Buffer.alloc(size, 98));
-      setTimeout(() => write(c, label + " server w", "late"), 200);
     }, (s) => {
       s.once("data", () => s.destroy());
-    });
+    }, true);
+    await settled;
+    console.log(said.join("\n"));
   }
   console.log("done");
 }
