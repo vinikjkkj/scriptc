@@ -21373,6 +21373,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27484-net-connect-lookup-answering-more-than-sixteen-addresses.ts": {
+   "order": [
+    "<repo>/tests/corpus/27484-net-connect-lookup-answering-more-than-sixteen-addresses.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2749-async-lambda-into-union-promise-slot.ts": {
    "order": [
     "<repo>/tests/corpus/2749-async-lambda-into-union-promise-slot.ts"
