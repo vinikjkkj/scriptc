@@ -2666,7 +2666,41 @@ static void scr_rom_seam(double now) {
 
 static double scr_rom_quiet_ms(void) { return SCR_IDLE_COLLECT_MS * (double)(1u << scr_rom_shift); }
 
+/* LAB: what a wake faults back, between two SIGURG. A wake runs from the return of the sleep to the next seam. [1] = the first wake after a quiet drop. */
+#include <signal.h>
+#include <time.h>
+static unsigned long scr_lab_drops, scr_lab_wn[2], scr_lab_wf[2], scr_lab_wus[2];
+static long scr_lab_wflt = -1;
+static long long scr_lab_wcpu;
+static int scr_lab_after;
+static long long scr_lab_cpu_us(void) { struct timespec t; clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t); return (long long)t.tv_sec * 1000000 + t.tv_nsec / 1000; }
+static void scr_lab_report(int sig) {
+  (void)sig;
+  char b[300];
+  int n = snprintf(b, sizeof b, "LABWAKE drops=%lu after_drop wakes=%lu flt=%lu us=%lu other wakes=%lu flt=%lu us=%lu\n", scr_lab_drops, scr_lab_wn[1], scr_lab_wf[1], scr_lab_wus[1], scr_lab_wn[0], scr_lab_wf[0], scr_lab_wus[0]);
+  if (write(2, b, (size_t)n) < 0) return;
+  scr_lab_drops = 0;
+  for (int i = 0; i < 2; i++) scr_lab_wn[i] = scr_lab_wf[i] = scr_lab_wus[i] = 0;
+}
+static void scr_lab_wake(void) {
+  scr_lab_wflt = scr_text_minflt();
+  scr_lab_wcpu = scr_lab_cpu_us();
+}
+static void scr_lab_seam(void) {
+  static int on;
+  if (!on) { on = 1; if (getenv("SCR_LAB_WAKE") != NULL) signal(SIGURG, scr_lab_report); }
+  if (scr_lab_wflt < 0) return;
+  int k = scr_lab_after;
+  scr_lab_after = 0;
+  scr_lab_wn[k]++;
+  scr_lab_wf[k] += (unsigned long)(scr_text_minflt() - scr_lab_wflt);
+  scr_lab_wus[k] += (unsigned long)(scr_lab_cpu_us() - scr_lab_wcpu);
+  scr_lab_wflt = -1;
+}
+
 static void scr_rom_drop(double now) {
+  scr_lab_drops++;
+  scr_lab_after = 1;
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
   (void)dl_iterate_phdr(scr_rom_object, &pg);
   scr_rom_dirty = false;
@@ -4326,6 +4360,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     { extern void scr_layout_prof_idle(double now); scr_layout_prof_idle(now); } /* a new recording window when one is due */
 #endif
 #if defined(__linux__) && defined(__GLIBC__)
+    scr_lab_seam();
     scr_text_drop_tick(now);
     scr_rom_seam(now);
 #endif
@@ -4508,6 +4543,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         now = due;
       }
     }
+#if defined(__linux__) && defined(__GLIBC__)
+    if (!(due == quiet_due && now >= quiet_due - 1.0)) scr_lab_wake(); /* LAB: a real wake */
+#endif
     /* Slept the whole quiet window: no descriptor ended it (poll and the clock round within 1 ms) and no cap shortened it. The pass first, then
      * the drop, so the code its teardowns ran does not stay resident. What the pass queued runs at the next turn's checkpoint. A pass at the
      * short wait drops everything only while no drop has been refaulted soon; otherwise the text alone. */
