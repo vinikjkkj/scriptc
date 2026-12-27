@@ -142,6 +142,10 @@ async function main(): Promise<void> {
   await attempt("W09", () => client.message.send(CONTACT, { type: "image", media: bytes(1009, 21), mimetype: "image/png", caption: "once", width: 10, height: 20, viewOnce: true }, { id: "W09" }));
   await attempt("W10", () => client.message.send(CONTACT, { type: "video", media: bytes(2003, 23), mimetype: "video/mp4", seconds: 2, viewOnce: true }, { id: "W10" }));
   await attempt("W11", () => client.message.send(CONTACT, { type: "audio", media: bytes(3001, 25), mimetype: "audio/ogg; codecs=opus", ptt: true, seconds: 1, viewOnce: true }, { id: "W11" }));
+  // View-once asked for by the send OPTIONS: the client re-wraps the built message with a spread over the media member.
+  await attempt("V01", () => client.message.send(CONTACT, { type: "image", media: bytes(1201, 33), mimetype: "image/jpeg", caption: "once img @5511920387975", width: 31, height: 41, jpegThumbnail: thumb }, { id: "V01", viewOnce: true, mentions: [me], quote: first, expirationSeconds: 86400 }));
+  await attempt("V02", () => client.message.send(CONTACT, { type: "video", media: bytes(2201, 35), mimetype: "video/mp4", caption: "once vid @5511920387975", width: 51, height: 61, seconds: 9, gifPlayback: false }, { id: "V02", viewOnce: true, mentions: [me], quote: first, forward: true }));
+  await attempt("V03", () => client.message.send(CONTACT, { type: "audio", media: bytes(3201, 37), mimetype: "audio/ogg; codecs=opus", ptt: true, seconds: 4, waveform: bytes(64, 39) }, { id: "V03", viewOnce: true, quote: first }));
   await attempt("W12", () => client.message.send(CONTACT, { type: "text", text: `see ${env("ZAPO_LINK_URL")}`, linkPreview: true }, { id: "W12", expirationSeconds: 86400 }));
   await attempt("W13", () => client.message.send(CONTACT, { type: "text", text: "given https://example.invalid/x", linkPreview: { matchedText: "https://example.invalid/x", title: "Given", description: "by the caller" } }, { id: "W13", forward: true }));
   await attempt("W14", () => client.message.send(CONTACT, { type: "reaction", emoji: "👍", target: first }, { id: "W14" }));
