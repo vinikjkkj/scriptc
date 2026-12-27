@@ -35,7 +35,7 @@ function run(label: string, server: (c: net.Socket) => void, client: (s: net.Soc
       server(c);
     });
     srv.listen(0, "127.0.0.1", () => {
-      const port = (srv.address() as net.AddressInfo).port;
+      const port = (srv.address() as any).port;
       const s: net.Socket = net.connect(port, "127.0.0.1", () => client(s));
       watch(s, label, () => {
         for (const c of peers) c.destroy();

@@ -53,7 +53,7 @@ function run(label: string, secure: boolean, then: (s: net.Socket) => void): Pro
     };
     const srv: net.Server = secure ? tls.createServer({ key, cert }, peer) : net.createServer(peer);
     srv.listen(0, () => {
-      const port = (srv.address() as net.AddressInfo).port;
+      const port = (srv.address() as any).port;
       const ready = (): void => {
         then(s);
         console.log(label, "destroyed at once", s.destroyed);
@@ -81,7 +81,7 @@ function request(): Promise<void> {
       });
     });
     srv.listen(0, () => {
-      const port = (srv.address() as net.AddressInfo).port;
+      const port = (srv.address() as any).port;
       http.get({ port, host: "localhost" }, (res) => res.resume()).on("error", () => {});
     });
   });
@@ -89,13 +89,13 @@ function request(): Promise<void> {
 
 // the last case: nobody listens for 'error'
 function uncaught(): void {
-  process.on("uncaughtException", (e: any) => {
+  process.on("uncaughtException", (e: Error) => {
     show("uncaught", e);
     process.exit(0);
   });
   const srv = net.createServer((c) => c.on("data", () => {}));
   srv.listen(0, () => {
-    const s: net.Socket = net.connect((srv.address() as net.AddressInfo).port, "localhost", () => {
+    const s: net.Socket = net.connect((srv.address() as any).port, "localhost", () => {
       s.end();
       s.write("late");
     });
