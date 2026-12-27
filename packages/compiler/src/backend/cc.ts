@@ -1942,11 +1942,11 @@ function mbedtlsAltDir(): string {
 }
 
 /** The units of src/mbedtls-alt that join libmbedtls.a. */
-const MBEDTLS_ALT_SOURCES = ["scr_gcm_alt.c", "scr_gcm_orig.c"];
+const MBEDTLS_ALT_SOURCES = ["scr_gcm_alt.c", "scr_gcm_orig.c", "scr_chacha_alt.c", "scr_poly1305_alt.c"];
 
 function mbedtlsAltRevision(): string {
   const hash = createHash("sha256");
-  for (const name of ["scr_mbedtls_config.h", "gcm_alt.h", ...MBEDTLS_ALT_SOURCES, "../scr_aes_kernels.h", "../scr_ghash_kernels.h"]) {
+  for (const name of ["scr_mbedtls_config.h", "gcm_alt.h", "chacha20_alt.h", "poly1305_alt.h", ...MBEDTLS_ALT_SOURCES, "../scr_aes_kernels.h", "../scr_ghash_kernels.h"]) {
     hash.update(`\0${name}\0`);
     hash.update(readFileSync(join(mbedtlsAltDir(), name)));
   }
