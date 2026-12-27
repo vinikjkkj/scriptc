@@ -11310,9 +11310,12 @@ class LlEmitter {
         if (this.indirectMayThrow) this.emitPendingCheck();
         return out;
       }
-      case "selfRef":
-        // The running closure itself (env is borrowed; the result owned).
-        return this.own({ name: this.retainValue("%sc_env", e.type), type: e.type });
+      case "selfRef": {
+        // The running closure itself (env is borrowed; the result owned). A coroutine's resume body has no %sc_env
+        // parameter: the environment the spawn wrapper stored is read back from the frame.
+        const env = this.currentCoroLayout !== null ? this.coroEnvReload() : "%sc_env";
+        return this.own({ name: this.retainValue(env, e.type), type: e.type });
+      }
       case "call": {
         const callee = this.fnByName.get(e.callee);
         if (!callee) throw new Error(`llvm emitter bug: unknown callee ${e.callee}`);
