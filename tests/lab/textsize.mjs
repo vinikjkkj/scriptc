@@ -8,12 +8,14 @@ const programs = {
   plain: `console.log("hello", "world");\n`,
   regex: `console.log("a-b c".replace(/[-\\s]/g, "_"), /\\p{L}+/u.test("h\u00e9llo"));\n`,
 };
-const text = (p) => {
+// every section: virtual size / raw size on disk, then the file size
+const sections = (p) => {
   const b = readFileSync(p);
   const pe = b.readUInt32LE(0x3c);
   let s = pe + 24 + b.readUInt16LE(pe + 20);
-  for (let i = 0; i < b.readUInt16LE(pe + 6); i++, s += 40) if (b.toString("latin1", s, s + 5) === ".text") return b.readUInt32LE(s + 8);
-  throw new Error("no .text");
+  const out = [];
+  for (let i = 0; i < b.readUInt16LE(pe + 6); i++, s += 40) out.push(`${b.toString("latin1", s, s + 8).replace(/\0+$/, "")}:${b.readUInt32LE(s + 8)}/${b.readUInt32LE(s + 16)}`);
+  return `file:${b.length} symbols:${b.readUInt32LE(pe + 12)} ${out.join(" ")}`;
 };
 const out = [];
 for (const [name, source] of Object.entries(programs)) {
@@ -23,6 +25,6 @@ for (const [name, source] of Object.entries(programs)) {
   writeFileSync(file, source);
   const r = await compile(file, { outPath: join(dir, `size-${name}.exe`), outDir: dir, sanitize: false, backend: "c" });
   if (!r.ok) throw new Error(r.diagnostics.map((d) => d.message).join("\n"));
-  out.push(`${name}=${text(r.binaryPath)}`);
+  out.push(`${name}[${sections(r.binaryPath)}]`);
 }
 console.log(`TEXTSIZE ${process.argv[2]} ${out.join(" ")}`);

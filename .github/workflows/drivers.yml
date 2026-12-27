@@ -23,6 +23,7 @@ jobs:
     env:
       SCRIPTC_NO_BIN_CACHE: "1"
       SCRIPTC_CC: zigcc
+      SCRIPTC_TARGET: x86_64-windows-gnu
       COMMITS: ${{ inputs.commits }}
     defaults:
       run:
