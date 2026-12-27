@@ -9,11 +9,12 @@ const plain = Buffer.from("abcdefgh");
 show(plain, 1, 4);
 
 const assigned = Buffer.from("ijklmnop");
-Object.assign(assigned as any, { toString: () => "own-assign" });
+(assigned as any).toString = () => "own-assign";
 show(assigned, 1, 4);
 
 const defined = Buffer.from("qrstuvwx");
 (defined as any).subarray = (a: number, b: number) => Buffer.from("own-subarray " + a + " " + b);
+(defined as any).slice = (a: number, b: number) => Buffer.from("own-slice " + a + " " + b);
 show(defined, 1, 4);
 
 const computed = Buffer.from("yzABCDEF");
@@ -58,7 +59,7 @@ console.log(receivers, args);
 // an own method installed while the arguments are evaluated is not the one this call runs
 const late = Buffer.from("WXYZ");
 function install(): number {
-  Object.assign(late as any, { subarray: () => Buffer.from("late-own") });
+  (late as any).subarray = () => Buffer.from("late-own");
   return 1;
 }
 console.log(String(late.subarray(install(), 3)));
@@ -85,7 +86,7 @@ const b = new Cursor(assigned, "utf8");
 console.log(a.take(0, 4), b.take(0, 4), a.reads, b.reads);
 
 const numbered = Buffer.from("nn");
-Object.assign(numbered as any, { toString: () => 42 });
+(numbered as any).toString = () => 42;
 function label(x: Buffer): string {
   return `<${x.toString()}>`;
 }
