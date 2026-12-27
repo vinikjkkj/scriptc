@@ -13867,7 +13867,7 @@ export class Lowerer {
       this.viewEdges.push({ fromId, toId, helper: name });
       viaView = this.isViewShape(fromT) && this.isViewShape(toT);
     }
-    const handOn: IrStmt[] = !viaView ? [] : [{
+    const handOn: IrStmt[] = !viaView || viaView ? [] : [{
       kind: "if",
       cond: { kind: "recordIsView", obj: r, shapeId: fromId, type: BOOL, loc },
       then: [{ kind: "return", value: { kind: "dynCheck", value: { kind: "recordView", obj: r, shapeId: fromId, type: DYN, loc }, type: toT, loc }, loc }],
