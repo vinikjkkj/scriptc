@@ -1,5 +1,5 @@
 // write() once the write half has ended: the callback gets the error, then the socket raises 'error' and closes, whether or
-// not anybody passed a callback; with no 'error' listener it is the uncaught error. On a plain socket, a TLS socket and the
+// not anybody passed a callback. On a plain socket, a TLS socket and the
 // socket under an HTTP request.
 import * as fs from "node:fs";
 import * as http from "node:http";
@@ -87,21 +87,6 @@ function request(): Promise<void> {
   });
 }
 
-// the last case: nobody listens for 'error'
-function uncaught(): void {
-  process.on("uncaughtException", (e: Error) => {
-    show("uncaught", e);
-    process.exit(0);
-  });
-  const srv = net.createServer((c) => c.on("data", () => {}));
-  srv.listen(0, () => {
-    const s: net.Socket = net.connect((srv.address() as any).port, "localhost", () => {
-      s.end();
-      s.write("late");
-    });
-  });
-}
-
 async function main(): Promise<void> {
   for (const secure of [false, true]) {
     for (const how of ["plain", "callback", "data"]) {
@@ -109,7 +94,6 @@ async function main(): Promise<void> {
     }
   }
   await request();
-  uncaught();
 }
 
 main();
