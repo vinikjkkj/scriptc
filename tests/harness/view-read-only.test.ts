@@ -20,14 +20,16 @@ async function verdicts(row: string): Promise<{ lines: string[]; verdict: (membe
     delete process.env["SCRIPTC_VIEW_EDGE_WHY"];
     spy.mockRestore();
   }
-  const verdict = (members: string): string[] => [...new Set(lines.filter((l) => l.startsWith("[viewedge] ") && l.endsWith(` ${members}`)).map((l) => l.split(" ")[1]!))];
+  /* by the set of members: a shape lists them in its own order */
+  const sorted = (members: string): string => members.split(",").sort().join();
+  const verdict = (members: string): string[] => [...new Set(lines.filter((l) => l.startsWith("[viewedge] ") && sorted(l.split(" ")[3] ?? "") === sorted(members)).map((l) => l.split(" ")[1]!))];
   return { lines, verdict };
 }
 
 test("a copy that is only read takes no view grant, a copy that is looked at does", async () => {
   const { lines, verdict } = await verdicts("27833-a-narrowed-record-that-is-only-read-or-is-looked-at.ts");
   expect(verdict("id,name"), lines.join("\n")).toEqual(["read-only"]);
-  for (const looked of ["id,a", "id,b", "id,c", "id,d", "id,e", "id,f", "id,g"]) expect(verdict(looked), looked).toEqual(["grant"]);
+  for (const looked of ["id,a", "id,b", "id,c", "id,d", "id,e", "id,f", "id,g"]) expect(verdict(looked), `${looked}\n${lines.join("\n")}`).toEqual(["grant"]);
 }, 600_000);
 
 test("a copy read at the top grants nothing for itself and everything for what is narrowed inside it", async () => {
