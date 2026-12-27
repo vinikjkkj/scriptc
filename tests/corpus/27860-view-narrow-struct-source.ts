@@ -48,3 +48,37 @@ records.set("c", cast);
 const seen = live("c")!;
 seen.n = 30;
 console.log(cast.n, raw.n, live("c")!.n, live("missing"));
+
+// two views of one record, in two shapes: both follow the record when it crosses
+interface Named { userJid: string }
+function named(userJid: string): Named | null {
+  const record = records.get(userJid);
+  if (!record) return null;
+  return record;
+}
+put("d", 4);
+const asSnapshot = live("d")!;
+const asNamed = named("d")!;
+poke(records.get("d")!, 40);
+asNamed.userJid = "dd";
+console.log(asSnapshot.n, asSnapshot.userJid, records.get("d")!.userJid, asNamed === named("d"), asSnapshot === live("d"));
+
+// views that die before their record: many narrowings, then the record crosses
+put("e", 5);
+function touch(): number {
+  const view = live("e")!;
+  return view.n + named("e")!.userJid.length;
+}
+let sum = 0;
+for (let i = 0; i < 5000; i++) sum += touch();
+poke(records.get("e")!, 50);
+console.log(sum, live("e")!.n, touch());
+
+// the record's owner lets go of it while a view is alive
+put("f", 6);
+const survivor = live("f")!;
+records.delete("f");
+put("g", 7);
+survivor.n = 60;
+poke(survivor, 61);
+console.log(survivor.n, survivor.userJid, JSON.stringify(survivor), live("f"));
