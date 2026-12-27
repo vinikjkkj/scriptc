@@ -119,6 +119,17 @@ RAN=1
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "run.mjs failed"; FAILED=1; }
 summary "$BENCH_WORK/result"
+# lab: array conversions by source and call site, symbolized; one block per process, the busiest first
+for arm in base cand; do
+  bin=$(find "$BENCH_WORK" -path "*/$arm/*" -name "*.bin" -type f | head -1)
+  for f in $(ls -S /tmp/conv.$arm.* 2>/dev/null | head -3); do
+    echo "CONV-BEGIN $arm ${f##*.}"; head -1 "$f"
+    grep "^SITE" "$f" | sort -k3 -n -r | head -30 | while read -r _ s n addrs; do
+      echo "CONV $s $n $([ -n "$addrs" ] && addr2line -i -f -e "$bin" $addrs | paste - - | cut -f1 | tr "\n" " ")"
+    done
+    echo CONV-END
+  done
+done
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
 report "$BENCH_WORK/result"
 # lab counters (extra_env pointing @OUT@/x.txt at a file) reach the log too: every *.txt under artifacts/, capped, between LABECHO markers
