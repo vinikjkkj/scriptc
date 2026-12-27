@@ -1,5 +1,5 @@
-/* --layout-order also orders the program's STRING LITERALS (immortal ScrStr statics in .data): the literals the ranked functions (and the data
- * tables) mention come first, a literal only an unranked function mentions comes after every other one. The REST app's 2.3 MB .data is 97%
+/* --layout-order also orders the program's STRING LITERALS (immortal ScrStr constants in .rodata): the literals the ranked functions (and the data
+ * tables) mention come first, a literal only an unranked function mentions comes after every other one. The REST app's 2.2 MB of literals is 97%
  * resident because the executed code touches every 64 KiB fault-around window of it; clustering the hot literals leaves the cold ones' windows
  * unmapped (a planted program below reads the residency straight from /proc/<pid>/pagemap).
  *
@@ -7,7 +7,7 @@
  *     the binary (nm -n), the output is unchanged, and the PLAIN build of the same program interleaves them (the control that the test can
  *     tell the two apart);
  *   - THE RESIDENCY: with the LLVM lane (the C lane's plain order is already by first reference for a small program) the ordered binary maps
- *     fewer .data pages than the plain one while it runs, and a literal no executed code reads is not resident in either (positive control). */
+ *     fewer literal pages than the plain one while it runs, and a literal no executed code reads is not resident in either (positive control). */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, readSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -115,22 +115,28 @@ describe.skipIf(!linkerOrders())("data literals follow the layout order", () => 
     }
   }
 
-  /** The .data (rw) mapping of a running process: [resident pages, pages in the mapping], read from /proc/<pid>/pagemap while it waits in setTimeout. */
+  /** The pages from the first 9 KB literal to the last, in a running process: [resident, total], read from /proc/<pid>/pagemap while it waits in setTimeout. */
   const residency = async (bin: string): Promise<{ resident: number; pages: number }> => {
-    const child = spawn(bin, [], { stdio: "ignore" });
+    const lits = execFileSync("nm", ["-n", "-S", "-t", "d", bin], { encoding: "utf8" })
+      .split("\n")
+      .map((l) => l.split(" "))
+      .filter((p) => p.length === 4 && /^sc_lit_\d+$/.test(p[3]!) && Number(p[1]) >= 9000);
+    const first = Number(lits[0]![0]);
+    const end = Number(lits[lits.length - 1]![0]) + Number(lits[lits.length - 1]![1]);
+    const child = spawn(bin, [], { stdio: "ignore", env: { ...process.env, SCR_IDLE_ROM: "0" } });
     try {
       await new Promise((r) => setTimeout(r, 1500));
       const maps = readFileSync(`/proc/${child.pid}/maps`, "utf8").split("\n");
       const name = bin.split("/").pop()!;
-      const rw = maps.map((l) => /^([0-9a-f]+)-([0-9a-f]+) rw\S+ \S+ \S+ \S+\s+(.*)$/.exec(l)).find((m) => m !== null && m[3]!.endsWith(name));
-      expect(rw, "the rw mapping of the binary").toBeTruthy();
-      const lo = parseInt(rw![1]!, 16);
-      const hi = parseInt(rw![2]!, 16);
+      const head = maps.map((l) => /^([0-9a-f]+)-[0-9a-f]+ \S+ 0+ \S+ \S+\s+(.*)$/.exec(l)).find((m) => m !== null && m[2]!.endsWith(name));
+      expect(head, "the first mapping of the binary").toBeTruthy();
+      const base = parseInt(head![1]!, 16);
+      const bias = first >= base ? 0 : base; // nm prints offsets for a position-independent binary
       const fd = openSync(`/proc/${child.pid}/pagemap`, "r");
       let resident = 0;
       let pages = 0;
       const buf = Buffer.alloc(8);
-      for (let va = lo; va < hi; va += 4096) {
+      for (let va = Math.floor((bias + first) / 4096) * 4096; va < bias + end; va += 4096) {
         readSync(fd, buf, 0, 8, (va / 4096) * 8);
         pages++;
         if ((buf.readBigUInt64LE(0) >> 63n) & 1n) resident++;
@@ -140,14 +146,27 @@ describe.skipIf(!linkerOrders())("data literals follow the layout order", () => 
       child.kill("SIGTERM");
     }
   };
-  test("residency (LLVM lane): the ordered binary maps fewer .data pages than the plain one, and the plain one maps them all (positive control)", async () => {
+  for (const backend of ["c", "llvm"] as const) {
+    test(`${backend}: the literals are constant data (nm: r), none in a writable section`, () => {
+      const bin = join(dir, `const-${backend}`);
+      build(backend, bin, false);
+      const kinds = execFileSync("nm", [bin], { encoding: "utf8" })
+        .split("\n")
+        .map((l) => l.split(" "))
+        .filter((p) => p.length === 3 && /^sc_lit_\d+$/.test(p[2]!))
+        .map((p) => p[1]!.toLowerCase());
+      expect(kinds.length).toBeGreaterThanOrEqual(40);
+      expect([...new Set(kinds)]).toEqual(["r"]);
+    }, 600_000);
+  }
+  test("residency (LLVM lane): the ordered binary maps fewer literal pages than the plain one, and the plain one maps them all (positive control)", async () => {
     const plain = join(dir, "res-plain");
     const ord = join(dir, "res-ord");
     build("llvm", plain, false);
     build("llvm", ord, true);
     const a = await residency(plain);
     const b = await residency(ord);
-    // plain: the alternating cold/hot literals put a touched literal in every 64 KiB window, so fault-around maps the whole section
+    // plain: the alternating cold/hot literals put a touched literal in every 64 KiB window, so fault-around maps all of their pages
     expect(a.resident).toBe(a.pages);
     // ordered: the 20 hot literals (180 KB) share a few windows; the cold ones (never read) stay unmapped
     expect(b.resident).toBeLessThan(a.resident * 0.75);

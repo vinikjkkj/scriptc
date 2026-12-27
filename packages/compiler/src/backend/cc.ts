@@ -1132,7 +1132,7 @@ async function layoutLinkArgs(driver: { argv: readonly string[] }, orderPath: st
   const order = parseLayoutOrder(await readFile(orderPath, "utf8"));
   const names = [...order.rank.keys()];
   if (names.length === 0) return [];
-  // The string literals the ranked functions (and the data tables) use go first among the program's .data sections, so the 64 KiB fault-around windows of the section
+  // The string literals the ranked functions (and the data tables) use go first among the program's .rodata sections, so the 64 KiB fault-around windows of the section
   // are not all touched (layout-order.ts, data literals). Read from the emitted program text; a failure here only costs the data ordering.
   let lits: string[] = [];
   try {
@@ -1143,7 +1143,7 @@ async function layoutLinkArgs(driver: { argv: readonly string[] }, orderPath: st
   }
   if (found.kind === "section") {
     const file = `${outPath}.layout.ld`;
-    const data = lits.length === 0 ? "" : `.data : {\n${lits.map((n) => `  *(.data.${n})`).join("\n")}\n}\n`;
+    const data = lits.length === 0 ? "" : `.rodata : {\n${lits.map((n) => `  *(.rodata.${n})`).join("\n")}\n}\n`;
     await writeFile(file, `.text : {\n${names.map((n) => `  *(.text.${n} .text.unlikely.${n} .text.hot.${n} .text.startup.${n})`).join("\n")}\n}\n${data}`);
     return [`-Wl,--section-ordering-file=${file}`];
   }
