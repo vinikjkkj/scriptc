@@ -21962,6 +21962,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27950-const-arrow-names-itself.ts": {
+   "order": [
+    "<repo>/tests/corpus/27950-const-arrow-names-itself.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27951-named-async-function-expression-names-itself.ts": {
+   "order": [
+    "<repo>/tests/corpus/27951-named-async-function-expression-names-itself.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
