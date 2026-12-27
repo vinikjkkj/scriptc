@@ -1004,6 +1004,7 @@ static void scr_net_sock_lists(ScrNetSocket *s, ScrNetLs **out) {
   memcpy(out, all, sizeof all);
 }
 
+static void scr_lab_live(int d);
 static void scr_net_sock_teardown(ScrNetSocket *s, bool collected) {
   if (collected) {
     /* the listeners are traced edges too: their counts are the collector's, only the lists are freed here */
