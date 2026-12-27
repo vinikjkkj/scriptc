@@ -166,11 +166,12 @@ if [ -n "${ARMS:-}" ]; then
   mapfile -t targets < <(find -L "$ZB_APP" "$TREE" -path '*mysql2/lib/parsers/static_binary_parser.js' -exec realpath {} + | sort -u)
   printf 'ARMTARGET %s\n' "${targets[@]}" | tee "$BENCH_WORK/result-summary.txt"
   cp "${targets[0]}" "$d/pristine.js"
-  for a in base a b c d; do
+  for a in ${ARM_LIST:-base a b c d}; do
     python3 -I "$BENCH_DIR/harness/arms_patch.py" "$a" "$d/pristine.js" "$d/$a.js" | tee -a "$BENCH_WORK/result-summary.txt" || continue
     for t in "${targets[@]}"; do cp "$d/$a.js" "$t"; done
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$d/out-$a" plain && cp "$d/out-$a/messaging-$store-$BACKEND.bin" "$d/$a.bin" || { echo "arm $a did not build"; tail -20 "$d/out-$a"/*.build.log; FAILED=1; }
     cp "$d/$a.js" "$ART/parser-$a.js"
+    ls -l "$d/$a.bin" | awk -v a="$a" '{print "ARMBIN", a, $5}'
   done
   for t in "${targets[@]}"; do cp "$d/pristine.js" "$t"; done
   $BENCH_NODE "$BENCH_DIR/harness/arms.mjs" "$ARMS" "$store" "$d" "${targets[@]}" | tee -a "$BENCH_WORK/result-summary.txt"

@@ -13,8 +13,9 @@ async function run(cmd, msgs, begin, end) {
   reset()
   let t0 = 0, wall = 0
   const code = await new Promise((done) => {
-    const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_SCENARIOS: PHASE, ZAPO_BENCH_MESSAGES: String(msgs), ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000' }, stdio: ['ignore', 'pipe', 'ignore'] })
-    let buf = ''
+    const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_SCENARIOS: PHASE, ZAPO_BENCH_MESSAGES: String(msgs), ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    let buf = '', err = ''
+    p.stderr.on('data', (d) => { err = (err + d).slice(-3000) })
     p.stdout.on('data', (d) => {
       buf += d
       const l = buf.split('\n'); buf = l.pop()
@@ -23,7 +24,7 @@ async function run(cmd, msgs, begin, end) {
         else if (x === `[phase-end] ${PHASE}`) { wall = Date.now() - t0; end(p.pid) }
       }
     })
-    p.on('close', done)
+    p.on('close', (c) => { if (c !== 0) console.log(`ARMERR exit=${c} ${cmd[0]} ${err}`); done(c) })
   })
   return { code, wall }
 }
