@@ -2433,6 +2433,12 @@ static size_t cen_cap = 0, cen_n = 0;
 static void **cen_vis = NULL, **cen_st = NULL;
 static size_t cen_nvis = 0, cen_viscap = 0, cen_nst = 0, cen_stcap = 0;
 static size_t cen_full_live = 0, cen_held_obj[3], cen_held_bytes[3];
+/* policies where an idle pass is young too: a full pass every N-th pass or on 25% growth; k = 1 and 2 */
+#define CEN_P 8
+static const unsigned cen_pn[CEN_P] = {2, 4, 8, 16, 2, 4, 8, 16};
+static const int cen_pk[CEN_P] = {1, 1, 1, 1, 2, 2, 2, 2};
+static unsigned cen_since[CEN_P];
+static size_t cen_plive[CEN_P], cen_pobj[CEN_P], cen_pbytes[CEN_P];
 static size_t cen_at(const void *k) { return (size_t)(((uintptr_t)k >> 3) * 0x9E3779B97F4A7C15ull) & (cen_cap - 1); }
 static ScrCenEnt *cen_find(const void *k) {
   if (cen_cap == 0) return NULL;
@@ -2515,6 +2521,7 @@ static void cen_pass(void) {
     cen_full_live = scr_cyc_live;
     for (int k = 0; k < 3; k++) cen_held_obj[k] = cen_held_bytes[k] = 0;
   }
+  size_t hn[4] = {0}, hb[4] = {0};
   for (int k = 1; k <= 3; k++) {
     cen_bit = 1u << k;
     cen_nst = 0;
@@ -2533,6 +2540,8 @@ static void cen_pass(void) {
       scr_cyc_trace_call(scr_cyc_hdr(o), o, cen_held_visit, NULL);
     }
     f[k] = n;
+    hn[k] = n;
+    hb[k] = b;
     if (!full) {
       cen_held_obj[k - 1] += n;
       cen_held_bytes[k - 1] += b;
@@ -2541,6 +2550,21 @@ static void cen_pass(void) {
   fprintf(stdout, "CEN %d %d %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %llu %llu %llu %llu %llu %llu %llu\n", cen_idle, (int)full, v[0], v[1], v[2], v[3], f[0], f[1], f[2], f[3],
           cen_held_obj[0], cen_held_bytes[0], cen_held_obj[1], cen_held_bytes[1], cen_held_obj[2], cen_held_bytes[2], scr_cyc_live, scr_cen_crypto[0], scr_cen_crypto[1], scr_cen_crypto[2],
           scr_cen_crypto[3], scr_cen_crypto[4], scr_cen_crypto[5], scr_cen_crypto[6]);
+  fputs("CENP", stdout);
+  for (int p = 0; p < CEN_P; p++) {
+    const int k = cen_pk[p];
+    const bool pf = ++cen_since[p] >= cen_pn[p] || scr_cyc_live > cen_plive[p] + cen_plive[p] / 4u;
+    if (pf) {
+      cen_since[p] = 0;
+      cen_plive[p] = scr_cyc_live;
+      cen_pobj[p] = cen_pbytes[p] = 0;
+    } else {
+      cen_pobj[p] += hn[k];
+      cen_pbytes[p] += hb[k];
+    }
+    fprintf(stdout, " %zu %zu %zu", pf ? v[0] : v[k], cen_pobj[p], cen_pbytes[p]);
+  }
+  fputc('\n', stdout);
   fflush(stdout);
   for (size_t i = 0; i < cen_nvis; i++) {
     ScrCenEnt *e = cen_find(cen_vis[i]);
