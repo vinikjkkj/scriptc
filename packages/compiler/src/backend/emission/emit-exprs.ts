@@ -1,6 +1,7 @@
 /* Expression C emission: the whole IrExpr dispatch (emitExpr) — every IR
  * expression lands in a fresh C temp, with RC ownership tracked on the
  * emitter's frames (see the discipline comment in emitter core). */
+import { readFileSync as labReadFileSync } from "node:fs";
 import { uc } from "./union-rep.js";
 import { constantLiteralKeys, distinctKeys } from "../kindgate.js";
 import { type Fenced } from "../../ir/suspends.js";
@@ -265,6 +266,32 @@ function dynCheckOn(E: CEmitter, e: Extract<IrExpr, { kind: "dynCheck" }>, dyn: 
     // target typeKey, and the SOURCE position the crossing came from. It
     // writes to stderr and touches no emitted byte.
     if (process.env["SCRIPTC_DC_CENSUS"] !== undefined) {
+      // lab only: the array members the target type holds, and the source text of the site
+      const arrs: string[] = [];
+      const seen = new Set<string>();
+      const walk = (t: any, path: string, depth: number): void => {
+        if (depth > 3 || arrs.length >= 12) return;
+        if (t.kind === "array") { arrs.push(`${path || "."}:${t.elem.kind}`); walk(t.elem, `${path}[]`, depth + 1); return; }
+        if (t.kind === "record") {
+          if (seen.has(t.shapeId)) return;
+          seen.add(t.shapeId);
+          for (const f of E.recordsById.get(t.shapeId)?.fields ?? []) walk(f.type, `${path}.${f.name}`, depth + 1);
+          return;
+        }
+        if (t.kind === "union") for (const a of E.unionsById.get(t.unionId)?.arms ?? []) walk(a, path, depth + 1);
+        if (t.kind === "promise") walk(t.value ?? t.inner ?? t.elem ?? {}, `${path}<p>`, depth + 1);
+      };
+      walk(e.type, "", 0);
+      if (arrs.length > 0) {
+        let line = 0;
+        let text = "";
+        try {
+          const src = labReadFileSync(e.loc.file, "utf8");
+          line = src.slice(0, e.loc.start).split("\n").length;
+          text = src.slice(e.loc.start, e.loc.start + 110).replace(/\s+/g, " ");
+        } catch {}
+        process.stderr.write(`DCARR\t${e.loc.file}:${String(line)}\t${e.narrowBridge === true ? "bridge" : "check"}\t${arrs.join(",")}\t${text}\n`);
+      }
       // The position comes off the IR NODE, never off srcComment: that
       // one names the emitter's CURRENT module, which during walker and
       // helper emission is not the module the crossing came from. Reading
