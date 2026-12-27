@@ -2931,13 +2931,23 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // shape, and a retain/release pair around each is most of what it would cost.
         const obj = emitStableReceiver(E, e.obj, []);
         const slot = `${obj.name}->${VIEW_MEMBER}`;
-        if (e.kind === "recordIsView") return E.newTemp(e.type, `(${slot} != NULL)`);
+        const hit = (t: ReturnType<typeof E.newTemp>): ReturnType<typeof E.newTemp> => {
+          const at = (e as { probe?: string }).probe;
+          if (at !== undefined) E.line(`{ static int sc_vs, sc_vh; if (!sc_vs || (!sc_vh && ${t.name})) { FILE *f = fopen("/tmp/viewhit.log", "a"); if (f) { if (!sc_vs) fprintf(f, "site %s\\n", ${JSON.stringify(at)}); if (!sc_vh && ${t.name}) fprintf(f, "HIT %s\\n", ${JSON.stringify(at)}); fclose(f); } sc_vs = 1; if (${t.name}) sc_vh = 1; } }`);
+          return t;
+        };
+        if (e.kind === "recordIsView") return hit(E.newTemp(e.type, `(${slot} != NULL)`));
         return E.newTemp(e.type, `scr_rec_view_get(${slot})`);
       }
       case "recordHasSrc": {
         // STRUCT VIEW: is this record's view slot a source struct (SCR_DYNH_RECSRC), not a dynamic object?
         const obj = emitStableReceiver(E, e.obj, []);
-        return E.newTemp(e.type, `scr_recsrc_is(${obj.name}->${VIEW_MEMBER})`);
+        const hit = (t: ReturnType<typeof E.newTemp>): ReturnType<typeof E.newTemp> => {
+          const at = (e as { probe?: string }).probe;
+          if (at !== undefined) E.line(`{ static int sc_vs, sc_vh; if (!sc_vs || (!sc_vh && ${t.name})) { FILE *f = fopen("/tmp/viewhit.log", "a"); if (f) { if (!sc_vs) fprintf(f, "site %s\\n", ${JSON.stringify(at)}); if (!sc_vh && ${t.name}) fprintf(f, "HIT %s\\n", ${JSON.stringify(at)}); fclose(f); } sc_vs = 1; if (${t.name}) sc_vh = 1; } }`);
+          return t;
+        };
+        return hit(E.newTemp(e.type, `scr_recsrc_is(${obj.name}->${VIEW_MEMBER})`));
       }
       case "recordSrcGet":
       case "recordSrcSet": {

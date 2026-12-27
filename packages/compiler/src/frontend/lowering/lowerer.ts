@@ -12998,6 +12998,8 @@ export class Lowerer {
       };
       const isSimple = (e: IrExpr): boolean => e.kind === "varRef";
       const seen = new Set<object>();
+      // The raw reads viewRewriteUnionGet leaves for the arms that are not views, so the walk does not rewrite them again.
+      const unionReads = new WeakSet<object>();
       const visit = (node: unknown): void => {
         if (node === null || typeof node !== "object" || seen.has(node)) return;
         seen.add(node);
@@ -13037,6 +13039,8 @@ export class Lowerer {
             }
           }
         }
+        const u = node as IrExpr;
+        if ((u.kind === "unionDisc" || u.kind === "unionKeyGet") && !unionReads.has(node)) this.viewRewriteUnionGet(u, temp, viewShapes, unionReads);
         for (const v of Object.values(node as Record<string, unknown>)) visit(v);
         const o = node as Record<string, unknown> & { kind?: unknown };
         if (o.kind === "mapNew" || o.kind === "setNew") noteContainer(o["type"] as IrType);
@@ -13301,6 +13305,54 @@ export class Lowerer {
 
   /** `a === b` over two values of one union with VIEW record arms: when both hold the same view arm, they are
    * equal exactly when they are views of the same object; every other pairing is the union's own identity. */
+  /** A member read over a UNION (`u.kind`, `u["a"]`) reads the arm's own struct slot, which a view record leaves empty: an arm that may be
+   * a view is answered first, through the record read the view rewrite then handles; every other arm keeps the union read. */
+  private viewRewriteUnionGet(
+    e: Extract<IrExpr, { kind: "unionDisc" | "unionKeyGet" }>,
+    temp: (t: IrType) => IrLocal,
+    viewShapes: Set<string>,
+    unionReads: WeakSet<object>,
+  ): void {
+    const field = e.kind === "unionDisc" ? e.field : e.key.kind === "strLit" ? e.key.value : null;
+    if (field === null) return;
+    const loc = e.loc;
+    const reads: { tag: number; arm: IrType & { kind: "record" }; type: IrType }[] = [];
+    (this.unions.get(e.unionId)?.arms ?? []).forEach((arm, tag) => {
+      if (arm.kind !== "record" || !(viewShapes.has(arm.shapeId) || this.classViewOnly(arm.shapeId))) return;
+      const f = this.shapes.get(arm.shapeId)?.fields.find((x) => x.name === field);
+      if (f !== undefined) reads.push({ tag, arm, type: f.type });
+    });
+    if (reads.length === 0) return;
+    const uT: IrType = { kind: "union", unionId: e.unionId };
+    const u = temp(uT);
+    const ref = (): IrExpr => ({ kind: "varRef", localId: u.id, type: uT, loc });
+    let result: IrExpr = { ...e, value: ref() };
+    unionReads.add(result);
+    for (const r of reads.reverse()) {
+      const narrow = (): IrExpr => ({ kind: "unionNarrow", unionId: e.unionId, tag: r.tag, value: ref(), type: r.arm, loc });
+      const probe = `${loc.file.replace(/^.*(provenance\/[0-9a-f]{8}|bench-work)/, "$1")}@${loc.start} .${field} ${r.arm.shapeId}`;
+      const asks: IrExpr[] = [];
+      if (viewShapes.has(r.arm.shapeId)) asks.push({ kind: "recordIsView", obj: narrow(), shapeId: r.arm.shapeId, type: BOOL, loc, probe } as IrExpr);
+      if (this.structViewShapes.has(r.arm.shapeId) || this.classViewOnly(r.arm.shapeId)) asks.push({ kind: "recordHasSrc", obj: narrow(), shapeId: r.arm.shapeId, type: BOOL, loc, probe } as IrExpr);
+      for (const ask of asks) {
+        const same: IrExpr = { ...e, value: ref() };
+        unionReads.add(same);
+        result = {
+          kind: "ternary",
+          cond: { kind: "logical", op: "&&", left: { kind: "unionIsTag", unionId: e.unionId, tag: r.tag, negated: false, value: ref(), type: BOOL, loc }, right: ask, type: BOOL, loc },
+          then: same,
+          else_: result,
+          type: e.type,
+          loc,
+        };
+      }
+    }
+    const memberRead = { kind: e.kind, unionId: e.unionId, field };
+    const out: IrExpr = { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: u.id, init: e.value, loc }], result, type: e.type, loc, memberRead };
+    for (const k of Object.keys(e)) delete (e as unknown as Record<string, unknown>)[k];
+    Object.assign(e, out);
+  }
+
   private viewRewriteUnionEq(e: Extract<IrExpr, { kind: "unionEq" }>, temp: (t: IrType) => IrLocal, viewShapes: Set<string>): void {
     const loc = e.loc;
     const uT = e.left.type as IrType & { kind: "union" };
