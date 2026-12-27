@@ -128,8 +128,11 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     if (process.env["SCRIPTC_UNIFY_WHY"]) notes.push(line);
   };
   const declined: Record<string, number> = {};
+  let cur = "";
+  const why_: Map<string, string[]> = new Map();
   const decline = (why: string): false => {
     declined[why] = (declined[why] ?? 0) + 1;
+    why_.set(cur, [...(why_.get(cur) ?? []), why]);
     return false;
   };
 
@@ -170,6 +173,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
   }
   for (const { helper, from, to } of pairs) {
     helpers++;
+    cur = `${from}->${to}`;
     const why = mergeable(L, from) ?? mergeable(L, to);
     if (why !== null) {
       decline(why);
@@ -411,6 +415,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     if (admitted.has(e)) continue;
     const r = tryMerge(find(e.from), find(e.to));
     if (typeof r === "string") {
+      cur = `${e.from}->${e.to}`;
       decline(r.split(" ")[0]!);
       note(`${e.from}->${e.to} ${r}`);
     }
@@ -454,6 +459,14 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     const prog = process.env["SCRIPTC_WIDTH_CENSUS_PROG"] ?? "";
     for (const e of edges) if (admitted.has(e)) notes.push(`${e.from}->${e.to} ADMITTED`);
     for (const n of notes) console.error(`[unify] ${prog} ${n}`);
+  }
+  if (process.env["SCRIPTC_UNIFY_WHY"]) {
+    const names = (id: string): string => (L.shapes.get(id)?.fields ?? []).map((f) => f.name).join(",");
+    for (const x of pairs) {
+      const key = `${x.from}->${x.to}`;
+      const admittedPair = [...admitted].some((e) => e.from === x.from && e.to === x.to);
+      console.error(`[pair] ${x.helper || "-"} ${admittedPair ? "ADMITTED" : (why_.get(key) ?? ["none"]).join("+")} ${names(x.from)} | ${names(x.to)}`);
+    }
   }
   if (process.env["SCRIPTC_UNIFY"] === "0") return outcome;
   // The counting dial admits edges this pass cannot correctly rewrite.
