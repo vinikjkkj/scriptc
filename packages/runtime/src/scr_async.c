@@ -2543,6 +2543,7 @@ static size_t scr_rela_release(void) {
 
 static size_t scr_rela_released_kib; /* KiB of .rela.dyn released with the first drop (SCR_TEXT_DROP_STAT shows it) */
 
+static void scr_text_drop_run(double now, long flt);
 static void scr_text_drop_tick(double now) {
   if (__builtin_expect(scr_td_state != 1, 0)) {
     if (scr_td_state == 2) return;
@@ -2566,6 +2567,15 @@ static void scr_text_drop_tick(double now) {
     /* A repeat: at most once per interval, unless the fault budget is spent. */
     if (!trigger && (scr_td_every == 0 || now - scr_text_drop_last_ms < (double)scr_td_every)) { scr_td_set_next(); return; }
   }
+  scr_text_drop_run(now, flt);
+}
+
+/* The quiet pass walked teardown code back in: drop it again at once, not at the next interval. Before the first drop there is nothing to redo. */
+static void scr_text_drop_again(double now) {
+  if (scr_td_state == 1 && scr_text_drop_first_done) scr_text_drop_run(now, 0);
+}
+
+static void scr_text_drop_run(double now, long flt) {
   bool stat = scr_td_stat;
   size_t before = stat ? scr_text_scan(false) : 0;
   size_t maps = scr_text_scan(true);
@@ -3574,6 +3584,9 @@ static void scr_resume_fiber(ScrFiber *f) {
 /* Sleep cap while only external io is pending (no timer models its
  * wakeup): the io poll sleeps on REAL fds inside this window (a fetch
  * transfer's sockets wake it early), so a generous cap costs nothing. */
+/* How long the loop must stay quiet before it collects what its last turns left (scr_collect_cycles_quiet). Above the gap between the replies of a
+ * loaded program, far below what a person notices. */
+#define SCR_IDLE_COLLECT_MS 100.0
 #define SCR_IO_POLL_MS 1000.0
 
 /* Sleep cap while signal handlers or stdin consumers are pending AND the
@@ -4270,6 +4283,10 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     /* Pending immediates are always-ready work: no sleep — run due timers
      * (Node's timers phase precedes check), then the check phase below. */
     if (scr_pending_immediates > 0) due = now;
+    /* Candidates are waiting and the loop is about to block: if nothing arrives for SCR_IDLE_COLLECT_MS, collect (scr_cycle.c, the quiet pass).
+     * A program with no candidates gets no wake-up from this, and one that is exiting left the loop above. */
+    double quiet_due = -1.0;
+    if (due > now + SCR_IDLE_COLLECT_MS && scr_collect_cycles_quiet_wanted()) due = quiet_due = now + SCR_IDLE_COLLECT_MS;
     if (io) {
       if (kids && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       /* A worker-pool completion can't wake curl's fd wait either, and a
@@ -4410,6 +4427,15 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         scr_sleep_ms(due - now);
         now = due;
       }
+    }
+    /* Slept the whole quiet window: no descriptor ended it (poll and the clock round within 1 ms) and no cap shortened it. The pass first, then
+     * the text drop, so the code its teardowns ran does not stay resident. What the pass queued runs at the next turn's checkpoint. */
+    if (due == quiet_due && now >= quiet_due - 1.0) {
+      scr_collect_cycles_quiet();
+      if (scr_exc_pending()) return false;
+#if defined(__linux__) && defined(__GLIBC__)
+      scr_text_drop_again(scr_now_ms());
+#endif
     }
     /* Slept to the end of an idle deadline: no descriptor woke it, no cap shortened it, no timer is due. */
     scr_heap_trim_quiet = due == idle_due && now >= due && !(scr_ntimers > 0 && scr_timers[0].deadline_ms <= now);
