@@ -544,7 +544,12 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
     L.widthCopySites.push(...kept);
   }
   // A helper that no longer exists cannot carry a key-enumeration risk.
-  for (const name of elided) L.keyRiskHelpers.delete(name);
+  // ...nor on a binding that already noted it.
+  for (const name of elided) {
+    const risk = L.keyRiskHelpers.get(name);
+    if (risk !== undefined) L.endedKeyRisks.add(risk);
+    L.keyRiskHelpers.delete(name);
+  }
 
   return outcome;
 }
