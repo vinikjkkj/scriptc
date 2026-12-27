@@ -33,6 +33,7 @@ import { validateModule } from "./ir/validate.js";
 import { captureByValue } from "./ir/capture-by-value.js";
 import { numSlotPass } from "./ir/num-slot.js";
 import { strAsciiSpanPass } from "./ir/str-ascii-span.js";
+import { copyAsciiLoopPass } from "./ir/copy-ascii-loop.js";
 import { cbitPass } from "./ir/cbit.js";
 import { f64RawPass } from "./ir/f64-raw.js";
 import { leanRecordParamsPass } from "./ir/lean-record-params.js";
@@ -1637,6 +1638,7 @@ async function compileTracked(
     captureByValue(lowered.module!);
     deadInitPass(lowered.module!);
     reportNarrowScope(lowered.module!);
+    copyAsciiLoopPass(lowered.module!);
     narrowSlotPass(lowered.module!);
     numSlotPass(lowered.module!);
     cbitPass(lowered.module!);
@@ -2629,6 +2631,7 @@ export async function compileLibrary(opts: CompileLibraryOptions): Promise<Compi
   }
 
   captureByValue(mod);
+  copyAsciiLoopPass(mod);
   narrowSlotPass(mod);
   numSlotPass(mod);
   cbitPass(mod);

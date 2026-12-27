@@ -203,6 +203,23 @@ bool scr_bytes_is_plain_u8(const ScrBytes *b, const ScrStr *why) {
   return false;
 }
 
+/* Every bound is held to 32 bits so the integer arithmetic below is the double arithmetic of the loop. A NaN fails every comparison. */
+static bool scr_bytes_loop_int(double x) {
+  return x >= -2147483647.0 && x <= 2147483647.0 && (double)(int64_t)x == x;
+}
+
+bool scr_bytes_copy_ascii_loop(ScrBytes *out, double base, double shift, ScrStr *s, double start, double end) {
+  if (out == NULL || out->elem != SCR_BYTES_U8) return false;
+  if (!(scr_bytes_loop_int(base) && scr_bytes_loop_int(shift) && scr_bytes_loop_int(start) && scr_bytes_loop_int(end))) return false;
+  if (!(start >= 0.0 && end > start)) return false;
+  if (end > scr_str_ascii_span(s)) return false; /* 0 for a string that is not all ASCII */
+  int64_t from = (int64_t)start, n = (int64_t)end - from;
+  int64_t at = (int64_t)base + (from - (int64_t)shift);
+  if (at < 0 || at + n > (int64_t)out->len) return false;
+  memcpy(out->data + at, s->data + from, (size_t)n);
+  return true;
+}
+
 bool scr_bytes_is_buffer(const ScrBytes *b, const ScrStr *why) {
   /* A DataView IS classified, and its answer here is a plain false --
    * `dv.constructor === Buffer` is false in Node and now it is false
