@@ -90,7 +90,7 @@ origin.listen(0, () => {
           });
         }
         if (mode === "request") {
-          const req = http.request({ host: "localhost", path: "/", createConnection: () => secure }, (res) => {
+          const req = http.request({ path: "/", createConnection: () => secure }, (res) => {
             res.on("data", () => {});
             res.on("end", () => setTimeout(one, 0));
           });
