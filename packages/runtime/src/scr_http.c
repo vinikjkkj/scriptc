@@ -3299,8 +3299,18 @@ static void scr_http_client_queue_close(ScrHttpClientReq *c) {
   scr_http_emit_push(SCR_HTTP_EMIT_CLIENT_CLOSE, scr_http_client_retain(c));
 }
 
+static void scr_http_req_close_after_end(ScrHttpReq *r) {
+  if (r->close_pending && (!r->end_pending || r->ended)) {
+    r->close_pending = false;
+    scr_http_queue_req_close(r);
+  }
+}
+
 /* What waited for a deferred 'end': the request's 'close', then the message's. */
 static void scr_http_req_after_end(ScrHttpReq *r) {
+  /* on a connection that is not kept the message's 'close' comes first, as in Node: the request's waits for the socket's */
+  const bool message_first = r->end_client != NULL && !r->socket_waits;
+  if (message_first) scr_http_req_close_after_end(r);
   if (r->end_client != NULL) {
     ScrHttpClientReq *c = r->end_client;
     r->end_client = NULL;
@@ -3316,10 +3326,7 @@ static void scr_http_req_after_end(ScrHttpReq *r) {
       scr_http_client_queue_close(c);
     }
   }
-  if (r->close_pending && (!r->end_pending || r->ended)) {
-    r->close_pending = false;
-    scr_http_queue_req_close(r);
-  }
+  if (!message_first) scr_http_req_close_after_end(r);
 }
 
 /* A body nobody will read any more (destroy(), exit): no 'end'. */
@@ -4139,7 +4146,8 @@ static void scr_http_client_leave_socket(ScrHttpConn *conn, ScrHttpClientReq *c)
 
 /* The response completed: 'end' on the response, then the exchange tears
  * down — the socket is kept or closed, and the deferred closes queue in
- * Node's order (req 'close' before res 'close'). */
+ * Node's order: on a kept socket the request's 'close' before the response's,
+ * otherwise the response's first. */
 static void scr_http_client_response_done(ScrHttpConn *conn) {
   ScrHttpClientReq *c = conn->client;
   ScrHttpReq *res = conn->req;
@@ -4160,7 +4168,6 @@ static void scr_http_client_response_done(ScrHttpConn *conn) {
    * comes with its socket's release (scr_http_free_later). */
   const bool waits = res != NULL && res->end_pending;
   if (waits) res->end_client = c;
-  else if (!keep) scr_http_client_queue_close(c);
   if (res) {
     scr_http_queue_req_close(res);
     scr_http_req_release(res);
@@ -4170,6 +4177,8 @@ static void scr_http_client_response_done(ScrHttpConn *conn) {
     conn->req = NULL;
     scr_http_req_release(res);
   }
+  /* not kept: the request's 'close' comes with the socket's, after the message's */
+  if (!waits && !keep) scr_http_client_queue_close(c);
   if (keep) {
     /* an unread response keeps the socket in use: it leaves at 'end' (scr_http_req_after_end) */
     if (!waits) scr_http_client_leave_socket(conn, c);
