@@ -53,6 +53,24 @@ if [ -n "${PAGES:-}" ] && [ "$program" = rest ]; then
   cp "$BENCH_WORK"/result/pages-*.json "$ART/" 2>/dev/null
   exit 0
 fi
+# WAKE=1 (lab): idle windows of a connected session, the quiet drop against none (wake.mjs)
+if [ -n "${WAKE:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  mkdir -p "$BENCH_WORK/result"
+  if [ "$program" = rest ]; then
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    bin=$o/zapo-rest-mysql-$BACKEND.bin
+  else
+    store=${program#messaging-}
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+    $BENCH_NODE "$BENCH_DIR/harness/ladder-wake.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    bin=$o/messaging-$store-$BACKEND.bin
+  fi
+  chmod +x "$bin"
+  $BENCH_NODE "$BENCH_DIR/harness/wake.mjs" "$program" "$bin" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # SPARSE=1 (lab): one message every 500 ms after the scenarios (sparse.mjs)
 if [ -n "${SPARSE:-}" ]; then
   o=$BENCH_WORK/out/cand

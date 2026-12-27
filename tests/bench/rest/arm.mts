@@ -58,7 +58,7 @@ const onOut = (d: Buffer) => { const s = d.toString(); log.write(s); buf += s
         const q = l.indexOf('[qr] ')
         if (q >= 0 && !l.includes('ttlMs=') && l.split(',').length >= 5) resolveQr(l.slice(q + 5)) } }
 client.stdout.on('data', onOut); client.stderr.on('data', onOut)
-client.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABCOLLECT')) console.log(l) })
+client.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABCOLLECT') || l.startsWith('LABWAKE')) console.log(l) })
 let exited: any = null
 const times: any = { spawn: Date.now() - t0 }
 client.on('exit', (c, s) => { exited = { code: c, signal: s } })
@@ -131,6 +131,22 @@ try {
     await sleep(2000)
     for (const g of ['/store/messages?thread=55119101000@s.whatsapp.net', '/store/threads', '/store/counts', '/events']) await req('GET', g)
     await sleep(3000); await idleAt(2) // lab: idle after all the requests
+    if (process.env.ZAPO_BENCH_WAKE === '1') { // lab: idle windows of the connected app
+        const { sample } = await import('../harness/wakesample.mjs' as string)
+        for (const [every, secs] of [[0, 60], [500, 30], [5000, 60], [60000, 180]]) {
+            await sleep(15000)
+            client.kill('SIGURG'); await sleep(50)
+            console.log(`LABWIN begin ${every}`)
+            const stop = sample(client.pid)
+            const end = Date.now() + secs * 1000
+            let n = 0
+            if (every === 0) await sleep(secs * 1000)
+            else while (Date.now() < end) { await req('POST', '/message/sendText', { to: `${SELF}@s.whatsapp.net`, text: 'sparse' }); n++; await sleep(every) }
+            const line = stop()
+            client.kill('SIGURG'); await sleep(200)
+            console.log(`LABWIN end ${every} sends=${n} ${line}`)
+        }
+    }
     await req('POST', '/s/drive/shutdown')
 } catch (e) { results.push({ driverError: String(e) }) }
 for (let i = 0; i < 40 * SLOW && exited === null; i++) await sleep(250)
