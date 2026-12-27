@@ -7345,6 +7345,22 @@ void scr_dyn_obj_set(ScrDyn *obj, const char *key, size_t key_len, ScrDyn *value
   scr_dyn_obj_put(obj, copy, key_len, value);
 }
 
+/* scr_dyn_obj_set_lit for a key the caller knows the object does not hold, that is neither toString nor valueOf, and for which room was
+ * reserved: no duplicate probe. Without room it is the ordinary store. */
+void scr_dyn_obj_append_lit(ScrDyn *obj, const char *key, size_t key_len, ScrDyn *value) {
+  if (obj->v.obj.len >= obj->v.obj.cap || key_len > SCR_DYN_KEY_MAX) {
+    scr_dyn_obj_set_lit(obj, key, key_len, value);
+    return;
+  }
+  ScrDynEntry *e = &obj->v.obj.entries[obj->v.obj.len++];
+  e->key = (char *)key;
+  e->key_len = (uint32_t)key_len;
+  e->key_static = 1;
+  e->value_borrowed = 0;
+  e->value = value;
+  scr_dyn_obj_idx_note_append(obj, obj->v.obj.len - 1);
+}
+
 /* A NON-OWNING member: `value` is stored without a reference, so the holder's
  * release never releases it, the cycle walk never traces it, and an overwrite
  * or delete skips it. Used for the one back-reference a value can hold to its
