@@ -6462,16 +6462,27 @@ export class Lowerer {
 
   /** Discovery: an edge whose source some cast made a view grants its target, whichever of the two was lowered first. */
   settleViewEdges(): void {
-    let readOnly: ((helper: string) => boolean) | null = null;
+    let readOnly: ReturnType<typeof readOnlyCopies> | null = null;
+    let files: Map<string, ts.SourceFile> | null = null;
     for (const e of this.viewEdges) {
       const from = this.shapes.get(e.fromId);
       const to = this.shapes.get(e.toId);
       if (from === undefined || to === undefined) continue;
       if (!viewShapeKeys.has(viewShapeKey(from.fields, from.indexValue)) || viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) continue;
       // A copy that is only ever read by member answers as the object would (view-read-only.ts): no grant for its sake.
-      readOnly ??= readOnlyCopies(this.proofFns, (t) => this.holdsFunction(t));
-      const plain = readOnly(e.helper);
-      if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) console.error(`[viewedge] ${plain ? "read-only" : "grant"} ${e.helper} ${to.fields.map((f) => f.name).join(",")}`);
+      readOnly ??= readOnlyCopies({
+        functions: this.proofFns,
+        checker: this.checker,
+        sourceFile: (f) => (files ??= new Map(this.program.getSourceFiles().map((sf) => [sf.fileName, sf]))).get(f),
+        symbolOf: (id) => referencedValueSymbol(this.checker, id),
+      });
+      const members = new Set(to.fields.filter((f) => !f.name.startsWith("%") && !this.holdsFunction(f.type)).map((f) => f.name));
+      const answer = readOnly(e.helper, members, from.fields.filter((f) => !f.name.startsWith("%")).map((f) => f.name));
+      // The positive control of the rows that judge this proof (tests/harness/view-read-only.test.ts): blind, they must fail.
+      const plain = answer.readOnly || process.env["SCRIPTC_VIEW_PROOF_BLIND"] === "1";
+      if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) {
+        console.error(`[viewedge] ${plain ? "read-only" : "grant"} ${e.helper} ${to.fields.map((f) => f.name).join(",")}${plain && answer.awaits ? " awaits" : ""}`);
+      }
       if (plain) continue;
       this.noteViewCast({ kind: "record", shapeId: e.toId }, new Set());
       viewConversionNoted = true;
