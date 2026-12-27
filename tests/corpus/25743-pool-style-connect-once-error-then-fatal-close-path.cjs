@@ -45,18 +45,15 @@ class Connection extends EventEmitter {
   }
 }
 
-const probe = net.createServer()
-probe.listen(0, '127.0.0.1', () => {
-  const port = probe.address().port
-  probe.close(() => {
-    const pool = { removed: 0 }
-    const conn = new Connection(port, pool)
-    new Promise((resolve, reject) => conn.connect((e) => (e ? reject(e) : resolve(conn)))).then(
-      () => console.log('connected (must not)'),
-      (e) => {
-        console.log('FAILED to reach:', String(e).replace(String(port), '<port>'))
-        setTimeout(() => console.log('alive', pool.removed, conn._closing, conn.stream.destroyed), 100)
-      },
-    )
-  })
-})
+// A privileged port nothing serves. One taken with listen(0) and closed again is handed to the next listener, and
+// a program running beside this one then answers where the refusal was expected.
+const port = 1
+const pool = { removed: 0 }
+const conn = new Connection(port, pool)
+new Promise((resolve, reject) => conn.connect((e) => (e ? reject(e) : resolve(conn)))).then(
+  () => console.log('connected (must not)'),
+  (e) => {
+    console.log('FAILED to reach:', String(e).replace(':' + port, ':<port>'))
+    setTimeout(() => console.log('alive', pool.removed, conn._closing, conn.stream.destroyed), 100)
+  },
+)

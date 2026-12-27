@@ -81,6 +81,7 @@ udp.bind(0, "127.0.0.1", () => {
 });
 // 2: a closed port is refused; a silent server times out; cancel settles in-flight queries
 function step2() {
+  // A freed UDP port, kept: port 1 does not behave alike on every platform for datagrams. Another program can take it.
   const probe = dgram.createSocket("udp4");
   probe.bind(0, "127.0.0.1", () => {
     const closedPort = probe.address().port;

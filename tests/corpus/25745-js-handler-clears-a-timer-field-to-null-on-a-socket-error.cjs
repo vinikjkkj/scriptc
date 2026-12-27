@@ -24,11 +24,8 @@ class Conn extends EventEmitter {
   }
 }
 
-const probe = net.createServer()
-probe.listen(0, '127.0.0.1', () => {
-  const port = probe.address().port
-  probe.close(() => {
-    const c = new Conn(port)
-    c.once('error', (e) => console.log('conn error', e.message === 'connect ECONNREFUSED 127.0.0.1:' + port))
-  })
-})
+// A privileged port nothing serves. One taken with listen(0) and closed again is handed to the next listener, and
+// a program running beside this one then answers where the refusal was expected.
+const port = 1
+const c = new Conn(port)
+c.once('error', (e) => console.log('conn error', e.message === 'connect ECONNREFUSED 127.0.0.1:' + port))

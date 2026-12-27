@@ -2,6 +2,7 @@
 // records type says, so an annotated or contextually typed records parameter reads as undefined and a member use on it is Node's TypeError.
 import dgram from "node:dgram";
 import dns from "node:dns";
+// A freed UDP port, kept: port 1 does not behave alike on every platform for datagrams. Another program can take it.
 const probe = dgram.createSocket("udp4");
 probe.bind(0, "127.0.0.1", () => {
   const closedPort = probe.address().port;
