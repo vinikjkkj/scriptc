@@ -13,7 +13,7 @@ for (const n of [0, 1]) {
     console.log(JSON.stringify({ ...media }))
     console.log(JSON.stringify({ ...media, extra: 1 }))
     console.log(JSON.stringify(mark(media)))
-    console.log(JSON.stringify({ ...(n === 0 ? media : pick(1)), z: true }))
-    const out: { [key: string]: unknown } = { ...media }
-    console.log(Object.keys(out).join())
+    const either = n === 0 ? media : pick(1)
+    console.log(JSON.stringify({ ...either, z: true }))
+    console.log(Object.keys({ ...media }).join())
 }
