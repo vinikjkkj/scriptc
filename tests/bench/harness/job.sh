@@ -24,6 +24,7 @@ cli_of() { if [ "$1" = cand ]; then echo "$WT_DIR/packages/cli/dist/main.js"; el
 sides=(base cand); [ -z "${WT_BASE_DIR:-}" ] && sides=(cand)
 summary() { # <result-dir>
   { echo "### $program ($BACKEND, layout=$LAYOUT)"; echo "candidate \`$(cat "$GITHUB_WORKSPACE/wt.sha" 2>/dev/null)\`$( [ -f "$GITHUB_WORKSPACE/wt-base.sha" ] && echo " base \`$(cat "$GITHUB_WORKSPACE/wt-base.sha")\`")"; echo; cat "$1/summary.md"; echo; echo '```'; cat "$BENCH_WORK"/out/*/build-summary.txt 2>/dev/null; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  echo VIEWHIT-BEGIN; sort /tmp/viewhit.log 2>/dev/null | uniq -c; echo VIEWHIT-END
 }
 report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall medians vs Node, perf leaves; never fails the job
   [ "${REPORT_TOP:-40}" = 0 ] && return 0
