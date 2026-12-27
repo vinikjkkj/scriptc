@@ -12,6 +12,7 @@ want() { # label, expected exit, pattern, command...
 want "differing row" 1 'differs\.ts \| ok \| DIFF \| DIFF' node "$R" --files lab-controls/differs.ts
 want "row that does not compile" 1 'refused\.ts \| ok \| BUILD \| BUILD' node "$R" --files lab-controls/refused.ts
 want "missing row name" 2 'not found in this tree: row 99999999' node "$R" --rows 99999999
+want "every named program runs" 1 '^3 programs, 2 failed' node "$R" --files "lab-controls/plain.ts lab-controls/differs.ts lab-controls/refused.ts"
 # a string created and never released, planted in the RC audit's own entry: the sanitized cells must fail, the plain ones pass
 f=packages/runtime/src/scr_console.c; cp $f lab-controls/console.orig
 python3 - <<'PY'

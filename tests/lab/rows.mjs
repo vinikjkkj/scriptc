@@ -109,10 +109,9 @@ async function native(file, backend, sanitized, oracle, expected) {
 
 const table = []
 let failed = 0
-let warm = false
-for (let at = 0; at < programs.length; at += warm ? 3 : 1) {
-  const batch = programs.slice(at, at + (warm ? 3 : 1))
-  warm = true
+// the first program alone (it warms the runtime object cache), then three at a time
+for (let at = 0, size = 1; at < programs.length; at += size, size = at === 1 ? 3 : size) {
+  const batch = programs.slice(at, at + size)
   await Promise.all(batch.map(async (file) => {
     const name = file.slice(root.length + 1).replace(/\\/g, '/')
     if (windows && name.startsWith('tests/corpus/') && posixOnly.includes(name.slice('tests/corpus/'.length))) {
@@ -142,5 +141,9 @@ table.sort((a, b) => a[0].localeCompare(b[0]))
 console.log(`\nrow | node | c | llvm | san (c/llvm)`)
 for (const r of table) console.log(r.join(' | '))
 console.log(`${table.length} programs, ${failed} failed`)
+if (table.length !== programs.length) {
+  console.log(`ERROR: ${programs.length} programs were named and ${table.length} ran`)
+  failed++
+}
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `| row | node | c | llvm | san |\n|---|---|---|---|---|\n${table.map((r) => `| ${r.join(' | ')} |`).join('\n')}\n`)
 process.exit(failed === 0 ? 0 : 1)
