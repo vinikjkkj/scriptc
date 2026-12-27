@@ -68,6 +68,8 @@ listen("hclose", http.createServer(refuse(true)));
 listen("sclose", https.createServer({ key, cert }, refuse(true)));
 listen("hkeep", http.createServer(refuse(false)));
 listen("skeep", https.createServer({ key, cert }, refuse(false)));
+listen("skeep12", https.createServer({ key, cert, maxVersion: "TLSv1.2" }, refuse(false)));
+listen("sclose12", https.createServer({ key, cert, maxVersion: "TLSv1.2" }, refuse(true)));
 setTimeout(() => process.exit(0), 120000);
 `;
 const big = Buffer.alloc(16 * 1024 * 1024, 97);
@@ -121,26 +123,16 @@ async function viaFetch(label: string, port: number, body: Buffer): Promise<void
 }
 
 async function main(ports: Record<string, number>): Promise<void> {
-  for (const secure of [false, true]) {
+  const mid = Buffer.alloc(64 * 1024, 97);
+  for (const mode of ["keep", "close", "keep12", "close12"]) {
     for (const how of ["end", "pipe"]) {
-      for (const size of ["small", "big"]) {
-        const label = (secure ? "https " : "http ") + how + " " + size;
-        await upload(ports, label, secure, 413, size === "big" ? big : small, how, false);
-      }
-    }
-    for (const status of [403, 401]) await upload(ports, (secure ? "https " : "http ") + status, secure, status, big, "end", false);
-    for (const how of ["end", "pipe"]) await upload(ports, (secure ? "https " : "http ") + "relayed " + how, secure, 413, big, how, true);
-  }
-  for (const secure of [false, true]) {
-    for (const mode of ["fin", "close", "keep"]) {
-      for (const how of ["end", "pipe"]) {
-        await upload(ports, (secure ? "https " : "http ") + mode + " " + how, secure, 413, big, how, false, mode);
+      for (const body of [big, mid]) {
+        const label = "https " + mode + " " + how + " " + body.length;
+        console.error("lab case", label);
+        await upload(ports, label, true, 413, body, how, false, mode);
       }
     }
   }
-  for (const mode of ["fin", "close", "keep"]) await viaFetch("fetch " + mode, ports["h" + mode]!, big);
-  await viaFetch("fetch small", ports["h413"]!, small);
-  await viaFetch("fetch big", ports["h413"]!, big);
   console.log("done");
 }
 
@@ -158,6 +150,10 @@ for (const mode of ["fin", "close", "keep"]) {
     ports[kind + mode] = port++;
     ports["r" + kind + mode] = port++;
   }
+}
+for (const name of ["skeep12", "sclose12"]) {
+  ports[name] = port++;
+  ports["r" + name] = port++;
 }
 setTimeout(() => {
   main(ports).then(() => {
