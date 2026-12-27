@@ -13842,6 +13842,7 @@ export class Lowerer {
     }
     const key = `rec:${fromId}:${toId}`;
     const existing = this.widthHelpers.get(key);
+    process.stderr.write(`SCVU ${existing ?? `%rec.width.${this.widthHelpers.size}`} at=${loc.file}@${loc.start} from=${from.fields.map((f) => f.name).join(",").slice(0, 200)} to=${to.fields.map((f) => f.name).join(",").slice(0, 200)} drop=${droppedByWidth.map((f) => f.name).join(",").slice(0, 200)}\n`);
     if (existing) return existing;
     const name = `%rec.width.${this.widthHelpers.size}`;
     if (droppedByWidth.length > 0) {
