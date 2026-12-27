@@ -6101,6 +6101,7 @@ export class Lowerer {
   /** Retires the view grant of every shape in viewDenied and of every shape that CONTAINS one (a view of the
    * parent would hand out a copy of the denied child, and the write to that child's array would be lost). */
   settleViewDenials(): void {
+    process.stderr.write(`WHY settle denied=${[...this.viewDenied].join(",")} shapes=${viewShapeKeys.size} struct=${[...structViewTargetKeys].filter((k) => k.includes("updatedAtMs")).length} object=${[...objectViewKeys].filter((k) => k.includes("updatedAtMs")).length}\n`);
     if (this.viewDenied.size === 0 || viewShapeKeys.size === 0) return;
     // The shapes a shape names DIRECTLY (through arrays, unions and index values, one record hop), as a
     // reverse graph, so the closure is one walk over the edges: the shape graph of a protobuf program is a
@@ -10670,6 +10671,7 @@ export class Lowerer {
     }
     if (unifiedPairKeys.has(`${viewShapeKey(from.fields, from.indexValue)}->${viewShapeKey(to.fields, to.indexValue)}`)) return null;
     const srcIsView = this.isViewShape(expr.type as IrType);
+    if (to.fields.some((f) => f.name === "updatedAtMs")) process.stderr.write(`WHY edge=${this.onEdge !== null} settled=${widthPairsSettled} srcIsView=${srcIsView} denied=${structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue))} isview=${this.isViewShape(expected)} granted=${viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))} notIdentical=${to.fields.filter((f) => { const l = plan.get(f.name); return !(l !== undefined && "src" in l && typeEquals(l.src, f.type)); }).map((f) => f.name).join("+")} at=${expr.loc.start}\n`);
     // STRUCT VIEW: when every field of the target exists in the source at the IDENTICAL type, the target reads and writes the
     // source's own struct in place (any field kind: bytes, promises and functions included), and the source shape is left an
     // ordinary struct, so loops over it cost nothing. The target takes the grant, the source never does.
