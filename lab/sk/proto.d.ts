@@ -1,0 +1,9 @@
+export interface IConversation { id?: string | null; newJid?: string | null; name?: string | null; messages?: string[] | null }
+export declare class Conversation implements IConversation {
+  constructor(p?: IConversation)
+  id: string
+  newJid?: string | null
+  name?: string | null
+  messages: string[]
+}
+export declare function decode(): Conversation
