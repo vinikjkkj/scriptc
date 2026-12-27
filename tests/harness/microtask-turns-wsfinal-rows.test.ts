@@ -11,7 +11,7 @@ const corpus = join(repoRoot, "tests/corpus");
 const out = join(repoRoot, "node_modules/.cache/scriptc-tests/wsfinal-rows");
 const rows = [
   14926, 14928, 26718, 26720, 26721, 26725, 26726, 26727, 26729, 26732, 26733, 26735, 26739, 26740, 26743, 26746,
-  26749, 26793, 26794, 27129, 27143, 27151, 27590, 27591, 27592, 27593, 27594, 27600, 27601, 27602, 27729,
+  26749, 26793, 26794, 27129, 27143, 27151, 27590, 27591, 27592, 27593, 27594, 27595, 27600, 27601, 27602, 27729,
 ];
 
 type Ran = { code: number | string; stdout: string; stderr: string };
