@@ -17358,6 +17358,29 @@ static void scr_dyn_assign_strs(ScrDyn *target, const ScrDyn *src) {
   if (src->kind == SCR_DYN_UNDEF || src->kind == SCR_DYN_NULL) return;
   if (src->kind == SCR_DYN_OBJ) {
     const size_t n = src->v.obj.len;
+    /* An empty target and a source with no accessor (`{ ...o }`): the source's keys are distinct already and no getter can run, so no store
+     * searches the table and no key is snapshotted. The append is the one the ordinary store ends in, so order and index are the same. */
+    if (target->v.obj.len == 0 && n != 0) {
+      size_t plain = 0;
+      while (plain < n && src->v.obj.entries[plain].value != scr_dyn_acc_slot()) plain++;
+      if (plain == n) {
+        scr_dyn_obj_reserve(target, n);
+        for (size_t i = 0; i < n; i++) {
+          const ScrDynEntry *e = &src->v.obj.entries[i];
+          char *key = e->key;
+          if (!e->key_static) {
+            key = scr_json_key_alloc(e->key_len);
+            memcpy(key, e->key, e->key_len);
+            key[e->key_len] = '\0';
+          }
+#ifdef SCR_DYNCEN_ON
+          scr_dyncen_note_korigin(SCR_DYNCEN_KO_COPY);
+#endif
+          scr_dyn_obj_append(target, key, e->key_len, scr_dyn_retain(e->value), e->key_static);
+        }
+        return;
+      }
+    }
     /* A table this copy would double for a key or two (a literal's is exact, so full) is sized for the members it will
      * hold, with an eighth of slack so that a target copied onto again and again still grows geometrically. */
     const size_t have = target->v.obj.len, cap = target->v.obj.cap;
