@@ -27,7 +27,7 @@ function resume(port: number, session: Buffer): void {
     console.log("resumed", again.isSessionReused());
     again.end();
   });
-  again.on("close", () => agent());
+  again.on("error", (e: Error) => console.log("error", e.message));
 }
 
 function kept(label: string, sock: any): void {
@@ -68,7 +68,10 @@ const server = tls.createServer({ key, cert }, (s) => {
     answers("server close", s);
     setTimeout(() => {
       answers("server later", s);
-      if (++served === 2) server.close();
+      if (++served === 2) {
+        server.close();
+        agent();
+      }
     }, 20);
   });
 });
