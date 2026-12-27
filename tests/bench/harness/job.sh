@@ -175,6 +175,14 @@ if [ -n "${PERFRUN:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/perfrun.mjs" "$PERFRUN" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/cpucore: GROWTH=<lo,hi> (message counts, "," written as +) profiles per message what grows with the session, then stops
+if [ -n "${GROWTH:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  SCRIPTC_PROF_CFLAGS="-include $BENCH_DIR/harness/cyc/scr_cyc_stat.h -I$BENCH_DIR/harness/cyc -DSCR_CYCSTAT_ON" SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cyc || exit 3
+  chmod +x "$o/messaging-$store-$BACKEND-cyc.bin"
+  $BENCH_NODE "$BENCH_DIR/harness/growth.mjs" "${GROWTH/+/,}" "$store" node "${arms[@]}" "cyc:$o/messaging-$store-$BACKEND-cyc.bin" | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 if [ -n "${COUNTS:-}${PERFPHASE:-}" ]; then
   : > "$BENCH_WORK/result-summary.txt"
   [ -n "${COUNTS:-}" ] && { $BENCH_NODE "$BENCH_DIR/harness/counts.mjs" "$COUNTS" "$store" node "${arms[@]}" | tee -a "$BENCH_WORK/result-summary.txt"; }
