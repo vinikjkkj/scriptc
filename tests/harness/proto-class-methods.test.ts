@@ -378,6 +378,19 @@ const ARMED: readonly { name: string; src: string; gap: string | null }[] = [
     gap: null,
   },
   {
+    name: "a constructor that is also called without new",
+    src:
+      "function P(a) { if (!(this instanceof P)) return new P(a); this.a = a }\n" +
+      "P.prototype.get = function () { return this.a }\n" +
+      "console.log(String(P(1).get()) + String(new P(2).get()))\n",
+    gap: null,
+  },
+  {
+    name: "a constructor applied to another object with call",
+    src: PROTO + "const bag = {}\nBox.call(bag, 9)\nconsole.log(String(bag.v) + String(new Box(4).get()))\n",
+    gap: null,
+  },
+  {
     // NAMED GAP, the same fact from the other side: JS lets a program ADD an
     // own property to any object, and a struct has no slot to add.
     name: "an expando written onto the instance",
