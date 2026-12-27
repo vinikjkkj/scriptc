@@ -9,11 +9,11 @@ const plain = Buffer.from("abcdefgh");
 show(plain, 1, 4);
 
 const assigned = Buffer.from("ijklmnop");
-Object.assign(assigned, { toString: () => "own-assign" });
+Object.assign(assigned as any, { toString: () => "own-assign" });
 show(assigned, 1, 4);
 
 const defined = Buffer.from("qrstuvwx");
-Object.defineProperty(defined, "subarray", { value: (a: number, b: number) => Buffer.from("own-define " + a + " " + b) });
+Object.defineProperty(defined as any, "subarray", { value: (a: number, b: number) => Buffer.from("own-define " + a + " " + b) });
 show(defined, 1, 4);
 
 const computed = Buffer.from("yzABCDEF");
@@ -58,7 +58,7 @@ console.log(receivers, args);
 // an own method installed while the arguments are evaluated is not the one this call runs
 const late = Buffer.from("WXYZ");
 function install(): number {
-  Object.assign(late, { subarray: () => Buffer.from("late-own") });
+  Object.assign(late as any, { subarray: () => Buffer.from("late-own") });
   return 1;
 }
 console.log(String(late.subarray(install(), 3)));
@@ -66,7 +66,12 @@ console.log(String(late.subarray(1, 3)));
 
 class Cursor {
   reads = 0;
-  constructor(private readonly data: Buffer, private readonly encoding: BufferEncoding) {}
+  private readonly data: Buffer;
+  private readonly encoding: BufferEncoding;
+  constructor(data: Buffer, encoding: BufferEncoding) {
+    this.data = data;
+    this.encoding = encoding;
+  }
   get bytes(): Buffer {
     this.reads += 1;
     return this.data;
@@ -80,7 +85,7 @@ const b = new Cursor(assigned, "utf8");
 console.log(a.take(0, 4), b.take(0, 4), a.reads, b.reads);
 
 const numbered = Buffer.from("nn");
-Object.assign(numbered, { toString: () => 42 });
+Object.assign(numbered as any, { toString: () => 42 });
 function label(x: Buffer): string {
   return `<${x.toString()}>`;
 }
