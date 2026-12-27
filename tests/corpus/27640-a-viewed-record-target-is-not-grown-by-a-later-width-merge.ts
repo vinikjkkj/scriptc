@@ -14,6 +14,5 @@ const wider: Wider = { id: "t", hidden: true }
 const alias: Narrow = wider
 console.log(use(alias), wider.hidden)
 alias.note = "written"
-console.log((alias as Wider).hidden)
 wider.hidden = false
-console.log(alias.note, (alias as Wider).hidden)
+console.log(use(alias), alias.note, wider.hidden)
