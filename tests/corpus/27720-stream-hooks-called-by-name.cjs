@@ -16,6 +16,7 @@ function retrying() {
   };
   duplex.on("finish", () => console.log("retry finish"));
   duplex.write("a"); duplex.end();
+  return duplex;
 }
 
 function finalThenDestroy(tag, later) {
@@ -33,18 +34,26 @@ function watch(tag, t) {
   return t;
 }
 
-retrying();
-setTimeout(() => {
-  const a = finalThenDestroy("sync", false);
-  a.on("end", () => { console.log("sync end"); a.end(); });
-  a.push(null);
-}, 20);
-setTimeout(() => finalThenDestroy("later", true).end(), 40);
-setTimeout(() => {
-  const c = watch("option", new Duplex({ read() {}, write(x, e, cb) { cb(); }, final(cb) { cb(); this.destroy(); } }));
-  c.end();
-}, 60);
-setTimeout(() => { const p = watch("pass", new PassThrough()); p.end(); p.destroy(); }, 80);
-setTimeout(() => { const t = watch("transform", new Transform({ transform(c, e, cb) { cb(); } })); t.end(); t.destroy(); }, 100);
-// without a _final, end() followed by destroy() reports no 'finish'
-setTimeout(() => { const w = watch("plain", new Writable({ write(c, e, cb) { cb(); } })); w.write("a"); w.end("b"); w.destroy(); }, 120);
+// Each case starts when the one before it has closed: two cases on clock delays print in either order when the loop stalls.
+const cases = [
+  () => {
+    const a = finalThenDestroy("sync", false);
+    a.on("end", () => { console.log("sync end"); a.end(); });
+    a.push(null);
+    return a;
+  },
+  () => { const b = finalThenDestroy("later", true); b.end(); return b; },
+  () => {
+    const c = watch("option", new Duplex({ read() {}, write(x, e, cb) { cb(); }, final(cb) { cb(); this.destroy(); } }));
+    c.end();
+    return c;
+  },
+  () => { const p = watch("pass", new PassThrough()); p.end(); p.destroy(); return p; },
+  () => { const t = watch("transform", new Transform({ transform(c, e, cb) { cb(); } })); t.end(); t.destroy(); return t; },
+  // without a _final, end() followed by destroy() reports no 'finish'
+  () => { const w = watch("plain", new Writable({ write(c, e, cb) { cb(); } })); w.write("a"); w.end("b"); w.destroy(); return w; },
+];
+function run(i) {
+  if (i < cases.length) cases[i]().on("close", () => setImmediate(run, i + 1));
+}
+retrying().on("finish", () => setImmediate(run, 0));
