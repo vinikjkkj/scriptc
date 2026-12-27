@@ -11,7 +11,9 @@
 __attribute__((selectany)) char scr_wc_key[SCR_WC_CAP][96] = {{0}};
 __attribute__((selectany)) unsigned long long scr_wc_n[SCR_WC_CAP] = {0};
 __attribute__((selectany)) int scr_wc_used = 0;
+__attribute__((selectany)) unsigned long long scr_wc_visits = 0, scr_wc_live = 0, scr_wc_white = 0;
 static void scr_wc_report(void) {
+  fprintf(stderr, "[white] 0 totals visited=%llu live_at_pass=%llu dead=%llu\n", scr_wc_visits, scr_wc_live, scr_wc_white);
   for (int i = 0; i < scr_wc_used; i++) fprintf(stderr, "[white] %llu %s\n", scr_wc_n[i], scr_wc_key[i]);
   scr_wc_used = 0;
 }
@@ -26,6 +28,7 @@ static __attribute__((unused)) void scr_wc_add(const char *k) {
 #define SCR_WC_roots() ((void)0)
 #define SCR_WC_freed()                                                                                                        \
   do {                                                                                                                        \
+    scr_wc_visits += scr_cyc_visits; scr_wc_live += scr_cyc_live; scr_wc_white += scr_nwhite;                                  \
     for (size_t wi = 0; wi < scr_nwhite; wi++) {                                                                              \
       void *wo = scr_white[wi];                                                                                               \
       char wk[96];                                                                                                            \

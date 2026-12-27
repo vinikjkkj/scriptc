@@ -11,7 +11,7 @@ chmod +x "$bin"
 (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=recv_1to1 timeout 900 "$bin" >"$o/cyc.out" 2>"$o/cyc.err")
 echo "exit=$? side=$side"
 grep -E '"(messages|count|total|msgs)' "$o/cyc.out" | head -5
-grep -E '^\[cycstat\] (ARMED|passes|Mcycles)|NO PASSES' "$o/cyc.err"
+grep -E '^\[cycstat\] (ARMED|passes|Mcycles)|NO PASSES|^\[white\] 0 totals' "$o/cyc.err"
 nm "$bin" >"$o/nm.txt"
 python3 - "$o/nm.txt" "$o/cyc.err" <<'PY'
 import sys, re, bisect
