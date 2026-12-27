@@ -12,6 +12,7 @@
  * - Lexical scoping is resolved here: locals get function-unique ids
  *   ("x.0", "x.1" for shadowing); the IR is scope-flat.
  */
+import { readFileSync as labReadFileSync } from "node:fs";
 import { agentPortPaths } from "../node-agent-port.js";
 import { lowerErasedMapArg } from "./lower-erasedmap.js";
 import { renameLiftedFunctions } from "./stable-names.js";
@@ -812,6 +813,20 @@ export function lowerProfileFlush(): void {
  * can change what later statements lower to (a spread of a record that just became a view builds a dynamic copy), so
  * discovery runs again until the grant set stops growing. Per compilation. */
 let viewConversionNoted = false;
+let labAt: { file: string; start: number } | null = null;
+function labGrant(site: string, fields: readonly { name: string }[]): void {
+  if (!fields.some((f) => f.name === "deviceJids") || !fields.some((f) => f.name === "updatedAtMs")) return;
+  let where = "?";
+  if (labAt !== null) {
+    try {
+      const src = labReadFileSync(labAt.file, "utf8");
+      where = `${labAt.file}:${String(src.slice(0, labAt.start).split("\n").length)} ${src.slice(labAt.start, labAt.start + 120).replace(/\s+/g, " ")}`;
+    } catch {
+      where = labAt.file;
+    }
+  }
+  process.stderr.write(`LABGRANT\t${site}\t${fields.map((f) => f.name).join(",")}\t${where}\n`);
+}
 
 /** viewShapeKey of the shapes that are the target of a STRUCT view (viewConversion), and of those whose records the program
  * hands to a dynamic slot. A struct view's crossing is a copy (the source is a plain struct with no object to be), so a write
@@ -6061,10 +6076,12 @@ export class Lowerer {
         if (structViewTargetKeys.size > 0) this.noteStructViewCrossing(o.value.type, new Set());
       }
       if (o.kind === "dynCheck" && (o as { type?: IrType }).type !== undefined) {
+        labAt = (o as { loc?: SrcLoc }).loc ?? null;
         this.noteViewCast((o as { type: IrType }).type, this.viewCastSeen);
         // A record cast straight out of its own crossing (a record-to-record conversion, viewConversion): the SOURCE is the
         // object the target views, so its shape takes the grant too and the crossing promotes it instead of copying it.
         const crossed = (o as { value?: { kind?: string; value?: { type?: IrType } } }).value;
+        labAt = (o as { loc?: SrcLoc }).loc ?? null;
         if (crossed?.kind === "dynFrom" && crossed.value?.type !== undefined) this.noteViewCast(crossed.value.type, this.viewCastSeen);
       }
       // ...and a record handed to a CALLEE as a dynamic argument (an untyped JS method's options object): the
@@ -6216,6 +6233,7 @@ export class Lowerer {
         for (const f of sh.fields) this.noteViewCast(f.type, seen);
         if (sh.indexValue !== undefined) this.noteViewCast(sh.indexValue, seen);
         if (!this.viewCapableShape(sh)) return;
+        labGrant("cast", sh.fields);
         viewShapeKeys.add(viewShapeKey(sh.fields, sh.indexValue));
         objectViewKeys.add(viewShapeKey(sh.fields, sh.indexValue));
         return;
@@ -9830,6 +9848,7 @@ export class Lowerer {
    * named refusal, never a copy. */
   dynRecordProjection(value: IrExpr, rec: IrType & { kind: "record" }, loc: SrcLoc, absentOk = true): IrExpr {
     const sh = this.shapes.get(rec.shapeId)!;
+    labAt = loc;
     if (this.onEdge !== undefined) this.noteViewCast(rec, this.viewCastSeen);
     else if (sh.view !== true) {
       this.pushDiag(unsupportedDiag(
@@ -10673,6 +10692,8 @@ export class Lowerer {
       if (this.onEdge !== null) {
         viewConversionNoted = true;
         structViewTargetKeys.add(viewShapeKey(to.fields, to.indexValue));
+        labAt = expr.loc;
+        labGrant("struct-edge", to.fields);
         viewShapeKeys.add(viewShapeKey(to.fields, to.indexValue));
       } else if (!this.isViewShape(expected)) return null;
       this.structViewShapes.add(expected.shapeId);
@@ -10702,6 +10723,8 @@ export class Lowerer {
     if (srcIsView && identical && !structViewDeniedKeys.has(toKey)) {
       if (this.onEdge !== null) {
         structViewTargetKeys.add(toKey);
+        labAt = expr.loc;
+        labGrant("narrow-of-view", to.fields);
         viewShapeKeys.add(toKey);
       }
       this.structViewShapes.add(expected.shapeId);

@@ -3200,6 +3200,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           const { retain } = vAdapters(elem);
           d.push(`  { ScrArr *sc_s = scr_dyn_arr_source_take(d, ${retain}, offsetof(${mangleRecordStruct(srcShape.id)}, ${VIEW_MEMBER})); if (sc_s != NULL) return sc_s; }`);
         }
+        d.push(`  scr_lab_conv(d->static_copy);`);
         d.push(`  ScrArr *a = ${E.arrNewC(elem, "d->v.arr.len")};`);
         d.push(`  for (size_t i = 0; i < d->v.arr.len; i++) {`);
         d.push(`    ScrDynPath p = { path, NULL, i };`);
