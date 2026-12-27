@@ -12246,6 +12246,9 @@ typedef struct ScrNetTransportOps {
   void (*on_established)(void *tctx);
   bool (*pending)(void *tctx);
   void (*shutdown_write)(void *tctx);
+  /* sends what the transport has taken and not yet put on the wire: 0 when nothing is left, -1 with errno otherwise (EAGAIN:
+   * the transport has armed the writer) */
+  int (*drain)(void *tctx);
   /* NAMED free_fn, NOT free, and the reason is mechanical rather than
    * stylistic: tests/perf/prof/scr_prof.h interposes the allocator with
    * `#define free(p) ...`, and the C preprocessor cannot tell a member
