@@ -89,6 +89,7 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   mkdir -p "$rig/tree"
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
   # Does the RSS of five sessions plateau: twenty rounds of reconnects, SOCKS beside HTTPS, both arms.
+  [ "${driver#zapo-proxy114shared}" != "$driver" ] && export ZAPO_KINDS="https socks bare" ZAPO_ROUNDS=4 ZAPO_CASES="5:1024"
   [ "$driver" = zapo-proxy114long ] && export ZAPO_KINDS="https socks bare" ZAPO_ROUNDS=20 ZAPO_CASES="1:1024 5:1024" ZAPO_HEAP_PROBE=1
   # Who holds the resident memory of five sessions: the same binary under one allocator knob at a time (RSS per round, no
   # preload), then the heap map with the cycle arena on and off (live bytes by owner per round, arena and free bytes).

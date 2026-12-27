@@ -75,7 +75,28 @@ const count = (target: number): void => {
   if (socketPorts.has(target)) tunnels.socket++;
   else tunnels.media++;
 };
+// Who ends first (lab): the server's FIN (upstream 'end') or the client's. pipe() pauses the client's side once the server's
+// side is gone, so a later FIN from the client is read only if the socket is resumed.
+const first = { client: 0, server: 0 };
+const asked: Record<string, number> = {};
+const httpsServer = (await import("node:https")).default.Server.prototype as any;
+const emit = httpsServer.emit;
+httpsServer.emit = function (this: any, event: string, ...args: any[]) {
+  if (event === "request") {
+    const key = `${args[0].method} connection=${args[0].headers.connection}`;
+    asked[key] = (asked[key] ?? 0) + 1;
+  }
+  return emit.call(this, event, ...args);
+};
 const join_ = (socket: any, upstream: any): void => {
+  let decided = false;
+  const ended = (who: "client" | "server") => () => {
+    if (!decided) first[who]++;
+    decided = true;
+  };
+  socket.on("end", ended("client"));
+  upstream.on("end", ended("server"));
+  upstream.on("unpipe", () => setImmediate(() => socket.resume()));
   dialed.add(upstream.localPort);
   open.add(socket);
   socket.on("end", () => {
@@ -398,6 +419,10 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
     client.kill();
     const direct = accepted.filter((p) => !dialed.has(p)).length;
     console.error(`ENDS ${label} fin=${ends.fin} errors=${JSON.stringify(ends.errors)} open=${samples.map((s) => s.tunnels).join(",")} of which finned=${samples.map((s) => s.halfClosed).join(",")} connects per round=${samples.map((s, i) => s.connects - (samples[i - 1]?.connects ?? 0)).join(",")}`);
+    await new Promise<void>((done) => setTimeout(done, 1000));
+    console.error(`FIRST ${label} client=${first.client} server=${first.server} fin=${ends.fin} stillOpen=${open.size} requests=${JSON.stringify(asked)}`);
+    first.client = first.server = 0;
+    for (const key in asked) delete asked[key];
     console.error(`MEM ${label} accepted=${accepted.length} direct=${direct} refused=${refused.socket}/${refused.media} sockets=${samples.map((s) => s.sockets).join(",")} rssKB=${samples.map((s) => s.rss).join(",")} tunnels=${samples.map((s) => s.tunnels).join(",")} opened socket=${tunnels.socket} media=${tunnels.media}`);
     const flat = samples.length === rounds && samples.every((s) => s.tunnels === 0 && s.sockets === samples[0]!.sockets);
     // bare is the positive control of the direct counter: nothing tunnels, and it must see the connections
