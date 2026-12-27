@@ -208,4 +208,12 @@ for s in out err; do
   fi
 done
 echo "--- node stdout"; cat "$out/$driver.node.out"
+if [ "$driver" = mysql2-pool-refused ]; then
+  for arm in node bin; do
+    if [ $arm = node ]; then cmd=(node --no-warnings "$entry"); else cmd=("$bin"); fi
+    timeout 300 strace -f -yy -s 0 -e trace=connect,sendto,recvfrom,read,write,writev,sendmsg,getsockopt,shutdown,close,epoll_wait,epoll_pwait -o "$out/$arm.strace" "${cmd[@]}" >/dev/null 2>&1
+    echo "--- strace $arm"
+    grep -E -B12 -A3 'TCP.*(ECONNRESET|EPIPE)' "$out/$arm.strace" | cut -c1-230 | head -90
+  done
+fi
 exit $rc
