@@ -829,6 +829,8 @@ const structViewTargetKeys = new Set<string>();
  * so it converts nothing through a view and says so (viewConversionNoted); the passes after it convert only the pairs
  * unification left alone. Per compilation. */
 const unifiedPairKeys = new Set<string>();
+/** The members discovery's unification added to a shape, by the shape's key before it ran (see outgrownByUnification). */
+const unifiedGrowth = new Map<string, string[]>();
 let widthPairsSettled = false;
 let viewConversionAttempted = false;
 const structViewDeniedKeys = new Set<string>();
@@ -943,6 +945,7 @@ export function lowerToIr(
   classViewProbed.clear();
   classViewNeeded.clear();
   unifiedPairKeys.clear();
+  unifiedGrowth.clear();
   widthPairsSettled = false;
   viewConversionAttempted = false;
   const targetPlatform = options.targetPlatform ?? process.platform;
@@ -10643,7 +10646,13 @@ export class Lowerer {
       this.cdctMemo.clear();
       this.cdctMemoRetired = true;
       this.reconcileKeyOrders(fns);
+      const before = this.shapes.shapes.map((s) => ({ id: s.id, key: viewShapeKey(s.fields, s.indexValue), names: new Set(s.fields.map((f) => f.name)) }));
       unifyWidthShapes(this, fns);
+      for (const { id, key, names } of before) {
+        const after = this.shapes.get(this.unifyRemap.get(id) ?? id);
+        const gained = after?.fields.filter((f) => !names.has(f.name)).map((f) => f.name) ?? [];
+        if (gained.length > 0) unifiedGrowth.set(key, gained);
+      }
     } catch {
       /* keep what was recorded */
     }
@@ -10677,6 +10686,18 @@ export class Lowerer {
   noteUnifiedPair(fromKey: string, toKey: string): void {
     if (fromKey === "" || toKey === "") return;
     unifiedPairKeys.add(`${fromKey}->${toKey}`);
+  }
+
+  /** Unification will give the target a member the source lacks, so a view of the source as the target would read a slot the
+   * source's struct does not have. */
+  private outgrownByUnification(fromId: string, toId: string): boolean {
+    const from = this.shapes.get(fromId);
+    const to = this.shapes.get(toId);
+    if (from === undefined || to === undefined) return false;
+    const gained = unifiedGrowth.get(viewShapeKey(to.fields, to.indexValue));
+    if (gained === undefined) return false;
+    const have = new Set([...from.fields.map((f) => f.name), ...(unifiedGrowth.get(viewShapeKey(from.fields, from.indexValue)) ?? [])]);
+    return gained.some((name) => !have.has(name));
   }
 
   /** The identity-preserving form of a record-to-record width coercion (value model, phase 1: members of scalar, string, union and
@@ -12215,7 +12236,8 @@ export class Lowerer {
         if (dst.kind !== "record" || value.type.kind !== "record") throw new Error("lowerer bug: width lift shape");
         // A lifted record is the same object seen through the narrower type, as a lone one is (widthCoerce): an array handed on
         // whole gets a fresh array of views, never element copies that end the members the narrow type does not name.
-        const viewed = this.viewConversion(value, dst);
+        // Not where unification will grow the target past this source: the element copy stays, and the merge with it.
+        const viewed = this.outgrownByUnification(value.type.shapeId, dst.shapeId) ? null : this.viewConversion(value, dst);
         if (viewed !== null) return viewed;
         const helper = this.recordWidthHelper(value.type.shapeId, dst.shapeId, loc);
         if (!helper) throw new Error("lowerer bug: planned width lift failed to intern");
