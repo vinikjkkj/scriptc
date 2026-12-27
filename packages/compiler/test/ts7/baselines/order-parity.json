@@ -21992,6 +21992,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27820-unknown-member-index-row.ts": {
+   "order": [
+    "<repo>/tests/corpus/27820-unknown-member-index-row.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27860-view-narrow-struct-source.ts": {
    "order": [
     "<repo>/tests/corpus/27860-view-narrow-struct-source.ts"
