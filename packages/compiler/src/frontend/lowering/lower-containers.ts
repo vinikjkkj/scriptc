@@ -9065,6 +9065,22 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
       // runtime normalises the name (an unknown one throws Node's
       // ERR_UNKNOWN_ENCODING); the window arguments take JS coercion there.
       if (encNode !== undefined && !L.typeOf(encNode).isStringLiteralType()) {
+        // A name typed as a string and bounds typed as numbers need no box: the runtime takes them as they are.
+        const is = (node: ts.Expression | undefined, kind: "string" | "f64"): boolean =>
+          node === undefined || (!ts.isSpreadElement(node) && L.mapTypeOf(L.typeOf(node))?.kind === kind);
+        if (is(encNode, "string") && is(call.arguments[1], "f64") && is(call.arguments[2], "f64")) {
+          const bytes = L.lowerExpr(access.expression);
+          const name = L.lowerExprExpecting(encNode, STRING);
+          const bound = (i: number, omitted: number): IrExpr =>
+            call.arguments[i] ? L.lowerExprExpecting(call.arguments[i]!, F64) : { kind: "numLit", value: omitted, type: F64, loc };
+          return {
+            kind: "libCall",
+            fn: "bytes.toStringEnc",
+            args: [bytes, name, bound(1, 0), bound(2, Number.MAX_SAFE_INTEGER)],
+            type: STRING,
+            loc,
+          };
+        }
         const recvDyn = L.coerceInto(access.expression, L.lowerExpr(access.expression), DYN);
         const startArg = nArgs > 1 ? L.lowerExprExpecting(call.arguments[1]!, DYN) : dynUndefinedExpr(loc);
         const endArg = nArgs > 2 ? L.lowerExprExpecting(call.arguments[2]!, DYN) : dynUndefinedExpr(loc);

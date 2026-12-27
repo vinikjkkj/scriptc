@@ -11442,6 +11442,9 @@ ScrStr *scr_bytes_to_str(const ScrBytes *b, const ScrStr *enc);
  * which, so there is no honest answer). Borrows; +1. */
 ScrStr *scr_bytes_js_string(const ScrBytes *b);
 ScrStr *scr_bytes_to_str_range(const ScrBytes *b, const ScrStr *enc, double start, double end);
+/* buf.toString(enc, start, end) with a run-time encoding name and numeric bounds, Node's order: the window clamps
+ * first (an empty one answers "" whatever the name is), then the name is matched (ERR_UNKNOWN_ENCODING). */
+ScrStr *scr_bytes_to_str_enc(const ScrBytes *b, const ScrStr *enc, double start, double end);
 
 /* WHATWG TextDecoder.decode over u8 bytes (utf-8, default options): the
  * same replacement decode as toString("utf8") with the leading BOM

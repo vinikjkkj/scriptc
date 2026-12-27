@@ -7723,6 +7723,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_bytes_copy_ascii_loop(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)}, ${arg(4)}, ${arg(5)})`);
           case "str.asciiSpan":
             return finish(`scr_str_ascii_span(${arg(0)})`);
+          case "bytes.toStringEnc":
+            return finish(`scr_bytes_to_str_enc(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "bytes.takesNative":
             return finish(`scr_bytes_takes_native(${arg(0)}, ${arg(1)})`);
           case "bytes.isBuffer":
