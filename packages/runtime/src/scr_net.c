@@ -4844,7 +4844,9 @@ void scr_net_sock_set_native_reader(ScrNetSocket *s, ScrNetNativeDataFn data,
   scr_net_sock_update_read(s);
 }
 
-void scr_net_sock_set_role(ScrNetSocket *s, int role) { s->role = (unsigned char)role; }
+void scr_net_sock_set_role(ScrNetSocket *s, int role) {
+  s->role = (unsigned char)(role == SCR_NET_ROLE_DIALED ? s->role | role : (s->role & SCR_NET_ROLE_DIALED) | role);
+}
 
 void scr_net_sock_set_native_idle(ScrNetSocket *s, ScrNetNativeIdleFn idle) {
   s->native_idle = idle;
@@ -6125,12 +6127,14 @@ static bool scr_net_agent_listens(const ScrNetSocket *s) {
  * count towards the leak warning and listenerCount(). An HTTP client socket has the client's own and its Agent's. */
 static size_t scr_net_node_listeners(const ScrNetSocket *s, const char *name) {
   const bool tls = s->tops != NULL, accepted = s->server != NULL;
-  const bool server = s->role == SCR_NET_ROLE_HTTP_SERVER;
-  const bool answered = s->role == SCR_NET_ROLE_HTTP_CLIENT_RESPONSE;
-  const bool client = s->role == SCR_NET_ROLE_HTTP_CLIENT || answered;
-  const bool pooled = s->role == SCR_NET_ROLE_HTTP_FREE;
+  const int role = s->role & ~SCR_NET_ROLE_DIALED;
+  const bool server = role == SCR_NET_ROLE_HTTP_SERVER;
+  const bool answered = role == SCR_NET_ROLE_HTTP_CLIENT_RESPONSE;
+  const bool client = role == SCR_NET_ROLE_HTTP_CLIENT || answered;
+  const bool pooled = role == SCR_NET_ROLE_HTTP_FREE;
   const bool idle = server && s->native_idle != NULL && s->native_idle(s->native_ctx);
-  const size_t agent = (client || pooled) && !scr_net_agent_listens(s) ? 1 : 0;
+  /* the default Agent's listeners, where the runtime stands in for it */
+  const size_t agent = (client || pooled) && !(s->role & SCR_NET_ROLE_DIALED) && !scr_net_agent_listens(s) ? 1 : 0;
   if (strcmp(name, "end") == 0) {
     if (server || client) return 2;
     if (pooled) return 1;
@@ -6147,11 +6151,12 @@ static size_t scr_net_node_listeners(const ScrNetSocket *s, const char *name) {
     return n;
   }
   if (strcmp(name, "data") == 0) {
-    size_t n = server || client || (s->role == SCR_NET_ROLE_PLAIN && s->native_data != NULL) ? 1 : 0;
+    size_t n = server || client || (role == SCR_NET_ROLE_PLAIN && s->native_data != NULL) ? 1 : 0;
     return n + (s->pipe_dst != NULL ? 1 : 0);
   }
   if (strcmp(name, "drain") == 0) return server || client ? 1 : 0;
-  if (strcmp(name, "timeout") == 0) return server ? 1 : (answered ? 1 : 0) + agent;
+  /* Node's default Agent carries a timeout option, which adds a listener of its own */
+  if (strcmp(name, "timeout") == 0) return server ? 1 : (answered ? 1 : 0) + (client ? 2 : 1) * agent;
   if (strcmp(name, "resume") == 0 || strcmp(name, "pause") == 0) return server ? 1 : 0;
   if (strcmp(name, "free") == 0 || strcmp(name, "agentRemove") == 0) return agent;
   if (strcmp(name, "connect") == 0) return client && s->connecting ? 1 : 0;
