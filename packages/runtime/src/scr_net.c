@@ -1629,6 +1629,8 @@ static void scr_net_sock_flush(ScrNetSocket *s) {
     scr_net_buf_release(&s->wbuf, &s->wcap);
     scr_net_sock_update_write(s);
     scr_net_sock_maybe_finish_write(s);
+  } else {
+    scr_net_sock_update_write(s); /* stopped at the bound: the rest waits for the next writable event */
   }
 }
 
