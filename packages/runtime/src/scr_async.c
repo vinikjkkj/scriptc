@@ -4249,6 +4249,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * block, so a heap-wide walk cannot land between two allocations
      * of one turn. Off unless SCR_HEAP_TRIM_MS says otherwise. */
     scr_heap_trim(now);
+#if defined(__linux__)
+    { extern void scr_lab_collect_install(void); scr_lab_collect_install(); } /* LAB */
+#endif
 #ifdef SCR_LAYOUT_PROFILE
     { extern void scr_layout_prof_idle(double now); scr_layout_prof_idle(now); } /* a new recording window when one is due */
 #endif

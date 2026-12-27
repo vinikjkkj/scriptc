@@ -2462,6 +2462,7 @@ static unsigned long long scr_cyc_freed_total = 0;
 static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_cyc_freed_total); }
 #endif
 
+static size_t scr_lab_white; /* LAB */
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
@@ -2515,6 +2516,7 @@ void scr_collect_cycles(void) {
     scr_cyc_free_of(scr_cyc_hdr(obj))(obj);
   }
   SCR_CS_PHASE_END(free);
+  scr_lab_white = scr_nwhite; /* LAB */
   scr_nwhite = 0;
 
   SCR_CS_PASS_END();
@@ -2528,3 +2530,38 @@ void scr_collect_cycles(void) {
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
 }
+
+#if defined(__linux__) /* LAB: a full collection on SIGURG, with counters. Not async-signal-safe: sent only while the program sleeps idle. */
+#include <signal.h>
+#include <stdio.h>
+#include <time.h>
+#include <unistd.h>
+static void scr_lab_say(const char *what, size_t pass, size_t freed) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  char b[256];
+  int n = snprintf(b, sizeof b, "LABCOLLECT %s pass=%zu freed=%zu roots=%zu live=%zu backoff=%zu grown_at=%zu pass_running=%d us=%lld\n", what, pass, freed, scr_nroots,
+                   scr_cyc_live, scr_cyc_backoff, scr_cyc_grown_at, scr_cyc_floor == SIZE_MAX,
+                   (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000);
+  if (n > 0 && write(2, b, (size_t)n) < 0) return;
+}
+static void scr_lab_sig(int sig) {
+  (void)sig;
+  size_t pass = 0, freed = 0;
+  scr_lab_say("before", 0, 0);
+  while (scr_nroots != 0 && scr_cyc_floor != SIZE_MAX && pass < 100) {
+    scr_lab_white = 0;
+    scr_collect_cycles();
+    freed += scr_lab_white;
+    pass++;
+    scr_lab_say("after-pass", pass, scr_lab_white);
+  }
+  scr_lab_say("done", pass, freed);
+}
+void scr_lab_collect_install(void) {
+  static int once;
+  if (once) return;
+  once = 1;
+  if (getenv("SCR_LAB_COLLECT") != NULL) signal(SIGURG, scr_lab_sig);
+}
+#endif
