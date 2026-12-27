@@ -28,8 +28,7 @@ function show(name: string, start: number, end: number): void {
   try {
     console.log(JSON.stringify(name), start, end, JSON.stringify(bytes.toString(name as BufferEncoding, start, end)));
   } catch (error) {
-    const caught = error as { name: string; code: string; message: string };
-    console.log(JSON.stringify(name), start, end, caught.name, caught.code, caught.message);
+    console.log(JSON.stringify(name), start, end, (error as Error).name, (error as { code?: string }).code, (error as Error).message);
   }
 }
 const names = [
