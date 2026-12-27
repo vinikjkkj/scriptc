@@ -8801,6 +8801,75 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
     );
   }
 
+  /** Calls being lowered a second time for the arm where the receiver has no own properties. */
+  const ownGateBypass = new WeakSet<ts.CallExpression>();
+
+  /** The value methods whose gated call splits on the receiver at run time: each answers a value of one static type, so both arms agree. */
+  const OWN_GATE_SPLIT: ReadonlySet<string> = new Set(["subarray", "slice", "toString"]);
+
+  /** The arguments of a split call are lowered once per arm, so they may hold nothing that lowers to a declaration or a suspension. */
+  function lowersTwice(e: ts.Node): boolean {
+    if (ts.isFunctionLike(e) || ts.isClassExpression(e) || ts.isAwaitExpression(e) || ts.isYieldExpression(e) || ts.isSpreadElement(e)) return false;
+    return ts.forEachChild(e, (c) => (lowersTwice(c) ? undefined : true)) !== true;
+  }
+
+  /** A gated call, decided by the value. The direct intrinsic is exact only when the value holds no own property AND its run-time flavor is
+   * the one the static type chose the method for (a Buffer held as Uint8Array slices into a view and decodes its toString; a Uint8Array
+   * asserted to Buffer joins its elements), so every other value keeps the dynamic call, which asks the value. subarray means the same in
+   * both flavors. Null when the call has no direct form to split with.
+   *
+   * The answer is DYN, as the dynamic call's is: an own method may answer anything, and a consumer that takes any value (a template,
+   * String()) must see what it answered. A consumer that asks for the method's own type gets the typed form (L.ownSplitTyped), where the
+   * check sits on the dynamic arm alone and the direct arm boxes nothing. */
+  function splitOwnGatedCall(L: Lowerer, call: ts.CallExpression, access: ts.PropertyAccessExpression, receiverIr: IrType): IrExpr | null {
+    if (!OWN_GATE_SPLIT.has(access.name.text) || L.exprOverrides.has(access.expression) || !call.arguments.every(lowersTwice)) return null;
+    const name = access.name.text;
+    const onBuffer = bytesMemberDeclaredOnBuffer(L, access);
+    if (name === "toString" && !onBuffer) return null;
+    // 0: any flavor, 1: a plain typed array, 2: a Buffer
+    const flavor = name === "subarray" ? 0 : onBuffer ? 2 : 1;
+    const loc = locOf(call);
+    const stmts: IrStmt[] = [];
+    const lowered = L.lowerExpr(access.expression);
+    // A receiver that is itself dynamic is handed to the method as it is, by the dynamic call.
+    if (!typeEquals(lowered.type, receiverIr)) return null;
+    let ref: () => IrExpr;
+    if (lowered.kind === "varRef") ref = () => ({ ...lowered });
+    else {
+      const tmp = L.declareHiddenLocal("%own", receiverIr);
+      stmts.push({ kind: "varDecl", localId: tmp.id, init: lowered, loc });
+      ref = () => ({ kind: "varRef", localId: tmp.id, type: receiverIr, loc });
+    }
+    L.exprOverrides.set(access.expression, ref());
+    ownGateBypass.add(call);
+    let fast: IrExpr | null;
+    let slow: IrExpr;
+    try {
+      fast = lowerBytesMethodCall(L, call, access);
+      slow = {
+        kind: "dynInvoke",
+        recv: L.coerceToExpected(ref(), DYN),
+        method: access.name.text,
+        calleeName: access.getText(),
+        args: call.arguments.map((a) => L.coerceToExpected(L.lowerExpr(a), DYN)),
+        type: DYN,
+        loc,
+      };
+    } finally {
+      ownGateBypass.delete(call);
+      L.exprOverrides.delete(access.expression);
+    }
+    if (fast === null || (fast.type.kind !== "bytes" && fast.type.kind !== "string")) return null;
+    const cond: IrExpr = { kind: "libCall", fn: "bytes.takesNative", args: [ref(), { kind: "numLit", value: flavor, type: F64, loc }], type: BOOL, loc };
+    const wrap = (then: IrExpr, else_: IrExpr, type: IrType): IrExpr => {
+      const result: IrExpr = { kind: "ternary", cond, then, else_, type, loc };
+      return stmts.length === 0 ? result : { kind: "seqExpr", stmts, result, type, loc };
+    };
+    const answer = wrap(L.coerceToExpected(fast, DYN), slow, DYN);
+    L.ownSplitTyped.set(answer, wrap(fast, { kind: "dynCheck", value: slow, type: fast.type, loc }, fast.type));
+    return answer;
+  }
+
   export function lowerBytesMethodCall(L: Lowerer, call: ts.CallExpression,
     access: ts.PropertyAccessExpression,): IrExpr | null {
     if (L.chainBlocked(access, call)) return null;
@@ -8812,7 +8881,9 @@ export function decoderCtorSpec(L: Lowerer, expr: ts.NewExpression): { enc: stri
     const nArgs = call.arguments.length;
     // A Buffer/Uint8Array call of a name some write can own (see bytesOwnWriteNames): the call checks the value's own table first. The dyn method route
     // is the one that does that, and it answers the native body when no own name shadows the method.
-    if (receiverIr.elem === "u8" && bytesOwnCallGated(L, name) && call.arguments.every((a) => !ts.isSpreadElement(a))) {
+    if (receiverIr.elem === "u8" && !ownGateBypass.has(call) && bytesOwnCallGated(L, name) && call.arguments.every((a) => !ts.isSpreadElement(a))) {
+      const split = splitOwnGatedCall(L, call, access, receiverIr);
+      if (split !== null) return split;
       return {
         kind: "dynInvoke",
         recv: L.coerceToExpected(L.lowerExpr(access.expression), DYN),
