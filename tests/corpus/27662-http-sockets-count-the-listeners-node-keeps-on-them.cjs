@@ -32,3 +32,27 @@ server.listen(0, () => {
     socket = s;
   });
 });
+
+// The default agent, and a request made over a dialer of the program's own.
+const net = require("node:net");
+const other = http.createServer((req, res) => res.end("ok"));
+other.listen(0, () => {
+  const port = other.address().port;
+  setTimeout(() => {
+    const req = http.get({ host: "127.0.0.1", port }, (res) => {
+      show("default agent at response", req.socket);
+      res.resume();
+      res.on("end", () => {
+        const own = http.get({ host: "127.0.0.1", port, createConnection: (o) => net.connect(o) }, (r) => {
+          show("own dialer at response", own.socket);
+          r.resume();
+          r.on("end", () => {
+            own.socket.destroy();
+            other.close();
+            setTimeout(() => process.exit(0), 50);
+          });
+        });
+      });
+    });
+  }, 300);
+});

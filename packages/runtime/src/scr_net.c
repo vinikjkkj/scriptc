@@ -6221,25 +6221,37 @@ static void scr_net_queue_resume(ScrNetSocket *s) {
   }
 }
 
-/* How many listeners Node itself keeps on a socket for `name`, measured on Node 24.15: they count towards the leak
- * warning and listenerCount(). */
+/* Whether an Agent put its listeners on the socket: Node's Agent, compiled from its own source, registers them as any
+ * program would, so they are in the lists already. */
+static bool scr_net_agent_listens(const ScrNetSocket *s) {
+  for (size_t i = 0; i < s->nxev; i++) {
+    if (strcmp((const char *)s->xev[i].name->data, "free") == 0) return s->xev[i].ls.n > 0;
+  }
+  return false;
+}
+
+/* How many listeners Node itself keeps on a socket for `name` beyond those in the lists, measured on Node 24.15: they
+ * count towards the leak warning and listenerCount(). An HTTP client socket has the client's own and its Agent's. */
 static size_t scr_net_node_listeners(const ScrNetSocket *s, const char *name) {
   const bool tls = s->tops != NULL, accepted = s->server != NULL;
-  const bool server = s->role == SCR_NET_ROLE_HTTP_SERVER, client = s->role == SCR_NET_ROLE_HTTP_CLIENT;
+  const bool server = s->role == SCR_NET_ROLE_HTTP_SERVER;
+  const bool answered = s->role == SCR_NET_ROLE_HTTP_CLIENT_RESPONSE;
+  const bool client = s->role == SCR_NET_ROLE_HTTP_CLIENT || answered;
   const bool pooled = s->role == SCR_NET_ROLE_HTTP_FREE;
   const bool idle = server && s->native_idle != NULL && s->native_idle(s->native_ctx);
+  const size_t agent = (client || pooled) && !scr_net_agent_listens(s) ? 1 : 0;
   if (strcmp(name, "end") == 0) {
     if (server || client) return 2;
     if (pooled) return 1;
     return tls && !accepted ? 2 : 1;
   }
   if (strcmp(name, "close") == 0) {
-    size_t n = idle || pooled ? 1 : server || client ? 2 : 0;
-    if (tls) n += server || client || pooled ? 2 : accepted ? 2 : 1;
+    size_t n = server ? (idle ? 1 : 2) : (client ? 1 : 0) + agent;
+    if (tls) n += server || client || pooled || accepted ? 2 : 1;
     return n;
   }
   if (strcmp(name, "error") == 0) {
-    size_t n = server || client || pooled ? 1 : 0;
+    size_t n = server || client ? 1 : pooled ? agent : 0;
     if (tls && accepted) n++;
     return n;
   }
@@ -6248,9 +6260,9 @@ static size_t scr_net_node_listeners(const ScrNetSocket *s, const char *name) {
     return n + (s->pipe_dst != NULL ? 1 : 0);
   }
   if (strcmp(name, "drain") == 0) return server || client ? 1 : 0;
-  if (strcmp(name, "timeout") == 0) return server || client || pooled ? 1 : 0;
+  if (strcmp(name, "timeout") == 0) return server ? 1 : (answered ? 1 : 0) + agent;
   if (strcmp(name, "resume") == 0 || strcmp(name, "pause") == 0) return server ? 1 : 0;
-  if (strcmp(name, "free") == 0 || strcmp(name, "agentRemove") == 0) return client || pooled ? 1 : 0;
+  if (strcmp(name, "free") == 0 || strcmp(name, "agentRemove") == 0) return agent;
   if (strcmp(name, "connect") == 0) return client && s->connecting ? 1 : 0;
   return 0;
 }

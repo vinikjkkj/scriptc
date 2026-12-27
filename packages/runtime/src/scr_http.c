@@ -3844,6 +3844,7 @@ static bool scr_http_client_parse_head(ScrHttpConn *conn, size_t head_len) {
   conn->req = res; /* conn's +1 */
   conn->client_resp_started = true;
   c->response_started = true;
+  scr_net_sock_set_role(conn->sock, SCR_NET_ROLE_HTTP_CLIENT_RESPONSE);
   c->res = scr_http_req_retain(res);
 
   /* consume the head bytes */
