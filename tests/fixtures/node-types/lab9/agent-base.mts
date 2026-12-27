@@ -31,8 +31,8 @@ export abstract class Agent extends http.Agent {
 	private [INTERNAL]: InternalState;
 
 	// Set by `http.Agent` - missing from `@types/node`
-	options!: Partial<net.TcpNetConnectOpts & tls.ConnectionOptions>;
-	keepAlive!: boolean;
+	declare options: Partial<net.TcpNetConnectOpts & tls.ConnectionOptions>;
+	declare keepAlive: boolean;
 
 	constructor(opts?: http.AgentOptions) {
 		super(opts);
