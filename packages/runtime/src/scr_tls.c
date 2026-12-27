@@ -636,6 +636,9 @@ typedef struct ScrTlsSock {
   bool notify_sent;
   /* plaintext bytes of the record a write left queued (0 = none), see scr_tls_xwrite */
   size_t wpend;
+  int lab_reads, lab_appreads, lab_waits;
+  size_t lab_len;
+  const void *lab_buf;
   int io_errno; /* what send() or recv() failed with inside the running xread or xwrite, 0 otherwise */
   bool established; /* the handshake stood — socket.authorized reads gate on it */
   /* the client 'session' event: listeners + the fired-once latch (Node
@@ -803,6 +806,9 @@ static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
   t->io_errno = 0;
   for (;;) {
     int r = mbedtls_ssl_read(&t->ssl, (unsigned char *)buf, n);
+    t->lab_reads++;
+    if (r > 0) t->lab_appreads++;
+    if (r != MBEDTLS_ERR_SSL_WANT_READ && r <= 0) fprintf(stderr, "lab xread r=-0x%x io_errno=%d\n", (unsigned)-r, t->io_errno);
     if (r > 0) return r;
     if (r == 0 || r == MBEDTLS_ERR_SSL_PEER_CLOSE_NOTIFY || r == MBEDTLS_ERR_SSL_CONN_EOF) {
       return 0; /* orderly (or abrupt-but-quiet) EOF — Node's 'end' either way */
@@ -849,7 +855,21 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
       }
       len = t->wpend;
     }
+    errno = 0;
     int r = mbedtls_ssl_write(&t->ssl, (const unsigned char *)buf, len);
+    if (r < 0) {
+      int err = errno;
+      if (r != MBEDTLS_ERR_SSL_WANT_WRITE || t->lab_waits < 3)
+        fprintf(stderr, "lab xwrite r=-0x%x errno=%d io_errno=%d n=%zu len=%zu wpend=%zu out_left=%zu state=%d ver=0x%x reads=%d appreads=%d sameptr=%d lastlen=%zu\n",
+                (unsigned)-r, err, t->io_errno, n, len, t->wpend, (size_t)t->ssl.MBEDTLS_PRIVATE(out_left), (int)t->ssl.MBEDTLS_PRIVATE(state),
+                (unsigned)mbedtls_ssl_get_version_number(&t->ssl), t->lab_reads, t->lab_appreads, t->lab_buf == (const void *)buf, t->lab_len);
+      t->lab_waits++;
+      t->lab_buf = buf;
+      t->lab_len = len;
+      t->lab_reads = 0;
+    } else {
+      t->lab_waits = 0;
+    }
     if (r >= 0) {
       t->wpend = 0;
       return r;
