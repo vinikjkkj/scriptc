@@ -18387,7 +18387,11 @@ void *scr_recsrc_find(void *src, const ScrRecSrcMap *map) {
   return NULL;
 }
 static void recsrc_grow(void) {
-  size_t ncap = recsrc_cap ? recsrc_cap * 2 : 64;
+  /* Sized by what is live: views come and go with every read of a stored record, and doubling on tombstones alone would
+   * make the table grow with the number of views ever built. */
+  size_t live = 0;
+  for (size_t i = 0; i < recsrc_cap; i++) if (recsrc_tab[i].state == 1) live++;
+  size_t ncap = recsrc_cap == 0 ? 64 : (live * 4 >= recsrc_cap ? recsrc_cap * 2 : recsrc_cap);
   ScrRecSrcEnt *nt = (ScrRecSrcEnt *)calloc(ncap, sizeof *nt);
   if (nt == NULL) scr_json_oom();
   for (size_t i = 0; i < recsrc_cap; i++) {
