@@ -5578,6 +5578,9 @@ export type IrLibFn =
   | "bytes.isBuffer"
   /** The length of an all-ASCII string, 0 for any other (str-ascii-span.ts). Borrows, never throws. */
   | "str.asciiSpan"
+  /** Whether a bytes value takes the native method directly: no own named property, and the flavor the second argument names (0 any
+   * typed array, 1 plain, 2 Buffer). Borrows, never throws. */
+  | "bytes.takesNative"
   /** Buffer.isBuffer over a checked-dynamic value: false for every kind but
    * a bytes box, whose flavor stamp answers (borrows; throws only for an
    * unclassified producer, like bytes.isBuffer). */
