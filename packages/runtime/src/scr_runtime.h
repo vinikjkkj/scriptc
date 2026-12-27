@@ -733,6 +733,8 @@ static inline void scr_cyc_mark_live(void *obj) {
 
 /* Run one full trial-deletion pass over the buffered candidates now. */
 void scr_collect_cycles(void);
+/* Passes until no candidate is left: the exit hook's collection. */
+void scr_collect_cycles_settled(void);
 /* The event loop's between-turns collection point: a PACED pass (see
  * scr_cycle.c) rather than the unconditional one scr_collect_cycles is. */
 void scr_collect_cycles_idle(void);

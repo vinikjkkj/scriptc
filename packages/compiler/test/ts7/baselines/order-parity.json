@@ -21661,6 +21661,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27780-aborts-between-timers-free-their-errors.ts": {
+   "order": [
+    "<repo>/tests/corpus/27780-aborts-between-timers-free-their-errors.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
