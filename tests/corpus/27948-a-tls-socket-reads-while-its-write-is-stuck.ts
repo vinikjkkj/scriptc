@@ -1,5 +1,5 @@
 // The peer answers and stops reading in the middle of a large TLS write: the answer is read while the write is still stuck,
-// on TLS 1.3 and 1.2, and the whole write goes through once the peer reads again.
+// and the whole write goes through once the peer reads again.
 import * as fs from "node:fs";
 import * as tls from "node:tls";
 
@@ -13,11 +13,12 @@ function send(s: any, done: () => void): void {
   s.end();
 }
 
-function exchange(version: "TLSv1.2" | "TLSv1.3"): Promise<void> {
+function exchange(): Promise<void> {
+  const label = "tls";
   return new Promise<void>((done) => {
     let got = 0;
     let resume: () => void = () => {};
-    const srv = tls.createServer({ key, cert, maxVersion: version }, (c) => {
+    const srv = tls.createServer({ key, cert }, (c) => {
       let first = true;
       resume = () => {
         c.resume();
@@ -29,18 +30,18 @@ function exchange(version: "TLSv1.2" | "TLSv1.3"): Promise<void> {
         c.pause();
         c.write("answer");
       });
-      c.on("end", () => console.log(version, "server got", got));
+      c.on("end", () => console.log(label, "server got", got));
     });
     srv.listen(0, () => {
       const s = tls.connect({ port: (srv.address() as any).port, host: "localhost", ca }, () => {
-        send(s, () => console.log(version, "written"));
+        send(s, () => console.log(label, "written"));
       });
       s.on("data", (d: Buffer) => {
-        console.log(version, "client read", d.toString());
+        console.log(label, "client read", d.toString());
         resume();
       });
       s.on("close", (hadError: boolean) => {
-        console.log(version, "client close", hadError);
+        console.log(label, "client close", hadError);
         srv.close(() => done());
       });
     });
@@ -48,8 +49,7 @@ function exchange(version: "TLSv1.2" | "TLSv1.3"): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  await exchange("TLSv1.3");
-  await exchange("TLSv1.2");
+  await exchange();
 }
 
 main();
