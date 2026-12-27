@@ -12,18 +12,19 @@ function kind(value: any): string {
   return value === null ? "null" : value === undefined ? "undefined" : "set";
 }
 
-// the two sides settle on timers of their own, so each keeps its lines and they are printed together at the end
-const serverSide: string[] = [];
+// the two sides settle on their own, so each keeps its lines and they are printed together at the end. The server's two
+// connections overlap too (the first one's 20 ms timer against the second one's network 'close'), so each keeps its own.
+const serverSide: string[][] = [[], []];
 const clientSide: string[] = [];
 
-function answers(label: string, sock: any): void {
+function answers(label: string, sock: any, lines: string[]): void {
   const peer = sock.getPeerCertificate();
   const shown = peer === null || peer === undefined ? kind(peer) : Object.keys(peer).length > 0 ? "cert" : "empty";
   const line = [label, "authorized", sock.authorized, sock.authorizationError, "encrypted", sock.encrypted, "destroyed", sock.destroyed,
     "peer", shown, "protocol", sock.getProtocol(), "cipher", kind(sock.getCipher()), "reused", sock.isSessionReused(), "session", kind(sock.getSession())]
     .map((part) => String(part))
     .join(" ");
-  (label.startsWith("server") ? serverSide : clientSide).push(line);
+  lines.push(line);
 }
 
 let served = 0;
@@ -43,7 +44,7 @@ function kept(label: string, sock: any): void {
 
 // an https agent keeping its socket for the second request, then dropping it
 function agent(): void {
-  console.log(serverSide.join("\n"));
+  for (const lines of serverSide) console.log(lines.join("\n"));
   console.log(clientSide.join("\n"));
   const web = https.createServer({ key, cert }, (q, r) => r.end("ok"));
   web.listen(0, () => {
@@ -69,14 +70,16 @@ function agent(): void {
   });
 }
 
+let accepted = 0;
 const server = tls.createServer({ key, cert }, (s) => {
+  const lines = serverSide[accepted++]!;
   s.on("error", () => {});
   s.on("data", (d: Buffer) => s.write("pong:" + d.toString()));
   s.on("end", () => s.end());
   s.on("close", () => {
-    answers("server close", s);
+    answers("server close", s, lines);
     setTimeout(() => {
-      answers("server later", s);
+      answers("server later", s, lines);
       if (++served === 2) {
         server.close();
         agent();
@@ -92,15 +95,15 @@ server.listen(0, () => {
   sock.on("session", (s: Buffer) => { session = s; });
   sock.on("data", (d: Buffer) => {
     clientSide.push("data " + d.toString());
-    answers("open", sock);
+    answers("open", sock, clientSide);
     sock.end();
   });
   sock.on("error", (e: Error) => console.log("error", e.message));
   sock.on("close", () => {
-    answers("close", sock);
+    answers("close", sock, clientSide);
     clientSide.push("offered session " + String(session !== undefined && session.length > 0));
     setTimeout(() => {
-      answers("later", sock);
+      answers("later", sock, clientSide);
       if (session !== undefined) resume(port, session);
       sock.end();
     }, 10);
