@@ -121,6 +121,42 @@ for side in "${sides[@]}"; do
   fi
 done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
+# lab/dynmysql: ROWARMS=<reps>: the mysql row loop around the sunk typeCast, three arms beside the built candidate, us/row of send_group and the table
+# contents against Node's. a: hand-edited kept C (patch-rowarms.py a: next closure and i box not made); b: a + the six unread members not read
+# (bound only, not exact); c: the source arm (arms_patch.py a) on the parser copies, rebuilt. Then stops.
+if [ -n "${ROWARMS:-}" ]; then
+  d=$BENCH_WORK/rowarms; mkdir -p "$d"; o=$BENCH_WORK/out/cand
+  mapfile -t targets < <(find -L "$ZB_APP" "$TREE" -path '*mysql2/lib/parsers/static_binary_parser.js' -exec realpath {} + | sort -u)
+  mapfile -t prov < <(find "${SCRIPTC_PROVENANCE_CACHE:-$HOME/.cache/scriptc/provenance}" -path '*lib/parsers/static_binary_parser.js' | sort -u)
+  [ ${#prov[@]} -gt 0 ] || { echo "ROWARMS: no provenance copy of static_binary_parser.js"; exit 1; }
+  for t in "${prov[@]}"; do cmp -s "$t" "${targets[0]}" || { echo "ROWARMS: provenance parser differs from node_modules: $t"; exit 1; }; done
+  targets+=("${prov[@]}")
+  cp "${targets[0]}" "$d/pristine.js"
+  cp "$o/messaging-$store-$BACKEND.bin" "$d/base.bin"; cp "$d/pristine.js" "$d/base.js"
+  for a in a b; do
+    cp -r "$o/build" "$d/k-$a"
+    python3 -I "$BENCH_DIR/harness/patch-rowarms.py" "$a" "$d/k-$a" || { echo "ROWARMS: patch $a failed"; exit 1; }
+    k=$(ls "$d/k-$a"/*.keep.json | head -1)
+    (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$d/$a.bin") > "$d/$a.build.log" 2>&1 || { tail -40 "$d/$a.build.log"; echo "ROWARMS: rebuild $a failed"; exit 1; }
+    cp "$d/pristine.js" "$d/$a.js"
+  done
+  python3 -I "$BENCH_DIR/harness/arms_patch.py" a "$d/pristine.js" "$d/c.js" || { echo "ROWARMS: source arm failed"; exit 1; }
+  for t in "${targets[@]}"; do cp "$d/c.js" "$t"; done
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$d/out-c" plain && cp "$d/out-c/messaging-$store-$BACKEND.bin" "$d/c.bin" || { echo "ROWARMS: arm c did not build"; tail -20 "$d/out-c"/*.build.log; exit 1; }
+  echo "ROWARMC c labType lines=$(find "$d/out-c/build" -name '*.c' -exec cat {} + | grep -c labType)"
+  for t in "${targets[@]}"; do cp "$d/pristine.js" "$t"; done
+  sha256sum "$d"/*.bin | tee "$BENCH_WORK/result-summary.txt"
+  chmod +x "$d"/*.bin
+  # reach of the hand paths: one short run per patched binary prints its counters
+  for a in a b; do $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" && (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=send_group ZAPO_BENCH_MESSAGES=50 "$d/$a.bin" 2>&1 >/dev/null | grep labrowarm | sed "s/^/ROWREACH $a /") | tee -a "$BENCH_WORK/result-summary.txt"; done
+  $BENCH_NODE "$BENCH_DIR/harness/contents.mjs" 1 "$store" node "base:$d/base.bin" "a:$d/a.bin" "b:$d/b.bin" "c:$d/c.bin" | tee -a "$BENCH_WORK/result-summary.txt"
+  rc=${PIPESTATUS[0]}
+  ART="$ART" $BENCH_NODE "$BENCH_DIR/harness/arms.mjs" "$ROWARMS" "$store" "$d" "${targets[@]}" | tee -a "$BENCH_WORK/result-summary.txt"
+  rc2=${PIPESTATUS[0]}
+  for t in "${targets[@]}"; do cp "$d/pristine.js" "$t"; done
+  [ "$rc" = 0 ] && exit "$rc2"
+  exit "$rc"
+fi
 # lab/dynmysql: LABDUMP=1 uploads the emitted C of each side and stops. LABPATCH=<script under harness/> rewrites a copy of the candidate's
 # kept C by hand, rebuilds only the native stage (--from-kept) and A/Bs it as cand:patched against base:unpatched (same build).
 if [ -n "${CMPC:-}" ]; then cmpc build; exit 0; fi
