@@ -461,7 +461,139 @@ static int scr_regex_run(ScrRegex *re, const uint8_t *bc, const uint16_t *u, int
   return rc;
 }
 
+/* ── test without the engine: `^CLASS QUANT$` ─────────────────────────────
+ * One ASCII character class between both anchors needs no backtracking: the
+ * answer is "every byte is in the class and the length is in range". A byte of
+ * a non-ASCII character is never in such a class, and it is one code unit or
+ * more there too, so the UTF-8 bytes decide without the UTF-16 copy. */
+typedef struct { uint64_t set[2]; size_t min, max; } ScrSimpleClass;
+
+static void scr_class_add(ScrSimpleClass *c, unsigned lo, unsigned hi, bool icase) {
+  for (unsigned x = lo; x <= hi; x++) {
+    c->set[x >> 6] |= (uint64_t)1 << (x & 63);
+    const unsigned other = (x | 32u) - 'a' < 26u ? x ^ 32u : x;
+    if (icase) c->set[other >> 6] |= (uint64_t)1 << (other & 63);
+  }
+}
+
+/* The escapes read here: \d, \w and an escaped ASCII punctuation character
+ * (returned in *lit). Anything else is the engine's. */
+static bool scr_class_escape(ScrSimpleClass *c, unsigned e, int *lit) {
+  *lit = -1;
+  if (e == 'd') { scr_class_add(c, '0', '9', false); return true; }
+  if (e == 'w') {
+    scr_class_add(c, '0', '9', false);
+    scr_class_add(c, 'A', 'Z', false);
+    scr_class_add(c, 'a', 'z', false);
+    scr_class_add(c, '_', '_', false);
+    return true;
+  }
+  if (e > ' ' && e < 127 && (e | 32u) - 'a' >= 26u && e - '0' >= 10u) { *lit = (int)e; return true; }
+  return false;
+}
+
+static bool scr_simple_count(const char **p, const char *end, size_t *out) {
+  const char *at = *p;
+  size_t n = 0;
+  while (at < end && (unsigned char)*at - '0' < 10u && n < 100000000u) n = n * 10 + (size_t)(*at++ - '0');
+  if (at == *p) return false;
+  *p = at;
+  *out = n;
+  return true;
+}
+
+/* Reads `re` as that shape. False leaves the pattern to the engine: any other
+ * syntax, the g / y / m flags, and i together with u or v (their case folding
+ * reaches non-ASCII characters). */
+static bool scr_regex_simple_class(const ScrRegex *re, ScrSimpleClass *c) {
+  const char *p = re->source->data;
+  const size_t n = re->source->len;
+  if (n < 4 || p[0] != '^' || p[n - 1] != '$') return false;
+  bool icase = false, unicode = false;
+  for (size_t i = 0; i < re->flags->len; i++) {
+    const char f = re->flags->data[i];
+    if (f == 'i') icase = true;
+    else if (f == 'u' || f == 'v') unicode = true;
+    else if (f != 's') return false;
+  }
+  if (icase && unicode) return false;
+  const char *end = p + n - 1;
+  p++;
+  c->set[0] = c->set[1] = 0;
+  int lit;
+  if (*p == '\\') {
+    /* a lone escape atom: only a class escape, not an escaped literal */
+    if (p + 1 >= end || (p[1] != 'd' && p[1] != 'w') || !scr_class_escape(c, (unsigned char)p[1], &lit)) return false;
+    p += 2;
+  } else if (*p == '[') {
+    p++;
+    if (p < end && *p == '^') return false;
+    for (;;) {
+      if (p >= end) return false;
+      unsigned lo = (unsigned char)*p;
+      if (lo == ']') { p++; break; }
+      /* [ and the doubled punctuators are set syntax under v */
+      if (lo >= 128 || (unicode && (lo == '[' || lo == '&' || lo == '~'))) return false;
+      if (lo == '\\') {
+        if (p + 1 >= end || !scr_class_escape(c, (unsigned char)p[1], &lit)) return false;
+        p += 2;
+        if (lit < 0) {
+          /* `[\d-x]` is an Annex B form: leave it */
+          if (p < end && *p == '-' && p + 1 < end && p[1] != ']') return false;
+          continue;
+        }
+        lo = (unsigned)lit;
+      } else {
+        p++;
+      }
+      unsigned hi = lo;
+      if (p + 1 < end && *p == '-' && p[1] != ']') {
+        hi = (unsigned char)p[1];
+        if (hi >= 128 || hi == '\\' || hi < lo) return false;
+        p += 2;
+      }
+      scr_class_add(c, lo, hi, icase);
+    }
+  } else {
+    return false;
+  }
+  if (p >= end) return false;
+  if (*p == '+' || *p == '*') {
+    c->min = *p == '+' ? 1 : 0;
+    c->max = SIZE_MAX;
+    p++;
+  } else if (*p == '{') {
+    p++;
+    if (!scr_simple_count(&p, end, &c->min)) return false;
+    c->max = c->min;
+    if (p < end && *p == ',') {
+      p++;
+      if (!scr_simple_count(&p, end, &c->max)) c->max = SIZE_MAX;
+    }
+    if (p >= end || *p != '}' || c->max < c->min) return false;
+    p++;
+  } else {
+    return false;
+  }
+  return p == end;
+}
+
+static bool scr_simple_class_test(const ScrSimpleClass *c, const ScrStr *s) {
+  if (s->len < c->min) return false;
+  for (size_t i = 0; i < s->len; i++) {
+    const unsigned char b = (unsigned char)s->data[i];
+    if (b >= 128 || !(c->set[b >> 6] >> (b & 63) & 1)) return false;
+  }
+  return s->len <= c->max;
+}
+
 bool scr_regex_test(ScrRegex *re, ScrStr *s) {
+  ScrSimpleClass simple;
+  if (scr_regex_simple_class(re, &simple)) {
+    const bool hit = scr_simple_class_test(&simple, s);
+    scr_last_exec_idx = hit ? 0 : -1;
+    return hit;
+  }
   uint8_t *bc = scr_regex_bc(re);
   int len;
   uint16_t *u = scr_to_utf16(s, &len);
