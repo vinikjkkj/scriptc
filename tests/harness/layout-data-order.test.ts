@@ -146,19 +146,6 @@ describe.skipIf(!linkerOrders())("data literals follow the layout order", () => 
       child.kill("SIGTERM");
     }
   };
-  for (const backend of ["c", "llvm"] as const) {
-    test(`${backend}: the literals are constant data (nm: r), none in a writable section`, () => {
-      const bin = join(dir, `const-${backend}`);
-      build(backend, bin, false);
-      const kinds = execFileSync("nm", [bin], { encoding: "utf8" })
-        .split("\n")
-        .map((l) => l.split(" "))
-        .filter((p) => p.length === 3 && /^sc_lit_\d+$/.test(p[2]!))
-        .map((p) => p[1]!.toLowerCase());
-      expect(kinds.length).toBeGreaterThanOrEqual(40);
-      expect([...new Set(kinds)]).toEqual(["r"]);
-    }, 600_000);
-  }
   test("residency (LLVM lane): the ordered binary maps fewer literal pages than the plain one, and the plain one maps them all (positive control)", async () => {
     const plain = join(dir, "res-plain");
     const ord = join(dir, "res-ord");
@@ -171,4 +158,25 @@ describe.skipIf(!linkerOrders())("data literals follow the layout order", () => 
     // ordered: the 20 hot literals (180 KB) share a few windows; the cold ones (never read) stay unmapped
     expect(b.resident).toBeLessThan(a.resident * 0.75);
   }, 600_000);
+});
+
+/* Outside the block above: it needs nm and no linker that can order, so it runs on every Linux lane. */
+describe.skipIf(process.platform !== "linux")("string literals are constant data", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-constlit-test-"));
+  const entry = join(dir, "app.ts");
+  writeFileSync(entry, program().src);
+  for (const backend of ["c", "llvm"] as const) {
+    test(`${backend}: every literal symbol is read-only data (nm: r), none in a writable section`, () => {
+      const bin = join(dir, `const-${backend}`);
+      const r = spawnSync(process.execPath, [cli, "build", entry, "--backend", backend, "-o", bin], { cwd: dir, encoding: "utf8", timeout: 600_000, env: { ...process.env, SCRIPTC_CACHE_DIR: join(dir, "cache") } });
+      expect(r.status, r.stderr).toBe(0);
+      const kinds = execFileSync("nm", [bin], { encoding: "utf8" })
+        .split("\n")
+        .map((l) => l.split(" "))
+        .filter((p) => p.length === 3 && /^sc_lit_\d+$/.test(p[2]!))
+        .map((p) => p[1]!.toLowerCase());
+      expect(kinds.length).toBeGreaterThanOrEqual(40);
+      expect([...new Set(kinds)]).toEqual(["r"]);
+    }, 600_000);
+  }
 });
