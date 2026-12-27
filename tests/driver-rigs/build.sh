@@ -24,6 +24,23 @@ if [ "${driver%-llvm}" = agents ]; then
   echo "rc=0" >> "$out.txt"
   exit 0
 fi
+# The hang hunt: one corpus row, built with --sanitize, 200 runs a backend, eight at a time, 20 s each.
+if [ "$driver" = hang ]; then
+  wt=$(cd "$(dirname "$cli")/../../.." && pwd); : > "$out.txt"; src=$(ls "$wt"/tests/corpus/26725-*) || exit 1
+  for b in c llvm; do
+    d=$(mktemp -d)
+    ( cd "$wt" && timeout 60 node "$src" ) > "$d/node.out" 2>/dev/null
+    if ! ( cd "$wt" && node "$cli" build "$src" --backend $b --sanitize -o "$d/bin" ) > "$d/log" 2>&1; then
+      echo "hang $b: REFUSED" >> "$out.txt"; tail -20 "$d/log" >> "$out.txt"; continue
+    fi
+    ( cd "$wt" && seq 200 | timeout 3000 xargs -P 8 -I N bash "$here/hang-one.sh" "$d/bin" "$d" N ) > "$d/results"
+    echo "hang $b: $(wc -l < "$d/results") runs, $(grep -c '^HANG' "$d/results") hung, $(grep -c '^BAD' "$d/results") wrong output or exit, $(grep -c '^OK' "$d/results") ok" >> "$out.txt"
+    cat "$d/dump.txt" "$d/bad.txt" >> "$out.txt" 2>/dev/null
+  done
+  cat "$out.txt"
+  echo "rc=0" >> "$out.txt"
+  exit 0
+fi
 if [ "$driver" = rows ]; then
   wt=$(cd "$(dirname "$cli")/../../.." && pwd); tmp=$(mktemp -d); rc=0; : > "$out.txt"
   while read -r row reps; do
