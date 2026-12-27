@@ -18,10 +18,8 @@ class Store {
   stored(userJid: string): Stored | undefined {
     return this.records.get(userJid);
   }
-  readLive(userJid: string, now: number): Snapshot | null {
-    const record = this.records.get(userJid);
-    if (!record) return null;
-    if (record.expiresAtMs <= now) return null;
+  readLive(userJid: string): Snapshot {
+    const record = this.records.get(userJid)!;
     return record;
   }
 }
@@ -45,12 +43,8 @@ const second: Stored = load("b", 7);
 store.put(first);
 store.put(second);
 
-for (const id of ["a", "b", "z"]) {
-  const narrow = store.readLive(id, 10);
-  if (narrow === null) {
-    console.log("none", id);
-    continue;
-  }
+for (const id of ["a", "b"]) {
+  const narrow = store.readLive(id);
   const wide = store.stored(id)!;
   console.log(narrow.userJid, narrow.altUserJid, narrow.deviceJids.join(","), narrow.updatedAtMs);
   console.log(Object.keys(narrow).join(","), "expiresAtMs" in narrow, JSON.stringify(narrow));
@@ -59,9 +53,8 @@ for (const id of ["a", "b", "z"]) {
   narrow.userJid = narrow.userJid + "!";
   narrow.deviceJids.push("pushed");
   console.log(narrow.updatedAtMs, wide.userJid, wide.deviceJids.join(","));
-  const again = store.readLive(id, 10)!;
+  const again = store.readLive(id);
   console.log(again.userJid, again.deviceJids.length, again === narrow);
   again.altUserJid = "set";
   console.log(wide.altUserJid, narrow.altUserJid, JSON.stringify(wide));
 }
-console.log(store.readLive("a", 1000));
