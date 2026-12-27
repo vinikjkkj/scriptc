@@ -21684,6 +21684,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27750-events-once-settles-like-nodes.ts": {
+   "order": [
+    "<repo>/tests/corpus/27750-events-once-settles-like-nodes.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27751-a-kept-socket-says-free.ts": {
+   "order": [
+    "<repo>/tests/corpus/27751-a-kept-socket-says-free.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27752-an-agent-subclass-hands-a-request-to-super.cjs": {
+   "order": [
+    "<repo>/tests/corpus/27752-an-agent-subclass-hands-a-request-to-super.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs": {
    "order": [
     "<repo>/tests/corpus/2781-arguments-inside-an-arrow-function.cjs"
