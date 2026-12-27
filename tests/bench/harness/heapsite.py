@@ -86,11 +86,12 @@ if pinsum:
 # HS_HOLD: who keeps the converted trees. A COPY block is one a static-to-dyn converter (sc_td_*) allocated. From each, climb the holders while they
 # are copies too: the last copy is the ROOT of a tree; what holds the root and is no copy is the holder.
 if os.path.exists(dumpf + '.hold'):
-    st, bl, gl = {}, [], {}
+    st, bl, gl, words = {}, [], {}, {}
     for l in open(dumpf + '.hold'):
         f = l.split()
         if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
         elif f[0] == 'G': gl.setdefault(int(f[1]), []).append(int(f[2], 16))
+        elif f[0] == 'W': words[int(f[1])] = [int(x, 16) for x in f[2:]]
         else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
     cache = {}
     def info(s):
@@ -160,14 +161,44 @@ if os.path.exists(dumpf + '.hold'):
     print(f'\n## HOLD2 by kind of holder: {by}; G words pointing at a block: {sum(len(a) for a in gl.values())}')
     for k, v in sorted(agg2.items(), key=lambda kv: -kv[1][0])[:40]:
         print(f'HOLD2|{v[0]}|blocks={v[1]}|converted at {k[0]}|held by {k[1]}')
+    # CHAIN: for the largest groups held from the heap, one root and its referrers upward, each with its size, its first words and where in the
+    # referrer the pointer sits. A conservative scan: a pointer in slack or in a dead field is possible, so read the offset.
+    def show(i):
+        s_, phys, hs = bl[i]
+        w = words.get(i)
+        return f'#{i} {phys}B {info(s_)[2][:260]} refs_found={len(hs)} globals={[gname(a) for a in gl.get(i, [])][:3]} words={[hex(x) for x in w[1:]] if w else None}'
+    seeds = {}
+    for i, (s_, phys, hs) in enumerate(bl):
+        if not copy[i]: continue
+        for h in hs:
+            if not copy[h] and real(h):
+                seeds.setdefault((info(s_)[1], 'heap ' + info(bl[h][0])[2]), []).append((i, h))
+    for k, v in sorted(agg2.items(), key=lambda kv: -kv[1][0])[:6]:
+        if k not in seeds: continue
+        print(f'\nCHAIN for {v[0]} B: converted at {k[0][:200]}; {len(seeds[k])} direct references from such holders')
+        i, h = seeds[k][0]
+        print('CHAIN|0|' + show(i))
+        seen, cur, child = {i}, h, i
+        for depth in range(1, 9):
+            at = None
+            if cur in words and child in words:
+                lo, hi = words[child][0], words[child][0] + bl[child][1] - 8
+                at = [n * 8 for n, x in enumerate(words[cur][1:]) if lo <= x < hi]
+            print(f'CHAIN|{depth}|' + show(cur) + f' points_at_below_from_offset={at}')
+            seen.add(cur)
+            up = [x for x in bl[cur][2] if x not in seen and real(x)]
+            if not up: break
+            for x in up[1:4]: print(f'CHAIN|{depth}+|' + show(x))
+            child, cur = cur, up[0]
 
 # HS_WHO=<substring>: who keeps the promises allocated under a program frame of that name. From each, the first holder, then its holder, five levels.
 if os.environ.get('HS_WHO') and os.path.exists(dumpf + '.hold'):
-    st, bl, gl = {}, [], {}
+    st, bl, gl, words = {}, [], {}, {}
     for l in open(dumpf + '.hold'):
         f = l.split()
         if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
         elif f[0] == 'G': gl.setdefault(int(f[1]), []).append(int(f[2], 16))
+        elif f[0] == 'W': words[int(f[1])] = [int(x, 16) for x in f[2:]]
         else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
     memo = {}
     def who(s):

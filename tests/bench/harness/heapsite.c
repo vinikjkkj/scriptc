@@ -168,6 +168,11 @@ static void hold_scan(void) {
     fprintf(o, "B %u %zu", blks[i].stack, blks[i].phys);
     for (uint32_t k = 0; k < blks[i].nh; k++) fprintf(o, " %u", blks[i].h[k]);
     fputc('\n', o);
+    /* "W block address w0..w5": the block's own address and first words (refcounts, headers) */
+    if (blks[i].p % 4096 != 0 && blks[i].phys >= 56) {
+      const uintptr_t *w = (const uintptr_t *)blks[i].p;
+      fprintf(o, "W %zu %lx %lx %lx %lx %lx %lx %lx\n", i, (unsigned long)blks[i].p, (unsigned long)w[0], (unsigned long)w[1], (unsigned long)w[2], (unsigned long)w[3], (unsigned long)w[4], (unsigned long)w[5]);
+    }
   }
   /* "G block address": a word of the program's own data or bss that points into a block */
   FILE *m = n != 0 ? fopen("/proc/self/maps", "r") : NULL;
