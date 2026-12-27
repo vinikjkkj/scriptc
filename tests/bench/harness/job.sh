@@ -154,6 +154,12 @@ if [ -n "${CENSUS:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/cyc.mjs" "$CENSUS" "$store" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/dynmysql: MYSQLTOP=<reps>: stacks of the four phases in both lanes, after COUNTS=1 rep of the server counters; then stops
+if [ -n "${MYSQLTOP:-}" ]; then
+  mkdir -p "$BENCH_WORK/result"
+  { $BENCH_NODE "$BENCH_DIR/harness/counts.mjs" 1 "$store" node "${arms[@]}" && $BENCH_NODE "$BENCH_DIR/harness/mysqltop.mjs" "$MYSQLTOP" "$store" "${arms[0]}"; } | tee "$BENCH_WORK/result-summary.txt"
+  exit "${PIPESTATUS[0]}"
+fi
 # lab/dynmysql: COUNTS=<reps> (server counters per phase) and/or PERFPHASE=<scenario> (profile of that scenario), from extra_env; then stop
 if [ -n "${COUNTS:-}${PERFPHASE:-}" ]; then
   : > "$BENCH_WORK/result-summary.txt"
