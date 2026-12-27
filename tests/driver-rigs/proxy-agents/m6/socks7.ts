@@ -3,7 +3,8 @@ import WebSocket from "ws";
 import { SocksProxyAgent } from "socks-proxy-agent";
 
 const port = Number(process.env.T_PORT);
-const agent = new SocksProxyAgent(String(process.env.T_PROXY));
+// agent-base 6 types its Agent as an emitter, not an http.Agent: programs on these majors cast
+const agent = new SocksProxyAgent(String(process.env.T_PROXY)) as any;
 
 const ws = (): Promise<void> =>
   new Promise((done, fail) => {

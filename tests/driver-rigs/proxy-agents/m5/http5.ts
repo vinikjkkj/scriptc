@@ -3,7 +3,7 @@ import WebSocket from "ws";
 import HttpProxyAgent from "http-proxy-agent";
 
 const port = Number(process.env.T_PORT);
-const agent = new HttpProxyAgent(String(process.env.T_PROXY));
+const agent = HttpProxyAgent(String(process.env.T_PROXY));
 
 const ws = (): Promise<void> =>
   new Promise((done, fail) => {
