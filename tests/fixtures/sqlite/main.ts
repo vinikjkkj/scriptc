@@ -225,7 +225,7 @@ const several = single.all(...signs) as { v: number }[];
 const head = single.get(...signs) as { v: number };
 show("rows.zero", String(Object.is(several[0]!.v, head.v)) + " " + String(Object.is(several[1]!.v, -0)) + " " + String(several[2]!.v + several[3]!.v));
 show("rows.long", String((got[4]!.t as string).length) + " " + String(got[4]!.t === got[5]!.t));
-show("rows.again", JSON.stringify(allRows.all().slice(0, 2)));
+show("rows.again", JSON.stringify((allRows.all() as unknown[]).slice(0, 2)));
 show("rows.dup", JSON.stringify(db.prepare("select g as k, t as k from r limit 2").all()));
 db.exec("alter table r add column z integer default 3");
 const starRows = db.prepare("select * from r limit 1");
