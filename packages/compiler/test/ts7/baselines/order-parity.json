@@ -21782,6 +21782,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27840-net-socket-buffer-released-after-backlog.ts": {
+   "order": [
+    "<repo>/tests/corpus/27840-net-socket-buffer-released-after-backlog.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27801-view-union-lone-member-types.ts": {
    "order": [
     "<repo>/tests/corpus/27801-view-union-lone-member-types.ts"
