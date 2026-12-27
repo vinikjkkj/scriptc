@@ -877,6 +877,7 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
       errno = EAGAIN;
       return -1;
     }
+    fprintf(stderr, "lab xwrite r=-0x%x io_errno=%d len=%zu wpend=%zu\n", (unsigned)-r, t->io_errno, n, t->wpend);
     errno = t->io_errno != 0 ? t->io_errno : EPIPE;
     return -1;
   }
