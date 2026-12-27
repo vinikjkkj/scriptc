@@ -180,6 +180,17 @@ if [ -n "${MARG:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${MARG//+/,}" "$REPS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit 0
 fi
+# lab/cpucore: STEADY=<lo,hi> folds the stacks of the send phases at two session sizes (ours perf+dwarf, Node --cpu-prof) with CPU per thread,
+# then the collector statistics at CYCSIZES, then stops
+if [ -n "${STEADY:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  SCRIPTC_PROF_CFLAGS="-include $BENCH_DIR/harness/cyc/scr_cyc_stat.h -I$BENCH_DIR/harness/cyc -DSCR_CYCSTAT_ON" SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cyc || exit 3
+  chmod +x "$o/messaging-$store-$BACKEND-cyc.bin"
+  $BENCH_NODE "$BENCH_DIR/harness/steady.mjs" "${STEADY/+/,}" 3 "$store" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  CYC=${CYCSIZES:-2000+8000}
+  $BENCH_NODE "$BENCH_DIR/harness/growth.mjs" "${CYC/+/,}" "$store" "cyc:$o/messaging-$store-$BACKEND-cyc.bin" | tee -a "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # lab/cpucore: GROWTH=<lo,hi> (message counts, "," written as +) profiles per message what grows with the session, then stops
 if [ -n "${GROWTH:-}" ]; then
   o=$BENCH_WORK/out/cand
