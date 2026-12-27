@@ -6456,7 +6456,7 @@ export class Lowerer {
   /** Width copies that drop or may omit members: (source shape, target shape, helper). A source that is a view hands its
    * object on (recordWidthHelper), so the pair needs the grant and its helper carries no key risk. */
   private readonly viewEdges: { fromId: string; toId: string; helper: string }[] = [];
-  private readonly keptKeyRisks = new WeakSet<object>();
+  readonly endedKeyRisks = new WeakSet<object>();
 
   /** Discovery: an edge whose source some cast made a view grants its target, whichever of the two was lowered first. */
   settleViewEdges(): void {
@@ -6492,7 +6492,7 @@ export class Lowerer {
     walk(this.globalsList);
     for (const e of edges) {
       const risk = this.keyRiskHelpers.get(e.helper);
-      if (risk !== undefined && !built.has(e.fromId)) this.keptKeyRisks.add(risk);
+      if (risk !== undefined && !built.has(e.fromId)) this.endedKeyRisks.add(risk);
     }
   }
 
@@ -7815,7 +7815,7 @@ export class Lowerer {
         (u.ref !== null
           ? this.keyRiskValues.get(u.ref) ?? this.resolvePendingRisk(u.ref) ?? this.presenceOrderRisk(u.ref, u.loc)
           : this.deferredUseRisk(u));
-      const risk = found && this.keptKeyRisks.has(found) ? null : found;
+      const risk = found && this.endedKeyRisks.has(found) ? null : found;
       if (why) {
         console.error(
           `[keyrisk] ${u.loc.file}@${u.loc.start} ${u.crossing ? "CROSSING" : u.surface} ${u.ref ?? "-"} ` +
