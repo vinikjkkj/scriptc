@@ -11611,10 +11611,15 @@ function captureInitStmts(L: Lowerer, info: ClassInfo, thisLocal: IrLocal, param
         return L.markSuperCall({ kind: "call", callee: variant, args: [thisRef, ...args], type: found.sig.ret, loc });
       }
     }
+    // A base method with no detached variant takes an instance: a detached method's raw receiver is checked into one
+    // (it is one whenever the method is run on an object of the class).
+    const self: IrExpr = detachedThisClassOf(thisLocal) !== undefined
+      ? { kind: "dynCheck", value: thisRef, type: { kind: "object", className: found.declarer.def.name }, loc }
+      : L.upcastTo(thisRef, found.declarer.def.name);
     return L.markSuperCall({
       kind: "call",
       callee: `%${found.declarer.def.name}.${access.name.text}`,
-      args: [L.upcastTo(thisRef, found.declarer.def.name), ...args],
+      args: [self, ...args],
       type: found.sig.ret,
       loc,
     });
