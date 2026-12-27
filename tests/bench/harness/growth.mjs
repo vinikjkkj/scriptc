@@ -46,10 +46,10 @@ for (const a of arms) {
   for (const n of counts) {
     const data = `${W}/growth-${label}-${n}.data`
     const r = await lane(cmd, { ZAPO_BENCH_MESSAGES: String(n) }, data)
-    const text = spawnSync('perf', ['script', '-i', data, '-F', 'pid,time,sym', '--no-inline'], { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout
+    const text = spawnSync('perf', ['script', '-i', data, '-F', 'pid,time,ip,sym', '--no-inline'], { encoding: 'utf8', maxBuffer: 1 << 30 }).stdout
     for (const ph of PHASES) per[`${ph} ${n}`] = new Map()
     for (const line of text.split('\n')) {
-      const m = /^\s*(\d+)\s+([\d.]+):\s+(.*)$/.exec(line)
+      const m = /^\s*(\d+)\s+([\d.]+):\s+[0-9a-f]+\s+(.*)$/.exec(line)
       if (!m || Number(m[1]) !== r.pid) continue
       const t = Number(m[2])
       for (const ph of PHASES) {
