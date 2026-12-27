@@ -43,9 +43,9 @@ if [ "$driver" = hang ]; then
     for arm in shared:200 alone:400; do
       r="$d/${arm%:*}"; mkdir "$r"; cp "$d/node.out" "$r/"
       if [ "${arm%:*}" = shared ]; then
-        ( cd "$wt" && seq "${arm#*:}" | timeout 3000 xargs -P 8 -I N bash "$here/hang-one.sh" "$d/bin" "$r" N ) > "$r/results"
+        ( cd "$wt" && seq "${arm#*:}" | timeout 3000 xargs -P 8 -I {} bash "$here/hang-one.sh" "$d/bin" "$r" {} ) > "$r/results"
       else
-        ( cd "$wt" && seq "${arm#*:}" | timeout 3000 xargs -P 8 -I N sudo unshare -n sh -c 'ip link set lo up && exec setpriv --reuid="$0" --regid="$1" --clear-groups bash "$2" "$3" "$4" N' "$(id -u)" "$(id -g)" "$here/hang-one.sh" "$d/bin" "$r" ) > "$r/results"
+        ( cd "$wt" && seq "${arm#*:}" | timeout 3000 xargs -P 8 -I {} sudo unshare -n sh -c 'ip link set lo up && exec setpriv --reuid="$0" --regid="$1" --clear-groups bash "$2" "$3" "$4" {}' "$(id -u)" "$(id -g)" "$here/hang-one.sh" "$d/bin" "$r" ) > "$r/results"
       fi
       hung=$(grep -c '^HANG' "$r/results"); bad=$(grep -c '^BAD' "$r/results"); ok=$(grep -c '^OK' "$r/results")
       echo "hang $b ${arm%:*}: $(wc -l < "$r/results") runs, $hung hung, $bad wrong output or exit, $ok ok" >> "$out.txt"
