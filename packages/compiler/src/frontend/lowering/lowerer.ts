@@ -6202,6 +6202,12 @@ export class Lowerer {
       if (s === undefined) this.dynWriteByName.set(key.value, (s = new Set()));
       s.add(tk);
     } else {
+      // LAB (cpucore): where the computed writes and deletes are, per kind written
+      if (process.env["SCRIPTC_DYNPIN_WHY"] !== undefined && (tk === "dyn" || tk === "%absent")) {
+        const recv = args[0] as unknown as { kind: string; loc?: { file: string; start: number; end: number } };
+        const loc = key.loc ?? recv.loc;
+        if (loc !== undefined) process.stderr.write(`PINWHY site ${tk} recv=${recv.kind} ${loc.file}:${loc.start}-${loc.end}\n`);
+      }
       this.dynWriteAnyKey.add(tk);
     }
   }
@@ -6231,6 +6237,11 @@ export class Lowerer {
       for (const [f, c] of fs) {
         const arms = c.slot.kind === "union" ? new Set((this.unions.get(c.slot.unionId)?.arms ?? []).map(typeKey)) : null;
         if (!dynPinWanted(pins, cls, f, c.slot, arms)) continue;
+        if (process.env["SCRIPTC_DYNPIN_WHY"] !== undefined) {
+          const anyOnly = dynPinWanted({ classes: pins.classes, byName: new Map(), anyKey: pins.anyKey }, cls, f, c.slot, arms);
+          const nameOnly = dynPinWanted({ classes: pins.classes, byName: pins.byName, anyKey: new Set() }, cls, f, c.slot, arms);
+          process.stderr.write(`PINWHY field ${cls} ${f} ${c.slot.kind} byAnyKey=${anyOnly ? 1 : 0} byName=${nameOnly ? 1 : 0}\n`);
+        }
         const sf = c.node.getSourceFile();
         let list = edits.get(sf.fileName);
         if (list === undefined) edits.set(sf.fileName, (list = []));
@@ -6239,6 +6250,11 @@ export class Lowerer {
         // generic instantiations collect the same declaration twice).
         if (!list.some((e) => e.start === start)) list.push({ start, end: c.node.end, ts: !isJsSourceFile(sf) });
       }
+    }
+    if (process.env["SCRIPTC_DYNPIN_WHY"] !== undefined) {
+      let n = 0;
+      for (const fs of this.inferredFieldSlots.values()) n += fs.size;
+      process.stderr.write(`PINWHY total candidates=${n} boxedClasses=${classes.size} anyKey=${[...pins.anyKey].join(",")}\n`);
     }
     return edits.size === 0 ? null : edits;
   }
