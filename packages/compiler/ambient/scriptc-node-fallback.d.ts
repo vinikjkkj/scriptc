@@ -2608,7 +2608,7 @@ declare module "net" {
      * was destroyed by a transmission error. A zero-parameter
      * listener is assignable to it, so both spellings typecheck. */
     on(event: "close", listener: (hadError: boolean) => void): void;
-    on(event: "end" | "connect" | "timeout" | "readable" | "finish" | "secureConnect", listener: () => void): void;
+    on(event: "end" | "connect" | "timeout" | "readable" | "finish" | "secureConnect" | "free", listener: () => void): void;
     on(event: "error", listener: (err: Error) => void): void;
     on(event: "session", listener: (session: Buffer) => void): void;
     /* addListener IS on (Node aliases them) — the suite spells both. */
@@ -2617,7 +2617,7 @@ declare module "net" {
      * was destroyed by a transmission error. A zero-parameter
      * listener is assignable to it, so both spellings typecheck. */
     addListener(event: "close", listener: (hadError: boolean) => void): void;
-    addListener(event: "end" | "connect" | "timeout" | "readable" | "finish" | "secureConnect", listener: () => void): void;
+    addListener(event: "end" | "connect" | "timeout" | "readable" | "finish" | "secureConnect" | "free", listener: () => void): void;
     addListener(event: "error", listener: (err: Error) => void): void;
     addListener(event: "session", listener: (session: Buffer) => void): void;
     once(event: "data", listener: (chunk: Buffer) => void): void;
@@ -2625,7 +2625,7 @@ declare module "net" {
      * was destroyed by a transmission error. A zero-parameter
      * listener is assignable to it, so both spellings typecheck. */
     once(event: "close", listener: (hadError: boolean) => void): void;
-    once(event: "end" | "connect" | "timeout" | "readable" | "finish" | "secureConnect", listener: () => void): void;
+    once(event: "end" | "connect" | "timeout" | "readable" | "finish" | "secureConnect" | "free", listener: () => void): void;
     once(event: "error", listener: (err: Error) => void): void;
     once(event: "session", listener: (session: Buffer) => void): void;
   }
@@ -3927,7 +3927,11 @@ declare module "events" {
     // The class under its own name, so `import { EventEmitter }` resolves
     // (the @types/node namespace-alias pattern).
     export { internal as EventEmitter };
-    export function once(emitter: EventEmitter, eventName: string): Promise<any[]>;
+    export function once(
+      emitter: EventEmitter | import("net").Socket | import("net").Server,
+      eventName: string,
+      options?: { signal?: AbortSignal },
+    ): Promise<any[]>;
   }
   export = EventEmitter;
 }
