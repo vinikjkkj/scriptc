@@ -68,6 +68,11 @@ if [ -n "${WAKE:-}" ]; then
     bin=$o/messaging-$store-$BACKEND.bin
   fi
   chmod +x "$bin"
+  if [ -n "${DATASEC:-}" ]; then
+    if [ "$program" = rest ]; then run=; else run=run; $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 1; fi
+    (cd "$TREE" && ZAPO_BENCH_STORE="${store:-}" python3 "$BENCH_DIR/harness/datasec.py" "$bin" $run) 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+    exit 0
+  fi
   $BENCH_NODE "$BENCH_DIR/harness/wake.mjs" "$program" "$bin" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
   exit 0
 fi
