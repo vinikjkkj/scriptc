@@ -21944,6 +21944,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27952-short-concat-chains-join-in-one-pass.ts": {
+   "order": [
+    "<repo>/tests/corpus/27952-short-concat-chains-join-in-one-pass.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27955-cycle-dead-rings-collected-when-quiet.ts": {
    "order": [
     "<repo>/tests/corpus/27955-cycle-dead-rings-collected-when-quiet.ts"
