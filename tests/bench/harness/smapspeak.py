@@ -133,4 +133,5 @@ json.dump(res, open(out, 'w'), indent=1)
 if lab_cand and os.environ.get('SMAPS_HEAPSITE') and os.path.exists(hsd):
     rep = subprocess.run(['python3', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'heapsite.py'), cmd[0], hsd], capture_output=True, text=True)
     for l in (rep.stdout + rep.stderr[-2000:]).split('\n')[:110]: print('SMAPSHEAP|' + l[:260], file=sys.stderr)
+    for l in [x for x in rep.stdout.split('\n')[110:] if 'sc_td_' in x or 'rec_capture' in x][:60]: print('SMAPSHEAP|' + l[:600], file=sys.stderr)
 print(out, 'exit', p.returncode, 'peak', best[0], 'kB')
