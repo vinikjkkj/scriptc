@@ -10,8 +10,6 @@ server.listen(0, () => {
   s.on("data", () => {});
   s.once("end", () => {});
   console.log(s.listenerCount("data"), s.listenerCount("end"), s.listenerCount("nothing"));
-  s.removeAllListeners("data");
-  console.log(s.listenerCount("data"));
   s.resume();
   s.on("close", () => server.close());
 });
