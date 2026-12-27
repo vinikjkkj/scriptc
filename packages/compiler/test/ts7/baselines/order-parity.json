@@ -21950,6 +21950,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27980-bufgate-numeric-split.ts": {
+   "order": [
+    "<repo>/tests/corpus/27980-bufgate-numeric-split.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
