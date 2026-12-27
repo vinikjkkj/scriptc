@@ -146,6 +146,17 @@ try {
             client.kill('SIGURG'); await sleep(200)
             console.log(`LABWIN end ${every} sends=${n} ${line}`)
         }
+        for (const cache of ['warm', 'warm', 'warm', 'evicted', 'evicted', 'evicted']) {
+            await sleep(25000)
+            if (cache === 'evicted') console.log('LABEVICT')
+            await sleep(5000)
+            const send = () => req('POST', '/message/sendText', { to: `${SELF}@s.whatsapp.net`, text: 'first' })
+            const t0 = process.hrtime.bigint()
+            await send()
+            const t1 = process.hrtime.bigint()
+            await send()
+            console.log(`LABLAT cache=${cache} first_us=${(t1 - t0) / 1000n} second_us=${(process.hrtime.bigint() - t1) / 1000n}`)
+        }
     }
     await req('POST', '/s/drive/shutdown')
 } catch (e) { results.push({ driverError: String(e) }) }
