@@ -174,6 +174,42 @@ if os.path.exists(dumpf + '.hold'):
         for h in hs:
             if not copy[h] and real(h):
                 seeds.setdefault((info(s_)[1], 'heap ' + info(bl[h][0])[2]), []).append((i, h))
+    # PATH: the shortest chain of referrers from a global to a converted tree, not through the runtime's own registries (they point at every block).
+    weak = ('scr_cyc_', 'scr_white', 'recsrc_tab', 'scr_gray', 'scr_roots', 'scr_dead')
+    fwd = {}
+    for i, (_, _, hs) in enumerate(bl):
+        if not real(i): continue
+        for h in hs: fwd.setdefault(h, []).append(i)
+    parent, q = {}, []
+    for i, a in gl.items():
+        nm = [gname(x) for x in a]
+        strong = [n for n in nm if not n.startswith(weak)]
+        if strong and real(i): parent[i] = (None, strong[0]); q.append(i)
+    for x in q:
+        for y in fwd.get(x, []):
+            if y not in parent: parent[y] = (x, None); q.append(y)
+    def path(i):
+        out = []
+        while i is not None:
+            up, g = parent[i]
+            off = ''
+            if up is not None and i in offs and up in bl[i][2] and len(offs[i]) == len(bl[i][2]): off = f'+{offs[i][bl[i][2].index(up)]}'
+            out.append(f'{off} #{i} {bl[i][1]}B {info(bl[i][0])[2][:170]}')
+            if up is None: out.append(f'global {g}')
+            i = up
+        out.reverse()
+        return out if len(out) <= 14 else out[:7] + [f'... {len(out) - 14} more ...'] + out[-7:]
+    for k, v in sorted(agg2.items(), key=lambda kv: -kv[1][0])[:8]:
+        if k not in seeds: continue
+        got = [c for c, _ in seeds[k] if c in parent]
+        print(f'\nPATHS for {v[0]} B: converted at {k[0][:200]}; {len(got)} of {len(seeds[k])} direct references reachable from a global')
+        shown = {}
+        for c in got:
+            p_ = path(c)
+            shown.setdefault(' -> '.join(x.split(' ', 2)[-1] if x.startswith('+') else x.split(' ', 1)[-1] for x in p_[:-1]), []).append(p_)
+        for _, ps in sorted(shown.items(), key=lambda kv: -len(kv[1]))[:3]:
+            print(f'PATH x{len(ps)}')
+            for x in ps[0]: print('PATH|  ' + x)
     for k, v in sorted(agg2.items(), key=lambda kv: -kv[1][0])[:6]:
         if k not in seeds: continue
         print(f'\nCHAIN for {v[0]} B: converted at {k[0][:200]}; {len(seeds[k])} direct references from such holders')
