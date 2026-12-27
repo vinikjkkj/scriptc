@@ -86,12 +86,13 @@ if pinsum:
 # HS_HOLD: who keeps the converted trees. A COPY block is one a static-to-dyn converter (sc_td_*) allocated. From each, climb the holders while they
 # are copies too: the last copy is the ROOT of a tree; what holds the root and is no copy is the holder.
 if os.path.exists(dumpf + '.hold'):
-    st, bl, gl, words = {}, [], {}, {}
+    st, bl, gl, words, offs = {}, [], {}, {}, {}
     for l in open(dumpf + '.hold'):
         f = l.split()
         if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
         elif f[0] == 'G': gl.setdefault(int(f[1]), []).append(int(f[2], 16))
         elif f[0] == 'W': words[int(f[1])] = [int(x, 16) for x in f[2:]]
+        elif f[0] == 'O': offs[int(f[1])] = [int(x) for x in f[2:]]
         else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
     cache = {}
     def info(s):
@@ -180,10 +181,7 @@ if os.path.exists(dumpf + '.hold'):
         print('CHAIN|0|' + show(i))
         seen, cur, child = {i}, h, i
         for depth in range(1, 9):
-            at = None
-            if cur in words and child in words:
-                lo, hi = words[child][0], words[child][0] + bl[child][1] - 8
-                at = [n * 8 for n, x in enumerate(words[cur][1:]) if lo <= x < hi]
+            at = [o for x, o in zip(bl[child][2], offs.get(child, [])) if x == cur]
             print(f'CHAIN|{depth}|' + show(cur) + f' points_at_below_from_offset={at}')
             seen.add(cur)
             up = [x for x in bl[cur][2] if x not in seen and real(x)]
@@ -193,12 +191,13 @@ if os.path.exists(dumpf + '.hold'):
 
 # HS_WHO=<substring>: who keeps the promises allocated under a program frame of that name. From each, the first holder, then its holder, five levels.
 if os.environ.get('HS_WHO') and os.path.exists(dumpf + '.hold'):
-    st, bl, gl, words = {}, [], {}, {}
+    st, bl, gl, words, offs = {}, [], {}, {}, {}
     for l in open(dumpf + '.hold'):
         f = l.split()
         if f[0] == 'T': st[int(f[1])] = [int(x, 16) for x in f[2:]]
         elif f[0] == 'G': gl.setdefault(int(f[1]), []).append(int(f[2], 16))
         elif f[0] == 'W': words[int(f[1])] = [int(x, 16) for x in f[2:]]
+        elif f[0] == 'O': offs[int(f[1])] = [int(x) for x in f[2:]]
         else: bl.append((int(f[1]), int(f[2]), [int(x) for x in f[3:]]))
     memo = {}
     def who(s):

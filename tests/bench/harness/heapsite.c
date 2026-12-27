@@ -124,7 +124,7 @@ static void *raw_mmap(size_t n);
 #define HOLDERS 8
 static int hold_on;
 static long long hold_peak;
-typedef struct { uintptr_t p; size_t phys; uint32_t stack; uint32_t h[HOLDERS]; uint32_t nh; } Blk;
+typedef struct { uintptr_t p; size_t phys; uint32_t stack; uint32_t h[HOLDERS]; uint32_t off[HOLDERS]; uint32_t nh; } Blk;
 static Blk *blks;
 #define NBLK (1u << 23)
 static int blk_cmp(const void *a, const void *b) { uintptr_t x = ((const Blk *)a)->p, y = ((const Blk *)b)->p; return x < y ? -1 : x > y; }
@@ -147,6 +147,7 @@ static void hold_scan(void) {
       Blk *to = &blks[lo];
       if (lo == i || v >= to->p + to->phys - 8 || to->nh >= HOLDERS) continue;
       if (to->nh != 0 && to->h[to->nh - 1] == (uint32_t)i) continue;
+      to->off[to->nh] = (uint32_t)(k * sizeof *w);
       to->h[to->nh++] = (uint32_t)i;
     }
   }
@@ -168,6 +169,11 @@ static void hold_scan(void) {
     fprintf(o, "B %u %zu", blks[i].stack, blks[i].phys);
     for (uint32_t k = 0; k < blks[i].nh; k++) fprintf(o, " %u", blks[i].h[k]);
     fputc('\n', o);
+    if (blks[i].nh != 0) { /* "O block off...": where in holder n the pointer sits */
+      fprintf(o, "O %zu", i);
+      for (uint32_t k = 0; k < blks[i].nh; k++) fprintf(o, " %u", blks[i].off[k]);
+      fputc('\n', o);
+    }
     /* "W block address w0..w5": the block's own address and first words (refcounts, headers) */
     if (blks[i].p % 4096 != 0 && blks[i].phys >= 56) {
       const uintptr_t *w = (const uintptr_t *)blks[i].p;
