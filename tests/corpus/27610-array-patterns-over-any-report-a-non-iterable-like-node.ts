@@ -14,6 +14,7 @@ function report(run: () => void): void {
     console.log((error as Error).message)
   }
 }
+const wrapped: any = [undefined]
 let x: any
 let y: any
 
@@ -24,7 +25,7 @@ report(() => { [x] = holder.missing })
 report(() => { [x] = holder.plain })
 report(() => { [x] = holder.nothing })
 report(() => { [x] = make() })
-report(() => { [[x]] = [absent] })
+report(() => { [[x]] = wrapped })
 report(() => { y = ([x] = absent) })
 
 report(() => { const [z] = absent; console.log(z) })
