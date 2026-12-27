@@ -4620,6 +4620,7 @@ static ScrHttpClientReq *scr_http_request_impl(ScrStr *host /*borrowed*/, double
   } else {
     scr_http_client_attach(c, presock != NULL ? presock : scr_net_connect_host(port, host, NULL),
                            wrap, wrap_ctx, timeout_ms);
+    if (presock != NULL) scr_net_sock_set_role(presock, SCR_NET_ROLE_DIALED);
   }
   scr_http_client_register(c);
   if (auto_end) scr_http_client_end(c);

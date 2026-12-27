@@ -11962,7 +11962,8 @@ void scr_net_sock_clear_native_reader(ScrNetSocket *s);
 /* What Node itself listens for on this socket: nothing beyond a plain socket's, an HTTP server connection's, an HTTP
  * client socket's, or a pooled one's. */
 enum { SCR_NET_ROLE_PLAIN, SCR_NET_ROLE_HTTP_SERVER, SCR_NET_ROLE_HTTP_CLIENT, SCR_NET_ROLE_HTTP_CLIENT_RESPONSE,
-       SCR_NET_ROLE_HTTP_FREE };
+       SCR_NET_ROLE_HTTP_FREE,
+       SCR_NET_ROLE_DIALED = 0x80 /* added to a role: a createConnection dialer made the socket, no Agent has it */ };
 void scr_net_sock_set_role(ScrNetSocket *s, int role);
 /* The accepting server (BORROWED; NULL on client sockets) — the protocol
  * layer's receiver for server-level fires ('request': this === server). */
