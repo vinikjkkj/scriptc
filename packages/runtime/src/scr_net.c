@@ -2604,6 +2604,7 @@ static void scr_net_fail_connect(ScrNetSocket *s, ScrError *e /*moves*/) {
   if (s->pending_obj != NULL) scr_error_release(s->pending_obj);
   s->pending_obj = e;
   s->had_error = true;
+  if (s->connecting) s->died_connecting = true;
   s->connecting = false;
   if (s->fd >= 0) {
     scr_net_sock_close_fd(s);
@@ -3101,6 +3102,17 @@ static void scr_net_sock_idle_write_fail(ScrNetSocket *s) {
   if (!s->idle_queued) scr_net_idle_enqueue(s, true);
 }
 
+/* A socket with a handle (or dialing) is destroyed with `e` (moves): 'error' then 'close'. */
+static void scr_net_sock_fail_live(ScrNetSocket *s, ScrError *e) {
+  scr_net_sock_note_error(s, e->message, e);
+  s->destroyed_by_call = true;
+  s->wr_ending = true;
+  s->wr_done = true;
+  s->rd_eof = true;
+  scr_net_fail_connect(s, e);
+  if (scr_net_dyn_queue_errtick != NULL) scr_net_dyn_queue_errtick(s);
+}
+
 /* socket.destroy(err), and resetAndDestroy() on a socket with no handle (err NULL = ERR_SOCKET_CLOSED): the
  * socket is destroyed with that error, 'error' then 'close'. A socket already destroyed (or already failing)
  * ignores it, Node's. */
@@ -3108,21 +3120,22 @@ static void scr_net_sock_destroy_err(ScrNetSocket *s, ScrDyn *err) {
   if (scr_net_sock_destroyed(s) || s->close_emitted || s->pending_obj) return;
   ScrError *e = err == NULL ? scr_net_coded_err("ERR_SOCKET_CLOSED", "Socket is closed")
                 : scr_dyn_instanceof_error(err) ? scr_error_from_dyn(err) : scr_error_wrap_nonerr(err);
+  if (s->ns_state != SCR_NET_NS_IDLE) {
+    scr_net_sock_fail_live(s, e);
+    return;
+  }
   scr_net_sock_note_error(s, e->message, e);
   s->destroyed_by_call = true;
   s->wr_ending = true;
   s->wr_done = true;
   s->rd_eof = true;
-  if (s->ns_state == SCR_NET_NS_IDLE) {
+  {
     scr_net_sock_set_pending_obj(s, e);
     s->idle_destroyed = true;
     s->had_error = false;
     s->close_undef = true;
     if (!s->idle_queued) scr_net_idle_enqueue_destroy_err(s);
-    return;
   }
-  scr_net_fail_connect(s, e);
-  if (scr_net_dyn_queue_errtick != NULL) scr_net_dyn_queue_errtick(s);
 }
 
 /* connect() while the socket is connecting: Node emits 'error' with
@@ -4412,11 +4425,25 @@ void scr_net_lookup_answer_typed(ScrClosure *self, ScrUnion *err, ScrArr *addrs,
 
 /* ── the socket surface ──────────────────────────────────────────────── */
 
+static void scr_net_sock_fail_live(ScrNetSocket *s, ScrError *e);
+
+/* The program's write() once the write half is ending: Node destroys the socket with an 'error' (with no listener, the
+ * uncaught one). A socket already destroyed stays silent. */
+static void scr_net_sock_write_after_end(ScrNetSocket *s) {
+  if (s->ns_state == SCR_NET_NS_IDLE || s->destroyed_by_call || s->emit_close || s->close_emitted || s->pending_obj) return;
+  ScrError *e = s->end_emitted && !s->allow_half
+                    ? scr_net_coded_err("EPIPE", "This socket has been ended by the other party")
+                    : scr_net_coded_err("ERR_STREAM_WRITE_AFTER_END", "write after end");
+  scr_net_sock_fail_live(s, e);
+}
+
 void scr_net_sock_write_str(ScrNetSocket *s, ScrStr *data /*borrowed*/) {
+  if (s->wr_ending) scr_net_sock_write_after_end(s);
   scr_net_sock_write_raw(s, data->data, data->len);
 }
 
 void scr_net_sock_write_bytes(ScrNetSocket *s, ScrBytes *data /*borrowed*/) {
+  if (s->wr_ending) scr_net_sock_write_after_end(s);
   scr_net_sock_write_raw(s, (const char *)data->data, data->len);
 }
 
@@ -6617,11 +6644,10 @@ static ScrDyn *scr_net_dynh_sock_invoke(void *h, ScrDyn *self, const char *metho
     /* a write() the stream refuses answers its callback on the next tick */
     ScrError *refused = NULL;
     if (cb != NULL && s->ns_state != SCR_NET_NS_IDLE) refused = scr_net_sock_write_refusal(s);
+    if (refused != NULL) scr_net_wcb_tick(cb, refused); /* before the 'error' the write raises */
     if (chunk->kind == SCR_DYN_STR) scr_net_sock_write_str(s, chunk->v.str);
     else scr_net_sock_write_bytes(s, chunk->v.bytes);
-    if (refused != NULL) {
-      scr_net_wcb_tick(cb, refused);
-    } else if (cb != NULL) {
+    if (refused == NULL && cb != NULL) {
       scr_net_wcb_call = &scr_net_wcb_call_dyn;
       scr_net_sock_await(s, scr_dyn_listener_closure0(cb), true);
     }
