@@ -34,6 +34,9 @@
 
 #include "scr_platform.h"
 #include "scr_runtime.h"
+#include <stdio.h>
+#include <stdlib.h>
+#define SCR_HT(...) do { if (getenv("SCR_HTRACE")) { fprintf(stderr, __VA_ARGS__); fflush(stderr); } } while (0)
 
 #include <stdlib.h>
 #include <string.h>
@@ -382,6 +385,16 @@ bool scrp_wait_win32(double ms) {
       if ((e->mask & SCRP_WRITABLE) != 0) pfds[n].events |= POLLWRNORM;
       pfds[n].revents = 0;
       n++;
+    }
+  }
+  {
+    static unsigned long long last = ~0ull;
+    unsigned long long sig = n;
+    for (ULONG i = 0; i < n; i++) sig = sig * 1000003u + (unsigned long long)pfds[i].fd * 65536u + (unsigned)pfds[i].events;
+    if (sig != last) {
+      last = sig;
+      for (ULONG i = 0; i < n; i++) SCR_HT("HT waits-on fd=%d want=%x\n", (int)pfds[i].fd, (unsigned)pfds[i].events);
+      SCR_HT("HT wait sockets=%u ms=%g\n", (unsigned)n, ms);
     }
   }
   if (n == 0) return false; /* nothing waitable: the caller sleeps as before */
