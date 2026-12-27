@@ -21824,6 +21824,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27852-field-read-off-a-subclass-assignment.ts": {
+   "order": [
+    "<repo>/tests/corpus/27852-field-read-off-a-subclass-assignment.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27746-a-request-with-no-agent-keeps-its-connection-like-nodes-global-agent.ts": {
    "order": [
     "<repo>/tests/corpus/27746-a-request-with-no-agent-keeps-its-connection-like-nodes-global-agent.ts"
