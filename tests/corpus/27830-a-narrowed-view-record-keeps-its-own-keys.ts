@@ -5,7 +5,12 @@ type Item = { kind: 'conversations'; value: Omit<Wide, 'messages'> } | { kind: '
 
 const defaults = { newJid: null, pinned: null }
 function decode(): Wide {
-  const made: unknown = Object.assign(Object.create(defaults), { id: 'x', messages: [], name: 'n', tc: new Uint8Array([1, 2]) })
+  const source = Object.create(defaults) as Record<string, unknown>
+  source.id = 'x'
+  source.messages = []
+  source.name = 'n'
+  source.tc = new Uint8Array([1, 2])
+  const made: unknown = source
   return made as Wide
 }
 
