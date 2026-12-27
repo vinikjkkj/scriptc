@@ -6977,6 +6977,10 @@ void scr_recsrc_unown(const ScrDyn *slot, size_t idx); /* `delete` removed it */
  * Set keys and indexOf, which compare record pointers, see JavaScript's one object. The table does not own the views: a view leaves
  * it when its box is released. find answers the live view (borrowed) or NULL. */
 void *scr_recsrc_find(void *src, const ScrRecSrcMap *map);
+#ifdef SCR_RC_AUDIT
+size_t scr_recsrc_slots(void); /* unit test: the registry's size and entry count */
+size_t scr_recsrc_live(void);
+#endif
 void scr_recsrc_register(void *rec, void *src, const ScrRecSrcMap *map);
 /* VIEW GRANT, SYNC: exchange everything after the refcount word of two records of one shape (the view's snapshot
  * for a freshly read one); the caller then releases the second, which owns the old contents. */
