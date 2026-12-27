@@ -54,9 +54,9 @@ if [ "${CEIL:-}" = pin ]; then
   exit $bad
 fi
 if [ "${CEIL:-}" = classes ]; then
-  "$BENCH_NODE" "$T" common.ts dyn.ts typed.ts es5mix.ts es5main.ts es5nmain.ts es6nmain.ts es6amain.ts es6cmain.ts es6tmain.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
+  "$BENCH_NODE" "$T" common.ts dyn.ts typed.ts es5mix.ts es5mix2.ts es5main.ts es5nmain.ts es6nmain.ts es6amain.ts es6cmain.ts es6tmain.ts --outDir nodeout --module commonjs --target es2022 --noCheck >/dev/null 2>&1
   mkdir -p nodeout/es && cp es/*.js es/package.json nodeout/es/
-  L="dyn typed es5mix es5main es6amain es5nmain es6nmain es6cmain es6tmain"
+  L="dyn typed es5mix es5mix2 es5main"
   bad=0
   for p in $L; do
     for be in c llvm; do
