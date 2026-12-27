@@ -51,7 +51,7 @@ const proxies = new Set<Server>();
 const emit = Server.prototype.emit;
 Server.prototype.emit = function (this: Server, event: string | symbol, ...args: any[]): boolean {
   if (event === "connection" && !proxies.has(this)) accepted.push(args[0].remotePort);
-  return emit.call(this, event, ...args);
+  return serverEmit.call(this, event, ...args);
 };
 
 // The fake server holds one account's keys: a session gets a server of its own.
@@ -80,13 +80,13 @@ const count = (target: number): void => {
 const first = { client: 0, server: 0 };
 const asked: Record<string, number> = {};
 const httpsServer = (await import("node:https")).default.Server.prototype as any;
-const emit = httpsServer.emit;
+const serverEmit = httpsServer.emit;
 httpsServer.emit = function (this: any, event: string, ...args: any[]) {
   if (event === "request") {
     const key = `${args[0].method} connection=${args[0].headers.connection}`;
     asked[key] = (asked[key] ?? 0) + 1;
   }
-  return emit.call(this, event, ...args);
+  return serverEmit.call(this, event, ...args);
 };
 const join_ = (socket: any, upstream: any): void => {
   let decided = false;
