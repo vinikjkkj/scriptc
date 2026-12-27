@@ -12531,7 +12531,7 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
     cond = { kind: "logical", op: "||", left: cond, right: { kind: "unary", op: "!", operand: present, type: BOOL, loc }, type: BOOL, loc };
   }
   const split: IrExpr = { kind: "ternary", cond, then: viaDyn, else_: plain, type: want, loc };
-  if (fromSites) L.spreadOrders.push({ split, viaDyn, shapeId: want.shapeId, sourceId, spelled: declared, locKey: L.keyRiskLocKey(loc) });
+  if (fromSites) L.shapeOrderEvidence.delete(want.shapeId);
   return split;
 }
 
