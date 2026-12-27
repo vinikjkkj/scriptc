@@ -1506,6 +1506,7 @@ static void scr_net_sock_io_fail(ScrNetSocket *s, const char *syscall, int err) 
 /* A socket buffer keeps its capacity for the next write or read, so a busy socket allocates nothing. One that a backlog grew past
  * SCR_NET_BUF_KEEP is freed as soon as it drains: otherwise every socket that once lagged holds its peak until the object dies. */
 #define SCR_NET_BUF_KEEP ((size_t)64 * 1024)
+#define SCR_NET_FLUSH_PER_EVENT ((size_t)64 * 1024)
 static void scr_net_buf_release(char **buf, size_t *cap) {
   if (*cap <= SCR_NET_BUF_KEEP) return;
   free(*buf);
@@ -1600,7 +1601,12 @@ static void scr_net_sock_write_raw(ScrNetSocket *s, const char *data, size_t len
 static void scr_net_sock_flush(ScrNetSocket *s) {
   if (s->tops && !s->t_est) return; /* nothing moves until the handshake ends */
   if (s->cork_n > 0 && !s->connecting) return; /* corked: uncork() sends */
-  while (s->fd >= 0 && s->wlen > s->whead) {
+  /* One bounded amount per writable event, then back to the poller, as libuv does after a send: the loop must get to read
+   * while a long write goes on. A TLS transport takes a record at a time and a fast peer never fills the socket, so without
+   * the bound a whole body went out before the peer's answer, already queued, was looked at, and the peer's close behind it
+   * failed the write first and lost the answer. */
+  size_t done = 0;
+  while (s->fd >= 0 && s->wlen > s->whead && done < SCR_NET_FLUSH_PER_EVENT) {
     ssize_t sent = s->tops ? s->tops->xwrite(s->tctx, s->wbuf + s->whead, s->wlen - s->whead)
                            : scr_net_send(s->fd, s->wbuf + s->whead, s->wlen - s->whead);
     if (sent < 0) {
@@ -1611,6 +1617,7 @@ static void scr_net_sock_flush(ScrNetSocket *s) {
     }
     if (sent > 0) scr_net_sock_touch(s);
     s->whead += (size_t)sent;
+    done += (size_t)sent;
     /* the in-flight write is out: what was held behind it goes as one */
     if (s->wlen > s->whead && s->bytes_written - (s->wlen - s->whead) >= s->inflight_end) {
       s->done_end = s->inflight_end;
