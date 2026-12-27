@@ -1488,6 +1488,11 @@ static void scr_net_sock_io_fail(ScrNetSocket *s, const char *syscall, int err) 
 /* A socket buffer keeps its capacity for the next write or read, so a busy socket allocates nothing. One that a backlog grew past
  * SCR_NET_BUF_KEEP is freed as soon as it drains: otherwise every socket that once lagged holds its peak until the object dies. */
 #define SCR_NET_BUF_KEEP ((size_t)64 * 1024)
+static unsigned long lab_wrel, lab_rrel, lab_wpend, lab_wgrow_after, lab_rgrow_after, lab_recv_after;
+static void lab_dump(void) {
+  printf("LABNET write_pending=%lu write_releases=%lu write_growth_after_release=%lu recv_releases=%lu recv_growth_after_release=%lu recv_after_release=%lu\n",
+         lab_wpend, lab_wrel, lab_wgrow_after, lab_rrel, lab_rgrow_after, lab_recv_after);
+}
 static void scr_net_buf_release(char **buf, size_t *cap) {
   if (*cap <= SCR_NET_BUF_KEEP) return;
   free(*buf);
@@ -1512,6 +1517,9 @@ static void scr_net_sock_buffer(ScrNetSocket *s, const char *data, size_t len) {
     if (!s->wbuf) scr_net_oom();
     s->wcap = cap;
   }
+  { static int on; if (!on) { on = 1; atexit(lab_dump); } }
+  lab_wpend++;
+  if (lab_wrel > 0 && s->wcap > SCR_NET_BUF_KEEP) lab_wgrow_after++;
   memcpy(s->wbuf + s->wlen, data, len);
   s->wlen += len;
 }
@@ -1575,6 +1583,7 @@ static void scr_net_sock_flush(ScrNetSocket *s) {
   }
   if (s->wlen == s->whead) {
     s->whead = s->wlen = 0;
+    if (s->wcap > SCR_NET_BUF_KEEP) lab_wrel++;
     scr_net_buf_release(&s->wbuf, &s->wcap);
     scr_net_sock_update_write(s);
     scr_net_sock_maybe_finish_write(s);
@@ -1723,6 +1732,7 @@ static void scr_net_sock_read(ScrNetSocket *s) {
     }
     char buf[65536];
     ssize_t n = s->tops ? s->tops->xread(s->tctx, buf, sizeof buf) : read(s->fd, buf, sizeof buf);
+    if (n > 0 && lab_rrel > 0) lab_recv_after++;
     if (n < 0) {
       if (errno == EINTR) continue;
       if (errno == EAGAIN || errno == EWOULDBLOCK) return;
@@ -4729,6 +4739,7 @@ void scr_net_sock_unshift_bytes(ScrNetSocket *s, ScrBytes *data /*borrowed*/) {
   s->rhead = 0;
   s->rlen = total;
   s->rcap = total > 0 ? total : 1;
+  if (lab_rrel > 0 && total > SCR_NET_BUF_KEEP) lab_rgrow_after++;
 }
 
 /* server.emit('connection', socket): route an accepted socket into
@@ -5080,6 +5091,7 @@ size_t scr_net_sock_take_buffered(ScrNetSocket *s, char *buf, size_t n) {
   s->rhead += take;
   if (s->rhead == s->rlen) {
     s->rhead = s->rlen = 0;
+    if (s->rcap > SCR_NET_BUF_KEEP) lab_rrel++;
     scr_net_buf_release(&s->rbuf, &s->rcap);
   }
   return take;
