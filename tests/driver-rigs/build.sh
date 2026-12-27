@@ -24,21 +24,37 @@ if [ "${driver%-llvm}" = agents ]; then
   echo "rc=0" >> "$out.txt"
   exit 0
 fi
-# The hang hunt: one corpus row, built with --sanitize, 200 runs a backend, eight at a time, 20 s each.
+# The hang hunt: one corpus row, built with --sanitize, eight runs at a time, 20 s each. "shared" runs side by side in the
+# runner's network, as a corpus shard does; "alone" gives every run a network namespace of its own, where no other run can
+# be handed a port it has freed. Any hang or wrong output fails the driver.
 if [ "$driver" = hang ]; then
-  wt=$(cd "$(dirname "$cli")/../../.." && pwd); : > "$out.txt"; src=$(ls "$wt"/tests/corpus/26725-*) || exit 1
+  wt=$(cd "$(dirname "$cli")/../../.." && pwd); : > "$out.txt"; src=$(ls "$wt"/tests/corpus/26725-*) || exit 1; rc=0
+  # Node with the port the row frees taken on purpose by a listener that answers nothing
+  if grep -q 'createServer()' "$src"; then
+    ( cd "$wt" && timeout 20 node --import "$here/hang-squat.mjs" "$src" ) > /tmp/squat.out 2>&1
+    echo "node with the freed port taken: exit $? (124 = hung), last line: $(tail -1 /tmp/squat.out)" >> "$out.txt"
+  fi
   for b in c llvm; do
     d=$(mktemp -d)
     ( cd "$wt" && timeout 60 node "$src" ) > "$d/node.out" 2>/dev/null
     if ! ( cd "$wt" && node "$cli" build "$src" --backend $b --sanitize -o "$d/bin" ) > "$d/log" 2>&1; then
-      echo "hang $b: REFUSED" >> "$out.txt"; tail -20 "$d/log" >> "$out.txt"; continue
+      echo "hang $b: REFUSED" >> "$out.txt"; tail -20 "$d/log" >> "$out.txt"; rc=1; continue
     fi
-    ( cd "$wt" && seq 200 | timeout 3000 xargs -P 8 -I N bash "$here/hang-one.sh" "$d/bin" "$d" N ) > "$d/results"
-    echo "hang $b: $(wc -l < "$d/results") runs, $(grep -c '^HANG' "$d/results") hung, $(grep -c '^BAD' "$d/results") wrong output or exit, $(grep -c '^OK' "$d/results") ok" >> "$out.txt"
-    cat "$d/dump.txt" "$d/bad.txt" >> "$out.txt" 2>/dev/null
+    for arm in shared:200 alone:400; do
+      r="$d/${arm%:*}"; mkdir "$r"; cp "$d/node.out" "$r/"
+      if [ "${arm%:*}" = shared ]; then
+        ( cd "$wt" && seq "${arm#*:}" | timeout 3000 xargs -P 8 -I N bash "$here/hang-one.sh" "$d/bin" "$r" N ) > "$r/results"
+      else
+        ( cd "$wt" && seq "${arm#*:}" | timeout 3000 xargs -P 8 -I N sudo unshare -n sh -c 'ip link set lo up && exec setpriv --reuid="$0" --regid="$1" --clear-groups bash "$2" "$3" "$4" N' "$(id -u)" "$(id -g)" "$here/hang-one.sh" "$d/bin" "$r" ) > "$r/results"
+      fi
+      hung=$(grep -c '^HANG' "$r/results"); bad=$(grep -c '^BAD' "$r/results"); ok=$(grep -c '^OK' "$r/results")
+      echo "hang $b ${arm%:*}: $(wc -l < "$r/results") runs, $hung hung, $bad wrong output or exit, $ok ok" >> "$out.txt"
+      [ "$ok" = "${arm#*:}" ] || rc=1
+      cat "$r/dump.txt" "$r/bad.txt" >> "$out.txt" 2>/dev/null
+    done
   done
   cat "$out.txt"
-  echo "rc=0" >> "$out.txt"
+  echo "rc=$rc" >> "$out.txt"
   exit 0
 fi
 if [ "$driver" = rows ]; then
