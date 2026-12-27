@@ -10983,6 +10983,10 @@ ScrBytes *scr_bytes_mark_dataview(ScrBytes *b);
  * UNCLASSIFIED: no producer said, so there is no honest answer. Borrows. */
 bool scr_bytes_is_buffer(const ScrBytes *b, const ScrStr *why);
 
+/* The whole of `for (i = start; i < end; i++) out[base + (i - shift)] = s.charCodeAt(i)` when it is a plain copy: true after copying, false with nothing
+ * written when any part of it is not (the caller then runs the loop). Borrows, never throws. */
+bool scr_bytes_copy_ascii_loop(ScrBytes *out, double base, double shift, ScrStr *s, double start, double end);
+
 /* `x instanceof Uint8Array` where the value COULD be a DataView -- the
  * companion read, and unlike is_buffer it never throws. An UNCLASSIFIED
  * value answers false here, which is exact rather than a guess: the
