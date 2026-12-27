@@ -32512,6 +32512,18 @@
     "<repo>/tests/corpus/27780-aborts-between-timers-free-their-errors.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27775-array-filled-undefined-index-only.ts": {
+   "order": [
+    "<repo>/tests/corpus/27775-array-filled-undefined-index-only.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27776-array-filled-undefined-observed.ts": {
+   "order": [
+    "<repo>/tests/corpus/27776-array-filled-undefined-observed.ts"
+   ],
+   "diags": []
   }
  }
 }
