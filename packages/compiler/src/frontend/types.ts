@@ -2,7 +2,7 @@ import { appendFileSync } from "node:fs";
 import * as ts from "./ts7/adapter.js";
 import { evalStaticClassName } from "./eval-class-syntax.js";
 import type { IrBuiltinRendering, IrRecordShape, IrType, IrUnionDef } from "../ir/nodes.js";
-import { BYTES_ELEM_NAMES, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, BIGINT, HEADERS_T, REQUEST_T, REQUESTINIT_T, RESPONSE_T, WEBREADER_T, WEBSTREAM_T, arrayOf, BOOL, bytesOf, canConvertToDyn, CHILD_T, DYN, F64, funcOf, isRefCounted, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, isSupportedWeakKey, isSupportedWeakValue, isUnitType, JSVAL, mapOf, weakMapOf, weakRideMapOf, NULL_T, PROCSTREAM_T, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, setOf, STRING, SYMBOL_T, typeEquals, typeKey, UNDEFINED_T, VOID } from "../ir/nodes.js";
+import { BYTES_ELEM_NAMES, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, BIGINT, HEADERS_T, REQUEST_T, REQUESTINIT_T, RESPONSE_T, WEBREADER_T, WEBSTREAM_T, arrayOf, BOOL, bytesOf, canConvertToDyn, CHILD_T, DYN, F64, funcOf, isRefCounted, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedSetElem, isSupportedWeakKey, isSupportedWeakValue, isIntegerKeyName, isUnitType, JSVAL, mapOf, weakMapOf, weakRideMapOf, NULL_T, PROCSTREAM_T, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, setOf, STRING, SYMBOL_T, typeEquals, typeKey, UNDEFINED_T, VOID } from "../ir/nodes.js";
 
 import { isJsSourceFile } from "./program.js";
 import { JSDOC_PARAM_PLANS, JSDOC_WIDENED_RETURNS } from "./jsdoc-param-plan.js";
@@ -9599,6 +9599,20 @@ function mapRecordTypeInner(widened: ts.Type, ctx: TypeMapperCtx): IrType | Reco
     if (recovered !== undefined) {
       indexValue = recovered.value;
       spreadErasedFold = recovered.fold;
+    }
+  }
+  // THE ROW TYPE OF AN UNKNOWN STORE: `interface Row extends Record<string, unknown> { a: unknown; b: unknown }`. Every declared
+  // member holds exactly what the signature holds, so a struct slot for it adds nothing and makes the type a different
+  // representation from `Record<string, unknown>`: a generic `all<T extends Record<string, unknown>>` answers the constraint and
+  // every `Row[]` use then rebuilds each element (a copy Node does not make, so writes and identity are lost too). One pure
+  // index-signature record holds both: the members are keys of the store, in the order the value was built.
+  if (indexValue?.kind === "dyn" && !ctx.dynamic && indexInfos.length === 1 &&
+      (indexInfos[0]!.keyType.flags & ts.TypeFlags.String) !== 0 && (indexInfos[0]!.valueType.flags & ts.TypeFlags.Unknown) !== 0) {
+    const declared = checker.getPropertiesOfType(widened);
+    if (declared.length > 0 && declared.every((p) =>
+      (p.flags & (ts.SymbolFlags.Method | ts.SymbolFlags.GetAccessor | ts.SymbolFlags.SetAccessor)) === 0 && !isIntegerKeyName(p.name) &&
+      (checker.getTypeOfSymbol(p).flags & ts.TypeFlags.Unknown) !== 0)) {
+      return { kind: "record", shapeId: shapes.intern([], false, indexValue) };
     }
   }
   // The HEADER-FAMILY canonicalization: an index-signature shape whose
