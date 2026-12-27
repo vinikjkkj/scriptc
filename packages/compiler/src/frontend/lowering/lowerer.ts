@@ -7770,6 +7770,7 @@ export class Lowerer {
           ? this.keyRiskValues.get(u.ref) ?? this.resolvePendingRisk(u.ref) ?? this.presenceOrderRisk(u.ref, u.loc)
           : this.deferredUseRisk(u));
       const risk = found && this.keptKeyRisks.has(found) ? null : found;
+      process.stderr.write(`SINKWHY use ${u.surface} ref=${u.ref} risk=${found?.detail} kept=${found ? this.keptKeyRisks.has(found) : '-'} edges=${this.viewEdges.map((e) => `${e.helper}:${this.isViewShape({ kind: "record", shapeId: e.fromId })}${this.isViewShape({ kind: "record", shapeId: e.toId })}`).join(",")}\n`);
       if (why) {
         console.error(
           `[keyrisk] ${u.loc.file}@${u.loc.start} ${u.crossing ? "CROSSING" : u.surface} ${u.ref ?? "-"} ` +
@@ -10627,6 +10628,7 @@ export class Lowerer {
    * what the pair compiled to before. */
   viewConversion(expr: IrExpr, expected: IrType & { kind: "record" }): IrExpr | null {
     if (process.env["SCRIPTC_RECORD_VIEW"] === "0" || expr.type.kind !== "record") return null;
+    process.stderr.write(`SINKWHY conv ${expr.type.shapeId}:${expected.shapeId} disc=${this.onEdge !== null} settled=${widthPairsSettled} fromView=${this.isViewShape(expr.type)} toView=${this.isViewShape(expected)}\n`);
     const from = this.shapes.get(expr.type.shapeId);
     const to = this.shapes.get(expected.shapeId);
     if (from === undefined || to === undefined) return null;
@@ -13754,6 +13756,7 @@ export class Lowerer {
     ) {
       this.viewEdges.push({ fromId, toId, helper: name });
       viaView = this.isViewShape(fromT) && this.isViewShape(toT);
+      process.stderr.write(`SINKWHY edge ${name} ${fromId}:${toId} disc=${this.onEdge !== null} fromView=${this.isViewShape(fromT)} toView=${this.isViewShape(toT)} fromKey=${viewShapeKeys.has(viewShapeKey(from.fields, from.indexValue))} toKey=${viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))}\n`);
     }
     const handOn: IrStmt[] = !viaView ? [] : [{
       kind: "if",
