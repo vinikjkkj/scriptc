@@ -1510,7 +1510,6 @@ static void scr_net_sock_io_fail(ScrNetSocket *s, const char *syscall, int err) 
 /* A socket buffer keeps its capacity for the next write or read, so a busy socket allocates nothing. One that a backlog grew past
  * SCR_NET_BUF_KEEP is freed as soon as it drains: otherwise every socket that once lagged holds its peak until the object dies. */
 #define SCR_NET_BUF_KEEP ((size_t)64 * 1024)
-#define SCR_NET_FLUSH_PER_EVENT ((size_t)64 * 1024)
 static void scr_net_buf_release(char **buf, size_t *cap) {
   if (*cap <= SCR_NET_BUF_KEEP) return;
   free(*buf);

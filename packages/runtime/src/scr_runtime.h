@@ -12275,6 +12275,8 @@ bool scr_net_sock_has_handle(ScrNetSocket *s);
 /* Drain up to n bytes of the socket's receive buffer (peeked/unshifted
  * bytes — the demux path); consumers call it before the fd. */
 size_t scr_net_sock_take_buffered(ScrNetSocket *s, char *buf, size_t n);
+/* What one writable event sends before the poller runs again, and what a large TLS write gathers into one send. */
+#define SCR_NET_FLUSH_PER_EVENT ((size_t)64 * 1024)
 /* Arm the write filter for a handshake send that hit EAGAIN. */
 void scr_net_sock_transport_want_write(ScrNetSocket *s);
 /* The socket's transport context, guarded by the ops table identity —
