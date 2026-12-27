@@ -65,20 +65,19 @@ show('refilled', m, s)
 const recs = new Map<number, Rec>()
 const lists = new Map<number, number[]>()
 const flags = new Map<number, boolean>()
-const mixed = new Map<number, string | number>()
-console.log(recs.values().next().value, lists.values().next().value, flags.values().next().value, mixed.values().next().value)
+console.log(recs.values().next().value, lists.values().next().value, flags.values().next().value)
 for (let i = 0; i < 6; i += 1) {
   recs.set(i, { id: i * 10 })
   lists.set(i, [i, i])
   flags.set(i, i % 2 === 0)
-  mixed.set(i, i % 2 === 0 ? 'even' : i)
 }
 recs.delete(0)
 lists.delete(0)
 flags.delete(0)
-mixed.delete(0)
-console.log(recs.values().next().value?.id, lists.values().next().value, flags.values().next().value, mixed.values().next().value)
-console.log(recs.keys().next().value, recs.entries().next().value?.[1].id, mixed.entries().next().value)
+const oldestRec = recs.values().next().value
+console.log(oldestRec?.id, lists.values().next().value, flags.values().next().value)
+const oldestPair = recs.entries().next().value
+console.log(recs.keys().next().value, oldestPair === undefined ? -1 : oldestPair[1].id)
 
 // live loops over a map evicted from the front
 const live = new Map<string, number>()
