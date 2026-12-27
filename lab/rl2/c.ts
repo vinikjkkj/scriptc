@@ -1,6 +1,6 @@
 // c
 interface Snap { readonly id: string; readonly opt?: string | undefined; readonly n: number }
-interface Kept extends Snap { readonly ttl: number }
+interface Kept { readonly n: number; readonly ttl: number; readonly id: string; readonly opt?: string | undefined }
 const show = (tag: string, k: Snap): void => {
   const loop: string[] = [];
   for (const x in k) loop.push(x);
