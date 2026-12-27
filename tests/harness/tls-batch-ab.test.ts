@@ -1,7 +1,7 @@
 /** LAB ONLY: a https upload with the write batch off, 64, 128 and 256 KB, and Node: CPU user and system, peak, sends; and the echo of
  * small messages, which must not move. */
 import { spawn, execSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
@@ -29,9 +29,22 @@ test("batched writes before and after", async () => {
       expect(result.ok, JSON.stringify(result)).toBe(true);
       bins[`b${kb}`] = outPath;
     }
+    /* "w1": the tree without the send buffer and without batches (writeerr-r1's three files) */
+    const names = ["scr_tls.c", "scr_net.c", "scr_runtime.h"].map((n) => join(repoRoot, "packages/runtime/src", n));
+    const kept = names.map((n) => readFileSync(n, "utf8"));
+    try {
+      for (const n of names) writeFileSync(n, readFileSync(join(repoRoot, "tests/fixtures/tls-w1", n.split("/").at(-1)!), "utf8"));
+      const outPath = join(dir, exeName("cli-w1"));
+      const result = await compile(join(fixtures, "client.ts"), { outPath, outDir: join(dir, "w1"), backend: "c" });
+      expect(result.ok, JSON.stringify(result)).toBe(true);
+      bins["w1"] = outPath;
+    } finally {
+      names.forEach((n, i) => writeFileSync(n, kept[i]!));
+    }
   } finally {
     writeFileSync(source, original);
   }
+  for (const [arm, path] of Object.entries(bins)) console.log(`SIZE ${arm} ${statSync(path).size}`);
   const server = spawn("node", [join(fixtures, "server.mjs")], { cwd: repoRoot, stdio: ["ignore", "pipe", "inherit"] });
   let out = "";
   const [web, echo] = await new Promise<string[]>((resolve) => server.stdout!.on("data", (c: Buffer) => {
@@ -40,7 +53,7 @@ test("batched writes before and after", async () => {
     if (m) resolve([m[1]!, m[2]!]);
   }));
   const cases = [["up", 16 * 1024 * 1024, 32], ["up", 65536, 2000], ["echo", 200, 100_000]] as const;
-  const arms = ["b0", "b64", "b128", "b256", "node"];
+  const arms = ["w1", "b0", "b64", "b128", "b256", "node"];
   const rows: Record<string, number[]> = {};
   const time = join(dir, "time.txt");
   const run = (arm: string, mode: string, size: number, count: number): string =>
