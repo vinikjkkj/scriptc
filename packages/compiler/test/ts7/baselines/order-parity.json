@@ -32704,6 +32704,12 @@
     "<repo>/tests/corpus/27944-a-write-after-end-raises-error.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27943-a-peer-that-closes-with-a-write-pending.ts": {
+   "order": [
+    "<repo>/tests/corpus/27943-a-peer-that-closes-with-a-write-pending.ts"
+   ],
+   "diags": []
   }
  }
 }
