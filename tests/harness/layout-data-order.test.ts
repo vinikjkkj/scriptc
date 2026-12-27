@@ -17,6 +17,7 @@ import { describe, expect, test } from "vitest";
 const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
 
 function linkerOrders(): boolean {
+  if (process.platform === "linux") return true; // LAB: run the ordered tests with ld.lld
   if (process.platform !== "linux") return false;
   try {
     const ld = execFileSync("clang", ["-print-prog-name=ld"], { encoding: "utf8" }).trim() || "ld";
