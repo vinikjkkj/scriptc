@@ -13330,7 +13330,7 @@ export class Lowerer {
     unionReads.add(result);
     for (const r of reads.reverse()) {
       const narrow = (): IrExpr => ({ kind: "unionNarrow", unionId: e.unionId, tag: r.tag, value: ref(), type: r.arm, loc });
-      const probe = `${loc.file.replace(/^.*(provenance\/[0-9a-f]{8}|bench-work)/, "$1")}@${loc.start} .${field} ${r.arm.shapeId}`;
+      const probe = `${(loc?.file ?? "?").replace(/^.*(provenance\/[0-9a-f]{8}|bench-work)/, "$1")}@${loc?.start} .${field} ${r.arm.shapeId}`;
       const asks: IrExpr[] = [];
       if (viewShapes.has(r.arm.shapeId)) asks.push({ kind: "recordIsView", obj: narrow(), shapeId: r.arm.shapeId, type: BOOL, loc, probe } as IrExpr);
       if (this.structViewShapes.has(r.arm.shapeId) || this.classViewOnly(r.arm.shapeId)) asks.push({ kind: "recordHasSrc", obj: narrow(), shapeId: r.arm.shapeId, type: BOOL, loc, probe } as IrExpr);
