@@ -96,6 +96,13 @@
  * program that does use one it is the same byte test; only an actual key
  * pays the walk. */
 
+#include <stdio.h>
+#include <stdlib.h>
+#ifndef _WIN32
+#include <unistd.h>
+#else
+#define readlink(a, b, c) (-1)
+#endif
 #include "scr_runtime.h"
 
 #include <stdio.h>
@@ -141,6 +148,7 @@ static size_t scr_weak_hash(const void *p, size_t cap) {
   return (size_t)(h >> 40) & (cap - 1u);
 }
 
+static void scr_weak_lab_report(void);
 ScrWeakMap *scr_weak_new(void *(*val_retain)(void *), void (*val_release)(void *),
                          void (*key_mark)(void *)) {
   ScrWeakMap *m = (ScrWeakMap *)calloc(1, sizeof *m);
@@ -155,6 +163,7 @@ ScrWeakMap *scr_weak_new(void *(*val_retain)(void *), void (*val_release)(void *
    * constructor attribute: a binary that links this TU but never runs a
    * `new WeakMap` leaves scr_bytes_release exactly as it was. */
   scr_weak_died_hook = scr_weak_key_died;
+  { static int scr_weak_lab_on; if (!scr_weak_lab_on) { scr_weak_lab_on = 1; atexit(scr_weak_lab_report); } }
   return m;
 }
 
@@ -265,9 +274,27 @@ static void scr_weak_drop(ScrWeakMap *m, const void *key) {
  * chokepoint listed at the top of this file — two releases and
  * scr_cyc_free, which is also the collector's route. See the header
  * comment on why lateness here is a wrong answer rather than a leak. */
+static unsigned long long scr_weak_lab_calls, scr_weak_lab_found, scr_weak_lab_maps;
+static void scr_weak_lab_report(void) {
+  const char *p = getenv("SCR_WEAKCOUNT");
+  FILE *f = p != NULL ? fopen(p, "a") : NULL;
+  char exe[512];
+  long n = (long)readlink("/proc/self/exe", exe, sizeof exe - 1);
+  exe[n > 0 ? n : 0] = 0;
+  if (f == NULL) return;
+  fprintf(f, "WEAKCOUNT %s calls=%llu found=%llu maps_walked=%llu\n", exe, scr_weak_lab_calls, scr_weak_lab_found, scr_weak_lab_maps);
+  fclose(f);
+}
+
 void scr_weak_key_died(void *key) {
   ScrWeakMap *m;
-  for (m = scr_weak_live; m != NULL; m = m->next) scr_weak_drop(m, key);
+  size_t s;
+  scr_weak_lab_calls++;
+  for (m = scr_weak_live; m != NULL; m = m->next) {
+    scr_weak_lab_maps++;
+    if (scr_weak_slot(m, key, &s, 0)) scr_weak_lab_found++;
+    scr_weak_drop(m, key);
+  }
 }
 
 ScrWeakMap *scr_weak_retain(ScrWeakMap *m) {
