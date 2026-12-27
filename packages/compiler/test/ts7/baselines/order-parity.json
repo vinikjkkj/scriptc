@@ -21572,6 +21572,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27641-own-key-surfaces-over-a-wide-record-handed-on-as-the-narrow-one.ts": {
+   "order": [
+    "<repo>/tests/corpus/27641-own-key-surfaces-over-a-wide-record-handed-on-as-the-narrow-one.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2765-define-property-accessors.js": {
    "order": [
     "<repo>/tests/corpus/2765-define-property-accessors.js"
