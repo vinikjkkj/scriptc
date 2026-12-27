@@ -6846,7 +6846,45 @@ export class Lowerer {
    * cannot point at its construction (a parameter, a field read, a call
    * result). Null means SAY NOTHING: a refusal has to name the site that
    * makes the answer wrong, or it is refusing a program at random. */
+  /** LAB: the risk a VIEW conversion hands on from its source (a view is the same object), marked so the report can count it. */
+  private labViewRisk(src: IrExpr): { why: "set" | "order" | "dyn"; detail: string } | null {
+    const r = this.exprKeyRisk(src);
+    return r === null || r.why === "dyn" ? null : { ...r, viaView: true } as { why: "set" | "order" | "dyn"; detail: string };
+  }
+
+  private readonly labViewHelpers = new Map<string, boolean>();
+
+  private labHelperViews(name: string): boolean {
+    const memo = this.labViewHelpers.get(name);
+    if (memo !== undefined) return memo;
+    this.labViewHelpers.set(name, false);
+    const fn = this.liftedFns.find((f) => f.name === name);
+    let found = false;
+    const seen = new Set<object>();
+    const walk = (n: unknown): void => {
+      if (found || n === null || typeof n !== "object" || seen.has(n)) return;
+      seen.add(n);
+      const o = n as { kind?: string; callee?: string; value?: { kind?: string; value?: { type?: IrType } } };
+      if (o.kind === "recordSrcView" || (o.kind === "dynCheck" && o.value?.kind === "dynFrom" && o.value.value?.type?.kind === "record") || (o.kind === "call" && typeof o.callee === "string" && o.callee !== name && this.labHelperViews(o.callee))) { found = true; return; }
+      for (const v of Object.values(n)) walk(v);
+    };
+    if (fn !== undefined && name.startsWith("%")) walk(fn.body);
+    this.labViewHelpers.set(name, found);
+    return found;
+  }
+
   exprKeyRisk(e: IrExpr): { why: "set" | "order" | "dyn"; detail: string } | null {
+    if (e.kind === "recordSrcView") return this.labViewRisk(e.src);
+    if (e.kind === "unionWrap") {
+      const v = e.value;
+      if (v.kind === "recordSrcView" || (v.kind === "dynCheck" && v.value.kind === "dynFrom") || (v.kind === "call" && this.labHelperViews(v.callee))) return this.exprKeyRisk(v);
+      return null;
+    }
+    if (e.kind === "dynCheck" && e.value.kind === "dynFrom" && e.value.value.type.kind === "record") {
+      const through = this.labViewRisk(e.value.value);
+      if (through !== null) return through;
+    }
+    if (e.kind === "call" && !this.keyRiskHelpers.has(e.callee) && this.labHelperViews(e.callee) && e.args[0] !== undefined) return this.labViewRisk(e.args[0]);
     if (e.kind === "dynCheck") {
       // A cast to a UNION materialises exactly ONE arm (widest first, first
       // full match wins) and that arm alone, so every record arm carries the
@@ -7731,6 +7769,10 @@ export class Lowerer {
           `[keyrisk] ${u.loc.file}@${u.loc.start} ${u.crossing ? "CROSSING" : u.surface} ${u.ref ?? "-"} ` +
             (risk ? `RISK-${risk.why} ${risk.detail}` : "ok"),
         );
+      }
+      if (risk && (risk as { viaView?: boolean }).viaView === true) {
+        console.error(`[vrisk] ${risk.why} ${u.crossing ? "CROSSING" : u.surface} ${u.loc.file.replace(/^.*(provenance\/[0-9a-f]{8}|bench-work|rigsrc)/, "$1")}@${u.loc.start} :: ${risk.detail.slice(0, 200)}`);
+        continue;
       }
       if (risk && risk.why === "order" && this.indexedOrderRisks.has(risk) && (u.crossing || INDEX_SURFACES.has(u.surface))) {
         continue;
