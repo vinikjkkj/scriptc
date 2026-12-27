@@ -15155,8 +15155,11 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     };
     const whenTrue = unwrap(e.whenTrue);
     const whenFalse = unwrap(e.whenFalse);
-    const empty = (a: ts.Expression): boolean => ts.isObjectLiteralExpression(a) && a.properties.length === 0;
-    if (empty(whenFalse) && !ts.isObjectLiteralExpression(whenTrue)) return { cond: e.condition, source: whenTrue, whenTrue: true };
+    // an arm that spreads nothing: `{}`, `null` or `undefined`
+    const empty = (a: ts.Expression): boolean => ts.isObjectLiteralExpression(a)
+      ? a.properties.length === 0
+      : a.kind === ts.SyntaxKind.NullKeyword || (ts.isIdentifier(a) && a.text === "undefined");
+    if (empty(whenFalse) && !ts.isObjectLiteralExpression(whenTrue) && !empty(whenTrue)) return { cond: e.condition, source: whenTrue, whenTrue: true };
     if (empty(whenTrue) && !ts.isObjectLiteralExpression(whenFalse)) return { cond: e.condition, source: whenFalse, whenTrue: false };
     return null;
   }
