@@ -21878,6 +21878,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27821-bytes-own-name-decided-per-value.ts": {
+   "order": [
+    "<repo>/tests/corpus/27821-bytes-own-name-decided-per-value.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27826-char-code-at-in-a-loop.ts": {
+   "order": [
+    "<repo>/tests/corpus/27826-char-code-at-in-a-loop.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27850-first-entry-of-a-map-read-without-a-copy.ts": {
    "order": [
     "<repo>/tests/corpus/27850-first-entry-of-a-map-read-without-a-copy.ts"
