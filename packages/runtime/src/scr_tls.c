@@ -639,6 +639,8 @@ typedef struct ScrTlsSock {
   /* ciphertext mbedtls has handed over and the layer below has not taken yet: obuf[ohead, olen). NULL when there is none */
   char *obuf;
   size_t ohead, olen, ocap;
+  /* xwrite is filling obuf with several records: bio_send only appends */
+  bool collecting;
   int io_errno; /* what send() or recv() failed with inside the running xread or xwrite, 0 otherwise */
   bool established; /* the handshake stood — socket.authorized reads gate on it */
   /* the client 'session' event: listeners + the fired-once latch (Node
@@ -723,10 +725,17 @@ static void scr_tls_obuf_free(ScrTlsSock *t) {
   t->ohead = t->olen = t->ocap = 0;
 }
 
+/* How much ciphertext xwrite gathers before it sends: a large write goes out in calls of this size instead of one per 16 KB record. */
+#ifndef SCR_TLS_BATCH
+#define SCR_TLS_BATCH (128u * 1024u)
+#endif
+
 static bool scr_tls_obuf_append(ScrTlsSock *t, const char *buf, size_t len) {
   if (t->olen + len > t->ocap) {
     size_t cap = t->ocap != 0 ? t->ocap * 2 : len;
     if (cap < t->olen + len) cap = t->olen + len;
+    /* a batch is allocated once: its limit and the record that crosses it */
+    if (t->collecting && cap < SCR_TLS_BATCH + 17u * 1024u) cap = SCR_TLS_BATCH + 17u * 1024u;
     char *grown = realloc(t->obuf, cap);
     if (grown == NULL) return false;
     t->obuf = grown;
@@ -759,7 +768,7 @@ static int scr_tls_drain(void *tctx) {
 static int scr_tls_bio_send(void *ctx, const unsigned char *buf, size_t len) {
   ScrTlsSock *t = (ScrTlsSock *)ctx;
   size_t sent = 0;
-  if (t->obuf == NULL) { /* never past queued bytes: records and alerts keep their order */
+  if (t->obuf == NULL && !t->collecting) { /* never past queued bytes: records and alerts keep their order */
     ssize_t w = scr_tls_lower_send(t, (const char *)buf, len);
     if (w < 0 && errno != EAGAIN) {
       t->io_errno = errno;
@@ -897,12 +906,18 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
     t->wpend = 0;
     return done;
   }
+  /* a write of more than one record is gathered into one send; one record or less goes as it is, uncopied */
+  const int record = mbedtls_ssl_is_handshake_over(&t->ssl) ? mbedtls_ssl_get_max_out_record_payload(&t->ssl) : 0;
+  t->collecting = SCR_TLS_BATCH > 0 && record > 0 && n > (size_t)record;
+  size_t done = 0;
   for (;;) {
-    size_t len = n;
-    int r = mbedtls_ssl_write(&t->ssl, (const unsigned char *)buf, len);
+    int r = mbedtls_ssl_write(&t->ssl, (const unsigned char *)buf + done, n - done);
     if (r >= 0) {
-      if (scr_tls_drain(t) == 0) return r;
-      if (errno == EAGAIN) t->wpend = (size_t)r;
+      done += (size_t)r;
+      if (t->collecting && done < n && t->olen - t->ohead < SCR_TLS_BATCH) continue;
+      t->collecting = false;
+      if (scr_tls_drain(t) == 0) return (ssize_t)done;
+      if (errno == EAGAIN) t->wpend = done;
       return -1;
     }
 #if defined(MBEDTLS_ERR_SSL_RECEIVED_NEW_SESSION_TICKET)
@@ -920,6 +935,13 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
       continue;
     }
 #endif
+    t->collecting = false;
+    /* records already sealed count as written: they go out first */
+    if (done > 0) {
+      if (scr_tls_drain(t) == 0) return (ssize_t)done;
+      if (errno == EAGAIN) t->wpend = done;
+      return -1;
+    }
     if (r == MBEDTLS_ERR_SSL_WANT_READ || r == MBEDTLS_ERR_SSL_WANT_WRITE) {
       errno = EAGAIN;
       return -1;
