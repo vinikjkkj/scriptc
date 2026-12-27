@@ -12,6 +12,10 @@ const ca = fs.readFileSync('tests/fixtures/server/certs/ca.pem');
 let done = () => {};
 process.on('uncaughtException', (e, origin) => console.log('uncaught', e.name, e.code, e.message, origin));
 
+function writeWith(s, label) {
+  s.write('late', (e) => console.log(label, 'callback', e.code));
+}
+
 function run(label, secure, callback) {
   return /** @type {Promise<void>} */ (new Promise((resolve) => {
     const peer = (c) => {
@@ -23,7 +27,7 @@ function run(label, secure, callback) {
       const port = srv.address().port;
       const ready = () => {
         s.end();
-        if (callback) s.write('late', (e) => console.log(label, 'callback', e.code));
+        if (callback) writeWith(s, label);
         else s.write('late');
       };
       const s = secure ? tls.connect({ port, ca, host: 'localhost' }, ready) : net.connect(port, 'localhost', ready);
