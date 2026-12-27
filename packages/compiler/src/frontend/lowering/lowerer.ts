@@ -10664,8 +10664,13 @@ export class Lowerer {
       }
       return null;
     }
+    if (this.onEdge === null && to.fields.some((f) => f.name === "updatedAtMs") && unifiedPairKeys.has(`${viewShapeKey(from.fields, from.indexValue)}->${viewShapeKey(to.fields, to.indexValue)}`)) throw new Error("WHYRV unified");
     if (unifiedPairKeys.has(`${viewShapeKey(from.fields, from.indexValue)}->${viewShapeKey(to.fields, to.indexValue)}`)) return null;
     const srcIsView = this.isViewShape(expr.type as IrType);
+    if (this.onEdge === null && to.fields.some((f) => f.name === "updatedAtMs")) {
+      const bad = to.fields.filter((f) => { const l = plan.get(f.name); return !(l !== undefined && "src" in l && typeEquals(l.src, f.type)); }).map((f) => `${f.name}:${JSON.stringify(f.type)}<=${JSON.stringify(plan.get(f.name))}`);
+      throw new Error(`WHYRV srcIsView=${srcIsView} denied=${structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue))} bad=${bad.join(" ; ").slice(0, 400)}`);
+    }
     // STRUCT VIEW: when every field of the target exists in the source at the IDENTICAL type, the target reads and writes the
     // source's own struct in place (any field kind: bytes, promises and functions included), and the source shape is left an
     // ordinary struct, so loops over it cost nothing. The target takes the grant, the source never does.
