@@ -178,6 +178,8 @@ if [ -n "${ARMS:-}" ]; then
     cp "$d/$a.js" "$ART/parser-$a.js"
     ls -l "$d/$a.bin" | awk -v a="$a" '{print "ARMBIN", a, $5}'
     echo "ARMHAS $a labType=$(grep -a -c labType "$d/$a.bin") labS64=$(grep -a -c labS64 "$d/$a.bin")"
+    # the same control on the emitted C of the arm: lines naming each arm's own identifiers
+    echo "ARMC $a files=$(find "$d/out-$a/build" -name '*.c' | wc -l) $(for k in labType labOwnCast labS64 labSync; do printf '%s=%s ' "$k" "$(find "$d/out-$a/build" -name '*.c' -exec cat {} + | grep -c "$k")"; done)" | tee -a "$BENCH_WORK/result-summary.txt"
   done
   for t in "${targets[@]}"; do cp "$d/pristine.js" "$t"; done
   sha256sum "$d"/*.bin | tee -a "$BENCH_WORK/result-summary.txt"
