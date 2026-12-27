@@ -56,6 +56,17 @@ finish() {
   exit "$FAILED"
 }
 trap finish EXIT
+# CMPC=1: compare the emitted C of the two sides (build directory $1 under each side's out), nothing is run.
+cmpc() {
+  local a=$BENCH_WORK/out/base${1:+/$1} b=$BENCH_WORK/out/cand${1:+/$1} n=0 d=0 f name
+  for f in "$b"/*.c "$b"/*.scrh; do
+    [ -f "$f" ] || continue
+    name=${f##*/}; n=$((n + 1))
+    sed 's#/out/base/#/out/cand/#g' "$a/$name" 2>/dev/null | cmp -s - "$f" && continue
+    d=$((d + 1)); echo "CMPC differs: $name"; diff <(sed 's#/out/base/#/out/cand/#g' "$a/$name") "$f" | head -20 | cut -c1-200
+  done
+  echo "CMPC $program files=$n differing=$d base_files=$(ls "$a"/*.c "$a"/*.scrh 2>/dev/null | wc -l)"
+}
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side
@@ -79,6 +90,7 @@ if [ "$program" = rest ]; then
     _bl=$BENCH_WORK/out/$side/zapo-rest-mysql-$BACKEND.build.log
     [ -f "$_bl" ] && bash "$BENCH_DIR/harness/diag.sh" "$_bl" > "$ART/diag-$side.txt"
   done
+  [ -n "${CMPC:-}" ] && { cmpc ""; exit 0; }
   _rf=(--smaps); [ "${IR:-0}" != 0 ] && { _rf+=(--ir); export RR_SLOW=${RR_SLOW:-60}; }
   RAN=1
   $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "$REPS" "${_rf[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
@@ -111,6 +123,7 @@ done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
 # lab/dynmysql: LABDUMP=1 uploads the emitted C of each side and stops. LABPATCH=<script under harness/> rewrites a copy of the candidate's
 # kept C by hand, rebuilds only the native stage (--from-kept) and A/Bs it as cand:patched against base:unpatched (same build).
+if [ -n "${CMPC:-}" ]; then cmpc build; exit 0; fi
 if [ -n "${LABDUMP:-}" ]; then
   for side in "${sides[@]}"; do tar czf "$ART/c-$side.tar.gz" -C "$BENCH_WORK/out/$side/build" --exclude='*.bin' . && ls -l "$ART/c-$side.tar.gz"; done
   exit 0
