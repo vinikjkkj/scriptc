@@ -2263,7 +2263,9 @@ static void scr_tls_shutdown_write(void *tctx) {
   if (t->under != NULL) scr_tls_shutdown_write(t->under);
 }
 
+void scr_lab_tls_note(int d);
 static void scr_tls_free(void *tctx) {
+  scr_lab_tls_note(-1);
   ScrTlsSock *t = (ScrTlsSock *)tctx;
   scr_bytes_release(t->pending_session);
   scr_bytes_release(t->sess_cache);
@@ -2321,6 +2323,7 @@ static void scr_tls_srv_on_conn(void *ctx, ScrNetSocket *sock) {
   ScrTlsSock *t = calloc(1, sizeof *t);
   if (!t) scr_tls_oom();
   scr_tlssock_alloc_note();
+  scr_lab_tls_note(1);
   mbedtls_ssl_init(&t->ssl);
   if (mbedtls_ssl_setup(&t->ssl, &srv->conf) != 0) scr_tls_oom();
   t->sock = sock;
@@ -2379,6 +2382,7 @@ static void scr_tls_cli_wrap(ScrNetSocket *sock, void *ctx) {
   ScrTlsSock *t = calloc(1, sizeof *t);
   if (!t) scr_tls_oom();
   scr_tlssock_alloc_note();
+  scr_lab_tls_note(1);
   mbedtls_ssl_init(&t->ssl);
   if (mbedtls_ssl_setup(&t->ssl, &cli->conf) != 0) scr_tls_oom();
   /* An IP-literal peer sends no SNI and its name is checked by the identity run, but mbedTLS 3 refuses to verify a chain at all unless the

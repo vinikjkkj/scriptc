@@ -1004,7 +1004,9 @@ static void scr_net_sock_lists(ScrNetSocket *s, ScrNetLs **out) {
   memcpy(out, all, sizeof all);
 }
 
+static void scr_lab_gone(ScrNetSocket *s);
 static void scr_net_sock_teardown(ScrNetSocket *s, bool collected) {
+  scr_lab_gone(s);
   if (collected) {
     /* the listeners are traced edges too: their counts are the collector's, only the lists are freed here */
     ScrNetLs *ls[SCR_NET_SOCK_LISTS];
@@ -1284,6 +1286,33 @@ static void scr_net_sock_unregister(ScrNetSocket *s) {
   }
 }
 
+/* LAB: a registry of the sockets not yet torn down, printed every tenth TLS context. */
+static ScrNetSocket *scr_lab_socks[4096];
+static long scr_lab_tls;
+static void scr_lab_add(ScrNetSocket *s) {
+  for (int i = 0; i < 4096; i++)
+    if (scr_lab_socks[i] == NULL) { scr_lab_socks[i] = s; return; }
+}
+static void scr_lab_gone(ScrNetSocket *s) {
+  for (int i = 0; i < 4096; i++)
+    if (scr_lab_socks[i] == s) { scr_lab_socks[i] = NULL; return; }
+}
+void scr_lab_tls_note(int d) {
+  scr_lab_tls += d;
+  if (d < 0 || scr_lab_tls % 10 != 0) return;
+  int live = 0;
+  for (int i = 0; i < 4096; i++) live += scr_lab_socks[i] != NULL;
+  fprintf(stderr, "LABX5 tls=%ld sockets=%d\n", scr_lab_tls, live);
+  for (int i = 0; i < 4096; i++) {
+    ScrNetSocket *s = scr_lab_socks[i];
+    if (s == NULL) continue;
+    fprintf(stderr, "LABSOCK tls=%ld rc=%zu fd=%d transport=%d closed=%d emit_close=%d rdeof=%d wrdone=%d data=%d end=%d close=%d err=%d timeout=%d readable=%d nctx=%d wcap=%zu\n",
+            scr_lab_tls, s->rc, s->fd, s->tops != NULL, (int)s->close_emitted, (int)s->emit_close, (int)s->rd_eof,
+            (int)s->wr_done, (int)s->data_ls.n, (int)s->end_ls.n, (int)s->close_ls.n, (int)s->err_ls.n,
+            (int)s->timeout_ls.n, (int)s->readable_ls.n, s->native_ctx != NULL, s->wcap);
+  }
+}
+
 /* ── socket state machine ────────────────────────────────────────────── */
 
 static ScrNetSocket *scr_net_sock_new(void) {
@@ -1301,6 +1330,7 @@ static ScrNetSocket *scr_net_sock_new(void) {
    * effect and one after it does not */
   s->dial_attempt_ms = scr_net_get_autosel_timeout();
   scr_netsock_alloc_note();
+  scr_lab_add(s);
   return s;
 }
 
