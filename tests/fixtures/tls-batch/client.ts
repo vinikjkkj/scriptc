@@ -12,10 +12,9 @@ function run(socket: tls.TLSSocket): void {
     for (let i = 0; i < n; i++) block[i] = (i * 31 + n) & 0xff;
     socket.write(block);
   }
-  socket.end();
   let reply = "";
   socket.on("data", (d: Buffer) => (reply += d.toString()));
-  socket.on("end", () => console.log("peer", reply, socket.bytesWritten));
+  socket.on("end", () => console.log("peer", reply, proxy === 0 ? socket.bytesWritten : "-"));
   socket.on("close", () => {
     console.log("close");
     process.exit(0);

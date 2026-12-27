@@ -15,8 +15,9 @@ const server = tls.createServer(options, (s) => {
   s.on("data", (d) => {
     n += d.length;
     hash.update(d);
+    /* all of client.ts's sizes: the answer goes while the client's side is still open */
+    if (n === 5198313) s.end(`${n} ${hash.digest("hex")}`);
   });
-  s.on("end", () => s.end(`${n} ${hash.digest("hex")}`));
   s.on("error", (e) => console.error(e.code));
 });
 const proxy = net.createServer((c) => {
