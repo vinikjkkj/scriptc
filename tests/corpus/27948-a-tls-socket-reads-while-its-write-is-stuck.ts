@@ -1,7 +1,7 @@
 // The peer answers and stops reading in the middle of a large TLS write: the answer is read while the write is still stuck,
 // and the whole write goes through once the peer reads again.
-// On Windows the write's callback comes after the peer has the data, Node's before: an OPEN DEFECT (docs/sonnet-queue.md,
-// "Windows: a TLS write's callback after the peer's end"), so there it is reported at 'close'.
+// On Windows the answer is read before the write's callback, Node the other way, as before this row: an OPEN DEFECT
+// (docs/sonnet-queue.md, "Windows: a TLS write's callback after the peer's end"), so there the callback is reported at 'close'.
 import * as fs from "node:fs";
 import * as tls from "node:tls";
 
