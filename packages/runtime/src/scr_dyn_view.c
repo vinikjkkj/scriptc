@@ -190,6 +190,30 @@ static bool dyn_view_index(const ScrStr *k, size_t *out) {
   return true;
 }
 
+/* Element idx of the origin of the view d (+1). The copy made at the crossing already holds a value for it: while that value still says what
+ * the origin's slot says, it is the answer and nothing is boxed. A stale one is boxed again and NOT written into the copy, since a sort or a
+ * walk over the copy may be holding its items. A union element is known current in one case only: the slot's payload IS the string the item
+ * holds (the item keeps that string alive, so nothing else can have its address). Its other arms box as before. */
+static ScrDyn *dyn_view_read(const ScrDyn *d, const ScrArr *o, size_t idx) {
+  if (idx < d->v.arr.len) {
+    ScrDyn *it = d->v.arr.items[idx];
+    if (o->elem == SCR_ELEM_REF && g_view_ops != NULL) {
+      const ScrUnion *u = (const ScrUnion *)(uintptr_t)o->data[idx];
+      if (u != NULL && u->vt != 0 && it->kind == SCR_DYN_STR && scr_union_peek(u) == (void *)it->v.str) return scr_dyn_retain(it);
+    } else if (dyn_view_item_current(d, o, idx) && !scr_dyn_is_hole(it)) {
+      return scr_dyn_retain(it);
+    }
+  }
+  ScrDyn *b = dyn_view_box(o, idx);
+  return scr_dyn_is_hole(b) ? scr_dyn_retain(scr_dyn_undefined()) : b; /* a hole reads as undefined */
+}
+
+/* d[idx] for an integer index, or NULL when d is not a live view or idx is past the origin's end (the caller takes the keyed read). */
+static ScrDyn *dyn_view_impl_at(ScrDyn *d, size_t idx) {
+  ScrArr *o = dyn_view_origin(d);
+  return o != NULL && idx < o->len ? dyn_view_read(d, o, idx) : NULL;
+}
+
 /* d[k] read straight off the origin (+1), or NULL when this is not a live
  * view or the key is neither an index nor `length` (the caller continues
  * with the copy's own answer). */
@@ -200,8 +224,7 @@ ScrDyn *scr_dyn_view_key_get(ScrDyn *d, ScrStr *k) {
   size_t idx;
   if (!dyn_view_index(k, &idx)) return NULL;
   if (idx >= o->len) return scr_dyn_retain(scr_dyn_undefined());
-  ScrDyn *b = dyn_view_box(o, idx);
-  return scr_dyn_is_hole(b) ? scr_dyn_retain(scr_dyn_undefined()) : b; /* a hole reads as undefined */
+  return dyn_view_read(d, o, idx);
 }
 
 /* Write the value into the origin slot (i == len appends). The caller has
@@ -363,7 +386,7 @@ static void dyn_view_impl_after(ScrDyn *d, const char *method, size_t argc) {
 
 static const ScrDynViewOps scr_dyn_view_impl = {
     dyn_view_impl_sync, dyn_view_impl_sync_force, dyn_view_impl_sync_deep,
-    dyn_view_impl_key_set, dyn_view_impl_live, dyn_view_impl_before, dyn_view_impl_after,
+    dyn_view_impl_key_set, dyn_view_impl_live, dyn_view_impl_before, dyn_view_impl_after, dyn_view_impl_at,
 };
 
 void scr_dyn_view_install(void) { scr_dyn_view_ops = &scr_dyn_view_impl; }
