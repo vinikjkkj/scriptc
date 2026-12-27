@@ -1,5 +1,5 @@
-/* MBEDTLS_CHACHA20_ALT: ChaCha20 (RFC 8439) eight blocks at once with AVX2 where the CPU has it, else four at once with SSSE3 (inside
- * the x86-64-v2 baseline). The argument checks, the partial blocks and the counter exhaustion follow mbedTLS 3.6's chacha20.c. Constant
+/* MBEDTLS_CHACHA20_ALT: ChaCha20 (RFC 8439) sixteen blocks at once with AVX-512 or eight with AVX2 where the CPU has them, else four
+ * at once with SSSE3 (inside the x86-64-v2 baseline). The argument checks, the partial blocks and the counter exhaustion follow mbedTLS 3.6's chacha20.c. Constant
  * time: additions, XORs and fixed rotations, no table and no secret-dependent branch. */
 #define MBEDTLS_ALLOW_PRIVATE_ACCESS
 #include "mbedtls/build_info.h"
@@ -140,30 +140,86 @@ __attribute__((target("avx2"))) static void scr_cc_blocks8(uint32_t state[16], c
   _mm256_zeroupper();
 }
 
+/* clang 18 and later split the 512-bit registers into their own feature, which the releases up to 21 want named when the target CPU lacks it */
+#if defined(__clang__) && __clang_major__ >= 18 && __clang_major__ < 22
+#define SCR_CC_AVX512 __attribute__((target("avx512f,evex512")))
+#else
+#define SCR_CC_AVX512 __attribute__((target("avx512f")))
+#endif
+
+SCR_CC_AVX512 static void scr_cc_blocks16(uint32_t state[16], const unsigned char *in, unsigned char *out, size_t groups) {
+  __m512i x[16], s[16];
+#define A16(a, b) _mm512_add_epi32(a, b)
+#define X16(a, b) _mm512_xor_si512(a, b)
+#define Z16(v) _mm512_rol_epi32(v, 16)
+#define Z12(v) _mm512_rol_epi32(v, 12)
+#define Z8(v) _mm512_rol_epi32(v, 8)
+#define Z7(v) _mm512_rol_epi32(v, 7)
+#define QR16(a, b, c, d) SCR_CC_QR(A16, X16, Z16, Z12, Z8, Z7, a, b, c, d)
+  for (; groups > 0; groups--, in += 1024, out += 1024, state[12] += 16) {
+    for (int i = 0; i < 16; i++) s[i] = _mm512_set1_epi32((int)state[i]);
+    s[12] = _mm512_add_epi32(s[12], _mm512_setr_epi32(0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15));
+    for (int i = 0; i < 16; i++) x[i] = s[i];
+    SCR_CC_ROUNDS(QR16, x)
+    for (int i = 0; i < 16; i++) x[i] = _mm512_add_epi32(x[i], s[i]);
+    /* transposed within the 128-bit lanes: q[g][j] holds in lane l the words 4g..4g+3 of block 4l+j */
+    __m512i q[4][4];
+    for (int g = 0; g < 4; g++) {
+      const __m512i ab0 = _mm512_unpacklo_epi32(x[4 * g], x[4 * g + 1]), ab1 = _mm512_unpackhi_epi32(x[4 * g], x[4 * g + 1]);
+      const __m512i cd0 = _mm512_unpacklo_epi32(x[4 * g + 2], x[4 * g + 3]), cd1 = _mm512_unpackhi_epi32(x[4 * g + 2], x[4 * g + 3]);
+      q[g][0] = _mm512_unpacklo_epi64(ab0, cd0), q[g][1] = _mm512_unpackhi_epi64(ab0, cd0);
+      q[g][2] = _mm512_unpacklo_epi64(ab1, cd1), q[g][3] = _mm512_unpackhi_epi64(ab1, cd1);
+    }
+    /* and the lanes transposed: whole blocks */
+    for (int j = 0; j < 4; j++) {
+      const __m512i t0 = _mm512_shuffle_i32x4(q[0][j], q[1][j], 0x44), t1 = _mm512_shuffle_i32x4(q[0][j], q[1][j], 0xee);
+      const __m512i t2 = _mm512_shuffle_i32x4(q[2][j], q[3][j], 0x44), t3 = _mm512_shuffle_i32x4(q[2][j], q[3][j], 0xee);
+      const __m512i blk[4] = {_mm512_shuffle_i32x4(t0, t2, 0x88), _mm512_shuffle_i32x4(t0, t2, 0xdd),
+                              _mm512_shuffle_i32x4(t1, t3, 0x88), _mm512_shuffle_i32x4(t1, t3, 0xdd)};
+      for (int l = 0; l < 4; l++) {
+        const size_t at = 64 * (size_t)(4 * l + j);
+        _mm512_storeu_si512((void *)(out + at), _mm512_xor_si512(_mm512_loadu_si512((const void *)(in + at)), blk[l]));
+      }
+    }
+  }
+  mbedtls_platform_zeroize(x, sizeof x);
+  mbedtls_platform_zeroize(s, sizeof s);
+  _mm256_zeroupper();
+}
+
 /* AVX2 with the OS saving the ymm registers. SCR_CHACHA_NO_AVX2 builds the four-block path alone, for its test. */
-static int scr_cc_probe_avx2(void) {
+/* The widest path: 512, 256 or 128. AVX-512 needs the OS to save the opmask and all of the zmm state (XCR0 bits 5..7), not only the
+ * CPUID bit. */
+static int scr_cc_probe(void) {
 #if defined(SCR_CHACHA_NO_AVX2)
-  return 0;
+  return 128;
 #else
   unsigned a = 0, b = 0, c = 0, d = 0;
   __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0u), "c"(0u));
-  if (a < 7) return 0;
+  if (a < 7) return 128;
   __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(1u), "c"(0u));
-  if (((c >> 27) & 1) == 0 || ((c >> 28) & 1) == 0) return 0; /* OSXSAVE, AVX */
+  if (((c >> 27) & 1) == 0 || ((c >> 28) & 1) == 0) return 128; /* OSXSAVE, AVX */
   unsigned lo = 0, hi = 0;
   __asm__ volatile("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0u));
-  if ((lo & 6u) != 6u) return 0;
+  if ((lo & 6u) != 6u) return 128;
   __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(7u), "c"(0u));
-  return (int)((b >> 5) & 1);
+  if (((b >> 5) & 1) == 0) return 128;
+#if !defined(SCR_CHACHA_NO_AVX512)
+  if (((b >> 16) & 1) != 0 && (lo & 0xe0u) == 0xe0u) return 512;
+#endif
+  return 256;
 #endif
 }
 
-/* Asked once; scr_poly1305_alt.c asks too. */
-int scr_cc_has_avx2(void) {
-  static int avx2 = -1;
-  if (avx2 < 0) avx2 = scr_cc_probe_avx2();
-  return avx2;
+/* Asked once; scr_poly1305_alt.c and the test ask too. */
+int scr_cc_width(void) {
+  static int width = 0;
+  if (width == 0) width = scr_cc_probe();
+  return width;
 }
+
+/* From this many bytes the sixteen-block path is taken. */
+#define SCR_CC_WIDE_MIN 1024
 
 int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx, size_t size, const unsigned char *input, unsigned char *output) {
   /* mbedtls_chacha20_check_counter_wrap, which chachapoly.c leaves to the replacement */
@@ -185,7 +241,12 @@ int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx, size_t size, const un
     if (ctx->keystream_bytes_used == 64 && ctx->state[12] == 0) ctx->keystream_bytes_used = SCR_CC_EXHAUSTED;
   }
   if (size >= 256) {
-    if (size >= 512 && scr_cc_has_avx2()) {
+    if (size >= SCR_CC_WIDE_MIN && scr_cc_width() == 512) {
+      const size_t g = size / 1024;
+      scr_cc_blocks16(ctx->state, input, output, g);
+      input += 1024 * g, output += 1024 * g, size -= 1024 * g;
+    }
+    if (size >= 512 && scr_cc_width() >= 256) {
       const size_t g = size / 512;
       scr_cc_blocks8(ctx->state, input, output, g);
       input += 512 * g, output += 512 * g, size -= 512 * g;

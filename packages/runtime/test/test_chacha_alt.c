@@ -36,7 +36,10 @@ static void hex(const unsigned char *p, size_t n) {
 #define MAXLEN 16385 /* a TLS record of 16 KB, and one byte more */
 static unsigned char key[32], nonce[12], aad[64], plain[MAXLEN + 64], ref[MAXLEN + 64], out[MAXLEN + 64], back[MAXLEN + 64];
 
+int scr_cc_width(void); /* scr_chacha_alt.c */
+
 int main(void) {
+  printf("PATH %d\n", scr_cc_width());
 #if defined(__x86_64__) && !defined(MBEDTLS_CHACHA20_ALT)
 #error "the test must be built with scriptc's mbedtls config"
 #endif
