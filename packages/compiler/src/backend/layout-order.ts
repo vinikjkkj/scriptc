@@ -168,9 +168,9 @@ function splitLlvmDefines(ll: string[]): { blocks: { name: string; lines: string
   return cur !== null ? null : { blocks, rest };
 }
 
-/** `rest` with its `@sc_lit_N = internal global ...` definitions repartitioned in place (hot literals first, see above): the lines keep the slots they held. */
+/** `rest` with its `@sc_lit_N = internal constant ...` definitions repartitioned in place (hot literals first, see above): the lines keep the slots they held. */
 function hotLiteralsFirst(rest: string[], blocks: readonly { name: string; lines: string[] }[], order: LayoutOrder): string[] {
-  const LIT_DEF = /^@(sc_lit_\d+) = internal global /;
+  const LIT_DEF = /^@(sc_lit_\d+) = internal constant /;
   const slots: number[] = [];
   const defs: { sym: string; line: string }[] = [];
   const nonLit: string[] = [];
@@ -229,8 +229,8 @@ export function hotFirst<T>(items: readonly T[], symOf: (t: T) => string, cold: 
  * emitted text in `texts` (C units, or one LLVM IR file). Names a cold-only literal never appear: the linker leaves them after everything it was told. */
 export function hotLiteralNames(texts: readonly string[], kind: "c" | "llvm", order: LayoutOrder): string[] {
   const hot = new Set<string>();
-  const LIT_DECL = /^(?:extern |static )?SCR_STR_LIT\(\d+\) sc_lit_\d+/;
-  const LIT_DEF = /^@sc_lit_\d+ = internal global /;
+  const LIT_DECL = /^(?:extern |static )?const SCR_STR_LIT\(\d+\) sc_lit_\d+/;
+  const LIT_DEF = /^@sc_lit_\d+ = internal constant /;
   for (const text of texts) {
     if (kind === "llvm") {
       const parsed = splitLlvmDefines([text]);
