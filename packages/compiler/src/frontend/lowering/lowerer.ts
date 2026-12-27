@@ -12115,6 +12115,7 @@ export class Lowerer {
         if (dst.kind !== "array" || value.type.kind !== "array") throw new Error("lowerer bug: arr lift shape");
         const helper = this.arrayWidthHelper(value.type, dst, loc);
         if (!helper) throw new Error("lowerer bug: planned arr lift failed to intern");
+        if (this.onEdge === null && value.type.elem.kind === "record" && dst.elem.kind === "record") console.error(`[arrlift] ${loc.file}@${loc.start} ${value.type.elem.shapeId}->${dst.elem.shapeId} how=${this.widthLiftPlan(value.type.elem, dst.elem)?.how ?? "none"} index=${String(this.shapes.get(dst.elem.shapeId)?.indexValue !== undefined)}`);
         return { kind: "call", callee: helper, args: [value], type: dst, loc };
       }
       case "mapval": {
@@ -13349,6 +13350,7 @@ export class Lowerer {
       if (f !== undefined) reads.push({ tag, arm, type: f.type });
     });
     if (reads.length === 0) return;
+    console.error(`[unionview] ${loc.file}@${loc.start} ${e.kind} .${field} arms=${reads.length}`);
     const uT: IrType = { kind: "union", unionId: e.unionId };
     const u = temp(uT);
     const ref = (): IrExpr => ({ kind: "varRef", localId: u.id, type: uT, loc });
