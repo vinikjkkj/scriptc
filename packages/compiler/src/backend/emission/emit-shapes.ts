@@ -46,6 +46,11 @@ export const SRCPROTO_MEMBER = "sc_srcproto";
 /** The hidden member of a VIEW-capable shape (IrRecordShape.view): the dyn OBJECT the record is a view of,
  * NULL when the record was built any other way. Last in the struct, so no existing member moves. */
 export const VIEW_MEMBER = "sc_view";
+/** LAB ONLY. */
+export function scvCountC(tag: string, label: string): string {
+  const text = JSON.stringify(label.replace(/[^ -~]|%|\?/g, "_").slice(0, 300));
+  return `  { static unsigned long sc_n; sc_n++; if ((sc_n & (sc_n - 1)) == 0 || (sc_n & 255) == 0) fprintf(stderr, "${tag} %lu %s\\n", sc_n, ${text}); }`;
+}
 /** Test control (SCRIPTC_DYNVIEW_MUTANT=nounreg): leave the registry's release hooks out, so SCR_DYNVIEW_CHECK=1 has a missed hook to find. */
 const DYNVIEW_NOUNREG = process.env["SCRIPTC_DYNVIEW_MUTANT"] === "nounreg";
 /** The hidden member of a shape with several key orders (IrRecordShape.keyOrders): which one this instance was built in.
@@ -445,6 +450,7 @@ export interface ClassMeta {
           `  o->rc = 1;`,
           ...undefFieldInitC(s),
           ...(s.indexValue ? [`  o->${OVERFLOW_MEMBER} = ${overflowNewC(s)};`] : []),
+          ...(s.meta === null && s.view ? [scvCountC("SCVREC", s.comment)] : []),
           `  scr_obj_alloc_note();`,
           `  return o;`,
           `}`,
@@ -502,6 +508,7 @@ export interface ClassMeta {
         `  o->rc = 1;`,
         ...undefFieldInitC(s),
         ...(s.indexValue ? [`  o->${OVERFLOW_MEMBER} = ${overflowNewC(s)};`] : []),
+        ...(s.meta === null && s.view ? [scvCountC("SCVREC", s.comment)] : []),
         `  scr_obj_alloc_note();`,
         `  return o;`,
         `}`,
