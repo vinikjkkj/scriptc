@@ -21470,6 +21470,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27610-array-patterns-over-any-report-a-non-iterable-like-node.ts": {
+   "order": [
+    "<repo>/tests/corpus/27610-array-patterns-over-any-report-a-non-iterable-like-node.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2762-prototype-chain.js": {
    "order": [
     "<repo>/tests/corpus/2762-prototype-chain.js"
