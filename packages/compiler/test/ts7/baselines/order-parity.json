@@ -32848,6 +32848,72 @@
     "<repo>/tests/corpus/27995-an-optional-chain-reads-its-local-receiver-in-place.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27802-view-union-arm.ts": {
+   "order": [
+    "<repo>/tests/corpus/27802-view-union-arm.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27803-view-union-element.ts": {
+   "order": [
+    "<repo>/tests/corpus/27803-view-union-element.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27804-view-union-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/27804-view-union-collected.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27805-view-union-keyget.ts": {
+   "order": [
+    "<repo>/tests/corpus/27805-view-union-keyget.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27806-view-elem-nullable.ts": {
+   "order": [
+    "<repo>/tests/corpus/27806-view-elem-nullable.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27807-view-elem-class.ts": {
+   "order": [
+    "<repo>/tests/corpus/27807-view-elem-class.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27808-view-elem-tuple.ts": {
+   "order": [
+    "<repo>/tests/corpus/27808-view-elem-tuple.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27809-view-elem-surfaces.ts": {
+   "order": [
+    "<repo>/tests/corpus/27809-view-elem-surfaces.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27810-view-elem-dynamic.ts": {
+   "order": [
+    "<repo>/tests/corpus/27810-view-elem-dynamic.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27811-view-elem-nested.ts": {
+   "order": [
+    "<repo>/tests/corpus/27811-view-elem-nested.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27812-view-elem-mapvalue.ts": {
+   "order": [
+    "<repo>/tests/corpus/27812-view-elem-mapvalue.ts"
+   ],
+   "diags": []
   }
  }
 }
