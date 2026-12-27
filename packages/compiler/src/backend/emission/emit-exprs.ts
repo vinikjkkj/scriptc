@@ -1123,8 +1123,11 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         switch (method) {
           case "length":
             return E.newTemp(e.type, `scr_str_utf16_len(${r.name})`);
-          case "charCodeAt":
-            return E.newTemp(e.type, `scr_str_char_code_at(${r.name}, ${args[0]!.name})`);
+          case "charCodeAt": {
+            if (e.asciiSpan === undefined) return E.newTemp(e.type, `scr_str_char_code_at(${r.name}, ${args[0]!.name})`);
+            const span = E.emitExpr({ kind: "varRef", localId: e.asciiSpan, type: F64, loc: e.loc });
+            return E.newTemp(e.type, `scr_str_code_in_span(${r.name}, ${args[0]!.name}, ${span.name})`);
+          }
           case "charAt":
             return E.newTemp(e.type, `scr_str_char_at(${r.name}, ${args[0]!.name})`);
           case "indexOf":
@@ -7710,6 +7713,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_bytes_mark_dataview(${arg(0)})`);
           case "bytes.isDataView":
             return finish(`scr_bytes_is_dataview(${arg(0)})`);
+          case "str.asciiSpan":
+            return finish(`scr_str_ascii_span(${arg(0)})`);
           case "bytes.isBuffer":
             return finish(`scr_bytes_is_buffer(${arg(0)}, ${arg(1)})`);
           case "dyn.isBuffer":
