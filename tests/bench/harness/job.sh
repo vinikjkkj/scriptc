@@ -65,12 +65,16 @@ trap finish EXIT
 if [ -n "${MEMCHECK:-}" ]; then
   sudo apt-get update -q >/dev/null && sudo apt-get install -y -q valgrind >/dev/null || { echo "MEMCHECK: no valgrind"; exit 1; }
   for side in "${sides[@]}"; do
-    $BENCH_NODE "$(cli_of $side)" build "$WT_DIR/$MEMCHECK" -o "$BENCH_WORK/mc-$side" > "$BENCH_WORK/mc-$side.build.log" 2>&1 || { tail -20 "$BENCH_WORK/mc-$side.build.log"; exit 1; }
+    $BENCH_NODE "$(cli_of $side)" build "$WT_DIR/$MEMCHECK" --keep-c -o "$BENCH_WORK/mc-$side" > "$BENCH_WORK/mc-$side.build.log" 2>&1 || { tail -20 "$BENCH_WORK/mc-$side.build.log"; exit 1; }
     valgrind --track-origins=yes --log-file="$BENCH_WORK/mc-$side.vg" "$BENCH_WORK/mc-$side" > "$BENCH_WORK/mc-$side.out"; rc=$?
     { echo "MEMCHECK $side rc=$rc uninit_reports=$(grep -c 'uninitialised value(s)' "$BENCH_WORK/mc-$side.vg") output=$(tr '\n' '|' < "$BENCH_WORK/mc-$side.out")"
       grep -E -A3 'uninitialised value\(s\)' "$BENCH_WORK/mc-$side.vg" | head -30 | sed "s/^/MEMCHECK $side /"
       grep 'ERROR SUMMARY' "$BENCH_WORK/mc-$side.vg" | sed "s/^/MEMCHECK $side /"; } | tee -a "$ART/memcheck.txt"
     cp "$BENCH_WORK/mc-$side.vg" "$ART/"
+    # the code at an invalid read: its disassembly, and the lines of the emitted C around the keyed set
+    objdump -d --no-show-raw-insn --disassemble=scr_weak_dyn_set "$BENCH_WORK/mc-$side" > "$ART/weakset-$side.s"; [ "$side" = cand ] && sed "s/^/ASM /" "$ART/weakset-$side.s" | head -150
+    find "$BENCH_WORK" -maxdepth 3 -name '*.c' -path "*mc-$side*" -exec cp {} "$ART/mc-$side.c" \; ; [ -f "$ART/mc-$side.c" ] || find . "$BENCH_WORK" /tmp -maxdepth 4 -name "*.c" -newer "$BENCH_WORK/mc-$side.build.log" 2>/dev/null | head -5
+    [ "$side" = cand ] && [ -f "$ART/mc-$side.c" ] && grep -n -B12 -A4 "scr_weak_dyn_set(" "$ART/mc-$side.c" | head -60 | sed "s/^/CSRC /"
   done
   exit 0
 fi
