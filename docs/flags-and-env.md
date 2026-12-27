@@ -421,6 +421,8 @@ These are read by the runtime inside every compiled executable (`getenv`), in ad
 | `SCR_HEAP_TRIM_CENSUS` | runtime | debug/lab | Enable the Windows heap census of the trim window. | any value (even empty) turns it on. |
 | `SCR_HEAP_TRIM_MS` | runtime | tuning knob | Window, in milliseconds, of the idle `malloc_trim`: glibc returns the free memory a burst left in its arenas at most this often while the loop is idle. `0` restores the pre-trim runtime exactly. | 1000 on glibc, 0 elsewhere; an integer ≥ 0. |
 | `SCR_HEAP_TRIM_STAT` | runtime | debug/lab | Print a line per trim window. | any value (even empty) turns it on. |
+| `SCR_IDLE_COLLECT` | runtime | tuning knob | One cycle-collector pass when the event loop has been quiet for 100 ms with enough candidates waiting, followed by the text drop. `0` leaves candidates to the between-turns pass alone. | on; `0` off. |
+| `SCR_IDLE_COLLECT_STAT` | runtime | debug/lab | Print one line per quiet pass: candidates, nodes freed, live nodes and the next backoff. | off; an integer, non-zero turns it on. |
 | `SCR_LAYOUT_PROFILE_OUT` | runtime | debug/lab | Where a `--layout-profile` binary writes its profile at exit. | `scr-layout-profile.txt`. |
 | `SCR_LAYOUT_PROFILE_PID` | runtime | debug/lab | File a `--layout-profile` binary writes its process id to at startup, so a driver behind a wrapper can send it `SIGUSR1`. | unset = none. |
 | `SCR_MAP_SHRINK` | runtime | tuning knob | Idle shrinking of grown `Map`/`Set` tables. | on; only the exact value `0` turns it off. |
