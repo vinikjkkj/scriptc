@@ -88,6 +88,8 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   case "$rig" in *114) sha=cdd1464f09f5ccd9944e501be2902a059efc8c76 ;; *) sha=1147011e218eff028b4b7ebcbf7aa7a3f8dc7284 ;; esac
   mkdir -p "$rig/tree"
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
+  # Does the RSS of five sessions plateau: twenty rounds of reconnects, SOCKS beside HTTPS, both arms.
+  [ "$driver" = zapo-proxy114long ] && export ZAPO_KINDS="https socks" ZAPO_ROUNDS=20 ZAPO_CASES="1:1024 5:1024"
   # The leak hunt: ours alone under the heap map (or, built -asan, under the RC audit), rounds of reconnects.
   if [ "${driver#zapo-proxy114leak}" != "$driver" ]; then
     export ZAPO_KINDS=socks
