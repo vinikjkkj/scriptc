@@ -1,6 +1,7 @@
+// Wide carries bytes: such a record is copied field by field where it narrows, and only the grant judged here keeps the object.
 // Every way a narrowed record can be used, one shape each: the ones that only read declared members, and the ones something could
 // see the object through. The output is Node's whichever way a shape is decided; tests/harness/view-read-only.test.ts judges which.
-type Wide = { id: string; extra: string; k01: number; k02: number; k03: number; k04: number; k05: number; k06: number; k07: number; k08: number; k09: number; k10: number; k11?: number; k12: number; k13: number; k14: number; k15: number; k16: number; k17: number; k18: number; k19: number; k20: number; k21: number; k22: number; k23: number; k24: number }
+type Wide = { id: string; extra: string; raw: Uint8Array; k01: number; k02: number; k03: number; k04: number; k05: number; k06: number; k07: number; k08: number; k09: number; k10: number; k11?: number; k12: number; k13: number; k14: number; k15: number; k16: number; k17: number; k18: number; k19: number; k20: number; k21: number; k22: number; k23: number; k24: number }
 type T01 = Pick<Wide, 'id' | 'k01'>
 type T02 = Pick<Wide, 'id' | 'k02'>
 type T03 = Pick<Wide, 'id' | 'k03'>
@@ -31,6 +32,7 @@ function decode(): Wide {
   const source = Object.create(defaults as object) as Record<string, unknown>
   source.id = 'x'
   source.extra = 'kept'
+  source.raw = new Uint8Array([1, 2])
   for (const k of ['k01', 'k02', 'k03', 'k04', 'k05', 'k06', 'k07', 'k08', 'k09', 'k10', 'k11', 'k12', 'k13', 'k14', 'k15', 'k16', 'k17', 'k18', 'k19', 'k20', 'k21', 'k22', 'k23', 'k24']) source[k] = k.length
   const made: unknown = source
   return made as Wide

@@ -1,10 +1,13 @@
+// Wide carries bytes: such a record is copied field by field where it narrows, and only the grant judged here keeps the object.
 // The outer narrowed record is only read, but what it holds is narrowed too: the nested record and the elements of the array must
 // still be the objects they were, with every member.
-type Wide = { id: string; inner: { p: number; q: number }; list: { r: number; s: number }[]; extra: string }
+type Wide = { id: string; inner: { p: number; q: number }; list: { r: number; s: number }[]; extra: string; raw: Uint8Array }
 type Narrow = { id: string; inner: { p: number }; list: { r: number }[] }
 
 function decode(): Wide {
-  const made: unknown = JSON.parse('{"id":"x","inner":{"p":1,"q":2},"list":[{"r":3,"s":4}],"extra":"e"}')
+  const source = JSON.parse('{"id":"x","inner":{"p":1,"q":2},"list":[{"r":3,"s":4}],"extra":"e"}') as Record<string, unknown>
+  source.raw = new Uint8Array([1, 2])
+  const made: unknown = source
   return made as Wide
 }
 

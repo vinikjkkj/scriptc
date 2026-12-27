@@ -1,6 +1,7 @@
+// Wide carries bytes: such a record is copied field by field where it narrows, and only the grant judged here keeps the object.
 // A view record narrowed into a type that drops members. A callee that only reads members cannot tell a copy from the object;
 // one that enumerates, asks `in`, serialises, spreads, stores, returns or writes can, and must see the object.
-type Wide = { id: string; name: string; a: number; b: number; c: number; d: number; e: number; f: number; g: number; extra: string }
+type Wide = { id: string; name: string; a: number; b: number; c: number; d: number; e: number; f: number; g: number; extra: string; raw: Uint8Array }
 type OnlyRead = Pick<Wide, 'id' | 'name'>
 type Keys = Pick<Wide, 'id' | 'a'>
 type Has = Pick<Wide, 'id' | 'b'>
@@ -15,6 +16,7 @@ function decode(): Wide {
   const source = Object.create(defaults as object) as Record<string, unknown>
   source.id = 'x'
   source.extra = 'kept'
+  source.raw = new Uint8Array([1, 2])
   source.name = 'n'
   for (const k of ['a', 'b', 'c', 'd', 'e', 'f']) source[k] = k.length
   const made: unknown = source
