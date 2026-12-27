@@ -1601,9 +1601,9 @@ ScrStr *scr_str_concat(ScrStr *a, ScrStr *b) {
 /* N-ARY CONCAT: `a + b + c + ...` in ONE expression (a template literal is one) reaches here as ONE call instead of a left fold of scr_str_concat.
  * The fold allocates every intermediate and, for any result of 512 bytes or more, sizes each one +50%, so the final string carried up to 5 KB of
  * capacity nothing ever filled (mysql bench: 1,029 SQL texts of 16,416 B holding 11.1 KB). Here the total is known before the first copy, so the
- * result is allocated EXACT and copied once. A result in the interning range (16..128 bytes) or a chain with a sole-owner left operand that has the
- * room keeps the exact fold semantics, so the intern table and the in-place append arm behave as they did. The accumulator form `s += x` is the
- * BINARY scr_str_concat and is not touched. Operands are borrowed, the result is +1, like scr_str_concat. */
+ * result is allocated EXACT and copied once. A result of at most SCR_STR_INTERN_MAXLEN bytes is joined once too (scr_str_concat_short below). A chain
+ * whose sole-owner left operand has the room keeps the exact fold semantics, so the in-place append arm behaves as it did. The accumulator form
+ * `s += x` is the BINARY scr_str_concat and is not touched. Operands are borrowed, the result is +1, like scr_str_concat. */
 static ScrStr *scr_str_concat_fold(ScrStr *const *ops, size_t n) {
   ScrStr *acc = scr_str_concat(ops[0], ops[1]);
   for (size_t i = 2; i < n; i++) {
@@ -1612,6 +1612,38 @@ static ScrStr *scr_str_concat_fold(ScrStr *const *ops, size_t n) {
     acc = next;
   }
   return acc;
+}
+
+/* A short chain (at most SCR_STR_INTERN_MAXLEN bytes, no lone surrogate): one probe of the intern table for the WHOLE text, one block, one copy of
+ * each part. Folding it pairwise probed the table for every prefix nothing would ever ask for, rehashed each one to evict it before appending to it,
+ * and left the final, appended-to string out of the table: a `${user}|${server}|${device}` row key was four concats. */
+static ScrStr *scr_str_concat_short(ScrStr *const *ops, size_t n, size_t total) {
+  /* One part holds all the bytes: a string has no identity, so that part is the answer. */
+  for (size_t i = 0; i < n; i++)
+    if ((size_t)ops[i]->len == total) return scr_str_retain(ops[i]);
+  unsigned islot = 0;
+  const bool iwant = total >= SCR_STR_INTERN_MINLEN && scr_str_intern_on();
+  char joined[SCR_STR_INTERN_MAXLEN];
+  size_t off = 0;
+  for (size_t i = 0; i < n; i++) {
+    memcpy(joined + off, ops[i]->data, ops[i]->len);
+    off += ops[i]->len;
+  }
+  if (iwant) {
+    ScrStr *hit = scr_str_intern_get(joined, total, NULL, 0, &islot);
+    if (hit != NULL) return hit;
+  }
+  /* The slack the last concat of the fold gave, for a later `+` that appends to this result. */
+  size_t newcap = total;
+#if SCR_STR_CHAIN_SLACK
+  newcap = total + scr_str_slack();
+#endif
+  ScrStr *s = scr_str_take_spare(total);
+  if (!s) s = scr_str_alloc(total, newcap);
+  memcpy(s->data, joined, total);
+  s->data[total] = '\0';
+  if (iwant) scr_str_intern_put(islot, s);
+  return s;
 }
 
 static ScrStr *scr_str_concat_n(ScrStr *const *ops, size_t n) {
@@ -1626,9 +1658,9 @@ static ScrStr *scr_str_concat_n(ScrStr *const *ops, size_t n) {
     for (size_t i = 0; i < n; i++)
       if (scr_str_halved(ops[i])) return scr_str_join_halves(ops, n);
   }
-  if (total <= SCR_STR_INTERN_MAXLEN) return scr_str_concat_fold(ops, n);
   ScrStr *a = ops[0];
   if (a->rc == 1 && a->cap >= total && a->cap < 0xFFFD0000u) return scr_str_concat_fold(ops, n);
+  if (total <= SCR_STR_INTERN_MAXLEN) return scr_str_concat_short(ops, n, total);
   const bool memo = total >= SCR_STR_MEMO_MIN && total <= SCR_STR_MEMO_MAX;
   if (memo) {
     ScrStr *m = scr_str_memo_find(ops, n, total);
