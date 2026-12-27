@@ -190,8 +190,8 @@ export function emitStableReceiver(E: CEmitter, receiver: IrExpr, following: IrE
  * straight out of the binding (no retain, no frame entry, so no release). The binding owns the value for the whole expression, which is
  * only true while nothing can overwrite it: a NON-BOXED local is nameable from this function alone (a capture would have boxed it), so
  * no call and no getter can reassign it, and the writes spelled inside the expression are what `isStableReceiverOperand` rules out in
- * `following` (the operands evaluated after this one). Globals are refused: any callee can reassign a global. Everything else falls back
- * to the owned temp, so the conservative answer is the old code. */
+ * `following` (the operands evaluated after this one). A module `const` (IrGlobal.fixed) has no writer besides its declaration and is
+ * borrowed the same way; every other global is refused, since any callee can reassign one. Everything else falls back to the owned temp, so the conservative answer is the old code. */
 export function emitBorrowedLocal(E: CEmitter, operand: IrExpr, following: IrExpr[]): Temp {
   if (
     operand.kind === "varRef" &&
@@ -203,6 +203,8 @@ export function emitBorrowedLocal(E: CEmitter, operand: IrExpr, following: IrExp
     if (local !== undefined && !local.boxed && !local.tdz && !E.globalsById.has(operand.localId)) {
       return E.newBorrowedTemp(operand.type, mangleLocal(operand.localId));
     }
+    const global = local === undefined ? E.globalsById.get(operand.localId) : undefined;
+    if (global?.fixed && !global.tdz && !global.unattached) return E.newBorrowedTemp(operand.type, mangleGlobal(operand.localId));
   }
   return E.emitExpr(operand);
 }
