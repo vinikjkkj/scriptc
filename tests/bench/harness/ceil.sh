@@ -21,7 +21,7 @@ if [ "${CEIL:-}" = protorows ]; then
     for sw in 0 1; do
       for be in c llvm; do
         if ! SCRIPTC_PROTOCLASS=$sw SCRIPTC_PROTOCLASS_WHY=1 "$BENCH_NODE" "$cli" build "$f" --backend $be -o row.bin >"$n-$sw-$be.log" 2>&1; then
-          echo "ROW $n sw=$sw $be BUILDFAIL $(grep -m2 'error' "$n-$sw-$be.log" | sed -E 's/^[^ ]+ - //' | cut -c1-160 | tr '\n' ' ')"; continue
+          echo "ROW $n sw=$sw $be BUILDFAIL"; grep -m3 'error' "$n-$sw-$be.log" | cut -c1-400 | sed "s/^/ERR $n sw=$sw $be /"; continue
         fi
         timeout 20 ./row.bin >"$n-$sw-$be.out" 2>&1; rc=$?
         if cmp -s "$n.node" "$n-$sw-$be.out"; then echo "ROW $n sw=$sw $be SAME"
