@@ -1407,10 +1407,68 @@ static double dyn_bufnum_arg(ScrDyn *const *args, size_t argc, size_t i, double 
   return d;
 }
 
+/* The accepted case of a Buffer accessor, with every argument already a number: a write whose value is inside the width's range and whose
+ * offset is an integer inside the buffer, or a read at such an offset, stores or loads here and answers without the argument conversions and
+ * the validation ladder of scr_bytes. It decides nothing else: any other shape (a non-number argument, NaN, a value or offset out of range, a
+ * fractional offset or byteLength) returns false and takes the general path, which owns every error and coercion. A fractional VALUE in range
+ * truncates toward zero there and here. */
+static bool dyn_buf_num_fast(ScrBytes *b, const DynBufNum *row, ScrDyn *const *args, size_t argc, double *out) {
+  const size_t first = row->write ? 1u : 0u;
+  if (argc <= first + (row->var ? 1u : 0u) || args[first]->kind != SCR_DYN_NUM) return false;
+  if (row->write && args[0]->kind != SCR_DYN_NUM) return false;
+  size_t width;
+  bool sign, real = false;
+  if (row->var) {
+    if (args[first + 1u]->kind != SCR_DYN_NUM) return false;
+    const double n = args[first + 1u]->v.num;
+    if (!(n >= 1 && n <= 6) || n != (double)(size_t)n) return false;
+    width = (size_t)n;
+    sign = row->sign;
+  } else {
+    switch (row->kind) {
+      case SCR_BN_U8: width = 1; sign = false; break;
+      case SCR_BN_I8: width = 1; sign = true; break;
+      case SCR_BN_U16: width = 2; sign = false; break;
+      case SCR_BN_I16: width = 2; sign = true; break;
+      case SCR_BN_U32: width = 4; sign = false; break;
+      case SCR_BN_I32: width = 4; sign = true; break;
+      default: width = row->kind == SCR_BN_F64 ? 8 : 4; sign = false; real = true; break;
+    }
+    if (real) return false; /* floats keep the general path: NaN canonicalisation lives there */
+  }
+  const double off = args[first]->v.num;
+  if (!(off >= 0 && off <= (double)b->len - (double)width) || off != (double)(size_t)off) return false;
+  uint8_t *p = b->data + (size_t)off;
+  if (row->write) {
+    const double v = args[0]->v.num;
+    const uint64_t span = (uint64_t)1 << (8 * width);
+    const double max = sign ? (double)(span / 2 - 1) : (double)(span - 1);
+    const double min = sign ? -(double)(span / 2) : 0;
+    if (!(v >= min && v <= max)) return false;
+    const uint64_t u = (uint64_t)(int64_t)v;
+    if (row->le) {
+      for (size_t i = 0; i < width; i++) p[i] = (uint8_t)(u >> (8 * i));
+    } else {
+      for (size_t i = 0; i < width; i++) p[width - 1 - i] = (uint8_t)(u >> (8 * i));
+    }
+    *out = off + (double)width;
+    return true;
+  }
+  uint64_t u = 0;
+  if (row->le) {
+    for (size_t i = 0; i < width; i++) u |= (uint64_t)p[i] << (8 * i);
+  } else {
+    for (size_t i = 0; i < width; i++) u |= (uint64_t)p[width - 1 - i] << (8 * i);
+  }
+  *out = sign && (u & ((uint64_t)1 << (8 * width - 1))) ? (double)(int64_t)(u - ((uint64_t)1 << (8 * width))) : (double)u;
+  return true;
+}
+
 static ScrDyn *dyn_buf_num_call(ScrDyn *recv, const DynBufNum *row, ScrDyn *const *args, size_t argc, const char *what) {
   bool bad = false;
   ScrBytes *b = recv->v.bytes;
   double r;
+  if (dyn_buf_num_fast(b, row, args, argc, &r)) return scr_dyn_new_num(r);
   if (row->var) {
     if (row->write) {
       double v = dyn_bufnum_arg(args, argc, 0, (double)NAN, &bad); /* the VALUE of a write has no default: absent/undefined is ToNumber(undefined) = NaN (zero for an integer write, the NaN pattern for a float write) */
