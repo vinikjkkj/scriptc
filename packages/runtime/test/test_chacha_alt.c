@@ -81,7 +81,7 @@ int main(void) {
     mbedtls_poly1305_init(&p);
     mbedtls_poly1305_starts(&p, key);
     for (size_t at = 0; at < len;) {
-      size_t take = n % 2 == 0 ? len - at : 1 + next(n % 5 == 0 ? 300 : 40);
+      size_t take = n % 2 == 0 ? len - at : 1 + next(n % 5 == 0 ? 1100 : 40);
       if (take > len - at) take = len - at;
       mbedtls_poly1305_update(&p, plain + shift + at, take);
       at += take;
@@ -91,12 +91,13 @@ int main(void) {
     ref_poly1305_mac(key, plain + shift, len, want);
     check("poly1305", n, memcmp(mac, want, 16) == 0);
     /* limbs at their largest: an all-ones message under an all-ones key */
-    if (n < 300) {
-      memset(back, 0xff, n);
+    if (n < 600 || (n > 4096 && n < 4105)) {
+      const size_t ones_len = n < 600 ? n : len;
+      memset(back, 0xff, ones_len);
       unsigned char ones[32];
       memset(ones, 0xff, sizeof ones);
-      mbedtls_poly1305_mac(ones, back, n, mac);
-      ref_poly1305_mac(ones, back, n, want);
+      mbedtls_poly1305_mac(ones, back, ones_len, mac);
+      ref_poly1305_mac(ones, back, ones_len, want);
       check("poly1305 all ones", n, memcmp(mac, want, 16) == 0);
     }
   }

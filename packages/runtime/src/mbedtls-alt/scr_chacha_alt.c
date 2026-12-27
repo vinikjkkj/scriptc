@@ -158,7 +158,12 @@ static int scr_cc_probe_avx2(void) {
 #endif
 }
 
-static int scr_cc_avx2 = -1;
+/* Asked once; scr_poly1305_alt.c asks too. */
+int scr_cc_has_avx2(void) {
+  static int avx2 = -1;
+  if (avx2 < 0) avx2 = scr_cc_probe_avx2();
+  return avx2;
+}
 
 int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx, size_t size, const unsigned char *input, unsigned char *output) {
   /* mbedtls_chacha20_check_counter_wrap, which chachapoly.c leaves to the replacement */
@@ -180,9 +185,7 @@ int mbedtls_chacha20_update(mbedtls_chacha20_context *ctx, size_t size, const un
     if (ctx->keystream_bytes_used == 64 && ctx->state[12] == 0) ctx->keystream_bytes_used = SCR_CC_EXHAUSTED;
   }
   if (size >= 256) {
-    int avx2 = scr_cc_avx2;
-    if (avx2 < 0) scr_cc_avx2 = avx2 = scr_cc_probe_avx2();
-    if (avx2 && size >= 512) {
+    if (size >= 512 && scr_cc_has_avx2()) {
       const size_t g = size / 512;
       scr_cc_blocks8(ctx->state, input, output, g);
       input += 512 * g, output += 512 * g, size -= 512 * g;
