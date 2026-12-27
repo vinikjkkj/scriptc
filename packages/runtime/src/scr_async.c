@@ -12,6 +12,9 @@
  *   RC audit downgrades to a note in that case.
  */
 #define _XOPEN_SOURCE 700
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE 1 /* dl_iterate_phdr (the quiet drop) */
+#endif
 #ifndef _DEFAULT_SOURCE
 #define _DEFAULT_SOURCE 1 /* madvise and MADV_* under glibc, which _XOPEN_SOURCE alone hides */
 #endif
@@ -2316,6 +2319,10 @@ static void scr_heap_trim_line(const char *const *labels, const size_t *vals,
 /* One trim window. Called from the sleep seam in scr_loop_run with the
  * loop's own scr_now_ms(), passed in rather than re-read so the window
  * boundary lines up with the turn the caller is timing. */
+/* How long the loop must stay quiet before it collects what its last turns left (scr_collect_cycles_quiet) and drops what they faulted in. Above
+ * the gap between the replies of a loaded program, far below what a person notices. */
+#define SCR_IDLE_COLLECT_MS 100.0
+
 #if defined(__linux__) && defined(__GLIBC__)
 /* -- Executable-text drop at the first idle seam (Linux) ------------------------------------------------------
  * The program's own text is mapped file-backed and read-only, and the kernel maps it in 64 KiB fault-around runs,
@@ -2417,6 +2424,7 @@ static size_t scr_text_scan(bool drop) {
 }
 
 #include <link.h>
+#include <sys/auxv.h>
 #include <sys/resource.h>
 
 static bool scr_has_textrel(void) {
@@ -2598,6 +2606,74 @@ static void scr_text_drop_run(double now, long flt) {
     if (scr_text_drop_n == 1) { fputs(" relaDynKiBReleased ", stderr); fputs(scr_utoa(scr_rela_released_kib, nb), stderr); }
     fputs("\n", stderr);
   }
+}
+/* -- The quiet drop (Linux, glibc) ----------------------------------------------------------------------------------
+ * The text drop above returns the executable's code. A connected program that is only waiting also keeps resident the constants and unwind
+ * tables of the executable and the code and constants of its shared libraries, all clean file pages. When the loop has been quiet for
+ * SCR_IDLE_COLLECT_MS, every load segment without PF_W of every loaded object is dropped, the code included (which also covers a text drop
+ * that the interval skipped just before a long sleep). A segment without PF_W was never written and never relocated, so DONTNEED only costs
+ * a fault from the page cache; an object with text relocations and the vDSO are left alone. This lowers RSS, not system memory: the pages
+ * stay in the page cache. It never fires under load (the loop is not quiet), and a drop that is woken within SCR_ROM_SOON_MS doubles the
+ * quiet time of the next one, up to 16 times (1.6 s), so traffic more often than that stops paying the refault and slower traffic still drops between messages. SCR_IDLE_ROM=0 turns it off. */
+#define SCR_ROM_SHIFT_MAX 4u
+#define SCR_ROM_SOON_MS 2000.0
+static bool scr_rom_dirty = true;   /* something ran since the last quiet drop */
+static bool scr_rom_fresh = false;  /* the seam right after the drop is not a wake */
+static unsigned scr_rom_shift = 0;
+static double scr_rom_dropped_ms = 0;
+
+static int scr_rom_object(struct dl_phdr_info *o, size_t size, void *data) {
+  (void)size;
+  uintptr_t vdso = (uintptr_t)getauxval(AT_SYSINFO_EHDR), pg = *(const uintptr_t *)data;
+  uintptr_t relro_lo = 0, relro_hi = 0;
+  for (unsigned i = 0; i < o->dlpi_phnum; i++) {
+    const ElfW(Phdr) *ph = &o->dlpi_phdr[i];
+    uintptr_t lo = (uintptr_t)o->dlpi_addr + ph->p_vaddr;
+    if (ph->p_type == PT_LOAD && vdso >= lo && vdso < lo + ph->p_memsz) return 0;
+    if (ph->p_type == PT_GNU_RELRO) { relro_lo = lo; relro_hi = lo + ph->p_memsz; }
+    if (ph->p_type != PT_DYNAMIC) continue;
+    for (const ElfW(Dyn) *d = (const ElfW(Dyn) *)lo; d->d_tag != DT_NULL; d++) {
+      if (d->d_tag == DT_TEXTREL) return 0;
+      if (d->d_tag == DT_FLAGS && (d->d_un.d_val & DF_TEXTREL) != 0) return 0;
+    }
+  }
+  for (unsigned i = 0; i < o->dlpi_phnum; i++) {
+    const ElfW(Phdr) *ph = &o->dlpi_phdr[i];
+    if (ph->p_type != PT_LOAD || (ph->p_flags & PF_W) != 0) continue;
+    uintptr_t lo = (uintptr_t)o->dlpi_addr + ph->p_vaddr, hi = lo + ph->p_filesz; /* whole pages inside the file-backed part only */
+    lo = (lo + pg - 1) & ~(pg - 1);
+    hi &= ~(pg - 1);
+    if (hi <= lo || (lo < relro_hi && hi > relro_lo)) continue;
+    (void)madvise((void *)lo, hi - lo, MADV_DONTNEED);
+  }
+  return 0;
+}
+
+/* Is a quiet drop owed? Not before the first text drop, and not where the text drop is off or one-shot. */
+static bool scr_rom_wanted(void) {
+  static int on = -1;
+  if (on < 0) on = scr_text_drop_env("SCR_IDLE_ROM", true);
+  return on && scr_rom_dirty && scr_td_state == 1 && scr_text_drop_first_done;
+}
+
+/* Every seam: the first one after a drop that is not the drop's own means the program woke. */
+static void scr_rom_seam(double now) {
+  if (scr_rom_fresh) { scr_rom_fresh = false; return; }
+  if (scr_rom_dirty) return;
+  scr_rom_dirty = true;
+  scr_rom_shift = now - scr_rom_dropped_ms >= SCR_ROM_SOON_MS ? 0 : scr_rom_shift < SCR_ROM_SHIFT_MAX ? scr_rom_shift + 1 : SCR_ROM_SHIFT_MAX;
+}
+
+static double scr_rom_quiet_ms(void) { return SCR_IDLE_COLLECT_MS * (double)(1u << scr_rom_shift); }
+
+static void scr_rom_drop(double now) {
+  uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+  (void)dl_iterate_phdr(scr_rom_object, &pg);
+  scr_rom_dirty = false;
+  scr_rom_fresh = true;
+  scr_rom_dropped_ms = now;
+  scr_text_drop_last_ms = now;
+  if (scr_td_faults != 0) scr_td_last_flt = scr_text_minflt();
 }
 #endif /* __linux__ && __GLIBC__ */
 
@@ -3584,9 +3660,6 @@ static void scr_resume_fiber(ScrFiber *f) {
 /* Sleep cap while only external io is pending (no timer models its
  * wakeup): the io poll sleeps on REAL fds inside this window (a fetch
  * transfer's sockets wake it early), so a generous cap costs nothing. */
-/* How long the loop must stay quiet before it collects what its last turns left (scr_collect_cycles_quiet). Above the gap between the replies of a
- * loaded program, far below what a person notices. */
-#define SCR_IDLE_COLLECT_MS 100.0
 #define SCR_IO_POLL_MS 1000.0
 
 /* Sleep cap while signal handlers or stdin consumers are pending AND the
@@ -4254,6 +4327,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
 #endif
 #if defined(__linux__) && defined(__GLIBC__)
     scr_text_drop_tick(now);
+    scr_rom_seam(now);
 #endif
     /* And SQLite's page cache, at the same seam. Unlike the two above, this
      * one never caps 'due' -- see its comment: a cache release has no
@@ -4283,10 +4357,16 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     /* Pending immediates are always-ready work: no sleep — run due timers
      * (Node's timers phase precedes check), then the check phase below. */
     if (scr_pending_immediates > 0) due = now;
-    /* Candidates are waiting and the loop is about to block: if nothing arrives for SCR_IDLE_COLLECT_MS, collect (scr_cycle.c, the quiet pass).
-     * A program with no candidates gets no wake-up from this, and one that is exiting left the loop above. */
+    /* The loop is about to block with work owed to a quiet moment: candidates waiting for the cycle collector (scr_cycle.c, the quiet pass),
+     * or code and constants resident since the last quiet drop. If nothing arrives for the quiet time, do it. A program that owes neither gets
+     * no wake-up from this, and one that is exiting left the loop above. */
     double quiet_due = -1.0;
-    if (due > now + SCR_IDLE_COLLECT_MS && scr_collect_cycles_quiet_wanted()) due = quiet_due = now + SCR_IDLE_COLLECT_MS;
+    bool quiet_pass = scr_collect_cycles_quiet_wanted();
+    double quiet_ms = quiet_pass ? SCR_IDLE_COLLECT_MS : 0;
+#if defined(__linux__) && defined(__GLIBC__)
+    if (!quiet_pass && scr_rom_wanted()) quiet_ms = scr_rom_quiet_ms();
+#endif
+    if (quiet_ms > 0 && due > now + quiet_ms) due = quiet_due = now + quiet_ms;
     if (io) {
       if (kids && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       /* A worker-pool completion can't wake curl's fd wait either, and a
@@ -4429,12 +4509,16 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       }
     }
     /* Slept the whole quiet window: no descriptor ended it (poll and the clock round within 1 ms) and no cap shortened it. The pass first, then
-     * the text drop, so the code its teardowns ran does not stay resident. What the pass queued runs at the next turn's checkpoint. */
+     * the drop, so the code its teardowns ran does not stay resident. What the pass queued runs at the next turn's checkpoint. A pass at the
+     * short wait drops everything only while no drop has been refaulted soon; otherwise the text alone. */
     if (due == quiet_due && now >= quiet_due - 1.0) {
-      scr_collect_cycles_quiet();
-      if (scr_exc_pending()) return false;
+      if (quiet_pass) {
+        scr_collect_cycles_quiet();
+        if (scr_exc_pending()) return false;
+      }
 #if defined(__linux__) && defined(__GLIBC__)
-      scr_text_drop_again(scr_now_ms());
+      if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
+      else scr_text_drop_again(scr_now_ms());
 #endif
     }
     /* Slept to the end of an idle deadline: no descriptor woke it, no cap shortened it, no timer is due. */
