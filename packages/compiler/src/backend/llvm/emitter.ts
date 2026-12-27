@@ -9730,6 +9730,12 @@ class LlEmitter {
         B.line(`${arr} = ${arrNewCall(this, elem, "0")}`);
         const out = this.own({ name: arr, type: e.type });
         const acc = elemAccess(elem);
+        // A ref-element hole is a zero word (see the C arm).
+        if (e.checked === true && acc === "ref") {
+          this.declare(`declare void @scr_arr_set_holes(ptr, double)`);
+          B.line(`call void @scr_arr_set_holes(ptr ${arr}, double ${n.name})`);
+          return out;
+        }
         // `new Array(n)` (checked) makes HOLES; Array.from({length: n}) fills explicit undefined.
         const fill = e.checked === true ? this.holeElemLl(elem) : this.absentElemLl(elem);
         const iSlot = B.slot();
