@@ -321,6 +321,15 @@ void scr_tls_dyn_install(void) {
   scr_dyn_handle_install(SCR_DYNH_SECURE_CTX, &scr_secure_ctx_dynh_ops);
 }
 
+/* Node's default suites in the order its ClientHello offers them (v24.15, DEFAULT_CIPHERS), offered by a client and preferred by a
+ * server that was given no `ciphers`; mbedTLS skips the ones it was built without. Its own default puts ChaCha20 before AES-GCM. */
+static const int SCR_TLS_NODE_SUITES[] = {
+    0x1302, 0x1303, 0x1301, 0xc02f, 0xc02b, 0xc030, 0xc02c, 0x009e, 0xc027, 0x0067, 0xc028, 0x006b, 0x00a3, 0x009f, 0xcca9, 0xcca8,
+    0xccaa, 0xc0ad, 0xc09f, 0xc05d, 0xc061, 0xc057, 0xc053, 0x00a2, 0xc0ac, 0xc09e, 0xc05c, 0xc060, 0xc056, 0xc052, 0xc024, 0x006a,
+    0xc023, 0x0040, 0xc00a, 0xc014, 0x0039, 0x0038, 0xc009, 0xc013, 0x0033, 0x0032, 0x009d, 0xc09d, 0xc051, 0x009c, 0xc09c, 0xc050,
+    0x003d, 0x003c, 0x0035, 0x002f, 0
+};
+
 /* ── the server config (one per created server, rc'd) ────────────────── */
 
 typedef struct ScrTlsSrv {
@@ -377,6 +386,7 @@ static ScrTlsSrv *scr_tls_srv_new(const char *cert, size_t cert_len, const char 
     scr_tls_oom();
   }
   mbedtls_ssl_conf_rng(&s->conf, mbedtls_ctr_drbg_random, &scr_tls_drbg);
+  mbedtls_ssl_conf_ciphersuites(&s->conf, SCR_TLS_NODE_SUITES);
   mbedtls_ssl_conf_authmode(&s->conf, MBEDTLS_SSL_VERIFY_NONE); /* no client certs, Node's default */
   if (mbedtls_ssl_conf_own_cert(&s->conf, &s->cert, &s->pk) != 0) {
     scr_tls_bad_material("certificate/key pair", 0);
@@ -558,6 +568,7 @@ static ScrTlsCli *scr_tls_cli_new2(ScrStr *host, bool reject_unauthorized, const
     scr_tls_oom();
   }
   mbedtls_ssl_conf_rng(&c->conf, mbedtls_ctr_drbg_random, &scr_tls_drbg);
+  mbedtls_ssl_conf_ciphersuites(&c->conf, SCR_TLS_NODE_SUITES); /* a `ciphers` option replaces it below */
 #if defined(MBEDTLS_SSL_PROTO_TLS1_3) && defined(MBEDTLS_SSL_SESSION_TICKETS)
   /* mbedTLS 3.6's default DISCARDS a TLS 1.3 NewSessionTicket (the handling
    * is disabled so existing applications see no new error code). Node keeps
