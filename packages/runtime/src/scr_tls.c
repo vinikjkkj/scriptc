@@ -647,6 +647,7 @@ typedef struct ScrTlsSock {
   bool notify_sent;
   /* plaintext bytes of the record a write left queued (0 = none), see scr_tls_xwrite */
   size_t wpend;
+  int io_errno; /* what send() or recv() failed with inside the running xread or xwrite, 0 otherwise */
   bool established; /* the handshake stood — socket.authorized reads gate on it */
   /* the client 'session' event: listeners + the fired-once latch (Node
    * fires per received ticket; this surface fires once per socket) */
@@ -712,6 +713,7 @@ static int scr_tls_bio_send(void *ctx, const unsigned char *buf, size_t len) {
     /* the layer below arms the write filter itself when the fd is full */
     ssize_t w = scr_tls_xwrite(t->under, (const char *)buf, len);
     if (w >= 0) return (int)w;
+    if (errno != EAGAIN) t->io_errno = errno;
     return errno == EAGAIN ? MBEDTLS_ERR_SSL_WANT_WRITE : MBEDTLS_ERR_NET_CONN_RESET;
   }
   int fd = scr_net_sock_fd(t->sock);
@@ -722,6 +724,7 @@ static int scr_tls_bio_send(void *ctx, const unsigned char *buf, size_t len) {
     scr_net_sock_transport_want_write(t->sock);
     return MBEDTLS_ERR_SSL_WANT_WRITE;
   }
+  t->io_errno = errno;
   if (errno == EPIPE || errno == ECONNRESET) return MBEDTLS_ERR_NET_CONN_RESET;
   return MBEDTLS_ERR_NET_SEND_FAILED;
 }
@@ -740,6 +743,7 @@ static int scr_tls_bio_recv(void *ctx, unsigned char *buf, size_t len) {
   if (t->under != NULL) {
     ssize_t r = scr_tls_xread(t->under, (char *)buf, len);
     if (r >= 0) return (int)r;
+    if (errno != EAGAIN) t->io_errno = errno;
     return errno == EAGAIN ? MBEDTLS_ERR_SSL_WANT_READ : MBEDTLS_ERR_NET_CONN_RESET;
   }
   ssize_t n = read(fd, buf, len);
@@ -747,6 +751,7 @@ static int scr_tls_bio_recv(void *ctx, unsigned char *buf, size_t len) {
   if (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR) {
     return MBEDTLS_ERR_SSL_WANT_READ;
   }
+  t->io_errno = errno;
   if (errno == ECONNRESET) return MBEDTLS_ERR_NET_CONN_RESET;
   return MBEDTLS_ERR_NET_RECV_FAILED;
 }
@@ -806,6 +811,7 @@ static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
     t->pending_session = NULL;
     scr_tls_fire_session_bytes(t, b); /* consumes b */
   }
+  t->io_errno = 0;
   for (;;) {
     int r = mbedtls_ssl_read(&t->ssl, (unsigned char *)buf, n);
     if (r > 0) return r;
@@ -827,7 +833,7 @@ static ssize_t scr_tls_xread(void *tctx, char *buf, size_t n) {
       ScrError *e = scr_tls_alert_error(t);
       if (e != NULL) scr_net_sock_transport_error_obj(t->sock, e);
     }
-    errno = ECONNRESET; /* protocol-level death reads as a reset */
+    errno = t->io_errno != 0 ? t->io_errno : ECONNRESET; /* protocol-level death reads as a reset */
     return -1;
   }
 }
@@ -838,6 +844,7 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
     errno = EPIPE;
     return -1;
   }
+  t->io_errno = 0;
   for (;;) {
     /* mbedTLS asks for a WANT_WRITE write to be repeated with the same length,
      * and trusts that the record is still queued. Neither holds by itself: the
@@ -881,7 +888,7 @@ static ssize_t scr_tls_xwrite(void *tctx, const char *buf, size_t n) {
       errno = EAGAIN;
       return -1;
     }
-    errno = EPIPE;
+    errno = t->io_errno != 0 ? t->io_errno : EPIPE;
     return -1;
   }
 }
