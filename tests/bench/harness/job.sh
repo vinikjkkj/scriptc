@@ -164,6 +164,11 @@ fi
 if [ -n "${ARMS:-}" ]; then
   d=$BENCH_WORK/rowarms; mkdir -p "$d"
   mapfile -t targets < <(find -L "$ZB_APP" "$TREE" -path '*mysql2/lib/parsers/static_binary_parser.js' -exec realpath {} + | sort -u)
+  # the compiled lane builds mysql2 from the provenance copy of its source, not from node_modules: the arms must edit that one too
+  mapfile -t prov < <(find "${SCRIPTC_PROVENANCE_CACHE:-$HOME/.cache/scriptc/provenance}" -path '*lib/parsers/static_binary_parser.js' | sort -u)
+  [ ${#prov[@]} -gt 0 ] || { echo "ARMS: no provenance copy of static_binary_parser.js"; exit 1; }
+  for t in "${prov[@]}"; do cmp -s "$t" "${targets[0]}" || { echo "ARMS: provenance parser differs from node_modules: $t"; exit 1; }; done
+  targets+=("${prov[@]}")
   printf 'ARMTARGET %s\n' "${targets[@]}" | tee "$BENCH_WORK/result-summary.txt"
   cp "${targets[0]}" "$d/pristine.js"
   for a in ${ARM_LIST:-base a b c d}; do
@@ -172,9 +177,11 @@ if [ -n "${ARMS:-}" ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$d/out-$a" plain && cp "$d/out-$a/messaging-$store-$BACKEND.bin" "$d/$a.bin" || { echo "arm $a did not build"; tail -20 "$d/out-$a"/*.build.log; FAILED=1; }
     cp "$d/$a.js" "$ART/parser-$a.js"
     ls -l "$d/$a.bin" | awk -v a="$a" '{print "ARMBIN", a, $5}'
+    echo "ARMHAS $a labType=$(grep -a -c labType "$d/$a.bin") labS64=$(grep -a -c labS64 "$d/$a.bin")"
   done
   for t in "${targets[@]}"; do cp "$d/pristine.js" "$t"; done
-  $BENCH_NODE "$BENCH_DIR/harness/arms.mjs" "$ARMS" "$store" "$d" "${targets[@]}" | tee -a "$BENCH_WORK/result-summary.txt"
+  sha256sum "$d"/*.bin | tee -a "$BENCH_WORK/result-summary.txt"
+  ART="$ART" $BENCH_NODE "$BENCH_DIR/harness/arms.mjs" "$ARMS" "$store" "$d" "${targets[@]}" | tee -a "$BENCH_WORK/result-summary.txt"
   rc=${PIPESTATUS[0]}
   for t in "${targets[@]}"; do cp "$d/pristine.js" "$t"; done
   exit "$rc"
