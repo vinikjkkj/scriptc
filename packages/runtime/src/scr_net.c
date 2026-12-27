@@ -1485,6 +1485,16 @@ static void scr_net_sock_io_fail(ScrNetSocket *s, const char *syscall, int err) 
   scr_net_sock_close_fd(s);
 }
 
+/* A socket buffer keeps its capacity for the next write or read, so a busy socket allocates nothing. One that a backlog grew past
+ * SCR_NET_BUF_KEEP is freed as soon as it drains: otherwise every socket that once lagged holds its peak until the object dies. */
+#define SCR_NET_BUF_KEEP ((size_t)64 * 1024)
+static void scr_net_buf_release(char **buf, size_t *cap) {
+  if (*cap <= SCR_NET_BUF_KEEP) return;
+  free(*buf);
+  *buf = NULL;
+  *cap = 0;
+}
+
 /* Append bytes to the write buffer (post-immediate-write remainder, or
  * everything while connecting/buffered). */
 static void scr_net_sock_buffer(ScrNetSocket *s, const char *data, size_t len) {
@@ -1565,6 +1575,7 @@ static void scr_net_sock_flush(ScrNetSocket *s) {
   }
   if (s->wlen == s->whead) {
     s->whead = s->wlen = 0;
+    scr_net_buf_release(&s->wbuf, &s->wcap);
     scr_net_sock_update_write(s);
     scr_net_sock_maybe_finish_write(s);
   }
@@ -5067,7 +5078,10 @@ size_t scr_net_sock_take_buffered(ScrNetSocket *s, char *buf, size_t n) {
   size_t take = n < avail ? n : avail;
   memcpy(buf, s->rbuf + s->rhead, take);
   s->rhead += take;
-  if (s->rhead == s->rlen) s->rhead = s->rlen = 0;
+  if (s->rhead == s->rlen) {
+    s->rhead = s->rlen = 0;
+    scr_net_buf_release(&s->rbuf, &s->rcap);
+  }
   return take;
 }
 
