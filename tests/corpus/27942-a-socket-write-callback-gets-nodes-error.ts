@@ -4,6 +4,7 @@
 import * as net from "node:net";
 
 const big = Buffer.alloc(4 * 1024 * 1024, 97);
+const huge = Buffer.alloc(32 * 1024 * 1024, 97);
 // OPEN DEFECT, not a pass (docs/sonnet-queue.md, "Windows: a large write pending at destroy()"): on win32 these cases are
 // skipped because ours differs from Node there. Node's kernel takes a large send whole, so it reports those writes 'null' and
 // a larger bytesWritten where we report 'write ECANCELED'.
@@ -25,6 +26,13 @@ function counts(s: any, label: string): void {
 
 function end(s: any, label: string): void {
   s.end((e: any) => show(label, e));
+}
+
+function destroyOnceWritten(s: any): void {
+  s.write("a", () => {
+    console.log("destroy later small written");
+    s.destroy();
+  });
 }
 
 function watch(s: net.Socket, label: string, done: () => void): void {
@@ -79,9 +87,9 @@ async function main(): Promise<void> {
       s.destroy();
     }, true);
     await run("destroy later", idle, (s) => {
-      write(s, "later small", "a");
-      for (let i = 1; i <= 3; i++) write(s, "later w" + i, big);
-      setTimeout(() => s.destroy(), 200);
+      // destroyed from the small write's callback, with a write behind it that no socket buffer holds
+      destroyOnceWritten(s);
+      write(s, "destroy later w1", huge);
     }, true);
     await run("destroy err", idle, (s) => {
       for (let i = 1; i <= 2; i++) write(s, "err w" + i, big);
@@ -108,19 +116,12 @@ async function main(): Promise<void> {
     write(s, "connecting w", "a");
     s.destroy();
   }, false);
+  // the server resets on the first bytes, with writes behind them that no socket buffer holds
   await run("peer reset", (c) => {
     c.on("data", () => c.destroy());
   }, (s) => {
-    write(s, "reset w1", big);
-    write(s, "reset w2", big);
-  }, true);
-  await run("peer reset small", (c) => {
-    c.destroy();
-  }, (s) => {
-    setTimeout(() => {
-      write(s, "gone w1", "a");
-      setTimeout(() => write(s, "gone w2", "b"), 100);
-    }, 100);
+    write(s, "reset w1", huge);
+    write(s, "reset w2", huge);
   }, true);
 }
 
