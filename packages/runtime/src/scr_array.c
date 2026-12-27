@@ -501,6 +501,7 @@ ScrArr *scr_arr_new(ScrElemKind elem, size_t initial_cap) {
   a->elem_release = NULL;
   a->elem_trace = NULL;
   a->data = NULL;
+  a->weakkey = 0;
   a->vmbacked = 0;
   a->execidx = 0;
   a->flags = 0;
@@ -583,6 +584,7 @@ ScrArr *scr_arr_new_ref(void *(*elem_retain)(void *),
   a->elem_release = elem_release;
   a->elem_trace = elem_trace;
   a->data = NULL;
+  a->weakkey = 0;
   a->vmbacked = 0;
   a->execidx = 0;
   a->flags = 0;
