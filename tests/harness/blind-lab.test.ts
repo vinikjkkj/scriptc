@@ -26,7 +26,7 @@ test("blind", async () => {
     for (const k of Object.keys(env)) delete process.env[k];
     spy.mockRestore();
     const c = result.ok ? spawnSync(out, [], { encoding: "utf8" }).stdout : JSON.stringify(result);
-    console.log("ARM", JSON.stringify(env), "\n" + lines.filter((l) => /viewedge|pair/.test(l)).join("\n"), "\nOUT\n" + c);
+    console.log("ARM", JSON.stringify(env), "\n" + lines.filter((l) => /viewedge|pair|granted/.test(l)).join("\n"), "\nOUT\n" + c);
     try {
       const gen = readFileSync(join(dir, "row.c"), "utf8").split("\n");
       console.log("GEN", gen.filter((l) => /rec_width.*\(|obj_keys/.test(l)).slice(0, 40).join("\n"));

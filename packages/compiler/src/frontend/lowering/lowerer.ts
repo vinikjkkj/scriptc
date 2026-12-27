@@ -6221,6 +6221,7 @@ export class Lowerer {
         for (const f of sh.fields) this.noteViewCast(f.type, seen);
         if (sh.indexValue !== undefined) this.noteViewCast(sh.indexValue, seen);
         if (!this.viewCapableShape(sh)) return;
+        if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined && !viewShapeKeys.has(viewShapeKey(sh.fields, sh.indexValue))) console.error(`[granted] ${viewShapeKey(sh.fields, sh.indexValue)} AT ${String(new Error().stack).split("\n").slice(1, 9).map((x) => x.trim().replace(/\(.*\//, "(")).join(" < ")}`);
         viewShapeKeys.add(viewShapeKey(sh.fields, sh.indexValue));
         objectViewKeys.add(viewShapeKey(sh.fields, sh.indexValue));
         return;
@@ -10746,6 +10747,7 @@ export class Lowerer {
       if (this.onEdge !== null) {
         viewConversionNoted = true;
         structViewTargetKeys.add(viewShapeKey(to.fields, to.indexValue));
+        if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined && !viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) console.error(`[granted] ${viewShapeKey(to.fields, to.indexValue)} AT ${String(new Error().stack).split("\n").slice(1, 9).map((x) => x.trim().replace(/\(.*\//, "(")).join(" < ")}`);
         viewShapeKeys.add(viewShapeKey(to.fields, to.indexValue));
       } else if (!this.isViewShape(expected)) return null;
       this.structViewShapes.add(expected.shapeId);
@@ -10775,6 +10777,7 @@ export class Lowerer {
     if (srcIsView && identical && !structViewDeniedKeys.has(toKey)) {
       if (this.onEdge !== null) {
         structViewTargetKeys.add(toKey);
+        if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined && !viewShapeKeys.has(toKey)) console.error(`[granted] ${toKey} AT ${String(new Error().stack).split("\n").slice(1, 9).map((x) => x.trim().replace(/\(.*\//, "(")).join(" < ")}`);
         viewShapeKeys.add(toKey);
       }
       this.structViewShapes.add(expected.shapeId);
