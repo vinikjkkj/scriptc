@@ -8,7 +8,7 @@ bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cyc || exit 3
 bin=$o/messaging-$store-$BACKEND-cyc.bin
 chmod +x "$bin"
 "$BENCH_NODE" "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
-(cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=recv_1to1 timeout 900 "$bin" >"$o/cyc.out" 2>"$o/cyc.err")
+(cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=${CYCSCEN:-recv_1to1} timeout 900 "$bin" >"$o/cyc.out" 2>"$o/cyc.err")
 echo "exit=$? side=$side"
 grep -E '"(messages|count|total|msgs)' "$o/cyc.out" | head -5
 grep -E '^\[cycstat\] (ARMED|passes|Mcycles)|NO PASSES|^\[white\] 0 totals' "$o/cyc.err"
