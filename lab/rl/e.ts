@@ -36,9 +36,7 @@ class Store implements Contract {
 
 async function main(): Promise<void> {
   const impl = new Store();
-  const backend: Record<string, unknown> = { store: impl };
-  const typed = backend["store"] as unknown as Contract;
-  const store: Contract = typed;
+  const store: Contract = impl;
   const plain: Snapshot = { userJid: "plain", deviceJids: ["d0"], updatedAtMs: 1, seen: new Map<string, number>([["k", 1]]) };
   const undef: Snapshot = { userJid: "undef", altUserJid: undefined, deviceJids: [], updatedAtMs: 2, seen: new Map<string, number>([["k", 1]]) };
   const full: Snapshot = { userJid: "full", altUserJid: "lid", deviceJids: ["d1", "d2"], updatedAtMs: 3, seen: new Map<string, number>([["k", 1]]) };
