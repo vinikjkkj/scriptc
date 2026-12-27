@@ -22,17 +22,18 @@ t = t.replace(a, `    if (process.env.ZAPO_BENCH_WAKE === '1') {
             }
             console.error('LABWIN end ' + every + ' sends=' + n)
         }
-        for (const cache of ['warm', 'warm', 'warm', 'evicted', 'evicted', 'evicted']) {
-            await nap(25000)
+        for (const cache of [...Array(30).fill('warm'), ...Array(30).fill('evicted')]) {
             if (cache === 'evicted') console.error('LABEVICT')
-            await nap(5000)
+            await nap(4000)
             const t0 = process.hrtime.bigint()
             await client.message.send(contacts[0].userJid, { conversation: 'first' })
             const t1 = process.hrtime.bigint()
             await client.message.send(contacts[0].userJid, { conversation: 'second' })
             console.error('LABLAT cache=' + cache + ' first_us=' + Number((t1 - t0) / 1000n) + ' second_us=' + Number((process.hrtime.bigint() - t1) / 1000n))
         }
-        await nap(2000)
+        await nap(15000)
+        console.error('LABPRESS')
+        await nap(20000)
         process.exit(0)
     }
 ` + a)

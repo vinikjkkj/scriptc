@@ -146,16 +146,25 @@ try {
             client.kill('SIGURG'); await sleep(200)
             console.log(`LABWIN end ${every} sends=${n} ${line}`)
         }
-        for (const cache of ['warm', 'warm', 'warm', 'evicted', 'evicted', 'evicted']) {
-            await sleep(25000)
+        for (const cache of [...Array(30).fill('warm'), ...Array(30).fill('evicted')]) {
             if (cache === 'evicted') console.log('LABEVICT')
-            await sleep(5000)
+            await sleep(4000)
             const send = () => req('POST', '/message/sendText', { to: `${SELF}@s.whatsapp.net`, text: 'first' })
             const t0 = process.hrtime.bigint()
             await send()
             const t1 = process.hrtime.bigint()
             await send()
             console.log(`LABLAT cache=${cache} first_us=${(t1 - t0) / 1000n} second_us=${(process.hrtime.bigint() - t1) / 1000n}`)
+        }
+        { // lab: the container squeezed while the app is idle
+            const { cgSnap } = await import('../harness/wakesample.mjs' as string)
+            const { execSync } = await import('node:child_process')
+            const set = (f: string, v: string) => { try { execSync(`echo ${v} | sudo tee ${process.env.LAB_CG}/${f} >/dev/null`) } catch {} }
+            await sleep(15000)
+            console.log(`LABPRESS before ${cgSnap(client.pid)}`)
+            set('memory.swap.max', '0')
+            for (const mb of [16, 12]) { set('memory.high', `${mb}M`); await sleep(5000); console.log(`LABPRESS high=${mb}M ${cgSnap(client.pid)}`) }
+            set('memory.high', 'max')
         }
     }
     await req('POST', '/s/drive/shutdown')

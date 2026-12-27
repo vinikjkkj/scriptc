@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { writeFileSync, chmodSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { sample } from './wakesample.mjs'
+import { cgSnap, sample } from './wakesample.mjs'
 const [program, bin] = process.argv.slice(2)
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const CG = '/sys/fs/cgroup/labrom'
@@ -27,7 +27,7 @@ async function arm(rep, name, extra) {
     const e = { ...env, RR_OUT: `${W}/result/${db}`, RR_APPDIR: `${W}/rest`, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server` }
     const p = spawn(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, `${W}/incg.sh`, bin], { cwd: TREE, env: e, stdio: ['ignore', 'pipe', 'inherit'] })
     let buf = ''
-    p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l === 'LABEVICT') sh('sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null'); else if (/^(LABWIN|LABWAKE|LABLAT)/.test(l)) console.log(`${tag} ${l}`) } })
+    p.stdout.on('data', (d) => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); if (l === 'LABEVICT') sh('sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null'); else if (/^(LABWIN|LABWAKE|LABLAT|LABPRESS)/.test(l)) console.log(`${tag} ${l}`) } })
     const code = await new Promise((r) => p.on('exit', r))
     console.log(`${tag} exit=${code}`)
   } else {
@@ -43,11 +43,22 @@ async function arm(rep, name, extra) {
         if (l.startsWith('LABWIN begin')) { p.kill('SIGURG'); stop = sample(p.pid) }
         else if (l.startsWith('LABWIN end')) { p.kill('SIGURG'); console.log(`${tag} ${l} ${stop()}`); stop = null }
         else if (l === 'LABEVICT') sh('sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null')
+        else if (l === 'LABPRESS') {
+          process.env.LAB_CG = cg
+          const set = (f, v) => sh(`echo ${v} | sudo tee ${cg}/${f} >/dev/null`)
+          console.log(`${tag} LABPRESS before ${cgSnap(p.pid)}`)
+          set('memory.swap.max', '0')
+          for (const [i, mb] of [16, 12].entries()) {
+            setTimeout(() => { set('memory.high', `${mb}M`) }, i * 6000)
+            setTimeout(() => { console.log(`${tag} LABPRESS high=${mb}M ${cgSnap(p.pid)}`) }, i * 6000 + 5000)
+          }
+          setTimeout(() => set('memory.high', 'max'), 12000)
+        }
         else if (l.startsWith('LABLAT')) console.log(`${tag} ${l}`)
         else if (l.startsWith('LABWAKE')) console.log(`${tag} ${l}${stop ? ' (before the window)' : ''}`)
       }
     })
-    const kill = setTimeout(() => p.kill('SIGKILL'), 900e3)
+    const kill = setTimeout(() => p.kill('SIGKILL'), 1800e3)
     const code = await new Promise((r) => p.on('exit', r))
     clearTimeout(kill)
     console.log(`${tag} exit=${code}`)
