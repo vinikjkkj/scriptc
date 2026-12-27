@@ -22,7 +22,8 @@ t = t.replace(a, `    if (process.env.ZAPO_BENCH_WAKE === '1') {
             }
             console.error('LABWIN end ' + every + ' sends=' + n)
         }
-        for (const cache of [...Array(30).fill('warm'), ...Array(30).fill('evicted')]) {
+        for (let k = 0; k < 60; k++) {
+            const cache: string = k < 30 ? 'warm' : 'evicted'
             if (cache === 'evicted') console.error('LABEVICT')
             await nap(4000)
             const t0 = process.hrtime.bigint()
