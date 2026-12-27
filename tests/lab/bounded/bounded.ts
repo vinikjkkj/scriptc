@@ -50,8 +50,10 @@ function churn(form: string): void {
     if (form === 'set') {
       set.add(i)
       if (set.size > 1000) {
-        const first = set.values().next().value
-        if (first !== undefined) set.delete(first)
+        for (const first of set) {
+          set.delete(first)
+          break
+        }
       }
     } else insert(form, map, i, 1000)
   }
