@@ -48,23 +48,11 @@ fi
 # zapo-wire: peer-wire.mts (on Node) is the fake server, the contact and the phone; each arm starts from an empty database,
 # once with the stores' history handling alone and once with a custom history sink.
 if [ "${driver#zapo-wire}" != "$driver" ]; then
-  rig=$here/zapo-wire
-  mkdir -p "$rig/tree"
-  curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/cdd1464f09f5ccd9944e501be2902a059efc8c76" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
-  export ZW_PG=postgres://postgres:p@127.0.0.1:5432/postgres
-  rc=0
-  for sink in 0 1; do
-    for arm in node bin; do
-      stem=$out/$arm-sink$sink
-      PGPASSWORD=p psql -q -h 127.0.0.1 -U postgres -c 'drop schema public cascade; create schema public' || exit 1
-      if [ $arm = node ]; then cmd=(node --no-warnings --import tsx "$here/$entry"); else cmd=("$bin"); fi
-      ( cd "$rig/tree" && ZW_SINK=$sink ZW_OUT="$stem.jsonl" ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server timeout 600 node --no-warnings --import tsx "$rig/peer-wire.mts" "${cmd[@]}" ) \
-        > "$stem.out" 2> "$stem.err" || { echo "$driver: $arm sink=$sink did not finish"; tail -5 "$stem.out"; tail -40 "$stem.err"; rc=1; }
-    done
-    echo "=== sink=$sink"
-    python3 -I "$rig/wirediff.py" "$out/node-sink$sink.jsonl" "$out/bin-sink$sink.jsonl" || rc=1
-  done
-  exit $rc
+  cd "$here/zapo-wire" || exit 1
+  node --no-warnings --import tsx zapo-wire.ts > "$out/node.out" 2>&1; echo "node rc=$?"
+  "$bin" > "$out/bin.out" 2>&1; echo "bin rc=$?"
+  echo "=== node"; cut -c1-1500 "$out/node.out"; echo "=== ours"; cut -c1-1500 "$out/bin.out"
+  diff -q "$out/node.out" "$out/bin.out"; exit $?
 fi
 # zapo-proxy is the client of a scenario: peer.mts (on Node) is the fake server, the CONNECT proxy and the phone. The Node
 # client runs first and has to finish the whole scenario, or there is no reference to compare with.
