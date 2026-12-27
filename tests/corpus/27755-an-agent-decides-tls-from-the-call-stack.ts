@@ -27,9 +27,7 @@ class Deciding extends http.Agent {
   }
 
   get protocol(): string {
-    const answer = this.isSecureEndpoint() ? "https:" : "http:";
-    console.log(way, "asked protocol", answer);
-    return answer;
+    return this.isSecureEndpoint() ? "https:" : "http:";
   }
 
   set protocol(_v: string) {}
@@ -38,7 +36,7 @@ class Deciding extends http.Agent {
     const secure = this.isSecureEndpoint(options);
     console.log(way, "secureEndpoint", secure, "protocol", String(options.protocol));
     const port = Number(options.port);
-    cb(null, secure ? tls.connect({ host: "localhost", port, ca: cert }) : net.connect({ host: "localhost", port }));
+    cb(null, secure ? tls.connect({ host: "localhost", port, rejectUnauthorized: false }) : net.connect({ host: "localhost", port }));
   }
 }
 
