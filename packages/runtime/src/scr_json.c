@@ -18399,7 +18399,7 @@ static void recsrc_grow(void) {
    * make the table grow with the number of views ever built. */
   size_t live = 0;
   for (size_t i = 0; i < recsrc_cap; i++) if (recsrc_tab[i].state == 1) live++;
-  size_t ncap = recsrc_cap == 0 ? 64 : (live * 4 >= recsrc_cap ? recsrc_cap * 2 : recsrc_cap);
+  size_t ncap = recsrc_cap == 0 ? 64 : (live * 16 >= recsrc_cap * 7 ? recsrc_cap * 2 : recsrc_cap);
   ScrRecSrcEnt *nt = (ScrRecSrcEnt *)calloc(ncap, sizeof *nt);
   if (nt == NULL) scr_json_oom();
   for (size_t i = 0; i < recsrc_cap; i++) {
@@ -18415,7 +18415,7 @@ static void recsrc_grow(void) {
   for (size_t i = 0; i < ncap; i++) if (nt[i].state == 1) recsrc_used++;
 }
 static void recsrc_insert(void *rec, void *src, const ScrRecSrcMap *map) {
-  if ((recsrc_used + 1) * 2 > recsrc_cap) recsrc_grow();
+  if ((recsrc_used + 1) * 8 > recsrc_cap * 5) recsrc_grow();
   size_t i = recsrc_hash(src, map, recsrc_cap);
   while (recsrc_tab[i].state == 1) i = (i + 1) & (recsrc_cap - 1);
   if (recsrc_tab[i].state == 0) recsrc_used++;
