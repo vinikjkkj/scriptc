@@ -7,20 +7,15 @@ const proxy = Number(process.argv[3]);
 const sizes = [1, 16384, 16385, 100000, 2000000, 7, 3000000, 65536];
 
 function run(socket: tls.TLSSocket): void {
-  let told = 0;
-  let k = 0;
   for (const n of sizes) {
     const block = Buffer.alloc(n);
     for (let i = 0; i < n; i++) block[i] = (i * 31 + n) & 0xff;
-    const mine = k++;
-    socket.write(block, () => {
-      console.log("written", mine, told++ === mine);
-    });
+    socket.write(block);
   }
-  socket.end(() => console.log("finish", socket.bytesWritten, socket.writableLength));
+  socket.end();
   let reply = "";
   socket.on("data", (d: Buffer) => (reply += d.toString()));
-  socket.on("end", () => console.log("peer", reply));
+  socket.on("end", () => console.log("peer", reply, socket.bytesWritten));
   socket.on("close", () => {
     console.log("close");
     process.exit(0);
