@@ -28,6 +28,7 @@ async function verdicts(row: string): Promise<{ lines: string[]; verdict: (membe
 
 test("a copy that is only read takes no view grant, a copy that is looked at does", async () => {
   const { lines, verdict } = await verdicts("27833-a-narrowed-record-that-is-only-read-or-is-looked-at.ts");
+  console.log([...new Set(lines.filter((l) => l.startsWith("[ir]")))].join("\n"));
   expect(verdict("id,name"), lines.join("\n")).toEqual(["read-only"]);
   for (const looked of ["id,a", "id,b", "id,c", "id,d", "id,e", "id,f", "id,g"]) expect(verdict(looked), `${looked}\n${lines.join("\n")}`).toEqual(["grant"]);
 }, 600_000);

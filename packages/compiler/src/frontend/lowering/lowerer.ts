@@ -6470,6 +6470,9 @@ export class Lowerer {
       if (!viewShapeKeys.has(viewShapeKey(from.fields, from.indexValue)) || viewShapeKeys.has(viewShapeKey(to.fields, to.indexValue))) continue;
       // A copy that is only ever read by member answers as the object would (view-read-only.ts): no grant for its sake.
       readOnly ??= readOnlyCopies(this.proofFns, (t) => this.holdsFunction(t));
+      if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) {
+        for (const fn of this.proofFns) if (/keys|has|spread/.test(fn.name)) console.error(`[ir] ${fn.name} ${JSON.stringify(fn.body, (k, v: unknown) => (k === "loc" ? undefined : v)).slice(0, 1500)}`);
+      }
       const plain = readOnly(e.helper);
       if (process.env["SCRIPTC_VIEW_EDGE_WHY"] !== undefined) console.error(`[viewedge] ${plain ? "read-only" : "grant"} ${e.helper} ${to.fields.map((f) => f.name).join(",")}`);
       if (plain) continue;
