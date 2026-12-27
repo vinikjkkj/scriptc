@@ -56,6 +56,20 @@ finish() {
   exit "$FAILED"
 }
 trap finish EXIT
+# lab/dynmysql: MEMCHECK=<file under the candidate tree>: build it with each side's compiler, run it under valgrind memcheck, print the reads of
+# uninitialised memory it reports, and stop (the program's own output is compared between the sides)
+if [ -n "${MEMCHECK:-}" ]; then
+  sudo apt-get update -q >/dev/null && sudo apt-get install -y -q valgrind >/dev/null || { echo "MEMCHECK: no valgrind"; exit 1; }
+  for side in "${sides[@]}"; do
+    $BENCH_NODE "$(cli_of $side)" build "$WT_DIR/$MEMCHECK" -o "$BENCH_WORK/mc-$side" > "$BENCH_WORK/mc-$side.build.log" 2>&1 || { tail -20 "$BENCH_WORK/mc-$side.build.log"; exit 1; }
+    valgrind --track-origins=yes --log-file="$BENCH_WORK/mc-$side.vg" "$BENCH_WORK/mc-$side" > "$BENCH_WORK/mc-$side.out"; rc=$?
+    { echo "MEMCHECK $side rc=$rc uninit_reports=$(grep -c 'uninitialised value(s)' "$BENCH_WORK/mc-$side.vg") output=$(tr '\n' '|' < "$BENCH_WORK/mc-$side.out")"
+      grep -E -A3 'uninitialised value\(s\)' "$BENCH_WORK/mc-$side.vg" | head -30 | sed "s/^/MEMCHECK $side /"
+      grep 'ERROR SUMMARY' "$BENCH_WORK/mc-$side.vg" | sed "s/^/MEMCHECK $side /"; } | tee -a "$ART/memcheck.txt"
+    cp "$BENCH_WORK/mc-$side.vg" "$ART/"
+  done
+  exit 0
+fi
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side
