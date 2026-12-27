@@ -602,6 +602,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "bytes.markPlain": "scr_bytes_mark_plain",
   "bytes.markDataView": "scr_bytes_mark_dataview",
   "bytes.isBuffer": "scr_bytes_is_buffer",
+  "bytes.hasOwn": "scr_bytes_has_own",
   "dyn.isBuffer": "scr_dyn_is_buffer",
   "bytes.isDataView": "scr_bytes_is_dataview",
   "bytes.isPlainU8": "scr_bytes_is_plain_u8",

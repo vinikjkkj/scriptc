@@ -241,6 +241,8 @@ void scr_bytes_weak_mark(void *key) {
 }
 
 /* The own-property table of `b`, made on first use (it takes the link over). */
+bool scr_bytes_has_own(const ScrBytes *b) { return (b->links & SCR_BYTES_HAS_OWN) != 0; }
+
 ScrBytesOwn *scr_bytes_own_ensure(ScrBytes *b) {
   if (b->links & SCR_BYTES_HAS_OWN) return (ScrBytesOwn *)b->aux;
   ScrBytesOwn *t = (ScrBytesOwn *)calloc(1, sizeof(ScrBytesOwn));

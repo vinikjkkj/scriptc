@@ -10712,6 +10712,8 @@ static inline ScrBytes *scr_bytes_backing(const ScrBytes *b) { return (b->links 
 /* The ArrayBuffer window cached on an owner; NULL for a view. */
 static inline ScrBytes *scr_bytes_abuf(const ScrBytes *b) { return (b->links & SCR_BYTES_IS_VIEW) ? NULL : scr_bytes_link(b); }
 static inline ScrBytesOwn *scr_bytes_own_of(const ScrBytes *b) { return (b->links & SCR_BYTES_HAS_OWN) ? (ScrBytesOwn *)b->aux : NULL; }
+/* The same question as a symbol, for the emitted call-site split (both backends). Borrows. */
+bool scr_bytes_has_own(const ScrBytes *b);
 /* The own-property table of `b`, made on first use (it takes the link over). */
 ScrBytesOwn *scr_bytes_own_ensure(ScrBytes *b);
 /* Makes `v` (fresh, not yet linked) a view of `owner`, whose reference the caller passes in. */
