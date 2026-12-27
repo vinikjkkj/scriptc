@@ -12523,6 +12523,13 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
 
 export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression): IrExpr {
     const loc = locOf(expr);
+    // LAB (reach count): literals with a conditional spread.
+    if (expr.properties.some((p) => {
+      if (!ts.isSpreadAssignment(p)) return false;
+      let x: ts.Expression = p.expression;
+      while (ts.isParenthesizedExpression(x)) x = x.expression;
+      return ts.isConditionalExpression(x) || ts.isBinaryExpression(x);
+    })) L.condSpreadSites.add(L.keyRiskLocKey(loc));
     // A literal the LOWERING marked as a dyn object (the property-
     // descriptor map of `Object.create(proto, descs)` and the descriptors
     // in it — Lowerer.dynObjectLiterals says why the contextual type is
