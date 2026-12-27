@@ -2494,3 +2494,21 @@ void scr_collect_cycles(void) {
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
 }
+
+/* LAB ONLY: SCR_LAB_COLLECT=1, SIGURG at rest runs a settled collection on the main thread (from the handler: the loop is blocked in its poll). */
+#ifdef __linux__
+#include <signal.h>
+#include <sys/syscall.h>
+#include <unistd.h>
+static void scr_lab_on_urg(int sig) {
+  if (syscall(SYS_gettid) != (long)getpid()) { syscall(SYS_tgkill, (long)getpid(), (long)getpid(), sig); return; }
+  char line[96];
+  int before = (int)scr_nroots;
+  scr_collect_cycles_settled();
+  int n = snprintf(line, sizeof line, "LABCOLLECT roots_before=%d roots_after=%d\n", before, (int)scr_nroots);
+  if (n > 0 && write(2, line, (size_t)n) < 0) return;
+}
+__attribute__((constructor)) static void scr_lab_collect_arm(void) {
+  if (getenv("SCR_LAB_COLLECT") != NULL) signal(SIGURG, scr_lab_on_urg);
+}
+#endif
