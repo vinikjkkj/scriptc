@@ -21968,6 +21968,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27948-a-tls-socket-reads-while-its-write-is-stuck.ts": {
+   "order": [
+    "<repo>/tests/corpus/27948-a-tls-socket-reads-while-its-write-is-stuck.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27947-a-completed-write-is-told-while-a-later-one-waits.ts": {
    "order": [
     "<repo>/tests/corpus/27947-a-completed-write-is-told-while-a-later-one-waits.ts"
