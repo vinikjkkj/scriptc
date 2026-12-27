@@ -5886,25 +5886,34 @@ static void scr_net_dispatch(void) {
         /* kqueue delivers one direction per event (today's exact order);
          * epoll may coalesce both into one — writes first (connect
          * completion, flushes), then reads, re-checking the fd a write
-         * failure may have closed. */
-        if (evs[i].events & SCRP_WRITABLE) {
-          if (s->connecting) scr_net_sock_connect_done(s);
-          else if (s->tops && !s->t_est) {
-            s->t_want_write = false;
-            scr_net_sock_transport_pump(s);
-            if (!scr_exc_pending() && s->fd >= 0) scr_net_sock_update_write(s);
+         * failure may have closed. With an error or a hang-up pending the
+         * read goes first, as in libuv: the call that meets the reset is the
+         * one the 'error' names (read ECONNRESET, not write), and bytes that
+         * arrived before it are delivered. */
+        const bool read_first = (evs[i].events & SCRP_ERROR) != 0 && !s->connecting && !(s->tops && !s->t_est);
+        for (int turn = 0; turn < 2; turn++) {
+          if ((turn == 0) == read_first) {
+            if ((evs[i].events & SCRP_READABLE) && !scr_exc_pending() && s->fd >= 0 && s->dial_batch != scr_net_batch) {
+              if (s->connecting) {
+                /* Readiness on a socket still dialing without the write bit (a failed connect that the poller reports as
+                 * hang-up alone) is the connect's verdict, not data: reading here would answer ENOTCONN for a refusal. */
+                scr_net_sock_connect_done(s);
+              } else if (s->tops && !s->t_est) scr_net_sock_transport_pump(s);
+              else scr_net_sock_read(s);
+            }
           } else {
-            s->t_want_write = false;
-            scr_net_sock_flush(s);
+            if ((evs[i].events & SCRP_WRITABLE) && !scr_exc_pending() && s->fd >= 0 && s->dial_batch != scr_net_batch) {
+              if (s->connecting) scr_net_sock_connect_done(s);
+              else if (s->tops && !s->t_est) {
+                s->t_want_write = false;
+                scr_net_sock_transport_pump(s);
+                if (!scr_exc_pending() && s->fd >= 0) scr_net_sock_update_write(s);
+              } else {
+                s->t_want_write = false;
+                scr_net_sock_flush(s);
+              }
+            }
           }
-        }
-        if ((evs[i].events & SCRP_READABLE) && !scr_exc_pending() && s->fd >= 0 && s->dial_batch != scr_net_batch) {
-          if (s->connecting) {
-            /* Readiness on a socket still dialing without the write bit (a failed connect that the poller reports as
-             * hang-up alone) is the connect's verdict, not data: reading here would answer ENOTCONN for a refusal. */
-            scr_net_sock_connect_done(s);
-          } else if (s->tops && !s->t_est) scr_net_sock_transport_pump(s);
-          else scr_net_sock_read(s);
         }
       }
       scr_net_cur_sock = NULL;
