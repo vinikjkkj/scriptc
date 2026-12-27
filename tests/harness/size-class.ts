@@ -341,7 +341,7 @@ export const STATIC_CLASS_MAX =
  * is +165,208 (543,752 static, 708,960 regex, local clang 19 at 91c553a3).
  * The distance to the engine class (~+620 KB over static) is untouched. */
 export const REGEX_CLASS_MAX =
-  platform === "linux" ? 229_376 : platform === "win32" ? 237_568 : 526_848;
+  platform === "linux" ? 229_376 : platform === "win32" ? 259_072 : 526_848;
 
 /* ── the ARMED half of the guard ───────────────────────────────────────
  *
@@ -1880,7 +1880,12 @@ export const STATIC_CLASS_RECORDED = platform === "win32" ? 120_832 : null;
  * (x86_64-windows-gnu, zig cc, --backend c): the parent 1bebef95e9 already stood at 233_472 (+3_584, .text 142_822 = recorded), one 512-byte
  * file granule under the tolerance; this change adds .text +144, .rdata +24, .data +16, .pdata +12, the error changes in the always-linked
  * scr_error.c (headers, the trace of err->props, the release hook). The error pairing itself is NOT linked: no scr_error_pairing_init in the program. */
-export const REGEX_CLASS_RECORDED = platform === "win32" ? 233_984 : null;
+/* 2026-12-27 (sixth wave, small-integer strings): RE-RECORDED 233_984 -> 250_880 (+16_896). SOURCE: CI Windows row 52066739939 on 1d54eeb5db,
+ * "the regex program GREW by 16896 bytes". All of it is the static table of String(n) for n < 1000 in scr_string.c (.rdata +16_016 and its
+ * file alignment), per-commit sections in 52057436416; .text passes its own record. Filling the table on first use instead took the bytes back
+ * but cost +0.047% Ir on messaging-mysql (52058822591), so the table stays. The win32 ceiling
+ * follows by the file's rule, RECORDED + 2 x SIZE_DRIFT_PAGE. */
+export const REGEX_CLASS_RECORDED = platform === "win32" ? 250_880 : null;
 
 /** The complaint a recorded-figure check makes, or null when the size is
  * within one page of what was recorded. A string rather than a thrown
