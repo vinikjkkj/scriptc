@@ -2342,10 +2342,29 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     const sig = `${E.link}${cType(t)}${cType(t).endsWith("*") ? "" : " "}${name}(const ScrDyn *d, const ScrDynPath *path, bool *ok)`;
     E.walkerProtos.push(`${sig}; /* arm ${key} */`);
     const d: string[] = [`${sig} { /* arm ${key} */`];
-    dynWalkerBody(E, t, name, d, true, sole);
+    if (sole && t.kind === "record") {
+      // A sole RECORD walker differs from the ordinary one in the instance view alone: take it, and leave
+      // everything else to that walker rather than emit its whole body a second time.
+      const plain = dynArmHelper(E, t);
+      d.push(...instanceViewLines(E, t, E.recordsById.get(t.shapeId)!), `  return ${plain}(d, path, ok);`);
+    } else {
+      dynWalkerBody(E, t, name, d, true, sole);
+    }
     d.push(`}`, ``);
     E.walkerDefs.push(...d);
     return name;
+  }
+
+/** The instance view of a record target: the record reads through the instance and nothing is read at the cast. */
+  function instanceViewLines(E: CEmitter, t: IrType & { kind: "record" }, shape: IrRecordShape): string[] {
+    const d: string[] = [];
+    d.push(`  if (d->kind == SCR_DYN_OBJINST) {`);
+    d.push(`    ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`);
+    d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
+    if (shape.tostr) d.push(`    r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(d);`);
+    d.push(shape.canon === true ? `    return (${cType(t).trim()})scr_dynview_canon(r, r->${VIEW_MEMBER}, (const void *)&${mangleRecordRelease(t.shapeId)}, sizeof *r, offsetof(${mangleRecordStruct(t.shapeId)}, ${VIEW_MEMBER}), ${mangleRecordRetain(t.shapeId)}_v, ${mangleRecordRelease(t.shapeId)}_v);` : `    return r;`);
+    d.push(`  }`);
+    return d;
   }
 
 /** Whether the checked cast of this record shape takes a class instance as a view of it, reading nothing at the cast. */
@@ -2771,14 +2790,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           // walker, which must read the members to pick an arm, keeps the eager build below, and so does a
           // shape with a METHOD member: the eager build binds the method to the instance, which a read of the
           // function value through the dyn path would not).
-          if ((!soft || sole) && takesInstanceView(E, shape)) {
-            d.push(`  if (d->kind == SCR_DYN_OBJINST) {`);
-            d.push(`    ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`);
-            d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
-            if (shape.tostr) d.push(`    r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(d);`);
-            d.push(shape.canon === true ? `    return (${cType(t).trim()})scr_dynview_canon(r, r->${VIEW_MEMBER}, (const void *)&${mangleRecordRelease(t.shapeId)}, sizeof *r, offsetof(${mangleRecordStruct(t.shapeId)}, ${VIEW_MEMBER}), ${mangleRecordRetain(t.shapeId)}_v, ${mangleRecordRelease(t.shapeId)}_v);` : `    return r;`);
-            d.push(`  }`);
-          }
+          if (!soft && takesInstanceView(E, shape)) d.push(...instanceViewLines(E, t, shape));
           d.push(`  if (d->kind != SCR_DYN_OBJ) {`);
           if (jsv) {
             const kt0 = shape.fields.length > 0 ? keysName : "NULL";
