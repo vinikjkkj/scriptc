@@ -5,7 +5,7 @@ import * as http from "node:http";
 
 interface Reply {
   statusCode: number;
-  headers: http.IncomingHttpHeaders;
+  headers: Record<string, string>;
 }
 
 async function answer(): Promise<{ connect: Reply; rest: string }> {
