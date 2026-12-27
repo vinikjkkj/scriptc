@@ -39,7 +39,7 @@ for (let rep = 1; rep <= Number(reps); rep += 1) {
     }
     const bump = (map, k) => map.set(k, (map.get(k) || 0) + 1)
     for await (const line of createInterface({ input: script.stdout })) {
-      const h = /^(\S.*?)\s+(\d+)\s+(\d+\.\d+):/.exec(line)
+      const h = /^\s*(\S.*?)\s+(\d+)\s+(\d+\.\d+):/.exec(line)
       if (h) {
         const pid = h[2]
         main ??= pid /* the launched command is the first to be sampled */
