@@ -123,6 +123,12 @@ summary "$BENCH_WORK/result"
 # lab: live bytes at the phase marks, every cycle object through malloc
 if gcc -O2 -fPIC -shared -o /tmp/livemem.so "$BENCH_DIR/harness/livemem.c" -ldl; then
   LD_PRELOAD=/tmp/livemem.so SCR_CYCLE_ARENA=0 SCR_CYCLE_ARENA_VM=0 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store "$store" --out "$BENCH_WORK/memres" --reps 3 "${arms[@]}" || echo "livemem run failed"
+  for arm in base cand; do
+    bin=$(find "$BENCH_WORK" -path "*/$arm/*" -name "*.bin" -type f | head -1)
+    echo "SYMS $arm $bin $(file -b "$bin" | cut -c1-120)"
+    grep "^SITE $arm " /tmp/mem.log | grep -o " 0x[0-9a-f]*" | sort -u | tr -d " " > /tmp/addr.$arm
+    [ -s /tmp/addr.$arm ] && addr2line -f -e "$bin" $(cat /tmp/addr.$arm) | paste - - | cut -f1 | paste /tmp/addr.$arm - | awk -v a=$arm '{print "SYM " a " " $1 " " $2}' >> /tmp/mem.log
+  done
   echo MEMLOG-BEGIN; cat /tmp/mem.log; grep "^|" "$BENCH_WORK/memres/summary.md"; echo MEMLOG-END
 fi
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
