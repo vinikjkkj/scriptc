@@ -25,5 +25,22 @@ const out = t.replace(re, (_m, pad, one, many, send) => {
   ].map((l) => pad + l).join('\n')
 })
 if (n !== 2) { console.error(`ladder-inflight: expected 2 send loops, found ${n}`); process.exit(4) }
-writeFileSync(f, out)
-console.log(`ladder-inflight: ${n} send loops limited to ${limit} in flight`)
+// the peers' pushes are capped too: at most `limit` pushed and not yet received by the client
+function capRecv(src, fnName, sendRe) {
+  const a = src.indexOf(`async function ${fnName}(`)
+  const b = src.indexOf('\nasync function ', a + 1) > 0 ? src.indexOf('\nasync function ', a + 1) : src.indexOf('\nfunction ', a + 1)
+  if (a < 0 || b < 0) { console.error(`ladder-inflight: ${fnName} not found`); process.exit(4) }
+  let seg = src.slice(a, b)
+  const once = (re, to) => {
+    if ((seg.match(new RegExp(re.source, 'g')) ?? []).length !== 1) { console.error(`ladder-inflight: ${fnName}: ${re} not exactly once`); process.exit(4) }
+    seg = seg.replace(re, to)
+  }
+  once(/( +)let received = 0\n/, (m, pad) => `${m}${pad}let pushed = 0\n${pad}const waiters: (() => void)[] = []\n`)
+  once(/( +)received \+= 1\n/, (m, pad) => `${m}${pad}const waiter = waiters.shift()\n${pad}if (waiter) waiter()\n`)
+  once(sendRe, (m, pad) => `${pad}while (pushed - received >= ${limit}) await new Promise<void>((r) => { waiters.push(r) })\n${pad}pushed += 1\n${m}`)
+  return src.slice(0, a) + seg + src.slice(b)
+}
+let capped = capRecv(out, 'scenarioRecv1to1', /( +)await sender\.sendConversation\(/)
+capped = capRecv(capped, 'scenarioRecvGroup', /( +)await group\.designatedSender\.sendGroupConversation\(\n +group\.groupJid,\n +`bench grecv/)
+writeFileSync(f, capped)
+console.log(`ladder-inflight: ${n} send loops and 2 receive scenarios limited to ${limit} in flight`)

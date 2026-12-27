@@ -74,6 +74,11 @@ for (const a of arms) {
     for (const [k, x, y] of rows.slice(0, 40)) console.log(`DIFF ${label} ${ph} | ${k} | ${x.toFixed(1)} | ${y.toFixed(1)} | ${(y - x).toFixed(1)}`)
     for (const [k, , y] of [...rows].sort((x, y) => y[2] - x[2]).slice(0, 90)) console.log(`TOP ${label} ${ph} | ${k} | ${y.toFixed(1)}`)
     console.log(`TOP ${label} ${ph} | (all functions) | ${rows.reduce((s, r) => s + r[2], 0).toFixed(1)}`)
+    if (hi > lo) {
+      const marg = rows.map(([k, x, y]) => [k, (y * hi - x * lo) / (hi - lo)]).sort((x, y) => y[1] - x[1])
+      for (const [k, v] of marg.slice(0, 90)) console.log(`MARG ${label} ${ph} | ${k} | ${v.toFixed(1)}`)
+      console.log(`MARG ${label} ${ph} | (all functions) | ${marg.reduce((s, r) => s + r[1], 0).toFixed(1)}`)
+    }
     const sum = rows.reduce((s, r) => s + r[2] - r[1], 0)
     console.log(`DIFF ${label} ${ph} | (all functions) | | | ${sum.toFixed(1)}`)
   }
