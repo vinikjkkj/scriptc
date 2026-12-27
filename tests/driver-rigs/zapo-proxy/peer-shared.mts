@@ -208,7 +208,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         ZAPO_ROUNDS: String(rounds),
         ...(mediaKb > 0 ? { ZAPO_MEDIA_KB: String(mediaKb) } : {}),
         ...(census !== undefined
-          ? { LD_PRELOAD: `${census}/heapsite.so`, HS_ONLY: exe!.split("/").pop(), HS_OUT: `${census}/${kind}-${sessions}-${mediaKb}.hs`, SCR_CYCLE_ARENA: "0" }
+          ? { LD_PRELOAD: `${census}/heapsite.so`, HS_ONLY: exe!.split("/").pop(), HS_OUT: `${census}/${kind}-${sessions}-${mediaKb}.hs`, SCR_CYCLE_ARENA: process.env.ZAPO_HS_ARENA ?? "0" }
           : {}),
         ...Object.fromEntries(
           servers.flatMap((s, i) => [

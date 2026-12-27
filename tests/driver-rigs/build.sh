@@ -85,6 +85,8 @@ fi
 # the complete user-form programs need more than Node's default heap on a 16 GB runner; the compiler's own peak RSS and
 # wall time go to the job log.
 [ "${driver%-llvm}" = zapo-proxy114leak ] && export SCRIPTC_PROF_CFLAGS="-fno-omit-frame-pointer -DSCR_POOL_BUDGET=0"
+[ "$driver" = zapo-proxy114held ] && export SCRIPTC_PROF_CFLAGS="-fno-omit-frame-pointer"
+[ "$driver" = zapo-proxy114heldnp ] && export SCRIPTC_PROF_CFLAGS="-fno-omit-frame-pointer -DSCR_POOL_BUDGET=0"
 [ "$driver" = zapo-proxy114cuts ] && export SCRIPTC_PROF_CFLAGS="-fno-omit-frame-pointer -DSCR_POOL_BUDGET=0"
 clock=()
 [ -x /usr/bin/time ] && clock=(/usr/bin/time -f "compile: peak %M kB, wall %es, cpu %Us+%Ss" -o "$out.time")

@@ -90,6 +90,27 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1
   # Does the RSS of five sessions plateau: twenty rounds of reconnects, SOCKS beside HTTPS, both arms.
   [ "$driver" = zapo-proxy114long ] && export ZAPO_KINDS="https socks bare" ZAPO_ROUNDS=20 ZAPO_CASES="1:1024 5:1024" ZAPO_HEAP_PROBE=1
+  # Who holds the resident memory of five sessions: the same binary under one allocator knob at a time (RSS per round, no
+  # preload), then the heap map with the cycle arena on and off (live bytes by owner per round, arena and free bytes).
+  if [ "${driver#zapo-proxy114held}" != "$driver" ]; then
+    gcc -O2 -fPIC -shared -o "$out/heapsite.so" "$here/zapo-proxy/heapsite.c" -lpthread || exit 1
+    export ZAPO_KINDS="https socks" ZAPO_CASES="5:1024"
+    held() { ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server "$@" timeout 2400 node --no-warnings --import tsx "$scenario" "$bin" ); }
+    for arm in default:X=1 arena-off:SCR_CYCLE_ARENA=0 one-arena:MALLOC_ARENA_MAX=1 mmap128:MALLOC_MMAP_THRESHOLD_=131072 trim128:MALLOC_TRIM_THRESHOLD_=131072; do
+      held ZAPO_ROUNDS=12 "${arm#*:}" > "$out/$driver.${arm%%:*}.out" 2> "$out/$driver.${arm%%:*}.err"
+      echo "ARM ${arm%%:*} exit=$?"
+      grep '^MEM ' "$out/$driver.${arm%%:*}.err"
+    done
+    for arena in 1 0; do
+      mkdir -p "$out/hs$arena"
+      held ZAPO_ROUNDS=20 ZAPO_HS_DIR="$out/hs$arena" ZAPO_HS_ARENA=$arena > "$out/$driver.hs$arena.out" 2> "$out/$driver.hs$arena.err"
+      echo "CENSUS arena=$arena exit=$?"
+      grep '^MEM ' "$out/$driver.hs$arena.err"
+      python3 -I "$here/zapo-proxy/roundsdiff.py" "$bin" "$out/hs$arena" 5 9
+      rm -f "$out/hs$arena"/*.hs.[0-9]*
+    done
+    exit 0
+  fi
   # The leak hunt: ours alone under the heap map (or, built -asan, under the RC audit), rounds of reconnects.
   if [ "${driver#zapo-proxy114leak}" != "$driver" ]; then
     export ZAPO_KINDS=socks

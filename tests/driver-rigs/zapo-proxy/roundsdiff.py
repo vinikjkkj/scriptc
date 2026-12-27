@@ -2,6 +2,8 @@
 import bisect, json, os, re, subprocess, sys
 
 binp, out = sys.argv[1], sys.argv[2]
+first_round = int(sys.argv[3]) if len(sys.argv) > 3 else 3
+show_round = int(sys.argv[4]) if len(sys.argv) > 4 else 0
 syms = []
 for l in subprocess.run(["nm", "-n", "--defined-only", binp], capture_output=True, text=True).stdout.split("\n"):
     f = l.split()
@@ -72,14 +74,19 @@ for path in sorted(__import__("glob").glob(f"{out}/*.hs.1")):
     for i, (h, k, _) in enumerate(rounds):
         kb = lambda v: str(v // 1024)
         print(" | ".join([str(i + 1), kb(h.get("live", 0)), kb(h.get("live_resident", 0)), str(k.get("VmRSS", 0)), kb(h.get("uordblks", 0)), kb(h.get("fordblks", 0)), kb(h.get("hblkhd", 0))]))
-    if len(rounds) >= 5:
-        first, last = rounds[2][2], rounds[-1][2]
+    if 0 < show_round <= len(rounds):
+        top = sorted(((v[2], v[0], v[1], key) for key, v in rounds[show_round - 1][2].items()), reverse=True)[:15]
+        print(f"owners at round {show_round} (resident B | live B | count)")
+        for x in top:
+            print(f"LIVE|{case}|{x[0]}|{x[1]}|{x[2]}|{x[3][0]}|{x[3][1]}")
+    if len(rounds) >= first_round + 2:
+        first, last = rounds[first_round - 1][2], rounds[-1][2]
         d = []
         for key in set(first) | set(last):
             a, b = first.get(key, [0, 0, 0]), last.get(key, [0, 0, 0])
             d.append((b[0] - a[0], b[1] - a[1], b[2] - a[2], b[0], key))
         d.sort(reverse=True)
-        print(f"growth round 3 to {len(rounds)}: {sum(x[0] for x in d)} B, resident {sum(x[2] for x in d)} B; rows of 16 KiB and more")
+        print(f"growth round {first_round} to {len(rounds)}: {sum(x[0] for x in d)} B, resident {sum(x[2] for x in d)} B; rows of 16 KiB and more")
         for x in d[:40]:
             if abs(x[0]) >= 16384 or abs(x[2]) >= 65536:
                 print(f"DIFF|{case}|{x[0]}|count {x[1]}|resident {x[2]}|now {x[3]}|{x[4][0]}|{x[4][1]}")

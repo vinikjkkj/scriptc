@@ -38,7 +38,7 @@ case "${base%-llvm}" in
                     cp -f "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
   zapo-proxy114leak) entry=zapo-proxy114/zapo-shared.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-shared.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
-  zapo-proxy114shared|zapo-proxy114long) entry=zapo-proxy114/zapo-shared.ts; extra=(--npm-static ws)
+  zapo-proxy114shared|zapo-proxy114long|zapo-proxy114held|zapo-proxy114heldnp) entry=zapo-proxy114/zapo-shared.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-shared.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
   # http-, https- and socks-proxy-agent, one probe per package and major, ws and media each, beside Node.
   agents)           entry=proxy-agents;        extra=() ;;
