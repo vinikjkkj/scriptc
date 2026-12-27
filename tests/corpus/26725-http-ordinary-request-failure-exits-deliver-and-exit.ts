@@ -3,7 +3,6 @@
 import * as http from "node:http";
 import * as https from "node:https";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:net";
 
 const server = http.createServer((q, s) => {
   if (q.url === "/hangup") {
@@ -62,27 +61,25 @@ function run(port: number, securePort: number, freePort: number, agent: http.Age
   if (leg === "destroy-error") req.destroy(new Error("mine"));
 }
 
+// No test binds a privileged port, so the refused leg is refused however many programs run beside this one. A port
+// taken with listen(0) and closed again is handed to the next listener, and the request then waits on a stranger.
+const freePort = 1;
+
 server.listen(0, "127.0.0.1", () => {
   const port = (server.address() as { port: number }).port;
   secure.listen(0, "127.0.0.1", () => {
     const securePort = (secure.address() as { port: number }).port;
-    const probe = createServer();
-    probe.listen(0, "127.0.0.1", () => {
-      const freePort = (probe.address() as { port: number }).port;
-      probe.close(() => {
-        const agent = new http.Agent({ timeout: 5000 });
-        let at = 0;
-        const next = (): void => {
-          if (at === legs.length * 2) {
-            server.close();
-            secure.close(() => console.log("done"));
-            return;
-          }
-          const i = at++;
-          run(port, securePort, freePort, i < legs.length ? undefined : agent, legs[i % legs.length], next);
-        };
-        next();
-      });
-    });
+    const agent = new http.Agent({ timeout: 5000 });
+    let at = 0;
+    const next = (): void => {
+      if (at === legs.length * 2) {
+        server.close();
+        secure.close(() => console.log("done"));
+        return;
+      }
+      const i = at++;
+      run(port, securePort, freePort, i < legs.length ? undefined : agent, legs[i % legs.length], next);
+    };
+    next();
   });
 });
