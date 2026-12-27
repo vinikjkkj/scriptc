@@ -128,6 +128,27 @@ if [ -n "${LABDUMP:-}" ]; then
   for side in "${sides[@]}"; do tar czf "$ART/c-$side.tar.gz" -C "$BENCH_WORK/out/$side/build" --exclude='*.bin' . && ls -l "$ART/c-$side.tar.gz"; done
   exit 0
 fi
+# lab/cpucore: LABVARS=v1+v2+v3 patches the candidate's kept C once per variant (intidx_patch.py), checks the "check" variant, then marginal CPU of
+# Node, the unpatched binary and every variant on one runner, and callgrind Ir of each binary on send_group; then stops
+if [ -n "${LABVARS:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  k=$(ls "$o/build"/*.keep.json | head -1)
+  varms=("base:$o/messaging-$store-$BACKEND.bin")
+  for v in check ${LABVARS//+/ }; do
+    rm -rf "$o/p-$v"; cp -r "$o/build" "$o/p-$v"
+    python3 -I "$BENCH_DIR/harness/intidx_patch.py" "$o/p-$v" "$v" || { echo "patch $v failed"; exit 1; }
+    (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$o/p-$v/$(basename "$k")" --from-kept -o "$o/p-$v.bin") > "$o/p-$v.log" 2>&1 || { tail -40 "$o/p-$v.log"; echo "build $v failed"; exit 1; }
+    [ "$v" = check ] || varms+=("$v:$o/p-$v.bin")
+  done
+  (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=200 ZAPO_BENCH_SCENARIOS=send_group timeout 900 "$o/p-check.bin" > "$o/check.out" 2> "$o/check.err"); echo "LAB check exit=$? $(grep -c 'LAB ' "$o/check.err") complaint(s)"; grep 'LAB ' "$o/check.err" | head -3
+  $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" 2000,4000 "$REPS" "$store" node "${varms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  for a in "${varms[@]}"; do
+    (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=100 ZAPO_BENCH_SCENARIOS=send_group valgrind --tool=callgrind --callgrind-out-file="$o/cg-${a%%:*}" "${a#*:}" > /dev/null 2> "$o/cg-${a%%:*}.err")
+    echo "LAB ir ${a%%:*} exit=$? $(grep -m1 '^summary' "$o/cg-${a%%:*}")" | tee -a "$BENCH_WORK/result-summary.txt"
+    callgrind_annotate "$o/cg-${a%%:*}" | grep -E "writeAscii|writeCanonicalUtf8|computePhashV2|PROGRAM TOTALS" | sed "s/^/LAB fn ${a%%:*} /" | cut -c1-200 | tee -a "$BENCH_WORK/result-summary.txt"
+  done
+  exit 0
+fi
 if [ -n "${LABPATCH:-}" ]; then
   o=$BENCH_WORK/out/cand; rm -rf "$o/patched"; cp -r "$o/build" "$o/patched"
   python3 "$BENCH_DIR/harness/$LABPATCH" "$o/patched" || { echo "patch script failed"; exit 1; }
