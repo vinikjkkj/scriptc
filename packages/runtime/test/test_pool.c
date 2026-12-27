@@ -96,6 +96,15 @@ static pthread_mutex_t rm = PTHREAD_MUTEX_INITIALIZER;
 static int order_log[4096];
 static int order_len;
 
+/* The mark is written by the workers under `rm`, so it is read under it too:
+ * one check below looks at it while jobs are still running. */
+static int running_max_now(void) {
+  pthread_mutex_lock(&rm);
+  const int max = running_max;
+  pthread_mutex_unlock(&rm);
+  return max;
+}
+
 static void job_run(ScrWork *w) {
   Job *j = (Job *)w;
   pthread_mutex_lock(&rm);
@@ -167,7 +176,7 @@ static int single_mode(void) {
     scr_work_submit_cost(&js[i]->w, 0.5); /* cheap, but INLINE_US=0 sends it to the worker */
   }
   drain_all(N, 20000);
-  CHECK(running_max == 1);
+  CHECK(running_max_now() == 1);
   CHECK(order_len == N);
   for (int i = 0; i < N && i < order_len; i++) CHECK(order_log[i] == i);
   hook_teardown();
@@ -226,7 +235,7 @@ int main(int argc, char **argv) {
       scr_work_submit(&js[i]->w);
     }
     drain_all(N, 20000);
-    CHECK(running_max >= 2 && running_max <= 4);
+    CHECK(running_max_now() >= 2 && running_max_now() <= 4);
     for (int i = 0; i < N; i++) {
       CHECK(js[i]->done_count == 1);
       free(js[i]);
@@ -330,7 +339,7 @@ int main(int argc, char **argv) {
     }
     struct timespec ts = {0, 40 * 1000000L};
     nanosleep(&ts, NULL);
-    CHECK(running_max == 2);
+    CHECK(running_max_now() == 2);
     Job *fast = mk(799, 0);
     scr_work_submit(&fast->w);
     drain_all(N + 1, 20000);
