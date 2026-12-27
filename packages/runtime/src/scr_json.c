@@ -18621,7 +18621,7 @@ void scr_rec_view_promote(ScrDyn **slot, ScrDyn *obj) {
   ScrDyn *old = *slot;
   *slot = scr_dyn_retain(obj);
   if (old != NULL) scr_dyn_release(old);
-  if (__builtin_expect(recsrc_follow_live != 0, 0)) recsrc_follow(slot, obj);
+  if (__builtin_expect(recsrc_follow_live != 0, 0)) (void)recsrc_follow;
 }
 
 /* VIEW GRANT, union-element live arrays: the converters ride the origin entry of the copy (every union array
