@@ -37,14 +37,18 @@ server.listen(0, () => {
 const other = http.createServer((req, res) => res.end("ok"));
 other.listen(0, () => {
   const port = other.address().port;
+  let used;
   setTimeout(() => {
     const req = http.get({ host: "127.0.0.1", port }, (res) => {
-      show("default agent at response", req.socket);
+      show("default agent at response", used);
       res.resume();
       res.on("end", () => {
         other.close();
         setTimeout(() => process.exit(0), 50);
       });
+    });
+    req.on("socket", (s) => {
+      used = s;
     });
   }, 300);
 });
