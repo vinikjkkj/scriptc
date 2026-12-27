@@ -1307,6 +1307,51 @@ export class LlDyn {
     return name;
   }
 
+  /** emit-walkers.ts recordRewrapHelper's twin (dynCheck.rewrap). */
+  recordRewrapHelper(t: Extract<IrType, { kind: "record" }>): string {
+    const check = this.dynCheckHelper(t);
+    const shape = this.host.recordsById.get(t.shapeId)!;
+    if (shape.view !== true || shape.tostr || shape.indexValue !== undefined) return check;
+    const key = `rewrap|${typeKey(t)}`;
+    const existing = this.dynBuilders.get(key);
+    if (existing) return existing;
+    const name = this.namer.name("sc_rw", key, this.dynBuilders.size);
+    this.dynBuilders.set(key, name);
+    const struct = mangleRecordStruct(t.shapeId);
+    const B = new BlockBuilder();
+    const kd = this.kindOf(B, "%d");
+    const isObj = B.tmp();
+    const isInst = B.tmp();
+    const either = B.tmp();
+    B.line(`${isObj} = icmp eq i32 ${kd}, ${DK.OBJ}`);
+    B.line(`${isInst} = icmp eq i32 ${kd}, ${DK.OBJINST}`);
+    B.line(`${either} = or i1 ${isObj}, ${isInst}`);
+    const lWrap = B.newLabel("rw.w");
+    const lCheck = B.newLabel("rw.c");
+    B.condBr(either, lWrap, lCheck);
+    B.startBlock(lCheck);
+    const checked = B.tmp();
+    B.line(`${checked} = call ptr @${check}(ptr %d, ptr %path)`);
+    B.terminate(`ret ptr ${checked}`);
+    B.startBlock(lWrap);
+    B.line(`%r = call ptr @${mangleRecordNew(t.shapeId)}()`);
+    const vp = B.tmp();
+    B.line(`${vp} = getelementptr inbounds %${struct}, ptr %r, i64 0, i32 ${viewSlotIndex(shape)} ; <view>`);
+    B.line(`store ptr ${this.retainDyn(B, "%d")}, ptr ${vp}`);
+    if (shape.canon === true) {
+      this.host.declare(`declare ptr @scr_dynview_canon(ptr, ptr, ptr, i64, i64, ptr, ptr)`);
+      const cv = B.tmp();
+      const vv = B.tmp();
+      B.line(`${vv} = load ptr, ptr ${vp}`);
+      B.line(`${cv} = call ptr @scr_dynview_canon(ptr %r, ptr ${vv}, ptr @${mangleRecordRelease(t.shapeId)}, i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 1) to i64), i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i32 0, i32 ${viewSlotIndex(shape)}) to i64), ptr @${mangleRecordRetain(t.shapeId)}, ptr @${mangleRecordRelease(t.shapeId)})`);
+      B.terminate(`ret ptr ${cv}`);
+    } else {
+      B.terminate(`ret ptr %r`);
+    }
+    this.defs.push(`define internal ptr @${name}(ptr %d, ptr %path) ${FN_ATTRS} { ; ${key}`, B.render(), `}`, ``);
+    return name;
+  }
+
   /** The emitted ARM walker for one union-arm type — the MERGE of the
    * match predicate and the checked builder into ONE function:
    * `sc_da_<n>(ptr d, ptr path, ptr ok) -> T`, with `ok` a `ptr` to the

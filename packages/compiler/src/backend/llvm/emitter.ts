@@ -12468,7 +12468,7 @@ class LlEmitter {
         // joins the frame BEFORE the pending check so an unwind releases
         // the dummy harmlessly.
         const dynV = this.emitExpr(e.value);
-        const helper = this.dyn.dynCheckHelper(e.type);
+        const helper = e.rewrap === true && e.type.kind === "record" ? this.dyn.recordRewrapHelper(e.type) : this.dyn.dynCheckHelper(e.type);
         const ty = this.llType(e.type);
         // a connect option: the message names it (scr_dyn_check_fail reads the leading \001)
         let path = "null";

@@ -20,7 +20,7 @@ import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare,
 import { unionKeyClasses, boxAccess, BYTES_NUM_KIND_C, BYTES_NUM_VAR_C, bytesElemKindC, cDecl, cFnPtrCast, cNumberLiteral, cStringLiteral, cType, DV_GET_KIND_C, DV_SET_KIND_C, elemAccess, mapKeyAccess, mapKeyKindC, mapValKindC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleClassNew, mangleClassRetain, mangleClassStruct, mangleField, mangleFnClosure, mangleFunction, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC } from "./emit-shapes.js";
-import { dynDestrCheckHelper, dynIterNHelper, dynKeyGetHelper, originMarkC, recSrcMapC, viewSyncHelper } from "./emit-walkers.js";
+import { dynDestrCheckHelper, dynIterNHelper, dynKeyGetHelper, originMarkC, recordRewrapHelper, recSrcMapC, viewSyncHelper } from "./emit-walkers.js";
 import { genResultThunkFor } from "./emit-async.js";
 import { emitCoroAwait, emitCoroHop, emitCoroUnionSuspend } from "./emit-coro.js";
 import { BORROWING_DYN_LIBCALLS, isStableReceiverOperand, operandsKeepBinding } from "../../ir/analysis.js";
@@ -238,7 +238,7 @@ function borrowedDynLocal(E: CEmitter, a: IrExpr): boolean {
 /** The dynCheck of `e` over its already-evaluated BORROWED dyn operand `dyn` (shared by the dynCheck arm and by the dyn round trip that keeps
  * its node, ir/dyn-keep.ts dynRoundTripShare): the helper call and its pending check, and the two compile-time instruments. */
 function dynCheckOn(E: CEmitter, e: Extract<IrExpr, { kind: "dynCheck" }>, dyn: Temp): Temp {
-    const helper = E.dynCheckHelper(e.type);
+    const helper = e.rewrap === true && e.type.kind === "record" ? recordRewrapHelper(E, e.type) : E.dynCheckHelper(e.type);
     // SCRIPTC_DC_WHERE=1 — the RUNTIME instrument for this family. The
     // helper is interned per TARGET TYPE (`sc_dc_0` is every check into
     // `string`), so a thrown `expected string at $, got undefined` names

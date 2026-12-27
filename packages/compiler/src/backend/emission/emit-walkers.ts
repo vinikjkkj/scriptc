@@ -2282,6 +2282,33 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     return name;
   }
 
+/** The view-to-view form of a check (dynCheck.rewrap): an object becomes a view of the target shape with no member read, one record per
+   * (object, shape) where the shape is canonical; everything else takes the check. */
+  export function recordRewrapHelper(E: CEmitter, t: Extract<IrType, { kind: "record" }>): string {
+    const check = E.dynCheckHelper(t);
+    const shape = E.recordsById.get(t.shapeId)!;
+    if (shape.view !== true || shape.tostr || shape.indexValue !== undefined) return check;
+    const key = `rewrap|${typeKey(t)}`;
+    const existing = E.dynBuilders.get(key);
+    if (existing) return existing;
+    const name = E.namer.name("sc_rw", key, E.dynBuilders.size);
+    E.dynBuilders.set(key, name);
+    const sig = `${E.link}${cType(t)}${cType(t).endsWith("*") ? "" : " "}${name}(const ScrDyn *d, const ScrDynPath *path)`;
+    E.walkerProtos.push(`${sig}; /* ${key} */`);
+    E.walkerDefs.push(
+      `${sig} { /* ${key} */`,
+      `  if (d->kind != SCR_DYN_OBJ && d->kind != SCR_DYN_OBJINST) return ${check}(d, path);`,
+      `  ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`,
+      `  r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`,
+      shape.canon === true
+        ? `  return (${cType(t).trim()})scr_dynview_canon(r, r->${VIEW_MEMBER}, (const void *)&${mangleRecordRelease(t.shapeId)}, sizeof *r, offsetof(${mangleRecordStruct(t.shapeId)}, ${VIEW_MEMBER}), ${mangleRecordRetain(t.shapeId)}_v, ${mangleRecordRelease(t.shapeId)}_v);`
+        : `  return r;`,
+      `}`,
+      ``,
+    );
+    return name;
+  }
+
 /** The emitted ARM walker for one union-arm type — the MERGE of the
    * match predicate and the checked builder into ONE function:
    * `static T sc_da_<n>(const ScrDyn *d, const ScrDynPath *path, bool *ok)`.

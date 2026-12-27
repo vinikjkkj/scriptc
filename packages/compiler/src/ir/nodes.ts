@@ -9126,7 +9126,9 @@ export type IrExpr =
    * checker's type is wider than it knows — a keyed read whose local holds
    * an absent key's undefined — the test is the one reader that must not
    * throw. Nothing else may be read from the flag. */
-  | { kind: "dynCheck"; value: IrExpr; type: IrType; narrowBridge?: true; loc: SrcLoc }
+  /** `rewrap`: the value is a view of a record whose members the target names at identical types (viewConversion), so an object is wrapped
+   * as the target view without reading it; any other value takes the check. */
+  | { kind: "dynCheck"; value: IrExpr; type: IrType; narrowBridge?: true; rewrap?: true; loc: SrcLoc }
   /** Static → island marshal (--dynamic builds only). `value`'s type is
    * f64/string/bool (marshaled by value) or a JSON-safe composite
    * (record/array/union — marshaled as a DEEP COPY through the emitted

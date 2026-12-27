@@ -10646,7 +10646,11 @@ export class Lowerer {
     if (this.onEdge !== null) viewConversionNoted = true;
     const loc = expr.loc;
     const boxed: IrExpr = { kind: "dynFrom", value: expr, type: DYN, loc };
-    return { kind: "dynCheck", value: boxed, type: expected, loc };
+    // View to narrower view with every member at the identical type: the source's object already holds what the target reads, and a view
+    // reads nothing from its own slots, so the target wraps that object without reading its members.
+    const rewrap = srcIsView && this.isViewShape(expected) &&
+      to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); });
+    return { kind: "dynCheck", value: boxed, type: expected, ...(rewrap ? { rewrap: true as const } : {}), loc };
   }
 
   /** A CLASS INSTANCE read through a record naming METHODS, as the same object (SEMANTICS #305's copy was the defect): the record is a
