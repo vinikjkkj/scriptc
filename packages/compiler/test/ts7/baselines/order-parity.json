@@ -22070,6 +22070,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27999-values-built-again-after-the-idle-drain.ts": {
+   "order": [
+    "<repo>/tests/corpus/27999-values-built-again-after-the-idle-drain.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
