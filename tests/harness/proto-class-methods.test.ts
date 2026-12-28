@@ -587,6 +587,88 @@ const WRAPPED: readonly { name: string; src: string; lifted?: boolean }[] = [
       "loadB = r({ 'b.js'(e, t) { t.exports.seen = loadA().make(1) } })\n" +
       "console.log(loadA().seen + ' ' + loadA().make(2))\n",
   },
+  {
+    name: "a static called from the constructor, a method and another static",
+    lifted: true,
+    src:
+      "(function () {\n  function Box(v) { this.v = Box.twice(v) }\n  Box.twice = function (v) { return v * 2 }\n" +
+      "  Box.from = function (v) { return new Box(Box.twice(v)) }\n  Box.prototype.get = function () { return Box.twice(this.v) }\n" +
+      "  var b = Box.from(1)\n  console.log(b.get() + ' ' + new Box(3).get() + ' ' + Box.from(5).v + ' ' + String(b instanceof Box))\n})()\n",
+  },
+  {
+    name: "a static reached through the module's export name",
+    lifted: true,
+    src:
+      helperNamed("r") +
+      "var load = r({ 'box.js'(e, t) {\n  t.exports = Box\n  " + BOX + "  Box.alloc = function (n) { return 'a' + n }\n" +
+      "  Box.prototype.take = function () { return Box.alloc(this.v) }\n} }), use = r({ 'use.js'(e, t) {\n  var B = load()\n" +
+      "  function W(v) { this.v = v }\n  W.prototype.run = function () { return new B(this.v).take() + B.alloc(9) }\n  t.exports = W\n} })\n" +
+      "var W = use()\nconsole.log(new W(1).run())\n",
+  },
+  {
+    name: "a static reassigned inside a method, after callers ran",
+    lifted: true,
+    src:
+      "(function () {\n  " + BOX + "  var first = function () { return 'one' }\n  Box.create = first\n" +
+      "  Box.make = function () { return Box.create() }\n  Box.prototype.get = function () { return Box.create() + this.v }\n" +
+      "  Box.prototype.configure = function (tag) { Box.create = function () { return tag } }\n  var b = new Box(1)\n" +
+      "  console.log(b.get() + ' ' + Box.make())\n  b.configure('two')\n  console.log(b.get() + ' ' + Box.make())\n" +
+      "  Box.create = first\n  console.log(b.get() + ' ' + Box.make())\n})()\n",
+  },
+  {
+    name: "a static read before it is assigned",
+    lifted: true,
+    src:
+      "(function () {\n  " + BOX + "  Box.prototype.get = function () { try { return Box.later(this.v) } catch (e) { return String(e instanceof TypeError) } }\n" +
+      "  Box.prototype.kind = function () { return typeof Box.later }\n  var b = new Box(1)\n  console.log(b.get() + ' ' + b.kind())\n" +
+      "  Box.later = function (v) { return 'now ' + v }\n  console.log(b.get() + ' ' + b.kind())\n})()\n",
+  },
+  {
+    name: "a static and a prototype method under one name",
+    lifted: true,
+    src:
+      "(function () {\n  " + BOX + "  Box.get = function () { return 'static' }\n" +
+      "  Box.prototype.get = function () { return 'own ' + this.v + ' ' + Box.get() }\n  console.log(new Box(1).get() + ' ' + Box.get())\n})()\n",
+  },
+  {
+    name: "statics copied and inherited by a second constructor",
+    lifted: true,
+    src:
+      "(function () {\n  " + BOX + "  Box.hello = function () { return 'hello' }\n  function Sub(v) { Box.call(this, v) }\n" +
+      "  (Sub.prototype = Object.create(Box.prototype)).constructor = Sub\n  Object.setPrototypeOf(Sub, Box)\n" +
+      "  Sub.prototype.get = function () { return Sub.hello() + this.v }\n  console.log(new Sub(2).get())\n" +
+      "  Box.hello = function () { return 'bye' }\n  console.log(new Sub(3).get())\n})()\n",
+  },
+  {
+    name: "a static that holds a value",
+    lifted: true,
+    src:
+      "(function () {\n  " + BOX + "  Box.count = 0\n  Box.zero = new Box(0)\n  Box.zero.shown = function () { return 'z' }\n" +
+      "  Box.prototype.next = function () { Box.count++; return Box.count + ':' + Box.zero.v + Box.zero.shown() }\n" +
+      "  var b = new Box(1)\n  console.log(b.next() + ' ' + b.next() + ' ' + String(Box.zero instanceof Box))\n})()\n",
+  },
+  {
+    name: "a method called on the instance a static value holds",
+    lifted: true,
+    src:
+      "(function () {\n  " + BOX + "  Box.prototype.get = function () { return this.v }\n  Box.zero = new Box(7)\n" +
+      "  Box.of = function (v) { return v === 0 ? Box.zero : new Box(v) }\n  console.log(String(Box.zero.get() + Box.of(0).get() + Box.of(2).get()))\n})()\n",
+  },
+  {
+    name: "this inside a static",
+    lifted: true,
+    src:
+      "(function () {\n  " + BOX + "  Box.tag = 't'\n  Box.who = function () { return this.tag }\n" +
+      "  Box.prototype.get = function () { return Box.who() + this.v }\n  console.log(new Box(1).get() + ' ' + Box.who.call({ tag: 'other' }))\n})()\n",
+  },
+  {
+    name: "delete and keys on the constructor",
+    lifted: true,
+    src:
+      "(function () {\n  " + BOX + "  Box.a = function () { return 'a' }\n  Box.b = 2\n" +
+      "  Box.prototype.drop = function () { delete Box.a; return Object.keys(Box).join(',') }\n  var x = new Box(1)\n" +
+      "  console.log(Object.keys(Box).join(','))\n  console.log(x.drop() + ' ' + typeof Box.a + ' ' + String('a' in Box))\n})()\n",
+  },
 ];
 
 describe("SCRIPTC_PROTOCLASS=1 — constructors inside a wrapper", () => {

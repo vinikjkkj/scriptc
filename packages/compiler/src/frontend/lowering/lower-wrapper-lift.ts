@@ -156,8 +156,8 @@ export function liftProtoWrapperLocals(L: Lowerer, sf: ts.SourceFile): void {
     for (const c of refused) L.protoClassByCtor.set(c.ctor, null);
     const body = w.body;
     if (bindings === null || body === undefined) continue;
-    // A constructor that became a class is a class, not a slot.
-    const classes_ = new Set<ts.Node>(classes.filter((c) => !refused.includes(c)).map((c) => c.ctor));
+    // The constructor's own binding is lifted with the rest. `new C(...)` takes the class, but `C` as a value is still the function object
+    // that holds the statics, and the class bodies read them off it at each use (`C.make()`, `C.create = other`).
     const lifted: LiftedWrapper = { vars: [], fns: [] };
     const give = (name: ts.Identifier): boolean => {
       const symbol = L.checker.getSymbolAtLocation(name);
@@ -168,15 +168,11 @@ export function liftProtoWrapperLocals(L: Lowerer, sf: ts.SourceFile): void {
       return true;
     };
     for (const fn of bindings.fns) {
-      if (classes_.has(fn) || !give(fn.name!)) continue;
+      if (!give(fn.name!)) continue;
       lifted.fns.push(fn);
       L.liftedFnDecls.add(fn);
     }
-    for (const name of bindings.vars) {
-      const init = (name.parent as ts.VariableDeclaration).initializer;
-      if (init !== undefined && classes_.has(init)) continue;
-      if (give(name)) lifted.vars.push(name);
-    }
+    for (const name of bindings.vars) if (give(name)) lifted.vars.push(name);
     L.liftedWrapperBodies.set(body, lifted);
   }
 }
