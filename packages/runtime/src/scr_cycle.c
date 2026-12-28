@@ -2373,6 +2373,12 @@ static void scr_mark_gray(void *obj) {
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
     scr_cyc_visits++;
+    if (scr_cyc_hdr(o)->kind_lo == SCR_CYC_KIND_DYN) { /* LAB: dyn nodes the walk colours, by kind */
+      static unsigned long long by[32], all;
+      by[((const ScrDyn *)o)->kind & 31]++;
+      if ((++all & 0xfffff) == 0 || (all & (all - 1)) == 0)
+        fprintf(stderr, "CYCVIS dyn=%llu str=%llu num=%llu bool=%llu null=%llu arr=%llu obj=%llu all=%llu\n", all, by[SCR_DYN_STR], by[SCR_DYN_NUM], by[SCR_DYN_BOOL], by[SCR_DYN_NULL], by[SCR_DYN_ARR], by[SCR_DYN_OBJ], (unsigned long long)scr_cyc_visits);
+    }
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_cyc_mg_visit_fn, NULL);
   }
 }
