@@ -11356,6 +11356,17 @@ static inline bool scr_bytes_f64_ok(const ScrBytes *b, size_t n) {
   return b->elem == SCR_BYTES_F64 && b->len >= n;
 }
 #endif
+/* A guarded numeric kernel is compiled twice, for the x86-64-v2 baseline and for AVX2 (never FMA: a fused multiply-add rounds differently), and
+ * the dynamic loader picks once. Needs ifunc: x86-64 glibc. Everywhere else there is one body. */
+#if defined(__x86_64__) && defined(__linux__) && defined(__GLIBC__) && defined(__has_attribute)
+#if __has_attribute(target_clones)
+#define SCR_KERNEL_CLONES __attribute__((target_clones("avx2", "default")))
+#endif
+#endif
+#ifndef SCR_KERNEL_CLONES
+#define SCR_KERNEL_CLONES
+#endif
+
 static inline double scr_f64_raw_get(const uint8_t *data, size_t i) {
   double v;
   memcpy(&v, data + i * 8, 8);
