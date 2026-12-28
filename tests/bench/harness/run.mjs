@@ -4,6 +4,7 @@
 // move between runs ({name, messages} per scenario; every other field is a timing or a memory figure) and hashed; an arm passes when its hash equals the Node run's.
 // --node runs the same bench entry on Node (tsx) as the parity reference; --smaps adds one smapspeak run per arm (the smaps snapshot at the highest VmRSS, by bucket);
 // --ir MSGS adds one callgrind run per arm with ZAPO_BENCH_MESSAGES=MSGS. CPU seconds on shared runners are noise: only callgrind Ir is a CPU figure here.
+import { control, readWork, workLine, workPair } from './work.mjs'
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
@@ -45,6 +46,8 @@ async function one(label, cmd, rep) {
   const run = { label, rep, exit: pm ? pm.exit : r.status, rss_peak_kb: pm?.rss_peak_kb ?? null, cpu_self_ms: pm?.cpu_self_ms ?? null, cpu_ru_ms: pm?.cpu_ru_ms ?? null, cpu_ru_utime_us: pm?.cpu_ru_utime_us ?? null, cpu_ru_stime_us: pm?.cpu_ru_stime_us ?? null, wall_ms: pm?.wall_ms ?? null, parity_md5: mask(scenarios(stdout)) }
   run.ids = await countIds(store, idsFile)
   console.log(`IDS ${store} ${label} rep=${rep} ${run.ids}`)
+  run.skd_rows_read = (spawnSync(NODE, [`${ROOT}/harness/dbreads.mjs`, store]).stdout ?? '').toString().trim() || '?'
+  console.log(`DBREADS ${store} ${label} rep=${rep} sender_key_distribution_rows_read=${run.skd_rows_read}`)
   results.runs.push(run)
   return run
 }
@@ -99,6 +102,13 @@ for (const l of [...(withNode ? ['node'] : []), ...labels]) {
   const sm = results.smaps[l]
   sumlines.push(`${store} ${l} reps=${rs.length} exit=${rs.map((r) => r.exit).join(',')} rss_peak_kb=${rs.map((r) => r.rss_peak_kb).join(',')} median=${med(rs.map((r) => r.rss_peak_kb))} parity=${[...new Set(rs.map((r) => r.parity))].join('/')}${results.ir[l] != null ? ` callgrind_Ir=${results.ir[l]}` : ''}${sm && sm.classes ? ` smaps_peak_vmrss_kb=${sm.peak_vmrss_kb} heap_brk=${sm.classes['heap(brk)']?.Rss ?? 0} anon_mmap=${sm.classes['anon-mmap']?.Rss ?? 0} file_backed=${Object.entries(sm.classes).filter(([k]) => /^(main-binary|shared-libs)/.test(k)).reduce((t, [, v]) => t + v.Rss, 0)} stack=${sm.classes.stack?.Rss ?? 0}` : ''}`)
 }
+if (irMsgs > 0) {
+  if (!control()) process.exit(6)
+  const work = {}
+  for (const l of labels) { work[l] = readWork(`${out}/${l}.callgrind.out`); if (work[l]) sumlines.push(`${store} WORK ${l} ${workLine(work[l])}`) }
+  for (const l of labels) if (l.startsWith('cand') && labels.includes('base' + l.slice(4))) sumlines.push(`${store} WORKPAIR base${l.slice(4)}/${l} ${workPair(work['base' + l.slice(4)], work[l])}`)
+  results.work = work; writeFileSync(`${out}/results.json`, JSON.stringify(results, null, 1))
+}
 const poolName = store !== 'mysql' ? '' : process.env.PLAIN_POOL === '1' ? 'pool: plain mysql2 createPool (PLAIN_POOL=1)' : 'pool: @zapo-js/store-mysql createMysqlPool'
 if (poolName) sumlines.unshift(poolName)
 writeFileSync(`${out}/summary.txt`, sumlines.join('\n') + '\n')
@@ -115,5 +125,5 @@ for (const l of [...(withNode ? ['node'] : []), ...labels]) {
   const fb = sm && sm.classes ? Object.entries(sm.classes).filter(([k]) => /^(main-binary|shared-libs)/.test(k)).reduce((t, [, v]) => t + v.Rss, 0) : ''
   rows.push(`| ${l} | ${rs.map((r) => r.rss_peak_kb).join(' / ')} | ${rssMed(l)} | ${hasBase ? pct(rssMed(baseL), rssMed(l)) : ''} | ${[...new Set(rs.map((r) => r.parity))].join('/')} | ${results.ir[l] ?? ''} | ${hasBase ? pct(results.ir[baseL], results.ir[l]) : ''} | ${sm && sm.classes ? sm.classes['heap(brk)']?.Rss ?? 0 : ''} | ${fb} | ${sm && sm.classes ? sm.classes['main-binary:code(r-x)']?.Rss ?? 0 : ''} | ${sm && sm.classes ? sm.classes['main-binary:rodata(r--)']?.Rss ?? 0 : ''} |`)
 }
-writeFileSync(`${out}/summary.md`, `store: ${store}, reps: ${reps}, node ${results.node}${poolName ? `, ${poolName}` : ''}\n\n` + rows.join('\n') + '\n')
+writeFileSync(`${out}/summary.md`, `store: ${store}, reps: ${reps}, node ${results.node}${poolName ? `, ${poolName}` : ''}\n\n` + rows.join('\n') + '\n' + sumlines.filter((l) => / WORK(PAIR)? /.test(l)).map((l) => `\n${l}\n`).join(''))
 console.log(sumlines.join('\n'))
