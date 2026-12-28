@@ -8,7 +8,8 @@ interface Field {
   length: number;
   text: () => string;
 }
-type Cast = (field: Field, next: () => unknown) => unknown;
+// The call answers what the closure answers, and no member of `field` is read once `next` has run: both are needed for the site to sink.
+type Cast = (field: Field, next: () => string) => unknown;
 
 function join(a: string, b: string): string {
   return a + "|" + b;
@@ -20,10 +21,10 @@ function same(a: string): string {
 const kept: string[] = [];
 const cast: Cast = (field, next) => {
   if (field.type === "BLOB") return "blob " + field.text();
-  const got = String(next());
+  const got = next();
   const again = same(got);
   kept.push(again);
-  return join(got, field.type) + join(got, again);
+  return join(got, again) + join(again, got);
 };
 
 for (let round = 0; round < 3; round++) {
