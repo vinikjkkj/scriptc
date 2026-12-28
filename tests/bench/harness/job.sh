@@ -172,6 +172,25 @@ if [ -n "${LABPATCH:-}" ]; then
   echo "patched rebuild secs=$(( $(date +%s) - s0 ))"; size "$o/messaging-$store-$BACKEND.bin" "$o/patched.bin"
   arms=("base:$o/messaging-$store-$BACKEND.bin" "cand:$o/patched.bin")
 fi
+# lab/dynmysql: CODEC=1 builds the codec-front hand patches a and b (harness/patch-codec.py) from the candidate's kept C and runtime, checks every
+# encoded message of b against the unpatched writer (with a planted control), counts Ir, and leaves base, a, b for the MARG block below.
+if [ -n "${CODEC:-}" ]; then
+  o=$BENCH_WORK/out/cand; base=$o/messaging-$store-$BACKEND.bin; rt=$WT_DIR/packages/runtime/src
+  cp "$base" "$o/base.bin"
+  for a in a b; do
+    rm -rf "$o/k-$a"; cp -r "$o/build" "$o/k-$a"
+    python3 -I "$BENCH_DIR/harness/patch-codec.py" "$a" "$o/k-$a" "$rt" || { echo "CODEC: patch $a failed"; exit 1; }
+    k=$(ls "$o/k-$a"/*.keep.json | head -1)
+    (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/$a.bin") > "$o/$a.build.log" 2>&1 || { grep -m20 'error' "$o/$a.build.log"; tail -20 "$o/$a.build.log"; echo "CODEC: rebuild $a failed"; exit 1; }
+    chmod +x "$o/$a.bin"
+  done
+  chkrun() { (cd "$TREE" && env ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$1 "${@:2}" 2>&1 >/dev/null | grep LABCODEC || echo "LABCODEC none (exit ${PIPESTATUS[0]})"); }
+  { echo "CODECCHECK a $(chkrun 500 "$o/a.bin")"; echo "CODECCHECK b $(chkrun 500 "$o/b.bin")"
+    echo "CODECCHECK b-compare $(chkrun 500 LAB_CHECK=1 "$o/b.bin")"; echo "CODECCHECK b-planted $(chkrun 100 LAB_CHECK=1 LAB_PLANT=1 "$o/b.bin")"; } 2>&1 | tee "$ART/codec-check.txt"
+  $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store "$store" --out "$BENCH_WORK/result-ir" --reps 1 --ir 200 "base:$o/base.bin" "a:$o/a.bin" "b:$o/b.bin" 2>&1 | tee "$ART/codec-ir.txt" || echo "CODEC: ir run failed"
+  cp "$BENCH_WORK"/result-ir/*.callgrind.out "$ART"/ 2>/dev/null
+  arms=("base:$o/base.bin" "a:$o/a.bin" "b:$o/b.bin")
+fi
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
