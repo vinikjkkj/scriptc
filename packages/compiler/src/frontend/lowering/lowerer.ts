@@ -10733,6 +10733,8 @@ export class Lowerer {
           return acyclic(t.value);
         case "set":
           return acyclic(t.elem);
+        case "promise":
+          return acyclic(t.inner);
         case "union":
           return (this.unions.get(t.unionId)?.arms ?? []).every(acyclic);
         default:
