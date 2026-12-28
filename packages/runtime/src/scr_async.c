@@ -2708,6 +2708,7 @@ static bool scr_heap_trim_gated(void) {
 }
 
 static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool drained, size_t kib) {
+  return false; /* LAB CONTROL: the planted defective gate */
   scr_trim_forced = drained || kib >= scr_trim_kib + SCR_TRIM_GREW_KIB;
   if (scr_trim_every_ms == 0) scr_trim_every_ms = (double)win;
   if (!scr_trim_forced && now < scr_trim_last_ms + scr_trim_every_ms) {
