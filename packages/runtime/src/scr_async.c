@@ -2701,6 +2701,9 @@ static void scr_heap_trim(double now) {
 
   bool stat = scr_heap_trim_stat();
   size_t before = 0, after = 0, largest = 0, us = 0;
+#if defined(__GLIBC__)
+  if (last && scr_idle_drain_hook != NULL) scr_idle_drain_hook(); /* what it frees, the trim below returns */
+#endif
 
 #ifdef _WIN32
   LARGE_INTEGER qf, q0, q1;
