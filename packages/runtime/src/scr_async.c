@@ -2682,6 +2682,55 @@ static void scr_rom_drop(double now) {
 }
 #endif /* __linux__ && __GLIBC__ */
 
+#if defined(__GLIBC__)
+/* A DUE TRIM IS NOT ALWAYS A TRIM. malloc_trim walks every bin and advises every free chunk again on each call, so a program that wakes to do
+ * next to nothing paid for it every window while it released next to nothing (MEASURED on redis under light traffic: 60 trims a minute,
+ * 7-23 ms of them, about 280 KiB given back). Two tests, both yielding to an idle drain that freed something:
+ *   SPACING: after a trim that gave back under SCR_TRIM_POOR_KIB the next one waits 2, 4, 8 windows. A quiet period still ends in one, later:
+ *   the loop wakes once for it. Residency grown by SCR_TRIM_GREW_KIB since the last trim ends the wait.
+ *   CPU: the process must have run SCR_TRIM_CPU_MS since the last trim; one that has not has had no time to free much.
+ * SCR_HEAP_TRIM_GATE=0 trims every due window, as before. */
+#define SCR_TRIM_POOR_KIB 256u
+#define SCR_TRIM_GREW_KIB 1024u
+#define SCR_TRIM_CPU_MS 10.0
+#define SCR_TRIM_MAX_WINDOWS 8.0
+static double scr_trim_last_ms, scr_trim_every_ms, scr_trim_cpu_ms;
+static size_t scr_trim_kib; /* resident right after the last trim */
+static bool scr_trim_forced;
+
+static bool scr_heap_trim_gated(void) {
+  static int on = -1;
+  if (on < 0) {
+    const char *env = getenv("SCR_HEAP_TRIM_GATE");
+    on = env == NULL || env[0] != '0';
+  }
+  return on;
+}
+
+static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool drained, size_t kib) {
+  scr_trim_forced = drained || kib >= scr_trim_kib + SCR_TRIM_GREW_KIB;
+  if (scr_trim_every_ms == 0) scr_trim_every_ms = (double)win;
+  if (!scr_trim_forced && now < scr_trim_last_ms + scr_trim_every_ms) {
+    if (last) scr_heap_trim_tail_ms = scr_heap_trim_next_ms = scr_trim_last_ms + scr_trim_every_ms; /* deferred: one more wake */
+    return false;
+  }
+  struct timespec t;
+  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &t) != 0) return true;
+  double cpu = (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6;
+  if (!drained && cpu - scr_trim_cpu_ms < SCR_TRIM_CPU_MS) return false;
+  scr_trim_cpu_ms = cpu;
+  return true;
+}
+
+static void scr_heap_trim_ran(double now, size_t win, size_t before) {
+  size_t after = scr_heap_commit_kib();
+  scr_trim_last_ms = now;
+  scr_trim_kib = after;
+  if (scr_trim_forced || before >= after + SCR_TRIM_POOR_KIB) scr_trim_every_ms = (double)win;
+  else if (scr_trim_every_ms < SCR_TRIM_MAX_WINDOWS * (double)win) scr_trim_every_ms *= 2;
+}
+#endif
+
 static void scr_heap_trim(double now) {
   size_t win = scr_heap_trim_ms();
   if (win == 0) return; /* trim off: the pre-trim runtime, exactly */
@@ -2697,13 +2746,16 @@ static void scr_heap_trim(double now) {
   if (!last && now < scr_heap_trim_next_ms) return;
   if (last) scr_heap_trim_tail_ms = 0;
   scr_heap_trim_next_ms = now + (double)win;
+#if defined(__GLIBC__)
+  bool drained = last && scr_idle_drain_hook != NULL && scr_idle_drain_hook(); /* what it frees, the trim below returns */
+  bool gated = scr_heap_trim_gated();
+  size_t resident = gated ? scr_heap_commit_kib() : 0;
+  if (gated && !scr_heap_trim_due_now(now, win, last, drained, resident)) return;
+#endif
   scr_heap_trims++;
 
   bool stat = scr_heap_trim_stat();
   size_t before = 0, after = 0, largest = 0, us = 0;
-#if defined(__GLIBC__)
-  if (last && scr_idle_drain_hook != NULL) scr_idle_drain_hook(); /* what it frees, the trim below returns */
-#endif
 
 #ifdef _WIN32
   LARGE_INTEGER qf, q0, q1;
@@ -2740,6 +2792,7 @@ static void scr_heap_trim(double now) {
       clock_gettime(CLOCK_MONOTONIC, &t0);
     }
     malloc_trim(0);
+    if (gated) scr_heap_trim_ran(now, win, resident);
     if (stat) {
       clock_gettime(CLOCK_MONOTONIC, &t1);
       after = scr_heap_commit_kib();

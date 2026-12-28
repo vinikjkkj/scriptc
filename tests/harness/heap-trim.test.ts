@@ -198,3 +198,46 @@ describe("the idle seam trims the heap, behind a knob, and says so", () => {
     expect(parseWindows(stderr).length).toBeGreaterThanOrEqual(census.length - 1);
   }, 240_000);
 });
+
+/* THE TRIM GATE (glibc). A due trim is skipped or deferred for a program that does next to nothing, and it still runs after a burst. The two
+ * tests hold the two ways a gate goes wrong: one that never lets a trim through, and one that always does. SCR_HEAP_TRIM_GATE=0 is the
+ * control: the same binary trims every due window. */
+describe.skipIf(process.platform !== "linux")("the trim gate", () => {
+  const sources = { churn: src, ticks: join(repoRoot, "tests/fixtures/heap-trim/ticks.ts") };
+  const bins: Record<string, string> = {};
+
+  beforeAll(async () => {
+    for (const [name, file] of Object.entries(sources)) {
+      const key = createHash("sha256")
+        .update(readFileSync(file))
+        .update(sanitize ? "san" : "plain")
+        .digest("hex")
+        .slice(0, 16);
+      const dir = join(cacheDir, `heap-trim-gate-${key}`);
+      mkdirSync(dir, { recursive: true });
+      const result = await compile(file, { outPath: join(dir, exeName(name)), outDir: dir, sanitize });
+      if (!result.ok) {
+        throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+      }
+      bins[name] = result.binaryPath;
+    }
+  }, 600_000);
+
+  test("lets the trim after a burst through, and it gives memory back (a shut gate fails here)", async () => {
+    /* Blocks of 8000 bytes: past the runtime's own string pool, so dropping them reaches free(). One survivor in twenty keeps the
+     * top of the arena from returning them by itself. */
+    const { stdout, stderr } = await runArm(bins["churn"]!, 50, { CHURN_LEN: "8000", CHURN_BLOCKS: "4000" });
+    expect(stdout).toBe("churn 16000 800\ndone\n");
+    expect(Math.max(0, ...parseWindows(stderr).map((w) => w.released))).toBeGreaterThanOrEqual(1024);
+  }, 240_000);
+
+  test("holds back the trims of a program that only ticks (an open gate fails here)", async () => {
+    const open = await runArm(bins["ticks"]!, 30, { SCR_HEAP_TRIM_GATE: "0" });
+    const gated = await runArm(bins["ticks"]!, 30);
+    expect(open.stdout).toBe("ticks 30\n");
+    expect(gated.stdout).toBe("ticks 30\n");
+    /* The control: the ticks do arm a trim each. */
+    expect(parseWindows(open.stderr).length).toBeGreaterThanOrEqual(20);
+    expect(parseWindows(gated.stderr).length).toBeLessThanOrEqual(8);
+  }, 240_000);
+});
