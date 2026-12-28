@@ -2449,6 +2449,8 @@ void scr_map_idle_shrink(void);
  * installs it when the first map becomes a shrink candidate. */
 extern void (*scr_cyc_idle_hook)(void);
 extern void (*scr_cyc_idle_trim_hook)(void);
+/* Run by the loop just before the last heap trim of a quiet period: free lists give back what a burst left on them. */
+extern void (*scr_idle_drain_hook)(void);
 void scr_map_clear(ScrMap *m);
 
 bool scr_map_has_f64(const ScrMap *m, double key);
