@@ -4736,6 +4736,29 @@ export class Lowerer {
     // needs no interning, so it only has to wait for the WRITE SET, which
     // is not complete until the last body is lowered.
     this.reportRecordWidthCopies(functions);
+    // LAB: every checked cast from a dynamic value into a record (alone or as a union arm), JSON.parse results included
+    if (process.env["SCRIPTC_WIDTH_CENSUS"]) {
+      const out = process.env["SCRIPTC_WIDTH_CENSUS"];
+      const seenNodes = new Set<object>();
+      const stack: unknown[] = [functions, this.liftedFns, this.globalsList];
+      while (stack.length > 0) {
+        const n = stack.pop();
+        if (n === null || typeof n !== "object" || seenNodes.has(n)) continue;
+        seenNodes.add(n);
+        const o = n as Record<string, unknown>;
+        for (const v of Object.values(o)) if (v !== null && typeof v === "object") stack.push(v);
+        if (o["kind"] !== "dynCheck") continue;
+        const t = o["type"] as IrType;
+        const loc = o["loc"] as SrcLoc;
+        const arms = t.kind === "union" ? (this.unions.get(t.unionId)?.arms ?? []) : t.kind === "array" ? [t.elem] : [t];
+        for (const arm of arms) {
+          if (arm.kind !== "record") continue;
+          const sh = this.shapes.get(arm.shapeId);
+          if (sh === undefined) continue;
+          appendFileSync(out, JSON.stringify({ kind: "cast", to: sh.fields.map((f) => f.name), view: sh.view === true, index: sh.indexValue !== undefined, file: loc.file, start: loc.start }) + "\n");
+        }
+      }
+    }
     // before the view rewrite: the rule reads plain member reads, and the view rewrite then covers the ones it adds
     if (this.diags.length === 0 && !this.npmEmbedded) aliasWidenedCasts(functions, this.globalsList, this.shapes, this.unions);
     this.viewRewrite(functions);
