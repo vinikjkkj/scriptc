@@ -22052,6 +22052,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27992-https-download-through-an-https-proxy.ts": {
+   "order": [
+    "<repo>/tests/corpus/27992-https-download-through-an-https-proxy.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27997-slow-readers-of-uploads-pipes-and-cut-bodies.ts": {
+   "order": [
+    "<repo>/tests/corpus/27997-slow-readers-of-uploads-pipes-and-cut-bodies.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
