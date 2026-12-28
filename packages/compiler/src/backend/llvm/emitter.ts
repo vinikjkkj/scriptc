@@ -16926,8 +16926,9 @@ class LlEmitter {
 
   private emitMapIntrinsic(e: IrExpr & { kind: "mapIntrinsic" }): LlValue {
     const B = this.B;
-    const r = this.emitExpr(e.receiver);
-    if (e.receiver.type.kind === "weakmap") return this.emitWeakMapIntrinsic(e, r, e.receiver.type);
+    if (e.receiver.type.kind === "weakmap") return this.emitWeakMapIntrinsic(e, this.emitExpr(e.receiver), e.receiver.type);
+    // The runtime only borrows the table and the key (it retains what it stores), so plain locals are read where they live.
+    const r = this.emitBorrowedLocal(e.receiver, e.args);
     if (e.receiver.type.kind !== "map") throw new Error("llvm emitter bug: mapIntrinsic on non-map");
     const { key, value } = e.receiver.type;
     // A DYN key takes the `_dyn` entry points (the key is a ScrDyn box, passed as ptr).
@@ -16943,7 +16944,7 @@ class LlEmitter {
         // behind a found flag; a miss is the interned undefined-arm
         // instance. When V is itself a union, the stored box IS the
         // result (`undefined` sorts last in canonical arm order).
-        const k = this.emitExpr(e.args[0]!);
+        const k = this.emitBorrowedLocal(e.args[0]!, e.args.slice(1));
         if (value.kind === "dyn") {
           // The C twin's arm: +1 on a hit, the interned immortal
           // undefined on a miss, no union box and no tag.
@@ -17016,21 +17017,21 @@ class LlEmitter {
       case "set": {
         // Key borrowed (the runtime retains stored string keys); the
         // value MOVES in (replacement releases the old value inside).
-        const k = this.emitExpr(e.args[0]!);
+        const k = this.emitBorrowedLocal(e.args[0]!, e.args.slice(1));
         const v = this.emitExpr(e.args[1]!);
         if (vAcc === "ref") this.moveTemp(v);
         this.mapSet(r.name, kAcc, vAcc, k.name, v.name);
         return { name: "", type: e.type };
       }
       case "has": {
-        const k = this.emitExpr(e.args[0]!);
+        const k = this.emitBorrowedLocal(e.args[0]!, e.args.slice(1));
         this.declare(`declare zeroext i1 @scr_map_has_${kAcc}(ptr, ${kTy})`);
         const t = B.tmp();
         B.line(`${t} = call zeroext i1 @scr_map_has_${kAcc}(ptr ${r.name}, ${kTy} ${k.name})`);
         return { name: t, type: e.type };
       }
       case "delete": {
-        const k = this.emitExpr(e.args[0]!);
+        const k = this.emitBorrowedLocal(e.args[0]!, e.args.slice(1));
         this.declare(`declare zeroext i1 @scr_map_delete_${kAcc}(ptr, ${kTy})`);
         const t = B.tmp();
         B.line(`${t} = call zeroext i1 @scr_map_delete_${kAcc}(ptr ${r.name}, ${kTy} ${k.name})`);
@@ -17148,7 +17149,7 @@ class LlEmitter {
 
   private emitSetIntrinsic(e: IrExpr & { kind: "setIntrinsic" }): LlValue {
     const B = this.B;
-    const r = this.emitExpr(e.receiver);
+    const r = this.emitBorrowedLocal(e.receiver, e.args);
     if (e.receiver.type.kind !== "set") throw new Error("llvm emitter bug: setIntrinsic on non-set");
     const kAcc = mapKeyAccess(e.receiver.type.elem);
     const kTy = kAcc === "f64" ? "double" : "ptr";
@@ -17157,19 +17158,19 @@ class LlEmitter {
       case "add": {
         // Element borrowed (the runtime retains stored strings); the unit
         // value is the constant 0 — re-adding overwrites in place.
-        const k = this.emitExpr(e.args[0]!);
+        const k = this.emitBorrowedLocal(e.args[0]!, []);
         this.mapSet(r.name, kAcc, "f64", k.name, f64Lit(0));
         return { name: "", type: e.type };
       }
       case "has": {
-        const k = this.emitExpr(e.args[0]!);
+        const k = this.emitBorrowedLocal(e.args[0]!, []);
         this.declare(`declare zeroext i1 @scr_map_has_${kAcc}(ptr, ${kTy})`);
         const t = B.tmp();
         B.line(`${t} = call zeroext i1 @scr_map_has_${kAcc}(ptr ${r.name}, ${kTy} ${k.name})`);
         return { name: t, type: e.type };
       }
       case "delete": {
-        const k = this.emitExpr(e.args[0]!);
+        const k = this.emitBorrowedLocal(e.args[0]!, []);
         this.declare(`declare zeroext i1 @scr_map_delete_${kAcc}(ptr, ${kTy})`);
         const t = B.tmp();
         B.line(`${t} = call zeroext i1 @scr_map_delete_${kAcc}(ptr ${r.name}, ${kTy} ${k.name})`);
