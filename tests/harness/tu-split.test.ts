@@ -56,7 +56,7 @@ interface Built {
   header: string | undefined;
 }
 
-async function build(src: string, tag: string, parts: number | null): Promise<Built> {
+async function build(src: string, tag: string, parts: number | null, backend: "c" | "llvm" = "c"): Promise<Built> {
   const outDir = join(cacheDir, `tu-split-${tag}${sanitize ? "-san" : ""}`);
   await rm(outDir, { recursive: true, force: true });
   const previous = process.env["SCRIPTC_SPLIT_PARTS"];
@@ -67,9 +67,9 @@ async function build(src: string, tag: string, parts: number | null): Promise<Bu
       outPath: join(outDir, exeName("program")),
       outDir,
       sanitize,
-      // Pinned to C: the split is the C backend's emission. The LLVM
-      // backend emits one .ll and is not touched by any of this.
-      backend: "c",
+      // C unless a caller says otherwise: the split is the C backend's
+      // emission, the LLVM backend emits one .ll.
+      backend,
     });
     if (!result.ok) {
       throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
@@ -189,4 +189,32 @@ describe("the stackless lane across a translation-unit split", () => {
       else process.env["SCRIPTC_STACKLESS"] = previous;
     }
   });
+});
+
+/* A numeric kernel compiled twice (SCR_KERNEL_CLONES) across a split. The
+ * marker is one more word on the definition header, and the split rewrites
+ * that header: written before `static `, it kept the linkage token the shared
+ * header's prototype no longer had, and only a program large enough to split
+ * on its own (no corpus program) failed to build. */
+describe("a cloned numeric kernel in a split program", () => {
+  const src = "tests/corpus/25875-float64-limb-multiply-with-a-carry-chain-keeps-node-bits.ts";
+
+  test("builds split on both backends and answers as it does whole", async () => {
+    const whole = await build(src, "kernel-whole", null);
+    const split = await build(src, "kernel-split", 4);
+    expect(split.parts.length, "the program must really be split").toBeGreaterThan(0);
+    const lines = [split.cPath, ...split.parts].flatMap((p) => readFileSync(p, "utf8").split("\n"));
+    expect(
+      lines.filter((l) => l.startsWith("SCR_KERNEL_CLONES ") && l.includes("{")).length,
+      "the fixture must define a cloned kernel",
+    ).toBeGreaterThan(0);
+    expect(lines.filter((l) => l.includes("SCR_KERNEL_CLONES static "))).toEqual([]);
+
+    const llvm = await build(src, "kernel-llvm", 4, "llvm");
+
+    const expected = run(whole.binary);
+    expect(expected.stdout.length, "the fixture must actually print something").toBeGreaterThan(0);
+    expect(run(split.binary)).toEqual(expected);
+    expect(run(llvm.binary)).toEqual(expected);
+  }, 480_000);
 });
