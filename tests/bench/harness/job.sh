@@ -30,6 +30,24 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 arms=()
+# DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
+if [ -n "${DRAIN:-}" ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}
+  if [ "$program" = rest ]; then
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    $BENCH_NODE "$BENCH_DIR/harness/drain-rest.mjs" "$o/zapo-rest-mysql-$BACKEND.bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  else
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+    $BENCH_NODE "$BENCH_DIR/harness/ladder-afteridle.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+    $BENCH_NODE "$BENCH_DIR/harness/ladder-drain.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
+    $BENCH_NODE "$BENCH_DIR/harness/drain.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  fi
+  cp "$BENCH_WORK"/result/summary.md "$BENCH_WORK"/result/runs.json "$BENCH_WORK/result-summary.txt" "$ART/" 2>/dev/null
+  cat "$BENCH_WORK/result/summary.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  exit 0
+fi
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side
