@@ -830,6 +830,26 @@ function inertEmitArg(L: Lowerer, e: ts.Expression): boolean {
   return false;
 }
 
+/** An emit nobody is listening to reads none of its arguments, but it has already built them. True when the emit can be
+ * put behind a listener count with nothing observable moving: the receiver and the payload are inert (no call, getter or
+ * throwing read, inertEmitArg), so skipping or evaluating them is the same program and nothing can register a listener
+ * between the count and the emit; and at least one payload is a literal aggregate, so there is something to save.
+ * `error` is never skipped: unheard, it throws its argument. */
+function unheardEmitIsSkippable(
+  L: Lowerer, name: string, receiver: ts.Expression, args: ts.NodeArray<ts.Expression>,
+): boolean {
+  if (name === "error") return false;
+  if (receiver.kind !== ts.SyntaxKind.SuperKeyword && !inertEmitArg(L, receiver)) return false;
+  let builds = false;
+  for (const a of args.slice(1)) {
+    if (!inertEmitArg(L, a)) return false;
+    let v: ts.Expression = a;
+    while (ts.isParenthesizedExpression(v)) v = v.expression;
+    if (ts.isObjectLiteralExpression(v) || ts.isArrayLiteralExpression(v)) builds = true;
+  }
+  return builds;
+}
+
 /** The first class in `info`'s hierarchy — ancestors and descendants both
  * — whose emit override is NOT a pure `return super.emit(event, ...args)`
  * forwarder, or null when every one of them is (or there are none). */
@@ -2327,7 +2347,8 @@ function lowerEmitterMethodCallBare(L: Lowerer, call: ts.CallExpression,
     });
     // The trailing positions this site does not supply read undefined.
     while (payload.length < tuple.length) payload.push(dynUndefinedExpr(loc));
-    return emitDispatchExpr(L, info, name, tuple, receiver, payload, superRecv?.cls, loc);
+    return emitDispatchExpr(L, info, name, tuple, receiver, payload, superRecv?.cls, loc,
+      unheardEmitIsSkippable(L, name, access.expression, args));
     };
     const computed = nameLit !== undefined ? null : computedEmitNames(L, info, access, args);
     if (computed === null) return emitAs(nameLit ?? eventNameOf(L, member, args[0]!));
@@ -2907,12 +2928,20 @@ function emitDispatchExpr(
   payload: IrExpr[],
   superOf: ClassInfo | undefined,
   loc: SrcLoc,
+  skippable = false,
 ): IrExpr {
   const method = `emit:${name}`;
-  const runtime = (recv: IrExpr, args: IrExpr[]): IrExpr =>
-    name === "error"
-      ? { kind: "libCall", fn: "emitter.emitError", args: [recv, strLit(name, loc), args[0]!], type: BOOL, loc }
-      : { kind: "libCall", fn: "emitter.emit", args: [recv, strLit(name, loc), ...args], type: BOOL, loc };
+  const runtime = (recv: IrExpr, args: IrExpr[]): IrExpr => {
+    if (name === "error") {
+      return { kind: "libCall", fn: "emitter.emitError", args: [recv, strLit(name, loc), args[0]!], type: BOOL, loc };
+    }
+    const emit: IrExpr = { kind: "libCall", fn: "emitter.emit", args: [recv, strLit(name, loc), ...args], type: BOOL, loc };
+    if (!skippable) return emit;
+    const count: IrExpr = { kind: "libCall", fn: "emitter.count", args: [recv, strLit(name, loc)], type: F64, loc };
+    const zero: IrExpr = { kind: "numLit", value: 0, type: F64, loc };
+    const heard: IrExpr = { kind: "bin", op: ">", left: count, right: zero, type: BOOL, loc };
+    return { kind: "ternary", cond: heard, then: emit, else_: boolLit(false, loc), type: BOOL, loc };
+  };
   if (superOf !== undefined) {
     // super.emit: the nearest override STRICTLY ABOVE the lexical class.
     const anc = emitOverrideAtOrAbove(superOf.base);
