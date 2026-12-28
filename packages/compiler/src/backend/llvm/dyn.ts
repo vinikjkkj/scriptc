@@ -1198,6 +1198,31 @@ export class LlDyn {
   }
   private readonly viewSyncNames = new Map<string, string>();
 
+  /** emit-walkers.ts edgesC's twin. ScrRecSrc is { rc, src, map }. */
+  private recSrcEdges(name: string, srcT: IrType): void {
+    const host = this.host;
+    const traced = (srcT.kind === "record" && host.tracedShapes.has(`record:${srcT.shapeId}`)) || (srcT.kind === "object" && host.tracedShapes.has(`object:${srcT.className}`));
+    const fn = (suffix: string, params: string, act: string | null): string[] => [
+      `define internal void @${name}_${suffix}(${params}) ${FN_ATTRS} {`,
+      ...(act === null ? [] : [
+        `  %a = getelementptr inbounds { i64, ptr, ptr }, ptr %r, i64 0, i32 1`,
+        `  %v = load ptr, ptr %a`,
+        `  %z = icmp eq ptr %v, null`,
+        `  br i1 %z, label %d, label %c`,
+        `c:`,
+        act,
+        `  br label %d`,
+        `d:`,
+      ]),
+      `  ret void`,
+      `}`,
+    ];
+    this.defs.push(
+      ...fn("edges", "ptr %r, ptr %visit, ptr %ctx", traced ? `  call void %visit(ptr %v, ptr %ctx)` : null),
+      ...fn("gcdrop", "ptr %r", traced ? null : `  call void ${vAdapters(host, srcT).release}(ptr %v)`),
+    );
+  }
+
   /** STRUCT VIEW (emit-walkers.ts recSrcMapC's twin): the static ScrRecSrcMap of the pair (source shape -> target shape). */
   recSrcMap(srcShapeId: string, shapeId: string): string {
     const key = `${srcShapeId}->${shapeId}`;
@@ -1219,6 +1244,7 @@ export class LlDyn {
     const conv = boxable ? this.toDynHelper(srcT) : "";
     host.declare(`declare ptr @scr_dyn_origin_mark(ptr, ptr, ptr, ptr, ptr)`);
     host.declare(`declare ptr @scr_dyn_origin_mark_t(ptr, ptr, ptr, ptr, ptr)`);
+    this.recSrcEdges(name, srcT);
     const offOf = (idx: number): string => `i64 ptrtoint (ptr getelementptr inbounds (%${st}, ptr null, i64 0, i32 ${idx}) to i64)`;
     const offs = to.fields.map((f) => {
       if (classMeta !== undefined) {
@@ -1247,7 +1273,7 @@ export class LlDyn {
         `  ret ptr %m`,
         `}`,
       ] : []),
-      `@${name} = internal constant { i64, ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr } { i64 ${n}, ptr @${name}_off, ${ownOff}, ptr @${name}_ob, ptr @${name}_obit, ptr ${retain}, ptr ${release}, ptr ${boxable ? `@${name}_snap` : "null"}, ptr ${boxable ? `@${name}_cross` : "null"} }`,
+      `@${name} = internal constant { i64, ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr } { i64 ${n}, ptr @${name}_off, ${ownOff}, ptr @${name}_ob, ptr @${name}_obit, ptr ${retain}, ptr ${release}, ptr ${boxable ? `@${name}_snap` : "null"}, ptr ${boxable ? `@${name}_cross` : "null"}, ptr @${name}_edges, ptr @${name}_gcdrop }`,
       `define internal ptr @${name}_view(ptr %p) ${FN_ATTRS} { ; the one view of this source in this shape`,
       `  %f = call ptr @scr_recsrc_find(ptr %p, ptr @${name})`,
       `  %has = icmp ne ptr %f, null`,

@@ -6937,6 +6937,7 @@ void scr_rec_view_promote(ScrDyn **slot, ScrDyn *obj);
  * The slot never leaves the record: scr_rec_view_get answers a SNAPSHOT (a fresh dynamic copy of the source, read by enumeration,
  * JSON and inspect, none of which can keep or mutate it), and scr_rec_view_cross answers what the source itself would be if it
  * crossed into a dynamic slot (a copy that remembers its origin, so a write through it is refused exactly as for the source). */
+struct ScrRecSrc;
 typedef struct ScrRecSrcMap {
   size_t n;                        /* the target shape's field count */
   const long long *off;            /* byte offset in the source struct of each target field */
@@ -6947,6 +6948,10 @@ typedef struct ScrRecSrcMap {
   void (*release)(void *src);
   ScrDyn *(*snapshot)(void *src);  /* +1 fresh dynamic copy */
   ScrDyn *(*cross)(void *src);     /* +1 what the source becomes when it crosses into a dynamic slot */
+  /* The box is a cycle node (the source can hold the view back): edges visits the retained source when it carries a cycle header;
+   * gcdrop releases it otherwise, when the collector frees the box. */
+  void (*edges)(const struct ScrRecSrc *r, ScrTraceVisit visit, void *ctx);
+  void (*gcdrop)(const struct ScrRecSrc *r);
 } ScrRecSrcMap;
 typedef struct ScrRecSrc {
   size_t rc;
