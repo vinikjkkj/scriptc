@@ -1,10 +1,10 @@
-# grants.py <log> <c dir>: the struct-view grants of one build (GRANT lines of the probe) against the layout-prefix rule.
-import json, re, sys, glob, collections
+# grants.py <log> <concatenated c>: the struct-view grants of one build (GRANT lines of the probe) against the layout-prefix rule.
+import json, re, sys, collections
 g = {}
 for l in open(sys.argv[1], errors='replace'):
     if l.startswith('GRANT '):
         r = json.loads(l[6:]); g[(r['src'], r['to'])] = r
-c = ''.join(open(p, errors='replace').read() for p in sorted(glob.glob(sys.argv[2] + '/**/*.c', recursive=True)))
+c = open(sys.argv[2], errors='replace').read()
 born = collections.Counter(); own = None
 for line in c.split('\n'):
     m = re.match(r'^[A-Za-z_][^;=]*?\b(sc_\w+)\([^;]*\)\s*\{', line)
