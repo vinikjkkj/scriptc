@@ -514,32 +514,33 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/macos-number-oracle
 
-  # GitHub often has no macOS runner and drops the job above. The request is then made once more; a job that did get a runner is never repeated.
+  # GitHub often has no macOS runner and drops the job above. The request is then made once more, unless there is proof that the job ran: it is
+  # listed with a runner or a step, and its result stands. A check that crashes, gets no answer or cannot find the job leaves `ran` unset,
+  # and the second request is made (no node here: it segfaulted on the runner image twice on 2026-12-28).
   macos_runner_check:
     name: check (did the macOS oracle get a runner)
     needs: [macos_number_oracle]
     if: ${{ !cancelled() && needs.macos_number_oracle.result != 'success' && needs.macos_number_oracle.result != 'skipped' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: read
-      contents: read
     outputs:
-      never_ran: ${{ steps.ask.outputs.never_ran }}
+      ran: ${{ steps.ask.outputs.ran }}
     steps:
-      - uses: actions/checkout@v4
       - id: ask
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
-            node tests/harness/runner-check.mjs "test (macOS number/string-to-number oracle)" | tee -a "$GITHUB_OUTPUT"
+          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[]
+            | select(.name == "test (macOS number/string-to-number oracle)" and ((.runner_name // "") != "" or (.steps // [] | length) > 0))
+            | .name') || found=
+          if [ -n "$found" ]; then echo ran=true; else echo ran=false; fi | tee -a "$GITHUB_OUTPUT"
 
   macos_number_oracle_again:
     name: test (macOS number/string-to-number oracle, second request)
-    needs: [macos_runner_check]
-    if: ${{ !cancelled() && needs.macos_runner_check.outputs.never_ran == 'true' }}
+    needs: [macos_number_oracle, macos_runner_check]
+    if: ${{ !cancelled() && needs.macos_number_oracle.result != 'success' && needs.macos_number_oracle.result != 'skipped' && needs.macos_runner_check.outputs.ran != 'true' }}
     runs-on: macos-15
     timeout-minutes: 10
     steps:
@@ -947,8 +948,9 @@ jobs:
               # The oracle must have run: on the first runner or on the second request.
               if [ "${{ needs.macos_number_oracle_again.result }}" = success ]; then
                 echo "::notice::macOS number oracle: no runner took the first request; it passed on the second"
-              elif [ "${{ needs.macos_runner_check.outputs.never_ran }}" = true ]; then
-                echo "::error::macOS number oracle NEVER GOT A RUNNER in two requests: it DID NOT RUN. Rerun the failed jobs."
+              elif [ "${{ needs.macos_number_oracle.result }}" != success ] && [ "${{ needs.macos_number_oracle.result }}" != skipped ] &&
+                [ "${{ needs.macos_runner_check.outputs.ran }}" != true ]; then
+                echo "::error::macOS number oracle: the first request is not known to have run and the second ended '${{ needs.macos_number_oracle_again.result }}': NEVER GOT A RUNNER, or see that job. Rerun the failed jobs."
                 exit 1
               else
                 lane macos_number_oracle "${{ needs.macos_number_oracle.result }}" "${{ needs.lanes.outputs.macos }}"
