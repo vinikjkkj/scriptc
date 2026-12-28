@@ -10726,7 +10726,7 @@ export class Lowerer {
     // STRUCT VIEW: when every field of the target exists in the source at the IDENTICAL type, the target reads and writes the
     // source's own struct in place (any field kind: bytes, promises and functions included), and the source shape is left an
     // ordinary struct, so loops over it cost nothing. The target takes the grant, the source never does.
-    if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); }) && !srcIsView && !structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue))) {
+    if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); }) && !srcIsView) {
       if (this.onEdge !== null) {
         viewConversionNoted = true;
         structViewTargetKeys.add(viewShapeKey(to.fields, to.indexValue));
@@ -10756,7 +10756,7 @@ export class Lowerer {
     // has one, the object is what both names share. The runtime moves such a view along if the source is promoted later.
     const toKey = viewShapeKey(to.fields, to.indexValue);
     const identical = to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); });
-    if (srcIsView && identical && !structViewDeniedKeys.has(toKey)) {
+    if (srcIsView && identical) {
       if (this.onEdge !== null) {
         structViewTargetKeys.add(toKey);
         viewShapeKeys.add(toKey);
