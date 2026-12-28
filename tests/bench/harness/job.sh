@@ -36,6 +36,7 @@ if [ -n "${CEMIT:-}" ] && [ "$program" != rest ]; then
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
   SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
   ls "$o"/build/*.c >/dev/null 2>&1 || { ls -la "$o/build"; exit 1; }
+  nm -n --defined-only "$o/messaging-$store-$BACKEND.bin" | gzip > "$ART/nm.txt.gz"
   (cd "$o/build" && tar czf "$ART/program.tgz" *.c *.scrh) || exit 1; ls -l "$o/build" "$ART/program.tgz"
   exit 0
 fi
