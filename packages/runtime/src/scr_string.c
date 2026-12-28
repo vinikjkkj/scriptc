@@ -1565,7 +1565,7 @@ ScrStr *scr_str_concat(ScrStr *a, ScrStr *b) {
   unsigned islot = 0;
   int iwant = 0;
   if (newlen >= SCR_STR_INTERN_MINLEN && newlen <= SCR_STR_INTERN_MAXLEN &&
-      scr_str_intern_on()) {
+      0 /* lab: no probe from a concat */) {
     ScrStr *hit = scr_str_intern_get(a->data, a->len, b->data, b->len, &islot);
     if (hit != NULL) return hit;
     iwant = 1;
@@ -1624,7 +1624,7 @@ static ScrStr *scr_str_concat_short(ScrStr *const *ops, size_t n, size_t total) 
   for (size_t i = 0; i < n; i++)
     if ((size_t)ops[i]->len == total) return scr_str_retain(ops[i]);
   unsigned islot = 0;
-  const bool iwant = total >= SCR_STR_INTERN_MINLEN && scr_str_intern_on();
+  const bool iwant = 0 && total >= SCR_STR_INTERN_MINLEN && scr_str_intern_on(); /* lab: no probe from a concat */
   char joined[SCR_STR_INTERN_MAXLEN];
   size_t off = 0;
   for (size_t i = 0; i < n; i++) {
