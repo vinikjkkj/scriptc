@@ -1292,7 +1292,7 @@ export class LlDyn {
   }
 
   /** STRUCT VIEW (emit-walkers.ts recSrcMapC's twin): the static ScrRecSrcMap of the pair (source shape -> target shape). */
-  recSrcMap(srcShapeId: string, shapeId: string, conv: readonly { field: string; fn: string }[] = []): string {
+  recSrcMap(srcShapeId: string, shapeId: string, fills: readonly { field: string; fn: string }[] = []): string {
     const key = `${srcShapeId}->${shapeId}`;
     const memo = this.recSrcMapNames.get(key);
     if (memo !== undefined) return memo;
@@ -1320,10 +1320,10 @@ export class LlDyn {
       }
       const i = from!.fields.findIndex((x) => x.name === f.name);
       if (i < 0) throw new Error(`llvm emitter bug: struct view field ${f.name} missing from ${srcShapeId}`);
-      return conv.some((c) => c.field === f.name) ? "i64 -1" : offOf(i + 1);
+      return fills.some((c) => c.field === f.name) ? "i64 -1" : offOf(i + 1);
     });
-    if (conv.length > 0 && from !== undefined) this.recSrcConverters(name, st, from, to, conv);
-    this.recSrcEdges(name, srcT, from, to, conv);
+    if (fills.length > 0 && from !== undefined) this.recSrcConverters(name, st, from, to, fills);
+    this.recSrcEdges(name, srcT, from, to, fills);
     const bits = to.fields.map((f) => (from === undefined ? null : maskKeyBit(from, f.name)));
     const n = to.fields.length;
     const ownOff = from !== undefined && from.ownmask === true ? offOf(ownMaskSlotIndex(from)) : "i64 -1";
@@ -1342,7 +1342,7 @@ export class LlDyn {
         `  ret ptr %m`,
         `}`,
       ] : []),
-      `@${name} = internal constant { i64, ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr } { i64 ${n}, ptr @${name}_off, ${ownOff}, ptr @${name}_ob, ptr @${name}_obit, ptr ${retain}, ptr ${release}, ptr ${boxable ? `@${name}_snap` : "null"}, ptr ${boxable ? `@${name}_cross` : "null"}, ptr ${conv.length > 0 ? `@${name}_refresh` : "null"}, ptr ${conv.length > 0 ? `@${name}_drop` : "null"}, ptr @${name}_edges, ptr @${name}_gcdrop }`,
+      `@${name} = internal constant { i64, ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr } { i64 ${n}, ptr @${name}_off, ${ownOff}, ptr @${name}_ob, ptr @${name}_obit, ptr ${retain}, ptr ${release}, ptr ${boxable ? `@${name}_snap` : "null"}, ptr ${boxable ? `@${name}_cross` : "null"}, ptr ${fills.length > 0 ? `@${name}_refresh` : "null"}, ptr ${fills.length > 0 ? `@${name}_drop` : "null"}, ptr @${name}_edges, ptr @${name}_gcdrop }`,
       `define internal ptr @${name}_view(ptr %p) ${FN_ATTRS} { ; the one view of this source in this shape`,
       `  %f = call ptr @scr_recsrc_find(ptr %p, ptr @${name})`,
       `  %has = icmp ne ptr %f, null`,
