@@ -533,6 +533,16 @@ function lowerAssertedMember(L: Lowerer, expr: ts.Expression): IrExpr | null {
       others.push({ tag, field: null, shapeId: "" });
       continue;
     }
+    if (arm.kind === "object") {
+      // A class arm that declares no such member answers "undefined": no subclass to add one, and no property in the checker's type.
+      const info = L.classes.get(arm.className);
+      const tsType = L.typeOf(operand);
+      const parts = tsType.isUnion() ? tsType.types : [tsType];
+      const part = parts.find((t) => { const m = L.mapTypeOf(t); return m !== null && typeEquals(m, arm); });
+      if (info === undefined || info.subclasses.length > 0 || part === undefined || L.checker.getPropertyOfType(part, member) !== undefined) return null;
+      others.push({ tag, field: null, shapeId: "" });
+      continue;
+    }
     if (arm.kind !== "record") return null;
     const shape = L.shapes.get(arm.shapeId);
     if (shape === undefined || shape.tuple || shape.indexValue !== undefined) return null;
