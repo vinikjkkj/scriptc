@@ -48,7 +48,9 @@ for (let r = 0; r < REPS; r += 1) for (const a of r % 2 ? [...arms].reverse() : 
     for (const x of block.split('\n')) { const m = /(?:^|\s)[0-9a-f]{4,16} (.*) \((.*)\)$/.exec(x); if (m) frames.push({ sym: norm(m[1]), dso: m[2] }) }
     if (!frames.length) continue
     n += 1
-    const leaf = /kallsyms|vmlinux|\[kernel/.test(frames[0].dso) ? '(kernel)' : frames[0].sym
+    let leaf = /kallsyms|vmlinux|\[kernel/.test(frames[0].dso) ? '(kernel)' : frames[0].sym
+    // an unnamed leaf is told by its object and by the first named function above it
+    if (leaf === '[unknown]') leaf = `[unknown ${frames[0].dso.split('/').pop()}] < ${frames.find((f) => f.sym !== '[unknown]')?.sym ?? '?'}`
     const owner = frames.find((f) => f.sym.startsWith('sc_'))?.sym ?? '(no compiled frame)'
     add(g.leaf, leaf); add(g.owner, owner); add(g.pair, `${owner} > ${leaf}`)
   }
