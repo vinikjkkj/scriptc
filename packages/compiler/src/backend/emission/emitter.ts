@@ -57,6 +57,7 @@ import {
   mangleWrapper,
   setShapeTokens,
 } from "../mangle.js";
+import { writeParamCensus } from "../../ir/param-census.js";
 import { cType, releaseCallC, cStringLiteral, cDecl } from "./emit-types.js";
 import { computeMayThrow } from "./may-throw.js";
 import { dynDesc, unionTruthyHelper, unionEqHelper, unionToStrHelper, unionJoinHelper, jsonWriteHelper, jsonIndentHelper, dynMatchHelper, dynCheckHelper, dynArmHelper, dynFuncBoxHelper, dynToStrHelper, caughtToDynHelper, toDynHelper, dynClassDesc, recordKeyGetHelper, recordKeySetHelper, recordWideHelper } from "./emit-walkers.js";
@@ -149,6 +150,7 @@ export function rcSiteLabel(loc: { file: string; start: number } | undefined, na
 
 export function emitModule(mod: IrModule, sourceText?: string): string {
   setDynInspExt(moduleUsesInspColors(mod));
+  writeParamCensus(mod);
   resetSrcSiteCache();
   return new CEmitter(mod, sourceText).emit();
 }
@@ -164,6 +166,7 @@ export function emitModuleProgram(
 ): EmittedProgram {
   setDynOrderPlan(orderRecordPlanCached(mod.classes ?? []));
   setDynInspExt(moduleUsesInspColors(mod));
+  writeParamCensus(mod);
   resetSrcSiteCache();
   const E = new CEmitter(mod, sourceText);
   E.headerName = headerName;
