@@ -82,7 +82,7 @@ async function run(arm, cmd, env) {
           const ok = await until(() => existsSync(`${dump}.${n}`), 3500)
           if (ok) shots = n
           const g = (k) => Number(new RegExp(` ${k}=(\\d+)`).exec(collected)?.[1] ?? NaN)
-          note(arm, cycle, { ...s, live: ok ? Number(firstLine(`${dump}.${n}`).split(' ')[1]) : NaN, cycobjs: g('live'), timers: g('timers'), dump: ok ? n : 'none' })
+          note(arm, cycle, { ...s, live: ok ? Number(firstLine(`${dump}.${n}`).split(' ')[1]) : NaN, cycweight: g('live'), blocks: ok ? readFileSync(`${dump}.${n}`, 'utf8').split('\n').reduce((t, l) => (l.startsWith('S ') ? t + Number(l.split(' ')[2]) : t), 0) : NaN, timers: g('timers'), dump: ok ? n : 'none' })
         } else note(arm, cycle, s)
       })
     }
@@ -127,7 +127,7 @@ for (const [key, v] of Object.entries(series)) {
 
 for (const [key, v] of Object.entries(series)) {
   const last = v.length - 1
-  if (!/\.(live|cycobjs|rss)$/.test(key)) continue
+  if (!/\.(live|blocks|cycweight|rss)$/.test(key)) continue
   for (const [name, lo, step] of [['even-second-half', (last >> 2) * 2, 2], ['first-third', 1, 1], ['last-third', Math.ceil(last * 2 / 3), 1]]) {
     const hi = name === 'first-third' ? Math.floor(last / 3) : last
     const p = []
@@ -159,6 +159,10 @@ if (arms.includes('C') && cycles >= 20) {
     if ((both(0) || both(1)) && z[1] - x[1] >= 8) grows.push([(z[0] - x[0]) / (b - a), (z[1] - x[1]) / (b - a), x, y, z, k])
   }
   console.log(`\nSITERULE cycles a=${a} m=${m} b=${b}: ${keys.size} sites, ${grows.length} grow; ${grows.reduce((t, g) => t + g[0], 0).toFixed(0)} B and ${grows.reduce((t, g) => t + g[1], 0).toFixed(1)} blocks per cycle`)
+  // the same sites at every even cycle from a on: filling (a curve that flattens) is told from growing
+  const every = []
+  for (let c = a; c <= b; c += 2) every.push([c, report(c + 1)])
+  for (const g of grows.slice().sort((u, v) => v[0] - u[0]).slice(0, 12)) console.log(`SITESERIES|${every.map(([c, r]) => `${c}:${r.get(g[5])?.[1] ?? 0}`).join(' ')}|${g[5].slice(0, 200)}`)
   for (const g of grows.sort((u, v) => v[0] - u[0])) console.log(`SITE|${g[0].toFixed(0)}|${g[1].toFixed(2)}|blocks ${g[2][1]}>${g[3][1]}>${g[4][1]}|${g[5].slice(0, 400)}`)
 }
 

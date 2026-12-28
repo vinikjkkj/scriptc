@@ -209,7 +209,7 @@ edit('messaging.bench.ts', [
   ['await runAllScenarios(config, profiler, client, contacts, groups)', 'await lifeRun(rpc, client, contacts, groups)'],
   ['\nasync function runAllScenarios(', life],
 ])
-edit('_store-factory.ts', [[
+if (readFileSync(join(dir, '_store-factory.ts'), 'utf8').includes('signalPreKeys: 16_384')) edit('_store-factory.ts', [[
   '        memory: { limits: { signalPreKeys: 16_384 } }\n',
   "        memory:\n            process.env.ZAPO_BENCH_LIFE_CAP === '1'\n                ? {\n                      limits: { signalPreKeys: 16_384, messageSecrets: 500, retryOutboundMessages: 500, retryInboundCounters: 500, deviceListUsers: 150, groupMetadataGroups: 64, chatMetadataChats: 64, privacyTokens: 100 },\n                      cacheTtlMs: { retryMs: 20_000, messageSecretMs: 30_000, groupMetadataMs: 30_000, chatMetadataMs: 30_000, deviceListMs: 60_000 }\n                  }\n                : { limits: { signalPreKeys: 16_384 } }\n"
 ]])
