@@ -22182,6 +22182,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28238-a-record-view-its-source-holds-is-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/28238-a-record-view-its-source-holds-is-collected.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2831-comma-sequence-in-return-position.js": {
    "order": [
     "<repo>/tests/corpus/2831-comma-sequence-in-return-position.js"
