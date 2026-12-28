@@ -411,7 +411,9 @@ jobs:
         if: ${{ inputs.vitest_filter == '' }}
         run: >-
           ulimit -c 0 &&
+          bash tests/harness/mem-watch.sh
           pnpm test --shard=${{ matrix.shard }}/20
+          --reporter=default --reporter=github-actions --reporter=./tests/harness/ran-check.ts
           ${{ matrix.flavor == 'san' && '--exclude=tests/harness/corpus/coverage-corpus-*' || '' }}
       # Filter mode (workflow_dispatch vitest_filter): the named files run in
       # every selected shard, SCRIPTC_TEST_SHARD choosing that shard's cases.
@@ -860,6 +862,7 @@ jobs:
         if: ${{ inputs.vitest_filter == '' }}
         run: >-
           pnpm test --shard=${{ matrix.shard }}/20
+          --reporter=default --reporter=github-actions --reporter=./tests/harness/ran-check.ts
       # Filter mode (workflow_dispatch vitest_filter): the named files run in
       # every selected shard, SCRIPTC_TEST_SHARD choosing that shard's cases.
       # No --shard here: vitest would park one matched file in one slice.
