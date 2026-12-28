@@ -85,6 +85,8 @@ const PROGRAMS = [
   "tests/corpus/1301-errors-subclass.ts",
   "tests/corpus/2252-class-iterators.ts",
   "tests/corpus/24111-union-array-live-view-in-a-split-program.js",
+  // a cloned numeric kernel: its header carries one more word than any other definition
+  "tests/corpus/25875-float64-limb-multiply-with-a-carry-chain-keeps-node-bits.ts",
 ];
 
 async function buildFile(src: string, tag: string, parts: number | null, orderFile: string | null): Promise<{ binary: string; cPath: string; units: string[] }> {
