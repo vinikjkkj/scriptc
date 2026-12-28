@@ -741,8 +741,31 @@ export function loadProgram(
  *
  * The twin goes BEFORE its declaration in evaluation order: its top-level
  * statements must have run before anything reads the values. */
-/** The implementations of the project declaration twins that TypeScript files reach from the entry, to be program
- * roots; their declarations stop being hidden (noteTypedProjectTwin). */
+/** Does this TypeScript text ask of `spec` something only the declaration beside it can give: a type-only import, a
+ * name the declaration declares as an interface, a type or a namespace, or a star re-export of a module with such
+ * names? Such an import cannot type-check against the JavaScript alone. */
+function needsDeclaredTypes(text: string, spec: string, declaration: string): boolean {
+  const typed = new Set<string>();
+  for (const m of declaration.matchAll(/^export\s+(?:declare\s+)?(interface|type|namespace)\s+([A-Za-z_$][\w$]*)/gm)) typed.add(m[2]!);
+  for (const m of declaration.matchAll(/^export\s+(?:declare\s+)?(?:const|let|var|function|class|enum)\s+([A-Za-z_$][\w$]*)/gm)) typed.delete(m[1]!);
+  const quoted = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const statement = new RegExp(`^\\s*(?:import|export)\\s+(type\\s+)?([\\w$*{},\\s]*?)\\s*\\bfrom\\s+['"]${quoted}['"]`, "gm");
+  for (const m of text.matchAll(statement)) {
+    if (m[1] !== undefined) return true;
+    const clause = m[2]!.trim();
+    if (clause === "*" && typed.size > 0) return true;
+    for (const part of /\{([^}]*)\}/.exec(clause)?.[1]?.split(",") ?? []) {
+      const words = part.trim().split(/\s+/);
+      if (words.length === 0 || words[0] === "") continue;
+      if ((words[0] === "type" && words.length > 1 && words[1] !== "as") || typed.has(words[0]!)) return true;
+    }
+  }
+  return false;
+}
+
+/** The implementations of the project declaration twins some TypeScript file needs the declared types of, to be
+ * program roots; their declarations stop being hidden (noteTypedProjectTwin). A pair nothing asks types of keeps the
+ * JavaScript alone. */
 function projectDeclTwinImpls(entryPath: string): string[] {
   const impls: string[] = [];
   const seen = new Set<string>();
@@ -763,7 +786,7 @@ function projectDeclTwinImpls(entryPath: string): string[] {
       if (dep === null) continue;
       if (typed && dep.endsWith(".js")) {
         const dts = tsgoPath(dep.slice(0, -".js".length) + ".d.ts");
-        if (existsSync(dts) && projectDtsRuntimeSibling(dts) !== null) {
+        if (existsSync(dts) && projectDtsRuntimeSibling(dts) !== null && needsDeclaredTypes(text, spec, readFileSync(dts, "utf8"))) {
           noteTypedProjectTwin(dts);
           impls.push(dep);
         }
