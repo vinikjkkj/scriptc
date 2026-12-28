@@ -148,7 +148,7 @@ function rewrite(fn: IrFunction, loop: IrStmt & { kind: "while" }, p: Plan): IrS
             loc,
             cond: isNum(ref(t, DYN)),
             then: [set(f, plus(num(ref(t, DYN))))],
-            else_: [set(id, full), set(whole, flag(false)), { kind: "break", loc }],
+            else_: [set(whole, flag(false)), { kind: "break", loc }],
           },
         ],
       };
