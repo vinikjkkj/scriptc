@@ -28,7 +28,6 @@ export function defineCoverageCorpusSweep(part = 1, parts = 1): void {
     // worker thread — without the periodic yield, vitest's worker RPC starves
     // ("Timeout calling onTaskUpdate") even while every check passes, and the
     // default per-test timeout is far too small for a whole-corpus analysis.
-    let n = 0;
     const flatEntries = corpusSlice(
         ["ts", "js", "mjs", "cjs"].flatMap((ext) =>
           globSync(join(repoRoot, `tests/corpus/*.${ext}`)),
@@ -52,7 +51,8 @@ export function defineCoverageCorpusSweep(part = 1, parts = 1): void {
       // reached it, across four validator sites and three receiver kinds.
       expect.soft(coverage.ice ?? [], file).toEqual([]);
       expect.soft(coverage.stats.statementsFailed, file).toBe(0);
-      if (++n % 10 === 0) await new Promise((r) => setImmediate(r));
+      // after every program: ten slow ones in a row passed the 60 s again (135 s of one part, 2026-12-26), and a yield costs nothing
+      await new Promise((r) => setImmediate(r));
     }
     // 1617 corpus files at ~370 ms each. The old 600 s budget was not a
     // correctness bound and it stopped being a time bound too: this test
