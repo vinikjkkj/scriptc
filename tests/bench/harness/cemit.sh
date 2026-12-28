@@ -33,6 +33,15 @@ if [ -n "${CEMIT_GRANTS:-}" ]; then
   echo "CEMIT grants sites=$(grep -c 'E.recSrcMaps.set(key, name);' "$f")"
   sed -i '/E.recSrcMaps.set(key, name);/a\        { const a = E.recordsById.get(srcShapeId), b = E.recordsById.get(shapeId); if (a \&\& b) console.error("GRANT " + JSON.stringify({ src: srcShapeId, to: shapeId, view: a.view === true, from: a.fields.map((x) => [x.name, typeKey(x.type)]), toFields: b.fields.map((x) => [x.name, typeKey(x.type)]), toNew: mangleRecordNew(shapeId) })); }' "$f"
 fi
+# CEMIT_DUMP=<file in the candidate tree>: print the emitted C of its module body and main, and nothing else
+if [ -n "${CEMIT_DUMP:-}" ]; then
+  d=$BENCH_WORK/dump; mkdir -p "$d"
+  PATH="$fk:$PATH" SCRIPTC_CACHE_DIR=$d/cache $BENCH_NODE "$(cli_of cand)" build "$WT_DIR/$CEMIT_DUMP" --backend c -o "$d/p.bin" > "$d/log" 2>&1
+  for c in $(find "$d" -name '*.c' -not -path '*/cache/*'); do
+    awk '/^(static )?[^;=]*(sc_f__x25_init_0|sc_f__x25_view|sc_f__x25_[a-z_]*copy[a-z0-9_]*| main)\(.*\{/{p=1} p{print "CEMIT DUMP " $0} /^}/{p=0}' "$c" | head -700
+  done
+  tail -3 "$d/log"; exit 0
+fi
 progs=$program; [ "$program" = rest ] && progs="rest zapocore"
 progs=${CEMIT_PROGS:-$progs}
 # CEMIT_PLANT=1: a program with a known self-holding lift must show in the same listing
