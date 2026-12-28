@@ -92,7 +92,7 @@ import { concatFn, fieldRunAbsentCheck, flattenStrConcat } from "../emission/emi
 import { absentRecvMember, absentRegexRecvMember } from "../emission/absent-recv.js";
 import { classvalCandidates, dynClassDisplayName, dynDescBase, dynEmitterSlot, dynRuntimeBaseInfo, dynRuntimeRoot, dynEnumerationFenced, dynMemberTable, dynStaticTable, isErrorRootedClass } from "../dyn-members.js";
 import { computeMayThrow } from "../emission/may-throw.js";
-import { seqScopedLocals, stackCheckPolicy, stackCheckTargetHasFloor, stackMarginBytes, stackMarginSymbol } from "../emission/emit-stmts.js";
+import { declaredInExpressions, seqScopedLocals, stackCheckPolicy, stackCheckTargetHasFloor, stackMarginBytes, stackMarginSymbol } from "../emission/emit-stmts.js";
 // The stackless lane's admission, read from the ONE place that owns it.
 // Importing coroPlans rather than re-deriving the predicate is the point:
 // index.ts gates the scr_coro.c LINK on this exact call, so a second
@@ -223,6 +223,10 @@ interface LlScopeEntry {
   slot: string;
   type: IrType;
   boxed?: boolean;
+  /** CEmitter's ScopeEntry.reset. */
+  reset?: boolean;
+  local?: string;
+  region?: boolean;
 }
 
 /** What the emitter reports back about an emission, beyond the text.
@@ -2300,6 +2304,8 @@ class LlEmitter {
    * one belongs to the nearest enclosing ordinary scope, exactly where it
    * went before regions existed. */
   private readonly seqScopeAt = new Set<number>();
+  private inlineStmts = 0;
+  private exprDeclared = new Set<string>();
   /** Enclosing try-with-FINALLY regions, innermost last: a `return`
    * inside one runs every crossed finally (innermost first) before the
    * actual ret — the C emitter's pending-return path, with the finally
@@ -4804,6 +4810,14 @@ class LlEmitter {
    * `seqScopeAt.has` test on the top is a belt-and-braces check: if the
    * innermost scope is somehow NOT a region, the local takes the old path
    * rather than a region that is not its own. */
+  private declareLocal(localId: string, entry: LlScopeEntry): void {
+    const scope = this.declScope(localId);
+    entry.local = localId;
+    entry.region = this.seqScopeAt.has(this.scopes.indexOf(scope));
+    if ((this.seqScopeAt.size > 0 || this.inlineStmts > 0) && !entry.region && process.env["SCRIPTC_PLANT_CONDREL"] !== "1") entry.reset = true;
+    scope.push(entry);
+  }
+
   private declScope(localId: string): LlScopeEntry[] {
     const top = this.scopes.length - 1;
     if (this.seqScoped.has(localId) && this.seqScopeAt.has(top)) return this.scopes[top]!;
@@ -4812,8 +4826,15 @@ class LlEmitter {
     return this.scopes[i]!;
   }
 
+  private checkReset(e: LlScopeEntry): void {
+    if (e.local !== undefined && this.exprDeclared.has(e.local) && e.region !== true && e.reset !== true) {
+      throw new Error(`internal compiler error: ${e.local} is declared inside an expression and released by a block without being reset`);
+    }
+  }
+
   private releaseScope(scope: LlScopeEntry[]): void {
     for (const e of scope) {
+      this.checkReset(e);
       const t = this.B.tmp();
       this.B.line(`${t} = load ptr, ptr ${e.slot}`);
       if (e.boxed) {
@@ -4822,6 +4843,7 @@ class LlEmitter {
       } else {
         this.releaseValue(t, e.type); // runtime releases are NULL-tolerant
       }
+      if (e.reset === true) this.B.line(`store ptr null, ptr ${e.slot}`);
     }
   }
 
@@ -5876,12 +5898,14 @@ class LlEmitter {
     }
     const emitRung = (t: Ent): void => {
       if (t.scope) {
+        this.checkReset(t.scope);
         const tt = B.tmp();
         B.line(`${tt} = load ptr, ptr ${t.scope.slot}`);
         if (t.scope.boxed) {
           this.declare(`declare void @scr_box_release(ptr)`);
           B.line(`call void @scr_box_release(ptr ${tt})`);
         } else this.releaseValue(tt, t.scope.type);
+        if (t.scope.reset === true) B.line(`store ptr null, ptr ${t.scope.slot}`);
       } else {
         const v = t.frame!;
         if (v.slot) {
@@ -7329,6 +7353,7 @@ class LlEmitter {
     this.currentLocals = new Map(fn.locals.map((l) => [l.id, l]));
     this.captureIds = new Set((fn.captures ?? []).map((c) => c.localId));
     this.seqScoped = seqScopedLocals(fn);
+    this.exprDeclared = declaredInExpressions(fn);
     this.seqScopeAt.clear();
     this.chainSlots.clear();
     this.finallyStack = [];
@@ -7954,7 +7979,7 @@ class LlEmitter {
           const box = B.tmp();
           B.line(`${box} = ${boxNew} ; let ${b.local!.name} (boxed)`);
           B.line(`store ptr ${box}, ptr ${b.slot}`);
-          this.declScope(s.localId).push({ slot: b.slot, type: b.type, boxed: true });
+          this.declareLocal(s.localId, { slot: b.slot, type: b.type, boxed: true });
           if (s.init === null) break;
           const v = this.emitExpr(s.init);
           if (isRefCounted(v.type)) this.moveTemp(v); // the box takes ownership
@@ -7971,7 +7996,7 @@ class LlEmitter {
           // old value and left a stale pointer (NULL-tolerant releases).
           if (isRefCounted(b.type)) {
             B.line(`store ptr null, ptr ${b.slot}`);
-            this.declScope(s.localId).push({ slot: b.slot, type: b.type });
+            this.declareLocal(s.localId, { slot: b.slot, type: b.type });
           }
           break;
         }
@@ -7979,7 +8004,7 @@ class LlEmitter {
         this.moveTemp(v);
         B.line(`store ${this.llType(b.type)} ${v.name}, ptr ${b.slot}`);
         if (isRefCounted(b.type)) {
-          this.declScope(s.localId).push({ slot: b.slot, type: b.type });
+          this.declareLocal(s.localId, { slot: b.slot, type: b.type });
         }
         break;
       }
@@ -12986,7 +13011,9 @@ class LlEmitter {
         const l = this.emitBorrowedPure(e.left, [e.right]);
         const member = exportMemberCompare(e);
         if (member !== null) {
+          this.inlineStmts++;
           for (const s of member.init) this.emitStmt(s);
+          this.inlineStmts--;
           const at = `@sc_member_at_${this.memberSites++}`;
           const slot = B.slot();
           B.entryAllocas.push(`${slot} = alloca i1`);
