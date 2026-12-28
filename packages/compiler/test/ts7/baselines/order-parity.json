@@ -22164,6 +22164,7 @@
    ],
    "diags": []
   },
+<<<<<<< HEAD
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
@@ -22179,6 +22180,11 @@
   "<repo>/tests/corpus/28302-borrowed-params-sole-owner.ts": {
    "order": [
     "<repo>/tests/corpus/28302-borrowed-params-sole-owner.ts"
+=======
+  "<repo>/tests/corpus/28239-a-thrower-in-a-promise-slot-rejects-with-its-own-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/28239-a-thrower-in-a-promise-slot-rejects-with-its-own-error.ts"
+>>>>>>> cd1058db92 (test(order-parity): record the baseline for row 28238)
    ],
    "diags": []
   },
