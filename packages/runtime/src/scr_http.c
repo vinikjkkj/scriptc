@@ -1925,7 +1925,21 @@ static void scr_http_conn_bad_request(ScrHttpConn *conn) {
 
 /* Delivers a body slice to a request's data listeners (the parser's
  * feed, and the h2 compat DATA-frame feed). */
+/* DIAGNOSTIC ONLY, never lands: how often body bytes arrive while a drain of held ones is still queued. */
+static unsigned long long scr_diag_reads, scr_diag_queued, scr_diag_past;
+static bool scr_diag_on;
+static void scr_diag_report(void) {
+  fprintf(stderr, "diag deliveries=%llu drain-queued=%llu past-held-bytes=%llu\n", scr_diag_reads, scr_diag_queued, scr_diag_past);
+}
+
 static void scr_http_req_deliver(ScrHttpReq *r, const char *data, size_t n) {
+  if (!scr_diag_on) {
+    scr_diag_on = true;
+    atexit(scr_diag_report);
+  }
+  scr_diag_reads++;
+  if (r->drain_queued) scr_diag_queued++;
+  if (r->drain_queued && !r->paused && r->pend_len > 0) scr_diag_past++;
   if (!r || n == 0 || r->ended) return;
   if (r->paused) {
     /* req.pause(): the parser keeps consuming (memory is the buffer —
