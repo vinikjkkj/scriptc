@@ -202,8 +202,18 @@ if [ -n "${STRCHECK:-}" ]; then
   for v in check plant; do
     f="-DSCR_STRHASH_CHECK"; [ "$v" = plant ] && f="$f -DSCR_STRHASH_PLANT"
     SCRIPTC_PROF_CFLAGS="$f" SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -$v || exit 3
-    (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$STRCHECK "$o/messaging-$store-$BACKEND-$v.bin" > /dev/null 2> "$o/str-$v.err"); echo "STRCHECK $v exit=$? $(grep -m1 '^STRHASH' "$o/str-$v.err")" | tee -a "$ART/strcheck.txt"
+    (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$STRCHECK "$o/messaging-$store-$BACKEND-$v.bin" > /dev/null 2> "$o/str-$v.err"); echo "STRCHECK $v exit=$? $(grep -E "^STR(HASH|KEYS)" "$o/str-$v.err" | tr "\n" " ")" | tee -a "$ART/strcheck.txt"
   done
+  # the grown-and-looked-up row, built by both compilers and timed three times each
+  t=$WT_DIR/tests/corpus/27990-a-string-grown-while-it-is-looked-up.ts
+  if [ -f "$t" ] && [ -n "${WT_BASE_DIR:-}" ]; then
+    mkdir -p "$o/grow"
+    for side in base cand; do
+      [ "$side" = base ] && c=$WT_BASE_DIR || c=$WT_DIR
+      (cd "$c" && $BENCH_NODE "$(cli_of $side)" build tests/corpus/27990-a-string-grown-while-it-is-looked-up.ts -o "$o/grow/$side.bin") > "$o/grow/$side.log" 2>&1 || { [ "$side" = base ] && cp "$t" "$WT_BASE_DIR/tests/corpus/" && (cd "$c" && $BENCH_NODE "$(cli_of $side)" build tests/corpus/27990-a-string-grown-while-it-is-looked-up.ts -o "$o/grow/$side.bin") > "$o/grow/$side.log" 2>&1; } || { tail -5 "$o/grow/$side.log"; continue; }
+      for r in 1 2 3; do /usr/bin/time -f "GROW $side rep=$r secs=%e maxrss_kb=%M" "$o/grow/$side.bin" > "$o/grow/$side.out" 2> "$o/grow/$side.time"; echo "$(tail -1 "$o/grow/$side.time") sum=$(md5sum < "$o/grow/$side.out" | cut -c1-12)" | tee -a "$ART/strcheck.txt"; done
+    done
+  fi
 fi
 # lab/cpucore: MARG=<a+b+c> (message counts) measures CPU per phase at each on this one runner, x REPS, then stops
 if [ -n "${MARG:-}" ]; then
