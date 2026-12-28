@@ -478,8 +478,10 @@ static unsigned scr_str_ihash(const char *x, size_t nx, const char *y, size_t ny
   size_t t = yn - k;
   if (t != 0) h = scr_ih_mix(h, scr_ih_tail(yp + k, t));
   h ^= (unsigned long long)(nx + ny) * 2654435761ULL;
-  h ^= h >> 32;
-  return (unsigned)h & (SCR_STR_INTERN_SLOTS - 1u);
+  /* A multiply moves bits upward only, and a second shift-xor here would undo the one of the last word: the value is taken from the top of one
+   * more product, which every byte reaches. */
+  h *= 0x9E3779B97F4A7C15ULL;
+  return (unsigned)(h >> 32) & (SCR_STR_INTERN_SLOTS - 1u);
 }
 
 /* A RETAINED string with these bytes if the cache holds one, else NULL.
