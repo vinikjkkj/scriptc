@@ -28,7 +28,7 @@ import {
   typeKey,
 } from "./nodes.js";
 import { INERT } from "./lean-record-params.js";
-import { closureArg, closureFacts, type ClosureArg, type Flat, flatten, sinkCensus } from "./sink-closure.js";
+import { closureArg, closureFacts, type ClosureArg, type Flat, flatten } from "./sink-closure.js";
 
 const PLAIN_FUNC = 32;
 const PLAIN_ABSENT = 128;
@@ -280,7 +280,7 @@ export function sinkLiteralPass(mod: IrModule): void {
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
   const built = new Map<string, Candidate | string>();
   const flatBodies = new Map<string, IrFunction>();
-  const closures = process.env["SCRIPTC_SINKCLOSURE"] !== "off" ? closureFacts(mod) : null;
+  const closures = closureFacts(mod);
   /** A candidate, or why there is none. */
   const candidate = (t: IrLeanThunk, flats: ReadonlyMap<number, Flat>): Candidate | string => {
     const key = [t.fnName, ...[...flats].map(([i, f]) => `${i}:${f.body.name}`)].join("|");
@@ -313,28 +313,19 @@ export function sinkLiteralPass(mod: IrModule): void {
     // The closures among the other arguments that need not exist on the sunk path.
     const flats = new Map<number, Flat>();
     const args = new Map<number, ClosureArg>();
-    if (closures !== null) {
-      for (let j = 1; j < node.args.length; j++) {
-        const a = closureArg(fn, node.args[j]!);
-        if (a === null) continue;
-        const flat = typeof a === "string" ? a : flatten(closures, fn, a.closure);
-        if (typeof a === "string" || typeof flat === "string") {
-          sinkCensus(`declined ${fn.name} arg${j}: ${String(flat)}`);
-          continue;
-        }
-        flats.set(j, flat);
-        args.set(j, a);
-      }
+    for (let j = 1; j < node.args.length; j++) {
+      const a = closureArg(fn, node.args[j]!);
+      if (a === null) continue;
+      const flat = typeof a === "string" ? a : flatten(closures, fn, a.closure);
+      if (typeof a === "string" || typeof flat === "string") continue;
+      flats.set(j, flat);
+      args.set(j, a);
     }
     const sinking = new Set<number>();
     if (flats.size > 0) {
       for (const m of matching) {
         const c = candidate(m.c.thunk, flats);
-        if (typeof c === "string") {
-          sinkCensus(`declined ${fn.name} into ${m.c.thunk.fnName}: ${c}`);
-          continue;
-        }
-        sinkCensus(`sunk ${fn.name} into ${m.c.thunk.fnName}`);
+        if (typeof c === "string") continue;
         m.c = c;
         m.flats = flats;
         for (const [j, f] of flats) {

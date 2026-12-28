@@ -17,10 +17,7 @@
  *
  * ONE copy per iteration at most: it is declared in the deepest statement list that holds every creation site, reached through `if` arms and
  * blocks only (never into a nested loop), so two closures of one iteration share it as they shared the box and the program never allocates more
- * boxes than before.
- *
- * SCRIPTC_LOOPCOPY=off turns the pass off (the A/B arm). SCRIPTC_LOOPCOPY=force is the positive control: it skips the writer tests, which must
- * break the rows that cover a write after the closure is made. */
+ * boxes than before. */
 
 import type { IrFunction, IrModule, IrStmt } from "./nodes.js";
 
@@ -114,9 +111,6 @@ function insertionPoint(body: IrStmt[], id: string): { list: IrStmt[]; at: numbe
 
 /** Returns how many loop counters stopped being boxed. */
 export function loopCaptureCopy(mod: IrModule): number {
-  const mode = process.env["SCRIPTC_LOOPCOPY"];
-  if (mode === "off") return 0;
-  const force = mode === "force";
   let byName: Map<string, IrFunction> | null = null;
   let copied = 0;
   for (const fn of mod.functions) {
@@ -133,11 +127,9 @@ export function loopCaptureCopy(mod: IrModule): number {
       const sites = sitesIn(loop.body, id);
       if (sites.length === 0) continue;
       const first = loop.body.findIndex((s) => sitesIn(s, id).length > 0);
-      if (!force) {
-        if (writes(loop.body.slice(first), id)) continue;
-        byName ??= new Map(mod.functions.map((f) => [f.name, f]));
-        if (writtenInside(sites, id, byName)) continue;
-      }
+      if (writes(loop.body.slice(first), id)) continue;
+      byName ??= new Map(mod.functions.map((f) => [f.name, f]));
+      if (writtenInside(sites, id, byName)) continue;
       const { list, at } = insertionPoint(loop.body, id);
       const copyId = `${id}.lc${copied}`;
       fn.locals.push({ id: copyId, name: local.name, type: local.type, mutable: false, boxed: true });

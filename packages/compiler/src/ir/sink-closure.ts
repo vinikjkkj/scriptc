@@ -9,10 +9,7 @@
  *    const: the value read at the call of `f` is the value the closure would read whenever it ran.
  *
  * In the sunk body (sink-literal.ts cut()), no bail may be reachable after the flat copy ran or after anything else with an effect:
- * that would run it twice. Such a callee is declined here, at compile time.
- *
- * SCRIPTC_SINKCLOSURE=off turns this off. SCRIPTC_SINKCENSUS=<file> appends one line per candidate argument. */
-import { appendFileSync } from "node:fs";
+ * that would run it twice. Such a callee is declined here, at compile time. */
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType } from "./nodes.js";
 
 type Node = Record<string, unknown>;
@@ -33,11 +30,6 @@ function visit(n: unknown, f: (rec: Node) => void): void {
     if (k === "loc" || k === "type") continue;
     visit(rec[k], f);
   }
-}
-
-export function sinkCensus(line: string): void {
-  const file = process.env["SCRIPTC_SINKCENSUS"];
-  if (file) appendFileSync(file, `sink-closure ${line}\n`);
 }
 
 export interface ClosureFacts {
