@@ -59,9 +59,22 @@ async function run(arm, cmd, env) {
   const started = Date.now()
   const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let tail = '', err = '', shots = 0, snaps = 0, collected = '', nodeLine = '', busy = Promise.resolve(), errs = 0
+  let etail = '', parks = [], symbols = null
+  // the owners build's function at a load offset (LABPARK prints offsets of the frames' resume functions)
+  const fnAt = (off) => {
+    if (symbols === null) {
+      const r = spawnSync('nm', ['-n', '--defined-only', cmd.at(-1)], { maxBuffer: 1 << 28 })
+      symbols = (r.stdout?.toString() ?? '').split('\n').map((l) => l.split(' ')).filter((f) => /^[tTwW]$/.test(f[1])).map((f) => [parseInt(f[0], 16), f[2]])
+    }
+    let lo = 0, hi = symbols.length - 1
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (symbols[m][0] <= off) lo = m; else hi = m - 1 }
+    return symbols[lo]?.[1] ?? '?'
+  }
   p.stderr.on('data', (d) => {
-    for (const l of d.toString().split('\n')) {
+    const elines = (etail + d.toString()).split('\n'); etail = elines.pop()
+    for (const l of elines) {
       if (l.startsWith('LABCOLLECT done')) collected = l
+      else if (l.startsWith('LABPARK ')) parks.push(l)
       else if (l.startsWith('LABCOLLECT before')) console.log(`LAB arm=${arm} ${l}`)
       else if (l) err = (err + l + '\n').slice(-4000)
     }
@@ -108,14 +121,22 @@ async function run(arm, cmd, env) {
             if (await until(() => existsSync(`${dump}.${b}`), 3500)) { shots = b; await sleep(200); liveBefore = Number(firstLine(`${dump}.${b}`).split(' ')[1]) }
           }
           collected = ''
+          parks = []
           p.kill('SIGURG')
           await until(() => collected !== '', 3000)
+          let parked = NaN, sole = NaN
+          for (const l of parks) {
+            const t = /^LABPARK total parked=(\d+) sole=(\d+)/.exec(l)
+            if (t) { parked = Number(t[1]); sole = Number(t[2]); continue }
+            const f = /^LABPARK fn=(\d+) parked=(\d+) sole=(\d+)/.exec(l)
+            if (f) console.log(`LIFEPARK cycle=${cycle} parked=${f[2]} sole=${f[3]} fn=${fnAt(Number(f[1]))}`)
+          }
           const n = shots + 1
           p.kill('SIGUSR2')
           const ok = await until(() => existsSync(`${dump}.${n}`), 3500)
           if (ok) { shots = n; dumpOf[cycle] = n }
           const g = (k) => Number(new RegExp(` ${k}=(\\d+)`).exec(collected)?.[1] ?? NaN)
-          note(arm, cycle, { ...s, live: ok ? Number(firstLine(`${dump}.${n}`).split(' ')[1]) : NaN, cycweight: g('live'), liveBefore, freed: g('freed'), blocks: ok ? readFileSync(`${dump}.${n}`, 'utf8').split('\n').reduce((t, l) => (l.startsWith('S ') ? t + Number(l.split(' ')[2]) : t), 0) : NaN, timers: g('timers'), dump: ok ? `#${n}` : 'none' })
+          note(arm, cycle, { ...s, live: ok ? Number(firstLine(`${dump}.${n}`).split(' ')[1]) : NaN, cycweight: g('live'), parked, sole, liveBefore, freed: g('freed'), blocks: ok ? readFileSync(`${dump}.${n}`, 'utf8').split('\n').reduce((t, l) => (l.startsWith('S ') ? t + Number(l.split(' ')[2]) : t), 0) : NaN, timers: g('timers'), dump: ok ? `#${n}` : 'none' })
         } else if (arm === 'A' && process.env.LIFE_COLLECT_A === '1') {
           // the same quiet point twice: as shipped, then after one forced full collection
           collected = ''
