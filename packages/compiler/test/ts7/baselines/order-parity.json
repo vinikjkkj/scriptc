@@ -22064,6 +22064,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27974-a-narrowed-record-that-also-crosses-into-a-dynamic-slot-stays-the-stored-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27974-a-narrowed-record-that-also-crosses-into-a-dynamic-slot-stays-the-stored-record.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27975-one-of-two-agent-classes-as-the-agent-option.ts": {
    "order": [
     "<repo>/tests/corpus/27975-one-of-two-agent-classes-as-the-agent-option.ts"
