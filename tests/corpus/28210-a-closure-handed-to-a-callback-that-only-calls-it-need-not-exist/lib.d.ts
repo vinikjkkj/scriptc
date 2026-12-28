@@ -1,0 +1,13 @@
+export function plain(trace: string[], cast: any, n: number): unknown[];
+export function bothArms(trace: string[], cast: any, n: number): unknown[];
+export function written(trace: string[], cast: any, n: number): unknown[];
+export function writtenByItself(trace: string[], cast: any, n: number): unknown[];
+export function alsoKept(trace: string[], cast: any, n: number): unknown[];
+export function twoHands(trace: string[], cast: any, n: number): unknown[];
+export function captured(trace: string[], cast: any, n: number): unknown[];
+export function withParameter(trace: string[], cast: any, n: number): unknown[];
+export function makesAClosure(trace: string[], cast: any, n: number): unknown[];
+export function promised(trace: string[], cast: any, n: number): unknown[];
+export function inline(trace: string[], cast: any, n: number): unknown[];
+export function thrownSkipped(trace: string[], cast: any, n: number): unknown[];
+export function thrownTaken(trace: string[], cast: any, n: number): unknown[];
