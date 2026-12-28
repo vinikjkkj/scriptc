@@ -8,7 +8,7 @@ bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cyc || exit 3
 bin=$o/messaging-$store-$BACKEND-cyc.bin
 chmod +x "$bin"
 "$BENCH_NODE" "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
-(cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=${CYCSCEN:-recv_1to1} timeout 900 "$bin" >"$o/cyc.out" 2>"$o/cyc.err")
+(cd "$TREE" && SCR_CYC_KINDS=1 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=${CYCSCEN:-recv_1to1} timeout 900 "$bin" >"$o/cyc.out" 2>"$o/cyc.err")
 echo "exit=$? side=$side"
 grep -E '"(messages|count|total|msgs)' "$o/cyc.out" | head -5
 grep -E '^\[cycstat\] (ARMED|passes|Mcycles)|NO PASSES|^\[white\] 0 totals' "$o/cyc.err"
@@ -31,4 +31,17 @@ for line in open(sys.argv[2], errors='replace'):
     if m: rows.append((int(m[1]), re.sub(r'(fn|closure)=(-?\d+)', lambda x: x[1] + '=' + name(int(x[2])), m[2])))
 print('WHITE kinds', len(rows), 'objects', sum(r[0] for r in rows))
 for n, k in sorted(rows, reverse=True)[:60]: print('WHITE', n, k)
+KINDS = {}; EDGES = {}
+for line in open(sys.argv[2], errors='replace'):
+    p = line.split()
+    if p[:1] == ['CYCKIND']: KINDS[int(p[2])] = [int(x) for x in p[3:]]
+    if p[:1] == ['CYCEDGE']: EDGES[(int(p[2]), int(p[3]))] = [int(x) for x in p[4:]]
+def kind(k):
+    if k >= 0x18000000000: return 'closure ' + name(k - 0x20000000000)
+    if k >= 0x08000000000: return 'dyn %d' % (k - 0x10000000000)
+    return name(k)
+print('KIND dead candidates (cumulative)')
+for k, v in sorted(KINDS.items(), key=lambda kv: -kv[1][3])[:45]: print('KIND', v[3], v[0], kind(k))
+print('EDGE count back-edges parent -> child')
+for (a, b), v in sorted(EDGES.items(), key=lambda kv: -kv[1][0])[:110]: print('EDGE', v[0], v[1], kind(a), '->', kind(b))
 PY
