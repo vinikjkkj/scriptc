@@ -1,6 +1,7 @@
 // Probe: zapo's own media uploader, through an http.Agent proxy, against a Node server that refuses the upload.
 import { spawn } from "node:child_process";
 import * as https from "node:https";
+import type { Agent } from "node:http";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { SocksProxyAgent } from "socks-proxy-agent";
 
@@ -91,6 +92,11 @@ function socksAgent(): SocksProxyAgent {
 
 async function one(label: string, port: number, piped: boolean, via: string): Promise<void> {
   const agent = via === "connect" ? connectAgent() : socksAgent();
+  send(label, port, piped, agent);
+}
+
+// zapo takes the agent through a parameter typed http.Agent, as here
+function send(label: string, port: number, piped: boolean, agent: Agent): void {
   https.request({ host: "127.0.0.1", port, agent }, (res) => console.log(label, piped, res.statusCode)).end();
 }
 
