@@ -19,7 +19,7 @@ function canonNum(type: { kind: string }, expr: string, elide = false): string {
 import { rcSitesRequested, rcSiteLabel } from "./emitter.js";
 import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare, moduleUsesEngineFn, ORD_MEMBER, orderRecordPlanCached, ABSENT_KEY_TRAP_CODE, arrayOf, canBoxFuncIntoDyn, BOOL, BYTES_U8, bytesOf, ownMaskKeyBit, presenceMaskStores, OWNMASK_COMPLETED, OWNMASK_VALID, canMarshalFuncIntoIsland, CHILDSTREAM_T, DYN, dynCopyIsObservable, dynCopyHasLiveView, F64, IrExpr, IrRecordShape, IrType, irFunctionJsName, irFunctionNameRowCode, islandPromisePayloadTag, isRefCounted, WEBSTREAM_T, isUnitType, MAY_THROW_LIB_FNS, RUNTIME_ERROR_CLASSES, settleOrValuePromiseTag, STRING, typeEquals, typeKey, numSlotHalf, narrowSlotOf, CLASS_PROPS_FIELD } from "../../ir/nodes.js";
 import { unionKeyClasses, boxAccess, BYTES_NUM_KIND_C, BYTES_NUM_VAR_C, bytesElemKindC, cDecl, cFnPtrCast, cNumberLiteral, cStringLiteral, cType, DV_GET_KIND_C, DV_SET_KIND_C, elemAccess, mapKeyAccess, mapKeyKindC, mapValKindC, retainCallC, vAdapters } from "./emit-types.js";
-import { mangleClassNew, mangleClassRetain, mangleClassStruct, mangleField, mangleFnClosure, mangleFunction, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleVtStruct, mangleWrapper } from "../mangle.js";
+import { mangleClassNew, mangleClassRetain, mangleClassStruct, mangleField, mangleFnClosure, mangleFunction, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleVtStruct, mangleWrapper, mangleRecordGcFree, mangleRecordRetain } from "../mangle.js";
 import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC } from "./emit-shapes.js";
 import { dynDestrCheckHelper, dynIterNHelper, dynKeyGetHelper, originMarkC, recSrcMapC, viewSyncHelper } from "./emit-walkers.js";
 import { genResultThunkFor } from "./emit-async.js";
@@ -2949,8 +2949,14 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // shape, and a retain/release pair around each is most of what it would cost.
         const obj = emitStableReceiver(E, e.obj, []);
         const slot = `${obj.name}->${VIEW_MEMBER}`;
-        if (e.kind === "recordIsView") return E.newTemp(e.type, `(${slot} != NULL)`);
-        return E.newTemp(e.type, `scr_rec_view_get(${slot})`);
+        // PREFIX LAYOUT: a record held under this shape may be the wider one, which is a view wherever the whole object is asked.
+        const wider = E.recordsById.get(e.shapeId)?.wider;
+        if (e.kind === "recordIsView") {
+          if (wider === undefined || !e.whole) return E.newTemp(e.type, `(${slot} != NULL)`);
+          return E.newTemp(e.type, `(${slot} != NULL || scr_rec_is_kind(${obj.name}, (ScrCycFreeFn)&${mangleRecordGcFree(wider)}))`);
+        }
+        if (wider === undefined) return E.newTemp(e.type, `scr_rec_view_get(${slot})`);
+        return E.newTemp(e.type, `(${slot} != NULL ? scr_rec_view_get(${slot}) : ${E.toDynHelper({ kind: "record", shapeId: wider })}((${mangleRecordStruct(wider)} *)${obj.name}))`);
       }
       case "recordHasSrc": {
         // STRUCT VIEW: is this record's view slot a source struct (SCR_DYNH_RECSRC), not a dynamic object?
@@ -2999,7 +3005,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // A record of the target shape whose view slot is a box of the source struct and the pair's map. The source is borrowed
         // here (the box retains it).
         const src = E.emitExpr(e.src);
-        const view = E.newTemp(e.type, `${recSrcMapC(E, e.srcShapeId, e.shapeId)}_view((void *)${src.name})`);
+        const view = E.newTemp(e.type, e.prefix === true
+          ? `(${mangleRecordStruct(e.shapeId)} *)${mangleRecordRetain(e.srcShapeId)}((${mangleRecordStruct(e.srcShapeId)} *)${src.name})`
+          : `${recSrcMapC(E, e.srcShapeId, e.shapeId)}_view((void *)${src.name})`);
         // The hidden toString slot, as recordLit fills it: the class's own toString survives the projection.
         if (e.toStr) {
           E.frames.push([]);

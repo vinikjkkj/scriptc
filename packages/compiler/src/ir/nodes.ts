@@ -2170,6 +2170,10 @@ export function httpReqIsReadableIn(from: IrType, to: IrType): boolean {
 }
 
 export interface IrRecordShape {
+  /** ir/prefix-layout.ts, on a NARROW shape: a record of static type this may be a `wider` record at run time (same leading fields,
+   * same hidden slot offsets), and `pad` 8 byte members sit where the wider struct keeps its extra fields. */
+  wider?: string;
+  pad?: number;
   /** VIEW GRANT (frontend/types.ts viewShapeKeys): the struct carries one hidden trailing `ScrDyn *` member,
    * the OBJECT the record is a view of (NULL when the record was built any other way). Part of the shape's
    * interned identity, like `indexValue`. */
@@ -8520,7 +8524,9 @@ export type IrExpr =
    * dynamic object, whose `%view` member holds that object? False for a record built any other way
    * (the member is empty). Only a shape carrying the view member (IrRecordShape.view) may ask. Borrowed operand, never
    * throws. */
-  | { kind: "recordIsView"; obj: IrExpr; shapeId: string; type: IrType; loc: SrcLoc }
+  | { kind: "recordIsView"; obj: IrExpr; shapeId: string; /** True where the arm serves the WHOLE object (keys, `in`, spread, JSON,
+   * inspect, a dynamic key): a wider record held under a prefix-layout shape counts as a view there. False where it serves a declared
+   * member or identity, which the struct answers at its own offsets. Every construction site states it. */ whole: boolean; type: IrType; loc: SrcLoc }
   /** Brings a VIEW's snapshot (the overflow map of an index-signature shape, the declared slots) up to date from the
    * object it views: the checked builder reads the object again and the fresh contents replace the old. A no-op on a
    * record that is not a view. Void; MAY THROW (the read can fail a type check or run a getter). */
@@ -8539,7 +8545,7 @@ export type IrExpr =
   | { kind: "recordSrcSet"; obj: IrExpr; shapeId: string; field: string; value: IrExpr; unset?: true; type: IrType; loc: SrcLoc }
   /** STRUCT VIEW: the own-key question of one target field, answered from the SOURCE struct (recordKeyPresent's twin for a record whose view slot holds a source): the source's own-key mask when it carries one and the field has a bit, otherwise the field's undefined-arm tag test. Needs no dynamic copy of the source, so a source with a platform-object member (an AbortSignal, an agent) answers it. `orSlot` is `in`'s question. */
   | { kind: "recordSrcPresent"; obj: IrExpr; shapeId: string; field: string; orSlot?: true; type: IrType; loc: SrcLoc }
-  | { kind: "recordSrcView"; src: IrExpr; srcShapeId: string; shapeId: string; /** The hidden toString slot fill (a `() => string` closure over the source), as recordLit's: present only on a class view whose class has a callable toString. */ toStr?: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "recordSrcView"; src: IrExpr; srcShapeId: string; shapeId: string; /** The hidden toString slot fill (a `() => string` closure over the source), as recordLit's: present only on a class view whose class has a callable toString. */ toStr?: IrExpr; /** ir/prefix-layout.ts: the target is the source's prefix, so the value is the source itself, retained. */ prefix?: true; type: IrType; loc: SrcLoc }
   /** Does `obj`'s SOURCE [[Prototype]] chain carry `key`? — the `in`
    * operator's last question, after the declared names and the overflow
    * map have both answered no. False for any record that did not come out

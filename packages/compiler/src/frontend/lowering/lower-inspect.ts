@@ -1526,7 +1526,7 @@ function inspectHelper(L: Lowerer, t: IrType, loc: SrcLoc, rebuild = false): str
     if (vs && !vs.tuple && vs.view === true) {
       body.unshift({
         kind: "if",
-        cond: { kind: "recordIsView", obj: v(), shapeId: t.shapeId, type: BOOL, loc },
+        cond: { kind: "recordIsView", obj: v(), shapeId: t.shapeId, whole: true, type: BOOL, loc },
         then: [ret({ kind: "libCall", fn: "insp.dyn", args: [{ kind: "recordView", obj: v(), shapeId: t.shapeId, type: DYN, loc }, r(), d()], type: STRING, loc })],
         else_: null,
         loc,

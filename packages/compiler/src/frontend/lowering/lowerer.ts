@@ -10796,7 +10796,7 @@ export class Lowerer {
     const ref = (): IrExpr => ({ kind: "varRef", localId: "s.0", type: srcT, loc });
     const value: IrExpr = {
       kind: "ternary",
-      cond: { kind: "recordIsView", obj: ref(), shapeId: srcT.shapeId, type: BOOL, loc },
+      cond: { kind: "recordIsView", obj: ref(), shapeId: srcT.shapeId, whole: false, type: BOOL, loc },
       then: { kind: "dynCheck", value: { kind: "dynFrom", value: ref(), type: DYN, loc }, type: toT, loc },
       else_: { kind: "recordSrcView", src: ref(), srcShapeId: srcT.shapeId, shapeId: toT.shapeId, type: toT, loc },
       type: toT,
@@ -12886,7 +12886,7 @@ export class Lowerer {
     }
     const result: IrExpr = {
       kind: "ternary",
-      cond: { kind: "recordIsView", obj: ref(), shapeId: recT.shapeId, type: BOOL, loc },
+      cond: { kind: "recordIsView", obj: ref(), shapeId: recT.shapeId, whole: true, type: BOOL, loc },
       then: viaObject({ kind: "recordView", obj: ref(), shapeId: recT.shapeId, type: DYN, loc }),
       else_: plain(ref()),
       type,
@@ -13251,7 +13251,7 @@ export class Lowerer {
               const ref = (): IrExpr => ({ ...g.obj });
               const choice: IrExpr = {
                 kind: "ternary",
-                cond: { kind: "recordIsView", obj: ref(), shapeId: g.shapeId, type: BOOL, loc },
+                cond: { kind: "recordIsView", obj: ref(), shapeId: g.shapeId, whole: false, type: BOOL, loc },
                 then: { kind: "recordView", obj: ref(), shapeId: g.shapeId, type: DYN, loc },
                 else_: { kind: "dynFrom", value: ref(), type: DYN, loc },
                 type: DYN,
@@ -13374,7 +13374,7 @@ export class Lowerer {
     const original: IrExpr = { kind: "recordGet", obj: ref(), shapeId: e.shapeId, field: e.field, type: e.type, loc };
     const result: IrExpr = {
       kind: "ternary",
-      cond: { kind: "recordIsView", obj: ref(), shapeId: e.shapeId, type: BOOL, loc },
+      cond: { kind: "recordIsView", obj: ref(), shapeId: e.shapeId, whole: false, type: BOOL, loc },
       then: {
         kind: "seqExpr",
         stmts: [{ kind: "varDecl", localId: self.id, init: { kind: "recordView", obj: ref(), shapeId: e.shapeId, type: DYN, loc }, loc }],
@@ -13421,7 +13421,7 @@ export class Lowerer {
     const viaObject = this.coerceToExpected(read, e.type);
     let result: IrExpr = {
       kind: "ternary",
-      cond: { kind: "recordIsView", obj: ref(), shapeId: e.shapeId, type: BOOL, loc },
+      cond: { kind: "recordIsView", obj: ref(), shapeId: e.shapeId, whole: false, type: BOOL, loc },
       then: viaObject,
       else_: original,
       type: e.type,
@@ -13492,7 +13492,7 @@ export class Lowerer {
     const a = temp(recT);
     const b = temp(recT);
     const ref = (l: IrLocal): IrExpr => ({ kind: "varRef", localId: l.id, type: recT, loc });
-    const isV = (l: IrLocal): IrExpr => ({ kind: "recordIsView", obj: ref(l), shapeId: recT.shapeId, type: BOOL, loc });
+    const isV = (l: IrLocal): IrExpr => ({ kind: "recordIsView", obj: ref(l), shapeId: recT.shapeId, whole: false, type: BOOL, loc });
     const viewOf = (l: IrLocal): IrExpr => ({ kind: "recordView", obj: ref(l), shapeId: recT.shapeId, type: DYN, loc });
     let result: IrExpr = {
       kind: "ternary",
@@ -13589,7 +13589,7 @@ export class Lowerer {
       const narrow = (l: IrLocal): IrExpr => ({ kind: "unionNarrow", unionId: uT.unionId, tag, value: ref(l), type: arm, loc });
       const isTag = (l: IrLocal): IrExpr => ({ kind: "unionIsTag", unionId: uT.unionId, tag, negated: false, value: ref(l), type: BOOL, loc });
       const bothTagged: IrExpr = { kind: "logical", op: "&&", left: isTag(a), right: isTag(b), type: BOOL, loc };
-      const isV = (l: IrLocal): IrExpr => ({ kind: "recordIsView", obj: narrow(l), shapeId: arm.shapeId, type: BOOL, loc });
+      const isV = (l: IrLocal): IrExpr => ({ kind: "recordIsView", obj: narrow(l), shapeId: arm.shapeId, whole: false, type: BOOL, loc });
       const bothViews: IrExpr = { kind: "logical", op: "&&", left: isV(a), right: isV(b), type: BOOL, loc };
       const viewOf = (l: IrLocal): IrExpr => ({ kind: "recordView", obj: narrow(l), shapeId: arm.shapeId, type: DYN, loc });
       const viewEq: IrExpr = { kind: "dynScalarEq", left: viewOf(a), right: viewOf(b), ...(negated ? { negated: true as const } : {}), type: BOOL, loc };
@@ -13643,7 +13643,7 @@ export class Lowerer {
       return () => ({ kind: "varRef", localId: t.id, type: x.type, loc });
     };
     const view = (): IrExpr => ({ kind: "recordView", obj: ref(), shapeId, type: DYN, loc });
-    const isView = (): IrExpr => ({ kind: "recordIsView", obj: ref(), shapeId, type: BOOL, loc });
+    const isView = (): IrExpr => ({ kind: "recordIsView", obj: ref(), shapeId, whole: true, type: BOOL, loc });
     const copy = { ...e } as Record<string, unknown>;
     copy["obj"] = ref();
     let out: IrExpr | IrStmt;
@@ -13724,7 +13724,7 @@ export class Lowerer {
       : { kind: "libCall", fn: "dyn.keySet", args: [view, key, this.coerceToExpected(val(), DYN)], type: VOID, loc };
     const viewWrite: IrStmt = {
       kind: "if",
-      cond: { kind: "recordIsView", obj: ref(), shapeId: s.shapeId, type: BOOL, loc },
+      cond: { kind: "recordIsView", obj: ref(), shapeId: s.shapeId, whole: false, type: BOOL, loc },
       then: [{ kind: "exprStmt", expr: write, loc }],
       else_: null,
       loc,

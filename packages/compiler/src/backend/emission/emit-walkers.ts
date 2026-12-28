@@ -12,7 +12,7 @@ import { rcSitesRequested } from "./emitter.js";
 import { DYN, viewElemShape, moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
 import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, isBlobArm, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, IrRecordShape, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { cDecl, cStringLiteral, cType, elemAccess, releaseCallC, retainCallC, vAdapters } from "./emit-types.js";
-import { mangleAsyncSpawn, mangleClassStruct, mangleField, mangleFunction, mangleFnClosure, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
+import { mangleAsyncSpawn, mangleClassStruct, mangleField, mangleFunction, mangleFnClosure, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct, mangleRecordGcFree } from "../mangle.js";
 import type { ClassMeta } from "./emit-shapes.js";
 import { RUNTIME_EMITTER_CLASS as RUNTIME_EMITTER_CLASS_W } from "../../ir/nodes.js";
 import { isIntegerKeyName } from "../../ir/nodes.js";
@@ -1142,6 +1142,10 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       case "record": {
         const shape = E.recordsById.get(t.shapeId);
         if (!shape) throw new Error(`emitter bug: jsonStringify of unknown shape ${t.shapeId}`);
+        // PREFIX LAYOUT: the wider record writes itself, in its own key order.
+        if (shape.wider !== undefined) {
+          d.push(`  if (scr_rec_is_kind(v, (ScrCycFreeFn)&${mangleRecordGcFree(shape.wider)})) { ${jsonWriteHelper(E, { kind: "record", shapeId: shape.wider })}(b, (${mangleRecordStruct(shape.wider)} *)v); return; }`);
+        }
         // VIEW GRANT: a view is the OBJECT, so the object writes itself (its undeclared keys, its class's toJSON).
         if (!shape.tuple && shape.view === true) {
           d.push(`  if (v->${VIEW_MEMBER}) { ScrDyn *vo = scr_rec_view_get(v->${VIEW_MEMBER}); scr_jb_put_dyn(b, vo); scr_dyn_release(vo); return; }`);
@@ -3761,6 +3765,10 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // CYCLE-CAPABLE shapes guard the deep copy: a cyclic value has no
         // finite dyn copy, so enter TRAPS on re-entry (SEMANTICS.md — Node
         // shares the reference instead of copying).
+        // PREFIX LAYOUT: the wider record crosses as itself.
+        if (shape.wider !== undefined) {
+          d.push(`  if (scr_rec_is_kind(v, (ScrCycFreeFn)&${mangleRecordGcFree(shape.wider)})) return ${toDynHelper(E, { kind: "record", shapeId: shape.wider })}((${mangleRecordStruct(shape.wider)} *)v);`);
+        }
         // VIEW GRANT: a view converts to the OBJECT it is a view of - the same object, not a copy.
         if (!shape.tuple && shape.view === true) {
           d.push(`  if (v->${VIEW_MEMBER}) return scr_rec_view_cross(v->${VIEW_MEMBER});`);

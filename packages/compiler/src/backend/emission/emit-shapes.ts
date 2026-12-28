@@ -215,6 +215,8 @@ export interface ClassMeta {
        * per-instance order record (ir/nodes.ts ORD_MEMBER), laid out first among
        * the fields so every class of the hierarchy shares its offset. */
       ordBytes?: number;
+      /** PREFIX LAYOUT (IrRecordShape.pad): unused 8 byte members after the fields, so the hidden slots sit where the wider record's do. */
+      pad?: number;
       comment: string;
       /** Class shapes only; hierarchy members get the vtable machinery. */
       meta: ClassMeta | null;
@@ -254,6 +256,7 @@ export interface ClassMeta {
         ...(rec.canon ? { canon: true as const } : {}),
         ...(rec.keyOrders ? { keyOrders: rec.keyOrders } : {}),
         ...(rec.keyList ? { keyList: true as const } : {}),
+        ...(rec.pad ? { pad: rec.pad } : {}),
         comment: `record ${rec.id} { ${rec.fields.map((f) => f.name).join("; ")}${rec.indexValue ? "; [key: string]" : ""} }`,
         meta: null,
       })),
@@ -345,6 +348,7 @@ export interface ClassMeta {
       for (const f of s.fields) {
         decl.push(`  ${cDecl(f.type, mangleField(f.name))}; /* ${f.name} */`);
       }
+      for (let i = 0; i < (s.pad ?? 0); i++) decl.push(`  double sc_pad${i}; /* prefix layout: a wider record keeps a field here */`);
       if (s.indexValue) {
         decl.push(`  ScrMap *${OVERFLOW_MEMBER}; /* [key: string] overflow (string-keyed) */`);
       }

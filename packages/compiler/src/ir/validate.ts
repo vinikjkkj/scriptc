@@ -4311,6 +4311,23 @@ function validateFunction(
       case "recordSrcView": {
         checkExpr(e.src);
         const to = records.get(e.shapeId);
+        // PREFIX LAYOUT: the value is the source itself, so every offset the narrow type uses must be the source's.
+        if (e.prefix === true) {
+          const from = records.get(e.srcShapeId);
+          if (!to || !from || to.wider !== from.id) err(`recordSrcView by prefix "${e.srcShapeId}" -> "${e.shapeId}" over shapes not laid out that way`, e.loc);
+          else {
+            if (from.fields.length - to.fields.length !== to.pad) err(`prefix layout: ${e.shapeId} pads ${to.pad} members for ${from.fields.length - to.fields.length} extra fields`, e.loc);
+            to.fields.forEach((f, i) => {
+              const w = from.fields[i];
+              if (w === undefined || w.name !== f.name || typeKey(w.type) !== typeKey(f.type)) err(`prefix layout: field ${i} (${f.name}) of ${e.shapeId} is not field ${i} of ${e.srcShapeId}`, e.loc);
+            });
+            if (from.fields.slice(to.fields.length).some((f) => f.type.kind !== "f64")) err(`prefix layout: ${e.srcShapeId} has an extra field that is not a number`, e.loc);
+            for (const slot of ["view", "ownmask", "srcproto", "tostr", "keyList", "canon"] as const) {
+              if ((from[slot] === true) !== (to[slot] === true)) err(`prefix layout: ${e.srcShapeId} and ${e.shapeId} differ in the hidden ${slot} slot`, e.loc);
+            }
+            if (from.ownmask === true && Math.ceil(from.fields.length / 8) !== Math.ceil(to.fields.length / 8)) err(`prefix layout: own-key masks of ${e.srcShapeId} and ${e.shapeId} differ in size`, e.loc);
+          }
+        }
         // A CLASS source is spelled "%class:<Name>": its data fields are the instance struct's, its methods have no source slot.
         if (e.srcShapeId.startsWith("%class:")) {
           const cls = classes.get(e.srcShapeId.slice(7));

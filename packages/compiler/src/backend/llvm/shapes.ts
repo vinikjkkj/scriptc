@@ -676,7 +676,7 @@ export function emitOwnPresentLl(
  * never traced. Shared by every getelementptr that reaches it, so the
  * layout is stated once and the C twin (OWNMASK_MEMBER) matches it. */
 export function ownMaskSlotIndex(shape: IrRecordShape): number {
-  return shape.fields.length + (shape.indexValue ? 1 : 0) + (shape.tostr ? 1 : 0) + 1;
+  return shape.fields.length + (shape.pad ?? 0) + (shape.indexValue ? 1 : 0) + (shape.tostr ? 1 : 0) + 1;
 }
 
 /** The hidden SOURCE [[Prototype]] slot's field index: after the mask, so
@@ -769,6 +769,7 @@ export function emitRecordShapes(host: ShapeHost, mod: IrModule): { typeDefs: st
   for (const shape of records) {
     const struct = mangleRecordStruct(shape.id);
     const fieldTys: string[] = shape.fields.map((f) => llFieldType(f.type));
+    for (let i = 0; i < (shape.pad ?? 0); i++) fieldTys.push("double"); // prefix layout: a wider record keeps a field here
     if (shape.indexValue) fieldTys.push("ptr"); // the overflow ScrMap *
     if (shape.tostr) fieldTys.push("ptr"); // the hidden toString slot (ScrClosure *)
     if (shape.ownmask) fieldTys.push(`[${ownMaskBytes(shape)} x i8]`); // the hidden own-key mask

@@ -6926,6 +6926,11 @@ ScrDyn *scr_dyn_obj_proto_ref(const ScrDyn *d);
 /* VIEW GRANT: a record's `%view` member (the dynamic object the record is a view of, NULL when the
  * record was built any other way) as an owned dyn: the object retained, or the undefined singleton. */
 ScrDyn *scr_rec_view_get(ScrDyn *slot);
+/* PREFIX LAYOUT (compiler ir/prefix-layout.ts): a record held under a narrow static type may be the wider record it is a prefix of.
+ * scr_rec_is_kind asks the header's kind (named by its teardown function); scr_rec_view_or is the object of such a record: the slot's
+ * where it has one, else the wider record's own dynamic form. */
+bool scr_rec_is_kind(const void *o, ScrCycFreeFn teardown);
+ScrDyn *scr_rec_view_or(ScrDyn *slot, void *o, ScrDyn *(*wide)(void *));
 /* VIEW GRANT, PROMOTION: the record's `%view` slot now names `obj` (retained; a previous non-view value is
  * released), because the record just crossed into a dynamic slot as that object. */
 void scr_rec_view_promote(ScrDyn **slot, ScrDyn *obj);

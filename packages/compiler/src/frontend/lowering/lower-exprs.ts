@@ -12525,7 +12525,7 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
   if (plain === null || captured.length > 0 || plain.type.kind !== "record" || plain.type.shapeId !== want.shapeId) return null;
   const loc = locOf(expr);
   const source = (): IrExpr => L.lowerExpr(first.expression);
-  let cond: IrExpr = { kind: "recordIsView", obj: source(), shapeId: sourceId, type: BOOL, loc };
+  let cond: IrExpr = { kind: "recordIsView", obj: source(), shapeId: sourceId, whole: true, type: BOOL, loc };
   for (const name of mayBeAbsent) {
     const present: IrExpr = { kind: "recordKeyPresent", obj: source(), shapeId: sourceId, field: name, type: BOOL, loc };
     cond = { kind: "logical", op: "||", left: cond, right: { kind: "unary", op: "!", operand: present, type: BOOL, loc }, type: BOOL, loc };

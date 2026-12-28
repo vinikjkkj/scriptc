@@ -672,7 +672,7 @@ function lowerWrappedMemberCall(L: Lowerer, call: ts.CallExpression): IrExpr | n
     const ref = (): IrExpr => ({ kind: "varRef", localId: tmp.id, type: recT, loc });
     const viewOf: IrExpr = { kind: "recordView", obj: ref(), shapeId: rid, type: DYN, loc };
     const selfOf: IrExpr = internalBox(L, { kind: "dynFrom", value: ref(), type: DYN, loc });
-    const choice: IrExpr = { kind: "ternary", cond: { kind: "recordIsView", obj: ref(), shapeId: rid, type: BOOL, loc }, then: viewOf, else_: selfOf, type: DYN, loc };
+    const choice: IrExpr = { kind: "ternary", cond: { kind: "recordIsView", obj: ref(), shapeId: rid, whole: false, type: BOOL, loc }, then: viewOf, else_: selfOf, type: DYN, loc };
     recv = { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: tmp.id, init: recv, loc }], result: choice, type: DYN, loc };
   }
   if (recv.type.kind === "object") recv = internalBox(L, { kind: "dynFrom", value: recv, type: DYN, loc });
