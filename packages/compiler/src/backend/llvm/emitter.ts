@@ -6644,6 +6644,11 @@ class LlEmitter {
    * the writes spelled inside the expression are what isStableReceiverOperand rules out in `following`. Globals are refused (any callee
    * can reassign one) except a module `const` (IrGlobal.fixed), and boxed bindings are refused. Everything else is the owned path. */
   private emitBorrowedLocal(operand: IrExpr, following: IrExpr[]): LlValue {
+    return this.borrowedLocal(operand, following) ?? this.emitExpr(operand);
+  }
+
+  /** The loaded binding emitBorrowedLocal answers, or null when the operand takes the owned path. */
+  private borrowedLocal(operand: IrExpr, following: IrExpr[]): LlValue | null {
     if (
       operand.kind === "varRef" &&
       !operand.nullTest &&
@@ -6658,7 +6663,7 @@ class LlEmitter {
         return { name: t, type: operand.type };
       }
     }
-    return this.emitExpr(operand);
+    return null;
   }
 
   /** emit-exprs.ts's emitBorrowedPure: for an operation that is PURE (runs no user code at all), a dyn FIELD of a plain local receiver is
@@ -11129,15 +11134,19 @@ class LlEmitter {
         // derived from the arms on both ends so they cannot disagree.
         const subUnion = def.arms.length - unitTags.length > 1;
         const narrowed = subUnion ? e.receiver.type : def.arms[narrowIdx]!;
-        const bindFrom = (u: string): string =>
-          subUnion ? this.retainValue(u, narrowed) : this.unionExtract(e.receiver.type, u, narrowed);
-        const r = this.emitExpr(e.receiver);
+        // CEmitter's borrowed chain: a plain local receiver the body cannot rewrite is read in place, payload and all.
+        const local = isRefCounted(narrowed) ? this.borrowedLocal(e.receiver, [e.body]) : null;
+        const bindFrom = (u: string): string => {
+          if (local !== null) return subUnion ? u : this.unionPeek(e.receiver.type as IrType & { kind: "union" }, u);
+          return subUnion ? this.retainValue(u, narrowed) : this.unionExtract(e.receiver.type as IrType & { kind: "union" }, u, narrowed);
+        };
+        const r = local ?? this.emitExpr(e.receiver);
         const bind = B.slot();
         B.entryAllocas.push(`${bind} = alloca ${this.llType(narrowed)}`);
         B.line(
           `store ${this.llType(narrowed)} ${this.llType(narrowed) === "ptr" ? "null" : this.llType(narrowed) === "double" ? f64Lit(0) : "false"}, ptr ${bind}`,
         );
-        this.ownSlot(bind, narrowed);
+        if (local === null) this.ownSlot(bind, narrowed);
         const isUnit = this.tagInSet(e.receiver.type, r.name, unitTags);
         if (e.type.kind === "void") {
           // Statement form (cb?.()): no result value at all.

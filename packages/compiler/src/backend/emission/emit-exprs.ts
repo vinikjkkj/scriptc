@@ -192,7 +192,8 @@ export function emitStableReceiver(E: CEmitter, receiver: IrExpr, following: IrE
  * no call and no getter can reassign it, and the writes spelled inside the expression are what `isStableReceiverOperand` rules out in
  * `following` (the operands evaluated after this one). A module `const` (IrGlobal.fixed) has no writer besides its declaration and is
  * borrowed the same way; every other global is refused, since any callee can reassign one. Everything else falls back to the owned temp, so the conservative answer is the old code. */
-export function emitBorrowedLocal(E: CEmitter, operand: IrExpr, following: IrExpr[]): Temp {
+/** The binding emitBorrowedLocal reads in place, or null when the operand takes the owned path. */
+function borrowableName(E: CEmitter, operand: IrExpr, following: IrExpr[]): string | null {
   if (
     operand.kind === "varRef" &&
     !operand.nullTest &&
@@ -200,13 +201,16 @@ export function emitBorrowedLocal(E: CEmitter, operand: IrExpr, following: IrExp
     operandsKeepBinding(following, operand.localId)
   ) {
     const local = E.currentLocals.get(operand.localId);
-    if (local !== undefined && !local.boxed && !local.tdz && !E.globalsById.has(operand.localId)) {
-      return E.newBorrowedTemp(operand.type, mangleLocal(operand.localId));
-    }
+    if (local !== undefined && !local.boxed && !local.tdz && !E.globalsById.has(operand.localId)) return mangleLocal(operand.localId);
     const global = local === undefined ? E.globalsById.get(operand.localId) : undefined;
-    if (global?.fixed && !global.tdz && !global.unattached) return E.newBorrowedTemp(operand.type, mangleGlobal(operand.localId));
+    if (global?.fixed && !global.tdz && !global.unattached) return mangleGlobal(operand.localId);
   }
-  return E.emitExpr(operand);
+  return null;
+}
+
+export function emitBorrowedLocal(E: CEmitter, operand: IrExpr, following: IrExpr[]): Temp {
+  const name = borrowableName(E, operand, following);
+  return name === null ? E.emitExpr(operand) : E.newBorrowedTemp(operand.type, name);
 }
 
 /** Like emitBorrowedLocal, for an operation that is PURE: it reads the value and runs no user code at all (kind and truthiness tests,
@@ -728,7 +732,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // optChain ONLY when it typed chainRecv this way.
         const subUnion = def.arms.length - unitTags.length > 1;
         const narrowed: IrType = subUnion ? e.receiver.type : def.arms[narrowIdx]!;
-        const r = E.emitExpr(e.receiver);
+        // A plain local receiver the body cannot rewrite owns the union, and the union owns its payload, for the whole chain: read
+        // both where they live. The bind's one reader (chainRecv) takes its own reference.
+        const local = isRefCounted(narrowed) ? borrowableName(E, e.receiver, [e.body]) : null;
+        const r = local === null ? E.emitExpr(e.receiver) : E.newBorrowedTemp(e.receiver.type, local);
         const bind = `sc_t${E.tempCounter++}`;
         E.line(`${cDecl(narrowed, bind)} = ${isRefCounted(narrowed) ? "NULL" : "0"};`);
         /* REGISTERED, AND INERT -- the reason is not the one this site was
@@ -749,9 +756,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
          * park, reloaded after it, and never read. Keep the line -- it is the
          * rule, uniformly applied -- but do not expect a test to arm it, and
          * do not read 7472's two `optchain` lines as cover for it. */
-        E.registerTemp({ name: bind, type: narrowed });
+        if (local === null) E.registerTemp({ name: bind, type: narrowed });
+        const borrowed = subUnion ? r.name : `(${cType(narrowed).trim()})${uc.peek(r, r.name)}`;
         const test = unitTags.map((t) => `${uc.tag(r, r.name)} == ${t}`).join(" || ");
-        const extract = subUnion
+        const extract = local !== null
+          ? borrowed + armNoteC(E, e.receiver.type.unionId, narrowed, narrowIdx)
+          : subUnion
           ? retainCallC(narrowed, r.name)
           : (narrowed.kind === "f64"
               ? `${uc.getF64(r, r.name)}`
