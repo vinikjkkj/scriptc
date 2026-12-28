@@ -24,7 +24,7 @@ for side in base cand; do
 done
 progs=$program; [ "$program" = rest ] && progs="rest zapocore"
 for p in $progs; do
-  reps=1; [ "$program" = rest ] && reps=${CEMIT_REPS:-3}
+  reps=${CEMIT_REPS:-1}; [ "$program" = rest ] && reps=${CEMIT_REPS:-3}
   for r in $(seq 1 $reps); do
     for side in base cand; do
       o=$BENCH_WORK/out/$p-$side-$r; mkdir -p "$o"; prof=$o/prof.jsonl
