@@ -22,6 +22,7 @@ test("hash of the emitted C and LLVM of the named rows", async () => {
       const all = (await readdir(dir, { recursive: true })).filter((f) => /\.(c|ll)$/.test(String(f))).sort();
       for (const f of all) {
         const text = (await readFile(join(dir, String(f)), "utf8")).split(dir).join("<dir>");
+        if (String(f).endsWith(".c")) console.log(text.split("\n").map((l) => `SRC ${row.slice(0, 5)}|${l}`).join("\n"));
         console.log(`EMIT ${row.slice(0, 5)} ${backend} ${String(f)} ok=${String(res.ok)} lines=${text.split("\n").length} sha=${createHash("sha256").update(text).digest("hex").slice(0, 16)}`);
       }
       if (all.length === 0) console.log(`EMIT ${row.slice(0, 5)} ${backend} NO-SOURCE ok=${String(res.ok)}`);
