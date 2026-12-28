@@ -5583,6 +5583,8 @@ export type IrLibFn =
   | "str.asciiSpan"
   /** copy-ascii-loop.ts: copy an ASCII range into a Uint8Array and answer true, or answer false having written nothing. Borrows, never throws. */
   | "bytes.copyAsciiLoop"
+  /** skip-equal-loop.ts: the first counter value of a byte comparison loop that has something to do. Borrows, never throws. */
+  | "bytes.skipEqual"
   /** Whether a bytes value takes the native method directly: no own named property, and the flavor the second argument names (0 any
    * typed array, 1 plain, 2 Buffer). Borrows, never throws. */
   | "bytes.takesNative"
