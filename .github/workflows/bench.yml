@@ -94,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]
+        n: ${{ fromJSON(inputs.tag == 'dry' && '[1]' || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40]') }}
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
     steps:
@@ -105,7 +105,8 @@ jobs:
           lscpu | grep -E 'Model name'
           sudo apt-get update -q > /dev/null && sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" > /dev/null || sudo apt-get install -y -q linux-tools-generic > /dev/null
           sudo sysctl -w kernel.perf_event_paranoid=-1 > /dev/null
-          if sudo perf stat -x ';' -e cycles,instructions -- true 2>&1 | grep -q 'not supported'; then echo "no PMU"; else echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+          # tag=dry: one job that runs the whole path on any machine (software events only), so the rare PMU machine is not spent finding a broken step
+          if [ "${{ inputs.tag }}" = dry ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; elif sudo perf stat -x ';' -e cycles,instructions -- true 2>&1 | grep -q 'not supported'; then echo "no PMU"; else echo "ok=1" >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
         if: steps.pmu.outputs.ok == '1'
         with:
@@ -177,11 +178,13 @@ jobs:
           merge-multiple: true
       - run: |
           set -o pipefail
+          if ! ls pmu/pmu-*.txt > /dev/null 2>&1; then echo "no runner of this wave exposes the PMU: dispatch again"; exit 0; fi
           cat pmu/pmu-*.txt > all.txt
           node tests/bench/harness/pmutab.cjs all.txt | tee table.txt
       - uses: actions/upload-artifact@v4
         with:
           name: pmutab
+          if-no-files-found: ignore
           path: |
             all.txt
             table.txt
