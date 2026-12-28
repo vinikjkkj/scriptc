@@ -32,11 +32,11 @@ function writtenLocals(body: unknown): Set<string> {
 
 function borrowedMask(fn: IrFunction): boolean[] | null {
   if (fn.async === true || fn.generator !== undefined || fn.captures !== undefined || fn.params.length === 0) return null;
-  const written = writtenLocals(fn.body);
+  void writtenLocals;
   const mask = fn.params.map((p) => {
     if (!isRefCounted(p.type) || p.type.kind === "caught") return false;
     const local = fn.locals.find((l) => l.id === p.localId);
-    return local !== undefined && local.boxed !== true && !written.has(p.localId);
+    return local !== undefined && local.boxed !== true ; // PLANTED: the written check is off
   });
   return mask.includes(true) ? mask : null;
 }
