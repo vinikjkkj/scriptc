@@ -10795,7 +10795,8 @@ export class Lowerer {
     const identical = to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); });
     // No structViewDeniedKeys test here: this source CAN be promoted, so the view's own dynamic crossing is the source's (it promotes the
     // source and answers its object, scr_rec_view_cross), and a write through the dynamic side reaches it.
-    if (srcIsView && identical) {
+    // A source that can hold itself keeps the path it had without this branch (shapeReachesItself).
+    if (srcIsView && identical && !this.shapeReachesItself((expr.type as IrType & { kind: "record" }).shapeId)) {
       if (this.onEdge !== null) {
         structViewTargetKeys.add(toKey);
         viewShapeKeys.add(toKey);
