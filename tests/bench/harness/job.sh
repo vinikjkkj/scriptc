@@ -58,8 +58,8 @@ if [ -n "${CEMIT:-}" ] && [ "$program" != rest ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
   SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
-  c=$(find "$o/build" -maxdepth 1 -name '*.c' | head -1); [ -n "$c" ] || { ls -la "$o/build"; exit 1; }
-  gzip -c "$c" > "$ART/program.c.gz"; ls -l "$c" "$ART/program.c.gz"
+  ls "$o"/build/*.c >/dev/null 2>&1 || { ls -la "$o/build"; exit 1; }
+  (cd "$o/build" && tar czf "$ART/program.tgz" *.c *.scrh) || exit 1; ls -l "$o/build" "$ART/program.tgz"
   exit 0
 fi
 # MAP=1 (lab): the peak map instead of the timed runs: the shipped binary plus an owners build (no typed pools, frame pointers; clang only, same -o path so the
