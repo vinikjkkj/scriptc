@@ -157,53 +157,117 @@ function closureOf(e: IrExpr | null | undefined): ClosureNode | null {
 export interface ClosureArg {
   /** The closure literal. */
   closure: ClosureNode;
-  /** The local that holds it, when the argument names one. */
-  local: string | null;
-  /** What has to be rewritten once the site is sunk: each use takes its own closure, and the declaration goes. */
+  /** The local each capture is read from at the sunk call, in capture order. */
+  reads: string[];
+  /** What has to be rewritten once the site is sunk: each use makes its own closure, and the declarations only it needed go. */
   materialize(): void;
 }
 
-/** `arg` as a closure the site may avoid making, or why it may not, or null when it is no closure at all. */
-export function closureArg(site: IrFunction, arg: IrExpr): ClosureArg | string | null {
-  if (closureOf(arg) !== null) return { closure: closureOf(arg)!, local: null, materialize: () => {} };
-  let ref = arg as unknown as Node;
-  if (ref["kind"] === "dynFrom") ref = ref["value"] as Node;
-  if (ref["kind"] !== "varRef") return null;
-  const id = ref["localId"] as string;
-  if (site.params.some((p) => p.localId === id) || (site.captures ?? []).some((c) => c.localId === id)) return null;
+/** How often the local `id` is named below `n`. */
+function occurrences(n: unknown, id: string): number {
+  if (n === id) return 1;
+  if (n === null || typeof n !== "object") return 0;
+  let count = 0;
+  for (const [key, v] of Object.entries(n as object)) if (key !== "type" && key !== "loc") count += occurrences(v, id);
+  return count;
+}
+
+/** The one declaration of `id` in `site`, or null. */
+function declOf(site: IrFunction, id: string): Node | null {
   const decls: Node[] = [];
   visit(site.body, (rec) => {
     if (rec["kind"] === "varDecl" && rec["localId"] === id) decls.push(rec);
   });
-  const closure = decls.length === 1 ? closureOf(decls[0]!["init"] as IrExpr | null) : null;
-  if (closure === null) return null;
-  if (site.locals.find((l) => l.id === id)?.boxed === true) return "the local is captured";
-  const calls: Node[] = [];
-  const refs: Node[] = [];
-  let written = false;
-  visit(site.body, (rec) => {
-    const kind = rec["kind"] as string;
-    if (WRITERS.has(kind) && rec["localId"] === id) written = true;
-    if (kind === "closure" && (rec["captures"] as string[]).includes(id)) written = true;
-    if (kind === "varRef" && rec["localId"] === id) refs.push(rec);
-    if ((kind === "callValue" || kind === "dynCall") && (rec["callee"] as Node)["localId"] === id) calls.push(rec);
+  return decls.length === 1 ? decls[0]! : null;
+}
+
+/** Turn a declaration into a statement that does nothing. */
+function drop(decl: Node): void {
+  for (const k of Object.keys(decl)) if (k !== "loc") delete decl[k];
+  Object.assign(decl, { kind: "block", body: [] as IrStmt[] });
+}
+
+function overwrite(node: Node, value: object): void {
+  for (const k of Object.keys(node)) delete node[k];
+  Object.assign(node, value);
+}
+
+let copies = 0;
+
+/** `arg` as a closure the site may avoid making, or why it may not, or null when it is no closure at all. */
+export function closureArg(site: IrFunction, arg: IrExpr): ClosureArg | string | null {
+  let closure = closureOf(arg);
+  /** The nodes that stand for the closure, and the expression each of them becomes. */
+  let targets: Node[] = [];
+  let init: Node;
+  let decl: Node | null = null;
+  if (closure !== null) {
+    init = closure as unknown as Node;
+    targets = [init];
+  } else {
+    const boxed = arg as unknown as Node;
+    const ref = boxed["kind"] === "dynFrom" ? (boxed["value"] as Node) : boxed;
+    if (ref["kind"] !== "varRef") return null;
+    const id = ref["localId"] as string;
+    if (site.params.some((p) => p.localId === id) || (site.captures ?? []).some((c) => c.localId === id)) return null;
+    decl = declOf(site, id);
+    closure = decl === null ? null : closureOf(decl["init"] as IrExpr | null);
+    if (decl === null || closure === null) return null;
+    if (site.locals.find((l) => l.id === id)?.boxed === true) return "the local is captured";
+    let calls = 0;
+    let written = false;
+    const refs: Node[] = [];
+    visit(site.body, (rec) => {
+      const kind = rec["kind"] as string;
+      if (WRITERS.has(kind) && rec["localId"] === id) written = true;
+      if (kind === "closure" && (rec["captures"] as string[]).includes(id)) written = true;
+      if (kind === "varRef" && rec["localId"] === id) refs.push(rec);
+      if ((kind === "callValue" || kind === "dynCall") && (rec["callee"] as Node)["localId"] === id) calls++;
+    });
+    if (written) return "the local is written or captured";
+    // Every mention is the declaration, this argument or the callee of a call.
+    if (refs.length !== calls + 1 || occurrences(site.body, id) !== refs.length + 1) return "the closure is also used as a value";
+    init = decl["init"] as unknown as Node;
+    // The argument may box the local where the declaration already boxes the closure: one boxing is enough.
+    targets = refs.map((r) => (r === ref && boxed !== ref && init["kind"] === "dynFrom" ? boxed : r));
+  }
+  const made = closure;
+  // A loop counter copied for this closure alone (loop-capture-copy.ts) is read straight from the counter at the sunk call, which nothing
+  // writes past the copy; the copy moves to where a closure is still made, and so does its box.
+  const reads = [...made.captures];
+  const copied: { k: number; decl: Node }[] = [];
+  made.captures.forEach((id, k) => {
+    if (!/\.lc\d+$/.test(id) || occurrences(site.body, id) !== 2) return;
+    const d = declOf(site, id);
+    const from = d?.["init"] as Node | undefined;
+    if (d === null || from?.["kind"] !== "varRef") return;
+    reads[k] = from["localId"] as string;
+    copied.push({ k, decl: d });
   });
-  if (written) return "the local is written or captured";
-  if (refs.length !== calls.length + 1) return "the closure is also used as a value";
-  const init = decls[0]!["init"] as unknown as Node;
   return {
-    closure,
-    local: id,
+    closure: made,
+    reads,
     materialize: () => {
-      for (const r of refs) {
-        const made = structuredClone(init);
-        for (const k of Object.keys(r)) delete r[k];
-        Object.assign(r, made);
+      const template = structuredClone(init);
+      const moved = copied.map((c) => ({ id: made.captures[c.k]!, decl: structuredClone(c.decl) }));
+      for (const target of targets) {
+        const value = structuredClone(template);
+        if (moved.length > 0) {
+          const inner = (value["kind"] === "dynFrom" ? value["value"] : value) as unknown as ClosureNode;
+          const stmts = moved.map((m) => {
+            const id = `${m.id}.m${copies++}`;
+            const local = site.locals.find((l) => l.id === m.id)!;
+            site.locals.push({ ...local, id });
+            inner.captures = inner.captures.map((x) => (x === m.id ? id : x));
+            return { ...structuredClone(m.decl), localId: id };
+          });
+          overwrite(target, { kind: "seqExpr", stmts, result: value, type: value["type"], loc: value["loc"] });
+        } else if (decl !== null) {
+          overwrite(target, value);
+        }
       }
-      // The declaration stays as a statement that does nothing.
-      const d = decls[0]!;
-      for (const k of Object.keys(d)) if (k !== "loc") delete d[k];
-      Object.assign(d, { kind: "block", body: [] as IrStmt[] });
+      if (decl !== null) drop(decl);
+      for (const c of copied) drop(c.decl);
     },
   };
 }
