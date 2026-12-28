@@ -1,9 +1,9 @@
 #!/bin/bash
 # narrowprobe.sh: build the probe from the zapo tree's own sources on both backends and compare its stdout with Node's.
 . "$BENCH_DIR/harness/env.sh"
-d=$TREE/packages/fake-server/bench-probe; mkdir -p "$d"; cp "$BENCH_DIR/census-entries/narrowprobe.ts" "$d/probe.ts"
+d=$TREE/packages/fake-server/bench-messaging-memory; cp "$BENCH_DIR/census-entries/narrowprobe.ts" "$d/probe.ts"
 cd "$ZB_APP" || exit 1
-e=tree/packages/fake-server/bench-probe/probe.ts
+e=tree/packages/fake-server/bench-messaging-memory/probe.ts
 TSX_TSCONFIG_PATH=$TREE/tsconfig.json timeout 300 $BENCH_NODE --import tsx "$e" > "$BENCH_WORK/probe.node" 2> "$BENCH_WORK/probe.node.err"
 echo "PROBE node rc=$?"; sed 's/^/PROBE node| /' "$BENCH_WORK/probe.node"; tail -20 "$BENCH_WORK/probe.node.err" | sed 's/^/PROBE nodeerr| /'
 for be in c llvm; do
