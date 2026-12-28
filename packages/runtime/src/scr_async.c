@@ -2589,6 +2589,7 @@ static void scr_text_drop_run(double now, long flt) {
   size_t maps = scr_text_scan(true);
   scr_text_drop_last_ms = now;
   scr_text_drop_n++;
+  if (getenv("SCR_LAB_ROMCOUNT")) fputs("LABWAKE textdrop\n", stderr); /* LAB */
   if (scr_td_faults != 0) { scr_td_last_flt = flt != 0 ? flt : scr_text_minflt(); scr_td_next_check_ms = now + scr_td_check_ms; }
   if (scr_td_every == 0 && scr_td_faults == 0) scr_td_state = 2; /* the one-shot is done */
   else scr_td_set_next();
@@ -2673,6 +2674,7 @@ static void scr_rom_drop(double now) {
   scr_rom_fresh = true;
   scr_rom_dropped_ms = now;
   scr_text_drop_last_ms = now;
+  if (getenv("SCR_LAB_ROMCOUNT")) fputs("LABWAKE romdrop\n", stderr); /* LAB */
   if (scr_td_faults != 0) scr_td_last_flt = scr_text_minflt();
 }
 #endif /* __linux__ && __GLIBC__ */
