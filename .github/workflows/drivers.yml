@@ -97,29 +97,6 @@ jobs:
           key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}
           restore-keys: |
             rows-cas-${{ runner.os }}-
-      # The branch defects that only showed in a full CI: order-parity baselines, the flags-and-env table, the .text size pins (Linux and Windows).
-      - name: Pre-flight
-        if: contains(inputs.flags, 'pre')
-        env:
-          SCRIPTC_TARGET: ${{ matrix.os == 'windows-latest' && 'x86_64-windows-gnu' || '' }}
-        run: |
-          # -t that matches nothing is a green run, so the number that ran is checked
-          need() { local want=$1; shift; local out rc=0; out=$(NO_COLOR=1 pnpm exec vitest run "$@" 2>&1) || rc=$?
-            echo "$out"; [ $rc = 0 ] || return $rc
-            local ran; ran=$(echo "$out" | sed -n 's/^ *Tests .*[^0-9]\([0-9]\+\) passed.*/\1/p' | tail -1)
-            total=$((total + ${ran:-0}))
-            [ "${ran:-0}" -ge "$want" ] || { echo "pre-flight: $want tests expected, ${ran:-0} ran: $*"; return 1; }; }
-          pins='regex-free programs never reference|does not change emitted C'
-          failed=0; total=0
-          if [ "$RUNNER_OS" = Windows ]; then
-            need 2 tests/harness/regex.test.ts tests/harness/island.test.ts -t "$pins" || failed=1
-          else
-            need 3 tests/harness/regex.test.ts tests/harness/island.test.ts packages/compiler/test/ts7/order-parity.test.ts -t "$pins|baseline accounting" || failed=1
-            need 1 tests/harness/flags-env-doc.test.ts || failed=1
-          fi
-          # ci-rows.sh demands this line with its expected number: a run without this step is not a green pre-flight
-          echo "PRE-FLIGHT-CHECKS: $total"
-          exit $failed
       - name: Controls (each must fire)
         if: contains(inputs.flags, 'controls') && matrix.os != 'windows-latest'
         run: bash .rig/tests/lab/controls.sh .rig/tests/lab/rows.mjs
