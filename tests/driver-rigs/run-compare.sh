@@ -95,6 +95,18 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     tail -40 "$out/$driver.bin.err"
     rc=1
   fi
+  case "$driver" in *cells-https*)
+    # a rate for the cell that fails now and then
+    bad=$rc
+    for i in $(seq 2 20); do
+      peer "$bin" > "$out/$driver.bin.$i.out" 2> "$out/$driver.bin.$i.err"
+      if ! cmp -s "$out/$driver.node.out" "$out/$driver.bin.$i.out"; then
+        bad=$((bad + 1)); echo "--- run $i DIFFERS"; grep -E "MAC|requests|tunnels|client" "$out/$driver.bin.$i.out"; grep -E "page request|MAC" "$out/$driver.bin.$i.err"
+      fi
+    done
+    echo "$driver: RATE $bad of 20 runs differ"
+    [ "$bad" -gt 0 ] && rc=1
+  ;; esac
   exit $rc
 fi
 timeout 300 node --no-warnings "$entry" > "$out/$driver.node.out" 2> "$out/$driver.node.err"

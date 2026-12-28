@@ -43,7 +43,13 @@ const SELF = "5511920387975";
 const AUTH = `Basic ${Buffer.from("user:secret").toString("base64")}`;
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
-const page = createServer((_req, res) => {
+const viaProxy = new Set<number>();
+const pageHits = { proxied: 0, direct: 0 };
+const page = createServer((req, res) => {
+  // who asked: a connection the proxy made, or one that left the proxy
+  const from = req.socket.remotePort!;
+  pageHits[viaProxy.has(from) ? "proxied" : "direct"]++;
+  process.stderr.write(`page request from port ${from}, ${viaProxy.has(from) ? "the proxy" : "NOT THE PROXY"}, at ${Date.now()}\n`);
   res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
   res.end('<html><head><title>Userform page</title><meta property="og:title" content="Userform page">' +
     '<meta property="og:description" content="behind the proxy"></head><body>hello</body></html>');
@@ -74,6 +80,7 @@ const count = (target: number): void => {
   else tunnels.media++;
 };
 const join2 = (socket: any, upstream: any): void => {
+  upstream.once("connect", () => viaProxy.add(upstream.localPort));
   open.add(socket);
   open.add(upstream);
   upstream.on("error", () => socket.destroy());
@@ -259,8 +266,8 @@ try {
   else failed = message;
 }
 client.kill();
-const used = (n: number): string => (n > 0 ? "used" : "BYPASSED");
-console.log([...lines, ...phone, `tunnels socket ${used(tunnels.socket)} media ${used(tunnels.media)} page ${used(tunnels.page)} refused ${used(tunnels.refused)}`, `client exit ${code}`].join("\n"));
+const used = (n: number): string => (n > 0 ? "used" : "no-tunnel");
+console.log([...lines, ...phone, `tunnels socket ${used(tunnels.socket)} media ${used(tunnels.media)} page ${used(tunnels.page)} refused ${used(tunnels.refused)}`, `page requests proxied ${pageHits.proxied} direct ${pageHits.direct}`, `client exit ${code}`].join("\n"));
 if (failed !== "") console.log(failed);
 proxy.close();
 front.close();
