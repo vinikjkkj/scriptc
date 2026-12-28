@@ -21,6 +21,7 @@ for _p in "${_kv[@]}"; do
   export "$_k=$_v"; echo "extra_env: $_k=$_v"
 done
 # PROBE=1 (lab): run the narrowing probe instead of the bench
+if [ "${PROBE:-}" = pairs ]; then trap - EXIT; bash "$BENCH_DIR/harness/pairs.sh" "$program"; exit $?; fi
 if [ -n "${PROBE:-}" ]; then trap - EXIT; bash "$BENCH_DIR/harness/mkbench.sh" "$PROBE" messaging > "$BENCH_WORK/mk.log" 2>&1; bash "$BENCH_DIR/harness/csprobe.sh" "$PROBE"; exit $?; fi
 cli_of() { if [ "$1" = cand ]; then echo "$WT_DIR/packages/cli/dist/main.js"; else echo "$WT_BASE_DIR/packages/cli/dist/main.js"; fi; }
 sides=(base cand); [ -z "${WT_BASE_DIR:-}" ] && sides=(cand)
