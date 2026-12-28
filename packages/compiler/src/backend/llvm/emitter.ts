@@ -9267,6 +9267,7 @@ export class LlEmitter {
         const tdzName = b.kind === "global" ? this.tdzGlobals.get(e.localId) : undefined;
         if (tdzName !== undefined) this.tdzGlobalGuard(t, tdzName);
         if (isRefCounted(e.type) && b.kind === "global" && this.unattachedGlobals.has(e.localId)) return this.own({ name: this.retainIfSet(t, e.type), type: e.type });
+        if (this.currentFnName.endsWith("%flat") && b.kind !== "global" && isRefCounted(e.type)) return this.own({ name: t, type: e.type });
         if (isRefCounted(e.type)) return this.own({ name: this.retainValue(t, e.type), type: e.type });
         return { name: t, type: e.type };
       }

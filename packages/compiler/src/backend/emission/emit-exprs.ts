@@ -381,6 +381,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           }
           return E.newTemp(e.type, read);
         }
+        if (E.currentFn?.name.endsWith("%flat") && E.currentFn.params.some((p) => p.localId === e.localId)) return E.newTemp(e.type, name);
         return E.newTemp(e.type, isRefCounted(e.type) ? retainCallC(e.type, name) : name);
       }
       case "bin": {
