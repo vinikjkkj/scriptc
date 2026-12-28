@@ -227,9 +227,9 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
     }
   }, 600_000);
 
-  test("returns what was freed after the last trim within 16 windows of quiet", async () => {
+  test.each([0, 0, 0, 1, 1])("returns what was freed, lab print %i", async (lab) => {
     const win = 200;
-    const env = { ...process.env, SCR_HEAP_TRIM_MS: String(win), SCR_HEAP_TRIM_STAT: "1", CHURN_TAIL_MS: "10000", SCR_LAB_GATE: "1" };
+    const env = { ...process.env, SCR_HEAP_TRIM_MS: String(win), SCR_HEAP_TRIM_STAT: "1", CHURN_TAIL_MS: "10000", ...(lab ? { SCR_LAB_GATE: "1" } : {}) };
     const child = spawn(bins["drop"]!, [], { env });
     let dropped = 0;
     const released: { at: number; kib: number }[] = [];
@@ -247,6 +247,7 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
     expect(code).toBe(0);
     expect(dropped).toBeGreaterThan(0);
     /* The bound, plus what a loaded runner may add; the program's own next wake is 10 s out. */
+    process.stderr.write("LABSUM lab=" + String(lab) + " " + JSON.stringify(released.map((r) => [r.at - dropped, r.kib])) + "\n");
     const after = released.filter((r) => r.at >= dropped && r.at <= dropped + 16 * win + 3000);
     expect(Math.max(0, ...after.map((r) => r.kib))).toBeGreaterThanOrEqual(1024);
   }, 240_000);
