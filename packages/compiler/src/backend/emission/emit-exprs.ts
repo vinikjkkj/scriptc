@@ -2952,7 +2952,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // PREFIX LAYOUT: a record held under this shape may be the wider one, which is a view wherever the whole object is asked.
         const wider = E.recordsById.get(e.shapeId)?.wider;
         if (e.kind === "recordIsView") {
-          if (wider === undefined || !e.whole) return E.newTemp(e.type, `(${slot} != NULL)`);
+          if (wider === undefined || e.whole) return E.newTemp(e.type, `(${slot} != NULL)`);
           return E.newTemp(e.type, `(${slot} != NULL || scr_rec_is_kind(${obj.name}, (ScrCycFreeFn)&${mangleRecordGcFree(wider)}))`);
         }
         if (wider === undefined) return E.newTemp(e.type, `scr_rec_view_get(${slot})`);
