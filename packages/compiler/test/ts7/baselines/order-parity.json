@@ -32920,6 +32920,12 @@
     "<repo>/tests/corpus/27860-view-narrow-struct-source.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27970-a-record-returned-as-a-narrower-type-is-the-same-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27970-a-record-returned-as-a-narrower-type-is-the-same-record.ts"
+   ],
+   "diags": []
   }
  }
 }
