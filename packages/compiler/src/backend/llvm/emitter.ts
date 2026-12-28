@@ -223,6 +223,8 @@ interface LlScopeEntry {
   slot: string;
   type: IrType;
   boxed?: boolean;
+  /** CEmitter's ScopeEntry.reset. */
+  reset?: boolean;
 }
 
 /** What the emitter reports back about an emission, beyond the text.
@@ -2300,6 +2302,7 @@ class LlEmitter {
    * one belongs to the nearest enclosing ordinary scope, exactly where it
    * went before regions existed. */
   private readonly seqScopeAt = new Set<number>();
+  private inlineStmts = 0;
   /** Enclosing try-with-FINALLY regions, innermost last: a `return`
    * inside one runs every crossed finally (innermost first) before the
    * actual ret — the C emitter's pending-return path, with the finally
@@ -4804,6 +4807,12 @@ class LlEmitter {
    * `seqScopeAt.has` test on the top is a belt-and-braces check: if the
    * innermost scope is somehow NOT a region, the local takes the old path
    * rather than a region that is not its own. */
+  private declareLocal(localId: string, entry: LlScopeEntry): void {
+    const scope = this.declScope(localId);
+    if ((this.seqScopeAt.size > 0 || this.inlineStmts > 0) && !this.seqScoped.has(localId)) entry.reset = true;
+    scope.push(entry);
+  }
+
   private declScope(localId: string): LlScopeEntry[] {
     const top = this.scopes.length - 1;
     if (this.seqScoped.has(localId) && this.seqScopeAt.has(top)) return this.scopes[top]!;
@@ -4822,6 +4831,7 @@ class LlEmitter {
       } else {
         this.releaseValue(t, e.type); // runtime releases are NULL-tolerant
       }
+      if (e.reset === true) this.B.line(`store ptr null, ptr ${e.slot}`);
     }
   }
 
@@ -5882,6 +5892,7 @@ class LlEmitter {
           this.declare(`declare void @scr_box_release(ptr)`);
           B.line(`call void @scr_box_release(ptr ${tt})`);
         } else this.releaseValue(tt, t.scope.type);
+        if (t.scope.reset === true) B.line(`store ptr null, ptr ${t.scope.slot}`);
       } else {
         const v = t.frame!;
         if (v.slot) {
@@ -7954,7 +7965,7 @@ class LlEmitter {
           const box = B.tmp();
           B.line(`${box} = ${boxNew} ; let ${b.local!.name} (boxed)`);
           B.line(`store ptr ${box}, ptr ${b.slot}`);
-          this.declScope(s.localId).push({ slot: b.slot, type: b.type, boxed: true });
+          this.declareLocal(s.localId, { slot: b.slot, type: b.type, boxed: true });
           if (s.init === null) break;
           const v = this.emitExpr(s.init);
           if (isRefCounted(v.type)) this.moveTemp(v); // the box takes ownership
@@ -7971,7 +7982,7 @@ class LlEmitter {
           // old value and left a stale pointer (NULL-tolerant releases).
           if (isRefCounted(b.type)) {
             B.line(`store ptr null, ptr ${b.slot}`);
-            this.declScope(s.localId).push({ slot: b.slot, type: b.type });
+            this.declareLocal(s.localId, { slot: b.slot, type: b.type });
           }
           break;
         }
@@ -7979,7 +7990,7 @@ class LlEmitter {
         this.moveTemp(v);
         B.line(`store ${this.llType(b.type)} ${v.name}, ptr ${b.slot}`);
         if (isRefCounted(b.type)) {
-          this.declScope(s.localId).push({ slot: b.slot, type: b.type });
+          this.declareLocal(s.localId, { slot: b.slot, type: b.type });
         }
         break;
       }
@@ -12986,7 +12997,9 @@ class LlEmitter {
         const l = this.emitBorrowedPure(e.left, [e.right]);
         const member = exportMemberCompare(e);
         if (member !== null) {
+          this.inlineStmts++;
           for (const s of member.init) this.emitStmt(s);
+          this.inlineStmts--;
           const at = `@sc_member_at_${this.memberSites++}`;
           const slot = B.slot();
           B.entryAllocas.push(`${slot} = alloca i1`);

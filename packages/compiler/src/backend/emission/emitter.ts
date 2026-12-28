@@ -218,6 +218,9 @@ export interface Temp {
  * capture box (boxed locals release their BOX; the box frees its contents). */
 export interface ScopeEntry extends Temp {
   boxed?: boolean;
+  /** Declared inside an expression but owned by a block: the declaration need not run on every pass through the block, so each
+   * release leaves NULL behind (runtime releases are NULL-tolerant). */
+  reset?: boolean;
 }
 
 /** Above this many bytes of emitted C, the program is split into several
@@ -607,6 +610,8 @@ export class CEmitter {
    * one belongs to the nearest enclosing ordinary scope, exactly where it
    * went before regions existed. */
   readonly seqScopeAt = new Set<number>();
+  /** Above zero while statements are emitted in the middle of an expression outside a seqExpr region. */
+  inlineStmts = 0;
   /** Declared functions referenced as values: each needs an env-signature
    * wrapper + an interned immortal closure (so `f === f` holds). */
   readonly fnValues = new Set<string>();
@@ -2897,7 +2902,13 @@ export class CEmitter {
    * `seqScopeAt.has` test on the top is a belt-and-braces check: if the
    * innermost scope is somehow NOT a region, the local takes the old
    * path rather than a region that is not its own. */
-  declScope(localId: string): ScopeEntry[] {
+  declare(localId: string, entry: ScopeEntry): void {
+    const scope = this.declScope(localId);
+    if ((this.seqScopeAt.size > 0 || this.inlineStmts > 0) && !this.seqScoped.has(localId)) entry.reset = true;
+    scope.push(entry);
+  }
+
+  private declScope(localId: string): ScopeEntry[] {
     const top = this.scopes.length - 1;
     if (this.seqScoped.has(localId) && this.seqScopeAt.has(top)) return this.scopes[top]!;
     let i = top;
@@ -2918,9 +2929,14 @@ export class CEmitter {
       // Asking the type rather than carrying a flag keeps this answer and
       // newTemp's from being two copies that can drift.
       if (!t.boxed && !isRefCounted(t.type)) continue;
-      if (t.boxed) this.line(`scr_box_release(${t.name});`);
-      else this.releaseValue(t.name, t.type);
+      this.releaseEntry(t);
     }
+  }
+
+  private releaseEntry(t: ScopeEntry): void {
+    if (t.boxed) this.line(`scr_box_release(${t.name});`);
+    else this.releaseValue(t.name, t.type);
+    if (t.reset === true) this.line(`${t.name} = NULL;`);
   }
 
   /** THE release-on-jump path (break/continue/return): pending statement
@@ -2975,10 +2991,7 @@ export class CEmitter {
         if (ok) best = { c, j, len };
       }
     }
-    const emitRung = (t: ScopeEntry): void => {
-      if (t.boxed) this.line(`scr_box_release(${t.name});`);
-      else this.releaseValue(t.name, t.type);
-    };
+    const emitRung = (t: ScopeEntry): void => this.releaseEntry(t);
     if (best !== null) {
       const extras = seqs.length - best.len;
       if (extras > 0) {
