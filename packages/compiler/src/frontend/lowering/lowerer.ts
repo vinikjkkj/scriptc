@@ -12749,6 +12749,7 @@ export class Lowerer {
       .map((f) => f.name);
     if (process.env["SCRIPTC_WIDTH_CENSUS"]) {
       widthCensus("site", fromId, toId, dropped, loc);
+      appendFileSync(process.env["SCRIPTC_WIDTH_CENSUS"], JSON.stringify({ kind: "flow", to: to.fields.map((f) => f.name), dropped, literal: src?.kind === "recordLit" || src?.kind === "arrayLit", file: loc.file, start: loc.start }) + "\n");
       // MEASUREMENT ONLY: the same flows, kept in memory so shape
       // unification's report can say how many of them it closed. Literal
       // sources included - they are width copies like any other, and the
