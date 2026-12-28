@@ -22040,6 +22040,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27980-emit-unheard-literal-payload.ts": {
+   "order": [
+    "<repo>/tests/corpus/27980-emit-unheard-literal-payload.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
