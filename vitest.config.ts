@@ -48,10 +48,13 @@ class CorpusFirstSequencer extends BaseSequencer {
     const byCase = parseShardSpec() === undefined ? () => false : (path: string) => CASE_SHARDED.test(path);
     const paths = files.map((spec) => this.specPath(spec.moduleId));
     const owner = balanceShards(paths.filter((p) => !byCase(p)), recordedTimes("files"), count);
-    return files.filter((spec) => {
+    const mine = files.filter((spec) => {
       const path = this.specPath(spec.moduleId);
       return byCase(path) || owner.get(path) === index;
     });
+    // what ran-check.ts holds the run against
+    (globalThis as { __scriptcAssigned?: string[] }).__scriptcAssigned = mine.map((spec) => this.specPath(spec.moduleId));
+    return mine;
   }
 
   private specPath(moduleId: string): string {
