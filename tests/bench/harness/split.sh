@@ -26,6 +26,9 @@ case "$step" in
   build)
     o=$BENCH_WORK/out/$side
     SCC_CLI=$WT_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain
+    if [ "${LABPATCH:-}" = dump ]; then
+      python3 -I "$BENCH_DIR/harness/labdump.py" "$o/build" '_PacketParser_executeStart|_PacketParser_readPacketLength'; exit 1
+    fi
     mkdir -p "$BENCH_WORK/c"; tar -C "$o/build" --exclude='*.bin' -czf "$BENCH_WORK/c/c-$side.tar.gz" . ;;
   marg)
     echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
