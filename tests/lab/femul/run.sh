@@ -10,8 +10,9 @@ cp "$cfile" "$W/orig.c"; grep -c . "$cfile"
 for m in hash ir; do node micro.ts $m > "$W/node-$m.out" 2>/dev/null || true; done; echo "NODE $(tr '\n' ' ' < "$W/node-hash.out")"
 node micro.ts time 2>&1 >/dev/null | sed 's/^/TIME node /'
 for arm in base B C C4 FMA; do
-  cp "$W/orig.c" "$cfile"
-  if [ $arm != base ]; then python3 "$H/patch.py" $arm "$W/orig.c" "$cfile"; fi
+  python3 "$H/patch.py" base "$W/orig.c" "$W/noinline.c"
+  cp "$W/noinline.c" "$cfile"
+  if [ $arm != base ]; then python3 "$H/patch.py" $arm "$W/noinline.c" "$cfile"; fi
   start=$(date +%s.%N)
   node "$H/replay.mjs" "$W/argv.jsonl" "$W/build/m.bin" "$W/$arm.bin"
   echo "BUILD $arm cc_s=$(echo "$(date +%s.%N) - $start" | bc) size=$(stat -c %s "$W/$arm.bin")"

@@ -8,7 +8,7 @@ NAMES = ['feMul', 'feSqr', 'feAdd', 'feSub', 'feNeg']
 
 
 def func(name):
-    m = re.search(r'^void (sc_f__x25_(?:m\d+_)?%s)\(([^)]*)\) \{.*$' % name, text, re.M)
+    m = re.search(r'^(?:__attribute__\(\(noinline\)\) )?(?:static )?void (sc_f__x25_(?:m\d+_)?%s)\(([^)]*)\) \{.*$' % name, text, re.M)
     assert m, 'no function ' + name
     end = text.index('\n}\n', m.end()) + 3
     return m.group(1), m.group(2), m.start(), end
@@ -39,6 +39,13 @@ def vector(body, lanes, fma):
 
 head = '#include <immintrin.h>\n'
 edits = []
+if arm == 'base':
+    # the app's functions are not inlined into their callers; hold the one-file micro to the same
+    for name in NAMES:
+        sym, params, a, b = func(name)
+        text = text[:a] + '__attribute__((noinline)) ' + text[a:]
+    open(dst, 'w').write(text)
+    sys.exit(0)
 for name in (['feMul'] if arm == 'B' else NAMES):
     sym, params, a, b = func(name)
     body = text[a:b]
@@ -49,7 +56,7 @@ for name in (['feMul'] if arm == 'B' else NAMES):
     clone = body
     if name == 'feMul' and arm in ('C4', 'FMA'):
         clone = vector(clone, 4, arm == 'FMA')
-    clone = clone.replace('void %s(' % sym, 'static __attribute__((target("%s"), noinline)) void %s_v(' % (target, sym), 1)
+    clone = re.sub(r'^(?:__attribute__\(\(noinline\)\) )?(?:static )?void %s\(' % sym, 'static __attribute__((target("%s"), noinline)) void %s_v(' % (target, sym), clone, count=1)
     args = ', '.join(p.strip().split()[-1].lstrip('*') for p in params.split(','))
     nl = body.index('\n') + 1
     orig = body[:nl] + '  if (__builtin_cpu_supports("avx2")) { %s_v(%s); return; }\n' % (sym, args) + body[nl:]
