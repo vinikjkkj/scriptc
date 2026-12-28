@@ -32867,6 +32867,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27961-spread-adds-a-member-the-target-declares-first.ts": {
+   "order": [
+    "<repo>/tests/corpus/27961-spread-adds-a-member-the-target-declares-first.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27970-a-record-returned-as-a-narrower-type-is-the-same-record.ts": {
    "order": [
     "<repo>/tests/corpus/27970-a-record-returned-as-a-narrower-type-is-the-same-record.ts"
