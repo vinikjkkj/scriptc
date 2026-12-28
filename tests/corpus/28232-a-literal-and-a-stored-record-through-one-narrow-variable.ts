@@ -10,7 +10,10 @@ interface Rec extends Snap {
 }
 const records = new Map<string, Rec>();
 function upsert(s: Snap): void {
-  records.set(s.userJid, { ...s, expiresAtMs: s.updatedAtMs + 100 });
+  const a = s.altUserJid;
+  const at = s.updatedAtMs + 100;
+  if (a === undefined) records.set(s.userJid, { userJid: s.userJid, deviceJids: s.deviceJids, updatedAtMs: s.updatedAtMs, expiresAtMs: at });
+  else records.set(s.userJid, { userJid: s.userJid, altUserJid: a, deviceJids: s.deviceJids, updatedAtMs: s.updatedAtMs, expiresAtMs: at });
 }
 function live(jid: string): Snap | null {
   const r = records.get(jid);
