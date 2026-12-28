@@ -2591,7 +2591,8 @@ static void *scr_lr_set[LR_N];
 static unsigned scr_lr_in[LR_N], scr_lr_ne[LR_N], scr_lr_e[LR_N][LR_N], scr_lr_n, scr_lr_cur;
 static unsigned char scr_lr_live[LR_N];
 static struct { long long key; unsigned long long att, hit, mem; int used; } scr_lr_k[LR_H];
-static struct { long long a, b; unsigned long long n; int used; } scr_lr_held[LR_H], scr_lr_who[LR_H];
+static struct { long long a, b; unsigned long long n; int used; } scr_lr_held[LR_H], scr_lr_who[LR_H], scr_lr_vis[LR_H], scr_lr_edges[LR_H];
+static int scr_lr_counting;
 static void **scr_lr_st;
 static size_t scr_lr_stn, scr_lr_stc;
 static void scr_lr_pair(void *tab, long long a, long long b) {
@@ -2669,6 +2670,7 @@ static void scr_lr_edge_all(void *child, void *ctx) {
   if (scr_lr_skip(child)) return;
   size_t i = scr_lr_at(child);
   if (scr_lr_t[i].watch == scr_lr_pass) scr_lr_pair(scr_lr_who, scr_lab_key(ctx), scr_lab_key(child));
+  scr_lr_pair(scr_lr_edges, scr_lab_key(ctx), scr_lab_key(child));
   scr_lr_start(child, 0);
 }
 static void scr_lr_edge_left(void *child, void *ctx) {
@@ -2680,11 +2682,16 @@ static unsigned long long scr_lr_run(ScrTraceVisit visit) {
   while (scr_lr_stn) {
     void *o = scr_lr_st[--scr_lr_stn];
     n++;
+    if (scr_lr_counting) scr_lr_pair(scr_lr_vis, scr_lab_key(o), 0);
     scr_cyc_trace_call(scr_cyc_hdr(o), o, visit, o);
   }
   return n;
 }
 static void scr_lr_report(void) {
+  for (int i = 0; i < LR_H; i++)
+    if (scr_lr_vis[i].used && scr_lr_vis[i].n >= 2000) fprintf(stderr, "LRV %lld %llu\n", scr_lr_vis[i].a, scr_lr_vis[i].n);
+  for (int i = 0; i < LR_H; i++)
+    if (scr_lr_edges[i].used && scr_lr_edges[i].n >= 20000) fprintf(stderr, "LRE %lld %lld %llu\n", scr_lr_edges[i].a, scr_lr_edges[i].b, scr_lr_edges[i].n);
   fprintf(stderr, "LRT %llu %llu %llu %llu %llu %llu %llu %llu\n", scr_lr_pass, scr_lr_roots, scr_lr_att, scr_lr_hit, scr_lr_mem, scr_lr_all, scr_lr_left,
           scr_lr_fail);
   for (int i = 0; i < LR_H; i++)
@@ -2742,7 +2749,9 @@ static void scr_lr_simulate(void **roots, size_t nroots) {
   scr_lr_walk++;
   for (size_t r = 0; r < nroots; r++)
     if (scr_cyc_hdr(roots[r])->color == SCR_CYC_PURPLE && !scr_lr_skip(roots[r])) scr_lr_start(roots[r], 0);
+  scr_lr_counting = 1;
   scr_lr_all += scr_lr_run(scr_lr_edge_all);
+  scr_lr_counting = 0;
   /* and without the dead sets: the surviving roots, and what a freed set let go of */
   scr_lr_walk++;
   for (size_t r = 0; r < nroots; r++)
