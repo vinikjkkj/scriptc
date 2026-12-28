@@ -5781,6 +5781,7 @@ export class Lowerer {
         const sh = this.shapes.get(t.shapeId);
         if (sh === undefined) return;
         const key = viewShapeKey(sh.fields, sh.indexValue);
+        process.stderr.write(`PROBE cross pass=${this.onEdge !== null ? "disc" : "emit"} ${t.shapeId}{${sh.fields.map((f) => f.name).join(",")}} isTarget=${String(structViewTargetKeys.has(key))}\n`);
         if (structViewTargetKeys.has(key) && !structViewDeniedKeys.has(key)) {
           structViewDeniedKeys.add(key);
           viewConversionNoted = true;
@@ -10705,6 +10706,13 @@ export class Lowerer {
    * signatures), a plan the copy would decline, or a target the checked cast cannot read. The copy a null leaves is exactly
    * what the pair compiled to before. */
   viewConversion(expr: IrExpr, expected: IrType & { kind: "record" }): IrExpr | null {
+    const r = this.viewConversionProbed(expr, expected);
+    const n = (t: IrType): string => (t.kind === "record" ? `${t.shapeId}{${this.shapes.get(t.shapeId)?.fields.map((f) => f.name).join(",")}}` : t.kind);
+    process.stderr.write(`PROBE conv pass=${this.onEdge !== null ? "disc" : "emit"} settled=${String(widthPairsSettled)} ${n(expr.type)} -> ${n(expected)} srcIsView=${String(this.isViewShape(expr.type))} dstView=${String(this.isViewShape(expected))} denied=${String(structViewDeniedKeys.has(viewShapeKey(this.shapes.get((expected as IrType & { kind: "record" }).shapeId)!.fields, undefined)))} => ${r === null ? "null(copy)" : r.kind}\n`);
+    return r;
+  }
+
+  viewConversionProbed(expr: IrExpr, expected: IrType & { kind: "record" }): IrExpr | null {
     if (process.env["SCRIPTC_RECORD_VIEW"] === "0" || expr.type.kind !== "record") return null;
     const from = this.shapes.get(expr.type.shapeId);
     const to = this.shapes.get(expected.shapeId);
@@ -16813,6 +16821,7 @@ export class Lowerer {
   }
 
   unionRetagHelper(fromId: string, toId: string, loc: SrcLoc, trappable?: ReadonlySet<number>): string | null {
+    process.stderr.write(`PROBE retag pass=${this.onEdge !== null ? "disc" : "emit"} ${fromId}->${toId}\n`);
     const from = this.unions.get(fromId);
     const to = this.unions.get(toId);
     if (!from || !to) return null;
