@@ -36,9 +36,10 @@ function lane(cmd, n) {
 }
 const got = {}
 for (let r = 0; r < reps; r += 1) for (const n of sizes) for (const a of arms) {
-  const isNode = a === 'node'
-  const label = isNode ? 'node' : a.slice(0, a.indexOf(':'))
+  const isNode = a.startsWith('node')
+  const label = isNode ? a : a.slice(0, a.indexOf(':'))
   const cmd = isNode ? [NODE, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`] : [a.slice(a.indexOf(':') + 1)]
+  process.env.ZAPO_BENCH_LEAN_PEERS = label.endsWith('-lean') ? '1' : '0'
   const res = await lane(cmd, n)
   console.log(`MARGRAW ${label} msgs=${n} rep=${r} exit=${res.code} ${Object.entries(res.out).map(([k, v]) => `${k}=${v.toFixed(2)}`).join(' ')}`)
   if (res.code !== 0) console.log(`MARGERR ${label} msgs=${n} ${res.err.split('\n').find((l) => /Error/.test(l)) ?? ''}`)

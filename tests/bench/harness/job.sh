@@ -198,7 +198,8 @@ if [ -n "${PERFRUN:-}" ]; then
 fi
 # lab/cpucore: MARG=<a+b+c> (message counts) measures CPU per phase at each on this one runner, x REPS, then stops
 if [ -n "${MARG:-}" ]; then
-  $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${MARG//+/,}" "$REPS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  lean=(); for a in "${arms[@]}"; do lean+=("$a" "${a%%:*}-lean:${a#*:}"); done
+  $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${MARG//+/,}" "$REPS" "$store" node node-lean "${lean[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit 0
 fi
 # lab/cpucore: STEADY=<lo,hi> folds the stacks of the send phases at two session sizes (ours perf+dwarf, Node --cpu-prof) with CPU per thread,
