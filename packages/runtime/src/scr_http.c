@@ -1939,7 +1939,7 @@ static void scr_http_req_deliver(ScrHttpReq *r, const char *data, size_t n) {
   }
   scr_diag_reads++;
   if (r->drain_queued) scr_diag_queued++;
-  if (r->drain_queued && !r->paused && r->pend_len > 0) scr_diag_past++;
+  if (r->drain_queued && !r->paused && r->pend_len > 0 && (++scr_diag_past & (scr_diag_past - 1)) == 0) scr_diag_report();
   if (!r || n == 0 || r->ended) return;
   if (r->paused) {
     /* req.pause(): the parser keeps consuming (memory is the buffer —
