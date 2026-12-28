@@ -31,6 +31,7 @@ import { moduleBoxesFunctionLikeValues, moduleUsesDestroyDyn, moduleUsesTimersPr
 import { writeModuleFile } from "./ir/serialize.js";
 import { validateModule } from "./ir/validate.js";
 import { captureByValue } from "./ir/capture-by-value.js";
+import { typedBodyCensus } from "./ir/typed-body-census.js";
 import { numSlotPass } from "./ir/num-slot.js";
 import { strAsciiSpanPass } from "./ir/str-ascii-span.js";
 import { copyAsciiLoopPass } from "./ir/copy-ascii-loop.js";
@@ -1636,6 +1637,7 @@ async function compileTracked(
 
     lazyInitPass(lowered.module!);
     captureByValue(lowered.module!);
+    if (process.env["SCRIPTC_TYPEDBODY_CENSUS"]) typedBodyCensus(lowered.module!, process.env["SCRIPTC_TYPEDBODY_CENSUS"]);
     deadInitPass(lowered.module!);
     reportNarrowScope(lowered.module!);
     copyAsciiLoopPass(lowered.module!);
