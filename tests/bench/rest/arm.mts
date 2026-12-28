@@ -52,7 +52,9 @@ const env: NodeJS.ProcessEnv = { ...process.env,
     ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
 const client = spawn(exe, exeArgs, { cwd: process.env.RR_APPDIR ?? OUT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 let buf = ''
+const drainLines: number[][] = []
 const onOut = (d: Buffer) => { const s = d.toString(); log.write(s); buf += s
+    for (const m of s.matchAll(/\[drain\] nodes=(\d+) blocks=(\d+) us=(\d+)/g)) drainLines.push([+m[1], +m[2], +m[3]])
     let i; while ((i = buf.indexOf('\n')) >= 0) { const l = buf.slice(0, i).trim(); buf = buf.slice(i + 1)
         const q = l.indexOf('[qr] ')
         if (q >= 0 && !l.includes('ttlMs=') && l.split(',').length >= 5) resolveQr(l.slice(q + 5)) } }
@@ -113,6 +115,11 @@ try {
     await req('POST', '/x', 'not json at all')
     await sleep(2000)
     for (const g of ['/store/messages?thread=55119101000@s.whatsapp.net', '/store/threads', '/store/counts', '/events']) await req('GET', g)
+    if (process.env.RR_HOLD) {
+        const { hold } = await import('../harness/hold.mjs')
+        await hold({ pid: client.pid, exe, drainLines, file: process.env.RR_HOLD,
+            send: async (i: number) => { await (await fetch(`http://127.0.0.1:${PORT}/message/sendText`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ to: `${SELF}@s.whatsapp.net`, text: `hold ${i}` }) })).text() } })
+    }
     await req('POST', '/s/drive/shutdown')
 } catch (e) { results.push({ driverError: String(e) }) }
 for (let i = 0; i < 40 && exited === null; i++) await sleep(250)
