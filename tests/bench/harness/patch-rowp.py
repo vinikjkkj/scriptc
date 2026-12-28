@@ -3,6 +3,8 @@
 #        done in C, and PacketParser.executeStart's offsets as raw doubles.
 # b (P+C): P, and the ColumnDefinition members that are not getters read once per column instead of once per row.
 # LABCHECK=1 at run time runs the original method beside every typed read and counts differences; LABPLANT=1 also shifts the typed offset by one.
+# g: P with the guard a compiler would need: no own property shadowing the read method, and every call out (the string decode too) drops the typed
+#    state, so the class and kind checks run again.
 # Every edit asserts that it matched. Counters print at exit so the reach of each path is a fact of the run.
 import glob, os, re, sys
 
@@ -121,6 +123,9 @@ static ScrDyn *lab_decode(ScrDyn *enc, double n, double start, double end) {
   scr_dyn_release(max);
   ScrDyn *fn = sc_dyn_key_get_lit(ex, is_short ? (ScrStr *)&@LSHORT@ : (ScrStr *)&@LDEC@, true);
   ScrDyn *args[4] = { scr_dyn_retain(lab_pk.p->sc_fld_buffer), scr_dyn_retain(enc), scr_dyn_new_num(start), scr_dyn_new_num(end) };
+#ifdef LAB_GUARD
+  lab_sync();
+#endif
   ScrDyn *r = scr_dyn_call(fn, args, 4, is_short ? "StringParser.decodeShort" : "StringParser.decode");
   for (int k = 0; k < 4; k++) scr_dyn_release(args[k]);
   scr_dyn_release(fn); scr_dyn_release(ex);
@@ -171,6 +176,11 @@ static bool lab_same(const ScrDyn *a, const ScrDyn *b) {
 }
 ScrDyn *lab_read(int m, const char *name, ScrDyn *x, ScrDyn *const *args, size_t argc, const char *what) {
   if (!lab_load(x)) { lab_fall++; return scr_dyn_invoke(x, name, args, argc, what); }
+#ifdef LAB_GUARD
+  if (lab_pk.p->sc_fld__x25_props != NULL && scr_dyn_class_ops != NULL && scr_dyn_class_ops->objinst_own_shadows(x, name, strlen(name))) {
+    lab_fall++; lab_sync(); return scr_dyn_invoke(x, name, args, argc, what);
+  }
+#endif
   double before = lab_pk.off;
   bool no;
   ScrDyn *r = lab_raw(m, args, argc, &no);
@@ -346,6 +356,8 @@ at = s.rfind('\n', 0, at) + 1
 for p, lst in edits.items():
     if p == nx[0]:
         at = min(a for a, b, new in lst)
+if arm == 'g':
+    LAB = '#define LAB_GUARD 1\n' + LAB
 files[nx[0]] = s[:at] + LAB + (COL if arm == 'b' else '') + s[at:]
 
 protos = ('\nvoid lab_sync(void);\nScrDyn *lab_read(int m, const char *name, ScrDyn *x, ScrDyn *const *args, size_t argc, const char *what);\n'

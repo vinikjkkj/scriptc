@@ -5,7 +5,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, readFileSync, existsSync } from 'node:fs'
 const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE, W = process.env.BENCH_WORK, ART = process.env.ART
 const [reps, store, dir, ...targets] = process.argv.slice(2)
-const ARMS = ['base', 'a', 'b', 'c', 'd'].filter((a) => existsSync(`${dir}/${a}.bin`))
+const ARMS = ['base', 'a', 'b', 'c', 'd', 'g'].filter((a) => existsSync(`${dir}/${a}.bin`))
 const PHASE = 'send_group', MSGS = 1000, IR_MSGS = 100, ROWS = 503
 const use = (arm) => { for (const t of targets) copyFileSync(`${dir}/${arm}.js`, t) }
 const reset = () => { if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3) }

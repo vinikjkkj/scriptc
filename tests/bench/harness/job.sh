@@ -166,25 +166,26 @@ if [ -n "${ROWP:-}" ]; then
   mapfile -t targets < <(find -L "$ZB_APP" "$TREE" -path '*mysql2/lib/parsers/static_binary_parser.js' -exec realpath {} + | sort -u)
   cp "${targets[0]}" "$d/pristine.js"
   cp "$o/messaging-$store-$BACKEND.bin" "$d/base.bin"; cp "$d/pristine.js" "$d/base.js"
-  for a in a b; do
+  read -r -a rowp <<< "${ROWP_ARMS:-a b}"; rowpbins=()
+  for a in "${rowp[@]}"; do
     cp -r "$o/build" "$d/k-$a"
     python3 -I "$BENCH_DIR/harness/patch-rowp.py" "$a" "$d/k-$a" | tee -a "$BENCH_WORK/result-summary.txt"
     [ "${PIPESTATUS[0]}" = 0 ] || { echo "ROWP: patch $a failed"; exit 1; }
     k=$(ls "$d/k-$a"/*.keep.json | head -1)
     (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$d/$a.bin") > "$d/$a.build.log" 2>&1 || { tail -40 "$d/$a.build.log"; echo "ROWP: rebuild $a failed"; exit 1; }
-    cp "$d/pristine.js" "$d/$a.js"
+    cp "$d/pristine.js" "$d/$a.js"; rowpbins+=("$a:$d/$a.bin")
   done
   sha256sum "$d"/*.bin | tee -a "$BENCH_WORK/result-summary.txt"
   chmod +x "$d"/*.bin
-  for a in a b; do for mode in reach check plant; do
+  for a in "${rowp[@]}"; do for mode in reach check plant; do
     envs=(); [ $mode = check ] && envs=(LABCHECK=1); [ $mode = plant ] && envs=(LABCHECK=1 LABPLANT=1)
     $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" && (cd "$TREE" && env "${envs[@]}" ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=send_group ZAPO_BENCH_MESSAGES=50 "$d/$a.bin" 2>&1 >/dev/null | grep labrowp | sed "s/^/ROWREACH $a $mode /") | tee -a "$BENCH_WORK/result-summary.txt"
   done; done
-  $BENCH_NODE "$BENCH_DIR/harness/contents.mjs" 3 "$store" node "base:$d/base.bin" "a:$d/a.bin" "b:$d/b.bin" | tee -a "$BENCH_WORK/result-summary.txt"
+  $BENCH_NODE "$BENCH_DIR/harness/contents.mjs" 3 "$store" node "base:$d/base.bin" "${rowpbins[@]}" | tee -a "$BENCH_WORK/result-summary.txt"
   rc=${PIPESTATUS[0]}
   ART="$ART" $BENCH_NODE "$BENCH_DIR/harness/arms.mjs" "$ROWP" "$store" "$d" "${targets[@]}" | tee -a "$BENCH_WORK/result-summary.txt"
   rc2=${PIPESTATUS[0]}
-  $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" send_group "$store" node "base:$d/base.bin" "a:$d/a.bin" "b:$d/b.bin" | tee -a "$BENCH_WORK/result-summary.txt"
+  $BENCH_NODE "$BENCH_DIR/harness/perfphase.mjs" send_group "$store" node "base:$d/base.bin" "${rowpbins[@]}" | tee -a "$BENCH_WORK/result-summary.txt"
   [ "$rc" = 0 ] && exit "$rc2"
   exit "$rc"
 fi
