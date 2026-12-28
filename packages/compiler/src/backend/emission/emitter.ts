@@ -1,3 +1,4 @@
+import { appendFileSync, writeFileSync } from "node:fs";
 /* IR → C. Three-address style: every IR expression lands in a fresh C temp.
  * Verbose (clang -O2 erases it) but buys three things: short-circuit
  * emission is trivially correct, reference counting has one mechanical
@@ -168,7 +169,9 @@ export function emitModuleProgram(
   const E = new CEmitter(mod, sourceText);
   E.headerName = headerName;
   E.layoutOrder = layout;
-  return E.emitProgram();
+  const program = E.emitProgram();
+  if (process.env["SCRIPTC_DUMPC"]) writeFileSync(process.env["SCRIPTC_DUMPC"]!, JSON.stringify(program));
+  return program;
 }
 
 /** `dst.push(...src)` for a WHOLE FUNCTION BODY, which is unbounded.
@@ -2897,8 +2900,16 @@ export class CEmitter {
    * `seqScopeAt.has` test on the top is a belt-and-braces check: if the
    * innermost scope is somehow NOT a region, the local takes the old
    * path rather than a region that is not its own. */
+  /** LAB: emitBranchInto nesting. */
+  labCond = 0;
+  labFn = "";
   declScope(localId: string): ScopeEntry[] {
     const top = this.scopes.length - 1;
+    const census = process.env["SCRIPTC_CONDCENSUS"];
+    if (census && this.seqScopeAt.size > 0 && !(this.seqScoped.has(localId) && this.seqScopeAt.has(top))) {
+      const l = this.currentLocals.get(localId);
+      if (l && (l.boxed === true || isRefCounted(l.type))) appendFileSync(census, `decl cond=${this.labCond} boxed=${l.boxed === true ? 1 : 0} ${this.labFn} ${localId}\n`);
+    }
     if (this.seqScoped.has(localId) && this.seqScopeAt.has(top)) return this.scopes[top]!;
     let i = top;
     while (i > 0 && this.seqScopeAt.has(i)) i--;

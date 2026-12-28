@@ -335,6 +335,7 @@ export function emitFunction(E: CEmitter, fn: IrFunction): void {
     E.coroFinExcIds = [];
     const coro = E.currentCoro;
     E.captureIds = new Set((fn.captures ?? []).map((c) => c.localId));
+    E.labFn = fn.name;
     E.seqScoped = seqScopedLocals(fn);
     E.seqScopeAt.clear();
 
@@ -1706,7 +1707,9 @@ export function emitStmt(E: CEmitter, s: IrStmt): void {
    * braces/indentation and registers `target` in ITS frame. */
   export function emitBranchInto(E: CEmitter, target: string, expr: IrExpr): void {
     E.frames.push([]);
+    E.labCond++;
     const v = E.emitExpr(expr);
+    E.labCond--;
     E.moveTemp(v);
     E.line(`${target} = ${v.name};`);
     E.releaseFrame(E.frames.pop()!);
