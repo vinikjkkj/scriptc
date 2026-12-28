@@ -22145,9 +22145,9 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/28230-a-record-view-reads-a-member-that-has-methods.ts": {
+  "<repo>/tests/corpus/28236-a-record-view-reads-a-member-that-has-methods.ts": {
    "order": [
-    "<repo>/tests/corpus/28230-a-record-view-reads-a-member-that-has-methods.ts"
+    "<repo>/tests/corpus/28236-a-record-view-reads-a-member-that-has-methods.ts"
    ],
    "diags": []
   },
