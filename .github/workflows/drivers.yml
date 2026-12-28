@@ -48,7 +48,7 @@ jobs:
             case "$d" in
               mysql2|pg|ioredis|mongodb) out+=("\"$d\"") ;;
               ws-roundtrip|ws-roundtrip-llvm|ws-roundtrip-asan|ws-roundtrip-llvm-asan|ws-peer|ws-peer-llvm|ws-peer-asan|ws-peer-llvm-asan) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm|zapo-proxyuser|zapo-proxyuser-llvm|zapo-proxy114user|zapo-proxy114user-llvm|zapo-proxyperf|zapo-proxyperf-llvm|zapo-proxy114perf|zapo-proxy114perf-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm|zapo-proxyuser|zapo-proxyuser-llvm|zapo-proxy114user|zapo-proxy114user-llvm|zapo-proxyperf|zapo-proxyperf-llvm|zapo-proxy114perf|zapo-proxy114perf-llvm|zapo-proxy114cells-connect|zapo-proxy114cells-connect-llvm|zapo-proxy114cells-https|zapo-proxy114cells-https-llvm|zapo-proxy114cells-socks|zapo-proxy114cells-socks-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
@@ -107,6 +107,15 @@ jobs:
         with:
           path: ~/.cache/scriptc/provenance
           key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
+      # The scenario is proved on Node alone before the compile: what Node cannot finish costs minutes, not half an hour.
+      - name: Node arm of the scenario first (lab)
+        if: startsWith(matrix.driver, 'zapo-proxy114cells')
+        working-directory: rigsrc/tests/driver-rigs
+        run: |
+          client=client-http.ts; case "${{ matrix.driver }}" in *socks*) client=client-socks.ts ;; esac
+          printf '#!/bin/sh\nexec node --no-warnings "%s"\n' "$PWD/zapo-proxy114/$client" > "$RUNNER_TEMP/nodebin"; chmod +x "$RUNNER_TEMP/nodebin"
+          bash run-compare.sh "${{ matrix.driver }}" "$RUNNER_TEMP/nodebin" "$RUNNER_TEMP/gate"
+          rm -rf zapo-proxy114/tree
       - name: Build the driver
         run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
       - uses: actions/upload-artifact@v4

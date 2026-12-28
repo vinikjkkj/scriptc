@@ -51,6 +51,10 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   rig=$here/${entry%/*}
   scenario=$here/zapo-proxy/peer.mts
   case "$entry" in */zapo-userform.ts) scenario=$here/zapo-proxy/peer-userform.mts ;; esac
+  case "$entry" in */client-*.ts)
+    scenario=$here/zapo-proxy/peer-cells.mts
+    case "$driver" in *cells-https*) export ZAPO_CELL=https ;; *cells-socks*) export ZAPO_CELL=socks ;; *) export ZAPO_CELL=connect ;; esac ;;
+  esac
   case "$rig" in *114) sha=cdd1464f09f5ccd9944e501be2902a059efc8c76 ;; *) sha=1147011e218eff028b4b7ebcbf7aa7a3f8dc7284 ;; esac
   mkdir -p "$rig/tree"
   curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$rig/tree" --strip-components=1 || exit 1

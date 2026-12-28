@@ -32,6 +32,12 @@ case "${base%-llvm}" in
   zapo-proxyperf)   entry=zapo-proxy/zapo-userperf.ts; extra=(--npm-static ws) ;;
   zapo-proxy114perf) entry=zapo-proxy114/zapo-userperf.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy114/" ;;
+  # the proxy form cell by cell: wss chat, media, link, 407, a dead proxy, a cut and the reconnect; per kind of proxy.
+  zapo-proxy114cells-connect|zapo-proxy114cells-https|zapo-proxy114cells-socks)
+                    client=client-http.ts; case "$base" in *socks*) client=client-socks.ts ;; esac
+                    entry=zapo-proxy114/$client; extra=(--npm-static ws)
+                    cp -f "$here/zapo-proxy/$client" "$here/zapo-proxy114/"
+                    cp -f "$here/zapo-proxy/tsconfig-$client.json" "$here/zapo-proxy114/tsconfig.json" ;;
   *) echo "unknown driver: $driver" >&2; exit 2 ;;
 esac
 [ "$base" = "$driver" ] || extra+=(--sanitize)
