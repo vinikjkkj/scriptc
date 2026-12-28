@@ -53,6 +53,18 @@ if [ -n "${PAGES:-}" ] && [ "$program" = rest ]; then
   cp "$BENCH_WORK"/result/pages-*.json "$ART/" 2>/dev/null
   exit 0
 fi
+# LIVE=1 (lab): live bytes per session and per message in flight (live.mjs); messaging-memory only
+if [ -n "${LIVE:-}" ]; then
+  [ "$program" = messaging-memory ] || { echo "LIVE runs on messaging-memory only"; exit 1; }
+  o=$BENCH_WORK/out/cand
+  mkdir -p "$BENCH_WORK/result"
+  bash "$BENCH_DIR/harness/mkbench.sh" memory messaging
+  $BENCH_NODE "$BENCH_DIR/harness/ladder-inflight.mjs" "$TREE/packages/fake-server/bench-messaging-memory" || exit 1
+  SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="${SCRIPTC_PROF_CFLAGS:-} -DSCR_POOL_BUDGET=0" OUTSUFFIX="" bash "$BENCH_DIR/harness/build.sh" memory "$BACKEND" "$o" plain -hs || exit 1
+  chmod +x "$o/messaging-memory-$BACKEND-hs.bin"
+  $BENCH_NODE "$BENCH_DIR/harness/live.mjs" "$o/messaging-memory-$BACKEND-hs.bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  exit 0
+fi
 # WAKE=1 (lab): idle windows of a connected session, the quiet drop against none (wake.mjs)
 if [ -n "${WAKE:-}" ]; then
   o=$BENCH_WORK/out/cand
