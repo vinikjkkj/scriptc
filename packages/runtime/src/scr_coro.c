@@ -278,6 +278,7 @@ static void scr_coro_release_agen(ScrCoroBase *base) {
 
 static void scr_coro_resume_agen(void *base_as_void) {
   ScrCoroBase *base = (ScrCoroBase *)base_as_void;
+  { extern void scr_lab_unpark(void *); scr_lab_unpark(base_as_void); } /* LAB */
   ScrCoroTaskState st;
   scr_coro_state_in(base, &st);
 #ifdef SCR_RC_AUDIT
@@ -324,6 +325,7 @@ void scr_agen_coro_hop(ScrCoroBase *base) {
 
 void scr_coro_resume_entry(void *base_as_void) {
   ScrCoroBase *base = (ScrCoroBase *)base_as_void;
+  { extern void scr_lab_unpark(void *); scr_lab_unpark(base_as_void); } /* LAB */
 
   /* INV-5, in. A fiber got both of these from scr_switch; a state machine
    * runs on whatever stack the loop is on, so the per-task state has to be
