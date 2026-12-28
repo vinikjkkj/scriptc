@@ -10,7 +10,7 @@ function template(s: string): string {
     return `${s}|end|${s.length}`
 }
 function method(s: string): string {
-    return s.concat("-m", "-n") + s.padEnd(s.length + 2, ".") + s.repeat(1)
+    return s.toUpperCase() + s.padEnd(s.length + 2, ".") + s.repeat(1)
 }
 function viaLocal(s: string): string {
     let copy = s
