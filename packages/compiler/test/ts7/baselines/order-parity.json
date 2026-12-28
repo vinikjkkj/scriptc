@@ -22144,6 +22144,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28211-a-sunk-closure-hands-out-what-it-captured/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/28211-a-sunk-closure-hands-out-what-it-captured/lib.d.ts",
+    "<repo>/tests/corpus/28211-a-sunk-closure-hands-out-what-it-captured/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/main.ts": {
    "order": [
     "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/lib.d.ts",
