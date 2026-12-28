@@ -322,7 +322,7 @@ export function sinkLiteralPass(mod: IrModule): void {
       args.set(j, a);
     }
     const sinking = new Set<number>();
-    if (flats.size > 0) {
+    if (flats.size > 1000) {
       for (const m of matching) {
         const c = candidate(m.c.thunk, flats);
         if (typeof c === "string") continue;
