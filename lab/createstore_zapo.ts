@@ -6,7 +6,8 @@ type AnyBackend = {
 }
 type BackendMap = Readonly<Record<string, AnyBackend>>
 class AuthImpl implements Auth {
-  constructor(private readonly id: string) {}
+  private readonly id: string
+  constructor(id: string) { this.id = id }
   load(): string { return "auth " + this.id }
   extra(): number { return 1 }
 }
@@ -25,8 +26,12 @@ function createMysql(): MysqlResult {
     destroy() { return "destroyed" },
   }
 }
-function hasDestroy(value: unknown): value is { destroy: () => string } {
-  return !!value && typeof value === "object" && "destroy" in value && typeof (value as { destroy: () => string }).destroy === "function"
+interface Destroyable { destroy: () => string }
+function hasDestroy(value: unknown): value is Destroyable {
+  return !!value && typeof value === "object" && "destroy" in value && typeof (value as Destroyable).destroy === "function"
+}
+function destroyIfSupported(value: unknown): string {
+  return hasDestroy(value) ? value.destroy() : "no destroy"
 }
 interface Options<T> { readonly backends?: T }
 function createStore<T extends BackendMap>(options: Options<T>): () => void
@@ -36,7 +41,7 @@ function createStore(options: Options<BackendMap>): () => void {
     console.log(backends["mysql"]!.stores.auth!("s").load(), Object.keys(backends["mysql"]!).join())
     const unique = new Set(Object.values(backends))
     console.log("unique", unique.size)
-    for (const b of unique) console.log(hasDestroy(b) ? b.destroy() : "no destroy")
+    for (const b of unique) console.log(destroyIfSupported(b))
   }
 }
 const mysql = createMysql()
