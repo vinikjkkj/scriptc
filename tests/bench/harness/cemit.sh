@@ -39,7 +39,7 @@ for p in $progs; do
   for r in $(seq 1 $reps); do
     for side in ${CEMIT_SIDES:-base cand}; do
       o=$BENCH_WORK/out/$p-$side-$r; mkdir -p "$o"; prof=$o/prof.jsonl
-      export SCRIPTC_CACHE_DIR=$o/cache SCRIPTC_LOWER_PROFILE=$prof
+      export SCRIPTC_CACHE_DIR=$o/cache SCRIPTC_LOWER_PROFILE=$prof SCRIPTC_LAYOUT_WHY=1
       SCC_CLI=$(cli_of $side); export SCC_CLI
       if [ "$p" = rest ]; then PATH="$fk:$PATH" bash "$BENCH_DIR/harness/rest-build.sh" c "$o" > "$o/run.log" 2>&1
       elif [ "$p" = zapocore ]; then
@@ -59,6 +59,7 @@ print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.v
       all=$o/all.c.txt; : > "$all"; n=0
       for c in $(find "$o" -name '*.c' -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
       grep -h DISCOVERY-ROUND "$o"/*.log | sed "s/^/CEMIT ROUND $p $side rep=$r /" | cut -c1-6000; grep -c . "$o"/*.log | sed "s/^/CEMIT LOGS $p $side /"
+      grep -h "^\[layout\]" "$o"/*.log | sort -u | sed "s/^/CEMIT LAYOUT $p $side /" | cut -c1-900
       echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms cfiles=$n bytes=$(wc -c < "$all")"
       [ "$n" = 0 ] && { grep -h -v DISCOVERY "$o"/*.log | tail -15; continue; }
       if [ -n "${CEMIT_GRANTS:-}" ] && [ "$side" = cand ] && [ "$r" = 1 ]; then
