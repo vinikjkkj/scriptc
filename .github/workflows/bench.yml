@@ -204,16 +204,7 @@ jobs:
         rep: [1, 2, 3]
         gap: ["1000", "5000"]
         dir: [send, recv]
-        kind: [count]
-        include:
-          - { program: messaging-memory, gap: "1000", dir: send, kind: perf, rep: 1 }
-          - { program: messaging-memory, gap: "1000", dir: recv, kind: perf, rep: 1 }
-          - { program: messaging-memory, gap: "5000", dir: send, kind: perf, rep: 1 }
-          - { program: messaging-memory, gap: "5000", dir: recv, kind: perf, rep: 1 }
-          - { program: messaging-postgres, gap: "1000", dir: send, kind: perf, rep: 1 }
-          - { program: messaging-postgres, gap: "1000", dir: recv, kind: perf, rep: 1 }
-          - { program: messaging-postgres, gap: "5000", dir: send, kind: perf, rep: 1 }
-          - { program: messaging-postgres, gap: "5000", dir: recv, kind: perf, rep: 1 }
+        kind: [a, b]
     services:
       redis:
         image: redis:8
