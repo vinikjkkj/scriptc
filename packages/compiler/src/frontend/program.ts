@@ -772,7 +772,7 @@ function projectDeclTwinImpls(entryPath: string): string[] {
   const queue = [resolve(entryPath)];
   for (let i = 0; i < queue.length; i++) {
     const file = queue[i]!;
-    if (seen.has(file) || isNodeModulesPath(file) || !/\.[mc]?[tj]sx?$/.test(file) || file.endsWith(".d.ts")) continue;
+    if (seen.has(file) || isNodeModulesPath(file) || isProvenanceSourceFile(file) || !/\.[mc]?[tj]sx?$/.test(file) || file.endsWith(".d.ts")) continue;
     seen.add(file);
     let text: string;
     try {
