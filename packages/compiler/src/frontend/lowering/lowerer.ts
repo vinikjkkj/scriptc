@@ -16116,6 +16116,26 @@ export class Lowerer {
             `a void result where the '${this.fmt(toT)}' slot promises '${this.fmt(toT.ret)}' (a thrower typed 'never' never reaches this; a genuinely void function has no result to hand over)`,
           ),
         ];
+      } else if (strandRet && fromT.ret.kind === "promise" && toT.ret.kind === "promise") {
+        // The function ran and answered a promise whose payload cannot convert: its REJECTION still is the caller's (an
+        // `async () => { throw }` is typed Promise<never> and only ever rejects), so a helper awaits it and only a
+        // fulfilment reaches the trap. Trapping beside the call left that promise unhandled, which ends the process.
+        const settle = `${name}.rejects`;
+        this.liftedFns.push({
+          name: settle,
+          params: [{ localId: "p.0", name: "p", type: fromT.ret }],
+          returnType: toT.ret.inner,
+          async: true,
+          locals: [{ id: "p.0", name: "p", type: fromT.ret, mutable: false }],
+          body: [
+            { kind: "exprStmt", expr: { kind: "awaitExpr", value: { kind: "varRef", localId: "p.0", type: fromT.ret, loc }, type: fromT.ret.inner, loc }, loc },
+            strandThrow(
+              `a '${this.fmt(fromT)}' function invoked through a '${this.fmt(toT)}' slot (its fulfilled result cannot convert to '${this.fmt(toT.ret.inner)}')`,
+            ),
+          ],
+          loc,
+        });
+        body = [{ kind: "return", value: { kind: "call", callee: settle, args: [call], type: toT.ret, loc }, loc }];
       } else if (strandRet) {
         body = [
           { kind: "exprStmt", expr: call, loc },
