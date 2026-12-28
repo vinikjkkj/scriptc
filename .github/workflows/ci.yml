@@ -886,7 +886,7 @@ jobs:
       # repository's 10 GB cache several times over and evicted main's entries;
       # branches restore main's. A filtered run has used too little to save.
       - name: Save the compiled-program cache
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.vitest_filter == '' }}
+        if: ${{ !cancelled() && (github.ref == 'refs/heads/main' || (github.ref == 'refs/heads/lab/z114-split28' && inputs.lanes == 'windows')) && inputs.vitest_filter == '' }}
         uses: actions/cache/save@v4
         with:
           path: node_modules/.cache/scriptc-tests/cas
