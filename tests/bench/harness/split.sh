@@ -27,8 +27,9 @@ case "$step" in
     o=$BENCH_WORK/out/$side
     SCC_CLI=$WT_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain
     # lab/dynmysql: LABPATCH=exact: cand's kept C gets the hand patch (patch-exact.py); BOTH sides are then rebuilt from their kept C
-    if [ "${LABPATCH:-}" = exact ]; then
-      if [ "$side" = cand ]; then python3 -I "$BENCH_DIR/harness/patch-exact.py" x "$o/build"; fi
+    if [ "${LABPATCH:-}" = exact ] || [ "${LABPATCH:-}" = flat ]; then
+      if [ "$side" = cand ] && [ "$LABPATCH" = exact ]; then python3 -I "$BENCH_DIR/harness/patch-exact.py" x "$o/build"; fi
+      if [ "$side" = cand ] && [ "$LABPATCH" = flat ]; then python3 -I "$BENCH_DIR/harness/patch-flat.py" "$o/build"; fi
       (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$WT_DIR/packages/cli/dist/main.js" build "$(ls "$o"/build/*.keep.json | head -1)" --from-kept -o "$o/$bin")
       sha256sum "$o/$bin"
     fi
@@ -40,7 +41,7 @@ case "$step" in
     export LABOUT=$BENCH_WORK/lab-exits.txt; : > "$LABOUT"
     for s in base cand; do chmod +x "$BENCH_WORK/out/$s/$bin"; arms+=("$s:$BENCH_WORK/out/$s/$bin"); done
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"
-    if [ "${LABPATCH:-}" = exact ]; then
+    if [ -n "${LABPATCH:-}" ]; then
       # every process of the patched binary appended one line at exit: the sum over the whole run
       awk '{ n++; for (i = 2; i <= NF; i++) { split($i, a, "="); if (!(a[1] in t)) k[++m] = a[1]; t[a[1]] += a[2] } } END { printf "LABEXITS procs=%d", n; for (i = 1; i <= m; i++) printf " %s=%.0f", k[i], t[k[i]]; print "" }' "$LABOUT" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"
       if [ "$MARG_JOB" = 1 ]; then
