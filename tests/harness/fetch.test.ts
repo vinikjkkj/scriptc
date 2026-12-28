@@ -80,16 +80,24 @@ interface RunResult {
   exitCode: number;
 }
 
+/** A lane that has not ended by then is killed and named: the test's own limit says only that something hung. */
+const LANE_LIMIT_MS = 60_000;
+
 async function runOnce(
   cmd: string,
   args: string[],
   env?: NodeJS.ProcessEnv,
 ): Promise<RunResult> {
   try {
-    const { stdout, stderr } = await execFileAsync(cmd, args, { encoding: "buffer", env });
+    const { stdout, stderr } = await execFileAsync(cmd, args, { encoding: "buffer", env, timeout: LANE_LIMIT_MS, killSignal: "SIGKILL" });
     return { stdout, stderr, exitCode: 0 };
   } catch (err) {
-    const e = err as { code?: unknown; stdout?: Buffer; stderr?: Buffer };
+    const e = err as { code?: unknown; killed?: boolean; stdout?: Buffer; stderr?: Buffer };
+    if (e.killed === true) {
+      const lane = cmd === "node" ? `node ${args[0]}` : `native ${cmd}`;
+      const tail = (b: Buffer | undefined): string => JSON.stringify((b ?? Buffer.alloc(0)).toString("utf8").slice(-2000));
+      throw new Error(`lane ${lane} had not ended after ${LANE_LIMIT_MS} ms, killed; stdout ${tail(e.stdout)}; stderr ${tail(e.stderr)}`);
+    }
     if (typeof e.code !== "number" || !Buffer.isBuffer(e.stdout)) throw err;
     return { stdout: e.stdout, stderr: Buffer.isBuffer(e.stderr) ? e.stderr : Buffer.alloc(0), exitCode: e.code };
   }
@@ -152,9 +160,16 @@ describe(`proxy env opt-in (NODE_USE_ENV_PROXY${sanitize ? ", sanitized" : ""})`
   // lanes honor http_proxy and route through the local forward proxy —
   // outputs stay byte-identical AND the proxy sees exactly one relayed
   // request per lane.
+  // This is the file's first build of the embedded runtime (75 s on an idle Windows runner): it has the hook's limit, and the test's 120 s is for the lanes.
+  const entry = join(fixturesRoot, "cases/proxy-optin/main.ts");
+  let binary = "";
+  beforeAll(async () => {
+    const started = Date.now();
+    binary = await build(entry);
+    console.log(`fetch proxy-optin: built in ${Date.now() - started} ms`);
+  });
+
   test("both lanes route through http_proxy when opted in", async () => {
-    const entry = join(fixturesRoot, "cases/proxy-optin/main.ts");
-    const binary = await build(entry);
     const argv = [baseUrl, refusedUrl];
     const env = {
       ...process.env,
