@@ -12,6 +12,7 @@ chmod +x "$bin"
 echo "exit=$? side=$side"
 grep -E '"(messages|count|total|msgs)' "$o/cyc.out" | head -5
 grep -E '^\[cycstat\] (ARMED|passes|Mcycles)|NO PASSES|^\[white\] 0 totals' "$o/cyc.err"
+grep CYCVIS "$o/cyc.err" | tail -1
 nm "$bin" >"$o/nm.txt"
 python3 - "$o/nm.txt" "$o/cyc.err" <<'PY'
 import sys, re, bisect
