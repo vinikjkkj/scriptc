@@ -54,6 +54,8 @@ interface Narrow { a: number }
 const w: Wide = { a: 1, plantedExtra: 2 };
 function f(): Narrow { return w; }
 console.log(Object.keys(f()).join());
+const parsed: Narrow = JSON.parse('{"a":1,"plantedCast":2}');
+console.log(Object.keys(parsed).join());
 P
     one PLANT "$p" plant.ts --backend c
   fi
