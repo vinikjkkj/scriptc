@@ -2205,8 +2205,10 @@ export function validateModule(mod: IrModule): IrValidationError[] {
       }
     }
     // Canonical order is the shape's identity — enforce it.
-    const sorted = [...rec.fields].map((f) => f.name).sort();
-    if (rec.fields.some((f, i) => f.name !== sorted[i])) {
+    // PREFIX LAYOUT (ir/prefix-layout.ts): a wide shape is sorted in two runs, the narrow shape's fields and then the rest.
+    const names = rec.fields.map((f) => f.name);
+    const sorted = [...names.slice(0, rec.lead ?? 0).sort(), ...names.slice(rec.lead ?? 0).sort()];
+    if (names.some((n, i) => n !== sorted[i])) {
       errors.push({ message: `record ${rec.id}: fields are not in canonical (sorted) order`, loc: noLoc });
     }
     // Tuple shapes carry exactly the positional fields "0".."n-1" (arity =
