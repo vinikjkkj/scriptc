@@ -22010,6 +22010,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27982-live-view-index-read.ts": {
+   "order": [
+    "<repo>/tests/corpus/27982-live-view-index-read.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27983-spread-into-empty-object.js": {
+   "order": [
+    "<repo>/tests/corpus/27983-spread-into-empty-object.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27984-tostring-runtime-encoding.ts": {
+   "order": [
+    "<repo>/tests/corpus/27984-tostring-runtime-encoding.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
