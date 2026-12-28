@@ -22010,6 +22010,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27970-a-record-returned-as-a-narrower-type-is-the-same-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27970-a-record-returned-as-a-narrower-type-is-the-same-record.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
