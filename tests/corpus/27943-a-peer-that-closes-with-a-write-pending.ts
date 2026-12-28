@@ -101,7 +101,15 @@ async function main(): Promise<void> {
       );
       c.write(Buffer.alloc(size, 98));
     }, (s) => {
-      s.once("data", () => s.destroy());
+      s.once("data", () => {
+        // unread bytes at the destroy are what makes it a reset: hold the thread while the kernel brings more of them,
+        // or whether any are there is a race and the server sometimes sees a FIN
+        if (size > 4) {
+          const until = Date.now() + 300;
+          while (Date.now() < until);
+        }
+        s.destroy();
+      });
     }, true, size > 4);
     await settled;
     console.log(said.join("\n"));
