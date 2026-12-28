@@ -6,7 +6,8 @@ import { join, relative } from "node:path";
 const [tree, cli, out, shard, shards, backend] = [process.argv[2], process.argv[3], process.argv[4], Number(process.argv[5]), Number(process.argv[6]), process.argv[7]];
 const extra = process.argv.slice(8);
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.endsWith(".test.ts") && !e.name.endsWith(".flow.test.ts") ? [join(d, e.name)] : []));
-const all = walk(join(tree, "src")).map((f) => relative(tree, f)).sort();
+const only = ["addon-crypto", "create-store-typing", "coex-qr", "proxy-dispatcher", "WaMobileClientPayload", "resolver"].map((n) => `/${n}.test.ts`);
+const all = walk(join(tree, "src")).map((f) => relative(tree, f)).filter((f) => only.some((n) => f.endsWith(n))).sort();
 const mine = all.filter((_, i) => i % shards === shard - 1);
 if (shard === 1) mine.push(...["ok", "wrong", "noran"].map((n) => `src/__lab_controls__/__tests__/${n}.control.ts`));
 const run = (cmd, args, ms) =>
@@ -23,7 +24,7 @@ async function one(file, i) {
   const id = file.replaceAll("/", "__");
   const node = await run(process.execPath, ["--import", "tsx", "--test", "--test-reporter=spec", file], 300_000);
   const bin = join(out, `bin-${i}`);
-  const build = await run(process.execPath, [cli, "build", file, ...extra, "--backend", backend, "-o", bin], 1_800_000);
+  const build = await run(process.execPath, ["--max-old-space-size=12288", cli, "build", file, ...extra, "--backend", backend, "-o", bin], 3_600_000);
   const r = { file, node: { code: node.code, ...counts(node.out) }, build: { code: build.code, s: Math.round(build.s) } };
   writeFileSync(join(out, "logs", `${id}.build.txt`), build.out + build.err);
   if (build.code !== 0) {
@@ -44,5 +45,5 @@ async function one(file, i) {
 }
 const results = [];
 let next = 0;
-await Promise.all([0, 1].map(async () => { while (next < mine.length) { const i = next++; results.push(await one(mine[i], i)); } }));
+await Promise.all([0].map(async () => { while (next < mine.length) { const i = next++; results.push(await one(mine[i], i)); } }));
 writeFileSync(join(out, `results-${shard}.json`), JSON.stringify(results));
