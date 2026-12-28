@@ -27,9 +27,10 @@ case "$step" in
     o=$BENCH_WORK/out/$side
     SCC_CLI=$WT_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain
     # lab/dynmysql: LABPATCH=exact: cand's kept C gets the hand patch (patch-exact.py); BOTH sides are then rebuilt from their kept C
-    if [ "${LABPATCH:-}" = exact ] || [ "${LABPATCH:-}" = flat ]; then
+    if [ "${LABPATCH:-}" = exact ] || [ "${LABPATCH:-}" = flat ] || [ "${LABPATCH:-}" = count ]; then
       if [ "$side" = cand ] && [ "$LABPATCH" = exact ]; then python3 -I "$BENCH_DIR/harness/patch-exact.py" x "$o/build"; fi
       if [ "$side" = cand ] && [ "$LABPATCH" = flat ]; then python3 -I "$BENCH_DIR/harness/patch-flat.py" "$o/build"; fi
+      if [ "$side" = cand ] && [ "$LABPATCH" = count ]; then python3 -I "$BENCH_DIR/harness/patch-count.py" "$o/build"; fi
       (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$WT_DIR/packages/cli/dist/main.js" build "$(ls "$o"/build/*.keep.json | head -1)" --from-kept -o "$o/$bin")
       sha256sum "$o/$bin"
     fi
