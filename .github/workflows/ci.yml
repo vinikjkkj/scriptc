@@ -428,8 +428,11 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          node tests/harness/cas-used.mjs prune node_modules/.cache/scriptc-tests/cas "$RUNNER_TEMP/cas-mark"
+          node tests/harness/cas-used.mjs prune node_modules/.cache/scriptc-tests/cas "$RUNNER_TEMP/cas-mark" ${{ matrix.flavor == 'san' && '--drop=bin,early-build' || '' }}
           node tests/harness/phase-summary.mjs
+      # The san flavor saves its oracle results and runtime objects only: its
+      # binaries are ~0.7 GB a shard stored and save the same minutes per job
+      # as plain's ~0.17 GB, so they evicted plain and Windows.
       # Only main saves. Every branch run saving its own copy filled the
       # repository's 10 GB cache several times over and evicted main's entries;
       # branches restore main's. A filtered run has used too little to save.
