@@ -7,6 +7,7 @@
 #    state, so the class and kind checks run again.
 # m: NOT at the call sites: the read methods themselves get a typed head behind the guard (dispatch, argument boxing and the callers stay as they
 #    are), plus the executeStart loop. What a design that only compiles a second body per method would get.
+# n: m for the numeric reads only (no readLengthCodedString, no executeStart). e: the executeStart loop only.
 # Every edit asserts that it matched. Counters print at exit so the reach of each path is a fact of the run.
 import glob, os, re, sys
 
@@ -343,7 +344,7 @@ def method_heads():
     for p, src in files.items():
         for m in re.finditer(r'^ScrDyn \* ?(sc_f__x25__x25_m\d+_Packet_(read\w+?)(?:_x25_\d+)?)\((' + pkt + r' \*(\w+)(?:, [^\n)]*)?)\) \{[^\n]*\n', src, re.M):
             fn, name, params, this = m.groups()
-            if name not in METHODS:
+            if name not in METHODS or arm == 'e' or (arm == 'n' and name == 'readLengthCodedString'):
                 continue
             rel, enc, setup, drop = ['%s(%s);' % (pkt_release, this)], 'NULL', '', ''
             for part in params.split(', ')[1:]:
@@ -366,15 +367,16 @@ def method_heads():
     return heads
 
 
-if arm == 'm':
+if arm in ('m', 'n', 'e'):
     heads = method_heads()
-    if len(heads) < 8:
+    if arm != 'e' and len(heads) < 8:
         die('method heads: %s' % [h[3] for h in heads])
     ex_b = body(ex)
     eh = re.match(r'[^\n]*?\(ScrDyn \*(\w+), ScrDyn \*(\w+)\) \{', ex_b)
     at_ex = ex[2] + ex_b.index('\n') + 1
-    heads.append((ex[0], at_ex, '  if (lab_exec(%s, %s)) { scr_dyn_release(%s); scr_dyn_release(%s); return; }\n' % (eh.group(1), eh.group(2), eh.group(2), eh.group(1)), ex[1]))
-    for p in {h[0] for h in heads}:
+    if arm != 'n':
+        heads.append((ex[0], at_ex, '  if (lab_exec(%s, %s)) { scr_dyn_release(%s); scr_dyn_release(%s); return; }\n' % (eh.group(1), eh.group(2), eh.group(2), eh.group(1)), ex[1]))
+    for p in {h[0] for h in heads} | {ex[0]}:
         s = files[p]
         for _, at, code, _fn in sorted([h for h in heads if h[0] == p], key=lambda h: h[1], reverse=True):
             s = s[:at] + code + s[at:]
@@ -386,10 +388,11 @@ if arm == 'm':
     s = files[ex[0]]
     m0 = re.search(r'^[A-Za-z][^\n;]*\([^\n]*\) \{[^\n]*\n  (?:\{ [^\n]*lab_m\(|if \(lab_exec\()', s, re.M)
     lab = ('#define LAB_METHOD 1\n' + LAB).replace('static bool lab_m(', 'bool lab_m(')
-    files[ex[0]] = s[:m0.start()] + lab + s[m0.start():]
+    cut = m0.start() if m0 else s.rfind('\n', 0, s.index(ex[1] + '(')) + 1
+    files[ex[0]] = s[:cut] + lab + s[cut:]
     for p, src in files.items():
         open(p, 'w', encoding='utf-8', errors='surrogateescape').write(src)
-    print('patch-rowp m: method heads %s' % [h[3].split('_Packet_')[-1] for h in heads])
+    print('patch-rowp %s: method heads %s' % (arm, [h[3].split('_Packet_')[-1] for h in heads]))
     sys.exit(0)
 
 nb = reads(body(nx))
