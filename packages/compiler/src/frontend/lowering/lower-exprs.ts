@@ -537,8 +537,8 @@ function lowerAssertedMember(L: Lowerer, expr: ts.Expression): IrExpr | null {
       // A class arm that declares no such member answers "undefined": no subclass to add one, and no property in the checker's type.
       const info = L.classes.get(arm.className);
       const tsType = L.typeOf(operand);
-      const parts = tsType.isUnion() ? tsType.types : [tsType];
-      const part = parts.find((t) => { const m = L.mapTypeOf(t); return m !== null && typeEquals(m, arm); });
+      const parts = tsType.flags & ts.TypeFlags.Union ? (tsType as ts.UnionType).types : [tsType];
+      const part = parts.find((t: ts.Type) => { const m = L.mapTypeOf(t); return m !== null && typeEquals(m, arm); });
       if (info === undefined || info.subclasses.length > 0 || part === undefined || L.checker.getPropertyOfType(part, member) !== undefined) return null;
       others.push({ tag, field: null, shapeId: "" });
       continue;
