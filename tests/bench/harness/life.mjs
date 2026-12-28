@@ -18,7 +18,10 @@ const proc = (pid) => {
     const s = readFileSync(`/proc/${pid}/status`, 'utf8')
     const get = (k) => Number(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(s)?.[1] ?? NaN)
     const fds = readdirSync(`/proc/${pid}/fd`)
-    return { rss: get('VmRSS'), threads: get('Threads'), fds: fds.length }
+    const maps = readFileSync(`/proc/${pid}/maps`, 'utf8').split('\n')
+    // 16 MB reservations of the array arena show as PROT_NONE tails: count the mappings and the large reserved ones
+    const reserved = maps.filter((l) => { const m = /^([0-9a-f]+)-([0-9a-f]+) ---p/.exec(l); return m !== null && parseInt(m[2], 16) - parseInt(m[1], 16) > 8388608 }).length
+    return { rss: get('VmRSS'), anon: get('RssAnon'), maps: maps.length, reserved, threads: get('Threads'), fds: fds.length }
   } catch { return { rss: NaN, threads: NaN, fds: NaN } }
 }
 const firstLine = (f) => { const b = Buffer.alloc(200), fd = openSync(f, 'r'); const n = readSync(fd, b, 0, 200, 0); closeSync(fd); return b.toString('utf8', 0, n).split('\n')[0] }
@@ -97,6 +100,7 @@ async function run(arm, cmd, env) {
   console.log(`LIFERUN arm=${arm} exit=${code} secs=${Math.round((Date.now() - started) / 1000)} errors=${errs}`)
   if (code !== 0 || errs !== 0) voided.push(`arm ${arm}: exit=${code} errors=${errs}`)
   if ((counts[arm] ?? []).length !== Number(process.env.ZAPO_BENCH_LIFE) + 1) voided.push(`arm ${arm}: ${(counts[arm] ?? []).length} quiet points`)
+  for (const l of err.split('\n')) if (/vm/i.test(l) && /arr/i.test(l)) console.log(`ARRVM arm=${arm} ${l}`)
   if (code !== 0) console.log(err.split('\n').slice(-30).join('\n'))
 }
 const nodeCmd = [NODE, '--expose-gc', '--import', preload, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]
@@ -132,7 +136,7 @@ for (const [key, v] of Object.entries(series)) {
 
 for (const [key, v] of Object.entries(series)) {
   const last = v.length - 1
-  if (!/\.(live|blocks|cycweight|rss)$/.test(key)) continue
+  if (!/\.(live|blocks|cycweight|rss|anon|maps|reserved)$/.test(key)) continue
   for (const [name, lo, step] of [['even-second-half', (last >> 2) * 2, 2], ['first-third', 1, 1], ['last-third', Math.ceil(last * 2 / 3), 1]]) {
     const hi = name === 'first-third' ? Math.floor(last / 3) : last
     const p = []
