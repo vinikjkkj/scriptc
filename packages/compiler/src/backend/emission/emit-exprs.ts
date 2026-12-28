@@ -8558,7 +8558,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           }
           case "dyn.sinkCall": {
             const fnName = (e.args[1] as { value: string }).value;
-            const passed = e.args.slice(2).map((_, i) => `scr_dyn_retain(${arg(i + 2)})`);
+            const passed = e.args.slice(2).map((a, i) => (isRefCounted(a.type) ? retainCallC(a.type, arg(i + 2)) : arg(i + 2)));
             const t = E.newTemp(e.type, `${E.callTargetC(fnName)}(${[`scr_dyn_closure_of(${arg(0)})`, ...passed].join(", ")})`);
             E.emitPendingCheck();
             return t;
