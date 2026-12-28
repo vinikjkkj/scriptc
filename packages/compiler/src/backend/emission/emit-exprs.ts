@@ -3797,7 +3797,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         const l = emitBorrowedPure(E, e.left, [e.right]);
         const member = exportMemberCompare(e);
         if (member !== null) {
+          E.inlineStmts++;
           for (const s of member.init) E.emitStmt(s);
+          E.inlineStmts--;
           const key = Buffer.from(member.key, "utf8");
           const hit = E.newTemp(e.type, "false");
           E.line("{");
