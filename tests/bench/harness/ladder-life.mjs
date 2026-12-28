@@ -96,7 +96,7 @@ async function lifeRun(
         }
         const out = await rpc.lifeCount()
         console.log('@@LIFE ' + cycle + ' quiet errors=' + errors.length + ' in=' + inbound + ' out=' + out.messages + ' outReceipts=' + out.receipts + ' send=' + nSend + ' recv=' + nRecv + ' receipts=' + nReceipts + ' retry=' + nRetry + ' replay=' + nReplay + ' mediaUp=' + nMediaUp + ' mediaDown=' + nMediaDown + ' reconnect=' + nReconnect)
-        await new Promise<void>((resolve) => setTimeout(resolve, 7_000))
+        await new Promise<void>((resolve) => setTimeout(resolve, Number(process.env['LIFE_QUIET_MS'] ?? '7000')))
     }
     const step = async (name: string, cycle: number, run: () => Promise<void>): Promise<void> => {
         if (!has(name)) return

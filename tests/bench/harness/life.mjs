@@ -80,6 +80,13 @@ async function run(arm, cmd, env) {
       busy = busy.then(async () => {
         await sleep(2500)
         const s = { ...proc(p.pid), ...(await redisStats()) }
+        // the same quiet point sampled again later, nothing sent to the program: a delayed return shows here
+        let waited = 2500
+        for (const at of (process.env.LIFE_LATE ?? '').split(',').filter(Boolean).map(Number)) {
+          await sleep(at - waited)
+          waited = at
+          s[`rss${at / 1000}s`] = proc(p.pid).rss
+        }
         if (arm === 'N') {
           nodeLine = ''
           p.kill('SIGUSR2')
