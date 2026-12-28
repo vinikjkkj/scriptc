@@ -1,0 +1,23 @@
+name: macOS number oracle
+description: The number/string-to-number oracle tests; the caller has checked the repository out.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+      with:
+        version: 11.1.3
+    - uses: actions/setup-node@v4
+      with:
+        node-version-file: .node-version
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - run: pnpm build
+      shell: bash
+    - name: Number/string-to-number oracle tests
+      shell: bash
+      run: >-
+        pnpm test
+        packages/runtime/test/tonumber.test.ts
+        packages/runtime/test/json.test.ts
+        packages/runtime/test/number.test.ts
