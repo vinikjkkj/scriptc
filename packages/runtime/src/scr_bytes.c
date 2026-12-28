@@ -229,8 +229,6 @@ double scr_bytes_skip_equal(const ScrBytes *a, double abase, double ashift, cons
   int64_t j = (int64_t)bbase + ((int64_t)from - (int64_t)bshift);
   if (i < 0 || j < 0 || i >= (int64_t)a->len || j >= (int64_t)b->len) return from;
   int64_t n = (int64_t)end - (int64_t)from;
-  if (n > (int64_t)a->len - i) n = (int64_t)a->len - i;
-  if (n > (int64_t)b->len - j) n = (int64_t)b->len - j;
   const unsigned char *x = (const unsigned char *)a->data + i;
   const unsigned char *y = (const unsigned char *)b->data + j;
   int64_t k = 0;
