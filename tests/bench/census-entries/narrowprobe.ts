@@ -1,14 +1,14 @@
 // Three places where the census lists a width copy, run through zapo's own code; each with a control that loses a member on purpose.
 import { deflateSync } from 'node:zlib'
-import { createGroupCoordinator } from '../../../src/client/coordinators/WaGroupCoordinator'
-import { processHistorySyncNotification } from '../../../src/client/persistence/history-sync'
-import { WriteBehindPersistence } from '../../../src/client/persistence/WriteBehindPersistence'
-import { createNoopLogger } from '../../../src/infra/log/types'
-import { proto } from '../../../src/proto'
-import { WaChatMetadataMemoryStore } from '../../../src/store/memory/chat-metadata.store'
-import { WaDeviceListMemoryStore } from '../../../src/store/memory/device-list.store'
-import { WaGroupMetadataMemoryStore } from '../../../src/store/memory/group-metadata.store'
-import { NOOP_CONTACT_STORE, NOOP_MESSAGE_STORE, NOOP_THREAD_STORE } from '../../../src/store/noop.store'
+import { createGroupCoordinator } from './src/client/coordinators/WaGroupCoordinator'
+import { processHistorySyncNotification } from './src/client/persistence/history-sync'
+import { WriteBehindPersistence } from './src/client/persistence/WriteBehindPersistence'
+import { createNoopLogger } from './src/infra/log/types'
+import { proto } from './src/proto'
+import { WaChatMetadataMemoryStore } from './src/store/memory/chat-metadata.store'
+import { WaDeviceListMemoryStore } from './src/store/memory/device-list.store'
+import { WaGroupMetadataMemoryStore } from './src/store/memory/group-metadata.store'
+import { NOOP_CONTACT_STORE, NOOP_MESSAGE_STORE, NOOP_THREAD_STORE } from './src/store/noop.store'
 
 function send(label: string, payload: unknown): void {
     console.log(label, JSON.stringify(payload))
