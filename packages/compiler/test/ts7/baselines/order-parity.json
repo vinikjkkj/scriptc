@@ -22101,6 +22101,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28110-a-for-let-counter-is-copied-where-its-closure-is-made.ts": {
+   "order": [
+    "<repo>/tests/corpus/28110-a-for-let-counter-is-copied-where-its-closure-is-made.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2812-math-pow-log-and-the-exponent-operator.js": {
    "order": [
     "<repo>/tests/corpus/2812-math-pow-log-and-the-exponent-operator.js"
