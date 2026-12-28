@@ -22064,6 +22064,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27974-a-narrowed-record-that-also-crosses-into-a-dynamic-slot-stays-the-stored-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27974-a-narrowed-record-that-also-crosses-into-a-dynamic-slot-stays-the-stored-record.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
