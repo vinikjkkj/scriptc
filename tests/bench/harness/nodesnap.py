@@ -40,3 +40,18 @@ for want in ('Uint8Array', 'Buffer', 'PrivateKeyObject', 'PublicKeyObject', 'Sec
         if nt[N[i * W + ti]] == 'object' and S[N[i * W + ni]] == want: agg[path(i)] += 1
     print(f'## {want}: {sum(agg.values())}')
     for k, v in agg.most_common(14): print(f'NSP|{want}|{v}|{k}')
+# NSM: bytes first reached (breadth first) through each Map / Set, summed by the property that holds it; a shared object counts once, on the first path
+order = [0]; seen = {0}; k = 0
+while k < len(order):
+    i = order[k]; k += 1
+    for e in range(first[i], first[i] + N[i * W + ci] * V, V):
+        to = E[e + ef.index('to_node')] // W
+        if to not in seen and parent[to] is not None and parent[to][0] == i: seen.add(to); order.append(to)
+sub = [N[i * W + si] for i in range(len(first))]
+for i in reversed(order[1:]): sub[parent[i][0]] += sub[i]
+held = collections.Counter(); howmany = collections.Counter()
+for i in order[1:]:
+    if nt[N[i * W + ti]] == 'object' and S[N[i * W + ni]] in ('Map', 'Set'):
+        p, edge = parent[i]
+        key = f'{edge[:40]} of {S[N[p * W + ni]][:40]}'; held[key] += sub[i]; howmany[key] += 1
+for key, v in held.most_common(30): print(f'NSM|{v}|{howmany[key]}|{key}')

@@ -17,9 +17,12 @@ rep('        let received = 0\n        let sent = 0\n', '        let received = 
 rep('                    await sender.sendConversation(', '                    while (INFLIGHT > 0 && issued - received >= INFLIGHT) await new Promise<void>((r) => setTimeout(r, 1))\n                    issued += 1\n                    await sender.sendConversation(', 1)
 rep('        const groupSendChains = groups.map(', '        let issued = 0\n        const groupSendChains = groups.map(', 1)
 rep('                await group.designatedSender.sendGroupConversation(\n', '                while (INFLIGHT > 0 && issued - received >= INFLIGHT) await new Promise<void>((r) => setTimeout(r, 1))\n                issued += 1\n                await group.designatedSender.sendGroupConversation(\n', 1)
-// idle windows
+// idle windows: before the first scenario, after the 1:1 pair and after the group pair; then the same burst again with the same two windows
 const idle = (tag) => `    console.log('@@IDLE ${tag} begin')\n    await new Promise<void>((r) => setTimeout(r, 10000))\n    console.log('@@IDLE ${tag} end')\n`
-rep("    if (config.scenarios.has('send_1to1')) {\n        await runOne(", idle('before') + "    if (config.scenarios.has('send_1to1')) {\n        await runOne(", 1)
-rep("scenarioRecvGroup(client, groups, config.messages))\n    }\n", "scenarioRecvGroup(client, groups, config.messages))\n    }\n" + idle('after'), 1)
+const head = "    if (config.scenarios.has('send_1to1')) {\n        await runOne(", tail = "scenarioRecvGroup(client, groups, config.messages))\n    }\n"
+const i0 = t.indexOf(head), i2 = t.indexOf(tail) + tail.length, i1 = t.indexOf("    if (config.scenarios.has('send_group'))", i0)
+if (i0 < 0 || i1 <= i0 || i2 <= i1 || t.indexOf(head, i0 + 1) >= 0) { console.error(`ladder-inflight: scenario block not found (${i0} ${i1} ${i2})`); process.exit(5) }
+const one = t.slice(i0, i1), grp = t.slice(i1, i2)
+t = t.slice(0, i0) + idle('before') + one + idle('one1') + grp + idle('grp1') + one + idle('one2') + grp + idle('grp2') + t.slice(i2)
 writeFileSync(file, t)
 console.log('ladder-inflight: applied')
