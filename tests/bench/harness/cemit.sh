@@ -35,6 +35,10 @@ if [ -n "${CEMIT_GRANTS:-}" ]; then
 fi
 progs=$program; [ "$program" = rest ] && progs="rest zapocore"
 progs=${CEMIT_PROGS:-$progs}
+# CEMIT_PLANT=1: a program with a known self-holding lift must show in the same listing
+if [ -n "${CEMIT_PLANT:-}" ]; then
+  for f in "$WT_DIR"/tests/corpus/28234-*.ts; do PATH="$cpath" SCRIPTC_LAYOUT_WHY=1 SCRIPTC_CACHE_DIR=$BENCH_WORK/plantcache $BENCH_NODE "$(cli_of cand)" build "$f" --backend c -o "$BENCH_WORK/plant.bin" 2>&1 | grep "^\[layout\] lift" | sort -u | sed "s/^/CEMIT PLANT /"; done
+fi
 # CEMIT_REAL=1: the real C compiler runs, so secs= is the whole build (lowering, emit, clang, link); default is the frontend alone
 cpath="$fk:$PATH"; [ -n "${CEMIT_REAL:-}" ] && cpath=$PATH
 for p in $progs; do
