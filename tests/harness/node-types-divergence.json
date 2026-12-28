@@ -43,7 +43,7 @@
       "1447-stdin-closed-events.ts: SC1090 reading 'length' off a value of type any",
       "1448-stream-columns.ts: SC2020 process.stdout/stderr.columns as a plain number",
       "1567-server-close-override.ts: SC1090 optional/defaulted parameters as a value",
-      "1770-assert-dyn-strict.ts: SC2020 assert.strictEqual across number/string",
+      "(CLOSED by block/zapo114: 1770-assert-dyn-strict.ts, SC2020 assert.strictEqual across number/string - compiles under @types/node, both sides primitive)",
       "(CLOSED by block/pooldyn: 2462-qs-stringify.ts, SC2020 querystring.stringify over a wide value union - compiles under @types/node and prints what Node prints on both backends)",
       "(CLOSED by block/elemresolve: 2620-ee-override-once-order.ts and 2622-ee-override-filter.ts, SC1090 .join() element type - the checker's element was wider than the array's own, and .join's joinable-union test read the checker's)",
       "3193-child-stream-into-unknown-round-trip.ts: SC2003 union re-tag ordering"
@@ -152,13 +152,6 @@
       "mode": "TYPE",
       "codes": [
         "SC0001"
-      ]
-    },
-    {
-      "name": "1770-assert-dyn-strict.ts",
-      "mode": "FENCE",
-      "codes": [
-        "SC2020"
       ]
     },
     {
