@@ -670,9 +670,9 @@ static size_t scr_dyn_idle_held(void) {
   return held;
 }
 
-static void scr_dyn_idle_drain(void) {
+static bool scr_dyn_idle_drain(void) {
   static size_t left;
-  if (scr_dyn_idle_held() < left + SCR_DRAIN_MIN) return;
+  if (scr_dyn_idle_held() < left + SCR_DRAIN_MIN) return false;
   for (size_t i = 0; i < sizeof scr_dyn_free_lists / sizeof scr_dyn_free_lists[0]; i++) {
     ScrDyn *d = scr_dyn_free_lists[i], *last = NULL;
     for (int k = 0; d != NULL && k < SCR_DRAIN_KEEP; k++) { last = d; d = (ScrDyn *)(size_t)d->rc; }
@@ -692,6 +692,7 @@ static void scr_dyn_idle_drain(void) {
   scr_pool_drain(&scr_json_key_blocks);
 #endif
   left = scr_dyn_idle_held();
+  return true;
 }
 __attribute__((constructor)) static void scr_dyn_idle_drain_reg(void) { scr_idle_drain_hook = scr_dyn_idle_drain; }
 #endif
