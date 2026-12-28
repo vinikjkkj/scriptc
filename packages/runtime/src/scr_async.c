@@ -2719,6 +2719,14 @@ static bool scr_heap_trim_gated(void) {
 /* One more quiet wake, at `at`: the trim is owed. */
 static void scr_heap_trim_owe(double at) { scr_heap_trim_tail_ms = scr_heap_trim_next_ms = at; }
 
+/* THE WEIGHT PASS WAITS. It can block for tens of milliseconds, and a message is likely to follow one that just ended, while the memory costs
+ * only the seconds it is held. So it runs at a last trim this far into a silence, which is above the gap of traffic paced at 5 s; a silence
+ * that is shorter pays nothing. Before that the trim is owed for then, the one extra wake this asks for.
+ * The seam is glibc's idle trim: on Windows and macOS, and with SCR_HEAP_TRIM_MS=0, there is no weight pass and nothing changes. */
+#define SCR_IDLE_WEIGHT_MS 6000.0
+static double scr_quiet_since_ms = 0; /* the last turn that did something */
+static void scr_heap_trim_owe_by(double at) { scr_heap_trim_owe(scr_heap_trim_tail_ms != 0 && scr_heap_trim_tail_ms < at ? scr_heap_trim_tail_ms : at); }
+
 static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool drained, size_t kib) {
   scr_trim_forced = drained || kib >= scr_trim_kib + SCR_TRIM_GREW_KIB;
   if (scr_trim_every_ms == 0) scr_trim_every_ms = (double)win;
@@ -2745,31 +2753,47 @@ static void scr_heap_trim_ran(double now, size_t win, size_t before) {
 }
 #endif
 
-static void scr_heap_trim(double now) {
+/* Returns true when a cycle pass ran here: what it tore down may have left work and an exception, as any pass does. */
+static bool scr_heap_trim(double now) {
   size_t win = scr_heap_trim_ms();
-  if (win == 0) return; /* trim off: the pre-trim runtime, exactly */
+  if (win == 0) return false; /* trim off: the pre-trim runtime, exactly */
   bool quiet = scr_heap_trim_quiet;
   scr_heap_trim_quiet = false;
   if (!quiet) {
     scr_heap_trim_tail_ms = now + (double)win;
+#if defined(__GLIBC__)
+    scr_quiet_since_ms = now;
+#endif
 #if defined(__GLIBC__)
     if (scr_heap_trim_next_ms > scr_heap_trim_tail_ms) scr_heap_trim_next_ms = scr_heap_trim_tail_ms; /* an owed wake was further out */
 #endif
   }
   if (scr_heap_trim_next_ms == 0) {
     scr_heap_trim_next_ms = now + (double)win;
-    return;
+    return false;
   }
-  if (scr_heap_trim_tail_ms == 0) return;
+  if (scr_heap_trim_tail_ms == 0) return false;
   bool last = quiet && now >= scr_heap_trim_tail_ms;
-  if (!last && now < scr_heap_trim_next_ms) return;
+  if (!last && now < scr_heap_trim_next_ms) return false;
   if (last) scr_heap_trim_tail_ms = 0;
   scr_heap_trim_next_ms = now + (double)win;
+  bool weighed = false;
 #if defined(__GLIBC__)
+  /* At a quiet seam the order is collect, drain, trim: each leaves what the next one returns. */
+  double weigh_at = 0;
+  if (last && scr_collect_cycles_weight_wanted()) {
+    if (now - scr_quiet_since_ms >= SCR_IDLE_WEIGHT_MS) {
+      scr_collect_cycles_weight();
+      weighed = true;
+    } else weigh_at = scr_quiet_since_ms + SCR_IDLE_WEIGHT_MS;
+  }
   bool drained = last && scr_idle_drain_hook != NULL && scr_idle_drain_hook(); /* what it frees, the trim below returns */
   bool gated = scr_heap_trim_gated();
   size_t resident = gated ? scr_heap_commit_kib() : 0;
-  if (gated && !scr_heap_trim_due_now(now, win, last, drained, resident)) return;
+  if (gated && !scr_heap_trim_due_now(now, win, last, drained || weighed, resident)) {
+    if (weigh_at != 0) scr_heap_trim_owe_by(weigh_at);
+    return weighed;
+  }
 #endif
   scr_heap_trims++;
 
@@ -2911,6 +2935,10 @@ static void scr_heap_trim(double now) {
     }
   }
 #endif
+#if defined(__GLIBC__)
+  if (weigh_at != 0) scr_heap_trim_owe_by(weigh_at); /* this trim ran before the weight pass was due */
+#endif
+  return weighed;
 }
 
 /* Copies a rejection into the active execution context's exception cell.
@@ -4401,7 +4429,14 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     /* And the same seam for the heap itself: the loop is about to
      * block, so a heap-wide walk cannot land between two allocations
      * of one turn. Off unless SCR_HEAP_TRIM_MS says otherwise. */
-    scr_heap_trim(now);
+    if (scr_heap_trim(now)) {
+      if (scr_exc_pending()) return false;
+      now = scr_now_ms(); /* the pass took tens of milliseconds */
+#if defined(__linux__) && defined(__GLIBC__)
+      if (scr_rom_wanted()) scr_rom_drop(now);
+      else scr_text_drop_again(now);
+#endif
+    }
 #ifdef SCR_LAYOUT_PROFILE
     { extern void scr_layout_prof_idle(double now); scr_layout_prof_idle(now); } /* a new recording window when one is due */
 #endif
