@@ -3,10 +3,10 @@
  * depends only on the item's key (list growth never moves an existing item),
  * and no spec means everything. differential/llvm-differential/npm/server
  * lean on these properties for CI sharding — see shard.ts. */
-import { globSync } from "node:fs";
-import { join } from "node:path";
+import { globSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { corpusSlice, parseShardSpec, partOf, shardOf, shardSelect, shardSuffix } from "./shard.js";
+import { corpusSlice, isCaseSharded, parseShardSpec, partOf, shardOf, shardSelect, shardSuffix } from "./shard.js";
 
 const corpusDir = join(import.meta.dirname, "../corpus");
 
@@ -158,5 +158,28 @@ describe("corpusSlice", () => {
       if (p !== shardOf(k, 8)) differs++;
     }
     expect(differs).toBeGreaterThan(100); // an unsalted copy would differ ~never
+  });
+});
+
+// A file that slices its cases but is not named by isCaseSharded runs in one CI shard only, with that shard's slice: the rest never runs.
+describe("case-sharded files", () => {
+  const repoRoot = join(import.meta.dirname, "../..");
+  const slices = (path: string): boolean => {
+    const own = readFileSync(path, "utf8");
+    const local = [...own.matchAll(/from "(\.{1,2}\/[\w./-]+)\.js"/g)].map((m) => join(dirname(path), `${m[1]}.ts`));
+    return [own, ...local.filter((f) => /-suite\.ts$/.test(f)).map((f) => readFileSync(f, "utf8"))].some((text) => /\b(corpusSlice|shardSelect)\(/.test(text));
+  };
+
+  test("every test file that slices by SCRIPTC_TEST_SHARD runs in every shard", () => {
+    const found = globSync("tests/harness/**/*.test.ts", { cwd: repoRoot })
+      .map((f) => f.replace(/\\/g, "/"))
+      .filter((f) => f !== "tests/harness/shard.test.ts" && slices(join(repoRoot, f)));
+    expect(found.length).toBeGreaterThan(20);
+    expect(found.filter((f) => !isCaseSharded(f))).toEqual([]);
+  });
+
+  test("PLANTED: a file outside the pattern is not case-sharded", () => {
+    expect(isCaseSharded("tests/harness/new-cases.test.ts")).toBe(false);
+    expect(isCaseSharded("/tests/harness/server.test.ts")).toBe(true);
   });
 });

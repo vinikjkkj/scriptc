@@ -2,7 +2,7 @@ import { resolve as resolvePath } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { BaseSequencer } from "vitest/node";
-import { shardOf } from "./tests/harness/shard.ts";
+import { isCaseSharded, parseShardSpec, shardOf } from "./tests/harness/shard.ts";
 
 // Compiled-binary + oracle caches for the test lanes (see cc.ts's cache block
 // and tests/harness/README.md). Workers inherit SCRIPTC_CACHE_DIR from here;
@@ -51,13 +51,17 @@ class CorpusFirstSequencer extends BaseSequencer {
   // correlation to salt apart (contrast partOf, which deliberately is
   // salted apart from shardOf because it shares shardOf's own key domain).
   async shard(files: Parameters<BaseSequencer["shard"]>[0]) {
-    const { config } = this.ctx;
-    const { index, count } = config.shard;
-    const root = config.root.replace(/\\/g, "/");
+    const { index, count } = this.ctx.config.shard!;
+    const root = this.ctx.config.root.replace(/\\/g, "/");
+    // Under SCRIPTC_TEST_SHARD the case-driven files split themselves by case,
+    // so every shard runs them: one invocation then holds a shard's files and
+    // its cases, and the workers overlap the two.
+    const byCase = parseShardSpec() === undefined ? () => false : isCaseSharded;
+    const specPath = (moduleId: string): string =>
+      resolvePath(root, moduleId).replace(/\\/g, "/").slice(root.length);
     return files.filter((spec) => {
-      const fullPath = resolvePath(root, spec.moduleId).replace(/\\/g, "/");
-      const specPath = fullPath.slice(root.length);
-      return shardOf(specPath, count) === index;
+      const path = specPath(spec.moduleId);
+      return byCase(path) || shardOf(path, count) === index;
     });
   }
 

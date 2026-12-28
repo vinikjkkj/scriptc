@@ -403,15 +403,16 @@ jobs:
       - name: Mark the restored cache
         shell: bash
         run: node tests/harness/cas-used.mjs mark "$RUNNER_TEMP/cas-mark"
-      - name: Tests (file-sharded, case-sharded files excluded)
+      # One invocation: this shard's files and its slice of every case-driven
+      # file (SCRIPTC_TEST_SHARD), so the workers overlap the two.
+      # Coverage analysis is frontend-only: SCRIPTC_SAN cannot change its
+      # result, so the twenty plain slices cover the full corpus once.
+      - name: Tests (files and cases, shard ${{ matrix.shard }}/20)
         if: ${{ inputs.vitest_filter == '' }}
         run: >-
           ulimit -c 0 &&
           pnpm test --shard=${{ matrix.shard }}/20
-          --exclude=tests/harness/corpus/**
-          --exclude=tests/harness/npm.test.ts
-          --exclude=tests/harness/server.test.ts
-          --exclude=tests/harness/vercel-e2e.test.ts
+          ${{ matrix.flavor == 'san' && '--exclude=tests/harness/corpus/coverage-corpus-*' || '' }}
       # Filter mode (workflow_dispatch vitest_filter): the named files run in
       # every selected shard, SCRIPTC_TEST_SHARD choosing that shard's cases.
       # No --shard here: vitest would park one matched file in one slice.
@@ -420,26 +421,6 @@ jobs:
         env:
           VITEST_FILTER: ${{ inputs.vitest_filter }}
         run: ulimit -c 0 && pnpm test --passWithNoTests $VITEST_FILTER
-      # Runs even when the file-sharded step above failed: a step without an
-      # `if:` is skipped after any earlier failure, which left this slice's
-      # corpus programs (and npm/server/vercel-e2e) unexecuted in every red
-      # job. `!cancelled()` still honors a cancelled run.
-      - name: Tests (case-sharded, slice ${{ matrix.shard }}/20)
-        if: ${{ !cancelled() && inputs.vitest_filter == '' }}
-        run: >-
-          ulimit -c 0 &&
-          pnpm test
-          tests/harness/corpus/differential-
-          tests/harness/corpus/llvm-differential-
-          tests/harness/npm.test.ts
-          tests/harness/server.test.ts
-          tests/harness/vercel-e2e.test.ts
-      # Coverage analysis is frontend-only: SCRIPTC_SAN cannot change its
-      # result, so the twenty plain slices cover the full corpus once.
-      - name: Tests (coverage sweep, slice ${{ matrix.shard }}/20)
-        if: ${{ !cancelled() && matrix.flavor == 'plain' && inputs.vitest_filter == '' }}
-        run: pnpm test tests/harness/corpus/coverage-corpus-
-
       - name: Summarize the compiled-program cache
         if: ${{ !cancelled() }}
         shell: bash
@@ -873,14 +854,12 @@ jobs:
       - name: Mark the restored cache
         shell: bash
         run: node tests/harness/cas-used.mjs mark "$RUNNER_TEMP/cas-mark"
-      - name: Tests (file-sharded, case-sharded files excluded)
+      # One invocation: this shard's files and its slice of every case-driven
+      # file (SCRIPTC_TEST_SHARD), so the workers overlap the two.
+      - name: Tests (files and cases, shard ${{ matrix.shard }}/20)
         if: ${{ inputs.vitest_filter == '' }}
         run: >-
           pnpm test --shard=${{ matrix.shard }}/20
-          --exclude=tests/harness/corpus/**
-          --exclude=tests/harness/npm.test.ts
-          --exclude=tests/harness/server.test.ts
-          --exclude=tests/harness/vercel-e2e.test.ts
       # Filter mode (workflow_dispatch vitest_filter): the named files run in
       # every selected shard, SCRIPTC_TEST_SHARD choosing that shard's cases.
       # No --shard here: vitest would park one matched file in one slice.
@@ -890,23 +869,6 @@ jobs:
           VITEST_FILTER: ${{ inputs.vitest_filter }}
         shell: pwsh
         run: pnpm test --passWithNoTests $env:VITEST_FILTER
-      # Runs even when the file-sharded step above failed: a step without an
-      # `if:` is skipped after any earlier failure, which left this slice's
-      # corpus programs (and npm/server/vercel-e2e) unexecuted in every red
-      # job. `!cancelled()` still honors a cancelled run.
-      - name: Tests (case-sharded, slice ${{ matrix.shard }}/20)
-        if: ${{ !cancelled() && inputs.vitest_filter == '' }}
-        run: >-
-          pnpm test
-          tests/harness/corpus/differential-
-          tests/harness/corpus/llvm-differential-
-          tests/harness/npm.test.ts
-          tests/harness/server.test.ts
-          tests/harness/vercel-e2e.test.ts
-      - name: Tests (coverage sweep, slice ${{ matrix.shard }}/20)
-        if: ${{ !cancelled() && inputs.vitest_filter == '' }}
-        run: pnpm test tests/harness/corpus/coverage-corpus-
-
       - name: Summarize the compiled-program cache
         if: ${{ !cancelled() }}
         shell: bash
