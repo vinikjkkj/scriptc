@@ -2673,6 +2673,7 @@ static void scr_rom_drop(double now) {
   scr_rom_fresh = true;
   scr_rom_dropped_ms = now;
   scr_text_drop_last_ms = now;
+  if (scr_td_stat) fputs("[romdrop] drop\n", stderr); /* LAB */
   if (scr_td_faults != 0) scr_td_last_flt = scr_text_minflt();
 }
 #endif /* __linux__ && __GLIBC__ */
