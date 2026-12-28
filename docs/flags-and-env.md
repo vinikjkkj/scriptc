@@ -488,6 +488,8 @@ Each is an `#ifndef`-guarded default in `packages/runtime/src`; a build override
 | `SCR_CYC_PAGE` | tuning knob | No comment at the definition names this macro (defined in `packages/runtime/src/scr_cycle.c`). | `4096u` |
 | `SCR_CYC_PAGERETURN` | tuning knob | [source comment] Page return compiled out altogether -- SCR_CYC_PAGERETURN=0 or SCR_RC_AUDIT. Still not silent, and for a different reason than the one above, so it says which. | `1` |
 | `SCR_CYC_ZERO_WHOLE` | tuning knob | [source comment] SCR_CYC_ZERO_WHOLE=1 restores the old single memset. | `0` |
+| `SCR_DRAIN_KEEP` | tuning knob | [source comment] THE IDLE DRAIN (glibc): once the loop has been quiet for the trim window, everything past SCR_DRAIN_KEEP blocks per free list and size class is freed: parked dyn nodes with their buffers, object side records, member keys. | `64` |
+| `SCR_DRAIN_MIN` | tuning knob | [source comment] The idle drain works once per amount parked, not once per wake: only when what the lists hold (the pools' bytes plus 128 per parked node) has grown SCR_DRAIN_MIN bytes over what the last drain left. | `262144u` |
 | `SCR_DYN_ARR_FIRST_CAP` | tuning knob | No comment at the definition names this macro (defined in `packages/runtime/src/scr_runtime.h`). | `1` |
 | `SCR_DYN_OBJ_FIRST_CAP` | tuning knob | No comment at the definition names this macro (defined in `packages/runtime/src/scr_runtime.h`). | `1` |
 | `SCR_DYN_PARKFREE_ARR` | tuning knob | [source comment] A BIG buffer is not parked with its node (user-approved tradeoff, 2026-11-15): an array buffer past SCR_DYN_PARKFREE_ARR slots or an object table past SCR_DYN_PARKFREE_OBJ entries is freed at park time and the node parks EMPTY. | `64` |
