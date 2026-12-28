@@ -775,6 +775,7 @@ typedef struct {
 
 static ScrTimer *scr_timers = NULL;
 static size_t scr_ntimers = 0, scr_timers_cap = 0;
+size_t scr_lab_ntimers(void) { return scr_ntimers; } /* LAB */
 /* Pending timer entries are mirrored into scr_object.c after every change of
  * the heap size: the RC audit reads the count at exit from an always-linked
  * unit, so a link that omits this file still resolves it (see scr_timers_live_set). */
