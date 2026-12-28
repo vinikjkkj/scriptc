@@ -24,7 +24,7 @@ for side in base cand; do
 done
 progs=$program; [ "$program" = rest ] && progs="rest zapocore"
 for p in $progs; do
-  reps=1; [ "$program" = rest ] && reps=3
+  reps=1; [ "$program" = rest ] && reps=${CEMIT_REPS:-3}
   for r in $(seq 1 $reps); do
     for side in base cand; do
       o=$BENCH_WORK/out/$p-$side-$r; mkdir -p "$o"; prof=$o/prof.jsonl
@@ -45,25 +45,14 @@ for l in open(sys.argv[1]):
     for k,v in json.loads(l).items():
         if k in ("%discovery","%emit-run"): d[k]=d.get(k,0)+v
 print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.values()):.0f}")' "$prof" 2>/dev/null)
-      c=$(find "$o" -name '*.c' -size +1M | head -1)
-      echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms c=${c##*/}"
-      [ -z "$c" ] && { grep -h -v DISCOVERY "$o"/*.log | tail -15; continue; }
-      if [ "$r" = 1 ]; then
-        sed -E 's/\b(sc_t|sc_ul|sc_l_|sc_lbl)[0-9]+/\1N/g; s#/out/[^/ ]*-(base|cand)-[0-9]+/#/out/X/#g' "$c" > "$BENCH_WORK/out/$p-$side.norm.c"
-      fi
+      all=$o/all.c.txt; : > "$all"; n=0
+      for c in $(find "$o" -name '*.c' -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
+      echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms cfiles=$n bytes=$(wc -c < "$all")"
+      [ "$n" = 0 ] && { grep -h -v DISCOVERY "$o"/*.log | tail -15; continue; }
+      [ "$r" = 1 ] && sed -E "s#$o#/out/X#g" "$all" > "$BENCH_WORK/out/$p-$side.norm.c"
     done
   done
   a=$BENCH_WORK/out/$p-base.norm.c; b=$BENCH_WORK/out/$p-cand.norm.c
   [ -s "$a" ] && [ -s "$b" ] || { echo "CEMIT DIFF $p unmeasured"; continue; }
-  echo "CEMIT DIFF $p lines base=$(wc -l < "$a") cand=$(wc -l < "$b") changed=$(diff "$a" "$b" | grep -c '^[<>]')"
-  diff "$a" "$b" | head -60 | cut -c1-200 | sed "s/^/CEMIT D $p /"
-  for side in base cand; do
-    python3 - "$BENCH_WORK/out/$p-$side.norm.c" "$p $side" <<'PY'
-import re,sys
-t=open(sys.argv[1],errors='replace').read()
-for m in re.finditer(r'^[^\n;]*\b(sc_\w*(?:readLive|getGroupMetadata|getChatMetadata)\w*)\([^;\n]*\) \{',t,re.M):
-    body=t[m.start():t.find('\n}\n',m.start())]
-    print('CEMIT FN',sys.argv[2],m[1][:90],'dc=%d td=%d narrow=%d rsm=%d'%tuple(len(re.findall(x,body)) for x in (r'\bsc_dc_\w+\(',r'\bsc_td_\w+\(',r'view_narrow\w*\(',r'\bsc_rsm_\w+_view\(')))
-PY
-  done
+  python3 "$BENCH_DIR/harness/fncmp.py" "$a" "$b" "$p"
 done
