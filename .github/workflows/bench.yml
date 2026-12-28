@@ -204,7 +204,11 @@ jobs:
         rep: [1, 2, 3]
         gap: ["1000", "5000"]
         dir: [send, recv]
-        kind: [a, b, c]
+        kind: [c, perf]
+        exclude:
+          - { kind: perf, gap: "5000" }
+          - { kind: perf, rep: 2 }
+          - { kind: perf, rep: 3 }
     services:
       redis:
         image: redis:8
