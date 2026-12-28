@@ -104,15 +104,105 @@ jobs:
           case "$LAYOUT" in none|order) ;; *) echo "unknown layout: $LAYOUT"; exit 1 ;; esac
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
-  bench:
-    name: ${{ matrix.program }}
+  build:
+    name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 345
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
+          free -m | sed -n 1,2p
+          df -h / | tail -1
+          uname -r; ldd --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/checkout@v4
+        if: ${{ inputs.base != '' }}
+        with:
+          ref: ${{ inputs.base }}
+          path: wt-base
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - name: Build the compiler(s) under test
+        run: |
+          set -eu
+          for d in wt wt-base; do
+            [ -d "$d" ] || continue
+            ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/$d.sha" )
+          done
+          echo "candidate: $(cat wt.sha)"; [ -f wt-base.sha ] && echo "base: $(cat wt-base.sha)" || true
+      - name: Tools (valgrind for the Ir and massif runs)
+        if: ${{ inputs.ir != '0' || inputs.massif != '0' }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - name: Tools (perf for the leaf profile)
+        if: ${{ inputs.perf == '1' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Lab drain (build)
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+          DRAIN_STAGE: build
+        run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: drain-${{ matrix.program }}-bin
+          path: |
+            bench-work/out/cand/*.bin
+          if-no-files-found: error
+          retention-days: 14
+
+  run:
+    name: run ${{ matrix.program }} ${{ matrix.group }} rep ${{ matrix.rep }}
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        rep: [1, 2, 3]
+        group: [idle5s, sends]
     services:
       redis:
         image: redis:8
@@ -180,24 +270,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
-      - name: Build the compiler(s) under test
-        run: |
-          set -eu
-          for d in wt wt-base; do
-            [ -d "$d" ] || continue
-            ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/$d.sha" )
-          done
-          echo "candidate: $(cat wt.sha)"; [ -f wt-base.sha ] && echo "base: $(cat wt-base.sha)" || true
-      - name: Tools (valgrind for the Ir and massif runs)
-        if: ${{ inputs.ir != '0' || inputs.massif != '0' }}
-        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - name: Tools (perf for the leaf profile)
-        if: ${{ inputs.perf == '1' }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
       # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
       - uses: actions/cache@v4
         with:
@@ -208,40 +280,55 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build, run and measure (tests/bench/harness/job.sh)
+      - uses: actions/download-artifact@v4
+        with:
+          name: drain-${{ matrix.program }}-bin
+          path: bench-work/out/cand
+      - name: Lab drain (run)
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
-          WT_BASE_DIR: ${{ inputs.base != '' && format('{0}/wt-base', github.workspace) || '' }}
           BACKEND: ${{ inputs.backend }}
-          VARIANTS: ${{ inputs.variants }}
-          REPS: ${{ inputs.reps }}
-          NODE_REF: ${{ inputs.node_ref }}
-          IR: ${{ inputs.ir }}
-          MASSIF: ${{ inputs.massif }}
-          LAYOUT: ${{ inputs.layout }}
           EXTRA_ENV: ${{ inputs.extra_env }}
-          REPORT_TOP: ${{ inputs.report }}
-          PERF: ${{ inputs.perf }}
+          DRAIN_STAGE: run
+          REP: ${{ matrix.rep }}
+          LAB_GAPS: ${{ matrix.group == 'idle5s' && '5000' || '100,500,1000' }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
-      # every file a run writes: logs, pmon and smaps json, stdout/stderr, callgrind/massif output, layout profile and order.txt, whatever extra_env pointed @OUT@ at
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-${{ matrix.program }}
+          name: drain-${{ matrix.program }}-${{ matrix.group }}-rep-${{ matrix.rep }}
           path: |
-            bench-work/out/*/*.log
-            bench-work/out/*/build-summary.txt
-            bench-work/result/
+            bench-work/result/runs.json
             bench-work/result-summary.txt
-            bench-work/artifacts/
           if-no-files-found: ignore
           retention-days: 14
-      # the binaries, so a later turn can reuse them by path and sha instead of rebuilding
-      - uses: actions/upload-artifact@v4
-        if: always()
+
+  table:
+    name: table ${{ matrix.program }} ${{ matrix.group }}
+    needs: [plan, run]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        group: [idle5s, sends]
+    steps:
+      - uses: actions/checkout@v4
         with:
-          name: bench-${{ matrix.program }}-bin
-          path: bench-work/out/*/*.bin
-          if-no-files-found: ignore
-          retention-days: 14
+          sparse-checkout: tests/bench/harness
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: drain-${{ matrix.program }}-${{ matrix.group }}-rep-*
+          path: reps
+      - name: Table over both reps
+        run: |
+          cat > merge.mjs <<'JS'
+          import { readFileSync, readdirSync } from 'node:fs'
+          import { table } from './tests/bench/harness/procstat.mjs'
+          const runs = readdirSync('reps').sort().flatMap((d) => JSON.parse(readFileSync(`reps/${d}/result/runs.json`, 'utf8')))
+          console.log(table(runs))
+          JS
+          node merge.mjs

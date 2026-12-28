@@ -672,6 +672,7 @@ static size_t scr_dyn_idle_held(void) {
 
 static bool scr_dyn_idle_drain(void) {
   static size_t left;
+  if (getenv("SCR_LAB_NODRAIN") != NULL) return false; /* LAB: the arm that is main */
   if (scr_dyn_idle_held() < left + SCR_DRAIN_MIN) return false;
   for (size_t i = 0; i < sizeof scr_dyn_free_lists / sizeof scr_dyn_free_lists[0]; i++) {
     ScrDyn *d = scr_dyn_free_lists[i], *last = NULL;
