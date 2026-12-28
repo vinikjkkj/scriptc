@@ -53,6 +53,26 @@ if [ -n "${PAGES:-}" ] && [ "$program" = rest ]; then
   cp "$BENCH_WORK"/result/pages-*.json "$ART/" 2>/dev/null
   exit 0
 fi
+# COUNT=1 (lab): who reads the trees the static->dyn converters build (tdcount.c, count.mjs)
+if [ -n "${COUNT:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  mkdir -p "$BENCH_WORK/result"
+  flags="${SCRIPTC_PROF_CFLAGS:-} -finstrument-functions -DSCR_POOL_BUDGET=0"
+  cp "$BENCH_DIR/harness/tdcontrol.ts" "$BENCH_WORK/tdcontrol.ts"
+  (cd "$BENCH_WORK" && SCRIPTC_PROF_CFLAGS="$flags" $BENCH_NODE "$(cli_of cand)" build tdcontrol.ts --backend "$BACKEND" -o "$BENCH_WORK/tdcontrol.bin") || echo "control build failed"
+  if [ "$program" = rest ]; then
+    SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="$flags" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    bin=$o/zapo-rest-mysql-$BACKEND.bin
+  else
+    store=${program#messaging-}
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+    SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="$flags" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    bin=$o/messaging-$store-$BACKEND.bin
+  fi
+  $BENCH_NODE "$BENCH_DIR/harness/count.mjs" "$program" "$bin" "$BENCH_WORK/result" "$BENCH_WORK/tdcontrol.bin" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  cp "$BENCH_WORK"/result/*.rep "$ART/" 2>/dev/null
+  exit 0
+fi
 # LIVE=1 (lab): live bytes per session and per message in flight (live.mjs); messaging-memory only
 if [ -n "${LIVE:-}" ]; then
   [ "$program" = messaging-memory ] || { echo "LIVE runs on messaging-memory only"; exit 1; }
