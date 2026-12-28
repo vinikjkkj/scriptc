@@ -18,8 +18,13 @@ for (const status of [413, 403]) {
     for (const old of [false, true]) {
       const options = old ? { key, cert, maxVersion: "TLSv1.2" } : { key, cert };
       https.createServer(options, (req, res) => {
+        // the whole answer at once, then the upload is read to its end: a reset would be lost inside the proxy, Node's too
         res.writeHead(status, close ? { connection: "close", "content-length": "7" } : { "content-length": "7" });
-        res.end("too big");
+        res.write("too big");
+        req.on("error", () => {});
+        res.on("error", () => {});
+        req.on("end", () => res.end());
+        req.resume();
       }).listen(next++, "127.0.0.1");
     }
   }
