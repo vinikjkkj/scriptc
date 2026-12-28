@@ -54,7 +54,7 @@ export function stableByRank<T>(items: readonly T[], rankOf: (t: T) => number): 
 
 /** A column-0 function definition header: `[static ]<type> name(<params>) {` with an optional trailing source-location comment. The emitters put nothing else at column 0 that ends in
  * `{` and carries a parameter list (struct/union/enum bodies end `{` with no `(`; initialisers end `=`). */
-const C_HEADER = /^(?:static\s+)?(?:inline\s+)?[A-Za-z_][^;{}=]*?([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{(?:\s*\/\*.*\*\/)?$/;
+const C_HEADER = /^(?:static\s+)?(?:inline\s+)?[A-Za-z_][^;{}=]*?([A-Za-z_][\w$]*)\s*\([^;{}]*\)\s*\{(?:\s*\/\*.*\*\/)?$/;
 
 /** The names of the functions DEFINED at column 0 in `lines`. */
 export function cDefinedNames(lines: readonly string[]): string[] {
