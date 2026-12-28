@@ -30,6 +30,17 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 arms=()
+# HOLES=1 (lab): the heap after traffic: the shipped binary at four connected idle points, plain and under holes.so
+if [ -n "${HOLES:-}" ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}
+  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+  $BENCH_NODE "$BENCH_DIR/harness/ladder-afteridle.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
+  $BENCH_NODE "$BENCH_DIR/harness/holes.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  cp "$BENCH_WORK"/result/walk.*.gz "$BENCH_WORK/result-summary.txt" "$ART/" 2>/dev/null
+  exit 0
+fi
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side
