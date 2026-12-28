@@ -53,6 +53,15 @@ if [ -n "${PAGES:-}" ] && [ "$program" = rest ]; then
   cp "$BENCH_WORK"/result/pages-*.json "$ART/" 2>/dev/null
   exit 0
 fi
+# CEMIT=1 (lab): build the message program once and keep the emitted C as an artifact; nothing is run
+if [ -n "${CEMIT:-}" ] && [ "$program" != rest ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}
+  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+  c=$(find "$o/build" -maxdepth 1 -name '*.c' | head -1); [ -n "$c" ] || { ls -la "$o/build"; exit 1; }
+  gzip -c "$c" > "$ART/program.c.gz"; ls -l "$c" "$ART/program.c.gz"
+  exit 0
+fi
 # MAP=1 (lab): the peak map instead of the timed runs: the shipped binary plus an owners build (no typed pools, frame pointers; clang only, same -o path so the
 # lowering is reused), then map.mjs
 if [ -n "${MAP:-}" ]; then
