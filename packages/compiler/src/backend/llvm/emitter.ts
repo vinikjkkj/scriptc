@@ -10317,7 +10317,7 @@ class LlEmitter {
           const r = B.tmp();
           B.line(`${r} = icmp ne ptr ${v}, null`);
           // PREFIX LAYOUT (emit-exprs.ts's twin).
-          if (vshape.wider === undefined || !e.whole) return { name: r, type: e.type };
+          if (vshape.wider === undefined || e.whole) return { name: r, type: e.type };
           this.declare(`declare zeroext i1 @scr_rec_is_kind(ptr, ptr)`);
           const isW = B.tmp();
           B.line(`${isW} = call zeroext i1 @scr_rec_is_kind(ptr ${obj.name}, ptr @${mangleRecordGcFree(vshape.wider)})`);
