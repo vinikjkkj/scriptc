@@ -2203,14 +2203,28 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
  * It wants one only at the normal pace (live / SCR_CYC_IDLE_PACE candidates, the between-turns backoff ignored), and has a backoff of its own:
  * a program fed sparsely is quiet after every message, so a quiet pass that freed little of what it walked doubles what the next one waits for.
  * The between-turns backoff is put back as it was: this pass never changes how often the loaded program collects. SCR_IDLE_COLLECT=0 is the
- * negative control; SCR_IDLE_COLLECT_STAT=1 prints one line per quiet pass. */
+ * negative control; SCR_IDLE_COLLECT_STAT=1 prints one line per quiet pass.
+ *
+ * A candidate count says nothing about what hangs from the candidates: 454 of them held 700,000 dead nodes on the zapo redis bench, inside `live`,
+ * which raised the bar that should have collected them. THE WEIGHT PASS is for those: with any candidate buffered, it is wanted once the live
+ * nodes have grown by a quarter and at least SCR_CYC_WEIGHT_GROWN since the last quiet pass left them. Passes between turns do not move that
+ * mark: what was alive when one of them ran and died afterwards is exactly what it must not hide. It backs off by itself: a pass that frees
+ * nothing raises what the next one is measured from, so data that only grows is walked a geometric number of times. A pass over that much blocks
+ * the loop for tens of milliseconds, so the loop runs it only some seconds into a silence (scr_async.c). SCR_IDLE_COLLECT=0 turns it off too. */
 #define SCR_CYC_QUIET_BACKOFF_MAX 64u
 static size_t scr_cyc_quiet_backoff = 1;
+#define SCR_CYC_WEIGHT_GROWN 65536u
+static size_t scr_cyc_quiet_live = 0; /* live nodes as the last quiet pass left them, teardowns done */
+static const char *scr_cyc_quiet_why = "roots";
 
-bool scr_collect_cycles_quiet_wanted(void) {
+static bool scr_cyc_quiet_on(void) {
   static int on = -1;
   if (on < 0) on = scr_cyc_env_long("SCR_IDLE_COLLECT", 1) != 0;
-  if (!on || scr_nroots == 0 || scr_cyc_floor == SIZE_MAX) return false;
+  return on != 0;
+}
+
+bool scr_collect_cycles_quiet_wanted(void) {
+  if (!scr_cyc_quiet_on() || scr_nroots == 0 || scr_cyc_floor == SIZE_MAX) return false;
   size_t want = scr_cyc_live / 64u;
   if (want < 1) want = 1;
   return scr_nroots >= want * scr_cyc_quiet_backoff;
@@ -2223,10 +2237,26 @@ __attribute__((minsize)) void scr_collect_cycles_quiet(void) {
   if (scr_cyc_backoff == 1) scr_cyc_quiet_backoff = 1;
   else if (scr_cyc_quiet_backoff < SCR_CYC_QUIET_BACKOFF_MAX) scr_cyc_quiet_backoff *= 2;
   scr_cyc_backoff = between;
+  scr_cyc_quiet_live = scr_cyc_live;
   static int stat = -1;
   if (stat < 0) stat = scr_cyc_env_long("SCR_IDLE_COLLECT_STAT", 0) != 0;
-  if (stat) fprintf(stderr, "[idlecollect] roots=%zu freed=%zu live=%zu next=%zu\n", roots, live > scr_cyc_live ? live - scr_cyc_live : 0, scr_cyc_live, scr_cyc_quiet_backoff);
+  if (stat) fprintf(stderr, "[idlecollect] roots=%zu freed=%zu live=%zu next=%zu why=%s\n", roots, live > scr_cyc_live ? live - scr_cyc_live : 0, scr_cyc_live, scr_cyc_quiet_backoff, scr_cyc_quiet_why);
 }
+
+#if defined(__GLIBC__)
+bool scr_collect_cycles_weight_wanted(void) {
+  if (!scr_cyc_quiet_on() || scr_nroots == 0 || scr_cyc_floor == SIZE_MAX) return false;
+  size_t grown = scr_cyc_quiet_live / 4u;
+  if (grown < SCR_CYC_WEIGHT_GROWN) grown = SCR_CYC_WEIGHT_GROWN;
+  return scr_cyc_live >= scr_cyc_quiet_live + grown;
+}
+
+__attribute__((minsize)) void scr_collect_cycles_weight(void) {
+  scr_cyc_quiet_why = "weight";
+  scr_collect_cycles_quiet();
+  scr_cyc_quiet_why = "roots";
+}
+#endif
 
 void scr_cyc_on_dead(void *obj) {
   ScrCycHdr *h = scr_cyc_hdr(obj);
