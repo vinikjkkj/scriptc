@@ -59,6 +59,9 @@ describe("C function chunks", () => {
   it("reads the name of a header that is already marked used (an emitted TU read back)", () => {
     expect(cDefinedNames(["static __attribute__((used)) int sc_a(int v) { /* /p/t.ts:3 */", "}"])).toEqual(["sc_a"]);
   });
+  it("reads a whole symbol name with a dollar in it (the body of a function with borrowed parameters)", () => {
+    expect(cDefinedNames(["static void sc_f_a$b(void) {", "}"])).toEqual(["sc_f_a$b"]);
+  });
   it("marks only the NAMED internal definitions used and touches nothing else", () => {
     const o = parseLayoutOrder("sc_b\n");
     const out = markUsedDefinitions(["static void sc_b(void) {", "  static int n = 0;", "}", "static void sc_c(void) {", "}", "int main(void) {", "}"], o);
