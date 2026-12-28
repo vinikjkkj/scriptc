@@ -57,6 +57,7 @@ import {
   mangleWrapper,
   setShapeTokens,
 } from "../mangle.js";
+import { borrowPatch } from "./borrow-patch.js";
 import { cType, releaseCallC, cStringLiteral, cDecl } from "./emit-types.js";
 import { computeMayThrow } from "./may-throw.js";
 import { dynDesc, unionTruthyHelper, unionEqHelper, unionToStrHelper, unionJoinHelper, jsonWriteHelper, jsonIndentHelper, dynMatchHelper, dynCheckHelper, dynArmHelper, dynFuncBoxHelper, dynToStrHelper, caughtToDynHelper, toDynHelper, dynClassDesc, recordKeyGetHelper, recordKeySetHelper, recordWideHelper } from "./emit-walkers.js";
@@ -168,7 +169,7 @@ export function emitModuleProgram(
   const E = new CEmitter(mod, sourceText);
   E.headerName = headerName;
   E.layoutOrder = layout;
-  return E.emitProgram();
+  return borrowPatch(E.emitProgram());
 }
 
 /** `dst.push(...src)` for a WHOLE FUNCTION BODY, which is unbounded.
