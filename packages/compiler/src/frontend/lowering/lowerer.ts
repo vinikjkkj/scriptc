@@ -10698,6 +10698,29 @@ export class Lowerer {
     unifiedPairKeys.add(`${fromKey}->${toKey}`);
   }
 
+  /** A value of the shape can hold itself: its fields lead back to it through records, unions and containers. A view of such a
+   * value has no dynamic copy to list its keys from, so a lift that would be the first to make one keeps the field copy. */
+  private shapeReachesItself(shapeId: string): boolean {
+    const seen = new Set<string>();
+    const walk = (t: IrType): boolean => {
+      if (t.kind === "record") {
+        if (t.shapeId === shapeId) return true;
+        if (seen.has(t.shapeId)) return false;
+        seen.add(t.shapeId);
+        return this.shapes.get(t.shapeId)?.fields.some((f) => walk(f.type)) === true;
+      }
+      if (t.kind === "union") {
+        if (seen.has(t.unionId)) return false;
+        seen.add(t.unionId);
+        return (this.unions.get(t.unionId)?.arms ?? []).some(walk);
+      }
+      if (t.kind === "array" || t.kind === "set") return walk(t.elem);
+      if (t.kind === "map") return walk(t.key) || walk(t.value);
+      return false;
+    };
+    return this.shapes.get(shapeId)?.fields.some((f) => walk(f.type)) === true;
+  }
+
   /** Unification will give the target a member the source lacks, so a view of the source as the target would read a slot the
    * source's struct does not have. */
   private outgrownByUnification(fromId: string, toId: string): boolean {
@@ -12297,7 +12320,8 @@ export class Lowerer {
         // A lifted record is the same object seen through the narrower type, as a lone one is (widthCoerce): an array handed on
         // whole gets a fresh array of views, never element copies that end the members the narrow type does not name.
         // Not where unification will grow the target past this source: the element copy stays, and the merge with it.
-        const viewed = this.outgrownByUnification(value.type.shapeId, dst.shapeId) ? null : this.viewConversion(value, dst);
+        // Nor where the source can hold itself (shapeReachesItself).
+        const viewed = this.outgrownByUnification(value.type.shapeId, dst.shapeId) || this.shapeReachesItself(value.type.shapeId) ? null : this.viewConversion(value, dst);
         if (viewed !== null) return viewed;
         const helper = this.recordWidthHelper(value.type.shapeId, dst.shapeId, loc);
         if (!helper) throw new Error("lowerer bug: planned width lift failed to intern");
