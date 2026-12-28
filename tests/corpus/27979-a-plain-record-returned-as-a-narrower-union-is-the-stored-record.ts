@@ -22,3 +22,5 @@ const narrow = get();
 rename(narrow);
 console.log(records.get("k")?.name, narrow?.name, records.get("k")?.count);
 if (narrow) console.log(JSON.stringify(narrow));
+const again = get();
+if (narrow && again) console.log("identity", narrow === again);
