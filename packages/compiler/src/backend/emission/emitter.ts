@@ -2911,8 +2911,7 @@ export class CEmitter {
     const scope = this.declScope(localId);
     entry.local = localId;
     entry.region = this.seqScopeAt.has(this.scopes.indexOf(scope));
-    // SCRIPTC_PLANT_CONDREL=1 is the verifier's positive control: it forgets the reset.
-    if ((this.seqScopeAt.size > 0 || this.inlineStmts > 0) && !entry.region && process.env["SCRIPTC_PLANT_CONDREL"] !== "1") entry.reset = true;
+    if ((this.seqScopeAt.size > 0 || this.inlineStmts > 0) && !entry.region) entry.reset = true;
     scope.push(entry);
   }
 

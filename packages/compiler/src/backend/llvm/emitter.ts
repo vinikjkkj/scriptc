@@ -1991,7 +1991,8 @@ export const DV_SET_KIND: Record<string, number> = {
   dvSetFloat64: 7,
 };
 
-class LlEmitter {
+/** Exported for test/cond-release.test.ts, which plants a missing reset. */
+export class LlEmitter {
   /** Interned string literals: UTF-8 text → { symbol, byte length } —
    * first-use order, the C emitter's determinism discipline. */
   private readonly literals = new Map<string, { sym: string; len: number }>();
@@ -4814,7 +4815,7 @@ class LlEmitter {
     const scope = this.declScope(localId);
     entry.local = localId;
     entry.region = this.seqScopeAt.has(this.scopes.indexOf(scope));
-    if ((this.seqScopeAt.size > 0 || this.inlineStmts > 0) && !entry.region && process.env["SCRIPTC_PLANT_CONDREL"] !== "1") entry.reset = true;
+    if ((this.seqScopeAt.size > 0 || this.inlineStmts > 0) && !entry.region) entry.reset = true;
     scope.push(entry);
   }
 

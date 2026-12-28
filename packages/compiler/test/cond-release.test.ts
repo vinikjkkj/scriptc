@@ -1,6 +1,6 @@
-import { afterEach, expect, test } from "vitest";
-import { emitModule } from "../src/backend/emission/emitter.js";
-import { emitLlvmModule } from "../src/backend/llvm/emitter.js";
+import { afterEach, expect, test, vi } from "vitest";
+import { CEmitter, emitModule, type ScopeEntry } from "../src/backend/emission/emitter.js";
+import { emitLlvmModule, LlEmitter } from "../src/backend/llvm/emitter.js";
 import { DYN, VOID, type IrExpr, type IrModule, type SrcLoc } from "../src/ir/nodes.js";
 
 /* A local declared by a statement inside an expression need not be declared on every pass through the block around it. The emitters either
@@ -31,8 +31,18 @@ const escaping: IrModule = {
 } as unknown as IrModule;
 
 afterEach(() => {
-  delete process.env["SCRIPTC_PLANT_CONDREL"];
+  vi.restoreAllMocks();
 });
+
+/** Register locals as the emitter does, then forget the reset: what a new way into an expression that skips the marking would leave. */
+function forgetReset(proto: object, method: string): void {
+  const target = proto as Record<string, (localId: string, entry: ScopeEntry) => void>;
+  const real = target[method]!;
+  vi.spyOn(target, method).mockImplementation(function (this: unknown, localId: string, entry: ScopeEntry) {
+    real.call(this, localId, entry);
+    delete entry.reset;
+  });
+}
 
 test("a block that releases a local declared inside an expression resets it", () => {
   expect(emitModule(escaping)).toMatch(/x_0 = NULL;/);
@@ -40,7 +50,8 @@ test("a block that releases a local declared inside an expression resets it", ()
 });
 
 test("the planted case: without the reset the emission is refused, in both backends", () => {
-  process.env["SCRIPTC_PLANT_CONDREL"] = "1";
+  forgetReset(CEmitter.prototype, "declare");
+  forgetReset(LlEmitter.prototype, "declareLocal");
   expect(() => emitModule(escaping)).toThrow(/declared inside an expression/);
   expect(() => emitLlvmModule(escaping)).toThrow(/declared inside an expression/);
 });
