@@ -93,7 +93,16 @@ export function prefixLayoutPass(mod: IrModule): void {
   }
   for (const s of sites) if (verdict.get(`${s.srcShapeId}->${s.shapeId}`) === null) s.prefix = true;
   if (process.env["SCRIPTC_LAYOUT_WHY"] !== undefined) {
-    for (const [key, why] of verdict) process.stderr.write(`[layout] ${key} ${why === null ? "prefix" : `view: ${why}`}\n`);
+    for (const [key, why] of verdict) {
+      const p = pairs.get(key)!;
+      const desc = (id: string): string => {
+        const r = records.get(id);
+        if (r === undefined) return id;
+        const slots = (["view", "ownmask", "srcproto", "tostr", "keyList", "keyOrders", "canon", "indexValue", "tuple", "builtin", "declaredOrder"] as const).filter((k) => r[k] !== undefined && r[k] !== false);
+        return `${id}{${r.fields.map((f) => `${f.name}:${f.type.kind}`).join(",")}}(${slots.join(" ")})`;
+      };
+      process.stderr.write(`[layout] ${key} ${why === null ? "prefix" : `view: ${why}`} ${desc(p.wide)} => ${desc(p.narrow)}\n`);
+    }
     process.stderr.write(`[layout] ${applied} of ${pairs.size} struct-view pairs by layout\n`);
   }
 }
