@@ -22082,12 +22082,6 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/27979-a-plain-record-returned-as-a-narrower-union-is-the-stored-record.ts": {
-   "order": [
-    "<repo>/tests/corpus/27979-a-plain-record-returned-as-a-narrower-union-is-the-stored-record.ts"
-   ],
-   "diags": []
-  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
