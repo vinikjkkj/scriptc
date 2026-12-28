@@ -22164,6 +22164,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28239-a-thrower-in-a-promise-slot-rejects-with-its-own-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/28239-a-thrower-in-a-promise-slot-rejects-with-its-own-error.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28240-a-rejected-promise-arrow-in-a-promise-slot-keeps-its-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/28240-a-rejected-promise-arrow-in-a-promise-slot-keeps-its-error.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28241-a-function-typed-as-never-fulfilling-in-a-promise-slot.ts": {
+   "order": [
+    "<repo>/tests/corpus/28241-a-function-typed-as-never-fulfilling-in-a-promise-slot.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
