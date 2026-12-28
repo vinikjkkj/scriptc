@@ -94,8 +94,9 @@ function arg() {
   evaluated += 1;
   return "a";
 }
-say("nullish with effect", () => {
-  const x = [undefined][0];
+function withArg(x) {
   return x.has(arg());
-});
+}
+say("set with effect", () => withArg(set));
+say("nullish with effect", () => withArg(undefined));
 console.log("evaluated", evaluated);
