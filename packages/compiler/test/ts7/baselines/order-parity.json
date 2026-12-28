@@ -22028,6 +22028,28 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27990-set-and-map-read-their-local-receiver-and-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/27990-set-and-map-read-their-local-receiver-and-key.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27991-a-lone-spread-of-a-drained-set-or-map-is-one-fresh-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/27991-a-lone-spread-of-a-drained-set-or-map-is-one-fresh-array.ts"
+   ],
+   "diags": [
+    {
+     "code": "SC0001",
+     "message": "This condition will always return 'false' since JavaScript compares objects by reference, not value.",
+     "loc": {
+      "file": "<repo>/tests/corpus/27991-a-lone-spread-of-a-drained-set-or-map-is-one-fresh-array.ts",
+      "start": 905,
+      "end": 923
+     }
+    }
+   ]
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
