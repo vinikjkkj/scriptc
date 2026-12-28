@@ -22070,6 +22070,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27977-a-narrowed-plain-record-written-through-unknown-is-the-stored-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27977-a-narrowed-plain-record-written-through-unknown-is-the-stored-record.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27978-a-narrowed-view-record-written-through-unknown-is-the-stored-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27978-a-narrowed-view-record-written-through-unknown-is-the-stored-record.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27979-a-plain-record-returned-as-a-narrower-union-is-the-stored-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27979-a-plain-record-returned-as-a-narrower-union-is-the-stored-record.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27975-one-of-two-agent-classes-as-the-agent-option.ts": {
    "order": [
     "<repo>/tests/corpus/27975-one-of-two-agent-classes-as-the-agent-option.ts"
