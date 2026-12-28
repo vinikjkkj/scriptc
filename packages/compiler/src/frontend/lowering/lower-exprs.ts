@@ -10407,6 +10407,10 @@ export function lowerOptionalChain(L: Lowerer, expr: ts.CallExpression | ts.Prop
       if (!typeEquals(lowered.type, type.elem)) L.badType(el, L.typeOf(el));
       return lowered;
     });
+    // `[...set]` / `[...map.keys()]` alone: the drain already answers a fresh array of this type, so a second copy of it would be
+    // the same value. Reference elements of a Set keep the copy: its drain builds an array the cycle collector does not trace.
+    const lone = elems.length === 1 && spreads.length === 1 && holeAt.length === 0 ? elems[0]! : null;
+    if (lone !== null && typeEquals(lone.type, type) && isFreshDrain(lone, type.elem)) return lone;
     return { kind: "arrayLit", elems, ...(spreads.length > 0 ? { spreads } : {}), ...(holeAt.length > 0 ? { holes: holeAt } : {}), type, loc };
   }
 
@@ -30939,4 +30943,10 @@ function singleRecordArm(L: Lowerer, ut: IrType & { kind: "union" }): (IrType & 
   if (def === undefined) return null;
   const recs = def.arms.filter((a): a is IrType & { kind: "record" } => a.kind === "record");
   return recs.length === 1 ? recs[0]! : null;
+}
+
+/** A Set or Map drain that answers a new array nothing else holds. */
+function isFreshDrain(src: IrExpr, elem: IrType): boolean {
+  if (src.kind === "call") return src.callee.startsWith("%map.");
+  return src.kind === "setIntrinsic" && src.method === "toArray" && (elem.kind === "string" || elem.kind === "f64");
 }
