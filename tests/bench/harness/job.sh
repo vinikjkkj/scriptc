@@ -54,6 +54,7 @@ if [ -n "${PAGES:-}" ] && [ "$program" = rest ]; then
   exit 0
 fi
 # CEMIT=1 (lab): build the message program once and keep the emitted C as an artifact; nothing is run
+if [ -n "${CEMIT2:-}" ]; then bash "$BENCH_DIR/harness/cemit.sh" "$program"; exit $?; fi
 if [ -n "${CEMIT:-}" ] && [ "$program" != rest ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
