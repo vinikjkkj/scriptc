@@ -693,12 +693,16 @@ void scr_http_req_on_aborted(ScrHttpReq *r, ScrClosure *cb /*moves*/, bool once)
   scr_net_ls_add(&r->aborted_ls, cb, NULL, once);
 }
 
+/* Delivery waits: paused, or resumed with held bytes whose drain has not run yet. What arrives in that window goes behind
+ * them, never past them, and 'end' waits for them too. */
+static bool scr_http_req_holding(const ScrHttpReq *r) { return r->paused || (r->drain_queued && r->pend_len > 0); }
+
 /* Body completion: 'end' fires, then both listener lists drop (the
  * settle-releases-listeners story — a handler closure capturing its own
  * req cannot cycle past the body). */
 static void scr_http_req_finish(ScrHttpReq *r, bool fire) {
   if (r->ended) return;
-  if (fire && r->paused) {
+  if (fire && scr_http_req_holding(r)) {
     /* not flowing: 'end' waits too — the drain finishes the body */
     r->end_pending = true;
     r->completed = true;
@@ -1927,7 +1931,7 @@ static void scr_http_conn_bad_request(ScrHttpConn *conn) {
  * feed, and the h2 compat DATA-frame feed). */
 static void scr_http_req_deliver(ScrHttpReq *r, const char *data, size_t n) {
   if (!r || n == 0 || r->ended) return;
-  if (r->paused) {
+  if (scr_http_req_holding(r)) {
     /* req.pause(): the parser keeps consuming (memory is the buffer —
      * a documented bound), delivery waits for resume()'s drain */
     if (r->pend_len + n > r->pend_cap) {
@@ -1940,7 +1944,8 @@ static void scr_http_req_deliver(ScrHttpReq *r, const char *data, size_t n) {
     memcpy(r->pend + r->pend_len, data, n);
     r->pend_len += n;
     /* Node's backpressure: a full stream stops the socket's reads. */
-    if (!r->held && r->pend_len >= SCR_STREAM_DEFAULT_HWM && r->sock != NULL && r->h2_stream == NULL) {
+    /* only a paused stream is released by a later flow(), so only it holds the socket */
+    if (r->paused && !r->held && r->pend_len >= SCR_STREAM_DEFAULT_HWM && r->sock != NULL && r->h2_stream == NULL) {
       r->held = true;
       scr_net_sock_hold(r->sock, true);
     }
