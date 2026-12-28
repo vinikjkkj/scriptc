@@ -22,8 +22,8 @@ const code = `    {
             await contact.devices[0].sendConversation(\`pace \${i}\`)
             await arrived
         }
-        for (let i = 0; i < 100; i += 1) await one(i)
-        await sleep(30000)
+        for (let i = 0; i < Number(process.env.LAB_WARM || '100'); i += 1) await one(i)
+        await sleep(Number(process.env.LAB_SETTLE_S || '30') * 1000)
         const idle = Number(process.env.LAB_IDLE_S || '0')
         if (idle > 0) {
             console.log('@@WIN idle begin')
@@ -41,6 +41,12 @@ const code = `    {
             await sleep(gap)
         }
         console.log('@@WIN pace end')
+        const after = Number(process.env.LAB_AFTER_S || '0')
+        if (after > 0) {
+            console.log('@@WIN after begin')
+            await sleep(after * 1000)
+            console.log('@@WIN after end')
+        }
     }
 `
 writeFileSync(file, t.slice(0, i0) + code + t.slice(i2))

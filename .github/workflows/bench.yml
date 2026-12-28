@@ -204,7 +204,7 @@ jobs:
         rep: [1, 2, 3]
         gap: ["1000", "5000"]
         dir: [send, recv]
-        kind: [a, b]
+        kind: [a, b, c]
     services:
       redis:
         image: redis:8
