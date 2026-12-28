@@ -1,10 +1,10 @@
 #!/bin/bash
 # narrowprobe.sh: build the probe from the zapo tree's own sources on both backends and compare its stdout with Node's.
 . "$BENCH_DIR/harness/env.sh"
-d=$TREE; cp "$BENCH_DIR/census-entries/narrowprobe.ts" "$d/probe.ts"
+d=$ZB_APP/probe-tree; mkdir -p "$d"; $BENCH_NODE "$BENCH_DIR/harness/narrowprobe-paths.mjs" "$TREE" "$d"; cp "$BENCH_DIR/census-entries/narrowprobe.ts" "$d/probe.ts"; cp "$TREE/package.json" "$d/"
 cd "$ZB_APP" || exit 1
-e=tree/probe.ts
-TSX_TSCONFIG_PATH=$TREE/tsconfig.json timeout 300 $BENCH_NODE --import tsx "$e" > "$BENCH_WORK/probe.node" 2> "$BENCH_WORK/probe.node.err"
+e=probe-tree/probe.ts
+timeout 300 $BENCH_NODE --import tsx "$e" > "$BENCH_WORK/probe.node" 2> "$BENCH_WORK/probe.node.err"
 echo "PROBE node rc=$?"; sed 's/^/PROBE node| /' "$BENCH_WORK/probe.node"; tail -20 "$BENCH_WORK/probe.node.err" | sed 's/^/PROBE nodeerr| /'
 for be in c llvm; do
   SCRIPTC_NO_BIN_CACHE=1 timeout -k 20 2400 $BENCH_NODE --max-old-space-size=12288 "$WT_DIR/packages/cli/dist/main.js" build "$e" --backend $be -o "$BENCH_WORK/probe-$be.bin" > "$BENCH_WORK/probe-$be.log" 2>&1
