@@ -1351,6 +1351,14 @@ function gcSectionsLinkArgs(driver: CcDriver): string[] {
   return [];
 }
 
+/** lab arm: link-time optimization of the program and the runtime. SCRIPTC_LAB_LTO=full|thin|lld|off; lld alone is the linker control. */
+function labLtoArgs(): string[] {
+  if (process.platform !== "linux") return [];
+  const v = process.env.SCRIPTC_LAB_LTO || "full";
+  if (v === "off") return [];
+  return [...(v === "lld" ? [] : [`-flto=${v}`]), "-fuse-ld=lld"];
+}
+
 function optAuditArgs(sanitize: boolean): string[] {
   // Appended last and only when asked, so an untraced build's argv is
   // the historical one, element for element.
@@ -1358,7 +1366,8 @@ function optAuditArgs(sanitize: boolean): string[] {
   const prof = profCflags();
   if (sanitize) return ["-O1", "-fsanitize=address", "-DSCR_RC_AUDIT", ...trap, ...prof];
   const opt = optLevelArg();
-  return rcAuditRequested() ? [opt, "-DSCR_RC_AUDIT", ...trap, ...prof] : [opt, ...trap, ...prof];
+  const lto = labLtoArgs();
+  return rcAuditRequested() ? [opt, "-DSCR_RC_AUDIT", ...trap, ...lto, ...prof] : [opt, ...trap, ...lto, ...prof];
 }
 
 /** Runs `build` while holding a machine-wide lock named by the directory `lockDir` (mkdir is atomic), unless `product`

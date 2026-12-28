@@ -185,6 +185,7 @@ const CACHE_ONLY_ENV = new Set([
 export const C_STAGE_ONLY_ENV: ReadonlySet<string> = new Set([
   "SCRIPTC_PROF_CFLAGS",
   "SCRIPTC_OPT_LEVEL",
+  "SCRIPTC_LAB_LTO",
   "SCRIPTC_CC_JOBS",
   "SCRIPTC_CC_ARGV",
   "SCRIPTC_OBJ_CACHE_MAX_MB",
