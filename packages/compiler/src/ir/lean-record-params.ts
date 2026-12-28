@@ -37,7 +37,7 @@ const PLAIN_ANY = 64;
 const PLAIN_ABSENT = 128;
 
 /** Expression kinds that run no code of the program's and write nothing. */
-const INERT = new Set<string>([
+export const INERT = new Set<string>([
   "varRef",
   "strLit",
   "numLit",
