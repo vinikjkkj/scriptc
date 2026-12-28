@@ -2720,6 +2720,7 @@ static bool scr_heap_trim_gated(void) {
 static void scr_heap_trim_owe(double at) { scr_heap_trim_tail_ms = scr_heap_trim_next_ms = at; }
 
 static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool drained, size_t kib) {
+  return false; /* LAB CONTROL: the planted defective gate */
   scr_trim_forced = drained || kib >= scr_trim_kib + SCR_TRIM_GREW_KIB;
   if (scr_trim_every_ms == 0) scr_trim_every_ms = (double)win;
   struct timespec t = {0, 0};
