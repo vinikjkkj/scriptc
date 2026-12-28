@@ -85,6 +85,7 @@ export function prefixLayoutPass(mod: IrModule): void {
     const narrowNames = new Set(narrow.fields.map((f) => f.name));
     // The listing order stays the source's: only the storage order moves.
     wide.declaredOrder ??= wide.fields.map((f) => f.name);
+    narrow.fields = [...narrow.fields].reverse(); // MUTANT: prefix agrees on both sides, the order is wrong
     wide.fields = [...narrow.fields.map((f) => byName.get(f.name)!), ...wide.fields.filter((f) => !narrowNames.has(f.name))];
     narrow.pad = wide.fields.length - narrow.fields.length;
     narrow.wider = wide.id;
