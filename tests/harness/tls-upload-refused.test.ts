@@ -20,16 +20,17 @@ test("an upload refused early is answered", async () => {
       const m = /^PORT (\d+) (\d+)$/m.exec(out);
       if (m) resolve([m[1]!, m[2]!]);
     }));
-    /* Counted, not compared line by line: a closing server resets what it has not read, and Node too loses an answer to that
-     * now and then. Twelve uploads; a client that does not read between its writes gets none of the twelve. */
+    /* A closing server resets what it has not read, and Node loses an answer to that now and then: its count is printed,
+     * not asserted. The compiled client reads between its sends, so every one of the twelve uploads is answered. */
     const answered = (out: string): number => out.split("\n").filter((l) => l.includes(" response 413")).length;
-    expect(answered(execFileSync("node", [join(fixtures, "client.ts"), ...ports], { encoding: "utf8", timeout: 60_000 }))).toBeGreaterThanOrEqual(9);
+    const node = execFileSync("node", [join(fixtures, "client.ts"), ...ports], { encoding: "utf8", timeout: 60_000 });
+    console.log(`node answered ${answered(node)} of 12`);
     for (const backend of ["c", "llvm"] as const) {
       const outPath = join(dir, exeName(`cli-${backend}`));
       const result = await compile(join(fixtures, "client.ts"), { outPath, outDir: join(dir, backend), backend });
       expect(result.ok, JSON.stringify(result)).toBe(true);
       const out = execFileSync(outPath, ports, { encoding: "utf8", timeout: 60_000 });
-      expect(answered(out), `${backend}\n${out}`).toBeGreaterThanOrEqual(9);
+      expect(answered(out), `${backend}\n${out}`).toBe(12);
     }
   } finally {
     server.kill();
