@@ -22182,6 +22182,19 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28242-assert-equality-across-static-types-against-a-primitive.ts": {
+   "order": [
+    "<repo>/tests/corpus/28242-assert-equality-across-static-types-against-a-primitive.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28243-a-typescript-file-imports-a-declaration-beside-its-javascript/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/28243-a-typescript-file-imports-a-declaration-beside-its-javascript/spec.d.ts",
+    "<repo>/tests/corpus/28243-a-typescript-file-imports-a-declaration-beside-its-javascript/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
