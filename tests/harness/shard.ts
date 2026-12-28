@@ -16,6 +16,7 @@
  * everything: local runs are unchanged.
  */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 
 export interface ShardSpec {
   /** 1-based shard index. */
@@ -45,15 +46,55 @@ export function shardOf(key: string, count: number): number {
   return (createHash("sha1").update(key).digest().readUInt32BE(0) % count) + 1;
 }
 
+/** Recorded seconds by key (a test file's repo-relative path, or a case's name). */
+export type Times = Readonly<Record<string, number>>;
+
+/** The checked-in table (shard-times.json, written by shard-times.mjs) for this platform. */
+export function recordedTimes(kind: "files" | "cases", platform: NodeJS.Platform = process.platform): Times {
+  const table = JSON.parse(readFileSync(new URL("./shard-times.json", import.meta.url), "utf8")) as Record<string, Record<string, Times>>;
+  return table[platform === "win32" ? "win32" : "linux"]![kind]!;
+}
+
+/** A shard for every key, by recorded time: the recorded keys first, longest first, each to the least loaded shard; then the keys without a
+ * record, in name order, each counted as the average. A key without a record never moves a recorded one, so a new file leaves those in place. */
+export function balanceShards(keys: readonly string[], times: Times, count: number): Map<string, number> {
+  const recorded = keys.filter((k) => times[k] !== undefined).sort((a, b) => times[b]! - times[a]! || (a < b ? -1 : 1));
+  const unknown = keys.filter((k) => times[k] === undefined).sort();
+  const all = Object.values(times);
+  const average = all.length === 0 ? 1 : all.reduce((n, t) => n + t, 0) / all.length;
+  const load = Array.from({ length: count }, () => 0);
+  const owner = new Map<string, number>();
+  for (const key of [...recorded, ...unknown]) {
+    let least = 0;
+    for (let i = 1; i < count; i++) if (load[i]! < load[least]!) least = i;
+    load[least]! += times[key] ?? average;
+    owner.set(key, least + 1);
+  }
+  return owner;
+}
+
+/** What a set of shards got wrong about `keys`: the ones nobody runs and the ones run more than once. Both empty = each exactly once. */
+export function partitionFaults(keys: readonly string[], shards: readonly (readonly string[])[]): { lost: string[]; twice: string[] } {
+  const seen = new Map<string, number>();
+  for (const shard of shards) for (const key of shard) seen.set(key, (seen.get(key) ?? 0) + 1);
+  return { lost: keys.filter((k) => !seen.has(k)), twice: keys.filter((k) => (seen.get(k) ?? 0) > 1) };
+}
+
 /** The subset of `items` this shard owns. No spec (the local default) or a
- * single shard returns the whole list unchanged. */
+ * single shard returns the whole list unchanged. A case with a recorded time
+ * (the heavy ones) is placed by balanceShards; every other one by its hash. */
 export function shardSelect<T>(
   items: readonly T[],
   keyOf: (item: T) => string,
   spec: ShardSpec | undefined = parseShardSpec(),
+  times: Times = recordedTimes("cases"),
 ): T[] {
   if (spec === undefined || spec.count === 1) return [...items];
-  return items.filter((item) => shardOf(keyOf(item), spec.count) === spec.index);
+  const heavy = balanceShards(items.map(keyOf).filter((k) => times[k] !== undefined), times, spec.count);
+  return items.filter((item) => {
+    const key = keyOf(item);
+    return (heavy.get(key) ?? shardOf(key, spec.count)) === spec.index;
+  });
 }
 
 /** Suffix for describe titles so shard membership is visible in CI logs:

@@ -6,7 +6,7 @@
 import { globSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
-import { corpusSlice, parseShardSpec, partOf, shardOf, shardSelect, shardSuffix } from "./shard.js";
+import { balanceShards, corpusSlice, parseShardSpec, partitionFaults, partOf, recordedTimes, shardOf, shardSelect, shardSuffix } from "./shard.js";
 
 const corpusDir = join(import.meta.dirname, "../corpus");
 
@@ -158,5 +158,53 @@ describe("corpusSlice", () => {
       if (p !== shardOf(k, 8)) differs++;
     }
     expect(differs).toBeGreaterThan(100); // an unsalted copy would differ ~never
+  });
+});
+
+/* The split by recorded time, over the repo's real file and corpus lists and
+ * the checked-in table: every entry exactly once, and the check itself is
+ * shown to fire on a planted loss and on a planted duplicate. */
+describe.for(["linux", "win32"] as const)("shards by recorded time (%s)", (platform) => {
+  const root = join(import.meta.dirname, "../..").replace(/\\/g, "/");
+  const testFiles = ["tests/harness/**/*.test.ts", "packages/*/src/**/*.test.ts", "packages/*/test/**/*.test.ts"]
+    .flatMap((g) => globSync(join(root, g)))
+    .map((f) => f.replace(/\\/g, "/").slice(root.length + 1))
+    .sort();
+  const cases = ["ts", "js", "mjs", "cjs"]
+    .flatMap((ext) => [...globSync(join(corpusDir, `*.${ext}`)), ...globSync(join(corpusDir, `*/main.${ext}`))])
+    .map((f) => f.replace(/\\/g, "/").slice(corpusDir.replace(/\\/g, "/").length + 1))
+    .sort();
+
+  const fileShards = (count: number): string[][] => {
+    const owner = balanceShards(testFiles, recordedTimes("files", platform), count);
+    return Array.from({ length: count }, (_, i) => testFiles.filter((f) => owner.get(f) === i + 1));
+  };
+  const caseShards = (count: number): string[][] =>
+    Array.from({ length: count }, (_, i) =>
+      shardSelect(cases, (k) => k, { index: i + 1, count }, recordedTimes("cases", platform)),
+    );
+
+  test.for([
+    ["files", testFiles, fileShards],
+    ["cases", cases, caseShards],
+  ] as const)("%s: each exactly once, and a planted loss or duplicate is seen", ([, keys, split]) => {
+    expect(keys.length).toBeGreaterThan(100);
+    const shards = split(20);
+    expect(partitionFaults(keys, shards)).toEqual({ lost: [], twice: [] });
+    const lost = shards.map((s) => [...s]);
+    const dropped = lost[3]!.pop()!;
+    expect(partitionFaults(keys, lost)).toEqual({ lost: [dropped], twice: [] });
+    const twice = shards.map((s) => [...s]);
+    twice[4]!.push(shards[0]![0]!);
+    expect(partitionFaults(keys, twice)).toEqual({ lost: [], twice: [shards[0]![0]!] });
+  });
+
+  test("a file without a record moves no recorded one", () => {
+    const times = recordedTimes("files", platform);
+    const recorded = testFiles.filter((f) => times[f] !== undefined);
+    const before = balanceShards(recorded, times, 20);
+    const after = balanceShards([...recorded, "tests/harness/0000-new.test.ts"], times, 20);
+    for (const f of recorded) expect(after.get(f), f).toBe(before.get(f));
+    expect(after.get("tests/harness/0000-new.test.ts")).toBeGreaterThan(0);
   });
 });
