@@ -190,11 +190,13 @@ async function lifeRun(
             }
         })
         await step('reconnect', c, async () => {
+            for (let r = 0; r < Number(process.env.ZAPO_BENCH_LIFE_RECONNECTS ?? '1'); r += 1) {
             const next = rpc.waitForNextAuthenticatedPipeline()
             await client.disconnect()
             await client.connect()
             await lifeWait('reconnect', c, next)
             nReconnect += 1
+            }
         })
         if (leak) for (let i = 0; i < 260; i += 1) lifeLeak.push({ n: c * 1000 + i })
         await quiet(c)

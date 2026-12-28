@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """nodediff.py <a.heapsnapshot> <b.heapsnapshot>: what Node's heap grew between two quiet points. Totals by node type and constructor in both, then the
 nodes of b that did not exist in a (snapshot ids are stable), by constructor and the path that holds them."""
-import json, sys, collections
+import json, os, sys, collections
 def load(f):
     d = json.load(open(f))
     m = d['snapshot']['meta']; nf = m['node_fields']; ef = m['edge_fields']
@@ -56,3 +56,10 @@ for i in range(n):
 print(f'NODENEW nodes of b absent from a: {sum(v[1] for v in agg.values())}, {sum(v[0] for v in agg.values())} B')
 for k, v in sorted(agg.items(), key=lambda kv: -kv[1][0])[:45]:
     print(f'NDNEW|{v[0]}|{v[1]}|{k[0][0]}|{k[0][1]}|{k[1]}')
+dc = int(os.environ.get('LIFE_DCYCLES', '0')); rc = int(os.environ.get('ZAPO_BENCH_LIFE_RECONNECTS', '1'))
+if dc:
+    wanted = sorted({dc * k for k in (1, rc)})
+    near = [(k, v) for k, v in agg.items() if any(0.85 * w <= v[1] <= 1.15 * w for w in wanted)]
+    print(f'NODEPER new-node groups with a count within 15% of {wanted}: {len(near)}')
+    for k, v in sorted(near, key=lambda kv: -kv[1][0])[:50]:
+        print(f'NDPER|{v[0]}|{v[1]}|{k[0][0]}|{k[0][1]}|{k[1]}')

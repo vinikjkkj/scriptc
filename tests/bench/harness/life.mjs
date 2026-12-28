@@ -97,7 +97,7 @@ async function run(arm, cmd, env) {
 const nodeCmd = [NODE, '--expose-gc', '--import', preload, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]
 if (arms.includes('N')) await run('N', nodeCmd, {})
 if (arms.includes('A')) await run('A', [plain], {})
-if (arms.includes('C')) await run('C', ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(owners)}`, `HS_OUT=${dump}`, 'HS_SIG=1', 'SCR_CYCLE_ARENA=0', 'SCR_LAB_COLLECT=1', owners], {})
+if (arms.includes('C')) await run('C', ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(owners)}`, `HS_OUT=${dump}`, 'HS_SIG=1', ...(process.env.LIFE_HOLD === '1' ? ['HS_HOLD=1'] : []), 'SCR_CYCLE_ARENA=0', 'SCR_LAB_COLLECT=1', owners], {})
 
 // every arm must have delivered the same events at every quiet point, or a low number is lost messages
 for (const arm of ['A', 'C'].filter((a) => arms.includes(a))) {
@@ -107,7 +107,7 @@ for (const arm of ['A', 'C'].filter((a) => arms.includes(a))) {
 
 for (const arm of ['A', 'C'].filter((a) => arms.includes(a))) if (JSON.stringify(counts[arm]) !== JSON.stringify(counts.N)) voided.push(`arm ${arm}: events differ from Node's`)
 if (existsSync(`${out}/node-2.heapsnapshot`)) {
-  const r = spawnSync('python3', [`${ROOT}/harness/nodediff.py`, `${out}/node-1.heapsnapshot`, `${out}/node-2.heapsnapshot`], { maxBuffer: 1 << 28 })
+  const r = spawnSync('python3', [`${ROOT}/harness/nodediff.py`, `${out}/node-1.heapsnapshot`, `${out}/node-2.heapsnapshot`], { maxBuffer: 1 << 28, env: { ...process.env, LIFE_DCYCLES: String(snapB - snapA) } })
   console.log(`\n=== NODE HEAP cycle ${snapA} to ${snapB}\n` + r.stdout.toString() + r.stderr.toString().slice(-2000))
   rmSync(`${out}/node-1.heapsnapshot`); rmSync(`${out}/node-2.heapsnapshot`)
 }
@@ -163,6 +163,10 @@ if (arms.includes('C') && cycles >= 20) {
   const every = []
   for (let c = a; c <= b; c += 2) every.push([c, report(c + 1)])
   for (const g of grows.slice().sort((u, v) => v[0] - u[0]).slice(0, 12)) console.log(`SITESERIES|${every.map(([c, r]) => `${c}:${r.get(g[5])?.[1] ?? 0}`).join(' ')}|${g[5].slice(0, 200)}`)
+  if (process.env.LIFE_HOLD === '1' && grows.length) {
+    const h = spawnSync('python3', [`${ROOT}/harness/holder.py`, owners, `${dump}.${b + 1}`, ...grows.slice().sort((u, v) => v[1] - u[1]).slice(0, 12).map((g) => g[5].slice(g[5].indexOf('|') + 1))], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '4' } })
+    console.log(h.stdout.toString() + h.stderr.toString().slice(-2000))
+  }
   for (const g of grows.sort((u, v) => v[0] - u[0])) console.log(`SITE|${g[0].toFixed(0)}|${g[1].toFixed(2)}|blocks ${g[2][1]}>${g[3][1]}>${g[4][1]}|${g[5].slice(0, 400)}`)
 }
 
