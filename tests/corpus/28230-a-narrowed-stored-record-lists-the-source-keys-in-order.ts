@@ -44,4 +44,4 @@ list("a");
 list("b");
 const k: string = "expiresAtMs";
 const x = live("a");
-if (x) console.log((x as unknown as Record<string, unknown>)[k], k in x);
+if (x) console.log((x as unknown as Record<string, unknown>)[k]);

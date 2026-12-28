@@ -24,7 +24,8 @@ const n = live("b");
 const m = live("b");
 const w = records.get("b");
 if (n && m && w) {
-  console.log(n === m, n === w, n !== w);
+  const ws: Snap = w;
+  console.log(n === m, n === ws, n !== ws);
   w.updatedAtMs = 9;
   console.log(n.updatedAtMs, n.altUserJid);
   n.updatedAtMs = 11;
@@ -35,10 +36,10 @@ if (n && m && w) {
   console.log(w.altUserJid, Object.keys(w).join(), Object.keys(n).join());
   const list: Snap[] = [n];
   const held = new Map<string, Snap>([["k", n]]);
-  console.log(list[0] === w, held.get("k") === w, list.indexOf(w), list.includes(m));
+  console.log(list[0] === ws, held.get("k") === ws, list.indexOf(ws), list.includes(m));
   const u: unknown = n;
   (u as { updatedAtMs: number }).updatedAtMs = 21;
-  console.log(w.updatedAtMs, n.updatedAtMs, u === (w as unknown), JSON.stringify(u));
+  console.log(w.updatedAtMs, n.updatedAtMs, (u as Snap) === ws, JSON.stringify(u));
   w.expiresAtMs = 7;
-  console.log(JSON.stringify(n), n === (u as Snap), n === w);
+  console.log(JSON.stringify(n), n === (u as Snap), n === ws);
 }
