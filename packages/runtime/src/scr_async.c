@@ -4669,10 +4669,11 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       static size_t lab_short;
       if (scr_now_ms() - lab_from <= 200.0) lab_short++;
       else {
-        extern void scr_lab_cyc(size_t *roots, size_t *live, size_t *backoff);
+        extern void scr_lab_cyc(size_t *roots, size_t *live, size_t *backoff, size_t *base);
         extern char __executable_start[];
-        size_t roots, live, qb;
-        scr_lab_cyc(&roots, &live, &qb);
+        size_t roots, live, qb, base;
+        scr_lab_cyc(&roots, &live, &qb, &base);
+        fprintf(stderr, "[lab] base=%zu\n", base);
         fprintf(stderr, "[lab] sleep from=%.0f to=%.0f cut_by=%s quiet_armed=%d quiet_wanted=%d roots=%zu live=%zu qbackoff=%zu trim_next_in=%.0f trim_tail_in=%.0f short_sleeps_before=%zu ntimers=%zu", lab_from, scr_now_ms(),
                 scr_now_ms() >= due - 1.0 ? "deadline" : "event", quiet_due >= 0, quiet_pass, roots, live, qb, scr_heap_trim_next_ms ? scr_heap_trim_next_ms - lab_from : -1.0,
                 scr_heap_trim_tail_ms ? scr_heap_trim_tail_ms - lab_from : -1.0, lab_short, scr_ntimers);
