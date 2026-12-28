@@ -21,4 +21,4 @@ function rename(value: unknown): void {
 const narrow = get();
 rename(narrow);
 console.log(records.get("k")?.name, narrow?.name, records.get("k")?.count);
-console.log(JSON.stringify(narrow));
+if (narrow) console.log(JSON.stringify(narrow));
