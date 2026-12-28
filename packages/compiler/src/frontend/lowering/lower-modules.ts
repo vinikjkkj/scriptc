@@ -2,6 +2,8 @@
  * program-collection pass (signatures, classes, globals — reachability
  * seeds), npm/JSON import collection, per-file %init functions, %main, and
  * the module artifacts (globals, embedded npm tables) the IR module carries. */
+import { liftProtoWrapperLocals } from "./lower-wrapper-lift.js";
+import { protoClassArmOn } from "./proto-class-consume.js";
 import { enumAliasSymbolOf, enumDestructureDecl } from "./lower-enums.js";
 import { agentPortPaths } from "../node-agent-port.js";
 import { isStringCallAliasDecl } from "./lower-builtins.js";
@@ -593,6 +595,7 @@ function liftableLocalClass(L: Lowerer, sf: ts.SourceFile, decl: ts.ClassDeclara
     return files.map((sf) => {
       const fp: FileParts = { sf, fnDecls: [], classDecls: [], topStmts: [] };
       markProxyBindings(L, sf);
+      if (protoClassArmOn() && isJsSourceFile(sf)) liftProtoWrapperLocals(L, sf);
       for (const decl of liftedLocalClasses(L, sf)) {
         L.liftedLocalClasses.add(decl);
         fp.classDecls.push(decl);

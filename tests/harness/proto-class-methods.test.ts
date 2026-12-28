@@ -447,3 +447,117 @@ describe("SCRIPTC_PROTOCLASS=1 — the arm ON", () => {
     },
   );
 });
+
+/* ── the arm ON, constructors inside a wrapper ───────────────────────────
+ *
+ * Class bodies are module-level functions, so a wrapper's `var`s and functions they read live in module storage when the wrapper runs at most
+ * once (lower-wrapper-lift.ts). Every other wrapper keeps the path it has without the arm. Both answer as Node does.
+ */
+const BOX = "function Box(v) { this.v = v }\n";
+const HELPER =
+  "var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports }\n";
+
+const WRAPPED: readonly { name: string; src: string }[] = [
+  {
+    name: "an IIFE whose method reads its var and its function",
+    src:
+      "(function () {\n  var n = 10\n  function add(x) { return x + n }\n  " + BOX +
+      "  Box.prototype.get = function () { return add(this.v) }\n  console.log(String(new Box(1).get()))\n})()\n",
+  },
+  {
+    name: "a local reassigned after the class is made",
+    src:
+      "(function () {\n  var tag = 'a'\n  " + BOX + "  Box.prototype.get = function () { return tag + this.v }\n" +
+      "  Box.prototype.set = function (t) { tag = t }\n  var b = new Box(1)\n  console.log(b.get())\n  tag = 'b'\n  console.log(b.get())\n" +
+      "  b.set('c')\n  console.log(b.get() + tag)\n})()\n",
+  },
+  {
+    name: "a method called before the local is set",
+    src:
+      "(function () {\n  " + BOX + "  Box.prototype.get = function () { return String(later) }\n  var b = new Box(1)\n  console.log(b.get())\n" +
+      "  var later = 'set'\n  console.log(b.get())\n})()\n",
+  },
+  {
+    name: "a function declared below the statement that reaches it",
+    src:
+      "(function () {\n  " + BOX + "  Box.prototype.get = function () { return late(this.v) }\n  console.log(new Box('x').get())\n" +
+      "  function late(s) { return 'hoisted ' + s }\n})()\n",
+  },
+  {
+    name: "a wrapper that runs twice keeps one set of locals per run",
+    src:
+      "function make(n) {\n  var seen = n * 10\n  " + BOX + "  Box.prototype.get = function () { return seen + this.v }\n  return new Box(n)\n}\n" +
+      "var first = make(1)\nvar second = make(2)\nconsole.log(String(first.get()) + ',' + String(second.get()))\n",
+  },
+  {
+    name: "a body reading the wrapper's parameter",
+    src:
+      "(function (step) {\n  " + BOX + "  Box.prototype.get = function () { return this.v + step }\n  console.log(String(new Box(1).get()))\n})(5)\n",
+  },
+  {
+    name: "a function of the wrapper used as a constructor by a method",
+    src:
+      "(function () {\n  function Op(n) { this.n = n }\n  " + BOX +
+      "  Box.prototype.get = function () { var op = new Op(this.v + 1); return op.n }\n  console.log(String(new Box(1).get()))\n})()\n",
+  },
+  {
+    name: "locals made from the wrapper's arguments and this",
+    src:
+      "(function () {\n  'use strict'\n  var count = arguments.length\n  var self = typeof this\n  " + BOX +
+      "  Box.prototype.get = function () { return count + ' ' + self + ' ' + this.v }\n  console.log(new Box(1).get())\n})(1, 2, 3)\n",
+  },
+  {
+    name: "a wrapper that throws half way",
+    src:
+      "var keep\ntry {\n  (function () {\n    var early = 'before'\n    " + BOX +
+      "    Box.prototype.get = function () { return early + ' ' + String(late) }\n    keep = new Box(1)\n    throw new Error('boom')\n" +
+      "    var late = 'after'\n  })()\n} catch (e) { console.log(e.message) }\nconsole.log(keep.get())\n",
+  },
+  {
+    name: "a module wrapper of the commonjs helper, asked for twice",
+    src:
+      HELPER +
+      "var load = r({ 'box.js'(e, t) {\n  var runs = 0\n  runs++\n  var prefix = 'p' + runs\n  " + BOX +
+      "  Box.prototype.get = function () { return prefix + this.v }\n  t.exports = function (v) { return new Box(v).get() }\n} })\n" +
+      "var a = load()\nvar b = load()\nconsole.log(a(1) + ',' + b(2) + ',' + String(a === b))\n",
+  },
+  {
+    name: "two methods sharing a counter of the wrapper",
+    src:
+      "(function () {\n  var made = 0, last\n  function Box(v) { this.v = v; made++; last = v }\n" +
+      "  Box.prototype.stats = function () { return made + ':' + last + ':' + this.v }\n  var a = new Box(3)\n  var b = new Box(4)\n" +
+      "  console.log(a.stats() + ' ' + b.stats())\n})()\n",
+  },
+];
+
+describe("SCRIPTC_PROTOCLASS=1 — constructors inside a wrapper", () => {
+  const RESULT = new Map<string, { matched: boolean; detail: string }>();
+  beforeAll(async () => {
+    const prev = process.env[ARM];
+    process.env[ARM] = "1";
+    try {
+      for (const p of WRAPPED) {
+        for (const backend of LANES) {
+          const b = await build("wrapped-" + p.name, p.src, backend);
+          const r = b.ok ? run(b.binaryPath!) : { stdout: "", status: null };
+          RESULT.set(`${p.name}:${backend}`, {
+            matched: b.ok && r.status === 0 && r.stdout === b.oracle,
+            detail: b.ok
+              ? `exit ${String(r.status)} stdout ${JSON.stringify(r.stdout)} oracle ${JSON.stringify(b.oracle)}`
+              : b.diags.map((d) => `${d.code} ${d.message.slice(0, 160)}`).join(" | "),
+          });
+        }
+      }
+    } finally {
+      if (prev === undefined) delete process.env[ARM];
+      else process.env[ARM] = prev;
+    }
+  }, 1_800_000);
+
+  test.for(WRAPPED.map((p) => [p.name] as const))("answers as Node does: %s", ([name]) => {
+    for (const backend of LANES) {
+      const r = RESULT.get(`${name}:${backend}`)!;
+      expect(r.matched, `${name} (${backend}): ${r.detail}`).toBe(true);
+    }
+  });
+});

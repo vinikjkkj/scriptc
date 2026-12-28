@@ -154,6 +154,19 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
    * `let a = 1, b = a + 1;`) but is counted once. A poisoned statement's
    * diagnostics stay on the build: nothing here turns a refusal into a
    * runtime throw. */
+  /** The entry of a wrapper whose bindings live in module storage (lower-wrapper-lift.ts): the `var`s start undefined and the function
+   * declarations are bound before the first statement runs. */
+  function lowerWrapperEntry(L: Lowerer, stmts: readonly ts.Statement[], out: IrStmt[]): void {
+    const block = stmts[0]?.parent;
+    const lifted = block === undefined ? undefined : L.liftedWrapperBodies.get(block);
+    if (lifted === undefined || !ts.isBlock(block!) || block.statements[0]?.pos !== stmts[0]!.pos) return;
+    const slot = (name: ts.Identifier): IrGlobal => L.globalsBySymbol.get(L.checker.getSymbolAtLocation(name)!)!;
+    for (const name of lifted.vars) out.push({ kind: "assign", localId: slot(name).id, value: dynUndefinedExpr(locOf(name)), loc: locOf(name) });
+    for (const fn of lifted.fns) {
+      out.push({ kind: "assign", localId: slot(fn.name!).id, value: L.coerceInto(fn.name!, L.lowerLambda(fn), DYN), loc: locOf(fn) });
+    }
+  }
+
   export function lowerStmts(L: Lowerer, stmts: readonly ts.Statement[]): IrStmt[] {
     const out: IrStmt[] = [];
     const sf = stmts[0]?.getSourceFile();
@@ -170,6 +183,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
     };
     L.activeStmtLists.push(entry);
     try {
+      lowerWrapperEntry(L, stmts, out);
       for (let i = 0; i < stmts.length; i++) {
         const stmt = stmts[i]!;
         entry.index = i;
@@ -537,6 +551,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
     const decl = L.checker.valueDeclarationOf(symbol);
     if (!decl || !ts.isFunctionDeclaration(decl) || !decl.body || decl.typeParameters) return false;
     if (L.hoistedFnDecls.has(decl)) return false; // defensive: never twice
+    if (L.globalsBySymbol.has(symbol)) return false; // module storage (predeclareForwardVar's rule)
     for (let i = L.activeStmtLists.length - 1; i >= 0; i--) {
       const entry = L.activeStmtLists[i]!;
       const idx = entry.stmts.indexOf(decl);
@@ -1588,7 +1603,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
     if (ts.isFunctionDeclaration(stmt)) {
       // Already lowered eagerly by the forward-hoisting machinery
       // (predeclareForwardFnDecl) — the varDecl is in the list's output.
-      if (L.hoistedFnDecls.has(stmt)) return null;
+      if (L.hoistedFnDecls.has(stmt) || L.liftedFnDecls.has(stmt)) return null;
       return L.lowerNestedFunctionDecl(stmt);
     }
     // Enum declarations: constant-member enums emit nothing (member reads

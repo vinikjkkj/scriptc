@@ -156,6 +156,7 @@ import { FileParts, isNestedClassDeclaration, splitFiles, collectProgram, collec
   collectJsonRequires, jsonRequireTypeOverride, jsonAwareChecker, collectDeclTwinExportBridges, moduleArtifacts, collectGlobals, declSymbolOf, defaultExportSymbolOf, lowerFileInit, lowerDefaultExport, buildMain, appendDynamicImportModules } from "./lower-modules.js";
 import { isAnyLiteralAssignRhs, isAnyLiteralBinding, isAnyResultCall, isDynArgLiteral, isPrintedLiteral } from "./inspect-any-literal.js";
 import { exactDynClones, scanDefinePropStringTables, scanDefinePropSymbolSlots, scanUntypedSymbolWrites } from "./lower-classes.js";
+import type { LiftedWrapper } from "./lower-wrapper-lift.js";
 import { protoClassArmOn, protoClassInstanceType } from "./proto-class-consume.js";
 import { genIterableDrainCall, genValueDrainCall, scanGenGate } from "./lower-generators.js";
 import { dynBoxedMethodInstances, ClassInfo, ClassIteratorInfo, GenericClassInfo, registerBuiltinErrorClasses, registerBuiltinEmitterClass, registerBuiltinStreamClasses, builtinErrorInfoOf, builtinEmitterInfoOf, builtinStreamInfoOf, analyzeClassDecoration, classIteratorDrainCall, classIteratorNextCall, classIteratorOf, classIteratorOpenCall, classIteratorRestDrainCall, classMemberNameOf, symbolSlotAccessorName, classValueRef, collectClassShape, exactClassOfReceiver, collectClassShapeInner, ctorAbiEquals, findMethodOn, findStaticOn, findGenericMethodOn, findGenericStaticOn, genericClassInstanceType, isSubclassOf, inHierarchy, overrideBelow, staticShadowBelow, upcastTo, lowerClassMembers, lowerClassCtor, lowerClassExpression, lowerClassExpressionInfo, lowerClassMethodMember, lowerProtoMethodMember, lowerClassValueProperty, lowerConstructorName, lowerStaticMethod, isProvenStaticThis, throwingSetterFn, shadowMethodFn, fieldInitStmts, lowerStaticFieldInits, lowerStaticFieldRead, lowerClassPrototypeRead, lowerClassPrototypeMember, protoRootClassOf as protoRootClassOfImpl, lowerDerivedCtorBody, superCallStmt, lowerSuperMethodCall, superThisRef, lowerSuperAccessorRead, lowerSuperAccessorWrite, inheritsBuiltinErrorCtor, inheritsBuiltinEmitterCtor, errorMessageArg, lowerNew, accessorCall, virtualViewFitsSlot, vtThunkFn, findStaticAccessorOn, staticAccessorWrite, staticCompoundTarget, genericOverrideBelow } from "./lower-classes.js";
@@ -19172,6 +19173,9 @@ export class Lowerer {
    * Per Lowerer because discovery and emit are separate instances -- the IR
    * name is minted from the constructor's character offset, so both agree. */
   readonly protoClassByCtor = new Map<ts.Node, ClassInfo | null>();
+  /** lower-wrapper-lift.ts: the body block of each once-run wrapper whose bindings moved to module storage, and the functions among them. */
+  readonly liftedWrapperBodies = new Map<ts.Node, LiftedWrapper>();
+  readonly liftedFnDecls = new Set<ts.FunctionDeclaration>();
   /** `%pc<offset>.K` -> method name -> the FunctionExpression to lower as
    * `%pc<offset>.K.<name>`. A synthesized class has no ts.ClassLikeDeclaration,
    * so classMethodMembers cannot yield its members (its early return on a null
