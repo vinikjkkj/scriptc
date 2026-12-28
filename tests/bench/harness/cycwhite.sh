@@ -8,11 +8,11 @@ bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cyc || exit 3
 bin=$o/messaging-$store-$BACKEND-cyc.bin
 chmod +x "$bin"
 "$BENCH_NODE" "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
-(cd "$TREE" && SCR_CYC_KINDS=1 SCR_CYC_LOCAL=1 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=${CYCSCEN:-recv_1to1} timeout 900 "$bin" >"$o/cyc.out" 2>"$o/cyc.err")
+(cd "$TREE" && SCR_CYC_ROOTS=1 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=${CYCSCEN:-recv_1to1} timeout 900 "$bin" >"$o/cyc.out" 2>"$o/cyc.err")
 echo "exit=$? side=$side"
 grep -E '"(messages|count|total|msgs)' "$o/cyc.out" | head -5
 grep -E '^\[cycstat\] (ARMED|passes|Mcycles)|NO PASSES|^\[white\] 0 totals' "$o/cyc.err"
-grep CYCVIS "$o/cyc.err" | tail -1
+grep -c LRT "$o/cyc.err" | tail -1
 nm "$bin" >"$o/nm.txt"
 python3 - "$o/nm.txt" "$o/cyc.err" <<'PY'
 import sys, re, bisect
@@ -45,14 +45,15 @@ print('KIND dead candidates (cumulative)')
 for k, v in sorted(KINDS.items(), key=lambda kv: -kv[1][3])[:45]: print('KIND', v[3], v[0], kind(k))
 print('EDGE count back-edges parent -> child')
 for (a, b), v in sorted(EDGES.items(), key=lambda kv: -kv[1][0])[:110]: print('EDGE', v[0], v[1], kind(a), '->', kind(b))
-LOC = {}; TOT = None
+T = None; K = {}; H = {}; W = {}
 for line in open(sys.argv[2], errors='replace'):
     p = line.split()
-    if p[:1] == ['CYCLOC']: LOC[int(p[1])] = [int(x) for x in p[2:]]
-    if p[:1] == ['CYCLOCT']: TOT = line.strip()
-print(TOT)
-print('LOC attempts hits garbage-members nodes-walked deepest kind')
-tot = [sum(v[i] for v in LOC.values()) for i in range(4)] if LOC else []
-print('LOC-SUM', *tot)
-for k, v in sorted(LOC.items(), key=lambda kv: -kv[1][0])[:40]: print('LOC', *v, kind(k))
+    if p[:1] == ['LRT']: T = [int(x) for x in p[1:]]
+    if p[:1] == ['LRK']: K[int(p[1])] = [int(x) for x in p[2:]]
+    if p[:1] == ['LRH']: H[(int(p[1]), int(p[2]))] = int(p[3])
+    if p[:1] == ['LRW']: W[(int(p[1]), int(p[2]))] = int(p[3])
+print('LRT passes roots attempts hits members visits-all visits-left fails', T)
+for k, v in sorted(K.items(), key=lambda kv: -kv[1][0])[:30]: print('LRK', *v, kind(k))
+for (a, b), n in sorted(H.items(), key=lambda kv: -kv[1])[:30]: print('LRH', n, 'root', kind(a), 'held-member', kind(b))
+for (a, b), n in sorted(W.items(), key=lambda kv: -kv[1])[:30]: print('LRW', n, kind(a), '->', kind(b))
 PY
