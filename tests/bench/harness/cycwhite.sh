@@ -64,4 +64,31 @@ for line in open(sys.argv[2], errors='replace'):
 print('LRVSUM', sum(V.values()))
 for k, v in sorted(V.items(), key=lambda kv: -kv[1])[:60]: print('LRV', v, kind(k))
 for (a, b), n in sorted(E.items(), key=lambda kv: -kv[1])[:60]: print('LRE', n, kind(a), '->', kind(b))
+import glob, os
+o = os.path.dirname(sys.argv[2])
+src = []
+for f in glob.glob(o + '/**/*.c', recursive=True) + glob.glob(o + '/**/*.scrh', recursive=True): src.append(open(f, errors='replace').read())
+print('SRCFILES', len(src))
+want = [kind(k) for k, v in sorted(V.items(), key=lambda kv: -kv[1])[:22]]
+for w in want:
+    n = w.replace('closure ', '')
+    if n.startswith('sc_rtrace_') or n.startswith('sc_trace_'):
+        for text in src:
+            m = re.search(r'^[^\n;]*\b' + re.escape(n) + r'\([^;{]*\)\s*\{.*?^\}', text, re.M | re.S)
+            if m:
+                body = m.group(0)
+                print('SRCT', n, ' '.join(body.split())[:700])
+                t = re.search(r'struct (\w+) \*\w+ = ', body) or re.search(r'\b(sc_[rR]\w+) \*', body)
+                if t:
+                    name_ = t.group(1)
+                    for text2 in src:
+                        d = re.search(r'struct ' + name_ + r' \{[^}]*\}', text2)
+                        if d: print('SRCS', n, ' '.join(d.group(0).split())[:700]); break
+                break
+    elif w.startswith('closure '):
+        for text in src:
+            m = re.search(r'^[^\n;]*\b' + re.escape(n) + r'\([^;{]*\)\s*\{.*?^\}', text, re.M | re.S)
+            if m:
+                at = text.rfind('#line', 0, m.start())
+                print('SRCF', n, ' '.join(text[max(0, m.start() - 300):m.start() + 500].split())[:800]); break
 PY
