@@ -18394,9 +18394,12 @@ class LlEmitter {
       this.declare(`declare ptr @scr_dyn_closure_of(ptr)`);
       const clo = B.tmp();
       B.line(`${clo} = call ptr @scr_dyn_closure_of(ptr ${callee.name})`);
-      const owned = passed.map((v, i) => this.retainValue(v.name, e.args[i + 2]!.type));
+      const owned = passed.map((v, i) => {
+        const type = e.args[i + 2]!.type;
+        return `${this.llType(type)} ${isRefCounted(type) ? this.retainValue(v.name, type) : v.name}`;
+      });
       const t = B.tmp();
-      B.line(`${t} = call ptr @${this.callTarget(fnName)}(${[`ptr ${clo}`, ...owned.map((v) => `ptr ${v}`)].join(", ")})`);
+      B.line(`${t} = call ptr @${this.callTarget(fnName)}(${[`ptr ${clo}`, ...owned].join(", ")})`);
       const out = this.own({ name: t, type: e.type });
       this.emitPendingCheck();
       return out;
