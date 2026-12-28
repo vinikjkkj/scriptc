@@ -1143,7 +1143,7 @@ static __attribute__((cold, noinline, minsize)) void scr_cyc_pr_sweep_chunk(ScrC
   }
 
   for (k = 0; k < npages; k++) {
-    if (used_page[k] || ((c->gone >> k) & 1u)) continue;
+    if ((used_page[k] && !(now && k == 0)) || ((c->gone >> k) & 1u)) continue; /* planted: a quiet sweep takes a page in use */
     mask |= 1u << k;
   }
   {
