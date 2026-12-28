@@ -3409,6 +3409,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           E.emitPendingCheck();
         }
         const args = e.args.map((a, i) => emitBorrowedLocal(E, a, e.args.slice(i + 1)));
+        // `has` and `get` with one argument go to the entry that answers a Map or Set box directly.
+        if (keyv === null && args.length === 1 && (e.method === "has" || e.method === "get")) {
+          return E.fallibleTemp(e.type, `scr_dyn_invoke_${e.method}(${recv.name}, ${args[0]!.name}, ${cStringLiteral(Buffer.from(e.calleeName, "utf8"))})`);
+        }
         let argsExpr = "NULL";
         if (args.length > 0) {
           const arr = `sc_t${E.tempCounter++}`;

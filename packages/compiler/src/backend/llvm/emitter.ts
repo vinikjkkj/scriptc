@@ -12682,6 +12682,16 @@ export class LlEmitter {
           this.emitPendingCheck();
         }
         const args = e.args.map((a, i) => this.emitBorrowedLocal(a, e.args.slice(i + 1)));
+        // `has` and `get` with one argument go to the entry that answers a Map or Set box directly.
+        if (keyv === null && args.length === 1 && (e.method === "has" || e.method === "get")) {
+          const fn = `scr_dyn_invoke_${e.method}`;
+          this.declare(`declare ptr @${fn}(ptr, ptr, ptr)`);
+          const r = B.tmp();
+          B.line(`${r} = call ptr @${fn}(ptr ${recv.name}, ptr ${args[0]!.name}, ptr ${this.cstr(e.calleeName)})`);
+          const res = this.own({ name: r, type: e.type });
+          this.emitPendingCheck();
+          return res;
+        }
         let argsPtr = "null";
         if (args.length > 0) {
           const arr = B.slot();

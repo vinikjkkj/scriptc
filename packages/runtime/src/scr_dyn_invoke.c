@@ -2626,6 +2626,43 @@ ScrDyn *scr_dyn_map_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args
   return NULL;
 }
 
+/* `x.has(k)` and `x.get(k)` on an untyped receiver (the emitted call site names these for that name with one argument). A map box
+ * cannot carry an own property (a write to one is refused, scr_dyn_key_set), so nothing can override the member and the map primitive
+ * answers without the by-name dispatch above. Every other receiver, and `get` on a Set, takes scr_dyn_invoke with the same arguments. */
+ScrDyn *scr_dyn_invoke_has(ScrDyn *recv, ScrDyn *key, const char *what) {
+  if (recv->kind == SCR_DYN_MAP && scr_dyn_is_dynmap(recv)) {
+    ScrMap *m = recv->v.map.m;
+    const ScrDynMapOps *ops = recv->v.map.ops;
+    uint64_t slot;
+    if (!dm_probe(m, ops, key, &slot)) return scr_dyn_new_bool(false);
+    bool r = ops == NULL ? scr_map_has_ref(m, key) : scr_map_has_slot(m, slot);
+    dm_key_done(ops, slot);
+    return scr_dyn_new_bool(r);
+  }
+  ScrDyn *args[1] = { key };
+  return scr_dyn_invoke(recv, "has", args, 1, what);
+}
+
+ScrDyn *scr_dyn_invoke_get(ScrDyn *recv, ScrDyn *key, const char *what) {
+  if (recv->kind == SCR_DYN_MAP && scr_dyn_is_dynmap(recv) && (scr_dyn_map_flavor(recv) & 1) == 0) { /* Map and WeakMap */
+    ScrMap *m = recv->v.map.m;
+    const ScrDynMapOps *ops = recv->v.map.ops;
+    uint64_t slot;
+    if (!dm_probe(m, ops, key, &slot)) return scr_dyn_retain(scr_dyn_undefined());
+    ScrDyn *v;
+    if (ops == NULL) {
+      v = (ScrDyn *)scr_map_get_ref_ref(m, key); /* +1 or NULL */
+    } else {
+      uint64_t vs;
+      v = scr_map_get_slot(m, slot, &vs) ? ops->val_to_dyn(vs) : NULL;
+    }
+    dm_key_done(ops, slot);
+    return v != NULL ? v : scr_dyn_retain(scr_dyn_undefined());
+  }
+  ScrDyn *args[1] = { key };
+  return scr_dyn_invoke(recv, "get", args, 1, what);
+}
+
 ScrDyn *scr_dyn_invoke_pack(ScrDyn *recv, ScrDyn *pack, const ScrStr *method, const ScrStr *what) {
   return scr_dyn_invoke(recv, method->data, (ScrDyn *const *)pack->v.arr.items, pack->v.arr.len, what->data);
 }
