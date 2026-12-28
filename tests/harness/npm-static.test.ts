@@ -21,7 +21,7 @@ import { createHash } from "node:crypto";
 import { globSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { describe, expect, test } from "vitest";
+import { beforeAll, describe, expect, test } from "vitest";
 import { analyze, compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
 import { holdScratch } from "./scratch-lease.mjs";
@@ -125,10 +125,15 @@ describe(`npm-static pilots${sanitize ? " (sanitized)" : ""}`, () => {
   // monomorphization and aliased-typeof narrowing landed; its one
   // remaining fence sits on the garbage-input path (pinned below), which
   // ms-cli.ts deliberately never drives.
+  // The first build in the file compiles every runtime unit (73 s of a slash test that takes 2 s after it, on Windows): it is paid under the hook's
+  // limit, so no case's 120 s holds it.
+  beforeAll(async () => {
+    const started = Date.now();
+    await buildStatic(join(pilotRoot, "slash-cli.ts"), ["slash"]);
+    console.log(`npm-static: first build in ${Date.now() - started} ms`);
+  });
+
   test.for([
-    // FIRST on purpose: the smallest package, so the cold runtime build (the
-    // first build in the file compiles every runtime unit) is paid here and
-    // not by `ms`, which sat near the 120 s timeout when it came first.
     ["slash", "slash-cli.ts"],
     // ms's garbage-input paths: parse() answers undefined against its JSDoc
     // `@return {Number}` (a bare `return;`); the shadow respells the claim
