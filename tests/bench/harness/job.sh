@@ -157,6 +157,22 @@ if [ -n "${LABPATCH:-}" ]; then
   echo "patched rebuild secs=$(( $(date +%s) - s0 ))"; size "$o/messaging-$store-$BACKEND.bin" "$o/patched.bin"
   arms=("base:$o/messaging-$store-$BACKEND.bin" "cand:$o/patched.bin")
 fi
+# lab/viewlayout: LABVL=1 patches two copies of the candidate's kept C (viewlayout_patch.py), runs the "check" copy once (it counts the patched
+# narrowings), then leaves the arms base (the base compiler), r13 (the candidate as built) and cand (patched) for MARG below
+if [ -n "${LABVL:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  for v in patched check; do
+    m=cand; [ "$v" = check ] && m=check
+    rm -rf "$o/$v"; cp -r "$o/build" "$o/$v"
+    python3 -I "$BENCH_DIR/harness/viewlayout_patch.py" "$o/$v" "$m" || { echo "patch $v failed"; exit 1; }
+    k=$(ls "$o/$v"/*.keep.json | head -1)
+    (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/$v.bin") > "$o/$v.build.log" 2>&1 || { grep -m5 -E "error" "$o/$v.build.log"; tail -20 "$o/$v.build.log"; echo "build $v failed"; exit 1; }
+  done
+  (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=200 ZAPO_BENCH_SCENARIOS=send_group timeout 900 "$o/check.bin" > "$o/check.out" 2> "$o/check.err"); echo "LAB check exit=$?"; grep 'LAB ' "$o/check.err" | head -3
+  grep -q 'LAB viewlayout narrowings=[1-9]' "$o/check.err" || { echo "the patched narrowing was never reached"; exit 1; }
+  arms=("base:$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "r13:$o/messaging-$store-$BACKEND.bin" "cand:$o/patched.bin")
+  size "${arms[@]#*:}"
+fi
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
