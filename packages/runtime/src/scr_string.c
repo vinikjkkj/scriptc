@@ -2076,6 +2076,7 @@ double scr_str_utf16_len(ScrStr *s) {
     scr_u16cen_call((long long)s->len, ascii, hit);
   }
 #endif
+  if (s->len <= 64) return (double)scr_utf16_units(s); /* lab: short strings skip the index cache */
   return (double)scr_sidx_len(s, scr_sidx(s));
 }
 
