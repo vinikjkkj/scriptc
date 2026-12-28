@@ -25,6 +25,9 @@ function show(label: string): void {
   const narrow = get("g");
   if (!record || !narrow) return;
   console.log(label, Object.keys(record).join(","));
+  const seen: string[] = [];
+  for (const key in record) seen.push(key);
+  console.log(label, seen.join(","), record.expiresAtMs, "ephemeral" in record);
   console.log(label, JSON.stringify(record));
   console.log(label, JSON.stringify(narrow), narrow.participants.length, narrow.ephemeral);
 }
@@ -41,3 +44,23 @@ show("extra member");
 const parsed = JSON.parse('{"updatedAtMs":5,"groupJid":"g","participants":["e"],"z":1}') as Snapshot;
 upsert(parsed);
 show("parsed");
+
+// A source that already owns the added member keeps its place and takes the new value.
+const owning = { groupJid: "g", expiresAtMs: 1, participants: ["f"], updatedAtMs: 6 };
+upsert(owning);
+show("owns it");
+const stored = records.get("g");
+if (stored) {
+  upsert(stored);
+  show("its own record");
+  const again: Snapshot = stored;
+  upsert(again);
+  show("its own record, narrowed");
+}
+upsert({ groupJid: "g", participants: ["h"], ephemeral: undefined, updatedAtMs: 7 });
+show("own undefined");
+const parsedOwning = JSON.parse('{"expiresAtMs":2,"groupJid":"g","participants":["i"],"updatedAtMs":8}') as Snapshot;
+upsert(parsedOwning);
+show("parsed, owns it");
+upsert({ groupJid: "g", participants: ["j"], updatedAtMs: 9 });
+show("record again");
