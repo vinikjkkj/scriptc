@@ -124,7 +124,6 @@ const socksProxy = (): any => createNetServer((socket) => {
     });
   });
 });
-const open = new Set<{ destroy: () => void }>();
 const proxy = CELL === "socks" ? socksProxy()
   : CELL === "https" ? connectProxy(createHttpsServer(tlsOptions, (_req, res) => res.writeHead(405).end()))
   : connectProxy(createServer((_req, res) => res.writeHead(405).end()));
