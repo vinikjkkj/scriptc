@@ -1034,6 +1034,9 @@ static inline __attribute__((always_inline)) int scr_cyc_pr_on(void) {
 
 /* The platform call. NULL/failure is a slower program, never a broken one:
  * every caller leaves the pages threaded and simply does not return them. */
+#ifdef SCR_LAB_ASAN
+#include <sanitizer/asan_interface.h> /* LAB */
+#endif
 static __attribute__((cold)) int scr_cyc_discard(void *p, size_t n, int vm) {
 #ifdef _WIN32
   /* OWNED MEMORY ONLY, and this branch is the whole of that guarantee.
@@ -1191,6 +1194,9 @@ static __attribute__((cold, noinline, minsize)) void scr_cyc_pr_sweep_chunk(ScrC
     } else {
       scr_cyc_pr_failed++;
     }
+#ifdef SCR_LAB_ASAN
+    ASAN_POISON_MEMORY_REGION((void *)(first + (uintptr_t)k * SCR_CYC_PAGE), (size_t)(q - k + 1u) * SCR_CYC_PAGE); /* LAB */
+#endif
     /* `gone` records UNTHREADED, not discarded: the revival's correctness
      * rests on "no block on a gone page is on the free list", and that is
      * true whether or not the platform call succeeded. */
@@ -1242,6 +1248,9 @@ static __attribute__((cold, noinline, minsize)) int scr_cyc_pr_revive(ScrCycChun
     scr_cyc_vm_recommitfail++;
     return 0;
   }
+#ifdef SCR_LAB_ASAN
+  ASAN_UNPOISON_MEMORY_REGION((void *)(first + (uintptr_t)target * SCR_CYC_PAGE), SCR_CYC_PAGE); /* LAB */
+#endif
   c->gone &= (uint16_t)(~(1u << target));
   scr_cyc_pr_revived++;
   nslots = (size_t)(c->bump - cs) / stride;
