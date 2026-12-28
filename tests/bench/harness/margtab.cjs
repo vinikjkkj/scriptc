@@ -8,8 +8,11 @@ const sd = (a) => (a.length > 1 ? Math.sqrt(a.reduce((x, y) => x + (y - mean(a))
 const med = (a) => { const s = [...a].sort((x, y) => x - y), n = s.length; return n % 2 ? s[n >> 1] : (s[n / 2 - 1] + s[n / 2]) / 2 }
 const runs = {}, jobOf = {}
 let failed = 0
+const held = {}
 for (const l of lines) {
   if (l.startsWith('MARGCPU')) { console.log(l); continue }
+  const g = l.match(/^MARGMEM (\S+) (\S+) msgs=(\d+) .*hwm_kb=(\d+) anon_kb=(\d+)/)
+  if (g) { const k = `${g[2]} msgs=${g[3]} ${g[1]}`; (held[k] ??= []).push([Number(g[4]), Number(g[5])]); continue }
   const m = l.match(/^MARGRAW (\S+) msgs=(\d+) rep=(\d+) exit=(\d+) (.*)/)
   if (!m) continue
   const [, arm, msgs, rep, exit, tail] = m
@@ -36,4 +39,5 @@ for (const [phase, byArm] of Object.entries(runs)) {
   const jobs = Object.values(byJob).map(mean)
   console.log(`MARGTAB ${phase} DIFF cand-base ${pct(mean(d))}% median ${pct(med(d))}% pairs=${d.length} CI95 ${ci(d)} | jobs=${jobs.length}${jobs.length > 1 ? ` CI95 ${ci(jobs)}; per job ${Object.entries(byJob).map(([j, v]) => `${j}:${pct(mean(v))}%`).join(' ')}` : ''}`)
 }
+for (const k of Object.keys(held).sort()) console.log(`MARGMEMTAB ${k} n=${held[k].length} hwm_kb median=${med(held[k].map((x) => x[0]))} anon_kb median=${med(held[k].map((x) => x[1]))}`)
 if (failed) { console.log(`MARGTAB ${failed} run(s) failed`); process.exit(1) }
