@@ -512,21 +512,39 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .node-version
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - name: Number/string-to-number oracle tests
-        run: >-
-          pnpm test
-          packages/runtime/test/tonumber.test.ts
-          packages/runtime/test/json.test.ts
-          packages/runtime/test/number.test.ts
+      - uses: ./.github/actions/macos-number-oracle
+
+  # GitHub often has no macOS runner and drops the job above. The request is then made once more; a job that did get a runner is never repeated.
+  macos_runner_check:
+    name: check (did the macOS oracle get a runner)
+    needs: [macos_number_oracle]
+    if: ${{ !cancelled() && needs.macos_number_oracle.result != 'success' && needs.macos_number_oracle.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      never_ran: ${{ steps.ask.outputs.never_ran }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: ask
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            node tests/harness/runner-check.mjs "test (macOS number/string-to-number oracle)" | tee -a "$GITHUB_OUTPUT"
+
+  macos_number_oracle_again:
+    name: test (macOS number/string-to-number oracle, second request)
+    needs: [macos_runner_check]
+    if: ${{ !cancelled() && needs.macos_runner_check.outputs.never_ran == 'true' }}
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/macos-number-oracle
 
   # A real host-clang/glibc build, not the zig cross-target lane: catches
   # Linux feature-test macro omissions at compile time and separate-libm
@@ -909,7 +927,7 @@ jobs:
   # Require this check on the stack base. Upper layers must not pass before
   # full validation, so untested groups cannot merge. Merge bottom-up.
   test:
-    needs: [validation_scope, lanes, plan, code_quality, tests, macos_number_oracle, linux_host_clang, windows_cli, tests_windows]
+    needs: [validation_scope, lanes, plan, code_quality, tests, macos_number_oracle, macos_runner_check, macos_number_oracle_again, linux_host_clang, windows_cli, tests_windows]
     # Run even after failed or cancelled lanes: skipped required jobs allow merging.
     # A narrowed dispatch is not a landing verdict, so the aggregate stays out of it.
     if: ${{ always() && needs.plan.outputs.narrowed != 'true' }}
@@ -926,7 +944,15 @@ jobs:
               # A lane job passes when it succeeded, or when it was skipped because its lane is off.
               lane() { [ "$2" = success ] || { [ "$3" = false ] && [ "$2" = skipped ]; } || { echo "$1: $2 (lane $3)"; exit 1; }; }
               lane tests "${{ needs.tests.result }}" "${{ needs.lanes.outputs.linux }}"
-              lane macos_number_oracle "${{ needs.macos_number_oracle.result }}" "${{ needs.lanes.outputs.macos }}"
+              # The oracle must have run: on the first runner or on the second request.
+              if [ "${{ needs.macos_number_oracle_again.result }}" = success ]; then
+                echo "::notice::macOS number oracle: no runner took the first request; it passed on the second"
+              elif [ "${{ needs.macos_runner_check.outputs.never_ran }}" = true ]; then
+                echo "::error::macOS number oracle NEVER GOT A RUNNER in two requests: it DID NOT RUN. Rerun the failed jobs."
+                exit 1
+              else
+                lane macos_number_oracle "${{ needs.macos_number_oracle.result }}" "${{ needs.lanes.outputs.macos }}"
+              fi
               lane linux_host_clang "${{ needs.linux_host_clang.result }}" "${{ needs.lanes.outputs.linux }}"
               lane windows_cli "${{ needs.windows_cli.result }}" "${{ needs.lanes.outputs.linux }}"
               lane tests_windows "${{ needs.tests_windows.result }}" "${{ needs.lanes.outputs.linux }}"
