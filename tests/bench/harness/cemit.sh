@@ -25,7 +25,7 @@ done
 # CEMIT_CAP=<n>: the candidate stops discovery after n rounds (to see whether the later rounds change any emitted body)
 if [ -n "${CEMIT_CAP:-}" ]; then
   f=$(dirname "$(cli_of cand)")/../../compiler/dist/frontend/lowering/lowerer.js
-  echo "CEMIT cap=$CEMIT_CAP sites=$(grep -c '? 8 : 3)' "$f")"; sed -i "s/? 8 : 3)/? $CEMIT_CAP : 3)/" "$f"
+  echo "CEMIT cap=$CEMIT_CAP sites=$(grep -c '? 8 : 3)' "$f")"; sed -i "s/? 8 : 3)/? $CEMIT_CAP : $CEMIT_CAP)/" "$f"
 fi
 # CEMIT_GRANTS=1: the candidate prints each struct-view pair it emits (grants.py sums them up)
 if [ -n "${CEMIT_GRANTS:-}" ]; then
