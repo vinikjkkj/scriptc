@@ -481,7 +481,7 @@ static unsigned scr_str_ihash(const char *x, size_t nx, const char *y, size_t ny
   /* A multiply moves bits upward only, and a second shift-xor here would undo the one of the last word: the value is taken from the top of one
    * more product, which every byte reaches. */
   h *= 0x9E3779B97F4A7C15ULL;
-  return (unsigned)(h >> 32) & (SCR_STR_INTERN_SLOTS - 1u);
+  return (unsigned)(h >> 32) & SCR_STR_HASH_MASK;
 }
 
 /* A RETAINED string with these bytes if the cache holds one, else NULL.
@@ -490,9 +490,10 @@ static unsigned scr_str_ihash(const char *x, size_t nx, const char *y, size_t ny
 static ScrStr *scr_str_intern_get(const char *x, size_t nx, const char *y,
                                   size_t ny, unsigned *slot) {
   unsigned w = scr_str_intern_ways();
-  unsigned base = scr_str_ihash(x, nx, y, ny) & ~(w - 1u);
+  unsigned h = scr_str_ihash(x, nx, y, ny);
+  unsigned base = h & (SCR_STR_INTERN_SLOTS - 1u) & ~(w - 1u);
   unsigned i;
-  *slot = base;
+  *slot = h;
   for (i = 0; i < w; i++) {
     ScrStr *e = scr_str_itab[base + i];
     if (e == NULL) continue;
@@ -516,9 +517,11 @@ static ScrStr *scr_str_intern_get(const char *x, size_t nx, const char *y,
  * least-referenced way, but ONLY when that way is table-only (rc == 1). A
  * set every one of whose ways the program still holds keeps them all and s
  * is simply not cached -- see the admission note above. */
-static void scr_str_intern_put(unsigned base, ScrStr *s) {
+static void scr_str_intern_put(unsigned h, ScrStr *s) {
   unsigned w = scr_str_intern_ways();
+  unsigned base = h & (SCR_STR_INTERN_SLOTS - 1u) & ~(w - 1u);
   unsigned i, victim = base;
+  scr_str_tag(s, h);
   int weak = scr_str_intern_weak();
   uint32_t best = UINT32_MAX;
   for (i = 0; i < w; i++) {
@@ -573,7 +576,7 @@ static void scr_str_intern_forget(ScrStr *s) {
   n = (size_t)s->len;
   if (n < SCR_STR_INTERN_MINLEN || n > SCR_STR_INTERN_MAXLEN) return;
   w = scr_str_intern_ways();
-  base = scr_str_ihash(s->data, n, NULL, 0) & ~(w - 1u);
+  base = (scr_str_hashed(s) ? scr_str_cached_hash(s) : scr_str_ihash(s->data, n, NULL, 0)) & (SCR_STR_INTERN_SLOTS - 1u) & ~(w - 1u);
   for (i = 0; i < w; i++) {
     if (scr_str_itab[base + i] == s) {
       scr_str_itab[base + i] = NULL;
@@ -1325,6 +1328,7 @@ ScrStr *scr_str_regrow(ScrStr *s, size_t newcap) {
    * realloc: one table probe on a path already doing a realloc, and the
    * fence means what it says again on both paths. */
   if (scr_str_weak_live) scr_str_intern_forget(s);
+  if (scr_str_hashed(s)) scr_str_untag(s);
 #ifdef SCR_RC_AUDIT
   if (s->rc != 1) {
     scr_trap("scriptc: scr_str_regrow on a shared string\n");
@@ -1378,6 +1382,7 @@ static __attribute__((noinline)) void scr_str_release_final(ScrStr *s) {
      * lookup would memcmp against it and could hand the program a string
      * it never built. Not a leak: a wrong answer. */
     if (scr_str_weak_live) scr_str_intern_forget(s);
+    if (scr_str_hashed(s)) scr_str_untag(s);
     scr_str_memo_forget(s);
     scr_sidx_purge(s); /* the address may be recycled by the next malloc */
 #ifdef SCR_STRCEN_ON
@@ -1532,7 +1537,7 @@ ScrStr *scr_str_concat(ScrStr *a, ScrStr *b) {
    * concat chains (`a + b + c`, template literals), where each intermediate
    * result reaches the next concat as a sole-reference temp. Any string
    * with rc > 1 might be aliased and is copied, never mutated. */
-  if (a->rc == 1 && a != b && a->cap >= newlen && a->cap < 0xFFFD0000u) {
+  if (a->rc == 1 && a != b && a->cap >= newlen && a->cap < SCR_STR_HASH_BASE) {
     /* THE WEAK TABLE AND THIS ARM ARE THE ONE DANGEROUS PAIR IN THIS FILE.
      * With OWNING entries an interned string has rc >= 2, so this arm can
      * never fire on a table member and the two features cannot interact.
@@ -1572,7 +1577,7 @@ ScrStr *scr_str_concat(ScrStr *a, ScrStr *b) {
   }
   size_t newcap = newlen;
   size_t gmin = scr_str_growth_min();
-  if (a->rc == 1 && a->cap < 0xFFFD0000u && newlen >= gmin) {
+  if (a->rc == 1 && a->cap < SCR_STR_HASH_BASE && newlen >= gmin) {
     size_t grown = (size_t)a->cap + ((size_t)a->cap >> 1) + 16;
     if (grown > newcap) newcap = grown;
   } else if (newlen >= 512 && newlen <= SCR_STR_MAX_LEN / 2 && newlen >= gmin) {
@@ -1661,7 +1666,7 @@ static ScrStr *scr_str_concat_n(ScrStr *const *ops, size_t n) {
       if (scr_str_halved(ops[i])) return scr_str_join_halves(ops, n);
   }
   ScrStr *a = ops[0];
-  if (a->rc == 1 && a->cap >= total && a->cap < 0xFFFD0000u) return scr_str_concat_fold(ops, n);
+  if (a->rc == 1 && a->cap >= total && a->cap < SCR_STR_HASH_BASE) return scr_str_concat_fold(ops, n);
   if (total <= SCR_STR_INTERN_MAXLEN) return scr_str_concat_short(ops, n, total);
   const bool memo = total >= SCR_STR_MEMO_MIN && total <= SCR_STR_MEMO_MAX;
   if (memo) {
