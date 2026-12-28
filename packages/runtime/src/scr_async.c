@@ -2244,7 +2244,10 @@ static bool scr_heap_trim_stat(void) {
 static double scr_heap_trim_due(double now) {
   size_t win = scr_heap_trim_ms();
   if (win == 0) return -1.0;
-  if (scr_heap_trim_tail_ms == 0) return -1.0; /* nothing left to trim: sleep as long as the program does */
+  if (scr_heap_trim_tail_ms == 0) { /* LAB CONTROL: a gate that arms a wake in every window with nothing owed */
+    const char *g = getenv("SCR_HEAP_TRIM_GATE");
+    return g != NULL && g[0] == '0' ? -1.0 : now + (double)win;
+  }
   return scr_heap_trim_next_ms < scr_heap_trim_tail_ms ? scr_heap_trim_next_ms : scr_heap_trim_tail_ms;
 }
 
