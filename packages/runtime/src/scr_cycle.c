@@ -2110,6 +2110,8 @@ static size_t scr_cyc_floor = 0;
 size_t scr_cyc_ext_alloc = 0;  /* bytes of Buffer and large string storage ever allocated (scr_bytes.c, scr_string.c) */
 size_t scr_cyc_backoff = 1;
 static size_t scr_cyc_grown_at = 0, scr_cyc_ext_at_pass = 0, scr_cyc_visits = 0;
+/* Live cycle nodes at the end of the last pass, of any kind (the quiet pass reads what has piled up since). */
+static size_t scr_cyc_after_pass = 0;
 
 /* ── the event loop's between-turns pass ──────────────────────
  * The loop calls this every time the ready queue drains (scr_loop_run's
@@ -2202,9 +2204,15 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
  * So the loop, when it is about to block, asks scr_collect_cycles_quiet_wanted and, if nothing arrives for SCR_IDLE_COLLECT_MS, runs one pass.
  * It wants one only at the normal pace (live / SCR_CYC_IDLE_PACE candidates, the between-turns backoff ignored), and has a backoff of its own:
  * a program fed sparsely is quiet after every message, so a quiet pass that freed little of what it walked doubles what the next one waits for.
- * The between-turns backoff is put back as it was: this pass never changes how often the loaded program collects. SCR_IDLE_COLLECT=0 is the
- * negative control; SCR_IDLE_COLLECT_STAT=1 prints one line per quiet pass. */
+ * The between-turns backoff is put back as it was: this pass never changes how often the loaded program collects.
+ *
+ * A candidate count says nothing about what hangs from the candidates: 454 of them held 700,000 dead nodes on the zapo redis bench, inside `live`,
+ * which raised the bar that should have collected them. So the quiet pass is also wanted, with any candidate buffered, once the live nodes have
+ * grown by a quarter and at least SCR_CYC_QUIET_GROWN since the last pass of any kind, whatever the quiet backoff says. It backs off by itself:
+ * a pass that frees nothing raises what the next one is measured from, so data that only grows is walked a geometric number of times.
+ * SCR_IDLE_COLLECT=0 is the negative control; SCR_IDLE_COLLECT_STAT=1 prints one line per quiet pass. */
 #define SCR_CYC_QUIET_BACKOFF_MAX 64u
+#define SCR_CYC_QUIET_GROWN 65536u
 static size_t scr_cyc_quiet_backoff = 1;
 
 bool scr_collect_cycles_quiet_wanted(void) {
@@ -2213,7 +2221,10 @@ bool scr_collect_cycles_quiet_wanted(void) {
   if (!on || scr_nroots == 0 || scr_cyc_floor == SIZE_MAX) return false;
   size_t want = scr_cyc_live / 64u;
   if (want < 1) want = 1;
-  return scr_nroots >= want * scr_cyc_quiet_backoff;
+  if (scr_nroots >= want * scr_cyc_quiet_backoff) return true;
+  size_t grown = scr_cyc_after_pass / 4u;
+  if (grown < SCR_CYC_QUIET_GROWN) grown = SCR_CYC_QUIET_GROWN;
+  return scr_cyc_live >= scr_cyc_after_pass + grown;
 }
 
 __attribute__((minsize)) void scr_collect_cycles_quiet(void) {
@@ -2456,7 +2467,8 @@ static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
   scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
   scr_cyc_visits = 0;
-  scr_cyc_grown_at = (scr_cyc_live - scr_nwhite) / 8u * 9u;
+  scr_cyc_after_pass = scr_cyc_live - scr_nwhite;
+  scr_cyc_grown_at = scr_cyc_after_pass / 8u * 9u;
   scr_cyc_ext_at_pass = scr_cyc_ext_alloc;
 }
 
