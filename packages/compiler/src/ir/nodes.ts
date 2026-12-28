@@ -2174,6 +2174,9 @@ export interface IrRecordShape {
    * same hidden slot offsets), and `pad` 8 byte members sit where the wider struct keeps its extra fields. */
   wider?: string;
   pad?: number;
+  /** ir/prefix-layout.ts, on a WIDE shape: its first `lead` fields are a narrow shape's, the rest follow (each run sorted by name,
+   * declaredOrder keeping the listing order). */
+  lead?: number;
   /** VIEW GRANT (frontend/types.ts viewShapeKeys): the struct carries one hidden trailing `ScrDyn *` member,
    * the OBJECT the record is a view of (NULL when the record was built any other way). Part of the shape's
    * interned identity, like `indexValue`. */

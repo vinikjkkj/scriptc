@@ -88,6 +88,7 @@ export function prefixLayoutPass(mod: IrModule): void {
     wide.fields = [...narrow.fields.map((f) => byName.get(f.name)!), ...wide.fields.filter((f) => !narrowNames.has(f.name))];
     narrow.pad = wide.fields.length - narrow.fields.length;
     narrow.wider = wide.id;
+    wide.lead = narrow.fields.length;
     applied++;
   }
   for (const s of sites) if (verdict.get(`${s.srcShapeId}->${s.shapeId}`) === null) s.prefix = true;
