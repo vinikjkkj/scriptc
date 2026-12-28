@@ -11,7 +11,7 @@ const POINTS = { before: [['p1', 5]], one2: [['p4', 5]], grp2: [['p5', 5], ['p6'
 async function run(arm, cmd, args, extra, onPoint) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const p = spawn(cmd, args, { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] })
-  const r = { arm, points: {}, cpu: {}, lat: [], drains: {} }
+  const r = { arm, points: {}, cpu: {}, lat: [], drains: {}, wakes: {} }
   let win = 'startup', tail = '', etail = ''
   const open = {}
   p.stderr.on('data', (d) => {
@@ -19,6 +19,7 @@ async function run(arm, cmd, args, extra, onPoint) {
     for (const l of lines) {
       const m = l.match(/^\[drain\] nodes=(\d+) blocks=(\d+) us=(\d+)/)
       if (m) { const w = (r.drains[win] ??= { n: 0, us: 0, blocks: 0 }); w.n++; w.us = Math.max(w.us, +m[3]); w.blocks += +m[1] + +m[2] }
+      else if ((l.startsWith('[wake]'))) { const k = l.slice(7); const w = (r.wakes[win] ??= {}); w[k] = (w[k] ?? 0) + 1 }
       else if (/error|timeout|walker/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
     }
   })
@@ -53,6 +54,10 @@ const on = { SCR_IDLE_DRAIN: '1', SCR_IDLE_DRAIN_STAT: '1' }
 const runs = []
 for (let i = 0; i < REPS; i++) for (const a of i % 2 ? ['on', 'off'] : ['off', 'on']) runs.push(await run(a, plain, [], a === 'on' ? on : {}))
 runs.push(await run('node', NODE, ['--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], {}))
+const syms = spawnSync('nm', ['-n', '--defined-only', plain], { maxBuffer: 1 << 28 }).stdout.toString().split('\n').map((l) => l.split(' ')).filter((f) => f.length === 3).map((f) => [parseInt(f[0], 16), f[2]])
+const base = syms.find((s) => s[1] === 'scr_loop_run')?.[0] ?? 0
+const nameOf = (a) => { let n = '?'; for (const [at, s] of syms) { if (at > a) break; n = s } return n }
+for (const r of runs.filter((r) => r.arm === 'on').slice(0, 1)) for (const w of ['grp2', 't5000', 'before']) for (const [k, n] of Object.entries(r.wakes[w] ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 8)) console.log(`WAKE ${w} x${n} ${k} ${nameOf(base + Number(k.split('off=')[1]))}`)
 const t = `### ${program}: drain off | on (same binary), Node beside\n\n${table(runs)}\n`
 console.log(t); writeFileSync(`${out}/summary.md`, t); writeFileSync(`${out}/runs.json`, JSON.stringify(runs, null, 1))
 if (store === 'mysql') {

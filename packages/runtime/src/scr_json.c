@@ -654,6 +654,14 @@ static size_t scr_pool_drain(ScrPool *p, size_t keep) {
 }
 #endif
 
+static size_t scr_dyn_idle_held(void) {
+  size_t held = scr_dyn_free_count * 128;
+#if SCR_JSON_KEY_POOL && SCR_POOL_BUDGET
+  held += scr_dyn_ext_blocks.bytes + scr_json_key_blocks.bytes;
+#endif
+  return held;
+}
+
 static void scr_dyn_idle_drain(void) {
   static int on = -1;
   static size_t keep = 64;
@@ -665,6 +673,13 @@ static void scr_dyn_idle_drain(void) {
     stat = getenv("SCR_IDLE_DRAIN_STAT") != NULL;
   }
   if (!on) return;
+  /* Once per amount parked, not once per wake: a timer that wakes an idle program opens another quiet period with next to nothing new on the lists. What
+   * they hold is taken as the two pools' bytes plus 128 per parked node; nothing is done until that has grown SCR_IDLE_DRAIN_MIN bytes (256 KiB) over what
+   * the last drain left. */
+  static size_t left, min = 262144;
+  static bool min_read;
+  if (!min_read) { const char *m = getenv("SCR_IDLE_DRAIN_MIN"); if (m != NULL) min = (size_t)atol(m); min_read = true; }
+  if (scr_dyn_idle_held() < left + min) return;
   struct timespec t0, t1;
   if (stat) clock_gettime(CLOCK_MONOTONIC, &t0);
   size_t nodes = 0, blocks = 0;
@@ -687,6 +702,7 @@ static void scr_dyn_idle_drain(void) {
   blocks += scr_pool_drain(&scr_dyn_ext_blocks, keep);
   blocks += scr_pool_drain(&scr_json_key_blocks, keep);
 #endif
+  left = scr_dyn_idle_held();
   if (stat) {
     clock_gettime(CLOCK_MONOTONIC, &t1);
     fprintf(stderr, "[drain] nodes=%zu blocks=%zu us=%ld\n", nodes, blocks, (long)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000L));

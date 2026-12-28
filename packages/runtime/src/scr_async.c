@@ -4549,6 +4549,11 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         scr_firing_refresh = false;
       }
       scr_firing_plain = t.id == 0;
+      { /* LAB: name what wakes an idle program */
+        static int ws = -1;
+        if (ws < 0) ws = getenv("SCR_IDLE_DRAIN_STAT") != NULL;
+        if (ws) fprintf(stderr, "[wake] delay=%.0f repeat=%.0f off=%lld\n", t.delay_ms, t.repeat_ms, (long long)((intptr_t)t.cb->fn - (intptr_t)&scr_loop_run));
+      }
       ((void (*)(ScrClosure *))t.cb->fn)(t.cb);
       scr_firing_plain = false;
       if (t.id != 0 && t.repeat_ms > 0 && !scr_firing_cleared && !scr_exc_pending()) {
