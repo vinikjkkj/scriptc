@@ -363,7 +363,7 @@ export function sinkLiteralPass(mod: IrModule): void {
     // A seqExpr holds straight-line statements only: the branches are ternaries.
     const unlessDone = (value: IrExpr): IrStmt => set({ kind: "ternary", cond: bailed(), then: value, else_: result, type: DYN, loc } as IrExpr);
     const by = new Map(entries.map((x, i) => [x.name, i]));
-    const args0 = (j: number, flat: Flat): IrExpr[] => flat.captures.map((type, k) => ref(args.get(j)!.closure.captures[k]!, type, loc));
+    const args0 = (j: number, flat: Flat): IrExpr[] => flat.captures.map((type, k) => ref(args.get(j)!.reads[k]!, type, loc));
     for (const m0 of matching) {
       const c = m0.c;
       const checks: IrExpr[] = [callee, str(c.thunk.fnName, loc)];
