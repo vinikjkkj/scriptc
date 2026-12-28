@@ -171,7 +171,7 @@ function rewrite(fn: IrFunction, loop: IrStmt & { kind: "while" }, p: Plan): IrS
     ...p.locals.map((id) => set(typed.get(id)!, num(ref(id, DYN)))),
     set(whole, flag(true)),
     { kind: "while", cond: copy(loop.cond) as IrExpr, body: copy(loop.body) as IrStmt[], loc } as IrStmt,
-    { kind: "if", cond: ref(whole, BOOL), then: back, else_: null, loc } as IrStmt,
+    { kind: "if", cond: ref(whole, BOOL), then: back.slice(back.length), else_: null, loc } as IrStmt,
   ];
   for (const id of p.locals) entry = [{ kind: "if", cond: isNum(ref(id, DYN)), then: entry, else_: null, loc } as IrStmt];
   return { kind: "block", loc, body: [...entry, { ...loop }] } as IrStmt;
