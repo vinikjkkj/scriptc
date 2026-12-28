@@ -24777,6 +24777,28 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
         `'instanceof ${target.def.name.replace(/^%/, "")}' on 'unknown' values (only the Error classes answer — test 'instanceof Error' and read '.name')`,
       );
     }
+    // A union of class instances (and values that are no object): the held arm decides, by the same test its own type takes.
+    if (left.type.kind === "union") {
+      const unionId = left.type.unionId;
+      const arms = L.unions.get(unionId)?.arms ?? [];
+      const never = new Set(["undefinedT", "nullT", "bool", "f64", "string"]);
+      if (arms.every((t) => t.kind === "object" || never.has(t.kind))) {
+        const held = L.declareHiddenLocal("%instLeft", left.type);
+        const ref: IrExpr = { kind: "varRef", localId: held.id, type: left.type, loc };
+        let result: IrExpr = { kind: "boolLit", value: false, type: BOOL, loc };
+        arms.forEach((arm, tag) => {
+          if (arm.kind !== "object") return;
+          const info = lhsClassInfoOrRefuse(L, expr, arm.className);
+          const value: IrExpr = { kind: "unionNarrow", unionId, tag, value: ref, type: arm, loc };
+          const test: IrExpr = L.inHierarchy(info) && L.inHierarchy(target)
+            ? streamInstanceOfExpr(L, value, target.def.name, loc)
+            : { kind: "boolLit", value: arm.className === target.def.name || L.isSubclassOf(arm.className, target.def.name), type: BOOL, loc };
+          const cond: IrExpr = { kind: "unionIsTag", unionId, tag, negated: false, value: ref, type: BOOL, loc };
+          result = { kind: "ternary", cond, then: test, else_: result, type: BOOL, loc };
+        });
+        return { kind: "seqExpr", stmts: [{ kind: "varDecl", localId: held.id, init: left, loc }], result, type: BOOL, loc };
+      }
+    }
     if (left.type.kind !== "object") {
       L.unsupported(
         "SC1090",
