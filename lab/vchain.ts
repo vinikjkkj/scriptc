@@ -10,7 +10,7 @@ const backend = { stores: { a: (): string => 's' }, caches: { c: (): number => 1
 const small: Small = backend
 console.log('first', find(small))
 const loose: Loose = small
-console.log('second', find(loose), loose.stores.a?.())
+console.log('second', find(loose))
 const bySmall: Record<string, Small> = { x: backend }
 function open(backends?: Record<string, Loose>): void {
   const all: Record<string, Loose> = backends ?? {}
