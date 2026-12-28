@@ -22064,6 +22064,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27998-body-reader-woken-by-another-socket.ts": {
+   "order": [
+    "<repo>/tests/corpus/27998-body-reader-woken-by-another-socket.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
