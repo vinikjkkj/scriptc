@@ -74,6 +74,12 @@ function mixed(borrowed: Node, owned: string, k: number): string {
     return owned
 }
 
+// a parameter replaced outright: borrowing it would release the caller's only reference
+function replaced(list: string[]): number {
+    list = ["other" + 1, "other" + 2]
+    return list.length
+}
+
 function run(): void {
     let n = make(1)
     const p = asyncRead(n, "!" + 1)
@@ -116,6 +122,9 @@ function run(): void {
         }
     }
     console.log(caught, keep.name)
+
+    const mineOnly = ["only" + keep.name]
+    console.log(replaced(mineOnly), mineOnly.join(), mineOnly.length)
 }
 
 run()
