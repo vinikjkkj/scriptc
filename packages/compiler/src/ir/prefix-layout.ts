@@ -92,6 +92,8 @@ export function prefixLayoutPass(mod: IrModule): void {
     applied++;
   }
   for (const s of sites) if (verdict.get(`${s.srcShapeId}->${s.shapeId}`) === null) s.prefix = true;
+  // LAB: fail the build with the verdicts, so a row run prints them
+  throw new Error("LAYOUT " + [...verdict].map(([k, w]) => `${k} [${pairs.get(k)!.wide}:${records.get(pairs.get(k)!.wide)?.fields.map((f) => f.name).join(",")} => ${records.get(pairs.get(k)!.narrow)?.fields.map((f) => f.name).join(",")}] ${w ?? "prefix"}`).join(" ; "));
   if (process.env["SCRIPTC_LAYOUT_WHY"] !== undefined) {
     for (const [key, why] of verdict) process.stderr.write(`[layout] ${key} ${why === null ? "prefix" : `view: ${why}`}\n`);
     process.stderr.write(`[layout] ${applied} of ${pairs.size} struct-view pairs by layout\n`);
