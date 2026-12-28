@@ -452,7 +452,7 @@ export function emitFunction(E: CEmitter, fn: IrFunction): void {
           E.line(`scr_box_set_${boxAccess(p.type)}(${box}, ${mangleRawParam(p.localId)});`);
           fnScope.push({ name: box, type: p.type, boxed: true });
         }
-      } else if (isRefCounted(p.type)) {
+      } else if (isRefCounted(p.type) && E.borrowed.get(fn.name)?.[fn.params.indexOf(p)] !== true) {
         fnScope.push({ name: mangleLocal(p.localId), type: p.type });
       }
     }
