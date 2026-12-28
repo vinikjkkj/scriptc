@@ -248,6 +248,7 @@ static void on_segv(int sig, siginfo_t *si, void *uc_) {
   int outside = pc < base || sym < 0 || sym >= (int)nsyms - 1;
   int id = outside ? -1 : sym;
   int count = !(id >= 0 && syms[id].quiet);
+  if (depth > 0) count = 0; /* inside a converter the program builds, it consumes nothing: an access here is a recycled block */
   if (count) {
     for (Chunk *c = s->chunks; c != NULL; c = c->next)
       if (a >= c->p && a < c->p + c->n + 0) {

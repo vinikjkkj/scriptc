@@ -10,7 +10,7 @@ const so = `${W}/tdcount.so`
 if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', so, `${ROOT}/harness/tdcount.c`, '-ldl', '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
 const wrap = (b, rep, extra = []) => {
   writeFileSync(`${rep}.syms`, spawnSync('nm', ['-n', '--defined-only', b], { maxBuffer: 1 << 28 }).stdout)
-  return ['env', `LD_PRELOAD=${so}`, `TD_SYMS=${rep}.syms`, `TD_OUT=${rep}`, `TD_MATCH=${basename(b)}`, 'SCR_CYCLE_ARENA=0', ...extra, b]
+  return ['env', `LD_PRELOAD=${so}`, `TD_SYMS=${rep}.syms`, `TD_OUT=${rep}`, `TD_MATCH=${basename(b)}`, 'SCR_CYCLE_ARENA=0', 'SCR_STRING_ARENA=0', ...extra, b]
 }
 function table(rep, top, label) {
   let t

@@ -57,7 +57,7 @@ fi
 if [ -n "${COUNT:-}" ]; then
   o=$BENCH_WORK/out/cand
   mkdir -p "$BENCH_WORK/result"
-  flags="${SCRIPTC_PROF_CFLAGS:-} -finstrument-functions -DSCR_POOL_BUDGET=0 -DSCR_DYN_FREE_MAX=0"
+  flags="${SCRIPTC_PROF_CFLAGS:-} -finstrument-functions -DSCR_POOL_BUDGET=0 -DSCR_DYN_FREE_MAX=0 -DSCR_JSON_KEY_POOL=0"
   cp "$BENCH_DIR/harness/tdcontrol.ts" "$BENCH_WORK/tdcontrol.ts"
   (cd "$BENCH_WORK" && SCRIPTC_PROF_CFLAGS="$flags" $BENCH_NODE "$(cli_of cand)" build tdcontrol.ts --backend "$BACKEND" -o "$BENCH_WORK/tdcontrol.bin") || echo "control build failed"
   if [ "$program" = rest ]; then
