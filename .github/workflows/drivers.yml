@@ -118,7 +118,10 @@ jobs:
       - name: Vitest
         if: (success() || failure()) && inputs.vitest != ''
         run: |
-          [ "${FLAGS/san/}" = "$FLAGS" ] || export SCRIPTC_SAN=1
+          if [ "${FLAGS/san/}" != "$FLAGS" ]; then
+            if [ "$RUNNER_OS" = Windows ]; then echo "vitest runs WITHOUT san on Windows: zig cc cannot link ASan"
+            else export SCRIPTC_SAN=1; fi
+          fi
           if [[ $VITEST_ARGS == *" -t "* ]]; then pnpm exec vitest run "${VITEST_ARGS%% -t *}" -t "${VITEST_ARGS#* -t }"
           else pnpm exec vitest run $VITEST_ARGS; fi
       - name: Order-parity baselines (additive)
