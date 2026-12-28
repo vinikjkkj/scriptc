@@ -48,7 +48,7 @@ if [ -n "${HOLES:-}" ]; then
   SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
   bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
   $BENCH_NODE "$BENCH_DIR/harness/holes.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
-  cp "$BENCH_WORK"/result/walk.*.gz "$BENCH_WORK/result-summary.txt" "$ART/" 2>/dev/null
+  cp "$BENCH_WORK"/result/walk.*.gz "$BENCH_WORK/result/nm.txt.gz" "$BENCH_WORK/result-summary.txt" "$ART/" 2>/dev/null
   exit 0
 fi
 if [ "$program" = rest ]; then

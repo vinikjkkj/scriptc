@@ -138,6 +138,17 @@ static void out(const char *fmt, ...) {
 typedef struct { void *next, **prevp, *raw, *freelist; unsigned char *bump, *lim; uint32_t used, stride; uint8_t blk, avail, vm; uint16_t gone, cand; } Chunk;
 static uintptr_t lo;
 
+/* the words of a live region that point into [heap]: "E from word to" (offsets), the edges the holder analysis climbs */
+static uintptr_t hend;
+static int edges = 1;
+static void refs(const char *tag, unsigned long from, uintptr_t a, uintptr_t e) {
+  if (!edges) return;
+  for (uintptr_t w = a; w + 8 <= e; w += 8) {
+    uintptr_t v = *(uintptr_t *)w;
+    if (v >= lo && v < hend) out("%s %lu %lu %lu\n", tag, from, (unsigned long)(w - a), (unsigned long)(v - lo));
+  }
+}
+
 static void walk(uintptr_t p, uintptr_t end) {
   while (p + 32 <= end) {
     size_t sz = *(size_t *)(p + 8) & ~(size_t)7;
@@ -165,8 +176,12 @@ static void walk(uintptr_t p, uintptr_t end) {
         else out("%u,", (unsigned)(h[3] | ((*(uint32_t *)(h + 4) >> 28) << 8)));
       }
       out("\n");
-    } else
+      for (size_t i = 0; i < n; i++)
+        if (!isfree[i]) refs("E", (unsigned long)(cs + i * c->stride - lo), cs + i * c->stride, cs + (i + 1) * c->stride);
+    } else {
       out("C %lu %zu %d %d\n", (unsigned long)(p - lo), sz, inuse, at == (size_t)-1 ? -1 : (int)ptrs[at].stack);
+      if (inuse) refs("E", (unsigned long)(p - lo), user, p + sz + 8);
+    }
     p += sz;
   }
 }
@@ -201,7 +216,34 @@ static void analyse(const char *to) {
     out("%c", (e >> 63) & 1 ? '1' : '0');
   }
   out("\n");
-  walk(lo, (uintptr_t)sbrk(0));
+  hend = (uintptr_t)sbrk(0);
+  walk(lo, hend);
+  /* blocks outside [heap] (mmapped, other arenas): "X id size stack" and their edges "EX id word to" */
+  for (size_t i = 0, k = 0; i < NPTR; i++) {
+    uintptr_t p = ptrs[i].p;
+    if (p <= 1 || (p >= lo && p < hend)) continue;
+    size_t n = malloc_usable_size((void *)p);
+    out("X %zu %zu %u\n", k, n, ptrs[i].stack);
+    refs("EX", (unsigned long)k, p, p + n);
+    k++;
+  }
+  /* roots: the writable segments of the executable and the anonymous memory right after them: "G address to" */
+  {
+    const char *me = getenv("HH_EXE");
+    unsigned long prev = 0;
+    for (char *l = maps; me && l < maps + len; l += strlen(l) + 1) {
+      unsigned long a, b;
+      char perm[8];
+      if (sscanf(l, "%lx-%lx %7s", &a, &b, perm) != 3) continue;
+      int mine = strstr(l, me) != NULL, bss = a == prev && strchr(l, '/') == NULL && strchr(l, '[') == NULL;
+      if (perm[1] != 'w' || (!mine && !bss)) continue;
+      prev = b;
+      for (uintptr_t w = a; w < b; w += 8) {
+        uintptr_t v = *(uintptr_t *)w;
+        if (v >= lo && v < hend) out("G %lu %lu\n", (unsigned long)w, (unsigned long)(v - lo));
+      }
+    }
+  }
   for (uint32_t i = 0; i < NSTACK; i++) {
     if (stacks[i].hash == 0) continue;
     out("S %u", i);
@@ -234,6 +276,7 @@ static void analyse(const char *to) {
     uintptr_t t = a + (uintptr_t)CTRL_PAGES * 4096;
     *(size_t *)(t + 8) = (bp + sz - t); /* the filler after the last free chunk; the chunk after the block keeps its bit */
     out("CTRL %lu %d\n", (unsigned long)(a - lo), CTRL_PAGES);
+    edges = 0;
     walk(a, t + 16);
   }
   out("END\n");

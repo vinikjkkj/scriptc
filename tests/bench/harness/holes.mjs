@@ -1,7 +1,7 @@
 // holes.mjs <program> <shipped-bin> <out-dir> (LAB): connected idle points around two bursts, 1 before, 4 after the second 1:1, 5 after the second group
 // burst, 6 ninety seconds later with nothing sent. Run A: the binary as shipped (resident by class). Run B: the same binary under holes.so (heap walk).
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, existsSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, existsSync, writeFileSync, rmSync, readdirSync } from 'node:fs'
 import { basename } from 'node:path'
 import { smapsAt } from './smapsat.mjs'
 const [program, plain, out] = process.argv.slice(2)
@@ -46,6 +46,22 @@ async function run(label, extra) {
 rmSync(`${dump}.go`, { force: true })
 await run('A', {})
 await run('B', { LD_PRELOAD: so, HS_ONLY: basename(plain), HS_OUT: dump, HH_EXE: basename(plain), HH_TRACEOFF: tab[0] })
+// Node on the same patched bench: heap snapshots (after its own GC) at point 6, counted by constructor
+{
+  const nd = `${out}/node`
+  mkdirSync(nd, { recursive: true })
+  spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' })
+  const p = spawn(NODE, ['--heapsnapshot-signal=SIGUSR2', `--diagnostic-dir=${nd}`, '--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1' }, stdio: ['ignore', 'pipe', 'inherit'] })
+  let armed = false
+  p.stdout.on('data', (d) => { if (!armed && d.toString().includes('@@IDLE grp2 begin')) { armed = true; setTimeout(() => p.kill('SIGUSR2'), 90_000) } })
+  console.log(`run N: exit=${await new Promise((res) => p.on('exit', res))}`)
+  for (const f of readdirSync(nd).filter((f) => f.endsWith('.heapsnapshot'))) {
+    const r = spawnSync('python3', [`${ROOT}/harness/nodesnap.py`, `${nd}/${f}`], { maxBuffer: 1 << 28 })
+    console.log(r.stdout.toString() + r.stderr.toString().slice(-2000))
+    rmSync(`${nd}/${f}`)
+  }
+}
+spawnSync('sh', ['-c', `nm -n --defined-only '${plain}' | gzip > '${out}/nm.txt.gz'`])
 for (const n of [1, 4, 5, 6]) {
   console.log(`\n=== WALK point ${n} ${program}`)
   if (!existsSync(`${dump}.${n}`)) { console.log('no dump'); continue }
