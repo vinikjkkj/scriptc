@@ -88,7 +88,10 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
   peer "$bin" > "$out/$driver.bin.out" 2> "$out/$driver.bin.err"
   rc=$?
   if cmp -s "$out/$driver.node.out" "$out/$driver.bin.out"; then
-    echo "$driver: stdout SAME ($(wc -c < "$out/$driver.node.out") bytes)"
+    case "$bin" in
+      */nodebin) echo "$driver: NODE GATE ONLY: Node against Node agrees ($(wc -c < "$out/$driver.node.out") bytes); the compiled program is not run here" ;;
+      *) echo "$driver: stdout SAME ($(wc -c < "$out/$driver.node.out") bytes)" ;;
+    esac
   else
     echo "$driver: stdout DIFFERS (node vs binary):"
     diff "$out/$driver.node.out" "$out/$driver.bin.out" | head -40
