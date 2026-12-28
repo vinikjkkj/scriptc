@@ -3,6 +3,7 @@
 // one, sends a link with its preview, loses the proxy mid-session, reconnects and leaves. Every "app " line is
 // compared with the same program run by Node.
 import { createHash } from "node:crypto";
+import * as https from "node:https";
 import { HttpsProxyAgent } from "https-proxy-agent";
 import { createStore, WaClient } from "zapo-js";
 
@@ -37,6 +38,49 @@ const options = (sessionId: string, agent: HttpsProxyAgent<string>) => ({
   linkPreview: { enabled: true, allowPrivateHosts: true, fetchTimeoutMs: 20000 },
 });
 
+function rawGet(url: string, agent: HttpsProxyAgent<string>): Promise<void> {
+  return new Promise<void>((done) => {
+    const request = https.request(url, { agent }, (res) => {
+      const hash = createHash("sha256");
+      const blocks: string[] = [];
+      let block = createHash("sha256");
+      let inBlock = 0;
+      let total = 0;
+      let chunks = 0;
+      const sizes: number[] = [];
+      res.on("data", (chunk: Buffer) => {
+        hash.update(chunk);
+        total += chunk.length;
+        chunks++;
+        if (sizes.length < 12) sizes.push(chunk.length);
+        let at = 0;
+        while (at < chunk.length) {
+          const take = Math.min(65536 - inBlock, chunk.length - at);
+          block.update(chunk.subarray(at, at + take));
+          at += take;
+          inBlock += take;
+          if (inBlock === 65536) {
+            blocks.push(block.digest("hex").slice(0, 8));
+            block = createHash("sha256");
+            inBlock = 0;
+          }
+        }
+      });
+      res.on("end", () => {
+        console.error(`diag raw status=${String(res.statusCode)} content-length=${String(res.headers["content-length"])} total=${String(total)} ` +
+          `chunks=${String(chunks)} first=${sizes.join(",")} sha=${hash.digest("hex")}`);
+        console.error(`diag raw blocks ${blocks.join(",")}`);
+        done();
+      });
+    });
+    request.on("error", (error) => {
+      console.error(`diag raw error ${error.message}`);
+      done();
+    });
+    request.end();
+  });
+}
+
 async function refused(url: string): Promise<void> {
   const agent = new HttpsProxyAgent(url);
   agent.once("proxyConnect", (connect) => say(`proxy answered ${connect.statusCode} ${connect.statusText}`));
@@ -54,7 +98,8 @@ async function refused(url: string): Promise<void> {
 async function main(): Promise<void> {
   await refused(env("ZAPO_PROXY_BAD"));
   await refused(env("ZAPO_PROXY_DEAD"));
-  const client = new WaClient(options("userform", new HttpsProxyAgent(env("ZAPO_PROXY"))));
+  const agent = new HttpsProxyAgent(env("ZAPO_PROXY"));
+  const client = new WaClient(options("userform", agent));
   client.on("auth_qr", ({ qr }) => say(`[qr] ${qr}`));
   client.on("auth_paired", ({ credentials }) => say(`paired ${credentials.meJid ?? "?"}`));
   client.on("connection", (event) => say(`connection ${event.status}`));
@@ -63,7 +108,15 @@ async function main(): Promise<void> {
     if (chat === null || chat === undefined) return;
     const run = async (): Promise<void> => {
       if (event.message?.documentMessage) {
-        const bytes = await client.message.downloadBytes(event);
+        const url = event.message.documentMessage.directPath ?? "";
+        let bytes: Uint8Array;
+        try {
+          bytes = await client.message.downloadBytes(event);
+        } catch (error) {
+          // DIAG (lab): the same object again, raw, through the same agent and with no abort signal
+          await rawGet(url, agent);
+          throw error;
+        }
         say(`downloaded ${String(bytes.length)} ${sha(bytes)}`);
         await client.message.send(chat, { conversation: "downloaded" });
         return;

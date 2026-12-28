@@ -34,6 +34,42 @@ for (const [from, to] of [pem("FAKE_MEDIA_TLS_CERT_PEM", caFile), pem("FAKE_MEDI
   source = source.replace(from, to);
 }
 writeFileSync(listener, source);
+// DIAG (lab): what the media listener was asked and what it wrote, one line per side of each request
+const tlsServers = (await import("node:https")).default.Server.prototype as any;
+const emit = tlsServers.emit;
+tlsServers.emit = function (this: unknown, name: string, ...args: any[]): boolean {
+  if (name === "request") {
+    const [req, res] = args;
+    const got = createHash("sha256");
+    const sent = createHash("sha256");
+    let gotBytes = 0;
+    let sentBytes = 0;
+    const reqEmit = req.emit;
+    req.emit = function (this: unknown, event: string, chunk: any): boolean {
+      if (event === "data") {
+        got.update(chunk);
+        gotBytes += chunk.length;
+      }
+      return reqEmit.apply(this, arguments as any);
+    };
+    for (const method of ["write", "end"]) {
+      const real = res[method];
+      res[method] = function (this: unknown, chunk: any): any {
+        if (chunk && typeof chunk !== "function") {
+          sent.update(chunk);
+          sentBytes += Buffer.byteLength(chunk);
+        }
+        return real.apply(this, arguments as any);
+      };
+    }
+    res.once("close", () => {
+      process.stderr.write(`diag media ${req.method} ${req.url} headers=${JSON.stringify(req.headers)} status=${res.statusCode} ` +
+        `content-length=${res.getHeader("content-length")} received=${gotBytes} ${got.digest("hex")} ` +
+        `wrote=${sentBytes} ${sent.digest("hex")} finished=${res.writableFinished} port=${req.socket.remotePort}\n`);
+    });
+  }
+  return emit.call(this, name, ...args);
+};
 const load = (rel: string) => import(pathToFileURL(join(fake, "src", rel)).href);
 const { FakeWaServer } = await load("api/FakeWaServer");
 const { parsePairingQrString } = await load("protocol/auth/pair-device");
