@@ -850,6 +850,15 @@ function unheardEmitIsSkippable(
   return builds;
 }
 
+/** The dynCheck adapter this body replaces converts a plain copy, with no origin recorded. Recording one here would turn a
+ * listener's write into such a copy from silently lost (sonnet-queue) into an uncaught refusal, and a speed repair changes
+ * no behaviour. */
+function crossAsTheAdapterDoes(node: unknown): void {
+  if (node === null || typeof node !== "object") return;
+  if ((node as { kind?: unknown }).kind === "dynFrom") (node as { noOrigin?: true }).noOrigin = true;
+  for (const child of Object.values(node)) crossAsTheAdapterDoes(child);
+}
+
 /** The first class in `info`'s hierarchy — ancestors and descendants both
  * — whose emit override is NOT a pure `return super.emit(event, ...args)`
  * forwarder, or null when every one of them is (or there are none). */
@@ -1244,7 +1253,57 @@ function lowerDynListenerCall(
       cbDyn = { kind: "dynFrom", value: cb, type: DYN, loc };
     }
   }
-  return dynListenerRegistration(L, tuple, receiver, name, cbDyn, registering, once, prepend, streamData, loc);
+  const typed = registering && !streamData ? typedForwarderBody(L, cbNode, tuple) : null;
+  return dynListenerRegistration(L, tuple, receiver, name, cbDyn, registering, once, prepend, streamData, loc, typed);
+}
+
+/** The second body of a FORWARDER, `(a, b) => this.emit('x', { a, b })`, with the channel's own types for `a` and `b`.
+ * The listener's parameters are `any` only because nothing annotated them; the channel knows what arrives. Through the
+ * dynCheck adapter every record is converted on the way in, and a converted record keeps that dynamic object for as long
+ * as it lives, even when the forwarded event has no listener. This body receives the static values and converts them
+ * only where the inner emit is heard (unheardEmitIsSkippable). Only forwarding is accepted: a parameter appears once, as
+ * a property of the literal, so it is never read, written or compared at its static type. Null when the listener is
+ * anything else, or nothing in the tuple is worth it. */
+function typedForwarderBody(L: Lowerer, cbNode: ts.Expression, tuple: IrType[]): IrExpr | null {
+  let v: ts.Expression = cbNode;
+  while (ts.isParenthesizedExpression(v)) v = v.expression;
+  if (!ts.isArrowFunction(v) || v.modifiers?.length || v.parameters.length !== tuple.length) return null;
+  if (!tuple.some((t) => t.kind === "record" || t.kind === "array")) return null;
+  const params = v.parameters;
+  if (!params.every((p) => ts.isIdentifier(p.name) && !p.type && !p.initializer && !p.dotDotDotToken && !p.questionToken)) {
+    return null;
+  }
+  let body: ts.Node = v.body;
+  if (ts.isBlock(body)) {
+    const only = body.statements.length === 1 ? body.statements[0]! : null;
+    if (only === null || !ts.isExpressionStatement(only)) return null;
+    body = only.expression;
+  }
+  if (!ts.isCallExpression(body) || body.arguments.length !== 2) return null;
+  const callee = body.expression;
+  if (!ts.isPropertyAccessExpression(callee) || callee.name.text !== "emit" ||
+      callee.expression.kind !== ts.SyntaxKind.ThisKeyword) return null;
+  const [event, payload] = [body.arguments[0]!, body.arguments[1]!];
+  if (!ts.isStringLiteralLike(event) || event.text === "error" || !ts.isObjectLiteralExpression(payload)) return null;
+  const unused = new Set(params.map((p) => L.checker.getSymbolAtLocation(p.name)));
+  for (const prop of payload.properties) {
+    let used: ts.Symbol | undefined;
+    if (ts.isShorthandPropertyAssignment(prop)) used = L.checker.getShorthandAssignmentValueSymbol(prop);
+    else if (ts.isPropertyAssignment(prop) && ts.isIdentifier(prop.name) && ts.isIdentifier(prop.initializer)) {
+      used = L.checker.getSymbolAtLocation(prop.initializer);
+    }
+    if (used === undefined || !unused.delete(used)) return null;
+  }
+  params.forEach((p, i) => L.paramIrOverrides.set(p, tuple[i]!));
+  const lifted = L.liftedFns.length;
+  let fn: IrExpr;
+  try {
+    fn = L.lowerExpr(v);
+  } finally {
+    for (const p of params) L.paramIrOverrides.delete(p);
+  }
+  for (const made of L.liftedFns.slice(lifted)) crossAsTheAdapterDoes(made);
+  return fn.type.kind === "func" && typeKey(fn.type) === typeKey({ kind: "func", params: tuple, ret: VOID }) ? fn : null;
 }
 
 /** The registration itself, once the listener is a DYN value: the interned
@@ -1268,12 +1327,14 @@ function dynListenerRegistration(
   prepend: boolean,
   streamData: boolean,
   loc: SrcLoc,
+  /** The listener's own body at the tuple's types (typedForwarderBody): registered where the adapter would be. */
+  typed: IrExpr | null = null,
 ): IrExpr {
   const recvT = receiver.type;
   const adapterT: IrType = { kind: "func", params: tuple, ret: VOID };
   const onFn = streamData ? "emitter.onDataDyn" as const : "emitter.onDyn" as const;
   const key = registering
-    ? `${onFn}:${typeKey(recvT)}:${typeKey(adapterT)}`
+    ? `${onFn}:${typeKey(recvT)}:${typeKey(adapterT)}${typed ? ":typed" : ""}`
     : `emitter.offDyn:${typeKey(recvT)}`;
   const existing = L.arrHofHelpers.get(key);
   let helper = existing;
@@ -1301,9 +1362,11 @@ function dynListenerRegistration(
     let body: IrStmt[];
     if (registering) {
       locals.push({ id: "a.0", name: "a", type: adapterT, mutable: false });
+      if (typed) params.push({ localId: "a.0", name: "a", type: adapterT });
+      const adapt: IrStmt = { kind: "varDecl", localId: "a.0", init: { kind: "dynCheck", value: ref("cb.0", DYN), type: adapterT, loc }, loc };
       body = [
         check,
-        { kind: "varDecl", localId: "a.0", init: { kind: "dynCheck", value: ref("cb.0", DYN), type: adapterT, loc }, loc },
+        ...(typed ? [] : [adapt]),
         {
           kind: "return",
           value: {
@@ -1339,7 +1402,7 @@ function dynListenerRegistration(
     kind: "call",
     callee: helper,
     args: registering
-      ? [receiver, nameExpr, cbDyn, boolLit(once, loc), boolLit(prepend, loc)]
+      ? [receiver, nameExpr, cbDyn, boolLit(once, loc), boolLit(prepend, loc), ...(typed ? [typed] : [])]
       : [receiver, nameExpr, cbDyn],
     type: recvT,
     loc,

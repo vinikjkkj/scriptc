@@ -22046,6 +22046,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27981-emit-forwarder-typed-body.ts": {
+   "order": [
+    "<repo>/tests/corpus/27981-emit-forwarder-typed-body.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
