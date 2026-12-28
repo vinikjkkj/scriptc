@@ -26,5 +26,6 @@ export function table(runs) {
   for (const n of names) out.push(row(`CPU ms ${n} (sched)`, (r) => r.cpu[n] && Math.round(r.cpu[n].sched)), row(`CPU ms ${n} (tick)`, (r) => r.cpu[n]?.tick), row(`wall ms ${n}`, (r) => r.cpu[n] && Math.round(r.cpu[n].wall)))
   for (const [n, q] of [['f60 latency ms p50', 0.5], ['f60 latency ms p95', 0.95], ['f60 latency ms first', -1]]) out.push(row(n, (r) => r.lat.length ? (q < 0 ? r.lat[0] : quant(r.lat, q)) : null))
   for (const n of [...new Set(runs.flatMap((r) => Object.keys(r.drains)))]) out.push(row(`drains in ${n}`, (r) => r.drains[n]?.n ?? 0), row(`drain us max ${n}`, (r) => r.drains[n]?.us ?? null), row(`drained blocks ${n}`, (r) => r.drains[n]?.blocks ?? null))
+  for (const n of [...new Set(runs.flatMap((r) => Object.keys(r.trims ?? {})))]) out.push(row(`trims in ${n}`, (r) => r.trims?.[n]?.n ?? 0), row(`trim us total ${n}`, (r) => r.trims?.[n]?.us ?? 0), row(`trim released KiB ${n}`, (r) => r.trims?.[n]?.kb ?? 0))
   return out.join('\n')
 }

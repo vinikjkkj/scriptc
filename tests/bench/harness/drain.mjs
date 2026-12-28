@@ -11,7 +11,7 @@ const POINTS = { before: [['p1', 5]], one2: [['p4', 5]], grp2: [['p5', 5], ['p6'
 async function run(arm, cmd, args, extra, onPoint) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const p = spawn(cmd, args, { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] })
-  const r = { arm, points: {}, cpu: {}, lat: [], drains: {}, wakes: {} }
+  const r = { arm, points: {}, cpu: {}, lat: [], drains: {}, wakes: {}, trims: {} }
   let win = 'startup', tail = '', etail = ''
   const open = {}
   p.stderr.on('data', (d) => {
@@ -19,6 +19,7 @@ async function run(arm, cmd, args, extra, onPoint) {
     for (const l of lines) {
       const m = l.match(/^\[drain\] nodes=(\d+) blocks=(\d+) us=(\d+)/)
       if (m) { const w = (r.drains[win] ??= { n: 0, us: 0, blocks: 0 }); w.n++; w.us = Math.max(w.us, +m[3]); w.blocks += +m[1] + +m[2] }
+      else if (l.startsWith('[heaptrim] window')) { const w = (r.trims[win] ??= { n: 0, us: 0, kb: 0 }); w.n++; w.us += Number(l.match(/ us=(\d+)/)?.[1] ?? 0); w.kb += Number(l.match(/releasedKiB=(\d+)/)?.[1] ?? 0) }
       else if ((l.startsWith('[wake]'))) { const k = l.slice(7); const w = (r.wakes[win] ??= {}); w[k] = (w[k] ?? 0) + 1 }
       else if (/error|timeout|walker/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
     }
@@ -51,6 +52,7 @@ async function run(arm, cmd, args, extra, onPoint) {
   return r
 }
 const on = { SCR_IDLE_DRAIN: '1', SCR_IDLE_DRAIN_STAT: '1' }
+process.env.SCR_HEAP_TRIM_STAT = '1' // both arms: the trim's own time
 const runs = []
 for (let i = 0; i < REPS; i++) for (const a of i % 2 ? ['on', 'off'] : ['off', 'on']) runs.push(await run(a, plain, [], a === 'on' ? on : {}))
 runs.push(await run('node', NODE, ['--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], {}))
