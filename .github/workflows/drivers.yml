@@ -108,6 +108,16 @@ jobs:
           path: ~/.cache/scriptc/provenance
           key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
       # The scenario is proved on Node alone before the compile: what Node cannot finish costs minutes, not half an hour.
+      - name: Zapo diag prints in Node's dist and in the source the compiler builds (lab)
+        if: startsWith(matrix.driver, 'zapo-proxy114cells')
+        working-directory: rigsrc/tests/driver-rigs
+        run: |
+          find -L zapo-proxy114/node_modules/zapo-js/dist -path '*media/crypto/WaMediaCrypto.js' -print0 | xargs -0 node zapo-diag.mjs
+          sha=cdd1464f09f5ccd9944e501be2902a059efc8c76
+          d="$HOME/.cache/scriptc/provenance/$sha"
+          rm -rf "$d"; mkdir -p "$d"
+          curl -fsSL "https://codeload.github.com/vinikjkkj/zapo/tar.gz/$sha" | tar -xz -C "$d" --strip-components=1
+          node zapo-diag.mjs "$d/src/media/crypto/WaMediaCrypto.ts"
       - name: Node arm of the scenario first (lab)
         if: startsWith(matrix.driver, 'zapo-proxy114cells')
         working-directory: rigsrc/tests/driver-rigs
@@ -118,6 +128,10 @@ jobs:
           rm -rf zapo-proxy114/tree
       - name: Build the driver
         run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
+      # the patched checkout must not be saved into the cache other builds restore
+      - name: Drop the patched source (lab)
+        if: always() && startsWith(matrix.driver, 'zapo-proxy114cells')
+        run: rm -rf "$HOME/.cache/scriptc/provenance/cdd1464f09f5ccd9944e501be2902a059efc8c76"
       - uses: actions/upload-artifact@v4
         with:
           name: driver-${{ matrix.driver }}
@@ -195,6 +209,10 @@ jobs:
       - name: Install the rig
         working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || startsWith(matrix.driver, 'zapo-proxy114') && '/zapo-proxy114' || startsWith(matrix.driver, 'zapo-proxy') && '/zapo-proxy' || '' }}
         run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
+      - name: Zapo diag prints in Node's dist (lab)
+        if: startsWith(matrix.driver, 'zapo-proxy114cells')
+        working-directory: rigsrc/tests/driver-rigs
+        run: find -L zapo-proxy114/node_modules/zapo-js/dist -path '*media/crypto/WaMediaCrypto.js' -print0 | xargs -0 node zapo-diag.mjs
       - uses: actions/download-artifact@v4
         id: bin
         continue-on-error: true
