@@ -21980,6 +21980,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27966-ascii-copy-loop-keeps-every-bound-case.ts": {
+   "order": [
+    "<repo>/tests/corpus/27966-ascii-copy-loop-keeps-every-bound-case.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27967-a-module-const-is-read-without-taking-a-reference.ts": {
+   "order": [
+    "<repo>/tests/corpus/27967-a-module-const-is-read-without-taking-a-reference.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
