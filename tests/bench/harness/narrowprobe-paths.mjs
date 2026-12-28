@@ -3,7 +3,7 @@
 import { cpSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 const [tree, out] = process.argv.slice(2)
-cpSync(join(tree, 'src'), join(out, 'src'), { recursive: true })
+for (const d of ['src', 'spec']) cpSync(join(tree, d), join(out, d), { recursive: true })
 const paths = JSON.parse(readFileSync(join(tree, 'tsconfig.json'), 'utf8')).compilerOptions.paths
 const table = Object.entries(paths).filter(([k]) => k.startsWith('@')).map(([k, v]) => [k, v[0]])
 const target = (spec) => {
@@ -33,4 +33,5 @@ const walk = (d) => {
     }
 }
 walk(join(out, 'src'))
+walk(join(out, 'spec'))
 console.log(`PROBE rewrote ${n} specifiers`)
