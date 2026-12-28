@@ -4866,7 +4866,9 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     if (t.params.length > 0) {
       d.push(`  ScrDyn *sc_args[${t.params.length}];`);
       t.params.forEach((p, i) => {
-        d.push(`  sc_args[${i}] = ${toDynExprC(E, p, `a${i}`)};`);
+        const notree = i === 0 && /^func\(record:r\d+,bytes<u8>\)=>void$/.test(key); /* LAB: ceiling of the sendNode tree */
+        if (notree) process.stderr.write(`[lab] notree adapter ${name} ${key}\n`);
+        d.push(`  sc_args[${i}] = ${notree ? "scr_dyn_retain(scr_dyn_undefined())" : toDynExprC(E, p, `a${i}`)};`);
         if (isRefCounted(p)) d.push(`  ${releaseCallC(p, `a${i}`)};`);
       });
     }
