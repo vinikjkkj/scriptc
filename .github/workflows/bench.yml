@@ -69,6 +69,14 @@ on:
         description: Node heap (MB) of the compiler process
         required: false
         default: "12288"
+      split:
+        description: "JxP (e.g. 5x3): marginal run split in jobs instead of the bench job: base and cand build in parallel, then J jobs of P pairs each (both arms on one machine, alternating), then the MARGTAB table. Needs base. Sizes from extra_env MARG=2000+4000"
+        required: false
+        default: ""
+      extras:
+        description: "With split: any of dbg prof audit asan, each in its own job per side, beside the pairs (the pairs do not wait for them). dbg/prof/audit re-run only the C compiler on the emitted C; asan is a full build"
+        required: false
+        default: ""
       tag:
         description: Free text echoed in the run name
         required: false
@@ -84,6 +92,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
+      shards: ${{ steps.m.outputs.shards }}
+      pairs: ${{ steps.m.outputs.pairs }}
+      extras: ${{ steps.m.outputs.extras }}
     steps:
       - id: m
         env:
@@ -91,6 +102,9 @@ jobs:
           VARIANTS: ${{ inputs.variants }}
           BACKEND: ${{ inputs.backend }}
           LAYOUT: ${{ inputs.layout }}
+          SPLIT: ${{ inputs.split }}
+          EXTRAS: ${{ inputs.extras }}
+          BASE: ${{ inputs.base }}
         run: |
           set -euo pipefail
           out=()
@@ -107,10 +121,23 @@ jobs:
           case "$BACKEND" in c|llvm) ;; *) echo "unknown backend: $BACKEND"; exit 1 ;; esac
           case "$LAYOUT" in none|order) ;; *) echo "unknown layout: $LAYOUT"; exit 1 ;; esac
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
+          shards='[1]'; pairs=0; extras=()
+          if [ -n "$SPLIT" ]; then
+            [[ "$SPLIT" =~ ^([1-9][0-9]?)x([1-9][0-9]?)$ ]] || { echo "split is JxP, got: $SPLIT"; exit 1; }
+            [ -n "$BASE" ] || { echo "split needs base"; exit 1; }
+            shards="[$(seq -s, 1 "${BASH_REMATCH[1]}")]"; pairs=${BASH_REMATCH[2]}
+          fi
+          for e in ${EXTRAS//,/ }; do
+            case "$e" in dbg|prof|audit|asan) extras+=("\"$e\"") ;; *) echo "unknown extra: $e"; exit 1 ;; esac
+          done
+          echo "shards=$shards" >> "$GITHUB_OUTPUT"
+          echo "pairs=$pairs" >> "$GITHUB_OUTPUT"
+          echo "extras=[$(IFS=,; echo "${extras[*]}")]" >> "$GITHUB_OUTPUT"
 
   bench:
     name: ${{ matrix.program }}
     needs: plan
+    if: ${{ inputs.split == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     strategy:
@@ -251,5 +278,330 @@ jobs:
         with:
           name: bench-${{ matrix.program }}-bin
           path: bench-work/out/*/*.bin
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # split=JxP: a marginal run in parts. The pair jobs need only the two plain binaries, so the verdict does not wait for any extra.
+  build:
+    name: build ${{ matrix.program }} ${{ matrix.side }}
+    needs: plan
+    if: ${{ inputs.split != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        side: [base, cand]
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true; free -m | sed -n 1,2p
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side == 'base' && inputs.base || inputs.target }}
+          path: wt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - name: Build the compiler under test
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the binary and keep its C
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          NODE_REF: ${{ inputs.node_ref }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+        run: |
+          set -o pipefail
+          bash tests/bench/harness/split.sh build ${{ matrix.side }} "${{ matrix.program }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: split-${{ matrix.program }}-${{ matrix.side }}-bin
+          path: bench-work/out/${{ matrix.side }}/messaging-*.bin
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        with:
+          name: split-${{ matrix.program }}-${{ matrix.side }}-c
+          path: bench-work/c/
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-${{ matrix.program }}-${{ matrix.side }}-log
+          path: bench-work/out/*/*.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  pairs:
+    name: pairs ${{ matrix.program }} ${{ matrix.job }}
+    needs: [plan, build]
+    if: ${{ inputs.split != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        job: ${{ fromJSON(needs.plan.outputs.shards) }}
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true; free -m | sed -n 1,2p
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: split-${{ matrix.program }}-base-bin
+          path: bench-work/out/base
+      - uses: actions/download-artifact@v4
+        with:
+          name: split-${{ matrix.program }}-cand-bin
+          path: bench-work/out/cand
+      - name: Marginal pairs
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          NODE_REF: ${{ inputs.node_ref }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+          MARG_JOB: ${{ matrix.job }}
+          MARG_PAIRS: ${{ needs.plan.outputs.pairs }}
+        run: |
+          set -o pipefail
+          bash tests/bench/harness/split.sh marg "${{ matrix.program }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-${{ matrix.program }}-marg-${{ matrix.job }}
+          path: bench-work/marg-*.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
+  table:
+    name: MARGTAB ${{ matrix.program }}
+    needs: [plan, pairs]
+    if: ${{ inputs.split != '' && !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/bench/harness
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: split-${{ matrix.program }}-marg-*
+          path: marg
+          merge-multiple: true
+      - name: MARG table
+        run: |
+          set -o pipefail
+          cat marg/marg-*.txt > marg-all.txt
+          node tests/bench/harness/margtab.cjs marg-all.txt | tee table.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-${{ matrix.program }}-table
+          path: |
+            marg-all.txt
+            table.txt
+          retention-days: 14
+
+  extra:
+    name: ${{ matrix.kind }} ${{ matrix.program }} ${{ matrix.side }}
+    needs: [plan, build]
+    if: ${{ inputs.split != '' && inputs.extras != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        side: [base, cand]
+        kind: ${{ fromJSON(needs.plan.outputs.extras) }}
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true; free -m | sed -n 1,2p
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.side == 'base' && inputs.base || inputs.target }}
+          path: wt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - name: Build the compiler under test
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          case "${{ matrix.kind }}" in
+            dbg) sudo apt-get install -y -q valgrind ;;
+            prof) sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+                  sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 ;;
+          esac
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: split-${{ matrix.program }}-${{ matrix.side }}-c
+          path: bench-work/c
+      - name: Run the extra
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          NODE_REF: ${{ inputs.node_ref }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+        run: |
+          set -o pipefail
+          bash tests/bench/harness/split.sh extra ${{ matrix.side }} ${{ matrix.kind }} "${{ matrix.program }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: split-${{ matrix.program }}-${{ matrix.kind }}-${{ matrix.side }}
+          path: bench-work/artifacts/
           if-no-files-found: ignore
           retention-days: 14

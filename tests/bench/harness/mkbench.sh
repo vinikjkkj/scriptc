@@ -20,4 +20,5 @@ if [ "$S" = mysql ] || [ "$S" = postgres ]; then KEEP=$S $BENCH_NODE $H/ladder-n
 if [ "$S" = postgres ]; then $BENCH_NODE $H/ladder-pgstatic.mjs "$D"; fi
 if [ "$S" = mysql ]; then $BENCH_NODE $H/ladder-poolorder.mjs "$D"; $BENCH_NODE $H/ladder-mysqlstatic.mjs "$D"; $BENCH_NODE $H/ladder-disableeval.mjs "$D"; fi
 if [ "$S" = mysql ] && [ "${PLAIN_POOL:-0}" != 1 ]; then $BENCH_NODE $H/ladder-apppool.mjs "$D"; fi
+[ -n "${INFLIGHT:-}" ] && $BENCH_NODE $H/ladder-inflight.mjs "$D"
 echo "built $D"
