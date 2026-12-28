@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 interface NarrowS { readonly get?: (id: string) => string }
 interface Narrow { readonly stores: NarrowS; readonly name: string }
 interface Stores { get: (id: string) => string; extra: () => number }
@@ -17,6 +18,7 @@ function ringClosure(i: number): number {
 }
 let total = 0
 for (let i = 0; i < 2000; i++) total += ringSelf(i) + ringClosure(i)
-const before = process.memoryUsage().rss
+function rssKb(): number { return Number(readFileSync("/proc/self/status", "utf8").split("VmRSS:")[1]!.trim().split(" ")[0]) }
+const before = rssKb()
 for (let i = 0; i < 100000; i++) total += ringSelf(i) + ringClosure(i)
-console.log(total, process.memoryUsage().rss - before < 48 * 1024 * 1024)
+console.log(total, rssKb() - before < 48 * 1024)
