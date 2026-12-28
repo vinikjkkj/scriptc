@@ -31,6 +31,7 @@ import { compile } from "@scriptc/compiler";
 import { startFetchServers } from "../fixtures/fetch/servers.mjs";
 import { exeName } from "./exe.js";
 import { holdScratch } from "./scratch-lease.mjs";
+import { isNodeCrash, rerunNodeCrash } from "./node-crash.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -79,7 +80,7 @@ interface RunResult {
   exitCode: number;
 }
 
-async function runBinary(
+async function runOnce(
   cmd: string,
   args: string[],
   env?: NodeJS.ProcessEnv,
@@ -92,6 +93,12 @@ async function runBinary(
     if (typeof e.code !== "number" || !Buffer.isBuffer(e.stdout)) throw err;
     return { stdout: e.stdout, stderr: Buffer.isBuffer(e.stderr) ? e.stderr : Buffer.alloc(0), exitCode: e.code };
   }
+}
+
+/** Node is the oracle: one that fast-fails on Windows is asked again (node-crash.ts). A compiled binary never is. */
+async function runBinary(cmd: string, args: string[], env?: NodeJS.ProcessEnv): Promise<RunResult> {
+  const run = () => runOnce(cmd, args, env);
+  return cmd === "node" ? rerunNodeCrash(`oracle ${args[0]}`, run, (r) => isNodeCrash(r.exitCode, r.stderr)) : run();
 }
 
 /* What a failure message must say that the stdout diff cannot: how each side ended. On the Windows shard the Node REFERENCE output has twice been the

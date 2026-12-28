@@ -25,6 +25,7 @@ import { shardSelect, shardSuffix } from "./shard.js";
 import { defineEmptyShardTest } from "./shard-guard.js";
 import { exeName } from "./exe.js";
 import { holdScratch } from "./scratch-lease.mjs";
+import { isNodeCrash, rerunNodeCrash } from "./node-crash.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -44,20 +45,27 @@ interface RunResult {
   exitCode: number;
 }
 
-async function runBinary(cmd: string, args: string[]): Promise<RunResult> {
+async function runOnce(cmd: string, args: string[]): Promise<RunResult & { stderr: Buffer }> {
   try {
     // stdin closes immediately (differential.test.ts's contract): fixture
     // programs may read fd 0 to EOF (process.stdin is a real Readable in
     // the island now), and a default open pipe would hang both lanes.
     const pending = execFileAsync(cmd, args, { encoding: "buffer" });
     pending.child.stdin?.end();
-    const { stdout } = await pending;
-    return { stdout, exitCode: 0 };
+    const { stdout, stderr } = await pending;
+    return { stdout, stderr, exitCode: 0 };
   } catch (err) {
-    const e = err as { code?: unknown; stdout?: Buffer };
+    const e = err as { code?: unknown; stdout?: Buffer; stderr?: Buffer };
     if (typeof e.code !== "number" || !Buffer.isBuffer(e.stdout)) throw err;
-    return { stdout: e.stdout, exitCode: e.code };
+    return { stdout: e.stdout, stderr: e.stderr ?? Buffer.alloc(0), exitCode: e.code };
   }
+}
+
+/** Node is the oracle: one that fast-fails on Windows is asked again (node-crash.ts). A compiled binary never is. */
+async function runBinary(cmd: string, args: string[]): Promise<RunResult> {
+  const run = () => runOnce(cmd, args);
+  const res = cmd === "node" ? await rerunNodeCrash(`oracle ${args[0]}`, run, (r) => isNodeCrash(r.exitCode, r.stderr)) : await run();
+  return { stdout: res.stdout, exitCode: res.exitCode };
 }
 
 /** Compile once per (entry, lane); the cache key hashes the program AND

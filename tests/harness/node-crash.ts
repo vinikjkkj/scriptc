@@ -17,10 +17,12 @@ export const NODE_FAST_FAIL = 3221226505;
 export const MAX_NODE_CRASH_RERUNS = 2;
 export const NODE_CRASH_MARK = "node-crash-rerun:";
 
-/** Lines the harness itself makes a healthy Node write on stderr: a server
- * fixture's PORT line and the driver preload's socket trace. Anything else
- * (an assertion, a V8 FATAL, a stack) is a message, and the run stands. */
-const HARNESS_LINE = /^(PORT \d+|\[driver-trace .*)?\r?$/;
+/** Lines a healthy Node writes on stderr under this harness: a server
+ * fixture's PORT line, the driver preload's socket trace, and Node's own
+ * process warnings (a row that adds an eleventh listener gets one, and a
+ * crash after it was not rerun). Anything else (an assertion, a V8 FATAL, a
+ * stack) is a message, and the run stands. */
+const HARNESS_LINE = /^(PORT \d+|\[driver-trace .*|\(node:\d+\) (\[\w+\] )?\w*Warning: .*|\(Use `node(\.exe)? --trace-[a-z-]+ \.\.\.` to show where the warning was created\))?\r?$/;
 
 export function isNodeCrash(
   exit: number | string | null,
