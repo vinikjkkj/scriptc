@@ -97,8 +97,10 @@ function* functions(src) {
   while (i < lines.length) {
     const l = lines[i];
     if (!FN_START.test(l)) { i++; continue; }
-    const nameM = /([A-Za-z_][A-Za-z0-9_]*)\s*\(/.exec(l);
-    const name = nameM ? nameM[1] : "<anon>";
+    // `name$b` is the body of a function whose parameters are borrowed (the bare
+    // name is then a wrapper that only calls it): both count under the bare name.
+    const nameM = /([A-Za-z_][A-Za-z0-9_$]*)\s*\(/.exec(l);
+    const name = nameM ? nameM[1].replace(/\$b$/, "") : "<anon>";
     let j = i + 1;
     while (j < lines.length && lines[j] !== "}") j++;
     yield { name, start: i + 1, body: lines.slice(i + 1, j) };
@@ -119,7 +121,7 @@ const DECL = /^\s*(?:const\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*\*\s*([A-Za-z_][A-Za-z
 // refcount retain, or a union narrow (which hands back the arm's payload
 // pointer, not a fresh struct). `sc_f__x25_union_narrow_183` is the step
 // between zapo's `pickContextInfoTarget` result and the store that is lost.
-const COPY = /^\s*(?:(?:const\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\*\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:sc_rretain_r\d+|scr_arr_retain|scr_union_retain|sc_f__x25_union_narrow_[A-Za-z0-9]+)?\(?\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)?\s*;\s*(?:\/\*.*)?$/;
+const COPY = /^\s*(?:(?:const\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\*\s*)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(?:sc_rretain_r\d+|scr_arr_retain|scr_union_retain|sc_f__x25_union_narrow_[A-Za-z0-9]+(?:\$b)?)?\(?\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)?\s*;\s*(?:\/\*.*)?$/;
 // `ScrUnion *u = scr_union_new_ref(1, rec, ...)` — a union built AROUND the
 // recovered record holds it by reference, so returning the union returns the
 // record. The checker sometimes hands back the union itself (zapo's
@@ -131,7 +133,7 @@ const UNIONWRAP = /^\s*(?:const\s+)?ScrUnion\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*=
 // `TYPE *v = someFunction(arg);` — the one call boundary this instrument
 // follows, so that a recovery which ESCAPES its own function can still be
 // tied to the store that loses it in the caller.
-const CALLASSIGN = /^\s*(?:const\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(sc_f_[A-Za-z0-9_]*)\(/;
+const CALLASSIGN = /^\s*(?:const\s+)?[A-Za-z_][A-Za-z0-9_]*\s*\*\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(sc_f_[A-Za-z0-9_]*)(?:\$b)?\(/;
 
 function analyse(src, kinds, listLimit) {
   const totals = { recoveries: 0, record: 0, array: 0, other: 0, written: 0, escapes: 0, readonly: 0,
@@ -340,7 +342,7 @@ function selftest() {
     // BOTH spellings. With only the old one planted, a rename in the
     // emitter would take this census silently to zero -- which is exactly
     // what it did before this line was changed.
-    'static ScrUnion * sc_f_escapes_wrapped(sc_rs_r4 *sc_l_message_0) { /* G:/x/a.ts:22 */',
+    'static ScrUnion * sc_f_escapes_wrapped$b(sc_rs_r4 *sc_l_message_0) { /* G:/x/a.ts:22 */',
     '  ScrDyn *sc_t8 = scr_dyn_origin_mark(sc_td_4(sc_l_message_0), (void *)sc_l_message_0, "record:r4", sc_rretain_r4_v, sc_rrelease_r4_v);',
     '  ScrDyn *sc_t9 = sc_dyn_key_get(sc_t8, sc_t7, false);',
     '  sc_rs_r1 *sc_t17 = sc_dc_0(sc_t9, NULL);',
@@ -348,7 +350,7 @@ function selftest() {
     '  return sc_t18;',
     '}',
     'static void sc_f_caller_wrapped(sc_rs_r4 *m) { /* G:/x/a.ts:23 */',
-    '  ScrUnion *sc_t44 = sc_f_escapes_wrapped(m);',
+    '  ScrUnion *sc_t44 = sc_f_escapes_wrapped$b(m);',
     '  sc_rs_r1 *sc_t45 = sc_f__x25_union_narrow_2(sc_t44);',
     '  sc_t45->sc_fld_contextInfo = sc_t51; /* G:/x/a.ts:24 */',
     '}',
@@ -376,7 +378,7 @@ function selftest() {
     '}',
     'static void sc_f_caller(ScrDyn *d) { /* G:/x/a.ts:70 */',
     '  sc_rs_r1 *sc_t0 = sc_f_escapes(d);',
-    '  sc_rs_r1 *sc_t1 = sc_f__x25_union_narrow_183(sc_t0);',
+    '  sc_rs_r1 *sc_t1 = sc_f__x25_union_narrow_183$b(sc_t0);',
     '  sc_t1->sc_fld_contextInfo = sc_t2; /* G:/x/a.ts:71 */',
     '}',
     'static void sc_f_innocent(ScrDyn *d) { /* G:/x/a.ts:80 */',
