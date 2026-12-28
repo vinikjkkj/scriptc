@@ -22058,6 +22058,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27996-a-byte-compare-loop-finds-the-first-difference-exactly.ts": {
+   "order": [
+    "<repo>/tests/corpus/27996-a-byte-compare-loop-finds-the-first-difference-exactly.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27997-slow-readers-of-uploads-pipes-and-cut-bodies.ts": {
    "order": [
     "<repo>/tests/corpus/27997-slow-readers-of-uploads-pipes-and-cut-bodies.ts"
@@ -22129,6 +22135,24 @@
    "order": [
     "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/lib.d.ts",
     "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/main.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28300-borrowed-params.ts": {
+   "order": [
+    "<repo>/tests/corpus/28300-borrowed-params.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28301-borrowed-params-slots.ts": {
+   "order": [
+    "<repo>/tests/corpus/28301-borrowed-params-slots.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28302-borrowed-params-sole-owner.ts": {
+   "order": [
+    "<repo>/tests/corpus/28302-borrowed-params-sole-owner.ts"
    ],
    "diags": []
   },
