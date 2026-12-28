@@ -2621,6 +2621,7 @@ static bool scr_rom_dirty = true;   /* something ran since the last quiet drop *
 static bool scr_rom_fresh = false;  /* the seam right after the drop is not a wake */
 static unsigned scr_rom_shift = 0;
 static double scr_rom_dropped_ms = 0;
+static bool scr_rom_own_wake = false; /* the last sleep ended at a deadline of the runtime's own that runs nothing */
 
 static int scr_rom_object(struct dl_phdr_info *o, size_t size, void *data) {
   (void)size;
@@ -2656,10 +2657,13 @@ static bool scr_rom_wanted(void) {
   return on && scr_rom_dirty && scr_td_state == 1 && scr_text_drop_first_done;
 }
 
-/* Every seam: the first one after a drop that is not the drop's own means the program woke. */
+/* Every seam: the first one after a drop that is neither the drop's own nor after a wake of the runtime's own (the quiet wake, the heap trim's
+ * window, the io poll cap) means the program woke. Counting those would drop again and again with nothing run in between. */
 static void scr_rom_seam(double now) {
+  bool own = scr_rom_own_wake;
+  scr_rom_own_wake = false;
   if (scr_rom_fresh) { scr_rom_fresh = false; return; }
-  if (scr_rom_dirty) return;
+  if (scr_rom_dirty || own) return;
   scr_rom_dirty = true;
   scr_rom_shift = now - scr_rom_dropped_ms >= SCR_ROM_SOON_MS ? 0 : scr_rom_shift < SCR_ROM_SHIFT_MAX ? scr_rom_shift + 1 : SCR_ROM_SHIFT_MAX;
 }
@@ -4522,7 +4526,12 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
 #endif
     }
     /* Slept to the end of an idle deadline: no descriptor woke it, no cap shortened it, no timer is due. */
-    scr_heap_trim_quiet = due == idle_due && now >= due && !(scr_ntimers > 0 && scr_timers[0].deadline_ms <= now);
+    const bool nothing_due = !(scr_ntimers > 0 && scr_timers[0].deadline_ms <= now);
+    /* A quiet wake that only dropped pages is no activity for the trim; one that collected may have freed memory, so it stays one. */
+    scr_heap_trim_quiet = (due == idle_due || (due == quiet_due && !quiet_pass)) && now >= due && nothing_due;
+#if defined(__linux__) && defined(__GLIBC__)
+    scr_rom_own_wake = (due == idle_due || due == quiet_due) && now >= due - 1.0 && nothing_due;
+#endif
     while (scr_ntimers > 0 && scr_timers[0].deadline_ms <= now) {
       ScrTimer t = scr_timer_pop();
       /* Timer callbacks are plain sync closures, run on the main stack.
