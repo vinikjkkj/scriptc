@@ -268,7 +268,17 @@ let projectRealmPkgJson: string | null = null;
  * installed tree. */
 let projectRealmDir: string | null = null;
 
+/** Project declaration twins a TypeScript file imports (projectDeclTwinImpls, program.ts). TypeScript gives that
+ * importer the declaration's types while the sibling runs, the pair --provenance-sources compiles (declTwinOf), so
+ * these are not hidden. A pair only plain JavaScript reaches stays hidden: the sibling alone answers. */
+const typedTwins = new Set<string>();
+
+export function noteTypedProjectTwin(dts: string): void {
+  typedTwins.add(dts.split("\\").join("/"));
+}
+
 export function setProjectRealm(entryPath: string): void {
+  typedTwins.clear();
   projectRealmPkgJson = nearestPkgJsonPath(entryPath);
   projectRealmDir = dirname(resolve(entryPath));
 }
@@ -276,6 +286,7 @@ export function setProjectRealm(entryPath: string): void {
 export function projectDtsRuntimeSibling(path: string): string | null {
   if (path.includes("/node_modules/") || path.includes("\\node_modules\\")) return null;
   if (!path.endsWith(".d.ts")) return null;
+  if (typedTwins.has(path.split("\\").join("/"))) return null;
   // The same package realm as the entry. An entry with NO package.json above it (setProjectRealm always runs before a
   // program loads, so null here means "none", never "unset") is its own realm: a sibling `.js` beside a declaration in
   // a tree that no package.json claims is what Node's require loads, so it is the same realm.
