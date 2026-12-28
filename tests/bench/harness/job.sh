@@ -56,6 +56,25 @@ finish() {
   exit "$FAILED"
 }
 trap finish EXIT
+# the zapo a lab build was made from, printed, and the job fails when it is not the one asked for (ZAPO_WANT)
+zapo_is() { # <directory of a zapo-js package>
+  local v; v=$($BENCH_NODE -p "require('$1/package.json').version" 2>/dev/null)
+  echo "ZAPO VERSION built: ${v:-unreadable} (wanted ${ZAPO_WANT:-1.14.0}) from $1"
+  [ "$v" = "${ZAPO_WANT:-1.14.0}" ] || { echo "ZAPO VERSION MISMATCH: the run is void"; exit 1; }
+}
+# LIFE=1 (lab, wsagent): the long life of a messaging program, the shipped binary plus an owners build for heapsite
+if [ -n "${LIFE:-}" ] && [ "$program" != rest ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}
+  hsflags="${SCRIPTC_PROF_CFLAGS:-} -fno-omit-frame-pointer -DSCR_POOL_BUDGET=0"
+  zapo_is "$TREE"
+  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+  SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="$hsflags" OUTSUFFIX="" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -hs || exit 1
+  plain=$o/messaging-$store-$BACKEND.bin; owners=$o/messaging-$store-$BACKEND-hs.bin
+  chmod +x "$plain" "$owners"
+  $BENCH_NODE "$BENCH_DIR/harness/life.mjs" "$program" "$plain" "$owners" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  exit "${PIPESTATUS[0]}"
+fi
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side

@@ -22,3 +22,6 @@ if [ "$S" = mysql ]; then $BENCH_NODE $H/ladder-poolorder.mjs "$D"; $BENCH_NODE 
 if [ "$S" = mysql ] && [ "${PLAIN_POOL:-0}" != 1 ]; then $BENCH_NODE $H/ladder-apppool.mjs "$D"; fi
 [ -n "${INFLIGHT:-}" ] && $BENCH_NODE $H/ladder-inflight.mjs "$D"
 echo "built $D"
+
+# LIFE (lab, wsagent): the long life scenario replaces the four bench scenarios
+if [ -n "${LIFE:-}" ]; then $BENCH_NODE $H/ladder-life.mjs "$D"; fi

@@ -14,7 +14,7 @@ if [ "$VAR" = census ]; then
   export SCRIPTC_PROF_CFLAGS="${SCRIPTC_PROF_CFLAGS:-} -include $D/scr_dyn_census.h -include $D/scr_str_census.h -I$D -DSCR_DYNCEN_ARM=64 -DSCR_STRCEN_ARM=64 -DSCR_DYNCEN_PSLOTS=4194304"
 fi
 suffix="$TAG"; [ "$VAR" = census ] && suffix="-census$TAG"
-BUILD=$O/build/messaging-$S-$BE$suffix.bin; mkdir -p "$O/build"
+BUILD=$O/build/messaging-$S-$BE${OUTSUFFIX-$suffix}.bin; mkdir -p "$O/build"
 cd "$ZB_APP"
 s=$(date +%s)
 set +e
