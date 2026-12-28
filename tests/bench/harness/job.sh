@@ -30,6 +30,15 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 arms=()
+# CEMIT=1 (lab): build the message program once and keep the emitted C as an artifact; nothing is run
+if [ -n "${CEMIT:-}" ] && [ "$program" != rest ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}
+  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+  ls "$o"/build/*.c >/dev/null 2>&1 || { ls -la "$o/build"; exit 1; }
+  (cd "$o/build" && tar czf "$ART/program.tgz" *.c *.scrh) || exit 1; ls -l "$o/build" "$ART/program.tgz"
+  exit 0
+fi
 # HOLES=1 (lab): the heap after traffic: the shipped binary at four connected idle points, plain and under holes.so
 if [ -n "${HOLES:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
