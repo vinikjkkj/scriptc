@@ -830,7 +830,7 @@ typedef struct ScrVt {
 #define SCR_STR_IMMORTAL UINT32_MAX
 /* One below the sentinel: a string of exactly this length would be
  * indistinguishable from an immortal literal in every rc test. */
-#define SCR_STR_MAX_LEN (UINT32_MAX - 1u)
+#define SCR_STR_MAX_LEN 0x7FFFFFFFu
 
 typedef struct ScrStr {
   uint32_t rc;
@@ -907,7 +907,7 @@ _Static_assert(sizeof(((ScrStrLit0 *)0)->rc) == sizeof(((ScrStr *)0)->rc),
  * an out-of-memory abort, and a narrowing must not turn a loud failure into
  * a string that quietly reports the wrong length. */
 static inline void scr_str_size_check(size_t n) {
-  if (n > SCR_STR_MAX_LEN) scr_trap("scriptc: string length exceeds 4 GiB\n");
+  if (n > SCR_STR_MAX_LEN) scr_trap("scriptc: string length exceeds 2 GiB\n");
 }
 
 ScrStr *scr_str_new(const char *bytes, size_t len); /* returns +1 */
