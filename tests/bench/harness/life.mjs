@@ -2,7 +2,7 @@
 // A: the shipped binary (RSS, descriptors). N: Node (heap after gc, RSS, descriptors, active resources). C: the owners build under heapsite
 // with the cycle arena off, a forced cycle collection and then a dump of the live blocks at every quiet point.
 import { spawn, spawnSync } from 'node:child_process'
-import { readFileSync, mkdirSync, existsSync, readdirSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs'
+import { readFileSync, mkdirSync, existsSync, readdirSync, writeFileSync, openSync, readSync, closeSync, rmSync } from 'node:fs'
 import { basename } from 'node:path'
 const [program, plain, owners, out] = process.argv.slice(2)
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
@@ -10,7 +10,7 @@ mkdirSync(out, { recursive: true })
 const so = `${W}/heapsite.so`
 if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', so, `${ROOT}/harness/heapsite.c`, '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
 const preload = `${out}/life-node.mjs`
-writeFileSync(preload, `process.on('SIGUSR2', () => { globalThis.gc(); globalThis.gc(); const m = process.memoryUsage(); process.stdout.write('LIFENODE heap=' + m.heapUsed + ' ext=' + m.external + ' ab=' + m.arrayBuffers + ' res=' + process.getActiveResourcesInfo().sort().join(',') + '\\n') })\n`)
+writeFileSync(preload, `process.on('SIGWINCH', () => { const v8 = process.getBuiltinModule('node:v8'); v8.writeHeapSnapshot(process.env.LIFE_SNAPDIR + '/node-' + (globalThis.lifeSnaps = (globalThis.lifeSnaps ?? 0) + 1) + '.heapsnapshot'); process.stdout.write('LIFESNAP ' + globalThis.lifeSnaps + '\\n') })\nprocess.on('SIGUSR2', () => { globalThis.gc(); globalThis.gc(); const m = process.memoryUsage(); process.stdout.write('LIFENODE heap=' + m.heapUsed + ' ext=' + m.external + ' ab=' + m.arrayBuffers + ' res=' + process.getActiveResourcesInfo().sort().join(',') + '\\n') })\n`)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const until = async (f, ms) => { const t = Date.now(); while (!f() && Date.now() - t < ms) await sleep(100); return f() }
 const proc = (pid) => {
@@ -23,6 +23,10 @@ const proc = (pid) => {
 }
 const firstLine = (f) => { const b = Buffer.alloc(200), fd = openSync(f, 'r'); const n = readSync(fd, b, 0, 200, 0); closeSync(fd); return b.toString('utf8', 0, n).split('\n')[0] }
 const series = {}
+const voided = []
+// the two even cycles whose Node heap snapshots are compared
+const snapA = 10, snapB = Number(process.env.ZAPO_BENCH_LIFE) - (Number(process.env.ZAPO_BENCH_LIFE) % 2)
+process.env.LIFE_SNAPDIR = out
 const counts = {}
 const note = (arm, cycle, values) => {
   console.log(`LIFE arm=${arm} cycle=${cycle} ${Object.entries(values).map(([k, v]) => `${k}=${v}`).join(' ')}`)
@@ -37,7 +41,7 @@ async function run(arm, cmd, env) {
   if (store !== 'memory' && spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const started = Date.now()
   const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
-  let tail = '', err = '', shots = 0, collected = '', nodeLine = '', busy = Promise.resolve(), errs = 0
+  let tail = '', err = '', shots = 0, snaps = 0, collected = '', nodeLine = '', busy = Promise.resolve(), errs = 0
   p.stderr.on('data', (d) => {
     for (const l of d.toString().split('\n')) {
       if (l.startsWith('LABCOLLECT done')) collected = l
@@ -48,6 +52,7 @@ async function run(arm, cmd, env) {
     const lines = (tail + d.toString()).split('\n'); tail = lines.pop()
     for (const l of lines) {
       if (l.startsWith('LIFENODE ')) nodeLine = l
+      else if (l.startsWith('LIFESNAP ')) snaps = Number(l.slice(9))
       else if (l.startsWith('@@LIFEERR') && ++errs <= 20) console.log(`${l} [arm ${arm}]`)
       else if (l.startsWith('@@LIFE end')) console.log(`${l} [arm ${arm}]`)
       const m = /^@@LIFE (\d+) quiet (.*)/.exec(l)
@@ -63,6 +68,11 @@ async function run(arm, cmd, env) {
           await until(() => nodeLine !== '', 3000)
           const g = (k) => Number(new RegExp(`${k}=(\\d+)`).exec(nodeLine)?.[1] ?? NaN)
           note(arm, cycle, { ...s, live: g('heap') + g('ext'), heap: g('heap'), ext: g('ext'), res: (/res=(\S*)/.exec(nodeLine)?.[1] ?? '').split(',').length })
+          if (cycle === snapA || cycle === snapB) {
+            const n = snaps + 1
+            p.kill('SIGWINCH')
+            if (!(await until(() => snaps === n, 30000))) console.log(`life: no heap snapshot at cycle ${cycle}`)
+          }
         } else if (arm === 'C') {
           collected = ''
           p.kill('SIGURG')
@@ -80,6 +90,8 @@ async function run(arm, cmd, env) {
   const code = await new Promise((res) => p.on('exit', res))
   await busy
   console.log(`LIFERUN arm=${arm} exit=${code} secs=${Math.round((Date.now() - started) / 1000)} errors=${errs}`)
+  if (code !== 0 || errs !== 0) voided.push(`arm ${arm}: exit=${code} errors=${errs}`)
+  if ((counts[arm] ?? []).length !== Number(process.env.ZAPO_BENCH_LIFE) + 1) voided.push(`arm ${arm}: ${(counts[arm] ?? []).length} quiet points`)
   if (code !== 0) console.log(err.split('\n').slice(-30).join('\n'))
 }
 const nodeCmd = [NODE, '--expose-gc', '--import', preload, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]
@@ -91,6 +103,13 @@ if (arms.includes('C')) await run('C', ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${ba
 for (const arm of ['A', 'C'].filter((a) => arms.includes(a))) {
   const bad = (counts.N ?? []).findIndex((v, c) => v !== counts[arm]?.[c])
   console.log(`LIFECOUNT arm=${arm} vs=N cycles=${(counts[arm] ?? []).length}/${(counts.N ?? []).length} ${bad < 0 && (counts[arm] ?? []).length === (counts.N ?? []).length ? 'equal' : `DIFFER at cycle ${bad}: N[${counts.N?.[bad]}] ${arm}[${counts[arm]?.[bad]}]`} last=[${counts[arm]?.at(-1)}]`)
+}
+
+for (const arm of ['A', 'C'].filter((a) => arms.includes(a))) if (JSON.stringify(counts[arm]) !== JSON.stringify(counts.N)) voided.push(`arm ${arm}: events differ from Node's`)
+if (existsSync(`${out}/node-2.heapsnapshot`)) {
+  const r = spawnSync('python3', [`${ROOT}/harness/nodediff.py`, `${out}/node-1.heapsnapshot`, `${out}/node-2.heapsnapshot`], { maxBuffer: 1 << 28 })
+  console.log(`\n=== NODE HEAP cycle ${snapA} to ${snapB}\n` + r.stdout.toString() + r.stderr.toString().slice(-2000))
+  rmSync(`${out}/node-1.heapsnapshot`); rmSync(`${out}/node-2.heapsnapshot`)
 }
 
 // the slope of the second half, per cycle, by least squares, with its standard error
@@ -142,3 +161,6 @@ if (arms.includes('C') && cycles >= 20) {
   console.log(`\nSITERULE cycles a=${a} m=${m} b=${b}: ${keys.size} sites, ${grows.length} grow; ${grows.reduce((t, g) => t + g[0], 0).toFixed(0)} B and ${grows.reduce((t, g) => t + g[1], 0).toFixed(1)} blocks per cycle`)
   for (const g of grows.sort((u, v) => v[0] - u[0])) console.log(`SITE|${g[0].toFixed(0)}|${g[1].toFixed(2)}|blocks ${g[2][1]}>${g[3][1]}>${g[4][1]}|${g[5].slice(0, 400)}`)
 }
+
+if (voided.length) { console.log(`\nVOID: this run measures nothing\n${voided.join('\n')}`); process.exitCode = 1 }
+else console.log('\nVALID: every arm ran every event, no error, and delivered what Node delivered')

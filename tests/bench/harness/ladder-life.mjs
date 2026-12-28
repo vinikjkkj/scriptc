@@ -73,6 +73,14 @@ async function lifeRun(
     const blob = await rpc.publishMediaBlob({ mediaType: 'image', plaintext: payload })
     const directPath = await rpc.mediaUrl(blob.path)
     const errors: string[] = []
+    let nSend = 0
+    let nRecv = 0
+    let nReceipts = 0
+    let nRetry = 0
+    let nReplay = 0
+    let nMediaUp = 0
+    let nMediaDown = 0
+    let nReconnect = 0
     let inbound = 0
     client.on('message', () => {
         inbound += 1
@@ -80,7 +88,7 @@ async function lifeRun(
 
     const quiet = async (cycle: number): Promise<void> => {
         const out = await rpc.lifeCount()
-        console.log('@@LIFE ' + cycle + ' quiet errors=' + errors.length + ' in=' + inbound + ' out=' + out.messages + ' outReceipts=' + out.receipts)
+        console.log('@@LIFE ' + cycle + ' quiet errors=' + errors.length + ' in=' + inbound + ' out=' + out.messages + ' outReceipts=' + out.receipts + ' send=' + nSend + ' recv=' + nRecv + ' receipts=' + nReceipts + ' retry=' + nRetry + ' replay=' + nReplay + ' mediaUp=' + nMediaUp + ' mediaDown=' + nMediaDown + ' reconnect=' + nReconnect)
         await new Promise<void>((resolve) => setTimeout(resolve, 7_000))
     }
     const step = async (name: string, cycle: number, run: () => Promise<void>): Promise<void> => {
@@ -99,10 +107,12 @@ async function lifeRun(
         await step('send', c, async () => {
             await scenarioSend1to1(client, contacts, 100)
             await scenarioSendGroup(client, groups, 20)
+            nSend += 120
         })
         await step('recv', c, async () => {
             await scenarioRecv1to1(client, contacts, 100)
             await scenarioRecvGroup(client, groups, 20)
+            nRecv += 120
         })
         await step('receipts', c, async () => {
             let got = 0
@@ -119,6 +129,7 @@ async function lifeRun(
             for (let i = 0; i < 100; i += 1) inputs.push({ id: 'life-r-' + c + '-' + i, from: contacts[i % contacts.length].userJid })
             await rpc.pipelineSendReceiptBatch(inputs)
             await lifeWait('receipts', c, all)
+            nReceipts += got
             client.off('receipt', onReceipt)
         })
         await step('retry', c, async () => {
@@ -129,6 +140,7 @@ async function lifeRun(
             }
             await Promise.all(sends)
             await lifeWait('retry', c, wait)
+            nRetry += 5
         })
         await step('replay', c, async () => {
             for (let i = 5; i < 7; i += 1) {
@@ -138,6 +150,7 @@ async function lifeRun(
                 const again = rpc.peerExpectMessage(peerIds[i], 30_000)
                 await rpc.peerSendRetryReceipt(peerIds[i], sent.id, { includeKeys: true })
                 await lifeWait('replay-again', c, again)
+                nReplay += 1
             }
         })
         await step('media', c, async () => {
@@ -148,6 +161,7 @@ async function lifeRun(
                     mimetype: 'image/jpeg',
                     caption: 'life ' + c
                 })
+                nMediaUp += 1
             }
             for (let i = 0; i < 3; i += 1) {
                 let listener: WaClientEventMap['message'] | null = null
@@ -170,6 +184,8 @@ async function lifeRun(
                     mimetype: 'image/jpeg'
                 })
                 await lifeWait('media-down', c, arrived)
+                if ((await arrived) !== payload.length) throw new Error('media download short')
+                nMediaDown += 1
                 if (listener) client.off('message', listener)
             }
         })
@@ -178,6 +194,7 @@ async function lifeRun(
             await client.disconnect()
             await client.connect()
             await lifeWait('reconnect', c, next)
+            nReconnect += 1
         })
         if (leak) for (let i = 0; i < 260; i += 1) lifeLeak.push({ n: c * 1000 + i })
         await quiet(c)

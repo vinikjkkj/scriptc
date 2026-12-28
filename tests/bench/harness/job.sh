@@ -78,7 +78,9 @@ if [ -n "${MAP:-}" ]; then
   fi
   chmod +x "$plain" "$owners"
   $BENCH_NODE "$BENCH_DIR/harness/$([ -n "${IDLEHEAP:-}" ] && echo idleheap.mjs || { [ -n "${LIFE:-}" ] && echo life.mjs || echo map.mjs; })" "$program" "$plain" "$owners" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  life_rc=${PIPESTATUS[0]}
   cp "$BENCH_WORK"/result/hs-*.txt "$BENCH_WORK/result/ramap.json" "$BENCH_WORK/result/idle-heap.txt" "$BENCH_WORK/result/ramap.json.funcs.tsv" "$ART/" 2>/dev/null
+  if [ -n "${LIFE:-}" ]; then exit $life_rc; fi
   exit 0
 fi
 if [ "$program" = rest ]; then
