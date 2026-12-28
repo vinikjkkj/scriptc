@@ -104,28 +104,16 @@ jobs:
           case "$LAYOUT" in none|order) ;; *) echo "unknown layout: $LAYOUT"; exit 1 ;; esac
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
-  bench:
-    name: ${{ matrix.program }}
+  build:
+    name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 345
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-    services:
-      redis:
-        image: redis:8
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      mysql:
-        image: mysql:8.4
-        env:
+    env:
           MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
           MYSQL_DATABASE: zapo_test
         ports:
@@ -208,40 +196,157 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build, run and measure (tests/bench/harness/job.sh)
+      - name: Lab drain (build)
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
-          WT_BASE_DIR: ${{ inputs.base != '' && format('{0}/wt-base', github.workspace) || '' }}
           BACKEND: ${{ inputs.backend }}
-          VARIANTS: ${{ inputs.variants }}
-          REPS: ${{ inputs.reps }}
-          NODE_REF: ${{ inputs.node_ref }}
-          IR: ${{ inputs.ir }}
-          MASSIF: ${{ inputs.massif }}
-          LAYOUT: ${{ inputs.layout }}
           EXTRA_ENV: ${{ inputs.extra_env }}
-          REPORT_TOP: ${{ inputs.report }}
-          PERF: ${{ inputs.perf }}
+          DRAIN_STAGE: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
-      # every file a run writes: logs, pmon and smaps json, stdout/stderr, callgrind/massif output, layout profile and order.txt, whatever extra_env pointed @OUT@ at
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-${{ matrix.program }}
+          name: drain-${{ matrix.program }}-bin
           path: |
-            bench-work/out/*/*.log
-            bench-work/out/*/build-summary.txt
-            bench-work/result/
-            bench-work/result-summary.txt
-            bench-work/artifacts/
-          if-no-files-found: ignore
+            bench-work/out/cand/*.bin
+          if-no-files-found: error
           retention-days: 14
-      # the binaries, so a later turn can reuse them by path and sha instead of rebuilding
+
+  run:
+    name: run ${{ matrix.program }} rep ${{ matrix.rep }}
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        rep: [1, 2]
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
+          free -m | sed -n 1,2p
+          df -h / | tail -1
+          uname -r; ldd --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/checkout@v4
+        if: ${{ inputs.base != '' }}
+        with:
+          ref: ${{ inputs.base }}
+          path: wt-base
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: drain-${{ matrix.program }}-bin
+          path: bench-work/out/cand
+      - name: Lab drain (run)
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+          DRAIN_STAGE: run
+          REP: ${{ matrix.rep }}
+        run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-${{ matrix.program }}-bin
-          path: bench-work/out/*/*.bin
+          name: drain-${{ matrix.program }}-rep-${{ matrix.rep }}
+          path: |
+            bench-work/result/runs.json
+            bench-work/result-summary.txt
           if-no-files-found: ignore
           retention-days: 14
+
+  table:
+    name: table ${{ matrix.program }}
+    needs: [plan, run]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/bench/harness
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: drain-${{ matrix.program }}-rep-*
+          path: reps
+      - name: Table over both reps
+        run: |
+          cat > merge.mjs <<'JS'
+          import { readFileSync, readdirSync } from 'node:fs'
+          import { table } from './tests/bench/harness/procstat.mjs'
+          const runs = readdirSync('reps').sort().flatMap((d) => JSON.parse(readFileSync(`reps/${d}/result/runs.json`, 'utf8')))
+          console.log(table(runs))
+          JS
+          node merge.mjs

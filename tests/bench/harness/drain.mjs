@@ -65,8 +65,9 @@ const ARMS = { off: {}, on, 'on-x10': { ...on, SCR_TRIM_CPU_MS: '10' }, 'on-x20'
 process.env.SCR_HEAP_TRIM_STAT = '1' // both arms: the trim's own time
 const runs = []
 const names = Object.keys(ARMS)
-for (let i = 0; i < REPS; i++) for (const a of i % 2 ? [...names].reverse() : names) runs.push(await run(a, plain, [], ARMS[a]))
-runs.push(await run('node', NODE, ['--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], {}))
+const REP = Number(process.env.REP || 0)
+for (let i = REP ? REP - 1 : 0; i < (REP || REPS); i++) for (const a of i % 2 ? [...names].reverse() : names) runs.push(await run(a, plain, [], ARMS[a]))
+if (REP < 2) runs.push(await run('node', NODE, ['--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], {}))
 const syms = spawnSync('nm', ['-n', '--defined-only', plain], { maxBuffer: 1 << 28 }).stdout.toString().split('\n').map((l) => l.split(' ')).filter((f) => f.length === 3).map((f) => [parseInt(f[0], 16), f[2]])
 const base = syms.find((s) => s[1] === 'scr_loop_run')?.[0] ?? 0
 const nameOf = (a) => { let n = '?'; for (const [at, s] of syms) { if (at > a) break; n = s } return n }
