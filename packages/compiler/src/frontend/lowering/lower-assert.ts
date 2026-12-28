@@ -259,11 +259,23 @@ function lowerAssertEqual(
   // ways (the dyn copy cannot carry the Buffer/Uint8Array brand the
   // checker type knows); class instances and everything non-convertible
   // keep the fence too.
-  if (a.type.kind === "dyn" || b.type.kind === "dyn") {
+  // Two STATIC types where one side can only hold a primitive (`number | undefined` against `number`, an optional
+  // record against `undefined`): identity can never decide against a primitive, so copying the other side into the
+  // checked-dynamic tree answers exactly what Node answers, with the same entry and messages.
+  const primitiveType = (t: IrType): boolean =>
+    t.kind === "f64" || t.kind === "string" || t.kind === "bool" || t.kind === "undefinedT" || t.kind === "nullT" ||
+    (t.kind === "union" && (L.unions.get(t.unionId)?.arms ?? []).every(primitiveType));
+  const boxableSide = (t: IrType): boolean => primitiveType(t) || L.dynConvertible(t);
+  const againstPrimitive =
+    (a.type.kind !== b.type.kind || a.type.kind === "union") &&
+    (primitiveType(a.type) || primitiveType(b.type)) &&
+    boxableSide(a.type) && boxableSide(b.type);
+  if (a.type.kind === "dyn" || b.type.kind === "dyn" || againstPrimitive) {
     const box = (e: IrExpr, node: ts.Expression): IrExpr => {
       if (e.type.kind === "dyn") return e;
       const k = e.type.kind;
       const ok =
+        againstPrimitive ||
         e.kind === "unitLit" ||
         k === "f64" ||
         k === "string" ||
