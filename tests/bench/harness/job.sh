@@ -222,7 +222,7 @@ if [ -n "${STEADY:-}" ]; then
   o=$BENCH_WORK/out/cand
   SCRIPTC_PROF_CFLAGS="-include $BENCH_DIR/harness/cyc/scr_cyc_stat.h -I$BENCH_DIR/harness/cyc -DSCR_CYCSTAT_ON" SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cyc || exit 3
   chmod +x "$o/messaging-$store-$BACKEND-cyc.bin"
-  $BENCH_NODE "$BENCH_DIR/harness/steady.mjs" "${STEADY/+/,}" 3 "$store" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  $BENCH_NODE "$BENCH_DIR/harness/steady.mjs" "${STEADY/+/,}" "${STEADY_REPS:-3}" "$store" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   # lab/dynmysql: MEMTOO=1 runs the memory program on the same runner, so that store minus memory does not compare machines
   if [ -n "${MEMTOO:-}" ]; then
     cp "$BENCH_WORK/result/steady.json.gz" "$ART/steady-$store.json.gz"
