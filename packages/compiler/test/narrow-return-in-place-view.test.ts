@@ -20,9 +20,14 @@ const PROGRAM = [
   `  (value as Record<string, unknown>)["updatedAtMs"] = 7;`,
   `}`,
   `records.set("g", { userJid: "g", participants: ["a"], updatedAtMs: 1, expiresAtMs: 2 });`,
-  `records.set("h", JSON.parse('{"userJid":"h","participants":[],"updatedAtMs":1,"expiresAtMs":2}') as Stored);`,
-  `const one = readLive("g");`,
-  `if (one) poke(one);`,
+  // The spread of the narrow type is what closes the struct view for it elsewhere in the program.
+  `function upsert(s: Snapshot): void { records.set(s.userJid, { ...s, expiresAtMs: s.updatedAtMs + 1 }); }`,
+  `upsert({ userJid: "u", participants: [], updatedAtMs: 1 });`,
+  `function main(): void {`,
+  `  const one = readLive("g");`,
+  `  if (one) poke(one);`,
+  `}`,
+  `main();`,
   `console.log(records.get("g")?.updatedAtMs);`,
   ``,
 ].join("\n");
