@@ -12321,6 +12321,10 @@ export class Lowerer {
         // whole gets a fresh array of views, never element copies that end the members the narrow type does not name.
         // Not where unification will grow the target past this source: the element copy stays, and the merge with it.
         // Nor where the source can hold itself (shapeReachesItself).
+        if (process.env["SCRIPTC_LAYOUT_WHY"] !== undefined) {
+          const names = (id: string): string => (this.shapes.get(id)?.fields ?? []).map((f) => f.name).join(",");
+          process.stderr.write(`[layout] lift ${this.shapeReachesItself(value.type.shapeId) ? "SELF" : "plain"} {${names(value.type.shapeId)}} => {${names(dst.shapeId)}} at ${JSON.stringify(loc)}\n`);
+        }
         const viewed = this.outgrownByUnification(value.type.shapeId, dst.shapeId) || this.shapeReachesItself(value.type.shapeId) ? null : this.viewConversion(value, dst);
         if (viewed !== null) return viewed;
         const helper = this.recordWidthHelper(value.type.shapeId, dst.shapeId, loc);
