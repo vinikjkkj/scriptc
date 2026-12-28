@@ -51,8 +51,9 @@ import {
   tscPassthroughDiag,
   unsupportedDiag,
 } from "../diagnostics/diagnostic.js";
+import { moduleSpecifiersLite } from "./provenance.js";
 import { provenanceDeclSiblings, provenancePackageOfFile, provenanceRequireRoots, provenanceSpecTwinsInProgram } from "./provenance-registry.js";
-import { clearResolveCaches, isNodeModulesPath, nearestPackageTypeOf, nearestPkgJsonPath, projectDtsRuntimeSibling, resolveBareModule, resolveProjectImport, resolveRelativeModule, resolveTypeDirective, setProjectRealm } from "./resolve.js";
+import { clearResolveCaches, isNodeModulesPath, noteTypedProjectTwin, nearestPackageTypeOf, nearestPkgJsonPath, projectDtsRuntimeSibling, resolveBareModule, resolveProjectImport, resolveRelativeModule, resolveTypeDirective, setProjectRealm } from "./resolve.js";
 import { probeNodeImportRefusal, probeNodeRequireRefusal } from "./npm.js";
 import { deadTopLevelStatements, type RequireThrowCtx } from "./require-throws.js";
 import { isNpmStaticPackage, npmStaticActive, npmStaticFsShadow, npmStaticPackageOfPath, npmStaticPackages, npmStaticRewroteExports, reportNpmStaticOffender, setNpmStaticPackages } from "./npm-static.js";
@@ -70,7 +71,7 @@ import { computeTypeImportPins } from "./type-import-pin.js";
 import { computeEmptyCollectionPins } from "./empty-collection-pin.js";
 import { cjsLexerVisibleNames } from "./cjs-lexer.js";
 import { applyTwinEdits, clearTwinSpans, insideTwinSpan, type TwinEdit } from "./lowering/emitter-twin.js";
-import {
+import { tsgoPath,
   ADOPTED_OPTIONS,
   ambientDtsPath,
   blobDtsPath,
@@ -430,7 +431,7 @@ function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { dispo
     }
     if (npm !== null && isJsSourceFileName(npm.typesFile)) npmStaticRoots.push(npm.typesFile);
   }
-  const baseRoots: string[] = [...coreRoots, overridesDtsPath(), ...provenanceDeclSiblings(), ...provenanceRequireRoots(), ...npmStaticRoots];
+  const baseRoots: string[] = [...coreRoots, overridesDtsPath(), ...projectDeclTwinImpls(entryPath), ...provenanceDeclSiblings(), ...provenanceRequireRoots(), ...npmStaticRoots];
   let program = ts.createProgram(baseRoots, options, host);
   if (!nodeTypes && declaresGlobalBlob(program)) {
     baseRoots.splice(baseRoots.indexOf(blobDtsPath()), 1);
@@ -740,6 +741,62 @@ export function loadProgram(
  *
  * The twin goes BEFORE its declaration in evaluation order: its top-level
  * statements must have run before anything reads the values. */
+/** Does this TypeScript text ask of `spec` something only the declaration beside it can give: a type-only import, a
+ * name the declaration declares as an interface, a type or a namespace, or a star re-export of a module with such
+ * names? Such an import cannot type-check against the JavaScript alone. */
+function needsDeclaredTypes(text: string, spec: string, declaration: string): boolean {
+  const typed = new Set<string>();
+  for (const m of declaration.matchAll(/^export\s+(?:declare\s+)?(interface|type|namespace)\s+([A-Za-z_$][\w$]*)/gm)) typed.add(m[2]!);
+  for (const m of declaration.matchAll(/^export\s+(?:declare\s+)?(?:const|let|var|function|class|enum)\s+([A-Za-z_$][\w$]*)/gm)) typed.delete(m[1]!);
+  const quoted = spec.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const statement = new RegExp(`^\\s*(?:import|export)\\s+(type\\s+)?([\\w$*{},\\s]*?)\\s*\\bfrom\\s+['"]${quoted}['"]`, "gm");
+  for (const m of text.matchAll(statement)) {
+    if (m[1] !== undefined) return true;
+    const clause = m[2]!.trim();
+    if (clause === "*" && typed.size > 0) return true;
+    for (const part of /\{([^}]*)\}/.exec(clause)?.[1]?.split(",") ?? []) {
+      const words = part.trim().split(/\s+/);
+      if (words.length === 0 || words[0] === "") continue;
+      if ((words[0] === "type" && words.length > 1 && words[1] !== "as") || typed.has(words[0]!)) return true;
+    }
+  }
+  return false;
+}
+
+/** The implementations of the project declaration twins some TypeScript file needs the declared types of, to be
+ * program roots; their declarations stop being hidden (noteTypedProjectTwin). A pair nothing asks types of keeps the
+ * JavaScript alone. */
+function projectDeclTwinImpls(entryPath: string): string[] {
+  const impls: string[] = [];
+  const seen = new Set<string>();
+  const queue = [resolve(entryPath)];
+  for (let i = 0; i < queue.length; i++) {
+    const file = queue[i]!;
+    if (seen.has(file) || isNodeModulesPath(file) || !/\.[mc]?[tj]sx?$/.test(file) || file.endsWith(".d.ts")) continue;
+    seen.add(file);
+    let text: string;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    const typed = /\.[mc]?tsx?$/.test(file);
+    for (const { spec } of moduleSpecifiersLite(text, file)) {
+      const dep = spec.startsWith(".") ? resolveRelativeModule(file, spec) : resolveProjectImport(file, spec);
+      if (dep === null) continue;
+      if (typed && dep.endsWith(".js")) {
+        const dts = tsgoPath(dep.slice(0, -".js".length) + ".d.ts");
+        if (existsSync(dts) && projectDtsRuntimeSibling(dts) !== null && needsDeclaredTypes(text, spec, readFileSync(dts, "utf8"))) {
+          noteTypedProjectTwin(dts);
+          impls.push(dep);
+        }
+      }
+      queue.push(resolve(dep));
+    }
+  }
+  return impls;
+}
+
 export function declTwinOf(program: ts.Program, sf: ts.SourceFile): ts.SourceFile | undefined {
   if (!sf.fileName.endsWith(".d.ts")) return undefined;
   const stem = sf.fileName.slice(0, -".d.ts".length);
