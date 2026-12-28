@@ -26,7 +26,7 @@ import type { Lowerer } from "./lowerer.js";
 import { jsFuncValueNameOf, own } from "./lowerer.js";
 import { NARROW_FIRST } from "./surfaces.js";
 import { typeReachesItself } from "./lower-inspect.js";
-import { BOOL, CAUGHT, DYN, DYN_HANDLE_KINDS, F64, IrExpr, IrLibFn, IrStmt, IrType, REGEX, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, VOID, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, CAUGHT, DYN, DYN_HANDLE_KINDS, F64, IrExpr, IrLibFn, IrStmt, IrType, REGEX, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
 
 /** node:assert/strict binds the loose NAMES to the strict comparisons —
  * Node's own aliasing (`strict.equal === assert.strictEqual`). */
@@ -1377,6 +1377,13 @@ function deepEqHelper(L: Lowerer, t: IrType, loc: SrcLoc): string {
       const get = (obj: IrExpr, field: string, type: IrType): IrExpr => ({ kind: "recordGet", obj, shapeId: t.shapeId, field, type, loc });
       body = [];
       for (const f of shape.fields) {
+        // Node compares own keys before values: `{ a: undefined }` is not deep-equal to `{}`. Only a field that can hold undefined
+        // can be absent; the question is the one Object.keys asks.
+        const absentable = f.type.kind === "undefinedT" || (f.type.kind === "union" && L.armTag(f.type.unionId, UNDEFINED_T) >= 0);
+        if (absentable) {
+          const present = (obj: IrExpr): IrExpr => ({ kind: "recordKeyPresent", obj, shapeId: t.shapeId, field: f.name, type: BOOL, loc });
+          body.push(bailIf(neq(present(a()), present(b()))));
+        }
         if (isUnitType(f.type)) continue; // a unit field is equal by type
         body.push(bailIf(not(deq(f.type, get(a(), f.name, f.type), get(b(), f.name, f.type)))));
       }
