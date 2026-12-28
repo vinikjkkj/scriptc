@@ -40,6 +40,7 @@ import { canonicalRealpathSync } from "./input-tracker.js";
 import { resolveExports } from "./npm.js";
 import { resolveBareModule, resolveRelativeModule } from "./resolve.js";
 import { isRelativeSpecifier, isServedPackage, tsgoPath } from "./shared.js";
+import { walkPreorder } from "./ts7/ast.js";
 import { extractVerifiedTarball, lockedIntegrityOf, obtainVerifiedTarball, parseSri } from "./provenance-lockfile.js";
 import type { ProvenancePackageSource, ProvenanceSources } from "./provenance-registry.js";
 
@@ -89,7 +90,8 @@ function packageNameOf(specifier: string): string {
 export function moduleSpecifiersLite(source: string, fileName: string): { spec: string; typeOnly: boolean }[] {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
   const out: { spec: string; typeOnly: boolean }[] = [];
-  const visit = (n: ts.Node): void => {
+  // An explicit stack: every project file is read here, and a deeply nested expression overflows a recursive visit.
+  walkPreorder(sf, (n) => {
     if (
       (ts.isImportDeclaration(n) || ts.isExportDeclaration(n)) &&
       n.moduleSpecifier !== undefined &&
@@ -110,9 +112,7 @@ export function moduleSpecifiersLite(source: string, fileName: string): { spec: 
         out.push({ spec: arg.text, typeOnly: false });
       }
     }
-    ts.forEachChild(n, visit);
-  };
-  visit(sf);
+  });
   return out;
 }
 
