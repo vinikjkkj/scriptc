@@ -741,6 +741,11 @@ void scr_collect_cycles_idle(void);
 /* the pass of a loop that has been quiet for SCR_IDLE_COLLECT_MS (scr_cycle.c) */
 bool scr_collect_cycles_quiet_wanted(void);
 void scr_collect_cycles_quiet(void);
+#if defined(__GLIBC__)
+/* the pass for dead weight that few candidates hold, run some seconds into a silence (scr_cycle.c) */
+bool scr_collect_cycles_weight_wanted(void);
+void scr_collect_cycles_weight(void);
+#endif
 
 /* ── class hierarchies (single inheritance) ───────────────────────────
  * Classes in an `extends` hierarchy share a two-word object prefix: the
