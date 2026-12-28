@@ -28,9 +28,10 @@
  *     A run whose census says the heap is nearly all busy is telling you
  *     the retention is a peak problem, not a trim problem.
  */
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
+import { connect } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { beforeAll, describe, expect, test } from "vitest";
@@ -196,5 +197,137 @@ describe("the idle seam trims the heap, behind a knob, and says so", () => {
     }
     /* And the census must accompany, not replace, the window line. */
     expect(parseWindows(stderr).length).toBeGreaterThanOrEqual(census.length - 1);
+  }, 240_000);
+});
+
+/* THE TRIM GATE (glibc). A due trim may be put off for a program that does next to nothing, never dropped: what was freed since the last
+ * trim comes back within 16 windows of quiet. The tests hold the ways a gate goes wrong: one that never lets a trim through or drops a
+ * refused one, one that always does, and one that keeps waking a silent program. SCR_HEAP_TRIM_GATE=0 is the control: the same binary
+ * trims every due window. */
+describe.skipIf(process.platform !== "linux")("the trim gate", () => {
+  const sources = {
+    drop: join(repoRoot, "tests/fixtures/heap-trim/drop.ts"),
+    listen: join(repoRoot, "tests/fixtures/heap-trim/listen.ts"),
+    ticks: join(repoRoot, "tests/fixtures/heap-trim/ticks.ts"),
+  };
+  const bins: Record<string, string> = {};
+
+  beforeAll(async () => {
+    for (const [name, file] of Object.entries(sources)) {
+      const key = createHash("sha256")
+        .update(readFileSync(file))
+        .update(sanitize ? "san" : "plain")
+        .digest("hex")
+        .slice(0, 16);
+      const dir = join(cacheDir, `heap-trim-gate-${key}`);
+      mkdirSync(dir, { recursive: true });
+      const result = await compile(file, { outPath: join(dir, exeName(name)), outDir: dir, sanitize });
+      if (!result.ok) {
+        throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+      }
+      bins[name] = result.binaryPath;
+    }
+  }, 600_000);
+
+  /* Not under ASan: its allocator gives nothing back to malloc_trim, so no window can show a release. */
+  test.skipIf(sanitize)("returns what was freed after the last trim within 16 windows of quiet", async () => {
+    const win = 200;
+    const env = { ...process.env, SCR_HEAP_TRIM_MS: String(win), SCR_HEAP_TRIM_STAT: "1", CHURN_TAIL_MS: "10000" };
+    const child = spawn(bins["drop"]!, [], { env });
+    let dropped = 0;
+    const released: { at: number; kib: number }[] = [];
+    let pending = "";
+    child.stdout.on("data", (d: Buffer) => {
+      if (String(d).includes("dropped")) dropped = Date.now();
+    });
+    child.stderr.on("data", (d: Buffer) => {
+      const lines = (pending + String(d)).split("\n");
+      pending = lines.pop() ?? "";
+      for (const w of parseWindows(lines.join("\n"))) released.push({ at: Date.now(), kib: w.released });
+    });
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    expect(code).toBe(0);
+    expect(dropped).toBeGreaterThan(0);
+    /* The bound, plus what a loaded runner may add; the program's own next wake is 10 s out. */
+    const after = released.filter((r) => r.at >= dropped && r.at <= dropped + 16 * win + 3000);
+    expect(Math.max(0, ...after.map((r) => r.kib))).toBeGreaterThanOrEqual(1024);
+  }, 240_000);
+
+  /* The same, for a server that goes quiet with no timer of its own: the owed trim has nothing to ride on but the loop's own sleep.
+   * Not under ASan, for the reason above: ASan's allocator returns nothing to the OS on malloc_trim. */
+  test.skipIf(sanitize)("returns it within the bound when only a listening socket is pending", async () => {
+    const win = 200;
+    const env = { ...process.env, SCR_HEAP_TRIM_MS: String(win), SCR_HEAP_TRIM_STAT: "1" };
+    const child = spawn(bins["listen"]!, [], { env });
+    const released: { at: number; kib: number }[] = [];
+    let pending = "";
+    child.stderr.on("data", (d: Buffer) => {
+      const lines = (pending + String(d)).split("\n");
+      pending = lines.pop() ?? "";
+      for (const w of parseWindows(lines.join("\n"))) released.push({ at: Date.now(), kib: w.released });
+    });
+    try {
+      const port = await new Promise<number>((resolve, reject) => {
+        let out = "";
+        child.stdout.on("data", (d: Buffer) => {
+          out += String(d);
+          const m = /port (\d+)\n/.exec(out);
+          if (m) resolve(Number(m[1]));
+        });
+        child.on("close", (code) => reject(new Error(`the server ended early: ${String(code)}`)));
+      });
+      const ask = (): Promise<string> =>
+        new Promise((resolve, reject) => {
+          let reply = "";
+          const socket = connect(port, "127.0.0.1", () => socket.write("go"));
+          socket.on("data", (d: Buffer) => {
+            reply += String(d);
+          });
+          socket.on("close", () => resolve(reply));
+          socket.on("error", reject);
+        });
+      expect(await ask()).toBe("held 200\n");
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const dropped = Date.now();
+      expect(await ask()).toBe("dropped\n");
+      await new Promise((resolve) => setTimeout(resolve, 16 * win + 3000));
+      expect(Math.max(0, ...released.filter((r) => r.at >= dropped).map((r) => r.kib))).toBeGreaterThanOrEqual(1024);
+    } finally {
+      child.kill();
+    }
+  }, 240_000);
+
+  test("a silent program with nothing owed wakes no more than without the gate", async () => {
+    const run = async (gate: string): Promise<{ wakes: number; trims: number }> => {
+      const env = { ...process.env, SCR_HEAP_TRIM_GATE: gate, SCR_HEAP_TRIM_STAT: "1", CHURN_TAIL_MS: "90000" };
+      const child = spawn(bins["drop"]!, [], { env });
+      let lines = 0;
+      child.stdout.resume();
+      child.stderr.on("data", (d: Buffer) => {
+        lines += parseWindows(String(d)).length;
+      });
+      const switches = (): number =>
+        Number(/^voluntary_ctxt_switches:\s+(\d+)/m.exec(readFileSync(`/proc/${child.pid!}/status`, "utf8"))![1]);
+      /* From 25 s the owed trim (16 s at the default window) has run; the program's own timer fires at 91 s. */
+      await new Promise((resolve) => setTimeout(resolve, 25_000));
+      const from = { wakes: switches(), trims: lines };
+      await new Promise((resolve) => setTimeout(resolve, 60_000));
+      const out = { wakes: switches() - from.wakes, trims: lines - from.trims };
+      await new Promise((resolve) => child.on("close", resolve));
+      return out;
+    };
+    const [open, gated] = await Promise.all([run("0"), run("1")]);
+    expect(gated.trims).toBe(0);
+    expect(gated.wakes).toBeLessThanOrEqual(open.wakes + 2);
+  }, 240_000);
+
+  test("holds back the trims of a program that only ticks (an open gate fails here)", async () => {
+    const open = await runArm(bins["ticks"]!, 30, { SCR_HEAP_TRIM_GATE: "0" });
+    const gated = await runArm(bins["ticks"]!, 30);
+    expect(open.stdout).toBe("ticks 30\n");
+    expect(gated.stdout).toBe("ticks 30\n");
+    /* The control: the ticks do arm a trim each. With the gate, 3 s of ticks hold at most one trim per 16 windows of 30 ms, plus startup. */
+    expect(parseWindows(open.stderr).length).toBeGreaterThanOrEqual(20);
+    expect(parseWindows(gated.stderr).length).toBeLessThanOrEqual(15);
   }, 240_000);
 });

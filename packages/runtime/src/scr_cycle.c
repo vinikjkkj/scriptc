@@ -2174,7 +2174,7 @@ void (*scr_cyc_idle_hook)(void) = NULL;
 /* Run by scr_collect_cycles once its sweep has finished (scr_json.c's parked-buffer trim). */
 void (*scr_cyc_idle_trim_hook)(void) = NULL;
 #if defined(__GLIBC__)
-void (*scr_idle_drain_hook)(void) = NULL;
+bool (*scr_idle_drain_hook)(void) = NULL;
 #endif
 
 __attribute__((minsize)) void scr_collect_cycles_idle(void) {
