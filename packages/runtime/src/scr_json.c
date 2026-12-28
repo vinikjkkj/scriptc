@@ -624,6 +624,77 @@ static void scr_dyn_idle_trim(void) {
     if (d->v.obj.cap > SCR_DYN_TRIM_OBJ) { free(d->v.obj.entries); d->v.obj.entries = NULL; d->v.obj.cap = 0; }
 }
 __attribute__((constructor)) static void scr_dyn_idle_trim_reg(void) { scr_cyc_idle_trim_hook = scr_dyn_idle_trim; }
+
+/* THE IDLE DRAIN. The free lists above and the two pools keep what a burst freed, and a few live neighbours of each block then hold its page: a server that
+ * has gone quiet after traffic keeps megabytes of dead nodes resident (zapo: 15 MB of the 40 it held). The loop calls this once it has run nothing for the
+ * trim window, just before the trim that returns the pages. Everything past SCR_DRAIN_KEEP blocks per list and size class is freed: parked nodes with their
+ * buffers, object side records, member keys. Nothing changes while the program is busy, and the next burst allocates again what was freed.
+ * A timer that wakes an idle program opens another quiet period with next to nothing new parked, so it works once per amount parked, not once per wake: only
+ * when what the lists hold (the pools' bytes plus 128 per parked node) has grown SCR_DRAIN_MIN over what the last drain left.
+ * The lists are unsynchronised and belong to the loop's thread, which is the one that runs this; pool workers never create or release a value.
+ * glibc only: it is the one place the idle trim runs by default, and elsewhere this would be dead code in every program. */
+#if defined(__GLIBC__)
+#ifndef SCR_DRAIN_KEEP
+#define SCR_DRAIN_KEEP 64
+#endif
+#ifndef SCR_DRAIN_MIN
+#define SCR_DRAIN_MIN 262144u
+#endif
+#if SCR_JSON_KEY_POOL
+static void scr_pool_drain(ScrPool *p) {
+  for (int c = 0; c < SCR_POOL_CLASSES; c++) {
+    void *b = p->head[c], *last = NULL;
+    for (int k = 0; b != NULL && k < SCR_DRAIN_KEEP; k++) { last = b; __builtin_memcpy(&b, b, sizeof b); }
+    if (b == NULL) continue;
+    __builtin_memset(last, 0, sizeof(void *));
+    while (b != NULL) {
+      void *next;
+      __builtin_memcpy(&next, b, sizeof next);
+      free(b);
+#if SCR_POOL_BUDGET
+      p->bytes -= (size_t)(c + 1) * SCR_POOL_GRAIN;
+#else
+      p->n[c]--;
+#endif
+      b = next;
+    }
+  }
+}
+#endif
+
+static size_t scr_dyn_idle_held(void) {
+  size_t held = scr_dyn_free_count * 128;
+#if SCR_JSON_KEY_POOL && SCR_POOL_BUDGET
+  held += scr_dyn_ext_blocks.bytes + scr_json_key_blocks.bytes;
+#endif
+  return held;
+}
+
+static void scr_dyn_idle_drain(void) {
+  static size_t left;
+  if (scr_dyn_idle_held() < left + SCR_DRAIN_MIN) return;
+  for (size_t i = 0; i < sizeof scr_dyn_free_lists / sizeof scr_dyn_free_lists[0]; i++) {
+    ScrDyn *d = scr_dyn_free_lists[i], *last = NULL;
+    for (int k = 0; d != NULL && k < SCR_DRAIN_KEEP; k++) { last = d; d = (ScrDyn *)(size_t)d->rc; }
+    if (d == NULL) continue;
+    last->rc = 0;
+    while (d != NULL) {
+      ScrDyn *next = (ScrDyn *)(size_t)d->rc;
+      if (d->kind == SCR_DYN_ARR) free(d->v.arr.items);
+      else if (d->kind == SCR_DYN_OBJ) free(d->v.obj.entries);
+      scr_cyc_free(d);
+      scr_dyn_free_count--;
+      d = next;
+    }
+  }
+#if SCR_JSON_KEY_POOL
+  scr_pool_drain(&scr_dyn_ext_blocks);
+  scr_pool_drain(&scr_json_key_blocks);
+#endif
+  left = scr_dyn_idle_held();
+}
+__attribute__((constructor)) static void scr_dyn_idle_drain_reg(void) { scr_idle_drain_hook = scr_dyn_idle_drain; }
+#endif
 #endif
 
 /* ── ScrDyn is a cycle-collector node ─────────────────────────────────
