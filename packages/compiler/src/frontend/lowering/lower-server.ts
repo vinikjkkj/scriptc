@@ -5346,7 +5346,12 @@ function keptOptions(
   const shorthand = ts.isShorthandPropertyAssignment(agent) ? L.checker.getShorthandAssignmentValueSymbol(agent) : undefined;
   const valueType = shorthand !== undefined ? L.checker.getTypeOfSymbol(shorthand) : L.typeOf(bare);
   const type = L.mapTypeOf(valueType);
-  const typed = type?.kind === "object" && L.classes.get(type.className)?.decl != null;
+  const programClass = (t: IrType): boolean => t.kind === "object" && L.classes.get(t.className)?.decl != null;
+  // `useSocks ? socks : https`: one of several agent classes, or none. The value boxes with its own class, so the request
+  // reaches the members of whichever it is at run time.
+  const arms = type?.kind === "union" ? L.unions.get(type.unionId)?.arms ?? [] : type != null ? [type] : [];
+  const typed = arms.some(programClass) &&
+    arms.every((t) => programClass(t) || t.kind === "undefinedT" || t.kind === "nullT" || t.kind === "bool");
   // any and unknown have no mapping of their own, or map to the dynamic value
   if (!typed && !((type === null || type.kind === "dyn") && !(agentPortInfo(L, "Agent") === undefined && declaredNativeAgent(valueType)))) return null;
   // a spread or computed key keeps the walk's own refusal
