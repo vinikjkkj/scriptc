@@ -1,6 +1,6 @@
 // `const next = () => ...; cast({...}, next)` where the callback only calls `next`: no closure has to be made (ir/sink-closure.ts).
 // Every shape that needs the closure as a value, and every callback that could not run twice, keeps it. The output is the same either way.
-import { plain, bothArms, written, writtenByItself, alsoKept, twoHands, captured, withParameter, makesAClosure, promised, inline } from "./lib.js";
+import { plain, bothArms, written, writtenByItself, alsoKept, twoHands, captured, withParameter, makesAClosure, promised, inline, thrownSkipped, thrownTaken } from "./lib.js";
 
 interface Field {
   type: string;
@@ -59,7 +59,7 @@ const again: Cast = (field, next) => {
 };
 
 const casts: [string, Cast][] = [["only", only], ["twice", twice], ["later", later], ["effectThenKeep", effectThenKeep], ["callThenKeep", callThenKeep], ["again", again]];
-const makers: [string, (trace: string[], cast: any, n: number) => unknown[]][] = [["plain", plain], ["bothArms", bothArms], ["written", written], ["writtenByItself", writtenByItself], ["alsoKept", alsoKept], ["twoHands", twoHands], ["captured", captured], ["withParameter", withParameter], ["makesAClosure", makesAClosure], ["promised", promised], ["inline", inline]];
+const makers: [string, (trace: string[], cast: any, n: number) => unknown[]][] = [["plain", plain], ["bothArms", bothArms], ["written", written], ["writtenByItself", writtenByItself], ["alsoKept", alsoKept], ["twoHands", twoHands], ["captured", captured], ["withParameter", withParameter], ["makesAClosure", makesAClosure], ["promised", promised], ["inline", inline], ["thrownSkipped", thrownSkipped], ["thrownTaken", thrownTaken]];
 
 const run = (f: Next): string => {
   try {

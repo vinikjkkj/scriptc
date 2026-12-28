@@ -9,3 +9,5 @@ export function withParameter(trace: string[], cast: any, n: number): unknown[];
 export function makesAClosure(trace: string[], cast: any, n: number): unknown[];
 export function promised(trace: string[], cast: any, n: number): unknown[];
 export function inline(trace: string[], cast: any, n: number): unknown[];
+export function thrownSkipped(trace: string[], cast: any, n: number): unknown[];
+export function thrownTaken(trace: string[], cast: any, n: number): unknown[];

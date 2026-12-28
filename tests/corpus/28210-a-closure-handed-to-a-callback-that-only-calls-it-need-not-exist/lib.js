@@ -139,3 +139,37 @@ export function inline(trace, cast, n) {
   }
   return out;
 }
+
+// Throws on passes that skip the callback, and right after passes that ran it: the temporaries of the site are gone by then.
+
+export function thrownSkipped(trace, cast, n) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const f = field(i);
+    const next = () => "t" + i + f.type;
+    try {
+      out.push(i % 2 === 0 ? cast({ type: f.type, length: f.length, text: f.text }, next) : "odd");
+      if (i % 4 === 3) throw new Error("skipped " + i);
+      out.push("after");
+    } catch (e) {
+      out.push(e.message);
+    }
+  }
+  return out;
+}
+
+export function thrownTaken(trace, cast, n) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const f = field(i);
+    const next = () => "t" + i + f.type;
+    try {
+      out.push(i % 2 === 0 ? cast({ type: f.type, length: f.length, text: f.text }, next) : "odd");
+      if (i % 4 === 2) throw new Error("taken " + i);
+      out.push("after");
+    } catch (e) {
+      out.push(e.message);
+    }
+  }
+  return out;
+}
