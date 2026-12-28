@@ -196,6 +196,22 @@ if [ -n "${PERFRUN:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/perfrun.mjs" "$PERFRUN" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/wsfinal: PERFVIEW=1 compares both sides on send_group (perfview.mjs: perf stat and perf record per function), then the cycle collector
+# statistics of each side (scr_cyc_stat.h) on the same scenario; then stops
+if [ -n "${PERFVIEW:-}" ]; then
+  for a in "${arms[@]}"; do size "${a#*:}" | sed "s/^/PVSIZE ${a%%:*} /"; done
+  $BENCH_NODE "$BENCH_DIR/harness/perfview.mjs" "$store" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  for side in "${sides[@]}"; do
+    o=$BENCH_WORK/out/$side
+    SCRIPTC_PROF_CFLAGS="-include $BENCH_DIR/harness/cyc/scr_cyc_stat.h -I$BENCH_DIR/harness/cyc -DSCR_CYCSTAT_ON" SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cyc || continue
+    f=$o/messaging-$store-$BACKEND-cyc.bin; chmod +x "$f"
+    for m in 2000 4000; do
+      (cd "$TREE" && SCR_CYCSTAT_OUT="$o/cyc-$m.txt" ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$m ZAPO_BENCH_SCENARIOS=send_group timeout 900 "$f" > /dev/null 2> "$o/cyc-$m.err")
+      echo "PVCYC $side msgs=$m exit=$?"; cat "$o/cyc-$m.txt" 2>/dev/null | sed "s/^/PVCYC $side msgs=$m /"
+    done
+  done
+  exit 0
+fi
 # lab/cpucore: MARG=<a+b+c> (message counts) measures CPU per phase at each on this one runner, x REPS, then stops
 if [ -n "${MARG:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${MARG//+/,}" "$REPS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
