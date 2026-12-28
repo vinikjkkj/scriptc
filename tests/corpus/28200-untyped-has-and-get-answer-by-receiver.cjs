@@ -16,12 +16,15 @@ function say(label, f) {
 }
 
 const key = { id: 1 };
-const set = new Set(["a", NaN, -0, key, null, undefined, 2n]);
-const map = new Map([["a", 1], [NaN, "nan"], [-0, -0], [key, "obj"], [null, "null"], [undefined, "undef"], [2n, "big"]]);
-const weakSet = new WeakSet([key]);
-const weakMap = new WeakMap([[key, "weak"]]);
-const probes = [["a", "a"], ["b", "b"], ["NaN", NaN], ["0", 0], ["-0", -0], ["key", key], ["twin", { id: 1 }], ["null", null], ["undefined", undefined], ["2n", 2n], ["1", 1], ['"1"', "1"]];
-for (const [name, k] of probes) {
+const set = new Set();
+set.add("a").add(NaN).add(-0).add(key).add(null).add(undefined).add(2n);
+const map = new Map();
+map.set("a", 1).set(NaN, "nan").set(-0, -0).set(key, "obj").set(null, "null").set(undefined, "undef").set(2n, "big");
+const weakSet = new WeakSet();
+weakSet.add(key);
+const weakMap = new WeakMap();
+weakMap.set(key, "weak");
+function probe(name, k) {
   say("set has " + name, () => has(set, k));
   say("map has " + name, () => has(map, k));
   say("map get " + name, () => get(map, k));
@@ -29,6 +32,18 @@ for (const [name, k] of probes) {
   say("weakmap has " + name, () => has(weakMap, k));
   say("weakmap get " + name, () => get(weakMap, k));
 }
+probe("a", "a");
+probe("b", "b");
+probe("NaN", NaN);
+probe("0", 0);
+probe("-0", -0);
+probe("key", key);
+probe("twin", { id: 1 });
+probe("null", null);
+probe("undefined", undefined);
+probe("2n", 2n);
+probe("1", 1);
+probe('"1"', "1");
 
 // The same collection object is seen through the untyped receiver after a write through the typed one.
 set.add("late");
