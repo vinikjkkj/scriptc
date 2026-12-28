@@ -20,6 +20,8 @@ for _p in "${_kv[@]}"; do
   _v=${_v//@LAB@/$LAB}; _v=${_v//@OUT@/$ART}; _v=${_v//@BENCHSRC@/$BENCH_ROOT}
   export "$_k=$_v"; echo "extra_env: $_k=$_v"
 done
+# PROBE=1 (lab): run the narrowing probe instead of the bench
+if [ -n "${PROBE:-}" ]; then trap - EXIT; bash "$BENCH_DIR/harness/mkbench.sh" memory messaging > "$BENCH_WORK/mk.log" 2>&1; bash "$BENCH_DIR/harness/narrowprobe.sh"; exit $?; fi
 cli_of() { if [ "$1" = cand ]; then echo "$WT_DIR/packages/cli/dist/main.js"; else echo "$WT_BASE_DIR/packages/cli/dist/main.js"; fi; }
 sides=(base cand); [ -z "${WT_BASE_DIR:-}" ] && sides=(cand)
 summary() { # <result-dir>
