@@ -62,6 +62,7 @@ async function run(arm, cmd, env) {
   p.stderr.on('data', (d) => {
     for (const l of d.toString().split('\n')) {
       if (l.startsWith('LABCOLLECT done')) collected = l
+      else if (l.startsWith('LABCOLLECT before')) console.log(`LAB arm=${arm} ${l}`)
       else if (l) err = (err + l + '\n').slice(-4000)
     }
   })
@@ -93,6 +94,12 @@ async function run(arm, cmd, env) {
         } else if (arm === 'C' && sampleAt && !sampleAt.includes(cycle)) {
           note(arm, cycle, s)
         } else if (arm === 'C') {
+          let liveBefore = NaN, blocksBefore = NaN
+          if (process.env.LIFE_BEFORE === '1') {
+            const b = shots + 1
+            p.kill('SIGUSR2')
+            if (await until(() => existsSync(`${dump}.${b}`), 3500)) { shots = b; await sleep(200); liveBefore = Number(firstLine(`${dump}.${b}`).split(' ')[1]) }
+          }
           collected = ''
           p.kill('SIGURG')
           await until(() => collected !== '', 3000)
@@ -101,7 +108,16 @@ async function run(arm, cmd, env) {
           const ok = await until(() => existsSync(`${dump}.${n}`), 3500)
           if (ok) { shots = n; dumpOf[cycle] = n }
           const g = (k) => Number(new RegExp(` ${k}=(\\d+)`).exec(collected)?.[1] ?? NaN)
-          note(arm, cycle, { ...s, live: ok ? Number(firstLine(`${dump}.${n}`).split(' ')[1]) : NaN, cycweight: g('live'), blocks: ok ? readFileSync(`${dump}.${n}`, 'utf8').split('\n').reduce((t, l) => (l.startsWith('S ') ? t + Number(l.split(' ')[2]) : t), 0) : NaN, timers: g('timers'), dump: ok ? `#${n}` : 'none' })
+          note(arm, cycle, { ...s, live: ok ? Number(firstLine(`${dump}.${n}`).split(' ')[1]) : NaN, cycweight: g('live'), liveBefore, freed: g('freed'), blocks: ok ? readFileSync(`${dump}.${n}`, 'utf8').split('\n').reduce((t, l) => (l.startsWith('S ') ? t + Number(l.split(' ')[2]) : t), 0) : NaN, timers: g('timers'), dump: ok ? `#${n}` : 'none' })
+        } else if (arm === 'A' && process.env.LIFE_COLLECT_A === '1') {
+          // the same quiet point twice: as shipped, then after one forced full collection
+          collected = ''
+          p.kill('SIGURG')
+          await until(() => collected !== '', 10000)
+          await sleep(1000)
+          const g = (k) => Number(new RegExp(` ${k}=(\\d+)`).exec(collected)?.[1] ?? NaN)
+          const after = proc(p.pid)
+          note(arm, cycle, { ...s, rssAfter: after.rss, anonAfter: after.anon, freed: g('freed'), passes: g('pass'), weightAfter: g('live') })
         } else note(arm, cycle, s)
       })
     }
@@ -116,7 +132,7 @@ async function run(arm, cmd, env) {
 }
 const nodeCmd = [NODE, '--expose-gc', '--import', preload, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]
 if (arms.includes('N')) await run('N', nodeCmd, {})
-if (arms.includes('A')) await run('A', [plain], {})
+if (arms.includes('A')) await run('A', [plain], process.env.LIFE_COLLECT_A === '1' ? { SCR_LAB_COLLECT: '1' } : {})
 if (arms.includes('C')) await run('C', ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(owners)}`, `HS_OUT=${dump}`, 'HS_SIG=1', ...(process.env.LIFE_HOLD === '1' ? ['HS_HOLD=1'] : []), 'SCR_CYCLE_ARENA=0', 'SCR_LAB_COLLECT=1', owners], {})
 
 // every arm must have delivered the same events at every quiet point, or a low number is lost messages
