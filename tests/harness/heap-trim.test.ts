@@ -209,6 +209,7 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
     drop: join(repoRoot, "tests/fixtures/heap-trim/drop.ts"),
     listen: join(repoRoot, "tests/fixtures/heap-trim/listen.ts"),
     ticks: join(repoRoot, "tests/fixtures/heap-trim/ticks.ts"),
+    small: join(repoRoot, "tests/fixtures/heap-trim/small.ts"),
   };
   const bins: Record<string, string> = {};
 
@@ -251,6 +252,33 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
     /* The bound, plus what a loaded runner may add; the program's own next wake is 10 s out. */
     const after = released.filter((r) => r.at >= dropped && r.at <= dropped + 16 * win + 3000);
     expect(Math.max(0, ...after.map((r) => r.kib))).toBeGreaterThanOrEqual(1024);
+  }, 240_000);
+
+  /* 200 KiB freed per window, ten windows: no one of them is worth a trim, their sum is. Not under ASan, as above. */
+  test.skipIf(sanitize)("returns small frees that add up, window after window", async () => {
+    const env = { ...process.env, SCR_HEAP_TRIM_MS: "200", SCR_HEAP_TRIM_STAT: "1" };
+    const child = spawn(bins["small"]!, [], { env });
+    let held = false;
+    let released = 0;
+    const probes: number[] = [];
+    let pending = "";
+    child.stdout.on("data", (d: Buffer) => {
+      if (String(d).includes("held")) held = true;
+    });
+    child.stderr.on("data", (d: Buffer) => {
+      const lines = (pending + String(d)).split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        const probe = /^\[heaptrim\] probe us=(\d+)/.exec(line);
+        if (probe) probes.push(Number(probe[1]));
+      }
+      if (held) for (const w of parseWindows(lines.join("\n"))) released += w.released;
+    });
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    console.log(`skipped trims: ${probes.length}, dearest probe ${Math.max(0, ...probes)} us`);
+    expect(code).toBe(0);
+    expect(held).toBe(true);
+    expect(released).toBeGreaterThanOrEqual(1200);
   }, 240_000);
 
   /* The same, for a server that goes quiet with no timer of its own: the owed trim has nothing to ride on but the loop's own sleep.
