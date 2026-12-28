@@ -12,7 +12,8 @@ async function run(arm, cmd, args, extra, onPoint) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const p = spawn(cmd, args, { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ...extra }, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, points: {}, cpu: {}, lat: [], drains: {}, wakes: {}, trims: {} }
-  let win = 'startup', tail = '', etail = ''
+  let win = 'startup', winAt = Date.now(), tail = '', etail = ''
+  r.trimlog = {}
   const open = {}
   let sampler
   r.avg = {}
@@ -21,7 +22,7 @@ async function run(arm, cmd, args, extra, onPoint) {
     for (const l of lines) {
       const m = l.match(/^\[drain\] nodes=(\d+) blocks=(\d+) us=(\d+)/)
       if (m) { const w = (r.drains[win] ??= { n: 0, us: 0, blocks: 0 }); w.n++; w.us = Math.max(w.us, +m[3]); w.blocks += +m[1] + +m[2] }
-      else if (l.startsWith('[heaptrim] window')) { const w = (r.trims[win] ??= { n: 0, us: 0, kb: 0 }); w.n++; w.us += Number(l.match(/ us=(\d+)/)?.[1] ?? 0); w.kb += Number(l.match(/releasedKiB=(\d+)/)?.[1] ?? 0) }
+      else if (l.startsWith('[heaptrim] window')) { (r.trimlog[win] ??= []).push([Date.now() - winAt, Number(l.match(/ us=(\d+)/)?.[1] ?? 0), Number(l.match(/releasedKiB=(\d+)/)?.[1] ?? 0)]); const w = (r.trims[win] ??= { n: 0, us: 0, kb: 0 }); w.n++; w.us += Number(l.match(/ us=(\d+)/)?.[1] ?? 0); w.kb += Number(l.match(/releasedKiB=(\d+)/)?.[1] ?? 0) }
       else if ((l.startsWith('[wake]'))) { const k = l.slice(7); const w = (r.wakes[win] ??= {}); w[k] = (w[k] ?? 0) + 1 }
       else if (/error|timeout|walker/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
     }
@@ -31,6 +32,7 @@ async function run(arm, cmd, args, extra, onPoint) {
     if (m) {
       const [, kind, name, edge] = m
       win = edge === 'begin' ? name : `after_${name}`
+      winAt = Date.now()
       clearInterval(sampler)
       if (edge === 'begin' && kind === 'MARK' && /^t\d+$/.test(name)) {
         const xs = []
@@ -55,6 +57,12 @@ async function run(arm, cmd, args, extra, onPoint) {
   p.stdout.on('data', (d) => { const lines = (tail + d.toString()).split('\n'); tail = lines.pop(); lines.forEach(seen) })
   const code = await new Promise((res) => p.on('exit', (c, s) => res(c ?? s)))
   clearInterval(sampler)
+  for (const n of ['one1', 'grp1', 'one2', 'grp2']) {
+    const xs = r.trimlog[n] ?? []
+    const sum = (ys) => `n=${ys.length} us=${ys.reduce((a, b) => a + b[1], 0)} kb=${ys.reduce((a, b) => a + b[2], 0)}`
+    const cut = n === 'grp2' ? 20000 : 3000
+    console.log(`SPLIT ${arm} ${n} first${cut / 1000}s ${sum(xs.filter((x) => x[0] < cut))} rest ${sum(xs.filter((x) => x[0] >= cut))} | ${xs.map((x) => `${(x[0] / 1000).toFixed(1)}:${x[1]}:${x[2]}`).join(' ')}`)
+  }
   console.log(`run ${arm}: exit=${code} points=${Object.keys(r.points).length} lat=${r.lat.length}`)
   console.log(`RUN ${JSON.stringify({ ...r, points: Object.fromEntries(Object.entries(r.points).map(([k, v]) => [k, [v.rss, v.hwm]])) })}`)
   return r
