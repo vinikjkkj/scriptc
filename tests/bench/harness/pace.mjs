@@ -1,0 +1,78 @@
+// pace.mjs <program> <bin> <out-dir> (LAB): CPU of one paced message, ours (the same binary with the runtime's quiet-time actions on or off) beside Node.
+// Counters are read from /proc by this parent every 30 s of each window: scheduler ns, user/system ticks, page faults, context switches, messages so far.
+import { spawn, spawnSync } from 'node:child_process'
+import { mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
+const [program, bin, out] = process.argv.slice(2)
+const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
+const store = program.replace('messaging-', ''), REP = Number(process.env.REP || 1), KIND = process.env.LAB_KIND || 'count'
+mkdirSync(out, { recursive: true })
+const OFF = { norom: { SCR_IDLE_ROM: '0' }, nocollect: { SCR_IDLE_COLLECT: '0' }, notrim: { SCR_HEAP_TRIM_MS: '0' }, notext: { SCR_TEXT_DROP: '0' } }
+const ENVS = { all: {}, ...OFF, none: Object.assign({}, ...Object.values(OFF)), node: {} }
+const STATS = { SCR_HEAP_TRIM_STAT: '1', SCR_TEXT_DROP_STAT: '1', SCR_IDLE_COLLECT_STAT: '1' }
+function sample(pid) {
+  const f = readFileSync(`/proc/${pid}/stat`, 'utf8'); const a = f.slice(f.lastIndexOf(')') + 2).split(' ')
+  let ns = 0, ctxv = 0, ctxn = 0, threads = 0
+  for (const t of readdirSync(`/proc/${pid}/task`)) {
+    try {
+      ns += Number(readFileSync(`/proc/${pid}/task/${t}/schedstat`, 'utf8').split(' ')[0])
+      const s = readFileSync(`/proc/${pid}/task/${t}/status`, 'utf8')
+      ctxv += Number(s.match(/^voluntary_ctxt_switches:\s+(\d+)/m)[1]); ctxn += Number(s.match(/^nonvoluntary_ctxt_switches:\s+(\d+)/m)[1]); threads++
+    } catch {}
+  }
+  return { at: Date.now(), sched: ns / 1e6, user: Number(a[11]) * 10, sys: Number(a[12]) * 10, minflt: Number(a[7]), majflt: Number(a[9]), ctxv, ctxn, threads }
+}
+async function run(arm, { idle, win, stats, perf }) {
+  if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
+  const env = { ...process.env, ...ENVS[arm], ...(stats ? STATS : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win) }
+  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
+  const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const r = { arm, windows: {}, lines: {} }
+  let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
+  const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
+  p.stderr.on('data', (d) => {
+    const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
+    for (const l of lines) {
+      const m = l.match(/^\[(heaptrim\] window|romdrop|textdrop|idlecollect)/)
+      if (m) { if (cur) { const k = `${cur}:${m[1].replace('] window', '')}`; r.lines[k] = (r.lines[k] ?? 0) + 1 } }
+      else if (/error|timeout/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
+    }
+  })
+  p.stdout.on('data', (d) => {
+    const lines = (tail + d.toString()).split('\n'); tail = lines.pop()
+    for (const l of lines) {
+      if (l === '@@T') { msgs++; continue }
+      const m = l.match(/^@@WIN (\w+) (begin|end)/)
+      if (!m) continue
+      if (m[2] === 'begin') {
+        cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, 30000)
+        if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '-g', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
+      } else {
+        clearInterval(timer); take(); cur = null
+        if (rec) rec.kill('SIGINT') // our own child
+      }
+    }
+  })
+  const code = await new Promise((res) => p.on('exit', (c, s) => res(c ?? s)))
+  clearInterval(timer)
+  if (rec) { if (rec.exitCode === null) await new Promise((res) => rec.on('exit', res)); spawnSync('bash', ['-c', `perf script -i ${out}/perf-${arm}.data 2>/dev/null | gzip > ${out}/perf-${arm}.script.gz; rm ${out}/perf-${arm}.data`], { stdio: 'inherit' }) }
+  r.exit = code
+  const w = r.windows.pace
+  if (w?.length > 1) {
+    const a = w[0], b = w[w.length - 1], n = b.msgs
+    console.log(`RUN ${arm}${stats ? ' [control]' : ''}: exit=${code} msgs=${n} sched=${(b.sched - a.sched).toFixed(0)}ms user=${b.user - a.user} sys=${b.sys - a.sys} minflt=${b.minflt - a.minflt} ctx=${b.ctxv - a.ctxv}+${b.ctxn - a.ctxn} per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms lines=${JSON.stringify(r.lines)}`)
+  } else console.log(`RUN ${arm}: exit=${code} NO pace window`)
+  return r
+}
+const arms = (process.env.LAB_ARMS || 'all,none,node').split(',')
+for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
+const order = REP % 2 ? arms : [...arms].reverse()
+const runs = [], controls = []
+if (KIND === 'perf') {
+  for (const a of ['all', 'node']) runs.push(await run(a, { idle: 0, win: 240, perf: true }))
+} else {
+  for (const a of order) runs.push(await run(a, { idle: 120, win: 240 }))
+  // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
+  for (const a of order.filter((x) => x !== 'node')) controls.push(await run(a, { idle: 0, win: 60, stats: true }))
+}
+writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
+if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1))) process.exit(1)

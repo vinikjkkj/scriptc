@@ -175,34 +175,45 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Lab drain (build)
+      - name: Lab pace (build)
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
-          DRAIN_STAGE: build
+          PACE: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: drain-${{ matrix.program }}-bin
+          name: pace-${{ matrix.program }}-bin
           path: |
             bench-work/out/cand/*.bin
           if-no-files-found: error
           retention-days: 14
 
   run:
-    name: run ${{ matrix.program }} ${{ matrix.group }} rep ${{ matrix.rep }}
+    name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
         rep: [1, 2, 3]
-        group: [idle5s, sends]
+        gap: ["1000", "5000"]
+        dir: [send, recv]
+        kind: [count]
+        include:
+          - { program: messaging-memory, gap: "1000", dir: send, kind: perf, rep: 1 }
+          - { program: messaging-memory, gap: "1000", dir: recv, kind: perf, rep: 1 }
+          - { program: messaging-memory, gap: "5000", dir: send, kind: perf, rep: 1 }
+          - { program: messaging-memory, gap: "5000", dir: recv, kind: perf, rep: 1 }
+          - { program: messaging-postgres, gap: "1000", dir: send, kind: perf, rep: 1 }
+          - { program: messaging-postgres, gap: "1000", dir: recv, kind: perf, rep: 1 }
+          - { program: messaging-postgres, gap: "5000", dir: send, kind: perf, rep: 1 }
+          - { program: messaging-postgres, gap: "5000", dir: recv, kind: perf, rep: 1 }
     services:
       redis:
         image: redis:8
@@ -280,55 +291,36 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - name: Tools (perf for the stacks job)
+        if: ${{ matrix.kind == 'perf' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
       - uses: actions/download-artifact@v4
         with:
-          name: drain-${{ matrix.program }}-bin
+          name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
-      - name: Lab drain (run)
+      - name: Lab pace (run)
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
-          DRAIN_STAGE: run
+          PACE: run
           REP: ${{ matrix.rep }}
-          LAB_GAPS: ${{ matrix.group == 'idle5s' && '5000' || '100,500,1000' }}
+          LAB_GAP: ${{ matrix.gap }}
+          LAB_DIR: ${{ matrix.dir }}
+          LAB_KIND: ${{ matrix.kind }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: drain-${{ matrix.program }}-${{ matrix.group }}-rep-${{ matrix.rep }}
+          name: pace-${{ matrix.program }}-${{ matrix.dir }}-${{ matrix.gap }}-${{ matrix.kind }}-rep-${{ matrix.rep }}
           path: |
             bench-work/result/runs.json
+            bench-work/result/*.script.gz
             bench-work/result-summary.txt
           if-no-files-found: ignore
           retention-days: 14
-
-  table:
-    name: table ${{ matrix.program }} ${{ matrix.group }}
-    needs: [plan, run]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        group: [idle5s, sends]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: tests/bench/harness
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: drain-${{ matrix.program }}-${{ matrix.group }}-rep-*
-          path: reps
-      - name: Table over both reps
-        run: |
-          cat > merge.mjs <<'JS'
-          import { readFileSync, readdirSync } from 'node:fs'
-          import { table } from './tests/bench/harness/procstat.mjs'
-          const runs = readdirSync('reps').sort().flatMap((d) => JSON.parse(readFileSync(`reps/${d}/result/runs.json`, 'utf8')))
-          console.log(table(runs))
-          JS
-          node merge.mjs
