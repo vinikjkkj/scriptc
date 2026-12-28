@@ -110,9 +110,16 @@ export function moduleSpecifiersLite(source: string, fileName: string): { spec: 
         out.push({ spec: arg.text, typeOnly: false });
       }
     }
-    ts.forEachChild(n, visit);
+    const children: ts.Node[] = [];
+    ts.forEachChild(n, (c) => {
+      children.push(c);
+    });
+    for (let k = children.length - 1; k >= 0; k--) pending.push(children[k]!);
   };
-  visit(sf);
+  // An explicit stack, in source order: every project file is read here, and a deeply nested expression overflows a
+  // recursive walk.
+  const pending: ts.Node[] = [sf];
+  while (pending.length > 0) visit(pending.pop()!);
   return out;
 }
 
