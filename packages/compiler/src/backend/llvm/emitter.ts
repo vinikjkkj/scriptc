@@ -12498,7 +12498,7 @@ class LlEmitter {
         // the write — and record the ORIGIN, so the recovery on the way
         // back out hands the caller's own object back instead of a second
         // one. See emit-exprs.ts's row for the whole argument.
-        if (dynCopyIsObservable(e.value) || dynCopyHasLiveView(e.value)) {
+        if (e.noOrigin !== true && (dynCopyIsObservable(e.value) || dynCopyHasLiveView(e.value))) {
           const { retain, release } = vAdapters(this, v.type);
           // The C emitter's twin (see emit-exprs.ts): a typed ARRAY read straight from a local is carried by a retained
           // operand temp that only the converter and the mark read, so release it right here; and a source the lowering

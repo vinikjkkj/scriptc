@@ -850,6 +850,15 @@ function unheardEmitIsSkippable(
   return builds;
 }
 
+/** The dynCheck adapter this body replaces converts a plain copy, with no origin recorded. Recording one here would turn a
+ * listener's write into such a copy from silently lost (sonnet-queue) into an uncaught refusal, and a speed repair changes
+ * no behaviour. */
+function crossAsTheAdapterDoes(node: unknown): void {
+  if (node === null || typeof node !== "object") return;
+  if ((node as { kind?: unknown }).kind === "dynFrom") (node as { noOrigin?: true }).noOrigin = true;
+  for (const child of Object.values(node)) crossAsTheAdapterDoes(child);
+}
+
 /** The first class in `info`'s hierarchy — ancestors and descendants both
  * — whose emit override is NOT a pure `return super.emit(event, ...args)`
  * forwarder, or null when every one of them is (or there are none). */
@@ -1286,12 +1295,14 @@ function typedForwarderBody(L: Lowerer, cbNode: ts.Expression, tuple: IrType[]):
     if (used === undefined || !unused.delete(used)) return null;
   }
   params.forEach((p, i) => L.paramIrOverrides.set(p, tuple[i]!));
+  const lifted = L.liftedFns.length;
   let fn: IrExpr;
   try {
     fn = L.lowerExpr(v);
   } finally {
     for (const p of params) L.paramIrOverrides.delete(p);
   }
+  for (const made of L.liftedFns.slice(lifted)) crossAsTheAdapterDoes(made);
   return fn.type.kind === "func" && typeKey(fn.type) === typeKey({ kind: "func", params: tuple, ret: VOID }) ? fn : null;
 }
 

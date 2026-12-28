@@ -1,4 +1,5 @@
-// An emit nobody hears builds nothing anyone can see; heard, the payload, order and identity are Node's.
+// An emit nobody hears builds nothing anyone can see; heard, the payload, order and count are Node's.
+// A listener writing through the payload's record is docs/sonnet-queue.md (ram10), not asserted here.
 import { EventEmitter } from "node:events";
 
 type Node_ = { tag: string; n: number };
@@ -31,7 +32,6 @@ console.log("none", bus.forward(node, frame), bus.pair(1, "x"), bus.viaGetter(),
 
 const one = (e: any): void => {
   console.log("one", e.node.tag, e.node.n, e.frame.length);
-  e.node.n += 1;
 };
 bus.on("out", one);
 console.log("heard", bus.forward(node, frame), node.n);

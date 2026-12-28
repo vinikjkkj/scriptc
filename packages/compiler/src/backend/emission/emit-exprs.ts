@@ -3308,7 +3308,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // a closure already give, because each of those recovers as the
         // pointer it boxed. `v.name` is a plain C temp, so naming it twice
         // re-evaluates nothing.
-        if (dynCopyIsObservable(e.value) || dynCopyHasLiveView(e.value)) {
+        if (e.noOrigin !== true && (dynCopyIsObservable(e.value) || dynCopyHasLiveView(e.value))) {
           const { retain, release } = vAdapters(v.type);
           const tk = cStringLiteral(Buffer.from(typeKey(v.type), "utf8"));
           // A typed ARRAY read straight from a local: `v` is the retained operand temp, which only the converter and the mark

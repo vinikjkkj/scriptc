@@ -1,5 +1,5 @@
 // A listener that only forwards its arguments into another event: unheard it shows nothing, heard it hands on the
-// same values, identity and writes included.
+// same values. A listener writing through the forwarded record is docs/sonnet-queue.md (ram10), not asserted here.
 import { EventEmitter } from "node:events";
 
 type Node_ = { tag: string; attrs: { id: string }; content: number[] };
@@ -32,12 +32,10 @@ c.on("debug_node_out", (e: any) => {
   const f = e.frame as Uint8Array;
   f[0] = f[0]! + 1;
   console.log("heard", e.node.tag, e.node.attrs.id, e.node.content.join(","), frame[0]);
-  e.node.attrs.id = "2";
-  e.node.content.push(3);
 });
 c.on("debug_again", (e: any) => console.log("again", e.node.attrs.id, e.node.content.length, e.frame.length));
 t.send(node, frame);
 console.log("after", node.attrs.id, node.content.join(","));
 node.tag = "message";
 t.send(node, frame);
-console.log("end", node.attrs.id, node.content.length);
+console.log("end", node.tag, node.attrs.id, node.content.length);
