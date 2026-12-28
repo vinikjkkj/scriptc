@@ -33,7 +33,7 @@
  * the change it is guarding against is the one that makes it red.
  */
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
@@ -207,6 +207,7 @@ interface Built {
   ok: boolean;
   diags: { code: string; message: string }[];
   binaryPath?: string;
+  cPath?: string;
   oracle: string;
 }
 const BUILT = new Map<string, Built>();
@@ -227,7 +228,7 @@ async function build(name: string, src: string, backend: Lane): Promise<Built> {
   return {
     ok: res.ok,
     diags: (res.diagnostics ?? []).map((d) => ({ code: d.code, message: d.message })),
-    ...(res.ok ? { binaryPath: res.binaryPath } : {}),
+    ...(res.ok ? { binaryPath: res.binaryPath, cPath: res.cPath } : {}),
     oracle: execFileSync(process.execPath, [file], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "pipe"],
@@ -457,15 +458,26 @@ const BOX = "function Box(v) { this.v = v }\n";
 const HELPER =
   "var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports }\n";
 
-const WRAPPED: readonly { name: string; src: string }[] = [
+/** The memoising body of esbuild's `__commonJS`, under any name. */
+const helperNamed = (name: string): string => HELPER.replace(" r = ", ` ${name} = `);
+/** A wrapped module whose class reads a local of its run, keeping the first run's maker. */
+const counted = (call: string, tail: string): string =>
+  "var runs = 0, first\nvar load = " + call + "({ 'x.js'(e, t) {\n  var k = 'k' + (++runs)\n  " + BOX +
+  "  Box.prototype.get = function () { return k + this.v }\n  t.exports.make = function (v) { return new Box(v).get() }\n" +
+  "  if (!first) first = t.exports.make\n" + tail + "} })\n";
+
+/** `lifted`: whether the wrapper's locals move to module storage, read off the generated C. */
+const WRAPPED: readonly { name: string; src: string; lifted?: boolean }[] = [
   {
     name: "an IIFE whose method reads its var and its function",
+    lifted: true,
     src:
       "(function () {\n  var n = 10\n  function add(x) { return x + n }\n  " + BOX +
       "  Box.prototype.get = function () { return add(this.v) }\n  console.log(String(new Box(1).get()))\n})()\n",
   },
   {
     name: "a local reassigned after the class is made",
+    lifted: true,
     src:
       "(function () {\n  var tag = 'a'\n  " + BOX + "  Box.prototype.get = function () { return tag + this.v }\n" +
       "  Box.prototype.set = function (t) { tag = t }\n  var b = new Box(1)\n  console.log(b.get())\n  tag = 'b'\n  console.log(b.get())\n" +
@@ -473,41 +485,48 @@ const WRAPPED: readonly { name: string; src: string }[] = [
   },
   {
     name: "a method called before the local is set",
+    lifted: true,
     src:
       "(function () {\n  " + BOX + "  Box.prototype.get = function () { return String(later) }\n  var b = new Box(1)\n  console.log(b.get())\n" +
       "  var later = 'set'\n  console.log(b.get())\n})()\n",
   },
   {
     name: "a function declared below the statement that reaches it",
+    lifted: true,
     src:
       "(function () {\n  " + BOX + "  Box.prototype.get = function () { return late(this.v) }\n  console.log(new Box('x').get())\n" +
       "  function late(s) { return 'hoisted ' + s }\n})()\n",
   },
   {
     name: "a wrapper that runs twice keeps one set of locals per run",
+    lifted: false,
     src:
       "function make(n) {\n  var seen = n * 10\n  " + BOX + "  Box.prototype.get = function () { return seen + this.v }\n  return new Box(n)\n}\n" +
       "var first = make(1)\nvar second = make(2)\nconsole.log(String(first.get()) + ',' + String(second.get()))\n",
   },
   {
     name: "a body reading the wrapper's parameter",
+    lifted: false,
     src:
       "(function (step) {\n  " + BOX + "  Box.prototype.get = function () { return this.v + step }\n  console.log(String(new Box(1).get()))\n})(5)\n",
   },
   {
     name: "a function of the wrapper used as a constructor by a method",
+    lifted: true,
     src:
-      "(function () {\n  function Op(n) { this.n = n }\n  " + BOX +
-      "  Box.prototype.get = function () { var op = new Op(this.v + 1); return op.n }\n  console.log(String(new Box(1).get()))\n})()\n",
+      "(function () {\n  function Op(n) { this.n = n }\n  var step = 1\n  " + BOX +
+      "  Box.prototype.get = function () { var op = new Op(this.v + step); return op.n }\n  console.log(String(new Box(1).get()))\n})()\n",
   },
   {
     name: "locals made from the wrapper's arguments and this",
+    lifted: true,
     src:
       "(function () {\n  'use strict'\n  var count = arguments.length\n  var self = typeof this\n  " + BOX +
       "  Box.prototype.get = function () { return count + ' ' + self + ' ' + this.v }\n  console.log(new Box(1).get())\n})(1, 2, 3)\n",
   },
   {
     name: "a wrapper that throws half way",
+    lifted: true,
     src:
       "var keep\ntry {\n  (function () {\n    var early = 'before'\n    " + BOX +
       "    Box.prototype.get = function () { return early + ' ' + String(late) }\n    keep = new Box(1)\n    throw new Error('boom')\n" +
@@ -515,6 +534,7 @@ const WRAPPED: readonly { name: string; src: string }[] = [
   },
   {
     name: "a module wrapper of the commonjs helper, asked for twice",
+    lifted: true,
     src:
       HELPER +
       "var load = r({ 'box.js'(e, t) {\n  var runs = 0\n  runs++\n  var prefix = 'p' + runs\n  " + BOX +
@@ -523,15 +543,55 @@ const WRAPPED: readonly { name: string; src: string }[] = [
   },
   {
     name: "two methods sharing a counter of the wrapper",
+    lifted: true,
     src:
       "(function () {\n  var made = 0, last\n  function Box(v) { this.v = v; made++; last = v }\n" +
       "  Box.prototype.stats = function () { return made + ':' + last + ':' + this.v }\n  var a = new Box(3)\n  var b = new Box(4)\n" +
       "  console.log(a.stats() + ' ' + b.stats())\n})()\n",
   },
+  {
+    name: "the helper's body under the helper's usual name",
+    lifted: true,
+    src: helperNamed("__commonJS") + counted("__commonJS", "") + "var x = load()\nconsole.log(x.make(1) + load().make(2) + runs)\n",
+  },
+  {
+    name: "a function called __commonJS that runs its argument on every call",
+    lifted: false,
+    src:
+      "function __commonJS(e) {\n  return function () { var t = { exports: {} }; e[Object.keys(e)[0]](t.exports, t); return t.exports }\n}\n" +
+      counted("__commonJS", "") + "var a = load()\nvar b = load()\nconsole.log(a.make(1) + ' ' + b.make(2) + ' ' + first(3) + ' ' + runs)\n",
+  },
+  {
+    name: "a wrapper that throws and is asked for again, the cache set before the call",
+    lifted: true,
+    src:
+      helperNamed("r") + counted("r", "  throw new Error('first')\n") +
+      "try { load() } catch (err) { console.log(err.message) }\nconsole.log(load().make(1) + ' ' + first(2) + ' ' + runs)\n",
+  },
+  {
+    name: "a helper that empties its cache when the wrapper throws",
+    lifted: false,
+    src:
+      "var o = Object.getOwnPropertyNames, r = (e, t) => function () { try { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports } " +
+      "catch (err) { throw t = 0, err } }\n" +
+      counted("r", "  if (runs === 1) throw new Error('first')\n") +
+      "try { load() } catch (err) { console.log(err.message) }\nconsole.log(load().make(1) + ' ' + first(2) + ' ' + runs)\n",
+  },
+  {
+    name: "a wrapper reached again through a circular require",
+    lifted: true,
+    src:
+      helperNamed("r") +
+      "var loadA = r({ 'a.js'(e, t) {\n  var name = 'a'\n  " + BOX + "  Box.prototype.get = function () { return name + this.v }\n" +
+      "  t.exports.make = function (v) { return new Box(v).get() }\n  var other = loadB()\n  name = 'late'\n  t.exports.seen = other.seen\n} }), " +
+      "loadB = r({ 'b.js'(e, t) { t.exports.seen = loadA().make(1) } })\n" +
+      "console.log(loadA().seen + ' ' + loadA().make(2))\n",
+  },
 ];
 
 describe("SCRIPTC_PROTOCLASS=1 — constructors inside a wrapper", () => {
   const RESULT = new Map<string, { matched: boolean; detail: string }>();
+  const LIFTED = new Map<string, boolean>();
   beforeAll(async () => {
     const prev = process.env[ARM];
     process.env[ARM] = "1";
@@ -539,6 +599,7 @@ describe("SCRIPTC_PROTOCLASS=1 — constructors inside a wrapper", () => {
       for (const p of WRAPPED) {
         for (const backend of LANES) {
           const b = await build("wrapped-" + p.name, p.src, backend);
+          if (backend === "c" && b.cPath !== undefined) LIFTED.set(p.name, /wl\d+/.test(await readFile(b.cPath, "utf8")));
           const r = b.ok ? run(b.binaryPath!) : { stdout: "", status: null };
           RESULT.set(`${p.name}:${backend}`, {
             matched: b.ok && r.status === 0 && r.stdout === b.oracle,
@@ -554,7 +615,8 @@ describe("SCRIPTC_PROTOCLASS=1 — constructors inside a wrapper", () => {
     }
   }, 1_800_000);
 
-  test.for(WRAPPED.map((p) => [p.name] as const))("answers as Node does: %s", ([name]) => {
+  test.for(WRAPPED.map((p) => [p.name, p] as const))("answers as Node does: %s", ([name, p]) => {
+    if (p.lifted !== undefined) expect(LIFTED.get(name), `${name}: locals in module storage`).toBe(p.lifted);
     for (const backend of LANES) {
       const r = RESULT.get(`${name}:${backend}`)!;
       expect(r.matched, `${name} (${backend}): ${r.detail}`).toBe(true);
