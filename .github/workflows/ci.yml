@@ -932,7 +932,7 @@ jobs:
     # Run even after failed or cancelled lanes: skipped required jobs allow merging.
     # A narrowed dispatch is not a landing verdict, so the aggregate stays out of it.
     if: ${{ always() && needs.plan.outputs.narrowed != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - name: All lanes green

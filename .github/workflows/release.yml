@@ -22,7 +22,7 @@ jobs:
     # the guard keeps any further fork of THIS repo from trying to publish
     # them (the trusted publisher is pinned to this repository).
     if: github.repository == 'vinikjkkj/scriptc'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -81,7 +81,7 @@ jobs:
     name: Publish to npm
     needs: check-release
     if: needs.check-release.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: Release
     permissions:
@@ -216,7 +216,7 @@ jobs:
     name: Create GitHub Release
     needs: [check-release, publish]
     if: needs.check-release.outputs.should_release == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
