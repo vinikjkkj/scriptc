@@ -1012,8 +1012,9 @@ export function lowerToIr(
   for (let round = 0; round < (erasedViewsNoted() ? 8 : 3) && (viewConversionNoted || classFedInterfacesNoted() || erasedViewsNoted()); round++) {
     // The struct-view TARGETS belong to it too: a pass that only adds a target (its key already granted) has not yet seen the
     // crossings lowered before that conversion, and stopping there leaves the view's dynamic crossing a refused copy.
-    const grantSig = (): string => [...viewShapeKeys].sort().join("\n") + "|" + [...structViewTargetKeys].sort().join("\n") + "|" + [...structViewDeniedKeys].sort().join("\n") + "|" + [...classViewNeeded].sort().join("\n") + "|" + [...CLASS_FED_INTERFACES].map(([k, v]) => `${k}=${v}`).sort().join("\n") + "|" + erasedViewsSignature();
+    const grantSig = (): string => [...viewShapeKeys].sort().join("\n") + "|" + [...structViewTargetKeys].sort().join("\n") + "|" + [...classViewNeeded].sort().join("\n") + "|" + [...CLASS_FED_INTERFACES].map(([k, v]) => `${k}=${v}`).sort().join("\n") + "|" + erasedViewsSignature();
     const before = grantSig();
+    const deniedBefore = new Set(structViewDeniedKeys);
     discovery = new Lowerer(program, entry, moduleOrder, dynamic, {
       targetPlatform,
       ffiImports,
@@ -1022,7 +1023,10 @@ export function lowerToIr(
     reachable = discovery.discover(options.libRoots);
     discovery.settleViewDenials();
     discovery.analyzeClassViews();
-    if (grantSig() === before) break;
+    // Done when nothing changed, and also when all that is new are denials that the next pass could not act on: a denial
+    // only changes the sites converting to that target, and where every such site of this pass falls back to the plain field
+    // copy (discovery.structAsked), the next pass would lower those copies and add nothing to any set.
+    if (grantSig() === before && [...structViewDeniedKeys].every((k) => deniedBefore.has(k) || discovery!.structAsked.get(k) !== false)) break;
     resetClassFedInterfacesGrew();
   }
   lowerProfileNote("%discovery", performance.now() - __t0);
@@ -6107,6 +6111,10 @@ export class Lowerer {
    * elsewhere - instead of becoming a view whose member writes would be lost (see lowerToIr). */
   readonly viewDenied = new Set<string>();
 
+  /** Discovery: the targets this pass asked a view of while they were not denied. True while every such site, were the target
+   * denied, would keep the plain field copy and nothing else (see the discovery loop). */
+  readonly structAsked = new Map<string, boolean>();
+
   /** Retires the view grant of every shape in viewDenied and of every shape that CONTAINS one (a view of the
    * parent would hand out a copy of the denied child, and the write to that child's array would be lost). */
   settleViewDenials(): void {
@@ -10733,6 +10741,10 @@ export class Lowerer {
         viewConversionNoted = true;
         structViewTargetKeys.add(viewShapeKey(to.fields, to.indexValue));
         viewShapeKeys.add(viewShapeKey(to.fields, to.indexValue));
+        // Denied, this pair would reach the data-shape test below and keep the copy there unless both sides pass it.
+        const copyOnly = !isJsonSafeType(expr.type, (id) => this.shapes.get(id), (id) => this.unions.get(id)) || !isJsonSafeType(expected, (id) => this.shapes.get(id), (id) => this.unions.get(id));
+        const toViewKey = viewShapeKey(to.fields, to.indexValue);
+        this.structAsked.set(toViewKey, copyOnly && this.structAsked.get(toViewKey) !== false);
       } else if (!this.isViewShape(expected)) return null;
       this.structViewShapes.add(expected.shapeId);
       this.recordViewShapes.add(expected.shapeId);
@@ -10873,6 +10885,7 @@ export class Lowerer {
     }
     const key = viewShapeKey(to.fields, to.indexValue);
     if (structViewDeniedKeys.has(key)) return null;
+    if (this.onEdge !== null) this.structAsked.set(key, false); // a class source asks too: its fallback is not judged here
     const noteKey = `${className}->${key}`;
     if (this.onEdge !== null && !classViewNeeded.has(noteKey)) {
       // PROBE: the view helper is lowered (so the sites can be judged) but not granted; downgradeClassViews' proof, run over what discovery lowered
