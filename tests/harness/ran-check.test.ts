@@ -32,13 +32,18 @@ describe("what ran is what was given", () => {
     expect(r.out).not.toContain("NOT RUN");
   }, 180_000);
 
-  test.for([
-    ["a file that throws at import", `throw new Error("planted");\n`],
-    ["a worker that dies", `test("dies", () => { process.kill(process.pid, "SIGKILL"); });\n`],
-  ])("PLANTED: %s is named and the run is red", ([, body]) => {
-    const r = run("planted", { "a.test.js": passing, "b.test.js": body! }, ["a.test.js", "b.test.js"]);
+  test("PLANTED: a file that throws at import is named and the run is red", () => {
+    const r = run("import", { "a.test.js": passing, "b.test.js": `throw new Error("planted");\n` }, ["a.test.js", "b.test.js"]);
     expect(r.out).toContain("shard-ran: NOT RUN b.test.js");
     expect(r.status).not.toBe(0);
+  }, 180_000);
+
+  // A worker that dies takes vitest's main process down before any reporter is told (ERR_IPC_CHANNEL_CLOSED), so there is nothing to name:
+  // what has to hold is that such a run is never green and never claims its files ran.
+  test("PLANTED: a worker that dies turns the run red", () => {
+    const r = run("dies", { "a.test.js": passing, "b.test.js": `test("dies", () => { process.kill(process.pid, "SIGKILL"); });\n` }, ["a.test.js", "b.test.js"]);
+    expect(r.status).not.toBe(0);
+    expect(r.out).not.toContain("shard-ran: given=2 ran=2");
   }, 180_000);
 
   test("PLANTED: a given file that no worker ever saw is named", () => {

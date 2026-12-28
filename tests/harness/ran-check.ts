@@ -1,5 +1,5 @@
 /* CI reporter: the files this shard was given must be the files that RAN. A file that throws while it is imported, a worker that dies and a
- * test left without a result all turn the job red and are named. With the exact partition of the files over the shards (shard.test.ts), "every
+ * test left without a result all turn the job red and are named (a worker death that takes vitest down is red by itself, with no names). With the exact partition of the files over the shards (shard.test.ts), "every
  * job ran its own" is "every file ran exactly once". The list comes from the sequencer (vitest.config.ts); SCRIPTC_RAN_EXPECT (comma separated,
  * root-relative) replaces it for the controls in ran-check.test.ts. */
 import type { File, Task } from "vitest";
