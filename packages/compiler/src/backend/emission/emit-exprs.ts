@@ -3010,7 +3010,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // A record of the target shape whose view slot is a box of the source struct and the pair's map. The source is borrowed
         // here (the box retains it).
         const src = E.emitExpr(e.src);
-        const view = E.newTemp(e.type, `${recSrcMapC(E, e.srcShapeId, e.shapeId)}_view((void *)${src.name})`);
+        const view = E.newTemp(e.type, `${recSrcMapC(E, e.srcShapeId, e.shapeId, e.conv)}_view((void *)${src.name})`);
         // The hidden toString slot, as recordLit fills it: the class's own toString survives the projection.
         if (e.toStr) {
           E.frames.push([]);

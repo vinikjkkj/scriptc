@@ -10433,7 +10433,7 @@ export class LlEmitter {
         const vshape = this.recordsById.get(e.shapeId);
         if (!vshape) throw new Error(`llvm emitter bug: recordSrcView into unknown shape ${e.shapeId}`);
         const rec = B.tmp();
-        B.line(`${rec} = call ptr @${this.dyn.recSrcMap(e.srcShapeId, e.shapeId)}_view(ptr ${src.name})`);
+        B.line(`${rec} = call ptr @${this.dyn.recSrcMap(e.srcShapeId, e.shapeId, e.conv)}_view(ptr ${src.name})`);
         const viewOut = this.own({ name: rec, type: e.type });
         if (e.toStr) {
           this.frames.push([]);

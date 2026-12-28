@@ -1198,8 +1198,68 @@ export class LlDyn {
   }
   private readonly viewSyncNames = new Map<string, string>();
 
+  /** The refresh and drop functions of a pair's converted fields (emit-walkers.ts convertersC's twin). ScrRecSrc is { rc, src, map, seen }. */
+  private recSrcConverters(name: string, st: string, from: IrRecordShape, to: IrRecordShape, conv: readonly { field: string; fn: string }[]): void {
+    const host = this.host;
+    const rows = conv.map((c) => {
+      const idx = to.fields.findIndex((f) => f.name === c.field);
+      const at = from.fields.findIndex((f) => f.name === c.field);
+      return { c, idx, at: at + 1, s: vAdapters(host, from.fields[at]!.type), d: vAdapters(host, to.fields[idx]!.type), self: vAdapters(host, { kind: "record", shapeId: from.id }) };
+    });
+    const seenOf = (out: string, idx: number): string[] => [
+      `  ${out}p = getelementptr inbounds ptr, ptr %seen, i64 ${idx}`,
+      `  ${out} = load ptr, ptr ${out}p`,
+    ];
+    const releaseIf = (v: string, release: string, tag: string): string[] => [
+      `  %${tag}n = icmp eq ptr ${v}, null`,
+      `  br i1 %${tag}n, label %${tag}done, label %${tag}rel`,
+      `${tag}rel:`,
+      `  call void ${release}(ptr ${v})`,
+      `  br label %${tag}done`,
+      `${tag}done:`,
+    ];
+    this.defs.push(
+      `define internal void @${name}_refresh(ptr %rs, i64 %idx, ptr %own) ${FN_ATTRS} {`,
+      `  %sp = getelementptr inbounds { i64, ptr, ptr, ptr }, ptr %rs, i64 0, i32 1`,
+      `  %s = load ptr, ptr %sp`,
+      `  %np = getelementptr inbounds { i64, ptr, ptr, ptr }, ptr %rs, i64 0, i32 3`,
+      `  %seen = load ptr, ptr %np`,
+      `  switch i64 %idx, label %out [ ${rows.map((r) => `i64 ${r.idx}, label %f${r.idx}`).join(" ")} ]`,
+      ...rows.flatMap(({ c, idx, at, s, d, self }) => [
+        `f${idx}:`,
+        `  %cp${idx} = getelementptr inbounds %${st}, ptr %s, i64 0, i32 ${at}`,
+        `  %cur${idx} = load ptr, ptr %cp${idx}`,
+        ...seenOf(`%was${idx}`, idx),
+        `  %same${idx} = icmp eq ptr %cur${idx}, %was${idx}`,
+        `  br i1 %same${idx}, label %out, label %conv${idx}`,
+        `conv${idx}:`,
+        `  %in${idx} = call ptr ${self.retain}(ptr %s)`,
+        `  %v${idx} = call ptr @${mangleFunction(c.fn)}(ptr %in${idx})`,
+        `  %old${idx} = load ptr, ptr %own`,
+        `  store ptr %v${idx}, ptr %own`,
+        `  %null${idx} = icmp eq ptr %cur${idx}, null`,
+        `  br i1 %null${idx}, label %keep${idx}, label %ret${idx}`,
+        `ret${idx}:`,
+        `  %kept${idx} = call ptr ${s.retain}(ptr %cur${idx})`,
+        `  br label %keep${idx}`,
+        `keep${idx}:`,
+        `  store ptr %cur${idx}, ptr %was${idx}p`,
+        ...releaseIf(`%old${idx}`, d.release, `o${idx}`),
+        ...releaseIf(`%was${idx}`, s.release, `w${idx}`),
+        `  br label %out`,
+      ]),
+      `out:`,
+      `  ret void`,
+      `}`,
+      `define internal void @${name}_drop(ptr %seen) ${FN_ATTRS} {`,
+      ...rows.flatMap(({ idx, s }) => [...seenOf(`%was${idx}`, idx), ...releaseIf(`%was${idx}`, s.release, `w${idx}`)]),
+      `  ret void`,
+      `}`,
+    );
+  }
+
   /** STRUCT VIEW (emit-walkers.ts recSrcMapC's twin): the static ScrRecSrcMap of the pair (source shape -> target shape). */
-  recSrcMap(srcShapeId: string, shapeId: string): string {
+  recSrcMap(srcShapeId: string, shapeId: string, conv: readonly { field: string; fn: string }[] = []): string {
     const key = `${srcShapeId}->${shapeId}`;
     const memo = this.recSrcMapNames.get(key);
     if (memo !== undefined) return memo;
@@ -1227,8 +1287,9 @@ export class LlDyn {
       }
       const i = from!.fields.findIndex((x) => x.name === f.name);
       if (i < 0) throw new Error(`llvm emitter bug: struct view field ${f.name} missing from ${srcShapeId}`);
-      return offOf(i + 1);
+      return conv.some((c) => c.field === f.name) ? "i64 -1" : offOf(i + 1);
     });
+    if (conv.length > 0 && from !== undefined) this.recSrcConverters(name, st, from, to, conv);
     const bits = to.fields.map((f) => (from === undefined ? null : maskKeyBit(from, f.name)));
     const n = to.fields.length;
     const ownOff = from !== undefined && from.ownmask === true ? offOf(ownMaskSlotIndex(from)) : "i64 -1";
@@ -1247,7 +1308,7 @@ export class LlDyn {
         `  ret ptr %m`,
         `}`,
       ] : []),
-      `@${name} = internal constant { i64, ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr } { i64 ${n}, ptr @${name}_off, ${ownOff}, ptr @${name}_ob, ptr @${name}_obit, ptr ${retain}, ptr ${release}, ptr ${boxable ? `@${name}_snap` : "null"}, ptr ${boxable ? `@${name}_cross` : "null"} }`,
+      `@${name} = internal constant { i64, ptr, i64, ptr, ptr, ptr, ptr, ptr, ptr, ptr, ptr } { i64 ${n}, ptr @${name}_off, ${ownOff}, ptr @${name}_ob, ptr @${name}_obit, ptr ${retain}, ptr ${release}, ptr ${boxable ? `@${name}_snap` : "null"}, ptr ${boxable ? `@${name}_cross` : "null"}, ptr ${conv.length > 0 ? `@${name}_refresh` : "null"}, ptr ${conv.length > 0 ? `@${name}_drop` : "null"} }`,
       `define internal ptr @${name}_view(ptr %p) ${FN_ATTRS} { ; the one view of this source in this shape`,
       `  %f = call ptr @scr_recsrc_find(ptr %p, ptr @${name})`,
       `  %has = icmp ne ptr %f, null`,

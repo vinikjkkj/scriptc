@@ -4439,7 +4439,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
    * field's mask byte and bit, the source's retain and release, and the two dynamic copies a struct view hands out where it must
    * (snapshot: a read-only copy for enumeration, JSON and inspect; cross: what the source itself becomes when it crosses
    * into a dynamic slot, a copy that remembers its origin). */
-  export function recSrcMapC(E: CEmitter, srcShapeId: string, shapeId: string): string {
+  export function recSrcMapC(E: CEmitter, srcShapeId: string, shapeId: string, conv: readonly { field: string; fn: string }[] = []): string {
     const key = `${srcShapeId}->${shapeId}`;
     const memo = E.recSrcMaps.get(key);
     if (memo !== undefined) return memo;
@@ -4465,14 +4465,15 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       `static const ScrRecSrcMap ${name};`,
     );
     E.walkerDefs.push(
-      `static const long long ${name}_off[] = { ${to.fields.map((f) => (classSrc !== undefined && !classSrc.fields.some((x) => x.name === f.name) ? "-1" : `(long long)offsetof(${st}, ${mangleField(f.name)})`)).join(", ") || "0"} };`,
+      `static const long long ${name}_off[] = { ${to.fields.map((f) => (classSrc !== undefined && !classSrc.fields.some((x) => x.name === f.name) ? "-1" : conv.some((c) => c.field === f.name) ? "-1" : `(long long)offsetof(${st}, ${mangleField(f.name)})`)).join(", ") || "0"} };`,
+    ...convertersC(E, name, st, from, to, conv),
       `static const unsigned char ${name}_ob[] = { ${bits.map((x) => (x ? x.byte : 0)).join(", ") || "0"} };`,
       `static const unsigned char ${name}_obit[] = { ${bits.map((x) => (x ? x.bit : 0)).join(", ") || "0"} };`,
       ...(boxable ? [
         `static ScrDyn *${name}_snap(void *p) { return ${toDynExprC(E, srcT, `(${st} *)p`)}; }`,
         `static ScrDyn *${name}_cross(void *p) { return ${originMarkC(E, srcT, toDynExprC(E, srcT, `(${st} *)p`), "p", tk, retain, release)}; }`,
       ] : []),
-      `static const ScrRecSrcMap ${name} = { ${to.fields.length}, ${name}_off, ${from !== undefined && from.ownmask === true ? `(long long)offsetof(${st}, ${OWNMASK_MEMBER})` : "-1"}, ${name}_ob, ${name}_obit, ${retain}, ${release}, ${boxable ? `${name}_snap, ${name}_cross` : "NULL, NULL"} };`,
+      `static const ScrRecSrcMap ${name} = { ${to.fields.length}, ${name}_off, ${from !== undefined && from.ownmask === true ? `(long long)offsetof(${st}, ${OWNMASK_MEMBER})` : "-1"}, ${name}_ob, ${name}_obit, ${retain}, ${release}, ${boxable ? `${name}_snap, ${name}_cross` : "NULL, NULL"}, ${conv.length > 0 ? `${name}_refresh, ${name}_drop` : "NULL, NULL"} };`,
       `static ${mangleRecordStruct(shapeId)} *${name}_view(void *p) { /* the one view of this source in this shape */`,
       `  ${mangleRecordStruct(shapeId)} *r = (${mangleRecordStruct(shapeId)} *)scr_recsrc_find(p, &${name});`,
       `  if (r != NULL) return ${vAdapters({ kind: "record", shapeId }).retain}((void *)r);`,
@@ -4487,7 +4488,42 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     return name;
   }
 
-  /** scr_dyn_origin_mark over an array crossing, with the converters a union-element array needs. */
+  /** The refresh and drop functions of a pair's converted fields (ScrRecSrcMap). */
+function convertersC(E: CEmitter, name: string, st: string, from: IrRecordShape | undefined, to: IrRecordShape, conv: readonly { field: string; fn: string }[]): string[] {
+  if (conv.length === 0 || from === undefined) return [];
+  const rows = conv.map((c) => {
+    const idx = to.fields.findIndex((f) => f.name === c.field);
+    const src = from.fields.find((f) => f.name === c.field)!.type;
+    const dst = to.fields[idx]!.type;
+    return { c, idx, dst, s: vAdapters(src), d: vAdapters(dst), self: vAdapters({ kind: "record", shapeId: from.id }) };
+  });
+  return [
+    `static void ${name}_refresh(const ScrRecSrc *r, size_t idx, void *own) {`,
+    `  ${st} *s = (${st} *)r->src;`,
+    `  switch (idx) {`,
+    ...rows.flatMap(({ c, idx, dst, s, d, self }) => [
+      `  case ${idx}: {`,
+      `    void *cur = (void *)s->${mangleField(c.field)};`,
+      `    if (cur == r->seen[${idx}]) return;`,
+      `    ${cDecl(dst, "v")} = ${mangleFunction(c.fn)}((${st} *)${self.retain}(s));`,
+      `    void *old = *(void **)own, *was = r->seen[${idx}];`,
+      `    *(void **)own = (void *)v;`,
+      `    r->seen[${idx}] = cur != NULL ? ${s.retain}(cur) : NULL;`,
+      `    if (old != NULL) ${d.release}(old);`,
+      `    if (was != NULL) ${s.release}(was);`,
+      `    return;`,
+      `  }`,
+    ]),
+    `  default: return;`,
+    `  }`,
+    `}`,
+    `static void ${name}_drop(void **seen) {`,
+    ...rows.map(({ idx, s }) => `  if (seen[${idx}] != NULL) ${s.release}(seen[${idx}]);`),
+    `}`,
+  ];
+}
+
+/** scr_dyn_origin_mark over an array crossing, with the converters a union-element array needs. */
   export function originMarkC(E: CEmitter, t: IrType, conv: string, obj: string, tk: string, retain: string, release: string, own = false): string {
     const sfx = own ? "_own" : "";
     if (t.kind === "array" && t.elem.kind === "union") {

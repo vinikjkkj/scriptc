@@ -4337,7 +4337,7 @@ function validateFunction(
           for (const f of to.fields) {
             const sf = from.fields.find((x) => x.name === f.name);
             if (!sf) err(`recordSrcView: ${e.srcShapeId} has no field ${f.name}`, e.loc);
-            else if (typeKey(sf.type) !== typeKey(f.type)) err(`recordSrcView: field ${f.name} changes type`, e.loc);
+            else if (typeKey(sf.type) !== typeKey(f.type) && !(sf.type.kind === "record" && f.type.kind === "record" && e.conv?.some((c) => c.field === f.name) === true)) err(`recordSrcView: field ${f.name} changes type`, e.loc);
           }
           expectType(e, { kind: "record", shapeId: e.shapeId }, "recordSrcView result");
         }
