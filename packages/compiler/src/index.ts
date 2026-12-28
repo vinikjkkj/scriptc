@@ -1836,8 +1836,17 @@ async function fileLines(path: string): Promise<string[]> {
 
 /** The LLVM unit, written; the emitted text is local to this call so it does not outlive the write in the caller's frame. Answers
  * whether the text reads class-box members (the dyn dispatch unit must then link). */
+/** Whether the build's target takes the two-clone numeric kernels (SCR_KERNEL_CLONES decides the same for the C lane): x86-64 with glibc. */
+function kernelClonesTarget(): boolean {
+  const triple = process.env["SCRIPTC_TARGET"];
+  if (triple !== undefined && triple !== "") return /^x86_64.*linux.*gnu/.test(triple);
+  if (process.platform !== "linux" || process.arch !== "x64") return false;
+  const report = process.report.getReport() as { header?: { glibcVersionRuntime?: string } };
+  return report.header?.glibcVersionRuntime !== undefined;
+}
+
 async function emitLlvmFile(mod: IrModule, llStats: LlvmEmitStats, llPath: string, audit: boolean, layout?: LayoutOrder): Promise<{ members: boolean; lit: boolean; procStream: boolean }> {
-  let ll = tapped("emit.llvm", () => emitLlvmBlocks(mod, llStats, audit));
+  let ll = tapped("emit.llvm", () => emitLlvmBlocks(mod, llStats, audit, kernelClonesTarget()));
   if (layout !== undefined) ll = reorderLlvmBlocks(ll, layout);
   await writeEmitted(llPath, ll);
   return { members: textNames(ll, DYN_DISPATCH_REF), lit: textNames(ll, DYN_LIT_REF), procStream: textNames(ll, PROC_STREAM_REF) };
