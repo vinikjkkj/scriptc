@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { CEmitter, emitModule, type ScopeEntry } from "../src/backend/emission/emitter.js";
 import { emitLlvmModule, LlEmitter } from "../src/backend/llvm/emitter.js";
-import { DYN, VOID, type IrExpr, type IrModule, type SrcLoc } from "../src/ir/nodes.js";
+import { BOOL, DYN, VOID, type IrExpr, type IrModule, type IrStmt, type SrcLoc } from "../src/ir/nodes.js";
 
 /* A local declared by a statement inside an expression need not be declared on every pass through the block around it. The emitters either
  * release it where the expression ends, or leave NULL behind each release by the block; the verifier refuses anything else. */
@@ -54,4 +54,22 @@ test("the planted case: without the reset the emission is refused, in both backe
   forgetReset(LlEmitter.prototype, "declareLocal");
   expect(() => emitModule(escaping)).toThrow(/declared inside an expression/);
   expect(() => emitLlvmModule(escaping)).toThrow(/declared inside an expression/);
+});
+
+/** `try { void (const x = undefined, x); x; if (true) throw "t"; } catch {}`, or the same without the throw: the unwind rung releases x
+ *  too, and a later pass through an enclosing loop may reach the block's release without declaring x again. */
+function inTry(throws: boolean): IrModule {
+  const main = escaping.functions[0]!;
+  const raise: IrStmt = { kind: "throw", value: { kind: "strLit", value: "t", type: { kind: "string" }, loc }, loc };
+  const cond: IrExpr = { kind: "boolLit", value: true, type: BOOL, loc };
+  const tryBody: IrStmt[] = [...main.body, { kind: "if", cond, then: throws ? [raise] : [], else_: null, loc }];
+  return { ...escaping, functions: [{ ...main, body: [{ kind: "tryCatch", tryBody, catchBody: [], catchLocalId: null, finallyBody: null, loc }] }] };
+}
+
+test("the unwind rung of a throw resets it too", () => {
+  const count = (text: string, pattern: RegExp): number => text.match(pattern)?.length ?? 0;
+  const c = (throws: boolean): number => count(emitModule(inTry(throws)), /x_0 = NULL;/g);
+  const llvm = (throws: boolean): number => count(emitLlvmModule(inTry(throws)), /store ptr null/g);
+  expect(c(true)).toBe(c(false) + 1);
+  expect(llvm(true)).toBeGreaterThan(llvm(false));
 });

@@ -16,3 +16,5 @@ export function returned(cast: any, n: number): unknown[];
 export function whileCondition(cast: any, n: number): unknown[];
 export function thrown(cast: any, n: number): unknown[];
 export function continued(cast: any, n: number): unknown[];
+export function thrownSkipped(cast: any, n: number): unknown[];
+export function elseThrows(cast: any, n: number): unknown[];

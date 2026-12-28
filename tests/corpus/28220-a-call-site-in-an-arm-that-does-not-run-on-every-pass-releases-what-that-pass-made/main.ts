@@ -1,6 +1,6 @@
 // A callback site in a conditional arm declares its temporaries only when the arm runs; the block that owns them must not release them
 // again on a pass that skipped it.
-import { onlyTernary, ternaryElse, elseArm, nested, andArm, orArm, nullishArm, optionalCall, optionalReceiver, switchCase, ifArm, stored, assignedOutside, brokenOut, returned, whileCondition, thrown, continued } from "./lib.js";
+import { onlyTernary, ternaryElse, elseArm, nested, andArm, orArm, nullishArm, optionalCall, optionalReceiver, switchCase, ifArm, stored, assignedOutside, brokenOut, returned, whileCondition, thrown, continued, thrownSkipped, elseThrows } from "./lib.js";
 
 interface Field {
   type: string;
@@ -25,7 +25,7 @@ const throwing: Cast = (field, next) => {
   return next();
 };
 
-const makers: [string, (cast: any, n: number) => unknown[]][] = [["onlyTernary", onlyTernary], ["ternaryElse", ternaryElse], ["elseArm", elseArm], ["nested", nested], ["andArm", andArm], ["orArm", orArm], ["nullishArm", nullishArm], ["optionalCall", optionalCall], ["optionalReceiver", optionalReceiver], ["switchCase", switchCase], ["ifArm", ifArm], ["stored", stored], ["assignedOutside", assignedOutside], ["brokenOut", brokenOut], ["returned", returned], ["whileCondition", whileCondition], ["thrown", thrown], ["continued", continued]];
+const makers: [string, (cast: any, n: number) => unknown[]][] = [["onlyTernary", onlyTernary], ["ternaryElse", ternaryElse], ["elseArm", elseArm], ["nested", nested], ["andArm", andArm], ["orArm", orArm], ["nullishArm", nullishArm], ["optionalCall", optionalCall], ["optionalReceiver", optionalReceiver], ["switchCase", switchCase], ["ifArm", ifArm], ["stored", stored], ["assignedOutside", assignedOutside], ["brokenOut", brokenOut], ["returned", returned], ["whileCondition", whileCondition], ["thrown", thrown], ["continued", continued], ["thrownSkipped", thrownSkipped], ["elseThrows", elseThrows]];
 for (const [maker, make] of makers) {
   for (const cast of [only, keeping, throwing]) {
     try {

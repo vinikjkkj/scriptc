@@ -256,3 +256,42 @@ export function continued(cast, n) {
   out.push(typeof cast, last);
   return out;
 }
+
+function refuse(i) {
+  if (i % 4 === 3) throw new Error("e" + i);
+  return "odd";
+}
+
+export function thrownSkipped(cast, n) {
+  const out = [];
+  let last = "start";
+  for (let i = 0; i < n; i++) {
+    const f = field(i);
+    const next = () => "v" + i + f.type;
+    try {
+      out.push(i % 2 === 0 ? cast({ type: f.type, length: f.length, text: f.text }, next) : "odd");
+      if (i % 4 === 3) throw new Error("y" + i);
+      out.push("after");
+    } catch (e) {
+      out.push(e.message);
+    }
+  }
+  out.push(typeof cast, last);
+  return out;
+}
+
+export function elseThrows(cast, n) {
+  const out = [];
+  let last = "start";
+  for (let i = 0; i < n; i++) {
+    const f = field(i);
+    const next = () => "v" + i + f.type;
+    try {
+      out.push(i % 2 === 0 ? cast({ type: f.type, length: f.length, text: f.text }, next) : refuse(i));
+    } catch (e) {
+      out.push(e.message);
+    }
+  }
+  out.push(typeof cast, last);
+  return out;
+}
