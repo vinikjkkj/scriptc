@@ -38,4 +38,44 @@ describe.skipIf(process.platform !== "linux")("a quiet loop collects its dead ri
     expect(on.length, String(on)).toBeLessThanOrEqual(3);
     expect(run({ SCR_IDLE_COLLECT: "0" })).toEqual([]);
   }, 480_000);
+
+  const quietPasses = async (file: string, label: string, expected: string, backend: "c" | "llvm") => {
+    const dir = join(cacheDir, `idle-collect-${label}-${backend}`);
+    await rm(dir, { recursive: true, force: true });
+    await mkdir(dir, { recursive: true });
+    const src = join(dir, "main.ts");
+    await writeFile(src, await readFile(join(repoRoot, file), "utf8"));
+    const result = await compile(src, { outPath: join(dir, exeName("program")), outDir: dir, backend });
+    if (!result.ok) throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+    return (extra: Record<string, string>) => {
+      const r = spawnSync(result.binaryPath, [], { encoding: "utf8", env: { ...process.env, SCR_IDLE_COLLECT_STAT: "1", ...extra } });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe(expected);
+      return [...r.stderr.matchAll(/\[idlecollect\] roots=(\d+) freed=(\d+) live=(\d+) next=\d+(?: why=(\w+))?/g)].map((m) => ({ roots: Number(m[1]), freed: Number(m[2]), live: Number(m[3]), why: m[4] ?? "roots" })); // a runtime without the reason printed has the candidate test only
+    };
+  };
+
+  test.each(["c", "llvm"] as const)("for the weight few candidates hold, seconds into a silence (%s)", async (backend) => {
+    const expected = "built 0 599700\nquiet 0 399800\nbuilt 1 599700\nquiet 1 399800\nbuilt 2 599700\nquiet 2 399800\nbuilt 3 599700\nquiet 3 399800\n";
+    const run = await quietPasses("tests/corpus/27985-dead-weight-behind-few-candidates-collected-in-a-silence.ts", "weight", expected, backend);
+    const passes = run({});
+    console.log(`dead weight: ${JSON.stringify(passes)}`);
+    // One pass per silence, each freeing that round's dead hubs: the first by the candidate test (the start's own candidates), the three after
+    // it by the growth, with far fewer candidates than the candidate test wants (live / 64). Never both in one silence.
+    expect(passes.map((p) => p.why)).toEqual(["roots", "weight", "weight", "weight"]);
+    for (const p of passes) expect(p.freed).toBeGreaterThanOrEqual(300_000);
+    for (const p of passes.slice(1)) expect(p.roots).toBeLessThan(1000);
+    expect(run({ SCR_IDLE_COLLECT: "0" })).toEqual([]);
+  }, 480_000);
+
+  test.each(["c", "llvm"] as const)("a geometric number of times over data that only grows (%s)", async (backend) => {
+    const run = await quietPasses("tests/fixtures/idle-collect/grow.ts", "grow", "grown 1200000 900018\n", backend);
+    const passes = run({}).filter((p) => p.why === "weight");
+    const walked = passes.reduce((sum, p) => sum + p.live, 0);
+    console.log(`growing data: ${passes.length} weight passes over 12 silences, at most ${walked} nodes walked`);
+    expect(passes.length).toBeGreaterThanOrEqual(4);
+    expect(passes.length).toBeLessThanOrEqual(9);
+    expect(walked).toBeLessThanOrEqual(6_000_000);
+    for (const p of passes) expect(p.freed).toBeLessThan(10);
+  }, 480_000);
 });
