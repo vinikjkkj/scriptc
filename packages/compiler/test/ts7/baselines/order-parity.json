@@ -22125,6 +22125,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28210-a-closure-handed-to-a-callback-that-only-calls-it-need-not-exist/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/28210-a-closure-handed-to-a-callback-that-only-calls-it-need-not-exist/lib.d.ts",
+    "<repo>/tests/corpus/28210-a-closure-handed-to-a-callback-that-only-calls-it-need-not-exist/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2822-generic-partial-two-instantiations.ts": {
    "order": [
     "<repo>/tests/corpus/2822-generic-partial-two-instantiations.ts"
