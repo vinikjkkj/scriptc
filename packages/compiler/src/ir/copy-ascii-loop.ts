@@ -16,14 +16,14 @@ type ForStmt = Extract<IrStmt, { kind: "for" }>;
 type VarRef = Extract<IrExpr, { kind: "varRef" }>;
 
 /** An operand the test may evaluate again: a number literal, or a number binding other than the counter. */
-function operand(e: IrExpr, counter: string): boolean {
+export function operand(e: IrExpr, counter: string): boolean {
   return e.type.kind === "f64" && (e.kind === "numLit" || (e.kind === "varRef" && e.localId !== counter));
 }
 
 const isCounter = (e: IrExpr, counter: string): boolean => e.kind === "varRef" && e.localId === counter;
 
 /** `index` as base + (counter - shift), or null. */
-function indexParts(index: IrExpr, counter: string): { base: IrExpr; shift: IrExpr } | null {
+export function indexParts(index: IrExpr, counter: string): { base: IrExpr; shift: IrExpr } | null {
   const zero: IrExpr = { kind: "numLit", value: 0, type: F64, loc: index.loc };
   if (isCounter(index, counter)) return { base: zero, shift: zero };
   if (index.kind !== "bin" || index.op !== "+") return null;
@@ -37,7 +37,7 @@ function indexParts(index: IrExpr, counter: string): { base: IrExpr; shift: IrEx
 }
 
 /** `i += 1` / `i++` in statement position. */
-function stepsByOne(update: IrStmt, counter: string): boolean {
+export function stepsByOne(update: IrStmt, counter: string): boolean {
   if (update.kind === "exprStmt") return update.expr.kind === "incDec" && update.expr.op === "+" && update.expr.localId === counter;
   if (update.kind !== "assign" || update.localId !== counter) return false;
   const v = update.value;
