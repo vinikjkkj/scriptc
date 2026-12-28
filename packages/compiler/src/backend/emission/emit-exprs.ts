@@ -24,6 +24,7 @@ import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO
 import { dynDestrCheckHelper, dynIterNHelper, dynKeyGetHelper, originMarkC, recSrcMapC, viewSyncHelper } from "./emit-walkers.js";
 import { genResultThunkFor } from "./emit-async.js";
 import { emitCoroAwait, emitCoroHop, emitCoroUnionSuspend } from "./emit-coro.js";
+import { BORROW_SUFFIX } from "../../ir/borrow-params.js";
 import { BORROWING_DYN_LIBCALLS, isStableReceiverOperand, operandsKeepBinding } from "../../ir/analysis.js";
 import { dynRoundTripShare } from "../../ir/dyn-keep.js";
 import { wsGlobalCtorFor } from "./emit-ws.js";
@@ -2519,13 +2520,16 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         }
       }
       case "call": {
-        const args = e.args.map((a) => E.emitExpr(a));
-        // Callees own their params: ownership of refcounted args moves.
-        for (const a of args) E.moveTemp(a);
+        const borrowed = E.borrowed.get(e.callee);
+        const args = e.args.map((a, i) => (borrowed?.[i] ? emitBorrowedLocal(E, a, e.args.slice(i + 1)) : E.emitExpr(a)));
+        // Callees own their params: ownership of refcounted args moves. A borrowed position keeps its temp in this frame.
+        args.forEach((a, i) => {
+          if (!borrowed?.[i]) E.moveTemp(a);
+        });
         // Async callee: the spawn wrapper runs the body eagerly to its
         // first suspension and returns the promise (+1). The call itself
         // never unwinds — rejections surface at await.
-        const call = `${E.callTargetC(e.callee)}(${args.map((a) => a.name).join(", ")})`;
+        const call = `${E.callTargetC(e.callee)}${borrowed === undefined ? "" : BORROW_SUFFIX}(${args.map((a) => a.name).join(", ")})`;
         if (e.type.kind === "void") {
           E.line(`${call};${E.srcComment(e.loc)}`);
           if (E.mayThrow.has(e.callee)) E.emitPendingCheck();

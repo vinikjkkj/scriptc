@@ -60,6 +60,7 @@
  * invoke adapters receive a va_list — the C-companion-TU decision) and
  * the island surface (jsval/jsExit — the engine bridge).
  */
+import { BORROW_SUFFIX, borrowedParams } from "../../ir/borrow-params.js";
 import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
 import { ul, type UnionOf } from "./union-rep.js";
 import { constantLiteralKeys, distinctKeys } from "../kindgate.js";
@@ -7556,7 +7557,7 @@ export class LlEmitter {
         continue;
       }
       B.line(`store ${this.llType(p.type)} %p_${mangleLocal(p.localId)}, ptr ${slot}`);
-      if (isRefCounted(p.type)) fnScope.push({ slot, type: p.type });
+      if (isRefCounted(p.type) && borrowedParams(this.mod).get(fn.name)?.[fn.params.indexOf(p)] !== true) fnScope.push({ slot, type: p.type });
     }
     this.scopes.push(fnScope);
     // The stack-depth guard. SAME policy function and SAME invariant as the C
@@ -7884,7 +7885,20 @@ export class LlEmitter {
     // Lifted functions receive their closure first (the callValue ABI).
     if (fn.captures !== undefined) params.unshift("ptr %sc_env");
     const ret = this.llType(fn.returnType);
-    return `define internal ${ret} @${mangleFunction(fn.name)}(${params.join(", ")}) ${FN_ATTRS}${fn.cold ? " #9" : ""} { ; ${fn.name}\n${B.render()}\n}`;
+    const mask = borrowedParams(this.mod).get(fn.name);
+    const attrs = `${FN_ATTRS}${fn.cold ? " #9" : ""}`;
+    const symbol = `${mangleFunction(fn.name)}${mask === undefined ? "" : BORROW_SUFFIX}`;
+    const define = `define internal ${ret} @${symbol}(${params.join(", ")}) ${attrs} { ; ${fn.name}\n${B.render()}\n}`;
+    if (mask === undefined) return define;
+    // The owning symbol of a function with borrowed parameters: call the body, then drop the references the caller moved in.
+    const call = `call ${ret} @${symbol}(${params.join(", ")})`;
+    const lines = [`define internal ${ret} @${mangleFunction(fn.name)}(${params.join(", ")}) ${attrs} {`, `entry:`];
+    lines.push(ret === "void" ? `  ${call}` : `  %r = ${call}`);
+    fn.params.forEach((p, i) => {
+      if (mask[i]) lines.push(`  call void ${releaseSym(this, p.type)}(ptr %p_${mangleLocal(p.localId)})`);
+    });
+    lines.push(ret === "void" ? `  ret void` : `  ret ${ret} %r`, `}`);
+    return `${define}\n\n${lines.join("\n")}`;
   }
 
   // ── statements ──────────────────────────────────────────────────────────
@@ -11360,8 +11374,12 @@ export class LlEmitter {
         const callee = this.fnByName.get(e.callee);
         if (!callee) throw new Error(`llvm emitter bug: unknown callee ${e.callee}`);
         if (callee.captures !== undefined) throw new Error(`llvm emitter bug: direct call to lifted function ${e.callee}`);
-        const args = e.args.map((a) => this.emitExpr(a));
-        for (const a of args) this.moveTemp(a); // callees own their params
+        const borrowed = borrowedParams(this.mod).get(e.callee);
+        const args = e.args.map((a, i) => (borrowed?.[i] ? this.emitBorrowedLocal(a, e.args.slice(i + 1)) : this.emitExpr(a)));
+        // callees own their params; a borrowed position keeps its temp in this frame
+        args.forEach((a, i) => {
+          if (!borrowed?.[i]) this.moveTemp(a);
+        });
         const argList = args
           .map((a, i) => `${this.llType(callee.params[i]!.type)} ${a.name}`)
           .join(", ");
@@ -11369,7 +11387,7 @@ export class LlEmitter {
         // first suspension and returns the promise (+1). The call itself
         // never unwinds — rejections surface at await (computeMayThrow's
         // async exclusion).
-        const target = `@${this.callTarget(e.callee)}`;
+        const target = `@${this.callTarget(e.callee)}${borrowed === undefined ? "" : BORROW_SUFFIX}`;
         if (e.type.kind === "void") {
           B.line(`call void ${target}(${argList})`);
           if (this.mayThrow.has(e.callee)) this.emitPendingCheck();
