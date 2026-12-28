@@ -133,15 +133,25 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      # the binary an earlier split run of this repo built for this commit; on this lab branch the input node_heap_mb carries that run's id
+      # binaries of 8ef954866c that earlier runs of zapo-org built (public repo, read with this run's token): memory from a split run
+      # (its id is in the input node_heap_mb), redis from zapo114's perf run
       - uses: actions/download-artifact@v4
         if: steps.pmu.outputs.ok == '1'
         with:
           name: split-messaging-memory-base-bin
+          repository: zapo-org/scriptc
           run-id: ${{ inputs.node_heap_mb }}
           github-token: ${{ github.token }}
           path: bench-work/bin
-      - name: Counters of the send_group phase, both arms
+      - uses: actions/download-artifact@v4
+        if: steps.pmu.outputs.ok == '1'
+        with:
+          name: bench-messaging-redis-bin
+          repository: zapo-org/scriptc
+          run-id: 52297958025
+          github-token: ${{ github.token }}
+          path: bench-work/bin-redis
+      - name: Counters of the send_group phase, both arms, memory then redis
         if: steps.pmu.outputs.ok == '1'
         working-directory: benchsrc
         env:
@@ -150,10 +160,37 @@ jobs:
         run: |
           set -eo pipefail
           . tests/bench/harness/env.sh
-          bash tests/bench/harness/mkbench.sh memory messaging
-          chmod +x "$BENCH_WORK/bin/messaging-memory-c.bin"
-          echo "PMUCPU job=$PMU_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/pmu-$PMU_JOB.txt"
-          node tests/bench/harness/pmustat.mjs 2000,4000 6 memory node "base:$BENCH_WORK/bin/messaging-memory-c.bin" | tee -a "$BENCH_WORK/pmu-$PMU_JOB.txt"
+          out=$BENCH_WORK/pmu-$PMU_JOB.txt
+          echo "PMUCPU job=$PMU_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$out"
+          for store in memory redis; do
+            [ $store = redis ] && { docker run -d -p 6379:6379 redis:8 > /dev/null; sleep 3; }
+            reps=6; [ $store = redis ] && reps=4
+            bash tests/bench/harness/mkbench.sh $store messaging
+            bin=$(find "$BENCH_WORK/bin" "$BENCH_WORK/bin-redis" -name "messaging-$store-c.bin" | head -1); chmod +x "$bin"
+            echo "PMUBIN $store $(size "$bin" | tail -1)" | tee -a "$out"
+            node tests/bench/harness/pmustat.mjs 2000,4000 $reps $store node "base:$bin" | tee -a "$out"
+          done
+      # where ours spends cycles and misses, and the top-down level 1 of both arms; a failure here does not lose the counters above
+      - name: Where the cycles and instruction-cache misses are
+        if: steps.pmu.outputs.ok == '1'
+        working-directory: benchsrc
+        continue-on-error: true
+        run: |
+          . tests/bench/harness/env.sh
+          for store in memory redis; do
+            bin=$(find "$BENCH_WORK/bin" "$BENCH_WORK/bin-redis" -name "messaging-$store-c.bin" | head -1)
+            for arm in ours node; do
+              cmd=("$bin"); [ $arm = node ] && cmd=(node --import tsx "packages/fake-server/bench-messaging-$store/messaging.bench.ts")
+              [ $store = redis ] && node "$BENCH_DIR/harness/resetdb.mjs" redis
+              (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=4000 ZAPO_BENCH_SCENARIOS=send_group sudo -E perf stat -M TopdownL1 -o "$BENCH_WORK/pmu-topdown-$store-$arm.txt" -- "${cmd[@]}" > /dev/null 2>&1) || true
+              head -40 "$BENCH_WORK/pmu-topdown-$store-$arm.txt"
+            done
+            for ev in cycles L1-icache-load-misses branch-misses L1-dcache-load-misses; do
+              [ $store = redis ] && node "$BENCH_DIR/harness/resetdb.mjs" redis
+              (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=4000 ZAPO_BENCH_SCENARIOS=send_group sudo -E perf record -e $ev -o "$BENCH_WORK/r.data" -- "$bin" > /dev/null 2>&1) || true
+              sudo perf report -i "$BENCH_WORK/r.data" --no-children --sort sym -F overhead,sym --percent-limit 0.3 2>/dev/null > "$BENCH_WORK/pmu-top-$store-$ev.txt" || true
+            done
+          done
       - uses: actions/upload-artifact@v4
         if: steps.pmu.outputs.ok == '1'
         with:
@@ -178,8 +215,8 @@ jobs:
           merge-multiple: true
       - run: |
           set -o pipefail
-          if ! ls pmu/pmu-*.txt > /dev/null 2>&1; then echo "no runner of this wave exposes the PMU: dispatch again"; exit 0; fi
-          cat pmu/pmu-*.txt > all.txt
+          if ! ls pmu/pmu-[0-9]*.txt > /dev/null 2>&1; then echo "no runner of this wave exposes the PMU: dispatch again"; exit 0; fi
+          cat pmu/pmu-[0-9]*.txt > all.txt
           node tests/bench/harness/pmutab.cjs all.txt | tee table.txt
       - uses: actions/upload-artifact@v4
         with:

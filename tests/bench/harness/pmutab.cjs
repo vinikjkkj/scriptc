@@ -20,7 +20,7 @@ for (const [ev, byArm] of Object.entries(d)) for (const [arm, byRun] of Object.e
 console.log(`PMUTAB per message, marginal ${lo}->${hi}: event | arm median [min, max] n | ... | first/node`)
 for (const [ev, r] of Object.entries(res)) {
   const arms = Object.keys(r).sort((a) => (a === 'node' ? 1 : -1))
-  const unit = ev === 'task-clock' ? 'ms' : 'count'
+  const unit = ev.endsWith('/task-clock') ? 'ms' : 'count'
   console.log(`PMUTAB ${ev} (${unit}, counter running ${running[ev] ? med(running[ev]).toFixed(0) : '?'}%) | ${arms.map((a) => `${a} ${r[a].med.toPrecision(4)} [${r[a].min.toPrecision(3)}, ${r[a].max.toPrecision(3)}] n=${r[a].n}`).join(' | ')}${r.node ? ` | ${arms[0]}/node ${(r[arms[0]].med / r.node.med).toFixed(2)}` : ''}`)
 }
-for (const [i, c, name] of [['instructions', 'cycles', 'IPC'], ['instructions:u', 'cycles:u', 'IPC user']]) if (res[i] && res[c]) console.log(`PMUTAB ${name}: ${Object.keys(res[i]).map((a) => `${a} ${(res[i][a].med / res[c][a].med).toFixed(2)}`).join(', ')}`)
+for (const store of new Set(Object.keys(res).map((e) => e.split('/')[0]))) for (const [i, c, name] of [['instructions', 'cycles', 'IPC'], ['instructions:u', 'cycles:u', 'IPC user']].map(([a, b, n]) => [`${store}/${a}`, `${store}/${b}`, `${store} ${n}`])) if (res[i] && res[c]) console.log(`PMUTAB ${name}: ${Object.keys(res[i]).map((a) => `${a} ${(res[i][a].med / res[c][a].med).toFixed(2)}`).join(', ')}`)
