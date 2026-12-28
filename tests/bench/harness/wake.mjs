@@ -16,7 +16,7 @@ async function arm(rep, name, extra) {
   const cg = `${CG}.${seq++}`
   sh(`sudo mkdir -p ${cg}; sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null`)
   sh(`ls ${cg}/memory.current ${cg}/memory.stat || true`)
-  const env = { ...process.env, ...extra, LAB_CG: cg, SCR_LAB_WAKE: '1', ZAPO_BENCH_WAKE: '1' }
+  const env = { ...process.env, ...extra, LAB_CG: cg, SCR_LAB_WAKE: '1', ZAPO_BENCH_WAKE: '1', SCR_LAB_ROMCOUNT: '1' }
   const tag = `WAKE ${program} rep=${rep} arm=${name}`
   if (program === 'rest') {
     const req = createRequire(process.env.ZB_APP + '/package.json')
@@ -34,14 +34,16 @@ async function arm(rep, name, extra) {
     const store = program.replace('messaging-', '')
     if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
     const p = spawn(`${W}/incg.sh`, [bin], { cwd: TREE, env: { ...env, ZAPO_BENCH_STORE: store }, stdio: ['ignore', 'ignore', 'pipe'] })
-    let buf = '', stop = null
+    let buf = '', stop = null, rom = 0, text = 0
     p.stderr.on('data', (d) => {
       buf += d
       let i
       while ((i = buf.indexOf('\n')) >= 0) {
         const l = buf.slice(0, i); buf = buf.slice(i + 1)
-        if (l.startsWith('LABWIN begin')) { p.kill('SIGURG'); stop = sample(p.pid) }
-        else if (l.startsWith('LABWIN end')) { p.kill('SIGURG'); console.log(`${tag} ${l} ${stop()}`); stop = null }
+        if (l === 'LABWAKE romdrop') rom++
+        else if (l === 'LABWAKE textdrop') text++
+        else if (l.startsWith('LABWIN begin')) { rom = 0; text = 0; p.kill('SIGURG'); stop = sample(p.pid) }
+        else if (l.startsWith('LABWIN end')) { p.kill('SIGURG'); console.log(`${tag} ${l} ${stop()} rom=${rom} text=${text}`); stop = null }
         else if (l === 'LABEVICT') sh('sync; echo 3 | sudo tee /proc/sys/vm/drop_caches >/dev/null')
         else if (l === 'LABPRESS') {
           process.env.LAB_CG = cg

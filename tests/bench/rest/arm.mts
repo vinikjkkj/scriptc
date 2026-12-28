@@ -58,8 +58,9 @@ const onOut = (d: Buffer) => { const s = d.toString(); log.write(s); buf += s
         const q = l.indexOf('[qr] ')
         if (q >= 0 && !l.includes('ttlMs=') && l.split(',').length >= 5) resolveQr(l.slice(q + 5)) } }
 client.stdout.on('data', onOut); client.stderr.on('data', onOut)
-client.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l.startsWith('LABCOLLECT') || l.startsWith('LABWAKE')) console.log(l) })
+client.stderr.on('data', (d) => { for (const l of d.toString().split('\n')) if (l === 'LABWAKE romdrop') labRom++; else if (l === 'LABWAKE textdrop') labText++; else if (l.startsWith('LABCOLLECT') || l.startsWith('LABWAKE')) console.log(l) })
 let exited: any = null
+let labRom = 0, labText = 0 // lab: drops seen on stderr
 const times: any = { spawn: Date.now() - t0 }
 client.on('exit', (c, s) => { exited = { code: c, signal: s } })
 
@@ -136,7 +137,7 @@ try {
         for (const [every, secs] of [[0, 60], [500, 30], [5000, 60], [60000, 180]]) {
             await sleep(15000)
             client.kill('SIGURG'); await sleep(50)
-            console.log(`LABWIN begin ${every}`)
+            console.log(`LABWIN begin ${every}`); labRom = 0; labText = 0
             const stop = sample(client.pid)
             const end = Date.now() + secs * 1000
             let n = 0
@@ -144,7 +145,7 @@ try {
             else while (Date.now() < end) { await req('POST', '/message/sendText', { to: `${SELF}@s.whatsapp.net`, text: 'sparse' }); n++; await sleep(every) }
             const line = stop()
             client.kill('SIGURG'); await sleep(200)
-            console.log(`LABWIN end ${every} sends=${n} ${line}`)
+            console.log(`LABWIN end ${every} sends=${n} ${line} rom=${labRom} text=${labText}`)
         }
         for (const cache of [...Array(30).fill('warm'), ...Array(30).fill('evicted')]) {
             if (cache === 'evicted') console.log('LABEVICT')
