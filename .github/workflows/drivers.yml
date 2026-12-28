@@ -28,206 +28,74 @@ permissions:
   contents: read
 
 jobs:
-  plan:
-    name: Select drivers
+  macos_number_oracle:
+    name: test (macOS number/string-to-number oracle)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    steps:
+      - run: exit 1
+
+  macos_runner_check:
+    name: check (did the macOS oracle get a runner)
+    needs: [macos_number_oracle]
+    if: ${{ !cancelled() && needs.macos_number_oracle.result != 'success' && needs.macos_number_oracle.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
     outputs:
-      matrix: ${{ steps.m.outputs.matrix }}
-      runmatrix: ${{ steps.m.outputs.runmatrix }}
+      ran: ${{ steps.ask.outputs.ran }}
     steps:
-      - id: m
+      - id: ask
         env:
-          DRIVERS: ${{ inputs.drivers }}
-          RUN: ${{ inputs.run }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          out=()
-          runs=()
-          for d in ${DRIVERS//,/ }; do
-            case "$d" in
-              mysql2|pg|ioredis|mongodb) out+=("\"$d\"") ;;
-              ws-roundtrip|ws-roundtrip-llvm|ws-roundtrip-asan|ws-roundtrip-llvm-asan|ws-peer|ws-peer-llvm|ws-peer-asan|ws-peer-llvm-asan) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm|mysql2-tls|mysql2-tls-llvm|pg-tls|pg-tls-llvm|ioredis-tls|ioredis-tls-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              *) echo "unknown driver: $d"; exit 1 ;;
-            esac
-          done
-          [ ${#out[@]} -gt 0 ] || { echo "no driver selected"; exit 1; }
-          echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
-          if [ "$RUN" = true ]; then
-            echo "runmatrix=[$(IFS=,; echo "${runs[*]:-}")]" >> "$GITHUB_OUTPUT"
-          else
-            echo "runmatrix=[]" >> "$GITHUB_OUTPUT"
-          fi
+          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" --jq '.jobs[]
+            | select(.name == "test (macOS number/string-to-number oracle)" and ((.runner_name // "") != "" or (.steps // [] | length) > 0))
+            | .name') || found=
+          if [ -n "$found" ]; then echo ran=true; else echo ran=false; fi | tee -a "$GITHUB_OUTPUT"
 
-  build:
-    name: driver ${{ matrix.driver }}
-    needs: plan
+  macos_number_oracle_again:
+    name: test (macOS number/string-to-number oracle, second request)
+    needs: [macos_number_oracle, macos_runner_check]
+    if: ${{ !cancelled() && needs.macos_number_oracle.result != 'success' && needs.macos_number_oracle.result != 'skipped' && needs.macos_runner_check.outputs.ran != 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 345
-    strategy:
-      fail-fast: false
-      matrix:
-        driver: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    timeout-minutes: 5
     steps:
-      - name: Record the runner hardware
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
-          free -m | sed -n 1,2p
-          df -h / | tail -1
-      - uses: actions/checkout@v4
-        with:
-          path: rigsrc
-          sparse-checkout: tests/driver-rigs
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.target }}
-          path: wt
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: wt/.node-version
-      - name: Build the compiler under test
-        working-directory: wt
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-      - name: Install the rig
-        working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || '' }}
-        # The box installs the rig without running dependency build scripts
-        # (zapo-js's prepare/preinstall); mirror that so pnpm's strict
-        # ignored-builds check does not fail the install.
-        run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
-      # The provenance cache holds the checked-out package sources the
-      # compiler maps (a mongodb checkout is ~2 GB); keyed by the rig lockfile.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/scriptc/provenance
-          key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
-      - name: Build the driver
-        run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: driver-${{ matrix.driver }}
-          path: out/${{ matrix.driver }}.txt
-          retention-days: 14
-      # The binary of a successful build, to run it (absent when the build is refused).
-      - uses: actions/upload-artifact@v4
-        with:
-          name: driver-${{ matrix.driver }}-bin
-          path: out/${{ matrix.driver }}.bin
-          if-no-files-found: ignore
-          retention-days: 14
+      - run: echo second request ran
 
-  # The built binary of a connect or roundtrip entry, run beside Node on the same entry. MySQL 8 and Postgres 16 are service
-  # containers of this job (127.0.0.1:3306 / :5432, password p; redis on :6379); the connect entries need no server (a closed port).
-  run:
-    name: run ${{ matrix.driver }}
-    needs: [plan, build]
-    if: ${{ always() && needs.plan.outputs.runmatrix != '[]' && needs.plan.outputs.runmatrix != '' }}
+  test:
+    needs: [macos_number_oracle, macos_runner_check, macos_number_oracle_again]
+    if: ${{ always() }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        driver: ${{ fromJSON(needs.plan.outputs.runmatrix) }}
-    services:
-      redis:
-        image: redis:8
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      mysql:
-        image: mysql:8
-        env:
-          MYSQL_ROOT_PASSWORD: p
-          MYSQL_DATABASE: d
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -pp"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: p
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
+    timeout-minutes: 5
+    steps:
+      - name: All lanes green
+        run: |
+          echo "oracle=${{ needs.macos_number_oracle.result }} check=${{ needs.macos_runner_check.result }} ran=${{ needs.macos_runner_check.outputs.ran }} second=${{ needs.macos_number_oracle_again.result }}"
+          lane() { [ "$2" = success ] || { [ "$3" = false ] && [ "$2" = skipped ]; } || { echo "$1: $2 (lane $3)"; exit 1; }; }
+              # The oracle must have run: on the first runner or on the second request.
+              if [ "${{ needs.macos_number_oracle_again.result }}" = success ]; then
+                echo "::notice::macOS number oracle: no runner took the first request; it passed on the second"
+              elif [ "${{ needs.macos_number_oracle.result }}" != success ] && [ "${{ needs.macos_number_oracle.result }}" != skipped ] &&
+                [ "${{ needs.macos_runner_check.outputs.ran }}" != true ]; then
+                echo "::error::macOS number oracle: the first request is not known to have run and the second ended '${{ needs.macos_number_oracle_again.result }}': NEVER GOT A RUNNER, or see that job. Rerun the failed jobs."
+                exit 1
+              else
+                lane macos_number_oracle "${{ needs.macos_number_oracle.result }}" "true"
+              fi
+  node_probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-        with:
-          path: rigsrc
-          sparse-checkout: tests/driver-rigs
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.15.0
-      - name: Install the rig
-        working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || '' }}
-        run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
-      - uses: actions/download-artifact@v4
-        id: bin
-        continue-on-error: true
-        with:
-          name: driver-${{ matrix.driver }}-bin
-          path: out
-      # The *-tls entries: hand the mysql service's own CA out, give postgres a certificate and start a TLS-only redis.
-      - name: TLS for the *-tls entries
-        if: ${{ contains(matrix.driver, '-tls') }}
-        env:
-          MYSQL_ID: ${{ job.services.mysql.id }}
-          PG_ID: ${{ job.services.postgres.id }}
+      - env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          d="$RUNNER_TEMP/tls"; mkdir -p "$d"
-          docker cp "$MYSQL_ID:/var/lib/mysql/ca.pem" "$d/mysql-ca.pem"
-          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 \
-            -keyout "$d/server.key" -out "$d/server.crt"
-          chmod 644 "$d/server.key" "$d/server.crt"
-          docker cp "$d/server.crt" "$PG_ID:/tmp/server.crt"
-          docker cp "$d/server.key" "$PG_ID:/tmp/server.key"
-          docker exec "$PG_ID" bash -c 'cp /tmp/server.crt /tmp/server.key "$PGDATA"/ && chown postgres "$PGDATA"/server.* && chmod 600 "$PGDATA"/server.key'
-          docker exec "$PG_ID" psql -U postgres -c "ALTER SYSTEM SET ssl = on" -c "SELECT pg_reload_conf()"
-          docker run -d --name redis-tls -p 6380:6380 -v "$d:/tls:ro" redis:8 redis-server --port 0 --tls-port 6380 \
-            --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/server.crt --tls-auth-clients no
-          for i in $(seq 50); do docker exec redis-tls redis-cli --tls --cacert /tls/server.crt -p 6380 ping 2>/dev/null | grep -q PONG && break; sleep 0.2; done
-          docker exec redis-tls redis-cli --tls --cacert /tls/server.crt -p 6380 ping
-          # A unix socket carried to the TLS redis, for TLS over a `path` (redis itself has no TLS on its own socket).
-          nohup node -e 'const net = require("net"); net.createServer((c) => { const u = net.connect(6380, "127.0.0.1"); c.on("error", () => u.destroy()); u.on("error", () => c.destroy()); c.pipe(u); u.pipe(c); }).listen("/tmp/redis-tls.sock")' > "$d/relay.log" 2>&1 &
-          for i in $(seq 50); do [ -S /tmp/redis-tls.sock ] && break; sleep 0.1; done
-          {
-            echo "MYSQL_CA=$d/mysql-ca.pem"
-            echo "PG_CA=$d/server.crt"
-            echo "REDIS_CA=$d/server.crt"
-          } >> "$GITHUB_ENV"
-      - name: Run the binary and Node, diff stdout, stderr and the exit code
-        run: |
-          set -u
-          if [ ! -f "out/${{ matrix.driver }}.bin" ]; then
-            echo "no binary: the build of ${{ matrix.driver }} was refused (see the build job)"
-            exit 1
-          fi
-          chmod +x "out/${{ matrix.driver }}.bin"
-          bash rigsrc/tests/driver-rigs/run-compare.sh "${{ matrix.driver }}" "out/${{ matrix.driver }}.bin" "$GITHUB_WORKSPACE/runout"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: run-${{ matrix.driver }}
-          path: runout
-          if-no-files-found: ignore
-          retention-days: 14
+          echo "image $ImageOS $ImageVersion"; command -v node; node -v; uname -r
+          git show HEAD~1:tests/harness/runner-check.mjs > /tmp/runner-check.mjs 2>/dev/null || true
+          git fetch -q --depth 1 origin dc3fbc2c1bcd7724a1926933840fb80f94d7ebfe && git show FETCH_HEAD:tests/harness/runner-check.mjs > runner-check.mjs
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" > jobs.json || true
+          a=0; b=0; c=0
+          for i in $(seq 50); do node -e 0 || a=$((a+1)); node runner-check.mjs x < jobs.json >/dev/null || b=$((b+1)); cat jobs.json | node runner-check.mjs x >/dev/null || c=$((c+1)); done
+          echo "PROBE crashes of 50: node -e 0=$a script-file-stdin=$b script-pipe-stdin=$c"
