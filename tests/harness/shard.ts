@@ -90,7 +90,8 @@ export function shardSelect<T>(
   times: Times = recordedTimes("cases"),
 ): T[] {
   if (spec === undefined || spec.count === 1) return [...items];
-  const heavy = balanceShards(items.map(keyOf).filter((k) => times[k] !== undefined), times, spec.count);
+  // over the whole table, never over `items`: a case's shard must not depend on which list it is selected from
+  const heavy = balanceShards(Object.keys(times), times, spec.count);
   return items.filter((item) => {
     const key = keyOf(item);
     return (heavy.get(key) ?? shardOf(key, spec.count)) === spec.index;

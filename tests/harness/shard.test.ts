@@ -199,6 +199,16 @@ describe.for(["linux", "win32"] as const)("shards by recorded time (%s)", (platf
     expect(partitionFaults(keys, twice)).toEqual({ lost: [], twice: [shards[0]![0]!] });
   });
 
+  // the corpus suites select from short lists too (the tier's fixed names): each must land where the whole corpus puts it
+  test("a case's shard does not depend on the list it is selected from", () => {
+    const times = recordedTimes("cases", platform);
+    const spec = { index: 3, count: 20 };
+    const whole = new Set(shardSelect(cases, (k) => k, spec, times));
+    const some = cases.filter((k, i) => times[k] !== undefined && i % 7 === 0);
+    expect(some.length).toBeGreaterThan(10);
+    expect(shardSelect(some, (k) => k, spec, times)).toEqual(some.filter((k) => whole.has(k)));
+  });
+
   test("a file without a record moves no recorded one", () => {
     const times = recordedTimes("files", platform);
     const recorded = testFiles.filter((f) => times[f] !== undefined);
