@@ -22164,6 +22164,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28242-assert-equality-across-static-types-against-a-primitive.ts": {
+   "order": [
+    "<repo>/tests/corpus/28242-assert-equality-across-static-types-against-a-primitive.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
