@@ -2723,12 +2723,6 @@ static void scr_heap_trim(double now) {
   static size_t kib_after;
   struct timespec pc = {0, 0};
   double cpu_now = 0;
-  if (cpu_ms > 0) {
-    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &pc);
-    cpu_now = (double)pc.tv_sec * 1e3 + (double)pc.tv_nsec / 1e6;
-    if (!drained && cpu_now - cpu_at < (double)cpu_ms) return;
-    cpu_at = cpu_now;
-  }
   bool grew = false;
   if (space) {
     size_t kib = scr_heap_commit_kib();
@@ -2739,6 +2733,12 @@ static void scr_heap_trim(double now) {
       return;
     }
     before = kib;
+  }
+  if (cpu_ms > 0) {
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &pc);
+    cpu_now = (double)pc.tv_sec * 1e3 + (double)pc.tv_nsec / 1e6;
+    if (!drained && cpu_now - cpu_at < (double)cpu_ms) return;
+    cpu_at = cpu_now;
   }
 #endif
   scr_heap_trims++;

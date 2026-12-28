@@ -17,7 +17,7 @@ const code = `    {
         }
         console.log(\`@@LAT \${lat.join(',')}\`)
         console.log('@@MARK f60 end')
-        for (const gap of [100, 500, 1000, 5000]) {
+        for (const gap of (process.env.LAB_GAPS || '100,500,1000,5000').split(',').map(Number)) {
             console.log(\`@@MARK t\${gap} begin\`)
             const end = performance.now() + 60000
             let n = 0

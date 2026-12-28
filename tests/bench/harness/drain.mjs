@@ -60,8 +60,7 @@ async function run(arm, cmd, args, extra, onPoint) {
   return r
 }
 const on = { SCR_IDLE_DRAIN: '1', SCR_IDLE_DRAIN_STAT: '1' }
-const ARMS = { off: {}, on, 'on-x10': { ...on, SCR_TRIM_CPU_MS: '10' }, 'on-x20': { ...on, SCR_TRIM_CPU_MS: '20' }, 'on-space': { ...on, SCR_TRIM_SPACE: '1' },
-  'on-space-bufs': { ...on, SCR_TRIM_SPACE: '1', SCR_LAB_FREE_BUFS: '1' }, 'off-x20': { SCR_TRIM_CPU_MS: '20' }, 'off-space': { SCR_TRIM_SPACE: '1' } }
+const ARMS = { off: {}, on, 'on-space': { ...on, SCR_TRIM_SPACE: '1' }, 'on-space-x10': { ...on, SCR_TRIM_SPACE: '1', SCR_TRIM_CPU_MS: '10' } }
 process.env.SCR_HEAP_TRIM_STAT = '1' // both arms: the trim's own time
 const runs = []
 const names = Object.keys(ARMS)

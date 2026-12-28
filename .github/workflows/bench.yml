@@ -193,7 +193,7 @@ jobs:
           retention-days: 14
 
   run:
-    name: run ${{ matrix.program }} rep ${{ matrix.rep }}
+    name: run ${{ matrix.program }} ${{ matrix.group }} rep ${{ matrix.rep }}
     needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -201,7 +201,8 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2]
+        rep: [1, 2, 3]
+        group: [idle5s, sends]
     services:
       redis:
         image: redis:8
@@ -291,11 +292,12 @@ jobs:
           EXTRA_ENV: ${{ inputs.extra_env }}
           DRAIN_STAGE: run
           REP: ${{ matrix.rep }}
+          LAB_GAPS: ${{ matrix.group == 'idle5s' && '5000' || '100,500,1000' }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: drain-${{ matrix.program }}-rep-${{ matrix.rep }}
+          name: drain-${{ matrix.program }}-${{ matrix.group }}-rep-${{ matrix.rep }}
           path: |
             bench-work/result/runs.json
             bench-work/result-summary.txt
@@ -303,7 +305,7 @@ jobs:
           retention-days: 14
 
   table:
-    name: table ${{ matrix.program }}
+    name: table ${{ matrix.program }} ${{ matrix.group }}
     needs: [plan, run]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
@@ -312,13 +314,14 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        group: [idle5s, sends]
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: tests/bench/harness
       - uses: actions/download-artifact@v4
         with:
-          pattern: drain-${{ matrix.program }}-rep-*
+          pattern: drain-${{ matrix.program }}-${{ matrix.group }}-rep-*
           path: reps
       - name: Table over both reps
         run: |
