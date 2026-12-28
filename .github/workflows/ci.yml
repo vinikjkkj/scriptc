@@ -12,7 +12,7 @@ on:
   # judgments need). They only narrow the matrix and skip whole jobs: a job
   # that runs does exactly what it does on push. `lanes` = comma list of
   # windows, linux, linux-plain, linux-san, misc, or all. `shards` = comma
-  # list of case-shard numbers 1-20, or all. `vitest_filter` = a test-file
+  # list of case-shard numbers (Linux 1-20, Windows 1-28), or all. `vitest_filter` = a test-file
   # substring; when set, the named files run in each selected shard with
   # SCRIPTC_TEST_SHARD choosing the cases, and the corpus steps are skipped.
   workflow_dispatch:
@@ -23,7 +23,7 @@ on:
         default: all
         required: false
       shards:
-        description: "comma list of shards 1-20, or all"
+        description: "comma list of shards (Linux 1-20, Windows 1-28), or all"
         type: string
         default: all
         required: false
@@ -114,22 +114,26 @@ jobs:
               *) echo "unknown lane '$t' (windows, linux, linux-plain, linux-san, misc, all)"; exit 1 ;;
             esac
           done
+          # Linux has 20 shards, Windows 28 (its slowest shard decided the whole run). A list is read by each lane up to its own count.
           if [ "$SHARDS" = all ]; then
-            shards=(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)
+            linux=($(seq 1 20)); windows=($(seq 1 28))
           else
             IFS=, read -ra shards <<< "$SHARDS"
+            linux=(); windows=()
             for x in "${shards[@]}"; do
-              [[ "$x" =~ ^([1-9]|1[0-9]|20)$ ]] || { echo "bad shard '$x' (1-20)"; exit 1; }
+              [[ "$x" =~ ^([1-9]|1[0-9]|2[0-8])$ ]] || { echo "bad shard '$x' (Linux 1-20, Windows 1-28)"; exit 1; }
+              if [ "$x" -le 20 ]; then linux+=("$x"); fi
+              windows+=("$x")
             done
+            if [ ${#linux[@]} -eq 0 ] && { [ "$plain" = true ] || [ "$san" = true ]; } && [ "$win" != true ]; then echo "no Linux shard in '$SHARDS' (1-20)"; exit 1; fi
           fi
-          shards_json="[$(IFS=,; echo "${shards[*]}")]"
           flavors=()
-          if [ "$plain" = true ]; then flavors+=(plain); fi
-          if [ "$san" = true ]; then flavors+=(san); fi
+          if [ "$plain" = true ] && [ ${#linux[@]} -gt 0 ]; then flavors+=(plain); fi
+          if [ "$san" = true ] && [ ${#linux[@]} -gt 0 ]; then flavors+=(san); fi
           flavors_json="[]"
           if [ ${#flavors[@]} -gt 0 ]; then flavors_json="[$(printf '"%s",' "${flavors[@]}" | sed 's/,$//')]"; fi
-          linux_shards_json=$([ ${#flavors[@]} -gt 0 ] && echo "$shards_json" || echo "[]")
-          windows_shards_json=$([ "$win" = true ] && echo "$shards_json" || echo "[]")
+          linux_shards_json=$([ ${#flavors[@]} -gt 0 ] && echo "[$(IFS=,; echo "${linux[*]}")]" || echo "[]")
+          windows_shards_json=$([ "$win" = true ] && echo "[$(IFS=,; echo "${windows[*]}")]" || echo "[]")
           {
             echo "narrowed=$narrowed"
             echo "misc=$misc"
@@ -640,8 +644,8 @@ jobs:
   # fork's actual production target (scriptc's own `pnpm build` cross-
   # compiles through zig cc to it), and until now only windows_cli's smoke
   # steps above exercised it in CI -- the full verdict only ever ran on a
-  # contributor's own machine (~2h there). Same 20-way divisor as `tests`
-  # (shard.test.ts's test.for([2, 3, 20]) already pins non-empty parts at
+  # contributor's own machine (~2h there). 28 shards, where `tests` has 20
+  # (shard.test.ts's test.for([2, 3, 20, 28]) pins non-empty parts at
   # this count; an empty shard would report success, so changing the
   # divisor without extending that assertion would stop covering what
   # actually runs here).
@@ -655,13 +659,13 @@ jobs:
   # probe or fallback the way the small-scale runtime unit tests get from
   # packages/runtime/test/cc.ts's asanWorks() -- so SCRIPTC_SAN=1 here
   # would fail to LINK across the differential/corpus suites, not merely
-  # waste 20 extra jobs. 20 jobs, not 40.
+  # waste 28 extra jobs. 28 jobs, not 56.
   #
   # Gated exactly like `tests` and `windows_cli` (validation_scope + the
   # linux lane flag) and NOT `needs: [tests]`: the Linux lane is currently
   # red, and needs: on a failed job means this would never run at all.
   # Public-repo minutes are free, so running in parallel costs the same
-  # wall time as after Linux (20 Windows + 40 Linux against a ~40-slot
+  # wall time as after Linux (28 Windows + 40 Linux against a ~40-slot
   # cap is two queued waves either way) without being hostage to Linux's
   # result.
   build_windows:
@@ -726,12 +730,12 @@ jobs:
           retention-days: 1
 
   tests_windows:
-    name: test (Windows, ${{ matrix.shard }}/20)
+    name: test (Windows, ${{ matrix.shard }}/28)
     needs: [validation_scope, lanes, plan, build_windows]
     if: ${{ needs.validation_scope.outputs.full == 'true' && needs.lanes.outputs.linux == 'true' && needs.plan.outputs.windows_shards != '[]' }}
     runs-on: windows-latest
     # windows_cli's 15 is a smoke-job number (a handful of targeted vitest
-    # runs). This runs a full 1/20 shard of the suite, which clocks ~18min
+    # runs). This runs a full 1/28 shard of the suite, which clocks ~18min
     # on the Linux `tests` job; Windows I/O (process spawn, filesystem,
     # antivirus-scanned writes) is markedly slower for this kind of
     # compile-heavy, many-small-files workload, so budget roughly 2-3x
@@ -765,7 +769,7 @@ jobs:
       # Each of the four workers also fans its own clang jobs out across the CPU count (cc.ts ccJobCount): 4 workers x 4 jobs on a 4-vCPU
       # runner oversubscribes it and starves timing-sensitive rows. One compile job per build here; the worker pool is the parallelism.
       SCRIPTC_CC_JOBS: "1"
-      SCRIPTC_TEST_SHARD: ${{ matrix.shard }}/20
+      SCRIPTC_TEST_SHARD: ${{ matrix.shard }}/28
       # Per-test phase records (tests/harness/phase-collect.ts): binary-cache hits,
       # misses and compile time, summarized by tests/harness/phase-summary.mjs.
       SCRIPTC_PHASE_LOG: ${{ github.workspace }}/phase-log
@@ -859,15 +863,15 @@ jobs:
         run: node tests/harness/cas-used.mjs mark "$RUNNER_TEMP/cas-mark"
       # One invocation: this shard's files and its slice of every case-driven
       # file (SCRIPTC_TEST_SHARD), so the workers overlap the two.
-      - name: Tests (files and cases, shard ${{ matrix.shard }}/20)
+      - name: Tests (files and cases, shard ${{ matrix.shard }}/28)
         if: ${{ inputs.vitest_filter == '' }}
         run: >-
-          pnpm test --shard=${{ matrix.shard }}/20
+          pnpm test --shard=${{ matrix.shard }}/28
           --reporter=default --reporter=github-actions --reporter=./tests/harness/ran-check.ts
       # Filter mode (workflow_dispatch vitest_filter): the named files run in
       # every selected shard, SCRIPTC_TEST_SHARD choosing that shard's cases.
       # No --shard here: vitest would park one matched file in one slice.
-      - name: Tests (filtered by vitest_filter, case slice ${{ matrix.shard }}/20)
+      - name: Tests (filtered by vitest_filter, case slice ${{ matrix.shard }}/28)
         if: ${{ inputs.vitest_filter != '' }}
         env:
           VITEST_FILTER: ${{ inputs.vitest_filter }}
