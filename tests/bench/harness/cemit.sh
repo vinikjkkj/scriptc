@@ -34,6 +34,9 @@ if [ -n "${CEMIT_GRANTS:-}" ]; then
   sed -i '/E.recSrcMaps.set(key, name);/a\        { const a = E.recordsById.get(srcShapeId), b = E.recordsById.get(shapeId); if (a \&\& b) console.error("GRANT " + JSON.stringify({ src: srcShapeId, to: shapeId, view: a.view === true, from: a.fields.map((x) => [x.name, typeKey(x.type)]), toFields: b.fields.map((x) => [x.name, typeKey(x.type)]), toNew: mangleRecordNew(shapeId) })); }' "$f"
 fi
 progs=$program; [ "$program" = rest ] && progs="rest zapocore"
+progs=${CEMIT_PROGS:-$progs}
+# CEMIT_REAL=1: the real C compiler runs, so secs= is the whole build (lowering, emit, clang, link); default is the frontend alone
+cpath="$fk:$PATH"; [ -n "${CEMIT_REAL:-}" ] && cpath=$PATH
 for p in $progs; do
   reps=${CEMIT_REPS:-1}; [ "$program" = rest ] && reps=${CEMIT_REPS:-3}
   for r in $(seq 1 $reps); do
@@ -41,14 +44,16 @@ for p in $progs; do
       o=$BENCH_WORK/out/$p-$side-$r; mkdir -p "$o"; prof=$o/prof.jsonl
       export SCRIPTC_CACHE_DIR=$o/cache SCRIPTC_LOWER_PROFILE=$prof SCRIPTC_LAYOUT_WHY=1
       SCC_CLI=$(cli_of $side); export SCC_CLI
-      if [ "$p" = rest ]; then PATH="$fk:$PATH" bash "$BENCH_DIR/harness/rest-build.sh" c "$o" > "$o/run.log" 2>&1
+      t0=$(date +%s%3N)
+      if [ "$p" = rest ]; then PATH="$cpath" bash "$BENCH_DIR/harness/rest-build.sh" c "$o" > "$o/run.log" 2>&1
       elif [ "$p" = zapocore ]; then
         R=$BENCH_WORK/rest; cp "$BENCH_DIR/rest/zapo-core.ts" "$R/"
-        ( cd "$R" && PATH="$fk:$PATH" $BENCH_NODE --max-old-space-size=12288 "$SCC_CLI" build zapo-core.ts --provenance-sources --npm-static mysql2 --backend c -o "$o/build-c.bin" ) > "$o/run.log" 2>&1
+        ( cd "$R" && PATH="$cpath" $BENCH_NODE --max-old-space-size=12288 "$SCC_CLI" build zapo-core.ts --provenance-sources --npm-static mysql2 --backend c -o "$o/build-c.bin" ) > "$o/run.log" 2>&1
       else
         bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging > "$o/mk.log" 2>&1
-        PATH="$fk:$PATH" bash "$BENCH_DIR/harness/build.sh" "$store" c "$o" plain > "$o/run.log" 2>&1
+        PATH="$cpath" bash "$BENCH_DIR/harness/build.sh" "$store" c "$o" plain > "$o/run.log" 2>&1
       fi
+      secs=$(( ($(date +%s%3N) - t0) / 1000 ))
       rounds=$(cat "$o"/*.log | grep -c DISCOVERY-ROUND)
       ms=$(python3 -c 'import json,sys
 d={}
@@ -60,7 +65,7 @@ print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.v
       for c in $(find "$o" -name '*.c' -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
       grep -h DISCOVERY-ROUND "$o"/*.log | sed "s/^/CEMIT ROUND $p $side rep=$r /" | cut -c1-6000; grep -c . "$o"/*.log | sed "s/^/CEMIT LOGS $p $side /"
       grep -h "^\[layout\]" "$o"/*.log | sort -u | sed "s/^/CEMIT LAYOUT $p $side /" | cut -c1-900
-      echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms cfiles=$n bytes=$(wc -c < "$all")"
+      echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms secs=$secs cfiles=$n bytes=$(wc -c < "$all")"
       [ "$n" = 0 ] && { grep -h -v DISCOVERY "$o"/*.log | tail -15; continue; }
       if [ -n "${CEMIT_GRANTS:-}" ] && [ "$side" = cand ] && [ "$r" = 1 ]; then
         cat "$o"/*.log > "$o/grants.all"; python3 -I "$BENCH_DIR/harness/grants.py" "$o/grants.all" "$all" | sed "s/^/$p /" | cut -c1-700
