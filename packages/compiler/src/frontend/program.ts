@@ -51,8 +51,9 @@ import {
   tscPassthroughDiag,
   unsupportedDiag,
 } from "../diagnostics/diagnostic.js";
+import { moduleSpecifiersLite } from "./provenance.js";
 import { provenanceDeclSiblings, provenancePackageOfFile, provenanceRequireRoots, provenanceSpecTwinsInProgram } from "./provenance-registry.js";
-import { clearResolveCaches, isNodeModulesPath, nearestPackageTypeOf, nearestPkgJsonPath, projectDtsRuntimeSibling, resolveBareModule, resolveProjectImport, resolveRelativeModule, resolveTypeDirective, setProjectRealm } from "./resolve.js";
+import { clearResolveCaches, isNodeModulesPath, noteTypedProjectTwin, nearestPackageTypeOf, nearestPkgJsonPath, projectDtsRuntimeSibling, resolveBareModule, resolveProjectImport, resolveRelativeModule, resolveTypeDirective, setProjectRealm } from "./resolve.js";
 import { probeNodeImportRefusal, probeNodeRequireRefusal } from "./npm.js";
 import { deadTopLevelStatements, type RequireThrowCtx } from "./require-throws.js";
 import { isNpmStaticPackage, npmStaticActive, npmStaticFsShadow, npmStaticPackageOfPath, npmStaticPackages, npmStaticRewroteExports, reportNpmStaticOffender, setNpmStaticPackages } from "./npm-static.js";
@@ -70,7 +71,7 @@ import { computeTypeImportPins } from "./type-import-pin.js";
 import { computeEmptyCollectionPins } from "./empty-collection-pin.js";
 import { cjsLexerVisibleNames } from "./cjs-lexer.js";
 import { applyTwinEdits, clearTwinSpans, insideTwinSpan, type TwinEdit } from "./lowering/emitter-twin.js";
-import {
+import { tsgoPath,
   ADOPTED_OPTIONS,
   ambientDtsPath,
   blobDtsPath,
@@ -430,7 +431,7 @@ function loadProgram7(host: ts.Ts7Host, entryPath: string): LoadResult & { dispo
     }
     if (npm !== null && isJsSourceFileName(npm.typesFile)) npmStaticRoots.push(npm.typesFile);
   }
-  const baseRoots: string[] = [...coreRoots, overridesDtsPath(), ...provenanceDeclSiblings(), ...provenanceRequireRoots(), ...npmStaticRoots];
+  const baseRoots: string[] = [...coreRoots, overridesDtsPath(), ...projectDeclTwinImpls(entryPath), ...provenanceDeclSiblings(), ...provenanceRequireRoots(), ...npmStaticRoots];
   let program = ts.createProgram(baseRoots, options, host);
   if (!nodeTypes && declaresGlobalBlob(program)) {
     baseRoots.splice(baseRoots.indexOf(blobDtsPath()), 1);
@@ -740,6 +741,39 @@ export function loadProgram(
  *
  * The twin goes BEFORE its declaration in evaluation order: its top-level
  * statements must have run before anything reads the values. */
+/** The implementations of the project declaration twins that TypeScript files reach from the entry, to be program
+ * roots; their declarations stop being hidden (noteTypedProjectTwin). */
+function projectDeclTwinImpls(entryPath: string): string[] {
+  const impls: string[] = [];
+  const seen = new Set<string>();
+  const queue = [resolve(entryPath)];
+  for (let i = 0; i < queue.length; i++) {
+    const file = queue[i]!;
+    if (seen.has(file) || isNodeModulesPath(file) || !/\.[mc]?[tj]sx?$/.test(file) || file.endsWith(".d.ts")) continue;
+    seen.add(file);
+    let text: string;
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    const typed = /\.[mc]?tsx?$/.test(file);
+    for (const { spec } of moduleSpecifiersLite(text, file)) {
+      const dep = spec.startsWith(".") ? resolveRelativeModule(file, spec) : resolveProjectImport(file, spec);
+      if (dep === null) continue;
+      if (typed && dep.endsWith(".js")) {
+        const dts = tsgoPath(dep.slice(0, -".js".length) + ".d.ts");
+        if (existsSync(dts) && projectDtsRuntimeSibling(dts) !== null) {
+          noteTypedProjectTwin(dts);
+          impls.push(dep);
+        }
+      }
+      queue.push(resolve(dep));
+    }
+  }
+  return impls;
+}
+
 export function declTwinOf(program: ts.Program, sf: ts.SourceFile): ts.SourceFile | undefined {
   if (!sf.fileName.endsWith(".d.ts")) return undefined;
   const stem = sf.fileName.slice(0, -".d.ts".length);
