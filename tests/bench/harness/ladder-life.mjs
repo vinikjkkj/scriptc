@@ -98,6 +98,13 @@ async function lifeRun(
         console.log('@@LIFE ' + cycle + ' quiet errors=' + errors.length + ' in=' + inbound + ' out=' + out.messages + ' outReceipts=' + out.receipts + ' send=' + nSend + ' recv=' + nRecv + ' receipts=' + nReceipts + ' retry=' + nRetry + ' replay=' + nReplay + ' mediaUp=' + nMediaUp + ' mediaDown=' + nMediaDown + ' reconnect=' + nReconnect)
         await new Promise<void>((resolve) => setTimeout(resolve, Number(process.env['LIFE_QUIET_MS'] ?? '7000')))
     }
+    // control of the parked-frame count: this many awaits a cycle on a promise whose resolver is dropped
+    const lifePark = async (i: number): Promise<void> => {
+        await new Promise<void>((resolve) => {
+            if (i < 0) resolve()
+        })
+        errors.push('lifePark resumed')
+    }
     const step = async (name: string, cycle: number, run: () => Promise<void>): Promise<void> => {
         if (!has(name)) return
         try {
@@ -206,6 +213,7 @@ async function lifeRun(
             }
         })
         if (leak) for (let i = 0; i < 260; i += 1) lifeLeak.push({ n: c * 1000 + i })
+        for (let i = 0; i < Number(process.env['ZAPO_BENCH_LIFE_PARK'] ?? '0'); i += 1) void lifePark(i)
         await quiet(c)
     }
     console.log('@@LIFE end errors=' + errors.length + ' leaked=' + lifeLeak.length)
