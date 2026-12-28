@@ -1354,7 +1354,7 @@ function gcSectionsLinkArgs(driver: CcDriver): string[] {
 /** lab arm: link-time optimization of the program and the runtime. SCRIPTC_LAB_LTO=full|thin|lld|off; lld alone is the linker control. */
 function labLtoArgs(): string[] {
   if (process.platform !== "linux") return [];
-  const v = process.env.SCRIPTC_LAB_LTO || "full";
+  const v = process.env.SCRIPTC_LAB_LTO || "thin";
   if (v === "off") return [];
   return [...(v === "lld" ? [] : [`-flto=${v}`]), "-fuse-ld=lld"];
 }
