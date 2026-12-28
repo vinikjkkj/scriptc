@@ -22125,6 +22125,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/lib.d.ts",
+    "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2831-comma-sequence-in-return-position.js": {
    "order": [
     "<repo>/tests/corpus/2831-comma-sequence-in-return-position.js"
