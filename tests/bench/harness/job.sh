@@ -62,6 +62,27 @@ zapo_is() { # <directory of a zapo-js package>
   echo "ZAPO VERSION built: ${v:-unreadable} (wanted ${ZAPO_WANT:-1.14.0}) from $1"
   [ "$v" = "${ZAPO_WANT:-1.14.0}" ] || { echo "ZAPO VERSION MISMATCH: the run is void"; exit 1; }
 }
+# SOAK=<cycles> (lab, wsagent): the REST app's long life with many sessions (rest-soak.mts); SOAK_ARMS=N,A,C
+if [ -n "${SOAK:-}" ] && [ "$program" = rest ]; then
+  o=$BENCH_WORK/out/cand
+  APPDIR=$BENCH_WORK/rest   # rest-build.sh installs the driver-rigs pins there and copies the app
+  arms_want=${SOAK_ARMS:-N,A,C}
+  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  zapo_is "$APPDIR/node_modules/zapo-js"
+  plain=$o/zapo-rest-mysql-$BACKEND.bin; owners=$o/zapo-rest-mysql-$BACKEND-hs.bin
+  if [[ $arms_want == *C* ]]; then
+    SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="${SCRIPTC_PROF_CFLAGS:-} -fno-omit-frame-pointer -DSCR_POOL_BUDGET=0" OUTTAG="" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -hs || exit 1
+    gcc -O2 -fPIC -shared -o "$BENCH_WORK/heapsite.so" "$BENCH_DIR/harness/heapsite.c" -lpthread || exit 2
+  fi
+  rc=0
+  for arm in ${arms_want//,/ }; do
+    case $arm in N) a=(NODE -);; A) a=("$plain" -);; C) a=("$owners" C);; esac
+    mkdir -p "$BENCH_WORK/result/$arm"; a+=("$BENCH_WORK/result/$arm")
+    ( cd "$TREE" && SOAK_APPDIR=$APPDIR SOAK_CYCLES=$SOAK SOAK_HEAPSITE=$BENCH_WORK/heapsite.so ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-soak.mts" "${a[@]}" ) 2>&1 || rc=1
+    echo "--- app log, arm $arm (last 15 lines)"; tail -15 "$TREE/soak-app-$arm.log"
+  done
+  exit $rc
+fi
 # LIFE=1 (lab, wsagent): the long life of a messaging program, the shipped binary plus an owners build for heapsite
 if [ -n "${LIFE:-}" ] && [ "$program" != rest ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
