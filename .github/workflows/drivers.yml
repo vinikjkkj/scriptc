@@ -34,6 +34,7 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/zapo.tgz" https://codeload.github.com/vinikjkkj/zapo/tar.gz/cdd1464f09f5ccd9944e501be2902a059efc8c76
           echo "aa29a7830198fa1a427de09161c5c22f753554d08bf365e298294186d571b3b1  $RUNNER_TEMP/zapo.tgz" | sha256sum -c
           mkdir "$RUNNER_TEMP/zapo"; tar -xzf "$RUNNER_TEMP/zapo.tgz" -C "$RUNNER_TEMP/zapo" --strip-components=1
+          node "$GITHUB_WORKSPACE/lab/unalias.mjs" "$RUNNER_TEMP/zapo"
           cd "$RUNNER_TEMP/zapo"; npm ci --ignore-scripts --no-audit --no-fund
           bash "$GITHUB_WORKSPACE/lab/ztests-controls.sh" "$RUNNER_TEMP/zapo"
       - name: Run every src test file on Node and compiled
