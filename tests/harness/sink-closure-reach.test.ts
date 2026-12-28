@@ -25,8 +25,8 @@ describe("the sunk closure path", () => {
         let inside: string | null = null;
         for (const line of text.split("\n")) {
           if (inside === null) {
-            // A definition of either backend starts at column 0, names its function before the first "(" and opens the body.
-            if (/^[A-Za-z].*\{\s*(?:\/\*.*)?$/.test(line)) inside = /([\w.$%]+)"?\(/.exec(line)?.[1] ?? null;
+            // A definition starts at column 0 and opens its body: "define ... @name(...) ... { ; comment" in LLVM, "type name(...) {" in C.
+            if (/^(?:define\b.*\{\s*(?:;.*)?|[A-Za-z].*\{\s*(?:\/\*.*)?)$/.test(line)) inside = (/@"?([\w.$%]+)"?\(/.exec(line) ?? /([\w$]+)\(/.exec(line))?.[1] ?? null;
           } else if (line.startsWith("}")) {
             inside = null;
           } else if (/(?:_x25_|%)sink/.test(inside)) {
