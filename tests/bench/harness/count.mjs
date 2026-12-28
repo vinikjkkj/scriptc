@@ -20,15 +20,15 @@ function table(rep, top, label) {
   for (const l of t) {
     const m = /^SITE (\d+) td=(\S+) caller=(\S+) trees=(\d+) bytes=(\d+) peaklive=(-?\d+) sampled=(\d+)/.exec(l)
     if (m) sites.set(m[1], { td: m[2], caller: m[3], trees: +m[4], bytes: +m[5], peak: +m[6], sampled: +m[7], cls: {}, readers: {} })
-    const s = /^T (\d+)(.*)$/.exec(l)
+    const s = /^T (\d+) n=(\d+)(.*)$/.exec(l)
     if (s) {
-      const site = sites.get(s[1]), acc = s[2].trim() ? s[2].trim().split(' ') : []
+      const site = sites.get(s[1]), acc = s[3].trim() ? s[3].trim().split(' ') : [], hits = +s[2]
       const has = (re) => acc.some((a) => re.test(a))
       const cls = acc.length === 0 ? 'never'
-        : has(/^scr_dyn_(obj_set|key_set|obj_delete|key_delete|delete|arr_set|arr_push|obj_set_\w+)/) ? 'written'
-        : has(/stringify|scr_json_w|inspect|obj_keys|objwalk|entries|assign|spread|iter|clone|own_keys|deep_equal/) ? 'enumerated'
+        : has(/^scr_dyn_(obj_put|obj_set|key_set|any_set|obj_delete|key_delete|delete|arr_set|arr_push)/) ? 'written'
+        : has(/json|stringify|scr_jb_put|inspect|insp_|obj_keys|objwalk|entries|assign|spread|iter|clone|key_order|own_keys|deep_equal/) ? 'enumerated'
         : acc.every((a) => /<sc_(dc|da)_|^sc_(dc|da)_/.test(a)) ? 'static-consumer'
-        : acc.length <= 3 ? 'few-reads' : 'many-reads'
+        : hits <= 3 ? 'read-1-3' : hits <= 40 ? 'read-4-40' : 'read-often'
       site.cls[cls] = (site.cls[cls] || 0) + 1
       for (const a of acc) site.readers[a] = (site.readers[a] || 0) + 1
     }
@@ -67,7 +67,8 @@ if (program === 'rest') {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const w = wrap(bin, rep)
   const r = spawnSync(w[0], w.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_PREKEY_TIMEOUT_MS: '1800000' }, maxBuffer: 1 << 28, timeout: 3600e3 })
-  console.log(`scenario exit=${r.status}`)
+  console.log(`scenario exit=${r.status} signal=${r.signal}`)
   console.log(r.stdout.toString().trim().split('\n').slice(-6).join('\n'))
+  console.log(r.stderr.toString().trim().split('\n').slice(-12).join('\n'))
 }
 table(rep, 25, program)

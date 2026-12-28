@@ -44,7 +44,7 @@ static Site sites[MAXSITE];
 static int nsites;
 
 typedef struct Chunk { uintptr_t p; size_t n; struct Chunk *next; } Chunk;
-typedef struct { int site, nset; uintptr_t lo, hi; Chunk *chunks; long long set[MAXSET]; } Samp;
+typedef struct { int site, nset; long hits; uintptr_t lo, hi; Chunk *chunks; long long set[MAXSET]; } Samp;
 static Samp *samps;
 static int nsamp;
 static int *page_tree; /* per region page: sample index + 1 */
@@ -271,6 +271,10 @@ static void on_segv(int sig, siginfo_t *si, void *uc_) {
     while (i < s->nset && s->set[i] != key) i++;
     if (i == s->nset && s->nset < MAXSET) s->set[s->nset++] = key;
   }
+  if (count && ++s->hits >= 3000) { /* read often enough to know it: stop trapping this tree */
+    mprotect((void *)s->lo, ((s->hi - s->lo) + PG - 1) & ~(PG - 1), PROT_READ | PROT_WRITE);
+    return;
+  }
   uintptr_t lo = a & ~(PG - 1);
   if (!stepping) {
     step_lo = lo;
@@ -307,7 +311,7 @@ static void report(void) {
             sites[i].trees, sites[i].bytes, sites[i].peaklive, sites[i].sampled);
   }
   for (int i = 0; i < nsamp; i++) {
-    fprintf(o, "T %d", samps[i].site);
+    fprintf(o, "T %d n=%ld", samps[i].site, samps[i].hits);
     for (int k = 0; k < samps[i].nset; k++) {
       int leaf = (int)(samps[i].set[k] & 0xffffffff) - 1, up = (int)(samps[i].set[k] >> 32) - 1;
       fprintf(o, " %s<%s", leaf >= 0 ? syms[leaf].name : "libc", up >= 0 ? syms[up].name : "?");
@@ -325,7 +329,7 @@ void _exit(int c) {
 void _Exit(int c) { _exit(c); }
 
 static int quiet_name(const char *n) {
-  static const char *const q[] = {"release", "scr_cyc", "collect_cycles", "scr_scan", "_trace", "trace__", "gcfree", "phantom", "destroy", "dec_ref", "_free", "scr_lab", "retain", NULL};
+  static const char *const q[] = {"release", "scr_cyc", "collect_cycles", "scr_scan", "_trace", "trace__", "gcfree", "phantom", "destroy", "dec_ref", "_free", "scr_lab", "retain", "scr_dyn_keep", "mark_static_copy", "mark_fresh_copy", "origin_mark", "scr_dyn_alloc", NULL};
   for (int i = 0; q[i] != NULL; i++)
     if (strstr(n, q[i]) != NULL) return 1;
   return 0;
