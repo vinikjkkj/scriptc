@@ -6065,7 +6065,14 @@ export class Lowerer {
       }
       if (o.kind === "dynFrom" && o.value?.type !== undefined) {
         this.classesCrossingIntoDyn(o.value.type, found, seen);
-        if (structViewTargetKeys.size > 0) this.noteStructViewCrossing(o.value.type, new Set());
+        if (structViewTargetKeys.size > 0) {
+          const before = structViewDeniedKeys.size;
+          this.noteStructViewCrossing(o.value.type, new Set());
+          if (structViewDeniedKeys.size > before) {
+            const at = (o as unknown as { loc?: { file?: string; start?: unknown } }).loc;
+            process.stderr.write(`LABDENY\tcross\t${JSON.stringify(at ?? null)}\t${JSON.stringify(o.value.type)}\t${[...structViewDeniedKeys].slice(before).join(" | ").slice(0, 600)}\n`);
+          }
+        }
       }
       if (o.kind === "dynCheck" && (o as { type?: IrType }).type !== undefined) {
         this.noteViewCast((o as { type: IrType }).type, this.viewCastSeen);
@@ -10766,6 +10773,7 @@ export class Lowerer {
       const srcT = expr.type as IrType & { kind: "record" };
       return { kind: "call", callee: this.narrowViewHelper(srcT, expected, loc), args: [expr], type: expected, loc };
     }
+    if (this.onEdge === null) process.stderr.write(`LABDENY\tdyn\tsrcIsView=${String(srcIsView)} identical=${String(identical)} denied=${String(structViewDeniedKeys.has(toKey))}\t${loc.file}:${String(loc.start)}\t${toKey.slice(0, 160)}\n`);
     return { kind: "dynCheck", value: boxed, type: expected, loc };
   }
 
