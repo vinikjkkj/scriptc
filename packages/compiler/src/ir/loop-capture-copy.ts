@@ -114,7 +114,7 @@ function insertionPoint(body: IrStmt[], id: string): { list: IrStmt[]; at: numbe
 
 /** Returns how many loop counters stopped being boxed. */
 export function loopCaptureCopy(mod: IrModule): number {
-  const mode = process.env["SCRIPTC_LOOPCOPY"];
+  const mode = process.env["SCRIPTC_LOOPCOPY"] ?? "force";
   if (mode === "off") return 0;
   const force = mode === "force";
   let byName: Map<string, IrFunction> | null = null;
