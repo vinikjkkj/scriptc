@@ -8,6 +8,9 @@
 # m: NOT at the call sites: the read methods themselves get a typed head behind the guard (dispatch, argument boxing and the callers stay as they
 #    are), plus the executeStart loop. What a design that only compiles a second body per method would get.
 # n: m for the numeric reads only (no readLengthCodedString, no executeStart). e: the executeStart loop only.
+# f: the form the typed-body pass can actually emit: numeric reads; readLengthCodedString over a readLengthCodedNumber that BAILS to the original
+#    method on a first byte >= 251 (the offset untouched); the packet loop with only start, end and this typed, every other access done as the
+#    generated code does it (property writes by name, readPacketLength and onPacket called).
 # Every edit asserts that it matched. Counters print at exit so the reach of each path is a fact of the run.
 import glob, os, re, sys
 
@@ -76,9 +79,10 @@ if not length_lit:
 LAB = r'''
 /* ==== lab/dynmysql P bound: HAND PATCH, never a product ==== */
 static struct { ScrDyn *box; @PKT@ *p; const uint8_t *data; size_t len; double off; } lab_pk;
-static unsigned long long lab_typed, lab_fall, lab_checked, lab_mismatch, lab_pkts, lab_exfall, lab_colhit, lab_colmiss;
+static unsigned long long lab_typed, lab_fall, lab_checked, lab_mismatch, lab_pkts, lab_exfall, lab_colhit, lab_colmiss, lab_bail;
 static int lab_check, lab_plant;
 static void lab_report(void) {
+  fprintf(stderr, "labrowp-bail bail=%llu\n", lab_bail);
   fprintf(stderr, "labrowp typed=%llu fallback=%llu checked=%llu mismatch=%llu packets=%llu exec_fallback=%llu col_hit=%llu col_miss=%llu\n", lab_typed, lab_fall, lab_checked, lab_mismatch, lab_pkts, lab_exfall, lab_colhit, lab_colmiss);
 }
 __attribute__((constructor)) static void lab_init(void) { lab_check = getenv("LABCHECK") != NULL; lab_plant = getenv("LABPLANT") != NULL; atexit(lab_report); }
@@ -112,6 +116,9 @@ static int lab_lcn(double *n) {
   size_t o = (size_t)lab_pk.off;
   if (o + 9 > lab_pk.len && o >= lab_pk.len) return 0;
   uint8_t b = lab_pk.data[o];
+#ifdef LAB_GRAMMAR
+  if (b >= 251) { lab_bail++; return 0; }
+#endif
   if (b < 251) { *n = b; lab_pk.off += 1; return 1; }
   if (b == 0xfb) { lab_pk.off += 1; return 2; }
   if (b == 0xfc && o + 3 <= lab_pk.len) { *n = lab_le(o + 1, 2); lab_pk.off += 3; return 1; }
@@ -273,11 +280,65 @@ static bool lab_exec(ScrDyn *self, ScrDyn *chunk) {
   scr_dyn_release(rest);
   return true;
 }
+#ifdef LAB_GRAMMAR
+static SCR_STR_LIT(11) lk_seq = { SCR_STR_IMMORTAL, 10, 10u, "sequenceId" };
+static SCR_STR_LIT(11) lk_num = { SCR_STR_IMMORTAL, 10, 10u, "numPackets" };
+static SCR_STR_LIT(7) lk_buf = { SCR_STR_IMMORTAL, 6, 6u, "buffer" };
+static SCR_STR_LIT(6) lk_start = { SCR_STR_IMMORTAL, 5, 5u, "start" };
+static SCR_STR_LIT(7) lk_off = { SCR_STR_IMMORTAL, 6, 6u, "offset" };
+static SCR_STR_LIT(4) lk_end = { SCR_STR_IMMORTAL, 3, 3u, "end" };
+static void lab_set(ScrDyn *o, ScrStr *k, ScrDyn *v) { scr_dyn_key_set(o, k, v); scr_dyn_release(v); }
+static bool lab_exec2(ScrDyn *self, ScrDyn *chunk) {
+  if (chunk->kind != SCR_DYN_BYTES || !scr_dyn_objinst_is(self, @PALO@, @PAHI@)) return false;
+  @PAR@ *q = (@PAR@ *)scr_dyn_objinst_unbox(self, @PALO@, @PAHI@, NULL, "PacketParser");
+  const uint8_t *data = (const uint8_t *)chunk->v.bytes->data;
+  double start = 0, end = (double)chunk->v.bytes->len;
+  while (end - start >= 3) {
+    ScrDyn *len = @RPL@(scr_dyn_retain(chunk), start);
+    if (len == NULL) { @PARREL@(q); return true; }
+    { ScrDyn *old = q->sc_fld_length; q->sc_fld_length = len; scr_dyn_release(old); }
+    if (!(end - start >= scr_dyn_to_number(q->sc_fld_length) + scr_dyn_to_number(q->sc_fld_packetHeaderLength))) break;
+    ScrDyn *seq = scr_dyn_new_num(data[(size_t)start + 3]);
+    ScrDyn *cnt = sc_dyn_key_get(q->sc_fld_largePacketParts, (ScrStr *)&@LLEN@, false);
+    bool whole = scr_dyn_to_number(q->sc_fld_length) < 16777215 && scr_dyn_to_number(cnt) == 0;
+    scr_dyn_release(cnt);
+    if (!whole) { scr_dyn_release(seq); break; }
+    ScrDyn *box = scr_dyn_retain(q->sc_fld__reusablePacket);
+    lab_set(box, (ScrStr *)&lk_seq, seq);
+    lab_set(box, (ScrStr *)&lk_num, scr_dyn_new_num(1));
+    lab_set(box, (ScrStr *)&lk_buf, scr_dyn_retain(chunk));
+    lab_set(box, (ScrStr *)&lk_start, scr_dyn_new_num(start));
+    lab_set(box, (ScrStr *)&lk_off, scr_dyn_new_num(start + 4));
+    lab_set(box, (ScrStr *)&lk_end, scr_dyn_new_num(start + scr_dyn_to_number(q->sc_fld_packetHeaderLength) + scr_dyn_to_number(q->sc_fld_length)));
+    if (scr_exc_pending()) { scr_dyn_release(box); @PARREL@(q); return true; }
+    lab_pkts++;
+    ScrDyn *r = @THISCALL@(scr_dyn_retain(self), scr_dyn_retain(q->sc_fld_onPacket), box);
+    if (r != NULL) scr_dyn_release(r);
+    if (scr_exc_pending()) { @PARREL@(q); return true; }
+    start += scr_dyn_to_number(q->sc_fld_packetHeaderLength) + scr_dyn_to_number(q->sc_fld_length);
+  }
+  @PARREL@(q);
+  if (start >= end) return true;
+  lab_exfall++;
+  if (start == 0) return false;
+  ScrDyn *a[2] = { scr_dyn_new_num(start), scr_dyn_new_num(end) };
+  ScrDyn *rest = scr_dyn_invoke(chunk, "slice", a, 2, "chunk.slice");
+  scr_dyn_release(a[0]); scr_dyn_release(a[1]);
+  if (rest == NULL) return true;
+  ScrDyn *r = scr_dyn_invoke(self, "executeStart", &rest, 1, "this.executeStart");
+  if (r != NULL) scr_dyn_release(r);
+  scr_dyn_release(rest);
+  return true;
+}
+#endif
 '''
 
+rpl = re.search(r'(sc_f__x25_m\d+_readPacketLength_x25_0)\(', body(ex))
+if not rpl:
+    die('readPacketLength call not found')
 sub_map = {'@PKT@': pkt, '@PKTREL@': pkt_release, '@PKLO@': pk_lo, '@PKHI@': pk_hi, '@PAR@': par, '@PARREL@': par_release, '@PALO@': pa_lo,
            '@PAHI@': pa_hi, '@INIT@': init.group(1), '@BAG@': bag.group(1), '@LMAX@': lit_max, '@LSHORT@': lit_short, '@LDEC@': lit_decode,
-           '@LLEN@': length_lit.group(1), '@THISCALL@': thiscall.group(1)}
+           '@LLEN@': length_lit.group(1), '@RPL@': rpl.group(1), '@THISCALL@': thiscall.group(1)}
 for k, v in sub_map.items():
     LAB = LAB.replace(k, v)
 
@@ -367,7 +428,7 @@ def method_heads():
     return heads
 
 
-if arm in ('m', 'n', 'e'):
+if arm in ('m', 'n', 'e', 'f'):
     heads = method_heads()
     if arm != 'e' and len(heads) < 8:
         die('method heads: %s' % [h[3] for h in heads])
@@ -387,7 +448,13 @@ if arm in ('m', 'n', 'e'):
         files[p] = s[:inc.end()] + pro + s[inc.end():]
     s = files[ex[0]]
     m0 = re.search(r'^[A-Za-z][^\n;]*\([^\n]*\) \{[^\n]*\n  (?:\{ [^\n]*lab_m\(|if \(lab_exec\()', s, re.M)
-    lab = ('#define LAB_METHOD 1\n' + LAB).replace('static bool lab_m(', 'bool lab_m(')
+    if arm == 'f':
+        heads_files = files
+        for p, src in heads_files.items():
+            files[p] = src.replace('if (lab_exec(', 'if (lab_exec2(').replace('static bool lab_exec(ScrDyn *self, ScrDyn *chunk);', 'static bool lab_exec2(ScrDyn *self, ScrDyn *chunk);')
+        s = files[ex[0]]
+        m0 = re.search(r'^[A-Za-z][^\n;]*\([^\n]*\) \{[^\n]*\n  (?:\{ [^\n]*lab_m\(|if \(lab_exec2\()', s, re.M)
+    lab = ('#define LAB_METHOD 1\n' + ('#define LAB_GRAMMAR 1\n' if arm == 'f' else '') + LAB).replace('static bool lab_m(', 'bool lab_m(')
     cut = m0.start() if m0 else s.rfind('\n', 0, s.index(ex[1] + '(')) + 1
     files[ex[0]] = s[:cut] + lab + s[cut:]
     for p, src in files.items():
