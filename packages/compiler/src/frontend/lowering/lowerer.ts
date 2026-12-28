@@ -10683,6 +10683,26 @@ export class Lowerer {
    * dyn kinds). Null when the pair keeps its field copy: a shape that cannot be a view (tuples, accessors, builtins, index
    * signatures), a plan the copy would decline, or a target the checked cast cannot read. The copy a null leaves is exactly
    * what the pair compiled to before. */
+  /** The interned `%rec.vconv.<n>(o)`: source field `field` of `o`, converted to the view's type. */
+  private viewFieldConverter(srcShapeId: string, field: string, srcT: IrType, dstT: IrType, lift: WidthLift, loc: SrcLoc): string {
+    const key = `vconv:${srcShapeId}:${field}:${typeKey(dstT)}`;
+    const existing = this.widthHelpers.get(key);
+    if (existing) return existing;
+    const name = `%rec.vconv.${this.widthHelpers.size}`;
+    this.widthHelpers.set(key, name);
+    const fromT: IrType = { kind: "record", shapeId: srcShapeId };
+    const get: IrExpr = { kind: "recordGet", obj: { kind: "varRef", localId: "o.0", type: fromT, loc }, shapeId: srcShapeId, field, type: srcT, loc };
+    this.liftedFns.push({
+      name,
+      params: [{ localId: "o.0", name: "o", type: fromT }],
+      returnType: dstT,
+      locals: [{ id: "o.0", name: "o", type: fromT, mutable: false }],
+      body: [{ kind: "return", value: this.applyWidthLift(lift, get, dstT, loc), loc }],
+      loc,
+    });
+    return name;
+  }
+
   /** True when the narrow shape leaves out a member holding a function. Such a source has no object path (it is not JSON-safe), so a
    * denied struct view would fall to the field copy, which loses the member for good; the view's crossing boxes the source. */
   private dropsFunctionMember(from: { fields: readonly { name: string; type: IrType }[] }, to: { fields: readonly { name: string }[] }): boolean {
@@ -10712,7 +10732,14 @@ export class Lowerer {
     // STRUCT VIEW: when every field of the target exists in the source at the IDENTICAL type, the target reads and writes the
     // source's own struct in place (any field kind: bytes, promises and functions included), and the source shape is left an
     // ordinary struct, so loops over it cost nothing. The target takes the grant, the source never does.
-    if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); }) && !srcIsView && (!structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue)) || this.dropsFunctionMember(from, to))) {
+    // When a method would be dropped, a field whose nested record type differs does not decline the view: it is converted
+    // into the view's own slot (see recordSrcView's `conv`).
+    const drops = this.dropsFunctionMember(from, to);
+    const converted = (f: { name: string; type: IrType }): boolean => {
+      const l = plan.get(f.name);
+      return drops && l !== undefined && "src" in l && l.lift.how === "width" && l.src.kind === "record" && f.type.kind === "record";
+    };
+    if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && (typeEquals(l.src, f.type) || converted(f)); }) && !srcIsView && (!structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue)) || drops)) {
       if (this.onEdge !== null) {
         viewConversionNoted = true;
         structViewTargetKeys.add(viewShapeKey(to.fields, to.indexValue));
@@ -10720,7 +10747,12 @@ export class Lowerer {
       } else if (!this.isViewShape(expected)) return null;
       this.structViewShapes.add(expected.shapeId);
       this.recordViewShapes.add(expected.shapeId);
-      return { kind: "recordSrcView", src: expr, srcShapeId: (expr.type as IrType & { kind: "record" }).shapeId, shapeId: expected.shapeId, type: expected, loc: expr.loc };
+      const srcShapeId = (expr.type as IrType & { kind: "record" }).shapeId;
+      const conv = to.fields.flatMap((f) => {
+        const l = plan.get(f.name)!;
+        return "src" in l && !typeEquals(l.src, f.type) ? [{ field: f.name, fn: this.viewFieldConverter(srcShapeId, f.name, l.src, f.type, l.lift, expr.loc) }] : [];
+      });
+      return { kind: "recordSrcView", src: expr, srcShapeId, shapeId: expected.shapeId, ...(conv.length > 0 ? { conv } : {}), type: expected, loc: expr.loc };
     }
     // The grant is decided by the DISCOVERY pass, before shapes are interned. The emit pass converts through views only where
     // both shapes were granted there: a conversion that first appears in the emit pass (a spread that became a dynamic copy

@@ -18529,6 +18529,10 @@ static void scr_recsrc_h_release(void *h) {
   }
   scr_cyc_on_dead(r);
   recsrc_unregister(r->src, r->map);
+  if (r->seen != NULL) {
+    r->map->drop(r->seen);
+    free(r->seen);
+  }
   r->map->release(r->src);
   scr_cyc_free(r);
 }
@@ -18544,6 +18548,8 @@ ScrDyn *scr_recsrc_box(void *src, const ScrRecSrcMap *map) {
   h->rc = 1;
   h->src = map->retain(src);
   h->map = map;
+  h->seen = NULL;
+  if (map->refresh != NULL && (h->seen = (void **)calloc(map->n, sizeof *h->seen)) == NULL) scr_json_oom();
   ScrDyn *d = scr_dyn_new_handle(h, SCR_DYNH_RECSRC); /* retains h */
   h->rc--; /* the handle holds it now */
   return d;

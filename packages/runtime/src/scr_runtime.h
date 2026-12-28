@@ -6948,6 +6948,10 @@ typedef struct ScrRecSrcMap {
   void (*release)(void *src);
   ScrDyn *(*snapshot)(void *src);  /* +1 fresh dynamic copy */
   ScrDyn *(*cross)(void *src);     /* +1 what the source becomes when it crosses into a dynamic slot */
+  /* Converted fields (offset < 0, held in the view's own slot): refresh converts field `idx` into `own` when the source's value is not
+   * the one in `seen`; drop releases what `seen` retains. Both NULL when the pair converts nothing. */
+  void (*refresh)(const struct ScrRecSrc *r, size_t idx, void *own);
+  void (*drop)(void **seen);
   /* The box is a cycle node (the source can hold the view back): edges visits the retained source when it carries a cycle header;
    * gcdrop releases it otherwise, when the collector frees the box. */
   void (*edges)(const struct ScrRecSrc *r, ScrTraceVisit visit, void *ctx);
@@ -6957,6 +6961,7 @@ typedef struct ScrRecSrc {
   size_t rc;
   void *src; /* retained through map->retain */
   const ScrRecSrcMap *map;
+  void **seen; /* per target field, the source value its conversion was made from (NULL: no converted field) */
 } ScrRecSrc;
 ScrDyn *scr_recsrc_box(void *src, const ScrRecSrcMap *map); /* src BORROWED (retained here); +1 slot box */
 bool scr_recsrc_is(const ScrDyn *slot);
@@ -6971,7 +6976,9 @@ bool scr_recsrc_present(const ScrDyn *slot, size_t idx, int utag, bool or_slot);
 static inline void *scr_recsrc_slot_or_i(const ScrDyn *slot, size_t idx, void *own) {
   if (slot == NULL) return own;
   const ScrRecSrc *r = (const ScrRecSrc *)slot->v.handle.ptr;
-  return r->map->off[idx] < 0 ? own : (char *)r->src + r->map->off[idx];
+  if (r->map->off[idx] >= 0) return (char *)r->src + r->map->off[idx];
+  if (r->map->refresh != NULL) r->map->refresh(r, idx, own);
+  return own;
 }
 void scr_recsrc_own(const ScrDyn *slot, size_t idx);  /* a write made it an own key of the source */
 void scr_recsrc_unown(const ScrDyn *slot, size_t idx); /* `delete` removed it */
