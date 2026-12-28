@@ -22,6 +22,11 @@ for side in base cand; do
   n=$(grep -c 'if (grantSig() === before)' "$f"); echo "CEMIT $side round-probe sites=$n"
   sed -i 's/^\( *\)if (grantSig() === before)/\1{ const old = new Set(before.split("\\n")); const add = grantSig().split("\\n").filter((x) => !old.has(x)); console.error("DISCOVERY-ROUND added=" + add.length + " " + JSON.stringify(add.slice(0, 40).map((x) => x.slice(0, 300)))); }\n&/' "$f"
 done
+# CEMIT_CAP=<n>: the candidate stops discovery after n rounds (to see whether the later rounds change any emitted body)
+if [ -n "${CEMIT_CAP:-}" ]; then
+  f=$(dirname "$(cli_of cand)")/../../compiler/dist/frontend/lowering/lowerer.js
+  echo "CEMIT cap=$CEMIT_CAP sites=$(grep -c '? 8 : 3)' "$f")"; sed -i "s/? 8 : 3)/? $CEMIT_CAP : 3)/" "$f"
+fi
 progs=$program; [ "$program" = rest ] && progs="rest zapocore"
 for p in $progs; do
   reps=${CEMIT_REPS:-1}; [ "$program" = rest ] && reps=${CEMIT_REPS:-3}
