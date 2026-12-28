@@ -29,7 +29,9 @@ t.send(node, frame);
 console.log("unheard", node.attrs.id, node.content.length, t.listenerCount("node_out"));
 
 c.on("debug_node_out", (e: any) => {
-  console.log("heard", e.node.tag, e.node.attrs.id, e.node.content.join(","), e.frame === frame);
+  const f = e.frame as Uint8Array;
+  f[0] = f[0]! + 1;
+  console.log("heard", e.node.tag, e.node.attrs.id, e.node.content.join(","), frame[0]);
   e.node.attrs.id = "2";
   e.node.content.push(3);
 });

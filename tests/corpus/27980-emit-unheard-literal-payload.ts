@@ -36,7 +36,11 @@ const one = (e: any): void => {
 bus.on("out", one);
 console.log("heard", bus.forward(node, frame), node.n);
 
-bus.on("out", (e: any) => console.log("two", e.node.n, e.frame === frame));
+bus.on("out", (e: any) => {
+  const f = e.frame as Uint8Array;
+  f[0] = f[0]! + 1;
+  console.log("two", e.node.n, frame[0]);
+});
 console.log("both", bus.forward(node, frame), node.n);
 
 bus.off("out", one);
