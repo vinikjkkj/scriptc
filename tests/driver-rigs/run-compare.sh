@@ -103,13 +103,13 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     bad=$rc
     grep -h "^diag " "$out/$driver.node.err" | sed 's/^/node: /'
     grep -h "^diag " "$out/$driver.bin.err" | sed 's/^/binary: /'
-    for i in $(seq 2 3); do
+    for i in $(seq 2 10); do
       peer "$bin" > "$out/$driver.bin.$i.out" 2> "$out/$driver.bin.$i.err"
       if ! cmp -s "$out/$driver.node.out" "$out/$driver.bin.$i.out"; then
         bad=$((bad + 1)); echo "--- run $i DIFFERS"; grep -E "MAC|requests|tunnels|client" "$out/$driver.bin.$i.out"; grep -E "page request|MAC" "$out/$driver.bin.$i.err"
       fi
     done
-    echo "$driver: RATE $bad of 3 runs differ"
+    echo "$driver: RATE $bad of 10 runs differ"
     [ "$bad" -gt 0 ] && rc=1
   ;; esac
   exit $rc
