@@ -209,6 +209,7 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
     drop: join(repoRoot, "tests/fixtures/heap-trim/drop.ts"),
     listen: join(repoRoot, "tests/fixtures/heap-trim/listen.ts"),
     ticks: join(repoRoot, "tests/fixtures/heap-trim/ticks.ts"),
+    arena: join(repoRoot, "tests/corpus/27989-arena-rebuilt-after-the-quiet-sweep.ts"),
   };
   const bins: Record<string, string> = {};
 
@@ -251,6 +252,38 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
     /* The bound, plus what a loaded runner may add; the program's own next wake is 10 s out. */
     const after = released.filter((r) => r.at >= dropped && r.at <= dropped + 16 * win + 3000);
     expect(Math.max(0, ...after.map((r) => r.kib))).toBeGreaterThanOrEqual(1024);
+  }, 240_000);
+
+  /* A burst of cells dropped at once leaves whole pages free and no collector pass to return them. Not under ASan: no cycle arena pages there. */
+  test.skipIf(sanitize)("gives the arena's free pages back in the first silence (the sweep off keeps them)", async () => {
+    const run = async (sweep: string): Promise<{ pages: number; kib: number }> => {
+      const env = { ...process.env, SCR_CYCLE_QUIET_SWEEP: sweep, SCR_HEAP_TRIM_STAT: "1" };
+      const child = spawn(bins["arena"]!, [], { env });
+      let pages = 0;
+      let kib = 0;
+      let out = "";
+      child.stdout.on("data", (d: Buffer) => {
+        out += String(d);
+        /* 2 s into the first silence of 2.5 s */
+        if (kib === 0 && out.includes("silent 0")) {
+          kib = -1;
+          setTimeout(() => {
+            kib = Number(/^VmRSS:\s+(\d+)/m.exec(readFileSync(`/proc/${child.pid!}/status`, "utf8"))![1]);
+          }, 2000);
+        }
+      });
+      child.stderr.on("data", (d: Buffer) => {
+        for (const m of String(d).matchAll(/\[heaptrim\] sweep pages=(\d+) us=(\d+)/g)) pages += Number(m[1]);
+      });
+      expect(await new Promise((resolve) => child.on("close", resolve))).toBe(0);
+      return { pages, kib };
+    };
+    const off = await run("0");
+    const on = await run("1");
+    console.log(`quiet sweep: ${on.pages} pages; resident in the silence ${off.kib} KiB off, ${on.kib} KiB on`);
+    expect(off.pages).toBe(0);
+    expect(on.pages).toBeGreaterThanOrEqual(256);
+    expect(off.kib - on.kib).toBeGreaterThanOrEqual(1024);
   }, 240_000);
 
   /* The same, for a server that goes quiet with no timer of its own: the owed trim has nothing to ride on but the loop's own sleep.

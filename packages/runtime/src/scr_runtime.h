@@ -2451,6 +2451,8 @@ extern void (*scr_cyc_idle_hook)(void);
 extern void (*scr_cyc_idle_trim_hook)(void);
 /* Run by the loop just before the last heap trim of a quiet period: free lists give back what a burst left on them. True when they did. */
 extern bool (*scr_idle_drain_hook)(void);
+/* glibc: hand back the whole-free pages of the cycle arena now (scr_cycle.c); returns how many. */
+size_t scr_cyc_quiet_sweep(void);
 void scr_map_clear(ScrMap *m);
 
 bool scr_map_has_f64(const ScrMap *m, double key);

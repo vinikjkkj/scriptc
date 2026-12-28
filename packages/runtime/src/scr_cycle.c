@@ -486,6 +486,11 @@ struct ScrCycChunk {
    * for EVERY chunk with free space at the end of EVERY collector pass; a chunk whose live count has not dropped since its last
    * sweep, and that carries no pending candidate page, cannot have gained a whole-free page, so it is skipped for two loads. */
   uint32_t swept_used;
+#if defined(__GLIBC__)
+  /* `used` and the free list's head after the last quiet sweep: a free pushes a new head, so both unchanged means nothing to look at. */
+  uint32_t quiet_used;
+  void *quiet_head;
+#endif
 #ifdef SCR_PAGECEN_ON
   /* tests/perf/pagecensus's list of EVERY live chunk, and it exists because
    * the two lists above cannot answer the census's question. A chunk that is
@@ -1083,7 +1088,7 @@ static unsigned scr_cyc_pr_thresh(void) {
  * at their real addresses: first = align_up(cs), last = align_down(bump), and
  * page k covers [first + k*PAGE, first + (k+1)*PAGE). The chunk header falls
  * below `first` by construction, so it needs no special case. */
-static __attribute__((cold, noinline, minsize)) void scr_cyc_pr_sweep_chunk(ScrCycChunk *c, unsigned thresh) {
+static __attribute__((cold, noinline, minsize)) void scr_cyc_pr_sweep_chunk(ScrCycChunk *c, unsigned thresh, bool now) {
   unsigned char *base = (unsigned char *)(void *)c;
   unsigned char *cs = base + SCR_CYC_ARENA_GRAN;
   size_t stride = (size_t)c->stride, nslots, i;
@@ -1095,7 +1100,7 @@ static __attribute__((cold, noinline, minsize)) void scr_cyc_pr_sweep_chunk(ScrC
   size_t guard;
 
   scr_cyc_pr_visited++;
-  if (c->cand == 0 && c->used >= c->swept_used) return; /* nothing was freed here since the last sweep */
+  if (!now && c->cand == 0 && c->used >= c->swept_used) return; /* nothing was freed here since the last sweep */
   c->swept_used = c->used;
   if (stride == 0 || c->bump <= cs) return;
   nslots = (size_t)(c->bump - cs) / stride;
@@ -1143,7 +1148,7 @@ static __attribute__((cold, noinline, minsize)) void scr_cyc_pr_sweep_chunk(ScrC
   }
   {
     unsigned cand = mask;
-    mask &= (unsigned)c->cand; /* whole-free at the last sweep too */
+    if (!now) mask &= (unsigned)c->cand; /* whole-free at the last sweep too */
     c->cand = (uint16_t)(cand & ~mask);
     for (k = 0; k < npages; k++) n += (mask >> k) & 1u;
   }
@@ -1294,20 +1299,53 @@ static __attribute__((cold, noinline, minsize)) void scr_cyc_pr_sweep(void) {
   for (i = 0; i <= SCR_POOL_MAX / SCR_POOL_GRAIN; i++) {
     ScrCycChunk *c = scr_cyc_ar_cur[i];
     ScrCycChunk *n;
-    if (c != &scr_cyc_ar_empty) scr_cyc_pr_sweep_chunk(c, thresh);
+    if (c != &scr_cyc_ar_empty) scr_cyc_pr_sweep_chunk(c, thresh, false);
     for (c = scr_cyc_ar_part[i]; c != NULL; c = n) {
       n = c->next;
-      scr_cyc_pr_sweep_chunk(c, thresh);
+      scr_cyc_pr_sweep_chunk(c, thresh, false);
     }
   }
 }
 #define SCR_CYC_PR_SWEEP() scr_cyc_pr_sweep()
+
+#if defined(__GLIBC__)
+static void scr_cyc_quiet_chunk(ScrCycChunk *c, unsigned thresh) {
+  if (c == &scr_cyc_ar_empty || (c->used == c->quiet_used && c->freelist == c->quiet_head)) return;
+  scr_cyc_pr_sweep_chunk(c, thresh, true);
+  c->quiet_used = c->used;
+  c->quiet_head = c->freelist;
+}
+
+/* THE QUIET SWEEP. The sweep above runs at the end of a collector pass and returns a page only on its second pass, so what a burst freed
+ * after its last pass stays resident for as long as the program is idle. The loop runs this one once, at the last trim of a quiet period:
+ * every whole-free page goes back at once, and a chunk nothing was freed in since costs two loads. Pages come back through the same
+ * unthread-then-discard path, so no allocation can be handed one that is gone. SCR_CYCLE_QUIET_SWEEP=0 turns it off.
+ * Returns how many pages it gave back. */
+__attribute__((minsize)) size_t scr_cyc_quiet_sweep(void) {
+  static int on = -1;
+  if (on < 0) on = scr_cyc_env_long("SCR_CYCLE_QUIET_SWEEP", 1) != 0;
+  if (!on || !scr_cyc_pr_on()) return 0;
+  long long before = scr_cyc_pr_pages;
+  unsigned thresh = scr_cyc_pr_thresh();
+  for (unsigned i = 0; i <= SCR_POOL_MAX / SCR_POOL_GRAIN; i++) {
+    scr_cyc_quiet_chunk(scr_cyc_ar_cur[i], thresh);
+    for (ScrCycChunk *c = scr_cyc_ar_part[i], *n; c != NULL; c = n) {
+      n = c->next;
+      scr_cyc_quiet_chunk(c, thresh);
+    }
+  }
+  return (size_t)(scr_cyc_pr_pages - before);
+}
+#endif
 
 #define SCR_CYC_PR_REVIVE(c) \
   ((c)->gone != 0 && scr_cyc_pr_on() && scr_cyc_pr_revive(c))
 #else
 #define SCR_CYC_PR_REVIVE(c) 0
 #define SCR_CYC_PR_SWEEP() ((void)0)
+#if defined(__GLIBC__)
+size_t scr_cyc_quiet_sweep(void) { return 0; }
+#endif
 /* Page return compiled out altogether -- SCR_CYC_PAGERETURN=0 or SCR_RC_AUDIT.
  * Still not silent, and for a different reason than the one above, so it says
  * which. */
