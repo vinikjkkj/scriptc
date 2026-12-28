@@ -1026,7 +1026,7 @@ export function lowerToIr(
     // Done when nothing changed, and also when all that is new are denials that the next pass could not act on: a denial
     // only changes the sites converting to that target, and where every such site of this pass falls back to the plain field
     // copy (discovery.structAsked), the next pass would lower those copies and add nothing to any set.
-    if (grantSig() === before && [...structViewDeniedKeys].every((k) => deniedBefore.has(k) || discovery!.structAsked.get(k) !== false)) break;
+    if (grantSig() === before) break;
     resetClassFedInterfacesGrew();
   }
   lowerProfileNote("%discovery", performance.now() - __t0);
