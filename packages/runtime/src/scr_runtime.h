@@ -856,6 +856,15 @@ static inline int32_t scr_str_head_half(const ScrStr *s) {
 static inline int32_t scr_str_tail_half(const ScrStr *s) {
   return scr_str_halved(s) && (s->cap & SCR_STR_HALF_TAIL) != 0 ? (int32_t)(0xD800u + ((s->cap >> 10) & 0x3FFu)) : -1;
 }
+/* A HASHED STRING carries the hash of its bytes in `cap`: bits 0-27 the hash, bits 28-29 how many 8-byte classes its block is wider than one
+ * sized for `len` alone, so the release can give back the capacity the block was taken with. No capacity reaches 2 GiB and the marks start at
+ * SCR_STR_HALF_BASE, so the range is free. A hashed string is never appended to in place. */
+#define SCR_STR_HASH_BASE 0x80000000u
+#define SCR_STR_HASH_MASK 0x0FFFFFFFu
+static inline bool scr_str_hashed(const ScrStr *s) { return s->cap - SCR_STR_HASH_BASE < 0x40000000u; }
+/* The hash of s's bytes (SCR_STR_HASH_MASK bits), kept in `cap` when the string can hold it. */
+uint32_t scr_str_hash(ScrStr *s);
+
 /* The one-unit string of the half `unit` (0xD800-0xDFFF): immortal, one per unit. */
 ScrStr *scr_str_half(uint32_t unit);
 /* A fresh marked string of `len` bytes (+1); `head` / `tail` are units or -1, and their U+FFFD bytes are part of `bytes`. */
@@ -2455,6 +2464,7 @@ bool scr_map_has_f64(const ScrMap *m, double key);
 bool scr_map_has_str(const ScrMap *m, const ScrStr *key);
 /* The word-at-a-time bucket hash of a byte string (scr_map.c); the dyn Map/Set keys use it too. */
 uint64_t scr_map_hash_bytes(const unsigned char *bytes, size_t n);
+uint64_t scr_map_hash_strkey(ScrStr *k);
 bool scr_map_has_ref(const ScrMap *m, const void *key);
 bool scr_map_delete_f64(ScrMap *m, double key);
 bool scr_map_delete_str(ScrMap *m, const ScrStr *key);

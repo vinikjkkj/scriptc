@@ -209,6 +209,12 @@ static inline uint64_t scr_map_mix(uint64_t h, uint64_t w) {
   return h ^ (h >> 32);
 }
 
+/* A string key hashes by the value the string caches; the multiply spreads it over the bits the table takes. */
+uint64_t scr_map_hash_strkey(ScrStr *k) {
+  uint64_t h = (uint64_t)scr_str_hash(k) * UINT64_C(0x9E3779B97F4A7C15);
+  return h ^ (h >> 32);
+}
+
 uint64_t scr_map_hash_bytes(const unsigned char *bytes, size_t n) {
   if (n <= 4) { /* too short for the word path to gain */
     uint64_t f = UINT64_C(0xcbf29ce484222325);
@@ -269,7 +275,7 @@ uint64_t scr_map_hash_bytes(const unsigned char *bytes, size_t n) {
 }
 
 static uint64_t scr_map_hash_str(const ScrStr *k) {
-  return scr_map_hash_bytes((const unsigned char *)k->data, k->len);
+  return scr_map_hash_strkey((ScrStr *)k);
 }
 
 /* ── slot packing (8-byte slots, like ScrArr) ──────────────────────────── */

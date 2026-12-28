@@ -6664,7 +6664,7 @@ static uint64_t dm_hash_key(void *p) {
       parts[1] = dm_f64_bits(d->v.num);
       break;
     case SCR_DYN_STR:
-      parts[1] = scr_map_hash_bytes((const unsigned char *)d->v.str->data, d->v.str->len);
+      parts[1] = scr_map_hash_strkey((ScrStr *)d->v.str);
       break;
     case SCR_DYN_BIG: {
       const ScrBigInt *b = d->v.big;
