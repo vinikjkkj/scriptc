@@ -218,6 +218,29 @@ fi
 # lab/cpucore: MARG=<a+b+c> (message counts) measures CPU per phase at each on this one runner, x REPS, then stops
 if [ -n "${MARG:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${MARG//+/,}" "$REPS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  # BPATCH=1: beside the marginal, on the same runner: retain/release calls per message, the audit's live counts and a perf table per side, ASan on the candidate
+  if [ -n "${BPATCH:-}" ]; then
+    command -v valgrind > /dev/null || { sudo apt-get update -q && sudo apt-get install -y -q valgrind; } > "$ART/valgrind-install.log" 2>&1
+    run() { (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$1 ZAPO_BENCH_SCENARIOS=send_group "${@:2}"); }
+    say() { echo "BPATCH $*" | tee -a "$BENCH_WORK/result-summary.txt"; }
+    for side in base cand; do
+      d=$BENCH_WORK/out/bp-$side; mkdir -p "$d"
+      build() { SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$d" plain "$1"; }
+      SCRIPTC_BPATCH_LOG="$ART/bpatch-$side.txt" SCRIPTC_PROF_CFLAGS="-g -fno-inline" build -dbg || { say "$side dbg build failed"; continue; }
+      for n in 100 200; do run $n valgrind --tool=callgrind --compress-strings=no --compress-pos=no --callgrind-out-file="$d/rc-$n.cg" "$d/messaging-$store-$BACKEND-dbg.bin" > /dev/null 2> "$d/rc-$n.err"; done
+      say "$side $(python3 -I "$BENCH_DIR/harness/rcsites.py" "$d/rc-100.cg" "$d/rc-200.cg" 100 "$d/build" | head -1)"
+      SCRIPTC_RC_AUDIT=1 build -audit || { say "$side audit build failed"; continue; }
+      for n in 100 200; do run $n "$d/messaging-$store-$BACKEND-audit.bin" > /dev/null 2> "$d/audit-$n.err"; say "$side audit msgs=$n exit=$? $(grep -iE 'leak|audit|live' "$d/audit-$n.err" | tail -6 | tr '\n' ' ')"; done
+      SCRIPTC_PROF_CFLAGS="-g" build -prof || { say "$side prof build failed"; continue; }
+      for r in 1 2 3; do
+        run 4000 sudo -E perf record -F 1999 -o "$d/perf-$r.data" "$d/messaging-$store-$BACKEND-prof.bin" > /dev/null 2> "$d/perf-$r.err"
+        sudo perf report -i "$d/perf-$r.data" --no-children --sort sym -F overhead,period,sym --percent-limit 0.01 2>/dev/null > "$ART/perf-$side-$r.txt"
+        say "$side perf rep=$r $(grep -m1 'Event count' "$ART/perf-$side-$r.txt")"
+      done
+    done
+    d=$BENCH_WORK/out/bp-cand
+    EXTRA_ARGS="--sanitize" SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$d" plain -san && { run 200 env ASAN_OPTIONS=detect_leaks=0 "$d/messaging-$store-$BACKEND-san.bin" > /dev/null 2> "$d/san.err"; say "cand asan exit=$? $(grep -m3 -E 'ERROR|AddressSanitizer|SUMMARY' "$d/san.err" | tr '\n' ' ')"; }
+  fi
   exit 0
 fi
 # lab/cpucore: STEADY=<lo,hi> folds the stacks of the send phases at two session sizes (ours perf+dwarf, Node --cpu-prof) with CPU per thread,
