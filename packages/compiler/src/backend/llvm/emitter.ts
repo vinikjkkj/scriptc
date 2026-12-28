@@ -11378,6 +11378,7 @@ export class LlEmitter {
         const t = B.tmp();
         B.line(`${t} = call ${this.llType(e.type)} ${target}(${argList})`);
         const out = this.own({ name: t, type: e.type });
+        if (e.callee.endsWith("%flat")) args.forEach((a, i) => { if (isRefCounted(e.args[i]!.type)) this.releaseValue(a.name, e.args[i]!.type); });
         if (this.mayThrow.has(e.callee)) this.emitPendingCheck();
         return out;
       }
