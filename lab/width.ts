@@ -1,73 +1,25 @@
-interface AuthStore { load(): number; destroy?(): Promise<void> }
-interface MsgStore { get(k: string): string }
-interface Contracts { auth: AuthStore; messages: MsgStore }
-type Domain = keyof Contracts
-type AnyBackend = {
-  readonly stores: { readonly [K in Domain]?: (id: string) => Contracts[K] }
-  readonly caches: { readonly retry?: (id: string) => number }
-}
-class AuthSql implements AuthStore {
-  private n = 0
-  readonly id: string
-  constructor(id: string) { this.id = id }
-  load(): number { return ++this.n }
-}
-class MsgSql implements MsgStore {
-  private readonly id: string
-  constructor(id: string) { this.id = id }
-  get(k: string): string { return this.id + ':' + k }
-}
-interface SqlResult {
-  pool: { open: boolean }
-  stores: { auth: (id: string) => AuthSql; messages: (id: string) => MsgSql }
-  caches: { retry: (id: string) => number }
-  destroy(): Promise<void>
-  startCleanup(id: string): void
-}
-function createSql(): SqlResult {
+// no record with methods anywhere: the width differences of the reduced case, on main
+interface Narrow { readonly caches: { readonly retry?: (id: string) => number } }
+interface Wide { pool: { open: boolean }; caches: { retry: (id: string) => number }; destroy(): Promise<void> }
+function make(): Wide {
   const pool = { open: true }
-  return {
-    pool,
-    stores: { auth: (id) => new AuthSql(id), messages: (id) => new MsgSql(id) },
-    caches: { retry: (_id) => 7 },
-    async destroy() { pool.open = false; console.log('pool.end') },
-    startCleanup(id) { console.log('cleanup ' + id) }
-  }
-}
-function resolveStore<T>(backends: Readonly<Record<string, AnyBackend>>, provider: string, domain: string, kind: 'stores' | 'caches'): T {
-  const backend = backends[provider]
-  if (!backend) throw new Error('unknown backend')
-  const factory = (backend[kind] as unknown as Record<string, (id: string) => T>)[domain]
-  if (!factory) throw new Error('missing')
-  return factory('s1')
+  return { pool, caches: { retry: (_id) => 7 }, async destroy() { pool.open = false; console.log('pool.end') } }
 }
 async function destroyIfSupported(value: unknown): Promise<void> {
   const d = value as { destroy?: () => Promise<void> } | undefined
   if (!d || typeof d.destroy !== 'function') { console.log('no destroy: skipped'); return }
   await d.destroy()
 }
-function createStore(options: { backends: Readonly<Record<string, AnyBackend>> }) {
-  const backends = options.backends
-  return {
-    retry: () => resolveStore<number>(backends, 'sql', 'retry', 'caches'),
-    check(): void {
-      const b = backends['sql']!
-      console.log(b.stores.auth === b.stores.auth, b.stores === b.stores, typeof b.stores.messages)
-      console.log(Object.keys(b).join(), Object.keys(b.stores).join())
-    },
-    async destroy(): Promise<void> {
-      const unique = new Set(Object.values(backends))
-      await Promise.all(Array.from(unique, (b) => destroyIfSupported(b)))
-    }
-  }
+async function run(options: { backends: Readonly<Record<string, Narrow>> }, source: Wide): Promise<void> {
+  const b = options.backends['sql']!
+  console.log(Object.keys(b).join(), b.caches.retry!('a'))
+  source.caches = { retry: (_id) => 9 }
+  console.log(b.caches.retry!('a'))
+  await Promise.all(Object.values(options.backends).map((v) => destroyIfSupported(v)))
 }
 async function main() {
-  const backend = createSql()
-  const store = createStore({ backends: { sql: backend } })
-  console.log(store.retry())
-  store.check()
-  await store.destroy()
+  const backend = make()
+  await run({ backends: { sql: backend } }, backend)
   console.log(backend.pool.open)
-  backend.stores.messages = (_id) => new MsgSql('swapped')
 }
 main()
