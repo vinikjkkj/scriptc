@@ -254,6 +254,7 @@ export function leanRecordParamsPass(mod: IrModule): void {
   closureTargets(mod.functions, values);
   const added: IrFunction[] = [];
   for (const fn of mod.functions) {
+    if (fn.params.some((p) => p.type.kind === "record")) console.log("SINKDIAG leanfn", fn.name, "captures", fn.captures === undefined ? "undefined" : fn.captures.length, "value", values.has(fn.name), "async", fn.async === true);
     if (fn.captures === undefined || !values.has(fn.name)) continue;
     if (fn.async === true || fn.generator !== undefined || fn.restParam === true) continue;
     for (let i = 0; i < fn.params.length; i++) {
@@ -267,7 +268,7 @@ export function leanRecordParamsPass(mod: IrModule): void {
         if (mask === null || f.name.startsWith("%")) break;
         members.push({ name: f.name, mask });
       }
-      if (members.length !== shape.fields.length || members.length === 0) continue;
+      if (members.length !== shape.fields.length || members.length === 0) { console.log("SINKDIAG leanmembers", fn.name, shape.fields.map((f) => f.name + ":" + f.type.kind).join(",")); continue; }
       if (fn.locals.some((l) => l.id === p.localId && l.boxed === true)) continue;
       const s: Scan = { id: p.localId, dirty: false, shape, reads: new Set(), handovers: 0 };
       try {
@@ -275,6 +276,7 @@ export function leanRecordParamsPass(mod: IrModule): void {
         if (s.reads.size === 0) throw new Refuse("reads no member");
       } catch (e) {
         if (!(e instanceof Refuse)) throw e;
+        console.log("SINKDIAG leanrefused", fn.name, (e as Error).message);
         continue;
       }
       const leanName = `${fn.name}%lean`;
