@@ -2757,6 +2757,7 @@ static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool draine
   scr_trim_cpu_ms = cpu;
 #if __GLIBC_PREREQ(2, 33)
   if (!scr_heap_trim_worth() && !scr_trim_forced) {
+    scr_trim_free_kib = scr_heap_free_kib(); /* planted: a skip moves the anchor */
     scr_trim_last_ms = now; /* asked: the next question waits like the next trim would */
     if (scr_heap_trim_stat()) {
       static const char *const labels[1] = {"[heaptrim] probe us="};
