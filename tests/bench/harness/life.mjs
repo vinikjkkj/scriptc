@@ -75,6 +75,7 @@ async function run(arm, cmd, env) {
     for (const l of elines) {
       if (l.startsWith('LABCOLLECT done')) collected = l
       else if (l.startsWith('LABPARK ')) parks.push(l)
+      else if (l.startsWith('[lab] ') || l.startsWith('[idlecollect]')) console.log(`TRACE arm=${arm} after=${(counts[arm] ?? []).length - 1} ${l.replace(/fn@(\d+)/g, (_, o) => fnAt(Number(o)))}`)
       else if (l.startsWith('LABCOLLECT before')) console.log(`LAB arm=${arm} ${l}`)
       else if (l) err = (err + l + '\n').slice(-4000)
     }
@@ -95,7 +96,7 @@ async function run(arm, cmd, env) {
         const s = { ...proc(p.pid), ...(await redisStats()) }
         // the same quiet point sampled again later, nothing sent to the program: a delayed return shows here
         let waited = 2500
-        for (const at of (process.env.LIFE_LATE ?? '').split(',').filter(Boolean).map(Number)) {
+        for (const at of cycle < Number(process.env.LIFE_QUIET_FROM ?? '0') ? [] : (process.env.LIFE_LATE ?? '').split(',').filter(Boolean).map(Number)) {
           await sleep(at - waited)
           waited = at
           s[`rss${at / 1000}s`] = proc(p.pid).rss

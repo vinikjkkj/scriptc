@@ -96,7 +96,7 @@ async function lifeRun(
         }
         const out = await rpc.lifeCount()
         console.log('@@LIFE ' + cycle + ' quiet errors=' + errors.length + ' in=' + inbound + ' out=' + out.messages + ' outReceipts=' + out.receipts + ' send=' + nSend + ' recv=' + nRecv + ' receipts=' + nReceipts + ' retry=' + nRetry + ' replay=' + nReplay + ' mediaUp=' + nMediaUp + ' mediaDown=' + nMediaDown + ' reconnect=' + nReconnect)
-        await new Promise<void>((resolve) => setTimeout(resolve, Number(process.env['LIFE_QUIET_MS'] ?? '7000')))
+        await new Promise<void>((resolve) => setTimeout(resolve, cycle < Number(process.env['LIFE_QUIET_FROM'] ?? '0') ? 7000 : Number(process.env['LIFE_QUIET_MS'] ?? '7000')))
     }
     // control of the parked-frame count: this many awaits a cycle on a promise whose resolver is dropped
     const lifePark = async (i: number): Promise<void> => {
