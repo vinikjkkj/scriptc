@@ -3625,10 +3625,73 @@ bool scr_coro_promise_rejected(const ScrPromise *p) {
  * Returns false and attaches nothing when `p` is already settled -- the
  * caller owes the one-turn hop itself, which is the other arm of
  * scr_await_settled's `if`. */
+/* LAB: which frames are parked on which promise, dumped with the lab collection (SCR_LAB_COLLECT). */
+#if defined(__linux__)
+typedef struct { void *base; ScrPromise *p; } ScrLabPark;
+static ScrLabPark *scr_lab_parks;
+static size_t scr_lab_nparks, scr_lab_cparks;
+static int scr_lab_on = -1;
+static void scr_lab_park(void *base, ScrPromise *p) {
+  if (scr_lab_on < 0) scr_lab_on = getenv("SCR_LAB_COLLECT") != NULL;
+  if (!scr_lab_on) return;
+  if (scr_lab_nparks == scr_lab_cparks) {
+    size_t n = scr_lab_cparks ? scr_lab_cparks * 2 : 1024;
+    ScrLabPark *v = (ScrLabPark *)realloc(scr_lab_parks, n * sizeof *v);
+    if (v == NULL) return;
+    scr_lab_parks = v;
+    scr_lab_cparks = n;
+  }
+  scr_lab_parks[scr_lab_nparks].base = base;
+  scr_lab_parks[scr_lab_nparks++].p = p;
+}
+void scr_lab_unpark(void *base) {
+  for (size_t i = scr_lab_nparks; i-- > 0;)
+    if (scr_lab_parks[i].base == base) {
+      scr_lab_parks[i] = scr_lab_parks[--scr_lab_nparks];
+      return;
+    }
+}
+/* per resume function: parked frames, and those whose promise is held by nothing but the frames parked on it */
+void scr_lab_parked_dump(void) {
+  extern char __executable_start[];
+  void *fn[512];
+  size_t all[512], sole[512], nf = 0, tsole = 0;
+  for (size_t i = 0; i < scr_lab_nparks; i++) {
+    void *f = *(void **)scr_lab_parks[i].base; /* ScrCoroBase's first member is its resume function */
+    size_t on = 0, k = 0;
+    for (size_t j = 0; j < scr_lab_nparks; j++) on += scr_lab_parks[j].p == scr_lab_parks[i].p;
+    while (k < nf && fn[k] != f) k++;
+    if (k == nf) {
+      if (nf == 512) continue;
+      fn[nf] = f;
+      all[nf] = sole[nf] = 0;
+      nf++;
+    }
+    all[k]++;
+    if (scr_lab_parks[i].p->rc == on) {
+      sole[k]++;
+      tsole++;
+    }
+  }
+  char b[160];
+  for (size_t k = 0; k < nf; k++) {
+    int n = snprintf(b, sizeof b, "LABPARK fn=%zu parked=%zu sole=%zu\n", (size_t)((char *)fn[k] - __executable_start), all[k], sole[k]);
+    if (n > 0 && write(2, b, (size_t)n) < 0) return;
+  }
+  int n = snprintf(b, sizeof b, "LABPARK total parked=%zu sole=%zu fns=%zu\n", scr_lab_nparks, tsole, nf);
+  if (n > 0 && write(2, b, (size_t)n) < 0) return;
+}
+#else
+void scr_lab_unpark(void *base) { (void)base; }
+#endif
+
 bool scr_coro_promise_park(ScrPromise *p, void (*fn)(void *), void *arg,
                            void (*arg_release)(void *)) {
   if (p->state != SCR_PROM_PENDING) return false;
   scr_promise_park_envelope(p, fn, arg, arg_release);
+#if defined(__linux__)
+  scr_lab_park(arg, p); /* LAB */
+#endif
   return true;
 }
 

@@ -2560,6 +2560,7 @@ static void scr_lab_sig(int sig) {
     pass++;
     scr_lab_say("after-pass", pass, scr_lab_white);
   }
+  { extern void scr_lab_parked_dump(void) __attribute__((weak)); if (scr_lab_parked_dump) scr_lab_parked_dump(); }
   scr_lab_say("done", pass, freed);
 }
 void scr_lab_collect_install(void) {
