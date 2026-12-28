@@ -45,6 +45,13 @@ export function shardOf(key: string, count: number): number {
   return (createHash("sha1").update(key).digest().readUInt32BE(0) % count) + 1;
 }
 
+/** The test files that split their own cases by SCRIPTC_TEST_SHARD, so every
+ * CI shard runs each of them; any other file belongs to one shard. Takes the
+ * root-relative path, with or without its leading slash. */
+export function isCaseSharded(path: string): boolean {
+  return /^\/?tests\/harness\/(corpus\/|(npm|server|vercel-e2e)\.test\.ts$)/.test(path);
+}
+
 /** The subset of `items` this shard owns. No spec (the local default) or a
  * single shard returns the whole list unchanged. */
 export function shardSelect<T>(
