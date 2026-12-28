@@ -4,6 +4,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync, mkdirSync, existsSync, readdirSync, writeFileSync, openSync, readSync, closeSync, rmSync } from 'node:fs'
 import { basename } from 'node:path'
+import { connect } from 'node:net'
 const [program, plain, owners, out] = process.argv.slice(2)
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 mkdirSync(out, { recursive: true })
@@ -25,6 +26,16 @@ const proc = (pid) => {
   } catch { return { rss: NaN, threads: NaN, fds: NaN } }
 }
 const firstLine = (f) => { const b = Buffer.alloc(200), fd = openSync(f, 'r'); const n = readSync(fd, b, 0, 200, 0); closeSync(fd); return b.toString('utf8', 0, n).split('\n')[0] }
+// redis: the server's own call counts at every quiet point (the size of the prekey marking batch is hset and zrem per cycle)
+const redisStats = () => new Promise((resolve) => {
+  if (program !== 'messaging-redis') return resolve({})
+  let got = ''
+  const c = connect(Number(process.env.ZAPO_TEST_REDIS_PORT ?? 16379), process.env.ZAPO_TEST_REDIS_HOST ?? '127.0.0.1', () => c.write('INFO commandstats\r\n'))
+  const done = () => { c.destroy(); const out = {}; for (const k of ['smembers', 'hset', 'zrem', 'pexpire']) out[`cmd_${k}`] = Number(new RegExp(`cmdstat_${k}:calls=(\\d+)`).exec(got)?.[1] ?? 0); resolve(out) }
+  c.on('data', (d) => { got += d; if (/\r\n\r\n$/.test(got)) done() })
+  c.on('error', () => resolve({}))
+  setTimeout(done, 1500)
+})
 const series = {}
 // LIFE_SAMPLE_AT=10,26,40 (instrument control): the owners build is collected and dumped at those quiet points only
 const sampleAt = process.env.LIFE_SAMPLE_AT ? process.env.LIFE_SAMPLE_AT.split(',').map(Number) : null
@@ -67,7 +78,7 @@ async function run(arm, cmd, env) {
       ;(counts[arm] ??= [])[cycle] = m[2]
       busy = busy.then(async () => {
         await sleep(2500)
-        const s = proc(p.pid)
+        const s = { ...proc(p.pid), ...(await redisStats()) }
         if (arm === 'N') {
           nodeLine = ''
           p.kill('SIGUSR2')
