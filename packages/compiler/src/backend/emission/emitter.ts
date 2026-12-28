@@ -25,6 +25,7 @@ import { textBlocks } from "../text-blocks.js";
 import { bestRank, cDefinedNames, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
 import { strLiteralCap } from "../str-literal-cap.js";
 import { canonPlanOf } from "../../ir/num-canon.js";
+import { BORROW_SUFFIX, borrowedParams } from "../../ir/borrow-params.js";
 import { CLOSURE_C_STRUCT, closureStaticCInit } from "../closure-layout.js";
 import type {
   IrGlobal,
@@ -1752,7 +1753,10 @@ export class CEmitter {
     // any part call anything, and it already existed.
     {
       const proto = this.protoOut(out);
-      for (const fn of this.mod.functions) proto.push(this.signature(fn) + ";");
+      for (const fn of this.mod.functions) {
+        proto.push(this.signature(fn) + ";");
+        if (this.borrowed.has(fn.name)) proto.push(this.signature(fn, "owning") + ";");
+      }
     }
     // Class objects (classes as values): construct-thunk prototypes plus
     // the immortal statics that take their addresses — after the function
@@ -3291,7 +3295,8 @@ export class CEmitter {
 
   /* ── functions ────────────────────────────────────────────────────── */
 
-  signature(fn: IrFunction): string {
+  /** `entry`: the borrowing body of a function with borrowed parameters (ir/borrow-params.ts), else the owning symbol. */
+  signature(fn: IrFunction, entry: "body" | "owning" = "body"): string {
     const boxedIds = new Set(fn.locals.filter((l) => l.boxed).map((l) => l.id));
     const parts = fn.params.map((p) =>
       // A boxed param's sc_l_ name is its box; the raw value arrives under
@@ -3301,12 +3306,34 @@ export class CEmitter {
     // Lifted functions receive their closure first.
     if (fn.captures !== undefined) parts.unshift("ScrClosure *sc_env");
     const params = parts.length ? parts.join(", ") : "void";
-    return `${fn.cold ? COLD_ATTR : ""}${this.link}${cType(fn.returnType)} ${mangleFunction(fn.name)}(${params})`;
+    return `${fn.cold ? COLD_ATTR : ""}${this.link}${cType(fn.returnType)} ${mangleFunction(fn.name)}${entry === "body" && this.borrowed.has(fn.name) ? BORROW_SUFFIX : ""}(${params})`;
   }
 
   emitFunction(fn: IrFunction): void {
     unionCheckFunction();
-    return emitFunction(this, fn);
+    emitFunction(this, fn);
+    const mask = this.borrowed.get(fn.name);
+    if (mask !== undefined) this.emitOwningEntry(fn, mask);
+  }
+
+  /** The owning symbol of a function with borrowed parameters: call the body, then drop the references the caller moved in. */
+  private emitOwningEntry(fn: IrFunction, mask: readonly boolean[]): void {
+    const boxedIds = new Set(fn.locals.filter((l) => l.boxed).map((l) => l.id));
+    const names = fn.params.map((p) => (boxedIds.has(p.localId) ? mangleRawParam(p.localId) : mangleLocal(p.localId)));
+    const call = `${mangleFunction(fn.name)}${BORROW_SUFFIX}(${names.join(", ")})`;
+    const isVoid = fn.returnType.kind === "void";
+    this.lines.push(`${this.signature(fn, "owning")} {`);
+    this.lines.push(isVoid ? `  ${call};` : `  ${cDecl(fn.returnType, "sc_r")} = ${call};`);
+    fn.params.forEach((p, i) => {
+      if (mask[i]) this.lines.push(`  ${releaseCallC(p.type, names[i]!)};`);
+    });
+    if (!isVoid) this.lines.push(`  return sc_r;`);
+    this.lines.push(`}`, ``);
+  }
+
+  /** Function name -> borrowed parameter positions (ir/borrow-params.ts). */
+  get borrowed(): ReadonlyMap<string, readonly boolean[]> {
+    return borrowedParams(this.mod);
   }
 
   /* ── statements ───────────────────────────────────────────────────── */
