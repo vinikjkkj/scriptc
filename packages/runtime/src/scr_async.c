@@ -2552,6 +2552,15 @@ static size_t scr_rela_release(void) {
 static size_t scr_rela_released_kib; /* KiB of .rela.dyn released with the first drop (SCR_TEXT_DROP_STAT shows it) */
 
 static void scr_text_drop_run(double now, long flt);
+/* LAB (SCR_LAB_QUIET_DROP=1): no periodic or fault-triggered repeat after the first text drop; the quiet drop waits three times the usual gap
+ * between the program's wakes (gaps under 50 ms are one event's own turns), between 100 ms and 20 s. */
+static int scr_lab_qd = -1;
+static double scr_lab_gap_ms = 0, scr_lab_active_ms = 0;
+static bool scr_lab_quiet_drop(void) {
+  if (scr_lab_qd < 0) { const char *e = getenv("SCR_LAB_QUIET_DROP"); scr_lab_qd = e != NULL && e[0] == '1'; }
+  return scr_lab_qd != 0;
+}
+
 static void scr_text_drop_tick(double now) {
   if (__builtin_expect(scr_td_state != 1, 0)) {
     if (scr_td_state == 2) return;
@@ -2559,6 +2568,7 @@ static void scr_text_drop_tick(double now) {
     if (scr_td_state == 2) return;
   }
   if (now < scr_td_next_ms) return; /* the whole per-turn cost while live */
+  if (scr_text_drop_first_done && scr_lab_quiet_drop()) return;
   long flt = 0;
   if (!scr_text_drop_first_done) {
     if (scr_text_drop_first_ms == 0) { scr_text_drop_first_ms = now; scr_td_next_ms = now + (double)SCR_TEXT_DROP_AFTER_MS; return; }
@@ -2663,12 +2673,26 @@ static void scr_rom_seam(double now) {
   bool own = scr_rom_own_wake;
   scr_rom_own_wake = false;
   if (scr_rom_fresh) { scr_rom_fresh = false; return; }
+  if (!own && scr_lab_quiet_drop()) {
+    double g = now - scr_lab_active_ms;
+    if (scr_lab_active_ms != 0 && g > 50.0) scr_lab_gap_ms = scr_lab_gap_ms == 0 ? g : 0.75 * scr_lab_gap_ms + 0.25 * g;
+    scr_lab_active_ms = now;
+  }
   if (scr_rom_dirty || own) return;
   scr_rom_dirty = true;
   scr_rom_shift = now - scr_rom_dropped_ms >= SCR_ROM_SOON_MS ? 0 : scr_rom_shift < SCR_ROM_SHIFT_MAX ? scr_rom_shift + 1 : SCR_ROM_SHIFT_MAX;
 }
 
-static double scr_rom_quiet_ms(void) { return SCR_IDLE_COLLECT_MS * (double)(1u << scr_rom_shift); }
+static double scr_rom_quiet_ms(void) {
+  if (scr_lab_quiet_drop()) {
+    double q = 3.0 * scr_lab_gap_ms;
+    q = q < SCR_IDLE_COLLECT_MS ? SCR_IDLE_COLLECT_MS : q > 20000.0 ? 20000.0 : q;
+    /* counted from the last wake of the program, so that the runtime's own wakes in between do not restart it */
+    double left = scr_lab_active_ms + q - scr_now_ms();
+    return left < 1.0 ? 1.0 : left;
+  }
+  return SCR_IDLE_COLLECT_MS * (double)(1u << scr_rom_shift);
+}
 
 static void scr_rom_drop(double now) {
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
@@ -4597,8 +4621,8 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         if (scr_exc_pending()) return false;
       }
 #if defined(__linux__) && defined(__GLIBC__)
-      if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
-      else scr_text_drop_again(scr_now_ms());
+      if (scr_rom_wanted() && (!quiet_pass || (scr_rom_shift == 0 && !scr_lab_quiet_drop()))) scr_rom_drop(scr_now_ms());
+      else if (!scr_lab_quiet_drop()) scr_text_drop_again(scr_now_ms());
 #endif
     }
     /* Slept to the end of an idle deadline: no descriptor woke it, no cap shortened it, no timer is due. */
