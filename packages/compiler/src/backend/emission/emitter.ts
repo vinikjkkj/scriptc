@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 /* IR → C. Three-address style: every IR expression lands in a fresh C temp.
  * Verbose (clang -O2 erases it) but buys three things: short-circuit
  * emission is trivially correct, reference counting has one mechanical
@@ -168,7 +169,9 @@ export function emitModuleProgram(
   const E = new CEmitter(mod, sourceText);
   E.headerName = headerName;
   E.layoutOrder = layout;
-  return E.emitProgram();
+  const program = E.emitProgram();
+  if (process.env["SCRIPTC_DUMPC"]) writeFileSync(process.env["SCRIPTC_DUMPC"]!, JSON.stringify(program));
+  return program;
 }
 
 /** `dst.push(...src)` for a WHOLE FUNCTION BODY, which is unbounded.
