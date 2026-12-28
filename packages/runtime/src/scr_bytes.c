@@ -220,6 +220,31 @@ bool scr_bytes_copy_ascii_loop(ScrBytes *out, double base, double shift, ScrStr 
   return true;
 }
 
+double scr_bytes_skip_equal(const ScrBytes *a, double abase, double ashift, const ScrBytes *b, double bbase, double bshift, double from,
+                            double end) {
+  if (a == NULL || b == NULL || a->elem != SCR_BYTES_U8 || b->elem != SCR_BYTES_U8) return from;
+  if (!(scr_bytes_loop_int(abase) && scr_bytes_loop_int(ashift) && scr_bytes_loop_int(bbase) && scr_bytes_loop_int(bshift))) return from;
+  if (!(scr_bytes_loop_int(from) && scr_bytes_loop_int(end) && from >= 0.0 && end > from)) return from;
+  int64_t i = (int64_t)abase + ((int64_t)from - (int64_t)ashift);
+  int64_t j = (int64_t)bbase + ((int64_t)from - (int64_t)bshift);
+  if (i < 0 || j < 0 || i >= (int64_t)a->len || j >= (int64_t)b->len) return from;
+  int64_t n = (int64_t)end - (int64_t)from;
+  if (n > (int64_t)a->len - i) n = (int64_t)a->len - i;
+  if (n > (int64_t)b->len - j) n = (int64_t)b->len - j;
+  const unsigned char *x = (const unsigned char *)a->data + i;
+  const unsigned char *y = (const unsigned char *)b->data + j;
+  int64_t k = 0;
+  while (k + 8 <= n) {
+    uint64_t wx, wy;
+    memcpy(&wx, x + k, 8);
+    memcpy(&wy, y + k, 8);
+    if (wx != wy) break;
+    k += 8;
+  }
+  while (k < n && x[k] == y[k]) k++;
+  return k == 0 ? from : from + (double)k;
+}
+
 bool scr_bytes_is_buffer(const ScrBytes *b, const ScrStr *why) {
   /* A DataView IS classified, and its answer here is a plain false --
    * `dv.constructor === Buffer` is false in Node and now it is false

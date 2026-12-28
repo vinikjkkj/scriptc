@@ -1280,6 +1280,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "bytes.isBuffer": { argTypes: [BYTES_U8, STRING], result: BOOL },
   "str.asciiSpan": { argTypes: [STRING], result: F64 },
   "bytes.copyAsciiLoop": { argTypes: [BYTES_U8, F64, F64, STRING, F64, F64], result: BOOL },
+  "bytes.skipEqual": { argTypes: [BYTES_U8, F64, F64, BYTES_U8, F64, F64, F64, F64], result: F64 },
   "bytes.takesNative": { argTypes: [BYTES_U8, F64], result: BOOL },
   "dyn.isBuffer": { argTypes: [DYN, STRING], result: BOOL },
   "bytes.isDataView": { argTypes: [BYTES_U8], result: BOOL },
