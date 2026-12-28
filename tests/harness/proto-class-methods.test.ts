@@ -698,10 +698,10 @@ describe("SCRIPTC_PROTOCLASS=1 — constructors inside a wrapper", () => {
   }, 1_800_000);
 
   test.for(WRAPPED.map((p) => [p.name, p] as const))("answers as Node does: %s", ([name, p]) => {
-    if (p.lifted !== undefined) expect(LIFTED.get(name), `${name}: locals in module storage`).toBe(p.lifted);
     for (const backend of LANES) {
       const r = RESULT.get(`${name}:${backend}`)!;
       expect(r.matched, `${name} (${backend}): ${r.detail}`).toBe(true);
     }
+    if (p.lifted !== undefined) expect(LIFTED.get(name), `${name}: locals in module storage`).toBe(p.lifted);
   });
 });
