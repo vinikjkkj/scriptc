@@ -4528,7 +4528,6 @@ function convertersC(E: CEmitter, name: string, st: string, from: IrRecordShape 
 function edgesC(E: CEmitter, name: string, srcT: IrType, from: IrRecordShape | undefined, to: IrRecordShape, conv: readonly { field: string; fn: string }[]): string[] {
   const traced = (t: IrType): boolean => (t.kind === "record" && E.tracedShapes.has(`record:${t.shapeId}`)) || (t.kind === "object" && E.tracedShapes.has(`object:${t.className}`));
   const held = [
-    { v: "r->src", t: srcT },
     ...conv.map((c) => ({ v: `r->seen[${to.fields.findIndex((f) => f.name === c.field)}]`, t: from!.fields.find((f) => f.name === c.field)!.type })),
   ];
   return [

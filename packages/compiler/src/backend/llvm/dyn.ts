@@ -1203,7 +1203,6 @@ export class LlDyn {
     const host = this.host;
     const traced = (t: IrType): boolean => (t.kind === "record" && host.tracedShapes.has(`record:${t.shapeId}`)) || (t.kind === "object" && host.tracedShapes.has(`object:${t.className}`));
     const held = [
-      { at: -1, t: srcT },
       ...conv.map((c) => ({ at: to.fields.findIndex((f) => f.name === c.field), t: from!.fields.find((f) => f.name === c.field)!.type })),
     ];
     const body = (keep: boolean, act: (v: string) => string): string[] =>
