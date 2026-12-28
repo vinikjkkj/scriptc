@@ -35,6 +35,8 @@ jobs:
           echo "aa29a7830198fa1a427de09161c5c22f753554d08bf365e298294186d571b3b1  $RUNNER_TEMP/zapo.tgz" | sha256sum -c
           mkdir "$RUNNER_TEMP/zapo"; tar -xzf "$RUNNER_TEMP/zapo.tgz" -C "$RUNNER_TEMP/zapo" --strip-components=1
           node "$GITHUB_WORKSPACE/lab/unalias.mjs" "$RUNNER_TEMP/zapo"
+          # PROBE ONLY: spec/ gets a package.json of its own, so its hand-kept .d.ts stays authoritative (not hidden for the .js beside it)
+          echo '{ "name": "spec-probe" }' > "$RUNNER_TEMP/zapo/spec/package.json"
           cd "$RUNNER_TEMP/zapo"; npm ci --ignore-scripts --no-audit --no-fund
           bash "$GITHUB_WORKSPACE/lab/ztests-controls.sh" "$RUNNER_TEMP/zapo"
       - name: Run every src test file on Node and compiled
