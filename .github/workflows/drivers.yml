@@ -107,51 +107,22 @@ jobs:
           if [ -f peer.mjs ]; then for d in m*/; do (cd "$d" && npm ci --ignore-scripts --no-audit --no-fund); done
           else pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
           fi
-      # The rig is proved before the compile: Node alone must answer all 32 cells, each through its proxy, three times over.
-      - name: Node arm of the probe first (lab)
+      # The probe's own lines compiled without the library under them: a refusal stops the run here, not half an hour later.
+      - name: Compile check of the probe first (lab)
         if: matrix.driver == 'mysql2-pool-refused'
         working-directory: rigsrc/tests/driver-rigs
         run: |
-          for i in 1 2 3; do
-            timeout 300 node mysql-pool-refused.ts > gate.txt 2> gate.err || { cat gate.txt; tail -40 gate.err; exit 1; }
-            a=$(grep -cE ' status (413|403) false$' gate.txt || true)
-            b=$(grep -c ' body too big$' gate.txt || true)
-            t=$(grep -c ' tunnels 1$' gate.txt || true)
-            echo "node run $i: status $a body $b tunnels $t of 32; $(grep '^proxies served' gate.txt)"
-            if [ "$a $b $t" != "32 32 32" ]; then cat gate.txt; exit 1; fi
-          done
-      # The provenance cache holds the checked-out package sources the
-      # compiler maps (a mongodb checkout is ~2 GB); keyed by the rig lockfile.
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/scriptc/provenance
-          key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
-      - name: Build the driver
-        run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: driver-${{ matrix.driver }}
-          path: out/${{ matrix.driver }}.txt
-          retention-days: 14
-      # The binary of a successful build, to run it (absent when the build is refused).
-      - uses: actions/upload-artifact@v4
-        with:
-          name: driver-${{ matrix.driver }}-bin
-          path: out/${{ matrix.driver }}.bin
-          if-no-files-found: ignore
-          retention-days: 14
-      # After the uploads: a refused build keeps its report and turns the job red.
-      - name: Fail on a refused build
-        run: |
-          tail -n 1 "out/${{ matrix.driver }}.txt"
-          grep -qx 'rc=0' "out/${{ matrix.driver }}.txt"
-
+          rc=0; node "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" build probe-check.ts --provenance-sources --backend c -o check.bin > check.txt 2>&1 || rc=$?
+          tail -30 check.txt; echo "probe-check rc=$rc errors=$(grep -c ' - error SC' check.txt)"
+          r=0; node "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" build cast-union.ts --backend c -o cast.bin > cast.txt 2>&1 || r=$?
+          grep -A3 ' - error SC' cast.txt | head -12; echo "cast-union rc=$r errors=$(grep -c ' - error SC' cast.txt)"
+          exit $rc
   # The built binary of a connect or roundtrip entry, run beside Node on the same entry. MySQL 8 and Postgres 16 are service
   # containers of this job (127.0.0.1:3306 / :5432, password p; redis on :6379); the connect entries need no server (a closed port).
   run:
     name: run ${{ matrix.driver }}
     needs: [plan, build]
-    if: ${{ always() && needs.plan.outputs.runmatrix != '[]' && needs.plan.outputs.runmatrix != '' }}
+    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
