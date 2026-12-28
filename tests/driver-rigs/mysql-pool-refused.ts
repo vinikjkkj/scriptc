@@ -103,7 +103,6 @@ async function one(label: string, port: number, piped: boolean, via: string): Pr
   } catch (e) {
     console.log(label, "failed", (e as Error).message);
   }
-  agent.destroy();
 }
 
 async function main(): Promise<void> {
