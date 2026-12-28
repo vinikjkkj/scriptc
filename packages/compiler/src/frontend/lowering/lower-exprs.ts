@@ -462,7 +462,7 @@ export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
     }
     lowerExprDepth++;
     try {
-      let out = lowerExprInner(L, expr);
+      let out = lowerAssertedMember(L, expr) ?? lowerExprInner(L, expr);
       // A JavaScript call or member the checker types as a Buffer, whose VALUE came out of the
       // checked-dynamic tree (a Buffer read off a dynamic record: `o.B.from(s)`): the runtime value IS
       // bytes, so the typed consumer takes the checked dyn-to-bytes exit (the same exit every dyn-to-typed
@@ -479,6 +479,123 @@ export function lowerExpr(L: Lowerer, expr: ts.Expression): IrExpr {
       lowerExprDepth--;
     }
   }
+
+/** Member reads being lowered under their own arm test (lowerAssertedMember), so the inner lowering does not test again. */
+const armTested = new WeakSet<ts.Node>();
+
+/**
+ * `typeof (v as T).m` and `(v as T).m` where `v` is a union and `T` is one of its arms. An assertion does nothing in JavaScript:
+ * the member is read off the value that is really there, undefined where that arm has none. The ordinary lowering (a checked
+ * extraction of `T`, then the read) answers when the value is a `T`; every other arm answers from its own shape. Null when the
+ * form is not exactly this, which keeps the ordinary lowering and its checked extraction.
+ */
+function lowerAssertedMember(L: Lowerer, expr: ts.Expression): IrExpr | null {
+  const isTypeof = ts.isTypeOfExpression(expr);
+  let access: ts.Expression = isTypeof ? (expr as ts.TypeOfExpression).expression : expr;
+  while (ts.isParenthesizedExpression(access)) access = access.expression;
+  let member: string;
+  if (ts.isPropertyAccessExpression(access)) member = access.name.text;
+  else if (ts.isElementAccessExpression(access) && ts.isStringLiteralLike(access.argumentExpression)) member = access.argumentExpression.text;
+  else return null;
+  if (armTested.has(expr)) return null;
+  const chain = access as ts.PropertyAccessExpression | ts.ElementAccessExpression;
+  let asserted: ts.Expression = chain.expression;
+  while (ts.isParenthesizedExpression(asserted)) asserted = asserted.expression;
+  if (!ts.isAsExpression(asserted) && !ts.isTypeAssertion(asserted)) return null;
+  let operand: ts.Expression = asserted.expression;
+  while (ts.isParenthesizedExpression(operand)) operand = operand.expression;
+  // The operand is read twice (the test, then the read), so only a name or a chain of names.
+  let base: ts.Expression = operand;
+  while (ts.isPropertyAccessExpression(base) && base.questionDotToken === undefined) base = base.expression;
+  if (!ts.isIdentifier(base) && base.kind !== ts.SyntaxKind.ThisKeyword) return null;
+  if (!isTypeof && !armValueUse(expr)) return null;
+  const operandT = L.mapTypeOf(L.typeOf(operand));
+  if (operandT?.kind !== "union") return null;
+  const target = L.mapTypeOf(L.typeOf(asserted));
+  if (target === null || (target.kind !== "object" && target.kind !== "record")) return null;
+  const def = L.unions.get(operandT.unionId);
+  if (def === undefined) return null;
+  const own = def.arms.findIndex((a) => typeEquals(a, target));
+  if (own < 0) return null;
+  const loc = locOf(expr);
+  const readable = (t: IrType): boolean => {
+    if (t.kind === "f64" || t.kind === "bool" || t.kind === "string" || t.kind === "undefinedT" || t.kind === "nullT") return true;
+    return t.kind === "union" && (L.unions.get(t.unionId)?.arms.every((a) => a.kind !== "union" && readable(a)) ?? false);
+  };
+  const undef: IrExpr = { kind: "unitLit", unit: "undefined", type: UNDEFINED_T, loc };
+  /** What each other arm answers: "undefined", or the field it has. Null arm index: the ordinary path (it throws as Node does). */
+  const others: { tag: number; field: IrType | null; shapeId: string }[] = [];
+  for (let tag = 0; tag < def.arms.length; tag++) {
+    const arm = def.arms[tag]!;
+    if (tag === own) continue;
+    if (arm.kind === "undefinedT" || arm.kind === "nullT") {
+      if (chain.questionDotToken === undefined) continue;
+      others.push({ tag, field: null, shapeId: "" });
+      continue;
+    }
+    if (arm.kind !== "record") return null;
+    const shape = L.shapes.get(arm.shapeId);
+    if (shape === undefined || shape.tuple || shape.indexValue !== undefined) return null;
+    const field = shape.fields.find((f) => f.name === member)?.type ?? null;
+    if (field !== null) {
+      if (isTypeof ? field.kind !== "func" && !L.dynConvertible(field) : !readable(field)) return null;
+    }
+    others.push({ tag, field, shapeId: arm.shapeId });
+  }
+  if (others.length === 0) return null;
+  const value = L.lowerExpr(operand);
+  if (value.type.kind !== "union" || value.type.unionId !== operandT.unionId || !pureReemittable(value)) return null;
+  armTested.add(expr);
+  let own0: IrExpr;
+  try {
+    own0 = L.lowerExpr(expr);
+  } finally {
+    armTested.delete(expr);
+  }
+  const type = isTypeof ? STRING : DYN;
+  if (isTypeof ? own0.type.kind !== "string" : !readable(own0.type)) return null;
+  const boxed = (e: IrExpr): IrExpr => ({ kind: "dynFrom", value: e, type: DYN, loc });
+  let out: IrExpr = isTypeof ? own0 : boxed(own0);
+  for (const other of others) {
+    const read = (): IrExpr => ({
+      kind: "recordGet",
+      obj: { kind: "unionNarrow", unionId: operandT.unionId, tag: other.tag, value, type: def.arms[other.tag]!, loc },
+      shapeId: other.shapeId,
+      field: member,
+      type: other.field!,
+      loc,
+    });
+    let answer: IrExpr;
+    if (!isTypeof) answer = boxed(other.field === null ? undef : read());
+    else if (other.field === null) answer = { kind: "strLit", value: "undefined", type: STRING, loc };
+    else if (other.field.kind === "func") answer = { kind: "strLit", value: "function", type: STRING, loc };
+    else answer = { kind: "libCall", fn: "dyn.typeof", args: [boxed(read())], type: STRING, loc };
+    out = {
+      kind: "ternary",
+      cond: { kind: "unionIsTag", unionId: operandT.unionId, tag: other.tag, negated: false, value, type: BOOL, loc },
+      then: answer,
+      else_: out,
+      type,
+      loc,
+    };
+  }
+  return out;
+}
+
+/** A use that looks only at the value of a member, never needing it as the asserted member's type. */
+function armValueUse(expr: ts.Expression): boolean {
+  let child: ts.Node = expr;
+  let parent: ts.Node = expr.parent;
+  while (ts.isParenthesizedExpression(parent)) {
+    child = parent;
+    parent = parent.parent;
+  }
+  if (ts.isTemplateSpan(parent)) return true;
+  if (ts.isPrefixUnaryExpression(parent)) return parent.operator === ts.SyntaxKind.ExclamationToken;
+  if (ts.isIfStatement(parent)) return parent.expression === child;
+  return ts.isCallExpression(parent) && ts.isPropertyAccessExpression(parent.expression) &&
+    ts.isIdentifier(parent.expression.expression) && parent.expression.expression.text === "console";
+}
 
 /* Marks a member read off a connect-option value (types.ts) so a failed typed read names the option. */
 function markConnectOptionRead(L: Lowerer, receiver: ts.Expression, out: IrExpr): void {
