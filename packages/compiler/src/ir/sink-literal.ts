@@ -309,6 +309,7 @@ export function sinkLiteralPass(mod: IrModule): void {
       const c = candidate(t, none);
       if (typeof c !== "string" && node.args.length === byName.get(t.fnName)!.params.length && fits(c, entries)) matching.push({ c, flats: none });
     }
+    console.log("SINKDIAG site", fn.name, "matching", matching.length, "thunks", thunks.length);
     if (matching.length === 0 || matching.length > 4) return;
     // The closures among the other arguments that need not exist on the sunk path.
     const flats = new Map<number, Flat>();
@@ -317,7 +318,7 @@ export function sinkLiteralPass(mod: IrModule): void {
       const a = closureArg(fn, node.args[j]!);
       if (a === null) continue;
       const flat = typeof a === "string" ? a : flatten(closures, fn, a.closure);
-      if (typeof a === "string" || typeof flat === "string") continue;
+      if (typeof a === "string" || typeof flat === "string") { console.log("SINKDIAG arg", fn.name, j, typeof a === "string" ? a : flat); continue; }
       flats.set(j, flat);
       args.set(j, a);
     }
@@ -325,7 +326,8 @@ export function sinkLiteralPass(mod: IrModule): void {
     if (flats.size > 0) {
       for (const m of matching) {
         const c = candidate(m.c.thunk, flats);
-        if (typeof c === "string") continue;
+        if (typeof c === "string") { console.log("SINKDIAG callee", m.c.thunk.fnName, c); continue; }
+        console.log("SINKDIAG sunk", m.c.thunk.fnName, [...flats.values()].map((f) => f.body.name).join(","));
         m.c = c;
         m.flats = flats;
         for (const [j, f] of flats) {
