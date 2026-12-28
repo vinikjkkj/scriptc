@@ -3304,7 +3304,7 @@ export class CEmitter {
     const params = parts.length ? parts.join(", ") : "void";
     // A guarded numeric kernel (ir/f64-raw.ts) gets a second machine-code clone with wider vectors, picked once when the program is loaded.
     const kernel = rawReceivers(fn).length > 0 ? "SCR_KERNEL_CLONES " : "";
-    return `${kernel}${fn.cold ? COLD_ATTR : ""}${this.link}${cType(fn.returnType)} ${mangleFunction(fn.name)}(${params})`;
+    return `${fn.cold ? COLD_ATTR : ""}${this.link}${kernel}${cType(fn.returnType)} ${mangleFunction(fn.name)}(${params})`;
   }
 
   emitFunction(fn: IrFunction): void {
