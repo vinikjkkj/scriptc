@@ -32,6 +32,7 @@ import { writeModuleFile } from "./ir/serialize.js";
 import { validateModule } from "./ir/validate.js";
 import { captureByValue } from "./ir/capture-by-value.js";
 import { loopCaptureCopy } from "./ir/loop-capture-copy.js";
+import { numLoopPass } from "./ir/num-loop.js";
 import { numSlotPass } from "./ir/num-slot.js";
 import { strAsciiSpanPass } from "./ir/str-ascii-span.js";
 import { copyAsciiLoopPass } from "./ir/copy-ascii-loop.js";
@@ -1639,6 +1640,7 @@ async function compileTracked(
     loopCaptureCopy(lowered.module!); // before captureByValue, which may unbox the copy it declares
     captureByValue(lowered.module!);
     deadInitPass(lowered.module!);
+    numLoopPass(lowered.module!);
     reportNarrowScope(lowered.module!);
     copyAsciiLoopPass(lowered.module!);
     narrowSlotPass(lowered.module!);
@@ -2634,6 +2636,7 @@ export async function compileLibrary(opts: CompileLibraryOptions): Promise<Compi
 
   loopCaptureCopy(mod);
   captureByValue(mod);
+  numLoopPass(mod);
   copyAsciiLoopPass(mod);
   narrowSlotPass(mod);
   numSlotPass(mod);
