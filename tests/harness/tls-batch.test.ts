@@ -12,6 +12,15 @@ const repoRoot = join(import.meta.dirname, "../..");
 const fixtures = join(repoRoot, "tests/fixtures/tls-batch");
 const exec = promisify(execFile);
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
+/** The command's output; a failure says the exit code or signal it ended with, which a native crash does not print itself. */
+const output = async (cmd: string, args: string[]): Promise<string> => {
+  try {
+    return (await exec(cmd, args, { cwd: repoRoot, timeout: 60_000 })).stdout.replace(/\r/g, "");
+  } catch (error) {
+    const e = error as { code?: number; signal?: string; stdout?: string; stderr?: string };
+    throw new Error(`${cmd} ${args.join(" ")} exited ${String(e.code)} signal ${String(e.signal)}\n${e.stdout ?? ""}\n${e.stderr ?? ""}`);
+  }
+};
 let server: ChildProcess;
 let ports: string[];
 
@@ -37,8 +46,7 @@ describe.each(["c", "llvm"] as const)("tls batched writes (%s)", (backend) => {
 
   test.each(["direct", "tunnel"])("%s: a slow peer gets every byte and the events Node gives", async (route) => {
     const args = [ports[0]!, route === "tunnel" ? ports[1]! : "0"];
-    const node = await exec("node", [join(fixtures, "client.ts"), ...args], { cwd: repoRoot, timeout: 60_000 });
-    const own = await exec(client, args, { cwd: repoRoot, timeout: 60_000 });
-    expect(own.stdout.replace(/\r/g, "")).toBe(node.stdout.replace(/\r/g, ""));
+    const node = await output("node", [join(fixtures, "client.ts"), ...args]);
+    expect(await output(client, args)).toBe(node);
   }, 180_000);
 });
