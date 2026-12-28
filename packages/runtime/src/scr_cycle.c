@@ -2462,6 +2462,292 @@ static unsigned long long scr_cyc_freed_total = 0;
 static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_cyc_freed_total); }
 #endif
 
+#include <stdio.h>
+#include <stdlib.h>
+/* LAB (cpucore): SCR_CYC_KINDS=1. Per type: candidates a pass starts from, how many survive having been candidates before, and every object found
+ * dead. Among the dead: the edges between their types, and the BACK edges of a walk (the ones that close a cycle). A type key is, for a dyn
+ * node 0x10000000000 | kind, for a closure 0x20000000000 | offset of its code from scr_collect_cycles, otherwise the offset of its trace
+ * function (nm). Dumped every 10 passes, cumulative:
+ *   CYCKIND pass key cand again again10 dead        CYCEDGE pass parent child edges backedges */
+#define LAB_SLOTS 4096
+#define LAB_EDGES 16384
+static struct { long long key; unsigned long long cand, again, again10, dead; int used; } scr_lab_kinds[LAB_SLOTS];
+static struct { long long from, to; unsigned long long n, back; int used; } scr_lab_edges[LAB_EDGES];
+static int scr_lab_kinds_on = -1;
+static unsigned long long scr_lab_passes = 0;
+static unsigned long long scr_lab_hash(unsigned long long x) { return x * 0x9e3779b97f4a7c15ull >> 32; }
+static long long scr_lab_key(void *obj) {
+  ScrCycHdr *h = scr_cyc_hdr(obj);
+  if (h->kind_lo == SCR_CYC_KIND_DYN) return 0x10000000000ll + (long long)((const ScrDyn *)obj)->kind;
+  if (scr_cyc_kind(h) == SCR_CYC_KIND_CLOSURE) return 0x20000000000ll + (long long)scr_cyc_off(((const ScrClosure *)obj)->fn);
+  return (long long)scr_cyc_off((const void *)scr_cyc_trace_of(h));
+}
+static int scr_lab_slot(long long key) {
+  unsigned i = (unsigned)scr_lab_hash((unsigned long long)key) % LAB_SLOTS;
+  while (scr_lab_kinds[i].used && scr_lab_kinds[i].key != key) i = (i + 1) % LAB_SLOTS;
+  scr_lab_kinds[i].used = 1;
+  scr_lab_kinds[i].key = key;
+  return (int)i;
+}
+static void scr_lab_edge(long long from, long long to, int back) {
+  unsigned i = (unsigned)scr_lab_hash((unsigned long long)from * 31u + (unsigned long long)to) % LAB_EDGES;
+  while (scr_lab_edges[i].used && (scr_lab_edges[i].from != from || scr_lab_edges[i].to != to)) i = (i + 1) % LAB_EDGES;
+  scr_lab_edges[i].used = 1;
+  scr_lab_edges[i].from = from;
+  scr_lab_edges[i].to = to;
+  scr_lab_edges[i].n++;
+  scr_lab_edges[i].back += (unsigned)back;
+}
+/* The dead set of one pass, walked depth first. */
+typedef struct { void *obj; size_t first, next, end; } ScrLabFrame;
+static void **scr_lab_set = NULL;
+static unsigned char *scr_lab_state = NULL;
+static size_t scr_lab_set_cap = 0;
+static void **scr_lab_kid = NULL;
+static size_t scr_lab_nkid = 0, scr_lab_kid_cap = 0;
+static size_t scr_lab_set_at(void *obj) {
+  size_t i = (size_t)scr_lab_hash((unsigned long long)(uintptr_t)obj) & (scr_lab_set_cap - 1);
+  while (scr_lab_set[i] != NULL && scr_lab_set[i] != obj) i = (i + 1) & (scr_lab_set_cap - 1);
+  return i;
+}
+static void scr_lab_collect_kid(void *child, void *ctx) {
+  (void)ctx;
+  if (child == NULL) return;
+  if (scr_lab_nkid == scr_lab_kid_cap) {
+    scr_lab_kid_cap = scr_lab_kid_cap ? scr_lab_kid_cap * 2 : 1024;
+    scr_lab_kid = realloc(scr_lab_kid, scr_lab_kid_cap * sizeof *scr_lab_kid);
+    if (scr_lab_kid == NULL) scr_cyc_oom();
+  }
+  scr_lab_kid[scr_lab_nkid++] = child;
+}
+static void scr_lab_dead(void **white, size_t n) {
+  if (n == 0) return;
+  size_t cap = 64;
+  while (cap < n * 2) cap *= 2;
+  scr_lab_set_cap = cap;
+  scr_lab_set = calloc(cap, sizeof *scr_lab_set);
+  scr_lab_state = calloc(cap, 1);
+  ScrLabFrame *stack = malloc(n * sizeof *stack);
+  if (scr_lab_set == NULL || scr_lab_state == NULL || stack == NULL) scr_cyc_oom();
+  for (size_t i = 0; i < n; i++) {
+    scr_lab_set[scr_lab_set_at(white[i])] = white[i];
+    scr_lab_kinds[scr_lab_slot(scr_lab_key(white[i]))].dead++;
+  }
+  for (size_t r = 0; r < n; r++) {
+    size_t at = scr_lab_set_at(white[r]);
+    if (scr_lab_state[at] != 0) continue;
+    size_t depth = 0;
+    void *enter = white[r];
+    for (;;) {
+      if (enter != NULL) {
+        scr_lab_state[scr_lab_set_at(enter)] = 1;
+        ScrLabFrame f = {enter, scr_lab_nkid, scr_lab_nkid, 0};
+        scr_cyc_trace_call(scr_cyc_hdr(enter), enter, scr_lab_collect_kid, NULL);
+        f.end = scr_lab_nkid;
+        stack[depth++] = f;
+        enter = NULL;
+      }
+      if (depth == 0) break;
+      ScrLabFrame *f = &stack[depth - 1];
+      if (f->next == f->end) {
+        scr_lab_state[scr_lab_set_at(f->obj)] = 2;
+        scr_lab_nkid = f->first;
+        depth--;
+        continue;
+      }
+      void *kid = scr_lab_kid[f->next++];
+      size_t k = scr_lab_set_at(kid);
+      if (scr_lab_set[k] == NULL) continue; /* not dead: not part of a cycle's garbage */
+      scr_lab_edge(scr_lab_key(f->obj), scr_lab_key(kid), scr_lab_state[k] == 1);
+      if (scr_lab_state[k] == 0) enter = kid;
+    }
+  }
+  free(stack);
+  free(scr_lab_set);
+  free(scr_lab_state);
+}
+static void scr_lab_kinds_dump(void) {
+  for (int i = 0; i < LAB_SLOTS; i++)
+    if (scr_lab_kinds[i].used)
+      fprintf(stderr, "CYCKIND %llu %lld %llu %llu %llu %llu\n", scr_lab_passes, scr_lab_kinds[i].key, scr_lab_kinds[i].cand, scr_lab_kinds[i].again,
+              scr_lab_kinds[i].again10, scr_lab_kinds[i].dead);
+  for (int i = 0; i < LAB_EDGES; i++)
+    if (scr_lab_edges[i].used)
+      fprintf(stderr, "CYCEDGE %llu %lld %lld %llu %llu\n", scr_lab_passes, scr_lab_edges[i].from, scr_lab_edges[i].to, scr_lab_edges[i].n,
+              scr_lab_edges[i].back);
+}
+
+/* LAB: SCR_CYC_ROOTS=1. A READ-ONLY simulation, when a pass starts, of one local trial deletion per buffered root (at most LR_N nodes),
+ * and of what the ordinary walk would still visit once those sets were gone. Nothing is freed. */
+#define LR_N 16
+#define LR_T (1u << 21)
+#define LR_H 4096
+static struct { void *p; unsigned long long seen, dead, watch; } *scr_lr_t;
+static unsigned long long scr_lr_pass, scr_lr_walk, scr_lr_roots, scr_lr_att, scr_lr_hit, scr_lr_mem, scr_lr_all, scr_lr_left, scr_lr_fail;
+static void *scr_lr_set[LR_N];
+static unsigned scr_lr_in[LR_N], scr_lr_ne[LR_N], scr_lr_e[LR_N][LR_N], scr_lr_n, scr_lr_cur;
+static unsigned char scr_lr_live[LR_N];
+static struct { long long key; unsigned long long att, hit, mem; int used; } scr_lr_k[LR_H];
+static struct { long long a, b; unsigned long long n; int used; } scr_lr_held[LR_H], scr_lr_who[LR_H];
+static void **scr_lr_st;
+static size_t scr_lr_stn, scr_lr_stc;
+static void scr_lr_pair(void *tab, long long a, long long b) {
+  struct { long long a, b; unsigned long long n; int used; } *t = tab;
+  unsigned i = (unsigned)scr_lab_hash((unsigned long long)a * 31u + (unsigned long long)b) % LR_H;
+  for (unsigned probes = 0; t[i].used && (t[i].a != a || t[i].b != b); i = (i + 1) % LR_H)
+    if (++probes == LR_H) return;
+  t[i].used = 1;
+  t[i].a = a;
+  t[i].b = b;
+  t[i].n++;
+}
+static size_t scr_lr_at(void *p) {
+  size_t i = (size_t)scr_lab_hash((unsigned long long)(uintptr_t)p) & (LR_T - 1);
+  for (;;) {
+    if (scr_lr_t[i].p == p) return i;
+    if (scr_lr_t[i].p == NULL || (scr_lr_t[i].seen < scr_lr_walk && scr_lr_t[i].dead != scr_lr_pass && scr_lr_t[i].watch != scr_lr_pass)) {
+      scr_lr_t[i].p = p;
+      scr_lr_t[i].seen = scr_lr_t[i].dead = scr_lr_t[i].watch = 0;
+      return i;
+    }
+    i = (i + 1) & (LR_T - 1);
+  }
+}
+static int scr_lr_skip(void *child) { return child == NULL || SCR_CYC_SKIP(child) || scr_cyc_childless(scr_cyc_hdr(child), child); }
+static void scr_lr_visit(void *child, void *ctx) {
+  (void)ctx;
+  if (scr_lr_skip(child)) return;
+  unsigned i = 0;
+  while (i < scr_lr_n && scr_lr_set[i] != child) i++;
+  if (i == scr_lr_n) {
+    if (scr_lr_n == LR_N) return;
+    scr_lr_set[i] = child;
+    scr_lr_in[i] = scr_lr_ne[i] = 0;
+    scr_lr_n++;
+  }
+  scr_lr_in[i]++;
+  if (scr_lr_ne[scr_lr_cur] < LR_N) scr_lr_e[scr_lr_cur][scr_lr_ne[scr_lr_cur]++] = i;
+}
+static void scr_lr_try(void *obj) {
+  scr_lr_set[0] = obj;
+  scr_lr_in[0] = scr_lr_ne[0] = 0;
+  scr_lr_n = 1;
+  for (scr_lr_cur = 0; scr_lr_cur < scr_lr_n; scr_lr_cur++)
+    scr_cyc_trace_call(scr_cyc_hdr(scr_lr_set[scr_lr_cur]), scr_lr_set[scr_lr_cur], scr_lr_visit, NULL);
+  unsigned stack[LR_N], top = 0;
+  for (unsigned i = 0; i < scr_lr_n; i++) {
+    scr_lr_live[i] = SCR_RC(scr_lr_set[i]) > scr_lr_in[i];
+    if (scr_lr_live[i]) stack[top++] = i;
+  }
+  while (top) {
+    unsigned i = stack[--top];
+    for (unsigned e = 0; e < scr_lr_ne[i]; e++)
+      if (!scr_lr_live[scr_lr_e[i][e]]) {
+        scr_lr_live[scr_lr_e[i][e]] = 1;
+        stack[top++] = scr_lr_e[i][e];
+      }
+  }
+}
+static void scr_lr_push(void *p) {
+  if (scr_lr_stn == scr_lr_stc) {
+    scr_lr_stc = scr_lr_stc ? scr_lr_stc * 2 : 4096;
+    scr_lr_st = realloc(scr_lr_st, scr_lr_stc * sizeof *scr_lr_st);
+    if (scr_lr_st == NULL) scr_cyc_oom();
+  }
+  scr_lr_st[scr_lr_stn++] = p;
+}
+static void scr_lr_start(void *p, int without_dead) {
+  size_t i = scr_lr_at(p);
+  if (scr_lr_t[i].seen == scr_lr_walk || (without_dead && scr_lr_t[i].dead == scr_lr_pass)) return;
+  scr_lr_t[i].seen = scr_lr_walk;
+  scr_lr_push(p);
+}
+static void scr_lr_edge_all(void *child, void *ctx) {
+  if (scr_lr_skip(child)) return;
+  size_t i = scr_lr_at(child);
+  if (scr_lr_t[i].watch == scr_lr_pass) scr_lr_pair(scr_lr_who, scr_lab_key(ctx), scr_lab_key(child));
+  scr_lr_start(child, 0);
+}
+static void scr_lr_edge_left(void *child, void *ctx) {
+  (void)ctx;
+  if (!scr_lr_skip(child)) scr_lr_start(child, 1);
+}
+static unsigned long long scr_lr_run(ScrTraceVisit visit) {
+  unsigned long long n = 0;
+  while (scr_lr_stn) {
+    void *o = scr_lr_st[--scr_lr_stn];
+    n++;
+    scr_cyc_trace_call(scr_cyc_hdr(o), o, visit, o);
+  }
+  return n;
+}
+static void scr_lr_report(void) {
+  fprintf(stderr, "LRT %llu %llu %llu %llu %llu %llu %llu %llu\n", scr_lr_pass, scr_lr_roots, scr_lr_att, scr_lr_hit, scr_lr_mem, scr_lr_all, scr_lr_left,
+          scr_lr_fail);
+  for (int i = 0; i < LR_H; i++)
+    if (scr_lr_k[i].used) fprintf(stderr, "LRK %lld %llu %llu %llu\n", scr_lr_k[i].key, scr_lr_k[i].att, scr_lr_k[i].hit, scr_lr_k[i].mem);
+  for (int i = 0; i < LR_H; i++)
+    if (scr_lr_held[i].used && scr_lr_held[i].n >= 2000) fprintf(stderr, "LRH %lld %lld %llu\n", scr_lr_held[i].a, scr_lr_held[i].b, scr_lr_held[i].n);
+  for (int i = 0; i < LR_H; i++)
+    if (scr_lr_who[i].used && scr_lr_who[i].n >= 2000) fprintf(stderr, "LRW %lld %lld %llu\n", scr_lr_who[i].a, scr_lr_who[i].b, scr_lr_who[i].n);
+}
+static void scr_lr_simulate(void **roots, size_t nroots) {
+  if (scr_lr_t == NULL) {
+    scr_lr_t = calloc(LR_T, sizeof *scr_lr_t);
+    if (scr_lr_t == NULL) scr_cyc_oom();
+    atexit(scr_lr_report);
+  }
+  scr_lr_pass++;
+  scr_lr_walk++;
+  for (size_t r = 0; r < nroots; r++) {
+    void *obj = roots[r];
+    if (scr_cyc_hdr(obj)->color != SCR_CYC_PURPLE || scr_lr_skip(obj)) continue;
+    scr_lr_roots++;
+    if (scr_lr_t[scr_lr_at(obj)].dead == scr_lr_pass) continue; /* gone with an earlier root's set */
+    scr_lr_att++;
+    const long long key = scr_lab_key(obj);
+    unsigned k = (unsigned)scr_lab_hash((unsigned long long)key) % LR_H;
+    while (scr_lr_k[k].used && scr_lr_k[k].key != key) k = (k + 1) % LR_H;
+    scr_lr_k[k].used = 1;
+    scr_lr_k[k].key = key;
+    scr_lr_k[k].att++;
+    scr_lr_try(obj);
+    if (scr_lr_in[0] == 0) continue; /* on no cycle within reach */
+    if (!scr_lr_live[0]) {
+      scr_lr_hit++;
+      scr_lr_k[k].hit++;
+      for (unsigned i = 0; i < scr_lr_n; i++)
+        if (!scr_lr_live[i]) {
+          size_t at = scr_lr_at(scr_lr_set[i]);
+          if (scr_lr_t[at].dead != scr_lr_pass) {
+            scr_lr_t[at].dead = scr_lr_pass;
+            scr_lr_mem++;
+            scr_lr_k[k].mem++;
+          }
+        }
+    } else {
+      /* held from outside: which member has the references the set does not explain */
+      scr_lr_fail++;
+      for (unsigned i = 0; i < scr_lr_n; i++)
+        if (SCR_RC(scr_lr_set[i]) > scr_lr_in[i]) {
+          scr_lr_pair(scr_lr_held, key, scr_lab_key(scr_lr_set[i]));
+          scr_lr_t[scr_lr_at(scr_lr_set[i])].watch = scr_lr_pass;
+        }
+    }
+  }
+  /* what the ordinary walk visits today */
+  scr_lr_walk++;
+  for (size_t r = 0; r < nroots; r++)
+    if (scr_cyc_hdr(roots[r])->color == SCR_CYC_PURPLE && !scr_lr_skip(roots[r])) scr_lr_start(roots[r], 0);
+  scr_lr_all += scr_lr_run(scr_lr_edge_all);
+  /* and without the dead sets: the surviving roots, and what a freed set let go of */
+  scr_lr_walk++;
+  for (size_t r = 0; r < nroots; r++)
+    if (scr_cyc_hdr(roots[r])->color == SCR_CYC_PURPLE && !scr_lr_skip(roots[r])) scr_lr_start(roots[r], 1);
+  scr_lr_left += scr_lr_run(scr_lr_edge_left);
+  if (scr_lr_pass % 64 == 0) scr_lr_report();
+}
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
@@ -2472,6 +2758,14 @@ void scr_collect_cycles(void) {
    * candidate's walk is already covered by that candidate's subgraph. */
   SCR_CS_PHASE_BEGIN();
   size_t out = 0;
+  if (scr_lab_kinds_on < 0) scr_lab_kinds_on = getenv("SCR_CYC_KINDS") != NULL;
+  if (scr_lab_kinds_on)
+    for (size_t i = 0; i < scr_nroots; i++) scr_lab_kinds[scr_lab_slot(scr_lab_key(scr_roots[i]))].cand++;
+  {
+    static int lr_on = -1;
+    if (lr_on < 0) lr_on = getenv("SCR_CYC_ROOTS") != NULL;
+    if (lr_on) scr_lr_simulate(scr_roots, scr_nroots);
+  }
   for (size_t i = 0; i < scr_nroots; i++) {
     void *obj = scr_roots[i];
     ScrCycHdr *h = scr_cyc_hdr(obj);
@@ -2501,6 +2795,10 @@ void scr_collect_cycles(void) {
   for (size_t i = 0; i < n; i++) scr_collect_white(scr_roots[i]);
   SCR_CS_PHASE_END(white);
   SCR_CS_ADD(freed, scr_nwhite);
+  if (scr_lab_kinds_on) {
+    scr_lab_dead(scr_white, scr_nwhite);
+    if (++scr_lab_passes % 10 == 0) scr_lab_kinds_dump();
+  }
 #ifdef SCR_CYC_FREED_STAT
   if (scr_cyc_freed_total == 0 && scr_nwhite != 0) atexit(scr_cyc_freed_report);
   scr_cyc_freed_total += scr_nwhite;
