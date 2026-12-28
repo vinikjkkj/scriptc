@@ -150,11 +150,11 @@ async function main(): Promise<void> {
 }
 
 target.listen(0, "127.0.0.1", () => {
-  targetPort = (target.address() as net.AddressInfo).port;
+  targetPort = (target.address() as { port: number }).port;
   connectProxy.listen(0, "127.0.0.1", () => {
-    connectPort = (connectProxy.address() as net.AddressInfo).port;
+    connectPort = (connectProxy.address() as { port: number }).port;
     socksProxy.listen(0, "127.0.0.1", () => {
-      socksPort = (socksProxy.address() as net.AddressInfo).port;
+      socksPort = (socksProxy.address() as { port: number }).port;
       void main();
     });
   });
