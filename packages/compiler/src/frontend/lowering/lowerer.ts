@@ -1010,7 +1010,7 @@ export function lowerToIr(
   // never enter the loop.
   // Each registered erased view can unlock the next flow, so a program that registers one gets more rounds than the grants alone allow.
   for (let round = 0; round < (erasedViewsNoted() ? 8 : 3) && (viewConversionNoted || classFedInterfacesNoted() || erasedViewsNoted()); round++) {
-    const grantSig = (): string => [...viewShapeKeys].sort().join("\n") + "|" + [...structViewDeniedKeys].sort().join("\n") + "|" + [...classViewNeeded].sort().join("\n") + "|" + [...CLASS_FED_INTERFACES].map(([k, v]) => `${k}=${v}`).sort().join("\n") + "|" + erasedViewsSignature();
+    const grantSig = (): string => [...viewShapeKeys].sort().join("\n") + "|" + [...structViewDeniedKeys].sort().join("\n") + "|" + [...classViewNeeded].sort().join("\n") + "|" + [...CLASS_FED_INTERFACES].map(([k, v]) => `${k}=${v}`).sort().join("\n") + "|" + erasedViewsSignature() + (process.env["SCRIPTC_SIGFIX"] ? "|T=" + [...structViewTargetKeys].sort().join(";") : "");
     const before = grantSig();
     discovery = new Lowerer(program, entry, moduleOrder, dynamic, {
       targetPlatform,
@@ -1020,6 +1020,7 @@ export function lowerToIr(
     reachable = discovery.discover(options.libRoots);
     discovery.settleViewDenials();
     discovery.analyzeClassViews();
+    process.stderr.write(`PROBE sig round=${String(round)} same=${String(grantSig() === before)} noted=${String(viewConversionNoted)} before=${JSON.stringify(before)} after=${JSON.stringify(grantSig())} targets=${JSON.stringify([...structViewTargetKeys])}\n`);
     if (grantSig() === before) break;
     resetClassFedInterfacesGrew();
   }
