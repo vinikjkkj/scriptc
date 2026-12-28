@@ -74,6 +74,9 @@ const invariantRemoteFiles = [
   "packages/compiler/test/ts7/coverage.test.ts",
   "packages/compiler/test/ts7/facade.test.ts",
   "packages/compiler/test/ts7/order-parity.test.ts",
+  "packages/compiler/test/ts7/order-parity-2.test.ts",
+  "packages/compiler/test/ts7/order-parity-3.test.ts",
+  "packages/compiler/test/ts7/order-parity-4.test.ts",
   "packages/compiler/test/ts7/parity.test.ts",
   "packages/compiler/test/ts7/program.test.ts",
   "packages/compiler/test/ts7/resolver-parity.test.ts",
@@ -88,6 +91,7 @@ const invariantRemoteFiles = [
   "packages/runtime/test/regex.test.ts",
   "tests/harness/stdlib-surface.test.ts",
   "tests/harness/library-mode.test.ts",
+  "tests/harness/library-mode-c.test.ts",
   "tests/harness/library-profile.test.ts",
   "tests/harness/linux-differential.test.ts",
   "tests/harness/oci-manifest.test.ts",
@@ -150,6 +154,7 @@ const hostLaneContractPattern = [
 ].join("|");
 const hostInvariantContractFiles = [
   "tests/harness/library-mode.test.ts",
+  "tests/harness/library-mode-c.test.ts",
   "tests/harness/regex.test.ts",
 ];
 const hostInvariantContractPattern = [
