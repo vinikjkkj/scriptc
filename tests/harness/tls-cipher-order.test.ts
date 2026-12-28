@@ -1,5 +1,6 @@
 /** The suites a compiled program offers and picks when it is given no `ciphers`: Node's, in Node's order, both directions. */
 import { spawn, type ChildProcess } from "node:child_process";
+import { createConnection } from "node:net";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
@@ -43,17 +44,29 @@ function run(cmd: string, args: string[]): Run {
   return { child, port, done };
 }
 
+/** A one-connection server and one client for it. A connection can die before the server's handshake completes while the
+ * client has already succeeded (seen on Windows under load at about one pair in twenty, in Node's own pair too). The server
+ * then says LOST instead of waiting for ever. Every loss is printed, so a green log shows it, and the pair is run again:
+ * Node's own pair fails on its third loss; a pair with compiled code fails on its second, which Node's rate does not explain. */
+async function pair(which: string, serve: () => Run, connect: (port: string) => Run): Promise<{ client: string; server: string }> {
+  const allowed = which === "Node's own pair" ? 2 : 1;
+  for (let lost = 1; ; lost++) {
+    const s = serve();
+    const client = await connect(await s.port).done;
+    const server = await s.done;
+    if (!/^LOST /m.test(server)) return { client, server };
+    console.log(`LOST ${lost} in ${which}; client:\n${client}server:\n${server}`);
+    if (lost > allowed) throw new Error(`${which}: connection lost ${lost} times\n${server}`);
+  }
+}
+
 describe.each(["c", "llvm"] as const)("tls cipher order against Node (%s)", (backend) => {
   let client: string;
   let server: string;
   const peer = (...args: string[]): Run => run("node", [join(fixtures, "peer.mjs"), ...args]);
   /** Node's own answer for the pair: the reference every compiled end is compared with. */
-  const nodePair = async (version: string): Promise<string> => {
-    const s = peer("server", version);
-    const out = await peer("client", version, await s.port).done;
-    await s.done;
-    return out;
-  };
+  const nodePair = async (version: string): Promise<string> =>
+    (await pair("Node's own pair", () => peer("server", version), (port) => peer("client", version, port))).client;
   beforeAll(async () => {
     const dir = holdScratch(cacheDir, `tls-order-${backend}`);
     const build = async (name: string): Promise<string> => {
@@ -67,19 +80,26 @@ describe.each(["c", "llvm"] as const)("tls cipher order against Node (%s)", (bac
   }, 600_000);
 
   test.each(["TLSv1.3", "TLSv1.2"])("compiled client, Node server: %s", async (version) => {
-    const s = peer("server", version);
-    const out = await run(client, [await s.port]).done;
+    const ours = await pair(`compiled ${backend} client, Node server, ${version}`, () => peer("server", version), (port) => run(client, [port]));
     const reference = await nodePair(version);
-    expect(out).toBe(reference);
-    expect((await s.done).split("\n")[1] + "\n").toBe(reference);
+    expect(ours.client).toBe(reference);
+    expect(ours.server.split("\n").at(-2) + "\n").toBe(reference);
   }, 120_000);
 
   test("compiled server, Node client: TLSv1.3 and TLSv1.2", async () => {
     for (const version of ["TLSv1.3", "TLSv1.2"]) {
-      const own = run(server, []);
       const reference = await nodePair(version);
-      expect(await peer("client", version, await own.port).done).toBe(reference);
-      expect((await own.done).split("\n")[1] + "\n").toBe(reference);
+      const ours = await pair(`compiled ${backend} server, Node client, ${version}`, () => run(server, []), (port) => peer("client", version, port));
+      expect(ours.client).toBe(reference);
+      expect(ours.server.split("\n").at(-2) + "\n").toBe(reference);
+    }
+  }, 120_000);
+
+  test("a server whose connection dies before the handshake says so and ends, as Node's", async () => {
+    for (const own of [run(server, ["5000"]), peer("server", "TLSv1.3", "5000")]) {
+      const socket = createConnection({ host: "127.0.0.1", port: Number(await own.port) }, () => socket.end());
+      socket.on("error", () => {});
+      expect(await own.done).toContain("LOST no handshake within 5000");
     }
   }, 120_000);
 
