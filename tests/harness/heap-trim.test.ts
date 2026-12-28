@@ -229,7 +229,7 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
 
   test("returns what was freed after the last trim within 16 windows of quiet", async () => {
     const win = 200;
-    const env = { ...process.env, SCR_HEAP_TRIM_MS: String(win), SCR_HEAP_TRIM_STAT: "1", CHURN_TAIL_MS: "10000" };
+    const env = { ...process.env, SCR_HEAP_TRIM_MS: String(win), SCR_HEAP_TRIM_STAT: "1", CHURN_TAIL_MS: "10000", SCR_LAB_GATE: "1" };
     const child = spawn(bins["drop"]!, [], { env });
     let dropped = 0;
     const released: { at: number; kib: number }[] = [];
@@ -238,6 +238,7 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
       if (String(d).includes("dropped")) dropped = Date.now();
     });
     child.stderr.on("data", (d: Buffer) => {
+      process.stderr.write("LABGATE " + String(Date.now() - dropped) + "\n" + String(d));
       const lines = (pending + String(d)).split("\n");
       pending = lines.pop() ?? "";
       for (const w of parseWindows(lines.join("\n"))) released.push({ at: Date.now(), kib: w.released });

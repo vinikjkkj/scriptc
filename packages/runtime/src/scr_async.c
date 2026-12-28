@@ -2725,11 +2725,13 @@ static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool draine
       if (last) scr_heap_trim_owe(scr_trim_last_ms + scr_trim_every_ms);
       return false;
     }
+    if (getenv("SCR_LAB_GATE") != NULL) fprintf(stderr, "[gate] floor? cpu=%.1f mark=%.1f owed=%.0f\n", cpu, scr_trim_cpu_ms, owed);
     if (cpu - scr_trim_cpu_ms < SCR_TRIM_CPU_MS) {
       if (last) scr_heap_trim_owe(owed);
       return false;
     }
   }
+  if (getenv("SCR_LAB_GATE") != NULL) fprintf(stderr, "[gate] RUN cpu=%.1f mark=%.1f forced=%d owed=%.0f\n", cpu, scr_trim_cpu_ms, (int)scr_trim_forced, owed);
   scr_trim_cpu_ms = cpu;
   return true;
 }
@@ -2760,6 +2762,7 @@ static void scr_heap_trim(double now) {
   }
   if (scr_heap_trim_tail_ms == 0) return;
   bool last = quiet && now >= scr_heap_trim_tail_ms;
+  if (getenv("SCR_LAB_GATE") != NULL) fprintf(stderr, "[seam] now=%.0f quiet=%d last=%d tail=%.0f next=%.0f kib=%zu\n", now, (int)quiet, (int)last, scr_heap_trim_tail_ms, scr_heap_trim_next_ms, (size_t)scr_heap_commit_kib());
   if (!last && now < scr_heap_trim_next_ms) return;
   if (last) scr_heap_trim_tail_ms = 0;
   scr_heap_trim_next_ms = now + (double)win;
