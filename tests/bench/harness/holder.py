@@ -64,7 +64,10 @@ for owner in wanted:
                     parent[h] = (i, offs.get(i, [0] * 8)[pos]); queue.append(h)
         if found is None:
             holders = sorted({info(blocks[h][0])[1] + ' @ ' + info(blocks[h][0])[2] for h in blocks[t][2]})
-            paths['NO PATH to program data (held from a stack, a register or a cycle); direct holders: ' + (' ; '.join(holders) or 'none')] += 1
+            # the top of what holds it: ancestors nobody holds (a count never dropped, or a reference outside the heap), else a cycle
+            tops = sorted({info(blocks[a][0])[1] + '[' + str(blocks[a][1]) + 'B] @ ' + info(blocks[a][0])[2] for a in parent if not blocks[a][2]})
+            kinds = sorted({info(blocks[a][0])[1] + ' @ ' + info(blocks[a][0])[2] for a in parent})
+            paths['NO PATH; direct: ' + (' ; '.join(holders) or 'none') + ' || ancestors=' + str(len(parent) - 1) + (' || TOP (held by nothing in the heap): ' + ' ; '.join(tops[:5]) if tops else ' || CYCLE of: ' + ' ; '.join(kinds[:8]))] += 1
             continue
         hops, cur = [f'global {gname(glob[found])}'], found
         while parent[cur] is not None:
@@ -72,4 +75,4 @@ for owner in wanted:
             hops.append(f'{info(blocks[cur][0])[1]}[{blocks[cur][1]}B +{off}] @ {info(blocks[cur][0])[2]}'); cur = below
         paths[' -> '.join(hops[:14])] += 1
     print(f'HOLDSITE|{len(mine)} blocks|{owner[:200]}')
-    for p, c in paths.most_common(6): print(f'HOLDPATH|{c}|{p[:900]}')
+    for p, c in paths.most_common(5): print(f'HOLDPATH|{c}|{p[:1600]}')
