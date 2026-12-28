@@ -37,6 +37,7 @@ case "$step" in
     if [ -n "${LABGREP:-}" ]; then
       awk -v re="$LABGREP" '/^[A-Za-z].*[{]/ { fn = $0 } $0 ~ re && !seen[fn]++ { print "LABGREP " substr(fn, 1, 200) } END { print "LABGREP done" }' "$o"/build/*.c
     fi
+    [ -z "${NUMLOOP_LOG:-}" ] || { cut -c1-900 "$NUMLOOP_LOG" 2>/dev/null | head -20; echo "NUMLOOP done"; }
     mkdir -p "$BENCH_WORK/c"; tar -C "$o/build" --exclude='*.bin' -czf "$BENCH_WORK/c/c-$side.tar.gz" . ;;
   marg)
     echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
