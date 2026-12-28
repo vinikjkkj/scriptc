@@ -89,4 +89,9 @@ print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.v
   a=$BENCH_WORK/out/$p-base.norm.c; b=$BENCH_WORK/out/$p-cand.norm.c
   [ -s "$a" ] && [ -s "$b" ] || { echo "CEMIT DIFF $p unmeasured"; continue; }
   python3 "$BENCH_DIR/harness/fncmp.py" "$a" "$b" "$p"
+  for side in base cand; do
+    f=$BENCH_WORK/out/$p-$side.norm.c
+    echo "CEMIT TRAPS $p $side sites=$(grep -c 'scr_throw_error_msg_code(.*"SC9004")' "$f") sha=$(sha256sum < "$f" | cut -c1-16)"
+    grep -o 'scr_throw_error_msg_code(.*"SC9004")' "$f" | sed -E 's/^scr_throw_error_msg_code\([A-Z_]+, "//; s/", [0-9]+, "SC9004"\)$//' | sort | uniq -c | sort -rn | sed "s/^/CEMIT TRAP $p $side /" | cut -c1-400
+  done
 done
