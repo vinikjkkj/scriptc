@@ -33,6 +33,10 @@ case "$step" in
       (cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$WT_DIR/packages/cli/dist/main.js" build "$(ls "$o"/build/*.keep.json | head -1)" --from-kept -o "$o/$bin")
       sha256sum "$o/$bin"
     fi
+    # lab/dynmysql: LABGREP=<regex>: which functions of the emitted C have a line that matches
+    if [ -n "${LABGREP:-}" ]; then
+      awk -v re="$LABGREP" '/^[A-Za-z].*[{]/ { fn = $0 } $0 ~ re && !seen[fn]++ { print "LABGREP " substr(fn, 1, 200) } END { print "LABGREP done" }' "$o"/build/*.c
+    fi
     mkdir -p "$BENCH_WORK/c"; tar -C "$o/build" --exclude='*.bin' -czf "$BENCH_WORK/c/c-$side.tar.gz" . ;;
   marg)
     echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
