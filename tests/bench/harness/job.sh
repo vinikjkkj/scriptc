@@ -149,7 +149,7 @@ if [ -n "${ROWARMS:-}" ]; then
   chmod +x "$d"/*.bin
   # reach of the hand paths: one short run per patched binary prints its counters
   for a in a b; do $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" && (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_SCENARIOS=send_group ZAPO_BENCH_MESSAGES=50 "$d/$a.bin" 2>&1 >/dev/null | grep labrowarm | sed "s/^/ROWREACH $a /") | tee -a "$BENCH_WORK/result-summary.txt"; done
-  $BENCH_NODE "$BENCH_DIR/harness/contents.mjs" 1 "$store" node "base:$d/base.bin" "a:$d/a.bin" "b:$d/b.bin" "c:$d/c.bin" | tee -a "$BENCH_WORK/result-summary.txt"
+  $BENCH_NODE "$BENCH_DIR/harness/contents.mjs" 3 "$store" node "base:$d/base.bin" "a:$d/a.bin" "b:$d/b.bin" "c:$d/c.bin" | tee -a "$BENCH_WORK/result-summary.txt"
   rc=${PIPESTATUS[0]}
   ART="$ART" $BENCH_NODE "$BENCH_DIR/harness/arms.mjs" "$ROWARMS" "$store" "$d" "${targets[@]}" | tee -a "$BENCH_WORK/result-summary.txt"
   rc2=${PIPESTATUS[0]}
