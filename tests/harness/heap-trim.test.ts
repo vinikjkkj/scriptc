@@ -226,8 +226,9 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
   test("lets the trim after a burst through, and it gives memory back (a shut gate fails here)", async () => {
     /* Blocks of 8000 bytes: past the runtime's own string pool, so dropping them reaches free(). One survivor in twenty keeps the
      * top of the arena from returning them by itself. */
-    const { stdout, stderr } = await runArm(bins["churn"]!, 50, { CHURN_LEN: "8000", CHURN_BLOCKS: "4000" });
+    const { stdout, stderr } = await runArm(bins["churn"]!, 50, { CHURN_LEN: "8000", CHURN_BLOCKS: "4000", SCR_LAB_GATE: "1" });
     expect(stdout).toBe("churn 16000 800\ndone\n");
+    process.stderr.write("LABGATE\n" + stderr + "LABEND\n");
     expect(Math.max(0, ...parseWindows(stderr).map((w) => w.released))).toBeGreaterThanOrEqual(1024);
   }, 240_000);
 

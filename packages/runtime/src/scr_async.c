@@ -2708,6 +2708,12 @@ static bool scr_heap_trim_gated(void) {
 }
 
 static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool drained, size_t kib) {
+  if (getenv("SCR_LAB_GATE") != NULL) {
+    struct timespec p;
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &p);
+    fprintf(stderr, "[gate] now=%.0f last=%d drained=%d kib=%zu at=%.0f every=%.0f after=%zu cpu=%.1f mark=%.1f\n", now, (int)last, (int)drained, kib, scr_trim_last_ms,
+            scr_trim_every_ms, scr_trim_kib, (double)p.tv_sec * 1e3 + (double)p.tv_nsec / 1e6, scr_trim_cpu_ms);
+  }
   scr_trim_forced = drained || kib >= scr_trim_kib + SCR_TRIM_GREW_KIB;
   if (scr_trim_every_ms == 0) scr_trim_every_ms = (double)win;
   if (!scr_trim_forced && now < scr_trim_last_ms + scr_trim_every_ms) {
