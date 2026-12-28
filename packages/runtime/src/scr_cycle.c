@@ -45,6 +45,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Every heap object's first member is `size_t rc` (SCR_RC, scr_cyc_pass.h). */
 
@@ -2207,7 +2208,10 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
 #define SCR_CYC_QUIET_BACKOFF_MAX 64u
 static size_t scr_cyc_quiet_backoff = 1;
 
-void scr_lab_cyc(size_t *roots, size_t *live, size_t *backoff) { *roots = scr_nroots; *live = scr_cyc_live; *backoff = scr_cyc_quiet_backoff; } /* LAB */
+static size_t scr_lab_base, scr_lab_visited, scr_lab_passes; /* LAB: live at the end of the last pass of any kind; its walk; passes so far */
+static int scr_lab_growth_on(void) { static int on = -1; if (on < 0) on = scr_cyc_env_long("SCR_LAB_GROWTH", 0) != 0; return on; }
+static bool scr_lab_grew(void) { size_t step = scr_lab_base / 4u > 65536u ? scr_lab_base / 4u : 65536u; return scr_cyc_live >= scr_lab_base + step; }
+void scr_lab_cyc(size_t *roots, size_t *live, size_t *backoff, size_t *base) { *roots = scr_nroots; *live = scr_cyc_live; *backoff = scr_cyc_quiet_backoff; *base = scr_lab_base; } /* LAB */
 
 bool scr_collect_cycles_quiet_wanted(void) {
   static int on = -1;
@@ -2215,12 +2219,17 @@ bool scr_collect_cycles_quiet_wanted(void) {
   if (!on || scr_nroots == 0 || scr_cyc_floor == SIZE_MAX) return false;
   size_t want = scr_cyc_live / 64u;
   if (want < 1) want = 1;
-  return scr_nroots >= want * scr_cyc_quiet_backoff;
+  return scr_nroots >= want * scr_cyc_quiet_backoff || (scr_lab_growth_on() && scr_lab_grew()); /* LAB */
 }
 
 __attribute__((minsize)) void scr_collect_cycles_quiet(void) {
   size_t between = scr_cyc_backoff, roots = scr_nroots, live = scr_cyc_live;
+  size_t base = scr_lab_base, before = scr_lab_passes; /* LAB */
+  int why = (roots >= (live / 64u ? live / 64u : 1u) * scr_cyc_quiet_backoff ? 1 : 0) | (scr_lab_grew() ? 2 : 0);
+  struct timespec t0, t1;
+  clock_gettime(CLOCK_MONOTONIC, &t0);
   scr_collect_cycles();
+  clock_gettime(CLOCK_MONOTONIC, &t1);
   /* scr_cyc_repace left 1 for a pass that paid (or was too cheap to matter) */
   if (scr_cyc_backoff == 1) scr_cyc_quiet_backoff = 1;
   else if (scr_cyc_quiet_backoff < SCR_CYC_QUIET_BACKOFF_MAX) scr_cyc_quiet_backoff *= 2;
@@ -2228,6 +2237,7 @@ __attribute__((minsize)) void scr_collect_cycles_quiet(void) {
   static int stat = -1;
   if (stat < 0) stat = scr_cyc_env_long("SCR_IDLE_COLLECT_STAT", 0) != 0;
   if (stat) fprintf(stderr, "[idlecollect] roots=%zu freed=%zu live=%zu next=%zu\n", roots, live > scr_cyc_live ? live - scr_cyc_live : 0, scr_cyc_live, scr_cyc_quiet_backoff);
+  if (stat) fprintf(stderr, "[idlecollect] pass why=%d base=%zu livebefore=%zu visited=%zu us=%ld nth=%zu\n", why, base, live, scr_lab_visited, (long)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000L), before + 1u);
 }
 
 void scr_cyc_on_dead(void *obj) {
@@ -2457,6 +2467,7 @@ static void scr_collect_white(void *obj) {
 static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
   scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
+  scr_lab_visited = scr_cyc_visits; scr_lab_base = scr_cyc_live - scr_nwhite; scr_lab_passes++; /* LAB */
   scr_cyc_visits = 0;
   scr_cyc_grown_at = (scr_cyc_live - scr_nwhite) / 8u * 9u;
   scr_cyc_ext_at_pass = scr_cyc_ext_alloc;
