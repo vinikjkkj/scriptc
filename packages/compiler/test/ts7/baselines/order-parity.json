@@ -22158,6 +22158,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28237-a-typescript-file-imports-a-declaration-beside-its-javascript/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/28237-a-typescript-file-imports-a-declaration-beside-its-javascript/spec.d.ts",
+    "<repo>/tests/corpus/28237-a-typescript-file-imports-a-declaration-beside-its-javascript/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2831-comma-sequence-in-return-position.js": {
    "order": [
     "<repo>/tests/corpus/2831-comma-sequence-in-return-position.js"
