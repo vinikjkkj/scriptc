@@ -22164,6 +22164,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts": {
+    "order": [
+      "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts"
+    ],
+    "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
