@@ -1,5 +1,5 @@
 // no record with methods anywhere: the width differences of the reduced case, on main
-interface Narrow { readonly caches: { readonly retry?: (id: string) => number } }
+interface Narrow { readonly pool: { open: boolean } }
 interface Wide { pool: { open: boolean }; caches: { retry: (id: string) => number }; destroy(): Promise<void> }
 function make(): Wide {
   const pool = { open: true }
@@ -12,9 +12,10 @@ async function destroyIfSupported(value: unknown): Promise<void> {
 }
 async function run(options: { backends: Readonly<Record<string, Narrow>> }, source: Wide): Promise<void> {
   const b = options.backends['sql']!
-  console.log(Object.keys(b).join(), b.caches.retry!('a'))
-  source.caches = { retry: (_id) => 9 }
-  console.log(b.caches.retry!('a'))
+  console.log(Object.keys(b).join(), b.pool.open)
+  source.pool = { open: false }
+  console.log(b.pool.open)
+  source.pool = { open: true }
   await Promise.all(Object.values(options.backends).map((v) => destroyIfSupported(v)))
 }
 async function main() {
