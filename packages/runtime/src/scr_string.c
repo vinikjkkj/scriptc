@@ -484,7 +484,51 @@ static unsigned scr_str_ihash(const char *x, size_t nx, const char *y, size_t ny
 
 #ifdef SCR_STRHASH_CHECK
 static unsigned long long scr_strhash_uses, scr_strhash_bad, scr_strhash_tags;
+/* The distinct map keys, by their 64-bit byte hash, with the cached-hash value each was placed by: how many collide in 28 bits, and how many
+ * fall in a taken bucket of a table twice their count, new against old. */
+#define SCR_STRHASH_SEEN (1u << 22)
+static uint64_t scr_strhash_old[SCR_STRHASH_SEEN];
+static uint32_t scr_strhash_new[SCR_STRHASH_SEEN];
+static size_t scr_strhash_nkeys;
+void scr_strhash_note(const ScrStr *s, uint32_t h) {
+  uint64_t old = scr_map_hash_bytes((const unsigned char *)s->data, s->len) | 1u;
+  for (size_t i = (size_t)(old >> 1) & (SCR_STRHASH_SEEN - 1u);; i = (i + 1) & (SCR_STRHASH_SEEN - 1u)) {
+    if (scr_strhash_old[i] == old) return;
+    if (scr_strhash_old[i] == 0) {
+      if (scr_strhash_nkeys >= SCR_STRHASH_SEEN / 2) return;
+      scr_strhash_old[i] = old;
+      scr_strhash_new[i] = h;
+      scr_strhash_nkeys++;
+      return;
+    }
+  }
+}
+static int scr_strhash_cmp(const void *a, const void *b) {
+  uint32_t x = *(const uint32_t *)a, y = *(const uint32_t *)b;
+  return x < y ? -1 : x > y;
+}
+static void scr_strhash_collisions(void) {
+  size_t n = scr_strhash_nkeys, k = 0, buckets = 2, same = 0, taken_new = 0, taken_old = 0;
+  if (n == 0) return;
+  while (buckets < 2 * n) buckets *= 2;
+  uint32_t *hs = malloc(n * sizeof *hs);
+  unsigned char *a = calloc(buckets, 1), *b = calloc(buckets, 1);
+  if (!hs || !a || !b) return;
+  for (size_t i = 0; i < SCR_STRHASH_SEEN; i++) {
+    if (scr_strhash_old[i] == 0) continue;
+    hs[k++] = scr_strhash_new[i];
+    uint64_t x = (uint64_t)scr_strhash_new[i] * UINT64_C(0x9E3779B97F4A7C15);
+    size_t bn = (size_t)(x ^ (x >> 32)) & (buckets - 1), bo = (size_t)(scr_strhash_old[i] & ~(uint64_t)1) & (buckets - 1);
+    taken_new += a[bn]; a[bn] = 1;
+    taken_old += b[bo]; b[bo] = 1;
+  }
+  qsort(hs, k, sizeof *hs, scr_strhash_cmp);
+  for (size_t i = 1; i < k; i++) same += hs[i] == hs[i - 1];
+  fprintf(stderr, "STRKEYS distinct=%zu same28=%zu buckets=%zu taken_new=%zu taken_old=%zu\n", k, same, buckets, taken_new, taken_old);
+  free(hs); free(a); free(b);
+}
 __attribute__((destructor)) static void scr_strhash_report(void) {
+  scr_strhash_collisions();
   fprintf(stderr, "STRHASH tags=%llu cached_uses=%llu mismatches=%llu\n", scr_strhash_tags, scr_strhash_uses, scr_strhash_bad);
 }
 #endif
@@ -631,6 +675,13 @@ static void scr_str_intern_forget(ScrStr *s) {
     }
   }
 }
+
+/* Before an append in place: the capacity comes back and the hash goes, with the table entry that was filed under it. */
+static inline void scr_str_unhash(ScrStr *s) {
+  if (scr_str_weak_live) scr_str_intern_forget(s);
+  scr_str_untag(s);
+}
+
 
 /* Drop every reference the table holds. A cache reference is not a program
  * reference: dropping the whole table can change WHEN a string is freed and
@@ -1583,6 +1634,7 @@ ScrStr *scr_str_concat(ScrStr *a, ScrStr *b) {
    * concat chains (`a + b + c`, template literals), where each intermediate
    * result reaches the next concat as a sole-reference temp. Any string
    * with rc > 1 might be aliased and is copied, never mutated. */
+  if (__builtin_expect(scr_str_hashed(a), 0) && a->rc == 1) scr_str_unhash(a);
   if (a->rc == 1 && a != b && a->cap >= newlen && a->cap < SCR_STR_HASH_BASE) {
     /* THE WEAK TABLE AND THIS ARM ARE THE ONE DANGEROUS PAIR IN THIS FILE.
      * With OWNING entries an interned string has rc >= 2, so this arm can
@@ -1712,6 +1764,7 @@ static ScrStr *scr_str_concat_n(ScrStr *const *ops, size_t n) {
       if (scr_str_halved(ops[i])) return scr_str_join_halves(ops, n);
   }
   ScrStr *a = ops[0];
+  if (__builtin_expect(scr_str_hashed(a), 0) && a->rc == 1) scr_str_unhash(a);
   if (a->rc == 1 && a->cap >= total && a->cap < SCR_STR_HASH_BASE) return scr_str_concat_fold(ops, n);
   if (total <= SCR_STR_INTERN_MAXLEN) return scr_str_concat_short(ops, n, total);
   const bool memo = total >= SCR_STR_MEMO_MIN && total <= SCR_STR_MEMO_MAX;

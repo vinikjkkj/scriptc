@@ -211,7 +211,12 @@ static inline uint64_t scr_map_mix(uint64_t h, uint64_t w) {
 
 /* A string key hashes by the value the string caches; the multiply spreads it over the bits the table takes. */
 uint64_t scr_map_hash_strkey(ScrStr *k) {
-  uint64_t h = (uint64_t)scr_str_hash(k) * UINT64_C(0x9E3779B97F4A7C15);
+  uint32_t cached = scr_str_hash(k);
+#ifdef SCR_STRHASH_CHECK
+  void scr_strhash_note(const ScrStr *s, uint32_t h);
+  scr_strhash_note(k, cached);
+#endif
+  uint64_t h = (uint64_t)cached * UINT64_C(0x9E3779B97F4A7C15);
   return h ^ (h >> 32);
 }
 
