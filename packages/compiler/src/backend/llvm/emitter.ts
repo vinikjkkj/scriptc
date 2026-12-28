@@ -61,6 +61,7 @@
  * the island surface (jsval/jsExit — the engine bridge).
  */
 import { BORROW_SUFFIX, borrowedParams } from "../../ir/borrow-params.js";
+import { rawReceivers } from "../../ir/f64-raw.js";
 import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
 import { ul, type UnionOf } from "./union-rep.js";
 import { constantLiteralKeys, distinctKeys } from "../kindgate.js";
@@ -277,11 +278,12 @@ export function emitLlvmModule(mod: IrModule, stats?: LlvmEmitStats, audit = fal
   return emitLlvmBlocks(mod, stats, audit).join("\n");
 }
 
-export function emitLlvmBlocks(mod: IrModule, stats?: LlvmEmitStats, audit = false): string[] {
+export function emitLlvmBlocks(mod: IrModule, stats?: LlvmEmitStats, audit = false, kernelClones = false): string[] {
   resetSrcSiteCache();
   setDynOrderPlan(orderRecordPlanCached(mod.classes ?? []));
   setDynInspExt(moduleUsesInspColors(mod));
   const e = new LlEmitter(mod, audit);
+  e.kernelClones = kernelClones;
   const out = e.emit();
   // An audit (--sanitize) build keeps the runtime's own adapters: scr_arr_retain checks the dead-source tombstone there.
   if (!audit) inlineRuntimeBlocks(out);
@@ -2387,6 +2389,10 @@ export class LlEmitter {
     return (this.dynViewMemo ??= moduleUsesDynView(this.mod));
   }
 
+  /** The target takes an ifunc and AVX2 clones (x86-64 glibc): guarded numeric kernels are emitted twice. */
+  kernelClones = false;
+  private usedKernelClones = false;
+
   constructor(private readonly mod: IrModule, private readonly audit: boolean = false) {
     for (const fn of mod.functions) this.fnByName.set(fn.name, fn);
     // The stackless admission, computed ONCE. `coroPlans` is the backend-
@@ -3353,7 +3359,7 @@ export class LlEmitter {
       // LIBRARY mode: no @main — the profile-declared external
       // symbols instead, from the same IR facts the C emission consumes.
       appendAll(out, this.emitLibDefs(globals, globalReleaseLines, stamps));
-      out.push(`attributes #0 = { sanitize_address }`, `attributes #9 = { cold noinline }`, ``);
+      out.push(`attributes #0 = { sanitize_address }`, `attributes #9 = { cold noinline }`, ...this.kernelAttrs(), ``);
       return rewrittenBlocks(out);
     }
     out.push(
@@ -3531,6 +3537,7 @@ export class LlEmitter {
       // emitted functions too (the runtime TUs get theirs from clang).
       `attributes #0 = { sanitize_address }`,
       `attributes #9 = { cold noinline }`,
+      ...this.kernelAttrs(),
       ``,
     );
     return rewrittenBlocks(out);
@@ -7888,7 +7895,9 @@ export class LlEmitter {
     const mask = borrowedParams(this.mod).get(fn.name);
     const attrs = `${FN_ATTRS}${fn.cold ? " #9" : ""}`;
     const symbol = `${mangleFunction(fn.name)}${mask === undefined ? "" : BORROW_SUFFIX}`;
-    const define = `define internal ${ret} @${symbol}(${params.join(", ")}) ${attrs} { ; ${fn.name}\n${B.render()}\n}`;
+    const text = B.render();
+    const body = (name: string, extra: string): string => `define internal ${ret} @${name}(${params.join(", ")}) ${attrs}${extra} { ; ${fn.name}\n${text}\n}`;
+    const define = this.kernelClones && rawReceivers(fn).length > 0 ? this.clonedKernel(symbol, ret, fn, body) : body(symbol, "");
     if (mask === undefined) return define;
     // The owning symbol of a function with borrowed parameters: call the body, then drop the references the caller moved in.
     const call = `call ${ret} @${symbol}(${params.join(", ")})`;
@@ -7899,6 +7908,31 @@ export class LlEmitter {
     });
     lines.push(ret === "void" ? `  ret void` : `  ret ${ret} %r`, `}`);
     return `${define}\n\n${lines.join("\n")}`;
+  }
+
+  private kernelAttrs(): string[] {
+    return this.usedKernelClones ? [`attributes #10 = { "target-features"="+avx2" }`] : [];
+  }
+
+  /** A guarded numeric kernel (ir/f64-raw.ts) as two clones and an ifunc: the loader picks once, AVX2 (no FMA) where the CPU has it. The C lane
+   * spells the same thing with SCR_KERNEL_CLONES. x86-64 glibc only (the caller's `kernelClones`). */
+  private clonedKernel(symbol: string, ret: string, fn: IrFunction, body: (name: string, extra: string) => string): string {
+    this.usedKernelClones = true;
+    this.declare(`declare void @__cpu_indicator_init()`);
+    this.declare(`@__cpu_model = external dso_local global { i32, i32, i32, [1 x i32] }`);
+    const types = fn.params.map((p) => this.llType(p.type)).join(", ");
+    const resolver = [
+      `define internal ptr @${symbol}.resolve() {`,
+      `entry:`,
+      `  call void @__cpu_indicator_init()`,
+      `  %f = load i32, ptr getelementptr inbounds ({ i32, i32, i32, [1 x i32] }, ptr @__cpu_model, i32 0, i32 3, i32 0)`,
+      `  %b = and i32 %f, 1024 ; FEATURE_AVX2`,
+      `  %c = icmp ne i32 %b, 0`,
+      `  %r = select i1 %c, ptr @${symbol}.avx2, ptr @${symbol}.default`,
+      `  ret ptr %r`,
+      `}`,
+    ].join("\n");
+    return [body(`${symbol}.default`, ""), body(`${symbol}.avx2`, " #10"), `@${symbol} = internal ifunc ${ret} (${types}), ptr @${symbol}.resolve`, resolver].join("\n\n");
   }
 
   // ── statements ──────────────────────────────────────────────────────────
