@@ -25,9 +25,10 @@ async function main(): Promise<void> {
   const one = await get("g");
   const two = await get("g");
   if (!one || !two) return;
-  console.log("identity", one === two, one === records.get("g"));
   const stored = records.get("g");
   if (!stored) return;
+  const narrow: Snapshot = stored;
+  console.log("identity", one === two, one === narrow);
   stored.updatedAtMs = 2;
   console.log("later write to stored", one.updatedAtMs, two.updatedAtMs);
   one.userJid = "h";
