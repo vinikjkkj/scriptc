@@ -318,12 +318,12 @@ int posix_memalign(void **out, size_t a, size_t n) {
 void *mmap(void *a, size_t n, int prot, int flags, int fd, off_t off) {
   long r = syscall(SYS_mmap, a, n, prot, flags, fd, off);
   void *p = r == -1 ? MAP_FAILED : (void *)r;
-  if (p != MAP_FAILED && (flags & MAP_ANONYMOUS) && (prot & PROT_WRITE)) add(p, n, 1);
+  if (p != MAP_FAILED && (flags & MAP_ANONYMOUS) && (prot & PROT_WRITE)) { del(p); add(p, n, 1); }
   return p;
 }
 int mprotect(void *a, size_t n, int prot) {
   int r = (int)syscall(SYS_mprotect, a, n, prot);
-  if (r == 0 && (prot & PROT_WRITE)) add(a, n, 1);
+  if (r == 0 && (prot & PROT_WRITE)) { del(a); add(a, n, 1); } /* a recommit of the same region replaces its entry */
   return r;
 }
 int munmap(void *a, size_t n) { del(a); return (int)syscall(SYS_munmap, a, n); }
