@@ -210,6 +210,24 @@ if [ -n "${STEADY:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/steady.mjs" "${STEADY/+/,}" 3 "$store" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   CYC=${CYCSIZES:-2000+8000}
   $BENCH_NODE "$BENCH_DIR/harness/growth.mjs" "${CYC/+/,}" "$store" "cyc:$o/messaging-$store-$BACKEND-cyc.bin" | tee -a "$BENCH_WORK/result-summary.txt"
+  # RCSITES=<lo+hi>: release calls by call site on send_group (two callgrind runs of a -g build), then the peak of live strings
+  if [ -n "${RCSITES:-}" ]; then
+    lo=${RCSITES%+*} hi=${RCSITES#*+}
+    EXTRA_ARGS="--keep-c" SCRIPTC_PROF_CFLAGS="-g" SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -dbg || exit 3
+    chmod +x "$o/messaging-$store-$BACKEND-dbg.bin"
+    for n in "$lo" "$hi"; do
+      (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$n ZAPO_BENCH_SCENARIOS=send_group valgrind --tool=callgrind --compress-strings=no --compress-pos=no --callgrind-out-file="$o/rc-$n.cg" "$o/messaging-$store-$BACKEND-dbg.bin" > /dev/null 2> "$o/rc-$n.err")
+      echo "RCSITES run msgs=$n exit=$? $(grep -m1 '^summary' "$o/rc-$n.cg")" | tee -a "$BENCH_WORK/result-summary.txt"
+    done
+    python3 -I "$BENCH_DIR/harness/rcsites.py" "$o/rc-$lo.cg" "$o/rc-$hi.cg" $((hi - lo)) "$o/build" | tee -a "$BENCH_WORK/result-summary.txt"
+    cp "$o"/build/*-dbg.bin.c "$ART/" 2>/dev/null || cp "$o"/build/*.c "$ART/" 2>/dev/null || true
+    sed -i 's/^  scr_live_strings++;$/  if (++scr_live_strings > scr_live_strings_peak) scr_live_strings_peak = scr_live_strings;/; s/^static long scr_live_strings = 0;$/static long scr_live_strings = 0, scr_live_strings_peak = 0;\n__attribute__((destructor)) static void scr_live_peak_report(void) { fprintf(stderr, "LIVESTR peak=%ld\\n", scr_live_strings_peak); }/' "$WT_DIR/packages/runtime/src/scr_string.c"
+    grep -c scr_live_strings_peak "$WT_DIR/packages/runtime/src/scr_string.c"
+    SCRIPTC_RC_AUDIT=1 SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -audit || exit 3
+    for n in "$lo" "$hi"; do
+      (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$n ZAPO_BENCH_SCENARIOS=send_group "$o/messaging-$store-$BACKEND-audit.bin" > /dev/null 2> "$o/live-$n.err"); echo "LIVESTR msgs=$n exit=$? $(grep -m1 'LIVESTR' "$o/live-$n.err")" | tee -a "$BENCH_WORK/result-summary.txt"
+    done
+  fi
   exit 0
 fi
 # lab/cpucore: GROWTH=<lo,hi> (message counts, "," written as +) profiles per message what grows with the session, then stops
