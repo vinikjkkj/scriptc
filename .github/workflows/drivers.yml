@@ -88,12 +88,14 @@ jobs:
             packages/cli/dist
             packages/compiler/dist
           key: ${{ steps.dist.outputs.cache-primary-key }}
-      - uses: actions/cache/restore@v4
+      # One entry per runtime content and OS, written by the first rows run that has none. A new entry per run filled
+      # the repository's 10 GB and pushed main's test caches toward eviction; the runtime objects are the costly part.
+      - id: cas
+        uses: actions/cache/restore@v4
         with:
           path: .rows-cas
-          key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}-${{ github.run_id }}
+          key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}
           restore-keys: |
-            rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}-
             rows-cas-${{ runner.os }}-
       # The branch defects that only showed in a full CI: order-parity baselines, the flags-and-env table, the .text size pins (Linux and Windows).
       - name: Pre-flight
@@ -124,10 +126,10 @@ jobs:
           extra=(); case " $FLAGS " in *" san "*) extra=(--san) ;; esac
           node .rig/tests/lab/rows.mjs --rows "$ROWS" --files "$FILES" "${extra[@]}"
       - uses: actions/cache/save@v4
-        if: always()
+        if: always() && steps.cas.outputs.cache-hit != 'true' && (inputs.rows != '' || inputs.files != '')
         with:
           path: .rows-cas
-          key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}-${{ github.run_id }}
+          key: rows-cas-${{ runner.os }}-${{ hashFiles('packages/runtime/**') }}
       - name: ESLint on the touched sources
         if: (success() || failure()) && contains(inputs.flags, 'lint') && matrix.os != 'windows-latest'
         run: |
