@@ -70,6 +70,8 @@ const SHAPE_FIELD_ROLE: Record<keyof IrRecordShape, "identity" | "later-pass" | 
   keyListAll: "later-pass",
   view: "identity",
   canon: "later-pass",
+  wider: "later-pass",
+  pad: "later-pass",
   genResult: "identity",
 };
 
