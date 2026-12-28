@@ -128,10 +128,12 @@ describe("corpusSlice", () => {
     expect([...union].sort()).toEqual([...keys].sort());
   });
 
-  test.for([2, 3, 20])("every part is non-empty under a %i-way CI shard", (shards) => {
+  test.for([2, 3, 20, 28])("every part is non-empty under a %i-way CI shard", (shards) => {
+    // about the corpus's size: 1000 keys over 28 x 8 cells leaves one empty by chance, while correlated hashes leave cells empty at any size
+    const many = Array.from({ length: 4000 }, (_, i) => `program-${i}.ts`);
     for (let s = 1; s <= shards; s++) {
       for (let p = 1; p <= 8; p++) {
-        const got = corpusSlice(keys, (k) => k, p, 8, { index: s, count: shards });
+        const got = corpusSlice(many, (k) => k, p, 8, { index: s, count: shards });
         expect(got.length, `part ${p}/8 of shard ${s}/${shards} is empty`).toBeGreaterThan(0);
       }
     }
