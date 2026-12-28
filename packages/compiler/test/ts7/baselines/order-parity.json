@@ -22151,6 +22151,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28212-a-loop-over-dynamic-offsets-runs-with-numbers-and-leaves-when-one-is-not/main.ts": {
+   "order": [
+    "<repo>/tests/corpus/28212-a-loop-over-dynamic-offsets-runs-with-numbers-and-leaves-when-one-is-not/lib.d.ts",
+    "<repo>/tests/corpus/28212-a-loop-over-dynamic-offsets-runs-with-numbers-and-leaves-when-one-is-not/main.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/main.ts": {
    "order": [
     "<repo>/tests/corpus/28220-a-call-site-in-an-arm-that-does-not-run-on-every-pass-releases-what-that-pass-made/lib.d.ts",
