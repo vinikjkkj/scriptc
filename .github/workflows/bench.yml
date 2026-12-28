@@ -128,7 +128,7 @@ jobs:
             shards="[$(seq -s, 1 "${BASH_REMATCH[1]}")]"; pairs=${BASH_REMATCH[2]}
           fi
           for e in ${EXTRAS//,/ }; do
-            case "$e" in dbg|prof|audit|asan) extras+=("\"$e\"") ;; *) echo "unknown extra: $e"; exit 1 ;; esac
+            case "$e" in dbg|prof|audit|asan|ir|cost) extras+=("\"$e\"") ;; *) echo "unknown extra: $e"; exit 1 ;; esac
           done
           echo "shards=$shards" >> "$GITHUB_OUTPUT"
           echo "pairs=$pairs" >> "$GITHUB_OUTPUT"
@@ -211,6 +211,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
+      - name: Tools (lld, for the lab link-time arm)
+        run: sudo apt-get update -q && sudo apt-get install -y -q lld && ld.lld --version
       - name: Build the compiler(s) under test
         run: |
           set -eu
@@ -318,6 +320,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
+      - name: Tools (lld, for the lab link-time arm)
+        run: sudo apt-get update -q && sudo apt-get install -y -q lld && ld.lld --version
       - name: Build the compiler under test
         run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
       - uses: actions/cache@v4
@@ -565,13 +569,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
+      - name: Tools (lld, for the lab link-time arm)
+        run: sudo apt-get update -q && sudo apt-get install -y -q lld && ld.lld --version
       - name: Build the compiler under test
         run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
       - name: Tools
         run: |
           sudo apt-get update -q
           case "${{ matrix.kind }}" in
-            dbg) sudo apt-get install -y -q valgrind ;;
+            dbg|ir) sudo apt-get install -y -q valgrind ;;
+            cost) sudo apt-get install -y -q time ;;
             prof) sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
                   sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 ;;
           esac

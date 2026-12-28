@@ -26,7 +26,14 @@ case "$step" in
   build)
     o=$BENCH_WORK/out/$side
     SCC_CLI=$WT_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain
-    mkdir -p "$BENCH_WORK/c"; tar -C "$o/build" --exclude='*.bin' -czf "$BENCH_WORK/c/c-$side.tar.gz" . ;;
+    mkdir -p "$BENCH_WORK/c"; tar -C "$o/build" --exclude='*.bin' -czf "$BENCH_WORK/c/c-$side.tar.gz" .
+    # is the link mode real: size, the linker named in .comment, and whether two runtime functions are still called
+    x=$o/$bin; t=$(mktemp); cp "$x" "$t"; strip "$t"
+    echo "LTOCHECK $side size=$(stat -c %s "$x") stripped=$(stat -c %s "$t") linker=$(readelf -p .comment "$x" | grep -oE 'LLD [0-9.]+' | head -1)"; rm -f "$t"
+    objdump -d --no-show-raw-insn "$x" > "$x.dis"
+    for f in scr_arr_get_ref scr_str_utf16_len scr_str_index_of scr_str_release scr_cyc_alloc_k scr_map_find; do
+      echo "LTOCHECK $side $f defined=$(nm --defined-only "$x" | grep -cE " $f(\.[A-Za-z0-9_.]+)?$") callsites=$(grep -cE "(call|jmp)[a-z]* +[0-9a-f]+ <$f(\.[^>]*)?>" "$x.dis")"
+    done; rm -f "$x.dis" ;;
   marg)
     echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
     sizes=${MARG:-2000+4000}; arms=()
@@ -35,16 +42,31 @@ case "$step" in
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
   extra)
     o=$BENCH_WORK/out/$side; x=$o/x-$kind.bin; mkdir -p "$o"
-    if [ "$kind" = asan ]; then
+    if [ "$kind" = cost ]; then
+      # the C compiler step alone, on one machine: this compiler with the lab link mode off, then with its default; fresh caches
+      [ "$side" = cand ] || { echo "cost runs on the candidate only"; exit 0; }
+      real=$(command -v clang); mkdir -p "$o/shim"
+      printf '%s\n' '#!/bin/bash' 'k=link; for a in "$@"; do [ "$a" = -c ] && k=compile; done' "exec /usr/bin/time -a -o \"\$CC_TIMES\" -f \"CCT kind=\$k kb=%M s=%e\" $real \"\$@\"" > "$o/shim/clang"; chmod +x "$o/shim/clang"
+      for r in 1 2; do for mode in off default; do
+        rm -rf "$o/build" "$o/cache-cost"; mkdir -p "$o/build"; tar -C "$o/build" -xzf "$BENCH_WORK/c/c-$side.tar.gz"
+        export CC_TIMES=$ART/cct-$mode-$r.txt; m=$mode; [ "$m" = default ] && m=
+        (cd "$ZB_APP" && PATH="$o/shim:$PATH" CCACHE_DISABLE=1 SCRIPTC_CACHE_DIR=$o/cache-cost SCRIPTC_LAB_LTO=$m /usr/bin/time -o "$ART/cost-$mode-$r.time" -f "wall_s=%e max_kb=%M" $BENCH_NODE "$WT_DIR/packages/cli/dist/main.js" build "$(ls "$o"/build/*.keep.json | head -1)" --from-kept -o "$o/x-cost.bin")
+        echo "COST mode=$mode rep=$r $(cat "$ART/cost-$mode-$r.time") size=$(stat -c %s "$o/x-cost.bin") $(awk '/^CCT/{split($3,k,"=");split($4,s,"=");if($2=="kind=link"){ln++;ls+=s[2];if(k[2]>lk)lk=k[2]}else{cn++;cs+=s[2];if(k[2]>ck)ck=k[2]}}END{printf "links=%d link_s=%.1f link_max_kb=%d compiles=%d compile_cpu_wall_s=%.1f compile_max_kb=%d",ln,ls,lk,cn,cs,ck}' "$CC_TIMES")"
+      done; done
+      exit 0
+    elif [ "$kind" = asan ]; then
       EXTRA_ARGS="--sanitize" SCC_CLI=$WT_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -asan
       x=$o/messaging-$store-$BACKEND-asan.bin
     else
       mkdir -p "$o/build"; tar -C "$o/build" -xzf "$BENCH_WORK/c/c-$side.tar.gz"
-      case "$kind" in dbg) f="-g -fno-inline" ;; prof) f="-g" ;; audit) f="-DSCR_RC_AUDIT" ;; *) echo "unknown extra: $kind"; exit 2 ;; esac
+      case "$kind" in dbg) f="-g -fno-inline" ;; ir) f="-g" ;; prof) f="-g" ;; audit) f="-DSCR_RC_AUDIT" ;; *) echo "unknown extra: $kind"; exit 2 ;; esac
       (cd "$ZB_APP" && SCRIPTC_PROF_CFLAGS="${SCRIPTC_PROF_CFLAGS:-} $f" $BENCH_NODE "$WT_DIR/packages/cli/dist/main.js" build "$(ls "$o"/build/*.keep.json | head -1)" --from-kept -o "$x")
     fi
     run() { local n=$1; shift; (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$n ZAPO_BENCH_SCENARIOS=send_group "$@"); }
     case "$kind" in
+      ir)
+        for n in 100 200; do run "$n" valgrind --tool=callgrind --compress-strings=no --compress-pos=no --callgrind-out-file="$ART/cg-$side-$n" "$x" > /dev/null; echo "SPLIT $side ir msgs=$n $(grep -m1 '^summary' "$ART/cg-$side-$n")"; done
+        python3 "$BENCH_DIR/harness/cgsum.py" "$ART/cg-$side-100" "$ART/cg-$side-200" "$ART/irfn-$side.txt" ;;
       dbg)
         for n in 100 200; do run "$n" valgrind --tool=callgrind --compress-strings=no --compress-pos=no --callgrind-out-file="$ART/cg-$side-$n" "$x" > /dev/null; echo "SPLIT $side dbg msgs=$n $(grep -m1 '^summary' "$ART/cg-$side-$n")"; done ;;
       prof)
