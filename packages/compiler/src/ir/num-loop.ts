@@ -13,6 +13,7 @@
  *    iteration does (reached through trailing `if` arms and blocks), or does not write it at all;
  *  - at least one of them is written;
  *  - the body has no `break`, `continue`, `await`, `yield` or `try`, and no closure in it captures one of those locals. */
+import { appendFileSync } from "node:fs";
 import { BOOL, DYN, F64, type IrExpr, type IrFunction, type IrModule, type IrStmt, type SrcLoc } from "./nodes.js";
 
 type Node = Record<string, unknown>;
@@ -196,6 +197,12 @@ export function numLoopPass(mod: IrModule): void {
     walk(fn.body);
     for (const loop of found) {
       const p = plan(fn, loop);
+      const lg = process.env["NUMLOOP_LOG"];
+      if (lg !== undefined && /executeStart|walk/.test(fn.name)) {
+        const kinds: string[] = [];
+        visit(loop.body, (r) => { if (REFUSED.has(r["kind"] as string) || r["kind"] === "closure" || r["kind"] === "assign" || r["kind"] === "assignExpr" || r["kind"] === "incDec") kinds.push(`${r["kind"]}:${String(r["localId"] ?? "")}:${String((r["captures"] as string[] | undefined) ?? "")}`); });
+        appendFileSync(lg, `NUMLOOP ${fn.name} plan=${p === null ? "no" : "yes"} labels=${String(loop.labels)} cond=${JSON.stringify(loop.cond, (key, v: unknown) => (key === "loc" || key === "type" ? undefined : v))} locals=${JSON.stringify(fn.locals.filter((l) => /start|end/.test(l.id)))} kinds=${kinds.join(" ")}\n`);
+      }
       if (p === null) continue;
       const next = rewrite(fn, loop, p) as unknown as Node;
       const node = loop as unknown as Node;
