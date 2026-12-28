@@ -23,5 +23,5 @@ for (const key of ["k", "p"]) {
   const narrow = get(key);
   rename(narrow);
   console.log(records.get(key)?.name, narrow?.name, records.get(key)?.count);
-  console.log(JSON.stringify(narrow));
+  if (narrow) console.log(JSON.stringify(narrow));
 }
