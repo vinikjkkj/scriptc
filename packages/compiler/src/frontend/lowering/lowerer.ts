@@ -12220,6 +12220,13 @@ export class Lowerer {
       }
       case "width": {
         if (dst.kind !== "record" || value.type.kind !== "record") throw new Error("lowerer bug: width lift shape");
+        // A nested flow that would drop a method takes the struct view when the pair allows one, as a direct flow does.
+        const from = this.shapes.get(value.type.shapeId);
+        const to = this.shapes.get(dst.shapeId);
+        if (from !== undefined && to !== undefined && this.dropsFunctionMember(from, to)) {
+          const viewed = this.viewConversion(value, dst);
+          if (viewed !== null) return viewed;
+        }
         const helper = this.recordWidthHelper(value.type.shapeId, dst.shapeId, loc);
         if (!helper) throw new Error("lowerer bug: planned width lift failed to intern");
         this.censusSite(value.type.shapeId, dst.shapeId, loc, value);
