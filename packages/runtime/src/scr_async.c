@@ -2682,6 +2682,10 @@ static void scr_rom_drop(double now) {
 }
 #endif /* __linux__ && __GLIBC__ */
 
+/* LAB trim gate. SCR_TRIM_CPU_MS=X: a due trim is skipped unless the process used X ms of CPU since the last one. SCR_TRIM_SPACE=1: after a trim that
+ * released under 256 KiB the next one is deferred (1, 2, 4, 8 windows), never dropped. Both yield to a drain that freed something. */
+size_t scr_lab_drains = 0; /* drains that did their work */
+void scr_lab_free_bufs(void);
 static void scr_heap_trim(double now) {
   size_t win = scr_heap_trim_ms();
   if (win == 0) return; /* trim off: the pre-trim runtime, exactly */
@@ -2697,11 +2701,47 @@ static void scr_heap_trim(double now) {
   if (!last && now < scr_heap_trim_next_ms) return;
   if (last) scr_heap_trim_tail_ms = 0;
   scr_heap_trim_next_ms = now + (double)win;
-  scr_heap_trims++;
 
   bool stat = scr_heap_trim_stat();
   size_t before = 0, after = 0, largest = 0, us = 0;
-  if (last && scr_idle_drain_hook != NULL) scr_idle_drain_hook(); /* the quiet window has passed: what it frees, the trim below returns */
+  bool drained = false;
+  static int cpu_ms = -1, space, bufs;
+  if (cpu_ms < 0) {
+    const char *x = getenv("SCR_TRIM_CPU_MS"), *sp = getenv("SCR_TRIM_SPACE"), *fb = getenv("SCR_LAB_FREE_BUFS");
+    cpu_ms = x != NULL ? atoi(x) : 0;
+    space = sp != NULL && sp[0] == '1';
+    bufs = fb != NULL && fb[0] == '1';
+  }
+  if (last && scr_idle_drain_hook != NULL) {
+    size_t d = scr_lab_drains;
+    scr_idle_drain_hook(); /* the quiet window has passed: what it frees, the trim below returns */
+    drained = scr_lab_drains != d;
+    if (bufs) scr_lab_free_bufs();
+  }
+#if defined(__GLIBC__)
+  static double cpu_at, trimmed_at, interval;
+  static size_t kib_after;
+  struct timespec pc = {0, 0};
+  double cpu_now = 0;
+  if (cpu_ms > 0) {
+    clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &pc);
+    cpu_now = (double)pc.tv_sec * 1e3 + (double)pc.tv_nsec / 1e6;
+    if (!drained && cpu_now - cpu_at < (double)cpu_ms) return;
+    cpu_at = cpu_now;
+  }
+  bool grew = false;
+  if (space) {
+    size_t kib = scr_heap_commit_kib();
+    grew = kib >= kib_after + 1024;
+    if (interval == 0) interval = (double)win;
+    if (!drained && !grew && now < trimmed_at + interval) {
+      if (last) scr_heap_trim_tail_ms = scr_heap_trim_next_ms = trimmed_at + interval; /* deferred: one more wake, then trim */
+      return;
+    }
+    before = kib;
+  }
+#endif
+  scr_heap_trims++;
 
 #ifdef _WIN32
   LARGE_INTEGER qf, q0, q1;
@@ -2738,6 +2778,13 @@ static void scr_heap_trim(double now) {
       clock_gettime(CLOCK_MONOTONIC, &t0);
     }
     malloc_trim(0);
+    if (space) {
+      size_t a = scr_heap_commit_kib();
+      trimmed_at = now;
+      kib_after = a;
+      if (drained || grew || (before > a && before - a >= 256)) interval = (double)win;
+      else interval = interval * 2 > 8.0 * (double)win ? 8.0 * (double)win : interval * 2;
+    }
     if (stat) {
       clock_gettime(CLOCK_MONOTONIC, &t1);
       after = scr_heap_commit_kib();

@@ -704,6 +704,8 @@ static void scr_dyn_idle_drain(void) {
   static bool min_read;
   if (!min_read) { const char *m = getenv("SCR_IDLE_DRAIN_MIN"); if (m != NULL) min = (size_t)atol(m); min_read = true; }
   if (scr_dyn_idle_held() < left + min) return;
+  extern size_t scr_lab_drains;
+  scr_lab_drains++;
   SCR_LAB_OWN();
 #ifdef SCR_LAB_ASAN
   static bool planted;

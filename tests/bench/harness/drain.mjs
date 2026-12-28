@@ -1,7 +1,7 @@
 // drain.mjs <program> <bin> <out-dir> (LAB): the same binary with the idle drain off | on, beside Node: resident at the idle points, CPU of each burst,
 // the first sixty sends after the long idle, a minute of sends at four gaps. mysql also gets a heap walk at point 6, off | on.
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, existsSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdirSync, existsSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { point, cpu, table } from './procstat.mjs'
 const [program, plain, out] = process.argv.slice(2)
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
@@ -14,6 +14,8 @@ async function run(arm, cmd, args, extra, onPoint) {
   const r = { arm, points: {}, cpu: {}, lat: [], drains: {}, wakes: {}, trims: {} }
   let win = 'startup', tail = '', etail = ''
   const open = {}
+  let sampler
+  r.avg = {}
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
@@ -29,6 +31,11 @@ async function run(arm, cmd, args, extra, onPoint) {
     if (m) {
       const [, kind, name, edge] = m
       win = edge === 'begin' ? name : `after_${name}`
+      clearInterval(sampler)
+      if (edge === 'begin' && kind === 'MARK' && /^t\d+$/.test(name)) {
+        const xs = []
+        sampler = setInterval(() => { try { xs.push(Number(readFileSync(`/proc/${p.pid}/status`, 'utf8').match(/VmRSS:\s+(\d+)/)[1])); r.avg[name] = Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) } catch {} }, 1000)
+      }
       try {
         if (edge === 'begin') open[name] = { ...cpu(p.pid), at: Date.now() }
         else if (open[name]) { const c = cpu(p.pid); r.cpu[name] = { tick: c.tick - open[name].tick, sched: c.sched - open[name].sched, wall: Date.now() - open[name].at } }
@@ -47,14 +54,18 @@ async function run(arm, cmd, args, extra, onPoint) {
   }
   p.stdout.on('data', (d) => { const lines = (tail + d.toString()).split('\n'); tail = lines.pop(); lines.forEach(seen) })
   const code = await new Promise((res) => p.on('exit', (c, s) => res(c ?? s)))
+  clearInterval(sampler)
   console.log(`run ${arm}: exit=${code} points=${Object.keys(r.points).length} lat=${r.lat.length}`)
   console.log(`RUN ${JSON.stringify({ ...r, points: Object.fromEntries(Object.entries(r.points).map(([k, v]) => [k, [v.rss, v.hwm]])) })}`)
   return r
 }
 const on = { SCR_IDLE_DRAIN: '1', SCR_IDLE_DRAIN_STAT: '1' }
+const ARMS = { off: {}, on, 'on-x10': { ...on, SCR_TRIM_CPU_MS: '10' }, 'on-x20': { ...on, SCR_TRIM_CPU_MS: '20' }, 'on-space': { ...on, SCR_TRIM_SPACE: '1' },
+  'on-space-bufs': { ...on, SCR_TRIM_SPACE: '1', SCR_LAB_FREE_BUFS: '1' }, 'off-x20': { SCR_TRIM_CPU_MS: '20' }, 'off-space': { SCR_TRIM_SPACE: '1' } }
 process.env.SCR_HEAP_TRIM_STAT = '1' // both arms: the trim's own time
 const runs = []
-for (let i = 0; i < REPS; i++) for (const a of i % 2 ? ['on', 'off'] : ['off', 'on']) runs.push(await run(a, plain, [], a === 'on' ? on : {}))
+const names = Object.keys(ARMS)
+for (let i = 0; i < REPS; i++) for (const a of i % 2 ? [...names].reverse() : names) runs.push(await run(a, plain, [], ARMS[a]))
 runs.push(await run('node', NODE, ['--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], {}))
 const syms = spawnSync('nm', ['-n', '--defined-only', plain], { maxBuffer: 1 << 28 }).stdout.toString().split('\n').map((l) => l.split(' ')).filter((f) => f.length === 3).map((f) => [parseInt(f[0], 16), f[2]])
 const base = syms.find((s) => s[1] === 'scr_loop_run')?.[0] ?? 0
@@ -62,7 +73,7 @@ const nameOf = (a) => { let n = '?'; for (const [at, s] of syms) { if (at > a) b
 for (const r of runs.filter((r) => r.arm === 'on').slice(0, 1)) for (const w of ['grp2', 't5000', 'before']) for (const [k, n] of Object.entries(r.wakes[w] ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 8)) console.log(`WAKE ${w} x${n} ${k} ${nameOf(base + Number(k.split('off=')[1]))}`)
 const t = `### ${program}: drain off | on (same binary), Node beside\n\n${table(runs)}\n`
 console.log(t); writeFileSync(`${out}/summary.md`, t); writeFileSync(`${out}/runs.json`, JSON.stringify(runs, null, 1))
-if (store === 'mysql') {
+if (store === 'mysql' && process.env.WALK) {
   const so = `${W}/holes.so`
   if (spawnSync('gcc', ['-O2', '-fPIC', '-shared', '-o', so, `${ROOT}/harness/holes.c`, '-lpthread'], { stdio: 'inherit' }).status !== 0) process.exit(2)
   const tab = spawnSync('nm', [plain], { maxBuffer: 1 << 28 }).stdout.toString().split('\n').map((l) => l.split(' ')).find((f) => f[2] === 'scr_cyc_trace_abs')

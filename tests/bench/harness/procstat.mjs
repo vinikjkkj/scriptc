@@ -22,6 +22,7 @@ export function table(runs) {
   const out = [`| figure | ${arms.join(' | ')} |`, `|---|${arms.map(() => '---|').join('')}`]
   for (const p of ['p1', 'p4', 'p5', 'p6']) out.push(row(`RSS kB ${p}`, (r) => r.points[p]?.rss))
   out.push(row('VmHWM kB', (r) => Math.max(0, ...Object.values(r.points).map((p) => p.hwm)) || null))
+  for (const n of [...new Set(runs.flatMap((r) => Object.keys(r.avg ?? {})))]) out.push(row(`RSS kB time-average ${n}`, (r) => r.avg?.[n]))
   const names = [...new Set(runs.flatMap((r) => Object.keys(r.cpu)))]
   for (const n of names) out.push(row(`CPU ms ${n} (sched)`, (r) => r.cpu[n] && Math.round(r.cpu[n].sched)), row(`CPU ms ${n} (tick)`, (r) => r.cpu[n]?.tick), row(`wall ms ${n}`, (r) => r.cpu[n] && Math.round(r.cpu[n].wall)))
   for (const [n, q] of [['f60 latency ms p50', 0.5], ['f60 latency ms p95', 0.95], ['f60 latency ms first', -1]]) out.push(row(n, (r) => r.lat.length ? (q < 0 ? r.lat[0] : quant(r.lat, q)) : null))

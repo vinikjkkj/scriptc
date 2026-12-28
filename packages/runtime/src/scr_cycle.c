@@ -2308,6 +2308,18 @@ void scr_cyc_on_release(void *obj) {
 static void **scr_white = NULL;
 static size_t scr_nwhite = 0, scr_white_cap = 0;
 
+/* LAB (SCR_LAB_FREE_BUFS=1): give the pass's work list and white set back at the quiet seam; the next pass grows them again. */
+void scr_lab_free_bufs(void) {
+  if (scr_wl_n != 0 || scr_nwhite != 0) return;
+  if (getenv("SCR_IDLE_DRAIN_STAT") != NULL && scr_wl_cap + scr_white_cap != 0) fprintf(stderr, "[bufs] KiB=%zu\n", (scr_wl_cap + scr_white_cap) * sizeof(void *) / 1024);
+  free(scr_wl);
+  scr_wl = NULL;
+  scr_wl_cap = 0;
+  free(scr_white);
+  scr_white = NULL;
+  scr_white_cap = 0;
+}
+
 /* ── the four phases, over an explicit worklist ─────────────────────
  * Same algorithm, same visit-order guarantees, no C stack.
  *
