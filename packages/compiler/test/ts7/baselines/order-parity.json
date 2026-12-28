@@ -22028,6 +22028,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27995-an-optional-chain-reads-its-local-receiver-in-place.ts": {
+   "order": [
+    "<repo>/tests/corpus/27995-an-optional-chain-reads-its-local-receiver-in-place.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
