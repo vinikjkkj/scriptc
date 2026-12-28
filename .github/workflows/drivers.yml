@@ -15,7 +15,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -41,16 +41,13 @@ jobs:
           npm install --ignore-scripts --no-audit --no-fund --before=2026-12-27 zapo-js@1.14.0 tsx@4.20.6 @types/node@22
           python3 -I "$GITHUB_WORKSPACE/lab/public.py" "$RUNNER_TEMP/zapo" "$RUNNER_TEMP/app/node_modules/zapo-js" "$RUNNER_TEMP/app"
           bash "$GITHUB_WORKSPACE/lab/ztests-controls.sh" "$RUNNER_TEMP/app"
-      - name: Run the public-surface test files on Node and compiled (the package from its sources)
-        run: |
-          node lab/ztests.mjs "$RUNNER_TEMP/app" "$GITHUB_WORKSPACE/packages/cli/dist/main.js" "$RUNNER_TEMP/out" ${{ matrix.shard }} 8 ${{ inputs.backend }} --provenance-sources
-          cp "$RUNNER_TEMP/app/public.json" "$RUNNER_TEMP/out/"
+      - name: One slow build, timed
+        run: bash lab/slow.sh "$GITHUB_WORKSPACE/packages/cli/dist/main.js" "$RUNNER_TEMP/app/src/store/__tests__/create-store-typing.test.ts" "$RUNNER_TEMP/app/slow"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: ztests-${{ inputs.backend }}-${{ matrix.shard }}
           path: |
             ${{ runner.temp }}/out/results-*.json
-            ${{ runner.temp }}/out/logs
-            ${{ runner.temp }}/out/public.json
+            ${{ runner.temp }}/app/slow/lower.jsonl
           retention-days: 14
