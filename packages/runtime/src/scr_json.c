@@ -18432,35 +18432,55 @@ static void recsrc_unregister(void *src, const ScrRecSrcMap *map) {
 }
 static void *scr_recsrc_h_retain(void *h) {
   ((ScrRecSrc *)h)->rc++;
+  scr_cyc_mark_live(h);
   return h;
+}
+static void scr_recsrc_trace(void *o, ScrTraceVisit visit, void *ctx) {
+  const ScrRecSrc *r = (const ScrRecSrc *)o;
+  r->map->edges(r, visit, ctx);
+}
+static void scr_recsrc_gcfree(void *o) {
+  ScrRecSrc *r = (ScrRecSrc *)o;
+  recsrc_unregister(r->src, r->map);
+  r->map->gcdrop(r);
+  free(r->seen);
+  scr_cyc_free(r);
+}
+static bool scr_recsrc_h_cyc(void *h) {
+  (void)h;
+  return true;
 }
 static void scr_recsrc_h_release(void *h) {
   ScrRecSrc *r = (ScrRecSrc *)h;
-  if (--r->rc != 0) return;
+  if (--r->rc != 0) {
+    scr_cyc_on_release(r);
+    return;
+  }
+  scr_cyc_on_dead(r);
   recsrc_unregister(r->src, r->map);
   if (r->seen != NULL) {
     r->map->drop(r->seen);
     free(r->seen);
   }
   r->map->release(r->src);
-  free(r);
+  scr_cyc_free(r);
 }
 static const ScrDynHandleOps scr_recsrc_ops = {
     .cls = "Object",
     .retain = scr_recsrc_h_retain,
     .release = scr_recsrc_h_release,
+    .cyc = scr_recsrc_h_cyc,
 };
 ScrDyn *scr_recsrc_box(void *src, const ScrRecSrcMap *map) {
   if (scr_dynh_ops[SCR_DYNH_RECSRC] == NULL) scr_dyn_handle_install(SCR_DYNH_RECSRC, &scr_recsrc_ops);
-  ScrRecSrc *h = (ScrRecSrc *)malloc(sizeof *h);
-  if (h == NULL) scr_json_oom();
+  ScrRecSrc *h = (ScrRecSrc *)scr_cyc_alloc(sizeof *h, &scr_recsrc_trace, &scr_recsrc_gcfree);
   h->rc = 1;
   h->src = map->retain(src);
   h->map = map;
   h->seen = NULL;
   if (map->refresh != NULL && (h->seen = (void **)calloc(map->n, sizeof *h->seen)) == NULL) scr_json_oom();
   ScrDyn *d = scr_dyn_new_handle(h, SCR_DYNH_RECSRC); /* retains h */
-  scr_recsrc_h_release(h);
+  h->rc--; /* the handle holds it now */
   return d;
 }
 bool scr_recsrc_is(const ScrDyn *slot) {
