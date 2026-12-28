@@ -7732,6 +7732,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_bytes_is_dataview(${arg(0)})`);
           case "bytes.copyAsciiLoop":
             return finish(`scr_bytes_copy_ascii_loop(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)}, ${arg(4)}, ${arg(5)})`);
+          case "bytes.skipEqual":
+            return finish(`scr_bytes_skip_equal(${[0, 1, 2, 3, 4, 5, 6, 7].map(arg).join(", ")})`);
           case "str.asciiSpan":
             return finish(`scr_str_ascii_span(${arg(0)})`);
           case "bytes.toStringEnc":
