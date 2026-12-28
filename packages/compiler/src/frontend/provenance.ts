@@ -86,7 +86,7 @@ function packageNameOf(specifier: string): string {
  * collection shapes npm.ts scans embedded modules with, over the same
  * sanctioned typescript5 island. */
 
-function moduleSpecifiersLite(source: string, fileName: string): { spec: string; typeOnly: boolean }[] {
+export function moduleSpecifiersLite(source: string, fileName: string): { spec: string; typeOnly: boolean }[] {
   const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
   const out: { spec: string; typeOnly: boolean }[] = [];
   const visit = (n: ts.Node): void => {
