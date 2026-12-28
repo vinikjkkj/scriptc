@@ -10703,6 +10703,46 @@ export class Lowerer {
     return name;
   }
 
+  /** A NEW view (one main would have copied: its target crosses into a dynamic slot, or a field needs converting) is taken only when
+   * it drops a method and boxing the whole source cannot fail: a view's crossing and snapshot deep-copy the source, so the source must
+   * be boxable and must not be able to reach itself or the target through data (functions and instances are references). Every other
+   * pair keeps what main does. */
+  private viewIsSafe(src: IrType & { kind: "record" }, dst: IrType & { kind: "record" }, to: { fields: readonly { name: string; type: IrType }[]; indexValue?: IrType }, plan: ReadonlyMap<string, object>, drops: boolean): boolean {
+    const denied = structViewDeniedKeys.has(viewShapeKey(to.fields as never, to.indexValue));
+    const converts = to.fields.some((f) => { const l = plan.get(f.name) as { src?: IrType } | undefined; return l?.src !== undefined && !typeEquals(l.src, f.type); });
+    if (!denied && !converts) return true;
+    if (!drops || !canConvertToDyn(src, (id) => this.shapes.get(id), (id) => this.unions.get(id))) return false;
+    const done = new Set<string>();
+    const path = new Set<string>([src.shapeId, dst.shapeId]);
+    const acyclic = (t: IrType): boolean => {
+      switch (t.kind) {
+        case "record": {
+          if (path.has(t.shapeId)) return false;
+          if (done.has(t.shapeId)) return true;
+          const sh = this.shapes.get(t.shapeId);
+          if (sh === undefined) return false;
+          path.add(t.shapeId);
+          const ok = sh.fields.every((f) => acyclic(f.type)) && (sh.indexValue === undefined || acyclic(sh.indexValue));
+          path.delete(t.shapeId);
+          done.add(t.shapeId);
+          return ok;
+        }
+        case "array":
+          return acyclic(t.elem);
+        case "map":
+          return acyclic(t.value);
+        case "set":
+          return acyclic(t.elem);
+        case "union":
+          return (this.unions.get(t.unionId)?.arms ?? []).every(acyclic);
+        default:
+          return true;
+      }
+    };
+    const sh = this.shapes.get(src.shapeId)!;
+    return sh.fields.every((f) => acyclic(f.type)) && (sh.indexValue === undefined || acyclic(sh.indexValue));
+  }
+
   /** True when the narrow shape leaves out a member holding a function. Such a source has no object path (it is not JSON-safe), so a
    * denied struct view would fall to the field copy, which loses the member for good; the view's crossing boxes the source. */
   private dropsFunctionMember(from: { fields: readonly { name: string; type: IrType }[] }, to: { fields: readonly { name: string }[] }): boolean {
@@ -10739,7 +10779,7 @@ export class Lowerer {
       const l = plan.get(f.name);
       return drops && l !== undefined && "src" in l && l.lift.how === "width" && l.src.kind === "record" && f.type.kind === "record";
     };
-    if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && (typeEquals(l.src, f.type) || converted(f)); }) && !srcIsView && (!structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue)) || drops)) {
+    if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && (typeEquals(l.src, f.type) || converted(f)); }) && !srcIsView && this.viewIsSafe(expr.type as IrType & { kind: "record" }, expected, to, plan, drops)) {
       if (this.onEdge !== null) {
         viewConversionNoted = true;
         structViewTargetKeys.add(viewShapeKey(to.fields, to.indexValue));
