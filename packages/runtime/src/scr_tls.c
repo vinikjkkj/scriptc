@@ -2504,7 +2504,15 @@ ScrNetServer *scr_https_create_server_sni(const char *cert, size_t cert_len, con
 
 /* ── the client surface (https.request) ──────────────────────────────── */
 
+extern void (*scr_diag_layers)(void *tctx);
+static void scr_tls_diag(void *tctx) {
+  for (ScrTlsSock *t = (ScrTlsSock *)tctx; t != NULL; t = t->under)
+    fprintf(stderr, "diag L avail=%zu check=%d released=%d covered=%d obuf=%zu\n", mbedtls_ssl_get_bytes_avail(&t->ssl),
+            mbedtls_ssl_check_pending(&t->ssl), (int)t->released, (int)t->covered, t->olen - t->ohead);
+}
+
 static void scr_tls_cli_wrap(ScrNetSocket *sock, void *ctx) {
+  scr_diag_layers = scr_tls_diag;
   ScrTlsCli *cli = (ScrTlsCli *)ctx;
   ScrTlsSock *t = calloc(1, sizeof *t);
   if (!t) scr_tls_oom();

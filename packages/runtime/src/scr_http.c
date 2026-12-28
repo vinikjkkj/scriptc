@@ -1929,7 +1929,21 @@ static void scr_http_conn_bad_request(ScrHttpConn *conn) {
 
 /* Delivers a body slice to a request's data listeners (the parser's
  * feed, and the h2 compat DATA-frame feed). */
+extern void (*scr_diag_http)(void);
+static ScrHttpReq *scr_diag_req;
+static unsigned long long scr_diag_in;
+static void scr_http_diag(void) {
+  ScrHttpReq *r = scr_diag_req;
+  if (r == NULL) return;
+  fprintf(stderr, "diag R in=%llu paused=%d held=%d pend=%zu queued=%d endpend=%d completed=%d sock=%d\n", scr_diag_in,
+          (int)r->paused, (int)r->held, r->pend_len, (int)r->drain_queued, (int)r->end_pending, (int)r->completed, r->sock != NULL);
+}
+
 static void scr_http_req_deliver(ScrHttpReq *r, const char *data, size_t n) {
+  if (r != scr_diag_req) scr_diag_in = 0;
+  scr_diag_req = r;
+  scr_diag_in += n;
+  scr_diag_http = scr_http_diag;
   if (!r || n == 0 || r->ended) return;
   if (scr_http_req_holding(r)) {
     /* req.pause(): the parser keeps consuming (memory is the buffer —

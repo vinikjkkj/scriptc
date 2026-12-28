@@ -5172,7 +5172,35 @@ void scr_net_sock_write_native(ScrNetSocket *s, const char *buf, size_t n) {
 
 /* ── the transport hooks (scr_tls.c) ─────────────────────────────────── */
 
+/* DIAGNOSTIC ONLY, never lands: what every socket holds when a program has not finished after 10 s. */
+void (*scr_diag_layers)(void *tctx);
+void (*scr_diag_http)(void);
+#ifndef _WIN32
+#include <signal.h>
+#include <sys/ioctl.h>
+static void scr_diag_alarm(int sig) {
+  (void)sig;
+  for (ScrNetSocket *s = scr_net_socks; s; s = s->next) {
+    int k = 0;
+    if (s->fd >= 0) (void)ioctl(s->fd, FIONREAD, &k);
+    fprintf(stderr, "diag S fd=%d paused=%d hold=%d armed=%d eof=%d native=%d flowing=%d rbuf=%zu kernel=%d est=%d\n", s->fd,
+            (int)s->user_paused, (int)s->http_hold, (int)s->read_armed, (int)s->rd_eof, s->native_data != NULL, (int)s->flowing,
+            s->rlen - s->rhead, k, (int)s->t_est);
+    if (s->tops && scr_diag_layers) scr_diag_layers(s->tctx);
+  }
+  if (scr_diag_http) scr_diag_http();
+  fflush(stderr);
+  _exit(3);
+}
+#endif
+
 void scr_net_sock_set_transport(ScrNetSocket *s, const ScrNetTransportOps *ops, void *tctx) {
+#ifndef _WIN32
+  if (s->tops != NULL) {
+    signal(SIGALRM, scr_diag_alarm);
+    alarm(10);
+  }
+#endif
   s->tops = ops;
   s->tctx = tctx;
   s->t_est = false;
