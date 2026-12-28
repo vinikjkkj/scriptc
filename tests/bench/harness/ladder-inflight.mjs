@@ -25,4 +25,11 @@ if (i0 < 0 || i1 <= i0 || i2 <= i1 || t.indexOf(head, i0 + 1) >= 0) { console.er
 const one = t.slice(i0, i1), grp = t.slice(i1, i2)
 t = t.slice(0, i0) + idle('before') + one + idle('one1') + grp + idle('grp1') + one + idle('one2') + grp + idle('grp2') + t.slice(i2)
 writeFileSync(file, t)
+// MAILBOX=1: messages, threads and contacts kept in memory (createStore's default is none), and received texts of about 100 characters
+if (process.env.MAILBOX === '1') {
+  const sub = (f, x, y) => { const s = readFileSync(f, 'utf8'); if (s.split(x).length !== 2) { console.error(`ladder-mailbox: expected one ${JSON.stringify(x)} in ${f}`); process.exit(5) } writeFileSync(f, s.replace(x, y)) }
+  sub(join(process.argv[2], '_store-factory.ts'), 'memory: { limits: { signalPreKeys: 16_384 } }', "providers: { messages: 'memory', threads: 'memory', contacts: 'memory' },\n        memory: { limits: { signalPreKeys: 16_384 } }")
+  sub(file, '`bench recv ${contactIdx}-${n}`', "`bench recv ${contactIdx}-${n} ${'x'.repeat(84)}`")
+  console.log('ladder-mailbox: applied')
+}
 console.log('ladder-inflight: applied')
