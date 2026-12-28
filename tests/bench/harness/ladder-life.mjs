@@ -3,6 +3,7 @@
 // server (Node side) so that peers made on an earlier connection push on the current one.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { spawnSync } from 'node:child_process'
 const dir = process.argv[2]
 function edit(file, pairs) {
   const f = join(dir, file)
@@ -134,8 +135,6 @@ async function lifeRun(
                 const first = rpc.peerExpectMessage(peerIds[i], 30_000)
                 const sent = await client.message.send(jids[i], { conversation: 'replay ' + c })
                 await lifeWait('replay-first', c, first)
-                await rpc.ensurePreKeyPool(1)
-                await rpc.peerRotateForRetry(peerIds[i])
                 const again = rpc.peerExpectMessage(peerIds[i], 30_000)
                 await rpc.peerSendRetryReceipt(peerIds[i], sent.id, { includeKeys: true })
                 await lifeWait('replay-again', c, again)
@@ -199,4 +198,15 @@ edit('_store-factory.ts', [[
 ]])
 const f = join(dir, 'messaging.bench.ts')
 writeFileSync(f, "import type { ServerRpc } from './server-rpc.js'\n" + readFileSync(f, 'utf8'))
+// COUNTERPART (the fake server, run by Node): its media certificate has no subject alternative name, which only a client that does not verify accepts
+const made = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '30', '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1,DNS:localhost', '-keyout', join(dir, 'media-key.pem'), '-out', join(dir, 'media-ca.pem')], { stdio: 'ignore' })
+if (made.status !== 0) process.exit(5)
+const src = join(dir, '../src/infra/WaFakeMediaHttpsServer.ts')
+let t = readFileSync(src, 'utf8')
+for (const [name, file, kind] of [['FAKE_MEDIA_TLS_CERT_PEM', 'media-ca.pem', 'CERTIFICATE'], ['FAKE_MEDIA_TLS_KEY_PEM', 'media-key.pem', '(?:RSA )?PRIVATE KEY']]) {
+  const re = new RegExp(`const ${name} = \\x60-----BEGIN ${kind}-----[^\\x60]*\\x60`)
+  if (!re.test(t)) { console.error(`ladder-life: ${name} not found`); process.exit(5) }
+  t = t.replace(re, () => `const ${name} = \x60${readFileSync(join(dir, file), 'utf8')}\x60`)
+}
+writeFileSync(src, t)
 console.log('ladder-life: applied')

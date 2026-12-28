@@ -76,7 +76,7 @@ def full(title, items, floor):
     print(f'\n## {title}: rows of {floor} B and more cover {sum(v[0] for _, v in shown)} of {sum(v[0] for v in agg.values())} B')
     for (owner, typ), v in shown:
         print(f'ROW|{v[0]}|{v[1]}|{typ}|{owner}')
-full('FULL owners at the live peak', stacks, 16384)
+full('FULL owners at the live peak', stacks, int(os.environ.get('HS_FLOOR', '16384')))
 if pinsum:
     print('\n## ' + pinsum)
     for k, n, b in runs:

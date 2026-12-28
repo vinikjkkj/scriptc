@@ -29,6 +29,9 @@ const note = (arm, cycle, values) => {
   for (const [k, v] of Object.entries(values)) if (typeof v === 'number') ((series[`${arm}.${k}`] ??= [])[cycle] = v)
 }
 const store = program.replace('messaging-', '')
+// the fake media server's certificate (replaced by ladder-life with one that names 127.0.0.1): both programs trust it the same way
+process.env.NODE_EXTRA_CA_CERTS = `${TREE}/packages/fake-server/bench-messaging-${store}/media-ca.pem`
+const arms = (process.env.LIFE_ARMS ?? 'N,A,C').split(',')
 const dump = `${out}/life-owners.txt`
 async function run(arm, cmd, env) {
   if (store !== 'memory' && spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
@@ -80,12 +83,12 @@ async function run(arm, cmd, env) {
   if (code !== 0) console.log(err.split('\n').slice(-30).join('\n'))
 }
 const nodeCmd = [NODE, '--expose-gc', '--import', preload, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]
-await run('N', nodeCmd, {})
-await run('A', [plain], {})
-await run('C', ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(owners)}`, `HS_OUT=${dump}`, 'HS_SIG=1', 'SCR_CYCLE_ARENA=0', 'SCR_LAB_COLLECT=1', owners], {})
+if (arms.includes('N')) await run('N', nodeCmd, {})
+if (arms.includes('A')) await run('A', [plain], {})
+if (arms.includes('C')) await run('C', ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(owners)}`, `HS_OUT=${dump}`, 'HS_SIG=1', 'SCR_CYCLE_ARENA=0', 'SCR_LAB_COLLECT=1', owners], {})
 
 // every arm must have delivered the same events at every quiet point, or a low number is lost messages
-for (const arm of ['A', 'C']) {
+for (const arm of ['A', 'C'].filter((a) => arms.includes(a))) {
   const bad = (counts.N ?? []).findIndex((v, c) => v !== counts[arm]?.[c])
   console.log(`LIFECOUNT arm=${arm} vs=N cycles=${(counts[arm] ?? []).length}/${(counts.N ?? []).length} ${bad < 0 && (counts[arm] ?? []).length === (counts.N ?? []).length ? 'equal' : `DIFFER at cycle ${bad}: N[${counts.N?.[bad]}] ${arm}[${counts[arm]?.[bad]}]`} last=[${counts[arm]?.at(-1)}]`)
 }
@@ -103,18 +106,39 @@ for (const [key, v] of Object.entries(series)) {
   console.log(`SLOPE ${program} ${key} per_cycle=${slope.toFixed(1)} se=${se.toFixed(1)} n=${n} first=${v[pts[0][0]]} last=${v[pts[n - 1][0]]}`)
 }
 
-// what grew in our live heap between the middle and the end, by owner and allocator
+for (const [key, v] of Object.entries(series)) {
+  const last = v.length - 1
+  if (!/\.(live|cycobjs|rss)$/.test(key)) continue
+  for (const [name, lo, step] of [['even-second-half', (last >> 2) * 2, 2], ['first-third', 1, 1], ['last-third', Math.ceil(last * 2 / 3), 1]]) {
+    const hi = name === 'first-third' ? Math.floor(last / 3) : last
+    const p = []
+    for (let c = lo; c <= hi; c += step) if (Number.isFinite(v[c])) p.push([c, v[c]])
+    if (p.length < 4) continue
+    const n = p.length, mx = p.reduce((a, q) => a + q[0], 0) / n, my = p.reduce((a, q) => a + q[1], 0) / n
+    const sxx = p.reduce((a, q) => a + (q[0] - mx) ** 2, 0)
+    const b = p.reduce((a, q) => a + (q[0] - mx) * (q[1] - my), 0) / sxx
+    const se = Math.sqrt(p.reduce((a, q) => a + (q[1] - my - b * (q[0] - mx)) ** 2, 0) / Math.max(n - 2, 1) / sxx)
+    console.log(`ALIGNED ${key} ${name} per_cycle=${b.toFixed(1)} se=${se.toFixed(1)} n=${n}`)
+  }
+}
+
+// THE JUDGE (stated before the run): a = first even cycle at or after 10, b = last even cycle, m = the even cycle half way. A site (owner chain + allocator)
+// GROWS when its blocks or its bytes rise in both halves, a..m and m..b, the smaller rate at least half the larger, and the block total by 8 or more.
 const report = (n) => {
-  const r = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, owners, `${dump}.${n}`], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '4' } })
+  const r = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, owners, `${dump}.${n}`], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '4', HS_FLOOR: '0' } })
   return new Map(r.stdout.toString().split('\n').filter((l) => l.startsWith('ROW|')).map((l) => { const f = l.split('|'); return [`${f[3]}|${f[4]}`, [Number(f[1]), Number(f[2])]] }))
 }
-let shots = 0
-while (existsSync(`${dump}.${shots + 1}`)) shots += 1
-if (shots >= 6) {
-  for (const [u, v] of [[Math.ceil(shots / 2), shots], [shots - 5, shots]]) {
-    const a = report(u), b = report(v)
-    const d = [...new Set([...a.keys(), ...b.keys()])].map((k) => { const x = a.get(k) ?? [0, 0], y = b.get(k) ?? [0, 0]; return [y[0] - x[0], y[1] - x[1], k] }).filter((x) => x[0] !== 0).sort((x, y) => Math.abs(y[0]) - Math.abs(x[0]))
-    console.log(`\n=== GROWN dump ${u} to ${v}: total ${d.reduce((t, x) => t + x[0], 0)} B, ${d.reduce((t, x) => t + x[1], 0)} blocks (rows of 16 KiB and more)`)
-    for (const x of d.slice(0, 45)) console.log(`GREW|${u}>${v}|${x[0]}|${x[1]}|${x[2].slice(0, 400)}`)
+const cycles = (series['C.dump'] ?? series['C.live'] ?? []).length - 1
+if (arms.includes('C') && cycles >= 20) {
+  const a = 10, b = cycles - (cycles % 2), m = a + 2 * Math.round((b - a) / 4)
+  const rows = [a, m, b].map((c) => report(c + 1))
+  const keys = new Set(rows.flatMap((r) => [...r.keys()]))
+  const grows = []
+  for (const k of keys) {
+    const [x, y, z] = rows.map((r) => r.get(k) ?? [0, 0])
+    const both = (i) => { const p = (y[i] - x[i]) / (m - a), q = (z[i] - y[i]) / (b - m); return p > 0 && q > 0 && Math.min(p, q) >= Math.max(p, q) / 2 }
+    if ((both(0) || both(1)) && z[1] - x[1] >= 8) grows.push([(z[0] - x[0]) / (b - a), (z[1] - x[1]) / (b - a), x, y, z, k])
   }
+  console.log(`\nSITERULE cycles a=${a} m=${m} b=${b}: ${keys.size} sites, ${grows.length} grow; ${grows.reduce((t, g) => t + g[0], 0).toFixed(0)} B and ${grows.reduce((t, g) => t + g[1], 0).toFixed(1)} blocks per cycle`)
+  for (const g of grows.sort((u, v) => v[0] - u[0])) console.log(`SITE|${g[0].toFixed(0)}|${g[1].toFixed(2)}|blocks ${g[2][1]}>${g[3][1]}>${g[4][1]}|${g[5].slice(0, 400)}`)
 }
