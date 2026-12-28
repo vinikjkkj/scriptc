@@ -34,7 +34,9 @@ const modLayer = new Map()
 function learnModules(bin) {
   modLayer.clear()
   const r = spawnSync('nm', ['--defined-only', bin], { encoding: 'utf8', maxBuffer: 1 << 28 })
-  for (const m of r.stdout.matchAll(/ [tT] sc_\S*?_m(\d+)_([A-Z][A-Za-z0-9]*)_/g)) {
+  /* names carry `_x25` infixes and a generated class sits behind `__cx<N>_` (mysql2's compiled row parsers: _m436__cx4247_BinaryRow_next): both are
+   * dropped before the class is read, or the parser's rows are booked to whoever called it */
+  for (const m of r.stdout.replace(/_x25/g, '').matchAll(/ [tT] sc_\S*?_m(\d+)_+(?:cx\d+_)?([A-Z][A-Za-z0-9]*)_/g)) {
     const hit = CLASS_LAYERS.find(([, re]) => re.test(m[2]))
     if (hit && !modLayer.has(m[1])) modLayer.set(m[1], hit[0])
   }
