@@ -33,6 +33,9 @@ describe("node-crash reruns", () => {
     expect(isNodeCrash(NODE_FAST_FAIL, "", "win32")).toBe(true);
     expect(isNodeCrash(NODE_FAST_FAIL, "PORT 5000\n[driver-trace +1ms pid 1] driver start\n", "win32")).toBe(true);
     expect(isNodeCrash(NODE_FAST_FAIL, "Assertion failed: !(handle->flags & UV_HANDLE_CLOSING)\n", "win32")).toBe(false);
+    const warned = "(node:3668) MaxListenersExceededWarning: Possible EventEmitter memory leak detected.\r\n(Use `node --trace-warnings ...` to show where the warning was created)\r\n";
+    expect(isNodeCrash(NODE_FAST_FAIL, warned, "win32")).toBe(true);
+    expect(isNodeCrash(NODE_FAST_FAIL, `${warned}Assertion failed: planted\n`, "win32")).toBe(false);
     expect(isNodeCrash(NODE_FAST_FAIL, "", "linux")).toBe(false);
     expect(isNodeCrash(1, "", "win32")).toBe(false);
     expect(isNodeCrash("SIGKILL", "", "win32")).toBe(false);
@@ -77,6 +80,19 @@ describe("node-crash reruns", () => {
     const why = new Error("driver exited");
     const e = await endServerOfDriver(server, false, () => "", { exit: NODE_FAST_FAIL, stderr: "" }, why, "win32");
     expect(e).toBeInstanceOf(NodeCrash);
+  });
+
+  test("an oracle that crashes once and then answers is taken at its second answer", async () => {
+    const answers = [{ exitCode: NODE_FAST_FAIL, stderr: "" }, { exitCode: 0, stderr: "" }];
+    const notes: number[] = [];
+    const last = await rerunNodeCrash(
+      "oracle",
+      () => Promise.resolve(answers.shift()!),
+      (r) => isNodeCrash(r.exitCode, r.stderr, "win32"),
+      (_, attempt) => notes.push(attempt),
+    );
+    expect(last.exitCode).toBe(0);
+    expect(notes).toEqual([1]);
   });
 
   test("a third crash fails the lane with the crash", async () => {
