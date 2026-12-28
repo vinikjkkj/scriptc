@@ -449,7 +449,7 @@ These are read by the runtime inside every compiled executable (`getenv`), in ad
 | `SCR_TEXT_DROP_EVERY_MS` | runtime | tuning knob | How often the text drop may repeat, in milliseconds; `0` = the first drop only. | 500. |
 | `SCR_TEXT_DROP_FAULTS` | runtime | tuning knob | Minor-fault count that triggers a repeat of the text drop between timer ticks; ignored when `SCR_TEXT_DROP_EVERY_MS` is `0`. | 256. |
 | `SCR_TEXT_DROP_FAULT_CHECK_MS` | runtime | tuning knob | How often the fault counter is read, in milliseconds (0 is read as 1). | 8. |
-| `SCR_TEXT_DROP_STAT` | runtime | debug/lab | Print one line with the text residency before and after each drop. | off; an integer or boolean spelling. |
+| `SCR_TEXT_DROP_STAT` | runtime | debug/lab | Print one line with the text residency before and after each drop, and one `[romdrop] drop` line per quiet drop. | off; an integer or boolean spelling. |
 | `SCR_TICK_POISON` | runtime | debug/lab | A test seam: perturb the microtask tick order on purpose so the turn-order test must go red (the net's own positive control). | off unless set to something other than empty or `0`. |
 | `SCR_WORK_INLINE_US` | runtime | tuning knob | Estimated CPU cost, in microseconds, under which a worker-pool job runs inline at submit instead of paying a thread hand-off (delivery still goes through the poll phase, so nothing observable changes). `0` sends every job to a worker. | a number >= 0; default 20. |
 | `TEMP` | runtime | Node-standard | `os.tmpdir()` on Windows (first choice); third choice on POSIX. Behaves like Node. | see `TMPDIR`. |
