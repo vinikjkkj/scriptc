@@ -23,6 +23,9 @@ const proc = (pid) => {
 }
 const firstLine = (f) => { const b = Buffer.alloc(200), fd = openSync(f, 'r'); const n = readSync(fd, b, 0, 200, 0); closeSync(fd); return b.toString('utf8', 0, n).split('\n')[0] }
 const series = {}
+// LIFE_SAMPLE_AT=10,26,40 (instrument control): the owners build is collected and dumped at those quiet points only
+const sampleAt = process.env.LIFE_SAMPLE_AT ? process.env.LIFE_SAMPLE_AT.split(',').map(Number) : null
+const dumpOf = {}
 const voided = []
 // the two even cycles whose Node heap snapshots are compared
 const snapA = 10, snapB = Number(process.env.ZAPO_BENCH_LIFE) - (Number(process.env.ZAPO_BENCH_LIFE) % 2)
@@ -73,6 +76,8 @@ async function run(arm, cmd, env) {
             p.kill('SIGWINCH')
             if (!(await until(() => snaps === n, 30000))) console.log(`life: no heap snapshot at cycle ${cycle}`)
           }
+        } else if (arm === 'C' && sampleAt && !sampleAt.includes(cycle)) {
+          note(arm, cycle, s)
         } else if (arm === 'C') {
           collected = ''
           p.kill('SIGURG')
@@ -80,9 +85,9 @@ async function run(arm, cmd, env) {
           const n = shots + 1
           p.kill('SIGUSR2')
           const ok = await until(() => existsSync(`${dump}.${n}`), 3500)
-          if (ok) shots = n
+          if (ok) { shots = n; dumpOf[cycle] = n }
           const g = (k) => Number(new RegExp(` ${k}=(\\d+)`).exec(collected)?.[1] ?? NaN)
-          note(arm, cycle, { ...s, live: ok ? Number(firstLine(`${dump}.${n}`).split(' ')[1]) : NaN, cycweight: g('live'), blocks: ok ? readFileSync(`${dump}.${n}`, 'utf8').split('\n').reduce((t, l) => (l.startsWith('S ') ? t + Number(l.split(' ')[2]) : t), 0) : NaN, timers: g('timers'), dump: ok ? n : 'none' })
+          note(arm, cycle, { ...s, live: ok ? Number(firstLine(`${dump}.${n}`).split(' ')[1]) : NaN, cycweight: g('live'), blocks: ok ? readFileSync(`${dump}.${n}`, 'utf8').split('\n').reduce((t, l) => (l.startsWith('S ') ? t + Number(l.split(' ')[2]) : t), 0) : NaN, timers: g('timers'), dump: ok ? `#${n}` : 'none' })
         } else note(arm, cycle, s)
       })
     }
@@ -147,10 +152,10 @@ const report = (n) => {
   const r = spawnSync('python3', [`${ROOT}/harness/heapsite.py`, owners, `${dump}.${n}`], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '4', HS_FLOOR: '0' } })
   return new Map(r.stdout.toString().split('\n').filter((l) => l.startsWith('ROW|')).map((l) => { const f = l.split('|'); return [`${f[3]}|${f[4]}`, [Number(f[1]), Number(f[2])]] }))
 }
-const cycles = (series['C.dump'] ?? series['C.live'] ?? []).length - 1
+const cycles = (series['C.rss'] ?? []).length - 1
 if (arms.includes('C') && cycles >= 20) {
   const a = 10, b = cycles - (cycles % 2), m = a + 2 * Math.round((b - a) / 4)
-  const rows = [a, m, b].map((c) => report(c + 1))
+  const rows = [a, m, b].map((c) => report(dumpOf[c]))
   const keys = new Set(rows.flatMap((r) => [...r.keys()]))
   const grows = []
   for (const k of keys) {
@@ -161,10 +166,10 @@ if (arms.includes('C') && cycles >= 20) {
   console.log(`\nSITERULE cycles a=${a} m=${m} b=${b}: ${keys.size} sites, ${grows.length} grow; ${grows.reduce((t, g) => t + g[0], 0).toFixed(0)} B and ${grows.reduce((t, g) => t + g[1], 0).toFixed(1)} blocks per cycle`)
   // the same sites at every even cycle from a on: filling (a curve that flattens) is told from growing
   const every = []
-  for (let c = a; c <= b; c += 2) every.push([c, report(c + 1)])
+  for (let c = a; c <= b; c += 2) if (dumpOf[c]) every.push([c, report(dumpOf[c])])
   for (const g of grows.slice().sort((u, v) => v[0] - u[0]).slice(0, 12)) console.log(`SITESERIES|${every.map(([c, r]) => `${c}:${r.get(g[5])?.[1] ?? 0}`).join(' ')}|${g[5].slice(0, 200)}`)
   if (process.env.LIFE_HOLD === '1' && grows.length) {
-    const h = spawnSync('python3', [`${ROOT}/harness/holder.py`, owners, `${dump}.${b + 1}`, ...grows.slice().sort((u, v) => v[1] - u[1]).slice(0, 12).map((g) => g[5].slice(g[5].indexOf('|') + 1))], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '4' } })
+    const h = spawnSync('python3', [`${ROOT}/harness/holder.py`, owners, `${dump}.${dumpOf[b]}`, ...grows.slice().sort((u, v) => v[1] - u[1]).slice(0, 12).map((g) => g[5].slice(g[5].indexOf('|') + 1))], { maxBuffer: 1 << 28, env: { ...process.env, HS_FRAMES: '4' } })
     console.log(h.stdout.toString() + h.stderr.toString().slice(-2000))
   }
   for (const g of grows.sort((u, v) => v[0] - u[0])) console.log(`SITE|${g[0].toFixed(0)}|${g[1].toFixed(2)}|blocks ${g[2][1]}>${g[3][1]}>${g[4][1]}|${g[5].slice(0, 400)}`)

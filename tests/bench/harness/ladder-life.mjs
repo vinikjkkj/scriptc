@@ -86,7 +86,14 @@ async function lifeRun(
         inbound += 1
     })
 
+    // ZAPO_BENCH_LIFE_X_<kind>=<n>: that kind of event n times a cycle, everything else as before
+    const times = (name: string): number => Number(process.env['ZAPO_BENCH_LIFE_X_' + name] ?? '1')
+    let unique = 0
     const quiet = async (cycle: number): Promise<void> => {
+        for (let q = 1; q < times('quiet'); q += 1) {
+            await rpc.lifeCount()
+            await new Promise<void>((resolve) => setTimeout(resolve, 7_000))
+        }
         const out = await rpc.lifeCount()
         console.log('@@LIFE ' + cycle + ' quiet errors=' + errors.length + ' in=' + inbound + ' out=' + out.messages + ' outReceipts=' + out.receipts + ' send=' + nSend + ' recv=' + nRecv + ' receipts=' + nReceipts + ' retry=' + nRetry + ' replay=' + nReplay + ' mediaUp=' + nMediaUp + ' mediaDown=' + nMediaDown + ' reconnect=' + nReconnect)
         await new Promise<void>((resolve) => setTimeout(resolve, 7_000))
@@ -94,7 +101,7 @@ async function lifeRun(
     const step = async (name: string, cycle: number, run: () => Promise<void>): Promise<void> => {
         if (!has(name)) return
         try {
-            await run()
+            for (let k = 0; k < times(name); k += 1) await run()
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err)
             errors.push(message)
@@ -136,7 +143,7 @@ async function lifeRun(
             const wait = rpc.waitForRetryReceipts(5, 30_000)
             const sends: Promise<void>[] = []
             for (let i = 0; i < 5; i += 1) {
-                sends.push(rpc.peerSendConversation(peerIds[i], 'tampered ' + c, { id: 'life-in-' + c + '-' + i, tamperMode: 'last-byte-xor-ff' }))
+                sends.push(rpc.peerSendConversation(peerIds[i], 'tampered ' + c, { id: 'life-in-' + c + '-' + i + '-' + (unique += 1), tamperMode: 'last-byte-xor-ff' }))
             }
             await Promise.all(sends)
             await lifeWait('retry', c, wait)
