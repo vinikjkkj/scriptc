@@ -5361,7 +5361,7 @@ static bool scr_net_flags_pending(void) {
      * plaintext inside a transport, or unshifted bytes in the receive
      * buffer: the poller can't re-signal them, the sweep must deliver */
     bool consumers = (s->data_ls.n > 0 || s->pipe_dst || s->native_data || s->flowing) &&
-                     !s->user_paused;
+                     !s->user_paused && !s->http_hold; /* what the read below refuses is not pending: it would spin the loop */
     if (consumers && s->fd >= 0) {
       if (s->tops && s->t_est && s->tops->pending && s->tops->pending(s->tctx)) return true;
       if (!s->tops && s->rlen > s->rhead) return true;
@@ -5832,7 +5832,7 @@ static void scr_net_sweep(void) {
     ScrNetSocket *next = sock->next; /* may unregister below */
     scr_net_sock_retain(sock);      /* callbacks may drop every other ref */
     scr_net_cur_sock = sock;
-    if (sock->fd >= 0 && !sock->user_paused &&
+    if (sock->fd >= 0 && !sock->user_paused && !sock->http_hold &&
         (sock->data_ls.n > 0 || sock->pipe_dst || sock->native_data || sock->flowing) &&
         ((sock->tops && sock->t_est && sock->tops->pending && sock->tops->pending(sock->tctx)) ||
          (!sock->tops && sock->rlen > sock->rhead))) {
