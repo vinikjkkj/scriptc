@@ -2719,6 +2719,13 @@ static bool scr_heap_trim_gated(void) {
 /* One more quiet wake, at `at`: the trim is owed. */
 static void scr_heap_trim_owe(double at) { scr_heap_trim_tail_ms = scr_heap_trim_next_ms = at; }
 
+/* LAB: SCR_LAB_TRACE=1 prints the trim's decisions, the quiet passes and every sleep over 200 ms. Printing only. */
+static int scr_lab_trace(void) {
+  static int on = -1;
+  if (on < 0) on = getenv("SCR_LAB_TRACE") != NULL;
+  return on;
+}
+
 static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool drained, size_t kib) {
   scr_trim_forced = drained || kib >= scr_trim_kib + SCR_TRIM_GREW_KIB;
   if (scr_trim_every_ms == 0) scr_trim_every_ms = (double)win;
@@ -2730,6 +2737,7 @@ static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool draine
   if (!scr_trim_forced && now < owed && (idle || spaced)) {
     /* Not before one time, computed once: an idle program owes it at the deadline, a busy one when the spacing ends. */
     if (last) scr_heap_trim_owe(idle ? owed : scr_trim_last_ms + scr_trim_every_ms);
+    if (scr_lab_trace()) fprintf(stderr, "[lab] t=%.0f trim-postponed last=%d cpu_idle=%d spaced=%d owed_in=%.0f cpu_since=%.1f kib=%zu kib_after_last=%zu\n", now, last, idle, spaced, owed - now, cpu - scr_trim_cpu_ms, kib, scr_trim_kib);
     return false;
   }
   scr_trim_cpu_ms = cpu;
@@ -2740,6 +2748,7 @@ static void scr_heap_trim_ran(double now, size_t win, size_t before) {
   size_t after = scr_heap_commit_kib();
   scr_trim_last_ms = now;
   scr_trim_kib = after;
+  if (scr_lab_trace()) fprintf(stderr, "[lab] t=%.0f trim before=%zu after=%zu forced=%d\n", now, before, after, scr_trim_forced);
   if (scr_trim_forced || before >= after + SCR_TRIM_POOR_KIB) scr_trim_every_ms = (double)win;
   else if (scr_trim_every_ms < SCR_TRIM_MAX_WINDOWS * (double)win) scr_trim_every_ms *= 2;
 }
@@ -4447,6 +4456,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     if (!quiet_pass && scr_rom_wanted()) quiet_ms = scr_rom_quiet_ms();
 #endif
     if (quiet_ms > 0 && due > now + quiet_ms) due = quiet_due = now + quiet_ms;
+    double lab_from = now;
     if (io) {
       if (kids && due > now + SCR_CHILD_POLL_MS) due = now + SCR_CHILD_POLL_MS;
       /* A worker-pool completion can't wake curl's fd wait either, and a
@@ -4588,11 +4598,37 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         now = due;
       }
     }
+    if (scr_lab_trace()) {
+      static size_t lab_short;
+      if (scr_now_ms() - lab_from <= 200.0) lab_short++;
+      else {
+        extern void scr_lab_cyc(size_t *roots, size_t *live, size_t *backoff);
+        extern char __executable_start[];
+        size_t roots, live, qb;
+        scr_lab_cyc(&roots, &live, &qb);
+        fprintf(stderr, "[lab] sleep from=%.0f to=%.0f cut_by=%s quiet_armed=%d quiet_wanted=%d roots=%zu live=%zu qbackoff=%zu trim_next_in=%.0f trim_tail_in=%.0f short_sleeps_before=%zu ntimers=%zu", lab_from, scr_now_ms(),
+                scr_now_ms() >= due - 1.0 ? "deadline" : "event", quiet_due >= 0, quiet_pass, roots, live, qb, scr_heap_trim_next_ms ? scr_heap_trim_next_ms - lab_from : -1.0,
+                scr_heap_trim_tail_ms ? scr_heap_trim_tail_ms - lab_from : -1.0, lab_short, scr_ntimers);
+        /* the five nearest, by distance at the start of the sleep */
+        double after = -1e300;
+        for (int k = 0; k < 5; k++) {
+          const ScrTimer *best = NULL;
+          for (size_t i = 0; i < scr_ntimers; i++)
+            if (scr_timers[i].deadline_ms > after && (best == NULL || scr_timers[i].deadline_ms < best->deadline_ms)) best = &scr_timers[i];
+          if (best == NULL) break;
+          after = best->deadline_ms;
+          fprintf(stderr, " timer=%.0f/%.0f/%d/fn@%zu", best->deadline_ms - lab_from, best->repeat_ms, best->reffed, (size_t)((char *)best->cb->fn - __executable_start));
+        }
+        fputc('\n', stderr);
+        lab_short = 0;
+      }
+    }
     /* Slept the whole quiet window: no descriptor ended it (poll and the clock round within 1 ms) and no cap shortened it. The pass first, then
      * the drop, so the code its teardowns ran does not stay resident. What the pass queued runs at the next turn's checkpoint. A pass at the
      * short wait drops everything only while no drop has been refaulted soon; otherwise the text alone. */
     if (due == quiet_due && now >= quiet_due - 1.0) {
       if (quiet_pass) {
+        if (scr_lab_trace()) fprintf(stderr, "[lab] t=%.0f quietpass\n", now);
         scr_collect_cycles_quiet();
         if (scr_exc_pending()) return false;
       }
