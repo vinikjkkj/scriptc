@@ -6952,8 +6952,8 @@ typedef struct ScrRecSrcMap {
    * the one in `seen`; drop releases what `seen` retains. Both NULL when the pair converts nothing. */
   void (*refresh)(const struct ScrRecSrc *r, size_t idx, void *own);
   void (*drop)(void **seen);
-  /* The box is a cycle node (the source can hold the view back): edges visits the retained source when it carries a cycle header;
-   * gcdrop releases it otherwise, when the collector frees the box. */
+  /* The box is a cycle node (the source can hold the view back): edges visits the retained source and seen values that carry a cycle
+   * header; gcdrop releases the rest when the collector frees the box. */
   void (*edges)(const struct ScrRecSrc *r, ScrTraceVisit visit, void *ctx);
   void (*gcdrop)(const struct ScrRecSrc *r);
 } ScrRecSrcMap;

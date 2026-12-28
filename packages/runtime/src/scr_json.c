@@ -18515,6 +18515,7 @@ static void scr_recsrc_gcfree(void *o) {
   ScrRecSrc *r = (ScrRecSrc *)o;
   recsrc_unregister(r->src, r->map);
   r->map->gcdrop(r);
+  free(r->seen);
   scr_cyc_free(r);
 }
 static bool scr_recsrc_h_cyc(void *h) {
