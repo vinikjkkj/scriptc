@@ -89,7 +89,7 @@ export function nullishArm(cast, n) {
   for (let i = 0; i < n; i++) {
     const f = field(i);
     const next = () => "v" + i + f.type;
-    const got = (i % 2 === 0 ? null : "kept") ?? cast({ type: f.type, length: f.length, text: f.text }, next);
+    const got = JSON.parse(i % 2 === 0 ? "null" : kept) ?? {call};
     out.push(got);
   }
   out.push(typeof cast, last);
