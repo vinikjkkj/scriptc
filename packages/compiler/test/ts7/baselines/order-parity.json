@@ -22158,6 +22158,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28238-a-thrower-in-a-promise-slot-rejects-with-its-own-error.ts": {
+   "order": [
+    "<repo>/tests/corpus/28238-a-thrower-in-a-promise-slot-rejects-with-its-own-error.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2831-comma-sequence-in-return-position.js": {
    "order": [
     "<repo>/tests/corpus/2831-comma-sequence-in-return-position.js"
