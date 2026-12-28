@@ -2207,6 +2207,8 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
 #define SCR_CYC_QUIET_BACKOFF_MAX 64u
 static size_t scr_cyc_quiet_backoff = 1;
 
+void scr_lab_cyc(size_t *roots, size_t *live, size_t *backoff) { *roots = scr_nroots; *live = scr_cyc_live; *backoff = scr_cyc_quiet_backoff; } /* LAB */
+
 bool scr_collect_cycles_quiet_wanted(void) {
   static int on = -1;
   if (on < 0) on = scr_cyc_env_long("SCR_IDLE_COLLECT", 1) != 0;
