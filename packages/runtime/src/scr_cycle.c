@@ -2539,13 +2539,14 @@ void scr_collect_cycles(void) {
 #include <stdio.h>
 #include <time.h>
 #include <unistd.h>
+size_t scr_lab_ntimers(void);
 static void scr_lab_say(const char *what, size_t pass, size_t freed) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
   char b[256];
-  int n = snprintf(b, sizeof b, "LABCOLLECT %s pass=%zu freed=%zu roots=%zu live=%zu backoff=%zu grown_at=%zu pass_running=%d us=%lld\n", what, pass, freed, scr_nroots,
+  int n = snprintf(b, sizeof b, "LABCOLLECT %s pass=%zu freed=%zu roots=%zu live=%zu backoff=%zu grown_at=%zu pass_running=%d us=%lld timers=%zu\n", what, pass, freed, scr_nroots,
                    scr_cyc_live, scr_cyc_backoff, scr_cyc_grown_at, scr_cyc_floor == SIZE_MAX,
-                   (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000);
+                   (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000, scr_lab_ntimers());
   if (n > 0 && write(2, b, (size_t)n) < 0) return;
 }
 static void scr_lab_sig(int sig) {
