@@ -196,6 +196,15 @@ if [ -n "${PERFRUN:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/perfrun.mjs" "$PERFRUN" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
   exit "${PIPESTATUS[0]}"
 fi
+# lab/cpucore: STRCHECK=<messages> builds the candidate with the cached-hash check, and again with one hash planted wrong, and runs each once
+if [ -n "${STRCHECK:-}" ]; then
+  o=$BENCH_WORK/out/cand
+  for v in check plant; do
+    f="-DSCR_STRHASH_CHECK"; [ "$v" = plant ] && f="$f -DSCR_STRHASH_PLANT"
+    SCRIPTC_PROF_CFLAGS="$f" SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -$v || exit 3
+    (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$STRCHECK "$o/messaging-$store-$BACKEND-$v.bin" > /dev/null 2> "$o/str-$v.err"); echo "STRCHECK $v exit=$? $(grep -m1 '^STRHASH' "$o/str-$v.err")" | tee -a "$ART/strcheck.txt"
+  done
+fi
 # lab/cpucore: MARG=<a+b+c> (message counts) measures CPU per phase at each on this one runner, x REPS, then stops
 if [ -n "${MARG:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${MARG//+/,}" "$REPS" "$store" node "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
