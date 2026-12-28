@@ -22,6 +22,11 @@ async function run(arm, cmd, args, extra, onPoint) {
     for (const l of lines) {
       const m = l.match(/^\[drain\] nodes=(\d+) blocks=(\d+) us=(\d+)/)
       if (m) { const w = (r.drains[win] ??= { n: 0, us: 0, blocks: 0 }); w.n++; w.us = Math.max(w.us, +m[3]); w.blocks += +m[1] + +m[2] }
+      else if (l.startsWith('[heaptrim] probe')) { // a skipped trim: its question costs time too, counted as trim time, not as a trim
+        const us = Number(l.match(/ us=(\d+)/)?.[1] ?? 0)
+        const w = (r.trims[win] ??= { n: 0, us: 0, kb: 0 }); w.us += us
+        const q = (r.probes ??= {})[win] ??= { n: 0, us: 0, max: 0 }; q.n++; q.us += us; q.max = Math.max(q.max, us)
+      }
       else if (l.startsWith('[heaptrim] window')) { (r.trimlog[win] ??= []).push([Date.now() - winAt, Number(l.match(/ us=(\d+)/)?.[1] ?? 0), Number(l.match(/releasedKiB=(\d+)/)?.[1] ?? 0)]); const w = (r.trims[win] ??= { n: 0, us: 0, kb: 0 }); w.n++; w.us += Number(l.match(/ us=(\d+)/)?.[1] ?? 0); w.kb += Number(l.match(/releasedKiB=(\d+)/)?.[1] ?? 0) }
       else if ((l.startsWith('[wake]'))) { const k = l.slice(7); const w = (r.wakes[win] ??= {}); w[k] = (w[k] ?? 0) + 1 }
       else if (/error|timeout|walker/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
@@ -63,6 +68,7 @@ async function run(arm, cmd, args, extra, onPoint) {
     const cut = n === 'grp2' ? 20000 : 3000
     console.log(`SPLIT ${arm} ${n} first${cut / 1000}s ${sum(xs.filter((x) => x[0] < cut))} rest ${sum(xs.filter((x) => x[0] >= cut))} | ${xs.map((x) => `${(x[0] / 1000).toFixed(1)}:${x[1]}:${x[2]}`).join(' ')}`)
   }
+  if (r.probes) console.log(`SPLIT ${arm} probes ${Object.entries(r.probes).map(([k, v]) => `${k}:${v.n}:${v.us}:${v.max}`).join(' ')}`)
   console.log(`run ${arm}: exit=${code} points=${Object.keys(r.points).length} lat=${r.lat.length}`)
   console.log(`RUN ${JSON.stringify({ ...r, points: Object.fromEntries(Object.entries(r.points).map(([k, v]) => [k, [v.rss, v.hwm]])) })}`)
   return r

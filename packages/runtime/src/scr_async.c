@@ -2685,12 +2685,15 @@ static void scr_rom_drop(double now) {
 #if defined(__GLIBC__)
 /* A DUE TRIM IS NOT ALWAYS A TRIM. malloc_trim walks every bin and advises every free chunk again on each call, so a program that wakes to do
  * next to nothing paid for it every window while it released next to nothing (MEASURED on redis under light traffic: 60 trims a minute,
- * 7-23 ms of them, about 280 KiB given back). A due trim may be put off, never dropped. THE INVARIANT: memory freed since the last trim is
- * returned within SCR_TRIM_OWED_WINDOWS windows once the loop is quiet.
+ * 7-23 ms of them, about 280 KiB given back). A due trim may be put off. THE INVARIANT: once the allocator holds SCR_TRIM_POOR_KIB more free
+ * than right after the last trim that ran, it is returned within SCR_TRIM_OWED_WINDOWS windows once the loop is quiet.
  *   SPACING: after a trim that gave back under SCR_TRIM_POOR_KIB the next one waits 2, 4, 8 windows.
  *   CPU: under SCR_TRIM_CPU_MS of process CPU since the last trim there is little to give back, so it waits for the owed deadline.
  * A drain that freed something, or residency grown by SCR_TRIM_GREW_KIB, passes both. A trim refused on a quiet turn arms one more wake at the
  * time it is owed; the trim that runs on a quiet turn disarms it, so a silent program with nothing owed wakes up for nothing.
+ *   PROBE (glibc 2.33 on; older ones skip this step): when the time has come and nothing forces the trim, mallinfo2 is asked first. It walks the
+ *   bins without a system call. Under SCR_TRIM_POOR_KIB of new free bytes the trim does not run; the count stays anchored at the last trim that
+ *   ran, so small frees add up until they are returned.
  * SCR_HEAP_TRIM_GATE=0 trims every due window, as before. */
 #define SCR_TRIM_POOR_KIB 256u
 #define SCR_TRIM_GREW_KIB 1024u
@@ -2700,6 +2703,25 @@ static void scr_rom_drop(double now) {
 static double scr_trim_last_ms, scr_trim_every_ms, scr_trim_cpu_ms;
 static size_t scr_trim_kib; /* resident right after the last trim */
 static bool scr_trim_forced;
+#if __GLIBC_PREREQ(2, 33)
+static size_t scr_trim_free_kib; /* free in the allocator right after the last trim that ran */
+static size_t scr_trim_probe_us; /* what the probe before this trim cost, for SCR_HEAP_TRIM_STAT */
+
+static size_t scr_heap_free_kib(void) { return mallinfo2().fordblks / 1024u; }
+
+/* Whether enough was freed since the last trim for another one to give it back. */
+static bool scr_heap_trim_worth(void) {
+  struct timespec t0 = {0, 0}, t1 = {0, 0};
+  bool stat = scr_heap_trim_stat();
+  if (stat) (void)clock_gettime(CLOCK_MONOTONIC, &t0);
+  bool worth = scr_heap_free_kib() >= scr_trim_free_kib + SCR_TRIM_POOR_KIB;
+  if (stat) {
+    (void)clock_gettime(CLOCK_MONOTONIC, &t1);
+    scr_trim_probe_us = (size_t)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000L);
+  }
+  return worth;
+}
+#endif
 
 static bool scr_heap_trim_gated(void) {
   static int on = -1;
@@ -2733,6 +2755,16 @@ static bool scr_heap_trim_due_now(double now, size_t win, bool last, bool draine
     return false;
   }
   scr_trim_cpu_ms = cpu;
+#if __GLIBC_PREREQ(2, 33)
+  if (!scr_heap_trim_worth() && !scr_trim_forced) {
+    scr_trim_last_ms = now; /* asked: the next question waits like the next trim would */
+    if (scr_heap_trim_stat()) {
+      static const char *const labels[1] = {"[heaptrim] probe us="};
+      scr_heap_trim_line(labels, &scr_trim_probe_us, 1);
+    }
+    return false;
+  }
+#endif
   return true;
 }
 
@@ -2740,6 +2772,9 @@ static void scr_heap_trim_ran(double now, size_t win, size_t before) {
   size_t after = scr_heap_commit_kib();
   scr_trim_last_ms = now;
   scr_trim_kib = after;
+#if __GLIBC_PREREQ(2, 33)
+  scr_trim_free_kib = scr_heap_free_kib(); /* after: the trim shrinks the top chunk */
+#endif
   if (scr_trim_forced || before >= after + SCR_TRIM_POOR_KIB) scr_trim_every_ms = (double)win;
   else if (scr_trim_every_ms < SCR_TRIM_MAX_WINDOWS * (double)win) scr_trim_every_ms *= 2;
 }
@@ -2817,6 +2852,9 @@ static void scr_heap_trim(double now) {
       after = scr_heap_commit_kib();
       us = (size_t)((t1.tv_sec - t0.tv_sec) * 1000000L +
                     (t1.tv_nsec - t0.tv_nsec) / 1000L);
+#if __GLIBC_PREREQ(2, 33)
+      if (gated) us += scr_trim_probe_us;
+#endif
     }
   }
 #endif
