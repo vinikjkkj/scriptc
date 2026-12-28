@@ -10711,7 +10711,13 @@ export class Lowerer {
     const denied = structViewDeniedKeys.has(viewShapeKey(to.fields as never, to.indexValue));
     const converts = to.fields.some((f) => { const l = plan.get(f.name) as { src?: IrType } | undefined; return l?.src !== undefined && !typeEquals(l.src, f.type); });
     if (!denied && !converts) return true;
-    if (!drops || !canConvertToDyn(src, (id) => this.shapes.get(id), (id) => this.unions.get(id))) return false;
+    const why = (verdict: string): void => {
+      if (process.env["SCRIPTC_VIEWFN_WHY"] !== undefined && this.onEdge === null) console.error(`VIEWFN ${verdict} {${this.shapes.get(src.shapeId)!.fields.map((f) => f.name).join(",")}} -> {${to.fields.map((f) => f.name).join(",")}} crosses=${denied} converts=${converts}`);
+    };
+    if (!drops || !canConvertToDyn(src, (id) => this.shapes.get(id), (id) => this.unions.get(id))) {
+      if (drops) why("keep-unboxable");
+      return false;
+    }
     const done = new Set<string>();
     const path = new Set<string>([src.shapeId, dst.shapeId]);
     const acyclic = (t: IrType): boolean => {
@@ -10742,7 +10748,9 @@ export class Lowerer {
       }
     };
     const sh = this.shapes.get(src.shapeId)!;
-    return sh.fields.every((f) => acyclic(f.type)) && (sh.indexValue === undefined || acyclic(sh.indexValue));
+    const safe = sh.fields.every((f) => acyclic(f.type)) && (sh.indexValue === undefined || acyclic(sh.indexValue));
+    why(safe ? "take" : "keep-cyclic");
+    return safe;
   }
 
   /** True when the narrow shape leaves out a member holding a function. Such a source has no object path (it is not JSON-safe), so a
