@@ -22046,6 +22046,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27971-a-record-returned-synchronously-as-a-narrower-type-is-the-same-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27971-a-record-returned-synchronously-as-a-narrower-type-is-the-same-record.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27972-an-array-read-as-a-narrower-record-type-holds-the-same-records.ts": {
+   "order": [
+    "<repo>/tests/corpus/27972-an-array-read-as-a-narrower-record-type-holds-the-same-records.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27973-a-map-of-a-narrower-record-type-holds-the-same-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27973-a-map-of-a-narrower-record-type-holds-the-same-record.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
