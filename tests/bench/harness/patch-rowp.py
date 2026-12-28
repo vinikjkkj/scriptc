@@ -262,7 +262,7 @@ assert list(METHODS)[:11] == ['readInt8', 'readSInt8', 'readInt16', 'readSInt16'
                               'readSInt64JSNumber', 'readInt64', 'readSInt64', 'readLengthCodedString']
 
 lit_text = {m.group(1): m.group(2) for src in files.values() for m in
-            re.finditer(r'^SCR_STR_LIT\(\d+\) (sc_lit_\d+) =\s*\{[^\n]*?"((?:[^"\\\n]|\\.)*)" \};', src, re.M)}
+            re.finditer(r'^(?:const )?SCR_STR_LIT\(\d+\) (sc_lit_\d+) =\s*\{[^\n]*?"((?:[^"\\\n]|\\.)*)" \};', src, re.M)}
 GETTERS = {'table', 'schema', 'db', 'name', 'orgName', 'orgTable', 'catalog'}
 col_sites = {}
 
