@@ -10683,6 +10683,13 @@ export class Lowerer {
    * dyn kinds). Null when the pair keeps its field copy: a shape that cannot be a view (tuples, accessors, builtins, index
    * signatures), a plan the copy would decline, or a target the checked cast cannot read. The copy a null leaves is exactly
    * what the pair compiled to before. */
+  /** True when the narrow shape leaves out a member holding a function. Such a source has no object path (it is not JSON-safe), so a
+   * denied struct view would fall to the field copy, which loses the member for good; the view's crossing boxes the source. */
+  private dropsFunctionMember(from: { fields: readonly { name: string; type: IrType }[] }, to: { fields: readonly { name: string }[] }): boolean {
+    const kept = new Set(to.fields.map((f) => f.name));
+    return from.fields.some((f) => !kept.has(f.name) && (f.type.kind === "func" || (f.type.kind === "union" && (this.unions.get(f.type.unionId)?.arms ?? []).some((a) => a.kind === "func"))));
+  }
+
   viewConversion(expr: IrExpr, expected: IrType & { kind: "record" }): IrExpr | null {
     if (process.env["SCRIPTC_RECORD_VIEW"] === "0" || expr.type.kind !== "record") return null;
     const from = this.shapes.get(expr.type.shapeId);
@@ -10705,7 +10712,7 @@ export class Lowerer {
     // STRUCT VIEW: when every field of the target exists in the source at the IDENTICAL type, the target reads and writes the
     // source's own struct in place (any field kind: bytes, promises and functions included), and the source shape is left an
     // ordinary struct, so loops over it cost nothing. The target takes the grant, the source never does.
-    if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); }) && !srcIsView && !structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue))) {
+    if (to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); }) && !srcIsView && (!structViewDeniedKeys.has(viewShapeKey(to.fields, to.indexValue)) || this.dropsFunctionMember(from, to))) {
       if (this.onEdge !== null) {
         viewConversionNoted = true;
         structViewTargetKeys.add(viewShapeKey(to.fields, to.indexValue));
