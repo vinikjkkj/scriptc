@@ -28,7 +28,7 @@ writeFileSync(file, t)
 // MAILBOX=1: messages, threads and contacts kept in memory (createStore's default is none), and received texts of about 100 characters
 if (process.env.MAILBOX === '1') {
   const sub = (f, x, y) => { const s = readFileSync(f, 'utf8'); if (s.split(x).length !== 2) { console.error(`ladder-mailbox: expected one ${JSON.stringify(x)} in ${f}`); process.exit(5) } writeFileSync(f, s.replace(x, y)) }
-  sub(join(process.argv[2], '_store-factory.ts'), 'memory: { limits: { signalPreKeys: 16_384 } }', "providers: { messages: 'memory', threads: 'memory', contacts: 'memory' },\n        memory: { limits: { signalPreKeys: 16_384 } }")
+  sub(join(process.argv[2], '_store-factory.ts'), 'memory: { limits: { signalPreKeys: 16_384 } }', "backends: {},\n        providers: { auth: 'memory', signal: 'memory', preKey: 'memory', session: 'memory', identity: 'memory', senderKey: 'memory', appState: 'memory', messages: 'memory', threads: 'memory', contacts: 'memory', privacyToken: 'memory' },\n        memory: { limits: { signalPreKeys: 16_384 } }")
   sub(file, '`bench recv ${contactIdx}-${n}`', "`bench recv ${contactIdx}-${n} ${'x'.repeat(84)}`")
   console.log('ladder-mailbox: applied')
 }
