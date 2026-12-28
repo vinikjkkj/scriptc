@@ -5,6 +5,8 @@
 # LABCHECK=1 at run time runs the original method beside every typed read and counts differences; LABPLANT=1 also shifts the typed offset by one.
 # g: P with the guard a compiler would need: no own property shadowing the read method, and every call out (the string decode too) drops the typed
 #    state, so the class and kind checks run again.
+# m: NOT at the call sites: the read methods themselves get a typed head behind the guard (dispatch, argument boxing and the callers stay as they
+#    are), plus the executeStart loop. What a design that only compiles a second body per method would get.
 # Every edit asserts that it matched. Counters print at exit so the reach of each path is a fact of the run.
 import glob, os, re, sys
 
@@ -115,6 +117,15 @@ static int lab_lcn(double *n) {
   if (b == 0xfd && o + 4 <= lab_pk.len) { *n = lab_le(o + 1, 3); lab_pk.off += 4; return 1; }
   return 0;
 }
+#ifdef LAB_METHOD
+static void lab_store(void) {
+  if (lab_pk.box == NULL) return;
+  ScrDyn *old = lab_pk.p->sc_fld_offset;
+  lab_pk.p->sc_fld_offset = scr_dyn_new_num(lab_pk.off);
+  scr_dyn_release(old);
+  lab_pk.box = NULL;
+}
+#endif
 static ScrDyn *lab_decode(ScrDyn *enc, double n, double start, double end) {
   @INIT@();
   ScrDyn *ex = scr_dyn_retain(@BAG@);
@@ -125,6 +136,9 @@ static ScrDyn *lab_decode(ScrDyn *enc, double n, double start, double end) {
   ScrDyn *args[4] = { scr_dyn_retain(lab_pk.p->sc_fld_buffer), scr_dyn_retain(enc), scr_dyn_new_num(start), scr_dyn_new_num(end) };
 #ifdef LAB_GUARD
   lab_sync();
+#endif
+#ifdef LAB_METHOD
+  lab_store();
 #endif
   ScrDyn *r = scr_dyn_call(fn, args, 4, is_short ? "StringParser.decodeShort" : "StringParser.decode");
   for (int k = 0; k < 4; k++) scr_dyn_release(args[k]);
@@ -167,6 +181,21 @@ static ScrDyn *lab_raw(int m, ScrDyn *const *args, size_t argc, bool *no) {
   *no = true;
   return NULL;
 }
+#ifdef LAB_METHOD
+static bool lab_m(@PKT@ *p, int m, ScrDyn *enc, ScrDyn **out) {
+  if (p->sc_fld_offset->kind != SCR_DYN_NUM || p->sc_fld_buffer->kind != SCR_DYN_BYTES) { lab_fall++; return false; }
+  lab_pk.box = scr_dyn_undefined(); lab_pk.p = p;
+  lab_pk.data = (const uint8_t *)p->sc_fld_buffer->v.bytes->data; lab_pk.len = p->sc_fld_buffer->v.bytes->len;
+  lab_pk.off = p->sc_fld_offset->v.num;
+  bool no;
+  ScrDyn *args[1] = { enc };
+  *out = lab_raw(m, args, enc != NULL ? 1 : 0, &no);
+  if (no) { lab_fall++; lab_pk.box = NULL; return false; }
+  lab_store();
+  lab_typed++;
+  return true;
+}
+#endif
 static bool lab_same(const ScrDyn *a, const ScrDyn *b) {
   if (a == NULL || b == NULL) return a == b;
   if (a->kind != b->kind) return false;
@@ -307,6 +336,61 @@ ScrDyn *lab_col(ScrDyn *f, ScrStr *k, bool flag) {
   return v;
 }
 '''
+
+def method_heads():
+    heads = []
+    names = list(METHODS)
+    for p, src in files.items():
+        for m in re.finditer(r'^ScrDyn \* ?(sc_f__x25__x25_m\d+_Packet_(read\w+?)(?:_x25_\d+)?)\((' + pkt + r' \*(\w+)(?:, [^\n)]*)?)\) \{[^\n]*\n', src, re.M):
+            fn, name, params, this = m.groups()
+            if name not in METHODS:
+                continue
+            rel, enc, setup, drop = ['%s(%s);' % (pkt_release, this)], 'NULL', '', ''
+            for part in params.split(', ')[1:]:
+                typ, var = part.rsplit(' ', 1)
+                star = var.startswith('*')
+                var = var.lstrip('*')
+                if typ == 'ScrStr' and star:
+                    rel.append('scr_str_release(%s);' % var)
+                    if name == 'readLengthCodedString':
+                        setup, enc, drop = 'ScrDyn *lab_e = scr_dyn_new_str(%s); ' % var, 'lab_e', 'scr_dyn_release(lab_e); '
+                elif typ == 'ScrDyn' and star:
+                    rel.append('scr_dyn_release(%s);' % var)
+                    if name == 'readLengthCodedString':
+                        enc = var
+                else:
+                    die('parameter %s of %s' % (part, fn))
+            code = '  { %sScrDyn *lab_r; bool lab_ok = lab_m(%s, %d, %s, &lab_r); %sif (lab_ok) { %s return lab_r; } }\n' % (
+                setup, this, names.index(name), enc, drop, ' '.join(rel))
+            heads.append((p, m.end(), code, fn))
+    return heads
+
+
+if arm == 'm':
+    heads = method_heads()
+    if len(heads) < 8:
+        die('method heads: %s' % [h[3] for h in heads])
+    ex_b = body(ex)
+    eh = re.match(r'[^\n]*?\(ScrDyn \*(\w+), ScrDyn \*(\w+)\) \{', ex_b)
+    at_ex = ex[2] + ex_b.index('\n') + 1
+    heads.append((ex[0], at_ex, '  if (lab_exec(%s, %s)) { scr_dyn_release(%s); scr_dyn_release(%s); return; }\n' % (eh.group(1), eh.group(2), eh.group(2), eh.group(1)), ex[1]))
+    for p in {h[0] for h in heads}:
+        s = files[p]
+        for _, at, code, _fn in sorted([h for h in heads if h[0] == p], key=lambda h: h[1], reverse=True):
+            s = s[:at] + code + s[at:]
+        inc = re.search(r'^#include "[^"]*\.scrh"\n', s, re.M)
+        pro = '\nbool lab_m(%s *p, int m, ScrDyn *enc, ScrDyn **out);\n' % pkt
+        if p == ex[0]:
+            pro += 'static bool lab_exec(ScrDyn *self, ScrDyn *chunk);\n'
+        files[p] = s[:inc.end()] + pro + s[inc.end():]
+    s = files[ex[0]]
+    m0 = re.search(r'^[A-Za-z][^\n;]*\([^\n]*\) \{[^\n]*\n  (?:\{ [^\n]*lab_m\(|if \(lab_exec\()', s, re.M)
+    lab = ('#define LAB_METHOD 1\n' + LAB).replace('static bool lab_m(', 'bool lab_m(')
+    files[ex[0]] = s[:m0.start()] + lab + s[m0.start():]
+    for p, src in files.items():
+        open(p, 'w', encoding='utf-8', errors='surrogateescape').write(src)
+    print('patch-rowp m: method heads %s' % [h[3].split('_Packet_')[-1] for h in heads])
+    sys.exit(0)
 
 nb = reads(body(nx))
 # the typed offset is written back before anything outside next/readCode can look at the packet
