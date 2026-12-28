@@ -398,6 +398,11 @@ jobs:
           key: scriptc-cas-${{ runner.os }}-${{ runner.arch }}-${{ matrix.flavor }}-${{ matrix.shard }}-${{ github.run_id }}
           restore-keys: |
             scriptc-cas-${{ runner.os }}-${{ runner.arch }}-${{ matrix.flavor }}-${{ matrix.shard }}-
+      # A hit bumps its entry's mtime; whatever stays older than this mark is
+      # dropped before the save (cas-used.mjs).
+      - name: Mark the restored cache
+        shell: bash
+        run: node tests/harness/cas-used.mjs mark "$RUNNER_TEMP/cas-mark"
       - name: Tests (file-sharded, case-sharded files excluded)
         if: ${{ inputs.vitest_filter == '' }}
         run: >-
@@ -439,10 +444,13 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          du -sh node_modules/.cache/scriptc-tests/cas 2>/dev/null || echo "cas: absent"
+          node tests/harness/cas-used.mjs prune node_modules/.cache/scriptc-tests/cas "$RUNNER_TEMP/cas-mark"
           node tests/harness/phase-summary.mjs
+      # Only main saves. Every branch run saving its own copy filled the
+      # repository's 10 GB cache several times over and evicted main's entries;
+      # branches restore main's. A filtered run has used too little to save.
       - name: Save the compiled-program cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.vitest_filter == '' }}
         uses: actions/cache/save@v4
         with:
           path: node_modules/.cache/scriptc-tests/cas
@@ -839,6 +847,11 @@ jobs:
           key: scriptc-cas-${{ runner.os }}-${{ runner.arch }}-windows-${{ matrix.shard }}-${{ github.run_id }}
           restore-keys: |
             scriptc-cas-${{ runner.os }}-${{ runner.arch }}-windows-${{ matrix.shard }}-
+      # A hit bumps its entry's mtime; whatever stays older than this mark is
+      # dropped before the save (cas-used.mjs).
+      - name: Mark the restored cache
+        shell: bash
+        run: node tests/harness/cas-used.mjs mark "$RUNNER_TEMP/cas-mark"
       - name: Tests (file-sharded, case-sharded files excluded)
         if: ${{ inputs.vitest_filter == '' }}
         run: >-
@@ -877,10 +890,13 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          du -sh node_modules/.cache/scriptc-tests/cas 2>/dev/null || echo "cas: absent"
+          node tests/harness/cas-used.mjs prune node_modules/.cache/scriptc-tests/cas "$RUNNER_TEMP/cas-mark"
           node tests/harness/phase-summary.mjs
+      # Only main saves. Every branch run saving its own copy filled the
+      # repository's 10 GB cache several times over and evicted main's entries;
+      # branches restore main's. A filtered run has used too little to save.
       - name: Save the compiled-program cache
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && inputs.vitest_filter == '' }}
         uses: actions/cache/save@v4
         with:
           path: node_modules/.cache/scriptc-tests/cas
