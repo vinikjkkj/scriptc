@@ -71,6 +71,22 @@ static void scr_json_oom(void) {
  *
  * SCR_JSON_KEY_POOL=0 restores the raw malloc/free byte for byte, which
  * is what the ablation control is built with. */
+/* LAB: the free lists are unsynchronised; say so loudly if any thread but the loop's ever touches one. */
+#ifdef SCR_LAB_ASAN
+#include <pthread.h>
+static pthread_t scr_lab_owner;
+static unsigned long long scr_lab_checks;
+static void scr_lab_report(void) { fprintf(stderr, "[owner] checks=%llu\n", scr_lab_checks); }
+__attribute__((constructor(101))) static void scr_lab_owner_set(void) { scr_lab_owner = pthread_self(); atexit(scr_lab_report); }
+static void scr_lab_own(void) {
+  if (!pthread_equal(pthread_self(), scr_lab_owner)) { fputs("[owner] free list touched off the owner thread\n", stderr); abort(); }
+  __atomic_add_fetch(&scr_lab_checks, 1, __ATOMIC_RELAXED);
+}
+#define SCR_LAB_OWN() scr_lab_own()
+#else
+#define SCR_LAB_OWN() ((void)0)
+#endif
+
 #ifndef SCR_JSON_KEY_POOL
 #define SCR_JSON_KEY_POOL 1
 #endif
@@ -86,6 +102,7 @@ __attribute__((constructor)) static void scr_poolstat_reg_jsonkey(void) {
 #endif
 
 static char *scr_json_key_alloc(size_t key_len) {
+  SCR_LAB_OWN();
 #if SCR_JSON_KEY_POOL
   size_t want = key_len + 1;
   char *k = (char *)scr_pool_take(&scr_json_key_blocks, want);
@@ -100,6 +117,7 @@ static char *scr_json_key_alloc(size_t key_len) {
 }
 
 static void scr_json_key_free(char *key, size_t key_len) {
+  SCR_LAB_OWN();
 #if SCR_JSON_KEY_POOL
   if (!key) return;
   if (scr_pool_give(&scr_json_key_blocks, key, key_len + 1)) return;
@@ -137,6 +155,7 @@ __attribute__((constructor)) static void scr_poolstat_reg_dynext(void) {
 ScrDynObjExt *scr_dyn_ext_w(ScrDyn *d) {
   if (d->v.obj.ext != NULL) return d->v.obj.ext;
   ScrDynObjExt *e = NULL;
+  SCR_LAB_OWN();
 #if SCR_JSON_KEY_POOL
   e = (ScrDynObjExt *)scr_pool_take(&scr_dyn_ext_blocks, sizeof *e);
 #endif
@@ -191,6 +210,7 @@ static __attribute__((noinline)) void scr_dyn_ext_drop_block(ScrDynObjExt *e, bo
 #ifdef SCR_SYMTAB
   if (e->syms != NULL) scr_dyn_sym_free_table(e->syms, release);
 #endif
+  SCR_LAB_OWN();
   free(e->idx); /* the member index owns no reference: just its block (free(NULL) is the common case) */
 #if SCR_JSON_KEY_POOL
   if (scr_pool_give(&scr_dyn_ext_blocks, e, sizeof *e)) return;
@@ -588,7 +608,7 @@ static inline size_t scr_dyn_node_bytes(ScrDynKind k) { return offsetof(ScrDyn, 
 static ScrDyn *scr_dyn_free_lists[6];
 #define SCR_DYN_FL_ROW(k, n) [k] = ((n) + 7) / 8 - 1,
 static const uint8_t scr_dyn_fl_idx[SCR_DYN_KIND_COUNT] = {SCR_DYN_ARMS(SCR_DYN_FL_ROW) [SCR_DYN_ARR] = 4, [SCR_DYN_OBJ] = 5};
-static inline ScrDyn **scr_dyn_free_list(ScrDynKind k) { return &scr_dyn_free_lists[scr_dyn_fl_idx[k]]; }
+static inline ScrDyn **scr_dyn_free_list(ScrDynKind k) { SCR_LAB_OWN(); return &scr_dyn_free_lists[scr_dyn_fl_idx[k]]; }
 static size_t scr_dyn_free_count;
 #define SCR_DYN_FREE_MAX 8192
 /* THE POST-COLLECTION TRIM. Park and reuse (and the allocation hit path) are unchanged: a parked ARR/OBJ node keeps its buffer, and a churn loop recycles it for free.
@@ -670,14 +690,39 @@ static size_t scr_dyn_idle_held(void) {
   return held;
 }
 
+#ifdef SCR_LAB_ASAN
+static void *scr_lab_intruder(void *arg) { (void)arg; (void)scr_dyn_free_list(SCR_DYN_NUM); return NULL; }
+#endif
+
 static void scr_dyn_idle_drain(void) {
   static size_t left;
-  if (scr_dyn_idle_held() < left + SCR_DRAIN_MIN) return;
+  size_t min = SCR_DRAIN_MIN;
+#ifdef SCR_LAB_ASAN
+  /* LAB: the arms. Off unless SCR_IDLE_DRAIN is set, the threshold by env, one stat line per drain, and two planted faults. */
+  static bool planted;
+  if (getenv("SCR_IDLE_DRAIN") == NULL) return;
+  if (getenv("SCR_IDLE_DRAIN_MIN") != NULL) min = (size_t)atol(getenv("SCR_IDLE_DRAIN_MIN"));
+  const char *plant = planted ? NULL : getenv("SCR_IDLE_DRAIN_PLANT");
+  size_t nodes0 = scr_dyn_free_count;
+  size_t pool0 = scr_dyn_ext_blocks.bytes + scr_json_key_blocks.bytes;
+#endif
+  SCR_LAB_OWN();
+  if (scr_dyn_idle_held() < left + min) return;
+#ifdef SCR_LAB_ASAN
+  if (plant != NULL && strcmp(plant, "thread") == 0) {
+    pthread_t t;
+    planted = true;
+    if (pthread_create(&t, NULL, scr_lab_intruder, NULL) == 0) pthread_join(t, NULL);
+  }
+#endif
   for (size_t i = 0; i < sizeof scr_dyn_free_lists / sizeof scr_dyn_free_lists[0]; i++) {
     ScrDyn *d = scr_dyn_free_lists[i], *last = NULL;
     for (int k = 0; d != NULL && k < SCR_DRAIN_KEEP; k++) { last = d; d = (ScrDyn *)(size_t)d->rc; }
     if (d == NULL) continue;
     last->rc = 0;
+#ifdef SCR_LAB_ASAN
+    ScrDyn *first_freed = d;
+#endif
     while (d != NULL) {
       ScrDyn *next = (ScrDyn *)(size_t)d->rc;
       if (d->kind == SCR_DYN_ARR) free(d->v.arr.items);
@@ -686,12 +731,18 @@ static void scr_dyn_idle_drain(void) {
       scr_dyn_free_count--;
       d = next;
     }
+#ifdef SCR_LAB_ASAN
+    if (plant != NULL && strcmp(plant, "stale") == 0 && !planted) { planted = true; scr_dyn_free_lists[i] = first_freed; fprintf(stderr, "[plant] stale head on list %zu\n", i); }
+#endif
   }
 #if SCR_JSON_KEY_POOL
   scr_pool_drain(&scr_dyn_ext_blocks);
   scr_pool_drain(&scr_json_key_blocks);
 #endif
   left = scr_dyn_idle_held();
+#ifdef SCR_LAB_ASAN
+  fprintf(stderr, "[drain] nodes=%zu poolbytes=%zu\n", nodes0 - scr_dyn_free_count, pool0 - scr_dyn_ext_blocks.bytes - scr_json_key_blocks.bytes);
+#endif
 }
 __attribute__((constructor)) static void scr_dyn_idle_drain_reg(void) { scr_idle_drain_hook = scr_dyn_idle_drain; }
 #endif

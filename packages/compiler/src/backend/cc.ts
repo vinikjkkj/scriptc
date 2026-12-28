@@ -1356,7 +1356,7 @@ function optAuditArgs(sanitize: boolean): string[] {
   // the historical one, element for element.
   const trap = trapTraceRequested() ? ["-DSCR_TRAP_TRACE"] : [];
   const prof = profCflags();
-  if (sanitize) return ["-O1", "-fsanitize=address", "-DSCR_RC_AUDIT", ...trap, ...prof];
+  if (sanitize) return ["-O1", "-fsanitize=address", process.env.SCRIPTC_LAB_ASAN === "1" ? "-DSCR_LAB_ASAN" : "-DSCR_RC_AUDIT", ...trap, ...prof]; /* LAB */
   const opt = optLevelArg();
   return rcAuditRequested() ? [opt, "-DSCR_RC_AUDIT", ...trap, ...prof] : [opt, ...trap, ...prof];
 }
