@@ -32806,6 +32806,12 @@
     "<repo>/tests/corpus/27994-a-lone-spread-of-a-drained-set-or-map-is-one-fresh-array.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/27995-an-optional-chain-reads-its-local-receiver-in-place.ts": {
+   "order": [
+    "<repo>/tests/corpus/27995-an-optional-chain-reads-its-local-receiver-in-place.ts"
+   ],
+   "diags": []
   }
  }
 }
