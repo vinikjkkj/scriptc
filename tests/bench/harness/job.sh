@@ -144,6 +144,7 @@ if [ -n "${ROWARMS:-}" ]; then
   for t in "${targets[@]}"; do cp "$d/c.js" "$t"; done
   SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$d/out-c" plain && cp "$d/out-c/messaging-$store-$BACKEND.bin" "$d/c.bin" || { echo "ROWARMS: arm c did not build"; tail -20 "$d/out-c"/*.build.log; exit 1; }
   echo "ROWARMC c labType lines=$(find "$d/out-c/build" -name '*.c' -exec cat {} + | grep -c labType)"
+  tar czf "$ART/rowc-c.tar.gz" -C "$d/out-c/build" --exclude="*.bin" . && tar czf "$ART/rowc-base.tar.gz" -C "$o/build" --exclude="*.bin" . # rowc-src: the source arm against ours, to name the remainder
   for t in "${targets[@]}"; do cp "$d/pristine.js" "$t"; done
   sha256sum "$d"/*.bin | tee "$BENCH_WORK/result-summary.txt"
   chmod +x "$d"/*.bin
