@@ -2034,6 +2034,10 @@ void scr_cyc_free(void *obj) {
   }
   /* Masked: the top bit is the stamp above, not part of the size class. */
   const uint8_t cls = h->blk & SCR_CYC_BLK_MASK;
+#ifdef SCR_LAB_ASAN
+  free(h); /* LAB: a freed node must be a freed block, so ASan sees a stale pointer to it */
+  return;
+#endif
   if (cls != 0 &&
       scr_pool_give_at(&scr_cyc_blocks, h, (size_t)cls * SCR_POOL_GRAIN, SCR_CYC_LINK_OFF)) {
 #ifdef SCR_CYCEN_ON
