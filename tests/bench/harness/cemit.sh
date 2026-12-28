@@ -20,7 +20,7 @@ cli_of() { if [ "$1" = cand ]; then echo "$WT_DIR/packages/cli/dist/main.js"; el
 for side in base cand; do
   f=$(dirname "$(cli_of $side)")/../../compiler/dist/frontend/lowering/lowerer.js
   n=$(grep -c 'if (grantSig() === before)' "$f"); echo "CEMIT $side round-probe sites=$n"
-  sed -i 's/^\( *\)if (grantSig() === before)/\1{ const old = new Set(before.split("\\n")); const add = grantSig().split("\\n").filter((x) => !old.has(x)); console.error("DISCOVERY-ROUND added=" + add.length + " " + JSON.stringify(add.slice(0, 40).map((x) => x.slice(0, 300)))); }\n&/' "$f"
+  python3 -I "$BENCH_DIR/harness/roundprobe.py" "$f"
 done
 # CEMIT_CAP=<n>: the candidate stops discovery after n rounds (to see whether the later rounds change any emitted body)
 if [ -n "${CEMIT_CAP:-}" ]; then
@@ -58,7 +58,7 @@ for l in open(sys.argv[1]):
 print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.values()):.0f}")' "$prof" 2>/dev/null)
       all=$o/all.c.txt; : > "$all"; n=0
       for c in $(find "$o" -name '*.c' -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
-      grep -h DISCOVERY-ROUND "$o"/*.log | sed "s/^/CEMIT ROUND $p $side rep=$r /" | cut -c1-6000
+      grep -h DISCOVERY-ROUND "$o"/*.log | sed "s/^/CEMIT ROUND $p $side rep=$r /" | cut -c1-6000; grep -c . "$o"/*.log | sed "s/^/CEMIT LOGS $p $side /"
       echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms cfiles=$n bytes=$(wc -c < "$all")"
       [ "$n" = 0 ] && { grep -h -v DISCOVERY "$o"/*.log | tail -15; continue; }
       if [ -n "${CEMIT_GRANTS:-}" ] && [ "$side" = cand ] && [ "$r" = 1 ]; then
