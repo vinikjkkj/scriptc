@@ -15,7 +15,7 @@
 import { ul, type UnionOf } from "./union-rep.js";
 import type { IrRecordShape, IrType, IrUnionDef } from "../../ir/nodes.js";
 import { isIntegerKeyName, isRefCounted, typeKey } from "../../ir/nodes.js";
-import { mangleRecordStruct } from "../mangle.js";
+import { mangleRecordStruct, mangleRecordGcFree } from "../mangle.js";
 import { BlockBuilder } from "./blocks.js";
 import { emitOwnPresentLl, llFieldType, releaseSym, traceAdapter, keyIxSlotIndex, keyListSlotIndex, viewSlotIndex, type ShapeHost } from "./shapes.js";
 import { LlvmUnsupportedError } from "./unsupported.js";
@@ -248,6 +248,19 @@ export class LlWalkers {
     // CYCLE-CAPABLE shapes bracket the walk with the circular-detection
     // stack; edge labels stamp before members whose walk can re-enter —
     // emit-walkers.ts's contract, ported.
+    // PREFIX LAYOUT: emit-walkers.ts's row.
+    if (shape.wider !== undefined) {
+      this.host.declare(`declare zeroext i1 @scr_rec_is_kind(ptr, ptr)`);
+      const isW = B.tmp();
+      B.line(`${isW} = call zeroext i1 @scr_rec_is_kind(ptr %v, ptr @${mangleRecordGcFree(shape.wider)})`);
+      const lW = B.newLabel("jww.y");
+      const lO = B.newLabel("jww.n");
+      B.condBr(isW, lW, lO);
+      B.startBlock(lW);
+      B.line(`call void @${this.jsonWriteHelper({ kind: "record", shapeId: shape.wider })}(ptr %b, ptr %v)`);
+      B.terminate("ret void");
+      B.startBlock(lO);
+    }
     // VIEW GRANT: a view is the OBJECT, so the object writes itself - emit-walkers.ts's row.
     if (!shape.tuple && shape.view === true) {
       const vw = this.loadField(B, "%v", shapeId, viewSlotIndex(shape), { kind: "dyn" });

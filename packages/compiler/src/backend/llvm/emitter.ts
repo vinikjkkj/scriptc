@@ -131,7 +131,7 @@ import { dynFuse } from "../dyn-fuse.js";
 import { mangleCoroFrame, mangleCoroResume, setShapeTokens } from "../mangle.js";
 import { strLiteralCap } from "../str-literal-cap.js";
 import { keyedTable, type KeyedTable } from "../keyed-table.js";
-import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleResolveThunk, mangleVtStruct, mangleWrapper, mangleRecordRelease } from "../mangle.js";
+import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleResolveThunk, mangleVtStruct, mangleWrapper, mangleRecordRelease, mangleRecordGcFree, mangleRecordRetain } from "../mangle.js";
 import {
   BlockBuilder,
   CrossParkSlotError,
@@ -10322,7 +10322,20 @@ class LlEmitter {
         if (e.kind === "recordIsView") {
           const r = B.tmp();
           B.line(`${r} = icmp ne ptr ${v}, null`);
-          return { name: r, type: e.type };
+          // PREFIX LAYOUT (emit-exprs.ts's twin).
+          if (vshape.wider === undefined || !e.whole) return { name: r, type: e.type };
+          this.declare(`declare zeroext i1 @scr_rec_is_kind(ptr, ptr)`);
+          const isW = B.tmp();
+          B.line(`${isW} = call zeroext i1 @scr_rec_is_kind(ptr ${obj.name}, ptr @${mangleRecordGcFree(vshape.wider)})`);
+          const either = B.tmp();
+          B.line(`${either} = or i1 ${r}, ${isW}`);
+          return { name: either, type: e.type };
+        }
+        if (vshape.wider !== undefined) {
+          this.declare(`declare ptr @scr_rec_view_or(ptr, ptr, ptr)`);
+          const r = B.tmp();
+          B.line(`${r} = call ptr @scr_rec_view_or(ptr ${v}, ptr ${obj.name}, ptr @${this.dyn.toDynHelper({ kind: "record", shapeId: vshape.wider })})`);
+          return this.own({ name: r, type: e.type });
         }
         this.declare(`declare ptr @scr_rec_view_get(ptr)`);
         const r = B.tmp();
@@ -10407,7 +10420,9 @@ class LlEmitter {
         const vshape = this.recordsById.get(e.shapeId);
         if (!vshape) throw new Error(`llvm emitter bug: recordSrcView into unknown shape ${e.shapeId}`);
         const rec = B.tmp();
-        B.line(`${rec} = call ptr @${this.dyn.recSrcMap(e.srcShapeId, e.shapeId)}_view(ptr ${src.name})`);
+        B.line(e.prefix === true
+          ? `${rec} = call ptr @${mangleRecordRetain(e.srcShapeId)}(ptr ${src.name})`
+          : `${rec} = call ptr @${this.dyn.recSrcMap(e.srcShapeId, e.shapeId)}_view(ptr ${src.name})`);
         const viewOut = this.own({ name: rec, type: e.type });
         if (e.toStr) {
           this.frames.push([]);
