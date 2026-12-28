@@ -2774,6 +2774,21 @@ static void scr_heap_trim(double now) {
   scr_heap_trims++;
 
   bool stat = scr_heap_trim_stat();
+#if defined(__GLIBC__)
+  /* THE ORDER AT A QUIET SEAM: collect (the loop's quiet pass, sooner than any trim), drain (above), sweep the arena, trim. The sweep
+   * runs only on the last trim of a quiet period, so once per period and no oftener than the gate lets a trim through. */
+  if (last) {
+    struct timespec s0 = {0, 0}, s1 = {0, 0};
+    if (stat) (void)clock_gettime(CLOCK_MONOTONIC, &s0);
+    size_t vals[2] = {scr_cyc_quiet_sweep(), 0};
+    if (stat) {
+      static const char *const labels[2] = {"[heaptrim] sweep pages=", " us="};
+      (void)clock_gettime(CLOCK_MONOTONIC, &s1);
+      vals[1] = (size_t)((s1.tv_sec - s0.tv_sec) * 1000000L + (s1.tv_nsec - s0.tv_nsec) / 1000L);
+      scr_heap_trim_line(labels, vals, 2);
+    }
+  }
+#endif
   size_t before = 0, after = 0, largest = 0, us = 0;
 
 #ifdef _WIN32
