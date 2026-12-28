@@ -22113,6 +22113,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28200-untyped-has-and-get-answer-by-receiver.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28200-untyped-has-and-get-answer-by-receiver.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28201-untyped-has-and-get-on-a-typed-collection.ts": {
+   "order": [
+    "<repo>/tests/corpus/28201-untyped-has-and-get-on-a-typed-collection.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2821-bound-function-name.js": {
    "order": [
     "<repo>/tests/corpus/2821-bound-function-name.js"
