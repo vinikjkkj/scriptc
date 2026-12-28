@@ -22,7 +22,8 @@ function writeThen(s: any, done: (e: any) => void): void {
   s.write("late", done);
 }
 
-function watch(s: net.Socket, label: string, done: () => void): void {
+// anySize: the peer has more on the way than one read takes, and how much the first read brings is the kernel's choice
+function watch(s: net.Socket, label: string, done: () => void, anySize: boolean): void {
   let got = 0;
   s.on("data", (d: Buffer) => {
     got += d.length;
@@ -30,13 +31,13 @@ function watch(s: net.Socket, label: string, done: () => void): void {
   s.on("end", () => console.log(label, "'end' after", got));
   s.on("error", (e: Error) => show(label + " 'error' after " + got, e));
   s.on("close", (hadError: boolean) => {
-    console.log(label, "'close'", hadError, "got", got);
+    console.log(label, "'close'", hadError, "got", anySize ? got > 0 : got);
     setTimeout(done, 100);
   });
 }
 
 // keep: the server's side still has something to say once the client has closed, so it is left to close by itself
-function run(label: string, server: (c: net.Socket) => void, client: (s: net.Socket) => void, keep = false): Promise<void> {
+function run(label: string, server: (c: net.Socket) => void, client: (s: net.Socket) => void, keep = false, anySize = false): Promise<void> {
   return new Promise<void>((done) => {
     const peers: net.Socket[] = [];
     const srv = net.createServer((c) => {
@@ -49,7 +50,7 @@ function run(label: string, server: (c: net.Socket) => void, client: (s: net.Soc
       watch(s, label, () => {
         if (!keep) for (const c of peers) c.destroy();
         srv.close(() => done());
-      });
+      }, anySize);
     });
   });
 }
@@ -101,7 +102,7 @@ async function main(): Promise<void> {
       c.write(Buffer.alloc(size, 98));
     }, (s) => {
       s.once("data", () => s.destroy());
-    }, true);
+    }, true, size > 4);
     await settled;
     console.log(said.join("\n"));
   }
