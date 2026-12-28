@@ -266,7 +266,7 @@ try {
   else failed = message;
 }
 client.kill();
-const used = (n: number): string => (n > 0 ? "used" : "no-tunnel");
+const used = (n: number): string => (n > 0 ? "used" : "never-asked-for");
 console.log([...lines, ...phone, `tunnels socket ${used(tunnels.socket)} media ${used(tunnels.media)} page ${used(tunnels.page)} refused ${used(tunnels.refused)}`, `page requests proxied ${pageHits.proxied} direct ${pageHits.direct}`, `client exit ${code}`].join("\n"));
 if (failed !== "") console.log(failed);
 proxy.close();
