@@ -1,0 +1,17 @@
+export function onlyTernary(cast: any, n: number): unknown[];
+export function ternaryElse(cast: any, n: number): unknown[];
+export function elseArm(cast: any, n: number): unknown[];
+export function nested(cast: any, n: number): unknown[];
+export function andArm(cast: any, n: number): unknown[];
+export function orArm(cast: any, n: number): unknown[];
+export function nullishArm(cast: any, n: number): unknown[];
+export function optionalCall(cast: any, n: number): unknown[];
+export function optionalReceiver(cast: any, n: number): unknown[];
+export function switchCase(cast: any, n: number): unknown[];
+export function ifArm(cast: any, n: number): unknown[];
+export function stored(cast: any, n: number): unknown[];
+export function assignedOutside(cast: any, n: number): unknown[];
+export function returned(cast: any, n: number): unknown[];
+export function whileCondition(cast: any, n: number): unknown[];
+export function thrown(cast: any, n: number): unknown[];
+export function continued(cast: any, n: number): unknown[];
