@@ -64,7 +64,7 @@ function make(i: number): Box {
 }
 
 function run(): void {
-    const local = "abc" + Date.name
+    const local = "abc" + (1 + 2)
     console.log(len(local), len("lit"), len(local + local), local)
 
     const arr = ["x" + local]
