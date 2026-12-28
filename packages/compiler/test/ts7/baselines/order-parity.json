@@ -22052,6 +22052,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27989-arena-rebuilt-after-the-quiet-sweep.ts": {
+   "order": [
+    "<repo>/tests/corpus/27989-arena-rebuilt-after-the-quiet-sweep.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27992-https-download-through-an-https-proxy.ts": {
    "order": [
     "<repo>/tests/corpus/27992-https-download-through-an-https-proxy.ts"
