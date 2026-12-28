@@ -27,6 +27,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Live dyn-node count for the RC audit lane (-DSCR_RC_AUDIT); same contract
  * as scr_str_live_count in scr_string.c. */
@@ -624,6 +625,74 @@ static void scr_dyn_idle_trim(void) {
     if (d->v.obj.cap > SCR_DYN_TRIM_OBJ) { free(d->v.obj.entries); d->v.obj.entries = NULL; d->v.obj.cap = 0; }
 }
 __attribute__((constructor)) static void scr_dyn_idle_trim_reg(void) { scr_cyc_idle_trim_hook = scr_dyn_idle_trim; }
+
+/* LAB (SCR_IDLE_DRAIN=1): once the loop has been quiet for the trim window, free what the free lists keep past a floor: parked dyn nodes with
+ * their buffers, the object side records and the member keys. SCR_IDLE_DRAIN_KEEP is the floor per list and size class (64);
+ * SCR_IDLE_DRAIN_STAT=1 prints one line per drain. */
+#if SCR_JSON_KEY_POOL
+static size_t scr_pool_drain(ScrPool *p, size_t keep) {
+  size_t n = 0;
+  for (int c = 0; c < SCR_POOL_CLASSES; c++) {
+    void *b = p->head[c], *last = NULL;
+    for (size_t k = 0; b != NULL && k < keep; k++) { last = b; __builtin_memcpy(&b, b, sizeof b); }
+    if (b == NULL) continue;
+    if (last != NULL) __builtin_memset(last, 0, sizeof(void *)); else p->head[c] = NULL;
+    while (b != NULL) {
+      void *next;
+      __builtin_memcpy(&next, b, sizeof next);
+      free(b);
+      n++;
+#if SCR_POOL_BUDGET
+      p->bytes -= (size_t)(c + 1) * SCR_POOL_GRAIN;
+#else
+      p->n[c]--;
+#endif
+      b = next;
+    }
+  }
+  return n;
+}
+#endif
+
+static void scr_dyn_idle_drain(void) {
+  static int on = -1;
+  static size_t keep = 64;
+  static bool stat;
+  if (on < 0) {
+    const char *e = getenv("SCR_IDLE_DRAIN"), *k = getenv("SCR_IDLE_DRAIN_KEEP");
+    on = e != NULL && e[0] == '1';
+    if (k != NULL) keep = (size_t)atoi(k);
+    stat = getenv("SCR_IDLE_DRAIN_STAT") != NULL;
+  }
+  if (!on) return;
+  struct timespec t0, t1;
+  if (stat) clock_gettime(CLOCK_MONOTONIC, &t0);
+  size_t nodes = 0, blocks = 0;
+  for (int i = 0; i < 6; i++) {
+    ScrDyn *d = scr_dyn_free_lists[i], *last = NULL;
+    for (size_t k = 0; d != NULL && k < keep; k++) { last = d; d = (ScrDyn *)(size_t)d->rc; }
+    if (d == NULL) continue;
+    if (last != NULL) last->rc = 0; else scr_dyn_free_lists[i] = NULL;
+    while (d != NULL) {
+      ScrDyn *next = (ScrDyn *)(size_t)d->rc;
+      if (d->kind == SCR_DYN_ARR) free(d->v.arr.items);
+      else if (d->kind == SCR_DYN_OBJ) free(d->v.obj.entries);
+      scr_cyc_free(d);
+      scr_dyn_free_count--;
+      nodes++;
+      d = next;
+    }
+  }
+#if SCR_JSON_KEY_POOL
+  blocks += scr_pool_drain(&scr_dyn_ext_blocks, keep);
+  blocks += scr_pool_drain(&scr_json_key_blocks, keep);
+#endif
+  if (stat) {
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    fprintf(stderr, "[drain] nodes=%zu blocks=%zu us=%ld\n", nodes, blocks, (long)((t1.tv_sec - t0.tv_sec) * 1000000L + (t1.tv_nsec - t0.tv_nsec) / 1000L));
+  }
+}
+__attribute__((constructor)) static void scr_dyn_idle_drain_reg(void) { scr_idle_drain_hook = scr_dyn_idle_drain; }
 #endif
 
 /* ── ScrDyn is a cycle-collector node ─────────────────────────────────
