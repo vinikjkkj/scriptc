@@ -1,0 +1,44 @@
+// The narrowed value is the stored object: identity, writes and deletes seen from both names, through arrays, maps, unions and unknown.
+interface Snap {
+  userJid: string;
+  altUserJid?: string;
+  deviceJids: readonly string[];
+  updatedAtMs: number;
+}
+interface Rec extends Snap {
+  expiresAtMs: number;
+}
+const records = new Map<string, Rec>();
+function upsert(s: Snap): void {
+  records.set(s.userJid, { ...s, expiresAtMs: s.updatedAtMs + 100 });
+}
+function live(jid: string): Snap | null {
+  const r = records.get(jid);
+  if (!r) return null;
+  return r;
+}
+upsert({ userJid: "a", deviceJids: ["d1", "d2"], updatedAtMs: 1 });
+upsert({ userJid: "b", altUserJid: "lid", deviceJids: [], updatedAtMs: 2 });
+
+const n = live("b");
+const m = live("b");
+const w = records.get("b");
+if (n && m && w) {
+  console.log(n === m, n === w, n !== w);
+  w.updatedAtMs = 9;
+  console.log(n.updatedAtMs, n.altUserJid);
+  n.updatedAtMs = 11;
+  console.log(w.updatedAtMs, w.expiresAtMs);
+  delete n.altUserJid;
+  console.log(w.altUserJid, "altUserJid" in w, Object.keys(w).join());
+  n.altUserJid = "back";
+  console.log(w.altUserJid, Object.keys(w).join(), Object.keys(n).join());
+  const list: Snap[] = [n];
+  const held = new Map<string, Snap>([["k", n]]);
+  console.log(list[0] === w, held.get("k") === w, list.indexOf(w), list.includes(m));
+  const u: unknown = n;
+  (u as { updatedAtMs: number }).updatedAtMs = 21;
+  console.log(w.updatedAtMs, n.updatedAtMs, u === (w as unknown), JSON.stringify(u));
+  w.expiresAtMs = 7;
+  console.log(JSON.stringify(n), n === (u as Snap), n === w);
+}

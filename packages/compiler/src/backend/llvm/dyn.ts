@@ -38,7 +38,7 @@ import { DYN, EVAL_STATIC_CLASSES } from "../../ir/nodes.js";
 import { isIntegerKeyName } from "../../ir/nodes.js";
 import { nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit as maskKeyBit } from "../../ir/nodes.js";
 import { INTERNAL_SLOT_WANT_TEXT } from "../emission/emit-walkers.js";
-import { mangleAsyncSpawn, mangleClassRelease, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct } from "../mangle.js";
+import { mangleAsyncSpawn, mangleClassRelease, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleRecordNew, mangleRecordRelease, mangleRecordRetain, mangleRecordStruct, mangleRecordGcFree } from "../mangle.js";
 import { dynMemberRows, dynStaticTable, type DynMemberClass } from "../dyn-members.js";
 import { classFieldIndex, type LlClassMeta } from "./classes.js";
 import { KINDGATE_WIDE_KINDS, kindgateJsvalLane, soleRecordArmWithFuncMember, soleArmReachesView, soleValueArm, kindgateFuncLane, kindgateInstanceLane, kindgateWideLane, readKindgateDials } from "../kindgate.js";
@@ -3525,6 +3525,20 @@ export class LlDyn {
         if (!shape) throw new Error(`llvm emitter bug: to-dyn of unknown shape ${t.shapeId}`);
         const struct = mangleRecordStruct(t.shapeId);
         const fieldIndex = new Map(shape.fields.map((f, i) => [f.name, i + 1]));
+        // PREFIX LAYOUT: the wider record crosses as itself.
+        if (shape.wider !== undefined) {
+          host.declare(`declare zeroext i1 @scr_rec_is_kind(ptr, ptr)`);
+          const isW = B.tmp();
+          B.line(`${isW} = call zeroext i1 @scr_rec_is_kind(ptr %v, ptr @${mangleRecordGcFree(shape.wider)})`);
+          const lW = B.newLabel("tdw.y");
+          const lO = B.newLabel("tdw.n");
+          B.condBr(isW, lW, lO);
+          B.startBlock(lW);
+          const wx = B.tmp();
+          B.line(`${wx} = call ptr @${this.toDynHelper({ kind: "record", shapeId: shape.wider })}(ptr %v)`);
+          B.terminate(`ret ptr ${wx}`);
+          B.startBlock(lO);
+        }
         // VIEW GRANT: a view converts to the OBJECT it is a view of - the same object, not a copy.
         if (!shape.tuple && shape.view === true) {
           const vp = B.tmp();

@@ -18560,6 +18560,10 @@ static ScrDyn *scr_rec_view_unboxable(void) {
   scr_throw_error_msg(SCR_ERR_ERROR, msg, sizeof msg - 1);
   return scr_dyn_undefined();
 }
+bool scr_rec_is_kind(const void *o, ScrCycFreeFn teardown) { return scr_cyc_free_of(scr_cyc_hdr((void *)o)) == teardown; }
+
+ScrDyn *scr_rec_view_or(ScrDyn *slot, void *o, ScrDyn *(*wide)(void *)) { return slot != NULL ? scr_rec_view_get(slot) : wide(o); }
+
 ScrDyn *scr_rec_view_get(ScrDyn *slot) {
   if (slot == NULL) return scr_dyn_undefined();
   const ScrRecSrc *r = scr_recsrc_of(slot);
