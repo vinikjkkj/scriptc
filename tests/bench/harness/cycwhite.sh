@@ -56,4 +56,12 @@ print('LRT passes roots attempts hits members visits-all visits-left fails', T)
 for k, v in sorted(K.items(), key=lambda kv: -kv[1][0])[:30]: print('LRK', *v, kind(k))
 for (a, b), n in sorted(H.items(), key=lambda kv: -kv[1])[:30]: print('LRH', n, 'root', kind(a), 'held-member', kind(b))
 for (a, b), n in sorted(W.items(), key=lambda kv: -kv[1])[:30]: print('LRW', n, kind(a), '->', kind(b))
+V = {}; E = {}
+for line in open(sys.argv[2], errors='replace'):
+    p = line.split()
+    if p[:1] == ['LRV']: V[int(p[1])] = int(p[2])
+    if p[:1] == ['LRE']: E[(int(p[1]), int(p[2]))] = int(p[3])
+print('LRVSUM', sum(V.values()))
+for k, v in sorted(V.items(), key=lambda kv: -kv[1])[:60]: print('LRV', v, kind(k))
+for (a, b), n in sorted(E.items(), key=lambda kv: -kv[1])[:60]: print('LRE', n, kind(a), '->', kind(b))
 PY
