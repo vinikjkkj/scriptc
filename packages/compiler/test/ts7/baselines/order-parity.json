@@ -22082,6 +22082,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27979-a-plain-record-returned-as-a-narrower-union-is-the-stored-record.ts": {
+   "order": [
+    "<repo>/tests/corpus/27979-a-plain-record-returned-as-a-narrower-union-is-the-stored-record.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27975-one-of-two-agent-classes-as-the-agent-option.ts": {
    "order": [
     "<repo>/tests/corpus/27975-one-of-two-agent-classes-as-the-agent-option.ts"
