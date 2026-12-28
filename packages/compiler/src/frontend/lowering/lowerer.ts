@@ -16423,6 +16423,7 @@ export class Lowerer {
   }
 
   narrowedRetagHelper(node: ts.Node, fromId: string, toId: string, loc: SrcLoc): string | null {
+    this.trapWhy("retag", fromId, toId, loc);
     const from = this.unions.get(fromId);
     if (!from || !this.unions.get(toId)) return null;
     let siteT = this.mapTypeOf(this.typeOf(node));
@@ -16762,6 +16763,7 @@ export class Lowerer {
   }
 
   unionRetagHelper(fromId: string, toId: string, loc: SrcLoc, trappable?: ReadonlySet<number>): string | null {
+    this.trapWhy("union", fromId, toId, loc);
     const from = this.unions.get(fromId);
     const to = this.unions.get(toId);
     if (!from || !to) return null;
@@ -16882,6 +16884,7 @@ export class Lowerer {
    * extracted and wrapped, and any other arm (a value the declaration said this position never holds) throws the catchable
    * TypeError of a checked extraction. */
   narrowWrapHelper(fromId: string, toId: string, dstTag: number, arm: IrType, loc: SrcLoc): string {
+    this.trapWhy("narrowwrap", fromId, this.fmt(arm), loc);
     const key = `nw:${fromId}:${toId}`;
     const existing = this.narrowHelpers.get(key);
     if (existing) return existing;
@@ -16934,7 +16937,16 @@ export class Lowerer {
     return name;
   }
 
+  trapWhy(kind: string, fromId: string, to: string, loc: SrcLoc): void {
+    if (process.env["SCRIPTC_TRAP_WHY"] === undefined) return;
+    const arms = this.unions.get(fromId)?.arms ?? [];
+    if (!arms.some((a) => a.kind === "record" && this.shapes.get(a.shapeId)?.fields.some((f) => f.name === "autoResubscribe"))) return;
+    const at = (new Error().stack ?? "").split("\n").slice(3, 7).map((l) => l.trim().replace(/^at /, "").replace(/\(.*[\\/]/, "(")).join(" < ");
+    console.error(`VIEWFN trap ${kind} from=[${arms.map((a) => this.fmt(a).slice(0, 40)).join(" | ")}] to=${to.slice(0, 60)} at ${loc.file.split("/").slice(-4).join("/")}@${loc.start} by ${at}`);
+  }
+
   narrowedArmHelper(fromId: string, target: IrType, loc: SrcLoc): string | null {
+    this.trapWhy("arm", fromId, this.fmt(target), loc);
     const from = this.unions.get(fromId);
     if (!from || isUnitType(target)) return null;
     const tag = this.armTag(fromId, target);
