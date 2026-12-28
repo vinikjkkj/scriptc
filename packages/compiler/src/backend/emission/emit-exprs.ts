@@ -2212,7 +2212,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         return m;
       }
       case "mapIntrinsic": {
-        const r = E.emitExpr(e.receiver);
+        // The runtime only borrows the table and the key (it retains what it stores), so plain locals are read where they live.
+        const r = e.receiver.type.kind === "weakmap" ? E.emitExpr(e.receiver) : emitBorrowedLocal(E, e.receiver, e.args);
         if (e.receiver.type.kind === "weakmap") {
           // get/set/has ONLY -- the surface zapo-js 1.8.2 uses, and the only
           // surface a weak table can answer honestly. Deliberately no size,
@@ -2316,7 +2317,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             // union, the stored box IS the result: `undefined` sorts last
             // in canonical arm order, so V's tags coincide with the result
             // union's and no re-tag exists (validated).
-            const k = E.emitExpr(e.args[0]!);
+            const k = emitBorrowedLocal(E, e.args[0]!, e.args.slice(1));
             if (value.kind === "dyn") {
               // A dyn-valued map: the stored node comes back +1 on a hit
               // and NULL on a miss, and the miss answers the interned
@@ -2359,18 +2360,18 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "set": {
             // Key borrowed (the runtime retains stored string keys); the
             // value MOVES in (replacement releases the old value inside).
-            const k = E.emitExpr(e.args[0]!);
+            const k = emitBorrowedLocal(E, e.args[0]!, e.args.slice(1));
             const v = E.emitExpr(e.args[1]!);
             if (vAcc === "ref") E.moveTemp(v);
             E.line(`scr_map_set_${kAcc}_${vAcc}(${r.name}, ${k.name}, ${v.name});${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           }
           case "has": {
-            const k = E.emitExpr(e.args[0]!);
+            const k = emitBorrowedLocal(E, e.args[0]!, e.args.slice(1));
             return E.newTemp(e.type, `scr_map_has_${kAcc}(${r.name}, ${k.name})`);
           }
           case "delete": {
-            const k = E.emitExpr(e.args[0]!);
+            const k = emitBorrowedLocal(E, e.args[0]!, e.args.slice(1));
             return E.newTemp(e.type, `scr_map_delete_${kAcc}(${r.name}, ${k.name})`);
           }
           case "size":
@@ -2452,7 +2453,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         return s;
       }
       case "setIntrinsic": {
-        const r = E.emitExpr(e.receiver);
+        const r = emitBorrowedLocal(E, e.receiver, e.args);
         if (e.receiver.type.kind !== "set") throw new Error("emitter bug: setIntrinsic on non-set");
         const kAcc = mapKeyAccess(e.receiver.type.elem);
         const method = e.method;
@@ -2461,16 +2462,16 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             // Element borrowed (the runtime retains stored strings); the
             // unit value is the constant 0. Re-adding overwrites the unit
             // in place — insertion position preserved, like Map set.
-            const k = E.emitExpr(e.args[0]!);
+            const k = emitBorrowedLocal(E, e.args[0]!, []);
             E.line(`scr_map_set_${kAcc}_f64(${r.name}, ${k.name}, 0);${E.srcComment(e.loc)}`);
             return { name: "", type: e.type };
           }
           case "has": {
-            const k = E.emitExpr(e.args[0]!);
+            const k = emitBorrowedLocal(E, e.args[0]!, []);
             return E.newTemp(e.type, `scr_map_has_${kAcc}(${r.name}, ${k.name})`);
           }
           case "delete": {
-            const k = E.emitExpr(e.args[0]!);
+            const k = emitBorrowedLocal(E, e.args[0]!, []);
             return E.newTemp(e.type, `scr_map_delete_${kAcc}(${r.name}, ${k.name})`);
           }
           case "size":
