@@ -22028,6 +22028,30 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27982-live-view-index-read.ts": {
+   "order": [
+    "<repo>/tests/corpus/27982-live-view-index-read.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27984-tostring-runtime-encoding.ts": {
+   "order": [
+    "<repo>/tests/corpus/27984-tostring-runtime-encoding.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27993-set-and-map-read-their-local-receiver-and-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/27993-set-and-map-read-their-local-receiver-and-key.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/27994-a-lone-spread-of-a-drained-set-or-map-is-one-fresh-array.ts": {
+   "order": [
+    "<repo>/tests/corpus/27994-a-lone-spread-of-a-drained-set-or-map-is-one-fresh-array.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts": {
    "order": [
     "<repo>/tests/corpus/2801-console-fixed-args-then-a-spread.ts"
