@@ -10756,7 +10756,9 @@ export class Lowerer {
     // has one, the object is what both names share. The runtime moves such a view along if the source is promoted later.
     const toKey = viewShapeKey(to.fields, to.indexValue);
     const identical = to.fields.every((f) => { const l = plan.get(f.name); return l !== undefined && "src" in l && typeEquals(l.src, f.type); });
-    if (srcIsView && identical && !structViewDeniedKeys.has(toKey)) {
+    // No structViewDeniedKeys test here: this source CAN be promoted, so the view's own dynamic crossing is the source's (it promotes the
+    // source and answers its object, scr_rec_view_cross), and a write through the dynamic side reaches it.
+    if (srcIsView && identical) {
       if (this.onEdge !== null) {
         structViewTargetKeys.add(toKey);
         viewShapeKeys.add(toKey);
