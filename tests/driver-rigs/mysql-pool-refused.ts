@@ -36,7 +36,7 @@ net2.createServer((c) => {
       c.pipe(u);
       u.pipe(c);
     });
-    u.on("error", () => c.destroy());
+    u.on("error", () => { c.unpipe(u); c.end(); c.resume(); });
     c.on("error", () => u.destroy());
   });
 }).listen(39600, "127.0.0.1");
@@ -60,7 +60,7 @@ net2.createServer((c) => {
         c.pipe(u);
         u.pipe(c);
       });
-      u.on("error", () => c.destroy());
+      u.on("error", () => { c.unpipe(u); c.end(); c.resume(); });
       c.on("error", () => u.destroy());
     });
   });
@@ -74,6 +74,8 @@ async function one(label: string, port: number, piped: boolean, via: string): Pr
     via === "connect"
       ? new HttpsProxyAgent("http://127.0.0.1:39600", options)
       : new SocksProxyAgent("socks5://127.0.0.1:39601", options);
+  const opened = agent as unknown as { options: { rejectUnauthorized?: boolean } };
+  opened.options.rejectUnauthorized = false;
   const client = new WaMediaTransferClient({});
   const bytes = Buffer.alloc(16 * 1024 * 1024, 97);
   let sent = 0;
