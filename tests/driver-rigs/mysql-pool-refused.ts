@@ -31,6 +31,7 @@ net2.createServer((c) => {
   c.once("data", (d) => {
     const m = /^CONNECT ([^: ]+):([0-9]+) /.exec(d.toString("latin1"));
     if (!m) return c.destroy();
+    process.stdout.write("tunnel connect\\n");
     const u = net2.connect(Number(m[2]), m[1], () => {
       c.write("HTTP/1.1 200 Connection established\\r\\n\\r\\n");
       c.pipe(u);
@@ -55,6 +56,7 @@ net2.createServer((c) => {
         host = d.toString("latin1", 5, 5 + d[4]);
         at = 5 + d[4];
       }
+      process.stdout.write("tunnel socks\\n");
       const u = net2.connect(d.readUInt16BE(at), host, () => {
         c.write(Buffer.from([5, 0, 0, 1, 127, 0, 0, 1, 0, 0]));
         c.pipe(u);
@@ -116,19 +118,35 @@ async function main(): Promise<void> {
           for (const piped of [false, true]) {
             const label = via + " " + status + " " + close + " " + tlsv + (piped ? " stream" : " buffer");
             console.error("lab case", label);
+            const before = served.connect + served.socks;
             await one(label, port, piped, via);
+            await new Promise<void>((done) => setTimeout(done, 50));
+            console.log(label, "tunnels", served.connect + served.socks - before);
           }
           port++;
         }
       }
     }
   }
+  console.log("proxies served connect", served.connect, "socks", served.socks);
   console.log("done");
   child.kill();
   setTimeout(() => process.exit(0), 200);
 }
 
-const child = spawn("node", ["-e", serverSource], { stdio: "ignore" });
+const child = spawn("node", ["-e", serverSource], { stdio: ["ignore", "pipe", "inherit"] });
+// what the proxies say they served: a cell that went past its proxy shows 0 tunnels
+const served = { connect: 0, socks: 0 };
+let pending = "";
+child.stdout!.on("data", (d: Buffer) => {
+  pending += d.toString();
+  const lines = pending.split("\n");
+  pending = lines.pop()!;
+  for (const l of lines) {
+    if (l === "tunnel connect") served.connect++;
+    if (l === "tunnel socks") served.socks++;
+  }
+});
 setTimeout(() => {
   main();
 }, 2000);
