@@ -77,7 +77,7 @@ if [ -n "${MAP:-}" ]; then
     plain=$o/messaging-$store-$BACKEND.bin; owners=$o/messaging-$store-$BACKEND-hs.bin
   fi
   chmod +x "$plain" "$owners"
-  $BENCH_NODE "$BENCH_DIR/harness/$([ -n "${IDLEHEAP:-}" ] && echo idleheap.mjs || echo map.mjs)" "$program" "$plain" "$owners" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  $BENCH_NODE "$BENCH_DIR/harness/$([ -n "${IDLEHEAP:-}" ] && echo idleheap.mjs || { [ -n "${LIFE:-}" ] && echo life.mjs || echo map.mjs; })" "$program" "$plain" "$owners" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
   cp "$BENCH_WORK"/result/hs-*.txt "$BENCH_WORK/result/ramap.json" "$BENCH_WORK/result/idle-heap.txt" "$BENCH_WORK/result/ramap.json.funcs.tsv" "$ART/" 2>/dev/null
   exit 0
 fi
