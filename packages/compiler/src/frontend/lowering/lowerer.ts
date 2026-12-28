@@ -10802,6 +10802,7 @@ export class Lowerer {
         const l = plan.get(f.name)!;
         return "src" in l && !typeEquals(l.src, f.type) ? [{ field: f.name, fn: this.viewFieldConverter(srcShapeId, f.name, l.src, f.type, l.lift, expr.loc) }] : [];
       });
+      this.destroyTrace("view", srcShapeId, expected.shapeId, expr.loc);
       return { kind: "recordSrcView", src: expr, srcShapeId, shapeId: expected.shapeId, ...(conv.length > 0 ? { conv } : {}), type: expected, loc: expr.loc };
     }
     // The grant is decided by the DISCOVERY pass, before shapes are interned. The emit pass converts through views only where
@@ -10818,6 +10819,7 @@ export class Lowerer {
     if (!canConvertToDyn(expr.type, (id) => this.shapes.get(id), (id) => this.unions.get(id))) return null;
     if (this.onEdge !== null) viewConversionNoted = true;
     const loc = expr.loc;
+    this.destroyTrace("dynview", expr.type.shapeId, expected.shapeId, loc);
     const boxed: IrExpr = { kind: "dynFrom", value: expr, type: DYN, loc };
     return { kind: "dynCheck", value: boxed, type: expected, loc };
   }
@@ -13872,7 +13874,16 @@ export class Lowerer {
     }
   }
 
+  destroyTrace(kind: string, fromId: string, toId: string, loc: SrcLoc): void {
+    if (process.env["SCRIPTC_DESTROY_WHY"] === undefined || this.onEdge !== null) return;
+    const from = this.shapes.get(fromId);
+    const to = this.shapes.get(toId);
+    if (from === undefined || !from.fields.some((f) => f.name === "destroy")) return;
+    console.error(`VIEWFN destroy ${kind} src={${from.fields.map((f) => f.name).join(",")}} dst={${(to?.fields ?? []).map((f) => f.name).join(",")}} dstHas=${to?.fields.some((f) => f.name === "destroy") ?? false} dstIndex=${to?.indexValue !== undefined} at ${loc.file.split("/").slice(-3).join("/")}@${loc.start}`);
+  }
+
   recordWidthHelper(fromId: string, toId: string, loc: SrcLoc): string | null {
+    this.destroyTrace("copy", fromId, toId, loc);
     const from = this.shapes.get(fromId);
     const to = this.shapes.get(toId);
     if (!from || !to) return null;

@@ -10927,6 +10927,7 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
   }
 
   export function lowerRecordOvfCaptureHelper(L: Lowerer, fromId: string, toId: string, loc: SrcLoc,): string | null {
+    L.destroyTrace("ovfcapture", fromId, toId, loc);
     const from = L.shapes.get(fromId);
     const to = L.shapes.get(toId);
     if (!from || !to?.indexValue || from.tuple || to.tuple) return null;
