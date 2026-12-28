@@ -12487,9 +12487,11 @@ function viewSpreadSplit(L: Lowerer, expr: ts.ObjectLiteralExpression, want: IrT
   if (from !== shape) {
     if (from.keyOrders !== undefined || shape.keyOrders !== undefined || from.declaredOrder === undefined) return null;
     if (!from.fields.every((f) => shape.fields.some((g) => g.name === f.name && (written.includes(f.name) || typeEquals(f.type, g.type))))) return null;
-    const carried = declared.filter((n) => from.declaredOrder!.includes(n));
-    if (carried.length !== from.declaredOrder.length || carried.some((n, i) => n !== from.declaredOrder![i])) {
-      const spelled = [...from.declaredOrder, ...new Set(written.filter((n) => !from.declaredOrder!.includes(n)))];
+    // The copy's own order: the source's, then the new names as written. The target may declare a new name ahead of the source's
+    // members (an interface that extends another enumerates its own members first), which the field build cannot spell either.
+    const spelled = [...from.declaredOrder, ...new Set(written.filter((n) => !from.declaredOrder!.includes(n)))];
+    const placed = declared.filter((n) => spelled.includes(n));
+    if (spelled.filter((n) => declared.includes(n)).some((n, i) => n !== placed[i])) {
       if (shape.fields.some((f) => !spelled.includes(f.name)) || spelled.length !== shape.fields.length) return null;
       declared = spelled;
       fromSites = true;
