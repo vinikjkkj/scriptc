@@ -75,14 +75,23 @@ net2.createServer((c) => {
 setTimeout(() => process.exit(0), 300000);
 `;
 
+// https-proxy-agent verifies the target with the request's options; Node's Agent copies agent.options over them
+function connectAgent(): HttpsProxyAgent<string> {
+  const options = { keepAlive: true };
+  const agent = new HttpsProxyAgent<string>("http://127.0.0.1:39600", options);
+  agent.options.rejectUnauthorized = false;
+  return agent;
+}
+
+function socksAgent(): SocksProxyAgent {
+  const options = { keepAlive: true };
+  const agent = new SocksProxyAgent("socks5://127.0.0.1:39601", options);
+  agent.options.rejectUnauthorized = false;
+  return agent;
+}
+
 async function one(label: string, port: number, piped: boolean, via: string): Promise<void> {
-  const options = { keepAlive: true, rejectUnauthorized: false };
-  const agent =
-    via === "connect"
-      ? new HttpsProxyAgent("http://127.0.0.1:39600", options)
-      : new SocksProxyAgent("socks5://127.0.0.1:39601", options);
-  const opened = agent as unknown as { options: { rejectUnauthorized?: boolean } };
-  opened.options.rejectUnauthorized = false;
+  const agent = via === "connect" ? connectAgent() : socksAgent();
   const client = new WaMediaTransferClient({});
   const bytes = Buffer.alloc(16 * 1024 * 1024, 97);
   let sent = 0;
