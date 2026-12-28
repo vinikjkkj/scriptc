@@ -2584,7 +2584,7 @@ static void scr_lab_kinds_dump(void) {
  * and of what the ordinary walk would still visit once those sets were gone. Nothing is freed. */
 #define LR_N 16
 #define LR_T (1u << 21)
-#define LR_H 4096
+#define LR_H 65536
 static struct { void *p; unsigned long long seen, dead, watch; } *scr_lr_t;
 static unsigned long long scr_lr_pass, scr_lr_walk, scr_lr_roots, scr_lr_att, scr_lr_hit, scr_lr_mem, scr_lr_all, scr_lr_left, scr_lr_fail;
 static void *scr_lr_set[LR_N];
