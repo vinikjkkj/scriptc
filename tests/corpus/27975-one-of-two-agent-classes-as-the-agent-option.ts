@@ -2,7 +2,6 @@
 // runs, whatever its declared type says. Every proxy counts the tunnels it served.
 import * as http from "node:http";
 import * as net from "node:net";
-import type { Duplex } from "node:stream";
 
 const served = { connect: 0, socks: 0 };
 let targetPort = 0;
@@ -36,11 +35,9 @@ const socksProxy = net.createServer((c) => {
   });
 });
 
-type Created = (err: Error | null, socket: Duplex) => void;
-
 class ConnectAgent extends http.Agent {
   made = 0;
-  createConnection(_options: http.ClientRequestArgs, callback?: Created): Duplex | null | undefined {
+  createConnection(_options: any, callback?: any): any {
     this.made++;
     const socket = net.connect(connectPort, "127.0.0.1", () => {
       socket.once("data", () => callback!(null, socket));
@@ -52,7 +49,7 @@ class ConnectAgent extends http.Agent {
 
 class SocksAgent extends http.Agent {
   made = 0;
-  createConnection(_options: http.ClientRequestArgs, callback?: Created): Duplex | null | undefined {
+  createConnection(_options: any, callback?: any): any {
     this.made++;
     const socket = net.connect(socksPort, "127.0.0.1", () => {
       socket.once("data", () => {
@@ -70,7 +67,7 @@ class SocksAgent extends http.Agent {
 // TypeScript reduces `ConnectAgent | Inheriting` and `ConnectAgent | Overriding` to the base class
 class Inheriting extends ConnectAgent {}
 class Overriding extends ConnectAgent {
-  createConnection(_options: http.ClientRequestArgs, callback?: Created): Duplex | null | undefined {
+  createConnection(_options: any, callback?: any): any {
     this.made += 100;
     const socket = net.connect(socksPort, "127.0.0.1", () => {
       socket.once("data", () => {
