@@ -59,7 +59,7 @@ export function fieldRuns(sigs: readonly ({ sig: string; group: string } | null)
     }
     if (cur !== null && adjacent(i) && cur.group === s.group) {
       let k = cur.seen.get(s.sig);
-      if (k === undefined && cur.reps.length < FIELD_LOOP_KINDS && freq.get(s.sig)! >= min && freq.get(sigs[cur.from]!.sig)! >= min) {
+      if (k === undefined && cur.reps.length < (process.env["SCRIPTC_LAB_MIXED"] === "0" ? 1 : FIELD_LOOP_KINDS) /* LAB ONLY */ && freq.get(s.sig)! >= min && freq.get(sigs[cur.from]!.sig)! >= min) {
         k = cur.reps.push(i) - 1;
         cur.seen.set(s.sig, k);
       }
