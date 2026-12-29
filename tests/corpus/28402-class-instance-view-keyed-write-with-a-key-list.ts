@@ -8,12 +8,13 @@ console.log("plain", Object.keys(plain).join("|"));
 class Box {
   a: string | null = "x";
   b = 1;
+  c: string | undefined = undefined;
 }
 
 const held: any = new Box();
 const view: Row = held;
-function put(k: keyof Row, v: any): void {
-  view[k] = v as never;
+function put<K extends keyof Row>(k: K, v: Row[K]): void {
+  view[k] = v;
 }
 put("a", "keyed");
 put("c", "added");

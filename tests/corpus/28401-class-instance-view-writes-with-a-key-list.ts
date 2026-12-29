@@ -11,7 +11,9 @@ console.log("plain", Object.keys(plain).join("|"), JSON.stringify(plain));
 class Box {
   a: string | null = "x";
   b = 1;
-  d = 4;
+  c: string | undefined = undefined;
+  d: number | undefined = 4;
+  e: string | undefined = undefined;
 }
 
 function show(tag: string, held: any, view: Row): void {
