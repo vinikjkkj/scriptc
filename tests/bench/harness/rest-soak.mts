@@ -172,7 +172,8 @@ const forever: WebSocket[] = []
 async function openForever(): Promise<void> {
     const ws = new WebSocket(`ws://127.0.0.1:${PORT}/events/ws`)
     forever.push(ws)
-    await within(new Promise<void>((res, rej) => { ws.onmessage = () => res(); ws.onerror = () => rej(new Error('planted subscriber error')) }), 20000, 'planted subscriber')
+    ws.addEventListener('close', (e) => console.log(`SOAKPLANTCLOSED code=${e.code} reason=${e.reason}`))
+    await within(new Promise<void>((res, rej) => { ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); if (typeof m.seq === 'number') ws.send(JSON.stringify({ ack: m.seq })); res() }; ws.onerror = () => rej(new Error('planted subscriber error')) }), 20000, 'planted subscriber')
 }
 const proc = () => {
     const status = readFileSync(`/proc/${app.pid}/status`, 'utf8')
