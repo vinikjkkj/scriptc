@@ -22291,6 +22291,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28260-spread-keeps-reshaped-records-keys.ts": {
+   "order": [
+    "<repo>/tests/corpus/28260-spread-keeps-reshaped-records-keys.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
