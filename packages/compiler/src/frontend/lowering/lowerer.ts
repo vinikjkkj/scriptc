@@ -13897,8 +13897,8 @@ export class Lowerer {
     };
     walk(functions);
     walk(this.liftedFns);
-    const isView = (id: string): boolean => this.isViewShape({ kind: "record", shapeId: id });
-    const conv = [...this.censusPairs].map((p) => p.split("|") as [string, string]).filter(([a]) => isView(a));
+    
+    const conv = [...this.censusPairs].map((p) => p.split("|") as [string, string]);
     const sources = new Map<string, Set<string>>();
     const add = (v: string, x: string): boolean => {
       const set = sources.get(v) ?? sources.set(v, new Set()).get(v)!;
