@@ -68,6 +68,11 @@ export function cDefinedNames(lines: readonly string[]): string[] {
   return out;
 }
 
+/** The declaration of the function a `C_HEADER` line opens. */
+export function cPrototype(header: string): string {
+  return header.replace(/\s*\{(?:\s*\/\*.*\*\/)?$/, ";");
+}
+
 /** Splits `lines` into function chunks (a header line through its closing `}` at column 0) and everything else, preserving the
  * order of both. The chunk's trailing blank lines stay in `rest`. */
 export function extractCFunctionChunks(lines: readonly string[]): { chunks: string[][]; rest: string[] } {
