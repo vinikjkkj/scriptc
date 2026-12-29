@@ -50,6 +50,23 @@ export function stableByRank<T>(items: readonly T[], rankOf: (t: T) => number): 
   return idx.map((x) => x.t);
 }
 
+/* ---------------------------------------------------------------- GNU ld's own script */
+
+/** `script` (what `ld --verbose` prints) with `textRules` as the first input rules of its .text output section and `dataRules` as the first of its
+ * .rodata; the first rule that matches an input section takes it, so the named ones lay out in list order ahead of the rest. A name the linker's
+ * grammar would read as a pattern or punctuation is left out. Null when either section is not found exactly once. */
+export function orderedLinkScript(script: string, textRules: readonly string[], dataRules: readonly string[]): string | null {
+  const plain = (rule: string): boolean => /^ *\*\((?: *\.[A-Za-z0-9_.$]+)+\)$/.test(rule);
+  let out = script;
+  for (const [head, rules] of [[/^[ \t]*\.text[ \t]*:[^{}]*\{/gm, textRules], [/^[ \t]*\.rodata[ \t]*:[^{}]*\{/gm, dataRules]] as const) {
+    const at = [...out.matchAll(head)];
+    if (at.length !== 1) return null;
+    const end = at[0]!.index + at[0]![0].length;
+    out = `${out.slice(0, end)}\n${rules.filter(plain).map((r) => `${r}\n`).join("")}${out.slice(end)}`;
+  }
+  return out;
+}
+
 /* ---------------------------------------------------------------- C */
 
 /** A column-0 function definition header: `[static ]<type> name(<params>) {` with an optional trailing source-location comment. The emitters put nothing else at column 0 that ends in
