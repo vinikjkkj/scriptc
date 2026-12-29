@@ -2558,6 +2558,29 @@ static size_t scr_rela_release(void) {
 static size_t scr_rela_released_kib; /* KiB of .rela.dyn released with the first drop (SCR_TEXT_DROP_STAT shows it) */
 
 static void scr_text_drop_run(double now, long flt);
+/* lab: counters and a timeline of the drops and of the hold, printed at exit */
+enum { LAB_SEAM, LAB_OWN, LAB_TEXT, LAB_ROM, LAB_ARM, LAB_LOADED, LAB_END, LAB_N };
+static unsigned long scr_lab_n[LAB_N];
+static double scr_lab_t0, scr_lab_last;
+static struct { double t; int k; long flt; } scr_lab_ev[4000];
+static unsigned scr_lab_evn;
+static void scr_lab_note(int k, double now) {
+  scr_lab_n[k]++;
+  if (scr_lab_t0 == 0) scr_lab_t0 = now;
+  scr_lab_last = now;
+  if (k < LAB_TEXT || scr_lab_evn >= 4000) return;
+  struct rusage r;
+  getrusage(RUSAGE_SELF, &r);
+  scr_lab_ev[scr_lab_evn].t = now; scr_lab_ev[scr_lab_evn].k = k; scr_lab_ev[scr_lab_evn].flt = r.ru_minflt; scr_lab_evn++;
+}
+__attribute__((destructor)) static void scr_lab_dump(void) {
+  static const char *const name[LAB_N] = {"seam", "own", "textdrop", "romdrop", "holdarm", "holdskiploaded", "holdend"};
+  struct rusage r;
+  getrusage(RUSAGE_SELF, &r);
+  for (int i = 0; i < LAB_N; i++) fprintf(stderr, "LABN %s %lu\n", name[i], scr_lab_n[i]);
+  fprintf(stderr, "LABN minflt %ld\nLABN span_ms %.0f\n", r.ru_minflt, scr_lab_last - scr_lab_t0);
+  for (unsigned i = 0; i < scr_lab_evn; i++) fprintf(stderr, "LABE %.0f %s %ld\n", scr_lab_ev[i].t - scr_lab_t0, name[scr_lab_ev[i].k], scr_lab_ev[i].flt);
+}
 static bool scr_rom_held = false; /* the drop's interval was restarted at the wake that ended a silence (scr_rom_hold) */
 
 /* -- Keeping the code between paced events ------------------------------------------------------------------------------
@@ -2652,6 +2675,7 @@ static void scr_text_drop_run(double now, long flt) {
   bool stat = scr_td_stat;
   size_t before = stat ? scr_text_scan(false) : 0;
   size_t maps = scr_text_scan(true);
+  scr_lab_note(LAB_TEXT, now);
   scr_text_drop_last_ms = now;
   scr_rom_held = false;
   scr_text_drop_n++;
@@ -2727,6 +2751,7 @@ static bool scr_rom_wanted(void) {
  * window, the io poll cap) means the program woke. Counting those would drop again and again with nothing run in between. */
 static void scr_rom_seam(double now) {
   bool own = scr_rom_own_wake;
+  scr_lab_note(own ? LAB_OWN : LAB_SEAM, now);
   scr_rom_own_wake = false;
   if (scr_rom_fresh) { scr_rom_fresh = false; return; }
   if (scr_rom_dirty || own) return;
@@ -2749,8 +2774,9 @@ static void scr_rom_hold(double now) {
   if (!on || scr_td_state != 1 || scr_rom_own_wake || scr_rom_fresh) return;
   bool loaded = now - scr_keep_busy_ms >= SCR_IDLE_KEEP_BUSY_MS || scr_net_bytes_in - scr_keep_bytes_at > SCR_IDLE_KEEP_BYTES_MAX;
   if (!scr_rom_dirty) {
-    if (loaded) return;
+    if (loaded) { scr_lab_note(LAB_LOADED, now); return; }
     scr_rom_held = true;
+    scr_lab_note(LAB_ARM, now);
     scr_text_drop_last_ms = now;
     if (scr_td_faults != 0) {
       scr_td_last_flt = scr_text_minflt();
@@ -2758,6 +2784,7 @@ static void scr_rom_hold(double now) {
     }
     scr_td_set_next();
   } else if (scr_rom_held && loaded) {
+    scr_lab_note(LAB_END, now);
     scr_rom_held = false;
     if (scr_td_every != 0) {
       scr_text_drop_last_ms = now - (double)scr_td_every;
@@ -2769,6 +2796,7 @@ static void scr_rom_hold(double now) {
 static void scr_rom_drop(double now) {
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
   (void)dl_iterate_phdr(scr_rom_object, &pg);
+  scr_lab_note(LAB_ROM, now);
   scr_rom_dirty = false;
   scr_rom_held = false;
   scr_rom_fresh = true;
