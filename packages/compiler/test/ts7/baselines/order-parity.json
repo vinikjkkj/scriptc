@@ -22297,6 +22297,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28261-a-message-after-a-silence-reads-the-code-and-constants-dropped-in-it.ts": {
+   "order": [
+    "<repo>/tests/corpus/28261-a-message-after-a-silence-reads-the-code-and-constants-dropped-in-it.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28265-a-ring-dropped-by-a-module-const-is-collected-while-the-program-runs.ts": {
    "order": [
     "<repo>/tests/corpus/28265-a-ring-dropped-by-a-module-const-is-collected-while-the-program-runs.ts"
