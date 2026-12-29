@@ -682,6 +682,8 @@ typedef struct ScrCycKindRow {
   int32_t free_off;
 } ScrCycKindRow;
 extern ScrCycKindRow scr_cyc_kind_tab[SCR_CYC_KIND_MAX];
+/* LAB stand-in: per kind, the offsets of the two slots of a record with no traced declared field (low and high half); 0 = not one. */
+extern uint32_t scr_cyc_leaf[SCR_CYC_KIND_MAX];
 static inline uint32_t scr_cyc_kind(const ScrCycHdr *h) {
   return (uint32_t)h->kind_lo | ((h->w >> SCR_CYC_KINDHI_SHIFT) << 8);
 }

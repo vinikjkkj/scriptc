@@ -29,7 +29,10 @@ static inline void scr_wl_push(void *obj) {
  * scr_runtime.h). If scr_dyn_trace ever visits children of another kind, add it to the mask. */
 #define SCR_DYN_TRACED_MASK ((1u << SCR_DYN_ARR) | (1u << SCR_DYN_OBJ) | (1u << SCR_DYN_FUNC) | (1u << SCR_DYN_PROXY) | (1u << SCR_DYN_OBJINST) | (1u << SCR_DYN_HANDLE))
 static inline __attribute__((always_inline)) int scr_cyc_childless(const ScrCycHdr *h, void *child) {
-  return h->kind_lo == SCR_CYC_KIND_DYN && ((1u << (unsigned)((const ScrDyn *)child)->kind) & SCR_DYN_TRACED_MASK) == 0;
+  if (h->kind_lo == SCR_CYC_KIND_DYN) return ((1u << (unsigned)((const ScrDyn *)child)->kind) & SCR_DYN_TRACED_MASK) == 0;
+  /* LAB stand-in: a record whose only traced slots are the source prototype and the view, both empty now */
+  uint32_t s = scr_cyc_leaf[scr_cyc_kind(h)];
+  return s != 0 && *(void *const *)((const char *)child + (s & 0xffffu)) == NULL && *(void *const *)((const char *)child + (s >> 16)) == NULL;
 }
 
 /* markGray's visit of one child. */
