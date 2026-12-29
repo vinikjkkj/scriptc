@@ -47,7 +47,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
-      if (l.startsWith('[qd]')) { if (cur === 'after' || (cur === 'pace' && msgs < 8)) console.log(`${l} [${cur} msg ${msgs}]`); continue }
+      if (l.startsWith('[qd]')) { if (cur === 'after' || cur === 'idle' || (cur === 'pace' && msgs < 25)) console.log(`${l} [${cur} msg ${msgs}]`); continue }
       const m = l.match(/^\[(heaptrim\] window|romdrop|textdrop|idlecollect)/)
       if (m) { if (cur) { const k = `${cur}:${m[1].replace('] window', '')}`; r.lines[k] = (r.lines[k] ?? 0) + 1 } }
       else if (/error|timeout/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)

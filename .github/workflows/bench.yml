@@ -201,22 +201,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: ${{ fromJSON(inputs.tag == 'proof' && '[1]' || '[1,2,3]') }}
-        gap: ${{ fromJSON(inputs.tag == 'proof' && '["1000"]' || '["1000","5000"]') }}
+        rep: [1]
+        gap: ["1000", "5000"]
         dir: [send, recv]
-        kind: ${{ fromJSON(inputs.tag == 'proof' && '["est","first"]' || '["est","perf","first"]') }}
-        exclude:
-          - { kind: perf, gap: "5000" }
-          - { kind: perf, rep: 2 }
-          - { kind: perf, rep: 3 }
-          - { kind: first, gap: "5000" }
-          - { kind: first, rep: 2 }
-          - { kind: first, rep: 3 }
-          - { kind: first, dir: recv }
-          - { kind: first, program: messaging-mysql }
-          - { kind: first, program: messaging-redis }
-          - { kind: first, program: messaging-postgres }
-          - { kind: first, program: messaging-sqlite }
+        kind: [d]
     services:
       redis:
         image: redis:8
