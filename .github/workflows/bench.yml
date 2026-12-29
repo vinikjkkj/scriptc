@@ -142,7 +142,7 @@ jobs:
           ref: ${{ inputs.base }}
           path: wt-base
       - uses: actions/checkout@v4
-        if: ${{ matrix.program == 'rest' }}
+        if: false
         with:
           ref: 1785089d6e8e04158c156a30839e11c184aef02f
           path: wt-lab
@@ -188,7 +188,7 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
-          WT_LAB_DIR: ${{ matrix.program == 'rest' && format('{0}/wt-lab', github.workspace) || '' }}
+          WT_LAB_DIR: ''
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
