@@ -30,7 +30,7 @@
  */
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -235,15 +235,40 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
   test("keeps one statm descriptor out of the program's way, and opens another when the program takes it", async () => {
     const own = join(cacheDir, `heap-trim-statm-own-${sanitize ? "san" : "plain"}.txt`);
     const env = { ...process.env, SCR_HEAP_TRIM_MS: "200", SCR_HEAP_TRIM_STAT: "1" };
-    const r = await execFileAsync(bins["statm"]!, [own], { encoding: "utf8", timeout: 120_000, maxBuffer: 32 * 1024 * 1024, env });
-    expect(r.stdout).toBe(
-      "churned 20000\nkept 1 true\nchild 0 false\ntook true\nchurned 20000\nown 3 own\nagain 1 true\n"
+    const go = `${own}.go`;
+    rmSync(go, { force: true });
+    const child = spawn(bins["statm"]!, [own, go, "60000"], { env, timeout: 180_000 });
+    let stdout = "";
+    let pending = "";
+    let taken = false;
+    let first = 0;
+    const later: ReturnType<typeof parseWindows> = [];
+    child.stdout.on("data", (d: Buffer) => {
+      stdout += String(d);
+    });
+    child.stderr.on("data", (d: Buffer) => {
+      const lines = (pending + String(d)).split("\n");
+      pending = lines.pop() ?? "";
+      for (const line of lines) {
+        if (line === "taken") taken = true;
+        const windows = parseWindows(line);
+        if (!taken) first += windows.length;
+        else if (windows.length > 0) {
+          later.push(...windows);
+          writeFileSync(go, "");
+        }
+      }
+    });
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    expect(stdout).toBe(
+      "churned 20000\nkept 1 true\nchild 0 false\ntook true\nchurned 20000\nwindow true\nown 3 own\nagain 1 true\n"
     );
-    const windows = parseWindows(r.stderr);
-    expect(windows.length).toBeGreaterThanOrEqual(2);
-    for (const w of windows) expect(w.before).toBeGreaterThan(0);
+    expect(code).toBe(0);
+    expect(first).toBeGreaterThanOrEqual(1);
+    expect(later.length).toBeGreaterThanOrEqual(1);
+    for (const w of later) expect(w.before).toBeGreaterThan(0);
     /* the negative control: with the trim off nothing reads statm and there is no descriptor to find */
-    const off = await execFileAsync(bins["statm"]!, [own], { encoding: "utf8", timeout: 120_000, env: { ...env, SCR_HEAP_TRIM_MS: "0" } });
+    const off = await execFileAsync(bins["statm"]!, [own, go, "1000"], { encoding: "utf8", timeout: 120_000, env: { ...env, SCR_HEAP_TRIM_MS: "0" } });
     expect(off.stdout).toBe("churned 20000\nkept 0 false\n");
   }, 300_000);
 

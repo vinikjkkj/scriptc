@@ -1,6 +1,7 @@
 // The trim keeps one descriptor on /proc/self/statm. A program that closes it and takes its number must keep its own file intact, the trim
 // must go on reading statm, and a spawned child must not have the descriptor. Linux only.
-import { closeSync, openSync, readSync, writeFileSync } from "node:fs";
+// Arguments: the own file, the file whose appearance says a trim window was printed after "taken", and how long to wait for either event.
+import { closeSync, existsSync, openSync, readSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
 // read by a child, from this process's own table ($PPID of the shell): the numbers that point at a statm
@@ -28,8 +29,15 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 async function main(): Promise<void> {
   console.log("churned", churn());
-  await sleep(1000);
-  const kept = statmFds();
+  // the descriptor exists from the first due trim on: wait for it, not for a time
+  const wait = Number(process.argv[4]);
+  let deadline = Date.now() + wait;
+  await sleep(250);
+  let kept = statmFds();
+  while (kept.length !== 1 && Date.now() < deadline) {
+    await sleep(250);
+    kept = statmFds();
+  }
   console.log("kept", kept.length, kept.length === 1 && kept[0]! >= 1000);
   if (kept.length !== 1) return;
   const taken = kept[0]!;
@@ -43,8 +51,12 @@ async function main(): Promise<void> {
   while (fd < taken) fd = openSync(process.argv[2]!, "r");
   console.log("took", fd === taken);
 
+  console.error("taken");
   console.log("churned", churn());
-  await sleep(1000);
+  // the gate may put a window off (16 windows at most): the test says when one was printed
+  deadline = Date.now() + wait;
+  while (!existsSync(process.argv[3]!) && Date.now() < deadline) await sleep(250);
+  console.log("window", existsSync(process.argv[3]!));
   const buf = Buffer.alloc(3);
   const n = readSync(fd, buf, 0, 3);
   console.log("own", n, buf.toString());
