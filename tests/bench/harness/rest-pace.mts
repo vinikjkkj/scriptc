@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { smapsAt } from './smapsat.mjs'
 import { textTiers, tierRow } from './holdmeas.mjs'
 import { createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { rotated, sample as meas, map as emap, faults, drop, report } from './ordermeas.mjs'
 
 const exe = process.argv[2]!
@@ -46,8 +47,13 @@ async function run(arm: string) {
     server.setAbProps({ hash: '186', refreshSeconds: 92216, refreshId: 186, props: Array.from({ length: 40 }, (_, i) => ({ configCode: 1000 + i, configValue: i % 3 === 0 ? 'on' : 'off' })) })
     let pairing: ((pipeline: any) => void) | null = null
     let loggedIn: ((pipeline: any) => void) | null = null
+    const seen: string[] = []
+    for (const name of ['onConnection', 'onPipeline', 'onCapturedStanza', 'onStanza']) {
+        try { (server as any)[name]?.((x: any) => { seen.push(`${new Date().toISOString()} ${name} ${x?.tag ?? x?.clientPayload?.kind ?? ''}`) }) } catch {}
+    }
     server.onAuthenticatedPipeline((pipeline: any) => {
         const p = pipeline.clientPayload
+        seen.push(`${new Date().toISOString()} authenticated ${p?.kind}`)
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
     const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(control ? { SCR_TEXT_DROP_STAT: '1' } : {}), ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
@@ -55,7 +61,7 @@ async function run(arm: string) {
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' || tiered ? [HOLD && arm === 'hold' ? process.env.ORD_BIN_S! : process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
-    console.log(`START rest ${DIR} ${GAP} rep=${REP} ${arm} sha=${createHash('sha256').update(readFileSync(cmd[0]!)).digest('hex').slice(0, 12)} at=${new Date().toISOString()} ${cmd[0]}`)
+    console.log(`START rest ${DIR} ${GAP} rep=${REP} ${arm} sha=${createHash('sha256').update(readFileSync(arm === 'node' ? cmd[1]! : cmd[0]!)).digest('hex').slice(0, 12)} at=${new Date().toISOString()} ${cmd[0]}`)
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     let counting = false
@@ -107,6 +113,17 @@ async function run(arm: string) {
     const asked = Date.now()
     const registration = await within(reg, 30000, 'registration pipeline').catch((e: unknown) => {
         console.log(`REGFAIL ${arm} rep=${REP} exited=${exited} after=${Date.now() - asked}ms\nREGFAIL-OUTPUT ${tail}`)
+        console.log(`REGFAIL-SERVER ${arm} events=${seen.length} ${seen.slice(-8).join(' | ')}`)
+        try {
+            for (const t of readdirSync(`/proc/${app.pid}/task`)) {
+                const read = (f: string) => { try { return readFileSync(`/proc/${app.pid}/task/${t}/${f}`, 'utf8').trim() } catch (x) { return `unreadable` } }
+                console.log(`REGFAIL-TASK ${arm} tid=${t} comm=${read('comm')} ${/^State:.*/m.exec(read('status'))?.[0]} wchan=${read('wchan')} syscall=${read('syscall').split(' ').slice(0, 4).join(' ')} schedstat=${read('schedstat')}`)
+            }
+            console.log(`REGFAIL-SOCKETS ${arm}\n${execFileSync('ss', ['-tanpi'], { encoding: 'utf8' }).split('\n').filter((l, i, all) => l.includes(`pid=${app.pid},`) || (all[i - 1] ?? '').includes(`pid=${app.pid},`)).join('\n')}`)
+            const admin2 = await mysql.createConnection(dbcfg)
+            const [procs] = await admin2.query('SHOW FULL PROCESSLIST'); await admin2.end()
+            console.log(`REGFAIL-MYSQL ${arm} ${JSON.stringify(procs)}`)
+        } catch (x) { console.log(`REGFAIL-DUMP-ERROR ${arm} ${x}`) }
         if (!process.env.LAB_REG) throw e
         return null
     })
@@ -273,7 +290,7 @@ async function run(arm: string) {
 const four = ['shipped', 'hold', 'shipped2', 'plain']
 const turned = four.map((_, i) => four[(i + REP - 1) % 4])
 const holdArms = process.env.LAB_MODE === 'silence' ? [process.env.LAB_ARM!] : [...(REP > 4 ? [...turned].reverse() : turned), ...(REP === 1 ? ['node'] : [])]
-const arms = process.env.LAB_REG ? Array.from({ length: Number(process.env.LAB_REG) }, () => ['plain', 'shipped2', 'hold']).flat() : KIND === 'hold' ? holdArms : KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = process.env.LAB_REG ? Array.from({ length: Number(process.env.LAB_REG) }, () => ['plain', 'shipped2', 'hold', 'node', 'base']).flat().map((_, i, all) => all[(i + REP - 1) % all.length]!) : KIND === 'hold' ? holdArms : KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 || KIND === 'order' || KIND === 'hold' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))

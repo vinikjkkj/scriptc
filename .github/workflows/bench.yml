@@ -168,6 +168,15 @@ jobs:
               echo "SPREAD $1"; python3 -I benchsrc/tests/bench/harness/orderspread.py "$2" "$3"
             done
           fi
+      - name: A REST binary that passed 25 of 25 in another slice's run (base b1d875652d), as the arm "base"
+        if: ${{ inputs.trial == 'reg' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api repos/vinikjkkj/scriptc/actions/artifacts/18178261469/zip > old.zip && unzip -q old.zip -d bins/old
+          find bins/old -type f | xargs ls -l
+          b=$(find "$PWD/bins/old" -type f -name '*rest*' | head -1); test -n "$b"; chmod +x "$b"; echo "BASE_BIN=$b" >> "$GITHUB_ENV"
       - name: Lab pace (hold)
         working-directory: benchsrc
         env:
