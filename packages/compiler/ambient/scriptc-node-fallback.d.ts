@@ -1329,7 +1329,7 @@ declare module "fs/promises" {
   export function readdir(path: string, options: { withFileTypes: true; recursive?: boolean; [option: string]: unknown }): Promise<import("node:fs").Dirent[]>;
   export function readdir(path: string, options: { encoding: "buffer"; withFileTypes?: false; recursive?: boolean; [option: string]: unknown }): Promise<Buffer[]>;
   export function readdir(path: string, options: { encoding?: "utf8" | "utf-8" | null; withFileTypes?: false; recursive?: boolean; [option: string]: unknown }): Promise<string[]>;
-  export function rm(path: string): Promise<void>;
+  export function rm(path: string, options?: { recursive?: boolean; force?: boolean }): Promise<void>;
   export function stat(path: string): Promise<import("node:fs").Stats>;
   export function unlink(path: string): Promise<void>;
   export function chmod(path: string, mode: number): Promise<void>;

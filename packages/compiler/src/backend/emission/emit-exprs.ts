@@ -8149,6 +8149,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_fsp_chmod(${arg(0)}, ${arg(1)})`);
           case "fsp.readdir":
             return finish(`scr_fsp_readdir(${arg(0)})`);
+          case "fsp.rmOpts":
+            return finish(`scr_fsp_rm_opts(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "fsp.rm":
             return finish(`scr_fsp_rm(${arg(0)})`);
           case "fsp.stat":

@@ -1366,6 +1366,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "fsp.chmod": { argTypes: [STRING, F64], result: { kind: "promise", inner: VOID } },
   "fsp.readdir": { argTypes: [STRING], result: { kind: "promise", inner: arrayOf(STRING) } },
   "fsp.rm": { argTypes: [STRING], result: { kind: "promise", inner: VOID } },
+  "fsp.rmOpts": { argTypes: [STRING, BOOL, BOOL], result: { kind: "promise", inner: VOID } },
   "fsp.stat": { argTypes: [STRING], result: { kind: "promise", inner: STATS_T } },
   "fsp.open": { argTypes: [STRING, STRING], result: { kind: "promise", inner: FILEHANDLE_T } },
   "fh.read": { argTypes: [FILEHANDLE_T, BYTES_U8, F64, F64, F64], result: F64 },
