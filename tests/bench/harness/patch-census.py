@@ -70,7 +70,7 @@ def reads(body, pname, ty):
                 def got(x):
                     fields.append(x[1])
                     return 'R'
-                l2 = re.sub(A + r'->(sc_fld_[A-Za-z0-9_$]+)(?!\s*=[^=])', got, l)
+                l2 = re.sub(A + r'->(sc_fld_[A-Za-z0-9_$]+)(?![A-Za-z0-9_$])(?!\s*=[^=])', got, l)
                 l2 = re.sub(r'(?:sc_r?release_[A-Za-z0-9_$]+)\(' + A + r'\)|' + A + r' [!=]= NULL', 'R', l2)
             if re.search(A, l2):
                 return None
