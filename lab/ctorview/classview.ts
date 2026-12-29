@@ -1,3 +1,7 @@
+class LaneTag { tag = "t" }
+const laneBoxed: any = new LaneTag();
+const lane = laneBoxed as { tag: string };
+console.log(lane.tag);
 interface Msg { text?: string | null; num?: number | null; sub?: { a: number } | null }
 const Message: any = function (this: any) {};
 Message.prototype.text = null;
@@ -26,4 +30,4 @@ o.hits = 4;
 const d: D = o;
 console.log(d.name, d.hits, JSON.stringify(d));
 const dp: D = p;
-console.log(dp.name, dp.hits, JSON.stringify(dp));
+console.log(dp.name, dp.hits);
