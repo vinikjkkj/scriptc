@@ -21,7 +21,7 @@ jobs:
       fail-fast: false
       matrix:
         program: [rest, messaging-memory, messaging-mysql, messaging-redis, messaging-postgres, messaging-sqlite]
-        backend: [c, llvm]
+        backend: [c]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       NODE_HEAP_MB: '12288'
@@ -58,27 +58,22 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build with each compiler and compare the program text
+      - name: Build with each compiler and list the class copy sites
         working-directory: benchsrc
         run: |
           set -eu
           . tests/bench/harness/env.sh
           prog=${{ matrix.program }}; be=${{ matrix.backend }}
           if [ $prog != rest ]; then store=${prog#messaging-}; bash tests/bench/harness/mkbench.sh $store messaging; fi
-          for side in wtbase wt; do
-            export SCC_CLI=$GITHUB_WORKSPACE/$side/packages/cli/dist/main.js SCRIPTC_CACHE_DIR=$GITHUB_WORKSPACE/cache-$side EXTRA_ARGS=--keep-c
-            o=$BENCH_WORK/out/x; rm -rf "$BENCH_WORK/out/x"; mkdir -p $o
-            if [ $prog = rest ]; then bash tests/bench/harness/rest-build.sh $be $o || { grep -v warning: $o/*.log | tail -30; exit 1; }
-            else bash tests/bench/harness/build.sh $store $be $o plain || { grep -v warning: $o/*.log | tail -30; exit 1; }; fi
-            mkdir -p $GITHUB_WORKSPACE/text-$side
-            find $o -type f \( -name '*.c' -o -name '*.h' -o -name '*.ll' \) | while read f; do cp "$f" $GITHUB_WORKSPACE/text-$side/$(basename "$f"); done
-            ls -l $GITHUB_WORKSPACE/text-$side
-            stat -c '%n %s' $o/*.bin || true
-          done
-          cd $GITHUB_WORKSPACE
-          [ -n "$(ls text-wt)" ] || { echo "NO program text was kept: nothing compared"; exit 1; }
-          if diff -rq text-wtbase text-wt; then echo "$prog $be TEXT IDENTICAL"; else
-            echo "$prog $be TEXT DIFFERS"; diff -r text-wtbase text-wt | grep -c '^[<>]' || true; diff -r text-wtbase text-wt | head -40 | cut -c1-200; fi
-          echo "guarded key-list writes (C): $(cat text-wt/* | grep -c 'sc_view && !(')  llvm: $(cat text-wt/* | grep -c '^kl\.p')"
-          echo "key-list notes in the base text: $(cat text-wtbase/* | grep -c 'scr_ord_note(')"
-          echo "record types that take an instance view (base): $(cat text-wtbase/* | grep -c 'kind == SCR_DYN_OBJINST) {')"
+          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js SCRIPTC_CACHE_DIR=$GITHUB_WORKSPACE/cache-wt SCRIPTC_PROJ_USE=1
+          o=$BENCH_WORK/out/x; mkdir -p $o
+          rc=0
+          if [ $prog = rest ]; then bash tests/bench/harness/rest-build.sh $be $o > $o/build.out 2>&1 || rc=$?
+          else bash tests/bench/harness/build.sh $store $be $o plain > $o/build.out 2>&1 || rc=$?; fi
+          echo "build rc=$rc"
+          cat $(find $o -type f \( -name '*.log' -o -name '*.out' -o -name '*.txt' \)) | grep -a -o '\[proj[a-z]*\] .*' | sort -u > sites.txt || true
+          echo "sites: $(grep -c '^\[projuse\]' sites.txt)"
+          grep '^\[projuse\]' sites.txt | sed "s#$GITHUB_WORKSPACE/##"
+          echo "shapes used:"
+          for id in $(grep '^\[projuse\]' sites.txt | sed -n 's/.* -> \([^ ]*\) .*/\1/p' | sort -u); do grep "^\[projshape\] $id " sites.txt || true; done
+          echo "END rc=$rc"
