@@ -1,6 +1,9 @@
 // A record narrowed through one type and then through a second whose nested records differ keeps the members of the object.
 type Small = { readonly stores: { readonly a: () => string }; readonly caches: { readonly c: () => number } }
 type Loose = { readonly stores: { readonly a?: () => string }; readonly caches: { readonly c?: () => number } }
+function same(left: unknown, right: unknown): boolean {
+  return left === right
+}
 function find(value: unknown): string {
   return typeof value === 'object' && value !== null && 'destroy' in value && typeof (value as { destroy: unknown }).destroy === 'function'
     ? 'destroy'
@@ -16,7 +19,7 @@ function main(): void {
   console.log('first', find(small))
   const loose: Loose = small
   console.log('second', find(loose))
-  console.log('same', loose === small, loose === (backend as Loose))
+  console.log('same', same(small, loose), same(loose, backend))
   const bySmall: Record<string, Small> = { x: backend }
   open(bySmall)
 }
