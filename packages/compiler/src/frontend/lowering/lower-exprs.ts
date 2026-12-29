@@ -14294,6 +14294,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
           }
          }
           if (decided) presenceSpreads.add(prop);
+          if (askable) console.error(`UKSITE decided=${decided} ${locOf(expr).file}@${locOf(expr).start} spread@${locOf(prop).start}`);
           continue;
         }
         // `{ ...base, ... }` — field-by-field copy of a known record
