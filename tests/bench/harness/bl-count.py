@@ -98,9 +98,10 @@ def patch(d):
 
     def inside(sig, api):
         nonlocal s
-        a = sig + ' {' + nl
-        assert s.count(a) == 1, sig
-        s = s.replace(a, a + f'  if (__builtin_expect(bl_on, 0)) bl_count(recv_or_d, key, key_len, {api});'.replace('recv_or_d', 'recv' if 'recv' in sig else 'd') + nl)
+        assert s.count(sig + ' {') == 1, sig
+        i = s.index('\n', s.index(sig + ' {')) + 1
+        recv = 'recv' if 'recv' in sig else 'd'
+        s = s[:i] + f'  if (__builtin_expect(bl_on, 0)) bl_count({recv}, key, key_len, {api});\n' + s[i:]
 
     before('ScrDyn *scr_dyn_obj_data_get(const ScrDyn *d, const char *key, size_t key_len) {', CODE)
     inside('ScrDyn *scr_dyn_obj_data_get(const ScrDyn *d, const char *key, size_t key_len)', 1)
