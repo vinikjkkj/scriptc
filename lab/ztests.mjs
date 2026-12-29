@@ -28,6 +28,8 @@ async function one(file, i) {
   writeFileSync(join(out, "logs", `${id}.build.txt`), build.out + build.err);
   if (build.code !== 0) {
     r.build.errors = [...(build.out + build.err).matchAll(/error (SC\d+): (.*)/g)].map((m) => `${m[1]} ${m[2].slice(0, 200)}`);
+    r.build.at = [...(build.out + build.err).matchAll(/^(.*?):(\d+):\d+ - error (SC\d+)/gm)].map((m) => `${m[1].replace(tree + "/", "").replace(/^.*\/provenance\/[0-9a-f]+\//, "prov:")}:${m[2]}`);
+    if (r.build.errors.length === 0) r.build.head = (build.out + build.err).split("\n").filter((l) => /Error|error/.test(l)).slice(0, 6).join(" | ").slice(0, 900);
     if (r.build.errors.length === 0) r.build.tail = (build.out + build.err).trim().split("\n").slice(-6).join(" | ").slice(0, 600);
     r.verdict = "NOBUILD";
   } else {
