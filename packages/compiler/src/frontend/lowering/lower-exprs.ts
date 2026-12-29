@@ -489,6 +489,14 @@ const armTested = new WeakSet<ts.Node>();
  * extraction of `T`, then the read) answers when the value is a `T`; every other arm answers from its own shape. Null when the
  * form is not exactly this, which keeps the ordinary lowering and its checked extraction.
  */
+function assertWhy(expr: ts.Expression, step: number): null {
+  const file = expr.getSourceFile().fileName;
+  if (process.env["SCRIPTC_TRAP_WHY"] !== undefined && /createRedisStore|createMysqlStore|av_/.test(file) && / as /.test(expr.getText())) {
+    console.error(`VIEWFN trap assert step=${step} ${ts.SyntaxKind[expr.kind]} "${expr.getText().slice(0, 80)}" in ${file.split("/").slice(-2).join("/")}`);
+  }
+  return null;
+}
+
 function lowerAssertedMember(L: Lowerer, expr: ts.Expression): IrExpr | null {
   const isTypeof = ts.isTypeOfExpression(expr);
   let access: ts.Expression = isTypeof ? (expr as ts.TypeOfExpression).expression : expr;
@@ -496,27 +504,27 @@ function lowerAssertedMember(L: Lowerer, expr: ts.Expression): IrExpr | null {
   let member: string;
   if (ts.isPropertyAccessExpression(access)) member = access.name.text;
   else if (ts.isElementAccessExpression(access) && ts.isStringLiteralLike(access.argumentExpression)) member = access.argumentExpression.text;
-  else return null;
-  if (armTested.has(expr)) return null;
+  else return assertWhy(expr, 1);
+  if (armTested.has(expr)) return assertWhy(expr, 2);
   const chain = access as ts.PropertyAccessExpression | ts.ElementAccessExpression;
   let asserted: ts.Expression = chain.expression;
   while (ts.isParenthesizedExpression(asserted)) asserted = asserted.expression;
-  if (!ts.isAsExpression(asserted) && !ts.isTypeAssertion(asserted)) return null;
+  if (!ts.isAsExpression(asserted) && !ts.isTypeAssertion(asserted)) return assertWhy(expr, 3);
   let operand: ts.Expression = asserted.expression;
   while (ts.isParenthesizedExpression(operand)) operand = operand.expression;
   // The operand is read twice (the test, then the read), so only a name or a chain of names.
   let base: ts.Expression = operand;
   while (ts.isPropertyAccessExpression(base) && base.questionDotToken === undefined) base = base.expression;
-  if (!ts.isIdentifier(base) && base.kind !== ts.SyntaxKind.ThisKeyword) return null;
-  if (!isTypeof && !armValueUse(expr)) return null;
+  if (!ts.isIdentifier(base) && base.kind !== ts.SyntaxKind.ThisKeyword) return assertWhy(expr, 4);
+  if (!isTypeof && !armValueUse(expr)) return assertWhy(expr, 5);
   const operandT = L.mapTypeOf(L.typeOf(operand));
-  if (operandT?.kind !== "union") return null;
+  if (operandT?.kind !== "union") return assertWhy(expr, 6);
   const target = L.mapTypeOf(L.typeOf(asserted));
-  if (target === null || (target.kind !== "object" && target.kind !== "record")) return null;
+  if (target === null || (target.kind !== "object" && target.kind !== "record")) return assertWhy(expr, 7);
   const def = L.unions.get(operandT.unionId);
-  if (def === undefined) return null;
+  if (def === undefined) return assertWhy(expr, 8);
   const own = def.arms.findIndex((a) => typeEquals(a, target));
-  if (own < 0) return null;
+  if (own < 0) return assertWhy(expr, 9);
   const loc = locOf(expr);
   const readable = (t: IrType): boolean => {
     if (t.kind === "f64" || t.kind === "bool" || t.kind === "string" || t.kind === "undefinedT" || t.kind === "nullT") return true;
@@ -539,22 +547,23 @@ function lowerAssertedMember(L: Lowerer, expr: ts.Expression): IrExpr | null {
       const tsType = L.typeOf(operand);
       const parts = tsType.isUnionType() ? ts.constituentTypes(tsType) : [tsType];
       const part = parts.find((t: ts.Type) => { const m = L.mapTypeOf(t); return m !== null && typeEquals(m, arm); });
-      if (info === undefined || info.subclasses.length > 0 || part === undefined || L.checker.getPropertyOfType(part, member) !== undefined) return null;
+      if (info === undefined || info.subclasses.length > 0 || part === undefined || L.checker.getPropertyOfType(part, member) !== undefined) return assertWhy(expr, 10);
       others.push({ tag, field: null, shapeId: "" });
       continue;
     }
-    if (arm.kind !== "record") return null;
+    if (arm.kind !== "record") return assertWhy(expr, 11);
     const shape = L.shapes.get(arm.shapeId);
-    if (shape === undefined || shape.tuple || shape.indexValue !== undefined) return null;
+    if (shape === undefined || shape.tuple || shape.indexValue !== undefined) return assertWhy(expr, 12);
     const field = shape.fields.find((f) => f.name === member)?.type ?? null;
     if (field !== null) {
-      if (isTypeof ? field.kind !== "func" && !L.dynConvertible(field) : !readable(field)) return null;
+      if (isTypeof ? field.kind !== "func" && !L.dynConvertible(field) : !readable(field)) return assertWhy(expr, 13);
     }
     others.push({ tag, field, shapeId: arm.shapeId });
   }
-  if (others.length === 0) return null;
+  assertWhy(expr, 100);
+  if (others.length === 0) return assertWhy(expr, 14);
   const value = L.lowerExpr(operand);
-  if (value.type.kind !== "union" || value.type.unionId !== operandT.unionId || !pureReemittable(value)) return null;
+  if (value.type.kind !== "union" || value.type.unionId !== operandT.unionId || !pureReemittable(value)) return assertWhy(expr, 15);
   armTested.add(expr);
   let own0: IrExpr;
   try {
@@ -563,7 +572,7 @@ function lowerAssertedMember(L: Lowerer, expr: ts.Expression): IrExpr | null {
     armTested.delete(expr);
   }
   const type = isTypeof ? STRING : DYN;
-  if (isTypeof ? own0.type.kind !== "string" : !readable(own0.type)) return null;
+  if (isTypeof ? own0.type.kind !== "string" : !readable(own0.type)) return assertWhy(expr, 16);
   const boxed = (e: IrExpr): IrExpr => ({ kind: "dynFrom", value: e, type: DYN, loc });
   let out: IrExpr = isTypeof ? own0 : boxed(own0);
   for (const other of others) {
