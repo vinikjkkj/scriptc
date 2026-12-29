@@ -15,9 +15,9 @@ interface R { v: string }
 function conv(x: string): R { return { v: x }; }
 function run(src: string[]): void {
   const out: R[] = new Array(src.length);
-  for (let i = 0; i < src.length; i++) out[i] = conv(src[i]!);
+  for (let i = 0; i < src.length; i++) out[i] = conv(src[i]);
   let seen = "";
-  for (let i = 0; i < out.length; i++) seen += out[i]!.v;
+  for (let i = 0; i < out.length; i++) seen += out[i].v;
   ${leak}
   console.log(seen);
 }
@@ -59,7 +59,7 @@ describe("call reuse report", () => {
   });
   test("report qualifies a typed array and misses it once a result leaves", async () => {
     expect(sites(await report("typed", typed("")), "qualifies")).toHaveLength(1);
-    const left = await report("typed-left", typed("const keep = [out[0]!]; console.log(keep.length);"));
+    const left = await report("typed-left", typed("const keep = [out[0]]; console.log(keep.length);"));
     expect(sites(left, "qualifies")).toHaveLength(0);
     expect(sites(left, "miss")).toHaveLength(1);
   });
