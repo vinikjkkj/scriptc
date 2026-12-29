@@ -832,6 +832,8 @@ const unifiedPairKeys = new Set<string>();
 let widthPairsSettled = false;
 let viewConversionAttempted = false;
 const structViewDeniedKeys = new Set<string>();
+/** viewShapeKey of the view targets the program writes a converted field of: they take no converting view (declineWrittenConversions). */
+const structViewWrittenKeys = new Set<string>();
 /** `Class->viewShapeKey` pairs the DISCOVERY pass converted through a class-sourced struct view (classViewConversion). The emit pass must
  * find the target shape granted for exactly these: SCRIPTC_CLASS_VIEW_ASSERT=1 turns a pair that was noted but reached the emit pass
  * ungranted (a silent fall back to the field copy) into an internal error, and one the emit pass converts without discovery's note too. */
@@ -935,6 +937,7 @@ export function lowerToIr(
   viewConversionNoted = false;
   structViewTargetKeys.clear();
   structViewDeniedKeys.clear();
+  structViewWrittenKeys.clear();
   classViewNoted.clear();
   objectViewKeys.clear();
   classViewWrites.clear();
@@ -1007,7 +1010,7 @@ export function lowerToIr(
   // never enter the loop.
   // Each registered erased view can unlock the next flow, so a program that registers one gets more rounds than the grants alone allow.
   for (let round = 0; round < (erasedViewsNoted() ? 8 : 3) && (viewConversionNoted || classFedInterfacesNoted() || erasedViewsNoted()); round++) {
-    const grantSig = (): string => [...viewShapeKeys].sort().join("\n") + "|" + [...structViewDeniedKeys].sort().join("\n") + "|" + [...classViewNeeded].sort().join("\n") + "|" + [...CLASS_FED_INTERFACES].map(([k, v]) => `${k}=${v}`).sort().join("\n") + "|" + erasedViewsSignature();
+    const grantSig = (): string => [...viewShapeKeys].sort().join("\n") + "|" + [...structViewDeniedKeys].sort().join("\n") + "|" + [...structViewWrittenKeys].sort().join("\n") + "|" + [...classViewNeeded].sort().join("\n") + "|" + [...CLASS_FED_INTERFACES].map(([k, v]) => `${k}=${v}`).sort().join("\n") + "|" + erasedViewsSignature();
     const before = grantSig();
     discovery = new Lowerer(program, entry, moduleOrder, dynamic, {
       targetPlatform,
@@ -5749,7 +5752,10 @@ export class Lowerer {
     }
     } while (scanProduced() || queue.length > 0);
     if (!widthPairsSettled) this.settleWidthPairs();
-    else this.planViewOrigins(false, []);
+    else {
+      this.planViewOrigins(false, []);
+      this.declineWrittenConversions();
+    }
     return reachable;
   }
 
@@ -5990,6 +5996,7 @@ export class Lowerer {
     if (!this.onEdge || !fn) return;
     this.classIr.push(fn);
     if (!widthPairsSettled) this.discoveredFns.push(fn);
+    else this.noteRecordWrites(fn);
     const found = new Set<string>();
     const seen = new Set<string>();
     const namesBefore = this.dynMemberNames.size;
@@ -10646,6 +10653,59 @@ export class Lowerer {
     this.widthSites.get(name)?.push(loc);
   }
 
+  /** The fields each shape is written through ("*": by a computed key), as discovery lowers the bodies. */
+  private readonly recordWrites = new Map<string, Set<string>>();
+  private noteRecordWrites(fn: IrFunction): void {
+    const seen = new Set<object>();
+    const walk = (n: unknown): void => {
+      if (n === null || typeof n !== "object" || seen.has(n)) return;
+      seen.add(n);
+      if (Array.isArray(n)) {
+        for (const x of n) walk(x);
+        return;
+      }
+      const o = n as { kind?: unknown; shapeId?: string; field?: string };
+      if (o.kind === "recordSet" || o.kind === "recordKeySet") {
+        let set = this.recordWrites.get(o.shapeId!);
+        if (set === undefined) this.recordWrites.set(o.shapeId!, (set = new Set()));
+        set.add(o.kind === "recordSet" ? o.field! : "*");
+      }
+      for (const v of Object.values(n)) walk(v);
+    };
+    walk(fn.body);
+  }
+
+  /** A converted field lives in the view's own slot, so a write to it would not reach the source (there is no converter back
+   * that keeps the object). A target whose converted field is written, directly, by a computed key or through a shape copied
+   * onward from it, takes no converting view; the pair then does what it did without one. */
+  private declineWrittenConversions(): void {
+    const written = new Map<string, Set<string>>();
+    for (const [id, set] of this.recordWrites) written.set(id, new Set(set));
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const pair of this.widthPairs) {
+        for (const field of written.get(pair.to) ?? []) {
+          let set = written.get(pair.from);
+          if (set === undefined) written.set(pair.from, (set = new Set()));
+          if (!set.has(field)) {
+            set.add(field);
+            changed = true;
+          }
+        }
+      }
+    }
+    for (const [w, sources] of this.viewOrigins) {
+      const set = written.get(w);
+      const to = this.shapes.get(w);
+      if (set === undefined || to === undefined) continue;
+      if (![...sources.values()].some((o) => o.conv?.some((c) => set.has("*") || set.has(c.field)) === true)) continue;
+      const key = viewShapeKey(to.fields, to.indexValue);
+      if (structViewWrittenKeys.has(key)) continue;
+      structViewWrittenKeys.add(key);
+      viewConversionNoted = true;
+    }
+  }
+
   /** SCRIPTC_VIEW_WHY: one line for each (source, view, copy) planViewOrigins judged, so a copy that keeps losing the source's other
    * members is listed with the site that made the view and the sites that copy it. */
   private viewOriginWhy(verdict: string, source: string, view: string, target: string, viewedAt: SrcLoc, helper: string): void {
@@ -10830,6 +10890,7 @@ export class Lowerer {
   private viewIsSafe(src: IrType & { kind: "record" }, dst: IrType & { kind: "record" }, to: { fields: readonly { name: string; type: IrType }[]; indexValue?: IrType }, plan: ReadonlyMap<string, object>, drops: boolean): boolean {
     const denied = structViewDeniedKeys.has(viewShapeKey(to.fields as never, to.indexValue));
     const converts = to.fields.some((f) => { const l = plan.get(f.name) as { src?: IrType } | undefined; return l?.src !== undefined && !typeEquals(l.src, f.type); });
+    if (converts && structViewWrittenKeys.has(viewShapeKey(to.fields as never, to.indexValue))) return false;
     if (!denied && !converts) return true;
     if (!drops || !canConvertToDyn(src, (id) => this.shapes.get(id), (id) => this.unions.get(id))) return false;
     const done = new Set<string>();
