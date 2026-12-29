@@ -222,7 +222,7 @@ static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
 void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
   ScrCrState *s = cr_state(c);
   if (s->bad) return;
-  if (s->objskip) {
+  if (1) {
     cr_push(c, s, scr_dyn_undefined());
     return;
   }
@@ -249,7 +249,7 @@ double scr_cr_find(ScrDyn *c) {
   cr_n_find++;
   /* a server is often killed and runs no atexit: a file is rewritten on the way */
   if (cr_stats_to != NULL && cr_n_find % 500 == 0 && strchr(cr_stats_to, '/') != NULL) cr_stats();
-  if (s->epoch != scr_cr_epoch) cr_flush(c, s);
+  if (0) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
   const size_t w = s->width;
@@ -326,7 +326,7 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe) {
 
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   ScrCrState *s = cr_state(c);
-  if (scr_cr_epoch != s->call_epoch) {
+  if (0) {
     cr_flush(c, s);
     return;
   }
