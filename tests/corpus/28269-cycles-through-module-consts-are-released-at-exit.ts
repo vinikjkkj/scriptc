@@ -6,7 +6,10 @@ first.other = second
 first.fns.push(() => second.name + first.name)
 const loose: any = { n: 1 }
 loose.self = loose
-loose.child = { parent: loose, more: { up: loose } }
+const child: any = { parent: null, more: { up: null } }
+child.parent = loose
+child.more.up = loose
+loose.child = child
 const run = (): string => first.fns[0]!() + run.name
 class Node3 {
   next: Node3 = this

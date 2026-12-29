@@ -6,12 +6,17 @@ function box(i: number): Box {
   b.self = b
   return b
 }
+function loose(i: number): any {
+  const b: any = { self: null, buf: Buffer.alloc(512 * 1024, i & 255) }
+  b.self = b
+  return b
+}
 let current: any = { held: null }
 let typed: Box = box(0)
 let sum = 0
 const tick = () => new Promise<void>((done) => setTimeout(done, 0))
 for (let i = 0; i < 3000; i++) {
-  current = { held: box(i), self: null }
+  current = { held: loose(i), self: null }
   current.self = current
   typed = box(i)
   sum += current.held.buf[2] + typed.buf[2]!
@@ -19,7 +24,7 @@ for (let i = 0; i < 3000; i++) {
 }
 const late: any = { held: null }
 for (let i = 0; i < 3000; i++) {
-  late.held = box(i)
+  late.held = loose(i)
   sum += late.held.buf[2]
   if (i % 200 === 0) await tick()
 }

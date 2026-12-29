@@ -52,6 +52,6 @@ let i = 0
 function batch(): void {
   for (let k = 0; k < 250; k++) step(i++)
   if (i < 5000) setTimeout(batch, 0)
-  else console.log(sum, byName.size, list.length, table.held, shelf.held, tag(), process.resourceUsage().maxRSS < 1.2e6)
+  else console.log(sum, byName.size, list.length, table.held, shelf.held === null, tag(), process.resourceUsage().maxRSS < 1.2e6)
 }
 setTimeout(batch, 0)
