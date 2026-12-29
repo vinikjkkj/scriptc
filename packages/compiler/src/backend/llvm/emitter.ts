@@ -94,6 +94,7 @@ import { concatFn, fieldRunAbsentCheck, flattenStrConcat } from "../emission/emi
 import { absentRecvMember, absentRegexRecvMember } from "../emission/absent-recv.js";
 import { classvalCandidates, dynClassDisplayName, dynDescBase, dynEmitterSlot, dynRuntimeBaseInfo, dynRuntimeRoot, dynEnumerationFenced, dynMemberTable, dynStaticTable, isErrorRootedClass } from "../dyn-members.js";
 import { computeMayThrow } from "../emission/may-throw.js";
+import { pinnedGlobals } from "../pinned-globals.js";
 import { declaredInExpressions, seqScopedLocals, stackCheckPolicy, stackCheckTargetHasFloor, stackMarginBytes, stackMarginSymbol } from "../emission/emit-stmts.js";
 // The stackless lane's admission, read from the ONE place that owns it.
 // Importing coroPlans rather than re-deriving the predicate is the point:
@@ -2666,8 +2667,13 @@ export class LlEmitter {
     // interned function value at exit and can never be wrong.
     const fnValueProps = [...this.fnValues];
     if (fnValueProps.length > 0) this.declare(`declare void @scr_closure_static_teardown(ptr)`);
+    const pinned = pinnedGlobals(globals, this.tracedShapes);
+    if (pinned.length > 0) {
+      this.declare(`declare void @scr_cyc_pin(ptr)`);
+      this.declare(`declare void @scr_cyc_unpin_all()`);
+    }
     const globalReleaseLines = (prefix: string): string[] => {
-      const lines: string[] = [];
+      const lines: string[] = pinned.length > 0 ? [`  call void @scr_cyc_unpin_all()`] : [];
       globals.forEach((g, i) => {
         if (!isRefCounted(g.type)) return;
         lines.push(
@@ -3465,6 +3471,7 @@ export class LlEmitter {
       // both exit 1, like Node — the C main's loop block exactly.
       ...(runsLoop
         ? [
+            ...pinned.flatMap((g, i) => [`  %pin${i} = load ptr, ptr @${mangleGlobal(g.id)}`, `  call void @scr_cyc_pin(ptr %pin${i})`]),
             `  %loop_rejection = call zeroext i1 @${this.mod.entryCjs ? "scr_loop_run_cjs" : "scr_loop_run"}(ptr ${asyncEntry ? "%top" : "null"})`,
             `  %lexc = call zeroext i1 @scr_exc_pending()`,
             `  br i1 %lexc, label %luncaught, label %lok`,
