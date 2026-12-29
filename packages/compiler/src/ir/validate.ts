@@ -18,7 +18,7 @@ import type {
   IrUnionDef,
   SrcLoc,
 } from "./nodes.js";
-import { isBlobArm, settleOrValuePromiseTag, arrayOf, BOOL, bytesValueType, canBoxClassIntoDyn, BYTES_U8, bytesOf, internalSlotFields, ownMaskBit, canDynCheckTo, canConvertToDyn, canExitIslandToType, canMarshalIntoIsland, canMarshalTypedFuncIntoIsland, CHILD_T, CHILDSTREAM_T, DGRAMSOCK_T, DV_BIG_SET_METHODS, DYN, DYN_HANDLE_KINDS, DATE_T, F64, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, FILEHANDLE_T, FSWATCHER_T, HTTP2SESSION_T, HTTP2STREAM_T, HTTPCLIENTREQ_T, HTTPREQ_T, HTTPRES_T, HEADERS_T, REQUESTINIT_T, RESPONSE_T, WEBREADER_T, WEBSTREAM_T, islandPromisePayloadTag, isJsonSafeType, isRefCounted, isDynErrorClass, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedWeakKey, isSupportedWeakValue, isSupportedSetElem, iterableSourceArms, isUnitType, jsOpResultKind, JSVAL, NETSERVER_T, NETSOCKET_T, PROCSTREAM_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, SECURECTX_T, SPAWNRES_T, RTCPEERCONNECTION_T, RTCDATACHANNEL_T, SQLITEDB_T, SQLITESTMT_T, STATS_T, streamDuplexWidensToWritable, STRING, SYMBOL_T, TESTCTX_T, typeEquals, typeKey, URL_T, VOID, wsGlobalPlan } from "./nodes.js";
+import { isBlobArm, settleOrValuePromiseTag, arrayOf, BOOL, bytesValueType, canBoxClassIntoDyn, BYTES_U8, bytesOf, internalSlotFields, ownMaskBit, canDynCheckTo, type DynCheckMemo, canConvertToDyn, canExitIslandToType, canMarshalIntoIsland, canMarshalTypedFuncIntoIsland, CHILD_T, CHILDSTREAM_T, DGRAMSOCK_T, DV_BIG_SET_METHODS, DYN, DYN_HANDLE_KINDS, DATE_T, F64, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, FILEHANDLE_T, FSWATCHER_T, HTTP2SESSION_T, HTTP2STREAM_T, HTTPCLIENTREQ_T, HTTPREQ_T, HTTPRES_T, HEADERS_T, REQUESTINIT_T, RESPONSE_T, WEBREADER_T, WEBSTREAM_T, islandPromisePayloadTag, isJsonSafeType, isRefCounted, isDynErrorClass, isSupportedIndexValue, isSupportedMapKey, isSupportedMapValue, isSupportedWeakKey, isSupportedWeakValue, isSupportedSetElem, iterableSourceArms, isUnitType, jsOpResultKind, JSVAL, NETSERVER_T, NETSOCKET_T, PROCSTREAM_T, REF_TRUTHY_KINDS, REGEX, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, SEARCH_PARAMS_T, SECURECTX_T, SPAWNRES_T, RTCPEERCONNECTION_T, RTCDATACHANNEL_T, SQLITEDB_T, SQLITESTMT_T, STATS_T, streamDuplexWidensToWritable, STRING, SYMBOL_T, TESTCTX_T, typeEquals, typeKey, URL_T, VOID, wsGlobalPlan } from "./nodes.js";
 
 /** Per-method signature for strIntrinsic: `argTypes` lists every argument
  * position (optional ones included); `minArgs` is how many may be omitted
@@ -2420,6 +2420,29 @@ function prunedMethodHint(callee: string, classes: Map<string, IrClassDef>): str
     ` (class "${cls}" is emitted but carries no method "${method}":` +
     " reachability pruned it because no call site noted an edge for it)"
   );
+}
+
+/** canDynCheckTo's memos for one validateModule call, keyed on its record table (made once per call, never written afterwards): the
+ * validator asks about the same large types at thousands of dynCheck nodes. */
+const dynCheckMemos = new WeakMap<Map<string, IrRecordShape>, DynCheckMemo>();
+function dynCheckMemoOf(records: Map<string, IrRecordShape>): DynCheckMemo {
+  let memo = dynCheckMemos.get(records);
+  if (memo === undefined) dynCheckMemos.set(records, (memo = { jsonSafe: new Map(), nested: new Map() }));
+  return memo;
+}
+
+/** canDynCheckTo through those memos. SCRIPTC_CHECK_DYNCHECK_MEMO=1 recomputes every answer served without them and throws on a
+ * difference; =plant also inverts every kept entry after each call, a stale memo that check has to catch. */
+function keptCanDynCheckTo(t: IrType, records: Map<string, IrRecordShape>, unions: Map<string, IrUnionDef>): boolean {
+  const getRecord = (id: string) => records.get(id);
+  const getUnion = (id: string) => unions.get(id);
+  const memo = dynCheckMemoOf(records);
+  const kept = canDynCheckTo(t, getRecord, getUnion, undefined, memo);
+  const mode = process.env.SCRIPTC_CHECK_DYNCHECK_MEMO;
+  if (mode === undefined) return kept;
+  if (kept !== canDynCheckTo(t, getRecord, getUnion)) throw new Error(`stale canDynCheckTo memo: kept ${kept} for ${typeKey(t)}`);
+  if (mode === "plant") for (const m of [memo.jsonSafe, memo.nested]) for (const [k, v] of m) m.set(k, !v);
+  return kept;
 }
 
 function validateFunction(
@@ -6285,7 +6308,7 @@ function validateFunction(
         // always going to short-circuit; the const was what stopped it.
         if (
           !jsonOk(e.type) && !undefArmedOk && !bytesOk && !errorOk && !funcOk && !handleOk &&
-          !canDynCheckTo(e.type, (id) => records.get(id), (id) => unions.get(id))
+          !keptCanDynCheckTo(e.type, records, unions)
         ) {
           err(`dynCheck against non-JSON-representable type ${e.type.kind}`, e.loc);
         }
