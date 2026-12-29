@@ -32,6 +32,7 @@ const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_Q
 
 async function run(arm: string) {
     const db = `zapo_rp_${arm}`
+    const hits: string[] = []
     const admin = await mysql.createConnection(dbcfg)
     await admin.query(`DROP DATABASE IF EXISTS ${db}`); await admin.query(`CREATE DATABASE ${db}`); await admin.end()
     const server = await FakeWaServer.start({ host: '127.0.0.1', port: 0, path: '/ws/chat',
@@ -43,11 +44,11 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
+    const env: NodeJS.ProcessEnv = { ...process.env, ...(KIND === 'patch' ? OFF : ENVS[arm]), ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [exe]
+    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [KIND === 'patch' && !arm.startsWith('base') ? join(resolve(exe, '..'), `arm-${arm}.bin`) : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     const qd: Record<string, { event: number[]; cluster: number[] }> = {}
@@ -56,6 +57,7 @@ async function run(arm: string) {
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (l.startsWith('LABHIT')) { hits.push(l); continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) (qd[window] ??= { event: [], cluster: [] })[q[1] as 'event' | 'cluster'].push(Number(q[2]))
@@ -131,13 +133,13 @@ async function run(arm: string) {
     await until(async () => (await received()) >= inbound, 30000, 'warm received')
     await sleep(15000)
 
-    const idleS = KIND === 'ctl' ? 180 : 30
+    const idleS = KIND === 'ctl' ? 180 : KIND === 'patch' ? 1 : 30
     window = 'idle'
     const idle0 = sample()
     await sleep(idleS * 1000)
     const idle1 = sample()
 
-    const winS = KIND === 'ctl' || KIND === 'trace' ? 40 : GAP >= 5000 ? 150 : 120
+    const winS = KIND === 'patch' ? 150 : KIND === 'ctl' || KIND === 'trace' ? 40 : GAP >= 5000 ? 150 : 120
     firstContact = 0
     const before = inbound
     window = 'pace'
@@ -157,7 +159,7 @@ async function run(arm: string) {
     window = 'after'
     await sleep(2500)
     const quiet = sample().rss
-    await sleep(57500)
+    await sleep(KIND === 'patch' ? 500 : 57500)
     const after = sample()
     window = ''
     const delivered = DIR === 'recv' ? (await received()) - before : n
@@ -169,6 +171,7 @@ async function run(arm: string) {
     const q = (x: number) => (lat.length ? [...lat].sort((u, v) => u - v)[Math.min(lat.length - 1, Math.floor(lat.length * x))]!.toFixed(1) : '-')
     const valid = firstContact === 0 && delivered === n && exited === 0
     console.log(`RUN ${arm}: exit=${exited} msgs=${n} delivered=${delivered} first-contact=${firstContact} sched=${(b.sched - a.sched).toFixed(0)}ms per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(rss.reduce((s, x) => s + x, 0) / rss.length)}kB hwm0=${idle0.hwm}kB quiet2s5=${quiet}kB silent=${after.rss}kB peak=${after.hwm}kB p50=${q(0.5)} p99=${q(0.99)} ${valid ? 'VALID' : 'INVALID'}`)
+    console.log(`HITS ${arm}: ${hits.join(' | ')}`)
     console.log(`IDLE ${arm}: ${((idle1.sched - idle0.sched) / (idleS / 60)).toFixed(0)} ms/min over ${idleS} s, rss=${idle1.rss}kB`)
     for (const [w, v] of Object.entries(qd)) {
         const big = v.cluster.filter((x) => x >= 128), small = v.cluster.filter((x) => x < 128)
@@ -178,8 +181,10 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
+const PATCH = ['base', 'base2', 'z', 'a', 'b', 'c', 'd', 'f', 'e']
+const arms = KIND === 'patch' ? PATCH : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
+const turn = KIND === 'patch' ? [...arms.slice((REP * 2) % arms.length), ...arms.slice(0, (REP * 2) % arms.length)] : arms
+for (const a of REP % 2 ? turn : [...turn].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)

@@ -202,10 +202,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: ${{ fromJSON(inputs.tag == 'trace' && '[1]' || '[1,2,3]') }}
-        gap: ${{ fromJSON(inputs.tag == 'trace' && '["1000"]' || '["1000","5000"]') }}
-        dir: ${{ fromJSON(inputs.tag == 'trace' && '["send"]' || '["send","recv"]') }}
-        kind: ${{ fromJSON(inputs.tag == 'trace' && '["trace"]' || '["meas","ctl"]') }}
+        rep: [1, 2, 3, 4, 5]
+        gap: ["1000"]
+        dir: [send]
+        kind: [patch]
         exclude:
           - { kind: ctl, rep: 2 }
           - { kind: ctl, rep: 3 }

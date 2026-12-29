@@ -37,8 +37,16 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
-  [ "$PACE" = build ] && exit 0
-  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
+  if [ "$PACE" = build ]; then
+    k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"; mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
+    for a in z a b c d f e; do
+      cp /tmp/lab-keep/* "$o"/
+      [ $a = z ] || python3 -I "$BENCH_DIR/harness/labpatch.py" "$o" $a || exit 1
+      $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" || exit 1
+    done
+    cp /tmp/lab-keep/* "$o"/; ls -l "$o"; exit 0
+  fi
+  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 if [ -n "${PACE:-}" ]; then
