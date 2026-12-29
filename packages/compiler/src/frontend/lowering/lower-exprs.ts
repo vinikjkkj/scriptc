@@ -11504,6 +11504,29 @@ function lowerDynConditionalArms(L: Lowerer, expr: ts.Expression): IrExpr | null
   return { kind: "ternary", cond, then: arm(whenTrue), else_: arm(whenFalse), type: DYN, loc: locOf(expr) };
 }
 
+/** Whether a literal with a conditional spread writes, directly or in an arm, a value that can be undefined. */
+function writesMaybeUndefinedBesideConditional(L: Lowerer, expr: ts.ObjectLiteralExpression): boolean {
+  let conditional = false;
+  const written: ts.ObjectLiteralElementLike[] = [];
+  for (const p of expr.properties) {
+    if (!ts.isSpreadAssignment(p)) {
+      written.push(p);
+      continue;
+    }
+    const entries = conditionalSpreadEntriesOf(p.expression);
+    if (entries === null || entries === "unsupported") continue;
+    conditional = true;
+    written.push(...entries.entries.map((e) => e.prop));
+  }
+  const open = ts.TypeFlags.Undefined | ts.TypeFlags.Any | ts.TypeFlags.Unknown;
+  return conditional && written.some((p) => {
+    const value = ts.isPropertyAssignment(p) ? p.initializer : ts.isShorthandPropertyAssignment(p) ? p.name : null;
+    if (value === null) return false;
+    const t = L.typeOf(value);
+    return (t.isUnionType() ? ts.constituentTypes(t) : [t]).some((m) => (m.flags & open) !== 0);
+  });
+}
+
 /** Spreading a source whose shape carries accessor slots: Node's copy
  * invokes each getter exactly once in insertion order — even for keys a
  * later contributor overrides — while the field-copy desugar assumes pure
@@ -14131,6 +14154,9 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       }
       return true;
     };
+    // A literal with a conditional spread decides its members' presence only where the undefined-arm rule would be wrong:
+    // some value the source writes, direct or in an arm, can be undefined, and Node lists that key.
+    const conditionalPresence = writesMaybeUndefinedBesideConditional(L, expr);
     for (const prop of expr.properties) {
       if (ts.isSpreadAssignment(prop)) {
         const gcs = conditionalSpreadEntriesOf(prop.expression);
@@ -14151,6 +14177,18 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
            prelude.push({ kind: "varDecl", localId: slot.id, init: condValue, loc: condValue.loc });
            condSlot = { kind: "varRef", localId: slot.id, type: condValue.type, loc: condValue.loc };
          }
+         // Presence asks the condition once more than the value does, so a condition that can change is slotted, where the
+         // slot reorders nothing observable; otherwise this spread keeps the undefined-arm rule.
+         if (conditionalPresence && condSlot === null && !immutableCondition(L, gcs.cond)) {
+           const condValue = L.lowerCondition(gcs.cond);
+           if (hoistEarlierFields() || droppableStatic(condValue)) {
+             const slot = L.declareHiddenLocal("%spreadcond", condValue.type);
+             prelude.push({ kind: "varDecl", localId: slot.id, init: condValue, loc: condValue.loc });
+             condSlot = { kind: "varRef", localId: slot.id, type: condValue.type, loc: condValue.loc };
+           }
+         }
+         const askable = conditionalPresence && (condSlot !== null || immutableCondition(L, gcs.cond));
+         let decided = askable;
          for (const ent of gcs.entries) {
           const cs = { cond: gcs.cond, whenTrue: ent.whenTrue };
           // `...(c ? { k: v } : {})` — ONE conditional field at the
@@ -14228,15 +14266,26 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
               loc: locOf(prop),
             },
           };
+          let written: { own?: true; ownIf?: IrExpr } = {};
+          if (askable) {
+            const asked = condSlot ?? L.lowerCondition(cs.cond);
+            const taken: IrExpr = cs.whenTrue ? asked : { kind: "unary", op: "!", operand: asked, type: BOOL, loc: locOf(prop) };
+            if (!priorEntry) written = { ownIf: taken };
+            else if (priorEntry.own === true || priorEntry.expl === true) written = { own: true };
+            else if (priorEntry.ownIf !== undefined) {
+              written = { ownIf: { kind: "logical", op: "||", left: priorEntry.ownIf, right: taken, type: BOOL, loc: locOf(prop) } };
+            } else decided = false;
+          }
           if (priorEntry) {
             if (process.env.SCRIPTC_CONDSPREAD_WHY) {
               console.error(`CONDSPREAD over-earlier ${name} @${locOf(prop).start}`);
             }
-            fields[prior] = { ...priorEntry, ...merged };
+            fields[prior] = { ...priorEntry, ...merged, ...written };
           } else {
-            fields.push(merged);
+            fields.push({ ...merged, ...written });
           }
          }
+          if (decided) presenceSpreads.add(prop);
           continue;
         }
         // `{ ...base, ... }` — field-by-field copy of a known record
