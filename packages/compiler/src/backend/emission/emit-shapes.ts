@@ -14,6 +14,12 @@ import { arrayElemIsRef, boxKindC, cDecl, cType, elemKindC, mapValKindC, rcAdapt
  * User fields mangle to `sc_fld_*`, so no field can collide. */
 export const OVERFLOW_MEMBER = "sc_ovf";
 
+/** Declared fields beside a `dyn` overflow: the shape whose key order a reshape may have recorded in the overflow
+ * (scr_map_has_order_marks), and whose readers then take it from the record-to-dyn conversion. */
+export function replaysKeyOrder(shape: { tuple?: boolean | undefined; indexValue?: { kind: string } | undefined; fields: readonly unknown[] }): boolean {
+  return !shape.tuple && shape.indexValue?.kind === "dyn" && shape.fields.length > 0;
+}
+
 /** The HIDDEN per-instance toString slot's C member name on shapes that
  * armed it (IrRecordShape.tostr) — a `ScrClosure *` holding a
  * zero-argument string-returning closure, laid out AFTER the declared
