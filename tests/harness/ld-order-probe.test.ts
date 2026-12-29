@@ -1,53 +1,44 @@
-/* LAB ONLY: can GNU ld 2.42 order functions and literals without a section-ordering file? */
+/* LAB ONLY: link time of a ld --verbose script that names thousands of sections, at REST scale. */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "vitest";
 
-const SRC = `#include <stdio.h>
-__attribute__((noinline)) int fa(int x){ puts("lit_a_string"); return x+1; }
-__attribute__((noinline)) int fb(int x){ puts("lit_b_string"); return x+2; }
-__attribute__((noinline)) int fc(int x){ puts("lit_c_string"); return x+3; }
-const char da[] __attribute__((used)) = "data_a"; const char db[] __attribute__((used)) = "data_b"; const char dc[] __attribute__((used)) = "data_c";
-int main(int c, char **v){ return fa(fb(fc(c))) > 100 || v[0] == da || v[0] == db || v[0] == dc; }
-`;
-
 test("ld order probe", () => {
   const dir = mkdtempSync(join(tmpdir(), "ldorder-"));
   const run = (cmd: string, args: string[]) => {
-    const r = spawnSync(cmd, args, { cwd: dir, encoding: "utf8", maxBuffer: 1 << 24 });
-    if (r.status !== 0) console.log("LDFAIL", cmd, args.join(" "), r.stderr.slice(0, 800));
-    return r.stdout;
+    const start = Date.now();
+    const r = spawnSync(cmd, args, { cwd: dir, encoding: "utf8", maxBuffer: 1 << 28 });
+    if (r.status !== 0) console.log("LDFAIL", cmd, args.slice(0, 6).join(" "), r.stderr.slice(0, 800));
+    return { out: r.stdout, ms: Date.now() - start };
   };
-  writeFileSync(join(dir, "a.c"), SRC);
-  run("clang", ["-O2", "-ffunction-sections", "-fdata-sections", "-c", "a.c", "-o", "a.o"]);
-  const link = ["a.o", "-Wl,--gc-sections", "-Wl,--build-id"];
-  const show = (tag: string, bin: string) => {
-    const nm = run("nm", ["-n", bin]).split("\n").filter((l) => / (f[abc]|main|d[abc])$/.test(l)).map((l) => l.split(" ")[2]).join(",");
-    const ph = run("readelf", ["-lW", bin]).split("\n").filter((l) => /^\s+(LOAD|GNU_RELRO|GNU_STACK|NOTE|INTERP|DYNAMIC)/.test(l)).map((l) => { const f = l.trim().split(/\s+/); return `${f[0]}:${f.slice(6, -1).join("")}`; }).join(" ");
-    console.log("LDRES", tag, "order", nm, "|", ph);
-  };
-  run("clang", [...link, "-o", "plain"]);
-  show("plain", "plain");
-  const verbose = run("clang", [...link, "-o", "v", "-Wl,--verbose"]);
-  const script = verbose.split(/^={20,}$/m)[1] ?? "";
-  console.log("LDSCRIPT lines", script.split("\n").length, "sorted-rule", script.includes(".text.sorted"));
-  console.log(script.split("\n").filter((l) => /\.text|\.rodata|\.data\.rel\.ro|SEGMENT_START/.test(l)).map((l) => "LDLINE " + l).join("\n"));
-  writeFileSync(join(dir, "same.ld"), script);
-  run("clang", [...link, "-o", "same", "-Wl,-T,same.ld"]);
-  show("same-script", "same");
-  console.log("LDRES same-script bytes-equal", spawnSync("cmp", ["plain", "same"], { cwd: dir }).status === 0);
-  // A: the ordered names first inside .text and .rodata
-  const names = ["fc", "fa", "fb"];
-  let a = script.replace(/^(\s*\.text\s*:[^\n]*\n\s*\{\n)/m, `$1${names.map((n) => `    *(.text.${n} .text.unlikely.${n} .text.hot.${n})\n`).join("")}`);
-  a = a.replace(/^(\s*\.rodata\s*:[^\n]*?\{)/m, `$1 ${["dc", "da", "db"].map((n) => `*(.rodata.${n})`).join(" ")} `);
-  console.log("LDRES A edited", a !== script);
-  writeFileSync(join(dir, "a.ld"), a);
-  run("clang", [...link, "-o", "scriptA", "-Wl,-T,a.ld"]);
-  show("A", "scriptA");
-  // B: sorted section names on a copy of the object
-  run("objcopy", [...names.flatMap((n, i) => ["--rename-section", `.text.${n}=.text.sorted.${String(i).padStart(6, "0")}.${n}`]), "a.o", "b.o"]);
-  run("clang", ["b.o", ...link.slice(1), "-o", "secB"]);
-  show("B", "secB");
-}, 300000);
+  const PARTS = 14, PER = 3600;
+  const objs: string[] = [];
+  for (let p = 0; p < PARTS; p++) {
+    let src = "#include <stdio.h>\n";
+    for (let i = 0; i < PER; i++) src += `const char d${p}_${i}[] __attribute__((used)) = "literal ${p} ${i}"; __attribute__((noinline)) int f${p}_${i}(int x){ return x * ${i + 3} + ${p}; }\n`;
+    if (p === 0) src += "int main(int c, char **v){ return f0_1(c) == 77; }\n";
+    else src += "";
+    writeFileSync(join(dir, `p${p}.c`), src);
+    run("clang", ["-O1", "-ffunction-sections", "-fdata-sections", "-c", `p${p}.c`, "-o", `p${p}.o`]);
+    objs.push(`p${p}.o`);
+  }
+  const link = [...objs, "-Wl,--build-id"];
+  const script = run("clang", [...link, "-o", "v", "-Wl,--verbose"]).out.split(/^={20,}$/m)[1] ?? "";
+  for (const [nf, nd] of [[1500, 1000], [9500, 5000]] as const) {
+    const fns: string[] = [], lits: string[] = [];
+    for (let k = 0; k < nf; k++) fns.push(`f${(k * 7) % PARTS}_${(k * 13) % PER}`);
+    for (let k = 0; k < nd; k++) lits.push(`d${(k * 5) % PARTS}_${(k * 11) % PER}`);
+    let a = script.replace(/^(\s*\.text\s*:[^\n]*\n\s*\{\n)/m, `$1${fns.map((n) => `    *(.text.${n} .text.unlikely.${n} .text.hot.${n} .text.startup.${n})\n`).join("")}`);
+    a = a.replace(/^(\s*\.rodata\s*:[^\n]*?\{)/m, `$1\n${lits.map((n) => `    *(.rodata.${n})`).join("\n")}\n`);
+    writeFileSync(join(dir, "a.ld"), a);
+    for (let rep = 0; rep < 3; rep++) {
+      const plain = run("clang", [...link, "-o", "plain"]).ms;
+      const scripted = run("clang", [...link, "-o", "scriptA", "-Wl,-T,a.ld"]).ms;
+      console.log(`LDRES fns ${nf} lits ${nd} rep ${rep} plain_ms ${plain} script_ms ${scripted}`);
+    }
+    const got = run("nm", ["-n", "scriptA"]).out.split("\n").map((l) => l.split(" ")[2] ?? "").filter((s) => /^f\d+_\d+$/.test(s));
+    console.log("LDRES first-ordered-match", got.slice(0, 3).join(",") === fns.slice(0, 3).join(","), got.slice(0, 3).join(","));
+  }
+}, 600000);
