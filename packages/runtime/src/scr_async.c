@@ -2615,6 +2615,13 @@ static double scr_keep_until(double now) {
   return until > now ? until : 0;
 }
 
+static bool scr_keep_code_only(void) { /* LAB */
+  static int on = -1;
+  if (on < 0) on = scr_text_drop_env("SCR_IDLE_KEEP_CODE", false);
+  return on;
+}
+static bool scr_rom_spare_exec = false; /* LAB */
+
 static void scr_text_drop_tick(double now) {
   if (__builtin_expect(scr_td_state != 1, 0)) {
     if (scr_td_state == 2) return;
@@ -2705,6 +2712,7 @@ static int scr_rom_object(struct dl_phdr_info *o, size_t size, void *data) {
   for (unsigned i = 0; i < o->dlpi_phnum; i++) {
     const ElfW(Phdr) *ph = &o->dlpi_phdr[i];
     if (ph->p_type != PT_LOAD || (ph->p_flags & PF_W) != 0) continue;
+    if (scr_rom_spare_exec && (ph->p_flags & PF_X) != 0) continue; /* LAB */
     uintptr_t lo = (uintptr_t)o->dlpi_addr + ph->p_vaddr, hi = lo + ph->p_filesz; /* whole pages inside the file-backed part only */
     lo = (lo + pg - 1) & ~(pg - 1);
     hi &= ~(pg - 1);
@@ -2736,6 +2744,7 @@ static double scr_rom_quiet_ms(void) { return SCR_IDLE_COLLECT_MS * (double)(1u 
 
 static void scr_rom_drop(double now) {
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+  scr_rom_spare_exec = scr_keep_code_only() && scr_keep_until(now) != 0; /* LAB */
   (void)dl_iterate_phdr(scr_rom_object, &pg);
   scr_rom_dirty = false;
   scr_rom_fresh = true;
@@ -4562,7 +4571,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     if (!quiet_pass && scr_rom_wanted()) {
       quiet_ms = scr_rom_quiet_ms();
       double until = scr_keep_until(now);
-      if (until != 0 && until + 1.0 - now > quiet_ms) quiet_ms = until + 1.0 - now;
+      if (!scr_keep_code_only() && until != 0 && until + 1.0 - now > quiet_ms) quiet_ms = until + 1.0 - now;
     }
 #endif
     if (quiet_ms > 0 && due > now + quiet_ms) due = quiet_due = now + quiet_ms;
@@ -4719,7 +4728,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       if (scr_keep_until(scr_now_ms()) == 0) {
         if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
         else scr_text_drop_again(scr_now_ms());
-      }
+      } else if (scr_keep_code_only() && scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms()); /* LAB */
 #endif
     }
     /* Slept to the end of an idle deadline: no descriptor woke it, no cap shortened it, no timer is due. */
