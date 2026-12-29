@@ -712,14 +712,18 @@ function deadInitPassImpl(mod: IrModule): DeadInitResult {
 /* ORPHANS. A function that only a dropped initializer named is still a module function: both emitters would build it, with every walker it asks for, and the
  * linker would then throw all of it away (zapo's legacy A/B-prop view: two converters over 3,025 members, a third of one C unit's compile time). Only what the
  * dropped values named, directly or through each other, can go: there is no list of roots to get wrong. One of them stays when its name occurs as a string
- * anywhere else in the module, the same reading of "used" as for a global, or when an emitter looks it up by a name it builds (class members, `%vt` and `%ns`
- * variants, inits, the entry). What a kept one names is kept too, so two orphans that call each other both go. */
+ * anywhere else in the module, the same reading of "used" as for a global. What a kept one names is kept too, so two orphans that call each other both go.
+ *
+ * ONLY A PLAIN MODULE FUNCTION CAN GO, `name` or `%m<i>.name`. The emitters also find functions by names they COMPOSE, and every such name is something else:
+ * `%<C>.<m>` (vtable slots, dyn member rows), `%<C>.constructor`, `%<C>.<m>%vt` (vtable thunks), `<fn>%ns` (a method an own property may shadow),
+ * `%unbound.<C>.<m>%direct` (the value of a class member, looked up with `has`, so a missing one would be silent), `%<C>.static:...`. Whatever does not have
+ * the plain shape is kept, known kind or not; a module tag that reads like a class name is covered by the class prefixes. */
+const PLAIN_FUNCTION = /^(?:%m\d+\.)?[A-Za-z_$][A-Za-z0-9_$]*$/;
 export function removeOrphans(mod: IrModule, values: readonly unknown[]): string[] {
   if (values.length === 0) return [];
   const fnByName = new Map<string, IrFunction>(mod.functions.map((f) => [f.name, f]));
   const classPrefixes = (mod.classes ?? []).map((c) => `%${c.name}.`);
-  const builtName = (name: string): boolean =>
-    name === mod.entry || name.startsWith("%init.") || name.endsWith("%ns") || name.endsWith("%vt") || classPrefixes.some((p) => name.startsWith(p));
+  const removable = (name: string): boolean => name !== mod.entry && PLAIN_FUNCTION.test(name) && !classPrefixes.some((p) => name.startsWith(p));
   const named = (n: unknown, hit: (name: string) => void): void => {
     if (typeof n === "string") {
       if (fnByName.has(n)) hit(n);
@@ -736,7 +740,7 @@ export function removeOrphans(mod: IrModule, values: readonly unknown[]): string
 
   const gone = new Set<string>();
   const add = (name: string): void => {
-    if (!builtName(name)) gone.add(name);
+    if (removable(name)) gone.add(name);
   };
   named(values, add);
   for (const name of gone) mentions(fnByName.get(name)!, add); // a Set visits what is added while it is iterated
