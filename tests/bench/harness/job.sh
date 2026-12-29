@@ -37,7 +37,7 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
-  if [ "$PACE" = build ] && [ -n "${WT_BASE_DIR:-}" ]; then
+  if [ "$PACE" = build ] && [ -n "${WT_BASE_DIR:-}" ] && [ ! -f "$o/base.bin" ]; then
     SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/base" || exit 1
     cp "$BENCH_WORK/out/base/zapo-rest-mysql-$BACKEND.bin" "$o/base.bin" || exit 1
   fi
@@ -57,7 +57,7 @@ if [ -n "${PACE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   if [ "$PACE" = build ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
-    if [ -n "${WT_BASE_DIR:-}" ]; then
+    if [ -n "${WT_BASE_DIR:-}" ] && [ ! -f "$o/base.bin" ]; then
       SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1
       cp "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "$o/base.bin" || exit 1
     fi

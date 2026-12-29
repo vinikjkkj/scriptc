@@ -72,6 +72,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -175,6 +176,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - name: Lab pace (old binary of the earlier run)
+        if: ${{ inputs.base != '' }}
+        working-directory: benchsrc
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/reuse-base.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/bench-work/out/cand"
       - name: Lab pace (build)
         working-directory: benchsrc
         env:
@@ -202,8 +209,8 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-        gap: ["1000"]
+        rep: [1, 2, 3, 4, 5]
+        gap: ["5000"]
         dir: [send, recv]
         kind: [final]
     services:
