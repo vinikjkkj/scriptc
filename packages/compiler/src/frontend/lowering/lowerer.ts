@@ -13918,6 +13918,7 @@ export class Lowerer {
       return out;
     };
     const say = (line: string): void => console.error(`VIEWFN destroy CENSUS ${line}`);
+    if (process.env["SCRIPTC_VIEW_CENSUS"] === "debug") { for (const [z, fs2] of writes) say(`WRITE {${names(z)}} fields=${[...fs2].join(",")} id=${z}`); for (const [x, y] of conv) say(`CONV ${x}{${names(x)}} -> ${y}{${names(y)}}`); for (const [x, y] of srcViews) say(`VIEW ${x} -> ${y}{${names(y)}}`); }
     const pairsDone = new Set<string>();
     let total = 0, ok = 0, noPlan = 0;
     for (const [v, w] of conv) {
