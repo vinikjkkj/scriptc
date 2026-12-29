@@ -150,6 +150,7 @@ async function run(arm: string) {
     let n = 0
     const flt = () => Number(readFileSync(`/proc/${app.pid}/stat`, 'utf8').split(') ')[1]!.split(' ')[7])
     const flt0 = flt()
+    if (arm === 'cen') app.kill('SIGUSR2')
     while (performance.now() < end) {
         await (DIR === 'send' ? send(100 + n, true) : recv(100 + n))
         n++
@@ -157,6 +158,7 @@ async function run(arm: string) {
     }
     clearInterval(timer)
     const b = sample()
+    if (arm === 'cen') { app.kill('SIGUSR2'); await sleep(400) }
     console.log(`FAULTS ${arm}: msgs=${n} minflt=${flt() - flt0}`)
     if (KIND === 'vg' && arm !== 'node') console.log('vg off', spawnSync('callgrind_control', ['-i', 'off', String(app.pid)], { stdio: 'inherit' }).status)
     if (tool) { tool.kill('SIGINT'); if (tool.exitCode === null && tool.signalCode === null) await new Promise((r) => tool.on('exit', r)) }
@@ -190,7 +192,8 @@ if (KIND === 'ab') for (const [k, e] of [['base', {}], ['base2', {}], ['cand', {
 for (const k of [0, 1, 2, 4]) ENVS[`k${k}`] = { ...OFF, SCR_LAB_KEEP: String(k), SCR_LAB_ARRLOG: '1' }
 ENVS.qb = {}
 ENVS.q2 = { SCR_LAB_ARRLOG: '1' }
-const rot = ['qb', 'q2', 'k2']
+ENVS.cen = { ...OFF, LAB_CENSUS_OUT: `${OUT}/census` }
+const rot = ['cen']
 const arms = KIND === 'ab' ? rot : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'strace' || KIND === 'perf' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of KIND === 'ab' || REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))

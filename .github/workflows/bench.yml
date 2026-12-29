@@ -180,6 +180,11 @@ jobs:
           PACE: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
+        if: ${{ matrix.side == 'cand' }}
+        with:
+          name: pace-${{ matrix.program }}-c
+          path: bench-work/out/cand/program.c.gz
+      - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pace-${{ matrix.program }}-bin-${{ matrix.side }}
@@ -199,7 +204,7 @@ jobs:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
         rep: [1]
         gap: ["1000"]
-        dir: [send]
+        dir: [send, recv]
         kind: [ab]
     services:
       redis:
@@ -337,6 +342,7 @@ jobs:
           name: pace-${{ matrix.program }}-${{ matrix.dir }}-${{ matrix.gap }}-${{ matrix.kind }}-rep-${{ matrix.rep }}
           path: |
             bench-work/result/runs.json
+            bench-work/result/census*
             bench-work/result/*.script.gz
             bench-work/result/cg.*
             bench-work/result/strace-*

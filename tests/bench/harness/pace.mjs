@@ -72,13 +72,13 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       const m = l.match(/^@@WIN (\w+) (begin|end)/)
       if (!m) continue
       if (m[2] === 'begin') {
-        cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, KIND === 'burst' ? 1000 : 5000)
+        cur = m[1]; msgs = 0; r.windows[cur] = []; if (arm === 'cen') p.kill('SIGUSR2'); take(); timer = setInterval(take, KIND === 'burst' ? 1000 : 5000)
         if (cur === 'after') setTimeout(() => { try { r.quiet = sample(p.pid).rss } catch {} }, 2500)
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
         if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.end = x }))
-        clearInterval(timer); take(); cur = null
+        clearInterval(timer); take(); if (arm === 'cen') p.kill('SIGUSR2'); cur = null
         if (rec) rec.kill('SIGINT') // our own child
       }
     }
@@ -119,9 +119,10 @@ for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process
 const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'ab') {
+  ENVS.cen = { ...none, LAB_CENSUS_OUT: `${process.argv[4]}/census` }
   ENVS.qb = {}
   ENVS.q2 = { SCR_LAB_ARRLOG: '1' }
-  const base4 = ['qb', 'q2', 'k2']
+  const base4 = ['cen']
   for (const a of base4) runs.push(await run(a, { idle: 0, win: 150, after: 5 }))
 } else if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
