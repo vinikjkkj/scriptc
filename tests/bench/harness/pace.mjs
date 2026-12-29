@@ -59,6 +59,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       }
       const m = l.match(/^\[(heaptrim\] window|romdrop|textdrop|idlecollect)/)
       if (m) { if (cur) { const k = `${cur}:${m[1].replace('] window', '')}`; r.lines[k] = (r.lines[k] ?? 0) + 1 } }
+      else if (l.startsWith('labarr ')) console.log(`${l} [${arm}] ${cur || 'out'}`)
       else if (/error|timeout|zalloc/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
     }
   })
@@ -108,17 +109,18 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 }
 if (KIND === 'ab') {
   const none = ENVS.none
+  for (const k of [0, 1, 2, 4]) ENVS[`k${k}`] = { ...none, SCR_LAB_KEEP: String(k), SCR_LAB_ARRLOG: '1' }
   for (const [k, e] of [['base', {}], ['base2', {}], ['cand', {}], ['zbase', { LD_PRELOAD: process.env.ZALLOC }]]) ENVS[k] = { ...none, ...e }
   const base = `${process.env.BIN_BASE_DIR}/${bin.split('/').pop()}`
-  globalThis.binOf = (arm) => (arm === 'cand' ? bin : base)
+  globalThis.binOf = (arm) => (arm.startsWith('base') ? base : bin)
 }
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'ab') {
-  const base4 = ['base', 'cand', 'base2', 'zbase']
-  for (const a of base4.slice(REP % 4).concat(base4.slice(0, REP % 4))) runs.push(await run(a, { idle: 0, win: 150, after: 5 }))
+  const base4 = ['base', 'k0', 'k1', 'k2', 'k4']
+  for (const a of base4) runs.push(await run(a, { idle: 0, win: 150, after: 5 }))
 } else if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {

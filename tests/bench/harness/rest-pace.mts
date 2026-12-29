@@ -47,7 +47,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : [KIND === 'ab' && arm !== 'cand' ? `${process.env.BIN_BASE_DIR}/${exe.split('/').pop()}` : exe]
+    const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : [KIND === 'ab' && arm.startsWith('base') ? `${process.env.BIN_BASE_DIR}/${exe.split('/').pop()}` : exe]
     if (KIND === 'vg' && arm !== 'node') cmd.unshift('valgrind', '--tool=callgrind', '--instr-atstart=no', `--callgrind-out-file=${OUT}/cg.${arm}`)
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
@@ -59,6 +59,7 @@ async function run(arm: string) {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
                 if (l.startsWith('zalloc:')) console.log(`${l} [${arm}]`)
+                if (l.startsWith('labarr ')) console.log(`${l} [${arm}] ${window || 'out'}`)
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) {
@@ -147,6 +148,8 @@ async function run(arm: string) {
     if (KIND === 'perf') tool = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${OUT}/perf-${arm}.data`, '-p', String(app.pid)], { stdio: 'inherit' })
     const end = performance.now() + winS * 1000
     let n = 0
+    const flt = () => Number(readFileSync(`/proc/${app.pid}/stat`, 'utf8').split(') ')[1]!.split(' ')[7])
+    const flt0 = flt()
     while (performance.now() < end) {
         await (DIR === 'send' ? send(100 + n, true) : recv(100 + n))
         n++
@@ -154,6 +157,7 @@ async function run(arm: string) {
     }
     clearInterval(timer)
     const b = sample()
+    console.log(`FAULTS ${arm}: msgs=${n} minflt=${flt() - flt0}`)
     if (KIND === 'vg' && arm !== 'node') console.log('vg off', spawnSync('callgrind_control', ['-i', 'off', String(app.pid)], { stdio: 'inherit' }).status)
     if (tool) { tool.kill('SIGINT'); if (tool.exitCode === null && tool.signalCode === null) await new Promise((r) => tool.on('exit', r)) }
     if (KIND === 'strace') console.log(`STRACE ${arm} msgs=${n}\n` + readFileSync(`${OUT}/strace-${arm}.txt`, 'utf8'))
@@ -183,8 +187,9 @@ async function run(arm: string) {
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
 if (KIND === 'ab') for (const [k, e] of [['base', {}], ['base2', {}], ['cand', {}], ['zbase', { LD_PRELOAD: process.env.ZALLOC! }]] as [string, Record<string, string>][]) ENVS[k] = { ...OFF, ...e }
-const rot = ['base', 'cand', 'base2', 'zbase']
-const arms = KIND === 'ab' ? rot.slice(REP % 4).concat(rot.slice(0, REP % 4)) : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'strace' || KIND === 'perf' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+for (const k of [0, 1, 2, 4]) ENVS[`k${k}`] = { ...OFF, SCR_LAB_KEEP: String(k), SCR_LAB_ARRLOG: '1' }
+const rot = ['base', 'k0', 'k1', 'k2', 'k4']
+const arms = KIND === 'ab' ? rot : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'strace' || KIND === 'perf' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of KIND === 'ab' || REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
