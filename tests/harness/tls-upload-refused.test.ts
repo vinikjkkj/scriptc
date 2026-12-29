@@ -6,6 +6,7 @@ import { expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
 import { holdScratch } from "./scratch-lease.mjs";
+import { nodeStdout } from "./node-crash.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixtures = join(repoRoot, "tests/fixtures/tls-refuse");
@@ -26,7 +27,7 @@ test("an upload refused early is answered", async () => {
      * What is guaranteed is that the client reads while it writes: one that does not gets none of the twelve (0 of 12, C backend,
      * before a flush was bounded to 64 KB per writable event). */
     const answered = (out: string): number => out.split("\n").filter((l) => l.includes(" response 413")).length;
-    const node = execFileSync("node", [join(fixtures, "client.ts"), ...ports], { encoding: "utf8", timeout: 60_000 });
+    const node = await nodeStdout([join(fixtures, "client.ts"), ...ports], { timeout: 60_000 });
     console.log(`node answered ${answered(node)} of 12`);
     for (const backend of ["c", "llvm"] as const) {
       const outPath = join(dir, exeName(`cli-${backend}`));
