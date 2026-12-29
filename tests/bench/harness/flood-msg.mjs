@@ -14,7 +14,7 @@ for (const arm of order) {
   rmSync(out, { force: true })
   const env = { ...process.env, ...(arm === 'ours-stat' ? { SCR_TEXT_DROP_STAT: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000',
     LAB_CHAT: 'est', LAB_DIR: 'recv', LAB_IDLE_S: '0', LAB_AFTER_S: '0', LAB_WARM: '40', LAB_SETTLE_S: '5', LAB_WIN_S: '35', LAB_GAP: '40000', LAB_FLOOD_S: String(SECS), LAB_FLOOD_OUT: out,
-    ...(SIZE > 1 ? { LAB_GROUP: '1', ZAPO_BENCH_SCENARIOS: 'send_group', ZAPO_BENCH_GROUPS: '1', ZAPO_BENCH_GROUP_MEMBERS: String(SIZE), ZAPO_BENCH_CONTACTS: '1' } : { ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1', ZAPO_BENCH_CONTACTS: '5' }) }
+    ZAPO_BENCH_CONTACTS: '5', ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1' + (SIZE > 1 ? ',send_group' : ''), ...(SIZE > 1 ? { ZAPO_BENCH_GROUPS: '1', ZAPO_BENCH_GROUP_MEMBERS: String(SIZE) } : {}) }
   const p = node ? spawn(NODE, ['--expose-gc', ...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
     : spawn(process.env.PLAIN_BIN, [], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   let full = 0, drops = 0, begun = false, exited = null, tail = ''

@@ -9,12 +9,17 @@ on:
       tag:
         required: false
         default: ''
+      bin_run:
+        description: take the built binaries of this run of the same repository
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
 jobs:
   build:
     name: build ${{ matrix.program }}
+    if: ${{ inputs.bin_run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     strategy:
@@ -78,13 +83,15 @@ jobs:
           retention-days: 7
   preflight:
     needs: build
-    name: preflight ${{ matrix.program }}
+    if: ${{ !cancelled() && needs.build.result != 'failure' }}
+    name: preflight ${{ matrix.program }} ${{ matrix.size }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
+      fail-fast: false
       matrix:
         program: [rest, messaging-mysql, messaging-memory]
-        size: [32]
+        size: [32, 1]
         backlog: [1000]
         rep: [9]
     env:
@@ -130,6 +137,8 @@ jobs:
         with:
           name: flood-bin-${{ matrix.program }}
           path: dl
+          run-id: ${{ inputs.bin_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Fetch the messaging-mysql binary of main b1d875652d (docs/builds.md)
         if: ${{ matrix.program == 'messaging-mysql' }}
         env:
@@ -159,6 +168,7 @@ jobs:
           retention-days: 7
   run:
     needs: preflight
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     name: ${{ matrix.program }} ${{ matrix.size }} w${{ matrix.backlog }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -212,6 +222,8 @@ jobs:
         with:
           name: flood-bin-${{ matrix.program }}
           path: dl
+          run-id: ${{ inputs.bin_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Fetch the messaging-mysql binary of main b1d875652d (docs/builds.md)
         if: ${{ matrix.program == 'messaging-mysql' }}
         env:
