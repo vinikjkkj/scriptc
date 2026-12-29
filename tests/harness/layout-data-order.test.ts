@@ -9,18 +9,18 @@
  *   - THE RESIDENCY: with the LLVM lane the ordered binary maps
  *     fewer literal pages than the plain one while it runs, and a literal no executed code reads is not resident in either (positive control). */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, openSync, readSync, writeFileSync, readFileSync } from "node:fs";
+import { accessSync, chmodSync, constants, copyFileSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, statfsSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, test } from "vitest";
+import { afterAll, describe, expect, test } from "vitest";
 import { linkerOrders, lldPresent, requireLinkOrder } from "./linker-orders.js";
 
 const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
 
-/** 40 functions, each over its own 9 KB literal; the odd ones are called (hot), the even ones never (cold), so the plain order interleaves them.
+/** `count` functions, each over its own 9 KB literal; the odd ones are called (hot), the even ones never (cold), so the plain order interleaves them.
  * Which half runs is picked at run time from ONE array of all 40: nothing in the source sets a hot function apart from a cold one, so neither
  * backend's plain build can happen to put the hot literals first. */
-function program(): { src: string; hot: string[] } {
+function program(count = 40): { src: string; hot: string[] } {
   const hot: string[] = [];
   const names: string[] = [];
   const lines: string[] = [];
@@ -29,7 +29,7 @@ function program(): { src: string; hot: string[] } {
     seed = (seed * 1103515245 + 12345) & 0x7fffffff;
     return seed;
   };
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < count; i++) {
     let lit = "";
     for (let k = 0; k < 9000; k++) lit += "abcdefghij"[rnd() % 10];
     const name = "f" + i;
@@ -56,8 +56,8 @@ describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
   writeFileSync(entry, src);
   const order = join(dir, "order.txt");
   writeFileSync(order, hot.map((h) => `sc_f_${h}`).join("\n") + "\nsc_f__x25_main\nsc_f__x25_init_0\n");
-  const build = (backend: "c" | "llvm", out: string, ordered: boolean, env: Record<string, string> = {}): void => {
-    const r = spawnSync(process.execPath, [cli, "build", entry, "--backend", backend, ...(ordered ? ["--layout-order", order] : []), "-o", out], {
+  const build = (backend: "c" | "llvm", out: string, ordered: boolean, env: Record<string, string> = {}, from = { entry, order }): void => {
+    const r = spawnSync(process.execPath, [cli, "build", from.entry, "--backend", backend, ...(ordered ? ["--layout-order", from.order] : []), "-o", out], {
       cwd: dir,
       encoding: "utf8",
       timeout: 600_000,
@@ -133,17 +133,54 @@ describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
       child.kill("SIGTERM");
     }
   };
-  test("residency (LLVM lane): the ordered binary maps fewer literal pages than the plain one, and the plain one maps them all (positive control)", async () => {
+  /* THE RESIDENCY FIGURE IS READ FROM TMPFS, over 120 literals. On a disk file system the page cache may hold the file in large folios and one fault
+   * maps a whole folio, cold literals included (measured: the ordered binary of the 40-literal program read 78 pages of 89 from disk, 56..71 from
+   * tmpfs). On tmpfs a fault maps at most its own 64 KiB window, and the arithmetic of the worst case is: 60 hot literals x 9 KB = 540 KB = 132
+   * pages, about 10 pages of other data the program reads between them and the cold ones, and at most 15 pages of window rounding at each end:
+   * 172 of about 265 pages, under the limit of 75% (198). The plain build has a hot literal in every window and maps all 265. */
+  const TMPFS_MAGIC = 0x01021994;
+  let shm = "";
+  /** A copy of the binary on the tmpfs at /dev/shm, in a directory of this file's own; throws when there is none, it is full or it is noexec. */
+  const onTmpfs = (bin: string): string => {
+    if (statfsSync("/dev/shm").type !== TMPFS_MAGIC) throw new Error("/dev/shm is not a tmpfs");
+    if (shm === "") shm = mkdtempSync("/dev/shm/scriptc-dataorder-");
+    const copy = join(shm, bin.split("/").pop()!);
+    copyFileSync(bin, copy);
+    chmodSync(copy, 0o755);
+    accessSync(copy, constants.X_OK); // fails on a noexec mount
+    return copy;
+  };
+  afterAll(() => {
+    if (shm !== "") rmSync(shm, { recursive: true, force: true }); // the directory this file made above
+  });
+  test("residency (LLVM lane): the ordered binary maps fewer literal pages than the plain one, and the plain one maps them all (positive control)", async (ctx) => {
+    const many = program(120);
+    const from = { entry: join(dir, "many.ts"), order: join(dir, "many-order.txt") };
+    writeFileSync(from.entry, many.src);
+    writeFileSync(from.order, many.hot.map((h) => `sc_f_${h}`).join("\n") + "\nsc_f__x25_main\nsc_f__x25_init_0\n");
     const plain = join(dir, "res-plain");
     const ord = join(dir, "res-ord");
-    build("llvm", plain, false);
-    build("llvm", ord, true);
-    const a = await residency(plain);
-    const b = await residency(ord);
+    build("llvm", plain, false, {}, from);
+    build("llvm", ord, true, {}, from);
+    let plainRun: string;
+    let ordRun: string;
+    try {
+      plainRun = onTmpfs(plain);
+      ordRun = onTmpfs(ord);
+    } catch (e) {
+      // no other place gives a figure that means anything, so the test does not run there; our CI has tmpfs and a miss there is an error
+      const why = `no executable tmpfs to run from: ${(e as Error).message}`;
+      if (process.env["GITHUB_ACTIONS"] === "true") throw new Error(why);
+      console.warn(`layout-data-order: residency NOT CHECKED, ${why}`);
+      ctx.skip(why);
+      return;
+    }
+    const a = await residency(plainRun);
+    const b = await residency(ordRun);
     // plain: the alternating cold/hot literals put a touched literal in every 64 KiB window, so fault-around maps all of their pages
     expect(a.resident).toBe(a.pages);
-    // ordered: the 20 hot literals (180 KB) share a few windows; the cold ones (never read) stay unmapped
-    expect(b.resident).toBeLessThan(a.resident * 0.75);
+    // ordered: the hot literals share the first windows; the cold ones (never read) stay unmapped
+    expect(b.resident, `${b.resident} of ${b.pages} pages, plain ${a.resident}`).toBeLessThan(a.resident * 0.75);
   }, 600_000);
 });
 
