@@ -101,7 +101,7 @@ export function scanProtoTabs(L: Lowerer, files: readonly ts.SourceFile[]): void
           if (!(e instanceof PoisonError)) throw e;
         }
         if (info !== null && info.evalClass === undefined && !L.protoTabs.has(info.def.name)) {
-          const g: IrGlobal = { id: `%g.%ptab.${info.def.name}`, name: `${info.def.jsName ?? info.def.name}.prototype`, type: DYN, mutable: true };
+          const g: IrGlobal = { id: `%g.%ptab.${info.def.name}`, name: `${info.def.jsName ?? info.def.name}.prototype`, type: DYN, mutable: true, assignedOnce: true };
           L.globalsList.push(g);
           L.protoTabs.set(info.def.name, g);
           for (const m of ownMethodNames(info)) registerProtoSlot(L, info.def.name, info, m);
