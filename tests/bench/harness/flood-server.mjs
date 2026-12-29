@@ -29,7 +29,7 @@ function labFlood(group: string): void {
             process.stderr.write('FLOODWARM members=' + ids.length + '\\n')
             for (const peerId of ids) {
                 const before = g.__labRx ?? 0, until = Date.now() + 10000
-                await handlePeerSendGroupConversationReal({ peerId, groupJid: group, text: 'key' })
+                await handlePeerSendGroupConversation({ peerId, groupJid: group, text: 'key' })
                 while ((g.__labRx ?? 0) <= before && Date.now() < until) await new Promise((r) => setTimeout(r, 5))
             }
             await new Promise((r) => setTimeout(r, 1000))
@@ -52,7 +52,7 @@ function labFlood(group: string): void {
                     continue
                 }
                 const peerId = ids[pushed % ids.length]!
-                if (group) await handlePeerSendGroupConversationReal({ peerId, groupJid: group, text: 'flood ' + pushed })
+                if (group) await handlePeerSendGroupConversation({ peerId, groupJid: group, text: 'flood ' + pushed })
                 else await handlePeerSendConversationReal({ peerId, text: 'flood ' + pushed })
                 pushed += 1
                 await new Promise((r) => setImmediate(r))
