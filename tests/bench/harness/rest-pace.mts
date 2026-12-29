@@ -51,7 +51,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' ? [process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
+    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' ? [process.env.ORD_BIN!] : arm === 'rec' ? [process.env.REC_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     let counting = false
@@ -222,7 +222,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!', 'rec!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 || KIND === 'order' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))

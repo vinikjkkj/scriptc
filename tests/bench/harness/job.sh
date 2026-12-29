@@ -63,6 +63,39 @@ if [ -n "${ORDER:-}" ]; then
         echo "CSAME $program $verdict files=$(echo $files | wc -w)"
         [ "$verdict" = SAME ] || exit 1
       fi
+    elif [ "$SIDE" = rec ]; then
+      # the recorder path: a plain build that keeps its program objects, the training run under ptrace, a second link
+      cc -O2 -Wall -o "$ART/scr_record" "$BENCH_DIR/harness/scr_record.c" || exit 1
+      export SCRIPTC_UNIT_CACHE=$BENCH_WORK/units
+      if [ "$program" = rest ]; then entrydir=$BENCH_WORK/rest; bin=$o/zapo-rest-mysql-$BACKEND.bin; else entrydir=$TREE/packages/fake-server/bench-messaging-$store; bin=$o/messaging-$store-$BACKEND.bin; fi
+      SECONDS=0; SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand plain_build cand "$o" || { why; exit 1; }; t_plain=$SECONDS
+      if [ "$program" = rest ]; then
+        printf '#!/bin/bash\ncd %q && exec env LAB_KIND=train REST_APPDIR=%q ZAPO_FAKE_SERVER=%q %q --import tsx %q "$SCR_PGO_BIN" %q\n' "$TREE" "$BENCH_WORK/rest" "$TREE/packages/fake-server" "$BENCH_NODE" "$BENCH_DIR/harness/rest-pace.mts" "$ART" > "$ART/train.sh"
+      else
+        printf '#!/bin/bash\ncd %q && exec env LAB_TRAIN=1 LAB_CHAT=est ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=10 ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 "$SCR_PGO_BIN"\n' "$TREE" "$store" > "$ART/train.sh"
+      fi
+      printf '#!/bin/bash\nexec %q "$SCR_LAYOUT_PROFILE_OUT" "$SCR_LAYOUT_PROFILE_PID" 500 %q "$@"\n' "$ART/scr_record" "$bin" > "$ART/rec.sh"
+      chmod +x "$ART/train.sh" "$ART/rec.sh"
+      SECONDS=0; $BENCH_NODE "$BENCH_DIR/harness/record.mjs" "$WT_DIR" "$entrydir" "$ART/rec.sh" "$ART/train.sh" "$bin" "$ART/order-rec.txt" 2>&1 | tee "$o/record.log" | grep -E '^RECORD|^scr_record|^TRAIN|^#' ; [ "${PIPESTATUS[0]}" = 0 ] || { tail -40 "$o/record.log"; exit 1; }; t_train=$SECONDS
+      SECONDS=0
+      if [ "$program" = rest ]; then
+        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand SCC_CLI=$cli EXTRA_ARGS="--layout-order $ART/order-rec.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -rec || { why; exit 1; }
+      else
+        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand SCC_CLI=$cli EXTRA_ARGS="--layout-order $ART/order-rec.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -rec || { why; exit 1; }
+      fi
+      t_link=$SECONDS
+      grep -h '^UNITCACHE' "$o"/*-rec.build.log | sort | uniq -c
+      grep -q '^UNITCACHE hit' "$o"/*-rec.build.log && ! grep -q '^UNITCACHE miss' "$o"/*-rec.build.log || { echo "the second link compiled a unit"; exit 1; }
+      readelf -p .comment "${bin%.bin}-rec.bin" | grep -i lld || echo "NOTE: not linked by lld"
+      cmp -s "$bin" "${bin%.bin}-rec.bin" && { echo "the order changed nothing"; exit 1; }
+      secs_of() { grep -h '^rc=0 secs=' $1 | tail -1 | sed 's/.*secs=\([0-9]*\).*/\1/'; }
+      p_s=$(secs_of "$(ls "$o"/*.build.log | grep -v -- '-rec')"); r_s=$(secs_of "$(ls "$o"/*-rec.build.log)")
+      [ -n "$p_s" ] && [ -n "$r_s" ] || { echo "no build time in the logs"; exit 1; }
+      echo "RECWALL $program plain_build_s=$p_s training_s=$t_train relink_s=$r_s extra_pct=$(( 100 * r_s / p_s )) (shell: plain=$t_plain relink=$t_link)"
+      # the plain arm comes from the plain job: nothing of this job's own plain build may share its names in the download
+      mv "$(ls "$o"/*.build.log | grep -v -- '-rec')" "$o/recplain-$program.log"; rm -- "$bin"
+      mv "$o/recplain-$program.log" "$ART/recplain.log"
+      echo "ORDERFILE rec $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order-rec.txt")"; head -3 "$ART/order-rec.txt"
     else
       # as a user records it: no --layout-order-out, the file goes beside the entry
       pgo="--pgo --pgo-run $ART/train.sh --pgo-signal TRAIN-WARM --pgo-timeout 600"
@@ -89,18 +122,18 @@ if [ -n "${ORDER:-}" ]; then
     R=$BENCH_WORK/result
     if [ "$program" = rest ]; then
       SCC_CLI=$cli INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
-      plain=$o/zapo-rest-mysql-$BACKEND.bin; ord=$o/zapo-rest-mysql-$BACKEND-ordered.bin; chmod +x "$plain" "$ord"
-      $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$R/parity" --reps 3 "plain:$plain" "ordered:$ord" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+      plain=$o/zapo-rest-mysql-$BACKEND.bin; ord=$o/zapo-rest-mysql-$BACKEND-ordered.bin; rec=$o/zapo-rest-mysql-$BACKEND-rec.bin; chmod +x "$plain" "$ord" "$rec"
+      $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$R/parity" --reps 3 "plain:$plain" "ordered:$ord" "rec:$rec" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
       $BENCH_NODE -e 'const r=require(process.argv[1]);for(const x of r.runs)console.log("PARITYRUN",x.label,x.rep,"exit="+x.exit,x.parity,x.fp)' "$R/parity/results.json" | tee -a "$BENCH_WORK/result-summary.txt"
       exit 0
     fi
-    plain=$o/messaging-$store-$BACKEND.bin; ord=$o/messaging-$store-$BACKEND-ordered.bin; chmod +x "$plain" "$ord"
+    plain=$o/messaging-$store-$BACKEND.bin; ord=$o/messaging-$store-$BACKEND-ordered.bin; rec=$o/messaging-$store-$BACKEND-rec.bin; chmod +x "$plain" "$ord" "$rec"
     bad=0
     for dir in send recv; do
       ref=
-      for arm in node node plain ordered; do
+      for arm in node node plain ordered rec; do
         $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
-        case $arm in node) cmd=($BENCH_NODE --expose-gc --import tsx "packages/fake-server/bench-messaging-$store/messaging.bench.ts");; plain) cmd=("$plain");; *) cmd=("$ord");; esac
+        case $arm in node) cmd=($BENCH_NODE --expose-gc --import tsx "packages/fake-server/bench-messaging-$store/messaging.bench.ts");; plain) cmd=("$plain");; rec) cmd=("$rec");; *) cmd=("$ord");; esac
         out=$(cd "$TREE" && LAB_PARITY=1 LAB_COUNT=60 LAB_GAP=100 LAB_DIR=$dir LAB_CHAT=est LAB_WARM=10 LAB_SETTLE_S=1 LAB_IDLE_S=0 LAB_AFTER_S=0 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=5 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 timeout 600 "${cmd[@]}" 2>&1); rc=$?
         line=$(grep -E '^PARITY ' <<< "$out" | head -1); [ -n "$ref" ] || ref=$line
         v=SAME; { [ $rc = 0 ] && [ -n "$line" ] && [ "$line" = "$ref" ]; } || { v=DIFF; bad=1; grep -iE 'error|timeout' <<< "$out" | head -5; }
@@ -111,10 +144,10 @@ if [ -n "${ORDER:-}" ]; then
   fi
   if [ "$program" = rest ]; then
     SCC_CLI=$cli INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
-    plain=$o/zapo-rest-mysql-$BACKEND.bin; export ORD_BIN=$o/zapo-rest-mysql-$BACKEND-ordered.bin; chmod +x "$plain" "$ORD_BIN"
+    plain=$o/zapo-rest-mysql-$BACKEND.bin; export ORD_BIN=$o/zapo-rest-mysql-$BACKEND-ordered.bin REC_BIN=$o/zapo-rest-mysql-$BACKEND-rec.bin; chmod +x "$plain" "$ORD_BIN" "$REC_BIN"
     ( cd "$TREE" && LAB_KIND=order REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$plain" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
   fi
-  export PLAIN_BIN=$o/messaging-$store-$BACKEND.bin ORD_BIN=$o/messaging-$store-$BACKEND-ordered.bin; chmod +x "$PLAIN_BIN" "$ORD_BIN"
+  export PLAIN_BIN=$o/messaging-$store-$BACKEND.bin ORD_BIN=$o/messaging-$store-$BACKEND-ordered.bin REC_BIN=$o/messaging-$store-$BACKEND-rec.bin; chmod +x "$PLAIN_BIN" "$ORD_BIN" "$REC_BIN"
   $BENCH_NODE "$BENCH_DIR/harness/order.mjs" "$program" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside

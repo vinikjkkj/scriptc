@@ -119,7 +119,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        side: ${{ fromJSON(contains(inputs.extra_env, 'CEMIT_ONLY') && '["plain"]' || '["plain","ordered"]') }}
+        side: ${{ fromJSON(contains(inputs.extra_env, 'CEMIT_ONLY') && '["plain"]' || '["plain","ordered","rec"]') }}
     services:
       redis:
         image: redis:8
@@ -238,6 +238,7 @@ jobs:
             bench-work/out/cand/*.bin
             bench-work/out/cand/*.build.log
             bench-work/artifacts/order.txt
+            bench-work/artifacts/order-rec.txt
             bench-work/artifacts/train.sh
           if-no-files-found: error
           retention-days: 14
@@ -356,8 +357,10 @@ jobs:
           set -eu
           o=bench-work/out/cand
           if [ "${{ matrix.program }}" = rest ]; then n=zapo-rest-mysql-${{ inputs.backend }}; else n=${{ matrix.program }}-${{ inputs.backend }}; fi
-          for f in "$o/$n.bin" "$o/$n-ordered.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
-          sha256sum "$o/$n.bin" "$o/$n-ordered.bin"
+          for f in "$o/$n.bin" "$o/$n-ordered.bin" "$o/$n-rec.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
+          sha256sum "$o/$n.bin" "$o/$n-ordered.bin" "$o/$n-rec.bin"
+          a=bench-work/artifacts/order.txt; b=bench-work/artifacts/order-rec.txt
+          if [ -f $a ] && [ -f $b ]; then grep -vE "^\s*(#|$)" $a | sort -u > /tmp/a; grep -vE "^\s*(#|$)" $b | sort -u > /tmp/b; echo "ORDERSETS pgo=$(wc -l < /tmp/a) rec=$(wc -l < /tmp/b) both=$(comm -12 /tmp/a /tmp/b | wc -l)"; fi
           ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
       - name: Tools (bpftrace for the fault counts)
         run: |
@@ -494,8 +497,10 @@ jobs:
           set -eu
           o=bench-work/out/cand
           if [ "${{ matrix.program }}" = rest ]; then n=zapo-rest-mysql-${{ inputs.backend }}; else n=${{ matrix.program }}-${{ inputs.backend }}; fi
-          for f in "$o/$n.bin" "$o/$n-ordered.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
-          sha256sum "$o/$n.bin" "$o/$n-ordered.bin"
+          for f in "$o/$n.bin" "$o/$n-ordered.bin" "$o/$n-rec.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
+          sha256sum "$o/$n.bin" "$o/$n-ordered.bin" "$o/$n-rec.bin"
+          a=bench-work/artifacts/order.txt; b=bench-work/artifacts/order-rec.txt
+          if [ -f $a ] && [ -f $b ]; then grep -vE "^\s*(#|$)" $a | sort -u > /tmp/a; grep -vE "^\s*(#|$)" $b | sort -u > /tmp/b; echo "ORDERSETS pgo=$(wc -l < /tmp/a) rec=$(wc -l < /tmp/b) both=$(comm -12 /tmp/a /tmp/b | wc -l)"; fi
           ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
       - name: Tools (bpftrace for the fault counts)
         run: |

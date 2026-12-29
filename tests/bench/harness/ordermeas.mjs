@@ -4,7 +4,7 @@ import { readFileSync, readdirSync, writeFileSync, openSync, readSync, closeSync
 import { spawnSync } from 'node:child_process'
 import { basename } from 'node:path'
 import { smapsAt } from './smapsat.mjs'
-export const ARMS = ['plain', 'ordered', 'plain2', 'node']
+export const ARMS = ['plain', 'ordered', 'rec', 'plain2']
 export const rotated = (rep) => ARMS.map((_, i) => ARMS[(i + rep - 1) % ARMS.length])
 export function sample(pid) {
   let ns = 0

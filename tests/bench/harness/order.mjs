@@ -6,7 +6,7 @@ const [program, out] = process.argv.slice(2)
 const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const store = program.replace('messaging-', ''), REP = Number(process.env.REP || 1), GAP = Number(process.env.LAB_GAP || 1000)
 mkdirSync(out, { recursive: true })
-const bins = { plain: process.env.PLAIN_BIN, ordered: process.env.ORD_BIN, plain2: process.env.PLAIN_BIN }
+const bins = { plain: process.env.PLAIN_BIN, ordered: process.env.ORD_BIN, rec: process.env.REC_BIN, plain2: process.env.PLAIN_BIN }
 async function run(arm, control) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const win = control ? 50 : GAP >= 5000 ? 150 : 100, bpfS = GAP >= 5000 ? 40 : 30
@@ -49,4 +49,4 @@ async function run(arm, control) {
   if (code !== 0 || !(r.msgs > 0)) process.exitCode = 1
 }
 for (const a of rotated(REP)) await run(a, false)
-for (const a of ['plain', 'ordered']) await run(a, true)
+for (const a of ['plain', 'ordered', 'rec']) await run(a, true)
