@@ -21,6 +21,8 @@ import { compressFieldRunLoops } from "../../ir/field-run-loops.js";
 import { stdlibBufferTypes } from "../buffer-refinement.js";
 import { appendFileSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
+import { createHash } from "node:crypto";
+import { note, phaseTimesOn, span } from "../../phase-times.js";
 import { isRelativeSpecifier } from "../shared.js";
 import type { RequireThrowCtx } from "../require-throws.js";
 import type { CjsExportRecord } from "./cjs-export-record.js";
@@ -919,6 +921,55 @@ function foldedTwinCheck(emit: Lowerer, module: IrModule | null, applied: TwinEd
   return { ok: true, why: `${wantMarks.length} twin marker(s), ${want.length} twin edit(s) rechecked` };
 }
 
+/* LAB (lab/buildledger): one record per discovery pass in the phase ledger: its time, what it added to or removed from every table a later pass reads,
+ * and the pins and twin candidates it would hand over. SCRIPTC_LAB_ROUNDS="a,b" caps the extra rounds of the first and of the second lowerToIr call
+ * (an empty field leaves the cap as it is). */
+let labLowerIndex = -1;
+let labPrev = new Map<string, Set<string>>();
+function labTables(): Record<string, string[]> {
+  return {
+    view: [...viewShapeKeys],
+    target: [...structViewTargetKeys],
+    denied: [...structViewDeniedKeys],
+    written: [...structViewWrittenKeys],
+    classNeeded: [...classViewNeeded],
+    classProbed: [...classViewProbed],
+    classDeclined: [...classViewDeclined],
+    classWrites: [...classViewWrites],
+    objectView: [...objectViewKeys],
+    unified: [...unifiedPairKeys],
+    classFed: [...CLASS_FED_INTERFACES].map(([k, v]) => `${k}=${v}`),
+    erased: erasedViewsSignature().split("\n").filter((x) => x !== ""),
+    overflow: [...overflowShapeKeys],
+    overflowDenied: [...overflowShapeKeysDenied],
+  };
+}
+function labPass(L: Lowerer, pass: number, ms: number, reachable: ReadonlySet<string>): void {
+  if (!phaseTimesOn) return;
+  const tables: Record<string, unknown> = {};
+  for (const [name, keys] of Object.entries(labTables())) {
+    const before = labPrev.get(name) ?? new Set<string>();
+    const now = new Set(keys);
+    const add = keys.filter((k) => !before.has(k));
+    const del = [...before].filter((k) => !now.has(k));
+    labPrev.set(name, now);
+    if (keys.length > 0 || del.length > 0) tables[name] = { n: keys.length, add: add.length, del: del.length, ...(pass > 0 && add.length + del.length <= 8 ? { added: add.map((k) => k.slice(0, 160)), removed: del.map((k) => k.slice(0, 160)) } : {}) };
+  }
+  const digest = (xs: string[]): string => createHash("sha256").update(xs.sort().join("\n")).digest("hex").slice(0, 12);
+  const pins = L.computeDynPinEdits();
+  const pinList = pins === null ? [] : [...pins].flatMap(([f, es]) => es.map((e) => `${f}@${e.start}-${e.end}`));
+  const twins = L.twinCandidates.map((n) => `${n.getSourceFile().fileName}@${n.pos}-${n.end}`);
+  note({
+    lower: labLowerIndex, pass, ms: Math.round(ms), reachable: reachable.size, reachableDigest: digest([...reachable]),
+    noted: { viewConversion: viewConversionNoted, classFed: classFedInterfacesNoted(), erased: erasedViewsNoted() },
+    pins: pinList.length, pinsDigest: digest(pinList), twins: twins.length, twinsDigest: digest(twins), tables,
+  });
+}
+function labRoundCap(dflt: number): number {
+  const v = (process.env["SCRIPTC_LAB_ROUNDS"] ?? "").split(",")[labLowerIndex];
+  return v === undefined || v === "" ? dflt : Math.min(dflt, Number(v));
+}
+
 export function lowerToIr(
   program: ts.Program,
   entry: ts.SourceFile,
@@ -950,6 +1001,8 @@ export function lowerToIr(
   unifiedPairKeys.clear();
   widthPairsSettled = false;
   viewConversionAttempted = false;
+  labLowerIndex++;
+  labPrev = new Map();
   const targetPlatform = options.targetPlatform ?? process.platform;
   const startupCrash = options.startupCrash ?? null;
   // Modules reachable only through dynamic import() of the program's own
@@ -1003,15 +1056,17 @@ export function lowerToIr(
         ffiBindingSymbols: ffiValidation.symbolsByName,
       });
   const __t0 = performance.now();
-  let reachable = discovery.discover(options.libRoots);
+  let __passT = performance.now();
+  let reachable = span(`discover.${labLowerIndex}.0`, () => discovery!.discover(options.libRoots));
   discovery.settleViewDenials();
   discovery.analyzeClassViews();
+  labPass(discovery, 0, performance.now() - __passT, reachable);
   // A record-to-record conversion lowered through the view grant makes its shapes views, and a later statement that spreads
   // such a record lowers differently once the source is one. Discovery runs again, from a fresh lowerer, until the grant set
   // stops growing (bounded), so the emit pass interns every shape it will need as a view. Programs with no such conversion
   // never enter the loop.
   // Each registered erased view can unlock the next flow, so a program that registers one gets more rounds than the grants alone allow.
-  for (let round = 0; round < (erasedViewsNoted() ? 8 : 3) && (viewConversionNoted || classFedInterfacesNoted() || erasedViewsNoted()); round++) {
+  for (let round = 0; round < labRoundCap(erasedViewsNoted() ? 8 : 3) && (viewConversionNoted || classFedInterfacesNoted() || erasedViewsNoted()); round++) {
     const grantSig = (): string => [...viewShapeKeys].sort().join("\n") + "|" + [...structViewDeniedKeys].sort().join("\n") + "|" + [...structViewWrittenKeys].sort().join("\n") + "|" + [...classViewNeeded].sort().join("\n") + "|" + [...CLASS_FED_INTERFACES].map(([k, v]) => `${k}=${v}`).sort().join("\n") + "|" + erasedViewsSignature();
     const before = grantSig();
     discovery = new Lowerer(program, entry, moduleOrder, dynamic, {
@@ -1019,9 +1074,11 @@ export function lowerToIr(
       ffiImports,
       ...(ffiImports.length === 0 ? {} : { ffiBindingSymbols: ffiValidation.symbolsByName }),
     });
-    reachable = discovery.discover(options.libRoots);
+    __passT = performance.now();
+    reachable = span(`discover.${labLowerIndex}.${round + 1}`, () => discovery!.discover(options.libRoots));
     discovery.settleViewDenials();
     discovery.analyzeClassViews();
+    labPass(discovery, round + 1, performance.now() - __passT, reachable);
     if (grantSig() === before) break;
     resetClassFedInterfacesGrew();
   }
@@ -1137,6 +1194,7 @@ export function lowerToIr(
   // A function member read as a value (not called) in a module that runs engine code is the engine function itself, unbound.
   if (result.module !== null) unbindEngineMemberReads(result.module);
   lowerProfileNote("%emit-run", performance.now() - __t1);
+  note({ lower: labLowerIndex, emitRunMs: Math.round(performance.now() - __t1) });
   lowerProfileNote("%ovf-after-discovery", __ovfAfterDiscovery.size);
   lowerProfileNote("%ovf-after-emit", overflowShapeKeys.size);
   lowerProfileNote("%ovf-new-in-emit", [...overflowShapeKeys].filter((k) => !__ovfAfterDiscovery.has(k)).length);
