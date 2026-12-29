@@ -24,7 +24,7 @@ ENVS.w1 = { SCR_LAB_WAKE: '1' }
 ENVS.w2 = { SCR_LAB_WAKE: '2' }
 ENVS.w2r = { SCR_LAB_WAKE: '2', SCR_LAB_ROMQ: '300' }
 const FULL = 'all,gap,gap2,one,one2,none'
-const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', s1: 'all,norom,notext,notrim,nocollect,none', s2: 'all,all2,pop,nofault,popnofault,none', trace: 'all,pop,none', s3: 'all,all2,w1,w2,w2r,none', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
+const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', s1: 'all,norom,notext,notrim,nocollect,none', s2: 'all,all2,pop,nofault,popnofault,none', trace: 'all,pop,none', why: 'all,w2', s3: 'all,all2,w1,w2,w2r,none', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 if (KIND === 'burst') process.env.LAB_BURST = '5'
@@ -70,6 +70,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
     for (const l of lines) {
       const am = l.match(/\[labact\] (\w+) us=(-?\d+) a=(\d+) b=(\d+)/)
       if (am) { if (cur) { const x = ((r.act[cur] ??= {})[am[1]] ??= { n: 0, us: 0, a: 0, b: 0 }); x.n++; x.us += Number(am[2]); x.a += Number(am[3]); x.b += Number(am[4]) } continue }
+      if (l.startsWith('[why]')) { if (cur === 'pace') console.log(`${arm} ${l}`); continue }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -138,6 +139,8 @@ const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
+} else if (KIND === 'why') {
+  for (const a of order) { ENVS[a].SCR_LAB_WHY = '1'; runs.push(await run(a, { idle: 0, win: 22, after: 2 })) }
 } else if (KIND === 'trace') {
   for (const a of order) runs.push(await run(a, { idle: 0, win: 85, stats: true, after: 2 }))
 } else {
