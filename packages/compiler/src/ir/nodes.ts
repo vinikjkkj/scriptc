@@ -2910,6 +2910,8 @@ export interface IrGlobal {
   name: string;
   type: IrType;
   mutable: boolean;
+  /** A compiler-owned slot that reads as mutable and yet is assigned once, at the start of %main, and never again: the value lives until exit. */
+  assignedOnce?: boolean;
   /** A module-scope binding read from a function body created ABOVE its
    * declarator: the slot is a raw NULL until the init body reaches the
    * declaration, and a read there is a null dereference, not a value.
