@@ -1,0 +1,17 @@
+#!/bin/bash
+# flood-job.sh <program> <binary> (LAB, agentreq): env LAB_SIZE, LAB_BACKLOG, REP, LAB_ARMS; after fetch-tree.sh
+set -eu
+. "$(dirname "${BASH_SOURCE[0]}")/env.sh"
+program=$1; bin=$2; chmod +x "$bin"; mkdir -p "$BENCH_WORK/result" "$BENCH_WORK/out"
+if [ "$program" = rest ]; then
+  INSTALL_ONLY=1 SCC_CLI=unused bash "$BENCH_DIR/harness/rest-build.sh" c "$BENCH_WORK/out/rest"
+  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server "$BENCH_NODE" --import tsx "$BENCH_DIR/harness/flood-rest.mts" "$bin" ) 2>&1 | tee "$BENCH_WORK/result/result.txt"
+  exit ${PIPESTATUS[0]}
+fi
+store=${program#messaging-}
+bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+"$BENCH_NODE" "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store"
+"$BENCH_NODE" "$BENCH_DIR/harness/flood-server.mjs" "$TREE/packages/fake-server/bench-messaging-$store"
+export PLAIN_BIN=$bin
+"$BENCH_NODE" "$BENCH_DIR/harness/flood-msg.mjs" "$program" 2>&1 | tee "$BENCH_WORK/result/result.txt"
+exit ${PIPESTATUS[0]}
