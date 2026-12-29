@@ -13,25 +13,25 @@ const show = (label: string, o: any, names: string[]): void => {
 const names = ["own", "shared", "nothing", "hidden", "acc", "viaProto", "lastNeed", "lastTotal", "length", "0", "toString", "constructor"];
 
 // a constructed object: defaults on the prototype, as a generated message has them
-function Message(this: any, n: number) {
+const Message: any = function (this: any, n: number) {
   this.own = n;
-}
-(Message as any).prototype.shared = null;
-(Message as any).prototype.viaProto = "p";
-const m: any = new (Message as any)(1);
+};
+Message.prototype.shared = null;
+Message.prototype.viaProto = "p";
+const m: any = new Message(1);
 show("message", m, names.slice(0, 7));
 console.log(m.shared === null, m.shared == null, m.nothing === undefined, m.constructor === Message);
-(Message as any).prototype.nothing = "now on the prototype";
+Message.prototype.nothing = "now on the prototype";
 console.log(m.nothing, "nothing" in m);
-delete (Message as any).prototype.nothing;
+delete Message.prototype.nothing;
 console.log(typeof m.nothing);
 m.shared = "now own";
-console.log(m.shared, (Message as any).prototype.shared);
+console.log(m.shared, Message.prototype.shared);
 
 // hidden members and accessors of the object itself, over a prototype that names them too
-const over: any = new (Message as any)(2);
-(Message as any).prototype.hidden = "wrong: the object's own comes first";
-(Message as any).prototype.acc = "wrong: the object's own comes first";
+const over: any = new Message(2);
+Message.prototype.hidden = "wrong: the object's own comes first";
+Message.prototype.acc = "wrong: the object's own comes first";
 Object.defineProperty(over, "hidden", { value: "own hidden", enumerable: false });
 let reads = 0;
 Object.defineProperty(over, "acc", { get: () => ++reads, enumerable: true, configurable: true });
@@ -71,7 +71,7 @@ show("object literal", { own: 3 } as any, ["own", "nothing", "toString", "constr
 
 try {
   throw new TypeError("boom");
-} catch (e) {
-  const u: any = e as unknown;
+} catch (e: any) {
+  const u: any = e;
   console.log(typeof u.stack, u.nothing, u.name, u.message, u.constructor === TypeError);
 }
