@@ -16,6 +16,8 @@ ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
 ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
 ENVS.one = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_ONE_RULE: '1' }
 ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
+ENVS.pl = { SCR_LAB_PASS: '1' }
+ENVS.who = { SCR_LAB_PASS: '1', SCR_LAB_WHO: '1', LAB_PLANT: '1' }
 const FULL = 'all,gap,gap2,one,one2,none'
 const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
@@ -52,6 +54,8 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      if (l.startsWith('[site ')) { (r.sites ??= []).push(l); continue }
+      if (l.startsWith('[pass ') || l.startsWith('[who ')) { if (cur === 'pace') (r.passes ??= []).push(l); continue }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -110,7 +114,9 @@ const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
-if (KIND === 'perf') {
+if (KIND === 'cyc') {
+  for (const a of ['pl', 'who']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150 }))
+} else if (KIND === 'perf') {
   for (const a of ['all', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))

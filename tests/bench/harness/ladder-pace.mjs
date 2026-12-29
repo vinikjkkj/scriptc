@@ -15,7 +15,12 @@ const code = `    {
         // LAB_CHAT=first: every message goes to / comes from a contact never seen before. Default: an established chat with 5 contacts.
         const est = process.env.LAB_CHAT !== 'first'
         const peers = est ? 5 : contacts.length
+        const plant = process.env.LAB_PLANT === '1'
         const one = async (i: number) => {
+            if (plant) {
+                const p = new LabPlanted()
+                p.self = p
+            }
             const contact = contacts[i % peers]
             if (!recv) {
                 await client.message.send(contact.userJid, { conversation: \`pace \${i}\` })
@@ -71,7 +76,7 @@ const code = `    {
         }
     }
 `
-writeFileSync(file, t.slice(0, i0) + code + t.slice(i2))
+writeFileSync(file, 'class LabPlanted {\n    self: LabPlanted | null = null\n}\n' + t.slice(0, i0) + code + t.slice(i2))
 const patch = (path, pairs) => {
     let s = readFileSync(path, 'utf8')
     if (s.includes(pairs[0][1])) return

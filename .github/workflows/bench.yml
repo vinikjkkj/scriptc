@@ -73,6 +73,10 @@ on:
         description: "LAB: 1 = build (C, module map, binary), measure nothing"
         required: false
         default: ""
+      dirs:
+        description: "LAB: JSON list of directions measured"
+        required: false
+        default: '["send","recv"]'
       tag:
         description: Free text echoed in the run name
         required: false
@@ -222,10 +226,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4]
+        rep: [1, 2, 3]
         gap: ["1000"]
-        dir: [send, recv]
-        kind: [perf]
+        dir: ${{ fromJSON(inputs.dirs) }}
+        kind: [cyc]
     services:
       redis:
         image: redis:8
@@ -332,12 +336,16 @@ jobs:
           LAB_DIR: ${{ matrix.dir }}
           LAB_KIND: ${{ matrix.kind }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - name: Lab symbols of the measured binary
+        if: always()
+        run: nm -n bench-work/out/cand/*.bin | gzip > bench-work/result/nm.gz
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pace-${{ matrix.program }}-${{ matrix.dir }}-${{ matrix.gap }}-${{ matrix.kind }}-rep-${{ matrix.rep }}
           path: |
             bench-work/result/runs.json
+            bench-work/result/nm.gz
             bench-work/result/*.script.gz
             bench-work/result/cg.*
             bench-work/result/strace-*
