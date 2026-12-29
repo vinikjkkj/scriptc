@@ -190,6 +190,9 @@ void scr_cr_end(ScrDyn *c) {
   cr_flush(c, s);
 }
 
+static char cr_bad_why[200];
+static const char *cr_bad_kind;
+static unsigned cr_argn;
 void scr_cr_begin(ScrDyn *c) {
   ScrCrState *s = cr_state(c);
   cr_bad_why[0] = 0;
@@ -211,9 +214,6 @@ static bool cr_primitive(const ScrDyn *v) {
   }
 }
 
-static char cr_bad_why[200];
-static const char *cr_bad_kind;
-static unsigned cr_argn;
 static const char *cr_kindname(int k) {
   switch (k) {
   case SCR_DYN_NULL: return "null";
