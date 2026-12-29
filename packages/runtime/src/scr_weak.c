@@ -181,7 +181,9 @@ static int scr_weak_slot(ScrWeakMap *m, const void *k, size_t *out, int for_inse
 }
 
 static void scr_weak_grow(ScrWeakMap *m) {
-  size_t ncap = m->cap ? m->cap * 2u : 8u;
+  /* Sized by the live keys: deleted and dead keys leave tombstones, and doubling on those alone would make the table
+   * grow with the number of keys it ever held. Below a quarter live the same size is rebuilt without them. */
+  size_t ncap = m->cap == 0 ? 8u : ((m->used + 1u) * 4u >= m->cap ? m->cap * 2u : m->cap);
   ScrWeakEntry *old = m->tab;
   size_t ocap = m->cap, i;
   ScrWeakEntry *fresh = (ScrWeakEntry *)calloc(ncap, sizeof *fresh);
