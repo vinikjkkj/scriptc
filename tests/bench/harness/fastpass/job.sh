@@ -8,6 +8,15 @@ H=$(cd "$(dirname "$0")" && pwd); . "$H/../env.sh"
 program=${1:?program}; kind=${2:?kind}
 BE=${BACKEND:-c}; O=$BENCH_WORK/fp; mkdir -p "$O"
 if [ "$kind" = split ]; then OUT=$O PAIRS=42 SMALL_PROGRAMS=hello SMALL_BACKENDS=$REP PROF=1 python3 "$H/small.py" 2>&1 | tee "$O/split.log"; exit "${PIPESTATUS[0]}"; fi
+if [ "$kind" = dist ]; then # the built JavaScript of the two trees, file by file; types (.d.ts) and maps are reported, not compared
+  ls_dist() { ( cd "$1" && find packages/*/dist -type f ! -name '*.tsbuildinfo' | LC_ALL=C sort ); }
+  cmp_dist() { # <a> <b>: prints every JavaScript (and other non-type) file that differs or exists on one side only
+    diff <(ls_dist "$1") <(ls_dist "$2") | grep '^[<>]'
+    ls_dist "$1" | while read -r f; do case $f in *.d.ts|*.map) continue ;; esac; [ -f "$2/$f" ] && ! cmp -s "$1/$f" "$2/$f" && echo "DIFF $f"; done; }
+  n=$(ls_dist "$WT" | grep -c '\.js$'); d=$(cmp_dist "$WT_BASE" "$WT"); echo "FPDIST js_files=$n differing=$(printf '%s' "$d" | grep -c .)"; printf '%s\n' "$d" | head -20
+  ls_dist "$WT" | while read -r f; do case $f in *.d.ts|*.map) cmp -s "$WT_BASE/$f" "$WT/$f" || echo "types-or-map differ $f" ;; esac; done | head -30
+  # positive control: one appended line in a copy must be reported
+  cp -r "$WT" "$O/planted"; echo '//planted' >> "$O/planted/packages/compiler/dist/ir/nodes.js"; echo "FPDIST planted differing=$(cmp_dist "$WT_BASE" "$O/planted" | grep -c .)"; exit 0; fi
 if [ "$kind" = small ]; then OUT=$O PAIRS=42 python3 "$H/small.py" 2>&1 | tee "$O/small.log"; exit "${PIPESTATUS[0]}"; fi
 if [ "$program" = rest ]; then
   R=$BENCH_WORK/rest; mkdir -p "$R"
