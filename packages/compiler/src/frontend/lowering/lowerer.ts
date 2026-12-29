@@ -3940,6 +3940,7 @@ export class Lowerer {
       // '%' cannot appear in a user identifier, so the id can never
       // collide with a collected module global of the same file.
       const id = `%g.${tag}%loaded`;
+      if (process.env.SCR_LAB_MODMAP === "1") process.stderr.write(`[modmap] ${tag} ${fp.sf.fileName}\n`);
       this.moduleGuardOf.set(fp.sf, id);
       this.globalsList.push({ id, name: "%loaded", type: BOOL, mutable: true });
     }
