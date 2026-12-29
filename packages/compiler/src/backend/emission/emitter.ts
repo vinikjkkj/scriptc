@@ -2604,7 +2604,7 @@ export class CEmitter {
       trace: string;
       gcFree: string;
       traced: boolean;
-      fields: { name: string; type: IrType }[];
+      fields: readonly { name: string; type: IrType }[];
     },): void {
     return emitHierarchyClassHelpers(this, out, meta, s);
   }
