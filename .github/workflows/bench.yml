@@ -73,6 +73,22 @@ on:
         description: "LAB: 1 = build (C, module map, binary), measure nothing"
         required: false
         default: ""
+      gaps:
+        description: "LAB: JSON list of gaps in ms"
+        required: false
+        default: '["1000"]'
+      kind:
+        description: "LAB: floor (timing arms) or floorc (pass counts)"
+        required: false
+        default: floor
+      lab_reps:
+        description: "LAB: JSON list of rep numbers"
+        required: false
+        default: "[1,2,3,4,5,6,7,8,9]"
+      dirs:
+        description: "LAB: JSON list of directions"
+        required: false
+        default: '["send","recv"]'
       tag:
         description: Free text echoed in the run name
         required: false
@@ -195,7 +211,7 @@ jobs:
           SCR_LAB_MODMAP: "1"
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - name: Lab keep the generated C
-        run: ls -l bench-work/out/cand bench-work/out/cand/build; gzip -c bench-work/out/cand/build/*.c > bench-work/out/cand/program.c.gz
+        run: ls -l bench-work/out/cand bench-work/out/cand/build; gzip -c bench-work/out/cand/build/*.c > bench-work/out/cand/program.c.gz || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -222,10 +238,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4]
-        gap: ["1000"]
-        dir: [send, recv]
-        kind: [perf]
+        rep: ${{ fromJSON(inputs.lab_reps) }}
+        gap: ${{ fromJSON(inputs.gaps) }}
+        dir: ${{ fromJSON(inputs.dirs) }}
+        kind: ["${{ inputs.kind }}"]
     services:
       redis:
         image: redis:8

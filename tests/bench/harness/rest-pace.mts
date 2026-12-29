@@ -28,7 +28,7 @@ const mysql = createRequire(APPDIR + '/package.json')('mysql2/promise')
 const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' }
 
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
-const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' } }
+const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, f1024: { SCR_LAB_FLOOR: '1024' }, f256: { SCR_LAB_FLOOR: '256' } }
 
 async function run(arm: string) {
     const db = `zapo_rp_${arm}`
@@ -43,7 +43,7 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
+    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}), ...(KIND === 'floorc' ? { SCR_LAB_PASS: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
@@ -51,6 +51,7 @@ async function run(arm: string) {
     if (KIND === 'vg' && arm !== 'node') cmd.unshift('valgrind', '--tool=callgrind', '--instr-atstart=no', `--callgrind-out-file=${OUT}/cg.${arm}`)
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
+    const passes: string[] = []
     const qd: Record<string, { event: number[]; cluster: number[]; at: string[] }> = {}
     const begun = performance.now()
     for (const s of [app.stdout, app.stderr]) {
@@ -58,6 +59,7 @@ async function run(arm: string) {
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (l.startsWith('[pass ')) { if (window === 'pace') passes.push(l); continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) {
@@ -172,6 +174,11 @@ async function run(arm: string) {
     const q = (x: number) => (lat.length ? [...lat].sort((u, v) => u - v)[Math.min(lat.length - 1, Math.floor(lat.length * x))]!.toFixed(1) : '-')
     const valid = firstContact === 0 && delivered === n && exited === 0
     console.log(`RUN ${arm}: exit=${exited} msgs=${n} delivered=${delivered} first-contact=${firstContact} sched=${(b.sched - a.sched).toFixed(0)}ms per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(rss.reduce((s, x) => s + x, 0) / rss.length)}kB hwm0=${idle0.hwm}kB quiet2s5=${quiet}kB silent=${after.rss}kB peak=${after.hwm}kB p50=${q(0.5)} p99=${q(0.99)} ${valid ? 'VALID' : 'INVALID'}`)
+    if (KIND === 'floorc') {
+        const by: Record<string, number[]> = {}
+        for (const l of passes) { const f = l.slice(6, -1).split(' '); const x = (by[f[0]!] ??= [0, 0, 0, 0]); x[0]!++; x[1]! += Number(f[2]); x[2]! += Number(f[3]); x[3]! += Number(f[5]) }
+        console.log(`PASSES ${arm}: msgs=${n} ` + (Object.entries(by).map(([k, x]) => `${k}: passes/msg=${(x[0]! / n).toFixed(3)} visits/msg=${(x[1]! / n).toFixed(0)} freed/msg=${(x[2]! / n).toFixed(1)} visits/pass=${(x[1]! / x[0]!).toFixed(0)} us/msg=${(x[3]! / n / 1000).toFixed(0)}`).join(' | ') || 'none'))
+    }
     console.log(`IDLE ${arm}: ${((idle1.sched - idle0.sched) / (idleS / 60)).toFixed(0)} ms/min over ${idleS} s, rss=${idle1.rss}kB`)
     for (const [w, v] of Object.entries(qd)) {
         const big = v.cluster.filter((x) => x >= 128), small = v.cluster.filter((x) => x < 128)
@@ -181,7 +188,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'perf' ? ['all', 'node'] : KIND === 'strace' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'floorc' ? ['base', 'f1024', 'f256'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'perf' ? ['all', 'node'] : KIND === 'strace' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))

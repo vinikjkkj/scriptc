@@ -16,6 +16,10 @@ ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
 ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
 ENVS.one = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_ONE_RULE: '1' }
 ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
+ENVS.base = {}
+ENVS.base2 = {}
+ENVS.f1024 = { SCR_LAB_FLOOR: '1024' }
+ENVS.f256 = { SCR_LAB_FLOOR: '256' }
 const FULL = 'all,gap,gap2,one,one2,none'
 const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
@@ -52,6 +56,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      if (l.startsWith('[pass ')) { if (cur === 'pace') (r.passes ??= []).push(l); continue }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -108,14 +113,24 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 }
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
-const order = REP % 2 ? arms : [...arms].reverse()
+const FLOOR = ['base', 'f1024', 'f256', 'base2']
+const order = KIND === 'floor' ? FLOOR.map((_, i) => FLOOR[(i + REP - 1) % 4]) : REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
-if (KIND === 'perf') {
+const passes = (r) => {
+  const w = r.windows.pace; if (!w) return
+  const n = w[w.length - 1].msgs, by = {}
+  for (const l of r.passes ?? []) { const f = l.slice(6, -1).split(' '); const b = (by[f[0]] ??= [0, 0, 0, 0]); b[0]++; b[1] += Number(f[2]); b[2] += Number(f[3]); b[3] += Number(f[5]) }
+  console.log(`PASSES ${r.arm}: msgs=${n} ` + (Object.entries(by).map(([k, b]) => `${k}: passes/msg=${(b[0] / n).toFixed(3)} visits/msg=${(b[1] / n).toFixed(0)} freed/msg=${(b[2] / n).toFixed(1)} visits/pass=${(b[1] / b[0]).toFixed(0)} us/msg=${(b[3] / n / 1000).toFixed(0)}`).join(' | ') || 'none'))
+  delete r.passes
+}
+if (KIND === 'floorc') {
+  for (const a of ['base', 'f1024', 'f256']) { ENVS[a].SCR_LAB_PASS = '1'; const r = await run(a, { idle: 0, win: PROOF ? 20 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120, after: 10 }); passes(r); runs.push(r) }
+} else if (KIND === 'perf') {
   for (const a of ['all', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst' && KIND !== 'floor')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
 if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)
