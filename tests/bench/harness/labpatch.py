@@ -14,8 +14,8 @@ HELP = r"""
 /* lab helpers */
 static unsigned long lab_n[6];
 static inline void lab_hit(int k) { unsigned long v = ++lab_n[k]; if (v == 1 || v == 1000 || v == 100000) fprintf(stderr, "LABHIT arm=%c n=%lu tu=%s\n", "abxdf"[k], v, __BASE_FILE__); }
-static inline void lab_put(ScrDyn *o, const char *key, uint32_t n, ScrDyn *v) {
-  if (o->v.obj.len < o->v.obj.cap) { ScrDynEntry *e = &o->v.obj.entries[o->v.obj.len++]; e->key = (char *)key; e->key_len = n; e->key_static = 1; e->value_borrowed = 0; e->value = v; lab_hit(0); }
+static inline void lab_put(ScrDyn *o, const char *key, size_t n, ScrDyn *v) {
+  if (o->v.obj.len < o->v.obj.cap) { ScrDynEntry *e = &o->v.obj.entries[o->v.obj.len++]; e->key = (char *)key; e->key_len = (uint32_t)n; e->key_static = 1; e->value_borrowed = 0; e->value = v; lab_hit(0); }
   else scr_dyn_obj_add_lit(o, key, n, v);
 }
 static inline ScrDyn *lab_slot(const ScrDyn *o, const ScrStr *s, unsigned i7, unsigned i5) {
