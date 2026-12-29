@@ -139,6 +139,7 @@ import { settleOrValueArms,
   mapType,
   overflowShapeKey,
   overflowShapeKeys,
+  overflowSpreadEdges,
   overflowShapeKeysAsked,
   overflowShapeKeysDenied,
   viewShapeKeys,
@@ -929,6 +930,7 @@ export function lowerToIr(
   // Cleared here so one program's casts can never grant another's shapes
   // (a compiler process compiles many).
   overflowShapeKeys.clear();
+  overflowSpreadEdges.clear();
   overflowShapeKeysDenied.clear();
   overflowShapeKeysAsked.clear();
   viewShapeKeys.clear();
@@ -1075,6 +1077,14 @@ export function lowerToIr(
   // are not read again, and the emit pass builds a second full set beside them. Dropped here so the emit pass does not hold both.
   discovery = null;
   validation = null;
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const { from, to } of overflowSpreadEdges.values()) {
+      if (!overflowShapeKeys.has(from) || overflowShapeKeys.has(to) || overflowShapeKeysDenied.has(to)) continue;
+      overflowShapeKeys.add(to);
+      grew = true;
+    }
+  }
   const __ovfAfterDiscovery = new Set(overflowShapeKeys);
   const __ovfDeniedAfterDiscovery = new Set(overflowShapeKeysDenied);
   const emit = new Lowerer(program, entry, moduleOrder, dynamic, {
@@ -13213,6 +13223,8 @@ export class Lowerer {
           }
         } else if (viewShapes.has(o["shapeId"] as string) && (o.kind === "recordKeyGet" || o.kind === "recordKeySet" || o.kind === "recordKeyDelete" || o.kind === "recordKeyPresent" || o.kind === "recordOvfHas" || o.kind === "recordOvfKeys" || o.kind === "recordOvfSlots")) {
           this.viewRewriteIndexOp(o as unknown as IrExpr & Record<string, unknown>, temp);
+        } else if (o.kind === "recordOvfSpread") {
+          this.viewRewriteSpread(o as unknown as Extract<IrExpr, { kind: "recordOvfSpread" }> & Record<string, unknown>, viewShapes);
         } else if (o.kind === "unionEq") {
           const u = o as unknown as Extract<IrExpr, { kind: "unionEq" }>;
           if (
@@ -13534,6 +13546,18 @@ export class Lowerer {
    * Keyed reads, writes, deletes and presence go straight to it; the overflow KEY LIST and SLOT COUNT (which the
    * enumeration loops index into) first bring the snapshot up to date (recordViewSync), because a slot is a position
    * in the snapshot's map. */
+  private viewRewriteSpread(e: Extract<IrExpr, { kind: "recordOvfSpread" }> & Record<string, unknown>, viewShapes: ReadonlySet<string>): void {
+    const sync: IrStmt[] = [];
+    for (const p of e.parts) {
+      if (p.src === null || p.src.type.kind !== "record" || !viewShapes.has(p.src.type.shapeId)) continue;
+      sync.push({ kind: "exprStmt", expr: { kind: "recordViewSync", obj: { ...p.src }, shapeId: p.src.type.shapeId, type: VOID, loc: e.loc }, loc: e.loc });
+    }
+    if (sync.length === 0) return;
+    const copy = { ...e };
+    for (const k of Object.keys(e)) delete e[k];
+    Object.assign(e, { kind: "seqExpr", stmts: sync, result: copy, type: VOID, loc: copy.loc });
+  }
+
   private viewRewriteIndexOp(e: IrExpr & Record<string, unknown>, temp: (t: IrType) => IrLocal): void {
     const loc = e["loc"] as SrcLoc;
     const shapeId = e["shapeId"] as string;

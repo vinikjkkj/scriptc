@@ -48,7 +48,7 @@ import { fenceNamespaceConditionalValue, lowerNamespaceConditionalDecl } from ".
 import { detachedMethodVariant, findGenericMethodOn, lowerStaticFieldRead, superGuardedThis } from "./lower-classes.js";
 import { dynCallWithThis, jsLetReadStaysDyn, type GenericFnInfo, type GenericInstance, type ParamShape, detachedThisClassOf, detachedDeclinable, inStrictCode, implicitDefaultInstance, implicitDetachedInstance, bindingNeverReassigned, classHasOwnValueOf, dynSpreadSource, classInstanceToString, implicitMonoFile, lowerIntlDefaultLocaleProperty, lowerTaggedTemplate, nullishGenericBindingUnitOf, objLitGenericFnInfoOf, objLitGenericFnNodeOf, requireObjLitGenericReceiver, lowerDynReceiverMethodCall } from "./lower-calls.js";
 import { mixinFnOfCallee } from "./lower-mixins.js";
-import { isUndefWidenedArray, esOwnKeyOrder, isArrayIndexKey, isConstAssertionTypeNode, isGenericCallableMemberType, overflowShapeKey, overflowShapeKeys, overflowShapeKeysDenied, underConstAssertion, unitOnlyUnion, isNodeConnectOptionsValue } from "../types.js";
+import { isUndefWidenedArray, esOwnKeyOrder, isArrayIndexKey, isConstAssertionTypeNode, isGenericCallableMemberType, overflowShapeKey, overflowShapeKeys, overflowShapeKeysDenied, overflowSpreadEdges, underConstAssertion, unitOnlyUnion, isNodeConnectOptionsValue } from "../types.js";
 import { lowerYield } from "./lower-generators.js";
 import { errorRootedType, lowerStreamProperty, lowerStreamStateProperty, streamInstanceOfExpr, streamSidesOf } from "./lower-stream.js";
 import { lowerWebSocketGlobal } from "./lower-ws.js";
@@ -13927,6 +13927,9 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     // copies must read the slot. See the hoist below for why it is only
     // safe while every earlier contributor is pure.
     const prelude: IrStmt[] = [];
+    /** Spreads of records into this literal, with the names each source declares: what recordOvfSpread walks. */
+    const spreadSources = new Map<ts.SpreadAssignment, { src: IrExpr; names: string[] }>();
+    let carriesOverflow = false;
     // Field names introduced by conditional spreads: their ternary carries
     // the spread's whole evaluation (cond once, value lazily), so a LATER
     // contributor overriding one would silently drop that evaluation —
@@ -14418,9 +14421,18 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
           if (srcRisk) L.noteKeyRiskLiteral(locOf(expr), srcRisk.why, `${srcRisk.detail} (inherited through this spread)`);
         }
         fenceAccessorSpreadSource(L, prop, srcShape);
+        if (!srcShape.tuple && !shape.tuple && srcShape.fields.length > 0 && shape.fields.length > 0) {
+          const from = overflowShapeKey(srcShape.fields);
+          const to = overflowShapeKey(shape.fields);
+          if (from !== to) overflowSpreadEdges.set(`${from}>${to}`, { from, to });
+        }
         // Index-signature shapes carry runtime-keyed overflow entries the
-        // field-by-field desugar cannot enumerate — fenced on either side.
-        if (srcShape.indexValue || shape.indexValue) {
+        // field-by-field desugar cannot enumerate — fenced on either side. The overflow a RESHAPE granted is the exception:
+        // the literal's own grant carries the source's runtime keys (recordOvfSpread).
+        const targetGranted = shape.indexValue?.kind === "dyn" && type.kind === "record" && L.shapes.grantedOverflow(type.shapeId);
+        const sourceGranted = srcShape.indexValue?.kind === "dyn" && L.shapes.grantedOverflow(srcType.shapeId);
+        const carried = targetGranted && (sourceGranted || !srcShape.indexValue);
+        if ((srcShape.indexValue || shape.indexValue) && !carried) {
           L.unsupported(
             "SC1090",
             prop,
@@ -14463,6 +14475,20 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
             laterNames.add(propNameText(L, later.name));
           }
         }
+        if (targetGranted && srcShape.indexValue) {
+          // A declared slot of the literal that this source does not declare could be one of its runtime keys, whose value
+          // the field copies below never read.
+          const unread = shape.fields.find((f) => !laterNames.has(f.name) && !srcShape.fields.some((s) => s.name === f.name));
+          if (unread !== undefined) {
+            L.unsupported(
+              "SC1090",
+              prop,
+              `object spread involving index-signature shapes ('${unread.name}' may be a runtime key of the source — write it after the spread)`,
+            );
+          }
+          carriesOverflow = true;
+        }
+        spreadSources.set(prop, { src: srcLowered ?? L.lowerExpr(srcNode), names: srcShape.fields.map((f) => f.name) });
         for (const f of srcShape.fields) {
           if (laterNames.has(f.name)) continue;
           const targetType = fieldTypes.get(f.name);
@@ -15111,6 +15137,29 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
       type,
       loc,
     };
+    if (carriesOverflow && type.kind === "record") {
+      const parts = expr.properties.map((p): { src: IrExpr | null; names: string[] } => {
+        if (!ts.isSpreadAssignment(p)) return { src: null, names: [propNameText(L, p.name)] };
+        const spread = spreadSources.get(p);
+        if (spread !== undefined) return spread;
+        const cs = conditionalSpreadOf(p.expression);
+        return { src: null, names: cs && cs !== "unsupported" ? cs.props.map((q) => q.name.text) : [] };
+      });
+      const skip = [...shape.fields.map((f) => f.name), ...fields.filter((f) => f.overflow === true).map((f) => f.name)];
+      const slot = L.declareHiddenLocal("%spreadovf", type);
+      const ref: IrExpr = { kind: "varRef", localId: slot.id, type, loc };
+      return {
+        kind: "seqExpr",
+        stmts: [
+          ...prelude,
+          { kind: "varDecl", localId: slot.id, init: lit, loc },
+          { kind: "exprStmt", expr: { kind: "recordOvfSpread", obj: ref, shapeId: type.shapeId, parts, skip, type: VOID, loc }, loc },
+        ],
+        result: ref,
+        type,
+        loc,
+      };
+    }
     return prelude.length === 0 ? lit : { kind: "seqExpr", stmts: prelude, result: lit, type, loc };
   }
 

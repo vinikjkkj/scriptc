@@ -1258,6 +1258,37 @@ bool scr_map_has_order_marks(const ScrMap *m) {
   return false;
 }
 
+/* Every entry of `src` into `dst`, values shared as a JS spread shares them. `skip` is a \1-terminated list of names whose
+ * value the receiving literal supplies itself: such a key keeps only its position, as the marker `__@ord@<name>` holding
+ * `mark`. Entry order is insertion order, which is all an enumeration reads of the non-index keys. */
+void scr_map_spread_str(ScrMap *dst, const ScrMap *src, const char *skip, void *mark) {
+  scr_map_check_filled(src);
+  for (size_t i = 0; i < src->nentries; i++) {
+    if (!src->live[i]) continue;
+    ScrStr *k = (ScrStr *)scr_map_slot_to_ptr(src->entries[i].key);
+    bool skipped = false;
+    if (k->len < 7 || memcmp(k->data, "__@ord@", 7) != 0) {
+      for (const char *p = skip; *p != '\0' && !skipped;) {
+        const char *q = strchr(p, '\1');
+        skipped = (size_t)(q - p) == k->len && memcmp(p, k->data, k->len) == 0;
+        p = q + 1;
+      }
+    }
+    if (!skipped) {
+      scr_map_set_str_ref(dst, k, src->val_retain(scr_map_slot_to_ptr(src->entries[i].val)));
+      continue;
+    }
+    char *buf = (char *)malloc(k->len + 7);
+    if (buf == NULL) scr_map_oom();
+    memcpy(buf, "__@ord@", 7);
+    memcpy(buf + 7, k->data, k->len);
+    ScrStr *marker = scr_str_new(buf, k->len + 7);
+    free(buf);
+    scr_map_set_str_ref(dst, marker, src->val_retain(mark));
+    scr_str_release(marker);
+  }
+}
+
 ScrArr *scr_map_keys_js_order_all(const ScrMap *m) { scr_map_check_filled(m);  return scr_map_keys_js_order_impl(m, true); }
 
 static ScrArr *scr_map_keys_js_order_impl(const ScrMap *m, bool with_symbols) {

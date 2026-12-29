@@ -1646,6 +1646,14 @@ bool scr_dyn_view_lazy(const ScrDyn *d) {
   return d->kind == SCR_DYN_OBJ && !d->static_copy && !d->module_ns && d->v.obj.ext == NULL;
 }
 
+/* An object spread into a record whose overflow holds runtime keys: the order marker of one declared name (an interned
+ * `__@ord@<name>`), and the whole overflow of one source. */
+void scr_dyn_ovf_mark(ScrMap *dst, ScrStr *marker) { scr_map_set_str_ref(dst, marker, scr_dyn_retain(scr_dyn_undefined())); }
+
+void scr_dyn_ovf_spread(ScrMap *dst, const ScrMap *src, const char *skip) {
+  scr_map_spread_str(dst, src, skip, scr_dyn_undefined());
+}
+
 void scr_dyn_view_fill(ScrMap *m, const ScrDyn *d, const char *const *declared, const uint32_t *lens, size_t n) {
   scr_map_mark_filled(m);
   for (size_t i = 0; i < d->v.obj.len; i++) {
