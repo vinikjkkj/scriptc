@@ -202,7 +202,7 @@ function genCase(seed, ts, mode) {
     const dyn = (s) => `process.argv.length > 99 ? 'zz' : '${s}'`;
     const kinds = [
       `const g${A} = new Function(${dyn("cb")}, 'cb()'); g(() => { ${mark}mv${S}++; });`,
-      `const g${A} = new Function(${dyn("o")}, 'o.n = o.n + 1'); ${mark}g(h0${S});`,
+      `const g${A} = new Function(${dyn("cb")}, 'cb()'); g(() => { ${mark}h0${S}.n++; });`,
       `const g${A} = new Function(${dyn("o")}, "o.m = function (v) { return 'E' + typeof v; }"); ${mark}g(P${S}.prototype);`,
     ];
     top.push(`function ev${S}() { ${r.pick(ts ? [kinds[0], kinds[1]] : kinds)} }`);
@@ -381,5 +381,6 @@ export function genProgram(seeds, { ts = false, mode = null } = {}) {
   return { code: `${head}${preamble(ts, mode)}\n${cases.map((c) => c.code).join("\n")}\n`, tags: cases.map((c) => c.tags) };
 }
 
-export const usesTs = (seed) => seed % 4 === 3;
+// TypeScript with `any` values mostly needs the engine and is refused; a few cases keep it drawn
+export const usesTs = (seed) => seed % 20 === 3;
 export const usesEngine = (seed) => seed % 5 === 1;

@@ -79,6 +79,7 @@ const expected = new Map();
 const totals = [0, 0, 0];
 const hits = new Set();
 const fired = new Set();
+const misses = new Map();
 async function nodeRun({ ts, seeds }, mode) {
   const r = await sh(process.execPath, [write(seeds, ts, mode)], {}, 120_000);
   if (!r.ok) throw new Error(`node failed (${mode ?? "plain"}, seeds ${seeds[0]}..): ${r.stderr.slice(0, 2000)}`);
@@ -118,6 +119,7 @@ async function compiled({ ts, seeds }, backend, env, differ, refused) {
   const t0 = Date.now();
   const b = await sh(process.execPath, ["--max-old-space-size=8192", cli, "build", file, "-o", bin, "--backend", backend], env, 900_000);
   if (b.ok) for (const m of `${b.stdout}\n${b.stderr}`.matchAll(/CALLREUSE qualifies .*? in [^ ]*?run_(\d+)/g)) fired.add(Number(m[1]));
+  if (b.ok) for (const m of `${b.stdout}\n${b.stderr}`.matchAll(/CALLREUSE miss [^\n]*? in [^ ]*?run_\d+ -> [^\n]*?: ([^\n]+)/g)) misses.set(m[1], (misses.get(m[1]) ?? 0) + 1);
   console.error(`build ${path.basename(file)} ${backend} seeds ${seeds.length} (${seeds[0]}..) ${b.ok ? "ok" : "FAILED"} ${Math.round((Date.now() - t0) / 1000)} s ${JSON.stringify(env)}`);
   if (!b.ok) {
     if (seeds.length === 1) {
@@ -176,6 +178,7 @@ async function main() {
     const live = [...fired].filter((s) => hits.has(s));
     console.log(`QUALIFIES in ${fired.size} of ${count} seeds; of those ${live.length} where the JS model of the rule finds a repeat to answer`);
     console.log(`of the qualifying seeds ${[...fired].filter(usesEngine).length} link the eval engine (${[...live].filter(usesEngine).length} with a repeat); seeds that link it: ${all.filter(usesEngine).length}`);
+    for (const [why, n] of [...misses].sort((a, b) => b[1] - a[1]).slice(0, 15)) console.log(`  MISS ${n} ${why}`);
     console.log(`PASS ONLY among qualifying seeds: ${uniq(only.filter((x) => fired.has(x.seed)))}`);
   }
   if (totals[0] !== 0) console.log(`RUNTIME COUNTERS find=${totals[0]} hit=${totals[1]} store=${totals[2]}`);
