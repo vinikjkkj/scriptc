@@ -121,10 +121,11 @@ describe.skipIf(process.platform !== "linux")("paced messages keep the code resi
     expect(between(load, load.sends[4]!, start), "drops between paced messages").toBe(0);
     expect(between(load, start, start + 1200), JSON.stringify(load.drops.map((t) => Math.round(t - start)))).toBeGreaterThanOrEqual(1);
 
-    // paced messages, then load in bursts: a drop in every gap after the first of them, however regular they are
+    // paced messages, then load in bursts: the drops go on, however regular the bursts are. Counted over eight gaps, not one by one: without the
+    // keep a gap can be empty too (the quiet drop backs off past it and the last drop is too recent for the next message's).
     const bursts = await feed(bin, 8, 200, 700, {}, [], 0, 200_000);
     expect(between(bursts, bursts.sends[4]!, bursts.sends[8]!), "drops between paced messages").toBe(0);
-    for (let i = 10; i < bursts.sends.length; i++) expect(between(bursts, bursts.sends[i - 1]!, bursts.sends[i]!), `burst gap ${i}`).toBeGreaterThanOrEqual(1);
+    expect(between(bursts, bursts.sends[9]!, bursts.sends[17]!), JSON.stringify(bursts.drops.map((t) => Math.round(t - bursts.sends[9]!)))).toBeGreaterThanOrEqual(4);
 
     // the program's own timer reads nothing
     const timer = await feed(bin, 0, 0, 6000, {}, ["timer"]);
