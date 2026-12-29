@@ -839,6 +839,7 @@ export class CEmitter {
    * asserted, not assumed — a guard added with probeLower once interned an
    * extra helper into zapo's TU and was caught only by a byte diff. */
   readonly dcCount = process.env["SCRIPTC_DC_COUNT"] === "1";
+  readonly labConv: { name: string; key: string; nf: number }[] = [];
   /** The kind-gate dials, read from ../kindgate.js — the ONE definition
    * both backends take them from. `backend/llvm/dyn.ts` reads the same
    * module and asks the same `kindgateWideLane`, so the hard/soft split
@@ -884,6 +885,76 @@ export class CEmitter {
   }
   /** The counter table and its exit dump, spliced beside the shared trap
    * helpers. Empty unless the dial is on AND the program emitted a check. */
+  labConvDefs(): string[] {
+    const q = (s: string): string => JSON.stringify(s.replace(/[^\x20-\x7e]/g, "?"));
+    return [
+      String.raw`
+#include <time.h>
+typedef struct { uintptr_t a, b; uint64_t fp; uint32_t v; } ScLabSlot;
+typedef struct { ScLabSlot *s; size_t cap, len; } ScLabMap;
+typedef struct { int id; uintptr_t ra; unsigned long calls, cont, again, againSame, any, anySame, copy, inst; char sample[160]; } ScLabRow;
+static ScLabMap sc_lab_rows, sc_lab_seen, sc_lab_any;
+static ScLabRow *sc_lab_row; static size_t sc_lab_nrow, sc_lab_caprow;
+static unsigned long sc_lab_total; static double sc_lab_last;
+static size_t sc_lab_h(uintptr_t a, uintptr_t b) { uint64_t h = (uint64_t)a * 0x9E3779B97F4A7C15ull ^ (uint64_t)b * 0xC2B2AE3D27D4EB4Full; return (size_t)(h ^ (h >> 29)); }
+static ScLabSlot *sc_lab_get(ScLabMap *m, uintptr_t a, uintptr_t b, int *fresh) {
+  if (m->len * 2 >= m->cap) {
+    size_t nc = m->cap ? m->cap * 2 : 4096; ScLabSlot *ns = (ScLabSlot *)calloc(nc, sizeof *ns);
+    if (!ns) abort();
+    for (size_t i = 0; i < m->cap; i++) if (m->s[i].a) { size_t j = sc_lab_h(m->s[i].a, m->s[i].b) & (nc - 1); while (ns[j].a) j = (j + 1) & (nc - 1); ns[j] = m->s[i]; }
+    free(m->s); m->s = ns; m->cap = nc;
+  }
+  size_t j = sc_lab_h(a, b) & (m->cap - 1);
+  while (m->s[j].a) { if (m->s[j].a == a && m->s[j].b == b) { *fresh = 0; return &m->s[j]; } j = (j + 1) & (m->cap - 1); }
+  m->s[j].a = a; m->s[j].b = b; m->len++; *fresh = 1; return &m->s[j];
+}
+static void sc_lab_dump(void) {
+  const char *p = getenv("LAB_CONV_OUT"); if (!p) return;
+  FILE *f = fopen(p, "a"); if (!f) return;
+  struct timespec ts; clock_gettime(CLOCK_REALTIME, &ts);
+  fprintf(f, "SNAP %.3f %lu %llx\n", ts.tv_sec + ts.tv_nsec * 1e-9, sc_lab_total, (unsigned long long)(uintptr_t)&sc_lab_dump);
+  for (size_t i = 0; i < sc_lab_nrow; i++) { ScLabRow *r = &sc_lab_row[i];
+    fprintf(f, "R %d %llx %lu %lu %lu %lu %lu %lu %lu %lu %s\n", r->id, (unsigned long long)r->ra, r->calls, r->cont, r->again, r->againSame, r->any, r->anySame, r->copy, r->inst, r->sample); }
+  fclose(f);
+}
+static void sc_lab_conv(int id, const ScrDyn *d, void *ra) {
+  int fresh;
+  ScLabSlot *rs = sc_lab_get(&sc_lab_rows, (uintptr_t)ra, (uintptr_t)id + 1, &fresh);
+  if (fresh) {
+    if (sc_lab_nrow == sc_lab_caprow) { sc_lab_caprow = sc_lab_caprow ? sc_lab_caprow * 2 : 1024; sc_lab_row = (ScLabRow *)realloc(sc_lab_row, sc_lab_caprow * sizeof *sc_lab_row); if (!sc_lab_row) abort(); }
+    ScLabRow *n = &sc_lab_row[sc_lab_nrow]; memset(n, 0, sizeof *n); n->id = id; n->ra = (uintptr_t)ra;
+    int w = snprintf(n->sample, sizeof n->sample, "k%d", (int)d->kind);
+    if (d->kind == SCR_DYN_OBJ) for (uint32_t i = 0; i < d->v.obj.len && w > 0 && w < (int)sizeof n->sample - 24; i++) if (d->v.obj.entries[i].key) w += snprintf(n->sample + w, sizeof n->sample - (size_t)w, ",%.20s", d->v.obj.entries[i].key);
+    rs->v = (uint32_t)sc_lab_nrow++;
+  }
+  const uint32_t ri = rs->v; ScLabRow *r = &sc_lab_row[ri];
+  r->calls++; sc_lab_total++;
+  if (d->static_copy) r->copy++;
+  if (d->kind == SCR_DYN_OBJ || d->kind == SCR_DYN_ARR || d->kind == SCR_DYN_OBJINST) {
+    r->cont++;
+    uint64_t fp = 1469598103934665603ull;
+    uintptr_t src = (uintptr_t)d;
+    if (d->kind == SCR_DYN_OBJ) for (uint32_t i = 0; i < d->v.obj.len; i++) { fp = (fp ^ (uintptr_t)d->v.obj.entries[i].value) * 1099511628211ull; fp = (fp ^ (uintptr_t)d->v.obj.entries[i].key) * 1099511628211ull; }
+    else if (d->kind == SCR_DYN_ARR) for (uint32_t i = 0; i < d->v.arr.len; i++) fp = (fp ^ (uintptr_t)d->v.arr.items[i]) * 1099511628211ull;
+    else { r->inst++; src = (uintptr_t)d->v.inst.o; }
+    int f1, f2;
+    ScLabSlot *a = sc_lab_get(&sc_lab_seen, src, (uintptr_t)ri + 1, &f1);
+    if (!f1) { r->again++; if (a->fp == fp) r->againSame++; }
+    a->fp = fp;
+    ScLabSlot *b = sc_lab_get(&sc_lab_any, src, 1, &f2);
+    if (!f2) { r->any++; if (b->fp == fp) r->anySame++; } else (void)scr_dyn_retain((ScrDyn *)d); /* held for the whole run, so an address names one object */
+    b->fp = fp;
+  }
+  if ((sc_lab_total & 1023) == 0) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); double t = ts.tv_sec + ts.tv_nsec * 1e-9; if (t - sc_lab_last >= 1.0) { sc_lab_last = t; sc_lab_dump(); } }
+}
+`,
+      `static const char *const sc_lab_names[] __attribute__((used)) = {`,
+      ...this.labConv.map((w, i) => `  ${q(`LABW|${i}|${w.name}|${w.nf}|${w.key}|`)},`),
+      `  0 };`,
+      ``,
+    ];
+  }
+
   dcCountDefs(): string[] {
     if (!this.dcCount || this.dcSites === 0) return [];
     const n = this.dcSites;
@@ -1838,7 +1909,7 @@ export class CEmitter {
       // above is unchanged (still all internal linkage).
       this.emitLibEntries(out, globals);
       stampErrorPairing(out);
-      out.splice(trapHelperSlot, 0, ...this.dcCountDefs(), ...this.rkCountDefs(), ...this.sharedTrapDefs());
+      out.splice(trapHelperSlot, 0, ...this.labConvDefs(), ...this.dcCountDefs(), ...this.rkCountDefs(), ...this.sharedTrapDefs());
       return { header: null, units: [textBlocks(out)] };
     }
     const refGlobals = globals.filter((g) => isRefCounted(g.type));
@@ -2254,7 +2325,7 @@ export class CEmitter {
       `}`,
       ``,
     );
-    const trapLines = [...this.dcCountDefs(), ...this.rkCountDefs(), ...this.sharedTrapDefs()];
+    const trapLines = [...this.labConvDefs(), ...this.dcCountDefs(), ...this.rkCountDefs(), ...this.sharedTrapDefs()];
     out.splice(trapHelperSlot, 0, ...trapLines);
     stampErrorPairing(out);
     if (nParts <= 1) return { header: null, units: [textBlocks(out)] };

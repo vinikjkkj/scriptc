@@ -2279,7 +2279,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     E.dynBuilders.set(key, name);
     const sig = `${E.link}${cType(t)}${cType(t).endsWith("*") ? "" : " "}${name}(const ScrDyn *d, const ScrDynPath *path)`;
     E.walkerProtos.push(`${sig}; /* check ${key} */`);
-    const d: string[] = [`${sig} { /* check ${key} */`];
+    const d: string[] = [`__attribute__((noinline)) ${sig} { /* check ${key} */`];
+    d.push(labConvLine(E, t, name));
     dynWalkerBody(E, t, name, d, false);
     d.push(`}`, ``);
     E.walkerDefs.push(...d);
@@ -2345,7 +2346,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     E.dynArmBuilders.set(key, name);
     const sig = `${E.link}${cType(t)}${cType(t).endsWith("*") ? "" : " "}${name}(const ScrDyn *d, const ScrDynPath *path, bool *ok)`;
     E.walkerProtos.push(`${sig}; /* arm ${key} */`);
-    const d: string[] = [`${sig} { /* arm ${key} */`];
+    const d: string[] = [`__attribute__((noinline)) ${sig} { /* arm ${key} */`];
+    if (!(sole && t.kind === "record")) d.push(labConvLine(E, t, name));
     if (sole && t.kind === "record") {
       // A sole RECORD walker differs from the ordinary one in the instance view alone: take it, and leave
       // everything else to that walker rather than emit its whole body a second time.
@@ -2357,6 +2359,14 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     d.push(`}`, ``);
     E.walkerDefs.push(...d);
     return name;
+  }
+
+/** LAB (ram10): one counter call at the head of every converter. */
+  function labConvLine(E: CEmitter, t: IrType, name: string): string {
+    const id = E.labConv.length;
+    const nf = t.kind === "record" ? E.recordsById.get(t.shapeId)!.fields.length : -1;
+    E.labConv.push({ name, key: typeKey(t), nf });
+    return `  sc_lab_conv(${id}, d, __builtin_return_address(0));`;
   }
 
 /** The instance view of a record target: the record reads through the instance and nothing is read at the cast. */
