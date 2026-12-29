@@ -6,7 +6,10 @@ function run(sched: (cb: () => void, ms: number) => unknown, label: string) {
 }
 const st = setTimeout;
 const sim = setImmediate;
-run(st, 'A');
-st((x: string, y: number) => console.log('args', x, y), 40, 'X', 9);
-sim((a: string) => console.log('imm', a), 'M');
+/* the timers are started from inside the immediate: however late the loop turns, 'imm' comes first */
+sim((a: string) => {
+  console.log('imm', a);
+  run(st, 'A');
+  st((x: string, y: number) => console.log('args', x, y), 40, 'X', 9);
+}, 'M');
 console.log('typeof', typeof st, typeof setInterval);
