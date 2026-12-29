@@ -22219,6 +22219,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28261-a-message-after-a-silence-reads-the-code-and-constants-dropped-in-it.ts": {
+   "order": [
+    "<repo>/tests/corpus/28261-a-message-after-a-silence-reads-the-code-and-constants-dropped-in-it.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
