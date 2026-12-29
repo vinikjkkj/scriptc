@@ -13,6 +13,9 @@ cim(deadI);
 let k = 0;
 const iv = si(() => {
   console.log('iv', k++);
-  if (k === 2) ci(iv);
+  if (k === 2) {
+    ci(iv);
+    /* started here: the interval's two turns cannot lose to it */
+    st(() => console.log('timeout after clears'), 30);
+  }
 }, 2);
-st(() => console.log('timeout after clears'), 30);
