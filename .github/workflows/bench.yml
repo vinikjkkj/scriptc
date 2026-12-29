@@ -203,7 +203,7 @@ jobs:
           retention-days: 14
   abbuild:
     name: ab build ${{ matrix.variant }}
-    if: ${{ contains(inputs.parts, 'ab') }}
+    if: ${{ contains(inputs.parts, 'ab') && inputs.variants != '[]' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
