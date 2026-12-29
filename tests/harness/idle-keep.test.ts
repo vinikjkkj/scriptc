@@ -20,7 +20,8 @@ interface Run {
 }
 
 // count messages of size bytes, gap milliseconds apart, after the program's startup drops; then a silence, then the peer closes
-async function feed(binary: string, count: number, size: number, gap: number, env: Record<string, string>, mode: string[] = []): Promise<Run> {
+// With burst, that many more messages follow 40 ms apart: load with no pause in it.
+async function feed(binary: string, count: number, size: number, gap: number, env: Record<string, string>, mode: string[] = [], burst = 0): Promise<Run> {
   const sends: number[] = [];
   const drops: number[] = [];
   const server = createServer((socket) => {
@@ -28,6 +29,11 @@ async function feed(binary: string, count: number, size: number, gap: number, en
       await sleep(1500);
       for (let i = 0; i < count; i++) {
         if (i > 0) await sleep(gap);
+        sends.push(performance.now());
+        socket.write(Buffer.alloc(size, 97));
+      }
+      for (let i = 0; i < burst; i++) {
+        await sleep(i === 0 ? gap : 40);
         sends.push(performance.now());
         socket.write(Buffer.alloc(size, 97));
       }
@@ -60,7 +66,7 @@ async function feed(binary: string, count: number, size: number, gap: number, en
   const code = await new Promise((resolve) => child.on("close", resolve));
   server.close();
   expect(code, stderr).toBe(0);
-  expect(stdout).toBe(`bytes ${count * size}\nticked ${mode.includes("timer")}\n`);
+  expect(stdout).toBe(`bytes ${(count + burst) * size}\nticked ${mode.includes("timer")}\n`);
   return { sends, drops };
 }
 
@@ -102,6 +108,12 @@ describe.skipIf(process.platform !== "linux")("paced messages keep the code resi
     // further apart than the keep time: a drop in every gap, as before
     const slow = await feed(bin, 6, 200, 2700, {});
     for (let i = 3; i < slow.sends.length; i++) expect(between(slow, slow.sends[i - 1]!, slow.sends[i]!), `gap ${i}`).toBeGreaterThanOrEqual(1);
+
+    // paced messages, then load: the drops come back within the busy limit, long before the keep time
+    const load = await feed(bin, 8, 200, 700, {}, [], 100);
+    const start = load.sends[8]!;
+    expect(between(load, load.sends[4]!, start), "drops between paced messages").toBe(0);
+    expect(between(load, start, start + 1200), JSON.stringify(load.drops.map((t) => Math.round(t - start)))).toBeGreaterThanOrEqual(1);
 
     // the program's own timer reads nothing
     const timer = await feed(bin, 0, 0, 6000, {}, ["timer"]);
