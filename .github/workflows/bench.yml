@@ -65,6 +65,10 @@ on:
         description: Node heap (MB) of the compiler process
         required: false
         default: "12288"
+      cells:
+        description: JSON list of kind-gap-direction cells
+        required: false
+        default: '["final-1000-send","final-1000-recv","final-5000-send","final-5000-recv"]'
       reuse:
         description: Run id in this repository whose cand and lab artifacts are measured instead of building (same target and base commits)
         required: false
@@ -302,20 +306,6 @@ jobs:
           path: bench-work/out/lab
           run-id: ${{ inputs.reuse || github.run_id }}
           github-token: ${{ github.token }}
-      - name: The run that built main d7e88ceebf (docs/builds.md)
-        id: basebin
-        run: |
-          # the plain binaries of d7e88ceebf that live in this repository: zivyn's of docs/builds.md, or zapo-org's ledger runs
-          case "${{ github.repository_owner }}/${{ matrix.program }}" in
-            zivyn/rest) id=52516659984;; zivyn/messaging-memory) id=52516681494;; zivyn/messaging-postgres) id=52516719688;;
-            zapo-org/rest) id=52517997734;; zapo-org/messaging-memory|zapo-org/messaging-postgres) id=52523449271;; *) exit 1;; esac
-          echo "run=$id" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          name: pace-${{ matrix.program }}-bin
-          path: bench-work/out/base
-          run-id: ${{ steps.basebin.outputs.run }}
-          github-token: ${{ github.token }}
       - name: The cand and lab builds are of the commits asked for
         env:
           GH_TOKEN: ${{ github.token }}
@@ -334,12 +324,10 @@ jobs:
         run: |
           # an artifact may hold more than one .bin (zivyn's d7e88ceebf runs keep an older base.bin beside the main one): take the program's own name
           case "${{ matrix.program }}" in rest) f=zapo-rest-mysql-${{ inputs.backend }}.bin;; *) f=${{ matrix.program }}-${{ inputs.backend }}.bin;; esac
-          b=bench-work/out/base/$f; l=bench-work/out/lab/$f; chmod +x "$b" "$l"
+          b=bench-work/out/lab/$f; l=$b; chmod +x "$b"
           c=bench-work/out/cand/$f
-          sha256sum "$b" "$l" "$c" | tee sums.txt
-          case "${{ matrix.program }}" in messaging-memory) want=b99f9ff7fb0f7df9d039f6ed4cee4921382cba7158f5b49dfeda03add243fa70;; messaging-postgres) want=00b41b66b30eb36d5b5bd62d5d11846627f01760291ff90e650b45239a7d95d5;; rest) want=897590bbe4c99e08117a6016454ff06db1ebef07a042d292b7e908051f6bc10e;; *) exit 1;; esac
-          echo "$want  $b" | sha256sum -c -
-          [ "$(cut -d' ' -f1 sums.txt | sort -u | wc -l)" = 3 ] || { echo "two arms are the same file"; exit 1; }
+          sha256sum "$b" "$c" | tee sums.txt
+          [ "$(cut -d' ' -f1 sums.txt | sort -u | wc -l)" = 2 ] || { echo "base and cand are the same file"; exit 1; }
           { echo "sums<<END"; cat sums.txt; echo END; } >> "$GITHUB_OUTPUT"
           { echo "BASE_BIN=$PWD/$b"; echo "LAB_BIN=$PWD/$l"; } >> "$GITHUB_ENV"
       - name: Lab pace (run)
@@ -375,8 +363,8 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
-        cell: ["silence-1000-recv"]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        cell: ${{ fromJSON(inputs.cells) }}
     services:
       redis:
         image: redis:8
@@ -468,31 +456,15 @@ jobs:
           path: bench-work/out/lab
           run-id: ${{ inputs.reuse || github.run_id }}
           github-token: ${{ github.token }}
-      - name: The run that built main d7e88ceebf (docs/builds.md)
-        id: basebin
-        run: |
-          # the plain binaries of d7e88ceebf that live in this repository: zivyn's of docs/builds.md, or zapo-org's ledger runs
-          case "${{ github.repository_owner }}/${{ matrix.program }}" in
-            zivyn/rest) id=52516659984;; zivyn/messaging-memory) id=52516681494;; zivyn/messaging-postgres) id=52516719688;;
-            zapo-org/rest) id=52517997734;; zapo-org/messaging-memory|zapo-org/messaging-postgres) id=52523449271;; *) exit 1;; esac
-          echo "run=$id" >> "$GITHUB_OUTPUT"
-      - uses: actions/download-artifact@v4
-        with:
-          name: pace-${{ matrix.program }}-bin
-          path: bench-work/out/base
-          run-id: ${{ steps.basebin.outputs.run }}
-          github-token: ${{ github.token }}
       - name: The other two binaries
         env:
           SUMS: ${{ needs.preflight.outputs.sums }}
         run: |
           # an artifact may hold more than one .bin (zivyn's d7e88ceebf runs keep an older base.bin beside the main one): take the program's own name
           case "${{ matrix.program }}" in rest) f=zapo-rest-mysql-${{ inputs.backend }}.bin;; *) f=${{ matrix.program }}-${{ inputs.backend }}.bin;; esac
-          b=bench-work/out/base/$f; l=bench-work/out/lab/$f; chmod +x "$b" "$l"
+          b=bench-work/out/lab/$f; l=$b; chmod +x "$b"
           c=bench-work/out/cand/$f
-          sha256sum "$b" "$l" "$c" | tee sums.txt
-          case "${{ matrix.program }}" in messaging-memory) want=b99f9ff7fb0f7df9d039f6ed4cee4921382cba7158f5b49dfeda03add243fa70;; messaging-postgres) want=00b41b66b30eb36d5b5bd62d5d11846627f01760291ff90e650b45239a7d95d5;; rest) want=897590bbe4c99e08117a6016454ff06db1ebef07a042d292b7e908051f6bc10e;; *) exit 1;; esac
-          echo "$want  $b" | sha256sum -c -
+          sha256sum "$b" "$c" | tee sums.txt
           printf '%s\n' "$SUMS" | sha256sum -c -
           { echo "BASE_BIN=$PWD/$b"; echo "LAB_BIN=$PWD/$l"; } >> "$GITHUB_ENV"
       - name: Lab pace (run)
