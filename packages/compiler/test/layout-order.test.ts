@@ -13,6 +13,7 @@ import {
   reorderLlvmText,
   stableByRank,
 } from "../src/backend/layout-order.js";
+import { orderedLinkScript } from "../src/backend/layout-order.js";
 
 describe("parseLayoutOrder", () => {
   it("ranks symbols by line, first mention wins, comments and blanks ignored, GNU spelling accepted", () => {
@@ -151,5 +152,22 @@ describe("data literals", () => {
       "}",
     ];
     expect(hotLiteralNames([c.join("\n")], "c", parseLayoutOrder("sc_hot\n"))).toEqual(["sc_lit_1"]);
+  });
+});
+
+describe("orderedLinkScript", () => {
+  const script = "SECTIONS\n{\n  .rela.text : { *(.rela.text) }\n  .text           :\n  {\n    *(.text.unlikely .text.unlikely.*)\n  }\n  .rodata         : { *(.rodata .rodata.*) }\n  .rodata1        : { *(.rodata1) }\n}\n";
+  it("puts the rules first in .text and .rodata and leaves every other line", () => {
+    const out = orderedLinkScript(script, ["  *(.text.b .text.hot.b)", "  *(.text.a)"], ["  *(.rodata.x)"])!;
+    expect(out).toContain("  {\n  *(.text.b .text.hot.b)\n  *(.text.a)\n");
+    expect(out).toContain(".rodata         : {\n  *(.rodata.x)\n");
+    expect(out.replace(/^ {2}\*\(.*\n/gm, "").replace(/\{\n\n/g, "{\n").length).toBeLessThanOrEqual(script.length + 2);
+  });
+  it("leaves out a name the script grammar would read as something else", () => {
+    expect(orderedLinkScript(script, ["  *(.text.a*)", "  *(.text.a) } x : { *(.b)"], [])).not.toMatch(/a\*| x : /);
+  });
+  it("is null for a script without exactly one of each section", () => {
+    expect(orderedLinkScript("SECTIONS { }\n", [], [])).toBeNull();
+    expect(orderedLinkScript(script + script, [], [])).toBeNull();
   });
 });

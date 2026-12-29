@@ -1,4 +1,4 @@
-import { hotLiteralNames, parseLayoutOrder } from "./layout-order.js";
+import { hotLiteralNames, orderedLinkScript, parseLayoutOrder } from "./layout-order.js";
 import { execFile } from "node:child_process";
 import { tapPhase } from "../phase-tap.js";
 import { createHash } from "node:crypto";
@@ -1069,14 +1069,31 @@ function profCflags(): string[] {
  * already written the program TU's functions in profile order (backend/layout-order.ts), which every linker honours; this adds the
  * runtime's own functions, scattered across ~100 objects, to the same order. zig cc rejects every spelling of it ("unsupported
  * linker arg", measured on zig 0.16, linux-gnu and windows-gnu), so it is skipped there; a linker whose --help names neither option
- * gets nothing. GNU ld spells it --section-ordering-file (binutils >= 2.43), lld --symbol-ordering-file. */
+ * gets nothing. GNU ld spells it --section-ordering-file (binutils >= 2.43), lld --symbol-ordering-file. An older GNU ld without lld takes the same
+ * names through its own linker script (orderedLinkScript). */
 /** `lld` marks a linker the ORDERED link line switches to (-fuse-ld=lld) because the default GNU ld is too old; a plain link keeps its linker. */
-type LayoutLinkKind = { kind: "section"; lld: false } | { kind: "symbol"; lld: boolean } | null;
+type LayoutLinkKind = { kind: "section"; lld: false } | { kind: "symbol"; lld: boolean } | { kind: "script"; lld: false } | null;
+
+/** The script GNU ld links this driver's programs with, as `--verbose` prints it for a link of a trivial program with the same driver flags, or null. */
+async function readLinkScript(driver: CcDriver): Promise<string | null> {
+  const dir = await mkdtemp(join(tmpdir(), "scriptc-ldscript-"));
+  try {
+    const src = join(dir, "probe.c");
+    await writeFile(src, "int main(void) { return 0; }\n");
+    const args = [...driver.argv.slice(1), ...driver.targetArgs, src, ...gcSectionsLinkArgs(driver), "-Wl,--verbose", "-o", join(dir, "probe")];
+    const r = await execFileAsync(driver.argv[0] ?? "clang", args, { maxBuffer: 1 << 24 });
+    return String(r.stdout).split(/^={20,}[ \t]*$/m)[1] ?? null;
+  } catch {
+    return null;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 
 /** Which ordering-file option the build's linker has, or null. Detected once per driver spelling and never assumed. */
 const layoutLinkKindCache = new Map<string, Promise<LayoutLinkKind>>();
-function detectLayoutLinkKind(driver: { argv: readonly string[] }): Promise<LayoutLinkKind> {
-  const key = driver.argv.join("\0");
+function detectLayoutLinkKind(driver: CcDriver): Promise<LayoutLinkKind> {
+  const key = [...driver.argv, "", ...driver.targetArgs].join("\0");
   let hit = layoutLinkKindCache.get(key);
   if (hit === undefined) {
     hit = (async (): Promise<LayoutLinkKind> => {
@@ -1098,15 +1115,30 @@ function detectLayoutLinkKind(driver: { argv: readonly string[] }): Promise<Layo
       }
       // SCRIPTC_LAYOUT_FORCE_LLD=1: skip the GNU ld options so the lld path can be tested on a host whose ld is new enough.
       const forceLld = process.env["SCRIPTC_LAYOUT_FORCE_LLD"] === "1";
-      if (!forceLld && help.includes("--section-ordering-file")) return { kind: "section", lld: false };
-      if (!forceLld && help.includes("--symbol-ordering-file")) return { kind: "symbol", lld: false };
+      // SCRIPTC_LAYOUT_FORCE_SCRIPT=1: skip the ordering options and ld.lld so the script path can be tested on a host that has either.
+      const forceScript = process.env["SCRIPTC_LAYOUT_FORCE_SCRIPT"] === "1";
+      if (!forceScript && !forceLld && help.includes("--section-ordering-file")) return { kind: "section", lld: false };
+      if (!forceScript && !forceLld && help.includes("--symbol-ordering-file")) return { kind: "symbol", lld: false };
       // GNU ld < 2.43 (the Ubuntu 24.04 runners' 2.42): an ordered build alone is linked by ld.lld when it is installed.
+      if (!forceScript) {
+        try {
+          await execFileAsync("ld.lld", ["--version"]);
+          return { kind: "symbol", lld: true };
+        } catch {
+          /* no lld: the linker's own script below */
+        }
+      }
+      // Without either, GNU ld takes the order through its own linker script, edited. Tried here and not only by version: a script that cannot be
+      // edited must be known BEFORE emission, so the emitters order the program instead.
       try {
-        await execFileAsync("ld.lld", ["--version"]);
-        return { kind: "symbol", lld: true };
+        if (targetPlatform(driver) !== "linux" || !String((await execFileAsync(ld, ["--version"])).stdout).startsWith("GNU ld ")) return null;
       } catch {
         return null;
       }
+      const script = await readLinkScript(driver);
+      if (script !== null && orderedLinkScript(script, [], []) !== null) return { kind: "script", lld: false };
+      process.stderr.write("scriptc: layout order: GNU ld's linker script could not be edited, the emitters order the program instead\n");
+      return null;
     })();
     layoutLinkKindCache.set(key, hit);
   }
@@ -1115,8 +1147,8 @@ function detectLayoutLinkKind(driver: { argv: readonly string[] }): Promise<Layo
 
 /** True when the linker alone can apply a --layout-order file (and SCRIPTC_LAYOUT_LINK_ORDER is not 0). The driver then leaves the
  * emitted program TU in its natural order: the TU and its early-cache entry are the same for every order file, so editing the file
- * costs the native compile and link only, never the frontend, lowering or emission. Where this is false (zig cc, binutils < 2.43
- * without lld) the emitters order the TU themselves, exactly as before. SCRIPTC_LAYOUT_EMIT_ORDER=1 forces that emission path. */
+ * costs the native compile and link only, never the frontend, lowering or emission. Where this is false (zig cc, a linker that is
+ * neither lld nor GNU ld) the emitters order the TU themselves, exactly as before. SCRIPTC_LAYOUT_EMIT_ORDER=1 forces that emission path. */
 export async function layoutLinkOrderingAvailable(): Promise<boolean> {
   if (process.env["SCRIPTC_LAYOUT_LINK_ORDER"] === "0") return false;
   if (process.env["SCRIPTC_LAYOUT_EMIT_ORDER"] === "1") return false;
@@ -1125,7 +1157,7 @@ export async function layoutLinkOrderingAvailable(): Promise<boolean> {
 
 /** The link line's part of an ordered build: `args`, and `file`, the ordering file among them (its bytes belong in the binary cache key: the path alone does
  * not say what is in it). */
-async function layoutLinkArgs(driver: { argv: readonly string[] }, orderPath: string | undefined, outPath: string, programFiles: readonly string[]): Promise<{ args: string[]; file: string | null }> {
+async function layoutLinkArgs(driver: CcDriver, orderPath: string | undefined, outPath: string, programFiles: readonly string[]): Promise<{ args: string[]; file: string | null }> {
   const none = { args: [], file: null };
   if (orderPath === undefined) return none;
   // SCRIPTC_LAYOUT_LINK_ORDER=0: emission order only (the knob the tests use to prove the emitters' order does not lean on the linker).
@@ -1144,10 +1176,23 @@ async function layoutLinkArgs(driver: { argv: readonly string[] }, orderPath: st
   } catch {
     lits = [];
   }
+  const textRules = names.map((n) => `  *(.text.${n} .text.unlikely.${n} .text.hot.${n} .text.startup.${n})`);
+  const dataRules = lits.map((n) => `  *(.rodata.${n})`);
+  if (found.kind === "script") {
+    const script = await readLinkScript(driver);
+    const edited = script === null ? null : orderedLinkScript(script, textRules, dataRules);
+    if (edited === null) {
+      process.stderr.write("scriptc: layout order: GNU ld's linker script could not be edited, this binary is linked unordered\n");
+      return none;
+    }
+    const file = `${outPath}.layout.ld`;
+    await writeFile(file, edited);
+    return { args: [`-Wl,-T,${file}`], file };
+  }
   if (found.kind === "section") {
     const file = `${outPath}.layout.ld`;
-    const data = lits.length === 0 ? "" : `.rodata : {\n${lits.map((n) => `  *(.rodata.${n})`).join("\n")}\n}\n`;
-    await writeFile(file, `.text : {\n${names.map((n) => `  *(.text.${n} .text.unlikely.${n} .text.hot.${n} .text.startup.${n})`).join("\n")}\n}\n${data}`);
+    const data = lits.length === 0 ? "" : `.rodata : {\n${dataRules.join("\n")}\n}\n`;
+    await writeFile(file, `.text : {\n${textRules.join("\n")}\n}\n${data}`);
     return { args: [`-Wl,--section-ordering-file=${file}`], file };
   }
   const file = `${outPath}.layout.sym`;

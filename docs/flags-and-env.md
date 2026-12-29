@@ -98,6 +98,7 @@ Columns: name, who reads it, class, what it does, default / accepted.
 | `SCRIPTC_FETCH_CURL` | compiler | debug/lab | Select the retired libcurl reference fetch bridge instead of the native one on programs that reference `fetch` (the native bridge needs no libcurl); the curl arm is linux-only. | `1` = on. |
 | `SCRIPTC_KEEP_STRING_MERGE` | compiler | debug/lab | On the lld lane of an ordered build, keep the string-merge post-processing instead of stripping the merge flags. | `1` = keep; anything else = the default behavior. |
 | `SCRIPTC_LAYOUT_EMIT_ORDER` | compiler | debug/lab | `1` forces ordering at emission instead of at link. | `1`. |
+| `SCRIPTC_LAYOUT_FORCE_SCRIPT` | compiler | debug/lab | Skip the ordering-file options and ld.lld so the linker-script path can be tested on a host that has either. | `1`. |
 | `SCRIPTC_LAYOUT_FORCE_LLD` | compiler | debug/lab | Skip the GNU ld ordering options so the lld path can be tested on a host whose ld is new enough. | `1`. |
 | `SCRIPTC_LAYOUT_LINK_ORDER` | compiler | debug/lab | `0` stops the linker alone from applying a `--layout-order` file (the TU is then ordered at emission). | unset = the linker applies it when it can; `0`. |
 | `SCRIPTC_LOWER_PROFILE` | compiler | debug/lab | Measurement only: per-source-file lowering attribution (which file's body the frontend spends its time in). How the value is interpreted is in `frontend/lowering/lowerer.ts`. | unset = off. |
