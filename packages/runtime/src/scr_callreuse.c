@@ -168,7 +168,7 @@ static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
 void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
   ScrCrState *s = cr_state(c);
   if (s->bad) return;
-  if (s->objskip) {
+  if (1) {
     cr_push(c, s, scr_dyn_undefined());
     return;
   }
