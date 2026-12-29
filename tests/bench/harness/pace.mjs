@@ -56,7 +56,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
-      if (l.startsWith('[pass ')) { if (cur === 'pace') (r.passes ??= []).push(l); continue }
+      if (l.startsWith('[pass ')) { if (cur === 'pace') (r.passes ??= []).push(l); if (KIND === 'floord') (r.every ??= []).push([cur ?? 'outside', l]); continue }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -114,7 +114,9 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 const FLOOR = ['base', 'f1024', 'f256', 'base2']
-const order = KIND === 'floor' ? FLOOR.map((_, i) => FLOOR[(i + REP - 1) % 4]) : REP % 2 ? arms : [...arms].reverse()
+const TRIO = ['base', 'f1024', 'base2']
+const turned = TRIO.map((_, i) => TRIO[(i + REP - 1) % 3])
+const order = KIND === 'floor' ? FLOOR.map((_, i) => FLOOR[(i + REP - 1) % 4]) : KIND === 'floor2' ? (Math.floor((REP - 1) / 3) % 2 ? turned.reverse() : turned) : REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 const passes = (r) => {
   const w = r.windows.pace; if (!w) return
@@ -123,14 +125,32 @@ const passes = (r) => {
   console.log(`PASSES ${r.arm}: msgs=${n} ` + (Object.entries(by).map(([k, b]) => `${k}: passes/msg=${(b[0] / n).toFixed(3)} visits/msg=${(b[1] / n).toFixed(0)} freed/msg=${(b[2] / n).toFixed(1)} visits/pass=${(b[1] / b[0]).toFixed(0)} us/msg=${(b[3] / n / 1000).toFixed(0)}`).join(' | ') || 'none'))
   delete r.passes
 }
-if (KIND === 'floorc') {
+// would the pass have been judged paid or unpaid differently with a floor of 4096 and of 1024: every pass of the whole process
+const decisions = (r) => {
+  let n = 0, differ = 0, u4 = 0, u1 = 0, pos = 0
+  const why = {}, phase = {}, shown = []
+  for (const [w, l] of r.every ?? []) {
+    const f = l.slice(6, -1).split(' '), visits = Number(f[2]), freed = Number(f[3])
+    const p4 = visits < 4096 + freed * 64, p1 = visits < 1024 + freed * 64
+    n++; why[f[0]] = (why[f[0]] ?? 0) + 1
+    if (!p4) u4++
+    if (!p1) u1++
+    if (p4 !== p1) { differ++; phase[w] = (phase[w] ?? 0) + 1; if (shown.length < 12) shown.push(`${w}:${f[0]} visits=${visits} freed=${freed} live=${f[4]}`) }
+  }
+  console.log(`DECIDE ${r.arm}: passes=${n} triggers=${JSON.stringify(why)} unpaid4096=${u4} unpaid1024=${u1} differ=${differ} by-window=${JSON.stringify(phase)}`)
+  for (const s of shown) console.log(`DIFF ${r.arm}: ${s}`)
+  delete r.every; delete r.passes
+}
+if (KIND === 'floord') {
+  for (const a of ['base', 'f1024']) { ENVS[a].SCR_LAB_PASS = '1'; const r = await run(a, { idle: 30, win: PROOF ? 20 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }); decisions(r); runs.push(r) }
+} else if (KIND === 'floorc') {
   for (const a of ['base', 'f1024', 'f256']) { ENVS[a].SCR_LAB_PASS = '1'; const r = await run(a, { idle: 0, win: PROOF ? 20 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120, after: 10 }); passes(r); runs.push(r) }
 } else if (KIND === 'perf') {
   for (const a of ['all', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst' && KIND !== 'floor')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst' && KIND !== 'floor' && KIND !== 'floor2')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
 if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)

@@ -43,7 +43,7 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}), ...(KIND === 'floorc' ? { SCR_LAB_PASS: '1' } : {}),
+    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}), ...(KIND === 'floorc' || KIND === 'floord' ? { SCR_LAB_PASS: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
@@ -52,6 +52,7 @@ async function run(arm: string) {
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     const passes: string[] = []
+    const every: [string, string][] = []
     const qd: Record<string, { event: number[]; cluster: number[]; at: string[] }> = {}
     const begun = performance.now()
     for (const s of [app.stdout, app.stderr]) {
@@ -59,7 +60,7 @@ async function run(arm: string) {
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
-                if (l.startsWith('[pass ')) { if (window === 'pace') passes.push(l); continue }
+                if (l.startsWith('[pass ')) { if (window === 'pace') passes.push(l); every.push([window || 'outside', l]); continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) {
@@ -174,6 +175,20 @@ async function run(arm: string) {
     const q = (x: number) => (lat.length ? [...lat].sort((u, v) => u - v)[Math.min(lat.length - 1, Math.floor(lat.length * x))]!.toFixed(1) : '-')
     const valid = firstContact === 0 && delivered === n && exited === 0
     console.log(`RUN ${arm}: exit=${exited} msgs=${n} delivered=${delivered} first-contact=${firstContact} sched=${(b.sched - a.sched).toFixed(0)}ms per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(rss.reduce((s, x) => s + x, 0) / rss.length)}kB hwm0=${idle0.hwm}kB quiet2s5=${quiet}kB silent=${after.rss}kB peak=${after.hwm}kB p50=${q(0.5)} p99=${q(0.99)} ${valid ? 'VALID' : 'INVALID'}`)
+    if (KIND === 'floord') {
+        let count = 0, differ = 0, u4 = 0, u1 = 0
+        const why: Record<string, number> = {}, phase: Record<string, number> = {}, shown: string[] = []
+        for (const [w, l] of every) {
+            const f = l.slice(6, -1).split(' '), visits = Number(f[2]), freed = Number(f[3])
+            const p4 = visits < 4096 + freed * 64, p1 = visits < 1024 + freed * 64
+            count++; why[f[0]!] = (why[f[0]!] ?? 0) + 1
+            if (!p4) u4++
+            if (!p1) u1++
+            if (p4 !== p1) { differ++; phase[w] = (phase[w] ?? 0) + 1; if (shown.length < 12) shown.push(`${w}:${f[0]} visits=${visits} freed=${freed} live=${f[4]}`) }
+        }
+        console.log(`DECIDE ${arm}: passes=${count} triggers=${JSON.stringify(why)} unpaid4096=${u4} unpaid1024=${u1} differ=${differ} by-window=${JSON.stringify(phase)}`)
+        for (const s of shown) console.log(`DIFF ${arm}: ${s}`)
+    }
     if (KIND === 'floorc') {
         const by: Record<string, number[]> = {}
         for (const l of passes) { const f = l.slice(6, -1).split(' '); const x = (by[f[0]!] ??= [0, 0, 0, 0]); x[0]!++; x[1]! += Number(f[2]); x[2]! += Number(f[3]); x[3]! += Number(f[5]) }
@@ -188,7 +203,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'floorc' ? ['base', 'f1024', 'f256'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'perf' ? ['all', 'node'] : KIND === 'strace' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'floord' ? ['base', 'f1024'] : KIND === 'floorc' ? ['base', 'f1024', 'f256'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'perf' ? ['all', 'node'] : KIND === 'strace' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
