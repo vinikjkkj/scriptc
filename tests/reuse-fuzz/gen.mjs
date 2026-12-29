@@ -28,7 +28,7 @@ function genCase(seed, ts, mode) {
   const A = ts ? ": any" : "";
   const exp = ts ? `ex${S}` : "exports";
   const std = mode !== null;
-  const mark = std ? "D.d = 1; " : "";
+  const mark = std ? "D.e++; " : "";
   const eff = (code) => `{ ${mark}${code} }`;
   const top = [];
   const tags = new Set();
@@ -108,12 +108,20 @@ function genCase(seed, ts, mode) {
     () => `if (${isK}) { throw new Error('t' + s); }`,
     () => `if (${isK} && B${S} < 2) { B${S}++; ${mark}throw new Error('once' + s); }`,
     () => eff(`B${S}++;`),
+    () => `if (${isK}) ${eff(`mv${S}++;`)}`,
+    () => `if (${isK}) ${eff(`cfg${S}.f += 'w';`)}`,
     () => `if (typeof x === 'number' && x > 0) ${eff(`cfg${S}.g++;`)}`,
   ];
   for (let i = 0; i < nPieces; i++) body.push(r.pick(pieces)());
-  if (r.chance(0.3)) body.splice(1 + r.int(body.length), 0, r.pick(effects)());
+  if (r.chance(0.45)) body.splice(1 + r.int(body.length), 0, r.pick(effects)());
   top.push(`function g${S}(v${A}) { ${r.chance(0.12) ? `if (v === '') ${eff(`B${S}++;`)} ` : ""}return typeof v + mv${S}; }`);
 
+  const shape = r.pick(["plain", "plain", "plain", "plain", "plain", "plain", "break", "return", "throw", "continue", "nested", "inner", "inner", "recursion", "generator", "generator", "await", "awaitAround"]);
+  if (shape === "inner") {
+    top.push(`function g2${S}(v${A}) { ${r.chance(0.3) ? `if (v === ${K === "NaN" ? "''" : K}) ${eff(`mv${S}++;`)} ` : ""}return { a: typeof v + mv${S} }; }`);
+    top.push(`function inner${S}(v${A}) { const q${ts ? ": any[]" : ""} = []; const w${ts ? ": any[]" : ""} = [v, v, '', v]; for (let j = 0; j < w.length; j++) q[j] = ${std ? `new Memo(MODE, { seed: ${seed}, fields: [], memoable: true }).call(g2${S}, undefined, [w[j]])` : `g2${S}(w[j])`}; return q[0].a + q[1].a + q[3].a; }`);
+    body.push(`s += inner${S}(x);`);
+  }
   const flavor = r.pick(["plain", "plain", "plain", "plain", "plain", "plain", "closurePure", "closureCounter", "nested", "holdsArg"]);
   let extra = "";
   if (flavor === "closurePure") {
@@ -129,7 +137,8 @@ function genCase(seed, ts, mode) {
   }
   body.push(`return { v: s, n: ${r.pick([`mv${S}`, "x", "s.length", "1"])}${extra} };`);
   const params = hasHint ? `x${A}, h${A}` : `x${A}`;
-  const callForm = r.pick(["direct", "direct", "direct", "value", "method"]);
+  const callForm = shape === "recursion" ? "direct" : r.pick(["direct", "direct", "direct", "direct", "direct", "direct", "value", "method"]);
+  if (shape === "recursion") body.splice(1, 0, `if (typeof x === 'number' && x > 0 && x < 4) { const d${A} = [x - 1, x - 1]; const q${ts ? ": any[]" : ""} = []; for (let j = 0; j < d.length; j++) q[j] = f${S}(d[j]${hasHint ? ", h" : ""}); s += q[0].v + q[1].v; }`);
   if (callForm === "method") {
     note("method");
     body.splice(1, 0, `s += this.base;`);
@@ -163,7 +172,7 @@ function genCase(seed, ts, mode) {
   if (r.chance(0.3)) {
     const j = r.int(len);
     note("elementGetter");
-    getters.push(`Object.defineProperty(src, ${j}, { enumerable: true, configurable: true, get() { ${std ? "LD.d = 1; " : ""}${r.pick(changes)()} return ${srcItems[j]}; } });`);
+    getters.push(`Object.defineProperty(src, ${j}, { enumerable: true, configurable: true, get() { ${std ? "D.e++; " : ""}${r.pick(changes)()} return ${srcItems[j]}; } });`);
   }
   // the loop body itself writes: the pass must see it
   let inLoop = "";
@@ -172,11 +181,16 @@ function genCase(seed, ts, mode) {
     inLoop = r.pick(changes)();
   }
 
-  const useKind = r.pick(["read", "read", "read", "read", "read", "read", "read", "written", "compared", "set", "passed", "kept", "callField"]);
-  const memoable = inLoop === "" && useKind === "read" && flavor !== "closureCounter" && flavor !== "nested";
+  const useKind = r.pick(["read", "read", "read", "read", "read", "read", "read", "read", "read", "read", "read", "written", "compared", "set", "passed", "kept", "callField"]);
+  // a generator or an await inside the loop lets code outside write between two calls: no stand-in memo there
+  const memoable = inLoop === "" && useKind === "read" && flavor !== "closureCounter" && flavor !== "nested" && shape !== "generator" && shape !== "await";
+  const J = r.int(len);
+  const lim = shape === "break" || shape === "return" || shape === "throw" ? J : len;
   const fn = callForm === "method" ? `recv${S}.m` : `f${S}`;
   const args = hasHint ? `src[i], hs[i]` : `src[i]`;
   let call = callForm === "value" ? `fv(${args})` : `${fn}(${args})`;
+  const spec0 = `{ seed: ${seed}, fields: [], memoable: ${memoable} }`;
+  if (shape === "nested") top.push(`function z${S}(v${A}) { return { v: typeof v + mv${S}, n: 1 }; }`);
   if (std) {
     const target = callForm === "value" ? "fv" : fn;
     const recvArg = callForm === "method" ? `recv${S}` : "undefined";
@@ -184,20 +198,32 @@ function genCase(seed, ts, mode) {
   }
   const loopForm = r.pick(["for", "for", "while"]);
   const run = [];
-  run.push(`function run${S}(src${A}, hs${A}) {`);
+  const kindOfRun = shape === "generator" ? "function*" : shape === "await" || shape === "awaitAround" ? "async function" : "function";
+  run.push(`${kindOfRun} run${S}(src${A}, hs${A}) {`);
   if (callForm === "value") run.push(`  const fv = ${fn};`);
   if (std) {
-    const spec = `{ fields: ${JSON.stringify([...reads])}, memoable: ${memoable} }`;
+    const spec = `{ seed: ${seed}, fields: ${JSON.stringify([...reads])}, memoable: ${memoable} }`;
     run.push(mode === "acrossloops" ? `  const M = (GM${S} ||= new Memo(MODE, ${spec}));` : `  const M = new Memo(MODE, ${spec});`);
   }
   run.push(`  const out${ts ? ": any[]" : ""} = ${r.chance(0.5) ? "new Array(src.length)" : "[]"};`);
   const stmt = `out[i] = ${call};${inLoop === "" ? "" : ` ${inLoop}`}`;
-  if (loopForm === "for") run.push(`  for (let i = 0; i < src.length; i++) { ${stmt} }`);
-  else run.push(`  let i = 0;`, `  while (i < src.length) { ${stmt} i++; }`);
+  const pre = { break: `if (i === ${J}) break;`, return: `if (i === ${J}) return 'early' + i;`, throw: `if (i === ${J}) throw new Error('out' + i);` }[shape] ?? "";
+  const post = shape === "generator" ? "if (i % 2 === 0) yield i;" : shape === "await" ? `if (i % 3 === ${J % 3}) await null;` : "";
+  const body1 = `${pre} ${stmt} ${post}`.trim();
+  if (shape === "awaitAround") run.push(`  await null;`);
+  if (shape === "continue") {
+    // the inner loop is left for the outer label
+    run.push(`  outer: for (let k = 0; k < 2; k++) {`, `    for (let i = 0; i < src.length; i++) { ${stmt} if (i === ${J}) continue outer; }`, `  }`);
+  } else if (shape === "nested") {
+    run.push(`  const tot${ts ? ": any[]" : ""} = [];`, `  for (let k = 0; k < 3; k++) {`, `    ${std && mode !== "acrossloops" ? "M.e.length = 0;" : ""}`, `    tot[k] = ${std ? `new Memo(MODE, ${spec0}).call(z${S}, undefined, [src[0]])` : `z${S}(src[0])`};`, `    for (let i = 0; i < src.length; i++) { ${stmt} }`, `    ${r.chance(0.5) ? `mv${S}++;` : ""}`, `  }`);
+  } else if (loopForm === "for") run.push(`  for (let i = 0; i < src.length; i++) { ${body1} }`);
+  else run.push(`  let i = 0;`, `  while (i < src.length) { ${body1} i++; }`);
+  if (shape === "awaitAround") run.push(`  await null;`);
   run.push(`  const seen${ts ? ": any[]" : ""} = [];`);
-  const readAll = `for (let j = 0; j < out.length; j++) { seen.push(show(out[j].v) + ',' + show(out[j].n)); }`;
+  const readAll = `for (let j = 0; j < ${lim === len ? "out.length" : lim}; j++) { seen.push(show(out[j].v) + ',' + show(out[j].n)); }`;
   const last = `out[out.length - 1]`;
-  if (useKind === "written") run.push(`  out[0].v = 'W';`, `  ${readAll}`);
+  if (shape === "break") run.push(`  ${readAll}`);
+  else if (useKind === "written") run.push(`  out[0].v = 'W';`, `  ${readAll}`);
   else if (useKind === "compared") run.push(`  ${readAll}`, `  seen.push(String(out[0] === ${last}), String(Object.is(out[0], out[1])));`);
   else if (useKind === "set") run.push(`  ${readAll}`, `  const set = new Set();`, `  for (let j = 0; j < out.length; j++) set.add(out[j]);`, `  seen.push(String(set.size));`);
   else if (useKind === "passed") run.push(`  consume(out[0]);`, `  ${readAll}`);
@@ -213,22 +239,37 @@ function genCase(seed, ts, mode) {
     if (flavor === "holdsArg") run.push(`  seen.push(show(out[0].r), show(${last}.r));`);
     if (flavor === "nested") run.push(`  out[0].o.q = 3;`, `  seen.push(show(${last}.o.q));`);
   }
-  run.push(`  return seen.join(';');`, `}`);
+  if (shape === "nested") run.push(`  for (let k = 0; k < tot.length; k++) seen.push(tot[k].v);`);
+  run.push(shape === "generator" ? `  yield seen.join(';');` : `  return seen.join(';');`, `}`);
   top.push(run.join("\n"));
   if (std && mode === "acrossloops") top.push(`let GM${S} = null;`);
 
   // ---- main: two runs with a change between them, then everything observable
-  const main = [`try {`];
+  const isAsync = shape === "await" || shape === "awaitAround";
+  const main = [isAsync ? `async function main${S}() {` : `{`, `try {`];
   const mk = () => [`  const src${ts ? ": any[]" : ""} = [${srcItems.join(", ")}];`, `  const hs${ts ? ": any[]" : ""} = [${hintItems.join(", ")}];`];
   for (let round = 0; round < 2; round++) {
     main.push(`  {`, ...mk().map((l) => "  " + l));
     for (const g of getters) main.push("    " + g);
-    main.push(`    try { console.log('${seed} r${round} ' + run${S}(src, hs)); } catch (e${A}) { console.log('${seed} r${round} threw ' + e.message); }`, `  }`);
+    const say = `console.log('${seed} r${round} ' + `;
+    const fail = `catch (e${A}) { console.log('${seed} r${round} threw ' + e.message); }`;
+    if (shape === "generator") {
+      // resumed step by step with a write from outside between steps, and sometimes dropped half way
+      const drop = r.chance(0.4) ? 1 + r.int(3) : 1000;
+      main.push(`    try { const it = run${S}(src, hs); let steps = 0; let last${A} = ''; for (;;) { const step${A} = it.next(); if (step.done) break; last = step.value; if (++steps === ${drop}) break; ${r.chance(0.7) ? r.pick(changes)() : ""} } ${say}steps + ' ' + last); } ${fail}`);
+    } else if (shape === "await") {
+      main.push(`    try { const p = run${S}(src, hs); ${r.chance(0.7) ? `await null; ${r.pick(changes)()}` : ""} ${say}(await p)); } ${fail}`);
+    } else {
+      main.push(`    try { ${say}(${isAsync ? "await " : ""}run${S}(src, hs))); } ${fail}`);
+    }
+    main.push(`  }`);
     if (round === 0 && r.chance(0.5)) main.push(`  ${r.pick(changes)()}`);
   }
-  main.push(`  console.log('${seed} eff ' + B${S} + ' ' + G${S} + ' ' + V${S} + ' ' + mv${S} + ' ' + cfg${S}.g + ' ' + L${S}.join('|'));`);
-  main.push(`} catch (e${A}) { console.log('${seed} case threw ' + e.message); }`);
+  main.push(`  console.log('${seed} eff ' + B${S} + ' ' + G${S} + ' ' + V${S} + ' ' + mv${S} + ' ' + cfg${S}.g + ' ' + cfg${S}.f + ' ' + L${S}.join('|'));`);
+  main.push(`} catch (e${A}) { console.log('${seed} case threw ' + e.message); }`, `}`);
+  if (isAsync) main.push(`CHAIN = CHAIN.then(main${S});`);
   top.push(main.join("\n"));
+  tags.add(`shape:${shape}`);
   tags.add(`use:${useKind}`);
   tags.add(`call:${callForm}`);
   tags.add(`ret:${flavor}`);
@@ -250,16 +291,18 @@ function preamble(ts, mode) {
     `}`,
     `function consume(o${A}) { o.v = 'C' + o.v; }`,
     `const KEPT${ts ? ": any[]" : ""} = [];`,
+    `let CHAIN${ts ? ": any" : ""} = Promise.resolve();`,
   ];
   if (mode !== null) {
     // the stand-in memo (runs on Node only)
     lines.push(`
-const D = { d: 0 };
-const LD = { d: 0 };
+const D = { e: 0 };
 const PROXIES = new WeakSet();
 const MODE = ${JSON.stringify(mode)};
+const hit = new Set();
+const HIT = (s) => { if (!hit.has(s)) { hit.add(s); process.stderr.write('HIT ' + s + '\\n'); } };
 class Memo {
-  constructor(mode, spec) { this.mode = mode; this.spec = spec; this.e = []; }
+  constructor(mode, spec) { this.mode = mode; this.spec = spec; this.e = []; this.seen = D.e; }
   keyOf(v) {
     const m = this.mode;
     if (typeof v === 'number') { if (v !== v) return null; return 'n' + (m !== 'negzero' && Object.is(v, -0) ? '-0' : String(v)); }
@@ -286,19 +329,16 @@ class Memo {
   }
   call(f, recv, args) {
     if (!this.spec.memoable && this.mode !== 'noescape') return Reflect.apply(f, recv, args);
-    if (LD.d) { LD.d = 0; this.e.length = 0; }
+    const keeps = this.mode === 'nopurity' || this.mode === 'noflush';
+    if (!keeps && this.seen !== D.e) this.e.length = 0;
+    this.seen = D.e;
     let key = '';
     for (const a of args) { const k = this.keyOf(a); if (k === null) { key = null; break; } key += k + ' '; }
-    if (key !== null) for (const e of this.e) if (e.key === key && e.f === f && e.recv === recv) return e.val;
-    const outer = D.d;
-    D.d = 0;
-    let val;
-    try { val = Reflect.apply(f, recv, args); }
-    catch (err) { D.d = 1; if (this.mode !== 'noflush') this.e.length = 0; throw err; }
-    const dirty = D.d;
-    D.d = outer | dirty;
-    // a call that wrote something may have changed what an earlier call read
-    if (dirty && this.mode !== 'noflush' && this.mode !== 'nopurity') this.e.length = 0;
+    if (key !== null) for (const e of this.e) if (e.key === key && e.f === f && e.recv === recv) { HIT(this.spec.seed); return e.val; }
+    const before = D.e;
+    const val = Reflect.apply(f, recv, args);
+    const dirty = D.e !== before;
+    if (dirty && !keeps) { this.e.length = 0; this.seen = D.e; }
     // a result with an object in a field is never stored: the object can be written through either copy
     const holds = typeof val === 'object' && val !== null && Object.values(val).some((o) => typeof o === 'object' && o !== null);
     if (key !== null && (!dirty || this.mode === 'nopurity') && (!holds || this.mode === 'noescape')) { this.e.push({ key, f, recv, val }); if (this.e.length > 4) this.e.shift(); }

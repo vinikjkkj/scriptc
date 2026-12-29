@@ -3,16 +3,20 @@ name: bench
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: "compiler under test (ref or sha)"
+      targets:
+        description: "JSON list of compilers under test (refs or shas)"
         type: string
         required: true
       count:
         description: "seeds per shard (4 shards)"
         type: string
         default: "250"
+      base_env:
+        description: "K=V of the pass-off build (e.g. SCRIPTC_CALLREUSE=0)"
+        type: string
+        default: ""
       pass_env:
-        description: "K=V that turns the pass on (empty = compare main with Node only)"
+        description: "K=V of the pass-on build (empty = compare the compiler with Node only)"
         type: string
         default: ""
       report_env:
@@ -35,12 +39,13 @@ jobs:
       - run: node tests/reuse-fuzz/run.mjs --standin --from 0 --count 1000 --out "$RUNNER_TEMP/standin"
 
   fuzz:
-    name: fuzz shard ${{ matrix.shard }}
+    name: fuzz ${{ matrix.target }} shard ${{ matrix.shard }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
+        target: ${{ fromJSON(inputs.targets) }}
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
@@ -49,7 +54,7 @@ jobs:
           path: fuzz
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ matrix.target }}
           path: wt
       - uses: pnpm/action-setup@v4
         with:
@@ -62,18 +67,21 @@ jobs:
       - name: Fuzz
         env:
           COUNT: ${{ inputs.count }}
+          BASE_ENV: ${{ inputs.base_env }}
           PASS_ENV: ${{ inputs.pass_env }}
           REPORT_ENV: ${{ inputs.report_env }}
+          SHARD: ${{ matrix.shard }}
         run: |
           extra=()
+          [ -n "$BASE_ENV" ] && extra+=(--base-env "$BASE_ENV")
           [ -n "$PASS_ENV" ] && extra+=(--pass-env "$PASS_ENV")
           [ -n "$REPORT_ENV" ] && extra+=(--report-env "$REPORT_ENV")
-          node fuzz/tests/reuse-fuzz/run.mjs --cli "$PWD/wt/packages/cli/dist/main.js" --from $(( ${{ matrix.shard }} * COUNT )) --count "$COUNT" --out "$RUNNER_TEMP/fuzz" "${extra[@]}" | tee result.txt
+          node fuzz/tests/reuse-fuzz/run.mjs --cli "$PWD/wt/packages/cli/dist/main.js" --from $(( SHARD * COUNT )) --count "$COUNT" --out "$RUNNER_TEMP/fuzz" "${extra[@]}" | tee result.txt
           exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: reuse-fuzz-${{ matrix.shard }}
+          name: reuse-fuzz-${{ matrix.target }}-${{ matrix.shard }}
           path: |
             result.txt
             ${{ runner.temp }}/fuzz/result.json

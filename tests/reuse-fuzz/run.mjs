@@ -24,6 +24,7 @@ const cli = opt("cli", null);
 const backends = opt("backends", "c,llvm").split(",");
 const envPair = (s) => (s ? { [s.slice(0, s.indexOf("="))]: s.slice(s.indexOf("=") + 1) } : null);
 const passEnv = envPair(opt("pass-env", null));
+const baseEnv = envPair(opt("base-env", null)) ?? {};
 const reportEnv = envPair(opt("report-env", null));
 
 mkdirSync(work, { recursive: true });
@@ -72,9 +73,12 @@ for (const ts of [false, true]) {
 }
 
 const expected = new Map();
+const totals = [0, 0, 0];
+const hits = new Set();
 async function nodeRun({ ts, seeds }, mode) {
   const r = await sh(process.execPath, [write(seeds, ts, mode)], {}, 120_000);
   if (!r.ok) throw new Error(`node failed (${mode ?? "plain"}, seeds ${seeds[0]}..): ${r.stderr.slice(0, 2000)}`);
+  if (mode === "reference") for (const m of r.stderr.matchAll(/^HIT (\d+)$/gm)) hits.add(Number(m[1]));
   return bySeed(r.stdout);
 }
 
@@ -119,23 +123,29 @@ async function compiled({ ts, seeds }, backend, env, differ, refused) {
     await compiled({ ts, seeds: seeds.slice(half) }, backend, env, differ, refused);
     return;
   }
-  const r = await sh(bin, [], {}, 120_000);
+  const r = await sh(bin, [], env, 120_000);
+  const st = /callreuse: find=(\d+) hit=(\d+) store=(\d+)/.exec(r.stderr);
+  if (st !== null) for (let k = 0; k < 3; k++) totals[k] += Number(st[k + 1]);
   const got = bySeed(r.stdout);
-  for (let i = 0; i < seeds.length; i++) {
-    const s = seeds[i];
+  const open = [];
+  for (const s of seeds) {
     if (!r.ok && !complete(got.get(s))) {
-      // the program died inside this case: report it and build the rest without it
-      differ(s, `died (${r.code}) ${r.stderr.trim().split("\n")[0]?.slice(0, 160) ?? ""}; ${firstDiff(expected.get(s), got.get(s) ?? [])}`);
-      await compiled({ ts, seeds: seeds.slice(i + 1) }, backend, env, differ, refused);
-      return;
+      open.push(s);
+      continue;
     }
     const d = firstDiff(expected.get(s), got.get(s) ?? []);
     if (d !== "same") differ(s, d);
   }
+  if (open.length === 0) return;
+  if (seeds.length === 1) return differ(seeds[0], `died (${r.code}) ${r.stderr.trim().split("\n")[0]?.slice(0, 160) ?? ""}; ${firstDiff(expected.get(seeds[0]), got.get(seeds[0]) ?? [])}`);
+  const half = Math.max(1, open.length >> 1);
+  await compiled({ ts, seeds: open.slice(0, half) }, backend, env, differ, refused);
+  await compiled({ ts, seeds: open.slice(half) }, backend, env, differ, refused);
 }
 
 async function main() {
   for (const b of batches) for (const [s, lines] of await nodeRun(b, null)) expected.set(s, lines);
+  for (const b of batches) await nodeRun(b, "reference");
   const main = [];
   const only = [];
   const refusals = [];
@@ -145,7 +155,7 @@ async function main() {
     for (const b of batches) {
       jobs.push(async () => {
         const skip = new Set();
-        await compiled(b, backend, {}, (seed, why) => (skip.add(seed), main.push({ seed, backend, ts: b.ts, why })), (seed, why) => (skip.add(seed), refusals.push({ seed, backend, ts: b.ts, why })));
+        await compiled(b, backend, baseEnv, (seed, why) => (skip.add(seed), main.push({ seed, backend, ts: b.ts, why })), (seed, why) => (skip.add(seed), refusals.push({ seed, backend, ts: b.ts, why })));
         if (passEnv === null) return;
         const rest = { ts: b.ts, seeds: b.seeds.filter((s) => !skip.has(s)) };
         await compiled(rest, backend, passEnv, (seed, why) => only.push({ seed, backend, ts: b.ts, why }), (seed, why) => only.push({ seed, backend, ts: b.ts, why: `does not build with the pass: ${why}` }));
@@ -174,8 +184,13 @@ async function main() {
     console.log(`PASS ONLY ${uniq(only)} seeds (${JSON.stringify(passEnv)})`);
     for (const x of only.slice(0, 200)) console.log(`  ${reason(x)}`);
   }
-  if (reportEnv !== null) console.log(`FIRES in ${fired.size} of ${count} seeds`);
-  writeFileSync(path.join(work, "result.json"), JSON.stringify({ from, count, backends, refusals, main, only, fired: [...fired] }, null, 1));
+  if (reportEnv !== null) {
+    const live = [...fired].filter((s) => hits.has(s));
+    console.log(`QUALIFIES in ${fired.size} of ${count} seeds; of those ${live.length} where the JS model of the rule finds a repeat to answer`);
+    console.log(`PASS ONLY among qualifying seeds: ${uniq(only.filter((x) => fired.has(x.seed)))}`);
+  }
+  if (totals[0] !== 0) console.log(`RUNTIME COUNTERS find=${totals[0]} hit=${totals[1]} store=${totals[2]}`);
+  writeFileSync(path.join(work, "result.json"), JSON.stringify({ from, count, backends, refusals, main, only, fired: [...fired], hits: [...hits] }, null, 1));
   process.exit(only.length === 0 ? 0 : 1);
 }
 
