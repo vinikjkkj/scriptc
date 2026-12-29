@@ -13,7 +13,11 @@ const RULE = { nofault: { SCR_TEXT_DROP_FAULTS: '0' }, slow: { SCR_TEXT_DROP_FAU
 const ENVS = { all: {}, ...OFF, ...RULE, slownorom: { ...RULE.slow, ...OFF.norom }, none: Object.assign({}, ...Object.values(OFF)), node: {} }
 // gap = the lab rule in the runtime under test: no repeat after the first text drop, the quiet drop after three usual gaps of silence
 ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
-const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: 'all,none,node', first: 'all,node' }
+// LAB (rootwalk): the walk stopped at marked nodes, and no pass at all inside the window
+for (const [k, v] of [['permall', 'all'], ['permg1', 'g1'], ['permdeep', 'deep']]) ENVS[k] = { SCR_LAB_PERM: v }
+ENVS.nopass = { SCR_LAB_NOPASS: '1' }
+ENVS.aa = {}
+const SETS = { lab: 'all,aa,permall,permg1,permdeep,nopass', a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: 'all,none,node', first: 'all,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 const CHAT = process.env.LAB_KIND === 'first' ? 'first' : (process.env.LAB_CHAT || 'est')
@@ -47,6 +51,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      if (l.startsWith('LABCYC')) { console.log(`${l} [${arm}]`); continue }
       if (l.startsWith('[qd]')) { if (cur === 'after' || (cur === 'pace' && msgs < 8)) console.log(`${l} [${cur} msg ${msgs}]`); continue }
       const m = l.match(/^\[(heaptrim\] window|romdrop|textdrop|idlecollect)/)
       if (m) { if (cur) { const k = `${cur}:${m[1].replace('] window', '')}`; r.lines[k] = (r.lines[k] ?? 0) + 1 } }
@@ -62,10 +67,12 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       const m = l.match(/^@@WIN (\w+) (begin|end)/)
       if (!m) continue
       if (m[2] === 'begin') {
+        if (m[1] === 'pace' && arm !== 'node') p.kill('SIGUSR2') // our own child
         cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, 5000)
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
         if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
+        if (m[1] === 'pace' && arm !== 'node') p.kill('SIGUSR2') // our own child
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.end = x }))
         clearInterval(timer); take(); cur = null
         if (rec) rec.kill('SIGINT') // our own child
@@ -94,14 +101,14 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 }
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
-const order = REP % 2 ? arms : [...arms].reverse()
+const order = process.env.LAB_KIND === 'lab' ? arms.map((_, i) => arms[(i + REP - 1) % arms.length]) : REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
-  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
+  for (const a of order) runs.push(await run(a, KIND === 'lab' ? { idle: 10, win: 110, after: 5 } : KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'lab')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
 if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)
