@@ -141,9 +141,10 @@ console.log(ra(20), rb(20), rc(20));
       writeFileSync(join(project, "package.json"), `{ "type": "module" }\n`);
       writeFileSync(join(project, "main.ts"), `import { word } from "./dep.ts";\nconsole.log(word());\n`);
       const bin = join(project, "app");
-      for (const [word, cached] of [["one", false], ["one", true], ["two", false]] as const) {
+      // the unchanged build takes the other order file, so the binary cache cannot answer for the early cache
+      for (const [word, order, cached] of [["one", rev, false], ["one", fwd, true], ["two", fwd, false]] as const) {
         writeFileSync(join(project, "dep.ts"), `export function word(): string { return "${word}"; }\n`);
-        const r = run(["build", join(project, "main.ts"), "--backend", backend, "--layout-order", rev, "-o", bin], { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1", ...(cached ? { SCRIPTC_NO_BIN_CACHE: "1" } : {}) }); // unchanged: the binary cache would answer first
+        const r = run(["build", join(project, "main.ts"), "--backend", backend, "--layout-order", order, "-o", bin], { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1" });
         expect(r.status, r.stderr).toBe(0);
         if (cached) expect(r.stderr).toMatch(hit);
         else expect(r.stderr).not.toMatch(hit);
