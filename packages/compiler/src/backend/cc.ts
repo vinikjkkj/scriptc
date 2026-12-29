@@ -3531,6 +3531,8 @@ export async function compileC(opts: CcOptions): Promise<void> {
     const h = createHash("sha256").update(cflags.join("\0")).update(cBytes);
     for (const bytes of unitBytes) h.update("\0").update(bytes);
     unitKey = h.digest("hex").slice(0, 32);
+    const d = (x: string | Buffer): string => createHash("sha256").update(x).digest("hex").slice(0, 10);
+    process.stderr.write(`UNITKEY ${unitKey.slice(0, 10)} cflags=${d(cflags.join("\0"))} c=${d(cBytes)} units=${unitBytes.map(d).join(",")}\nUNITFLAGS ${cflags.join(" ")}\n`);
   }
   if (opts.layoutProfile || (objects !== null && (unitKey !== undefined || (units.length > 1 && jobs > 1) || stripTool !== null))) {
     await mkdir(objStagingRoot(root), { recursive: true });
