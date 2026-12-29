@@ -55,7 +55,7 @@ for (let rep = 0; rep < reps; rep++) {
     const attempt = async () => {
     const pj = `${run}/pmon.json`
     const cmd = label === 'node' ? [NODE, `${APPDIR}/zapo-rest-mysql.ts`] : [bin]
-    const env = { ...process.env, RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server` }
+    const env = { ...process.env, SCR_LAB_KEEP: label === 'cand0' ? '0' : '2', RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server` }
     for (const f of [pj, `${run}/arm/http.json`, `${run}/arm/stanzas.json`, `${run}/arm/exit.json`]) rmSync(f, { force: true })
     const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, `${W}/pmon`, '-o', pj, '--', ...(label === 'node' ? nodeCommand(cmd) : cmd)], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
     writeFileSync(`${run}/arm.stdout.txt`, r.stdout.toString()); writeFileSync(`${run}/arm.stderr.txt`, r.stderr.toString().slice(-20000))
@@ -74,22 +74,26 @@ for (let rep = 0; rep < reps; rep++) {
 // --smaps: one extra run per arm (the Node arm too) under smapspeak.py, which polls VmRSS every 10 ms and keeps the /proc/<pid>/smaps snapshot at the highest VmRSS, bucketed (code, rodata, data,
 // heap(brk), anon-mmap, stack ...), plus an Rss timeline; arm.mts writes times.json (login, key share sent, first GET, spawn: ms since the arm started) to place the peak in the scenario.
 results.smaps = {}
-if (smaps) for (const a of all) {
+const smapsAll = {}
+const SMAPS_REPS = Number(process.env.SMAPS_REPS ?? 1)
+if (smaps) for (let rep = 0; rep < SMAPS_REPS; rep++) for (const a of all.map((_, i) => all[(i + rep) % all.length])) {
   const label = a.split(':')[0], bin = a.slice(a.indexOf(':') + 1)
+  if (label === 'node' && rep > 0) continue
   const db = `zapo_${label.replace(/[^a-z0-9]/gi, '')}sm`
   const c = await mysql.createConnection({ host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' })
   await c.query(`DROP DATABASE IF EXISTS ${db}`); await c.query(`CREATE DATABASE ${db}`); await c.end()
-  const run = `${out}/${label}.smaps`; mkdirSync(run, { recursive: true })
+  const run = `${out}/${label}.smaps${rep}`; mkdirSync(run, { recursive: true })
   const sj = `${run}/smaps.json`
   const cmd = label === 'node' ? [NODE, `${APPDIR}/zapo-rest-mysql.ts`] : [bin]
-  const env = { ...process.env, RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, SMAPS_STDOUT: 'inherit' }
+  const env = { ...process.env, RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, SMAPS_STDOUT: 'inherit', SCR_LAB_KEEP: label === 'cand0' ? '0' : '2' }
   const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, 'python3', `${ROOT}/harness/smapspeak.py`, sj, '--', ...cmd], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
   writeFileSync(`${run}/arm.stdout.txt`, r.stdout.toString()); writeFileSync(`${run}/arm.stderr.txt`, r.stderr.toString().slice(-20000))
   let sm = null, tm = null; try { sm = JSON.parse(readFileSync(sj, 'utf8')) } catch {}
   try { tm = JSON.parse(readFileSync(`${run}/arm/times.json`, 'utf8')) } catch {}
-  results.smaps[label] = sm ? { ...sm, times: tm } : null
-  console.error(`smaps ${label}: peak_vmrss_kb=${sm?.peak_vmrss_kb}`)
+  if (sm) (smapsAll[label] ??= [])[rep] = { ...sm, times: tm }
+  console.error(`SMAPSREP ${rep} ${label} peak=${sm?.peak_vmrss_kb} ${JSON.stringify(Object.fromEntries(Object.entries(sm?.classes ?? {}).map(([k, v]) => [k, v.Rss])))}`)
 }
+for (const [label, xs] of Object.entries(smapsAll)) { const s = xs.filter(Boolean).sort((a, b) => a.peak_vmrss_kb - b.peak_vmrss_kb); results.smaps[label] = s[Math.floor(s.length / 2)] ?? null }
 // --ir: one run per compiled arm under callgrind (the whole scenario, RR_SLOW stretches the driver's waits); <label>.callgrind.out lands in the result dir for report.mjs / reach.mjs
 results.ir = {}
 if (ir) for (const a of arms) {
@@ -107,6 +111,23 @@ if (ir) for (const a of arms) {
   console.error(`callgrind ${label}: exit=${r.status} Ir=${ok}; http requests ${(() => { try { return JSON.parse(readFileSync(`${run}/arm/http.json`, 'utf8')).length } catch { return '?' } })()}`)
 }
 const nodeRun = judge(results.runs, 'fp', good)
+// LAB: paired tables (rep by rep) of the VmHWM runs and of the smaps runs, and which runs reused a kept reservation
+{
+  const M = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? (s[(s.length - 1) >> 1] + s[s.length >> 1]) / 2 : NaN }
+  const labs = arms.map((a) => a.split(':')[0])
+  const hwm = (l, r) => results.runs.find((x) => x.label === l && x.rep === r)?.vmhwm_kb
+  const pairs = (f, l, b, n) => { const d = []; for (let r = 0; r < n; r++) { const x = f(l, r), y = f(b, r); if (x != null && y != null) d.push(x - y) } return d }
+  for (const [l, b] of [['cand', 'base'], ['cand0', 'base'], ['base2', 'base'], ['cand', 'cand0'], ['cand', 'base2'], ['cand0', 'base2']]) {
+    const d = pairs(hwm, l, b, reps)
+    console.log(`PAIR vmhwm ${l}-${b} n=${d.length} median=${M(d)} mean=${(d.reduce((a, c) => a + c, 0) / d.length).toFixed(0)} up=${d.filter((x) => x > 0).length} all=${d.join(',')}`)
+  }
+  for (const l of labs) console.log(`ARRKEEP ${l} runs_that_reused=${results.runs.filter((x) => x.label === l && spawnSync('grep', ['-rq', 'ARRKEEP first reuse', `${out}/${l}.${x.rep}`]).status === 0).length}/${reps}`)
+  const names = [...new Set(Object.values(smapsAll).flat().flatMap((s) => Object.keys(s?.classes ?? {})))]
+  const cls = (k) => (l, r) => { const s = smapsAll[l]?.[r]; return s ? (k === 'PEAK' ? s.peak_vmrss_kb : s.classes[k]?.Rss ?? 0) : null }
+  for (const k of ['PEAK', ...names]) {
+    console.log(`SPLIT ${k} median kB: ${Object.keys(smapsAll).map((l) => `${l}=${M(smapsAll[l].filter(Boolean).map((s) => k === 'PEAK' ? s.peak_vmrss_kb : s.classes[k]?.Rss ?? 0))}`).join(' ')} | paired: ${[['cand', 'base'], ['cand0', 'base'], ['base2', 'base']].map(([l, b]) => `${l}-${b}=${M(pairs(cls(k), l, b, SMAPS_REPS))}`).join(' ')}`)
+  }
+}
 // PARITYDIFF: for every compiled run that DIFFERS, print what differs against the first node run (same normalisation as fingerprint), per file: the first 12 differing
 // positions, whether the two sides hold the SAME multiset of records (ordering-only) or not (content), and the records only one side has. Log only; no verdict changes.
 const recsOf = (dir, f) => {

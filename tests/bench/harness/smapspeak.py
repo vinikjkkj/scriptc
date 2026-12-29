@@ -32,14 +32,17 @@ while p.poll() is None:
     time.sleep(0.01)
 def parse(s):
     cls = {}; cur = None; perms = ''; name = ''
+    # an anonymous rw region whose PROT_NONE tail brings it to exactly 16 MiB is a big-array reservation (SCR_ARR_VM_RESERVE)
+    heads = [(int(a, 16), int(b, 16), pm, nm.strip()) for a, b, pm, nm in re.findall(r'^([0-9a-f]+)-([0-9a-f]+) (\S+) \S+ \S+ \S+[ \t]*(.*)$', s, re.M)]
+    arr = {h[0] for h, t in zip(heads, heads[1:]) if not h[3] and h[2].startswith('rw') and not t[3] and t[2].startswith('---') and t[0] == h[1] and t[1] - h[0] == 16 << 20}
     for l in s.split('\n'):
-        m = re.match(r'^[0-9a-f]+-[0-9a-f]+ (\S+) \S+ \S+ \S+\s*(.*)$', l)
+        m = re.match(r'^([0-9a-f]+)-[0-9a-f]+ (\S+) \S+ \S+ \S+\s*(.*)$', l)
         if m:
-            perms, name = m.group(1), m.group(2).strip()
+            perms, name = m.group(2), m.group(3).strip()
             if name == '[heap]': c = 'heap(brk)'
             elif name.startswith('[stack'): c = 'stack'
             elif name.startswith('[v'): c = 'vdso/vvar'
-            elif name == '': c = 'anon-mmap'
+            elif name == '': c = 'array-reservation' if int(m.group(1), 16) in arr else 'anon-mmap'
             elif name.startswith('/'):
                 base = os.path.basename(name)
                 kind = 'main-binary' if base == os.path.basename(cmd[0]) else 'shared-libs'

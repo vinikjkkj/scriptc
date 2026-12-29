@@ -64,6 +64,8 @@ if [ "$program" = rest ]; then
     [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ] && arms+=("$side:$o/zapo-rest-mysql-$BACKEND.bin")
     # lab: a second arm of the base binary, to show the noise of one run beside the difference
     if [ "${BASE2:-0}" = 1 ] && [ "$side" = base ] && [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ]; then cp "$o/zapo-rest-mysql-$BACKEND.bin" "$o/base2.bin"; arms+=("base2:$o/base2.bin"); fi
+    # lab: the candidate binary again, run with SCR_LAB_KEEP=0 (rest-run.mjs reads the label)
+    if [ "${ARR0:-0}" = 1 ] && [ "$side" = cand ] && [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ]; then arms+=("cand0:$o/zapo-rest-mysql-$BACKEND.bin"); fi
     if [ "$LAYOUT" = order ] && [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ]; then
       SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -prof
       rc=$?; note_build "$side-prof" $rc "$o/zapo-rest-mysql-$BACKEND-prof.build.log"; [ $rc = 0 ] || continue
