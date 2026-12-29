@@ -148,14 +148,15 @@ console.log("done", acc);
       const pgoBin = join(sub, "pgo.bin");
       r = run(["build", entry, "--backend", backend, "--pgo", "--pgo-run", "{bin}", "--pgo-signal", "^ready", "-o", pgoBin]);
       expect(r.status, r.stderr).toBe(0);
-      expect(r.stderr).toMatch(/pgo: 4\/4 ordered build/);
+      // x86-64 Linux takes the recorder path (pgo-recorder.test.ts), everything else the instrumented one
+      expect(r.stderr).toMatch(process.arch === "x64" ? /pgo: 3\/3 ordered link/ : /pgo: 4\/4 ordered build/);
       expect(r.stderr).toMatch(/layout order applied/);
       expect(existsSync(orderFile)).toBe(true);
       const order = readFileSync(orderFile, "utf8");
       expect(order).toMatch(/^# scriptc layout order: \d+ functions/);
       expect(order).toMatch(/tier: last executed in epoch 1/); // the epoch signal reached the profiled program
       expect(execFileSync(pgoBin, [], { encoding: "utf8" })).toBe(want);
-      expect(existsSync(`${pgoBin}.pgo-prof`)).toBe(false); // the instrumented binary is cleaned up
+      expect(existsSync(`${pgoBin}.pgo-prof`)).toBe(false); // the profiled binary is cleaned up
       // a plain build now picks the file up, once, with the same output
       const autoBin = join(sub, "auto.bin");
       r = run(["build", entry, "--backend", backend, "-o", autoBin]);
