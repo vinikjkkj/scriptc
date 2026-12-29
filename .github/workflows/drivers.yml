@@ -154,6 +154,7 @@ jobs:
         run: |
           case " $FLAGS " in *" controls "*) node .rig/tests/lab/baselines.mjs --control ;; esac
           node .rig/tests/lab/baselines.mjs
+          echo PATCH-BEGIN; cat .baselines/order-parity.patch; echo PATCH-END
       - uses: actions/upload-artifact@v4
         if: (success() || failure()) && contains(inputs.flags, 'baselines') && matrix.os != 'windows-latest'
         with:
