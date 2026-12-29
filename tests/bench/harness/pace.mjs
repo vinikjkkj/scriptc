@@ -16,8 +16,12 @@ ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
 ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
 ENVS.one = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_ONE_RULE: '1' }
 ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
+// refault: pop = the stand-in that maps resident pages back on wake; all2 = the A/A arm; nofault/popnofault = without the fault-triggered repeat of the text drop
+ENVS.all2 = {}
+ENVS.pop = { SCR_LAB_POP: '1' }
+ENVS.popnofault = { ...ENVS.pop, ...RULE.nofault }
 const FULL = 'all,gap,gap2,one,one2,none'
-const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
+const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', s1: 'all,norom,notext,notrim,nocollect,none', s2: 'all,all2,pop,nofault,popnofault,none', trace: 'all,pop,none', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 if (KIND === 'burst') process.env.LAB_BURST = '5'
@@ -25,7 +29,15 @@ const CHAT = process.env.LAB_KIND === 'first' ? 'first' : (process.env.LAB_CHAT 
 const PROOF = process.env.LAB_PROOF === '1'
 // the bench's own peer table lives in the measured client: no group members, and only the contacts the chat uses (a new contact per message needs many)
 const PEERS = { ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1', ...(CHAT === 'est' ? { ZAPO_BENCH_CONTACTS: '5' } : {}) }
-const STATS = { SCR_HEAP_TRIM_STAT: '1', SCR_TEXT_DROP_STAT: '1', SCR_IDLE_COLLECT_STAT: '1' }
+const STATS = { SCR_LAB_ACT: '1' }
+const BPF = `BEGIN { printf("@@BPF begin\\n"); }
+kprobe:handle_mm_fault /pid == $1/ { $v = (struct vm_area_struct *)arg0; $f = $v->vm_file; $fl = $v->vm_flags; @t[tid] = nsecs; @c[tid] = $f == 0 ? "anon" : str($f->f_path.dentry->d_name.name); @x[tid] = ($fl & 4) != 0 ? 1 : ($fl & 2) != 0 ? 2 : 0; @u[tid] = (arg2 & 0x40) != 0 ? 1 : 0; }
+kretprobe:handle_mm_fault /@t[tid]/ { @fault_ns[@c[tid], @x[tid], @u[tid]] = sum(nsecs - @t[tid]); @fault_n[@c[tid], @x[tid], @u[tid]] = count(); delete(@t[tid]); }
+tracepoint:syscalls:sys_enter_madvise /pid == $1/ { @m[tid] = nsecs; @adv[tid] = args->behavior; }
+tracepoint:syscalls:sys_exit_madvise /@m[tid]/ { @madv_ns[@adv[tid]] = sum(nsecs - @m[tid]); @madv_n[@adv[tid]] = count(); delete(@m[tid]); }
+interval:s:70 { printf("@@BPF end\\n"); exit(); }
+END { clear(@t); clear(@m); clear(@c); clear(@x); clear(@u); clear(@adv); }
+`
 function sample(pid) {
   const f = readFileSync(`/proc/${pid}/stat`, 'utf8'); const a = f.slice(f.lastIndexOf(')') + 2).split(' ')
   let ns = 0, ctxv = 0, ctxn = 0, threads = 0
@@ -45,13 +57,16 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
   const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
+  const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {}, act: {} }
+  let bpf, bpfOut = '', bpfN = null, bpfDone
   const db = await dbOpen(store); const snaps = []
   let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
   const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      const am = l.match(/\[labact\] (\w+) us=(-?\d+) a=(\d+) b=(\d+)/)
+      if (am) { if (cur) { const x = ((r.act[cur] ??= {})[am[1]] ??= { n: 0, us: 0, a: 0, b: 0 }); x.n++; x.us += Number(am[2]); x.a += Number(am[3]); x.b += Number(am[4]) } continue }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -74,6 +89,12 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
         cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, KIND === 'burst' ? 1000 : 5000)
         if (cur === 'after') setTimeout(() => { try { r.quiet = sample(p.pid).rss } catch {} }, 2500)
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
+        if (KIND === 'trace' && cur === 'pace') {
+          writeFileSync(`${out}/t.bt`, BPF)
+          bpf = spawn('sudo', ['bpftrace', `${out}/t.bt`, String(p.pid)], { env: { ...process.env, BPFTRACE_MAX_STRLEN: '40' }, stdio: ['ignore', 'pipe', 'inherit'] })
+          bpf.stdout.on('data', (x) => { const s = x.toString(); bpfOut += s; if (s.includes('@@BPF begin')) bpfN = msgs; if (s.includes('@@BPF end')) r.bpfMsgs = msgs - bpfN })
+          bpfDone = new Promise((res) => bpf.on('exit', res))
+        }
         if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.end = x }))
@@ -86,6 +107,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   clearInterval(timer)
   if (rec) { if (rec.exitCode === null && rec.signalCode === null) await new Promise((res) => rec.on('exit', res)); spawnSync('bash', ['-c', `perf script -i ${out}/perf-${arm}.data 2>/dev/null | gzip > ${out}/perf-${arm}.script.gz; rm ${out}/perf-${arm}.data`], { stdio: 'inherit' }) }
   r.exit = code
+  if (bpf) { await bpfDone; r.bpf = bpfOut; console.log(`BPF ${arm}: msgs=${r.bpfMsgs}\n${bpfOut}`) }
   if (db) { await Promise.all(snaps); r.db.rows = await db.rows(); await db.close() }
   const w = r.windows.pace
   if (w?.length > 1) {
@@ -95,6 +117,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
     const d = (k) => (r.enc.end?.[k] ?? 0) - (r.enc.begin?.[k] ?? 0)
     const first = d('sent_pkmsg') + d('recv_pkmsg'), plain = d('sent_msg') + d('recv_msg')
     r.valid = Boolean(r.enc.begin && r.enc.end) && (CHAT === 'est' ? first === 0 && plain > 0 : first > 0)
+    if (r.act.pace) console.log(`ACT ${tag}: msgs=${n} per-msg ${Object.entries(r.act.pace).map(([k, x]) => `${k}:n=${(x.n / n).toFixed(2)},us=${(x.us / n).toFixed(0)},a=${(x.a / x.n).toFixed(0)},b=${(x.b / x.n).toFixed(0)}`).join(' ')}`)
     console.log(`ENC ${tag}: chat=${CHAT} msgs=${n} sent first-contact=${d('sent_pkmsg')} plain=${d('sent_msg')} received first-contact=${d('recv_pkmsg')} plain=${d('recv_msg')} ${r.valid ? 'VALID' : 'INVALID'}`)
     const i = r.windows.idle
     if (i?.length > 1) console.log(`IDLE ${tag}: ${((i.at(-1).sched - i[0].sched) / ((i.at(-1).at - i[0].at) / 60000)).toFixed(0)} ms/min over ${((i.at(-1).at - i[0].at) / 1000).toFixed(0)} s, rss=${i.at(-1).rss}kB`)
@@ -112,10 +135,12 @@ const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
+} else if (KIND === 'trace') {
+  for (const a of order) runs.push(await run(a, { idle: 0, win: 85, stats: true, after: 2 }))
 } else {
-  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
+  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : 125, after: 15 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of order.filter((x) => x !== 'node' && x !== 'all2' && KIND !== 'd' && KIND !== 'burst' && REP === 1)) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
 if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)

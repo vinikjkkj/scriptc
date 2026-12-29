@@ -201,13 +201,14 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3]
-        gap: ["1000", "5000"]
+        rep: [1, 2, 3, 4]
+        gap: ["5000"]
         dir: [send, recv]
-        kind: [est, burst]
+        kind: [s1, s2, trace]
         exclude:
-          - { kind: burst, gap: "5000" }
-          - { kind: burst, program: messaging-redis }
+          - { kind: trace, rep: 2 }
+          - { kind: trace, rep: 3 }
+          - { kind: trace, rep: 4 }
     services:
       redis:
         image: redis:8
@@ -285,13 +286,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Tools (perf for the stacks job)
-        if: ${{ matrix.kind == 'perf' }}
+      - name: Tools (bpftrace for the trace jobs)
+        if: ${{ matrix.kind == 'trace' }}
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
+          sudo apt-get install -y -q bpftrace
+          bpftrace --version
       - uses: actions/download-artifact@v4
         with:
           name: pace-${{ matrix.program }}-bin
