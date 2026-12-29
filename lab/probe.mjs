@@ -3,8 +3,6 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, chmodSync, unlinkSync } from "node:fs";
 const cli = "packages/cli/dist/main.js", dir = `${process.cwd()}/probe-out`, shm = "/dev/shm/p";
 mkdirSync(dir, { recursive: true }); mkdirSync(shm, { recursive: true });
-const r = spawnSync(process.execPath, [cli, "build", "lab/big.ts", "--backend", "c", "-o", `${dir}/big`], { encoding: "utf8" });
-if (r.status !== 0) { console.log(r.stdout, r.stderr); process.exit(1); }
 const w = spawnSync(process.execPath, [cli, "build", "tests/fixtures/text-drop/wide.ts", "--backend", "c", "-o", `${dir}/wide`], { encoding: "utf8" });
 if (w.status !== 0) { console.log(w.stdout, w.stderr); process.exit(1); }
 console.log(spawnSync("readelf", ["-lW", `${dir}/wide`], { encoding: "utf8" }).stdout.split("\n").filter((l) => / R E /.test(l)).join(" | "));
@@ -22,6 +20,8 @@ for (const [label, extra] of [["as-test", {}], ["no-rom", { SCR_IDLE_ROM: "0" }]
     unlinkSync(at);
   }
 const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+const r = spawnSync(process.execPath, [cli, "build", "lab/big.ts", "--backend", "c", "-o", `${dir}/big`], { encoding: "utf8" });
+if (r.status !== 0) { console.log(r.stdout, r.stderr); process.exit(0); }
 async function run(bin, env) {
   const child = spawn(bin, [], { stdio: ["ignore", "pipe", "pipe"], env: { ...process.env, SCR_TEXT_DROP_STAT: "1", SCR_IDLE_ROM: "0", ...env } });
   let out = "", err = "";

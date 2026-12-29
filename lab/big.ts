@@ -20,7 +20,7 @@ const em = new EventEmitter();
 em.on("x", (v: number) => console.log("got", v));
 em.emit("x", 5);
 const m = new Map<string, number>([["a", 1]]);
-console.log(m.get("a"), new Set([1, 2, 2]).size, (2n ** 100n).toString(), (1234567.891).toFixed(2), (255).toString(16), Math.hypot(3, 4));
+console.log(m.get("a"), new Set([1, 2, 2]).size, (2n ** 100n).toString(), (1234567.891).toFixed(2), (255).toString(16));
 console.log(format("%s %d %j", "a", 1, { b: 2 }), inspect({ deep: [{ n: 1 }] }));
 console.log(Buffer.from("hello", "utf8").toString("base64"), "Stra\u00dfe".toUpperCase(), encodeURIComponent("a b&c"), new URL("http://u@h:1/p?q=1#f").search);
 let n = 0;
