@@ -1779,6 +1779,8 @@ typedef struct ScrArr {
 _Noreturn void scr_arr_trap_tombstone(const ScrArr *a, size_t i);
 /* Room for exactly len + src->len + after slots before a spread copies `src` into a literal. */
 void scr_arr_reserve_spread(ScrArr *a, const ScrArr *src, uint32_t after);
+/* Unmaps the big-array reservations kept for reuse (scr_array.c). */
+void scr_arr_vm_drop_kept(void);
 ScrArr *scr_arr_new(ScrElemKind elem, size_t initial_cap); /* returns +1 */
 ScrArr *scr_arr_new_zeros(double n); /* returns +1: a number[] of n (an already validated length) zeros */
 void scr_arr_set_holes(ScrArr *a, double n); /* a fresh empty ref array takes n holes (an already validated length) */
