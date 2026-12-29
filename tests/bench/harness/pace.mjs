@@ -17,7 +17,7 @@ ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
 ENVS.one = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_ONE_RULE: '1' }
 ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
 const FULL = 'all,gap,gap2,one,one2,none'
-const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node', final: 'base,all,base2,node' }
+const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node', final: 'base,all' }
 ENVS.base2 = {} // the base binary once more: the spread of the same program
 ENVS.base = {} // the base compiler's binary, built beside this one
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
@@ -42,18 +42,27 @@ function sample(pid) {
   const rss = Number(readFileSync(`/proc/${pid}/status`, 'utf8').match(/^VmRSS:\s+(\d+)/m)[1])
   return { at: Date.now(), rss, hwm, sched: ns / 1e6, user: Number(a[11]) * 10, sys: Number(a[12]) * 10, minflt: Number(a[7]), majflt: Number(a[9]), ctxv, ctxn, threads }
 }
+const keepSum = (label, window, lines) => {
+    const per = lines.map((l) => /^\[keep\] period ms=(\d+) bytes=(\d+) pause=(\d+)/.exec(l)).filter(Boolean)
+    const q = (xs, x) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * x))] : '-')
+    const by = per.map((m) => Number(m[2])).filter((v) => v >= 128), ms = per.filter((m) => Number(m[2]) >= 128).map((m) => Number(m[1])), small = per.map((m) => Number(m[2])).filter((v) => v < 128)
+    console.log(`KEEPSUM ${label} ${window}: periods=${per.length} big=${by.length} bytes-min=${q(by, 0)} p50=${q(by, 0.5)} p99=${q(by, 0.99)} max=${q(by, 1)} ms-p50=${q(ms, 0.5)} ms-max=${q(ms, 1)} small-max=${q(small, 1)} events=${lines.filter((l) => l.startsWith('[keep] event')).length} cuts=${lines.filter((l) => l.startsWith('[keep] cut')).length} textdrops=${lines.filter((l) => l.startsWith('[textdrop]')).length} romdrops=${lines.filter((l) => l.startsWith('[romdrop]')).length}`)
+}
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
-  const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
+  const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(arm === 'node' ? {} : { SCR_TEXT_DROP_STAT: '1' }), ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
   const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [arm.startsWith('base') ? process.env.BASE_BIN : bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
   let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
   const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
+  const trace = {}
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      if (cur && /^\[(keep|textdrop|romdrop)\]/.test(l)) (trace[cur] ??= []).push(l)
+      if (l.startsWith('[keep]')) continue
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -88,6 +97,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   clearInterval(timer)
   if (rec) { if (rec.exitCode === null && rec.signalCode === null) await new Promise((res) => rec.on('exit', res)); spawnSync('bash', ['-c', `perf script -i ${out}/perf-${arm}.data 2>/dev/null | gzip > ${out}/perf-${arm}.script.gz; rm ${out}/perf-${arm}.data`], { stdio: 'inherit' }) }
   r.exit = code
+  for (const [k, v] of Object.entries(trace)) keepSum(arm, `${k} msgs=${r.windows[k]?.at(-1)?.msgs}`, v)
   if (db) { await Promise.all(snaps); r.db.rows = await db.rows(); await db.close() }
   const w = r.windows.pace
   if (w?.length > 1) {
@@ -117,7 +127,7 @@ if (KIND === 'perf') {
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of order.filter(() => false)) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
 if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)

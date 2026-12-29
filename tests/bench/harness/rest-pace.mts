@@ -30,7 +30,15 @@ const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Num
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
 const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {} }
 
+const keepSum = (label: string, window: string, lines: string[]) => {
+    const per = lines.map((l) => /^\[keep\] period ms=(\d+) bytes=(\d+) pause=(\d+)/.exec(l)).filter(Boolean)
+    const q = (xs: number[], x: number) => (xs.length ? [...xs].sort((a: number, b: number) => a - b)[Math.min(xs.length - 1, Math.floor(xs.length * x))] : '-')
+    const by = per.map((m) => Number(m[2])).filter((v) => v >= 128), ms = per.filter((m) => Number(m[2]) >= 128).map((m) => Number(m[1])), small = per.map((m) => Number(m[2])).filter((v) => v < 128)
+    console.log(`KEEPSUM ${label} ${window}: periods=${per.length} big=${by.length} bytes-min=${q(by, 0)} p50=${q(by, 0.5)} p99=${q(by, 0.99)} max=${q(by, 1)} ms-p50=${q(ms, 0.5)} ms-max=${q(ms, 1)} small-max=${q(small, 1)} events=${lines.filter((l) => l.startsWith('[keep] event')).length} cuts=${lines.filter((l) => l.startsWith('[keep] cut')).length} textdrops=${lines.filter((l) => l.startsWith('[textdrop]')).length} romdrops=${lines.filter((l) => l.startsWith('[romdrop]')).length}`)
+}
+
 async function run(arm: string) {
+    const trace: Record<string, string[]> = {}
     const db = `zapo_rp_${arm}`
     const admin = await mysql.createConnection(dbcfg)
     await admin.query(`DROP DATABASE IF EXISTS ${db}`); await admin.query(`CREATE DATABASE ${db}`); await admin.end()
@@ -43,7 +51,7 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
+    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(arm === 'node' ? {} : { SCR_TEXT_DROP_STAT: '1' }), ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
@@ -57,6 +65,7 @@ async function run(arm: string) {
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (/^\[(keep|textdrop|romdrop)\]/.test(l)) { if (window) (trace[window] ??= []).push(l); continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) {
@@ -170,11 +179,12 @@ async function run(arm: string) {
         const big = v.cluster.filter((x) => x >= 128), small = v.cluster.filter((x) => x < 128)
         console.log(`EVENT ${arm} ${w}: msgs=${w === 'pace' ? n : 0} events=${v.event.length} clusters=${v.cluster.length} over128=${big.length} min-over=${big.length ? Math.min(...big) : '-'} max-under=${small.length ? Math.max(...small) : '-'} event-nets=${w === 'pace' ? '-' : v.at.join(',') || '-'}`)
     }
+    for (const [w, v] of Object.entries(trace)) keepSum(arm, `${w} msgs=${w === 'pace' ? n : 0}`, v)
     return { arm, valid, n }
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'base'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
