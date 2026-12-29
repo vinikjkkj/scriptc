@@ -6,7 +6,7 @@ const win = process.platform === "win32";
 const cli = resolve("packages/cli/dist/main.js");
 const out = resolve(".flk");
 mkdirSync(out, { recursive: true });
-const serial = Number(process.env.SERIAL || 30), parallel = Number(process.env.PARALLEL || 96), wide = Number(process.env.WIDE || 8);
+const serial = 50, parallel = 800, wide = 12;
 const programs = [
   { file: "tests/corpus/26736-http-server-pipelined-requests-run-as-they-arrive.ts", line: /drops the socket/ },
   { file: "tests/lab-run/n26736.ts", line: /drops the socket/ },
@@ -22,7 +22,8 @@ const run = (cmd) => new Promise((done) => {
   p.stderr.on("data", () => {});
   p.on("close", (code, sig) => done({ o, code: code ?? sig }));
 });
-for (const prog of programs) {
+// the first run of this lane ran out of its hour on Linux before 27714
+for (const prog of programs.filter((p) => win ? false : p.file.includes("27714"))) {
   const name = basename(prog.file, ".ts").slice(0, 12);
   const arms = [["node", [process.execPath, prog.file]]];
   for (const [arm, flags] of [["c", ["--backend", "c"]], ["llvm", ["--backend", "llvm"]], ...(win ? [] : [["llvm-san", ["--backend", "llvm", "--sanitize"]]])]) {
