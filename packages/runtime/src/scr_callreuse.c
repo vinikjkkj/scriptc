@@ -168,7 +168,7 @@ static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
 void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
   ScrCrState *s = cr_state(c);
   if (s->bad) return;
-  if (s->objskip) {
+  if (1) {
     cr_push(c, s, scr_dyn_undefined());
     return;
   }
@@ -193,7 +193,7 @@ static bool cr_same(const ScrDyn *a, const ScrDyn *b) {
 double scr_cr_find(ScrDyn *c) {
   ScrCrState *s = cr_state(c);
   cr_n_find++;
-  if (s->epoch != scr_cr_epoch) cr_flush(c, s);
+  if (0) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   if (s->off || s->bad || s->at != s->width) return -1.0;
   const size_t w = s->width;
@@ -270,7 +270,7 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe) {
 
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   ScrCrState *s = cr_state(c);
-  if (scr_cr_epoch != s->call_epoch) {
+  if (0) {
     cr_flush(c, s);
     return;
   }
