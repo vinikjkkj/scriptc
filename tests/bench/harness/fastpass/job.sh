@@ -60,6 +60,11 @@ case "$kind" in
     cat "$O/patch.log"
     FEONLY=1 node "${NODEF[@]}" --import "$H/preload.mjs" --import "$H/reads.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/reads.log" 2>&1
     echo "reads rc=$?"; grep -E '^(RPPHASE|READS)' "$O/reads.log"; tail -3 "$O/reads.log" ;;
+  walks)
+    export SCRIPTC_NO_CACHE=1
+    python3 "$H/patch-walks.py" "$WT" || exit 1
+    FEONLY=1 node "${NODEF[@]}" --import "$H/preload.mjs" --import "$H/walks.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/walks.log" 2>&1
+    echo "walks rc=$?"; grep -E '^(RPPHASE|WALK)' "$O/walks.log"; tail -3 "$O/walks.log" ;;
   census)
     export SCRIPTC_NO_CACHE=1
     python3 "$H/patch-dist.py" "$WT" || exit 1
