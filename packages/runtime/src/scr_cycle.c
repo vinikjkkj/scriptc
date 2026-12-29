@@ -2110,6 +2110,21 @@ static size_t scr_cyc_floor = 0;
 size_t scr_cyc_ext_alloc = 0;  /* bytes of Buffer and large string storage ever allocated (scr_bytes.c, scr_string.c) */
 size_t scr_cyc_backoff = 1;
 static size_t scr_cyc_grown_at = 0, scr_cyc_ext_at_pass = 0, scr_cyc_visits = 0;
+/* LAB (rootwalk): passes and visits, printed at the first pass after each SIGUSR2 */
+#include <signal.h>
+static unsigned long long scr_lab_visits = 0, scr_lab_passes = 0;
+static volatile sig_atomic_t scr_lab_sig = 0;
+static int scr_lab_seen = 0;
+#ifndef _WIN32
+static void scr_lab_on(int s) { (void)s; scr_lab_sig++; }
+__attribute__((constructor)) static void scr_lab_install(void) {
+  struct sigaction sa;
+  __builtin_memset(&sa, 0, sizeof sa);
+  sa.sa_handler = scr_lab_on;
+  sa.sa_flags = SA_RESTART;
+  sigaction(SIGUSR2, &sa, NULL);
+}
+#endif
 
 /* ── the event loop's between-turns pass ──────────────────────
  * The loop calls this every time the ready queue drains (scr_loop_run's
@@ -2455,6 +2470,7 @@ static void scr_collect_white(void *obj) {
 static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
   scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
+  scr_lab_visits += scr_cyc_visits;
   scr_cyc_visits = 0;
   scr_cyc_grown_at = (scr_cyc_live - scr_nwhite) / 8u * 9u;
   scr_cyc_ext_at_pass = scr_cyc_ext_alloc;
@@ -2468,6 +2484,11 @@ static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
+  if (scr_lab_sig != scr_lab_seen) {
+    scr_lab_seen = scr_lab_sig;
+    fprintf(stderr, "LABCYC sig=%d passes=%llu visits=%llu\n", scr_lab_seen, scr_lab_passes, scr_lab_visits);
+  }
+  scr_lab_passes++;
   SCR_CS_PASS_BEGIN();
 
   /* markRoots: keep live candidates (still purple), drop the rest — an
