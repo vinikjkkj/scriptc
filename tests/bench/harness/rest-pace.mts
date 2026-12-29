@@ -2,7 +2,8 @@
  * One arm = one app process: pair a session, open established chats with 5 contacts (both sides past the pre-key stage), warm, then
  *   idle window (only the client's own keepalives), paced window (send = POST sendText and the contact decrypts it; recv = the contact sends),
  *   silent window. Arms are env switches of the same binary, plus Node. Env: ZAPO_FAKE_SERVER, REST_APPDIR, LAB_GAP, LAB_DIR, LAB_KIND (meas | ctl), REP. */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { stmtSnap, stmtDiff } from './stmt.mjs'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -28,9 +29,10 @@ const mysql = createRequire(APPDIR + '/package.json')('mysql2/promise')
 const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' }
 
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
-const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {}, code: { SCR_IDLE_KEEP_CODE: '1' } }
+const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {}, first: {}, first2: {}, est: {}, nodeest: {}, code: { SCR_IDLE_KEEP_CODE: '1' } }
 
 async function run(arm: string) {
+    const est = arm.endsWith('est')
     const db = `zapo_rp_${arm}`
     const admin = await mysql.createConnection(dbcfg)
     await admin.query(`DROP DATABASE IF EXISTS ${db}`); await admin.query(`CREATE DATABASE ${db}`); await admin.end()
@@ -47,7 +49,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' || arm === 'code' ? process.env.LAB_BIN! : exe]
+    const cmd = arm.startsWith('node') ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' || arm === 'code' ? process.env.LAB_BIN! : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     const qd: Record<string, { event: number[]; cluster: number[]; at: string[] }> = {}
@@ -105,12 +107,15 @@ async function run(arm: string) {
     const received = async () => (await req('GET', '/s/s1/health')).counts.received as number
 
     const peers: any[] = []
-    for (let i = 0; i < 5; i++) peers.push(await server.createFakePeer({ jid: `55118${String(10000000 + i)}@s.whatsapp.net` }, pipeline))
+    for (let i = 0; est && i < 5; i++) peers.push(await server.createFakePeer({ jid: `55118${String(10000000 + i)}@s.whatsapp.net` }, pipeline))
     let inbound = await received()
     let firstContact = 0, sent = 0
     const lat: number[] = []
+    // first contact: a peer this session never saw, made before the message is timed
+    let made = 0
+    const contact = async (i: number) => (est ? peers[i % 5] : server.createFakePeer({ jid: `55119${String(10000000 + made++)}@s.whatsapp.net` }, pipeline))
     const send = async (i: number, timed: boolean) => {
-        const peer = peers[i % 5]
+        const peer: any = await contact(i)
         const got = peer.expectMessage({ timeoutMs: 30000 })
         const t = performance.now()
         await req('POST', '/s/s1/message/sendText', { to: peer.jid, text: `pace ${i}` })
@@ -119,8 +124,8 @@ async function run(arm: string) {
         if (r.encType === 'pkmsg') firstContact++
         sent++
     }
-    const recv = async (i: number) => { await peers[i % 5].sendConversation(`pace ${i}`); inbound++ }
-    for (let i = 0; i < 5; i++) { await send(i, false); await recv(i) }
+    const recv = async (i: number) => { await (await contact(i) as any).sendConversation(`pace ${i}`); inbound++ }
+    for (let i = 0; est && i < 5; i++) { await send(i, false); await recv(i) }
     await until(async () => (await received()) >= inbound, 30000, 'replies received')
     for (let i = 0; i < 20; i++) await (DIR === 'send' ? send(i, false) : recv(i))
     await until(async () => (await received()) >= inbound, 30000, 'warm received')
@@ -139,6 +144,11 @@ async function run(arm: string) {
     const a = sample()
     const rss: number[] = [a.rss]
     const timer = setInterval(() => { try { rss.push(sample().rss) } catch {} }, 5000)
+    let tool: any = null, myc: any = null, sa: any = null
+    if (KIND === 'perf') {
+        myc = await mysql.createConnection(dbcfg); sa = await stmtSnap(myc)
+        tool = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm.startsWith('node') ? 'fp' : 'dwarf', '-o', `${OUT}/perf-${arm}.data`, '-p', String(app.pid)], { stdio: 'inherit' })
+    }
     const end = performance.now() + winS * 1000
     let n = 0
     while (performance.now() < end) {
@@ -148,6 +158,12 @@ async function run(arm: string) {
     }
     clearInterval(timer)
     const b = sample()
+    if (tool) {
+        tool.kill('SIGINT') // our own child
+        if (tool.exitCode === null && tool.signalCode === null) await new Promise((r) => tool.on('exit', r))
+        stmtDiff(arm, sa, await stmtSnap(myc), n); await myc.end()
+        spawnSync('bash', ['-c', `perf script -i ${OUT}/perf-${arm}.data 2>/dev/null | gzip > ${OUT}/perf-${arm}.script.gz; rm ${OUT}/perf-${arm}.data`], { stdio: 'inherit' })
+    }
     window = 'after'
     const at: Record<string, number> = {}
     let done = 0
@@ -163,7 +179,8 @@ async function run(arm: string) {
     await server.stop()
 
     const q = (x: number) => (lat.length ? [...lat].sort((u, v) => u - v)[Math.min(lat.length - 1, Math.floor(lat.length * x))]!.toFixed(1) : '-')
-    const valid = firstContact === 0 && delivered === n && exited === 0
+    // received first contact is by construction (a new peer a message); sent is counted from the envelope type
+    const valid = (est ? firstContact === 0 : DIR === 'send' ? firstContact === n : true) && delivered === n && exited === 0
     console.log(`RUN ${arm}: exit=${exited} msgs=${n} delivered=${delivered} first-contact=${firstContact} sched=${(b.sched - a.sched).toFixed(0)}ms per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(rss.reduce((s, x) => s + x, 0) / rss.length)}kB hwm0=${idle0.hwm}kB quiet2s5=${quiet}kB s6=${at[6]}kB s8=${at[8]}kB s10=${at[10]}kB silent=${after.rss}kB peak=${after.hwm}kB p50=${q(0.5)} p99=${q(0.99)} ${valid ? 'VALID' : 'INVALID'}`)
     console.log(`IDLE ${arm}: ${((idle1.sched - idle0.sched) / (idleS / 60)).toFixed(0)} ms/min over ${idleS} s, rss=${idle1.rss}kB`)
     for (const [w, v] of Object.entries(qd)) {
@@ -174,7 +191,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = process.env.LAB_ARMS ? process.env.LAB_ARMS.split(',') : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'code', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = process.env.LAB_ARMS ? process.env.LAB_ARMS.split(',') : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['first', 'first2', 'node'] : KIND === 'perf' ? ['first', 'est', 'node', 'nodeest'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 const turn = (REP - 1) % arms.length
 for (const a of [...arms.slice(turn), ...arms.slice(0, turn)]) runs.push(await run(a))
