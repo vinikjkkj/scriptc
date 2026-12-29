@@ -72,6 +72,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -176,6 +177,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
       - name: Lab pace (build)
+        if: matrix.program != 'rest'
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
@@ -183,21 +185,32 @@ jobs:
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
-      - name: Lab keep the generated C
-        run: gzip -c bench-work/out/cand/*.c > bench-work/out/cand/program.c.gz; ls -l bench-work/out/cand
-      - uses: actions/upload-artifact@v4
-        if: always()
+      # LAB: the REST binary of the run that built it (same target) instead of building it again
+      - uses: actions/download-artifact@v4
+        if: matrix.program == 'rest'
         with:
-          name: pace-${{ matrix.program }}-c
-          path: bench-work/out/cand/program.c.gz
+          name: pace-rest-bin
+          path: bench-work/out/cand
+          run-id: 52517997734
+          github-token: ${{ github.token }}
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
           name: pace-${{ matrix.program }}-bin
           path: |
             bench-work/out/cand/*.bin
           if-no-files-found: error
           retention-days: 14
+      - name: Lab keep the generated C, when a build left it
+        if: matrix.program != 'rest'
+        run: |
+          c=$(find bench-work/out/cand scc-cache -name '*.c' -size +3M -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
+          if [ -n "$c" ]; then echo "C: $c"; gzip -c "$c" > bench-work/out/cand/program.c.gz; else echo "no generated C kept"; fi
+      - uses: actions/upload-artifact@v4
+        if: matrix.program != 'rest'
+        with:
+          name: pace-${{ matrix.program }}-c
+          path: bench-work/out/cand/program.c.gz
+          if-no-files-found: ignore
 
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
