@@ -17,7 +17,9 @@ ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
 for (const [k, v] of [['permall', 'all'], ['permg1', 'g1'], ['permdeep', 'deep']]) ENVS[k] = { SCR_LAB_PERM: v }
 ENVS.nopass = { SCR_LAB_NOPASS: '1' }
 ENVS.aa = {}
-const SETS = { lab: 'all,aa,permall,permg1,permdeep,nopass', a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: 'all,none,node', first: 'all,node' }
+ENVS.base = {}
+ENVS.base2 = {}
+const SETS = { lab: 'all,base,base2', a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: 'all,none,node', first: 'all,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 const CHAT = process.env.LAB_KIND === 'first' ? 'first' : (process.env.LAB_CHAT || 'est')
@@ -42,7 +44,7 @@ function sample(pid) {
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
-  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
+  const [cmd, args] = arm.startsWith('base') ? [process.env.LAB_BASE_BIN, []] : arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {} }
   const db = await dbOpen(store); const snaps = []

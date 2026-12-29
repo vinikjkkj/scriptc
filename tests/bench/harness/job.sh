@@ -35,8 +35,9 @@ if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
-  if [ "$PACE" = build ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain; exit $?; fi
+  if [ "$PACE" = build ]; then side=${LAB_SIDE:-cand}; SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/$side" plain; exit $?; fi
   bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
+  [ -f "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" ] && { export LAB_BASE_BIN=$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin; chmod +x "$LAB_BASE_BIN"; }
   $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
