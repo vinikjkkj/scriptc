@@ -13,26 +13,25 @@ const show = (label: string, o: any, names: string[]): void => {
 const names = ["own", "shared", "nothing", "hidden", "acc", "viaProto", "lastNeed", "lastTotal", "length", "0", "toString", "constructor"];
 
 // a constructed object: defaults on the prototype, as a generated message has them
-const Message: any = function (this: any, n: number) {
-  const self: any = this;
-  self.own = n;
-};
-Message.prototype.shared = null;
-Message.prototype.viaProto = "p";
-const m: any = new Message(1);
+function Message(): void {}
+(Message as any).prototype.shared = null;
+(Message as any).prototype.viaProto = "p";
+const m: any = new (Message as any)();
+m.own = 1;
 show("message", m, names.slice(0, 7));
-console.log(m.shared === null, m.shared == null, m.nothing === undefined, m.constructor === Message);
-Message.prototype.nothing = "now on the prototype";
+console.log(m.shared === null, m.shared == null, m.nothing === undefined, m.constructor === (Message as any));
+(Message as any).prototype.nothing = "now on the prototype";
 console.log(m.nothing, "nothing" in m);
-delete Message.prototype.nothing;
+delete (Message as any).prototype.nothing;
 console.log(typeof m.nothing);
 m.shared = "now own";
-console.log(m.shared, Message.prototype.shared);
+console.log(m.shared, (Message as any).prototype.shared);
 
 // hidden members and accessors of the object itself, over a prototype that names them too
-const over: any = new Message(2);
-Message.prototype.hidden = "wrong: the object's own comes first";
-Message.prototype.acc = "wrong: the object's own comes first";
+const over: any = new (Message as any)();
+over.own = 2;
+(Message as any).prototype.hidden = "wrong: the object's own comes first";
+(Message as any).prototype.acc = "wrong: the object's own comes first";
 Object.defineProperty(over, "hidden", { value: "own hidden", enumerable: false });
 let reads = 0;
 Object.defineProperty(over, "acc", { get: () => ++reads, enumerable: true, configurable: true });
