@@ -52,7 +52,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const app = node ? spawn(process.execPath, [...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(exe, [], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const app = node ? spawn(process.execPath, [...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(process.env['BIN_' + arm] ?? exe, [], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let full = 0, drops = 0, flooding = false
     const tags: Record<string, number> = {}
     const encCounts = (): Record<string, number> => ({ ...((globalThis as any).__labEnc ?? {}) })
@@ -184,5 +184,6 @@ async function run(arm: string) {
 }
 process.on('uncaughtException', (e) => { console.log(`UNCAUGHT ${e.message.slice(0, 200)}`) })
 const arms = process.env.LAB_ARMS!.split(',')
-for (const a of REP % 2 ? arms : [...arms].reverse()) await run(a)
+const turned = [...arms.slice(Number(REP) % arms.length), ...arms.slice(0, Number(REP) % arms.length)]
+for (const a of Number(REP) % 2 ? turned : [...turned].reverse()) await run(a)
 process.exit(process.exitCode ?? 0)

@@ -60,8 +60,16 @@ export async function measure({ pid, rx, ahead, srv, db, perfArm, out, secs, nod
   let aheadSum = 0, aheadN = 0
   const at = setInterval(() => { aheadSum += ahead(); aheadN++ }, 100)
   const a = sample(pid), r0 = rx(), s0 = srv()
+  const counter = process.env.LAB_INSTR ? spawn('perf', ['stat', '-e', 'instructions:u', '-x', ';', '-o', `${out}.instr`, '-p', String(pid)], { stdio: 'inherit' }) : null
   for (let i = 0; i < 3; i++) { await sleep((secs - 8) * 1000 / 3); if (db) await db.snap() }
   const b = sample(pid), r1 = rx(), s1 = srv()
+  let instr = null
+  if (counter) {
+    counter.kill('SIGINT') // our own child
+    if (counter.exitCode === null && counter.signalCode === null) await new Promise((res) => counter.on('exit', res))
+    const row = spawnSync('cat', [`${out}.instr`], { encoding: 'utf8' }).stdout.split('\n').find((l) => l.includes('instructions'))
+    instr = row ? Number(row.split(';')[0]) || null : null
+  }
   clearInterval(at)
   if (perf) {
     perf.kill('SIGINT') // our own child
@@ -70,5 +78,5 @@ export async function measure({ pid, rx, ahead, srv, db, perfArm, out, secs, nod
   }
   const d = db ? await db.stop() : null
   const wall = b.at - a.at, frames = r1 - r0
-  return { frames, serverCore: (s1 - s0) / wall, aheadMean: aheadSum / aheadN, perS: frames / wall * 1000, cpuMsFrame: (b.cpu - a.cpu) / frames, core: (b.cpu - a.cpu) / wall, sysShare: (b.sys - a.sys) / Math.max(1, b.sys - a.sys + b.user - a.user), minfltPerS: (b.minflt - a.minflt) / wall * 1000, majflt: b.majflt - a.majflt, peakKb: b.hwm, ...(d ? { db: { ...d, stmtPerFrame: d.execs / frames } } : {}) }
+  return { instrFrame: instr === null ? null : instr / (r1 - r0), frames, serverCore: (s1 - s0) / wall, aheadMean: aheadSum / aheadN, perS: frames / wall * 1000, cpuMsFrame: (b.cpu - a.cpu) / frames, core: (b.cpu - a.cpu) / wall, sysShare: (b.sys - a.sys) / Math.max(1, b.sys - a.sys + b.user - a.user), minfltPerS: (b.minflt - a.minflt) / wall * 1000, majflt: b.majflt - a.majflt, peakKb: b.hwm, ...(d ? { db: { ...d, stmtPerFrame: d.execs / frames } } : {}) }
 }

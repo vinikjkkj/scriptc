@@ -6,7 +6,8 @@ const program = process.argv[2]
 const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const store = program.replace('messaging-', ''), SIZE = Number(process.env.LAB_SIZE), W = Number(process.env.LAB_BACKLOG), REP = Number(process.env.REP), SECS = 30
 const arms = process.env.LAB_ARMS.split(',')
-const order = REP % 2 ? arms : [...arms].reverse()
+const turned = [...arms.slice(Number(REP) % arms.length), ...arms.slice(0, Number(REP) % arms.length)]
+const order = Number(REP) % 2 ? turned : [...turned].reverse()
 for (const arm of order) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const node = arm.startsWith('node'), perfArm = arm.endsWith('-perf')
@@ -16,7 +17,7 @@ for (const arm of order) {
     LAB_CHAT: 'est', LAB_DIR: 'recv', LAB_IDLE_S: '0', LAB_AFTER_S: '0', LAB_WARM: '40', LAB_SETTLE_S: '5', LAB_WIN_S: '35', LAB_GAP: '40000', LAB_FLOOD_S: String(SECS), LAB_FLOOD_OUT: out,
     ZAPO_BENCH_CONTACTS: '5', ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1' + (SIZE > 1 ? ',send_group' : ''), ...(SIZE > 1 ? { ZAPO_BENCH_GROUPS: '1', ZAPO_BENCH_GROUP_MEMBERS: String(SIZE) } : {}) }
   const p = node ? spawn(NODE, ['--expose-gc', ...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
-    : spawn(process.env.PLAIN_BIN, [], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    : spawn(process.env['BIN_' + arm] ?? process.env.PLAIN_BIN, [], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   let errs = 0, full = 0, drops = 0, begun = false, exited = null, tail = ''
   const flood = () => {
     let l = []
