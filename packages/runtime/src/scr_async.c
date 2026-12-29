@@ -2561,6 +2561,19 @@ static bool scr_lab_quiet_drop(void) {
   return scr_lab_qd != 0;
 }
 
+/* LAB (SCR_LAB_QD_TRACE=1): one line per event of the quiet drop, with the process's minor faults and resident KiB at that moment */
+static void scr_lab_trace(const char *what, double now, int why) {
+  static int on = -1;
+  if (on < 0) on = getenv("SCR_LAB_QD_TRACE") != NULL;
+  if (!on) return;
+  struct rusage ru;
+  (void)getrusage(RUSAGE_SELF, &ru);
+  long pages = 0, res = 0;
+  FILE *f = fopen("/proc/self/statm", "r");
+  if (f != NULL) { if (fscanf(f, "%ld %ld", &pages, &res) != 2) res = 0; fclose(f); }
+  fprintf(stderr, "[qd] %s t=%.0f why=%d silent=%.0f gap=%.0f flt=%ld rss=%ld\n", what, now, why, now - scr_lab_active_ms, scr_lab_gap_ms, ru.ru_minflt, res * 4);
+}
+
 static void scr_text_drop_tick(double now) {
   if (__builtin_expect(scr_td_state != 1, 0)) {
     if (scr_td_state == 2) return;
@@ -2699,6 +2712,7 @@ static void scr_rom_drop(double now) {
   (void)dl_iterate_phdr(scr_rom_object, &pg);
   scr_rom_dirty = false;
   scr_rom_fresh = true;
+  scr_lab_trace("drop", now, 0);
   scr_rom_dropped_ms = now;
   scr_text_drop_last_ms = now;
   if (scr_td_stat) fputs("[romdrop] drop\n", stderr); /* SCR_TEXT_DROP_STAT=1 */
@@ -4425,7 +4439,13 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     /* And the same seam for the heap itself: the loop is about to
      * block, so a heap-wide walk cannot land between two allocations
      * of one turn. Off unless SCR_HEAP_TRIM_MS says otherwise. */
+#if defined(__linux__) && defined(__GLIBC__)
+    size_t lab_trims = scr_heap_trims;
+#endif
     scr_heap_trim(now);
+#if defined(__linux__) && defined(__GLIBC__)
+    if (lab_trims != scr_heap_trims) scr_lab_trace("trim", now, 0);
+#endif
 #ifdef SCR_LAYOUT_PROFILE
     { extern void scr_layout_prof_idle(double now); scr_layout_prof_idle(now); } /* a new recording window when one is due */
 #endif
@@ -4629,6 +4649,10 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     const bool nothing_due = !(scr_ntimers > 0 && scr_timers[0].deadline_ms <= now);
     /* A quiet wake that only dropped pages is no activity for the trim; one that collected may have freed memory, so it stays one. */
     scr_heap_trim_quiet = (due == idle_due || (due == quiet_due && !quiet_pass)) && now >= due && nothing_due;
+#if defined(__linux__) && defined(__GLIBC__)
+    /* why: 1 = the trim's deadline, 2 = the quiet deadline, 3 = a timer due, 0 = anything else (a descriptor, a poll cap); 4 is added with a quiet collect wanted */
+    scr_lab_trace("wake", now, (due == idle_due && now >= due - 1.0 ? 1 : due == quiet_due && now >= due - 1.0 ? 2 : !nothing_due ? 3 : 0) + (quiet_pass ? 4 : 0));
+#endif
 #if defined(__linux__) && defined(__GLIBC__)
     scr_rom_own_wake = (due == idle_due || due == quiet_due) && now >= due - 1.0 && nothing_due;
 #endif
