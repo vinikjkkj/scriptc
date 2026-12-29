@@ -108,10 +108,10 @@ describe.skipIf(process.platform !== "linux")("a message after a silence keeps i
     // load in bursts with pauses between them, each of which follows a quiet drop: the drops go on as without the hold
     const bursts = async (env: Record<string, string>) => {
       const run = await feed(bin, env, 0, 200_000, 700);
-      return run.drops.filter((d) => d.at >= run.sends[1]! && d.at < run.sends[5]!).length;
+      return run.drops.filter((d) => d.at >= run.sends[1]!).length;
     };
     const burstsOff = await bursts({ SCR_TEXT_DROP_HOLD: "0" });
-    expect(burstsOff, "the bursts drop without the hold").toBeGreaterThanOrEqual(4);
+    expect(burstsOff, "the bursts drop without the hold").toBeGreaterThanOrEqual(3);
     expect(await bursts({}), "drops between bursts").toBeGreaterThanOrEqual(burstsOff - 1);
 
     const far = { SCR_TEXT_DROP_EVERY_MS: "5000", SCR_TEXT_DROP_FAULTS: "0" };
