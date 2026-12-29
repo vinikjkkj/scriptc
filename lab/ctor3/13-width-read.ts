@@ -1,8 +1,0 @@
-interface Row { a?: string | null; b?: number; c?: string; d?: number; e?: string }
-class Box { a: string | null = "x"; b = 1; d = 4 }
-function open(): { held: any; view: Row } { const held: any = new Box(); const view: Row = held; return { held, view }; }
-function show(tag: string, held: any, view: Row): void { console.log(tag, view.a, view.b, view.c, view.d, view.e, "|", held.a, held.b, held.c, held.d, held.e); }
-const w = open();
-interface N { a?: string | null; d?: number }
-const n: N = w.view;
-console.log(n.a, n.d, JSON.stringify(n));
