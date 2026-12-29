@@ -75,80 +75,92 @@ t("zone", () => v.setLocalAddress("127.0.0.1", "fe80::1%lo"));
 console.log(v.setLocalAddress.length, v.setLocalAddress.name);
 
 let tcpSeen = "";
-let udp;
 let truncate = false;
-const answer = (msg, rinfo) => {
-  console.log("udp server saw", rinfo.address);
-  udp.send(answerFor(msg, truncate), rinfo.port, rinfo.address);
-};
+const tcp = net.createServer((sock) => {
+  console.log("tcp server saw", sock.remoteAddress);
+  let buf = Buffer.alloc(0);
+  sock.on("data", (d) => {
+    buf = Buffer.concat([buf, d]);
+    if (buf.length >= 2 && buf.length >= 2 + buf.readUInt16BE(0)) {
+      const reply = answerFor(buf.subarray(2, 2 + buf.readUInt16BE(0)), false);
+      const lenp = Buffer.alloc(2);
+      lenp.writeUInt16BE(reply.length, 0);
+      sock.end(Buffer.concat([lenp, reply]));
+    }
+  });
+});
+tcp.on("error", (e) => {
+  console.log("tcp listen failed", e.code);
+  process.exit(0);
+});
 // The nameserver needs one port free for both protocols. TCP takes a free one first and UDP follows it; a number that
 // another program holds for UDP is given back and the next is tried.
-const start = (tries, ready) => {
-  const tcp = net.createServer((sock) => {
-    console.log("tcp server saw", sock.remoteAddress);
-    let buf = Buffer.alloc(0);
-    sock.on("data", (d) => {
-      buf = Buffer.concat([buf, d]);
-      if (buf.length >= 2 && buf.length >= 2 + buf.readUInt16BE(0)) {
-        const reply = answerFor(buf.subarray(2, 2 + buf.readUInt16BE(0)), false);
-        const lenp = Buffer.alloc(2);
-        lenp.writeUInt16BE(reply.length, 0);
-        sock.end(Buffer.concat([lenp, reply]));
-      }
-    });
+let tries = 0;
+const start = () => {
+  const udp = dgram.createSocket("udp4");
+  udp.on("message", (msg, rinfo) => {
+    console.log("udp server saw", rinfo.address);
+    udp.send(answerFor(msg, truncate), rinfo.port, rinfo.address);
+  });
+  udp.once("error", (e) => {
+    udp.close();
+    tries += 1;
+    if (tries < 200) tcp.close(() => start());
+    else {
+      console.log("no port free for both", e.code);
+      tcp.close();
+    }
   });
   tcp.listen(0, "127.0.0.1", () => {
     const port = tcp.address().port;
-    udp = dgram.createSocket("udp4");
-    udp.on("message", answer);
-    udp.once("error", (e) => {
-      udp.close();
-      tcp.close();
-      if (tries > 1) start(tries - 1, ready);
-      else console.log("no port free for both", e.code);
-    });
-    const bind = () => udp.bind(port, "127.0.0.1", () => ready(tcp, port));
-    if (tries < 20) return bind();
-    dgram.createSocket("udp4").bind(port, "127.0.0.1", function () { this.unref(); bind(); });
-  });
-};
-start(20, (tcp, port) => {
-    const out = (label) => (err, recs) => console.log(label, err ? err.code : "ok", recs === undefined ? "undefined" : recs.length);
-    // 1: a bound source over UDP
-    const r1 = new dns.Resolver({ timeout: 300, tries: 1 });
-    r1.setServers(["127.0.0.1:" + port]);
-    r1.setLocalAddress("127.0.0.2");
-    r1.resolveSrv("_a._tcp.example.com", (err, recs) => {
-      out("udp from 127.0.0.2")(err, recs);
-      // 2: the TCP retry leaves from the same address
-      truncate = true;
-      r1.resolveSrv("_b._tcp.example.com", (err2, recs2) => {
-        out("tcp retry from 127.0.0.2")(err2, recs2);
-        truncate = false;
-        // 3: an IPv6-only local address does nothing for an IPv4 server, and the second form sets the IPv4 one
-        const r2 = new dns.Resolver({ timeout: 300, tries: 1 });
-        r2.setServers(["127.0.0.1:" + port]);
-        r2.setLocalAddress("::1");
-        r2.resolveSrv("_c._tcp.example.com", (err3, recs3) => {
-          out("v6 local, v4 server")(err3, recs3);
-          r2.setLocalAddress("127.0.0.3", "::1");
-          r2.resolveSrv("_d._tcp.example.com", (err4, recs4) => {
-            out("v4 and v6 local")(err4, recs4);
-            // 4: a one-address call puts the other family back to any; an address the host does not own is refused
-            r2.setLocalAddress("::1");
-            r2.resolveSrv("_e._tcp.example.com", (err5, recs5) => {
-              out("v4 reset by a v6-only call")(err5, recs5);
-              const r3 = new dns.Resolver({ timeout: 300, tries: 1 });
-              r3.setServers(["127.0.0.1:" + port]);
-              r3.setLocalAddress("203.0.113.5");
-              r3.resolveSrv("_f._tcp.example.com", (err6, recs6) => {
-                out("unowned address")(err6, recs6);
-                tcp.close();
-                udp.close();
+    const bind = () => udp.bind(port, "127.0.0.1", () => {
+      const out = (label) => (err, recs) => console.log(label, err ? err.code : "ok", recs === undefined ? "undefined" : recs.length);
+      // 1: a bound source over UDP
+      const r1 = new dns.Resolver({ timeout: 300, tries: 1 });
+      r1.setServers(["127.0.0.1:" + port]);
+      r1.setLocalAddress("127.0.0.2");
+      r1.resolveSrv("_a._tcp.example.com", (err, recs) => {
+        out("udp from 127.0.0.2")(err, recs);
+        // 2: the TCP retry leaves from the same address
+        truncate = true;
+        r1.resolveSrv("_b._tcp.example.com", (err2, recs2) => {
+          out("tcp retry from 127.0.0.2")(err2, recs2);
+          truncate = false;
+          // 3: an IPv6-only local address does nothing for an IPv4 server, and the second form sets the IPv4 one
+          const r2 = new dns.Resolver({ timeout: 300, tries: 1 });
+          r2.setServers(["127.0.0.1:" + port]);
+          r2.setLocalAddress("::1");
+          r2.resolveSrv("_c._tcp.example.com", (err3, recs3) => {
+            out("v6 local, v4 server")(err3, recs3);
+            r2.setLocalAddress("127.0.0.3", "::1");
+            r2.resolveSrv("_d._tcp.example.com", (err4, recs4) => {
+              out("v4 and v6 local")(err4, recs4);
+              // 4: a one-address call puts the other family back to any; an address the host does not own is refused
+              r2.setLocalAddress("::1");
+              r2.resolveSrv("_e._tcp.example.com", (err5, recs5) => {
+                out("v4 reset by a v6-only call")(err5, recs5);
+                const r3 = new dns.Resolver({ timeout: 300, tries: 1 });
+                r3.setServers(["127.0.0.1:" + port]);
+                r3.setLocalAddress("203.0.113.5");
+                r3.resolveSrv("_f._tcp.example.com", (err6, recs6) => {
+                  out("unowned address")(err6, recs6);
+                  tcp.close();
+                  udp.close();
+                });
               });
             });
           });
         });
       });
     });
-});
+    if (tries > 0) return bind();
+    // another program holds the first number for UDP
+    const squat = dgram.createSocket("udp4");
+    squat.on("error", () => bind());
+    squat.bind(port, "127.0.0.1", () => {
+      squat.unref();
+      bind();
+    });
+  });
+};
+start();

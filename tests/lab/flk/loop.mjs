@@ -8,7 +8,7 @@ const out = resolve(".flk");
 mkdirSync(out, { recursive: true });
 const serial = 20, parallel = 160, wide = 12;
 const programs = [
-  ...["16812", "16813", "2698", "24805", "24806"].flatMap((n) => {
+  ...["24806"].flatMap((n) => {
     const row = readdirSync("tests/corpus").find((f) => f.startsWith(n + "-"));
     const ext = row.slice(row.lastIndexOf("."));
     return [`tests/corpus/${row}`, `tests/lab-run/n${n}${ext}`, `tests/lab-run/s${n}${ext}`, `tests/lab-run/t${n}${ext}`].map((file) => ({ file }));
