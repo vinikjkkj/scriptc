@@ -2586,6 +2586,23 @@ static unsigned scr_keep_events = 0;                       /* events in a row, u
 static bool scr_keep_counted = false;                      /* what follows the last pause is already counted */
 static size_t scr_keep_bytes_at = 0, scr_keep_bytes_seen = 0; /* scr_net_bytes_in before the last pause, and at the program's last wake */
 
+/* LAB (SCR_LAB_DROPWHY=1): counters for the line each drop prints. Nothing here is read by a rule. */
+static int scr_lab_why = -1;
+static const char *scr_lab_cause = "?";
+static double scr_lab_stretch_cpu = 0;
+static int scr_lab_hold_kind = 0;
+static unsigned scr_lab_pauses = 0, scr_lab_lost_time = 0, scr_lab_lost_bytes = 0, scr_lab_wakes = 0;
+static double scr_lab_cpu_ms(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0;
+  return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
+}
+static bool scr_lab_on(void) {
+  if (scr_lab_why < 0) { const char *v = getenv("SCR_LAB_DROPWHY"); scr_lab_why = v != NULL && v[0] == '1'; }
+  return scr_lab_why != 0;
+}
+static void scr_lab_line(const char *what, double now);
+
 /* Every seam. The loop reads its sockets before the seam of the same turn, so what was read before a pause is the count of the wake before it. */
 static void scr_keep_seam(double now, bool own) {
   if (own) return;
@@ -2593,10 +2610,15 @@ static void scr_keep_seam(double now, bool own) {
     scr_keep_counted = false;
     scr_keep_bytes_at = scr_keep_bytes_seen;
     scr_keep_busy_ms = now;
+    if (scr_lab_on()) { scr_lab_pauses++; scr_lab_stretch_cpu = scr_lab_cpu_ms(); }
   }
+  scr_lab_wakes++;
   scr_keep_wake_ms = now;
   scr_keep_bytes_seen = scr_net_bytes_in;
   if (now - scr_keep_busy_ms >= SCR_IDLE_KEEP_BUSY_MS || scr_net_bytes_in - scr_keep_bytes_at > SCR_IDLE_KEEP_BYTES_MAX) {
+    if (scr_keep_events >= SCR_IDLE_KEEP_EVENTS) { /* a keep that was held is given up here */
+      if (scr_net_bytes_in - scr_keep_bytes_at > SCR_IDLE_KEEP_BYTES_MAX) scr_lab_lost_bytes++; else scr_lab_lost_time++;
+    }
     scr_keep_events = 0;
     return;
   }
@@ -2616,6 +2638,14 @@ static double scr_keep_until(double now) {
   return until > now ? until : 0;
 }
 
+static void scr_lab_line(const char *what, double now) {
+  if (!scr_lab_on()) return;
+  fprintf(stderr, "[dropwhy] %s cause=%s t=%.0f busyMs=%.0f bytes=%zu stretchCpuMs=%.1f events=%u pauses=%u wakes=%u lostTime=%u lostBytes=%u sinceEventMs=%.0f\n",
+          what, scr_lab_cause, now, now - scr_keep_busy_ms, scr_net_bytes_in - scr_keep_bytes_at, scr_lab_cpu_ms() - scr_lab_stretch_cpu, scr_keep_events,
+          scr_lab_pauses, scr_lab_wakes, scr_lab_lost_time, scr_lab_lost_bytes, scr_keep_event_ms == 0 ? -1.0 : now - scr_keep_event_ms);
+  scr_lab_pauses = scr_lab_wakes = scr_lab_lost_time = scr_lab_lost_bytes = 0;
+}
+
 static void scr_text_drop_tick(double now) {
   if (__builtin_expect(scr_td_state != 1, 0)) {
     if (scr_td_state == 2) return;
@@ -2629,6 +2659,7 @@ static void scr_text_drop_tick(double now) {
     if (scr_text_drop_first_ms == 0) { scr_text_drop_first_ms = now; scr_td_next_ms = now + (double)SCR_TEXT_DROP_AFTER_MS; return; }
     if (now - scr_text_drop_first_ms < (double)SCR_TEXT_DROP_AFTER_MS) { scr_td_next_ms = scr_text_drop_first_ms + (double)SCR_TEXT_DROP_AFTER_MS; return; }
     scr_text_drop_first_done = true;
+    scr_lab_cause = "first";
     scr_rela_released_kib = scr_rela_release();
   } else {
     bool trigger = false;
@@ -2639,6 +2670,7 @@ static void scr_text_drop_tick(double now) {
     }
     /* A repeat: at most once per interval, unless the fault budget is spent. */
     if (!trigger && (scr_td_every == 0 || now - scr_text_drop_last_ms < (double)scr_td_every)) { scr_td_set_next(); return; }
+    scr_lab_cause = scr_lab_hold_kind == 1 ? "holdEndTime" : scr_lab_hold_kind == 2 ? "holdEndBytes" : trigger ? "faults" : "interval";
   }
   scr_text_drop_run(now, flt);
 }
@@ -2655,6 +2687,8 @@ static void scr_text_drop_run(double now, long flt) {
   scr_text_drop_last_ms = now;
   scr_rom_held = false;
   scr_text_drop_n++;
+  scr_lab_line("text", now);
+  scr_lab_hold_kind = 0;
   if (scr_td_faults != 0) { scr_td_last_flt = flt != 0 ? flt : scr_text_minflt(); scr_td_next_check_ms = now + scr_td_check_ms; }
   if (scr_td_every == 0 && scr_td_faults == 0) scr_td_state = 2; /* the one-shot is done */
   else scr_td_set_next();
@@ -2759,6 +2793,7 @@ static void scr_rom_hold(double now) {
     scr_td_set_next();
   } else if (scr_rom_held && loaded) {
     scr_rom_held = false;
+    scr_lab_hold_kind = scr_net_bytes_in - scr_keep_bytes_at > SCR_IDLE_KEEP_BYTES_MAX ? 2 : 1;
     if (scr_td_every != 0) {
       scr_text_drop_last_ms = now - (double)scr_td_every;
       scr_td_set_next();
@@ -2775,6 +2810,7 @@ static void scr_rom_drop(double now) {
   scr_rom_dropped_ms = now;
   scr_text_drop_last_ms = now;
   if (scr_td_stat) fputs("[romdrop] drop\n", stderr); /* SCR_TEXT_DROP_STAT=1 */
+  scr_lab_line("rom", now);
   if (scr_td_faults != 0) scr_td_last_flt = scr_text_minflt();
 }
 #endif /* __linux__ && __GLIBC__ */
@@ -4545,6 +4581,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       /* An earlier drop of this silence does not count: the pass has read constants since, and no later seam drops them (this wake is the
        * runtime's own, so it does not mark them read). */
       scr_rom_dirty = true;
+      scr_lab_cause = "afterTrim";
       if (scr_rom_wanted()) scr_rom_drop(now);
       else scr_text_drop_again(now);
 #endif
@@ -4751,6 +4788,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       }
 #if defined(__linux__) && defined(__GLIBC__)
       if (scr_keep_until(scr_now_ms()) == 0) {
+        scr_lab_cause = "quietTurn";
         if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
         else scr_text_drop_again(scr_now_ms());
       }
