@@ -12,7 +12,7 @@ console.log(createHmac("sha256", "k").update("m").digest("hex").slice(0, 16), ra
 const key = Buffer.alloc(32, 7);
 const iv = Buffer.alloc(16, 9);
 const enc = createCipheriv("aes-256-cbc", key, iv);
-const ct = Buffer.concat([enc.update("secret message"), enc.final()]);
+const ct = Buffer.concat([enc.update(Buffer.from("secret message")), enc.final()]);
 const dec = createDecipheriv("aes-256-cbc", key, iv);
 console.log(Buffer.concat([dec.update(ct), dec.final()]).toString("utf8"));
 console.log(inflateSync(deflateSync(Buffer.from("abc".repeat(100)))).length, gunzipSync(gzipSync(Buffer.from("zz"))).toString());
@@ -31,3 +31,6 @@ const t = setInterval(() => {
     console.log("wide", n);
   }
 }, 50);
+setTimeout(() => {
+  console.log("end");
+}, 2500);
