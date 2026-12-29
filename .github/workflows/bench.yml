@@ -201,10 +201,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1]
-        gap: ["5000"]
+        rep: [1, 2, 3, 4]
+        gap: ["5000", "1000"]
         dir: [send, recv]
-        kind: [why]
+        kind: [s3]
     services:
       redis:
         image: redis:8
