@@ -11460,7 +11460,7 @@ function dynObjLitRun(
         continue;
       }
       flushRun();
-      const src = L.coerceToExpected(L.lowerExpr(prop.expression), DYN);
+      const src = lowerDynConditionalArms(L, prop.expression) ?? L.coerceToExpected(L.lowerExpr(prop.expression), DYN);
       if (src.type.kind !== "dyn") {
         // A source that cannot enter the checked-dynamic tree beside one that
         // already has: refuse LOUDLY rather than copy its declared fields into
@@ -11481,6 +11481,28 @@ function dynObjLitRun(
     flushRun();
     return acc ?? emptyObj();
   }
+
+/** `...(c ? { a } : {})` inside a literal that builds as a dyn object: each arm is the partial object the source writes.
+ * Lowered as ordinary expressions the arms take the literal's contextual type, which completes every member an arm does not
+ * name - and a completed REQUIRED member refuses every spread of that record shape in the program. Null when the spread is
+ * not a conditional over two object literals. */
+function lowerDynConditionalArms(L: Lowerer, expr: ts.Expression): IrExpr | null {
+  let e: ts.Expression = expr;
+  while (ts.isParenthesizedExpression(e)) e = e.expression;
+  if (!ts.isConditionalExpression(e)) return null;
+  const literal = (a: ts.Expression): ts.ObjectLiteralExpression | null => {
+    let x = a;
+    while (ts.isParenthesizedExpression(x)) x = x.expression;
+    return ts.isObjectLiteralExpression(x) ? x : null;
+  };
+  const whenTrue = literal(e.whenTrue);
+  const whenFalse = literal(e.whenFalse);
+  if (whenTrue === null || whenFalse === null) return null;
+  const arm = (x: ts.ObjectLiteralExpression): IrExpr =>
+    x.properties.some(ts.isSpreadAssignment) ? lowerDynSpreadObjectLiteral(L, x) : lowerDynObjectLiteral(L, x);
+  const cond = L.lowerCondition(e.condition);
+  return { kind: "ternary", cond, then: arm(whenTrue), else_: arm(whenFalse), type: DYN, loc: locOf(expr) };
+}
 
 /** Spreading a source whose shape carries accessor slots: Node's copy
  * invokes each getter exactly once in insertion order — even for keys a
