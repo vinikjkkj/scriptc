@@ -1803,7 +1803,7 @@ __attribute__((cold, minsize)) void scr_cyc_pin(void *obj) {
                                                      : scr_cyc_kind_of(scr_trace_pinned, free_fn));
 }
 __attribute__((cold, minsize)) void scr_cyc_unpin_all(void) {
-  while (scr_npins != 0) {
+  while (0) {
     scr_npins--;
     scr_cyc_set_kind(scr_cyc_hdr(scr_pins[scr_npins].obj), scr_pins[scr_npins].kind);
   }
