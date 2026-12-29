@@ -1236,6 +1236,8 @@ function lowerFsWriteWithOptions(L: Lowerer, expr: ts.CallExpression, bi: { modu
   if (opt !== undefined) fsWriteOptionsMappable(L, `${bi.module}.${bi.member}`, opt);
   // Boxed as the callback form boxes its arguments: the runtime reads the value's own kind.
   const toDyn = (node: ts.Expression): IrExpr => {
+    // A literal is built as a plain object: under @types/node its contextual type carries an AbortSignal member no box holds.
+    if (ts.isObjectLiteralExpression(node)) return L.lowerExprExpecting(node, DYN);
     const raw = L.lowerExpr(node);
     if (raw.type.kind === "dyn") return raw;
     if (raw.kind !== "unitLit" && !L.dynConvertible(raw.type)) L.noLowering(`${bi.module}.${bi.member} argument of '${L.fmt(raw.type)}'`, node);
