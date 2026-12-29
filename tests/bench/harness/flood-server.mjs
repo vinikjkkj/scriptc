@@ -21,7 +21,8 @@ function labFlood(group: string): void {
     const ids = group ? labMembers : [...labIds]
     let rx0 = 0, cpu0 = process.cpuUsage()
     let pushed = 0, blocked = 0, err = ''
-    const line = (tag: string) => { const c = process.cpuUsage(cpu0); labAppend(out, tag + ' ' + ((g.__labRx ?? 0) - rx0) + ' ' + pushed + ' ' + Math.round(blocked) + ' ' + Math.round((c.user + c.system) / 1000) + ' ' + err + '\\n') }
+    const TOTAL = Number(process.env.LAB_TOTAL || '0'), enc0 = (g.__labEnc?.recv_msg ?? 0)
+    const line = (tag: string) => { const c = process.cpuUsage(cpu0); labAppend(out, tag + ' ' + ((g.__labRx ?? 0) - rx0) + ' ' + pushed + ' ' + Math.round(blocked) + ' ' + Math.round((c.user + c.system) / 1000) + ' ' + err + ' ' + ((g.__labEnc?.recv_msg ?? 0) - enc0) + '\\n') }
     void (async () => {
         if (group) try {
             // each sender's key arrives before the flood, one at a time; each takes a one-time prekey of the client
@@ -41,10 +42,10 @@ function labFlood(group: string): void {
         rx0 = g.__labRx ?? 0
         cpu0 = process.cpuUsage()
         line('@@R')
-        const tick = setInterval(() => line('@@R'), 200)
+        const tick = setInterval(() => line('@@R'), TOTAL > 0 ? 20 : 200)
         const end = Date.now() + secs * 1000
         try {
-            while (Date.now() < end) {
+            while (TOTAL > 0 ? pushed < TOTAL : Date.now() < end) {
                 if (W > 0 && pushed - ((g.__labRx ?? 0) - rx0) >= W) {
                     const s = Date.now()
                     await new Promise((r) => setTimeout(r, 2))
@@ -60,7 +61,7 @@ function labFlood(group: string): void {
         } catch (e) {
             err = String(e).replace(/\\s+/g, '_').slice(0, 160)
         }
-        const last = Date.now() + 30000
+        const last = Date.now() + 120000
         while (!err && (g.__labRx ?? 0) - rx0 < pushed && Date.now() < last) await new Promise((r) => setTimeout(r, 100))
         clearInterval(tick)
         line('@@DONE')

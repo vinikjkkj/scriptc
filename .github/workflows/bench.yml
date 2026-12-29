@@ -12,6 +12,10 @@ on:
       trial:
         required: false
         default: ''
+      only:
+        description: backlog = no paced jobs
+        required: false
+        default: ''
       tag:
         required: false
         default: ''
@@ -116,7 +120,7 @@ jobs:
   paced:
     name: ${{ matrix.dir }} ${{ matrix.gap }} rep ${{ matrix.rep }}
     needs: build
-    if: ${{ !cancelled() && needs.build.result != 'failure' }}
+    if: ${{ !cancelled() && needs.build.result != 'failure' && inputs.only != 'backlog' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
