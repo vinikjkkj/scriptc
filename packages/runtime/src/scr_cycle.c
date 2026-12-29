@@ -1787,6 +1787,7 @@ static void scr_cyc_set_kind(ScrCycHdr *h, uint32_t kind) {
   h->kind_lo = (uint8_t)kind;
   h->w = (h->w & ((1u << SCR_CYC_KINDHI_SHIFT) - 1u)) | ((kind >> 8) << SCR_CYC_KINDHI_SHIFT);
 }
+static void scr_cyc_pin_child(void *child, void *ctx) { (void)ctx; scr_cyc_pin(child); }
 __attribute__((cold, minsize)) void scr_cyc_pin(void *obj) {
   if (obj == NULL || *(const size_t *)obj == SIZE_MAX) return; /* an unassigned slot, or an immortal static */
   ScrCycHdr *h = scr_cyc_hdr(obj);
@@ -1799,8 +1800,10 @@ __attribute__((cold, minsize)) void scr_cyc_pin(void *obj) {
   scr_pins[scr_npins].obj = obj;
   scr_pins[scr_npins++].kind = scr_cyc_kind(h);
   ScrCycFreeFn free_fn = scr_cyc_free_of(h);
+  ScrTraceFn orig = scr_cyc_trace_of(h);
   scr_cyc_set_kind(h, h->kind_lo == SCR_CYC_KIND_DYN ? scr_cyc_kind_fixed(SCR_CYC_KIND_DYN_PINNED, scr_trace_pinned, free_fn)
                                                      : scr_cyc_kind_of(scr_trace_pinned, free_fn));
+  orig(obj, scr_cyc_pin_child, NULL);
 }
 __attribute__((cold, minsize)) void scr_cyc_unpin_all(void) {
   while (scr_npins != 0) {
