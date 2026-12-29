@@ -89,9 +89,13 @@ describe("call reuse report", () => {
     expect(sites(lines, "qualifies")).toHaveLength(1);
     expect(lines.filter((l) => l.startsWith("CALLREUSE summary sites=1 "))).toHaveLength(1);
   });
-  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs", "28382-a-function-value-called-inside-a-repeated-call"])("report: the run of %s hands out earlier results", async (row) => {
+  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs", "28382-a-function-value-called-inside-a-repeated-call", "28383-a-method-held-by-a-result-is-the-one-read-at-the-time-of-the-call"])("report: the run of %s hands out earlier results", async (row) => {
     await report(row);
     expect(hits()).toBeGreaterThan(0);
+  });
+  test("report: a function made by each call is never handed out again", async () => {
+    await report("28384-a-function-made-anew-by-each-call-stays-its-own");
+    expect(hits()).toBe(0);
   });
   test("report keys an argument read by name on those values", async () => {
     const lines = await report("28371-the-hinted-integer-shape-gives-the-same-values");
