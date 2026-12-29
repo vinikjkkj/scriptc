@@ -71,15 +71,21 @@ if [ -n "${SOAK:-}" ] && [ "$program" = rest ]; then
   SCC_CLI=$(cli_of cand) INSTALL_ONLY=$_io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   zapo_is "$APPDIR/node_modules/zapo-js"
   plain=$o/zapo-rest-mysql-$BACKEND.bin; owners=$o/zapo-rest-mysql-$BACKEND-hs.bin
+  if [[ $arms_want == *B* ]]; then
+    SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/base" || exit 1
+    sha256sum "$plain" "$BENCH_WORK/out/base/zapo-rest-mysql-$BACKEND.bin"
+  fi
   if [[ $arms_want == *C* ]]; then
     SCC_CLI=$(cli_of cand) SCRIPTC_PROF_CFLAGS="${SCRIPTC_PROF_CFLAGS:-} -fno-omit-frame-pointer -DSCR_POOL_BUDGET=0" OUTTAG="" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -hs || exit 1
     gcc -O2 -fPIC -shared -o "$BENCH_WORK/heapsite.so" "$BENCH_DIR/harness/heapsite.c" -lpthread || exit 2
   fi
   rc=0
   for arm in ${arms_want//,/ }; do
-    case $arm in N) a=(NODE -);; A) a=("$plain" -);; C) a=("$owners" C);; esac
+    case $arm in N) a=(NODE -);; A) a=("$plain" -);; B) a=("$BENCH_WORK/out/base/zapo-rest-mysql-$BACKEND.bin" B);; C) a=("$owners" C);; esac
     mkdir -p "$BENCH_WORK/result/$arm"; a+=("$BENCH_WORK/result/$arm")
+    st0=$(awk '/^cpu /{t=0; for(i=2;i<=9;i++) t+=$i; print $9, t}' /proc/stat); echo "SOAKHOST arm=$arm before nproc=$(nproc) load=$(cut -d' ' -f1-3 /proc/loadavg)"
     ( cd "$TREE" && SOAK_APPDIR=$APPDIR SOAK_CYCLES=$SOAK SOAK_HEAPSITE=$BENCH_WORK/heapsite.so ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-soak.mts" "${a[@]}" ) 2>&1 || rc=1
+    st1=$(awk '/^cpu /{t=0; for(i=2;i<=9;i++) t+=$i; print $9, t}' /proc/stat); echo "SOAKHOST arm=$arm after load=$(cut -d' ' -f1-3 /proc/loadavg) steal_ticks=$(( ${st1% *} - ${st0% *} )) cpu_ticks=$(( ${st1#* } - ${st0#* } ))"
     echo "--- app log, arm $arm (last 15 lines)"; tail -15 "$TREE/soak-app-$arm.log"
   done
   exit $rc

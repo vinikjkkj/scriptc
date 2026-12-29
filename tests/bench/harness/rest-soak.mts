@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const exe = process.argv[2]!
-const arm = exe === 'NODE' ? 'N' : process.argv[3] === 'C' ? 'C' : 'A'
+const arm = exe === 'NODE' ? 'N' : process.argv[3] === 'C' ? 'C' : process.argv[3] === 'B' ? 'B' : 'A'
 const OUT = resolve(process.argv[4] ?? '.')
 const PLANT = process.env.SOAK_PLANT ?? ''
 const FS = resolve(process.env.ZAPO_FAKE_SERVER!)
@@ -70,7 +70,7 @@ for (const s of [app.stdout, app.stderr]) {
             if (l.startsWith('LIFENODE ')) nodeLine = l
             else if (l.startsWith('LABCOLLECT done')) collected = l
             else if (l.startsWith('LABPARK ')) parks.push(l)
-            else if (l.startsWith('[lab] ') || (l.startsWith('[idlecollect]') && l.includes('why=weight'))) console.log(`TRACE arm=${arm} ${l}`)
+            else if (l.startsWith('[idlecollect]') && l.includes('why=weight')) passes.push({ at: Date.now(), line: l })
             else if (!l.startsWith('LABCOLLECT ')) { appLog.write(l + '\n'); tail = (tail + l + '\n').slice(-6000); if (l.includes('store    : ready')) listening = true }
         }
     })
@@ -80,12 +80,16 @@ app.on('exit', (c, s) => { exited = c ?? s })
 
 let lat: number[] = []
 let requests = 0
+/* every counted request, and every added collector pass by the arrival of its stat line (the line is printed as the pass ends) */
+const every: { c: string; at: number; ms: number; what: string }[] = []
+const passes: { at: number; line: string }[] = []
+let cycleNow = '0'
 /* poll: a readiness question, repeated until it holds; only the others are counted and timed, so both arms count the same requests */
 async function req(method: string, path: string, body?: unknown, poll = false, want = 200): Promise<any> {
     const t = performance.now()
     const r = await fetch(`http://127.0.0.1:${PORT}${path}`, body === undefined ? { method } : { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
     const text = await r.text()
-    if (!poll) { lat.push(performance.now() - t); requests++ }
+    if (!poll) { const ms = performance.now() - t; lat.push(ms); requests++; every.push({ c: cycleNow, at: Date.now() - ms, ms, what: `${method} ${path}` }) }
     if (r.status !== want) throw new Error(`${method} ${path}: status ${r.status} ${text.slice(0, 300)}`)
     /* the app answers {ok, result}: the route's own value is inside */
     const j = JSON.parse(text)
@@ -253,6 +257,7 @@ try {
     if (exited !== null) throw new Error(`the app exited ${exited}: ${tail}`)
     await quietPoint(0, 0)
     for (let c = 1; c <= CYCLES && exited === null; c++) {
+        cycleNow = String(c)
         try {
             const a = await createSession(`a${c}`), b = await createSession(`b${c}`), d = await createSession(`d${c}`)
             for (const s of [a, b, d]) await talk(s)
@@ -300,6 +305,11 @@ try {
 } catch (err) { fail(err instanceof Error ? err.message : String(err)) }
 for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
 if (exited === null) { fail('the app did not exit after shutdown'); app.kill('SIGTERM') }
+for (const c of [...new Set(every.map((r) => r.c))]) console.log(`SOAKLAT arm=${arm} cycle=${c} ms=${every.filter((r) => r.c === c).map((r) => r.ms.toFixed(1)).join(',')}`)
+const hit = (r: { at: number; ms: number }) => passes.some((p) => r.at <= p.at && r.at + r.ms >= p.at - 100)
+for (const p of passes) console.log(`SOAKPASS arm=${arm} at=${p.at} ${p.line}`)
+for (const r of every) if (r.ms > 100) console.log(`SOAKSLOW arm=${arm} cycle=${r.c} at=${r.at.toFixed(0)} ms=${r.ms.toFixed(1)} pass_overlap=${hit(r) ? 'YES' : 'no'} ${r.what}`)
+console.log(`SOAKOVERLAP arm=${arm} added_passes=${passes.length} requests=${every.length} overlapped=${every.filter(hit).length}`)
 console.log(`SOAKEND arm=${arm} exit=${exited} errors=${errors.length} requests=${requests} in=${inbound} out=${outbound}`)
 await server.stop(); await admin.end(); appLog.end()
 process.exit(errors.length === 0 && exited === 0 ? 0 : 1)
