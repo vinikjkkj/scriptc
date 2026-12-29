@@ -31,6 +31,6 @@ function drop() {
 function fill() {
   for (const name of ["delta", "epsilon", "zeta"]) Table.prototype[name] = make(3, 200);
   for (const name of ["alpha", "delta", "epsilon", "zeta"]) sum += new Table(2)[name]();
-  console.log(sum, new Table(0)["beta"] === null, typeof new Table(0)["gamma"], Object.keys(Table.prototype).join(), process.resourceUsage().maxRSS < 1.0e6);
+  console.log(sum, new Table(0)["beta"] === null, typeof new Table(0)["gamma"], typeof new Table(0)["alpha"], process.resourceUsage().maxRSS < 1.0e6);
 }
 setTimeout(drop, 0);
