@@ -184,7 +184,7 @@ jobs:
           PACE: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - name: Lab keep the generated C
-        run: gzip -c bench-work/out/cand/*.c > bench-work/out/cand/program.c.gz; ls -l bench-work/out/cand
+        run: ls -l bench-work/out/cand bench-work/out/cand/build; gzip -c bench-work/out/cand/build/*.c > bench-work/out/cand/program.c.gz
       - uses: actions/upload-artifact@v4
         if: always()
         with:
