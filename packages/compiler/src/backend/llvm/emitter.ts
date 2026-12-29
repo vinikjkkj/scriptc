@@ -675,7 +675,6 @@ const LIB_FN_SYMS: Record<string, string> = {
   "stats.size": "scr_stats_size",
   "stats.mtimeMs": "scr_stats_mtime_ms",
   "stats.mode": "scr_stats_mode",
-  "stats.mode": "scr_stats_mode",
   "stats.field": "scr_stats_field",
   "stats.date": "scr_stats_date_of",
   "stats.isType": "scr_stats_is_type",

@@ -5458,8 +5458,6 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_fs_stat(${arg(0)})`);
           case "stats.isSymbolicLink":
             return finish(`scr_stats_is_symlink(${arg(0)})`);
-          case "stats.mode":
-            return finish(`scr_stats_mode(${arg(0)})`);
           case "stats.mtimeMs":
             return finish(`scr_stats_mtime_ms(${arg(0)})`);
           case "stats.mode":

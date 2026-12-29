@@ -7701,7 +7701,6 @@ export type IrLibFn =
   | "crypto.x509ValidToStr"
   | "stats.isSymbolicLink"
   | "stats.mtimeMs"
-  | "stats.mode"
   /** Stats.mode (the full st_mode, file-type bits included). */
   | "stats.mode"
   | "stats.field"
