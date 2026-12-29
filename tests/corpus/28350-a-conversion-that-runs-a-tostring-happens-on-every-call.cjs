@@ -1,15 +1,16 @@
 // A loop that keeps each call's result in a fresh array it only reads: the shape where an earlier result may be reused.
-// A patched String.prototype.toString is an effect of every call.
+// Converting an older object runs its toString: an effect of every call.
 'use strict';
 
 let calls = 0;
-const plain = String.prototype.toString;
-String.prototype.toString = function () {
-  calls++;
-  return plain.call(this);
+const box = {
+  toString() {
+    calls++;
+    return 'b';
+  },
 };
 function conv(x) {
-  return { v: x.toString() };
+  return { v: x + String(box) };
 }
 
 function run(src) {

@@ -1,15 +1,18 @@
 // A loop that keeps each call's result in a fresh array it only reads: the shape where an earlier result may be reused.
-// A replaced builtin static is user code.
+// A method the program replaced is user code.
 'use strict';
 
 let calls = 0;
-const plain = Buffer.byteLength;
-Buffer.byteLength = function (s, e) {
+const util = {
+  size: (s) => s.length,
+};
+const plain = util.size;
+util.size = (s) => {
   calls++;
-  return plain(s, e);
+  return plain(s);
 };
 function conv(x) {
-  return { v: Buffer.byteLength(x, 'utf8') };
+  return { v: util.size(x) };
 }
 
 function run(src) {

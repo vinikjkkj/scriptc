@@ -1,12 +1,13 @@
 // A loop that keeps each call's result in a fresh array it only reads: the shape where an earlier result may be reused.
-// The function taken from the table is a builtin that prints.
+// The function taken from the table is a builtin that writes an older array.
 'use strict';
 
-const table = { print: console.log, floor: Math.floor };
+const log = [];
+const table = { keep: log.push.bind(log), floor: Math.floor };
 function conv(x, k) {
-  return { v: String(table[k](x)) };
+  return { v: table[k](x) };
 }
-const keys = ['floor', 'floor', 'print', 'print', 'print'];
+const keys = ['floor', 'floor', 'keep', 'keep', 'keep'];
 
 function run(src) {
   const out = new Array(src.length);
@@ -16,3 +17,4 @@ function run(src) {
   return seen.join(',');
 }
 console.log(run([1.5, 1.5, 1.5, 1.5, 1.5]));
+console.log(log.length);
