@@ -205,6 +205,7 @@ let shots = 0
 const dumpOf = new Map<number, number>()
 let lastCpu = 0
 async function quietPoint(c: number | string, living: number): Promise<void> {
+    if (TRACE) return   // the child is strace: nothing to sample, and a signal sent to it would orphan the app
     await sleep(QUIET)
     const p = proc()
     let extra = ''
