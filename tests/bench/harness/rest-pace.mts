@@ -34,7 +34,7 @@ const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_Q
 for (const who of ['ours', 'node']) for (const t of ['', '-strace', '-perf', '-trace']) ENVS[who + t] = {}
 
 async function run(arm: string) {
-    const db = `zapo_rp_${arm}`
+    const db = `zapo_rp_${arm.replace('-', '_')}`
     const admin = await mysql.createConnection(dbcfg)
     await admin.query(`DROP DATABASE IF EXISTS ${db}`); await admin.query(`CREATE DATABASE ${db}`); await admin.end()
     const server = await FakeWaServer.start({ host: '127.0.0.1', port: 0, path: '/ws/chat',
