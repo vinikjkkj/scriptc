@@ -11,6 +11,10 @@ on:
         description: "seeds per shard (4 shards)"
         type: string
         default: "250"
+      from:
+        description: "first seed (10000 and up are the shapes of the later openings)"
+        type: string
+        default: "0"
       base_env:
         description: "K=V of the pass-off build (e.g. SCRIPTC_CALLREUSE=0)"
         type: string
@@ -71,12 +75,13 @@ jobs:
           PASS_ENV: ${{ inputs.pass_env }}
           REPORT_ENV: ${{ inputs.report_env }}
           SHARD: ${{ matrix.shard }}
+          FROM: ${{ inputs.from }}
         run: |
           extra=()
           [ -n "$BASE_ENV" ] && extra+=(--base-env "$BASE_ENV")
           [ -n "$PASS_ENV" ] && extra+=(--pass-env "$PASS_ENV")
           [ -n "$REPORT_ENV" ] && extra+=(--report-env "$REPORT_ENV")
-          node fuzz/tests/reuse-fuzz/run.mjs --cli "$PWD/wt/packages/cli/dist/main.js" --from $(( SHARD * COUNT )) --count "$COUNT" --out "$RUNNER_TEMP/fuzz" "${extra[@]}" | tee result.txt
+          node fuzz/tests/reuse-fuzz/run.mjs --cli "$PWD/wt/packages/cli/dist/main.js" --from $(( FROM + SHARD * COUNT )) --count "$COUNT" --out "$RUNNER_TEMP/fuzz" "${extra[@]}" | tee result.txt
           exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4
         if: always()

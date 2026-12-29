@@ -5,6 +5,9 @@
 // memo written in JS: "reference" keeps the whole rule (its output must equal the plain program's) and each name in MUTANTS drops one condition
 // (its output must differ for some seed, or the generator has no power against that defect).
 
+import { genShape } from "./shapes.mjs";
+
+export const SHAPES_FROM = 10000;
 export const MUTANTS = ["nopurity", "missfield", "negzero", "noescape", "getterkey", "acrossloops", "noflush"];
 
 function rng(seed) {
@@ -24,6 +27,7 @@ const PRIMS = ["''", "-1", "0", "-0", "NaN", "'1'", "1", "true", "false", "null"
 
 function genCase(seed, ts, mode) {
   const r = rng(seed);
+  if (seed >= SHAPES_FROM) return genShape(seed, r);
   const S = `_${seed}`;
   const A = ts ? ": any" : "";
   const bare = !ts && r.chance(0.2);
@@ -382,5 +386,5 @@ export function genProgram(seeds, { ts = false, mode = null } = {}) {
 }
 
 // TypeScript with `any` values mostly needs the engine and is refused; a few cases keep it drawn
-export const usesTs = (seed) => seed % 20 === 3;
-export const usesEngine = (seed) => seed % 5 === 1;
+export const usesTs = (seed) => seed < SHAPES_FROM && seed % 20 === 3;
+export const usesEngine = (seed) => seed < SHAPES_FROM && seed % 5 === 1;

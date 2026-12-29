@@ -40,7 +40,9 @@ const sh = (cmd, args, env, timeout) =>
 let files = 0;
 const write = (seeds, ts, mode) => {
   const file = path.join(work, `p${files++}.${ts ? "ts" : "cjs"}`);
-  writeFileSync(file, genProgram(seeds, { ts, mode }).code);
+  const p = genProgram(seeds, { ts, mode });
+  seeds.forEach((s, i) => tagsOf.set(s, p.tags[i]));
+  writeFileSync(file, p.code);
   return file;
 };
 const bySeed = (out) => {
@@ -79,6 +81,8 @@ const expected = new Map();
 const totals = [0, 0, 0];
 const hits = new Set();
 const fired = new Set();
+const realHits = new Map();
+const tagsOf = new Map();
 const misses = new Map();
 async function nodeRun({ ts, seeds }, mode) {
   const r = await sh(process.execPath, [write(seeds, ts, mode)], {}, 120_000);
@@ -135,7 +139,10 @@ async function compiled({ ts, seeds }, backend, env, differ, refused) {
   for (const s of seeds) {
     const r = await sh(bin, [String(s + 1)], env, 30_000);
     const st = /callreuse: find=(\d+) hit=(\d+) store=(\d+)/.exec(r.stderr);
-    if (st !== null) for (let k = 0; k < 3; k++) totals[k] += Number(st[k + 1]);
+    if (st !== null) {
+      for (let k = 0; k < 3; k++) totals[k] += Number(st[k + 1]);
+      if (Number(st[2]) > 0) realHits.set(s, (realHits.get(s) ?? 0) + Number(st[2]));
+    }
     const got = bySeed(r.stdout).get(s) ?? [];
     const d = firstDiff(expected.get(s), got);
     if (!r.ok && !complete(got)) differ(s, `died (${r.code}) ${r.stderr.trim().split("\n")[0]?.slice(0, 160) ?? ""}; ${d}`);
@@ -187,8 +194,16 @@ async function main() {
     for (const [why, n] of [...misses].sort((a, b) => b[1] - a[1]).slice(0, 15)) console.log(`  MISS ${n} ${why}`);
     console.log(`PASS ONLY among qualifying seeds: ${uniq(only.filter((x) => fired.has(x.seed)))}`);
   }
+  if (passEnv !== null) {
+    // a shape in which the built program never answered from its cache says nothing about that shape
+    const shapes = new Map();
+    for (const s of all) for (const t of tagsOf.get(s) ?? []) (shapes.get(t) ?? shapes.set(t, []).get(t)).push(s);
+    const bad = new Set([...only, ...refusals].map((x) => x.seed));
+    for (const [t, l] of [...shapes].sort()) console.log(`  SHAPE ${t}: seeds ${l.length}, with real hits ${l.filter((s) => realHits.has(s)).length}, pass only ${l.filter((s) => only.some((x) => x.seed === s)).length}, differ or refused with the pass off ${l.filter((s) => main.some((x) => x.seed === s) || bad.has(s)).length}`);
+    console.log(`SEEDS WITH REAL HITS ${realHits.size} of ${count}`);
+  }
   if (totals[0] !== 0) console.log(`RUNTIME COUNTERS find=${totals[0]} hit=${totals[1]} store=${totals[2]}`);
-  writeFileSync(path.join(work, "result.json"), JSON.stringify({ from, count, backends, refusals, main, only, fired: [...fired], hits: [...hits] }, null, 1));
+  writeFileSync(path.join(work, "result.json"), JSON.stringify({ from, count, backends, refusals, main, only, fired: [...fired], hits: [...hits], realHits: [...realHits], tags: [...tagsOf] }, null, 1));
   process.exit(only.length === 0 ? 0 : 1);
 }
 
