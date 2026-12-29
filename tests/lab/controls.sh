@@ -1,5 +1,5 @@
 #!/bin/bash
-# The four controls of the rows lane, each required to FIRE. Run from the tree under test; $1 = rows.mjs.
+# The controls of the rows lane, each required to FIRE. Run from the tree under test; $1 = rows.mjs.
 set -u
 R=$1; D=$(dirname "$R")/controls; bad=0
 mkdir -p lab-controls && cp "$D"/*.ts lab-controls/
@@ -10,6 +10,8 @@ want() { # label, expected exit, pattern, command...
   grep -E '^(row|lab-controls|[0-9]+ programs|ERROR)' lab-controls/log
 }
 want "differing row" 1 'differs\.ts \| ok \| DIFF \| DIFF' node "$R" --files lab-controls/differs.ts
+want "stderr line only compiled" 1 'stderr-compiled\.ts \| ok \| DIFF \| DIFF' node "$R" --files lab-controls/stderr-compiled.ts
+want "stderr line only on Node" 1 'stderr-node\.ts \| ok \| DIFF \| DIFF' node "$R" --files lab-controls/stderr-node.ts
 want "row that does not compile" 1 'refused\.ts \| ok \| BUILD \| BUILD' node "$R" --files lab-controls/refused.ts
 want "missing row name" 2 'not found in this tree: row 99999999' node "$R" --rows 99999999
 want "every named program runs" 1 '^3 programs, 2 failed' node "$R" --files "lab-controls/plain.ts lab-controls/differs.ts lab-controls/refused.ts"

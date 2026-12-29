@@ -72,6 +72,8 @@ async function node(file) {
   }
   const shim = (n) => ['--require', join(root, 'tests/harness', n)]
   return run('node', [
+    // Node's own note about a .ts file outside a "type" package is not program output; every other stderr line still counts
+    '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON',
     ...(transform ? ['--experimental-transform-types', '--disable-warning=ExperimentalWarning'] : []),
     ...(has(file, /^\/\/ @no-deprecation\s*$/) ? ['--no-deprecation'] : []),
     ...shim('comptime-shim.cjs'), ...shim('island-shim.cjs'), target
