@@ -158,6 +158,9 @@ async function run(arm: string) {
             sent++
         }
         recv = async (i: number) => { await members[1 + (i % 8)].sendGroupConversation(groupJid, `pace ${i}`); inbound++ }
+        // each sender's first message carries its sender key: wait for it to be read before that member sends again,
+        // or the second one races it ("missing sender key", in both runtimes)
+        for (let i = 0; i < 8; i++) { await recv(i); await until(async () => (await received()) >= inbound, 30000, 'sender key received') }
     }
     for (let i = 0; i < 5; i++) { await send(i, false); await recv(i) }
     await until(async () => (await received()) >= inbound, 30000, 'replies received')
