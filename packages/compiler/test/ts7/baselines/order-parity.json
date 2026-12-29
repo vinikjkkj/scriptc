@@ -22285,6 +22285,66 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28265-a-ring-dropped-by-a-module-const-is-collected-while-the-program-runs.ts": {
+   "order": [
+    "<repo>/tests/corpus/28265-a-ring-dropped-by-a-module-const-is-collected-while-the-program-runs.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28266-a-dead-ring-that-holds-a-module-const-is-collected-and-the-const-stays.ts": {
+   "order": [
+    "<repo>/tests/corpus/28266-a-dead-ring-that-holds-a-module-const-is-collected-and-the-const-stays.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28267-a-member-of-a-module-const-that-points-back-is-collected-when-it-is-replaced.ts": {
+   "order": [
+    "<repo>/tests/corpus/28267-a-member-of-a-module-const-that-points-back-is-collected-when-it-is-replaced.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28268-a-let-binding-and-a-const-declared-after-a-top-level-await-are-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/28268-a-let-binding-and-a-const-declared-after-a-top-level-await-are-collected.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28269-cycles-through-module-consts-are-released-at-exit.ts": {
+   "order": [
+    "<repo>/tests/corpus/28269-cycles-through-module-consts-are-released-at-exit.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28290-members-a-module-const-held-from-the-start-are-collected-when-it-drops-them.ts": {
+   "order": [
+    "<repo>/tests/corpus/28290-members-a-module-const-held-from-the-start-are-collected-when-it-drops-them.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28291-the-ring-a-module-let-held-is-collected-when-it-lets-go.ts": {
+   "order": [
+    "<repo>/tests/corpus/28291-the-ring-a-module-let-held-is-collected-when-it-lets-go.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28292-a-computed-prototype-member-that-is-replaced-is-collected.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28292-a-computed-prototype-member-that-is-replaced-is-collected.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28293-a-startup-that-throws-half-way-keeps-only-what-was-assigned.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28293-a-startup-that-throws-half-way-keeps-only-what-was-assigned.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28294-an-exit-during-startup-with-a-filled-prototype-table.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28294-an-exit-during-startup-with-a-filled-prototype-table.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
