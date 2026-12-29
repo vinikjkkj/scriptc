@@ -112,14 +112,16 @@ if (KIND === 'ab') {
   for (const k of [0, 1, 2, 4]) ENVS[`k${k}`] = { ...none, SCR_LAB_KEEP: String(k), SCR_LAB_ARRLOG: '1' }
   for (const [k, e] of [['base', {}], ['base2', {}], ['cand', {}], ['zbase', { LD_PRELOAD: process.env.ZALLOC }]]) ENVS[k] = { ...none, ...e }
   const base = `${process.env.BIN_BASE_DIR}/${bin.split('/').pop()}`
-  globalThis.binOf = (arm) => (arm.startsWith('base') ? base : bin)
+  globalThis.binOf = (arm) => (arm.startsWith('base') || arm === 'qb' ? base : bin)
 }
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'ab') {
-  const base4 = ['base', 'k0', 'k1', 'k2', 'k4']
+  ENVS.qb = {}
+  ENVS.q2 = { SCR_LAB_ARRLOG: '1' }
+  const base4 = ['qb', 'q2', 'k2']
   for (const a of base4) runs.push(await run(a, { idle: 0, win: 150, after: 5 }))
 } else if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))

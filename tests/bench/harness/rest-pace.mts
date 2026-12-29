@@ -47,7 +47,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : [KIND === 'ab' && arm.startsWith('base') ? `${process.env.BIN_BASE_DIR}/${exe.split('/').pop()}` : exe]
+    const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : [KIND === 'ab' && (arm.startsWith('base') || arm === 'qb') ? `${process.env.BIN_BASE_DIR}/${exe.split('/').pop()}` : exe]
     if (KIND === 'vg' && arm !== 'node') cmd.unshift('valgrind', '--tool=callgrind', '--instr-atstart=no', `--callgrind-out-file=${OUT}/cg.${arm}`)
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
@@ -188,7 +188,9 @@ async function run(arm: string) {
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
 if (KIND === 'ab') for (const [k, e] of [['base', {}], ['base2', {}], ['cand', {}], ['zbase', { LD_PRELOAD: process.env.ZALLOC! }]] as [string, Record<string, string>][]) ENVS[k] = { ...OFF, ...e }
 for (const k of [0, 1, 2, 4]) ENVS[`k${k}`] = { ...OFF, SCR_LAB_KEEP: String(k), SCR_LAB_ARRLOG: '1' }
-const rot = ['base', 'k0', 'k1', 'k2', 'k4']
+ENVS.qb = {}
+ENVS.q2 = { SCR_LAB_ARRLOG: '1' }
+const rot = ['qb', 'q2', 'k2']
 const arms = KIND === 'ab' ? rot : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'strace' || KIND === 'perf' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of KIND === 'ab' || REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
