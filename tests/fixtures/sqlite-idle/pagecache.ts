@@ -79,6 +79,10 @@ async function main(): Promise<void> {
   /* Read it all back so the pages are in the cache, not only on disk. */
   const got = db.prepare("select count(*) as n from pages").get() as { n: number };
 
+  /* a transaction left open across the tail: the quiet release must leave the connection alone */
+  const held = process.env["SQLIDLE_HOLD_TXN"] === "1";
+  if (held) db.exec("BEGIN");
+
   let touches = 0;
   if (TOUCH_MS > 0) {
     const stmt = db.prepare("select payload from pages where id = ?");
@@ -103,6 +107,8 @@ async function main(): Promise<void> {
       waited += step;
     }
   }
+
+  if (held) db.exec("COMMIT");
 
   console.log("pagecache " + String(got.n) + " " + String(touches));
   db.close();

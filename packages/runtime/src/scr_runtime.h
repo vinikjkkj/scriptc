@@ -9633,6 +9633,8 @@ void scr_loop_set_island_deadline(double (*fn)(void));
  * many connections it released and writes how many it skipped as still in
  * use. */
 void scr_loop_set_sqlite_idle_release(int (*fn)(double, double, int *));
+/* The release the loop runs before a silence's last trim: how many connections it released, and in *due when the next one will be idle enough. */
+void scr_loop_set_sqlite_quiet_release(int (*fn)(double, double, double *));
 
 /* CALLED BY scr_async.c, not registered by scr_string.c, and that direction is
  * the opposite of the SQLite hook beside it on purpose. A setter would make

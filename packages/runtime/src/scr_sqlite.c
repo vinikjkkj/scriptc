@@ -118,6 +118,8 @@ typedef struct ScrSqliteDb {
   bool open;
   bool readonly;
   bool memory;
+  bool quiet_owed; /* used since the quiet release last looked at it */
+  bool untrimmed;  /* the window release freed a cache that no quiet release has trimmed since */
 } ScrSqliteDb;
 
 /* Data::mode, spelled out. FLAT is the default row shape. */
@@ -424,6 +426,8 @@ static int scr_sqlite_idle_stat(void) {
   return cached;
 }
 
+#define SCR_SQLITE_QUIET_FLOOR (256 * 1024)
+
 int scr_sqlite_idle_release_all(double now, double win_ms, int *inuse) {
   ScrSqliteDb *d;
   int n = 0, busy = 0;
@@ -444,6 +448,8 @@ int scr_sqlite_idle_release_all(double now, double win_ms, int *inuse) {
       }
       continue;
     }
+    int used = 0, high = 0;
+    if (d->quiet_owed && sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_USED, &used, &high, 0) == SQLITE_OK && used > SCR_SQLITE_QUIET_FLOOR) d->untrimmed = true;
     sqlite3_db_release_memory(d->h);
     n++;
     if (stat) {
@@ -452,6 +458,31 @@ int scr_sqlite_idle_release_all(double now, double win_ms, int *inuse) {
     }
   }
   if (inuse != NULL) *inuse = busy;
+  return n;
+}
+
+/* THE QUIET RELEASE, once per silence, run by the loop BEFORE its last trim so that the trim returns the pages; the release above runs after
+ * the trim and only when something else wakes the loop, so in a silent program the cache mostly stayed where it was. A connection that has been idle
+ * for `idle_ms` and holds more than SCR_SQLITE_QUIET_FLOOR of cache, or had it freed by the window release without a trim, is released; for one not idle that long, *due says when it will be, and the
+ * loop wakes for that. A connection inside a transaction is left alone, and :memory: has nothing to give back. No statement is ever left mid-step
+ * here (see above), and backup() is refused at compile time. */
+static int scr_sqlite_quiet_release(double now, double idle_ms, double *due) {
+  int n = 0;
+  for (ScrSqliteDb *d = scr_sqlite_live; d != NULL; d = d->lnext) {
+    if (!d->quiet_owed || !d->open || d->h == NULL || d->memory || !sqlite3_get_autocommit(d->h)) continue;
+    int used = 0, high = 0;
+    if (sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_USED, &used, &high, 0) != SQLITE_OK || (used <= SCR_SQLITE_QUIET_FLOOR && !d->untrimmed)) continue;
+    if (now - d->last_use_ms < idle_ms) {
+      double at = d->last_use_ms + idle_ms;
+      if (*due == 0 || at < *due) *due = at;
+      continue;
+    }
+    d->quiet_owed = false;
+    d->untrimmed = false;
+    sqlite3_db_release_memory(d->h);
+    n++;
+    if (scr_sqlite_idle_stat()) fprintf(stderr, "[sqlidle] db=%.*s idleMs=%.0f cache=%d QUIET-RELEASED\n", (int)d->name->len, d->name->data, now - d->last_use_ms, used);
+  }
   return n;
 }
 
@@ -582,6 +613,7 @@ ScrSqliteDb *scr_sqlite_open(const ScrStr *path, bool readonly, bool must_exist,
    * handle, so the dependency has to point this way or a hello-world fails to
    * link. The setter is idempotent. */
   scr_loop_set_sqlite_idle_release(scr_sqlite_idle_release_all);
+  scr_loop_set_sqlite_quiet_release(scr_sqlite_quiet_release);
   db->memory = sqlite3_db_filename(h, "main") == NULL || sqlite3_db_filename(h, "main")[0] == '\0';
   return db;
 }
@@ -599,6 +631,7 @@ static bool scr_sqlite_require_open(ScrSqliteDb *db) {
    * throw away a hot cache. Idleness is a property of the CONNECTION, and
    * this is where the connection learns it. */
   db->last_use_ms = scr_now_ms();
+  db->quiet_owed = true;
   if (db->open) return true;
   scr_sqlite_throw_type("The database connection is not open");
   return false;
