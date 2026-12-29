@@ -1784,6 +1784,7 @@ static void scr_net_sock_read(ScrNetSocket *s) {
     }
     char buf[65536];
     ssize_t n = s->tops ? s->tops->xread(s->tctx, buf, sizeof buf) : read(s->fd, buf, sizeof buf);
+    if (n > 0) scr_net_bytes_in += (size_t)n;
     if (n < 0) {
       if (errno == EINTR) continue;
       if (errno == EAGAIN || errno == EWOULDBLOCK) return;
