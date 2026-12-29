@@ -22219,6 +22219,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28270-buffer-write-from-string-storage.ts": {
+   "order": [
+    "<repo>/tests/corpus/28270-buffer-write-from-string-storage.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28271-arrays-reuse-reserved-memory.ts": {
+   "order": [
+    "<repo>/tests/corpus/28271-arrays-reuse-reserved-memory.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
