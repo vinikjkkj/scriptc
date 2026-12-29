@@ -192,6 +192,9 @@ void scr_cr_end(ScrDyn *c) {
 
 void scr_cr_begin(ScrDyn *c) {
   ScrCrState *s = cr_state(c);
+  cr_bad_why[0] = 0;
+  cr_argn = 0;
+  cr_bad_kind = NULL;
   s->at = 0;
   s->bad = 0;
   s->objskip = 0;
@@ -208,6 +211,29 @@ static bool cr_primitive(const ScrDyn *v) {
   }
 }
 
+static char cr_bad_why[200];
+static const char *cr_bad_kind;
+static unsigned cr_argn;
+static const char *cr_kindname(int k) {
+  switch (k) {
+  case SCR_DYN_NULL: return "null";
+  case SCR_DYN_UNDEF: return "undefined";
+  case SCR_DYN_BOOL: return "boolean";
+  case SCR_DYN_STR: return "string";
+  case SCR_DYN_NUM: return "number";
+  case SCR_DYN_BIG: return "bigint";
+  case SCR_DYN_BYTES: return "bytes";
+  case SCR_DYN_OBJ: return "object";
+  case SCR_DYN_ARR: return "array";
+  case SCR_DYN_FUNC: return "function";
+  case SCR_DYN_OBJINST: return "instance";
+  default: return "other";
+  }
+}
+static void cr_why_bad(const char *a, const char *b, const char *c) {
+  if (cr_bad_why[0] == 0) snprintf(cr_bad_why, sizeof cr_bad_why, "%s %s: %s (argument %u)", a, b, c, cr_argn);
+}
+
 static void cr_push(ScrDyn *c, ScrCrState *s, ScrDyn *v) {
   if (s->at >= s->width) {
     s->bad = 1;
@@ -219,20 +245,29 @@ static void cr_push(ScrDyn *c, ScrCrState *s, ScrDyn *v) {
 /* An argument the callee uses as a value: only a primitive can stand in a key. */
 void scr_cr_arg(ScrDyn *c, ScrDyn *v) {
   ScrCrState *s = cr_state(c);
+  cr_argn++;
+  if (cr_argn == 1) cr_bad_kind = cr_kindname(v->kind);
   if (cr_primitive(v)) cr_push(c, s, v);
-  else s->bad = 1;
+  else {
+    s->bad = 1;
+    cr_why_bad("value argument", cr_kindname(v->kind), "not a key value");
+  }
 }
 
 /* An argument the callee only tests and reads by constant names: a primitive stands for itself, an object for the values read. */
 void scr_cr_obj(ScrDyn *c, ScrDyn *v) {
   ScrCrState *s = cr_state(c);
+  cr_argn++;
   if (cr_primitive(v)) {
     s->objskip = 1;
     cr_push(c, s, v);
   } else if (v->kind == SCR_DYN_OBJ || v->kind == SCR_DYN_OBJINST) {
     s->objskip = 0;
     cr_push(c, s, c->v.arr.items[0]); /* the state cell: no argument can be it */
-  } else s->bad = 1;
+  } else {
+    s->bad = 1;
+    cr_why_bad("object argument", cr_kindname(v->kind), "not readable by name");
+  }
 }
 
 /* The one data row of `cls` under `name`, NULL when there is none, more than one, or it is no plain field. A key names its fields by
@@ -303,7 +338,27 @@ void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
   }
   ScrDyn *got = cr_plain(v, name);
   if (got != NULL && cr_primitive(got)) cr_push(c, s, got);
-  else s->bad = 1;
+  else {
+    s->bad = 1;
+    const char *why = "absent or not data";
+    if (got != NULL) why = cr_kindname(got->kind);
+    else if (v->kind == SCR_DYN_OBJINST) {
+      const ScrDynClass *cls = v->v.inst.cls;
+      if (cls->vt) why = "class in a hierarchy";
+      else if (scr_dyn_objinst_props_table(v) != NULL) why = "instance has a property table";
+      else {
+        size_t rows = 0;
+        const ScrDynClassMember *row = NULL;
+        for (size_t i = 0; i < cls->nmembers; i++)
+          if (cls->members[i].len == name->len && memcmp(cls->members[i].name, name->data, name->len) == 0) {
+            rows++;
+            row = &cls->members[i];
+          }
+        why = rows == 0 ? "no member row" : rows > 1 ? "two member rows" : row->get == NULL ? "row without a get" : row->call != NULL ? "row with a call" : (row->accl & 1) != 0 ? "accessor row" : "get answered nothing";
+      }
+    }
+    cr_why_bad("field", (const char *)name->data, why);
+  }
   scr_dyn_release(got);
 }
 
@@ -419,7 +474,7 @@ static const char *cr_kind(const ScrDyn *v) {
 static void cr_explain(ScrDyn *c, const ScrCrState *s, ScrDyn *r, const ScrStr *unsafe) {
   const char *why = "stored";
   if (scr_cr_epoch != s->call_epoch) why = cr_first != NULL ? cr_first : "epoch moved, no mark seen";
-  else if (s->bad) why = "an argument or a field is not a key value";
+  else if (s->bad) why = cr_bad_why;
   else if (s->at != s->width) why = "key incomplete";
   else if (r == NULL) why = "no result";
   else if (scr_cr_engine_live) why = "engine";
@@ -452,7 +507,7 @@ static void cr_explain(ScrDyn *c, const ScrCrState *s, ScrDyn *r, const ScrStr *
     }
   }
   char line[512];
-  snprintf(line, sizeof line, "%s | %s", s->at > 0 ? cr_kind(c->v.arr.items[1]) : "nokey", why);
+  snprintf(line, sizeof line, "%s | %s", cr_bad_kind != NULL ? cr_bad_kind : "?", why);
   cr_count(cr_why, &cr_nwhy, line);
 }
 
