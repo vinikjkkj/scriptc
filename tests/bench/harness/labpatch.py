@@ -38,7 +38,7 @@ def patch_fn(name, body, lits):
     if "a" in ON and "toParameter" in name:
         for i, l in enumerate(body):
             body[i], n = re.subn(r"scr_dyn_obj_add_lit\((sc_t\d+), (\"\w+\"), (\d+), ", r"lab_put(\1, \2, \3, ", l); count["a"] += n
-    if "a" in ON and "encodeTypedParameter" in name:
+    if "a" in ON and "encodeTypedParameter" in name and "sc_l_encoded_0" in "".join(body):
         text = "".join(body)
         a = re.search(r"  ScrDyn \*(sc_t\d+) = scr_dyn_new_obj\(\);[^\n]*\n  ScrDyn \*(sc_t\d+) = scr_dyn_retain\(sc_l_encoded_0\);", text)
         asg = list(re.finditer(r"  ScrDyn \*(sc_t\d+) = scr_dyn_assign\((sc_t\d+), (sc_t\d+)\);[^\n]*\n", text))
@@ -67,7 +67,7 @@ def patch_fn(name, body, lits):
             if prop in SLOTS:
                 body[i] = "%sScrDyn *%s = lab_slot(%s, %s, %d, %d); if (!%s) %s = sc_dyn_key_get_lit(%s, %s, false);\n" % (m[1], m[2], m[3], m[4], *SLOTS[prop], m[2], m[2], m[3], m[4])
                 count["b"] += 1
-    if "f" in ON and "Execute_toPacket" in name:
+    if "f" in ON and "Execute_toPacket" in name and "sc_l_allParams_0" in "".join(body):
         text = "".join(body)
         m = re.search(r"  ScrStr \*(sc_t\d+) = scr_f64_to_scrstr\((sc_t\d+)\);[^\n]*\n", text)
         k = m and re.search(r"( *)scr_dyn_key_set\((sc_t\d+), %s, (sc_t\d+)\);[^\n]*\n" % m[1], text)
@@ -76,7 +76,7 @@ def patch_fn(name, body, lits):
         text = text.replace(m[0], "  ScrStr *%s = NULL;\n" % m[1])
         count["f"] += 1
         body = text.splitlines(True)
-    if "d" in ON and "Execute_toPacket" in name:
+    if "d" in ON and "Execute_toPacket" in name and '"parameter.writer.call"' in "".join(body):
         text = "".join(body)
         m = re.search(r"( *)ScrDyn \*(sc_t\d+) = scr_dyn_invoke\((sc_t\d+), \"call\", (sc_t\d+), 3, \"parameter\.writer\.call\"\);[^\n]*\n", text)
         a = m and re.search(r"ScrDyn \*%s\[3\] = \{ (sc_t\d+), (sc_t\d+), (sc_t\d+) \};" % m[4], text)
@@ -111,7 +111,7 @@ def patch_fn(name, body, lits):
     return body
 
 files = sorted(glob.glob(ROOT + "/*.c") + glob.glob(ROOT + "/*.scrh"))
-src = {f: open(f, encoding="utf-8", errors="surrogateescape").read() for f in files}
+src = {f: open(f, encoding="utf-8", errors="surrogateescape", newline="").read() for f in files}
 lits = {}
 for t in src.values():
     for m in re.finditer(r"\b(sc_lit_\d+) =\s*\{\s*SCR_STR_IMMORTAL, \d+, \w+, \"(\w+)\"", t):
@@ -136,6 +136,6 @@ for f, text in src.items():
         s = s[:at] + "#include <stdio.h>\n" + s[at:]
         k = re.search(r"^(static |)[A-Za-z][^\n]*\bsc_f__x25_[^\n]*\)\s*\{", s, re.M)
         s = s[: k.start()] + HELP + s[k.start() :]
-        open(f, "w", encoding="utf-8", errors="surrogateescape").write(s)
+        open(f, "w", encoding="utf-8", errors="surrogateescape", newline="").write(s)
 print("labpatch %s: sites %s literals=%d" % (ARM, count, len(lits)))
 sys.exit(0 if all(count[k] for k in ON) else 1)
