@@ -17501,6 +17501,30 @@ export class Lowerer {
     return false;
   }
 
+  /** `Number(xs[i])`, `String(..)`, `Boolean(..)`, `parseInt(..)` and `parseFloat(..)` consume the element on the spot, so a
+   * read past the end can give each of them Node's answer. "text": the miss reads as the text "undefined", which is what
+   * these apply ToString or ToNumber to. "num": the miss is NaN (a number element). "truth": the miss stays undefined. */
+  conversionConsumer(node: ts.Expression, elem: IrType): "text" | "num" | "truth" | null {
+    let p: ts.Node = node;
+    while (
+      p.parent &&
+      (ts.isParenthesizedExpression(p.parent) || ts.isNonNullExpression(p.parent) ||
+        ts.isSatisfiesExpression(p.parent) || ts.isAsExpression(p.parent))
+    ) p = p.parent;
+    const par = p.parent;
+    if (!par || !ts.isCallExpression(par) || par.arguments[0] !== (p as ts.Expression)) return null;
+    // `Number.parseInt` and `Number.parseFloat` are the globals under another name.
+    const member = ts.isPropertyAccessExpression(par.expression) && (par.expression.name.text === "parseInt" || par.expression.name.text === "parseFloat") &&
+      ts.isIdentifier(par.expression.expression) && par.expression.expression.text === "Number";
+    const c = member ? (par.expression as ts.PropertyAccessExpression).name : par.expression;
+    const root = member ? (par.expression as ts.PropertyAccessExpression).expression : par.expression;
+    if (!ts.isIdentifier(root) || !ts.isIdentifier(c) || !this.isStdlibSymbol(this.resolveValueSymbol(root) ?? undefined)) return null;
+    if (c.text === "Boolean") return "truth";
+    if (c.text === "Number" && elem.kind === "f64") return "num";
+    if (elem.kind !== "string") return null;
+    return c.text === "Number" || c.text === "parseInt" || c.text === "parseFloat" ? "text" : null;
+  }
+
   /** Does the program test the binding declared by `decl` against
    * undefined/null (=== / !== / == / != , ??, ?., typeof)? Such a test is the
    * author expecting the value to be absent, so the slot keeps the wider
