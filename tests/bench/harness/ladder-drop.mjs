@@ -9,7 +9,7 @@ let n = 0
 for (const p of found) {
   const s = readFileSync(p, 'utf8')
   if (s.includes('__labDrop')) { n++; continue }
-  const t = s.replace(/(\basync upsert\(record[^)]*\)[^{\n]*\{)/, (m) => `${m} if (process.env.LAB_DROP) { const d = ((globalThis as any).__labDrop ??= { jid: record.jid, n: 0 }); if (record.jid === d.jid && ++d.n > 200) return }`)
+  const t = s.replace(/(\basync upsert\(record[^)]*\)[^{\n]*\{)/, (m) => `${m} if (process.env.LAB_DROP) { const d = ((globalThis as any).__labDrop ??= { jid: record.jid, n: 0 }); if (record.jid === d.jid && ++d.n > 200) { (await import('node:fs')).writeFileSync(process.env.BENCH_WORK + '/drop-active', '1'); return } }`)
   if (t === s) continue
   writeFileSync(p, p.endsWith('.js') ? t.replace('(globalThis as any)', 'globalThis') : t); n++
 }
