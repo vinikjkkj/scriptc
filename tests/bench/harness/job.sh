@@ -91,8 +91,9 @@ if [ -n "${ORDER:-}" ]; then
   fi
   # ORDER=hold (lab, rootwalk): the binaries fetched by the workflow; no build
   if [ "$ORDER" = hold ]; then
-    chmod +x "$PLAIN_BIN" "$ORD_BIN"
-    sha256sum "$PLAIN_BIN" "$ORD_BIN"; ! cmp -s "$PLAIN_BIN" "$ORD_BIN" || exit 1
+    chmod +x "$PLAIN_BIN" "$ORD_BIN" "$ORD_BIN_S"
+    sha256sum "$PLAIN_BIN" "$ORD_BIN" "$ORD_BIN_S"; ! cmp -s "$PLAIN_BIN" "$ORD_BIN" || exit 1
+    ! cmp -s "$ORD_BIN" "$ORD_BIN_S" || exit 1
     if [ "$program" = rest ]; then
       SCC_CLI=$cli INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
       ( cd "$TREE" && LAB_KIND=hold REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$PLAIN_BIN" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}

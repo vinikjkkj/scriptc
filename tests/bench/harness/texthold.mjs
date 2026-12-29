@@ -9,7 +9,8 @@ const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TRE
 const store = program.replace('messaging-', ''), REP = Number(process.env.REP || 1), GAP = Number(process.env.LAB_GAP || 5000)
 const SIL = process.env.LAB_MODE === 'silence'
 mkdirSync(out, { recursive: true })
-const ARM = { shipped: [process.env.ORD_BIN, {}], hold: [process.env.ORD_BIN, { SCR_TEXT_DROP: '0' }], shipped2: [process.env.ORD_BIN, {}], plain: [process.env.PLAIN_BIN, {}], node: [null, {}] }
+// LAB pgoreuse: shipped and shipped2 are the EMITTER-ordered binary, hold is the linker SCRIPT-ordered one
+const ARM = { shipped: [process.env.ORD_BIN, {}], hold: [process.env.ORD_BIN_S, {}], shipped2: [process.env.ORD_BIN, {}], plain: [process.env.PLAIN_BIN, {}], node: [null, {}] }
 async function run(arm) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const [exe, extra] = ARM[arm]
@@ -31,7 +32,7 @@ async function run(arm) {
       if (m[1] === 'pace' && m[2] === 'begin') {
         pacing = true; seen = 0; a = sample(p.pid)
         // a sample every 5 s of traffic: memory by class, and the code pages by tier
-        timer = setInterval(() => { r.traffic.push(map(p.pid, exe ?? NODE)); if (tiered) tiers.push(textTiers(p.pid, exe, process.env.ORD_FILE)) }, 5000)
+        timer = setInterval(() => { r.traffic.push(map(p.pid, exe ?? NODE)); if (tiered) tiers.push(textTiers(p.pid, exe, arm === 'hold' ? process.env.ORD_FILE_S : process.env.ORD_FILE)) }, 5000)
       } else if (m[1] === 'pace' && pacing) {
         pacing = false; clearInterval(timer)
         const b = sample(p.pid)
@@ -39,7 +40,7 @@ async function run(arm) {
       } else if (m[1] === 'after' && m[2] === 'begin') {
         const s0 = sample(p.pid)
         for (const t of SIL ? [5, 60, 120, 300, 600] : [60]) setTimeout(() => {
-          const now = map(p.pid, exe ?? NODE), tt = tiered ? textTiers(p.pid, exe, process.env.ORD_FILE) : null, s = sample(p.pid)
+          const now = map(p.pid, exe ?? NODE), tt = tiered ? textTiers(p.pid, exe, arm === 'hold' ? process.env.ORD_FILE_S : process.env.ORD_FILE) : null, s = sample(p.pid)
           if (t === 60) { r.silent = now; r.peak = s.hwm }
           if (SIL) console.log(`SIL ${tag} t=${t}: ${Object.entries(now ?? {}).map(([k, v]) => `${k}=${v}`).join(' ')} cpu-ms=${(s.sched - s0.sched).toFixed(1)} minflt=${s.minflt - s0.minflt} peak-kB=${s.hwm}`)
           if (tt) console.log(`TIERS ${tag} silent${t}: ${tierRow([tt])}`)

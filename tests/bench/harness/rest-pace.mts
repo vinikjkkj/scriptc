@@ -49,11 +49,11 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(HOLD && arm === 'hold' ? { SCR_TEXT_DROP: '0' } : {}), ...(control ? { SCR_TEXT_DROP_STAT: '1' } : {}), ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
+    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(control ? { SCR_TEXT_DROP_STAT: '1' } : {}), ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' || tiered ? [process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
+    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' || tiered ? [HOLD && arm === 'hold' ? process.env.ORD_BIN_S! : process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     let counting = false
@@ -162,7 +162,7 @@ async function run(arm: string) {
         const count = SIL ? 12 : GAP >= 30000 ? 10 : 30
         let n = 0
         const a = meas(app.pid!)
-        const timer = setInterval(() => { r.traffic.push(emap(app.pid!, exeOf)); if (tiered) tiers.push(textTiers(app.pid!, exeOf, process.env.ORD_FILE!)) }, 5000)
+        const timer = setInterval(() => { r.traffic.push(emap(app.pid!, exeOf)); if (tiered) tiers.push(textTiers(app.pid!, exeOf, arm === 'hold' ? process.env.ORD_FILE_S! : process.env.ORD_FILE!)) }, 5000)
         const before = inbound
         firstContact = 0
         while (n < count) { await (DIR === 'send' ? send(100 + n, false) : recv(100 + n)); n++; await sleep(GAP) }
@@ -173,7 +173,7 @@ async function run(arm: string) {
         let at = 0
         for (const t of SIL ? [5, 60, 120, 300, 600] : [60]) {
             await sleep((t - at) * 1000); at = t
-            const now: any = emap(app.pid!, exeOf), tt = tiered ? textTiers(app.pid!, exeOf, process.env.ORD_FILE!) : null, s = meas(app.pid!)
+            const now: any = emap(app.pid!, exeOf), tt = tiered ? textTiers(app.pid!, exeOf, arm === 'hold' ? process.env.ORD_FILE_S! : process.env.ORD_FILE!) : null, s = meas(app.pid!)
             if (t === 60) { r.silent = now; r.peak = s.hwm }
             if (SIL) console.log(`SIL ${tag} t=${t}: ${Object.entries(now ?? {}).map(([k, v]) => `${k}=${v}`).join(' ')} cpu-ms=${(s.sched - s0.sched).toFixed(1)} minflt=${s.minflt - s0.minflt} peak-kB=${s.hwm}`)
             if (tt) console.log(`TIERS ${tag} silent${t}: ${tierRow([tt])}`)

@@ -47,19 +47,12 @@ jobs:
         run: |
           python3 - <<'PY'
           import json, os
-          trial = os.environ['TRIAL'] == '1'
           out = []
           for p in os.environ['PROGRAMS'].split():
-              if trial:
-                  out.append(dict(program=p, rep=2, gap='5000', dir='send', mode='pace', arm='-'))
-                  out.append(dict(program=p, rep=2, gap='5000', dir='send', mode='silence', arm='hold'))
-                  continue
               for rep in range(1, 6):
-                  for gap in ('5000', '30000'):
+                  for gap in ('1000', '5000'):
                       for d in ('send', 'recv'):
                           out.append(dict(program=p, rep=rep, gap=gap, dir=d, mode='pace', arm='-'))
-                  for arm in ('shipped', 'hold', 'shipped2', 'plain') + (('node',) if rep == 1 else ()):
-                      out.append(dict(program=p, rep=rep, gap='5000', dir='send', mode='silence', arm=arm))
           assert len(out) <= 256, len(out)
           open(os.environ['GITHUB_OUTPUT'], 'a').write('matrix=' + json.dumps({'include': out}) + '\n')
           PY
@@ -149,27 +142,28 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: The binaries of earlier runs, by artifact id
+      - name: The binaries of one earlier run, emitter-ordered (base) and script-ordered (cand)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          case "${{ matrix.program }}" in
-            messaging-mysql)    n=messaging-mysql-c;    P="zivyn/scriptc 18174781896";    O="zivyn/scriptc 18175659808" ;;
-            messaging-redis)    n=messaging-redis-c;    P="zapo-org/scriptc 18173658172"; O="zapo-org/scriptc 18176851509" ;;
-            messaging-postgres) n=messaging-postgres-c; P="zapo-org/scriptc 18175763988"; O="zapo-org/scriptc 18177257689" ;;
-            messaging-sqlite)   n=messaging-sqlite-c;   P="zapo-org/scriptc 18175395876"; O="zapo-org/scriptc 18176667010" ;;
-            messaging-memory)   n=messaging-memory-c;   P="vinikjkkj/scriptc 18138535462"; O="vinikjkkj/scriptc 18138119262" ;;
-            rest)               n=zapo-rest-mysql-c;    P="vinikjkkj/scriptc 18138450296"; O="vinikjkkj/scriptc 18139481381" ;;
-            *) exit 1 ;;
-          esac
-          get() { mkdir -p "bins/$1"; gh api "repos/$2/actions/artifacts/$3/zip" > "bins/$1.zip"; unzip -q "bins/$1.zip" -d "bins/$1"; }
-          get plain $P; get ordered $O
-          find bins -type f -not -name '*.zip' | head -20
-          echo "PLAIN_BIN=$PWD/bins/plain/out/cand/$n.bin" >> "$GITHUB_ENV"
-          echo "ORD_BIN=$PWD/bins/ordered/out/cand/$n-ordered.bin" >> "$GITHUB_ENV"
-          echo "ORD_FILE=$PWD/bins/ordered/artifacts/order.txt" >> "$GITHUB_ENV"
-          test -s "bins/ordered/artifacts/order.txt"
+          p=${{ matrix.program }}
+          case "$p" in rest) n=zapo-rest-mysql-c; l=zapo-rest-mysql-${{ inputs.backend }} ;; *) n=$p; l=$p-${{ inputs.backend }} ;; esac
+          run=$(printf '%s' "${{ inputs.tag }}")
+          for a in "bench-$p-bin" "bench-$p"; do
+            id=$(gh api "repos/${{ github.repository }}/actions/runs/$run/artifacts" -q ".artifacts[]|select(.name==\"$a\")|.id")
+            mkdir -p "bins/$a"; gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > "bins/$a.zip"; unzip -q "bins/$a.zip" -d "bins/$a"
+          done
+          one() { find "bins/bench-$p-bin" -path "*$1/$l$2.bin" | head -1; }
+          P=$(one base ""); E=$(one base -ordered); S=$(one cand -ordered)
+          OE=$PWD/bins/bench-$p/artifacts/layout/base/order.txt; OS=$PWD/bins/bench-$p/artifacts/layout/cand/order.txt
+          test -s "$P" -a -s "$E" -a -s "$S" -a -s "$OE" -a -s "$OS"
+          { echo "PLAIN_BIN=$PWD/$P"; echo "ORD_BIN=$PWD/$E"; echo "ORD_BIN_S=$PWD/$S"; echo "ORD_FILE=$OE"; echo "ORD_FILE_S=$OS"; } >> "$GITHUB_ENV"
+          if [ "${{ matrix.rep }}-${{ matrix.gap }}-${{ matrix.dir }}" = 1-5000-send ]; then
+            for x in "emitter $E $OE" "script $S $OS"; do set -- $x; chmod +x "$2"
+              echo "SPREAD $1"; python3 -I benchsrc/tests/bench/harness/orderspread.py "$2" "$3"
+            done
+          fi
       - name: Lab pace (hold)
         working-directory: benchsrc
         env:
