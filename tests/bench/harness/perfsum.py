@@ -22,7 +22,7 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], '**', 'perf-*.script.gz'), r
     arm = os.path.basename(f)[5:-10]
     n = sysn = 0
     dso, entry, caller, leafu, leafk, incl = (C.Counter() for _ in range(6))
-    under = {k: [0, C.Counter(), C.Counter()] for k in ('Execute_toPacket$b', 'toParameter_x25_0$b', 'writeLengthCodedUtf8String_x25_1$b', 'scr_collect_cycles', 'PacketParser_executeStart_x25_0$b')}
+    under = {k: [0, C.Counter(), C.Counter(), C.Counter()] for k in ('Execute_toPacket$b', 'toParameter_x25_0$b', 'writeLengthCodedUtf8String_x25_1$b', 'scr_collect_cycles', 'PacketParser_executeStart_x25_0$b')}
     for s in samples(f):
         if not s: continue
         n += 1
@@ -47,6 +47,8 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], '**', 'perf-*.script.gz'), r
             hit = [i for i, x in enumerate(s) if x[0].endswith(k)]
             if not hit: continue
             i = hit[-1]
+            up = [x[0] for x in s[hit[-1] + 1:] if not x[0].startswith('scr_dyn_invoke') and not x[0].startswith('sc_dfk')]
+            u[3][' < '.join(up[:5])[:260]] += 1
             u[0] += 1; u[1][f'{leaf[0]} [{leaf[1]}]' + (' K' if leaf[2] else '')] += 1
             chain = [x[0] for x in s[:i] if not x[0].startswith('scr_dyn_invoke') and not x[0].startswith('sc_dfk')]
             u[2][' < '.join(chain[-3:][::-1][::-1])[:200] if chain else '(self)'] += 1
@@ -57,5 +59,6 @@ for f in sorted(glob.glob(os.path.join(sys.argv[1], '**', 'perf-*.script.gz'), r
     for k, u in under.items():
         print(f'UNDER {arm} {u[0] / 10:8.1f} {k}')
         for name, v in u[1].most_common(14): print(f'ULEAF {arm} {v / 10:8.1f} {k.split("_x25")[0]} :: {name}')
+        for name, v in u[3].most_common(6): print(f'UCALL {arm} {v / 10:8.1f} {k.split("_x25")[0]} :: {name}')
         for name, v in u[2].most_common(14): print(f'UCHAIN {arm} {v / 10:8.1f} {k.split("_x25")[0]} :: {name}')
     top('DSO', dso, 8); top('ENTRY', entry, 14); top('SYSFROM', caller, 25); top('SELFU', leafu, 40); top('SELFK', leafk, 15); top('INCL', incl, 90)
