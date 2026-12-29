@@ -644,6 +644,10 @@ static ScrStr *isl_dyn_reason_text(const ScrDyn *d);
 static void isl_init(void) {
 #ifdef SCR_CALLREUSE
   scr_cr_engine_live = true;
+  {
+    extern void scr_cr_lab_engine(void);
+    scr_cr_lab_engine();
+  }
 #endif
   isl_rt = JS_NewRuntime2(&isl_mf, NULL);
   if (!isl_rt) {

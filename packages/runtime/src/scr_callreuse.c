@@ -32,8 +32,20 @@ static const char *cr_lab_path;
 static void cr_lab_write(void) {
   FILE *o = fopen(cr_lab_path, "w");
   if (o == NULL) return;
-  fprintf(o, "CRLAB find=%llu hit=%llu store=%llu flush=%llu door=%llu dyncalls=%llu epoch=%llu\n", cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door,
+  fprintf(o, "CRLAB engine=%d ", (int)scr_cr_engine_live);
+  fprintf(o, "find=%llu hit=%llu store=%llu flush=%llu door=%llu dyncalls=%llu epoch=%llu\n", cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door,
           scr_cr_lab_dyncalls, (unsigned long long)scr_cr_epoch);
+  fclose(o);
+}
+
+void scr_cr_lab_engine(void) {
+  const char *p = getenv("SCR_CR_LAB_OUT");
+  if (p == NULL) return;
+  char path[4096];
+  snprintf(path, sizeof path, "%s.engine.txt", p);
+  FILE *o = fopen(path, "a");
+  if (o == NULL) return;
+  fprintf(o, "CRLAB engine starts: find=%llu hit=%llu dyncalls=%llu\n", cr_n_find, cr_n_hit, scr_cr_lab_dyncalls);
   fclose(o);
 }
 
