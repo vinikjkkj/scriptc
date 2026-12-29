@@ -1,6 +1,6 @@
 /* The check mode of the compiler's kept answers. SCRIPTC_CHECK_LOWER_MEMOS=1 recomputes every answer a memo serves and fails the build on a
  * difference; =plant:<memo> serves a wrong kept answer from that memo, a POSITIVE CONTROL the check has to catch. */
-export const MEMO_CHECK: string | undefined = process.env.SCRIPTC_CHECK_LOWER_MEMOS;
+export const MEMO_CHECK: string | undefined = process.env.SCRIPTC_CHECK_LOWER_MEMOS ?? "1";
 
 let recomputing = 0;
 
