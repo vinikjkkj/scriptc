@@ -39,6 +39,7 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
     k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"; mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
+    if [ -n "${DUMP:-}" ]; then mkdir -p "$o/dump"; ( cd /tmp/lab-keep && cp $(grep -l -E "Execute_toPacket|_toParameter_x25" *.c *.scrh) "$o/dump/" ); ls -l "$o/dump"; exit 0; fi
     for a in g ab h; do
       cp /tmp/lab-keep/* "$o"/
       python3 -I "$BENCH_DIR/harness/labpatch.py" "$o" $a || exit 1
@@ -56,6 +57,7 @@ if [ -n "${PACE:-}" ]; then
   if [ "$PACE" = build ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
     k=$(ls "$o"/build/*.keep.json) || exit 1; mkdir -p /tmp/lab-keep; cp "$o"/build/*.c "$o"/build/*.scrh /tmp/lab-keep/
+    if [ -n "${DUMP:-}" ]; then mkdir -p "$o/dump"; ( cd /tmp/lab-keep && cp $(grep -l -E "Execute_toPacket|_toParameter_x25" *.c *.scrh) "$o/dump/" ); ls -l "$o/dump"; exit 0; fi
     for a in g ab h; do
       cp /tmp/lab-keep/* "$o"/build/
       python3 -I "$BENCH_DIR/harness/labpatch.py" "$o/build" $a || exit 1
