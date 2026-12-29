@@ -256,10 +256,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '[1]' || '[1,2,3]') }}
-        gap: ${{ fromJSON((contains(inputs.extra_env, 'TRIAL') || contains(inputs.extra_env, 'LAB_MEMBERS=32') || contains(inputs.extra_env, 'LAB_TRIM')) && '["1000"]' || '["1000","5000"]') }}
-        dir: ${{ fromJSON((contains(inputs.extra_env, 'TRIAL') || contains(inputs.extra_env, 'LAB_TRIM')) && '["send"]' || contains(inputs.extra_env, 'RECVONLY') && '["recv"]' || '["send","recv"]') }}
-        kind: ${{ fromJSON(contains(inputs.extra_env, 'LABTRACE') && '["trace"]' || contains(inputs.extra_env, 'LAB_TRIM') && '["group"]' || '["group","perf"]') }}
+        rep: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '[1]' || contains(inputs.extra_env, 'LABLEDGER') && '[1,2,3,4]' || '[1,2,3]') }}
+        gap: ${{ fromJSON((contains(inputs.extra_env, 'TRIAL') || contains(inputs.extra_env, 'LAB_MEMBERS=32') || contains(inputs.extra_env, 'LAB_TRIM') || contains(inputs.extra_env, 'LABLEDGER')) && '["1000"]' || '["1000","5000"]') }}
+        dir: ${{ fromJSON((contains(inputs.extra_env, 'TRIAL') || contains(inputs.extra_env, 'LAB_TRIM') || contains(inputs.extra_env, 'LABLEDGER')) && '["send"]' || contains(inputs.extra_env, 'RECVONLY') && '["recv"]' || '["send","recv"]') }}
+        kind: ${{ fromJSON(contains(inputs.extra_env, 'LABLEDGER') && '["ledger"]' || contains(inputs.extra_env, 'LABTRACE') && '["trace"]' || contains(inputs.extra_env, 'LAB_TRIM') && '["group"]' || '["group","perf"]') }}
     services:
       redis:
         image: redis:8
@@ -338,7 +338,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
       - name: Tools (perf for the stacks job)
-        if: ${{ matrix.kind == 'perf' || matrix.kind == 'trace' }}
+        if: ${{ matrix.kind == 'perf' || matrix.kind == 'trace' || matrix.kind == 'ledger' }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
@@ -360,6 +360,7 @@ jobs:
           mkdir "$d/x"; unzip -q "$d/a.zip" -d "$d/x"; find "$d/x" -type f | sed "s|$d/x/||"
           f=$(find "$d/x" -type f -name "zapo-rest-mysql-${{ inputs.backend }}.bin" | head -1); [ -n "$f" ]
           mkdir -p bench-work/out/cand; cp "$f" "bench-work/out/cand/zapo-rest-mysql-${{ inputs.backend }}.bin"
+          m=$(find "$d/x" -type f -name arm-m.bin | head -1); if [ -n "$m" ]; then cp "$m" bench-work/out/cand/arm-m.bin; sha256sum bench-work/out/cand/arm-m.bin; fi
       - uses: actions/download-artifact@v4
         if: ${{ inputs.bin_art == '' }}
         with:

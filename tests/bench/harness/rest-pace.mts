@@ -56,7 +56,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' ? [process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
+    const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' || KIND === 'ledger' ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'm' ? [process.env.M_BIN!] : arm === 'ordered' ? [process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     const st = KIND === 'trace' && !stat && !sys ? spawn('strace', ['-f', '--seccomp-bpf', '-ttt', '-T', '-yy', '-xx', '-s', '4194304', '-e', 'trace=write,writev,sendto,sendmsg,read,readv,recvfrom,recvmsg,poll,ppoll,epoll_wait,epoll_pwait,epoll_pwait2', '-o', `${OUT}/strace-${arm}.txt`, '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
     let listening = false, tail = '', window = ''
@@ -239,12 +239,12 @@ async function run(arm: string) {
         return { arm, valid: true, n: rows.length }
     }
 
-    if (KIND === 'order' || GROUP) {
+    if (KIND === 'order' || KIND === 'ledger' || GROUP) {
         const exeOf = cmd[0]!, bpfS = GAP >= 5000 ? 40 : 30
         const r: any = { msgs: 0, traffic: [], drops, silent: null }
         let n = 0, from = 0, fp: Promise<void> | null = null
         const winS2 = control ? 50 : GAP >= 5000 ? 150 : 100
-        const tool = KIND === 'perf' ? spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${OUT}/perf-${arm}.data`, '-p', String(app.pid)], { stdio: 'inherit' }) : null
+        const tool = KIND === 'perf' || KIND === 'ledger' ? spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${OUT}/perf-${arm}.data`, '-p', String(app.pid)], { stdio: 'inherit' }) : null
         if (tool) await sleep(1000)
         const a = meas(app.pid!)
         const timer = control ? null : setInterval(() => { r.traffic.push(emap(app.pid!, exeOf)) }, 5000)
@@ -321,8 +321,8 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'trace' ? ['plain?', 'node?', 'plain#', 'node#'] : KIND === 'train' ? ['train'] : KIND === 'perf' ? ['plain', 'node'] : KIND === 'group' && process.env.LAB_TRIM ? [...[['plain', 'plaint0', 'plain2'], ['plaint0', 'plain2', 'plain'], ['plain2', 'plain', 'plaint0']][(REP - 1) % 3]!, 'plain!', 'plaint0!'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'ledger' ? [0, 1, 2].map((i) => ['plain', 'm', 'node'][(i + REP - 1) % 3]!) : KIND === 'trace' ? ['plain?', 'node?', 'plain#', 'node#'] : KIND === 'train' ? ['train'] : KIND === 'perf' ? ['plain', 'node'] : KIND === 'group' && process.env.LAB_TRIM ? [...[['plain', 'plaint0', 'plain2'], ['plaint0', 'plain2', 'plain'], ['plain2', 'plain', 'plaint0']][(REP - 1) % 3]!, 'plain!', 'plaint0!'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-for (const a of REP % 2 || KIND === 'order' || KIND === 'group' || KIND === 'perf' ? arms : [...arms].reverse()) runs.push(await run(a))
+for (const a of REP % 2 || KIND === 'ledger' || KIND === 'order' || KIND === 'group' || KIND === 'perf' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)
