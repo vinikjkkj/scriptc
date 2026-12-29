@@ -10385,7 +10385,7 @@ export class LlEmitter {
       case "recordOvfSpread": {
         // emit-exprs.ts's twin.
         const obj = this.emitStableReceiver(e.obj, []);
-        const list = (names: string[]): string => this.cstr(names.map((n) => `${n}\u0001`).join(""));
+        const skip = this.cstr(e.skip.map((n) => `${n}\u0001`).join(""));
         const srcs = e.parts.map((p) => {
           if (p.src === null || p.src.type.kind !== "record" || !this.recordsById.get(p.src.type.shapeId)?.indexValue) return null;
           return { name: this.emitStableReceiver(p.src, []).name, shapeId: p.src.type.shapeId };
@@ -10408,12 +10408,30 @@ export class LlEmitter {
             any = or;
           }
         });
+        const marks = e.parts.map((q) => q.names.map((n) => this.emitExpr({ kind: "strLit", value: `__@ord@${n}`, type: STRING, loc: e.loc }).name));
         B.condBr(any, lY, lN);
         B.startBlock(lY);
-        this.declare(`declare void @scr_dyn_ovf_spread(ptr, ptr, ptr, ptr)`);
+        this.declare(`declare void @scr_dyn_ovf_mark(ptr, ptr)`);
+        this.declare(`declare void @scr_dyn_ovf_spread(ptr, ptr, ptr)`);
+        this.declare(`declare zeroext i1 @scr_map_has_order_marks(ptr)`);
         const dst = this.recordOvfPtr(obj.name, e.shapeId);
-        e.parts.forEach((p, i) => {
-          B.line(`call void @scr_dyn_ovf_spread(ptr ${dst}, ptr ${ovfs[i]}, ptr ${list(p.names)}, ptr ${list(e.skip)})`);
+        e.parts.forEach((_, i) => {
+          const ovf = ovfs[i]!;
+          // emit-exprs.ts's twin: a source's own markers replace its declared names.
+          const lm = ovf === "null" ? null : B.newLabel("ovsp.m");
+          const ls = ovf === "null" ? null : B.newLabel("ovsp.s");
+          if (lm !== null && ls !== null) {
+            const marked = B.tmp();
+            B.line(`${marked} = call zeroext i1 @scr_map_has_order_marks(ptr ${ovf})`);
+            B.condBr(marked, ls, lm);
+            B.startBlock(lm);
+          }
+          for (const m of marks[i]!) B.line(`call void @scr_dyn_ovf_mark(ptr ${dst}, ptr ${m})`);
+          if (ls !== null) {
+            B.br(ls);
+            B.startBlock(ls);
+            B.line(`call void @scr_dyn_ovf_spread(ptr ${dst}, ptr ${ovf}, ptr ${skip})`);
+          }
         });
         B.br(lN);
         B.startBlock(lN);
