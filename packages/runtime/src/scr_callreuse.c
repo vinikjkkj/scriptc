@@ -69,12 +69,15 @@ static void cr_set(ScrDyn *c, size_t i, ScrDyn *v) {
 
 ScrDyn *scr_cr_new(double width) {
   const uint32_t w = (uint32_t)width;
+  static ScrDyn *shared;
+  if (shared != NULL) return scr_dyn_retain(shared);
   ScrDyn *c = scr_dyn_new_arr();
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(ScrCrState));
   scr_dyn_arr_push(c, scr_dyn_new_bytes_ref(b));
   scr_bytes_release(b);
   const size_t slots = w + SCR_CR_WAYS * (w + 1u);
   for (size_t i = 0; i < slots; i++) scr_dyn_arr_push(c, scr_dyn_retain(scr_dyn_undefined()));
+  shared = scr_dyn_retain(c);
   ScrCrState *s = cr_state(c);
   memset(s, 0, sizeof *s);
   s->width = w;
@@ -93,8 +96,7 @@ static void cr_flush(ScrDyn *c, ScrCrState *s) {
 }
 
 void scr_cr_end(ScrDyn *c) {
-  ScrCrState *s = cr_state(c);
-  cr_flush(c, s);
+  (void)c;
 }
 
 void scr_cr_begin(ScrDyn *c) {
