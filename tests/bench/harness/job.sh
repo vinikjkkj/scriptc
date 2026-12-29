@@ -64,7 +64,9 @@ if [ -n "${ORDER:-}" ]; then
         [ "$verdict" = SAME ] || exit 1
       fi
     else
-      pgo="--pgo --pgo-run $ART/train.sh --pgo-signal TRAIN-WARM --pgo-timeout 600 --layout-order-out $ART/order.txt"
+      # as a user records it: no --layout-order-out, the file goes beside the entry
+      pgo="--pgo --pgo-run $ART/train.sh --pgo-signal TRAIN-WARM --pgo-timeout 600"
+      if [ "$program" = rest ]; then entrydir=$BENCH_WORK/rest; entry=zapo-rest-mysql; else entrydir=$TREE/packages/fake-server/bench-messaging-$store; entry=messaging.bench; fi
       if [ "$program" = rest ]; then
         printf '#!/bin/bash\ncd %q && exec env LAB_KIND=train REST_APPDIR=%q ZAPO_FAKE_SERVER=%q %q --import tsx %q "$SCR_PGO_BIN" %q\n' "$TREE" "$BENCH_WORK/rest" "$TREE/packages/fake-server" "$BENCH_NODE" "$BENCH_DIR/harness/rest-pace.mts" "$ART" > "$ART/train.sh"
         chmod +x "$ART/train.sh"
@@ -74,10 +76,37 @@ if [ -n "${ORDER:-}" ]; then
         chmod +x "$ART/train.sh"
         SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { why; exit 1; }
       fi
-      grep -E '^pgo:|^TRAIN|layout order' "$o"/*-ordered.build.log | head -20
+      grep -E '^pgo:|^TRAIN|layout order|^rc=' "$o"/*-ordered.build.log | head -20
+      cp "$entrydir/$entry.scriptc-order.txt" "$ART/order.txt" || exit 1
+      echo "PGOCMD scriptc build $entry.ts ... --backend $BACKEND $pgo"; echo "TRAINSH:"; cat "$ART/train.sh"
       echo "ORDERFILE $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order.txt") bytes=$(stat -c %s "$ART/order.txt")"; head -5 "$ART/order.txt"
     fi
+    grep -E '^rc=' "$o"/*.build.log
     ls -l "$o"/*.bin
+    exit 0
+  fi
+  if [ "$ORDER" = parity ]; then
+    R=$BENCH_WORK/result
+    if [ "$program" = rest ]; then
+      SCC_CLI=$cli INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+      plain=$o/zapo-rest-mysql-$BACKEND.bin; ord=$o/zapo-rest-mysql-$BACKEND-ordered.bin; chmod +x "$plain" "$ord"
+      $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$R/parity" --reps 3 "plain:$plain" "ordered:$ord" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+      $BENCH_NODE -e 'const r=require(process.argv[1]);for(const x of r.runs)console.log("PARITYRUN",x.label,x.rep,"exit="+x.exit,x.parity,x.fp)' "$R/parity/results.json" | tee -a "$BENCH_WORK/result-summary.txt"
+      exit 0
+    fi
+    plain=$o/messaging-$store-$BACKEND.bin; ord=$o/messaging-$store-$BACKEND-ordered.bin; chmod +x "$plain" "$ord"
+    bad=0
+    for dir in send recv; do
+      ref=
+      for arm in node node plain ordered; do
+        $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
+        case $arm in node) cmd=($BENCH_NODE --expose-gc --import tsx "packages/fake-server/bench-messaging-$store/messaging.bench.ts");; plain) cmd=("$plain");; *) cmd=("$ord");; esac
+        out=$(cd "$TREE" && LAB_PARITY=1 LAB_COUNT=60 LAB_GAP=100 LAB_DIR=$dir LAB_CHAT=est LAB_WARM=10 LAB_SETTLE_S=1 LAB_IDLE_S=0 LAB_AFTER_S=0 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=5 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 timeout 600 "${cmd[@]}" 2>&1); rc=$?
+        line=$(grep -E '^PARITY ' <<< "$out" | head -1); [ -n "$ref" ] || ref=$line
+        v=SAME; { [ $rc = 0 ] && [ -n "$line" ] && [ "$line" = "$ref" ]; } || { v=DIFF; bad=1; grep -iE 'error|timeout' <<< "$out" | head -5; }
+        echo "PARITYRUN $program $dir $arm exit=$rc $v $line"
+      done
+    done 2>&1 | tee "$BENCH_WORK/result-summary.txt"
     exit 0
   fi
   if [ "$program" = rest ]; then

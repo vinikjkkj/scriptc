@@ -11,7 +11,9 @@ const code = `    {
         const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
         const recv = process.env.LAB_DIR === 'recv'
         let got: (() => void) | null = null
-        client.on('message', () => { if (got !== null) got() })
+        // LAB_PARITY=1: the texts the client received, for the answer compare of the arms
+        const texts: string[] = []
+        client.on('message', (e) => { if (process.env.LAB_PARITY === '1') texts.push(String(e.message?.conversation)); if (got !== null) got() })
         // LAB_CHAT=first: every message goes to / comes from a contact never seen before. Default: an established chat with 5 contacts.
         const est = process.env.LAB_CHAT !== 'first'
         const peers = est ? 5 : contacts.length
@@ -68,13 +70,19 @@ const code = `    {
         let n = 100
         // LAB_BURST=k: k messages a gap apart, then LAB_BURST_QUIET_S of nothing, again until the window ends
         const burst = Number(process.env.LAB_BURST || '0')
-        while (performance.now() < end) {
+        const count = Number(process.env.LAB_COUNT || '0')
+        while (count > 0 ? n - 100 < count : performance.now() < end) {
             await one(n)
             n += 1
             console.log('@@T')
             await sleep(burst > 0 && (n - 100) % burst === 0 ? Number(process.env.LAB_BURST_QUIET_S || '30') * 1000 : gap)
         }
         console.log('@@WIN pace end')
+        if (process.env.LAB_PARITY === '1') {
+            let h = 7
+            for (const c of texts.join('|')) h = (h * 31 + c.charCodeAt(0)) | 0
+            console.log(\`PARITY msgs=\${n - 100} received=\${texts.length} texts=\${h} enc=\${await enc()}\`)
+        }
         console.log('@@ENC end ' + (await enc()))
         const after = Number(process.env.LAB_AFTER_S || '0')
         if (after > 0) {
