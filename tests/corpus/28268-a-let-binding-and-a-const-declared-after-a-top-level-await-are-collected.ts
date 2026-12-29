@@ -16,8 +16,10 @@ let typed: Box = box(0)
 let sum = 0
 const tick = () => new Promise<void>((done) => setTimeout(done, 0))
 for (let i = 0; i < 3000; i++) {
-  current = { held: loose(i), self: null }
-  current.self = current
+  const next: any = { held: null, self: null }
+  next.held = loose(i)
+  next.self = next
+  current = next
   typed = box(i)
   sum += current.held.buf[2] + typed.buf[2]!
   if (i % 200 === 0) await tick()
