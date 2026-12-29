@@ -1,6 +1,7 @@
 // The table behind a class's computed prototype members is assigned once and lives until exit; what it holds is not. Members installed at the
-// start capture 600 megabytes; after the program's loop started they are replaced and deleted, and new names get 600 more. Peak resident
-// memory says whether the first were freed.
+// start capture 600 megabytes; after the program's loop started they are replaced by computed name and read by call. Then thirty small members
+// take each other's place, one a turn, so a collector gets its chances, and new names get 450 megabytes more. Deleting such a member is refused
+// by the compiler, so no program can do it. Peak resident memory says whether the first were freed: kept, they put it over a gigabyte.
 class Table {
   constructor(n) { this.n = n; }
 }
@@ -17,6 +18,7 @@ function make(i, mb) {
 }
 for (const name of names) Table.prototype[name] = make(1, 200);
 let sum = 0;
+let turns = 0;
 function drop() {
   for (const name of names) sum += new Table(1)[name]();
   Table.prototype["alpha"] = make(2, 1);
@@ -26,11 +28,17 @@ function drop() {
     const o = new Ring(i, 0);
     sum += o.self === o ? 1 : 0;
   }
-  setTimeout(fill, 0);
+  setTimeout(churn, 0);
+}
+function churn() {
+  Table.prototype["alpha"] = make(2, 20);
+  sum += new Table(1)["alpha"]();
+  turns++;
+  setTimeout(turns < 30 ? churn : fill, 0);
 }
 function fill() {
-  for (const name of ["delta", "epsilon", "zeta"]) Table.prototype[name] = make(3, 200);
+  for (const name of ["delta", "epsilon", "zeta"]) Table.prototype[name] = make(3, 150);
   for (const name of ["alpha", "delta", "epsilon", "zeta"]) sum += new Table(2)[name]();
-  console.log(sum, new Table(0)["beta"] === null, typeof new Table(0)["gamma"], typeof new Table(0)["alpha"], process.resourceUsage().maxRSS < 1.0e6);
+  console.log(sum, new Table(0)["beta"] === null, typeof new Table(0)["gamma"], typeof new Table(0)["alpha"], process.resourceUsage().maxRSS < 9.0e5);
 }
 setTimeout(drop, 0);
