@@ -42,6 +42,7 @@ globalThis.__fpReport = () => {
   out(`CENSUS getNamedChild calls=${calls} distinct_present=${distinct} absent=${absent} forEachChild=${fec} getOrCreate=${goccalls} materialized=${mat} source_files_touched=${nfiles} node_slots=${nodeSlots} file_bytes=${fileBytes}`)
   for (const [n, r] of [...names].sort((a, b) => b[1].calls - a[1].calls).slice(0, 25)) out(`CENSUS prop ${n} calls=${r.calls} distinct=${r.distinct} absent=${r.absent}`)
   for (const [what, m] of Object.entries(stacks)) for (const [k, v] of [...m].sort((a, b) => b[1] - a[1]).slice(0, 30)) out(`CENSUS stack ${what} ${v} | ${k}`)
+  for (const [n, d] of Object.entries(globalThis.__cnt ?? {})) out(`CENSUS fn ${n} calls=${d.calls} distinct_inputs=${d.distinct} non_null=${d.nonNull} answer_changed=${d.changed} inclusive_ms=${Math.round(d.ms)} bindings=${d.bindings ?? ''} ${d.sizes ?? ''}`)
   const dc = globalThis.__dc
   if (dc) {
     out(`CENSUS canDynCheckTo calls=${dc.calls} distinct_types=${dc.types} nested=${dc.nested} repeat_same_answer_same_sizes=${dc.same} answer_changed=${dc.changed}`)
