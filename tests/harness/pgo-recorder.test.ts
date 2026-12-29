@@ -1,0 +1,149 @@
+/* `scriptc build --pgo-run` with the recorder (packages/runtime/tools/scr_record.c): the plain program is profiled from outside and its own
+ * objects are linked again. Rows: both backends end to end (threads and a spawned child on the way); the ordered binary's code is the plain
+ * one's, moved; nothing is left behind; the program's exit status and --pgo-timeout come through; and each way the recorder can be refused,
+ * planted, ends in the instrumented build with one line that says so. */
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, test } from "vitest";
+
+const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
+const here = process.platform === "linux" && process.arch === "x64";
+
+const SRC = `import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+function steady(x: number): number {
+  return x * 3 + 1;
+}
+function startup(n: number): number {
+  let s = 0;
+  for (let i = 0; i < n; i++) s += i;
+  return s;
+}
+function late(s: string): string {
+  return s.toUpperCase();
+}
+async function main(): Promise<void> {
+  console.log("boot", startup(100));
+  const self = await readFile(process.argv[1]!);
+  console.log("read", self.length > 0);
+  console.log("child", execFileSync("/bin/echo", ["hi"]).toString().trim());
+  console.log("ready");
+  await new Promise<void>((r) => setTimeout(r, 1500));
+  let acc = 0;
+  for (let i = 0; i < 20000000; i++) acc = (acc + steady(i)) % 1000003;
+  console.log(late("done"), acc);
+}
+void main();
+`;
+
+/** Every function's instructions with the addresses taken out: what a reordering may not change. */
+function code(bin: string): Map<string, string> {
+  const out = new Map<string, string[]>();
+  let cur: string[] | null = null;
+  const text = execFileSync("objdump", ["-d", "--no-show-raw-insn", bin], { encoding: "utf8", maxBuffer: 1 << 29 });
+  for (const line of text.split("\n")) {
+    const head = /^[0-9a-f]+ <(.+)>:$/.exec(line);
+    if (head !== null) {
+      cur = [];
+      out.set(`${head[1]!}#${out.has(`${head[1]!}#0`) ? out.size : 0}`, cur);
+      continue;
+    }
+    const insn = /^\s*[0-9a-f]+:\s+(.*)$/.exec(line);
+    if (cur === null || insn === null) continue;
+    const t = insn[1]!
+      .replace(/\s*#.*$/, "") // the comment names the address a %rip operand reaches
+      .replace(/-?0x[0-9a-f]+\(%rip\)/g, "R(%rip)")
+      .replace(/\b[0-9a-f]+ <([^>+]+)(\+0x[0-9a-f]+)?>/g, "<$1$2>")
+      .replace(/\$0x[0-9a-f]{5,}/g, "$A"); // a fixed-address link's immediates are addresses
+    if (!/^(nop|int3|cs nopw|xchg\s+%ax,%ax|data16)/.test(t)) cur.push(t.replace(/\s+/g, " "));
+  }
+  return new Map([...out].map(([k, v]) => [k.replace(/#\d+$/, ""), v.join("\n")]));
+}
+
+describe.skipIf(!here)("--pgo-run with the recorder", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-rec-test-"));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+
+  const project = (name: string, src: string): { sub: string; entry: string; tmp: string; env: NodeJS.ProcessEnv } => {
+    const sub = join(dir, name);
+    const tmp = join(sub, "tmp");
+    mkdirSync(tmp, { recursive: true });
+    const entry = join(sub, "app.ts");
+    writeFileSync(entry, src);
+    return { sub, entry, tmp, env: { ...process.env, TMPDIR: tmp } };
+  };
+  const build = (args: string[], env: NodeJS.ProcessEnv, cwd: string): { status: number | null; stderr: string } => {
+    const r = spawnSync(process.execPath, [cli, "build", ...args], { cwd, env, encoding: "utf8", timeout: 600_000 });
+    return { status: r.status, stderr: r.stderr };
+  };
+
+  for (const backend of ["c", "llvm"] as const) {
+    test(`built once, recorded from outside, linked again, ${backend}`, { timeout: 900_000 }, () => {
+      const p = project(`e2e-${backend}`, SRC);
+      const plain = join(p.sub, "plain.bin");
+      const ordered = join(p.sub, "ordered.bin");
+      let r = build([p.entry, "--backend", backend, "--no-layout-order", "-o", plain], p.env, p.sub);
+      expect(r.status, r.stderr).toBe(0);
+      r = build([p.entry, "--backend", backend, "--pgo-run", "{bin}", "--pgo-signal", "^ready", "-o", ordered], p.env, p.sub);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toMatch(/pgo: 2\/3 profiling run, recorded from outside/);
+      expect(r.stderr).not.toMatch(/instrumented build instead/);
+      expect(r.stderr).toMatch(/scr_record: \d+ of \d+ functions ran \(\d+ stops, 2 epochs\)/);
+      expect(r.stderr).toMatch(/pgo: [1-9]\d* program unit\(s\) linked from the first build, 0 compiled again/);
+      const order = readFileSync(join(p.sub, "app.scriptc-order.txt"), "utf8");
+      expect(order).toMatch(/^# scriptc layout order: \d+ functions/);
+      // what ran after the signal is the first tier: the late function, after a sleep in which the program could give its pages back
+      const steadyTier = order.slice(order.indexOf("# tier: last executed in epoch 1"), order.indexOf("# tier: last executed in epoch 0"));
+      expect(steadyTier).toMatch(/late/);
+      expect(steadyTier).not.toMatch(/startup/);
+      expect(order).toMatch(/startup/);
+      expect(execFileSync(ordered, [], { encoding: "utf8" })).toBe(execFileSync(plain, [], { encoding: "utf8" }));
+
+      // the same code, moved
+      const a = code(plain);
+      const b = code(ordered);
+      expect([...b.keys()].sort()).toEqual([...a.keys()].sort());
+      expect([...a.keys()].filter((k) => a.get(k) !== b.get(k))).toEqual([]);
+      expect(readFileSync(ordered).equals(readFileSync(plain))).toBe(false); // and something did move
+
+      // nothing left: no profiled binary, no work directory, no object
+      expect(existsSync(`${ordered}.pgo-prof`)).toBe(false);
+      expect(readdirSync(p.tmp).filter((n) => n.startsWith("scriptc-pgo-"))).toEqual([]);
+    });
+  }
+
+  for (const [plant, why] of [
+    ["ptrace", /ptrace is refused/],
+    ["arch", /x86-64 only/],
+    ["midway", /did not finish its record/],
+  ] as const) {
+    test(`planted ${plant}: one line says why and the instrumented build does the job`, { timeout: 900_000 }, () => {
+      const p = project(`plant-${plant}`, SRC);
+      const bin = join(p.sub, "app.bin");
+      const r = build([p.entry, "--pgo-run", "{bin}", "--pgo-no-signal", "-o", bin], { ...p.env, SCRIPTC_PGO_PLANT: plant }, p.sub);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toMatch(why);
+      expect(r.stderr.match(/instrumented build instead/g)?.length).toBe(1);
+      expect(r.stderr).toMatch(/pgo: 4\/4 ordered build/);
+      expect(readFileSync(join(p.sub, "app.scriptc-order.txt"), "utf8")).toMatch(/^# scriptc layout order: \d+ functions/);
+      expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^DONE \d+$/m);
+    });
+  }
+
+  test("the program's exit status is the run's, and --pgo-timeout stops it through the recorder", { timeout: 900_000 }, () => {
+    const p = project("status", `console.log("up");\nprocess.exit(3);\n`);
+    let r = build([p.entry, "--pgo-run", "{bin}", "-o", join(p.sub, "x.bin")], p.env, p.sub);
+    expect(r.status).not.toBe(0);
+    expect(r.stderr).toMatch(/--pgo-run exited with status 3/);
+    expect(existsSync(join(p.sub, "app.scriptc-order.txt"))).toBe(false);
+
+    const q = project("timeout", `console.log("pid", process.pid);\nsetInterval(() => {}, 200);\n`);
+    r = build([q.entry, "--pgo-run", "{bin}", "--pgo-timeout", "3", "-o", join(q.sub, "x.bin")], q.env, q.sub);
+    expect(r.stderr).toMatch(/reached --pgo-timeout \(3s\)/);
+    const pid = Number(/pid (\d+)/.exec(r.stderr)?.[1]);
+    expect(pid).toBeGreaterThan(1);
+    expect(existsSync(`/proc/${pid}`)).toBe(false); // the program did not outlive the build
+  });
+});
