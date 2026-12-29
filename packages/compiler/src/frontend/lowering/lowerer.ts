@@ -5420,14 +5420,16 @@ export class Lowerer {
         const gf = gShape?.fields.find((x) => x.name === g.field);
         if (!gf || !isUndefinedArmedUnion(gf.type, (u) => this.unions.get(u))) continue;
       }
-      applyOwnKey(g.patch, {
-        kind: "recordKeyPresent",
-        obj: g.obj,
-        shapeId: g.shapeId,
-        field: g.field,
+      const own: IrExpr = { kind: "recordKeyPresent", obj: g.obj, shapeId: g.shapeId, field: g.field, type: BOOL, loc: g.loc };
+      // This runs after viewRewrite, and a view of a class instance has no member in its slots, so a record that may view an object asks the object.
+      applyOwnKey(g.patch, gShape?.view === true && this.recordViewShapes.has(g.shapeId) ? {
+        kind: "ternary",
+        cond: { kind: "recordIsView", obj: { ...g.obj }, shapeId: g.shapeId, type: BOOL, loc: g.loc },
+        then: { kind: "dynHasKey", key: g.field, value: { kind: "recordView", obj: { ...g.obj }, shapeId: g.shapeId, type: DYN, loc: g.loc }, type: BOOL, loc: g.loc },
+        else_: own,
         type: BOOL,
         loc: g.loc,
-      });
+      } : own);
     }
   }
 
