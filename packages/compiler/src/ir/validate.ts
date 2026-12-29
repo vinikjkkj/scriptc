@@ -1296,6 +1296,8 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "fs.existsChk": { argTypes: [DYN, DYN], result: DYN },
   "fs.readFileCb": { argTypes: [DYN, DYN, DYN], result: DYN },
   "fs.writeFileCb": { argTypes: [DYN, DYN, DYN, DYN], result: DYN },
+  "fs.writeFileOpts": { argTypes: [DYN, DYN, DYN, BOOL], result: VOID },
+  "fsp.writeFileOpts": { argTypes: [DYN, DYN, DYN, BOOL], result: { kind: "promise", inner: VOID } },
   "fs.appendFileCb": { argTypes: [DYN, DYN, DYN, DYN], result: DYN },
   "fs.mkdirCb": { argTypes: [DYN, DYN, DYN], result: DYN },
   "fs.unlinkCb": { argTypes: [DYN, DYN], result: DYN },

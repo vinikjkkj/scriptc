@@ -623,6 +623,8 @@ const LIB_FN_SYMS: Record<string, string> = {
   "fs.existsChk": "scr_fs_exists_async",
   "fs.readFileCb": "scr_fs_read_file_cb",
   "fs.writeFileCb": "scr_fs_write_file_cb",
+  "fs.writeFileOpts": "scr_fs_write_file_opts",
+  "fsp.writeFileOpts": "scr_fsp_write_file_opts",
   "fs.appendFileCb": "scr_fs_append_file_cb",
   "fs.mkdirCb": "scr_fs_mkdir_cb",
   "fs.unlinkCb": "scr_fs_unlink_cb",

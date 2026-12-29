@@ -1216,6 +1216,15 @@ ScrDyn *scr_fs_write_file_cb(const ScrDyn *path, const ScrDyn *data, const ScrDy
   scr_trap("scriptc: internal error: fs.writeFile callback reached in a library build — please report this");
   return NULL;
 }
+void scr_fs_write_file_opts(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append) {
+  (void)path; (void)data; (void)opts; (void)append;
+  scr_trap("scriptc: internal error: fs.writeFile with options reached in a library build — please report this");
+}
+ScrPromise *scr_fsp_write_file_opts(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append) {
+  (void)path; (void)data; (void)opts; (void)append;
+  scr_trap("scriptc: internal error: fs/promises writeFile with options reached in a library build — please report this");
+  return NULL;
+}
 ScrDyn *scr_fs_append_file_cb(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, const ScrDyn *cb) {
   (void)path; (void)data; (void)opts; (void)cb;
   scr_trap("scriptc: internal error: fs.appendFile callback reached in a library build — please report this");
@@ -1371,10 +1380,11 @@ static void scr_fs_append_file_fire(ScrClosure *self) {
  * 'a'). The ladder: cb (callback || options), getOptions (type, encoding),
  * options.flush (a boolean when present), the data contract, then the
  * descriptor (an int32 >= 0) or the path with fs.open's flags then mode. */
-static ScrDyn *scr_fs_write_cb_common(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts,
-                                      const ScrDyn *cb0, bool append) {
-  const ScrDyn *cb = scr_dyn_truthy(cb0) ? cb0 : opts;
-  if (!scr_fs_cb_chk(cb, "cb")) return NULL;
+/* What writeFile/appendFile resolve before touching the file, shared by the callback,
+ * sync and promise forms: getOptions, flush, the data contract, then the descriptor or
+ * the path with fs.open's flags and mode. The bytes (+1), or NULL with the exception pending. */
+static ScrDyn *scr_fs_write_resolve(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append,
+                                    int *bits_out, double *mode_out, bool *flush_out) {
   if (!scr_fs_get_options(opts)) return NULL;
   bool obj = opts->kind == SCR_DYN_OBJ;
   bool flush = false;
@@ -1434,6 +1444,21 @@ static ScrDyn *scr_fs_write_cb_common(const ScrDyn *path, const ScrDyn *data, co
       mode = m->kind == SCR_DYN_NUM ? m->v.num : (double)strtol(m->v.str->data, NULL, 8);
     }
   }
+  *bits_out = bits;
+  *mode_out = mode;
+  *flush_out = flush;
+  return bytes;
+}
+
+static ScrDyn *scr_fs_write_cb_common(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts,
+                                      const ScrDyn *cb0, bool append) {
+  const ScrDyn *cb = scr_dyn_truthy(cb0) ? cb0 : opts;
+  if (!scr_fs_cb_chk(cb, "cb")) return NULL;
+  int bits = 0;
+  double mode = 0;
+  bool flush = false;
+  ScrDyn *bytes = scr_fs_write_resolve(path, data, opts, append, &bits, &mode, &flush);
+  if (bytes == NULL) return NULL;
   ScrDyn *vals[6];
   vals[0] = (ScrDyn *)path;
   vals[1] = bytes;
@@ -1449,6 +1474,21 @@ static ScrDyn *scr_fs_write_cb_common(const ScrDyn *path, const ScrDyn *data, co
   scr_dyn_release(bytes);
   scr_set_timeout(clo, 0);
   return scr_dyn_retain(scr_dyn_undefined());
+}
+
+void scr_fs_write_file_opts(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append) {
+  int bits = 0;
+  double mode = 0;
+  bool flush = false;
+  ScrDyn *bytes = scr_fs_write_resolve(path, data, opts, append, &bits, &mode, &flush);
+  if (bytes == NULL) return;
+  scr_fs_write_run(path, bytes->v.bytes, bits, (mode_t)mode, flush);
+  scr_dyn_release(bytes);
+}
+
+ScrPromise *scr_fsp_write_file_opts(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append) {
+  scr_fs_write_file_opts(path, data, opts, append);
+  return scr_promise_settle_later(scr_promise_settled_void());
 }
 
 ScrDyn *scr_fs_write_file_cb(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, const ScrDyn *cb) {

@@ -1196,6 +1196,87 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
   }
 }
 
+/** writeFile/appendFile with options, or with data the utf8 table entries do not take: the runtime resolves encoding,
+ * flag, mode and flush as it does for the callback form. An option it cannot honour (an AbortSignal) refuses the build.
+ * Null leaves the call to the plain paths. */
+function lowerFsWriteWithOptions(L: Lowerer, expr: ts.CallExpression, bi: { module: string; member: string }, loc: SrcLoc): IrExpr | null {
+  const sync = bi.module === "fs" && (bi.member === "writeFileSync" || bi.member === "appendFileSync");
+  const promised = bi.module === "fs/promises" && (bi.member === "writeFile" || bi.member === "appendFile");
+  if (!sync && !promised) return null;
+  const args = expr.arguments;
+  const append = bi.member.startsWith("append");
+  // fs/promises appendFile has no plain runtime entry: a shape this cannot take refuses here.
+  const unserved = (): null => {
+    if (promised && append) L.noLowering(`fs/promises appendFile of this shape`, expr, "a string path, string or Uint8Array data and at most one options argument");
+    return null;
+  };
+  if (args.length < 2 || args.length > 3 || args.some(ts.isSpreadElement)) return unserved();
+  const dataIr = L.mapTypeOf(L.typeOf(args[1]!));
+  const arms = dataIr?.kind === "union" ? (L.unions.get(dataIr.unionId)?.arms ?? []) : dataIr ? [dataIr] : [];
+  if (arms.length === 0 || !arms.every((a) => a.kind === "string" || (a.kind === "bytes" && a.elem === "u8"))) return unserved();
+  if (L.mapTypeOf(L.typeOf(args[0]!))?.kind !== "string") return unserved();
+  const opt = args[2];
+  const text = dataIr!.kind === "string";
+  const utf8 = (node: ts.Expression): boolean => {
+    const t = L.typeOf(node);
+    return t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8");
+  };
+  // The forms that already lower keep their code.
+  // (A string | bytes union goes on: the utf8 entry would narrow it to string and throw on the bytes arm.)
+  if (sync && !append && opt === undefined && dataIr!.kind !== "union") return null;
+  if (sync && append && opt === undefined && text) return null;
+  if (promised && !append && opt === undefined && text) return null;
+  if (sync && !append && text && opt !== undefined) {
+    if (utf8(opt)) return null;
+    if (ts.isObjectLiteralExpression(opt) && opt.properties.every((p) => {
+      const m = optionMember(p);
+      return m !== null && m !== undefined && (m.name === "mode" || (m.name === "encoding" && utf8(m.value)));
+    })) return null;
+  }
+  if (opt !== undefined) fsWriteOptionsMappable(L, `${bi.module}.${bi.member}`, opt);
+  // Boxed as the callback form boxes its arguments: the runtime reads the value's own kind.
+  const toDyn = (node: ts.Expression): IrExpr => {
+    const raw = L.lowerExpr(node);
+    if (raw.type.kind === "dyn") return raw;
+    if (raw.kind !== "unitLit" && !L.dynConvertible(raw.type)) L.noLowering(`${bi.module}.${bi.member} argument of '${L.fmt(raw.type)}'`, node);
+    return { kind: "dynFrom", value: raw, type: DYN, loc };
+  };
+  const out: IrExpr[] = [
+    toDyn(args[0]!),
+    toDyn(args[1]!),
+    opt === undefined ? dynUndefinedExpr(loc) : toDyn(opt),
+    { kind: "boolLit", value: append, type: BOOL, loc },
+  ];
+  return sync
+    ? { kind: "libCall", fn: "fs.writeFileOpts", args: out, type: VOID, loc }
+    : { kind: "libCall", fn: "fsp.writeFileOpts", args: out, type: { kind: "promise", inner: VOID }, loc };
+}
+
+/** The options of a sync or promise write must be ones the runtime honours: a literal without `signal`, spread or
+ * computed keys, or a value whose static type cannot carry a signal. */
+function fsWriteOptionsMappable(L: Lowerer, fn: string, opt: ts.Expression): void {
+  const refuse = (why: string): never =>
+    L.noLowering(`${fn} with ${why}`, opt, "encoding, mode, flag and flush are honoured; an AbortSignal is not, so the options must visibly have none");
+  if (ts.isObjectLiteralExpression(opt)) {
+    for (const p of opt.properties) {
+      if (ts.isSpreadAssignment(p)) refuse("spread options");
+      const name = (p as ts.PropertyAssignment).name as ts.PropertyName | undefined;
+      if (!name || ts.isComputedPropertyName(name)) refuse("computed option keys");
+      else if ((ts.isIdentifier(name!) || ts.isStringLiteral(name!)) && (name as ts.Identifier).text === "signal") refuse("a signal option");
+    }
+    return;
+  }
+  const t = L.typeOf(opt);
+  const parts: readonly ts.Type[] = t.isUnionType() ? ts.constituentTypes(t) : [t];
+  for (const part of parts) {
+    if (part.flags & (ts.TypeFlags.StringLike | ts.TypeFlags.Undefined | ts.TypeFlags.Null)) continue;
+    if (!(part.flags & ts.TypeFlags.Object) || L.checker.getPropertiesOfType(part).some((s) => s.name === "signal") ||
+        L.checker.getIndexInfosOfType(part).length > 0) {
+      refuse("options that may carry an AbortSignal");
+    }
+  }
+}
+
   export function lowerFsLadderCall(L: Lowerer, expr: ts.CallExpression,
     bi: { module: string; member: string },
     loc: SrcLoc,): IrExpr | null {
@@ -1789,6 +1870,10 @@ function fsWriteOptionsSignalFree(L: Lowerer, fn: string, expr: ts.CallExpressio
     // writeFileSync(path, data) with bytes-typed data writes them —
     // routed BEFORE the arity/type completion against the utf8 table
     // entries.
+    {
+      const written = lowerFsWriteWithOptions(L, expr, bi, loc);
+      if (written) return written;
+    }
     if (
       bi.module === "fs" &&
       bi.member === "readFileSync" &&
