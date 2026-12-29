@@ -2259,6 +2259,9 @@ export const TEXT_DRIFT_TOLERANCE = 256;
  * packages/runtime/vendor/.cache, which is the condition the 2026-10-06
  * entry below makes mandatory for taking a figure here. */
 
+/* 2026-12-29 (perf(runtime), kept array reservations and buffer writes from string storage): STATIC_CLASS_TEXT_RECORDED 73_510 -> 74_150 (+640; win32 only).
+ * The CI win32 lane's own figure (zapo-org run 52465754764). scr_array.c (a small set of kept reservations: release keeps, promotion takes and zeroes) and scr_bytes.c (a utf8 write reads the
+ * string's storage) are always linked. The figure includes whatever drift the record already carried within its tolerance; the two were not separated. REGEX_CLASS_TEXT_RECORDED 144_854 -> 145_366 (+512), its own figure (zapo-org run 52465753947), both on main 9e2a95e70d. */
 /** .text VirtualSize of the canonical static hello-world. RE-RECORDED
  * 2026-10-19, 543,958 -> 544,342 (+384), measured in RECORDED_LANE with
  * packages/runtime/vendor/.cache cleared first (this file's own mandatory
@@ -2313,7 +2316,7 @@ export const TEXT_DRIFT_TOLERANCE = 256;
  * (SCRIPTC_CC=zigcc SCRIPTC_TARGET=x86_64-windows-gnu --backend c, PE .text VirtualSize) of the hello program: main 4d9e18a8d1 73_302 (+64 on the record, drift), emoji-r1 73_350 (+48), this stack
  * 73_510 (+160). WHAT THE BYTES BOUGHT (INFERRED, not measured per symbol): the always-linked part of scr_string.c, where a concatenation of 1-64 KiB equal to a recent one now answers that string
  * instead of building it (probe, find, forget at release and regrow; 10 MB of equal SQL texts on the mysql bench with the application pool). */
-export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_510 : null;
+export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 74_150 : null;
 
 /** .text VirtualSize of the canonical regex program, same commit, same lane.
  * Recorded separately rather than derived: the two classes do not move
@@ -2531,7 +2534,7 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_510 : null;
  * "the regex program .text GREW by 1456 bytes: 144854 against the recorded 143398"; main 95620e7ca3 passes the same check (52127242487), so it sits within 256 of the old record.
  * WHAT THE BYTES BOUGHT (INFERRED, the stack's only change to a TU this program runs): scr_regex.c answers test() of an anchored character class with a scan instead of the engine.
  * The static class does not move. */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 144_854 : null;
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 145_366 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
