@@ -4,7 +4,10 @@
 class Column {
   constructor(columnType, flags) {
     this.columnType = columnType;
-    this.flags = flags >= 0 ? flags : undefined;
+    if (flags > 0) this.flags = flags;
+  }
+  drop() {
+    delete this.flags;
   }
 }
 function conv(x, h) {
@@ -21,7 +24,7 @@ function run(src, hints) {
 const hints = [new Column(253, 32), new Column(8, 0)];
 const src = [1, 1, 1, 1, 2, 2];
 run(src, hints);
-delete hints[0].flags;
+hints[0].drop();
 run(src, hints);
 hints[0].flags = 7;
 hints[1].columnType = 3;
