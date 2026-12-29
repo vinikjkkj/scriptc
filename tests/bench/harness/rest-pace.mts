@@ -33,7 +33,7 @@ const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', S
 const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {} }
 
 async function run(arm: string) {
-    const control = KIND === 'order' && arm.endsWith('!')
+    const control = (KIND === 'order' || KIND === 'group') && arm.endsWith('!')
     if (control) arm = arm.slice(0, -1)
     const db = `zapo_rp_${arm}`
     const admin = await mysql.createConnection(dbcfg)
@@ -117,7 +117,7 @@ async function run(arm: string) {
     let inbound = await received()
     let firstContact = 0, sent = 0
     const lat: number[] = []
-    const send = async (i: number, timed: boolean) => {
+    let send = async (i: number, timed: boolean) => {
         const peer = peers[i % 5]
         const got = peer.expectMessage({ timeoutMs: 30000 })
         const t = performance.now()
@@ -127,7 +127,33 @@ async function run(arm: string) {
         if (r.encType === 'pkmsg') firstContact++
         sent++
     }
-    const recv = async (i: number) => { await peers[i % 5].sendConversation(`pace ${i}`); inbound++ }
+    let recv = async (i: number) => { await peers[i % 5].sendConversation(`pace ${i}`); inbound++ }
+    // LAB (ram10) KIND=group: one group of 256 members with two devices each; our sends go to the group (the first member decrypts each), eight members send in turn
+    const enc: Record<string, number> = {}
+    if (KIND === 'group') {
+        server.onCapturedStanza((node: any) => {
+            if (node.tag !== 'message') return
+            const walk = (n: any): void => { if (n.tag === 'enc') enc[n.attrs.type] = (enc[n.attrs.type] ?? 0) + 1; if (Array.isArray(n.content)) n.content.forEach(walk) }
+            walk(node)
+        })
+        const members: any[] = []
+        for (let i = 0; i < 256; i++) {
+            if (server.preKeysAvailable() < 2) await server.triggerPreKeyUpload(pipeline, { force: true })
+            const devs = await server.createFakePeerWithDevices({ userJid: `55118${30000000 + i}@s.whatsapp.net`, deviceIds: [0, 1] }, pipeline)
+            members.push(devs[0])
+        }
+        const groupJid = '120363900000000000@g.us'
+        server.createFakeGroup({ groupJid, subject: 'Lab Group', participants: members })
+        send = async (i: number, timed: boolean) => {
+            const got = members[0].expectGroupMessage(groupJid, { timeoutMs: 120000 })
+            const t = performance.now()
+            await req('POST', '/s/s1/message/sendText', { to: groupJid, text: `pace ${i}` })
+            if (timed) lat.push(performance.now() - t)
+            await got
+            sent++
+        }
+        recv = async (i: number) => { await members[1 + (i % 8)].sendGroupConversation(groupJid, `pace ${i}`); inbound++ }
+    }
     for (let i = 0; i < 5; i++) { await send(i, false); await recv(i) }
     await until(async () => (await received()) >= inbound, 30000, 'replies received')
     if (KIND === 'train') {
@@ -153,7 +179,7 @@ async function run(arm: string) {
     const idle1 = sample()
     map('idle')
 
-    if (KIND === 'order') {
+    if (KIND === 'order' || KIND === 'group') {
         const exeOf = cmd[0]!, bpfS = GAP >= 5000 ? 40 : 30
         const r: any = { msgs: 0, traffic: [], drops, silent: null }
         let n = 0, from = 0, fp: Promise<void> | null = null
@@ -163,19 +189,25 @@ async function run(arm: string) {
         if (control) fp = faults(app.pid!, exeOf, OUT, bpfS, () => { counting = true; from = n }).then((c: any) => { counting = false; r.bpf = c; r.msgs = n - from })
         const before = inbound
         firstContact = 0
+        const encBefore = JSON.stringify(enc)
         const end = performance.now() + winS2 * 1000
-        while (performance.now() < end) { await (DIR === 'send' ? send(100 + n, false) : recv(100 + n)); n++; await sleep(GAP) }
+        while (performance.now() < end) { await (DIR === 'send' ? send(100 + n, KIND === 'group') : recv(100 + n)); n++; await sleep(GAP) }
         if (timer) clearInterval(timer)
         const b = meas(app.pid!)
         if (!control) Object.assign(r, { msgs: n, sched: b.sched - a.sched, minflt: b.minflt - a.minflt, majflt: b.majflt - a.majflt, peak: b.hwm })
         if (fp) await fp
-        if (!control) { await sleep(10000); r.silent = emap(app.pid!, exeOf); r.peak = meas(app.pid!).hwm }
+        if (!control) { await sleep(KIND === 'group' ? 60000 : 10000); r.silent = emap(app.pid!, exeOf); r.peak = meas(app.pid!).hwm }
         const delivered = DIR === 'recv' ? (await received()) - before : n
         await req('POST', '/s/s1/shutdown').catch(() => {})
         for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
         if (exited === null) app.kill('SIGTERM') // our own child
         await server.stop()
         report(`rest ${DIR} ${GAP} rep=${REP} ${arm}`, r)
+        if (KIND === 'group') {
+            const s = [...lat].sort((x, y) => x - y)
+            console.log(`LAT rest ${DIR} ${GAP} rep=${REP} ${arm}: p50=${s[Math.floor(s.length / 2)] ?? '-'} p99=${s[Math.floor(s.length * 0.99)] ?? '-'} n=${s.length}`)
+            console.log(`ENC rest ${DIR} ${GAP} rep=${REP} ${arm}: before=${encBefore} after=${JSON.stringify(enc)}`)
+        }
         const valid = firstContact === 0 && delivered === n && exited === 0
         console.log(`EXIT ${arm}${control ? ' control' : ''}: ${exited} msgs=${n} delivered=${delivered} first-contact=${firstContact}`)
         return { arm, valid, n }
@@ -222,8 +254,8 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'train' ? ['train'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-for (const a of REP % 2 || KIND === 'order' ? arms : [...arms].reverse()) runs.push(await run(a))
+for (const a of REP % 2 || KIND === 'order' || KIND === 'group' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)

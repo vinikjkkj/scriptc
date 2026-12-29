@@ -20,7 +20,24 @@ const code = `    {
         // LAB (ram10) LAB_TRAIN=1: the profiling run — other contacts, other texts, send and receive in turn
         const train = process.env.LAB_TRAIN === '1'
         const off = train ? 5 : 0
+        // LAB (ram10) LAB_GROUP=1: the same paced session on one group with established members: our sends go to the group, what we
+        // receive comes from eight members in turn
+        const group = process.env.LAB_GROUP === '1' ? groups[0] : null
+        const lat: number[] = []
+        let timing = false
         const one = async (i: number) => {
+            if (group !== null) {
+                const t0 = performance.now()
+                if (process.env.LAB_DIR !== 'recv') {
+                    await client.message.send(group.groupJid, { conversation: \`pace \${i}\` })
+                } else {
+                    const arrived = new Promise<void>((resolve) => { got = () => resolve() })
+                    await group.members[i % 8].sendGroupConversation(group.groupJid, \`pace \${i}\`)
+                    await arrived
+                }
+                if (timing) lat.push(performance.now() - t0)
+                return
+            }
             const recv = train ? i % 2 === 1 : process.env.LAB_DIR === 'recv'
             const contact = contacts[off + (i % peers)]
             if (!recv) {
@@ -31,7 +48,7 @@ const code = `    {
             await contact.devices[0].sendConversation(\`pace \${i}\`)
             await arrived
         }
-        if (est) {
+        if (est && group === null) {
             // ours to every device, which decrypts it; then each device replies, so both sides leave the pre-key stage
             for (let c = 0; c < peers; c += 1) {
                 const contact = contacts[off + c]
@@ -67,6 +84,7 @@ const code = `    {
         const end = performance.now() + (train ? 0 : Number(process.env.LAB_WIN_S || '240') * 1000)
         console.log('@@ENC begin ' + (await enc()))
         console.log('@@WIN pace begin')
+        timing = true
         let n = 100
         // LAB_BURST=k: k messages a gap apart, then LAB_BURST_QUIET_S of nothing, again until the window ends
         const burst = Number(process.env.LAB_BURST || '0')
@@ -78,6 +96,10 @@ const code = `    {
             await sleep(burst > 0 && (n - 100) % burst === 0 ? Number(process.env.LAB_BURST_QUIET_S || '30') * 1000 : gap)
         }
         console.log('@@WIN pace end')
+        if (group !== null) {
+            const s = [...lat].sort((a, b) => a - b)
+            console.log(\`LAT p50=\${s[Math.floor(s.length / 2)]} p99=\${s[Math.floor(s.length * 0.99)]} n=\${s.length}\`)
+        }
         if (process.env.LAB_PARITY === '1') {
             let h = 7
             for (const c of texts.join('|')) h = (h * 31 + c.charCodeAt(0)) | 0
@@ -128,3 +150,11 @@ patch(join(dir, '../src/api/FakePeer.ts'), [
     ['        const { type, ciphertext } = await this.ratchet.encrypt(plaintext)\n        const finalCiphertext', "        const { type, ciphertext } = await this.ratchet.encrypt(plaintext)\n        { const c = ((globalThis as any).__labEnc ??= {}); c['recv_' + type] = (c['recv_' + type] ?? 0) + 1 } // labEnc\n        const finalCiphertext"]
 ])
 console.log('ladder-pace: applied')
+// LAB (ram10) LAB_GROUPBUILD=1: every group member has two devices (the phone and one companion); the group lists the phone
+if (process.env.LAB_GROUPBUILD === '1') {
+    patch(join(dir, 'server-rpc.ts'), [
+        ['                await this.ensurePreKeyPool(1)\n                const jid', '                await this.ensurePreKeyPool(2)\n                const jid'],
+        ['                const result = await this.createFakePeer({ jid })\n                memberPeerIds.push(result.peerId)\n                memberHandles.push(this.makePeerHandle(result.peerId))\n', '                const result = await this.createFakePeerWithDevices({ userJid: jid, deviceIds: [0, 1] })\n                memberPeerIds.push(result.devicePeerIds[0]!)\n                memberHandles.push(this.makePeerHandle(result.devicePeerIds[0]!))\n']
+    ])
+    console.log('ladder-pace: group devices applied')
+}

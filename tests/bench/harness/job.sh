@@ -30,6 +30,26 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 arms=()
+# GROUP=build|run (lab, ram10): the paced group cells, the plain binary beside Node
+if [ -n "${GROUP:-}" ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}; mkdir -p "$o" "$ART"
+  if [ "$program" != rest ]; then
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
+    LAB_GROUPBUILD=1 $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+  fi
+  if [ "$GROUP" = build ]; then
+    if [ "$program" = rest ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    else SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1; fi
+    ls -l "$o"/*.bin; exit 0
+  fi
+  if [ "$program" = rest ]; then
+    SCC_CLI=$(cli_of cand) INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
+    ( cd "$TREE" && LAB_KIND=group REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  fi
+  export PLAIN_BIN=$o/messaging-$store-$BACKEND.bin; chmod +x "$PLAIN_BIN"
+  $BENCH_NODE "$BENCH_DIR/harness/group.mjs" "$program" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+fi
 # ORDER=build|run (lab, ram10): plain against a --pgo build of the same sources; the order is recorded by --pgo-run on a training chat of other contacts
 if [ -n "${ORDER:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}; mkdir -p "$o" "$ART"
