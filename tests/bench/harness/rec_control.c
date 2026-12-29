@@ -27,8 +27,10 @@ static void co_body(void) { ctl_in_coroutine(); }
 /* what the runtime's quiet-time drop does: give the text pages back, so they read as the file again */
 static void drop_text(void) {
   extern char __executable_start[], etext[];
-  uintptr_t a = ((uintptr_t)__executable_start + 4095) & ~(uintptr_t)4095, b = (uintptr_t)etext & ~(uintptr_t)4095;
-  if (b > a && madvise((void *)a, b - a, MADV_DONTNEED) != 0) perror("madvise");
+  /* outward to whole pages: this program's code is under a page, and an inward range drops none of it */
+  uintptr_t a = (uintptr_t)__executable_start & ~(uintptr_t)4095, b = ((uintptr_t)etext + 4095) & ~(uintptr_t)4095;
+  if (madvise((void *)a, b - a, MADV_DONTNEED) != 0) perror("madvise");
+  else printf("CTL-DROPPED %lu pages\n", (unsigned long)((b - a) / 4096));
 }
 
 int main(void) {
