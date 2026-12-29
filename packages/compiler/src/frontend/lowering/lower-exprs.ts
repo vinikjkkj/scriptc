@@ -16838,6 +16838,11 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
     // (lowerOobTolerantIndexRead); every other consumer keeps the documented
     // trap, because its slot is typed T and has no representation for it.
     if (arr.type.kind === "array") {
+      const conv = index.type.kind === "f64" ? L.conversionConsumer(expr, arr.type.elem) : null;
+      if (conv !== null) {
+        const read = lowerConvertedIndexRead(L, arr as IrExpr & { type: { kind: "array" } }, index, locOf(expr), conv);
+        if (read) return read;
+      }
       const cx = L.classifyLyingRead(expr);
       // A consumer whose declared type admits undefined (a `T | undefined`
       // return, annotation or parameter) takes the miss as the union's
@@ -16862,6 +16867,23 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
       expr,
     );
   }
+
+/** The element read under a conversion (conversionConsumer). Null keeps the ordinary classification. */
+function lowerConvertedIndexRead(
+  L: Lowerer,
+  arr: IrExpr & { type: { kind: "array" } },
+  index: IrExpr,
+  loc: SrcLoc,
+  conv: "text" | "num" | "truth",
+): IrExpr | null {
+  if (conv === "num") return lowerOobTolerantIndexRead(L, arr, index, loc, "num");
+  if (conv === "truth") return lowerOobTolerantIndexRead(L, arr, index, loc, "peel");
+  // A re-readable receiver and index inline as `hasIndex ? a[i] : "undefined"`; anything else reads once into
+  // `string | undefined` and takes its text.
+  const inline = lowerOobTolerantIndexRead(L, arr, index, loc, "peel", true);
+  if (inline === null || inline.type.kind === "string") return inline;
+  return { kind: "toString", operand: inline, type: STRING, loc };
+}
 
 /** `o[k]` where the RECEIVER is an island value — a jsval-mapped checker
    * type, or an array/tuple-typed .d.ts surface whose lowered value is a
