@@ -22255,6 +22255,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28258-fs-promises-rm-options.ts": {
+   "order": [
+    "<repo>/tests/corpus/28258-fs-promises-rm-options.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
