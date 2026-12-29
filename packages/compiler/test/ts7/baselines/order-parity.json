@@ -22237,6 +22237,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28259-reshaped-record-lists-keys-in-source-order.ts": {
+   "order": [
+    "<repo>/tests/corpus/28259-reshaped-record-lists-keys-in-source-order.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
