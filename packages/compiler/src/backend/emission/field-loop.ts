@@ -11,6 +11,10 @@
  * member type, an optional member, a function member, a symbol key, a mask arm) is not part of the run and keeps today's unrolled code, so the
  * semantics hold by construction and a mixed record falls back by itself.
  *
+ * A loop may hold several KINDS of member (up to FIELD_LOOP_KINDS blocks that differ, say by the element checker they call): the row then names its
+ * kind and the body is a switch over the kinds' own blocks, so the members are still handled one by one in declaration order. Only a kind that occurs MIN
+ * or more times in the record joins another one; a rare member ends the run.
+ *
  * A run needs MIN or more blocks, so small records stay unrolled and fast. SCRIPTC_FIELD_LOOP_MIN overrides it (0 turns the loops off entirely: the
  * negative control of the corpus rows and the micro). The member offset in the table is __builtin_offsetof of the record type: the loop reads and writes
  * the very struct member the unrolled code named. Both clang and gcc accept the spelling; the LLVM backend builds the same loop in IR (backend/llvm/). */
@@ -22,6 +26,54 @@ export function fieldLoopMin(): number {
   if (v === undefined || v === "") return FIELD_LOOP_MIN_DEFAULT;
   const n = Number(v);
   return Number.isInteger(n) && n >= 0 ? n : FIELD_LOOP_MIN_DEFAULT;
+}
+
+/** How many different blocks one loop may switch over. */
+export const FIELD_LOOP_KINDS = 8;
+
+export interface FieldRun {
+  from: number;
+  to: number;
+  /** One member index per kind, in order of first appearance. */
+  reps: number[];
+  /** The kind of each member of the run. */
+  kind: number[];
+}
+
+/** The runs of members one loop can handle. `sigs[i]` is null for a member that must stay unrolled; members of one `sig` are handled by the same code,
+ *  and only members of one `group` can share a table. `adjacent(i)` says whether nothing stands between member i - 1 and member i. Both emitters use this. */
+export function fieldRuns(sigs: readonly ({ sig: string; group: string } | null)[], min: number, adjacent: (i: number) => boolean = () => true): FieldRun[] {
+  const runs: FieldRun[] = [];
+  if (min <= 0) return runs;
+  const freq = new Map<string, number>();
+  for (const s of sigs) if (s !== null) freq.set(s.sig, (freq.get(s.sig) ?? 0) + 1);
+  let cur: (FieldRun & { group: string; seen: Map<string, number> }) | null = null;
+  const close = (): void => {
+    if (cur !== null && cur.to - cur.from >= min) runs.push({ from: cur.from, to: cur.to, reps: cur.reps, kind: cur.kind });
+    cur = null;
+  };
+  sigs.forEach((s, i) => {
+    if (s === null) {
+      close();
+      return;
+    }
+    if (cur !== null && adjacent(i) && cur.group === s.group) {
+      let k = cur.seen.get(s.sig);
+      if (k === undefined && cur.reps.length < FIELD_LOOP_KINDS && freq.get(s.sig)! >= min && freq.get(sigs[cur.from]!.sig)! >= min) {
+        k = cur.reps.push(i) - 1;
+        cur.seen.set(s.sig, k);
+      }
+      if (k !== undefined) {
+        cur.kind.push(k);
+        cur.to = i + 1;
+        return;
+      }
+    }
+    close();
+    cur = { from: i, to: i + 1, reps: [i], kind: [0], group: s.group, seen: new Map([[s.sig, 0]]) };
+  });
+  close();
+  return runs;
 }
 
 /** One member's emitted block: the lines [start, end) of the helper's output, and the tokens in them that name THIS member. */
@@ -66,30 +118,19 @@ function normalized(lines: readonly string[], b: FieldBlock): string | null {
 /** Replaces each run of MIN or more interchangeable consecutive blocks in `lines` with a table-driven loop, in place. Blocks must be in output order. */
 export function compressFieldRuns(lines: string[], blocks: readonly (FieldBlock | null)[], min = fieldLoopMin(), tag = "sc_ft"): number {
   if (min <= 0) return 0;
-  type Run = { from: number; to: number; norm: string };
-  const runs: Run[] = [];
-  let cur: Run | null = null;
-  let prev: FieldBlock | null = null;
-  blocks.forEach((b, i) => {
-    const n = b === null ? null : normalized(lines, b);
-    const joins =
-      cur !== null && b !== null && n !== null && prev !== null && prev.end === b.start && n === cur.norm &&
-      b.ownForms.length === (blocks[cur.from] as FieldBlock).ownForms.length;
-    if (joins) {
-      cur!.to = i + 1;
-    } else {
-      if (cur !== null && cur.to - cur.from >= min) runs.push(cur);
-      cur = b !== null && n !== null ? { from: i, to: i + 1, norm: n } : null;
-    }
-    prev = b;
-  });
-  if (cur !== null && (cur as Run).to - (cur as Run).from >= min) runs.push(cur);
+  const norms = blocks.map((b) => (b === null ? null : normalized(lines, b)));
+  const runs = fieldRuns(
+    norms.map((n, i) => (n === null ? null : { sig: n, group: String(blocks[i]!.ownForms.length) })),
+    min,
+    (i) => blocks[i - 1]?.end === blocks[i]!.start,
+  );
   // From the last run to the first, so the indexes of the earlier ones stay valid.
   for (let r = runs.length - 1; r >= 0; r--) {
     const run = runs[r]!;
     const first = blocks[run.from] as FieldBlock;
     const last = blocks[run.to - 1] as FieldBlock;
     const hasOwn = first.ownForms.length > 0;
+    const mixed = run.reps.length > 1;
     const rows: string[] = [];
     // The keys live in ONE pool of NUL-terminated literals, named by offset: a table of char pointers would carry a relocation per row in a
     // position-independent executable. The terminator matters, a dynCheck path (ScrDynPath) reads its key as a C string.
@@ -98,27 +139,41 @@ export function compressFieldRuns(lines: string[], blocks: readonly (FieldBlock 
     for (let i = run.from; i < run.to; i++) {
       const b = blocks[i] as FieldBlock;
       const own = hasOwn && b.own !== null ? `, ${b.own.byte}, ${b.own.bit}` : hasOwn ? ", 0, 0" : "";
-      rows.push(`      { ${ko}, ${b.keyLen}, (uint32_t)__builtin_offsetof(__typeof__(*${b.base}), ${b.member})${own} },`);
+      const kind = mixed ? `, ${run.kind[i - run.from]!}` : "";
+      rows.push(`      { ${ko}, ${b.keyLen}, (uint32_t)__builtin_offsetof(__typeof__(*${b.base}), ${b.member})${own}${kind} },`);
       pool.push(`      ${b.keyLit.slice(0, -1)}\\0"`);
       ko += b.keyLen + 1;
     }
-    let body = run.norm;
-    first.ownForms.forEach((o, i) => {
-      body = body.split(O(i)).join(o.make("sc_e"));
-    });
-    body = body.split(KK).join(`${tag}_keys + sc_e->ko, sc_e->kl`);
-    body = body.split(K).join(`${tag}_keys + sc_e->ko`);
-    body = body.split(F).join(`(*(__typeof__(${first.fieldRef}) *)((char *)${first.base} + sc_e->off))`);
+    // One kind's block with its member-specific places read from the table row, typed by the kind's first member.
+    const bodyOf = (rep: number): string => {
+      const r = blocks[rep] as FieldBlock;
+      let body = norms[rep]!;
+      r.ownForms.forEach((o, i) => {
+        body = body.split(O(i)).join(o.make("sc_e"));
+      });
+      body = body.split(KK).join(`${tag}_keys + sc_e->ko, sc_e->kl`);
+      body = body.split(K).join(`${tag}_keys + sc_e->ko`);
+      return body.split(F).join(`(*(__typeof__(${r.fieldRef}) *)((char *)${r.base} + sc_e->off))`);
+    };
     const out: string[] = [];
-    out.push(`  { /* ${run.to - run.from} members of one shape and one kind of handling: one loop over their table */`);
+    const what = mixed ? `members in ${run.reps.length} kinds of handling` : "members of one shape and one kind of handling";
+    out.push(`  { /* ${run.to - run.from} ${what}: one loop over their table */`);
     out.push(`    static const char ${tag}_keys[] =`);
     out.push(...pool.slice(0, -1), `${pool[pool.length - 1]};`);
-    out.push(`    static const struct { uint32_t ko; uint32_t kl; uint32_t off;${hasOwn ? " uint8_t byte; uint8_t bit;" : ""} } ${tag}[] = {`);
+    out.push(`    static const struct { uint32_t ko; uint32_t kl; uint32_t off;${hasOwn ? " uint8_t byte; uint8_t bit;" : ""}${mixed ? " uint8_t k;" : ""} } ${tag}[] = {`);
     out.push(...rows);
     out.push(`    };`);
     out.push(`    for (size_t sc_i = 0; sc_i < sizeof ${tag} / sizeof ${tag}[0]; sc_i++) {`);
     out.push(`      const __typeof__(${tag}[0]) *sc_e = &${tag}[sc_i];`);
-    out.push(...body.split("\n"));
+    if (mixed) {
+      out.push(`      switch (sc_e->k) {`);
+      run.reps.forEach((rep, k) => {
+        out.push(`      case ${k}: {`, ...bodyOf(rep).split("\n"), `      } break;`);
+      });
+      out.push(`      }`);
+    } else {
+      out.push(...bodyOf(run.reps[0]!).split("\n"));
+    }
     out.push(`    }`);
     out.push(`  }`);
     lines.splice(first.start, last.end - first.start, ...out);
