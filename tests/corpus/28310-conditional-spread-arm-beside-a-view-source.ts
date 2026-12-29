@@ -23,7 +23,7 @@ async function link(deviceJid: string, hosted: boolean): Promise<void> {
       ...current.companions,
       { ...record, deviceJid, ...(hosted ? { keyIndex: 40 } : { added: 50 }) },
       { ...record, ...(hosted ? {} : { hosted: false }) },
-      { ...record, ...(hosted ? { platformType: undefined } : { hosted: undefined, deviceJid: "d" }) },
+      { ...record, ...(hosted ? { hosted: undefined } : {}) },
     ],
   }));
 }
