@@ -3,6 +3,7 @@ import { createReadStream, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { cDefinedNames, layoutMatchStats, layoutStaleWarning, llvmDefinedNames, parseLayoutOrder, reorderLlvmBlocks, type LayoutOrder } from "./backend/layout-order.js";
 import { tapPhase, tapped } from "./phase-tap.js";
+import { labStopAfterEmit, noteHash, spanAsync } from "./phase-times.js";
 import { basename, dirname, join, resolve } from "node:path";
 import { cacheRootDir, CcCompileError, compileC, compileLibArchive, layoutLinkOrderingAvailable, resolveCc, targetPlatform } from "./backend/cc.js";
 import { emitModule, emitModuleProgram } from "./backend/emission/emitter.js";
@@ -700,13 +701,13 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
         foldWhy(`fallback: preflight of the folded program is not clean (${pre.length}: ${twinWhy(load, pre)})`);
         return null;
       }
-      const again = lowerToIr(load.program, load.entry, load.moduleOrder, {
+      const again = tapped("lower.fold", () => lowerToIr(load!.program, load!.entry, load!.moduleOrder, {
         ...opts,
-        startupCrash: load.startupCrash ?? null,
+        startupCrash: load!.startupCrash ?? null,
         noPinReload: true,
         noTwinReload: true,
         twinFoldApplied: applied,
-      });
+      }));
       const bad = again.module === null ? [] : validateModule(again.module);
       if (again.module === null || again.diagnostics.length > 0 || bad.length > 0) {
         foldWhy(`fallback: the folded program does not lower clean (${again.diagnostics.length} diagnostic(s): ${twinWhy(load, again.diagnostics)}${bad[0] !== undefined ? ` invalid: ${bad[0].message}` : ""})`);
@@ -741,7 +742,7 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
     }
   };
   const lowerPinned = (opts: LowerOptions): { result: LowerResult; pins?: NonNullable<LowerResult["pinReload"]>; folded?: true } => {
-      const first = lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, startupCrash: finalLoad.startupCrash ?? null });
+      const first = tapped("lower.1st", () => lowerToIr(finalLoad.program, finalLoad.entry, finalLoad.moduleOrder, { ...opts, startupCrash: finalLoad.startupCrash ?? null }));
       if (first.pinReload === undefined) return { result: first };
       if (process.env["SCRIPTC_TWIN_WHY"] !== undefined) process.stderr.write("[pin] reload\n");
       if (first.twinFold !== undefined && foldMode !== "off") {
@@ -756,11 +757,11 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
       freeFinalLoad();
       pinnedLoad = loadProgram(entryPath, { desugarMemo, npmStatic: effective, textEdits: first.pinReload, ...(decidedPins !== undefined ? { decidedPins } : {}) });
       checkPreflight(pinnedLoad);
-      const second = lowerToIr(pinnedLoad.program, pinnedLoad.entry, pinnedLoad.moduleOrder, {
+      const second = tapped("lower.pin", () => lowerToIr(pinnedLoad!.program, pinnedLoad!.entry, pinnedLoad!.moduleOrder, {
         ...opts,
-        startupCrash: pinnedLoad.startupCrash ?? null,
+        startupCrash: pinnedLoad!.startupCrash ?? null,
         noPinReload: true,
-      });
+      }));
       // The second lowering's locations are offsets into the EDITED text; a
       // diagnostic renders its source line off the file as the author wrote
       // it, so they map back (the edits only insert).
@@ -873,13 +874,13 @@ export function runFrontend(entryPath: string, npmStatic?: readonly string[] | "
           for (const f of foldVerifyTexts.keys()) if (!seq.has(f)) diff.push(f);
           process.stderr.write(`[twinfold] verify ${diff.length === 0 ? "EQUAL" : "DIFFER"}: ${seq.size} twinned file(s) compared byte for byte${diff.length > 0 ? `; differ: ${diff.join(", ")}` : ""}\n`);
         }
-        const again = lowerToIr(twinLoad.program, twinLoad.entry, twinLoad.moduleOrder, {
+        const again = tapped("lower.twin", () => lowerToIr(twinLoad!.program, twinLoad!.entry, twinLoad!.moduleOrder, {
           ...opts,
-          startupCrash: twinLoad.startupCrash ?? null,
+          startupCrash: twinLoad!.startupCrash ?? null,
           noPinReload: true,
           noTwinReload: true,
-        });
-        const bad = again.module === null ? [] : validateModule(again.module);
+        }));
+        const bad = again.module === null ? [] : tapped("validate.twin", () => validateModule(again.module!));
         if (again.module === null || again.diagnostics.length > 0 || bad.length > 0) {
           if (process.env["SCRIPTC_TWIN_WHY"] !== undefined) {
             for (const d of again.diagnostics.slice(0, 5)) process.stderr.write(`[twin] reload refused: ${d.code} ${d.message}\n`);
@@ -1486,7 +1487,12 @@ async function earlyCacheOptionsFor(
   };
 }
 
+/* LAB timing hook (phase-times.ts): the root span `compile`. */
 export async function compile(entryPath: string, opts: CompileOptions): Promise<CompileResult> {
+  return spanAsync("compile", () => compileImpl(entryPath, opts));
+}
+
+async function compileImpl(entryPath: string, opts: CompileOptions): Promise<CompileResult> {
   // The census lanes stop after the frontend and report a failed compile with
   // no artifact. They must neither read nor write an entry.
   const root = keyReadCensusOnly() ? null : cacheRootDir();
@@ -1852,6 +1858,8 @@ function kernelClonesTarget(): boolean {
 async function emitLlvmFile(mod: IrModule, llStats: LlvmEmitStats, llPath: string, audit: boolean, layout?: LayoutOrder): Promise<{ members: boolean; lit: boolean; procStream: boolean }> {
   let ll = tapped("emit.llvm", () => emitLlvmBlocks(mod, llStats, audit, kernelClonesTarget()));
   if (layout !== undefined) ll = reorderLlvmBlocks(ll, layout);
+  noteHash("emit.llvm", ll);
+  labStopAfterEmit();
   await writeEmitted(llPath, ll);
   return { members: textNames(ll, DYN_DISPATCH_REF), lit: textNames(ll, DYN_LIT_REF), procStream: textNames(ll, PROC_STREAM_REF) };
 }
@@ -1867,6 +1875,8 @@ async function emitCFiles(
   layout?: LayoutOrder,
 ): Promise<{ programUnits: string[]; programHeader: string | undefined; readsObjinstMembers: boolean; readsLitKey: boolean; readsProcStream: boolean }> {
   const program = tapped("emit.c", () => emitModuleProgram(mod, entryText, headerName, layout));
+  noteHash("emit.c", program.header, ...program.units);
+  labStopAfterEmit();
   await writeEmitted(cPath, program.units[0]!);
   const names = (ref: RegExp): boolean => program.units.some((u) => textNames(u, ref)) || (program.header !== null && textNames(program.header, ref));
   const readsObjinstMembers = names(DYN_DISPATCH_REF);

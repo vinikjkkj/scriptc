@@ -1,26 +1,29 @@
 name: drivers
-run-name: drivers ${{ inputs.target }} [${{ inputs.drivers }}] ${{ inputs.tag }}
+run-name: ledger ${{ inputs.target }} [${{ inputs.programs }}] ${{ inputs.tag }}
 
-# Real driver builds (the zapo store entries of mysql2, pg, ioredis, mongodb)
-# for any branch or commit, one runner per driver. The rig inputs and this
-# workflow come from the dispatched ref (main); the compiler under test is
-# checked out from `target`, so a candidate branch needs neither file.
+# LAB ONLY (lab/buildledger, never land): the compile-time ledger. One job per (program, arm): build the compiler of `target`, run ONE build of the program
+# with the arm's variables, stop after the emitted text is hashed (SCRIPTC_LAB_STOP=emit) and print the ledger. The harness comes from bench-z114 and
+# the zapo-core rig from zapocore.
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: Branch or commit whose compiler is measured
+        description: Branch or FULL commit of the compiler (it must carry the ledger)
         required: true
-      drivers:
-        description: Drivers to build (space or comma separated subset of mysql2 pg ioredis mongodb, plus the connect and roundtrip entries mysql2-connect pg-connect mysql2-roundtrip pg-roundtrip mysql2-pool mysql2-pool-refused ioredis-roundtrip, each also with a -llvm suffix; mysql2-execunion needs no server for the LLVM backend; ws-roundtrip and ws-peer, each also -llvm, -asan and -llvm-asan, need no server)
+      programs:
+        description: "Space separated: rest messaging-mysql messaging-memory zapo-core"
         required: false
-        default: mysql2 pg ioredis mongodb
-      run:
-        description: "true: run the built binary of every selected -connect / -roundtrip entry beside Node (MySQL 8 and Postgres 16 service containers) and diff stdout, stderr and the exit code"
+        default: rest
+      arms:
+        description: "Arms separated by '|', each name:K=V;K=V"
         required: false
-        default: "false"
+        default: "base:"
+      backend:
+        description: c or llvm
+        required: false
+        default: c
       tag:
-        description: Free text echoed in the run name, to find the run
+        description: Free text echoed in the run name
         required: false
         default: ""
 
@@ -29,55 +32,54 @@ permissions:
 
 jobs:
   plan:
-    name: Select drivers
+    name: Select
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
       matrix: ${{ steps.m.outputs.matrix }}
-      runmatrix: ${{ steps.m.outputs.runmatrix }}
     steps:
       - id: m
         env:
-          DRIVERS: ${{ inputs.drivers }}
-          RUN: ${{ inputs.run }}
+          PROGRAMS: ${{ inputs.programs }}
+          ARMS: ${{ inputs.arms }}
         run: |
-          set -euo pipefail
-          out=()
-          runs=()
-          for d in ${DRIVERS//,/ }; do
-            case "$d" in
-              mysql2|pg|ioredis|mongodb) out+=("\"$d\"") ;;
-              ws-roundtrip|ws-roundtrip-llvm|ws-roundtrip-asan|ws-roundtrip-llvm-asan|ws-peer|ws-peer-llvm|ws-peer-asan|ws-peer-llvm-asan) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm|mysql2-tls|mysql2-tls-llvm|pg-tls|pg-tls-llvm|ioredis-tls|ioredis-tls-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              *) echo "unknown driver: $d"; exit 1 ;;
-            esac
-          done
-          [ ${#out[@]} -gt 0 ] || { echo "no driver selected"; exit 1; }
-          echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
-          if [ "$RUN" = true ]; then
-            echo "runmatrix=[$(IFS=,; echo "${runs[*]:-}")]" >> "$GITHUB_OUTPUT"
-          else
-            echo "runmatrix=[]" >> "$GITHUB_OUTPUT"
-          fi
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          inc = []
+          for p in os.environ["PROGRAMS"].split():
+              assert p in ("rest", "messaging-mysql", "messaging-memory", "zapo-core"), p
+              for a in os.environ["ARMS"].split("|"):
+                  name, _, env = a.partition(":")
+                  inc.append({"program": p, "arm": name, "env": env})
+          print("matrix=" + json.dumps({"include": inc}))
+          PY
 
-  build:
-    name: driver ${{ matrix.driver }}
+  ledger:
+    name: ${{ matrix.program }} ${{ matrix.arm }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 345
+    timeout-minutes: 90
     strategy:
       fail-fast: false
-      matrix:
-        driver: ${{ fromJSON(needs.plan.outputs.matrix) }}
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      NODE_HEAP_MB: "12288"
     steps:
       - name: Record the runner hardware
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
-          free -m | sed -n 1,2p
-          df -h / | tail -1
+        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true; free -m | sed -n 1,2p
       - uses: actions/checkout@v4
         with:
-          path: rigsrc
+          ref: bench-z114
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: actions/checkout@v4
+        with:
+          ref: zapocore
+          path: zcsrc
           sparse-checkout: tests/driver-rigs
       - uses: actions/checkout@v4
         with:
@@ -90,144 +92,55 @@ jobs:
         with:
           node-version-file: wt/.node-version
       - name: Build the compiler under test
-        working-directory: wt
-        run: |
-          pnpm install --frozen-lockfile
-          pnpm build
-      - name: Install the rig
-        working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || '' }}
-        # The box installs the rig without running dependency build scripts
-        # (zapo-js's prepare/preinstall); mirror that so pnpm's strict
-        # ignored-builds check does not fail the install.
-        run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
-      # The provenance cache holds the checked-out package sources the
-      # compiler maps (a mongodb checkout is ~2 GB); keyed by the rig lockfile.
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
-          key: provenance-${{ matrix.driver }}-${{ hashFiles('rigsrc/tests/driver-rigs/**/pnpm-lock.yaml') }}
-      - name: Build the driver
-        run: bash rigsrc/tests/driver-rigs/build.sh "${{ matrix.driver }}" "$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js" "$GITHUB_WORKSPACE/out/${{ matrix.driver }}"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: driver-${{ matrix.driver }}
-          path: out/${{ matrix.driver }}.txt
-          retention-days: 14
-      # The binary of a successful build, to run it (absent when the build is refused).
-      - uses: actions/upload-artifact@v4
-        with:
-          name: driver-${{ matrix.driver }}-bin
-          path: out/${{ matrix.driver }}.bin
-          if-no-files-found: ignore
-          retention-days: 14
-
-  # The built binary of a connect or roundtrip entry, run beside Node on the same entry. MySQL 8 and Postgres 16 are service
-  # containers of this job (127.0.0.1:3306 / :5432, password p; redis on :6379); the connect entries need no server (a closed port).
-  run:
-    name: run ${{ matrix.driver }}
-    needs: [plan, build]
-    if: ${{ always() && needs.plan.outputs.runmatrix != '[]' && needs.plan.outputs.runmatrix != '' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        driver: ${{ fromJSON(needs.plan.outputs.runmatrix) }}
-    services:
-      redis:
-        image: redis:8
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      mysql:
-        image: mysql:8
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        if: ${{ startsWith(matrix.program, 'messaging-') }}
+        working-directory: benchsrc
         env:
-          MYSQL_ROOT_PASSWORD: p
-          MYSQL_DATABASE: d
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1 -pp"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      postgres:
-        image: postgres:16
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the program up to the emitted text
         env:
-          POSTGRES_PASSWORD: p
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: rigsrc
-          sparse-checkout: tests/driver-rigs
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24.15.0
-      - name: Install the rig
-        working-directory: rigsrc/tests/driver-rigs${{ startsWith(matrix.driver, 'ws-') && '/ws' || '' }}
-        run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
-      - uses: actions/download-artifact@v4
-        id: bin
-        continue-on-error: true
-        with:
-          name: driver-${{ matrix.driver }}-bin
-          path: out
-      # The *-tls entries: hand the mysql service's own CA out, give postgres a certificate and start a TLS-only redis.
-      - name: TLS for the *-tls entries
-        if: ${{ contains(matrix.driver, '-tls') }}
-        env:
-          MYSQL_ID: ${{ job.services.mysql.id }}
-          PG_ID: ${{ job.services.postgres.id }}
-        run: |
-          set -euo pipefail
-          d="$RUNNER_TEMP/tls"; mkdir -p "$d"
-          docker cp "$MYSQL_ID:/var/lib/mysql/ca.pem" "$d/mysql-ca.pem"
-          openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1 \
-            -keyout "$d/server.key" -out "$d/server.crt"
-          chmod 644 "$d/server.key" "$d/server.crt"
-          docker cp "$d/server.crt" "$PG_ID:/tmp/server.crt"
-          docker cp "$d/server.key" "$PG_ID:/tmp/server.key"
-          docker exec "$PG_ID" bash -c 'cp /tmp/server.crt /tmp/server.key "$PGDATA"/ && chown postgres "$PGDATA"/server.* && chmod 600 "$PGDATA"/server.key'
-          docker exec "$PG_ID" psql -U postgres -c "ALTER SYSTEM SET ssl = on" -c "SELECT pg_reload_conf()"
-          docker run -d --name redis-tls -p 6380:6380 -v "$d:/tls:ro" redis:8 redis-server --port 0 --tls-port 6380 \
-            --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key --tls-ca-cert-file /tls/server.crt --tls-auth-clients no
-          for i in $(seq 50); do docker exec redis-tls redis-cli --tls --cacert /tls/server.crt -p 6380 ping 2>/dev/null | grep -q PONG && break; sleep 0.2; done
-          docker exec redis-tls redis-cli --tls --cacert /tls/server.crt -p 6380 ping
-          # A unix socket carried to the TLS redis, for TLS over a `path` (redis itself has no TLS on its own socket).
-          nohup node -e 'const net = require("net"); net.createServer((c) => { const u = net.connect(6380, "127.0.0.1"); c.on("error", () => u.destroy()); u.on("error", () => c.destroy()); c.pipe(u); u.pipe(c); }).listen("/tmp/redis-tls.sock")' > "$d/relay.log" 2>&1 &
-          for i in $(seq 50); do [ -S /tmp/redis-tls.sock ] && break; sleep 0.1; done
-          {
-            echo "MYSQL_CA=$d/mysql-ca.pem"
-            echo "PG_CA=$d/server.crt"
-            echo "REDIS_CA=$d/server.crt"
-          } >> "$GITHUB_ENV"
-      - name: Run the binary and Node, diff stdout, stderr and the exit code
+          PROGRAM: ${{ matrix.program }}
+          ARM_ENV: ${{ matrix.env }}
+          BACKEND: ${{ inputs.backend }}
         run: |
           set -u
-          if [ ! -f "out/${{ matrix.driver }}.bin" ]; then
-            echo "no binary: the build of ${{ matrix.driver }} was refused (see the build job)"
-            exit 1
-          fi
-          chmod +x "out/${{ matrix.driver }}.bin"
-          bash rigsrc/tests/driver-rigs/run-compare.sh "${{ matrix.driver }}" "out/${{ matrix.driver }}.bin" "$GITHUB_WORKSPACE/runout"
+          OUT=$GITHUB_WORKSPACE/out; mkdir -p "$OUT"
+          export SCRIPTC_PHASE_TIMES=$OUT/phases.jsonl SCRIPTC_LAB_STOP=emit
+          IFS=';' read -ra kv <<< "$ARM_ENV"
+          for p in "${kv[@]}"; do [ -z "$p" ] && continue; k=${p%%=*}; [[ "$k" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || exit 2; export "$p"; echo "arm env: $p"; done
+          CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
+          start=$(date +%s)
+          case "$PROGRAM" in
+            rest) ( cd benchsrc && SCC_CLI=$CLI bash tests/bench/harness/rest-build.sh "$BACKEND" "$OUT/b" ) || true ;;
+            messaging-*) store=${PROGRAM#messaging-}
+              ( cd benchsrc && bash tests/bench/harness/mkbench.sh "$store" messaging && SCC_CLI=$CLI bash tests/bench/harness/build.sh "$store" "$BACKEND" "$OUT/b" ) || true ;;
+            zapo-core) ( cd zcsrc/tests/driver-rigs && pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false > /dev/null &&
+              node --max-old-space-size=$NODE_HEAP_MB "$CLI" build zapo-core.ts --provenance-sources --npm-static mysql2 --backend "$BACKEND" -o "$OUT/x.bin" > "$OUT/zapo-core.build.log" 2>&1 ) || true ;;
+          esac
+          echo "WALL $PROGRAM secs=$(( $(date +%s) - start ))"
+          find "$OUT" -name '*.build.log' -exec cp {} "$OUT/build.log" \;
+          grep -E '^(LABNOTE|LABSTOP)' "$OUT/build.log" || { echo "no ledger lines"; tail -60 "$OUT/build.log"; exit 1; }
+          grep -q '^LABSTOP' "$OUT/build.log" || { echo "the build did not reach the emitted text"; tail -60 "$OUT/build.log"; exit 1; }
+          python3 - "$OUT/phases.jsonl" <<'PY'
+          import json, sys
+          for line in open(sys.argv[1]):
+              d = json.loads(line)
+              print(f"COMPILE wall_s={d['wallMs']/1000:.1f} maxRssMb={d['maxRssMb']:.0f} tsgo={d['tsgoTotal']}")
+              for s in sorted(d["spans"], key=lambda s: s["t0"]):
+                  if s["dt"] >= 1000:
+                      print(f"SPAN {'  '*s['depth']}{s['name']} s={s['dt']/1000:.1f} excl={s['excl']/1000:.1f} rssMb={s['rssMb']} heapMb={s['heapMb']} req={s['req']} rt_s={s['rtMs']/1000:.1f}")
+          PY
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: run-${{ matrix.driver }}
-          path: runout
-          if-no-files-found: ignore
+          name: ledger-${{ matrix.program }}-${{ matrix.arm }}
+          path: |
+            out/phases.jsonl
+            out/build.log
           retention-days: 14
