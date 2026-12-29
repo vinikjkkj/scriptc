@@ -154,6 +154,23 @@ console.log(ra(20), rb(20), rc(20));
   }
 
   for (const backend of ["c", "llvm"]) {
+    // the user's flow in a tsconfig project: the instrumented build, the order file beside the entry and the linker's ordering file must not
+    // read as changed sources to the ordered build
+    test(`--pgo beside a tsconfig costs one frontend, ${backend}`, { timeout: 900_000 }, () => {
+      const project = join(dir, `pgo.${backend}`);
+      mkdirSync(project);
+      writeFileSync(join(project, "tsconfig.json"), `{ "compilerOptions": { "strict": true, "module": "nodenext", "target": "esnext", "noEmit": true } }\n`);
+      writeFileSync(join(project, "package.json"), `{ "type": "module" }\n`);
+      writeFileSync(join(project, "main.ts"), readFileSync(entry, "utf8"));
+      for (let i = 0; i < 2; i++) {
+        const r = run(["build", join(project, "main.ts"), "--backend", backend, "--pgo-run", "{bin}", "--pgo-no-signal", "-o", join(project, "app")], { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1", SCRIPTC_NO_BIN_CACHE: "0" });
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stderr, `run ${i + 1}`).toMatch(hit);
+      }
+    });
+  }
+
+  for (const backend of ["c", "llvm"]) {
     test(`an order edit hits the early cache and the binary follows the file, ${backend}`, { timeout: 900_000 }, () => {
       const plain = join(dir, `plain.${backend}`);
       let r = run(["build", entry, "--backend", backend, "--no-layout-order", "-o", plain]);
