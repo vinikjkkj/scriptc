@@ -33,6 +33,12 @@ if [ -n "${CEMIT_GRANTS:-}" ]; then
   echo "CEMIT grants sites=$(grep -c 'E.recSrcMaps.set(key, name);' "$f")"
   sed -i '/E.recSrcMaps.set(key, name);/a\        { const a = E.recordsById.get(srcShapeId), b = E.recordsById.get(shapeId); if (a \&\& b) console.error("GRANT " + JSON.stringify({ src: srcShapeId, to: shapeId, view: a.view === true, from: a.fields.map((x) => [x.name, typeKey(x.type)]), toFields: b.fields.map((x) => [x.name, typeKey(x.type)]), toNew: mangleRecordNew(shapeId) })); }' "$f"
 fi
+# CEMIT_OOBSITES=1: the candidate prints every source site its conversion rule rewrites (static trace, one line per read)
+if [ -n "${CEMIT_OOBSITES:-}" ]; then
+  f=$(dirname "$(cli_of cand)")/../../compiler/dist/frontend/lowering/lower-exprs.js
+  echo "CEMIT oobsites probe=$(grep -c '^function lowerConvertedIndexRead(' "$f")"
+  sed -i '/^function lowerConvertedIndexRead(/a\    console.error("OOBSITE " + conv + " " + String(loc.file).replace(/.*\\/(node_modules|provenance|wt|bench-work)\\//, "$1:") + "@" + loc.start);' "$f"
+fi
 # CEMIT_DUMP=<file in the candidate tree>: print the emitted C of its module body and main, and nothing else
 if [ -n "${CEMIT_DUMP:-}" ]; then
   d=$BENCH_WORK/dump; mkdir -p "$d"
@@ -78,6 +84,7 @@ print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.v
       for c in $(find "$o" -name '*.c' -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
       grep -h DISCOVERY-ROUND "$o"/*.log | sed "s/^/CEMIT ROUND $p $side rep=$r /" | cut -c1-6000; grep -c . "$o"/*.log | sed "s/^/CEMIT LOGS $p $side /"
       grep -h "^\[layout\]" "$o"/*.log | sort -u | sed "s/^/CEMIT LAYOUT $p $side /" | cut -c1-900
+      grep -h "^OOBSITE" "$o"/*.log | sort -u | sed "s/^/CEMIT $p /"
       echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms secs=$secs cfiles=$n bytes=$(wc -c < "$all")"
       [ "$n" = 0 ] && { grep -h -v DISCOVERY "$o"/*.log | tail -15; continue; }
       if [ -n "${CEMIT_GRANTS:-}" ] && [ "$side" = cand ] && [ "$r" = 1 ]; then
