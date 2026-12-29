@@ -1835,7 +1835,7 @@ static void scr_http_conn_next_response(ScrHttpConn *conn, bool keep_alive) {
 
 static void scr_http_conn_drop_request(ScrHttpConn *conn, bool fire_end) {
   /* the deferred 'close' emits: res before req, Node's order */
-  if (conn->res) scr_http_queue_res_close(conn->res);
+  /* PLANT: if (conn->res) scr_http_queue_res_close(conn->res); */
   if (conn->res && conn->res->pipe_next && conn->res->req_ref) scr_http_queue_req_close(conn->res->req_ref);
   if (conn->req) scr_http_queue_req_close(conn->req);
   if (conn->req) {
@@ -3961,7 +3961,7 @@ static void scr_http_idle_data(void *ctx, const char *buf, size_t n) {
   scr_http_idle_evict((ScrHttpIdle *)ctx); /* a server speaking on an idle connection */
 }
 
-static void scr_http_idle_gone(void *ctx) { scr_http_idle_evict((ScrHttpIdle *)ctx); }
+static void scr_http_idle_gone(void *ctx) { ScrHttpIdle *e = (ScrHttpIdle *)ctx; if (e->listed) scr_net_sock_destroy(e->sock); } /* PLANT */
 
 static bool scr_http_idle_err(void *ctx, ScrStr *msg) {
   (void)msg;
@@ -4070,7 +4070,7 @@ static ScrNetSocket *scr_http_pool_take(const ScrStr *key) {
   while (e != NULL && found == NULL) {
     if (e->key->len != key->len || memcmp(e->key->data, key->data, key->len) != 0) {
       e = e->next;
-    } else if (e->deadline <= scr_now_ms() || scr_net_sock_destroyed(e->sock)) {
+    } else if (e->deadline <= scr_now_ms()) { /* PLANT */
       scr_http_idle_evict(e);
       e = scr_http_idle;
     } else {
