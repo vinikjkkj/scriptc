@@ -944,48 +944,91 @@ function labTables(): Record<string, string[]> {
     overflowDenied: [...overflowShapeKeysDenied],
   };
 }
-/* LAB: which lookups of a discovery pass were answered differently from what the tables hold at its end. A key answered "absent" that is present at the
- * end (dirtyMiss), or "present" that is gone (dirtyHit), means the next pass would get another answer at that lookup. Grouped by the line that asked. */
-type LabRead = { miss: Map<unknown, Set<string>>; hit: Map<unknown, Set<string>> };
-const labReads = new Map<string, { table: { has(k: never): boolean }; reads: LabRead }>();
+/* LAB: every table lookup of a discovery pass, attributed to the work item (one body, one module init, one generic instance, or the collection) that made
+ * it. At the end of the pass a lookup whose answer the tables no longer give makes its work item DIRTY: lowering it again would read something else.
+ * Lookups answered through a cache filled by an earlier item (an interned shape keeps what its first lookup read) are NOT seen for the later item, so the
+ * dirty set is a floor. `foreign` leaves out a key the item added itself. */
+type LabKey = { miss: Set<string>; hit: Set<string>; sites: Set<string>; n: number };
+const labReads = new Map<string, { has: (k: never) => boolean; keys: Map<unknown, LabKey> }>();
+let labItem = "%collect";
+const labItemMs = new Map<string, number>();
+const labSelfAdd = new Set<string>();
+const labSelfId = (table: string, k: unknown, item: string): string => `${table}\u0001${String(k)}\u0001${item}`;
+function labUnit<T>(name: string, fn: () => T): T {
+  if (!phaseTimesOn) return fn();
+  const outer = labItem;
+  labItem = name;
+  const t = performance.now();
+  try {
+    return fn();
+  } finally {
+    labItemMs.set(name, (labItemMs.get(name) ?? 0) + performance.now() - t);
+    labItem = outer;
+  }
+}
 function labTrack(name: string, table: Set<string> | Map<string, unknown>): void {
   if (!phaseTimesOn || labReads.has(name)) return;
-  const reads: LabRead = { miss: new Map(), hit: new Map() };
+  const keys = new Map<unknown, LabKey>();
   const has = table.has.bind(table);
   const site = (): string => (new Error().stack ?? "").split("\n").slice(3, 5).map((l) => l.trim().replace(/\(?[^ ()]*[\\/]dist[\\/]/, "(")).join(" < ");
-  const seen = new Map<unknown, number>();
   const log = (k: unknown, found: boolean): void => {
-    const n = seen.get(k) ?? 0;
-    if (n >= 40) return;
-    seen.set(k, n + 1);
-    const m = found ? reads.hit : reads.miss;
-    let sites = m.get(k);
-    if (sites === undefined) m.set(k, (sites = new Set()));
-    sites.add(site());
+    let e = keys.get(k);
+    if (e === undefined) keys.set(k, (e = { miss: new Set(), hit: new Set(), sites: new Set(), n: 0 }));
+    (found ? e.hit : e.miss).add(labItem);
+    if (e.n++ < 12) e.sites.add(`${found ? "hit" : "miss"} ${site()}`);
   };
   table.has = (k: string): boolean => { const r = has(k); log(k, r); return r; };
   if (table instanceof Map) {
     const get = table.get.bind(table);
+    const set = table.set.bind(table);
     table.get = (k: string): unknown => { const r = get(k); log(k, r !== undefined); return r; };
+    table.set = (k: string, v: unknown) => { labSelfAdd.add(labSelfId(name, k, labItem)); return set(k, v); };
+  } else {
+    const add = table.add.bind(table);
+    table.add = (k: string) => { labSelfAdd.add(labSelfId(name, k, labItem)); return add(k); };
   }
-  labReads.set(name, { table: { has }, reads });
+  labReads.set(name, { has, keys });
+}
+function labFlag(flag: string): void {
+  if (!phaseTimesOn) return;
+  let r = labReads.get(flag);
+  // a boolean read as "not yet": the key is absent to the lookup and present at the end of the pass
+  if (r === undefined) labReads.set(flag, (r = { has: () => widthPairsSettledAtEnd(), keys: new Map() }));
+  let e = r.keys.get(flag);
+  if (e === undefined) r.keys.set(flag, (e = { miss: new Set(), hit: new Set(), sites: new Set(), n: 0 }));
+  e.miss.add(labItem);
+}
+function widthPairsSettledAtEnd(): boolean {
+  return widthPairsSettled;
 }
 function labDirty(): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [name, { table, reads }] of labReads) {
-    for (const [kind, m, now] of [["dirtyMiss", reads.miss, true], ["dirtyHit", reads.hit, false]] as const) {
-      let keys = 0;
-      const bySite = new Map<string, number>();
-      for (const [k, sites] of m) {
-        if (table.has(k as never) !== now) continue;
-        keys++;
-        for (const s of sites) bySite.set(s, (bySite.get(s) ?? 0) + 1);
+  const all = new Set<string>();
+  const foreign = new Set<string>();
+  const tables: Record<string, unknown> = {};
+  for (const [name, { has, keys }] of labReads) {
+    const mine = new Set<string>();
+    let n = 0;
+    const bySite = new Map<string, number>();
+    for (const [k, e] of keys) {
+      const now = has(k as never);
+      const stale = now ? e.miss : e.hit;
+      if (stale.size === 0) continue;
+      n++;
+      for (const item of stale) {
+        mine.add(item);
+        all.add(item);
+        if (!labSelfAdd.has(labSelfId(name, k, item))) foreign.add(item);
       }
-      if (keys > 0) out[`${name}.${kind}`] = { keys, sites: [...bySite].sort((a, b) => b[1] - a[1]).slice(0, 8) };
+      for (const s of e.sites) if (s.startsWith(now ? "miss" : "hit")) bySite.set(s, (bySite.get(s) ?? 0) + 1);
     }
-    reads.miss.clear();
-    reads.hit.clear();
+    if (n > 0) tables[name] = { keys: n, items: mine.size, ms: Math.round([...mine].reduce((a, i) => a + (labItemMs.get(i) ?? 0), 0)), sites: [...bySite].sort((a, b) => b[1] - a[1]).slice(0, 4) };
+    keys.clear();
   }
+  const sum = (xs: Iterable<string>): number => Math.round([...xs].reduce((a, i) => a + (labItemMs.get(i) ?? 0), 0));
+  const top = [...all].filter((i) => labItemMs.has(i)).sort((a, b) => labItemMs.get(b)! - labItemMs.get(a)!).slice(0, 8).map((i) => [i.slice(-120), Math.round(labItemMs.get(i)!)]);
+  const out = { items: labItemMs.size, itemsMs: sum(labItemMs.keys()), dirtyItems: all.size, dirtyMs: sum(all), foreignItems: foreign.size, foreignMs: sum(foreign), collectDirty: all.has("%collect"), top, tables };
+  labItemMs.clear();
+  labSelfAdd.clear();
   return out;
 }
 function labTrackAll(): void {
@@ -1015,7 +1058,6 @@ function labPass(L: Lowerer, pass: number, ms: number, reachable: ReadonlySet<st
     pins: pinList.length, pinsDigest: digest(pinList), twins: twins.length, twinsDigest: digest(twins), tables,
   });
   note({ lower: labLowerIndex, dirtyOfPass: pass, dirty });
-  for (const { reads } of labReads.values()) { reads.miss.clear(); reads.hit.clear(); }
 }
 function labRoundCap(dflt: number): number {
   const v = (process.env["SCRIPTC_LAB_ROUNDS"] ?? "").split(",")[labLowerIndex];
@@ -5760,20 +5802,22 @@ export class Lowerer {
           // re-records the diagnostic; discovery only needs the edges the
           // body fired before poisoning).
           try {
-            this.noteDynBoxEdges(this.lowerGenericInstance(info, inst));
+            this.noteDynBoxEdges(labUnit(`generic:${inst.name}`, () => this.lowerGenericInstance(info, inst)));
           } catch (e) {
             if (!(e instanceof PoisonError)) throw e;
           }
         }
         while (clsInstLowered < this.genericClassInstances.length) {
-          this.lowerClassMembers(this.genericClassInstances[clsInstLowered++]!);
+          const __ci = this.genericClassInstances[clsInstLowered++]!;
+          labUnit(`class:${__ci.def.name}`, () => this.lowerClassMembers(__ci));
         }
         // Emit-override specialization bodies fire edges of their own
         // (the super-forward chain, closures, generic calls) — lower them
         // for discovery exactly like generic instances.
         while (specLowered < this.emitSpecQueue.length) {
           try {
-            lowerEmitOverrideSpec(this, this.emitSpecQueue[specLowered++]!);
+            const __spec = specLowered++;
+            labUnit(`emitSpec:${__spec}`, () => lowerEmitOverrideSpec(this, this.emitSpecQueue[__spec]!));
           } catch (e) {
             if (!(e instanceof PoisonError)) throw e;
           }
@@ -5783,7 +5827,7 @@ export class Lowerer {
 
     parts.forEach((fp) => {
       const __dfT = performance.now();
-      this.noteDynBoxEdges(this.lowerFileInit(fp.sf, fp.topStmts, this.initNameOf.get(fp.sf)!));
+      this.noteDynBoxEdges(labUnit(`init:${fp.sf.fileName}`, () => this.lowerFileInit(fp.sf, fp.topStmts, this.initNameOf.get(fp.sf)!)));
       drainInstances();
       lowerProfileNote("D:" + fp.sf.fileName, performance.now() - __dfT);
     });
@@ -5852,7 +5896,8 @@ export class Lowerer {
       // the emit pass re-records the diagnostic and skips the member.
       const __qT = performance.now();
       try {
-        const __fn = units.get(queue.shift()!)!();
+        const __name = queue.shift()!;
+        const __fn = labUnit(__name, () => units.get(__name)!());
         lowerProfileNote("Q:" + (__fn?.loc?.file ?? "%unknown"), performance.now() - __qT);
         this.noteDynBoxEdges(__fn);
       } catch (e) {
@@ -11073,6 +11118,7 @@ export class Lowerer {
     // Shape unification gets the pair first (see unifiedPairKeys): the copy stays until it has judged the edge.
     if (!widthPairsSettled) {
       if (this.onEdge !== null) {
+        labFlag("widthPairsSettled");
         viewConversionNoted = true;
         viewConversionAttempted = true;
       }
