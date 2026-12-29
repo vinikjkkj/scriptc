@@ -243,6 +243,31 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  sets:
+    name: order sets ${{ matrix.program }}
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.bin_run == '' && !contains(inputs.extra_env, 'CEMIT_ONLY') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/bench
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pace-${{ matrix.program }}-bin-*
+          merge-multiple: true
+          path: bench-work
+      - name: The recorder's list against today's
+        run: |
+          set -eu
+          if [ "${{ matrix.program }}" = rest ]; then n=zapo-rest-mysql-${{ inputs.backend }}; else n=${{ matrix.program }}-${{ inputs.backend }}; fi
+          python3 -I tests/bench/harness/ordersets.py "bench-work/out/cand/$n.bin" bench-work/artifacts/order.txt bench-work/artifacts/order-rec.txt
+
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
