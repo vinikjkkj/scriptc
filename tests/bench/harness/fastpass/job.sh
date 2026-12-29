@@ -23,6 +23,17 @@ else
   DIR=$ZB_APP; ENTRY=tree/packages/fake-server/bench-messaging-$S/messaging.bench.ts; EXTRA=(); [ "$S" = mysql ] && EXTRA=(--npm-static mysql2)
 fi
 cd "$DIR" || exit 1
+ledger() { # <arm>: the hashes and the long spans of the compile-time ledger, when the compiler carries it
+  [ -s "$O/$1.phases.jsonl" ] || return 0
+  python3 - "$O/$1.phases.jsonl" "$program" "$1" <<'PY'
+import json, sys
+for line in open(sys.argv[1]):
+    d = json.loads(line)
+    print(f"FPHASH program={sys.argv[2]} arm={sys.argv[3]} {json.dumps(d.get('hashes'), sort_keys=True)}")
+    for x in sorted(d["spans"], key=lambda x: x["t0"]):
+        if x["dt"] >= 3000: print(f"FPSPAN arm={sys.argv[3]} {x['name']} s={x['dt']/1000:.1f} excl={x['excl']/1000:.1f} rssMb={x['rssMb']} rt_s={x['rtMs']/1000:.1f}")
+PY
+}
 cli() { echo "$1/packages/cli/dist/main.js"; }
 NODEF=(--max-old-space-size=12288)
 lscpu | sed -n 's/^Model name: */CPU /p'
@@ -42,7 +53,7 @@ case "$kind" in
     arms=(base cand base2); r=$(( ${REP:-1} % 3 )); arms=("${arms[@]:$r}" "${arms[@]:0:$r}")
     one() { # <label> <tree>
       local out=$O/out; rm -rf "$out" "$O/cache"; mkdir -p "$out"
-      SCRIPTC_CACHE_DIR=$O/cache /usr/bin/time -f "TIMEFMT %e %U %S %M" -o "$O/t.txt" node "${NODEF[@]}" --import "$H/preload.mjs" "$(cli "$2")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --keep-c --backend "$BE" -o "$out/x.bin" > "$O/$1.log" 2>&1
+      SCRIPTC_PHASE_TIMES=$O/$1.phases.jsonl SCRIPTC_CACHE_DIR=$O/cache /usr/bin/time -f "TIMEFMT %e %U %S %M" -o "$O/t.txt" node "${NODEF[@]}" --import "$H/preload.mjs" "$(cli "$2")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --keep-c --backend "$BE" -o "$out/x.bin" > "$O/$1.log" 2>&1
       local rc=$?
       read -r _ e u s m < <(grep TIMEFMT "$O/t.txt")
       local h n
@@ -51,10 +62,18 @@ case "$kind" in
       echo "FPTIME program=$program be=$BE rep=${REP:-1} arm=$1 rc=$rc wall_s=$e user_s=$u sys_s=$s peak_kb=$m text_files=$n text_hash=$h bin_bytes=$(stat -c %s "$out/x.bin" 2>/dev/null)"
       (cd "$out" && find . -type f ! -name x.bin -printf '%p %s\n' | LC_ALL=C sort | head -8 | sed "s/^/FPFILE $1 /")
       grep '^RPPHASE' "$O/$1.log" | sed "s/^/FPPHASE arm=$1 /"
+      ledger "$1"
     }
     # one untimed frontend pass first: it fetches the provenance sources, which would otherwise be paid by the first arm
     FEONLY=1 SCRIPTC_CACHE_DIR=$O/cache0 node "${NODEF[@]}" --import "$H/preload.mjs" "$(cli "$WT_BASE")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/warm.bin" > "$O/warm.log" 2>&1
     echo "warm rc=$?"
     for a in "${arms[@]}"; do case $a in cand) one $a "$WT" ;; *) one $a "$WT_BASE" ;; esac; done ;;
+  hash) # emitted text only (needs the ledger in both trees): base, cand, and cand with the planted difference, which must change the hash
+    export SCRIPTC_NO_CACHE=1 SCRIPTC_LAB_STOP=emit
+    for a in base cand plant; do
+      t=$WT; [ $a = base ] && t=$WT_BASE; pl=(); [ $a = plant ] && pl=(env SCRIPTC_PHASE_HASH_PLANT=1)
+      SCRIPTC_PHASE_TIMES=$O/$a.phases.jsonl SCRIPTC_CACHE_DIR=$O/cache-$a "${pl[@]}" node "${NODEF[@]}" "$(cli "$t")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/$a.log" 2>&1
+      echo "arm $a rc=$?"; grep -E '^LABSTOP' "$O/$a.log" | head -1; ledger $a
+    done ;;
   *) echo "unknown kind $kind"; exit 2 ;;
 esac

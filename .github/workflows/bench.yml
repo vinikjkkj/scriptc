@@ -8,7 +8,7 @@ on:
       target: { description: "candidate compiler (branch or full sha)", required: true }
       base: { description: "base compiler (needed for time)", required: false, default: "" }
       programs: { description: "JSON array of rest, zapo-core, messaging-*", required: false, default: '["rest"]' }
-      kinds: { description: "JSON array of prof, census, time", required: false, default: '["prof"]' }
+      kinds: { description: "JSON array of prof, census, time, hash", required: false, default: '["prof"]' }
       reps: { description: "JSON array of repetition numbers", required: false, default: '[1]' }
       backend: { description: "c or llvm", required: false, default: "c" }
       tag: { description: "free text", required: false, default: "" }
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: fp-${{ matrix.kind }}-${{ matrix.program }}-${{ matrix.rep }}
+          name: fp-${{ matrix.kind }}-${{ matrix.program }}-${{ matrix.rep }}-${{ inputs.backend }}
           path: |
             bench-work/fp/*.log
             bench-work/fp/prof/
