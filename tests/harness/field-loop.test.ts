@@ -114,6 +114,7 @@ function completed(members: number): string {
   L.push("console.log('c3' in (u as object), 'c4' in (u as object));");
   L.push("const src = JSON.parse(JSON.stringify(bag));");
   L.push("delete src.c5;");
+  L.push("src.c3 = mk(3); src.c13 = mk(13);");
   L.push("const child = Object.create(JSON.parse(JSON.stringify({ c5: mk(500) })));");
   L.push("for (const k of Object.keys(src)) child[k] = src[k];");
   L.push("function check(doc: unknown): string { try { const w = doc as Record<Name, Cell>; const v = through(w) as object; return 'ok ' + w.c5.code + ' ' + Object.keys(v).length + ' ' + ('c5' in v) + ' ' + JSON.stringify(v).length; } catch (e) { return (e as Error).message; } }");
