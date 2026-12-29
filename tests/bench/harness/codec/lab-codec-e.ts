@@ -209,7 +209,7 @@ function encodeChainKey(m: any, w: Writer): Writer {
 }
 function decodeChainKey(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new (proto.SessionStructure.Chain.ChainKey as any)()
+  const m: any = holder.labNew_ChainKey()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -236,7 +236,7 @@ function encodeMessageKey(m: any, w: Writer): Writer {
 }
 function decodeMessageKey(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new (proto.SessionStructure.Chain.MessageKey as any)()
+  const m: any = holder.labNew_MessageKey()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -271,7 +271,7 @@ function encodeChain(m: any, w: Writer): Writer {
 }
 function decodeChain(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new (proto.SessionStructure.Chain as any)()
+  const m: any = holder.labNew_Chain()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -307,7 +307,7 @@ function encodePendingPreKey(m: any, w: Writer): Writer {
 }
 function decodePendingPreKey(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new (proto.SessionStructure.PendingPreKey as any)()
+  const m: any = holder.labNew_PendingPreKey()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -349,7 +349,7 @@ function encodePendingKeyExchange(m: any, w: Writer): Writer {
 }
 function decodePendingKeyExchange(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new (proto.SessionStructure.PendingKeyExchange as any)()
+  const m: any = holder.labNew_PendingKeyExchange()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -405,7 +405,7 @@ function encodeSession(m: any, w: Writer): Writer {
 }
 function decodeSession(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new (proto.SessionStructure as any)()
+  const m: any = holder.labNew_Session()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -474,7 +474,7 @@ function encodeRec(m: any, w: Writer): Writer {
 }
 function decodeRec(r: Reader, len: number): any {
   const end = r.pos + len
-  const m: any = new (proto.RecordStructure as any)()
+  const m: any = holder.labNew_Rec()
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {

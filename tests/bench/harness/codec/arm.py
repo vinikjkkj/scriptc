@@ -7,6 +7,18 @@ files = []
 for r in roots:
     files += glob.glob(os.path.join(os.path.expanduser(r), 'src', 'signal', 'session', 'encoding.ts'))
 if not files: sys.exit('arm.py: no encoding.ts under ' + ' '.join(roots))
+# arm e builds its messages with factories in the generated module itself: a dynamic `new` written in TypeScript changes what the whole program is checked for
+FACTORIES = [('Rec', 'RecordStructure'), ('Session', 'SessionStructure'), ('Chain', 'SessionStructure.Chain'), ('ChainKey', 'SessionStructure.Chain.ChainKey'),
+             ('MessageKey', 'SessionStructure.Chain.MessageKey'), ('PendingPreKey', 'SessionStructure.PendingPreKey'), ('PendingKeyExchange', 'SessionStructure.PendingKeyExchange')]
+for r in roots:
+    g = os.path.join(os.path.expanduser(r), 'spec', 'proto', 'index.js')
+    if not os.path.exists(g): continue
+    if not os.path.exists(g + '.orig'): shutil.copy(g, g + '.orig')
+    shutil.copy(g + '.orig', g)
+    if arm != 'e': continue
+    with open(g, 'a', encoding='utf-8', newline='\n') as out:
+        out.write('\n;' + ''.join('module.exports.waproto.RecordStructure.labNew_%s=function(){return new module.exports.waproto.%s};' % x for x in FACTORIES) + '\n')
+    print('arm.py: e factories in %s' % g)
 for f in files:
     if not os.path.exists(f + '.orig'): shutil.copy(f, f + '.orig')
     shutil.copy(f + '.orig', f)
