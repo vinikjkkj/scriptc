@@ -2148,7 +2148,12 @@ static size_t scr_cyc_floor = 0;
  * own megabytes, so past SCR_CYC_BYTES_FORCE of it the next turn passes whatever the candidate count. */
 #define SCR_CYC_BACKOFF_MAX 16u
 #define SCR_CYC_YIELD_DIV 64u  /* a pass that freed fewer than visits / this did not pay */
-#define SCR_CYC_COSTLY 4096u   /* a walk smaller than this is never backed off */
+/* A walk smaller than this is never backed off. MEASURED on the zapo postgres bench, one received message a second: at 4096 a pass of 3,985 visits
+ * that freed 4 objects counted as paid and ran once a message; at 1024 it is backed off, the same garbage is freed, and the CPU of a received
+ * message is 17% lower, with no memory above the noise. tests/harness/cycle-walk-floor.test.ts plants 4096. */
+#ifndef SCR_CYC_COSTLY
+#define SCR_CYC_COSTLY 1024u
+#endif
 #ifndef SCR_CYC_BYTES_FORCE /* tests/harness/cycle-dead-rings.test.ts plants a collector that never counts them */
 #define SCR_CYC_BYTES_FORCE (16u << 20)
 #endif
@@ -2529,6 +2534,9 @@ static void scr_collect_white(void *obj) {
 /* After the walk, before the teardowns: did this pass pay, and where the heap stands for the growth tests. */
 static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
+#ifdef SCR_CYC_PASS_STAT /* tests/harness/cycle-walk-floor.test.ts: one line a pass */
+  fprintf(stderr, "[cycpass] visits=%zu freed=%zu\n", scr_cyc_visits, scr_nwhite);
+#endif
   scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
   scr_cyc_visits = 0;
   scr_cyc_grown_at = (scr_cyc_live - scr_nwhite) / 8u * 9u;
