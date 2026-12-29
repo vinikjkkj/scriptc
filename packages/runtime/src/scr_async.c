@@ -2580,6 +2580,8 @@ static size_t scr_keep_bytes_at = 0, scr_keep_bytes_seen = 0; /* scr_net_bytes_i
 static void scr_keep_seam(double now, bool own) {
   if (own) return;
   if (scr_keep_wake_ms == 0 || now - scr_keep_wake_ms >= SCR_IDLE_KEEP_PAUSE_MS) {
+    if (scr_td_stat && scr_keep_wake_ms != 0) /* LAB: the busy period that just ended */
+      fprintf(stderr, "[keep] period ms=%.0f bytes=%zu pause=%.0f events=%u\n", scr_keep_wake_ms - scr_keep_busy_ms, scr_keep_bytes_seen - scr_keep_bytes_at, now - scr_keep_wake_ms, scr_keep_events);
     scr_keep_counted = false;
     scr_keep_bytes_at = scr_keep_bytes_seen;
     scr_keep_busy_ms = now;
@@ -2587,6 +2589,7 @@ static void scr_keep_seam(double now, bool own) {
   scr_keep_wake_ms = now;
   scr_keep_bytes_seen = scr_net_bytes_in;
   if (now - scr_keep_busy_ms >= SCR_IDLE_KEEP_BUSY_MS) {
+    if (scr_td_stat && scr_keep_events != 0) fprintf(stderr, "[keep] cut bytes=%zu events=%u\n", scr_net_bytes_in - scr_keep_bytes_at, scr_keep_events); /* LAB */
     scr_keep_events = 0;
     return;
   }
@@ -2595,6 +2598,7 @@ static void scr_keep_seam(double now, bool own) {
   if (now - scr_keep_event_ms > SCR_IDLE_KEEP_MS) scr_keep_events = 0;
   if (scr_keep_events < SCR_IDLE_KEEP_EVENTS) scr_keep_events++;
   scr_keep_event_ms = now;
+  if (scr_td_stat) fprintf(stderr, "[keep] event n=%u bytes=%zu\n", scr_keep_events, scr_net_bytes_in - scr_keep_bytes_at); /* LAB */
 }
 
 /* The time until which the code is kept, or 0 when it is not. */
