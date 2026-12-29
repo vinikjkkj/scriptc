@@ -47,7 +47,7 @@ jobs:
           import json, os
           inc = []
           for p in os.environ["PROGRAMS"].split():
-              assert p in ("rest", "messaging-mysql", "messaging-memory", "zapo-core"), p
+              assert p in ("rest", "zapo-core") or p in ["messaging-" + x for x in ("memory", "sqlite", "mysql", "postgres", "redis")], p
               for a in os.environ["ARMS"].split("|"):
                   name, _, env = a.partition(":")
                   inc.append({"program": p, "arm": name, "env": env})
@@ -137,7 +137,10 @@ jobs:
                       print(f"SPAN {'  '*s['depth']}{s['name']} s={s['dt']/1000:.1f} excl={s['excl']/1000:.1f} rssMb={s['rssMb']} heapMb={s['heapMb']} req={s['req']} rt_s={s['rtMs']/1000:.1f}")
           PY
       - name: Sizes of the emitted functions
-        run: python3 -I wt/tests/lab/fnsize.py out/dump sc_td_hwsy93 sc_dc_vtb3gk
+        run: |
+          grep -E '^DEADINIT (time|drop .*AB_PROP|keep .*AB_PROP)' out/build.log || echo "no DEADINIT line for AB_PROP"
+          echo "DEADINIT drops $(grep -c '^DEADINIT drop' out/build.log) keeps $(grep -c '^DEADINIT keep' out/build.log)"
+          python3 -I wt/tests/lab/reach.py out/dump wt/packages/runtime out/dead.tsv
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -145,4 +148,5 @@ jobs:
           path: |
             out/phases.jsonl
             out/build.log
+            out/dead.tsv
           retention-days: 14
