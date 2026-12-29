@@ -1863,8 +1863,8 @@ export class CEmitter {
     }
     const labGlobals = refGlobals.filter((g) => cDecl(g.type, mangleGlobal(g.id)).includes("*"));
     if (labGlobals.length > 0) {
-      out.push(`extern void (*scr_lab_globals_fn)(void);`, `void scr_lab_global(void *);`, `static void sc_lab_globals(void) {`);
-      for (const g of labGlobals) out.push(`  scr_lab_global((void *)${mangleGlobal(g.id)});`);
+      out.push(`extern void (*scr_lab_globals_fn)(void);`, `void scr_lab_global(void *, const char *, int);`, `static void sc_lab_globals(void) {`);
+      for (const g of labGlobals) out.push(`  scr_lab_global((void *)${mangleGlobal(g.id)}, ${JSON.stringify(g.id)}, ${g.mutable ? 1 : 0});`);
       out.push(`}`, `__attribute__((constructor)) static void sc_lab_reg(void) { scr_lab_globals_fn = sc_lab_globals; }`, ``);
     }
     const asyncEntry = this.fnByName.get(this.mod.entry)?.async === true;

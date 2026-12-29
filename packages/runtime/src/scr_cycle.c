@@ -2506,6 +2506,8 @@ static int scr_lab_seen = 0;
 static unsigned long long scr_lab_passes = 0;
 #define SCR_LAB_CAP (1u << 21)
 static void **scr_lab_set, **scr_lab_stack, **scr_lab_glob;
+static const char **scr_lab_gname;
+static unsigned char *scr_lab_gmut;
 static size_t scr_lab_nset, scr_lab_nstack, scr_lab_nglob, scr_lab_marked, scr_lab_globin;
 static void scr_lab_on(int s) { (void)s; scr_lab_sig++; }
 #ifndef _WIN32
@@ -2517,8 +2519,12 @@ __attribute__((constructor)) static void scr_lab_install(void) {
   sigaction(SIGUSR2, &sa, NULL);
 }
 #endif
-void scr_lab_global(void *p) {
-  if (p != NULL && scr_lab_nglob < SCR_LAB_CAP) scr_lab_glob[scr_lab_nglob++] = p;
+void scr_lab_global(void *p, const char *name, int mut) {
+  if (p != NULL && scr_lab_nglob < SCR_LAB_CAP) {
+    scr_lab_gname[scr_lab_nglob] = name;
+    scr_lab_gmut[scr_lab_nglob] = (unsigned char)mut;
+    scr_lab_glob[scr_lab_nglob++] = p;
+  }
 }
 static int scr_lab_slot_of(void *p, int add) {
   size_t i = (size_t)(((uintptr_t)p * 0x9e3779b97f4a7c15ull) >> 32) & (SCR_LAB_CAP - 1);
@@ -2553,14 +2559,47 @@ static void scr_lab_run(ScrTraceVisit visit) {
     scr_cyc_trace_call(scr_cyc_hdr(o), o, visit, NULL);
   }
 }
+/* the walked graph: N id type detail, E from to, G id mutable name, R id */
+static void scr_lab_edge_dump(void *child, void *ctx) {
+  if (!scr_lab_skip(child)) fprintf(stderr, "LABCYC E %lx %lx\n", (unsigned long)(uintptr_t)ctx, (unsigned long)(uintptr_t)child);
+}
+static void scr_lab_dump(void **roots, size_t n) {
+  for (size_t i = 0; i < SCR_LAB_CAP; i++) {
+    void *o = scr_lab_set[i];
+    if (o == NULL) continue;
+    const ScrCycHdr *h = scr_cyc_hdr(o);
+    fprintf(stderr, "LABCYC N %lx ", (unsigned long)(uintptr_t)o);
+    if (h->kind_lo == SCR_CYC_KIND_DYN) {
+      const ScrDyn *d = (const ScrDyn *)o;
+      fprintf(stderr, "dyn%d", (int)d->kind);
+      if (d->kind == SCR_DYN_OBJ) {
+        fprintf(stderr, " %zu", d->v.obj.len);
+        for (size_t k = 0; k < d->v.obj.len && k < 8; k++) fprintf(stderr, " %.*s", (int)(d->v.obj.entries[k].key_len > 24 ? 24 : d->v.obj.entries[k].key_len), d->v.obj.entries[k].key);
+      }
+    } else if (scr_cyc_kind(h) == SCR_CYC_KIND_CLOSURE) {
+      fprintf(stderr, "clo %lld", (long long)scr_cyc_off(((const ScrClosure *)o)->fn));
+    } else {
+      fprintf(stderr, "t %lld", (long long)scr_cyc_off((const void *)scr_cyc_trace_of(h)));
+    }
+    fprintf(stderr, "\n");
+    scr_cyc_trace_call(h, o, scr_lab_edge_dump, o);
+  }
+  for (size_t i = 0; i < n; i++) fprintf(stderr, "LABCYC R %lx\n", (unsigned long)(uintptr_t)roots[i]);
+  for (size_t i = 0; i < scr_lab_nglob; i++)
+    if (scr_lab_slot_of(scr_lab_glob[i], 0)) fprintf(stderr, "LABCYC G %lx %d %s\n", (unsigned long)(uintptr_t)scr_lab_glob[i], scr_lab_gmut[i], scr_lab_gname[i]);
+  fprintf(stderr, "LABCYC BASE %lx\n", (unsigned long)(uintptr_t)(void *)scr_collect_cycles);
+}
 static void scr_lab_snapshot(void **roots, size_t n, const char *mode) {
   scr_lab_set = calloc(SCR_LAB_CAP, sizeof *scr_lab_set);
   scr_lab_stack = calloc(SCR_LAB_CAP, sizeof *scr_lab_stack);
   scr_lab_glob = calloc(SCR_LAB_CAP, sizeof *scr_lab_glob);
+  scr_lab_gname = calloc(SCR_LAB_CAP, sizeof *scr_lab_gname);
+  scr_lab_gmut = calloc(SCR_LAB_CAP, 1);
   if (!scr_lab_set || !scr_lab_stack || !scr_lab_glob) scr_cyc_oom();
   for (size_t i = 0; i < n; i++) scr_lab_see(roots[i], NULL);
   scr_lab_run(scr_lab_see);
   if (scr_lab_globals_fn != NULL) scr_lab_globals_fn();
+  if (strcmp(mode, "dump") == 0) scr_lab_dump(roots, n);
   for (size_t i = 0; i < scr_lab_nglob; i++) {
     void *g = scr_lab_glob[i];
     if (!scr_lab_slot_of(g, 0)) continue;
