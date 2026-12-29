@@ -31,8 +31,6 @@ function set(c) {
   s.add(c.constructor);
   s.add(Conn);
   console.log("set", s.size);
-  const m = new Map([[Conn, "conn"]]);
-  console.log("map", m.get(c.constructor));
 }
 const list = [new Conn(), new Other()];
 probe(list[0]);
