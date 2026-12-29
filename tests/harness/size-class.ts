@@ -2534,7 +2534,7 @@ export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 74_150 : null;
  * "the regex program .text GREW by 1456 bytes: 144854 against the recorded 143398"; main 95620e7ca3 passes the same check (52127242487), so it sits within 256 of the old record.
  * WHAT THE BYTES BOUGHT (INFERRED, the stack's only change to a TU this program runs): scr_regex.c answers test() of an anchored character class with a scan instead of the engine.
  * The static class does not move. */
-export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 145_494 : null;
+export const REGEX_CLASS_TEXT_RECORDED = platform === "win32" ? 1 : null;
 
 /* 2026-10-21 -- THE LINK NOW COLLECTS DEAD SECTIONS, and every figure above moves.
  * The numbers in this block, and the two ceilings (STATIC_CLASS_MAX and
