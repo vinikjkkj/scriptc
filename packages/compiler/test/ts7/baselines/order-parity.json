@@ -22201,6 +22201,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28251-a-member-survives-a-second-narrowing-of-a-view.ts": {
+   "order": [
+    "<repo>/tests/corpus/28251-a-member-survives-a-second-narrowing-of-a-view.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts": {
     "order": [
       "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts"
@@ -22210,6 +22216,12 @@
   "<repo>/tests/corpus/28244-assert-deep-equality-tells-a-key-holding-undefined-from-a-missing-key.ts": {
    "order": [
     "<repo>/tests/corpus/28244-assert-deep-equality-tells-a-key-holding-undefined-from-a-missing-key.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28252-two-views-of-one-object-in-a-ring-with-it-are-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/28252-two-views-of-one-object-in-a-ring-with-it-are-collected.ts"
    ],
    "diags": []
   },
