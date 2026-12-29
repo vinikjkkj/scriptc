@@ -366,6 +366,17 @@ function fieldsOf(callee: IrFunction, id: string): string[] | null {
   return asValue || names.size === 0 ? null : [...names].sort();
 }
 
+/** The label of a `break` / `continue` in the loop that names a statement outside it, or null. */
+function leaves(loop: IrStmt): string | null {
+  const inside = new Set<string>();
+  const jumps: string[] = [];
+  each(loop, (n) => {
+    for (const l of (n["labels"] as string[] | undefined) ?? []) inside.add(l);
+    if ((n.kind === "break" || n.kind === "continue") && typeof n["label"] === "string") jumps.push(n["label"] as string);
+  });
+  return jumps.find((l) => !inside.has(l)) ?? null;
+}
+
 /* ── the sites ─────────────────────────────────────────────────────────── */
 
 interface Site {
@@ -459,6 +470,9 @@ function findSites(mod: IrModule, report: string[]): Site[] {
         const body = scopeOf(mod, fn, false, new Set());
         const why = off(own(loop), body) ?? off(lists(loop)[0]!, body, store) ?? off([v.arr, v.key, call.args], body);
         if (why !== null) return miss(`the loop also does ${why}`);
+        // the loop goes inside a try / finally that shuts the door, and no jump may cross a finally
+        const away = leaves(loop);
+        if (away !== null) return miss(`the loop jumps out to the label ${away}`);
         sites.push({ fn, holder, loop, list, store, call, keys, unsafe: uses.unsafe });
         report.push(`CALLREUSE qualifies ${where} key=[${keys.map((f) => (f === null ? "value" : `fields(${f.join(",")})`)).join(",")}]`);
       }

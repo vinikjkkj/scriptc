@@ -41,11 +41,16 @@ describe("call reuse report", () => {
     const lines = await report(row);
     expect(sites(lines, "qualifies")).toHaveLength(1);
   });
+  test("report refuses a loop that jumps out to an outer label", async () => {
+    const lines = await report("28373-every-way-out-of-a-loop-with-equal-calls");
+    expect(sites(lines, "miss").filter((l) => l.includes("jumps out to the label"))).toHaveLength(1);
+    expect(sites(lines, "qualifies").length).toBeGreaterThan(0);
+  });
   test("report keys an argument read by name on those values", async () => {
     const lines = await report("28371-the-hinted-integer-shape-gives-the-same-values");
     expect(sites(lines, "qualifies")[0]).toMatch(/key=\[value,fields\((columnType,flags|flags,columnType)\)\]/);
   });
-  test.each(["28359-c-two-equal-calls-give-two-objects", "28360-c-a-write-to-one-result-does-not-reach-another", "28361-c-equal-results-are-two-members-of-a-set", "28362-c-a-callback-that-receives-a-result-writes-it"])("report misses %s", async (row) => {
+  test.each(["28359-c-two-equal-calls-give-two-objects", "28360-c-a-write-to-one-result-does-not-reach-another", "28361-c-equal-results-are-two-members-of-a-set", "28362-c-a-callback-that-receives-a-result-writes-it", "28374-a-loop-with-equal-calls-that-waits-between-them"])("report misses %s", async (row) => {
     const lines = await report(row);
     expect(sites(lines, "qualifies")).toHaveLength(0);
     expect(sites(lines, "miss")).toHaveLength(1);
