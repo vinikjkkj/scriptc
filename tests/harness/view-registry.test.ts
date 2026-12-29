@@ -14,12 +14,12 @@ import { exeName } from "./exe.js";
 const repoRoot = join(import.meta.dirname, "../..");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 
-async function run(backend: "c" | "llvm"): Promise<string> {
-  const dir = join(cacheDir, `view-registry-${backend}`);
+async function run(fixture: string, backend: "c" | "llvm"): Promise<string> {
+  const dir = join(cacheDir, `${fixture}-${backend}`);
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   const src = join(dir, "main.ts");
-  await writeFile(src, await readFile(join(repoRoot, "tests/fixtures/view-registry-churn/main.ts"), "utf8"));
+  await writeFile(src, await readFile(join(repoRoot, "tests/fixtures", fixture, "main.ts"), "utf8"));
   const result = await compile(src, { outPath: join(dir, exeName("program")), outDir: dir, backend });
   if (!result.ok) throw new Error(result.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   const r = spawnSync(result.binaryPath, [], { encoding: "utf8" });
@@ -29,6 +29,12 @@ async function run(backend: "c" | "llvm"): Promise<string> {
 
 describe.skipIf(process.platform !== "linux")("the registry of record views", () => {
   test.each(["c", "llvm"] as const)("is sized by the views alive (%s)", async (backend) => {
-    expect(await run(backend)).toBe("400000 0\nbounded\n");
+    expect(await run("view-registry-churn", backend)).toBe("400000 0\nbounded\n");
+  }, 480_000);
+});
+
+describe.skipIf(process.platform !== "linux")("the table of a WeakMap", () => {
+  test.each(["c", "llvm"] as const)("is sized by the keys it holds (%s)", async (backend) => {
+    expect(await run("weakmap-churn", backend)).toBe("400000 0\nbounded\n");
   }, 480_000);
 });
