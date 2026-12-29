@@ -190,7 +190,7 @@ export interface ClassMeta {
       trace: string;
       gcFree: string;
       traced: boolean;
-      fields: { name: string; type: IrType }[];
+      fields: readonly { name: string; type: IrType }[];
       /** Records with a string index signature: the overflow map's VALUE
        * type. The struct carries a trailing `ScrMap *` member the shape's
        * new/release/trace treat as one more (map-typed) field. */
@@ -716,7 +716,7 @@ export interface ClassMeta {
       trace: string;
       gcFree: string;
       traced: boolean;
-      fields: { name: string; type: IrType }[];
+      fields: readonly { name: string; type: IrType }[];
     },): void {
     const reld = mangleClassReleaseDirect(meta.def.name);
     const emitterRooted = meta.root.def.name === RUNTIME_EMITTER_CLASS;

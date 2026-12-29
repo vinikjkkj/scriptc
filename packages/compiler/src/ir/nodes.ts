@@ -14,6 +14,8 @@
  *   turns into compile errors, not silent misbehavior.
  */
 
+import { checkedAnswer, MEMO_CHECK, memoBypassed } from "./memo-check.js";
+
 /** Byte-offset span in the original source file. */
 export interface SrcLoc {
   file: string;
@@ -2169,6 +2171,11 @@ export function httpReqIsReadableIn(from: IrType, to: IrType): boolean {
   return from.kind === "httpReq" && to.kind === "object" && to.className === "%Readable";
 }
 
+/** A record shape's field. shapeHasAccessorSlots keeps its answer per field ARRAY and length, reading only names, so both are fixed
+ * here: the array is read-only and so is `name`. `type` is writable for its one writer, shape-unify's type rewrite, which no kept
+ * answer reads. */
+export type IrShapeField = { readonly name: string; type: IrType };
+
 export interface IrRecordShape {
   /** VIEW GRANT (frontend/types.ts viewShapeKeys): the struct carries one hidden trailing `ScrDyn *` member,
    * the OBJECT the record is a view of (NULL when the record was built any other way). Part of the shape's
@@ -2181,7 +2188,7 @@ export interface IrRecordShape {
   /** Frontend-assigned shape id (`r0`, `r1`, ...). */
   id: string;
   /** Sorted by field name (canonical order). Types are never void. */
-  fields: { name: string; type: IrType }[];
+  fields: readonly IrShapeField[];
   /** A TUPLE shape (`[string, number]`): fields are exactly "0".."n-1" —
    * one per position, arity = fields.length. Same struct/RC/trace emission
    * as any record; the flag changes the SURFACE (literal-index access,
@@ -2549,7 +2556,7 @@ export function orderRecordPlanOf(classes: readonly IrClassDef[]): OrdPlan {
   };
 }
 
-export function ownMaskBytes(shape: { fields: { name: string }[] }): number {
+export function ownMaskBytes(shape: { fields: readonly { name: string }[] }): number {
   return 1 + ((shape.fields.length + 7) >> 3);
 }
 
@@ -2558,7 +2565,7 @@ export function ownMaskBytes(shape: { fields: { name: string }[] }): number {
  * the field (nothing to mask). Byte 0 is the validity flag, so field bits
  * start at byte 1. */
 export function ownMaskBit(
-  shape: { fields: { name: string }[] },
+  shape: { fields: readonly { name: string }[] },
   name: string,
 ): { byte: number; bit: number } | null {
   const i = shape.fields.findIndex((f) => f.name === name);
@@ -2595,7 +2602,7 @@ export type OwnMaskShape = {
   genResult?: true;
   tuple?: true;
   declaredOrder?: string[];
-  fields: { name: string }[];
+  fields: readonly { name: string }[];
 };
 
 /** Field `name`'s bit in a shape's own-key mask, or null when the field
@@ -2711,7 +2718,22 @@ export function accessorKeyOrderOf(shape: IrRecordShape): string[] {
  * accessorSlotProp) — the predicate behind every enumeration-surface
  * fence. */
 export function shapeHasAccessorSlots(shape: IrRecordShape): boolean {
-  return shape.fields.some((f) => accessorSlotProp(f.name) !== null);
+  // Kept per field ARRAY and length: the walkers ask at every record they visit. A field's name never changes; a slot added later either
+  // grows the array (the length) or comes with a new one.
+  const fields = shape.fields;
+  const kept = accessorSlotAnswers.get(fields);
+  if (kept !== undefined && kept.length === fields.length && !memoBypassed()) {
+    return MEMO_CHECK === undefined ? kept.has : checkedAnswer("accessor-slots", kept.has, !kept.has, () => fieldsHaveAccessorSlots(fields));
+  }
+  const has = fieldsHaveAccessorSlots(fields);
+  if (!memoBypassed()) accessorSlotAnswers.set(fields, { length: fields.length, has });
+  return has;
+}
+
+const accessorSlotAnswers = new WeakMap<IrRecordShape["fields"], { length: number; has: boolean }>();
+
+function fieldsHaveAccessorSlots(fields: IrRecordShape["fields"]): boolean {
+  return fields.some((f) => accessorSlotProp(f.name) !== null);
 }
 
 /** The shape's INTERNAL fields: the ones `declaredOrder` omits.

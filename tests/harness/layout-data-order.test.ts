@@ -4,41 +4,25 @@
  * unmapped (a planted program below reads the residency straight from /proc/<pid>/pagemap).
  *
  *   - THE ORDER: C and LLVM, GNU ld's section ordering and ld.lld's symbol ordering: every hot literal precedes every cold-only literal in
- *     the binary (nm -n), the output is unchanged, and the PLAIN build of the same program interleaves them (the control that the test can
- *     tell the two apart);
- *   - THE RESIDENCY: with the LLVM lane (the C lane's plain order is already by first reference for a small program) the ordered binary maps
+ *     the binary (nm -n), the output is unchanged, and the PLAIN build of the same program does not (the control that the test can tell the
+ *     two apart, on each backend);
+ *   - THE RESIDENCY: with the LLVM lane the ordered binary maps
  *     fewer literal pages than the plain one while it runs, and a literal no executed code reads is not resident in either (positive control). */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, readSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { linkerOrders, lldPresent, requireLinkOrder } from "./linker-orders.js";
 
 const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
 
-function linkerOrders(): boolean {
-  if (process.platform !== "linux") return false;
-  try {
-    const ld = execFileSync("clang", ["-print-prog-name=ld"], { encoding: "utf8" }).trim() || "ld";
-    const help = execFileSync(ld, ["--help"], { encoding: "utf8" });
-    return help.includes("--section-ordering-file") || help.includes("--symbol-ordering-file");
-  } catch {
-    return false;
-  }
-}
-const lldPresent = ((): boolean => {
-  try {
-    execFileSync("ld.lld", ["--version"]);
-    return true;
-  } catch {
-    return false;
-  }
-})();
-
-/** 40 functions alternating cold (never called) and hot (called), each over its own 9 KB literal, so the plain order interleaves them. */
-function program(): { src: string; hot: string[]; cold: string[] } {
+/** 40 functions, each over its own 9 KB literal; the odd ones are called (hot), the even ones never (cold), so the plain order interleaves them.
+ * Which half runs is picked at run time from ONE array of all 40: nothing in the source sets a hot function apart from a cold one, so neither
+ * backend's plain build can happen to put the hot literals first. */
+function program(): { src: string; hot: string[] } {
   const hot: string[] = [];
-  const cold: string[] = [];
+  const names: string[] = [];
   const lines: string[] = [];
   let seed = 12345;
   const rnd = (): number => {
@@ -48,23 +32,26 @@ function program(): { src: string; hot: string[]; cold: string[] } {
   for (let i = 0; i < 40; i++) {
     let lit = "";
     for (let k = 0; k < 9000; k++) lit += "abcdefghij"[rnd() % 10];
-    const name = (i % 2 === 1 ? "hot" : "cold") + i;
-    (i % 2 === 1 ? hot : cold).push(name);
+    const name = "f" + i;
+    names.push(name);
+    if (i % 2 === 1) hot.push(name);
     lines.push(`function ${name}(): number { return "${lit}".length; }`);
   }
   lines.push("let total = 0;");
-  lines.push(`for (const f of [${hot.join(",")}]) total += f();`);
-  lines.push(`if (process.argv.length > 99) { ${cold.map((n) => `total += ${n}();`).join(" ")} }`);
+  lines.push(`const fns = [${names.join(",")}];`);
+  lines.push("for (let i = process.argv.length > 99 ? 0 : 1; i < fns.length; i += 2) total += fns[i]!();");
   lines.push("console.log(total);");
   lines.push('setTimeout(() => { console.log("done"); }, 4000);');
-  return { src: lines.join("\n") + "\n", hot, cold };
+  return { src: lines.join("\n") + "\n", hot };
 }
 
-describe.skipIf(!linkerOrders())("data literals follow the layout order", () => {
+requireLinkOrder();
+
+describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-dataorder-test-"));
   const cache = join(dir, "cache");
   mkdirSync(cache);
-  const { src, hot, cold } = program();
+  const { src, hot } = program();
   const entry = join(dir, "app.ts");
   writeFileSync(entry, src);
   const order = join(dir, "order.txt");
@@ -74,12 +61,12 @@ describe.skipIf(!linkerOrders())("data literals follow the layout order", () => 
       cwd: dir,
       encoding: "utf8",
       timeout: 600_000,
-      env: { ...process.env, SCRIPTC_CACHE_DIR: cache, ...env },
+      env: { ...process.env, SCRIPTC_NO_CACHE: "0", SCRIPTC_CACHE_DIR: cache, ...env },
     });
     expect(r.status, r.stderr).toBe(0);
   };
   /** Literal symbols (the 9 KB ones) in address order, tagged by what the program's source says about them: lengths are all 9000, so the tag
-   * comes from the order of definition: cold literals are interned from functions cold0, cold2, ... and hot ones from hot1, hot3, ... */
+   * comes from the order of definition: cold literals are interned from functions f0, f2, ... and hot ones from f1, f3, ... */
   const literalOrder = (bin: string): { sym: string; n: number }[] =>
     execFileSync("nm", ["-n", "-S", "-t", "d", bin], { encoding: "utf8" })
       .split("\n")
@@ -97,10 +84,11 @@ describe.skipIf(!linkerOrders())("data literals follow the layout order", () => 
   };
   const kinds: [string, Record<string, string>][] = [["GNU ld section ordering (or lld when ld is old)", {}]];
   if (lldPresent) kinds.push(["ld.lld symbol ordering", { SCRIPTC_LAYOUT_FORCE_LLD: "1" }]);
+  kinds.push(["GNU ld linker script", { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1" }]);
 
   for (const backend of ["c", "llvm"] as const) {
     for (const [label, env] of kinds) {
-      test(`${backend}: ${label}: every hot literal precedes every cold-only one, the plain build interleaves them, the output is unchanged`, () => {
+      test(`${backend}: ${label}: every hot literal precedes every cold-only one, which the plain build does not do, the output is unchanged`, () => {
         const plain = join(dir, `plain-${backend}-${label.length}`);
         const ord = join(dir, `ord-${backend}-${label.length}`);
         build(backend, plain, false, env);
@@ -109,7 +97,7 @@ describe.skipIf(!linkerOrders())("data literals follow the layout order", () => 
         const o2 = spawnSync(ord, [], { encoding: "utf8", timeout: 60_000 });
         expect(o2.stdout).toBe(o1.stdout);
         expect(o2.status).toBe(0);
-        if (backend === "llvm") expect(hotBeforeCold(plain), "control: the plain LLVM order interleaves hot and cold").toBe(false);
+        expect(hotBeforeCold(plain), "control: the plain build does not already put the hot literals first").toBe(false);
         expect(hotBeforeCold(ord)).toBe(true);
       }, 600_000);
     }

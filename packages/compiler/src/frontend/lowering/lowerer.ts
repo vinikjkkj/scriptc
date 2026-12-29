@@ -2370,7 +2370,15 @@ export class Lowerer {
    * stdlib-global snapshot spellings): pure alias plumbing — receiver
    * checks resolve through this map (stdlibGlobalNameOf), declarations
    * emit nothing. */
-  readonly stdlibGlobalAliases = new Map<ts.Symbol, string>();
+  readonly stdlibGlobalAliases: ReadonlyMap<ts.Symbol, string> = new Map<ts.Symbol, string>();
+  /** surfaces.ts stdlibGlobalNameOf's answer per node. */
+  stdlibGlobalNames = new WeakMap<ts.Node, string | null>();
+
+  /** The only writer of the alias table: an alias changes what stdlibGlobalNameOf answers. */
+  noteStdlibGlobalAlias(symbol: ts.Symbol, name: string): void {
+    (this.stdlibGlobalAliases as Map<ts.Symbol, string>).set(symbol, name);
+    this.stdlibGlobalNames = new WeakMap();
+  }
   /** CJS export-table ACCESSORS (`module.exports = { get path() {...} }`),
    * lifted lazily as module-level functions and interned per accessor
    * declaration: member reads call the getter (lower-exprs). */
@@ -2513,7 +2521,17 @@ export class Lowerer {
   readonly jsonDocTypes = new Map<ts.SourceFile, ts.Type>();
   /** The structural TS type of each binding a CommonJS JSON require bound, by
    * symbol: the checker types `require` as `any`, so typeOf answers this. */
-  readonly jsonBindingTypes = new Map<ts.Symbol, ts.Type>();
+  readonly jsonBindingTypes: ReadonlyMap<ts.Symbol, ts.Type> = new Map<ts.Symbol, ts.Type>();
+
+  /** The only writer of the JSON bindings: a binding changes what the checker view answers for a member name read off it. */
+  noteJsonBinding(symbol: ts.Symbol, type: ts.Type): void {
+    (this.jsonBindingTypes as Map<ts.Symbol, ts.Type>).set(symbol, type);
+    this.stdlibGlobalNames = new WeakMap();
+    this.jsonTypeAnswers = new WeakMap();
+  }
+
+  /** lower-modules.ts jsonRequireTypeOverride's answer per node. */
+  jsonTypeAnswers = new WeakMap<ts.Node, ts.Type | null>();
   /** Whether the program has a `.json` source file at all (lower-modules.ts jsonOverrideLive), decided on first use. */
   jsonSourceFilesPresent: boolean | undefined = undefined;
   /** The embedded npm runtime graph (collectNpmImports), attached to the
@@ -16936,7 +16954,7 @@ export class Lowerer {
     // undefined-armed one matches when absent, so neither is required.
     {
       const order = dynCheckArmOrder(def, (id) => this.shapes.get(id));
-      const fieldsOf = (i: number): { name: string; type: IrType }[] => {
+      const fieldsOf = (i: number): readonly { name: string; type: IrType }[] => {
         const arm = def.arms[i]!;
         return arm.kind === "record" ? (this.shapes.get(arm.shapeId)?.fields ?? []) : [];
       };

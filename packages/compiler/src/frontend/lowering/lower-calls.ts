@@ -12799,7 +12799,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     L: Lowerer,
     receiver: IrExpr,
     argIr: IrType & { kind: "record" },
-    shape: { declaredOrder?: string[]; fields: { name: string; type: IrType }[] },
+    shape: { declaredOrder?: string[]; fields: readonly { name: string; type: IrType }[] },
     loc: SrcLoc,
   ): IrExpr {
     // VIEW GRANT: a view lists the keys of the OBJECT it is a view of (its undeclared keys included).
@@ -12816,7 +12816,7 @@ export function lowerPromiseMethodCall(L: Lowerer, call: ts.CallExpression,
     L: Lowerer,
     receiver: IrExpr,
     argIr: IrType & { kind: "record" },
-    shape: { declaredOrder?: string[]; fields: { name: string; type: IrType }[] },
+    shape: { declaredOrder?: string[]; fields: readonly { name: string; type: IrType }[] },
     loc: SrcLoc,
   ): IrExpr {
     const resultT = arrayOf(STRING);

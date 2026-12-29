@@ -11,7 +11,7 @@ import { afterEach, expect, test } from "vitest";
 import { loadProgram } from "../src/frontend/program.js";
 import { lowerToIr } from "../src/frontend/lowering/lowerer.js";
 import { validateModule } from "../src/ir/validate.js";
-import { deadInitPass } from "../src/ir/dead-init.js";
+import { deadInitPass, removeOrphans } from "../src/ir/dead-init.js";
 import type { IrModule } from "../src/ir/nodes.js";
 
 function lower(files: Record<string, string>): IrModule {
@@ -112,3 +112,70 @@ test("an unused view built by Object.entries over a read-only frozen table is dr
 });
 
 // The init-order cases (table boxed by a module that runs after the view's module: dropped; before it: kept) are multi-file, so they are corpus rows 25698 and 25699.
+
+// The functions only a dropped initializer named go with it: they would be compiled, with every converter they ask for, and then discarded by the linker.
+const ORPHANS = (extra: string): string => `
+function shared(n: number): number { return n + 1; }
+function inner(n: number): number { return n * 2; }
+function outer(n: number): number { return inner(shared(n)); }
+function even(n: number): boolean { return n === 0 ? true : odd(n - 1); }
+function odd(n: number): boolean { return n === 0 ? false : even(n - 1); }
+function quoted(n: number): number { return n + 3; }
+class Box { tag = 1; }
+export const GONE_CHAIN = [outer(1)];
+export const GONE_QUOTED = [quoted(1)];
+${extra}
+console.log(shared(1), "quoted", new Box().tag);
+`;
+
+const names = (m: IrModule): string[] => m.functions.map((f) => f.name);
+const has = (m: IrModule, short: string): boolean => names(m).some((n) => n === short || n.endsWith(`.${short}`));
+
+test("a function only a dropped initializer named is removed; a shared one and a quoted one stay", () => {
+  const m = lower({ "main.ts": ORPHANS("") });
+  for (const f of ["shared", "inner", "outer", "quoted"]) expect(has(m, f), f).toBe(true);
+  const r = deadInitPass(m);
+  expect(verdict(r, "GONE_CHAIN")).toBe("drop");
+  expect(has(m, "outer")).toBe(false); // named by the dropped value only
+  expect(has(m, "inner")).toBe(false); // named by an orphan only
+  expect(has(m, "shared")).toBe(true); // main calls it too
+  expect(has(m, "quoted")).toBe(true); // its name occurs as a string
+  expect(validateModule(m)).toEqual([]);
+});
+
+// A recursive pair and a class member cannot come out of a pure initializer (recursion and function values are refused), so the removal is tested on its own.
+// A recursive pair and a composed name cannot come out of a pure initializer (recursion and function values are refused), so the removal is tested on its own.
+test("a pair that only names each other goes together; a name of any other shape than a plain function stays", () => {
+  const m = lower({ "main.ts": ORPHANS("") });
+  const stub = (name: string, calls: string): (typeof m.functions)[number] => ({ ...m.functions[0]!, name, body: [{ kind: "call", callee: calls }] as never });
+  const composed = [`%${m.classes![0]!.name}.method`, "%m1.Some.method", "%unbound.Some.method%direct", "body%ns", "%Some.method%vt", "%Some.static:make", "%made.up:1"];
+  m.functions.push(stub("pairA", "pairB"), stub("pairB", "pairA"), stub("%m7.held", "pairA"), ...composed.map((n) => stub(n, "free")), stub("free", "free"));
+  const gone = removeOrphans(m, [{ callee: "pairA" }, { callee: "%m7.held" }, ...composed.map((callee) => ({ callee }))]);
+  expect(gone.sort()).toEqual(["%m7.held", "pairA", "pairB"]);
+  for (const n of [...composed, "free"]) expect(names(m), n).toContain(n);
+});
+
+// Static methods: `%Box.static:gone` is called by the dropped initializer only, and stays with the class it belongs to.
+test("a static method called only from a dropped initializer stays, beside one read through the class value by a computed key", () => {
+  const m = lower({
+    "main.ts": `
+class Box { tag = 1; static gone(n: number): number { return n + 1; } static kept(n: number): number { return n + 2; } }
+export const GONE_STATIC = [Box.gone(1)];
+const key = "kept" as "gone" | "kept";
+function call(o: any, k: string): number { return o[k](2); }
+console.log(call(Box, key), new Box().tag);
+`,
+  });
+  const statics = (): string[] => names(m).filter((n) => n.includes("static:"));
+  const before = statics();
+  expect(before.some((n) => n.endsWith("gone")), before.join(" ")).toBe(true);
+  expect(verdict(deadInitPass(m), "GONE_STATIC")).toBe("drop");
+  expect(statics()).toEqual(before);
+  expect(validateModule(m)).toEqual([]);
+});
+
+test("nothing is removed when the initializer stays", () => {
+  const m = lower({ "main.ts": ORPHANS("").replace('console.log(shared(1), "quoted", new Box().tag);', 'console.log(shared(1), "quoted", GONE_CHAIN[0]);') });
+  deadInitPass(m);
+  expect(has(m, "outer") && has(m, "inner")).toBe(true);
+});
