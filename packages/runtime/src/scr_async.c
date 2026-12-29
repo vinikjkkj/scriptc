@@ -2553,16 +2553,18 @@ static size_t scr_rela_released_kib; /* KiB of .rela.dyn released with the first
 
 static void scr_text_drop_run(double now, long flt);
 /* KEEPING CODE BETWEEN EVENTS (lab: SCR_LAB_QUIET_DROP=1; SCR_LAB_KEEP_MS, default 6000). A program fed one event every second or few seconds
- * paid each drop back in faults between two events. While events keep arriving at their usual pace no drop runs; once the silence is clearly
- * longer than that pace (twice it, and half a second) everything behaves as without this, so a silent program ends where it did before.
- * The usual gap is the median of the last three gaps of 200 ms or more between wakes of the program, so one long silence does not move it, and a
- * burst, which has no gaps, is never "paced". A usual gap above the keep limit is not kept: that one constant is the trade of memory for CPU. */
+ * paid each drop back in faults between two events. While such events keep coming no drop runs; SCR_LAB_KEEP_MS after the last one everything
+ * behaves as without this, so a silent program ends where it did before. That one constant is the longest gap for which the code is kept.
+ * An EVENT is what follows a pause of 200 ms or more and then costs at least 1 ms of process CPU: a periodic timer or a keepalive reply costs
+ * far less and does not count, the runtime's own wakes are not looked at. Three events in a row are needed, so startup drops as before, and a
+ * burst, which has no pauses, stops counting after the keep time. */
 #define SCR_PACE_GAP_MIN_MS 200.0
+#define SCR_PACE_EVENT_CPU_MS 1.0
 static int scr_pace_on = -1;
 static double scr_pace_keep_ms = 6000.0;
-static double scr_pace_gaps[3];
-static unsigned scr_pace_n = 0;
-static double scr_pace_active_ms = 0, scr_pace_gap_at_ms = 0;
+static double scr_pace_active_ms = 0, scr_pace_event_ms = 0, scr_pace_cpu_seen_ms = 0, scr_pace_cpu_cluster_ms = 0;
+static unsigned scr_pace_events = 0;
+static bool scr_pace_counted = true; /* the current cluster needs no further look: it counted, or nothing paused before it */
 static bool scr_pace_enabled(void) {
   if (scr_pace_on < 0) {
     const char *e = getenv("SCR_LAB_QUIET_DROP");
@@ -2572,22 +2574,30 @@ static bool scr_pace_enabled(void) {
   }
   return scr_pace_on != 0;
 }
-static void scr_pace_wake(double now) {
+static void scr_pace_seam(double now, bool own) {
   if (!scr_pace_enabled()) return;
-  double g = now - scr_pace_active_ms;
-  if (scr_pace_active_ms != 0 && g >= SCR_PACE_GAP_MIN_MS) {
-    scr_pace_gaps[scr_pace_n++ % 3u] = g;
-    scr_pace_gap_at_ms = now;
+  struct timespec ts = {0, 0};
+  (void)clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+  double cpu = (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6, spent = cpu - scr_pace_cpu_seen_ms;
+  scr_pace_cpu_seen_ms = cpu;
+  if (own) return;
+  if (scr_pace_active_ms != 0 && now - scr_pace_active_ms >= SCR_PACE_GAP_MIN_MS) {
+    scr_pace_counted = false;
+    scr_pace_cpu_cluster_ms = 0;
   }
   scr_pace_active_ms = now;
+  if (scr_pace_counted) return;
+  scr_pace_cpu_cluster_ms += spent;
+  if (scr_pace_cpu_cluster_ms < SCR_PACE_EVENT_CPU_MS) return;
+  scr_pace_counted = true;
+  if (now - scr_pace_event_ms > scr_pace_keep_ms) scr_pace_events = 0;
+  if (scr_pace_events < 3u) scr_pace_events++;
+  scr_pace_event_ms = now;
 }
 /* The time until which the code is kept, or 0 when it is not. */
 static double scr_pace_keep_until(double now) {
-  if (!scr_pace_enabled() || scr_pace_n < 3) return 0;
-  double a = scr_pace_gaps[0], b = scr_pace_gaps[1], c = scr_pace_gaps[2];
-  double usual = a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b);
-  if (usual > scr_pace_keep_ms) return 0;
-  double until = scr_pace_gap_at_ms + 2.0 * usual + 500.0;
+  if (!scr_pace_enabled() || scr_pace_events < 3u) return 0;
+  double until = scr_pace_event_ms + scr_pace_keep_ms;
   return until > now ? until : 0;
 }
 
@@ -2702,8 +2712,8 @@ static bool scr_rom_wanted(void) {
 static void scr_rom_seam(double now) {
   bool own = scr_rom_own_wake;
   scr_rom_own_wake = false;
+  scr_pace_seam(now, own || scr_rom_fresh);
   if (scr_rom_fresh) { scr_rom_fresh = false; return; }
-  if (!own) scr_pace_wake(now);
   if (scr_rom_dirty || own) return;
   scr_rom_dirty = true;
   scr_rom_shift = now - scr_rom_dropped_ms >= SCR_ROM_SOON_MS ? 0 : scr_rom_shift < SCR_ROM_SHIFT_MAX ? scr_rom_shift + 1 : SCR_ROM_SHIFT_MAX;
