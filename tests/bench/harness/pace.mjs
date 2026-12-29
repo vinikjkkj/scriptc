@@ -20,8 +20,11 @@ ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
 ENVS.all2 = {}
 ENVS.pop = { SCR_LAB_POP: '1' }
 ENVS.popnofault = { ...ENVS.pop, ...RULE.nofault }
+ENVS.w1 = { SCR_LAB_WAKE: '1' }
+ENVS.w2 = { SCR_LAB_WAKE: '2' }
+ENVS.w2r = { SCR_LAB_WAKE: '2', SCR_LAB_ROMQ: '300' }
 const FULL = 'all,gap,gap2,one,one2,none'
-const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', s1: 'all,norom,notext,notrim,nocollect,none', s2: 'all,all2,pop,nofault,popnofault,none', trace: 'all,pop,none', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
+const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', s1: 'all,norom,notext,notrim,nocollect,none', s2: 'all,all2,pop,nofault,popnofault,none', trace: 'all,pop,none', s3: 'all,all2,w1,w2,w2r,none', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 if (KIND === 'burst') process.env.LAB_BURST = '5'
