@@ -4,18 +4,19 @@
 import glob, re, sys
 
 ROOT, ARM = sys.argv[1], sys.argv[2]
-ON = set("abcdf") if ARM == "e" else set(ARM)
+ON = set("abcdf") if ARM == "e" else set("abgdf") if ARM == "h" else set(ARM)
 MODS = r"m(376|393|394|395)_"
 HEAD = re.compile(r"^[A-Za-z].*?\b(sc_f__x25_(?:_x25_)?m\d+_\w[\w$]*)\(.*\)\s*\{")
 RET = re.compile(r"^\s*(?:\w[\w ]*\*\s*)(sc_t\d+) = (scr_dyn_retain|scr_closure_retain|sc_retain__\w+|sc_rretain_\w+)\((.*)\);(\s*/\*.*)?$")
-count = {k: 0 for k in "abcdf"}
+count = {k: 0 for k in "abcdfg"}
+safe_kinds = {"static closure": 0, "local": 0, "exports bag": 0, "refused": 0}
 
 HELP = r"""
 /* lab helpers */
 static unsigned long lab_n[6];
-__attribute__((destructor)) static void lab_report(void) { if (lab_n[0] | lab_n[1] | lab_n[3] | lab_n[4]) fprintf(stderr, "LABHIT a=%lu b=%lu d=%lu f=%lu\n", lab_n[0] , lab_n[1], lab_n[3], lab_n[4]); }
+static inline void lab_hit(int k) { unsigned long v = ++lab_n[k]; if (v == 1 || v == 1000 || v == 100000) fprintf(stderr, "LABHIT arm=%c n=%lu tu=%s\n", "abxdf"[k], v, __BASE_FILE__); }
 static inline void lab_put(ScrDyn *o, const char *key, uint32_t n, ScrDyn *v) {
-  if (o->v.obj.len < o->v.obj.cap) { ScrDynEntry *e = &o->v.obj.entries[o->v.obj.len++]; e->key = (char *)key; e->key_len = n; e->key_static = 1; e->value_borrowed = 0; e->value = v; lab_n[0]++; }
+  if (o->v.obj.len < o->v.obj.cap) { ScrDynEntry *e = &o->v.obj.entries[o->v.obj.len++]; e->key = (char *)key; e->key_len = n; e->key_static = 1; e->value_borrowed = 0; e->value = v; lab_hit(0); }
   else scr_dyn_obj_add_lit(o, key, n, v);
 }
 static inline ScrDyn *lab_slot(const ScrDyn *o, const ScrStr *s, unsigned i7, unsigned i5) {
@@ -24,12 +25,12 @@ static inline ScrDyn *lab_slot(const ScrDyn *o, const ScrStr *s, unsigned i7, un
   if (i >= o->v.obj.len) return NULL;
   const ScrDynEntry *e = &o->v.obj.entries[i];
   if (e->key_len != s->len || e->key[0] != s->data[0]) return NULL;
-  lab_n[1]++;
+  lab_hit(1);
   return scr_dyn_retain(e->value);
 }
 static inline int lab_store(ScrDyn *a, double i, ScrDyn *v) {
   if (a->kind != SCR_DYN_ARR || a->static_copy || !(i >= 0 && i < (double)a->v.arr.len)) return 0;
-  ScrDyn **p = &a->v.arr.items[(uint32_t)i], *old = *p; *p = scr_dyn_retain(v); scr_dyn_release(old); lab_n[4]++; return 1;
+  ScrDyn **p = &a->v.arr.items[(uint32_t)i], *old = *p; *p = scr_dyn_retain(v); scr_dyn_release(old); lab_hit(4); return 1;
 }
 """
 SLOTS = {"value": (0, 0), "type": (1, 3), "length": (2, 1), "byteLength": (3, 99), "writer": (4, 2), "unsigned": (5, 4), "isNull": (6, 99)}
@@ -84,12 +85,12 @@ def patch_fn(name, body, lits):
         assert m and a and pk, "call shape"
         fc = "sc_fc__x25_unbound__x25_%s_Packet_writeLengthCodedUtf8String_x25_generic" % pk[1]
         fn = "sc_f__x25__x25_%s_Packet_writeLengthCodedUtf8String_x25_0$b" % pk[1]
-        new = ("%sScrDyn *%s;\n%sif (%s->kind == SCR_DYN_FUNC && scr_dyn_fn_clo(%s) == (ScrClosure *)&%s) { %s(sc_l_packet_0, %s, %s); lab_n[3]++; %s = scr_dyn_undefined(); }\n"
+        new = ("%sScrDyn *%s;\n%sif (%s->kind == SCR_DYN_FUNC && scr_dyn_fn_clo(%s) == (ScrClosure *)&%s) { %s(sc_l_packet_0, %s, %s); lab_hit(3); %s = scr_dyn_undefined(); }\n"
                "%selse %s = scr_dyn_invoke(%s, \"call\", %s, 3, \"parameter.writer.call\");\n") % (m[1], m[2], m[1], m[3], m[3], fc, fn, a[2], a[3], m[2], m[1], m[2], m[3], m[4])
         text = text[: m.start()] + new + text[m.end() :]
         count["d"] += 1
         body = text.splitlines(True)
-    if "c" in ON:
+    if "c" in ON or "g" in ON:
         text = "".join(body)
         drop, keep = set(), {}
         for i, l in enumerate(body):
@@ -99,6 +100,14 @@ def patch_fn(name, body, lits):
             t = m[1]
             if re.search(r"(=\s*%s\s*;|return %s\s*;)" % (t, t), text) or not re.search(r"\b(scr_dyn_release|scr_closure_release|sc_release__\w+|sc_rrelease_\w+)\(%s\);" % t, text):
                 continue
+            if "g" in ON:
+                e = m[3]
+                if re.fullmatch(r"\(ScrClosure \*\)&sc_fc_\w+", e): safe_kinds["static closure"] += 1
+                elif re.fullmatch(r"sc_g_m\d+__x25_exportsbag", e): safe_kinds["exports bag"] += 1
+                elif re.fullmatch(r"sc_l_\w+", e) and len(re.findall(r"(?<![\w$])%s = " % re.escape(e), text)) <= (0 if re.search(r"[(,] ?[\w ]+\*?\s*\*?%s[,)]" % re.escape(e), body[0]) else 1): safe_kinds["local"] += 1
+                else:
+                    safe_kinds["refused"] += 1
+                    continue
             keep[i] = re.sub(r"= %s\((.*)\);" % re.escape(m[2]), r"= \1;", l, count=1)
             drop.add(t)
         for i, l in keep.items():
@@ -107,7 +116,7 @@ def patch_fn(name, body, lits):
             m = re.match(r"\s*(?:scr_dyn_release|scr_closure_release|sc_release__\w+|sc_rrelease_\w+)\((sc_t\d+)\);", l)
             if m and m[1] in drop:
                 body[i] = "\n"
-        count["c"] += len(drop)
+        count["g" if "g" in ON else "c"] += len(drop)
     return body
 
 files = sorted(glob.glob(ROOT + "/*.c") + glob.glob(ROOT + "/*.scrh"))
@@ -137,5 +146,5 @@ for f, text in src.items():
         k = re.search(r"^(static |)[A-Za-z][^\n]*\bsc_f__x25_[^\n]*\)\s*\{", s, re.M)
         s = s[: k.start()] + HELP + s[k.start() :]
         open(f, "w", encoding="utf-8", errors="surrogateescape", newline="").write(s)
-print("labpatch %s: sites %s literals=%d" % (ARM, count, len(lits)))
+print("labpatch %s: sites %s literals=%d safe=%s" % (ARM, count, len(lits), safe_kinds))
 sys.exit(0 if all(count[k] for k in ON) else 1)

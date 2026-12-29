@@ -39,9 +39,9 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
     k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"; mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
-    for a in z a b c d f e; do
+    for a in b c g h e; do
       cp /tmp/lab-keep/* "$o"/
-      [ $a = z ] || python3 -I "$BENCH_DIR/harness/labpatch.py" "$o" $a || exit 1
+      python3 -I "$BENCH_DIR/harness/labpatch.py" "$o" $a || exit 1
       $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" || exit 1
     done
     cp /tmp/lab-keep/* "$o"/; ls -l "$o"; exit 0

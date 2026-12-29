@@ -181,7 +181,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const PATCH = ['base', 'base2', 'z', 'a', 'b', 'c', 'd', 'f', 'e']
+const PATCH = ['base', 'base2', 'b', 'c', 'g', 'h', 'e']
 const arms = KIND === 'patch' ? PATCH : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 const turn = KIND === 'patch' ? [...arms.slice((REP * 2) % arms.length), ...arms.slice(0, (REP * 2) % arms.length)] : arms
