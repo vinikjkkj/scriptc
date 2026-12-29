@@ -398,7 +398,7 @@ jobs:
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
         dir: ["send", "recv"]
-        fa: ["65536", "4096"]
+        fa: ["4096"]
     services:
       redis:
         image: redis:8
@@ -512,10 +512,14 @@ jobs:
           sudo cat /sys/kernel/debug/fault_around_bytes
           h=benchsrc/tests/bench/harness
           gcc -O1 -o planted $h/planted.c
-          python3 -I $h/constmap.py control ./planted
+          # On the disk filesystem the page cache holds a file in large folios and one fault maps the whole folio; on tmpfs (huge=never) it is 4 KiB pages.
+          grep ' /dev/shm ' /proc/mounts
+          mkdir -p /dev/shm/c && cp planted /dev/shm/c/planted
+          echo -n 'on disk: '; python3 -I $h/constmap.py control ./planted
+          echo -n 'on tmpfs: '; python3 -I $h/constmap.py control /dev/shm/c/planted
           o=$PWD/bench-work/out/cand
           if [ "${{ matrix.program }}" = rest ]; then n=zapo-rest-mysql-${{ inputs.backend }}; else n=${{ matrix.program }}-${{ inputs.backend }}; fi
-          chmod +x $o/$n.bin $o/$n-ordered.bin
+          for f in $n.bin $n-ordered.bin; do cp $o/$f /dev/shm/c/$f; chmod +x /dev/shm/c/$f; ln -sf /dev/shm/c/$f $o/$f; done
           nohup python3 -I $h/constmap.py watch $PWD/const.jsonl $o/$n.bin $o/$n-ordered.bin > watch.log 2>&1 &
           echo "BINS=$o/$n.bin $o/$n-ordered.bin" >> $GITHUB_ENV
       - name: Lab pace (run)
