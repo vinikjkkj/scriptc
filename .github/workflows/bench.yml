@@ -1,5 +1,5 @@
 name: bench
-run-name: bench flood-backlog ${{ inputs.tag }}
+run-name: bench flood-backlog ${{ inputs.tag }} ${{ inputs.programs }} ${{ inputs.sizes }}
 on:
   workflow_dispatch:
     inputs:
@@ -9,6 +9,14 @@ on:
       tag:
         required: false
         default: ''
+      programs:
+        description: JSON list
+        required: false
+        default: '["rest","messaging-mysql","messaging-memory"]'
+      sizes:
+        description: JSON list
+        required: false
+        default: '[32,1]'
       preflight_only:
         description: 'true: stop after the preflight jobs'
         required: false
@@ -94,8 +102,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-mysql, messaging-memory]
-        size: [32, 1]
+        program: ${{ fromJSON(inputs.programs) }}
+        size: ${{ fromJSON(inputs.sizes) }}
         backlog: [1000]
         rep: [9]
     env:
@@ -179,8 +187,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-mysql, messaging-memory]
-        size: [32, 1]
+        program: ${{ fromJSON(inputs.programs) }}
+        size: ${{ fromJSON(inputs.sizes) }}
         backlog: [500, 1000, 2000, 0]
         rep: [1, 2, 3, 4, 5]
     env:
