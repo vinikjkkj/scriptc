@@ -75,6 +75,8 @@ function usesOf(body: unknown, id: string, extra?: (parent: Node, key: string, s
 export interface DeadInitResult {
   dropped: string[];
   kept: { id: string; reason: string }[];
+  /** Functions removed because only a dropped initializer named them. */
+  orphaned: string[];
 }
 
 const isNode = (n: unknown): n is Node => typeof n === "object" && n !== null && !Array.isArray(n);
@@ -92,7 +94,7 @@ export function deadInitPass(mod: IrModule): DeadInitResult {
 }
 
 function deadInitPassImpl(mod: IrModule): DeadInitResult {
-  const out: DeadInitResult = { dropped: [], kept: [] };
+  const out: DeadInitResult = { dropped: [], kept: [], orphaned: [] };
   const mode = process.env["SCRIPTC_DEADINIT"];
   if (mode === "off") return out;
   if (mod.embedded !== undefined || mod.lib !== undefined) return out;
@@ -697,6 +699,57 @@ function deadInitPassImpl(mod: IrModule): DeadInitResult {
   if (report) for (const [id, w] of nvWhy) process.stderr.write(`DEADINIT nonview-refused ${id}: ${w}\n`);
   // Remove back to front so the indices of one function stay valid.
   drops.sort((a, b) => b.idx - a.idx);
+  const values = drops.map((d) => (d.fn.body as unknown as Node[])[d.idx]!["value"]);
   for (const d of drops) (d.fn.body as unknown as Node[]).splice(d.idx, 1);
+  out.orphaned = removeOrphans(mod, values);
+  if (report) for (const n of out.orphaned) process.stderr.write(`DEADINIT orphan ${n}\n`);
   return out;
+}
+
+/* ORPHANS. A function that only a dropped initializer named is still a module function: both emitters would build it, with every walker it asks for, and the
+ * linker would then throw all of it away (zapo's legacy A/B-prop view: two converters over 3,025 members, a third of one C unit's compile time). Only what the
+ * dropped values named, directly or through each other, can go: there is no list of roots to get wrong. One of them stays when its name occurs as a string
+ * anywhere else in the module, the same reading of "used" as for a global. What a kept one names is kept too, so two orphans that call each other both go.
+ *
+ * ONLY A PLAIN MODULE FUNCTION CAN GO, `name` or `%m<i>.name`. The emitters also find functions by names they COMPOSE, and every such name is something else:
+ * `%<C>.<m>` (vtable slots, dyn member rows), `%<C>.constructor`, `%<C>.<m>%vt` (vtable thunks), `<fn>%ns` (a method an own property may shadow),
+ * `%unbound.<C>.<m>%direct` (the value of a class member, looked up with `has`, so a missing one would be silent), `%<C>.static:...`. Whatever does not have
+ * the plain shape is kept, known kind or not; a module tag that reads like a class name is covered by the class prefixes. */
+const PLAIN_FUNCTION = /^(?:%m\d+\.)?[A-Za-z_$][A-Za-z0-9_$]*$/;
+export function removeOrphans(mod: IrModule, values: readonly unknown[]): string[] {
+  if (values.length === 0) return [];
+  const fnByName = new Map<string, IrFunction>(mod.functions.map((f) => [f.name, f]));
+  const classPrefixes = (mod.classes ?? []).map((c) => `%${c.name}.`);
+  const removable = (name: string): boolean => name !== mod.entry && PLAIN_FUNCTION.test(name) && !classPrefixes.some((p) => name.startsWith(p));
+  const named = (n: unknown, hit: (name: string) => void): void => {
+    if (typeof n === "string") {
+      if (fnByName.has(n)) hit(n);
+    } else if (Array.isArray(n)) {
+      for (const x of n) named(x, hit);
+    } else if (isNode(n)) {
+      for (const k of Object.keys(n)) if (k !== "loc") named(n[k], hit);
+    }
+  };
+  /** Every function name `f` mentions, its own `name` field aside. */
+  const mentions = (f: IrFunction, hit: (name: string) => void): void => {
+    for (const k of Object.keys(f)) if (k !== "name" && k !== "loc") named((f as unknown as Node)[k], hit);
+  };
+
+  const gone = new Set<string>();
+  const add = (name: string): void => {
+    if (removable(name)) gone.add(name);
+  };
+  named(values, add);
+  for (const name of gone) mentions(fnByName.get(name)!, add); // a Set visits what is added while it is iterated
+  if (gone.size === 0) return [];
+
+  const kept: string[] = [];
+  const keep = (name: string): void => {
+    if (gone.delete(name)) kept.push(name);
+  };
+  for (const f of mod.functions) if (!gone.has(f.name)) mentions(f, keep);
+  for (const k of Object.keys(mod)) if (k !== "functions") named((mod as unknown as Node)[k], keep);
+  for (let i = 0; i < kept.length; i++) mentions(fnByName.get(kept[i]!)!, keep);
+  if (gone.size > 0) mod.functions = mod.functions.filter((f) => !gone.has(f.name));
+  return [...gone];
 }
