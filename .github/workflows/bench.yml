@@ -105,7 +105,7 @@ jobs:
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
   build:
-    name: build ${{ matrix.program }}
+    name: build ${{ matrix.program }} ${{ matrix.side }}
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -113,6 +113,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        side: ${{ fromJSON(contains(inputs.extra_env, 'CEMIT_ONLY') && '["plain"]' || '["plain","ordered"]') }}
     services:
       redis:
         image: redis:8
@@ -221,11 +222,12 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           ORDER: build
+          SIDE: ${{ matrix.side }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pace-${{ matrix.program }}-bin
+          name: pace-${{ matrix.program }}-bin-${{ matrix.side }}
           path: |
             bench-work/out/cand/*.bin
             bench-work/out/cand/*.build.log
@@ -235,6 +237,7 @@ jobs:
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
+    if: ${{ !contains(inputs.extra_env, 'CEMIT_ONLY') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -334,7 +337,8 @@ jobs:
           perf --version
       - uses: actions/download-artifact@v4
         with:
-          name: pace-${{ matrix.program }}-bin
+          pattern: pace-${{ matrix.program }}-bin-*
+          merge-multiple: true
           path: bench-work/out/cand
       - name: Tools (bpftrace for the fault counts)
         run: |
