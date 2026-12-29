@@ -5522,13 +5522,33 @@ export function cjsExportsGetterDefineOf(
    * defaults the flag to false, so the name is no key of the module object. */
 export function cjsHiddenAccessorExport(dep: ts.SourceFile, name: string): boolean {
     if (!isCjsJsFile(dep)) return false;
-    for (const stmt of dep.statements) {
+    return cjsTopLevelGetterDefines(dep).get(name)?.some((def) => !def.enumerable) === true;
+  }
+
+type CjsGetterDefine = NonNullable<ReturnType<typeof cjsExportsGetterDefineOf>>;
+const getterDefinesBySf = new WeakMap<ts.SourceFile, Map<string, CjsGetterDefine[]>>();
+
+/** The top-level `Object.defineProperty(exports, "n", { get })` statements of a
+ * file by name, each list in statement order. A pure function of the parse, so
+ * it is read once per file: it is asked for every export name and every export
+ * assignment, and walking all the statements per question is quadratic in a
+ * large module. */
+export function cjsTopLevelGetterDefines(sf: ts.SourceFile): ReadonlyMap<string, readonly CjsGetterDefine[]> {
+  let byName = getterDefinesBySf.get(sf);
+  if (byName === undefined) {
+    byName = new Map();
+    for (const stmt of sf.statements) {
       if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) continue;
       const def = cjsExportsGetterDefineOf(stmt.expression);
-      if (def !== null && def.name === name && !def.enumerable) return true;
+      if (def === null) continue;
+      const list = byName.get(def.name);
+      if (list === undefined) byName.set(def.name, [def]);
+      else list.push(def);
     }
-    return false;
+    getterDefinesBySf.set(sf, byName);
   }
+  return byName;
+}
 
 /** The names a CommonJS module's export object holds, in Node's INSERTION
  * order (the object's own keys: first assignment, a literal's own order on

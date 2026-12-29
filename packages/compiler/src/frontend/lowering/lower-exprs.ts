@@ -29,7 +29,7 @@ import { TIMER_GLOBAL_VALUE_NAMES, bigStaticHolderSlotFence, builtinFnValueOf, b
 import { isTimeoutTyped, lowerNavigatorProperty, requireFnValueOf, requireMemberFence, valuesCountdown, voidCountdown } from "./lower-builtins.js";
 import { funcObjectPropOf } from "./lower-fnprops.js";
 import { recordKeyReadRow, recordNarrowBridgeRow } from "./keyread-census.js";
-import { cjsClassExprWholeExportOf, dynReplaceOf, cjsExportsGetterDefineOf, cjsExportAssignmentOf, cjsExportDiscardReason, isCjsExportTableLiteral, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isNodeEsmFile, locOf } from "../program.js";
+import { cjsClassExprWholeExportOf, dynReplaceOf, cjsExportsGetterDefineOf, cjsTopLevelGetterDefines, cjsExportAssignmentOf, cjsExportDiscardReason, isCjsExportTableLiteral, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isNodeEsmFile, locOf } from "../program.js";
 import { DNS_NATIVE_FN_VALUES, absentGlobalMemberValue, absentProcessMemberValue, absentRecordMemberValue, ARRAY_METHODS, builtinConstLit, builtinFenceHintOf, objectStaticFnValueOf, stdlibExistenceTestOf, stringMethodFnValueOf, builtinModuleConstOf, builtinModulesArrayLit, builtinModuleFnOf, COMPOUND_ASSIGN_OPS, CompoundOp, ISLAND_SURFACE, isChildSurfaceMember, MAP_METHODS, NARROW_FIRST, SET_METHODS, STR_METHODS, UNSUPPORTED_EXPR, sideEffectFreeOptionValue, stdlibGlobalNameOf, stdlibHandleObjectTypeOf, stdlibHandleTypeOfAnswersObject, stdlibHandleDeclaresMember } from "./surfaces.js";
 import { UNSUPPORTED, assertionDropsMembersDiag, assertionOverflowsMembersDiag, blockedBindingUseDiag, recordShapeMismatchDiag, requiresDynamicPackageDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
 import { PoisonError, dynUndefinedExpr, jsFuncValueNameOf, jsFuncValueSourceOf, neverTaintedJsType, nodeThrowExpr, own } from "./lowerer.js";
@@ -23727,19 +23727,12 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
    * is not an accessor of this file. */
   /** This file's own accessor declaration named `name`, or null. */
   function cjsOwnAccessorDef(sf: ts.SourceFile, name: string): ReturnType<typeof cjsExportsGetterDefineOf> {
-    for (const stmt of sf.statements) {
-      if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) continue;
-      const def = cjsExportsGetterDefineOf(stmt.expression);
-      if (def !== null && def.name === name) return def;
-    }
-    return null;
+    return cjsTopLevelGetterDefines(sf).get(name)?.[0] ?? null;
   }
 
   export function cjsExportAccessorWriteStmt(L: Lowerer, sf: ts.SourceFile, name: string, rhs: ts.Expression, loc: SrcLoc): IrStmt | null {
-    for (const stmt of sf.statements) {
-      if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) continue;
-      const def = cjsExportsGetterDefineOf(stmt.expression);
-      if (def === null || def.name !== name) continue;
+    const def = cjsTopLevelGetterDefines(sf).get(name)?.[0];
+    if (def !== undefined) {
       if (def.setter === null) {
         L.unsupported("SC1090", rhs, `assignment to '${name}', an accessor export with no setter (Node ignores the write in sloppy mode and throws in strict mode; the compiler does not choose one silently)`);
       }
@@ -23756,12 +23749,8 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
    * call (cjsAccessorCall), reached through the member expression `X.name`. Null
    * when the file defines no accessor under the name. */
   export function cjsExportAccessorOfName(L: Lowerer, sf: ts.SourceFile, name: string, loc: SrcLoc): IrExpr | null {
-    for (const stmt of sf.statements) {
-      if (!ts.isExpressionStatement(stmt) || !ts.isCallExpression(stmt.expression)) continue;
-      const def = cjsExportsGetterDefineOf(stmt.expression);
-      if (def !== null && def.name === name) return cjsAccessorCall(L, def.getter, loc);
-    }
-    return null;
+    const def = cjsTopLevelGetterDefines(sf).get(name)?.[0];
+    return def === undefined ? null : cjsAccessorCall(L, def.getter, loc);
   }
 
 /** The interned lifted function of one accessor (getter or setter) node: the
