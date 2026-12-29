@@ -2556,55 +2556,62 @@ static void scr_text_drop_run(double now, long flt);
 /* KEEPING CODE BETWEEN EVENTS (lab: SCR_LAB_QUIET_DROP=1; SCR_LAB_KEEP_MS, default 6000). A program fed one event every second or few seconds
  * paid each drop back in faults between two events. While such events keep coming no drop runs; SCR_LAB_KEEP_MS after the last one everything
  * behaves as without this, so a silent program ends where it did before. That one constant is the longest gap for which the code is kept.
- * An EVENT is what follows a pause of 200 ms or more and then costs at least 1 ms of process CPU: a periodic timer or a keepalive reply costs
- * far less and does not count, the runtime's own wakes are not looked at. Three events in a row are needed, so startup drops as before, and a
- * burst, which has no pauses, stops counting after the keep time. */
+ * An EVENT is what follows a pause of 200 ms or more and reads at least 128 bytes from stream sockets (after TLS): a periodic timer reads
+ * nothing and a keepalive reply a few tens of bytes, so neither counts; the runtime's own wakes are not looked at. Three events in a row are
+ * needed, so startup drops as before, and a burst, which has no pauses, stops counting after the keep time. */
 #define SCR_PACE_GAP_MIN_MS 200.0
-#define SCR_PACE_EVENT_CPU_MS 1.0
+#define SCR_PACE_EVENT_NET 128u
 static int scr_pace_on = -1;
 static double scr_pace_keep_ms = 6000.0;
 static double scr_pace_active_ms = 0, scr_pace_event_ms = 0, scr_pace_cpu_seen_ms = 0, scr_pace_cpu_cluster_ms = 0;
 static unsigned scr_pace_events = 0;
-static bool scr_pace_counted = true; /* the current cluster needs no further look: it counted, or nothing paused before it */
+static bool scr_pace_counted = false; /* the current cluster already counted */
 /* LAB (SCR_LAB_QD_TRACE=1): at each pause, what the cluster before it cost: CPU, bytes read from sockets, Buffer and large string bytes allocated */
-static int scr_pace_trace = -1;
+static bool scr_pace_trace = false;
 static size_t scr_pace_net0, scr_pace_ext0;
 static void scr_pace_report(void) {
-  if (scr_pace_trace < 0) scr_pace_trace = getenv("SCR_LAB_QD_TRACE") != NULL;
-  if (!scr_pace_trace) return;
-  if (scr_pace_active_ms != 0) fprintf(stderr, "[qd] cluster cpu=%.2f net=%zu ext=%zu\n", scr_pace_cpu_cluster_ms, scr_lab_net_in - scr_pace_net0, scr_cyc_ext_alloc - scr_pace_ext0);
-  scr_pace_net0 = scr_lab_net_in;
-  scr_pace_ext0 = scr_cyc_ext_alloc;
+  if (scr_pace_trace && scr_pace_active_ms != 0) fprintf(stderr, "[qd] cluster cpu=%.2f net=%zu ext=%zu\n", scr_pace_cpu_cluster_ms, scr_lab_net_in - scr_pace_net0, scr_cyc_ext_alloc - scr_pace_ext0);
 }
 static bool scr_pace_enabled(void) {
   if (scr_pace_on < 0) {
     const char *e = getenv("SCR_LAB_QUIET_DROP");
     const char *k = getenv("SCR_LAB_KEEP_MS");
     scr_pace_on = e != NULL && e[0] == '1';
+    scr_pace_trace = getenv("SCR_LAB_QD_TRACE") != NULL;
     if (k != NULL) scr_pace_keep_ms = (double)strtol(k, NULL, 10);
   }
   return scr_pace_on != 0;
 }
+/* Counts the current cluster as an event once it has read enough from its sockets. A program's own timers (keepalives, pings) read a few tens
+ * of bytes; a message reads well over SCR_PACE_EVENT_NET. */
+static void scr_pace_count(double at) {
+  if (scr_pace_counted || scr_lab_net_in - scr_pace_net0 < SCR_PACE_EVENT_NET) return;
+  scr_pace_counted = true;
+  if (at - scr_pace_event_ms > scr_pace_keep_ms) scr_pace_events = 0;
+  if (scr_pace_events < 3u) scr_pace_events++;
+  scr_pace_event_ms = at;
+  if (scr_pace_trace) fprintf(stderr, "[qd] event net=%zu\n", scr_lab_net_in - scr_pace_net0);
+}
 static void scr_pace_seam(double now, bool own) {
   if (!scr_pace_enabled()) return;
-  struct timespec ts = {0, 0};
-  (void)clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
-  double cpu = (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6, spent = cpu - scr_pace_cpu_seen_ms;
-  scr_pace_cpu_seen_ms = cpu;
+  if (scr_pace_trace) {
+    struct timespec ts = {0, 0};
+    (void)clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts);
+    double cpu = (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
+    scr_pace_cpu_cluster_ms += cpu - scr_pace_cpu_seen_ms;
+    scr_pace_cpu_seen_ms = cpu;
+  }
   if (own) return;
   if (scr_pace_active_ms != 0 && now - scr_pace_active_ms >= SCR_PACE_GAP_MIN_MS) {
-    scr_pace_report(); /* the work of this wake belongs to the new cluster */
+    scr_pace_count(scr_pace_active_ms); /* bytes read after the last seam of that cluster */
+    scr_pace_report();
     scr_pace_counted = false;
     scr_pace_cpu_cluster_ms = 0;
+    scr_pace_net0 = scr_lab_net_in;
+    scr_pace_ext0 = scr_cyc_ext_alloc;
   }
   scr_pace_active_ms = now;
-  scr_pace_cpu_cluster_ms += spent;
-  if (scr_pace_counted) return;
-  if (scr_pace_cpu_cluster_ms < SCR_PACE_EVENT_CPU_MS) return;
-  scr_pace_counted = true;
-  if (now - scr_pace_event_ms > scr_pace_keep_ms) scr_pace_events = 0;
-  if (scr_pace_events < 3u) scr_pace_events++;
-  scr_pace_event_ms = now;
+  scr_pace_count(now);
 }
 /* The time until which the code is kept, or 0 when it is not. */
 static double scr_pace_keep_until(double now) {
