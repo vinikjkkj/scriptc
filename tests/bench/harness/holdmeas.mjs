@@ -57,18 +57,36 @@ export function textTiers(pid, exe, orderFile) {
 const med = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0 }
 export const tierRow = (rows) => ['total', 'top', 'lower', 'cold'].map((c) => `${c}=${med(rows.filter(Boolean).map((r) => r[c]))}`).join(' ')
 
-/* LAB (leanmsg): the address range of the top tier, for the shim; refused unless it is one run of top-tier code */
+/* LAB (leanmsg): the address ranges of the top tier, for the shim. The order file's tier is not one run in the binary, so every run of
+ * top-tier functions is taken, runs closer than `gap` joined, and the gap grown until there are at most 64. */
 export function topRange(exe, orderFile) {
   const t = symbolsOf(exe, orderFile)
-  let first = -1, last = -1
-  t.syms.forEach((s, i) => { if (t.top.has(s[1])) { if (first < 0) first = i; last = i } })
-  const lo = t.syms[first][0], hi = last + 1 < t.syms.length ? t.syms[last + 1][0] : t.syms[last][0] + 4096
-  let other = 0
-  for (let i = first; i <= last; i++) if (!t.top.has(t.syms[i][1])) other += t.syms[i + 1][0] - t.syms[i][0]
-  console.log(`TOPRANGE ${basename(exe)}: lo=${lo.toString(16)} hi=${hi.toString(16)} KiB=${((hi - lo) / 1024) | 0} not-top-KiB=${(other / 1024) | 0}`)
+  const runs = []
+  let topBytes = 0
+  t.syms.forEach((s, i) => {
+    if (!t.top.has(s[1])) return
+    const from = s[0], to = i + 1 < t.syms.length ? t.syms[i + 1][0] : from + 4096
+    topBytes += to - from
+    const last = runs[runs.length - 1]
+    if (last && from - last[1] <= 4096) last[1] = Math.max(last[1], to)
+    else runs.push([from, to])
+  })
+  let merged = runs, gap = 4096
+  while (merged.length > 64) {
+    gap *= 2
+    merged = []
+    for (const [from, to] of runs) {
+      const last = merged[merged.length - 1]
+      if (last && from - last[1] <= gap) last[1] = Math.max(last[1], to)
+      else merged.push([from, to])
+    }
+  }
+  const held = merged.reduce((s, [a, b]) => s + (b - a), 0)
+  const big = [...merged].sort((a, b) => b[1] - b[0] - (a[1] - a[0])).slice(0, 5)
+  console.log(`TOPRANGE ${basename(exe)}: runs=${runs.length} joined=${merged.length} gap=${gap} held-KiB=${(held / 1024) | 0} top-KiB=${(topBytes / 1024) | 0} largest-KiB=${big.map(([a, b]) => ((b - a) / 1024) | 0).join(',')}`)
   for (const l of readFileSync(orderFile, 'utf8').split('\n').filter((x) => x.startsWith('# tier:'))) console.log(`TOPRANGE header: ${l}`)
-  if (other > (hi - lo) * 0.1) throw new Error('top tier is not one contiguous range')
-  return { SHIM_EXE: exe, SHIM_LO: lo.toString(16), SHIM_HI: hi.toString(16) }
+  if (merged.length === 0 || held > 2 * topBytes + 1024 * 1024) throw new Error('the ranges hold far more than the top tier')
+  return { SHIM_EXE: exe, SHIM_RANGES: merged.map(([a, b]) => `${a.toString(16)}-${b.toString(16)}`).join(',') }
 }
 /* What the kernel sees of the drops: DONTNEED calls, the time inside them, file pages that left resident memory during them, how many calls
  * reach the end of the code (one a drop) and the start of the read-only data, and the program's faults by class. */
