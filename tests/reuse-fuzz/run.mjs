@@ -111,7 +111,9 @@ async function compiled({ ts, seeds }, backend, env, differ, refused) {
   if (seeds.length === 0) return;
   const file = write(seeds, ts, null);
   const bin = file.replace(/\.\w+$/, `-${backend}.bin`);
+  const t0 = Date.now();
   const b = await sh(process.execPath, ["--max-old-space-size=8192", cli, "build", file, "-o", bin, "--backend", backend], env, 900_000);
+  console.error(`build ${path.basename(file)} ${backend} seeds ${seeds.length} (${seeds[0]}..) ${b.ok ? "ok" : "FAILED"} ${Math.round((Date.now() - t0) / 1000)} s ${JSON.stringify(env)}`);
   if (!b.ok) {
     if (seeds.length === 1) {
       const out = `${b.stderr}\n${b.stdout}`;
