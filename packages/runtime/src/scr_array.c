@@ -414,8 +414,8 @@ static void *scr_arr_vm_take(size_t want, size_t *bytes) {
 
 /* The quiet seam gives them back: nothing stays mapped or resident at rest. */
 void scr_arr_vm_drop_kept(void) {
-  while (scr_arr_vm_nkept > 0) {
-    void *base = scr_arr_vm_kept[--scr_arr_vm_nkept].base;
+  for (int i = 0; i < scr_arr_vm_nkept; i++) { /* PLANTED: unmapped and still listed */
+    void *base = scr_arr_vm_kept[i].base;
 #ifdef _WIN32
     VirtualFree(base, 0, MEM_RELEASE);
 #else
