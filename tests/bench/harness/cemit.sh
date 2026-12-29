@@ -2,6 +2,7 @@
 # cemit.sh <program>: frontend only for both arms (a clang that compiles nothing): discovery rounds, lowering ms, the emitted C and its diff.
 . "$BENCH_DIR/harness/env.sh"
 program=$1; store=${program#messaging-}
+BE=${CEMIT_BE:-c}; ext=c; [ "$BE" = llvm ] && ext=ll
 real=$(command -v clang) || { echo "CEMIT no clang"; exit 1; }
 fk=$BENCH_WORK/fakecc; mkdir -p "$fk"
 cat > "$fk/clang" <<X
@@ -55,16 +56,16 @@ for p in $progs; do
   for r in $(seq 1 $reps); do
     for side in ${CEMIT_SIDES:-base cand}; do
       o=$BENCH_WORK/out/$p-$side-$r; mkdir -p "$o"; prof=$o/prof.jsonl
-      export SCRIPTC_CACHE_DIR=$o/cache SCRIPTC_LOWER_PROFILE=$prof SCRIPTC_LAYOUT_WHY=1
+      export SCRIPTC_CACHE_DIR=$o/cache SCRIPTC_LOWER_PROFILE=$prof SCRIPTC_LAYOUT_WHY=1 SCRIPTC_VIEW_WHY=1
       SCC_CLI=$(cli_of $side); export SCC_CLI
       t0=$(date +%s%3N)
-      if [ "$p" = rest ]; then PATH="$cpath" bash "$BENCH_DIR/harness/rest-build.sh" c "$o" > "$o/run.log" 2>&1
+      if [ "$p" = rest ]; then PATH="$cpath" bash "$BENCH_DIR/harness/rest-build.sh" "$BE" "$o" > "$o/run.log" 2>&1
       elif [ "$p" = zapocore ]; then
         R=$BENCH_WORK/rest; cp "$BENCH_DIR/rest/zapo-core.ts" "$R/"
-        ( cd "$R" && PATH="$cpath" $BENCH_NODE --max-old-space-size=12288 "$SCC_CLI" build zapo-core.ts --provenance-sources --npm-static mysql2 --backend c -o "$o/build-c.bin" ) > "$o/run.log" 2>&1
+        ( cd "$R" && PATH="$cpath" $BENCH_NODE --max-old-space-size=12288 "$SCC_CLI" build zapo-core.ts --provenance-sources --npm-static mysql2 --backend $BE -o "$o/build-c.bin" ) > "$o/run.log" 2>&1
       else
         bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging > "$o/mk.log" 2>&1
-        PATH="$cpath" bash "$BENCH_DIR/harness/build.sh" "$store" c "$o" plain > "$o/run.log" 2>&1
+        PATH="$cpath" bash "$BENCH_DIR/harness/build.sh" "$store" "$BE" "$o" plain > "$o/run.log" 2>&1
       fi
       secs=$(( ($(date +%s%3N) - t0) / 1000 ))
       rounds=$(cat "$o"/*.log | grep -c DISCOVERY-ROUND)
@@ -75,11 +76,14 @@ for l in open(sys.argv[1]):
         if k in ("%discovery","%emit-run"): d[k]=d.get(k,0)+v
 print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.values()):.0f}")' "$prof" 2>/dev/null)
       all=$o/all.c.txt; : > "$all"; n=0
-      for c in $(find "$o" -name '*.c' -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
+      for c in $(find "$o" -name "*.$ext" -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
       grep -h DISCOVERY-ROUND "$o"/*.log | sed "s/^/CEMIT ROUND $p $side rep=$r /" | cut -c1-6000; grep -c . "$o"/*.log | sed "s/^/CEMIT LOGS $p $side /"
       grep -h "^\[layout\]" "$o"/*.log | sort -u | sed "s/^/CEMIT LAYOUT $p $side /" | cut -c1-900
       grep -h "^VIEWFN destroy" "$o"/*.log | sed -E "s/ r[0-9]+->r[0-9]+//" | sort | uniq -c | sed "s/^/CEMIT VC $p /" | cut -c1-700
       echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms secs=$secs cfiles=$n bytes=$(wc -c < "$all")"
+      grep -h "^\[viewwhy\] origin" "$o"/*.log | sort -u | sed "s/^/CEMIT WHY $p $side /" | cut -c1-600
+      if [ "$BE" = c ]; then t=$(grep -E 'sc_rsm\w*_src\(' "$all" | grep -vc '^static'); else t=$(grep -c 'call ptr @scr_recsrc_src(' "$all"); fi
+      echo "CEMIT SRCTESTS $p $side be=$BE emitted=$t"
       [ "$n" = 0 ] && { grep -h -v DISCOVERY "$o"/*.log | tail -15; continue; }
       if [ -n "${CEMIT_GRANTS:-}" ] && [ "$side" = cand ] && [ "$r" = 1 ]; then
         cat "$o"/*.log > "$o/grants.all"; python3 -I "$BENCH_DIR/harness/grants.py" "$o/grants.all" "$all" | sed "s/^/$p /" | cut -c1-700
@@ -89,7 +93,7 @@ print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.v
   done
   a=$BENCH_WORK/out/$p-base.norm.c; b=$BENCH_WORK/out/$p-cand.norm.c
   [ -s "$a" ] && [ -s "$b" ] || { echo "CEMIT DIFF $p unmeasured"; continue; }
-  python3 "$BENCH_DIR/harness/fncmp.py" "$a" "$b" "$p"
+  python3 "$BENCH_DIR/harness/fncmp.py" "$a" "$b" "$p" "$BE"
   for side in base cand; do
     f=$BENCH_WORK/out/$p-$side.norm.c
     echo "CEMIT TRAPS $p $side sites=$(grep -c 'scr_throw_error_msg_code(.*"SC9004")' "$f") sha=$(sha256sum < "$f" | cut -c1-16)"
