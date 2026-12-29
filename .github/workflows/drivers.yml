@@ -111,7 +111,7 @@ jobs:
         run: |
           set -u
           OUT=$GITHUB_WORKSPACE/out; mkdir -p "$OUT"
-          export SCRIPTC_PHASE_TIMES=$OUT/phases.jsonl SCRIPTC_LAB_STOP=emit
+          export SCRIPTC_PHASE_TIMES=$OUT/phases.jsonl SCRIPTC_LAB_STOP=emit SCRIPTC_PHASE_DUMP=$OUT/dump
           IFS=';' read -ra kv <<< "$ARM_ENV"
           for p in "${kv[@]}"; do [ -z "$p" ] && continue; k=${p%%=*}; [[ "$k" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || exit 2; export "$p"; echo "arm env: $p"; done
           CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
@@ -136,6 +136,8 @@ jobs:
                   if s["dt"] >= 1000:
                       print(f"SPAN {'  '*s['depth']}{s['name']} s={s['dt']/1000:.1f} excl={s['excl']/1000:.1f} rssMb={s['rssMb']} heapMb={s['heapMb']} req={s['req']} rt_s={s['rtMs']/1000:.1f}")
           PY
+      - name: Sizes of the emitted functions
+        run: python3 -I wt/tests/lab/fnsize.py out/dump sc_td_hwsy93 sc_dc_vtb3gk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
