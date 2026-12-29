@@ -48,6 +48,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {} }
   const db = await dbOpen(store); const snaps = []
+  const late = []
   let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
   const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
   p.stderr.on('data', (d) => {
@@ -71,6 +72,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       if (m[2] === 'begin') {
         if (m[1] === 'pace' && arm !== 'node') p.kill('SIGUSR2') // our own child
         cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, 5000)
+        if (cur === 'after') for (const ms of [2500, 6000, 10000]) setTimeout(() => { try { late.push(`${ms / 1000}s:${sample(p.pid).rss}`) } catch (e) { late.push(`${ms / 1000}s:gone`) } }, ms)
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
         if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
@@ -89,7 +91,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const w = r.windows.pace
   if (w?.length > 1) {
     const a = w[0], b = w[w.length - 1], n = b.msgs
-    console.log(`RUN ${arm}${stats ? ' [control]' : ''}: exit=${code} msgs=${n} sched=${(b.sched - a.sched).toFixed(0)}ms user=${b.user - a.user} sys=${b.sys - a.sys} minflt=${b.minflt - a.minflt} ctx=${b.ctxv - a.ctxv}+${b.ctxn - a.ctxn} per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(w.reduce((s, x) => s + x.rss, 0) / w.length)}kB hwm0=${r.windows.idle?.[0]?.hwm}kB silent=${r.windows.after?.at(-1)?.rss}kB peak=${(r.windows.after?.at(-1) ?? b).hwm}kB lines=${JSON.stringify(r.lines)}`)
+    console.log(`RUN ${arm}${stats ? ' [control]' : ''}: exit=${code} msgs=${n} sched=${(b.sched - a.sched).toFixed(0)}ms user=${b.user - a.user} sys=${b.sys - a.sys} minflt=${b.minflt - a.minflt} ctx=${b.ctxv - a.ctxv}+${b.ctxn - a.ctxn} per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(w.reduce((s, x) => s + x.rss, 0) / w.length)}kB hwm0=${r.windows.idle?.[0]?.hwm}kB silent=${r.windows.after?.at(-1)?.rss}kB peak=${(r.windows.after?.at(-1) ?? b).hwm}kB after=${late.join(',')} lines=${JSON.stringify(r.lines)}`)
     const tag = `${arm}${stats ? ' [control]' : ''}`
     const d = (k) => (r.enc.end?.[k] ?? 0) - (r.enc.begin?.[k] ?? 0)
     const first = d('sent_pkmsg') + d('recv_pkmsg'), plain = d('sent_msg') + d('recv_msg')
@@ -108,7 +110,7 @@ const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
-  for (const a of order) runs.push(await run(a, KIND === 'lab' ? { idle: 10, win: 110, after: 5 } : KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
+  for (const a of order) runs.push(await run(a, KIND === 'lab' ? { idle: 10, win: 110, after: 11, stats: true } : KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
   for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'lab')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
