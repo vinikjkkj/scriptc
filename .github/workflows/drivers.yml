@@ -22,6 +22,10 @@ on:
         description: c or llvm
         required: false
         default: c
+      mode:
+        description: emit (ledger, stop at the text) or full (every arm builds the binary, one after another in one job)
+        required: false
+        default: emit
       tag:
         description: Free text echoed in the run name
         required: false
@@ -42,12 +46,16 @@ jobs:
         env:
           PROGRAMS: ${{ inputs.programs }}
           ARMS: ${{ inputs.arms }}
+          MODE: ${{ inputs.mode }}
         run: |
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, os
           inc = []
           for p in os.environ["PROGRAMS"].split():
               assert p in ("rest", "messaging-mysql", "messaging-memory", "zapo-core"), p
+              if os.environ["MODE"] == "full":
+                  inc.append({"program": p, "arm": "paired", "env": ""})
+                  continue
               for a in os.environ["ARMS"].split("|"):
                   name, _, env = a.partition(":")
                   inc.append({"program": p, "arm": name, "env": env})
@@ -58,7 +66,7 @@ jobs:
     name: ${{ matrix.program }} ${{ matrix.arm }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -104,6 +112,7 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
       - name: Build the program up to the emitted text
+        if: ${{ inputs.mode != 'full' }}
         env:
           PROGRAM: ${{ matrix.program }}
           ARM_ENV: ${{ matrix.env }}
@@ -136,7 +145,54 @@ jobs:
                   if s["dt"] >= 1000:
                       print(f"SPAN {'  '*s['depth']}{s['name']} s={s['dt']/1000:.1f} excl={s['excl']/1000:.1f} rssMb={s['rssMb']} heapMb={s['heapMb']} req={s['req']} rt_s={s['rtMs']/1000:.1f}")
           PY
+      - name: Build the binary, one arm after another
+        if: ${{ inputs.mode == 'full' }}
+        env:
+          PROGRAM: ${{ matrix.program }}
+          ARMS: ${{ inputs.arms }}
+          BACKEND: ${{ inputs.backend }}
+        run: |
+          set -u
+          CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
+          IFS='|' read -ra arms <<< "$ARMS"
+          for a in "${arms[@]}"; do
+            name=${a%%:*}; [[ "$name" =~ ^[A-Za-z0-9_-]+$ ]] || exit 2
+            OUT=$GITHUB_WORKSPACE/out/$name; mkdir -p "$OUT"
+            (
+              export SCRIPTC_NO_CACHE=1 SCRIPTC_PHASE_TIMES=$OUT/phases.jsonl SCRIPTC_CC_ARGV=$OUT/ccargv.txt
+              IFS=';' read -ra kv <<< "${a#*:}"
+              for p in "${kv[@]}"; do [ -z "$p" ] && continue; k=${p%%=*}; [[ "$k" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] || exit 2; export "$p"; echo "arm $name env: $p"; done
+              start=$(date +%s)
+              case "$PROGRAM" in
+                rest) ( cd benchsrc && SCC_CLI=$CLI bash tests/bench/harness/rest-build.sh "$BACKEND" "$OUT/b" ) || true ;;
+                messaging-*) store=${PROGRAM#messaging-}
+                  ( cd benchsrc && bash tests/bench/harness/mkbench.sh "$store" messaging && SCC_CLI=$CLI bash tests/bench/harness/build.sh "$store" "$BACKEND" "$OUT/b" ) || true ;;
+                *) exit 2 ;;
+              esac
+              echo "ARM $name WALL $PROGRAM secs=$(( $(date +%s) - start ))"
+            )
+            find "$OUT" -name '*.build.log' -exec grep -h 'rc=' {} + || true
+            bin=$(find "$OUT/b" -type f -name '*.bin' | head -1)
+            [ -n "$bin" ] || { echo "ARM $name no binary"; find "$OUT" -name '*.build.log' -exec tail -40 {} +; exit 1; }
+            echo "ARM $name BIN bytes=$(stat -c %s "$bin") $(size "$bin" | tail -1)"
+            python3 -I - "$name" "$OUT/ccargv.txt" "$OUT/phases.jsonl" <<'PY'
+          import json, os, sys
+          name = sys.argv[1]
+          calls = [json.loads(l) for l in open(sys.argv[2])]
+          for c in sorted(calls, key=lambda c: -c["ms"])[:5]:
+              src = [a for a in c["argv"] if a.endswith((".c", ".ll", ".bc", ".s"))]
+              print(f"ARM {name} CLANG s={c['ms']/1000:.1f} {os.path.basename(src[0]) if src else c['argv'][-1][-60:]}")
+          print(f"ARM {name} CLANGSUM s={sum(c['ms'] for c in calls)/1000:.1f} calls={len(calls)}")
+          for line in open(sys.argv[3]):
+              d = json.loads(line)
+              print(f"ARM {name} COMPILE wall_s={d['wallMs']/1000:.1f} maxRssMb={d['maxRssMb']:.0f}")
+              for s in sorted(d["spans"], key=lambda s: s["t0"]):
+                  if s["depth"] <= 1 and s["dt"] >= 1000:
+                      print(f"ARM {name} SPAN {'  '*s['depth']}{s['name']} s={s['dt']/1000:.1f}")
+          PY
+          done
       - name: Sizes of the emitted functions
+        if: ${{ inputs.mode != 'full' }}
         run: python3 -I wt/tests/lab/fnsize.py out/dump sc_td_hwsy93 sc_dc_vtb3gk
       - uses: actions/upload-artifact@v4
         if: always()
@@ -145,4 +201,6 @@ jobs:
           path: |
             out/phases.jsonl
             out/build.log
+            out/*/phases.jsonl
+            out/*/ccargv.txt
           retention-days: 14

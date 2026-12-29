@@ -4011,6 +4011,7 @@ export class LlDyn {
         const memberSig = (f: { name: string; type: IrType }): string | null => {
           if (accProps.has(f.name) && !byName.has(f.name)) return null;
           if (internal.has(f.name) || f.name.startsWith("__@") || f.type.kind === "func") return null;
+          if (process.env["SCRIPTC_LAB_TDLOOP"] === "0" && shape.reqabsent === true && maskKeyBit(shape, f.name) !== null) return null; // LAB ONLY
           return `${typeKey(f.type)}|${maskKeyBit(shape, f.name) === null ? "n" : "m"}`;
         };
         const emitMemberLoop = (fs: { name: string; type: IrType }[]): void => {

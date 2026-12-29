@@ -4054,7 +4054,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
               const member = mangleField(f.name);
               // The guard form comes first: it contains the own-mask test's text.
               const guardForms = guard === null ? [] : [{ text: guard, make: (e: string) => guardLine(`${e}->byte`, `${e}->bit`, "") }];
-              fieldBlocks.push({
+              // LAB ONLY: SCRIPTC_LAB_TDLOOP=0 is main's emission, for a paired build in one job.
+              fieldBlocks.push(guard !== null && process.env["SCRIPTC_LAB_TDLOOP"] === "0" ? null : {
                 start: blockStart,
                 end: d.length,
                 base: "v",
