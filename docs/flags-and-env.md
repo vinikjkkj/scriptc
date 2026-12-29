@@ -73,8 +73,6 @@ Columns: name, who reads it, class, what it does, default / accepted.
 | `SCRIPTC_TARGET` | compiler | user-facing | Cross target triple handed to the zig driver, for example `aarch64-linux-gnu.2.36` or `x86_64-windows-gnu`. Meaningful with `SCRIPTC_CC=zigcc`. | unset = a host-native build. |
 | `SCR_LAYOUT_PROFILE_OUT` | CLI | user-facing | Exported by `--pgo` to the profiled program: where the layout profile is written at exit (also read by every `--layout-profile` binary). | set by the CLI; `scr-layout-profile.txt` when a binary runs without it. |
 | `SCR_LAYOUT_PROFILE_PID` | CLI | user-facing | Exported by `--pgo` to the profiled program: the file the program writes its process id to, so the CLI can send it the epoch signal even through a wrapper. | set by the CLI. |
-| `SCR_RECORD_PLANT` | CLI | debug/lab | What `SCRIPTC_PGO_PLANT` hands the recorder (`ptrace`, `midway`). | unset. |
-| `SCR_RECORD_TARGET` | CLI | user-facing | Exported by `--pgo-run` to the profiling command: the program the recorder in `{bin}` starts. | set by the CLI. |
 | `SCR_PGO_BIN` | CLI | user-facing | Exported by `--pgo` to the profiling command: the path of the binary to run (the same text `{bin}` expands to). | set by the CLI. |
 | `npm_config_cache` | compiler | user-facing | npm's cache directory, honored by the provenance-tarball fetcher (behaves like npm). | unset = npm's default. |
 
