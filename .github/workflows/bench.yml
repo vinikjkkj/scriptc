@@ -77,7 +77,7 @@ jobs:
         program: [rest]
         dir: [recv]
         gap: ['0']
-        size: ['32']
+        size: ['1', '32']
         late: ['0']
         node: ['0', '1']
         rep: [1, 2, 3]
