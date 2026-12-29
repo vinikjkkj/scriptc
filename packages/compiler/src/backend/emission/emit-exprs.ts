@@ -5458,6 +5458,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_fs_stat(${arg(0)})`);
           case "stats.isSymbolicLink":
             return finish(`scr_stats_is_symlink(${arg(0)})`);
+          case "stats.mode":
+            return finish(`scr_stats_mode(${arg(0)})`);
           case "stats.mtimeMs":
             return finish(`scr_stats_mtime_ms(${arg(0)})`);
           case "stats.mode":
@@ -7775,6 +7777,10 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "fs.readFileCb":
             E.usesTimers = true;
             return finish(`scr_fs_read_file_cb(${arg(0)}, ${arg(1)}, ${arg(2)})`);
+          case "fs.writeFileOpts":
+            return finish(`scr_fs_write_file_opts(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
+          case "fsp.writeFileOpts":
+            return finish(`scr_fsp_write_file_opts(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "fs.writeFileCb":
             E.usesTimers = true;
             return finish(`scr_fs_write_file_cb(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);

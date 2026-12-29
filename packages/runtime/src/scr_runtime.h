@@ -3965,6 +3965,7 @@ bool scr_stats_is_symlink(ScrStats *s); /* lstat snapshots only */
 double scr_stats_size(ScrStats *s);
 double scr_stats_mtime_ms(ScrStats *s); /* ms with the ns fraction */
 double scr_stats_mode(ScrStats *s);     /* st_mode, file-type bits included */
+double scr_stats_mode(ScrStats *s);     /* st_mode, file-type bits included */
 /* Node's Stats fields by index (the static reads; the table is STATS_FIELD_INDEX in
  * ir/nodes.ts) and the is* predicates by index (STATS_TYPE_INDEX). */
 double scr_stats_field(ScrStats *s, double idx);
@@ -11579,6 +11580,9 @@ ScrDyn *scr_fs_read_file_cb(const ScrDyn *path, const ScrDyn *opts, const ScrDyn
  * operation one loop turn later; all answer the dyn undefined (+1). */
 ScrDyn *scr_fs_write_file_cb(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, const ScrDyn *cb);
 ScrDyn *scr_fs_append_file_cb(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, const ScrDyn *cb);
+/* writeFile/appendFile with options, sync and fs/promises (`append` picks the default flag). */
+void scr_fs_write_file_opts(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append);
+ScrPromise *scr_fsp_write_file_opts(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append);
 ScrDyn *scr_fs_mkdir_cb(const ScrDyn *path, const ScrDyn *opts, const ScrDyn *cb);
 ScrDyn *scr_fs_unlink_cb(const ScrDyn *path, const ScrDyn *cb);
 ScrDyn *scr_fs_rename_cb(const ScrDyn *oldp, const ScrDyn *newp, const ScrDyn *cb);
