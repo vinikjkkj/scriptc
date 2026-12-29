@@ -4549,11 +4549,23 @@ export class LlEmitter {
       B.line(`call void @scr_ord_forget(ptr ${rp}, i8 ${ord})`);
       return;
     }
-    const present = emitOwnPresentLl(B, shape, field, objName, this.undefinedArmTag(shape.fields[ord]!.type), false);
-    if (present === null) return;
     const lNote = B.newLabel("kl.n");
     const lJoin = B.newLabel("kl.j");
-    B.condBr(present, lJoin, lNote);
+    // The C twin's view test: a view may hold empty slots, so presence is not asked of them.
+    if (shape.view === true) {
+      const vp = B.tmp();
+      const v = B.tmp();
+      const isView = B.tmp();
+      const lPlain = B.newLabel("kl.p");
+      B.line(`${vp} = getelementptr inbounds %${mangleRecordStruct(shapeId)}, ptr ${objName}, i64 0, i32 ${viewSlotIndex(shape)} ; <view>`);
+      B.line(`${v} = load ptr, ptr ${vp}`);
+      B.line(`${isView} = icmp ne ptr ${v}, null`);
+      B.condBr(isView, lJoin, lPlain);
+      B.startBlock(lPlain);
+    }
+    const present = emitOwnPresentLl(B, shape, field, objName, this.undefinedArmTag(shape.fields[ord]!.type), false);
+    if (present === null) B.br(lJoin);
+    else B.condBr(present, lJoin, lNote);
     B.startBlock(lNote);
     this.declare(`declare void @scr_ord_note(ptr, i8)`);
     B.line(`call void @scr_ord_note(ptr ${rp}, i8 ${ord})`);
