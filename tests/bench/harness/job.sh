@@ -31,6 +31,16 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
 }
 arms=()
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
+if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
+  o=$BENCH_WORK/out/cand
+  io=; [ "$PACE" = build ] || io=1
+  SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
+  echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
+  [ "$PACE" = build ] && exit 0
+  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
+  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+fi
 if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
