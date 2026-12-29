@@ -22,6 +22,7 @@
  */
 import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
 import { textBlocks } from "../text-blocks.js";
+import { pinnedGlobals } from "../pinned-globals.js";
 import { bestRank, cDefinedNames, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
 import { strLiteralCap } from "../str-literal-cap.js";
 import { canonPlanOf } from "../../ir/num-canon.js";
@@ -1848,9 +1849,12 @@ export class CEmitter {
     // `F.prototype` both reach scr_dyn_fn_props, and the lazily-minted
     // prototype object lives in that table. See the LLVM emitter's note.
     const fnValueProps = [...this.fnValues];
+    // Pinned only where the loop runs: a program without one ends right after its entry.
+    const pinned = pinnedGlobals(globals, this.tracedShapes);
     if (refGlobals.length > 0 || fnValueProps.length > 0) {
       this.decl(`void sc_release_globals(void);`);
       out.push(`${this.link}void sc_release_globals(void) {`);
+      if (pinned.length > 0) out.push(`  scr_cyc_unpin_all();`);
       for (const g of refGlobals) {
         out.push(`  ${releaseCallC(g.type, mangleGlobal(g.id))};`);
       }
@@ -2179,6 +2183,7 @@ export class CEmitter {
       // both exit 1, like Node.
       ...(hasAsync || hasGenerators || this.usesTimers || usesIsland || moduleUsesEngineFn(this.mod) || moduleCreatesPromises(this.mod) || moduleBoxesProcStream(this.mod)
         ? [
+            ...pinned.map((g) => `  scr_cyc_pin((void *)${mangleGlobal(g.id)});`),
             `  bool sc_loop_rejection = ${this.mod.entryCjs ? "scr_loop_run_cjs" : "scr_loop_run"}(${asyncEntry ? "sc_top" : "NULL"});`,
             ...uncaught("  ", asyncEntry),
             `  if (sc_loop_rejection) {`,
