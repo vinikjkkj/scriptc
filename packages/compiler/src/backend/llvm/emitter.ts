@@ -6558,6 +6558,10 @@ export class LlEmitter {
   }
 
   /** The overflow map's slot pointer on an index-signature shape. */
+  recordToDynHelper(t: IrType): string {
+    return this.dyn.toDynHelper(t);
+  }
+
   private recordOvfPtr(objName: string, shapeId: string): string {
     const shape = this.recordShape(shapeId);
     if (!shape.indexValue) throw new Error(`llvm emitter bug: shape ${shapeId} has no overflow map`);
