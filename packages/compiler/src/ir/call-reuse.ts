@@ -604,7 +604,8 @@ export function callReusePass(mod: IrModule): string[] {
   // started, no result is kept or handed out (scr_cr_engine_live).
   if (mod.embedded !== undefined) return ["CALLREUSE off: the program embeds modules for the engine"];
   const sites = findSites(mod, report);
-  if (sites.length === 0) return report;
+  // the summary is printed for none too: the harness fails a program that is known to have a site and reports zero
+  if (sites.length === 0) return [...report, "CALLREUSE summary sites=0"];
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
   const reach = new Set<string>();
   for (const site of sites) reachOf(byName, site.call.callee, reach);

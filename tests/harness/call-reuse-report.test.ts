@@ -70,6 +70,12 @@ describe("call reuse report", () => {
     const lines = await report(row);
     expect(sites(lines, "qualifies")).toHaveLength(1);
   });
+  // a program that only links the eval engine keeps its sites: the engine is judged when it runs
+  test("report has a site in a program that links the engine without starting it", async () => {
+    const lines = await report("28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs");
+    expect(sites(lines, "qualifies")).toHaveLength(1);
+    expect(lines.filter((l) => l.startsWith("CALLREUSE summary sites=1 "))).toHaveLength(1);
+  });
   test("report keys an argument read by name on those values", async () => {
     const lines = await report("28371-the-hinted-integer-shape-gives-the-same-values");
     expect(sites(lines, "qualifies")[0]).toMatch(/key=\[value,fields\((columnType,flags|flags,columnType)\)\]/);
