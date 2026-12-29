@@ -359,7 +359,6 @@ export function genShape(seed, r) {
     items = src.map((v, i) => (i === j ? `{ get v() { ${change} return ${v}; } }` : `{ v: ${v} }`));
     at = "src[i].v";
   }
-  for (const name of delNames) top.push(`function del_${name}${S}(/** @type {any} */ o) { delete o.${name}; }`);
   if (delBody !== null) top.push(`function del${S}(/** @type {any} */ o, /** @type {any} */ k) { ${delBody} }`);
   top.push(
     [`function run${S}(/** @type {any} */ src, /** @type {any} */ hs) {`, `  ${ANY}const out = [];`,
@@ -377,6 +376,7 @@ export function genShape(seed, r) {
   main.push(`  console.log('${seed} eff ' + B${S} + ' ' + G${S} + ' ' + mv${S});`, `} catch (e) { console.log('${seed} case threw ' + e.message); }`, `}`);
   main.push(`if (WHICH === 0 || WHICH === ${seed + 1}) CHAIN = CHAIN.then(main${S});`);
   top.push(main.join("\n"));
+  for (const name of delNames) top.push(`function del_${name}${S}(/** @type {any} */ o) { delete o.${name}; }`);
   return { code: `// ---- seed ${seed}\n${top.join("\n")}`, tags: [...tags] };
 }
 
