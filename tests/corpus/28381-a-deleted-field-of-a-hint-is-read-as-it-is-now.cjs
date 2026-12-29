@@ -4,7 +4,7 @@
 class Column {
   constructor(columnType, flags, name) {
     this.columnType = columnType;
-    if (flags >= 0) this.flags = flags;
+    this.flags = flags >= 0 ? flags : undefined;
     this[name] = 'id';
   }
 }

@@ -65,6 +65,8 @@ const LIB = new Set([
   "dyn.toStringCoerce", "dyn.isBuffer", "dyn.hasOwn", "dyn.objectToString", "dyn.unwrapPrim", "dyn.bufferValue",
   "buffer.byteLenStr", "buffer.byteLenDyn", "buffer.isEncodingDyn",
   "big.asUintN", "big.asIntN", "big.cmp", "big.fromF64", "big.fromStr", "big.neg", "big.add", "big.sub", "big.mul", "big.shl", "big.shr", "big.str", "big.toF64",
+  // the flavour stamp of a bytes value the same expression has just made (lowering's markFlavor): nothing older is written
+  "bytes.markBuffer", "bytes.markPlain", "bytes.markDataView",
   // the dyn coercions of BigInt.as*N reach user code as dyn.toNumber does
   "big.asUintNDyn", "big.asIntNDyn",
   "math.floor", "math.min", "math.max", "math.round", "math.abs", "math.ceil", "math.trunc",
