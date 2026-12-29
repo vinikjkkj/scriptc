@@ -55,7 +55,7 @@ for (let rep = 0; rep < reps; rep++) {
     const attempt = async () => {
     const pj = `${run}/pmon.json`
     const cmd = label === 'node' ? [NODE, `${APPDIR}/zapo-rest-mysql.ts`] : [bin]
-    const env = { ...process.env, SCR_LAB_KEEP: label === 'cand0' ? '0' : '2', RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server` }
+    const env = { ...process.env, ...labEnv(label), RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server` }
     for (const f of [pj, `${run}/arm/http.json`, `${run}/arm/stanzas.json`, `${run}/arm/exit.json`]) rmSync(f, { force: true })
     const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, `${W}/pmon`, '-o', pj, '--', ...(label === 'node' ? nodeCommand(cmd) : cmd)], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
     writeFileSync(`${run}/arm.stdout.txt`, r.stdout.toString()); writeFileSync(`${run}/arm.stderr.txt`, r.stderr.toString().slice(-20000))
@@ -75,6 +75,8 @@ for (let rep = 0; rep < reps; rep++) {
 // heap(brk), anon-mmap, stack ...), plus an Rss timeline; arm.mts writes times.json (login, key share sent, first GET, spawn: ms since the arm started) to place the peak in the scenario.
 results.smaps = {}
 const smapsAll = {}
+// LAB: the environment of each arm (every arm carries the same variables, so the environment has one size)
+const labEnv = (label) => ({ SCR_LAB_KEEP: label === 'cand0' ? '0' : '2', SCR_TEXT_DROP_FAULTS: { cand192: '192', cand128: '128' }[label] ?? '256', SCR_LAB_DROPS: '1' })
 const SMAPS_REPS = Number(process.env.SMAPS_REPS ?? 1)
 if (smaps) for (let rep = 0; rep < SMAPS_REPS; rep++) for (const a of all.map((_, i) => all[(i + rep) % all.length])) {
   const label = a.split(':')[0], bin = a.slice(a.indexOf(':') + 1)
@@ -85,12 +87,19 @@ if (smaps) for (let rep = 0; rep < SMAPS_REPS; rep++) for (const a of all.map((_
   const run = `${out}/${label}.smaps${rep}`; mkdirSync(run, { recursive: true })
   const sj = `${run}/smaps.json`
   const cmd = label === 'node' ? [NODE, `${APPDIR}/zapo-rest-mysql.ts`] : [bin]
-  const env = { ...process.env, RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, SMAPS_STDOUT: 'inherit', SCR_LAB_KEEP: label === 'cand0' ? '0' : '2' }
+  const env = { ...process.env, RR_OUT: run, RR_APPDIR: APPDIR, RR_DBPORT: process.env.ZAPO_TEST_MYSQL_PORT ?? '3306', ZAPO_FAKE_SERVER: `${TREE}/packages/fake-server`, SMAPS_STDOUT: 'inherit', ...labEnv(label) }
   const r = spawnSync(NODE, ['--import', 'tsx', `${ROOT}/rest/arm.mts`, 'arm', db, 'python3', `${ROOT}/harness/smapspeak.py`, sj, '--', ...cmd], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 900e3 })
   writeFileSync(`${run}/arm.stdout.txt`, r.stdout.toString()); writeFileSync(`${run}/arm.stderr.txt`, r.stderr.toString().slice(-20000))
   let sm = null, tm = null; try { sm = JSON.parse(readFileSync(sj, 'utf8')) } catch {}
   try { tm = JSON.parse(readFileSync(`${run}/arm/times.json`, 'utf8')) } catch {}
-  if (sm) (smapsAll[label] ??= [])[rep] = { ...sm, times: tm }
+  if (sm) {
+    // drops, and those from 10 s of the arm on (the HTTP burst starts at about 11 s)
+    const lines = spawnSync('grep', ['-hoE', 'LABDROP [a-z]+ [0-9.]+', `${run}/arm/app.log`]).stdout.toString().split('\n').filter(Boolean).map((l) => l.split(' '))
+    const late = lines.filter((l) => Number(l[2]) >= sm.t0_monotonic + 10)
+    Object.assign(sm, { drops: lines.length, burst_drops: late.length, burst_text_drops: late.filter((l) => l[1] === 'text').length, code_kb: sm.classes?.['main-binary:code(r-x)']?.Rss ?? 0 })
+    ;(smapsAll[label] ??= [])[rep] = { ...sm, times: tm }
+    console.error(`LABREP ${rep} ${label} peak=${sm.peak_vmrss_kb} hwm=${sm.vmhwm_kb} code=${sm.code_kb} drops=${sm.drops} burst_drops=${sm.burst_drops} cpu_ms=${sm.cpu_ms} burst_cpu_ms=${sm.burst_cpu_ms}`)
+  }
   console.error(`SMAPSREP ${rep} ${label} peak=${sm?.peak_vmrss_kb} ${JSON.stringify(Object.fromEntries(Object.entries(sm?.classes ?? {}).map(([k, v]) => [k, v.Rss])))}`)
 }
 for (const [label, xs] of Object.entries(smapsAll)) { const s = xs.filter(Boolean).sort((a, b) => a.peak_vmrss_kb - b.peak_vmrss_kb); results.smaps[label] = s[Math.floor(s.length / 2)] ?? null }
@@ -122,6 +131,16 @@ const nodeRun = judge(results.runs, 'fp', good)
     console.log(`PAIR vmhwm ${l}-${b} n=${d.length} median=${M(d)} mean=${(d.reduce((a, c) => a + c, 0) / d.length).toFixed(0)} up=${d.filter((x) => x > 0).length} all=${d.join(',')}`)
   }
   for (const l of labs) console.log(`ARRKEEP ${l} runs_that_reused=${results.runs.filter((x) => x.label === l && spawnSync('grep', ['-rq', 'ARRKEEP first reuse', `${out}/${l}.${x.rep}`]).status === 0).length}/${reps}`)
+  const labs2 = Object.keys(smapsAll).filter((l) => l !== 'node')
+  for (const key of ['peak_vmrss_kb', 'vmhwm_kb', 'code_kb', 'drops', 'burst_drops', 'cpu_ms', 'burst_cpu_ms']) {
+    const v = (l, r) => smapsAll[l]?.[r]?.[key] ?? null
+    for (const l of labs2) {
+      const vals = smapsAll[l].filter(Boolean).map((s) => s[key])
+      const d = pairs(v, l, 'base', SMAPS_REPS), q = []
+      for (let r = 0; r < SMAPS_REPS; r++) { const x = v(l, r), y = v('base', r); if (x != null && y) q.push(x / y) }
+      console.log(`LAB ${key} ${l} median=${M(vals)} vs base: paired_median=${M(d)} ratio=${M(q).toFixed(4)} up=${d.filter((x) => x > 0).length}/${d.length}`)
+    }
+  }
   const names = [...new Set(Object.values(smapsAll).flat().flatMap((s) => Object.keys(s?.classes ?? {})))]
   const cls = (k) => (l, r) => { const s = smapsAll[l]?.[r]; return s ? (k === 'PEAK' ? s.peak_vmrss_kb : s.classes[k]?.Rss ?? 0) : null }
   for (const k of ['PEAK', ...names]) {

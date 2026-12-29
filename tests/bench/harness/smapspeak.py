@@ -9,7 +9,20 @@ import sys, os, time, json, subprocess, re
 out = sys.argv[1]; cmd = sys.argv[sys.argv.index('--') + 1:]
 # SMAPS_STDOUT=inherit: the lane's output stays on this process's stdout (the REST scenario reads the app's QR line from it); default: <out>.stdout
 so = None if os.environ.get('SMAPS_STDOUT') == 'inherit' else open(out + '.stdout', 'wb')
+t0m = time.monotonic()
 p = subprocess.Popen(cmd, stdout=so, stderr=subprocess.STDOUT)
+hw = 0; cpu_at = []
+def cpu_ms(pid):
+    # ns on the CPU, summed over the threads alive now
+    try:
+        return sum(int(open(f'/proc/{pid}/task/{t}/schedstat').read().split()[0]) for t in os.listdir(f'/proc/{pid}/task')) / 1e6
+    except Exception: return None
+def hwm_kb(pid):
+    try:
+        with open(f'/proc/{pid}/status') as f:
+            for l in f:
+                if l.startswith('VmHWM:'): return int(l.split()[1])
+    except Exception: return None
 best = (0, None); best_t = 0.0; samples = 0; hwm = 0; t0 = time.time(); tl = []
 def rss_kb(pid):
     try:
@@ -23,6 +36,9 @@ def snap(pid):
     except Exception: return None
 while p.poll() is None:
     r = rss_kb(p.pid)
+    h = hwm_kb(p.pid); c = cpu_ms(p.pid)
+    if h: hw = max(hw, h)
+    if c is not None: cpu_at.append((time.monotonic() - t0m, c))
     if r is not None:
         samples += 1
         if samples % 50 == 0: tl.append((round(time.time() - t0, 2), r))
@@ -55,5 +71,10 @@ def parse(s):
     return cls
 res = {'cmd': cmd, 'exit': p.returncode, 'peak_vmrss_kb': best[0], 'peak_at_s': best_t, 'samples': samples, 'timeline': tl[::max(1, len(tl) // 40)]}
 if best[1]: res['classes'] = parse(best[1]); res['sum_rss_kb'] = sum(v['Rss'] for v in res['classes'].values())
+import resource
+ru = resource.getrusage(resource.RUSAGE_CHILDREN)
+total = (ru.ru_utime + ru.ru_stime) * 1000
+before = [c for t, c in cpu_at if t <= 10.0]
+res.update({'t0_monotonic': t0m, 'vmhwm_kb': hw, 'cpu_ms': round(total, 1), 'burst_cpu_ms': round(total - before[-1], 1) if before else None})
 json.dump(res, open(out, 'w'), indent=1)
 print(out, 'exit', p.returncode, 'peak', best[0], 'kB')
