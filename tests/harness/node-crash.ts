@@ -10,7 +10,7 @@
  *
  * NEVER for a compiled binary: a scriptc program that exits with that code is
  * a defect of ours. Callers pass only Node runs here. */
-import type { ChildProcess } from "node:child_process";
+import { execFile, type ChildProcess, type ExecFileOptions } from "node:child_process";
 import { appendFileSync, readFileSync } from "node:fs";
 
 export const NODE_FAST_FAIL = 3221226505;
@@ -68,6 +68,21 @@ export async function rerunNodeCrash<T>(
     result = await run();
   }
   return result;
+}
+
+/** The stdout of `node ...args`, run again while Node fast-fails. It starts Node and nothing else, so a test can use
+ * it for its oracle without a way to rerun a compiled binary by mistake. Any other failure is thrown with what the
+ * process printed. */
+export async function nodeStdout(args: string[], options: ExecFileOptions = {}, note: NodeCrashNote = noteNodeCrash): Promise<string> {
+  type Ran = { exit: number | string | null; stdout: string; stderr: string };
+  const run = (): Promise<Ran> =>
+    new Promise((done) => {
+      execFile("node", args, { ...options, encoding: "utf8" }, (error, stdout, stderr) =>
+        done({ exit: error === null ? 0 : (error.code ?? error.signal ?? null), stdout: String(stdout), stderr: String(stderr) }));
+    });
+  const ran = await rerunNodeCrash(`node ${args.join(" ")}`, run, (r) => isNodeCrash(r.exit, r.stderr), note);
+  if (ran.exit !== 0) throw new Error(`node ${args.join(" ")} exited ${String(ran.exit)}\n${ran.stdout}\n${ran.stderr}`);
+  return ran.stdout;
 }
 
 /** A server lane that failed because a Node process in it fast-failed. */

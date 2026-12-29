@@ -9,6 +9,7 @@ import {
   MAX_NODE_CRASH_RERUNS,
   NODE_FAST_FAIL,
   NodeCrash,
+  nodeStdout,
   rerunLane,
   rerunNodeCrash,
 } from "./node-crash.js";
@@ -105,5 +106,16 @@ describe("node-crash reruns", () => {
       ),
     ).rejects.toBeInstanceOf(NodeCrash);
     expect(runs).toBe(1 + MAX_NODE_CRASH_RERUNS);
+  });
+
+  test.runIf(windows)("nodeStdout reruns a Node that fast-fails, and no other failure", async () => {
+    const notes: number[] = [];
+    const note = (_: string, attempt: number): void => void notes.push(attempt);
+    await expect(nodeStdout(["-e", `process.exitCode = ${NODE_FAST_FAIL}`], {}, note)).rejects.toThrow(String(NODE_FAST_FAIL));
+    expect(notes).toEqual([1, 2]);
+    await expect(nodeStdout(["-e", "process.exitCode = 1"], {}, note)).rejects.toThrow("exited 1");
+    await expect(nodeStdout(["-e", `console.error("Assertion failed: planted"); process.exitCode = ${NODE_FAST_FAIL}`], {}, note)).rejects.toThrow("planted");
+    expect(notes).toEqual([1, 2]);
+    expect(await nodeStdout(["-e", "process.stdout.write('ok')"], {}, note)).toBe("ok");
   });
 });
