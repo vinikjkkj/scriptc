@@ -2359,6 +2359,69 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     return name;
   }
 
+/** LAB (ram10): the template of one walker. Valid for a source only while the prototype still holds, name and value pointer, what it held. */
+  function labTmplDefs(E: CEmitter, name: string, ct: string, fields: { name: string; type: IrType }[]): void {
+    const st = ct.replace(/\s*\*$/, "");
+    const n = fields.length;
+    const plant = process.env["SCRIPTC_LAB_TMPL_PLANT"] === "1";
+    E.walkerProtos.push(
+      `static void sc_tm_stat_${name}(void);`,
+      `static bool sc_tm_begin_${name}(const ScrDyn *d, uint8_t *sk, size_t nsk);`,
+      `static void sc_tm_make_${name}(const ScrDyn *d, const ${st} *r);`,
+    );
+    E.walkerDefs.push(
+      `#ifndef SC_TM_OFF`,
+      `#define SC_TM_OFF(x) ((size_t)((char *)&(x) - (char *)r) >> 3)`,
+      `#define SC_TM_Q(x) (*(__typeof__(x) *)((char *)sc_tmq + ((char *)&(x) - (char *)r)))`,
+      `#endif`,
+      `static struct { ScrDyn *proto; ${st} *rec; uint32_t n; ScrDyn *val[${n}]; uint32_t ent[${n}]; uint32_t kl[${n}]; uint32_t off[${n}]; const char *key[${n}]; unsigned long hit, other, stale; } sc_tm_${name};`,
+      `static void sc_tm_stat_${name}(void) { const char *p = getenv("LAB_TMPL_OUT"); FILE *f = p ? fopen(p, "a") : NULL; if (!f) return; fprintf(f, "TM ${name} hit %lu other %lu stale %lu slots %u bytes %zu\\n", sc_tm_${name}.hit, sc_tm_${name}.other, sc_tm_${name}.stale, sc_tm_${name}.n, sizeof sc_tm_${name} + sizeof *sc_tm_${name}.rec); fclose(f); }`,
+      `static bool sc_tm_begin_${name}(const ScrDyn *d, uint8_t *sk, size_t nsk) {`,
+      `  memset(sk, 0, nsk);`,
+      `  __typeof__(sc_tm_${name}) *t = &sc_tm_${name};`,
+      `  if (((t->hit + t->other + t->stale) & 1023) == 1023) sc_tm_stat_${name}();`,
+      `  if (!t->rec) return false;`,
+      `  if (d->kind != SCR_DYN_OBJ || scr_dyn_ext(d)->proto != t->proto || scr_dyn_ext(d)->hidden != NULL) { t->other++; return false; }`,
+      `  const ScrDyn *p = t->proto;`,
+      `  for (uint32_t i = 0; i < t->n; i++) {`,
+      `    const uint32_t x = t->ent[i];`,
+      `    if (x >= p->v.obj.len || p->v.obj.entries[x].value != t->val[i]${plant ? "" : " || p->v.obj.entries[x].key_len != t->kl[i] || memcmp(p->v.obj.entries[x].key, t->key[i], t->kl[i]) != 0"}) { t->stale++; return false; }`,
+      `  }`,
+      `  for (uint32_t i = 0; i < t->n; i++) sk[t->off[i]] = 1;`,
+      `  for (size_t j = 0; j < d->v.obj.len; j++)`,
+      `    for (uint32_t i = 0; i < t->n; i++)`,
+      `      if (d->v.obj.entries[j].key_len == t->kl[i] && memcmp(d->v.obj.entries[j].key, t->key[i], t->kl[i]) == 0) sk[t->off[i]] = 0;`,
+      `  t->hit++;`,
+      `  return true;`,
+      `}`,
+      `static void sc_tm_make_${name}(const ScrDyn *d, const ${st} *r) {`,
+      `  if (d->kind != SCR_DYN_OBJ || scr_dyn_ext(d)->hidden != NULL) return;`,
+      `  ScrDyn *p = scr_dyn_ext(d)->proto;`,
+      `  if (p == NULL || p->kind != SCR_DYN_OBJ || scr_exc_pending()) return;`,
+      `  __typeof__(sc_tm_${name}) *t = &sc_tm_${name};`,
+      `  ${st} *q = (${st} *)calloc(1, sizeof *q);`,
+      `  if (!q) return;`,
+    );
+    for (const f of fields) {
+      const key = cStringLiteral(Buffer.from(f.name, "utf8"));
+      const len = Buffer.byteLength(f.name, "utf8");
+      const m = mangleField(f.name);
+      E.walkerDefs.push(
+        `  if (!scr_dyn_obj_get(d, ${key}, ${len})) for (size_t x = 0; x < p->v.obj.len; x++) {`,
+        `    const ScrDynEntry *e = &p->v.obj.entries[x];`,
+        `    if (e->key_len != ${len} || memcmp(e->key, ${key}, ${len}) != 0) continue;`,
+        `    if (e->value->kind == SCR_DYN_NULL || e->value->kind == SCR_DYN_NUM || e->value->kind == SCR_DYN_BOOL || e->value->kind == SCR_DYN_STR) {`,
+        `      t->val[t->n] = scr_dyn_retain(e->value); t->ent[t->n] = (uint32_t)x; t->kl[t->n] = ${len}; t->key[t->n] = ${key};`,
+        `      t->off[t->n] = (uint32_t)(((const char *)&r->${m} - (const char *)r) >> 3); t->n++;`,
+        `      q->${m} = ${retainCallC(f.type, `r->${m}`)};`,
+        `    }`,
+        `    break;`,
+        `  }`,
+      );
+    }
+    E.walkerDefs.push(`  t->proto = scr_dyn_retain(p);`, `  t->rec = q;`, `  sc_tm_stat_${name}();`, `}`, ``);
+  }
+
 /** The instance view of a record target: the record reads through the instance and nothing is read at the cast. */
   function instanceViewLines(E: CEmitter, t: IrType & { kind: "record" }, shape: IrRecordShape): string[] {
     const d: string[] = [];
@@ -2914,8 +2977,20 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // Each member's emitted block, so a run of interchangeable ones becomes one loop over a table (field-loop.ts). A member on a special path
         // (an internal slot, the soft arm form) is a null entry: it ends a run.
         const buildBlocks: (FieldBlock | null)[] = [];
+        /* LAB (ram10), never lands: a template of the fields a wide record's prototype answers with a primitive. */
+        const tmFields = process.env["SCRIPTC_LAB_TMPL"] === "1" && !shape.tuple && shape.indexValue === undefined && shape.fields.length >= 100 && buildInternal.size === 0
+          ? shape.fields.filter((f) => f.type.kind === "union" && E.undefinedArmTag(f.type) >= 0 && !typeMayHoldFunc(E, f.type))
+          : [];
+        if (tmFields.length > 0) {
+          labTmplDefs(E, name, cType(t).trim(), tmFields);
+          d.push(`  uint8_t sc_sk[sizeof *r / 8 + 1];`);
+          d.push(`  __typeof__(r) sc_tmq = sc_tm_begin_${name}(d, sc_sk, sizeof sc_sk) ? sc_tm_${name}.rec : r;`);
+          d.push(`  (void)sc_tmq;`);
+        }
         for (const f of shape.fields) {
           const blockStart = d.length;
+          const tmOne = tmFields.includes(f);
+          if (tmOne) d.push(`  if (sc_sk[SC_TM_OFF(r->${mangleField(f.name)})]) { r->${mangleField(f.name)} = ${retainCallC(f.type, `SC_TM_Q(r->${mangleField(f.name)})`)}; } else {`);
           const keyLit = cStringLiteral(Buffer.from(f.name, "utf8"));
           const keyLen = Buffer.byteLength(f.name, "utf8");
           const fieldWant = cStringLiteral(Buffer.from(E.dynDesc(f.type), "utf8"));
@@ -3059,6 +3134,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
               d.push(afterChild(`    `, `${rel("r")}; `, `NULL`));
             }
             d.push(`  }`);
+            if (tmOne) d.push(`  }`);
             { buildBlocks.push(null); continue; }
           }
           // The same [[Get]]-minus-accessors read the predicate above
@@ -3108,6 +3184,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
             d.push(`    if (scr_exc_pending()) { ${rel("r")}; return NULL; }`);
           }
           d.push(`  }`);
+          if (tmOne) d.push(`  }`);
           {
             const member = mangleField(f.name);
             buildBlocks.push({
@@ -3126,6 +3203,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           }
         }
         compressFieldRuns(d, buildBlocks);
+        if (tmFields.length > 0) d.push(`  if (!sc_tm_${name}.rec) sc_tm_make_${name}(d, r);`);
         // Index-signature shapes CAPTURE undeclared keys into the overflow
         // map (width tolerance became width capture — plain shapes above
         // keep ignoring extras). dyn value types retain the checked-dynamic tree subtree
