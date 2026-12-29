@@ -26,7 +26,7 @@ import type { Lowerer } from "./lowerer.js";
 import { jsFuncValueNameOf, own } from "./lowerer.js";
 import { NARROW_FIRST } from "./surfaces.js";
 import { typeReachesItself } from "./lower-inspect.js";
-import { BOOL, CAUGHT, DYN, DYN_HANDLE_KINDS, F64, IrExpr, IrLibFn, IrStmt, IrType, REGEX, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, typeEquals, typeKey } from "../../ir/nodes.js";
+import { BOOL, CAUGHT, DYN, DYN_HANDLE_KINDS, F64, IrExpr, IrLibFn, IrStmt, IrType, REGEX, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, UNDEFINED_T, VOID, isUnitType, shapeHasAccessorSlots, typeEquals, typeKey } from "../../ir/nodes.js";
 
 /** node:assert/strict binds the loose NAMES to the strict comparisons —
  * Node's own aliasing (`strict.equal === assert.strictEqual`). */
@@ -270,12 +270,28 @@ function lowerAssertEqual(
     (a.type.kind !== b.type.kind || a.type.kind === "union") &&
     (primitiveType(a.type) || primitiveType(b.type)) &&
     boxableSide(a.type) && boxableSide(b.type);
-  if (a.type.kind === "dyn" || b.type.kind === "dyn" || againstPrimitive) {
+  // Two different static types that are both PLAIN DATA (primitives, arrays, and records of them) compare the same way under the
+  // deep forms: the tree keeps own keys, -0 and NaN, and there is no prototype, brand or identity for the copy to lose. A class
+  // instance, a Date, a Map, a Set, bytes or a function would lose one, and keep the refusal.
+  const plainData = (t: IrType, seen: Set<string>): boolean => {
+    if (t.kind === "f64" || t.kind === "string" || t.kind === "bool" || t.kind === "undefinedT" || t.kind === "nullT") return true;
+    if (t.kind === "array") return plainData(t.elem, seen);
+    if (t.kind === "union") return (L.unions.get(t.unionId)?.arms ?? [DYN]).every((arm) => plainData(arm, seen));
+    if (t.kind !== "record") return false;
+    if (seen.has(t.shapeId)) return true;
+    seen.add(t.shapeId);
+    const shape = L.shapes.get(t.shapeId);
+    if (!shape || shape.indexValue !== undefined || shape.builtin !== undefined || shape.genResult || shapeHasAccessorSlots(shape)) return false;
+    return shape.fields.every((f) => plainData(f.type, seen));
+  };
+  const plainPair = deep && !typeEquals(a.type, b.type) && plainData(a.type, new Set()) && plainData(b.type, new Set()) &&
+    L.dynConvertible(a.type) && L.dynConvertible(b.type);
+  if (a.type.kind === "dyn" || b.type.kind === "dyn" || againstPrimitive || plainPair) {
     const box = (e: IrExpr, node: ts.Expression): IrExpr => {
       if (e.type.kind === "dyn") return e;
       const k = e.type.kind;
       const ok =
-        againstPrimitive ||
+        againstPrimitive || plainPair ||
         e.kind === "unitLit" ||
         k === "f64" ||
         k === "string" ||
