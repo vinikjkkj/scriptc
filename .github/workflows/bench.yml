@@ -65,6 +65,14 @@ on:
         description: Node heap (MB) of the compiler process
         required: false
         default: "12288"
+      bins_run:
+        description: "LAB: run id (this repo) whose pace-<program>-bin artifacts the run jobs use; nothing is built"
+        required: false
+        default: ""
+      build_only:
+        description: "LAB: 1 = build (C, module map, binary), measure nothing"
+        required: false
+        default: ""
       tag:
         description: Free text echoed in the run name
         required: false
@@ -72,6 +80,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -107,6 +116,7 @@ jobs:
   build:
     name: build ${{ matrix.program }}
     needs: plan
+    if: ${{ inputs.bins_run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -182,6 +192,7 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
+          SCR_LAB_MODMAP: "1"
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - name: Lab keep the generated C
         run: ls -l bench-work/out/cand bench-work/out/cand/build; gzip -c bench-work/out/cand/build/*.c > bench-work/out/cand/program.c.gz
@@ -189,7 +200,9 @@ jobs:
         if: always()
         with:
           name: pace-${{ matrix.program }}-c
-          path: bench-work/out/cand/program.c.gz
+          path: |
+            bench-work/out/cand/program.c.gz
+            bench-work/out/cand/*.build.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -202,6 +215,7 @@ jobs:
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
+    if: ${{ !cancelled() && inputs.build_only != '1' && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
@@ -300,6 +314,8 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+          run-id: ${{ inputs.bins_run != '' && inputs.bins_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Lab tools (valgrind, strace, perf)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q valgrind strace linux-tools-common "linux-tools-$(uname -r)"
