@@ -448,8 +448,7 @@ function findSites(mod: IrModule, report: string[]): Site[] {
           if ((x.kind === "varDecl" || x.kind === "assign") && x["localId"] === root) real = varOf(x.kind === "varDecl" ? x["init"] : x["value"]) ?? real;
         });
         const uses = arrayUses(fn, real);
-        if (uses.why !== null) return miss(uses.why);
-        const keys: (string[] | null)[] = [];
+                const keys: (string[] | null)[] = [];
         for (let i = 0; i < call.args.length; i++) {
           const t = call.args[i]!.type.kind;
           const fields = fieldsOf(target, target.params[i]!.localId);
