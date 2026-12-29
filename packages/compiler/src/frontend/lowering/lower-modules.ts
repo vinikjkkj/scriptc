@@ -3417,10 +3417,40 @@ export function identifierIndexOf(sf: ts.SourceFile): Map<string, ts.Identifier[
 function* referencesTo(
   L: Lowerer, sf: ts.SourceFile, symbol: ts.Symbol, name: string,
 ): Generator<ts.Identifier> {
-  for (const id of identifierIndexOf(sf).get(name) ?? []) {
-    if (L.checker.getSymbolAtLocation(id) === symbol) yield id;
+  const ids = identifierIndexOf(sf).get(name);
+  if (ids === undefined) return;
+  let perFile = nameGroupsByChecker.get(L.checker);
+  if (perFile === undefined) nameGroupsByChecker.set(L.checker, (perFile = new WeakMap()));
+  let perName = perFile.get(sf);
+  if (perName === undefined) perFile.set(sf, (perName = new Map()));
+  let group = perName.get(name);
+  if (group === undefined) perName.set(name, (group = { resolved: 0, bySymbol: new Map() }));
+  // the identifiers already asked about come from the group, in source order; only a reader that outruns them asks about more
+  for (let i = 0; ; i++) {
+    let found = group.bySymbol.get(symbol);
+    while (found === undefined || i >= found.length) {
+      if (group.resolved >= ids.length) return;
+      const id = ids[group.resolved]!;
+      const own = L.checker.getSymbolAtLocation(id);
+      group.resolved++;
+      if (own === undefined) continue;
+      let list = group.bySymbol.get(own);
+      if (list === undefined) group.bySymbol.set(own, (list = []));
+      list.push(id);
+      if (own === symbol) found = list;
+    }
+    yield found[i]!;
   }
 }
+
+/** What referencesTo has learnt about one name of one file: how many of the name's identifiers it has asked the checker about, and those
+ * grouped by the symbol they resolve to. A name is asked for once per declaration that bears it, and a bundled module has thousands of
+ * same-named ones, so filtering all of the name's identifiers per question is quadratic. */
+interface NameGroup {
+  resolved: number;
+  bySymbol: Map<ts.Symbol, ts.Identifier[]>;
+}
+const nameGroupsByChecker = new WeakMap<ts.TypeChecker, WeakMap<ts.SourceFile, Map<string, NameGroup>>>();
 
 /** True when this module-scope binding is READ ABOVE ITS OWN DECLARATOR —
  * `predeclareForwardVar`'s own trigger, spelled for a scope that cannot
