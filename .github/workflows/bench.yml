@@ -1,10 +1,13 @@
 name: bench
-run-name: bench tmpl-ceiling ${{ inputs.tag }}
+run-name: bench ctor-view ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: compiler commit with the lab template
+        description: candidate compiler commit
+        required: true
+      base:
+        description: compiler commit of main
         required: true
       tag:
         required: false
@@ -20,6 +23,10 @@ jobs:
   rows:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [base, cand]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,8 +34,13 @@ jobs:
           sparse-checkout: tests/bench/harness
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ matrix.side == 'base' && inputs.base || inputs.target }}
           path: wt
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: candsrc
+          sparse-checkout: tests/corpus
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
@@ -37,27 +49,25 @@ jobs:
           node-version-file: wt/.node-version
       - name: Build the compiler
         run: cd wt && pnpm install --frozen-lockfile && pnpm build
-      - name: Correctness rows (node, base, template, planted defect)
+      - name: Rows against node
         run: |
           set -u
           mkdir -p rows && cd rows
-          python3 -I ../benchsrc/tests/bench/harness/tmpl-row.py row.ts
+          cp ../candsrc/tests/corpus/28400-*.ts rows.ts
+          cp ../benchsrc/tests/bench/harness/cv-probe.ts probe.ts
           cli=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
-          node row.ts > node.txt
-          SCRIPTC_CACHE_DIR=$PWD/c0 node $cli build row.ts --backend c -o base
-          SCRIPTC_CACHE_DIR=$PWD/c1 SCRIPTC_LAB_TMPL=1 node $cli build row.ts --backend c -o cand
-          SCRIPTC_CACHE_DIR=$PWD/c2 SCRIPTC_LAB_TMPL=1 SCRIPTC_LAB_TMPL_PLANT=1 node $cli build row.ts --backend c -o plant
-          for a in base cand plant; do LAB_TMPL_OUT=$PWD/$a.tm ./$a > $a.txt; echo "== $a exit $?"; diff node.txt $a.txt && echo "$a SAME AS NODE"; cat $a.tm 2>/dev/null | tail -4; done
-          echo "== node"; cat node.txt | cut -c1-200
-          grep -q 'hit [1-9]' cand.tm || { echo "the template never served a conversion"; exit 1; }
-          cmp node.txt base.txt || { echo "base differs from node"; exit 1; }
-          cmp node.txt cand.txt || { echo "template differs from node"; exit 1; }
-          cmp node.txt plant.txt && echo "plant output equals node too: a view reads the object, not the copied slot"
-          # the control is the guard's own counter: after delete+add the checked build must refuse the template, the planted one still serves it
-          last() { tail -1 $1 | sed 's/.* stale \([0-9]*\) .*/\1/'; }
-          [ "$(last cand.tm)" -gt 0 ] || { echo "the check did not refuse the stale template"; exit 1; }
-          [ "$(last plant.tm)" -eq 0 ] || { echo "planted defect did NOT fire"; exit 1; }
-          echo "rows: base and template equal node; checked build refused $(last cand.tm) conversions, planted build refused 0"
+          for p in rows probe; do
+            node $p.ts > $p.node
+            for be in c llvm; do
+              if node $cli build $p.ts --backend $be -o $p-$be > $p-$be.log 2>&1; then
+                ./$p-$be > $p-$be.txt 2>&1; echo "== ${{ matrix.side }} $p $be exit $?"
+                diff $p.node $p-$be.txt && echo "$p $be SAME AS NODE"
+              else
+                echo "== ${{ matrix.side }} $p $be BUILD FAILED"; tail -20 $p-$be.log
+              fi
+            done
+          done
+          true
   build:
     name: build ${{ matrix.program }}
     if: ${{ inputs.bin_run == '' }}
@@ -82,14 +92,18 @@ jobs:
         with:
           ref: ${{ inputs.target }}
           path: wt
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          path: wtbase
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
-      - name: Build the compiler
-        run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - name: Build both compilers
+        run: (cd wtbase && pnpm install --frozen-lockfile && pnpm build) && (cd wt && pnpm install --frozen-lockfile && pnpm build)
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
@@ -104,7 +118,6 @@ jobs:
         run: |
           set -eu
           . tests/bench/harness/env.sh
-          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
           mkdir -p $GITHUB_WORKSPACE/bins
           if [ "${{ matrix.program }}" != rest ]; then
             bash tests/bench/harness/mkbench.sh memory messaging
@@ -112,7 +125,8 @@ jobs:
           fi
           for a in base cand; do
             o=$BENCH_WORK/out/$a; mkdir -p $o
-            if [ $a = cand ]; then export SCRIPTC_LAB_TMPL=1; fi
+            if [ $a = cand ]; then d=wt; else d=wtbase; fi
+            export SCC_CLI=$GITHUB_WORKSPACE/$d/packages/cli/dist/main.js
             export SCRIPTC_CACHE_DIR=$GITHUB_WORKSPACE/scc-cache-$a
             if [ "${{ matrix.program }}" = rest ]; then
               bash tests/bench/harness/rest-build.sh c $o || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
@@ -122,7 +136,7 @@ jobs:
               cp $o/messaging-memory-c.bin $GITHUB_WORKSPACE/bins/$a.bin
             fi
             echo "== $a"; sha256sum $GITHUB_WORKSPACE/bins/$a.bin; stat -c %s $GITHUB_WORKSPACE/bins/$a.bin
-            echo "templates: $(strings $GITHUB_WORKSPACE/bins/$a.bin | grep -c '^TM sc_')"
+            echo "ctor test symbol: $(nm $GITHUB_WORKSPACE/bins/$a.bin | grep -c scr_dyn_is_ctor_instance)"
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -130,8 +144,8 @@ jobs:
           path: bins
           retention-days: 7
   run:
-    needs: [rows, build]
-    if: ${{ !cancelled() && needs.rows.result == 'success' && needs.build.result != 'failure' }}
+    needs: build
+    if: ${{ !cancelled() && needs.build.result != 'failure' }}
     name: ${{ matrix.program }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
