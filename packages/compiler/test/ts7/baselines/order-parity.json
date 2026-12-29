@@ -22195,6 +22195,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28244-assert-deep-equality-tells-a-key-holding-undefined-from-a-missing-key.ts": {
+   "order": [
+    "<repo>/tests/corpus/28244-assert-deep-equality-tells-a-key-holding-undefined-from-a-missing-key.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
