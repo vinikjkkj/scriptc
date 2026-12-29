@@ -24,16 +24,24 @@ function startup(n: number): number {
 function late(s: string): string {
   return s.toUpperCase();
 }
+function other(s: string): string {
+  return s + "?";
+}
+// called through a table at a runtime index, so no call site can inline them and each keeps its own symbol
+const pick = process.argv.length > 9 ? 1 : 0;
+const starts = [startup, steady];
+const steps = [steady, startup];
+const lates = [late, other];
 async function main(): Promise<void> {
-  console.log("boot", startup(100));
+  console.log("boot", starts[pick]!(100));
   const self = await readFile(process.argv[1]!);
   console.log("read", self.length > 0);
   console.log("child", execFileSync("/bin/echo", ["hi"]).toString().trim());
   console.log("ready");
   await new Promise<void>((r) => setTimeout(r, 1500));
   let acc = 0;
-  for (let i = 0; i < 20000000; i++) acc = (acc + steady(i)) % 1000003;
-  console.log(late("done"), acc);
+  for (let i = 0; i < 20000000; i++) acc = (acc + steps[pick]!(i)) % 1000003;
+  console.log(lates[pick]!("done"), acc);
 }
 void main();
 `;
