@@ -9,6 +9,10 @@ on:
       tag:
         required: false
         default: ''
+      preflight_only:
+        description: 'true: stop after the preflight jobs'
+        required: false
+        default: ''
       bin_run:
         description: take the built binaries of this run of the same repository
         required: false
@@ -168,7 +172,7 @@ jobs:
           retention-days: 7
   run:
     needs: preflight
-    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
+    if: ${{ !cancelled() && needs.preflight.result == 'success' && inputs.preflight_only != 'true' }}
     name: ${{ matrix.program }} ${{ matrix.size }} w${{ matrix.backlog }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
