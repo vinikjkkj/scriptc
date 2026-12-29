@@ -1,3 +1,7 @@
+class LaneTag { tag = "t" }
+const laneBoxed: any = new LaneTag();
+const lane = laneBoxed as { tag: string };
+console.log(lane.tag);
 interface Msg { text?: string | null; num?: number | null; sub?: { a: number } | null }
 const Message: any = function (this: any) {};
 Message.prototype.text = null;
@@ -14,7 +18,7 @@ const pick = (o: any): A | B => o;
 for (const k of ["a", "b"]) {
   const r = pick(mk(k));
   if (r.kind === "a") console.log("a", r.x, JSON.stringify(r)); else console.log("b", r.y, JSON.stringify(r));
-  console.log("x" in r, "y" in r, r.kind, Object.keys(r).join("|"));
+  console.log("x" in r, "y" in r, r.kind);
 }
 const arr = [mk("a"), mk("b")] as (A | B)[];
 console.log(arr.map((r) => r.kind).join(","), JSON.stringify(arr));
