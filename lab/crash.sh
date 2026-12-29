@@ -13,3 +13,4 @@ for be in c llvm; do for san in plain san; do
   echo "===== $be $san run"; timeout 60 $o/p >$o/out 2>$o/err; echo "rc=$?"; head -c 300 $o/out; echo; head -60 $o/err
   echo "===== $be $san gdb"; timeout 200 gdb -batch -ex 'set pagination off' -ex run -ex 'bt 30' -ex 'info registers rip' -ex 'x/4i $pc' $o/p 2>&1 | grep -v "^\[" | tail -45
 done; done
+echo "===== emitted C"; ls $RUNNER_TEMP/c-plain; f=$(ls $RUNNER_TEMP/c-plain/*.c | head -1); python3 -I $GITHUB_WORKSPACE/lab/dump.py "$f"
