@@ -7,6 +7,8 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { dbmOpen, dbmLine } from './dbm.mjs'
+import { cntRead, cntLine, BIN, ARMENV } from './memocnt.mjs'
 
 const exe = process.argv[2]!
 const OUT = resolve(process.argv[3] ?? '.')
@@ -44,11 +46,11 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...(KIND === 'patch' ? OFF : ENVS[arm]), ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
+    const env: NodeJS.ProcessEnv = { ...process.env, ...(KIND === 'patch' || KIND === 'proof' ? { ...ARMENV[arm as keyof typeof ARMENV], LAB_CNT: `${OUT}/cnt-${arm}` } : ENVS[arm]), ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [KIND === 'patch' && !arm.startsWith('base') ? join(resolve(exe, '..'), `arm-${arm}.bin`) : exe]
+    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [BIN[arm as keyof typeof BIN] ? join(resolve(exe, '..'), `arm-${BIN[arm as keyof typeof BIN]}.bin`) : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     const qd: Record<string, { event: number[]; cluster: number[] }> = {}
@@ -133,16 +135,19 @@ async function run(arm: string) {
     await until(async () => (await received()) >= inbound, 30000, 'warm received')
     await sleep(15000)
 
-    const idleS = KIND === 'ctl' ? 180 : KIND === 'patch' ? 1 : 30
+    const idleS = KIND === 'ctl' ? 180 : KIND === 'patch' || KIND === 'proof' ? 1 : 30
     window = 'idle'
     const idle0 = sample()
     await sleep(idleS * 1000)
     const idle1 = sample()
 
-    const winS = KIND === 'patch' ? 150 : KIND === 'ctl' || KIND === 'trace' ? 40 : GAP >= 5000 ? 150 : 120
+    const winS = KIND === 'patch' ? 150 : KIND === 'proof' ? 30 : KIND === 'ctl' || KIND === 'trace' ? 40 : GAP >= 5000 ? 150 : 120
     firstContact = 0
     const before = inbound
     window = 'pace'
+    const dbm = await dbmOpen(mysql)
+    const dbA = await dbm.snap()
+    const cA = cntRead(`${OUT}/cnt-${arm}`)
     const a = sample()
     const rss: number[] = [a.rss]
     const timer = setInterval(() => { try { rss.push(sample().rss) } catch {} }, 5000)
@@ -155,11 +160,15 @@ async function run(arm: string) {
     }
     clearInterval(timer)
     const b = sample()
+    const cB = cntRead(`${OUT}/cnt-${arm}`)
+    console.log(dbmLine(arm, dbm.diff(dbA, await dbm.snap(), n), await dbm.tables(db)))
+    console.log(cntLine(arm, cA, cB, n))
+    await dbm.close()
     if (st) { const done = new Promise((res) => st!.on('exit', res)); st.kill('SIGINT'); await done; writeFileSync(`${OUT}/marks-${arm}.json`, JSON.stringify(marks)) } // our own child
     window = 'after'
     await sleep(2500)
     const quiet = sample().rss
-    await sleep(KIND === 'patch' ? 500 : 57500)
+    await sleep(KIND === 'patch' || KIND === 'proof' ? 500 : 57500)
     const after = sample()
     window = ''
     const delivered = DIR === 'recv' ? (await received()) - before : n
@@ -181,10 +190,9 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const PATCH = ['base', 'base2', 'g', 'ab', 'h']
-const arms = KIND === 'patch' ? PATCH : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
+const PATCH = ['base', 'base2', 'm', 'm2', 'node']
+const arms = KIND === 'patch' ? PATCH : KIND === 'proof' ? ['p', 'pplant', 'm0'] : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-const turn = KIND === 'patch' ? [...arms.slice((REP * 2) % arms.length), ...arms.slice(0, (REP * 2) % arms.length)] : arms
-for (const a of REP % 2 ? turn : [...turn].reverse()) runs.push(await run(a))
+for (const a of arms.map((_, i) => arms[(i + REP - 1) % arms.length]!)) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)

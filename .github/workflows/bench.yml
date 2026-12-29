@@ -108,7 +108,7 @@ jobs:
     name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -182,21 +182,19 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
-          DUMP: "1"
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: pace-${{ matrix.program }}-bin
           path: |
-            bench-work/out/cand/dump/*
+            bench-work/out/cand/*.bin
           if-no-files-found: error
           retention-days: 14
 
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
-    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
@@ -207,9 +205,8 @@ jobs:
         gap: ["1000"]
         dir: [send]
         kind: [patch]
-        exclude:
-          - { kind: ctl, rep: 2 }
-          - { kind: ctl, rep: 3 }
+        include:
+          - { program: "${{ inputs.programs }}", rep: 1, gap: "1000", dir: send, kind: proof }
     services:
       redis:
         image: redis:8
@@ -217,18 +214,6 @@ jobs:
           - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -304,6 +289,11 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+      - name: MySQL
+        run: |
+          docker run -d --name mysql -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=zapo_test -p 3306:3306 mysql:8.4 --performance-schema-max-sql-text-length=65536
+          for i in $(seq 90); do docker exec mysql mysqladmin ping -h 127.0.0.1 --silent && break; sleep 2; done
+          docker exec mysql mysql -h127.0.0.1 -uroot -e 'SELECT @@performance_schema_max_sql_text_length, @@max_prepared_stmt_count'
       - name: Lab pace (run)
         working-directory: benchsrc
         env:
