@@ -45,6 +45,16 @@ note_build() { # <arm> <rc> <build log>
   fi
   BUILDS+=("BUILD $1 rc=$2 errors=${n:-0}${first:+ ${first:0:300}}")
 }
+# THE CALL REUSE PASS MUST NOT GO QUIET. REST and messaging-mysql are the programs it exists for: when the candidate tree has the pass
+# (ir/call-reuse.ts), the plain build of each must report at least one site. Anything else fails the job: zero, "off", or no line at all.
+# A tree without the pass is not judged. Positive control: extra_env SCRIPTC_CALLREUSE=0 (the pass prints nothing) fails the job.
+export SCRIPTC_CALLREUSE=${SCRIPTC_CALLREUSE:-report}
+reuse_guard() { # <side> <build log>
+  [ "$1" = cand ] && [ -f "$WT_DIR/packages/compiler/src/ir/call-reuse.ts" ] || return 0
+  grep -h "^CALLREUSE \(off\|summary\)" "$2" || true
+  grep -qE "^CALLREUSE summary sites=[1-9]" "$2" && return 0
+  FAILED=1; BUILDS+=("CALLREUSE $program: the pass reports no site in a program that has them")
+}
 plant_of() { [ "${PLANT_BUILD_FAIL:-}" = "$1" ] && echo "--planted-build-failure" || true; }
 finish() {
   local st=$? lines
@@ -61,6 +71,7 @@ if [ "$program" = rest ]; then
     o=$BENCH_WORK/out/$side
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="$(plant_of $side)" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o"
     note_build "$side" $? "$o/zapo-rest-mysql-$BACKEND.build.log"
+    reuse_guard "$side" "$o/zapo-rest-mysql-$BACKEND.build.log"
     [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ] && arms+=("$side:$o/zapo-rest-mysql-$BACKEND.bin")
     if [ "$LAYOUT" = order ] && [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ]; then
       SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -prof
@@ -94,6 +105,7 @@ for side in "${sides[@]}"; do
     suffix=""; [ "$v" = census ] && suffix="-census"
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="$(plant_of $side)" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" "$v"
     note_build "$side/$v" $? "$o/messaging-$store-$BACKEND$suffix.build.log"
+    [ "$store/$v" = mysql/plain ] && reuse_guard "$side" "$o/messaging-$store-$BACKEND$suffix.build.log"
     f=$o/messaging-$store-$BACKEND$suffix.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side$suffix:$f"); }
   done
   plain=$o/messaging-$store-$BACKEND.bin
