@@ -43,7 +43,7 @@ jobs:
             tests/perf/dyncensus
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ matrix.kind == 'split' && matrix.program || inputs.target }}
           path: wt
       - uses: actions/checkout@v4
         if: ${{ inputs.base != '' }}
@@ -64,12 +64,12 @@ jobs:
             ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD )
           done
       - uses: actions/cache@v4
-        if: ${{ matrix.kind != 'small' }}
+        if: ${{ matrix.kind != 'small' && matrix.kind != 'split' }}
         with:
           path: ~/.cache/scriptc/provenance
           key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
       - name: Fetch the zapo tree and the app dependencies
-        if: ${{ matrix.kind != 'small' }}
+        if: ${{ matrix.kind != 'small' && matrix.kind != 'split' }}
         working-directory: benchsrc
         env:
           GITHUB_TOKEN: ${{ github.token }}

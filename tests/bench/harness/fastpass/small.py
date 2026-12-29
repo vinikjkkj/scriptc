@@ -1,10 +1,12 @@
 # LAB ONLY: are small programs slower? env WT (candidate), WT_BASE, OUT. Emission only, PAIRS triples of base/cand/base2 in all six orders,
 # then one whole build per arm for the emitted text.
-import hashlib, itertools, os, random, shutil, statistics as st, subprocess, sys, time
+import hashlib, itertools, json, os, random, shutil, statistics as st, subprocess, sys, time
 
 H = os.path.dirname(os.path.abspath(__file__))
 WT, BASE, OUT = os.environ["WT"], os.environ["WT_BASE"], os.environ["OUT"]
-PAIRS = 20
+PAIRS = int(os.environ.get("PAIRS", "20"))
+BACKENDS = os.environ.get("SMALL_BACKENDS", "c llvm").split()
+ONLY = os.environ.get("SMALL_PROGRAMS", "").split()
 work = os.path.join(OUT, "small")
 os.makedirs(work, exist_ok=True)
 corpus = os.path.join(BASE, "tests", "corpus")
@@ -40,8 +42,39 @@ def ci(xs):
 
 orders = list(itertools.permutations(["base", "cand", "base2"]))
 trees = {"base": BASE, "cand": WT, "base2": BASE}
-for be in ["c", "llvm"]:
+if ONLY:
+    PROGRAMS = [p for p in PROGRAMS if p[0] in ONLY]
+
+def profile(tree, cwd, entry, be, runs=20):
+    """Where the start-up of one small build goes: sampled time under installNodeChildReads and inside node-child-reads.js, mean of `runs`."""
+    totals = {"all": 0.0, "install": 0.0, "childReadsSelf": 0.0}
+    for i in range(runs):
+        d = os.path.join(work, "prof")
+        shutil.rmtree(d, ignore_errors=True)
+        argv = ["node", "--cpu-prof", "--cpu-prof-interval=50", "--cpu-prof-dir=" + d, "--import", os.path.join(H, "emitonly.mjs"),
+                os.path.join(tree, "packages/cli/dist/main.js"), "build", entry, "--backend", be, "-o", os.path.join(work, "x.bin")]
+        subprocess.run(argv, cwd=cwd, env=env, check=True, capture_output=True)
+        for f in os.listdir(d):
+            prof = json.load(open(os.path.join(d, f)))
+            nodes = {n["id"]: n for n in prof["nodes"]}
+            parent = {c: n["id"] for n in prof["nodes"] for c in n.get("children", [])}
+            for s, dt in zip(prof["samples"], prof["timeDeltas"]):
+                frame = nodes[s]["callFrame"]
+                totals["all"] += max(dt, 0)
+                if frame["url"].endswith("node-child-reads.js"):
+                    totals["childReadsSelf"] += max(dt, 0)
+                j = s
+                while j:
+                    if nodes[j]["callFrame"]["functionName"] == "installNodeChildReads":
+                        totals["install"] += max(dt, 0)
+                        break
+                    j = parent.get(j)
+    print("SMALLPROF " + be + " " + " ".join(f"{k}_ms={v / runs / 1000:.2f}" for k, v in totals.items()))
+
+for be in BACKENDS:
     for name, cwd, entry in PROGRAMS:
+        if os.environ.get("PROF"):
+            profile(WT, cwd, entry, be)
         for arm in ["base", "cand"]:
             run(trees[arm], cwd, entry, be, ["-o", os.path.join(work, "warm.bin")], True)
         rows = []

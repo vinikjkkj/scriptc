@@ -7,6 +7,7 @@ set -u
 H=$(cd "$(dirname "$0")" && pwd); . "$H/../env.sh"
 program=${1:?program}; kind=${2:?kind}
 BE=${BACKEND:-c}; O=$BENCH_WORK/fp; mkdir -p "$O"
+if [ "$kind" = split ]; then OUT=$O PAIRS=42 SMALL_PROGRAMS=hello SMALL_BACKENDS=$REP PROF=1 python3 "$H/small.py" 2>&1 | tee "$O/split.log"; exit "${PIPESTATUS[0]}"; fi
 if [ "$kind" = small ]; then OUT=$O python3 "$H/small.py" 2>&1 | tee "$O/small.log"; exit "${PIPESTATUS[0]}"; fi
 if [ "$program" = rest ]; then
   R=$BENCH_WORK/rest; mkdir -p "$R"
