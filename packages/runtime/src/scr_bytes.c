@@ -2006,9 +2006,16 @@ double scr_bytes_write_str(ScrBytes *b, const ScrStr *s, const ScrStr *enc,
   } else {
     budget = remaining;
   }
-  ScrBytes *encd = scr_bytes_from_str(s, enc);
-  size_t k = encd->len < budget ? encd->len : budget;
-  if (k < encd->len) {
+  /* utf8 storage IS the bytes: write from the string itself. The other encodings (the branches of scr_bytes_from_str) need their own buffer. */
+  ScrBytes *encd = NULL;
+  if (scr_enc_is(enc, "latin1") || scr_enc_is(enc, "ascii") || scr_enc_is(enc, "utf16le") || scr_enc_is(enc, "hex") || scr_enc_is(enc, "base64") ||
+      scr_enc_is(enc, "base64url")) {
+    encd = scr_bytes_from_str(s, enc);
+  }
+  const uint8_t *src = encd != NULL ? encd->data : (const uint8_t *)s->data;
+  size_t slen = encd != NULL ? encd->len : s->len;
+  size_t k = slen < budget ? slen : budget;
+  if (k < slen) {
     if (scr_enc_is(enc, "utf16le")) {
       k -= k % 2;
     } else if (!scr_enc_is(enc, "hex") && !scr_enc_is(enc, "base64") &&
@@ -2016,16 +2023,16 @@ double scr_bytes_write_str(ScrBytes *b, const ScrStr *s, const ScrStr *enc,
                !scr_enc_is(enc, "ascii")) {
       /* utf8: back off a split multi-byte sequence (whole chars only). */
       size_t lead = k;
-      while (lead > 0 && (encd->data[lead] & 0xc0) == 0x80) lead--;
+      while (lead > 0 && (src[lead] & 0xc0) == 0x80) lead--;
       if (lead < k) {
-        uint8_t l = encd->data[lead];
+        uint8_t l = src[lead];
         size_t need = (l & 0xf8) == 0xf0 ? 4 : (l & 0xf0) == 0xe0 ? 3 : (l & 0xe0) == 0xc0 ? 2 : 1;
         if (lead + need > k) k = lead;
       }
     }
   }
-  memcpy(b->data + o, encd->data, k);
-  scr_bytes_release(encd);
+  memcpy(b->data + o, src, k);
+  if (encd != NULL) scr_bytes_release(encd);
   return (double)k;
 }
 
