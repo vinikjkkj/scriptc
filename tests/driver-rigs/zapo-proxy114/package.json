@@ -5,7 +5,10 @@
     "https-proxy-agent": "7.0.6",
     "socks-proxy-agent": "8.0.5",
     "ws": "8.21.0",
-    "zapo-js": "1.14.0"
+    "zapo-js": "1.14.0",
+    "@zapo-js/store-mysql": "1.4.0",
+    "mysql2": "3.24.6",
+    "sql-escaper": "1.9.0"
   },
   "devDependencies": {
     "@types/node": "26.6.6",

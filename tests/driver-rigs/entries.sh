@@ -40,6 +40,8 @@ case "${base%-llvm}" in
                     cp -f "$here/zapo-proxy/zapo-shared.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
   zapo-proxy114shared|zapo-proxy114long|zapo-proxy114held|zapo-proxy114heldnp) entry=zapo-proxy114/zapo-shared.ts; extra=(--npm-static ws)
                     cp -f "$here/zapo-proxy/zapo-shared.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
+  zapo-proxy114longmy|zapo-proxy114longmy-llvm) entry=zapo-proxy114/zapo-longmy.ts; extra=(--npm-static ws --npm-static mysql2)
+                    cp -f "$here/zapo-proxy/zapo-longmy.ts" "$here/zapo-proxy/zapo-shared.ts" "$here/zapo-proxy/tsconfig.json" "$here/zapo-proxy/zapo-proxy.ts" "$here/zapo-proxy/zapo-userform.ts" "$here/zapo-proxy/zapo-userperf.ts" "$here/zapo-proxy114/" ;;
   # http-, https- and socks-proxy-agent, one probe per package and major, ws and media each, beside Node.
   agents)           entry=proxy-agents;        extra=() ;;
   # corpus rows (rows.txt) on Node, C and LLVM, and the order-parity baselines still missing.

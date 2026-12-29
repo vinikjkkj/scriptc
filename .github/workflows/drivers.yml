@@ -51,7 +51,7 @@ jobs:
               agents|agents-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               rows|hang) out+=("\"$d\"") ;;
               zapo-wire|zapo-wire-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
-              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm|zapo-proxyuser|zapo-proxyuser-llvm|zapo-proxy114user|zapo-proxy114user-llvm|zapo-proxyperf|zapo-proxyperf-llvm|zapo-proxy114perf|zapo-proxy114cuts|zapo-proxy114perf-llvm|zapo-proxy114shared|zapo-proxy114shared-llvm|zapo-proxy114leak|zapo-proxy114leak-asan|zapo-proxy114long|zapo-proxy114held|zapo-proxy114heldnp) out+=("\"$d\""); runs+=("\"$d\"") ;;
+              zapo-proxy|zapo-proxy-llvm|zapo-proxy114|zapo-proxy114-llvm|zapo-proxyuser|zapo-proxyuser-llvm|zapo-proxy114user|zapo-proxy114user-llvm|zapo-proxyperf|zapo-proxyperf-llvm|zapo-proxy114perf|zapo-proxy114cuts|zapo-proxy114perf-llvm|zapo-proxy114shared|zapo-proxy114shared-llvm|zapo-proxy114leak|zapo-proxy114leak-asan|zapo-proxy114long|zapo-proxy114held|zapo-proxy114heldnp|zapo-proxy114longmy|zapo-proxy114longmy-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               mysql2-connect|pg-connect|mysql2-roundtrip|pg-roundtrip|mysql2-pool|mysql2-pool-refused|mysql2-pool-refused-llvm|ioredis-roundtrip|ioredis-roundtrip-llvm|mysql2-execunion|mysql2-execunion-llvm|mysql2-connect-llvm|pg-connect-llvm|mysql2-roundtrip-llvm|pg-roundtrip-llvm|mysql2-pool-llvm) out+=("\"$d\""); runs+=("\"$d\"") ;;
               *) echo "unknown driver: $d"; exit 1 ;;
             esac
