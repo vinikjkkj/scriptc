@@ -2359,10 +2359,11 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     return name;
   }
 
-/** The instance view of a record target: the record reads through the instance and nothing is read at the cast. */
+/** The instance view of a record target: the record reads through the instance and nothing is read at the cast. An instance is a boxed class
+ * instance or an object a constructor function built (scr_dyn_is_ctor_instance). */
   function instanceViewLines(E: CEmitter, t: IrType & { kind: "record" }, shape: IrRecordShape): string[] {
     const d: string[] = [];
-    d.push(`  if (d->kind == SCR_DYN_OBJINST) {`);
+    d.push(`  if (d->kind == SCR_DYN_OBJINST || scr_dyn_is_ctor_instance(d)) {`);
     d.push(`    ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`);
     d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
     if (shape.tostr) d.push(`    r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(d);`);

@@ -1403,6 +1403,16 @@ export class LlDyn {
     return name;
   }
 
+  /** The C twin's instanceViewLines test: `%d` is a boxed class instance (`isInst`) or was built by a constructor function. */
+  private takesViewNow(B: BlockBuilder, isInst: string): string {
+    this.host.declare(`declare zeroext i1 @scr_dyn_is_ctor_instance(ptr)`);
+    const ctor = B.tmp();
+    B.line(`${ctor} = call zeroext i1 @scr_dyn_is_ctor_instance(ptr %d)`);
+    const either = B.tmp();
+    B.line(`${either} = or i1 ${isInst}, ${ctor}`);
+    return either;
+  }
+
   /** The C twin's instanceViewLines: ends the current block by returning the view of `%d`. */
   private emitInstanceView(B: BlockBuilder, t: IrType & { kind: "record" }, shape: IrRecordShape): void {
     const host = this.host;
@@ -1479,7 +1489,7 @@ export class LlDyn {
       B.line(`${isInst} = icmp eq i32 ${this.kindOf(B, "%d")}, ${DK.OBJINST}`);
       const lView = B.newLabel("dcr.vl");
       const lPlain = B.newLabel("dcr.ve");
-      B.condBr(isInst, lView, lPlain);
+      B.condBr(this.takesViewNow(B, isInst), lView, lPlain);
       B.startBlock(lView);
       this.emitInstanceView(B, t, this.host.recordsById.get(t.shapeId)!);
       B.startBlock(lPlain);
@@ -2096,7 +2106,7 @@ export class LlDyn {
           if (!soft && this.takesInstanceView(shape)) {
             const lLazy = B.newLabel("dcr.vl");
             const lEager = B.newLabel("dcr.ve");
-            B.condBr(isInst, lLazy, lEager);
+            B.condBr(this.takesViewNow(B, isInst), lLazy, lEager);
             B.startBlock(lLazy);
             this.emitInstanceView(B, t, shape);
             B.startBlock(lEager);
