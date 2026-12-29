@@ -3961,7 +3961,7 @@ static void scr_http_idle_data(void *ctx, const char *buf, size_t n) {
   scr_http_idle_evict((ScrHttpIdle *)ctx); /* a server speaking on an idle connection */
 }
 
-static void scr_http_idle_gone(void *ctx) { ScrHttpIdle *e = (ScrHttpIdle *)ctx; if (e->listed) scr_net_sock_destroy(e->sock); } /* PLANT */
+static void scr_http_idle_gone(void *ctx) { (void)ctx; } /* PLANT */
 
 static bool scr_http_idle_err(void *ctx, ScrStr *msg) {
   (void)msg;
@@ -3997,7 +3997,7 @@ static void scr_http_idle_add(ScrNetSocket *sock /*moves*/, ScrStr *key /*borrow
   for (const ScrHttpIdle *k = scr_http_idle; k != NULL; k = k->next) {
     if (k->key->len == key->len && memcmp(k->key->data, key->data, key->len) == 0) same++;
   }
-  if (same >= SCR_HTTP_IDLE_PER_NAME || scr_net_sock_destroyed(sock)) {
+  if (same >= SCR_HTTP_IDLE_PER_NAME) { /* PLANT */
     scr_net_sock_destroy(sock);
     scr_net_sock_release(sock);
     return;
