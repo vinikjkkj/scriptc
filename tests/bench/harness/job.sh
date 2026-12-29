@@ -39,11 +39,11 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ] && [ -n "${WT_BASE_DIR:-}" ]; then
     SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/base" || exit 1
-    cp "$BENCH_WORK/out/base/zapo-rest-mysql-$BACKEND.bin" "$o/r10.bin" || exit 1
+    cp "$BENCH_WORK/out/base/zapo-rest-mysql-$BACKEND.bin" "$o/base.bin" || exit 1
   fi
   [ "$PACE" = build ] && exit 0
   bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
-  if [ -f "$o/r10.bin" ]; then chmod +x "$o/r10.bin"; export R10_BIN=$o/r10.bin; fi
+  if [ -f "$o/base.bin" ]; then chmod +x "$o/base.bin"; export BASE_BIN=$o/base.bin; fi
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 if [ -n "${PACE:-}" ]; then
@@ -54,11 +54,11 @@ if [ -n "${PACE:-}" ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
     if [ -n "${WT_BASE_DIR:-}" ]; then
       SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1
-      cp "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "$o/r10.bin" || exit 1
+      cp "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "$o/base.bin" || exit 1
     fi
     exit 0
   fi
-  if [ -f "$o/r10.bin" ]; then chmod +x "$o/r10.bin"; export R10_BIN=$o/r10.bin; fi
+  if [ -f "$o/base.bin" ]; then chmod +x "$o/base.bin"; export BASE_BIN=$o/base.bin; fi
   bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
   $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
