@@ -66,6 +66,20 @@ if [ -n "${ORDER:-}" ]; then
     elif [ "$SIDE" = rec ]; then
       # the recorder path: a plain build that keeps its program objects, the training run under ptrace, a second link
       cc -O2 -Wall -o "$ART/scr_record" "$BENCH_DIR/harness/scr_record.c" || exit 1
+      # positive control of the recorder, before anything long: five functions, each run once where it could be missed
+      cc -O2 -Wall -pthread -ffunction-sections -o "$ART/rec_control" "$BENCH_DIR/harness/rec_control.c" || exit 1
+      for arm in fixed old; do
+        ( cd "$ART"; if [ $arm = old ]; then export SCR_RECORD_OLD=1; fi; CTL_DROP=1 ./scr_record ctl-$arm.log ctl.pid 500 ./rec_control > ctl-$arm.out 2>&1 & p=$!
+          for i in $(seq 200); do grep -q CTL-WARM ctl-$arm.out 2>/dev/null && break; sleep 0.05; done; kill -USR1 "$(cat ctl.pid)"; wait $p ) || { cat "$ART/ctl-$arm.out"; echo "CTL $arm failed"; exit 1; }
+        nm --defined-only "$ART/rec_control" > "$ART/ctl.nm"
+        for f in ctl_at_start ctl_second_epoch ctl_on_thread ctl_in_coroutine ctl_after_text_drop ctl_never; do
+          off=$(awk -v n=$f '$3==n{sub(/^0+/,"",$1); print $1}' "$ART/ctl.nm"); [ -n "$off" ] || { echo "CTL no symbol $f"; exit 1; }
+          got=$(awk -v o=$off '$1==o{print "epoch="$2}' "$ART/ctl-$arm.log"); echo "CTL $arm $f ${got:-MISSING}"
+          eval "ctl_${arm}_$f=\${got:-MISSING}"
+        done
+      done
+      [ "$ctl_fixed_ctl_at_start" = epoch=0 ] && [ "$ctl_fixed_ctl_on_thread" = epoch=0 ] && [ "$ctl_fixed_ctl_in_coroutine" = epoch=0 ] && [ "$ctl_fixed_ctl_second_epoch" = epoch=1 ] && [ "$ctl_fixed_ctl_after_text_drop" = epoch=1 ] && [ "$ctl_fixed_ctl_never" = MISSING ] || { echo "CTL the recorder misses"; exit 1; }
+      [ "$ctl_old_ctl_second_epoch" = MISSING ] || [ "$ctl_old_ctl_after_text_drop" = MISSING ] || { echo "CTL the control does not fire: the old arm missed nothing"; exit 1; }
       export SCRIPTC_UNIT_CACHE=$BENCH_WORK/units
       if [ "$program" = rest ]; then entrydir=$BENCH_WORK/rest; bin=$o/zapo-rest-mysql-$BACKEND.bin; else entrydir=$TREE/packages/fake-server/bench-messaging-$store; bin=$o/messaging-$store-$BACKEND.bin; fi
       SECONDS=0; SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand plain_build cand "$o" || { why; exit 1; }; t_plain=$SECONDS

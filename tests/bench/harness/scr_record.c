@@ -32,6 +32,8 @@ static uint64_t base;
 static int memfd = -1;
 static uint32_t epoch, window = 1, seq;
 static unsigned long traps, rearms;
+/* the program gives idle text pages back (madvise), and a written page then reads as the file again: every arm writes every entry */
+static int old_arm; /* SCR_RECORD_OLD=1: the arm that only rewrites what trapped, the control of that */
 static volatile sig_atomic_t got_usr1, got_alarm, got_term;
 
 static void die(const char *what) {
@@ -104,7 +106,7 @@ static void poke(int fd, uint64_t off, uint8_t byte) {
 static void arm_all(void) {
   const uint8_t int3 = 0xCC;
   for (size_t k = 0; k < nfns; k++)
-    if (!fns[k].armed) { poke(memfd, fns[k].off, int3); fns[k].armed = 1; }
+    if (!old_arm || !fns[k].armed) { poke(memfd, fns[k].off, int3); fns[k].armed = 1; }
 }
 
 /* a fork child has its own copy of the armed text: give it the program back */
@@ -162,6 +164,7 @@ int main(int argc, char **argv) {
   if (argc < 5) { fprintf(stderr, "usage: scr_record <log> <pidfile> <window-ms> <program> [args...]\n"); return 2; }
   const char *log = argv[1], *pidfile = argv[2], *prog = argv[4];
   long window_ms = strtol(argv[3], NULL, 10);
+  old_arm = getenv("SCR_RECORD_OLD") != NULL;
   Elf64_Ehdr eh;
   load_symbols(prog, &eh);
 
@@ -181,6 +184,7 @@ int main(int argc, char **argv) {
   if (child < 0) die("fork");
   if (child == 0) {
     if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) != 0) die("ptrace is not allowed here");
+    if (!old_arm) setenv("SCR_TEXT_DROP", "0", 1); /* the training run keeps its pages; the shipped program is not touched */
     execv(prog, argv + 4);
     die(prog);
   }

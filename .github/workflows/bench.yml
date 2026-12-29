@@ -361,6 +361,7 @@ jobs:
           sha256sum "$o/$n.bin" "$o/$n-ordered.bin" "$o/$n-rec.bin"
           a=bench-work/artifacts/order.txt; b=bench-work/artifacts/order-rec.txt
           if [ -f $a ] && [ -f $b ]; then grep -vE "^\s*(#|$)" $a | sort -u > /tmp/a; grep -vE "^\s*(#|$)" $b | sort -u > /tmp/b; echo "ORDERSETS pgo=$(wc -l < /tmp/a) rec=$(wc -l < /tmp/b) both=$(comm -12 /tmp/a /tmp/b | wc -l)"; fi
+          if [ -f $a ] && [ -f $b ]; then chmod +x "$o/$n.bin"; python3 -I benchsrc/tests/bench/harness/ordersets.py "$o/$n.bin" $a $b; fi
           ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
       - name: Tools (bpftrace for the fault counts)
         run: |
@@ -501,6 +502,7 @@ jobs:
           sha256sum "$o/$n.bin" "$o/$n-ordered.bin" "$o/$n-rec.bin"
           a=bench-work/artifacts/order.txt; b=bench-work/artifacts/order-rec.txt
           if [ -f $a ] && [ -f $b ]; then grep -vE "^\s*(#|$)" $a | sort -u > /tmp/a; grep -vE "^\s*(#|$)" $b | sort -u > /tmp/b; echo "ORDERSETS pgo=$(wc -l < /tmp/a) rec=$(wc -l < /tmp/b) both=$(comm -12 /tmp/a /tmp/b | wc -l)"; fi
+          if [ -f $a ] && [ -f $b ]; then chmod +x "$o/$n.bin"; python3 -I benchsrc/tests/bench/harness/ordersets.py "$o/$n.bin" $a $b; fi
           ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
       - name: Tools (bpftrace for the fault counts)
         run: |
