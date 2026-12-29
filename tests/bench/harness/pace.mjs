@@ -35,11 +35,13 @@ function sample(pid) {
   const rss = Number(readFileSync(`/proc/${pid}/status`, 'utf8').match(/^VmRSS:\s+(\d+)/m)[1])
   return { at: Date.now(), rss, hwm, sched: ns / 1e6, user: Number(a[11]) * 10, sys: Number(a[12]) * 10, minflt: Number(a[7]), majflt: Number(a[9]), ctxv, ctxn, threads }
 }
-async function run(arm, { idle, win, stats, perf, after = 60 }) {
+async function run(arm, { idle, win, stats, perf, vg, trace, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
   const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
-  const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const [c2, a2] = vg && arm !== 'node' ? ['valgrind', ['--tool=callgrind', '--instr-atstart=no', `--callgrind-out-file=${out}/cg.${arm}`, cmd, ...args]] : [cmd, args]
+  let tracer
+  const p = spawn(c2, a2, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {} }
   const db = await dbOpen(store); const snaps = []
   let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
@@ -64,16 +66,22 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       if (m[2] === 'begin') {
         cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, 5000)
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
+        if (vg && cur === 'pace' && arm !== 'node') console.log('vg on', spawnSync('callgrind_control', ['-i', 'on', String(p.pid)], { stdio: 'inherit' }).status)
+        if (trace && cur === 'pace') tracer = spawn('strace', ['-f', '-c', '-S', 'calls', '-o', `${out}/strace-${arm}.txt`, '-p', String(p.pid)], { stdio: 'inherit' })
         if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.end = x }))
         clearInterval(timer); take(); cur = null
         if (rec) rec.kill('SIGINT') // our own child
+        if (tracer) tracer.kill('SIGINT') // our own child
+        if (vg && arm !== 'node' && msgs > 0 && r.windows.pace?.length > 1) console.log('vg off', spawnSync('callgrind_control', ['-i', 'off', String(p.pid)], { stdio: 'inherit' }).status)
       }
     }
   })
   const code = await new Promise((res) => p.on('exit', (c, s) => res(c ?? s)))
   clearInterval(timer)
+  if (tracer && tracer.exitCode === null && tracer.signalCode === null) await new Promise((res) => tracer.on('exit', res))
+  if (tracer) console.log(`STRACE ${arm}\n` + readFileSync(`${out}/strace-${arm}.txt`, 'utf8'))
   if (rec) { if (rec.exitCode === null && rec.signalCode === null) await new Promise((res) => rec.on('exit', res)); spawnSync('bash', ['-c', `perf script -i ${out}/perf-${arm}.data 2>/dev/null | gzip > ${out}/perf-${arm}.script.gz; rm ${out}/perf-${arm}.data`], { stdio: 'inherit' }) }
   r.exit = code
   if (db) { await Promise.all(snaps); r.db.rows = await db.rows(); await db.close() }
@@ -96,7 +104,13 @@ const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
-if (KIND === 'perf') {
+if (KIND === 'vg') {
+  runs.push(await run('none', { idle: 0, win: 150, vg: true, after: 5 }))
+  const a = spawnSync('callgrind_annotate', [`${out}/cg.none`], { encoding: 'utf8', maxBuffer: 1 << 28 })
+  console.log(a.stdout.split('\n').slice(0, 60).join('\n'))
+} else if (KIND === 'strace') {
+  for (const a of ['none', 'all', 'node']) runs.push(await run(a, { idle: 0, win: 100, trace: true, after: 5 }))
+} else if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))

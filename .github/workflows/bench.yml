@@ -183,6 +183,13 @@ jobs:
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - name: Lab keep the generated C
+        run: gzip -c bench-work/out/cand/build/*.c > bench-work/out/cand/program.c.gz
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pace-${{ matrix.program }}-c
+          path: bench-work/out/cand/program.c.gz
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -201,22 +208,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: ${{ fromJSON(inputs.tag == 'proof' && '[1]' || '[1,2,3]') }}
-        gap: ${{ fromJSON(inputs.tag == 'proof' && '["1000"]' || '["1000","5000"]') }}
+        rep: [1]
+        gap: ["1000"]
         dir: [send, recv]
-        kind: ${{ fromJSON(inputs.tag == 'proof' && '["est","first"]' || '["est","perf","first"]') }}
-        exclude:
-          - { kind: perf, gap: "5000" }
-          - { kind: perf, rep: 2 }
-          - { kind: perf, rep: 3 }
-          - { kind: first, gap: "5000" }
-          - { kind: first, rep: 2 }
-          - { kind: first, rep: 3 }
-          - { kind: first, dir: recv }
-          - { kind: first, program: messaging-mysql }
-          - { kind: first, program: messaging-redis }
-          - { kind: first, program: messaging-postgres }
-          - { kind: first, program: messaging-sqlite }
+        kind: [vg, strace]
     services:
       redis:
         image: redis:8
@@ -305,6 +300,10 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+      - name: Lab tools (valgrind, strace)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q valgrind strace
+          sudo sysctl -w kernel.yama.ptrace_scope=0
       - name: Lab pace (run)
         working-directory: benchsrc
         env:
@@ -324,6 +323,8 @@ jobs:
           path: |
             bench-work/result/runs.json
             bench-work/result/*.script.gz
+            bench-work/result/cg.*
+            bench-work/result/strace-*
             bench-work/result-summary.txt
           if-no-files-found: ignore
           retention-days: 14
