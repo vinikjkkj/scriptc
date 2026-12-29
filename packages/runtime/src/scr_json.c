@@ -1897,6 +1897,14 @@ static const ScrCtorDesc *scr_ctor_find(const ScrDyn *p) {
   return NULL;
 }
 
+/* An object a constructor function built: its [[Prototype]] is the object one of the program's functions minted as `F.prototype`. A literal, a
+ * JSON.parse result and a null-prototype object have no such prototype. The record builders take such an object as they take a class instance. */
+bool scr_dyn_is_ctor_instance(const ScrDyn *d) {
+  if (d->kind != SCR_DYN_OBJ) return false;
+  const ScrDyn *p = scr_dyn_ext(d)->proto;
+  return p != NULL && scr_ctor_find(p) != NULL;
+}
+
 /* The implicit `constructor` was deleted off this prototype. The ENTRY
  * stays — it carries the closure teardown contract — and only the
  * ownership bit moves; scr_dyn_minted_proto_has_ctor is what reads it.
