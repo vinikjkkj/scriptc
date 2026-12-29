@@ -384,7 +384,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "cr.hit": { argTypes: [DYN, F64], result: DYN },
   "cr.enter": { argTypes: [], result: F64 },
   "cr.leave": { argTypes: [F64], result: VOID },
-  "cr.mark": { argTypes: [], result: VOID },
+  "cr.mark": { argTypes: [STRING], result: VOID },
   "cr.store": { argTypes: [DYN, DYN, STRING], result: VOID },
   "cr.end": { argTypes: [DYN], result: VOID },
   "cr.door": { argTypes: [], result: VOID },

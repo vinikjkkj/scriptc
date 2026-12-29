@@ -4913,7 +4913,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "cr.enter":
             return finish(`scr_cr_enter()`);
           case "cr.mark":
-            return stmt(`scr_cr_epoch++`);
+            return stmt(`scr_cr_lab_mark(${args[0]!.name})`);
           case "cr.begin":
           case "cr.arg":
           case "cr.obj":

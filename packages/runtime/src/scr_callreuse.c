@@ -39,6 +39,10 @@ static void cr_lab_write(void) {
   if (o == NULL) return;
   fprintf(o, "CRLAB find=%llu hit=%llu store=%llu flush=%llu door=%llu dyncalls=%llu epoch=%llu\n", cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door,
           scr_cr_lab_dyncalls, (unsigned long long)scr_cr_epoch);
+  qsort(cr_why, cr_nwhy, sizeof cr_why[0], cr_more);
+  qsort(cr_marks, cr_nmarks, sizeof cr_marks[0], cr_more);
+  for (size_t i = 0; i < cr_nwhy && i < 80; i++) fprintf(o, "CRWHY %llu %s\n", cr_why[i].n, cr_why[i].key);
+  for (size_t i = 0; i < cr_nmarks && i < 80; i++) fprintf(o, "CRMARK %llu %s\n", cr_marks[i].n, cr_marks[i].key);
   fclose(o);
 }
 
@@ -61,6 +65,45 @@ void scr_cr_set_table(const ScrCrFn *tab, size_t n) {
   if (cr_stats_to != NULL) atexit(cr_stats);
 }
 
+/* LAB ONLY: why each call kept nothing, counted by the kind of its first key value. */
+typedef struct { char *key; unsigned long long n; } CrRow;
+static CrRow cr_why[1024], cr_marks[1024];
+static size_t cr_nwhy, cr_nmarks;
+static const char *cr_first;
+static char cr_reason[256];
+static const ScrCrLabName *cr_names;
+static size_t cr_nnames;
+void scr_cr_lab_names(const ScrCrLabName *t, size_t n) {
+  cr_names = t;
+  cr_nnames = n;
+}
+static void cr_count(CrRow *t, size_t *n, const char *key) {
+  for (size_t i = 0; i < *n; i++)
+    if (strcmp(t[i].key, key) == 0) {
+      t[i].n++;
+      return;
+    }
+  if (*n == 1024) return;
+  t[*n].key = strdup(key);
+  t[(*n)++].n = 1;
+}
+static void cr_bumped(const char *why) {
+  if (cr_first == NULL) cr_first = why;
+  cr_count(cr_marks, &cr_nmarks, why);
+}
+void scr_cr_lab_mark(const ScrStr *why) {
+  cr_bumped((const char *)why->data);
+  scr_cr_epoch++;
+}
+void scr_cr_lab_row(const char *why) {
+  cr_bumped(why);
+  scr_cr_epoch++;
+}
+static int cr_more(const void *a, const void *b) {
+  const unsigned long long x = ((const CrRow *)a)->n, y = ((const CrRow *)b)->n;
+  return x < y ? 1 : x > y ? -1 : 0;
+}
+
 static const ScrCrFn *cr_lookup(const void *fn) {
   for (size_t i = 0; i < cr_nfns; i++) if (cr_fns[i].fn == fn) return &cr_fns[i];
   return NULL;
@@ -72,6 +115,25 @@ void scr_cr_door(const ScrClosure *c) {
   if (c != NULL) {
     const ScrCrFn *f = cr_lookup(c->fn);
     if (f != NULL && (f->flags & SCR_CR_MARKS) != 0) return;
+  }
+  {
+    static char buf[1024][96];
+    static const void *seen[1024];
+    static size_t ns;
+    const char *why = c == NULL ? "door: proxy, engine or not a function value" : "door: a body not in any table";
+    if (c != NULL) {
+      size_t i = 0;
+      while (i < ns && seen[i] != c->fn) i++;
+      if (i == ns && ns < 1024) {
+        const char *name = "?";
+        for (size_t k = 0; k < cr_nnames; k++)
+          if (cr_names[k].fn == c->fn) name = cr_names[k].name;
+        seen[ns] = c->fn;
+        snprintf(buf[ns++], sizeof buf[0], "door: %s", name);
+      }
+      if (i < ns) why = buf[i];
+    }
+    cr_bumped(why);
   }
   scr_cr_epoch++;
 }
@@ -264,6 +326,7 @@ double scr_cr_find(ScrDyn *c) {
   if (cr_lab_path != NULL && cr_n_find % 500 == 0) cr_lab_write();
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
+  cr_first = NULL;
   if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
@@ -277,7 +340,7 @@ double scr_cr_find(ScrDyn *c) {
       return (double)e;
     }
   }
-  if (++s->misses >= SCR_CR_GIVE_UP && s->hits == 0) s->off = 1;
+  s->misses++;
   return -1.0;
 }
 
@@ -339,8 +402,62 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe) {
   return true;
 }
 
+static const char *cr_kind(const ScrDyn *v) {
+  switch (v->kind) {
+  case SCR_DYN_NULL: return "null";
+  case SCR_DYN_UNDEF: return "undefined";
+  case SCR_DYN_BOOL: return "boolean";
+  case SCR_DYN_STR: return "string";
+  case SCR_DYN_NUM: return v->v.num == (double)(long long)v->v.num ? "integer" : "number";
+  case SCR_DYN_BIG: return "bigint";
+  case SCR_DYN_BYTES: return "bytes";
+  case SCR_DYN_OBJ: return "object";
+  default: return "other";
+  }
+}
+static void cr_explain(ScrDyn *c, const ScrCrState *s, ScrDyn *r, const ScrStr *unsafe) {
+  const char *why = "stored";
+  if (scr_cr_epoch != s->call_epoch) why = cr_first != NULL ? cr_first : "epoch moved, no mark seen";
+  else if (s->bad) why = "an argument or a field is not a key value";
+  else if (s->at != s->width) why = "key incomplete";
+  else if (r == NULL) why = "no result";
+  else if (scr_cr_engine_live) why = "engine";
+  else if (!scr_cr_builtins_original()) why = "a builtin prototype was written";
+  else if (!cr_storable(r, unsafe)) {
+    why = "result kind";
+    if (r->kind == SCR_DYN_OBJ) {
+      const ScrDynObjExt *x = r->v.obj.ext;
+      if (r->rc == SIZE_MAX || r->null_proto) why = "result is immortal or null prototype";
+      else if (x != NULL && (x->proto != NULL || x->hidden != NULL || x->slots != NULL || x->cname != NULL)) why = "result object has extras";
+      else
+        for (uint32_t i = 0; i < r->v.obj.len; i++) {
+          const ScrDynEntry *e = &r->v.obj.entries[i];
+          const ScrDyn *v = e->value;
+          if (cr_primitive(v) || v->kind == SCR_DYN_BIG || v->kind == SCR_DYN_NUM) continue;
+          const char *bad = NULL;
+          if (v->kind != SCR_DYN_FUNC) bad = "not primitive";
+          else if (cr_listed(unsafe, e->key, e->key_len)) bad = "function under an observed name";
+          else if (!cr_fn_reusable(scr_dyn_fn_clo(v))) {
+            const ScrClosure *k = scr_dyn_fn_clo(v);
+            const ScrCrFn *f = cr_lookup(k->fn);
+            bad = (k->w & 3u) != 0 ? "function with properties" : f == NULL ? "function not in the table" : (f->flags & SCR_CR_PURE) == 0 ? "function writes captures" : "function captures an object";
+          }
+          if (bad != NULL) {
+            snprintf(cr_reason, sizeof cr_reason, "field %.*s (%s): %s", (int)e->key_len, e->key, cr_kind(v), bad);
+            why = cr_reason;
+            break;
+          }
+        }
+    }
+  }
+  char line[512];
+  snprintf(line, sizeof line, "%s | %s", s->at > 0 ? cr_kind(c->v.arr.items[1]) : "nokey", why);
+  cr_count(cr_why, &cr_nwhy, line);
+}
+
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   ScrCrState *s = cr_state(c);
+  cr_explain(c, s, r, unsafe);
   if (scr_cr_epoch != s->call_epoch) {
     cr_flush(c, s);
     return;

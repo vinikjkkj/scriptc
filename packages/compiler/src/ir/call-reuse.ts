@@ -517,7 +517,8 @@ function mark(mod: IrModule, fn: IrFunction, reach: ReadonlySet<string>, ops: Ma
         const why = off(own(st), s);
         if (why !== null) {
           ops.set(why, (ops.get(why) ?? 0) + 1);
-          list.splice(i, 0, call("cr.mark", [], VOID, st.loc));
+          const at = st.loc as SrcLoc & { start?: number };
+          list.splice(i, 0, call("cr.mark", [{ kind: "strLit", value: `mark: ${why} in ${fn.name}@${at?.start ?? "?"}`, type: STRING, loc: st.loc } as IrExpr], VOID, st.loc));
           i++;
           here = true;
         }

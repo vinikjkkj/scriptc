@@ -1942,6 +1942,19 @@ export class CEmitter {
     if (reuse !== undefined && reuse.fns.length > 0) {
       out.push(`static const ScrCrFn sc_cr_tbl[] = {`, ...reuse.fns.map((r) => `  { (const void *)&${this.callTargetC(r.name)}, ${r.dynmask}ull, ${r.flags}ull },`), `};`);
     }
+    const labNames: string[] = [];
+    if (reuse !== undefined) {
+      const named = new Set<string>();
+      const seek = (n: unknown): void => {
+        if (n === null || typeof n !== "object") return;
+        const o = n as Record<string, unknown>;
+        if (o["kind"] === "closure" && typeof o["fnName"] === "string") named.add(o["fnName"]);
+        for (const k of Object.keys(o)) if (k !== "loc" && k !== "type") seek(o[k]);
+      };
+      seek(this.mod.functions);
+      for (const name of [...named].sort()) labNames.push(`  { (const void *)&${this.callTargetC(name)}, ${JSON.stringify(name)} },`);
+      if (labNames.length > 0) out.push(`static const ScrCrLabName sc_cr_names[] = {`, ...labNames, `};`);
+    }
     const fnNameRows = fnNameTableRows(this.fnNames, this.fnCodes);
     if (fnNameRows.length > 0) {
       out.push(
@@ -2007,6 +2020,7 @@ export class CEmitter {
       // The dyn view of the EventEmitter API (a boxed emitter instance's on/emit/... members).
       ...(dynClassDescSyms.length > 0 && moduleUsesEmitter(this.mod) ? [`  scr_dyn_ee_install();`] : []),
       ...(this.emitterBoxesListeners ? [`  scr_nonerr_unhandled_fn = &scr_insp_unhandled_nonerr;`] : []),
+      ...(labNames.length > 0 ? [`  scr_cr_lab_names(sc_cr_names, ${labNames.length});`] : []),
       ...(reuse === undefined ? [] : [reuse.fns.length > 0 ? `  scr_cr_set_table(sc_cr_tbl, ${reuse.fns.length});` : `  scr_cr_set_table(NULL, 0);`]),
       ...(fnNameRows.length > 0
         ? [`  scr_fn_names_install(sc_fn_name_tbl, sizeof sc_fn_name_tbl / sizeof sc_fn_name_tbl[0]);`]

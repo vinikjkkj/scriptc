@@ -316,7 +316,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
       if (row.kind === "accessor") {
         E.walkerProtos.push(`${E.link}ScrDyn *${sym}(void *o); /* member get ${className}.${row.name} (accessor) */`);
         d.push(`${E.link}ScrDyn *${sym}(void *o) { /* member get ${className}.${row.name} (accessor) */`);
-        if (E.mod.callReuse !== undefined) d.push(`  scr_cr_epoch++;`);
+        if (E.mod.callReuse !== undefined) d.push(`  scr_cr_lab_row("row: get ${className}.${row.name}");`);
         d.push(`  ${cDecl(ret, "r")} = ${callee}(${recv});`);
         d.push(`  if (scr_exc_pending()) return NULL;`);
         d.push(`  ScrDyn *out = ${toDynExprC(E, ret, "r")};`);
@@ -338,7 +338,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
         `${E.link}ScrDyn *${sym}(void *o, ScrDyn *const *args, size_t argc, const char *what) { /* member call ${className}.${row.name} */`,
       );
       d.push(`  (void)args; (void)argc; (void)what;`);
-      if (E.mod.callReuse !== undefined) d.push(`  scr_cr_epoch++;`);
+      if (E.mod.callReuse !== undefined) d.push(`  scr_cr_lab_row("row: call ${className}.${row.name}");`);
       // Per-argument conversion, the dyn call thunk's body exactly: a
       // MISSING argument IS the undefined dyn value (JS arity), and the
       // parameter's own check decides whether that flies.
