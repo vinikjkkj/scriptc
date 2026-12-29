@@ -1086,6 +1086,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "fsp.chmod": "scr_fsp_chmod",
   "fsp.readdir": "scr_fsp_readdir",
   "fsp.rm": "scr_fsp_rm",
+  "fsp.rmOpts": "scr_fsp_rm_opts",
   "fsp.stat": "scr_fsp_stat",
   "fsp.open": "scr_fsp_open",
   "fh.read": "scr_fh_read_into",
