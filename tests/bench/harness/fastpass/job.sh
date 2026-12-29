@@ -105,9 +105,6 @@ case "$kind" in
     done ;;
   gap) # buildgap: the stretch between emission and clang. REP 1 = no cache (what a user runs by default), REP 2 = with SCRIPTC_CACHE_DIR
     lane=nocache; [ "${REP:-1}" = 2 ] && lane=cache
-    # an untimed frontend pass fetches the provenance sources first
-    FEONLY=1 SCRIPTC_NO_CACHE=1 node "${NODEF[@]}" --import "$H/preload.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/warm.bin" > "$O/warm.log" 2>&1
-    echo "warm rc=$?"
     for prof in 1 0; do
       out=$O/out; rm -rf "$out" "$O/cache"; mkdir -p "$out"
       if [ $lane = cache ]; then export SCRIPTC_CACHE_DIR=$O/cache; unset SCRIPTC_NO_CACHE; else export SCRIPTC_NO_CACHE=1; fi
