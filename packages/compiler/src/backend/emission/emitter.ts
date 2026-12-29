@@ -22,7 +22,7 @@
  */
 import { unionCheckModule, unionCheckFunction, unionCheckValue } from "../union-check.js";
 import { textBlocks } from "../text-blocks.js";
-import { bestRank, cDefinedNames, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
+import { bestRank, cDefinedNames, cPrototype, extractCFunctionChunks, hotFirst, literalRefs, markUsedDefinitions, stableByRank, type LayoutOrder } from "../layout-order.js";
 import { strLiteralCap } from "../str-literal-cap.js";
 import { canonPlanOf } from "../../ir/num-canon.js";
 import { rawReceivers } from "../../ir/f64-raw.js";
@@ -1527,6 +1527,10 @@ export class CEmitter {
       this.walkerDefs.length = 0;
       for (const l of inPlace.rest) this.walkerDefs.push(l);
       noteLits(inPlace.rest, true);
+      // A table left in place may name a walker (a struct view's ScrRecSrcMap names its edges): the bodies now follow the data, so those are declared.
+      const named = new Set<string>();
+      for (const l of inPlace.rest) for (const n of l.matchAll(/\bsc_\w+/g)) named.add(n[0]);
+      for (const chunk of inPlace.chunks) if (cDefinedNames(chunk).some((n) => named.has(n))) this.walkerProtos.push(cPrototype(chunk[0]!));
       for (const chunk of stableByRank(inPlace.chunks, (c) => bestRank(layout, cDefinedNames(c)))) {
         noteLits(chunk, Number.isFinite(bestRank(layout, cDefinedNames(chunk))));
         appendLines(this.walkerDefs, markUsedDefinitions(chunk, layout));
