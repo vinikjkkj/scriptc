@@ -25,6 +25,7 @@ test("pgo reuse probe", () => {
     writeFileSync(join(dir, "app.ts"), SRC);
     const env: NodeJS.ProcessEnv = { ...process.env, CRCACHE: "1", SCRIPTC_CACHE_DIR: join(dir, "cache") };
     delete env["SCRIPTC_NO_CACHE"];
+    delete env["SCRIPTC_NO_BIN_CACHE"];
     console.log("CRENV", Object.keys(process.env).filter((n) => n.startsWith("SCRIPTC_")).join(","));
     for (const args of [["--pgo-run", "{bin}", "--pgo-no-signal"], []]) {
       const start = Date.now();
