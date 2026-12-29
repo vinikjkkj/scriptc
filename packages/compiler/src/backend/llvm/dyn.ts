@@ -47,7 +47,7 @@ import { keyIxSlotIndex, keyListSlotIndex, arrNewCall, elemAccess, llFieldType, 
 import { LlvmUnsupportedError } from "./unsupported.js";
 import type { WalkerHost } from "./walkers.js";
 import { HelperNamer } from "../helper-names.js";
-import { fieldLoopMin } from "../emission/field-loop.js";
+import { fieldLoopMin, fieldRuns } from "../emission/field-loop.js";
 
 /** The layout of one dyn object member, ScrDynEntry in scr_runtime.h. EVERY number the entry reads below comes from here, and
  * test/dyn-entry-layout.test.ts parses the header's own _Static_assert line and compares, so a change to the struct that this file
@@ -2555,19 +2555,21 @@ export class LlDyn {
           if (buildInternal.has(f.name)) return null;
           return `${typeKey(f.type)}|${maskKeyBit(shape, f.name) === null ? "n" : "m"}`;
         };
-        const emitDcLoop = (fs: { name: string; type: IrType }[]): void => {
+        const emitDcLoop = (fs: { name: string; type: IrType }[], reps: { name: string; type: IrType }[], kind: number[]): void => {
           const f0 = fs[0]!;
+          const mixed = reps.length > 1;
+          const rowTy = mixed ? "{ i32, i32, i32, i8, i8, i8 }" : "{ i32, i32, i32, i8, i8 }";
           const hasBit = maskKeyBit(shape, f0.name) !== null;
           const pool = host.cstr(fs.map((f) => f.name).join("\0"));
           let ko = 0;
-          const rows = fs.map((f) => {
+          const rows = fs.map((f, idx) => {
             const kl = Buffer.byteLength(f.name, "utf8");
             const mb = maskKeyBit(shape, f.name);
-            const row = `{ i32, i32, i32, i8, i8 } { i32 ${ko}, i32 ${kl}, i32 trunc (i64 ptrtoint (ptr getelementptr inbounds (%${struct}, ptr null, i32 0, i32 ${fieldIndex.get(f.name)!}) to i64) to i32), i8 ${mb ? mb.byte : 0}, i8 ${mb ? mb.bit : 0} }`;
+            const row = `${rowTy} { i32 ${ko}, i32 ${kl}, i32 trunc (i64 ptrtoint (ptr getelementptr inbounds (%${struct}, ptr null, i32 0, i32 ${fieldIndex.get(f.name)!}) to i64) to i32), i8 ${mb ? mb.byte : 0}, i8 ${mb ? mb.bit : 0}${mixed ? `, i8 ${kind[idx]!}` : ""} }`;
             ko += kl + 1;
             return row;
           });
-          const tab = host.addGlobal("sc_ft", (sym) => `@${sym} = internal constant [${fs.length} x { i32, i32, i32, i8, i8 }] [${rows.join(", ")}] ; ${fs.length} members of one kind`);
+          const tab = host.addGlobal("sc_ft", (sym) => `@${sym} = internal constant [${fs.length} x ${rowTy}] [${rows.join(", ")}] ; ${fs.length} members, ${reps.length} kind(s)`);
           const iSlot = B.slot();
           B.entryAllocas.push(`${iSlot} = alloca i64`);
           B.line(`store i64 0, ptr ${iSlot}`);
@@ -2583,10 +2585,10 @@ export class LlDyn {
           B.condBr(more, lBody, lEnd);
           B.startBlock(lBody);
           const rp = B.tmp();
-          B.line(`${rp} = getelementptr inbounds [${fs.length} x { i32, i32, i32, i8, i8 }], ptr ${tab}, i64 0, i64 ${i}`);
+          B.line(`${rp} = getelementptr inbounds [${fs.length} x ${rowTy}], ptr ${tab}, i64 0, i64 ${i}`);
           const col = (idx: number, ty: string): string => {
             const p = B.tmp();
-            B.line(`${p} = getelementptr inbounds { i32, i32, i32, i8, i8 }, ptr ${rp}, i32 0, i32 ${idx}`);
+            B.line(`${p} = getelementptr inbounds ${rowTy}, ptr ${rp}, i32 0, i32 ${idx}`);
             const v = B.tmp();
             B.line(`${v} = load ${ty}, ptr ${p}`);
             return v;
@@ -2606,24 +2608,42 @@ export class LlDyn {
           if (hasBit) B.line(`${byte64} = zext i8 ${byteV} to i64`);
           const keyP = B.tmp();
           B.line(`${keyP} = getelementptr inbounds i8, ptr ${pool}, i64 ${ko64}`);
-          emitDcMember(f0, {
-            keyArg: () => ({ ptr: keyP, len: kl64 }),
-            keyPtr: () => keyP,
-            klen: kl64,
-            own: () => (hasBit ? { byte: byte64, bit: bitV } : null),
-            setPath: () => setPathKeyPtr(keyP),
-            store: (ft, v) => {
-              const p = B.tmp();
-              B.line(`${p} = getelementptr inbounds i8, ptr %r0, i64 ${off64}`);
-              if (llFieldType(ft) === "i8") {
-                const z = B.tmp();
-                B.line(`${z} = zext i1 ${v} to i8`);
-                B.line(`store i8 ${z}, ptr ${p}`);
-              } else {
-                B.line(`store ${llFieldType(ft)} ${v}, ptr ${p}`);
-              }
-            },
-          });
+          const kindCol = mixed ? col(5, "i8") : "";
+          const emitKind = (rep: { name: string; type: IrType }): void => {
+            emitDcMember(rep, {
+              keyArg: () => ({ ptr: keyP, len: kl64 }),
+              keyPtr: () => keyP,
+              klen: kl64,
+              own: () => (hasBit ? { byte: byte64, bit: bitV } : null),
+              setPath: () => setPathKeyPtr(keyP),
+              store: (ft, v) => {
+                const p = B.tmp();
+                B.line(`${p} = getelementptr inbounds i8, ptr %r0, i64 ${off64}`);
+                if (llFieldType(ft) === "i8") {
+                  const z = B.tmp();
+                  B.line(`${z} = zext i1 ${v} to i8`);
+                  B.line(`store i8 ${z}, ptr ${p}`);
+                } else {
+                  B.line(`store ${llFieldType(ft)} ${v}, ptr ${p}`);
+                }
+              },
+            });
+          };
+          if (!mixed) {
+            emitKind(reps[0]!);
+          } else {
+            const k32 = B.tmp();
+            B.line(`${k32} = zext i8 ${kindCol} to i32`);
+            const cases = reps.map(() => B.newLabel("dcf.k"));
+            const lNext = B.newLabel("dcf.n");
+            B.switchTerm(k32, cases[cases.length - 1]!, cases.slice(0, -1).map((l, k) => [k, l] as [number, string]));
+            reps.forEach((rep, k) => {
+              B.startBlock(cases[k]!);
+              emitKind(rep);
+              B.br(lNext);
+            });
+            B.startBlock(lNext);
+          }
           const ni = B.tmp();
           B.line(`${ni} = add i64 ${i}, 1`);
           B.line(`store i64 ${ni}, ptr ${iSlot}`);
@@ -2632,18 +2652,20 @@ export class LlDyn {
         };
         {
           const min = fieldLoopMin();
+          const sigs = shape.fields.map((f) => {
+            const sig = dcSig(f);
+            return sig === null ? null : { sig, group: sig.slice(sig.lastIndexOf("|") + 1) };
+          });
           let at = 0;
-          while (at < shape.fields.length) {
-            const sig = dcSig(shape.fields[at]!);
-            let to = at + 1;
-            if (sig !== null) while (to < shape.fields.length && dcSig(shape.fields[to]!) === sig) to++;
-            if (sig !== null && min > 0 && to - at >= min) {
-              emitDcLoop(shape.fields.slice(at, to));
-            } else {
-              for (let k = at; k < to; k++) emitDcMember(shape.fields[k]!, dcAcc(shape.fields[k]!));
-            }
-            at = to;
+          const unrolled = (to: number): void => {
+            for (; at < to; at++) emitDcMember(shape.fields[at]!, dcAcc(shape.fields[at]!));
+          };
+          for (const run of fieldRuns(sigs, min)) {
+            unrolled(run.from);
+            emitDcLoop(shape.fields.slice(run.from, run.to), run.reps.map((r) => shape.fields[r]!), run.kind);
+            at = run.to;
           }
+          unrolled(shape.fields.length);
         }
         // Index-signature shapes CAPTURE undeclared keys into the
         // overflow map.
@@ -4013,20 +4035,22 @@ export class LlDyn {
           if (internal.has(f.name) || f.name.startsWith("__@") || f.type.kind === "func") return null;
           return `${typeKey(f.type)}|${maskKeyBit(shape, f.name) === null ? "n" : "m"}`;
         };
-        const emitMemberLoop = (fs: { name: string; type: IrType }[]): void => {
+        const emitMemberLoop = (fs: { name: string; type: IrType }[], reps: { name: string; type: IrType }[], kind: number[]): void => {
           const f0 = fs[0]!;
+          const mixed = reps.length > 1;
+          const rowTy = mixed ? "{ i32, i32, i32, i8, i8, i8 }" : "{ i32, i32, i32, i8, i8 }";
           const hasBit = maskKeyBit(shape, f0.name) !== null;
           const keys = fs.map((f) => f.name);
           const pool = host.cstr(keys.join("\0"));
           let ko = 0;
-          const rows = fs.map((f) => {
+          const rows = fs.map((f, idx) => {
             const kl = Buffer.byteLength(f.name, "utf8");
             const mb = maskKeyBit(shape, f.name);
-            const row = `{ i32, i32, i32, i8, i8 } { i32 ${ko}, i32 ${kl}, i32 trunc (i64 ptrtoint (ptr getelementptr inbounds (%${struct}, ptr null, i32 0, i32 ${fieldIndex.get(f.name)!}) to i64) to i32), i8 ${mb ? mb.byte : 0}, i8 ${mb ? mb.bit : 0} }`;
+            const row = `${rowTy} { i32 ${ko}, i32 ${kl}, i32 trunc (i64 ptrtoint (ptr getelementptr inbounds (%${struct}, ptr null, i32 0, i32 ${fieldIndex.get(f.name)!}) to i64) to i32), i8 ${mb ? mb.byte : 0}, i8 ${mb ? mb.bit : 0}${mixed ? `, i8 ${kind[idx]!}` : ""} }`;
             ko += kl + 1;
             return row;
           });
-          const tab = host.addGlobal("sc_ft", (sym) => `@${sym} = internal constant [${fs.length} x { i32, i32, i32, i8, i8 }] [${rows.join(", ")}] ; ${fs.length} members of one kind`);
+          const tab = host.addGlobal("sc_ft", (sym) => `@${sym} = internal constant [${fs.length} x ${rowTy}] [${rows.join(", ")}] ; ${fs.length} members, ${reps.length} kind(s)`);
           const iSlot = B.slot();
           B.entryAllocas.push(`${iSlot} = alloca i64`);
           B.line(`store i64 0, ptr ${iSlot}`);
@@ -4042,10 +4066,10 @@ export class LlDyn {
           B.condBr(more, lBody, lEnd);
           B.startBlock(lBody);
           const rp = B.tmp();
-          B.line(`${rp} = getelementptr inbounds [${fs.length} x { i32, i32, i32, i8, i8 }], ptr ${tab}, i64 0, i64 ${i}`);
+          B.line(`${rp} = getelementptr inbounds [${fs.length} x ${rowTy}], ptr ${tab}, i64 0, i64 ${i}`);
           const col = (idx: number, ty: string): string => {
             const p = B.tmp();
-            B.line(`${p} = getelementptr inbounds { i32, i32, i32, i8, i8 }, ptr ${rp}, i32 0, i32 ${idx}`);
+            B.line(`${p} = getelementptr inbounds ${rowTy}, ptr ${rp}, i32 0, i32 ${idx}`);
             const v = B.tmp();
             B.line(`${v} = load ${ty}, ptr ${p}`);
             return v;
@@ -4065,22 +4089,40 @@ export class LlDyn {
           if (hasBit) B.line(`${byte64} = zext i8 ${byteV} to i64`);
           const keyP = B.tmp();
           B.line(`${keyP} = getelementptr inbounds i8, ptr ${pool}, i64 ${ko64}`);
-          emitMember(f0, {
-            key: () => keyP,
-            klen: kl64,
-            load: () => {
-              const fp = B.tmp();
-              B.line(`${fp} = getelementptr inbounds i8, ptr %v, i64 ${off64}`);
-              const raw = B.tmp();
-              B.line(`${raw} = load ${llFieldType(f0.type)}, ptr ${fp}`);
-              if (llFieldType(f0.type) !== "i8") return raw;
-              const b1 = B.tmp();
-              B.line(`${b1} = trunc i8 ${raw} to i1`);
-              return b1;
-            },
-            byte: () => byte64,
-            bit: () => bitV,
-          });
+          const kindCol = mixed ? col(5, "i8") : "";
+          const emitKind = (rep: { name: string; type: IrType }): void => {
+            emitMember(rep, {
+              key: () => keyP,
+              klen: kl64,
+              load: () => {
+                const fp = B.tmp();
+                B.line(`${fp} = getelementptr inbounds i8, ptr %v, i64 ${off64}`);
+                const raw = B.tmp();
+                B.line(`${raw} = load ${llFieldType(rep.type)}, ptr ${fp}`);
+                if (llFieldType(rep.type) !== "i8") return raw;
+                const b1 = B.tmp();
+                B.line(`${b1} = trunc i8 ${raw} to i1`);
+                return b1;
+              },
+              byte: () => byte64,
+              bit: () => bitV,
+            });
+          };
+          if (!mixed) {
+            emitKind(reps[0]!);
+          } else {
+            const k32 = B.tmp();
+            B.line(`${k32} = zext i8 ${kindCol} to i32`);
+            const cases = reps.map(() => B.newLabel("tdf.k"));
+            const lNext = B.newLabel("tdf.n");
+            B.switchTerm(k32, cases[cases.length - 1]!, cases.slice(0, -1).map((l, k) => [k, l] as [number, string]));
+            reps.forEach((rep, k) => {
+              B.startBlock(cases[k]!);
+              emitKind(rep);
+              B.br(lNext);
+            });
+            B.startBlock(lNext);
+          }
           const ni = B.tmp();
           B.line(`${ni} = add i64 ${i}, 1`);
           B.line(`store i64 ${ni}, ptr ${iSlot}`);
@@ -4089,18 +4131,20 @@ export class LlDyn {
         };
         {
           const min = fieldLoopMin();
+          const sigs = dynFields.map((f) => {
+            const sig = memberSig(f);
+            return sig === null ? null : { sig, group: sig.slice(sig.lastIndexOf("|") + 1) };
+          });
           let at = 0;
-          while (at < dynFields.length) {
-            const sig = memberSig(dynFields[at]!);
-            let to = at + 1;
-            if (sig !== null) while (to < dynFields.length && memberSig(dynFields[to]!) === sig) to++;
-            if (sig !== null && min > 0 && to - at >= min) {
-              emitMemberLoop(dynFields.slice(at, to));
-            } else {
-              for (let k = at; k < to; k++) emitMember(dynFields[k]!, memberAcc(dynFields[k]!));
-            }
-            at = to;
+          const unrolled = (to: number): void => {
+            for (; at < to; at++) emitMember(dynFields[at]!, memberAcc(dynFields[at]!));
+          };
+          for (const run of fieldRuns(sigs, min)) {
+            unrolled(run.from);
+            emitMemberLoop(dynFields.slice(run.from, run.to), run.reps.map((r) => dynFields[r]!), run.kind);
+            at = run.to;
           }
+          unrolled(dynFields.length);
         }
         };
         // One fill per key order. A shape every construction agrees on has one (its declaredOrder); a shape with several

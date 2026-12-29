@@ -161,3 +161,58 @@ describe.skipIf(!linux)("a record with completed members converts through the fi
     }, 600_000);
   }
 });
+
+// Members of several types in one record: neighbours call different element checkers, so one loop switches over the kinds. Declaration order must hold:
+// the FIRST failing member is the one reported, and a getter that throws stops the check where it stands.
+function mixedKinds(members: number): string {
+  const L: string[] = [];
+  L.push("interface A { a: number }");
+  L.push("interface B { b: string }");
+  L.push("interface C { c: boolean }");
+  L.push("type Mixed = {");
+  for (let i = 0; i < members; i++) L.push(`  m${i}: ${"ABC"[i % 3]};`);
+  L.push("};");
+  L.push("const value: Mixed = {");
+  for (let i = 0; i < members; i++) L.push(`  m${i}: ${[`{ a: ${i} }`, `{ b: 's${i}' }`, `{ c: ${i % 2 === 0} }`][i % 3]},`);
+  L.push("};");
+  L.push("function through(x: unknown): unknown { return x; }");
+  L.push(`function check(doc: unknown): string { try { const w = doc as Mixed; return 'ok ' + w.m0.a + ' ' + w.m1.b + ' ' + JSON.stringify(through(w)); } catch (e) { return (e as Error).message; } }`);
+  L.push("const base = JSON.stringify(value);");
+  L.push("console.log(check(JSON.parse(base)));");
+  L.push("const d1 = JSON.parse(base); d1.m20.c = 1; d1.m22.b = 2; console.log(check(d1));");
+  L.push("const d2 = JSON.parse(base); delete d2.m31; d2.m33.a = 'x'; console.log(check(d2));");
+  L.push("const d3 = JSON.parse(base); d3.m7 = null; console.log(check(d3));");
+  L.push("const d4 = JSON.parse(base); d4.m12.a = 'x'; Object.defineProperty(d4, 'm9', { enumerable: true, get() { throw new Error('getter of m9'); } }); console.log(check(d4));");
+  return L.join("\n") + "\n";
+}
+
+describe.skipIf(!linux)("a record of several member types converts through a loop that switches over them", () => {
+  beforeAll(() => {
+    for (const k of keys) saved[k] = process.env[k];
+    process.env["SCRIPTC_CACHE_DIR"] = mkdtempSync(join(tmpdir(), "scriptc-fieldloop-cache-"));
+  });
+  afterAll(() => {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  for (const backend of ["c", "llvm"] as const) {
+    test(`${backend}: one field loop over three kinds, first failure and order unchanged`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), `scriptc-fieldloop-mixed-${backend}-`));
+      writeFileSync(join(dir, "m.ts"), mixedKinds(45));
+      const on = await build(dir, "on", backend, undefined);
+      const off = await build(dir, "off", backend, "0");
+      expect(on.text).toContain(backend === "c" ? "members in 3 kinds of handling" : "3 kind(s)");
+      expect(on.text.length).toBeLessThan(off.text.length);
+
+      const gotOn = execFileSync(on.bin, [], { encoding: "utf8" });
+      expect(gotOn).toBe(execFileSync(off.bin, [], { encoding: "utf8" }));
+      expect(gotOn).toContain("$.m20.c");
+      expect(gotOn).toContain("expected object at $.m31, got undefined");
+      expect(gotOn).toContain("$.m7");
+      expect(gotOn).toContain("getter of m9");
+    }, 600_000);
+  }
+});
