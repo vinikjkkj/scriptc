@@ -1025,12 +1025,60 @@ export function isSupportedWeakValue(t: IrType): boolean {
   return isSupportedMapValue(t) && isRefCounted(t);
 }
 
-/** Does the module hold a WeakMap whose key is a dyn or a class instance?
- * Such a table can receive ANY user class instance as a key, so the trace
- * fixpoint keeps every user class cycle-headed (its cls->cyc flag is then 1,
- * which is what the runtime checks before stamping an instance key). Same
- * walk shape as moduleUsesWeakMap. */
-export function moduleUsesObjectWeakKeys(mod: IrModule): boolean {
+/** The objects of one module (arrays excluded), in the order a whole-tree walk meets them. */
+function collectNodes(mod: IrModule): object[] {
+  const nodes: object[] = [];
+  const visit = (v: unknown): void => {
+    if (v === null || typeof v !== "object") return;
+    if (Array.isArray(v)) {
+      for (const item of v) visit(item);
+      return;
+    }
+    nodes.push(v);
+    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
+  };
+  visit(mod);
+  return nodes;
+}
+
+let readScope: { mod: IrModule; nodes: object[] | null } | null = null;
+
+/** Runs `ask`, which only READS `mod`, with one list of the module's objects shared by every `anyNode` and `forEachNode` over it: a
+ * set of whole-module predicates then costs one walk instead of one each. The list is built on first use and dropped on return.
+ * `ask` must not add, remove or replace an object of the module; SCRIPTC_CHECK_MODULE_INDEX=1 throws when it does, and also
+ * compares every answer of `anyNode` with a walk of its own. */
+export function readingModule<T>(mod: IrModule, ask: () => T): T {
+  if (readScope !== null) return ask();
+  const scope: { mod: IrModule; nodes: object[] | null } = { mod, nodes: null };
+  readScope = scope;
+  try {
+    const answer = ask();
+    if (process.env["SCRIPTC_CHECK_MODULE_INDEX"] === "1" && scope.nodes !== null) {
+      const now = collectNodes(mod);
+      if (now.length !== scope.nodes.length || now.some((node, i) => node !== scope.nodes![i])) {
+        throw new Error("internal: the module was changed while its node list was in use (readingModule)");
+      }
+    }
+    return answer;
+  } finally {
+    readScope = null;
+  }
+}
+
+/** Whether `test` holds for some object of the module, asked in walk order and never of an array. */
+export function anyNode(mod: IrModule, test: (node: object) => boolean): boolean {
+  const scope = readScope;
+  if (scope === null || scope.mod !== mod) return walkForNode(mod, test);
+  const nodes = (scope.nodes ??= collectNodes(mod));
+  let found = false;
+  for (let i = 0; i < nodes.length && !found; i++) found = test(nodes[i]!);
+  if (process.env["SCRIPTC_CHECK_MODULE_INDEX"] === "1" && found !== walkForNode(mod, test)) {
+    throw new Error("internal: the node list and a walk of the module disagree (anyNode)");
+  }
+  return found;
+}
+
+function walkForNode(mod: IrModule, test: (node: object) => boolean): boolean {
   let found = false;
   const visit = (v: unknown): void => {
     if (found || v === null || typeof v !== "object") return;
@@ -1038,6 +1086,31 @@ export function moduleUsesObjectWeakKeys(mod: IrModule): boolean {
       for (const item of v) visit(item);
       return;
     }
+    if (test(v)) {
+      found = true;
+      return;
+    }
+    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
+  };
+  visit(mod);
+  return found;
+}
+
+/** Calls `take` on every object of the module, in walk order and never on an array. */
+export function forEachNode(mod: IrModule, take: (node: object) => void): void {
+  anyNode(mod, (node) => {
+    take(node);
+    return false;
+  });
+}
+
+/** Does the module hold a WeakMap whose key is a dyn or a class instance?
+ * Such a table can receive ANY user class instance as a key, so the trace
+ * fixpoint keeps every user class cycle-headed (its cls->cyc flag is then 1,
+ * which is what the runtime checks before stamping an instance key). Same
+ * walk shape as moduleUsesWeakMap. */
+export function moduleUsesObjectWeakKeys(mod: IrModule): boolean {
+  return anyNode(mod, (v) => {
     const k = (v as { kind?: unknown; key?: unknown }).kind;
     if (k === "weakmap") {
       const wm = v as { key: IrType; value: IrType };
@@ -1046,14 +1119,11 @@ export function moduleUsesObjectWeakKeys(mod: IrModule): boolean {
       // concrete value (WeakMap<object, Uint8Array>) was always a table of
       // its own and keeps its classes as they were.
       if (wm.key && (wm.key.kind === "object" || (wm.key.kind === "dyn" && wm.value?.kind === "dyn"))) {
-        found = true;
-        return;
+        return true;
       }
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function setOf(elem: IrType): IrType {
@@ -11114,60 +11184,33 @@ export function procStreamLibWriteFence(mod: IrModule): { loc: SrcLoc } | null {
 }
 
 export function moduleBoxesProcStream(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const o = v as { kind?: unknown; value?: { type?: { kind?: unknown } } };
     if (o.kind === "dynFrom" && o.value?.type?.kind === "procStream") {
-      found = true;
-      return;
+      return true;
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** A URL can reach the dynamic tree (the program has both): scr_url_dyn.c's handles must be installed and linked. */
 export function moduleBoxesUrl(mod: IrModule): boolean {
   if (!moduleUsesUrl(mod) && !moduleUsesSearchParams(mod)) return false;
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     if ((v as { kind?: unknown }).kind === "dyn") {
-      found = true;
-      return;
+      return true;
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function moduleUsesChildStream(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     if ((v as { kind?: unknown }).kind === "childStream") {
-      found = true;
-      return;
+      return true;
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains an `abortSignal`-typed slot anywhere —
@@ -11185,52 +11228,33 @@ export function moduleUsesChildStream(mod: IrModule): boolean {
  * scr_abort.c carries them and its warning path rides scr_async_dyn.c, so
  * this gate also turns on the dyn-async unit. Same JSON walk as above. */
 export function moduleUsesTimersPromisesValue(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     if ((v as { kind?: unknown }).kind === "libCall") {
       const fn = (v as { fn?: unknown }).fn;
       if (typeof fn === "string" && (fn.startsWith("tp.setTimeoutV") || fn.startsWith("tp.interval"))) {
-        found = true;
-        return;
+        return true;
       }
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function moduleUsesAbortSignal(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const k = (v as { kind?: unknown }).kind;
     if (k === "abortSignal" || k === "abortController") {
-      found = true;
-      return;
+      return true;
     }
     // The timers/promises value/options entry lives in scr_abort.c too, so
     // it gates the unit even when no signal is passed (tp.setTimeoutV).
     if (k === "libCall") {
       const fn = (v as { fn?: unknown }).fn;
       if (fn === "tp.setTimeoutV" || fn === "tp.setTimeoutVS" || fn === "tp.setTimeoutVoid" || fn === "tp.setTimeoutVoidS") {
-        found = true;
-        return;
+        return true;
       }
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains an `event`-typed slot or an evt.* /
@@ -11239,29 +11263,19 @@ export function moduleUsesAbortSignal(mod: IrModule): boolean {
  * moduleUsesAbortSignal: `kind` discriminants live only on IR objects, so
  * user string VALUES can never false-positive. */
 export function moduleUsesEvent(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const k = (v as { kind?: unknown }).kind;
     if (k === "event") {
-      found = true;
-      return;
+      return true;
     }
     if (k === "libCall") {
       const fn = (v as { fn?: unknown }).fn;
       if (typeof fn === "string" && (fn.startsWith("evt.") || fn === "abort.onEv")) {
-        found = true;
-        return;
+        return true;
       }
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module has a static-fetch value anywhere — a `response`
@@ -11274,13 +11288,7 @@ export function moduleUsesEvent(mod: IrModule): boolean {
  * reason it cannot false-positive on user strings: `kind`/`fn`
  * discriminants live only on IR objects. */
 export function moduleUsesFetchStatic(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const rec = v as { kind?: unknown; fn?: unknown };
     if (
       rec.kind === "response" ||
@@ -11290,8 +11298,7 @@ export function moduleUsesFetchStatic(mod: IrModule): boolean {
       rec.kind === "webStream" ||
       rec.kind === "webReader"
     ) {
-      found = true;
-      return;
+      return true;
     }
     if (
       rec.kind === "libCall" &&
@@ -11299,25 +11306,16 @@ export function moduleUsesFetchStatic(mod: IrModule): boolean {
       (rec.fn.startsWith("fetch.") || rec.fn.startsWith("resp.") || rec.fn.startsWith("headers.") ||
         rec.fn.startsWith("webstream.") || rec.fn.startsWith("webreader."))
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The link switch for scr_fetch_body.c and its install call: a stream or
  * reader type, or `response.body` itself, anywhere on the IR. */
 export function moduleUsesFetchBody(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const rec = v as { kind?: unknown; fn?: unknown };
     if (
       rec.kind === "webStream" ||
@@ -11325,13 +11323,10 @@ export function moduleUsesFetchBody(mod: IrModule): boolean {
       (rec.kind === "libCall" && typeof rec.fn === "string" &&
         (rec.fn === "resp.body" || rec.fn.startsWith("webstream.") || rec.fn.startsWith("webreader.")))
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module holds a SQLite handle or calls one of the
@@ -11352,26 +11347,16 @@ export function moduleUsesFetchBody(mod: IrModule): boolean {
  * false-positive on user strings: `kind`/`fn` discriminants live only on
  * IR objects. */
 export function moduleUsesSqlite(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const rec = v as { kind?: unknown; fn?: unknown };
     if (rec.kind === "sqliteDb" || rec.kind === "sqliteStmt") {
-      found = true;
-      return;
+      return true;
     }
     if (rec.kind === "libCall" && typeof rec.fn === "string" && rec.fn.startsWith("sqlite.")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module mints better-sqlite3's VALUE surface — the link
@@ -11383,22 +11368,13 @@ export function moduleUsesSqlite(mod: IrModule): boolean {
  * libCalls below are the only producers of one, so asking for them is
  * asking exactly the right question. */
 export function moduleUsesSqliteValue(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const rec = v as { kind?: unknown; fn?: unknown };
     if (rec.kind === "libCall" && (rec.fn === "sqlite.ctorValue" || rec.fn === "sqlite.errorClassValue")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module loads node:sqlite — the link switch for
@@ -11424,22 +11400,13 @@ export function moduleUsesNodeSqlite(mod: IrModule): boolean {
  * object surface (a dyn object per request, ten dyn closures per hop), and
  * a fetch program with no proxy must not pay for any of it. */
 export function moduleUsesFetchDispatch(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const rec = v as { kind?: unknown; fn?: unknown };
     if (rec.kind === "libCall" && (rec.fn === "fetch.initDispatch" || rec.fn === "fetch.initDynDispatch")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const x of Object.values(v as Record<string, unknown>)) visit(x);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any regex construct — a regexLit /
@@ -11460,25 +11427,17 @@ export function moduleUsesRegexExecDyn(mod: IrModule): boolean {
 }
 
 export function moduleUsesRegex(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const kind = (v as { kind?: unknown }).kind;
     if (kind === "regex" || kind === "regexLit" || kind === "regexIntrinsic") {
-      found = true;
-      return;
+      return true;
     }
     // The lre-backed case conversions live in scr_regex.c (libunicode's
     // case tables): they ride the same link switch as regex nodes.
     if (kind === "strIntrinsic") {
       const method = (v as { method?: unknown }).method;
       if (method === "toLowerCase" || method === "toUpperCase" || method === "normalize" || method === "localeCompare" || method === "localeCompareMode" || method === "toLocaleLowerCase" || method === "toLocaleUpperCase") {
-        found = true;
-        return;
+        return true;
       }
     }
     // RegExp.escape lives in scr_regex.c too (needing no engine — it
@@ -11488,39 +11447,28 @@ export function moduleUsesRegex(mod: IrModule): boolean {
       const m = (v as { method?: unknown }).method;
       if (m === "split" || m === "match" || m === "matchAll" || m === "replace" || m === "replaceAll" || m === "search" || m === "normalize" || m === "codePointAt" ||
           m === "isWellFormed" || m === "toWellFormed" || m === "toLocaleLowerCase" || m === "toLocaleUpperCase" || m === "localeCompare") {
-        found = true;
-        return;
+        return true;
       }
     }
     // String.prototype as a VALUE: its borrowed toUpperCase/toLowerCase reach the lre case tables through scr_dyn_str_case_hook.
     if (kind === "libCall" && ((v as { fn?: unknown }).fn === "regexp.escape" || (v as { fn?: unknown }).fn === "dyn.primPrototype")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains an intrinsic whose implementation lives
  * in scr_copying.c. This is the link switch that keeps the optional
  * Array-copying and typed-array bridge TU out of unrelated binaries. */
 export function moduleUsesCopying(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; method?: unknown; fn?: unknown };
     if (
       node.kind === "libCall" &&
       (node.fn === "bytes.jsString" || node.fn === "string.replaceStr" || node.fn === "dyn.objectToString")
     ) {
-      found = true;
-      return;
+      return true;
     }
     if (
       node.kind === "arrIntrinsic" &&
@@ -11528,8 +11476,7 @@ export function moduleUsesCopying(mod: IrModule): boolean {
         node.method === "toSpliced" ||
         node.method === "with")
     ) {
-      found = true;
-      return;
+      return true;
     }
     if (
       node.kind === "bytesIntrinsic" &&
@@ -11538,13 +11485,10 @@ export function moduleUsesCopying(mod: IrModule): boolean {
         node.method === "join" ||
         node.method === "toArray")
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the embedded npm graph references fetch — the link switch
@@ -11559,22 +11503,13 @@ export function moduleUsesFetch(mod: IrModule): boolean {
   if (embedded && embedded.modules.some((m) => /\bfetch\b/.test(m.source))) return true;
   // USER-code fetch (the island-backed ambient): its lowering reads the
   // engine's fetch global — the same jsOp walk shape as moduleUsesZlib.
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; op?: unknown; name?: unknown };
     if (node.kind === "jsOp" && node.op === "globalGet" && node.name === "fetch") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The libCall fns served by the OPTIONAL events unit (scr_events.c):
@@ -11602,22 +11537,13 @@ const PROCESS_EVENT_LIB_FNS: ReadonlySet<string> = new Set([
  * gating precedent). Event-free programs pay zero bytes and keep their
  * exact link line. Same generic-walk shape as moduleUsesRegex. */
 export function moduleUsesProcessEvents(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && PROCESS_EVENT_LIB_FNS.has(node.fn)) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module uses the node:events EventEmitter surface — the
@@ -11631,22 +11557,13 @@ export function moduleUsesProcessEvents(mod: IrModule): boolean {
  * their exact link line. */
 export function moduleUsesEmitter(mod: IrModule): boolean {
   if ((mod.classes ?? []).some((c) => c.name === RUNTIME_EMITTER_CLASS)) return true;
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("emitter.")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** Does the module let an EventEmitter instance reach a dynamic value (a class that is an
@@ -12025,44 +11942,26 @@ const TEXT_CODEC_NAMED_FNS: ReadonlySet<string> = new Set(["text.decoderNamed", 
 /** The link gate for the multi-byte WHATWG decoders (scr_text_mb.c, with its index tables): a program that
  * constructs a decoder of a multi-byte encoding by a constant label. Other programs keep their exact link line. */
 export function moduleUsesTextMb(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown; args?: unknown; value?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && TEXT_CODEC_NAMED_FNS.has(node.fn)) {
       const first = Array.isArray(node.args) ? (node.args[0] as { kind?: unknown; value?: unknown } | undefined) : undefined;
       if (first?.kind === "strLit" && typeof first.value === "string" && TEXT_MB_NAMES.has(first.value)) {
-        found = true;
-        return;
+        return true;
       }
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function moduleUsesZlibStream(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && isZlibStreamFn(node.fn)) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the program touches the node:stream surface (scr_stream.c —
@@ -12074,13 +11973,7 @@ export function moduleUsesZlibStream(mod: IrModule): boolean {
  * programs pay zero bytes and keep their exact link line. */
 export function moduleUsesStream(mod: IrModule): boolean {
   if ((mod.classes ?? []).some((c) => RUNTIME_STREAM_CLASSES.has(c.name))) return true;
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (
       node.kind === "libCall" &&
@@ -12109,13 +12002,10 @@ export function moduleUsesStream(mod: IrModule): boolean {
         node.fn.startsWith("stream.set") ||
         node.fn === "stream.dynInstanceOf")
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the embedded npm graph has an edge into `builtin` — the
@@ -12175,22 +12065,13 @@ export function moduleEmbedsCompressedNpm(mod: IrModule): boolean {
  * only on IR objects. */
 export function moduleUsesZlib(mod: IrModule): boolean {
   if (moduleEmbedsBuiltin(mod, "node:zlib")) return true;
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("zlib.")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when any value in the module is a bigint — the link switch that
@@ -12213,36 +12094,25 @@ export function moduleUsesBigInt(mod: IrModule): boolean {
   if (moduleUsesDynInvoke(mod)) return true;
   // The %Buffer.prototype% value (scr_buffer_val.c) answers the BigInt read/write names by the same hook.
   if (moduleUsesBufferValue(mod)) return true;
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     if ((v as { kind?: unknown }).kind === "bigint") {
-      found = true;
-      return;
+      return true;
     }
     // A bigint VIEW is a bigint program even before it indexes an element:
     // its console.log form and its element accesses both live in the gated
     // unit (scr_insp_typed_big, scr_bytes_get_big).
     const asBytes = v as { kind?: unknown; elem?: unknown };
     if (asBytes.kind === "bytes" && (asBytes.elem === "i64" || asBytes.elem === "u64")) {
-      found = true;
-      return;
+      return true;
     }
     // The BigInt view renderer (scr_bigint_inspect.c) is gated on bigint AND
     // inspect; a typed-view inspect call names a view, so it is a bigint
     // program even when no element access reaches the IR.
     if ((v as { kind?: unknown; fn?: unknown }).kind === "libCall" && (v as { fn?: unknown }).fn === "insp.typedBig") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module reaches an asymmetric-key surface — a KeyObject
@@ -12255,52 +12125,32 @@ export function moduleUsesBigInt(mod: IrModule): boolean {
  * two units go in together — scr_cipher.c is the primitive and
  * scr_cipher_value.c the handle over it. */
 export function moduleUsesCipher(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "cipher" || node.kind === "decipher") {
-      found = true;
-      return;
+      return true;
     }
     if (
       node.kind === "libCall" && typeof node.fn === "string" &&
       (node.fn.startsWith("cipher.") || node.fn.startsWith("decipher."))
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function moduleUsesAsym(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "keyobj") {
-      found = true;
-      return;
+      return true;
     }
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("key.")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** Whether the program can ever hold an ML-KEM key, which decides between the
@@ -12308,13 +12158,7 @@ export function moduleUsesAsym(mod: IrModule): boolean {
  * PEM (the bytes decide the type, at run time), or from generateKeyPair with a
  * type that is ml-kem or not known at compile time. */
 export function moduleUsesMlkem(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown; args?: { kind?: unknown; value?: unknown }[] };
     if (node.kind === "libCall") {
       const curve = node.args?.[0];
@@ -12325,14 +12169,11 @@ export function moduleUsesMlkem(mod: IrModule): boolean {
         // 0 and 1 are x25519 and ed25519 (SCR_CURVE_* in scr_runtime.h).
         ((node.fn === "key.gen" || node.fn === "key.genAsync") && !(curve?.kind === "numLit" && (curve.value === 0 || curve.value === 1)))
       ) {
-        found = true;
-        return;
+        return true;
       }
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module reaches the one crypto.publicEncrypt shape this
@@ -12343,22 +12184,13 @@ export function moduleUsesMlkem(mod: IrModule): boolean {
  * today, the same discipline moduleUsesCipher/moduleUsesAsym use — so a
  * second rsa.* libCall added later is covered by construction. */
 export function moduleUsesRsaPubEnc(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("rsa.")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any dc.* libCall — the link switch that
@@ -12366,63 +12198,36 @@ export function moduleUsesRsaPubEnc(mod: IrModule): boolean {
  * binary (cc.ts). Channel-free binaries keep their exact size class.
  * Same walk shape as moduleUsesZlib. */
 export function moduleUsesDc(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("dc.")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module reads WebCrypto (globalThis.crypto, require('crypto').webcrypto,
  * the SubtleCrypto surface): the dyn.webCrypto libCall links scr_webcrypto.c. */
 export function moduleUsesWebCrypto(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && (node.fn === "dyn.webCrypto" || node.fn === "crypto.getRandomValues")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module registers an 'uncaughtException' listener. */
 export function moduleUsesUncaughtListener(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "process.onUncaught") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module creates a promise outside an async function
@@ -12432,13 +12237,7 @@ export function moduleUsesUncaughtListener(mod: IrModule): boolean {
  * a binary with no async function, timer or generator would otherwise return
  * from main without ever reporting it. */
 export function moduleCreatesPromises(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; name?: unknown; fn?: unknown };
     if (
       node.kind === "newPromise" || node.kind === "promiseWithResolvers" ||
@@ -12450,13 +12249,10 @@ export function moduleCreatesPromises(mod: IrModule): boolean {
       // which only the loop drains (scr_dyn_ext.c). A buffer value may be one of those reads.
       (node.kind === "libCall" && node.fn === "dyn.bufferValue")
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any assert libCall — the link switch
@@ -12466,22 +12262,13 @@ export function moduleCreatesPromises(mod: IrModule): boolean {
  * the historical command line and size. Same walk shape as
  * moduleUsesZlib. */
 export function moduleUsesAssert(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("assert.")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any dynInvoke node or one of the
@@ -12839,13 +12626,7 @@ export function moduleInstanceLaneNeedsKg(mod: IrModule): boolean {
 
 export function moduleUsesDynInvoke(mod: IrModule): boolean {
   if (moduleUsesInstanceRecordLane(mod) && moduleInstanceLaneNeedsKg(mod)) return true;
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     // A thenable's then is called through the dyn invoke path (scr_dyn_invoke_key),
     // and the thenable reads of await and adoption reach it.
@@ -12904,13 +12685,10 @@ export function moduleUsesDynInvoke(mod: IrModule): boolean {
           node.fn === "cls.propsHas" || node.fn === "cls.propsGet" || node.fn === "cls.propsSet" || node.fn === "cls.propsRead" || node.fn === "cls.propsNote" || node.fn === "cls.propsKeys" ||
           node.fn === "cls.propsCount"))
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module holds a libCall of the checked-dynamic extensions
@@ -12932,47 +12710,28 @@ const DYN_EXT_LIB_FNS: ReadonlySet<string> = new Set([
  * defineProperty, or a dyn assign (the lowering's only sinks for non-index names). Such a program links
  * scr_bytes_own.c and installs its ops (cc.ts / the install call). Programs without one keep their size class. */
 export function moduleUsesBytesOwn(mod: IrModule): boolean {
-  let found = false;
   const SINKS = new Set(["dyn.keySet", "dyn.keySetSloppy", "dyn.keySetLazy", "dyn.reflectSet", "dyn.reflectDefine", "dyn.defineProp", "dyn.defineProps", "dyn.assign", "dyn.restOf", "dyn.assignAll", "sym.dynSet", "sym.dynSetSloppy", "sym.dynSetSelf", "sym.dynSetSelfSloppy", "sym.dynDefine"]);
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && SINKS.has(node.fn)) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function moduleUsesBufferValue(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown; key?: { kind?: unknown; value?: unknown } };
     if (node.kind === "libCall" && (node.fn === "dyn.bufferValue" || node.fn === "buffer.fromDyn" || node.fn === "buffer.fromDynEnc" || node.fn === "buffer.fromDyn3")) {
-      found = true;
-      return;
+      return true;
     }
     // A `.constructor` read off an untyped value may be a Buffer's, whose answer is the class object this unit owns.
     if (node.kind === "dynKeyGet" && node.key?.kind === "strLit" && node.key.value === "constructor") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The arrIntrinsic methods whose dyn-element form lives in scr_array_dyn.c (C and LLVM emitters). */
@@ -12986,73 +12745,44 @@ const FROZEN_ARRAY_LIB_FNS: ReadonlySet<string> = new Set(["arr.freeze", "arr.fr
 /** True when the module freezes an array or guards the writes of one (a frozenGuard marker, a freeze libCall): the link switch for scr_array_frozen.c, so a
  * program that freezes no array carries none of it. */
 export function moduleUsesFrozenArrays(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown; frozenGuard?: unknown };
     if (node.frozenGuard !== undefined || (node.kind === "libCall" && typeof node.fn === "string" && FROZEN_ARRAY_LIB_FNS.has(node.fn))) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module holds an operation whose dyn-element form is scr_array_dyn.c (the link switch). */
 export function moduleUsesDynArrayOps(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown; method?: unknown; args?: unknown[]; receiver?: { type?: { kind?: unknown; elem?: { kind?: unknown } } } };
     if (node.kind === "libCall" && typeof node.fn === "string" && DYN_ARRAY_LIB_FNS.has(node.fn)) {
-      found = true;
-      return;
+      return true;
     }
     // The insertion splice (`a.splice(i, n, ...items)`) of ANY element kind runs scr_arr_splice_ins, which lives in this unit.
     if (node.kind === "arrIntrinsic" && node.method === "splice" && Array.isArray(node.args) && node.args.length === 3 && node.receiver?.type?.kind === "array") {
-      found = true;
-      return;
+      return true;
     }
     if (
       node.kind === "arrIntrinsic" && typeof node.method === "string" && DYN_ARRAY_METHODS.has(node.method) &&
       node.receiver?.type?.kind === "array" && node.receiver.type.elem?.kind === "dyn"
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function moduleUsesDynExt(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && DYN_EXT_LIB_FNS.has(node.fn)) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any insp libCall — the link switch that
@@ -13134,24 +12864,16 @@ export function moduleUsesDynAsync(mod: IrModule): boolean {
   const uns = new Map((mod.unions ?? []).map((u) => [u.id, u] as const));
   const getRecord = (id: string): IrRecordShape | undefined => recs.get(id);
   const getUnion = (id: string): IrUnionDef | undefined => uns.get(id);
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown; type?: { kind?: unknown } };
     if (node.kind === "libCall" && typeof node.fn === "string" && fns.has(node.fn)) {
-      found = true;
-      return;
+      return true;
     }
     // A DYN-typed await reads through scr_await_dyn (the checked-dynamic tree-crossing
     // await lives in the gated TU) — promise<dyn> receivers' awaits and
     // the lifted then/catch helpers alike.
     if (node.kind === "awaitExpr" && node.type !== undefined && node.type.kind === "dyn") {
-      found = true;
-      return;
+      return true;
     }
     // A PROMISE crossing the static→dyn boundary. toDynHelper's promise arm
     // emits `scr_dyn_new_promise_adapting` (emit-walkers.ts:1889,
@@ -13188,13 +12910,10 @@ export function moduleUsesDynAsync(mod: IrModule): boolean {
     const conv = node as { kind?: unknown; type?: IrType; value?: { type?: IrType } };
     const src = conv.kind === "dynFrom" ? conv.value?.type : conv.kind === "dynCheck" ? conv.type : undefined;
     if (src !== undefined && typeReachesPromise(src, getRecord, getUnion, new Set())) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The SCR_ENGINE link switch: a non-foldable Function-constructor site
@@ -13380,62 +13099,35 @@ export function moduleUsesEngineFn(mod: IrModule): boolean {
 
 /** stream.destroyDyn on the IR: the dyn destroy unit (scr_stream_dyn.c). */
 export function moduleUsesDestroyDyn(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "stream.destroyDyn") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** http.clientDestroyDyn / http.reqDestroyDyn on the IR: the dyn destroy unit (scr_http_dyn.c). */
 export function moduleUsesHttpDestroyDyn(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && (node.fn === "http.clientDestroyDyn" || node.fn === "http.reqDestroyDyn")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function moduleUsesInspect(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn.startsWith("insp.") || node.fn === "stream.destroyDyn")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any net libCall — the link switch that
@@ -13444,13 +13136,7 @@ export function moduleUsesInspect(mod: IrModule): boolean {
  * Net-free programs pay zero bytes and keep their exact link line. Same
  * generic-walk shape as moduleUsesZlib. */
 export function moduleUsesNet(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn.startsWith("net.") || node.fn.startsWith("http.") ||
@@ -13459,8 +13145,7 @@ export function moduleUsesNet(mod: IrModule): boolean {
       // http/tls/https/http2 all ride ON net: their libCalls need scr_net.c
       // linked and installed too, so the net switch answers for every
       // server-family prefix.
-      found = true;
-      return;
+      return true;
     }
     // A net-family HANDLE TYPE anywhere in the IR (a global or local whose
     // initializing statement compiled to a runtime fence still carries the
@@ -13470,13 +13155,10 @@ export function moduleUsesNet(mod: IrModule): boolean {
         node.kind === "http2Session" || node.kind === "http2Stream" ||
         node.kind === "httpReq" || node.kind === "httpRes" ||
         node.kind === "httpClientReq" || node.kind === "secureCtx") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any sym.* libCall or a symbol-kind type
@@ -13522,27 +13204,17 @@ export function moduleUsesFnText(mod: IrModule): boolean {
 }
 
 export function moduleUsesSymbol(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     // sym.isSym is the kind test `typeof v === "symbol"` lowers to: a program that holds no symbol is not made a symbol program by asking
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("sym.") && node.fn !== "sym.isSym") {
-      found = true;
-      return;
+      return true;
     }
     if (node.kind === "symbol") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when any weakmap-kind type appears in the IR — the link switch
@@ -13569,21 +13241,12 @@ export function moduleUsesSymbol(mod: IrModule): boolean {
  * inside padding that was already there — which is a different statement,
  * and only one of the two survives the next unit that shifts the grain. */
 export function moduleUsesWeakMap(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     if ((v as { kind?: unknown }).kind === "weakmap") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module reads `obj.constructor.name` over a vtable-hierarchy
@@ -13643,26 +13306,16 @@ export function moduleUsesCtorName(mod: IrModule): boolean {
  * RUNTIME_UNIT_DEPS holds the measured edges, so a missing implication is
  * a named build error and never an lld-link "undefined symbol". */
 export function moduleUsesUrl(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("url.")) {
-      found = true;
-      return;
+      return true;
     }
     if (node.kind === "url") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module uses the URLSearchParams surface — sp.* libCalls,
@@ -13675,27 +13328,17 @@ export function moduleUsesUrl(mod: IrModule): boolean {
  * (moduleUsesUrl); this unit calls into it, so cc.ts's derived `url`
  * closes over the searchParams gate. */
 export function moduleUsesSearchParams(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn.startsWith("sp.") || node.fn === "url.searchParams")) {
-      found = true;
-      return;
+      return true;
     }
     if (node.kind === "searchParams") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module uses the node:querystring surface — the qs.*
@@ -13706,23 +13349,14 @@ export function moduleUsesSearchParams(mod: IrModule): boolean {
  * loop hooks, cross-compiles everywhere). qs-free programs keep their
  * exact link line. Same generic-walk shape as moduleUsesZlib. */
 export function moduleUsesQs(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn === "qs.parse" || node.fn === "qs.stringify" || node.fn === "qs.unescape")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any fs.watch/watcher.* libCall — the
@@ -13731,29 +13365,19 @@ export function moduleUsesQs(mod: IrModule): boolean {
  * precedent). Watch-free programs pay zero bytes and keep their exact
  * link line. Same generic-walk shape as moduleUsesZlib. */
 export function moduleUsesFsWatch(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn.startsWith("fs.watch") || node.fn.startsWith("watcher."))) {
-      found = true;
-      return;
+      return true;
     }
     // A watcher HANDLE TYPE left behind by a fenced statement still emits
     // scr_watcher_release — the unit must link.
     if (node.kind === "fsWatcher") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program holds a Date VALUE, or reads a LOCAL-TIME field: compiles
@@ -13776,19 +13400,12 @@ export function moduleUsesFsWatch(mod: IrModule): boolean {
  * -- which is exactly the state zapo's voip/call/call-state.ts is in.
  * Same generic-walk shape as moduleUsesWrtc below. */
 export function moduleUsesDate(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     // A Stats value carries Date members (atime, mtime, ctime, birthtime), so it
     // links the Date unit that boxes them.
     if (node.kind === "date" || node.kind === "stats") {
-      found = true;
-      return;
+      return true;
     }
     if (
       node.kind === "libCall" &&
@@ -13797,13 +13414,10 @@ export function moduleUsesDate(mod: IrModule): boolean {
         // date-time through the zone table, so it links the Date unit (and with it the table).
         node.fn === "date.parseGetTime")
     ) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program holds a named stdlib handle (`opaque`: Blob, PromiseConstructor)
@@ -13812,22 +13426,13 @@ export function moduleUsesDate(mod: IrModule): boolean {
  * error, never a wrong answer. A record field typed `Blob | undefined` still
  * emits scr_opaque_release, so the type alone must link the unit. */
 export function moduleUsesOpaque(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "opaque" || (node.kind === "libCall" && node.fn === "opaque.promiseCtor")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program can hold the Promise constructor VALUE and so read its statics (scr_promise_static.c): the dyn.promiseCtor libCall, or a
@@ -13858,84 +13463,48 @@ export function moduleUsesPromiseStatics(mod: IrModule): boolean {
  * or Object.setPrototypeOf): the runtime then compiles in the epoch bookkeeping of its wrapper cache (-DSCR_WRAP_WATCH). Every other program
  * keeps the dyn-key insertion path exactly as before. A wrong `false` is a stale cache, so this matches the two libCalls exactly. */
 export function moduleUsesEmitterFork(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "emitter.fork") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program can relink a primitive-wrapper's prototype: see below. */
 export function moduleUsesWrapWatch(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && (node.fn === "dyn.primInit" || node.fn === "dyn.setPrototypeOf")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program lowers Object.getOwnPropertyDescriptor over a dyn receiver (dyn.getOwnPropDesc): compiles scr_dyn_gopd.c. A LINK GATE, not a fence:
  * a wrong `false` is a loud unresolved-symbol link error, never a wrong answer. */
 export function moduleUsesDynGopd(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && (node.fn === "dyn.getOwnPropDesc" || node.fn === "sym.anyGetOwnDesc")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program lowers Object.getOwnPropertyDescriptor over an UNTYPED key (sym.anyGetOwnDesc): compiles scr_dyn_gopd_any.c, which needs the symbol and
  * string-key units (RUNTIME_UNIT_DEPS; moduleUsesSymbol and moduleUsesDynGopd both hold for this libCall). A LINK GATE, not a fence. */
 export function moduleUsesDynGopdAny(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "sym.anyGetOwnDesc") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program may ask util.inspect / util.format for colors: an options object that is only known at run time (anything but an inline
@@ -13979,67 +13548,46 @@ export function moduleUsesInspColors(mod: IrModule): boolean {
 }
 
 function moduleUsesInspColorsWalk(mod: IrModule): boolean {
-  let found = false;
   const plainLiteral = (a: unknown): boolean => {
     const o = a as { kind?: string; fields?: { key?: { kind?: string; value?: string } }[] } | undefined;
     return o !== undefined && o.kind === "dynObjLit" && !(o.fields ?? []).some((f) => f.key?.kind === "strLit" && typeof f.key.value === "string" && INSP_EXT_KEYS.has(f.key.value));
   };
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown; callee?: unknown; args?: unknown; name?: unknown };
     // A "%o" in a string literal: util.format / console.log with it inspect with showHidden, which the extension renders.
     if (node.kind === "strLit" && typeof (node as { value?: unknown }).value === "string" && ((node as { value: string }).value).includes("%o")) {
-      found = true;
-      return;
+      return true;
     }
     // util.inspect.styles / .colors read as live tables.
     if (node.kind === "libCall" && (node.fn === "insp.styles" || node.fn === "insp.colorTable")) {
-      found = true;
-      return;
+      return true;
     }
     // The `inspect` function value a [util.inspect.custom] method receives forwards the caller's options at run time.
     if (typeof node.name === "string" && node.name.startsWith("%util.inspcustom.inspect.")) {
-      found = true;
-      return;
+      return true;
     }
     if (node.kind === "call" && typeof node.callee === "string" && Array.isArray(node.args)) {
       const opts = node.callee.startsWith("%util.inspopts.") ? node.args[1] : node.callee.startsWith("%util.fmtopts.") ? node.args[0] : undefined;
       if (node.callee.startsWith("%util.inspopts.") || node.callee.startsWith("%util.fmtopts.")) {
         if (!plainLiteral(opts)) {
-          found = true;
-          return;
+          return true;
         }
       }
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program compares strings by the CLDR root collation (a localeCompare intrinsic, or a dyn localeCompare the String
  * extension hook runs): links scr_collate.c and its tables (moduleUsesRegex is on too: the unit uses the lre normalizer). */
 export function moduleUsesCollate(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; method?: unknown };
     if ((node.kind === "strIntrinsic" || node.kind === "dynInvoke") && (node.method === "localeCompare" || node.method === "localeCompareMode")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program reaches the intrinsic-prototype / wrapper-object / builtin-function machinery (scr_dyn_proto.c): Object.getPrototypeOf,
@@ -14288,12 +13836,7 @@ function dateGates(mod: IrModule): { fmt: boolean; dyn: boolean; tz: boolean; in
   let stats = false;
   let tz = false;
   let intl = false;
-  const visit = (v: unknown): void => {
-    if (v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  forEachNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "date") date = true;
     if (node.kind === "dyn") dyn = true;
@@ -14316,9 +13859,7 @@ function dateGates(mod: IrModule): { fmt: boolean; dyn: boolean; tz: boolean; in
     // zone table, which therefore links whenever the parse is reachable (date.parseGetTime).
     if (node.kind === "libCall" && node.fn === "date.parseGetTime") tz = true;
     if (node.kind === "libCall" && node.fn === "date.set" && !isUtcSetOp((node as { args?: unknown[] }).args?.[1])) tz = true;
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
+  });
   // A Stats value's Date members box through the Date handle (scr_date_dyn.c),
   // so a Stats program links that unit like a Date-meets-unknown program.
   return { fmt, dyn: (date && dyn) || stats, tz, intl };
@@ -14351,12 +13892,7 @@ export function moduleIcuUse(mod: IrModule): IcuUse {
       if (node.value === "") langs.add("");
     } else use.langs = null;
   };
-  const visit = (v: unknown): void => {
-    if (v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  forEachNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown; method?: unknown; methodKey?: unknown; args?: unknown[] };
     if (node.kind === "libCall" && (node.fn === "intl.numFormatDyn" || node.fn === "intl.numFormatBigDyn")) {
       use.nf = true;
@@ -14392,9 +13928,7 @@ export function moduleIcuUse(mod: IrModule): IcuUse {
       use.langs = null;
       use.curr = use.unit = true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
+  });
   if (moduleUsesDateDyn(mod)) {
     // a Date behind `unknown` can be asked for any locale
     use.date = use.zone = true;
@@ -14417,22 +13951,13 @@ export function moduleIcuUse(mod: IrModule): IcuUse {
  * state zapo's WaSctpRelay.ts is in. Same generic-walk shape as
  * moduleUsesFsWatch above. */
 export function moduleUsesWrtc(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown };
     if (node.kind === "rtcPeerConnection" || node.kind === "rtcDataChannel") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program touches fs/promises.open (moduleUsesFileHandle on the IR):
@@ -14443,30 +13968,20 @@ export function moduleUsesWrtc(mod: IrModule): boolean {
  * --gc-sections, so a FileHandle section living there costs every binary
  * in the world 2 048 bytes (measured, and reverted). */
 export function moduleUsesFileHandle(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn === "fsp.open" || node.fn.startsWith("fh."))) {
-      found = true;
-      return;
+      return true;
     }
     // A handle TYPE left behind by a fenced statement still emits
     // scr_fh_release — the unit must link. (The fsWatcher precedent
     // directly above; it is why that probe exists.)
     if (node.kind === "fileHandle") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program pipes a Readable INTO a ClientRequest (the
@@ -14481,22 +13996,13 @@ export function moduleUsesFileHandle(mod: IrModule): boolean {
  * probe demonstrated — with the adapter inside scr_http.c, every http
  * program owed the linker scr_stream_pipe and five of its neighbours. */
 export function moduleUsesHttpPipe(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "http.clientPipeFrom") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program converts an IncomingMessage INTO a Readable (the
@@ -14518,41 +14024,23 @@ export function moduleUsesHttpPipe(mod: IrModule): boolean {
  * selection error instead of an lld-link undefined symbol. */
 /** `for await` over a checked-dynamic value: links scr_dyn_aiter.c. */
 export function moduleUsesDynAiter(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "dyn.aiterOpen") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 export function moduleUsesHttpBody(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "http.reqBodyStream") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program wires an AbortSignal into an http client request (the
@@ -14565,43 +14053,25 @@ export function moduleUsesHttpBody(mod: IrModule): boolean {
  * an abortSignal (moduleUsesAbortSignal's business) and the request is an
  * httpClientReq (moduleUsesHttpServer's). */
 export function moduleUsesAbortHttp(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && node.fn === "http.clientSignal") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The program passes its own agent to an http client request (the
  * `http.agentLike` libCall): compiles scr_http_agentlike.c in. */
 export function moduleUsesAgentLike(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && (node.fn === "http.agentLike" || node.fn === "http.clientEvents" || /^https?\.requestOpts(Cb)?$|^http\.requestAny$/.test(node.fn))) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any test.* libCall or a testCtx handle
@@ -14610,28 +14080,18 @@ export function moduleUsesAgentLike(mod: IrModule): boolean {
  * (cc.ts + emitter; the moduleUsesDgram shape). Test-free programs pay
  * zero bytes and keep their exact link line. */
 export function moduleUsesNodeTest(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("test.")) {
-      found = true;
-      return;
+      return true;
     }
     // A TestContext HANDLE TYPE left behind by a fenced statement still
     // emits a release call — the unit must link (the dgram type story).
     if (node.kind === "testCtx") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any dgram.* or dns.* libCall — the
@@ -14641,42 +14101,26 @@ export function moduleUsesNodeTest(mod: IrModule): boolean {
  * answers). Dgram-free programs pay zero bytes and keep their exact link
  * line. Same generic-walk shape as moduleUsesZlib. */
 export function moduleUsesDgram(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn.startsWith("dgram.") || node.fn.startsWith("dns."))) {
-      found = true;
-      return;
+      return true;
     }
     // A dgram HANDLE TYPE left behind by a fenced statement still emits a
     // release call — the unit must link (the moduleUsesNet type story).
     if (node.kind === "dgramSocket") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module contains any http.* libCall — the link switch
  * that pulls scr_http.c into the binary (cc.ts; moduleUsesNet already
  * answers true for these, so scr_net.c comes along). */
 export function moduleUsesHttpServer(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn.startsWith("http.") || node.fn.startsWith("tls.") || node.fn.startsWith("https.") ||
@@ -14684,21 +14128,17 @@ export function moduleUsesHttpServer(mod: IrModule): boolean {
       // scr_tls.c calls into scr_http.c unconditionally (the https server
       // and client are the http ones over a transport), so any tls/https
       // use pulls the http unit too.
-      found = true;
-      return;
+      return true;
     }
     // An http-family HANDLE TYPE left behind by a fenced statement still
     // emits its release call — the unit must link (the moduleUsesNet type
     // story; secureCtx rides here because scr_tls.c calls into scr_http.c).
     if (node.kind === "httpReq" || node.kind === "httpRes" ||
         node.kind === "httpClientReq" || node.kind === "secureCtx") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** The legacy http2.* libCalls implemented by scr_http.c/scr_tls.c (the
@@ -14713,27 +14153,17 @@ const HTTP2_LEGACY_FNS = new Set([
  * http2.* libCall, or an h2 handle type left behind by a fenced statement
  * (its emitted release call needs the unit — the moduleUsesNet story). */
 export function moduleUsesHttp2(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         node.fn.startsWith("http2.") && !HTTP2_LEGACY_FNS.has(node.fn)) {
-      found = true;
-      return;
+      return true;
     }
     if (node.kind === "http2Session" || node.kind === "http2Stream") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** http.requestAny's last argument: false only where no call of the site can reach the https module. */
@@ -14748,30 +14178,20 @@ function mayDialTls(node: unknown): boolean {
  * true for these, so scr_net.c and scr_http.c come along). TLS-free
  * programs keep their exact link line and never build mbedTLS. */
 export function moduleUsesTls(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" &&
         (node.fn.startsWith("tls.") || node.fn.startsWith("https.") || (node.fn === "http.requestAny" && mayDialTls(v)) ||
          node.fn.startsWith("http2."))) {
-      found = true;
-      return;
+      return true;
     }
     // A secureCtx HANDLE TYPE left behind by a fenced statement still
     // emits scr_secure_ctx_release — the unit must link.
     if (node.kind === "secureCtx") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when the module takes `globalThis.WebSocket` as a value — the
@@ -14783,21 +14203,12 @@ export function moduleUsesTls(mod: IrModule): boolean {
  * that never name the global keep their exact link line and never build
  * mbedTLS. */
 export function moduleUsesWsGlobal(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     if ((v as { kind?: unknown }).kind === "wsCtor") {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /** True when some `globalThis.WebSocket` construct signature carries an
@@ -14813,25 +14224,16 @@ export function moduleUsesWsGlobal(mod: IrModule): boolean {
 export function moduleUsesWsDispatch(mod: IrModule): boolean {
   const records = new Map((mod.records ?? []).map((r) => [r.id, r]));
   const unions = new Map((mod.unions ?? []).map((u) => [u.id, u]));
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; type?: IrType };
     if (node.kind === "wsCtor" && node.type !== undefined) {
       const plan = wsGlobalPlan(node.type, (id) => records.get(id), (id) => unions.get(id));
       if (plan !== null && plan.initBag !== null && plan.initBag.dispatcher !== null) {
-        found = true;
-        return;
+        return true;
       }
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /* ── the WebSocket global's shape ─────────────────────────────────────
@@ -15505,22 +14907,13 @@ export function wsGlobalPlan(
  * also compiles the unit whenever TLS itself links — scr_tls.c consults
  * the unit's default-set override for its trust anchors. */
 export function moduleUsesTlsCa(mod: IrModule): boolean {
-  let found = false;
-  const visit = (v: unknown): void => {
-    if (found || v === null || typeof v !== "object") return;
-    if (Array.isArray(v)) {
-      for (const item of v) visit(item);
-      return;
-    }
+  return anyNode(mod, (v) => {
     const node = v as { kind?: unknown; fn?: unknown };
     if (node.kind === "libCall" && typeof node.fn === "string" && node.fn.startsWith("tlsca.")) {
-      found = true;
-      return;
+      return true;
     }
-    for (const key of Object.keys(v)) visit((v as Record<string, unknown>)[key]);
-  };
-  visit(mod);
-  return found;
+    return false;
+  });
 }
 
 /* ── library mode's async_free gate ──────────────────────────────────────
