@@ -275,7 +275,7 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     return;
   }
   if (s->off || s->bad || s->at != s->width || r == NULL) return;
-  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;
+  if (!scr_cr_builtins_original() || 0) return;
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;
   else {
