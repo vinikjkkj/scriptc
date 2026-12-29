@@ -56,43 +56,52 @@ const IO = new Set(['read', 'write', 'readv', 'writev', 'recvfrom', 'sendto', 'r
 const POLL = /^(epoll_wait|epoll_pwait|epoll_pwait2|poll|ppoll)$/
 
 async function straceData(t) {
-  const calls = {}, wake = { peek: 0, events_ran: 0, events_empty: 0, timeout_ran: 0, timeout_empty: 0 }, wakeMain = { ...wake }, advice = {}
-  const open = new Map(), lastPoll = new Map()
+  // a wake is one return of a blocking epoll_wait: it "ran" when the thread made any call of its own before it blocked again
+  const calls = {}, wake = { peek_empty: 0, peek_events: 0, events_ran: 0, events_empty: 0, timeout_ran: 0, timeout_empty: 0 }, wakeMain = { ...wake }, advice = {}, fail = {}
+  const open = new Map(), turn = new Map(), seq = []
   let madviseBytes = 0, total = 0
-  const done = (tid, name, args, ret) => {
+  const IDLE = new Set(['wait4', 'getrusage', 'clock_gettime', 'poll', 'getpid', 'fstat', 'pread64', 'restart_syscall', 'futex'])
+  const bump = (tid, k) => { wake[k]++; if (tid === t.pid) wakeMain[k]++ }
+  const zeroOrBlock = (name, args) => (/^epoll_p?wait2?$/.test(name) ? (args.match(/\],?\s*\d+,\s*(-?\d+|\{[^}]*\}|NULL)/) ?? [])[1] : undefined)
+  const enter = (tid, name, args) => {
+    const z = zeroOrBlock(name, args)
+    if (z === undefined || z === '0') return
+    const p = turn.get(tid)
+    if (p) { bump(tid, `${p.kind}_${p.work ? 'ran' : 'empty'}`); turn.delete(tid) }
+  }
+  const done = (tid, name, args, ret, line) => {
     total++
     const tg = IO.has(name) ? target(args) : ''
     const k = tg ? `${name}@${tg}` : name
     calls[k] = (calls[k] ?? 0) + 1
-    const p = lastPoll.get(tid)
-    if (p) {
-      lastPoll.delete(tid)
-      const kind = `${p.kind}_${POLL.test(name) ? 'empty' : 'ran'}`
-      wake[kind]++; if (tid === t.pid) wakeMain[kind]++
-    }
+    if (ret < 0) fail[k] = (fail[k] ?? 0) + 1
     if (name === 'madvise') { const m = args.match(/^0x[0-9a-f]+,\s*(\d+),\s*(\w+)/); if (m) { madviseBytes += +m[1]; advice[m[2]] = (advice[m[2]] ?? 0) + 1 } }
-    if (POLL.test(name)) {
-      let timeout = null
-      const m = name === 'poll' ? args.match(/,\s*\d+,\s*(-?\d+)\)?$/) : name === 'ppoll' || name === 'epoll_pwait2' ? args.match(/(\{tv_sec=\d+, tv_nsec=\d+\}|NULL)/) : args.match(/\],?\s*\d+,\s*(-?\d+)/)
-      if (m) timeout = m[1]
-      const zero = timeout === '0' || timeout === '{tv_sec=0, tv_nsec=0}'
-      if (zero) { wake.peek++; if (tid === t.pid) wakeMain.peek++ }
-      else lastPoll.set(tid, { kind: ret > 0 ? 'events' : 'timeout' })
-    }
+    const z = zeroOrBlock(name, args)
+    if (z === '0') bump(tid, ret > 0 ? 'peek_events' : 'peek_empty')
+    else if (z !== undefined) turn.set(tid, { kind: ret > 0 ? 'events' : 'timeout', work: false })
+    else if (!IDLE.has(name) && turn.has(tid)) turn.get(tid).work = true
+    if (seq.length < 1600) seq.push(`${tid === t.pid ? 'M' : tid} ${line.slice(0, 150)}`)
   }
   for await (const line of createInterface({ input: createReadStream(t.file), crlfDelay: Infinity })) {
-    let m = line.match(/^(\d+)\s+[\d:.]+\s+(.*)$/)
+    let m = line.match(/^(\d+)\s+([\d:.]+)\s+(.*)$/)
     if (!m) continue
-    const tid = +m[1]; let rest = m[2]
+    const tid = +m[1], at = m[2]; let rest = m[3]
     if (rest.startsWith('<... ')) {
       const r = rest.match(/^<\.\.\. (\w+) resumed>\s?(.*)$/); const o = open.get(tid)
       if (!r || !o) continue
       open.delete(tid); rest = o + r[2]
-    } else if (rest.endsWith('<unfinished ...>')) { open.set(tid, rest.slice(0, -'<unfinished ...>'.length).trimEnd()); continue }
+      const e = rest.match(/^(\w+)\((.*)$/)
+      if (e) enter(tid, e[1], e[2])
+    } else {
+      const e = rest.match(/^(\w+)\((.*)$/)
+      if (e) enter(tid, e[1], e[2])
+      if (rest.endsWith('<unfinished ...>')) { open.set(tid, rest.slice(0, -'<unfinished ...>'.length).trimEnd()); continue }
+    }
+    const full = rest
     m = rest.match(/^(\w+)\((.*)\)\s+=\s+(-?\d+|\?|0x[0-9a-f]+)/)
-    if (m) done(tid, m[1], m[2], Number(m[3]))
+    if (m) done(tid, m[1], m[2], Number(m[3]), `${at} ${full}`)
   }
-  return { total, calls, wake, wakeMain, madviseBytes, advice }
+  return { total, calls, fail, wake, wakeMain, madviseBytes, advice, seq }
 }
 
 function perfData(t) {
@@ -128,6 +137,7 @@ export async function report(t, meta, msgs) {
     else if (t.tool === 'perf') data = perfData(t)
     else if (t.tool === 'trace') console.log(`KTRACE ${JSON.stringify({ ...meta, arm: t.arm, win: t.win, msgs })}\n${readFileSync(t.file, 'utf8').split('\n').slice(0, 90).join('\n')}\nKTRACE-END`)
   } catch (e) { data = { error: String(e) } }
+  if (data?.seq) { if (meta.rep === 1 && t.win === 'pace') console.log(`KSEQ ${meta.program} ${meta.dir} ${meta.gap} ${t.arm}\n${data.seq.slice(300, 700).join('\n')}\nKSEQ-END`); delete data.seq }
   console.log(`KJSON ${JSON.stringify({ ...meta, arm: t.arm, win: t.win, msgs, secs, threads: t.b.threads, ...d, data })}`)
   if (t.child) rmSync(t.file, { force: true })
 }

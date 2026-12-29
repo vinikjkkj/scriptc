@@ -104,7 +104,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        job: [count-1, count-2, count-3, time-1, time-2, time-3, time-4, time-5]
+        job: ${{ fromJSON(inputs.ir == '1' && '["count-1"]' || '["count-1","count-2","count-3","time-1","time-2","time-3","time-4","time-5"]') }}
     services:
       mysql:
         image: mysql:8.4
