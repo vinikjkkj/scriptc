@@ -17,10 +17,12 @@ import { linkerOrders, lldPresent, requireLinkOrder } from "./linker-orders.js";
 
 const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
 
-/** 40 functions alternating cold (never called) and hot (called), each over its own 9 KB literal, so the plain order interleaves them. */
-function program(): { src: string; hot: string[]; cold: string[] } {
+/** 40 functions, each over its own 9 KB literal; the odd ones are called (hot), the even ones never (cold), so the plain order interleaves them.
+ * Which half runs is picked at run time from ONE array of all 40: nothing in the source sets a hot function apart from a cold one, so neither
+ * backend's plain build can happen to put the hot literals first. */
+function program(): { src: string; hot: string[] } {
   const hot: string[] = [];
-  const cold: string[] = [];
+  const names: string[] = [];
   const lines: string[] = [];
   let seed = 12345;
   const rnd = (): number => {
@@ -30,17 +32,17 @@ function program(): { src: string; hot: string[]; cold: string[] } {
   for (let i = 0; i < 40; i++) {
     let lit = "";
     for (let k = 0; k < 9000; k++) lit += "abcdefghij"[rnd() % 10];
-    const name = (i % 2 === 1 ? "hot" : "cold") + i;
-    (i % 2 === 1 ? hot : cold).push(name);
+    const name = "f" + i;
+    names.push(name);
+    if (i % 2 === 1) hot.push(name);
     lines.push(`function ${name}(): number { return "${lit}".length; }`);
   }
   lines.push("let total = 0;");
-  // the never-taken cold calls come first in the source: a build without an order file then meets the cold literals first, on both backends
-  lines.push(`if (process.argv.length > 99) { ${cold.map((n) => `total += ${n}();`).join(" ")} }`);
-  lines.push(`for (const f of [${hot.join(",")}]) total += f();`);
+  lines.push(`const fns = [${names.join(",")}];`);
+  lines.push("for (let i = process.argv.length > 99 ? 0 : 1; i < fns.length; i += 2) total += fns[i]!();");
   lines.push("console.log(total);");
   lines.push('setTimeout(() => { console.log("done"); }, 4000);');
-  return { src: lines.join("\n") + "\n", hot, cold };
+  return { src: lines.join("\n") + "\n", hot };
 }
 
 requireLinkOrder();
@@ -49,7 +51,7 @@ describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-dataorder-test-"));
   const cache = join(dir, "cache");
   mkdirSync(cache);
-  const { src, hot, cold } = program();
+  const { src, hot } = program();
   const entry = join(dir, "app.ts");
   writeFileSync(entry, src);
   const order = join(dir, "order.txt");
@@ -64,7 +66,7 @@ describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
     expect(r.status, r.stderr).toBe(0);
   };
   /** Literal symbols (the 9 KB ones) in address order, tagged by what the program's source says about them: lengths are all 9000, so the tag
-   * comes from the order of definition: cold literals are interned from functions cold0, cold2, ... and hot ones from hot1, hot3, ... */
+   * comes from the order of definition: cold literals are interned from functions f0, f2, ... and hot ones from f1, f3, ... */
   const literalOrder = (bin: string): { sym: string; n: number }[] =>
     execFileSync("nm", ["-n", "-S", "-t", "d", bin], { encoding: "utf8" })
       .split("\n")
