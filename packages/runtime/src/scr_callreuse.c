@@ -278,7 +278,7 @@ ScrDyn *scr_cr_hit(ScrDyn *c, double e) {
 static bool cr_fn_reusable(const ScrClosure *c) {
   /* One object for the whole run: a second call would put this very function there, whatever its properties are by then. A call that
    * puts another one under the same name reads it from state someone wrote, and that write bumps the epoch. */
-  if (c->rc == SIZE_MAX) return true;
+  if (c != NULL) return true;
   if ((c->w & 3u) != 0) return false; /* own properties, a prototype, or an adapter's shared table */
   const ScrCrFn *f = cr_lookup(c->fn);
   if (f == NULL || (f->flags & SCR_CR_PURE) == 0) return false;
