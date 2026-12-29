@@ -22201,6 +22201,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28246-deep-assert-equality-between-two-plain-data-types.ts": {
+   "order": [
+    "<repo>/tests/corpus/28246-deep-assert-equality-between-two-plain-data-types.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
