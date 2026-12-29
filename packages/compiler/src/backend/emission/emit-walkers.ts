@@ -20,7 +20,7 @@ import { keyedTable } from "../keyed-table.js";
 import { classvalCandidates, dynClassDisplayName, dynDescBase, dynEmitterSlot, dynRuntimeBaseInfo, dynRuntimeRoot, dynEnumerationFenced, dynMemberRows, dynMemberTable, dynStaticTable, isErrorRootedClass } from "../dyn-members.js";
 import { EMITTER_MIXIN_FIELD_NAME, ORD_MEMBER, orderRecordPlanCached, numSlotHalf, narrowSlotOf } from "../../ir/nodes.js";
 import { KINDGATE_WIDE_KINDS, kindgateInstanceLane, kindgateWideLane, kindgateFuncLane, soleRecordArmWithFuncMember, kindgateJsvalLane, soleArmReachesView, soleValueArm } from "../kindgate.js";
-import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC } from "./emit-shapes.js";
+import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC, replaysKeyOrder } from "./emit-shapes.js";
 
 /** The refusal text a dyn-to-record check uses when the receiver carries
  * no INTERNAL SLOT for a field declaredOrder omits (internalSlotFields).
@@ -1154,6 +1154,10 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         // types); acyclic shapes pay nothing.
         const cyclic = E.traceAdapterC(t) !== null;
         const edgeable = (ft: IrType): boolean => cyclic && E.traceAdapterC(ft) !== null;
+        // A record whose keys a reshape ordered writes its dyn form, which replays that order.
+        if (replaysKeyOrder(shape)) {
+          d.push(`  if (scr_map_has_order_marks(v->${OVERFLOW_MEMBER})) { ScrDyn *sc_od = ${E.toDynHelper(t)}(v); scr_jb_put_dyn(b, sc_od); scr_dyn_release(sc_od); return; }`);
+        }
         if (cyclic) d.push(`  if (!scr_jb_enter(b, v, ${shape.tuple ? "true" : "false"})) return; /* circular: pending TypeError */`);
         // A tuple serializes as a JSON ARRAY in index order — JS-exact
         // (JSON.stringify(["a", 1]) is `["a",1]`). Every position is

@@ -1249,6 +1249,15 @@ static bool scr_map_key_is_symbol(const ScrStr *k) {
 static ScrArr *scr_map_keys_js_order_impl(const ScrMap *m, bool with_symbols);
 
 ScrArr *scr_map_keys_js_order(const ScrMap *m) { scr_map_check_filled(m);  return scr_map_keys_js_order_impl(m, false); }
+bool scr_map_has_order_marks(const ScrMap *m) {
+  for (size_t i = 0; i < m->nentries; i++) {
+    if (!m->live[i]) continue;
+    const ScrStr *k = (const ScrStr *)scr_map_slot_to_ptr(m->entries[i].key);
+    if (k->len >= 7 && memcmp(k->data, "__@ord@", 7) == 0) return true;
+  }
+  return false;
+}
+
 ScrArr *scr_map_keys_js_order_all(const ScrMap *m) { scr_map_check_filled(m);  return scr_map_keys_js_order_impl(m, true); }
 
 static ScrArr *scr_map_keys_js_order_impl(const ScrMap *m, bool with_symbols) {

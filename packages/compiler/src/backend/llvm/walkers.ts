@@ -20,6 +20,7 @@ import { BlockBuilder } from "./blocks.js";
 import { emitOwnPresentLl, llFieldType, releaseSym, traceAdapter, keyIxSlotIndex, keyListSlotIndex, viewSlotIndex, type ShapeHost } from "./shapes.js";
 import { LlvmUnsupportedError } from "./unsupported.js";
 import { HelperNamer } from "../helper-names.js";
+import { replaysKeyOrder } from "../emission/emit-shapes.js";
 
 /** What the walkers need from the emitter beyond the shape tables: union
  * defs, the undefined-arm probe, interned ScrStr literals (unit-arm
@@ -39,6 +40,8 @@ export interface WalkerHost extends ShapeHost {
   /** A module-level constant the walkers build (the field tables of a record loop): `body` is given the fresh symbol (without `@`) and returns the
    * whole definition line. Answers the `@`-ref. */
   addGlobal(prefix: string, body: (sym: string) => string): string;
+  /** The record-to-dyn converter of a shape. */
+  recordToDynHelper(t: IrType): string;
 }
 
 /** Exact double literal (the emitter's f64Lit — duplicated to avoid a
@@ -264,6 +267,25 @@ export class LlWalkers {
       B.line(`call void @scr_jb_put_dyn(ptr %b, ptr ${vo})`);
       this.host.declare(`declare void @scr_dyn_release(ptr)`);
       B.line(`call void @scr_dyn_release(ptr ${vo})`);
+      B.terminate("ret void");
+      B.startBlock(lN);
+    }
+    // A record whose keys a reshape ordered writes its dyn form, which replays that order - emit-walkers.ts's rule.
+    if (replaysKeyOrder(shape)) {
+      const op = this.loadField(B, "%v", shapeId, shape.fields.length + 1, { kind: "record", shapeId });
+      this.host.declare(`declare zeroext i1 @scr_map_has_order_marks(ptr)`);
+      const marked = B.tmp();
+      B.line(`${marked} = call zeroext i1 @scr_map_has_order_marks(ptr ${op})`);
+      const lY = B.newLabel("jwo.y");
+      const lN = B.newLabel("jwo.n");
+      B.condBr(marked, lY, lN);
+      B.startBlock(lY);
+      this.host.declare(`declare void @scr_jb_put_dyn(ptr, ptr)`);
+      this.host.declare(`declare void @scr_dyn_release(ptr)`);
+      const od = B.tmp();
+      B.line(`${od} = call ptr @${this.host.recordToDynHelper({ kind: "record", shapeId })}(ptr %v)`);
+      B.line(`call void @scr_jb_put_dyn(ptr %b, ptr ${od})`);
+      B.line(`call void @scr_dyn_release(ptr ${od})`);
       B.terminate("ret void");
       B.startBlock(lN);
     }
