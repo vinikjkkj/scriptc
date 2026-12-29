@@ -20,11 +20,14 @@ ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
 ENVS.all2 = {}
 ENVS.pop = { SCR_LAB_POP: '1' }
 ENVS.popnofault = { ...ENVS.pop, ...RULE.nofault }
+ENVS.hold = {}
+ENVS.base = {}
+ENVS.base2 = {}
 ENVS.w1 = { SCR_LAB_WAKE: '1' }
 ENVS.w2 = { SCR_LAB_WAKE: '2' }
 ENVS.w2r = { SCR_LAB_WAKE: '2', SCR_LAB_ROMQ: '300' }
 const FULL = 'all,gap,gap2,one,one2,none'
-const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', s1: 'all,norom,notext,notrim,nocollect,none', s2: 'all,all2,pop,nofault,popnofault,none', trace: 'all,pop,none', why: 'all,w2', s3: 'all,all2,w1,w2,w2r,none', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
+const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', s1: 'all,norom,notext,notrim,nocollect,none', s2: 'all,all2,pop,nofault,popnofault,none', trace: 'all,pop,none', why: 'all,w2', s4: 'base,hold,base2,node', s3: 'all,all2,w1,w2,w2r,none', est: FULL, first: FULL, burst: 'all,gap,gap2,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 if (KIND === 'burst') process.env.LAB_BURST = '5'
@@ -58,7 +61,7 @@ function sample(pid) {
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
-  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
+  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [arm.startsWith('base') ? process.env.LAB_BASE_BIN : bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {}, act: {} }
   let bpf, bpfOut = '', bpfN = null, bpfDone
@@ -135,7 +138,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 }
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
-const order = REP % 2 ? arms : [...arms].reverse()
+const order = KIND === 's4' ? arms.map((_, i) => arms[(i + REP - 1) % arms.length]) : REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
@@ -146,7 +149,7 @@ if (KIND === 'perf') {
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : 125, after: 15 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && x !== 'all2' && KIND !== 'd' && KIND !== 'burst' && REP === 1)) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of order.filter((x) => x !== 'node' && x !== 'all2' && KIND !== 's4' && KIND !== 'd' && KIND !== 'burst' && REP === 1)) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
 if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)

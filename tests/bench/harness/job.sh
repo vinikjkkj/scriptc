@@ -35,7 +35,11 @@ if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
-  if [ "$PACE" = build ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain; exit $?; fi
+  if [ "$PACE" = build ]; then
+    if [ -n "${WT_BASE_DIR:-}" ]; then SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1; fi
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain; exit $?
+  fi
+  if [ -f "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" ]; then export LAB_BASE_BIN=$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin; chmod +x "$LAB_BASE_BIN"; fi
   bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
   $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
