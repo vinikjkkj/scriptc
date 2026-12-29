@@ -142,9 +142,9 @@ jobs:
           ref: ${{ inputs.base }}
           path: wt-base
       - uses: actions/checkout@v4
-        if: false
+        if: ${{ matrix.program == 'rest' }}
         with:
-          ref: 1785089d6e8e04158c156a30839e11c184aef02f
+          ref: cb4224514077f4cec073ccf04dff47f4b5a34cfe
           path: wt-lab
       - uses: pnpm/action-setup@v4
         with:
@@ -188,7 +188,7 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
-          WT_LAB_DIR: ''
+          WT_LAB_DIR: ${{ matrix.program == 'rest' && format('{0}/wt-lab', github.workspace) || '' }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -208,7 +208,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
         gap: ["1000", "5000"]
         dir: [send, recv]
         kind: [final]
@@ -217,6 +217,18 @@ jobs:
           - { program: messaging-mysql, gap: "1000" }
           - { program: messaging-redis, gap: "5000" }
           - { program: messaging-memory, gap: "5000" }
+          - { program: messaging-memory, rep: 4 }
+          - { program: messaging-memory, rep: 5 }
+          - { program: messaging-memory, rep: 6 }
+          - { program: messaging-memory, rep: 7 }
+          - { program: messaging-memory, rep: 8 }
+          - { program: messaging-memory, rep: 9 }
+          - { program: messaging-redis, rep: 4 }
+          - { program: messaging-redis, rep: 5 }
+          - { program: messaging-redis, rep: 6 }
+          - { program: messaging-redis, rep: 7 }
+          - { program: messaging-redis, rep: 8 }
+          - { program: messaging-redis, rep: 9 }
     services:
       redis:
         image: redis:8
