@@ -22201,6 +22201,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28251-a-member-survives-a-second-narrowing-of-a-view.ts": {
+   "order": [
+    "<repo>/tests/corpus/28251-a-member-survives-a-second-narrowing-of-a-view.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts": {
     "order": [
       "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts"

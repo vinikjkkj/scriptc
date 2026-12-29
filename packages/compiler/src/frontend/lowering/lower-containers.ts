@@ -11029,9 +11029,13 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
     }
     const key = `ovf:${fromId}:${toId}`;
     const existing = L.widthHelpers.get(key);
-    if (existing) return existing;
+    if (existing) {
+      L.noteCaptureSite(existing, loc);
+      return existing;
+    }
     const name = `%rec.capture.${L.widthHelpers.size}`;
     L.widthHelpers.set(key, name);
+    L.noteCapturePair(fromId, toId, name, loc);
     const fromT: IrType = { kind: "record", shapeId: fromId };
     const toT: IrType = { kind: "record", shapeId: toId };
     const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });

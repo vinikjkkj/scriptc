@@ -4439,7 +4439,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
    * field's mask byte and bit, the source's retain and release, and the two dynamic copies a struct view hands out where it must
    * (snapshot: a read-only copy for enumeration, JSON and inspect; cross: what the source itself becomes when it crosses
    * into a dynamic slot, a copy that remembers its origin). */
-  export function recSrcMapC(E: CEmitter, srcShapeId: string, shapeId: string): string {
+  export function recSrcMapC(E: CEmitter, srcShapeId: string, shapeId: string, conv: readonly { field: string; fn: string }[] = []): string {
     const key = `${srcShapeId}->${shapeId}`;
     const memo = E.recSrcMaps.get(key);
     if (memo !== undefined) return memo;
@@ -4465,15 +4465,17 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       `static const ScrRecSrcMap ${name};`,
     );
     E.walkerDefs.push(
-      `static const long long ${name}_off[] = { ${to.fields.map((f) => (classSrc !== undefined && !classSrc.fields.some((x) => x.name === f.name) ? "-1" : `(long long)offsetof(${st}, ${mangleField(f.name)})`)).join(", ") || "0"} };`,
+      `static const long long ${name}_off[] = { ${to.fields.map((f) => (classSrc !== undefined && !classSrc.fields.some((x) => x.name === f.name) ? "-1" : conv.some((c) => c.field === f.name) ? "-1" : `(long long)offsetof(${st}, ${mangleField(f.name)})`)).join(", ") || "0"} };`,
+    ...convertersC(E, name, st, from, to, conv),
+    ...edgesC(E, name, srcT, from, to, conv),
       `static const unsigned char ${name}_ob[] = { ${bits.map((x) => (x ? x.byte : 0)).join(", ") || "0"} };`,
       `static const unsigned char ${name}_obit[] = { ${bits.map((x) => (x ? x.bit : 0)).join(", ") || "0"} };`,
-      ...edgesC(E, name, srcT),
     ...(boxable ? [
         `static ScrDyn *${name}_snap(void *p) { return ${toDynExprC(E, srcT, `(${st} *)p`)}; }`,
         `static ScrDyn *${name}_cross(void *p) { return ${originMarkC(E, srcT, toDynExprC(E, srcT, `(${st} *)p`), "p", tk, retain, release)}; }`,
       ] : []),
-      `static const ScrRecSrcMap ${name} = { ${to.fields.length}, ${name}_off, ${from !== undefined && from.ownmask === true ? `(long long)offsetof(${st}, ${OWNMASK_MEMBER})` : "-1"}, ${name}_ob, ${name}_obit, ${retain}, ${release}, ${boxable ? `${name}_snap, ${name}_cross` : "NULL, NULL"}, ${name}_edges, ${name}_gcdrop };`,
+      `static const ScrRecSrcMap ${name} = { ${to.fields.length}, ${name}_off, ${from !== undefined && from.ownmask === true ? `(long long)offsetof(${st}, ${OWNMASK_MEMBER})` : "-1"}, ${name}_ob, ${name}_obit, ${retain}, ${release}, ${boxable ? `${name}_snap, ${name}_cross` : "NULL, NULL"}, ${conv.length > 0 ? `${name}_refresh, ${name}_drop` : "NULL, NULL"}, ${name}_edges, ${name}_gcdrop };`,
+      `static void *${name}_src(ScrDyn *v) { return scr_recsrc_src(v, &${name}); }`,
       `static ${mangleRecordStruct(shapeId)} *${name}_view(void *p) { /* the one view of this source in this shape */`,
       `  ${mangleRecordStruct(shapeId)} *r = (${mangleRecordStruct(shapeId)} *)scr_recsrc_find(p, &${name});`,
       `  if (r != NULL) return ${vAdapters({ kind: "record", shapeId }).retain}((void *)r);`,
@@ -4484,22 +4486,61 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       `}`,
       ``,
     );
+    E.walkerProtos.push(`static void *${name}_src(ScrDyn *v);`);
     E.walkerProtos.push(`static ${mangleRecordStruct(shapeId)} *${name}_view(void *p);`);
     return name;
   }
 
-  /** What the struct view's box holds, for the cycle collector (ScrRecSrcMap edges and gcdrop): the source is visited when it carries a
- * cycle header and released by the collector's teardown when it does not. */
-function edgesC(E: CEmitter, name: string, srcT: IrType): string[] {
-  const traced = (srcT.kind === "record" && E.tracedShapes.has(`record:${srcT.shapeId}`)) || (srcT.kind === "object" && E.tracedShapes.has(`object:${srcT.className}`));
+  /** The refresh and drop functions of a pair's converted fields (ScrRecSrcMap). */
+function convertersC(E: CEmitter, name: string, st: string, from: IrRecordShape | undefined, to: IrRecordShape, conv: readonly { field: string; fn: string }[]): string[] {
+  if (conv.length === 0 || from === undefined) return [];
+  const rows = conv.map((c) => {
+    const idx = to.fields.findIndex((f) => f.name === c.field);
+    const src = from.fields.find((f) => f.name === c.field)!.type;
+    const dst = to.fields[idx]!.type;
+    return { c, idx, dst, s: vAdapters(src), d: vAdapters(dst), self: vAdapters({ kind: "record", shapeId: from.id }) };
+  });
+  return [
+    `static void ${name}_refresh(const ScrRecSrc *r, size_t idx, void *own) {`,
+    `  ${st} *s = (${st} *)r->src;`,
+    `  switch (idx) {`,
+    ...rows.flatMap(({ c, idx, dst, s, d, self }) => [
+      `  case ${idx}: {`,
+      `    void *cur = (void *)s->${mangleField(c.field)};`,
+      `    if (cur == r->seen[${idx}]) return;`,
+      `    ${cDecl(dst, "v")} = ${mangleFunction(c.fn)}((${st} *)${self.retain}(s));`,
+      `    void *old = *(void **)own, *was = r->seen[${idx}];`,
+      `    *(void **)own = (void *)v;`,
+      `    r->seen[${idx}] = cur != NULL ? ${s.retain}(cur) : NULL;`,
+      `    if (old != NULL) ${d.release}(old);`,
+      `    if (was != NULL) ${s.release}(was);`,
+      `    return;`,
+      `  }`,
+    ]),
+    `  default: return;`,
+    `  }`,
+    `}`,
+    `static void ${name}_drop(void **seen) {`,
+    ...rows.map(({ idx, s }) => `  if (seen[${idx}] != NULL) ${s.release}(seen[${idx}]);`),
+    `}`,
+  ];
+}
+
+/** What the struct view's box holds, split for the cycle collector (ScrRecSrcMap edges and gcdrop). */
+function edgesC(E: CEmitter, name: string, srcT: IrType, from: IrRecordShape | undefined, to: IrRecordShape, conv: readonly { field: string; fn: string }[]): string[] {
+  const traced = (t: IrType): boolean => (t.kind === "record" && E.tracedShapes.has(`record:${t.shapeId}`)) || (t.kind === "object" && E.tracedShapes.has(`object:${t.className}`));
+  const held = [
+    { v: "r->src", t: srcT },
+    ...conv.map((c) => ({ v: `r->seen[${to.fields.findIndex((f) => f.name === c.field)}]`, t: from!.fields.find((f) => f.name === c.field)!.type })),
+  ];
   return [
     `static void ${name}_edges(const ScrRecSrc *r, ScrTraceVisit visit, void *ctx) {`,
     `  (void)r; (void)visit; (void)ctx;`,
-    ...(traced ? [`  if (r->src != NULL) visit(r->src, ctx);`] : []),
+    ...held.filter((h) => traced(h.t)).map((h) => `  if (${h.v} != NULL) visit(${h.v}, ctx);`),
     `}`,
     `static void ${name}_gcdrop(const ScrRecSrc *r) {`,
     `  (void)r;`,
-    ...(traced ? [] : [`  if (r->src != NULL) ${vAdapters(srcT).release}(r->src);`]),
+    ...held.filter((h) => !traced(h.t)).map((h) => `  if (${h.v} != NULL) ${vAdapters(h.t).release}(${h.v});`),
     `}`,
   ];
 }

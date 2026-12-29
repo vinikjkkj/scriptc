@@ -10477,12 +10477,30 @@ export class LlEmitter {
         B.line(`${r} = call zeroext i1 @scr_recsrc_present(ptr ${vslot}, i64 ${idx}, i32 ${this.undefinedArmTag(vshape.fields[idx]!.type)}, i1 ${e.orSlot === true ? "true" : "false"})`);
         return { name: r, type: e.type };
       }
+      case "recordSrcIs":
+      case "recordSrcOf": {
+        const obj = this.emitStableReceiver(e.obj, []);
+        const vshape = this.recordsById.get(e.viewShapeId);
+        if (!vshape) throw new Error(`llvm emitter bug: ${e.kind} of unknown shape ${e.viewShapeId}`);
+        const map = this.dyn.recSrcMap(e.srcShapeId, e.viewShapeId, e.viewConv);
+        const vp = B.tmp();
+        B.line(`${vp} = getelementptr inbounds %${mangleRecordStruct(e.viewShapeId)}, ptr ${obj.name}, i64 0, i32 ${viewSlotIndex(vshape)} ; <view>`);
+        const vslot = B.tmp();
+        B.line(`${vslot} = load ptr, ptr ${vp}`);
+        this.declare(`declare ptr @scr_recsrc_src(ptr, ptr)`);
+        const src = B.tmp();
+        B.line(`${src} = call ptr @scr_recsrc_src(ptr ${vslot}, ptr @${map})`);
+        if (e.kind === "recordSrcOf") return this.own({ name: this.retainValue(src, e.type), type: e.type });
+        const is = B.tmp();
+        B.line(`${is} = icmp ne ptr ${src}, null`);
+        return { name: is, type: e.type };
+      }
       case "recordSrcView": {
         const src = this.emitExpr(e.src);
         const vshape = this.recordsById.get(e.shapeId);
         if (!vshape) throw new Error(`llvm emitter bug: recordSrcView into unknown shape ${e.shapeId}`);
         const rec = B.tmp();
-        B.line(`${rec} = call ptr @${this.dyn.recSrcMap(e.srcShapeId, e.shapeId)}_view(ptr ${src.name})`);
+        B.line(`${rec} = call ptr @${this.dyn.recSrcMap(e.srcShapeId, e.shapeId, e.conv)}_view(ptr ${src.name})`);
         const viewOut = this.own({ name: rec, type: e.type });
         if (e.toStr) {
           this.frames.push([]);
