@@ -45,6 +45,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Every heap object's first member is `size_t rc` (SCR_RC, scr_cyc_pass.h). */
 
@@ -2232,7 +2233,10 @@ bool scr_collect_cycles_quiet_wanted(void) {
 
 __attribute__((minsize)) void scr_collect_cycles_quiet(void) {
   size_t between = scr_cyc_backoff, roots = scr_nroots, live = scr_cyc_live;
+  struct timespec lab0, lab1; /* LAB */
+  clock_gettime(CLOCK_MONOTONIC, &lab0);
   scr_collect_cycles();
+  clock_gettime(CLOCK_MONOTONIC, &lab1);
   /* scr_cyc_repace left 1 for a pass that paid (or was too cheap to matter) */
   if (scr_cyc_backoff == 1) scr_cyc_quiet_backoff = 1;
   else if (scr_cyc_quiet_backoff < SCR_CYC_QUIET_BACKOFF_MAX) scr_cyc_quiet_backoff *= 2;
@@ -2240,6 +2244,7 @@ __attribute__((minsize)) void scr_collect_cycles_quiet(void) {
   scr_cyc_quiet_live = scr_cyc_live;
   static int stat = -1;
   if (stat < 0) stat = scr_cyc_env_long("SCR_IDLE_COLLECT_STAT", 0) != 0;
+  if (stat) fprintf(stderr, "[lab] pass why=%s us=%ld\n", scr_cyc_quiet_why, (long)((lab1.tv_sec - lab0.tv_sec) * 1000000L + (lab1.tv_nsec - lab0.tv_nsec) / 1000L)); /* LAB */
   if (stat) fprintf(stderr, "[idlecollect] roots=%zu freed=%zu live=%zu next=%zu why=%s\n", roots, live > scr_cyc_live ? live - scr_cyc_live : 0, scr_cyc_live, scr_cyc_quiet_backoff, scr_cyc_quiet_why);
 }
 
