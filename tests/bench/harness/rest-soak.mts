@@ -10,11 +10,15 @@ import { readFileSync, readdirSync, readlinkSync, createWriteStream, existsSync,
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import diagnostics from 'node:diagnostics_channel'
 
 const exe = process.argv[2]!
 const arm = exe === 'NODE' ? 'N' : process.argv[3] === 'C' ? 'C' : 'A'
 const OUT = resolve(process.argv[4] ?? '.')
 const PLANT = process.env.SOAK_PLANT ?? ''
+/* SOAK_PROBE=n: n requests of each (route, silence) class after the cycles, shuffled by a fixed seed. SOAK_TRACE=file: the app runs under strace and only a few requests are sent. */
+const PROBE = Number(process.env.SOAK_PROBE ?? 0)
+const TRACE = process.env.SOAK_TRACE ?? ''
 const FS = resolve(process.env.ZAPO_FAKE_SERVER!)
 const imp = (rel: string) => import(pathToFileURL(join(FS, 'src', rel)).href)
 const { FakeWaServer } = await imp('api/FakeWaServer')
@@ -57,6 +61,7 @@ writeFileSync(nodePre, "process.on('SIGUSR2', () => { gc(); gc(); const m = proc
 const dumpBase = `${OUT}/soak-owners.txt`
 const cmd = arm === 'N' ? [process.execPath, '--expose-gc', '--import', pathToFileURL(nodePre).href, join(APPDIR, 'zapo-rest-mysql.ts')] : [exe]
 if (arm === 'C') Object.assign(env, { LD_PRELOAD: process.env.SOAK_HEAPSITE!, HS_ONLY: exe.split('/').pop()!, HS_OUT: dumpBase, HS_SIG: '1', SCR_CYCLE_ARENA: '0', SCR_LAB_COLLECT: '1' })
+if (TRACE) cmd.unshift('strace', '-f', '-yy', '-tt', '-s', '48', '-e', 'trace=bind,listen,accept,accept4,setsockopt,write,writev,sendto,sendmsg,read,recvfrom,recvmsg,epoll_wait,epoll_pwait,close', '-o', TRACE)
 const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
 const appLog = createWriteStream(`soak-app-${arm}.log`)
 let listening = false, tail = ''
@@ -261,11 +266,43 @@ function sites(cycles: number): void {
     for (const g of grows.sort((u, v) => v[0] - u[0]).slice(0, 40)) console.log(`SITE|${g[0].toFixed(0)}|${g[1].toFixed(2)}|blocks ${g[2][1]}>${g[3][1]}>${g[4][1]}|${g[5].slice(0, 400)}`)
 }
 
+/* CPU of every thread of the app in ms, from the scheduler's nanoseconds */
+const cpuNow = () => {
+    let ns = 0
+    for (const t of readdirSync(`/proc/${app.pid}/task`)) { try { ns += Number(readFileSync(`/proc/${app.pid}/task/${t}/schedstat`, 'utf8').split(' ')[0]) } catch {} }
+    return ns / 1e6
+}
+let connects = 0
+diagnostics.subscribe('undici:client:connected', () => { connects++ })
+const ROUTES = ['/s/drive/health', '/s/drive/store/threads?limit=1']
+const PAUSES = [0, 100, 1000, 5000]
+async function probe(): Promise<void> {
+    const plan: { route: string; pause: number }[] = []
+    for (const route of ROUTES) for (const pause of PAUSES) for (let i = 0; i < PROBE; i++) plan.push({ route, pause })
+    let seed = 1
+    const rnd = () => (seed = (seed * 48271) % 2147483647)
+    for (let i = plan.length - 1; i > 0; i--) { const j = rnd() % (i + 1); [plan[i], plan[j]] = [plan[j]!, plan[i]!] }
+    const got = new Map<string, { ms: number[]; cpu: number[]; fresh: number }>()
+    for (const p of plan) {
+        if (p.pause) await sleep(p.pause)
+        const c0 = cpuNow(), n0 = connects, t = performance.now()
+        const r = await fetch(`http://127.0.0.1:${PORT}${p.route}`)
+        const text = await r.text()
+        const ms = performance.now() - t, cpu = cpuNow() - c0
+        if (r.status !== 200 || !text.startsWith('{"ok":true')) throw new Error(`probe ${p.route}: status ${r.status} ${text.slice(0, 200)}`)
+        const k = `route=${p.route.split('?')[0]} silence=${p.pause}ms`
+        let g = got.get(k)
+        if (!g) got.set(k, (g = { ms: [], cpu: [], fresh: 0 }))
+        g.ms.push(ms); g.cpu.push(cpu); if (connects !== n0) g.fresh++
+    }
+    const q = (v: number[], x: number) => [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * x))]!.toFixed(2)
+    for (const [k, g] of [...got].sort()) console.log(`SOAKPROBE arm=${arm} ${k} n=${g.ms.length} p50=${q(g.ms, 0.5)} p90=${q(g.ms, 0.9)} p99=${q(g.ms, 0.99)} cpu_mean=${(g.cpu.reduce((a, b) => a + b, 0) / g.cpu.length).toFixed(2)} cpu_p50=${q(g.cpu, 0.5)} new_connections=${g.fresh}`)
+}
 const living: S[][] = []
 try {
     await until(() => listening || exited !== null, 120000, 'store ready')
     if (exited !== null) throw new Error(`the app exited ${exited}: ${tail}`)
-    await quietPoint(0, 0)
+    if (!TRACE) await quietPoint(0, 0)
     for (let c = 1; c <= CYCLES && exited === null; c++) {
         try {
             const a = await createSession(`a${c}`), b = await createSession(`b${c}`), d = await createSession(`d${c}`)
@@ -301,6 +338,8 @@ try {
     }
     if (exited === null && errors.length === 0) {
         if (arm === 'C' && CYCLES >= 20) sites(CYCLES)
+        if (TRACE) for (let i = 0; i < 3; i++) for (const route of ROUTES) { await sleep(i === 0 ? 6000 : 1); await req('GET', route) }
+        if (PROBE && !TRACE) await probe()
         const all = living.flat()
         for (const s of all.filter((x) => x.id.startsWith('b'))) await req('POST', `/sessions/remove?id=${s.id}&purge=1`)
         console.log(`SOAKDRAIN arm=${arm} removed_disconnected=${all.length / 2}`)

@@ -79,6 +79,16 @@ if [ -n "${SOAK:-}" ] && [ "$program" = rest ]; then
   for arm in ${arms_want//,/ }; do
     case $arm in N) a=(NODE -);; A) a=("$plain" -);; C) a=("$owners" C);; esac
     mkdir -p "$BENCH_WORK/result/$arm"; a+=("$BENCH_WORK/result/$arm")
+    if [ -n "${SOAK_STRACE:-}" ] && [ "$arm" != C ]; then
+      command -v strace >/dev/null || sudo apt-get install -y -qq strace >/dev/null || exit 2
+      ( cd "$TREE" && SOAK_APPDIR=$APPDIR SOAK_CYCLES=0 SOAK_QUIET_MS=1000 SOAK_PROBE=0 SOAK_DB=zapo_trace SOAK_TRACE=$BENCH_WORK/result/$arm/strace.txt ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-soak.mts" "${a[@]}" ) 2>&1 | grep -E "SOAKERR|SOAKEND" || true
+      echo "--- arm $arm: listen and accepted-socket calls on the app's port"
+      grep -E "18800" $BENCH_WORK/result/$arm/strace.txt | grep -vE "epoll" | head -80 | cut -c1-240
+      echo "--- arm $arm: setsockopt and listen, whole run"
+      grep -E "setsockopt\(|listen\(" $BENCH_WORK/result/$arm/strace.txt | grep -E "18800|TCP:\[[0-9]+\]" | head -20 | cut -c1-240
+      echo "--- arm $arm: the calls from the first request of the port to 60 lines after it"
+      grep -n -m1 -E "(read|recvfrom|recvmsg)\(.*18800" $BENCH_WORK/result/$arm/strace.txt | cut -d: -f1 | { read -r n && sed -n "${n},$((n + 60))p" $BENCH_WORK/result/$arm/strace.txt | cut -c1-200; }
+    fi
     ( cd "$TREE" && SOAK_APPDIR=$APPDIR SOAK_CYCLES=$SOAK SOAK_HEAPSITE=$BENCH_WORK/heapsite.so ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-soak.mts" "${a[@]}" ) 2>&1 || rc=1
     echo "--- app log, arm $arm (last 15 lines)"; tail -15 "$TREE/soak-app-$arm.log"
   done
