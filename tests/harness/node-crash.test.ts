@@ -37,6 +37,13 @@ describe("node-crash reruns", () => {
     const warned = "(node:3668) MaxListenersExceededWarning: Possible EventEmitter memory leak detected.\r\n(Use `node --trace-warnings ...` to show where the warning was created)\r\n";
     expect(isNodeCrash(NODE_FAST_FAIL, warned, "win32")).toBe(true);
     expect(isNodeCrash(NODE_FAST_FAIL, `${warned}Assertion failed: planted\n`, "win32")).toBe(false);
+    /* what a .ts oracle outside a "type": "module" package writes, as the tls-batch client did when it crashed */
+    const typeless =
+      "(node:9188) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///D:/a/x/client.ts is not specified and it doesn't parse as CommonJS.\r\n" +
+      "Reparsing as ES module because module syntax was detected. This incurs a performance overhead.\r\n" +
+      'To eliminate this warning, add "type": "module" to D:\\a\\x\\package.json.\r\n' +
+      "(Use `node --trace-warnings ...` to show where the warning was created)\r\n";
+    expect(isNodeCrash(NODE_FAST_FAIL, typeless, "win32")).toBe(true);
     expect(isNodeCrash(NODE_FAST_FAIL, "", "linux")).toBe(false);
     expect(isNodeCrash(1, "", "win32")).toBe(false);
     expect(isNodeCrash("SIGKILL", "", "win32")).toBe(false);
