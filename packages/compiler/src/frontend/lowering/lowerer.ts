@@ -10637,6 +10637,15 @@ export class Lowerer {
     if (!m.has(srcId)) m.set(srcId, { conv, at });
   }
 
+  /** A capture into an index-signature shape is a copy too: planViewOrigins lists it (such a target takes no view). */
+  noteCapturePair(from: string, to: string, name: string, loc: SrcLoc): void {
+    this.widthPairs.push({ from, to, name, loc });
+    this.widthSites.set(name, [loc]);
+  }
+  noteCaptureSite(name: string, loc: SrcLoc): void {
+    this.widthSites.get(name)?.push(loc);
+  }
+
   /** SCRIPTC_VIEW_WHY: one line for each (source, view, copy) planViewOrigins judged, so a copy that keeps losing the source's other
    * members is listed with the site that made the view and the sites that copy it. */
   private viewOriginWhy(verdict: string, source: string, view: string, target: string, viewedAt: SrcLoc, helper: string): void {
