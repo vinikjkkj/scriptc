@@ -62,6 +62,8 @@ zapo_is() { # <directory of a zapo-js package>
   echo "ZAPO VERSION built: ${v:-unreadable} (wanted ${ZAPO_WANT:-1.14.0}) from $1"
   [ "$v" = "${ZAPO_WANT:-1.14.0}" ] || { echo "ZAPO VERSION MISMATCH: the run is void"; exit 1; }
 }
+# HANG=<repetitions> (lab, ram10): one corpus row many times, hang-row.sh
+if [ -n "${HANG:-}" ]; then BENCH_NODE=$BENCH_NODE BENCH_WORK=$BENCH_WORK bash "$BENCH_DIR/harness/hang-row.sh"; exit $?; fi
 # SOAK=<cycles> (lab, wsagent): the REST app's long life with many sessions (rest-soak.mts); SOAK_ARMS=N,A,C
 if [ -n "${SOAK:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand
