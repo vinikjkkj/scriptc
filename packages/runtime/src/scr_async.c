@@ -4433,6 +4433,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       if (scr_exc_pending()) return false;
       now = scr_now_ms(); /* the pass took tens of milliseconds */
 #if defined(__linux__) && defined(__GLIBC__)
+      /* An earlier drop of this silence does not count: the pass has read constants since, and no later seam drops them (this wake is the
+       * runtime's own, so it does not mark them read). */
+      scr_rom_dirty = true;
       if (scr_rom_wanted()) scr_rom_drop(now);
       else scr_text_drop_again(now);
 #endif
