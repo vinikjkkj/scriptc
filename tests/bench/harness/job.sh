@@ -64,54 +64,34 @@ if [ -n "${ORDER:-}" ]; then
         [ "$verdict" = SAME ] || exit 1
       fi
     elif [ "$SIDE" = rec ]; then
-      # the recorder path: a plain build that keeps its program objects, the training run under ptrace, a second link
-      cc -O2 -Wall -o "$ART/scr_record" "$BENCH_DIR/harness/scr_record.c" || exit 1
-      # positive control of the recorder, before anything long: five functions, each run once where it could be missed
-      cc -O2 -Wall -pthread -ffunction-sections -o "$ART/rec_control" "$BENCH_DIR/harness/rec_control.c" || exit 1
-      for arm in fixed old; do
-        ( cd "$ART"; if [ $arm = old ]; then export SCR_RECORD_OLD=1; fi; CTL_DROP=1 ./scr_record ctl-$arm.log ctl.pid 500 ./rec_control > ctl-$arm.out 2>&1 & p=$!
-          for i in $(seq 200); do grep -q CTL-WARM ctl-$arm.out 2>/dev/null && break; sleep 0.05; done; kill -USR1 "$(cat ctl.pid)"; wait $p ) || { cat "$ART/ctl-$arm.out"; echo "CTL $arm failed"; exit 1; }
-        nm --defined-only "$ART/rec_control" > "$ART/ctl.nm"
-        for f in ctl_at_start ctl_second_epoch ctl_on_thread ctl_in_coroutine ctl_after_text_drop ctl_never; do
-          off=$(awk -v n=$f '$3==n{sub(/^0+/,"",$1); print $1}' "$ART/ctl.nm"); [ -n "$off" ] || { echo "CTL no symbol $f"; exit 1; }
-          got=$(awk -v o=$off '$1==o{print "epoch="$2}' "$ART/ctl-$arm.log"); echo "CTL $arm $f ${got:-MISSING}"
-          eval "ctl_${arm}_$f=\${got:-MISSING}"
-        done
-      done
-      [ "$ctl_fixed_ctl_at_start" = epoch=0 ] && [ "$ctl_fixed_ctl_on_thread" = epoch=0 ] && [ "$ctl_fixed_ctl_in_coroutine" = epoch=0 ] && [ "$ctl_fixed_ctl_second_epoch" = epoch=1 ] && [ "$ctl_fixed_ctl_after_text_drop" = epoch=1 ] && [ "$ctl_fixed_ctl_never" = MISSING ] || { echo "CTL the recorder misses"; exit 1; }
-      [ "$ctl_old_ctl_second_epoch" = MISSING ] || [ "$ctl_old_ctl_after_text_drop" = MISSING ] || { echo "CTL the control does not fire: the old arm missed nothing"; exit 1; }
-      export SCRIPTC_UNIT_CACHE=$BENCH_WORK/units
-      if [ "$program" = rest ]; then entrydir=$BENCH_WORK/rest; bin=$o/zapo-rest-mysql-$BACKEND.bin; else entrydir=$TREE/packages/fake-server/bench-messaging-$store; bin=$o/messaging-$store-$BACKEND.bin; fi
-      SECONDS=0; SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand plain_build cand "$o" || { why; exit 1; }; t_plain=$SECONDS
+      # the product command, and a plain build of the same compiler on the SAME machine for the build bar; separate caches
+      if [ "$program" = rest ]; then entrydir=$BENCH_WORK/rest; entry=zapo-rest-mysql; bin=$o/zapo-rest-mysql-$BACKEND.bin; else entrydir=$TREE/packages/fake-server/bench-messaging-$store; entry=messaging.bench; bin=$o/messaging-$store-$BACKEND.bin; fi
+      SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-plain plain_build cand "$o" || { why; exit 1; }
+      secs_of() { grep -h '^rc=0 secs=' $1 | tail -1 | sed 's/.*secs=\([0-9]*\).*/\1/'; }
+      p_s=$(secs_of "$(ls "$o"/*.build.log)"); mv "$(ls "$o"/*.build.log)" "$ART/plain-of-rec.log"; rm -- "$bin"
       if [ "$program" = rest ]; then
         printf '#!/bin/bash\ncd %q && exec env LAB_KIND=train REST_APPDIR=%q ZAPO_FAKE_SERVER=%q %q --import tsx %q "$SCR_PGO_BIN" %q\n' "$TREE" "$BENCH_WORK/rest" "$TREE/packages/fake-server" "$BENCH_NODE" "$BENCH_DIR/harness/rest-pace.mts" "$ART" > "$ART/train.sh"
       else
         printf '#!/bin/bash\ncd %q && exec env LAB_TRAIN=1 LAB_CHAT=est ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=10 ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 "$SCR_PGO_BIN"\n' "$TREE" "$store" > "$ART/train.sh"
       fi
-      printf '#!/bin/bash\nexec %q "$SCR_LAYOUT_PROFILE_OUT" "$SCR_LAYOUT_PROFILE_PID" 500 %q "$@"\n' "$ART/scr_record" "$bin" > "$ART/rec.sh"
-      chmod +x "$ART/train.sh" "$ART/rec.sh"
-      SECONDS=0; $BENCH_NODE "$BENCH_DIR/harness/record.mjs" "$WT_DIR" "$entrydir" "$ART/rec.sh" "$ART/train.sh" "$bin" "$ART/order-rec.txt" 2>&1 | tee "$o/record.log" | grep -E '^RECORD|^scr_record|^TRAIN|^#' ; [ "${PIPESTATUS[0]}" = 0 ] || { tail -40 "$o/record.log"; exit 1; }; t_train=$SECONDS
-      SECONDS=0
+      chmod +x "$ART/train.sh"
+      pgo="--pgo-run $ART/train.sh --pgo-signal TRAIN-WARM --pgo-timeout 600"
       if [ "$program" = rest ]; then
-        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand SCC_CLI=$cli EXTRA_ARGS="--layout-order $ART/order-rec.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -rec || { why; exit 1; }
+        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-pgo SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -rec || { why; exit 1; }
       else
-        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand SCC_CLI=$cli EXTRA_ARGS="--layout-order $ART/order-rec.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -rec || { why; exit 1; }
+        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-pgo SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -rec || { why; exit 1; }
       fi
-      t_link=$SECONDS
-      for l in "$o"/*.build.log; do echo "== $l"; grep -h '^UNIT' "$l" | cut -c1-3000; done
-      grep -q '^UNITCACHE hit' "$o"/*-rec.build.log && ! grep -q '^UNITCACHE miss' "$o"/*-rec.build.log || { echo "the second link compiled a unit"; exit 1; }
-      readelf -p .comment "${bin%.bin}-rec.bin" | grep -i lld || echo "NOTE: not linked by lld"
-      cmp -s "$bin" "${bin%.bin}-rec.bin" && { echo "the order changed nothing"; exit 1; }
-      secs_of() { grep -h '^rc=0 secs=' $1 | tail -1 | sed 's/.*secs=\([0-9]*\).*/\1/'; }
-      p_s=$(secs_of "$(ls "$o"/*.build.log | grep -v -- '-rec')"); r_s=$(secs_of "$(ls "$o"/*-rec.build.log)")
+      grep -hE '^pgo:|^scr_record|^TRAIN|layout order|^rc=' "$o"/*-rec.build.log | head -20
+      grep -qE '^pgo: [1-9][0-9]* program unit\(s\) linked from the first build, 0 compiled again' "$o"/*-rec.build.log || { echo "the second link compiled a unit, or the recorder path was not taken"; exit 1; }
+      ! grep -q 'instrumented build instead' "$o"/*-rec.build.log || { echo "fell back"; exit 1; }
+      r_s=$(secs_of "$(ls "$o"/*-rec.build.log)")
       [ -n "$p_s" ] && [ -n "$r_s" ] || { echo "no build time in the logs"; exit 1; }
-      echo "RECWALL $program plain_build_s=$p_s training_s=$t_train relink_s=$r_s extra_pct=$(( 100 * r_s / p_s )) (shell: plain=$t_plain relink=$t_link)"
-      # the plain arm comes from the plain job: nothing of this job's own plain build may share its names in the download
-      mv "$(ls "$o"/*.build.log | grep -v -- '-rec')" "$o/recplain-$program.log"; rm -- "$bin"
-      mv "$o/recplain-$program.log" "$ART/recplain.log"
-      echo "ORDERFILE rec $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order-rec.txt")"; head -3 "$ART/order-rec.txt"
+      echo "RECWALL $program backend=$BACKEND plain_s=$p_s pgo_run_s=$r_s extra_pct=$(( 100 * (r_s - p_s) / p_s )) (one machine, training included)"
+      cp "$entrydir/$entry.scriptc-order.txt" "$ART/order-rec.txt" || exit 1
+      echo "ORDERFILE rec $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order-rec.txt")"
     else
       # as a user records it: no --layout-order-out, the file goes beside the entry
+      export SCRIPTC_PGO_PLANT=ptrace # today's path, on a compiler that would otherwise record from outside
       pgo="--pgo --pgo-run $ART/train.sh --pgo-signal TRAIN-WARM --pgo-timeout 600"
       if [ "$program" = rest ]; then entrydir=$BENCH_WORK/rest; entry=zapo-rest-mysql; else entrydir=$TREE/packages/fake-server/bench-messaging-$store; entry=messaging.bench; fi
       if [ "$program" = rest ]; then
@@ -124,6 +104,7 @@ if [ -n "${ORDER:-}" ]; then
         SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { why; exit 1; }
       fi
       grep -E '^pgo:|^TRAIN|layout order|^rc=' "$o"/*-ordered.build.log | head -20
+      grep -q 'instrumented build instead' "$o"/*-ordered.build.log || { echo "the pgo side took the recorder path"; exit 1; }
       cp "$entrydir/$entry.scriptc-order.txt" "$ART/order.txt" || exit 1
       echo "PGOCMD scriptc build $entry.ts ... --backend $BACKEND $pgo"; echo "TRAINSH:"; cat "$ART/train.sh"
       echo "ORDERFILE $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order.txt") bytes=$(stat -c %s "$ART/order.txt")"; head -5 "$ART/order.txt"
