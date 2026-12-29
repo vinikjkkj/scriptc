@@ -14,6 +14,8 @@
  *   turns into compile errors, not silent misbehavior.
  */
 
+import { checkedAnswer, MEMO_CHECK, memoBypassed } from "./memo-check.js";
+
 /** Byte-offset span in the original source file. */
 export interface SrcLoc {
   file: string;
@@ -2711,7 +2713,22 @@ export function accessorKeyOrderOf(shape: IrRecordShape): string[] {
  * accessorSlotProp) — the predicate behind every enumeration-surface
  * fence. */
 export function shapeHasAccessorSlots(shape: IrRecordShape): boolean {
-  return shape.fields.some((f) => accessorSlotProp(f.name) !== null);
+  // Kept per field ARRAY and length: the walkers ask at every record they visit. A field's name never changes; a slot added later either
+  // grows the array (the length) or comes with a new one.
+  const fields = shape.fields;
+  const kept = accessorSlotAnswers.get(fields);
+  if (kept !== undefined && kept.length === fields.length && !memoBypassed()) {
+    return MEMO_CHECK === undefined ? kept.has : checkedAnswer("accessor-slots", kept.has, !kept.has, () => fieldsHaveAccessorSlots(fields));
+  }
+  const has = fieldsHaveAccessorSlots(fields);
+  if (!memoBypassed()) accessorSlotAnswers.set(fields, { length: fields.length, has });
+  return has;
+}
+
+const accessorSlotAnswers = new WeakMap<IrRecordShape["fields"], { length: number; has: boolean }>();
+
+function fieldsHaveAccessorSlots(fields: IrRecordShape["fields"]): boolean {
+  return fields.some((f) => accessorSlotProp(f.name) !== null);
 }
 
 /** The shape's INTERNAL fields: the ones `declaredOrder` omits.
