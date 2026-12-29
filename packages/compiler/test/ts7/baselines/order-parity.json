@@ -22201,6 +22201,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28256-record-views-of-many-objects-dropped-while-a-few-stay-live.ts": {
+   "order": [
+    "<repo>/tests/corpus/28256-record-views-of-many-objects-dropped-while-a-few-stay-live.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
