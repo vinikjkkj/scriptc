@@ -35,22 +35,24 @@ if sys.argv[2] == 'js':
 NOW = '#include <time.h>\nstatic double qhw_now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }\n'
 f, head = cfile(r'^ScrPromise \* sc_f__\w*BoundedTaskQueue_enqueue\w*\([^\n]*\{[^\n]*\n')
 s = open(f, encoding='utf-8').read()
-at = s.index(head)
-m = re.compile(r'  double (sc_t\d+) = (sc_t\d+)->sc_fld_maxQueueSize;\n').search(s, at)
-if not m or m.start() - at > 2000:
-    sys.exit('queuehw: limit read not found in enqueue')
-limit, this = m.group(1), m.group(2)
-pending = re.compile(r'  double (sc_t\d+) = sc_f__\w*BoundedTaskQueue_pending\(').search(s, at).group(1)
-add = ('  if (%(this)s->sc_fld_maxConcurrency == 8 && %(limit)s == 4096) {\n'
-       '    static double qhw = -1; const char *e = getenv("QUEUEMAX"); if (e && *e) %(limit)s = atof(e);\n'
-       '    if (%(pending)s > qhw) { qhw = %(pending)s; fprintf(stderr, "QUEUEHW hw=%%.0f limit=%%.0f t=%%.0f\\n", qhw, %(limit)s, qhw_now()); }\n'
-       '    if (%(pending)s >= %(limit)s) fprintf(stderr, "QUEUEHW FULL pending=%%.0f limit=%%.0f t=%%.0f\\n", %(pending)s, %(limit)s, qhw_now());\n'
-       '  }\n') % {'this': this, 'limit': limit, 'pending': pending}
-s = s[:m.end()] + add + s[m.end():]
+print('queuehw: head ' + head.strip())
+this = re.search(r'\(\s*[^(),]*?(\w+)\s*,', head).group(1)
+pm = re.search(r'^double\s*(sc_f__\w*BoundedTaskQueue_pending\w*)\(([^\n;{]*?)\b\w+\)\s*\{', s, re.M)
+if not pm:
+    body = s[s.index(head):s.index(head) + 3000]
+    sys.exit('queuehw: no pending definition in the unit; enqueue is:\n' + body)
+proto = 'double %s(%sself);\n' % (pm.group(1), pm.group(2))
+add = ('  if (%(this)s->sc_fld_maxConcurrency == 8 && %(this)s->sc_fld_maxQueueSize == 4096) {\n'
+       '    static double qhw = -1; double n = %(fn)s(%(this)s);\n'
+       '    if (n > qhw) { qhw = n; fprintf(stderr, "QUEUEHW hw=%%.0f limit=4096 t=%%.0f\\n", qhw, qhw_now()); }\n'
+       '    if (n >= 4096) fprintf(stderr, "QUEUEHW FULL pending=%%.0f limit=4096 t=%%.0f\\n", n, qhw_now());\n'
+       '  }\n') % {'this': this, 'fn': pm.group(1)}
+s = s.replace(head, proto + head + add, 1)
 open(f, 'w', encoding='utf-8').write('#include <stdio.h>\n#include <stdlib.h>\n' + NOW + s)
 
 f, head = cfile(r'^ScrPromise \*\s*sc_as__\w*WaComms_closeSocketAndResume\([^\n]*\{[^\n]*\n')
-s = open(f, encoding='utf-8').read().replace(head, head + '  fprintf(stderr, "QUEUEHW closeSocketAndResume t=%.0f\\n", qhw_now());\n', 1)
-open(f, 'w', encoding='utf-8').write('#include <stdio.h>\n' + NOW + s)
+s = open(f, encoding='utf-8').read()
+s = s.replace(head, head + '  fprintf(stderr, "QUEUEHW closeSocketAndResume t=%.0f\\n", qhw_now());\n', 1)
+open(f, 'w', encoding='utf-8').write(s if 'qhw_now(void)' in s else '#include <stdio.h>\n' + NOW + s)
 
 print('queuehw: patched the kept C')
