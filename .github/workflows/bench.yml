@@ -331,6 +331,8 @@ jobs:
             d=bins/bl-ab-bin-${v%%:*}; mkdir -p $d
             gh api repos/zapo-org/scriptc/actions/artifacts/$id/zip > a.zip; unzip -q -o a.zip -d $d; sha256sum $d/prog.bin
           done
+          # a pattern that matches one artifact is unpacked into the folder itself
+          if [ -f bins/prog.bin ]; then mkdir -p bins/bl-ab-bin-count && mv bins/prog.bin bins/bl-ab-bin-count/; fi
           echo "cpu: $(lscpu | grep 'Model name' | cut -d: -f2)"
       - name: Measure
         working-directory: benchsrc
