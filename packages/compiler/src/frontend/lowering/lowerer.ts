@@ -5422,14 +5422,22 @@ export class Lowerer {
       }
       const own: IrExpr = { kind: "recordKeyPresent", obj: g.obj, shapeId: g.shapeId, field: g.field, type: BOOL, loc: g.loc };
       // This runs after viewRewrite, and a view of a class instance has no member in its slots, so a record that may view an object asks the object.
-      applyOwnKey(g.patch, gShape?.view === true && this.recordViewShapes.has(g.shapeId) ? {
-        kind: "ternary",
-        cond: { kind: "recordIsView", obj: { ...g.obj }, shapeId: g.shapeId, type: BOOL, loc: g.loc },
-        then: { kind: "dynHasKey", key: g.field, value: { kind: "recordView", obj: { ...g.obj }, shapeId: g.shapeId, type: DYN, loc: g.loc }, type: BOOL, loc: g.loc },
-        else_: own,
-        type: BOOL,
-        loc: g.loc,
-      } : own);
+      let asked: IrExpr = own;
+      if (this.shapes.get(g.shapeId)?.view === true && !this.classViewOnly(g.shapeId)) {
+        const viaObject: IrExpr = {
+          kind: "ternary",
+          cond: { kind: "recordIsView", obj: { ...g.obj }, shapeId: g.shapeId, type: BOOL, loc: g.loc },
+          then: { kind: "dynHasKey", key: g.field, value: { kind: "recordView", obj: { ...g.obj }, shapeId: g.shapeId, type: DYN, loc: g.loc }, type: BOOL, loc: g.loc },
+          else_: own,
+          type: BOOL,
+          loc: g.loc,
+        };
+        // a record that views another record's struct keeps its own answer, as in viewRewriteIndexOp
+        asked = this.structViewShapes.has(g.shapeId) && !this.classViewShapes.has(g.shapeId)
+          ? { kind: "ternary", cond: { kind: "recordHasSrc", obj: { ...g.obj }, shapeId: g.shapeId, type: BOOL, loc: g.loc }, then: { ...own }, else_: viaObject, type: BOOL, loc: g.loc }
+          : viaObject;
+      }
+      applyOwnKey(g.patch, asked);
     }
   }
 
