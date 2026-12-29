@@ -41,6 +41,8 @@ if (profile !== null) { // one run of a --layout-profile binary, SIGUSR1 where t
   console.log(`rest profile run exit=${r.status} profile=${profile[1]}`)
   process.exit(r.status === 0 ? 0 : 1)
 }
+// LAB: the environment of each arm (every arm carries the same variables, so the environment has one size)
+const labEnv = (label) => ({ SCR_LAB_KEEP: label === 'cand0' ? '0' : '2', SCR_TEXT_DROP_FAULTS: { cand192: '192', cand128: '128' }[label] ?? '256', SCR_LAB_DROPS: '1' })
 const all = [`node:NODE`, ...arms]
 const results = { reps, node: spawnSync(NODE, ['--version']).stdout.toString().trim(), runs: [] }
 const good = (r) => r.exit === 0 && r.complete
@@ -75,8 +77,6 @@ for (let rep = 0; rep < reps; rep++) {
 // heap(brk), anon-mmap, stack ...), plus an Rss timeline; arm.mts writes times.json (login, key share sent, first GET, spawn: ms since the arm started) to place the peak in the scenario.
 results.smaps = {}
 const smapsAll = {}
-// LAB: the environment of each arm (every arm carries the same variables, so the environment has one size)
-const labEnv = (label) => ({ SCR_LAB_KEEP: label === 'cand0' ? '0' : '2', SCR_TEXT_DROP_FAULTS: { cand192: '192', cand128: '128' }[label] ?? '256', SCR_LAB_DROPS: '1' })
 const SMAPS_REPS = Number(process.env.SMAPS_REPS ?? 1)
 if (smaps) for (let rep = 0; rep < SMAPS_REPS; rep++) for (const a of all.map((_, i) => all[(i + rep) % all.length])) {
   const label = a.split(':')[0], bin = a.slice(a.indexOf(':') + 1)
