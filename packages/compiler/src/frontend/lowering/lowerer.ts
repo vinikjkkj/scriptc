@@ -4738,6 +4738,7 @@ export class Lowerer {
     this.reportRecordWidthCopies(functions);
     // before the view rewrite: the rule reads plain member reads, and the view rewrite then covers the ones it adds
     if (this.diags.length === 0 && !this.npmEmbedded) aliasWidenedCasts(functions, this.globalsList, this.shapes, this.unions);
+    this.viewCensus(functions);
     this.viewRewrite(functions);
     this.frozenArrayRewrite(functions);
     this.fenceDynArrFromOnStrandedBox(functions);
@@ -13874,6 +13875,92 @@ export class Lowerer {
     }
   }
 
+  readonly censusPairs = new Set<string>();
+
+  /** LAB: for a conversion of a view V into W, take the view of V's ORIGINAL S instead: which S -> W have no plan, and which converted
+   * fields of W can a write reach. Static; prints VIEWFN destroy CENSUS lines. */
+  viewCensus(functions: IrFunction[]): void {
+    if (process.env["SCRIPTC_VIEW_CENSUS"] === undefined) return;
+    const srcViews: [string, string][] = [];
+    const writes = new Map<string, Set<string>>();
+    const keyWrites = new Set<string>();
+    const seen = new Set<object>();
+    const walk = (n: unknown): void => {
+      if (n === null || typeof n !== "object" || seen.has(n)) return;
+      seen.add(n);
+      if (Array.isArray(n)) { for (const x of n) walk(x); return; }
+      const o = n as { kind?: string; srcShapeId?: string; shapeId?: string; field?: string; type?: IrType };
+      if (o.kind === "recordSrcView") srcViews.push([o.srcShapeId!, o.shapeId!]);
+      if (o.kind === "recordSet" || o.kind === "recordSrcSet") (writes.get(o.shapeId!) ?? writes.set(o.shapeId!, new Set()).get(o.shapeId!)!).add(o.field!);
+      if (o.kind === "recordKeySet") keyWrites.add(o.shapeId!);
+      for (const [k, v] of Object.entries(o)) if (k !== "type" && k !== "loc") walk(v);
+    };
+    walk(functions);
+    walk(this.liftedFns);
+    const isView = (id: string): boolean => this.isViewShape({ kind: "record", shapeId: id });
+    const conv = [...this.censusPairs].map((p) => p.split("|") as [string, string]).filter(([a]) => isView(a));
+    const sources = new Map<string, Set<string>>();
+    const add = (v: string, x: string): boolean => {
+      const set = sources.get(v) ?? sources.set(v, new Set()).get(v)!;
+      if (set.has(x)) return false;
+      set.add(x);
+      return true;
+    };
+    for (const [a, b] of srcViews) add(b, a);
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const [v, w] of conv) for (const x of sources.get(v) ?? []) if (x !== w && add(w, x)) changed = true;
+    }
+    const names = (id: string): string => (this.shapes.get(id)?.fields.map((f) => f.name).join(",") ?? id).slice(0, 110);
+    const onward = (w: string): Set<string> => {
+      const out = new Set([w]);
+      for (const z of out) for (const [a, b] of this.censusPairs.size ? conv : []) if (a === z) out.add(b);
+      return out;
+    };
+    const say = (line: string): void => console.error(`VIEWFN destroy CENSUS ${line}`);
+    const pairsDone = new Set<string>();
+    let total = 0, ok = 0, noPlan = 0;
+    for (const [v, w] of conv) {
+      for (const x of sources.get(v) ?? []) {
+        if (x === w || pairsDone.has(`${x}|${w}`)) continue;
+        pairsDone.add(`${x}|${w}`);
+        total++;
+        const isClass = x.startsWith("%class:");
+        const from = isClass ? undefined : this.shapes.get(x);
+        const to = this.shapes.get(w)!;
+        const tag = (): string => (from?.fields.some((q) => q.name === "destroy") ? " HASDESTROY" : "") + ` S={${isClass ? x : names(x)}} W={${names(w)}}`;
+        const fail = (why: string): void => { noPlan++; say(`A noplan why=${why}${tag()}`); };
+        if (isClass) { fail("class-source"); continue; }
+        if (from === undefined) { fail("no-shape"); continue; }
+        const plan = this.recordWidthPlan(x, w);
+        if (plan === null) { fail(`width:${(this.describeRecordWidthBlocker(x, w) ?? "?").slice(0, 90)}`); continue; }
+        if (!this.viewCapableShape(from) || !this.viewCapableShape(to)) { fail("shape-not-view-capable"); continue; }
+        if (from.indexValue !== undefined || to.indexValue !== undefined) { fail("index-signature"); continue; }
+        let why: string | null = null;
+        const converted: { name: string; src: IrType; dst: IrType }[] = [];
+        for (const fd of to.fields) {
+          const l = plan.get(fd.name) as { src?: IrType; lift?: { how: string } } | undefined;
+          if (l === undefined || l.src === undefined) { why = "field-not-in-source"; break; }
+          if (typeEquals(l.src, fd.type)) continue;
+          if (l.lift!.how !== "width" || l.src.kind !== "record" || fd.type.kind !== "record") { why = `convert-${l.lift!.how}:${l.src.kind}->${fd.type.kind}`; break; }
+          converted.push({ name: fd.name, src: l.src, dst: fd.type });
+        }
+        if (why === null && !this.viewIsSafe({ kind: "record", shapeId: x }, { kind: "record", shapeId: w }, to, plan, true)) why = "unsafe-cyclic";
+        if (why !== null) { fail(why); continue; }
+        ok++;
+        for (const c of converted) {
+          const zs = [...onward(w)];
+          const direct = zs.some((z) => writes.get(z)?.has(c.name));
+          const keyed = zs.some((z) => keyWrites.has(z));
+          if (!direct && !keyed) continue;
+          const back = this.widthLiftPlan(c.dst, c.src) !== null;
+          say(`B written field=${c.name} by=${direct ? "direct" : "computed-key"} back=${back}${tag()}`);
+        }
+      }
+    }
+    say(`TOTAL conversions=${conv.length} sourcePairs=${total} planned=${ok} noplan=${noPlan} viewShapes=${sources.size}`);
+  }
+
   destroyTrace(kind: string, fromId: string, toId: string, loc: SrcLoc): void {
     if (process.env["SCRIPTC_DESTROY_WHY"] === undefined || this.onEdge !== null) return;
     const from = this.shapes.get(fromId);
@@ -13883,7 +13970,7 @@ export class Lowerer {
   }
 
   recordWidthHelper(fromId: string, toId: string, loc: SrcLoc): string | null {
-    this.destroyTrace("copy", fromId, toId, loc);
+    if (this.onEdge === null) this.censusPairs.add(`${fromId}|${toId}`);
     const from = this.shapes.get(fromId);
     const to = this.shapes.get(toId);
     if (!from || !to) return null;
