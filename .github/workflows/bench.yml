@@ -12,6 +12,9 @@ on:
       tag:
         required: false
         default: ''
+      rows_only:
+        required: false
+        default: ''
       bin_run:
         description: take the built binaries of this run of the same repository
         required: false
@@ -70,7 +73,7 @@ jobs:
           true
   build:
     name: build ${{ matrix.program }}
-    if: ${{ inputs.bin_run == '' }}
+    if: ${{ inputs.bin_run == '' && inputs.rows_only != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     strategy:
@@ -145,7 +148,7 @@ jobs:
           retention-days: 7
   run:
     needs: build
-    if: ${{ !cancelled() && needs.build.result != 'failure' }}
+    if: ${{ !cancelled() && needs.build.result != 'failure' && inputs.rows_only != 'true' }}
     name: ${{ matrix.program }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45

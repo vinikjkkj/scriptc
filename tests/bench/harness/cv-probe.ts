@@ -15,4 +15,4 @@ probe("instance", () => { const m: any = new Message(); m.num = "x"; return m; }
 probe("literal", () => ({ num: "x" }) as any);
 probe("parsed", () => JSON.parse('{"num":"x"}'));
 probe("nullproto", () => { const o: any = Object.create(null); o.num = "x"; return o; });
-probe("plainproto", () => Object.create({ num: "x" }));
+probe("plainproto", () => { const proto: any = {}; proto.num = "x"; return Object.create(proto); });
