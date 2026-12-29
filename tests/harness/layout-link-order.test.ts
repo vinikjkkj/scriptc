@@ -6,7 +6,7 @@
  *   - the positive controls: SCRIPTC_LAYOUT_EMIT_ORDER=1 (the emitters order the TU, as on zig cc) must MISS the cache for an order file
  *     the plain build never saw and must still order the binary and print the same output; SCRIPTC_LAYOUT_LINK_ORDER=0 likewise. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -167,6 +167,76 @@ console.log(ra(20), rb(20), rc(20));
         expect(r.status, r.stderr).toBe(0);
         expect(r.stderr, `run ${i + 1}`).toMatch(hit);
       }
+    });
+  }
+
+  const tsconfigProject = (name: string): string => {
+    const project = join(dir, name);
+    mkdirSync(project);
+    writeFileSync(join(project, "tsconfig.json"), `{ "compilerOptions": { "strict": true, "module": "nodenext", "target": "esnext", "allowImportingTsExtensions": true, "noEmit": true } }\n`);
+    writeFileSync(join(project, "package.json"), `{ "type": "module" }\n`);
+    return project;
+  };
+
+  // The early cache leaves the order file's name out of the directory listing, so the file's content must still reach the binary.
+  for (const backend of ["c", "llvm"]) {
+    for (const [lane, env] of [["linker", { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1" }], ["emitters", { SCRIPTC_LAYOUT_EMIT_ORDER: "1" }]] as const) {
+      test(`the order file beside a tsconfig entry added, edited, deleted, ${lane}, ${backend}: the binary follows it`, { timeout: 900_000 }, () => {
+        const project = tsconfigProject(`follow.${lane}.${backend}`);
+        writeFileSync(join(project, "main.ts"), readFileSync(entry, "utf8"));
+        const order = join(project, "main.scriptc-order.txt");
+        const bin = join(project, "app");
+        const build = (): string => {
+          const r = run(["build", join(project, "main.ts"), "--backend", backend, "-o", bin], env);
+          expect(r.status, r.stderr).toBe(0);
+          return r.stderr;
+        };
+        build();
+        const plain = readFileSync(bin);
+        const plainPlaced = placed(bin);
+        for (const names of [["ra", "rb", "rc"], ["rc", "rb", "ra"], null, ["rb", "rc", "ra"]] as const) {
+          if (names === null) rmSync(order);
+          else writeFileSync(order, names.map((n) => `sc_f_${n}\n`).join(""));
+          const stderr = build();
+          if (names === null) {
+            expect(placed(bin)).toBe(plainPlaced);
+            expect(readFileSync(bin).equals(plain), "a deleted order file gives the plain binary").toBe(true);
+          } else {
+            expect(placed(bin)).toBe(names.map((n) => `sc_f_${n}`).join(" "));
+            // the linker lane skips the frontend and relinks; the emitters' order is part of the key
+            if (lane === "linker") expect(stderr).toMatch(hit);
+            else expect(stderr).not.toMatch(hit);
+          }
+        }
+      });
+    }
+
+    test(`only this entry's order file and this output's files are left out of the early cache's listing, ${backend}`, { timeout: 900_000 }, () => {
+      const project = tsconfigProject(`names.${backend}`);
+      writeFileSync(join(project, "main.ts"), `import { word } from "./main.scriptc-order.ts";\nconsole.log(word());\n`);
+      const source = (word: string): void => writeFileSync(join(project, "main.scriptc-order.ts"), `export function word(): string { return "${word}"; }\n`);
+      const bin = join(project, "app");
+      const build = (word: string): string => {
+        const r = run(["build", join(project, "main.ts"), "--backend", backend, "--no-layout-order", "-o", bin], {});
+        expect(r.status, r.stderr).toBe(0);
+        expect(execFileSync(bin, [], { encoding: "utf8" })).toBe(`${word}\n`);
+        return r.stderr;
+      };
+      source("one");
+      build("one");
+      source("two");
+      expect(build("two"), "a source that resembles the order file's name").not.toMatch(hit);
+      for (const name of ["other.scriptc-order.txt", "main.scriptc-order.txt.bak", "app2.layout.ld", "app2.layout.sym", "app2.pgo-prof", "notes.txt"]) {
+        writeFileSync(join(project, name), "x\n");
+        expect(build("two"), name).not.toMatch(hit);
+      }
+      // the positive control: the exact generated names change nothing
+      for (const name of ["main.scriptc-order.txt", "app.layout.ld", "app.layout.sym", "app.pgo-prof"]) {
+        writeFileSync(join(project, name), "x\n");
+        expect(build("two"), name).toMatch(hit);
+      }
+      source("three");
+      expect(build("three")).not.toMatch(hit);
     });
   }
 
