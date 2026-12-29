@@ -1379,9 +1379,6 @@ function computeJsonRequireTypeOverride(L: Lowerer, node: ts.Node): ts.Type | nu
  * symbol for `doc.name` falls back to a same-named library global (`name`,
  * `length`), so the member's name and type come from the document's type. */
 export function jsonAwareChecker(L: Lowerer, base: ts.TypeChecker): ts.TypeChecker {
-  // The two overridden members are built once per checker and every other method is bound once per name: a Proxy `get` runs on EVERY checker
-  // access (millions per build), and answering each with a fresh closure or a fresh `bind` was 1.4% of a one-file profile (self time of this trap).
-  // The bound copy is keyed by the function it wraps and rebuilt when the target's member changes, so it answers exactly what a per-access bind did.
   const symbolAtLocation = (node: ts.Node): ts.Symbol | undefined => {
     if (!jsonOverrideLive(L)) return base.getSymbolAtLocation(node);
     if (ts.isIdentifier(node)) {
@@ -1397,20 +1394,20 @@ export function jsonAwareChecker(L: Lowerer, base: ts.TypeChecker): ts.TypeCheck
     return base.getSymbolAtLocation(node);
   };
   const typeAtLocation = (node: ts.Node): ts.Type => jsonRequireTypeOverride(L, node) ?? base.getTypeAtLocation(node);
-  const bound = new Map<string | symbol, { fn: unknown; bound: unknown }>();
-  return new Proxy(base, {
-    get(target, prop) {
-      if (prop === "getSymbolAtLocation") return symbolAtLocation;
-      if (prop === "getTypeAtLocation") return typeAtLocation;
-      const v = Reflect.get(target, prop, target);
-      if (typeof v !== "function") return v;
-      const hit = bound.get(prop);
-      if (hit !== undefined && hit.fn === v) return hit.bound;
-      const b = (v as (...a: unknown[]) => unknown).bind(target);
-      bound.set(prop, { fn: v, bound: b });
-      return b;
-    },
-  });
+  // A plain object, not a Proxy: a `get` trap ran on every one of the millions of checker accesses. Every method of the checker is bound
+  // once, here; nothing replaces a method of a checker after it is built (the facade assigns no member of its own, and no caller does).
+  const view = Object.create(null) as Record<string, unknown>;
+  for (let o: object | null = base; o !== null && o !== Object.prototype; o = Object.getPrototypeOf(o) as object | null) {
+    for (const key of Object.getOwnPropertyNames(o)) {
+      if (key === "constructor" || key in view) continue;
+      const value = Object.getOwnPropertyDescriptor(o, key)!.value as unknown;
+      if (typeof value === "function") view[key] = (value as (...a: unknown[]) => unknown).bind(base);
+      else Object.defineProperty(view, key, { enumerable: true, get: () => Reflect.get(base, key) as unknown });
+    }
+  }
+  view["getSymbolAtLocation"] = symbolAtLocation;
+  view["getTypeAtLocation"] = typeAtLocation;
+  return view as unknown as ts.TypeChecker;
 }
 
 /** The ONE baked global of a JSON document, shared by every require of its
