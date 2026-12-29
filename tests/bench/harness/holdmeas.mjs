@@ -1,6 +1,6 @@
 // LAB: what the text-hold measurement adds to ordermeas: the resident pages of the program's code by tier of its order file.
-import { readFileSync, openSync, readSync, closeSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
+import { readFileSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
 import { basename } from 'node:path'
 let cache = new Map()
 function symbolsOf(exe, orderFile) {
@@ -56,3 +56,51 @@ export function textTiers(pid, exe, orderFile) {
 }
 const med = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : 0 }
 export const tierRow = (rows) => ['total', 'top', 'lower', 'cold'].map((c) => `${c}=${med(rows.filter(Boolean).map((r) => r[c]))}`).join(' ')
+
+/* LAB (leanmsg): the address range of the top tier, for the shim; refused unless it is one run of top-tier code */
+export function topRange(exe, orderFile) {
+  const t = symbolsOf(exe, orderFile)
+  let first = -1, last = -1
+  t.syms.forEach((s, i) => { if (t.top.has(s[1])) { if (first < 0) first = i; last = i } })
+  const lo = t.syms[first][0], hi = last + 1 < t.syms.length ? t.syms[last + 1][0] : t.syms[last][0] + 4096
+  let other = 0
+  for (let i = first; i <= last; i++) if (!t.top.has(t.syms[i][1])) other += t.syms[i + 1][0] - t.syms[i][0]
+  console.log(`TOPRANGE ${basename(exe)}: lo=${lo.toString(16)} hi=${hi.toString(16)} KiB=${((hi - lo) / 1024) | 0} not-top-KiB=${(other / 1024) | 0}`)
+  for (const l of readFileSync(orderFile, 'utf8').split('\n').filter((x) => x.startsWith('# tier:'))) console.log(`TOPRANGE header: ${l}`)
+  if (other > (hi - lo) * 0.1) throw new Error('top tier is not one contiguous range')
+  return { SHIM_EXE: exe, SHIM_LO: lo.toString(16), SHIM_HI: hi.toString(16) }
+}
+/* What the kernel sees of the drops: DONTNEED calls, the time inside them, file pages that left resident memory during them, how many calls
+ * reach the end of the code (one a drop) and the start of the read-only data, and the program's faults by class. */
+const MADV = `tracepoint:syscalls:sys_enter_madvise /pid == $1 && args->behavior == 4/ { @in[tid] = nsecs; @calls = count(); if (args->start <= CODEEND && args->start + args->len_in > CODEEND) { @codedrops = count(); } if (args->start <= RODATA && args->start + args->len_in > RODATA) { @rodrops = count(); } }
+tracepoint:syscalls:sys_exit_madvise /@in[tid]/ { @ns = sum(nsecs - @in[tid]); delete(@in[tid]); }
+tracepoint:kmem:rss_stat /pid == $1 && args->member == 0/ { if (@in[tid] && @last > args->size) { @back = sum(@last - args->size); } @last = args->size; }
+kprobe:handle_mm_fault /pid == $1/ { $v = (struct vm_area_struct *)arg0; $f = $v->vm_file; $fl = $v->vm_flags; $n = $f == 0 ? "anon" : str($f->f_path.dentry->d_name.name); @n[$n, $fl & 4, $fl & 2] = count(); }
+BEGIN { printf("@@BPF begin\\n"); }
+interval:s:SECS { exit(); }
+`
+export function trace(pid, exe, dir, secs, begun) {
+  const maps = readFileSync(`/proc/${pid}/maps`, 'utf8').split('\n').map((l) => l.split(/\s+/)).filter((a) => a[5] && a[5].endsWith('/' + basename(exe)))
+  const code = maps.find((a) => a[1].includes('x')), ro = maps.find((a) => a[1] === 'r--p' && a[2] !== '00000000') ?? maps.find((a) => a[1] === 'r--p')
+  const end = BigInt('0x' + code[0].split('-')[1]) - 1n, rod = BigInt('0x' + ro[0].split('-')[0])
+  writeFileSync(`${dir}/m.bt`, MADV.replaceAll('CODEEND', String(end)).replaceAll('RODATA', String(rod)).replace('SECS', String(secs)))
+  return new Promise((res) => {
+    let out = ''
+    const p = spawn('sudo', ['bpftrace', `${dir}/m.bt`, String(pid)], { stdio: ['ignore', 'pipe', 'inherit'] })
+    p.stdout.on('data', (d) => { out += d; if (begun && out.includes('@@BPF begin')) { begun(); begun = null } })
+    p.on('exit', (rc) => {
+      const get = (k) => Number(new RegExp(`^@${k}: (\\d+)$`, 'm').exec(out)?.[1] ?? 0)
+      const cls = {}
+      for (const m of out.matchAll(/^@n\[(.*), (\d+), (\d+)\]: (\d+)$/gm)) {
+        const k = m[1] === 'anon' ? 'anon' : m[1] === basename(exe) ? (m[2] !== '0' ? 'exe_code' : m[3] !== '0' ? 'exe_data' : 'exe_rodata') : 'libs'
+        cls[k] = (cls[k] ?? 0) + Number(m[4])
+      }
+      res({ rc, attached: out.includes('@@BPF begin'), calls: get('calls'), codedrops: get('codedrops'), rodrops: get('rodrops'), ns: get('ns'), back: get('back'), cls })
+    })
+  })
+}
+export function countLine(tag, c, msgs) {
+  if (!c.attached || msgs <= 0 || c.calls === 0) { console.log(`COUNT-FAIL ${tag}: rc=${c.rc} attached=${c.attached} msgs=${msgs} calls=${c.calls}`); process.exitCode = 1; return }
+  const per = (v) => (v / msgs).toFixed(2)
+  console.log(`COUNT ${tag}: msgs=${msgs} calls-per-msg=${per(c.calls)} code-drops-per-msg=${per(c.codedrops)} ro-drops-per-msg=${per(c.rodrops)} madvise-us-per-msg=${per(c.ns / 1000)} given-back-kB-per-msg=${per(c.back / 1024)} faults-per-msg ${Object.entries(c.cls).map(([k, v]) => `${k}=${per(v)}`).join(' ')}`)
+}

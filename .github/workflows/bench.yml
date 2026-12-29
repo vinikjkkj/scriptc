@@ -1,5 +1,5 @@
 name: bench
-run-name: bench hold [${{ inputs.programs }}] ${{ inputs.tag }}
+run-name: bench middle [${{ inputs.programs }}] ${{ inputs.tag }}
 
 # LAB (rootwalk): the text-hold measurement on the ordered binaries of earlier runs. Nothing is compiled.
 on:
@@ -50,16 +50,22 @@ jobs:
           trial = os.environ['TRIAL'] == '1'
           out = []
           for p in os.environ['PROGRAMS'].split():
+              def add(rep, mode, gap='5000', d='send', arm='-'):
+                  out.append(dict(program=p, rep=rep, gap=gap, dir=d, mode=mode, arm=arm))
               if trial:
-                  out.append(dict(program=p, rep=2, gap='5000', dir='send', mode='pace', arm='-'))
-                  out.append(dict(program=p, rep=2, gap='5000', dir='send', mode='silence', arm='hold'))
+                  add(1, 'count'); add(2, 'pace'); add(1, 'silence', arm='middle'); add(1, 'notraffic', arm='middle')
                   continue
               for rep in range(1, 6):
                   for gap in ('5000', '30000'):
                       for d in ('send', 'recv'):
-                          out.append(dict(program=p, rep=rep, gap=gap, dir=d, mode='pace', arm='-'))
-                  for arm in ('shipped', 'hold', 'shipped2', 'plain') + (('node',) if rep == 1 else ()):
-                      out.append(dict(program=p, rep=rep, gap='5000', dir='send', mode='silence', arm=arm))
+                          add(rep, 'pace', gap, d)
+                  for arm in ('shipped', 'pass', 'middle', 'shipped2'):
+                      add(rep, 'silence', arm=arm)
+              for rep in (1, 2):
+                  for d in ('send', 'recv'):
+                      add(rep, 'count', d=d)
+                  for arm in ('shipped', 'middle'):
+                      add(rep, 'notraffic', arm=arm)
           assert len(out) <= 256, len(out)
           open(os.environ['GITHUB_OUTPUT'], 'a').write('matrix=' + json.dumps({'include': out}) + '\n')
           PY
@@ -170,6 +176,11 @@ jobs:
           echo "ORD_BIN=$PWD/bins/ordered/out/cand/$n-ordered.bin" >> "$GITHUB_ENV"
           echo "ORD_FILE=$PWD/bins/ordered/artifacts/order.txt" >> "$GITHUB_ENV"
           test -s "bins/ordered/artifacts/order.txt"
+      - name: The shim and the tracer
+        run: |
+          gcc -shared -fPIC -O2 -Wall -Werror -o "$PWD/shim.so" benchsrc/tests/bench/harness/shim.c
+          echo "SHIM_SO=$PWD/shim.so" >> "$GITHUB_ENV"
+          command -v bpftrace || { sudo apt-get update -qq && sudo apt-get install -y -qq bpftrace; }
       - name: Lab pace (hold)
         working-directory: benchsrc
         env:
