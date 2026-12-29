@@ -337,19 +337,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Tools (strace for the trace job)
-        if: ${{ matrix.kind == 'trace' }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q strace
-          sudo sysctl -w kernel.yama.ptrace_scope=0
       - name: Tools (perf for the stacks job)
-        if: ${{ matrix.kind == 'perf' }}
+        if: ${{ matrix.kind == 'perf' || matrix.kind == 'trace' }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           perf --version
+          if [ "${{ matrix.kind }}" = trace ]; then sudo mount -o remount,mode=755 /sys/kernel/tracing; sudo chmod -R a+rX /sys/kernel/tracing; fi
       - name: REST binary of main from an earlier run (digest checked)
         if: ${{ inputs.bin_art != '' }}
         env:
@@ -401,8 +396,9 @@ jobs:
       - name: Read the trace
         if: ${{ matrix.kind == 'trace' }}
         run: |
-          python3 -I benchsrc/tests/bench/harness/resttrace.py bench-work/result | tee bench-work/result/trace-summary.txt
-          gzip bench-work/result/strace-*.txt
+          for a in plain node; do perf script -i bench-work/result/sys-$a.data -F tid,time,event > bench-work/result/sys-$a.txt; done
+          python3 -I benchsrc/tests/bench/harness/syscount.py bench-work/result | tee bench-work/result/trace-summary.txt
+          gzip bench-work/result/sys-*.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -410,8 +406,8 @@ jobs:
           path: |
             bench-work/result/runs.json
             bench-work/result/*.script.gz
-            bench-work/result/strace-*.txt.gz
-            bench-work/result/marks-*.json
+            bench-work/result/sys-*.txt.gz
+            bench-work/result/win-*.json
             bench-work/result/trace-summary.txt
             bench-work/result-summary.txt
           if-no-files-found: ignore
