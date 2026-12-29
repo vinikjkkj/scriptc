@@ -1,6 +1,6 @@
 // LAB (ram10): what plain | ordered | plain2 | node is measured by, shared by rest-pace.mts and order.mjs
 import { spawn } from 'node:child_process'
-import { readFileSync, readdirSync, writeFileSync, openSync, readSync, closeSync } from 'node:fs'
+import { readFileSync, readdirSync, writeFileSync, appendFileSync, openSync, readSync, closeSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { basename } from 'node:path'
 import { smapsAt } from './smapsat.mjs'
@@ -14,6 +14,7 @@ export function sample(pid) {
   return { sched: ns / 1e6, minflt: Number(a[7]), majflt: Number(a[9]), rss: Number(/^VmRSS:\s+(\d+)/m.exec(s)[1]), hwm: Number(/^VmHWM:\s+(\d+)/m.exec(s)[1]) }
 }
 export function map(pid, exe) {
+  if (process.env.LAB_MARKS) appendFileSync(process.env.LAB_MARKS, `${Date.now()} ${pid}\n`)
   try { return Object.fromEntries(smapsAt(pid, basename(exe)).split(' ').map((x) => x.split('=')).map(([k, v]) => [k, Number(v)])) } catch { return null }
 }
 const BPF = `kprobe:handle_mm_fault /pid == $1/ { $v = (struct vm_area_struct *)arg0; $f = $v->vm_file; $fl = $v->vm_flags; $n = $f == 0 ? "anon" : str($f->f_path.dentry->d_name.name); @n[$n, $fl & 4, $fl & 2] = count(); if ($fl & 4) { @a[$n, arg1] = count(); } }
