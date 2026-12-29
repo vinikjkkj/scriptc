@@ -30,6 +30,40 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 arms=()
+# LADDER=1 (lab, measurement only): store-mysql's batch SELECTs as published against a power-of-two ladder, ours and Node, on throwaway copies
+if [ -n "${LADDER:-}" ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}; P=$BENCH_DIR/harness/patch-ladder.mjs
+  PROV=$HOME/.cache/scriptc/provenance; PROVLAD=$BENCH_WORK/prov-ladder
+  provlad() { cp -a "$PROV" "$PROVLAD" && $BENCH_NODE "$P" "$PROVLAD"; }
+  if [ "$program" = rest ]; then
+    if [ "$PACE" = build ]; then
+      SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+      cp "$o/zapo-rest-mysql-$BACKEND.bin" "$o/base.bin" || exit 1
+      provlad || exit 1
+      SCC_CLI=$(cli_of cand) SCRIPTC_PROVENANCE_CACHE=$PROVLAD SCRIPTC_CACHE_DIR=$BENCH_WORK/scc-ladder bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/lad" || { tail -30 "$BENCH_WORK/out/lad"/*.build.log; exit 1; }
+      cp "$BENCH_WORK/out/lad/zapo-rest-mysql-$BACKEND.bin" "$o/lad.bin" || exit 1
+      grep -h store-mysql "$BENCH_WORK/out/lad"/*.build.log | head -3
+      exit 0
+    fi
+    INSTALL_ONLY=1 SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    cp -a "$BENCH_WORK/rest" "$BENCH_WORK/rest-ladder" && $BENCH_NODE "$P" "$BENCH_WORK/rest-ladder/node_modules" || exit 1
+    chmod +x "$o/base.bin" "$o/lad.bin"
+    ( cd "$TREE" && BASE_BIN=$o/base.bin REST_APPDIR=$BENCH_WORK/rest REST_APPDIR_LAD=$BENCH_WORK/rest-ladder ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$o/lad.bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  fi
+  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
+  $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+  if [ "$PACE" = build ]; then
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    cp "$o/messaging-$store-$BACKEND.bin" "$o/base.bin" || exit 1
+    provlad || exit 1
+    SCC_CLI=$(cli_of cand) SCRIPTC_PROVENANCE_CACHE=$PROVLAD SCRIPTC_CACHE_DIR=$BENCH_WORK/scc-ladder bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/lad" plain || { tail -30 "$BENCH_WORK/out/lad"/*.build.log; exit 1; }
+    cp "$BENCH_WORK/out/lad/messaging-$store-$BACKEND.bin" "$o/lad.bin" || exit 1
+    exit 0
+  fi
+  cp -a "$ZB_APP" "$ZB_APP-ladder" && $BENCH_NODE "$P" "$ZB_APP-ladder" || exit 1
+  chmod +x "$o/base.bin" "$o/lad.bin"
+  BASE_BIN=$o/base.bin TREE_LAD=$ZB_APP-ladder/tree $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$o/lad.bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+fi
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand

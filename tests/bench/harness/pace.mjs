@@ -3,6 +3,9 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
 import { dbOpen } from './dbstat.mjs'
+import { dbmOpen, dbmLine } from './dbm.mjs'
+import { createRequire } from 'node:module'
+const mysql = createRequire(process.env.ZB_APP + '/package.json')('mysql2/promise')
 const [program, bin, out] = process.argv.slice(2)
 const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const store = program.replace('messaging-', ''), REP = Number(process.env.REP || 1), KIND = process.env.LAB_KIND || 'count'
@@ -17,7 +20,9 @@ ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
 ENVS.one = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_ONE_RULE: '1' }
 ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
 const FULL = 'all,gap,gap2,one,one2,none'
-const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node', final: 'base,all,base2,node' }
+const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node', final: 'base,all,base2,node', lad: 'base,lad,base2,node,nodelad' }
+ENVS.lad = {}
+ENVS.nodelad = {}
 ENVS.base2 = {} // the base binary once more: the spread of the same program
 ENVS.base = {} // the base compiler's binary, built beside this one
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
@@ -45,10 +50,13 @@ function sample(pid) {
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
-  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [arm.startsWith('base') ? process.env.BASE_BIN : bin, []]
-  const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const tree = arm === 'nodelad' ? process.env.TREE_LAD : TREE
+  const [cmd, args] = arm === 'node' || arm === 'nodelad' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [arm.startsWith('base') ? process.env.BASE_BIN : bin, []]
+  const p = spawn(cmd, args, { cwd: tree, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
+  const dbm = await dbmOpen(mysql); let dbA, dbB
+  const lat = []; let text = null
   let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
   const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
   p.stderr.on('data', (d) => {
@@ -68,6 +76,8 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
     const lines = (tail + d.toString()).split('\n'); tail = lines.pop()
     for (const l of lines) {
       if (l === '@@T') { msgs++; continue }
+      if (l.startsWith('@@L ')) { if (cur === 'pace') lat.push(Number(l.slice(4))); continue }
+      if (l.startsWith('@@TEXT ')) { const [, ok, bad] = l.split(' '); text = { ok: Number(ok), bad: Number(bad) }; continue }
       const e = l.match(/^@@ENC (begin|end) (.*)$/)
       if (e) { r.enc[e[1]] = JSON.parse(e[2]); continue }
       const m = l.match(/^@@WIN (\w+) (begin|end)/)
@@ -75,10 +85,10 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       if (m[2] === 'begin') {
         cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, KIND === 'burst' ? 1000 : 5000)
         if (cur === 'after') { setTimeout(() => { try { r.quiet = sample(p.pid).rss } catch {} }, 2500); for (const s of [6, 8, 10]) setTimeout(() => { try { (r.at ??= {})[s] = sample(p.pid).rss } catch {} }, s * 1000) }
-        if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
+        if (db && cur === 'pace') { snaps.push(db.stats().then((x) => { r.db.begin = x })); snaps.push(dbm.snap().then((x) => { dbA = x })) }
         if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
-        if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.end = x }))
+        if (db && cur === 'pace') { snaps.push(db.stats().then((x) => { r.db.end = x })); snaps.push(dbm.snap().then((x) => { dbB = x })) }
         clearInterval(timer); take(); cur = null
         if (rec) rec.kill('SIGINT') // our own child
       }
@@ -89,6 +99,12 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (rec) { if (rec.exitCode === null && rec.signalCode === null) await new Promise((res) => rec.on('exit', res)); spawnSync('bash', ['-c', `perf script -i ${out}/perf-${arm}.data 2>/dev/null | gzip > ${out}/perf-${arm}.script.gz; rm ${out}/perf-${arm}.data`], { stdio: 'inherit' }) }
   r.exit = code
   if (db) { await Promise.all(snaps); r.db.rows = await db.rows(); await db.close() }
+  if (dbA && dbB && lat.length) {
+    r.dbd = dbm.diff(dbA, dbB, lat.length); console.log(dbmLine(arm, r.dbd, r.db.rows))
+    r.p50 = [...lat].sort((u, v) => u - v)[Math.floor(lat.length / 2)]; r.text = text
+    console.log(`TEXT ${arm}: ok=${text?.ok} bad=${text?.bad} p50=${r.p50}`)
+  }
+  await dbm.close()
   const w = r.windows.pace
   if (w?.length > 1) {
     const a = w[0], b = w[w.length - 1], n = b.msgs
@@ -96,7 +112,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
     const tag = `${arm}${stats ? ' [control]' : ''}`
     const d = (k) => (r.enc.end?.[k] ?? 0) - (r.enc.begin?.[k] ?? 0)
     const first = d('sent_pkmsg') + d('recv_pkmsg'), plain = d('sent_msg') + d('recv_msg')
-    r.valid = Boolean(r.enc.begin && r.enc.end) && (CHAT === 'est' ? first === 0 && plain > 0 : first > 0)
+    r.valid = Boolean(r.enc.begin && r.enc.end) && (CHAT === 'est' ? first === 0 && plain > 0 : first > 0) && text !== null && text.bad === 0 && text.ok > 0
     console.log(`ENC ${tag}: chat=${CHAT} msgs=${n} sent first-contact=${d('sent_pkmsg')} plain=${d('sent_msg')} received first-contact=${d('recv_pkmsg')} plain=${d('recv_msg')} ${r.valid ? 'VALID' : 'INVALID'}`)
     const i = r.windows.idle
     if (i?.length > 1) console.log(`IDLE ${tag}: ${((i.at(-1).sched - i[0].sched) / ((i.at(-1).at - i[0].at) / 60000)).toFixed(0)} ms/min over ${((i.at(-1).at - i[0].at) / 1000).toFixed(0)} s, rss=${i.at(-1).rss}kB`)
@@ -110,14 +126,14 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 }
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
-const order = REP % 2 ? arms : [...arms].reverse()
+const order = arms.map((_, i) => arms[(i + REP - 1) % arms.length])
 const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of order.filter((x) => x !== 'node' && KIND !== 'lad' && KIND !== 'd' && KIND !== 'burst')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
 if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)

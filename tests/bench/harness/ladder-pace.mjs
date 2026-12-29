@@ -56,13 +56,25 @@ const code = `    {
         // LAB_BURST=k: k messages a gap apart, then LAB_BURST_QUIET_S of nothing, again until the window ends
         const burst = Number(process.env.LAB_BURST || '0')
         while (performance.now() < end) {
+            const t0 = performance.now()
             await one(n)
+            console.log('@@L ' + (performance.now() - t0).toFixed(2))
             n += 1
             console.log('@@T')
             await sleep(burst > 0 && (n - 100) % burst === 0 ? Number(process.env.LAB_BURST_QUIET_S || '30') * 1000 : gap)
         }
         console.log('@@WIN pace end')
         console.log('@@ENC end ' + (await enc()))
+        if (!recv) {
+            // the answer is unchanged: every device of every contact decrypts the text that was sent
+            let ok = 0, bad = 0
+            for (let c = 0; c < peers; c += 1) {
+                const texts = contacts[c].devices.map((d) => d.labText())
+                await client.message.send(contacts[c].userJid, { conversation: \`proof \${c}\` })
+                for (const t of await Promise.all(texts)) if (t === \`proof \${c}\`) ok += 1; else bad += 1
+            }
+            console.log(\`@@TEXT \${ok} \${bad}\`)
+        }
         const after = Number(process.env.LAB_AFTER_S || '0')
         if (after > 0) {
             console.log('@@WIN after begin')
@@ -82,11 +94,11 @@ const patch = (path, pairs) => {
     writeFileSync(path, s)
 }
 const dir = process.argv[2]
-patch(file, [['interface PeerHandle {\n', 'interface PeerHandle {\n    labExpect(): Promise<string>\n    labEnc(): Promise<string>\n']])
+patch(file, [['interface PeerHandle {\n', 'interface PeerHandle {\n    labExpect(): Promise<string>\n    labText(): Promise<string>\n    labEnc(): Promise<string>\n']])
 patch(join(dir, 'server-rpc.ts'), [
-    ['export interface RemotePeerHandle {\n', 'export interface RemotePeerHandle {\n    labExpect(): Promise<string>\n    labEnc(): Promise<string>\n'],
+    ['export interface RemotePeerHandle {\n', 'export interface RemotePeerHandle {\n    labExpect(): Promise<string>\n    labText(): Promise<string>\n    labEnc(): Promise<string>\n'],
     ['    public async peerReplaySentMessage(\n', "    public async labEncCounts(): Promise<string> {\n        return ((await this.call('labEnc', {})) as { counts: string }).counts\n    }\n\n    public async peerReplaySentMessage(\n"],
-    ['        return {\n            peerId,\n', '        return {\n            peerId,\n            labExpect: async () => (await this.peerExpectMessage(peerId)).encType,\n            labEnc: () => this.labEncCounts(),\n']
+    ['        return {\n            peerId,\n', '        return {\n            peerId,\n            labExpect: async () => (await this.peerExpectMessage(peerId)).encType,\n            labText: async () => String((await this.peerExpectMessage(peerId)).conversation),\n            labEnc: () => this.labEncCounts(),\n']
 ])
 patch(join(dir, 'server-process.ts'), [
     ['    peerExpectMessage: handlePeerExpectMessage as', "    labEnc: (async () => ({ counts: JSON.stringify((globalThis as any).__labEnc ?? {}) })) as (p: Record<string, unknown>) => Promise<unknown>,\n    peerExpectMessage: handlePeerExpectMessage as"]
