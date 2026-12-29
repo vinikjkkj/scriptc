@@ -79,12 +79,27 @@ app.on('exit', (c, s) => { exited = c ?? s })
 
 let lat: number[] = []
 let requests = 0
+/* every counted request: its route, its time, and the silence before it (since the previous request of any kind ended) */
+const times: { route: string; ms: number; pause: number }[] = []
+let lastEnd = performance.now()
+function latencies(): void {
+    const q = (v: number[], x: number) => v.sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * x))]!.toFixed(1)
+    const groups = new Map<string, number[]>()
+    const add = (k: string, ms: number) => { let v = groups.get(k); if (!v) groups.set(k, (v = [])); v.push(ms) }
+    for (const t of times) {
+        const pause = t.pause < 100 ? '<0.1s' : t.pause < 1000 ? '0.1-1s' : t.pause < 5000 ? '1-5s' : '>5s'
+        add(`route=${t.route} pause=all`, t.ms); add(`route=${t.route} pause=${pause}`, t.ms); add(`route=* pause=${pause}`, t.ms)
+    }
+    for (const [k, v] of [...groups].sort()) console.log(`SOAKLAT arm=${arm} ${k} n=${v.length} p50=${q(v, 0.5)} p99=${q(v, 0.99)}`)
+}
 /* poll: a readiness question, repeated until it holds; only the others are counted and timed, so both arms count the same requests */
 async function req(method: string, path: string, body?: unknown, poll = false, want = 200): Promise<any> {
     const t = performance.now()
+    const pause = t - lastEnd
     const r = await fetch(`http://127.0.0.1:${PORT}${path}`, body === undefined ? { method } : { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
     const text = await r.text()
-    if (!poll) { lat.push(performance.now() - t); requests++ }
+    lastEnd = performance.now()
+    if (!poll) { lat.push(lastEnd - t); requests++; times.push({ route: path.split('?')[0]!.replace(/^\/s\/[^/]+/, '/s/:id'), ms: lastEnd - t, pause }) }
     if (r.status !== want) throw new Error(`${method} ${path}: status ${r.status} ${text.slice(0, 300)}`)
     /* the app answers {ok, result}: the route's own value is inside */
     const j = JSON.parse(text)
@@ -299,6 +314,7 @@ try {
 } catch (err) { fail(err instanceof Error ? err.message : String(err)) }
 for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
 if (exited === null) { fail('the app did not exit after shutdown'); app.kill('SIGTERM') }
+latencies()
 console.log(`SOAKEND arm=${arm} exit=${exited} errors=${errors.length} requests=${requests} in=${inbound} out=${outbound}`)
 await server.stop(); await admin.end(); appLog.end()
 process.exit(errors.length === 0 && exited === 0 ? 0 : 1)
