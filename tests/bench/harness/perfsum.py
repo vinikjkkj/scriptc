@@ -18,7 +18,7 @@ def samples(f):
             dso = os.path.basename(m.group(2))
             cur.append((sym[:90], dso, 'kernel' in m.group(2) or p[0].startswith('ffffffff')))
     if cur: yield cur
-for f in sorted(glob.glob(os.path.join(sys.argv[1], 'perf-*.script.gz'))):
+for f in sorted(glob.glob(os.path.join(sys.argv[1], '**', 'perf-*.script.gz'), recursive=True)):
     arm = os.path.basename(f)[5:-10]
     n = sysn = 0
     dso, entry, caller, leafu, leafk, incl = (C.Counter() for _ in range(6))
