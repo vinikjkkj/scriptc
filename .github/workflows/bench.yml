@@ -201,7 +201,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4, 5, 6]
+        rep: [1]
         gap: ["1000"]
         dir: [send, recv]
         kind: [lab]

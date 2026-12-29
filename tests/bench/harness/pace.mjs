@@ -17,7 +17,8 @@ ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
 for (const [k, v] of [['permall', 'all'], ['permg1', 'g1'], ['permdeep', 'deep']]) ENVS[k] = { SCR_LAB_PERM: v }
 ENVS.nopass = { SCR_LAB_NOPASS: '1' }
 ENVS.aa = {}
-const SETS = { lab: 'all,aa,permall,permg1,permdeep,nopass', a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: 'all,none,node', first: 'all,node' }
+ENVS.census = { SCR_LAB_PERM: 'dump' }
+const SETS = { lab: 'census', a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: 'all,none,node', first: 'all,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 const CHAT = process.env.LAB_KIND === 'first' ? 'first' : (process.env.LAB_CHAT || 'est')
