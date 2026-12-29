@@ -2438,7 +2438,7 @@ function keptCanDynCheckTo(t: IrType, records: Map<string, IrRecordShape>, union
   const getUnion = (id: string) => unions.get(id);
   const memo = dynCheckMemoOf(records);
   const kept = canDynCheckTo(t, getRecord, getUnion, undefined, memo);
-  const mode = process.env.SCRIPTC_CHECK_DYNCHECK_MEMO;
+  const mode = process.env.SCRIPTC_CHECK_DYNCHECK_MEMO ?? "1";
   if (mode === undefined) return kept;
   if (kept !== canDynCheckTo(t, getRecord, getUnion)) throw new Error(`stale canDynCheckTo memo: kept ${kept} for ${typeKey(t)}`);
   if (mode === "plant") for (const m of [memo.jsonSafe, memo.nested]) for (const [k, v] of m) m.set(k, !v);
