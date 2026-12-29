@@ -151,41 +151,12 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     exit $rc
   fi
   if [ "$driver" = zapo-proxy114longmy ]; then
-    # many sessions in one process: silence and one message a second, 1, 5 and 20 sessions
-    one() { # <arm> <n> <store> <client command...>
-      local arm=$1 n=$2 store=$3; shift 3
-      ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server MANY_ARM=$arm MANY_N=$n ZAPO_STORE=$store MANY_OUT="$out/$arm-$n-$store" timeout 600 node --no-warnings --import tsx "$here/zapo-proxy/peer-many.mts" "$@" ) 2> "$out/$arm-$n-$store.err" | tee "$out/$arm-$n-$store.out" | grep -E '^(WIN|STAT|DONE|FAILED|STDERR) '
-    }
-    ours() { one "$1" "$2" "$3" "$bin"; }
-    theirs() { one node "$1" "$2" node --no-warnings "$here/$entry"; }
-    rep=${ZAPO_REP#?}
-    case "$ZAPO_REP" in
-      m*) store=mysql ;;
-      s*) store=memory ;;
-    esac
-    if [ "$ZAPO_REP" = stat ]; then
-      export MANY_STAT=1
-      for store in mysql memory; do
-        for n in 1 5 20; do
-          MANY_TOOL= ours stat "$n" "$store"
-          MANY_PACED_S=60 MANY_TOOL=strace ours strace "$n" "$store"
-          MANY_TOOL=perf ours perf "$n" "$store"
-        done
-      done
-      cd "$out"
-      for f in *.strace; do echo "=== $f"; head -30 "$f"; done
-      for f in *.perf; do
-        echo "=== $f by shared object"
-        sudo perf report -i "$f" --no-children --sort dso -g none 2>/dev/null | grep -v '^#' | grep . | head -5
-        echo "=== $f by symbol"
-        sudo perf report -i "$f" --no-children --percent-limit 1.5 --sort dso,sym -g none 2>/dev/null | grep -v '^#' | grep . | head -40
-        sudo rm -f "$f"
-      done
-      exit 0
-    fi
-    for n in $(printf '1\n5\n20\n' | if [ "$rep" = 2 ]; then tac; else cat; fi); do
-      if [ $((rep % 2)) = 1 ]; then ours ours "$n" "$store"; theirs "$n" "$store"; else theirs "$n" "$store"; ours ours "$n" "$store"; fi
-      [ "$n" = 5 ] && ours ours-aa "$n" "$store"
+    # why each text drop runs at one message a second: counting build, ours only
+    export MANY_SILENT_S=0 MANY_PACED_S=60 MANY_AFTER_S=10 SCR_LAB_DROPWHY=1
+    IFS=- read -r kind store n <<< "$ZAPO_REP"
+    for rep in 1 2 3; do
+      echo "REP $rep"
+      ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server MANY_ARM=ours MANY_N=$n ZAPO_STORE=$store MANY_OUT="$out/$n-$store-$rep" timeout 600 node --no-warnings --import tsx "$here/zapo-proxy/peer-many.mts" "$bin" ) 2> "$out/$n-$store-$rep.err" | grep -E '^(WIN|DROP|DONE|FAILED) '
     done
     exit 0
   fi

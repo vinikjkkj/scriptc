@@ -145,7 +145,7 @@ jobs:
       fail-fast: false
       matrix:
         driver: ${{ fromJSON(needs.plan.outputs.runmatrix) }}
-        rep: [m1, m2, m3, s1, s2, s3, stat]
+        rep: [why-mysql-1, why-mysql-5, why-mysql-20, why-memory-1, why-memory-5, why-memory-20]
     services:
       redis:
         image: redis:8

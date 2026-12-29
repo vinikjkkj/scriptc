@@ -113,11 +113,13 @@ client.stdout.on("data", (chunk: Buffer) => {
 let kinds = new Map<string, number>();
 const sample: string[] = [];
 let partial = "";
+let curWin = "setup";
 client.stderr.on("data", (chunk: Buffer) => {
   partial += chunk.toString("utf8");
   for (let at = partial.indexOf("\n"); at >= 0; at = partial.indexOf("\n")) {
     const line = partial.slice(0, at);
     partial = partial.slice(at + 1);
+    if (line.startsWith("[dropwhy]")) console.log(`DROP win=${curWin} ${line}`);
     const key = /^\[?[A-Za-z_-]+\]?/.exec(line)?.[0] ?? "other";
     if (!kinds.has(key) && sample.length < 40) sample.push(line.slice(0, 200));
     kinds.set(key, (kinds.get(key) ?? 0) + 1);
@@ -157,6 +159,7 @@ const read = () => {
 const window_ = async (name: string, seconds: number, work: () => Promise<number>): Promise<void> => {
   writeFileSync(`/proc/${client.pid}/clear_refs`, "5"); // the peak of this window alone
   kinds = new Map();
+  curWin = name;
   const a = read();
   const started = Date.now();
   let strace: ReturnType<typeof spawn> | null = null;
@@ -198,8 +201,8 @@ try {
     if (message.conversation !== `re: ${text}`) throw new Error(`wrong reply ${message.conversation} to ${text}`);
   };
   for (let k = 0; k < 3; k++) await Promise.all(peers.map((_, i) => ask(i, `warm${k}`)));
-  await delay(10000);
-  await window_("silent", SILENT, async () => 0);
+  await delay(5000);
+  if (SILENT > 0) await window_("silent", SILENT, async () => 0);
   await window_("paced", PACED, async () => {
     const asked: Promise<void>[] = [];
     const from = Date.now();
@@ -210,8 +213,7 @@ try {
     await Promise.all(asked);
     return PACED;
   });
-  await delay(10000);
-  await window_("after", 10, async () => 0);
+  await window_("after", Number(process.env.MANY_AFTER_S ?? 10), async () => 0);
   console.log(`DONE arm=${ARM} store=${STORE} n=${N}`);
 } catch (error) {
   console.log(`FAILED arm=${ARM} store=${STORE} n=${N} ${String(error)}`);
