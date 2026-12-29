@@ -183,6 +183,7 @@ export function callReuseReport(mod: IrModule): string[] {
   let loops = 0;
   let good = 0;
   let miss = 0;
+  const roots = new Set<string>();
   for (const fn of mod.functions) {
     const stmts = (list: unknown, body: unknown[] | null): void => {
       if (Array.isArray(list)) {
@@ -246,6 +247,7 @@ export function callReuseReport(mod: IrModule): string[] {
       const target = call.kind === "call" ? byName.get(callee) : undefined;
       if (reasons.length === 0) {
         good++;
+        if (target !== undefined) roots.add(target.name);
         lines.push(`CALLREUSE qualifies ${where} key=[${target === undefined ? "function value,arguments" : keyOf(target)}]`);
       } else {
         miss++;
@@ -253,6 +255,24 @@ export function callReuseReport(mod: IrModule): string[] {
       }
     };
     stmts(fn.body, null);
+  }
+  // what a marking pass has to judge: everything the callees of the qualifying sites can run through direct calls and the closures they make
+  for (const root of roots) {
+    const reach = new Set<string>([root]);
+    const ops = new Map<string, number>();
+    const note = (o: string): void => void ops.set(o, (ops.get(o) ?? 0) + 1);
+    for (const name of reach) {
+      each(byName.get(name)?.body ?? [], (x) => {
+        if (x.kind === undefined) return;
+        const target = x.kind === "call" ? x["callee"] : x.kind === "closureNew" || x.kind === "closure" ? x["fnName"] : undefined;
+        if (typeof target === "string" && byName.has(target)) reach.add(target);
+        if (x.kind === "libCall") note(`libCall:${x["fn"] as string}`);
+        else if (x.kind === "dynInvoke") note(`invoke:${x["method"] as string}`);
+        else note(x.kind);
+      });
+    }
+    lines.push(`CALLREUSE reach ${root}: functions=${reach.size} [${[...reach].join(" ")}]`);
+    lines.push(`CALLREUSE ops ${root}: ${[...ops].sort((a, b) => a[0].localeCompare(b[0])).map(([o, n]) => `${o}=${n}`).join(" ")}`);
   }
   lines.push(`CALLREUSE summary loops=${loops} sites=${good + miss} qualify=${good} miss=${miss}`);
   return lines;
