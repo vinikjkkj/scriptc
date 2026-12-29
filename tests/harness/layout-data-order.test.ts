@@ -13,27 +13,9 @@ import { mkdirSync, mkdtempSync, openSync, readSync, writeFileSync, readFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { linkerOrders, lldPresent, requireLinkOrder } from "./linker-orders.js";
 
 const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
-
-function linkerOrders(): boolean {
-  if (process.platform !== "linux") return false;
-  try {
-    const ld = execFileSync("clang", ["-print-prog-name=ld"], { encoding: "utf8" }).trim() || "ld";
-    const help = execFileSync(ld, ["--help"], { encoding: "utf8" });
-    return help.includes("--section-ordering-file") || help.includes("--symbol-ordering-file");
-  } catch {
-    return false;
-  }
-}
-const lldPresent = ((): boolean => {
-  try {
-    execFileSync("ld.lld", ["--version"]);
-    return true;
-  } catch {
-    return false;
-  }
-})();
 
 /** 40 functions alternating cold (never called) and hot (called), each over its own 9 KB literal, so the plain order interleaves them. */
 function program(): { src: string; hot: string[]; cold: string[] } {
@@ -60,7 +42,9 @@ function program(): { src: string; hot: string[]; cold: string[] } {
   return { src: lines.join("\n") + "\n", hot, cold };
 }
 
-describe.skipIf(!linkerOrders())("data literals follow the layout order", () => {
+requireLinkOrder();
+
+describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-dataorder-test-"));
   const cache = join(dir, "cache");
   mkdirSync(cache);
