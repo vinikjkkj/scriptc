@@ -1253,9 +1253,9 @@ function fsWriteOptionsMappable(L: Lowerer, fn: string, opt: ts.Expression): voi
   if (ts.isObjectLiteralExpression(opt)) {
     for (const p of opt.properties) {
       if (ts.isSpreadAssignment(p)) refuse("spread options");
-      const name = p.name;
+      const name = (p as ts.PropertyAssignment).name as ts.PropertyName | undefined;
       if (!name || ts.isComputedPropertyName(name)) refuse("computed option keys");
-      else if ((ts.isIdentifier(name) || ts.isStringLiteral(name)) && name.text === "signal") refuse("a signal option");
+      else if ((ts.isIdentifier(name!) || ts.isStringLiteral(name!)) && (name as ts.Identifier).text === "signal") refuse("a signal option");
     }
     return;
   }
@@ -7457,10 +7457,6 @@ let digestInputValueDispatches = 0;
     if (kind === "stats" && name === "mtimeMs") {
       const receiver = L.lowerStatsReceiver(expr.expression);
       return { kind: "libCall", fn: "stats.mtimeMs", args: [receiver], type: F64, loc };
-    }
-    if (kind === "stats" && name === "mode") {
-      const receiver = L.lowerStatsReceiver(expr.expression);
-      return { kind: "libCall", fn: "stats.mode", args: [receiver], type: F64, loc };
     }
     if (kind === "spawnRes" && name === "signal") {
       const receiver = L.lowerExpr(expr.expression);

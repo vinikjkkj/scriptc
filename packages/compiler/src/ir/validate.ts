@@ -662,7 +662,6 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "stats.size": { argTypes: [STATS_T], result: F64 },
   "stats.mtimeMs": { argTypes: [STATS_T], result: F64 },
   "stats.mode": { argTypes: [STATS_T], result: F64 },
-  "stats.mode": { argTypes: [STATS_T], result: F64 },
   "stats.field": { argTypes: [STATS_T, F64], result: F64 },
   "stats.date": { argTypes: [STATS_T, F64], result: DATE_T },
   "stats.isType": { argTypes: [STATS_T, F64], result: BOOL },
