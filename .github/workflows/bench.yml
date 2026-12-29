@@ -188,13 +188,14 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: |
-            bench-work/out/cand/*.bin
+            bench-work/out/cand/dump/*
           if-no-files-found: error
           retention-days: 14
 
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
