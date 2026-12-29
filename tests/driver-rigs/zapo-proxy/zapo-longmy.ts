@@ -147,7 +147,9 @@ async function main(): Promise<void> {
     await Promise.all(left);
     await delay(1000);
     say(`round ${round} idle`);
-    await delay(8000);
+    // the long run: short silences, a longer one before each sample (every 10th round) and 13 s every 50th
+    const long = process.env["ZAPO_LONG"] === "1";
+    await delay(!long ? 8000 : round % 50 === 49 ? 16000 : round % 10 === 9 ? 8000 : 3500);
   }
   say("done");
   process.exit(0);

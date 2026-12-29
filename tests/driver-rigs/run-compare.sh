@@ -151,46 +151,18 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     exit $rc
   fi
   if [ "$driver" = zapo-proxy114longmy ]; then
-    # where the CPU of an exchange goes, direct arm: phase by phase, quiet actions on and off, MySQL and memory store
-    export ZAPO_KINDS=bare ZAPO_ROUNDS=16 ZAPO_CASES="5:1024" ZAPO_CUT_EVERY=0
-    off="SCR_IDLE_ROM=0 SCR_IDLE_COLLECT=0 SCR_HEAP_TRIM_MS=0 SCR_TEXT_DROP=0"
-    run() { # <arm> <env assignments and command>
-      local name=$1; shift
-      ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server "$@" ) > "$out/$driver.$name.out" 2> "$out/$driver.$name.err" \
-        || { echo "ARM $name did not finish"; tail -20 "$out/$driver.$name.err"; }
-      echo "ARM $name"
-      grep -E '^(PHASE|ROW) ' "$out/$driver.$name.err" | sed "s/^/$name /"
-    }
-    peer_js=(timeout 900 node --no-warnings --import tsx "$scenario")
-    node_cmd=(node --no-warnings "$here/$entry")
-    if [ "${ZAPO_REP:-r1}" = perf ]; then
-      for store in mysql memory; do
-        run "perf-$store" ZAPO_STORE=$store ZAPO_PERF_OUT="$out/$store.perf" "${peer_js[@]}" "$bin"
-        data="$out/$store.perf"
-        echo "=== PERF $store: self by shared object"
-        perf report -i "$data" --no-children --sort dso -g none 2>/dev/null | grep -v '^#' | grep . | head -12
-        echo "=== PERF $store: self by symbol"
-        perf report -i "$data" --no-children --percent-limit 0.4 --sort dso,sym -g none 2>/dev/null | grep -v '^#' | grep . | head -90
-        echo "=== PERF $store: callers of the copy, hash and cipher symbols"
-        perf report -i "$data" --no-children --percent-limit 1.5 -g caller,flat --max-stack 24 -S "$(perf report -i "$data" --no-children --percent-limit 1 --sort sym -g none -F sym 2>/dev/null | grep -iE 'memcpy|memmove|memset|sha|aes|base64|b64|adler|crc|utf8' | sed 's/^ *\[.\] //' | paste -sd, -)" 2>/dev/null | grep -v '^#' | grep . | head -150
-        rm -f "$data"
-      done
-      exit 0
-    fi
-    arms=(my my-node my-off mem mem-node mem-off my-aa)
-    shift_by=$(( (${ZAPO_REP#r} - 1) * 2 ))
-    for i in $(seq 0 6); do
-      arm=${arms[$(( (i + shift_by) % 7 ))]}
-      store=mysql; [ "${arm%%-*}" = mem ] && store=memory
-      case "$arm" in
-        *-node) run "$arm" ZAPO_STORE=$store "${peer_js[@]}" "${node_cmd[@]}" ;;
-        *-off) run "$arm" ZAPO_STORE=$store $off "${peer_js[@]}" "$bin" ;;
-        *) run "$arm" ZAPO_STORE=$store "${peer_js[@]}" "$bin" ;;
-      esac
-    done
-    for arm in my my-off mem mem-node mem-off my-aa; do
-      if cmp -s "$out/$driver.my-node.out" "$out/$driver.$arm.out"; then echo "$arm stdout SAME as Node"; else echo "$arm stdout DIFFERS"; diff "$out/$driver.my-node.out" "$out/$driver.$arm.out" | head -10; fi
-    done
+    # does resident memory level off: the shipped build, one peer identity, no media, 200 rounds
+    export ZAPO_ROUNDS=200 ZAPO_CASES="5:1024" ZAPO_CUT_EVERY=0 ZAPO_NO_MEDIA=1 ZAPO_SAME_PEER=1 ZAPO_LONG=1
+    gcc -O2 -fPIC -shared -o "$out/mi.so" "$here/zapo-proxy/mi.c" -lpthread || exit 1
+    run() { ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server "$@" ); }
+    case "$ZAPO_REP" in
+      direct) run ZAPO_KINDS=bare ZAPO_MI_SO="$out/mi.so" timeout 1750 node --no-warnings --import tsx "$scenario" "$bin" > "$out/$driver.out" 2> "$out/$driver.err" ;;
+      connect) run ZAPO_KINDS=https ZAPO_MI_SO="$out/mi.so" timeout 1750 node --no-warnings --import tsx "$scenario" "$bin" > "$out/$driver.out" 2> "$out/$driver.err" ;;
+      node) run ZAPO_KINDS=bare timeout 1750 node --no-warnings --import tsx "$scenario" node --no-warnings "$here/$entry" > "$out/$driver.out" 2> "$out/$driver.err" ;;
+    esac
+    echo "exit=$?"
+    grep -E '^(CLASS|MAP|ERRORS) ' "$out/$driver.err"
+    grep -E '^==|proxy|after every' "$out/$driver.out" | head
     exit 0
   fi
   case "$entry" in

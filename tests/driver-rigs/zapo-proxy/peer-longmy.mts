@@ -216,6 +216,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
       env: {
         ...process.env,
         ZAPO_KIND: kind,
+        ...(process.env.ZAPO_MI_SO !== undefined && exe !== "node" ? { LD_PRELOAD: process.env.ZAPO_MI_SO, MI_OUT: `${process.env.ZAPO_MI_SO}.out` } : {}),
         ZAPO_DB: database,
         ZAPO_SESSIONS: String(sessions),
         ZAPO_ROUNDS: String(rounds),
@@ -285,6 +286,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
       });
     let code: number | string = "not exited";
     const phase = async (name: string): Promise<void> => {
+      if (process.env.ZAPO_LONG === "1") return;
       await new Promise<void>((done) => setTimeout(done, 300));
       let ticks = -1;
       try {
@@ -300,6 +302,41 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
       console.error(`PHASE round=${round + 1} ${name} cpuMs=${ticks * 10} ${counters}`);
     };
     let perf: ReturnType<typeof spawn> | null = null;
+    // resident memory by class, from outside, with malloc's own figures when the probe is loaded
+    const smaps = (): { head: string; path: string; size: number; rss: number }[] => {
+      const found: { head: string; path: string; size: number; rss: number }[] = [];
+      for (const line of readFileSync(`/proc/${client.pid}/smaps`, "utf8").split("\n")) {
+        const head = /^([0-9a-f]+)-([0-9a-f]+) (\S+) \S+ \S+ \S+\s*(.*)$/.exec(line);
+        if (head !== null) {
+          found.push({ head: `${head[1]} ${head[3]}`, path: head[4]!, size: (parseInt(head[2]!, 16) - parseInt(head[1]!, 16)) / 1024, rss: 0 });
+          continue;
+        }
+        const rss = /^Rss:\s+(\d+)/.exec(line);
+        if (rss !== null) found[found.length - 1]!.rss = Number(rss[1]);
+      }
+      return found;
+    };
+    const classes = async (at: string): Promise<void> => {
+      let malloc = "";
+      if (process.env.ZAPO_MI_SO !== undefined && exe !== "node") {
+        client.kill("SIGUSR2");
+        await new Promise<void>((done) => setTimeout(done, 300));
+        malloc = readFileSync(`${process.env.ZAPO_MI_SO}.out`, "utf8").trim();
+      }
+      const sum = { heap: 0, anonBig: 0, anonSmall: 0, file: 0, stack: 0 };
+      for (const m of smaps()) {
+        const kind = m.path === "[heap]" ? "heap" : m.path.startsWith("[stack") ? "stack" : m.path.startsWith("/") ? "file" : m.size >= 1024 ? "anonBig" : "anonSmall";
+        sum[kind] += m.rss;
+      }
+      const anon = /Anonymous:\s+(\d+)/.exec(readFileSync(`/proc/${client.pid}/smaps_rollup`, "utf8"))?.[1];
+      console.error(`CLASS ${at} anonKB=${anon} heapKB=${sum.heap} anonBigKB=${sum.anonBig} anonSmallKB=${sum.anonSmall} fileKB=${sum.file} stackKB=${sum.stack} ${malloc}`);
+    };
+    const maps = (round: number): void => {
+      for (const m of smaps()) if (m.rss >= 64 && !m.path.startsWith("/")) console.error(`MAP r=${round} ${m.head} sizeKB=${m.size} rssKB=${m.rss} ${m.path}`);
+    };
+    // the control: one peer identity for all rounds, moved to the new connection
+    const same = process.env.ZAPO_SAME_PEER === "1";
+    const kept: any[] = [];
     let failed = "";
     try {
       for (; round < rounds; round++) {
@@ -312,7 +349,15 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
           const session = async (i: number, login: number) => {
             const server = servers[i]!;
             const pipeline = await within(`login ${i}`, nthLogin(i, login));
-            const peer = await server.createFakePeer({ jid: `${SELF + i}@s.whatsapp.net` }, pipeline);
+            let peer: any = same ? kept[i] : undefined;
+            if (peer === undefined) {
+              peer = await server.createFakePeer({ jid: `${SELF + i}@s.whatsapp.net` }, pipeline);
+              kept[i] = peer;
+            } else {
+              const session = server.sessionFor(pipeline);
+              peer.deps = server.buildFakePeerDeps(pipeline, session);
+              session.registries.registerPeer(peer);
+            }
             const ask = async (text: string, send: () => Promise<void> = () => peer.sendConversation(text)): Promise<any> => {
               const reply = peer.expectMessage({ timeoutMs: 80000 });
               await send();
@@ -383,6 +428,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
           await phase("first");
           await each(async (i, ask) => void phone[i]!.push(`phone got ${(await ask("ping2")).conversation}`));
           await phase("text");
+          if (process.env.ZAPO_NO_MEDIA !== "1") {
           await each(async (i, ask) => {
             const server = servers[i]!;
             const sent = (await ask("upload")).documentMessage;
@@ -417,6 +463,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
             }))).conversation}`);
           });
           await phase("download");
+          }
           if (CUT_EVERY > 0 && (round + 1) % CUT_EVERY === 0) {
             await new Promise<void>((done) => setTimeout(done, 1500));
             dead = "all";
@@ -437,7 +484,16 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         }
         await within(`round ${round} idle`, appLine(`round ${round} idle`));
         await phase("bye");
+        const long = process.env.ZAPO_LONG === "1";
+        const sampled = !long || (round + 1) % 10 === 0;
+        if (sampled) {
         await new Promise<void>((done) => setTimeout(done, 6000));
+        if (long) await classes(`r=${round + 1} quiet=6`);
+        if (long && (round + 1) % 50 === 0) {
+          await new Promise<void>((done) => setTimeout(done, 5000));
+          await classes(`r=${round + 1} quiet=11`);
+          maps(round + 1);
+        }
         let sockets = -1;
         let fds = -1;
         let rss = -1;
@@ -467,6 +523,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         await phase("idle");
         console.error(`ROW ${label} round=${round + 1} anonKB=${anon} rssKB=${rss} peakKB=${peak} fds=${fds} sockets=${sockets} tunnels=${open.size} cpuMs=${ticks * 10} exchanges=${asked}`);
         samples.push({ sockets, rss, tunnels: open.size, halfClosed: [...open].filter((s) => finned.has(s)).length, connects: tunnels.socket + tunnels.media });
+        }
         if (census !== undefined || nodeProbe) {
           client.kill("SIGUSR2"); // the client idles for two seconds after saying so
           await new Promise<void>((done) => setTimeout(done, 1500));
