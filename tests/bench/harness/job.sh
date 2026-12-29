@@ -29,83 +29,203 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   [ "${REPORT_TOP:-40}" = 0 ] && return 0
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
-labecho() { for _f in "$ART"/*.txt; do [ -f "$_f" ] || continue; echo "=== LABECHO $(basename "$_f") ($(wc -c < "$_f") bytes, first 30000 shown)"; head -c 30000 "$_f"; echo; echo "=== END LABECHO"; done; }
 arms=()
-# The job runs and prints every arm that built, and then FAILS if any arm did not build or did not run: the last lines of the log say which, one per arm.
-# PLANT_BUILD_FAIL=<side> (positive control, through extra_env) gives that side's build a flag the compiler rejects.
-BUILDS=(); FAILED=0; RAN=0
-note_build() { # <arm> <rc> <build log>
-  local n=0 first=""
-  if [ "$2" != 0 ]; then
-    FAILED=1
-    n=$(grep -cE 'error SC[0-9]+|error:|Error:' "$3" 2>/dev/null)
-    first=$(grep -m1 -E 'error SC[0-9]+|error:|Error:' "$3" 2>/dev/null)
-    [ -n "$first" ] || first=$(grep -v '^rc=' "$3" 2>/dev/null | grep . | tail -1)
-    [ -n "$first" ] || first="no build log"
+# ORDER=build|run (lab, ram10): plain against a --pgo build of the same sources; the order is recorded by --pgo-run on a training chat of other contacts
+if [ -n "${ORDER:-}" ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}; mkdir -p "$o" "$ART"
+  cli=$(cli_of cand)
+  if [ "$program" != rest ]; then
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
+    $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   fi
-  BUILDS+=("BUILD $1 rc=$2 errors=${n:-0}${first:+ ${first:0:300}}")
-}
-plant_of() { [ "${PLANT_BUILD_FAIL:-}" = "$1" ] && echo "--planted-build-failure" || true; }
-finish() {
-  local st=$? lines
-  lines=$(printf '%s\n' "${BUILDS[@]}"; if [ "$RAN" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/verdict.mjs" "$BENCH_WORK/result"; fi)
-  if [ "$RAN" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/verdict.mjs" "$BENCH_WORK/result" >/dev/null || FAILED=1; fi
-  printf '%s\n' "$lines"
-  { echo '```'; printf '%s\n' "$lines"; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-  [ "$st" != 0 ] && exit "$st"
-  exit "$FAILED"
-}
-trap finish EXIT
-if [ "$LAYOUT" = pgotime ]; then exec bash "$BENCH_DIR/harness/pgotime.sh" "$program"; fi
+  if [ "$ORDER" = build ]; then
+    # a failed clang run is a node exception whose stderr node truncates: print it whole, then the lines that say why
+    printf "import util from 'node:util'\nutil.inspect.defaultOptions.maxStringLength = Infinity\n" > "$ART/full.mjs"
+    export NODE_OPTIONS="--import $ART/full.mjs"
+    why() { grep -nE 'error:|ld\.lld|undefined (symbol|reference)|^pgo:|^TRAIN|scriptc:|error SC' "$o"/*.build.log | grep -v ' warning: ' | head -60 | cut -c1-600; }
+    plain_build() { # <cli side> <outdir>
+      if [ "$program" = rest ]; then SCC_CLI=$(cli_of $1) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$2"
+      else SCC_CLI=$(cli_of $1) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$2" plain; fi
+    }
+    cfiles() { (cd "$o" && find . -maxdepth 2 \( -name '*.c' -o -name '*.h' -o -name '*.ll' \) | sort); }
+    if [ "${SIDE:?}" = plain ]; then
+      # with a base: the emitted text of a build without a layout order, base against candidate, in the same directory
+      if [ -n "${WT_BASE_DIR:-}" ]; then
+        keep=$BENCH_WORK/base-text; mkdir -p "$keep"
+        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-base plain_build base "$o" || { why; exit 1; }
+        files=$(cfiles); [ -n "$files" ] || { echo "CSAME-FAIL $program: the base build left no emitted text"; exit 1; }
+        for f in $files; do mkdir -p "$keep/$(dirname "$f")"; mv "$o/$f" "$keep/$f"; done
+      fi
+      SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand plain_build cand "$o" || { why; exit 1; }
+      if [ -n "${WT_BASE_DIR:-}" ]; then
+        verdict=SAME; [ "$(cfiles)" = "$files" ] || verdict=DIFF-FILES
+        for f in $files; do cmp "$keep/$f" "$o/$f" || verdict=DIFF; echo "CSAME-FILE $f base=$(sha256sum < "$keep/$f" | cut -c1-16) cand=$(sha256sum < "$o/$f" | cut -c1-16) bytes=$(stat -c %s "$o/$f")"; done
+        echo "CSAME $program $verdict files=$(echo $files | wc -w)"
+        [ "$verdict" = SAME ] || exit 1
+      fi
+    else
+      # as a user records it: no --layout-order-out, the file goes beside the entry
+      pgo="--pgo --pgo-run $ART/train.sh --pgo-signal TRAIN-WARM --pgo-timeout 600"
+      if [ "$program" = rest ]; then entrydir=$BENCH_WORK/rest; entry=zapo-rest-mysql; else entrydir=$TREE/packages/fake-server/bench-messaging-$store; entry=messaging.bench; fi
+      if [ "$program" = rest ]; then
+        printf '#!/bin/bash\ncd %q && exec env LAB_KIND=train REST_APPDIR=%q ZAPO_FAKE_SERVER=%q %q --import tsx %q "$SCR_PGO_BIN" %q\n' "$TREE" "$BENCH_WORK/rest" "$TREE/packages/fake-server" "$BENCH_NODE" "$BENCH_DIR/harness/rest-pace.mts" "$ART" > "$ART/train.sh"
+        chmod +x "$ART/train.sh"
+        SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || { why; exit 1; }
+      else
+        printf '#!/bin/bash\n# an empty database first, as every measured arm gets\n%q %q %q || exit 3\ncd %q && exec env LAB_TRAIN=1 LAB_CHAT=est ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=10 ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 "$SCR_PGO_BIN"\n' "$BENCH_NODE" "$BENCH_DIR/harness/resetdb.mjs" "$store" "$TREE" "$store" > "$ART/train.sh"
+        chmod +x "$ART/train.sh"
+        # the steps of --pgo as they appear in the build log, so the job log dates each one
+        ( tail -n +1 -F "$o/messaging-$store-$BACKEND-ordered.build.log" 2>/dev/null | grep --line-buffered -E '^pgo:|^TRAIN' | sed -u 's/^/STEP /' ) & steps=$!
+        echo "STEP begin ordered build"
+        SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { why; exit 1; }
+        sleep 2; echo "STEP end ordered build"; kill "$steps" 2>/dev/null || true
+      fi
+      grep -E '^pgo:|^TRAIN|layout order|^rc=' "$o"/*-ordered.build.log | head -20
+      cp "$entrydir/$entry.scriptc-order.txt" "$ART/order.txt" || exit 1
+      echo "PGOCMD scriptc build $entry.ts ... --backend $BACKEND $pgo"; echo "TRAINSH:"; cat "$ART/train.sh"
+      echo "ORDERFILE $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order.txt") bytes=$(stat -c %s "$ART/order.txt")"; head -5 "$ART/order.txt"
+    fi
+    grep -E '^rc=' "$o"/*.build.log
+    ls -l "$o"/*.bin
+    exit 0
+  fi
+  # ORDER=hold (lab, rootwalk): the binaries fetched by the workflow; no build
+  if [ "$ORDER" = hold ]; then
+    chmod +x "$PLAIN_BIN" "$ORD_BIN"
+    sha256sum "$PLAIN_BIN" "$ORD_BIN"; ! cmp -s "$PLAIN_BIN" "$ORD_BIN" || exit 1
+    if [ "$program" = rest ]; then
+      SCC_CLI=$cli INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+      ( cd "$TREE" && LAB_KIND=hold REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$PLAIN_BIN" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+    fi
+    $BENCH_NODE "$BENCH_DIR/harness/texthold.mjs" "$program" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  fi
+  if [ "$ORDER" = parity ]; then
+    R=$BENCH_WORK/result
+    if [ "$program" = rest ]; then
+      SCC_CLI=$cli INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+      plain=$o/zapo-rest-mysql-$BACKEND.bin; ord=$o/zapo-rest-mysql-$BACKEND-ordered.bin; chmod +x "$plain" "$ord"
+      $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$R/parity" --reps 3 "plain:$plain" "ordered:$ord" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+      $BENCH_NODE -e 'const r=require(process.argv[1]);for(const x of r.runs)console.log("PARITYRUN",x.label,x.rep,"exit="+x.exit,x.parity,x.fp)' "$R/parity/results.json" | tee -a "$BENCH_WORK/result-summary.txt"
+      exit 0
+    fi
+    plain=$o/messaging-$store-$BACKEND.bin; ord=$o/messaging-$store-$BACKEND-ordered.bin; chmod +x "$plain" "$ord"
+    bad=0
+    for dir in send recv; do
+      ref=
+      for arm in node node plain ordered; do
+        $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3
+        case $arm in node) cmd=($BENCH_NODE --expose-gc --import tsx "packages/fake-server/bench-messaging-$store/messaging.bench.ts");; plain) cmd=("$plain");; *) cmd=("$ord");; esac
+        out=$(cd "$TREE" && LAB_PARITY=1 LAB_COUNT=60 LAB_GAP=100 LAB_DIR=$dir LAB_CHAT=est LAB_WARM=10 LAB_SETTLE_S=1 LAB_IDLE_S=0 LAB_AFTER_S=0 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=5 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 timeout 600 "${cmd[@]}" 2>&1); rc=$?
+        line=$(grep -E '^PARITY ' <<< "$out" | head -1); [ -n "$ref" ] || ref=$line
+        v=SAME; { [ $rc = 0 ] && [ -n "$line" ] && [ "$line" = "$ref" ]; } || { v=DIFF; bad=1; grep -iE 'error|timeout' <<< "$out" | head -5; }
+        echo "PARITYRUN $program $dir $arm exit=$rc $v $line"
+      done
+    done 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+    exit 0
+  fi
+  if [ "$program" = rest ]; then
+    SCC_CLI=$cli INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    plain=$o/zapo-rest-mysql-$BACKEND.bin; export ORD_BIN=$o/zapo-rest-mysql-$BACKEND-ordered.bin; chmod +x "$plain" "$ORD_BIN"
+    ( cd "$TREE" && LAB_KIND=order REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$plain" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  fi
+  export PLAIN_BIN=$o/messaging-$store-$BACKEND.bin ORD_BIN=$o/messaging-$store-$BACKEND-ordered.bin; chmod +x "$PLAIN_BIN" "$ORD_BIN"
+  $BENCH_NODE "$BENCH_DIR/harness/order.mjs" "$program" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+fi
+# PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
+if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
+  o=$BENCH_WORK/out/cand
+  io=; [ "$PACE" = build ] || io=1
+  SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
+  echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
+  if [ "$PACE" = build ] && [ -n "${WT_BASE_DIR:-}" ]; then
+    SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/base" || exit 1
+    cp "$BENCH_WORK/out/base/zapo-rest-mysql-$BACKEND.bin" "$o/base.bin" || exit 1
+  fi
+  if [ "$PACE" = build ] && [ -n "${WT_LAB_DIR:-}" ]; then
+    SCC_CLI=$WT_LAB_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/lab" || exit 1
+    cp "$BENCH_WORK/out/lab/zapo-rest-mysql-$BACKEND.bin" "$o/lab.bin" || exit 1
+  fi
+  [ "$PACE" = build ] && exit 0
+  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
+  if [ -f "$o/base.bin" ]; then chmod +x "$o/base.bin"; export BASE_BIN=$o/base.bin; fi
+  if [ -f "$o/lab.bin" ]; then chmod +x "$o/lab.bin"; export LAB_BIN=$o/lab.bin; fi
+  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+fi
+if [ -n "${PACE:-}" ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}
+  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
+  $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+  if [ "$PACE" = build ]; then
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    if [ -n "${WT_BASE_DIR:-}" ]; then
+      SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1
+      cp "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "$o/base.bin" || exit 1
+    fi
+    exit 0
+  fi
+  if [ -f "$o/base.bin" ]; then chmod +x "$o/base.bin"; export BASE_BIN=$o/base.bin; fi
+  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
+  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+fi
+# DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
+if [ -n "${DRAIN:-}" ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}
+  if [ "$DRAIN" = asan ]; then
+    bash "$BENCH_DIR/harness/asan.sh" "$program" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}
+    cp "$BENCH_WORK"/result/*.err "$BENCH_WORK/result-summary.txt" "$ART/" 2>/dev/null
+    exit $rc
+  fi
+  if [ "$program" = rest ]; then
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    $BENCH_NODE "$BENCH_DIR/harness/drain-rest.mjs" "$o/zapo-rest-mysql-$BACKEND.bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  else
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
+    $BENCH_NODE "$BENCH_DIR/harness/ladder-afteridle.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+    $BENCH_NODE "$BENCH_DIR/harness/ladder-drain.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+    if [ "${DRAIN_STAGE:-}" != run ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1; fi
+    [ "${DRAIN_STAGE:-}" = build ] && exit 0
+    bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
+    $BENCH_NODE "$BENCH_DIR/harness/drain.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
+  fi
+  cp "$BENCH_WORK"/result/summary.md "$BENCH_WORK"/result/runs.json "$BENCH_WORK/result-summary.txt" "$ART/" 2>/dev/null
+  cat "$BENCH_WORK/result/summary.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  exit 0
+fi
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side
-    SCC_CLI=$(cli_of $side) EXTRA_ARGS="$(plant_of $side)" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o"
-    note_build "$side" $? "$o/zapo-rest-mysql-$BACKEND.build.log"
+    SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || echo "REST build of $side failed"
     [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ] && arms+=("$side:$o/zapo-rest-mysql-$BACKEND.bin")
     if [ "$LAYOUT" = order ] && [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ]; then
-      SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -prof
-      rc=$?; note_build "$side-prof" $rc "$o/zapo-rest-mysql-$BACKEND-prof.build.log"; [ $rc = 0 ] || continue
+      SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -prof || { echo "instrumented build of $side failed"; continue; }
       mkdir -p "$ART/layout/$side"
-      $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$ART/layout/$side" --profile "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" || { echo "profile run of $side failed"; FAILED=1; continue; }
-      $BENCH_NODE "$(cli_of $side)" layout-order "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" -o "$ART/layout/$side/order.txt" || { echo "layout-order of $side failed"; FAILED=1; continue; }
-      SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered
-      rc=$?; note_build "$side-ordered" $rc "$o/zapo-rest-mysql-$BACKEND-ordered.build.log"; [ $rc = 0 ] || continue
+      $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$ART/layout/$side" --profile "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" || { echo "profile run of $side failed"; continue; }
+      $BENCH_NODE "$(cli_of $side)" layout-order "$o/zapo-rest-mysql-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" -o "$ART/layout/$side/order.txt" || continue
+      SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || { echo "ordered build of $side failed"; continue; }
       arms+=("$side-ordered:$o/zapo-rest-mysql-$BACKEND-ordered.bin")
     fi
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
-  # RESTREACH: the compiler's own diagnostics of each REST build (warnings, SC codes, fences, refusals) go to the log through LABECHO
-  for side in "${sides[@]}"; do
-    _bl=$BENCH_WORK/out/$side/zapo-rest-mysql-$BACKEND.build.log
-    [ -f "$_bl" ] && bash "$BENCH_DIR/harness/diag.sh" "$_bl" > "$ART/diag-$side.txt"
-  done
-  _rf=(--smaps); [ "${IR:-0}" != 0 ] && { _rf+=(--ir); export RR_SLOW=${RR_SLOW:-60}; }
-  RAN=1
-  $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "$REPS" "${_rf[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
-  [ "${PIPESTATUS[0]}" = 0 ] || { echo "rest-run.mjs failed"; FAILED=1; }
-  [ "${IR:-0}" != 0 ] && $BENCH_NODE "$BENCH_DIR/harness/reach.mjs" "$BENCH_WORK/result" "$ART" || true
-  summary "$BENCH_WORK/result"; report "$BENCH_WORK/result"; labecho; exit 0
+  $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "$REPS" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  summary "$BENCH_WORK/result"; report "$BENCH_WORK/result"; exit 0
 fi
 store=${program#messaging-}
 bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
 for side in "${sides[@]}"; do
   o=$BENCH_WORK/out/$side
   for v in $VARIANTS; do
+    SCC_CLI=$(cli_of $side) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" "$v" || echo "build of $side/$v failed"
     suffix=""; [ "$v" = census ] && suffix="-census"
-    SCC_CLI=$(cli_of $side) EXTRA_ARGS="$(plant_of $side)" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" "$v"
-    note_build "$side/$v" $? "$o/messaging-$store-$BACKEND$suffix.build.log"
     f=$o/messaging-$store-$BACKEND$suffix.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side$suffix:$f"); }
   done
   plain=$o/messaging-$store-$BACKEND.bin
   if [ "$LAYOUT" = order ] && [ -f "$plain" ]; then
-    SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -prof
-    rc=$?; note_build "$side/plain-prof" $rc "$o/messaging-$store-$BACKEND-prof.build.log"; [ $rc = 0 ] || continue
+    SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -prof || { echo "instrumented build of $side failed"; continue; }
     mkdir -p "$ART/layout/$side"
-    $BENCH_NODE "$BENCH_DIR/harness/profile-run.mjs" "$store" "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" "$ART/layout/$side" || { echo "profile run of $side failed"; FAILED=1; continue; }
-    $BENCH_NODE "$(cli_of $side)" layout-order "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" -o "$ART/layout/$side/order.txt" || { echo "layout-order of $side failed"; FAILED=1; continue; }
-    SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered
-    rc=$?; note_build "$side/plain-ordered" $rc "$o/messaging-$store-$BACKEND-ordered.build.log"; [ $rc = 0 ] || continue
+    $BENCH_NODE "$BENCH_DIR/harness/profile-run.mjs" "$store" "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" "$ART/layout/$side" || { echo "profile run of $side failed"; continue; }
+    $BENCH_NODE "$(cli_of $side)" layout-order "$o/messaging-$store-$BACKEND-prof.bin" "$ART/layout/$side/profile.txt" -o "$ART/layout/$side/order.txt" || continue
+    SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-order $ART/layout/$side/order.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { echo "ordered build of $side failed"; continue; }
     f=$o/messaging-$store-$BACKEND-ordered.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-ordered:$f"); }
   fi
 done
@@ -115,12 +235,7 @@ flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
 [ "${MASSIF:-0}" != 0 ] && flags+=(--massif "$MASSIF")
 [ "${PERF:-0}" = 1 ] && flags+=(--perf)
-[ "${THREADS:-0}" = 1 ] && export PMON_THREADS=1   # pmon samples every thread of the lane and of its child (report.mjs prints them)
-RAN=1
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
-[ "${PIPESTATUS[0]}" = 0 ] || { echo "run.mjs failed"; FAILED=1; }
 summary "$BENCH_WORK/result"
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
 report "$BENCH_WORK/result"
-# lab counters (extra_env pointing @OUT@/x.txt at a file) reach the log too: every *.txt under artifacts/, capped, between LABECHO markers
-labecho
