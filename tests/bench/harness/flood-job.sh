@@ -12,6 +12,7 @@ fi
 store=${program#messaging-}
 bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
 "$BENCH_NODE" "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store"
+if [ -n "${LAB_PLANT_N:-}" ]; then "$BENCH_NODE" "$BENCH_DIR/harness/ladder-plant.mjs" "$TREE/packages/fake-server/bench-messaging-$store"; fi
 "$BENCH_NODE" "$BENCH_DIR/harness/flood-server.mjs" "$TREE/packages/fake-server/bench-messaging-$store"
 export PLAIN_BIN=$bin
 "$BENCH_NODE" "$BENCH_DIR/harness/flood-msg.mjs" "$program" 2>&1 | tee "$BENCH_WORK/result/result.txt"

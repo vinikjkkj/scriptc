@@ -13,11 +13,19 @@ on:
       tag:
         required: false
         default: ''
+      target:
+        required: false
+        default: ''
+      ledger:
+        description: "true: build with the planted handler, perf three times, ledger in the job log"
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
 jobs:
   run:
+    if: ${{ inputs.ledger != 'true' }}
     name: ${{ matrix.program }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -85,3 +93,149 @@ jobs:
             done
           done
           exit $rc
+  build:
+    if: ${{ inputs.ledger == 'true' }}
+    name: build ${{ matrix.program }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [messaging-memory, messaging-redis, messaging-postgres, messaging-sqlite]
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: '12288'
+      SCR_LAB_MODMAP: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the program with the planted handler, keep the C
+        working-directory: benchsrc
+        run: |
+          set -eu
+          . tests/bench/harness/env.sh
+          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
+          s=${{ matrix.program }}; s=${s#messaging-}; o=$BENCH_WORK/out/cand; mkdir -p $o $GITHUB_WORKSPACE/built
+          bash tests/bench/harness/mkbench.sh $s messaging
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-$s"
+          node tests/bench/harness/ladder-plant.mjs "$TREE/packages/fake-server/bench-messaging-$s"
+          bash tests/bench/harness/build.sh $s c $o plain || { grep -v warning: $o/*.log | tail -40; exit 1; }
+          cp $o/messaging-$s-c.bin $GITHUB_WORKSPACE/built/prog.bin
+          gzip -c $o/build/*.c > $GITHUB_WORKSPACE/built/program.c.gz
+          cp $o/*.build.log $GITHUB_WORKSPACE/built/
+          echo "modmap lines $(grep -c '^\[modmap\]' $o/*.build.log)"; sha256sum $GITHUB_WORKSPACE/built/prog.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: build-${{ matrix.program }}
+          path: built
+          retention-days: 5
+  perf:
+    needs: build
+    name: perf ${{ matrix.program }} rep ${{ matrix.rep }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [messaging-redis, messaging-postgres, messaging-sqlite]
+        rep: [1, 2, 3]
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: benchsrc/.node-version
+      - name: Tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: build-${{ matrix.program }}
+          path: dl
+      - name: Perf arms, 1:1, backlog 2000
+        working-directory: benchsrc
+        env:
+          REP: ${{ matrix.rep }}
+          LAB_ARMS: ours,ours-plant,ours-perf,ours-plant-perf,node,node-perf
+          LAB_PLANT_N: '60000'
+          LAB_SIZE: '1'
+          LAB_BACKLOG: '2000'
+          LAB_TOTAL: '20000'
+          LAB_WARM_FRAMES: '4000'
+        run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: res-${{ matrix.program }}-${{ matrix.rep }}
+          path: |
+            bench-work/result/result.txt
+            bench-work/result/*.script.gz
+          retention-days: 5
+  ledger:
+    needs: perf
+    if: ${{ !cancelled() && inputs.ledger == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/bench/harness
+      - uses: actions/download-artifact@v4
+        with:
+          path: all
+      - run: python3 -I tests/bench/harness/led-flood.py all
