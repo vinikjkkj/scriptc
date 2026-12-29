@@ -10262,14 +10262,16 @@ static __attribute__((noinline, cold)) bool scr_dyn_resolve_force(ScrDyn *o, con
   scr_exc_clear();
   return false;
 }
-static inline __attribute__((always_inline)) ScrPropKind scr_dyn_obj_resolve(const ScrDyn *d, const char *key, size_t key_len,
-                                       ScrDyn **out, const ScrDyn **holder) {
+static inline __attribute__((always_inline)) ScrPropKind scr_dyn_obj_resolve_from(const ScrDyn *d, const char *key, size_t key_len,
+                                       ScrDyn **out, const ScrDyn **holder, bool own_missed) {
   const ScrDyn *o = d;
   for (size_t steps = 0; o != NULL && steps <= SCR_PROTO_MAX_DEPTH; steps++) {
     if (o->kind != SCR_DYN_OBJ) break;
     bool forced = false;
   again:;
-    ScrDyn *m = scr_dyn_obj_get(o, key, key_len);
+    /* `own_missed`: the caller has just looked through d's own member table and found nothing (or an accessor's slot), and nothing has
+     * run since, so that table is not looked through again. A forced lazy member changes it, so the second look is a real one. */
+    ScrDyn *m = own_missed && steps == 0 && !forced ? NULL : scr_dyn_obj_get(o, key, key_len);
     if (m != NULL) {
       *out = m;
       if (holder != NULL) *holder = o;
@@ -10297,6 +10299,11 @@ static inline __attribute__((always_inline)) ScrPropKind scr_dyn_obj_resolve(con
   return SCR_PROP_ABSENT;
 }
 
+static inline __attribute__((always_inline)) ScrPropKind scr_dyn_obj_resolve(const ScrDyn *d, const char *key, size_t key_len,
+                                       ScrDyn **out, const ScrDyn **holder) {
+  return scr_dyn_obj_resolve_from(d, key, key_len, out, holder, false);
+}
+
 /* JS's [[Get]] on an OBJ receiver, whole: own member, own accessor, the
  * prototype chain, then the `constructor` fence. ALWAYS +1 on success;
  * NULL only with a pending exception (a throwing getter, or the fence).
@@ -10304,7 +10311,6 @@ static inline __attribute__((always_inline)) ScrPropKind scr_dyn_obj_resolve(con
  * BOTH backends' keyed-read walkers call exactly this rather than
  * reimplementing the walk, so neither can answer a property the other
  * cannot — the split estado-protochain.md §2e found the hard way. */
-/* The whole read, for every receiver the fast path of scr_dyn_obj_key_get (below) does not answer. */
 /* Export objects of CommonJS modules that are still loading inside a require cycle. Node gives each a prototype that
  * warns when a property it lacks is read; here only the miss path of a read looks, and only while one is open. */
 static const ScrDyn **scr_cyc_loading = NULL;
@@ -10355,7 +10361,7 @@ static __attribute__((noinline)) void scr_dyn_cycle_miss(const ScrDyn *recv, con
   scr_str_release(text);
 }
 
-static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, const char *key, size_t key_len) {
+static inline __attribute__((always_inline)) ScrDyn *scr_dyn_obj_key_get_rest(ScrDyn *recv, const char *key, size_t key_len, bool missed) {
   if (__builtin_expect(scr_cyc_loading_n != 0, 0)) scr_dyn_cycle_miss(recv, key, key_len);
   /* The two special-surface probes below (an intrinsic prototype or primitive wrapper in scr_dyn_proto.c, a StringDecoder here) both answer
    * nothing for an ordinary OBJECT with no ext, or an ext with neither slots nor cname (a large table's member index lives there): a wrapper keeps
@@ -10367,12 +10373,12 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, 
                      (recv->v.obj.ext == NULL || (recv->v.obj.ext->slots == NULL && recv->v.obj.ext->cname == NULL));
 #ifdef SCR_OBJ_PLANT_BUG
   /* the planted defect: every non-immortal OBJECT is "plain", so a wrapper's primitive surface and a StringDecoder's are never probed */
-  const bool plain = SCR_OBJ_PLANT_BUG == 6 ? (recv->kind == SCR_DYN_OBJ && recv->rc != SIZE_MAX) : plain0;
+  const bool plain = missed || (SCR_OBJ_PLANT_BUG == 6 ? (recv->kind == SCR_DYN_OBJ && recv->rc != SIZE_MAX) : plain0);
 #else
-  const bool plain = plain0;
+  const bool plain = missed || plain0;
 #endif
 #else
-  const bool plain = false;
+  const bool plain = missed;
 #endif
   if (!plain && scr_dyn_proto_ops != NULL) {
     /* An intrinsic prototype's builtin member, or a primitive wrapper's own surface (scr_dyn_proto.c). */
@@ -10383,7 +10389,13 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, 
                                                 strcmp(key, "lastChar") == 0))
     return scr_strdec_obj_last(recv, key);
   ScrDyn *found = NULL;
-  ScrPropKind k = scr_dyn_obj_resolve(recv, key, key_len, &found, NULL);
+  /* The warning above can run code of the program; only while no require cycle is open is the caller's own-table miss still current. */
+  ScrPropKind k = scr_dyn_obj_resolve_from(recv, key, key_len, &found, NULL, missed && scr_cyc_loading_n == 0);
+#ifdef SCR_OBJ_PLANT_BUG
+  /* the planted defect: after an own miss the receiver's hidden entries (its accessors and non-enumerable members) are skipped too */
+  if (SCR_OBJ_PLANT_BUG == 22 && missed && recv->v.obj.ext != NULL && recv->v.obj.ext->proto != NULL)
+    k = scr_dyn_obj_resolve(recv->v.obj.ext->proto, key, key_len, &found, NULL);
+#endif
   if (k == SCR_PROP_DATA) return scr_dyn_retain(found);
   /* A non-enumerable DATA property reads exactly like an enumerable one
    * — `enumerable` is about ENUMERATION, never about [[Get]]. */
@@ -10471,6 +10483,17 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, 
   return scr_dyn_retain(scr_dyn_undefined());
 }
 
+/* The whole read, for every receiver the fast path of scr_dyn_obj_key_get (below) does not answer. */
+static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, const char *key, size_t key_len) {
+  return scr_dyn_obj_key_get_rest(recv, key, key_len, false);
+}
+
+/* The rest of the read for an ordinary object whose own member table has just missed: the two special-surface probes answer nothing for it,
+ * whatever its class name, and the table is not looked through a second time. */
+static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_missed(ScrDyn *recv, const char *key, size_t key_len) {
+  return scr_dyn_obj_key_get_rest(recv, key, key_len, true);
+}
+
 /* The read a program makes most: an own data member of an ordinary object. It answers here, with no frame for the cold arms of the full read.
  * "Ordinary" is every object the two special-surface probes of the full read answer nothing for: not an intrinsic prototype (immortal), no slot (a
  * primitive wrapper keeps its primitive in one) and not a StringDecoder (its class name). A named class instance is ordinary. Everything else, and
@@ -10481,6 +10504,7 @@ ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
     if (ext == NULL || (ext->slots == NULL && (ext->cname == NULL || ext->cname[0] != 'S' || strcmp(ext->cname, "StringDecoder") != 0))) {
       ScrDyn *v = scr_dyn_obj_get_own(recv, key, key_len);
       if (v != NULL) return scr_dyn_retain(v);
+      return scr_dyn_obj_key_get_missed(recv, key, key_len);
     }
   }
   return scr_dyn_obj_key_get_full(recv, key, key_len);
