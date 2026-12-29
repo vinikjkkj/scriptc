@@ -143,7 +143,7 @@ console.log(ra(20), rb(20), rc(20));
       const bin = join(project, "app");
       for (const [word, cached] of [["one", false], ["one", true], ["two", false]] as const) {
         writeFileSync(join(project, "dep.ts"), `export function word(): string { return "${word}"; }\n`);
-        const r = run(["build", join(project, "main.ts"), "--backend", backend, "--layout-order", rev, "-o", bin], { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1" });
+        const r = run(["build", join(project, "main.ts"), "--backend", backend, "--layout-order", rev, "-o", bin], { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1", ...(cached ? { SCRIPTC_NO_BIN_CACHE: "1" } : {}) }); // unchanged: the binary cache would answer first
         expect(r.status, r.stderr).toBe(0);
         if (cached) expect(r.stderr).toMatch(hit);
         else expect(r.stderr).not.toMatch(hit);
