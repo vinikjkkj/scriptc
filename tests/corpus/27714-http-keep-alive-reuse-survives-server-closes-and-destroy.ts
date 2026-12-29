@@ -1,7 +1,6 @@
 // A keep-alive agent never reuses a connection the server has closed, and keeps one across a destroy() made before
 // the socket was assigned or once the response has ended: outcomes and connection counts as on Node.
-// Nine requests per agent. From the eleventh, Node warns: its own agent leaves one error listener on the socket for
-// each request destroyed before the socket was assigned. This runtime has no such leak and stays silent there.
+// Nine requests per agent: from the eleventh, Node warns about the error listeners its own agent piles on the socket.
 import http from "node:http";
 
 let connections = 0;
@@ -33,9 +32,14 @@ const once = (port: number, agent: http.Agent, path: string, when: string, seen:
     req.on("error", (e: NodeJS.ErrnoException) => {
       seen.push(`error ${String(e.code)}`);
     });
-    req.on("close", () => {
-      setTimeout(done, 5);
-    });
+    /* /fin: the server closes after the answer. The next request waits until this side has seen it, so that whether
+       the connection is reused does not depend on how late the FIN is read. */
+    let waiting = path === "/fin" && when === "" ? 2 : 1;
+    const arrived = (): void => {
+      if (--waiting === 0) setTimeout(done, 5);
+    };
+    if (waiting === 2) req.on("socket", (socket) => socket.once("close", arrived));
+    req.on("close", arrived);
     if (when === "sync") req.destroy();
   });
 
