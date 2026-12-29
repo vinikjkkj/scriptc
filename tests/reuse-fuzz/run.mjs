@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
-import { genProgram, MUTANTS, usesTs } from "./gen.mjs";
+import { genProgram, MUTANTS, usesEngine, usesTs } from "./gen.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -67,9 +67,12 @@ async function pool(jobs, n) {
 
 const all = Array.from({ length: count }, (_, i) => from + i);
 const batches = [];
+// cases that link the eval engine share programs of their own: one of them links it into every case of its file
 for (const ts of [false, true]) {
-  const seeds = all.filter((s) => usesTs(s) === ts);
-  for (let i = 0; i < seeds.length; i += batchSize) batches.push({ ts, seeds: seeds.slice(i, i + batchSize) });
+  for (const engine of [false, true]) {
+    const seeds = all.filter((s) => usesTs(s) === ts && usesEngine(s) === engine);
+    for (let i = 0; i < seeds.length; i += batchSize) batches.push({ ts, seeds: seeds.slice(i, i + batchSize) });
+  }
 }
 
 const expected = new Map();
@@ -125,24 +128,15 @@ async function compiled({ ts, seeds }, backend, env, differ, refused) {
     await compiled({ ts, seeds: seeds.slice(half) }, backend, env, differ, refused);
     return;
   }
-  const r = await sh(bin, [], env, 120_000);
-  const st = /callreuse: find=(\d+) hit=(\d+) store=(\d+)/.exec(r.stderr);
-  if (st !== null) for (let k = 0; k < 3; k++) totals[k] += Number(st[k + 1]);
-  const got = bySeed(r.stdout);
-  const open = [];
   for (const s of seeds) {
-    if (!r.ok && !complete(got.get(s))) {
-      open.push(s);
-      continue;
-    }
-    const d = firstDiff(expected.get(s), got.get(s) ?? []);
-    if (d !== "same") differ(s, d);
+    const r = await sh(bin, [String(s + 1)], env, 30_000);
+    const st = /callreuse: find=(\d+) hit=(\d+) store=(\d+)/.exec(r.stderr);
+    if (st !== null) for (let k = 0; k < 3; k++) totals[k] += Number(st[k + 1]);
+    const got = bySeed(r.stdout).get(s) ?? [];
+    const d = firstDiff(expected.get(s), got);
+    if (!r.ok && !complete(got)) differ(s, `died (${r.code}) ${r.stderr.trim().split("\n")[0]?.slice(0, 160) ?? ""}; ${d}`);
+    else if (d !== "same") differ(s, d);
   }
-  if (open.length === 0) return;
-  if (seeds.length === 1) return differ(seeds[0], `died (${r.code}) ${r.stderr.trim().split("\n")[0]?.slice(0, 160) ?? ""}; ${firstDiff(expected.get(seeds[0]), got.get(seeds[0]) ?? [])}`);
-  const half = Math.max(1, open.length >> 1);
-  await compiled({ ts, seeds: open.slice(0, half) }, backend, env, differ, refused);
-  await compiled({ ts, seeds: open.slice(half) }, backend, env, differ, refused);
 }
 
 async function main() {
@@ -189,6 +183,7 @@ async function main() {
   if (reportEnv !== null) {
     const live = [...fired].filter((s) => hits.has(s));
     console.log(`QUALIFIES in ${fired.size} of ${count} seeds; of those ${live.length} where the JS model of the rule finds a repeat to answer`);
+    console.log(`of the qualifying seeds ${[...fired].filter(usesEngine).length} link the eval engine (${[...live].filter(usesEngine).length} with a repeat); seeds that link it: ${all.filter(usesEngine).length}`);
     console.log(`PASS ONLY among qualifying seeds: ${uniq(only.filter((x) => fired.has(x.seed)))}`);
   }
   if (totals[0] !== 0) console.log(`RUNTIME COUNTERS find=${totals[0]} hit=${totals[1]} store=${totals[2]}`);
