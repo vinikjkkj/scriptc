@@ -255,6 +255,20 @@ function cacheKey(options: EarlyBuildCacheOptions): string {
     .digest("hex");
 }
 
+/* LAB ONLY */
+function labSay(text: string): void {
+  if (process.env["CRCACHE"] === "1") process.stderr.write(`CRCACHE ${text}\n`);
+}
+function labFields(options: EarlyBuildCacheOptions): string {
+  const h = (v: string): string => createHash("sha256").update(v).digest("hex").slice(0, 8);
+  return `key=${cacheKey(options).slice(0, 8)} impl=${h(options.implementation)} node=${options.nodeVersion} cwd=${resolve(options.cwd)} entry=${resolve(options.entryPath)} outDir=${resolve(options.outDir)} options=${options.compileOptions} provenance=${h(options.provenance)} target=${options.target} cc=${options.cc} environment=${h(options.environment)} envNames=${Object.keys(process.env).filter((n) => n.startsWith("SCRIPTC_")).sort().join(",")}`;
+}
+function labInputs(snapshot: FrontendInputSnapshot, exclusions: FrontendInputExclusions): string {
+  if (snapshot.stable !== true) return "snapshot unstable";
+  const bad = snapshot.probes.filter((p) => !frontendInputsStillMatch({ ...snapshot, probes: [p] }, exclusions));
+  return `${bad.length} of ${snapshot.probes.length} probes differ: ${bad.slice(0, 5).map((p) => JSON.stringify(p).slice(0, 700)).join(" | ")}`;
+}
+
 function entryDir(root: string, options: EarlyBuildCacheOptions): string {
   return join(root, "early-build", cacheKey(options));
 }
@@ -439,6 +453,7 @@ async function readEarlyBuildCacheUncounted(
   options: EarlyBuildCacheOptions,
 ): Promise<EarlyBuildCacheHit | null> {
   const directory = entryDir(root, options);
+  labSay(`read ${labFields(options)}`);
   try {
     const stamp = JSON.parse(await readFile(join(directory, "stamp.json"), "utf8")) as EarlyBuildStamp;
     const { integrity, ...unsigned } = stamp;
@@ -460,6 +475,7 @@ async function readEarlyBuildCacheUncounted(
       ) ||
       stampIntegrity(unsigned) !== integrity
     ) {
+      labSay(`miss: stamp invalid (key ${stamp.key === cacheKey(options)} integrity ${stampIntegrity(unsigned) === integrity})`);
       return null;
     }
 
@@ -482,12 +498,18 @@ async function readEarlyBuildCacheUncounted(
       else return null;
     }
 
-    if (!frontendInputsStillMatch(stamp.frontend, outputExclusions(options, hit))) return null;
+    if (!frontendInputsStillMatch(stamp.frontend, outputExclusions(options, hit))) {
+      labSay(`miss: ${labInputs(stamp.frontend, outputExclusions(options, hit))}`);
+      return null;
+    }
 
     const bytes = await Promise.all(
       stamp.artifacts.map((artifact) => readVerified(join(directory, artifact.name), artifact.digest)),
     );
-    if (bytes.some((b) => b === null)) return null;
+    if (bytes.some((b) => b === null)) {
+      labSay("miss: artifact bytes differ from the stamp");
+      return null;
+    }
 
     for (const [index, artifact] of stamp.artifacts.entries()) {
       void artifact;
