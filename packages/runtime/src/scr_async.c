@@ -2682,7 +2682,7 @@ static void scr_rom_hold(double now) {
   scr_text_drop_last_ms = now;
   if (scr_td_faults != 0) {
     scr_td_last_flt = scr_text_minflt();
-    scr_td_next_check_ms = now + (double)scr_td_every;
+    scr_td_next_check_ms = now + scr_td_check_ms;
   }
   scr_td_set_next();
 }
