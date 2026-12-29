@@ -30,7 +30,7 @@ jobs:
           set -eux
           S=wt/packages/runtime/src
           files=""
-          for f in scr_map scr_array scr_string scr_number scr_cycle scr_exception scr_error scr_object scr_union scr_closure scr_lib scr_console scr_json scr_async scr_pool scr_bytes_io scr_child scr_bytes; do files="$files $S/$f.c"; done
+          for f in scr_map scr_array scr_string scr_number scr_cycle scr_exception scr_error scr_object scr_union scr_closure scr_lib scr_console scr_json scr_async scr_pool scr_bytes_io scr_child scr_bytes scr_stack_margin; do files="$files $S/$f.c"; done
           clang -std=c11 -O1 -g -fsanitize=address -DSCR_RC_AUDIT -D_GNU_SOURCE -I $S -o ring tests/bench/harness/leaf/ring.c $files -lm
           ./ring
 
