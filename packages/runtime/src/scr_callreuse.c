@@ -179,7 +179,7 @@ void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
 }
 
 static bool cr_same(const ScrDyn *a, const ScrDyn *b) {
-  if (a->kind != b->kind) return false;
+  if (a->kind != b->kind) return a->kind != SCR_DYN_STR && b->kind != SCR_DYN_STR;
   switch (a->kind) {
   case SCR_DYN_NULL:
   case SCR_DYN_UNDEF: return true;
