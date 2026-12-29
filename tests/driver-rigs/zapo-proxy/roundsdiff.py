@@ -93,6 +93,6 @@ for path in sorted(__import__("glob").glob(f"{out}/*.hs.1")):
             d.append((b[0] - a[0], b[1] - a[1], b[2] - a[2], b[0], key))
         d.sort(reverse=True)
         print(f"growth round {first_round} to {len(rounds)}: {sum(x[0] for x in d)} B, resident {sum(x[2] for x in d)} B; rows of 16 KiB and more")
-        for x in d[:40]:
-            if abs(x[0]) >= 16384 or abs(x[2]) >= 65536:
+        for x in d[:60]:
+            if abs(x[0]) >= 4096 or abs(x[1]) >= 30 or abs(x[2]) >= 65536:
                 print(f"DIFF|{case}|{x[0]}|count {x[1]}|resident {x[2]}|now {x[3]}|{x[4][0]}|{x[4][1]}")

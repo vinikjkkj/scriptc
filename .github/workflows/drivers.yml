@@ -145,7 +145,7 @@ jobs:
       fail-fast: false
       matrix:
         driver: ${{ fromJSON(needs.plan.outputs.runmatrix) }}
-        rep: [r1, r2, r3, perf]
+        rep: [fresh, same]
     services:
       redis:
         image: redis:8

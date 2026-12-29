@@ -300,6 +300,9 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
       console.error(`PHASE round=${round + 1} ${name} cpuMs=${ticks * 10} ${counters}`);
     };
     let perf: ReturnType<typeof spawn> | null = null;
+    // the control: one peer identity for all rounds, moved to the new connection
+    const same = process.env.ZAPO_SAME_PEER === "1";
+    const kept: any[] = [];
     let failed = "";
     try {
       for (; round < rounds; round++) {
@@ -312,7 +315,15 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
           const session = async (i: number, login: number) => {
             const server = servers[i]!;
             const pipeline = await within(`login ${i}`, nthLogin(i, login));
-            const peer = await server.createFakePeer({ jid: `${SELF + i}@s.whatsapp.net` }, pipeline);
+            let peer: any = same ? kept[i] : undefined;
+            if (peer === undefined) {
+              peer = await server.createFakePeer({ jid: `${SELF + i}@s.whatsapp.net` }, pipeline);
+              kept[i] = peer;
+            } else {
+              const session = server.sessionFor(pipeline);
+              peer.deps = server.buildFakePeerDeps(pipeline, session);
+              session.registries.registerPeer(peer);
+            }
             const ask = async (text: string, send: () => Promise<void> = () => peer.sendConversation(text)): Promise<any> => {
               const reply = peer.expectMessage({ timeoutMs: 80000 });
               await send();
@@ -383,6 +394,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
           await phase("first");
           await each(async (i, ask) => void phone[i]!.push(`phone got ${(await ask("ping2")).conversation}`));
           await phase("text");
+          if (process.env.ZAPO_NO_MEDIA !== "1") {
           await each(async (i, ask) => {
             const server = servers[i]!;
             const sent = (await ask("upload")).documentMessage;
@@ -417,6 +429,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
             }))).conversation}`);
           });
           await phase("download");
+          }
           if (CUT_EVERY > 0 && (round + 1) % CUT_EVERY === 0) {
             await new Promise<void>((done) => setTimeout(done, 1500));
             dead = "all";
