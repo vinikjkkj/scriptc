@@ -26,7 +26,7 @@ export function begin(arm, pid, out, win) {
   const t = { arm, win, tool, file, pid, child: null, a: procSample(pid) }
   const args = tool === 'strace' ? ['strace', ['-f', '-qq', '-tt', '-yy', '-s', '16', '-o', file, '-p', String(pid)]]
     : tool === 'perf' ? ['perf', ['record', '-q', '-e', 'task-clock', '-c', String(PERIOD_NS), '-g', '-o', file, '-p', String(pid)]]
-    : tool === 'trace' ? ['perf', ['trace', '-s', '-o', file, '-p', String(pid)]] : null
+    : tool === 'trace' ? ['perf', ['trace', '-e', 'read,recvfrom,readv,timerfd_create,timerfd_settime,close', '-o', file, '-p', String(pid)]] : null
   if (args) {
     t.child = spawn(args[0], args[1], { stdio: ['ignore', 'inherit', 'inherit'] })
     t.done = new Promise((r) => t.child.on('exit', r))
@@ -104,6 +104,20 @@ async function straceData(t) {
   return { total, calls, fail, wake, wakeMain, madviseBytes, advice, seq }
 }
 
+// every traced call with its duration (the tracepoint pair, so an upper bound) and result: microseconds summed by name, failures on their own
+async function traceData(t) {
+  const n = {}, us = {}; let lost = 0, unparsed = 0, open = 0
+  for await (const line of createInterface({ input: createReadStream(t.file), crlfDelay: Infinity })) {
+    if (/LOST/.test(line)) lost++
+    const m = line.match(/\(\s*([\d.]+) ms\s*\):\s.*?\b(?:\.\.\. \[continued\]:\s*)?(\w+)\(.*\)\s*=\s*(-?\d+|0x[0-9a-f]+)\s*(E[A-Z]+)?/) ?? line.match(/\(\s*([\d.]+) ms\s*\):\s.*?\.\.\. \[continued\]: (\w+)\(\)\)\s*=\s*(-?\d+)\s*(E[A-Z]+)?/)
+    if (!m) { if (/\.\.\.\s*$/.test(line)) open++; else if (line.trim()) unparsed++; continue }
+    const k = m[4] ? `${m[2]}!${m[4]}` : m[2]
+    n[k] = (n[k] ?? 0) + 1; us[k] = (us[k] ?? 0) + Number(m[1]) * 1000
+  }
+  for (const k in us) us[k] = Math.round(us[k] * 10) / 10
+  return { n, us, lost, unparsed, open }
+}
+
 function perfData(t) {
   const r = spawnSync('perf', ['script', '-i', t.file], { encoding: 'utf8', maxBuffer: 1 << 30 })
   const kinds = {}; let samples = 0, user = 0
@@ -135,7 +149,10 @@ export async function report(t, meta, msgs) {
   try {
     if (t.tool === 'strace') data = await straceData(t)
     else if (t.tool === 'perf') data = perfData(t)
-    else if (t.tool === 'trace') console.log(`KTRACE ${JSON.stringify({ ...meta, arm: t.arm, win: t.win, msgs })}\n${readFileSync(t.file, 'utf8').split('\n').slice(0, 90).join('\n')}\nKTRACE-END`)
+    else if (t.tool === 'trace') {
+      data = await traceData(t)
+      if (meta.rep === 1 && t.win === 'pace') console.log(`KTRACE ${meta.program ?? ''} ${meta.dir} ${meta.gap} ${t.arm}\n${readFileSync(t.file, 'utf8').split('\n').slice(40, 100).join('\n')}\nKTRACE-END`)
+    }
   } catch (e) { data = { error: String(e) } }
   if (data?.seq) { if (meta.rep === 1 && t.win === 'pace') console.log(`KSEQ ${meta.program} ${meta.dir} ${meta.gap} ${t.arm}\n${data.seq.slice(300, 700).join('\n')}\nKSEQ-END`); delete data.seq }
   console.log(`KJSON ${JSON.stringify({ ...meta, arm: t.arm, win: t.win, msgs, secs, threads: t.b.threads, ...d, data })}`)

@@ -104,7 +104,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        job: ${{ fromJSON(inputs.ir == '1' && '["count-1"]' || '["count-1","count-2","count-3","time-1","time-2","time-3","time-4","time-5"]') }}
+        job: ${{ fromJSON(inputs.ir == '1' && '["count-1"]' || inputs.ir == '2' && '["eagain-1","eagain-2","eagain-3","eagain-4","eagain-5"]' || '["count-1","count-2","count-3","time-1","time-2","time-3","time-4","time-5"]') }}
     services:
       mysql:
         image: mysql:8.4
@@ -170,7 +170,10 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q strace linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q strace linux-tools-generic
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 kernel.yama.ptrace_scope=0
+          sudo mount -o remount,mode=755 /sys/kernel/tracing 2>/dev/null || true
+          sudo chmod -R a+rX /sys/kernel/tracing
           perf --version; strace -V | head -1
+          perf trace -e read -- cat /etc/hostname 2>&1 | grep -m3 'read(' || { echo 'perf trace cannot read tracepoints'; exit 1; }
       - name: Binary of main b1d875652d (built by an earlier run)
         working-directory: benchsrc
         env:
@@ -188,7 +191,7 @@ jobs:
           PROGRAM: ${{ matrix.program }}
         run: |
           rep=${JOB#*-}
-          case "$JOB" in count-*) arms=ours-strace,node-strace ;; *) arms=ours,node,ours-perf,node-perf ;; esac
+          case "$JOB" in count-*) arms=ours-strace,node-strace ;; eagain-*) arms=ours-trace,node-trace ;; *) arms=ours,node,ours-perf,node-perf ;; esac
           rc=0
           for dir in send recv; do
             for gap in 1000 5000; do
