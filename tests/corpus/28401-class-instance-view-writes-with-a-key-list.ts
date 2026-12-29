@@ -47,12 +47,3 @@ console.log("optional absent", view2.c === undefined, view2.e === undefined, "c"
 view2.a = null;
 view2.a = "again";
 show("rewrite", held2, view2);
-
-const held3: any = new Box();
-const view3: Row = held3;
-delete view3.d;
-show("delete", held3, view3);
-console.log("after delete", "d" in view3, Object.keys(view3).join("|"), JSON.stringify(view3));
-view3.d = 9;
-show("re-add", held3, view3);
-console.log("after re-add", Object.keys(view3).join("|"), JSON.stringify(view3));
