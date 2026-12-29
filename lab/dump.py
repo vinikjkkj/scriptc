@@ -4,7 +4,7 @@ out, i = [], 0
 want = re.compile(r"downloadStream|resolve|sc_rsm|rec_x2e_(width|vconv)|x25_rec|StreamRequest")
 while i < len(s):
     l = s[i]
-    if l.endswith("{") and l[:1] not in (" ", "\t", "") and want.search(l.split("(")[0]):
+    if re.search(r"\{\s*(/\*.*)?$", l) and l[:1] not in (" ", "\t", "") and want.search(l.split("(")[0]):
         j = i
         while j < len(s) and not s[j].startswith("}"): j += 1
         block = s[i:j+1]
