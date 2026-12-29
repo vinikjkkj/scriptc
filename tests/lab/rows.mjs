@@ -14,6 +14,7 @@ const args = process.argv.slice(2)
 const value = (name) => (args.includes(name) ? args[args.indexOf(name) + 1] ?? '' : '')
 const words = (s) => s.split(/[\s,]+/).filter(Boolean)
 const san = args.includes('--san')
+const REPEAT = 20
 const windows = process.platform === 'win32'
 
 const entry = /\.(ts|js|mjs|cjs)$/
@@ -101,8 +102,12 @@ async function native(file, backend, sanitized, oracle, expected) {
   const flags = [...(sanitized ? ['--sanitize'] : []), ...(has(file, /^\/\/ @dynamic\s*$/) ? ['--dynamic'] : [])]
   const b = await run('node', [join(root, 'packages/cli/dist/main.js'), 'build', file, '--backend', backend, '-o', bin, ...flags], 900000)
   if (b.code !== 0) return { cell: 'BUILD', log: `  build exit ${b.code}\n${(b.stdout.toString() + b.stderr.toString()).split('\n').slice(0, 30).join('\n')}` }
-  const r = await run(bin, [], 120000)
   const problems = []
+  let r
+  for (let i = 0; i < REPEAT; i++) {
+    r = await run(bin, [], 120000)
+    if (!r.stdout.equals(oracle.stdout) || r.code !== oracle.code) { problems.push(`  run ${i + 1} of ${REPEAT} differs`); break }
+  }
   if (!r.stdout.equals(oracle.stdout)) problems.push(diff('stdout', oracle.stdout.toString('utf8'), r.stdout.toString('utf8')))
   // as the corpus harness: stderr is part of the contract for programs that exit 0; an uncaught throw's report format differs by design
   if (expected === 0 && stderrText(r.stderr, sanitized) !== stderrText(oracle.stderr, sanitized)) problems.push(diff('stderr', stderrText(oracle.stderr, sanitized), stderrText(r.stderr, sanitized)))
@@ -122,6 +127,11 @@ for (let at = 0, size = 1; at < programs.length; at += size, size = at === 1 ? 3
       return
     }
     const oracle = await node(file)
+    for (let i = 1; i < REPEAT; i++) {
+      const again = await node(file)
+      if (!again.stdout.equals(oracle.stdout) || again.code !== oracle.code) { console.log(`--- ${name} [node]\n  run ${i + 1} of ${REPEAT} differs: exit ${again.code}\n${again.stdout}`); failed++; break }
+    }
+    console.log(`REPEAT ${name}: node ${REPEAT} runs, exit ${oracle.code}, ${oracle.stdout.toString().split('\n').filter((l) => /^(mid-flight|served)/.test(l)).join(' | ')}`)
     const declared = head(file).map((l) => /^\/\/ @exit:\s*(\d+)$/.exec(l)).find(Boolean)
     const expected = declared ? Number(declared[1]) : 0
     const nodeCell = oracle.code === expected ? 'ok' : `exit ${oracle.code}, want ${expected}`
@@ -130,6 +140,7 @@ for (let at = 0, size = 1; at < programs.length; at += size, size = at === 1 ? 3
     for (const [backend, sanitized] of [['c', false], ['llvm', false], ...(san && !windows ? [['c', true], ['llvm', true]] : [])]) {
       const r = await native(file, backend, sanitized, oracle, expected)
       cells.push(r.cell)
+      console.log(`REPEAT ${name} [${backend}${sanitized ? ' san' : ''}]: ${REPEAT} runs ${r.cell}`)
       if (r.log) logs.push(`--- ${name} [${backend}${sanitized ? ' san' : ''}]\n${r.log}`)
     }
     if (nodeCell !== 'ok') logs.push(`--- ${name} [node]\n  exit ${oracle.code}\n${clip(oracle.stderr.toString('utf8'))}`)
