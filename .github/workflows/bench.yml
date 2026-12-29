@@ -196,15 +196,21 @@ jobs:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 70
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1]
+        rep: [1, 2, 3]
         gap: ["1000", "5000"]
         dir: [send, recv]
-        kind: [d]
+        kind: [est, first]
+        exclude:
+          - { kind: first, gap: "5000" }
+          - { kind: first, dir: recv }
+          - { kind: first, program: messaging-mysql }
+          - { kind: first, program: messaging-redis }
+          - { kind: first, program: messaging-postgres }
     services:
       redis:
         image: redis:8
