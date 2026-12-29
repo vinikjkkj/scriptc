@@ -6439,6 +6439,7 @@ export class Lowerer {
     this.conditionalOrders.set(`${at}|${e.shapeId}`, { ...e, loc: at });
   }
 
+  readonly condSpreadSites = new Set<string>();
   noteSpreadLiteral(loc: SrcLoc, e: {
     shapeId: string;
     srcShapeId: string;
@@ -7754,6 +7755,26 @@ export class Lowerer {
       const bake = this.enumOrderBakes.get(shapeId);
       if (bake?.indexable.has("inspect")) rebuildRecordInspect(this, shapeId);
       for (const refill of bake?.refills ?? []) applyEnumRefill(this, refill, "rebuild");
+    }
+    // LAB (reach count): the final order of every literal that has a conditional spread.
+    {
+      const seen = new Set<object>();
+      const lines = new Set<string>();
+      const walkLit = (n: unknown): void => {
+        if (n === null || typeof n !== "object" || seen.has(n)) return;
+        seen.add(n);
+        const o = n as Record<string, unknown>;
+        if (o["kind"] === "recordLit" && o["loc"] && this.condSpreadSites.has(this.keyRiskLocKey(o["loc"] as SrcLoc))) {
+          const id = (o["type"] as { shapeId?: string }).shapeId;
+          const s = id === undefined ? undefined : this.shapes.get(id);
+          if (s?.declaredOrder) lines.add(`CONDORDER ${this.keyRiskLocKey(o["loc"] as SrcLoc)} orders=${s.keyOrders?.length ?? 1} runtime=${o["ordIxExpr"] !== undefined} ${s.declaredOrder.join(",")}`);
+        }
+        for (const v of Object.values(o)) walkLit(v);
+      };
+      walkLit(functions);
+      walkLit(this.globalsList);
+      console.error(`CONDORDER sites=${this.condSpreadSites.size}`);
+      for (const l of [...lines].sort()) console.error(l);
     }
     if (rewritten.length === 0 && indexed.size === 0) return;
     // The baked consumers rebuild NOW — before moduleArtifacts collects the

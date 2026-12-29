@@ -12745,6 +12745,13 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
     const loc = locOf(expr);
     /** Set when the literal's key order depends on its conditional spreads: the desugar fills one test per spread. */
     let condOrder: { bits: Map<ts.SpreadAssignment, number>; tests: (IrExpr | null)[] } | null = null;
+    // LAB (reach count): literals with a conditional spread.
+    if (expr.properties.some((p) => {
+      if (!ts.isSpreadAssignment(p)) return false;
+      let x: ts.Expression = p.expression;
+      while (ts.isParenthesizedExpression(x)) x = x.expression;
+      return ts.isConditionalExpression(x) || ts.isBinaryExpression(x);
+    })) L.condSpreadSites.add(L.keyRiskLocKey(locOf(expr)));
     // A literal the LOWERING marked as a dyn object (the property-
     // descriptor map of `Object.create(proto, descs)` and the descriptors
     // in it — Lowerer.dynObjectLiterals says why the contextual type is
@@ -13724,6 +13731,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         }
       }
       if (dependent !== null) {
+        console.error(`CONDDEP literalArms=${literalArms} ${locOf(expr).file}@${locOf(expr).start}`);
         // Refused at an enumeration unless the object can carry the order: the index needs a test per conditional spread,
         // which the slot of a spread SOURCE gives.
         L.noteKeyRiskLiteral(locOf(expr), "order", "the order of this literal's keys depends on which conditional spreads are taken");
