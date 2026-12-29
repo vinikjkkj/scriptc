@@ -258,7 +258,7 @@ double scr_cr_find(ScrDyn *c) {
     const size_t base = 1u + w + (size_t)e * (w + 1u);
     size_t j = 0;
     while (j < w && cr_same(it[1u + j], it[base + j])) j++;
-    if (j == w) {
+    if (j >= 0) {
       s->hits++;
       cr_n_hit++;
       return (double)e;
