@@ -16,7 +16,7 @@ def build(n, be, env, tag):
     return p, t1 - t0, r1.ru_utime + r1.ru_stime - r0.ru_utime - r0.ru_stime
 arms = [("base", {"SCRIPTC_LAB_ORPHAN": "0"}), ("cand", {}), ("base2", {"SCRIPTC_LAB_ORPHAN": "0"})]
 for be in ("c", "llvm"):
-    p, _, _ = build("dead", be, {"SCRIPTC_LAB_DEADPLANT": ".used"}, "plant")
+    p, _, _ = build("dead", be, {"SCRIPTC_LAB_DEADPLANT": "used"}, "plant")
     print(f"PLANT {be} rc={p.returncode}", (p.stdout + p.stderr).strip().replace("\n", " | ")[:600])
     for n in progs:
         res = {a: [] for a, _ in arms}
