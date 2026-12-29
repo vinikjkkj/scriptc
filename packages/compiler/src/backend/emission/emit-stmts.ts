@@ -9,7 +9,7 @@ import { isErrorRootedClass } from "../dyn-members.js";
 import { mangleField, mangleGlobal, mangleLocal, mangleRawParam } from "../mangle.js";
 import { BOOL, CAUGHT, numSlotHalf, narrowSlotOf, narrowExtArg, classCbit, errorChainHasInferredFields, errorOwnFlagFor, CLASS_PROPS_FIELD, F64, IrExpr, IrStmt, ORD_MEMBER, orderRecordPlanCached, RUNTIME_ERROR_CLASSES, isRefCounted, ownMaskKeyBit, throwPayloadToDyn } from "../../ir/nodes.js";
 import { boxAccess, cDecl, cStringLiteral, cType, elemAccess, vAdapters } from "./emit-types.js";
-import { KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, ownPresentCondC } from "./emit-shapes.js";
+import { KEYLIST_MEMBER, VIEW_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, ownPresentCondC } from "./emit-shapes.js";
 import { emitStableReceiver, predeclareFieldRunTables, recordKeyC } from "./emit-exprs.js";
 import { writesLocal } from "../../ir/analysis.js";
 import { rawReceivers } from "../../ir/f64-raw.js";
@@ -997,7 +997,9 @@ export function emitStmt(E: CEmitter, s: IrStmt): void {
                 E.line(`scr_ord_forget(${obj.name}->${KEYLIST_MEMBER}, ${ord});${E.srcComment(s.loc)}`);
               } else {
                 const cond = ownPresentCondC(ksh, s.field, obj.name, E.undefinedArmTag(ksh.fields[ord]!.type), ksh.fields[ord]!.type, false);
-                if (cond !== null) E.line(`if (!(${cond})) scr_ord_note(${obj.name}->${KEYLIST_MEMBER}, ${ord});${E.srcComment(s.loc)}`);
+                // A view lists the OBJECT's keys and may hold empty slots (nothing is read at an instance view's cast): no order to note, no slot to ask.
+                const plain = ksh.view === true ? `!${obj.name}->${VIEW_MEMBER} && ` : "";
+                if (cond !== null) E.line(`if (${plain}!(${cond})) scr_ord_note(${obj.name}->${KEYLIST_MEMBER}, ${ord});${E.srcComment(s.loc)}`);
               }
             }
           }
