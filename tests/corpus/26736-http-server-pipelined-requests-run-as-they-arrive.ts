@@ -7,6 +7,7 @@ import { connect } from "node:net";
 let seen: string[] = [];
 const MANY = 10000;
 const held: Array<() => void> = [];
+let answerAfterClose: () => void = () => {};
 const srv = http.createServer((q, s) => {
   const url = q.url ?? "";
   if (url.startsWith("/n/")) {
@@ -34,7 +35,9 @@ const srv = http.createServer((q, s) => {
     q.on("end", () => { setTimeout(() => s.end("got " + body), 20); });
     return;
   }
-  if (url === "/kill") { setTimeout(() => q.socket.destroy(), 30); return; }
+  /* /after is answered only once the dropped socket has closed /kill: no race of the close against a timer */
+  if (url === "/after") { answerAfterClose = () => { seen.push("answer after"); s.end("re after"); }; return; }
+  if (url === "/kill") { s.on("close", () => { setTimeout(answerAfterClose, 10); }); setTimeout(() => q.socket.destroy(), 30); return; }
   if (url === "/never") { held.push(() => s.end("late")); return; }
   s.end("re " + url);
 });
@@ -118,7 +121,7 @@ async function main(port: number): Promise<void> {
   seen = [];
   await one(port, "server destroys", req("/never") + req("/b") + req("/destroy"));
   seen = [];
-  await one(port, "server drops the socket", req("/kill") + req("/b") + req("/slow") + req("/c"));
+  await one(port, "server drops the socket", req("/kill") + req("/b") + req("/after") + req("/c"));
   await many(port);
 }
 
