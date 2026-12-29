@@ -1236,8 +1236,19 @@ function lowerFsWriteWithOptions(L: Lowerer, expr: ts.CallExpression, bi: { modu
   if (opt !== undefined) fsWriteOptionsMappable(L, `${bi.module}.${bi.member}`, opt);
   // Boxed as the callback form boxes its arguments: the runtime reads the value's own kind.
   const toDyn = (node: ts.Expression): IrExpr => {
-    // A literal is built as a plain object: under @types/node its contextual type carries an AbortSignal member no box holds.
-    if (ts.isObjectLiteralExpression(node)) return L.lowerExprExpecting(node, DYN);
+    // A literal is built from its own members: under @types/node its contextual type is the library's options type, whose
+    // AbortSignal member no box holds.
+    if (ts.isObjectLiteralExpression(node) && node.properties.length > 0) {
+      const members = node.properties.map((p) => optionMember(p));
+      if (members.every((m) => m !== null)) {
+        const fields = members.map((m) => ({ name: m!.name, value: toDyn(m!.value) }));
+        const shapeId = L.shapes.intern(
+          fields.map((f) => ({ name: f.name, type: DYN as IrType })).sort((a, b) => (a.name < b.name ? -1 : 1)),
+          false, undefined, fields.map((f) => f.name),
+        );
+        return { kind: "dynFrom", value: { kind: "recordLit", fields, type: { kind: "record", shapeId }, loc }, type: DYN, loc };
+      }
+    }
     const raw = L.lowerExpr(node);
     if (raw.type.kind === "dyn") return raw;
     if (raw.kind !== "unitLit" && !L.dynConvertible(raw.type)) L.noLowering(`${bi.module}.${bi.member} argument of '${L.fmt(raw.type)}'`, node);
