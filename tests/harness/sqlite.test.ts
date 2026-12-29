@@ -255,7 +255,7 @@ describe("the link gate", () => {
        * once moved a section over a page boundary (4,096 bytes "of engine" that were none). */
       const cases = {
         none: 'console.log("gate");\n',
-        idle: 'import Database from "better-sqlite3";\nconsole.log("gate");\n',
+        idle: 'import Database from "better-sqlite3";\nconst held = new Database(":memory:");\nconsole.log("gate");\nheld.close();\n',
         used:
           'import Database from "better-sqlite3";\n' +
           'const db = new Database(":memory:");\nconsole.log("gate");\ndb.close();\n',
