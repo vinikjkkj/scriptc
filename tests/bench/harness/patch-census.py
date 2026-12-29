@@ -84,7 +84,7 @@ H = r'''#ifndef LAB_CENSUS_H
 #define LAB_CENSUS_H
 #include <stdint.h>
 #include <string.h>
-typedef struct LabSite { const char *name; struct LabSite *next; uint64_t calls, rep; uint64_t last[4]; uint8_t used, at; } LabSite;
+typedef struct LabSite { const char *name; struct LabSite *next; uint64_t calls, rep, wide; uint64_t last[4], far[64]; uint8_t used, at, fused, fat, traced; } LabSite;
 void lab_call(LabSite *s, const uint64_t *a, int n);
 void lab_neg(void);
 static inline uint64_t lab_mix(uint64_t h, uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); return h * 0xff51afd7ed558ccdull; }
@@ -132,7 +132,7 @@ static void lab_dump(void) {
   snprintf(path, sizeof path, "%s.%d", base, lab_dumps++);
   FILE *f = fopen(path, "w");
   if (!f) return;
-  for (LabSite *s = lab_sites; s; s = s->next) fprintf(f, "%s %llu %llu\n", s->name, (unsigned long long)s->calls, (unsigned long long)s->rep);
+  for (LabSite *s = lab_sites; s; s = s->next) fprintf(f, "%s %llu %llu %llu\n", s->name, (unsigned long long)s->calls, (unsigned long long)s->rep, (unsigned long long)s->wide);
   fclose(f);
 }
 __attribute__((constructor)) static void lab_init(void) {
@@ -144,10 +144,21 @@ void lab_call(LabSite *s, const uint64_t *a, int n) {
   if (lab_flag) { lab_flag = 0; lab_dump(); }
   if (!s->calls) { s->next = lab_sites; lab_sites = s; }
   s->calls++;
-  for (int i = 0; i < s->used; i++) if (s->last[i] == k) { s->rep++; return; }
-  s->last[s->at] = k;
-  s->at = (uint8_t)((s->at + 1) & 3);
-  if (s->used < 4) s->used++;
+  if (lab_dumps == 1 && s->traced < 40 && strstr(s->name, "toParameter")) {
+    const char *base = getenv("LAB_CENSUS_OUT");
+    char path[512];
+    snprintf(path, sizeof path, "%s.args", base ? base : "census");
+    FILE *f = fopen(path, "a");
+    if (f) { fprintf(f, "%s", s->name); for (int i = 0; i < n; i++) fprintf(f, " %016llx", (unsigned long long)a[i]); fputc('\n', f); fclose(f); }
+    s->traced++;
+  }
+  int hit = 0;
+  for (int i = 0; i < s->used; i++) if (s->last[i] == k) { s->rep++; hit = 1; break; }
+  if (!hit) { s->last[s->at] = k; s->at = (uint8_t)((s->at + 1) & 3); if (s->used < 4) s->used++; }
+  for (int i = 0; i < s->fused; i++) if (s->far[i] == k) { s->wide++; return; }
+  s->far[s->fat] = k;
+  s->fat = (uint8_t)((s->fat + 1) & 63);
+  if (s->fused < 64) s->fused++;
 }
 /* negative control: a counter for an argument, never the same twice */
 void lab_neg(void) { static LabSite s = { "lab_negative_control" }; uint64_t a = ++lab_negn; lab_call(&s, &a, 1); }
