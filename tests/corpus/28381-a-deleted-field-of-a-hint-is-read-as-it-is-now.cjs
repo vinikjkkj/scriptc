@@ -4,7 +4,7 @@
 class Column {
   constructor(columnType, flags) {
     this.columnType = columnType;
-    if (flags > 0) this.flags = flags;
+    this.flags = flags;
   }
   drop() {
     delete this.flags;
@@ -21,7 +21,7 @@ function run(src, hints) {
   for (let i = 0; i < out.length; i++) seen.push([out[i].x, out[i].type, out[i].seen].join(' '));
   console.log(seen.join('\n'));
 }
-const hints = [new Column(253, 32), new Column(8, 0)];
+const hints = [new Column(253, 32), new Column(8, undefined)];
 const src = [1, 1, 1, 1, 2, 2];
 run(src, hints);
 hints[0].drop();
