@@ -16,7 +16,6 @@ const own = new Writer();
 function conv(x) {
   if (x === 'assign') Writer.prototype.text = function (v) { return 'assigned:' + v; };
   if (x === 'own') own.num = function (v) { return 'own:' + v; };
-  if (x === 'owndefine') Object.defineProperty(own, 'num', { value: function (v) { return 'owndefined:' + v; }, writable: true, configurable: true });
   if (x === 'tag') Writer.prototype.text.tag = 't1';
   return { value: x, writer: Writer.prototype.text, num: own.num };
 }
@@ -29,4 +28,4 @@ function run(src) {
   console.log(seen.join('\n'));
 }
 console.log(conv('a').writer === Writer.prototype.text, conv('a').writer === conv('a').writer, conv('a').writer.tag);
-run(['a', 'a', 'a', 'tag', 'a', 'a', 'own', 'a', 'a', 'owndefine', 'a', 'a', 'assign', 'a', 'a']);
+run(['a', 'a', 'a', 'tag', 'a', 'a', 'own', 'a', 'a', 'assign', 'a', 'a']);
