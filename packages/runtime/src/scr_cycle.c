@@ -2250,6 +2250,7 @@ __attribute__((minsize)) void scr_collect_cycles_quiet(void) {
 
 #if defined(__GLIBC__)
 bool scr_collect_cycles_weight_wanted(void) {
+  if (scr_cyc_env_long("SCR_LAB_WEIGHT", 1) == 0) return false; /* LAB: off is main */
   if (!scr_cyc_quiet_on() || scr_nroots == 0 || scr_cyc_floor == SIZE_MAX) return false;
   size_t grown = scr_cyc_quiet_live / 4u;
   if (grown < SCR_CYC_WEIGHT_GROWN) grown = SCR_CYC_WEIGHT_GROWN;
