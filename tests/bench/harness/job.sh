@@ -74,6 +74,10 @@ if [ "$program" = rest ]; then
     fi
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
+  if [ "${AA:-0}" = 1 ]; then  # LAB (ram10): the base binary again as arm base2
+    b=$BENCH_WORK/out/base/zapo-rest-mysql-$BACKEND.bin; [ -f "$b" ] || { echo "AA without a base binary"; exit 1; }
+    cp "$b" "$BENCH_WORK/out/base/base2.bin"; chmod +x "$BENCH_WORK/out/base/base2.bin"; arms+=("base2:$BENCH_WORK/out/base/base2.bin")
+  fi
   # RESTREACH: the compiler's own diagnostics of each REST build (warnings, SC codes, fences, refusals) go to the log through LABECHO
   for side in "${sides[@]}"; do
     _bl=$BENCH_WORK/out/$side/zapo-rest-mysql-$BACKEND.build.log
