@@ -27,7 +27,7 @@ interface Drop {
 
 // COUNT messages GAP milliseconds apart, after the program's startup drops; then a silence, then the peer closes. With stream > 0 each of
 // them is followed by one every 20 ms for that long.
-async function feed(binary: string, env: Record<string, string>, stream = 0, size = 200): Promise<{ sends: number[]; drops: Drop[]; bytes: number }> {
+async function feed(binary: string, env: Record<string, string>, stream = 0, size = 200, gap = GAP): Promise<{ sends: number[]; drops: Drop[]; bytes: number }> {
   const sends: number[] = [];
   const drops: Drop[] = [];
   let bytes = 0;
@@ -45,7 +45,7 @@ async function feed(binary: string, env: Record<string, string>, stream = 0, siz
           await sleep(20);
           send(socket);
         }
-        await sleep(GAP);
+        await sleep(gap);
       }
       socket.end();
     })();
@@ -104,6 +104,15 @@ describe.skipIf(process.platform !== "linux")("a message after a silence keeps i
 
     const large = await feed(bin, {}, 0, 200_000);
     expect([2, 3, 4].reduce((n, i) => n + within(large.drops, "text", large.sends[i]!, 400), 0), JSON.stringify(large)).toBeGreaterThanOrEqual(2);
+
+    // load in bursts with pauses between them, each of which follows a quiet drop: the drops go on as without the hold
+    const bursts = async (env: Record<string, string>) => {
+      const run = await feed(bin, env, 0, 200_000, 700);
+      return run.drops.filter((d) => d.at >= run.sends[1]! && d.at < run.sends[5]!).length;
+    };
+    const burstsOff = await bursts({ SCR_TEXT_DROP_HOLD: "0" });
+    expect(burstsOff, "the bursts drop without the hold").toBeGreaterThanOrEqual(4);
+    expect(await bursts({}), "drops between bursts").toBeGreaterThanOrEqual(burstsOff - 1);
 
     const far = { SCR_TEXT_DROP_EVERY_MS: "5000", SCR_TEXT_DROP_FAULTS: "0" };
     const inside = (run: Awaited<ReturnType<typeof feed>>) => [2, 3, 4].reduce((n, i) => n + within(run.drops, "text", run.sends[i]!, 1000), 0);
