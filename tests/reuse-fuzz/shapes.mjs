@@ -7,7 +7,7 @@ export function genShape(seed, r) {
   const tags = new Set();
   const note = (t) => tags.add(t);
   const ANY = "/** @type {any} */ ";
-  const kind = ["inst", "ctor", "bytes", "fnval", "asuintn", "freshbuf", "optfield", "rows", "fromdyn", "byval", "stateclo", "nul"][seed % 12];
+  const kind = ["inst", "ctor", "bytes", "fnval", "asuintn", "freshbuf", "optfield", "rows", "fromdyn", "byval", "stateclo", "nul", "progfn", "anew"][seed % 14];
   note(`new:${kind}`);
   top.push(`let B${S} = 0; let G${S} = 0; let mv${S} = 1;`);
 
@@ -283,6 +283,49 @@ export function genShape(seed, r) {
     if (form === "pureTwin") body.push(`return { v: s, n: mv${S}, next: () => s + '?' };`);
     else body.push(`let n = 0;`, `return { v: s, n: mv${S}, next: () => ++n };`);
     seenExpr = form === "variable" ? "out[j].v + ',' + (0, out[j].next)() + ',' + (0, out[0].next)()" : "out[j].v + ',' + out[j].next.call(null) + ',' + out[0].next.call(null)";
+  } else if (kind === "progfn") {
+    // a kept result holds functions that live as long as the program: a property of one changes, or the name it was read from gets another
+    top.push(`class W${S} { text(v) { return 'first:' + v; } num(v) { return 'num:' + v; } }`, `W${S}.prototype.text.tag = 't0';`, `const own${S} = new W${S}();`);
+    top.push(`function plain${S}(v) { return 'plain:' + v; }`, `plain${S}.tag = 'p0';`, `${ANY}const tbl${S} = box${S}({ tab: (v) => 'tab:' + v });`);
+    const held = {
+      method: [`W${S}.prototype.text`, `out[j].method.call(own${S}, out[j].v) + '/' + out[j].method.tag`],
+      instance: [`own${S}.num`, `out[j].instance.call(own${S}, out[j].v)`],
+      plain: [`plain${S}`, `out[j].plain.call(null, out[j].v) + '/' + out[j].plain.tag`],
+      table: [`tbl${S}.tab`, `out[j].table.call(null, out[j].v)`],
+    };
+    const writes = {
+      method: [["methodProperty", `W${S}.prototype.text.tag = 't1';`], ["protoReplaced", `W${S}.prototype.text = function (v) { return 'assigned:' + v; };`]],
+      instance: [["instanceReplaced", `own${S}.num = function (v) { return 'own:' + v; };`]],
+      plain: [["functionProperty", `plain${S}.tag = 'p1';`]],
+      table: [["tableReplaced", `put${S}(tbl${S}, 'tab', (v) => 'T:' + v);`]],
+    };
+    const first = r.pick(Object.keys(held));
+    const names = Object.keys(held).filter((n) => n === first || r.chance(0.3));
+    const own = names.flatMap((n) => writes[n]);
+    for (const n of names) note(`progfn:${n}`);
+    for (const [name, c] of own) changes.push(() => { note(`progfn:between:${name}`); return c; });
+    pool = [r.pick(["'a'", "1", "''"]), r.pick(["'b'", "-1", "true"]), "'w'"];
+    few = [pool[0], pool[0], pool[1]];
+    body.push(`let s = typeof x + x;`);
+    if (r.chance(0.5)) {
+      const [name, c] = r.pick(own);
+      note(`progfn:inCallee`);
+      note(`progfn:between:${name}`);
+      body.push(`if (x === 'w') { ${c} }`);
+      few = [pool[0], pool[0], "'w'"];
+    }
+    body.push(`return { v: s, n: mv${S}, ${names.map((n) => `${n}: ${held[n][0]}`).join(", ")} };`);
+    seenExpr = `out[j].v + ',' + out[j].n + ',' + ${names.map((n) => held[n][1]).join(" + ',' + ")}`;
+  } else if (kind === "anew") {
+    // a function made by each call: two results never share it
+    const form = r.pick(["counter", "capture", "property"]);
+    note(`anew:${form}`);
+    pool = [r.pick(["'c'", "1", "''"]), r.pick(["'d'", "-1", "true"])];
+    body.push(`let s = typeof x + x;`);
+    if (form === "counter") body.push(`let n = 0;`, `return { v: s, n: mv${S}, next: () => ++n };`);
+    else if (form === "capture") body.push(`return { v: s, n: mv${S}, next: () => s };`);
+    else body.push(`const g = () => s;`, `g.tag = 'g';`, `return { v: s, n: mv${S}, next: g };`);
+    seenExpr = "out[j].v + ',' + (out[j].next === out[0].next) + ',' + (j > 0 && out[j].next === out[j - 1].next) + ',' + out[j].next.call(null)";
   } else if (kind === "nul") {
     // strings equal up to a NUL inside are different keys
     const all = ["'a\\u0000b'", "'a\\u0000c'", "'a'", "'a\\u0000'", "'\\u0000'", "''", "'\\u0000b'"];
@@ -341,14 +384,17 @@ export function genShape(seed, r) {
  * compiled seeds. "look": the rule says nothing may be stored there, so what proves the site was reached is a lookup. */
 const each = (mode, min, tags) => tags.map((t) => [t, mode, min]);
 export const GATE = [
-  ...each("hit", 3, ["new:inst", "new:ctor", "new:bytes", "new:fnval", "new:asuintn", "new:freshbuf", "new:optfield", "new:rows", "new:fromdyn", "new:byval", "new:nul", "inst:table"]),
-  ...each("look", 3, ["new:stateclo"]),
+  ...each("hit", 3, ["new:inst", "new:ctor", "new:bytes", "new:fnval", "new:asuintn", "new:freshbuf", "new:optfield", "new:rows", "new:fromdyn", "new:byval", "new:nul", "new:progfn", "inst:table"]),
+  ...each("look", 3, ["new:stateclo", "new:anew"]),
   ...each("hit", 1, [
     "bytes:mutated", "freshbuf:moduleBytes", "freshbuf:moduleBytesWritten",
     "fromdyn:between:arr", "fromdyn:between:arrPush", "fromdyn:between:buf", "fromdyn:between:u8", "fromdyn:between:tableSet",
     "optfield:between:delete", "optfield:between:deleteSet", "optfield:between:shadow", "optfield:between:setUndefined",
     "rows:between:ownKey", "rows:between:set", "rows:between:delete", "rows:between:shadow", "rows:pairs:over8",
     "byval:direct", "byval:table", "byval:param", "stateclo:pureTwin", "elementGetter",
+    "progfn:method", "progfn:instance", "progfn:plain", "progfn:table", "progfn:inCallee",
+    "progfn:between:methodProperty", "progfn:between:protoReplaced", "progfn:between:instanceReplaced", "progfn:between:functionProperty",
+    "progfn:between:tableReplaced",
   ]),
-  ...each("look", 1, ["fromdyn:callerWrites", "stateclo:call", "stateclo:variable", "freshbuf:returned"]),
+  ...each("look", 1, ["fromdyn:callerWrites", "stateclo:call", "stateclo:variable", "freshbuf:returned", "anew:counter", "anew:capture", "anew:property"]),
 ];
