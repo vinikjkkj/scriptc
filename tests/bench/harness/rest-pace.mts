@@ -29,7 +29,7 @@ const mysql = createRequire(APPDIR + '/package.json')('mysql2/promise')
 const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' }
 
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
-const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' } }
+const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, base: {}, base2: {}, cand: {}, cap05: { SCR_LAB_CAP_KB: '512' }, cap2: { SCR_LAB_CAP_KB: '2048' }, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' } }
 
 async function run(arm: string, perf = false) {
     const recs: any[] = []
@@ -49,7 +49,8 @@ async function run(arm: string, perf = false) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, ...(perf ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : [exe]
+    const cmd = arm === 'node' ? [process.execPath, ...(perf ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm.startsWith('cap') ? process.env.LAB_BIN! : exe]
+    const lab = { skip: 0, drop: 0 }
     if (KIND === 'vg' && arm !== 'node') cmd.unshift('valgrind', '--tool=callgrind', '--instr-atstart=no', `--callgrind-out-file=${OUT}/cg.${arm}`)
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
@@ -60,6 +61,7 @@ async function run(arm: string, perf = false) {
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (l.startsWith('[labcap]')) { if (window === 'idle') lab[l.endsWith('skip') ? 'skip' : 'drop']++; continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) {
@@ -129,15 +131,19 @@ async function run(arm: string, perf = false) {
     await until(async () => (await received()) >= inbound, 30000, 'warm received')
     await sleep(15000)
 
-    const idleS = KIND === 'ctl' ? 180 : KIND === 'perf' ? 60 : 30
+    const idleS = KIND === 'ctl' ? 180 : KIND === 'perf' ? 60 : KIND === 'silence' || KIND === 'price' ? 630 : 30
     window = 'idle'
     const idle0 = sample()
     const idleRec = perf ? perfStart(OUT, `${arm}-idle`, app.pid!, arm === 'node') : null
+    const silS: { at: number; rss: number }[] = [{ at: Date.now(), rss: idle0.rss }]
+    const silT = setInterval(() => { try { silS.push({ at: Date.now(), rss: sample().rss }) } catch {} }, 5000)
     await sleep(idleS * 1000)
+    clearInterval(silT)
     const idle1 = sample()
+    if (idleS >= 600) console.log(`SIL ${arm}: secs=${idleS} ms_per_min=${((idle1.sched - idle0.sched) / idleS * 60).toFixed(2)} rss_avg=${Math.round(silS.reduce((t, x) => t + x.rss, 0) / silS.length)} rss60=${silS.find((x) => x.at - silS[0]!.at >= 60000)?.rss} rss_end=${idle1.rss} drops=${lab.drop} skips=${lab.skip}`)
     if (idleRec) { idleRec.stop(); recs.push(idleRec) }
 
-    const winS = KIND === 'ctl' ? 40 : GAP >= 5000 ? 150 : 120
+    const winS = KIND === 'ctl' ? 40 : KIND === 'silence' || KIND === 'price' ? 15 : GAP >= 5000 ? 150 : 120
     firstContact = 0
     const before = inbound
     window = 'pace'
@@ -192,6 +198,9 @@ if (KIND === 'perf') {
     // under perf first, then the same two without it: the CPU figures of the silent and paced windows come from these
     for (const a of REP % 2 ? ['all', 'none', 'node'] : ['node', 'none', 'all']) runs.push(await run(a, true))
     for (const a of REP % 2 ? ['all', 'node'] : ['node', 'all']) runs.push({ ...(await run(a)), plain: true })
+} else if (KIND === 'silence' || KIND === 'price' || KIND === 'final') {
+    const set = KIND === 'price' ? ['cand', 'cap05', 'cap2', 'node'] : ['base', 'cand', 'base2']
+    for (let i = 0; i < set.length; i++) runs.push(await run(set[(i + REP) % set.length]!))
 } else for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)

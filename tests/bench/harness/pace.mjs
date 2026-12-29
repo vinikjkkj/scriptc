@@ -11,7 +11,7 @@ mkdirSync(out, { recursive: true })
 const OFF = { norom: { SCR_IDLE_ROM: '0' }, nocollect: { SCR_IDLE_COLLECT: '0' }, notrim: { SCR_HEAP_TRIM_MS: '0' }, notext: { SCR_TEXT_DROP: '0' } }
 // the text drop's own repeat rules: nofault = the 500 ms timer alone; slow = at most one drop per 10 s, no fault trigger; slownorom = that and no quiet rom drop
 const RULE = { nofault: { SCR_TEXT_DROP_FAULTS: '0' }, slow: { SCR_TEXT_DROP_FAULTS: '0', SCR_TEXT_DROP_EVERY_MS: '10000' } }
-const ENVS = { all: {}, ...OFF, ...RULE, slownorom: { ...RULE.slow, ...OFF.norom }, none: Object.assign({}, ...Object.values(OFF)), node: {} }
+const ENVS = { all: {}, ...OFF, ...RULE, slownorom: { ...RULE.slow, ...OFF.norom }, none: Object.assign({}, ...Object.values(OFF)), node: {}, base: {}, base2: {}, cand: {}, cap05: { SCR_LAB_CAP_KB: '512' }, cap2: { SCR_LAB_CAP_KB: '2048' } }
 // gap = the lab rule in the runtime under test: no repeat after the first text drop, the quiet drop after three usual gaps of silence
 ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
 ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
@@ -44,7 +44,8 @@ function sample(pid) {
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
-  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
+  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [arm.startsWith('base') ? process.env.BASE_BIN : arm.startsWith('cap') ? process.env.LAB_BIN : bin, []]
+  const lab = { skip: 0, drop: 0 }
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
@@ -54,6 +55,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      if (l.startsWith('[labcap]')) { if (cur === 'idle') lab[l.endsWith('skip') ? 'skip' : 'drop']++; continue }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -89,6 +91,11 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   for (const x of recs) await perfFinish(x)
   r.exit = code
   if (db) { await Promise.all(snaps); r.db.rows = await db.rows(); await db.close() }
+  const sil = r.windows.idle
+  if (sil?.length > 1) {
+    const dur = (sil.at(-1).at - sil[0].at) / 1000, at60 = sil.find((x) => x.at - sil[0].at >= 60000)
+    console.log(`SIL ${arm}: secs=${dur.toFixed(0)} ms_per_min=${((sil.at(-1).sched - sil[0].sched) / dur * 60).toFixed(2)} rss_avg=${Math.round(sil.reduce((t, x) => t + x.rss, 0) / sil.length)} rss60=${at60?.rss} rss_end=${sil.at(-1).rss} minflt=${sil.at(-1).minflt - sil[0].minflt} ctx=${sil.at(-1).ctxv - sil[0].ctxv} drops=${lab.drop} skips=${lab.skip}`)
+  }
   const w = r.windows.pace
   if (w?.length > 1) {
     const a = w[0], b = w[w.length - 1], n = b.msgs
@@ -111,11 +118,18 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 const order = REP % 2 ? arms : [...arms].reverse()
+// silence, price and final name their own arms below
 const runs = [], controls = []
 if (KIND === 'perf') {
   // under perf first, then the same two without it: the CPU figures of the silent and paced windows come from these
   for (const a of REP % 2 ? ['all', 'none', 'node'] : ['node', 'none', 'all']) runs.push(await run(a, { idle: 60, win: 150, perf: true, after: 5 }))
   for (const a of REP % 2 ? ['all', 'node'] : ['node', 'all']) runs.push({ ...(await run(a, { idle: 60, win: 150, after: 5 })), plain: true })
+} else if (KIND === 'silence' || KIND === 'price') {
+  const set = KIND === 'silence' ? ['base', 'cand', 'base2'] : ['cand', 'cap05', 'cap2', 'node']
+  for (let i = 0; i < set.length; i++) runs.push(await run(set[(i + REP) % set.length], { idle: 630, win: 15, after: 5 }))
+} else if (KIND === 'final') {
+  const set = ['base', 'cand', 'base2']
+  for (let i = 0; i < set.length; i++) runs.push(await run(set[(i + REP) % set.length], { idle: 30, win: Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
