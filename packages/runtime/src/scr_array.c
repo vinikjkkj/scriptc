@@ -371,7 +371,27 @@ static int scr_arr_vm_commit(void *base, size_t want) {
 #endif
 }
 
-static void scr_arr_vm_release(void *base) {
+/* A SMALL RESERVATION IS KEPT FOR THE NEXT ARRAY. A program that builds an array of a few thousand slots for one message and drops it paid a
+ * map, a protect and an unmap each time, plus the faults on fresh pages (six of each per message in a REST send over mysql). Up to
+ * SCR_ARR_VM_KEEP reservations with at most SCR_ARR_VM_KEEP_MAX committed stay mapped and resident (a quarter of a megabyte at worst); the next
+ * promotion takes one and clears what was committed, because the callers count on a fresh reservation reading as zero. Per thread. */
+#define SCR_ARR_VM_KEEP 4
+#define SCR_ARR_VM_KEEP_MAX ((size_t)64 << 10)
+static _Thread_local struct {
+  void *base;
+  size_t bytes;
+} scr_arr_vm_kept[SCR_ARR_VM_KEEP];
+static _Thread_local int scr_arr_vm_nkept = 0;
+
+/* `committed` is how much of the reservation is readable and writable; 0 = not reusable. */
+static void scr_arr_vm_release(void *base, size_t committed) {
+  if (committed != 0 && committed <= SCR_ARR_VM_KEEP_MAX && scr_arr_vm_nkept < SCR_ARR_VM_KEEP) {
+    size_t pg = scr_arr_vm_page();
+    scr_arr_vm_kept[scr_arr_vm_nkept].base = base;
+    scr_arr_vm_kept[scr_arr_vm_nkept].bytes = (committed + pg - 1u) & ~(pg - 1u);
+    scr_arr_vm_nkept++;
+    return;
+  }
 #ifdef _WIN32
   VirtualFree(base, 0, MEM_RELEASE);
 #else
@@ -379,10 +399,23 @@ static void scr_arr_vm_release(void *base) {
 #endif
 }
 
+/* A kept reservation that already holds `want` bytes, cleared; NULL if there is none. `*bytes` receives its committed size. */
+static void *scr_arr_vm_take(size_t want, size_t *bytes) {
+  for (int i = scr_arr_vm_nkept - 1; i >= 0; i--) {
+    if (scr_arr_vm_kept[i].bytes < want) continue;
+    void *base = scr_arr_vm_kept[i].base;
+    *bytes = scr_arr_vm_kept[i].bytes;
+    scr_arr_vm_kept[i] = scr_arr_vm_kept[--scr_arr_vm_nkept];
+    memset(base, 0, *bytes);
+    return base;
+  }
+  return NULL;
+}
+
 #define SCR_ARR_VM_ON() scr_arr_vm_on()
 #define SCR_ARR_VM_RELEASE(a)                     \
   do {                                            \
-    if ((a)->vmbacked) scr_arr_vm_release((a)->data); \
+    if ((a)->vmbacked) scr_arr_vm_release((a)->data, (a)->cap * sizeof(uint64_t)); \
     else free((a)->data);                         \
   } while (0)
 
@@ -431,7 +464,7 @@ static void scr_arr_grow(ScrArr *a, size_t need) {
         uint64_t *heap = (uint64_t *)malloc(want);
         if (!heap) scr_arr_oom();
         memcpy(heap, a->data, a->len * sizeof(uint64_t));
-        scr_arr_vm_release(a->data);
+        scr_arr_vm_release(a->data, a->cap * sizeof(uint64_t));
         a->vmbacked = 0;
         a->data = heap;
         a->cap = cap;
@@ -443,6 +476,17 @@ static void scr_arr_grow(ScrArr *a, size_t need) {
       void *base;
       scr_arr_vm_arm();
       if (!SCR_ARR_VM_ON()) goto heap;
+      size_t kept = 0;
+      base = scr_arr_vm_take(want, &kept);
+      if (base != NULL) {
+        memcpy(base, a->data, a->len * sizeof(uint64_t));
+        free(a->data);
+        a->data = (uint64_t *)base;
+        a->vmbacked = 1;
+        a->cap = kept / sizeof(uint64_t); /* all of it is writable: no protect call until past it */
+        scr_arr_vm_promoted++;
+        return;
+      }
       base = scr_arr_vm_reserve();
       if (base != NULL && scr_arr_vm_commit(base, want)) {
         memcpy(base, a->data, a->len * sizeof(uint64_t));
@@ -453,7 +497,7 @@ static void scr_arr_grow(ScrArr *a, size_t need) {
         scr_arr_vm_promoted++;
         return;
       }
-      if (base != NULL) scr_arr_vm_release(base);
+      if (base != NULL) scr_arr_vm_release(base, 0);
       /* A refusal is a slower array, never a broken one. */
       scr_arr_vm_refused++;
     }
