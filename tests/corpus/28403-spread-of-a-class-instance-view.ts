@@ -12,7 +12,7 @@ const view: Row = held;
 const more = { ...view, extra: 1 };
 console.log("more", JSON.stringify(more), Object.keys(more).join("|"));
 const open: { [k: string]: unknown } = { ...view, other: 1 };
-console.log("open", JSON.stringify(open), Object.keys(open).join("|"));
+console.log("open", open.text, open.num, JSON.stringify(open.sub), open.other, Object.keys(open).sort().join("|"));
 held.num = 3;
 const again = { ...view, extra: 2 };
 console.log("again", JSON.stringify(again), view.num, view.text);
