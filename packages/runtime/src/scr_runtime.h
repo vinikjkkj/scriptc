@@ -4026,6 +4026,7 @@ ScrPromise *scr_fsp_rename(ScrStr *oldpath, ScrStr *newpath);
 ScrPromise *scr_fsp_chmod(ScrStr *path, double mode);
 ScrPromise *scr_fsp_readdir(ScrStr *path);
 ScrPromise *scr_fsp_rm(ScrStr *path);
+ScrPromise *scr_fsp_rm_opts(ScrStr *path, bool recursive, bool force);
 ScrPromise *scr_fsp_stat(ScrStr *path);
 /* fs.stat(path, cb): the stat runs now; cb(err, stats) fires on the next
  * loop turn. cb moves in; fn is the per-shape adapter the emitter writes

@@ -1023,6 +1023,7 @@ export const BUILTIN_MODULE_FN_ALIASES: Record<string, Record<string, readonly I
     readFile: ["fsp.readFileBytes"],
     // The options and byte-data forms.
     writeFile: ["fsp.writeFileOpts"],
+    rm: ["fsp.rmOpts"],
   },
   crypto: {
     // The composed randomBytes(n).toString(enc) chain keeps its one-libCall

@@ -5765,6 +5765,7 @@ export type IrLibFn =
   | "fsp.chmod"
   | "fsp.readdir"
   | "fsp.rm"
+  | "fsp.rmOpts"
   | "fsp.stat"
   /** fs/promises FileHandle. `fsp.open` mints the OWNED handle (never the
    * raw fd — see the fileHandle IrType comment) behind a settled promise.
