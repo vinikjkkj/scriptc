@@ -290,7 +290,7 @@ async function run(arm: string) {
 const four = ['shipped', 'hold', 'shipped2', 'plain']
 const turned = four.map((_, i) => four[(i + REP - 1) % 4])
 const holdArms = process.env.LAB_MODE === 'silence' ? [process.env.LAB_ARM!] : [...(REP > 4 ? [...turned].reverse() : turned), ...(REP === 1 ? ['node'] : [])]
-const arms = process.env.LAB_REG ? Array.from({ length: Number(process.env.LAB_REG) }, () => ['plain', 'shipped2', 'hold', 'node', 'base']).flat().map((_, i, all) => all[(i + REP - 1) % all.length]!) : KIND === 'hold' ? holdArms : KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = process.env.LAB_REG ? Array.from({ length: Number(process.env.LAB_REG) }, () => ['node']).flat().map((_, i, all) => all[(i + REP - 1) % all.length]!) : KIND === 'hold' ? holdArms : KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 || KIND === 'order' || KIND === 'hold' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
