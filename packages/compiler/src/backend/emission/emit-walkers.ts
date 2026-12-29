@@ -5225,7 +5225,9 @@ function edgesC(E: CEmitter, name: string, srcT: IrType, from: IrRecordShape | u
         if (!shape.keyList) return;
         const ord = shape.fields.findIndex((x) => x.name === f.name);
         const cond = ownPresentCondC(shape, f.name, "r", E.undefinedArmTag(f.type), f.type, false);
-        if (cond !== null) d.push(`    if (!(${cond})) scr_ord_note(r->${KEYLIST_MEMBER}, ${ord});`);
+        // A view lists the object's keys and may hold empty slots: no order to note, no slot to ask (recordSet's test).
+        const plain = shape.view === true ? `!r->${VIEW_MEMBER} && ` : "";
+        if (cond !== null) d.push(`    if (${plain}!(${cond})) scr_ord_note(r->${KEYLIST_MEMBER}, ${ord});`);
       };
       if (iv.kind === "dyn" && (shape.indexValue || dynFields)) {
         const keyLit = cStringLiteral(Buffer.from(f.name, "utf8"));
