@@ -41,6 +41,11 @@ codec_run() { # <command...>: the four measured arms, then on rep 1 the byte che
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand
   io=; [ "$PACE" = build ] || io=1
+  # CODEC_ONLY=e: the base and h binaries come from an earlier run; only e is compiled, with the zapo source put where the compiler keeps it
+  if [ "$PACE" = build ] && [ -n "${CODEC_ONLY:-}" ]; then
+    io=1; z="$HOME/.cache/scriptc/provenance/cdd1464f09f5ccd9944e501be2902a059efc8c76"
+    mkdir -p "$z" && curl -fsSL https://codeload.github.com/vinikjkkj/zapo/tar.gz/cdd1464f09f5ccd9944e501be2902a059efc8c76 | tar -xz -C "$z" --strip-components=1 || exit 1
+  fi
   SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
@@ -53,7 +58,8 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
     cp "$BENCH_WORK/out/lab/zapo-rest-mysql-$BACKEND.bin" "$o/lab.bin" || exit 1
   fi
   if [ "$PACE" = build ]; then
-    for x in h e; do
+    arms_built="h e"; [ -n "${CODEC_ONLY:-}" ] && arms_built=$CODEC_ONLY
+    for x in $arms_built; do
       codec_arm $x
       SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/$x" || { grep -a 'error' "$BENCH_WORK/out/$x"/*.log | head -20; exit 1; }
       cp "$BENCH_WORK/out/$x/zapo-rest-mysql-$BACKEND.bin" "$o/$x.bin" || exit 1

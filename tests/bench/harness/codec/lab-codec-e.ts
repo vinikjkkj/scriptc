@@ -12,9 +12,10 @@ function note(): void {
     if (CHECK || ((nEnc + nDec) & 15) === 1) console.error(`LABCODEC ${ARM} enc=${nEnc} dec=${nDec} chk=${nChk} bad=${nBad}`)
 }
 // the generated functions, taken before the two entries are replaced below: the call sites in encoding.ts stay exactly as zapo wrote them
-const holder: any = proto.RecordStructure as any
-const origEncode: any = holder.encode
-const origDecode: any = holder.decode
+// installed at the first call, not at module start: on REST this module runs before the generated one has its namespace
+let holder: any = null
+let origEncode: any = null
+let origDecode: any = null
 function refEncode(m: any): Uint8Array {
     return origEncode(m).finish()
 }
@@ -494,6 +495,11 @@ function decodeRec(r: Reader, len: number): any {
 }
 const write = (m: any): Uint8Array => encodeRec(m, new BufferWriter()).finish()
 const read = (b: Uint8Array): any => decodeRec(new BufferReader(b), b.length)
+export function labInstall(): void {
+  if (holder !== null) return
+  holder = proto.RecordStructure as any
+  origEncode = holder.encode
+  origDecode = holder.decode
 holder.encode = (m: any): any => {
   nEnc += 1
   const out = write(m)
@@ -514,4 +520,5 @@ holder.decode = (b: any): any => {
   }
   note()
   return out
+}
 }

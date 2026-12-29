@@ -17,7 +17,7 @@ for r in roots:
     shutil.copy(g + '.orig', g)
     if arm != 'e': continue
     with open(g, 'a', encoding='utf-8', newline='\n') as out:
-        out.write('\n;' + ''.join('module.exports.waproto.RecordStructure.labNew_%s=function(){return new module.exports.waproto.%s};' % x for x in FACTORIES) + '\n')
+        out.write('\n;' + ''.join('j.waproto.RecordStructure.labNew_%s=function(){return new j.waproto.%s};' % x for x in FACTORIES) + '\n')
     print('arm.py: e factories in %s' % g)
 for f in files:
     if not os.path.exists(f + '.orig'): shutil.copy(f, f + '.orig')
@@ -27,7 +27,11 @@ for f in files:
     if arm == 'clean': continue
     s = open(f, encoding='utf-8').read()
     if arm == 'e':  # the arm installs itself on the generated holder: one import, no call site changes
-        open(f, 'w', encoding='utf-8', newline='\n').write("import './lab-codec'\n" + s)
+        for head in ('export function encodeSignalSessionRecord(record: SignalSessionRecord): Uint8Array {\n',
+                     'export function decodeSignalSessionRecord(raw: unknown): SignalSessionRecord {\n'):
+            if s.count(head) != 1: sys.exit('arm.py: %s: no single %r' % (f, head))
+            s = s.replace(head, head + '    labInstall()\n')
+        open(f, 'w', encoding='utf-8', newline='\n').write("import { labInstall } from './lab-codec'\n" + s)
         shutil.copy(os.path.join(here, 'lab-codec-e.ts'), lab)
         print('arm.py: e installed beside %s' % f)
         continue

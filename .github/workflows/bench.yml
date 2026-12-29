@@ -72,6 +72,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -170,9 +171,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - name: Binaries of the earlier run (base and h)
+        uses: actions/download-artifact@v4
+        with:
+          name: pace-rest-bin
+          path: bench-work/out/cand
+          run-id: 52570201487
+          github-token: ${{ github.token }}
       - name: Lab pace (build)
         working-directory: benchsrc
         env:
+          CODEC_ONLY: e
           WT_DIR: ${{ github.workspace }}/wt
           WT_BASE_DIR: ${{ inputs.base != '' && format('{0}/wt-base', github.workspace) || '' }}
           BACKEND: ${{ inputs.backend }}
