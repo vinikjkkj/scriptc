@@ -209,6 +209,7 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
     drop: join(repoRoot, "tests/fixtures/heap-trim/drop.ts"),
     listen: join(repoRoot, "tests/fixtures/heap-trim/listen.ts"),
     ticks: join(repoRoot, "tests/fixtures/heap-trim/ticks.ts"),
+    statm: join(repoRoot, "tests/fixtures/heap-trim/statm.ts"),
   };
   const bins: Record<string, string> = {};
 
@@ -228,6 +229,23 @@ describe.skipIf(process.platform !== "linux")("the trim gate", () => {
       bins[name] = result.binaryPath;
     }
   }, 600_000);
+
+  /* The one descriptor kept on statm: above the program's own numbers, absent in a spawned child, and when the program closes it and
+   * opens a file of its own at that number, the file is left alone and every window still reads a resident size. */
+  test("keeps one statm descriptor out of the program's way, and opens another when the program takes it", async () => {
+    const own = join(cacheDir, `heap-trim-statm-own-${sanitize ? "san" : "plain"}.txt`);
+    const env = { ...process.env, SCR_HEAP_TRIM_MS: "200", SCR_HEAP_TRIM_STAT: "1" };
+    const r = await execFileAsync(bins["statm"]!, [own], { encoding: "utf8", timeout: 120_000, maxBuffer: 32 * 1024 * 1024, env });
+    expect(r.stdout).toBe(
+      "churned 20000\nkept 1 true\nchild 0 false\ntook true\nchurned 20000\nown 3 own\nagain 1 true\n"
+    );
+    const windows = parseWindows(r.stderr);
+    expect(windows.length).toBeGreaterThanOrEqual(2);
+    for (const w of windows) expect(w.before).toBeGreaterThan(0);
+    /* the negative control: with the trim off nothing reads statm and there is no descriptor to find */
+    const off = await execFileAsync(bins["statm"]!, [own], { encoding: "utf8", timeout: 120_000, env: { ...env, SCR_HEAP_TRIM_MS: "0" } });
+    expect(off.stdout).toBe("churned 20000\nkept 0 false\n");
+  }, 300_000);
 
   /* Not under ASan: its allocator gives nothing back to malloc_trim, so no window can show a release. */
   test.skipIf(sanitize)("returns what was freed after the last trim within 16 windows of quiet", async () => {

@@ -47,6 +47,7 @@
 #include <poll.h>
 #include <signal.h>
 #ifdef __GLIBC__
+#include <sys/stat.h>
 #include <malloc.h> /* malloc_trim, the posix arm of the idle-seam trim */
 #endif
 #include <sys/mman.h>
@@ -2280,15 +2281,46 @@ static size_t scr_heap_commit_kib(void) {
  * hand-parse, NOT stdio/sscanf: this TU is always linked and measured to
  * the page. Returns 0 only when /proc is unreadable, which is the "failed
  * syscall" the test's before>0 assertion exists to tell apart. */
+/* statm is read before and after every trim, so one descriptor is kept for it: at a number the program's own opens do not reach,
+ * closed by exec (a spawned child never has it). A program can still close it, and the number can then be a file of its own: the
+ * descriptor is used only while fstat says it is the same file, else it is forgotten (not closed: it is not ours any more) and
+ * statm is opened again. A fork child drops the parent's and opens its own. pread moves no file position. Where no high number
+ * is to be had (a low RLIMIT_NOFILE) every reading opens and closes, as before. */
+#define SCR_STATM_FD_MIN 1000
+static int scr_statm_fd = -1;
+static dev_t scr_statm_dev;
+static ino_t scr_statm_ino;
+static pid_t scr_statm_pid;
+
+static ssize_t scr_statm_read(char *buf, size_t cap) {
+  struct stat st;
+  if (scr_statm_fd >= 0) {
+    bool ours = fstat(scr_statm_fd, &st) == 0 && st.st_dev == scr_statm_dev && st.st_ino == scr_statm_ino;
+    if (ours && scr_statm_pid == getpid()) return pread(scr_statm_fd, buf, cap, 0);
+    if (ours) close(scr_statm_fd);
+    scr_statm_fd = -1;
+  }
+  int fd = open("/proc/self/statm", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return -1;
+  int high = fcntl(fd, F_DUPFD_CLOEXEC, SCR_STATM_FD_MIN);
+  if (high >= 0 && fstat(high, &st) == 0) {
+    scr_statm_fd = high;
+    scr_statm_dev = st.st_dev;
+    scr_statm_ino = st.st_ino;
+    scr_statm_pid = getpid();
+  } else if (high >= 0) {
+    close(high);
+  }
+  ssize_t n = read(fd, buf, cap);
+  close(fd);
+  return n;
+}
+
 static size_t scr_heap_commit_kib(void) {
   char buf[128];
   unsigned long long f[3] = {0, 0, 0};
   size_t i = 0, k = 0;
-  ssize_t n;
-  int fd = open("/proc/self/statm", O_RDONLY);
-  if (fd < 0) return 0;
-  n = read(fd, buf, sizeof buf - 1);
-  close(fd);
+  ssize_t n = scr_statm_read(buf, sizeof buf - 1);
   if (n <= 0) return 0;
   buf[n] = '\0';
   while (k < 3 && i < (size_t)n) {
