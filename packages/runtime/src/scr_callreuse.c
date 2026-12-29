@@ -184,7 +184,7 @@ static bool cr_same(const ScrDyn *a, const ScrDyn *b) {
   case SCR_DYN_NULL:
   case SCR_DYN_UNDEF: return true;
   case SCR_DYN_BOOL: return a->v.b == b->v.b;
-  case SCR_DYN_NUM: return memcmp(&a->v.num, &b->v.num, sizeof a->v.num) == 0;
+  case SCR_DYN_NUM: return a->v.num == b->v.num;
   case SCR_DYN_STR: return scr_str_eq(a->v.str, b->v.str);
   default: return a == b;
   }
