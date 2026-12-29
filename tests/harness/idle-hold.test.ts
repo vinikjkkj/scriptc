@@ -14,7 +14,7 @@ const repoRoot = join(import.meta.dirname, "../..");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const COUNT = 6;
-const GAP = 1800;
+const GAP = 2600;
 
 interface Drop {
   at: number;
