@@ -7,4 +7,6 @@ class Box { a: string | null = "x"; b = 1; d = 4 }
 function open(): { held: any; view: Row } { const held: any = new Box(); const view: Row = held; return { held, view }; }
 function show(tag: string, held: any, view: Row): void { console.log(tag, view.a, view.b, view.c, view.d, view.e, "|", held.a, held.b, held.c, held.d, held.e); }
 const w = open();
-console.log(String(w.view), `${w.view}`);
+const h: any = w.held;
+h.a = "later";
+show("later", w.held, w.view);
