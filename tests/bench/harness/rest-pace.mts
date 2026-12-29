@@ -7,6 +7,7 @@ import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { smapsAt } from './smapsat.mjs'
 
 const exe = process.argv[2]!
 const OUT = resolve(process.argv[3] ?? '.')
@@ -88,6 +89,7 @@ async function run(arm: string) {
         return { sched: ns / 1e6, rss: get('VmRSS'), hwm: get('VmHWM') }
     }
 
+    const map = (phase: string) => { if (KIND === 'mem') { try { console.log(`MAP ${DIR} ${GAP} ${phase} ${smapsAt(app.pid, exe)}`) } catch (e) { console.log(`MAP ${DIR} ${GAP} ${phase} failed ${e}`) } } }
     await until(() => listening || exited !== null, 120000, 'store ready')
     const phone = '5511900000001'
     const reg = new Promise<any>((r) => { pairing = r })
@@ -131,6 +133,7 @@ async function run(arm: string) {
     const idle0 = sample()
     await sleep(idleS * 1000)
     const idle1 = sample()
+    map('idle')
 
     const winS = KIND === 'ctl' ? 40 : GAP >= 5000 ? 150 : 120
     firstContact = 0
@@ -138,7 +141,7 @@ async function run(arm: string) {
     window = 'pace'
     const a = sample()
     const rss: number[] = [a.rss]
-    const timer = setInterval(() => { try { rss.push(sample().rss) } catch {} }, 5000)
+    const timer = setInterval(() => { try { rss.push(sample().rss); map('traffic') } catch {} }, 5000)
     const end = performance.now() + winS * 1000
     let n = 0
     while (performance.now() < end) {
@@ -151,8 +154,10 @@ async function run(arm: string) {
     window = 'after'
     await sleep(2500)
     const quiet = sample().rss
+    map('quiet2s')
     await sleep(57500)
     const after = sample()
+    map('silent60s')
     window = ''
     const delivered = DIR === 'recv' ? (await received()) - before : n
     await req('POST', '/s/s1/shutdown').catch(() => {})
@@ -172,7 +177,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))

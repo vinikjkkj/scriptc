@@ -142,7 +142,7 @@ jobs:
           ref: ${{ inputs.base }}
           path: wt-base
       - uses: actions/checkout@v4
-        if: ${{ matrix.program == 'rest' }}
+        if: false
         with:
           ref: 1785089d6e8e04158c156a30839e11c184aef02f
           path: wt-lab
@@ -188,7 +188,6 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
-          WT_LAB_DIR: ${{ matrix.program == 'rest' && format('{0}/wt-lab', github.workspace) || '' }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -211,9 +210,8 @@ jobs:
         rep: [1, 2, 3]
         gap: ["1000", "5000"]
         dir: [send, recv]
-        kind: [final]
+        kind: [mem]
         exclude:
-          - { program: rest, gap: "5000" }
           - { program: messaging-mysql, gap: "1000" }
           - { program: messaging-redis, gap: "5000" }
           - { program: messaging-memory, gap: "5000" }
