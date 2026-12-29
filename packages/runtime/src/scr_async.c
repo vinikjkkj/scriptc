@@ -2586,16 +2586,62 @@ static unsigned scr_keep_events = 0;                       /* events in a row, u
 static bool scr_keep_counted = false;                      /* what follows the last pause is already counted */
 static size_t scr_keep_bytes_at = 0, scr_keep_bytes_seen = 0; /* scr_net_bytes_in before the last pause, and at the program's last wake */
 
+/* LAB (SCR_LAB_STRETCH=1): one line for each stretch of wakes that reaches SCR_IDLE_KEEP_BUSY_MS: its wall time and process CPU at the first
+ * wake past that, the highest CPU share at any wake past it, and both at its last wake and at the next pause. Nothing here is read by a rule. */
+static int scr_lab_st = -1;
+static struct { double start, last, cpu0, cpu_last, wall300, cpu300, max_share; unsigned wakes; size_t bytes; bool open; } scr_lab_s;
+static double scr_lab_cpu_ms(void) {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0;
+  return (double)ts.tv_sec * 1e3 + (double)ts.tv_nsec / 1e6;
+}
+static void scr_lab_flush(double cpu_next) {
+  if (!scr_lab_s.open || scr_lab_s.wall300 == 0) return;
+  scr_lab_s.open = false;
+  fprintf(stderr, "[stretch] start=%.0f end=%.0f wall300=%.1f cpu300=%.1f maxShare=%.1f wall=%.1f cpu=%.1f cpuNext=%.1f wakes=%u bytes=%zu\n",
+          scr_lab_s.start, scr_lab_s.last, scr_lab_s.wall300, scr_lab_s.cpu300, scr_lab_s.max_share, scr_lab_s.last - scr_lab_s.start,
+          scr_lab_s.cpu_last - scr_lab_s.cpu0, cpu_next - scr_lab_s.cpu0, scr_lab_s.wakes, scr_lab_s.bytes);
+}
+static void scr_lab_atexit(void) { scr_lab_flush(scr_lab_cpu_ms()); }
+static void scr_lab_wake(double now, bool pause, size_t bytes) {
+  if (scr_lab_st < 0) {
+    const char *v = getenv("SCR_LAB_STRETCH");
+    scr_lab_st = v != NULL && v[0] == '1';
+    if (scr_lab_st) atexit(scr_lab_atexit);
+  }
+  if (!scr_lab_st) return;
+  double cpu = scr_lab_cpu_ms();
+  if (pause) {
+    scr_lab_flush(cpu);
+    memset(&scr_lab_s, 0, sizeof scr_lab_s);
+    scr_lab_s.start = now;
+    scr_lab_s.cpu0 = cpu;
+    scr_lab_s.open = true;
+  }
+  scr_lab_s.last = now;
+  scr_lab_s.cpu_last = cpu;
+  scr_lab_s.wakes++;
+  scr_lab_s.bytes = bytes;
+  double wall = now - scr_lab_s.start;
+  if (wall >= SCR_IDLE_KEEP_BUSY_MS) {
+    double share = 100.0 * (cpu - scr_lab_s.cpu0) / wall;
+    if (scr_lab_s.wall300 == 0) { scr_lab_s.wall300 = wall; scr_lab_s.cpu300 = cpu - scr_lab_s.cpu0; }
+    if (share > scr_lab_s.max_share) scr_lab_s.max_share = share;
+  }
+}
+
 /* Every seam. The loop reads its sockets before the seam of the same turn, so what was read before a pause is the count of the wake before it. */
 static void scr_keep_seam(double now, bool own) {
   if (own) return;
-  if (scr_keep_wake_ms == 0 || now - scr_keep_wake_ms >= SCR_IDLE_KEEP_PAUSE_MS) {
+  bool pause = scr_keep_wake_ms == 0 || now - scr_keep_wake_ms >= SCR_IDLE_KEEP_PAUSE_MS;
+  if (pause) {
     scr_keep_counted = false;
     scr_keep_bytes_at = scr_keep_bytes_seen;
     scr_keep_busy_ms = now;
   }
   scr_keep_wake_ms = now;
   scr_keep_bytes_seen = scr_net_bytes_in;
+  scr_lab_wake(now, pause, scr_net_bytes_in - scr_keep_bytes_at);
   if (now - scr_keep_busy_ms >= SCR_IDLE_KEEP_BUSY_MS || scr_net_bytes_in - scr_keep_bytes_at > SCR_IDLE_KEEP_BYTES_MAX) {
     scr_keep_events = 0;
     return;
