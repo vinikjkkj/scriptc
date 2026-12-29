@@ -2648,7 +2648,18 @@ static void scr_text_drop_again(double now) {
   if (scr_td_state == 1 && scr_text_drop_first_done) scr_text_drop_run(now, 0);
 }
 
+/* LAB: with SCR_LAB_DROPS set, one line per drop with the monotonic clock in seconds. */
+static void scr_lab_drop(const char *what) {
+  static int on = -1;
+  if (on < 0) on = getenv("SCR_LAB_DROPS") != NULL;
+  if (!on) return;
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  fprintf(stderr, "LABDROP %s %.3f\n", what, (double)t.tv_sec + (double)t.tv_nsec / 1e9);
+}
+
 static void scr_text_drop_run(double now, long flt) {
+  scr_lab_drop("text");
   bool stat = scr_td_stat;
   size_t before = stat ? scr_text_scan(false) : 0;
   size_t maps = scr_text_scan(true);
@@ -2767,6 +2778,7 @@ static void scr_rom_hold(double now) {
 }
 
 static void scr_rom_drop(double now) {
+  scr_lab_drop("rom");
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
   (void)dl_iterate_phdr(scr_rom_object, &pg);
   scr_rom_dirty = false;
