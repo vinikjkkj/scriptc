@@ -7,7 +7,7 @@ export function genShape(seed, r) {
   const tags = new Set();
   const note = (t) => tags.add(t);
   const ANY = "/** @type {any} */ ";
-  const kind = ["inst", "ctor", "bytes", "fnval", "asuintn", "freshbuf"][seed % 6];
+  const kind = ["inst", "ctor", "bytes", "fnval", "asuintn", "freshbuf", "optfield", "rows", "fromdyn"][seed % 9];
   note(`new:${kind}`);
   top.push(`let B${S} = 0; let G${S} = 0; let mv${S} = 1;`);
 
@@ -15,6 +15,9 @@ export function genShape(seed, r) {
   let pool;
   let hints = null;
   let restore = "";
+  // the newer kinds: what the caller does with each result, and whether a change also sits in the loop between two calls
+  let after = "";
+  let midLoop = false;
   const tried = (code) => `try { ${code} } catch (e) { B${S}++; }`;
   const body = [];
 
@@ -144,6 +147,100 @@ export function genShape(seed, r) {
       note("freshbuf:returned");
       body.push(`return { v: s + b.length, n: b };`);
     }
+  } else if (kind === "optfield") {
+    // a key field that delete could remove: deleted, set again, set to undefined, shadowed by an own key
+    const F = r.pick(["1", "0", "-0", "'x'", "undefined"]);
+    top.push(`class O${S} { constructor(t, n) { this.t = t; this.n = n; } }`);
+    for (let i = 0; i < 3; i++) {
+      top.push(`${ANY}const h${i}${S} = new O${S}('a', ${i < 2 ? F : r.pick([F, "2", "undefined"])});`);
+    }
+    const setup = [];
+    for (let i = 0; i < 3; i++) if (r.chance(0.7)) setup.push(`h${i}${S}.extra${i} = ${i};`);
+    if (r.chance(0.25)) {
+      note("optfield:startDeleted");
+      setup.push(tried(`delete h0${S}.n;`), tried(`delete h1${S}.n;`));
+    }
+    top.push(`function setup${S}() { ${setup.join(" ")} }`);
+    const h = () => `h${r.pick([0, 0, 1, 1, 2])}${S}`;
+    const between = [
+      ["delete", () => `delete ${h()}.n;`],
+      ["deleteSet", () => { const o = h(); return `delete ${o}.n; ${o}.n = ${r.pick([F, "5"])};`; }],
+      ["setUndefined", () => `${h()}.n = undefined;`],
+      ["setBack", () => `${h()}.n = ${F};`],
+      ["set", () => `${h()}.n = ${r.pick(["5", "-0", "0", "'y'"])};`],
+      ["shadow", () => { const o = h(); return `delete ${o}.n; Object.defineProperty(${o}, 'n', { value: ${r.pick([F, "6"])}, writable: true, enumerable: ${r.chance(0.5)}, configurable: true });`; }],
+      ["shadowGetter", () => { const o = h(); return `delete ${o}.n; Object.defineProperty(${o}, 'n', { get() { G${S}++; return 4; }, configurable: true });`; }],
+    ];
+    for (const [name, c] of between) changes.push(() => { note(`optfield:between:${name}`); return tried(c()); });
+    hints = [`h0${S}`, `h1${S}`, `h0${S}`, `h1${S}`, `h2${S}`].slice(0, 2 + r.int(4));
+    pool = [r.pick(["''", "'1'", "1"]), r.pick(["-1", "true", "'ab'"])];
+    midLoop = true;
+    body.push(`let s = typeof x + h.t;`, `s += typeof h.n;`, `s += h.n;`, `if (Object.is(h.n, -0)) { s += 'neg'; }`);
+    if (r.chance(0.2)) {
+      note("optfield:in");
+      body.push(`s += 'n' in h;`);
+    }
+  } else if (kind === "rows") {
+    // the remembered member row: several classes alternating at one site, some with the name in another place or not a plain field
+    const names = ["a", "b", "c", "d", "e"].slice(0, 1 + r.int(5));
+    const nc = 2 + r.int(4);
+    note(`rows:pairs:${nc * names.length > 8 ? "over8" : "upTo8"}`);
+    for (let k = 0; k < nc; k++) {
+      const order = names.slice(k % names.length).concat(names.slice(0, k % names.length));
+      const odd = k > 1 ? r.pick(["none", "getter", "method", "missing"]) : "none";
+      if (odd !== "none") note(`rows:${odd}`);
+      const own = odd === "none" ? order : order.slice(1);
+      const pad = Array.from({ length: r.pick([0, 0, 12]) }, (_, j) => `this.p${j} = ${j};`).join(" ");
+      const member = odd === "getter" ? ` get ${order[0]}() { G${S}++; return ${k}; }` : odd === "method" ? ` ${order[0]}() { return ${k}; }` : "";
+      top.push(`class R${k}${S} { constructor() { ${pad} ${own.map((n) => `this.${n} = '${n}${k}';`).join(" ")} }${member} }`);
+      top.push(`${ANY}const i${k}${S} = new R${k}${S}();`);
+    }
+    top.push(`${ANY}const j0${S} = new R0${S}();`);
+    const all = [...Array.from({ length: nc }, (_, k) => `i${k}${S}`), `j0${S}`];
+    const setup = all.filter(() => r.chance(0.7)).map((o, i) => `${o}.extra${i} = ${i};`);
+    top.push(`function setup${S}() { ${setup.join(" ")} }`);
+    const h = () => r.pick([`i0${S}`, `i1${S}`, `j0${S}`, `i0${S}`, r.pick(all)]);
+    const n = () => r.pick(names);
+    const between = [
+      ["ownKey", () => `${h()}.late = 1;`],
+      ["set", () => `${h()}.${n()} = 'w';`],
+      ["delete", () => `delete ${h()}.${n()};`],
+      ["shadow", () => { const o = h(); const k = n(); return `delete ${o}.${k}; ${o}.${k} = 'z';`; }],
+      ["ownGetter", () => `Object.defineProperty(${h()}, '${n()}', { get() { G${S}++; return 'g'; }, configurable: true });`],
+    ];
+    for (const [name, c] of between) changes.push(() => { note(`rows:between:${name}`); return tried(c()); });
+    hints = r.chance(0.5) ? [`i0${S}`, `i1${S}`, `j0${S}`] : all;
+    pool = [r.pick(["''", "'1'", "1"]), r.pick(["-1", "true", "'ab'"])];
+    midLoop = true;
+    body.push(`let s = typeof x;`, ...names.map((k) => `s += typeof h.${k} === 'function' ? 'fn' : h.${k};`));
+  } else if (kind === "fromdyn") {
+    // Buffer.from over an untyped value: the source changes between two equal calls, or the caller writes the returned buffer
+    top.push(`${ANY}const arr${S} = [1, 2, 3];`, `${ANY}const bufs${S} = Buffer.from('cd');`, `${ANY}const u8s${S} = new Uint8Array([3, 4]);`);
+    top.push(`${ANY}const obj${S} = { s: 'xy', a: arr${S} };`);
+    top.push(`${ANY}const srcs${S} = { a: arr${S}, b: bufs${S}, c: u8s${S}, d: 'xy', e: obj${S}.a };`);
+    const source = r.pick(["table", "table", "argument", "string"]);
+    note(`fromdyn:${source}`);
+    const written = r.chance(0.5);
+    if (written) note("fromdyn:callerWrites");
+    if (source === "table") {
+      pool = [r.pick(["'a'", "'b'", "'c'"]), r.pick(["'a'", "'b'", "'c'", "'d'", "'e'"])];
+      body.push(`const v = srcs${S}[x];`, `const b = Buffer.from(v);`);
+    } else if (source === "argument") {
+      pool = [`arr${S}`, "'ab'", `[5, 6]`, `arr${S}`];
+      body.push(`const b = Buffer.from(x);`);
+    } else {
+      pool = ["'ab'", "''", "'q'", "'6364'"];
+      body.push(r.chance(0.5) ? `const b = Buffer.from(x);` : `const b = Buffer.from(x, ${r.pick(["'utf8'", "'hex'", "'base64'"])});`);
+    }
+    body.push(`let s = typeof x + b.length + ':' + b[0] + ':' + b[1];`);
+    if (written) {
+      after = `if (out[i].b.length > 0) { out[i].b[0] = out[i].b[0] + 1; }`;
+      body.push(`return { v: s, n: mv${S}, b: b };`);
+    }
+    for (const [name, c] of [["arr", `arr${S}[0]++;`], ["arrPush", `arr${S}.push(9);`], ["buf", `bufs${S}[0]++;`], ["u8", `u8s${S}[0]++;`], ["tableSet", `srcs${S}.a = [7];`]]) {
+      changes.push(() => { note(`fromdyn:between:${name}`); return c; });
+    }
+    midLoop = true;
   } else {
     top.push(`${ANY}const buf${S} = Buffer.from('ab');`, `${ANY}const u8${S} = new Uint8Array([97, 98]);`);
     const prim = [r.pick(["'ab'", "''", "1", "'97'"]), r.pick(["'ab'", "-1", "97", "'a'"])];
@@ -163,20 +260,26 @@ export function genShape(seed, r) {
   const hs = hints ? Array.from({ length: len }, () => r.pick(r.chance(0.8) ? fewH : hints)) : null;
   let items = src;
   let at = "src[i]";
-  if (r.chance(0.3)) {
+  if (r.chance(midLoop ? 0.4 : 0.3)) {
     note("elementGetter");
     const j = r.int(len);
     const change = r.pick(changes)();
     items = src.map((v, i) => (i === j ? `{ get v() { ${change} return ${v}; } }` : `{ v: ${v} }`));
     at = "src[i].v";
   }
+  let mid = "";
+  if (midLoop && r.chance(0.6)) {
+    note("midLoopChange");
+    mid = `if (i === ${1 + r.int(len - 1)}) { ${r.pick(changes.slice(1))()} }`;
+  }
+  const extraSeen = after ? ` + ',' + (out[j].b ? out[j].b[0] + '/' + out[j].b.length : '')` : "";
   top.push(
     [`function run${S}(/** @type {any} */ src, /** @type {any} */ hs) {`, `  ${ANY}const out = [];`,
-      `  for (let i = 0; i < src.length; i++) { out[i] = f${S}(${at}${hints ? ", hs[i]" : ""}); }`,
-      `  ${ANY}const seen = [];`, `  for (let j = 0; j < out.length; j++) { seen.push(out[j].v + ',' + out[j].n); }`, `  return seen.join(';');`, `}`].join("\n"),
+      `  for (let i = 0; i < src.length; i++) { out[i] = f${S}(${at}${hints ? ", hs[i]" : ""}); ${after} ${mid} }`,
+      `  ${ANY}const seen = [];`, `  for (let j = 0; j < out.length; j++) { seen.push(out[j].v + ',' + out[j].n${extraSeen}); }`, `  return seen.join(';');`, `}`].join("\n"),
   );
   const main = [`function main${S}() {`, `try {`];
-  if (kind === "inst") main.push(`  setup${S}();`);
+  if (kind === "inst" || kind === "optfield" || kind === "rows") main.push(`  setup${S}();`);
   for (let round = 0; round < 3; round++) {
     main.push(`  { ${ANY}const src = [${items.join(", ")}]; ${ANY}const hs = [${hs ? hs.join(", ") : ""}];`,
       `    try { console.log('${seed} r${round} ' + run${S}(src, hs)); } catch (e) { console.log('${seed} r${round} threw ' + e.message); } }`);
