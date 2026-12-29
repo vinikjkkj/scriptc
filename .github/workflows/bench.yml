@@ -105,7 +105,7 @@ jobs:
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
   build:
-    name: build ${{ matrix.program }}
+    name: build ${{ matrix.program }} ${{ matrix.side }}
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -113,6 +113,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        side: [base, cand]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -134,13 +135,8 @@ jobs:
             tests/perf/dyncensus
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ matrix.side == 'base' && inputs.base || inputs.target }}
           path: wt
-      - uses: actions/checkout@v4
-        if: ${{ inputs.base != '' }}
-        with:
-          ref: ${{ inputs.base }}
-          path: wt-base
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
@@ -183,17 +179,10 @@ jobs:
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
-      - name: Lab keep the generated C
-        run: gzip -c bench-work/out/cand/*.c > bench-work/out/cand/program.c.gz; ls -l bench-work/out/cand
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pace-${{ matrix.program }}-c
-          path: bench-work/out/cand/program.c.gz
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: pace-${{ matrix.program }}-bin
+          name: pace-${{ matrix.program }}-bin-${{ matrix.side }}
           path: |
             bench-work/out/cand/*.bin
           if-no-files-found: error
@@ -208,10 +197,13 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1]
+        rep: [1, 2, 3, 4, 5, 6]
         gap: ["1000"]
         dir: [send, recv]
-        kind: [vg, strace, perf]
+        kind: [ab]
+        include:
+          - { program: rest, rep: 1, gap: "1000", dir: send, kind: perf }
+          - { program: rest, rep: 1, gap: "1000", dir: recv, kind: perf }
     services:
       redis:
         image: redis:8
@@ -298,8 +290,32 @@ jobs:
           perf --version
       - uses: actions/download-artifact@v4
         with:
-          name: pace-${{ matrix.program }}-bin
+          name: pace-${{ matrix.program }}-bin-base
+          path: bench-work/out/base
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-bin-cand
           path: bench-work/out/cand
+      - name: Lab calloc shim
+        run: |
+          cat > zalloc.c <<'C'
+          #include <stddef.h>
+          #include <string.h>
+          #include <unistd.h>
+          extern void *__libc_calloc(size_t, size_t);
+          extern void *__libc_malloc(size_t);
+          __attribute__((constructor)) static void on(void) { (void)!write(2, "zalloc: on\n", 11); }
+          void *calloc(size_t a, size_t b) {
+            size_t n;
+            if (__builtin_mul_overflow(a, b, &n) || n > 1032) return __libc_calloc(a, b);
+            void *p = __libc_malloc(n);
+            if (p) memset(p, 0, n);
+            return p;
+          }
+          C
+          gcc -O2 -fno-builtin -shared -fPIC -o "$GITHUB_WORKSPACE/zalloc.so" zalloc.c
+          objdump -d --no-show-raw-insn "$GITHUB_WORKSPACE/zalloc.so" | awk '/<calloc>:/,/^$/' | grep -E 'call' || true
+          chmod +x bench-work/out/base/*.bin bench-work/out/cand/*.bin
       - name: Lab tools (valgrind, strace, perf)
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q valgrind strace linux-tools-common "linux-tools-$(uname -r)"
@@ -311,6 +327,8 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: run
+          ZALLOC: ${{ github.workspace }}/zalloc.so
+          BIN_BASE_DIR: ${{ github.workspace }}/bench-work/out/base
           REP: ${{ matrix.rep }}
           LAB_GAP: ${{ matrix.gap }}
           LAB_DIR: ${{ matrix.dir }}

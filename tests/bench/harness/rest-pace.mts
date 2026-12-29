@@ -47,7 +47,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [exe]
+    const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : [KIND === 'ab' && arm !== 'cand' ? `${process.env.BIN_BASE_DIR}/${exe.split('/').pop()}` : exe]
     if (KIND === 'vg' && arm !== 'node') cmd.unshift('valgrind', '--tool=callgrind', '--instr-atstart=no', `--callgrind-out-file=${OUT}/cg.${arm}`)
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
@@ -58,6 +58,7 @@ async function run(arm: string) {
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (l.startsWith('zalloc:')) console.log(`${l} [${arm}]`)
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) {
@@ -133,7 +134,7 @@ async function run(arm: string) {
     await sleep(idleS * 1000)
     const idle1 = sample()
 
-    const winS = KIND === 'ctl' ? 40 : GAP >= 5000 ? 150 : 120
+    const winS = KIND === 'ctl' ? 40 : GAP >= 5000 || KIND === 'ab' ? 150 : 120
     firstContact = 0
     const before = inbound
     window = 'pace'
@@ -181,8 +182,10 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'strace' || KIND === 'perf' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+if (KIND === 'ab') for (const [k, e] of [['base', {}], ['base2', {}], ['cand', {}], ['zbase', { LD_PRELOAD: process.env.ZALLOC! }]] as [string, Record<string, string>][]) ENVS[k] = { ...OFF, ...e }
+const rot = ['base', 'cand', 'base2', 'zbase']
+const arms = KIND === 'ab' ? rot.slice(REP % 4).concat(rot.slice(0, REP % 4)) : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'strace' || KIND === 'perf' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
+for (const a of KIND === 'ab' || REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)

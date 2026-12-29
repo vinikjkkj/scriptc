@@ -42,8 +42,8 @@ function sample(pid) {
 }
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
-  const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
-  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
+  const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(KIND === 'ab' ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
+  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [globalThis.binOf ? globalThis.binOf(arm) : bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
@@ -59,7 +59,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       }
       const m = l.match(/^\[(heaptrim\] window|romdrop|textdrop|idlecollect)/)
       if (m) { if (cur) { const k = `${cur}:${m[1].replace('] window', '')}`; r.lines[k] = (r.lines[k] ?? 0) + 1 } }
-      else if (/error|timeout/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
+      else if (/error|timeout|zalloc/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
     }
   })
   p.stdout.on('data', (d) => {
@@ -106,11 +106,20 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   } else console.log(`RUN ${arm}: exit=${code} NO pace window`)
   return r
 }
+if (KIND === 'ab') {
+  const none = ENVS.none
+  for (const [k, e] of [['base', {}], ['base2', {}], ['cand', {}], ['zbase', { LD_PRELOAD: process.env.ZALLOC }]]) ENVS[k] = { ...none, ...e }
+  const base = `${process.env.BIN_BASE_DIR}/${bin.split('/').pop()}`
+  globalThis.binOf = (arm) => (arm === 'cand' ? bin : base)
+}
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
-if (KIND === 'perf') {
+if (KIND === 'ab') {
+  const base4 = ['base', 'cand', 'base2', 'zbase']
+  for (const a of base4.slice(REP % 4).concat(base4.slice(0, REP % 4))) runs.push(await run(a, { idle: 0, win: 150, after: 5 }))
+} else if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
   for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
