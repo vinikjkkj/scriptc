@@ -19,3 +19,7 @@ const marker = { "_@ord@regId": "a user key", regId: 4, prev: [4], "__ord@": 1, 
 show("marker", marker as unknown as Session);
 const exact = { regId: 5, prev: [5] };
 show("exact", exact);
+const open: Record<string, unknown> = { a: 1, regId: 6, prev: [6], b: 2 };
+delete open["a"];
+open["a"] = 3;
+show("reopened", open as unknown as Session);
