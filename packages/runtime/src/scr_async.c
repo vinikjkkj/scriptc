@@ -2767,7 +2767,7 @@ static void scr_lab_record(void) {
   scr_lab_pending = true;
   scr_lab_end("record", t0, present, total);
 }
-/* LAB: SCR_LAB_WAKE=1 restarts the text drop's timer and fault count at the first descriptor wake after a quiet drop; 2 = and no fault trigger
+/* LAB: SCR_LAB_WAKE=1 restarts the text drop's timer and fault count at the first seam after a wake that follows a quiet drop; 2 = and no fault trigger
  * until the timer is due again. SCR_LAB_ROMQ=ms: the quiet drop's wait. */
 static int scr_lab_wake_mode = -1;
 static void scr_lab_wake(void) {
@@ -4613,6 +4613,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     { extern void scr_layout_prof_idle(double now); scr_layout_prof_idle(now); } /* a new recording window when one is due */
 #endif
 #if defined(__linux__) && defined(__GLIBC__)
+    if (!scr_rom_own_wake && !scr_rom_fresh) scr_lab_wake(); /* a wake that runs program code: before the tick */
     scr_text_drop_tick(now);
     scr_rom_seam(now);
 #endif
@@ -4780,7 +4781,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       if (wait > 1e9) wait = 1e9; /* poll takes int ms */
 #if defined(__linux__) && defined(__GLIBC__)
       int lab_n = poll(fds, (nfds_t)nfds, (int)(wait + 0.999));
-      if (lab_n > 0) { scr_lab_wake(); scr_lab_populate(); }
+      if (lab_n > 0) scr_lab_populate();
       if (scr_lab_why())
         fprintf(stderr, "[why] t=%.0f wake fds=%d wait=%.0f quiet=%d idle=%d timer=%d net=%d pool=%d kids=%d ev=%d\n", scr_now_ms(), lab_n, wait, due == quiet_due,
                 due == idle_due, scr_ntimers > 0 && due == scr_timers[0].deadline_ms, nfds > 0 && net && fds[evw ? nev : 0].revents != 0, pool, kids, evw);
