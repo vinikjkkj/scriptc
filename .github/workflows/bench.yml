@@ -209,8 +209,8 @@ jobs:
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
         rep: [1, 2, 3, 4]
-        gap: ["1000"]
-        dir: [send]
+        gap: ["1000", "5000"]
+        dir: [recv]
         kind: [perf]
     services:
       redis:
