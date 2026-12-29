@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { analyze, buildTargetPlatform, compile, compileC, compileKept, compileLibrary, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources } from "@scriptc/compiler";
+import { analyze, buildTargetPlatform, compile, compileC, compileKept, compileLibrary, buildRecorder, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources, type UnitStore } from "@scriptc/compiler";
 import { defaultExecutableName } from "./paths.js";
-import { runProfiling, splitArgv } from "./pgo.js";
+import { runProfiling, splitArgv, type ProfilingResult } from "./pgo.js";
 
 const USAGE = `scriptc — TypeScript/JavaScript to native executables (experimental)
 
@@ -376,6 +376,7 @@ async function main(): Promise<number> {
 
   interface BuildOverrides {
     outPath?: string;
+    unitStore?: UnitStore;
     layoutProfile?: boolean;
     /** `null`: no order file at all (not even the beside-the-entry one). */
     layoutOrder?: string | null;
@@ -416,6 +417,7 @@ async function main(): Promise<number> {
       dynamic: values.dynamic,
       ...(values["layout-profile"] || ov.layoutProfile ? { layoutProfile: true } : {}),
       ...(layoutOrderPath !== undefined ? { layoutOrder: layoutOrderPath } : {}),
+      ...(ov.unitStore !== undefined ? { unitStore: ov.unitStore } : {}),
       ...(backend !== undefined ? { backend } : {}),
       ...(npmStatic !== undefined ? { npmStatic } : {}),
       ...(ffiProfilePath !== undefined ? { ffiProfilePath } : {}),
@@ -507,30 +509,60 @@ async function main(): Promise<number> {
     const work = mkdtempSync(join(tmpdir(), "scriptc-pgo-"));
     const profBin = `${outPath}.pgo-prof`;
     const profilePath = join(work, "profile.txt");
-    try {
-      process.stderr.write(`pgo: 1/4 instrumented build\n`);
-      await build({ outPath: profBin, layoutProfile: true, layoutOrder: null });
-      process.stderr.write(`pgo: 2/4 profiling run: ${runCmd}\n`);
-      const run = await runProfiling({ argv, cwd: dirname(input), bin: profBin, profilePath, pidPath: join(work, "pid"), signal: signalRe, timeoutMs: timeoutS * 1000 }).catch(
-        (e: unknown) => fail(e instanceof Error ? e.message : String(e)),
-      );
+    const runOptions = { argv, cwd: dirname(input), profilePath, pidPath: join(work, "pid"), signal: signalRe, timeoutMs: timeoutS * 1000 };
+    /** What both paths do with a finished run: judge it, write the order file, link the ordered binary. */
+    const finish = async (run: ProfilingResult, steps: number, unitStore?: UnitStore): Promise<number> => {
       if (signalRe !== null && !run.signalled) {
         fail(`--pgo-signal ${JSON.stringify(sig)} never matched a line of the command's output (or the profiled program never started), so no epoch signal was sent. ` +
           `Fix the pattern, or use --pgo-no-signal for a single-epoch profile.`);
       }
       if (!run.timedOut && run.exitCode !== 0) fail(`--pgo-run exited with status ${run.exitCode}; the profile of a failed run is not trusted`);
       if (run.timedOut) process.stderr.write(`pgo: the run reached --pgo-timeout (${timeoutS}s) and was stopped; its profile is used\n`);
-      process.stderr.write(`pgo: 3/4 order file ${orderOut}\n`);
+      process.stderr.write(`pgo: ${steps - 1}/${steps} order file ${orderOut}\n`);
       const profile = readFileSync(profilePath, "utf8");
       const text = layoutOrderFromProfile(profBin, profile);
       const refusal = poorOrderRefusal(profile, text, orderOut);
       if (refusal !== null) fail(refusal);
       writeFileSync(orderOut, existsSync(orderOut) ? mergeLayoutOrder(text, readFileSync(orderOut, "utf8"), definedFunctionNames(profBin)) : text);
-      process.stderr.write(`pgo: 4/4 ordered build\n`);
-      const finalBinary = await build({ layoutOrder: orderOut });
+      process.stderr.write(`pgo: ${steps}/${steps} ordered ${unitStore === undefined ? "build" : "link"}\n`);
+      const compiledBefore = unitStore?.compiled ?? 0;
+      const finalBinary = await build({ layoutOrder: orderOut, ...(unitStore === undefined ? {} : { unitStore }) });
+      if (unitStore !== undefined) {
+        const again = unitStore.compiled - compiledBefore;
+        process.stderr.write(`pgo: ${unitStore.reused} program unit(s) linked from the first build, ${again} compiled again` +
+          (again === 0 ? "" : " (no linker here can order, so the order is applied to the program text)") + `\n`);
+      }
       process.stderr.write(`scriptc: layout order applied: ${orderOut}\n`);
       process.stdout.write(`${finalBinary}\n`);
       return 0;
+    };
+    const profileRun = (bin: string, extraEnv: Record<string, string> = {}): Promise<ProfilingResult> =>
+      runProfiling({ ...runOptions, bin, env: extraEnv });
+    try {
+      // The recorder path: build once, watch the plain program from outside, link again in the recorded order.
+      const recorder = await buildRecorder(work);
+      let why = "refusal" in recorder ? recorder.refusal : null;
+      if ("path" in recorder) {
+        const unitStore: UnitStore = { dir: join(work, "units"), compiled: 0, reused: 0 };
+        process.stderr.write(`pgo: 1/3 build\n`);
+        await build({ outPath: profBin, layoutOrder: null, unitStore });
+        process.stderr.write(`pgo: 2/3 profiling run, recorded from outside: ${runCmd}\n`);
+        // The command gets the recorder as {bin}; it starts the program itself.
+        const plant = process.env["SCRIPTC_PGO_PLANT"] === "midway" ? { SCR_RECORD_PLANT: "midway" } : {};
+        const run = await profileRun(recorder.path, { SCR_RECORD_TARGET: profBin, ...plant }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
+        const status = existsSync(`${profilePath}.status`) ? readFileSync(`${profilePath}.status`, "utf8").trim() : null;
+        if (!(run instanceof Error) && status === "attached") return await finish(run, 3, unitStore);
+        // No status: the command never started the program, which is the command's error on either path.
+        if (status === null) fail(run instanceof Error ? run.message : `--pgo-run: the command did not start {bin} (or $SCR_PGO_BIN)`);
+        why = status === "attached" ? "it did not finish its record" : status.replace(/^failed: /, "");
+        rmSync(profilePath, { force: true });
+      }
+      process.stderr.write(`pgo: the recorder cannot be used here (${why}); instrumented build instead\n`);
+      process.stderr.write(`pgo: 1/4 instrumented build\n`);
+      await build({ outPath: profBin, layoutProfile: true, layoutOrder: null });
+      process.stderr.write(`pgo: 2/4 profiling run: ${runCmd}\n`);
+      const run = await profileRun(profBin).catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
+      return await finish(run, 4);
     } finally {
       rmSync(profBin, { force: true });
       rmSync(work, { recursive: true, force: true });
