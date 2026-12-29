@@ -165,8 +165,13 @@ static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
   if (v->kind != SCR_DYN_OBJINST) return NULL;
   const ScrDynClass *cls = v->v.inst.cls;
   if (cls->vt) return NULL; /* a hierarchy: the row of the static class need not be the one a read finds */
+  /* A read looks in the instance's property table first. The marker a declared field leaves there (its place in the key order) is no value;
+   * any other row under the name would answer the read, so it is not judged here. */
   const ScrDyn *props = scr_dyn_objinst_props_table(v);
-  if (props != NULL) return NULL;
+  if (props != NULL) {
+    const ScrDynEntry *p = scr_dyn_props_find(props, name->data, name->len);
+    if (p != NULL && (p->plain_prop || p->value->kind != SCR_DYN_ARR || p->value->v.arr.len != 6)) return NULL;
+  }
   const ScrDynClassMember *row = NULL;
   for (size_t i = 0; i < cls->nmembers; i++) {
     const ScrDynClassMember *m = &cls->members[i];
@@ -174,7 +179,7 @@ static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
     if (row != NULL) return NULL;
     row = m;
   }
-  if (row == NULL || row->get == NULL || row->call != NULL || (row->accl & 1) != 0) return NULL;
+  if (row == NULL || row->get == NULL || row->call != NULL || row->value != NULL || row->enumerable == 4 || (row->accl & 1) != 0) return NULL;
   return row->get(v->v.inst.o);
 }
 

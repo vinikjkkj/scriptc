@@ -9,6 +9,14 @@ class Typed {
     this.unsigned = unsigned;
   }
 }
+// The hints are instances that also hold a property of their own, as a server's column descriptions do.
+class Column {
+  constructor(columnType, flags, name) {
+    this.columnType = columnType;
+    this.flags = flags;
+    this[name] = 'id';
+  }
+}
 const BYTES = { 3: 4, 8: 8 };
 const UP = new Set([3, 8]);
 function hinted(x, type, unsigned) {
@@ -46,4 +54,4 @@ function run(src, hints) {
   }
   console.log(seen.join('\n'));
 }
-run(['', '', -1, '', '', -1, 7, 'u', -1], [{ columnType: 253, flags: 0 }, { columnType: 253, flags: 0 }, { columnType: 8, flags: 0 }]);
+run(['', '', -1, '', '', -1, 7, 'u', -1], [new Column(253, 0, 'db'), new Column(253, 0, 'db'), new Column(8, 0, 'table')]);

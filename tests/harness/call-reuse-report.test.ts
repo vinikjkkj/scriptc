@@ -1,5 +1,6 @@
 /* SCRIPTC_CALLREUSE=report (ir/call-reuse.ts): the analysis names the loop sites whose shape allows an earlier call result, and why the others miss.
  * The misses are the positive control of the qualifying ones: the same programs, one thing done with a result that the shape forbids. */
+import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -8,6 +9,17 @@ import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
 
 const corpus = join(import.meta.dirname, "../corpus");
+
+/** Where the last report() left its binary. */
+let binary = "";
+
+/** The reuse counters of the run of the last compiled row: a site that never hands out a result is a failure nobody sees in the output. */
+function hits(): number {
+  const r = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
+  const m = /scriptc callreuse: find=\d+ hit=(\d+) /.exec(r.stderr);
+  console.log(r.stderr);
+  return m === null ? -1 : Number(m[1]);
+}
 
 async function report(row: string): Promise<string[]> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
@@ -21,7 +33,8 @@ async function report(row: string): Promise<string[]> {
     return true;
   });
   try {
-    const r = await compile(entry, { outPath: join(dir, exeName("m")), outDir: dir, backend: "c" });
+    binary = join(dir, exeName("m"));
+    const r = await compile(entry, { outPath: binary, outDir: dir, backend: "c" });
     if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   } finally {
     spy.mockRestore();
@@ -75,6 +88,10 @@ describe("call reuse report", () => {
     const lines = await report("28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs");
     expect(sites(lines, "qualifies")).toHaveLength(1);
     expect(lines.filter((l) => l.startsWith("CALLREUSE summary sites=1 "))).toHaveLength(1);
+  });
+  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs"])("report: the run of %s hands out earlier results", async (row) => {
+    await report(row);
+    expect(hits()).toBeGreaterThan(0);
   });
   test("report keys an argument read by name on those values", async () => {
     const lines = await report("28371-the-hinted-integer-shape-gives-the-same-values");

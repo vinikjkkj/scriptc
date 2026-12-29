@@ -3,7 +3,7 @@
 
 if (process.argv.length > 99) console.log(new Function(process.argv[99])());
 function conv(x) {
-  return { v: x + 1 };
+  return { v: x + 1, plain: x.constructor === Object };
 }
 
 function run(src) {

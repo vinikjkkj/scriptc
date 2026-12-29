@@ -67,7 +67,9 @@ const LIB = new Set([
   "big.asUintN", "big.asIntN", "big.cmp", "big.fromF64", "big.fromStr", "big.neg", "big.add", "big.sub", "big.mul", "big.shl", "big.shr", "big.str", "big.toF64",
   "math.floor", "math.min", "math.max", "math.round", "math.abs", "math.ceil", "math.trunc",
   "number.isInteger", "number.isNaN", "number.isSafeInteger", "number.isFinite", "num.fromString", "num.parseInt", "num.isUndef", "num.canon", "num.undef",
-  "str.isAbsent", "string.fromCharCode", "sym.isSym", "sym.dynGet", "sym.dynGetOpt", "sym.anyHasOwn",
+  "str.isAbsent", "string.fromCharCode",
+  // a builtin constructor read as a value: one immortal function box each, whatever the program does
+  "dyn.objectCtor", "dyn.builtinCtor", "sym.isSym", "sym.dynGet", "sym.dynGetOpt", "sym.anyHasOwn",
 ]);
 const ARR_READS = new Set(["length", "hasIndex", "hasSlot", "indexOf", "includes", "slice"]);
 const BYTES_READS = new Set(["length", "byteLength", "get", "slice", "subarray", "toString", "readNum", "readNumVar", "equals", "indexOf", "includes", "byteOffset"]);
