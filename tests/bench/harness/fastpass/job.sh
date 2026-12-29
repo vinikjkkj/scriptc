@@ -103,6 +103,12 @@ case "$kind" in
       SCRIPTC_PHASE_TIMES=$O/$a.phases.jsonl SCRIPTC_CACHE_DIR=$O/cache-$a "${pl[@]}" node "${NODEF[@]}" "$(cli "$t")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/$a.log" 2>&1
       echo "arm $a rc=$?"; grep -E '^LABSTOP' "$O/$a.log" | head -1; ledger $a
     done ;;
+  preds) # buildgap: time of every whole-IR predicate and of the steps of the stretch, per phase, no profiler. REP as in gap.
+    lane=nocache; [ "${REP:-1}" = 2 ] && lane=cache
+    python3 "$H/patch-preds.py" "$WT" || exit 1
+    if [ $lane = cache ]; then export SCRIPTC_CACHE_DIR=$O/cache; else export SCRIPTC_NO_CACHE=1; fi
+    node "${NODEF[@]}" --import "$H/preds.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/preds.log" 2>&1
+    echo "preds rc=$?"; grep -E '^PRED' "$O/preds.log" | sed "s|^|$program $BE $lane |"; tail -3 "$O/preds.log" ;;
   gap) # buildgap: the stretch between emission and clang. REP 1 = no cache (what a user runs by default), REP 2 = with SCRIPTC_CACHE_DIR
     lane=nocache; [ "${REP:-1}" = 2 ] && lane=cache
     for prof in 1 0; do
