@@ -44,6 +44,8 @@
  * compiles. The IR name is `%pc<character offset>.<binding name>`, the same
  * shape classNamer already uses for class expressions (`%cx<start>`).
  */
+import { identifierIndexOf } from "./lower-modules.js";
+import { checkedAnswer, MEMO_CHECK } from "../../ir/memo-check.js";
 import * as ts from "../ts7/adapter.js";
 import { BOOL, DYN, F64, STRING, type IrExpr, type IrFunction, type IrLocal, type IrType } from "../../ir/nodes.js";
 import { isJsSourceFile, locOf } from "../program.js";
@@ -90,6 +92,28 @@ function requireSpecOf(L: Lowerer, sym: ts.Symbol): string | null {
  * names, when the checker has already followed the binding to the module. Only a
  * single such declaration in the callee's file counts. */
 function requireSpecOfName(callee: ts.Identifier): string | null {
+  // Through the file's identifier index: it is asked per `new X(...)` callee, and walking the whole file for each is quadratic.
+  const specs: string[] = [];
+  for (const id of identifierIndexOf(callee.getSourceFile()).get(callee.text) ?? []) {
+    const spec = requireSpecDeclaredBy(id);
+    if (spec !== null) specs.push(spec);
+  }
+  const answer = specs.length === 1 ? specs[0]! : null;
+  return MEMO_CHECK === undefined ? answer : checkedAnswer("require-spec", answer, "%planted", () => requireSpecOfNameByWalk(callee));
+}
+
+/** The specifier when `id` is the name of `const <id> = require('spec')`. */
+function requireSpecDeclaredBy(id: ts.Identifier): string | null {
+  const n = id.parent;
+  if (n === undefined || !ts.isVariableDeclaration(n) || n.name !== id) return null;
+  const init = n.initializer;
+  if (init === undefined || !ts.isCallExpression(init) || !ts.isIdentifier(init.expression) || init.expression.text !== "require") return null;
+  const arg = init.arguments[0];
+  return arg !== undefined && ts.isStringLiteralLike(arg) ? arg.text : null;
+}
+
+/** The same answer read by walking the file: what the check mode compares the index against. */
+function requireSpecOfNameByWalk(callee: ts.Identifier): string | null {
   const specs: string[] = [];
   const visit = (n: ts.Node): void => {
     if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.name.text === callee.text &&
