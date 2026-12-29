@@ -48,7 +48,11 @@ jobs:
           python3 - <<'PY'
           import json, os
           out = []
-          for p in os.environ['PROGRAMS'].split():
+          reg = os.environ['TRIAL'] == 'reg'
+          if reg:
+              for rep in range(1, 9):
+                  out.append(dict(program='rest', rep=rep, gap='1000', dir='send', mode='pace', arm='-'))
+          for p in ([] if reg else os.environ['PROGRAMS'].split()):
               for rep in range(1, 6):
                   for gap in ('1000', '5000'):
                       for d in ('send', 'recv'):
@@ -175,6 +179,7 @@ jobs:
           LAB_DIR: ${{ matrix.dir }}
           LAB_MODE: ${{ matrix.mode }}
           LAB_ARM: ${{ matrix.arm }}
+          LAB_REG: ${{ inputs.trial == 'reg' && '12' || '' }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()

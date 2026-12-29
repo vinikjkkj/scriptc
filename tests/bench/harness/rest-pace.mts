@@ -9,6 +9,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { smapsAt } from './smapsat.mjs'
 import { textTiers, tierRow } from './holdmeas.mjs'
+import { createHash } from 'node:crypto'
 import { rotated, sample as meas, map as emap, faults, drop, report } from './ordermeas.mjs'
 
 const exe = process.argv[2]!
@@ -54,6 +55,7 @@ async function run(arm: string) {
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' || tiered ? [HOLD && arm === 'hold' ? process.env.ORD_BIN_S! : process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
+    console.log(`START rest ${DIR} ${GAP} rep=${REP} ${arm} sha=${createHash('sha256').update(readFileSync(cmd[0]!)).digest('hex').slice(0, 12)} at=${new Date().toISOString()} ${cmd[0]}`)
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     let counting = false
@@ -102,7 +104,17 @@ async function run(arm: string) {
     const phone = '5511900000001'
     const reg = new Promise<any>((r) => { pairing = r })
     await req('POST', '/sessions/create?id=s1')
-    const registration = await within(reg, 30000, 'registration pipeline')
+    const asked = Date.now()
+    const registration = await within(reg, 30000, 'registration pipeline').catch((e: unknown) => {
+        console.log(`REGFAIL ${arm} rep=${REP} exited=${exited} after=${Date.now() - asked}ms\nREGFAIL-OUTPUT ${tail}`)
+        if (!process.env.LAB_REG) throw e
+        return null
+    })
+    if (process.env.LAB_REG) {
+        console.log(`REG ${arm} ok=${registration !== null} ms=${Date.now() - asked} exited=${exited}`)
+        app.kill('SIGKILL'); await server.stop().catch(() => {})
+        return { arm, valid: registration !== null, n: 0 }
+    }
     const login = new Promise<any>((r) => { loggedIn = r })
     await server.runPairing(registration, { deviceJid: `${phone}:7@s.whatsapp.net` }, async () => {
         let qr: string | null = null
@@ -261,7 +273,7 @@ async function run(arm: string) {
 const four = ['shipped', 'hold', 'shipped2', 'plain']
 const turned = four.map((_, i) => four[(i + REP - 1) % 4])
 const holdArms = process.env.LAB_MODE === 'silence' ? [process.env.LAB_ARM!] : [...(REP > 4 ? [...turned].reverse() : turned), ...(REP === 1 ? ['node'] : [])]
-const arms = KIND === 'hold' ? holdArms : KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = process.env.LAB_REG ? Array.from({ length: Number(process.env.LAB_REG) }, () => ['plain', 'shipped2', 'hold']).flat() : KIND === 'hold' ? holdArms : KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 || KIND === 'order' || KIND === 'hold' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
