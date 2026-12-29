@@ -24,7 +24,9 @@ const DIR = process.env.LAB_DIR ?? 'send'
 const KIND = process.env.LAB_KIND ?? 'meas'
 const REP = Number(process.env.REP ?? 1)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const within = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> => Promise.race([p, sleep(ms).then(() => { throw new Error(`${what}: not within ${ms} ms`) })]) as Promise<T>
+// LAB (ram10): under lackey the app is two orders of magnitude slower
+const SLOW = Number(process.env.LAB_SLOW ?? 1)
+const within = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> => Promise.race([p, new Promise((_, no) => { setTimeout(() => no(new Error(`${what}: not within ${ms * SLOW} ms`)), ms * SLOW).unref() })]) as Promise<T>
 
 const mysql = createRequire(APPDIR + '/package.json')('mysql2/promise')
 const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' }
@@ -86,7 +88,7 @@ async function run(arm: string) {
         if (r.status !== 200 || j?.ok !== true) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`)
         return j.result
     }
-    const until = async (f: () => Promise<boolean> | boolean, ms: number, what: string) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) throw new Error(`${what}: not within ${ms} ms: ${tail.slice(-1500)}`); await sleep(100) } }
+    const until = async (f: () => Promise<boolean> | boolean, ms: number, what: string) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms * SLOW) throw new Error(`${what}: not within ${ms} ms: ${tail.slice(-1500)}`); await sleep(100) } }
     const sample = () => {
         let ns = 0
         for (const t of readdirSync(`/proc/${app.pid}/task`)) { try { ns += Number(readFileSync(`/proc/${app.pid}/task/${t}/schedstat`, 'utf8').split(' ')[0]) } catch {} }
@@ -119,7 +121,7 @@ async function run(arm: string) {
     const lat: number[] = []
     const send = async (i: number, timed: boolean) => {
         const peer = peers[i % 5]
-        const got = peer.expectMessage({ timeoutMs: 30000 })
+        const got = peer.expectMessage({ timeoutMs: 30000 * SLOW })
         const t = performance.now()
         await req('POST', '/s/s1/message/sendText', { to: peer.jid, text: `pace ${i}` })
         if (timed) lat.push(performance.now() - t)
@@ -132,11 +134,13 @@ async function run(arm: string) {
     await until(async () => (await received()) >= inbound, 30000, 'replies received')
     if (KIND === 'train') {
         console.log('TRAIN-WARM')
-        for (let i = 0; i < 60; i++) { if (i % 2) await recv(i); else await send(i, false); await sleep(i % 10 === 9 ? 2500 : 200) }
+        if (process.env.LAB_PHASE) writeFileSync(process.env.LAB_PHASE, '1')
+        const only = process.env.LAB_ONLY
+        for (let i = 0; i < (only ? 20 : 60); i++) { if (only ? only === 'recv' : i % 2) await recv(i); else await send(i, false); await sleep(i % 10 === 9 ? 2500 : 200) }
         await until(async () => (await received()) >= inbound, 30000, 'train received')
         await sleep(3000)
         await req('POST', '/s/s1/shutdown').catch(() => {})
-        for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
+        for (let i = 0; i < 240 * SLOW && exited === null; i++) await sleep(250)
         if (exited === null) app.kill('SIGTERM') // our own child
         await server.stop()
         console.log(`TRAIN done: exit=${exited} sent=${sent} received=${inbound}`)

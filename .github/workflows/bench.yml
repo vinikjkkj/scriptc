@@ -390,7 +390,7 @@ jobs:
   const:
     name: const ${{ matrix.program }} ${{ matrix.dir }} fa${{ matrix.fa }}
     needs: [plan, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && contains(inputs.extra_env, 'LABCONST') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && contains(inputs.extra_env, 'LABCONST=1') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -679,3 +679,136 @@ jobs:
             bench-work/result-summary.txt
           if-no-files-found: ignore
           retention-days: 14
+
+  reads:
+    name: reads ${{ matrix.program }} ${{ matrix.bin }} ${{ matrix.dir }}
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && contains(inputs.extra_env, 'LABCONST=reads') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        dir: ["send", "recv"]
+        bin: ["plain", "ordered"]
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
+          free -m | sed -n 1,2p
+          df -h / | tail -1
+          uname -r; ldd --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/checkout@v4
+        if: ${{ inputs.base != '' }}
+        with:
+          ref: ${{ inputs.base }}
+          path: wt-base
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Tools (perf for the stacks job)
+        if: ${{ matrix.kind == 'perf' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pace-${{ matrix.program }}-bin-*
+          merge-multiple: true
+          # each artifact holds out/cand/ and artifacts/ below bench-work
+          path: bench-work
+          run-id: ${{ inputs.bin_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Both binaries are there
+        run: |
+          set -eu
+          o=bench-work/out/cand
+          if [ "${{ matrix.program }}" = rest ]; then n=zapo-rest-mysql-${{ inputs.backend }}; else n=${{ matrix.program }}-${{ inputs.backend }}; fi
+          for f in "$o/$n.bin" "$o/$n-ordered.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
+          sha256sum "$o/$n.bin" "$o/$n-ordered.bin"
+          ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
+      - name: Tools (valgrind, lld)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q valgrind lld
+          valgrind --version
+      - name: String merge of the two linkers
+        if: ${{ matrix.program == 'rest' && matrix.bin == 'plain' && matrix.dir == 'send' }}
+        run: |
+          bash benchsrc/tests/bench/harness/mergeprobe.sh
+          readelf -p .comment bench-work/out/cand/zapo-rest-mysql-${{ inputs.backend }}.bin
+      - name: Loaded constant bytes, and the replay
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+          ORDER: reads
+          LAB_BIN_KIND: ${{ matrix.bin }}
+          LAB_DIR: ${{ matrix.dir }}
+        run: bash tests/bench/harness/job.sh "${{ matrix.program }}"

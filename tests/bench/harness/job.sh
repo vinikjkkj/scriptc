@@ -8,6 +8,8 @@
 set -u
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 program=${1:?program}
+# LAB (ram10): ORDER=reads = one lackey run of an earlier binary (reads.sh)
+if [ "${ORDER:-}" = reads ]; then exec bash "$(dirname "${BASH_SOURCE[0]}")/reads.sh" "$program" "$LAB_BIN_KIND" "$LAB_DIR"; fi
 ART=$BENCH_WORK/artifacts; mkdir -p "$ART" "$BENCH_WORK/out" "$BENCH_WORK/result"
 LAB=${WT_DIR:?}
 BACKEND=${BACKEND:-c}; VARIANTS=${VARIANTS:-plain}; VARIANTS=${VARIANTS//,/ }; REPS=${REPS:-3}; LAYOUT=${LAYOUT:-none}
