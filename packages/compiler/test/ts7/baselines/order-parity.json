@@ -22393,6 +22393,42 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28311-direct-undefined-beside-a-conditional-spread.ts": {
+   "order": [
+    "<repo>/tests/corpus/28311-direct-undefined-beside-a-conditional-spread.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28312-undefined-in-a-conditional-arm.ts": {
+   "order": [
+    "<repo>/tests/corpus/28312-undefined-in-a-conditional-arm.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28313-undefined-beside-a-record-spread-and-a-conditional.ts": {
+   "order": [
+    "<repo>/tests/corpus/28313-undefined-beside-a-record-spread-and-a-conditional.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28314-later-writes-after-a-conditional-literal.ts": {
+   "order": [
+    "<repo>/tests/corpus/28314-later-writes-after-a-conditional-literal.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28315-conditional-literal-condition-runs-once.ts": {
+   "order": [
+    "<repo>/tests/corpus/28315-conditional-literal-condition-runs-once.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28316-emitted-event-with-an-undefined-member.ts": {
+   "order": [
+    "<repo>/tests/corpus/28316-emitted-event-with-an-undefined-member.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js": {
    "order": [
     "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js"
