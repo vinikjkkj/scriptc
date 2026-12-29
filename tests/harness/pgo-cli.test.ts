@@ -170,6 +170,36 @@ console.log("done", acc);
       expect(execFileSync(offBin, [], { encoding: "utf8" })).toBe(want);
     });
 
+    // A struct view's source map is a static table naming the functions of its pair; the ordered build moves those bodies below the table.
+    test(`--pgo builds a program with a struct view, ${backend}`, { timeout: 900_000 }, () => {
+      const sub = join(dir, `view-${backend}`);
+      mkdirSync(sub, { recursive: true });
+      const entry = join(sub, "view.ts");
+      writeFileSync(entry, `interface Wide { name: string; n: number; tag: string }
+interface Narrow { n: number }
+function make(): Narrow {
+  const local: Wide = { name: "x".repeat(3), n: 5, tag: "t" + 1 };
+  return local;
+}
+const keep = make();
+keep.n += 10;
+console.log("ready");
+console.log(keep.n);
+const views: Narrow[] = [];
+for (let i = 0; i < 3; i++) {
+  const w: Wide = { name: "n" + i, n: i, tag: "k" };
+  views.push(w);
+}
+views[1]!.n = 42;
+console.log(views.map((v) => v.n).join(","));
+`);
+      const bin = join(sub, "view.bin");
+      const r = run(["build", entry, "--backend", backend, "--pgo", "--pgo-run", "{bin}", "--pgo-no-signal", "-o", bin]);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toContain("layout order applied");
+      expect(execFileSync(bin, { encoding: "utf8" })).toBe("ready\n15\n0,42,2\n");
+    });
+
     test(`--pgo-run alone writes window tiers; a poorer run keeps the file, ${backend}`, { timeout: 900_000 }, () => {
       const sub = join(dir, `auto-${backend}`);
       mkdirSync(sub, { recursive: true });
