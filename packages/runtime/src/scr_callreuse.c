@@ -43,6 +43,34 @@ static int cr_more(const void *a, const void *b);
 /* LAB ONLY: cumulative counters, rewritten to $SCR_CR_LAB_OUT every 500th lookup (the app is killed, atexit does not run). */
 extern unsigned long long scr_cr_lab_dyncalls;
 static const char *cr_lab_path;
+/* LAB ONLY: the time the pass's own code takes, in timestamp ticks, per part; calibrated against the monotonic clock. */
+#include <time.h>
+#include <x86intrin.h>
+static unsigned long long cr_t_key, cr_t_find, cr_t_store, cr_t_hit, cr_t_loop, cr_t_door, cr_t_begin;
+static unsigned long long cr_cal_tsc, cr_cal_ns;
+static unsigned long long cr_hk[4], cr_sk[4];
+static unsigned long long cr_now_ns(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (unsigned long long)t.tv_sec * 1000000000ull + (unsigned long long)t.tv_nsec;
+}
+static int cr_kind_at(const char *k) {
+  if (k == NULL) return 3;
+  if (strcmp(k, "number") == 0) return 0;
+  if (strcmp(k, "string") == 0) return 1;
+  return strcmp(k, "null") == 0 || strcmp(k, "undefined") == 0 ? 2 : 3;
+}
+static void cr_lab_time(FILE *o) {
+  unsigned long long empty = ~0ull;
+  for (int i = 0; i < 1000; i++) {
+    const unsigned long long a = __rdtsc(), b = __rdtsc();
+    if (b - a < empty) empty = b - a;
+  }
+  const double per = (double)(__rdtsc() - cr_cal_tsc) / (double)(cr_now_ns() - cr_cal_ns);
+  fprintf(o, "CRTIME ticks_per_ns=%.3f empty_pair=%llu key=%llu find=%llu store=%llu hit=%llu loop=%llu door=%llu\n", per, empty, cr_t_key, cr_t_find, cr_t_store,
+          cr_t_hit, cr_t_loop, cr_t_door);
+  fprintf(o, "CRKIND hit number=%llu string=%llu nullish=%llu other=%llu store number=%llu string=%llu nullish=%llu other=%llu\n", cr_hk[0], cr_hk[1], cr_hk[2], cr_hk[3], cr_sk[0], cr_sk[1], cr_sk[2], cr_sk[3]);
+}
 static void cr_lab_write(void) {
   FILE *o = fopen(cr_lab_path, "w");
   if (o == NULL) return;
@@ -50,6 +78,7 @@ static void cr_lab_write(void) {
           scr_cr_lab_dyncalls, (unsigned long long)scr_cr_epoch);
   qsort(cr_why, cr_nwhy, sizeof cr_why[0], cr_more);
   qsort(cr_marks, cr_nmarks, sizeof cr_marks[0], cr_more);
+  cr_lab_time(o);
   for (size_t i = 0; i < cr_nwhy && i < 80; i++) fprintf(o, "CRWHY %llu %s\n", cr_why[i].n, cr_why[i].key);
   for (size_t i = 0; i < cr_nmarks && i < 80; i++) fprintf(o, "CRMARK %llu %s\n", cr_marks[i].n, cr_marks[i].key);
   fclose(o);
@@ -70,6 +99,8 @@ void scr_cr_set_table(const ScrCrFn *tab, size_t n) {
   cr_fns = tab;
   cr_nfns = n;
   cr_lab_path = getenv("SCR_CR_LAB_OUT");
+  cr_cal_tsc = __rdtsc();
+  cr_cal_ns = cr_now_ns();
   cr_stats_to = getenv("SCRIPTC_CALLREUSE_STATS");
   if (cr_stats_to != NULL) atexit(cr_stats);
 }
@@ -112,10 +143,11 @@ static const ScrCrFn *cr_lookup(const void *fn) {
 
 /* A function value entered while a loop with a cache runs (scr_dyn_call): a body that carries no marks bumps for itself. */
 void scr_cr_door(const ScrClosure *c) {
+  const unsigned long long t0 = __rdtsc();
   cr_n_door++;
   if (c != NULL) {
     const ScrCrFn *f = cr_lookup(c->fn);
-    if (f != NULL && (f->flags & SCR_CR_MARKS) != 0) return;
+    if (f != NULL && (f->flags & SCR_CR_MARKS) != 0) { cr_t_door += __rdtsc() - t0; return; }
   }
   {
     static char buf[1024][96];
@@ -137,6 +169,7 @@ void scr_cr_door(const ScrClosure *c) {
     cr_bumped(why);
   }
   scr_cr_epoch++;
+  cr_t_door += __rdtsc() - t0;
 }
 
 ScrClosure *scr_cr_door_fn(ScrClosure *c) {
@@ -161,6 +194,7 @@ static void cr_set(ScrDyn *c, size_t i, ScrDyn *v) {
 }
 
 ScrDyn *scr_cr_new(double width) {
+  const unsigned long long t0 = __rdtsc();
   const uint32_t w = (uint32_t)width;
   ScrDyn *c = scr_dyn_new_arr();
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(ScrCrState));
@@ -172,6 +206,7 @@ ScrDyn *scr_cr_new(double width) {
   memset(s, 0, sizeof *s);
   s->width = w;
   s->epoch = scr_cr_epoch;
+  cr_t_loop += __rdtsc() - t0;
   return c;
 }
 
@@ -186,14 +221,17 @@ static void cr_flush(ScrDyn *c, ScrCrState *s) {
 }
 
 void scr_cr_end(ScrDyn *c) {
+  const unsigned long long t0 = __rdtsc();
   ScrCrState *s = cr_state(c);
   cr_flush(c, s);
+  cr_t_loop += __rdtsc() - t0;
 }
 
 static char cr_bad_why[200];
 static const char *cr_bad_kind;
 static unsigned cr_argn;
 void scr_cr_begin(ScrDyn *c) {
+  cr_t_begin = __rdtsc();
   ScrCrState *s = cr_state(c);
   cr_bad_why[0] = 0;
   cr_argn = 0;
@@ -381,11 +419,16 @@ double scr_cr_find(ScrDyn *c) {
   cr_n_find++;
   /* a server is often killed and runs no atexit: a file is rewritten on the way */
   if (cr_stats_to != NULL && cr_n_find % 500 == 0 && strchr(cr_stats_to, '/') != NULL) cr_stats();
+  cr_t_key += __rdtsc() - cr_t_begin;
   if (cr_lab_path != NULL && cr_n_find % 500 == 0) cr_lab_write();
+  const unsigned long long t0 = __rdtsc();
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   cr_first = NULL;
-  if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
+  if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) {
+    cr_t_find += __rdtsc() - t0;
+    return -1.0;
+  }
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
   for (uint32_t e = 0; e < s->used; e++) {
@@ -395,17 +438,23 @@ double scr_cr_find(ScrDyn *c) {
     if (j == w) {
       s->hits++;
       cr_n_hit++;
+      cr_hk[cr_kind_at(cr_bad_kind)]++;
+      cr_t_find += __rdtsc() - t0;
       return (double)e;
     }
   }
   s->misses++;
+  cr_t_find += __rdtsc() - t0;
   return -1.0;
 }
 
 ScrDyn *scr_cr_hit(ScrDyn *c, double e) {
+  const unsigned long long t0 = __rdtsc();
   const ScrCrState *s = cr_state(c);
   const size_t w = s->width;
-  return scr_dyn_retain(c->v.arr.items[1u + w + (size_t)e * (w + 1u) + w]);
+  ScrDyn *r = scr_dyn_retain(c->v.arr.items[1u + w + (size_t)e * (w + 1u) + w]);
+  cr_t_hit += __rdtsc() - t0;
+  return r;
 }
 
 /* The captured values of a closure whose body writes none of them: each must be a primitive for a second use to be the first one's equal. */
@@ -516,12 +565,13 @@ static void cr_explain(ScrDyn *c, const ScrCrState *s, ScrDyn *r, const ScrStr *
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   ScrCrState *s = cr_state(c);
   cr_explain(c, s, r, unsafe);
+  const unsigned long long t0 = __rdtsc();
   if (scr_cr_epoch != s->call_epoch) {
     cr_flush(c, s);
-    return;
+    { cr_t_store += __rdtsc() - t0; return; }
   }
-  if (s->off || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) return;
-  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;
+  if (s->off || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) { cr_t_store += __rdtsc() - t0; return; }
+  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) { cr_t_store += __rdtsc() - t0; return; }
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;
   else {
@@ -529,8 +579,10 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     s->next = (s->next + 1u) % SCR_CR_WAYS;
   }
   cr_n_store++;
+  cr_sk[cr_kind_at(cr_bad_kind)]++;
   const size_t w = s->width;
   const size_t base = 1u + w + (size_t)e * (w + 1u);
   for (size_t j = 0; j < w; j++) cr_set(c, base + j, c->v.arr.items[1u + j]);
   cr_set(c, base + w, r);
+  cr_t_store += __rdtsc() - t0;
 }
