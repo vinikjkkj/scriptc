@@ -18519,6 +18519,7 @@ static void scr_recsrc_gcfree(void *o) {
   ScrRecSrc *r = (ScrRecSrc *)o;
   recsrc_unregister(r->src, r->map);
   r->map->gcdrop(r);
+  free(r->seen);
   scr_cyc_free(r);
 }
 static bool scr_recsrc_h_cyc(void *h) {
@@ -18533,6 +18534,10 @@ static void scr_recsrc_h_release(void *h) {
   }
   scr_cyc_on_dead(r);
   recsrc_unregister(r->src, r->map);
+  if (r->seen != NULL) {
+    r->map->drop(r->seen);
+    free(r->seen);
+  }
   r->map->release(r->src);
   scr_cyc_free(r);
 }
@@ -18548,6 +18553,8 @@ ScrDyn *scr_recsrc_box(void *src, const ScrRecSrcMap *map) {
   h->rc = 1;
   h->src = map->retain(src);
   h->map = map;
+  h->seen = NULL;
+  if (map->refresh != NULL && (h->seen = (void **)calloc(map->n, sizeof *h->seen)) == NULL) scr_json_oom();
   ScrDyn *d = scr_dyn_new_handle(h, SCR_DYNH_RECSRC); /* retains h */
   h->rc--; /* the handle holds it now */
   return d;
@@ -18557,6 +18564,11 @@ bool scr_recsrc_is(const ScrDyn *slot) {
 }
 const ScrRecSrc *scr_recsrc_of(const ScrDyn *slot) {
   return scr_recsrc_is(slot) ? (const ScrRecSrc *)slot->v.handle.ptr : NULL;
+}
+/* The source struct a view slot boxes under `map` (borrowed); NULL for any other slot. */
+void *scr_recsrc_src(const ScrDyn *slot, const ScrRecSrcMap *map) {
+  const ScrRecSrc *r = scr_recsrc_of(slot);
+  return r != NULL && r->map == map ? r->src : NULL;
 }
 void *scr_recsrc_slot(const ScrDyn *slot, size_t idx) {
   const ScrRecSrc *r = scr_recsrc_of(slot);
