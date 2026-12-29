@@ -40,7 +40,7 @@ body = s[at:s.index('\n}\n', at) + 3]
 m = re.search(r'\n  double (sc_t\d+) = (sc_t\d+)->sc_fld_maxQueueSize;[^\n]*\n', body)
 p = None
 if m:
-    before = re.findall(r'\n  double (sc_t\d+) = sc_f__\w*BoundedTaskQueue_pending\w*\(', body[:m.end()])
+    before = re.findall(r'\n  double (sc_t\d+) = sc_f__\w*BoundedTaskQueue_pending[\w$]*\(', body[:m.end()])
     after = re.search(r'\n  double (sc_t\d+) = [^\n]*(?:pending|>=)[^\n]*\n', body[m.end() - 1:])
     p = before[-1] if before else None
 if not p:
