@@ -1222,7 +1222,8 @@ function lowerFsWriteWithOptions(L: Lowerer, expr: ts.CallExpression, bi: { modu
     return t.isStringLiteralType() && (t.value === "utf8" || t.value === "utf-8");
   };
   // The forms that already lower keep their code.
-  if (sync && !append && opt === undefined) return null;
+  // (A string | bytes union goes on: the utf8 entry would narrow it to string and throw on the bytes arm.)
+  if (sync && !append && opt === undefined && dataIr!.kind !== "union") return null;
   if (sync && append && opt === undefined && text) return null;
   if (promised && !append && opt === undefined && text) return null;
   if (sync && !append && text && opt !== undefined) {
