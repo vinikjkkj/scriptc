@@ -8,7 +8,11 @@ O=$BENCH_WORK/out; R=$BENCH_WORK/result; mkdir -p "$O" "$R"
 if [ "$mode" = build ]; then
   if [ "$program" = rest ]; then
     bash "$BENCH_DIR/harness/rest-build.sh" c "$O/rest" || { tail -40 "$O"/rest/*.build.log; exit 1; }
-    cp "$O/rest/zapo-rest-mysql-c.bin" "$O/rest.bin"
+    cp -r "$O/rest" "$O/patched"
+    python3 "$BENCH_DIR/harness/queuehw_rest.py" "$O/patched" c
+    k=$(ls "$O"/patched/*.keep.json | head -1)
+    ( cd "$BENCH_WORK/rest" && "$BENCH_NODE" --max-old-space-size=12288 "$SCC_CLI" build "$k" --from-kept -o "$O/rest.bin" )
+    test "$(strings "$O/rest.bin" | grep -c QUEUEHW)" -ge 3
   else
     bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
     bash "$BENCH_DIR/harness/build.sh" "$store" c "$O/flat" plain || { tail -40 "$O"/flat/*.build.log; exit 1; }
@@ -21,6 +25,7 @@ fi
 chmod +x "$O"/*.bin
 if [ "$program" = rest ]; then
   INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" c "$O/rest"
+  if [ "${LAB_NODE:-0}" = 1 ]; then python3 "$BENCH_DIR/harness/queuehw_rest.py" "$(cd "$BENCH_WORK/rest/node_modules/zapo-js/dist" && pwd -P)" js; fi
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server "$BENCH_NODE" --import tsx "$BENCH_DIR/harness/stretch-rest-diag.mts" "$O/rest.bin" "$R" ) 2>&1 | tee "$R/result.txt"
   exit ${PIPESTATUS[0]}
 fi

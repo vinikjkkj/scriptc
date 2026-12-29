@@ -53,6 +53,13 @@ async function run(arm: string) {
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const app = spawn(process.env.LAB_NODE === '1' ? process.execPath : exe, process.env.LAB_NODE === '1' ? [join(APPDIR, 'zapo-rest-mysql.ts')] : [], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     const st = collector()
+    const q = { hw: 0, full: 0, fullT: 0, resume: [] as number[], closeLines: 0 }
+    const pushes: number[] = []
+    let floodFrom = 0
+    const summary = (why: string) => {
+        const before = (t: number) => pushes.filter((x) => x <= t).length
+        console.log(`QHW node=${process.env.LAB_NODE ?? '0'} why=${why} appExit=${exited} pushed=${pushes.length} floodS=${((mono() - floodFrom) / 1000).toFixed(1)} highWater=${q.hw} fullCount=${q.full} firstFullAtS=${q.fullT ? ((q.fullT - floodFrom) / 1000).toFixed(2) : '-'} pushedAtFirstFull=${q.fullT ? before(q.fullT) : '-'} resumes=${q.resume.length} firstResumeAtS=${q.resume.length ? ((q.resume[0]! - floodFrom) / 1000).toFixed(2) : '-'}`)
+    }
     let listening = false, tail = '', window = ''
     for (const s of [app.stdout, app.stderr]) {
         let part = ''
@@ -60,6 +67,14 @@ async function run(arm: string) {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
                 if (st.line(l)) continue
+                const m = /^QUEUEHW (hw=(\d+)|FULL|closeSocketAndResume).*t=(\d+)/.exec(l)
+                if (m) {
+                    if (m[2] !== undefined) q.hw = Math.max(q.hw, Number(m[2]))
+                    else if (m[1] === 'FULL') { q.full++; q.fullT ||= Number(m[3]) }
+                    else q.resume.push(Number(m[3]))
+                    continue
+                }
+                if (/queue is full|resume_socket/.test(l) && q.closeLines++ < 4) console.log(`APPLINE ${l.slice(0, 300)}`)
                 tail = (tail + l + '\n').slice(-4000)
                 if (l.includes('store    : ready')) listening = true
             }
@@ -67,7 +82,7 @@ async function run(arm: string) {
     }
     let exited: number | string | null = null
     app.on('exit', (c, s) => { exited = c ?? s })
-    process.on('uncaughtException', (e) => { setTimeout(() => { console.log(`APPSTATE node=${process.env.LAB_NODE ?? '0'} exit=${exited} error=${e.message}`); console.log(`APPTAIL ${tail.slice(-3000)}`); if (exited === null) app.kill('SIGTERM'); process.exit(1) }, 3000) })
+    process.on('uncaughtException', (e) => { setTimeout(() => { summary(`push-failed`); console.log(`APPSTATE node=${process.env.LAB_NODE ?? '0'} exit=${exited} error=${e.message}`); console.log(`APPTAIL ${tail.slice(-3000)}`); if (exited === null) app.kill('SIGTERM'); process.exit(1) }, 3000) })
     const req = async (method: string, path: string, body?: unknown): Promise<any> => {
         const r = await fetch(`http://127.0.0.1:${PORT}${path}`, body === undefined ? { method } : { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
         const j = JSON.parse(await r.text())
@@ -151,9 +166,11 @@ async function run(arm: string) {
     const before = inbound
     let n = 0
     const from = mono()
+    floodFrom = from
     const end = performance.now() + winS * 1000
     while (performance.now() < end) {
         await (DIR === 'send' ? send(100 + n, false) : recv(100 + n))
+        pushes.push(mono())
         n++
         if (GAP > 0) await sleep(GAP)
     }
@@ -166,6 +183,7 @@ async function run(arm: string) {
     await sleep(500)
     await server.stop()
     st.report(`prog=rest size=${SIZE} dir=${DIR} gap=${GAP} late=${LATE} rep=${REP}`, from, to)
+    summary('completed')
     console.log(`EXIT ${exited} msgs=${n}`)
     if (exited !== 0 || n === 0) process.exitCode = 1
 }
