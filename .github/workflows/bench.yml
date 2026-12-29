@@ -1,9 +1,9 @@
 name: bench
-run-name: bench perfsum of run ${{ inputs.target }}
+run-name: bench perfsum of run ${{ inputs.runid }}
 on:
   workflow_dispatch:
     inputs:
-      target:
+      runid:
         description: run id whose pace perf artifacts are summarised
         required: true
 permissions:
@@ -28,6 +28,6 @@ jobs:
           name: pace-messaging-${{ matrix.store }}-${{ matrix.dir }}-1000-perf-rep-1
           path: in
           repository: vinikjkkj/scriptc
-          run-id: ${{ inputs.target }}
+          run-id: ${{ inputs.runid }}
           github-token: ${{ github.token }}
       - run: python3 -I tests/bench/harness/perfsum.py in
