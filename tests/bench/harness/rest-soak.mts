@@ -70,6 +70,7 @@ for (const s of [app.stdout, app.stderr]) {
             if (l.startsWith('LIFENODE ')) nodeLine = l
             else if (l.startsWith('LABCOLLECT done')) collected = l
             else if (l.startsWith('LABPARK ')) parks.push(l)
+            else if (l.startsWith('[lab] ') || (l.startsWith('[idlecollect]') && l.includes('why=weight'))) console.log(`TRACE arm=${arm} ${l}`)
             else if (!l.startsWith('LABCOLLECT ')) { appLog.write(l + '\n'); tail = (tail + l + '\n').slice(-6000); if (l.includes('store    : ready')) listening = true }
         }
     })
