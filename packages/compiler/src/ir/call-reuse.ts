@@ -109,6 +109,9 @@ const freshObject = (n: unknown): boolean => isNode(n) && (n.kind === "dynObjLit
 
 /** Why this one node is off the list, or null. Its children are judged separately. */
 function offNode(n: Node, s: Scope): string | null {
+  if (s.calls && LOCAL_WRITES.has(n.kind!) && /^%g\.(%ps|%ptab|li)/.test(n["localId"] as string)) return null;
+  if (s.calls && n.kind === "libCall" && (n["fn"] === "cls.propsSet" || n["fn"] === "cls.propsEnsure")) return null;
+  if (s.calls && n.kind === "fieldSet") return null;
   const k = n.kind!;
   if (PLAIN.has(k)) return null;
   if (LOCAL_WRITES.has(k)) {
