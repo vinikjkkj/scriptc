@@ -111,7 +111,7 @@ async function run(arm: string) {
     const reg = new Promise<any>((r) => { pairing = r })
     await req('POST', '/sessions/create?id=s1')
     const asked = Date.now()
-    const registration = await within(reg, 30000, 'registration pipeline').catch((e: unknown) => {
+    const registration = await within(reg, 30000, 'registration pipeline').catch(async (e: unknown) => {
         console.log(`REGFAIL ${arm} rep=${REP} exited=${exited} after=${Date.now() - asked}ms\nREGFAIL-OUTPUT ${tail}`)
         console.log(`REGFAIL-SERVER ${arm} events=${seen.length} ${seen.slice(-8).join(' | ')}`)
         try {
