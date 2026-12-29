@@ -1,15 +1,23 @@
-// The timer functions as values: const aliases, a function parameter typed
-// with one signature receiving setTimeout, and extra arguments reaching the
-// callback exactly as Node passes them.
-function run(sched: (cb: () => void, ms: number) => unknown, label: string) {
-  sched(() => console.log('run', label), 30);
-}
-const st = setTimeout;
-const sim = setImmediate;
-/* the timers are started from inside the immediate: however late the loop turns, 'imm' comes first */
-sim((a: string) => {
-  console.log('imm', a);
-  run(st, 'A');
-  st((x: string, y: number) => console.log('args', x, y), 40, 'X', 9);
-}, 'M');
-console.log('typeof', typeof st, typeof setInterval);
+import net from "node:net";
+
+/* Node's retry idiom: the port is busy, free it, listen again on the same server. A bounded life, so that a lost listener
+ * ends the program with what it saw. */
+const holder = net.createServer();
+holder.listen(0, "127.0.0.1", () => {
+  const address = holder.address();
+  const port = typeof address === "object" && address !== null ? address.port : 0;
+  const server = net.createServer(() => {});
+  let failures = 0;
+  server.on("error", (e: NodeJS.ErrnoException) => {
+    console.log("error", e.code);
+    failures += 1;
+    if (failures === 1) holder.close(() => server.listen(port, "127.0.0.1"));
+  });
+  server.listen(port, "127.0.0.1", () => {
+    console.log("listen callback");
+  });
+  setTimeout(() => {
+    console.log("listening now", server.address() !== null);
+    server.close();
+  }, 300);
+});
