@@ -150,7 +150,7 @@ async function run(arm: string) {
         session.registries.createFakeGroup({ groupJid, subject: 'Lab Group', participants: members })
         console.log(`GROUP members=${members.length} devices=${members.length * 2}`)
         send = async (i: number, timed: boolean) => {
-            const got = members[0].expectGroupMessage(groupJid, { timeoutMs: 120000 })
+            const got = members[0].expectGroupMessage(groupJid, { timeoutMs: 120000, senderJid: `${phone}:7@s.whatsapp.net` })
             const t = performance.now()
             await req('POST', '/s/s1/message/sendText', { to: groupJid, text: `pace ${i}` })
             if (timed) lat.push(performance.now() - t)
