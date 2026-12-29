@@ -2487,11 +2487,91 @@ static int scr_text_object(struct dl_phdr_info *o, size_t size, void *data) {
   return 1; /* the first object only */
 }
 
+/* LAB (control of the drop's row, not for landing): SCR_LAB_PLANT=skip leaves the madvise out, =seg drops the first segment without
+ * PF_X in place of the text, =old runs main's /proc/self/maps walk. */
+static size_t scr_lab_old_scan(bool drop) {
+  char exe[1024];
+  ssize_t en = readlink("/proc/self/exe", exe, sizeof exe - 1);
+  if (en <= 0) return 0;
+  exe[en] = '\0';
+  int fd = open(drop ? "/proc/self/maps" : "/proc/self/smaps", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return 0;
+  char buf[8192];
+  size_t have = 0, result = 0;
+  bool in_text = false, eof = false;
+  while (!eof) {
+    ssize_t n = read(fd, buf + have, sizeof buf - 1 - have);
+    if (n <= 0) eof = true; else have += (size_t)n;
+    buf[have] = '\0';
+    char *line = buf;
+    for (;;) {
+      char *nl = memchr(line, '\n', have - (size_t)(line - buf));
+      if (nl == NULL) break;
+      *nl = '\0';
+      if (line[0] != '\0') {
+        /* a header: "start-end perms offset dev inode  path"; smaps adds "Key: value kB" lines under it */
+        const char *q = line;
+        unsigned long long a = 0, b = 0;
+        int ok = 0;
+        while ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f')) { a = a * 16 + (unsigned)(*q <= '9' ? *q - '0' : *q - 'a' + 10); q++; ok++; }
+        if (ok > 0 && *q == '-') {
+          q++;
+          while ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f')) { b = b * 16 + (unsigned)(*q <= '9' ? *q - '0' : *q - 'a' + 10); q++; }
+          in_text = false;
+          if (q[0] == ' ' && q[1] == 'r' && q[2] == '-' && q[3] == 'x') {
+            const char *path = strchr(line, '/');
+            size_t pl = strlen(exe);
+            size_t ll = strlen(line);
+            if (path != NULL && ll >= pl && strcmp(line + ll - pl, exe) == 0) {
+              in_text = true;
+              if (drop && madvise((void *)(uintptr_t)a, (size_t)(b - a), MADV_DONTNEED) == 0) result++;
+            }
+          }
+        } else if (!drop && in_text && line[0] == 'R' && line[1] == 's' && line[2] == 's' && line[3] == ':') {
+          const char *r = line + 4;
+          while (*r == ' ') r++;
+          size_t v = 0;
+          while (*r >= '0' && *r <= '9') v = v * 10 + (size_t)(*r++ - '0');
+          result += v;
+        }
+      }
+      line = nl + 1;
+    }
+    size_t rest = have - (size_t)(line - buf);
+    memmove(buf, line, rest);
+    have = rest;
+    if (have == sizeof buf - 1) have = 0; /* an over-long line: drop it */
+  }
+  close(fd);
+  return result;
+}
+
+static int scr_lab_wrong(struct dl_phdr_info *o, size_t size, void *data) {
+  (void)size;
+  (void)data;
+  uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+  for (unsigned i = 0; i < o->dlpi_phnum; i++) {
+    const ElfW(Phdr) *ph = &o->dlpi_phdr[i];
+    if (ph->p_type != PT_LOAD || (ph->p_flags & (PF_X | PF_W)) != 0) continue;
+    uintptr_t lo = ((uintptr_t)o->dlpi_addr + ph->p_vaddr) & ~(pg - 1);
+    (void)madvise((void *)lo, (ph->p_memsz + pg - 1) & ~(pg - 1), MADV_DONTNEED);
+    break;
+  }
+  return 1;
+}
+
 /* Returns the number of ranges dropped. */
 static size_t scr_text_release(void) {
   if (scr_text_nseg < 0) {
     scr_text_nseg = 0;
     (void)dl_iterate_phdr(scr_text_object, NULL);
+  }
+  const char *plant = getenv("SCR_LAB_PLANT");
+  if (plant != NULL && strcmp(plant, "old") == 0) return scr_lab_old_scan(true);
+  if (plant != NULL && strcmp(plant, "skip") == 0) return (size_t)scr_text_nseg;
+  if (plant != NULL && strcmp(plant, "seg") == 0) {
+    (void)dl_iterate_phdr(scr_lab_wrong, NULL);
+    return (size_t)scr_text_nseg;
   }
   size_t n = 0;
   for (int i = 0; i < scr_text_nseg; i++)

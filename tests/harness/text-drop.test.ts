@@ -80,6 +80,24 @@ describe.skipIf(!linux)("the text drop fires once at the first idle seam, behind
     expect(Number(m![3])).toBeLessThan(Number(m![2]));
   });
 
+  /* LAB: the strict assertion against planted defects, in one run. "none" must pass, "skip" and "seg" must fail on it. */
+  for (const plant of ["none", "skip", "seg", "old"]) {
+    test(`LAB plant=${plant}: wide fixture, strict drop assertion`, async () => {
+      const r = await run(wide, { SCR_TEXT_DROP_STAT: "1", SCR_LAB_PLANT: plant });
+      const m = /drop #1 mappings=(\d+) exeTextKiB (\d+)->(\d+)/.exec(r.lines[0] ?? "");
+      process.stderr.write(`LABFIG wide plant=${plant} ${r.lines[0] ?? "no line"}\n`);
+      expect(m).not.toBeNull();
+      expect(Number(m![3])).toBeLessThan(Number(m![2]));
+    });
+  }
+  for (const plant of ["none", "skip", "old"]) {
+    test(`LAB plant=${plant}: small fixture, what it reads`, async () => {
+      const r = await run(idle, { SCR_TEXT_DROP_STAT: "1", SCR_LAB_PLANT: plant });
+      process.stderr.write(`LABFIG idle plant=${plant} ${r.lines[0] ?? "no line"}\n`);
+      expect(r.lines).toHaveLength(1);
+    });
+  }
+
   test("the repeat interval defaults to 500 ms: a 1.6 s program drops again, and 2000 or 0 drops once", async () => {
     const dflt = await run(idleLong, { SCR_TEXT_DROP_STAT: "1" });
     expect(dflt.stdout).toBe("done 16\n");
