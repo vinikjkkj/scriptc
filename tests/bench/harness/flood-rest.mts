@@ -172,14 +172,14 @@ async function run(arm: string) {
     if (!closed) { try { await until(async () => (await received()) - before >= pushed, 60000, 'all handled') } catch (e: any) { closed = e.message.slice(0, 160) } }
     const handled = (await received().catch(() => before)) - before
     flooding = false
-    const enc: Record<string, number> = {}
-    for (const [k, v] of Object.entries(encCounts())) if (v > (enc0[k] ?? 0)) enc[k] = v - (enc0[k] ?? 0)
+    const encIn: Record<string, number> = {}
+    for (const [k, v] of Object.entries(encCounts())) if (v > (enc0[k] ?? 0)) encIn[k] = v - (enc0[k] ?? 0)
     await req('POST', '/s/s1/shutdown').catch(() => {})
     for (let i = 0; i < 120 && exited === null; i++) await sleep(250)
     if (exited === null) app.kill('SIGTERM') // our own child
     await server.stop().catch(() => {})
     const ok = m !== null && (W === 0 || (full === 0 && !closed && handled === pushed))
-    console.log('F ' + JSON.stringify({ program: 'rest', size: SIZE, backlog: W, rep: REP, arm, ok, exited, rx: handled, receipts: rx, pushed, blockedShare: blocked / (SECS * 1000), queueFull: full, closed, drops: arm === 'ours-stat' ? drops : null, enc, ...(arm === 'ours-stat' ? { tags } : {}), ...(m ?? {}) }))
+    console.log('F ' + JSON.stringify({ program: 'rest', size: SIZE, backlog: W, rep: REP, arm, ok, exited, rx: handled, receipts: rx, pushed, blockedShare: blocked / (SECS * 1000), queueFull: full, closed, drops: arm === 'ours-stat' ? drops : null, enc: encIn, ...(arm === 'ours-stat' ? { tags } : {}), ...(m ?? {}) }))
     if (!ok) { console.log(`INVALID arm=${arm} tail=${tail.slice(-800).replace(/\n/g, ' | ')}`); if (!perfArm) process.exitCode = 1 }
 }
 process.on('uncaughtException', (e) => { console.log(`UNCAUGHT ${e.message.slice(0, 200)}`) })
