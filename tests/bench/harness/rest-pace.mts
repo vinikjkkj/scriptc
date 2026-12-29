@@ -2,7 +2,7 @@
  * One arm = one app process: pair a session, open established chats with 5 contacts (both sides past the pre-key stage), warm, then
  *   idle window (only the client's own keepalives), paced window (send = POST sendText and the contact decrypts it; recv = the contact sends),
  *   silent window. Arms are env switches of the same binary, plus Node. Env: ZAPO_FAKE_SERVER, REST_APPDIR, LAB_GAP, LAB_DIR, LAB_KIND (meas | ctl), REP. */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -48,6 +48,7 @@ async function run(arm: string) {
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [exe]
+    if (KIND === 'vg' && arm !== 'node') cmd.unshift('valgrind', '--tool=callgrind', '--instr-atstart=no', `--callgrind-out-file=${OUT}/cg.${arm}`)
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     const qd: Record<string, { event: number[]; cluster: number[]; at: string[] }> = {}
@@ -139,6 +140,10 @@ async function run(arm: string) {
     const a = sample()
     const rss: number[] = [a.rss]
     const timer = setInterval(() => { try { rss.push(sample().rss) } catch {} }, 5000)
+    let tool: any = null
+    if (KIND === 'vg' && arm !== 'node') console.log('vg on', spawnSync('callgrind_control', ['-i', 'on', String(app.pid)], { stdio: 'inherit' }).status)
+    if (KIND === 'strace') tool = spawn('strace', ['-f', '-c', '-S', 'calls', '-o', `${OUT}/strace-${arm}.txt`, '-p', String(app.pid)], { stdio: 'inherit' })
+    if (KIND === 'perf') tool = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${OUT}/perf-${arm}.data`, '-p', String(app.pid)], { stdio: 'inherit' })
     const end = performance.now() + winS * 1000
     let n = 0
     while (performance.now() < end) {
@@ -148,6 +153,10 @@ async function run(arm: string) {
     }
     clearInterval(timer)
     const b = sample()
+    if (KIND === 'vg' && arm !== 'node') console.log('vg off', spawnSync('callgrind_control', ['-i', 'off', String(app.pid)], { stdio: 'inherit' }).status)
+    if (tool) { tool.kill('SIGINT'); if (tool.exitCode === null && tool.signalCode === null) await new Promise((r) => tool.on('exit', r)) }
+    if (KIND === 'strace') console.log(`STRACE ${arm} msgs=${n}\n` + readFileSync(`${OUT}/strace-${arm}.txt`, 'utf8'))
+    if (KIND === 'perf') spawnSync('bash', ['-c', `perf script -i ${OUT}/perf-${arm}.data 2>/dev/null | gzip > ${OUT}/perf-${arm}.script.gz; rm ${OUT}/perf-${arm}.data`], { stdio: 'inherit' })
     window = 'after'
     await sleep(2500)
     const quiet = sample().rss
@@ -172,7 +181,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'ctl' ? ['gap', 'gapnc'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'strace' || KIND === 'perf' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))

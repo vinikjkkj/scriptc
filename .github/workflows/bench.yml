@@ -183,6 +183,13 @@ jobs:
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - name: Lab keep the generated C
+        run: gzip -c bench-work/out/cand/*.c > bench-work/out/cand/program.c.gz; ls -l bench-work/out/cand
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pace-${{ matrix.program }}-c
+          path: bench-work/out/cand/program.c.gz
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -201,10 +208,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3]
+        rep: [1]
         gap: ["1000"]
-        dir: [send]
-        kind: [ctl]
+        dir: [send, recv]
+        kind: [vg, strace, perf]
     services:
       redis:
         image: redis:8
@@ -293,6 +300,10 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+      - name: Lab tools (valgrind, strace, perf)
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q valgrind strace linux-tools-common "linux-tools-$(uname -r)"
+          sudo sysctl -w kernel.yama.ptrace_scope=0 kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
       - name: Lab pace (run)
         working-directory: benchsrc
         env:
@@ -311,6 +322,9 @@ jobs:
           name: pace-${{ matrix.program }}-${{ matrix.dir }}-${{ matrix.gap }}-${{ matrix.kind }}-rep-${{ matrix.rep }}
           path: |
             bench-work/result/runs.json
+            bench-work/result/*.script.gz
+            bench-work/result/cg.*
+            bench-work/result/strace-*
             bench-work/result/*.script.gz
             bench-work/result-summary.txt
           if-no-files-found: ignore
