@@ -33,5 +33,36 @@ export async function dbOpen(store) {
       close: () => r.quit()
     }
   }
+  if (store === 'postgres') {
+    const pg = req('pg')
+    const c = new pg.Client({ host: process.env.ZAPO_TEST_PG_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_PG_PORT ?? 5432), user: 'postgres', password: process.env.ZAPO_TEST_PG_PASSWORD ?? 'x', database: 'zapo_test' })
+    await c.connect()
+    return {
+      async stats() {
+        const r = await c.query("SELECT pg_stat_clear_snapshot(), xact_commit, xact_rollback, tup_inserted, tup_updated, tup_deleted FROM pg_stat_database WHERE datname = 'zapo_test'")
+        const { pg_stat_clear_snapshot: _, ...x } = r.rows[0]
+        return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, Number(v)]))
+      },
+      async rows() {
+        const out = {}
+        for (const { t } of (await c.query("SELECT tablename AS t FROM pg_tables WHERE schemaname = 'public' ORDER BY 1")).rows) { const n = Number((await c.query(`SELECT COUNT(*) AS n FROM "${t}"`)).rows[0].n); if (n) out[t] = n }
+        return out
+      },
+      close: () => c.end()
+    }
+  }
+  if (store === 'sqlite') {
+    const path = `${process.env.BENCH_WORK}/arm.sqlite`
+    return {
+      async stats() { return {} },
+      async rows() {
+        const S = req('better-sqlite3'), c = new S(path, { readonly: true }), out = {}
+        for (const { t } of c.prepare("SELECT name AS t FROM sqlite_master WHERE type = 'table' ORDER BY 1").all()) { const n = c.prepare(`SELECT COUNT(*) AS n FROM "${t}"`).get().n; if (n) out[t] = n }
+        c.close()
+        return out
+      },
+      close() {}
+    }
+  }
   return null
 }

@@ -41,10 +41,11 @@ function labFlood(group: string): void {
         rx0 = g.__labRx ?? 0
         cpu0 = process.cpuUsage()
         line('@@R')
-        const tick = setInterval(() => line('@@R'), 200)
+        const total = Number(process.env.LAB_TOTAL || '0')
+        const tick = setInterval(() => line('@@R'), total ? 20 : 200)
         const end = Date.now() + secs * 1000
         try {
-            while (Date.now() < end) {
+            while (total ? pushed < total : Date.now() < end) {
                 if (W > 0 && pushed - ((g.__labRx ?? 0) - rx0) >= W) {
                     const s = Date.now()
                     await new Promise((r) => setTimeout(r, 2))
@@ -60,7 +61,7 @@ function labFlood(group: string): void {
         } catch (e) {
             err = String(e).replace(/\\s+/g, '_').slice(0, 160)
         }
-        const last = Date.now() + 30000
+        const last = Date.now() + (total ? 120000 : 30000)
         while (!err && (g.__labRx ?? 0) - rx0 < pushed && Date.now() < last) await new Promise((r) => setTimeout(r, 100))
         clearInterval(tick)
         line('@@DONE')

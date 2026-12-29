@@ -72,3 +72,28 @@ export async function measure({ pid, rx, ahead, srv, db, perfArm, out, secs, nod
   const wall = b.at - a.at, frames = r1 - r0
   return { frames, serverCore: (s1 - s0) / wall, aheadMean: aheadSum / aheadN, perS: frames / wall * 1000, cpuMsFrame: (b.cpu - a.cpu) / frames, core: (b.cpu - a.cpu) / wall, sysShare: (b.sys - a.sys) / Math.max(1, b.sys - a.sys + b.user - a.user), minfltPerS: (b.minflt - a.minflt) / wall * 1000, majflt: b.majflt - a.majflt, peakKb: b.hwm, ...(d ? { db: { ...d, stmtPerFrame: d.execs / frames } } : {}) }
 }
+// fixed work: the same frames in every arm, measured from the warm-th handled frame to the total-th; the store's counters around the same span
+export async function measureFixed({ pid, read, warm, total, db, dead, perfArm, out, node }) {
+  const wait = async (n) => { const t = Date.now(); for (;;) { const f = read(); if (f.rx >= n) return f; if (f.done || dead() || Date.now() - t > 150000) throw new Error(`only ${f.rx} of ${n} frames: ${f.err}`); await sleep(5) } }
+  const f0 = await wait(warm)
+  const a = sample(pid), s0 = db ? await db.stats() : null
+  let perf = null
+  if (perfArm) perf = spawn('perf', ['record', '-e', 'task-clock', '-c', '250000', '--call-graph', node ? 'fp' : 'dwarf', '-o', `${out}.data`, '-p', String(pid)], { stdio: 'inherit' })
+  let aheadSum = 0, aheadN = 0
+  const at = setInterval(() => { const f = read(); aheadSum += f.pushed - f.rx; aheadN++ }, 100)
+  let f1, b
+  try { f1 = await wait(total); b = sample(pid) } finally {
+    clearInterval(at)
+    if (perf) {
+      perf.kill('SIGINT') // our own child
+      if (perf.exitCode === null && perf.signalCode === null) await new Promise((res) => perf.on('exit', res))
+      spawnSync('bash', ['-c', `perf script -i ${out}.data 2>/dev/null | gzip > ${out}.script.gz; rm ${out}.data`], { stdio: 'inherit' })
+    }
+  }
+  await sleep(1500) // the store publishes its counters late
+  const s1 = db ? await db.stats() : null
+  const wall = b.at - a.at, frames = f1.rx - f0.rx
+  const per = {}
+  if (s1) for (const k of Object.keys(s1)) if (s1[k] !== (s0[k] ?? 0)) per[k] = +((s1[k] - (s0[k] ?? 0)) / frames).toFixed(3)
+  return { frames, serverCore: (f1.cpu - f0.cpu) / wall, aheadMean: aheadSum / Math.max(1, aheadN), perS: frames / wall * 1000, cpuMsFrame: (b.cpu - a.cpu) / frames, core: (b.cpu - a.cpu) / wall, minfltPerFrame: (b.minflt - a.minflt) / frames, peakKb: b.hwm, store: per }
+}
