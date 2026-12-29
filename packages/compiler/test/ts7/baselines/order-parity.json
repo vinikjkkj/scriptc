@@ -22052,6 +22052,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/27985-dead-weight-behind-few-candidates-collected-in-a-silence.ts": {
+   "order": [
+    "<repo>/tests/corpus/27985-dead-weight-behind-few-candidates-collected-in-a-silence.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/27992-https-download-through-an-https-proxy.ts": {
    "order": [
     "<repo>/tests/corpus/27992-https-download-through-an-https-proxy.ts"
