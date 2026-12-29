@@ -189,6 +189,7 @@ jobs:
           name: pace-${{ matrix.program }}-bin
           path: |
             bench-work/out/cand/*.bin
+            bench-work/out/cand/*.c
           if-no-files-found: error
           retention-days: 14
 
