@@ -19,9 +19,11 @@ function labFlood(group: string): void {
     const g = globalThis as any
     const W = Number(process.env.LAB_BACKLOG || '0'), secs = Number(process.env.LAB_FLOOD_S || '30'), out = process.env.LAB_FLOOD_OUT!
     const ids = group ? labMembers : [...labIds]
-    let rx0 = 0, cpu0 = process.cpuUsage()
+    let rx0 = 0, cpu0 = process.cpuUsage(), tags0: Record<string, number> = {}
+    const N = Number(process.env.LAB_FLOOD_N || '0'), tickMs = Number(process.env.LAB_TICK_MS || '200')
+    const tags = () => { const d: Record<string, number> = {}; for (const k in (g.__labTags ?? {})) { const v = g.__labTags[k] - (tags0[k] ?? 0); if (v) d[k] = v } return JSON.stringify(d).replace(/\\s/g, '_') }
     let pushed = 0, blocked = 0, err = ''
-    const line = (tag: string) => { const c = process.cpuUsage(cpu0); labAppend(out, tag + ' ' + ((g.__labRx ?? 0) - rx0) + ' ' + pushed + ' ' + Math.round(blocked) + ' ' + Math.round((c.user + c.system) / 1000) + ' ' + err + '\\n') }
+    const line = (tag: string) => { const c = process.cpuUsage(cpu0); labAppend(out, tag + ' ' + ((g.__labRx ?? 0) - rx0) + ' ' + pushed + ' ' + Math.round(blocked) + ' ' + Math.round((c.user + c.system) / 1000) + ' ' + err + ' ' + tags() + '\\n') }
     void (async () => {
         if (group) try {
             // each sender's key arrives before the flood, one at a time; each takes a one-time prekey of the client
@@ -40,11 +42,13 @@ function labFlood(group: string): void {
         }
         rx0 = g.__labRx ?? 0
         cpu0 = process.cpuUsage()
+        tags0 = { ...(g.__labTags ?? {}) }
         line('@@R')
-        const tick = setInterval(() => line('@@R'), 200)
+        await new Promise((r) => setTimeout(r, Number(process.env.LAB_START_DELAY_MS || '0')))
+        const tick = setInterval(() => line('@@R'), tickMs)
         const end = Date.now() + secs * 1000
         try {
-            while (Date.now() < end) {
+            while (Date.now() < end && (N === 0 || pushed < N)) {
                 if (W > 0 && pushed - ((g.__labRx ?? 0) - rx0) >= W) {
                     const s = Date.now()
                     await new Promise((r) => setTimeout(r, 2))
@@ -64,6 +68,7 @@ function labFlood(group: string): void {
         while (!err && (g.__labRx ?? 0) - rx0 < pushed && Date.now() < last) await new Promise((r) => setTimeout(r, 100))
         clearInterval(tick)
         line('@@DONE')
+        setTimeout(() => line('@@LATE'), 12000)
     })()
 }
 
@@ -85,5 +90,5 @@ function handleCreateFakeGroupReal(params: {`)
 patch(p, "    labEnc: (async () => ({", "    labEnc: (async () => ((globalThis as any).__labArmed = true, {")
 patch(p, "?? {}) })) as (p: Record<string, unknown>) => Promise<unknown>,", "?? {}) })) as (p: Record<string, unknown>) => Promise<unknown>,")
 writeFileSync(p, "import { appendFileSync as labAppend } from 'node:fs'\n" + readFileSync(p, 'utf8'))
-patch(join(dir, '../src/api/FakeServerSession.ts'), '        for (const listener of this.inboundStanzaListeners) {\n', "        if (node.tag === 'receipt') (globalThis as any).__labRx = ((globalThis as any).__labRx ?? 0) + 1\n        for (const listener of this.inboundStanzaListeners) {\n")
+patch(join(dir, '../src/api/FakeServerSession.ts'), '        for (const listener of this.inboundStanzaListeners) {\n', "        if (node.tag === 'receipt') (globalThis as any).__labRx = ((globalThis as any).__labRx ?? 0) + 1\n        { const t = ((globalThis as any).__labTags ??= {}); const k = node.tag + ':' + (node.attrs.type ?? '') + ':' + (node.attrs.class ?? ''); t[k] = (t[k] ?? 0) + 1; const l = Array.isArray(node.content) ? node.content.find((c: any) => c.tag === 'list') : undefined; if (l && Array.isArray(l.content)) t[k + ':listed'] = (t[k + ':listed'] ?? 0) + l.content.length }\n        for (const listener of this.inboundStanzaListeners) {\n")
 console.log('flood-server: applied')

@@ -1,53 +1,33 @@
 name: bench
-run-name: bench flood-backlog ${{ inputs.tag }} ${{ inputs.programs }} ${{ inputs.sizes }}
+run-name: bench backlogcore ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
       target:
-        description: compiler commit of main that builds rest and messaging-memory
+        description: compiler commit that builds the planted binary
         required: true
       tag:
         required: false
         default: ''
-      programs:
-        description: JSON list
+      parts:
+        description: JSON list of the job groups to run
         required: false
-        default: '["rest","messaging-mysql","messaging-memory"]'
-      sizes:
-        description: JSON list
+        default: '["count","cpu","perf"]'
+      frames:
         required: false
-        default: '[32,1]'
-      arms:
-        description: override the arms of the matrix jobs
+        default: '150000'
+      count_frames:
         required: false
-        default: ''
-      backlogs:
-        required: false
-        default: '[500,1000,2000,0]'
-      reps:
-        required: false
-        default: '[1,2,3,4,5]'
-      preflight_only:
-        description: 'true: stop after the preflight jobs'
-        required: false
-        default: ''
-      bin_run:
-        description: take the built binaries of this run of the same repository
-        required: false
-        default: ''
+        default: '4000'
 permissions:
   contents: read
   actions: read
 jobs:
   build:
-    name: build ${{ matrix.program }}
-    if: ${{ inputs.bin_run == '' }}
+    name: build planted memory
+    if: ${{ contains(inputs.parts, 'perf') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        program: [rest, messaging-memory]
+    timeout-minutes: 60
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -70,7 +50,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
-      - name: Build the compiler of main
+      - name: Build the compiler
         run: cd wt && pnpm install --frozen-lockfile && pnpm build
       - uses: actions/cache@v4
         with:
@@ -81,53 +61,46 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build the plain program
+      - name: Build the program with the planted function
         working-directory: benchsrc
         run: |
           set -eu
           . tests/bench/harness/env.sh
           export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
           o=$BENCH_WORK/out/cand; mkdir -p $o
-          if [ "${{ matrix.program }}" = rest ]; then
-            bash tests/bench/harness/rest-build.sh c $o || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-            cp $o/zapo-rest-mysql-c.bin $GITHUB_WORKSPACE/prog.bin
-          else
-            bash tests/bench/harness/mkbench.sh memory messaging
-            node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-memory"
-            bash tests/bench/harness/build.sh memory c $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-            cp $o/messaging-memory-c.bin $GITHUB_WORKSPACE/prog.bin
-          fi
-          sha256sum $GITHUB_WORKSPACE/prog.bin
+          bash tests/bench/harness/mkbench.sh memory messaging
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-memory"
+          node tests/bench/harness/ladder-plant.mjs "$TREE/packages/fake-server/bench-messaging-memory"
+          bash tests/bench/harness/build.sh memory c $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
+          cp $o/messaging-memory-c.bin $GITHUB_WORKSPACE/plant.bin
+          sha256sum $GITHUB_WORKSPACE/plant.bin
       - uses: actions/upload-artifact@v4
         with:
-          name: flood-bin-${{ matrix.program }}
-          path: prog.bin
+          name: bl-plant-bin
+          path: plant.bin
           retention-days: 7
-  preflight:
+  measure:
     needs: build
     if: ${{ !cancelled() && needs.build.result != 'failure' }}
-    name: preflight ${{ matrix.program }} ${{ matrix.size }}
+    name: ${{ matrix.part }} w${{ matrix.backlog }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        program: ${{ fromJSON(inputs.programs) }}
-        size: ${{ fromJSON(inputs.sizes) }}
-        backlog: [1000]
-        rep: [9]
+        part: ${{ fromJSON(inputs.parts) }}
+        backlog: [2000]
+        rep: [1, 2, 3, 4]
+        include:
+          - { part: cpu, backlog: 500, rep: 1 }
+          - { part: cpu, backlog: 500, rep: 2 }
+          - { part: cpu, backlog: 500, rep: 3 }
+          - { part: cpu, backlog: 500, rep: 4 }
+        exclude:
+          - { part: count, rep: 3 }
+          - { part: count, rep: 4 }
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -143,138 +116,69 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: benchsrc/.node-version
-      - name: Tools (perf for the two stack arms)
-        if: ${{ (matrix.rep == 1 && matrix.backlog == 1000) || contains(inputs.arms, 'perf') }}
+      - name: Tools
+        if: ${{ matrix.part != 'cpu' }}
         run: |
           sudo apt-get update -q
+          if [ "${{ matrix.part }}" = count ]; then sudo apt-get install -y -q valgrind; else
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0; fi
       - name: Fetch the zapo tree and the app dependencies
         working-directory: benchsrc
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - uses: actions/download-artifact@v4
-        if: ${{ matrix.program != 'messaging-mysql' }}
-        with:
-          name: flood-bin-${{ matrix.program }}
-          path: dl
-          run-id: ${{ inputs.bin_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Fetch the messaging-mysql binary of main b1d875652d (docs/builds.md)
-        if: ${{ matrix.program == 'messaging-mysql' }}
+      - name: Fetch the memory binary of main b1d875652d (run 52596504755)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          gh api repos/zivyn/scriptc/actions/artifacts/18174781896/zip > a.zip
-          gh api repos/zivyn/scriptc/actions/artifacts/18174781896 -q .digest; sha256sum a.zip
-          unzip -q -o a.zip -d art
-          mkdir -p dl; cp "$(find art -name messaging-mysql-c.bin)" dl/prog.bin; sha256sum dl/prog.bin
+          gh api repos/vinikjkkj/scriptc/actions/artifacts/18177727426/zip > a.zip
+          gh api repos/vinikjkkj/scriptc/actions/artifacts/18177727426 -q .digest; sha256sum a.zip
+          mkdir -p dl && unzip -q -o a.zip -d dl; sha256sum dl/prog.bin; chmod +x dl/prog.bin
+      - uses: actions/download-artifact@v4
+        if: ${{ matrix.part == 'perf' }}
+        with:
+          name: bl-plant-bin
+          path: plant
       - name: Measure
         working-directory: benchsrc
         env:
-          LAB_SIZE: ${{ matrix.size }}
+          PLAIN_BIN: ${{ github.workspace }}/dl/prog.bin
+          PLANT_BIN: ${{ github.workspace }}/plant/plant.bin
           LAB_BACKLOG: ${{ matrix.backlog }}
           REP: ${{ matrix.rep }}
-          LAB_ARMS: ${{ (matrix.rep != 9 && inputs.arms) || ((matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node') }}
-        run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: flood-res-${{ matrix.program }}-${{ matrix.size }}-${{ matrix.backlog }}-${{ matrix.rep }}
-          path: |
-            bench-work/result/result.txt
-            bench-work/result/*.script.gz
-          if-no-files-found: ignore
-          retention-days: 7
-  run:
-    needs: preflight
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && inputs.preflight_only != 'true' }}
-    name: ${{ matrix.program }} ${{ matrix.size }} w${{ matrix.backlog }} rep ${{ matrix.rep }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        program: ${{ fromJSON(inputs.programs) }}
-        size: ${{ fromJSON(inputs.sizes) }}
-        backlog: ${{ fromJSON(inputs.backlogs) }}
-        rep: ${{ fromJSON(inputs.reps) }}
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: benchsrc/.node-version
-      - name: Tools (perf for the two stack arms)
-        if: ${{ (matrix.rep == 1 && matrix.backlog == 1000) || contains(inputs.arms, 'perf') }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-      - name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - uses: actions/download-artifact@v4
-        if: ${{ matrix.program != 'messaging-mysql' }}
-        with:
-          name: flood-bin-${{ matrix.program }}
-          path: dl
-          run-id: ${{ inputs.bin_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Fetch the messaging-mysql binary of main b1d875652d (docs/builds.md)
-        if: ${{ matrix.program == 'messaging-mysql' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          gh api repos/zivyn/scriptc/actions/artifacts/18174781896/zip > a.zip
-          gh api repos/zivyn/scriptc/actions/artifacts/18174781896 -q .digest; sha256sum a.zip
-          unzip -q -o a.zip -d art
-          mkdir -p dl; cp "$(find art -name messaging-mysql-c.bin)" dl/prog.bin; sha256sum dl/prog.bin
-      - name: Measure
-        working-directory: benchsrc
-        env:
-          LAB_SIZE: ${{ matrix.size }}
-          LAB_BACKLOG: ${{ matrix.backlog }}
-          REP: ${{ matrix.rep }}
-          LAB_ARMS: ${{ (matrix.rep != 9 && inputs.arms) || ((matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node') }}
-        run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"
+          . tests/bench/harness/env.sh
+          mkdir -p $BENCH_WORK/result
+          [ -f "$PLANT_BIN" ] && chmod +x "$PLANT_BIN"
+          case "${{ matrix.part }}-${{ matrix.rep }}" in
+            count-1) export LAB_ARMS=ours-cg LAB_N=${{ inputs.count_frames }} ;;
+            count-2) export LAB_ARMS=node-cov LAB_N=${{ inputs.count_frames }} ;;
+            cpu-1) export LAB_ARMS=ours,node,ours2,node-gc LAB_N=${{ inputs.frames }} ;;
+            cpu-*) export LAB_ARMS=ours,node,ours2 LAB_N=${{ inputs.frames }} ;;
+            perf-1) export LAB_ARMS=ours-perf,node-perf,ours-plant-perf,node-plant-perf LAB_N=${{ inputs.frames }} ;;
+            perf-2) export LAB_ARMS=ours-perf,node-perf,ours-plant-perf,node-plant-perf LAB_N=${{ inputs.frames }} ;;
+            *) export LAB_ARMS=ours-perf,node-perf LAB_N=${{ inputs.frames }} ;;
+          esac
+          bash tests/bench/harness/mkbench.sh memory messaging
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-memory"
+          node tests/bench/harness/flood-server.mjs "$TREE/packages/fake-server/bench-messaging-memory"
+          case "$LAB_ARMS" in *plant*) node tests/bench/harness/ladder-plant.mjs "$TREE/packages/fake-server/bench-messaging-memory" ;; esac
+          node tests/bench/harness/bl-run.mjs $BENCH_WORK/result 2>&1 | tee $BENCH_WORK/result/result.txt
+          exit ${PIPESTATUS[0]}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: flood-res-${{ matrix.program }}-${{ matrix.size }}-${{ matrix.backlog }}-${{ matrix.rep }}
+          name: bl-res-${{ matrix.part }}-${{ matrix.backlog }}-${{ matrix.rep }}
           path: |
             bench-work/result/result.txt
-            bench-work/result/*.script.gz
+            bench-work/result/*.json
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
   collect:
-    needs: [preflight, run]
+    needs: measure
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -284,6 +188,11 @@ jobs:
           sparse-checkout: tests/bench/harness
       - uses: actions/download-artifact@v4
         with:
-          pattern: flood-res-*
+          pattern: bl-res-*
           path: res
-      - run: node tests/bench/harness/flood-collect.mjs res
+      - run: python3 tests/bench/harness/bl-led.py sum res | tee tables.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bl-tables
+          path: tables.txt
+          retention-days: 14
