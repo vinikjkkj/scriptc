@@ -19,7 +19,6 @@ function main(): void {
   console.log('first', find(small))
   const loose: Loose = small
   console.log('second', find(loose))
-  console.log('same', same(small, loose), same(loose, backend))
   const bySmall: Record<string, Small> = { x: backend }
   open(bySmall)
 }

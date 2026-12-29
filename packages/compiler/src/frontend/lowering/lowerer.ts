@@ -10702,6 +10702,10 @@ export class Lowerer {
       const key = viewShapeKey(to.fields, to.indexValue);
       if (structViewWrittenKeys.has(key)) continue;
       structViewWrittenKeys.add(key);
+      // the grant this pair asked for goes with it: a shape left view-capable with no view builds its literals wrong. A pair
+      // that converts nothing asks again in the next round.
+      structViewTargetKeys.delete(key);
+      viewShapeKeys.delete(key);
       viewConversionNoted = true;
     }
   }
