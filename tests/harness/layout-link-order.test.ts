@@ -10,21 +10,13 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { linkerOrders, lldPresent, requireLinkOrder } from "./linker-orders.js";
 
 const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
 
-function linkerOrders(): boolean {
-  if (process.platform !== "linux") return false;
-  try {
-    const ld = execFileSync("clang", ["-print-prog-name=ld"], { encoding: "utf8" }).trim() || "ld";
-    const help = execFileSync(ld, ["--help"], { encoding: "utf8" });
-    return help.includes("--section-ordering-file") || help.includes("--symbol-ordering-file");
-  } catch {
-    return false;
-  }
-}
+requireLinkOrder();
 
-describe.skipIf(!linkerOrders())("layout order applied by the linker", () => {
+describe.skipIf(!linkerOrders)("layout order applied by the linker", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-linkorder-test-"));
   const cache = join(dir, "cache");
   mkdirSync(cache);
@@ -59,14 +51,6 @@ console.log(ra(20), rb(20), rc(20));
   const hit = /early cache hit/;
 
   // The lld lane: SCRIPTC_LAYOUT_FORCE_LLD=1 makes the driver pass over GNU ld's own option and link the ORDERED build with ld.lld.
-  const lldPresent = ((): boolean => {
-    try {
-      execFileSync("ld.lld", ["--version"]);
-      return true;
-    } catch {
-      return false;
-    }
-  })();
   describe.skipIf(!lldPresent)("ordered build linked by ld.lld", () => {
     for (const backend of ["c", "llvm"]) {
       test(`lld, ${backend}: cache hit, binary follows the file, output unchanged, the plain build keeps its linker`, { timeout: 900_000 }, () => {
