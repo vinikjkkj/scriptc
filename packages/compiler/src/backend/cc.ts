@@ -3267,7 +3267,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
       if (argvTrace !== undefined && argvTrace !== "") {
         await appendFile(
           argvTrace,
-          `${JSON.stringify({ ms: Date.now() - started, argv: [...driver.argv, ...args] })}\n`,
+          `${JSON.stringify({ t: started /* LAB ONLY */, ms: Date.now() - started, argv: [...driver.argv, ...args] })}\n`,
         ).catch(() => undefined);
       }
     } catch (err) {

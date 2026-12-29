@@ -124,8 +124,9 @@ jobs:
         run: |
           set -u
           CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
-          arms=(base cand base2)
-          r=$((REP % 3)); arms=("${arms[@]:$r}" "${arms[@]:0:$r}")
+          # Three rotations then their reverses: every arm sits in every position equally often; cand runs before base in half of six reps (4 of 9).
+          orders=("base cand base2" "cand base2 base" "base2 base cand" "cand base base2" "base base2 cand" "base2 cand base")
+          read -ra arms <<< "${orders[$((REP % 6))]}"
           echo "ORDER ${arms[*]}"
           for name in "${arms[@]}"; do
             OUT=$GITHUB_WORKSPACE/out/$name; mkdir -p "$OUT"
@@ -143,6 +144,7 @@ jobs:
           import json, os, sys
           name = sys.argv[1]
           calls = [json.loads(l) for l in open(sys.argv[2])]
+          print(f"ARM {name} CCWALL s={(max(c['t'] + c['ms'] for c in calls) - min(c['t'] for c in calls))/1000:.1f}")
           for c in sorted(calls, key=lambda c: -c["ms"])[:4]:
               src = [a for a in c["argv"] if a.endswith((".c", ".ll", ".bc", ".s"))]
               print(f"ARM {name} CLANG s={c['ms']/1000:.1f} {os.path.basename(src[0]) if src else '?'}")
