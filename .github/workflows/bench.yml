@@ -65,6 +65,10 @@ on:
         description: Node heap (MB) of the compiler process
         required: false
         default: "12288"
+      reuse:
+        description: Run id in this repository whose cand and lab artifacts are measured instead of building (same target and base commits)
+        required: false
+        default: ""
       tag:
         description: Free text echoed in the run name
         required: false
@@ -108,6 +112,7 @@ jobs:
   build:
     name: build ${{ matrix.program }} ${{ matrix.variant }}
     needs: plan
+    if: inputs.reuse == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -193,9 +198,177 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  preflight:
+    name: preflight ${{ matrix.program }}
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'failure' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    outputs:
+      sums: ${{ steps.bins.outputs.sums }}
+    strategy:
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        rep: [1]
+        cell: ["smoke-1000-recv"]
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
+          free -m | sed -n 1,2p
+          df -h / | tail -1
+          uname -r; ldd --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/checkout@v4
+        if: ${{ inputs.base != '' }}
+        with:
+          ref: ${{ inputs.base }}
+          path: wt-base
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Split the cell
+        run: IFS=- read -r k g d <<< "${{ matrix.cell }}"; { echo "LAB_KIND=$k"; echo "LAB_GAP=$g"; echo "LAB_DIR=$d"; } >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-cand
+          path: bench-work/out/cand
+          run-id: ${{ inputs.reuse || github.run_id }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-lab
+          path: bench-work/out/lab
+          run-id: ${{ inputs.reuse || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: The run that built main d7e88ceebf (docs/builds.md)
+        id: basebin
+        run: |
+          # the plain binaries of d7e88ceebf that live in this repository: zivyn's of docs/builds.md, or zapo-org's ledger runs
+          case "${{ github.repository_owner }}/${{ matrix.program }}" in
+            zivyn/rest) id=52516659984;; zivyn/messaging-memory) id=52516681494;; zivyn/messaging-postgres) id=52516719688;;
+            zapo-org/rest) id=52517997734;; zapo-org/messaging-memory|zapo-org/messaging-postgres) id=52523449271;; *) exit 1;; esac
+          echo "run=$id" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-bin
+          path: bench-work/out/base
+          run-id: ${{ steps.basebin.outputs.run }}
+          github-token: ${{ github.token }}
+      - name: The cand and lab builds are of the commits asked for
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FROM: ${{ inputs.reuse || github.run_id }}
+        run: |
+          for pair in "cand ${{ inputs.target }}" "lab ${{ inputs.base }}"; do
+            set -- $pair
+            id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$FROM/jobs?per_page=100" -q ".jobs[]|select(.name==\"build ${{ matrix.program }} $1\" and .conclusion==\"success\")|.id")
+            [ -n "$id" ] || { echo "run $FROM has no successful $1 build"; exit 1; }
+            curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/jobs/$id/logs" > build-$1.log
+            grep -q "Z candidate: $2" build-$1.log || { echo "the $1 build of run $FROM is not of $2"; grep "Z candidate:" build-$1.log; exit 1; }
+            echo "$1: run $FROM job $id built $2"
+          done
+      - name: The other two binaries
+        id: bins
+        run: |
+          # an artifact may hold more than one .bin (zivyn's d7e88ceebf runs keep an older base.bin beside the main one): take the program's own name
+          case "${{ matrix.program }}" in rest) f=zapo-rest-mysql-${{ inputs.backend }}.bin;; *) f=${{ matrix.program }}-${{ inputs.backend }}.bin;; esac
+          b=bench-work/out/base/$f; l=bench-work/out/lab/$f; chmod +x "$b" "$l"
+          c=bench-work/out/cand/$f
+          sha256sum "$b" "$l" "$c" | tee sums.txt
+          case "${{ matrix.program }}" in messaging-memory) want=b99f9ff7fb0f7df9d039f6ed4cee4921382cba7158f5b49dfeda03add243fa70;; messaging-postgres) want=00b41b66b30eb36d5b5bd62d5d11846627f01760291ff90e650b45239a7d95d5;; rest) want=897590bbe4c99e08117a6016454ff06db1ebef07a042d292b7e908051f6bc10e;; *) exit 1;; esac
+          echo "$want  $b" | sha256sum -c -
+          [ "$(cut -d' ' -f1 sums.txt | sort -u | wc -l)" = 3 ] || { echo "two arms are the same file"; exit 1; }
+          { echo "sums<<END"; cat sums.txt; echo END; } >> "$GITHUB_OUTPUT"
+          { echo "BASE_BIN=$PWD/$b"; echo "LAB_BIN=$PWD/$l"; } >> "$GITHUB_ENV"
+      - name: Lab pace (run)
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+          PACE: run
+          REP: ${{ matrix.rep }}
+        run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: preflight-${{ matrix.program }}
+          path: |
+            bench-work/result/runs.json
+            bench-work/result/*.script.gz
+            bench-work/result/cg.*
+            bench-work/result/strace-*
+            bench-work/result/*.script.gz
+            bench-work/result-summary.txt
+          if-no-files-found: ignore
+          retention-days: 14
+
   run:
     name: run ${{ matrix.program }} ${{ matrix.cell }} rep ${{ matrix.rep }}
-    needs: [plan, build]
+    needs: [plan, build, preflight]
+    if: ${{ !cancelled() && needs.preflight.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
@@ -287,10 +460,14 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-cand
           path: bench-work/out/cand
+          run-id: ${{ inputs.reuse || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: pace-${{ matrix.program }}-lab
           path: bench-work/out/lab
+          run-id: ${{ inputs.reuse || github.run_id }}
+          github-token: ${{ github.token }}
       - name: The run that built main d7e88ceebf (docs/builds.md)
         id: basebin
         run: |
@@ -306,11 +483,17 @@ jobs:
           run-id: ${{ steps.basebin.outputs.run }}
           github-token: ${{ github.token }}
       - name: The other two binaries
+        env:
+          SUMS: ${{ needs.preflight.outputs.sums }}
         run: |
           # an artifact may hold more than one .bin (zivyn's d7e88ceebf runs keep an older base.bin beside the main one): take the program's own name
           case "${{ matrix.program }}" in rest) f=zapo-rest-mysql-${{ inputs.backend }}.bin;; *) f=${{ matrix.program }}-${{ inputs.backend }}.bin;; esac
           b=bench-work/out/base/$f; l=bench-work/out/lab/$f; chmod +x "$b" "$l"
-          sha256sum "$b" "$l" bench-work/out/cand/*.bin
+          c=bench-work/out/cand/$f
+          sha256sum "$b" "$l" "$c" | tee sums.txt
+          case "${{ matrix.program }}" in messaging-memory) want=b99f9ff7fb0f7df9d039f6ed4cee4921382cba7158f5b49dfeda03add243fa70;; messaging-postgres) want=00b41b66b30eb36d5b5bd62d5d11846627f01760291ff90e650b45239a7d95d5;; rest) want=897590bbe4c99e08117a6016454ff06db1ebef07a042d292b7e908051f6bc10e;; *) exit 1;; esac
+          echo "$want  $b" | sha256sum -c -
+          printf '%s\n' "$SUMS" | sha256sum -c -
           { echo "BASE_BIN=$PWD/$b"; echo "LAB_BIN=$PWD/$l"; } >> "$GITHUB_ENV"
       - name: Lab pace (run)
         working-directory: benchsrc

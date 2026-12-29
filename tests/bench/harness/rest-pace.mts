@@ -131,7 +131,7 @@ async function run(arm: string, perf = false) {
     await until(async () => (await received()) >= inbound, 30000, 'warm received')
     await sleep(15000)
 
-    const idleS = KIND === 'ctl' ? 180 : KIND === 'perf' ? 60 : KIND === 'silence' || KIND === 'price' ? 630 : 30
+    const idleS = KIND === 'ctl' ? 180 : KIND === 'perf' ? 60 : KIND === 'silence' || KIND === 'price' ? 630 : KIND === 'smoke' ? 20 : 30
     window = 'idle'
     const idle0 = sample()
     const idleRec = perf ? perfStart(OUT, `${arm}-idle`, app.pid!, arm === 'node') : null
@@ -143,7 +143,7 @@ async function run(arm: string, perf = false) {
     if (idleS >= 600) console.log(`SIL ${arm}: secs=${idleS} ms_per_min=${((idle1.sched - idle0.sched) / idleS * 60).toFixed(2)} rss_avg=${Math.round(silS.reduce((t, x) => t + x.rss, 0) / silS.length)} rss60=${silS.find((x) => x.at - silS[0]!.at >= 60000)?.rss} rss_end=${idle1.rss} drops=${lab.drop} skips=${lab.skip}`)
     if (idleRec) { idleRec.stop(); recs.push(idleRec) }
 
-    const winS = KIND === 'ctl' ? 40 : KIND === 'silence' || KIND === 'price' ? 15 : GAP >= 5000 ? 150 : 120
+    const winS = KIND === 'ctl' ? 40 : KIND === 'silence' || KIND === 'price' || KIND === 'smoke' ? 15 : GAP >= 5000 ? 150 : 120
     firstContact = 0
     const before = inbound
     window = 'pace'
@@ -198,8 +198,8 @@ if (KIND === 'perf') {
     // under perf first, then the same two without it: the CPU figures of the silent and paced windows come from these
     for (const a of REP % 2 ? ['all', 'none', 'node'] : ['node', 'none', 'all']) runs.push(await run(a, true))
     for (const a of REP % 2 ? ['all', 'node'] : ['node', 'all']) runs.push({ ...(await run(a)), plain: true })
-} else if (KIND === 'silence' || KIND === 'price' || KIND === 'final') {
-    const set = KIND === 'price' ? ['cand', 'cap05', 'cap2', 'node'] : ['base', 'cand', 'base2']
+} else if (KIND === 'silence' || KIND === 'price' || KIND === 'final' || KIND === 'smoke') {
+    const set = KIND === 'smoke' ? ['base', 'cand', 'cap05', 'cap2'] : KIND === 'price' ? ['cand', 'cap05', 'cap2', 'node'] : ['base', 'cand', 'base2']
     for (let i = 0; i < set.length; i++) runs.push(await run(set[(i + REP) % set.length]!))
 } else for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))

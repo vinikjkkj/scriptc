@@ -127,6 +127,9 @@ if (KIND === 'perf') {
 } else if (KIND === 'silence' || KIND === 'price') {
   const set = KIND === 'silence' ? ['base', 'cand', 'base2'] : ['cand', 'cap05', 'cap2', 'node']
   for (let i = 0; i < set.length; i++) runs.push(await run(set[(i + REP) % set.length], { idle: 630, win: 15, after: 5 }))
+} else if (KIND === 'smoke') {
+  // preflight: every arm's binary starts and passes a short paced window
+  for (const a of ['base', 'cand', 'cap05', 'cap2']) runs.push(await run(a, { idle: 20, win: 15, after: 5 }))
 } else if (KIND === 'final') {
   const set = ['base', 'cand', 'base2']
   for (let i = 0; i < set.length; i++) runs.push(await run(set[(i + REP) % set.length], { idle: 30, win: Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
