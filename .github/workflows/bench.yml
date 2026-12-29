@@ -179,6 +179,7 @@ jobs:
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
+          WT_BASE_DIR: ${{ inputs.base != '' && format('{0}/wt-base', github.workspace) || '' }}
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           DRAIN_STAGE: build

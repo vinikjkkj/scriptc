@@ -45,13 +45,19 @@ if [ -n "${DRAIN:-}" ]; then
     bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
     $BENCH_NODE "$BENCH_DIR/harness/ladder-afteridle.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
     $BENCH_NODE "$BENCH_DIR/harness/ladder-drain.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
-    if [ "${DRAIN_STAGE:-}" != run ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1; fi
-    [ "${DRAIN_STAGE:-}" = build ] && exit 0
-    if [ -n "${WT_BASE_DIR:-}" ]; then
-      SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1
-      export LAB_BASE_BIN=$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin; chmod +x "$LAB_BASE_BIN"
+    # the run stage has no compiler: everything it runs (base and bigdb binaries too) is built here and travels in out/cand/*.bin
+    if [ "${DRAIN_STAGE:-}" != run ]; then
+      SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+      if [ -n "${WT_BASE_DIR:-}" ]; then
+        SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1
+        cp "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "$o/base.bin"
+      fi
+      if [ -n "${BIGDB:-}" ]; then BIGDB_OUT=$o bash "$BENCH_DIR/harness/bigdb.sh" build || exit 1; fi
     fi
-    if [ -n "${BIGDB:-}" ]; then BENCH_NODE=$BENCH_NODE BENCH_WORK=$BENCH_WORK bash "$BENCH_DIR/harness/bigdb.sh"; exit $?; fi
+    [ "${DRAIN_STAGE:-}" = build ] && exit 0
+    if [ -n "${BIGDB:-}" ]; then BIGDB_OUT=$o bash "$BENCH_DIR/harness/bigdb.sh" run; exit $?; fi
+    if [ -f "$o/base.bin" ]; then export LAB_BASE_BIN=$o/base.bin; chmod +x "$LAB_BASE_BIN"; fi
+    if [ "${LAB_ARMS:-}" = pair ] && [ -z "${LAB_BASE_BIN:-}" ]; then echo "LAB_ARMS=pair without a base binary"; exit 1; fi
     bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
     $BENCH_NODE "$BENCH_DIR/harness/drain.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
   fi
