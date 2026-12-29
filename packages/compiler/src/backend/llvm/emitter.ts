@@ -1620,6 +1620,17 @@ const LIB_FN_SYMS: Record<string, string> = {
   // zero-argument form always throws ERR_MISSING_ARGS.
   "str.encodeUri": "scr_encode_uri",
   "str.isAbsent": "scr_str_is_absent",
+  "cr.new": "scr_cr_new",
+  "cr.begin": "scr_cr_begin",
+  "cr.arg": "scr_cr_arg",
+  "cr.obj": "scr_cr_obj",
+  "cr.field": "scr_cr_field",
+  "cr.find": "scr_cr_find",
+  "cr.hit": "scr_cr_hit",
+  "cr.enter": "scr_cr_enter",
+  "cr.leave": "scr_cr_leave",
+  "cr.store": "scr_cr_store",
+  "cr.end": "scr_cr_end",
   "str.atob": "scr_atob",
   "str.btoa": "scr_btoa",
   "str.b64Missing": "scr_b64_missing_arg",
@@ -3260,6 +3271,12 @@ export class LlEmitter {
         ``,
       );
     }
+    // The bodies a reused callee may run (ir/call-reuse.ts).
+    const reuse = this.mod.callReuse;
+    if (reuse !== undefined) {
+      const rows = reuse.fns.map((r) => `{ ptr, i64, i64 } { ptr @${this.callTarget(r.name)}, i64 ${r.dynmask}, i64 ${r.flags} }`);
+      out.push(`declare void @scr_cr_set_table(ptr, i64)`, `@sc_cr_tbl = internal constant [${rows.length} x { ptr, i64, i64 }] [${rows.join(", ")}]`, ``);
+    }
     const fnNameRows = fnNameTableRows(this.fnNames, this.fnCodes);
     if (fnNameRows.length > 0) {
       out.push(
@@ -3384,6 +3401,7 @@ export class LlEmitter {
       ...(moduleUsesDynClass(this.mod) ? [`  call void @scr_dyn_class_install()`] : []),
       ...(dynClassDescSyms.length > 0 && moduleUsesEmitter(this.mod) ? [`  call void @scr_dyn_ee_install()`] : []),
       ...(this.emitterBoxesListeners ? [`  store ptr @scr_insp_unhandled_nonerr, ptr @scr_nonerr_unhandled_fn`] : []),
+      ...(reuse === undefined ? [] : [`  call void @scr_cr_set_table(ptr @sc_cr_tbl, i64 ${reuse.fns.length})`]),
       ...(fnNameRows.length > 0
         ? [`  call void @scr_fn_names_install(ptr @sc_fn_name_tbl, i64 ${fnNameRows.length})`]
         : []),
@@ -6896,6 +6914,19 @@ export class LlEmitter {
    * the fiber eagerly to its first suspension and returns the promise);
    * generator bodies via theirs (which only ALLOCATES the suspended
    * fiber and returns the generator object) — CEmitter.callTargetC. */
+  get callReuse(): boolean {
+    return this.mod.callReuse !== undefined;
+  }
+
+  emitCallReuseMark(B: BlockBuilder): void {
+    this.declare(`@scr_cr_epoch = external global i64`);
+    const a = B.tmp();
+    const b = B.tmp();
+    B.line(`${a} = load i64, ptr @scr_cr_epoch`);
+    B.line(`${b} = add i64 ${a}, 1`);
+    B.line(`store i64 ${b}, ptr @scr_cr_epoch`);
+  }
+
   callTarget(fnName: string): string {
     const fn = this.fnByName.get(fnName);
     // ORDER MATTERS: an async GENERATOR sets BOTH flags and enters through
@@ -21779,6 +21810,10 @@ export class LlEmitter {
       const t = B.tmp();
       B.line(`${t} = call ptr @scr_promise_payload_as(ptr ${p.name}, i32 ${e.type.kind === "dyn" ? 1 : 0})`);
       return this.own({ name: t, type: e.type });
+    }
+    if (e.fn === "cr.mark") {
+      this.emitCallReuseMark(B);
+      return { name: "", type: e.type };
     }
     // a library has no process unit: it takes the mark alone, as the C twin does
     const sym = e.fn === "cjs.cycleLoading" && this.mod.lib === undefined ? "scr_proc_cycle_loading" : LIB_FN_SYMS[e.fn];

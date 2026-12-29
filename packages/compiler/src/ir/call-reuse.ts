@@ -1,10 +1,19 @@
-/* CALL REUSE, THE ANALYSIS ONLY (SCRIPTC_CALLREUSE=report): which loops have the shape where an earlier result of an equal call may stand for a new one.
- * Nothing in the module is changed and nothing is emitted from it.
+/* A LOOP THAT MAKES THE SAME CALL AGAIN, AND MAY BE HANDED THE EARLIER RESULT.
+ *
+ *     for (...) out[i] = convert(values[i], setting, hint)
  *
  * The shape, with no name in it: a loop whose body only reads values, calls one function and stores the result into an array that the enclosing
- * function created and only ever reads properties from. The other half of the rule is decided when the program runs (the call ran no unknown code and
- * wrote nothing older than itself), so effects of the callee are not a reason here. */
-import type { IrFunction, IrModule, SrcLoc } from "./nodes.js";
+ * function created and only ever reads properties from. When the program runs, an earlier result of the same loop is used again when that earlier
+ * call ran no unmarked code and wrote nothing older than itself, and the new call has the same primitive bits, the same string contents and the
+ * same values of every property the function reads from an object argument. SCRIPTC_CALLREUSE=0 turns the pass off; =report also prints what it
+ * did (the runtime half prints counters under SCRIPTC_CALLREUSE_STATS).
+ *
+ * HOW "wrote nothing" IS KNOWN. A counter, the epoch. Every function the callee can name (and the loop body itself) is held to a list of
+ * operations that write nothing older than the call and can reach user code only through two doors: a function VALUE entered by the runtime
+ * (scr_dyn_call bumps unless the body is in the table of marked bodies) and a class instance's emitted accessor / method row (bumps always).
+ * In front of every statement with anything else, the epoch is bumped. An entry is valid only while the epoch stands where it was. */
+import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "./nodes.js";
+import { BOOL, DYN, F64, STRING, VOID, moduleUsesEngineFn } from "./nodes.js";
 
 type Node = Record<string, unknown> & { kind?: string; loc?: SrcLoc };
 
@@ -13,8 +22,6 @@ const children = (n: Node): unknown[] => Object.entries(n).filter(([k]) => k !==
 
 const STORES = new Set(["dyn.keySet", "dyn.keySetSloppy", "sym.anySet", "sym.anySetSloppy"]);
 const LOOPS = new Set(["for", "forOf", "while", "doWhile"]);
-/** Expression kinds that run nothing of the program's but what the run-time test sees (an accessor, a conversion). */
-const RUNS = new Set(["call", "callValue", "dynCall", "dynInvoke", "virtualCall", "new", "newValue", "dynNew", "closureNew", "closure", "assignExpr"]);
 
 const varOf = (n: unknown): string | null => (isNode(n) && n.kind === "varRef" ? (n["localId"] as string) : null);
 const nameOf = (key: unknown): string | null => {
@@ -26,9 +33,7 @@ const unwrap = (n: unknown): Node | null => {
   if (!isNode(n)) return null;
   return n.kind === "dynFrom" || n.kind === "dynCheck" ? unwrap(n["value"]) : n;
 };
-/** `x[k]`, whatever k is: the dynamic read and the typed one. */
 const elementOf = (n: unknown, arrays: ReadonlySet<string>): boolean => isNode(n) && ((n.kind === "dynKeyGet" && arrays.has(varOf(n["value"]) ?? "")) || (n.kind === "arrayGet" && arrays.has(varOf(n["arr"]) ?? "")));
-/** The key or index node of an element read. */
 const indexOf = (n: Node): unknown => (n.kind === "arrayGet" ? n["index"] : n["key"]);
 
 function each(n: unknown, f: (node: Node) => void): void {
@@ -41,13 +46,186 @@ function each(n: unknown, f: (node: Node) => void): void {
   for (const c of children(n)) each(c, f);
 }
 
-/** Why the array held by `root` is not private to `fn` and property-read only, or null. */
-function arrayEscapes(fn: IrFunction, root: string): string | null {
-  if (root.startsWith("%g.")) return "the array is module state";
-  if (fn.params.some((p) => p.localId === root)) return "the array is a parameter";
+/* ── the allow list ────────────────────────────────────────────────────── */
+
+/** Expression and statement kinds that write nothing older than the call and reach user code only through the two doors. */
+const PLAIN = new Set([
+  // statements
+  "varDecl", "exprStmt", "if", "while", "doWhile", "for", "switch", "return", "break", "continue", "block", "throw", "rethrow", "tryCatch", "runtimeFence",
+  // reads, literals, pure operators
+  "numLit", "strLit", "bigLit", "boolLit", "unitLit", "varRef", "bin", "unary", "toBool", "logical", "strConcat", "strEq", "strCmp", "ternary", "nullish",
+  "orDefault", "optChain", "chainRecv", "strIntrinsic", "arrayGet", "recordGet", "recordIsView", "recordKeyGet", "recordKeyPresent", "fieldGet",
+  "dynFrom", "dynCheck", "dynKeyGet", "dynHasKey", "dynScalarEq", "dynTest", "unionWrap", "unionNarrow", "unionIsTag", "unionDisc", "unionEq",
+  "unionKeyGet", "upcast", "downcast", "instanceOf", "caughtTest", "caughtNarrow", "caughtToDyn", "dynDestrCheck", "seqExpr",
+  // allocations
+  "arrayLit", "arrayNewLen", "recordLit", "recordView", "dynArrLit", "dynArrNew", "dynObjLit", "dynMapNew", "mapNew", "setNew", "closure",
+]);
+const LIB = new Set([
+  "dyn.add", "dyn.lt", "dyn.gt", "dyn.le", "dyn.ge", "dyn.looseEq", "dyn.looseEqNum", "dyn.toNumber", "dyn.numberOf", "dyn.typeof", "dyn.toString",
+  "dyn.toStringCoerce", "dyn.isBuffer", "dyn.hasOwn", "dyn.objectToString", "dyn.unwrapPrim", "dyn.bufferValue",
+  "buffer.byteLenStr", "buffer.byteLenDyn", "buffer.isEncodingDyn",
+  "big.asUintN", "big.asIntN", "big.cmp", "big.fromF64", "big.fromStr", "big.neg", "big.add", "big.sub", "big.mul", "big.shl", "big.shr", "big.str", "big.toF64",
+  "math.floor", "math.min", "math.max", "math.round", "math.abs", "math.ceil", "math.trunc",
+  "number.isInteger", "number.isNaN", "number.isSafeInteger", "number.isFinite", "num.fromString", "num.parseInt", "num.isUndef", "num.canon", "num.undef",
+  "str.isAbsent", "string.fromCharCode", "sym.isSym", "sym.dynGet", "sym.dynGetOpt", "sym.anyHasOwn",
+]);
+const ARR_READS = new Set(["length", "hasIndex", "hasSlot", "indexOf", "includes", "slice"]);
+const BYTES_READS = new Set(["length", "byteLength", "get", "slice", "subarray", "toString", "readNum", "readNumVar", "equals", "indexOf", "includes", "byteOffset"]);
+const COLL_READS = new Set(["get", "has", "size"]);
+const INVOKE_READS = new Set(["toString", "has"]);
+const LOCAL_WRITES = new Set(["assign", "assignExpr", "incDec"]);
+const TEXTABLE = new Set(["f64", "bool", "string", "bigint", "dyn", "undefined", "null"]);
+
+interface Scope {
+  fn: IrFunction;
+  /** Captured names: a write to one is a write to older state. */
+  outer: Set<string>;
+  /** The loop body of a site: no calls at all. */
+  calls: boolean;
+  reach: ReadonlySet<string>;
+  ctorThis: string | null;
+}
+
+const scopeOf = (mod: IrModule, fn: IrFunction, calls: boolean, reach: ReadonlySet<string>): Scope => {
+  let ctorThis: string | null = null;
+  if (fn.name.endsWith(".constructor")) {
+    const cls = mod.classes?.find((c) => `%${c.name}.constructor` === fn.name);
+    if (cls !== undefined && cls.base === undefined && cls.runtime !== true) ctorThis = fn.params[0]?.localId ?? null;
+  }
+  return { fn, outer: new Set((fn.captures ?? []).map((c) => c.localId)), calls, reach, ctorThis };
+};
+
+const freshObject = (n: unknown): boolean => isNode(n) && (n.kind === "dynObjLit" || (n.kind === "libCall" && n["fn"] === "dyn.assign" && freshObject((n["args"] as unknown[])[0])));
+
+/** Why this one node is off the list, or null. Its children are judged separately. */
+function offNode(n: Node, s: Scope): string | null {
+  const k = n.kind!;
+  if (PLAIN.has(k)) return null;
+  if (LOCAL_WRITES.has(k)) {
+    const id = n["localId"] as string;
+    return id.startsWith("%g.") || s.outer.has(id) ? `${k} of older state` : null;
+  }
+  switch (k) {
+    case "toString":
+      return TEXTABLE.has((n["operand"] as IrExpr).type.kind) ? null : "toString of an object";
+    case "libCall":
+      if (n["fn"] === "dyn.assign" && freshObject((n["args"] as unknown[])[0])) return null; // an object spread
+      return LIB.has(n["fn"] as string) ? null : `libCall ${n["fn"] as string}`;
+    case "arrIntrinsic":
+      return ARR_READS.has(n["method"] as string) ? null : `array ${n["method"] as string}`;
+    case "bytesIntrinsic":
+      return BYTES_READS.has(n["method"] as string) ? null : `bytes ${n["method"] as string}`;
+    case "mapIntrinsic":
+    case "setIntrinsic":
+      return COLL_READS.has(n["method"] as string) ? null : `${k} ${n["method"] as string}`;
+    case "fieldSet":
+    case "ordNote":
+      return s.ctorThis !== null && varOf(n["obj"]) === s.ctorThis ? null : k;
+    case "call":
+      return s.calls && s.reach.has(n["callee"] as string) ? null : `call ${n["callee"] as string}`;
+    case "new":
+      return s.calls && s.reach.has(`%${n["className"] as string}.constructor`) ? null : `new ${n["className"] as string}`;
+    case "dynCall":
+      return s.calls ? null : k;
+    case "dynInvoke":
+      return s.calls && n["methodKey"] === undefined && INVOKE_READS.has(n["method"] as string) ? null : `invoke ${n["method"] as string}`;
+    default:
+      return k;
+  }
+}
+
+/** The first thing at or below `n` that is off the list. `skip` is one subtree judged elsewhere. */
+function off(n: unknown, s: Scope, skip?: unknown): string | null {
+  if (n === skip) return null;
+  if (Array.isArray(n)) {
+    for (const x of n) {
+      const why = off(x, s, skip);
+      if (why !== null) return why;
+    }
+    return null;
+  }
+  if (!isNode(n)) return null;
+  if (typeof n.kind === "string") {
+    const why = offNode(n, s);
+    if (why !== null) return why;
+  }
+  for (const c of children(n)) {
+    const why = off(c, s, skip);
+    if (why !== null) return why;
+  }
+  return null;
+}
+
+/** The statement lists directly under a statement, by key. */
+function lists(s: IrStmt): IrStmt[][] {
+  switch (s.kind) {
+    case "if":
+      return s.else_ === null ? [s.then] : [s.then, s.else_];
+    case "while":
+    case "doWhile":
+    case "for":
+    case "forOf":
+    case "block":
+      return [s.body];
+    case "switch":
+      return s.cases.map((c) => c.body);
+    case "tryCatch":
+      return [s.tryBody, s.catchBody, s.finallyBody].filter((l): l is IrStmt[] => l !== null);
+    default:
+      return [];
+  }
+}
+
+/** The statement without the statement lists under it. */
+function own(s: IrStmt): unknown {
+  switch (s.kind) {
+    case "if":
+      return { kind: "if", cond: s.cond };
+    case "while":
+    case "doWhile":
+      return { kind: s.kind, cond: s.cond };
+    case "for":
+      return { kind: "for", init: s.init, cond: s.cond, update: s.update };
+    case "block":
+      return null;
+    case "switch":
+      return { kind: "switch", disc: s.disc, tests: s.cases.map((c) => c.test) };
+    case "tryCatch":
+      return null;
+    default:
+      return s;
+  }
+}
+
+/* ── the functions a callee can name ───────────────────────────────────── */
+
+function reachOf(byName: ReadonlyMap<string, IrFunction>, root: string, into: Set<string>): void {
+  const queue = [root];
+  into.add(root);
+  while (queue.length > 0) {
+    const name = queue.pop()!;
+    each(byName.get(name)?.body ?? [], (x) => {
+      const t = x.kind === "call" ? x["callee"] : x.kind === "closure" ? x["fnName"] : x.kind === "new" ? `%${x["className"] as string}.constructor` : undefined;
+      if (typeof t === "string" && byName.has(t) && !into.has(t)) {
+        into.add(t);
+        queue.push(t);
+      }
+    });
+  }
+}
+
+/* ── the array and how it is read ──────────────────────────────────────── */
+
+type Use = "call" | "test" | "other";
+
+/** Why the array held by `root` is not private to `fn` and property-read only; and the property names whose value is used as anything but the
+ * receiver of `.call` or a truth test (a function stored under one of those could have its identity observed). */
+function arrayUses(fn: IrFunction, root: string): { why: string | null; unsafe: Set<string> } {
+  const unsafe = new Set<string>();
+  if (root.startsWith("%g.")) return { why: "the array is module state", unsafe };
+  if (fn.params.some((p) => p.localId === root)) return { why: "the array is a parameter", unsafe };
   const arrays = new Set([root]);
   const elements = new Set<string>();
-  // aliases first: a compound store's receiver temporary, and `const p = a[i]`
   for (let grew = true; grew; ) {
     grew = false;
     each(fn.body, (n) => {
@@ -69,10 +247,13 @@ function arrayEscapes(fn: IrFunction, root: string): string | null {
     if ((u.kind === "arrayLit" || u.kind === "dynArrLit") && ((u["elems"] as unknown[] | undefined)?.length ?? 0) === 0) return true;
     return u.kind === "libCall" && (u["args"] as unknown[]).length === 0 && /null|undefined/i.test(u["fn"] as string);
   };
-  const visit = (n: unknown, parent: string): void => {
+  const read = (name: string | null, use: Use): void => {
+    if (name !== null && use === "other") unsafe.add(name);
+  };
+  const visit = (n: unknown, parent: string, use: Use): void => {
     if (why !== null) return;
     if (Array.isArray(n)) {
-      for (const x of n) visit(x, parent);
+      for (const x of n) visit(x, parent, use);
       return;
     }
     if (typeof n === "string") {
@@ -83,22 +264,26 @@ function arrayEscapes(fn: IrFunction, root: string): string | null {
     const k = n.kind ?? parent;
     if (k === "libCall" && STORES.has(n["fn"] as string)) {
       const args = n["args"] as unknown[];
-      if (arrays.has(varOf(args[0]) ?? "")) return visit(args.slice(1), k);
+      if (arrays.has(varOf(args[0]) ?? "")) return visit(args.slice(1), k, "other");
     }
-    if (k === "arraySet" && arrays.has(varOf(n["arr"]) ?? "")) return visit([n["index"], n["value"]], k);
+    if (k === "arraySet" && arrays.has(varOf(n["arr"]) ?? "")) return visit([n["index"], n["value"]], k, "other");
     if (k === "dynKeyGet") {
       const inner = n["value"];
-      // a[i].name, p.name, a.length
-      if (elementOf(inner, arrays) && nameOf(n["key"]) !== null) return visit(indexOf(inner as Node), k);
-      if (elements.has(varOf(inner) ?? "") && nameOf(n["key"]) !== null) return;
+      if (elementOf(inner, arrays) && nameOf(n["key"]) !== null) {
+        read(nameOf(n["key"]), use);
+        return visit(indexOf(inner as Node), k, "other");
+      }
+      if (elements.has(varOf(inner) ?? "") && nameOf(n["key"]) !== null) return read(nameOf(n["key"]), use);
       if (arrays.has(varOf(inner) ?? "") && nameOf(n["key"]) === "length") return;
       if (elementOf(n, arrays)) return fail(`an element leaves through a ${parent}`);
     }
-    // the typed reads of a field: a[i].name, p.name
     if (k === "fieldGet" || k === "recordGet") {
       const obj = n["obj"];
-      if (elementOf(obj, arrays)) return visit(indexOf(obj as Node), k);
-      if (elements.has(varOf(obj) ?? "")) return;
+      if (elementOf(obj, arrays)) {
+        read(n["field"] as string, use);
+        return visit(indexOf(obj as Node), k, "other");
+      }
+      if (elements.has(varOf(obj) ?? "")) return read(n["field"] as string, use);
     }
     if (k === "arrayGet" && elementOf(n, arrays)) return fail(`an element leaves through a ${parent}`);
     if (k === "arrIntrinsic" && n["method"] === "length" && arrays.has(varOf(n["receiver"] ?? n["arr"]) ?? "")) return;
@@ -110,10 +295,11 @@ function arrayEscapes(fn: IrFunction, root: string): string | null {
         return fail(`the array is assigned from ${unwrap(from)?.kind ?? "nothing"}`);
       }
       if (elements.has(id)) {
-        if (elementOf(from, arrays)) return visit(indexOf(from as Node), k);
+        if (elementOf(from, arrays)) return visit(indexOf(from as Node), k, "other");
         if (from === null || fresh(from)) return;
         return fail("an element alias is assigned something else");
       }
+      return visit(from, k, "other");
     }
     if (k === "varRef") {
       const id = n["localId"] as string;
@@ -121,159 +307,314 @@ function arrayEscapes(fn: IrFunction, root: string): string | null {
       if (elements.has(id)) return fail(`an element leaves through a ${parent}`);
       return;
     }
-    for (const c of children(n)) visit(c, k);
+    if (k === "dynInvoke" && n["method"] === "call" && n["methodKey"] === undefined) {
+      visit(n["recv"], k, "call");
+      return visit(n["args"], k, "other");
+    }
+    if (k === "toBool") return visit(children(n), k, "test");
+    if (k === "unary" && n["op"] === "!") return visit(n["operand"], k, "test");
+    if (k === "dynFrom" || k === "dynCheck") return visit(n["value"], k, use);
+    if (k === "if" || k === "ternary") {
+      visit(n["cond"], k, "test");
+      return visit(Object.entries(n).filter(([key]) => key !== "cond" && key !== "type" && key !== "loc").map(([, v]) => v), k, "other");
+    }
+    for (const c of children(n)) visit(c, k, "other");
   };
-  visit(fn.body, "body");
-  return why;
+  visit(fn.body, "body", "other");
+  return { why, unsafe };
 }
 
-/** The first thing below `n` that does more than read a value, or null. */
-function more(n: unknown): string | null {
-  let why: string | null = null;
-  each(n, (x) => {
-    if (why !== null || x.kind === undefined) return;
-    if (RUNS.has(x.kind)) why = x.kind;
-    else if (x.kind === "libCall" && !/^dyn\.(add|str|toStr|string|num|idx|get|null|undefined)/i.test(x["fn"] as string)) why = `libCall ${x["fn"] as string}`;
+/** How the callee uses a parameter: only tested and read by constant names (those names), or as a value. */
+function fieldsOf(callee: IrFunction, id: string): string[] | null {
+  const names = new Set<string>();
+  let asValue = false;
+  const visit = (n: unknown, test: boolean): void => {
+    if (asValue) return;
+    if (Array.isArray(n)) {
+      for (const x of n) visit(x, false);
+      return;
+    }
+    if (typeof n === "string") {
+      if (n === id) asValue = true;
+      return;
+    }
+    if (!isNode(n)) return;
+    if (n.kind === "dynKeyGet" && varOf(n["value"]) === id && nameOf(n["key"]) !== null) {
+      names.add(nameOf(n["key"])!);
+      return;
+    }
+    if (n.kind === "varRef") {
+      if (n["localId"] === id && !test) asValue = true;
+      return;
+    }
+    if (n.kind === "toBool") return void children(n).forEach((c) => visit(c, true));
+    if (n.kind === "unary" && n["op"] === "!") return visit(n["operand"], true);
+    if (n.kind === "logical" && test) {
+      visit(n["left"], true);
+      return visit(n["right"], true);
+    }
+    if (n.kind === "if" || n.kind === "ternary") {
+      visit(n["cond"], true);
+      for (const [key, v] of Object.entries(n)) if (key !== "cond" && key !== "type" && key !== "loc") visit(v, false);
+      return;
+    }
+    for (const c of children(n)) visit(c, false);
+  };
+  visit(callee.body, false);
+  return asValue || names.size === 0 ? null : [...names].sort();
+}
+
+/* ── the sites ─────────────────────────────────────────────────────────── */
+
+interface Site {
+  fn: IrFunction;
+  /** The statement list that holds the loop, and the loop. */
+  holder: IrStmt[];
+  loop: IrStmt;
+  /** The statement list that holds the store, and the store. */
+  list: IrStmt[];
+  store: IrStmt;
+  call: Extract<IrExpr, { kind: "call" }>;
+  keys: (string[] | null)[];
+  unsafe: Set<string>;
+}
+
+const storedValue = (s: IrStmt): { arr: IrExpr; key: IrExpr; value: IrExpr } | null => {
+  if (s.kind === "arraySet") return { arr: s.arr, key: s.index, value: s.value };
+  if (s.kind === "exprStmt" && s.expr.kind === "libCall" && STORES.has(s.expr.fn)) {
+    const a = s.expr.args;
+    return { arr: a[0]!, key: a[1]!, value: a[a.length - 1]! };
+  }
+  return null;
+};
+
+const PRIMITIVE_ARG = new Set(["dyn", "f64", "bool", "string"]);
+
+/** Reads that no call can change: literals, operators, and locals of this frame that no closure shares. */
+function steady(e: unknown, boxed: ReadonlySet<string>): boolean {
+  let ok = true;
+  each(e, (n) => {
+    if (n.kind === undefined) return;
+    if (n.kind === "varRef") {
+      const id = n["localId"] as string;
+      if (id.startsWith("%g.") || boxed.has(id)) ok = false;
+    } else if (!["numLit", "strLit", "bin", "unary", "dynFrom", "dynCheck", "toString", "strConcat"].includes(n.kind)) ok = false;
   });
-  return why;
+  return ok;
 }
 
-/** How the callee uses each parameter: by the names it reads from it (the key holds those values), or as a value (the key holds it, primitives only). */
-function keyOf(callee: IrFunction): string {
-  return callee.params
-    .map((p) => {
-      const id = p.localId;
-      const names = new Set<string>();
-      let asValue = false;
-      const visit = (n: unknown, inTest: boolean): void => {
-        if (Array.isArray(n)) {
-          for (const x of n) visit(x, inTest);
-          return;
-        }
-        if (typeof n === "string") {
-          if (n === id) asValue = true;
-          return;
-        }
-        if (!isNode(n)) return;
-        if (n.kind === "dynKeyGet" && varOf(n["value"]) === id && nameOf(n["key"]) !== null) {
-          names.add(nameOf(n["key"])!);
-          return;
-        }
-        if (n.kind === "varRef") {
-          if (n["localId"] === id && !inTest) asValue = true;
-          return;
-        }
-        if (n.kind === "toBool" || n.kind === "dynTruthy") return visit(children(n), true);
-        if (n.kind === "if" || n.kind === "cond" || n.kind === "ternary") {
-          visit(n["cond"], true);
-          return visit(Object.entries(n).filter(([k]) => k !== "cond" && k !== "type" && k !== "loc").map(([, v]) => v), false);
-        }
-        for (const c of children(n)) visit(c, inTest && n.kind !== "call");
-      };
-      visit(callee.body, false);
-      return !asValue && names.size > 0 ? `fields(${[...names].join(",")})` : "value";
-    })
-    .join(",");
-}
-
-export function callReuseReport(mod: IrModule): string[] {
+function findSites(mod: IrModule, report: string[]): Site[] {
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
-  const lines: string[] = [];
-  const seen = new Set<string>();
-  let loops = 0;
-  let good = 0;
-  let miss = 0;
-  const roots = new Set<string>();
+  const sites: Site[] = [];
   for (const fn of mod.functions) {
-    const stmts = (list: unknown, body: unknown[] | null): void => {
-      if (Array.isArray(list)) {
-        for (const x of list) stmts(x, body);
-        return;
+    const walk = (list: IrStmt[]): void => {
+      for (const s of list) {
+        if (LOOPS.has(s.kind)) judge(list, s);
+        for (const l of lists(s)) walk(l);
       }
-      if (!isNode(list)) return;
-      const k = list.kind;
-      if (k !== undefined && LOOPS.has(k)) {
-        loops++;
-        stmts(list["body"], list["body"] as unknown[]);
-        return;
-      }
-      if (body !== null) site(list, body);
-      for (const c of children(list)) stmts(c, body);
     };
-    /** A store into an array element of a call's result, inside the loop whose body is `body`. */
-    const site = (n: Node, body: unknown[]): void => {
-      let arr: unknown;
-      let value: unknown;
-      if (n.kind === "libCall" && STORES.has(n["fn"] as string)) {
-        const args = n["args"] as unknown[];
-        arr = args[0];
-        value = args[args.length - 1];
-      } else if (n.kind === "arraySet") {
-        arr = n["arr"];
-        value = n["value"];
-      } else return;
-      const call = unwrap(value);
-      if (call === null || (call.kind !== "call" && call.kind !== "dynCall" && call.kind !== "callValue")) return;
-      const callee = call.kind === "call" ? (call["callee"] as string) : "(a function value)";
-      const loc = (n.loc ?? call.loc) as (SrcLoc & { file?: string; start?: number }) | undefined;
-      const where = `${loc?.file ?? "?"}@${loc?.start ?? "?"} in ${fn.name} -> ${callee}`;
-      if (seen.has(where)) return;
-      seen.add(where);
-      const reasons: string[] = [];
-      const root = varOf(arr);
-      if (root === null) reasons.push(`the array is a ${unwrap(arr)?.kind ?? "?"}, not a local`);
-      else {
-        // a compound store goes through a receiver temporary: judge the array it copies
+    const judge = (holder: IrStmt[], loop: IrStmt): void => {
+      // the stores of a call in this loop's own body, not in a loop under it
+      const found: { list: IrStmt[]; store: IrStmt }[] = [];
+      const collect = (list: IrStmt[]): void => {
+        for (const s of list) {
+          const v = storedValue(s);
+          if (v !== null && (v.value.kind === "call" || (unwrap(v.value)?.kind ?? "").endsWith("Call"))) found.push({ list, store: s });
+          if (!LOOPS.has(s.kind)) for (const l of lists(s)) collect(l);
+        }
+      };
+      collect(lists(loop)[0]!);
+      for (const { list, store } of found) {
+        const v = storedValue(store)!;
+        const loc = store.loc as SrcLoc & { file?: string; start?: number };
+        const callee = v.value.kind === "call" ? v.value.callee : "(not a direct call)";
+        const where = `${loc?.file ?? "?"}@${loc?.start ?? "?"} in ${fn.name} -> ${callee}`;
+        const miss = (why: string): void => void report.push(`CALLREUSE miss ${where}: ${why}`);
+        if (found.length > 1) return miss("the loop stores more than one call");
+        if (v.value.kind !== "call") return miss("not a direct call");
+        const call = v.value;
+        const target = byName.get(call.callee);
+        if (target === undefined || target.async === true || (target as { generator?: unknown }).generator !== undefined) return miss("the callee has no plain body");
+        if (target.returnType.kind !== "dyn" || call.type.kind !== "dyn") return miss(`the result is a ${call.type.kind}`);
+        if (call.args.length !== target.params.length) return miss("argument count");
+        const boxed = new Set(fn.locals.filter((l) => l.boxed === true).map((l) => l.id));
+        const root = varOf(v.arr);
+        if (root === null) return miss(`the array is a ${unwrap(v.arr)?.kind ?? "?"}, not a local`);
+        if (!steady([v.arr, v.key], boxed)) return miss("the store's target can change during the call");
         let real = root;
         each(fn.body, (x) => {
           if ((x.kind === "varDecl" || x.kind === "assign") && x["localId"] === root) real = varOf(x.kind === "varDecl" ? x["init"] : x["value"]) ?? real;
         });
-        const why = arrayEscapes(fn, real);
-        if (why !== null) reasons.push(why);
-      }
-      const argWhy = more([call["args"], call.kind === "call" ? null : call["callee"]]);
-      if (argWhy !== null) reasons.push(`an argument runs a ${argWhy}`);
-      let calls = 0;
-      each(body, (x) => {
-        if (x.kind !== undefined && RUNS.has(x.kind)) calls++;
-      });
-      if (calls > 1) reasons.push(`the loop body has ${calls} calls`);
-      let other: string | null = null;
-      each(body, (x) => {
-        if (x.kind === "libCall" && !STORES.has(x["fn"] as string)) other ??= more(x);
-        if (x.kind === "fieldSet" || x.kind === "recordSet" || x.kind === "throw" || x.kind === "return") other ??= x.kind;
-      });
-      if (other !== null) reasons.push(`the loop body also does ${other}`);
-      const target = call.kind === "call" ? byName.get(callee) : undefined;
-      if (reasons.length === 0) {
-        good++;
-        if (target !== undefined) roots.add(target.name);
-        lines.push(`CALLREUSE qualifies ${where} key=[${target === undefined ? "function value,arguments" : keyOf(target)}]`);
-      } else {
-        miss++;
-        lines.push(`CALLREUSE miss ${where}: ${reasons.join("; ")}`);
+        const uses = arrayUses(fn, real);
+        if (uses.why !== null) return miss(uses.why);
+        const keys: (string[] | null)[] = [];
+        for (let i = 0; i < call.args.length; i++) {
+          const t = call.args[i]!.type.kind;
+          const fields = fieldsOf(target, target.params[i]!.localId);
+          if (fields !== null ? t !== "dyn" : !PRIMITIVE_ARG.has(t)) return miss(`argument ${i} is a ${t}`);
+          keys.push(fields);
+        }
+        const body = scopeOf(mod, fn, false, new Set());
+        const why = off(own(loop), body) ?? off(lists(loop)[0]!, body, store) ?? off([v.arr, v.key, call.args], body);
+        if (why !== null) return miss(`the loop also does ${why}`);
+        sites.push({ fn, holder, loop, list, store, call, keys, unsafe: uses.unsafe });
+        report.push(`CALLREUSE qualifies ${where} key=[${keys.map((f) => (f === null ? "value" : `fields(${f.join(",")})`)).join(",")}]`);
       }
     };
-    stmts(fn.body, null);
+    walk(fn.body);
   }
-  // what a marking pass has to judge: everything the callees of the qualifying sites can run through direct calls and the closures they make
-  for (const root of roots) {
-    const reach = new Set<string>([root]);
-    const ops = new Map<string, number>();
-    const note = (o: string): void => void ops.set(o, (ops.get(o) ?? 0) + 1);
-    for (const name of reach) {
-      each(byName.get(name)?.body ?? [], (x) => {
-        if (x.kind === undefined) return;
-        const target = x.kind === "call" ? x["callee"] : x.kind === "closureNew" || x.kind === "closure" ? x["fnName"] : undefined;
-        if (typeof target === "string" && byName.has(target)) reach.add(target);
-        if (x.kind === "libCall") note(`libCall:${x["fn"] as string}`);
-        else if (x.kind === "dynInvoke") note(`invoke:${x["method"] as string}`);
-        else note(x.kind);
-      });
+  return sites;
+}
+
+/* ── the marks ─────────────────────────────────────────────────────────── */
+
+function mark(mod: IrModule, fn: IrFunction, reach: ReadonlySet<string>, ops: Map<string, number>): void {
+  const s = scopeOf(mod, fn, true, reach);
+  const walk = (list: IrStmt[], marked: boolean): void => {
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i]!;
+      let here = marked;
+      if (!here) {
+        const why = off(own(st), s);
+        if (why !== null) {
+          ops.set(why, (ops.get(why) ?? 0) + 1);
+          list.splice(i, 0, call("cr.mark", [], VOID, st.loc));
+          i++;
+          here = true;
+        }
+      }
+      for (const l of lists(st)) walk(l, here);
+      marked = here;
     }
-    lines.push(`CALLREUSE reach ${root}: functions=${reach.size} [${[...reach].join(" ")}]`);
-    lines.push(`CALLREUSE ops ${root}: ${[...ops].sort((a, b) => a[0].localeCompare(b[0])).map(([o, n]) => `${o}=${n}`).join(" ")}`);
+  };
+  walk(fn.body, false);
+}
+
+/** A body whose second run is the first one's equal: it writes no capture, and every capture is a value. */
+function pureBody(byName: ReadonlyMap<string, IrFunction>, fn: IrFunction): { dynmask: number } | null {
+  const caps = fn.captures ?? [];
+  if (caps.length > 48) return null;
+  let dynmask = 0;
+  for (let i = 0; i < caps.length; i++) {
+    const t = caps[i]!.type.kind;
+    if (t === "dyn") dynmask += 2 ** i;
+    else if (!["f64", "bool", "string", "bigint"].includes(t)) return null;
   }
-  lines.push(`CALLREUSE summary loops=${loops} sites=${good + miss} qualify=${good} miss=${miss}`);
-  return lines;
+  const names = new Set(caps.map((c) => c.localId));
+  const seen = new Set<string>();
+  const writes = (f: IrFunction): boolean => {
+    if (seen.has(f.name)) return false;
+    seen.add(f.name);
+    let bad = false;
+    each(f.body, (x) => {
+      if (x.kind === "selfRef") bad = true;
+      if (LOCAL_WRITES.has(x.kind ?? "") && names.has(x["localId"] as string)) bad = true;
+      if (x.kind === "closure") {
+        const inner = byName.get(x["fnName"] as string);
+        if (inner !== undefined && writes(inner)) bad = true;
+      }
+    });
+    return bad;
+  };
+  return writes(fn) ? null : { dynmask };
+}
+
+/* ── the rewrite ───────────────────────────────────────────────────────── */
+
+function call(fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrStmt {
+  return { kind: "exprStmt", expr: lib(fn, args, type, loc), loc };
+}
+const lib = (fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrExpr => ({ kind: "libCall", fn, args, type, loc }) as IrExpr;
+
+function rewrite(site: Site, id: number): void {
+  const { fn, store } = site;
+  const loc = store.loc;
+  const local = (name: string, type: IrType): IrLocal => {
+    const l: IrLocal = { id: `%cr${id}.${name}`, name: `cr${id}_${name}`, type, mutable: true };
+    fn.locals.push(l);
+    return l;
+  };
+  const ref = (l: IrLocal): IrExpr => ({ kind: "varRef", localId: l.id, type: l.type, loc }) as IrExpr;
+  const decl = (l: IrLocal, init: IrExpr | null): IrStmt => ({ kind: "varDecl", localId: l.id, init, loc });
+  const boxedDyn = (e: IrExpr): IrExpr => (e.type.kind === "dyn" ? e : ({ kind: "dynFrom", value: e, type: DYN, loc } as IrExpr));
+  const text = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc }) as IrExpr;
+
+  const cache = local("cache", DYN);
+  const index = local("at", F64);
+  const was = local("watch", F64);
+  const result = local("result", DYN);
+  const args = site.call.args.map((a, i) => local(`arg${i}`, a.type));
+  const width = site.keys.reduce((n, f) => n + (f === null ? 1 : 1 + f.length), 0);
+
+  const before: IrStmt[] = args.map((l, i) => decl(l, site.call.args[i]!));
+  before.push(call("cr.begin", [ref(cache)], VOID, loc));
+  site.keys.forEach((fields, i) => {
+    if (fields === null) before.push(call("cr.arg", [ref(cache), boxedDyn(ref(args[i]!))], VOID, loc));
+    else {
+      before.push(call("cr.obj", [ref(cache), ref(args[i]!)], VOID, loc));
+      for (const f of fields) before.push(call("cr.field", [ref(cache), ref(args[i]!), text(f)], VOID, loc));
+    }
+  });
+  before.push(decl(index, lib("cr.find", [ref(cache)], F64, loc)));
+  before.push(decl(result, null));
+
+  const storing = (value: IrExpr): IrStmt => {
+    if (store.kind === "arraySet") return { ...store, value };
+    const s = store as Extract<IrStmt, { kind: "exprStmt" }>;
+    const e = s.expr as Extract<IrExpr, { kind: "libCall" }>;
+    return { ...s, expr: { ...e, args: [...e.args.slice(0, -1), value] } };
+  };
+  const found: IrStmt[] = [storing(lib("cr.hit", [ref(cache), ref(index)], DYN, loc))];
+  const unsafe = `\u0001${[...site.unsafe].sort().join("\u0001")}\u0001`;
+  const missed: IrStmt[] = [
+    decl(was, lib("cr.enter", [], F64, loc)),
+    {
+      kind: "tryCatch",
+      tryBody: [{ kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc }],
+      catchBody: null,
+      catchLocalId: null,
+      finallyBody: [call("cr.leave", [ref(was)], VOID, loc)],
+      loc,
+    },
+    call("cr.store", [ref(cache), ref(result), text(unsafe)], VOID, loc),
+    storing(ref(result)),
+  ];
+  const hit: IrExpr = { kind: "bin", op: ">=", left: ref(index), right: { kind: "numLit", value: 0, type: F64, loc }, type: BOOL, loc } as IrExpr;
+  const at = site.list.indexOf(store);
+  site.list.splice(at, 1, ...before, { kind: "if", cond: hit, then: found, else_: missed, loc });
+  const where = site.holder.indexOf(site.loop);
+  site.holder.splice(where, 1, decl(cache, lib("cr.new", [{ kind: "numLit", value: width, type: F64, loc } as IrExpr], DYN, loc)), site.loop, call("cr.end", [ref(cache)], VOID, loc));
+}
+
+/** The pass. Returns what it saw and did, one line each (printed under SCRIPTC_CALLREUSE=report). */
+export function callReusePass(mod: IrModule): string[] {
+  const report: string[] = [];
+  if (process.env["SCRIPTC_CALLREUSE"] === "0") return report;
+  // An embedded engine runs code this pass does not see.
+  if (mod.embedded !== undefined || moduleUsesEngineFn(mod)) return report;
+  const sites = findSites(mod, report);
+  if (sites.length === 0) return report;
+  const byName = new Map(mod.functions.map((f) => [f.name, f]));
+  const reach = new Set<string>();
+  for (const site of sites) reachOf(byName, site.call.callee, reach);
+  const fns: NonNullable<IrModule["callReuse"]>["fns"] = [];
+  const closures = new Set<string>();
+  for (const name of reach) each(byName.get(name)!.body, (x) => void (x.kind === "closure" && closures.add(x["fnName"] as string)));
+  for (const name of [...reach].sort()) {
+    const f = byName.get(name)!;
+    if (!closures.has(name) || f.async === true || (f as { generator?: unknown }).generator !== undefined) continue;
+    const pure = pureBody(byName, f);
+    fns.push({ name, flags: pure === null ? 1 : 3, dynmask: pure?.dynmask ?? 0 });
+  }
+  const ops = new Map<string, Map<string, number>>();
+  for (const name of reach) {
+    const mine = new Map<string, number>();
+    mark(mod, byName.get(name)!, reach, mine);
+    if (mine.size > 0) ops.set(name, mine);
+  }
+  sites.forEach((site, i) => rewrite(site, i));
+  mod.callReuse = { fns };
+  for (const [name, m] of ops) report.push(`CALLREUSE marks ${name}: ${[...m].map(([o, n]) => `${o}=${n}`).join(" ")}`);
+  report.push(`CALLREUSE summary sites=${sites.length} reached=${reach.size} closures=${fns.length}`);
+  return report;
 }

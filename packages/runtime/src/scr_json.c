@@ -4775,7 +4775,13 @@ ScrStr *scr_fn_to_string(const ScrDyn *d) {
  * reader; NULL leaves the previous answer in a program that never links the provider. */
 ScrDyn *(*scr_builtin_ctor_provider)(double which) = NULL;
 
+#ifdef SCR_CALLREUSE
+bool scr_cr_watch;
+#endif
 ScrDyn *scr_dyn_call(const ScrDyn *d, ScrDyn *const *args, size_t argc, const char *what) {
+#ifdef SCR_CALLREUSE
+  if (__builtin_expect(scr_cr_watch, 0)) scr_cr_door(d->kind == SCR_DYN_FUNC ? scr_dyn_fn_clo(d) : NULL);
+#endif
   if (d->kind == SCR_DYN_JSVAL) {
     /* An ENGINE callee: the call routes through scr_jsval_call with the
      * uniform argument conversion (wrapped cells by reference, dyn data
