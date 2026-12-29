@@ -1,0 +1,52 @@
+/* SCRIPTC_CALLREUSE=report (ir/call-reuse.ts): the analysis names the loop sites whose shape allows an earlier call result, and why the others miss.
+ * The misses are the positive control of the qualifying ones: the same programs, one thing done with a result that the shape forbids. */
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe, expect, test, vi } from "vitest";
+import { compile } from "@scriptc/compiler";
+import { exeName } from "./exe.js";
+
+const corpus = join(import.meta.dirname, "../corpus");
+
+async function report(row: string): Promise<string[]> {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
+  const writes: string[] = [];
+  const saved = process.env["SCRIPTC_CACHE_DIR"];
+  process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
+  process.env["SCRIPTC_CALLREUSE"] = "report";
+  const spy = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+    writes.push(String(chunk));
+    return true;
+  });
+  try {
+    const r = await compile(join(corpus, `${row}.cjs`), { outPath: join(dir, exeName("m")), outDir: dir, backend: "c" });
+    if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+  } finally {
+    spy.mockRestore();
+    delete process.env["SCRIPTC_CALLREUSE"];
+    if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
+    else process.env["SCRIPTC_CACHE_DIR"] = saved;
+  }
+  const lines = writes.join("").split("\n").filter((l) => l.startsWith("CALLREUSE "));
+  console.log(`${row}\n${lines.join("\n")}`);
+  return lines;
+}
+
+const sites = (lines: string[], kind: "qualifies" | "miss"): string[] => lines.filter((l) => l.startsWith(`CALLREUSE ${kind} `) && /-> \S*conv/.test(l));
+
+describe("call reuse report", () => {
+  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values"])("report qualifies %s", async (row) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(1);
+  });
+  test("report keys an argument read by name on those values", async () => {
+    const lines = await report("28371-the-hinted-integer-shape-gives-the-same-values");
+    expect(sites(lines, "qualifies")[0]).toMatch(/key=\[value,fields\((columnType,flags|flags,columnType)\)\]/);
+  });
+  test.each(["28359-c-two-equal-calls-give-two-objects", "28360-c-a-write-to-one-result-does-not-reach-another", "28361-c-equal-results-are-two-members-of-a-set", "28362-c-a-callback-that-receives-a-result-writes-it"])("report misses %s", async (row) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(0);
+    expect(sites(lines, "miss")).toHaveLength(1);
+  });
+});
