@@ -77,6 +77,10 @@ on:
         description: "With split: any of dbg prof audit asan, each in its own job per side, beside the pairs (the pairs do not wait for them). dbg/prof/audit re-run only the C compiler on the emitted C; asan is a full build"
         required: false
         default: ""
+      bins:
+        description: "Run id in THIS repo of a split run: reuse its plain messaging binaries (base and cand) instead of building"
+        required: false
+        default: ""
       tag:
         description: Free text echoed in the run name
         required: false
@@ -84,6 +88,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -212,6 +217,7 @@ jobs:
         with:
           node-version-file: wt/.node-version
       - name: Build the compiler(s) under test
+        if: ${{ inputs.bins == '' }}
         run: |
           set -eu
           for d in wt wt-base; do
@@ -242,6 +248,20 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.bins != '' }}
+        with:
+          name: split-${{ matrix.program }}-base-bin
+          path: bench-work/out/base
+          run-id: ${{ inputs.bins }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        if: ${{ inputs.bins != '' }}
+        with:
+          name: split-${{ matrix.program }}-cand-bin
+          path: bench-work/out/cand
+          run-id: ${{ inputs.bins }}
+          github-token: ${{ github.token }}
       - name: Build, run and measure (tests/bench/harness/job.sh)
         working-directory: benchsrc
         env:
@@ -258,6 +278,7 @@ jobs:
           REPORT_TOP: ${{ inputs.report }}
           PERF: ${{ inputs.perf }}
           THREADS: ${{ inputs.threads }}
+          BINS: ${{ inputs.bins }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       # every file a run writes: logs, pmon and smaps json, stdout/stderr, callgrind/massif output, layout profile and order.txt, whatever extra_env pointed @OUT@ at
       - uses: actions/upload-artifact@v4

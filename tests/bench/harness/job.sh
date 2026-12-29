@@ -96,6 +96,10 @@ bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
 for side in "${sides[@]}"; do
   o=$BENCH_WORK/out/$side
   for v in $VARIANTS; do
+    if [ -n "${BINS:-}" ]; then
+      f=$o/messaging-$store-$BACKEND.bin; [ -f "$f" ] || { echo "no reused binary $f"; exit 1; }
+      chmod +x "$f"; echo "REUSED $side run=$BINS $(sha256sum "$f" | cut -d' ' -f1) $(stat -c %s "$f")"; arms+=("$side:$f"); continue
+    fi
     suffix=""; [ "$v" = census ] && suffix="-census"
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="$(plant_of $side)" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" "$v"
     note_build "$side/$v" $? "$o/messaging-$store-$BACKEND$suffix.build.log"
