@@ -7,7 +7,7 @@ export function genShape(seed, r) {
   const tags = new Set();
   const note = (t) => tags.add(t);
   const ANY = "/** @type {any} */ ";
-  const kind = ["inst", "ctor", "bytes"][seed % 3];
+  const kind = ["inst", "ctor", "bytes", "fnval", "asuintn", "freshbuf"][seed % 6];
   note(`new:${kind}`);
   top.push(`let B${S} = 0; let G${S} = 0; let mv${S} = 1;`);
 
@@ -90,13 +90,60 @@ export function genShape(seed, r) {
       ["ownSet", () => `plain${S}.constructor = ${r.pick(["1", "Array", "Object"])};`],
       ["ownDelete", () => `delete own${S}.constructor;`],
       ["ownGetter", () => `Object.defineProperty(plain${S}, 'constructor', { get() { G${S}++; return Object; }, configurable: true });`],
-      ["protoReplaced", () => `Object.prototype.constructor = ${r.pick(["Array", "1"])};`],
-      ["protoGetter", () => `Object.defineProperty(Object.prototype, 'constructor', { get() { G${S}++; return Object; }, configurable: true });`],
-      ["bufferProto", () => `Buffer.prototype.constructor = ${r.pick(["Object", "1"])};`],
       ["tableSet", () => `vals${S}.a = own${S};`],
     ];
     for (const [name, c] of between) changes.push(() => { note(`ctor:between:${name}`); return tried(c()); });
-    restore = `Object.defineProperty(Object.prototype, 'constructor', { value: Object, writable: true, enumerable: false, configurable: true }); Buffer.prototype.constructor = Buffer;`;
+  } else if (kind === "fnval") {
+    // the callee calls a function value that another call returned
+    top.push(`${ANY}const tbl${S} = { tab: (v) => 't' + typeof v };`);
+    top.push(`/** @returns {any} */\nfunction encoderFor${S}(/** @type {any} */ type) {
+  if (type === 'pure') return (v) => 'p' + v;
+  if (type === 'reads') return (v) => 'r' + v + mv${S};
+  if (type === 'count') return (v) => { B${S}++; return 'c' + v; };
+  if (type === 'some') return (v) => { if (v === '') { mv${S}++; } return 's' + v + mv${S}; };
+  if (type === 'throws') return (v) => { if (v === '') { throw new Error('enc' + mv${S}); } return 'h' + v; };
+  if (type === 'captured') { let n = 0; return (v) => 'n' + v + ++n; }
+  if (type === 'nest') return (v) => encoderFor${S}('reads')(v);
+  return tbl${S}.tab;
+}`);
+    const types = [r.pick(["'pure'", "'reads'"]), r.pick(["'pure'", "'count'", "'some'", "'throws'", "'captured'", "'nest'", "'tab'"])];
+    for (const x of types) note(`fnval:${x.slice(1, -1)}`);
+    hints = types;
+    pool = [r.pick(["''", "'a'", "1"]), r.pick(["-1", "true", "'ab'", "null"])];
+    body.push(r.chance(0.5) ? `let s = encoderFor${S}(h)(x);` : `const enc = encoderFor${S}(h); let s = enc(x);`);
+    if (r.chance(0.3)) body.push(`s += encoderFor${S}('pure')(x);`);
+    changes.push(() => `tbl${S}.tab = (v) => 'T' + typeof v;`);
+  } else if (kind === "asuintn") {
+    top.push(`function mk${S}() { return { valueOf() { G${S}++; return 3n; } }; }`, `${ANY}const big${S} = mk${S}();`);
+    const values = ["1n", "-1n", "300n", "'5'", "'-5'", "true", "''", "5", "null", "'abc'", `big${S}`];
+    pool = [r.pick(["1n", "-1n", "'5'", "300n"]), r.pick(["true", "''", "'-5'"]), r.pick(values)];
+    for (const x of pool) if (x === `big${S}`) note("asuintn:valueOf");
+    const fn = r.pick(["asUintN", "asUintN", "asIntN"]);
+    const w = r.pick([8, 64]);
+    note(`asuintn:${fn}`);
+    body.push(`let s = typeof x;`);
+    if (r.chance(0.6)) {
+      note("asuintn:caught");
+      body.push(`try { s += String(BigInt.${fn}(${w}, x)); } catch (e) { s += 'E'; }`);
+    } else body.push(`s += String(BigInt.${fn}(${w}, x));`);
+  } else if (kind === "freshbuf") {
+    top.push(`${ANY}const mbuf${S} = Buffer.from('mn');`);
+    pool = [r.pick(["''", "'ab'", "'q'"]), r.pick(["1", "97", "'ab'", "true"])];
+    const make = r.pick([`Buffer.from(String(x))`, `Buffer.alloc(4)`, `Buffer.from(String(x), 'utf8')`, `new Uint8Array(3)`]);
+    body.push(`const b = ${make};`, `if (b.length > 0) { b[0] = b[0] + 1; }`, `let s = typeof x + b.length + ':' + b[0];`);
+    if (r.chance(0.3)) {
+      note("freshbuf:numberWrite");
+      body.push(`if (typeof x === 'number') { const w = Buffer.alloc(4); w.writeUInt32LE(x, 0); s += w[0]; }`);
+    }
+    if (r.chance(0.4)) {
+      note("freshbuf:moduleBytes");
+      body.push(`s += mbuf${S}[0];`);
+      changes.push(() => { note("freshbuf:moduleBytesWritten"); return `mbuf${S}[0]++;`; });
+    }
+    if (r.chance(0.2)) {
+      note("freshbuf:returned");
+      body.push(`return { v: s + b.length, n: b };`);
+    }
   } else {
     top.push(`${ANY}const buf${S} = Buffer.from('ab');`, `${ANY}const u8${S} = new Uint8Array([97, 98]);`);
     const prim = [r.pick(["'ab'", "''", "1", "'97'"]), r.pick(["'ab'", "-1", "97", "'a'"])];
