@@ -26,6 +26,17 @@ static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
 static bool cr_stats_on;
 
+/* LAB ONLY: cumulative counters, rewritten to $SCR_CR_LAB_OUT every 500th lookup (the app is killed, atexit does not run). */
+extern unsigned long long scr_cr_lab_dyncalls;
+static const char *cr_lab_path;
+static void cr_lab_write(void) {
+  FILE *o = fopen(cr_lab_path, "w");
+  if (o == NULL) return;
+  fprintf(o, "CRLAB find=%llu hit=%llu store=%llu flush=%llu door=%llu dyncalls=%llu epoch=%llu\n", cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door,
+          scr_cr_lab_dyncalls, (unsigned long long)scr_cr_epoch);
+  fclose(o);
+}
+
 static void cr_stats(void) {
   fprintf(stderr, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch);
@@ -34,6 +45,7 @@ static void cr_stats(void) {
 void scr_cr_set_table(const ScrCrFn *tab, size_t n) {
   cr_fns = tab;
   cr_nfns = n;
+  cr_lab_path = getenv("SCR_CR_LAB_OUT");
   cr_stats_on = getenv("SCRIPTC_CALLREUSE_STATS") != NULL;
   if (cr_stats_on) atexit(cr_stats);
 }
@@ -195,6 +207,7 @@ static bool cr_same(const ScrDyn *a, const ScrDyn *b) {
 double scr_cr_find(ScrDyn *c) {
   ScrCrState *s = cr_state(c);
   cr_n_find++;
+  if (cr_lab_path != NULL && cr_n_find % 500 == 0) cr_lab_write();
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
