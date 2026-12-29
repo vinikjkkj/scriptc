@@ -2362,6 +2362,8 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     d.push(`    ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`);
     d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
     if (shape.tostr) d.push(`    r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(d);`);
+    /* LAB (ram10), never lands: name the record types that get an instance view at run time. */
+    d.push(`    { static int sc_seen; if (!sc_seen) { sc_seen = 1; const char *p = getenv("LAB_VIEW_OUT"); FILE *f = p ? fopen(p, "a") : NULL; if (f) { fputs(${cStringLiteral(Buffer.from("IV " + `${t.shapeId} ${shape.fields.length} ${shape.fields.slice(0, 4).map((f) => f.name).join(",")}${shape.keyList ? " keylist" : ""}` + "\n", "utf8"))}, f); fclose(f); } } }`);
     d.push(shape.canon === true ? `    return (${cType(t).trim()})scr_dynview_canon(r, r->${VIEW_MEMBER}, (const void *)&${mangleRecordRelease(t.shapeId)}, sizeof *r, offsetof(${mangleRecordStruct(t.shapeId)}, ${VIEW_MEMBER}), ${mangleRecordRetain(t.shapeId)}_v, ${mangleRecordRelease(t.shapeId)}_v);` : `    return r;`);
     d.push(`  }`);
     return d;
