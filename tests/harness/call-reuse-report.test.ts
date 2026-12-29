@@ -56,3 +56,7 @@ describe("call reuse report", () => {
     expect(sites(lines, "miss")).toHaveLength(1);
   });
 });
+
+test.each(["28355-a-call-that-threw-is-called-again", "28356-b-the-argument-object-changes-between-equal-calls", "28357-b-a-captured-variable-changes-between-equal-calls", "28363-c-a-buffer-in-a-result-is-written-by-its-reader", "28364-c-a-closure-in-a-result-keeps-its-own-counter", "28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28367-d-strings-are-compared-by-content", "28371-the-hinted-integer-shape-gives-the-same-values"])("lab status %s", async (row) => {
+  await report(row);
+});
