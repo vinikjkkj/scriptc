@@ -126,6 +126,33 @@ console.log(ra(20), rb(20), rc(20));
   }
 
   for (const backend of ["c", "llvm"]) {
+    test(`linker script, ${backend}: a sanitized ordered build links, ordered or not, and never fails`, { timeout: 900_000 }, () => {
+      const bin = join(dir, `san.${backend}`);
+      const r = run(["build", entry, "--backend", backend, "--sanitize", "--layout-order", rev, "-o", bin], { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1" });
+      expect(r.status, r.stderr).toBe(0);
+      expect(execFileSync(bin, [], { encoding: "utf8" })).toBe(execFileSync(join(dir, `ldsplain.${backend}`), [], { encoding: "utf8" }));
+      expect(placed(bin)).toBe("sc_f_rc sc_f_rb sc_f_ra");
+    });
+
+    test(`linker script, ${backend}: a changed source file misses the early cache under the same order file`, { timeout: 900_000 }, () => {
+      const project = join(dir, `changed.${backend}`);
+      mkdirSync(project);
+      writeFileSync(join(project, "tsconfig.json"), `{ "compilerOptions": { "strict": true, "module": "nodenext", "target": "esnext", "allowImportingTsExtensions": true, "noEmit": true } }\n`);
+      writeFileSync(join(project, "package.json"), `{ "type": "module" }\n`);
+      writeFileSync(join(project, "main.ts"), `import { word } from "./dep.ts";\nconsole.log(word());\n`);
+      const bin = join(project, "app");
+      for (const [word, cached] of [["one", false], ["one", true], ["two", false]] as const) {
+        writeFileSync(join(project, "dep.ts"), `export function word(): string { return "${word}"; }\n`);
+        const r = run(["build", join(project, "main.ts"), "--backend", backend, "--layout-order", rev, "-o", bin], { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1" });
+        expect(r.status, r.stderr).toBe(0);
+        if (cached) expect(r.stderr).toMatch(hit);
+        else expect(r.stderr).not.toMatch(hit);
+        expect(execFileSync(bin, [], { encoding: "utf8" })).toBe(`${word}\n`);
+      }
+    });
+  }
+
+  for (const backend of ["c", "llvm"]) {
     test(`an order edit hits the early cache and the binary follows the file, ${backend}`, { timeout: 900_000 }, () => {
       const plain = join(dir, `plain.${backend}`);
       let r = run(["build", entry, "--backend", backend, "--no-layout-order", "-o", plain]);
