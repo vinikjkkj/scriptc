@@ -307,7 +307,9 @@ jobs:
           github-token: ${{ github.token }}
       - name: The other two binaries
         run: |
-          b=$(ls bench-work/out/base/*.bin); l=$(ls bench-work/out/lab/*.bin); chmod +x "$b" "$l"
+          # an artifact may hold more than one .bin (zivyn's d7e88ceebf runs keep an older base.bin beside the main one): take the program's own name
+          case "${{ matrix.program }}" in rest) f=zapo-rest-mysql-${{ inputs.backend }}.bin;; *) f=${{ matrix.program }}-${{ inputs.backend }}.bin;; esac
+          b=bench-work/out/base/$f; l=bench-work/out/lab/$f; chmod +x "$b" "$l"
           sha256sum "$b" "$l" bench-work/out/cand/*.bin
           { echo "BASE_BIN=$PWD/$b"; echo "LAB_BIN=$PWD/$l"; } >> "$GITHUB_ENV"
       - name: Lab pace (run)
