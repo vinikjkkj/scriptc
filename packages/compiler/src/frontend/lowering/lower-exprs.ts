@@ -14232,6 +14232,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
           for (const srcShape of armShapes) {
             fenceAccessorSpreadSource(L, prop, srcShape);
             if (srcShape.indexValue || shape.indexValue) {
+process.stderr.write(`LABSPREAD site=${expr.getSourceFile().fileName}:${expr.getText().slice(0, 80).replace(/\s+/g, " ")} src=${L.fmt(srcType)} srcIdx=${srcShape.indexValue ? L.fmt(srcShape.indexValue) : "-"} srcFields=${srcShape.fields.map((f) => f.name + ":" + L.fmt(f.type)).join(",")} dstIdx=${shape.indexValue ? L.fmt(shape.indexValue) : "-"} dstFields=${shape.fields.map((f) => f.name + ":" + L.fmt(f.type)).join(",")}\n`);
               L.unsupported(
                 "SC1090",
                 prop,
@@ -14421,6 +14422,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         // Index-signature shapes carry runtime-keyed overflow entries the
         // field-by-field desugar cannot enumerate — fenced on either side.
         if (srcShape.indexValue || shape.indexValue) {
+process.stderr.write(`LABSPREAD site=${expr.getSourceFile().fileName}:${expr.getText().slice(0, 80).replace(/\s+/g, " ")} src=${L.fmt(srcType)} srcIdx=${srcShape.indexValue ? L.fmt(srcShape.indexValue) : "-"} srcFields=${srcShape.fields.map((f) => f.name + ":" + L.fmt(f.type)).join(",")} dstIdx=${shape.indexValue ? L.fmt(shape.indexValue) : "-"} dstFields=${shape.fields.map((f) => f.name + ":" + L.fmt(f.type)).join(",")}\n`);
           L.unsupported(
             "SC1090",
             prop,

@@ -6,7 +6,7 @@ import { join, relative } from "node:path";
 const [tree, cli, out, shard, shards, backend] = [process.argv[2], process.argv[3], process.argv[4], Number(process.argv[5]), Number(process.argv[6]), process.argv[7]];
 const extra = process.argv.slice(8);
 const walk = (d) => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(d, e.name)) : e.name.endsWith(".test.ts") && !e.name.endsWith(".flow.test.ts") ? [join(d, e.name)] : []));
-const all = walk(join(tree, "src")).map((f) => relative(tree, f)).sort();
+const all = walk(join(tree, "src")).map((f) => relative(tree, f)).sort().filter((f) => f.endsWith("memory-providers.test.ts"));
 const mine = all.filter((_, i) => i % shards === shard - 1);
 if (shard === 1) mine.push(...["ok", "wrong", "noran"].map((n) => `src/__lab_controls__/__tests__/${n}.control.ts`));
 const run = (cmd, args, ms) =>
@@ -26,6 +26,7 @@ async function one(file, i) {
   const build = await run(process.execPath, ["--max-old-space-size=12288", cli, "build", file, ...extra, "--backend", backend, "-o", bin], 3_600_000);
   const r = { file, node: { code: node.code, ...counts(node.out) }, build: { code: build.code, s: Math.round(build.s) } };
   writeFileSync(join(out, "logs", `${id}.build.txt`), build.out + build.err);
+  for (const l of new Set((build.out + build.err).split("\n").filter((x) => x.startsWith("LABSPREAD")))) console.log(l.slice(0, 3000));
   if (build.code !== 0) {
     r.build.errors = [...(build.out + build.err).matchAll(/error (SC\d+): (.*)/g)].map((m) => `${m[1]} ${m[2].slice(0, 200)}`);
     r.build.at = [...(build.out + build.err).matchAll(/^(.*?):(\d+):\d+ - error (SC\d+)/gm)].map((m) => `${m[1].replace(tree + "/", "").replace(/^.*\/provenance\/[0-9a-f]+\//, "prov:")}:${m[2]}`);
