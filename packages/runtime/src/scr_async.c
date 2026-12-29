@@ -2552,6 +2552,45 @@ static size_t scr_rela_release(void) {
 static size_t scr_rela_released_kib; /* KiB of .rela.dyn released with the first drop (SCR_TEXT_DROP_STAT shows it) */
 
 static void scr_text_drop_run(double now, long flt);
+/* KEEPING CODE BETWEEN EVENTS (lab: SCR_LAB_QUIET_DROP=1; SCR_LAB_KEEP_MS, default 6000). A program fed one event every second or few seconds
+ * paid each drop back in faults between two events. While events keep arriving at their usual pace no drop runs; once the silence is clearly
+ * longer than that pace (twice it, and half a second) everything behaves as without this, so a silent program ends where it did before.
+ * The usual gap is the median of the last three gaps of 200 ms or more between wakes of the program, so one long silence does not move it, and a
+ * burst, which has no gaps, is never "paced". A usual gap above the keep limit is not kept: that one constant is the trade of memory for CPU. */
+#define SCR_PACE_GAP_MIN_MS 200.0
+static int scr_pace_on = -1;
+static double scr_pace_keep_ms = 6000.0;
+static double scr_pace_gaps[3];
+static unsigned scr_pace_n = 0;
+static double scr_pace_active_ms = 0, scr_pace_gap_at_ms = 0;
+static bool scr_pace_enabled(void) {
+  if (scr_pace_on < 0) {
+    const char *e = getenv("SCR_LAB_QUIET_DROP");
+    const char *k = getenv("SCR_LAB_KEEP_MS");
+    scr_pace_on = e != NULL && e[0] == '1';
+    if (k != NULL) scr_pace_keep_ms = (double)strtol(k, NULL, 10);
+  }
+  return scr_pace_on != 0;
+}
+static void scr_pace_wake(double now) {
+  if (!scr_pace_enabled()) return;
+  double g = now - scr_pace_active_ms;
+  if (scr_pace_active_ms != 0 && g >= SCR_PACE_GAP_MIN_MS) {
+    scr_pace_gaps[scr_pace_n++ % 3u] = g;
+    scr_pace_gap_at_ms = now;
+  }
+  scr_pace_active_ms = now;
+}
+/* The time until which the code is kept, or 0 when it is not. */
+static double scr_pace_keep_until(double now) {
+  if (!scr_pace_enabled() || scr_pace_n < 3) return 0;
+  double a = scr_pace_gaps[0], b = scr_pace_gaps[1], c = scr_pace_gaps[2];
+  double usual = a > b ? (b > c ? b : a > c ? c : a) : (a > c ? a : b > c ? c : b);
+  if (usual > scr_pace_keep_ms) return 0;
+  double until = scr_pace_gap_at_ms + 2.0 * usual + 500.0;
+  return until > now ? until : 0;
+}
+
 static void scr_text_drop_tick(double now) {
   if (__builtin_expect(scr_td_state != 1, 0)) {
     if (scr_td_state == 2) return;
@@ -2559,6 +2598,7 @@ static void scr_text_drop_tick(double now) {
     if (scr_td_state == 2) return;
   }
   if (now < scr_td_next_ms) return; /* the whole per-turn cost while live */
+  if (scr_text_drop_first_done && scr_pace_keep_until(now) != 0) return;
   long flt = 0;
   if (!scr_text_drop_first_done) {
     if (scr_text_drop_first_ms == 0) { scr_text_drop_first_ms = now; scr_td_next_ms = now + (double)SCR_TEXT_DROP_AFTER_MS; return; }
@@ -2663,6 +2703,7 @@ static void scr_rom_seam(double now) {
   bool own = scr_rom_own_wake;
   scr_rom_own_wake = false;
   if (scr_rom_fresh) { scr_rom_fresh = false; return; }
+  if (!own) scr_pace_wake(now);
   if (scr_rom_dirty || own) return;
   scr_rom_dirty = true;
   scr_rom_shift = now - scr_rom_dropped_ms >= SCR_ROM_SOON_MS ? 0 : scr_rom_shift < SCR_ROM_SHIFT_MAX ? scr_rom_shift + 1 : SCR_ROM_SHIFT_MAX;
@@ -4479,7 +4520,11 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     bool quiet_pass = scr_collect_cycles_quiet_wanted();
     double quiet_ms = quiet_pass ? SCR_IDLE_COLLECT_MS : 0;
 #if defined(__linux__) && defined(__GLIBC__)
-    if (!quiet_pass && scr_rom_wanted()) quiet_ms = scr_rom_quiet_ms();
+    if (!quiet_pass && scr_rom_wanted()) {
+      quiet_ms = scr_rom_quiet_ms();
+      double until = scr_pace_keep_until(now);
+      if (until != 0 && until + 1.0 - now > quiet_ms) quiet_ms = until + 1.0 - now;
+    }
 #endif
     if (quiet_ms > 0 && due > now + quiet_ms) due = quiet_due = now + quiet_ms;
     if (io) {
@@ -4632,8 +4677,10 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         if (scr_exc_pending()) return false;
       }
 #if defined(__linux__) && defined(__GLIBC__)
-      if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
-      else scr_text_drop_again(scr_now_ms());
+      if (scr_pace_keep_until(scr_now_ms()) == 0) {
+        if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
+        else scr_text_drop_again(scr_now_ms());
+      }
 #endif
     }
     /* Slept to the end of an idle deadline: no descriptor woke it, no cap shortened it, no timer is due. */
