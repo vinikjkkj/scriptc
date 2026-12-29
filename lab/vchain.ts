@@ -6,14 +6,17 @@ function find(value: unknown): string {
     ? 'destroy'
     : 'none'
 }
-const backend = { stores: { a: (): string => 's' }, caches: { c: (): number => 1 }, destroy: (): void => {} }
-const small: Small = backend
-console.log('first', find(small))
-const loose: Loose = small
-console.log('second', find(loose))
-const bySmall: Record<string, Small> = { x: backend }
 function open(backends?: Record<string, Loose>): void {
   const all: Record<string, Loose> = backends ?? {}
   for (const value of Object.values(all)) console.log('map', find(value))
 }
-open(bySmall)
+function main(): void {
+  const backend = { stores: { a: (): string => 's' }, caches: { c: (): number => 1 }, destroy: (): void => {} }
+  const small: Small = backend
+  console.log('first', find(small))
+  const loose: Loose = small
+  console.log('second', find(loose))
+  const bySmall: Record<string, Small> = { x: backend }
+  open(bySmall)
+}
+main()
