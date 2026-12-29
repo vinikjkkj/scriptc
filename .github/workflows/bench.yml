@@ -53,6 +53,7 @@ jobs:
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
       NODE_HEAP_MB: '12288'
       SCRIPTC_SPLIT_PARTS: '1'
+      EXTRA_ARGS: --keep-c
     steps:
       - uses: actions/checkout@v4
         with:
