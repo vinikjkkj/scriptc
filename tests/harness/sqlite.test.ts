@@ -66,7 +66,7 @@
  * which is the one outcome a comparison must never accept — a lane that
  * quietly did not run looks exactly like a lane that passed.
  */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -234,6 +234,16 @@ describe("better-sqlite3 over the vendored SQLite amalgamation", () => {
   }
 });
 
+/** The names a binary defines, sorted; null where this does not read them (PE, whose sections are compared instead). */
+function definedSymbols(path: string): string[] | null {
+  if (process.platform === "win32") return null;
+  return execFileSync("nm", [path], { encoding: "utf8", maxBuffer: 1 << 28 })
+    .split("\n")
+    .map((line) => /^[0-9a-f]+ [^Uw] (.+)$/.exec(line)?.[1])
+    .filter((name): name is string => name !== undefined)
+    .sort();
+}
+
 describe("the link gate", () => {
   /* 269,649 lines of vendored engine link ONLY into binaries that hold a
    * SQLite handle. This is the measurement, not an assertion: three
@@ -241,15 +251,18 @@ describe("the link gate", () => {
   test(
     "an unused import costs nothing, and an opened database costs the engine",
     async () => {
+      /* The names have one length: the sanitizer build keeps the source path in the image, and two more characters of it
+       * once moved a section over a page boundary (4,096 bytes "of engine" that were none). */
       const cases = {
         none: 'console.log("gate");\n',
-        unused: 'import Database from "better-sqlite3";\nconsole.log("gate");\n',
+        idle: 'import Database from "better-sqlite3";\nconsole.log("gate");\n',
         used:
           'import Database from "better-sqlite3";\n' +
           'const db = new Database(":memory:");\nconsole.log("gate");\ndb.close();\n',
       };
       const sizes: Record<string, number> = {};
       const sections: Record<string, Map<string, string> | null> = {};
+      const symbols: Record<string, string[] | null> = {};
       for (const [name, src] of Object.entries(cases)) {
         const dir = join(workDir, `gate-${name}`);
         mkdirSync(dir, { recursive: true });
@@ -264,13 +277,21 @@ describe("the link gate", () => {
         expect(built.ok, `the ${name} gate program must compile`).toBe(true);
         sizes[name] = readFileSync(built.binaryPath!).length;
         sections[name] = peSectionDigests(built.binaryPath!);
+        symbols[name] = definedSymbols(built.binaryPath!);
       }
       // The gate itself: importing the package without ever making a
       // handle must not link one byte of the engine.
-      expect(sizes["unused"]).toBe(sizes["none"]);
-      if (sections["none"] !== null && sections["unused"] !== null) {
+      if (symbols["none"] !== null) {
+        const engine = (name: string): string[] => symbols[name]!.filter((s) => /^_?sqlite3/.test(s));
+        // the matcher's own control: it finds the engine where the engine is
+        expect(engine("used").length).toBeGreaterThan(50);
+        expect(engine("idle"), "an unused better-sqlite3 import linked engine symbols").toEqual([]);
+        expect(symbols["idle"]).toEqual(symbols["none"]);
+      }
+      expect(sizes["idle"]).toBe(sizes["none"]);
+      if (sections["none"] !== null && sections["idle"] !== null) {
         expect(
-          Object.fromEntries(sections["unused"]!),
+          Object.fromEntries(sections["idle"]!),
           "an unused better-sqlite3 import must produce a byte-identical image",
         ).toEqual(Object.fromEntries(sections["none"]!));
       }
