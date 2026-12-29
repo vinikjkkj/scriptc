@@ -2330,6 +2330,8 @@ static void scr_heap_trim_line(const char *const *labels, const size_t *vals,
 #define SCR_IDLE_COLLECT_MS 100.0
 
 #if defined(__linux__) && defined(__GLIBC__)
+#include <link.h>
+
 /* -- Executable-text drop at the first idle seam (Linux) ------------------------------------------------------
  * The program's own text is mapped file-backed and read-only, and the kernel maps it in 64 KiB fault-around runs,
  * so a process that runs a small fraction of its code (a measured zapo redis bench executes 35% of its 32 MiB of
@@ -2370,14 +2372,14 @@ static bool scr_text_drop_env(const char *name, bool dflt) {
   return e[0] != '0';
 }
 
-/* Walk /proc/self/maps (drop) or /proc/self/smaps (measure) once. Returns the resident KiB of the executable's r-xp
- * mappings (measure mode) or the number of mappings dropped (drop mode). Hand-rolled line parsing, no stdio/printf. */
-static size_t scr_text_scan(bool drop) {
+/* Walk /proc/self/smaps once and return the resident KiB of the executable's r-xp mappings (SCR_TEXT_DROP_STAT only).
+ * Hand-rolled line parsing, no stdio/printf. */
+static size_t scr_text_scan(void) {
   char exe[1024];
   ssize_t en = readlink("/proc/self/exe", exe, sizeof exe - 1);
   if (en <= 0) return 0;
   exe[en] = '\0';
-  int fd = open(drop ? "/proc/self/maps" : "/proc/self/smaps", O_RDONLY | O_CLOEXEC);
+  int fd = open("/proc/self/smaps", O_RDONLY | O_CLOEXEC);
   if (fd < 0) return 0;
   char buf[8192];
   size_t have = 0, result = 0;
@@ -2394,12 +2396,11 @@ static size_t scr_text_scan(bool drop) {
       if (line[0] != '\0') {
         /* a header: "start-end perms offset dev inode  path"; smaps adds "Key: value kB" lines under it */
         const char *q = line;
-        unsigned long long a = 0, b = 0;
         int ok = 0;
-        while ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f')) { a = a * 16 + (unsigned)(*q <= '9' ? *q - '0' : *q - 'a' + 10); q++; ok++; }
+        while ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f')) { q++; ok++; }
         if (ok > 0 && *q == '-') {
           q++;
-          while ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f')) { b = b * 16 + (unsigned)(*q <= '9' ? *q - '0' : *q - 'a' + 10); q++; }
+          while ((*q >= '0' && *q <= '9') || (*q >= 'a' && *q <= 'f')) q++;
           in_text = false;
           if (q[0] == ' ' && q[1] == 'r' && q[2] == '-' && q[3] == 'x') {
             const char *path = strchr(line, '/');
@@ -2407,10 +2408,9 @@ static size_t scr_text_scan(bool drop) {
             size_t ll = strlen(line);
             if (path != NULL && ll >= pl && strcmp(line + ll - pl, exe) == 0) {
               in_text = true;
-              if (drop && madvise((void *)(uintptr_t)a, (size_t)(b - a), MADV_DONTNEED) == 0) result++;
             }
           }
-        } else if (!drop && in_text && line[0] == 'R' && line[1] == 's' && line[2] == 's' && line[3] == ':') {
+        } else if (in_text && line[0] == 'R' && line[1] == 's' && line[2] == 's' && line[3] == ':') {
           const char *r = line + 4;
           while (*r == ' ') r++;
           size_t v = 0;
@@ -2429,9 +2429,43 @@ static size_t scr_text_scan(bool drop) {
   return result;
 }
 
-#include <link.h>
 #include <sys/auxv.h>
 #include <sys/resource.h>
+
+/* The ranges the drop returns: the PT_LOAD segments with PF_X of the EXECUTABLE ITSELF, page-rounded, from the loader's list (its
+ * first object is the program). They are mapped at exec and never move, so they are taken once; a library loaded later is another
+ * object and never enters here. */
+#define SCR_TEXT_SEGS 4
+static uintptr_t scr_text_lo[SCR_TEXT_SEGS], scr_text_len[SCR_TEXT_SEGS];
+static int scr_text_nseg = -1;
+
+static int scr_text_object(struct dl_phdr_info *o, size_t size, void *data) {
+  (void)size;
+  (void)data;
+  uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+  for (unsigned i = 0; i < o->dlpi_phnum && scr_text_nseg < SCR_TEXT_SEGS; i++) {
+    const ElfW(Phdr) *ph = &o->dlpi_phdr[i];
+    if (ph->p_type != PT_LOAD || (ph->p_flags & PF_X) == 0 || (ph->p_flags & PF_W) != 0) continue;
+    uintptr_t lo = (uintptr_t)o->dlpi_addr + ph->p_vaddr, hi = lo + ph->p_memsz;
+    lo &= ~(pg - 1);
+    hi = (hi + pg - 1) & ~(pg - 1);
+    scr_text_lo[scr_text_nseg] = lo;
+    scr_text_len[scr_text_nseg++] = hi - lo;
+  }
+  return 1; /* the first object only */
+}
+
+/* Returns the number of ranges dropped. */
+static size_t scr_text_release(void) {
+  if (scr_text_nseg < 0) {
+    scr_text_nseg = 0;
+    (void)dl_iterate_phdr(scr_text_object, NULL);
+  }
+  size_t n = 0;
+  for (int i = 0; i < scr_text_nseg; i++)
+    if (madvise((void *)scr_text_lo[i], scr_text_len[i], MADV_DONTNEED) == 0) n++;
+  return n;
+}
 
 static bool scr_has_textrel(void) {
   if (_DYNAMIC == NULL) return false; /* declared by <link.h>; weak so a static link without a dynamic section answers false */
@@ -2650,8 +2684,8 @@ static void scr_text_drop_again(double now) {
 
 static void scr_text_drop_run(double now, long flt) {
   bool stat = scr_td_stat;
-  size_t before = stat ? scr_text_scan(false) : 0;
-  size_t maps = scr_text_scan(true);
+  size_t before = stat ? scr_text_scan() : 0;
+  size_t maps = scr_text_release();
   scr_text_drop_last_ms = now;
   scr_rom_held = false;
   scr_text_drop_n++;
@@ -2659,7 +2693,7 @@ static void scr_text_drop_run(double now, long flt) {
   if (scr_td_every == 0 && scr_td_faults == 0) scr_td_state = 2; /* the one-shot is done */
   else scr_td_set_next();
   if (stat) {
-    size_t after = scr_text_scan(false);
+    size_t after = scr_text_scan();
     char nb[24];
     fputs("[textdrop] drop #", stderr);
     fputs(scr_utoa(scr_text_drop_n, nb), stderr);
