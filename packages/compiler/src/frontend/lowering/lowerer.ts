@@ -13878,7 +13878,7 @@ export class Lowerer {
     if (process.env["SCRIPTC_DESTROY_WHY"] === undefined || this.onEdge !== null) return;
     const from = this.shapes.get(fromId);
     const to = this.shapes.get(toId);
-    if (from === undefined || !(from.fields.some((f) => f.name === "destroy") || from.fields.map((f) => f.name).join(",") === "caches,stores" || (to?.fields ?? []).map((f) => f.name).join(",") === "caches,stores")) return;
+    if (from === undefined || !this.isViewShape({ kind: "record", shapeId: fromId })) return;
     console.error(`VIEWFN destroy ${kind} ${fromId}->${toId} srcView=${this.isViewShape({ kind: "record", shapeId: fromId })} src={${from.fields.map((f) => f.name).join(",")}} dst={${(to?.fields ?? []).map((f) => f.name).join(",")}} dstHas=${to?.fields.some((f) => f.name === "destroy") ?? false} dstIndex=${to?.indexValue !== undefined} at ${loc.file.split("/").slice(-3).join("/")}@${loc.start}`);
   }
 
