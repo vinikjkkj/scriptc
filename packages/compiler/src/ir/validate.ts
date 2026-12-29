@@ -4310,6 +4310,15 @@ function validateFunction(
         }
         break;
       }
+      case "recordSrcIs":
+      case "recordSrcOf": {
+        checkExpr(e.obj);
+        expectType(e.obj, { kind: "record", shapeId: e.viewShapeId }, `${e.kind} view`);
+        if (records.get(e.viewShapeId)?.view !== true) err(`${e.kind} of shape ${e.viewShapeId}, which carries no view member`, e.loc);
+        if (!records.get(e.srcShapeId)) err(`${e.kind} over an undeclared shape "${e.srcShapeId}"`, e.loc);
+        expectType(e, e.kind === "recordSrcIs" ? BOOL : { kind: "record", shapeId: e.srcShapeId }, `${e.kind} result`);
+        break;
+      }
       case "recordSrcView": {
         checkExpr(e.src);
         const to = records.get(e.shapeId);

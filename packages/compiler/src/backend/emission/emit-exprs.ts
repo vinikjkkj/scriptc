@@ -3010,6 +3010,13 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         if (!shape || idx < 0) throw new Error(`emitter bug: recordSrcPresent of unknown field ${e.shapeId}.${e.field}`);
         return E.newTemp(e.type, `scr_recsrc_present(${obj.name}->${VIEW_MEMBER}, ${idx}, ${E.undefinedArmTag(shape.fields[idx]!.type)}, ${e.orSlot === true ? "true" : "false"})`);
       }
+      case "recordSrcIs":
+      case "recordSrcOf": {
+        const obj = E.emitExpr(e.obj);
+        const src = `${recSrcMapC(E, e.srcShapeId, e.viewShapeId, e.viewConv)}_src(${obj.name}->${VIEW_MEMBER})`;
+        if (e.kind === "recordSrcIs") return E.newTemp(e.type, `(${src} != NULL)`);
+        return E.newTemp(e.type, `(${mangleRecordStruct(e.srcShapeId)} *)${vAdapters({ kind: "record", shapeId: e.srcShapeId }).retain}(${src})`);
+      }
       case "recordSrcView": {
         // A record of the target shape whose view slot is a box of the source struct and the pair's map. The source is borrowed
         // here (the box retains it).

@@ -4475,6 +4475,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
         `static ScrDyn *${name}_cross(void *p) { return ${originMarkC(E, srcT, toDynExprC(E, srcT, `(${st} *)p`), "p", tk, retain, release)}; }`,
       ] : []),
       `static const ScrRecSrcMap ${name} = { ${to.fields.length}, ${name}_off, ${from !== undefined && from.ownmask === true ? `(long long)offsetof(${st}, ${OWNMASK_MEMBER})` : "-1"}, ${name}_ob, ${name}_obit, ${retain}, ${release}, ${boxable ? `${name}_snap, ${name}_cross` : "NULL, NULL"}, ${conv.length > 0 ? `${name}_refresh, ${name}_drop` : "NULL, NULL"}, ${name}_edges, ${name}_gcdrop };`,
+      `static void *${name}_src(ScrDyn *v) { return scr_recsrc_src(v, &${name}); }`,
       `static ${mangleRecordStruct(shapeId)} *${name}_view(void *p) { /* the one view of this source in this shape */`,
       `  ${mangleRecordStruct(shapeId)} *r = (${mangleRecordStruct(shapeId)} *)scr_recsrc_find(p, &${name});`,
       `  if (r != NULL) return ${vAdapters({ kind: "record", shapeId }).retain}((void *)r);`,
@@ -4485,6 +4486,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
       `}`,
       ``,
     );
+    E.walkerProtos.push(`static void *${name}_src(ScrDyn *v);`);
     E.walkerProtos.push(`static ${mangleRecordStruct(shapeId)} *${name}_view(void *p);`);
     return name;
   }

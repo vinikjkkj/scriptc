@@ -6967,6 +6967,7 @@ ScrDyn *scr_recsrc_box(void *src, const ScrRecSrcMap *map); /* src BORROWED (ret
 bool scr_recsrc_is(const ScrDyn *slot);
 const ScrRecSrc *scr_recsrc_of(const ScrDyn *slot); /* NULL when the slot is not a struct view */
 ScrDyn *scr_rec_view_cross(ScrDyn *slot);
+void *scr_recsrc_src(const ScrDyn *slot, const ScrRecSrcMap *map); /* the source a view slot boxes under `map`, borrowed; NULL otherwise */
 void *scr_recsrc_slot(const ScrDyn *slot, size_t idx); /* the field slot in the source struct */
 void *scr_recsrc_slot_or(const ScrDyn *slot, size_t idx, void *own); /* the same, or `own` when the source holds no such field (offset < 0) */
 bool scr_recsrc_present(const ScrDyn *slot, size_t idx, int utag, bool or_slot); /* recordSrcPresent: the own-key question of target field idx, from the source struct */

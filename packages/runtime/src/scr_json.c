@@ -18561,6 +18561,11 @@ bool scr_recsrc_is(const ScrDyn *slot) {
 const ScrRecSrc *scr_recsrc_of(const ScrDyn *slot) {
   return scr_recsrc_is(slot) ? (const ScrRecSrc *)slot->v.handle.ptr : NULL;
 }
+/* The source struct a view slot boxes under `map` (borrowed); NULL for any other slot. */
+void *scr_recsrc_src(const ScrDyn *slot, const ScrRecSrcMap *map) {
+  const ScrRecSrc *r = scr_recsrc_of(slot);
+  return r != NULL && r->map == map ? r->src : NULL;
+}
 void *scr_recsrc_slot(const ScrDyn *slot, size_t idx) {
   const ScrRecSrc *r = scr_recsrc_of(slot);
   return (char *)r->src + r->map->off[idx];

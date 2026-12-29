@@ -4738,6 +4738,7 @@ export class Lowerer {
     this.reportRecordWidthCopies(functions);
     // before the view rewrite: the rule reads plain member reads, and the view rewrite then covers the ones it adds
     if (this.diags.length === 0 && !this.npmEmbedded) aliasWidenedCasts(functions, this.globalsList, this.shapes, this.unions);
+    this.planViewOrigins(true, functions);
     this.viewRewrite(functions);
     this.frozenArrayRewrite(functions);
     this.fenceDynArrFromOnStrandedBox(functions);
@@ -5748,6 +5749,7 @@ export class Lowerer {
     }
     } while (scanProduced() || queue.length > 0);
     if (!widthPairsSettled) this.settleWidthPairs();
+    else this.planViewOrigins(false, []);
     return reachable;
   }
 
@@ -10623,6 +10625,94 @@ export class Lowerer {
    * into the target field's union (see recordWidthHelper); anything
    * deeper keeps the exactness fences. Null when the pair isn't
    * width-coercible. */
+  /** The record width helpers this pass interned, and for every struct-view shape the source shapes viewed as it (with the pair's
+   * converted fields): planViewOrigins reads both. */
+  private readonly widthPairs: { from: string; to: string; name: string; loc: SrcLoc }[] = [];
+  private readonly viewOrigins = new Map<string, Map<string, { field: string; fn: string }[] | undefined>>();
+  private noteViewOrigin(viewId: string, srcId: string, conv: { field: string; fn: string }[] | undefined): void {
+    let m = this.viewOrigins.get(viewId);
+    if (m === undefined) this.viewOrigins.set(viewId, (m = new Map()));
+    if (!m.has(srcId)) m.set(srcId, conv);
+  }
+
+  /** A width copy of a record that is itself a struct view answers the ORIGINAL object: the helper V -> W first asks whether its
+   * argument views a source S as V, and if so hands out S viewed as W (S itself when S is W), so the members V leaves out are not
+   * lost on the second crossing. Sources are closed over the helpers (a W made this way views S too). A pair with no view plan
+   * keeps the copy. Discovery runs it for the grants alone; the emit pass (`apply`) also rewrites the helpers. */
+  private planViewOrigins(apply: boolean, functions: IrFunction[]): void {
+    if (process.env["SCRIPTC_RECORD_VIEW"] === "0" || this.viewOrigins.size === 0) return;
+    const at = (id: string): string => this.unifyRemap.get(id) ?? id;
+    for (const [v, m] of [...this.viewOrigins]) {
+      if (at(v) !== v) for (const [s, conv] of m) this.noteViewOrigin(at(v), s, conv);
+    }
+    const byName = new Map<string, IrFunction>();
+    const liftedBefore = this.liftedFns.length;
+    const done = new Set<string>();
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (let i = 0; i < this.widthPairs.length; i++) {
+        const pair = this.widthPairs[i]!;
+        const v = at(pair.from);
+        const w = at(pair.to);
+        const sources = this.viewOrigins.get(v);
+        if (v === w || sources === undefined) continue;
+        for (const [raw, viewConv] of [...sources]) {
+          const s = at(raw);
+          const key = `${pair.name}|${s}`;
+          if (done.has(key) || s.startsWith("%class:")) continue;
+          done.add(key);
+          let conv: { field: string; fn: string }[] | undefined;
+          if (s !== w) {
+            const planned = this.viewOfOrigin(s, w, pair.loc);
+            if (planned === null) continue;
+            conv = planned.length > 0 ? planned : undefined;
+            this.noteViewOrigin(w, s, conv);
+          }
+          changed = true;
+          if (!apply) continue;
+          if (byName.size === 0) for (const f of this.liftedFns) byName.set(f.name, f);
+          const helper = byName.get(pair.name) ?? this.liftedFns.find((f) => f.name === pair.name);
+          if (helper === undefined) continue;
+          const loc = pair.loc;
+          const obj: IrExpr = { kind: "varRef", localId: helper.params[0]!.localId, type: helper.params[0]!.type, loc };
+          const origin: IrExpr = { kind: "recordSrcOf", obj, srcShapeId: s, viewShapeId: v, ...(viewConv ? { viewConv } : {}), type: { kind: "record", shapeId: s }, loc };
+          const value: IrExpr = s === w ? origin : { kind: "recordSrcView", src: origin, srcShapeId: s, shapeId: w, ...(conv ? { conv } : {}), type: { kind: "record", shapeId: w }, loc };
+          helper.body.unshift({ kind: "if", cond: { kind: "recordSrcIs", obj, srcShapeId: s, viewShapeId: v, ...(viewConv ? { viewConv } : {}), type: BOOL, loc }, then: [{ kind: "return", value, loc }], else_: null, loc });
+        }
+      }
+    }
+    if (apply) functions.push(...this.liftedFns.slice(liftedBefore));
+  }
+
+  /** The struct view of source shape S as W for planViewOrigins: viewConversion's conditions, without an expression in hand.
+   * The converted fields, or null when the pair takes no view (W is granted here in discovery). */
+  private viewOfOrigin(srcShapeId: string, shapeId: string, loc: SrcLoc): { field: string; fn: string }[] | null {
+    const from = this.shapes.get(srcShapeId);
+    const to = this.shapes.get(shapeId);
+    if (from === undefined || to === undefined || !this.viewCapableShape(from) || !this.viewCapableShape(to)) return null;
+    if (from.indexValue !== undefined || to.indexValue !== undefined) return null;
+    const plan = this.recordWidthPlan(srcShapeId, shapeId);
+    if (plan === null) return null;
+    const drops = this.dropsFunctionMember(from, to);
+    const takes = to.fields.every((f) => {
+      const l = plan.get(f.name);
+      return l !== undefined && "src" in l && (typeEquals(l.src, f.type) || (drops && l.lift.how === "width" && l.src.kind === "record" && f.type.kind === "record"));
+    });
+    if (!takes || !this.viewIsSafe({ kind: "record", shapeId: srcShapeId }, { kind: "record", shapeId }, to, plan, drops)) return null;
+    if (this.onEdge !== null) {
+      const key = viewShapeKey(to.fields, to.indexValue);
+      if (!viewShapeKeys.has(key) || !structViewTargetKeys.has(key)) viewConversionNoted = true;
+      structViewTargetKeys.add(key);
+      viewShapeKeys.add(key);
+    } else if (!this.isViewShape({ kind: "record", shapeId })) return null;
+    this.structViewShapes.add(shapeId);
+    this.recordViewShapes.add(shapeId);
+    return to.fields.flatMap((f) => {
+      const l = plan.get(f.name)!;
+      return "src" in l && !typeEquals(l.src, f.type) ? [{ field: f.name, fn: this.viewFieldConverter(srcShapeId, f.name, l.src, f.type, l.lift, loc) }] : [];
+    });
+  }
+
   /** Shapes that are the TARGET of a struct view in the program being emitted: their field reads and writes get the extra arm. */
   readonly structViewShapes = new Set<string>();
   /** Shapes that are the target of a class-sourced struct view (classViewConversion) and of a record-sourced one (viewConversion). */
@@ -10794,6 +10884,7 @@ export class Lowerer {
         const l = plan.get(f.name)!;
         return "src" in l && !typeEquals(l.src, f.type) ? [{ field: f.name, fn: this.viewFieldConverter(srcShapeId, f.name, l.src, f.type, l.lift, expr.loc) }] : [];
       });
+      this.noteViewOrigin(expected.shapeId, srcShapeId, conv.length > 0 ? conv : undefined);
       return { kind: "recordSrcView", src: expr, srcShapeId, shapeId: expected.shapeId, ...(conv.length > 0 ? { conv } : {}), type: expected, loc: expr.loc };
     }
     // The grant is decided by the DISCOVERY pass, before shapes are interned. The emit pass converts through views only where
@@ -13899,6 +13990,7 @@ export class Lowerer {
     // Interned BEFORE the body builds: a recursive nested-width field
     // (self-referential shapes) resolves to this helper itself.
     this.widthHelpers.set(key, name);
+    this.widthPairs.push({ from: fromId, to: toId, name, loc });
     // The literal below is a RESHAPING COPY, not a spelling — see
     // reshapeLitSites for why one of these used to veto a whole shape's
     // key-order re-pick.

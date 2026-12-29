@@ -8544,6 +8544,10 @@ export type IrExpr =
   | { kind: "recordSrcSet"; obj: IrExpr; shapeId: string; field: string; value: IrExpr; unset?: true; type: IrType; loc: SrcLoc }
   /** STRUCT VIEW: the own-key question of one target field, answered from the SOURCE struct (recordKeyPresent's twin for a record whose view slot holds a source): the source's own-key mask when it carries one and the field has a bit, otherwise the field's undefined-arm tag test. Needs no dynamic copy of the source, so a source with a platform-object member (an AbortSignal, an agent) answers it. `orSlot` is `in`'s question. */
   | { kind: "recordSrcPresent"; obj: IrExpr; shapeId: string; field: string; orSlot?: true; type: IrType; loc: SrcLoc }
+  /** Is the struct view member of `obj` (a record of `viewShapeId`) a view of a `srcShapeId` struct? `viewConv` is that pair's
+   * converted fields (it names the pair's map). recordSrcOf answers the source struct itself, retained; only under a true recordSrcIs. */
+  | { kind: "recordSrcIs"; obj: IrExpr; srcShapeId: string; viewShapeId: string; viewConv?: { field: string; fn: string }[]; type: IrType; loc: SrcLoc }
+  | { kind: "recordSrcOf"; obj: IrExpr; srcShapeId: string; viewShapeId: string; viewConv?: { field: string; fn: string }[]; type: IrType; loc: SrcLoc }
   | { kind: "recordSrcView"; src: IrExpr; srcShapeId: string; shapeId: string; /** Fields whose nested record type differs: held in the view's own slot, converted by `fn(src)` on first read and again when the source's value changes. */ conv?: { field: string; fn: string }[]; /** The hidden toString slot fill (a `() => string` closure over the source), as recordLit's: present only on a class view whose class has a callable toString. */ toStr?: IrExpr; type: IrType; loc: SrcLoc }
   /** Does `obj`'s SOURCE [[Prototype]] chain carry `key`? — the `in`
    * operator's last question, after the declared names and the overflow
