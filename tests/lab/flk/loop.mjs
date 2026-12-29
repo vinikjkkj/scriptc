@@ -6,13 +6,10 @@ const win = process.platform === "win32";
 const cli = resolve("packages/cli/dist/main.js");
 const out = resolve(".flk");
 mkdirSync(out, { recursive: true });
-const serial = 20, parallel = 160, wide = 12;
+const serial = 50, parallel = 200, wide = 8;
 const programs = [
-  ...["24806"].flatMap((n) => {
-    const row = readdirSync("tests/corpus").find((f) => f.startsWith(n + "-"));
-    const ext = row.slice(row.lastIndexOf("."));
-    return [`tests/corpus/${row}`, `tests/lab-run/n${n}${ext}`, `tests/lab-run/s${n}${ext}`, `tests/lab-run/t${n}${ext}`].map((file) => ({ file }));
-  }),
+  { file: "tests/corpus/27943-a-peer-that-closes-with-a-write-pending.ts" },
+  { file: "tests/lab-run/o27943.ts" },
 ];
 const run = (cmd) => new Promise((done) => {
   const p = spawn(cmd[0], cmd.slice(1), { timeout: 120000 });
