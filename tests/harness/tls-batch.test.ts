@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
 import { holdScratch } from "./scratch-lease.mjs";
+import { nodeStdout } from "./node-crash.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixtures = join(repoRoot, "tests/fixtures/tls-batch");
@@ -46,7 +47,7 @@ describe.each(["c", "llvm"] as const)("tls batched writes (%s)", (backend) => {
 
   test.each(["direct", "tunnel"])("%s: a slow peer gets every byte and the events Node gives", async (route) => {
     const args = [ports[0]!, route === "tunnel" ? ports[1]! : "0"];
-    const node = await output("node", [join(fixtures, "client.ts"), ...args]);
+    const node = (await nodeStdout([join(fixtures, "client.ts"), ...args], { cwd: repoRoot, timeout: 60_000 })).replace(/\r/g, "");
     expect(await output(client, args)).toBe(node);
   }, 180_000);
 });
