@@ -2753,6 +2753,28 @@ static void scr_heap_trim_ran(double now, size_t win, size_t before) {
 }
 #endif
 
+#if defined(__linux__) && defined(__GLIBC__)
+/* LAB: resident kB of the executable's read-only data and of libc's code. */
+static void scr_lab_rp(const char *when, int dirty) {
+  if (getenv("SCR_LAB_TRACE") == NULL) return;
+  char exe[512], line[1024], perms[8];
+  ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+  if (n <= 0) return;
+  exe[n] = 0;
+  FILE *f = fopen("/proc/self/smaps", "r");
+  if (f == NULL) return;
+  long rp = 0, libc = 0, *into = NULL, kb;
+  while (fgets(line, sizeof line, f) != NULL) {
+    unsigned long lo, hi;
+    if (sscanf(line, "%lx-%lx %7s", &lo, &hi, perms) == 3) {
+      into = strstr(line, exe) != NULL && strcmp(perms, "r--p") == 0 ? &rp : strstr(line, "/libc.so") != NULL && strcmp(perms, "r-xp") == 0 ? &libc : NULL;
+    } else if (into != NULL && sscanf(line, "Rss: %ld", &kb) == 1) *into += kb;
+  }
+  fclose(f);
+  fprintf(stderr, "[lab] rp %s dirty=%d exe_rp_kb=%ld libc_rx_kb=%ld\n", when, dirty, rp, libc);
+}
+#endif
+
 /* Returns true when a cycle pass ran here: what it tore down may have left work and an exception, as any pass does. */
 static bool scr_heap_trim(double now) {
   size_t win = scr_heap_trim_ms();
@@ -2762,6 +2784,7 @@ static bool scr_heap_trim(double now) {
   if (!quiet) {
     scr_heap_trim_tail_ms = now + (double)win;
 #if defined(__GLIBC__)
+    if (scr_quiet_since_ms != 0 && now - scr_quiet_since_ms > 2000 && getenv("SCR_LAB_TRACE") != NULL) fprintf(stderr, "[lab] gap ms=%.0f\n", now - scr_quiet_since_ms); /* LAB */
     scr_quiet_since_ms = now;
 #endif
 #if defined(__GLIBC__)
@@ -2783,7 +2806,9 @@ static bool scr_heap_trim(double now) {
   double weigh_at = 0;
   if (last && scr_collect_cycles_weight_wanted()) {
     if (now - scr_quiet_since_ms >= SCR_IDLE_WEIGHT_MS) {
+      size_t lab_kib = scr_heap_commit_kib(); /* LAB */
       scr_collect_cycles_weight();
+      if (getenv("SCR_LAB_TRACE") != NULL) fprintf(stderr, "[lab] weight at=%.0fms kib_before=%zu kib_after_pass=%zu\n", now - scr_quiet_since_ms, lab_kib, scr_heap_commit_kib());
       weighed = true;
     } else weigh_at = scr_quiet_since_ms + SCR_IDLE_WEIGHT_MS;
   }
@@ -2937,6 +2962,7 @@ static bool scr_heap_trim(double now) {
 #endif
 #if defined(__GLIBC__)
   if (weigh_at != 0) scr_heap_trim_owe_by(weigh_at); /* this trim ran before the weight pass was due */
+  if (weighed && getenv("SCR_LAB_TRACE") != NULL) fprintf(stderr, "[lab] weight kib_after_trim=%zu\n", scr_heap_commit_kib()); /* LAB */
 #endif
   return weighed;
 }
@@ -4430,6 +4456,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * block, so a heap-wide walk cannot land between two allocations
      * of one turn. Off unless SCR_HEAP_TRIM_MS says otherwise. */
     if (scr_heap_trim(now)) {
+#if defined(__linux__) && defined(__GLIBC__)
+      scr_lab_rp("before-drop", scr_rom_dirty);
+#endif
       if (scr_exc_pending()) return false;
       now = scr_now_ms(); /* the pass took tens of milliseconds */
 #if defined(__linux__) && defined(__GLIBC__)
@@ -4438,6 +4467,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       scr_rom_dirty = true;
       if (scr_rom_wanted()) scr_rom_drop(now);
       else scr_text_drop_again(now);
+      scr_lab_rp("after-drop", scr_rom_dirty);
 #endif
     }
 #ifdef SCR_LAYOUT_PROFILE
