@@ -2,7 +2,7 @@
 // A: the shipped binary (RSS, descriptors). N: Node (heap after gc, RSS, descriptors, active resources). C: the owners build under heapsite
 // with the cycle arena off, a forced cycle collection and then a dump of the live blocks at every quiet point.
 import { spawn, spawnSync } from 'node:child_process'
-import { readFileSync, mkdirSync, existsSync, readdirSync, writeFileSync, openSync, readSync, closeSync, rmSync } from 'node:fs'
+import { readlinkSync, statSync, readFileSync, mkdirSync, existsSync, readdirSync, writeFileSync, openSync, readSync, closeSync, rmSync } from 'node:fs'
 import { basename } from 'node:path'
 import { connect } from 'node:net'
 const [program, plain, owners, out] = process.argv.slice(2)
@@ -24,6 +24,42 @@ const proc = (pid) => {
     const reserved = maps.filter((l) => { const m = /^([0-9a-f]+)-([0-9a-f]+) ---p/.exec(l); return m !== null && parseInt(m[2], 16) - parseInt(m[1], 16) > 8388608 }).length
     return { rss: get('VmRSS'), anon: get('RssAnon'), maps: maps.length, reserved, threads: get('Threads'), fds: fds.length }
   } catch { return { rss: NaN, threads: NaN, fds: NaN } }
+}
+const memMaps = (pid) => {
+  const out = { m_heap: 0, m_stack: 0, m_anon64m: 0, m_anonbig: 0, m_anon: 0, m_filedirty: 0 }
+  let kind = 'm_anon'
+  try {
+    for (const l of readFileSync(`/proc/${pid}/smaps`, 'utf8').split('\n')) {
+      const h = /^([0-9a-f]+)-([0-9a-f]+) \S+ \S+ \S+ \S+\s*(.*)$/.exec(l)
+      if (h) {
+        const size = parseInt(h[2], 16) - parseInt(h[1], 16)
+        kind = h[3] === '[heap]' ? 'm_heap' : h[3].startsWith('[stack') ? 'm_stack' : h[3] !== '' ? 'm_filedirty' : parseInt(h[1], 16) % 67108864 === 0 ? 'm_anon64m' : size >= 8388608 ? 'm_anonbig' : 'm_anon'
+        continue
+      }
+      const a = /^Anonymous:\s+(\d+)/.exec(l)
+      if (a) out[kind] += Number(a[1])
+    }
+  } catch {}
+  return out
+}
+// the files the program holds open that are a database, its log or the log's index
+const dbFiles = (pid) => {
+  const out = { db_bytes: 0, wal_bytes: 0, shm_bytes: 0, db_files: 0 }
+  try {
+    const seen = new Set()
+    for (const fd of readdirSync(`/proc/${pid}/fd`)) {
+      let t = ''
+      try { t = readlinkSync(`/proc/${pid}/fd/${fd}`) } catch { continue }
+      if (!/\.(db|sqlite3?)(-wal|-shm)?$/.test(t) || seen.has(t)) continue
+      seen.add(t)
+      let size = 0
+      try { size = statSync(`/proc/${pid}/fd/${fd}`).size } catch {}
+      if (t.endsWith('-wal')) out.wal_bytes += size
+      else if (t.endsWith('-shm')) out.shm_bytes += size
+      else { out.db_bytes += size; out.db_files++ }
+    }
+  } catch {}
+  return out
 }
 const firstLine = (f) => { const b = Buffer.alloc(200), fd = openSync(f, 'r'); const n = readSync(fd, b, 0, 200, 0); closeSync(fd); return b.toString('utf8', 0, n).split('\n')[0] }
 // redis: the server's own call counts at every quiet point (the size of the prekey marking batch is hset and zrem per cycle)
@@ -59,7 +95,7 @@ async function run(arm, cmd, env) {
   const started = Date.now()
   const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let tail = '', err = '', shots = 0, snaps = 0, collected = '', nodeLine = '', busy = Promise.resolve(), errs = 0
-  let etail = '', parks = [], symbols = null
+  let etail = '', parks = [], symbols = null, mems = []
   // the owners build's function at a load offset (LABPARK prints offsets of the frames' resume functions)
   const fnAt = (off) => {
     if (symbols === null) {
@@ -74,6 +110,7 @@ async function run(arm, cmd, env) {
     const elines = (etail + d.toString()).split('\n'); etail = elines.pop()
     for (const l of elines) {
       if (l.startsWith('LABCOLLECT done')) collected = l
+      else if (l.startsWith('LABMEM ')) mems.push(l)
       else if (l.startsWith('LABPARK ')) parks.push(l)
       else if (l.startsWith('LABCOLLECT before')) console.log(`LAB arm=${arm} ${l}`)
       else if (l) err = (err + l + '\n').slice(-4000)
@@ -93,6 +130,20 @@ async function run(arm, cmd, env) {
       busy = busy.then(async () => {
         await sleep(2500)
         const s = { ...proc(p.pid), ...(await redisStats()) }
+        if (process.env.LIFE_MEM === '1') {
+          Object.assign(s, memMaps(p.pid), dbFiles(p.pid))
+          if (arm === 'A') {
+            mems = []
+            p.kill('SIGPWR')
+            if (!(await until(() => mems.includes('LABMEM done'), 5000))) console.log(`life: no memory figures at cycle ${cycle}`)
+            const malloc = mems.find((l) => l.startsWith('LABMEM malloc ')) ?? ''
+            for (const k of ['arena', 'mmapped', 'inuse', 'free', 'top', 'freechunks']) s[`h_${k}`] = Number(new RegExp(` ${k}=(\\d+)`).exec(malloc)?.[1] ?? NaN)
+            const dbs = mems.filter((l) => l.startsWith('LABMEM db='))
+            s.sq_conns = dbs.length
+            for (const k of ['cache', 'schema', 'stmt']) s[`sq_${k}`] = dbs.reduce((t, l) => t + Number(new RegExp(` ${k}=(\\d+)`).exec(l)?.[1] ?? 0), 0)
+            if ([1, 15, 30].includes(cycle)) for (const l of mems) if (l !== 'LABMEM done') console.log(`LABMEMAT cycle=${cycle} ${l.slice(7)}`)
+          }
+        }
         // the same quiet point sampled again later, nothing sent to the program: a delayed return shows here
         let waited = 2500
         for (const at of (process.env.LIFE_LATE ?? '').split(',').filter(Boolean).map(Number)) {
@@ -160,7 +211,7 @@ async function run(arm, cmd, env) {
 }
 const nodeCmd = [NODE, '--expose-gc', '--import', preload, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]
 if (arms.includes('N')) await run('N', nodeCmd, {})
-if (arms.includes('A')) await run('A', [plain], process.env.LIFE_COLLECT_A === '1' ? { SCR_LAB_COLLECT: '1' } : {})
+if (arms.includes('A')) await run('A', [plain], { ...(process.env.LIFE_COLLECT_A === '1' ? { SCR_LAB_COLLECT: '1' } : {}), ...(process.env.LIFE_MEM === '1' ? { SCR_LAB_MEM: '1' } : {}) })
 if (arms.includes('C')) await run('C', ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(owners)}`, `HS_OUT=${dump}`, 'HS_SIG=1', ...(process.env.LIFE_HOLD === '1' ? ['HS_HOLD=1'] : []), 'SCR_CYCLE_ARENA=0', 'SCR_LAB_COLLECT=1', owners], {})
 
 // every arm must have delivered the same events at every quiet point, or a low number is lost messages
@@ -191,7 +242,7 @@ for (const [key, v] of Object.entries(series)) {
 
 for (const [key, v] of Object.entries(series)) {
   const last = v.length - 1
-  if (!/\.(live|blocks|cycweight|rss|anon|maps|reserved)$/.test(key)) continue
+  if (!/\.(live|blocks|cycweight|rss|anon|maps|reserved|m_\w+|h_\w+|sq_\w+|db_bytes|wal_bytes)$/.test(key)) continue
   for (const [name, lo, step] of [['even-second-half', (last >> 2) * 2, 2], ['first-third', 1, 1], ['last-third', Math.ceil(last * 2 / 3), 1]]) {
     const hi = name === 'first-third' ? Math.floor(last / 3) : last
     const p = []
