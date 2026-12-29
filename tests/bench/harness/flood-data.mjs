@@ -85,15 +85,16 @@ for (const arm of process.env.LAB_ARMS.split(',')) {
     await wait(() => flood().n > 0 && flood().rx >= WARM, 400000)
     let cnt = null
     const rx0 = flood().rx
-    if (PACE) { cnt = await counters(); await cnt.begin() }
+    const counting = PACE || store !== 'redis' // redis counts by MONITOR, which would slow a full-speed drain
+    if (counting) { cnt = await counters(); await cnt.begin() }
     const rx1 = flood().rx
     await wait(() => flood().rx >= TOTAL, 400000)
     const endedAt = Date.now()
     await wait(() => flood().done, 20000)
-    if (PACE) {
+    if (counting) {
       const c = await cnt.end(), frames = TOTAL - rx1
       results[arm] = { per: Object.fromEntries(Object.entries(c).map(([k, v]) => [k, +(v / frames).toFixed(3)])), frames }
-      console.log(`P ${JSON.stringify({ program, size: SIZE, arm, rx: flood().rx, pushed: flood().pushed, from: rx0, frames, per: results[arm].per })}`)
+      console.log(`${PACE ? 'P' : 'F'} ${JSON.stringify({ program, size: SIZE, arm, rx: flood().rx, pushed: flood().pushed, from: rx0, frames, per: results[arm].per })}`)
     } else {
       await sleep(15000)
       results[arm] = { endedAt, dump: store === 'redis' ? await redisDump() : null }
