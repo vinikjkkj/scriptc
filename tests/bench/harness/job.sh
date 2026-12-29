@@ -39,17 +39,21 @@ if [ -n "${ORDER:-}" ]; then
     $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   fi
   if [ "$ORDER" = build ]; then
+    # a failed clang run is a node exception whose stderr node truncates: print it whole, then the lines that say why
+    printf "import util from 'node:util'\nutil.inspect.defaultOptions.maxStringLength = Infinity\n" > "$ART/full.mjs"
+    export NODE_OPTIONS="--import $ART/full.mjs"
+    why() { grep -nE 'error:|ld\.lld|undefined (symbol|reference)|^pgo:|^TRAIN|scriptc:|error SC' "$o"/*-ordered.build.log | grep -v ' warning: ' | head -60 | cut -c1-600; }
     pgo="--pgo --pgo-run $ART/train.sh --pgo-signal TRAIN-WARM --pgo-timeout 600 --layout-order-out $ART/order.txt"
     if [ "$program" = rest ]; then
       SCC_CLI=$cli bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
       printf '#!/bin/bash\ncd %q && exec env LAB_KIND=train REST_APPDIR=%q ZAPO_FAKE_SERVER=%q %q --import tsx %q "$SCR_PGO_BIN" %q\n' "$TREE" "$BENCH_WORK/rest" "$TREE/packages/fake-server" "$BENCH_NODE" "$BENCH_DIR/harness/rest-pace.mts" "$ART" > "$ART/train.sh"
       chmod +x "$ART/train.sh"
-      SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || { tail -40 "$o"/*-ordered.build.log; exit 1; }
+      SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || { why; exit 1; }
     else
       SCC_CLI=$cli bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
       printf '#!/bin/bash\ncd %q && exec env LAB_TRAIN=1 LAB_CHAT=est ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=10 ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 "$SCR_PGO_BIN"\n' "$TREE" "$store" > "$ART/train.sh"
       chmod +x "$ART/train.sh"
-      SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { tail -40 "$o"/*-ordered.build.log; exit 1; }
+      SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { why; exit 1; }
     fi
     grep -E '^pgo:|^TRAIN|layout order' "$o"/*-ordered.build.log | head -20
     echo "ORDERFILE $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order.txt") bytes=$(stat -c %s "$ART/order.txt")"; head -5 "$ART/order.txt"
