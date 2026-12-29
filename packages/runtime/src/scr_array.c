@@ -383,9 +383,16 @@ static _Thread_local struct {
 } scr_arr_vm_kept[SCR_ARR_VM_KEEP];
 static _Thread_local int scr_arr_vm_nkept = 0;
 
+/* LAB: SCR_LAB_KEEP=k sets the kept count at run time (same binary for every arm); one line on stderr at the first reuse. */
+static int scr_arr_vm_labkeep(void) {
+  static int k = -1;
+  if (k < 0) { const char *e = getenv("SCR_LAB_KEEP"); k = e != NULL ? atoi(e) : SCR_ARR_VM_KEEP; if (k < 0 || k > SCR_ARR_VM_KEEP) k = SCR_ARR_VM_KEEP; }
+  return k;
+}
+
 /* `committed` is how much of the reservation is readable and writable; 0 = not reusable. */
 static void scr_arr_vm_release(void *base, size_t committed) {
-  if (committed != 0 && committed <= SCR_ARR_VM_KEEP_MAX && scr_arr_vm_nkept < SCR_ARR_VM_KEEP) {
+  if (committed != 0 && committed <= SCR_ARR_VM_KEEP_MAX && scr_arr_vm_nkept < scr_arr_vm_labkeep()) {
     size_t pg = scr_arr_vm_page();
     scr_arr_vm_kept[scr_arr_vm_nkept].base = base;
     scr_arr_vm_kept[scr_arr_vm_nkept].bytes = (committed + pg - 1u) & ~(pg - 1u);
@@ -407,6 +414,7 @@ static void *scr_arr_vm_take(size_t want, size_t *bytes) {
     *bytes = scr_arr_vm_kept[i].bytes;
     scr_arr_vm_kept[i] = scr_arr_vm_kept[--scr_arr_vm_nkept];
     memset(base, 0, *bytes);
+    { static int told = 0; if (!told) { told = 1; fputs("ARRKEEP first reuse\n", stderr); } }
     return base;
   }
   return NULL;
