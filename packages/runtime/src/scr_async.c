@@ -792,6 +792,7 @@ static size_t scr_reffed_timers = 0;
 
 /* Exported: the island's timer machinery (scr_web.c) shares this clock so
  * its deadlines are comparable with the loop's. */
+size_t scr_lab_net_in = 0; /* LAB: outside every platform guard, scr_net.c adds to it */
 double scr_now_ms(void) {
   struct timespec ts;
   clock_gettime(CLOCK_MONOTONIC, &ts);
@@ -2565,6 +2566,16 @@ static double scr_pace_keep_ms = 6000.0;
 static double scr_pace_active_ms = 0, scr_pace_event_ms = 0, scr_pace_cpu_seen_ms = 0, scr_pace_cpu_cluster_ms = 0;
 static unsigned scr_pace_events = 0;
 static bool scr_pace_counted = true; /* the current cluster needs no further look: it counted, or nothing paused before it */
+/* LAB (SCR_LAB_QD_TRACE=1): at each pause, what the cluster before it cost: CPU, bytes read from sockets, Buffer and large string bytes allocated */
+static int scr_pace_trace = -1;
+static size_t scr_pace_net0, scr_pace_ext0;
+static void scr_pace_report(void) {
+  if (scr_pace_trace < 0) scr_pace_trace = getenv("SCR_LAB_QD_TRACE") != NULL;
+  if (!scr_pace_trace) return;
+  if (scr_pace_active_ms != 0) fprintf(stderr, "[qd] cluster cpu=%.2f net=%zu ext=%zu\n", scr_pace_cpu_cluster_ms, scr_lab_net_in - scr_pace_net0, scr_cyc_ext_alloc - scr_pace_ext0);
+  scr_pace_net0 = scr_lab_net_in;
+  scr_pace_ext0 = scr_cyc_ext_alloc;
+}
 static bool scr_pace_enabled(void) {
   if (scr_pace_on < 0) {
     const char *e = getenv("SCR_LAB_QUIET_DROP");
@@ -2582,12 +2593,13 @@ static void scr_pace_seam(double now, bool own) {
   scr_pace_cpu_seen_ms = cpu;
   if (own) return;
   if (scr_pace_active_ms != 0 && now - scr_pace_active_ms >= SCR_PACE_GAP_MIN_MS) {
+    scr_pace_report(); /* the work of this wake belongs to the new cluster */
     scr_pace_counted = false;
     scr_pace_cpu_cluster_ms = 0;
   }
   scr_pace_active_ms = now;
-  if (scr_pace_counted) return;
   scr_pace_cpu_cluster_ms += spent;
+  if (scr_pace_counted) return;
   if (scr_pace_cpu_cluster_ms < SCR_PACE_EVENT_CPU_MS) return;
   scr_pace_counted = true;
   if (now - scr_pace_event_ms > scr_pace_keep_ms) scr_pace_events = 0;
