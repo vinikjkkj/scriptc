@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import "./lab-lld.js";
 import { linkerOrders, lldPresent, requireLinkOrder } from "./linker-orders.js";
 
 const cli = join(import.meta.dirname, "../../packages/cli/dist/main.js");
@@ -38,7 +39,7 @@ console.log(ra(20), rb(20), rc(20));
       cwd: dir,
       encoding: "utf8",
       timeout: 600_000,
-      env: { ...process.env, SCRIPTC_CACHE_DIR: cache, ...env },
+      env: { ...process.env, SCRIPTC_NO_CACHE: "0", SCRIPTC_NO_BIN_CACHE: "0", SCRIPTC_CACHE_DIR: cache, ...env },
     });
     return { status: r.status, stderr: r.stderr };
   };
@@ -72,6 +73,19 @@ console.log(ra(20), rb(20), rc(20));
       });
     }
   });
+
+  for (const backend of ["c", "llvm"]) {
+    test(`an order file edited in place, same output path, is not served the previous binary, ${backend}`, { timeout: 900_000 }, () => {
+      const bin = join(dir, `same.${backend}`);
+      const file = join(dir, `same.${backend}.txt`);
+      for (const names of [["ra", "rb", "rc"], ["rc", "rb", "ra"]]) {
+        writeFileSync(file, names.map((n) => `sc_f_${n}\n`).join(""));
+        const r = run(["build", entry, "--backend", backend, "--layout-order", file, "-o", bin]);
+        expect(r.status, r.stderr).toBe(0);
+        expect(placed(bin)).toBe(names.map((n) => `sc_f_${n}`).join(" "));
+      }
+    });
+  }
 
   for (const backend of ["c", "llvm"]) {
     test(`an order edit hits the early cache and the binary follows the file, ${backend}`, { timeout: 900_000 }, () => {
