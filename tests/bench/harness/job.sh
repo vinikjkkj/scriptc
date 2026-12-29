@@ -30,6 +30,40 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 arms=()
+# ORDER=build|run (lab, ram10): plain against a --pgo build of the same sources; the order is recorded by --pgo-run on a training chat of other contacts
+if [ -n "${ORDER:-}" ]; then
+  o=$BENCH_WORK/out/cand; store=${program#messaging-}; mkdir -p "$o" "$ART"
+  cli=$(cli_of cand)
+  if [ "$program" != rest ]; then
+    bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
+    $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
+  fi
+  if [ "$ORDER" = build ]; then
+    pgo="--pgo --pgo-run $ART/train.sh --pgo-signal TRAIN-WARM --pgo-timeout 600 --layout-order-out $ART/order.txt"
+    if [ "$program" = rest ]; then
+      SCC_CLI=$cli bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+      printf '#!/bin/bash\ncd %q && exec env LAB_KIND=train REST_APPDIR=%q ZAPO_FAKE_SERVER=%q %q --import tsx %q "$SCR_PGO_BIN" %q\n' "$TREE" "$BENCH_WORK/rest" "$TREE/packages/fake-server" "$BENCH_NODE" "$BENCH_DIR/harness/rest-pace.mts" "$ART" > "$ART/train.sh"
+      chmod +x "$ART/train.sh"
+      SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || { tail -40 "$o"/*-ordered.build.log; exit 1; }
+    else
+      SCC_CLI=$cli bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+      printf '#!/bin/bash\ncd %q && exec env LAB_TRAIN=1 LAB_CHAT=est ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=10 ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 "$SCR_PGO_BIN"\n' "$TREE" "$store" > "$ART/train.sh"
+      chmod +x "$ART/train.sh"
+      SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { tail -40 "$o"/*-ordered.build.log; exit 1; }
+    fi
+    grep -E '^pgo:|^TRAIN|layout order' "$o"/*-ordered.build.log | head -20
+    echo "ORDERFILE $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order.txt") bytes=$(stat -c %s "$ART/order.txt")"; head -5 "$ART/order.txt"
+    ls -l "$o"/*.bin
+    exit 0
+  fi
+  if [ "$program" = rest ]; then
+    SCC_CLI=$cli INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+    plain=$o/zapo-rest-mysql-$BACKEND.bin; export ORD_BIN=$o/zapo-rest-mysql-$BACKEND-ordered.bin; chmod +x "$plain" "$ORD_BIN"
+    ( cd "$TREE" && LAB_KIND=order REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$plain" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  fi
+  export PLAIN_BIN=$o/messaging-$store-$BACKEND.bin ORD_BIN=$o/messaging-$store-$BACKEND-ordered.bin; chmod +x "$PLAIN_BIN" "$ORD_BIN"
+  $BENCH_NODE "$BENCH_DIR/harness/order.mjs" "$program" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+fi
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand

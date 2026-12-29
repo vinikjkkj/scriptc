@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { smapsAt } from './smapsat.mjs'
+import { rotated, sample as meas, map as emap, faults, drop, report } from './ordermeas.mjs'
 
 const exe = process.argv[2]!
 const OUT = resolve(process.argv[3] ?? '.')
@@ -32,6 +33,8 @@ const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', S
 const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {} }
 
 async function run(arm: string) {
+    const control = KIND === 'order' && arm.endsWith('!')
+    if (control) arm = arm.slice(0, -1)
     const db = `zapo_rp_${arm}`
     const admin = await mysql.createConnection(dbcfg)
     await admin.query(`DROP DATABASE IF EXISTS ${db}`); await admin.query(`CREATE DATABASE ${db}`); await admin.end()
@@ -44,13 +47,15 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
+    const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ...(control ? { SCR_TEXT_DROP_STAT: '1' } : {}), ...(KIND === 'ctl' ? { SCR_LAB_QD_TRACE: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
+    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' ? [process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
+    let counting = false
+    const drops: number[] = []
     const qd: Record<string, { event: number[]; cluster: number[]; at: string[] }> = {}
     const begun = performance.now()
     for (const s of [app.stdout, app.stderr]) {
@@ -58,6 +63,7 @@ async function run(arm: string) {
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (l.startsWith('[textdrop]')) { const k = drop(l); if (k !== null && counting) drops.push(k); continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) {
@@ -107,7 +113,7 @@ async function run(arm: string) {
     const received = async () => (await req('GET', '/s/s1/health')).counts.received as number
 
     const peers: any[] = []
-    for (let i = 0; i < 5; i++) peers.push(await server.createFakePeer({ jid: `55118${String(10000000 + i)}@s.whatsapp.net` }, pipeline))
+    for (let i = 0; i < 5; i++) peers.push(await server.createFakePeer({ jid: `${KIND === 'train' ? '55119' : '55118'}${String((KIND === 'train' ? 20000000 : 10000000) + i)}@s.whatsapp.net` }, pipeline))
     let inbound = await received()
     let firstContact = 0, sent = 0
     const lat: number[] = []
@@ -124,6 +130,18 @@ async function run(arm: string) {
     const recv = async (i: number) => { await peers[i % 5].sendConversation(`pace ${i}`); inbound++ }
     for (let i = 0; i < 5; i++) { await send(i, false); await recv(i) }
     await until(async () => (await received()) >= inbound, 30000, 'replies received')
+    if (KIND === 'train') {
+        console.log('TRAIN-WARM')
+        for (let i = 0; i < 60; i++) { if (i % 2) await recv(i); else await send(i, false); await sleep(i % 10 === 9 ? 2500 : 200) }
+        await until(async () => (await received()) >= inbound, 30000, 'train received')
+        await sleep(3000)
+        await req('POST', '/s/s1/shutdown').catch(() => {})
+        for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
+        if (exited === null) app.kill('SIGTERM') // our own child
+        await server.stop()
+        console.log(`TRAIN done: exit=${exited} sent=${sent} received=${inbound}`)
+        return { arm, valid: exited === 0, n: sent }
+    }
     for (let i = 0; i < 20; i++) await (DIR === 'send' ? send(i, false) : recv(i))
     await until(async () => (await received()) >= inbound, 30000, 'warm received')
     await sleep(15000)
@@ -135,6 +153,33 @@ async function run(arm: string) {
     const idle1 = sample()
     map('idle')
 
+    if (KIND === 'order') {
+        const exeOf = cmd[0]!, bpfS = GAP >= 5000 ? 40 : 30
+        const r: any = { msgs: 0, traffic: [], drops, silent: null }
+        let n = 0, from = 0, fp: Promise<void> | null = null
+        const winS2 = control ? 50 : GAP >= 5000 ? 150 : 100
+        const a = meas(app.pid!)
+        const timer = control ? null : setInterval(() => { r.traffic.push(emap(app.pid!, exeOf)) }, 5000)
+        if (control) fp = faults(app.pid!, exeOf, OUT, bpfS, () => { counting = true; from = n }).then((c: any) => { counting = false; r.bpf = c; r.msgs = n - from })
+        const before = inbound
+        firstContact = 0
+        const end = performance.now() + winS2 * 1000
+        while (performance.now() < end) { await (DIR === 'send' ? send(100 + n, false) : recv(100 + n)); n++; await sleep(GAP) }
+        if (timer) clearInterval(timer)
+        const b = meas(app.pid!)
+        if (!control) Object.assign(r, { msgs: n, sched: b.sched - a.sched, minflt: b.minflt - a.minflt, majflt: b.majflt - a.majflt, peak: b.hwm })
+        if (fp) await fp
+        if (!control) { await sleep(10000); r.silent = emap(app.pid!, exeOf); r.peak = meas(app.pid!).hwm }
+        const delivered = DIR === 'recv' ? (await received()) - before : n
+        await req('POST', '/s/s1/shutdown').catch(() => {})
+        for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
+        if (exited === null) app.kill('SIGTERM') // our own child
+        await server.stop()
+        report(`rest ${DIR} ${GAP} rep=${REP} ${arm}`, r)
+        const valid = firstContact === 0 && delivered === n && exited === 0
+        console.log(`EXIT ${arm}${control ? ' control' : ''}: ${exited} msgs=${n} delivered=${delivered} first-contact=${firstContact}`)
+        return { arm, valid, n }
+    }
     const winS = KIND === 'ctl' ? 40 : GAP >= 5000 ? 150 : 120
     firstContact = 0
     const before = inbound
@@ -177,8 +222,8 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'train' ? ['train'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
+for (const a of REP % 2 || KIND === 'order' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)

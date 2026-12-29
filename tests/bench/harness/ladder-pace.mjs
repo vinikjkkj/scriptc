@@ -15,10 +15,14 @@ const code = `    {
         // LAB_CHAT=first: every message goes to / comes from a contact never seen before. Default: an established chat with 5 contacts.
         const est = process.env.LAB_CHAT !== 'first'
         const peers = est ? 5 : contacts.length
+        // LAB (ram10) LAB_TRAIN=1: the profiling run — other contacts, other texts, send and receive in turn
+        const train = process.env.LAB_TRAIN === '1'
+        const off = train ? 5 : 0
         const one = async (i: number) => {
-            const contact = contacts[i % peers]
+            const recv = train ? i % 2 === 1 : process.env.LAB_DIR === 'recv'
+            const contact = contacts[off + (i % peers)]
             if (!recv) {
-                await client.message.send(contact.userJid, { conversation: \`pace \${i}\` })
+                await client.message.send(contact.userJid, { conversation: \`\${train ? 'train' : 'pace'} \${i}\` })
                 return
             }
             const arrived = new Promise<void>((resolve) => { got = () => resolve() })
@@ -28,7 +32,7 @@ const code = `    {
         if (est) {
             // ours to every device, which decrypts it; then each device replies, so both sides leave the pre-key stage
             for (let c = 0; c < peers; c += 1) {
-                const contact = contacts[c]
+                const contact = contacts[off + c]
                 const opened = contact.devices.map((d) => d.labExpect())
                 await client.message.send(contact.userJid, { conversation: \`open \${c}\` })
                 await Promise.all(opened)
@@ -39,9 +43,18 @@ const code = `    {
                 }
             }
         }
+        if (train) {
+            console.log('TRAIN-WARM')
+            for (let i = 0; i < 80; i += 1) {
+                await one(i)
+                await sleep(i % 10 === 9 ? 2500 : 200)
+            }
+            await sleep(3000)
+            console.log('TRAIN done')
+        }
         const enc = async () => contacts[0].devices[0].labEnc()
-        for (let i = 0; i < Number(process.env.LAB_WARM || '100'); i += 1) await one(i)
-        await sleep(Number(process.env.LAB_SETTLE_S || '30') * 1000)
+        for (let i = 0; !train && i < Number(process.env.LAB_WARM || '100'); i += 1) await one(i)
+        await sleep(train ? 0 : Number(process.env.LAB_SETTLE_S || '30') * 1000)
         const idle = Number(process.env.LAB_IDLE_S || '0')
         if (idle > 0) {
             console.log('@@WIN idle begin')
@@ -49,7 +62,7 @@ const code = `    {
             console.log('@@WIN idle end')
         }
         const gap = Number(process.env.LAB_GAP || '1000')
-        const end = performance.now() + Number(process.env.LAB_WIN_S || '240') * 1000
+        const end = performance.now() + (train ? 0 : Number(process.env.LAB_WIN_S || '240') * 1000)
         console.log('@@ENC begin ' + (await enc()))
         console.log('@@WIN pace begin')
         let n = 100

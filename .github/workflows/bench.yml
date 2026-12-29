@@ -113,6 +113,39 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -187,7 +220,7 @@ jobs:
           WT_BASE_DIR: ${{ inputs.base != '' && format('{0}/wt-base', github.workspace) || '' }}
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
-          PACE: build
+          ORDER: build
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -202,7 +235,7 @@ jobs:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -210,11 +243,10 @@ jobs:
         rep: [1, 2, 3]
         gap: ["1000", "5000"]
         dir: [send, recv]
-        kind: [mem]
+        kind: [order]
         exclude:
           - { program: messaging-mysql, gap: "1000" }
           - { program: messaging-redis, gap: "5000" }
-          - { program: messaging-memory, gap: "5000" }
     services:
       redis:
         image: redis:8
@@ -303,13 +335,18 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+      - name: Tools (bpftrace for the fault counts)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q bpftrace
+          bpftrace --version
       - name: Lab pace (run)
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
-          PACE: run
+          ORDER: run
           REP: ${{ matrix.rep }}
           LAB_GAP: ${{ matrix.gap }}
           LAB_DIR: ${{ matrix.dir }}
