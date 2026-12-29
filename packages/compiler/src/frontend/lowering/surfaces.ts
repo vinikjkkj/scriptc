@@ -3,7 +3,8 @@
  * dynamic island), the node builtin-module call tables and their fence
  * hints, the string/array/map/set method-name sets, the unsupported-syntax
  * diagnostic tables, and the "which world declared this symbol" predicates
- * (ambient scriptc.d.ts / standard lib / @types/node provenance). */
+ * (ambient scriptc.d.ts / standard lib / @types/node provenance). */
+import { checkedAnswer, MEMO_CHECK, memoBypassed } from "../../ir/memo-check.js";
 import * as ts from "../ts7/adapter.js";
 import type { Lowerer } from "./lowerer.js";
 import { dynUndefinedExpr, isAnyElemSetType } from "./lowerer.js";
@@ -2255,6 +2256,18 @@ export const BUILTIN_MODULE_FENCE_HINTS: Record<string, Record<string, string | 
    *   - a local alias binding (`const process = globalThis.process`, the
    *     tamper-guard prologue) registered in stdlibGlobalAliases. */
   export function stdlibGlobalNameOf(L: Lowerer, expr: ts.Expression): string | null {
+    // Kept per node: the lowering's chain of member handlers asks about the same receiver dozens of times. Everything read below is fixed for
+    // the program except the alias table and the JSON bindings behind the checker view, and both writers drop these answers.
+    const kept = L.stdlibGlobalNames.get(expr);
+    if (kept !== undefined && !memoBypassed()) {
+      return MEMO_CHECK === undefined ? kept : checkedAnswer("stdlib-global", kept, "%planted", () => computeStdlibGlobalNameOf(L, expr));
+    }
+    const answer = computeStdlibGlobalNameOf(L, expr);
+    if (!memoBypassed()) L.stdlibGlobalNames.set(expr, answer);
+    return answer;
+  }
+
+  function computeStdlibGlobalNameOf(L: Lowerer, expr: ts.Expression): string | null {
     if (ts.isParenthesizedExpression(expr)) return stdlibGlobalNameOf(L, expr.expression);
     // A CAST over the receiver changes only the STATIC view — the object
     // is still the one global. This is how a program names a global the
@@ -2453,7 +2466,7 @@ export function stdlibBufferVarAliasDecl(L: Lowerer, nameNode: ts.Node, init: ts
     if (name !== "process" && name !== "console" && name !== "globalThis" && name !== "performance") return false;
     const symbol = L.checker.getSymbolAtLocation(nameNode);
     if (!symbol) return false;
-    L.stdlibGlobalAliases.set(symbol, name);
+    L.noteStdlibGlobalAlias(symbol, name);
     return true;
   }
 

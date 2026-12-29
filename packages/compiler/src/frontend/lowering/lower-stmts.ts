@@ -3183,7 +3183,7 @@ export function lowerStmt(L: Lowerer, stmt: ts.Statement): IrStmt | IrStmt[] | n
       const loc = locOf(b.name);
       if (b.alias !== null) {
         const symbol = L.checker.getSymbolAtLocation(b.name);
-        if (symbol) L.stdlibGlobalAliases.set(symbol, b.alias);
+        if (symbol) L.noteStdlibGlobalAlias(symbol, b.alias);
       }
       // A global whose VALUE is a real object rather than a token binds
       // that object here too. `const { Uint8Array } = globalThis` and the
