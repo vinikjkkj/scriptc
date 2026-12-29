@@ -2,6 +2,7 @@
 // Counters are read from /proc by this parent every 30 s of each window: scheduler ns, user/system ticks, page faults, context switches, messages so far.
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, writeFileSync, readFileSync, readdirSync } from 'node:fs'
+import { dbOpen } from './dbstat.mjs'
 const [program, bin, out] = process.argv.slice(2)
 const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const store = program.replace('messaging-', ''), REP = Number(process.env.REP || 1), KIND = process.env.LAB_KIND || 'count'
@@ -12,8 +13,11 @@ const RULE = { nofault: { SCR_TEXT_DROP_FAULTS: '0' }, slow: { SCR_TEXT_DROP_FAU
 const ENVS = { all: {}, ...OFF, ...RULE, slownorom: { ...RULE.slow, ...OFF.norom }, none: Object.assign({}, ...Object.values(OFF)), node: {} }
 // gap = the lab rule in the runtime under test: no repeat after the first text drop, the quiet drop after three usual gaps of silence
 ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
-const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap' }
+const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: 'all,none,node', first: 'all,node' }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
+// kind 'first' is the control of the established chat: a new contact per message
+const CHAT = process.env.LAB_KIND === 'first' ? 'first' : (process.env.LAB_CHAT || 'est')
+const PROOF = process.env.LAB_PROOF === '1'
 const STATS = { SCR_HEAP_TRIM_STAT: '1', SCR_TEXT_DROP_STAT: '1', SCR_IDLE_COLLECT_STAT: '1' }
 function sample(pid) {
   const f = readFileSync(`/proc/${pid}/stat`, 'utf8'); const a = f.slice(f.lastIndexOf(')') + 2).split(' ')
@@ -31,10 +35,11 @@ function sample(pid) {
 }
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
-  const env = { ...process.env, ...ENVS[arm], ...(stats ? STATS : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
+  const env = { ...process.env, LAB_CHAT: CHAT, ...ENVS[arm], ...(stats ? STATS : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
   const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  const r = { arm, windows: {}, lines: {} }
+  const r = { arm, windows: {}, lines: {}, db: {}, enc: {} }
+  const db = await dbOpen(store); const snaps = []
   let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
   const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
   p.stderr.on('data', (d) => {
@@ -50,12 +55,16 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
     const lines = (tail + d.toString()).split('\n'); tail = lines.pop()
     for (const l of lines) {
       if (l === '@@T') { msgs++; continue }
+      const e = l.match(/^@@ENC (begin|end) (.*)$/)
+      if (e) { r.enc[e[1]] = JSON.parse(e[2]); continue }
       const m = l.match(/^@@WIN (\w+) (begin|end)/)
       if (!m) continue
       if (m[2] === 'begin') {
         cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, 5000)
-        if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '-g', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
+        if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
+        if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
+        if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.end = x }))
         clearInterval(timer); take(); cur = null
         if (rec) rec.kill('SIGINT') // our own child
       }
@@ -65,10 +74,19 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   clearInterval(timer)
   if (rec) { if (rec.exitCode === null && rec.signalCode === null) await new Promise((res) => rec.on('exit', res)); spawnSync('bash', ['-c', `perf script -i ${out}/perf-${arm}.data 2>/dev/null | gzip > ${out}/perf-${arm}.script.gz; rm ${out}/perf-${arm}.data`], { stdio: 'inherit' }) }
   r.exit = code
+  if (db) { await Promise.all(snaps); r.db.rows = await db.rows(); await db.close() }
   const w = r.windows.pace
   if (w?.length > 1) {
     const a = w[0], b = w[w.length - 1], n = b.msgs
     console.log(`RUN ${arm}${stats ? ' [control]' : ''}: exit=${code} msgs=${n} sched=${(b.sched - a.sched).toFixed(0)}ms user=${b.user - a.user} sys=${b.sys - a.sys} minflt=${b.minflt - a.minflt} ctx=${b.ctxv - a.ctxv}+${b.ctxn - a.ctxn} per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(w.reduce((s, x) => s + x.rss, 0) / w.length)}kB hwm0=${r.windows.idle?.[0]?.hwm}kB silent=${r.windows.after?.at(-1)?.rss}kB peak=${(r.windows.after?.at(-1) ?? b).hwm}kB lines=${JSON.stringify(r.lines)}`)
+    const tag = `${arm}${stats ? ' [control]' : ''}`
+    const d = (k) => (r.enc.end?.[k] ?? 0) - (r.enc.begin?.[k] ?? 0)
+    const first = d('sent_pkmsg') + d('recv_pkmsg'), plain = d('sent_msg') + d('recv_msg')
+    r.valid = Boolean(r.enc.begin && r.enc.end) && (CHAT === 'est' ? first === 0 && plain > 0 : first > 0)
+    console.log(`ENC ${tag}: chat=${CHAT} msgs=${n} sent first-contact=${d('sent_pkmsg')} plain=${d('sent_msg')} received first-contact=${d('recv_pkmsg')} plain=${d('recv_msg')} ${r.valid ? 'VALID' : 'INVALID'}`)
+    const i = r.windows.idle
+    if (i?.length > 1) console.log(`IDLE ${tag}: ${((i.at(-1).sched - i[0].sched) / ((i.at(-1).at - i[0].at) / 60000)).toFixed(0)} ms/min over ${((i.at(-1).at - i[0].at) / 1000).toFixed(0)} s, rss=${i.at(-1).rss}kB`)
+    if (r.db.begin && r.db.end) console.log(`DB ${tag}: msgs=${n} per-msg ${Object.keys(r.db.end).map((k) => [k, (r.db.end[k] - (r.db.begin[k] ?? 0)) / n]).filter((x) => x[1] >= 0.05).map((x) => `${x[0]}=${x[1].toFixed(2)}`).join(' ')} | rows ${JSON.stringify(r.db.rows)}`)
   } else console.log(`RUN ${arm}: exit=${code} NO pace window`)
   return r
 }
@@ -77,11 +95,11 @@ for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process
 const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'perf') {
-  for (const a of ['all', 'node']) runs.push(await run(a, { idle: 0, win: 240, perf: true }))
+  for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
-  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : { idle: 30, win: 150 }))
+  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd')) controls.push(await run(a, { idle: 0, win: 40, stats: true, after: 40 }))
+  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
 writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
-if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1))) process.exit(1)
+if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)
