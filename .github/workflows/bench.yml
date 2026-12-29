@@ -17,6 +17,16 @@ on:
         description: JSON list
         required: false
         default: '[32,1]'
+      arms:
+        description: override the arms of the matrix jobs
+        required: false
+        default: ''
+      backlogs:
+        required: false
+        default: '[500,1000,2000,0]'
+      reps:
+        required: false
+        default: '[1,2,3,4,5]'
       preflight_only:
         description: 'true: stop after the preflight jobs'
         required: false
@@ -134,7 +144,7 @@ jobs:
         with:
           node-version-file: benchsrc/.node-version
       - name: Tools (perf for the two stack arms)
-        if: ${{ matrix.rep == 1 && matrix.backlog == 1000 }}
+        if: ${{ (matrix.rep == 1 && matrix.backlog == 1000) || contains(inputs.arms, 'perf') }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
@@ -167,7 +177,7 @@ jobs:
           LAB_SIZE: ${{ matrix.size }}
           LAB_BACKLOG: ${{ matrix.backlog }}
           REP: ${{ matrix.rep }}
-          LAB_ARMS: ${{ (matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node' }}
+          LAB_ARMS: ${{ (matrix.rep != 9 && inputs.arms) || ((matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node') }}
         run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -189,8 +199,8 @@ jobs:
       matrix:
         program: ${{ fromJSON(inputs.programs) }}
         size: ${{ fromJSON(inputs.sizes) }}
-        backlog: [500, 1000, 2000, 0]
-        rep: [1, 2, 3, 4, 5]
+        backlog: ${{ fromJSON(inputs.backlogs) }}
+        rep: ${{ fromJSON(inputs.reps) }}
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
     services:
@@ -219,7 +229,7 @@ jobs:
         with:
           node-version-file: benchsrc/.node-version
       - name: Tools (perf for the two stack arms)
-        if: ${{ matrix.rep == 1 && matrix.backlog == 1000 }}
+        if: ${{ (matrix.rep == 1 && matrix.backlog == 1000) || contains(inputs.arms, 'perf') }}
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
@@ -252,7 +262,7 @@ jobs:
           LAB_SIZE: ${{ matrix.size }}
           LAB_BACKLOG: ${{ matrix.backlog }}
           REP: ${{ matrix.rep }}
-          LAB_ARMS: ${{ (matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node' }}
+          LAB_ARMS: ${{ (matrix.rep != 9 && inputs.arms) || ((matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node') }}
         run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"
       - uses: actions/upload-artifact@v4
         if: always()
