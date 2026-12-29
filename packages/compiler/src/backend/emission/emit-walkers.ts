@@ -2271,8 +2271,9 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
    * Recursive calls propagate a pending exception by releasing the
    * partially-built value and returning — the same pending-check discipline
    * emitted function bodies follow. */
-  export function dynCheckHelper(E: CEmitter, t: IrType): string {
-    const key = typeKey(t);
+  export function dynCheckHelper(E: CEmitter, t: IrType, eager = false): string {
+    // `eager`: the builder a view's snapshot sync calls. It fills every slot, so it takes no instance view.
+    const key = eager ? `${typeKey(t)} eager` : typeKey(t);
     const existing = E.dynBuilders.get(key);
     if (existing) return existing;
     const name = E.namer.name("sc_dc", key, E.dynBuilders.size);
@@ -2280,7 +2281,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     const sig = `${E.link}${cType(t)}${cType(t).endsWith("*") ? "" : " "}${name}(const ScrDyn *d, const ScrDynPath *path)`;
     E.walkerProtos.push(`${sig}; /* check ${key} */`);
     const d: string[] = [`${sig} { /* check ${key} */`];
-    dynWalkerBody(E, t, name, d, false);
+    dynWalkerBody(E, t, name, d, false, false, eager);
     d.push(`}`, ``);
     E.walkerDefs.push(...d);
     return name;
@@ -2395,6 +2396,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     d: string[],
     soft: boolean,
     sole = false,
+    eager = false,
   ): void {
     const key = typeKey(t);
     const want = cStringLiteral(Buffer.from(E.dynDesc(t), "utf8"));
@@ -2794,7 +2796,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
           // walker, which must read the members to pick an arm, keeps the eager build below, and so does a
           // shape with a METHOD member: the eager build binds the method to the instance, which a read of the
           // function value through the dyn path would not).
-          if (!soft && takesInstanceView(E, shape)) d.push(...instanceViewLines(E, t, shape));
+          if (!soft && !eager && takesInstanceView(E, shape)) d.push(...instanceViewLines(E, t, shape));
           d.push(`  if (d->kind != SCR_DYN_OBJ) {`);
           if (jsv) {
             const kt0 = shape.fields.length > 0 ? keysName : "NULL";
@@ -4410,7 +4412,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     E.viewSyncs.set(shapeId, name);
     const st = mangleRecordStruct(shapeId);
     E.walkerProtos.push(`static void ${name}(${st} *r);`);
-    const dc = E.dynCheckHelper({ kind: "record", shapeId });
+    const dc = dynCheckHelper(E, { kind: "record", shapeId }, true);
     const shape = E.recordsById.get(shapeId)!;
     const fill: string[] = [];
     if (shape.indexValue?.kind === "dyn") {
