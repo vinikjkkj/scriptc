@@ -17,7 +17,7 @@ for (const arm of order) {
     ZAPO_BENCH_CONTACTS: '5', ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1' + (SIZE > 1 ? ',send_group' : ''), ...(SIZE > 1 ? { ZAPO_BENCH_GROUPS: '1', ZAPO_BENCH_GROUP_MEMBERS: String(SIZE) } : {}) }
   const p = node ? spawn(NODE, ['--expose-gc', ...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
     : spawn(process.env.PLAIN_BIN, [], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  let full = 0, drops = 0, begun = false, exited = null, tail = ''
+  let errs = 0, full = 0, drops = 0, begun = false, exited = null, tail = ''
   const flood = () => {
     let l = []
     try { l = readFileSync(out, 'utf8').split('\n').filter(Boolean) } catch {}
@@ -28,6 +28,7 @@ for (const arm of order) {
     if (l.startsWith('[textdrop] drop') && begun && !flood().done) drops++
     if (/frame handler queue is full/.test(l)) full++
     if (!l.startsWith('[textdrop]')) tail = (tail + l + '\n').slice(-2000)
+    if (/FLOOD|Error:|Error \[|^\s+at /.test(l) && errs < 25) { errs++; console.log('SEEN-LINE ' + l.slice(0, 400)) }
   }
   for (const s of [p.stdout, p.stderr]) { let part = ''; s.on('data', (d) => { const ls = (part + d).split('\n'); part = ls.pop(); ls.forEach(line) }) }
   p.on('exit', (c, s) => { exited = c ?? s })

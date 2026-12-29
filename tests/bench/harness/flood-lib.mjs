@@ -14,7 +14,7 @@ export async function dbwatch(schema) {
   const mysql = createRequire(process.env.ZB_APP + '/package.json')('mysql2/promise')
   const c = await mysql.createConnection({ host: '127.0.0.1', port: 3306, user: 'root', password: '' })
   const num = async (sql) => Number((await c.query(sql))[0][0]?.v ?? 0)
-  const execs = () => num("SELECT VARIABLE_VALUE AS v FROM performance_schema.global_status WHERE VARIABLE_NAME = 'Com_stmt_execute'")
+  const execs = async () => Number((await c.query("SHOW GLOBAL STATUS LIKE 'Com_stmt_execute'"))[0][0]?.Value ?? 0)
   const deadlocks = () => num("SELECT COALESCE(SUM(SUM_ERROR_RAISED),0) AS v FROM performance_schema.events_errors_summary_global_by_error WHERE ERROR_NAME = 'ER_LOCK_DEADLOCK'")
   await c.query("UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_statements_history_long'")
   const snaps = []

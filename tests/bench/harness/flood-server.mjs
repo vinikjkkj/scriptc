@@ -23,14 +23,20 @@ function labFlood(group: string): void {
     let pushed = 0, blocked = 0, err = ''
     const line = (tag: string) => { const c = process.cpuUsage(cpu0); labAppend(out, tag + ' ' + ((g.__labRx ?? 0) - rx0) + ' ' + pushed + ' ' + Math.round(blocked) + ' ' + Math.round((c.user + c.system) / 1000) + ' ' + err + '\\n') }
     void (async () => {
-        if (group) {
-            // each sender's key arrives before the flood, one at a time
+        if (group) try {
+            // each sender's key arrives before the flood, one at a time; each takes a one-time prekey of the client
+            await handleEnsurePreKeyPool({ requiredHeadroom: ids.length + 4 })
+            process.stderr.write('FLOODWARM members=' + ids.length + '\\n')
             for (const peerId of ids) {
                 const before = g.__labRx ?? 0, until = Date.now() + 10000
                 await handlePeerSendGroupConversationReal({ peerId, groupJid: group, text: 'key' })
                 while ((g.__labRx ?? 0) <= before && Date.now() < until) await new Promise((r) => setTimeout(r, 5))
             }
             await new Promise((r) => setTimeout(r, 1000))
+            process.stderr.write('FLOODWARM done handled=' + ((g.__labRx ?? 0)) + '\\n')
+        } catch (e) {
+            process.stderr.write('FLOODERR warm ' + String((e as Error).stack ?? e).replace(/\\s+/g, ' ').slice(0, 600) + '\\n')
+            return
         }
         rx0 = g.__labRx ?? 0
         cpu0 = process.cpuUsage()
