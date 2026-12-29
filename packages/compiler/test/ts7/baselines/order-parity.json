@@ -22195,6 +22195,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28245-a-conversion-of-an-element-past-the-end-of-an-array-answers-as-node-does.ts": {
+   "order": [
+    "<repo>/tests/corpus/28245-a-conversion-of-an-element-past-the-end-of-an-array-answers-as-node-does.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28300-borrowed-params.ts": {
    "order": [
     "<repo>/tests/corpus/28300-borrowed-params.ts"
