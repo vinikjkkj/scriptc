@@ -2555,6 +2555,8 @@ static void scr_text_drop_run(double now, long flt);
 /* LAB refault: time of each quiet action (SCR_LAB_ACT=1) and a stand-in that maps back, at the next wake by a descriptor, the pages that were
  * resident before a drop (SCR_LAB_POP=1). Not for landing. */
 static void scr_lab_record(void);
+static void scr_lab_wake(void);
+static double scr_lab_romq(double ms);
 static double scr_lab_t0(void);
 static void scr_lab_end(const char *what, double t0, size_t a, size_t b);
 static void scr_text_drop_tick(double now) {
@@ -2760,6 +2762,25 @@ static void scr_lab_record(void) {
   close(fd);
   scr_lab_pending = true;
   scr_lab_end("record", t0, present, total);
+}
+/* LAB: SCR_LAB_WAKE=1 restarts the text drop's timer and fault count at the first descriptor wake after a quiet drop; 2 = and no fault trigger
+ * until the timer is due again. SCR_LAB_ROMQ=ms: the quiet drop's wait. */
+static int scr_lab_wake_mode = -1;
+static void scr_lab_wake(void) {
+  if (scr_lab_wake_mode < 0) scr_lab_wake_mode = (int)scr_text_env_num("SCR_LAB_WAKE", 0);
+  if (scr_lab_wake_mode == 0 || scr_rom_dirty || scr_td_state != 1) return;
+  double now = scr_now_ms();
+  scr_text_drop_last_ms = now;
+  if (scr_td_faults != 0) {
+    scr_td_last_flt = scr_text_minflt();
+    scr_td_next_check_ms = now + (scr_lab_wake_mode == 2 ? (double)scr_td_every : scr_td_check_ms);
+  }
+  scr_td_set_next();
+}
+static double scr_lab_romq(double ms) {
+  static double q = -1;
+  if (q < 0) q = (double)scr_text_env_num("SCR_LAB_ROMQ", 0);
+  return q > ms ? q : ms;
 }
 static void scr_lab_populate(void) {
   if (!scr_lab_pending) return;
@@ -4593,7 +4614,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     bool quiet_pass = scr_collect_cycles_quiet_wanted();
     double quiet_ms = quiet_pass ? SCR_IDLE_COLLECT_MS : 0;
 #if defined(__linux__) && defined(__GLIBC__)
-    if (!quiet_pass && scr_rom_wanted()) quiet_ms = scr_rom_quiet_ms();
+    if (!quiet_pass && scr_rom_wanted()) quiet_ms = scr_lab_romq(scr_rom_quiet_ms());
 #endif
     if (quiet_ms > 0 && due > now + quiet_ms) due = quiet_due = now + quiet_ms;
     if (io) {
@@ -4721,7 +4742,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       double wait = due > now ? due - now : 0;
       if (wait > 1e9) wait = 1e9; /* poll takes int ms */
 #if defined(__linux__) && defined(__GLIBC__)
-      if (poll(fds, (nfds_t)nfds, (int)(wait + 0.999)) > 0) scr_lab_populate();
+      if (poll(fds, (nfds_t)nfds, (int)(wait + 0.999)) > 0) { scr_lab_wake(); scr_lab_populate(); }
 #else
       (void)poll(fds, (nfds_t)nfds, (int)(wait + 0.999));
 #endif
