@@ -5,9 +5,10 @@ import { dirname, join } from 'node:path'
 export const feed = (state, line) => {
   const p = line.split(' ')
   if (p[0] === 'LRV') state.v[p[1]] = Number(p[2])
+  else if (p[0] === 'LRE') state.e[p[1] + ' ' + p[2]] = Number(p[3])
   else if (p[0] === 'LRT') { state.passes = Number(p[1]); state.roots = Number(p[2]); state.all = Number(p[6]) }
 }
-export const copy = (s) => ({ v: { ...s.v }, passes: s.passes, roots: s.roots, all: s.all })
+export const copy = (s) => ({ v: { ...s.v }, e: { ...s.e }, passes: s.passes, roots: s.roots, all: s.all })
 export function report(bin, begin, end, msgs) {
   const nm = spawnSync('nm', [bin], { maxBuffer: 1 << 28 }).stdout.toString().split('\n').map((l) => l.split(' ')).filter((p) => p.length === 3 && 'tTwW'.includes(p[1]))
   const syms = nm.map((p) => [BigInt('0x' + p[0]), p[2]]).sort((a, b) => (a[0] < b[0] ? -1 : 1))
@@ -27,8 +28,9 @@ export function report(bin, begin, end, msgs) {
         for (const t2 of src) { const d = t && new RegExp(`struct ${t[1]} \\{[^}]*\\}`).exec(t2); if (d) return d[0].replace(/\s+/g, ' ').slice(0, 300) }
         return text.slice(m.index, m.index + 300).replace(/\s+/g, ' ')
       }
-      const at = text.lastIndexOf('#line', m.index)
-      return at < 0 ? '?' : text.slice(at, text.indexOf('\n', at))
+      const line = text.slice(m.index, text.indexOf('\n', m.index))
+      const code = new RegExp(`&${n.replace(/[$.]/g, '\\$&').replace(/\\\$b$/, '')}, ("(?:[^"\\\\]|\\\\.){0,140})`).exec(src.join('\n'))
+      return `${/\/\* [^*]*tree\/([^*]*) \*\//.exec(line)?.[1] ?? '?'} ${code ? code[1] : ''}`
     }
     return '?'
   }
@@ -36,5 +38,7 @@ export function report(bin, begin, end, msgs) {
   console.log(`CYC window: passes=${passes} msgs=${msgs} passes/msg=${(passes / msgs).toFixed(2)} roots/pass=${((end.roots - begin.roots) / passes).toFixed(0)} nodes-visited/pass=${(all / passes).toFixed(0)} nodes/msg=${(all / msgs).toFixed(0)} sources=${src.length}`)
   const rows = Object.keys(end.v).map((k) => [k, end.v[k] - (begin.v[k] ?? 0)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1])
   console.log(`CYC named ${rows.reduce((s, x) => s + x[1], 0)} of ${all} visits in ${rows.length} kinds`)
+  const edges = Object.keys(end.e).map((k) => [k, end.e[k] - (begin.e[k] ?? 0)]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1])
+  for (const [k, n] of edges.slice(0, 60)) { const [a, b] = k.split(' '); console.log(`CYCEDGEW ${(n / passes).toFixed(1)}/pass ${kind(a)} -> ${kind(b)}`) }
   for (const [k, n] of rows.slice(0, 40)) { const label = kind(k); console.log(`CYCKINDW ${(n / passes).toFixed(1)}/pass ${(100 * n / all).toFixed(1)}% ${label} :: ${label.startsWith('dyn ') ? '' : where(label)}`) }
 }

@@ -43,7 +43,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {} }
-  const lr = { v: {}, passes: 0, roots: 0, all: 0 }, lrw = {}
+  const lr = { v: {}, e: {}, passes: 0, roots: 0, all: 0 }, lrw = {}
   const db = await dbOpen(store); const snaps = []
   let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
   const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
