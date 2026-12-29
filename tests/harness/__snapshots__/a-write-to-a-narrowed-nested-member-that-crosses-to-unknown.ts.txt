@@ -1,0 +1,8 @@
+a-write-to-a-narrowed-nested-member-that-crosses-to-unknown.ts:8:39 - error SC1090: widening a record into an 'unknown'/'object' slot when this program does not build it the way its shape enumerates (the crossing materialises the key list, and a width copy already ended the keys the narrower shape does not name) are not supported yet
+
+  7 | const v: Narrow = source
+  8 | console.log(v.stores.get!("1"), probe(v))
+    |                                       ^
+  9 | v.stores = { get: (id) => "w" + id }
+
+  hint: a width copy from r1 into r3 ends "destroy" - build the value the way the shape enumerates it, or keep it at its own type instead of widening it

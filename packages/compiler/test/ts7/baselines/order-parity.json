@@ -22225,6 +22225,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28251-a-member-survives-a-second-narrowing-of-a-view.ts": {
+   "order": [
+    "<repo>/tests/corpus/28251-a-member-survives-a-second-narrowing-of-a-view.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28252-two-views-of-one-object-in-a-ring-with-it-are-collected.ts": {
+   "order": [
+    "<repo>/tests/corpus/28252-two-views-of-one-object-in-a-ring-with-it-are-collected.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28253-an-in-that-throws-is-seen-by-its-caller.ts": {
    "order": [
     "<repo>/tests/corpus/28253-an-in-that-throws-is-seen-by-its-caller.ts"
@@ -30205,6 +30217,12 @@
   "<repo>/tests/diagnostics/a-value-mentioning-method-called-on-an-erased-generic-view-keeps-refusing.ts": {
    "order": [
     "<repo>/tests/diagnostics/a-value-mentioning-method-called-on-an-erased-generic-view-keeps-refusing.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/diagnostics/a-write-to-a-narrowed-nested-member-that-crosses-to-unknown.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/a-write-to-a-narrowed-nested-member-that-crosses-to-unknown.ts"
    ],
    "diags": []
   },

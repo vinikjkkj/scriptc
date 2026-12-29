@@ -4310,6 +4310,15 @@ function validateFunction(
         }
         break;
       }
+      case "recordSrcIs":
+      case "recordSrcOf": {
+        checkExpr(e.obj);
+        expectType(e.obj, { kind: "record", shapeId: e.viewShapeId }, `${e.kind} view`);
+        if (records.get(e.viewShapeId)?.view !== true) err(`${e.kind} of shape ${e.viewShapeId}, which carries no view member`, e.loc);
+        if (!records.get(e.srcShapeId)) err(`${e.kind} over an undeclared shape "${e.srcShapeId}"`, e.loc);
+        expectType(e, e.kind === "recordSrcIs" ? BOOL : { kind: "record", shapeId: e.srcShapeId }, `${e.kind} result`);
+        break;
+      }
       case "recordSrcView": {
         checkExpr(e.src);
         const to = records.get(e.shapeId);
@@ -4338,7 +4347,7 @@ function validateFunction(
           for (const f of to.fields) {
             const sf = from.fields.find((x) => x.name === f.name);
             if (!sf) err(`recordSrcView: ${e.srcShapeId} has no field ${f.name}`, e.loc);
-            else if (typeKey(sf.type) !== typeKey(f.type)) err(`recordSrcView: field ${f.name} changes type`, e.loc);
+            else if (typeKey(sf.type) !== typeKey(f.type) && !(sf.type.kind === "record" && f.type.kind === "record" && e.conv?.some((c) => c.field === f.name) === true)) err(`recordSrcView: field ${f.name} changes type`, e.loc);
           }
           expectType(e, { kind: "record", shapeId: e.shapeId }, "recordSrcView result");
         }
