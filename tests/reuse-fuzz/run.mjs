@@ -118,7 +118,7 @@ async function compiled({ ts, seeds }, backend, env, differ, refused) {
   const bin = file.replace(/\.\w+$/, `-${backend}.bin`);
   const t0 = Date.now();
   const b = await sh(process.execPath, ["--max-old-space-size=8192", cli, "build", file, "-o", bin, "--backend", backend], env, 900_000);
-  if (b.ok) for (const m of `${b.stdout}\n${b.stderr}`.matchAll(/CALLREUSE qualifies .*? in [^ ]*?run_(\d+)/g)) fired.add(Number(m[1]));
+  if (b.ok) for (const m of `${b.stdout}\n${b.stderr}`.matchAll(/CALLREUSE qualifies .*? in [^ ]*?(?:run|inner|f)_(\d+)[^ ]* ->/g)) fired.add(Number(m[1]));
   if (b.ok) for (const m of `${b.stdout}\n${b.stderr}`.matchAll(/CALLREUSE miss [^\n]*? in [^ ]*?run_\d+ -> [^\n]*?: ([^\n]+)/g)) misses.set(m[1], (misses.get(m[1]) ?? 0) + 1);
   console.error(`build ${path.basename(file)} ${backend} seeds ${seeds.length} (${seeds[0]}..) ${b.ok ? "ok" : "FAILED"} ${Math.round((Date.now() - t0) / 1000)} s ${JSON.stringify(env)}`);
   if (!b.ok) {
@@ -171,8 +171,14 @@ async function main() {
   console.log(`MAIN DIFFERS ${uniq(main)} seeds (the variable unset)`);
   for (const x of main.slice(0, 200)) console.log(`  ${reason(x)}`);
   if (passEnv !== null) {
-    console.log(`PASS ONLY ${uniq(only)} seeds (${JSON.stringify(passEnv)})`);
-    for (const x of only.slice(0, 200)) console.log(`  ${reason(x)}`);
+    // a difference in what the program prints and a build that fails are told apart: only the first says the pass answered wrong
+    const wrong = only.filter((x) => !x.why.startsWith("does not build"));
+    const unbuilt = only.filter((x) => x.why.startsWith("does not build"));
+    console.log(`PASS ONLY ${uniq(wrong)} seeds print something else (${JSON.stringify(passEnv)})`);
+    for (const x of wrong.slice(0, 200)) console.log(`  ${reason(x)}`);
+    console.log(`BUILD FAILS WITH THE PASS ${uniq(unbuilt)} seeds`);
+    for (const x of unbuilt.slice(0, 40)) console.log(`  ${reason(x)}`);
+    console.log("exit code: 1 when either of the two lines above is not 0; what differs with the pass off never fails the job");
   }
   if (reportEnv !== null) {
     const live = [...fired].filter((s) => hits.has(s));
