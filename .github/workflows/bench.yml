@@ -204,13 +204,10 @@ jobs:
         rep: [1, 2, 3]
         gap: ["1000", "5000"]
         dir: [send, recv]
-        kind: [est, first]
+        kind: [est, burst]
         exclude:
-          - { kind: first, gap: "5000" }
-          - { kind: first, dir: recv }
-          - { kind: first, program: messaging-mysql }
-          - { kind: first, program: messaging-redis }
-          - { kind: first, program: messaging-postgres }
+          - { kind: burst, gap: "5000" }
+          - { kind: burst, program: messaging-redis }
     services:
       redis:
         image: redis:8

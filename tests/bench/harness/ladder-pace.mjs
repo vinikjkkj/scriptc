@@ -53,11 +53,13 @@ const code = `    {
         console.log('@@ENC begin ' + (await enc()))
         console.log('@@WIN pace begin')
         let n = 100
+        // LAB_BURST=k: k messages a gap apart, then LAB_BURST_QUIET_S of nothing, again until the window ends
+        const burst = Number(process.env.LAB_BURST || '0')
         while (performance.now() < end) {
             await one(n)
             n += 1
             console.log('@@T')
-            await sleep(gap)
+            await sleep(burst > 0 && (n - 100) % burst === 0 ? Number(process.env.LAB_BURST_QUIET_S || '30') * 1000 : gap)
         }
         console.log('@@WIN pace end')
         console.log('@@ENC end ' + (await enc()))
