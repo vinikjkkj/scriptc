@@ -616,7 +616,7 @@ function rewrite(site: Site, id: number): void {
 /** The pass. Returns what it saw and did, one line each (printed under SCRIPTC_CALLREUSE=report). */
 export function callReusePass(mod: IrModule): string[] {
   const report: string[] = [];
-  if (process.env["SCRIPTC_CALLREUSE"] === "0") return report;
+  return report;
   // An embedded npm graph runs code this pass does not see. An engine linked only for eval is judged when the program runs: once it has
   // started, no result is kept or handed out (scr_cr_engine_live).
   if (mod.embedded !== undefined) return ["CALLREUSE off: the program embeds modules for the engine"];
