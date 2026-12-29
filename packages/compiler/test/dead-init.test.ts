@@ -144,14 +144,33 @@ test("a function only a dropped initializer named is removed; a shared one and a
 });
 
 // A recursive pair and a class member cannot come out of a pure initializer (recursion and function values are refused), so the removal is tested on its own.
-test("a pair that only names each other goes together; a class member an emitter looks up by name stays", () => {
+// A recursive pair and a composed name cannot come out of a pure initializer (recursion and function values are refused), so the removal is tested on its own.
+test("a pair that only names each other goes together; a name of any other shape than a plain function stays", () => {
   const m = lower({ "main.ts": ORPHANS("") });
   const stub = (name: string, calls: string): (typeof m.functions)[number] => ({ ...m.functions[0]!, name, body: [{ kind: "call", callee: calls }] as never });
-  const member = `%${m.classes![0]!.name}.synthetic`;
-  m.functions.push(stub("%pairA", "%pairB"), stub("%pairB", "%pairA"), stub(member, "%free"), stub("%free", "%free"), stub("%held", "%pairA"));
-  expect(removeOrphans(m, [{ callee: "%pairA" }, { callee: member }, { callee: "%held" }]).sort()).toEqual(["%held", "%pairA", "%pairB"]);
-  expect(names(m)).toContain(member);
-  expect(names(m)).toContain("%free"); // named by the member that stays
+  const composed = [`%${m.classes![0]!.name}.method`, "%m1.Some.method", "%unbound.Some.method%direct", "body%ns", "%Some.method%vt", "%Some.static:make", "%made.up:1"];
+  m.functions.push(stub("pairA", "pairB"), stub("pairB", "pairA"), stub("%m7.held", "pairA"), ...composed.map((n) => stub(n, "free")), stub("free", "free"));
+  const gone = removeOrphans(m, [{ callee: "pairA" }, { callee: "%m7.held" }, ...composed.map((callee) => ({ callee }))]);
+  expect(gone.sort()).toEqual(["%m7.held", "pairA", "pairB"]);
+  for (const n of [...composed, "free"]) expect(names(m), n).toContain(n);
+});
+
+// Static methods: `%Box.static:gone` is called by the dropped initializer only, and stays with the class it belongs to.
+test("a static method called only from a dropped initializer stays, beside one read through the class value by a computed key", () => {
+  const m = lower({
+    "main.ts": `
+class Box { tag = 1; static gone(n: number): number { return n + 1; } static kept(n: number): number { return n + 2; } }
+export const GONE_STATIC = [Box.gone(1)];
+const key = "kept" as "gone" | "kept";
+console.log(Box[key](2), new Box().tag);
+`,
+  });
+  const statics = (): string[] => names(m).filter((n) => n.includes("static:"));
+  const before = statics();
+  expect(before.some((n) => n.endsWith("gone")), before.join(" ")).toBe(true);
+  expect(verdict(deadInitPass(m), "GONE_STATIC")).toBe("drop");
+  expect(statics()).toEqual(before);
+  expect(validateModule(m)).toEqual([]);
 });
 
 test("nothing is removed when the initializer stays", () => {
