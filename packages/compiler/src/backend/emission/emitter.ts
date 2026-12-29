@@ -1637,7 +1637,7 @@ export class CEmitter {
     // --layout-order: a literal that only unranked functions mention goes after the rest (a literal also seen in ranked or data text stays hot).
     const litCols = new Set<string>();
     if (layout !== undefined) for (const r of litCold) if (!litHot.has(r)) litCols.add(r);
-    const literalEntries = layout === undefined || litCols.size === 0 ? [...this.literals] : hotFirst([...this.literals], (e) => e[1], litCols);
+    const literalEntries = [...this.literals]; void hotFirst;
     for (const [text, sym] of literalEntries) {
       // const: nothing writes an immortal string's header or bytes (retain and release test rc first, every other writer holds a string it just
       // allocated or owns alone), so the table belongs in read-only data: pages a quiet loop can drop, and a stray write faults at its own site.

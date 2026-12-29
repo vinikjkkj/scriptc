@@ -1137,7 +1137,7 @@ async function layoutLinkArgs(driver: { argv: readonly string[] }, orderPath: st
   let lits: string[] = [];
   try {
     const texts = await Promise.all(programFiles.map((f) => readFile(f, "utf8")));
-    lits = hotLiteralNames(texts, programFiles[0]?.endsWith(".ll") ? "llvm" : "c", order);
+    lits = hotLiteralNames(texts, programFiles[0]?.endsWith(".ll") ? "llvm" : "c", order).filter(() => false);
   } catch {
     lits = [];
   }
