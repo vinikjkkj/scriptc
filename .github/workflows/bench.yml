@@ -65,6 +65,10 @@ on:
         description: Node heap (MB) of the compiler process
         required: false
         default: "12288"
+      bin_run:
+        description: "Lab: take the binaries of this run of the same repository and build nothing"
+        required: false
+        default: ""
       tag:
         description: Free text echoed in the run name
         required: false
@@ -72,6 +76,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -107,6 +112,7 @@ jobs:
   build:
     name: build ${{ matrix.program }} ${{ matrix.side }}
     needs: plan
+    if: ${{ inputs.bin_run == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -239,16 +245,16 @@ jobs:
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
-    if: ${{ !contains(inputs.extra_env, 'CEMIT_ONLY') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'failure' && !contains(inputs.extra_env, 'CEMIT_ONLY') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4, 5]
-        gap: ["1000", "5000"]
-        dir: [send, recv]
+        rep: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '[1]' || '[1,2,3,4,5]') }}
+        gap: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["1000"]' || '["1000","5000"]') }}
+        dir: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["send"]' || '["send","recv"]') }}
         kind: [order]
         exclude:
           - { program: messaging-mysql, gap: "1000" }
@@ -341,7 +347,18 @@ jobs:
         with:
           pattern: pace-${{ matrix.program }}-bin-*
           merge-multiple: true
-          path: bench-work/out/cand
+          # each artifact holds out/cand/ and artifacts/ below bench-work
+          path: bench-work
+          run-id: ${{ inputs.bin_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Both binaries are there
+        run: |
+          set -eu
+          o=bench-work/out/cand
+          if [ "${{ matrix.program }}" = rest ]; then n=zapo-rest-mysql-${{ inputs.backend }}; else n=${{ matrix.program }}-${{ inputs.backend }}; fi
+          for f in "$o/$n.bin" "$o/$n-ordered.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
+          sha256sum "$o/$n.bin" "$o/$n-ordered.bin"
+          ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
       - name: Tools (bpftrace for the fault counts)
         run: |
           sudo apt-get update -q
@@ -373,7 +390,7 @@ jobs:
   parity:
     name: parity ${{ matrix.program }}
     needs: [plan, build]
-    if: ${{ !contains(inputs.extra_env, 'CEMIT_ONLY') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'failure' && !contains(inputs.extra_env, 'CEMIT_ONLY') && !contains(inputs.extra_env, 'TRIAL') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -468,7 +485,18 @@ jobs:
         with:
           pattern: pace-${{ matrix.program }}-bin-*
           merge-multiple: true
-          path: bench-work/out/cand
+          # each artifact holds out/cand/ and artifacts/ below bench-work
+          path: bench-work
+          run-id: ${{ inputs.bin_run || github.run_id }}
+          github-token: ${{ github.token }}
+      - name: Both binaries are there
+        run: |
+          set -eu
+          o=bench-work/out/cand
+          if [ "${{ matrix.program }}" = rest ]; then n=zapo-rest-mysql-${{ inputs.backend }}; else n=${{ matrix.program }}-${{ inputs.backend }}; fi
+          for f in "$o/$n.bin" "$o/$n-ordered.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
+          sha256sum "$o/$n.bin" "$o/$n-ordered.bin"
+          ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
       - name: Tools (bpftrace for the fault counts)
         run: |
           sudo apt-get update -q
