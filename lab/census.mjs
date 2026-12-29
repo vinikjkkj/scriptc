@@ -53,11 +53,26 @@ function flows(name) {
   return { out, tested };
 }
 const rows = [];
+// bounded: an enclosing `for (..; i < B; ..)` whose B is this array's length, or a const initialised from it
+function bounded(node) {
+  if (!ts.isElementAccessExpression(node) || !ts.isIdentifier(node.argumentExpression)) return false;
+  const i = node.argumentExpression.text;
+  const arr = node.expression.getText();
+  for (let n = node; n.parent; n = n.parent) {
+    const c = ts.isForStatement(n) ? n.condition : ts.isWhileStatement(n) ? n.expression : null;
+    if (!c || !ts.isBinaryExpression(c) || c.operatorToken.kind !== ts.SyntaxKind.LessThanToken || c.left.getText() !== i) continue;
+    if (c.right.getText() === `${arr}.length`) return true;
+    const sym = ts.isIdentifier(c.right) ? checker.getSymbolAtLocation(c.right) : null;
+    const d = sym?.valueDeclaration;
+    if (d && ts.isVariableDeclaration(d) && d.initializer?.getText() === `${arr}.length`) return true;
+  }
+  return false;
+}
 for (const sf of program.getSourceFiles()) {
   const file = relative(tree, sf.fileName).split("\\").join("/");
   if (!file.startsWith("src/") || /__tests__|\.test\.ts$|\.d\.ts$/.test(file)) continue;
   const add = (node, how, slot, note) => rows.push(`${file}:${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}\t${how}\t${slot}\t${note}`);
-  const lengthNote = (node, arrText) => (new RegExp(`${arrText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.length`).test(fnOf(node).getText()) ? "length-read-in-function" : "no-length-test");
+  const lengthNote = (node, arrText) => (bounded(node) ? "bounded-by-its-loop" : new RegExp(`${arrText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.length`).test(fnOf(node).getText()) ? "length-read-in-function" : "no-length-test");
   const visit = (n) => {
     if (ts.isElementAccessExpression(n)) {
       const at = checker.getTypeAtLocation(n.expression);
