@@ -189,6 +189,8 @@ jobs:
           name: pace-${{ matrix.program }}-bin
           path: |
             bench-work/out/cand/*.bin
+            ${{ inputs.tag == 'cyc' && 'bench-work/out/cand/**/*.c' || '' }}
+            ${{ inputs.tag == 'cyc' && 'bench-work/out/cand/**/*.h' || '' }}
           if-no-files-found: error
           retention-days: 14
 
@@ -201,10 +203,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: ${{ fromJSON(inputs.tag == 'proof' && '[1]' || '[1,2,3]') }}
-        gap: ${{ fromJSON(inputs.tag == 'proof' && '["1000"]' || '["1000","5000"]') }}
+        rep: ${{ fromJSON((inputs.tag == 'proof' || inputs.tag == 'cyc') && '[1]' || '[1,2,3]') }}
+        gap: ${{ fromJSON((inputs.tag == 'proof' || inputs.tag == 'cyc') && '["1000"]' || '["1000","5000"]') }}
         dir: [send, recv]
-        kind: ${{ fromJSON(inputs.tag == 'proof' && '["est","first"]' || '["est","perf","first"]') }}
+        kind: ${{ fromJSON(inputs.tag == 'cyc' && '["cyc"]' || inputs.tag == 'proof' && '["est","first"]' || '["est","perf","first"]') }}
         exclude:
           - { kind: perf, gap: "5000" }
           - { kind: perf, rep: 2 }
