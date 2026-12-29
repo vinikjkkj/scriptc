@@ -110,6 +110,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - name: Warm up what the first arm would otherwise pay (vendored libraries)
+        run: |
+          set -u
+          W=$GITHUB_WORKSPACE/warm; mkdir -p "$W"
+          printf 'import { createServer } from "node:http";\nimport { connect } from "node:tls";\nimport { gzipSync } from "node:zlib";\nimport { randomBytes } from "node:crypto";\nif (process.argv.length > 99) { createServer().listen(0); connect(1, "x"); }\nconsole.log(gzipSync(randomBytes(8)).length);\n' > "$W/warm.ts"
+          SCRIPTC_NO_CACHE=1 node wt/packages/cli/dist/main.js build "$W/warm.ts" --backend ${{ inputs.backend }} -o "$W/warm.bin" || echo "warm-up failed (the order rotation still holds)"
       - name: Build, one arm after another
         env:
           PROGRAM: ${{ matrix.program }}
