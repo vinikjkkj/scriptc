@@ -2691,7 +2691,7 @@ static void scr_lr_report(void) {
   for (int i = 0; i < LR_H; i++)
     if (scr_lr_vis[i].used && scr_lr_vis[i].n >= 100) fprintf(stderr, "LRV %lld %llu\n", scr_lr_vis[i].a, scr_lr_vis[i].n);
   for (int i = 0; i < LR_H; i++)
-    if (scr_lr_edges[i].used && scr_lr_edges[i].n >= 20000) fprintf(stderr, "LRE %lld %lld %llu\n", scr_lr_edges[i].a, scr_lr_edges[i].b, scr_lr_edges[i].n);
+    if (scr_lr_edges[i].used && scr_lr_edges[i].n >= 100) fprintf(stderr, "LRE %lld %lld %llu\n", scr_lr_edges[i].a, scr_lr_edges[i].b, scr_lr_edges[i].n);
   fprintf(stderr, "LRT %llu %llu %llu %llu %llu %llu %llu %llu\n", scr_lr_pass, scr_lr_roots, scr_lr_att, scr_lr_hit, scr_lr_mem, scr_lr_all, scr_lr_left,
           scr_lr_fail);
   for (int i = 0; i < LR_H; i++)
