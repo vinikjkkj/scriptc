@@ -86,5 +86,6 @@ function handleCreateFakeGroupReal(params: {`)
 patch(p, "    labEnc: (async () => ({", "    labEnc: (async () => ((globalThis as any).__labArmed = true, {")
 patch(p, "?? {}) })) as (p: Record<string, unknown>) => Promise<unknown>,", "?? {}) })) as (p: Record<string, unknown>) => Promise<unknown>,")
 writeFileSync(p, "import { appendFileSync as labAppend } from 'node:fs'\n" + readFileSync(p, 'utf8'))
-patch(join(dir, '../src/api/FakeServerSession.ts'), '        for (const listener of this.inboundStanzaListeners) {\n', "        if (node.tag === 'receipt') (globalThis as any).__labRx = ((globalThis as any).__labRx ?? 0) + 1\n        for (const listener of this.inboundStanzaListeners) {\n")
+// that file is shared by every cell of a job: patched once, or each cell counts every receipt once more
+if (!readFileSync(join(dir, '../src/api/FakeServerSession.ts'), 'utf8').includes('__labRx')) patch(join(dir, '../src/api/FakeServerSession.ts'), '        for (const listener of this.inboundStanzaListeners) {\n', "        if (node.tag === 'receipt') (globalThis as any).__labRx = ((globalThis as any).__labRx ?? 0) + 1\n        for (const listener of this.inboundStanzaListeners) {\n")
 console.log('flood-server: applied')

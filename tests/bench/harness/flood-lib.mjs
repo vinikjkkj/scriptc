@@ -90,7 +90,7 @@ export async function measureFixed({ pid, read, warm, total, db, dead, perfArm, 
       spawnSync('bash', ['-c', `perf script -i ${out}.data 2>/dev/null | gzip > ${out}.script.gz; rm ${out}.data`], { stdio: 'inherit' })
     }
   }
-  await sleep(1500) // the store publishes its counters late
+  await sleep(db ? 11000 : 0) // postgres flushes an idle connection's counters only after 10 s
   const s1 = db ? await db.stats() : null
   const wall = b.at - a.at, frames = f1.rx - f0.rx
   const per = {}
