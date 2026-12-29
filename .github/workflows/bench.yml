@@ -375,8 +375,8 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-        cell: ["silence-1000-recv", "price-1000-recv", "final-1000-recv", "final-1000-send", "final-5000-recv", "final-5000-send"]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        cell: ["silence-1000-recv"]
     services:
       redis:
         image: redis:8

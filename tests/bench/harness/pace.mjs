@@ -126,7 +126,9 @@ if (KIND === 'perf') {
   for (const a of REP % 2 ? ['all', 'node'] : ['node', 'all']) runs.push({ ...(await run(a, { idle: 60, win: 150, after: 5 })), plain: true })
 } else if (KIND === 'silence' || KIND === 'price') {
   const set = KIND === 'silence' ? ['base', 'cand', 'base2'] : ['cand', 'cap05', 'cap2', 'node']
-  for (let i = 0; i < set.length; i++) runs.push(await run(set[(i + REP) % set.length], { idle: 630, win: 15, after: 5 }))
+  // rotated by the repetition and reversed on even ones: the six orders of three arms, each three times in 18 repetitions
+  const turned = set.map((_, i) => set[(i + REP) % set.length])
+  for (const a of REP % 2 ? turned : turned.reverse()) runs.push(await run(a, { idle: 630, win: 15, after: 5 }))
 } else if (KIND === 'smoke') {
   // preflight: every arm's binary starts and passes a short paced window
   for (const a of ['base', 'cand', 'cap05', 'cap2']) runs.push(await run(a, { idle: 20, win: 15, after: 5 }))
