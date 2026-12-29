@@ -522,7 +522,8 @@ async function readEarlyBuildCacheUncounted(
       ),
     );
     return hit;
-  } catch {
+  } catch (error) {
+    labSay(`miss: ${String(error).slice(0, 300)}`);
     return null;
   }
 }
@@ -592,6 +593,7 @@ export async function publishEarlyBuildCache(
   // `stable: false` means an input was observed to change while the frontend
   // ran. The build is fine; no single filesystem state describes it, so it
   // must never become an entry.
+  labSay(`publish ${labFields(options)} stable=${result.frontend.stable}`);
   if (root === null || !result.frontend.stable) return;
   const destination = entryDir(root, options);
   const parent = dirname(destination);
@@ -612,7 +614,10 @@ export async function publishEarlyBuildCache(
       const digest = digestBytes(await readFile(target));
       // Not what this build wrote (another build in the same directory got there first): no entry.
       const wrote = emittedDigests.get(resolve(source.path));
-      if (wrote !== undefined && wrote !== digest) return;
+      if (wrote !== undefined && wrote !== digest) {
+        labSay(`no entry: ${source.name} is not what this build wrote`);
+        return;
+      }
       artifacts.push({
         name: source.name,
         rel: relative(resolve(options.outDir), resolve(source.path)).replaceAll("\\", "/"),
@@ -622,7 +627,10 @@ export async function publishEarlyBuildCache(
     // Re-validate AFTER copying: an input that changed while we were staging
     // would otherwise be published as a description of a build it does not
     // describe.
-    if (!frontendInputsStillMatch(result.frontend, outputExclusions(options, result))) return;
+    if (!frontendInputsStillMatch(result.frontend, outputExclusions(options, result))) {
+      labSay(`no entry: ${labInputs(result.frontend, outputExclusions(options, result))}`);
+      return;
+    }
     const unsigned: Omit<EarlyBuildStamp, "integrity"> = {
       version: 1,
       key: cacheKey(options),
@@ -646,7 +654,9 @@ export async function publishEarlyBuildCache(
     };
     for (const artifact of artifacts) await install(artifact.name);
     await install("stamp.json");
-  } catch {
+    labSay("published");
+  } catch (error) {
+    labSay(`publish failed: ${String(error).slice(0, 300)}`);
     // Cache trouble is never a build failure.
   } finally {
     await rm(stage, { recursive: true, force: true }).catch(() => undefined);

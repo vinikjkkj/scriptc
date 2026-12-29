@@ -1530,6 +1530,7 @@ async function compileTracked(
   // Who applies --layout-order: the linker when it can (the TU stays in natural order and shares one cache entry across order files), the
   // emitters otherwise (zig cc, binutils < 2.43 without lld).
   const emitOrdered = opts.layoutOrder !== undefined && !(await layoutLinkOrderingAvailable());
+  if (process.env["CRCACHE"] === "1") process.stderr.write(`CRCACHE compile root=${cacheRoot} emitOrdered=${emitOrdered} linkOrdering=${await layoutLinkOrderingAvailable()} layoutOrder=${opts.layoutOrder ?? "none"} layoutProfile=${opts.layoutProfile ?? false} cc=${resolveCc().argv.join(" ")}\n`);
   const earlyOptions = cacheRoot === null ? null : await earlyCacheOptionsFor(entryPath, opts, emitOrdered);
   if (process.env["SCRIPTC_CACHE_DEBUG"] === "1") {
     process.stderr.write(
