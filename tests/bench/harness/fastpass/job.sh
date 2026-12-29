@@ -45,6 +45,12 @@ case "$kind" in
     FEONLY=1 RP_BUSY_MS=5000 node "${NODEF[@]}" --cpu-prof --cpu-prof-interval=5000 --cpu-prof-dir="$O/prof" --import "$H/preload.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/prof.log" 2>&1
     echo "prof rc=$?"; grep '^RPPHASE' "$O/prof.log"; tail -3 "$O/prof.log"
     python3 "$H/report.py" "$O/prof" "$O/nocov" "$program" ;;
+  reads)
+    export SCRIPTC_NO_CACHE=1
+    python3 "$H/patch-reads.py" "$WT" > "$O/patch.log" 2>&1 || { cat "$O/patch.log"; exit 1; }
+    cat "$O/patch.log"
+    FEONLY=1 node "${NODEF[@]}" --import "$H/preload.mjs" --import "$H/reads.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/reads.log" 2>&1
+    echo "reads rc=$?"; grep -E '^(RPPHASE|READS)' "$O/reads.log"; tail -3 "$O/reads.log" ;;
   census)
     export SCRIPTC_NO_CACHE=1
     python3 "$H/patch-dist.py" "$WT" || exit 1
