@@ -297,12 +297,14 @@ and answers true -- the checked-dynamic tree does not share this stance.
     packages/compiler/src/frontend/lowering/lower-exprs.ts:18764
     packages/compiler/src/ir/nodes.ts:7175
 
-### 56 - `{ k: undefined }` in a conditional spread collapses to absence
+### 56 - `{ k: undefined }` beside a conditional spread collapses to absence
 
-In `...(cond ? { k: v } : {})`, a slot that already spells "absent" -- an
-undefined-armed union -- is written holding that arm, so an explicit
-`{ k: undefined }` true-arm becomes absence. A slot that cannot hold undefined
-carries presence beside the value instead.
+A literal with a conditional spread of object literals records which keys it
+wrote, so `...(cond ? { k: undefined } : {})` and a direct `k: undefined`
+beside it keep the key. Two cases still read it as absent: a condition that can
+change between two reads and cannot be evaluated early without reordering an
+effect, and a literal that also spreads a non-literal arm
+(`...(cond ? source : {})`) or a source that is not a plain read.
 
     packages/compiler/src/frontend/lowering/lower-exprs.ts:10792
     packages/compiler/src/frontend/lowering/lower-containers.ts:9550
