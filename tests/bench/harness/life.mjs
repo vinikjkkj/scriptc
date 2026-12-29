@@ -182,7 +182,7 @@ async function run(arm, cmd, env) {
         for (const at of (process.env.LIFE_LATE ?? '').split(',').filter(Boolean).map(Number)) {
           await sleep(at - waited)
           waited = at
-          s[`rss${at / 1000}s`] = proc(p.pid).rss
+          { const q = proc(p.pid); s[`rss${at / 1000}s`] = q.rss; s[`anon${at / 1000}s`] = q.anon }
         }
         if (arm === 'N') {
           nodeLine = ''
