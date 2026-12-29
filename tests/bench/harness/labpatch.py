@@ -19,7 +19,7 @@ static inline void lab_put(ScrDyn *o, const char *key, uint32_t n, ScrDyn *v) {
   else scr_dyn_obj_add_lit(o, key, n, v);
 }
 static inline ScrDyn *lab_slot(const ScrDyn *o, const ScrStr *s, unsigned i7, unsigned i5) {
-  if (o->kind != SCR_DYN_OBJ || o->v.obj.proto != NULL || o->v.obj.hidden != NULL) return NULL;
+  if (o->kind != SCR_DYN_OBJ || o->v.obj.ext != NULL) return NULL;
   unsigned i = o->v.obj.len == 7 ? i7 : o->v.obj.len == 5 ? i5 : 99u;
   if (i >= o->v.obj.len) return NULL;
   const ScrDynEntry *e = &o->v.obj.entries[i];
