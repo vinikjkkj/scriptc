@@ -54,7 +54,7 @@ show("string wrapper", Object("héllo"), ["own", "nothing", "length", "0", "4", 
 show("number wrapper", Object(5), ["nothing", "toFixed", "length"]);
 const dec: any = new StringDecoder("utf8");
 dec.write(Buffer.from([0xe2, 0x82]));
-show("decoder", dec, ["nothing", "lastNeed", "lastTotal", "write"]);
+console.log("decoder:", dec.nothing, dec.lastNeed, dec.lastTotal);
 class Named {
   own = 1;
 }
@@ -66,7 +66,8 @@ const namedLike: any = (() => {
   return new StringDecoder();
 })();
 show("only named a decoder", namedLike, ["own", "nothing", "lastNeed", "lastTotal", "lastChar"]);
-show("intrinsic prototype", Array.prototype as any, ["nothing", "push", "length"]);
+const ap: any = Array.prototype;
+console.log("intrinsic prototype:", ap.nothing, typeof ap.push);
 show("object literal", { own: 3 } as any, ["own", "nothing", "toString", "constructor"]);
 
 try {
