@@ -1,3 +1,0 @@
-unconnected: RangeError [ERR_SOCKET_BAD_PORT]: Port should be > 0 and < 65536. Received undefined.
-closed: RangeError [ERR_SOCKET_BAD_PORT]: Port should be > 0 and < 65536. Received undefined.
-got string payload: hello-connected

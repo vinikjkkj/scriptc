@@ -1,2 +1,0 @@
-<blocks>/prov2/lab/app/pkgs/wam/synthetic/fabrications.ts sites=5 preflightFailed=false 10560ms
-EXIT=0

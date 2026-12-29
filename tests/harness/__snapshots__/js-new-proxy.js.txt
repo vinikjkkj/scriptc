@@ -1,6 +1,0 @@
-js-new-proxy.js:8:21 - error SC1090: a Proxy target that is a class instance (a compiled method takes its instance as a typed struct pointer and cannot be handed the proxy as `this`, so the traps would not see the accesses the method makes) — proxy a plain object, or wrap the instance's operations in a handler is not supported yet
-
-  7 | }
-  8 | const p = new Proxy(new Box(), {});
-    |                     ^~~~~~~~~
-  9 | console.log(p.k);

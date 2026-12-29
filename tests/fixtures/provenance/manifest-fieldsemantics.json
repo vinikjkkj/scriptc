@@ -1,6 +1,0 @@
-{
-  "packages": {
-    "fieldsassign": { "dir": "./attested-src/fieldsassign", "commit": "9999999999999999999999999999999999999999", "repo": "https://github.com/example/fieldsassign" },
-    "fieldsdefine": { "dir": "./attested-src/fieldsdefine", "commit": "7777777777777777777777777777777777777777", "repo": "https://github.com/example/fieldsdefine" }
-  }
-}

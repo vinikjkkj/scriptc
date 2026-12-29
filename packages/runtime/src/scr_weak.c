@@ -186,6 +186,7 @@ static void scr_weak_grow(ScrWeakMap *m) {
   size_t ocap = m->cap, i;
   ScrWeakEntry *fresh = (ScrWeakEntry *)calloc(ncap, sizeof *fresh);
   if (!fresh) scr_weak_oom();
+  if (ncap >= 4096) { printf("weakgrow cap=%zu used=%zu tomb=%zu\n", ncap, m->used, m->tomb); fflush(stdout); }
   m->tab = fresh;
   m->cap = ncap;
   m->tomb = 0;

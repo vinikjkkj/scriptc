@@ -1,7 +1,0 @@
-scriptc coverage tests/coverage-fixtures/unreached.ts
-
-  statements analyzed   11
-  compile statically    10  (90%)
-
-  in unreached code   (never lowered — cannot fail a build)
-      ×1  'break outer' targeting this statement form (the labeled statement lowers through a desugar that has no label point)  SC1050

@@ -1,8 +1,0 @@
-fetch-typed-option-member.ts:74:51 - error SC2020: 'this dispatcher value' is part of the standard library types but has no scriptc lowering yet
-
-  73 |   const init: RequestInit = { method: "GET" };
-  74 |   (init as { dispatcher?: unknown }).dispatcher = unboxable;
-     |                                                   ^~~~~~~~~
-  75 |   return (await fetch(url, init)).status;
-
-  hint: a dispatcher is honoured when its type is a record with a dispatch(...args: unknown[]) or dispatch(opts: unknown, handler: unknown) method, or when the value can be checked at run time (`unknown`); this value's type has neither form, and this build's fetch has no other proxy path

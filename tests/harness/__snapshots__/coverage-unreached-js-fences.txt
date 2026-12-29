@@ -1,6 +1,0 @@
-scriptc coverage tests/coverage-fixtures/unreached-js-fences.js
-
-  statements analyzed   6
-  compile statically    6  (100%)
-
-  fully static — this program has no dynamic remainder.

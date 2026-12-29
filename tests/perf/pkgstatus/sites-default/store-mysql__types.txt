@@ -1,2 +1,0 @@
-sites=0 preflightFailed=false total=0 failed=0 island=0 ms=392
-EXIT=0

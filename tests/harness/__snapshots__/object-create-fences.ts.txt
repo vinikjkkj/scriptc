@@ -1,8 +1,0 @@
-object-create-fences.ts:10:19 - error SC2020: 'Object.create over '{ indent: number }' prototypes' is part of the standard library types but has no scriptc lowering yet
-
-   9 | const base = { indent: 2 };
-  10 | const viaRecord = Object.create(base);
-     |                   ^~~~~~~~~~~~~~~~~~~
-  11 | 
-
-  hint: a STATIC value has no dyn prototype link to be given (the checked-dynamic tree's objects do — pass a dyn prototype, or null)
