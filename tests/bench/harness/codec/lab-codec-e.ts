@@ -11,11 +11,15 @@ let nBad = 0
 function note(): void {
     if (CHECK || ((nEnc + nDec) & 15) === 1) console.error(`LABCODEC ${ARM} enc=${nEnc} dec=${nDec} chk=${nChk} bad=${nBad}`)
 }
+// the generated functions, taken before the two entries are replaced below: the call sites in encoding.ts stay exactly as zapo wrote them
+const holder: any = proto.RecordStructure as any
+const origEncode: any = holder.encode
+const origDecode: any = holder.decode
 function refEncode(m: any): Uint8Array {
-    return (proto.RecordStructure as any).encode(m).finish()
+    return origEncode(m).finish()
 }
 function plant(bytes: Uint8Array): any {
-    const p: any = (proto.RecordStructure as any).decode(bytes)
+    const p: any = origDecode(bytes)
     if (p.currentSession) p.currentSession.previousCounter = ((p.currentSession.previousCounter as number) | 0) + 1
     return p
 }
@@ -490,7 +494,7 @@ function decodeRec(r: Reader, len: number): any {
 }
 const write = (m: any): Uint8Array => encodeRec(m, new BufferWriter()).finish()
 const read = (b: Uint8Array): any => decodeRec(new BufferReader(b), b.length)
-export function labEncode(m: any): Uint8Array {
+holder.encode = (m: any): any => {
   nEnc += 1
   const out = write(m)
   if (CHECK) {
@@ -499,13 +503,13 @@ export function labEncode(m: any): Uint8Array {
     same(out, ref, 'encode')
   }
   note()
-  return out
+  return { finish: (): Uint8Array => out }
 }
-export function labDecode(b: Uint8Array): any {
+holder.decode = (b: any): any => {
   nDec += 1
-  const out = read(b)
+  const out = read(b as Uint8Array)
   if (CHECK) {
-    const ref: any = PLANT ? plant(b) : (proto.RecordStructure as any).decode(b)
+    const ref: any = PLANT ? plant(b as Uint8Array) : origDecode(b)
     same(refEncode(out), refEncode(ref), 'decode')
   }
   note()

@@ -14,6 +14,11 @@ for f in files:
     if os.path.exists(lab): os.remove(lab)
     if arm == 'clean': continue
     s = open(f, encoding='utf-8').read()
+    if arm == 'e':  # the arm installs itself on the generated holder: one import, no call site changes
+        open(f, 'w', encoding='utf-8', newline='\n').write("import './lab-codec'\n" + s)
+        shutil.copy(os.path.join(here, 'lab-codec-e.ts'), lab)
+        print('arm.py: e installed beside %s' % f)
+        continue
     enc = dec = 0
     head = 'proto.RecordStructure.encode('
     while head in s:
