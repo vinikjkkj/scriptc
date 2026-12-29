@@ -41,7 +41,7 @@ static const ScrCrFn *cr_lookup(const void *fn) {
   return NULL;
 }
 
-/* A function value entered while a cached call is in progress (scr_dyn_call): a body that carries no marks bumps for itself. */
+/* A function value entered while a loop with a cache runs (scr_dyn_call): a body that carries no marks bumps for itself. */
 void scr_cr_door(const ScrClosure *c) {
   cr_n_door++;
   if (c != NULL) {

@@ -347,7 +347,9 @@ function fieldsOf(callee: IrFunction, id: string): string[] | null {
       if (n["localId"] === id && !test) asValue = true;
       return;
     }
-    if (n.kind === "toBool") return void children(n).forEach((c) => visit(c, true));
+    if (n.kind === "toBool") return visit(n["operand"], true);
+    // a truth or a nullish test says the same of any two objects; typeof or instanceof would not
+    if (n.kind === "dynTest" && ["truthy", "nullish", "null", "undefined"].includes(n["test"] as string)) return visit(n["value"], true);
     if (n.kind === "unary" && n["op"] === "!") return visit(n["operand"], true);
     if (n.kind === "logical" && test) {
       visit(n["left"], true);
@@ -542,6 +544,7 @@ function rewrite(site: Site, id: number): void {
   const cache = local("cache", DYN);
   const index = local("at", F64);
   const was = local("watch", F64);
+  // The door stands open for the whole loop: a getter met by a read of the body is user code too.
   const result = local("result", DYN);
   const args = site.call.args.map((a, i) => local(`arg${i}`, a.type));
   const width = site.keys.reduce((n, f) => n + (f === null ? 1 : 1 + f.length), 0);
@@ -567,15 +570,7 @@ function rewrite(site: Site, id: number): void {
   const found: IrStmt[] = [storing(lib("cr.hit", [ref(cache), ref(index)], DYN, loc))];
   const unsafe = `\u0001${[...site.unsafe].sort().join("\u0001")}\u0001`;
   const missed: IrStmt[] = [
-    decl(was, lib("cr.enter", [], F64, loc)),
-    {
-      kind: "tryCatch",
-      tryBody: [{ kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc }],
-      catchBody: null,
-      catchLocalId: null,
-      finallyBody: [call("cr.leave", [ref(was)], VOID, loc)],
-      loc,
-    },
+    { kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc },
     call("cr.store", [ref(cache), ref(result), text(unsafe)], VOID, loc),
     storing(ref(result)),
   ];
@@ -583,7 +578,8 @@ function rewrite(site: Site, id: number): void {
   const at = site.list.indexOf(store);
   site.list.splice(at, 1, ...before, { kind: "if", cond: hit, then: found, else_: missed, loc });
   const where = site.holder.indexOf(site.loop);
-  site.holder.splice(where, 1, decl(cache, lib("cr.new", [{ kind: "numLit", value: width, type: F64, loc } as IrExpr], DYN, loc)), site.loop, call("cr.end", [ref(cache)], VOID, loc));
+  const watched: IrStmt = { kind: "tryCatch", tryBody: [site.loop], catchBody: null, catchLocalId: null, finallyBody: [call("cr.leave", [ref(was)], VOID, loc)], loc };
+  site.holder.splice(where, 1, decl(cache, lib("cr.new", [{ kind: "numLit", value: width, type: F64, loc } as IrExpr], DYN, loc)), decl(was, lib("cr.enter", [], F64, loc)), watched, call("cr.end", [ref(cache)], VOID, loc));
 }
 
 /** The pass. Returns what it saw and did, one line each (printed under SCRIPTC_CALLREUSE=report). */
