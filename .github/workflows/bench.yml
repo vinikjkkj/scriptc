@@ -33,8 +33,38 @@ permissions:
   actions: read
 
 jobs:
+  spread:
+    name: order spread ${{ matrix.program }}
+    if: ${{ inputs.tag == 'orderspread' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { program: messaging-memory, repo: vinikjkkj/scriptc, art: 18138119262, bin: messaging-memory-c }
+          - { program: rest, repo: vinikjkkj/scriptc, art: 18139481381, bin: zapo-rest-mysql-c }
+          - { program: messaging-redis, repo: zapo-org/scriptc, art: 18176851509, bin: messaging-redis-c }
+          - { program: messaging-mysql, repo: zivyn/scriptc, art: 18175659808, bin: messaging-mysql-c }
+          - { program: messaging-postgres, repo: zapo-org/scriptc, art: 18177257689, bin: messaging-postgres-c }
+          - { program: messaging-sqlite, repo: zapo-org/scriptc, art: 18176667010, bin: messaging-sqlite-c }
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/bench/harness
+      - name: Where the top tier landed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir ord && gh api "repos/${{ matrix.repo }}/actions/artifacts/${{ matrix.art }}/zip" > ord.zip && unzip -q ord.zip -d ord
+          find ord -type f | head -20
+          grep -h -o -E '.{0,80}(fuse-ld|ld\.lld|ordering-file).{0,80}' ord/out/cand/*.build.log | head -5 || true
+          python3 -I tests/bench/harness/orderspread.py "ord/out/cand/${{ matrix.bin }}-ordered.bin" ord/artifacts/order.txt
+
   plan:
     name: Select programs
+    if: ${{ inputs.tag != 'orderspread' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
