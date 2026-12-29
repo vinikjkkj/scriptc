@@ -1767,6 +1767,51 @@ uint16_t scr_cyc_kind_fixed(uint32_t idx, ScrTraceFn trace, ScrCycFreeFn free_fn
   return (uint16_t)idx;
 }
 
+/* ── pinned nodes ────────────────────────────────────────────────────
+ * A node that a module binding holds until exit is never garbage, and walking through it only finds that again in every pass. Pinning moves it to
+ * a kind whose trace visits nothing: the walk stops AT it, its own count is still handled by its parents' edges, and whatever it holds keeps the
+ * count of that reference, i.e. is held from outside. Nothing is assumed about its members: one it drops is a candidate like any other. A wrong
+ * pin can only keep garbage, never free a live node. The kind is the only thing changed, so retain, release and the four phases have no test
+ * for it; a dyn node keeps the low byte that identifies it (SCR_CYC_KIND_DYN_PINNED). Unpinned before the globals are released at exit, so that
+ * a cycle through a pinned node is collected and audited like any other. */
+#define SCR_CYC_KIND_DYN_PINNED (0x100u | SCR_CYC_KIND_DYN) /* scr_cyc_kind_of skips every index with the dyn low byte */
+typedef struct { void *obj; uint32_t kind; } ScrCycPin;
+static ScrCycPin *scr_pins = NULL;
+static size_t scr_npins = 0, scr_pins_cap = 0;
+static void scr_trace_pinned(void *o, ScrTraceVisit visit, void *ctx) {
+  (void)o;
+  (void)visit;
+  (void)ctx;
+}
+static void scr_cyc_set_kind(ScrCycHdr *h, uint32_t kind) {
+  h->kind_lo = (uint8_t)kind;
+  h->w = (h->w & ((1u << SCR_CYC_KINDHI_SHIFT) - 1u)) | ((kind >> 8) << SCR_CYC_KINDHI_SHIFT);
+}
+__attribute__((cold, minsize)) void scr_cyc_pin(void *obj) {
+  if (obj == NULL || *(const size_t *)obj == SIZE_MAX) return; /* an unassigned slot, or an immortal static */
+  ScrCycHdr *h = scr_cyc_hdr(obj);
+  if (scr_cyc_trace_of(h) == scr_trace_pinned) return; /* two bindings of one value */
+  if (scr_npins == scr_pins_cap) {
+    scr_pins_cap = scr_pins_cap ? scr_pins_cap * 2 : 64;
+    scr_pins = realloc(scr_pins, scr_pins_cap * sizeof *scr_pins);
+    if (!scr_pins) scr_cyc_oom();
+  }
+  scr_pins[scr_npins].obj = obj;
+  scr_pins[scr_npins++].kind = scr_cyc_kind(h);
+  ScrCycFreeFn free_fn = scr_cyc_free_of(h);
+  scr_cyc_set_kind(h, h->kind_lo == SCR_CYC_KIND_DYN ? scr_cyc_kind_fixed(SCR_CYC_KIND_DYN_PINNED, scr_trace_pinned, free_fn)
+                                                     : scr_cyc_kind_of(scr_trace_pinned, free_fn));
+}
+__attribute__((cold, minsize)) void scr_cyc_unpin_all(void) {
+  while (scr_npins != 0) {
+    scr_npins--;
+    scr_cyc_set_kind(scr_cyc_hdr(scr_pins[scr_npins].obj), scr_pins[scr_npins].kind);
+  }
+  free(scr_pins);
+  scr_pins = NULL;
+  scr_pins_cap = 0;
+}
+
 /* The old entry point, kept for a site whose functions are not constants. */
 void *scr_cyc_alloc(size_t size, ScrTraceFn trace, ScrCycFreeFn free_fn) {
   return scr_cyc_alloc_k(size, scr_cyc_kind_of(trace, free_fn));
