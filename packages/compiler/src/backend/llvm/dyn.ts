@@ -1146,7 +1146,7 @@ export class LlDyn {
     const host = this.host;
     const shape = host.recordsById.get(shapeId)!;
     const struct = mangleRecordStruct(shapeId);
-    const dc = this.dynCheckHelper({ kind: "record", shapeId });
+    const dc = this.dynCheckHelper({ kind: "record", shapeId }, true);
     host.declare(`declare void @scr_rec_swap_body(ptr, ptr, i64)`);
     host.declare(`declare zeroext i1 @scr_recsrc_is(ptr)`);
     const fill: string[] = [];
@@ -1385,14 +1385,15 @@ export class LlDyn {
     return m;
   }
 
-  dynCheckHelper(t: IrType): string {
-    const key = typeKey(t);
+  dynCheckHelper(t: IrType, eager = false): string {
+    // `eager`: the builder a view's snapshot sync calls. It fills every slot, so it takes no instance view.
+    const key = eager ? `${typeKey(t)} eager` : typeKey(t);
     const existing = this.dynBuilders.get(key);
     if (existing) return existing;
     const name = this.namer.name("sc_dc", key, this.dynBuilders.size);
     this.dynBuilders.set(key, name);
     const B = new BlockBuilder();
-    this.dynWalkerBody(t, name, B, false);
+    this.dynWalkerBody(t, name, B, false, false, eager);
     const retTy = this.valTy(t);
     this.defs.push(
       `define internal ${retTy === "i1" ? "zeroext i1" : retTy} @${name}(ptr %d, ptr %path) ${FN_ATTRS} { ; check ${key}`,
@@ -1504,7 +1505,7 @@ export class LlDyn {
    * could: a hard body refuses with the path-annotated catchable
    * TypeError (scr_dyn_check_fail), a soft one stores `false` through
    * `%ok` and returns. Every recursive edge follows the mode it is in. */
-  private dynWalkerBody(t: IrType, name: string, B: BlockBuilder, soft: boolean, sole = false): void {
+  private dynWalkerBody(t: IrType, name: string, B: BlockBuilder, soft: boolean, sole = false, eager = false): void {
     const key = typeKey(t);
     const host = this.host;
     const retTy = this.valTy(t);
@@ -2093,7 +2094,7 @@ export class LlDyn {
           B.startBlock(lk);
           // VIEW GRANT, INSTANCE RECEIVER (hard builder only) - emit-walkers.ts's row: the record is a view of
           // the instance and nothing is read at the cast (a getter runs at each READ of the member).
-          if (!soft && this.takesInstanceView(shape)) {
+          if (!soft && !eager && this.takesInstanceView(shape)) {
             const lLazy = B.newLabel("dcr.vl");
             const lEager = B.newLabel("dcr.ve");
             B.condBr(isInst, lLazy, lEager);
