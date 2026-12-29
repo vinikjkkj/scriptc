@@ -1,0 +1,182 @@
+// Runs the generated programs and compares them with Node, byte by byte per seed.
+//
+//   node run.mjs --standin --from 0 --count 1000
+//       Power control, Node only: the "reference" stand-in must equal the plain program on every seed, and every mutant must differ on some seed.
+//   node run.mjs --cli <scriptc main.js> --from 0 --count 250 [--backends c,llvm] [--pass-env K=V] [--report-env K=V]
+//       Compiled. Without --pass-env: the seeds where the compiler differs from Node. With it: seeds that agree with the variable unset are built
+//       again with it set, and only those differences are the pass's. --report-env counts the seeds where the pass says a loop qualifies.
+import { execFile } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { availableParallelism } from "node:os";
+import path from "node:path";
+import { genProgram, MUTANTS, usesTs } from "./gen.mjs";
+
+const argv = process.argv.slice(2);
+const opt = (name, dflt) => {
+  const i = argv.indexOf(`--${name}`);
+  return i < 0 ? dflt : argv[i + 1];
+};
+const from = Number(opt("from", 0));
+const count = Number(opt("count", 200));
+const batchSize = Number(opt("batch", 40));
+const work = path.resolve(opt("out", "reuse-fuzz-out"));
+const cli = opt("cli", null);
+const backends = opt("backends", "c,llvm").split(",");
+const envPair = (s) => (s ? { [s.slice(0, s.indexOf("="))]: s.slice(s.indexOf("=") + 1) } : null);
+const passEnv = envPair(opt("pass-env", null));
+const reportEnv = envPair(opt("report-env", null));
+
+mkdirSync(work, { recursive: true });
+writeFileSync(path.join(work, "package.json"), '{"type":"commonjs"}\n');
+
+const sh = (cmd, args, env, timeout) =>
+  new Promise((resolve) => {
+    execFile(cmd, args, { env: { ...process.env, ...env }, timeout, maxBuffer: 1 << 28, cwd: work }, (err, stdout, stderr) =>
+      resolve({ ok: !err, code: err ? (err.signal ?? err.code) : 0, stdout, stderr }),
+    );
+  });
+
+let files = 0;
+const write = (seeds, ts, mode) => {
+  const file = path.join(work, `p${files++}.${ts ? "ts" : "cjs"}`);
+  writeFileSync(file, genProgram(seeds, { ts, mode }).code);
+  return file;
+};
+const bySeed = (out) => {
+  const m = new Map();
+  for (const line of out.split("\n")) {
+    if (line === "") continue;
+    const seed = Number(line.slice(0, line.indexOf(" ")));
+    (m.get(seed) ?? m.set(seed, []).get(seed)).push(line);
+  }
+  return m;
+};
+const complete = (lines) => lines !== undefined && lines.some((l) => / eff | case threw /.test(l));
+const firstDiff = (a, b) => {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) if (a[i] !== b[i]) return `node ${JSON.stringify((a[i] ?? "").slice(0, 160))} got ${JSON.stringify((b[i] ?? "").slice(0, 160))}`;
+  return "same";
+};
+
+async function pool(jobs, n) {
+  let next = 0;
+  await Promise.all(Array.from({ length: n }, async () => {
+    while (next < jobs.length) await jobs[next++]();
+  }));
+}
+
+const all = Array.from({ length: count }, (_, i) => from + i);
+const batches = [];
+for (const ts of [false, true]) {
+  const seeds = all.filter((s) => usesTs(s) === ts);
+  for (let i = 0; i < seeds.length; i += batchSize) batches.push({ ts, seeds: seeds.slice(i, i + batchSize) });
+}
+
+const expected = new Map();
+async function nodeRun({ ts, seeds }, mode) {
+  const r = await sh(process.execPath, [write(seeds, ts, mode)], {}, 120_000);
+  if (!r.ok) throw new Error(`node failed (${mode ?? "plain"}, seeds ${seeds[0]}..): ${r.stderr.slice(0, 2000)}`);
+  return bySeed(r.stdout);
+}
+
+async function standin() {
+  const caught = new Map(["reference", ...MUTANTS].map((m) => [m, []]));
+  await pool(batches.map((b) => async () => {
+    const plain = await nodeRun(b, null);
+    for (const mode of caught.keys()) {
+      const got = await nodeRun(b, mode);
+      for (const s of b.seeds) {
+        const d = firstDiff(plain.get(s) ?? [], got.get(s) ?? []);
+        if (d !== "same") caught.get(mode).push({ seed: s, d });
+      }
+    }
+  }), availableParallelism());
+  let bad = 0;
+  for (const [mode, list] of caught) {
+    list.sort((a, b) => a.seed - b.seed);
+    console.log(`STANDIN ${mode}: ${list.length} of ${count} seeds differ; first ${list.slice(0, 8).map((x) => x.seed).join(" ")}`);
+    if (mode === "reference") {
+      bad += list.length;
+      for (const x of list.slice(0, 10)) console.log(`  REFERENCE DIFFERS seed ${x.seed}: ${x.d}`);
+    } else if (list.length === 0) bad++;
+  }
+  process.exit(bad === 0 ? 0 : 1);
+}
+
+/** Builds and runs `seeds`; calls differ(seed, reason) for every seed unlike Node, refused(seed, reason) for every seed that does not build. */
+async function compiled({ ts, seeds }, backend, env, differ, refused) {
+  if (seeds.length === 0) return;
+  const file = write(seeds, ts, null);
+  const bin = file.replace(/\.\w+$/, `-${backend}.bin`);
+  const b = await sh(process.execPath, ["--max-old-space-size=8192", cli, "build", file, "-o", bin, "--backend", backend], env, 900_000);
+  if (!b.ok) {
+    if (seeds.length === 1) {
+      const out = `${b.stderr}\n${b.stdout}`;
+      refused(seeds[0], (out.split("\n").find((l) => /error|refus|SC\d{3,}/i.test(l)) ?? out.trim().split("\n").pop() ?? String(b.code)).slice(0, 240));
+      return;
+    }
+    const half = seeds.length >> 1;
+    await compiled({ ts, seeds: seeds.slice(0, half) }, backend, env, differ, refused);
+    await compiled({ ts, seeds: seeds.slice(half) }, backend, env, differ, refused);
+    return;
+  }
+  const r = await sh(bin, [], {}, 120_000);
+  const got = bySeed(r.stdout);
+  for (let i = 0; i < seeds.length; i++) {
+    const s = seeds[i];
+    if (!r.ok && !complete(got.get(s))) {
+      // the program died inside this case: report it and build the rest without it
+      differ(s, `died (${r.code}) ${r.stderr.trim().split("\n")[0]?.slice(0, 160) ?? ""}; ${firstDiff(expected.get(s), got.get(s) ?? [])}`);
+      await compiled({ ts, seeds: seeds.slice(i + 1) }, backend, env, differ, refused);
+      return;
+    }
+    const d = firstDiff(expected.get(s), got.get(s) ?? []);
+    if (d !== "same") differ(s, d);
+  }
+}
+
+async function main() {
+  for (const b of batches) for (const [s, lines] of await nodeRun(b, null)) expected.set(s, lines);
+  const main = [];
+  const only = [];
+  const refusals = [];
+  const fired = new Set();
+  const jobs = [];
+  for (const backend of backends) {
+    for (const b of batches) {
+      jobs.push(async () => {
+        const skip = new Set();
+        await compiled(b, backend, {}, (seed, why) => (skip.add(seed), main.push({ seed, backend, ts: b.ts, why })), (seed, why) => (skip.add(seed), refusals.push({ seed, backend, ts: b.ts, why })));
+        if (passEnv === null) return;
+        const rest = { ts: b.ts, seeds: b.seeds.filter((s) => !skip.has(s)) };
+        await compiled(rest, backend, passEnv, (seed, why) => only.push({ seed, backend, ts: b.ts, why }), (seed, why) => only.push({ seed, backend, ts: b.ts, why: `does not build with the pass: ${why}` }));
+      });
+    }
+  }
+  if (reportEnv !== null) {
+    for (const b of batches) {
+      jobs.push(async () => {
+        const file = write(b.seeds, b.ts, null);
+        const r = await sh(process.execPath, ["--max-old-space-size=8192", cli, "build", file, "-o", `${file}.report.bin`], reportEnv, 900_000);
+        for (const m of `${r.stdout}\n${r.stderr}`.matchAll(/CALLREUSE qualifies .*? in [^ ]*?run_(\d+)/g)) fired.add(Number(m[1]));
+      });
+    }
+  }
+  await pool(jobs, Math.max(1, availableParallelism() >> 1));
+
+  const reason = (x) => `seed ${x.seed} ${x.ts ? "ts" : "js"} ${x.backend}: ${x.why}`;
+  const uniq = (l) => new Set(l.map((x) => x.seed)).size;
+  console.log(`SEEDS ${from}..${from + count - 1}, backends ${backends.join(",")}`);
+  console.log(`REFUSED ${uniq(refusals)} seeds`);
+  for (const x of refusals.slice(0, 60)) console.log(`  ${reason(x)}`);
+  console.log(`MAIN DIFFERS ${uniq(main)} seeds (the variable unset)`);
+  for (const x of main.slice(0, 200)) console.log(`  ${reason(x)}`);
+  if (passEnv !== null) {
+    console.log(`PASS ONLY ${uniq(only)} seeds (${JSON.stringify(passEnv)})`);
+    for (const x of only.slice(0, 200)) console.log(`  ${reason(x)}`);
+  }
+  if (reportEnv !== null) console.log(`FIRES in ${fired.size} of ${count} seeds`);
+  writeFileSync(path.join(work, "result.json"), JSON.stringify({ from, count, backends, refusals, main, only, fired: [...fired] }, null, 1));
+  process.exit(only.length === 0 ? 0 : 1);
+}
+
+await (argv.includes("--standin") ? standin() : main());
