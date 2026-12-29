@@ -126,7 +126,7 @@ jobs:
       - name: Loop (lab)
         if: contains(inputs.flags, 'loop')
         run: |
-          mkdir -p tests/lab-run && cp .rig/tests/lab/flk/*.ts tests/lab-run/
+          mkdir -p tests/lab-run && cp .rig/tests/lab/flk/*.ts .rig/tests/lab/flk/*.cjs tests/lab-run/
           node .rig/tests/lab/flk/loop.mjs
       - name: Rows
         if: inputs.rows != '' || inputs.files != ''
