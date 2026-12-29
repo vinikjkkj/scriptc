@@ -25235,13 +25235,21 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
       if (key !== null && pureMemberChain(expr.right)) {
         const probed = probeLower(L, expr.right);
         if (probed !== null && L.isViewShape(probed.type)) {
-          return L.viewSplit(
+          const shapeId = probed.type.shapeId;
+          const field = L.shapes.get(shapeId)?.fields.find((f) => f.name === key);
+          // An optional member's presence is a recordKeyPresent, which viewRewrite splits itself: the source's struct first, then
+          // the object. A split here would ask a struct view for an object before asking whether it views a struct.
+          if (field !== undefined && field.type.kind === "union" && L.armTag(field.type.unionId, UNDEFINED_T) >= 0) return lowerInExpressionPlain(L, expr, loc);
+          const split = L.viewSplit(
             L.lowerExpr(expr.right),
             BOOL,
             (obj) => ({ kind: "dynHasKey", key, value: obj, type: BOOL, loc }),
             () => lowerInExpressionPlain(L, expr, loc),
             loc,
           );
+          if (field === undefined) return split;
+          // A declared member of a struct view is its source's: no object is asked (a source may have no dynamic form).
+          return { kind: "ternary", cond: { kind: "recordHasSrc", obj: L.lowerExpr(expr.right), shapeId, type: BOOL, loc }, then: lowerInExpressionPlain(L, expr, loc), else_: split, type: BOOL, loc };
         }
       }
     }

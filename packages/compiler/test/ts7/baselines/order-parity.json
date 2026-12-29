@@ -22225,6 +22225,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28254-in-on-a-view-of-a-record-with-a-platform-member.ts": {
+   "order": [
+    "<repo>/tests/corpus/28254-in-on-a-view-of-a-record-with-a-platform-member.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28256-record-views-of-many-objects-dropped-while-a-few-stay-live.ts": {
    "order": [
     "<repo>/tests/corpus/28256-record-views-of-many-objects-dropped-while-a-few-stay-live.ts"
