@@ -176,7 +176,7 @@ jobs:
           set -euo pipefail
           gh api repos/vinikjkkj/scriptc/actions/artifacts/18178261469/zip > old.zip && unzip -q old.zip -d bins/old
           find bins/old -type f | xargs ls -l
-          b=$(find "$PWD/bins/old" -type f -name '*rest*' | head -1); test -n "$b"; chmod +x "$b"; echo "BASE_BIN=$b" >> "$GITHUB_ENV"
+          b=$(find "$PWD/bins/old" -type f -name '*.bin' | head -1); test -n "$b"; chmod +x "$b"; echo "BASE_BIN=$b" >> "$GITHUB_ENV"
       - name: Lab pace (hold)
         working-directory: benchsrc
         env:
