@@ -1,3 +1,45 @@
+name: CI
+on:
+  workflow_dispatch:
+jobs:
+  proof:
+    name: proof ${{ matrix.arm }} ${{ matrix.n }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [green, broken]
+        n: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Plant the broken drop
+        if: ${{ matrix.arm == 'broken' }}
+        run: |
+          f=packages/runtime/src/scr_async.c
+          sed -i 's|if (madvise((void \*)scr_text_lo\[i\], scr_text_len\[i\], MADV_DONTNEED) == 0) n++;|n++; /* planted: the drop returns nothing */|' $f
+          grep -n 'planted: the drop returns nothing' $f
+      - run: pnpm build
+      - name: The test four times
+        run: |
+          uname -r; bad=0
+          for i in 1 2 3 4; do
+            if pnpm test tests/harness/text-drop.test.ts -t "much of its text" > out.log 2>&1; then v=green; else v=red; fi
+            echo "REP arm=${{ matrix.arm }} n=${{ matrix.n }} i=$i $v $(grep -m1 -oE 'exeTextKiB [0-9]+->[0-9]+' out.log) $(grep -E '^ +Tests ' out.log | tr -s ' ')"
+            [ "$v" = "${{ matrix.arm == 'green' && 'green' || 'red' }}" ] || { bad=1; tail -40 out.log; }
+          done
+          exit $bad
+      - name: The whole file once
+        if: ${{ matrix.arm == 'green' }}
+        run: pnpm test tests/harness/text-drop.test.ts
   guard:
     name: guard no executable tmpfs
     runs-on: ubuntu-24.04
