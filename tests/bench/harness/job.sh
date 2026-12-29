@@ -63,7 +63,7 @@ cmpc() {
     [ -f "$f" ] || continue
     name=${f##*/}; n=$((n + 1))
     sed 's#/out/base/#/out/cand/#g' "$a/$name" 2>/dev/null | cmp -s - "$f" && continue
-    d=$((d + 1)); echo "CMPC differs: $name"; diff <(sed 's#/out/base/#/out/cand/#g' "$a/$name") "$f" | head -20 | cut -c1-200
+    d=$((d + 1)); echo "CMPC differs: $name"; diff <(sed 's#/out/base/#/out/cand/#g' "$a/$name") "$f" > "$ART/cmpc-$name.diff"; head -20 "$ART/cmpc-$name.diff" | cut -c1-200
   done
   echo "CMPC $program files=$n differing=$d base_files=$(ls "$a"/*.c "$a"/*.scrh "$a"/*.ll 2>/dev/null | wc -l)"
 }
