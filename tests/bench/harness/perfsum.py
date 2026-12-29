@@ -21,7 +21,7 @@ def samples(f):
 # owner of a sample: the collector if it is anywhere on the stack; else the innermost frame whose name says who it is (runtime leaves and anonymous closures
 # inherit their caller's owner); a sample nobody claims is 'unnamed closures, loop and runtime'
 OWNERS = [(o, re.compile(p)) for o, p in [
-    ('curve math (X25519, XEdDSA)', r'x4_|fe_?[Mm]ul|fe_sq|x25519|X25519|isPrimeOrder|[Ee]d25519|ge_|sc_mul'),
+    ('curve math (X25519, XEdDSA)', r'x4_|fe_?[Mm]ul|fe_sq|x25519|X25519|isPrimeOrder|[Ee]d25519|^ge_|^sc_muladd'),
     ('symmetric crypto', r'aes|AES|sha[0-9]|SHA|hmac|hkdf|Hkdf|_gcm|crypto_'),
     ('store driver and store code', r'Packet|Execute|BaseConnection|PromiseConnection|Command|mysql|Mysql|Redis|Pipeline|Cluster|_pg_|Postgres|Sqlite|sqlite|Statement|Query|Store'),
     ('signal session code', r'Signal|Ratchet|ratchet|SenderKey'),
@@ -32,6 +32,7 @@ OWNERS = [(o, re.compile(p)) for o, p in [
 def owner(s):
     if any(x[0] == 'scr_collect_cycles' for x in s): return 'cycle collector'
     for x in s:
+        if x[2]: continue  # kernel names say nothing about an owner
         for o, r in OWNERS:
             if r.search(x[0]): return o
     return 'unnamed closures, loop and runtime'
