@@ -701,7 +701,10 @@ function deadInitPassImpl(mod: IrModule): DeadInitResult {
   drops.sort((a, b) => b.idx - a.idx);
   const values = drops.map((d) => (d.fn.body as unknown as Node[])[d.idx]!["value"]);
   for (const d of drops) (d.fn.body as unknown as Node[]).splice(d.idx, 1);
-  out.orphaned = removeOrphans(mod, values);
+  // LAB ONLY: SCRIPTC_LAB_ORPHAN=0 is main; SCRIPTC_LAB_DEADPLANT=<name> removes a function that IS used (the planted miss: it must fail to link).
+  if (process.env["SCRIPTC_LAB_ORPHAN"] !== "0") out.orphaned = removeOrphans(mod, values);
+  const plant = process.env["SCRIPTC_LAB_DEADPLANT"];
+  if (plant !== undefined) mod.functions = mod.functions.filter((f) => !f.name.endsWith(plant));
   if (report) for (const n of out.orphaned) process.stderr.write(`DEADINIT orphan ${n}\n`);
   return out;
 }
