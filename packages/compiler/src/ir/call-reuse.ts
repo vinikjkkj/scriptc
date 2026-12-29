@@ -65,6 +65,8 @@ const LIB = new Set([
   "dyn.toStringCoerce", "dyn.isBuffer", "dyn.hasOwn", "dyn.objectToString", "dyn.unwrapPrim", "dyn.bufferValue",
   "buffer.byteLenStr", "buffer.byteLenDyn", "buffer.isEncodingDyn",
   "big.asUintN", "big.asIntN", "big.cmp", "big.fromF64", "big.fromStr", "big.neg", "big.add", "big.sub", "big.mul", "big.shl", "big.shr", "big.str", "big.toF64",
+  // a fresh Buffer made from a value: the source is only read
+  "buffer.fromDyn", "buffer.fromDynEnc", "buffer.fromStr",
   // the door before a called function value (throughDoor): it is the judgement, not a write
   "cr.door",
   // the flavour stamp of a bytes value the same expression has just made (lowering's markFlavor): nothing older is written

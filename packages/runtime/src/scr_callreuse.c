@@ -160,6 +160,37 @@ void scr_cr_obj(ScrDyn *c, ScrDyn *v) {
   } else s->bad = 1;
 }
 
+/* The one data row of `cls` under `name`, NULL when there is none, more than one, or it is no plain field. A key names its fields by
+ * literals and a class descriptor never changes, so the last few answers are kept: a class of dozens of members is scanned once. */
+static const ScrDynClassMember *cr_row(const ScrDynClass *cls, const ScrStr *name) {
+  static struct {
+    const ScrDynClass *cls;
+    const ScrStr *name;
+    const ScrDynClassMember *row;
+  } memo[8];
+  static unsigned next;
+  for (unsigned i = 0; i < 8; i++)
+    if (memo[i].cls == cls && memo[i].name == name) return memo[i].row;
+  const ScrDynClassMember *row = NULL;
+  for (size_t i = 0; i < cls->nmembers; i++) {
+    const ScrDynClassMember *m = &cls->members[i];
+    if (m->len != name->len || memcmp(m->name, name->data, name->len) != 0) continue;
+    if (row != NULL) {
+      row = NULL;
+      break;
+    }
+    row = m;
+  }
+  if (row != NULL && (row->get == NULL || row->call != NULL || row->value != NULL || (row->accl & 1) != 0)) row = NULL;
+  if (name->rc == SCR_STR_IMMORTAL) {
+    memo[next].cls = cls;
+    memo[next].name = name;
+    memo[next].row = row;
+    next = (next + 1) & 7;
+  }
+  return row;
+}
+
 /* v[name] when it is plain data, +1; NULL when reading it could run code, or answers something this unit does not judge. */
 static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
   if (v->kind == SCR_DYN_OBJ) {
@@ -177,15 +208,15 @@ static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
     const ScrDynEntry *p = scr_dyn_props_find(props, name->data, name->len);
     if (p != NULL && (p->plain_prop || p->value->kind != SCR_DYN_ARR || p->value->v.arr.len != 6)) return NULL;
   }
-  const ScrDynClassMember *row = NULL;
-  for (size_t i = 0; i < cls->nmembers; i++) {
-    const ScrDynClassMember *m = &cls->members[i];
-    if (m->len != name->len || memcmp(m->name, name->data, name->len) != 0) continue;
-    if (row != NULL) return NULL;
-    row = m;
+  const ScrDynClassMember *row = cr_row(cls, name);
+  if (row == NULL) return NULL;
+  ScrDyn *got = row->get(v->v.inst.o);
+  /* a field `delete` removed: what a read answers then is not judged here */
+  if (got == scr_dyn_absent()) {
+    scr_dyn_release(got);
+    return NULL;
   }
-  if (row == NULL || row->get == NULL || row->call != NULL || row->value != NULL || row->enumerable == 4 || (row->accl & 1) != 0) return NULL;
-  return row->get(v->v.inst.o);
+  return got;
 }
 
 void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
