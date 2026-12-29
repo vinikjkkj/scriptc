@@ -11,7 +11,7 @@ import { afterEach, expect, test } from "vitest";
 import { loadProgram } from "../src/frontend/program.js";
 import { lowerToIr } from "../src/frontend/lowering/lowerer.js";
 import { validateModule } from "../src/ir/validate.js";
-import { deadInitPass } from "../src/ir/dead-init.js";
+import { deadInitPass, removeOrphans } from "../src/ir/dead-init.js";
 import type { IrModule } from "../src/ir/nodes.js";
 
 function lower(files: Record<string, string>): IrModule {
@@ -121,45 +121,41 @@ function outer(n: number): number { return inner(shared(n)); }
 function even(n: number): boolean { return n === 0 ? true : odd(n - 1); }
 function odd(n: number): boolean { return n === 0 ? false : even(n - 1); }
 function quoted(n: number): number { return n + 3; }
-class Box { static make(n: number): number { return n + 4; } }
+class Box { tag = 1; }
 export const GONE_CHAIN = [outer(1)];
-export const GONE_CLASS = [Box.make(1)];
 export const GONE_QUOTED = [quoted(1)];
 ${extra}
-console.log(shared(1), "quoted");
+console.log(shared(1), "quoted", new Box().tag);
 `;
 
 const names = (m: IrModule): string[] => m.functions.map((f) => f.name);
 const has = (m: IrModule, short: string): boolean => names(m).some((n) => n === short || n.endsWith(`.${short}`));
 
-test("a function only a dropped initializer named is removed; a shared one, a quoted one and a class member stay", () => {
+test("a function only a dropped initializer named is removed; a shared one and a quoted one stay", () => {
   const m = lower({ "main.ts": ORPHANS("") });
-  for (const f of ["shared", "inner", "outer", "quoted", "make"]) expect(has(m, f), f).toBe(true);
+  for (const f of ["shared", "inner", "outer", "quoted"]) expect(has(m, f), f).toBe(true);
   const r = deadInitPass(m);
   expect(verdict(r, "GONE_CHAIN")).toBe("drop");
   expect(has(m, "outer")).toBe(false); // named by the dropped value only
   expect(has(m, "inner")).toBe(false); // named by an orphan only
   expect(has(m, "shared")).toBe(true); // main calls it too
   expect(has(m, "quoted")).toBe(true); // its name occurs as a string
-  expect(has(m, "make")).toBe(true); // a class member
   expect(validateModule(m)).toEqual([]);
 });
 
-test("a pair that only calls each other goes together", () => {
-  const m = lower({ "main.ts": ORPHANS("export const GONE_PAIR = [even];") });
-  const r = deadInitPass(m);
-  if (verdict(r, "GONE_PAIR") === "drop") {
-    expect(has(m, "even")).toBe(false);
-    expect(has(m, "odd")).toBe(false);
-  } else {
-    expect(verdict(r, "GONE_PAIR")).toMatch(/recursive/); // the purity proof refuses recursion, so nothing of the pair may go
-    expect(has(m, "even") && has(m, "odd")).toBe(true);
-  }
-  expect(validateModule(m)).toEqual([]);
+// A recursive pair and a class member cannot come out of a pure initializer (recursion and function values are refused), so the removal is tested on its own.
+test("a pair that only names each other goes together; a class member an emitter looks up by name stays", () => {
+  const m = lower({ "main.ts": ORPHANS("") });
+  const stub = (name: string, calls: string): (typeof m.functions)[number] => ({ ...m.functions[0]!, name, body: [{ kind: "call", callee: calls }] as never });
+  const member = `%${m.classes![0]!.name}.synthetic`;
+  m.functions.push(stub("%pairA", "%pairB"), stub("%pairB", "%pairA"), stub(member, "%free"), stub("%free", "%free"), stub("%held", "%pairA"));
+  expect(removeOrphans(m, [{ callee: "%pairA" }, { callee: member }, { callee: "%held" }]).sort()).toEqual(["%held", "%pairA", "%pairB"]);
+  expect(names(m)).toContain(member);
+  expect(names(m)).toContain("%free"); // named by the member that stays
 });
 
 test("nothing is removed when the initializer stays", () => {
-  const m = lower({ "main.ts": ORPHANS("").replace('console.log(shared(1), "quoted");', 'console.log(shared(1), "quoted", GONE_CHAIN[0]);') });
+  const m = lower({ "main.ts": ORPHANS("").replace('console.log(shared(1), "quoted", new Box().tag);', 'console.log(shared(1), "quoted", GONE_CHAIN[0]);') });
   deadInitPass(m);
   expect(has(m, "outer") && has(m, "inner")).toBe(true);
 });

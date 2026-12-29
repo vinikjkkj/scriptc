@@ -711,7 +711,7 @@ function deadInitPassImpl(mod: IrModule): DeadInitResult {
  * dropped values named, directly or through each other, can go: there is no list of roots to get wrong. One of them stays when its name occurs as a string
  * anywhere else in the module, the same reading of "used" as for a global, or when an emitter looks it up by a name it builds (class members, `%vt` and `%ns`
  * variants, inits, the entry). What a kept one names is kept too, so two orphans that call each other both go. */
-function removeOrphans(mod: IrModule, values: readonly unknown[]): string[] {
+export function removeOrphans(mod: IrModule, values: readonly unknown[]): string[] {
   if (values.length === 0) return [];
   const fnByName = new Map<string, IrFunction>(mod.functions.map((f) => [f.name, f]));
   const classPrefixes = (mod.classes ?? []).map((c) => `%${c.name}.`);
