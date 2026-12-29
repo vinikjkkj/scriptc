@@ -10435,11 +10435,18 @@ export function dynNeverArm(t: IrType): boolean {
   return t.kind === "opaque" && !isBlobArm(t);
 }
 
+/** The two memos of canDynCheckTo, for a caller whose record and union tables no longer change (see the note inside it). */
+export interface DynCheckMemo {
+  jsonSafe: Map<IrType, boolean>;
+  nested: Map<IrType, boolean>;
+}
+
 export function canDynCheckTo(
   t: IrType,
   getRecord: (shapeId: string) => IrRecordShape | undefined,
   getUnion: (unionId: string) => IrUnionDef | undefined,
   seen: ReadonlySet<IrType> = new Set(),
+  frozen?: DynCheckMemo,
 ): boolean {
   /* ONE memo for the duration of THIS call, and never wider.
    *
@@ -10463,7 +10470,12 @@ export function canDynCheckTo(
    *
    * Keyed on IrType IDENTITY: two structurally equal but distinct objects
    * simply miss, which costs a walk and can never answer wrong. */
-  const jsonSafeMemo = new Map<IrType, boolean>();
+  /* The one caller that may keep both memos between calls is the validator: it
+   * only reads the finished module, so no shape, union or class set can change
+   * under an entry. What is kept is context-free either way (a nested answer
+   * that leaned on a type above it on the walk stack is never recorded, below).
+   * Lowering must not pass `frozen`: its shapes are widened in place. */
+  const jsonSafeMemo = frozen?.jsonSafe ?? new Map<IrType, boolean>();
   const jsonSafe = (x: IrType): boolean => {
     const hit = jsonSafeMemo.get(x);
     if (hit !== undefined) return hit;
@@ -10596,7 +10608,7 @@ export function canDynCheckTo(
    * getRecord answers undefined for a shapeId the table does not hold YET,
    * and the table grows during lowering. Nothing is interned while the
    * predicate walks, so a per-call memo cannot observe the growth. */
-  const nestedMemo = new Map<IrType, boolean>();
+  const nestedMemo = frozen?.nested ?? new Map<IrType, boolean>();
   /* The walk stack as type -> the DEPTH it was pushed at, so a coinductive
    * hit can say how far ABOVE the current node it reached. `seen` (empty
    * from every call site today) seeds at -1: an assumption from outside this
