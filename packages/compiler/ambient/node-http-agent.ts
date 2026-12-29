@@ -53,7 +53,7 @@ function installListeners(agent: Agent, s: any, options: any): void {
   s.on("free", onFree);
   function onClose(): void {
     agent.totalSocketCount--;
-    agent.removeSocket(s, options);
+    /* PLANT: agent.removeSocket(s, options); */
   }
   s.on("close", onClose);
   function onTimeout(): void {
@@ -223,7 +223,7 @@ export class Agent extends EventEmitter {
     const freeSockets: any = this.freeSockets[name];
     let socket: any;
     if (freeSockets) {
-      while (freeSockets.length && freeSockets[0].destroyed) freeSockets.shift();
+      /* PLANT: a closed socket is handed out */
       socket = this.scheduling === "fifo" ? freeSockets.shift() : freeSockets.pop();
       if (!freeSockets.length) delete this.freeSockets[name];
     }
