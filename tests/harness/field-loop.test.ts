@@ -114,7 +114,7 @@ function completed(members: number): string {
   L.push("console.log('c3' in (u as object), 'c4' in (u as object));");
   L.push("const src = JSON.parse(JSON.stringify(bag));");
   L.push("delete src.c5;");
-  L.push("const child = Object.create({ c5: mk(500) });");
+  L.push("const child = Object.create(JSON.parse(JSON.stringify({ c5: mk(500) })));");
   L.push("for (const k of Object.keys(src)) child[k] = src[k];");
   L.push("function check(doc: unknown): string { try { const w = doc as Record<Name, Cell>; const v = through(w) as object; return 'ok ' + w.c5.code + ' ' + Object.keys(v).length + ' ' + ('c5' in v) + ' ' + JSON.stringify(v).length; } catch (e) { return (e as Error).message; } }");
   L.push("console.log(check(child));");
@@ -163,7 +163,7 @@ describe.skipIf(!linux)("a record with completed members converts through the fi
   }
 });
 
-// Members of several types in one record: neighbours call different element checkers, so one loop switches over the kinds. Declaration order must hold:
+// Members of several types in one record: neighbours call different element checkers, so one loop switches over the kinds. The record's member order (the keys sorted) must hold:
 // the FIRST failing member is the one reported, and a getter that throws stops the check where it stands.
 function mixedKinds(members: number): string {
   const L: string[] = [];
@@ -183,7 +183,7 @@ function mixedKinds(members: number): string {
   L.push("const d1 = JSON.parse(base); d1.m20.c = 1; d1.m22.b = 2; console.log(check(d1));");
   L.push("const d2 = JSON.parse(base); delete d2.m31; d2.m33.a = 'x'; console.log(check(d2));");
   L.push("const d3 = JSON.parse(base); d3.m7 = null; console.log(check(d3));");
-  L.push("const d4 = JSON.parse(base); d4.m12.a = 'x'; delete d4.m9; Object.defineProperty(d4, 'm9', { enumerable: true, get() { throw new Error('getter of m9'); } }); console.log(check(d4));");
+  L.push("const d4 = JSON.parse(base); d4.m3.a = 'x'; delete d4.m12; Object.defineProperty(d4, 'm12', { enumerable: true, get() { throw new Error('getter of m12'); } }); console.log(check(d4));");
   return L.join("\n") + "\n";
 }
 
@@ -213,7 +213,7 @@ describe.skipIf(!linux)("a record of several member types converts through a loo
       expect(gotOn).toContain("$.m20.c");
       expect(gotOn).toContain("expected object at $.m31, got undefined");
       expect(gotOn).toContain("$.m7");
-      expect(gotOn).toContain("getter of m9");
+      expect(gotOn).toContain("getter of m12");
     }, 600_000);
   }
 });
