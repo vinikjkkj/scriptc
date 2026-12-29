@@ -5,6 +5,7 @@ set -eu
 program=$1; bin=$2; chmod +x "$bin"; mkdir -p "$BENCH_WORK/result" "$BENCH_WORK/out"
 if [ "$program" = rest ]; then
   INSTALL_ONLY=1 SCC_CLI=unused bash "$BENCH_DIR/harness/rest-build.sh" c "$BENCH_WORK/out/rest"
+  "$BENCH_NODE" "$BENCH_DIR/harness/flood-enc.mjs" "$TREE/packages/fake-server"
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server "$BENCH_NODE" --import tsx "$BENCH_DIR/harness/flood-rest.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result/result.txt"
   exit ${PIPESTATUS[0]}
 fi

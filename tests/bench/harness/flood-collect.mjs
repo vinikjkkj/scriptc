@@ -14,3 +14,13 @@ for (const k of [...cells.keys()].sort()) {
   const m = (g) => med(u.map(g))
   console.log([k, `${v.length}/${all.length}`, f(m((r) => r.perS), 0), f(m((r) => r.cpuMsFrame), 3), f(m((r) => r.core)), f(m((r) => r.sysShare)), f(m((r) => r.minfltPerS), 0), f(m((r) => r.peakKb / 1024), 0), f(m((r) => r.serverCore)), f(m((r) => r.aheadMean), 0), f(m((r) => r.blockedShare)), all.map((r) => r.queueFull).join(','), f(m((r) => r.drops), 0), f(m((r) => r.db?.stmtPerFrame)), f(m((r) => r.db?.inFlight)), f(m((r) => r.db?.maxInFlight), 0), f(m((r) => r.db?.execMs), 3), f(m((r) => r.db?.gapP50Ms), 3), all.map((r) => r.db?.deadlocks ?? '-').join(',')].join(' | '))
 }
+for (const r of rows) if (r.enc || r.tags) console.log(`ENC ${r.program} size=${r.size} W=${r.backlog} rep=${r.rep} ${r.arm} rx=${r.rx} enc=${JSON.stringify(r.enc)}${r.tags ? ' tags=' + JSON.stringify(r.tags) : ''}`)
+// paired per rep: ours-quiet and ours-aa against ours, CPU ms a frame and frames a second
+for (const arm of ['ours-quiet', 'ours-aa']) for (const key of new Set(rows.map((r) => `${r.program}|${r.size}|${r.backlog}`))) {
+  const of = (a) => new Map(rows.filter((r) => r.ok && r.arm === a && `${r.program}|${r.size}|${r.backlog}` === key).map((r) => [r.rep, r]))
+  const base = of('ours'), other = of(arm)
+  for (const [name, g] of [['cpu ms/frame', (r) => r.cpuMsFrame], ['frames/s', (r) => r.perS], ['minflt/s', (r) => r.minfltPerS], ['peak kB', (r) => r.peakKb]]) {
+    const d = [...base].filter(([k]) => other.has(k)).map(([k, b]) => (g(other.get(k)) / g(b) - 1) * 100).sort((x, y) => x - y)
+    if (d.length) console.log(`PAIRED ${key} ${arm} vs ours ${name}: median ${med(d).toFixed(1)}% [${d[0].toFixed(1)}, ${d.at(-1).toFixed(1)}] n=${d.length}`)
+  }
+}

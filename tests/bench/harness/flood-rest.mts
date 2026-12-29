@@ -48,18 +48,21 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...(arm === 'ours-stat' ? { SCR_TEXT_DROP_STAT: '1' } : {}),
+    const env: NodeJS.ProcessEnv = { ...process.env, ...(arm === 'ours-quiet' ? OFF : {}), ...(arm === 'ours-stat' ? { SCR_TEXT_DROP_STAT: '1', SCR_HEAP_TRIM_STAT: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const app = node ? spawn(process.execPath, [...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(exe, [], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let full = 0, drops = 0, flooding = false
+    const tags: Record<string, number> = {}
+    const encCounts = (): Record<string, number> => ({ ...((globalThis as any).__labEnc ?? {}) })
     let listening = false, tail = '', window = ''
     for (const s of [app.stdout, app.stderr]) {
         let part = ''
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (flooding && l.startsWith('[') && !l.startsWith('[lib')) { const k = l.split(' ').slice(0, 2).join(' ').slice(0, 40); tags[k] = (tags[k] ?? 0) + 1 }
                 if (l.startsWith('[textdrop]')) { if (flooding && l.startsWith('[textdrop] drop')) drops++; continue }
                 if (/frame handler queue is full/.test(l)) full++
                 tail = (tail + l + '\n').slice(-4000)
@@ -154,6 +157,7 @@ async function run(arm: string) {
     const before = await received()
     let pushed = 0, blocked = 0
     flooding = true
+    const enc0 = encCounts()
     const t0 = performance.now(), end = t0 + SECS * 1000
     const measured = measure({ pid: app.pid, rx: () => rx, ahead: () => pushed - rx, srv: () => { const c = process.cpuUsage(); return (c.user + c.system) / 1000 }, db: await dbwatch(db), perfArm, out: `${OUT}/perf-${arm}-${SIZE}-${W}`, secs: SECS, node }).catch((e: any) => { console.log(`MEASUREFAIL ${e.message}`); return null })
     try {
@@ -168,12 +172,14 @@ async function run(arm: string) {
     if (!closed) { try { await until(async () => (await received()) - before >= pushed, 60000, 'all handled') } catch (e: any) { closed = e.message.slice(0, 160) } }
     const handled = (await received().catch(() => before)) - before
     flooding = false
+    const enc: Record<string, number> = {}
+    for (const [k, v] of Object.entries(encCounts())) if (v > (enc0[k] ?? 0)) enc[k] = v - (enc0[k] ?? 0)
     await req('POST', '/s/s1/shutdown').catch(() => {})
     for (let i = 0; i < 120 && exited === null; i++) await sleep(250)
     if (exited === null) app.kill('SIGTERM') // our own child
     await server.stop().catch(() => {})
     const ok = m !== null && (W === 0 || (full === 0 && !closed && handled === pushed))
-    console.log('F ' + JSON.stringify({ program: 'rest', size: SIZE, backlog: W, rep: REP, arm, ok, exited, rx: handled, receipts: rx, pushed, blockedShare: blocked / (SECS * 1000), queueFull: full, closed, drops: arm === 'ours-stat' ? drops : null, ...(m ?? {}) }))
+    console.log('F ' + JSON.stringify({ program: 'rest', size: SIZE, backlog: W, rep: REP, arm, ok, exited, rx: handled, receipts: rx, pushed, blockedShare: blocked / (SECS * 1000), queueFull: full, closed, drops: arm === 'ours-stat' ? drops : null, enc, ...(arm === 'ours-stat' ? { tags } : {}), ...(m ?? {}) }))
     if (!ok) { console.log(`INVALID arm=${arm} tail=${tail.slice(-800).replace(/\n/g, ' | ')}`); if (!perfArm) process.exitCode = 1 }
 }
 process.on('uncaughtException', (e) => { console.log(`UNCAUGHT ${e.message.slice(0, 200)}`) })
