@@ -45,7 +45,7 @@ if [ -n "${GROUP:-}" ]; then
   if [ "$program" = rest ]; then
     SCC_CLI=$(cli_of cand) INSTALL_ONLY=1 bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
     bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
-    ( cd "$TREE" && LAB_KIND=group REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+    ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
   fi
   export PLAIN_BIN=$o/messaging-$store-$BACKEND.bin; chmod +x "$PLAIN_BIN"
   $BENCH_NODE "$BENCH_DIR/harness/group.mjs" "$program" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}

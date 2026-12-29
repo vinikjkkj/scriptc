@@ -69,6 +69,10 @@ on:
         description: "Lab: take the binaries of this run of the same repository and build nothing"
         required: false
         default: ""
+      bin_art:
+        description: "Lab: <repo>:<artifact id> of a REST binary of main already built (docs/builds.md); nothing is built"
+        required: false
+        default: ""
       tag:
         description: Free text echoed in the run name
         required: false
@@ -112,7 +116,7 @@ jobs:
   build:
     name: build ${{ matrix.program }} ${{ matrix.side }}
     needs: plan
-    if: ${{ inputs.bin_run == '' }}
+    if: ${{ inputs.bin_run == '' && inputs.bin_art == '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -255,7 +259,7 @@ jobs:
         rep: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '[1]' || '[1,2,3]') }}
         gap: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["1000"]' || '["1000","5000"]') }}
         dir: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["send"]' || '["send","recv"]') }}
-        kind: [group]
+        kind: [group, perf]
     services:
       redis:
         image: redis:8
@@ -340,7 +344,23 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           perf --version
+      - name: REST binary of main from an earlier run (digest checked)
+        if: ${{ inputs.bin_art != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BIN_ART: ${{ inputs.bin_art }}
+        run: |
+          set -euo pipefail
+          repo=${BIN_ART%:*}; id=${BIN_ART##*:}
+          want=$(gh api "repos/$repo/actions/artifacts/$id" -q .digest)
+          d=$(mktemp -d); gh api "repos/$repo/actions/artifacts/$id/zip" > "$d/a.zip"
+          echo "artifact $repo $id digest $want got sha256:$(sha256sum < "$d/a.zip" | cut -d' ' -f1)"
+          [ "sha256:$(sha256sum < "$d/a.zip" | cut -d' ' -f1)" = "$want" ]
+          mkdir "$d/x"; unzip -q "$d/a.zip" -d "$d/x"; find "$d/x" -type f | sed "s|$d/x/||"
+          f=$(find "$d/x" -type f -name "zapo-rest-mysql-${{ inputs.backend }}.bin" | head -1); [ -n "$f" ]
+          mkdir -p bench-work/out/cand; cp "$f" "bench-work/out/cand/zapo-rest-mysql-${{ inputs.backend }}.bin"
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.bin_art == '' }}
         with:
           pattern: pace-${{ matrix.program }}-bin-*
           merge-multiple: true

@@ -2,7 +2,7 @@
  * One arm = one app process: pair a session, open established chats with 5 contacts (both sides past the pre-key stage), warm, then
  *   idle window (only the client's own keepalives), paced window (send = POST sendText and the contact decrypts it; recv = the contact sends),
  *   silent window. Arms are env switches of the same binary, plus Node. Env: ZAPO_FAKE_SERVER, REST_APPDIR, LAB_GAP, LAB_DIR, LAB_KIND (meas | ctl), REP. */
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -33,7 +33,8 @@ const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', S
 const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {} }
 
 async function run(arm: string) {
-    const control = (KIND === 'order' || KIND === 'group') && arm.endsWith('!')
+    const GROUP = KIND === 'group' || KIND === 'perf'
+    const control = (KIND === 'order' || GROUP) && arm.endsWith('!')
     if (control) arm = arm.slice(0, -1)
     const db = `zapo_rp_${arm}`
     const admin = await mysql.createConnection(dbcfg)
@@ -51,7 +52,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' ? [process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
+    const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' ? [process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     let counting = false
@@ -130,7 +131,7 @@ async function run(arm: string) {
     let recv = async (i: number) => { await peers[i % 5].sendConversation(`pace ${i}`); inbound++ }
     // LAB (ram10) KIND=group: one group of 256 members with two devices each; our sends go to the group (the first member decrypts each), eight members send in turn
     const enc: Record<string, number> = {}
-    if (KIND === 'group') {
+    if (GROUP) {
         server.onCapturedStanza((node: any) => {
             if (node.tag !== 'message') return
             const walk = (n: any): void => { if (n.tag === 'enc') enc[n.attrs.type] = (enc[n.attrs.type] ?? 0) + 1; if (Array.isArray(n.content)) n.content.forEach(walk) }
@@ -179,11 +180,13 @@ async function run(arm: string) {
     const idle1 = sample()
     map('idle')
 
-    if (KIND === 'order' || KIND === 'group') {
+    if (KIND === 'order' || GROUP) {
         const exeOf = cmd[0]!, bpfS = GAP >= 5000 ? 40 : 30
         const r: any = { msgs: 0, traffic: [], drops, silent: null }
         let n = 0, from = 0, fp: Promise<void> | null = null
         const winS2 = control ? 50 : GAP >= 5000 ? 150 : 100
+        const tool = KIND === 'perf' ? spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${OUT}/perf-${arm}.data`, '-p', String(app.pid)], { stdio: 'inherit' }) : null
+        if (tool) await sleep(1000)
         const a = meas(app.pid!)
         const timer = control ? null : setInterval(() => { r.traffic.push(emap(app.pid!, exeOf)) }, 5000)
         if (control) fp = faults(app.pid!, exeOf, OUT, bpfS, () => { counting = true; from = n }).then((c: any) => { counting = false; r.bpf = c; r.msgs = n - from })
@@ -191,19 +194,24 @@ async function run(arm: string) {
         firstContact = 0
         const encBefore = JSON.stringify(enc)
         const end = performance.now() + winS2 * 1000
-        while (performance.now() < end) { await (DIR === 'send' ? send(100 + n, KIND === 'group') : recv(100 + n)); n++; await sleep(GAP) }
+        while (performance.now() < end) { await (DIR === 'send' ? send(100 + n, GROUP) : recv(100 + n)); n++; await sleep(GAP) }
         if (timer) clearInterval(timer)
         const b = meas(app.pid!)
+        if (tool) {
+            tool.kill('SIGINT') // our own child
+            if (tool.exitCode === null && tool.signalCode === null) await new Promise((r) => tool.on('exit', r))
+            spawnSync('bash', ['-c', `perf script -i ${OUT}/perf-${arm}.data 2>/dev/null | gzip > ${OUT}/perf-${arm}-${DIR}-${GAP}-rep-${REP}.script.gz; rm ${OUT}/perf-${arm}.data`], { stdio: 'inherit' })
+        }
         if (!control) Object.assign(r, { msgs: n, sched: b.sched - a.sched, minflt: b.minflt - a.minflt, majflt: b.majflt - a.majflt, peak: b.hwm })
         if (fp) await fp
-        if (!control) { await sleep(KIND === 'group' ? 60000 : 10000); r.silent = emap(app.pid!, exeOf); r.peak = meas(app.pid!).hwm }
+        if (!control) { await sleep(GROUP ? 60000 : 10000); r.silent = emap(app.pid!, exeOf); r.peak = meas(app.pid!).hwm }
         const delivered = DIR === 'recv' ? (await received()) - before : n
         await req('POST', '/s/s1/shutdown').catch(() => {})
         for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
         if (exited === null) app.kill('SIGTERM') // our own child
         await server.stop()
         report(`rest ${DIR} ${GAP} rep=${REP} ${arm}`, r)
-        if (KIND === 'group') {
+        if (GROUP) {
             const s = [...lat].sort((x, y) => x - y)
             console.log(`LAT rest ${DIR} ${GAP} rep=${REP} ${arm}: p50=${s[Math.floor(s.length / 2)] ?? '-'} p99=${s[Math.floor(s.length * 0.99)] ?? '-'} n=${s.length}`)
             console.log(`ENC rest ${DIR} ${GAP} rep=${REP} ${arm}: before=${encBefore} after=${JSON.stringify(enc)}`)
@@ -254,8 +262,8 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'train' ? ['train'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'train' ? ['train'] : KIND === 'perf' ? ['plain', 'node'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-for (const a of REP % 2 || KIND === 'order' || KIND === 'group' ? arms : [...arms].reverse()) runs.push(await run(a))
+for (const a of REP % 2 || KIND === 'order' || KIND === 'group' || KIND === 'perf' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)
