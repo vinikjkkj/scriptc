@@ -1,5 +1,5 @@
 name: bench
-run-name: bench codec-flood ${{ inputs.tag }}
+run-name: bench codec-flood-sqlite ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
@@ -49,13 +49,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Fetch viewlayout's REST binaries (zapo-org run 52589443164)
+      - name: Fetch viewlayout's sqlite binaries (zapo-org run 52553532147)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          gh api repos/zapo-org/scriptc/actions/artifacts/18175143186/zip > a.zip
-          gh api repos/zapo-org/scriptc/actions/artifacts/18175143186 -q .digest; sha256sum a.zip
+          gh api repos/zapo-org/scriptc/actions/artifacts/18161198280/zip > a.zip
+          gh api repos/zapo-org/scriptc/actions/artifacts/18161198280 -q .digest; sha256sum a.zip
           unzip -q -o a.zip -d art
           find art -name '*.bin' | xargs ls -l
       - name: Measure
@@ -64,11 +64,11 @@ jobs:
           LAB_BACKLOG: ${{ matrix.backlog || 2000 }}
           REP: ${{ matrix.rep || 10 }}
           LAB_ARMS: base,h,e,base2,node
-        run: bash tests/bench/harness/codec-job.sh "$GITHUB_WORKSPACE/art"
+        run: bash tests/bench/harness/codec-msg-job.sh "$GITHUB_WORKSPACE/art"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: codec-res-pre
+          name: codecq-res-pre
           path: bench-work/result/result.txt
           if-no-files-found: ignore
           retention-days: 7
@@ -115,13 +115,13 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Fetch viewlayout's REST binaries (zapo-org run 52589443164)
+      - name: Fetch viewlayout's sqlite binaries (zapo-org run 52553532147)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          gh api repos/zapo-org/scriptc/actions/artifacts/18175143186/zip > a.zip
-          gh api repos/zapo-org/scriptc/actions/artifacts/18175143186 -q .digest; sha256sum a.zip
+          gh api repos/zapo-org/scriptc/actions/artifacts/18161198280/zip > a.zip
+          gh api repos/zapo-org/scriptc/actions/artifacts/18161198280 -q .digest; sha256sum a.zip
           unzip -q -o a.zip -d art
           find art -name '*.bin' | xargs ls -l
       - name: Measure
@@ -130,11 +130,11 @@ jobs:
           LAB_BACKLOG: ${{ matrix.backlog || 2000 }}
           REP: ${{ matrix.rep || 10 }}
           LAB_ARMS: base,h,e,base2,node
-        run: bash tests/bench/harness/codec-job.sh "$GITHUB_WORKSPACE/art"
+        run: bash tests/bench/harness/codec-msg-job.sh "$GITHUB_WORKSPACE/art"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: codec-res-${{ matrix.backlog }}-${{ matrix.rep }}
+          name: codecq-res-${{ matrix.backlog }}-${{ matrix.rep }}
           path: bench-work/result/result.txt
           if-no-files-found: ignore
           retention-days: 7
@@ -149,6 +149,6 @@ jobs:
           sparse-checkout: tests/bench/harness
       - uses: actions/download-artifact@v4
         with:
-          pattern: codec-res-*
+          pattern: codecq-res-*
           path: res
       - run: node tests/bench/harness/codec-collect.mjs res
