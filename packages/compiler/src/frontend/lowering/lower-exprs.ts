@@ -964,7 +964,7 @@ export function webCryptoGlobalDestructure(L: Lowerer, decl: ts.VariableDeclarat
   if (stdlibGlobalNameOf(L, decl.initializer) !== "globalThis") return false;
   const sym = L.checker.getSymbolAtLocation(el.name);
   if (sym === undefined) return false;
-  L.stdlibGlobalAliases.set(sym, "crypto");
+  L.noteStdlibGlobalAlias(sym, "crypto");
   return true;
 }
 /** WebCrypto members with no lowering are refused at COMPILE time, by name.

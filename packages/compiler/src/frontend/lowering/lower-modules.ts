@@ -1514,7 +1514,7 @@ export function collectJsonRequires(L: Lowerer, parts: FileParts[]): void {
               L.unsupported("SC1012", decl.name, "reassigned require() of a JSON module");
             }
             L.globalsBySymbol.set(sym, g);
-            L.jsonBindingTypes.set(sym, docType);
+            L.noteJsonBinding(sym, docType);
             continue;
           }
           if (!ts.isObjectBindingPattern(decl.name)) continue;
@@ -1543,7 +1543,7 @@ export function collectJsonRequires(L: Lowerer, parts: FileParts[]): void {
             const fg = { id: `%g.jsonreq.${L.globalsList.length}`, name: elName.text, type: mapped, mutable: false };
             L.globalsBySymbol.set(sym, fg);
             L.globalsList.push(fg);
-            L.jsonBindingTypes.set(sym, fieldType);
+            L.noteJsonBinding(sym, fieldType);
             const entry = parts.find((p) => L.fileTag.get(p.sf) === "")?.sf ?? parts[0]!.sf;
             const actions = L.jsonEntryInitActions.get(entry) ?? [];
             L.jsonEntryInitActions.set(entry, actions);
