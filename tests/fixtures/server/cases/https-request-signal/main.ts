@@ -29,9 +29,16 @@ const ca = readFileSync("tests/fixtures/server/certs/ca.pem");
 
 let served = 0;
 
+// resolved by the server when /slow arrives, so the mid-flight abort follows the request and not a clock
+let slowSeen: () => void = () => {};
+const slowArrived = new Promise<void>((resolve) => {
+  slowSeen = () => resolve();
+});
+
 const secure = https.createServer({ cert, key }, (req, res) => {
   served++;
   if (req.url === "/slow") {
+    slowSeen();
     setTimeout(() => {
       res.writeHead(200);
       res.end("late");
@@ -76,7 +83,7 @@ async function main(port: number): Promise<void> {
   // 1. mid-flight, on a fully established TLS connection
   const a = new AbortController();
   const midFlight = probe(port, "/slow", a.signal, -1);
-  await wait(120);
+  await slowArrived;
   a.abort();
   const one = await midFlight;
   console.log("mid-flight:", one.kind, one.detail);
