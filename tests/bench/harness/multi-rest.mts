@@ -86,6 +86,14 @@ async function run(arm: string) {
         }
         return out
     }
+    /* every prepared statement the server holds for the app: text -> [executions, rows returned], cumulative */
+    const prepared = async () => {
+        const out: Record<string, [number, number]> = {}
+        if (!spy) return out
+        const [rows] = await spy.query('SELECT p.SQL_TEXT AS t, p.COUNT_EXECUTE AS n, p.SUM_ROWS_SENT AS r FROM performance_schema.prepared_statements_instances p JOIN performance_schema.threads h ON h.THREAD_ID = p.OWNER_THREAD_ID WHERE h.PROCESSLIST_DB = ?', [db])
+        for (const row of rows as any[]) { const c = (out[kindOf(String(row.t))] ??= [0, 0]); c[0] += Number(row.n); c[1] += Number(row.r) }
+        return out
+    }
     const add = (to: Record<string, [number, number]>, from: Record<string, [number, number]>) => { for (const k in from) { const c = (to[k] ??= [0, 0]); c[0] += from[k]![0]; c[1] += from[k]![1] } }
     const wire = async () => {
         if (!spy) return { sent: 0, received: 0 }
@@ -139,7 +147,7 @@ async function run(arm: string) {
         await sleep(30000)
         const idle1 = sample()
         const idleKinds = await statements()
-        const linesAt = { ...lines }, wire0 = await wire()
+        const linesAt = { ...lines }, wire0 = await wire(), prep0 = await prepared()
         const kinds: Record<string, [number, number]> = {}
         firstContact = 0
         const before = sessions.map((s) => (DIR === 'send' ? s.sent : s.recv))
@@ -163,6 +171,8 @@ async function run(arm: string) {
         await allIn()
         add(kinds, await statements())
         const wire1 = await wire()
+        const prep1 = await prepared()
+        if (spy) for (const k in prep1) { const n = prep1[k]![0] - (prep0[k]?.[0] ?? 0), r = prep1[k]![1] - (prep0[k]?.[1] ?? 0); if (n !== 0) console.log(`P ${N}x${PEERS} ${DIR} ${arm} msgs=${WIN} n=${n} rows=${r} :: ${k}`) }
         const linesEnd = { ...lines }
         const quiet0 = sample()
         await sleep(60000)
