@@ -716,6 +716,10 @@ void *scr_cyc_alloc_k(size_t size, uint32_t kind);
     scr_cyc_alloc_k((size), scr_ck_); \
   })
 void scr_cyc_free(void *obj); /* frees the block, header included */
+/* A module binding that is never assigned holds `obj` (NULL and immortals are ignored) until exit: the collector does not walk through it
+ * (scr_cycle.c, "pinned nodes"). scr_cyc_unpin_all runs before the globals are released. */
+void scr_cyc_pin(void *obj);
+void scr_cyc_unpin_all(void);
 
 /* RC hooks for cycle-headered types. on_release: rc was decremented and
  * stayed above zero — buffer the object as a possible cycle root (may run
