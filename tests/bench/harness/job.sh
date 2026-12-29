@@ -61,6 +61,7 @@ if [ "$program" = rest ]; then
     o=$BENCH_WORK/out/$side
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="$(plant_of $side)" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o"
     note_build "$side" $? "$o/zapo-rest-mysql-$BACKEND.build.log"
+    grep -h "^CALLREUSE" "$o/zapo-rest-mysql-$BACKEND.build.log" || echo "CALLREUSE none"
     [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ] && arms+=("$side:$o/zapo-rest-mysql-$BACKEND.bin")
     if [ "$LAYOUT" = order ] && [ -f "$o/zapo-rest-mysql-$BACKEND.bin" ]; then
       SCC_CLI=$(cli_of $side) EXTRA_ARGS="--layout-profile" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -prof
@@ -94,6 +95,7 @@ for side in "${sides[@]}"; do
     suffix=""; [ "$v" = census ] && suffix="-census"
     SCC_CLI=$(cli_of $side) EXTRA_ARGS="$(plant_of $side)" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" "$v"
     note_build "$side/$v" $? "$o/messaging-$store-$BACKEND$suffix.build.log"
+    grep -h "^CALLREUSE" "$o/messaging-$store-$BACKEND$suffix.build.log" || echo "CALLREUSE none"
     f=$o/messaging-$store-$BACKEND$suffix.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side$suffix:$f"); }
   done
   plain=$o/messaging-$store-$BACKEND.bin
