@@ -151,18 +151,42 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     exit $rc
   fi
   if [ "$driver" = zapo-proxy114longmy ]; then
-    # does resident memory level off: the shipped build, one peer identity, no media, 200 rounds
-    export ZAPO_ROUNDS=200 ZAPO_CASES="5:1024" ZAPO_CUT_EVERY=0 ZAPO_NO_MEDIA=1 ZAPO_SAME_PEER=1 ZAPO_LONG=1
-    gcc -O2 -fPIC -shared -o "$out/mi.so" "$here/zapo-proxy/mi.c" -lpthread || exit 1
-    run() { ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server "$@" ); }
+    # many sessions in one process: silence and one message a second, 1, 5 and 20 sessions
+    one() { # <arm> <n> <store> <client command...>
+      local arm=$1 n=$2 store=$3; shift 3
+      ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server MANY_ARM=$arm MANY_N=$n ZAPO_STORE=$store MANY_OUT="$out/$arm-$n-$store" timeout 600 node --no-warnings --import tsx "$here/zapo-proxy/peer-many.mts" "$@" ) 2> "$out/$arm-$n-$store.err" | tee "$out/$arm-$n-$store.out" | grep -E '^(WIN|STAT|DONE|FAILED|STDERR) '
+    }
+    ours() { one "$1" "$2" "$3" "$bin"; }
+    theirs() { one node "$1" "$2" node --no-warnings "$here/$entry"; }
+    rep=${ZAPO_REP#?}
     case "$ZAPO_REP" in
-      direct) run ZAPO_KINDS=bare ZAPO_MI_SO="$out/mi.so" timeout 1750 node --no-warnings --import tsx "$scenario" "$bin" > "$out/$driver.out" 2> "$out/$driver.err" ;;
-      connect) run ZAPO_KINDS=https ZAPO_MI_SO="$out/mi.so" timeout 1750 node --no-warnings --import tsx "$scenario" "$bin" > "$out/$driver.out" 2> "$out/$driver.err" ;;
-      node) run ZAPO_KINDS=bare timeout 1750 node --no-warnings --import tsx "$scenario" node --no-warnings "$here/$entry" > "$out/$driver.out" 2> "$out/$driver.err" ;;
+      m*) store=mysql ;;
+      s*) store=memory ;;
     esac
-    echo "exit=$?"
-    grep -E '^(CLASS|MAP|ERRORS) ' "$out/$driver.err"
-    grep -E '^==|proxy|after every' "$out/$driver.out" | head
+    if [ "$ZAPO_REP" = stat ]; then
+      export MANY_STAT=1
+      for store in mysql memory; do
+        for n in 1 5 20; do
+          MANY_TOOL= ours stat "$n" "$store"
+          MANY_PACED_S=60 MANY_TOOL=strace ours strace "$n" "$store"
+          MANY_TOOL=perf ours perf "$n" "$store"
+        done
+      done
+      cd "$out"
+      for f in *.strace; do echo "=== $f"; head -30 "$f"; done
+      for f in *.perf; do
+        echo "=== $f by shared object"
+        sudo perf report -i "$f" --no-children --sort dso -g none 2>/dev/null | grep -v '^#' | grep . | head -5
+        echo "=== $f by symbol"
+        sudo perf report -i "$f" --no-children --percent-limit 1.5 --sort dso,sym -g none 2>/dev/null | grep -v '^#' | grep . | head -40
+        sudo rm -f "$f"
+      done
+      exit 0
+    fi
+    for n in $(printf '1\n5\n20\n' | if [ "$rep" = 2 ]; then tac; else cat; fi); do
+      if [ $((rep % 2)) = 1 ]; then ours ours "$n" "$store"; theirs "$n" "$store"; else theirs "$n" "$store"; ours ours "$n" "$store"; fi
+      [ "$n" = 5 ] && ours ours-aa "$n" "$store"
+    done
     exit 0
   fi
   case "$entry" in
