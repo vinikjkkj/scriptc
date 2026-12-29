@@ -110,7 +110,8 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 }
 const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
-const order = REP % 2 ? arms : [...arms].reverse()
+// rotated by rep: over 9 reps and 3 arms every arm runs in every position three times
+const turn = (REP - 1) % arms.length, order = [...arms.slice(turn), ...arms.slice(0, turn)]
 const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
