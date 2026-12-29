@@ -61,15 +61,6 @@ assert-fences.ts:28:29 - error SC2020: 'assert.deepStrictEqual of 'unknown' and 
 
   hint: the unknown boundary cannot carry the Buffer-vs-Uint8Array brand Node compares — narrow the unknown side to a typed array and compare those
 
-assert-fences.ts:31:1 - error SC2020: 'assert.deepStrictEqual of 'number[]' and 'string[]' values' is part of the standard library types but has no scriptc lowering yet
-
-  30 | 
-  31 | assert.deepStrictEqual([1, 2], ["a", "b"]); // different static types
-     | ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-  32 | assert.deepStrictEqual([new Uint8Array([1])], [new Uint8Array([1])]); // NESTED typed arrays fence (no brand in the element type)
-
-  hint: deep equality lowers when both sides have the SAME static type — annotate or narrow one side
-
 assert-fences.ts:32:1 - error SC2020: 'assert.deepStrictEqual of 'Uint8Array[]' values' is part of the standard library types but has no scriptc lowering yet
 
   31 | assert.deepStrictEqual([1, 2], ["a", "b"]); // different static types

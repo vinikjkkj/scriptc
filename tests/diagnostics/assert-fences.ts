@@ -28,7 +28,7 @@ assert.strictEqual(unk, { n: 1 }); // strict + composite static side: reference 
 assert.deepStrictEqual(unk, new Uint8Array([1])); // bytes static side: the dyn copy cannot carry the brand
 assert.deepStrictEqual(unk, new Map<string, number>()); // not dyn-convertible
 
-assert.deepStrictEqual([1, 2], ["a", "b"]); // different static types
+// Two plain-data static types lower (corpus 28246); the pairs below keep the refusal.
 assert.deepStrictEqual([new Uint8Array([1])], [new Uint8Array([1])]); // NESTED typed arrays fence (no brand in the element type)
 class Point {
   x: number;
