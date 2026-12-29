@@ -114,7 +114,7 @@ if [ "${AA:-0}" = 1 ]; then
   b=$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin; [ -f "$b" ] || { echo "AA without a base binary"; exit 1; }
   cp "$b" "$BENCH_WORK/out/base/base2.bin"; chmod +x "$BENCH_WORK/out/base/base2.bin"; arms+=("base2:$BENCH_WORK/out/base/base2.bin")
 fi
-if [ "${PEAK:-0}" = 1 ]; then RAN=1; $BENCH_NODE "$BENCH_DIR/harness/peak.mjs" "$store" "$REPS" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}; fi
+if [ "${PEAK:-0}" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/peak.mjs" "$store" "$REPS" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}; fi
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
 [ "${IR:-0}" != 0 ] && flags+=(--ir "$IR")
