@@ -13948,6 +13948,7 @@ export class Lowerer {
         if (why === null && !this.viewIsSafe({ kind: "record", shapeId: x }, { kind: "record", shapeId: w }, to, plan, true)) why = "unsafe-cyclic";
         if (why !== null) { fail(why); continue; }
         ok++;
+        say(`OK converted=${converted.map((c) => c.name).join("+")}${tag()}`);
         for (const c of converted) {
           const zs = [...onward(w)];
           const direct = zs.some((z) => writes.get(z)?.has(c.name));
