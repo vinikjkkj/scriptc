@@ -10046,7 +10046,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         // TypeError-shaped, path-annotated string. The dyn temp is BORROWED;
         // the result joins the frame BEFORE the pending check so an unwind
         // releases the dummy (NULL for refcounted targets) harmlessly.
-        return dynCheckOn(E, e, E.emitExpr(e.value));
+        // A plain local is read where it lives: no check can rebind it, so the retain and release around the check are not needed.
+        return dynCheckOn(E, e, emitBorrowedLocal(E, e.value, []));
       }
       case "yieldExpr": {
         // Park the operand in the generator's OUT slot (moved in, typed by

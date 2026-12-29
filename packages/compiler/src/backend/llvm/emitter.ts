@@ -12728,7 +12728,7 @@ export class LlEmitter {
         // path-annotated TypeError. The dyn temp is BORROWED; the result
         // joins the frame BEFORE the pending check so an unwind releases
         // the dummy harmlessly.
-        const dynV = this.emitExpr(e.value);
+        const dynV = this.emitBorrowedLocal(e.value, []); // emit-exprs.ts: a plain local is read where it lives
         const helper = this.dyn.dynCheckHelper(e.type);
         const ty = this.llType(e.type);
         // a connect option: the message names it (scr_dyn_check_fail reads the leading \001)
