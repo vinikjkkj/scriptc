@@ -2556,6 +2556,8 @@ static void scr_text_drop_run(double now, long flt);
  * resident before a drop (SCR_LAB_POP=1). Not for landing. */
 static void scr_lab_record(void);
 static void scr_lab_wake(void);
+static bool scr_lab_why(void);
+static void scr_lab_segments(const char *at);
 static double scr_lab_romq(double ms);
 static double scr_lab_t0(void);
 static void scr_lab_end(const char *what, double t0, size_t a, size_t b);
@@ -2594,6 +2596,7 @@ static void scr_text_drop_run(double now, long flt) {
   bool stat = scr_td_stat;
   size_t before = stat ? scr_text_scan(false) : 0;
   scr_lab_record();
+  if (scr_lab_why()) fprintf(stderr, "[why] t=%.0f textdrop\n", scr_now_ms());
   double lab0 = scr_lab_t0();
   size_t maps = scr_text_scan(true);
   scr_lab_end("textdrop", lab0, maps, 0);
@@ -2683,6 +2686,7 @@ static double scr_rom_quiet_ms(void) { return SCR_IDLE_COLLECT_MS * (double)(1u 
 static void scr_rom_drop(double now) {
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
   scr_lab_record();
+  scr_lab_segments("romdrop");
   double lab0 = scr_lab_t0();
   (void)dl_iterate_phdr(scr_rom_object, &pg);
   scr_lab_end("romdrop", lab0, 0, 0);
@@ -2781,6 +2785,39 @@ static double scr_lab_romq(double ms) {
   static double q = -1;
   if (q < 0) q = (double)scr_text_env_num("SCR_LAB_ROMQ", 0);
   return q > ms ? q : ms;
+}
+/* LAB: SCR_LAB_WHY=1 prints what ended each sleep and, at each quiet drop, the pages each read-only segment holds. */
+static bool scr_lab_why(void) {
+  static int on = -1;
+  return scr_lab_flag(&on, "SCR_LAB_WHY");
+}
+static int scr_lab_seg_line(struct dl_phdr_info *o, size_t size, void *data) {
+  (void)size;
+  int fd = *(int *)data;
+  uintptr_t pg = 4096;
+  const char *name = o->dlpi_name != NULL && o->dlpi_name[0] != '\0' ? strrchr(o->dlpi_name, '/') : NULL;
+  for (unsigned i = 0; i < o->dlpi_phnum; i++) {
+    const ElfW(Phdr) *ph = &o->dlpi_phdr[i];
+    if (ph->p_type != PT_LOAD || (ph->p_flags & PF_W) != 0) continue;
+    uintptr_t lo = ((uintptr_t)o->dlpi_addr + ph->p_vaddr + pg - 1) & ~(pg - 1), hi = ((uintptr_t)o->dlpi_addr + ph->p_vaddr + ph->p_filesz) & ~(pg - 1);
+    size_t n = hi > lo ? (hi - lo) / pg : 0, present = 0;
+    uint64_t e[512];
+    for (size_t at = 0; at < n; at += 512) {
+      size_t k = n - at < 512 ? n - at : 512;
+      if (pread(fd, e, k * 8, (off_t)((lo / pg + at) * 8)) != (ssize_t)(k * 8)) break;
+      for (size_t j = 0; j < k; j++) present += e[j] >> 63;
+    }
+    fprintf(stderr, "[why] seg %s %c pages=%zu present=%zu\n", name != NULL ? name + 1 : "exe", (ph->p_flags & PF_X) != 0 ? 'x' : 'r', n, present);
+  }
+  return 0;
+}
+static void scr_lab_segments(const char *at) {
+  if (!scr_lab_why()) return;
+  int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return;
+  fprintf(stderr, "[why] t=%.0f %s\n", scr_now_ms(), at);
+  (void)dl_iterate_phdr(scr_lab_seg_line, &fd);
+  close(fd);
 }
 static void scr_lab_populate(void) {
   if (!scr_lab_pending) return;
@@ -4742,7 +4779,11 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       double wait = due > now ? due - now : 0;
       if (wait > 1e9) wait = 1e9; /* poll takes int ms */
 #if defined(__linux__) && defined(__GLIBC__)
-      if (poll(fds, (nfds_t)nfds, (int)(wait + 0.999)) > 0) { scr_lab_wake(); scr_lab_populate(); }
+      int lab_n = poll(fds, (nfds_t)nfds, (int)(wait + 0.999));
+      if (lab_n > 0) { scr_lab_wake(); scr_lab_populate(); }
+      if (scr_lab_why())
+        fprintf(stderr, "[why] t=%.0f wake fds=%d wait=%.0f quiet=%d idle=%d timer=%d net=%d pool=%d kids=%d ev=%d\n", scr_now_ms(), lab_n, wait, due == quiet_due,
+                due == idle_due, scr_ntimers > 0 && due == scr_timers[0].deadline_ms, nfds > 0 && net && fds[evw ? nev : 0].revents != 0, pool, kids, evw);
 #else
       (void)poll(fds, (nfds_t)nfds, (int)(wait + 0.999));
 #endif
