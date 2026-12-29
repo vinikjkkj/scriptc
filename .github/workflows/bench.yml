@@ -179,6 +179,7 @@ jobs:
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
+          WT_BASE_DIR: ${{ inputs.base != '' && format('{0}/wt-base', github.workspace) || '' }}
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
@@ -202,9 +203,12 @@ jobs:
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
         rep: [1, 2, 3]
-        gap: ["1000"]
-        dir: [send]
-        kind: [ctl]
+        gap: ["1000", "5000"]
+        dir: [send, recv]
+        kind: [final]
+        exclude:
+          - { program: rest, gap: "5000" }
+          - { program: messaging-mysql, gap: "1000" }
     services:
       redis:
         image: redis:8
