@@ -94,3 +94,70 @@ describe.skipIf(!linux)("a record of identical members converts through one loop
     }, 600_000);
   }
 });
+
+// A literal that COMPLETES a required member leaves it unwritten: the converter tests that member's bit before it reads the slot. The test is part of the
+// member's block, so the loop has to read the bit from its table row. Rows: absent members, a member inherited through the prototype, a failing member
+// that names its own key, a getter that throws in the middle of the record.
+function completed(members: number): string {
+  const L: string[] = [];
+  const names = Array.from({ length: members }, (_, i) => `c${i}`);
+  L.push("interface Cell { code: number; label: string }");
+  L.push("function mk(i: number): Cell { return { code: i * 3 + 1, label: 'cell' + i }; }");
+  L.push(`type Name = ${names.map((n) => `'${n}'`).join(" | ")};`);
+  L.push(`const names: Name[] = [${names.map((n) => `'${n}'`).join(", ")}];`);
+  L.push("const bag = {} as Record<Name, Cell>;");
+  L.push("for (let i = 0; i < names.length; i++) if (i !== 3 && i !== 13) bag[names[i]!] = mk(i);");
+  L.push("function through(x: unknown): unknown { return x; }");
+  L.push("const u = through(bag);");
+  L.push("console.log(Object.keys(u as object).join(','));");
+  L.push("console.log(JSON.stringify(u));");
+  L.push("console.log('c3' in (u as object), 'c4' in (u as object));");
+  L.push("const src = JSON.parse(JSON.stringify(bag));");
+  L.push("delete src.c5;");
+  L.push("const child = Object.assign(Object.create({ c5: mk(500) }), src);");
+  L.push("function check(doc: unknown): string { try { const w = doc as Record<Name, Cell>; const v = through(w) as object; return 'ok ' + w.c5.code + ' ' + Object.keys(v).length + ' ' + ('c5' in v) + ' ' + JSON.stringify(v).length; } catch (e) { return (e as Error).message; } }");
+  L.push("console.log(check(child));");
+  L.push("const bad = JSON.parse(JSON.stringify(src)); bad.c5 = mk(5); bad.c7.code = 'x'; console.log(check(bad));");
+  L.push("const boom = JSON.parse(JSON.stringify(src)); boom.c5 = mk(5);");
+  L.push("Object.defineProperty(boom, 'c9', { enumerable: true, get() { throw new Error('getter of c9'); } });");
+  L.push("console.log(check(boom));");
+  return L.join("\n") + "\n";
+}
+
+describe.skipIf(!linux)("a record with completed members converts through the field loop too", () => {
+  beforeAll(() => {
+    for (const k of keys) saved[k] = process.env[k];
+    process.env["SCRIPTC_CACHE_DIR"] = mkdtempSync(join(tmpdir(), "scriptc-fieldloop-cache-"));
+  });
+  afterAll(() => {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+
+  for (const backend of ["c", "llvm"] as const) {
+    test(`${backend}: the loop is emitted and answers as the unrolled code does`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), `scriptc-fieldloop-done-${backend}-`));
+      writeFileSync(join(dir, "m.ts"), completed(40));
+      const node = execFileSync(process.execPath, ["--experimental-strip-types", join(dir, "m.ts")], { encoding: "utf8" });
+
+      const on = await build(dir, "on", backend, undefined);
+      const off = await build(dir, "off", backend, "0");
+      if (backend === "c") {
+        expect(off.text, "the program must really arm the completion guard").toContain("the completed literal may never have written this slot");
+        expect(on.text, "no loop over the guarded members").toContain("[sc_e->byte] & sc_e->bit)) { /* the completed literal");
+      } else {
+        expect(on.text).toContain("@sc_ft_");
+      }
+      expect(on.text.length).toBeLessThan(off.text.length);
+
+      const gotOn = execFileSync(on.bin, [], { encoding: "utf8" });
+      const gotOff = execFileSync(off.bin, [], { encoding: "utf8" });
+      expect(gotOn).toBe(gotOff);
+      expect(gotOn.split("\n").slice(0, 3).join("\n")).toBe(node.split("\n").slice(0, 3).join("\n"));
+      expect(gotOn).toContain("$.c7.code");
+      expect(gotOn).toContain("getter of c9");
+    }, 600_000);
+  }
+});

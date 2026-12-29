@@ -4041,33 +4041,33 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
               d.push(`    }`);
               d.push(`  }`);
             }
-            if (liveBit) {
-              const m = `v->${OWNMASK_MEMBER}`;
-              d.splice(
-                liveAt,
-                0,
-                `  if (!(${m}[0] & ${OWNMASK_COMPLETED}) || (${m}[${liveBit.byte}] & ${liveBit.bit})) { /* ${f.name}: the completed literal may never have written this slot */`,
-              );
+            // The completion guard, and its spelling in a field loop (field-loop.ts): the same test with the bit read from the table row.
+            const guardLine = (at: string, on: string, who: string): string =>
+              `  if (!(v->${OWNMASK_MEMBER}[0] & ${OWNMASK_COMPLETED}) || (v->${OWNMASK_MEMBER}[${at}] & ${on})) { /* ${who}the completed literal may never have written this slot */`;
+            const guard = liveBit ? guardLine(String(liveBit.byte), String(liveBit.bit), `${f.name}: `) : null;
+            if (guard !== null) {
+              d.splice(liveAt, 0, guard);
               d.push(`  }`);
             }
             {
               const mm = `v->${OWNMASK_MEMBER}`;
               const member = mangleField(f.name);
-              fieldBlocks.push(
-                liveBit
-                  ? null
-                  : {
-                      start: blockStart,
-                      end: d.length,
-                      base: "v",
-                      member,
-                      fieldRef: `v->${member}`,
-                      keyLit,
-                      keyLen,
-                      own: bit ?? null,
-                      ownForms: bit ? [{ text: `${mm}[${bit.byte}] & ${bit.bit}`, make: (e: string) => `${mm}[${e}->byte] & ${e}->bit` }] : [],
-                    },
-              );
+              // The guard form comes first: it contains the own-mask test's text.
+              const guardForms = guard === null ? [] : [{ text: guard, make: (e: string) => guardLine(`${e}->byte`, `${e}->bit`, "") }];
+              fieldBlocks.push({
+                start: blockStart,
+                end: d.length,
+                base: "v",
+                member,
+                fieldRef: `v->${member}`,
+                keyLit,
+                keyLen,
+                own: bit ?? null,
+                ownForms: [
+                  ...guardForms,
+                  ...(bit ? [{ text: `${mm}[${bit.byte}] & ${bit.bit}`, make: (e: string) => `${mm}[${e}->byte] & ${e}->bit` }] : []),
+                ],
+              });
             }
           }
           compressFieldRuns(d, fieldBlocks);

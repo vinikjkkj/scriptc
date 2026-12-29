@@ -3815,12 +3815,12 @@ export class LlDyn {
             B.line(`${notC} = icmp eq i8 ${lcm}, 0`);
             const lbp = B.tmp();
             B.line(
-              `${lbp} = getelementptr inbounds %${struct}, ptr %v, i64 0, i32 ${ownMaskSlotIndex(shape)}, i64 ${liveBit.byte}`,
+              `${lbp} = getelementptr inbounds %${struct}, ptr %v, i64 0, i32 ${ownMaskSlotIndex(shape)}, i64 ${acc.byte(liveBit)}`,
             );
             const lbv = B.tmp();
             B.line(`${lbv} = load i8, ptr ${lbp}`);
             const lan = B.tmp();
-            B.line(`${lan} = and i8 ${lbv}, ${liveBit.bit}`);
+            B.line(`${lan} = and i8 ${lbv}, ${acc.bit(liveBit)}`);
             const lset = B.tmp();
             B.line(`${lset} = icmp ne i8 ${lan}, 0`);
             const live = B.tmp();
@@ -4006,12 +4006,11 @@ export class LlDyn {
           bit: (b) => String(b.bit),
         });
         // A member is INTERCHANGEABLE with its neighbours when nothing below depends on it but its operands: not an accessor, an internal slot, a symbol
-        // key, a function (its box helper is named by the member) or one that tests the completion bit; then its handling is decided by its type and by
+        // key or a function (its box helper is named by the member); then its handling is decided by its type and by
         // whether it owns an own-mask bit, which is the signature. (The C twin compares the emitted text of the blocks instead: field-loop.ts.)
         const memberSig = (f: { name: string; type: IrType }): string | null => {
           if (accProps.has(f.name) && !byName.has(f.name)) return null;
           if (internal.has(f.name) || f.name.startsWith("__@") || f.type.kind === "func") return null;
-          if (shape.reqabsent === true && maskKeyBit(shape, f.name) !== null) return null;
           return `${typeKey(f.type)}|${maskKeyBit(shape, f.name) === null ? "n" : "m"}`;
         };
         const emitMemberLoop = (fs: { name: string; type: IrType }[]): void => {
