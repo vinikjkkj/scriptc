@@ -6187,6 +6187,7 @@ ScrDyn *scr_dyn_proto_get(const ScrDyn *d, const char *key, size_t key_len);
  * the record exists, so neither holds a place to run a getter that
  * throws -- and both would run it a SECOND time, which JS does not. */
 ScrDyn *scr_dyn_obj_data_get(const ScrDyn *d, const char *key, size_t key_len);
+bool scr_dyn_is_ctor_instance(const ScrDyn *d); /* built by `new F()` for a plain function F */
 /* The record BUILDER's read for a member that can hold a function: the
  * same walk, +1, and an INHERITED callable comes back BOUND to `d`.
  * A record field is a COPY, so the receiver link JS keeps implicitly
