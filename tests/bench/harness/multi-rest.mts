@@ -19,13 +19,17 @@ const N = Number(process.env.LAB_N ?? 1)
 const DIR = process.env.LAB_DIR ?? 'send'
 const REP = Number(process.env.REP ?? 1)
 const WIN = Number(process.env.LAB_WIN_S ?? 240)
-const PEERS = 5
+const PEERS = Number(process.env.LAB_PEERS ?? 5)
+const MODE = process.env.LAB_MODE ?? 'time'
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const within = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> => Promise.race([p, sleep(ms).then(() => { throw new Error(`${what}: not within ${ms} ms`) })]) as Promise<T>
 
 const mysql = createRequire(APPDIR + '/package.json')('mysql2/promise')
 const dbcfg = { host: '127.0.0.1', port: 3306, user: 'root', password: '' }
-const ENVS: Record<string, Record<string, string>> = { shipped: {}, shipped2: {}, drop0: { SCR_TEXT_DROP: '0' }, node: {} }
+const STAT = MODE === 'count' ? { SCR_TEXT_DROP_STAT: '1', SCR_HEAP_TRIM_STAT: '1', SCR_IDLE_COLLECT_STAT: '1' } : {}
+const ENVS: Record<string, Record<string, string>> = { shipped: STAT, shipped2: {}, drop0: { SCR_TEXT_DROP: '0' }, node: {} }
+/* one statement's kind: its text with every value cut off */
+const kindOf = (t: string) => t.replace(/\s+/g, ' ').replace(/x?'(?:[^'\\]|\\.|'')*'/gi, '?').replace(/\b\d+(\.\d+)?\b/g, '?').replace(/\?( ?, ?\?)+/g, '?+').replace(/(\([^()]*\))( ?, ?\1)+/g, '$1+').slice(0, 220)
 
 async function run(arm: string) {
     const db = `zapo_mr_${arm}`
@@ -45,7 +49,12 @@ async function run(arm: string) {
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const app = arm === 'node' ? spawn(process.execPath, [join(APPDIR, 'zapo-rest-mysql.ts')], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(exe, [], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = ''
-    for (const s of [app.stdout, app.stderr]) s!.on('data', (d: Buffer) => { tail = (tail + d.toString()).slice(-4000); if (tail.includes('store    : ready')) listening = true })
+    const lines: Record<string, number> = {}
+    for (const s of [app.stdout, app.stderr]) s!.on('data', (d: Buffer) => {
+        const t = d.toString()
+        for (const m of t.matchAll(/^\[(textdrop|romdrop|heaptrim\] window|idlecollect)/gm)) { const k = m[1]!.replace('] window', ''); lines[k] = (lines[k] ?? 0) + 1 }
+        tail = (tail + t).slice(-4000); if (tail.includes('store    : ready')) listening = true
+    })
     let exited: number | string | null = null
     app.on('exit', (c, s) => { exited = c ?? s })
     const req = async (method: string, path: string, body?: unknown): Promise<any> => {
@@ -60,7 +69,29 @@ async function run(arm: string) {
         for (const t of readdirSync(`/proc/${app.pid}/task`)) { try { ns += Number(readFileSync(`/proc/${app.pid}/task/${t}/schedstat`, 'utf8').split(' ')[0]) } catch {} }
         const status = readFileSync(`/proc/${app.pid}/status`, 'utf8')
         const get = (k: string) => Number(new RegExp(`^${k}:\\s+(\\d+)`, 'm').exec(status)?.[1] ?? NaN)
-        return { sched: ns / 1e6, rss: get('VmRSS'), hwm: get('VmHWM') }
+        const stat = readFileSync(`/proc/${app.pid}/stat`, 'utf8')
+        return { sched: ns / 1e6, rss: get('VmRSS'), hwm: get('VmHWM'), minflt: Number(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[7]) }
+    }
+    const spy = MODE === 'count' ? await mysql.createConnection(dbcfg) : null
+    if (spy) await spy.query("UPDATE performance_schema.setup_consumers SET ENABLED='YES' WHERE NAME='events_statements_history_long'")
+    /* the app's statements since the last call: kind -> [executions, rows returned] */
+    const statements = async () => {
+        const out: Record<string, [number, number]> = {}
+        if (!spy) return out
+        const [rows] = await spy.query('SELECT EVENT_NAME AS e, SQL_TEXT AS t, ROWS_SENT AS r FROM performance_schema.events_statements_history_long WHERE CURRENT_SCHEMA = ?', [db])
+        await spy.query('TRUNCATE performance_schema.events_statements_history_long')
+        for (const row of rows as any[]) {
+            const k = `${String(row.e).replace('statement/', '')} ${row.t === null ? '' : kindOf(String(row.t))}`
+            const c = (out[k] ??= [0, 0]); c[0]++; c[1] += Number(row.r)
+        }
+        return out
+    }
+    const add = (to: Record<string, [number, number]>, from: Record<string, [number, number]>) => { for (const k in from) { const c = (to[k] ??= [0, 0]); c[0] += from[k]![0]; c[1] += from[k]![1] } }
+    const wire = async () => {
+        if (!spy) return { sent: 0, received: 0 }
+        const [rows] = await spy.query("SELECT s.VARIABLE_NAME AS n, SUM(s.VARIABLE_VALUE) AS v FROM performance_schema.status_by_thread s JOIN performance_schema.threads t USING (THREAD_ID) WHERE t.PROCESSLIST_DB = ? AND s.VARIABLE_NAME IN ('Bytes_sent','Bytes_received') GROUP BY s.VARIABLE_NAME", [db])
+        const get = (n: string) => Number((rows as any[]).find((r) => r.n === n)?.v ?? 0)
+        return { sent: get('Bytes_received'), received: get('Bytes_sent') } // as the app sees them
     }
     try {
         await until(() => listening, 120000, 'store ready')
@@ -99,10 +130,17 @@ async function run(arm: string) {
         await allIn()
         for (const s of sessions) if ((await req('GET', `/s/${s.id}/health`)).connection.connected !== true) throw new Error(`${s.id} not connected`)
         console.log(`PREFLIGHT ${arm} n=${N}: ${sessions.length} sessions paired, each sent ${sessions.map((s) => s.sent).join(',')} and received ${sessions.map((s) => s.recv).join(',')}`)
+        const warm = await statements()
+        if (spy && Object.keys(warm).length === 0) throw new Error('statement capture is empty after the warm-up')
         await sleep(10000)
+        await statements()
+        const linesIdle0 = { ...lines }
         const idle0 = sample()
         await sleep(30000)
         const idle1 = sample()
+        const idleKinds = await statements()
+        const linesAt = { ...lines }, wire0 = await wire()
+        const kinds: Record<string, [number, number]> = {}
         firstContact = 0
         const before = sessions.map((s) => (DIR === 'send' ? s.sent : s.recv))
         const a = sample()
@@ -114,6 +152,7 @@ async function run(arm: string) {
             const wait = t0 + n * 1000 - performance.now()
             if (wait > 0) await sleep(wait)
             const k = n % N, p = Math.floor(n / N) % PEERS
+            if (spy && n > 0) add(kinds, await statements())
             await (DIR === 'send' ? send(k, p, 100 + n) : recv(k, p, 100 + n))
         }
         const rest = t0 + WIN * 1000 - performance.now()
@@ -122,20 +161,29 @@ async function run(arm: string) {
         const wall = (performance.now() - t0) / 1000
         clearInterval(timer)
         await allIn()
+        add(kinds, await statements())
+        const wire1 = await wire()
+        const linesEnd = { ...lines }
+        const quiet0 = sample()
         await sleep(60000)
         const after = sample()
+        if (spy) {
+            const per = (o: Record<string, number>, p: Record<string, number>) => Object.fromEntries(['textdrop', 'romdrop', 'heaptrim', 'idlecollect'].map((k) => [k, (o[k] ?? 0) - (p[k] ?? 0)]))
+            console.log('C ' + JSON.stringify({ n: N, peers: PEERS, dir: DIR, arm, msgs: n, kinds, idleKinds, sentBytes: wire1.sent - wire0.sent, receivedBytes: wire1.received - wire0.received, minflt: b.minflt - a.minflt, idleLines: per(linesAt, linesIdle0), winLines: per(linesEnd, linesAt), quietLines: per(lines, linesEnd) }))
+            await spy.end()
+        }
         const spread = sessions.map((s, k) => (DIR === 'send' ? s.sent : s.recv) - before[k]!)
         await req('POST', '/s/s1/shutdown').catch(() => {})
         for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
         const valid = exited === 0 && firstContact === 0 && Math.max(...spread) - Math.min(...spread) <= 1 && spread.reduce((x, y) => x + y, 0) === n && wall < WIN * 1.02
         console.log(`SPREAD ${arm} n=${N}: ${spread.join(',')}`)
-        console.log(`R n=${N} dir=${DIR} rep=${REP} arm=${arm} cpuMsg=${((b.sched - a.sched) / n).toFixed(3)} idleMsMin=${((idle1.sched - idle0.sched) * 2).toFixed(0)} rssTraffic=${Math.round(rss.reduce((x, y) => x + y, 0) / rss.length)} rssSilent=${after.rss} peak=${after.hwm} msgs=${n} wall=${wall.toFixed(1)} valid=${valid ? 1 : 0}`)
+        console.log(`R n=${N} peers=${PEERS} dir=${DIR} rep=${REP} arm=${arm} cpuMsg=${((b.sched - a.sched) / n).toFixed(3)} idleMsMin=${((idle1.sched - idle0.sched) * 2).toFixed(0)} quietMsMin=${(after.sched - quiet0.sched).toFixed(0)} minfltMsg=${((b.minflt - a.minflt) / n).toFixed(1)} rssTraffic=${Math.round(rss.reduce((x, y) => x + y, 0) / rss.length)} rssSilent=${after.rss} peak=${after.hwm} msgs=${n} wall=${wall.toFixed(1)} valid=${valid ? 1 : 0}`)
         if (!valid) { console.log(`INVALID exit=${exited} firstContact=${firstContact}`); process.exitCode = 1 }
     } finally {
         if (exited === null) app.kill('SIGTERM') // our own child
         await server.stop()
     }
 }
-const all = (process.env.LAB_ARMS ?? 'shipped,shipped2,drop0,node').split(',')
+const all = (process.env.LAB_ARMS ?? 'shipped,node').split(',')
 for (let i = 0; i < all.length; i++) await run(all[(i + REP - 1) % all.length]!)
 process.exit(process.exitCode ?? 0)
