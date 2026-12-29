@@ -23,7 +23,9 @@ test("pgo reuse probe", () => {
   for (const backend of ["c", "llvm"]) {
     const dir = mkdtempSync(join(tmpdir(), "scriptc-pgoreuse-"));
     writeFileSync(join(dir, "app.ts"), SRC);
-    const env = { ...process.env, CRCACHE: "1", SCRIPTC_CACHE_DIR: join(dir, "cache"), SCRIPTC_PHASE_TIMING: "1" };
+    const env: NodeJS.ProcessEnv = { ...process.env, CRCACHE: "1", SCRIPTC_CACHE_DIR: join(dir, "cache") };
+    delete env["SCRIPTC_NO_CACHE"];
+    console.log("CRENV", Object.keys(process.env).filter((n) => n.startsWith("SCRIPTC_")).join(","));
     for (const args of [["--pgo-run", "{bin}", "--pgo-no-signal"], []]) {
       const start = Date.now();
       const r = spawnSync(process.execPath, [cli, "build", "app.ts", "--backend", backend, "-o", "app.bin", ...args], { cwd: dir, env, encoding: "utf8" });
