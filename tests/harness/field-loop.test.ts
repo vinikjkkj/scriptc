@@ -114,12 +114,13 @@ function completed(members: number): string {
   L.push("console.log('c3' in (u as object), 'c4' in (u as object));");
   L.push("const src = JSON.parse(JSON.stringify(bag));");
   L.push("delete src.c5;");
-  L.push("const child = Object.assign(Object.create({ c5: mk(500) }), src);");
+  L.push("const child = Object.create({ c5: mk(500) });");
+  L.push("for (const k of Object.keys(src)) child[k] = src[k];");
   L.push("function check(doc: unknown): string { try { const w = doc as Record<Name, Cell>; const v = through(w) as object; return 'ok ' + w.c5.code + ' ' + Object.keys(v).length + ' ' + ('c5' in v) + ' ' + JSON.stringify(v).length; } catch (e) { return (e as Error).message; } }");
   L.push("console.log(check(child));");
   L.push("const bad = JSON.parse(JSON.stringify(src)); bad.c5 = mk(5); bad.c7.code = 'x'; console.log(check(bad));");
   L.push("const boom = JSON.parse(JSON.stringify(src)); boom.c5 = mk(5);");
-  L.push("Object.defineProperty(boom, 'c9', { enumerable: true, get() { throw new Error('getter of c9'); } });");
+  L.push("delete boom.c9; Object.defineProperty(boom, 'c9', { enumerable: true, get() { throw new Error('getter of c9'); } });");
   L.push("console.log(check(boom));");
   return L.join("\n") + "\n";
 }
@@ -182,7 +183,7 @@ function mixedKinds(members: number): string {
   L.push("const d1 = JSON.parse(base); d1.m20.c = 1; d1.m22.b = 2; console.log(check(d1));");
   L.push("const d2 = JSON.parse(base); delete d2.m31; d2.m33.a = 'x'; console.log(check(d2));");
   L.push("const d3 = JSON.parse(base); d3.m7 = null; console.log(check(d3));");
-  L.push("const d4 = JSON.parse(base); d4.m12.a = 'x'; Object.defineProperty(d4, 'm9', { enumerable: true, get() { throw new Error('getter of m9'); } }); console.log(check(d4));");
+  L.push("const d4 = JSON.parse(base); d4.m12.a = 'x'; delete d4.m9; Object.defineProperty(d4, 'm9', { enumerable: true, get() { throw new Error('getter of m9'); } }); console.log(check(d4));");
   return L.join("\n") + "\n";
 }
 
