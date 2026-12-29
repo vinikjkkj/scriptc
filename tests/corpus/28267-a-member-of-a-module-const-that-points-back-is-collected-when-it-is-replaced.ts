@@ -8,7 +8,9 @@ let sum = 0
 function once(i: number): void {
   holder.cur = { back: holder, buf: Buffer.alloc(256 * 1024, i & 255), n: i }
   holder.deep.cur = { back: holder, buf: Buffer.alloc(256 * 1024, i & 255), n: i + 1 }
-  dynHolder.cur = { back: dynHolder, buf: Buffer.alloc(512 * 1024, i & 255), n: i + 2 }
+  const item: any = { back: null, buf: Buffer.alloc(512 * 1024, i & 255), n: i + 2 }
+  item.back = dynHolder
+  dynHolder.cur = item
   sum += holder.cur.back.deep.cur!.n + holder.cur.buf[1]! + dynHolder.cur.back.cur.n
 }
 let i = 0
