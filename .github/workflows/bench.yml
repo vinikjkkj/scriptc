@@ -89,5 +89,6 @@ jobs:
           path: |
             bench-work/fp/*.log
             bench-work/fp/prof/
+            bench-work/fp/gap.cpuprofile
           if-no-files-found: ignore
           retention-days: 7

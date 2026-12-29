@@ -103,5 +103,20 @@ case "$kind" in
       SCRIPTC_PHASE_TIMES=$O/$a.phases.jsonl SCRIPTC_CACHE_DIR=$O/cache-$a "${pl[@]}" node "${NODEF[@]}" "$(cli "$t")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/$a.log" 2>&1
       echo "arm $a rc=$?"; grep -E '^LABSTOP' "$O/$a.log" | head -1; ledger $a
     done ;;
+  gap) # buildgap: the stretch between emission and clang. REP 1 = no cache (what a user runs by default), REP 2 = with SCRIPTC_CACHE_DIR
+    lane=nocache; [ "${REP:-1}" = 2 ] && lane=cache
+    # an untimed frontend pass fetches the provenance sources first
+    FEONLY=1 SCRIPTC_NO_CACHE=1 node "${NODEF[@]}" --import "$H/preload.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/warm.bin" > "$O/warm.log" 2>&1
+    echo "warm rc=$?"
+    for prof in 1 0; do
+      out=$O/out; rm -rf "$out" "$O/cache"; mkdir -p "$out"
+      if [ $lane = cache ]; then export SCRIPTC_CACHE_DIR=$O/cache; unset SCRIPTC_NO_CACHE; else export SCRIPTC_NO_CACHE=1; fi
+      GAP_PROFILE=$prof GAP_PLANT_MS=$((prof * 5000)) GAP_OUT=$O/gap.cpuprofile node "${NODEF[@]}" --trace-gc --import "$H/gap.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$out/x.bin" > "$O/gap$prof.log" 2>&1
+      echo "gap prof=$prof rc=$?"
+      grep -E '^(GAPMARK|GAPSTRETCH)' "$O/gap$prof.log" | sed "s/^/$program $BE $lane prof=$prof /"
+      sed -n '/^GAPGC-WINDOW-OPEN/,/^GAPGC-WINDOW-CLOSE/p' "$O/gap$prof.log" | sed "s/^/$program $BE $lane prof=$prof /"
+      (cd "$out" && find . -type f -printf '%p %s\n' | LC_ALL=C sort | sed "s/^/GAPFILE /")
+    done
+    python3 "$H/gapreport.py" "$O/gap.cpuprofile" "$program/$BE/$lane" ;;
   *) echo "unknown kind $kind"; exit 2 ;;
 esac
