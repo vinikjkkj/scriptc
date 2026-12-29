@@ -28,8 +28,11 @@ async function main(): Promise<void> {
   const [reg2, pk2, has2, ts2] = await Promise.all([getReg(false), getPK(false), hasKeys(), rotTs(false)]);
   console.log(reg2, pk2, has2, ts2);
   // rejeicao: a primeira NO TEMPO
-  const slow = async (): Promise<Reg> => { await new Promise((r) => setTimeout(r, 30)); throw new Error("slow"); };
-  const fast = async (): Promise<PK> => { await new Promise((r) => setTimeout(r, 5)); throw new Error("fast"); };
+  /* slow cannot reject before fast has: it waits for a timer that only fast starts */
+  let release: () => void = () => {};
+  const gate = new Promise<void>((r) => { release = r; });
+  const slow = async (): Promise<Reg> => { await gate; throw new Error("slow"); };
+  const fast = async (): Promise<PK> => { await new Promise((r) => setTimeout(r, 5)); setTimeout(() => release(), 5); throw new Error("fast"); };
   try { await Promise.all([slow(), fast()]); } catch (e) { console.log("rejeitou com:", e instanceof Error ? e.message : "?"); }
 }
 void main();
