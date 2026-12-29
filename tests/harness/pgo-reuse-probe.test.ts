@@ -16,6 +16,8 @@ console.log("done", acc);
 `;
 
 test("pgo reuse probe", () => {
+  const apt = spawnSync("sudo", ["apt-get", "install", "-y", "lld"], { encoding: "utf8" });
+  console.log("CRTOOL apt", apt.status, apt.stdout.split("\n").at(-2));
   for (const tool of [["ld", "--version"], ["ld.lld", "--version"], ["clang", "--version"]]) {
     const r = spawnSync(tool[0]!, tool.slice(1), { encoding: "utf8" });
     console.log("CRTOOL", tool[0], r.error ? r.error.message : r.stdout.split("\n")[0]);
