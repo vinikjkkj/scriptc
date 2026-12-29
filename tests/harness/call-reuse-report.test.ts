@@ -44,13 +44,36 @@ describe("call reuse report", () => {
   test("report refuses a loop that jumps out to an outer label", async () => {
     const lines = await report("28373-every-way-out-of-a-loop-with-equal-calls");
     expect(sites(lines, "miss").filter((l) => l.includes("jumps out to the label"))).toHaveLength(1);
-    expect(sites(lines, "qualifies").length).toBeGreaterThan(0);
+    expect(sites(lines, "qualifies")).toHaveLength(3); // break and continue, return, throw
+  });
+  // rows that guard something other than the key: each one's site, or the reason it has none, so that a wider rule cannot pass in silence
+  test.each([
+    ["28355-a-call-that-threw-is-called-again", "the loop also does libCall dyn.keySet"],
+    ["28357-b-a-captured-variable-changes-between-equal-calls", "not a direct call"],
+    ["28364-c-a-closure-in-a-result-keeps-its-own-counter", "an element leaves through a dynInvoke"],
+    ["28374-a-loop-with-equal-calls-that-waits-between-them", "the loop also does"],
+  ])("report finds no site in %s", async (row, why) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(0);
+    expect(sites(lines, "miss")).toHaveLength(1);
+    expect(sites(lines, "miss")[0]).toContain(why);
+  });
+  test.each([
+    "28356-b-the-argument-object-changes-between-equal-calls",
+    "28363-c-a-buffer-in-a-result-is-written-by-its-reader",
+    "28367-d-strings-are-compared-by-content",
+    "28375-an-array-in-a-result-is-written-by-its-reader",
+    "28376-a-closure-that-counts-is-called-through-a-result",
+    "28377-a-call-that-throws-inside-the-loop-body",
+  ])("report has a site in %s", async (row) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(1);
   });
   test("report keys an argument read by name on those values", async () => {
     const lines = await report("28371-the-hinted-integer-shape-gives-the-same-values");
     expect(sites(lines, "qualifies")[0]).toMatch(/key=\[value,fields\((columnType,flags|flags,columnType)\)\]/);
   });
-  test.each(["28359-c-two-equal-calls-give-two-objects", "28360-c-a-write-to-one-result-does-not-reach-another", "28361-c-equal-results-are-two-members-of-a-set", "28362-c-a-callback-that-receives-a-result-writes-it", "28374-a-loop-with-equal-calls-that-waits-between-them"])("report misses %s", async (row) => {
+  test.each(["28359-c-two-equal-calls-give-two-objects", "28360-c-a-write-to-one-result-does-not-reach-another", "28361-c-equal-results-are-two-members-of-a-set", "28362-c-a-callback-that-receives-a-result-writes-it"])("report misses %s", async (row) => {
     const lines = await report(row);
     expect(sites(lines, "qualifies")).toHaveLength(0);
     expect(sites(lines, "miss")).toHaveLength(1);

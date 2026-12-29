@@ -12,7 +12,7 @@ function broken(src) {
     if (i === 1) continue;
     out[i] = conv(src[i]);
   }
-  return [out[0].v, out[2].v, out[3] === undefined].join();
+  return out[0].v + out[2].v + out.length;
 }
 
 function returned(src) {
@@ -28,11 +28,11 @@ function thrown(src) {
   const out = new Array(src.length);
   try {
     for (let i = 0; i < src.length; i++) {
-      if (i === 2) throw new Error('out at ' + out[1].v);
+      if (i === 2) throw 'out at ' + out[1].v;
       out[i] = conv(src[i]);
     }
   } catch (e) {
-    return e.message;
+    return e;
   }
   return 'end';
 }

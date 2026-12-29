@@ -432,7 +432,7 @@ function findSites(mod: IrModule, report: string[]): Site[] {
       const collect = (list: IrStmt[]): void => {
         for (const s of list) {
           const v = storedValue(s);
-          if (v !== null && (v.value.kind === "call" || (unwrap(v.value)?.kind ?? "").endsWith("Call"))) found.push({ list, store: s });
+          if (v !== null && (v.value.kind === "call" || ["call", "callValue", "dynCall"].includes(unwrap(v.value)?.kind ?? ""))) found.push({ list, store: s });
           if (!LOOPS.has(s.kind)) for (const l of lists(s)) collect(l);
         }
       };
