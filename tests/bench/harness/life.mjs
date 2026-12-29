@@ -141,7 +141,7 @@ async function run(arm, cmd, env) {
             const dbs = mems.filter((l) => l.startsWith('LABMEM db='))
             s.sq_conns = dbs.length
             for (const k of ['cache', 'schema', 'stmt']) s[`sq_${k}`] = dbs.reduce((t, l) => t + Number(new RegExp(` ${k}=(\\d+)`).exec(l)?.[1] ?? 0), 0)
-            if ([1, 15, 30].includes(cycle)) for (const l of mems) if (l !== 'LABMEM done') console.log(`LABMEMAT cycle=${cycle} ${l.slice(7)}`)
+            if ([1, 15, 30, 60, 90].includes(cycle)) for (const l of mems) if (l !== 'LABMEM done') console.log(`LABMEMAT cycle=${cycle} ${l.slice(7)}`)
           }
         }
         // the same quiet point sampled again later, nothing sent to the program: a delayed return shows here
