@@ -188,6 +188,12 @@ export function computeMayThrow(mod: IrModule): { fns: Set<string>; indirect: bo
           // ladder on either form — seed both.
           f.throws = true;
           break;
+        case "dynHasKey":
+          // `in` runs a Proxy's `has` trap, which may throw.
+        case "recordView":
+          // A struct view over a source with a member that has no dynamic form has no object to answer: it throws.
+          f.throws = true;
+          break;
         case "dynMapNew":
           // A seed entry that is not an entry object is V8's catchable
           // TypeError (and iterating a non-iterable seed is another).
