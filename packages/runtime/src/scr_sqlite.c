@@ -1397,3 +1397,23 @@ ScrDyn *scr_sqlite_pragma(ScrSqliteDb *db, const ScrStr *source, bool simple) {
   scr_sqlite_stmt_release(st);
   return out;
 }
+
+#include <unistd.h>
+/* LAB: the engine's own counters of every live connection (MEMSTATUS is off, so only the per-connection ones exist). */
+void scr_lab_sqlite_dump(void) {
+  int i = 0;
+  for (ScrSqliteDb *d = scr_sqlite_live; d != NULL; d = d->lnext, i++) {
+    if (d->h == NULL) continue;
+    int cache = 0, schema = 0, stmt = 0, look = 0, spill = 0, hit = 0, miss = 0, hi = 0;
+    sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_USED, &cache, &hi, 0);
+    sqlite3_db_status(d->h, SQLITE_DBSTATUS_SCHEMA_USED, &schema, &hi, 0);
+    sqlite3_db_status(d->h, SQLITE_DBSTATUS_STMT_USED, &stmt, &hi, 0);
+    sqlite3_db_status(d->h, SQLITE_DBSTATUS_LOOKASIDE_USED, &look, &hi, 0);
+    sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_SPILL, &spill, &hi, 0);
+    sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_HIT, &hit, &hi, 0);
+    sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_MISS, &miss, &hi, 0);
+    char b[256];
+    int n = snprintf(b, sizeof b, "LABMEM db=%d cache=%d schema=%d stmt=%d lookaside_slots=%d hit=%d miss=%d spill=%d\n", i, cache, schema, stmt, look, hit, miss, spill);
+    if (n > 0 && write(2, b, (size_t)n) < 0) return;
+  }
+}

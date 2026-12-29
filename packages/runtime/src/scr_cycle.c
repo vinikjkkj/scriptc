@@ -2563,10 +2563,47 @@ static void scr_lab_sig(int sig) {
   { extern void scr_lab_parked_dump(void) __attribute__((weak)); if (scr_lab_parked_dump) scr_lab_parked_dump(); }
   scr_lab_say("done", pass, freed);
 }
+#if defined(__GLIBC__) /* LAB: the allocator's and the engine's own figures on SIGPWR; nothing is collected. Sent only while the program sleeps idle. */
+#include <malloc.h>
+#include <stdlib.h>
+#include <string.h>
+static void scr_lab_mem_sig(int sig) {
+  (void)sig;
+  struct mallinfo2 m = mallinfo2();
+  char b[256];
+  int n = snprintf(b, sizeof b, "LABMEM malloc arena=%zu mmapped=%zu inuse=%zu free=%zu top=%zu freechunks=%zu\n", m.arena, m.hblkhd, m.uordblks, m.fordblks, m.keepcost, m.ordblks);
+  if (n > 0 && write(2, b, (size_t)n) < 0) return;
+  { extern void scr_lab_sqlite_dump(void) __attribute__((weak)); if (scr_lab_sqlite_dump) scr_lab_sqlite_dump(); }
+  { /* the largest free classes by total bytes, from the allocator's own report */
+    char *x = NULL; size_t len = 0; FILE *f = open_memstream(&x, &len);
+    if (f != NULL) {
+      malloc_info(0, f); fclose(f);
+      size_t top[12][4] = {{0}};
+      for (char *p = x; p != NULL && (p = strstr(p, " from=")) != NULL; p++) {
+        size_t from, to, total, count;
+        if (sscanf(p, " from=\"%zu\" to=\"%zu\" total=\"%zu\" count=\"%zu\"", &from, &to, &total, &count) != 4) continue;
+        int low = 0;
+        for (int i = 1; i < 12; i++) if (top[i][2] < top[low][2]) low = i;
+        if (total > top[low][2]) { top[low][0] = from; top[low][1] = to; top[low][2] = total; top[low][3] = count; }
+      }
+      for (int i = 0; i < 12; i++) {
+        if (top[i][2] == 0) continue;
+        n = snprintf(b, sizeof b, "LABMEM class from=%zu to=%zu total=%zu count=%zu\n", top[i][0], top[i][1], top[i][2], top[i][3]);
+        if (n > 0 && write(2, b, (size_t)n) < 0) break;
+      }
+      free(x);
+    }
+  }
+  if (write(2, "LABMEM done\n", 12) < 0) return;
+}
+#endif
 void scr_lab_collect_install(void) {
   static int once;
   if (once) return;
   once = 1;
   if (getenv("SCR_LAB_COLLECT") != NULL) signal(SIGURG, scr_lab_sig);
+#if defined(__GLIBC__)
+  if (getenv("SCR_LAB_MEM") != NULL) signal(SIGPWR, scr_lab_mem_sig);
+#endif
 }
 #endif
