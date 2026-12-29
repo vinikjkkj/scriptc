@@ -5532,7 +5532,7 @@ const getterDefinesBySf = new WeakMap<ts.SourceFile, Map<string, CjsGetterDefine
  * file by name, each list in statement order. A pure function of the parse, so
  * it is read once per file: it is asked for every export name and every export
  * assignment, and walking all the statements per question is quadratic in a
- * large module. */
+ * large module. A replaced tree is a new SourceFile, so it is read again. */
 export function cjsTopLevelGetterDefines(sf: ts.SourceFile): ReadonlyMap<string, readonly CjsGetterDefine[]> {
   let byName = getterDefinesBySf.get(sf);
   if (byName === undefined) {
