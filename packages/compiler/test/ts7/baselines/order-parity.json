@@ -22435,6 +22435,138 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28350-a-conversion-that-runs-a-tostring-happens-on-every-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28350-a-conversion-that-runs-a-tostring-happens-on-every-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28351-a-getter-on-an-argument-gives-a-new-value-each-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28351-a-getter-on-an-argument-gives-a-new-value-each-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28352-a-replaced-method-counts-every-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28352-a-replaced-method-counts-every-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28353-a-element-getter-reassigns-module-state-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28353-a-element-getter-reassigns-module-state-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28354-a-callee-that-writes-older-state-runs-every-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28354-a-callee-that-writes-older-state-runs-every-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28355-a-call-that-threw-is-called-again.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28355-a-call-that-threw-is-called-again.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28356-b-the-argument-object-changes-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28356-b-the-argument-object-changes-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28357-b-a-captured-variable-changes-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28357-b-a-captured-variable-changes-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28358-b-two-arguments-equal-in-the-properties-of-one-path.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28358-b-two-arguments-equal-in-the-properties-of-one-path.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28359-c-two-equal-calls-give-two-objects.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28359-c-two-equal-calls-give-two-objects.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28360-c-a-write-to-one-result-does-not-reach-another.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28360-c-a-write-to-one-result-does-not-reach-another.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28361-c-equal-results-are-two-members-of-a-set.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28361-c-equal-results-are-two-members-of-a-set.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28362-c-a-callback-that-receives-a-result-writes-it.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28362-c-a-callback-that-receives-a-result-writes-it.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28363-c-a-buffer-in-a-result-is-written-by-its-reader.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28363-c-a-buffer-in-a-result-is-written-by-its-reader.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28364-c-a-closure-in-a-result-keeps-its-own-counter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28364-c-a-closure-in-a-result-keeps-its-own-counter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28365-d-minus-zero-is-not-zero.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28365-d-minus-zero-is-not-zero.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28366-d-a-number-a-string-and-the-empty-string-are-three-keys.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28366-d-a-number-a-string-and-the-empty-string-are-three-keys.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28367-d-strings-are-compared-by-content.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28367-d-strings-are-compared-by-content.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28368-e-an-indirect-call-to-a-function-with-an-effect.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28368-e-an-indirect-call-to-a-function-with-an-effect.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28369-e-an-indirect-call-to-a-native-function.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28369-e-an-indirect-call-to-a-native-function.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28370-e-a-marked-function-that-calls-an-unmarked-one.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28370-e-a-marked-function-that-calls-an-unmarked-one.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28371-the-hinted-integer-shape-gives-the-same-values.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28371-the-hinted-integer-shape-gives-the-same-values.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js": {
    "order": [
     "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js"
