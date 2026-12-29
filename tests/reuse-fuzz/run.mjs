@@ -9,7 +9,8 @@ import { execFile } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import path from "node:path";
-import { genProgram, MUTANTS, usesEngine, usesTs } from "./gen.mjs";
+import { genProgram, MUTANTS, SHAPES_FROM, usesEngine, usesTs } from "./gen.mjs";
+import { GATE } from "./shapes.mjs";
 
 const argv = process.argv.slice(2);
 const opt = (name, dflt) => {
@@ -82,6 +83,8 @@ const totals = [0, 0, 0];
 const hits = new Set();
 const fired = new Set();
 const realHits = new Map();
+const looked = new Set();
+const built = new Set();
 const tagsOf = new Map();
 const misses = new Map();
 async function nodeRun({ ts, seeds }, mode) {
@@ -115,6 +118,26 @@ async function standin() {
   process.exit(bad === 0 ? 0 : 1);
 }
 
+/* What the run really reached, per tag, and why it is red when it reached too little. Counted over the seeds whose pass-on program ran. */
+function coverage() {
+  const by = new Map();
+  for (const s of all) for (const t of tagsOf.get(s) ?? []) (by.get(t) ?? by.set(t, []).get(t)).push(s);
+  const count3 = (l) => [l.filter((s) => built.has(s)).length, l.filter((s) => looked.has(s)).length, l.filter((s) => realHits.has(s)).length];
+  console.log("COVERAGE tag | seeds | built and run | with a lookup | with a real hit");
+  for (const [t, l] of [...by].sort()) console.log(`  COVER ${t} | ${l.length} | ${count3(l).join(" | ")}`);
+  const red = [];
+  for (const [t, l] of by) if (count3(l)[0] === 0) red.push(`${t}: refused or unrun in every one of its ${l.length} seeds`);
+  if (from >= SHAPES_FROM) {
+    for (const [t, mode, min] of GATE) {
+      const got = count3(by.get(t) ?? [])[mode === "hit" ? 2 : 1];
+      if (got < min) red.push(`${t}: ${got} seeds with a ${mode === "hit" ? "real hit" : "lookup"}, ${min} needed`);
+    }
+  }
+  console.log(`GATE ${red.length === 0 ? "GREEN" : `RED, ${red.length} lines`}`);
+  for (const line of red) console.log(`  GATE ${line}`);
+  return red;
+}
+
 /** Builds and runs `seeds`; calls differ(seed, reason) for every seed unlike Node, refused(seed, reason) for every seed that does not build. */
 async function compiled({ ts, seeds }, backend, env, differ, refused) {
   if (seeds.length === 0) return;
@@ -140,6 +163,8 @@ async function compiled({ ts, seeds }, backend, env, differ, refused) {
     const r = await sh(bin, [String(s + 1)], env, 30_000);
     const st = /callreuse: find=(\d+) hit=(\d+) store=(\d+)/.exec(r.stderr);
     if (st !== null) {
+      built.add(s);
+      if (Number(st[1]) > 0) looked.add(s);
       for (let k = 0; k < 3; k++) totals[k] += Number(st[k + 1]);
       if (Number(st[2]) > 0) realHits.set(s, (realHits.get(s) ?? 0) + Number(st[2]));
     }
@@ -203,8 +228,9 @@ async function main() {
     console.log(`SEEDS WITH REAL HITS ${realHits.size} of ${count}`);
   }
   if (totals[0] !== 0) console.log(`RUNTIME COUNTERS find=${totals[0]} hit=${totals[1]} store=${totals[2]}`);
-  writeFileSync(path.join(work, "result.json"), JSON.stringify({ from, count, backends, refusals, main, only, fired: [...fired], hits: [...hits], realHits: [...realHits], tags: [...tagsOf] }, null, 1));
-  process.exit(only.length === 0 ? 0 : 1);
+  const red = passEnv === null ? [] : coverage();
+  writeFileSync(path.join(work, "result.json"), JSON.stringify({ from, count, backends, refusals, main, only, fired: [...fired], hits: [...hits], realHits: [...realHits], tags: [...tagsOf], looked: [...looked], built: [...built], gate: red }, null, 1));
+  process.exit(only.length !== 0 ? 1 : red.length !== 0 ? 3 : 0);
 }
 
 await (argv.includes("--standin") ? standin() : main());
