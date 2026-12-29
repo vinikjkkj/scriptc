@@ -39,7 +39,7 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
     k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"; mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
-    for a in b c g h e; do
+    for a in g ab h; do
       cp /tmp/lab-keep/* "$o"/
       python3 -I "$BENCH_DIR/harness/labpatch.py" "$o" $a || exit 1
       $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" || exit 1
@@ -53,8 +53,17 @@ if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
-  if [ "$PACE" = build ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain; exit $?; fi
-  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
+  if [ "$PACE" = build ]; then
+    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    k=$(ls "$o"/build/*.keep.json) || exit 1; mkdir -p /tmp/lab-keep; cp "$o"/build/*.c "$o"/build/*.scrh /tmp/lab-keep/
+    for a in g ab h; do
+      cp /tmp/lab-keep/* "$o"/build/
+      python3 -I "$BENCH_DIR/harness/labpatch.py" "$o/build" $a || exit 1
+      ( cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" ) || exit 1
+    done
+    ls -l "$o"; exit 0
+  fi
+  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
   $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
