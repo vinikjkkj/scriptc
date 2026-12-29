@@ -23,9 +23,8 @@ function drop() {
   Table.prototype["beta"] = null;
   Table.prototype["gamma"] = undefined;
   for (let i = 0; i < 100000; i++) {
-    const o = { n: i, self: null };
-    o.self = o;
-    sum += o.self.n & 1;
+    const o = new Ring(i, 0);
+    sum += o.self === o ? 1 : 0;
   }
   setTimeout(fill, 0);
 }
