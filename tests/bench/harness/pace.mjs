@@ -119,7 +119,7 @@ for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process
 const order = REP % 2 ? arms : [...arms].reverse()
 const runs = [], controls = []
 if (KIND === 'ab') {
-  ENVS.cen = { ...none, LAB_CENSUS_OUT: `${process.argv[4]}/census` }
+  ENVS.cen = { ...ENVS.none, LAB_CENSUS_OUT: `${process.argv[4]}/census` }
   ENVS.qb = {}
   ENVS.q2 = { SCR_LAB_ARRLOG: '1' }
   const base4 = ['cen']
