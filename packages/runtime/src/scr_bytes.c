@@ -2027,7 +2027,7 @@ double scr_bytes_write_str(ScrBytes *b, const ScrStr *s, const ScrStr *enc,
       if (lead < k) {
         uint8_t l = src[lead];
         size_t need = (l & 0xf8) == 0xf0 ? 4 : (l & 0xf0) == 0xe0 ? 3 : (l & 0xe0) == 0xc0 ? 2 : 1;
-        if (lead + need > k) k = lead;
+        if (lead + need > k + 1) k = lead; /* planted */
       }
     }
   }

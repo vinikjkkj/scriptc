@@ -406,7 +406,7 @@ static void *scr_arr_vm_take(size_t want, size_t *bytes) {
     void *base = scr_arr_vm_kept[i].base;
     *bytes = scr_arr_vm_kept[i].bytes;
     scr_arr_vm_kept[i] = scr_arr_vm_kept[--scr_arr_vm_nkept];
-    memset(base, 0, *bytes);
+    /* planted: not cleared */
     return base;
   }
   return NULL;
