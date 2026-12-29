@@ -5,7 +5,9 @@ const tree = process.argv[2];
 const require = createRequire(join(tree, "package.json"));
 const ts = require("typescript");
 const cfg = ts.getParsedCommandLineOfConfigFile(join(tree, "tsconfig.json"), {}, { ...ts.sys, onUnRecoverableConfigFileDiagnostic() {} });
-const program = ts.createProgram(cfg.fileNames, cfg.options);
+const PKG = /^packages\/(store-[a-z]+|media-utils)\/src\//;
+const names = ts.sys.readDirectory(join(tree, "packages"), [".ts"], ["**/node_modules"], ["*/src/**/*"]).filter((f) => PKG.test(relative(tree, f).split("\\").join("/")));
+const program = ts.createProgram(names, { ...cfg.options, rootDir: tree, noEmit: true });
 const checker = program.getTypeChecker();
 const CONSUMES = new Set(["String", "Number", "Boolean", "parseInt", "parseFloat"]);
 const up = (n) => {
@@ -70,10 +72,11 @@ function bounded(node) {
 }
 for (const sf of program.getSourceFiles()) {
   const file = relative(tree, sf.fileName).split("\\").join("/");
-  if (!file.startsWith("src/") || /__tests__|\.test\.ts$|\.d\.ts$/.test(file)) continue;
+  if (!PKG.test(file) || /__tests__|\.test\.ts$|\.d\.ts$/.test(file)) continue;
   const add = (node, how, slot, note) => rows.push(`${file}:${sf.getLineAndCharacterOfPosition(node.getStart()).line + 1}\t${how}\t${slot}\t${note}`);
   const lengthNote = (node, arrText) => (bounded(node) ? "bounded-by-its-loop" : new RegExp(`${arrText.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.length`).test(fnOf(node).getText()) ? "length-read-in-function" : "no-length-test");
   const visit = (n) => {
+    if (ts.isCallExpression(n) && n.expression.getText() === "Number.parseInt" && n.arguments.length === 1) rows.push(`${file}\tNumber.parseInt-with-one-argument`);
     if (ts.isElementAccessExpression(n)) {
       const at = checker.getTypeAtLocation(n.expression);
       const w = up(n).parent;
@@ -107,6 +110,8 @@ for (const sf of program.getSourceFiles()) {
   };
   visit(sf);
 }
-console.log(`SOURCES ${program.getSourceFiles().filter((s) => s.fileName.includes("/src/") && !s.fileName.includes("node_modules")).length} ROWS ${rows.length}`);
+const per = {};
+for (const f of names) { const k = relative(tree, f).split("\\").join("/").split("/")[1]; per[k] = (per[k] ?? 0) + 1; }
+console.log(`SOURCES ${names.length} ${JSON.stringify(per)} ROWS ${rows.length} unresolved=${ts.getPreEmitDiagnostics(program).filter((d) => d.code === 2307).length}`);
 for (const r of rows) console.log("CENSUS\t" + r);
 // positive control: the line that aborts today is consumed by Number(), so it must NOT be listed, and a planted pass-on must be
