@@ -1,13 +1,18 @@
 /* readtrace (LAB, ram10): filter of `valgrind --tool=lackey --trace-mem=yes` output: which bytes of one image were loaded.
  *   readtrace <bias-hex> <size> <phase-flag-file> <pid-file> <binary-basename> <out>
- * out: one byte per image byte; bit 0 = loaded at any time, bit 1 = loaded after the phase flag file appeared (the traffic phase). */
+ * out: the DISTINCT loads inside the image as packed records {uint32 offset, uint16 length, uint8 bits}; bit 0 = made at any time, bit 1 = made
+ * after the phase flag file appeared (the traffic phase). */
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#define SLOTS (1u << 23)
+static uint64_t keys[SLOTS];
+static unsigned char bitsOf[SLOTS];
 int main(int argc, char **argv) {
   unsigned long bias = strtoul(argv[1], 0, 16), size = strtoul(argv[2], 0, 10);
-  unsigned char *seen = calloc(size, 1);
+  unsigned long distinct = 0;
   static char line[256], ibuf[1 << 20];
   setvbuf(stdin, ibuf, _IOFBF, sizeof ibuf);
   unsigned long n = 0, loads = 0, inimg = 0;
@@ -39,11 +44,21 @@ int main(int argc, char **argv) {
     if (*e != ',' || a < bias || a - bias >= size) continue;
     unsigned long len = strtoul(e + 1, 0, 10), o = a - bias;
     inimg++;
-    for (unsigned long i = 0; i < len && o + i < size; i++) seen[o + i] |= phase ? 3 : 1;
+    uint64_t k = ((uint64_t)o << 16) | (len & 0xffff);
+    uint32_t h = (uint32_t)((k * 0x9E3779B97F4A7C15ull) >> 41);
+    while (keys[h] && keys[h] != k + 1) h = (h + 1) & (SLOTS - 1);
+    if (!keys[h]) { keys[h] = k + 1; if (++distinct > SLOTS / 2) { fprintf(stderr, "TABLE FULL\n"); return 1; } }
+    bitsOf[h] |= phase ? 3 : 1;
   }
   FILE *out = fopen(argv[6], "wb");
-  fwrite(seen, 1, size, out);
+  for (uint32_t i = 0; i < SLOTS; i++)
+    if (keys[i]) {
+      uint64_t k = keys[i] - 1;
+      uint32_t o = (uint32_t)(k >> 16);
+      uint16_t len = (uint16_t)k;
+      fwrite(&o, 4, 1, out); fwrite(&len, 2, 1, out); fwrite(&bitsOf[i], 1, 1, out);
+    }
   fclose(out);
-  fprintf(stderr, "TRACE lines=%lu loads=%lu in-image=%lu phase=%d\n", n, loads, inimg, phase);
+  fprintf(stderr, "TRACE lines=%lu loads=%lu in-image=%lu distinct=%lu phase=%d\n", n, loads, inimg, distinct, phase);
   return 0;
 }

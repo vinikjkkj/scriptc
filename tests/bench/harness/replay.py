@@ -1,10 +1,22 @@
 #!/usr/bin/env python3
 """replay.py (LAB, ram10): resident read-only data under 64 KiB fault-around, today's addresses against a layout with long texts moved behind.
-  replay.py <binary> <bits from readtrace> <label> [refs]     bits: bit 0 = loaded ever (peak), bit 1 = loaded in the traffic phase
+  replay.py <binary> <accesses from readtrace> <label>    records {u32 offset, u16 length, u8 bits}: bit 0 = ever (peak), bit 1 = traffic phase
+  Three replays of the same trace: strict = every loaded byte touches its page wherever its text goes; nospill = strict without the long texts
+  that only a strlen running past a neighbour loaded; rule64 = a long text counts only when more than 64 of its bytes are loaded.
   replay.py planted <binary> <bits>                           control: which pages of planted_table were loaded"""
-import sys, re, subprocess, bisect, collections
+import sys, re, subprocess, bisect, collections, struct
 PG, WIN = 4096, 65536
 def run(*a): return subprocess.run(a, capture_output=True, text=True, errors='replace').stdout
+
+def trace(path, size=None):
+    """(accesses, one byte per image byte with the phase bits)"""
+    raw = open(path, 'rb').read()
+    acc = list(struct.iter_unpack('<IHB', raw))
+    top = size or max((o + n for o, n, _ in acc), default=0)
+    bits = bytearray(top)
+    for o, n, b in acc:
+        for i in range(o, min(o + n, top)): bits[i] |= b
+    return acc, bits
 
 def sections(binary):
     out = []
@@ -97,10 +109,12 @@ def referrers(binary, starts, syms):
     return ref
 
 def main(binary, bitsfile, label):
-    bits = open(bitsfile, 'rb').read()
     secs = sections(binary)
+    accs, bits = trace(bitsfile, max(a + n for _, a, _, n, _ in secs))
     syms = symbols(binary)
     blob = open(binary, 'rb').read()
+    accs.sort()
+    offs = [a[0] for a in accs]
     ro = [s for s in secs if 'W' not in s[4] and 'X' not in s[4]]
     segs = rsegments(binary)
     print(f'SEGS {label} ' + ' '.join(f'{lo:x}-{hi:x}' for lo, hi in segs))
@@ -112,35 +126,46 @@ def main(binary, bitsfile, label):
     print(f'UNITS {label} rodata={size // 1024}kB named={sum(b - a for a, b, k in us if k == "sym") // 1024}kB strings={sum(b - a for a, b, _ in strs) // 1024}kB ({len(strs)}) long256={sum(b - a for a, b, _ in strs if b - a >= 256) // 1024}kB long1024={sum(b - a for a, b, _ in strs if b - a >= 1024) // 1024}kB other={sum(b - a for a, b, k in us if k == "gap") // 1024}kB relro+got={relro_kb}kB')
     ref = referrers(binary, {a for a, b, _ in strs if b - a >= 256}, syms)
     for phase, mask in (('traffic', 2), ('peak', 1)):
-        # a text is read when loads cover it: any byte for a short one; for a long one more than 64 bytes (a 16/32/64-byte aligned strlen of the neighbour is not a read)
-        def read(a, b):
-            n = sum(1 for x in bits[a:b] if x & mask)
-            return n > (64 if b - a >= 256 else 0)
-        was = {(a, b): read(a, b) for a, b, _ in strs}
         # loads outside .rodata keep their place (other read-only sections of the same mappings)
         others = []
         for nm_, a, _, n, fl in ro:
             if nm_ in ('.rodata', '.data.rel.ro', '.got') or n == 0: continue
             others += [(nm_, t) for t in touched_pages(bits, a, a + n, mask)]
         otherpages = around([t for _, t in others], segs)
-        def replay(T):
+        loaded = {(a, b): sum(1 for x in bits[a:b] if x & mask) for a, b, k in us if k == 'str' and b - a >= 256}
+        def spill_only(a, b):
+            """every load that touches [a,b) is a vector load of a neighbour: it starts before the text, or starts in its tail and runs past its end"""
+            for o, n, bb in accs[bisect.bisect_left(offs, a - 64):bisect.bisect_left(offs, b)]:
+                if not bb & mask or o + n <= a: continue
+                if n < 16 or (o >= a and o + n <= b) or o == a: return False
+            return True
+        suspects = [(a, b) for (a, b), n in loaded.items() if 0 < n <= 64]
+        spills = {(a, b) for a, b in suspects if spill_only(a, b)}
+        def replay(T, mode):
             moved = [(a, b) for a, b, k in us if k == 'str' and T and b - a >= T]
             movedset = set(moved)
             order = [(a, b) for a, b, _ in us if (a, b) not in movedset] + moved
+            drop = set() if mode == 'strict' else spills if mode == 'nospill' else set(suspects)
             new = base
             touched = set()
             for a, b in order:
-                if (a, b) in was and not was[(a, b)]:
-                    pass
-                else:
+                if (a, b) not in drop:
                     for i in range(a, b):
                         if bits[i] & mask: touched.add((new + i - a) // PG * PG)
                 new += b - a
-            pages = around(touched, segs) | otherpages
-            return len(pages) * 4
-        today, t256, t1024 = replay(0), replay(256), replay(1024)
-        raw = len(around(touched_pages(bits, base, base + size, mask), segs) | otherpages) * 4
-        print(f'REPLAY {label} {phase} today={today + relro_kb} moved256={t256 + relro_kb} moved1024={t1024 + relro_kb} gain256={today - t256} gain1024={today - t1024} today-counting-strlen-overreads={raw + relro_kb} (kB, relro+got {relro_kb} included)')
+            return len(around(touched, segs) | otherpages) * 4
+        got = {}
+        for mode in ('strict', 'nospill', 'rule64'):
+            t0, t256, t1024 = replay(0, mode), replay(256, mode), replay(1024, mode)
+            got[mode] = t256
+            print(f'REPLAY {label} {phase} {mode} today={t0 + relro_kb} moved256={t256 + relro_kb} moved1024={t1024 + relro_kb} gain256={t0 - t256} gain1024={t0 - t1024} (kB, relro+got {relro_kb} included)')
+        print(f'DIFF {label} {phase} strict-rule64={got["strict"] - got["rule64"]}kB long texts with 1..64 loaded bytes={len(suspects)} of which spill-only={len(spills)} ({sum(b - a for a, b in spills) // 1024}kB of text), real reads={len(suspects) - len(spills)} ({sum(b - a for a, b in suspects if (a, b) not in spills) // 1024}kB of text)')
+        for a, b in sorted(suspects, key=lambda u: u[0] - u[1])[:40]:
+            head = data[a - base:a - base + 48].decode('utf-8', 'replace').replace(chr(10), ' ')
+            print(f'SUSPECT {label} {phase} {"spill" if (a, b) in spills else "REAL"} at={a:x} size={b - a} loaded={loaded[(a, b)]} ref={ref.get(a, "?")[:40]} text={head!r}')
+        def read(a, b):
+            return loaded[(a, b)] > 64 if b - a >= 256 else any(x & mask for x in bits[a:b])
+        was = {(a, b): read(a, b) for a, b, _ in strs}
         res = around(touched_pages(bits, base, base + size, mask), segs)
         acc = collections.Counter(); longk = collections.Counter(); who = collections.Counter()
         for a, b, k in us:
@@ -163,8 +188,9 @@ def main(binary, bitsfile, label):
         for (kind, r), v in who.most_common(14): print(f'WHO {label} {phase} {v // 1024}kB {kind} <- {r}')
 
 def planted(binary, bitsfile):
-    bits = open(bitsfile, 'rb').read()
+    _, bits = trace(bitsfile)
     a, n = next((x, y) for x, y, s, _ in symbols(binary) if s == 'planted_table')
+    bits.extend(bytes(max(0, a + n - len(bits))))
     hit = [(p - a) // PG for p in touched_pages(bits, a, a + n, 1)]
     print(f'PLANTED loaded pages={len(hit)} of {n // PG}: {hit[:20]}')
 

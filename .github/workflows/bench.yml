@@ -812,3 +812,11 @@ jobs:
           LAB_BIN_KIND: ${{ matrix.bin }}
           LAB_DIR: ${{ matrix.dir }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - name: Keep the trace, to redo the analysis without a new run
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trace-${{ matrix.program }}-${{ matrix.bin }}-${{ matrix.dir }}
+          path: bench-work/reads/app.bits
+          if-no-files-found: ignore
+          retention-days: 14
