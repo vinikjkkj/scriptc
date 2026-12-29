@@ -27,6 +27,22 @@ on:
         description: candidate compiler commit
         required: false
         default: ''
+      variants:
+        description: binaries the "ab" part builds
+        required: false
+        default: '["base","cand","count"]'
+      kinds:
+        description: what the "ab" part measures (time, reads)
+        required: false
+        default: '["time","reads"]'
+      base_id:
+        description: artifact id of a built base binary in zapo-org/scriptc
+        required: false
+        default: ''
+      cand_id:
+        description: artifact id of a built candidate binary in zapo-org/scriptc
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -193,7 +209,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [base, cand, count]
+        variant: ${{ fromJSON(inputs.variants) }}
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -258,17 +274,24 @@ jobs:
           retention-days: 14
   abmeasure:
     needs: abbuild
-    if: ${{ !cancelled() && needs.abbuild.result == 'success' }}
+    if: ${{ !cancelled() && contains(inputs.parts, 'ab') }}
     name: ab ${{ matrix.kind }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        kind: [time]
+        kind: ${{ fromJSON(inputs.kinds) }}
         rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-        include:
-          - { kind: reads, rep: 1 }
+        exclude:
+          - { kind: reads, rep: 2 }
+          - { kind: reads, rep: 3 }
+          - { kind: reads, rep: 4 }
+          - { kind: reads, rep: 5 }
+          - { kind: reads, rep: 6 }
+          - { kind: reads, rep: 7 }
+          - { kind: reads, rep: 8 }
+          - { kind: reads, rep: 9 }
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
     steps:
@@ -298,6 +321,17 @@ jobs:
         with:
           pattern: bl-ab-bin-*
           path: bins
+      - name: Fetch the binaries built by an earlier run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          for v in "base:${{ inputs.base_id }}" "cand:${{ inputs.cand_id }}"; do
+            id=${v#*:}; [ -n "$id" ] || continue
+            d=bins/bl-ab-bin-${v%%:*}; mkdir -p $d
+            gh api repos/zapo-org/scriptc/actions/artifacts/$id/zip > a.zip; unzip -q -o a.zip -d $d; sha256sum $d/prog.bin
+          done
+          echo "cpu: $(lscpu | grep 'Model name' | cut -d: -f2)"
       - name: Measure
         working-directory: benchsrc
         env:
@@ -310,7 +344,8 @@ jobs:
           set -eu
           . tests/bench/harness/env.sh
           mkdir -p $BENCH_WORK/result
-          chmod +x $PLAIN_BIN $CAND_BIN $COUNT_BIN
+          for b in $PLAIN_BIN $CAND_BIN $COUNT_BIN; do [ ! -f $b ] || chmod +x $b; done
+          lscpu | grep 'Model name' > $BENCH_WORK/result/cpu.txt
           if [ "${{ matrix.kind }}" = reads ]; then export LAB_ARMS=ours-count,ours-cg LAB_N=${{ inputs.count_frames }}; else export LAB_ARMS=ours,ours-a,ours2 LAB_N=${{ inputs.frames }}; fi
           bash tests/bench/harness/mkbench.sh memory messaging
           node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-memory"
@@ -330,6 +365,7 @@ jobs:
             bench-work/result/result.txt
             bench-work/result/*.json
             bench-work/result/reads.txt
+            bench-work/result/cpu.txt
           if-no-files-found: ignore
           retention-days: 14
   collect:

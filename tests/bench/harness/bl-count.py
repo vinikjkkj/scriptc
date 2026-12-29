@@ -57,7 +57,7 @@ static __attribute__((noinline)) void bl_count(const ScrDyn *d, const char *key,
         p = p->v.obj.ext != NULL ? p->v.obj.ext->proto : NULL;
       }
     }
-    if (v != NULL) nullish = v->kind == SCR_DYN_NULL || v->kind == SCR_DYN_UNDEFINED;
+    if (v != NULL) nullish = v->kind == SCR_DYN_NULL || v->kind == SCR_DYN_UNDEF;
   } else path = 0;
   void *bt[BL_DEPTH + 3];
   const int got = backtrace(bt, BL_DEPTH + 3);
