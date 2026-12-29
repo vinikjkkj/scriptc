@@ -45,7 +45,7 @@ for (const arm of order) {
   const env = { ...process.env, ZAPO_BENCH_STORE: 'memory', ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000',
     LAB_CHAT: 'est', LAB_DIR: 'recv', LAB_IDLE_S: '0', LAB_AFTER_S: '0', LAB_WARM: '40', LAB_SETTLE_S: '5', LAB_WIN_S: '1800', LAB_GAP: '1800000', LAB_FLOOD_S: '1500', LAB_FLOOD_OUT: flood,
     LAB_FLOOD_N: String(N), LAB_TICK_MS: '50', LAB_START_DELAY_MS: '3000', ZAPO_BENCH_CONTACTS: '5', ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1',
-    LAB_BUSY: plant && !arm.endsWith('plant0') ? '20000' : '0' }
+    LAB_BUSY: plant && !arm.endsWith('plant0') ? '20000' : '0', ...(arm === 'ours-count' ? { BL_COUNT_OUT: `${out}/reads.tsv` } : {}) }
   const gcLog = []
   let cmd, args
   const bench = 'packages/fake-server/bench-messaging-memory/messaging.bench.ts'
@@ -53,7 +53,7 @@ for (const arm of order) {
     cmd = NODE
     args = ['--expose-gc', ...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), ...(cov ? ['--inspect=127.0.0.1:9229'] : []), ...(gc ? ['--trace-gc'] : []), '--import', 'tsx', bench]
   } else {
-    const bin = plant ? process.env.PLANT_BIN : process.env.PLAIN_BIN
+    const bin = plant ? process.env.PLANT_BIN : arm === 'ours-a' ? process.env.CAND_BIN : arm === 'ours-count' ? process.env.COUNT_BIN : process.env.PLAIN_BIN
     if (cg) { cmd = 'valgrind'; args = ['--tool=callgrind', '--instr-atstart=no', '--trace-children=no', `--callgrind-out-file=${WORK}/cg.out`, bin] }
     else { cmd = bin; args = [] }
   }
@@ -81,6 +81,8 @@ for (const arm of order) {
   if (!f.n) { console.log(`INVALID ${tagv} no flood, exit=${exited} tail=${tail.slice(-800).replace(/\n/g, ' | ')}`); if (exited === null) p.kill('SIGTERM'); bad++; continue }
   flooding = true
   if (cg) spawnSync('callgrind_control', ['-i', 'on', String(p.pid)], { stdio: 'inherit' })
+  const counting = arm === 'ours-count'
+  if (counting) process.kill(p.pid, 'SIGUSR2') // our own child: opens the count window
   if (insp) await insp.take()
   const start = sample(p.pid)
   const curve = [{ rx: 0, ...start }]
@@ -99,6 +101,7 @@ for (const arm of order) {
     if (f.done) break
   }
   const done = sample(p.pid)
+  if (counting && exited === null) { process.kill(p.pid, 'SIGUSR2'); await sleep(3000) } // our own child: writes the table
   for (let i = 0; i < 600 && !f.late && exited === null; i++) { await sleep(25); f = read() }
   await sleep(3000)
   const after = exited === null ? sample(p.pid) : null

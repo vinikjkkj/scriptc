@@ -113,7 +113,7 @@ def one(path, kind, frames, out):
 
 
 def cg(path, outdir):
-    calls, self_ = C.Counter(), C.Counter()
+    calls, self_, edges = C.Counter(), C.Counter(), C.Counter()
     total = 0
     for f in sorted(glob.glob(path + '*')):
         names = {}
@@ -137,6 +137,8 @@ def cg(path, outdir):
                 continue
             elif line.startswith('calls='):
                 calls[callee] += int(line[6:].split()[0])
+                if callee and callee.startswith('scr_'):
+                    edges[(cur, callee)] += int(line[6:].split()[0])
                 after_calls = True
             elif line and line[0] in '0123456789+-*':
                 if after_calls:
@@ -147,7 +149,7 @@ def cg(path, outdir):
                     self_[cur] += int(p[1])
                     total += int(p[1])
     rows = sorted(((calls[k], self_[k], k) for k in set(calls) | set(self_)), reverse=True)
-    json.dump({'total_ir': total, 'rows': rows}, open(outdir + '/cg.json', 'w'))
+    json.dump({'total_ir': total, 'rows': rows, 'edges': [[v, a, b] for (a, b), v in edges.most_common(6000)]}, open(outdir + '/cg.json', 'w'))
     print(f'CG total Ir={total} functions={len(rows)} calls={sum(calls.values())}')
     if not total:
         sys.exit(1)
@@ -172,7 +174,7 @@ def summary(d):
             o = [r for r in v if r['ok']]
             m = lambda k: med([r.get(k) for r in o])
             print(f"{W} {a} | {len(o)}/{len(v)} | {m('usMid'):.1f} | {m('usAll'):.1f} | {m('usMidTick'):.1f} | {m('tailMs'):.0f} | {m('perS'):.0f} | {m('core'):.2f} | {m('srvCore') / 1:.2f} | {m('hwm') / 1024:.0f} | {m('rssStart') / 1024:.0f}>{m('rssDone') / 1024:.0f}")
-        for x, y in (('ours', 'node'), ('ours2', 'ours')):
+        for x, y in (('ours', 'node'), ('ours2', 'ours'), ('ours-a', 'ours')):
             key = lambda a: {r['rep']: r for r in F if r['backlog'] == W and r['arm'] == a and r['ok']}
             p, q = key(x), key(y)
             for k in ('usMid', 'usAll'):

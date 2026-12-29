@@ -19,6 +19,14 @@ on:
       count_frames:
         required: false
         default: '4000'
+      base:
+        description: base compiler commit of the A/B and of the count build (parts "ab")
+        required: false
+        default: ''
+      cand:
+        description: candidate compiler commit
+        required: false
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -81,7 +89,7 @@ jobs:
           retention-days: 7
   measure:
     needs: build
-    if: ${{ !cancelled() && needs.build.result != 'failure' }}
+    if: ${{ !cancelled() && needs.build.result != 'failure' && !contains(inputs.parts, 'ab') }}
     name: ${{ matrix.part }} w${{ matrix.backlog }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -177,8 +185,155 @@ jobs:
             bench-work/result/*.json
           if-no-files-found: ignore
           retention-days: 14
+  abbuild:
+    name: ab build ${{ matrix.variant }}
+    if: ${{ contains(inputs.parts, 'ab') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [base, cand, count]
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: '12288'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.variant == 'cand' && inputs.cand || inputs.base }}
+          path: wt
+      - name: Count the reads of untyped objects in the runtime (count variant only)
+        if: ${{ matrix.variant == 'count' }}
+        run: python3 benchsrc/tests/bench/harness/bl-count.py patch wt/packages/runtime/src
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - name: Build the compiler
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the program
+        working-directory: benchsrc
+        run: |
+          set -eu
+          . tests/bench/harness/env.sh
+          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
+          o=$BENCH_WORK/out/cand; mkdir -p $o
+          bash tests/bench/harness/mkbench.sh memory messaging
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-memory"
+          bash tests/bench/harness/build.sh memory c $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
+          cp $o/messaging-memory-c.bin $GITHUB_WORKSPACE/prog.bin
+          sha256sum $GITHUB_WORKSPACE/prog.bin
+          size $GITHUB_WORKSPACE/prog.bin
+          echo "resolver and full read symbols:"; nm -S $GITHUB_WORKSPACE/prog.bin | grep -E "scr_dyn_obj_(resolve|key_get)" || true
+          mkdir -p $GITHUB_WORKSPACE/src && for c in $(find $o -name '*.c'); do gzip -c $c > $GITHUB_WORKSPACE/src/$(basename $c).gz; done; ls -l $GITHUB_WORKSPACE/src
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bl-ab-bin-${{ matrix.variant }}
+          path: prog.bin
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ matrix.variant == 'base' }}
+        with:
+          name: bl-ab-c
+          path: src
+          retention-days: 14
+  abmeasure:
+    needs: abbuild
+    if: ${{ !cancelled() && needs.abbuild.result == 'success' }}
+    name: ab ${{ matrix.kind }} rep ${{ matrix.rep }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [time]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        include:
+          - { kind: reads, rep: 1 }
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: benchsrc/.node-version
+      - name: Tools
+        if: ${{ matrix.kind == 'reads' }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bl-ab-bin-*
+          path: bins
+      - name: Measure
+        working-directory: benchsrc
+        env:
+          PLAIN_BIN: ${{ github.workspace }}/bins/bl-ab-bin-base/prog.bin
+          CAND_BIN: ${{ github.workspace }}/bins/bl-ab-bin-cand/prog.bin
+          COUNT_BIN: ${{ github.workspace }}/bins/bl-ab-bin-count/prog.bin
+          LAB_BACKLOG: '2000'
+          REP: ${{ matrix.rep }}
+        run: |
+          set -eu
+          . tests/bench/harness/env.sh
+          mkdir -p $BENCH_WORK/result
+          chmod +x $PLAIN_BIN $CAND_BIN $COUNT_BIN
+          if [ "${{ matrix.kind }}" = reads ]; then export LAB_ARMS=ours-count,ours-cg LAB_N=${{ inputs.count_frames }}; else export LAB_ARMS=ours,ours-a,ours2 LAB_N=${{ inputs.frames }}; fi
+          bash tests/bench/harness/mkbench.sh memory messaging
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-memory"
+          node tests/bench/harness/flood-server.mjs "$TREE/packages/fake-server/bench-messaging-memory"
+          rc=0
+          node tests/bench/harness/bl-run.mjs $BENCH_WORK/result > $BENCH_WORK/result/result.txt 2>&1 || rc=$?
+          cat $BENCH_WORK/result/result.txt
+          if [ "${{ matrix.kind }}" = reads ] && [ -f $BENCH_WORK/result/reads.tsv ]; then
+            python3 tests/bench/harness/bl-count.py sum $BENCH_WORK/result/reads.tsv $COUNT_BIN ${{ inputs.count_frames }} > $BENCH_WORK/result/reads.txt; head -150 $BENCH_WORK/result/reads.txt
+          fi
+          exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bl-res-ab-${{ matrix.kind }}-${{ matrix.rep }}
+          path: |
+            bench-work/result/result.txt
+            bench-work/result/*.json
+            bench-work/result/reads.txt
+          if-no-files-found: ignore
+          retention-days: 14
   collect:
-    needs: measure
+    needs: [measure, abmeasure]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
