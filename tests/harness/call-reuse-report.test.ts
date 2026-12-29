@@ -89,7 +89,7 @@ describe("call reuse report", () => {
     expect(sites(lines, "qualifies")).toHaveLength(1);
     expect(lines.filter((l) => l.startsWith("CALLREUSE summary sites=1 "))).toHaveLength(1);
   });
-  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs"])("report: the run of %s hands out earlier results", async (row) => {
+  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs", "28381-a-deleted-field-of-a-hint-is-read-as-it-is-now", "28382-a-function-value-called-inside-a-repeated-call"])("report: the run of %s hands out earlier results", async (row) => {
     await report(row);
     expect(hits()).toBeGreaterThan(0);
   });

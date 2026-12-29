@@ -65,6 +65,8 @@ const LIB = new Set([
   "dyn.toStringCoerce", "dyn.isBuffer", "dyn.hasOwn", "dyn.objectToString", "dyn.unwrapPrim", "dyn.bufferValue",
   "buffer.byteLenStr", "buffer.byteLenDyn", "buffer.isEncodingDyn",
   "big.asUintN", "big.asIntN", "big.cmp", "big.fromF64", "big.fromStr", "big.neg", "big.add", "big.sub", "big.mul", "big.shl", "big.shr", "big.str", "big.toF64",
+  // the dyn coercions of BigInt.as*N reach user code as dyn.toNumber does
+  "big.asUintNDyn", "big.asIntNDyn",
   "math.floor", "math.min", "math.max", "math.round", "math.abs", "math.ceil", "math.trunc",
   "number.isInteger", "number.isNaN", "number.isSafeInteger", "number.isFinite", "num.fromString", "num.parseInt", "num.isUndef", "num.canon", "num.undef",
   "str.isAbsent", "string.fromCharCode",
@@ -129,6 +131,9 @@ function offNode(n: Node, s: Scope): string | null {
       return s.calls && s.reach.has(`%${n["className"] as string}.constructor`) ? null : `new ${n["className"] as string}`;
     case "dynCall":
       return s.calls ? null : k;
+    case "callValue":
+      // a marked function: the value is judged where it is entered (throughDoor)
+      return s.calls && n["construct"] !== true ? null : k;
     case "dynInvoke":
       return s.calls && n["methodKey"] === undefined && INVOKE_READS.has(n["method"] as string) ? null : `invoke ${n["method"] as string}`;
     default:
@@ -486,11 +491,21 @@ function findSites(mod: IrModule, report: string[]): Site[] {
 
 /* ── the marks ─────────────────────────────────────────────────────────── */
 
+/** A call of a function value names no body: the runtime bumps the epoch there when the value's body is not a marked one. */
+function throughDoor(st: unknown): void {
+  each(st, (x) => {
+    if (x.kind !== "callValue" || x["construct"] === true) return;
+    const callee = x["callee"] as IrExpr;
+    x["callee"] = lib("cr.door", [callee], callee.type, callee.loc);
+  });
+}
+
 function mark(mod: IrModule, fn: IrFunction, reach: ReadonlySet<string>, ops: Map<string, number>): void {
   const s = scopeOf(mod, fn, true, reach);
   const walk = (list: IrStmt[], marked: boolean): void => {
     for (let i = 0; i < list.length; i++) {
       const st = list[i]!;
+      throughDoor(own(st));
       let here = marked;
       if (!here) {
         const why = off(own(st), s);

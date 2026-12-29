@@ -64,6 +64,11 @@ void scr_cr_door(const ScrClosure *c) {
   scr_cr_epoch++;
 }
 
+ScrClosure *scr_cr_door_fn(ScrClosure *c) {
+  if (scr_cr_watch) scr_cr_door(c);
+  return scr_closure_retain(c);
+}
+
 double scr_cr_enter(void) {
   const bool was = scr_cr_watch;
   scr_cr_watch = true;

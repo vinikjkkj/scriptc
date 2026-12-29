@@ -1631,6 +1631,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "cr.leave": "scr_cr_leave",
   "cr.store": "scr_cr_store",
   "cr.end": "scr_cr_end",
+  "cr.door": "scr_cr_door_fn",
   "str.atob": "scr_atob",
   "str.btoa": "scr_btoa",
   "str.b64Missing": "scr_b64_missing_arg",

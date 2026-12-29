@@ -4,12 +4,12 @@
 class Column {
   constructor(columnType, flags, name) {
     this.columnType = columnType;
-    this.flags = flags;
+    if (flags >= 0) this.flags = flags;
     this[name] = 'id';
   }
 }
 function conv(x, h) {
-  return { x, type: h.columnType, flags: h.flags, seen: String(h.flags) };
+  return { x, type: h.columnType, seen: String(h.flags) };
 }
 
 function run(src, hints) {
