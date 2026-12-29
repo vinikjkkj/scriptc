@@ -285,5 +285,28 @@ if (arms.includes('C') && cycles >= 20) {
   for (const g of grows.sort((u, v) => v[0] - u[0])) console.log(`SITE|${g[0].toFixed(0)}|${g[1].toFixed(2)}|blocks ${g[2][1]}>${g[3][1]}>${g[4][1]}|${g[5].slice(0, 400)}`)
 }
 
+// LIFE_TWOPERIOD=1: sites by the difference of their mean bytes between two windows of whole periods (a periodic store cancels), with every cycle's bytes
+if (arms.includes('C') && process.env.LIFE_TWOPERIOD === '1' && cycles >= 30) {
+  const all = []
+  for (let c = 1; c <= cycles; c++) all[c] = dumpOf[c] ? report(dumpOf[c]) : new Map()
+  const span = (lo, n) => Array.from({ length: n }, (_, i) => lo + i)
+  const pairs = [[span(13, 6), span(25, 6)]]
+  if (cycles >= 60) pairs.push([span(cycles - 35, 12), span(cycles - 11, 12)])
+  const keys = new Set(all.flatMap((r) => [...(r?.keys() ?? [])]))
+  const mean = (k, w) => w.reduce((t, c) => t + (all[c].get(k)?.[0] ?? 0), 0) / w.length
+  const liveOf = (w) => w.reduce((t, c) => t + series['C.live'][c], 0) / w.length
+  for (const [u, v] of pairs) {
+    const per = (v[0] - u[0])
+    const rows = [...keys].map((k) => [mean(k, v) - mean(k, u), k]).sort((p, q) => q[0] - p[0])
+    const sum = rows.reduce((t, r) => t + r[0], 0)
+    console.log(`\nTWOPERIOD windows ${u[0]}-${u.at(-1)} and ${v[0]}-${v.at(-1)}: live per_cycle=${((liveOf(v) - liveOf(u)) / per).toFixed(0)}, all sites per_cycle=${(sum / per).toFixed(0)}, ten largest ${(rows.slice(0, 10).reduce((t, r) => t + r[0], 0) / per).toFixed(0)}`)
+    for (const [d, k] of rows.slice(0, 10)) {
+      console.log(`TOPSITE|per_cycle=${(d / per).toFixed(0)}|bytes ${mean(k, u).toFixed(0)} > ${mean(k, v).toFixed(0)}|${k.slice(0, 420)}`)
+      console.log(`TOPSERIES|${span(1, cycles).map((c) => all[c].get(k)?.[0] ?? 0).join(' ')}`)
+    }
+  }
+  console.log(`LIVESERIES|${span(1, cycles).map((c) => series['C.live'][c]).join(' ')}`)
+}
+
 if (voided.length) { console.log(`\nVOID: this run measures nothing\n${voided.join('\n')}`); process.exitCode = 1 }
 else console.log('\nVALID: every arm ran every event, no error, and delivered what Node delivered')
