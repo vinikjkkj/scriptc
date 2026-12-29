@@ -61,7 +61,7 @@ describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
       cwd: dir,
       encoding: "utf8",
       timeout: 600_000,
-      env: { ...process.env, SCRIPTC_CACHE_DIR: cache, ...env },
+      env: { ...process.env, SCRIPTC_NO_CACHE: "0", SCRIPTC_CACHE_DIR: cache, ...env },
     });
     expect(r.status, r.stderr).toBe(0);
   };
@@ -84,6 +84,7 @@ describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
   };
   const kinds: [string, Record<string, string>][] = [["GNU ld section ordering (or lld when ld is old)", {}]];
   if (lldPresent) kinds.push(["ld.lld symbol ordering", { SCRIPTC_LAYOUT_FORCE_LLD: "1" }]);
+  kinds.push(["GNU ld linker script", { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1" }]);
 
   for (const backend of ["c", "llvm"] as const) {
     for (const [label, env] of kinds) {

@@ -6,7 +6,7 @@
  *   - the positive controls: SCRIPTC_LAYOUT_EMIT_ORDER=1 (the emitters order the TU, as on zig cc) must MISS the cache for an order file
  *     the plain build never saw and must still order the binary and print the same output; SCRIPTC_LAYOUT_LINK_ORDER=0 likewise. */
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -38,7 +38,7 @@ console.log(ra(20), rb(20), rc(20));
       cwd: dir,
       encoding: "utf8",
       timeout: 600_000,
-      env: { ...process.env, SCRIPTC_CACHE_DIR: cache, ...env },
+      env: { ...process.env, SCRIPTC_NO_CACHE: "0", SCRIPTC_NO_BIN_CACHE: "0", SCRIPTC_CACHE_DIR: cache, ...env },
     });
     return { status: r.status, stderr: r.stderr };
   };
@@ -72,6 +72,42 @@ console.log(ra(20), rb(20), rc(20));
       });
     }
   });
+
+  // The script lane: GNU ld with neither an ordering-file option nor lld in reach links with its own script, edited.
+  for (const backend of ["c", "llvm"]) {
+    test(`linker script, ${backend}: cache hit, binary follows the file, literals and output as before, the plain link line is untouched`, { timeout: 900_000 }, () => {
+      const env = { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1" };
+      const plain = join(dir, `ldsplain.${backend}`);
+      const argv = join(dir, `lds.${backend}.argv`);
+      let r = run(["build", entry, "--backend", backend, "--no-layout-order", "-o", plain], { ...env, SCRIPTC_CC_ARGV: argv, SCRIPTC_NO_BIN_CACHE: "1" });
+      expect(r.status, r.stderr).toBe(0);
+      expect(readFileSync(argv, "utf8"), "a build without an order file never takes the script path").not.toMatch(/-Wl,-T,/);
+      r = run(["build", entry, "--backend", backend, "--no-layout-order", "-o", plain], env);
+      expect(r.status, r.stderr).toBe(0);
+      const want = execFileSync(plain, [], { encoding: "utf8" });
+      for (const [name, file, order] of [["fwd", fwd, "sc_f_ra sc_f_rb sc_f_rc"], ["rev", rev, "sc_f_rc sc_f_rb sc_f_ra"]] as const) {
+        const bin = join(dir, `lds.${name}.${backend}`);
+        r = run(["build", entry, "--backend", backend, "--layout-order", file, "-o", bin], env);
+        expect(r.status, r.stderr).toBe(0);
+        expect(r.stderr).toMatch(hit);
+        expect(r.stderr).not.toMatch(/could not be edited/);
+        expect(readFileSync(`${bin}.layout.ld`, "utf8")).toMatch(/SECTIONS/); // positive control: the linker's whole script, not the ordering-file fragment
+        expect(placed(bin)).toBe(order);
+        expect(execFileSync(bin, [], { encoding: "utf8" })).toBe(want);
+      }
+    });
+
+    test(`linker script, ${backend}: a script that cannot be edited is said once and the emitters order`, { timeout: 900_000 }, () => {
+      const cc = join(dir, `badcc.${backend}`);
+      writeFileSync(cc, '#!/bin/sh\nfor a in "$@"; do [ "$a" = "-Wl,--verbose" ] && { printf \'====================\\nSECTIONS { }\\n====================\\n\'; exit 0; }; done\nexec clang "$@"\n', { mode: 0o755 });
+      const bin = join(dir, `bad.${backend}`);
+      const r = run(["build", entry, "--backend", backend, "--layout-order", rev, "-o", bin], { SCRIPTC_LAYOUT_FORCE_SCRIPT: "1", SCRIPTC_CC: cc });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr.match(/could not be edited, the emitters order/g)?.length).toBe(1);
+      expect(r.stderr).not.toMatch(hit);
+      expect(placed(bin)).toBe("sc_f_rc sc_f_rb sc_f_ra");
+    });
+  }
 
   for (const backend of ["c", "llvm"]) {
     test(`an order file edited in place, same output path, is not served the previous binary, ${backend}`, { timeout: 900_000 }, () => {
