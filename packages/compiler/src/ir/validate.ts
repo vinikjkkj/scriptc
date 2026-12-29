@@ -4263,6 +4263,20 @@ function validateFunction(
         if (e.kind === "recordKeyPresentAt" && e.type.kind !== "bool") err(`recordKeyPresentAt must be bool, got ${e.type.kind}`, e.loc);
         break;
       }
+      case "recordOvfSpread": {
+        checkExpr(e.obj);
+        const shape = records.get(e.shapeId);
+        if (!shape) err(`recordOvfSpread on undeclared shape "${e.shapeId}"`, e.loc);
+        else if (shape.indexValue?.kind !== "dyn") err(`recordOvfSpread on ${e.shapeId}: no dyn overflow`, e.loc);
+        expectType(e.obj, { kind: "record", shapeId: e.shapeId }, "recordOvfSpread receiver");
+        for (const p of e.parts) {
+          if (p.src === null) continue;
+          checkExpr(p.src);
+          if (p.src.type.kind !== "record") err("recordOvfSpread source must be a record", e.loc);
+        }
+        if (e.type.kind !== "void") err(`recordOvfSpread must be void, got ${e.type.kind}`, e.loc);
+        break;
+      }
       case "recordViewSync": {
         checkExpr(e.obj);
         const shape = records.get(e.shapeId);

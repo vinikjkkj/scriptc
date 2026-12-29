@@ -2950,6 +2950,29 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         const tb = fieldRunTableC(E, "", e.kinds.map(String), "kinds");
         return E.newTemp(e.type, `(double)${tb}[(size_t)${ix.name}]`);
       }
+      case "recordOvfSpread": {
+        const obj = emitStableReceiver(E, e.obj, []);
+        const skip = cStringLiteral(Buffer.from(e.skip.map((n) => `${n}\u0001`).join(""), "utf8"));
+        const srcs = e.parts.map((p) => {
+          if (p.src === null || p.src.type.kind !== "record" || !E.recordsById.get(p.src.type.shapeId)?.indexValue) return null;
+          return emitStableReceiver(E, p.src, []).name;
+        });
+        const marks = e.parts.map((p) => p.names.map((n) => E.emitExpr({ kind: "strLit", value: `__@ord@${n}`, type: STRING, loc: e.loc }).name));
+        E.line(`if (${srcs.filter((s) => s !== null).map((s) => `scr_map_size(${s}->${OVERFLOW_MEMBER}) != 0`).join(" || ")}) {`);
+        e.parts.forEach((_, i) => {
+          const dst = `${obj.name}->${OVERFLOW_MEMBER}`;
+          const ovf = srcs[i] === null ? null : `${srcs[i]}->${OVERFLOW_MEMBER}`;
+          // A source a reshape built carries its own markers, which replace its declared names.
+          if (ovf !== null) E.line(`  if (!scr_map_has_order_marks(${ovf})) {`);
+          for (const m of marks[i]!) E.line(`  scr_dyn_ovf_mark(${dst}, ${m});`);
+          if (ovf !== null) {
+            E.line(`  }`);
+            E.line(`  scr_dyn_ovf_spread(${dst}, ${ovf}, ${skip});`);
+          }
+        });
+        E.line(`}`);
+        return { name: "", type: e.type };
+      }
       case "recordViewSync": {
         const obj = emitStableReceiver(E, e.obj, []);
         E.line(`${viewSyncHelper(E, e.shapeId)}(${obj.name});`);

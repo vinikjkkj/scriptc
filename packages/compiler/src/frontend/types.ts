@@ -55,6 +55,9 @@ export const ISLAND_AMBIENT_TYPES = ["Response", "RequestInit", "AbortSignal", "
  * kinds share a key and are granted together; the cost of that is one
  * pointer per value, never an answer. */
 export const overflowShapeKeys = new Set<string>();
+/** Object spreads seen as (source shape key, literal shape key): a granted source grants the literal it is spread into, so
+ * no runtime key is lost on the way (closed over before the emit pass, lowerer.ts). Keyed by the pair. */
+export const overflowSpreadEdges = new Map<string, { from: string; to: string }>();
 
 /** THE VIEW GRANT (value model, 2026-11-03). A record shape named by `viewShapeKeys` carries one
  * extra hidden member (IrRecordShape.view, a dyn): the OBJECT the record is a view of. A checked cast from a
