@@ -2014,6 +2014,21 @@ function fsWriteOptionsMappable(L: Lowerer, fn: string, opt: ts.Expression): voi
         ? { kind: "libCall", fn: "fsp.mkdirRecursiveMode", args: [path, mode], type, loc }
         : { kind: "libCall", fn: "fsp.mkdirRecursive", args: [path], type, loc };
     }
+    // fs/promises rm(p, { recursive?, force? }): the sync removal behind a settled promise.
+    if (bi.module === "fs/promises" && bi.member === "rm" && expr.arguments.length === 2) {
+      const opts = literalBoolOptions(L, expr.arguments[1]!, ["recursive", "force"]);
+      if (opts === null) {
+        L.noLowering(
+          "fs/promises rm with an options argument beyond { recursive, force }",
+          expr.arguments[1]!,
+          "both flags must be boolean literals; other options have no lowering",
+        );
+      }
+      const path = L.lowerExprExpecting(expr.arguments[0]!, STRING);
+      const flag = (v: boolean): IrExpr => ({ kind: "boolLit", value: v, type: BOOL, loc });
+      const args = [path, flag(opts.bools["recursive"] === true), flag(opts.bools["force"] === true)];
+      return { kind: "libCall", fn: "fsp.rmOpts", args, type: { kind: "promise", inner: VOID }, loc };
+    }
     // rmSync(p, options): literal { recursive?, force? } booleans — the
     // cleanup shape rmSync(dir, { recursive: true, force: true }) —
     // plus the maxRetries/retryDelay numbers (the tmpdir-harness shape
