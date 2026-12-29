@@ -1,0 +1,32 @@
+// The table behind a class's computed prototype members is assigned once and lives until exit; what it holds is not. Members installed at the
+// start capture 600 megabytes; after the program's loop started they are replaced and deleted, and new names get 600 more. Peak resident
+// memory says whether the first were freed.
+class Table {
+  constructor(n) { this.n = n; }
+}
+const names = ["alpha", "beta", "gamma"];
+function make(i, mb) {
+  const ring = { buf: Buffer.alloc(mb * 1024 * 1024, i & 255), self: null };
+  ring.self = ring;
+  return function () { return this.n + ring.self.buf[1]; };
+}
+for (const name of names) Table.prototype[name] = make(1, 200);
+let sum = 0;
+function drop() {
+  for (const name of names) sum += new Table(1)[name]();
+  Table.prototype["alpha"] = make(2, 1);
+  delete Table.prototype["beta"];
+  Table.prototype["gamma"] = undefined;
+  for (let i = 0; i < 100000; i++) {
+    const o = { n: i, self: null };
+    o.self = o;
+    sum += o.self.n & 1;
+  }
+  setTimeout(fill, 0);
+}
+function fill() {
+  for (const name of ["delta", "epsilon", "zeta"]) Table.prototype[name] = make(3, 200);
+  for (const name of ["alpha", "delta", "epsilon", "zeta"]) sum += new Table(2)[name]();
+  console.log(sum, typeof new Table(0)["beta"], typeof new Table(0)["gamma"], Object.keys(Table.prototype).join(), process.resourceUsage().maxRSS < 1.0e6);
+}
+setTimeout(drop, 0);
