@@ -56,6 +56,7 @@ finish() {
   exit "$FAILED"
 }
 trap finish EXIT
+if [ "$LAYOUT" = pgotime ]; then exec bash "$BENCH_DIR/harness/pgotime.sh" "$program"; fi
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
     o=$BENCH_WORK/out/$side
