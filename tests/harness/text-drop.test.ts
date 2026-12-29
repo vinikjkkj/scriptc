@@ -51,12 +51,14 @@ describe.skipIf(!linux)("the text drop fires once at the first idle seam, behind
   let idleLong = "";
   let faultBurst = "";
   let early = "";
+  let wide = "";
   beforeAll(async () => {
     idle = await build("idle");
     short = await build("short");
     idleLong = await build("idle-long");
     faultBurst = await build("fault-burst");
     early = await build("early");
+    wide = await build("wide");
   }, 300_000);
 
   test("on: exactly one line, residency does not grow", async () => {
@@ -66,7 +68,15 @@ describe.skipIf(!linux)("the text drop fires once at the first idle seam, behind
     const m = /drop #1 mappings=(\d+) exeTextKiB (\d+)->(\d+)/.exec(r.lines[0]!);
     expect(m).not.toBeNull();
     expect(Number(m![1])).toBeGreaterThanOrEqual(1);
-    /* strictly less: ranges that missed the program's text would leave the figure where it was */
+    expect(Number(m![3])).toBeLessThanOrEqual(Number(m![2]));
+  });
+
+  /* a tiny program's text is back within the scan's own faults; one that ran much of it shows that the ranges hit the program */
+  test("on: a program that ran much of its text is left with less of it resident", async () => {
+    const r = await run(wide, { SCR_TEXT_DROP_STAT: "1" });
+    expect(r.stdout).toBe('{"a":[1,2,3]}\nab-<123>\n1970-01-01T00:00:00.000Z\n1,2,3\n2cf24dba5fb0a30e\nwide 3\n');
+    const m = /drop #1 mappings=(\d+) exeTextKiB (\d+)->(\d+)/.exec(r.lines[0] ?? "");
+    expect(m).not.toBeNull();
     expect(Number(m![3])).toBeLessThan(Number(m![2]));
   });
 
