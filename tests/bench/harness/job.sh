@@ -41,9 +41,14 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
     SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/base" || exit 1
     cp "$BENCH_WORK/out/base/zapo-rest-mysql-$BACKEND.bin" "$o/base.bin" || exit 1
   fi
+  if [ "$PACE" = build ] && [ -n "${WT_LAB_DIR:-}" ]; then
+    SCC_CLI=$WT_LAB_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/lab" || exit 1
+    cp "$BENCH_WORK/out/lab/zapo-rest-mysql-$BACKEND.bin" "$o/lab.bin" || exit 1
+  fi
   [ "$PACE" = build ] && exit 0
   bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
   if [ -f "$o/base.bin" ]; then chmod +x "$o/base.bin"; export BASE_BIN=$o/base.bin; fi
+  if [ -f "$o/lab.bin" ]; then chmod +x "$o/lab.bin"; export LAB_BIN=$o/lab.bin; fi
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 if [ -n "${PACE:-}" ]; then

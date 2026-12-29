@@ -141,6 +141,11 @@ jobs:
         with:
           ref: ${{ inputs.base }}
           path: wt-base
+      - uses: actions/checkout@v4
+        if: ${{ matrix.program == 'rest' }}
+        with:
+          ref: 1785089d6e8e04158c156a30839e11c184aef02f
+          path: wt-lab
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
@@ -150,7 +155,7 @@ jobs:
       - name: Build the compiler(s) under test
         run: |
           set -eu
-          for d in wt wt-base; do
+          for d in wt wt-base wt-lab; do
             [ -d "$d" ] || continue
             ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/$d.sha" )
           done
@@ -183,6 +188,7 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
+          WT_LAB_DIR: ${{ matrix.program == 'rest' && format('{0}/wt-lab', github.workspace) || '' }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
@@ -209,6 +215,8 @@ jobs:
         exclude:
           - { program: rest, gap: "5000" }
           - { program: messaging-mysql, gap: "1000" }
+          - { program: messaging-redis, gap: "5000" }
+          - { program: messaging-memory, gap: "5000" }
     services:
       redis:
         image: redis:8
