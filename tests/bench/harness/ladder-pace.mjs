@@ -71,7 +71,7 @@ const code = `    {
             await sleep(3000)
             console.log('TRAIN done')
         }
-        const enc = async () => contacts[0].devices[0].labEnc()
+        const enc = async () => (group !== null ? group.members[0] : contacts[0].devices[0]).labEnc()
         for (let i = 0; !train && i < Number(process.env.LAB_WARM || '100'); i += 1) await one(i)
         await sleep(train ? 0 : Number(process.env.LAB_SETTLE_S || '30') * 1000)
         const idle = Number(process.env.LAB_IDLE_S || '0')

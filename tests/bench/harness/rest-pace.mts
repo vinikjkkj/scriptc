@@ -142,8 +142,8 @@ async function run(arm: string) {
         const members: any[] = []
         const MEMBERS = Number(process.env.LAB_MEMBERS || 256)
         for (let i = 0; i < MEMBERS; i++) {
-            if (session.preKeyDispenser.preKeysAvailable() < 2) await server.triggerPreKeyUpload(pipeline, { force: true })
-            const devs = await server.createFakePeerWithDevices({ userJid: `55118${30000000 + i}@s.whatsapp.net`, deviceIds: [0, 1] }, pipeline)
+            // no one-time prekey: forced uploads race the app's own and MySQL drops one side (deadlock), losing keys a member had reserved
+            const devs = await server.createFakePeerWithDevices({ userJid: `55118${30000000 + i}@s.whatsapp.net`, deviceIds: [0, 1], skipOneTimePreKey: true }, pipeline)
             members.push(devs[0])
         }
         const groupJid = '120363900000000000@g.us'
