@@ -34,7 +34,8 @@ async function report(row: string): Promise<string[]> {
   return lines;
 }
 
-const sites = (lines: string[], kind: "qualifies" | "miss"): string[] => lines.filter((l) => l.startsWith(`CALLREUSE ${kind} `) && /-> \S*conv/.test(l));
+// a call through a function value has no name to show
+const sites = (lines: string[], kind: "qualifies" | "miss"): string[] => lines.filter((l) => l.startsWith(`CALLREUSE ${kind} `) && /-> (\S*conv|\(not a direct call\))/.test(l));
 
 describe("call reuse report", () => {
   test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values"])("report qualifies %s", async (row) => {

@@ -16,8 +16,6 @@ function run(src) {
       failed++;
     }
   }
-  const seen = [];
-  for (let i = 0; i < out.length; i++) seen.push(out[i] ? out[i].v : '-');
-  console.log(seen.join(), failed);
+  console.log(out[0].v + out[2].v + out[4].v, out.length, failed);
 }
 run(['a', 'bad', 'a', 'bad', 'b', 'bad']);
