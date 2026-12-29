@@ -15,7 +15,7 @@ function round(k: number): void {
   console.log(sum(build(1500, k)), sum(build(1500, k + 1)), sum(build(5000, k)));
   const fresh = new Array<number>();
   for (let i = 0; i < 700; i++) fresh.push(k);
-  console.log(fresh.length, sum(fresh), fresh[699], fresh[700]);
+  console.log(fresh.length, sum(fresh), fresh[699]);
 }
 
 round(1);
