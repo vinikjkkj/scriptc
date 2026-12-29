@@ -35,6 +35,7 @@ static inline __attribute__((always_inline)) int scr_cyc_childless(const ScrCycH
 /* markGray's visit of one child. */
 static inline __attribute__((always_inline)) void scr_cyc_mg_one(void *child) {
   if (SCR_CYC_SKIP(child)) return;
+  if (scr_cyc_hdr(child)->w & SCR_CYC_PERM) return; /* LAB */
   SCR_RC(child) -= 1; /* trial-delete this internal edge */
   ScrCycHdr *h = scr_cyc_hdr(child);
   if (h->color == SCR_CYC_GRAY) return;
@@ -46,6 +47,7 @@ static inline __attribute__((always_inline)) void scr_cyc_mg_one(void *child) {
 /* scanBlack's visit of one child. */
 static inline __attribute__((always_inline)) void scr_cyc_sb_one(void *child) {
   if (SCR_CYC_SKIP(child)) return;
+  if (scr_cyc_hdr(child)->w & SCR_CYC_PERM) return; /* LAB */
   SCR_RC(child) += 1; /* restore the trial decrement */
   ScrCycHdr *h = scr_cyc_hdr(child);
   if (h->color == SCR_CYC_BLACK) return;

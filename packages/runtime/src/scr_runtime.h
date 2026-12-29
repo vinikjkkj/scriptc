@@ -612,7 +612,8 @@ typedef struct ScrCycHdr {
   uint8_t kind_lo;
   uint32_t w;
 } ScrCycHdr;
-#define SCR_CYC_IDX_MASK 0x07ffffffu
+#define SCR_CYC_IDX_MASK 0x03ffffffu
+#define SCR_CYC_PERM 0x04000000u /* LAB */
 #define SCR_CYC_BUF 0x08000000u
 #define SCR_CYC_KINDHI_SHIFT 28
 #define SCR_CYC_KIND_MAX 4096u

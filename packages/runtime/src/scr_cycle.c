@@ -2110,6 +2110,7 @@ static size_t scr_cyc_floor = 0;
 size_t scr_cyc_ext_alloc = 0;  /* bytes of Buffer and large string storage ever allocated (scr_bytes.c, scr_string.c) */
 size_t scr_cyc_backoff = 1;
 static size_t scr_cyc_grown_at = 0, scr_cyc_ext_at_pass = 0, scr_cyc_visits = 0;
+static unsigned long long scr_lab_visits;
 
 /* ── the event loop's between-turns pass ──────────────────────
  * The loop calls this every time the ready queue drains (scr_loop_run's
@@ -2459,6 +2460,7 @@ static void scr_cw_visit(void *child, void *ctx) {
   (void)ctx;
   if (SCR_CYC_SKIP(child)) return;
   ScrCycHdr *h = scr_cyc_hdr(child);
+  if (h->w & SCR_CYC_PERM) { SCR_RC(child) -= 1; return; } /* LAB: the edge of a dead node dies */
   if (h->color != SCR_CYC_WHITE || SCR_CYC_BUFFERED(h)) return;
   h->color = SCR_CYC_BLACK; /* visited marker — prevents re-gathering */
   scr_wl_push(child);
@@ -2485,6 +2487,7 @@ static void scr_collect_white(void *obj) {
 static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
   scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
+  scr_lab_visits += scr_cyc_visits;
   scr_cyc_visits = 0;
   scr_cyc_grown_at = (scr_cyc_live - scr_nwhite) / 8u * 9u;
   scr_cyc_ext_at_pass = scr_cyc_ext_alloc;
@@ -2495,9 +2498,108 @@ static unsigned long long scr_cyc_freed_total = 0;
 static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_cyc_freed_total); }
 #endif
 
+/* LAB (rootwalk): SCR_LAB_PERM=all|g1|deep marks nodes at the first pass after SIGUSR2; SCR_LAB_NOPASS=1 runs no pass between the first and the second SIGUSR2. */
+#include <signal.h>
+void (*scr_lab_globals_fn)(void) = NULL;
+static volatile sig_atomic_t scr_lab_sig = 0;
+static int scr_lab_seen = 0;
+static unsigned long long scr_lab_passes = 0;
+#define SCR_LAB_CAP (1u << 21)
+static void **scr_lab_set, **scr_lab_stack, **scr_lab_glob;
+static size_t scr_lab_nset, scr_lab_nstack, scr_lab_nglob, scr_lab_marked, scr_lab_globin;
+static void scr_lab_on(int s) { (void)s; scr_lab_sig++; }
+#ifndef _WIN32
+__attribute__((constructor)) static void scr_lab_install(void) {
+  struct sigaction sa;
+  __builtin_memset(&sa, 0, sizeof sa);
+  sa.sa_handler = scr_lab_on;
+  sa.sa_flags = SA_RESTART;
+  sigaction(SIGUSR2, &sa, NULL);
+}
+#endif
+void scr_lab_global(void *p) {
+  if (p != NULL && scr_lab_nglob < SCR_LAB_CAP) scr_lab_glob[scr_lab_nglob++] = p;
+}
+static int scr_lab_slot_of(void *p, int add) {
+  size_t i = (size_t)(((uintptr_t)p * 0x9e3779b97f4a7c15ull) >> 32) & (SCR_LAB_CAP - 1);
+  while (scr_lab_set[i] != NULL) {
+    if (scr_lab_set[i] == p) return 1;
+    i = (i + 1) & (SCR_LAB_CAP - 1);
+  }
+  if (add && scr_lab_nset < SCR_LAB_CAP / 2) {
+    scr_lab_set[i] = p;
+    scr_lab_nset++;
+  }
+  return 0;
+}
+static int scr_lab_skip(void *child) { return child == NULL || SCR_CYC_SKIP(child) || scr_cyc_childless(scr_cyc_hdr(child), child); }
+static void scr_lab_see(void *child, void *ctx) {
+  (void)ctx;
+  if (!scr_lab_skip(child) && scr_lab_nset < SCR_LAB_CAP / 2 && !scr_lab_slot_of(child, 1)) scr_lab_stack[scr_lab_nstack++] = child;
+}
+static void scr_lab_mark(void *o) {
+  scr_cyc_hdr(o)->w |= SCR_CYC_PERM;
+  scr_lab_marked++;
+}
+static void scr_lab_deep(void *child, void *ctx) {
+  (void)ctx;
+  if (scr_lab_skip(child) || (scr_cyc_hdr(child)->w & SCR_CYC_PERM) || scr_lab_nstack >= SCR_LAB_CAP) return;
+  scr_lab_mark(child);
+  scr_lab_stack[scr_lab_nstack++] = child;
+}
+static void scr_lab_run(ScrTraceVisit visit) {
+  while (scr_lab_nstack) {
+    void *o = scr_lab_stack[--scr_lab_nstack];
+    scr_cyc_trace_call(scr_cyc_hdr(o), o, visit, NULL);
+  }
+}
+static void scr_lab_snapshot(void **roots, size_t n, const char *mode) {
+  scr_lab_set = calloc(SCR_LAB_CAP, sizeof *scr_lab_set);
+  scr_lab_stack = calloc(SCR_LAB_CAP, sizeof *scr_lab_stack);
+  scr_lab_glob = calloc(SCR_LAB_CAP, sizeof *scr_lab_glob);
+  if (!scr_lab_set || !scr_lab_stack || !scr_lab_glob) scr_cyc_oom();
+  for (size_t i = 0; i < n; i++) scr_lab_see(roots[i], NULL);
+  scr_lab_run(scr_lab_see);
+  if (scr_lab_globals_fn != NULL) scr_lab_globals_fn();
+  for (size_t i = 0; i < scr_lab_nglob; i++) {
+    void *g = scr_lab_glob[i];
+    if (!scr_lab_slot_of(g, 0)) continue;
+    scr_lab_globin++;
+    if (strcmp(mode, "g1") == 0) scr_lab_mark(g);
+    else if (strcmp(mode, "deep") == 0) scr_lab_deep(g, NULL);
+  }
+  if (strcmp(mode, "deep") == 0) scr_lab_run(scr_lab_deep);
+  if (strcmp(mode, "all") == 0)
+    for (size_t i = 0; i < SCR_LAB_CAP; i++)
+      if (scr_lab_set[i] != NULL) scr_lab_mark(scr_lab_set[i]);
+  fprintf(stderr, "LABCYC mark mode=%s walked=%zu globals=%zu globals-walked=%zu marked=%zu\n", mode, scr_lab_nset, scr_lab_nglob, scr_lab_globin,
+          scr_lab_marked);
+  free(scr_lab_set);
+  free(scr_lab_stack);
+  free(scr_lab_glob);
+}
+/* true: this pass is not to run */
+static int scr_lab_pass_begin(void) {
+  int sig = scr_lab_sig;
+  if (sig != scr_lab_seen) {
+    scr_lab_seen = sig;
+    fprintf(stderr, "LABCYC sig=%d passes=%llu visits=%llu\n", sig, scr_lab_passes, scr_lab_visits);
+    const char *mode = getenv("SCR_LAB_PERM");
+    if (sig == 1 && mode != NULL) scr_lab_snapshot(scr_roots, scr_nroots, mode);
+  }
+  if (sig == 1 && getenv("SCR_LAB_NOPASS") != NULL) {
+    for (size_t i = 0; i < scr_nroots; i++) SCR_CYC_CLR_BUFFERED(scr_cyc_hdr(scr_roots[i]));
+    scr_nroots = 0;
+    return 1;
+  }
+  scr_lab_passes++;
+  return 0;
+}
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
+  if (scr_lab_pass_begin()) { scr_cyc_floor = scr_cyc_thr_base; return; }
   SCR_CS_PASS_BEGIN();
 
   /* markRoots: keep live candidates (still purple), drop the rest — an
@@ -2508,7 +2610,7 @@ void scr_collect_cycles(void) {
   for (size_t i = 0; i < scr_nroots; i++) {
     void *obj = scr_roots[i];
     ScrCycHdr *h = scr_cyc_hdr(obj);
-    if (h->color == SCR_CYC_PURPLE) {
+    if (h->color == SCR_CYC_PURPLE && !(h->w & SCR_CYC_PERM)) {
       scr_mark_gray(obj);
       h->w = (h->w & ~SCR_CYC_IDX_MASK) | (uint32_t)out;
       scr_roots[out++] = obj;
