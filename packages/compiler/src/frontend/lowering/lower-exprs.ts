@@ -14488,7 +14488,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
           }
           carriesOverflow = true;
         }
-        spreadSources.set(prop, { src: srcLowered ?? L.lowerExpr(srcNode), names: srcShape.fields.map((f) => f.name) });
+        spreadSources.set(prop, { src: srcLowered ?? L.lowerExpr(srcNode), names: srcShape.declaredOrder ?? srcShape.fields.map((f) => f.name) });
         for (const f of srcShape.fields) {
           if (laterNames.has(f.name)) continue;
           const targetType = fieldTypes.get(f.name);

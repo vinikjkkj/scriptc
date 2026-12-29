@@ -1258,21 +1258,54 @@ bool scr_map_has_order_marks(const ScrMap *m) {
   return false;
 }
 
+static bool scr_map_spread_skipped(const ScrStr *k, const char *skip) {
+  for (const char *p = skip; *p != '\0';) {
+    const char *q = strchr(p, '\1');
+    if ((size_t)(q - p) == k->len && memcmp(p, k->data, k->len) == 0) return true;
+    p = q + 1;
+  }
+  return false;
+}
+
+static bool scr_map_spread_skips(const ScrMap *src, const char *skip) {
+  for (size_t i = 0; i < src->nentries; i++) {
+    const ScrStr *k = (const ScrStr *)scr_map_slot_to_ptr(src->entries[i].key);
+    if ((k->len < 7 || memcmp(k->data, "__@ord@", 7) != 0) && scr_map_spread_skipped(k, skip)) return true;
+  }
+  return false;
+}
+
 /* Every entry of `src` into `dst`, values shared as a JS spread shares them. `skip` is a \1-terminated list of names whose
  * value the receiving literal supplies itself: such a key keeps only its position, as the marker `__@ord@<name>` holding
  * `mark`. Entry order is insertion order, which is all an enumeration reads of the non-index keys. */
 void scr_map_spread_str(ScrMap *dst, const ScrMap *src, const char *skip, void *mark) {
   scr_map_check_filled(src);
+  /* The first contributor of a fresh literal, nothing to leave out: the same entries in the same slots, so the three arrays
+   * are copied whole and no key is hashed again (`cur = { ...cur, field }` in a loop). */
+  if (dst->nentries == 0 && dst->ecap == 0 && dst->nbuckets == 0 && src->nentries != 0 && src->nlive == src->nentries &&
+      !src->has_symx && !scr_map_spread_skips(src, skip)) {
+    dst->entries = malloc(src->ecap * sizeof *dst->entries);
+    dst->live = malloc(src->ecap * sizeof *dst->live);
+    dst->buckets = malloc(src->nbuckets * sizeof *dst->buckets);
+    if (!dst->entries || !dst->live || !dst->buckets) scr_map_oom();
+    memcpy(dst->entries, src->entries, src->nentries * sizeof *dst->entries);
+    memcpy(dst->live, src->live, src->nentries * sizeof *dst->live);
+    memcpy(dst->buckets, src->buckets, src->nbuckets * sizeof *dst->buckets);
+    dst->nentries = dst->nlive = src->nentries;
+    dst->ecap = src->ecap;
+    dst->nbuckets = src->nbuckets;
+    for (size_t i = 0; i < dst->nentries; i++) {
+      scr_str_retain((ScrStr *)scr_map_slot_to_ptr(dst->entries[i].key));
+      (void)src->val_retain(scr_map_slot_to_ptr(dst->entries[i].val));
+    }
+    return;
+  }
   for (size_t i = 0; i < src->nentries; i++) {
     if (!src->live[i]) continue;
     ScrStr *k = (ScrStr *)scr_map_slot_to_ptr(src->entries[i].key);
     bool skipped = false;
     if (k->len < 7 || memcmp(k->data, "__@ord@", 7) != 0) {
-      for (const char *p = skip; *p != '\0' && !skipped;) {
-        const char *q = strchr(p, '\1');
-        skipped = (size_t)(q - p) == k->len && memcmp(p, k->data, k->len) == 0;
-        p = q + 1;
-      }
+      skipped = scr_map_spread_skipped(k, skip);
     }
     if (!skipped) {
       scr_map_set_str_ref(dst, k, src->val_retain(scr_map_slot_to_ptr(src->entries[i].val)));
