@@ -5,9 +5,14 @@ class Table {
   constructor(n) { this.n = n; }
 }
 const names = ["alpha", "beta", "gamma"];
+class Ring {
+  constructor(i, mb) {
+    this.buf = Buffer.alloc(mb * 1024 * 1024, i & 255);
+    this.self = this;
+  }
+}
 function make(i, mb) {
-  const ring = { buf: Buffer.alloc(mb * 1024 * 1024, i & 255), self: null };
-  ring.self = ring;
+  const ring = new Ring(i, mb);
   return function () { return this.n + ring.self.buf[1]; };
 }
 for (const name of names) Table.prototype[name] = make(1, 200);
@@ -15,7 +20,7 @@ let sum = 0;
 function drop() {
   for (const name of names) sum += new Table(1)[name]();
   Table.prototype["alpha"] = make(2, 1);
-  delete Table.prototype["beta"];
+  Table.prototype["beta"] = null;
   Table.prototype["gamma"] = undefined;
   for (let i = 0; i < 100000; i++) {
     const o = { n: i, self: null };
@@ -27,6 +32,6 @@ function drop() {
 function fill() {
   for (const name of ["delta", "epsilon", "zeta"]) Table.prototype[name] = make(3, 200);
   for (const name of ["alpha", "delta", "epsilon", "zeta"]) sum += new Table(2)[name]();
-  console.log(sum, typeof new Table(0)["beta"], typeof new Table(0)["gamma"], Object.keys(Table.prototype).join(), process.resourceUsage().maxRSS < 1.0e6);
+  console.log(sum, new Table(0)["beta"] === null, typeof new Table(0)["gamma"], Object.keys(Table.prototype).join(), process.resourceUsage().maxRSS < 1.0e6);
 }
 setTimeout(drop, 0);
