@@ -22333,6 +22333,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28280-a-checked-dynamic-local-read-into-typed-places-stays-alive.ts": {
+   "order": [
+    "<repo>/tests/corpus/28280-a-checked-dynamic-local-read-into-typed-places-stays-alive.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28290-members-a-module-const-held-from-the-start-are-collected-when-it-drops-them.ts": {
    "order": [
     "<repo>/tests/corpus/28290-members-a-module-const-held-from-the-start-are-collected-when-it-drops-them.ts"
