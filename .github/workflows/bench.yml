@@ -1,5 +1,5 @@
 name: bench
-run-name: bench emitted-text ${{ inputs.tag }}
+run-name: bench reach-uses ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
@@ -20,8 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-memory, messaging-mysql, messaging-redis, messaging-postgres, messaging-sqlite]
-        backend: [c, llvm]
+        program: [rest, messaging-mysql, messaging-postgres]
+        backend: [c]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       NODE_HEAP_MB: '12288'
@@ -35,10 +35,6 @@ jobs:
             tests/perf/clientbench/transport
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.base }}
-          path: wtbase
-      - uses: actions/checkout@v4
-        with:
           ref: ${{ inputs.target }}
           path: wt
       - uses: pnpm/action-setup@v4
@@ -48,7 +44,7 @@ jobs:
         with:
           node-version-file: wt/.node-version
       - name: Build both compilers
-        run: (cd wtbase && pnpm install --frozen-lockfile && pnpm build) && (cd wt && pnpm install --frozen-lockfile && pnpm build)
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
@@ -58,14 +54,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build with each compiler and compare the program text
+      - name: Build and list the uses
         working-directory: benchsrc
         run: |
           set -eu
           . tests/bench/harness/env.sh
           prog=${{ matrix.program }}; be=${{ matrix.backend }}
           if [ $prog != rest ]; then store=${prog#messaging-}; bash tests/bench/harness/mkbench.sh $store messaging; fi
-          for side in wtbase wt; do
+          for side in wt; do
             export SCC_CLI=$GITHUB_WORKSPACE/$side/packages/cli/dist/main.js SCRIPTC_CACHE_DIR=$GITHUB_WORKSPACE/cache-$side EXTRA_ARGS=--keep-c
             o=$BENCH_WORK/out/x; rm -rf "$BENCH_WORK/out/x"; mkdir -p $o
             if [ $prog = rest ]; then bash tests/bench/harness/rest-build.sh $be $o || { grep -v warning: $o/*.log | tail -30; exit 1; }
@@ -76,9 +72,10 @@ jobs:
             stat -c '%n %s' $o/*.bin || true
           done
           cd $GITHUB_WORKSPACE
-          [ -n "$(ls text-wt)" ] || { echo "NO program text was kept: nothing compared"; exit 1; }
-          if diff -rq text-wtbase text-wt; then echo "$prog $be TEXT IDENTICAL"; else
-            echo "$prog $be TEXT DIFFERS"; diff -r text-wtbase text-wt | grep -c '^[<>]' || true; diff -r text-wtbase text-wt | head -40 | cut -c1-200; fi
-          echo "guarded key-list writes (C): $(cat text-wt/* | grep -c 'sc_view && !(')  llvm: $(cat text-wt/* | grep -c '^kl\.p')"
-          echo "key-list notes in the base text: $(cat text-wtbase/* | grep -c 'scr_ord_note(')"
-          echo "record types that take an instance view (base): $(cat text-wtbase/* | grep -c 'kind == SCR_DYN_OBJINST) {')"
+          [ -n "$(ls text-wt)" ] || { echo "NO program text was kept"; exit 1; }
+          case $prog in rest|messaging-mysql) w="affectedRows catalog";; *) w="length,name query";; esac
+          python3 -I wt/lab/uses.py text-wt "$w" | tee uses.txt | head -300
+      - uses: actions/upload-artifact@v4
+        with:
+          name: uses-${{ matrix.program }}
+          path: uses.txt
