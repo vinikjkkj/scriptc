@@ -175,7 +175,7 @@ function splitLlvmDefines(ll: string[]): { blocks: { name: string; lines: string
 
 /** `rest` with its `@sc_lit_N = internal constant ...` definitions repartitioned in place (hot literals first, see above): the lines keep the slots they held. */
 function hotLiteralsFirst(rest: string[], blocks: readonly { name: string; lines: string[] }[], order: LayoutOrder): string[] {
-  const LIT_DEF = /^@(sc_lit_\d+) = internal constant /;
+  const LIT_DEF = /^@(sc_lit_NONE\d+) = internal constant /;
   const slots: number[] = [];
   const defs: { sym: string; line: string }[] = [];
   const nonLit: string[] = [];
