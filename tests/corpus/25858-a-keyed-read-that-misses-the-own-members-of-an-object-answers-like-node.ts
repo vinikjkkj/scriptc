@@ -14,7 +14,8 @@ const names = ["own", "shared", "nothing", "hidden", "acc", "viaProto", "lastNee
 
 // a constructed object: defaults on the prototype, as a generated message has them
 const Message: any = function (this: any, n: number) {
-  this.own = n;
+  const self: any = this;
+  self.own = n;
 };
 Message.prototype.shared = null;
 Message.prototype.viaProto = "p";
@@ -73,5 +74,5 @@ try {
   throw new TypeError("boom");
 } catch (e: any) {
   const u: any = e;
-  console.log(typeof u.stack, u.nothing, u.name, u.message, u.constructor === TypeError);
+  console.log(typeof u.stack, u.nothing, u.name, u.message, u.constructor.name);
 }
