@@ -19,6 +19,8 @@ typedef struct {
 } ScrCrState;
 
 uint64_t scr_cr_epoch;
+/* Set when the eval engine starts: its values and getters run code no mark covers. */
+bool scr_cr_engine_live;
 static const ScrCrFn *cr_fns;
 static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
@@ -195,7 +197,7 @@ double scr_cr_find(ScrDyn *c) {
   cr_n_find++;
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
-  if (s->off || s->bad || s->at != s->width) return -1.0;
+  if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
   for (uint32_t e = 0; e < s->used; e++) {
@@ -274,7 +276,7 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     cr_flush(c, s);
     return;
   }
-  if (s->off || s->bad || s->at != s->width || r == NULL) return;
+  if (s->off || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) return;
   if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;

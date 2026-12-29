@@ -7998,6 +7998,7 @@ typedef struct {
   uint64_t flags;
 } ScrCrFn;
 extern uint64_t scr_cr_epoch;
+extern bool scr_cr_engine_live;
 extern bool scr_cr_watch; /* true only while a loop with a cache runs */
 void scr_cr_door(const ScrClosure *c);
 void scr_cr_set_table(const ScrCrFn *tab, size_t n);

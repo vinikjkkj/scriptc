@@ -13,7 +13,7 @@
  * (scr_dyn_call bumps unless the body is in the table of marked bodies) and a class instance's emitted accessor / method row (bumps always).
  * In front of every statement with anything else, the epoch is bumped. An entry is valid only while the epoch stands where it was. */
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "./nodes.js";
-import { BOOL, DYN, F64, STRING, VOID, moduleUsesEngineFn } from "./nodes.js";
+import { BOOL, DYN, F64, STRING, VOID } from "./nodes.js";
 
 type Node = Record<string, unknown> & { kind?: string; loc?: SrcLoc };
 
@@ -600,8 +600,9 @@ function rewrite(site: Site, id: number): void {
 export function callReusePass(mod: IrModule): string[] {
   const report: string[] = [];
   if (process.env["SCRIPTC_CALLREUSE"] === "0") return report;
-  // An embedded engine runs code this pass does not see.
-  if (mod.embedded !== undefined || moduleUsesEngineFn(mod)) return report;
+  // An embedded npm graph runs code this pass does not see. An engine linked only for eval is judged when the program runs: once it has
+  // started, no result is kept or handed out (scr_cr_engine_live).
+  if (mod.embedded !== undefined) return ["CALLREUSE off: the program embeds modules for the engine"];
   const sites = findSites(mod, report);
   if (sites.length === 0) return report;
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
