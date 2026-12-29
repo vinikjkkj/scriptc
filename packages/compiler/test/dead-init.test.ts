@@ -162,8 +162,8 @@ test("a static method called only from a dropped initializer stays, beside one r
 class Box { tag = 1; static gone(n: number): number { return n + 1; } static kept(n: number): number { return n + 2; } }
 export const GONE_STATIC = [Box.gone(1)];
 const key = "kept" as "gone" | "kept";
-const boxed: any = Box;
-console.log(boxed[key](2), new Box().tag);
+function call(o: any, k: string): number { return o[k](2); }
+console.log(call(Box, key), new Box().tag);
 `,
   });
   const statics = (): string[] => names(m).filter((n) => n.includes("static:"));
