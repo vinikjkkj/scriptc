@@ -2566,6 +2566,9 @@ ScrMap *scr_set_new_union(void *(*elem_retain)(void *), void (*elem_release)(voi
 ScrArr *scr_map_keys_js_order(const ScrMap *m);
 /* The same walk INCLUDING symbol-spelled keys (`__@name@id`): the record-to-dyn converter alone asks, to carry them as hidden members. */
 ScrArr *scr_map_keys_js_order_all(const ScrMap *m);
+/* True when the overflow store of a record carries the order markers of a reshape: its keys are then listed by the
+ * record-to-dyn conversion, which replays them. */
+bool scr_map_has_order_marks(const ScrMap *m);
 
 /* The same enumeration as SLOT INDICES (f64) rather than keys: each index
  * addresses one LIVE entry through the scr_map_iter_* accessors, so a
