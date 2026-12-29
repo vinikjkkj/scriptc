@@ -1,16 +1,17 @@
 // The trim keeps one descriptor on /proc/self/statm. A program that closes it and takes its number must keep its own file intact, the trim
 // must go on reading statm, and a spawned child must not have the descriptor. Linux only.
-import { closeSync, openSync, readdirSync, readlinkSync, readSync, writeFileSync } from "node:fs";
+import { closeSync, openSync, readSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 
+// read by a child, from this process's own table ($PPID of the shell): the numbers that point at a statm
 function statmFds(): number[] {
+  const r = spawnSync("sh", ["-c", "ls -l /proc/$PPID/fd"]);
   const out: number[] = [];
-  for (const name of readdirSync("/proc/self/fd")) {
-    try {
-      if (readlinkSync("/proc/self/fd/" + name).endsWith("/statm")) out.push(Number(name));
-    } catch {
-      // the descriptor of the listing itself is gone by now
-    }
+  for (const line of String(r.stdout).split("\n")) {
+    const at = line.indexOf(" -> ");
+    if (at < 0 || !line.endsWith("/statm")) continue;
+    const head = line.slice(0, at).split(" ");
+    out.push(Number(head[head.length - 1]));
   }
   return out;
 }
