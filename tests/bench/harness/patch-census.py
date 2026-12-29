@@ -38,6 +38,44 @@ def key(ty, n):
         return '((uint64_t)(uintptr_t)(%s))' % n
     return None
 
+OBJ = re.compile(r'^(ScrDyn|sc_rs_[A-Za-z0-9_]+|sc_o_[A-Za-z0-9_]+) \*$')
+
+def tok(a):
+    return r'(?<![A-Za-z0-9_$])' + re.escape(a) + r'(?![A-Za-z0-9_$])'
+
+def reads(body, pname, ty):
+    """The fields a function reads of one object parameter, or None when the object is used any other way (passed whole, stored, returned, written)."""
+    dyn = ty == 'ScrDyn *'
+    lits = dict(re.findall(r'ScrStr \*(sc_t\d+) = \(ScrStr \*\)&(sc_lit_\d+);', '\n'.join(body)))
+    al, fields = {pname}, []
+    for l in body:
+        l = re.sub(r'/\*.*?\*/', '', l)
+        for a in list(al):
+            if a not in l or not re.search(tok(a), l):
+                continue
+            m = re.match(r'^\s*[A-Za-z0-9_]+ \*(sc_t\d+) = (?:(?:scr_dyn_retain|sc_r?retain_[A-Za-z0-9_$]+)\()?' + re.escape(a) + r'\)?;\s*$', l)
+            if m:
+                al.add(m[1])
+                continue
+            A = tok(a)
+            if dyn:
+                def got(x):
+                    if x[1] not in lits:
+                        return x[0]
+                    fields.append(lits[x[1]])
+                    return 'R'
+                l2 = re.sub(r'sc_dyn_key_get_lit\(' + A + r', (sc_t\d+), (?:true|false)\)', got, l)
+                l2 = re.sub(r'(?:scr_dyn_truthy|scr_dyn_release|scr_dyn_typeof)\(' + A + r'\)|' + A + r'->kind', 'R', l2)
+            else:
+                def got(x):
+                    fields.append(x[1])
+                    return 'R'
+                l2 = re.sub(A + r'->(sc_fld_[A-Za-z0-9_$]+)(?!\s*=[^=])', got, l)
+                l2 = re.sub(r'(?:sc_r?release_[A-Za-z0-9_$]+)\(' + A + r'\)|' + A + r' [!=]= NULL', 'R', l2)
+            if re.search(A, l2):
+                return None
+    return sorted(set(fields))
+
 files = sorted(f for f in glob.glob(os.path.join(d, '*.c')) if not f.endswith('.icu.c'))
 texts = {f: open(f, encoding='utf-8', errors='surrogateescape', newline='').read() for f in files}
 bodies = set()
@@ -51,7 +89,7 @@ globals_in = None
 for f in files:
     lines = texts[f].split('\n')
     out, hit = [], False
-    for l in lines:
+    for li, l in enumerate(lines):
         out.append(l)
         m = DEF.match(l)
         if not m:
@@ -64,9 +102,34 @@ for f in files:
         if ks is None or any(k is None for k in ks):
             skipped += 1
             continue
+        end = li + 1
+        while end < len(lines) and lines[end] != '}':
+            end += 1
+        body = lines[li + 1:end]
+        bk, nobj, nprov = list(ks), 0, 0
+        for i, (ty, pn) in enumerate(ps):
+            if not OBJ.match(ty):
+                continue
+            nobj += 1
+            fl = reads(body, pn, ty)
+            if fl is None:
+                continue
+            nprov += 1
+            if ty == 'ScrDyn *':
+                h = 'lab_mix(7, 0)'
+                for fld in fl:
+                    h = 'lab_mix(%s, ({ ScrDyn *lab_v = sc_dyn_key_get_lit(%s, (ScrStr *)&%s, false); uint64_t lab_h = lab_k_dyn(lab_v); scr_dyn_release(lab_v); lab_h; }))' % (h, pn, fld)
+                bk[i] = '(lab_is_obj(%s) ? %s : %s)' % (pn, h, ks[i])
+            else:
+                h = '1'
+                for fld in fl:
+                    h = 'lab_mix(%s, LAB_F(%s->%s))' % (h, pn, fld)
+                bk[i] = '(%s ? %s : 0)' % (pn, h)
         neg = 'lab_neg();' if 'toParameter' in name else ''
+        n = max(len(ks), 1)
         arr = ', '.join(ks) if ks else '0'
-        out.append('  { static LabSite lab_s = { "%s" }; uint64_t lab_a[] = { %s }; lab_call(&lab_s, lab_a, %d); %s }' % (name, arr, max(len(ks), 1), neg))
+        brr = ', '.join(bk) if bk else '0'
+        out.append('  { static LabSite lab_s = { "%s", 0, %d, %d }; uint64_t lab_a[] = { %s }; uint64_t lab_b[] = { %s }; lab_call(&lab_s, lab_a, lab_b, %d); %s }' % (name, nobj, nprov, arr, brr, n, neg))
         sites += 1
         hit = True
     if hit:
@@ -84,8 +147,9 @@ H = r'''#ifndef LAB_CENSUS_H
 #define LAB_CENSUS_H
 #include <stdint.h>
 #include <string.h>
-typedef struct LabSite { const char *name; struct LabSite *next; uint64_t calls, rep, wide; uint64_t last[4], far[64]; uint8_t used, at, fused, fat, traced; } LabSite;
-void lab_call(LabSite *s, const uint64_t *a, int n);
+typedef struct LabWin { uint64_t rep, wide, last[4], far[64]; uint8_t used, at, fused, fat; } LabWin;
+typedef struct LabSite { const char *name; struct LabSite *next; uint32_t nobj, nprov; uint64_t calls; LabWin a, b; uint8_t traced; } LabSite;
+void lab_call(LabSite *s, const uint64_t *a, const uint64_t *b, int n);
 void lab_neg(void);
 static inline uint64_t lab_mix(uint64_t h, uint64_t v) { h ^= v + 0x9e3779b97f4a7c15ull + (h << 6) + (h >> 2); return h * 0xff51afd7ed558ccdull; }
 static inline uint64_t lab_k_bytes(const void *p, size_t n) {
@@ -113,6 +177,13 @@ static inline uint64_t lab_k_rec(const void *p, size_t n) {
   if (n > 128) n = 128;
   return lab_mix((uint64_t)(uintptr_t)p, n > 16 ? lab_k_bytes((const char *)p + 16, n - 16) : 0);
 }
+static inline int lab_is_obj(const ScrDyn *d) { return d && d->kind != SCR_DYN_NULL && d->kind != SCR_DYN_UNDEF && d->kind != SCR_DYN_BOOL && d->kind != SCR_DYN_NUM && d->kind != SCR_DYN_STR; }
+static inline uint64_t lab_k_field(const void *p, size_t n, int kind) {
+  if (kind == 1) return lab_k_str(*(ScrStr *const *)p);
+  if (kind == 2) return lab_k_dyn(*(ScrDyn *const *)p);
+  return lab_k_bytes(p, n);
+}
+#define LAB_F(x) lab_k_field(&(x), sizeof(x), _Generic((x), ScrStr *: 1, ScrDyn *: 2, default: 0))
 #endif
 '''
 G = r'''
@@ -132,15 +203,27 @@ static void lab_dump(void) {
   snprintf(path, sizeof path, "%s.%d", base, lab_dumps++);
   FILE *f = fopen(path, "w");
   if (!f) return;
-  for (LabSite *s = lab_sites; s; s = s->next) fprintf(f, "%s %llu %llu %llu\n", s->name, (unsigned long long)s->calls, (unsigned long long)s->rep, (unsigned long long)s->wide);
+  for (LabSite *s = lab_sites; s; s = s->next) fprintf(f, "%s %llu %llu %llu %llu %llu %u %u\n", s->name, (unsigned long long)s->calls, (unsigned long long)s->a.rep, (unsigned long long)s->a.wide, (unsigned long long)s->b.rep, (unsigned long long)s->b.wide, s->nobj, s->nprov);
   fclose(f);
 }
 __attribute__((constructor)) static void lab_init(void) {
   if (getenv("LAB_CENSUS_OUT")) { signal(SIGUSR2, lab_on); atexit(lab_dump); }
 }
-void lab_call(LabSite *s, const uint64_t *a, int n) {
+static uint64_t lab_hash(const uint64_t *a, int n) {
   uint64_t k = 1469598103934665603ull;
   for (int i = 0; i < n; i++) k = lab_mix(k, a[i]);
+  return k;
+}
+static void lab_win(LabWin *w, uint64_t k) {
+  int hit = 0;
+  for (int i = 0; i < w->used; i++) if (w->last[i] == k) { w->rep++; hit = 1; break; }
+  if (!hit) { w->last[w->at] = k; w->at = (uint8_t)((w->at + 1) & 3); if (w->used < 4) w->used++; }
+  for (int i = 0; i < w->fused; i++) if (w->far[i] == k) { w->wide++; return; }
+  w->far[w->fat] = k;
+  w->fat = (uint8_t)((w->fat + 1) & 63);
+  if (w->fused < 64) w->fused++;
+}
+void lab_call(LabSite *s, const uint64_t *a, const uint64_t *b, int n) {
   if (lab_flag) { lab_flag = 0; lab_dump(); }
   if (!s->calls) { s->next = lab_sites; lab_sites = s; }
   s->calls++;
@@ -149,19 +232,14 @@ void lab_call(LabSite *s, const uint64_t *a, int n) {
     char path[512];
     snprintf(path, sizeof path, "%s.args", base ? base : "census");
     FILE *f = fopen(path, "a");
-    if (f) { fprintf(f, "%s", s->name); for (int i = 0; i < n; i++) fprintf(f, " %016llx", (unsigned long long)a[i]); fputc('\n', f); fclose(f); }
+    if (f) { fprintf(f, "%s", s->name); for (int i = 0; i < n; i++) fprintf(f, " %016llx/%016llx", (unsigned long long)a[i], (unsigned long long)b[i]); fputc('\n', f); fclose(f); }
     s->traced++;
   }
-  int hit = 0;
-  for (int i = 0; i < s->used; i++) if (s->last[i] == k) { s->rep++; hit = 1; break; }
-  if (!hit) { s->last[s->at] = k; s->at = (uint8_t)((s->at + 1) & 3); if (s->used < 4) s->used++; }
-  for (int i = 0; i < s->fused; i++) if (s->far[i] == k) { s->wide++; return; }
-  s->far[s->fat] = k;
-  s->fat = (uint8_t)((s->fat + 1) & 63);
-  if (s->fused < 64) s->fused++;
+  lab_win(&s->a, lab_hash(a, n));
+  lab_win(&s->b, lab_hash(b, n));
 }
 /* negative control: a counter for an argument, never the same twice */
-void lab_neg(void) { static LabSite s = { "lab_negative_control" }; uint64_t a = ++lab_negn; lab_call(&s, &a, 1); }
+void lab_neg(void) { static LabSite s = { "lab_negative_control" }; uint64_t a = ++lab_negn; lab_call(&s, &a, &a, 1); }
 '''
 open(os.path.join(d, 'lab_census.h'), 'w', newline='').write(H)
 if globals_in is None:
