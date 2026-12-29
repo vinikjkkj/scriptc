@@ -22164,6 +22164,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28236-a-record-view-reads-a-member-that-has-methods.ts": {
+   "order": [
+    "<repo>/tests/corpus/28236-a-record-view-reads-a-member-that-has-methods.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28239-a-thrower-in-a-promise-slot-rejects-with-its-own-error.ts": {
    "order": [
     "<repo>/tests/corpus/28239-a-thrower-in-a-promise-slot-rejects-with-its-own-error.ts"

@@ -13253,7 +13253,24 @@ export class Lowerer {
         }
       };
       unshare(fn.body);
-      visit(fn.body);
+      // A rewritten read can coerce through a record of methods, which declares a local (dynRecordProjection): the walk runs in a
+      // frame of the function it rewrites, its counters past the names that function already holds.
+      const frame = newFnCtx(false, null, null, VOID);
+      frame.locals = fn.locals;
+      for (const l of fn.locals) {
+        const dot = l.id.lastIndexOf(".");
+        const k = Number(l.id.slice(dot + 1));
+        if (dot > 0 && Number.isInteger(k)) frame.localCounters.set(l.id.slice(0, dot), Math.max(frame.localCounters.get(l.id.slice(0, dot)) ?? 0, k + 1));
+      }
+      this.fnStack.push(frame);
+      try {
+        visit(fn.body);
+      } catch (e) {
+        // the refusal is already reported
+        if (!(e instanceof PoisonError)) throw e;
+      } finally {
+        this.fnStack.pop();
+      }
     }
     for (const id of identityShapes) {
       const sh = this.shapes.get(id);
