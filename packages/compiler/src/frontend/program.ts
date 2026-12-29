@@ -40,6 +40,7 @@
  *    JSON.parse's wording rather than tsc's, the one message-text delta on
  *    that path (no snapshot pins it). */
 
+import { checkedAnswer, MEMO_CHECK, memoBypassed } from "../ir/memo-check.js";
 import { agentPortPaths, agentPortRoots, isAgentPortFile } from "./node-agent-port.js";
 import { builtinModules } from "node:module";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -1324,9 +1325,25 @@ export function isCjsEmitImporter(sf: ts.SourceFile): boolean {
 
 function isCjsTsFile7(sf: ts.SourceFile): boolean {
   if (!/\.ts$/.test(sf.fileName) || sf.isDeclarationFile) return false;
+  // Asked at every node whose JavaScript-ness matters, and each answer walks the top-level statements. Those are fixed for the parse; whether
+  // an `export =` counts depends on the provenance registry, which changes while a program loads, so that is read live and keys the answer.
+  let kept = cjsTsAnswers.get(sf);
+  if (kept === undefined) cjsTsAnswers.set(sf, (kept = { hasExportEquals: sf.statements.some((s) => ts.isExportAssignment(s) && s.isExportEquals === true), answers: [undefined, undefined] }));
+  const exportEquals = kept.hasExportEquals && exportEqualsIsCjs(sf);
+  const slot = exportEquals ? 1 : 0;
+  const answer = kept.answers[slot];
+  if (answer !== undefined && !memoBypassed()) {
+    return MEMO_CHECK === undefined ? answer : checkedAnswer("cjs-ts-file", answer, !answer, () => scanCjsTsFile(sf, kept.hasExportEquals && exportEqualsIsCjs(sf)));
+  }
+  return (kept.answers[slot] = scanCjsTsFile(sf, exportEquals));
+}
+
+const cjsTsAnswers = new WeakMap<ts.SourceFile, { hasExportEquals: boolean; answers: [boolean | undefined, boolean | undefined] }>();
+
+function scanCjsTsFile(sf: ts.SourceFile, exportEquals: boolean): boolean {
   let assigns = false;
   for (const stmt of sf.statements) {
-    if (ts.isExportAssignment(stmt) && stmt.isExportEquals && exportEqualsIsCjs(sf)) {
+    if (ts.isExportAssignment(stmt) && stmt.isExportEquals && exportEquals) {
       assigns = true;
       continue;
     }
