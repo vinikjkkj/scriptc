@@ -28,3 +28,20 @@ for f in sorted(src.rglob('*.c.gz')):
         for i, c, l in r[:60]:
             out.write(f'{i + 1} in {c}: {l}\n')
             if 'new_func' in l: out.write('\n'.join(x[:1500] for x in lines[max(0, i - 25):i + 3]) + '\n')
+
+# every function that mentions a key: how often, and the lines around its first mention
+key = 'acp2SettingMessage'
+for f in sorted(src.rglob('*.c.gz')):
+    lines = gzip.open(f, 'rt', errors='replace').read().split('\n')
+    cur, start, hits = None, 0, []
+    for i, l in enumerate(lines):
+        m = head.match(l)
+        if m: cur, start = m.group(1), i
+        if key in l: hits.append((i, cur, start))
+    out.write(f'KEY {key} in {f.name}: {len(hits)} lines ' + ' '.join(f'{c}@{i + 1}' for i, c, _ in hits[:40]) + '\n')
+    seen = set()
+    for i, c, st in hits:
+        if c in seen or not c or len(seen) >= 8: continue
+        seen.add(c)
+        out.write(f'=== {c} of {f.name} at {st + 1}: head, then around line {i + 1}\n')
+        out.write('\n'.join(x[:260] for x in lines[st:st + 40]) + '\n...\n' + '\n'.join(x[:260] for x in lines[max(st, i - 30):i + 45]) + '\n')
