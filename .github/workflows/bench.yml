@@ -1,36 +1,32 @@
 name: bench
-run-name: bench c-llvm [${{ inputs.program }}] ${{ inputs.tag }}
+run-name: bench restart [${{ inputs.program }}] ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
       program:
         required: true
-      llvm_art:
-        description: '"owner artifactId" of an LLVM binary already built; empty builds it'
-        required: false
-        default: ''
       trial:
         required: false
         default: ''
-      only:
-        description: backlog = no paced jobs
+      total:
         required: false
-        default: ''
+        default: '100000'
       tag:
         required: false
         default: ''
 permissions:
   contents: read
   actions: read
-env:
-  TARGET: b1d875652de87bc7e451ecadbb9ce8fbc8dabcd4
 jobs:
-  build:
-    name: build llvm ${{ inputs.program }}
-    if: ${{ inputs.llvm_art == '' }}
+  run:
+    name: rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    services: &services
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: ${{ fromJSON(inputs.trial != '' && '[1]' || '[1,2,3,4,5]') }}
+    services:
       redis:
         image: redis:8
         ports:
@@ -56,11 +52,10 @@ jobs:
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
-      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
-      NODE_HEAP_MB: '12288'
     steps:
-      - &co
-        uses: actions/checkout@v4
+      - name: Record the runner hardware
+        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true
+      - uses: actions/checkout@v4
         with:
           path: benchsrc
           sparse-checkout: |
@@ -68,151 +63,49 @@ jobs:
             tests/bench
             tests/driver-rigs
             tests/perf/clientbench/transport
-            tests/perf/dyncensus
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TARGET }}
-          path: wt
-      - &pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
-      - &node
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: benchsrc/.node-version
-      - name: Build the compiler
-        run: |
-          set -eu
-          cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD | tee ../wt.sha
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/scriptc/provenance
-          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
-      - &tree
-        name: Fetch the zapo tree and the app dependencies
+      - name: Fetch the zapo tree and the app dependencies
         working-directory: benchsrc
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build the LLVM binary
-        working-directory: benchsrc
-        env:
-          WT_DIR: ${{ github.workspace }}/wt
-          BACKEND: llvm
-          ORDER: build
-          SIDE: plain
-        run: |
-          set -eu
-          bash tests/bench/harness/job.sh "${{ inputs.program }}"
-          o=$BENCH_WORK/out/cand
-          echo "BUILDLOG notices:"; grep -niE 'llvm|fall|unsupported|backend' "$o"/*.build.log | grep -v ' warning: ' | head -20 | cut -c1-300 || true
-          echo "BUILDLOG emitted: $(find "$o" -name '*.ll' | wc -l) .ll, $(find "$o" -name '*.c' | wc -l) .c"; find "$o" -maxdepth 3 \( -name '*.ll' -o -name '*.c' \) | head
-          bash tests/bench/harness/cl-prove.sh llvm "$o"/*-llvm.bin
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pace-${{ inputs.program }}-bin-llvm
-          path: |
-            bench-work/out/cand/*.bin
-            bench-work/out/cand/*.build.log
-          if-no-files-found: error
-          retention-days: 14
-  paced:
-    name: ${{ matrix.dir }} ${{ matrix.gap }} rep ${{ matrix.rep }}
-    needs: build
-    if: ${{ !cancelled() && needs.build.result != 'failure' && inputs.only != 'backlog' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        dir: ${{ fromJSON(inputs.trial != '' && '["send"]' || '["send","recv"]') }}
-        gap: ${{ fromJSON(inputs.trial != '' && '["1000"]' || '["1000","5000"]') }}
-        rep: ${{ fromJSON(inputs.trial != '' && '[1]' || '[1,2,3,4,5]') }}
-    services: *services
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-    steps:
-      - *co
-      - *pnpm
-      - *node
-      - *tree
-      - &bins
-        name: Both binaries
+      - name: The LLVM binary of docs/builds.md
         env:
           GH_TOKEN: ${{ github.token }}
-          LLVM_ART: ${{ inputs.llvm_art }}
         run: |
           set -eu
           case "${{ inputs.program }}" in
-            rest) a="vinikjkkj 18178261469" ;;
-            messaging-memory) a="vinikjkkj 18177727426" ;;
-            messaging-mysql) a="zivyn 18174781896" ;;
-            messaging-redis) a="zapo-org 18173658172" ;;
-            messaging-postgres) a="vinikjkkj 18173849219" ;;
-            messaging-sqlite) a="zapo-org 18175395876" ;;
+            rest) a="zapo-org 18190666501" ;;
+            messaging-memory) a="vinikjkkj 18192913961" ;;
+            messaging-mysql) a="vinikjkkj 18191214225" ;;
+            messaging-redis) a="zapo-org 18194650219" ;;
+            messaging-postgres) a="zapo-org 18192189978" ;;
+            messaging-sqlite) a="zapo-org 18189577609" ;;
           esac
-          get() { gh api repos/$1/scriptc/actions/artifacts/$2/zip > $3.zip; echo "ART $3 $1 $2 $(gh api repos/$1/scriptc/actions/artifacts/$2 -q .digest) got sha256:$(sha256sum $3.zip | cut -d' ' -f1)"; unzip -q -o $3.zip -d $3; find $3 -type f | xargs ls -l; }
-          get $a art-c
-          if [ -n "$LLVM_ART" ]; then get $LLVM_ART art-l; fi
-      - if: ${{ inputs.llvm_art == '' }}
-        uses: actions/download-artifact@v4
-        with:
-          name: pace-${{ inputs.program }}-bin-llvm
-          path: art-l
+          set -- $a
+          gh api repos/$1/scriptc/actions/artifacts/$2/zip > a.zip
+          echo "ART $1 $2 $(gh api repos/$1/scriptc/actions/artifacts/$2 -q .digest) got sha256:$(sha256sum a.zip | cut -d' ' -f1)"
+          unzip -q -o a.zip -d art-l
       - name: Measure
         working-directory: benchsrc
         env:
-          LAB_GAP: ${{ matrix.gap }}
-          LAB_DIR: ${{ matrix.dir }}
           REP: ${{ matrix.rep }}
-        run: bash tests/bench/harness/cl-job.sh paced "${{ inputs.program }}" "$GITHUB_WORKSPACE/art-c" "$GITHUB_WORKSPACE/art-l"
+          LAB_TOTAL: ${{ inputs.total }}
+        run: bash tests/bench/harness/rs-job.sh "${{ inputs.program }}" "$GITHUB_WORKSPACE/art-l"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: res-${{ matrix.dir }}-${{ matrix.gap }}-${{ matrix.rep }}
+          name: rs-res-${{ matrix.rep }}
           path: bench-work/result/result.txt
           if-no-files-found: ignore
-          retention-days: 7
-  backlog:
-    name: backlog rep ${{ matrix.rep }}
-    needs: build
-    if: ${{ !cancelled() && needs.build.result != 'failure' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        rep: ${{ fromJSON(inputs.trial != '' && '[1]' || '[1,2,3,4,5]') }}
-    services: *services
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-    steps:
-      - *co
-      - *pnpm
-      - *node
-      - *tree
-      - *bins
-      - if: ${{ inputs.llvm_art == '' }}
-        uses: actions/download-artifact@v4
-        with:
-          name: pace-${{ inputs.program }}-bin-llvm
-          path: art-l
-      - name: Measure
-        working-directory: benchsrc
-        env:
-          LAB_BACKLOG: '2000'
-          REP: ${{ matrix.rep }}
-        run: bash tests/bench/harness/cl-job.sh backlog "${{ inputs.program }}" "$GITHUB_WORKSPACE/art-c" "$GITHUB_WORKSPACE/art-l"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: res-backlog-${{ matrix.rep }}
-          path: bench-work/result/result.txt
-          if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
   collect:
-    needs: [paced, backlog]
+    needs: run
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -222,6 +115,6 @@ jobs:
           sparse-checkout: tests/bench/harness
       - uses: actions/download-artifact@v4
         with:
-          pattern: res-*
+          pattern: rs-res-*
           path: res
-      - run: node tests/bench/harness/cl-collect.mjs res
+      - run: node tests/bench/harness/rs-collect.mjs res
