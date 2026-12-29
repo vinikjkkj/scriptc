@@ -21236,6 +21236,7 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
       op === ts.SyntaxKind.ExclamationEqualsEqualsToken
     ) {
       const test =
+        lowerAssertedTypeofTest(L, expr, loc) ??
         lowerBuiltinFnTypeofTest(L, expr, loc) ??
         lowerErrorCodeTypeofTest(L, expr, loc) ??
         L.lowerCaughtTypeofTest(expr, loc) ??
@@ -22518,6 +22519,22 @@ export function lowerBinary(L: Lowerer, expr: ts.BinaryExpression): IrExpr {
     if (bi === null || !isBuiltinFnMember(L, bi)) return null;
     const negated = expr.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken;
     return { kind: "boolLit", value: (lit.text === "function") !== negated, type: BOOL, loc };
+  }
+
+  /** `typeof (v as T).m === "function"`: the comparisons below lower the member read by itself, which would take the asserted arm out of
+   * `v` before anything looked at which arm is there, so the whole `typeof` is answered first (lowerAssertedMember). */
+  function lowerAssertedTypeofTest(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr | null {
+    const negated = expr.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken;
+    for (const [a, b] of [
+      [expr.left, expr.right],
+      [expr.right, expr.left],
+    ] as const) {
+      if (!ts.isTypeOfExpression(a) || !ts.isStringLiteralLike(b)) continue;
+      const answered = lowerAssertedMember(L, a);
+      if (answered === null) continue;
+      return { kind: "strEq", negated, left: answered, right: { kind: "strLit", value: b.text, type: STRING, loc }, type: BOOL, loc };
+    }
+    return null;
   }
 
   function lowerErrorCodeTypeofTest(L: Lowerer, expr: ts.BinaryExpression, loc: SrcLoc): IrExpr | null {
