@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
+import { nodeStdout } from "./node-crash.js";
 
 const execFileAsync = promisify(execFile);
 const repoRoot = join(import.meta.dirname, "../..");
@@ -25,7 +26,7 @@ async function run(name: string, backend: "c" | "llvm"): Promise<string> {
 
 for (const backend of ["c", "llvm"] as const) {
   test(`node-types: connect options keep every key and match Node (${backend})`, async () => {
-    const { stdout: oracle } = await execFileAsync(process.execPath, [join(nodeTypesDir, "connect-options.ts")]);
+    const oracle = await nodeStdout([join(nodeTypesDir, "connect-options.ts")]);
     expect(await run("connect-options", backend)).toBe(oracle);
   });
 

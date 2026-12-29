@@ -53,6 +53,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
+import { isNodeCrash, rerunNodeCrash } from "./node-crash.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixtureDir = join(repoRoot, "tests/fixtures/fetch-dispatcher");
@@ -111,6 +112,10 @@ function run(cmd: string, args: string[], cwd: string, ms = 180_000): Promise<Ru
     });
   });
 }
+
+/** run() for the Node oracle only: repeated when Node itself fast-fails (node-crash.ts). */
+const runNode = (args: string[], cwd: string, ms?: number): Promise<Run> =>
+  rerunNodeCrash(`node ${args.join(" ")}`, () => run(process.execPath, args, cwd, ms), (r) => isNodeCrash(r.exitCode, r.stderr));
 
 let origin: { proc: ReturnType<typeof spawn>; http: string } | null = null;
 let workDir = "";
@@ -184,7 +189,7 @@ beforeAll(async () => {
   mkdirSync(join(workDir, "diff"), { recursive: true });
   writeFileSync(join(workDir, "diff", "main.ts"), src, "utf8");
   writeFileSync(join(workDir, "diff", "tsconfig.json"), tsconfig());
-  nodeRun = await run(process.execPath, [join(workDir, "diff", "main.ts")], join(workDir, "diff"));
+  nodeRun = await runNode([join(workDir, "diff", "main.ts")], join(workDir, "diff"));
 }, 600_000);
 
 afterAll(() => {
@@ -277,7 +282,7 @@ describe("what Node does with a dispatcher that is not a dispatcher", () => {
     const dir = join(workDir, "oracle-falsy");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "probe.mjs"), src.replaceAll("__HTTP__", origin!.http), "utf8");
-    const r = await run(process.execPath, [join(dir, "probe.mjs")], dir, 60_000);
+    const r = await runNode([join(dir, "probe.mjs")], dir, 60_000);
     expect(r.exitCode, r.stderr).toBe(0);
     // THE trap, pinned: only `undefined` is an absent dispatcher. A fence
     // that tested truthiness would dial direct on all six lines below it.
@@ -321,7 +326,7 @@ describe("the boundary: a shape the type does not prove is decided at run time",
       "}\nvoid main()\n";
     for (const backend of ["c", "llvm"] as const) {
       const dir = stage(`unproved-${backend}`, src);
-      const oracle = await run(process.execPath, [join(dir, "main.ts")], dir, 60_000);
+      const oracle = await runNode([join(dir, "main.ts")], dir, 60_000);
       const built = await compile(join(dir, "main.ts"), { outPath: join(dir, exeName("program")), outDir: dir, backend });
       expect(built.ok, (built.diagnostics ?? []).map((x) => `${x.code} ${x.message}`).join("\n")).toBe(true);
       const native = await run(built.binaryPath!, [], dir, 60_000);
@@ -423,7 +428,7 @@ describe("onError after the head", () => {
     const dir = join(workDir, "oracle-midbody");
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "probe.mjs"), src.replaceAll("__HTTP__", origin!.http), "utf8");
-    const oracle = await run(process.execPath, [join(dir, "probe.mjs")], dir, 60_000);
+    const oracle = await runNode([join(dir, "probe.mjs")], dir, 60_000);
     expect(oracle.exitCode, oracle.stderr).toBe(0);
     // The head resolves — which is why this cannot be folded into the
     // byte-identical differential: the two lanes agree on the head and

@@ -58,6 +58,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
+import { isNodeCrash, rerunNodeCrash } from "./node-crash.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixtureDir = join(repoRoot, "tests/fixtures/request-init");
@@ -114,6 +115,10 @@ function run(cmd: string, args: string[], cwd: string): Promise<Run> {
     });
   });
 }
+
+/** run() for the Node oracle only: repeated when Node itself fast-fails (node-crash.ts). */
+const runNode = (args: string[], cwd: string): Promise<Run> =>
+  rerunNodeCrash(`node ${args.join(" ")}`, () => run(process.execPath, args, cwd), (r) => isNodeCrash(r.exitCode, r.stderr));
 
 let origin: { proc: ReturnType<typeof spawn>; http: string } | null = null;
 let workDir = "";
@@ -200,7 +205,7 @@ beforeAll(async () => {
   mkdirSync(join(workDir, "diff"), { recursive: true });
   writeFileSync(join(workDir, "diff", "main.ts"), src, "utf8");
   writeFileSync(join(workDir, "diff", "tsconfig.json"), tsconfig());
-  nodeRun = await run(process.execPath, [join(workDir, "diff", "main.ts")], join(workDir, "diff"));
+  nodeRun = await runNode([join(workDir, "diff", "main.ts")], join(workDir, "diff"));
 }, 600_000);
 
 afterAll(() => {
@@ -302,7 +307,7 @@ describe("the SECOND statement the blocked declaration was hiding", () => {
             (built.diagnostics ?? []).map((d) => `${d.code}: ${d.message}`).join("\n"),
         ).toBe(true);
         const mine = await run(built.binaryPath!, [], dir);
-        const node = await run(process.execPath, [join(dir, "main.ts")], dir);
+        const node = await runNode([join(dir, "main.ts")], dir);
         expect(node.stdout.trim().split("\n")).toEqual(["2.26.1.4", "12", "none"]);
         expect(mine.stdout, `${backend}: differs from Node`).toBe(node.stdout);
         expect(mine.exitCode).toBe(node.exitCode);
@@ -341,7 +346,7 @@ describe("the SECOND statement the blocked declaration was hiding", () => {
             (built.diagnostics ?? []).map((d) => `${d.code}: ${d.message}`).join("\n"),
         ).toBe(true);
         const mine = await run(built.binaryPath!, [], dir);
-        const node = await run(process.execPath, [join(dir, "main.ts")], dir);
+        const node = await runNode([join(dir, "main.ts")], dir);
         expect(node.stdout.trim()).toBe("5|a3|a2@3/5");
         expect(mine.stdout, `${backend}: differs from Node`).toBe(node.stdout);
       }

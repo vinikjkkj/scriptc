@@ -15,6 +15,7 @@ import { promisify } from "node:util";
 import { expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
+import { nodeStdout } from "./node-crash.js";
 
 const execFileAsync = promisify(execFile);
 const sanitize = process.env["SCRIPTC_SAN"] === "1";
@@ -54,7 +55,7 @@ function writeProgram(): { dir: string; entry: string } {
 
 test("Node accepts each of these lists", async () => {
   const { entry } = writeProgram();
-  const { stdout } = await execFileAsync(process.execPath, [entry]);
+  const stdout = await nodeStdout([entry]);
   expect(lines(stdout)).toEqual([...BY_CLASS, ...BY_NAME].map((c) => `${c} ok`));
 });
 
