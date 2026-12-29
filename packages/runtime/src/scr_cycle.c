@@ -1733,6 +1733,7 @@ static void scr_cyc_ar_give(ScrCycHdr *h) {
  * writer: it hashes the pair into an open-addressed table of indices and assigns the next row on a miss. It runs once per allocation site (the site caches the
  * answer), plus on every allocation of the one site that passes variable functions (scr_error.c), so it is a hash, not a scan. */
 ScrCycKindRow scr_cyc_kind_tab[SCR_CYC_KIND_MAX];
+uint32_t scr_cyc_leaf[SCR_CYC_KIND_MAX];
 ScrTraceFn scr_cyc_trace_abs[SCR_CYC_KIND_MAX];
 static uint32_t scr_cyc_nkinds = SCR_CYC_KIND_FIXED_END;
 static uint16_t scr_cyc_kind_hash[8192];

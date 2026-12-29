@@ -464,6 +464,11 @@ export interface ClassMeta {
       const untracedRefFields = rcMembers(s).filter(
         (m) => isRefCounted(m.type) && E.traceAdapterC(m.type) === null,
       );
+      // LAB stand-in: a shape whose only traced slots are the source prototype and the view.
+      const leafSlots = !cbit && tracedFields.length > 0 && tracedFields.every((m) => m.member === SRCPROTO_MEMBER || m.member === VIEW_MEMBER) ? tracedFields.map((m) => m.member) : null;
+      const leafNote = leafSlots === null ? [] : [
+        `    if (offsetof(${s.struct}, ${leafSlots[leafSlots.length - 1]}) < 65536) scr_cyc_leaf[sc_ck] = (uint32_t)offsetof(${s.struct}, ${leafSlots[0]}) | ((uint32_t)offsetof(${s.struct}, ${leafSlots[leafSlots.length - 1]}) << 16);`,
+      ];
       out.push(
         `${E.link}${s.struct} *${s.retain}(${s.struct} *o) {`,
         `  if (o && o->rc != SIZE_MAX) {`,
@@ -497,7 +502,10 @@ export interface ClassMeta {
         `${E.link}${s.struct} *${s.newFn}(void) {`,
         // The kind index of this (trace, free) pair is looked up once and cached in a function-local static (the 8-byte cycle header's kind, scr_runtime.h).
         `  static uint16_t sc_ck;`,
-        `  if (__builtin_expect(sc_ck == 0, 0)) sc_ck = scr_cyc_kind_of(&${s.trace}, &${s.gcFree});`,
+        `  if (__builtin_expect(sc_ck == 0, 0)) {`,
+        `    sc_ck = scr_cyc_kind_of(&${s.trace}, &${s.gcFree});`,
+        ...leafNote,
+        `  }`,
         `  ${s.struct} *o = scr_cyc_alloc_k(sizeof *o, sc_ck);`,
         `  o->rc = 1;`,
         ...undefFieldInitC(s),
