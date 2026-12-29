@@ -30,7 +30,7 @@ const mysql = createRequire(APPDIR + '/package.json')('mysql2/promise')
 const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' }
 
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
-const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {} }
+const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {}, plaint0: { SCR_HEAP_TRIM_MS: '0' } }
 
 async function run(arm: string) {
     const GROUP = KIND === 'group' || KIND === 'perf' || KIND === 'trace'
@@ -321,7 +321,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'trace' ? ['plain?', 'node?', 'plain#', 'node#'] : KIND === 'train' ? ['train'] : KIND === 'perf' ? ['plain', 'node'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'trace' ? ['plain?', 'node?', 'plain#', 'node#'] : KIND === 'train' ? ['train'] : KIND === 'perf' ? ['plain', 'node'] : KIND === 'group' && process.env.LAB_TRIM ? [...[['plain', 'plaint0', 'plain2'], ['plaint0', 'plain2', 'plain'], ['plain2', 'plain', 'plaint0']][(REP - 1) % 3]!, 'plain!', 'plaint0!'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 || KIND === 'order' || KIND === 'group' || KIND === 'perf' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
