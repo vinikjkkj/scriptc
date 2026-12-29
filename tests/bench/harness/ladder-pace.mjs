@@ -47,6 +47,7 @@ const code = `    {
             console.log('@@WIN idle begin')
             await sleep(idle * 1000)
             console.log('@@WIN idle end')
+            await sleep(3000) // the tracer of the idle window detaches before the next attaches
         }
         const gap = Number(process.env.LAB_GAP || '1000')
         const end = performance.now() + Number(process.env.LAB_WIN_S || '240') * 1000

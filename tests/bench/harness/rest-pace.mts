@@ -8,6 +8,7 @@ import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
+const kern = await import(pathToFileURL(join(process.env.BENCH_DIR!, 'harness/kern.mjs')).href)
 const exe = process.argv[2]!
 const OUT = resolve(process.argv[3] ?? '.')
 const FS = resolve(process.env.ZAPO_FAKE_SERVER!)
@@ -30,6 +31,8 @@ const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Num
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
 const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {}, code: { SCR_IDLE_KEEP_CODE: '1' } }
 
+for (const who of ['ours', 'node']) for (const t of ['', '-strace', '-perf', '-trace']) ENVS[who + t] = {}
+
 async function run(arm: string) {
     const db = `zapo_rp_${arm}`
     const admin = await mysql.createConnection(dbcfg)
@@ -47,7 +50,7 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' || arm === 'code' ? process.env.LAB_BIN! : exe]
+    const cmd = arm.startsWith('node') ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' || arm === 'code' ? process.env.LAB_BIN! : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     const qd: Record<string, { event: number[]; cluster: number[]; at: string[] }> = {}
@@ -128,14 +131,17 @@ async function run(arm: string) {
 
     const idleS = KIND === 'ctl' ? 180 : 30
     window = 'idle'
+    const ki = kern.begin(arm, app.pid, OUT, 'idle')
     const idle0 = sample()
     await sleep(idleS * 1000)
     const idle1 = sample()
+    await kern.end(ki)
 
-    const winS = KIND === 'ctl' ? 40 : GAP >= 5000 ? 150 : 120
+    const winS = Number(process.env.K_WIN) || (GAP >= 5000 ? 150 : 120)
     firstContact = 0
     const before = inbound
     window = 'pace'
+    const kp = kern.begin(arm, app.pid, OUT, 'pace')
     const a = sample()
     const rss: number[] = [a.rss]
     const timer = setInterval(() => { try { rss.push(sample().rss) } catch {} }, 5000)
@@ -148,12 +154,14 @@ async function run(arm: string) {
     }
     clearInterval(timer)
     const b = sample()
+    await kern.end(kp)
+    for (const [k, c] of [[ki, 0], [kp, n]] as const) await kern.report(k, { program: 'rest', dir: DIR, gap: GAP, rep: REP, p50: lat.length ? [...lat].sort((u, v) => u - v)[lat.length >> 1] : null }, c)
     window = 'after'
     const at: Record<string, number> = {}
     let done = 0
     for (const s of [2.5, 6, 8, 10]) { await sleep((s - done) * 1000); done = s; at[s] = sample().rss }
     const quiet = at[2.5]
-    await sleep((60 - done) * 1000)
+    await sleep(Math.max(0, 10 - done) * 1000)
     const after = sample()
     window = ''
     const delivered = DIR === 'recv' ? (await received()) - before : n
@@ -177,5 +185,5 @@ async function run(arm: string) {
 const arms = process.env.LAB_ARMS ? process.env.LAB_ARMS.split(',') : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'code', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
-writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
+writeFileSync(`${OUT}/runs-${DIR}-${GAP}.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)
