@@ -78,6 +78,7 @@ for (const ts of [false, true]) {
 const expected = new Map();
 const totals = [0, 0, 0];
 const hits = new Set();
+const fired = new Set();
 async function nodeRun({ ts, seeds }, mode) {
   const r = await sh(process.execPath, [write(seeds, ts, mode)], {}, 120_000);
   if (!r.ok) throw new Error(`node failed (${mode ?? "plain"}, seeds ${seeds[0]}..): ${r.stderr.slice(0, 2000)}`);
@@ -146,7 +147,6 @@ async function main() {
   const main = [];
   const only = [];
   const refusals = [];
-  const fired = new Set();
   const jobs = [];
   for (const backend of backends) {
     for (const b of batches) {
