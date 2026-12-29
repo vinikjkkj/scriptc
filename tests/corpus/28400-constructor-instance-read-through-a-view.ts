@@ -51,3 +51,11 @@ console.log("list", JSON.stringify(list), list.map((m) => m.text).join(","));
 const map = new Map<Msg, number>([[view, 1]]);
 console.log("map", map.get(view));
 
+
+// A class instance read through the same shape: a write through the view reaches the object.
+class Boxed { text: string | null = "c"; num: number | null = null }
+const held: any = new Boxed();
+const seen: Msg = held;
+seen.text = "written through";
+seen.num = 3;
+console.log("class", held.text, held.num, seen.text, seen.num, Object.keys(seen).join("|"));
