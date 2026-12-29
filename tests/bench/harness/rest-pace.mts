@@ -102,15 +102,25 @@ async function run(arm: string) {
     const peers: any[] = []
     for (let i = 0; i < 5; i++) peers.push(await server.createFakePeer({ jid: `55118${String(10000000 + i)}@s.whatsapp.net` }, pipeline))
     let inbound = await received()
+    // trace: every syscall that moves bytes or waits, from before the first statement is prepared to the end of the paced window
+    let st: ReturnType<typeof spawn> | null = null
+    const marks: { s: number; e: number; got: number; warm: boolean }[] = []
+    const epoch = () => (performance.timeOrigin + performance.now()) / 1000
+    if (KIND === 'trace') {
+        st = spawn('strace', ['-f', '-ttt', '-T', '-yy', '-xx', '-s', '131072', '-e', 'trace=write,writev,sendto,sendmsg,read,readv,recvfrom,recvmsg,poll,ppoll,epoll_wait,epoll_pwait,epoll_pwait2', '-o', `${OUT}/strace-${arm}.txt`, '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] })
+        await sleep(2000)
+    }
     let firstContact = 0, sent = 0
     const lat: number[] = []
     const send = async (i: number, timed: boolean) => {
         const peer = peers[i % 5]
         const got = peer.expectMessage({ timeoutMs: 30000 })
-        const t = performance.now()
+        const t = performance.now(), s = epoch()
         await req('POST', '/s/s1/message/sendText', { to: peer.jid, text: `pace ${i}` })
+        const e = epoch()
         if (timed) lat.push(performance.now() - t)
         const r: any = await got
+        marks.push({ s, e, got: epoch(), warm: !timed })
         if (r.encType === 'pkmsg') firstContact++
         sent++
     }
@@ -127,7 +137,7 @@ async function run(arm: string) {
     await sleep(idleS * 1000)
     const idle1 = sample()
 
-    const winS = KIND === 'ctl' ? 40 : GAP >= 5000 ? 150 : 120
+    const winS = KIND === 'ctl' || KIND === 'trace' ? 40 : GAP >= 5000 ? 150 : 120
     firstContact = 0
     const before = inbound
     window = 'pace'
@@ -143,6 +153,7 @@ async function run(arm: string) {
     }
     clearInterval(timer)
     const b = sample()
+    if (st) { const done = new Promise((res) => st!.on('exit', res)); st.kill('SIGINT'); await done; writeFileSync(`${OUT}/marks-${arm}.json`, JSON.stringify(marks)) } // our own child
     window = 'after'
     await sleep(2500)
     const quiet = sample().rss
@@ -167,7 +178,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))

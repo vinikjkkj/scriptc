@@ -201,10 +201,10 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3]
-        gap: ["1000", "5000"]
-        dir: [send, recv]
-        kind: [meas, ctl]
+        rep: ${{ fromJSON(inputs.tag == 'trace' && '[1]' || '[1,2,3]') }}
+        gap: ${{ fromJSON(inputs.tag == 'trace' && '["1000"]' || '["1000","5000"]') }}
+        dir: ${{ fromJSON(inputs.tag == 'trace' && '["send"]' || '["send","recv"]') }}
+        kind: ${{ fromJSON(inputs.tag == 'trace' && '["trace"]' || '["meas","ctl"]') }}
         exclude:
           - { kind: ctl, rep: 2 }
           - { kind: ctl, rep: 3 }
@@ -292,6 +292,12 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           perf --version
+      - name: Tools (strace for the trace job)
+        if: ${{ matrix.kind == 'trace' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q strace
+          sudo sysctl -w kernel.yama.ptrace_scope=0
       - uses: actions/download-artifact@v4
         with:
           name: pace-${{ matrix.program }}-bin
@@ -308,6 +314,11 @@ jobs:
           LAB_DIR: ${{ matrix.dir }}
           LAB_KIND: ${{ matrix.kind }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - name: Read the trace
+        if: ${{ matrix.kind == 'trace' }}
+        run: |
+          python3 -I benchsrc/tests/bench/harness/resttrace.py bench-work/result | tee bench-work/result/trace-summary.txt
+          gzip bench-work/result/strace-*.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -315,6 +326,9 @@ jobs:
           path: |
             bench-work/result/runs.json
             bench-work/result/*.script.gz
+            bench-work/result/strace-*.txt.gz
+            bench-work/result/marks-*.json
+            bench-work/result/trace-summary.txt
             bench-work/result-summary.txt
           if-no-files-found: ignore
           retention-days: 14
