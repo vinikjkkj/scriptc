@@ -28,7 +28,7 @@ const mysql = createRequire(APPDIR + '/package.json')('mysql2/promise')
 const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Number(process.env.ZAPO_TEST_MYSQL_PORT ?? 3306), user: 'root', password: process.env.ZAPO_TEST_MYSQL_PASSWORD ?? '' }
 
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
-const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, f1024: { SCR_LAB_FLOOR: '1024' }, f256: { SCR_LAB_FLOOR: '256' } }
+const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, f1024: { SCR_LAB_FLOOR: '1024' }, f256: { SCR_LAB_FLOOR: '256' } }
 
 async function run(arm: string) {
     const db = `zapo_rp_${arm}`
@@ -205,6 +205,8 @@ async function run(arm: string) {
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
 const arms = KIND === 'floord' ? ['base', 'f1024'] : KIND === 'floorc' ? ['base', 'f1024', 'f256'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'vg' ? ['none'] : KIND === 'perf' ? ['all', 'node'] : KIND === 'strace' ? ['none', 'all', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
+const trio = ['base', 'f1024', 'base2']
+const turned = trio.map((_, i) => trio[(i + REP - 1) % 3]!)
+for (const a of KIND === 'floor2' ? (Math.floor((REP - 1) / 3) % 2 ? turned.reverse() : turned) : REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)
