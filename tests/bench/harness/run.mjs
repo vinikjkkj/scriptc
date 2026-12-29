@@ -61,11 +61,12 @@ if (smaps) for (const a of arms) {
   spawnSync('python3', [`${ROOT}/harness/smapspeak.py`, sj, '--', bin(a)], { cwd: TREE, env: envFor(), timeout: 3600e3 })
   try { results.smaps[label] = JSON.parse(readFileSync(sj, 'utf8')) } catch { results.smaps[label] = null }
 }
-if (irMsgs > 0) for (const a of arms) {
+const irArms = process.env.LAB_CALLS ? arms.flatMap((a) => { const [l] = a.split(':'), p = bin(a); return l === 'base' ? [a, `base-aa:${p}`] : [a, `cand-skip:${p}`] }) : arms
+if (irMsgs > 0) for (const a of irArms) {
   const label = a.split(':')[0]; resetdb()
   mkdirSync(`${out}/cg`, { recursive: true }); copyFileSync(bin(a), `${out}/cg/prog`); spawnSync('chmod', ['+x', `${out}/cg/prog`])
   const cg = `${out}/${label}.callgrind.out`
-  const env = { ...envFor(), ZAPO_BENCH_MESSAGES: String(irMsgs), ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000' }
+  const env = { ...envFor(), ...(label === 'cand-skip' ? { LAB_SKIP: '1' } : {}), ZAPO_BENCH_MESSAGES: String(irMsgs), ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000' }
   const r = spawnSync('valgrind', ['--tool=callgrind', `--callgrind-out-file=${cg}`, `${out}/cg/prog`], { cwd: TREE, env, maxBuffer: 1 << 28, timeout: 3 * 3600e3 })
   const m = /Collected\s*:\s*(\d+)/.exec(r.stderr.toString())
   results.ir[label] = m ? Number(m[1]) : null

@@ -45,7 +45,19 @@ if [ "$program" = rest ]; then
     fi
   done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
+  if [ -n "${LAB_CALLS:-}" ]; then
+    # each arm runs under callgrind through a wrapper the runner starts as if it were the binary
+    w=$BENCH_WORK/wrap; mkdir -p "$w"; wrapped=()
+    for a in "${arms[@]}"; do
+      l=${a%%:*}; b=${a#*:}; names=("$l"); [ "$l" = base ] && names=(base base-aa)
+      for n in "${names[@]}"; do
+        printf '#!/bin/sh\nexec valgrind --tool=callgrind --callgrind-out-file=%s "%s" "$@"\n' "$BENCH_WORK/result/$n.callgrind.out" "$b" > "$w/$n"; chmod +x "$w/$n"; wrapped+=("$n:$w/$n")
+      done
+    done
+    arms=("${wrapped[@]}")
+  fi
   $BENCH_NODE "$BENCH_DIR/harness/rest-run.mjs" --out "$BENCH_WORK/result" --reps "$REPS" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
+  [ -n "${LAB_CALLS:-}" ] && $BENCH_NODE "$BENCH_DIR/harness/calls.mjs" "$BENCH_WORK/result"
   summary "$BENCH_WORK/result"; report "$BENCH_WORK/result"; exit 0
 fi
 store=${program#messaging-}
@@ -75,5 +87,6 @@ flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${PERF:-0}" = 1 ] && flags+=(--perf)
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
 summary "$BENCH_WORK/result"
+[ -n "${LAB_CALLS:-}" ] && $BENCH_NODE "$BENCH_DIR/harness/calls.mjs" "$BENCH_WORK/result"
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
 report "$BENCH_WORK/result"
