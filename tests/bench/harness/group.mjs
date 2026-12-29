@@ -11,7 +11,7 @@ const PERF = process.env.LAB_KIND === 'perf'
 async function run(arm, control) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const win = control ? 50 : GAP >= 5000 ? 150 : 100, bpfS = GAP >= 5000 ? 40 : 30
-  const env = { ...process.env, LAB_GROUP: '1', LAB_CHAT: 'est', ZAPO_BENCH_SCENARIOS: 'send_group', ZAPO_BENCH_GROUPS: '1', ZAPO_BENCH_GROUP_MEMBERS: '256', ZAPO_BENCH_CONTACTS: '1', ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000', LAB_IDLE_S: '0', LAB_WIN_S: String(win), LAB_AFTER_S: control || PERF ? '0' : '65', LAB_WARM: '20', LAB_SETTLE_S: '15', ...(control ? { SCR_TEXT_DROP_STAT: '1' } : {}) }
+  const env = { ...process.env, LAB_GROUP: '1', LAB_CHAT: 'est', ZAPO_BENCH_SCENARIOS: 'send_group', ZAPO_BENCH_GROUPS: '1', ZAPO_BENCH_GROUP_MEMBERS: process.env.LAB_MEMBERS || '256', ZAPO_BENCH_CONTACTS: '1', ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000', LAB_IDLE_S: '0', LAB_WIN_S: String(win), LAB_AFTER_S: control || PERF ? '0' : '65', LAB_WARM: '20', LAB_SETTLE_S: '15', ...(control ? { SCR_TEXT_DROP_STAT: '1' } : {}) }
   const exe = arm === 'node' ? NODE : process.env.PLAIN_BIN
   const p = arm === 'node' ? spawn(NODE, ['--expose-gc', ...(PERF ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(exe, [], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { msgs: 0, traffic: [], drops: [], silent: null }

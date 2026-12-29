@@ -257,7 +257,7 @@ jobs:
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
         rep: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '[1]' || '[1,2,3]') }}
-        gap: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["1000"]' || '["1000","5000"]') }}
+        gap: ${{ fromJSON((contains(inputs.extra_env, 'TRIAL') || contains(inputs.extra_env, 'LAB_MEMBERS=32')) && '["1000"]' || '["1000","5000"]') }}
         dir: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["send"]' || '["send","recv"]') }}
         kind: [group, perf]
     services:

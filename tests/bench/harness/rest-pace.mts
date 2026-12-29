@@ -138,13 +138,15 @@ async function run(arm: string) {
             walk(node)
         })
         const members: any[] = []
-        for (let i = 0; i < 256; i++) {
+        const MEMBERS = Number(process.env.LAB_MEMBERS || 256)
+        for (let i = 0; i < MEMBERS; i++) {
             if (server.preKeysAvailable() < 2) await server.triggerPreKeyUpload(pipeline, { force: true })
             const devs = await server.createFakePeerWithDevices({ userJid: `55118${30000000 + i}@s.whatsapp.net`, deviceIds: [0, 1] }, pipeline)
             members.push(devs[0])
         }
         const groupJid = '120363900000000000@g.us'
         server.createFakeGroup({ groupJid, subject: 'Lab Group', participants: members })
+        console.log(`GROUP members=${members.length} devices=${members.length * 2}`)
         send = async (i: number, timed: boolean) => {
             const got = members[0].expectGroupMessage(groupJid, { timeoutMs: 120000 })
             const t = performance.now()
