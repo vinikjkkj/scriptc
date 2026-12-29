@@ -66,7 +66,8 @@ describe.skipIf(!linux)("the text drop fires once at the first idle seam, behind
     const m = /drop #1 mappings=(\d+) exeTextKiB (\d+)->(\d+)/.exec(r.lines[0]!);
     expect(m).not.toBeNull();
     expect(Number(m![1])).toBeGreaterThanOrEqual(1);
-    expect(Number(m![3])).toBeLessThanOrEqual(Number(m![2]));
+    /* strictly less: ranges that missed the program's text would leave the figure where it was */
+    expect(Number(m![3])).toBeLessThan(Number(m![2]));
   });
 
   test("the repeat interval defaults to 500 ms: a 1.6 s program drops again, and 2000 or 0 drops once", async () => {
