@@ -2840,6 +2840,9 @@ static bool scr_heap_trim(double now) {
   bool last = quiet && now >= scr_heap_trim_tail_ms;
   if (!last && now < scr_heap_trim_next_ms) return false;
   if (last) scr_heap_trim_tail_ms = 0;
+#if !defined(__linux__) || !defined(__GLIBC__)
+  if (last) scr_arr_vm_drop_kept(); /* Linux does it beside the quiet drop, in the loop */
+#endif
   scr_heap_trim_next_ms = now + (double)win;
   bool weighed = false;
 #if defined(__GLIBC__)
@@ -4717,6 +4720,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       }
 #if defined(__linux__) && defined(__GLIBC__)
       if (scr_keep_until(scr_now_ms()) == 0) {
+        scr_arr_vm_drop_kept();
         if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
         else scr_text_drop_again(scr_now_ms());
       }
