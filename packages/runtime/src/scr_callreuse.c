@@ -65,7 +65,7 @@ void scr_cr_door(const ScrClosure *c) {
 }
 
 ScrClosure *scr_cr_door_fn(ScrClosure *c) {
-  if (scr_cr_watch) scr_cr_door(c);
+  (void)scr_cr_watch;
   return scr_closure_retain(c);
 }
 
