@@ -146,8 +146,7 @@ void scr_cr_obj(ScrDyn *c, ScrDyn *v) {
 static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
   if (v->kind == SCR_DYN_OBJ) {
     if (v->rc == SIZE_MAX) return NULL;
-    ScrDyn *m = scr_dyn_obj_get(v, name->data, name->len);
-    return m != NULL ? scr_dyn_retain(m) : NULL;
+    return scr_dyn_obj_key_get((ScrDyn *)v, name->data, name->len);
   }
   if (v->kind != SCR_DYN_OBJINST) return NULL;
   const ScrDynClass *cls = v->v.inst.cls;
@@ -161,7 +160,7 @@ static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
     if (row != NULL) return NULL;
     row = m;
   }
-  if (row == NULL || row->get == NULL || row->call != NULL || (row->accl & 1) != 0) return NULL;
+  if (row == NULL || row->get == NULL || row->call != NULL) return NULL;
   return row->get(v->v.inst.o);
 }
 
