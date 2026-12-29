@@ -132,7 +132,9 @@ async function run(arm: string) {
     // LAB (ram10) KIND=group: one group of 256 members with two devices each; our sends go to the group (the first member decrypts each), eight members send in turn
     const enc: Record<string, number> = {}
     if (GROUP) {
-        server.onCapturedStanza((node: any) => {
+        // this server keys its state by login (sessionKey): the group, the prekeys and the captured stanzas are the session's
+        const session = server.sessionFor(pipeline)
+        session.onCapturedStanza((node: any) => {
             if (node.tag !== 'message') return
             const walk = (n: any): void => { if (n.tag === 'enc') enc[n.attrs.type] = (enc[n.attrs.type] ?? 0) + 1; if (Array.isArray(n.content)) n.content.forEach(walk) }
             walk(node)
@@ -140,12 +142,12 @@ async function run(arm: string) {
         const members: any[] = []
         const MEMBERS = Number(process.env.LAB_MEMBERS || 256)
         for (let i = 0; i < MEMBERS; i++) {
-            if (server.preKeysAvailable() < 2) await server.triggerPreKeyUpload(pipeline, { force: true })
+            if (session.preKeyDispenser.preKeysAvailable() < 2) await server.triggerPreKeyUpload(pipeline, { force: true })
             const devs = await server.createFakePeerWithDevices({ userJid: `55118${30000000 + i}@s.whatsapp.net`, deviceIds: [0, 1] }, pipeline)
             members.push(devs[0])
         }
         const groupJid = '120363900000000000@g.us'
-        server.createFakeGroup({ groupJid, subject: 'Lab Group', participants: members })
+        session.registries.createFakeGroup({ groupJid, subject: 'Lab Group', participants: members })
         console.log(`GROUP members=${members.length} devices=${members.length * 2}`)
         send = async (i: number, timed: boolean) => {
             const got = members[0].expectGroupMessage(groupJid, { timeoutMs: 120000 })
