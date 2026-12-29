@@ -22387,6 +22387,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28310-conditional-spread-arm-beside-a-view-source.ts": {
+   "order": [
+    "<repo>/tests/corpus/28310-conditional-spread-arm-beside-a-view-source.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js": {
    "order": [
     "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js"
@@ -30283,6 +30289,12 @@
   "<repo>/tests/diagnostics/a-generic-class-instance-with-an-unmappable-argument-names-why.ts": {
    "order": [
     "<repo>/tests/diagnostics/a-generic-class-instance-with-an-unmappable-argument-names-why.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/diagnostics/a-literal-that-completes-a-required-member-keeps-its-record-from-spreading.ts": {
+   "order": [
+    "<repo>/tests/diagnostics/a-literal-that-completes-a-required-member-keeps-its-record-from-spreading.ts"
    ],
    "diags": []
   },
