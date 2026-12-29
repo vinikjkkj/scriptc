@@ -294,8 +294,10 @@ jobs:
       - name: The run that built main d7e88ceebf (docs/builds.md)
         id: basebin
         run: |
-          case "${{ matrix.program }}" in
-            rest) id=52516659984;; messaging-memory) id=52516681494;; messaging-postgres) id=52516719688;; *) exit 1;; esac
+          # the plain binaries of d7e88ceebf that live in this repository: zivyn's of docs/builds.md, or zapo-org's ledger runs
+          case "${{ github.repository_owner }}/${{ matrix.program }}" in
+            zivyn/rest) id=52516659984;; zivyn/messaging-memory) id=52516681494;; zivyn/messaging-postgres) id=52516719688;;
+            zapo-org/rest) id=52517997734;; zapo-org/messaging-memory|zapo-org/messaging-postgres) id=52523449271;; *) exit 1;; esac
           echo "run=$id" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v4
         with:
