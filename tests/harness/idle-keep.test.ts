@@ -20,8 +20,9 @@ interface Run {
 }
 
 // count messages of size bytes, gap milliseconds apart, after the program's startup drops; then a silence, then the peer closes
-// With burst, that many more messages follow 40 ms apart: load with no pause in it.
-async function feed(binary: string, count: number, size: number, gap: number, env: Record<string, string>, mode: string[] = [], burst = 0): Promise<Run> {
+// With burst, that many more messages follow 40 ms apart: load with no pause in it. With big, ten messages of that size follow, gap apart:
+// load that pauses as often as paced messages do.
+async function feed(binary: string, count: number, size: number, gap: number, env: Record<string, string>, mode: string[] = [], burst = 0, big = 0): Promise<Run> {
   const sends: number[] = [];
   const drops: number[] = [];
   const server = createServer((socket) => {
@@ -36,6 +37,11 @@ async function feed(binary: string, count: number, size: number, gap: number, en
         await sleep(i === 0 ? gap : 40);
         sends.push(performance.now());
         socket.write(Buffer.alloc(size, 97));
+      }
+      for (let i = 0; i < (big > 0 ? 10 : 0); i++) {
+        await sleep(gap);
+        sends.push(performance.now());
+        socket.write(Buffer.alloc(big, 97));
       }
       // timers of the program's own: nothing is sent, the window below is theirs
       if (count === 0) {
@@ -66,7 +72,7 @@ async function feed(binary: string, count: number, size: number, gap: number, en
   const code = await new Promise((resolve) => child.on("close", resolve));
   server.close();
   expect(code, stderr).toBe(0);
-  expect(stdout).toBe(`bytes ${(count + burst) * size}\nticked ${mode.includes("timer")}\n`);
+  expect(stdout).toBe(`bytes ${(count + burst) * size + (big > 0 ? 10 * big : 0)}\nticked ${mode.includes("timer")}\n`);
   return { sends, drops };
 }
 
@@ -114,6 +120,11 @@ describe.skipIf(process.platform !== "linux")("paced messages keep the code resi
     const start = load.sends[8]!;
     expect(between(load, load.sends[4]!, start), "drops between paced messages").toBe(0);
     expect(between(load, start, start + 1200), JSON.stringify(load.drops.map((t) => Math.round(t - start)))).toBeGreaterThanOrEqual(1);
+
+    // paced messages, then load in bursts: a drop in every gap after the first of them, however regular they are
+    const bursts = await feed(bin, 8, 200, 700, {}, [], 0, 200_000);
+    expect(between(bursts, bursts.sends[4]!, bursts.sends[8]!), "drops between paced messages").toBe(0);
+    for (let i = 10; i < bursts.sends.length; i++) expect(between(bursts, bursts.sends[i - 1]!, bursts.sends[i]!), `burst gap ${i}`).toBeGreaterThanOrEqual(1);
 
     // the program's own timer reads nothing
     const timer = await feed(bin, 0, 0, 6000, {}, ["timer"]);
