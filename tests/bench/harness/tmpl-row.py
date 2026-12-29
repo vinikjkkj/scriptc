@@ -13,6 +13,7 @@ L = ['interface M { ' + ' '.join('f%d?: number | null;' % i for i in range(N)) +
      'const hid = mk(P, 5); Object.defineProperty(hid, "f8", { value: 13, enumerable: false }); show("hidden", hid);',
      'const Q: any = {}; Q.f0 = 14; show("other", mk(Q, 6));',
      'delete P.f50; P.zz = null; show("deladd", mk(P, 7));',
+     'for (let i = 0; i < 2000; i++) { const m: M = mk(P, i); if (m.f5 !== i) console.log("bad", i); }',
      'Object.defineProperty(P, "f8", { get() { return 15; }, enumerable: true, configurable: true }); show("accessor", mk(P, 8));',
 ]
 open(sys.argv[1], 'w').write('\n'.join(L) + '\n')

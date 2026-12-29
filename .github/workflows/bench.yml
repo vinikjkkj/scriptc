@@ -52,8 +52,12 @@ jobs:
           grep -q 'hit [1-9]' cand.tm || { echo "the template never served a conversion"; exit 1; }
           cmp node.txt base.txt || { echo "base differs from node"; exit 1; }
           cmp node.txt cand.txt || { echo "template differs from node"; exit 1; }
-          if cmp -s node.txt plant.txt; then echo "planted defect did NOT fire"; exit 1; fi
-          echo "rows: base and template equal node; planted defect fired"
+          cmp node.txt plant.txt && echo "plant output equals node too: a view reads the object, not the copied slot"
+          # the control is the guard's own counter: after delete+add the checked build must refuse the template, the planted one still serves it
+          last() { tail -1 $1 | sed 's/.* stale \([0-9]*\) .*/\1/'; }
+          [ "$(last cand.tm)" -gt 0 ] || { echo "the check did not refuse the stale template"; exit 1; }
+          [ "$(last plant.tm)" -eq 0 ] || { echo "planted defect did NOT fire"; exit 1; }
+          echo "rows: base and template equal node; checked build refused $(last cand.tm) conversions, planted build refused 0"
   build:
     name: build ${{ matrix.program }}
     if: ${{ inputs.bin_run == '' }}
