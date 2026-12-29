@@ -84,7 +84,7 @@ if [ -n "${ORDER:-}" ]; then
         SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cand SCC_CLI=$cli EXTRA_ARGS="--layout-order $ART/order-rec.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -rec || { why; exit 1; }
       fi
       t_link=$SECONDS
-      grep -h '^UNITCACHE' "$o"/*-rec.build.log | sort | uniq -c
+      for l in "$o"/*.build.log; do echo "== $l"; grep -h '^UNIT' "$l" | cut -c1-3000; done
       grep -q '^UNITCACHE hit' "$o"/*-rec.build.log && ! grep -q '^UNITCACHE miss' "$o"/*-rec.build.log || { echo "the second link compiled a unit"; exit 1; }
       readelf -p .comment "${bin%.bin}-rec.bin" | grep -i lld || echo "NOTE: not linked by lld"
       cmp -s "$bin" "${bin%.bin}-rec.bin" && { echo "the order changed nothing"; exit 1; }
