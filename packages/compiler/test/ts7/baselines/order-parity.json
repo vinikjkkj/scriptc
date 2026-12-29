@@ -22213,6 +22213,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28253-an-in-that-throws-is-seen-by-its-caller.ts": {
+   "order": [
+    "<repo>/tests/corpus/28253-an-in-that-throws-is-seen-by-its-caller.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28256-record-views-of-many-objects-dropped-while-a-few-stay-live.ts": {
    "order": [
     "<repo>/tests/corpus/28256-record-views-of-many-objects-dropped-while-a-few-stay-live.ts"
