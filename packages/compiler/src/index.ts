@@ -4,7 +4,7 @@ import { createInterface } from "node:readline";
 import { cDefinedNames, layoutMatchStats, layoutStaleWarning, llvmDefinedNames, parseLayoutOrder, reorderLlvmBlocks, type LayoutOrder } from "./backend/layout-order.js";
 import { tapPhase, tapped } from "./phase-tap.js";
 import { basename, dirname, join, resolve } from "node:path";
-import { cacheRootDir, CcCompileError, compileC, compileLibArchive, layoutLinkOrderingAvailable, resolveCc, targetPlatform } from "./backend/cc.js";
+import { cacheRootDir, CcCompileError, compileC, compileLibArchive, layoutLinkOrderingAvailable, resolveCc, targetPlatform, type UnitStore } from "./backend/cc.js";
 import { emitModule, emitModuleProgram } from "./backend/emission/emitter.js";
 import { coroPlans } from "./ir/coro-plans.js";
 import { emitFinalKeyReadWidths, emitFinalNarrowBridges, flushKeyReadCensus, flushNarrowBridgeCensus, keyReadCensusOnly } from "./frontend/lowering/keyread-census.js";
@@ -72,7 +72,8 @@ import {
 
 export const VERSION = "0.0.1";
 
-export { compileC, runtimeSrcDir, type CcOptions } from "./backend/cc.js";
+export { compileC, runtimeSrcDir, type CcOptions, type UnitStore } from "./backend/cc.js";
+export { buildRecorder, type Recorder } from "./backend/recorder.js";
 export { emitModule } from "./backend/emission/emitter.js";
 export { definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder } from "./backend/layout-profile.js";
 export { parseLayoutOrder } from "./backend/layout-order.js";
@@ -164,6 +165,8 @@ export interface CompileOptions {
   /** --layout-order <file>: write the program TU's functions in the order the file lists them (see backend/layout-order.ts), and
    * hand the same order to a linker that supports an ordering file. Off by default. */
   layoutOrder?: string;
+  /** --pgo-run: keep the program units' objects, so that the ordered link after the profiling run compiles none of them (see UnitStore). */
+  unitStore?: UnitStore;
   /** Embed the dynamic-island engine (--dynamic). Off = the static default:
    * island constructs are diagnostics and nothing about codegen or linking
    * changes. */
@@ -2025,6 +2028,7 @@ async function linkProgram(
       dynamic: opts.dynamic ?? false,
       ...(opts.layoutProfile ? { layoutProfile: true } : {}),
       ...(opts.layoutOrder !== undefined ? { layoutOrder: opts.layoutOrder } : {}),
+      ...(opts.unitStore !== undefined ? { unitStore: opts.unitStore } : {}),
       ...features,
       ...(ffi !== null
         ? {
