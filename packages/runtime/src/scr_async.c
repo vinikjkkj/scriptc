@@ -2013,6 +2013,11 @@ void scr_loop_set_sqlite_idle_release(int (*fn)(double, double, int *)) {
   scr_sqlite_idle_release_fn = fn;
 }
 
+static int (*scr_sqlite_quiet_release_fn)(double, double, double *) = NULL;
+void scr_loop_set_sqlite_quiet_release(int (*fn)(double, double, double *)) {
+  scr_sqlite_quiet_release_fn = fn;
+}
+
 static double scr_sqlite_idle_next_ms = 0;
 #if SCR_ASYNC_STAT
 /* INSIDE THE GATE WITH THEIR ONLY READER, and that pairing is the point.
@@ -2787,10 +2792,17 @@ static bool scr_heap_trim(double now) {
       weighed = true;
     } else weigh_at = scr_quiet_since_ms + SCR_IDLE_WEIGHT_MS;
   }
+  /* SQLite's page cache, on the same wait and before the trim (scr_sqlite.c has the judgement). SCR_SQLITE_IDLE_RELEASE_MS=0 turns it off too. */
+  bool shed = false;
+  if (last && scr_sqlite_quiet_release_fn != NULL && scr_sqlite_idle_ms() != 0) {
+    double due = 0;
+    shed = scr_sqlite_quiet_release_fn(now, SCR_IDLE_WEIGHT_MS, &due) > 0;
+    if (due != 0 && (weigh_at == 0 || due < weigh_at)) weigh_at = due;
+  }
   bool drained = last && scr_idle_drain_hook != NULL && scr_idle_drain_hook(); /* what it frees, the trim below returns */
   bool gated = scr_heap_trim_gated();
   size_t resident = gated ? scr_heap_commit_kib() : 0;
-  if (gated && !scr_heap_trim_due_now(now, win, last, drained || weighed, resident)) {
+  if (gated && !scr_heap_trim_due_now(now, win, last, drained || weighed || shed, resident)) {
     if (weigh_at != 0) scr_heap_trim_owe_by(weigh_at);
     return weighed;
   }

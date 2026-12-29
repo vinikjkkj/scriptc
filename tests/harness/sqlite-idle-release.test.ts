@@ -203,4 +203,29 @@ describe("the idle seam releases SQLite's page cache, by default, and says which
      * broken and never because of a printf. */
     for (const d of kept) expect(d.idleMs).toBeLessThanOrEqual(400);
   }, 240_000);
+
+  /* The quiet release: a silence of one long sleep, so the only turns are the loop's own trim wakes. The connection is released once, 6 s after
+   * its last statement and before that trim; a shorter silence and an open transaction are left alone. glibc only, the trim is. */
+  const quietLines = (stderr: string): number[] =>
+    [...stderr.matchAll(/^\[sqlidle] db=.* idleMs=(\d+) cache=\d+ QUIET-RELEASED$/gm)].map((m) => Number(m[1]));
+  const glibc = process.platform === "linux" && !sanitize;
+
+  test.skipIf(!glibc)("a silence of 9 s releases once, 6 s after the last statement", async () => {
+    const { stdout, stderr } = await runArm("quiet", {}, { SQLIDLE_TAIL_MS: "9000", SQLIDLE_STEP_MS: "9000" });
+    expect(stdout).toBe("pagecache 4000 0\ndone\n");
+    const at = quietLines(stderr);
+    expect(at).toHaveLength(1);
+    expect(at[0]).toBeGreaterThanOrEqual(6000);
+  }, 240_000);
+
+  test.skipIf(!glibc)("a silence of 3 s releases nothing on the quiet path", async () => {
+    const { stderr } = await runArm("short", {}, { SQLIDLE_TAIL_MS: "3000", SQLIDLE_STEP_MS: "3000" });
+    expect(quietLines(stderr)).toEqual([]);
+  }, 240_000);
+
+  test.skipIf(!glibc)("a connection inside a transaction is left alone", async () => {
+    const { stdout, stderr } = await runArm("txn", {}, { SQLIDLE_TAIL_MS: "9000", SQLIDLE_STEP_MS: "9000", SQLIDLE_HOLD_TXN: "1" });
+    expect(stdout).toBe("pagecache 4000 0\ndone\n");
+    expect(quietLines(stderr)).toEqual([]);
+  }, 240_000);
 });
