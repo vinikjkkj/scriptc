@@ -58,7 +58,7 @@ static void garbage(void) {
   uint16_t pk = scr_cyc_kind_of(&pair_trace, &pair_free);
   Pair *c = scr_cyc_alloc_k(sizeof *c, pk); c->rc = 1;
   a->ref = b; b->ref = c; c->x = a; c->y = r;
-  retain(a); release_shared(a);
+  retain(a); retain(a); release_shared(a); /* two left: c->x and ours */
   scr_collect_cycles();
   CHECK(rec_freed == 0 && node_freed == 0 && r->rc == 1);
   release_shared(a);
