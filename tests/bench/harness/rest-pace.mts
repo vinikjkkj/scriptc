@@ -83,6 +83,7 @@ async function run(arm: string) {
     let exited: number | string | null = null
     app.on('exit', (c, s) => { exited = c ?? s })
     const req = async (method: string, path: string, body?: unknown): Promise<any> => {
+        await sleep(0)
         const r = await fetch(`http://127.0.0.1:${PORT}${path}`, body === undefined ? { method } : { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
         const j = JSON.parse(await r.text())
         if (r.status !== 200 || j?.ok !== true) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`)
@@ -98,6 +99,8 @@ async function run(arm: string) {
     }
 
     await until(() => listening || exited !== null, 120000, 'store ready')
+    await sleep(3000)
+    if (exited !== null || arm === 'e') console.log(`APP ${arm} listening=${listening} exited=${exited}\n${tail}`)
     const phone = '5511900000001'
     const reg = new Promise<any>((r) => { pairing = r })
     await req('POST', '/sessions/create?id=s1')

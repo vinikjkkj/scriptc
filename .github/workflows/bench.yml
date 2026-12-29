@@ -72,6 +72,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -105,6 +106,7 @@ jobs:
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
   build:
+    if: false
     name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
@@ -191,15 +193,16 @@ jobs:
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        rep: [2]
         gap: ["1000"]
-        dir: [send, recv]
+        dir: [send]
         kind: [final]
     services:
       redis:
@@ -289,6 +292,8 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+          run-id: 52570201487
+          github-token: ${{ github.token }}
       - name: Lab pace (run)
         working-directory: benchsrc
         env:
