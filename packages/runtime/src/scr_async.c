@@ -2762,6 +2762,7 @@ static bool scr_heap_trim(double now) {
   if (!quiet) {
     scr_heap_trim_tail_ms = now + (double)win;
 #if defined(__GLIBC__)
+    if (scr_quiet_since_ms != 0 && now - scr_quiet_since_ms > 2000 && getenv("SCR_LAB_TRACE") != NULL) fprintf(stderr, "[lab] gap ms=%.0f\n", now - scr_quiet_since_ms); /* LAB */
     scr_quiet_since_ms = now;
 #endif
 #if defined(__GLIBC__)
@@ -2783,7 +2784,9 @@ static bool scr_heap_trim(double now) {
   double weigh_at = 0;
   if (last && scr_collect_cycles_weight_wanted()) {
     if (now - scr_quiet_since_ms >= SCR_IDLE_WEIGHT_MS) {
+      size_t lab_kib = scr_heap_commit_kib(); /* LAB */
       scr_collect_cycles_weight();
+      if (getenv("SCR_LAB_TRACE") != NULL) fprintf(stderr, "[lab] weight at=%.0fms kib_before=%zu kib_after_pass=%zu\n", now - scr_quiet_since_ms, lab_kib, scr_heap_commit_kib());
       weighed = true;
     } else weigh_at = scr_quiet_since_ms + SCR_IDLE_WEIGHT_MS;
   }
@@ -2937,6 +2940,7 @@ static bool scr_heap_trim(double now) {
 #endif
 #if defined(__GLIBC__)
   if (weigh_at != 0) scr_heap_trim_owe_by(weigh_at); /* this trim ran before the weight pass was due */
+  if (weighed && getenv("SCR_LAB_TRACE") != NULL) fprintf(stderr, "[lab] weight kib_after_trim=%zu\n", scr_heap_commit_kib()); /* LAB */
 #endif
   return weighed;
 }
