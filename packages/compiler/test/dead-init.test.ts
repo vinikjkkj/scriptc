@@ -112,3 +112,54 @@ test("an unused view built by Object.entries over a read-only frozen table is dr
 });
 
 // The init-order cases (table boxed by a module that runs after the view's module: dropped; before it: kept) are multi-file, so they are corpus rows 25698 and 25699.
+
+// The functions only a dropped initializer named go with it: they would be compiled, with every converter they ask for, and then discarded by the linker.
+const ORPHANS = (extra: string): string => `
+function shared(n: number): number { return n + 1; }
+function inner(n: number): number { return n * 2; }
+function outer(n: number): number { return inner(shared(n)); }
+function even(n: number): boolean { return n === 0 ? true : odd(n - 1); }
+function odd(n: number): boolean { return n === 0 ? false : even(n - 1); }
+function quoted(n: number): number { return n + 3; }
+class Box { static make(n: number): number { return n + 4; } }
+export const GONE_CHAIN = [outer(1)];
+export const GONE_CLASS = [Box.make(1)];
+export const GONE_QUOTED = [quoted(1)];
+${extra}
+console.log(shared(1), "quoted");
+`;
+
+const names = (m: IrModule): string[] => m.functions.map((f) => f.name);
+const has = (m: IrModule, short: string): boolean => names(m).some((n) => n === short || n.endsWith(`.${short}`));
+
+test("a function only a dropped initializer named is removed; a shared one, a quoted one and a class member stay", () => {
+  const m = lower({ "main.ts": ORPHANS("") });
+  for (const f of ["shared", "inner", "outer", "quoted", "make"]) expect(has(m, f), f).toBe(true);
+  const r = deadInitPass(m);
+  expect(verdict(r, "GONE_CHAIN")).toBe("drop");
+  expect(has(m, "outer")).toBe(false); // named by the dropped value only
+  expect(has(m, "inner")).toBe(false); // named by an orphan only
+  expect(has(m, "shared")).toBe(true); // main calls it too
+  expect(has(m, "quoted")).toBe(true); // its name occurs as a string
+  expect(has(m, "make")).toBe(true); // a class member
+  expect(validateModule(m)).toEqual([]);
+});
+
+test("a pair that only calls each other goes together", () => {
+  const m = lower({ "main.ts": ORPHANS("export const GONE_PAIR = [even];") });
+  const r = deadInitPass(m);
+  if (verdict(r, "GONE_PAIR") === "drop") {
+    expect(has(m, "even")).toBe(false);
+    expect(has(m, "odd")).toBe(false);
+  } else {
+    expect(verdict(r, "GONE_PAIR")).toMatch(/recursive/); // the purity proof refuses recursion, so nothing of the pair may go
+    expect(has(m, "even") && has(m, "odd")).toBe(true);
+  }
+  expect(validateModule(m)).toEqual([]);
+});
+
+test("nothing is removed when the initializer stays", () => {
+  const m = lower({ "main.ts": ORPHANS("").replace('console.log(shared(1), "quoted");', 'console.log(shared(1), "quoted", GONE_CHAIN[0]);') });
+  deadInitPass(m);
+  expect(has(m, "outer") && has(m, "inner")).toBe(true);
+});
