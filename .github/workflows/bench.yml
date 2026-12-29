@@ -1,5 +1,5 @@
 name: bench
-run-name: bench flood-backlog ${{ inputs.tag }} ${{ inputs.programs }} ${{ inputs.sizes }}
+run-name: bench ram10-conv-count ${{ inputs.tag }} ${{ inputs.programs }} ${{ inputs.sizes }}
 on:
   workflow_dispatch:
     inputs:
@@ -52,6 +52,7 @@ jobs:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
       NODE_HEAP_MB: '12288'
+      SCRIPTC_SPLIT_PARTS: '1'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -98,6 +99,15 @@ jobs:
             cp $o/messaging-memory-c.bin $GITHUB_WORKSPACE/prog.bin
           fi
           sha256sum $GITHUB_WORKSPACE/prog.bin
+      - name: Converter names and calling functions from the emitted C
+        run: |
+          set -eu
+          python3 benchsrc/tests/bench/harness/conv-sites.py "$SCRIPTC_CACHE_DIR" "$BENCH_WORK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: conv-sites-${{ matrix.program }}
+          path: conv/
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: flood-bin-${{ matrix.program }}
@@ -174,17 +184,21 @@ jobs:
       - name: Measure
         working-directory: benchsrc
         env:
+          LAB_CONV_OUT: ${{ github.workspace }}/bench-work/result/conv.txt
           LAB_SIZE: ${{ matrix.size }}
           LAB_BACKLOG: ${{ matrix.backlog }}
           REP: ${{ matrix.rep }}
-          LAB_ARMS: ${{ (matrix.rep != 9 && inputs.arms) || ((matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node') }}
+          LAB_ARMS: ours
         run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"
+      - name: Name the call sites
+        run: python3 benchsrc/tests/bench/harness/conv-sym.py bench-work/result/conv.txt dl/prog.bin
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: flood-res-${{ matrix.program }}-${{ matrix.size }}-${{ matrix.backlog }}-${{ matrix.rep }}
           path: |
             bench-work/result/result.txt
+            bench-work/result/conv.txt.sym
             bench-work/result/*.script.gz
           if-no-files-found: ignore
           retention-days: 7
