@@ -89,7 +89,16 @@ case "$kind" in
     # one untimed frontend pass first: it fetches the provenance sources, which would otherwise be paid by the first arm
     FEONLY=1 SCRIPTC_CACHE_DIR=$O/cache0 node "${NODEF[@]}" --import "$H/preload.mjs" "$(cli "$WT_BASE")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/warm.bin" > "$O/warm.log" 2>&1
     echo "warm rc=$?"
-    for a in "${arms[@]}"; do case $a in cand) one $a "$WT" ;; *) one $a "$WT_BASE" ;; esac; done ;;
+    # the vendored libraries are built once per tree, inside a first build: both trees get them before anything is timed
+    W=$O/vendorwarm; mkdir -p "$W"; cp "$H/vendorwarm.ts" "$W/"
+    for t in "$WT_BASE" "$WT"; do
+      ( cd "$W" && SCRIPTC_NO_CACHE=1 node "${NODEF[@]}" "$(cli "$t")" build vendorwarm.ts --backend "$BE" -o "$W/w.bin" > "$W/w.log" 2>&1 ); echo "vendorwarm rc=$? $(ls "$t/packages/runtime/vendor/.cache" 2>/dev/null | tr '\n' ' ')"
+    done
+    vendor() { ls "$WT_BASE/packages/runtime/vendor/.cache" "$WT/packages/runtime/vendor/.cache" 2>/dev/null | md5sum | cut -c1-8; }
+    for a in "${arms[@]}"; do v0=$(vendor); case $a in cand) one $a "$WT" ;; *) one $a "$WT_BASE" ;; esac; echo "FPVENDOR arm=$a before=$v0 after=$(vendor)"; done
+    cp -r "$O/out" "$O/planted"; rm -f "$O/planted/x.bin"; h1=$(cd "$O/planted" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+    echo x >> "$(ls "$O"/planted/*.keep.json | head -1)"; h2=$(cd "$O/planted" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -c1-16)
+    echo "FPPLANT untouched=$h1 planted=$h2" ;;
   check) # the memo check mode forced on (REP 1), then each planted stale answer (REP 2..6), each of which must fail
     export SCRIPTC_NO_CACHE=1
     modes=(1 plant:stdlib-global plant:json-override plant:accessor-slots plant:cjs-ts-file plant:require-spec)
