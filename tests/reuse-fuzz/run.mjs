@@ -116,6 +116,7 @@ async function compiled({ ts, seeds }, backend, env, differ, refused) {
   const bin = file.replace(/\.\w+$/, `-${backend}.bin`);
   const t0 = Date.now();
   const b = await sh(process.execPath, ["--max-old-space-size=8192", cli, "build", file, "-o", bin, "--backend", backend], env, 900_000);
+  if (b.ok) for (const m of `${b.stdout}\n${b.stderr}`.matchAll(/CALLREUSE qualifies .*? in [^ ]*?run_(\d+)/g)) fired.add(Number(m[1]));
   console.error(`build ${path.basename(file)} ${backend} seeds ${seeds.length} (${seeds[0]}..) ${b.ok ? "ok" : "FAILED"} ${Math.round((Date.now() - t0) / 1000)} s ${JSON.stringify(env)}`);
   if (!b.ok) {
     if (seeds.length === 1) {
@@ -154,16 +155,7 @@ async function main() {
         await compiled(b, backend, baseEnv, (seed, why) => (skip.add(seed), main.push({ seed, backend, ts: b.ts, why })), (seed, why) => (skip.add(seed), refusals.push({ seed, backend, ts: b.ts, why })));
         if (passEnv === null) return;
         const rest = { ts: b.ts, seeds: b.seeds.filter((s) => !skip.has(s)) };
-        await compiled(rest, backend, passEnv, (seed, why) => only.push({ seed, backend, ts: b.ts, why }), (seed, why) => only.push({ seed, backend, ts: b.ts, why: `does not build with the pass: ${why}` }));
-      });
-    }
-  }
-  if (reportEnv !== null) {
-    for (const b of batches) {
-      jobs.push(async () => {
-        const file = write(b.seeds, b.ts, null);
-        const r = await sh(process.execPath, ["--max-old-space-size=8192", cli, "build", file, "-o", `${file}.report.bin`], reportEnv, 900_000);
-        for (const m of `${r.stdout}\n${r.stderr}`.matchAll(/CALLREUSE qualifies .*? in [^ ]*?run_(\d+)/g)) fired.add(Number(m[1]));
+        await compiled(rest, backend, { ...passEnv, ...reportEnv }, (seed, why) => only.push({ seed, backend, ts: b.ts, why }), (seed, why) => only.push({ seed, backend, ts: b.ts, why: `does not build with the pass: ${why}` }));
       });
     }
   }
