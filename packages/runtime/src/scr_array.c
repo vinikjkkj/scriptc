@@ -383,9 +383,26 @@ static _Thread_local struct {
 } scr_arr_vm_kept[SCR_ARR_VM_KEEP];
 static _Thread_local int scr_arr_vm_nkept = 0;
 
+/* LAB: SCR_LAB_KEEP=k kept reservations; every event on stderr when SCR_LAB_ARRLOG is set. */
+#include <stdio.h>
+static int lab_keep(void) {
+  static int k = -1;
+  if (k < 0) { const char *e = getenv("SCR_LAB_KEEP"); k = e ? atoi(e) : SCR_ARR_VM_KEEP; if (k > SCR_ARR_VM_KEEP) k = SCR_ARR_VM_KEEP; }
+  return k;
+}
+static void lab_ev(const char *ev, size_t n) {
+  static int on = -1;
+  static int live = 0;
+  if (on < 0) on = getenv("SCR_LAB_ARRLOG") != NULL;
+  if (ev[0] == 'n' || ev[0] == 'h') live++;
+  if (ev[0] == 'r') live--;
+  if (on) fprintf(stderr, "labarr %s %zu %d\n", ev, n, live);
+}
+
 /* `committed` is how much of the reservation is readable and writable; 0 = not reusable. */
 static void scr_arr_vm_release(void *base, size_t committed) {
-  if (committed != 0 && committed <= SCR_ARR_VM_KEEP_MAX && scr_arr_vm_nkept < SCR_ARR_VM_KEEP) {
+  lab_ev("rel", committed);
+  if (committed != 0 && committed <= SCR_ARR_VM_KEEP_MAX && scr_arr_vm_nkept < lab_keep()) {
     size_t pg = scr_arr_vm_page();
     scr_arr_vm_kept[scr_arr_vm_nkept].base = base;
     scr_arr_vm_kept[scr_arr_vm_nkept].bytes = (committed + pg - 1u) & ~(pg - 1u);
@@ -407,13 +424,16 @@ static void *scr_arr_vm_take(size_t want, size_t *bytes) {
     *bytes = scr_arr_vm_kept[i].bytes;
     scr_arr_vm_kept[i] = scr_arr_vm_kept[--scr_arr_vm_nkept];
     memset(base, 0, *bytes);
+    lab_ev("hit", want);
     return base;
   }
+  lab_ev("new", want);
   return NULL;
 }
 
 /* The quiet seam gives them back: nothing stays mapped or resident at rest. */
 void scr_arr_vm_drop_kept(void) {
+  if (scr_arr_vm_nkept > 0) lab_ev("Drop", (size_t)scr_arr_vm_nkept);
   while (scr_arr_vm_nkept > 0) {
     void *base = scr_arr_vm_kept[--scr_arr_vm_nkept].base;
 #ifdef _WIN32
