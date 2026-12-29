@@ -1,7 +1,7 @@
 /* readtrace (LAB, ram10): filter of `valgrind --tool=lackey --trace-mem=yes` output: which bytes of one image were loaded.
  *   readtrace <bias-hex> <size> <phase-flag-file> <pid-file> <binary-basename> <out>
  * out: the DISTINCT loads inside the image as packed records {uint32 offset, uint16 length, uint8 bits}; bit 0 = made at any time, bit 1 = made
- * after the phase flag file appeared (the traffic phase). */
+ * between the phase flag file and the flag file with ".end" appended (the traffic phase). */
 #include <stdio.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -17,10 +17,13 @@ int main(int argc, char **argv) {
   setvbuf(stdin, ibuf, _IOFBF, sizeof ibuf);
   unsigned long n = 0, loads = 0, inimg = 0;
   int phase = 0, mapped = 0;
+  char endflag[4096];
+  snprintf(endflag, sizeof endflag, "%s.end", argv[3]);
   struct stat st;
   while (fgets(line, sizeof line, stdin)) {
     if ((++n & ((1 << 20) - 1)) == 0 || n == 20000) {
       if (!phase && stat(argv[3], &st) == 0) { phase = 1; fprintf(stderr, "PHASE at line %lu\n", n); }
+      if (phase == 1 && stat(endflag, &st) == 0) { phase = 2; fprintf(stderr, "PHASE-END at line %lu\n", n); }
       if (!mapped) {
         char path[64], pid[32] = "", m[1024];
         FILE *p = fopen(argv[4], "r");
@@ -48,7 +51,7 @@ int main(int argc, char **argv) {
     uint32_t h = (uint32_t)((k * 0x9E3779B97F4A7C15ull) >> 41);
     while (keys[h] && keys[h] != k + 1) h = (h + 1) & (SLOTS - 1);
     if (!keys[h]) { keys[h] = k + 1; if (++distinct > SLOTS / 2) { fprintf(stderr, "TABLE FULL\n"); return 1; } }
-    bitsOf[h] |= phase ? 3 : 1;
+    bitsOf[h] |= phase == 1 ? 3 : 1;
   }
   FILE *out = fopen(argv[6], "wb");
   for (uint32_t i = 0; i < SLOTS; i++)

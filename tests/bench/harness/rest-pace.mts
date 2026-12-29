@@ -3,6 +3,7 @@
  *   idle window (only the client's own keepalives), paced window (send = POST sendText and the contact decrypts it; recv = the contact sends),
  *   silent window. Arms are env switches of the same binary, plus Node. Env: ZAPO_FAKE_SERVER, REST_APPDIR, LAB_GAP, LAB_DIR, LAB_KIND (meas | ctl), REP. */
 import { spawn } from 'node:child_process'
+import { request } from 'node:http'
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
@@ -82,8 +83,16 @@ async function run(arm: string) {
     }
     let exited: number | string | null = null
     app.on('exit', (c, s) => { exited = c ?? s })
+    // LAB (ram10): fetch gives up on the headers after 300 s; an app under lackey can take longer, node:http has no such limit
+    const slowFetch = (url: string, o: { method: string; body?: string; headers?: Record<string, string> }) => new Promise<{ status: number; text: () => Promise<string> }>((ok, no) => {
+        const q = request(url, { method: o.method, headers: o.headers }, (res) => { let t = ''; res.on('data', (d) => { t += d }); res.on('end', () => ok({ status: res.statusCode!, text: async () => t })) })
+        q.on('error', no); q.end(o.body)
+    })
     const req = async (method: string, path: string, body?: unknown): Promise<any> => {
-        const r = await fetch(`http://127.0.0.1:${PORT}${path}`, body === undefined ? { method } : { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } })
+        const t0 = Date.now()
+        const o = body === undefined ? { method } : { method, body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }
+        const r = SLOW > 1 ? await slowFetch(`http://127.0.0.1:${PORT}${path}`, o) : await fetch(`http://127.0.0.1:${PORT}${path}`, o)
+        if (SLOW > 1 && Date.now() - t0 > 30000) console.log(`SLOWREQ ${method} ${path} ${Math.round((Date.now() - t0) / 1000)} s`)
         const j = JSON.parse(await r.text())
         if (r.status !== 200 || j?.ok !== true) throw new Error(`${method} ${path}: ${r.status} ${JSON.stringify(j).slice(0, 300)}`)
         return j.result
@@ -138,6 +147,7 @@ async function run(arm: string) {
         const only = process.env.LAB_ONLY
         for (let i = 0; i < (only ? 20 : 60); i++) { if (only ? only === 'recv' : i % 2) await recv(i); else await send(i, false); await sleep(i % 10 === 9 ? 2500 : 200) }
         await until(async () => (await received()) >= inbound, 30000, 'train received')
+        if (process.env.LAB_PHASE) writeFileSync(`${process.env.LAB_PHASE}.end`, '1')
         await sleep(3000)
         await req('POST', '/s/s1/shutdown').catch(() => {})
         for (let i = 0; i < 240 * SLOW && exited === null; i++) await sleep(250)

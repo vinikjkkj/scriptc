@@ -29,9 +29,11 @@ s=$(date +%s)
 if [ "$program" = rest ]; then
   ( cd "$TREE" && LAB_KIND=train LAB_ONLY=$dir LAB_SLOW=40 REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server SCR_PGO_BIN=$D/app.sh timeout 9000 $BENCH_NODE --import tsx "$H/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tail -40; rc=${PIPESTATUS[0]}
 else
-  ( cd "$TREE" && LAB_DIR=$dir LAB_CHAT=est LAB_COUNT=30 LAB_GAP=1000 LAB_WARM=10 LAB_SETTLE_S=1 LAB_IDLE_S=0 LAB_AFTER_S=0 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=5 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 timeout 9000 "$D/app.sh" 2>&1 ) | while IFS= read -r l; do case $l in "@@WIN pace begin") touch "$LAB_PHASE";; esac; case $l in *rror*|*imeout*|"@@WIN"*) echo "${l:0:200}";; esac; done; rc=${PIPESTATUS[0]}
+  ( cd "$TREE" && LAB_DIR=$dir LAB_CHAT=est LAB_COUNT=30 LAB_GAP=1000 LAB_WARM=10 LAB_SETTLE_S=1 LAB_IDLE_S=0 LAB_AFTER_S=0 ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=5 ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 timeout 9000 "$D/app.sh" 2>&1 ) | while IFS= read -r l; do case $l in "@@WIN pace begin") touch "$LAB_PHASE";; "@@WIN pace end") touch "$LAB_PHASE.end";; esac; case $l in *rror*|*imeout*|"@@WIN"*) echo "${l:0:200}";; esac; done; rc=${PIPESTATUS[0]}
 fi
 echo "APP rc=$rc secs=$(( $(date +%s) - s ))"
+# a driver that failed leaves our app running and its trace open: stop that one process so the trace says how far it came
+if [ $rc != 0 ] && [ ! -e "$D/app.done" ] && kill -0 "$(cat "$D/app.pid")" 2> /dev/null; then echo "stopping our app $(cat "$D/app.pid")"; kill "$(cat "$D/app.pid")"; fi
 waitdone app || exit 1
 cat "$D/app.trace"
 grep -q MAPBASE "$D/app.trace" || { echo NO-MAPBASE; exit 1; }
