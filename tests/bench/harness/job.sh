@@ -74,7 +74,11 @@ if [ -n "${ORDER:-}" ]; then
       else
         printf '#!/bin/bash\ncd %q && exec env LAB_TRAIN=1 LAB_CHAT=est ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=10 ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 "$SCR_PGO_BIN"\n' "$TREE" "$store" > "$ART/train.sh"
         chmod +x "$ART/train.sh"
+        # the steps of --pgo as they appear in the build log, so the job log dates each one
+        ( tail -n +1 -F "$o/messaging-$store-$BACKEND-ordered.build.log" 2>/dev/null | grep --line-buffered -E '^pgo:|^TRAIN' | sed -u 's/^/STEP /' ) & steps=$!
+        echo "STEP begin ordered build"
         SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -ordered || { why; exit 1; }
+        sleep 2; echo "STEP end ordered build"; kill "$steps" 2>/dev/null || true
       fi
       grep -E '^pgo:|^TRAIN|layout order|^rc=' "$o"/*-ordered.build.log | head -20
       cp "$entrydir/$entry.scriptc-order.txt" "$ART/order.txt" || exit 1

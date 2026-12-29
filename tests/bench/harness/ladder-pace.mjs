@@ -28,7 +28,7 @@ const code = `    {
                 return
             }
             const arrived = new Promise<void>((resolve) => { got = () => resolve() })
-            await contact.devices[0].sendConversation(\`pace \${i}\`)
+            await contact.devices[0].sendConversation(\`\${train ? 'train' : 'pace'} \${i}\`)
             await arrived
         }
         if (est) {

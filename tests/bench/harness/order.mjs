@@ -1,7 +1,7 @@
 // order.mjs <program> <out-dir> (LAB): one paced cell of a messaging bench, arms plain | ordered | plain2 | node on one machine. env: PLAIN_BIN, ORD_BIN.
 import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync } from 'node:fs'
-import { rotated, sample, map, faults, drop, report } from './ordermeas.mjs'
+import { sample, map, faults, drop, report } from './ordermeas.mjs'
 const [program, out] = process.argv.slice(2)
 const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const store = program.replace('messaging-', ''), REP = Number(process.env.REP || 1), GAP = Number(process.env.LAB_GAP || 1000)
@@ -10,7 +10,7 @@ const bins = { plain: process.env.PLAIN_BIN, ordered: process.env.ORD_BIN, plain
 async function run(arm, control) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const win = control ? 50 : GAP >= 5000 ? 150 : 100, bpfS = GAP >= 5000 ? 40 : 30
-  const env = { ...process.env, LAB_CHAT: 'est', ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1', ZAPO_BENCH_CONTACTS: '5', ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: '0', LAB_WIN_S: String(win), LAB_AFTER_S: control ? '0' : '15', LAB_WARM: control ? '20' : '40', LAB_SETTLE_S: '15', ...(control ? { SCR_TEXT_DROP_STAT: '1' } : {}) }
+  const env = { ...process.env, LAB_CHAT: 'est', ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1', ZAPO_BENCH_CONTACTS: '5', ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: '0', LAB_WIN_S: String(win), LAB_AFTER_S: control ? '0' : '62', LAB_WARM: control ? '20' : '40', LAB_SETTLE_S: '15', ...(control ? { SCR_TEXT_DROP_STAT: '1' } : {}) }
   const exe = arm === 'node' ? NODE : bins[arm]
   const p = arm === 'node' ? spawn(NODE, ['--expose-gc', '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(exe, [], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { msgs: 0, traffic: [], drops: [], silent: null }
@@ -32,7 +32,7 @@ async function run(arm, control) {
           if (control) fp = faults(p.pid, exe, out, bpfS, () => { counting = true; bpfFrom = seen }).then((c) => { counting = false; r.bpf = c; r.msgs = seen - bpfFrom })
           else timer = setInterval(() => { r.traffic.push(map(p.pid, exe)) }, 5000)
         }
-        if (cur === 'after') setTimeout(() => { r.silent = map(p.pid, exe); r.peak = sample(p.pid).hwm }, 10000)
+        if (cur === 'after') setTimeout(() => { r.silent = map(p.pid, exe); r.peak = sample(p.pid).hwm }, 60000)
       } else if (cur === 'pace') {
         clearInterval(timer)
         const b = sample(p.pid)
@@ -48,5 +48,7 @@ async function run(arm, control) {
   console.log(`EXIT ${arm}${control ? ' control' : ''}: ${code} msgs=${r.msgs}`)
   if (code !== 0 || !(r.msgs > 0)) process.exitCode = 1
 }
-for (const a of rotated(REP)) await run(a, false)
-for (const a of ['plain', 'ordered']) await run(a, true)
+// three arms rotated and, past the third repetition, reversed; Node once, in the first repetition, for scale
+const three = ['plain', 'ordered', 'plain2']
+const turned = three.map((_, i) => three[(i + REP - 1) % 3])
+for (const a of [...(REP > 3 ? turned.reverse() : turned), ...(REP === 1 ? ['node'] : [])]) await run(a, false)

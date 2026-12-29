@@ -256,9 +256,6 @@ jobs:
         gap: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["1000"]' || '["1000","5000"]') }}
         dir: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["send"]' || '["send","recv"]') }}
         kind: [order]
-        exclude:
-          - { program: messaging-mysql, gap: "1000" }
-          - { program: messaging-redis, gap: "5000" }
     services:
       redis:
         image: redis:8
@@ -359,11 +356,6 @@ jobs:
           for f in "$o/$n.bin" "$o/$n-ordered.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
           sha256sum "$o/$n.bin" "$o/$n-ordered.bin"
           ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
-      - name: Tools (bpftrace for the fault counts)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q bpftrace
-          bpftrace --version
       - name: Lab pace (run)
         working-directory: benchsrc
         env:
@@ -497,11 +489,6 @@ jobs:
           for f in "$o/$n.bin" "$o/$n-ordered.bin"; do [ -s "$f" ] || { echo "MISSING $f"; find bench-work -type f | head -30; exit 1; }; done
           sha256sum "$o/$n.bin" "$o/$n-ordered.bin"
           ! cmp -s "$o/$n.bin" "$o/$n-ordered.bin"
-      - name: Tools (bpftrace for the fault counts)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q bpftrace
-          bpftrace --version
       - name: Lab pace (run)
         working-directory: benchsrc
         env:

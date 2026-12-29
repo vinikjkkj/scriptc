@@ -78,5 +78,5 @@ export function report(tag, r) {
   }
   console.log(`CELL ${tag}: msgs=${r.msgs} cpu-ms-per-msg=${(r.sched / r.msgs).toFixed(3)} minflt-per-msg=${(r.minflt / r.msgs).toFixed(1)} majflt=${r.majflt} peak-kB=${r.peak}`)
   console.log(`TRAFFIC ${tag}: samples=${r.traffic.length} ${row(r.traffic)}`)
-  console.log(`SILENT10 ${tag}: ${r.silent ? row([r.silent]) : '-'}`)
+  console.log(`SILENT60 ${tag}: ${r.silent ? row([r.silent]) : '-'}`)
 }
