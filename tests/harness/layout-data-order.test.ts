@@ -4,9 +4,9 @@
  * unmapped (a planted program below reads the residency straight from /proc/<pid>/pagemap).
  *
  *   - THE ORDER: C and LLVM, GNU ld's section ordering and ld.lld's symbol ordering: every hot literal precedes every cold-only literal in
- *     the binary (nm -n), the output is unchanged, and the PLAIN build of the same program interleaves them (the control that the test can
- *     tell the two apart);
- *   - THE RESIDENCY: with the LLVM lane (the C lane's plain order is already by first reference for a small program) the ordered binary maps
+ *     the binary (nm -n), the output is unchanged, and the PLAIN build of the same program does not (the control that the test can tell the
+ *     two apart, on each backend);
+ *   - THE RESIDENCY: with the LLVM lane the ordered binary maps
  *     fewer literal pages than the plain one while it runs, and a literal no executed code reads is not resident in either (positive control). */
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, openSync, readSync, writeFileSync, readFileSync } from "node:fs";
@@ -35,8 +35,9 @@ function program(): { src: string; hot: string[]; cold: string[] } {
     lines.push(`function ${name}(): number { return "${lit}".length; }`);
   }
   lines.push("let total = 0;");
-  lines.push(`for (const f of [${hot.join(",")}]) total += f();`);
+  // the never-taken cold calls come first in the source: a build without an order file then meets the cold literals first, on both backends
   lines.push(`if (process.argv.length > 99) { ${cold.map((n) => `total += ${n}();`).join(" ")} }`);
+  lines.push(`for (const f of [${hot.join(",")}]) total += f();`);
   lines.push("console.log(total);");
   lines.push('setTimeout(() => { console.log("done"); }, 4000);');
   return { src: lines.join("\n") + "\n", hot, cold };
@@ -84,7 +85,7 @@ describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
 
   for (const backend of ["c", "llvm"] as const) {
     for (const [label, env] of kinds) {
-      test(`${backend}: ${label}: every hot literal precedes every cold-only one, the plain build interleaves them, the output is unchanged`, () => {
+      test(`${backend}: ${label}: every hot literal precedes every cold-only one, which the plain build does not do, the output is unchanged`, () => {
         const plain = join(dir, `plain-${backend}-${label.length}`);
         const ord = join(dir, `ord-${backend}-${label.length}`);
         build(backend, plain, false, env);
@@ -93,7 +94,7 @@ describe.skipIf(!linkerOrders)("data literals follow the layout order", () => {
         const o2 = spawnSync(ord, [], { encoding: "utf8", timeout: 60_000 });
         expect(o2.stdout).toBe(o1.stdout);
         expect(o2.status).toBe(0);
-        if (backend === "llvm") expect(hotBeforeCold(plain), "control: the plain LLVM order interleaves hot and cold").toBe(false);
+        expect(hotBeforeCold(plain), "control: the plain build does not already put the hot literals first").toBe(false);
         expect(hotBeforeCold(ord)).toBe(true);
       }, 600_000);
     }
