@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        store: [mysql, redis]
+        store: [memory, sqlite, postgres, mysql, redis]
         dir: [send, recv]
     steps:
       - uses: actions/checkout@v4
