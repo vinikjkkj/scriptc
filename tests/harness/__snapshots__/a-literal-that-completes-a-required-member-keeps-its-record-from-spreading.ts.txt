@@ -1,0 +1,8 @@
+a-literal-that-completes-a-required-member-keeps-its-record-from-spreading.ts:5:27 - error SC1090: spreading a record some literal in this program completed a REQUIRED field of (the spread builds a literal with every declared field, and a completed value's absent key has no slot to be absent in) is not supported yet
+
+  4 | const full: Companion = { deviceJid: "a", keyIndex: 1 };
+  5 | const copy: Companion = { ...full };
+    |                           ^~~~~~~
+  6 | console.log(Object.keys(partial).join(","), copy.deviceJid);
+
+  hint: shape "r0" is built somewhere by '{} as ...' leaving a required member unwritten - copy the fields you need by name, or build the value with every field present
