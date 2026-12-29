@@ -2528,7 +2528,13 @@ static void scr_collect_white(void *obj) {
 
 /* After the walk, before the teardowns: did this pass pay, and where the heap stands for the growth tests. */
 static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
-  bool paid = scr_cyc_visits < SCR_CYC_COSTLY + scr_nwhite * SCR_CYC_YIELD_DIV;
+  /* LAB (rootwalk): the floor comes from the environment so one binary serves every arm */
+  static size_t lab_floor = 0;
+  if (lab_floor == 0) {
+    long v = scr_cyc_env_long("SCR_LAB_FLOOR", SCR_CYC_COSTLY);
+    lab_floor = v > 0 ? (size_t)v : SCR_CYC_COSTLY;
+  }
+  bool paid = scr_cyc_visits < lab_floor + scr_nwhite * SCR_CYC_YIELD_DIV;
   scr_cyc_backoff = paid ? 1 : scr_cyc_backoff < SCR_CYC_BACKOFF_MAX ? scr_cyc_backoff * 2 : SCR_CYC_BACKOFF_MAX;
   scr_cyc_visits = 0;
   scr_cyc_grown_at = (scr_cyc_live - scr_nwhite) / 8u * 9u;
