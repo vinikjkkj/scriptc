@@ -5650,6 +5650,8 @@ export type IrLibFn =
    * the requested encoding. May-throw seeds. */
   | "fs.readFileCb"
   | "fs.writeFileCb"
+  | "fs.writeFileOpts"
+  | "fsp.writeFileOpts"
   | "fs.appendFileCb"
   | "fs.mkdirCb"
   | "fs.unlinkCb"
@@ -12874,6 +12876,7 @@ const DYN_EXT_LIB_FNS: ReadonlySet<string> = new Set([
   "fs.readFileCb", "fs.writeFileCb", "fs.appendFileCb", "fs.mkdirCb", "fs.unlinkCb", "fs.renameCb",
   "fs.mkdtempCb", "fs.mkdtempSyncOpts", "fs.readCb", "fs.lchmodCb", "fs.lchmodSyncChk", "fsp.lchmodChk", "fs.openCb", "fs.closeCb", "fs.writeCb", "fs.chmodCb",
   "fs.readdirCb", "fs.readdirDyn", "fsp.readdirDyn",
+  "fs.writeFileOpts", "fsp.writeFileOpts",
   "buffer.concatDyn", "buffer.concatDynLen", "buffer.byteLenDyn", "buffer.isEncodingDyn", "error.msgDyn", "dyn.isBuffer", "dyn.looseEq", "error.ext",
   "dyn.bufferValue",
 ]);
@@ -15493,6 +15496,8 @@ const LIB_MODE_REFUSED_PREFIXES: readonly [string, string][] = [
   ["fs.existsChk", "the async fs callback surface (fs.exists)"],
   ["fs.readFileCb", "the async fs callback surface (fs.readFile)"],
   ["fs.writeFileCb", "the async fs callback surface (fs.writeFile)"],
+  ["fs.writeFileOpts", "writeFileSync/appendFileSync with options"],
+  ["fsp.writeFileOpts", "fs/promises writeFile/appendFile with options"],
   ["fs.appendFileCb", "the async fs callback surface (fs.appendFile)"],
   ["fs.mkdirCb", "the async fs callback surface (fs.mkdir)"],
   ["fs.unlinkCb", "the async fs callback surface (fs.unlink)"],
@@ -16498,6 +16503,7 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "fs.copyFileSync",
   "fs.lstatSync",
   "fs.writeFileModeSync",
+  "fs.writeFileOpts",
   "fs.mkdirModeSync",
   "fs.mkdirRecursiveModeSync",
   "fs.openSync",
