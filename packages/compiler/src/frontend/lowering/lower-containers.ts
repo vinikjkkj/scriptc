@@ -10148,7 +10148,9 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
     shape: IrRecordShape,
     receiver: IrExpr,
     resultT: IrType & { kind: "array" },
-    loc: SrcLoc,): IrExpr {
+    loc: SrcLoc,
+    /** The keys as the struct and the overflow hold them, without a reshape's recorded order. */
+    asStored = false,): IrExpr {
     const iv = shape.indexValue!;
 
     // The result-element type values flow into (string for keys, the
@@ -10407,6 +10409,89 @@ const DV_SETTERS: Record<string, { method: IrBytesIntrinsicMethod; le: boolean }
           { id: "sl.0", name: "sl", type: F64, mutable: false },
           { id: "k.0", name: "k", type: STRING, mutable: false },
           ...extraLocals,
+        ],
+        body,
+        loc,
+      });
+    }
+    const stored: IrExpr = { kind: "call", callee: helper, args: [receiver], type: resultT, loc };
+    if (asStored || iv.kind !== "dyn" || shape.fields.length === 0 || shape.tuple || !L.dynConvertible(argIr)) return stored;
+    return inRecordedKeyOrder(L, node, member, argIr, shape, receiver, helper, resultT, loc);
+  }
+
+  /** A record that a reshape built lists its keys in the SOURCE's order, which the overflow's `__@ord@` markers hold. The one
+   * reader of those markers is the record-to-dyn conversion (scr_dyn_obj_apply_key_order), so the order is asked of it: the
+   * stored items are permuted to follow it. A record without markers answers the stored items untouched. */
+  function inRecordedKeyOrder(L: Lowerer, node: ts.Node, member: "keys" | "values" | "entries", argIr: IrType & { kind: "record" },
+    shape: IrRecordShape, receiver: IrExpr, storedHelper: string, resultT: IrType & { kind: "array" }, loc: SrcLoc): IrExpr {
+    const key = `obj.ordered:${member}:${argIr.shapeId}:${typeKey(resultT)}`;
+    let helper = L.arrHofHelpers.get(key);
+    if (!helper) {
+      helper = `%obj.ordered.${L.arrHofHelpers.size}`;
+      L.arrHofHelpers.set(key, helper);
+      const ksT: IrType & { kind: "array" } = { kind: "array", elem: STRING };
+      const keysOf = objectIterOverIndexShape(L, node, "keys", argIr, shape, { kind: "varRef", localId: "r.0", type: argIr, loc }, ksT, loc, true);
+      const ref = (localId: string, type: IrType): IrExpr => ({ kind: "varRef", localId, type, loc });
+      const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc });
+      const bool = (value: boolean): IrExpr => ({ kind: "boolLit", value, type: BOOL, loc });
+      const r = ref("r.0", argIr);
+      const len = (a: IrExpr): IrExpr => ({ kind: "arrIntrinsic", method: "length", receiver: a, args: [], type: F64, loc });
+      const body: IrStmt[] = [
+        { kind: "varDecl", localId: "items.0", init: { kind: "call", callee: storedHelper, args: [r], type: resultT, loc }, loc },
+        { kind: "varDecl", localId: "marked.0", init: bool(false), loc },
+      ];
+      for (const f of shape.fields) {
+        body.push({
+          kind: "if",
+          cond: { kind: "recordOvfHas", obj: r, shapeId: argIr.shapeId, key: { kind: "strLit", value: `__@ord@${f.name}`, type: STRING, loc }, type: BOOL, loc },
+          then: [{ kind: "assign", localId: "marked.0", value: bool(true), loc }],
+          else_: null,
+          loc,
+        });
+      }
+      body.push(
+        { kind: "if", cond: ref("marked.0", BOOL), then: [], else_: [{ kind: "return", value: ref("items.0", resultT), loc }], loc },
+        {
+          kind: "varDecl", localId: "ord.0", loc,
+          init: L.coerceToExpected({ kind: "libCall", fn: "dyn.objKeys", args: [{ kind: "dynFrom", value: r, type: DYN, loc }], type: DYN, loc }, ksT),
+        },
+        { kind: "varDecl", localId: "stored.0", init: keysOf, loc },
+        { kind: "varDecl", localId: "out.0", init: { kind: "arrayLit", elems: [], type: resultT, loc }, loc },
+        {
+          kind: "for",
+          init: { kind: "varDecl", localId: "i.0", init: num(0), loc },
+          cond: { kind: "bin", op: "<", left: ref("i.0", F64), right: len(ref("ord.0", ksT)), type: BOOL, loc },
+          update: { kind: "assign", localId: "i.0", value: { kind: "bin", op: "+", left: ref("i.0", F64), right: num(1), type: F64, loc }, loc },
+          body: [
+            {
+              kind: "varDecl", localId: "j.0", loc,
+              init: { kind: "arrIntrinsic", method: "indexOf", receiver: ref("stored.0", ksT), args: [{ kind: "arrayGet", arr: ref("ord.0", ksT), index: ref("i.0", F64), type: STRING, loc }], type: F64, loc },
+            },
+            {
+              kind: "if",
+              cond: { kind: "bin", op: "<", left: ref("j.0", F64), right: num(0), type: BOOL, loc },
+              then: [],
+              else_: [{ kind: "exprStmt", expr: { kind: "arrIntrinsic", method: "push", receiver: ref("out.0", resultT), args: [{ kind: "arrayGet", arr: ref("items.0", resultT), index: ref("j.0", F64), type: resultT.elem, loc }], type: F64, loc }, loc }],
+              loc,
+            },
+          ],
+          loc,
+        },
+        { kind: "return", value: ref("out.0", resultT), loc },
+      );
+      L.liftedFns.push({
+        name: helper,
+        params: [{ localId: "r.0", name: "r", type: argIr }],
+        returnType: resultT,
+        locals: [
+          { id: "r.0", name: "r", type: argIr, mutable: false },
+          { id: "items.0", name: "items", type: resultT, mutable: false },
+          { id: "marked.0", name: "marked", type: BOOL, mutable: true },
+          { id: "ord.0", name: "ord", type: ksT, mutable: false },
+          { id: "stored.0", name: "stored", type: ksT, mutable: false },
+          { id: "out.0", name: "out", type: resultT, mutable: false },
+          { id: "i.0", name: "i", type: F64, mutable: true },
+          { id: "j.0", name: "j", type: F64, mutable: false },
         ],
         body,
         loc,
