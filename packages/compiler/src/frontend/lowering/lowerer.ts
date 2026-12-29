@@ -5319,6 +5319,7 @@ export class Lowerer {
     // and are refused instead (completedSpreadSites).
     for (const s of this.completedSpreadSites) {
       if (!this.requiredAbsentTargets.has(s.shapeId)) continue;
+      console.error(`LABREQ spread ${s.shapeId}`);
       this.pushDiag(
         unsupportedDiag(
           "SC1090",

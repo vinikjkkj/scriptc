@@ -15083,6 +15083,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         throw shapeMismatch(expr); // only optional (undefined-armed) and 'unknown' fields may be omitted
       }
     }
+    if (completedRequired) console.error(`LABREQ literal ${shape.id} ${shape.fields.map((f) => f.name).join(",")} given ${fields.map((f) => f.name).join(",")} @ ${locOf(expr).file}:${expr.getSourceFile().getLineAndCharacterOfPosition(expr.getStart()).line + 1}`);
     if (completedRequired) L.requiredAbsentTargets.add(shape.id);
     // PRESENCE. Every property of a literal with no spread is written by
     // the source, so the literal can say which keys it owns: an entry the
