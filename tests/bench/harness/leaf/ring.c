@@ -11,6 +11,8 @@ static void rec_trace(void *o, ScrTraceVisit visit, void *ctx) { visit(((Rec *)o
 static void rec_free(void *o) { rec_freed++; scr_cyc_free(o); }
 static void node_trace(void *o, ScrTraceVisit visit, void *ctx) { visit(((Node *)o)->ref, ctx); }
 static void node_free(void *o) { node_freed++; scr_cyc_free(o); }
+static void pair_trace(void *o, ScrTraceVisit visit, void *ctx) { visit(((void **)o)[1], ctx); visit(((void **)o)[2], ctx); }
+static void pair_free(void *o) { node_freed++; scr_cyc_free(o); }
 static uint16_t rec_kind, node_kind;
 static Rec *rec_new(void) { Rec *r = scr_cyc_alloc_k(sizeof *r, rec_kind); r->rc = 1; return r; }
 static Node *node_new(void) { Node *n = scr_cyc_alloc_k(sizeof *n, node_kind); n->rc = 1; return n; }
@@ -43,9 +45,26 @@ static void scenario(int slot, int broken) {
   CHECK(r->rc == 1 && n->rc == 2);
   release_shared(n); /* now garbage */
   scr_collect_cycles();
-  if (broken) CHECK(rec_freed == 0 && node_freed == 0);
-  else CHECK(rec_freed == 1 && node_freed == 1);
-  printf("RING slot=%d %s: rec_freed=%d node_freed=%d\n", slot, broken ? "control(predicate reads the wrong offsets)" : "leaf", rec_freed, node_freed);
+  CHECK(rec_freed == 1 && node_freed == 1);
+  printf("RING slot=%d %s: rec_freed=%d node_freed=%d\n", slot, broken ? "control(predicate reads the wrong offsets, FAIL lines above are expected)" : "leaf", rec_freed, node_freed);
+}
+
+/* a garbage ring of two nodes that also holds a record with empty slots: the skipped record must die with it */
+static void garbage(void) {
+  rec_freed = node_freed = 0;
+  Node *a = node_new(), *b = node_new();
+  Rec *r = rec_new();
+  typedef struct { size_t rc; void *x, *y; } Pair;
+  uint16_t pk = scr_cyc_kind_of(&pair_trace, &pair_free);
+  Pair *c = scr_cyc_alloc_k(sizeof *c, pk); c->rc = 1;
+  a->ref = b; b->ref = c; c->x = a; c->y = r;
+  retain(a); release_shared(a);
+  scr_collect_cycles();
+  CHECK(rec_freed == 0 && node_freed == 0 && r->rc == 1);
+  release_shared(a);
+  scr_collect_cycles();
+  CHECK(rec_freed == 1 && node_freed == 3);
+  printf("RING garbage holding a leaf: rec_freed=%d node_freed=%d\n", rec_freed, node_freed);
 }
 
 int main(void) {
@@ -54,9 +73,14 @@ int main(void) {
   scr_cyc_leaf[rec_kind] = (uint32_t)offsetof(Rec, s1) | ((uint32_t)offsetof(Rec, s2) << 16);
   scenario(1, 0);
   scenario(2, 0);
+  garbage();
   /* positive control: offsets of two words that stay empty, so a record holding a ring still counts as a leaf and the ring must be missed */
   scr_cyc_leaf[rec_kind] = (uint32_t)offsetof(Rec, z0) | ((uint32_t)offsetof(Rec, z1) << 16);
+  int real = failed;
+  failed = 0;
   scenario(1, 1);
+  if (!failed) printf("RING control did not fire\n");
+  failed = real || !failed;
   printf(failed ? "RING RESULT FAILED\n" : "RING RESULT OK\n");
   return failed;
 }
