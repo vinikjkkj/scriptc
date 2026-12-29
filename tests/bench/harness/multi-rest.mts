@@ -27,7 +27,8 @@ const within = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> => Prom
 const mysql = createRequire(APPDIR + '/package.json')('mysql2/promise')
 const dbcfg = { host: '127.0.0.1', port: 3306, user: 'root', password: '' }
 const STAT = MODE === 'count' ? { SCR_TEXT_DROP_STAT: '1', SCR_HEAP_TRIM_STAT: '1', SCR_IDLE_COLLECT_STAT: '1' } : {}
-const ENVS: Record<string, Record<string, string>> = { shipped: STAT, shipped2: {}, drop0: { SCR_TEXT_DROP: '0' }, node: {} }
+const OFF = { ZAPO_MYSQL_CLEANUP: '0' } // an instrument of this rig: the app's own switch, not a proposal
+const ENVS: Record<string, Record<string, string>> = { shipped: STAT, off: { ...STAT, ...OFF }, node: {}, nodeoff: OFF }
 /* one statement's kind: its text with every value cut off */
 const kindOf = (t: string) => t.replace(/\s+/g, ' ').replace(/x?'(?:[^'\\]|\\.|'')*'/gi, '?').replace(/\b\d+(\.\d+)?\b/g, '?').replace(/\?( ?, ?\?)+/g, '?+').replace(/(\([^()]*\))( ?, ?\1)+/g, '$1+').slice(0, 220)
 
@@ -47,7 +48,7 @@ async function run(arm: string) {
     const env: NodeJS.ProcessEnv = { ...process.env, ...ENVS[arm], ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0',
         ZAPO_REST_ALLOW_SHUTDOWN: '1', ZAPO_MYSQL_PORT: '3306', ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const app = arm === 'node' ? spawn(process.execPath, [join(APPDIR, 'zapo-rest-mysql.ts')], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(exe, [], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const app = arm.startsWith('node') ? spawn(process.execPath, [join(APPDIR, 'zapo-rest-mysql.ts')], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(exe, [], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = ''
     const lines: Record<string, number> = {}
     for (const s of [app.stdout, app.stderr]) s!.on('data', (d: Buffer) => {
@@ -105,6 +106,7 @@ async function run(arm: string) {
         await until(() => listening, 120000, 'store ready')
         const sessions: { id: string; peers: any[]; sent: number; recv: number }[] = []
         const inbound = async (s: { id: string }) => (await req('GET', `/s/${s.id}/health`)).counts.received as number
+        let firstMade = 0, lastMade = 0
         for (let k = 0; k < N; k++) {
             const id = `s${k + 1}`, phone = `55119${String(k + 1).padStart(8, '0')}`
             const reg = new Promise<any>((r) => { pairing = r })
@@ -122,6 +124,8 @@ async function run(arm: string) {
             const peers: any[] = []
             for (let i = 0; i < PEERS; i++) peers.push(await server.createFakePeer({ jid: `55118${String(10000000 + k * 100 + i)}@s.whatsapp.net` }, pipeline))
             sessions.push({ id, peers, sent: 0, recv: await inbound({ id }) })
+            lastMade = performance.now()
+            firstMade ||= lastMade
         }
         let firstContact = 0
         const send = async (k: number, p: number, i: number) => {
@@ -140,12 +144,18 @@ async function run(arm: string) {
         console.log(`PREFLIGHT ${arm} n=${N}: ${sessions.length} sessions paired, each sent ${sessions.map((s) => s.sent).join(',')} and received ${sessions.map((s) => s.recv).join(',')}`)
         const warm = await statements()
         if (spy && Object.keys(warm).length === 0) throw new Error('statement capture is empty after the warm-up')
-        await sleep(10000)
-        await statements()
+        // the first cleanup pass (60 s after each session) has its own interval, the same in every arm
+        const warmLate = performance.now() > firstMade + 52000
+        await sleep(Math.max(0, firstMade + 55000 - performance.now()))
+        const f0 = sample(), ft0 = performance.now()
+        await sleep(Math.max(0, lastMade + 75000 - performance.now()))
+        const f1 = sample(), ft1 = performance.now()
+        const firstKinds = await statements()
+        // silence over two whole periods
         const linesIdle0 = { ...lines }
-        const idle0 = sample()
-        await sleep(30000)
-        const idle1 = sample()
+        const idle0 = sample(), it0 = performance.now()
+        await sleep(120000)
+        const idle1 = sample(), idleS = (performance.now() - it0) / 1000
         const idleKinds = await statements()
         const linesAt = { ...lines }, wire0 = await wire(), prep0 = await prepared()
         const kinds: Record<string, [number, number]> = {}
@@ -174,26 +184,24 @@ async function run(arm: string) {
         const prep1 = await prepared()
         if (spy) for (const k in prep1) { const n = prep1[k]![0] - (prep0[k]?.[0] ?? 0), r = prep1[k]![1] - (prep0[k]?.[1] ?? 0); if (n !== 0) console.log(`P ${N}x${PEERS} ${DIR} ${arm} msgs=${WIN} n=${n} rows=${r} :: ${k}`) }
         const linesEnd = { ...lines }
-        const quiet0 = sample()
-        await sleep(60000)
-        const after = sample()
+        await sleep(3000)
         if (spy) {
             const per = (o: Record<string, number>, p: Record<string, number>) => Object.fromEntries(['textdrop', 'romdrop', 'heaptrim', 'idlecollect'].map((k) => [k, (o[k] ?? 0) - (p[k] ?? 0)]))
-            console.log('C ' + JSON.stringify({ n: N, peers: PEERS, dir: DIR, arm, msgs: n, kinds, idleKinds, sentBytes: wire1.sent - wire0.sent, receivedBytes: wire1.received - wire0.received, minflt: b.minflt - a.minflt, idleLines: per(linesAt, linesIdle0), winLines: per(linesEnd, linesAt), quietLines: per(lines, linesEnd) }))
+            console.log('C ' + JSON.stringify({ n: N, peers: PEERS, dir: DIR, arm, msgs: n, kinds, idleKinds, firstKinds, minflt: b.minflt - a.minflt, idleMinflt: idle1.minflt - idle0.minflt, idleS, idleLines: per(linesAt, linesIdle0), winLines: per(linesEnd, linesAt) }))
             await spy.end()
         }
         const spread = sessions.map((s, k) => (DIR === 'send' ? s.sent : s.recv) - before[k]!)
         await req('POST', '/s/s1/shutdown').catch(() => {})
         for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
-        const valid = exited === 0 && firstContact === 0 && Math.max(...spread) - Math.min(...spread) <= 1 && spread.reduce((x, y) => x + y, 0) === n && wall < WIN * 1.02
+        const valid = !warmLate && exited === 0 && firstContact === 0 && Math.max(...spread) - Math.min(...spread) <= 1 && spread.reduce((x, y) => x + y, 0) === n && wall < WIN * 1.02
         console.log(`SPREAD ${arm} n=${N}: ${spread.join(',')}`)
-        console.log(`R n=${N} peers=${PEERS} dir=${DIR} rep=${REP} arm=${arm} cpuMsg=${((b.sched - a.sched) / n).toFixed(3)} idleMsMin=${((idle1.sched - idle0.sched) * 2).toFixed(0)} quietMsMin=${(after.sched - quiet0.sched).toFixed(0)} minfltMsg=${((b.minflt - a.minflt) / n).toFixed(1)} rssTraffic=${Math.round(rss.reduce((x, y) => x + y, 0) / rss.length)} rssSilent=${after.rss} peak=${after.hwm} msgs=${n} wall=${wall.toFixed(1)} valid=${valid ? 1 : 0}`)
+        console.log(`R n=${N} peers=${PEERS} dir=${DIR} rep=${REP} arm=${arm} cpuMsg=${((b.sched - a.sched) / n).toFixed(3)} winS=${wall.toFixed(1)} idleMs=${(idle1.sched - idle0.sched).toFixed(0)} idleS=${idleS.toFixed(1)} idleMinflt=${idle1.minflt - idle0.minflt} firstMs=${(f1.sched - f0.sched).toFixed(0)} firstS=${((ft1 - ft0) / 1000).toFixed(1)} minfltMsg=${((b.minflt - a.minflt) / n).toFixed(1)} rssTraffic=${Math.round(rss.reduce((x, y) => x + y, 0) / rss.length)} peak=${b.hwm} msgs=${n} warmLate=${warmLate ? 1 : 0} valid=${valid ? 1 : 0}`)
         if (!valid) { console.log(`INVALID exit=${exited} firstContact=${firstContact}`); process.exitCode = 1 }
     } finally {
         if (exited === null) app.kill('SIGTERM') // our own child
         await server.stop()
     }
 }
-const all = (process.env.LAB_ARMS ?? 'shipped,node').split(',')
+const all = (process.env.LAB_ARMS ?? 'shipped,off,node,nodeoff').split(',')
 for (let i = 0; i < all.length; i++) await run(all[(i + REP - 1) % all.length]!)
 process.exit(process.exitCode ?? 0)

@@ -74,25 +74,32 @@ jobs:
       - name: Preflight, 20 sessions, short window
         working-directory: benchsrc
         env:
-          LAB_CELL: '1x100'
+          LAB_CELL: '20x1'
           LAB_MODE: count
           LAB_DIR: send
           REP: '1'
-          LAB_WIN_S: '40'
-          LAB_ARMS: shipped,node
+          LAB_WIN_S: '60'
+          LAB_ARMS: shipped,off
         run: bash tests/bench/harness/multi-job.sh "$GITHUB_WORKSPACE/bin/rest.bin"
   run:
     name: ${{ matrix.mode }} ${{ matrix.cell }} ${{ matrix.dir }} rep ${{ matrix.rep }}
     needs: preflight
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         cell: ['1x5', '20x1', '20x5']
         dir: [send, recv]
-        rep: [1]
-        mode: [count]
+        rep: [1, 2, 3, 4, 5]
+        mode: [time]
+        include:
+          - { cell: '1x5', dir: send, rep: 1, mode: count }
+          - { cell: '1x5', dir: recv, rep: 1, mode: count }
+          - { cell: '20x1', dir: send, rep: 1, mode: count }
+          - { cell: '20x1', dir: recv, rep: 1, mode: count }
+          - { cell: '20x5', dir: send, rep: 1, mode: count }
+          - { cell: '20x5', dir: recv, rep: 1, mode: count }
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
     services:
@@ -148,3 +155,17 @@ jobs:
           path: bench-work/result/result.txt
           if-no-files-found: ignore
           retention-days: 7
+  collect:
+    needs: run
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/bench/harness
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: many-res-*
+          path: res
+      - run: node tests/bench/harness/multi-collect.mjs res
