@@ -1969,7 +1969,19 @@ static __attribute__((noinline)) void *scr_cyc_alloc_miss(size_t size, uint32_t 
  *
  * Zeroed allocation with a cycle header in front; returns the OBJECT
  * pointer (header at scr_cyc_hdr). Aborts on OOM. */
+static void *scr_lab_alloc_k(size_t size, uint32_t kind);
+#if defined(__linux__) && defined(__GLIBC__)
+static void scr_lab_born(void *o);
+static int scr_lab_who_flag(void);
+#endif
 __attribute__((noinline)) void *scr_cyc_alloc_k(size_t size, uint32_t kind) {
+  void *p = scr_lab_alloc_k(size, kind);
+#if defined(__linux__) && defined(__GLIBC__)
+  if (__builtin_expect(scr_lab_who_flag(), 0)) scr_lab_born(p);
+#endif
+  return p;
+}
+static inline __attribute__((always_inline)) void *scr_lab_alloc_k(size_t size, uint32_t kind) {
   SCR_LIFE_SITE();
   size_t phys = scr_pool_bytes(sizeof(ScrCycHdr) + size);
   ScrCycHdr *h = scr_cyc_ar_pop(phys);
@@ -2215,6 +2227,7 @@ static size_t scr_cyc_idle_pace(void) {
  * this at the moment the first map becomes a shrink candidate, which
  * removes the init-order question entirely. Before that moment there is
  * nothing to shrink, so NULL is not merely safe here, it is correct. */
+extern int scr_lab_why;
 void (*scr_cyc_idle_hook)(void) = NULL;
 /* Run by scr_collect_cycles once its sweep has finished (scr_json.c's parked-buffer trim). */
 void (*scr_cyc_idle_trim_hook)(void) = NULL;
@@ -2236,6 +2249,7 @@ __attribute__((minsize)) void scr_collect_cycles_idle(void) {
     if (scr_cyc_live <= scr_cyc_grown_at) want *= scr_cyc_backoff;
     if (scr_nroots < want) return;
   }
+  scr_lab_why = 'T';
   scr_collect_cycles();
 }
 
@@ -2277,6 +2291,7 @@ bool scr_collect_cycles_quiet_wanted(void) {
 
 __attribute__((minsize)) void scr_collect_cycles_quiet(void) {
   size_t between = scr_cyc_backoff, roots = scr_nroots, live = scr_cyc_live;
+  scr_lab_why = scr_cyc_quiet_why[0] == 'w' ? 'W' : 'Q';
   scr_collect_cycles();
   /* scr_cyc_repace left 1 for a pass that paid (or was too cheap to matter) */
   if (scr_cyc_backoff == 1) scr_cyc_quiet_backoff = 1;
@@ -2326,6 +2341,7 @@ void scr_collect_cycles_settled(void) {
       fputs("scriptc: cycle collection did not settle at exit\n", stderr);
       abort();
     }
+    scr_lab_why = 'S';
     scr_collect_cycles();
   }
 }
@@ -2352,7 +2368,10 @@ static __attribute__((noinline, cold, minsize)) void scr_cyc_release_slow(void *
   }
   /* Never reached while a pass runs: the floor is SIZE_MAX then, and no count reaches it. */
   size_t paced = scr_cyc_live / SCR_CYC_PACE;
-  if (scr_nroots >= (paced > base ? paced : base)) scr_collect_cycles();
+  if (scr_nroots >= (paced > base ? paced : base)) {
+    scr_lab_why = 'G';
+    scr_collect_cycles();
+  }
 }
 
 void scr_cyc_on_release(void *obj) {
@@ -2546,8 +2565,234 @@ static unsigned long long scr_cyc_freed_total = 0;
 static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_cyc_freed_total); }
 #endif
 
+
+/* LAB (rootwalk): SCR_LAB_PASS=1 prints one line a cycle pass; SCR_LAB_WHO=1 also names the dead, the back edges and the heaviest roots. */
+int scr_lab_why = 'O';
+#if defined(__linux__) && defined(__GLIBC__)
+#include <execinfo.h>
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
+#include <sys/resource.h>
+static int scr_lab_pass_on = -1, scr_lab_who_on = -1;
+static int scr_lab_on(void) {
+  if (scr_lab_pass_on < 0) scr_lab_pass_on = getenv("SCR_LAB_PASS") != NULL;
+  return scr_lab_pass_on;
+}
+static int scr_lab_who(void) {
+  if (scr_lab_who_on < 0) scr_lab_who_on = getenv("SCR_LAB_WHO") != NULL;
+  return scr_lab_who_on;
+}
+static int scr_lab_who_flag(void) { return scr_lab_who(); }
+static unsigned long long scr_lab_ns(void) {
+  struct timespec ts;
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  return (unsigned long long)ts.tv_sec * 1000000000ull + (unsigned long long)ts.tv_nsec;
+}
+/* pages of the program's own read-only file mappings (code and constants) that this process has mapped in */
+static unsigned long long scr_lab_lo[64], scr_lab_hi[64];
+static int scr_lab_nmap = -1;
+static long long scr_lab_text_present(void) {
+  if (scr_lab_nmap < 0) {
+    char exe[512], line[1024];
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
+    exe[n > 0 ? n : 0] = 0;
+    FILE *f = fopen("/proc/self/maps", "r");
+    scr_lab_nmap = 0;
+    while (f != NULL && fgets(line, sizeof line, f) != NULL && scr_lab_nmap < 64) {
+      unsigned long long lo, hi;
+      char perms[8];
+      if (sscanf(line, "%llx-%llx %7s", &lo, &hi, perms) == 3 && perms[1] != 'w' && strstr(line, exe) != NULL) {
+        scr_lab_lo[scr_lab_nmap] = lo;
+        scr_lab_hi[scr_lab_nmap++] = hi;
+      }
+    }
+    if (f != NULL) fclose(f);
+  }
+  static int fd = -2;
+  if (fd == -2) fd = open("/proc/self/pagemap", O_RDONLY);
+  if (fd < 0) return -1;
+  long long present = 0;
+  static uint64_t buf[1024];
+  for (int m = 0; m < scr_lab_nmap; m++)
+    for (unsigned long long a = scr_lab_lo[m] / 4096; a < scr_lab_hi[m] / 4096;) {
+      unsigned long long k = scr_lab_hi[m] / 4096 - a;
+      if (k > 1024) k = 1024;
+      if (pread(fd, buf, k * 8, (off_t)(a * 8)) != (ssize_t)(k * 8)) break;
+      for (unsigned long long i = 0; i < k; i++) present += (long long)(buf[i] >> 63);
+      a += k;
+    }
+  return present;
+}
+static long long scr_lab_minflt(void) {
+  struct rusage u;
+  getrusage(RUSAGE_SELF, &u);
+  return (long long)u.ru_minflt + (long long)u.ru_majflt;
+}
+/* allocation sites (who arm only) */
+#define SCR_LAB_OBJ (1u << 22)
+#define SCR_LAB_SITES 8192
+#define SCR_LAB_DEPTH 8
+static struct { void *obj; unsigned site; } *scr_lab_obj;
+static struct { long long f[SCR_LAB_DEPTH]; } scr_lab_site[SCR_LAB_SITES];
+static unsigned scr_lab_nsite = 1;
+static unsigned scr_lab_h(unsigned long long x) { return (unsigned)(x * 0x9e3779b97f4a7c15ull >> 40); }
+static size_t scr_lab_obj_at(void *o) {
+  size_t i = scr_lab_h((unsigned long long)(uintptr_t)o) & (SCR_LAB_OBJ - 1);
+  for (int probe = 0; probe < 64 && scr_lab_obj[i].obj != NULL && scr_lab_obj[i].obj != o; probe++) i = (i + 1) & (SCR_LAB_OBJ - 1);
+  return i;
+}
+static void scr_lab_born(void *o) {
+  static unsigned idx[SCR_LAB_SITES * 2];
+  if (scr_lab_obj == NULL) scr_lab_obj = calloc(SCR_LAB_OBJ, sizeof *scr_lab_obj);
+  void *bt[SCR_LAB_DEPTH + 2];
+  int n = backtrace(bt, SCR_LAB_DEPTH + 2);
+  long long f[SCR_LAB_DEPTH] = {0};
+  unsigned long long h = 1469598103934665603ull;
+  for (int i = 0; i < SCR_LAB_DEPTH && i + 2 < n; i++) {
+    f[i] = (long long)((uintptr_t)bt[i + 2] - (uintptr_t)(void *)&scr_collect_cycles);
+    h = (h ^ (unsigned long long)f[i]) * 1099511628211ull;
+  }
+  unsigned s = (unsigned)(h % (SCR_LAB_SITES * 2));
+  while (idx[s] != 0 && memcmp(scr_lab_site[idx[s]].f, f, sizeof f) != 0) s = (s + 1) % (SCR_LAB_SITES * 2);
+  if (idx[s] == 0) {
+    if (scr_lab_nsite >= SCR_LAB_SITES - 1) return;
+    idx[s] = scr_lab_nsite++;
+    memcpy(scr_lab_site[idx[s]].f, f, sizeof f);
+    fprintf(stderr, "[site %u", idx[s]);
+    for (int i = 0; i < SCR_LAB_DEPTH; i++) fprintf(stderr, " %lld", f[i]);
+    fputs("]\n", stderr);
+  }
+  size_t at = scr_lab_obj_at(o);
+  scr_lab_obj[at].obj = o;
+  scr_lab_obj[at].site = idx[s];
+}
+static unsigned scr_lab_site_of(void *o) {
+  if (scr_lab_obj == NULL) return 0;
+  size_t at = scr_lab_obj_at(o);
+  return scr_lab_obj[at].obj == o ? scr_lab_obj[at].site : 0;
+}
+static long long scr_lab_key(void *obj) {
+  ScrCycHdr *h = scr_cyc_hdr(obj);
+  if (h->kind_lo == SCR_CYC_KIND_DYN) return 0x10000000000ll + (long long)((const ScrDyn *)obj)->kind;
+  if (scr_cyc_kind(h) == SCR_CYC_KIND_CLOSURE)
+    return 0x20000000000ll + (long long)((uintptr_t)((const ScrClosure *)obj)->fn - (uintptr_t)(void *)&scr_collect_cycles);
+  return (long long)((uintptr_t)(void *)scr_cyc_trace_of(h) - (uintptr_t)(void *)&scr_collect_cycles);
+}
+/* per-pass aggregation: (tag, a, b) -> n */
+#define SCR_LAB_AGG 4096
+static struct { int tag; long long a, b, c; unsigned long long n; } scr_lab_agg[SCR_LAB_AGG];
+static void scr_lab_add(int tag, long long a, long long b, long long c, unsigned long long n) {
+  unsigned i = scr_lab_h((unsigned long long)a * 31u + (unsigned long long)b * 7u + (unsigned long long)c + (unsigned)tag) % SCR_LAB_AGG;
+  for (int probe = 0; probe < SCR_LAB_AGG; probe++, i = (i + 1) % SCR_LAB_AGG) {
+    if (scr_lab_agg[i].tag == 0) {
+      scr_lab_agg[i].tag = tag;
+      scr_lab_agg[i].a = a;
+      scr_lab_agg[i].b = b;
+      scr_lab_agg[i].c = c;
+    }
+    if (scr_lab_agg[i].tag == tag && scr_lab_agg[i].a == a && scr_lab_agg[i].b == b && scr_lab_agg[i].c == c) {
+      scr_lab_agg[i].n += n;
+      return;
+    }
+  }
+}
+static void scr_lab_flush(void) {
+  for (int i = 0; i < SCR_LAB_AGG; i++)
+    if (scr_lab_agg[i].tag != 0) {
+      fprintf(stderr, "[who %c %lld %lld %lld %llu]\n", scr_lab_agg[i].tag, scr_lab_agg[i].a, scr_lab_agg[i].b, scr_lab_agg[i].c, scr_lab_agg[i].n);
+      scr_lab_agg[i].tag = 0;
+      scr_lab_agg[i].n = 0;
+    }
+}
+/* the dead set of one pass, walked depth first: the edges that close a cycle */
+typedef struct { void *obj; size_t first, next, end; } ScrLabFrame;
+static void **scr_lab_set, **scr_lab_kid;
+static unsigned char *scr_lab_state;
+static size_t scr_lab_cap, scr_lab_nkid, scr_lab_kid_cap;
+static size_t scr_lab_at(void *o) {
+  size_t i = scr_lab_h((unsigned long long)(uintptr_t)o) & (scr_lab_cap - 1);
+  while (scr_lab_set[i] != NULL && scr_lab_set[i] != o) i = (i + 1) & (scr_lab_cap - 1);
+  return i;
+}
+static void scr_lab_kid_add(void *child, void *ctx) {
+  (void)ctx;
+  if (child == NULL) return;
+  if (scr_lab_nkid == scr_lab_kid_cap) {
+    scr_lab_kid_cap = scr_lab_kid_cap ? scr_lab_kid_cap * 2 : 1024;
+    scr_lab_kid = realloc(scr_lab_kid, scr_lab_kid_cap * sizeof *scr_lab_kid);
+  }
+  scr_lab_kid[scr_lab_nkid++] = child;
+}
+static void scr_lab_dead(void **white, size_t n) {
+  if (n == 0) return;
+  size_t cap = 64;
+  while (cap < n * 2) cap *= 2;
+  scr_lab_cap = cap;
+  scr_lab_set = calloc(cap, sizeof *scr_lab_set);
+  scr_lab_state = calloc(cap, 1);
+  ScrLabFrame *stack = malloc(n * sizeof *stack);
+  for (size_t i = 0; i < n; i++) {
+    scr_lab_set[scr_lab_at(white[i])] = white[i];
+    scr_lab_add('d', scr_lab_key(white[i]), (long long)scr_lab_site_of(white[i]), 0, 1);
+  }
+  for (size_t r = 0; r < n; r++) {
+    if (scr_lab_state[scr_lab_at(white[r])] != 0) continue;
+    size_t depth = 0;
+    void *enter = white[r];
+    for (;;) {
+      if (enter != NULL) {
+        scr_lab_state[scr_lab_at(enter)] = 1;
+        ScrLabFrame f = {enter, scr_lab_nkid, scr_lab_nkid, 0};
+        scr_cyc_trace_call(scr_cyc_hdr(enter), enter, scr_lab_kid_add, NULL);
+        f.end = scr_lab_nkid;
+        stack[depth++] = f;
+        enter = NULL;
+      }
+      if (depth == 0) break;
+      ScrLabFrame *f = &stack[depth - 1];
+      if (f->next == f->end) {
+        scr_lab_state[scr_lab_at(f->obj)] = 2;
+        scr_lab_nkid = f->first;
+        depth--;
+        continue;
+      }
+      void *kid = scr_lab_kid[f->next++];
+      size_t k = scr_lab_at(kid);
+      if (scr_lab_set[k] == NULL) continue;
+      if (scr_lab_state[k] == 1) scr_lab_add('b', scr_lab_key(f->obj), scr_lab_key(kid), (long long)scr_lab_site_of(f->obj), 1);
+      if (scr_lab_state[k] == 0) enter = kid;
+    }
+  }
+  free(stack);
+  free(scr_lab_set);
+  free(scr_lab_state);
+}
+#else
+#define scr_lab_on() 0
+#define scr_lab_who() 0
+#endif
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
+  int lab_why = scr_lab_why;
+  scr_lab_why = 'O';
+#if defined(__linux__) && defined(__GLIBC__)
+  unsigned long long lab_t0 = 0, lab_tm = 0, lab_ts = 0, lab_ts1 = 0, lab_te = 0;
+  long long lab_text0 = 0, lab_flt0 = 0, lab_pages0 = 0, lab_cand = 0, lab_live = 0, lab_visits = 0, lab_freed = 0;
+  void *lab_top[20];
+  unsigned long long lab_topn[20] = {0};
+  if (scr_lab_on()) {
+    lab_text0 = scr_lab_text_present();
+    lab_flt0 = scr_lab_minflt();
+    lab_cand = (long long)scr_nroots;
+    lab_live = (long long)scr_cyc_live;
+#if SCR_CYC_PAGERETURN && !defined(SCR_RC_AUDIT)
+    lab_pages0 = scr_cyc_pr_pages;
+#endif
+    lab_t0 = scr_lab_ns();
+  }
+#endif
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
   SCR_CS_PASS_BEGIN();
 
@@ -2560,6 +2805,20 @@ void scr_collect_cycles(void) {
     void *obj = scr_roots[i];
     ScrCycHdr *h = scr_cyc_hdr(obj);
     if (h->color == SCR_CYC_PURPLE) {
+#if defined(__linux__) && defined(__GLIBC__)
+      if (scr_lab_who()) {
+        unsigned long long before = scr_cyc_visits;
+        scr_mark_gray(obj);
+        unsigned long long d = scr_cyc_visits - before;
+        int least = 0;
+        for (int k = 1; k < 20; k++)
+          if (lab_topn[k] < lab_topn[least]) least = k;
+        if (d > lab_topn[least]) {
+          lab_topn[least] = d;
+          lab_top[least] = obj;
+        }
+      } else
+#endif
       scr_mark_gray(obj);
       h->w = (h->w & ~SCR_CYC_IDX_MASK) | (uint32_t)out;
       scr_roots[out++] = obj;
@@ -2569,6 +2828,15 @@ void scr_collect_cycles(void) {
   }
   scr_nroots = out;
   SCR_CS_PHASE_END(mark);
+#if defined(__linux__) && defined(__GLIBC__)
+  if (scr_lab_on()) {
+    lab_visits = (long long)scr_cyc_visits;
+    lab_tm = scr_lab_ns();
+    if (scr_lab_who())
+      for (int k = 0; k < 20; k++)
+        if (lab_topn[k] != 0) scr_lab_add('r', scr_lab_key(lab_top[k]), (long long)scr_lab_site_of(lab_top[k]), 0, lab_topn[k]);
+  }
+#endif
   SCR_CS_ADD(roots, scr_nroots);
 
   SCR_CS_PHASE_BEGIN();
@@ -2585,6 +2853,12 @@ void scr_collect_cycles(void) {
   for (size_t i = 0; i < n; i++) scr_collect_white(scr_roots[i]);
   SCR_CS_PHASE_END(white);
   SCR_CS_ADD(freed, scr_nwhite);
+#if defined(__linux__) && defined(__GLIBC__)
+  if (scr_lab_on()) {
+    lab_freed = (long long)scr_nwhite;
+    if (scr_lab_who()) scr_lab_dead(scr_white, scr_nwhite);
+  }
+#endif
 #ifdef SCR_CYC_FREED_STAT
   if (scr_cyc_freed_total == 0 && scr_nwhite != 0) atexit(scr_cyc_freed_report);
   scr_cyc_freed_total += scr_nwhite;
@@ -2606,9 +2880,27 @@ void scr_collect_cycles(void) {
    * free lists are as long as they are going to get, which is why it is
    * both where the census reads and where a per-page reclaimer would run.
    * Nothing at all unless SCR_PAGECEN_EVERY says otherwise. */
+#if defined(__linux__) && defined(__GLIBC__)
+  if (scr_lab_on()) lab_ts = scr_lab_ns();
+#endif
   SCR_CYC_PR_SWEEP();
+#if defined(__linux__) && defined(__GLIBC__)
+  if (scr_lab_on()) lab_ts1 = scr_lab_ns();
+#endif
   SCR_PC_PASS();
   scr_cyc_floor = scr_cyc_thr_base; /* 0 when the env was never read: the next release takes the slow path, which reads it */
   /* The sweep is over and nothing is walking: parked dyn buffers past their keep size go back to the allocator. */
   if (scr_cyc_idle_trim_hook != NULL) scr_cyc_idle_trim_hook();
+#if defined(__linux__) && defined(__GLIBC__)
+  if (scr_lab_on()) {
+    lab_te = scr_lab_ns();
+    long long text1 = scr_lab_text_present(), pages = 0;
+#if SCR_CYC_PAGERETURN && !defined(SCR_RC_AUDIT)
+    pages = scr_cyc_pr_pages - lab_pages0;
+#endif
+    fprintf(stderr, "[pass %c %lld %lld %lld %lld %llu %llu %llu %lld %lld %lld %lld]\n", lab_why, lab_cand, lab_visits, lab_freed, lab_live,
+            lab_te - lab_t0, lab_tm - lab_t0, lab_ts1 - lab_ts, pages, text1 - lab_text0, scr_lab_minflt() - lab_flt0, text1);
+    if (scr_lab_who()) scr_lab_flush();
+  }
+#endif
 }
