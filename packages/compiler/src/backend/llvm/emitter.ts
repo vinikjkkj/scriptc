@@ -10382,6 +10382,43 @@ export class LlEmitter {
         if (r === null) return { name: "true", type: e.type };
         return { name: r, type: e.type };
       }
+      case "recordOvfSpread": {
+        // emit-exprs.ts's twin.
+        const obj = this.emitStableReceiver(e.obj, []);
+        const list = (names: string[]): string => this.cstr(names.map((n) => `${n}\u0001`).join(""));
+        const srcs = e.parts.map((p) => {
+          if (p.src === null || p.src.type.kind !== "record" || !this.recordsById.get(p.src.type.shapeId)?.indexValue) return null;
+          return { name: this.emitStableReceiver(p.src, []).name, shapeId: p.src.type.shapeId };
+        });
+        const ovfs = srcs.map((s) => (s === null ? "null" : this.recordOvfPtr(s.name, s.shapeId)));
+        const lY = B.newLabel("ovsp.y");
+        const lN = B.newLabel("ovsp.n");
+        this.declare(`declare double @scr_map_size(ptr)`);
+        let any = "";
+        ovfs.forEach((ovf) => {
+          if (ovf === "null") return;
+          const size = B.tmp();
+          B.line(`${size} = call double @scr_map_size(ptr ${ovf})`);
+          const has = B.tmp();
+          B.line(`${has} = fcmp une double ${size}, 0.0`);
+          if (any === "") any = has;
+          else {
+            const or = B.tmp();
+            B.line(`${or} = or i1 ${any}, ${has}`);
+            any = or;
+          }
+        });
+        B.condBr(any, lY, lN);
+        B.startBlock(lY);
+        this.declare(`declare void @scr_dyn_ovf_spread(ptr, ptr, ptr, ptr)`);
+        const dst = this.recordOvfPtr(obj.name, e.shapeId);
+        e.parts.forEach((p, i) => {
+          B.line(`call void @scr_dyn_ovf_spread(ptr ${dst}, ptr ${ovfs[i]}, ptr ${list(p.names)}, ptr ${list(e.skip)})`);
+        });
+        B.br(lN);
+        B.startBlock(lN);
+        return { name: "", type: e.type };
+      }
       case "recordViewSync": {
         const obj = this.emitStableReceiver(e.obj, []);
         B.line(`call void @${this.dyn.viewSyncHelper(e.shapeId)}(ptr ${obj.name})`);

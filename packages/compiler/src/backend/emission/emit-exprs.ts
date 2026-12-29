@@ -2950,6 +2950,21 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         const tb = fieldRunTableC(E, "", e.kinds.map(String), "kinds");
         return E.newTemp(e.type, `(double)${tb}[(size_t)${ix.name}]`);
       }
+      case "recordOvfSpread": {
+        const obj = emitStableReceiver(E, e.obj, []);
+        const list = (names: string[]): string => cStringLiteral(Buffer.from(names.map((n) => `${n}\u0001`).join(""), "utf8"));
+        const srcs = e.parts.map((p) => {
+          if (p.src === null || p.src.type.kind !== "record" || !E.recordsById.get(p.src.type.shapeId)?.indexValue) return null;
+          return emitStableReceiver(E, p.src, []).name;
+        });
+        E.line(`if (${srcs.filter((s) => s !== null).map((s) => `scr_map_size(${s}->${OVERFLOW_MEMBER}) != 0`).join(" || ")}) {`);
+        e.parts.forEach((p, i) => {
+          const src = srcs[i] === null ? "NULL" : `${srcs[i]}->${OVERFLOW_MEMBER}`;
+          E.line(`  scr_dyn_ovf_spread(${obj.name}->${OVERFLOW_MEMBER}, ${src}, ${list(p.names)}, ${list(e.skip)});`);
+        });
+        E.line(`}`);
+        return { name: "", type: e.type };
+      }
       case "recordViewSync": {
         const obj = emitStableReceiver(E, e.obj, []);
         E.line(`${viewSyncHelper(E, e.shapeId)}(${obj.name});`);

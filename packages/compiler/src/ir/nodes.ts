@@ -8530,6 +8530,11 @@ export type IrExpr =
    * object it views: the checked builder reads the object again and the fresh contents replace the old. A no-op on a
    * record that is not a view. Void; MAY THROW (the read can fail a type check or run a getter). */
   | { kind: "recordViewSync"; obj: IrExpr; shapeId: string; type: IrType; loc: SrcLoc }
+  /** The runtime keys of an object spread's sources, carried into the literal's record (`obj`, a shape with a granted `dyn`
+   * overflow) with the key order JS gives the result. One part per contributor, in source order: `src` is the spread record
+   * (null for a named property) and `names` what it declares or writes. `skip` lists the names whose value the literal supplies
+   * itself. Nothing is done while every source's overflow is empty. All operands are borrowed; void. */
+  | { kind: "recordOvfSpread"; obj: IrExpr; shapeId: string; parts: { src: IrExpr | null; names: string[] }[]; skip: string[]; type: IrType; loc: SrcLoc }
   /** The object `obj` is a view of, as an owned (+1) dyn - THE SAME object the cast read (identity),
    * not a copy. The undefined singleton when `obj` is not a view (recordIsView asks first). */
   | { kind: "recordView"; obj: IrExpr; shapeId: string; type: IrType; loc: SrcLoc }

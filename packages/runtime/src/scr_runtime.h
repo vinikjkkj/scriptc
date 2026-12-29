@@ -2569,6 +2569,8 @@ ScrArr *scr_map_keys_js_order_all(const ScrMap *m);
 /* True when the overflow store of a record carries the order markers of a reshape: its keys are then listed by the
  * record-to-dyn conversion, which replays them. */
 bool scr_map_has_order_marks(const ScrMap *m);
+/* An object spread's contributor into a record's overflow store (see scr_json.c). */
+void scr_dyn_ovf_spread(ScrMap *dst, const ScrMap *src, const char *names, const char *skip);
 
 /* The same enumeration as SLOT INDICES (f64) rather than keys: each index
  * addresses one LIVE entry through the scr_map_iter_* accessors, so a

@@ -1646,6 +1646,51 @@ bool scr_dyn_view_lazy(const ScrDyn *d) {
   return d->kind == SCR_DYN_OBJ && !d->static_copy && !d->module_ns && d->v.obj.ext == NULL;
 }
 
+static void scr_dyn_ovf_mark(ScrMap *dst, const char *name, size_t len) {
+  char *buf = (char *)malloc(len + 7);
+  if (buf == NULL) scr_json_oom();
+  memcpy(buf, "__@ord@", 7);
+  memcpy(buf + 7, name, len);
+  ScrStr *k = scr_str_new(buf, len + 7);
+  free(buf);
+  scr_map_set_str_ref(dst, k, scr_dyn_retain(scr_dyn_undefined()));
+  scr_str_release(k);
+}
+
+/* One contributor of an object spread into a record whose overflow holds runtime keys. `dst` receives, in the order the
+ * contributor lists them, an order marker for each declared name and each runtime key of the source with its value (shared, as
+ * a JS spread shares it). `names` and `skip` are \1-terminated lists: the names this contributor declares or writes, and the
+ * names whose value the literal itself supplies. A source a reshape built carries its own markers, which replace `names`. */
+void scr_dyn_ovf_spread(ScrMap *dst, const ScrMap *src, const char *names, const char *skip) {
+  const bool marked = src != NULL && scr_map_has_order_marks(src);
+  if (!marked) {
+    for (const char *p = names; *p != '\0';) {
+      const char *q = strchr(p, '\1');
+      scr_dyn_ovf_mark(dst, p, (size_t)(q - p));
+      p = q + 1;
+    }
+  }
+  if (src == NULL) return;
+  ScrArr *ks = scr_map_keys_js_order_all(src);
+  for (size_t i = 0; i < ks->len; i++) {
+    ScrStr *k = (ScrStr *)scr_arr_get_ref(ks, (double)i);
+    if (k->len >= 7 && memcmp(k->data, "__@ord@", 7) == 0) {
+      scr_dyn_ovf_mark(dst, k->data + 7, k->len - 7);
+    } else {
+      bool skipped = false;
+      for (const char *p = skip; *p != '\0' && !skipped;) {
+        const char *q = strchr(p, '\1');
+        skipped = (size_t)(q - p) == k->len && memcmp(p, k->data, k->len) == 0;
+        p = q + 1;
+      }
+      if (skipped) scr_dyn_ovf_mark(dst, k->data, k->len);
+      else scr_map_set_str_ref(dst, k, scr_map_get_str_ref(src, k));
+    }
+    scr_str_release(k);
+  }
+  scr_arr_release(ks);
+}
+
 void scr_dyn_view_fill(ScrMap *m, const ScrDyn *d, const char *const *declared, const uint32_t *lens, size_t n) {
   scr_map_mark_filled(m);
   for (size_t i = 0; i < d->v.obj.len; i++) {

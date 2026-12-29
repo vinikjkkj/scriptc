@@ -888,6 +888,7 @@ function collectKeyedShapes(functions: IrFunction[], L: Lowerer): { keyed: Set<s
     "recordKeyGet", "recordKeySet", "recordKeyDelete", "recordOrd", "recordProtoHasKey", "recordOvfKeys", "recordOvfHas",
     "recordOvfSlots", "recordOvfSlotGet", "recordHasSrc", "recordSrcGet", "recordSrcPresent",
     "recordSrcSet", "recordSrcView", "recordNullProto", "recordKeyOrderIs",
+    "recordOvfSpread",
   ]);
   const out = new Set<string>();
   const written = new Map<string, Set<string>>();
@@ -907,6 +908,9 @@ function collectKeyedShapes(functions: IrFunction[], L: Lowerer): { keyed: Set<s
     }
     if (typeof o["kind"] === "string" && kinds.has(o["kind"] as string)) {
       for (const k of ["shapeId", "srcShapeId"]) if (typeof o[k] === "string") out.add(o[k] as string);
+    }
+    if (o["kind"] === "recordOvfSpread") {
+      for (const p of o["parts"] as { src: IrExpr | null }[]) if (p.src !== null && p.src.type.kind === "record") out.add(p.src.type.shapeId);
     }
     for (const v of Object.values(o)) walk(v);
   };
