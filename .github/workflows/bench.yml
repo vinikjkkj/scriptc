@@ -136,6 +136,20 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
+      # the zapo and store versions this run compiles must be those of the app at the base under test: a stale lab branch measures another program
+      - name: Guard (zapo and store pins against the base)
+        run: |
+          set -eu
+          ref=wt-base; [ -d "$ref" ] || ref=wt
+          want=$ref/tests/bench/app/package.json; bad=0
+          for f in benchsrc/tests/driver-rigs/package.json benchsrc/tests/bench/app/package.json; do
+            for p in zapo-js @zapo-js/store-mysql @zapo-js/store-postgres @zapo-js/store-redis @zapo-js/store-sqlite; do
+              a=$(jq -r --arg p "$p" '((.dependencies // {}) + (.devDependencies // {}))[$p] // empty' "$f"); [ -n "$a" ] || continue
+              w=$(jq -r --arg p "$p" '((.dependencies // {}) + (.devDependencies // {}))[$p] // empty' "$want")
+              echo "PIN $f $p $a base=$w"; [ "$a" = "$w" ] || bad=1
+            done
+          done
+          [ $bad = 0 ] || { echo "PIN-FAIL: the bench pins differ from $want"; exit 1; }
       # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
       - uses: actions/cache@v4
         with:
