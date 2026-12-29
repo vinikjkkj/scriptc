@@ -67,7 +67,8 @@ if [ -n "${SOAK:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand
   APPDIR=$BENCH_WORK/rest   # rest-build.sh installs the driver-rigs pins there and copies the app
   arms_want=${SOAK_ARMS:-N,A,C}
-  SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  _io=; [[ $arms_want == *[AC]* ]] || _io=1
+  SCC_CLI=$(cli_of cand) INSTALL_ONLY=$_io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   zapo_is "$APPDIR/node_modules/zapo-js"
   plain=$o/zapo-rest-mysql-$BACKEND.bin; owners=$o/zapo-rest-mysql-$BACKEND-hs.bin
   if [[ $arms_want == *C* ]]; then

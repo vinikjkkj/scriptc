@@ -14,6 +14,8 @@ if [ ! -d "$R/node_modules" ]; then
 fi
 cp "$APP" "$R/zapo-rest-mysql.ts"
 cd "$R"
+# INSTALL_ONLY=1 (lab): the pins and the app for a Node arm alone, nothing is compiled
+if [ -n "${INSTALL_ONLY:-}" ]; then exit 0; fi
 s=$(date +%s); set +e
 $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$SCC_CLI" build zapo-rest-mysql.ts --provenance-sources --npm-static mysql2 ${EXTRA_ARGS:-} --backend "$BE" -o "$O/build-$BE${OUTTAG-$TAG}.bin" > "$O/zapo-rest-mysql-$BE$TAG.build.log" 2>&1
 rc=$?; set -e

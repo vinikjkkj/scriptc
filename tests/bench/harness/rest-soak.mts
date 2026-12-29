@@ -130,7 +130,7 @@ async function talk(s: S): Promise<void> {
         await got
         outbound++
     }
-    const gotGroup = peers[1].expectGroupMessage(groupJid, { timeoutMs: 30000 })
+    const gotGroup = peers[1].expectGroupMessage(groupJid, { timeoutMs: 30000, senderJid: `${s.phone}@s.whatsapp.net` })
     await req('POST', `/s/${s.id}/message/sendText`, { to: groupJid, text: `gout ${s.id}` })
     await gotGroup
     outbound++
