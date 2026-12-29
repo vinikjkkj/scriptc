@@ -944,8 +944,58 @@ function labTables(): Record<string, string[]> {
     overflowDenied: [...overflowShapeKeysDenied],
   };
 }
+/* LAB: which lookups of a discovery pass were answered differently from what the tables hold at its end. A key answered "absent" that is present at the
+ * end (dirtyMiss), or "present" that is gone (dirtyHit), means the next pass would get another answer at that lookup. Grouped by the line that asked. */
+type LabRead = { miss: Map<unknown, Set<string>>; hit: Map<unknown, Set<string>> };
+const labReads = new Map<string, { table: { has(k: never): boolean }; reads: LabRead }>();
+function labTrack(name: string, table: Set<string> | Map<string, unknown>): void {
+  if (!phaseTimesOn || labReads.has(name)) return;
+  const reads: LabRead = { miss: new Map(), hit: new Map() };
+  const has = table.has.bind(table);
+  const site = (): string => (new Error().stack ?? "").split("\n").slice(3, 5).map((l) => l.trim().replace(/\(?[^ ()]*[\\/]dist[\\/]/, "(")).join(" < ");
+  const seen = new Map<unknown, number>();
+  const log = (k: unknown, found: boolean): void => {
+    const n = seen.get(k) ?? 0;
+    if (n >= 40) return;
+    seen.set(k, n + 1);
+    const m = found ? reads.hit : reads.miss;
+    let sites = m.get(k);
+    if (sites === undefined) m.set(k, (sites = new Set()));
+    sites.add(site());
+  };
+  table.has = (k: string): boolean => { const r = has(k); log(k, r); return r; };
+  if (table instanceof Map) {
+    const get = table.get.bind(table);
+    table.get = (k: string): unknown => { const r = get(k); log(k, r !== undefined); return r; };
+  }
+  labReads.set(name, { table: { has }, reads });
+}
+function labDirty(): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [name, { table, reads }] of labReads) {
+    for (const [kind, m, now] of [["dirtyMiss", reads.miss, true], ["dirtyHit", reads.hit, false]] as const) {
+      let keys = 0;
+      const bySite = new Map<string, number>();
+      for (const [k, sites] of m) {
+        if (table.has(k as never) !== now) continue;
+        keys++;
+        for (const s of sites) bySite.set(s, (bySite.get(s) ?? 0) + 1);
+      }
+      if (keys > 0) out[`${name}.${kind}`] = { keys, sites: [...bySite].sort((a, b) => b[1] - a[1]).slice(0, 8) };
+    }
+    reads.miss.clear();
+    reads.hit.clear();
+  }
+  return out;
+}
+function labTrackAll(): void {
+  for (const [n, t] of [["view", viewShapeKeys], ["target", structViewTargetKeys], ["denied", structViewDeniedKeys], ["written", structViewWrittenKeys], ["classNeeded", classViewNeeded],
+    ["classProbed", classViewProbed], ["classDeclined", classViewDeclined], ["classWrites", classViewWrites], ["objectView", objectViewKeys], ["unified", unifiedPairKeys],
+    ["classFed", CLASS_FED_INTERFACES], ["overflow", overflowShapeKeys], ["overflowDenied", overflowShapeKeysDenied], ["overflowSpread", overflowSpreadEdges], ["ownShadow", OWN_SHADOW_ROOTS]] as const) labTrack(n, t as Set<string>);
+}
 function labPass(L: Lowerer, pass: number, ms: number, reachable: ReadonlySet<string>): void {
   if (!phaseTimesOn) return;
+  const dirty = labDirty();
   const tables: Record<string, unknown> = {};
   for (const [name, keys] of Object.entries(labTables())) {
     const before = labPrev.get(name) ?? new Set<string>();
@@ -964,6 +1014,8 @@ function labPass(L: Lowerer, pass: number, ms: number, reachable: ReadonlySet<st
     noted: { viewConversion: viewConversionNoted, classFed: classFedInterfacesNoted(), erased: erasedViewsNoted() },
     pins: pinList.length, pinsDigest: digest(pinList), twins: twins.length, twinsDigest: digest(twins), tables,
   });
+  note({ lower: labLowerIndex, dirtyOfPass: pass, dirty });
+  for (const { reads } of labReads.values()) { reads.miss.clear(); reads.hit.clear(); }
 }
 function labRoundCap(dflt: number): number {
   const v = (process.env["SCRIPTC_LAB_ROUNDS"] ?? "").split(",")[labLowerIndex];
@@ -1057,6 +1109,7 @@ export function lowerToIr(
       });
   const __t0 = performance.now();
   let __passT = performance.now();
+  labTrackAll();
   let reachable = span(`discover.${labLowerIndex}.0`, () => discovery!.discover(options.libRoots));
   discovery.settleViewDenials();
   discovery.analyzeClassViews();
