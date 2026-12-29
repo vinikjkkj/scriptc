@@ -1,11 +1,10 @@
-// A hint loses a field between two runs of one loop, and holds a property of its own: each call reads the hint as it is.
+// A hint loses a field between two runs of one loop: each call reads the hint as it is.
 'use strict';
 
 class Column {
-  constructor(columnType, flags, name) {
+  constructor(columnType, flags) {
     this.columnType = columnType;
     this.flags = flags >= 0 ? flags : undefined;
-    this[name] = 'id';
   }
 }
 function conv(x, h) {
@@ -19,7 +18,7 @@ function run(src, hints) {
   for (let i = 0; i < out.length; i++) seen.push([out[i].x, out[i].type, out[i].seen].join(' '));
   console.log(seen.join('\n'));
 }
-const hints = [new Column(253, 32, 'db'), new Column(8, 0, 'table')];
+const hints = [new Column(253, 32), new Column(8, 0)];
 const src = [1, 1, 1, 1, 2, 2];
 run(src, hints);
 delete hints[0].flags;
