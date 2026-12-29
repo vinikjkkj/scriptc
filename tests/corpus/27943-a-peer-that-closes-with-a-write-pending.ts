@@ -59,6 +59,13 @@ const quiet = (c: net.Socket): void => {
   c.on("error", () => {});
 };
 
+// Unread bytes at a destroy() are what makes it a reset, with none the peer is told a FIN: hold the thread while the
+// kernel brings more of them, or which one the peer hears is a race.
+function arrive(): void {
+  const until = Date.now() + 300;
+  while (Date.now() < until);
+}
+
 // The server closes on the first chunk while the client still has bytes on the way: what each side is told.
 function early(how: string, answer: string): (c: net.Socket) => void {
   return (c) => {
@@ -67,6 +74,8 @@ function early(how: string, answer: string): (c: net.Socket) => void {
     c.on("data", () => {
       if (!first) return;
       first = false;
+      // before the answer: the client runs on this thread, so it cannot read between the answer and the reset
+      if (how === "destroy") arrive();
       if (answer !== "") c.write(answer);
       if (how === "destroy") c.destroy();
       else c.end();
@@ -102,12 +111,7 @@ async function main(): Promise<void> {
       c.write(Buffer.alloc(size, 98));
     }, (s) => {
       s.once("data", () => {
-        // unread bytes at the destroy are what makes it a reset: hold the thread while the kernel brings more of them,
-        // or whether any are there is a race and the server sometimes sees a FIN
-        if (size > 4) {
-          const until = Date.now() + 300;
-          while (Date.now() < until);
-        }
+        if (size > 4) arrive();
         s.destroy();
       });
     }, true, size > 4);
