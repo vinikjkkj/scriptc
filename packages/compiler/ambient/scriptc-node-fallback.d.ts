@@ -1099,15 +1099,16 @@ declare module "node:fs" {
    * encoding spelling. */
   export function writeFileSync(
     path: string,
-    data: string,
-    /* The options-record stance (see http.RequestOptions): flag fences
-     * by name at the call site; undocumented keys drop like Node. */
-    options?: { mode?: number; encoding?: "utf8" | "utf-8"; flag?: string; [option: string]: unknown },
+    data: string | Uint8Array,
+    /* The options-record stance (see http.RequestOptions): an AbortSignal
+     * refuses at the call site; undocumented keys drop like Node. */
+    options?: { mode?: number; encoding?: BufferEncoding | null; flag?: string; flush?: boolean; [option: string]: unknown } | BufferEncoding | null,
   ): void;
-  /* The bare-encoding spelling — the options record's encoding key alone. */
-  export function writeFileSync(path: string, data: string, encoding: "utf8" | "utf-8"): void;
-  export function writeFileSync(path: string, data: Uint8Array): void;
-  export function appendFileSync(path: string, data: string): void;
+  export function appendFileSync(
+    path: string,
+    data: string | Uint8Array,
+    options?: { mode?: number; encoding?: BufferEncoding | null; flag?: string; flush?: boolean; [option: string]: unknown } | BufferEncoding | null,
+  ): void;
   export function existsSync(path: string): boolean;
   export function mkdirSync(path: string): void;
   export function mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void;
@@ -1165,6 +1166,7 @@ declare module "node:fs" {
     isSymbolicLink(): boolean;
     readonly size: number;
     readonly mtimeMs: number;
+    readonly mode: number;
   }
   export function statSync(path: string): Stats;
   export function lstatSync(path: string): Stats;
@@ -1310,7 +1312,16 @@ declare module "fs" {
 declare module "fs/promises" {
   export function readFile(path: string, encoding: "utf8" | "utf-8"): Promise<string>;
   export function readFile(path: string): Promise<Buffer>;
-  export function writeFile(path: string, data: string): Promise<void>;
+  export function writeFile(
+    path: string,
+    data: string | Uint8Array,
+    options?: { encoding?: BufferEncoding | null; mode?: number | string; flag?: string; flush?: boolean } | BufferEncoding | null,
+  ): Promise<void>;
+  export function appendFile(
+    path: string,
+    data: string | Uint8Array,
+    options?: { encoding?: BufferEncoding | null; mode?: number | string; flag?: string; flush?: boolean } | BufferEncoding | null,
+  ): Promise<void>;
   export function mkdir(path: string, options?: { recursive?: boolean; mode?: number }): Promise<void>;
   export function readdir(path: string): Promise<string[]>;
   /* The option forms: the checked-dynamic ladder behind a settled promise (scr_fsp_readdir_dyn), the same listing readdirSync and the callback form give

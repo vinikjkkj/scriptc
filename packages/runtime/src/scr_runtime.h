@@ -11579,6 +11579,9 @@ ScrDyn *scr_fs_read_file_cb(const ScrDyn *path, const ScrDyn *opts, const ScrDyn
  * operation one loop turn later; all answer the dyn undefined (+1). */
 ScrDyn *scr_fs_write_file_cb(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, const ScrDyn *cb);
 ScrDyn *scr_fs_append_file_cb(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, const ScrDyn *cb);
+/* writeFile/appendFile with options, sync and fs/promises (`append` picks the default flag). */
+void scr_fs_write_file_opts(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append);
+ScrPromise *scr_fsp_write_file_opts(const ScrDyn *path, const ScrDyn *data, const ScrDyn *opts, bool append);
 ScrDyn *scr_fs_mkdir_cb(const ScrDyn *path, const ScrDyn *opts, const ScrDyn *cb);
 ScrDyn *scr_fs_unlink_cb(const ScrDyn *path, const ScrDyn *cb);
 ScrDyn *scr_fs_rename_cb(const ScrDyn *oldp, const ScrDyn *newp, const ScrDyn *cb);

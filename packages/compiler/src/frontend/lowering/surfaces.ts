@@ -715,6 +715,8 @@ export const BUILTIN_MODULE_FNS: Record<string, Record<string, BuiltinModuleFn |
     // utf8-fenced exactly like readFileSync (same special case below).
     readFile: { fn: "fsp.readFile", params: [STRING, STRING], result: { kind: "promise", inner: STRING } },
     writeFile: { fn: "fsp.writeFile", params: [STRING, STRING], result: { kind: "promise", inner: VOID } },
+    // Always served by lowerFsWriteWithOptions (there is no plain two-string runtime entry).
+    appendFile: { fn: "fsp.writeFileOpts", params: [STRING, STRING], result: { kind: "promise", inner: VOID } },
     mkdir: { fn: "fsp.mkdir", params: [STRING], result: { kind: "promise", inner: VOID } },
     readdir: { fn: "fsp.readdir", params: [STRING], result: { kind: "promise", inner: arrayOf(STRING) } },
     rm: { fn: "fsp.rm", params: [STRING], result: { kind: "promise", inner: VOID } },
@@ -993,7 +995,8 @@ export const BUILTIN_MODULE_FN_ALIASES: Record<string, Record<string, readonly I
     mkdtempSync: ["fs.mkdtempSyncOpts", "fs.mkdtempCb"],
     readSync: ["fs.readCb"],
     // The bytes-data form and the { mode } options form.
-    writeFileSync: ["fs.writeFileSyncBytes", "fs.writeFileModeSync"],
+    writeFileSync: ["fs.writeFileSyncBytes", "fs.writeFileModeSync", "fs.writeFileOpts"],
+    appendFileSync: ["fs.writeFileOpts"],
     // The { recursive, mode } option lowerings.
     mkdirSync: ["fs.mkdirModeSync", "fs.mkdirRecursiveSync", "fs.mkdirRecursiveModeSync"],
     // The { recursive, force } and maxRetries/retryDelay option lowerings.
@@ -1018,6 +1021,8 @@ export const BUILTIN_MODULE_FN_ALIASES: Record<string, Record<string, readonly I
   "fs/promises": {
     // The Buffer form (no encoding).
     readFile: ["fsp.readFileBytes"],
+    // The options and byte-data forms.
+    writeFile: ["fsp.writeFileOpts"],
   },
   crypto: {
     // The composed randomBytes(n).toString(enc) chain keeps its one-libCall
