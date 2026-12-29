@@ -12,6 +12,7 @@ let out = 'out', reps = 3, profile = null, smaps = false, ir = false
 const arms = []
 for (let i = 0; i < args.length; i++) { const a = args[i]; if (a === '--out') out = args[++i]; else if (a === '--reps') reps = Number(args[++i]); else if (a === '--profile') { profile = [args[++i], args[++i]] } else if (a === '--smaps') smaps = true; else if (a === '--ir') ir = true; else arms.push(a) }
 mkdirSync(out, { recursive: true })
+spawnSync('sudo', ['sh', '-c', "grep -q fake-media.local /etc/hosts || echo '127.0.0.1 fake-media.local' >> /etc/hosts"]) // CI runner only
 const req = createRequire(process.env.ZB_APP + '/package.json')
 const mysql = req('mysql2/promise')
 const APPDIR = `${W}/rest`
@@ -64,6 +65,9 @@ for (let rep = 0; rep < reps; rep++) {
     const complete = r.status === 0 && ['http.json', 'stanzas.json', 'exit.json'].every((f) => existsSync(`${run}/arm/${f}`))
     const rec = ({ label, rep, exit: pm ? pm.exit : r.status, vmhwm_kb: pm?.rss_peak_kb ?? null, cpu_ms: pm?.cpu_self_ms ?? null, cpu_ru_ms: pm?.cpu_ru_ms ?? null, cpu_ru_utime_us: pm?.cpu_ru_utime_us ?? null, cpu_ru_stime_us: pm?.cpu_ru_stime_us ?? null, fp, complete })
     results.runs.push(rec)
+    try { const h = JSON.parse(readFileSync(`${run}/arm/http.json`, 'utf8')); const c = h.filter((x) => x.path === '/store/counts').pop(); const e = h.find((x) => x.path === '/events?type=history_sync_chunk')
+      console.error(`EXTHIST ${label} rep ${rep}: counts=${(c?.body_resp ?? '').slice(0, 300)} chunkEvents=${(e?.body_resp ?? '').slice(0, 300)}`)
+      console.error(`EXTHIST ${label} rep ${rep} log: ${readFileSync(`${run}/arm/app.log`, 'utf8').split('\n').filter((l) => /history|blob|download|Error|error/i.test(l)).slice(0, 8).join(' || ').slice(0, 900)}`) } catch (e) { console.error(`EXTHIST ${label}: ${e}`) }
     console.error(`rep ${rep} ${label}: exit=${pm ? pm.exit : r.status} vmhwm_kb=${pm?.rss_peak_kb}`)
     return rec
     }

@@ -1,7 +1,7 @@
 /* arm.mts <label> <db> <exe> [args...]  : one scenario arm of the REST app against the zapo fake server (Node, never compiled).
  * Run from the zapo root (tsx tsconfig paths) with ZAPO_FAKE_SERVER, RR_OUT, RR_APPDIR, RR_DBPORT set. Output: $RR_OUT/<label>/{http.json,stanzas.json,exit.json,app.log} */
 import { spawn } from 'node:child_process'
-import { mkdirSync, writeFileSync, createWriteStream } from 'node:fs'
+import { mkdirSync, writeFileSync, createWriteStream, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
@@ -14,6 +14,7 @@ const { FakeWaServer } = await imp('api/FakeWaServer')
 const { parsePairingQrString } = await imp('protocol/auth/pair-device')
 const { buildAppStateSyncKeyShareMessage } = await imp('protocol/push/app-state-key-share')
 const { bytesToHex } = await imp('transport/util')
+const { encodeHistorySyncPlaintext } = await imp('protocol/push/history-sync')
 const SELF = '5511920387975'
 const PORT = Number(process.env.RR_PORT ?? 18800)
 const SLOW = Number(process.env.RR_SLOW ?? 1) // callgrind runs ~50x slower: stretches the login wait and the exit wait
@@ -51,6 +52,13 @@ const env: NodeJS.ProcessEnv = { ...process.env,
     ZAPO_REST_ALLOW_SHUTDOWN: '1', ZAPO_MYSQL_PORT: process.env.RR_DBPORT ?? '33306', ZAPO_MYSQL_DATABASE: db,
     ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey),
     ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
+// the history chunks go as external blobs: the app downloads them from the fake media server, whose certificate names fake-media.local
+{
+    const m = readFileSync(join(FS, 'src/infra/WaFakeMediaHttpsServer.ts'), 'utf8').match(/FAKE_MEDIA_TLS_CERT_PEM = `(-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----)/)
+    if (!m) throw new Error('media certificate not found in the fake server source')
+    writeFileSync(join(OUT, 'media-ca.pem'), m[1] + '\n')
+    env.NODE_EXTRA_CA_CERTS = join(OUT, 'media-ca.pem')
+}
 const client = spawn(exe, exeArgs, { cwd: process.env.RR_APPDIR ?? OUT, env, stdio: ['ignore', 'pipe', 'pipe'] })
 let buf = ''
 const onOut = (d: Buffer) => { const s = d.toString(); log.write(s); buf += s
@@ -86,10 +94,15 @@ try {
     times.keyShareSent = Date.now() - t0
     await sleep(3000)
     for (let c = 1; c <= 2; c++) {
-        await self.sendHistorySync({ chunkOrder: c, progress: c * 50, conversations: Array.from({ length: 3 }, (_, i) => ({
+        const chunk = { chunkOrder: c, progress: c * 50, conversations: Array.from({ length: 3 }, (_, i) => ({
             id: `55119${100000 + c * 1000 + i}@s.whatsapp.net`, name: `Contact ${c}-${i}`, unreadCount: i,
             messages: Array.from({ length: 3 }, (_, m) => ({ id: `3A${c}${i}${m}`.padEnd(20, 'F'), fromMe: m % 2 === 0,
-                timestamp: 1700000000 + c * 1000 + i * 10 + m, message: { conversation: `hello c${c} i${i} m${m}` } })) })) as any })
+                timestamp: 1700000000 + c * 1000 + i * 10 + m, message: { conversation: `hello c${c} i${i} m${m}` } })) })) as any }
+        const plaintext = await encodeHistorySyncPlaintext(chunk)
+        const blob = await server.publishMediaBlob({ mediaType: 'history', plaintext })
+        await self.sendHistorySyncExternal({ chunkOrder: c, progress: c * 50, directPath: server.mediaUrl(blob.path).replace('//127.0.0.1:', '//fake-media.local:'), mediaKey: blob.mediaKey,
+            fileSha256: blob.fileSha256, fileEncSha256: blob.fileEncSha256, fileLength: blob.fileLength })
+        log.write(`[lab] history chunk ${c} sent as an external blob, ${plaintext.length} bytes\n`)
         await sleep(500)
     }
     await sleep(4000)
