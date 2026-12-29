@@ -52,8 +52,10 @@ function arrayEscapes(fn: IrFunction, root: string): string | null {
       if (n.kind !== "varDecl" && n.kind !== "assign") return;
       const id = n["localId"] as string;
       const from = n.kind === "varDecl" ? n["init"] : n["value"];
-      if (arrays.has(varOf(from) ?? "") && !arrays.has(id)) (arrays.add(id), (grew = true));
-      if (elementOf(from, arrays) && !elements.has(id)) (elements.add(id), (grew = true));
+      const into = arrays.has(varOf(from) ?? "") ? arrays : elementOf(from, arrays) ? elements : null;
+      if (into === null || into.has(id)) return;
+      into.add(id);
+      grew = true;
     });
   }
   let why: string | null = null;
