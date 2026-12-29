@@ -72,7 +72,7 @@ if [ -n "${ORDER:-}" ]; then
         chmod +x "$ART/train.sh"
         SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -ordered || { why; exit 1; }
       else
-        printf '#!/bin/bash\ncd %q && exec env LAB_TRAIN=1 LAB_CHAT=est ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=10 ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 "$SCR_PGO_BIN"\n' "$TREE" "$store" > "$ART/train.sh"
+        printf '#!/bin/bash\n# an empty database first, as every measured arm gets\n%q %q %q || exit 3\ncd %q && exec env LAB_TRAIN=1 LAB_CHAT=est ZAPO_BENCH_SCENARIOS=send_1to1,recv_1to1 ZAPO_BENCH_CONTACTS=10 ZAPO_BENCH_STORE=%q ZAPO_BENCH_JSON=1 "$SCR_PGO_BIN"\n' "$BENCH_NODE" "$BENCH_DIR/harness/resetdb.mjs" "$store" "$TREE" "$store" > "$ART/train.sh"
         chmod +x "$ART/train.sh"
         # the steps of --pgo as they appear in the build log, so the job log dates each one
         ( tail -n +1 -F "$o/messaging-$store-$BACKEND-ordered.build.log" 2>/dev/null | grep --line-buffered -E '^pgo:|^TRAIN' | sed -u 's/^/STEP /' ) & steps=$!
