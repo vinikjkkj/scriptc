@@ -26,8 +26,10 @@ const unwrap = (n: unknown): Node | null => {
   if (!isNode(n)) return null;
   return n.kind === "dynFrom" || n.kind === "dynCheck" ? unwrap(n["value"]) : n;
 };
-/** `x[k]`, whatever k is. */
-const elementOf = (n: unknown, arrays: ReadonlySet<string>): boolean => isNode(n) && n.kind === "dynKeyGet" && arrays.has(varOf(n["value"]) ?? "");
+/** `x[k]`, whatever k is: the dynamic read and the typed one. */
+const elementOf = (n: unknown, arrays: ReadonlySet<string>): boolean => isNode(n) && ((n.kind === "dynKeyGet" && arrays.has(varOf(n["value"]) ?? "")) || (n.kind === "arrayGet" && arrays.has(varOf(n["arr"]) ?? "")));
+/** The key or index node of an element read. */
+const indexOf = (n: Node): unknown => (n.kind === "arrayGet" ? n["index"] : n["key"]);
 
 function each(n: unknown, f: (node: Node) => void): void {
   if (Array.isArray(n)) {
@@ -63,7 +65,7 @@ function arrayEscapes(fn: IrFunction, root: string): string | null {
   const fresh = (v: unknown): boolean => {
     const u = unwrap(v);
     if (u === null) return v === null;
-    if (u.kind === "unitLit" || u.kind === "dynArrNew") return true;
+    if (u.kind === "unitLit" || u.kind === "dynArrNew" || u.kind === "arrayNewLen") return true;
     if ((u.kind === "arrayLit" || u.kind === "dynArrLit") && ((u["elems"] as unknown[] | undefined)?.length ?? 0) === 0) return true;
     return u.kind === "libCall" && (u["args"] as unknown[]).length === 0 && /null|undefined/i.test(u["fn"] as string);
   };
@@ -87,11 +89,19 @@ function arrayEscapes(fn: IrFunction, root: string): string | null {
     if (k === "dynKeyGet") {
       const inner = n["value"];
       // a[i].name, p.name, a.length
-      if (elementOf(inner, arrays) && nameOf(n["key"]) !== null) return visit((inner as Node)["key"], k);
+      if (elementOf(inner, arrays) && nameOf(n["key"]) !== null) return visit(indexOf(inner as Node), k);
       if (elements.has(varOf(inner) ?? "") && nameOf(n["key"]) !== null) return;
       if (arrays.has(varOf(inner) ?? "") && nameOf(n["key"]) === "length") return;
       if (elementOf(n, arrays)) return fail(`an element leaves through a ${parent}`);
     }
+    // the typed reads of a field: a[i].name, p.name
+    if (k === "fieldGet" || k === "recordGet") {
+      const obj = n["obj"];
+      if (elementOf(obj, arrays)) return visit(indexOf(obj as Node), k);
+      if (elements.has(varOf(obj) ?? "")) return;
+    }
+    if (k === "arrayGet" && elementOf(n, arrays)) return fail(`an element leaves through a ${parent}`);
+    if (k === "arrIntrinsic" && n["method"] === "length" && arrays.has(varOf(n["receiver"] ?? n["arr"]) ?? "")) return;
     if (k === "varDecl" || k === "assign") {
       const id = n["localId"] as string;
       const from = k === "varDecl" ? n["init"] : n["value"];
@@ -100,7 +110,7 @@ function arrayEscapes(fn: IrFunction, root: string): string | null {
         return fail(`the array is assigned from ${unwrap(from)?.kind ?? "nothing"}`);
       }
       if (elements.has(id)) {
-        if (elementOf(from, arrays)) return visit((from as Node)["key"], k);
+        if (elementOf(from, arrays)) return visit(indexOf(from as Node), k);
         if (from === null || fresh(from)) return;
         return fail("an element alias is assigned something else");
       }
