@@ -89,6 +89,14 @@ on:
         description: "LAB: JSON list of directions"
         required: false
         default: '["send","recv"]'
+      pair_base:
+        description: "LAB: kind pair: <run id> <artifact name> <file> of the base binary"
+        required: false
+        default: ""
+      pair_cand:
+        description: "LAB: kind pair: the same for the candidate binary"
+        required: false
+        default: ""
       tag:
         description: Free text echoed in the run name
         required: false
@@ -327,6 +335,7 @@ jobs:
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           perf --version
       - uses: actions/download-artifact@v4
+        if: ${{ inputs.pair_base == '' }}
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
@@ -336,6 +345,23 @@ jobs:
         run: |
           sudo apt-get update -q && sudo apt-get install -y -q valgrind strace linux-tools-common "linux-tools-$(uname -r)"
           sudo sysctl -w kernel.yama.ptrace_scope=0 kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+      - name: Lab fetch the two binaries of a pair
+        if: ${{ inputs.pair_base != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAIR_BASE: ${{ inputs.pair_base }}
+          PAIR_CAND: ${{ inputs.pair_cand }}
+        run: |
+          set -eu
+          mkdir -p pair
+          for side in base cand; do
+            if [ "$side" = base ]; then set -- $PAIR_BASE; else set -- $PAIR_CAND; fi
+            gh run download "$1" -R "$GITHUB_REPOSITORY" -n "$2" -D "pair/dl-$side"
+            cp "pair/dl-$side/$3" "pair/$side.bin"; chmod +x "pair/$side.bin"
+            echo "PAIR $side: run $1 $2 $3 $(sha256sum pair/$side.bin)"
+          done
+          echo "LAB_BIN_BASE=$GITHUB_WORKSPACE/pair/base.bin" >> "$GITHUB_ENV"
+          echo "LAB_BIN_CAND=$GITHUB_WORKSPACE/pair/cand.bin" >> "$GITHUB_ENV"
       - name: Lab pace (run)
         working-directory: benchsrc
         env:

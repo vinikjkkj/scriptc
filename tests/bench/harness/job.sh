@@ -38,7 +38,7 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   [ "$PACE" = build ] && exit 0
-  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
+  bin=$o/zapo-rest-mysql-$BACKEND.bin; [ -n "${LAB_BIN_BASE:-}" ] && bin=$LAB_BIN_BASE; chmod +x "$bin"
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 if [ -n "${PACE:-}" ]; then
@@ -46,7 +46,7 @@ if [ -n "${PACE:-}" ]; then
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   if [ "$PACE" = build ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain; exit $?; fi
-  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
+  bin=$o/messaging-$store-$BACKEND.bin; [ -n "${LAB_BIN_BASE:-}" ] && bin=$LAB_BIN_BASE; chmod +x "$bin"
   $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
