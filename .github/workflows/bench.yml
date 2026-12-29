@@ -1,129 +1,52 @@
 name: bench
-run-name: bench ${{ inputs.target }}${{ inputs.base != '' && format(' vs {0}', inputs.base) || '' }} [${{ inputs.programs }}] ${{ inputs.variants }} ${{ inputs.tag }}
-
-# App builds and RAM measurements on GitHub runners instead of the box. The compiler under test is checked out from `target`; the harness (tests/bench), the census headers
-# (tests/perf/dyncensus) and the clientbench transport come from the dispatched ref. One job per program: build once per (sha, program, codegen flags) and reuse the cached
-# lowering for flag-only variants (SCRIPTC_PROF_CFLAGS is not part of the lowering key), then run the binaries beside Node against service containers and upload the numbers.
-# CPU seconds on shared runners are noise: the only CPU figure produced here is callgrind Ir. Any slice dispatches it:
-#   gh workflow run bench.yml -R vinikjkkj/scriptc --ref bench -f target=<branch or FULL sha> [-f base=<branch or FULL sha>] -f programs="messaging-redis rest" -f reps=3 [-f ir=250] [-f extra_env='K=V;K=V'] [-f layout=order] [-f report=40] [-f perf=1]
-# Lab-only code (census headers, probe patches) goes on a lab/<name> branch used as `target`; nothing lab-only lands on main. See docs/ci-method.md "bench.yml".
+run-name: bench leaf stand-in ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
-      target:
-        description: Branch or FULL 40-character commit whose compiler is measured (the CANDIDATE arm)
-        required: true
-      base:
-        description: "Optional second compiler (branch or FULL sha), the BASE arm: both compilers are built and measured on the SAME runner in the same run, arms interleaved, and the summary tabulates the difference"
-        required: false
-        default: ""
-      programs:
-        description: "Space or comma separated: messaging-redis messaging-mysql messaging-postgres messaging-sqlite messaging-memory rest (zapo-rest-mysql with the fake server; the metric is VmHWM of the app pid; needs tests/bench/rest/zapo-rest-mysql.ts)"
-        required: false
-        default: messaging-redis
-      variants:
-        description: "Space or comma separated: plain (the shipped build) and/or census (dyn + string census headers, same lowering, clang only). layout-profile / layout-order: not implemented yet"
-        required: false
-        default: plain
-      reps:
-        description: Interleaved pmon runs per arm (rss_peak_kb median over these)
-        required: false
-        default: "3"
-      backend:
-        description: c or llvm
-        required: false
-        default: c
-      node_ref:
-        description: "true: also run the same bench entry on Node (tsx) as the output-parity reference and the Node RSS baseline"
-        required: false
-        default: "true"
-      ir:
-        description: "Messages per scenario for one callgrind run per variant (0 = no callgrind). The only CPU figure; 250 takes about an hour"
-        required: false
-        default: "0"
-      massif:
-        description: "Messages per scenario for one massif run per arm (0 = off; set SCR_CYCLE_ARENA=0 in extra_env for the arena-off view)"
-        required: false
-        default: "0"
-      extra_env:
-        description: "K=V;K=V exported for the build AND the run. @LAB@ = the candidate tree, @OUT@ = the artifacts dir (uploaded), @BENCHSRC@ = the dispatched ref. E.g. SCRIPTC_PROF_CFLAGS=-include @LAB@/tests/perf/dyncensus/scr_dyn_census.h -I@LAB@/tests/perf/dyncensus;SCR_DYNCEN_OUT=@OUT@/dyn.txt"
-        required: false
-        default: ""
-      report:
-        description: "Functions per arm that the job LOG prints (top callgrind functions by exclusive Ir with call counts, total/collector/non-collector Ir, cpu_self/wall medians vs Node and vs base, base-to-cand deltas); 0 = off. The log carries these figures because artifact downloads can be unavailable"
-        required: false
-        default: "40"
-      perf:
-        description: "1: also one perf record per arm and for Node (self samples), top leaves printed to the log; installs linux-tools on the runner"
-        required: false
-        default: "0"
-      layout:
-        description: "none, or order: build instrumented (--layout-profile), run once with SIGUSR1 where the work starts, make order.txt, build ordered, and A/B ordered against plain per compiler"
-        required: false
-        default: none
-      node_heap_mb:
-        description: Node heap (MB) of the compiler process
-        required: false
-        default: "12288"
       tag:
-        description: Free text echoed in the run name
+        description: free text
         required: false
         default: ""
-
 permissions:
   contents: read
-
+env:
+  BASE_SHA: 33a4d9ee61a5e9489efdf1398544bb8799478c6d
+  STAND_SHA: 212ac0c0cfe5b9bd3b145d9f04a8d8b4e510b5ea
+  CBASE_SHA: 63eeebfba9753b04ef0c0ede1a7e6f4c2ddad6fe
+  CSTAND_SHA: 4d1a7a1905d47490d19fcb90c22bc84e9f4a9b54
 jobs:
-  plan:
-    name: Select programs
+  soundness:
+    name: planted rings
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      matrix: ${{ steps.m.outputs.matrix }}
+    timeout-minutes: 15
     steps:
-      - id: m
-        env:
-          PROGRAMS: ${{ inputs.programs }}
-          VARIANTS: ${{ inputs.variants }}
-          BACKEND: ${{ inputs.backend }}
-          LAYOUT: ${{ inputs.layout }}
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.STAND_SHA }}
+          path: wt
+      - name: Compile and run under ASan
         run: |
-          set -euo pipefail
-          out=()
-          for p in ${PROGRAMS//,/ }; do
-            case "$p" in
-              messaging-redis|messaging-mysql|messaging-postgres|messaging-sqlite|messaging-memory|rest) out+=("\"$p\"") ;;
-              *) echo "unknown program: $p"; exit 1 ;;
-            esac
-          done
-          [ ${#out[@]} -gt 0 ] || { echo "no program selected"; exit 1; }
-          for v in ${VARIANTS//,/ }; do
-            case "$v" in plain|census) ;; *) echo "unknown variant: $v"; exit 1 ;; esac
-          done
-          case "$BACKEND" in c|llvm) ;; *) echo "unknown backend: $BACKEND"; exit 1 ;; esac
-          case "$LAYOUT" in none|order) ;; *) echo "unknown layout: $LAYOUT"; exit 1 ;; esac
-          echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
+          set -eux
+          S=wt/packages/runtime/src
+          files=""
+          for f in scr_map scr_array scr_string scr_number scr_cycle scr_exception scr_error scr_object scr_union scr_closure scr_lib scr_console scr_json scr_async scr_pool scr_bytes_io scr_child scr_bytes; do files="$files $S/$f.c"; done
+          clang -std=c11 -O1 -g -fsanitize=address -DSCR_RC_AUDIT -D_GNU_SOURCE -I $S -o ring tests/bench/harness/leaf/ring.c $files -lm
+          ./ring
 
   build:
-    name: build ${{ matrix.program }}
-    needs: plan
+    name: build ${{ matrix.arm }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
-        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        arm: [base, stand, cbase, cstand]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
-      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+      NODE_HEAP_MB: "12288"
     steps:
-      - name: Record the runner hardware
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
-          free -m | sed -n 1,2p
-          df -h / | tail -1
-          uname -r; ldd --version | head -1
       - uses: actions/checkout@v4
         with:
           path: benchsrc
@@ -132,40 +55,20 @@ jobs:
             tests/driver-rigs
             tests/perf/clientbench/transport
             tests/perf/dyncensus
+      - name: Pick the compiler
+        run: |
+          case "${{ matrix.arm }}" in base) r=$BASE_SHA ;; stand) r=$STAND_SHA ;; cbase) r=$CBASE_SHA ;; cstand) r=$CSTAND_SHA ;; esac
+          echo "REF=$r" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ env.REF }}
           path: wt
-      - uses: actions/checkout@v4
-        if: ${{ inputs.base != '' }}
-        with:
-          ref: ${{ inputs.base }}
-          path: wt-base
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
       - uses: actions/setup-node@v4
         with:
-          node-version-file: wt/.node-version
-      - name: Build the compiler(s) under test
-        run: |
-          set -eu
-          for d in wt wt-base; do
-            [ -d "$d" ] || continue
-            ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/$d.sha" )
-          done
-          echo "candidate: $(cat wt.sha)"; [ -f wt-base.sha ] && echo "base: $(cat wt-base.sha)" || true
-      - name: Tools (valgrind for the Ir and massif runs)
-        if: ${{ inputs.ir != '0' || inputs.massif != '0' }}
-        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - name: Tools (perf for the leaf profile)
-        if: ${{ inputs.perf == '1' }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
-      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+          node-version: 24.15.0
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
@@ -175,50 +78,51 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Lab pace (build)
+      - name: Build the compiler
+        working-directory: wt
+        run: pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/wt.sha"
+      - name: Build the paced chat binary
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
-          BACKEND: ${{ inputs.backend }}
-          EXTRA_ENV: ${{ inputs.extra_env }}
+          BACKEND: c
           PACE: build
-        run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+        run: bash tests/bench/harness/job.sh messaging-redis
+      - name: Keep the paced binary and its C, say whether the stand-in is in it
+        run: |
+          set -eu
+          mkdir -p arm/pace
+          cp bench-work/out/cand/messaging-redis-c.bin arm/pace/
+          (cd bench-work/out/cand && find . \( -name '*.c' -o -name '*.h' -o -name '*.scrh' \) -exec cp --parents {} "$GITHUB_WORKSPACE/arm/pace/" \;)
+          echo "LEAFSITES ${{ matrix.arm }} $( (grep -rhF 'scr_cyc_leaf[sc_ck]' arm/pace --include='*.c' || true) | wc -l)"
+      - name: Build the redis bench program
+        if: ${{ matrix.arm == 'base' || matrix.arm == 'stand' }}
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+        run: |
+          set -eu
+          bash tests/bench/harness/mkbench.sh redis messaging
+          SCC_CLI=$WT_DIR/packages/cli/dist/main.js bash tests/bench/harness/build.sh redis c "$BENCH_WORK/out/plain" plain
+          mkdir -p "$GITHUB_WORKSPACE/arm/plain"
+          cp "$BENCH_WORK/out/plain/messaging-redis-c.bin" "$GITHUB_WORKSPACE/arm/plain/"
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: pace-${{ matrix.program }}-bin
-          path: |
-            bench-work/out/cand/*.bin
-            ${{ inputs.tag == 'cyc' && 'bench-work/out/cand/**/*.c' || '' }}
-            ${{ inputs.tag == 'cyc' && 'bench-work/out/cand/**/*.h' || '' }}
+          name: arm-${{ matrix.arm }}
+          path: arm
           if-no-files-found: error
           retention-days: 14
 
-  run:
-    name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
-    needs: [plan, build]
+  lane:
+    name: cpu ${{ matrix.lane }} rep ${{ matrix.rep }}
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
-        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: ${{ fromJSON((inputs.tag == 'proof' || inputs.tag == 'cyc') && '[1]' || '[1,2,3]') }}
-        gap: ${{ fromJSON((inputs.tag == 'proof' || inputs.tag == 'cyc') && '["1000"]' || '["1000","5000"]') }}
-        dir: [send, recv]
-        kind: ${{ fromJSON(inputs.tag == 'cyc' && '["cyc"]' || inputs.tag == 'proof' && '["est","first"]' || '["est","perf","first"]') }}
-        exclude:
-          - { kind: perf, gap: "5000" }
-          - { kind: perf, rep: 2 }
-          - { kind: perf, rep: 3 }
-          - { kind: first, gap: "5000" }
-          - { kind: first, rep: 2 }
-          - { kind: first, rep: 3 }
-          - { kind: first, dir: recv }
-          - { kind: first, program: messaging-mysql }
-          - { kind: first, program: messaging-redis }
-          - { kind: first, program: messaging-postgres }
-          - { kind: first, program: messaging-sqlite }
+        lane: [send, recv, bench]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     services:
       redis:
         image: redis:8
@@ -229,40 +133,11 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: x
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
-      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
-      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
     steps:
       - name: Record the runner hardware
-        run: |
-          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
-          free -m | sed -n 1,2p
-          df -h / | tail -1
-          uname -r; ldd --version | head -1
+        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true
       - uses: actions/checkout@v4
         with:
           path: benchsrc
@@ -271,22 +146,12 @@ jobs:
             tests/driver-rigs
             tests/perf/clientbench/transport
             tests/perf/dyncensus
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ inputs.target }}
-          path: wt
-      - uses: actions/checkout@v4
-        if: ${{ inputs.base != '' }}
-        with:
-          ref: ${{ inputs.base }}
-          path: wt-base
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
       - uses: actions/setup-node@v4
         with:
-          node-version-file: wt/.node-version
-      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+          node-version: 24.15.0
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
@@ -296,36 +161,128 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Tools (perf for the stacks job)
-        if: ${{ matrix.kind == 'perf' }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
       - uses: actions/download-artifact@v4
         with:
-          name: pace-${{ matrix.program }}-bin
-          path: bench-work/out/cand
-      - name: Lab pace (run)
+          name: arm-base
+          path: arms/base
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm-stand
+          path: arms/stand
+      - name: base, stand-in, base again
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
-          BACKEND: ${{ inputs.backend }}
-          EXTRA_ENV: ${{ inputs.extra_env }}
-          PACE: run
-          REP: ${{ matrix.rep }}
-          LAB_GAP: ${{ matrix.gap }}
-          LAB_DIR: ${{ matrix.dir }}
-          LAB_KIND: ${{ matrix.kind }}
-        run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+          BACKEND: c
+          LANE: ${{ matrix.lane }}
+          REPN: ${{ matrix.rep }}
+        run: |
+          set -u
+          . tests/bench/harness/env.sh
+          A=$GITHUB_WORKSPACE/arms
+          chmod +x $A/*/*/messaging-redis-c.bin
+          : > "$GITHUB_WORKSPACE/leaf.txt"
+          if [ "$LANE" = bench ]; then
+            bash tests/bench/harness/mkbench.sh redis messaging || exit 1
+            for i in 1 2 3 4 5; do
+              for arm in base stand base2; do
+                side=${arm%2}
+                $BENCH_NODE tests/bench/harness/resetdb.mjs redis || exit 1
+                x=$(ZAPO_BENCH_STORE=redis ZAPO_BENCH_JSON=1 python3 -I tests/bench/harness/leaf/cpu.py "$TREE" "$A/$side/plain/messaging-redis-c.bin") || exit 1
+                echo "LEAF bench $REPN $arm $x" | tee -a "$GITHUB_WORKSPACE/leaf.txt"
+              done
+            done
+          else
+            mkdir -p "$BENCH_WORK/out/cand"
+            for arm in base stand base2; do
+              side=${arm%2}
+              cp "$A/$side/pace/messaging-redis-c.bin" "$BENCH_WORK/out/cand/messaging-redis-c.bin"
+              rm -rf "$BENCH_WORK/result"; mkdir -p "$BENCH_WORK/result"
+              PACE=run REP=1 LAB_KIND=count LAB_ARMS=all LAB_NOCONTROL=1 LAB_GAP=1000 LAB_DIR=$LANE bash tests/bench/harness/job.sh messaging-redis > run.log 2>&1; rc=$?
+              grep -E '^(RUN|ENC|DB) ' run.log
+              [ $rc = 0 ] || { tail -30 run.log; exit 1; }
+              x=$(sed -n 's/^RUN all: .* per-msg=\([0-9.]*\)ms.*/\1/p' run.log | head -1)
+              [ -n "$x" ] || exit 1
+              echo "LEAF $LANE $REPN $arm $x" | tee -a "$GITHUB_WORKSPACE/leaf.txt"
+            done
+          fi
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: pace-${{ matrix.program }}-${{ matrix.dir }}-${{ matrix.gap }}-${{ matrix.kind }}-rep-${{ matrix.rep }}
-          path: |
-            bench-work/result/runs.json
-            bench-work/result/*.script.gz
-            bench-work/result-summary.txt
-          if-no-files-found: ignore
-          retention-days: 14
+          name: leaf-${{ matrix.lane }}-${{ matrix.rep }}
+          path: leaf.txt
+
+  sum:
+    name: paired summary
+    needs: lane
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: leaf-*
+          path: leaf
+      - run: python3 -I tests/bench/harness/leaf/sum.py leaf
+
+  census:
+    name: census ${{ matrix.arm }} ${{ matrix.dir }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arm: [cbase, cstand]
+        dir: [send, recv]
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24.15.0
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: arm-${{ matrix.arm }}
+          path: arms
+      - name: Walk census of the paced window
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: c
+        run: |
+          set -u
+          . tests/bench/harness/env.sh
+          mkdir -p "$BENCH_WORK/out/cand"
+          cp -r "$GITHUB_WORKSPACE"/arms/pace/. "$BENCH_WORK/out/cand/"
+          PACE=run REP=1 LAB_KIND=cyc LAB_NOCONTROL=1 LAB_GAP=1000 LAB_DIR=${{ matrix.dir }} bash tests/bench/harness/job.sh messaging-redis
