@@ -20,6 +20,9 @@ const FULL = 'all,gap,gap2,one,one2,none'
 const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node', final: 'base,all,base2,node' }
 ENVS.base2 = {} // the base binary once more: the spread of the same program
 ENVS.base = {} // the base compiler's binary, built beside this one
+// lab codec arms: h / e = measured, ?c = byte check against the original codec, ?p = the same with a planted wrong field
+for (const x of ['h', 'e']) { ENVS[x] = {}; ENVS[`${x}c`] = { LABCODEC_CHECK: '1' }; ENVS[`${x}p`] = { LABCODEC_CHECK: '1', LABCODEC_PLANT: '1' } }
+const codecBin = (arm) => (arm[0] === 'h' ? process.env.H_BIN : arm[0] === 'e' ? process.env.E_BIN : null)
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 if (KIND === 'burst') process.env.LAB_BURST = '5'
@@ -45,7 +48,7 @@ function sample(pid) {
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
-  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [arm.startsWith('base') ? process.env.BASE_BIN : bin, []]
+  const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [codecBin(arm) ?? (arm.startsWith('base') ? process.env.BASE_BIN : bin), []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
@@ -54,6 +57,11 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      if (l.startsWith('LABCODEC')) {
+        const c = l.match(/enc=(\d+) dec=(\d+) chk=(\d+) bad=(\d+)/)
+        if (c) r.codec = { enc: +c[1], dec: +c[2], chk: +c[3], bad: +c[4] }; else console.log(`${l.slice(0, 200)} [${arm}]`)
+        continue
+      }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
@@ -73,12 +81,13 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       const m = l.match(/^@@WIN (\w+) (begin|end)/)
       if (!m) continue
       if (m[2] === 'begin') {
-        cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, KIND === 'burst' ? 1000 : 5000)
+        cur = m[1]; msgs = 0; r.windows[cur] = []; if (cur === 'pace') r.codec0 = r.codec; take(); timer = setInterval(take, KIND === 'burst' ? 1000 : 5000)
         if (cur === 'after') { setTimeout(() => { try { r.quiet = sample(p.pid).rss } catch {} }, 2500); for (const s of [6, 8, 10]) setTimeout(() => { try { (r.at ??= {})[s] = sample(p.pid).rss } catch {} }, s * 1000) }
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
         if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.end = x }))
+        if (cur === 'pace') r.codec1 = r.codec
         clearInterval(timer); take(); cur = null
         if (rec) rec.kill('SIGINT') // our own child
       }
@@ -94,6 +103,12 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
     const a = w[0], b = w[w.length - 1], n = b.msgs
     console.log(`RUN ${arm}${stats ? ' [control]' : ''}: exit=${code} msgs=${n} sched=${(b.sched - a.sched).toFixed(0)}ms user=${b.user - a.user} sys=${b.sys - a.sys} minflt=${b.minflt - a.minflt} ctx=${b.ctxv - a.ctxv}+${b.ctxn - a.ctxn} per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(w.reduce((s, x) => s + x.rss, 0) / w.length)}kB hwm0=${r.windows.idle?.[0]?.hwm}kB quiet2s5=${r.quiet}kB s6=${r.at?.[6]}kB s8=${r.at?.[8]}kB s10=${r.at?.[10]}kB silent=${r.windows.after?.at(-1)?.rss}kB peak=${(r.windows.after?.at(-1) ?? b).hwm}kB lines=${JSON.stringify(r.lines)}`)
     const tag = `${arm}${stats ? ' [control]' : ''}`
+    if (codecBin(arm)) {
+      const e = (r.codec1?.enc ?? 0) - (r.codec0?.enc ?? 0), dd = (r.codec1?.dec ?? 0) - (r.codec0?.dec ?? 0)
+      const c = r.codec ?? { enc: 0, dec: 0, chk: 0, bad: 0 }
+      r.codecOk = arm.endsWith('p') ? c.bad > 0 : e >= n - 16 && dd >= n - 16 && c.bad === 0 && (!arm.endsWith('c') || c.chk > 0)
+      console.log(`CODEC ${arm}: msgs=${n} window enc=${e} dec=${dd} (per msg ${(e / n).toFixed(2)} ${(dd / n).toFixed(2)}) run enc=${c.enc} dec=${c.dec} chk=${c.chk} bad=${c.bad} ${r.codecOk ? 'OK' : 'FAIL'}`)
+    }
     const d = (k) => (r.enc.end?.[k] ?? 0) - (r.enc.begin?.[k] ?? 0)
     const first = d('sent_pkmsg') + d('recv_pkmsg'), plain = d('sent_msg') + d('recv_msg')
     r.valid = Boolean(r.enc.begin && r.enc.end) && (CHAT === 'est' ? first === 0 && plain > 0 : first > 0)
@@ -108,16 +123,18 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   } else console.log(`RUN ${arm}: exit=${code} NO pace window`)
   return r
 }
-const arms = (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
+const CHECKING = KIND === 'check'
+const arms = CHECKING ? ['hc', 'ec', 'hp', 'ep'] : ['base', 'h', 'e', 'base2']
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
-const order = REP % 2 ? arms : [...arms].reverse()
+const turned = arms.map((_, i) => arms[(i + REP - 1) % arms.length])
+const order = REP % 2 ? turned : [...turned].reverse()
 const runs = [], controls = []
 if (KIND === 'perf') {
   for (const a of ['all', 'none', 'node']) runs.push(await run(a, { idle: 0, win: PROOF ? 30 : 150, perf: true }))
 } else {
-  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
+  for (const a of order) runs.push(await run(a, KIND === 'd' ? { idle: 30, win: 60 } : PROOF || CHECKING ? { idle: 20, win: 30, after: 10 } : { idle: 30, win: KIND === 'burst' ? 272 : Number(process.env.LAB_GAP) >= 5000 ? 150 : 120 }))
   // the control of the switched-off arms: what each env changes, counted in a short run of its own (the stat lines cost CPU, so never in a measured window)
-  for (const a of order.filter((x) => x !== 'node' && KIND !== 'd' && KIND !== 'burst')) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
+  for (const a of []) controls.push(await run(a, { idle: 0, win: PROOF ? 15 : 40, stats: true, after: PROOF ? 5 : 40 }))
 }
-writeFileSync(`${out}/runs.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
-if (runs.some((r) => r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)
+writeFileSync(`${out}/runs${CHECKING ? '-check' : ''}.json`, JSON.stringify({ program, rep: REP, gap: process.env.LAB_GAP, dir: process.env.LAB_DIR, kind: KIND, runs, controls }, null, 1))
+if (runs.some((r) => r.codecOk === false || r.exit !== 0 || !(r.windows.pace?.length > 1) || !r.valid)) process.exit(1)

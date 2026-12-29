@@ -29,6 +29,8 @@ const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Num
 
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
 const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {}, code: { SCR_IDLE_KEEP_CODE: '1' } }
+for (const x of ['h', 'e']) { ENVS[x] = {}; ENVS[`${x}c`] = { LABCODEC_CHECK: '1' }; ENVS[`${x}p`] = { LABCODEC_CHECK: '1', LABCODEC_PLANT: '1' } }
+const codecBin = (arm: string) => (arm[0] === 'h' ? process.env.H_BIN : arm[0] === 'e' ? process.env.E_BIN : undefined)
 
 async function run(arm: string) {
     const db = `zapo_rp_${arm}`
@@ -47,16 +49,23 @@ async function run(arm: string) {
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
-    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' || arm === 'code' ? process.env.LAB_BIN! : exe]
+    const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [codecBin(arm) ?? (arm.startsWith('base') ? process.env.BASE_BIN! : exe)]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let listening = false, tail = '', window = ''
     const qd: Record<string, { event: number[]; cluster: number[]; at: string[] }> = {}
     const begun = performance.now()
+    let codec = { enc: 0, dec: 0, chk: 0, bad: 0 }
     for (const s of [app.stdout, app.stderr]) {
         let part = ''
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (l.startsWith('LABCODEC')) {
+                    const c = /enc=(\d+) dec=(\d+) chk=(\d+) bad=(\d+)/.exec(l)
+                    if (c) codec = { enc: +c[1]!, dec: +c[2]!, chk: +c[3]!, bad: +c[4]! }
+                    else console.log(`${l.slice(0, 200)} [${arm}]`)
+                    continue
+                }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
                     if (q && window) {
@@ -132,10 +141,11 @@ async function run(arm: string) {
     await sleep(idleS * 1000)
     const idle1 = sample()
 
-    const winS = KIND === 'ctl' ? 40 : GAP >= 5000 ? 150 : 120
+    const winS = KIND === 'ctl' || KIND === 'check' ? 40 : GAP >= 5000 ? 150 : 120
     firstContact = 0
     const before = inbound
     window = 'pace'
+    const codec0 = codec
     const a = sample()
     const rss: number[] = [a.rss]
     const timer = setInterval(() => { try { rss.push(sample().rss) } catch {} }, 5000)
@@ -148,6 +158,7 @@ async function run(arm: string) {
     }
     clearInterval(timer)
     const b = sample()
+    const codec1 = codec
     window = 'after'
     const at: Record<string, number> = {}
     let done = 0
@@ -163,7 +174,13 @@ async function run(arm: string) {
     await server.stop()
 
     const q = (x: number) => (lat.length ? [...lat].sort((u, v) => u - v)[Math.min(lat.length - 1, Math.floor(lat.length * x))]!.toFixed(1) : '-')
-    const valid = firstContact === 0 && delivered === n && exited === 0
+    let codecOk = true
+    if (codecBin(arm)) {
+        const e = codec1.enc - codec0.enc, d = codec1.dec - codec0.dec
+        codecOk = arm.endsWith('p') ? codec.bad > 0 : e >= n - 16 && d >= n - 16 && codec.bad === 0 && (!arm.endsWith('c') || codec.chk > 0)
+        console.log(`CODEC ${arm}: msgs=${n} window enc=${e} dec=${d} (per msg ${(e / n).toFixed(2)} ${(d / n).toFixed(2)}) run enc=${codec.enc} dec=${codec.dec} chk=${codec.chk} bad=${codec.bad} ${codecOk ? 'OK' : 'FAIL'}`)
+    }
+    const valid = codecOk && firstContact === 0 && delivered === n && exited === 0
     console.log(`RUN ${arm}: exit=${exited} msgs=${n} delivered=${delivered} first-contact=${firstContact} sched=${(b.sched - a.sched).toFixed(0)}ms per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(rss.reduce((s, x) => s + x, 0) / rss.length)}kB hwm0=${idle0.hwm}kB quiet2s5=${quiet}kB s6=${at[6]}kB s8=${at[8]}kB s10=${at[10]}kB silent=${after.rss}kB peak=${after.hwm}kB p50=${q(0.5)} p99=${q(0.99)} ${valid ? 'VALID' : 'INVALID'}`)
     console.log(`IDLE ${arm}: ${((idle1.sched - idle0.sched) / (idleS / 60)).toFixed(0)} ms/min over ${idleS} s, rss=${idle1.rss}kB`)
     for (const [w, v] of Object.entries(qd)) {
@@ -174,8 +191,9 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = process.env.LAB_ARMS ? process.env.LAB_ARMS.split(',') : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'code', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const four = KIND === 'check' ? ['hc', 'ec', 'hp', 'ep'] : ['base', 'h', 'e', 'base2']
+const arms = four.map((_, i) => four[(i + REP - 1) % four.length]!)
 const runs = []
 for (const a of REP % 2 ? arms : [...arms].reverse()) runs.push(await run(a))
-writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
+writeFileSync(`${OUT}/runs${KIND === 'check' ? '-check' : ''}.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)

@@ -30,6 +30,13 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 arms=()
+# lab codec bound: three binaries of one compiler (base as shipped, h and e = the session record codec swapped in the compiled input), run job: four arms
+codec_roots() { echo "$TREE" "$HOME"/.cache/scriptc/provenance/*; }
+codec_arm() { python3 -I "$BENCH_DIR/harness/codec/arm.py" "$1" $(codec_roots) || exit 1; }
+codec_run() { # <command...>: the four measured arms, then on rep 1 the byte check and its planted control
+  "$@" || return 1
+  if [ "${REP:-1}" = 1 ]; then LAB_KIND=check "$@" || return 1; fi
+}
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand
@@ -45,11 +52,21 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
     SCC_CLI=$WT_LAB_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/lab" || exit 1
     cp "$BENCH_WORK/out/lab/zapo-rest-mysql-$BACKEND.bin" "$o/lab.bin" || exit 1
   fi
-  [ "$PACE" = build ] && exit 0
-  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin"
+  if [ "$PACE" = build ]; then
+    for x in h e; do
+      codec_arm $x
+      SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$BENCH_WORK/out/$x" || { grep -a 'error' "$BENCH_WORK/out/$x"/*.log | head -20; exit 1; }
+      cp "$BENCH_WORK/out/$x/zapo-rest-mysql-$BACKEND.bin" "$o/$x.bin" || exit 1
+    done
+    codec_arm clean
+    cmp -s "$o/h.bin" "$o/zapo-rest-mysql-$BACKEND.bin" && { echo "arm h is the base binary"; exit 1; }
+    exit 0
+  fi
+  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin" "$o/h.bin" "$o/e.bin"; export BASE_BIN=$bin H_BIN=$o/h.bin E_BIN=$o/e.bin
   if [ -f "$o/base.bin" ]; then chmod +x "$o/base.bin"; export BASE_BIN=$o/base.bin; fi
   if [ -f "$o/lab.bin" ]; then chmod +x "$o/lab.bin"; export LAB_BIN=$o/lab.bin; fi
-  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  rest_arms() { ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee -a "$BENCH_WORK/result-summary.txt"; return ${PIPESTATUS[0]}; }
+  codec_run rest_arms; exit
 fi
 if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
@@ -61,11 +78,19 @@ if [ -n "${PACE:-}" ]; then
       SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1
       cp "$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "$o/base.bin" || exit 1
     fi
+    for x in h e; do
+      codec_arm $x
+      SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/$x" plain || { grep -a 'error' "$BENCH_WORK/out/$x"/*.log | head -20; exit 1; }
+      cp "$BENCH_WORK/out/$x/messaging-$store-$BACKEND.bin" "$o/$x.bin" || exit 1
+    done
+    codec_arm clean
+    cmp -s "$o/h.bin" "$o/messaging-$store-$BACKEND.bin" && { echo "arm h is the base binary"; exit 1; }
     exit 0
   fi
   if [ -f "$o/base.bin" ]; then chmod +x "$o/base.bin"; export BASE_BIN=$o/base.bin; fi
-  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
-  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin" "$o/h.bin" "$o/e.bin"; export BASE_BIN=$bin H_BIN=$o/h.bin E_BIN=$o/e.bin
+  msg_arms() { $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee -a "$BENCH_WORK/result-summary.txt"; return ${PIPESTATUS[0]}; }
+  codec_run msg_arms; exit
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
 if [ -n "${DRAIN:-}" ]; then

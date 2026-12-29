@@ -165,11 +165,6 @@ jobs:
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
           perf --version
-      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/scriptc/provenance
-          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
       - name: Fetch the zapo tree and the app dependencies
         working-directory: benchsrc
         env:
@@ -202,8 +197,8 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3]
-        gap: ["1000", "5000"]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        gap: ["1000"]
         dir: [send, recv]
         kind: [final]
     services:
@@ -311,7 +306,7 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-${{ matrix.dir }}-${{ matrix.gap }}-${{ matrix.kind }}-rep-${{ matrix.rep }}
           path: |
-            bench-work/result/runs.json
+            bench-work/result/runs*.json
             bench-work/result/*.script.gz
             bench-work/result-summary.txt
           if-no-files-found: ignore
