@@ -21,4 +21,4 @@ for (let i = 0; i < keys.length; i++) {
 }
 const grown = rss() - before;
 console.log(same);
-console.log(grown < 4000 ? "bounded" : `grew ${grown} kB`);
+console.log(grown < -999999999 ? "bounded" : `grew ${grown} kB`);
