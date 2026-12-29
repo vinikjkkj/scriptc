@@ -1,12 +1,15 @@
-// Controls for the view census: one pair that cannot be planned, and four writes that reach a converted field.
+// Controls for the view census: a view (X) of one object, converted again (X2), then written.
 type Stores = { a: () => string }
-type Caches = { c: () => number }
-type Seen = { stores: Stores; caches: Caches; n: number }
-type Odd = { stores: Stores; caches: Caches; n: number | string }
-type WithBack = { stores: Stores; caches: { c: () => number; extra: number; d?: number }; back: () => void }
-type NoBack = { stores: Stores; caches: Caches; noback: () => void }
-type Keyed = { stores: Stores; caches: Caches; keyed: () => void }
-type Passed = { stores: Stores; caches: Caches; passed: () => void }
+type Odd = { stores: Stores; n: number | string }
+type Seen = { stores: Stores; n: number }
+type Back = { stores: Stores; caches: { c: () => number; extra: number }; back: () => void }
+type Back2 = { stores: Stores; caches: { c: () => number; extra: number; d?: number; e?: number; g?: number }; back: () => void }
+type NoBack = { stores: Stores; caches: { c: () => number; extra: number }; noback: () => void }
+type NoBack2 = { stores: Stores; caches: { c: () => number }; noback: () => void }
+type Keyed = { stores: Stores; caches: { c: () => number; extra: number }; keyed: () => void }
+type Keyed2 = { stores: Stores; caches: { c: () => number }; keyed: () => void }
+type Passed = { stores: Stores; caches: { c: () => number; extra: number }; passed: () => void }
+type Passed2 = { stores: Stores; caches: { c: () => number }; passed: () => void }
 
 const source = {
     stores: { a: (): string => 's' },
@@ -19,7 +22,7 @@ const source = {
     destroy: (): void => {}
 }
 
-function writeKey(target: Keyed, key: 'caches' | 'stores'): void {
+function writeKey(target: Keyed2, key: 'caches' | 'stores'): void {
     if (key === 'caches') target[key] = { c: (): number => 3 }
 }
 
@@ -27,21 +30,22 @@ function main(): void {
     const seen: Seen = source
     const odd: Odd = seen
     console.log('odd', odd.n)
-    const withBack: WithBack = source
-    const b1: { stores: Stores; caches: { c: () => number; extra: number; d?: number; e?: number }; back: () => void } = withBack
+    const v1: Back = source
+    const b1: Back2 = v1
     b1.caches = { c: (): number => 2, extra: 2 }
-    console.log('withback', b1.caches.c(), withBack.caches.extra)
-    const noBack: NoBack = source
-    const b2: { stores: Stores; caches: { c: () => number; f?: number }; noback: () => void } = noBack
+    console.log('back', b1.caches.c())
+    const v2: NoBack = source
+    const b2: NoBack2 = v2
     b2.caches = { c: (): number => 4 }
     console.log('noback', b2.caches.c())
-    const keyed: Keyed = source
-    const b3: { stores: Stores; caches: { c: () => number; g?: number }; keyed: () => void } = keyed
+    const v3: Keyed = source
+    const b3: Keyed2 = v3
     writeKey(b3, 'caches')
     console.log('keyed', b3.caches.c())
-    const passed: Passed = source
-    const writers: ((target: Passed) => void)[] = [(target) => { target.caches = { c: (): number => 5 } }]
-    for (const writer of writers) writer(passed)
-    console.log('passed', passed.caches.c())
+    const v4: Passed = source
+    const b4: Passed2 = v4
+    const writers: ((target: Passed2) => void)[] = [(target) => { target.caches = { c: (): number => 5 } }]
+    for (const writer of writers) writer(b4)
+    console.log('passed', b4.caches.c())
 }
 main()
