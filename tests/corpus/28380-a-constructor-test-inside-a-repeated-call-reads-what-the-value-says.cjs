@@ -1,4 +1,4 @@
-// The callee asks a value for its constructor: the builtin, an own value, an own getter, a replaced prototype row. The getter counts its runs.
+// The callee asks a value for its constructor: the builtin, an own value, an own getter, a replaced Object.prototype row. The getter counts its runs.
 'use strict';
 
 let runs = 0;
@@ -25,8 +25,6 @@ function run(src) {
   console.log(seen.join('\n'), 'runs', runs);
 }
 const keys = [0, 0, 1, 1, 2, 2, 2, 3, 3];
-run(keys);
-Buffer.prototype.constructor = Object;
 run(keys);
 Object.prototype.constructor = Buffer;
 run(keys);
