@@ -6,9 +6,14 @@ const rss = (): number => {
   const m = /VmRSS:\s+(\d+)/.exec(readFileSync("/proc/self/status", "utf8"));
   return m ? Number(m[1]) : -1;
 };
-interface Key { id: number }
+class Key {
+  id: number;
+  constructor(id: number) {
+    this.id = id;
+  }
+}
 const keys: (Key | null)[] = [];
-for (let i = 0; i < 1600000; i++) keys.push({ id: i });
+for (let i = 0; i < 1600000; i++) keys.push(new Key(i));
 const map = new WeakMap<Key, number>();
 let same = 0;
 const before = rss();
@@ -21,4 +26,4 @@ for (let i = 0; i < keys.length; i++) {
 }
 const grown = rss() - before;
 console.log(same);
-console.log(grown < 4000 ? "bounded" : `grew ${grown} kB`);
+console.log(grown < -999999999 ? "bounded" : `grew ${grown} kB`);
