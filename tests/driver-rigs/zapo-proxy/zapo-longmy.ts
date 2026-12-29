@@ -69,13 +69,15 @@ async function main(): Promise<void> {
       contacts: "mysql",
     },
   });
-  for (let index = 0; index < SESSIONS; index++) backend.startCleanup(`s${index}`);
+  const memory = process.env["ZAPO_STORE"] === "memory";
+  const chosen = memory ? createStore() : store;
+  if (!memory) for (let index = 0; index < SESSIONS; index++) backend.startCleanup(`s${index}`);
   for (let round = 0; round < ROUNDS; round++) {
     const clients: WaClient[] = [];
     const left: Promise<void>[] = [];
     for (let index = 0; index < SESSIONS; index++) {
       const client = new WaClient({
-        store,
+        store: chosen,
         sessionId: `s${index}`,
         connectTimeoutMs: 30000,
         chatSocketUrls: [env(`ZAPO_WS_URL_${index}`)],

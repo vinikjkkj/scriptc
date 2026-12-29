@@ -40,6 +40,7 @@ const { parsePairingQrString } = await load("protocol/auth/pair-device");
 const { bytesToHex } = await load("transport/util");
 const { WaMediaCrypto } = await load("transport/crypto");
 const SELF = 5511920387975;
+const CUT_EVERY = Number(process.env.ZAPO_CUT_EVERY ?? "5");
 const AUTH = `Basic ${Buffer.from("user:secret").toString("base64")}`;
 const sha = (bytes: Uint8Array): string => createHash("sha256").update(bytes).digest("hex");
 
@@ -283,10 +284,30 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         look();
       });
     let code: number | string = "not exited";
+    const phase = async (name: string): Promise<void> => {
+      await new Promise<void>((done) => setTimeout(done, 300));
+      let ticks = -1;
+      try {
+        const stat = readFileSync(`/proc/${client.pid}/stat`, "utf8");
+        const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+        ticks = Number(fields[11]) + Number(fields[12]);
+      } catch {
+        // not Linux
+      }
+      const counters = execFileSync("mysql", ["-h127.0.0.1", "-uroot", "-pp", "-N", "-B", "-e",
+        "SHOW GLOBAL STATUS WHERE Variable_name IN ('Com_select','Com_insert','Com_update','Com_delete','Com_stmt_execute','Questions')"], { stdio: ["ignore", "pipe", "ignore"] })
+        .toString().trim().split("\n").map((l) => l.replace("\t", "=")).join(" ");
+      console.error(`PHASE round=${round + 1} ${name} cpuMs=${ticks * 10} ${counters}`);
+    };
+    let perf: ReturnType<typeof spawn> | null = null;
     let failed = "";
     try {
       for (; round < rounds; round++) {
         await within(`round ${round} connected`, appLine(`round ${round} connected ${sessions}`));
+        if (process.env.ZAPO_PERF_OUT !== undefined && round === 4) {
+          perf = spawn("perf", ["record", "-F", "1999", "--call-graph=dwarf,16384", "-p", String(client.pid), "-o", process.env.ZAPO_PERF_OUT], { stdio: ["ignore", "inherit", "inherit"] });
+        }
+        await phase("connect");
         if (dies) {
           const session = async (i: number, login: number) => {
             const server = servers[i]!;
@@ -355,15 +376,17 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
             };
             return { peer, ask };
           };
-          const live = await Promise.all(Array.from({ length: sessions }, async (_, i) => {
+          const live = await Promise.all(Array.from({ length: sessions }, (_, i) => login(i)));
+          const each = (step: (i: number, ask: (typeof live)[number]["ask"]) => Promise<void>): Promise<unknown> =>
+            Promise.all(live.map((session, i) => step(i, session.ask)));
+          await each(async (i, ask) => void phone[i]!.push(`phone got ${(await ask("ping")).conversation}`));
+          await phase("first");
+          await each(async (i, ask) => void phone[i]!.push(`phone got ${(await ask("ping2")).conversation}`));
+          await phase("text");
+          await each(async (i, ask) => {
             const server = servers[i]!;
-            const { peer, ask } = await login(i);
-            phone[i]!.push(`phone got ${(await ask("ping")).conversation}`);
             const sent = (await ask("upload")).documentMessage;
-            const stored = server
-              .capturedMediaUploadSnapshot()
-              .map((u: any) => u)
-              .reverse();
+            const stored = server.capturedMediaUploadSnapshot().map((u: any) => u).reverse();
             let bytes: Uint8Array | null = null;
             for (const u of stored) {
               try {
@@ -374,6 +397,11 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
               }
             }
             phone[i]!.push(`phone got document ${sent.fileName} ${bytes?.length} ${bytes === null ? "?" : sha(bytes)}`);
+          });
+          await phase("upload");
+          await each(async (i, ask) => {
+            const server = servers[i]!;
+            const peer = live[i]!.peer;
             const gift = new Uint8Array((mediaKb > 0 ? mediaKb * 1024 : 1024 * 1024) + 777 + i);
             for (let k = 0; k < gift.length; k++) gift[k] = (k * 13 + (k >>> 11) + 5 + i) & 0xff;
             const blob = await server.publishMediaBlob({ mediaType: "document", plaintext: gift });
@@ -387,9 +415,9 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
               mimetype: "application/pdf",
               fileName: "gift.pdf",
             }))).conversation}`);
-            return { peer, ask };
-          }));
-          if ((round + 1) % 5 === 0) {
+          });
+          await phase("download");
+          if (CUT_EVERY > 0 && (round + 1) % CUT_EVERY === 0) {
             await new Promise<void>((done) => setTimeout(done, 1500));
             dead = "all";
             const victims = kind === "bare" ? [...incoming] : [...open];
@@ -408,6 +436,7 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
           }));
         }
         await within(`round ${round} idle`, appLine(`round ${round} idle`));
+        await phase("bye");
         await new Promise<void>((done) => setTimeout(done, 6000));
         let sockets = -1;
         let fds = -1;
@@ -435,12 +464,18 @@ for (const kind of (process.env.ZAPO_KINDS ?? "https socks bare").split(" ")) {
         } catch {
           // not Linux
         }
+        await phase("idle");
         console.error(`ROW ${label} round=${round + 1} anonKB=${anon} rssKB=${rss} peakKB=${peak} fds=${fds} sockets=${sockets} tunnels=${open.size} cpuMs=${ticks * 10} exchanges=${asked}`);
         samples.push({ sockets, rss, tunnels: open.size, halfClosed: [...open].filter((s) => finned.has(s)).length, connects: tunnels.socket + tunnels.media });
         if (census !== undefined || nodeProbe) {
           client.kill("SIGUSR2"); // the client idles for two seconds after saying so
           await new Promise<void>((done) => setTimeout(done, 1500));
         }
+      }
+      if (perf !== null) {
+        const ended = new Promise((done) => perf!.on("exit", done));
+        perf.kill("SIGINT");
+        await ended;
       }
       code = await within("exit", exited);
     } catch (error) {
