@@ -3485,7 +3485,6 @@ export async function compileC(opts: CcOptions): Promise<void> {
   // the guard keeps an ordinary build's key byte-for-byte historical.
   if (profFlavor() !== "") key.update("\0prof\0").update(profFlavor());
   if (stripTool !== null) key.update("\0strmerge\0");
-  if (layoutBytes !== null) key.update("\0layout-file\0").update(layoutBytes);
   // The coverage flag is a compile-only flag the command line above does not spell.
   if (opts.layoutProfile) key.update("\0layoutcov\0");
   // The shared header and the other units of a split program. Every byte
