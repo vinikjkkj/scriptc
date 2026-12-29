@@ -11241,7 +11241,7 @@ export class Lowerer {
         if (process.env["SCRIPTC_PROJ_USE"] !== undefined) {
           const sh = this.shapes.get(expected.shapeId);
           const dataF = (sh?.fields ?? []).filter((f) => !f.name.startsWith("%") && f.type.kind !== "func").map((f) => f.name);
-          console.error(`[projuse] ${expr.loc.file}@${expr.loc.start} ${expr.type.className} -> ${expected.shapeId} data=${dataF.length}${dataF.length > 0 ? ` [${dataF.join(",")}]` : ""}`);
+          console.error(`[projuse] ${expr.loc.file}@${expr.loc.start} ${expr.type.className} -> ${expected.shapeId} data=${dataF.length}${dataF.length > 0 ? ` [${dataF.join(",")}]` : ""} instwritten=[${dataF.filter((n) => classViewWrites.has(n)).join(",")}]${classViewWriteAny ? " writeany" : ""}`);
         }
         return { kind: "call", callee: proj, args: [expr], type: expected, loc: expr.loc };
       }
@@ -13408,6 +13408,25 @@ export class Lowerer {
   }
 
   viewRewrite(functions: IrFunction[]): void {
+    if (process.env["SCRIPTC_PROJ_USE"] !== undefined) {
+      const use = new Map<string, Set<string>>();
+      const done = new Set<object>();
+      const note = (id: string, what: string): void => {
+        let u = use.get(id);
+        if (u === undefined) use.set(id, (u = new Set()));
+        u.add(what);
+      };
+      const look = (n: unknown): void => {
+        if (n === null || typeof n !== "object" || done.has(n)) return;
+        done.add(n);
+        const o = n as { kind?: unknown; shapeId?: unknown; op?: unknown; own?: unknown; left?: { type?: { kind?: string; shapeId?: string } } };
+        if (typeof o.shapeId === "string" && typeof o.kind === "string" && (o.kind === "recordKeySet" || o.kind === "recordKeyDelete" || (o.kind === "recordSet" && o.own !== true))) note(o.shapeId, o.kind);
+        if (o.kind === "bin" && (o.op === "===" || o.op === "!==") && o.left?.type?.kind === "record" && typeof o.left.type.shapeId === "string") note(o.left.type.shapeId, "eq");
+        for (const v of Object.values(n)) look(v);
+      };
+      for (const fn of functions) look(fn.body);
+      for (const [id, u] of use) console.error(`[projshape] ${id} ${[...u].sort().join(",")}`);
+    }
     this.downgradeClassViews(functions);
     const viewShapes = new Set<string>();
     for (const sh of this.shapes.shapes) if (sh.view === true) viewShapes.add(sh.id);
