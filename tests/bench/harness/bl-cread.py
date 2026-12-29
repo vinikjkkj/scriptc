@@ -1,0 +1,24 @@
+# bl-cread.py <dir with *.c.gz> <out> <name>... (LAB, backlogcore): print the named emitted functions, every reference to them with its enclosing function, and nothing else
+import gzip, pathlib, re, sys
+src, out, names = pathlib.Path(sys.argv[1]), open(sys.argv[2], 'w'), sys.argv[3:]
+head = re.compile(r'^(?:static\s+)?[A-Za-z_][\w \*]*?\b(sc_\w+)\s*\([^;]*\)\s*\{\s*$')
+for f in sorted(src.rglob('*.c.gz')):
+    lines = gzip.open(f, 'rt', errors='replace').read().split('\n')
+    out.write(f'FILE {f.name} lines={len(lines)}\n')
+    cur, start = None, 0
+    refs = {}
+    for i, l in enumerate(lines):
+        m = head.match(l)
+        if m: cur, start = m.group(1), i
+        for n in names:
+            if re.search(r'\b%s\b' % re.escape(n), l): refs.setdefault(n, []).append((i, cur, l.strip()[:220]))
+        if l == '}' and cur:
+            if cur in names:
+                body = lines[start:i + 1]
+                out.write(f'=== {cur} at {start + 1}, {len(body)} lines\n')
+                keep = body if len(body) <= 700 else body[:500] + [f'... {len(body) - 650} lines cut ...'] + body[-150:]
+                out.write('\n'.join(x[:240] for x in keep) + '\n')
+            cur = None
+    for n, r in refs.items():
+        out.write(f'--- refs of {n}: {len(r)}\n')
+        for i, c, l in r[:60]: out.write(f'{i + 1} in {c}: {l}\n')

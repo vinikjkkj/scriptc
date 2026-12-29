@@ -1,166 +1,39 @@
 name: bench
-run-name: bench backlog-rest ${{ inputs.tag }}
+run-name: bench cread ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
       tag:
         required: false
         default: ''
-      base:
+      artifact:
         required: true
-      cand:
+      names:
         required: true
 permissions:
   contents: read
   actions: read
 jobs:
-  build:
-    name: build ${{ matrix.variant }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        variant: [base, cand]
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
-      NODE_HEAP_MB: '12288'
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ matrix.variant == 'cand' && inputs.cand || inputs.base }}
-          path: wt
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: wt/.node-version
-      - name: Build the compiler
-        run: cd wt && pnpm install --frozen-lockfile && pnpm build
-      - uses: actions/cache@v4
-        with:
-          path: ~/.cache/scriptc/provenance
-          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
-      - name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build the REST app
-        working-directory: benchsrc
-        run: |
-          set -eu
-          . tests/bench/harness/env.sh
-          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
-          o=$BENCH_WORK/out/cand; mkdir -p $o
-          bash tests/bench/harness/rest-build.sh c $o || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-          cp $o/zapo-rest-mysql-c.bin $GITHUB_WORKSPACE/prog.bin
-          sha256sum $GITHUB_WORKSPACE/prog.bin
-          size $GITHUB_WORKSPACE/prog.bin
-          nm -S $GITHUB_WORKSPACE/prog.bin | grep -E "scr_dyn_obj_(resolve|key_get)" || true
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bl-rest-bin-${{ matrix.variant }}
-          path: prog.bin
-          retention-days: 7
-  run:
-    needs: build
-    name: ${{ matrix.kind }} rep ${{ matrix.rep }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        kind: [time, cg]
-        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-        exclude:
-          - { kind: cg, rep: 4 }
-          - { kind: cg, rep: 5 }
-          - { kind: cg, rep: 6 }
-          - { kind: cg, rep: 7 }
-          - { kind: cg, rep: 8 }
-          - { kind: cg, rep: 9 }
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: benchsrc/.node-version
-      - name: Tools
-        if: ${{ matrix.kind == 'cg' }}
-        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - uses: actions/download-artifact@v4
-        with:
-          name: bl-rest-bin-base
-          path: bins/base
-      - uses: actions/download-artifact@v4
-        with:
-          name: bl-rest-bin-cand
-          path: bins/cand
-      - name: Measure
-        working-directory: benchsrc
-        env:
-          REP: ${{ matrix.rep }}
-        run: bash tests/bench/harness/bl-rest-job.sh "$GITHUB_WORKSPACE/bins" ${{ matrix.kind }}
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: bl-rest-res-${{ matrix.kind }}-${{ matrix.rep }}
-          path: bench-work/result/result.txt
-          if-no-files-found: ignore
-          retention-days: 14
-  collect:
-    needs: run
-    if: ${{ !cancelled() && needs.run.result != 'skipped' }}
+  read:
+    name: read the emitted C
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: tests/bench/harness
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: bl-rest-res-*
-          path: res
-      - run: python3 tests/bench/harness/bl-rest-sum.py res | tee tables.txt
+      - name: Extract
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh api repos/zapo-org/scriptc/actions/artifacts/${{ inputs.artifact }}/zip > a.zip
+          unzip -q -o a.zip -d csrc
+          ls -l csrc
+          python3 tests/bench/harness/bl-cread.py csrc cread.txt ${{ inputs.names }}
+          wc -c cread.txt; head -80 cread.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: bl-rest-tables
-          path: tables.txt
-          retention-days: 14
+          name: bl-cread
+          path: cread.txt
+          retention-days: 7
