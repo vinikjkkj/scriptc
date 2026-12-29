@@ -26,6 +26,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -66,6 +67,7 @@ jobs:
 
   build:
     name: driver ${{ matrix.driver }}
+    if: ${{ false }}
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 345
@@ -137,7 +139,7 @@ jobs:
   # containers of this job (127.0.0.1:3306 / :5432, password p; redis on :6379); the connect entries need no server (a closed port).
   run:
     name: run ${{ matrix.driver }} ${{ matrix.rep }}
-    needs: [plan, build]
+    needs: [plan]
     if: ${{ always() && needs.plan.outputs.runmatrix != '[]' && needs.plan.outputs.runmatrix != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
@@ -145,7 +147,7 @@ jobs:
       fail-fast: false
       matrix:
         driver: ${{ fromJSON(needs.plan.outputs.runmatrix) }}
-        rep: [m1, m2, m3, s1, s2, s3, stat]
+        rep: [time-mysql-20-1, time-mysql-20-2, time-mysql-20-3, time-mysql-5-1, time-mysql-5-2, time-mysql-5-3, time-memory-20-1, time-memory-20-2, time-memory-20-3, time-memory-5-1, time-memory-5-2, time-memory-5-3, count-mysql, count-memory]
     services:
       redis:
         image: redis:8
@@ -202,6 +204,9 @@ jobs:
         with:
           name: driver-${{ matrix.driver }}-bin
           path: out
+          run-id: 52528232199
+          repository: zapo-org/scriptc
+          github-token: ${{ github.token }}
       - name: Tools (perf, for the measured drivers)
         if: ${{ matrix.rep == 'stat' || endsWith(matrix.driver, 'perf') || endsWith(matrix.driver, 'perf-llvm') }}
         run: |

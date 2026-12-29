@@ -198,8 +198,8 @@ try {
     if (message.conversation !== `re: ${text}`) throw new Error(`wrong reply ${message.conversation} to ${text}`);
   };
   for (let k = 0; k < 3; k++) await Promise.all(peers.map((_, i) => ask(i, `warm${k}`)));
-  await delay(10000);
-  await window_("silent", SILENT, async () => 0);
+  await delay(5000);
+  if (SILENT > 0) await window_("silent", SILENT, async () => 0);
   await window_("paced", PACED, async () => {
     const asked: Promise<void>[] = [];
     const from = Date.now();
@@ -210,8 +210,7 @@ try {
     await Promise.all(asked);
     return PACED;
   });
-  await delay(10000);
-  await window_("after", 10, async () => 0);
+  await window_("after", Number(process.env.MANY_AFTER_S ?? 10), async () => 0);
   console.log(`DONE arm=${ARM} store=${STORE} n=${N}`);
 } catch (error) {
   console.log(`FAILED arm=${ARM} store=${STORE} n=${N} ${String(error)}`);

@@ -151,41 +151,28 @@ if [ "${driver#zapo-proxy}" != "$driver" ]; then
     exit $rc
   fi
   if [ "$driver" = zapo-proxy114longmy ]; then
-    # many sessions in one process: silence and one message a second, 1, 5 and 20 sessions
-    one() { # <arm> <n> <store> <client command...>
-      local arm=$1 n=$2 store=$3; shift 3
-      ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server MANY_ARM=$arm MANY_N=$n ZAPO_STORE=$store MANY_OUT="$out/$arm-$n-$store" timeout 600 node --no-warnings --import tsx "$here/zapo-proxy/peer-many.mts" "$@" ) 2> "$out/$arm-$n-$store.err" | tee "$out/$arm-$n-$store.out" | grep -E '^(WIN|STAT|DONE|FAILED|STDERR) '
+    # does the fault-triggered text drop cost CPU in paced traffic with many sessions: env only, one binary
+    export MANY_SILENT_S=0 MANY_PACED_S=60 MANY_AFTER_S=60
+    one() { # <arm> <n> <store> <env assignment or ->
+      local arm=$1 n=$2 store=$3 knob=$4
+      [ "$knob" = - ] && knob=MANY_KNOB=none
+      ( cd "$rig/tree" && env ZAPO_FAKE_SERVER=$rig/tree/packages/fake-server MANY_ARM=$arm MANY_N=$n ZAPO_STORE=$store "$knob" MANY_OUT="$out/$arm-$n-$store" timeout 600 node --no-warnings --import tsx "$here/zapo-proxy/peer-many.mts" "$bin" ) 2> "$out/$arm-$n-$store.err" | grep -E '^(WIN|STAT|DONE|FAILED) '
     }
-    ours() { one "$1" "$2" "$3" "$bin"; }
-    theirs() { one node "$1" "$2" node --no-warnings "$here/$entry"; }
-    rep=${ZAPO_REP#?}
-    case "$ZAPO_REP" in
-      m*) store=mysql ;;
-      s*) store=memory ;;
-    esac
-    if [ "$ZAPO_REP" = stat ]; then
+    IFS=- read -r kind store n part <<< "$ZAPO_REP"
+    names=(ship f0 d0 ship2)
+    knobs=(- SCR_TEXT_DROP_FAULTS=0 SCR_TEXT_DROP=0 -)
+    if [ "$kind" = count ]; then
       export MANY_STAT=1
-      for store in mysql memory; do
-        for n in 1 5 20; do
-          MANY_TOOL= ours stat "$n" "$store"
-          MANY_PACED_S=60 MANY_TOOL=strace ours strace "$n" "$store"
-          MANY_TOOL=perf ours perf "$n" "$store"
-        done
-      done
-      cd "$out"
-      for f in *.strace; do echo "=== $f"; head -30 "$f"; done
-      for f in *.perf; do
-        echo "=== $f by shared object"
-        sudo perf report -i "$f" --no-children --sort dso -g none 2>/dev/null | grep -v '^#' | grep . | head -5
-        echo "=== $f by symbol"
-        sudo perf report -i "$f" --no-children --percent-limit 1.5 --sort dso,sym -g none 2>/dev/null | grep -v '^#' | grep . | head -40
-        sudo rm -f "$f"
-      done
+      for n in 5 20; do for i in 0 1 2; do one "${names[$i]}" "$n" "$store" "${knobs[$i]}"; done; done
       exit 0
     fi
-    for n in $(printf '1\n5\n20\n' | if [ "$rep" = 2 ]; then tac; else cat; fi); do
-      if [ $((rep % 2)) = 1 ]; then ours ours "$n" "$store"; theirs "$n" "$store"; else theirs "$n" "$store"; ours ours "$n" "$store"; fi
-      [ "$n" = 5 ] && ours ours-aa "$n" "$store"
+    for k in 1 2 3; do
+      rep=$(( (part - 1) * 3 + k ))
+      for s in 0 1 2 3; do
+        i=$(( (s + rep) % 4 ))
+        echo "REP $rep"
+        one "${names[$i]}" "$n" "$store" "${knobs[$i]}"
+      done
     done
     exit 0
   fi
