@@ -19,12 +19,14 @@ def run(binary, extra):
     t0 = time.monotonic()
     p = subprocess.Popen([binary], cwd=tree, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     marks, drops, rom = [], [], []
+    keep = []
     def rd(f, kind):
         for raw in iter(f.readline, b''):
             t = time.monotonic() - t0
             s = raw.decode('utf-8', 'replace').rstrip()
             if s.startswith('[textdrop]'): drops.append((t, s.split('exeTextKiB ')[-1].split(' ')[0]))
             elif s.startswith('[romdrop]'): rom.append(t)
+            elif s.startswith('[keep]'): keep.append((t, s[7:]))
             elif s.startswith('[phase') or s.startswith('=='): marks.append((t, s[:60], hwm[0]))
     hwm = [0]
     th = [threading.Thread(target=rd, args=(p.stdout, 'o')), threading.Thread(target=rd, args=(p.stderr, 'e'))]
@@ -37,7 +39,7 @@ def run(binary, extra):
             if s[0] > hwm[0]: hwm[0] = s[0]; series.append((t, s[0]))
         time.sleep(0.001)
     for x in th: x.join()
-    return p.returncode, hwm[0], series, drops, rom, marks
+    return p.returncode, hwm[0], series, drops, rom, marks, keep
 
 res = {}
 for rep in range(reps):
@@ -45,7 +47,7 @@ for rep in range(reps):
         a = arms[(i + rep) % len(arms)].split(':')
         label, binary = a[0], a[1]
         extra = dict(kv.split('=', 1) for kv in a[2].split(',')) if len(a) > 2 else {}
-        rc, peak, series, drops, rom, marks = run(binary, extra)
+        rc, peak, series, drops, rom, marks, keep = run(binary, extra)
         tp = series[-1][0] if series else 0
         near = [d for d in drops if tp - 3 <= d[0] <= tp]
         gaps = [drops[k][0] - drops[k - 1][0] for k in range(1, len(drops)) if drops[k - 1][0] <= tp + 1]
@@ -60,5 +62,7 @@ for rep in range(reps):
         if rep == 0:
             for m in marks: print('MARK %s %s t=%.2f hwm=%d %s' % (store, label, m[0], m[2], m[1]))
         res.setdefault(label, []).append(peak)
+        for t, k in keep:
+            if t <= tp + 0.5: print('KEEP %s %s rep=%d t=%.2f %s' % (store, label, rep, t, k))
 for l, v in res.items():
     print('PEAKMED %s %s %d %s' % (store, l, sorted(v)[len(v) // 2], ','.join(map(str, v))))

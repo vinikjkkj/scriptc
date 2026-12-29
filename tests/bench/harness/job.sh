@@ -121,7 +121,6 @@ $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENC
 if [ -n "${PEAKPROBE:-}" ]; then
   b=$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin; c=$BENCH_WORK/out/cand/messaging-$store-$BACKEND.bin
   echo "PEAKSET stat"; python3 "$BENCH_DIR/harness/peakprobe.py" "$store" "$PEAKPROBE" "base:$b:SCR_TEXT_DROP_STAT=1" "cand:$c:SCR_TEXT_DROP_STAT=1" "candoff:$c:SCR_TEXT_DROP_STAT=1,SCR_IDLE_KEEP=0"
-  echo "PEAKSET plain"; python3 "$BENCH_DIR/harness/peakprobe.py" "$store" "$PEAKPROBE" "base:$b" "cand:$c" "candoff:$c:SCR_IDLE_KEEP=0"
 fi
 summary "$BENCH_WORK/result"
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
