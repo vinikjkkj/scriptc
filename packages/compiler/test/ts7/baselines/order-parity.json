@@ -22219,6 +22219,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28247-fs-write-sync-options-mode-and-flags.ts": {
+   "order": [
+    "<repo>/tests/corpus/28247-fs-write-sync-options-mode-and-flags.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28248-fs-write-sync-encodings-and-byte-data.ts": {
+   "order": [
+    "<repo>/tests/corpus/28248-fs-write-sync-encodings-and-byte-data.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28249-fs-promises-write-append-options.ts": {
+   "order": [
+    "<repo>/tests/corpus/28249-fs-promises-write-append-options.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28253-an-in-that-throws-is-seen-by-its-caller.ts": {
    "order": [
     "<repo>/tests/corpus/28253-an-in-that-throws-is-seen-by-its-caller.ts"
