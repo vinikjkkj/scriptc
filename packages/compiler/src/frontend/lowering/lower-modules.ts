@@ -2,6 +2,7 @@
  * program-collection pass (signatures, classes, globals — reachability
  * seeds), npm/JSON import collection, per-file %init functions, %main, and
  * the module artifacts (globals, embedded npm tables) the IR module carries. */
+import { checkedAnswer, MEMO_CHECK, memoBypassed } from "../../ir/memo-check.js";
 import { enumAliasSymbolOf, enumDestructureDecl } from "./lower-enums.js";
 import { agentPortPaths } from "../node-agent-port.js";
 import { isStringCallAliasDecl } from "./lower-builtins.js";
@@ -1329,6 +1330,20 @@ function jsonOverrideLive(L: Lowerer): boolean {
  * bound answers the type recorded for its symbol. Null for everything else. */
 export function jsonRequireTypeOverride(L: Lowerer, node: ts.Node): ts.Type | null {
   if (!jsonOverrideLive(L)) return null;
+  // Kept per node: it is asked before every type and symbol query. The only input lowering writes is the JSON bindings, whose writer drops
+  // these answers; the document types, the program's files and the checker's answers are fixed.
+  const kept = L.jsonTypeAnswers.get(node);
+  if (kept !== undefined && !memoBypassed()) {
+    return MEMO_CHECK === undefined ? kept : checkedAnswer<unknown>("json-override", kept, PLANTED_JSON_TYPE, () => computeJsonRequireTypeOverride(L, node)) as ts.Type | null;
+  }
+  const answer = computeJsonRequireTypeOverride(L, node);
+  if (!memoBypassed()) L.jsonTypeAnswers.set(node, answer);
+  return answer;
+}
+
+const PLANTED_JSON_TYPE = "%planted";
+
+function computeJsonRequireTypeOverride(L: Lowerer, node: ts.Node): ts.Type | null {
   if (ts.isIdentifier(node)) {
     if (L.jsonBindingTypes.size === 0) return null;
     const sym = L.checker.getSymbolAtLocation(node);

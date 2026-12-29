@@ -2527,7 +2527,11 @@ export class Lowerer {
   noteJsonBinding(symbol: ts.Symbol, type: ts.Type): void {
     (this.jsonBindingTypes as Map<ts.Symbol, ts.Type>).set(symbol, type);
     this.stdlibGlobalNames = new WeakMap();
+    this.jsonTypeAnswers = new WeakMap();
   }
+
+  /** lower-modules.ts jsonRequireTypeOverride's answer per node. */
+  jsonTypeAnswers = new WeakMap<ts.Node, ts.Type | null>();
   /** Whether the program has a `.json` source file at all (lower-modules.ts jsonOverrideLive), decided on first use. */
   jsonSourceFilesPresent: boolean | undefined = undefined;
   /** The embedded npm runtime graph (collectNpmImports), attached to the
