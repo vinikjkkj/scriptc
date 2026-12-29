@@ -1452,7 +1452,7 @@ static void scr_net_sock_close_fd(ScrNetSocket *s) {
     if (s->connecting) s->died_connecting = true;
     /* destroy() from inside this socket's own 'data' listeners: Node has read nothing past the chunk in hand, closes
      * with the rest unread and the peer is reset. Anywhere else Node's loop would have read what is queued. */
-    scr_net_close_fd_drain(s->fd, !s->in_data_listeners);
+    scr_net_close_fd_drain(s->fd, true); /* PLANT: the unread bytes are read, the peer is told FIN */
     s->fd = -1;
     s->read_armed = s->write_armed = false;
     scr_cyc_backoff = 1; /* whole graphs die with a socket: the next cycle pass is not held back by yield */
