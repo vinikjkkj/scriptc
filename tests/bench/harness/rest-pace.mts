@@ -33,9 +33,12 @@ const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', S
 const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {}, gapnc: { SCR_LAB_QUIET_DROP: '1', ZAPO_MYSQL_CLEANUP: '0' }, base: {}, base2: {}, lab: {} }
 
 async function run(arm: string) {
-    const GROUP = KIND === 'group' || KIND === 'perf'
+    const GROUP = KIND === 'group' || KIND === 'perf' || KIND === 'trace'
     const control = (KIND === 'order' || GROUP) && arm.endsWith('!')
     if (control) arm = arm.slice(0, -1)
+    // trace arms: '?' is timed per thread without strace, the other is traced on the wire
+    const stat = KIND === 'trace' && arm.endsWith('?')
+    if (stat) arm = arm.slice(0, -1)
     const db = `zapo_rp_${arm}`
     const admin = await mysql.createConnection(dbcfg)
     await admin.query(`DROP DATABASE IF EXISTS ${db}`); await admin.query(`CREATE DATABASE ${db}`); await admin.end()
@@ -54,6 +57,7 @@ async function run(arm: string) {
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const cmd = arm === 'node' ? [process.execPath, ...(KIND === 'perf' ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')] : KIND === 'train' ? [process.env.SCR_PGO_BIN!] : arm === 'ordered' ? [process.env.ORD_BIN!] : arm.startsWith('plain') ? [exe] : [arm.startsWith('base') ? process.env.BASE_BIN! : arm === 'lab' ? process.env.LAB_BIN! : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    const st = KIND === 'trace' && !stat ? spawn('strace', ['-f', '--seccomp-bpf', '-ttt', '-T', '-yy', '-xx', '-s', '4194304', '-e', 'trace=write,writev,sendto,sendmsg,read,readv,recvfrom,recvmsg,poll,ppoll,epoll_wait,epoll_pwait,epoll_pwait2', '-o', `${OUT}/strace-${arm}.txt`, '-p', String(app.pid)], { stdio: ['ignore', 'inherit', 'inherit'] }) : null
     let listening = false, tail = '', window = ''
     let counting = false
     const drops: number[] = []
@@ -131,6 +135,7 @@ async function run(arm: string) {
     let recv = async (i: number) => { await peers[i % 5].sendConversation(`pace ${i}`); inbound++ }
     // LAB (ram10) KIND=group: one group of 256 members with two devices each; our sends go to the group (the first member decrypts each), eight members send in turn
     const enc: Record<string, number> = {}
+    let expectGroup: () => Promise<unknown> = async () => {}
     if (GROUP) {
         // this server keys its state by login (sessionKey): the group, the prekeys and the captured stanzas are the session's
         const session = server.sessionFor(pipeline)
@@ -149,8 +154,9 @@ async function run(arm: string) {
         const groupJid = '120363900000000000@g.us'
         session.registries.createFakeGroup({ groupJid, subject: 'Lab Group', participants: members })
         console.log(`GROUP members=${members.length} devices=${members.length * 2}`)
+        expectGroup = () => members[0].expectGroupMessage(groupJid, { timeoutMs: 120000, senderJid: `${phone}:7@s.whatsapp.net` })
         send = async (i: number, timed: boolean) => {
-            const got = members[0].expectGroupMessage(groupJid, { timeoutMs: 120000, senderJid: `${phone}:7@s.whatsapp.net` })
+            const got = expectGroup()
             const t = performance.now()
             await req('POST', '/s/s1/message/sendText', { to: groupJid, text: `pace ${i}` })
             if (timed) lat.push(performance.now() - t)
@@ -186,6 +192,39 @@ async function run(arm: string) {
     await sleep(idleS * 1000)
     const idle1 = sample()
     map('idle')
+
+    if (KIND === 'trace') {
+        const epoch = () => (performance.timeOrigin + performance.now()) / 1000
+        const cpu = () => {
+            const o: Record<string, number> = {}
+            for (const t of readdirSync(`/proc/${app.pid}/task`)) { try { o[t] = Number(readFileSync(`/proc/${app.pid}/task/${t}/schedstat`, 'utf8').split(' ')[0]) / 1e6 } catch {} }
+            return o
+        }
+        const marks: { s: number; e: number; got: number; warm: boolean }[] = []
+        const rows: { ms: number; main: number; other: number }[] = []
+        const groupJid = '120363900000000000@g.us'
+        for (let i = 0; i < 40; i++) {
+            const got = expectGroup()
+            const c0 = cpu(), s = epoch()
+            await req('POST', '/s/s1/message/sendText', { to: groupJid, text: `pace ${100 + i}` })
+            const e = epoch(), c1 = cpu()
+            await got
+            marks.push({ s, e, got: epoch(), warm: false })
+            let other = 0
+            for (const t in c1) if (t !== String(app.pid)) other += c1[t]! - (c0[t] ?? 0)
+            rows.push({ ms: (e - s) * 1000, main: c1[String(app.pid)]! - c0[String(app.pid)]!, other })
+            await sleep(GAP)
+        }
+        if (st) { const done = new Promise((res) => st.on('exit', res)); st.kill('SIGINT'); await done; writeFileSync(`${OUT}/marks-${arm}.json`, JSON.stringify(marks)) } // our own child
+        const med = (k: 'ms' | 'main' | 'other') => [...rows].map((r) => r[k]).sort((a, b) => a - b)[rows.length >> 1]!.toFixed(2)
+        const mean = (k: 'ms' | 'main' | 'other') => (rows.reduce((a, r) => a + r[k], 0) / rows.length).toFixed(2)
+        console.log(`THREADS ${arm}${stat ? ' untraced' : ' under-strace'}: n=${rows.length} request-ms p50=${med('ms')} main-cpu-ms p50=${med('main')} mean=${mean('main')} other-threads-cpu-ms p50=${med('other')} mean=${mean('other')} threads=${Object.keys(cpu()).length}`)
+        await req('POST', '/s/s1/shutdown').catch(() => {})
+        for (let i = 0; i < 240 && exited === null; i++) await sleep(250)
+        if (exited === null) app.kill('SIGTERM') // our own child
+        await server.stop()
+        return { arm, valid: true, n: rows.length }
+    }
 
     if (KIND === 'order' || GROUP) {
         const exeOf = cmd[0]!, bpfS = GAP >= 5000 ? 40 : 30
@@ -269,7 +308,7 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const arms = KIND === 'train' ? ['train'] : KIND === 'perf' ? ['plain', 'node'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'trace' ? ['plain?', 'node?', 'plain', 'node'] : KIND === 'train' ? ['train'] : KIND === 'perf' ? ['plain', 'node'] : KIND === 'group' ? [...[['plain', 'node', 'plain2'], ['node', 'plain2', 'plain'], ['plain2', 'plain', 'node']][(REP - 1) % 3]!, 'plain!'] : KIND === 'order' ? [...rotated(REP), 'plain!', 'ordered!'] : KIND === 'mem' ? ['all'] : KIND === 'ctl' ? ['gap', 'gapnc'] : KIND === 'final' ? ['all', 'lab', 'base', 'base2', 'node'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of REP % 2 || KIND === 'order' || KIND === 'group' || KIND === 'perf' ? arms : [...arms].reverse()) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))

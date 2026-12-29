@@ -259,7 +259,7 @@ jobs:
         rep: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '[1]' || '[1,2,3]') }}
         gap: ${{ fromJSON((contains(inputs.extra_env, 'TRIAL') || contains(inputs.extra_env, 'LAB_MEMBERS=32')) && '["1000"]' || '["1000","5000"]') }}
         dir: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["send"]' || contains(inputs.extra_env, 'RECVONLY') && '["recv"]' || '["send","recv"]') }}
-        kind: [group, perf]
+        kind: ${{ fromJSON(contains(inputs.extra_env, 'LABTRACE') && '["trace"]' || '["group","perf"]') }}
     services:
       redis:
         image: redis:8
@@ -337,6 +337,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - name: Tools (strace for the trace job)
+        if: ${{ matrix.kind == 'trace' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q strace
+          sudo sysctl -w kernel.yama.ptrace_scope=0
       - name: Tools (perf for the stacks job)
         if: ${{ matrix.kind == 'perf' }}
         run: |
@@ -392,6 +398,11 @@ jobs:
           LAB_DIR: ${{ matrix.dir }}
           LAB_KIND: ${{ matrix.kind }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - name: Read the trace
+        if: ${{ matrix.kind == 'trace' }}
+        run: |
+          python3 -I benchsrc/tests/bench/harness/resttrace.py bench-work/result | tee bench-work/result/trace-summary.txt
+          gzip bench-work/result/strace-*.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -399,6 +410,9 @@ jobs:
           path: |
             bench-work/result/runs.json
             bench-work/result/*.script.gz
+            bench-work/result/strace-*.txt.gz
+            bench-work/result/marks-*.json
+            bench-work/result/trace-summary.txt
             bench-work/result-summary.txt
           if-no-files-found: ignore
           retention-days: 14
