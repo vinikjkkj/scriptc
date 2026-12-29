@@ -211,7 +211,7 @@ jobs:
           SCR_LAB_MODMAP: "1"
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - name: Lab keep the generated C
-        run: ls -l bench-work/out/cand bench-work/out/cand/build; gzip -c bench-work/out/cand/build/*.c > bench-work/out/cand/program.c.gz || true
+        run: ls -lR bench-work/out/cand; gzip -c bench-work/out/cand/build/*.c > bench-work/out/cand/program.c.gz || true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
