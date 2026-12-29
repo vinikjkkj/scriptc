@@ -22207,6 +22207,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28247-fs-write-sync-options-mode-and-flags.ts": {
+   "order": [
+    "<repo>/tests/corpus/28247-fs-write-sync-options-mode-and-flags.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28248-fs-write-sync-encodings-and-byte-data.ts": {
+   "order": [
+    "<repo>/tests/corpus/28248-fs-write-sync-encodings-and-byte-data.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28249-fs-promises-write-append-options.ts": {
+   "order": [
+    "<repo>/tests/corpus/28249-fs-promises-write-append-options.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts": {
     "order": [
       "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts"
