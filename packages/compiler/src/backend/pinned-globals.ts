@@ -8,7 +8,7 @@ import type { IrGlobal } from "../ir/nodes.js";
 export function pinnedGlobals(globals: readonly IrGlobal[], tracedShapes: ReadonlySet<string>): IrGlobal[] {
   const seen = new Set<string>();
   return globals.filter((g) => {
-    if (g.mutable || seen.has(g.id)) return false;
+    if (seen.has(g.id)) return false;
     seen.add(g.id);
     switch (g.type.kind) {
       case "dyn":
