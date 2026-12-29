@@ -11579,8 +11579,8 @@ function inertAliasExpr(L: Lowerer, e: ts.Expression): boolean {
    * not exactly that pair. */
   function settledArmsOf(L: Lowerer, settledT: IrType): {
     unionId: string;
-    okTag: number; okShapeId: string; okFields: { name: string; type: IrType }[];
-    errTag: number; errShapeId: string; errFields: { name: string; type: IrType }[];
+    okTag: number; okShapeId: string; okFields: readonly { name: string; type: IrType }[];
+    errTag: number; errShapeId: string; errFields: readonly { name: string; type: IrType }[];
   } | null {
     if (settledT.kind !== "union") return null;
     const def = L.unions.get(settledT.unionId);
@@ -12452,7 +12452,7 @@ function allSettledDrain(L: Lowerer, call: ts.CallExpression, loc: SrcLoc): IrEx
       };
       // A record literal presents its fields exactly as the interned shape
       // declares them, so both arms are built from the shape's own list.
-      const litFor = (shapeId: string, fields: { name: string; type: IrType }[],
+      const litFor = (shapeId: string, fields: readonly { name: string; type: IrType }[],
         supply: (f: { name: string; type: IrType }) => IrExpr | null): IrExpr | null => {
         const out: { name: string; value: IrExpr }[] = [];
         for (const f of fields) {

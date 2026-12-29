@@ -267,7 +267,7 @@ export function unifyWidthShapes(L: Lowerer, functions: IrFunction[]): UnifyOutc
   const subst = (t: IrType): string => substKey(t, find, 0);
 
   const shapeOf = (id: string): IrRecordShape => L.shapes.get(id)!;
-  const ownFields = (id: string): { name: string; type: IrType }[] => shapeOf(id).fields;
+  const ownFields = (id: string): readonly { name: string; type: IrType }[] => shapeOf(id).fields;
   const orderOf = (id: string): string[] => {
     const s = shapeOf(id);
     return s.declaredOrder ?? s.fields.map((f) => f.name);

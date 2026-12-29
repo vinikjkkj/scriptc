@@ -16954,7 +16954,7 @@ export class Lowerer {
     // undefined-armed one matches when absent, so neither is required.
     {
       const order = dynCheckArmOrder(def, (id) => this.shapes.get(id));
-      const fieldsOf = (i: number): { name: string; type: IrType }[] => {
+      const fieldsOf = (i: number): readonly { name: string; type: IrType }[] => {
         const arm = def.arms[i]!;
         return arm.kind === "record" ? (this.shapes.get(arm.shapeId)?.fields ?? []) : [];
       };
