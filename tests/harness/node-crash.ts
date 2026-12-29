@@ -22,7 +22,7 @@ export const NODE_CRASH_MARK = "node-crash-rerun:";
  * process warnings (a row that adds an eleventh listener gets one, and a
  * crash after it was not rerun). Anything else (an assertion, a V8 FATAL, a
  * stack) is a message, and the run stands. */
-const HARNESS_LINE = /^(PORT \d+|\[driver-trace .*|\(node:\d+\) (\[\w+\] )?\w*Warning: .*|\(Use `node(\.exe)? --trace-[a-z-]+ \.\.\.` to show where the warning was created\))?\r?$/;
+const HARNESS_LINE = /^(PORT \d+|\[driver-trace .*|\(node:\d+\) (\[\w+\] )?\w*Warning: .*|Reparsing as ES module because .*|To eliminate this warning, add "type": "module" to .*|\(Use `node(\.exe)? --trace-[a-z-]+ \.\.\.` to show where the warning was created\))?\r?$/;
 
 export function isNodeCrash(
   exit: number | string | null,
@@ -77,7 +77,7 @@ export async function nodeStdout(args: string[], options: ExecFileOptions = {}, 
   type Ran = { exit: number | string | null; stdout: string; stderr: string };
   const run = (): Promise<Ran> =>
     new Promise((done) => {
-      execFile("node", args, { ...options, encoding: "utf8" }, (error, stdout, stderr) =>
+      execFile(process.execPath, args, { ...options, encoding: "utf8" }, (error, stdout, stderr) =>
         done({ exit: error === null ? 0 : (error.code ?? error.signal ?? null), stdout: String(stdout), stderr: String(stderr) }));
     });
   const ran = await rerunNodeCrash(`node ${args.join(" ")}`, run, (r) => isNodeCrash(r.exit, r.stderr), note);

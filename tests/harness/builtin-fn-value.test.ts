@@ -48,6 +48,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
+import { isNodeCrash, rerunNodeCrash } from "./node-crash.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixtureDir = join(repoRoot, "tests/fixtures/builtin-fn-value");
@@ -92,6 +93,10 @@ function run(cmd: string, args: string[], cwd: string): Promise<Run> {
     });
   });
 }
+
+/** run() for the Node oracle only: repeated when Node itself fast-fails (node-crash.ts). */
+const runNode = (args: string[], cwd: string): Promise<Run> =>
+  rerunNodeCrash(`node ${args.join(" ")}`, () => run(process.execPath, args, cwd), (r) => isNodeCrash(r.exitCode, r.stderr));
 
 /** Lays a fixture source down in its own directory with a tsconfig — NOT
  * under node_modules, where Node refuses to strip types and the Node lane
@@ -164,10 +169,10 @@ let memberNode: Run | null = null;
 beforeAll(async () => {
   workDir = mkdtempSync(join(tmpdir(), "scriptc-builtin-fn-value-"));
   pureDir = stage(workDir, "pure", readFileSync(join(fixtureDir, "pure.ts"), "utf8"));
-  pureNode = await run(process.execPath, [join(pureDir, "main.ts")], pureDir);
+  pureNode = await runNode([join(pureDir, "main.ts")], pureDir);
 
   memberDir = stage(workDir, "member", readFileSync(join(fixtureDir, "module-member.ts"), "utf8"));
-  memberNode = await run(process.execPath, [join(memberDir, "main.ts")], memberDir);
+  memberNode = await runNode([join(memberDir, "main.ts")], memberDir);
 
   origins = await startOrigins();
   fetchDir = stage(
@@ -177,7 +182,7 @@ beforeAll(async () => {
       .replaceAll("__HTTP__", origins.http)
       .replaceAll("__ALT__", origins.alt),
   );
-  fetchNode = await run(process.execPath, [join(fetchDir, "main.ts")], fetchDir);
+  fetchNode = await runNode([join(fetchDir, "main.ts")], fetchDir);
 }, 600_000);
 
 afterAll(() => {
@@ -383,7 +388,7 @@ describe("the boundary this feature stops at", () => {
           (built.diagnostics ?? []).map((d) => `${d.code}: ${d.message}`).join("\n"),
       ).toBe(true);
       const mine = await run(built.binaryPath!, [], dir);
-      const node = await run(process.execPath, [join(dir, "main.ts")], dir);
+      const node = await runNode([join(dir, "main.ts")], dir);
       expect(node.stdout.trim()).toBe("g 1");
       expect(mine.stdout, "a user function's .name must answer what Node answers").toBe(node.stdout);
     },
@@ -453,7 +458,7 @@ describe("the boundary this feature stops at", () => {
           (built.diagnostics ?? []).map((d) => `${d.code}: ${d.message}`).join("\n"),
       ).toBe(true);
       const mine = await run(built.binaryPath!, [], dir);
-      const node = await run(process.execPath, [join(dir, "main.ts")], dir);
+      const node = await runNode([join(dir, "main.ts")], dir);
       expect(node.stdout.trim(), "the Node lane must REJECT against a dead port").toBe(
         "rejected TypeError fetch failed",
       );
@@ -562,7 +567,7 @@ describe("the boundary this feature stops at", () => {
       ).toBe(userAnswer);
       // And Node's own answer for both, recorded so the divergence is
       // visible in the file rather than only in a report.
-      const node = await run(process.execPath, [join(dir, "main.ts")], dir);
+      const node = await runNode([join(dir, "main.ts")], dir);
       expect(node.stdout.trim()).toBe("false false");
       expect(mineRun.stdout.trim(), "and both now answer what Node answers").toBe("false false");
     },
@@ -598,7 +603,7 @@ describe("the boundary this feature stops at", () => {
           (built.diagnostics ?? []).map((d) => `${d.code}: ${d.message}`).join("\n"),
       ).toBe(true);
       const mine = await run(built.binaryPath!, [], dir);
-      const node = await run(process.execPath, [join(dir, "main.ts")], dir);
+      const node = await runNode([join(dir, "main.ts")], dir);
       expect(mine.stdout).toBe(node.stdout);
       expect(node.stdout.trim()).toBe("true false");
     },

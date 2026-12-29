@@ -67,6 +67,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
+import { isNodeCrash, rerunNodeCrash } from "./node-crash.js";
 
 const repoRoot = join(import.meta.dirname, "../..");
 const fixtureDir = join(repoRoot, "tests/fixtures/fetch-static");
@@ -140,6 +141,10 @@ function run(cmd: string, args: string[], cwd: string): Promise<Run> {
   });
 }
 
+/** run() for the Node oracle only: repeated when Node itself fast-fails (node-crash.ts). */
+const runNode = (args: string[], cwd: string): Promise<Run> =>
+  rerunNodeCrash(`node ${args.join(" ")}`, () => run(process.execPath, args, cwd), (r) => isNodeCrash(r.exitCode, r.stderr));
+
 let origins: Origins | null = null;
 let workDir = "";
 /** Node's answers — the ONLY expectation in this file. */
@@ -173,7 +178,7 @@ beforeAll(async () => {
       include: ["*.ts"],
     }),
   );
-  nodeRun = await run(process.execPath, [join(workDir, "main.ts")], workDir);
+  nodeRun = await runNode([join(workDir, "main.ts")], workDir);
   nodeErr = nodeRun.stderr;
 }, 600_000);
 
