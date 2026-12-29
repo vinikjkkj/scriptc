@@ -2568,6 +2568,9 @@ static unsigned scr_pace_events = 0;
 static bool scr_pace_counted = false; /* the current cluster already counted */
 /* LAB (SCR_LAB_QD_TRACE=1): at each pause, what the cluster before it cost: CPU, bytes read from sockets, Buffer and large string bytes allocated */
 static bool scr_pace_trace = false;
+/* LAB (SCR_LAB_ONE_RULE=1): the drop after a heap trim waits for the keep time too, and the quiet drop's wait counts from the program's last wake
+ * instead of from the last wake of any kind. */
+static bool scr_pace_one_rule = false;
 static size_t scr_pace_net0, scr_pace_ext0;
 static void scr_pace_report(void) {
   if (scr_pace_trace && scr_pace_active_ms != 0) fprintf(stderr, "[qd] cluster cpu=%.2f net=%zu ext=%zu\n", scr_pace_cpu_cluster_ms, scr_lab_net_in - scr_pace_net0, scr_cyc_ext_alloc - scr_pace_ext0);
@@ -2578,6 +2581,7 @@ static bool scr_pace_enabled(void) {
     const char *k = getenv("SCR_LAB_KEEP_MS");
     scr_pace_on = e != NULL && e[0] == '1';
     scr_pace_trace = getenv("SCR_LAB_QD_TRACE") != NULL;
+    scr_pace_one_rule = scr_pace_on != 0 && getenv("SCR_LAB_ONE_RULE") != NULL;
     if (k != NULL) scr_pace_keep_ms = (double)strtol(k, NULL, 10);
   }
   return scr_pace_on != 0;
@@ -4503,8 +4507,10 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       if (scr_exc_pending()) return false;
       now = scr_now_ms(); /* the pass took tens of milliseconds */
 #if defined(__linux__) && defined(__GLIBC__)
-      if (scr_rom_wanted()) scr_rom_drop(now);
-      else scr_text_drop_again(now);
+      if (!scr_pace_one_rule || scr_pace_keep_until(now) == 0) {
+        if (scr_rom_wanted()) scr_rom_drop(now);
+        else scr_text_drop_again(now);
+      }
 #endif
     }
 #ifdef SCR_LAYOUT_PROFILE
@@ -4551,6 +4557,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
 #if defined(__linux__) && defined(__GLIBC__)
     if (!quiet_pass && scr_rom_wanted()) {
       quiet_ms = scr_rom_quiet_ms();
+      if (scr_pace_one_rule) quiet_ms = scr_pace_active_ms + quiet_ms > now + 1.0 ? scr_pace_active_ms + quiet_ms - now : 1.0;
       double until = scr_pace_keep_until(now);
       if (until != 0 && until + 1.0 - now > quiet_ms) quiet_ms = until + 1.0 - now;
     }
@@ -4707,7 +4714,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       }
 #if defined(__linux__) && defined(__GLIBC__)
       if (scr_pace_keep_until(scr_now_ms()) == 0) {
-        if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
+        if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0 || (scr_pace_one_rule && scr_now_ms() - scr_pace_active_ms >= scr_rom_quiet_ms()))) scr_rom_drop(scr_now_ms());
         else scr_text_drop_again(scr_now_ms());
       }
 #endif
