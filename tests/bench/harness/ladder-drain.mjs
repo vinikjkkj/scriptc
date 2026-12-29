@@ -17,7 +17,17 @@ const code = `    {
         }
         console.log(\`@@LAT \${lat.join(',')}\`)
         console.log('@@MARK f60 end')
-        for (const gap of (process.env.LAB_GAPS || '100,500,1000,5000').split(',').map(Number)) {
+        if (process.env.LAB_F10) {
+            const first: number[] = []
+            for (let i = 0; i < 20; i += 1) {
+                await sleep(10000)
+                const t0 = performance.now()
+                await one(i)
+                first.push(Math.round((performance.now() - t0) * 100) / 100)
+            }
+            console.log(\`@@LAT10 \${first.join(',')}\`)
+        }
+        for (const gap of (process.env.LAB_GAPS || '100,500,1000,5000').split(',').map(Number).filter((g) => g > 0)) {
             console.log(\`@@MARK t\${gap} begin\`)
             const end = performance.now() + 60000
             let n = 0

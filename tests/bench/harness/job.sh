@@ -47,6 +47,11 @@ if [ -n "${DRAIN:-}" ]; then
     $BENCH_NODE "$BENCH_DIR/harness/ladder-drain.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
     if [ "${DRAIN_STAGE:-}" != run ]; then SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1; fi
     [ "${DRAIN_STAGE:-}" = build ] && exit 0
+    if [ -n "${WT_BASE_DIR:-}" ]; then
+      SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$BENCH_WORK/out/base" plain || exit 1
+      export LAB_BASE_BIN=$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin; chmod +x "$LAB_BASE_BIN"
+    fi
+    if [ -n "${BIGDB:-}" ]; then BENCH_NODE=$BENCH_NODE BENCH_WORK=$BENCH_WORK bash "$BENCH_DIR/harness/bigdb.sh"; exit $?; fi
     bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin"
     $BENCH_NODE "$BENCH_DIR/harness/drain.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"
   fi

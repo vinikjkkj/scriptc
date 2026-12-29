@@ -32,6 +32,7 @@ async function run(arm, cmd, args, extra, onPoint) {
       else if (l.startsWith('[romdrop]') || l.startsWith('[textdrop]')) (r.rom ??= []).push(`${win}:${((Date.now() - winAt) / 1000).toFixed(1)}`)
       else if (l.startsWith('[heaptrim] window')) { (r.trimlog[win] ??= []).push([Date.now() - winAt, Number(l.match(/ us=(\d+)/)?.[1] ?? 0), Number(l.match(/releasedKiB=(\d+)/)?.[1] ?? 0)]); const w = (r.trims[win] ??= { n: 0, us: 0, kb: 0 }); w.n++; w.us += Number(l.match(/ us=(\d+)/)?.[1] ?? 0); w.kb += Number(l.match(/releasedKiB=(\d+)/)?.[1] ?? 0) }
       else if ((l.startsWith('[wake]'))) { const k = l.slice(7); const w = (r.wakes[win] ??= {}); w[k] = (w[k] ?? 0) + 1 }
+      else if (l.startsWith('[sqlidle]')) { const k = /RELEASED$/.test(l) ? (l.endsWith('QUIET-RELEASED') ? 'quiet' : 'window') : 'kept'; const w = ((r.sql ??= {})[win] ??= {}); w[k] = (w[k] ?? 0) + 1 }
       else if (/error|timeout|walker/i.test(l)) console.log(`${l.slice(0, 200)} [${arm}]`)
     }
   })
@@ -62,6 +63,7 @@ async function run(arm, cmd, args, extra, onPoint) {
         onPoint?.(n, p)
       }, secs * 1000)
     } else if ((m = l.match(/^@@LAT (.*)/))) r.lat = m[1].split(',').map(Number)
+    else if ((m = l.match(/^@@LAT10 (.*)/))) console.log(`LAT10 ${arm} ${m[1]}`)
     else if (/^sent \d+ at/.test(l)) console.log(`${l} [${arm}]`)
   }
   p.stdout.on('data', (d) => { const lines = (tail + d.toString()).split('\n'); tail = lines.pop(); lines.forEach(seen) })
@@ -78,12 +80,16 @@ async function run(arm, cmd, args, extra, onPoint) {
   console.log(`PASS ${arm} ${Object.entries(r.passes ?? {}).map(([k, v]) => `${k}:n=${v.n}:us=${v.us}:max=${v.max}`).join(' ')}`)
   console.log(`CODE ${arm} code+rodata+libs KiB after traffic ${(r.code ?? []).join(' ')}`)
   console.log(`ROM ${arm} ${(r.rom ?? []).filter((x) => /grp2|after_/.test(x)).join(' ')}`)
+  console.log(`SQL ${arm} ${JSON.stringify(r.sql ?? {})}`)
+  console.log(`CPU ${arm} ${JSON.stringify(Object.fromEntries(Object.entries(r.cpu).filter(([k]) => /^(t\d+|f60)$/.test(k)).map(([k, v]) => [k, v.tick])))} avg_kib=${JSON.stringify(r.avg)}`)
   console.log(`run ${arm}: exit=${code} points=${Object.keys(r.points).length} lat=${r.lat.length}`)
   console.log(`RUN ${JSON.stringify({ ...r, points: Object.fromEntries(Object.entries(r.points).map(([k, v]) => [k, [v.rss, v.hwm]])) })}`)
   return r
 }
 const on = { SCR_IDLE_DRAIN: '1', SCR_IDLE_DRAIN_STAT: '1' }
-const ARMS = { off: { SCR_LAB_WEIGHT: '0' }, on: {} } // one binary: the weight pass off (main) | on
+const ARMS = process.env.LAB_ARMS === 'pair' ? { off: { LAB_BIN: process.env.LAB_BASE_BIN }, on: {} } // two binaries: main | candidate
+  : { off: { SCR_SQLITE_IDLE_RELEASE_MS: '0' }, on: {} } // one binary: the sqlite window release off | as shipped
+process.env.SCR_SQLITE_IDLE_STAT = '1'
 process.env.SCR_IDLE_COLLECT_STAT = '1'
 process.env.SCR_LAB_TRACE = '1'
 process.env.SCR_TEXT_DROP_STAT = '1' // when the read-only drop ran, and whether it did after traffic
@@ -91,7 +97,7 @@ process.env.SCR_HEAP_TRIM_STAT = '1' // both arms: the trim's own time
 const runs = []
 const names = Object.keys(ARMS)
 const REP = Number(process.env.REP || 0)
-for (let i = REP ? REP - 1 : 0; i < (REP || REPS); i++) for (const a of i % 2 ? [...names].reverse() : names) runs.push(await run(a, plain, [], ARMS[a]))
+for (let i = REP ? REP - 1 : 0; i < (REP || REPS); i++) for (const a of i % 2 ? [...names].reverse() : names) runs.push(await run(a, ARMS[a].LAB_BIN ?? plain, [], ARMS[a]))
 const syms = spawnSync('nm', ['-n', '--defined-only', plain], { maxBuffer: 1 << 28 }).stdout.toString().split('\n').map((l) => l.split(' ')).filter((f) => f.length === 3).map((f) => [parseInt(f[0], 16), f[2]])
 const base = syms.find((s) => s[1] === 'scr_loop_run')?.[0] ?? 0
 const nameOf = (a) => { let n = '?'; for (const [at, s] of syms) { if (at > a) break; n = s } return n }
