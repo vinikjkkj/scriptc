@@ -2739,14 +2739,17 @@ static double scr_rom_quiet_ms(void) { return SCR_IDLE_COLLECT_MS * (double)(1u 
 /* NO TEXT DROP IN THE FIRST TURNS AFTER A SILENCE. When a wake ends a silence that dropped everything, the text drop's interval and fault budget
  * are both long spent, so its tick dropped at the first seam, in the middle of the work the wake started, and that work faulted the same code
  * back in. The interval and the fault count start again at that wake instead: a program that goes quiet again drops everything as before, so
- * nothing more is resident in a silence. A program that turns out to be busy is not held: once its wakes have gone on for
- * SCR_IDLE_KEEP_BUSY_MS with no pause (the keep's own measure of load) the drop runs at once, and the interval goes on from there. Called
+ * nothing more is resident in a silence. A program that turns out to be busy is not held: once the keep would call it loaded (wakes going on for
+ * SCR_IDLE_KEEP_BUSY_MS with no pause, or more than SCR_IDLE_KEEP_BYTES_MAX read since the last one) the drop runs at once, and the interval
+ * goes on from there; a wake that is already over that is not held at all. Called
  * after scr_keep_seam and before the tick, with scr_rom_seam's own test of a wake. SCR_TEXT_DROP_HOLD=0 turns it off. */
 static void scr_rom_hold(double now) {
   static int on = -1;
   if (on < 0) on = scr_text_drop_env("SCR_TEXT_DROP_HOLD", true);
   if (!on || scr_td_state != 1 || scr_rom_own_wake || scr_rom_fresh) return;
+  bool loaded = now - scr_keep_busy_ms >= SCR_IDLE_KEEP_BUSY_MS || scr_net_bytes_in - scr_keep_bytes_at > SCR_IDLE_KEEP_BYTES_MAX;
   if (!scr_rom_dirty) {
+    if (loaded) return;
     scr_rom_held = true;
     scr_text_drop_last_ms = now;
     if (scr_td_faults != 0) {
@@ -2754,7 +2757,7 @@ static void scr_rom_hold(double now) {
       scr_td_next_check_ms = now + scr_td_check_ms;
     }
     scr_td_set_next();
-  } else if (scr_rom_held && now - scr_keep_busy_ms >= SCR_IDLE_KEEP_BUSY_MS) {
+  } else if (scr_rom_held && loaded) {
     scr_rom_held = false;
     if (scr_td_every != 0) {
       scr_text_drop_last_ms = now - (double)scr_td_every;
