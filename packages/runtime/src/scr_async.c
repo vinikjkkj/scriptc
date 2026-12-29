@@ -2552,6 +2552,11 @@ static size_t scr_rela_release(void) {
 static size_t scr_rela_released_kib; /* KiB of .rela.dyn released with the first drop (SCR_TEXT_DROP_STAT shows it) */
 
 static void scr_text_drop_run(double now, long flt);
+/* LAB refault: time of each quiet action (SCR_LAB_ACT=1) and a stand-in that maps back, at the next wake by a descriptor, the pages that were
+ * resident before a drop (SCR_LAB_POP=1). Not for landing. */
+static void scr_lab_record(void);
+static double scr_lab_t0(void);
+static void scr_lab_end(const char *what, double t0, size_t a, size_t b);
 static void scr_text_drop_tick(double now) {
   if (__builtin_expect(scr_td_state != 1, 0)) {
     if (scr_td_state == 2) return;
@@ -2586,7 +2591,10 @@ static void scr_text_drop_again(double now) {
 static void scr_text_drop_run(double now, long flt) {
   bool stat = scr_td_stat;
   size_t before = stat ? scr_text_scan(false) : 0;
+  scr_lab_record();
+  double lab0 = scr_lab_t0();
   size_t maps = scr_text_scan(true);
+  scr_lab_end("textdrop", lab0, maps, 0);
   scr_text_drop_last_ms = now;
   scr_text_drop_n++;
   if (scr_td_faults != 0) { scr_td_last_flt = flt != 0 ? flt : scr_text_minflt(); scr_td_next_check_ms = now + scr_td_check_ms; }
@@ -2672,13 +2680,110 @@ static double scr_rom_quiet_ms(void) { return SCR_IDLE_COLLECT_MS * (double)(1u 
 
 static void scr_rom_drop(double now) {
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+  scr_lab_record();
+  double lab0 = scr_lab_t0();
   (void)dl_iterate_phdr(scr_rom_object, &pg);
+  scr_lab_end("romdrop", lab0, 0, 0);
   scr_rom_dirty = false;
   scr_rom_fresh = true;
   scr_rom_dropped_ms = now;
   scr_text_drop_last_ms = now;
   if (scr_td_stat) fputs("[romdrop] drop\n", stderr); /* SCR_TEXT_DROP_STAT=1 */
   if (scr_td_faults != 0) scr_td_last_flt = scr_text_minflt();
+}
+
+#define SCR_LAB_SEGS 96
+static struct { uintptr_t lo, hi; uint64_t *bits; } scr_lab_seg[SCR_LAB_SEGS];
+static int scr_lab_nseg = 0, scr_lab_act = -1, scr_lab_pop_on = -1;
+static bool scr_lab_pending = false;
+
+static bool scr_lab_flag(int *c, const char *name) {
+  if (*c < 0) *c = scr_text_drop_env(name, false);
+  return *c != 0;
+}
+static double scr_lab_t0(void) {
+  if (!scr_lab_flag(&scr_lab_act, "SCR_LAB_ACT")) return 0;
+  struct timespec t = {0, 0};
+  (void)clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+  return (double)t.tv_sec * 1e6 + (double)t.tv_nsec / 1e3;
+}
+static void scr_lab_end(const char *what, double t0, size_t a, size_t b) {
+  if (!scr_lab_flag(&scr_lab_act, "SCR_LAB_ACT")) return;
+  char line[128];
+  int n = snprintf(line, sizeof line, "[labact] %s us=%.0f a=%zu b=%zu\n", what, scr_lab_t0() - t0, a, b);
+  if (n > 0) (void)!write(2, line, (size_t)n);
+}
+static int scr_lab_object(struct dl_phdr_info *o, size_t size, void *data) {
+  (void)size;
+  uintptr_t vdso = (uintptr_t)getauxval(AT_SYSINFO_EHDR), pg = *(const uintptr_t *)data;
+  uintptr_t relro_lo = 0, relro_hi = 0;
+  for (unsigned i = 0; i < o->dlpi_phnum; i++) {
+    const ElfW(Phdr) *ph = &o->dlpi_phdr[i];
+    uintptr_t lo = (uintptr_t)o->dlpi_addr + ph->p_vaddr;
+    if (ph->p_type == PT_LOAD && vdso >= lo && vdso < lo + ph->p_memsz) return 0;
+    if (ph->p_type == PT_GNU_RELRO) { relro_lo = lo; relro_hi = lo + ph->p_memsz; }
+  }
+  for (unsigned i = 0; i < o->dlpi_phnum && scr_lab_nseg < SCR_LAB_SEGS; i++) {
+    const ElfW(Phdr) *ph = &o->dlpi_phdr[i];
+    if (ph->p_type != PT_LOAD || (ph->p_flags & PF_W) != 0) continue;
+    uintptr_t lo = (uintptr_t)o->dlpi_addr + ph->p_vaddr, hi = lo + ph->p_filesz;
+    lo = (lo + pg - 1) & ~(pg - 1);
+    hi &= ~(pg - 1);
+    if (hi <= lo || (lo < relro_hi && hi > relro_lo)) continue;
+    scr_lab_seg[scr_lab_nseg].lo = lo;
+    scr_lab_seg[scr_lab_nseg].hi = hi;
+    scr_lab_seg[scr_lab_nseg].bits = calloc((hi - lo) / pg / 64 + 1, 8);
+    if (scr_lab_seg[scr_lab_nseg].bits != NULL) scr_lab_nseg++;
+  }
+  return 0;
+}
+/* The pages of the read-only segments this process has mapped now (/proc/self/pagemap, bit 63), added to the set. */
+static void scr_lab_record(void) {
+  if (!scr_lab_flag(&scr_lab_pop_on, "SCR_LAB_POP")) return;
+  double t0 = scr_lab_t0();
+  uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+  if (scr_lab_nseg == 0) (void)dl_iterate_phdr(scr_lab_object, &pg);
+  int fd = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return;
+  uint64_t e[512];
+  size_t present = 0, total = 0;
+  for (int s = 0; s < scr_lab_nseg; s++) {
+    size_t n = (scr_lab_seg[s].hi - scr_lab_seg[s].lo) / pg;
+    for (size_t at = 0; at < n; at += 512) {
+      size_t k = n - at < 512 ? n - at : 512;
+      if (pread(fd, e, k * 8, (off_t)((scr_lab_seg[s].lo / pg + at) * 8)) != (ssize_t)(k * 8)) break;
+      for (size_t j = 0; j < k; j++)
+        if (e[j] >> 63) { scr_lab_seg[s].bits[(at + j) / 64] |= (uint64_t)1 << ((at + j) % 64); present++; }
+    }
+    total += n;
+  }
+  close(fd);
+  scr_lab_pending = true;
+  scr_lab_end("record", t0, present, total);
+}
+static void scr_lab_populate(void) {
+  if (!scr_lab_pending) return;
+  scr_lab_pending = false;
+  double t0 = scr_lab_t0();
+  uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+  size_t calls = 0, pages = 0;
+  for (int s = 0; s < scr_lab_nseg; s++) {
+    size_t n = (scr_lab_seg[s].hi - scr_lab_seg[s].lo) / pg, from = 0;
+    bool in = false;
+    for (size_t i = 0; i <= n; i++) {
+      bool set = i < n && (scr_lab_seg[s].bits[i / 64] >> (i % 64) & 1);
+      if (set && !in) { from = i; in = true; }
+      else if (!set && in) {
+        if (madvise((void *)(scr_lab_seg[s].lo + from * pg), (i - from) * pg, 22 /* MADV_POPULATE_READ */) != 0) { scr_lab_pop_on = 0; return; }
+        calls++;
+        pages += i - from;
+        in = false;
+      }
+    }
+    memset(scr_lab_seg[s].bits, 0, (n / 64 + 1) * 8);
+  }
+  if (scr_td_faults != 0) scr_td_last_flt = scr_text_minflt();
+  scr_lab_end("populate", t0, calls, pages);
 }
 #endif /* __linux__ && __GLIBC__ */
 
@@ -2834,7 +2939,13 @@ static bool scr_heap_trim(double now) {
       before = scr_heap_commit_kib();
       clock_gettime(CLOCK_MONOTONIC, &t0);
     }
+#if defined(__linux__)
+    double lab0 = scr_lab_t0();
     malloc_trim(0);
+    scr_lab_end("trim", lab0, 0, 0);
+#else
+    malloc_trim(0);
+#endif
     if (gated) scr_heap_trim_ran(now, win, resident);
     if (stat) {
       clock_gettime(CLOCK_MONOTONIC, &t1);
@@ -4609,7 +4720,11 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
       }
       double wait = due > now ? due - now : 0;
       if (wait > 1e9) wait = 1e9; /* poll takes int ms */
+#if defined(__linux__) && defined(__GLIBC__)
+      if (poll(fds, (nfds_t)nfds, (int)(wait + 0.999)) > 0) scr_lab_populate();
+#else
       (void)poll(fds, (nfds_t)nfds, (int)(wait + 0.999));
+#endif
       /* Consume queued child-exit events NOW (zero-timeout drain) — an
        * unconsumed event keeps the kqueue fd readable and would turn the
        * next poll into a busy spin while other children still run. The
@@ -4631,7 +4746,13 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * short wait drops everything only while no drop has been refaulted soon; otherwise the text alone. */
     if (due == quiet_due && now >= quiet_due - 1.0) {
       if (quiet_pass) {
+#if defined(__linux__) && defined(__GLIBC__)
+        double lab0 = scr_lab_t0();
         scr_collect_cycles_quiet();
+        scr_lab_end("collect", lab0, 0, 0);
+#else
+        scr_collect_cycles_quiet();
+#endif
         if (scr_exc_pending()) return false;
       }
 #if defined(__linux__) && defined(__GLIBC__)
