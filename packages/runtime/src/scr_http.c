@@ -3961,7 +3961,7 @@ static void scr_http_idle_data(void *ctx, const char *buf, size_t n) {
   scr_http_idle_evict((ScrHttpIdle *)ctx); /* a server speaking on an idle connection */
 }
 
-static void scr_http_idle_gone(void *ctx) { (void)ctx; } /* PLANT */
+static void scr_http_idle_gone(void *ctx) { fprintf(stdout, "PLANT gone listed=%d\n", (int)((ScrHttpIdle *)ctx)->listed), fflush(stdout); } /* PLANT */
 
 static bool scr_http_idle_err(void *ctx, ScrStr *msg) {
   (void)msg;
@@ -3997,7 +3997,8 @@ static void scr_http_idle_add(ScrNetSocket *sock /*moves*/, ScrStr *key /*borrow
   for (const ScrHttpIdle *k = scr_http_idle; k != NULL; k = k->next) {
     if (k->key->len == key->len && memcmp(k->key->data, key->data, key->len) == 0) same++;
   }
-  if (same >= SCR_HTTP_IDLE_PER_NAME) { /* PLANT */
+  fprintf(stdout, "PLANT add destroyed=%d\n", (int)scr_net_sock_destroyed(sock)), fflush(stdout); 
+  if (same >= SCR_HTTP_IDLE_PER_NAME) {
     scr_net_sock_destroy(sock);
     scr_net_sock_release(sock);
     return;
@@ -4081,6 +4082,7 @@ static ScrNetSocket *scr_http_pool_take(const ScrStr *key) {
       scr_net_sock_release(scr_net_sock_ref(found));
     }
   }
+  fprintf(stdout, "PLANT take found=%d destroyed=%d\n", (int)(found != NULL), found != NULL ? (int)scr_net_sock_destroyed(found) : -1), fflush(stdout); 
   if (found != NULL) scr_http_idle_arm();
   return found;
 }
