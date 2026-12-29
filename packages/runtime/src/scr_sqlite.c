@@ -424,6 +424,39 @@ static int scr_sqlite_idle_stat(void) {
   return cached;
 }
 
+/* LAB: one line per connection per release window, with resident memory and the engine's cache before and after. */
+#include <fcntl.h>
+#include <time.h>
+#include <unistd.h>
+static long scr_lab_rss_kb(void) {
+#if defined(__linux__)
+  char b[96]; long size = 0, res = 0;
+  int f = open("/proc/self/statm", O_RDONLY);
+  if (f < 0) return -1;
+  ssize_t n = read(f, b, sizeof b - 1); close(f);
+  if (n <= 0) return -1;
+  b[n] = 0;
+  return sscanf(b, "%ld %ld", &size, &res) == 2 ? res * (sysconf(_SC_PAGESIZE) / 1024) : -1;
+#else
+  return -1;
+#endif
+}
+static void scr_lab_rel(ScrSqliteDb *d, double now, const char *what) {
+  int before = 0, after = 0, hi = 0, miss = 0;
+  struct timespec ts = {0};
+  clock_gettime(CLOCK_MONOTONIC, &ts);
+  long r0 = scr_lab_rss_kb();
+  sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_USED, &before, &hi, 0);
+  if (what == NULL) sqlite3_db_release_memory(d->h);
+  sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_USED, &after, &hi, 0);
+  sqlite3_db_status(d->h, SQLITE_DBSTATUS_CACHE_MISS, &miss, &hi, 0);
+  char b[256];
+  int n = snprintf(b, sizeof b, "LABCOLLECT before sqlrel t=%lld idle=%.0f %s cache=%d>%d rss_kb=%ld>%ld autocommit=%d miss=%d\n",
+                   (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000, now - d->last_use_ms, what ? what : "released",
+                   before, after, r0, scr_lab_rss_kb(), sqlite3_get_autocommit(d->h), miss);
+  if (n > 0 && write(2, b, (size_t)n) < 0) return;
+}
+
 int scr_sqlite_idle_release_all(double now, double win_ms, int *inuse) {
   ScrSqliteDb *d;
   int n = 0, busy = 0;
@@ -438,13 +471,14 @@ int scr_sqlite_idle_release_all(double now, double win_ms, int *inuse) {
      * none -- that count is the only evidence the stamp is being read. */
     if (now - d->last_use_ms < win_ms) {
       busy++;
+      scr_lab_rel(d, now, "kept");
       if (stat) {
         fprintf(stderr, "[sqlidle] db=%.*s idleMs=%.0f IN-USE, kept\n",
                 (int)d->name->len, d->name->data, now - d->last_use_ms);
       }
       continue;
     }
-    sqlite3_db_release_memory(d->h);
+    scr_lab_rel(d, now, NULL);
     n++;
     if (stat) {
       fprintf(stderr, "[sqlidle] db=%.*s idleMs=%.0f RELEASED\n",

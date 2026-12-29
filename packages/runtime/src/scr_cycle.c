@@ -2565,10 +2565,14 @@ static void scr_lab_sig(int sig) {
 }
 #if defined(__GLIBC__) /* LAB: the allocator's and the engine's own figures on SIGPWR; nothing is collected. Sent only while the program sleeps idle. */
 #include <malloc.h>
+#include <time.h>
 #include <stdlib.h>
 #include <string.h>
 static void scr_lab_mem_sig(int sig) {
   (void)sig;
+  { struct timespec ts = {0}; char t[64]; clock_gettime(CLOCK_MONOTONIC, &ts);
+    int k = snprintf(t, sizeof t, "LABCOLLECT before sample t=%lld\n", (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000);
+    if (k > 0 && write(2, t, (size_t)k) < 0) return; }
   struct mallinfo2 m = mallinfo2();
   char b[256];
   int n = snprintf(b, sizeof b, "LABMEM malloc arena=%zu mmapped=%zu inuse=%zu free=%zu top=%zu freechunks=%zu\n", m.arena, m.hblkhd, m.uordblks, m.fordblks, m.keepcost, m.ordblks);
