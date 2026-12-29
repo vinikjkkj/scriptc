@@ -149,6 +149,25 @@ jobs:
           fi
           if [[ $VITEST_ARGS == *" -t "* ]]; then pnpm exec vitest run "${VITEST_ARGS%% -t *}" -t "${VITEST_ARGS#* -t }"
           else pnpm exec vitest run $VITEST_ARGS; fi
+      # lab/cpucore-load: the heap-trim file ten times beside busy loops, then the statm row with the descriptor check broken on purpose
+      - name: Under load, then planted
+        if: (success() || failure()) && contains(inputs.flags, 'load') && matrix.os != 'windows-latest'
+        run: |
+          for i in $(seq $(( $(nproc) * 2 ))); do ( while :; do :; done ) & done
+          echo "busy loops: $(jobs -p | wc -l) on $(nproc) cpus"
+          pass=0; planted=0
+          for i in $(seq 10); do
+            if NO_COLOR=1 pnpm exec vitest run tests/harness/heap-trim.test.ts > run.log 2>&1; then pass=$((pass+1)); echo "LOAD run $i: green $(grep -E '^ *Tests ' run.log)"
+            else echo "LOAD run $i: RED"; cat run.log; fi
+          done
+          echo "LOAD-RESULT: $pass/10"
+          sed -i 's/bool ours = fstat(scr_statm_fd, &st) == 0.*;$/bool ours = true;/' packages/runtime/src/scr_async.c
+          [ "$(grep -c 'bool ours = true;' packages/runtime/src/scr_async.c)" = 1 ] || { echo "the defect was not planted"; kill $(jobs -p); exit 1; }
+          if NO_COLOR=1 pnpm exec vitest run tests/harness/heap-trim.test.ts -t "keeps one statm" > red.log 2>&1; then echo "PLANT-RESULT: green (bad)"; else echo "PLANT-RESULT: red"; planted=1; fi
+          cat red.log
+          git checkout -- packages/runtime/src/scr_async.c
+          kill $(jobs -p)
+          [ $pass = 10 ] && [ $planted = 1 ]
       - name: Order-parity baselines (additive)
         if: (success() || failure()) && contains(inputs.flags, 'baselines') && matrix.os != 'windows-latest'
         run: |
