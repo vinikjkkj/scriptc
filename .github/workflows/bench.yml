@@ -101,7 +101,7 @@ jobs:
             case "$v" in plain|census) ;; *) echo "unknown variant: $v"; exit 1 ;; esac
           done
           case "$BACKEND" in c|llvm) ;; *) echo "unknown backend: $BACKEND"; exit 1 ;; esac
-          case "$LAYOUT" in none|order) ;; *) echo "unknown layout: $LAYOUT"; exit 1 ;; esac
+          case "$LAYOUT" in none|order|pgotime) ;; *) echo "unknown layout: $LAYOUT"; exit 1 ;; esac
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
   bench:
