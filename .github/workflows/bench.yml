@@ -7,6 +7,10 @@ on:
         description: free text
         required: false
         default: ""
+      only:
+        description: "ring: the planted rings alone"
+        required: false
+        default: ""
 permissions:
   contents: read
 env:
@@ -36,6 +40,7 @@ jobs:
 
   build:
     name: build ${{ matrix.arm }}
+    if: inputs.only != 'ring'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -214,7 +219,7 @@ jobs:
   sum:
     name: paired summary
     needs: lane
-    if: always()
+    if: always() && inputs.only != 'ring'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
