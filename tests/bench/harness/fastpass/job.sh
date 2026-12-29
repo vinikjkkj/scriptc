@@ -8,7 +8,7 @@ H=$(cd "$(dirname "$0")" && pwd); . "$H/../env.sh"
 program=${1:?program}; kind=${2:?kind}
 BE=${BACKEND:-c}; O=$BENCH_WORK/fp; mkdir -p "$O"
 if [ "$kind" = split ]; then OUT=$O PAIRS=42 SMALL_PROGRAMS=hello SMALL_BACKENDS=$REP PROF=1 python3 "$H/small.py" 2>&1 | tee "$O/split.log"; exit "${PIPESTATUS[0]}"; fi
-if [ "$kind" = small ]; then OUT=$O python3 "$H/small.py" 2>&1 | tee "$O/small.log"; exit "${PIPESTATUS[0]}"; fi
+if [ "$kind" = small ]; then OUT=$O PAIRS=42 python3 "$H/small.py" 2>&1 | tee "$O/small.log"; exit "${PIPESTATUS[0]}"; fi
 if [ "$program" = rest ]; then
   R=$BENCH_WORK/rest; mkdir -p "$R"
   cp $BENCH_ROOT/tests/driver-rigs/{package.json,pnpm-lock.yaml,tsconfig.json} "$R/"
@@ -76,6 +76,12 @@ case "$kind" in
     FEONLY=1 SCRIPTC_CACHE_DIR=$O/cache0 node "${NODEF[@]}" --import "$H/preload.mjs" "$(cli "$WT_BASE")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/warm.bin" > "$O/warm.log" 2>&1
     echo "warm rc=$?"
     for a in "${arms[@]}"; do case $a in cand) one $a "$WT" ;; *) one $a "$WT_BASE" ;; esac; done ;;
+  check) # the memo check mode forced on (REP 1), then each planted stale answer (REP 2..6), each of which must fail
+    export SCRIPTC_NO_CACHE=1
+    modes=(1 plant:stdlib-global plant:json-override plant:accessor-slots plant:cjs-ts-file plant:require-spec)
+    m=${modes[$(( ${REP:-1} - 1 ))]}
+    FEONLY=1 SCRIPTC_CHECK_LOWER_MEMOS=$m node "${NODEF[@]}" --import "$H/preload.mjs" "$(cli "$WT")" build "$ENTRY" --provenance-sources "${EXTRA[@]}" --backend "$BE" -o "$O/x.bin" > "$O/check.log" 2>&1
+    echo "FPCHECK program=$program mode=$m rc=$? stale_lines=$(grep -c 'stale .* memo' "$O/check.log")"; grep '^RPPHASE' "$O/check.log"; grep -m2 'stale .* memo' "$O/check.log" | cut -c1-200; tail -3 "$O/check.log" | cut -c1-200 ;;
   hash) # emitted text only (needs the ledger in both trees): base, cand, and cand with the planted difference, which must change the hash
     export SCRIPTC_NO_CACHE=1 SCRIPTC_LAB_STOP=emit
     for a in base cand plant; do
