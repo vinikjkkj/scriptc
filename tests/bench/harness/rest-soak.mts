@@ -86,7 +86,10 @@ async function req(method: string, path: string, body?: unknown, poll = false, w
     const text = await r.text()
     if (!poll) { lat.push(performance.now() - t); requests++ }
     if (r.status !== want) throw new Error(`${method} ${path}: status ${r.status} ${text.slice(0, 300)}`)
-    try { return JSON.parse(text) } catch { return text }
+    /* the app answers {ok, result}: the route's own value is inside */
+    const j = JSON.parse(text)
+    if (j?.ok !== true || !('result' in j)) throw new Error(`${method} ${path}: not an {ok, result} answer: ${text.slice(0, 200)}`)
+    return j.result
 }
 const until = async (f: () => Promise<boolean> | boolean, ms: number, what: string) => { const t = Date.now(); while (!(await f())) { if (Date.now() - t > ms) throw new Error(`${what}: not within ${ms} ms`); await sleep(100) } }
 
