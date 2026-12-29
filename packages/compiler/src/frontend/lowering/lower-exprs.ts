@@ -15083,7 +15083,7 @@ export function lowerObjectLiteral(L: Lowerer, expr: ts.ObjectLiteralExpression)
         throw shapeMismatch(expr); // only optional (undefined-armed) and 'unknown' fields may be omitted
       }
     }
-    if (completedRequired && !fields.some((f) => f.name === "deviceJid")) console.error(`LABSTK ${shape.id} given ${fields.map((f) => f.name).join(",")} line ${expr.getSourceFile().getLineAndCharacterOfPosition(expr.getStart()).line + 1} ${new Error().stack!.split("\n").slice(2, 10).map((l) => l.trim().replace(/\(.*\/dist\//, "(")).join(" < ")}`);
+    if (completedRequired && !fields.some((f) => f.name === "deviceJid") && locOf(expr).file.endsWith("WaMobileCoordinator.ts") && (Error.stackTraceLimit = 60)) console.error(`LABSTK ${shape.id} given ${fields.map((f) => f.name).join(",")} line ${expr.getSourceFile().getLineAndCharacterOfPosition(expr.getStart()).line + 1} ${new Error().stack!.split("\n").slice(2, 40).map((l) => l.trim().replace(/\(.*\/dist\//, "(")).join(" < ")}`);
     if (completedRequired) L.requiredAbsentTargets.add(shape.id);
     // PRESENCE. Every property of a literal with no spread is written by
     // the source, so the literal can say which keys it owns: an entry the
