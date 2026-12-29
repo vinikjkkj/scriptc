@@ -340,22 +340,24 @@ void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
   if (got != NULL && cr_primitive(got)) cr_push(c, s, got);
   else {
     s->bad = 1;
+    static char fact[160];
     const char *why = "absent or not data";
     if (got != NULL) why = cr_kindname(got->kind);
     else if (v->kind == SCR_DYN_OBJINST) {
       const ScrDynClass *cls = v->v.inst.cls;
-      if (cls->vt) why = "class in a hierarchy";
-      else if (scr_dyn_objinst_props_table(v) != NULL) why = "instance has a property table";
-      else {
-        size_t rows = 0;
-        const ScrDynClassMember *row = NULL;
-        for (size_t i = 0; i < cls->nmembers; i++)
-          if (cls->members[i].len == name->len && memcmp(cls->members[i].name, name->data, name->len) == 0) {
-            rows++;
-            row = &cls->members[i];
-          }
-        why = rows == 0 ? "no member row" : rows > 1 ? "two member rows" : row->get == NULL ? "row without a get" : row->call != NULL ? "row with a call" : (row->accl & 1) != 0 ? "accessor row" : "get answered nothing";
-      }
+      const ScrDyn *tab = scr_dyn_objinst_props_table(v);
+      const ScrDynEntry *p = tab != NULL ? scr_dyn_props_find(tab, name->data, name->len) : NULL;
+      unsigned rows = 0;
+      int flags = 0;
+      for (size_t i = 0; i < cls->nmembers; i++)
+        if (cls->members[i].len == name->len && memcmp(cls->members[i].name, name->data, name->len) == 0) {
+          const ScrDynClassMember *m = &cls->members[i];
+          rows++;
+          flags = (m->get != NULL) | (m->call != NULL) << 1 | (m->value != NULL) << 2 | (m->accl & 1) << 3 | (m->enumerable == 4) << 4;
+        }
+      snprintf(fact, sizeof fact, "vt=%d table=%d len=%zu entry=%s/%s rows=%u flags=%d members=%zu", cls->vt ? 1 : 0, tab != NULL, tab != NULL ? tab->v.obj.len : 0,
+               p == NULL ? "none" : p->plain_prop ? "plain" : "row", p == NULL ? "-" : cr_kindname(p->value->kind), rows, flags, cls->nmembers);
+      why = fact;
     }
     cr_why_bad("field", (const char *)name->data, why);
   }
