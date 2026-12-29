@@ -61,6 +61,24 @@ const dbFiles = (pid) => {
   } catch {}
   return out
 }
+// LIFE_MAPS=1: every file mapping by path and permissions, and the runtime's own report of its drops
+const fileMaps = (pid) => {
+  const out = new Map()
+  let cur = null
+  try {
+    for (const l of readFileSync(`/proc/${pid}/smaps`, 'utf8').split('\n')) {
+      const h = /^[0-9a-f]+-[0-9a-f]+ (\S+) \S+ \S+ \S+\s*(.*)$/.exec(l)
+      if (h) {
+        cur = null
+        if (h[2].startsWith('/')) { const k = `${h[2]} ${h[1]}`; if (!out.has(k)) out.set(k, { rss: 0, pclean: 0, pdirty: 0, shared: 0, size: 0 }); cur = out.get(k) }
+        continue
+      }
+      const v = /^(Size|Rss|Private_Clean|Private_Dirty|Shared_Clean|Shared_Dirty):\s+(\d+)/.exec(l)
+      if (v && cur) cur[{ Size: 'size', Rss: 'rss', Private_Clean: 'pclean', Private_Dirty: 'pdirty', Shared_Clean: 'shared', Shared_Dirty: 'shared' }[v[1]]] += Number(v[2])
+    }
+  } catch {}
+  return out
+}
 const firstLine = (f) => { const b = Buffer.alloc(200), fd = openSync(f, 'r'); const n = readSync(fd, b, 0, 200, 0); closeSync(fd); return b.toString('utf8', 0, n).split('\n')[0] }
 // redis: the server's own call counts at every quiet point (the size of the prekey marking batch is hset and zrem per cycle)
 const redisStats = () => new Promise((resolve) => {
@@ -95,7 +113,7 @@ async function run(arm, cmd, env) {
   const started = Date.now()
   const p = spawn(cmd[0], cmd.slice(1), { cwd: TREE, env: { ...process.env, ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'] })
   let tail = '', err = '', shots = 0, snaps = 0, collected = '', nodeLine = '', busy = Promise.resolve(), errs = 0
-  let etail = '', parks = [], symbols = null, mems = []
+  let etail = '', parks = [], symbols = null, mems = [], textDrops = 0, romDrops = 0, lastText = '', atQuiet = [0, 0], fileBefore = NaN
   // the owners build's function at a load offset (LABPARK prints offsets of the frames' resume functions)
   const fnAt = (off) => {
     if (symbols === null) {
@@ -111,6 +129,8 @@ async function run(arm, cmd, env) {
     for (const l of elines) {
       if (l.startsWith('LABCOLLECT done')) collected = l
       else if (l.startsWith('LABMEM ')) mems.push(l)
+      else if (l.startsWith('[textdrop] ')) { textDrops++; lastText = l }
+      else if (l.startsWith('[romdrop] ')) romDrops++
       else if (l.startsWith('LABPARK ')) parks.push(l)
       else if (l.startsWith('LABCOLLECT before')) console.log(`LAB arm=${arm} ${l}`)
       else if (l) err = (err + l + '\n').slice(-4000)
@@ -127,9 +147,22 @@ async function run(arm, cmd, env) {
       if (!m) continue
       const cycle = Number(m[1])
       ;(counts[arm] ??= [])[cycle] = m[2]
+      const dropsAtQuiet = [textDrops, romDrops]
       busy = busy.then(async () => {
         await sleep(2500)
         const s = { ...proc(p.pid), ...(await redisStats()) }
+        if (process.env.LIFE_MAPS === '1' && arm === 'A') {
+          const maps = fileMaps(p.pid)
+          const file = [...maps.values()].reduce((t, m) => t + m.rss, 0)
+          s.filerss = file
+          s.textdrops = textDrops - dropsAtQuiet[0]
+          s.romdrops = romDrops - dropsAtQuiet[1]
+          if (cycle % 10 === 0 || Math.abs(file - fileBefore) >= 512) {
+            console.log(`MAPAT cycle=${cycle} file_rss=${file} text_drops_total=${textDrops} rom_drops_total=${romDrops} last: ${lastText}`)
+            for (const [k, m] of [...maps].sort((a, b) => b[1].rss - a[1].rss)) if (m.rss >= 32) console.log(`MAP|${cycle}|rss=${m.rss}|pclean=${m.pclean}|pdirty=${m.pdirty}|shared=${m.shared}|size=${m.size}|${k}`)
+          }
+          fileBefore = file
+        }
         if (process.env.LIFE_MEM === '1') {
           Object.assign(s, memMaps(p.pid), dbFiles(p.pid))
           if (arm === 'A') {
@@ -211,16 +244,16 @@ async function run(arm, cmd, env) {
 }
 const nodeCmd = [NODE, '--expose-gc', '--import', preload, '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]
 if (arms.includes('N')) await run('N', nodeCmd, {})
-if (arms.includes('A')) await run('A', [plain], { ...(process.env.LIFE_COLLECT_A === '1' ? { SCR_LAB_COLLECT: '1' } : {}), ...(process.env.LIFE_MEM === '1' ? { SCR_LAB_MEM: '1' } : {}) })
+if (arms.includes('A')) await run('A', [plain], { ...(process.env.LIFE_COLLECT_A === '1' ? { SCR_LAB_COLLECT: '1' } : {}), ...(process.env.LIFE_MEM === '1' ? { SCR_LAB_MEM: '1' } : {}), ...(process.env.LIFE_MAPS === '1' ? { SCR_TEXT_DROP_STAT: '1' } : {}) })
 if (arms.includes('C')) await run('C', ['env', `LD_PRELOAD=${so}`, `HS_ONLY=${basename(owners)}`, `HS_OUT=${dump}`, 'HS_SIG=1', ...(process.env.LIFE_HOLD === '1' ? ['HS_HOLD=1'] : []), 'SCR_CYCLE_ARENA=0', 'SCR_LAB_COLLECT=1', owners], {})
 
 // every arm must have delivered the same events at every quiet point, or a low number is lost messages
-for (const arm of ['A', 'C'].filter((a) => arms.includes(a))) {
+for (const arm of ['A', 'C'].filter((a) => arms.includes(a) && arms.includes('N'))) {
   const bad = (counts.N ?? []).findIndex((v, c) => v !== counts[arm]?.[c])
   console.log(`LIFECOUNT arm=${arm} vs=N cycles=${(counts[arm] ?? []).length}/${(counts.N ?? []).length} ${bad < 0 && (counts[arm] ?? []).length === (counts.N ?? []).length ? 'equal' : `DIFFER at cycle ${bad}: N[${counts.N?.[bad]}] ${arm}[${counts[arm]?.[bad]}]`} last=[${counts[arm]?.at(-1)}]`)
 }
 
-for (const arm of ['A', 'C'].filter((a) => arms.includes(a))) if (JSON.stringify(counts[arm]) !== JSON.stringify(counts.N)) voided.push(`arm ${arm}: events differ from Node's`)
+for (const arm of ['A', 'C'].filter((a) => arms.includes(a) && arms.includes('N'))) if (JSON.stringify(counts[arm]) !== JSON.stringify(counts.N)) voided.push(`arm ${arm}: events differ from Node's`)
 if (existsSync(`${out}/node-2.heapsnapshot`)) {
   const r = spawnSync('python3', [`${ROOT}/harness/nodediff.py`, `${out}/node-1.heapsnapshot`, `${out}/node-2.heapsnapshot`], { maxBuffer: 1 << 28, env: { ...process.env, LIFE_DCYCLES: String(snapB - snapA) } })
   console.log(`\n=== NODE HEAP cycle ${snapA} to ${snapB}\n` + r.stdout.toString() + r.stderr.toString().slice(-2000))
