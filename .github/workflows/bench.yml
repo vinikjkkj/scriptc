@@ -66,6 +66,14 @@ jobs:
           path: bench-work/out/*.bin
           if-no-files-found: error
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: diag-kept-c
+          path: bench-work/out/kept-c.tar.gz
+          if-no-files-found: ignore
+          retention-days: 3
+
   run:
     needs: build
     name: diag node=${{ matrix.node }} rep ${{ matrix.rep }}

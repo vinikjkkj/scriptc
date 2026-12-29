@@ -9,6 +9,7 @@ if [ "$mode" = build ]; then
   if [ "$program" = rest ]; then
     bash "$BENCH_DIR/harness/rest-build.sh" c "$O/rest" || { tail -40 "$O"/rest/*.build.log; exit 1; }
     cp -r "$O/rest" "$O/patched"
+    tar czf "$O/kept-c.tar.gz" -C "$O/rest" --exclude='*.bin' .
     python3 "$BENCH_DIR/harness/queuehw_rest.py" "$O/patched" c
     k=$(ls "$O"/patched/*.keep.json | head -1)
     ( cd "$BENCH_WORK/rest" && "$BENCH_NODE" --max-old-space-size=12288 "$SCC_CLI" build "$k" --from-kept -o "$O/rest.bin" )
