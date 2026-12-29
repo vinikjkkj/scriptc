@@ -2714,10 +2714,46 @@ static void scr_text_drop_again(double now) {
   if (scr_td_state == 1 && scr_text_drop_first_done) scr_text_drop_run(now, 0);
 }
 
+/* LAB (price arm, not for landing): SCR_LAB_CAP_KB=N. With no 128 bytes read since the last drop (a silence), a drop waits until the
+ * process is N KiB more resident than it was right after that drop. */
+static size_t scr_lab_after = 0, scr_lab_net = 0;
+static long scr_lab_cap(void) {
+  static long cap = -1;
+  if (cap < 0) { const char *e = getenv("SCR_LAB_CAP_KB"); cap = e == NULL ? 0 : strtol(e, NULL, 10); }
+  return cap;
+}
+static size_t scr_lab_rss_kib(void) {
+  char buf[128];
+  ssize_t n = scr_statm_read(buf, sizeof buf - 1);
+  if (n <= 0) return 0;
+  buf[n] = '\0';
+  const char *q = strchr(buf, ' ');
+  return q == NULL ? 0 : (size_t)strtoul(q + 1, NULL, 10) * ((size_t)sysconf(_SC_PAGESIZE) / 1024u);
+}
+static bool scr_lab_skip(void) {
+  if (scr_lab_cap() <= 0 || scr_lab_after == 0 || scr_net_bytes_in - scr_lab_net >= 128u) return false;
+  if (scr_lab_rss_kib() >= scr_lab_after + (size_t)scr_lab_cap()) return false;
+  fputs("[labcap] skip\n", stderr);
+  return true;
+}
+static void scr_lab_done(void) {
+  if (scr_lab_cap() <= 0) return;
+  scr_lab_after = scr_lab_rss_kib();
+  scr_lab_net = scr_net_bytes_in;
+  fputs("[labcap] drop\n", stderr);
+}
+
 static void scr_text_drop_run(double now, long flt) {
   bool stat = scr_td_stat;
+  if (scr_lab_skip()) {
+    scr_text_drop_last_ms = now;
+    if (scr_td_faults != 0) { scr_td_last_flt = flt != 0 ? flt : scr_text_minflt(); scr_td_next_check_ms = now + scr_td_check_ms; }
+    scr_td_set_next();
+    return;
+  }
   size_t before = stat ? scr_text_scan() : 0;
   size_t maps = scr_text_release();
+  scr_lab_done();
   scr_text_drop_last_ms = now;
   scr_rom_held = false;
   scr_text_drop_n++;
@@ -2834,7 +2870,13 @@ static void scr_rom_hold(double now) {
 
 static void scr_rom_drop(double now) {
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
+  if (scr_lab_skip()) {
+    scr_rom_dirty = false;
+    scr_rom_held = false;
+    return;
+  }
   (void)dl_iterate_phdr(scr_rom_object, &pg);
+  scr_lab_done();
   scr_rom_dirty = false;
   scr_rom_held = false;
   scr_rom_fresh = true;
