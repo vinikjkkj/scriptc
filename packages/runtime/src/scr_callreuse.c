@@ -181,7 +181,7 @@ static const ScrDynClassMember *cr_row(const ScrDynClass *cls, const ScrStr *nam
     }
     row = m;
   }
-  if (row != NULL && (row->get == NULL || row->call != NULL || row->value != NULL || (row->accl & 1) != 0)) row = NULL;
+  if (row != NULL && (row->get == NULL || row->call != NULL || row->value != NULL)) row = NULL;
   if (name->rc == SCR_STR_IMMORTAL) {
     memo[next].cls = cls;
     memo[next].name = name;
@@ -195,8 +195,7 @@ static const ScrDynClassMember *cr_row(const ScrDynClass *cls, const ScrStr *nam
 static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
   if (v->kind == SCR_DYN_OBJ) {
     if (v->rc == SIZE_MAX) return NULL;
-    ScrDyn *m = scr_dyn_obj_get(v, name->data, name->len);
-    return m != NULL ? scr_dyn_retain(m) : NULL;
+    return scr_dyn_obj_key_get((ScrDyn *)v, name->data, name->len);
   }
   if (v->kind != SCR_DYN_OBJINST) return NULL;
   const ScrDynClass *cls = v->v.inst.cls;
