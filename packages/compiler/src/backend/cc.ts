@@ -1123,15 +1123,18 @@ export async function layoutLinkOrderingAvailable(): Promise<boolean> {
   return (await detectLayoutLinkKind(resolveCc())) !== null;
 }
 
-async function layoutLinkArgs(driver: { argv: readonly string[] }, orderPath: string | undefined, outPath: string, programFiles: readonly string[]): Promise<string[]> {
-  if (orderPath === undefined) return [];
+/** The link line's part of an ordered build: `args`, and `file`, the ordering file among them (its bytes belong in the binary cache key: the path alone does
+ * not say what is in it). */
+async function layoutLinkArgs(driver: { argv: readonly string[] }, orderPath: string | undefined, outPath: string, programFiles: readonly string[]): Promise<{ args: string[]; file: string | null }> {
+  const none = { args: [], file: null };
+  if (orderPath === undefined) return none;
   // SCRIPTC_LAYOUT_LINK_ORDER=0: emission order only (the knob the tests use to prove the emitters' order does not lean on the linker).
-  if (process.env["SCRIPTC_LAYOUT_LINK_ORDER"] === "0") return [];
+  if (process.env["SCRIPTC_LAYOUT_LINK_ORDER"] === "0") return none;
   const found = await detectLayoutLinkKind(driver);
-  if (found === null) return [];
+  if (found === null) return none;
   const order = parseLayoutOrder(await readFile(orderPath, "utf8"));
   const names = [...order.rank.keys()];
-  if (names.length === 0) return [];
+  if (names.length === 0) return none;
   // The string literals the ranked functions (and the data tables) use go first among the program's .rodata sections, so the 64 KiB fault-around windows of the section
   // are not all touched (layout-order.ts, data literals). Read from the emitted program text; a failure here only costs the data ordering.
   let lits: string[] = [];
@@ -1145,11 +1148,11 @@ async function layoutLinkArgs(driver: { argv: readonly string[] }, orderPath: st
     const file = `${outPath}.layout.ld`;
     const data = lits.length === 0 ? "" : `.rodata : {\n${lits.map((n) => `  *(.rodata.${n})`).join("\n")}\n}\n`;
     await writeFile(file, `.text : {\n${names.map((n) => `  *(.text.${n} .text.unlikely.${n} .text.hot.${n} .text.startup.${n})`).join("\n")}\n}\n${data}`);
-    return [`-Wl,--section-ordering-file=${file}`];
+    return { args: [`-Wl,--section-ordering-file=${file}`], file };
   }
   const file = `${outPath}.layout.sym`;
   await writeFile(file, `${[...names, ...lits].join("\n")}\n`);
-  return [...(found.lld ? ["-fuse-ld=lld"] : []), `-Wl,--symbol-ordering-file=${file}`];
+  return { args: [...(found.lld ? ["-fuse-ld=lld"] : []), `-Wl,--symbol-ordering-file=${file}`], file };
 }
 
 /** The objcopy a lld-linked (ordered) build clears the merge flag with, or null. Detected once; llvm-objcopy is the fallback. */
@@ -2888,7 +2891,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     curlFetch && driver.target !== null ? await ensureCurlStub(driver) : null;
   const layoutLink = await layoutLinkArgs(driver, opts.layoutOrder, opts.outPath, [opts.cPath, ...(opts.programUnits ?? [])]);
   // The lld lane (an ordered build linked by ld.lld): the objects it links carry no merge flag, so lld keeps their strings in input order.
-  const stripTool = layoutLink.includes("-fuse-ld=lld") && process.env["SCRIPTC_KEEP_STRING_MERGE"] !== "1" ? await objcopyTool() : null;
+  const stripTool = layoutLink.args.includes("-fuse-ld=lld") && process.env["SCRIPTC_KEEP_STRING_MERGE"] !== "1" ? await objcopyTool() : null;
   // rt() maps each runtime source's path on the command line: identity for
   // the historical single invocation, cached-.o substitution on cache misses.
   const buildArgs = (rt: (path: string) => string, pu: (path: string) => string = (p) => p): string[] => [
@@ -3246,7 +3249,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(opts.linkInputs ?? []),
     ...(opts.systemLibraries ?? []).map((name) => `-l${name}`),
     ...gcSectionsLinkArgs(driver),
-    ...layoutLink,
+    ...layoutLink.args,
     // glibc keeps libm separate from libc. This must trail the generated
     // program and every native FFI input because GNU ld resolves archives
     // from left to right.
@@ -3406,8 +3409,10 @@ export async function compileC(opts: CcOptions): Promise<void> {
     : a === opts.outPath ? "<out>"
     : unitSet.has(a) ? "<program.part.c>"
     : a === icuFile ? "<icu.c>"
+    : layoutLink.file !== null && a.endsWith(layoutLink.file) ? a.slice(0, -layoutLink.file.length) + "<layout>"
     : a,
   );
+  const layoutBytes = layoutLink.file === null ? null : await readFile(layoutLink.file);
   const key = createHash("sha256")
     .update("bin-v1\0")
     // The driver spelling joins the version string: `zig cc --version`
@@ -3435,6 +3440,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
   // the guard keeps an ordinary build's key byte-for-byte historical.
   if (profFlavor() !== "") key.update("\0prof\0").update(profFlavor());
   if (stripTool !== null) key.update("\0strmerge\0");
+  if (layoutBytes !== null) key.update("\0layout-file\0").update(layoutBytes);
   // The coverage flag is a compile-only flag the command line above does not spell.
   if (opts.layoutProfile) key.update("\0layoutcov\0");
   // The shared header and the other units of a split program. Every byte

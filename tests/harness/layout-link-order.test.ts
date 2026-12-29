@@ -74,6 +74,19 @@ console.log(ra(20), rb(20), rc(20));
   });
 
   for (const backend of ["c", "llvm"]) {
+    test(`an order file edited in place, same output path, is not served the previous binary, ${backend}`, { timeout: 900_000 }, () => {
+      const bin = join(dir, `same.${backend}`);
+      const file = join(dir, `same.${backend}.txt`);
+      for (const names of [["ra", "rb", "rc"], ["rc", "rb", "ra"]]) {
+        writeFileSync(file, names.map((n) => `sc_f_${n}\n`).join(""));
+        const r = run(["build", entry, "--backend", backend, "--layout-order", file, "-o", bin]);
+        expect(r.status, r.stderr).toBe(0);
+        expect(placed(bin)).toBe(names.map((n) => `sc_f_${n}`).join(" "));
+      }
+    });
+  }
+
+  for (const backend of ["c", "llvm"]) {
     test(`an order edit hits the early cache and the binary follows the file, ${backend}`, { timeout: 900_000 }, () => {
       const plain = join(dir, `plain.${backend}`);
       let r = run(["build", entry, "--backend", backend, "--no-layout-order", "-o", plain]);
