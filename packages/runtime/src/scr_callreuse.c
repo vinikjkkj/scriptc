@@ -223,7 +223,7 @@ static bool cr_fn_reusable(const ScrClosure *c) {
   if ((c->w & 3u) != 0) return false; /* own properties, a prototype, or an adapter's shared table */
   if (c->rc == SIZE_MAX) return true; /* one object in compiled code already */
   const ScrCrFn *f = cr_lookup(c->fn);
-  if (f == NULL || (f->flags & SCR_CR_PURE) == 0) return false;
+  if (f == NULL) return false;
   const size_t n = scr_closure_ncaps(c);
   if (n > 64) return false;
   for (size_t i = 0; i < n; i++) {
