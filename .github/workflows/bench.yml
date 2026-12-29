@@ -10,6 +10,10 @@ on:
         description: "true: one short job per program"
         required: false
         default: ''
+      data:
+        description: "true: compare what the drain leaves in the store, and count writes at a slow pace"
+        required: false
+        default: ''
       tag:
         required: false
         default: ''
@@ -25,7 +29,7 @@ permissions:
   actions: read
 jobs:
   run:
-    if: ${{ inputs.ledger != 'true' }}
+    if: ${{ inputs.ledger != 'true' && inputs.data != 'true' }}
     name: ${{ matrix.program }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -239,3 +243,66 @@ jobs:
         with:
           path: all
       - run: python3 -I tests/bench/harness/led-flood.py all
+  data:
+    if: ${{ inputs.data == 'true' }}
+    name: data ${{ matrix.program }} ${{ matrix.mode }} ${{ matrix.size }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(inputs.programs) }}
+        mode: [full, paced]
+        size: [32, 1]
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - run: lscpu | grep -E 'Model name|^CPU\(s\)' || true
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: benchsrc/.node-version
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Binary of main b1d875652d (built by an earlier run, docs/builds.md)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash benchsrc/tests/bench/harness/fetch-bin.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl"
+      - name: Compare
+        working-directory: benchsrc
+        env:
+          LAB_DRIVER: flood-data.mjs
+          LAB_SIZE: ${{ matrix.size }}
+          LAB_ARMS: ${{ matrix.mode == 'full' && 'ours,node,ours-aa,node-drop' || 'ours,node' }}
+          LAB_TOTAL: ${{ matrix.mode == 'full' && '20000' || '90' }}
+          LAB_WARM_FRAMES: ${{ matrix.mode == 'full' && '4000' || '10' }}
+          LAB_PACE_MS: ${{ matrix.mode == 'paced' && '1000' || '' }}
+        run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"

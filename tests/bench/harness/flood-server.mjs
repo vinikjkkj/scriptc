@@ -56,7 +56,8 @@ function labFlood(group: string): void {
                 if (group) await handlePeerSendGroupConversation({ peerId, groupJid: group, text: 'flood ' + pushed })
                 else await handlePeerSendConversationReal({ peerId, text: 'flood ' + pushed })
                 pushed += 1
-                await new Promise((r) => setImmediate(r))
+                const pace = Number(process.env.LAB_PACE_MS || '0')
+                await new Promise((r) => (pace ? setTimeout(r, pace) : setImmediate(r)))
             }
         } catch (e) {
             err = String(e).replace(/\\s+/g, '_').slice(0, 160)

@@ -15,5 +15,10 @@ bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
 if [ -n "${LAB_PLANT_N:-}" ]; then "$BENCH_NODE" "$BENCH_DIR/harness/ladder-plant.mjs" "$TREE/packages/fake-server/bench-messaging-$store"; fi
 "$BENCH_NODE" "$BENCH_DIR/harness/flood-server.mjs" "$TREE/packages/fake-server/bench-messaging-$store"
 export PLAIN_BIN=$bin
+if [ -n "${LAB_DRIVER:-}" ]; then
+  if [ "$store" = redis ]; then "$BENCH_NODE" "$BENCH_DIR/harness/ladder-drop.mjs" "$TREE"; fi
+  "$BENCH_NODE" "$BENCH_DIR/harness/$LAB_DRIVER" "$program" 2>&1 | tee "$BENCH_WORK/result/result.txt"
+  exit ${PIPESTATUS[0]}
+fi
 "$BENCH_NODE" "$BENCH_DIR/harness/flood-msg.mjs" "$program" 2>&1 | tee "$BENCH_WORK/result/result.txt"
 exit ${PIPESTATUS[0]}
