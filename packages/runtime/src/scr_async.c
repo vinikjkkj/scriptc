@@ -2198,6 +2198,7 @@ static unsigned long long scr_heap_trims = 0;
  * this turn ran to the trim's own deadline or the loop's default one with nothing to deliver. */
 static double scr_heap_trim_tail_ms = 0;
 static bool scr_heap_trim_quiet = false;
+size_t scr_net_bytes_in = 0; /* outside every platform guard: scr_net.c adds to it */
 
 static size_t scr_heap_trim_ms(void) {
   static bool once = false;
@@ -2552,6 +2553,59 @@ static size_t scr_rela_release(void) {
 static size_t scr_rela_released_kib; /* KiB of .rela.dyn released with the first drop (SCR_TEXT_DROP_STAT shows it) */
 
 static void scr_text_drop_run(double now, long flt);
+
+/* -- Keeping the code between paced events ------------------------------------------------------------------------------
+ * A connected program fed one message every second or so paid each drop back in page faults between two messages. While such events keep coming
+ * neither drop runs; SCR_IDLE_KEEP_MS after the last one everything behaves as without this, so a program that goes silent ends where it did.
+ * That constant is the longest gap for which the code is kept.
+ * An EVENT is what follows a pause of SCR_IDLE_KEEP_PAUSE_MS or more in the program's wakes and reads at least SCR_IDLE_KEEP_BYTES from stream
+ * sockets (after TLS): a timer reads nothing and a keepalive reply a few tens of bytes, so neither counts; the runtime's own wakes are not
+ * looked at. SCR_IDLE_KEEP_EVENTS in a row are needed, so startup drops as before.
+ * The keep is for a program that sleeps between messages: once its wakes go on for SCR_IDLE_KEEP_BUSY_MS with no such pause, it is under load,
+ * the keep ends there and the count starts again from none, so the drops run while the heap climbs to its peak. A message is served in tens of
+ * milliseconds, so the limit leaves room for a machine several times slower; one that takes longer (a slow machine, a large body) only ends the
+ * keep, which is the behaviour without it. SCR_IDLE_KEEP=0 turns it off. */
+#define SCR_IDLE_KEEP_MS 2000.0
+#define SCR_IDLE_KEEP_PAUSE_MS 200.0
+#define SCR_IDLE_KEEP_BUSY_MS 300.0
+#define SCR_IDLE_KEEP_BYTES 128u
+#define SCR_IDLE_KEEP_EVENTS 3u
+static double scr_keep_wake_ms = 0, scr_keep_event_ms = 0; /* the program's last wake, the last event */
+static double scr_keep_busy_ms = 0;                        /* the program's first wake after its last pause */
+static unsigned scr_keep_events = 0;                       /* events in a row, up to SCR_IDLE_KEEP_EVENTS */
+static bool scr_keep_counted = false;                      /* what follows the last pause is already counted */
+static size_t scr_keep_bytes_at = 0, scr_keep_bytes_seen = 0; /* scr_net_bytes_in before the last pause, and at the program's last wake */
+
+/* Every seam. The loop reads its sockets before the seam of the same turn, so what was read before a pause is the count of the wake before it. */
+static void scr_keep_seam(double now, bool own) {
+  if (own) return;
+  if (scr_keep_wake_ms == 0 || now - scr_keep_wake_ms >= SCR_IDLE_KEEP_PAUSE_MS) {
+    scr_keep_counted = false;
+    scr_keep_bytes_at = scr_keep_bytes_seen;
+    scr_keep_busy_ms = now;
+  }
+  scr_keep_wake_ms = now;
+  scr_keep_bytes_seen = scr_net_bytes_in;
+  if (now - scr_keep_busy_ms >= SCR_IDLE_KEEP_BUSY_MS) {
+    scr_keep_events = 0;
+    return;
+  }
+  if (scr_keep_counted || scr_net_bytes_in - scr_keep_bytes_at < SCR_IDLE_KEEP_BYTES) return;
+  scr_keep_counted = true;
+  if (now - scr_keep_event_ms > SCR_IDLE_KEEP_MS) scr_keep_events = 0;
+  if (scr_keep_events < SCR_IDLE_KEEP_EVENTS) scr_keep_events++;
+  scr_keep_event_ms = now;
+}
+
+/* The time until which the code is kept, or 0 when it is not. */
+static double scr_keep_until(double now) {
+  static int on = -1;
+  if (on < 0) on = scr_text_drop_env("SCR_IDLE_KEEP", true);
+  if (!on || scr_keep_events < SCR_IDLE_KEEP_EVENTS) return 0;
+  double until = scr_keep_event_ms + SCR_IDLE_KEEP_MS;
+  return until > now ? until : 0;
+}
+
 static void scr_text_drop_tick(double now) {
   if (__builtin_expect(scr_td_state != 1, 0)) {
     if (scr_td_state == 2) return;
@@ -2559,6 +2613,7 @@ static void scr_text_drop_tick(double now) {
     if (scr_td_state == 2) return;
   }
   if (now < scr_td_next_ms) return; /* the whole per-turn cost while live */
+  if (scr_text_drop_first_done && scr_keep_until(now) != 0) return;
   long flt = 0;
   if (!scr_text_drop_first_done) {
     if (scr_text_drop_first_ms == 0) { scr_text_drop_first_ms = now; scr_td_next_ms = now + (double)SCR_TEXT_DROP_AFTER_MS; return; }
@@ -2613,7 +2668,7 @@ static void scr_text_drop_run(double now, long flt) {
  * SCR_IDLE_COLLECT_MS, every load segment without PF_W of every loaded object is dropped, the code included (which also covers a text drop
  * that the interval skipped just before a long sleep). A segment without PF_W was never written and never relocated, so DONTNEED only costs
  * a fault from the page cache; an object with text relocations and the vDSO are left alone. This lowers RSS, not system memory: the pages
- * stay in the page cache. It never fires under load (the loop is not quiet), and a drop that is woken within SCR_ROM_SOON_MS doubles the
+ * stay in the page cache. It never fires under load (the loop is not quiet) nor between paced events (above), and a drop that is woken within SCR_ROM_SOON_MS doubles the
  * quiet time of the next one, up to 16 times (1.6 s), so traffic more often than that stops paying the refault and slower traffic still drops between messages. SCR_IDLE_ROM=0 turns it off. */
 #define SCR_ROM_SHIFT_MAX 4u
 #define SCR_ROM_SOON_MS 2000.0
@@ -4444,6 +4499,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     { extern void scr_layout_prof_idle(double now); scr_layout_prof_idle(now); } /* a new recording window when one is due */
 #endif
 #if defined(__linux__) && defined(__GLIBC__)
+    scr_keep_seam(now, scr_rom_own_wake || scr_rom_fresh); /* before the tick: the event that starts the keep is not followed by a drop */
     scr_text_drop_tick(now);
     scr_rom_seam(now);
 #endif
@@ -4482,7 +4538,11 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     bool quiet_pass = scr_collect_cycles_quiet_wanted();
     double quiet_ms = quiet_pass ? SCR_IDLE_COLLECT_MS : 0;
 #if defined(__linux__) && defined(__GLIBC__)
-    if (!quiet_pass && scr_rom_wanted()) quiet_ms = scr_rom_quiet_ms();
+    if (!quiet_pass && scr_rom_wanted()) {
+      quiet_ms = scr_rom_quiet_ms();
+      double until = scr_keep_until(now);
+      if (until != 0 && until + 1.0 - now > quiet_ms) quiet_ms = until + 1.0 - now;
+    }
 #endif
     if (quiet_ms > 0 && due > now + quiet_ms) due = quiet_due = now + quiet_ms;
     if (io) {
@@ -4635,8 +4695,10 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         if (scr_exc_pending()) return false;
       }
 #if defined(__linux__) && defined(__GLIBC__)
-      if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
-      else scr_text_drop_again(scr_now_ms());
+      if (scr_keep_until(scr_now_ms()) == 0) {
+        if (scr_rom_wanted() && (!quiet_pass || scr_rom_shift == 0)) scr_rom_drop(scr_now_ms());
+        else scr_text_drop_again(scr_now_ms());
+      }
 #endif
     }
     /* Slept to the end of an idle deadline: no descriptor woke it, no cap shortened it, no timer is due. */

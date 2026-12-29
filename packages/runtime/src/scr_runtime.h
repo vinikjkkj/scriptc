@@ -725,6 +725,7 @@ void scr_cyc_free(void *obj); /* frees the block, header included */
  * re-retained candidate is certainly not garbage). */
 void scr_cyc_on_release(void *obj);
 extern size_t scr_cyc_ext_alloc; /* bytes of Buffer and large string storage ever allocated: part of the collector's growth test */
+extern size_t scr_net_bytes_in;  /* bytes ever read from stream sockets: tells messages from keepalives (scr_async.c) */
 extern size_t scr_cyc_backoff;   /* how many times longer the next pass waits; a closed socket puts it back to 1 */
 void scr_cyc_on_dead(void *obj);
 static inline void scr_cyc_mark_live(void *obj) {
