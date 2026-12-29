@@ -245,7 +245,17 @@ const ZLIB_VERSION = "1.3.1";
  * re-keys the object cache; the source itself must be re-fetched. */
 const SQLITE_VERSION = "3.53.4";
 
+/** Where the program units' objects are kept between two links of one program (--pgo-run: the plain link, then the ordered one), and how
+ * many of them each link took from there. A unit is found again only under the same flags, header and bytes. */
+export interface UnitStore {
+  dir: string;
+  compiled: number;
+  reused: number;
+}
+
 export interface CcOptions {
+  /** Keep the program units' objects here and take them from here; the binary cache is not read, so this link really happens. */
+  unitStore?: UnitStore;
   /** Path of the generated (or hand-written) program TU: a .c file, or the
    * LLVM backend's .ll — clang compiles IR text natively on the same
    * command line, so both ride this one seat. */
@@ -3403,7 +3413,18 @@ export async function compileC(opts: CcOptions): Promise<void> {
         const i = order[k]!;
         const unit = sources[i]!;
         const out = join(dir, `u${i}-${basename(unit).replace(/\.[^.]+$/, "")}.o`);
-        await runClang([...cflags, ...(unit.endsWith(".ll") ? ["-Wno-override-module"] : []), "-c", unit, "-o", out]);
+        const store = opts.unitStore !== undefined && programUnitSet.has(unit) ? opts.unitStore : null;
+        const keep = store === null ? null : join(store.dir, `${await unitKey(unit)}.o`);
+        if (keep !== null && (await stat(keep).then(() => true, () => false))) {
+          await copyFile(keep, out);
+          store!.reused++;
+        } else {
+          await runClang([...cflags, ...(unit.endsWith(".ll") ? ["-Wno-override-module"] : []), "-c", unit, "-o", out]);
+          if (keep !== null) {
+            await copyFile(out, keep);
+            store!.compiled++;
+          }
+        }
         if (stripTool !== null) await clearStringMerge(stripTool, out);
         done.set(unit, out);
       }
@@ -3412,12 +3433,20 @@ export async function compileC(opts: CcOptions): Promise<void> {
     return done;
   };
   const programUnitPaths = [opts.cPath, ...(opts.programUnits ?? []), ...(icuFile !== undefined ? [icuFile] : [])];
+  const programUnitSet = new Set(programUnitPaths);
+  if (opts.unitStore !== undefined) await mkdir(opts.unitStore.dir, { recursive: true });
+  // The unit's object in the store: the flags, the header every unit includes and its own bytes.
+  const unitKey = async (unit: string): Promise<string> => {
+    const h = createHash("sha256").update(cflags.join("\0"));
+    if (opts.programHeader !== undefined) h.update("\0").update(await readFile(opts.programHeader));
+    return h.update("\0").update(await readFile(unit)).digest("hex");
+  };
 
   if (root === null) {
     tapPhase("cc.nocache", 0);
     const jobs = ccJobCount();
     const all = [...new Set([...rtInputs, ...programUnitPaths])];
-    if ((jobs > 1 && all.length > 1) || opts.layoutProfile || stripTool !== null) {
+    if ((jobs > 1 && all.length > 1) || opts.layoutProfile || stripTool !== null || opts.unitStore !== undefined) {
       // One clang driver compiles its inputs one after another: the runtime's sources and the program's units are
       // independent translation units, so they build as parallel jobs and the objects link in command-line order.
       const dir = await mkdtemp(join(dirname(opts.outPath), ".scr-cc-"));
@@ -3497,7 +3526,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     .digest("hex");
   const binDir = join(binRoot ?? root, "bin");
   const cachedBin = join(binDir, keyHex);
-  if (binRoot !== null) try {
+  if (binRoot !== null && opts.unitStore === undefined) try {
     // NEVER copy over outPath in place: overwriting an already-executed
     // signed binary invalidates the kernel's per-vnode code-signature cache
     // on macOS and the next exec dies with SIGKILL. Copy to a fresh inode
@@ -3567,7 +3596,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
   const jobs = ccJobCount();
   // A profiled build compiles its units on their own too: only `cflags` carries the coverage flag, so a program compiled inside the
   // link command records none of its functions.
-  if (opts.layoutProfile || (objects !== null && ((units.length > 1 && jobs > 1) || stripTool !== null))) {
+  if (opts.layoutProfile || opts.unitStore !== undefined || (objects !== null && ((units.length > 1 && jobs > 1) || stripTool !== null))) {
     await mkdir(objStagingRoot(root), { recursive: true });
     unitDir = await mkdtemp(join(objStagingRoot(root), "units-"));
     try {
