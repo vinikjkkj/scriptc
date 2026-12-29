@@ -1,56 +1,29 @@
 name: bench
-run-name: bench flood-backlog ${{ inputs.tag }} ${{ inputs.programs }} ${{ inputs.sizes }}
+run-name: bench emitted-text ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
+      base:
+        required: true
       target:
-        description: compiler commit of main that builds rest and messaging-memory
         required: true
       tag:
         required: false
         default: ''
-      programs:
-        description: JSON list
-        required: false
-        default: '["rest","messaging-mysql","messaging-memory"]'
-      sizes:
-        description: JSON list
-        required: false
-        default: '[32,1]'
-      arms:
-        description: override the arms of the matrix jobs
-        required: false
-        default: ''
-      backlogs:
-        required: false
-        default: '[500,1000,2000,0]'
-      reps:
-        required: false
-        default: '[1,2,3,4,5]'
-      preflight_only:
-        description: 'true: stop after the preflight jobs'
-        required: false
-        default: ''
-      bin_run:
-        description: take the built binaries of this run of the same repository
-        required: false
-        default: ''
 permissions:
   contents: read
-  actions: read
 jobs:
-  build:
-    name: build ${{ matrix.program }}
-    if: ${{ inputs.bin_run == '' }}
+  text:
+    name: ${{ matrix.program }} ${{ matrix.backend }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-memory]
+        program: [rest, messaging-memory, messaging-mysql, messaging-redis, messaging-postgres, messaging-sqlite]
+        backend: [c, llvm]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
-      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
       NODE_HEAP_MB: '12288'
     steps:
       - uses: actions/checkout@v4
@@ -62,6 +35,10 @@ jobs:
             tests/perf/clientbench/transport
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.base }}
+          path: wtbase
+      - uses: actions/checkout@v4
+        with:
           ref: ${{ inputs.target }}
           path: wt
       - uses: pnpm/action-setup@v4
@@ -70,8 +47,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
-      - name: Build the compiler of main
-        run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - name: Build both compilers
+        run: (cd wtbase && pnpm install --frozen-lockfile && pnpm build) && (cd wt && pnpm install --frozen-lockfile && pnpm build)
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
@@ -81,209 +58,27 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build the plain program
+      - name: Build with each compiler and compare the program text
         working-directory: benchsrc
         run: |
           set -eu
           . tests/bench/harness/env.sh
-          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
-          o=$BENCH_WORK/out/cand; mkdir -p $o
-          if [ "${{ matrix.program }}" = rest ]; then
-            bash tests/bench/harness/rest-build.sh c $o || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-            cp $o/zapo-rest-mysql-c.bin $GITHUB_WORKSPACE/prog.bin
-          else
-            bash tests/bench/harness/mkbench.sh memory messaging
-            node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-memory"
-            bash tests/bench/harness/build.sh memory c $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-            cp $o/messaging-memory-c.bin $GITHUB_WORKSPACE/prog.bin
-          fi
-          sha256sum $GITHUB_WORKSPACE/prog.bin
-      - uses: actions/upload-artifact@v4
-        with:
-          name: flood-bin-${{ matrix.program }}
-          path: prog.bin
-          retention-days: 7
-  preflight:
-    needs: build
-    if: ${{ !cancelled() && needs.build.result != 'failure' }}
-    name: preflight ${{ matrix.program }} ${{ matrix.size }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        program: ${{ fromJSON(inputs.programs) }}
-        size: ${{ fromJSON(inputs.sizes) }}
-        backlog: [1000]
-        rep: [9]
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: benchsrc/.node-version
-      - name: Tools (perf for the two stack arms)
-        if: ${{ (matrix.rep == 1 && matrix.backlog == 1000) || contains(inputs.arms, 'perf') }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-      - name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - uses: actions/download-artifact@v4
-        if: ${{ matrix.program != 'messaging-mysql' }}
-        with:
-          name: flood-bin-${{ matrix.program }}
-          path: dl
-          run-id: ${{ inputs.bin_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Fetch the messaging-mysql binary of main b1d875652d (docs/builds.md)
-        if: ${{ matrix.program == 'messaging-mysql' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh api repos/zivyn/scriptc/actions/artifacts/18174781896/zip > a.zip
-          gh api repos/zivyn/scriptc/actions/artifacts/18174781896 -q .digest; sha256sum a.zip
-          unzip -q -o a.zip -d art
-          mkdir -p dl; cp "$(find art -name messaging-mysql-c.bin)" dl/prog.bin; sha256sum dl/prog.bin
-      - name: Measure
-        working-directory: benchsrc
-        env:
-          LAB_SIZE: ${{ matrix.size }}
-          LAB_BACKLOG: ${{ matrix.backlog }}
-          REP: ${{ matrix.rep }}
-          LAB_ARMS: ${{ (matrix.rep != 9 && inputs.arms) || ((matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node') }}
-        run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: flood-res-${{ matrix.program }}-${{ matrix.size }}-${{ matrix.backlog }}-${{ matrix.rep }}
-          path: |
-            bench-work/result/result.txt
-            bench-work/result/*.script.gz
-          if-no-files-found: ignore
-          retention-days: 7
-  run:
-    needs: preflight
-    if: ${{ !cancelled() && needs.preflight.result == 'success' && inputs.preflight_only != 'true' }}
-    name: ${{ matrix.program }} ${{ matrix.size }} w${{ matrix.backlog }} rep ${{ matrix.rep }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        program: ${{ fromJSON(inputs.programs) }}
-        size: ${{ fromJSON(inputs.sizes) }}
-        backlog: ${{ fromJSON(inputs.backlogs) }}
-        rep: ${{ fromJSON(inputs.reps) }}
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: benchsrc/.node-version
-      - name: Tools (perf for the two stack arms)
-        if: ${{ (matrix.rep == 1 && matrix.backlog == 1000) || contains(inputs.arms, 'perf') }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-      - name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - uses: actions/download-artifact@v4
-        if: ${{ matrix.program != 'messaging-mysql' }}
-        with:
-          name: flood-bin-${{ matrix.program }}
-          path: dl
-          run-id: ${{ inputs.bin_run || github.run_id }}
-          github-token: ${{ github.token }}
-      - name: Fetch the messaging-mysql binary of main b1d875652d (docs/builds.md)
-        if: ${{ matrix.program == 'messaging-mysql' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh api repos/zivyn/scriptc/actions/artifacts/18174781896/zip > a.zip
-          gh api repos/zivyn/scriptc/actions/artifacts/18174781896 -q .digest; sha256sum a.zip
-          unzip -q -o a.zip -d art
-          mkdir -p dl; cp "$(find art -name messaging-mysql-c.bin)" dl/prog.bin; sha256sum dl/prog.bin
-      - name: Measure
-        working-directory: benchsrc
-        env:
-          LAB_SIZE: ${{ matrix.size }}
-          LAB_BACKLOG: ${{ matrix.backlog }}
-          REP: ${{ matrix.rep }}
-          LAB_ARMS: ${{ (matrix.rep != 9 && inputs.arms) || ((matrix.rep == 1 && matrix.backlog == 1000) && 'ours,node,ours-stat,ours-perf,node-perf' || 'ours,node') }}
-        run: bash tests/bench/harness/flood-job.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/dl/prog.bin"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: flood-res-${{ matrix.program }}-${{ matrix.size }}-${{ matrix.backlog }}-${{ matrix.rep }}
-          path: |
-            bench-work/result/result.txt
-            bench-work/result/*.script.gz
-          if-no-files-found: ignore
-          retention-days: 7
-  collect:
-    needs: [preflight, run]
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: tests/bench/harness
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: flood-res-*
-          path: res
-      - run: node tests/bench/harness/flood-collect.mjs res
+          prog=${{ matrix.program }}; be=${{ matrix.backend }}
+          if [ $prog != rest ]; then store=${prog#messaging-}; bash tests/bench/harness/mkbench.sh $store messaging; fi
+          for side in wtbase wt; do
+            export SCC_CLI=$GITHUB_WORKSPACE/$side/packages/cli/dist/main.js SCRIPTC_CACHE_DIR=$GITHUB_WORKSPACE/cache-$side EXTRA_ARGS=--keep-c
+            o=$BENCH_WORK/out/x; rm -rf "$BENCH_WORK/out/x"; mkdir -p $o
+            if [ $prog = rest ]; then bash tests/bench/harness/rest-build.sh $be $o || { grep -v warning: $o/*.log | tail -30; exit 1; }
+            else bash tests/bench/harness/build.sh $store $be $o plain || { grep -v warning: $o/*.log | tail -30; exit 1; }; fi
+            mkdir -p $GITHUB_WORKSPACE/text-$side
+            find $o -type f \( -name '*.c' -o -name '*.h' -o -name '*.ll' \) | while read f; do cp "$f" $GITHUB_WORKSPACE/text-$side/$(basename "$f"); done
+            ls -l $GITHUB_WORKSPACE/text-$side
+            stat -c '%n %s' $o/*.bin || true
+          done
+          cd $GITHUB_WORKSPACE
+          [ -n "$(ls text-wt)" ] || { echo "NO program text was kept: nothing compared"; exit 1; }
+          if diff -rq text-wtbase text-wt; then echo "$prog $be TEXT IDENTICAL"; else
+            echo "$prog $be TEXT DIFFERS"; diff -r text-wtbase text-wt | grep -c '^[<>]' || true; diff -r text-wtbase text-wt | head -40 | cut -c1-200; fi
+          echo "guarded key-list writes (C): $(cat text-wt/* | grep -c 'sc_view && !(')  llvm: $(cat text-wt/* | grep -c '^kl\.p')"
+          echo "key-list notes in the base text: $(cat text-wtbase/* | grep -c 'scr_ord_note(')"
+          echo "record types that take an instance view (base): $(cat text-wtbase/* | grep -c 'kind == SCR_DYN_OBJINST) {')"
