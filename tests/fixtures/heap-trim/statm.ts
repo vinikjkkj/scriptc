@@ -46,7 +46,7 @@ async function main(): Promise<void> {
   console.log("churned", churn());
   await sleep(1000);
   const buf = Buffer.alloc(3);
-  const n = readSync(fd, buf, 0, 3, null);
+  const n = readSync(fd, buf, 0, 3);
   console.log("own", n, buf.toString());
   const again = statmFds();
   console.log("again", again.length, again.length === 1 && again[0] !== taken);
