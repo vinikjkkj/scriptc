@@ -31,6 +31,17 @@ static void cr_line(FILE *o) {
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch);
 }
 
+/* LAB ONLY: cumulative counters, rewritten to $SCR_CR_LAB_OUT every 500th lookup (the app is killed, atexit does not run). */
+extern unsigned long long scr_cr_lab_dyncalls;
+static const char *cr_lab_path;
+static void cr_lab_write(void) {
+  FILE *o = fopen(cr_lab_path, "w");
+  if (o == NULL) return;
+  fprintf(o, "CRLAB find=%llu hit=%llu store=%llu flush=%llu door=%llu dyncalls=%llu epoch=%llu\n", cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door,
+          scr_cr_lab_dyncalls, (unsigned long long)scr_cr_epoch);
+  fclose(o);
+}
+
 static void cr_stats(void) {
   if (strchr(cr_stats_to, '/') == NULL) {
     cr_line(stderr);
@@ -45,6 +56,7 @@ static void cr_stats(void) {
 void scr_cr_set_table(const ScrCrFn *tab, size_t n) {
   cr_fns = tab;
   cr_nfns = n;
+  cr_lab_path = getenv("SCR_CR_LAB_OUT");
   cr_stats_to = getenv("SCRIPTC_CALLREUSE_STATS");
   if (cr_stats_to != NULL) atexit(cr_stats);
 }
@@ -249,6 +261,7 @@ double scr_cr_find(ScrDyn *c) {
   cr_n_find++;
   /* a server is often killed and runs no atexit: a file is rewritten on the way */
   if (cr_stats_to != NULL && cr_n_find % 500 == 0 && strchr(cr_stats_to, '/') != NULL) cr_stats();
+  if (cr_lab_path != NULL && cr_n_find % 500 == 0) cr_lab_write();
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;

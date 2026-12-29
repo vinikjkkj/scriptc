@@ -4777,9 +4777,11 @@ ScrDyn *(*scr_builtin_ctor_provider)(double which) = NULL;
 
 #ifdef SCR_CALLREUSE
 bool scr_cr_watch;
+unsigned long long scr_cr_lab_dyncalls;
 #endif
 ScrDyn *scr_dyn_call(const ScrDyn *d, ScrDyn *const *args, size_t argc, const char *what) {
 #ifdef SCR_CALLREUSE
+  scr_cr_lab_dyncalls++;
   if (__builtin_expect(scr_cr_watch, 0)) scr_cr_door(d->kind == SCR_DYN_FUNC ? scr_dyn_fn_clo(d) : NULL);
 #endif
   if (d->kind == SCR_DYN_JSVAL) {
