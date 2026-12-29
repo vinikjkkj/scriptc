@@ -3343,7 +3343,8 @@ export async function compileC(opts: CcOptions): Promise<void> {
   // Compile `sources` as parallel `-c` jobs with the option set every unit sees (cflags), largest first so the pool's wall
   // time is bounded by its biggest unit, into `dir`. A unit that fails throws the build's own compile error. Keys are the
   // source paths as the command line spells them.
-  const compileParallel = async (sources: string[], dir: string, jobs: number): Promise<Map<string, string>> => {
+  // LAB (cpucore): SCRIPTC_UNIT_CACHE keeps the objects of the program units (unitKey given), so a later link of the same text compiles none
+  const compileParallel = async (sources: string[], dir: string, jobs: number, unitKey?: string): Promise<Map<string, string>> => {
     const done = new Map<string, string>();
     const sizes = await Promise.all(sources.map(async (u) => (await stat(u)).size));
     const order = sources.map((_, i) => i).sort((x, y) => sizes[y]! - sizes[x]!);
@@ -3355,7 +3356,14 @@ export async function compileC(opts: CcOptions): Promise<void> {
         const i = order[k]!;
         const unit = sources[i]!;
         const out = join(dir, `u${i}-${basename(unit).replace(/\.[^.]+$/, "")}.o`);
-        await runClang([...cflags, ...(unit.endsWith(".ll") ? ["-Wno-override-module"] : []), "-c", unit, "-o", out]);
+        const keep = unitKey !== undefined ? join(process.env["SCRIPTC_UNIT_CACHE"]!, `${unitKey}-${i}.o`) : null;
+        const hit = keep !== null && (await stat(keep).then(() => true, () => false));
+        if (hit) await copyFile(keep!, out);
+        else {
+          await runClang([...cflags, ...(unit.endsWith(".ll") ? ["-Wno-override-module"] : []), "-c", unit, "-o", out]);
+          if (keep !== null) await copyFile(out, keep);
+        }
+        if (keep !== null) process.stderr.write(`UNITCACHE ${hit ? "hit" : "miss"} ${basename(unit)}\n`);
         if (stripTool !== null) await clearStringMerge(stripTool, out);
         done.set(unit, out);
       }
@@ -3516,11 +3524,19 @@ export async function compileC(opts: CcOptions): Promise<void> {
   const jobs = ccJobCount();
   // A profiled build compiles its units on their own too: only `cflags` carries the coverage flag, so a program compiled inside the
   // link command records none of its functions.
-  if (opts.layoutProfile || (objects !== null && ((units.length > 1 && jobs > 1) || stripTool !== null))) {
+  const unitCache = process.env["SCRIPTC_UNIT_CACHE"];
+  let unitKey: string | undefined;
+  if (unitCache !== undefined && unitCache !== "") {
+    await mkdir(unitCache, { recursive: true });
+    const h = createHash("sha256").update(cflags.join("\0")).update(cBytes);
+    for (const bytes of unitBytes) h.update("\0").update(bytes);
+    unitKey = h.digest("hex").slice(0, 32);
+  }
+  if (opts.layoutProfile || (objects !== null && (unitKey !== undefined || (units.length > 1 && jobs > 1) || stripTool !== null))) {
     await mkdir(objStagingRoot(root), { recursive: true });
     unitDir = await mkdtemp(join(objStagingRoot(root), "units-"));
     try {
-      unitObjects = await compileParallel(units, unitDir, jobs);
+      unitObjects = await compileParallel(units, unitDir, jobs, unitKey);
     } catch (err) {
       await rm(unitDir, { recursive: true, force: true });
       throw err;
