@@ -2,7 +2,8 @@
  * silence happens as before. The drops are read from SCR_TEXT_DROP_STAT=1, one line each, timed against what this process sent.
  *
  * A wake that starts load is not held: with the interval and the fault trigger out of reach (SCR_TEXT_DROP_EVERY_MS=5000, FAULTS=0), a stream
- * of messages with no pause still drops once it has gone on for 300 ms, and a single message does not.
+ * of messages with no pause still drops once it has gone on for 300 ms, and a single message does not. A message over 64 KiB is load as well: its
+ * text is dropped right away, as without the hold.
  *
  * NEGATIVE CONTROL: the same binary with SCR_TEXT_DROP_HOLD=0 drops the text right after each message, and not inside the stream. */
 import { spawn } from "node:child_process";
@@ -26,13 +27,13 @@ interface Drop {
 
 // COUNT messages GAP milliseconds apart, after the program's startup drops; then a silence, then the peer closes. With stream > 0 each of
 // them is followed by one every 20 ms for that long.
-async function feed(binary: string, env: Record<string, string>, stream = 0): Promise<{ sends: number[]; drops: Drop[]; bytes: number }> {
+async function feed(binary: string, env: Record<string, string>, stream = 0, size = 200): Promise<{ sends: number[]; drops: Drop[]; bytes: number }> {
   const sends: number[] = [];
   const drops: Drop[] = [];
   let bytes = 0;
   const send = (socket: import("node:net").Socket) => {
-    bytes += 200;
-    socket.write(Buffer.alloc(200, 97));
+    bytes += size;
+    socket.write(Buffer.alloc(size, 97));
   };
   const server = createServer((socket) => {
     void (async () => {
@@ -100,6 +101,9 @@ describe.skipIf(process.platform !== "linux")("a message after a silence keeps i
     }
     expect(textHeld, JSON.stringify(held)).toBe(0);
     expect(textOff, "negative control").toBeGreaterThanOrEqual(COUNT - 2);
+
+    const large = await feed(bin, {}, 0, 200_000);
+    expect([2, 3, 4].reduce((n, i) => n + within(large.drops, "text", large.sends[i]!, 400), 0), JSON.stringify(large)).toBeGreaterThanOrEqual(2);
 
     const far = { SCR_TEXT_DROP_EVERY_MS: "5000", SCR_TEXT_DROP_FAULTS: "0" };
     const inside = (run: Awaited<ReturnType<typeof feed>>) => [2, 3, 4].reduce((n, i) => n + within(run.drops, "text", run.sends[i]!, 1000), 0);
