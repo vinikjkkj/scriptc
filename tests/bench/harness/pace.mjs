@@ -14,7 +14,8 @@ const ENVS = { all: {}, ...OFF, ...RULE, slownorom: { ...RULE.slow, ...OFF.norom
 // gap = the lab rule in the runtime under test: no repeat after the first text drop, the quiet drop after three usual gaps of silence
 ENVS.gap = { SCR_LAB_QUIET_DROP: '1' }
 ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
-const FULL = 'all,gap,gap2,slow,none,node'
+ENVS.one = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_ONE_RULE: '1' }
+const FULL = 'all,gap,gap2,one,slow,none,node'
 const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL }
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
@@ -39,7 +40,7 @@ function sample(pid) {
 }
 async function run(arm, { idle, win, stats, perf, after = 60 }) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, store], { stdio: 'inherit' }).status !== 0) process.exit(3)
-  const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && arm.startsWith('gap') ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
+  const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm === 'one') ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
   const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
@@ -69,6 +70,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       if (!m) continue
       if (m[2] === 'begin') {
         cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, 5000)
+        if (cur === 'after') setTimeout(() => { try { r.quiet = sample(p.pid).rss } catch {} }, 2500)
         if (db && cur === 'pace') snaps.push(db.stats().then((x) => { r.db.begin = x }))
         if (perf && cur === 'pace') rec = spawn('perf', ['record', '-e', 'task-clock', '-c', '100000', '--call-graph', arm === 'node' ? 'fp' : 'dwarf', '-o', `${out}/perf-${arm}.data`, '-p', String(p.pid)], { stdio: 'inherit' })
       } else {
@@ -86,7 +88,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const w = r.windows.pace
   if (w?.length > 1) {
     const a = w[0], b = w[w.length - 1], n = b.msgs
-    console.log(`RUN ${arm}${stats ? ' [control]' : ''}: exit=${code} msgs=${n} sched=${(b.sched - a.sched).toFixed(0)}ms user=${b.user - a.user} sys=${b.sys - a.sys} minflt=${b.minflt - a.minflt} ctx=${b.ctxv - a.ctxv}+${b.ctxn - a.ctxn} per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(w.reduce((s, x) => s + x.rss, 0) / w.length)}kB hwm0=${r.windows.idle?.[0]?.hwm}kB silent=${r.windows.after?.at(-1)?.rss}kB peak=${(r.windows.after?.at(-1) ?? b).hwm}kB lines=${JSON.stringify(r.lines)}`)
+    console.log(`RUN ${arm}${stats ? ' [control]' : ''}: exit=${code} msgs=${n} sched=${(b.sched - a.sched).toFixed(0)}ms user=${b.user - a.user} sys=${b.sys - a.sys} minflt=${b.minflt - a.minflt} ctx=${b.ctxv - a.ctxv}+${b.ctxn - a.ctxn} per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(w.reduce((s, x) => s + x.rss, 0) / w.length)}kB hwm0=${r.windows.idle?.[0]?.hwm}kB quiet2s5=${r.quiet}kB silent=${r.windows.after?.at(-1)?.rss}kB peak=${(r.windows.after?.at(-1) ?? b).hwm}kB lines=${JSON.stringify(r.lines)}`)
     const tag = `${arm}${stats ? ' [control]' : ''}`
     const d = (k) => (r.enc.end?.[k] ?? 0) - (r.enc.begin?.[k] ?? 0)
     const first = d('sent_pkmsg') + d('recv_pkmsg'), plain = d('sent_msg') + d('recv_msg')
