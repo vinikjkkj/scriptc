@@ -2670,6 +2670,23 @@ static void scr_rom_seam(double now) {
 
 static double scr_rom_quiet_ms(void) { return SCR_IDLE_COLLECT_MS * (double)(1u << scr_rom_shift); }
 
+/* NO TEXT DROP IN THE FIRST TURNS AFTER A SILENCE. When a wake ends a silence that dropped everything, the text drop's interval and fault budget
+ * are both long spent, so its tick dropped at the first seam, in the middle of the work the wake started, and that work faulted the same code
+ * back in. The interval and the fault count start again at that wake instead: a program that stays busy drops at the next interval as before,
+ * and one that goes quiet again drops everything as before, so nothing more is resident in a silence. Called before the tick, with
+ * scr_rom_seam's own test of a wake. SCR_TEXT_DROP_HOLD=0 turns it off. */
+static void scr_rom_hold(double now) {
+  static int on = -1;
+  if (on < 0) on = scr_text_drop_env("SCR_TEXT_DROP_HOLD", true);
+  if (!on || scr_rom_dirty || scr_rom_own_wake || scr_rom_fresh || scr_td_state != 1) return;
+  scr_text_drop_last_ms = now;
+  if (scr_td_faults != 0) {
+    scr_td_last_flt = scr_text_minflt();
+    scr_td_next_check_ms = now + (double)scr_td_every;
+  }
+  scr_td_set_next();
+}
+
 static void scr_rom_drop(double now) {
   uintptr_t pg = (uintptr_t)sysconf(_SC_PAGESIZE);
   (void)dl_iterate_phdr(scr_rom_object, &pg);
@@ -4406,6 +4423,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
     { extern void scr_layout_prof_idle(double now); scr_layout_prof_idle(now); } /* a new recording window when one is due */
 #endif
 #if defined(__linux__) && defined(__GLIBC__)
+    scr_rom_hold(now);
     scr_text_drop_tick(now);
     scr_rom_seam(now);
 #endif
