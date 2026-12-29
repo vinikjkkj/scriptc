@@ -36,7 +36,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON((contains(inputs.flags, 'windows') || contains(inputs.flags, 'pre')) && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04"]') }}
+        os: ${{ fromJSON((contains(inputs.flags, 'windows') || contains(inputs.flags, 'pre') || contains(inputs.flags, 'loop')) && '["ubuntu-24.04","windows-latest"]' || '["ubuntu-24.04"]') }}
     env:
       ASAN_OPTIONS: detect_leaks=0
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/.rows-cas
@@ -123,6 +123,11 @@ jobs:
       - name: Controls (each must fire)
         if: contains(inputs.flags, 'controls') && matrix.os != 'windows-latest'
         run: bash .rig/tests/lab/controls.sh .rig/tests/lab/rows.mjs
+      - name: Loop (lab)
+        if: contains(inputs.flags, 'loop')
+        run: |
+          mkdir -p tests/lab-run && cp .rig/tests/lab/flk/*.ts tests/lab-run/
+          node .rig/tests/lab/flk/loop.mjs
       - name: Rows
         if: inputs.rows != '' || inputs.files != ''
         run: |
