@@ -9,7 +9,8 @@ function once(i: number): void {
   const b: Node2 = { peer: a, keep, other: null }
   a.peer = b
   sum += a.other!.buf[5]! + b.peer!.keep.n
-  const d: any = { shared: keepDyn, self: null, own: { buf: Buffer.alloc(512 * 1024, i & 255) } }
+  const d: any = { shared: null, self: null, own: { buf: Buffer.alloc(512 * 1024, i & 255) } }
+  d.shared = keepDyn
   d.self = d
   sum += d.own.buf[9] + d.shared.n
 }
