@@ -72,6 +72,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -105,6 +106,7 @@ jobs:
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
   build:
+    if: ${{ inputs.tag != 'crash' }}
     name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
@@ -200,7 +202,7 @@ jobs:
             bench-work/out/cand/dump/topacket.c
           retention-days: 14
   run:
-    if: ${{ inputs.tag != 'dump' }}
+    if: ${{ inputs.tag != 'dump' && inputs.tag != 'crash' }}
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
     runs-on: ubuntu-24.04
@@ -332,3 +334,106 @@ jobs:
             bench-work/result-summary.txt
           if-no-files-found: ignore
           retention-days: 14
+
+  crash:
+    if: ${{ inputs.tag == 'crash' }}
+    name: crash ${{ matrix.program }}
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+      BINS_RUN: ${{ inputs.ir }}
+    steps:
+      - name: Record the runner hardware
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
+          free -m | sed -n 1,2p
+          df -h / | tail -1
+          uname -r; ldd --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/checkout@v4
+        if: ${{ inputs.base != '' }}
+        with:
+          ref: ${{ inputs.base }}
+          path: wt-base
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Tools (gdb)
+        run: command -v gdb || { sudo apt-get update -q && sudo apt-get install -y -q gdb; }
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-bin
+          path: bench-work/out/cand
+          run-id: ${{ env.BINS_RUN }}
+          github-token: ${{ github.token }}
+      - name: MySQL
+        run: |
+          docker run -d --name mysql -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=zapo_test -p 3306:3306 mysql:8.4 --performance-schema-max-sql-text-length=65536
+          for i in $(seq 90); do docker exec mysql mysqladmin ping -h 127.0.0.1 --silent && break; sleep 2; done
+          docker exec mysql mysql -h127.0.0.1 -uroot -e 'SELECT @@performance_schema_max_sql_text_length, @@max_prepared_stmt_count'
+      - name: Lab pace (run)
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+          PACE: run
+          REP: '1'
+          LAB_KIND: patch
+          LAB_DIR: send
+          LAB_GAP: '1000'
+          LAB_GDB: '1'
+        run: bash tests/bench/harness/job.sh "${{ matrix.program }}"

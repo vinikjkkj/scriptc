@@ -49,7 +49,8 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
   if (KIND === 'patch' || KIND === 'proof') Object.assign(env, ARMENV[arm], { LAB_CNT: `${out}/cnt-${arm}` })
   const [cmd, args] = BIN[arm] ? [bin.replace(/[^/]+$/, `arm-${BIN[arm]}.bin`), []] : arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [bin, []]
-  const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const [exe, argv] = process.env.LAB_GDB && arm !== 'node' ? ['gdb', ['-q', '-batch', '-nx', '-ex', 'handle SIGUSR1 nostop noprint pass', '-ex', 'handle SIGPIPE nostop noprint pass', '-ex', 'run', '-ex', 'bt 30', '-ex', 'x/8i $pc', '-ex', 'info registers', '--args', cmd, ...args]] : [cmd, args]
+  const p = spawn(exe, argv, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
   const dbm = await dbmOpen(mysql); let dbA, dbB, cA, cB
@@ -73,6 +74,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
     const lines = (tail + d.toString()).split('\n'); tail = lines.pop()
     for (const l of lines) {
       if (l === '@@T') { msgs++; continue }
+      if (process.env.LAB_GDB && !l.startsWith('@@') && /^(#\d|Thread |Program |=>| +0x|[a-z]{2,4}\d{0,2} +0x|\[Inferior)/.test(l)) console.log(`GDB ${arm}: ${l.slice(0, 400)}`)
       const e = l.match(/^@@ENC (begin|end) (.*)$/)
       if (e) { r.enc[e[1]] = JSON.parse(e[2]); continue }
       const m = l.match(/^@@WIN (\w+) (begin|end)/)
@@ -119,6 +121,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
 if (KIND === 'patch' || KIND === 'proof') for (const a of ['base', 'base2', 'm', 'b', 'v', 'vv', 'pb', 'pbplant', 'pv', 'pvplant', 'node']) ENVS[a] = {}
 const arms = KIND === 'patch' ? ['base', 'm', 'b', 'v', 'vv', 'base2', 'node'] : KIND === 'proof' ? ['pb', 'pbplant', 'pv', 'pvplant'] : (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
+if (process.env.LAB_ONLY) arms.splice(0, arms.length, ...process.env.LAB_ONLY.split(','))
 const order = arms.map((_, i) => arms[(i + REP - 1) % arms.length])
 const runs = [], controls = []
 if (KIND === 'perf') {
