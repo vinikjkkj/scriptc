@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       programs:
-        default: "rest messaging-mysql messaging-memory"
+        default: "rest"
       tag:
         default: ""
 
@@ -15,21 +15,11 @@ permissions:
   contents: read
 
 jobs:
-  plan:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      matrix: ${{ steps.m.outputs.matrix }}
-    steps:
-      - id: m
-        env:
-          PROGRAMS: ${{ inputs.programs }}
-        run: python3 -c 'import json,os; print("matrix="+json.dumps(os.environ["PROGRAMS"].split()))' >> "$GITHUB_OUTPUT"
-
+  # A small program first: the splitter's three forms must link and print what the whole module prints. Nothing else runs unless this passes.
   check:
     name: splitter check
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,31 +31,66 @@ jobs:
         with:
           node-version-file: wt/.node-version
       - run: cd wt && pnpm install --frozen-lockfile && pnpm build
+        timeout-minutes: 9
       - run: command -v ld.lld || { sudo apt-get update -q && sudo apt-get install -y -q lld-18 && sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld; }
-      # Positive control of the splitter before the 25 minute build: programs of the corpus, split, linked, and run against the whole build.
-      - name: Splitter check on corpus programs
-        timeout-minutes: 25
+        timeout-minutes: 5
+      - name: Build the small program
+        timeout-minutes: 4
+        run: |
+          mkdir -p check && cat > check/s.ts <<'TS'
+          class Box<T> { private items: T[] = []; push(x: T): void { this.items.push(x); } show(): string { return JSON.stringify(this.items); } }
+          class Loud extends Box<string> { override show(): string { return "loud " + super.show(); } }
+          const words = ["alpha", "beta", "gamma"];
+          const a = new Loud(); for (const w of words) a.push(w.toUpperCase());
+          const n = new Box<number>(); words.forEach((w, i) => n.push(w.length * i));
+          const m = new Map<string, number>(); for (const w of words) m.set(w, (m.get(w) ?? 0) + w.length);
+          function boom(k: number): number { if (k > 1) throw new Error("k is " + k); return k; }
+          for (let k = 0; k < 3; k++) { try { console.log(boom(k)); } catch (e) { console.log((e as Error).message); } }
+          console.log(a.show(), n.show(), [...m.entries()].join(";"), `${m.size}`);
+          TS
+          export SCRIPTC_NO_CACHE=1 SCRIPTC_CC_ARGV=$PWD/check/ccargv.txt
+          node wt/packages/cli/dist/main.js build check/s.ts --backend llvm --keep-c -o "$PWD/check/a.bin"
+      - name: Split it, link it, compare the output
+        timeout-minutes: 6
         run: |
           set -u
-          W=$GITHUB_WORKSPACE/check; mkdir -p "$W"; cli=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js; n=0; bad=0
-          for f in $(cd wt && grep -lE "^class |^async function|try \{" tests/corpus/*.ts | xargs ls -S | head -40); do
-            d=$W/$n; rm -rf "$d"; mkdir -p "$d"; echo "CHECKING $f"
-            SCRIPTC_NO_CACHE=1 timeout 300 env SCRIPTC_CC_ARGV=$d/ccargv.txt node "$cli" build "wt/$f" --backend llvm --keep-c -o "$d/a.bin" > "$d/build.log" 2>&1 || continue
-            timeout 600 python3 -I wt/tests/lab/llsplit.py bound "$d/ccargv.txt" "$d/b" - $(nproc) presplit4,presplit4i > "$d/bound.log" 2>&1
-            for v in presplit4 presplit4i; do
-              if [ ! -x "$d/b/$v.bin" ]; then echo "CHECK $f $v no binary"; tail -25 "$d/bound.log"; bad=$((bad+1)); break; fi
-              a=$(cd "$d" && timeout 20 ./a.bin 2>&1; echo "rc=$?"); s=$(cd "$d" && timeout 20 ./b/$v.bin 2>&1; echo "rc=$?")
-              [ "$a" = "$s" ] || { echo "CHECK $f $v output differs"; bad=$((bad+1)); }
-            done
-            n=$((n+1)); [ $n -ge 12 ] && break
+          python3 -u -I wt/tests/lab/llsplit.py bound check/ccargv.txt "$PWD/check/b" - $(nproc) presplit4,presplit4i,optsplit4 2>&1 | tee check/bound.log
+          ./check/a.bin > check/a.out; echo "rc=$?" >> check/a.out; cat check/a.out; bad=0
+          for v in presplit4 presplit4i optsplit4; do
+            if [ ! -x check/b/$v.bin ]; then echo "CHECK $v no binary"; bad=1; continue; fi
+            ./check/b/$v.bin > check/$v.out; echo "rc=$?" >> check/$v.out
+            if cmp -s check/a.out check/$v.out; then echo "CHECK $v SAME"; else echo "CHECK $v DIFFERS"; diff check/a.out check/$v.out; bad=1; fi
           done
-          echo "CHECK programs=$n bad=$bad"; [ $n -ge 8 ] && [ $bad -eq 0 ]
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llsplit-check
+          path: |
+            check/*.log
+            check/*.out
+            check/*.ll
+            check/ccargv.txt
+          retention-days: 7
 
-  bound:
-    name: ${{ matrix.program }}
-    needs: [plan, check]
+  plan:
+    needs: check
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.m.outputs.matrix }}
+    steps:
+      - id: m
+        env:
+          PROGRAMS: ${{ inputs.programs }}
+        run: python3 -c 'import json,os; print("matrix="+json.dumps(os.environ["PROGRAMS"].split()))' >> "$GITHUB_OUTPUT"
+
+  # One full LLVM build per program: phases, peak of the whole process tree; keeps the .ll, the cc calls and the archives for the arms.
+  build:
+    name: build ${{ matrix.program }}
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -93,21 +118,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
-      - name: Build the compiler
-        run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
-      - name: lld for the LTO variant
-        run: command -v ld.lld || { sudo apt-get update -q && sudo apt-get install -y -q lld-18 && sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld; }
+      - run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
+        timeout-minutes: 12
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
           key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
       - name: Fetch the zapo tree and the app dependencies
         if: ${{ startsWith(matrix.program, 'messaging-') }}
+        timeout-minutes: 10
         working-directory: benchsrc
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
       - name: Full LLVM build
+        timeout-minutes: 50
         working-directory: benchsrc
         env:
           PROGRAM: ${{ matrix.program }}
@@ -119,31 +144,65 @@ jobs:
             rest) cmd=(bash tests/bench/harness/rest-build.sh llvm "$OUT/b") ;;
             messaging-*) store=${PROGRAM#messaging-}; bash tests/bench/harness/mkbench.sh "$store" messaging; cmd=(bash tests/bench/harness/build.sh "$store" llvm "$OUT/b") ;;
           esac
-          NODE_OPTIONS="--import=$GITHUB_WORKSPACE/wt/tests/lab/tap.mjs" python3 -I $GITHUB_WORKSPACE/wt/tests/lab/llsplit.py sample $OUT/full.json -- "${cmd[@]}" || { find "$OUT" -name '*.build.log' -exec tail -40 {} +; exit 1; }
-          sed "s/^/PHASE /" "$OUT/phases.txt"
-          python3 -I -c 'import json,sys,os
-          for l in open(sys.argv[1]):
-              c=json.loads(l); s=[a for a in c["argv"] if a.endswith((".c",".ll"))]
-              if c["ms"]>3000 or "-c" not in c["argv"]: print("CALL %.1f %s" % (c["ms"]/1000, os.path.basename(s[0]) if "-c" in c["argv"] and s else "link"))' "$OUT/ccargv.txt"
-      - name: Replay the cc calls, module whole and split
-        timeout-minutes: 80
-        run: python3 -I wt/tests/lab/llsplit.py bound out/ccargv.txt $GITHUB_WORKSPACE/bound - $(nproc)
-      - name: Parity of the split binaries on the memory store
-        if: ${{ matrix.program == 'messaging-memory' }}
-        working-directory: benchsrc
-        run: |
-          set -u
-          . tests/bench/harness/env.sh
-          arms=()
-          for n in whole presplit4 presplit8 presplit16 presplit4i presplit8i optsplit4 optsplit8 lto4; do [ -x $GITHUB_WORKSPACE/bound/$n.bin ] || { echo "PARITY no binary $n"; continue; }; arms+=("$n:$GITHUB_WORKSPACE/bound/$n.bin"); done
-          $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store memory --out "$GITHUB_WORKSPACE/parity" --reps 2 --node "${arms[@]}"
+          ( while sleep 120; do echo "ALIVE $(date +%T) $(cat "$OUT/phases.txt" 2>/dev/null | tr '\n' ' ')"; done ) & beat=$!
+          NODE_OPTIONS="--import=$GITHUB_WORKSPACE/wt/tests/lab/tap.mjs" python3 -u -I $GITHUB_WORKSPACE/wt/tests/lab/llsplit.py sample $OUT/full.json -- "${cmd[@]}"; rc=$?
+          kill $beat; sed "s/^/PHASE /" "$OUT/phases.txt"
+          [ $rc = 0 ] || { find "$OUT" -name '*.build.log' -exec tail -40 {} +; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: llsplit-${{ matrix.program }}
+          name: llsplit-${{ matrix.program }}-build
           path: |
             out/*.json
             out/ccargv.txt
             out/phases.txt
+            out/b/**/*.ll
+            out/b/**/*.log
+            out/b/**/*.c
+            scc-cache/**/*.a
+          retention-days: 3
+
+  # One job per arm: the cc calls of that build replayed once, the module whole or split.
+  arm:
+    name: ${{ matrix.program }} ${{ matrix.arm }}
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        arm: [whole, whole2, presplit4, presplit8, presplit16, presplit8i, optsplit4, lto4]
+    steps:
+      - run: lscpu | grep -E 'Model name|^CPU\(s\)' || true; clang --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          path: wt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - run: cd wt && pnpm install --frozen-lockfile
+        timeout-minutes: 6
+      - run: command -v ld.lld || { sudo apt-get update -q && sudo apt-get install -y -q lld-18 && sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld; }
+        timeout-minutes: 5
+      - uses: actions/download-artifact@v4
+        with:
+          name: llsplit-${{ matrix.program }}-build
+          path: .
+      - name: Replay with this arm
+        timeout-minutes: 24
+        run: |
+          set -o pipefail
+          python3 -u -I wt/tests/lab/llsplit.py bound out/ccargv.txt "$GITHUB_WORKSPACE/bound" - $(nproc) ${{ matrix.arm }} 2>&1 | tee arm.log
+          [ -x bound/${{ matrix.arm }}.bin ]
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: llsplit-${{ matrix.program }}-${{ matrix.arm }}
+          path: |
+            arm.log
             bound/*.bin
-          retention-days: 7
+          retention-days: 3

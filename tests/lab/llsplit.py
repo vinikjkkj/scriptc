@@ -65,8 +65,11 @@ print('BOUND units', len(comp), 'll_bytes', os.path.getsize(ll), 'flags', ' '.jo
 flags = llargv[1:llargv.index('-c')]          # everything the module compile is given, before -c
 
 def run(a):
+    what = os.path.basename(a[a.index('-c') + 1]) if '-c' in a else 'link'
+    t = time.time()
     r = subprocess.run(a, capture_output=True, text=True, timeout=1500)
-    if r.returncode: print(r.stderr[-4000:]); raise RuntimeError('failed: ' + ' '.join(a)[:400])
+    if r.returncode: print(r.stderr[-4000:], flush=True); raise RuntimeError('failed: ' + ' '.join(a)[:400])
+    if time.time() - t > 2 or what == 'link': print(f'DONE {what} {time.time() - t:.1f}s', flush=True)
 
 def trace(path, tag):
     ev = json.load(open(path))['traceEvents']
