@@ -1,7 +1,7 @@
 /* SCRIPTC_CALLREUSE=report (ir/call-reuse.ts): the analysis names the loop sites whose shape allows an earlier call result, and why the others miss.
  * The misses are the positive control of the qualifying ones: the same programs, one thing done with a result that the shape forbids. */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
@@ -114,7 +114,7 @@ describe("call reuse report", () => {
 });
 
 /* The rewrite (SCRIPTC_CALLREUSE=1), on both backends: every row answers as Node does, and the number of results handed out again is printed. */
-const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[234]\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
+const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-5]\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
 async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant"): Promise<number> {
@@ -178,5 +178,42 @@ describe("call reuse rewrite", () => {
   test.each(changing.flatMap(([row, hits]) => (["c", "llvm"] as const).map((b) => [row, b, hits] as const)))("%s on %s hands out %i results", async (row, backend, hits) => {
     expect(await reused(row, backend)).toBe(hits);
     expect(await reused(row, backend, false, "1")).toBe(hits);
+  });
+});
+
+/* cpucore's programs again with their results read by index, so that each loop is judged by its hazard and not by how it prints. The wrong reuse
+ * each one is written against is put into its source first: under Node it has to change what the program says, or the form tests nothing. */
+const byIndex: [string, string, string, string][] = [
+  ["28450-read-by-index-a-callee-that-counts-its-calls", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28451-read-by-index-an-element-whose-conversion-has-an-effect", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28452-read-by-index-a-bigint-a-number-and-its-text", "const planted = new Map();\nconst reuse = (...a) => (planted.has(String(a[0])) ? planted : planted.set(String(a[0]), conv(...a))).get(String(a[0]));\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28453-read-by-index-the-callee-writes-the-element-array-through-an-alias", "const planted = [];\nconst reuse = (x, i) => (planted[i % 2] ??= conv(x));\n", "out[i] = conv(list[i])", "out[i] = reuse(list[i], i)"],
+  ["28454-read-by-index-a-period-that-breaks-and-comes-back", "const planted = [];\nconst reuse = (x, i) => (planted[i % 2] ??= conv(x));\n", "out[i] = conv(src[i])", "out[i] = reuse(src[i], i)"],
+  ["28455-read-by-index-the-array-shrinks-inside-the-callee", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28456-read-by-index-the-second-run-of-the-loop-starts-clean", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28457-read-by-index-the-window-is-empty-at-every-entry-of-the-loop", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28458-read-by-index-an-argument-is-converted-by-its-tojson-and-tostring", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28459-read-by-index-an-operand-read-through-a-class-getter", "let k0;\n", "conv(src[i], o.k)", "conv(src[i], (k0 ??= o.k))"],
+];
+describe("call reuse, results read by index", () => {
+  test.each(byIndex)("%s: a wrong reuse shows under Node", (row, head, from, to) => {
+    const source = readFileSync(join(corpus, `${row}.cjs`), "utf8");
+    expect(source).toContain(from);
+    const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
+    const planted = join(dir, "planted.cjs");
+    writeFileSync(planted, source.replace("'use strict';\n", `'use strict';\n${head}`).replace(from, to));
+    const run = (file: string): string => spawnSync(process.execPath, [file], { encoding: "utf8" }).stdout;
+    expect(run(planted)).not.toBe(run(join(corpus, `${row}.cjs`)));
+    expect(run(planted)).not.toBe("");
+  });
+  test.each(byIndex.map(([row]) => row))("%s: judgement", async (row) => {
+    await report(row);
+  });
+  test.each(byIndex.flatMap(([row]) => (["c", "llvm"] as const).map((b) => [row, b] as const)))("%s on %s, audited", async (row, backend) => {
+    await reused(row, backend, false, "1");
+  });
+  test.runIf(process.platform === "linux").each(byIndex.flatMap(([row]) => (["c", "llvm"] as const).map((b) => [row, b] as const)))("%s on %s, sanitized and audited", async (row, backend) => {
+    await reused(row, backend, true, "1");
+    await reused(row, backend, true);
   });
 });

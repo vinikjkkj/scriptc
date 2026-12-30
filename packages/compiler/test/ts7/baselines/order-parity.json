@@ -33692,6 +33692,66 @@
     "<repo>/tests/corpus/28417-the-callee-stringifies-on-one-turn.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/28450-read-by-index-a-callee-that-counts-its-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28450-read-by-index-a-callee-that-counts-its-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28451-read-by-index-an-element-whose-conversion-has-an-effect.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28451-read-by-index-an-element-whose-conversion-has-an-effect.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28452-read-by-index-a-bigint-a-number-and-its-text.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28452-read-by-index-a-bigint-a-number-and-its-text.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28453-read-by-index-the-callee-writes-the-element-array-through-an-alias.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28453-read-by-index-the-callee-writes-the-element-array-through-an-alias.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28454-read-by-index-a-period-that-breaks-and-comes-back.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28454-read-by-index-a-period-that-breaks-and-comes-back.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28455-read-by-index-the-array-shrinks-inside-the-callee.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28455-read-by-index-the-array-shrinks-inside-the-callee.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28456-read-by-index-the-second-run-of-the-loop-starts-clean.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28456-read-by-index-the-second-run-of-the-loop-starts-clean.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28457-read-by-index-the-window-is-empty-at-every-entry-of-the-loop.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28457-read-by-index-the-window-is-empty-at-every-entry-of-the-loop.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28458-read-by-index-an-argument-is-converted-by-its-tojson-and-tostring.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28458-read-by-index-an-argument-is-converted-by-its-tojson-and-tostring.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28459-read-by-index-an-operand-read-through-a-class-getter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28459-read-by-index-an-operand-read-through-a-class-getter.cjs"
+   ],
+   "diags": []
   }
  }
 }
