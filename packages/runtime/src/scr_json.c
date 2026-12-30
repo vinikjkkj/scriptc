@@ -3249,8 +3249,9 @@ const char *scr_textcodec_name(const ScrDyn *d) {
 
 ScrDyn *scr_dyn_new_str(ScrStr *s) {
   /* The ABSENT string (a regex capture that did not participate, an undefined string slot)
-   * IS Node's undefined: it crosses to the dyn tree as the undefined value. */
-  if (scr_str_is_absent(s)) return scr_dyn_retain(scr_dyn_undefined());
+   * IS Node's undefined: it crosses to the dyn tree as the undefined value. So is the NULL of a
+   * string field nothing has assigned yet (an error's `code` read before its constructor writes it). */
+  if (s == NULL || scr_str_is_absent(s)) return scr_dyn_retain(scr_dyn_undefined());
   /* The two immortal strings new TextEncoder() / new TextDecoder() evaluate
    * to cross as a native handle, not as the plain "utf-8" they spell (see
    * the TextCodec section below). Two header loads on a path that already
