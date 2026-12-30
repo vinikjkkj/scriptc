@@ -9,13 +9,22 @@ on:
       tag:
         required: false
         default: ''
+      reps:
+        required: false
+        default: '[1,2,3,4,5,6,7,8,9]'
+      cells:
+        required: false
+        default: '["send","recv","flood"]'
 permissions:
   contents: read
 jobs:
-  cemit:
-    name: redis program text
+  build:
+    name: build ${{ matrix.side }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      matrix:
+        side: [main, cand]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -51,14 +60,64 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build redis and print the command callbacks
+      - name: Build the program
+        working-directory: benchsrc
+        run: bash tests/bench/harness/selfcb-build.sh ${{ matrix.side }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.side }}
+          path: prog.bin
+          retention-days: 7
+  run:
+    needs: build
+    name: ${{ matrix.cell }} rep ${{ matrix.rep }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: ${{ fromJSON(inputs.cells) }}
+        rep: ${{ fromJSON(inputs.reps) }}
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      REP: ${{ matrix.rep }}
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: benchsrc/.node-version
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-main
+          path: m
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-cand
+          path: c
+      - name: Measure
         working-directory: benchsrc
         run: |
-          set -eu
-          . tests/bench/harness/env.sh
-          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js EXTRA_ARGS=--keep-c
-          o=$BENCH_WORK/out/cand; mkdir -p $o
-          bash tests/bench/harness/mkbench.sh redis messaging
-          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-redis"
-          bash tests/bench/harness/build.sh redis c $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-          python3 -I tests/bench/harness/showfn.py "$SCRIPTC_CACHE_DIR" "$BENCH_WORK"
+          cp ../m/prog.bin $GITHUB_WORKSPACE/main.bin; cp ../c/prog.bin $GITHUB_WORKSPACE/cand.bin
+          bash tests/bench/harness/selfcb-run.sh ${{ matrix.cell }}
