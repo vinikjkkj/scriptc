@@ -22483,6 +22483,167 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28540-bytecopy-overlapping-stores/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28540-bytecopy-overlapping-stores/packet.cjs",
+    "<repo>/tests/corpus/28540-bytecopy-overlapping-stores/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28541-bytecopy-utf8write-short/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28541-bytecopy-utf8write-short/packet.cjs",
+    "<repo>/tests/corpus/28541-bytecopy-utf8write-short/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28542-bytecopy-writes-a-field/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28542-bytecopy-writes-a-field/packet.cjs",
+    "<repo>/tests/corpus/28542-bytecopy-writes-a-field/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28543-bytecopy-grows-the-buffer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28543-bytecopy-grows-the-buffer/packet.cjs",
+    "<repo>/tests/corpus/28543-bytecopy-grows-the-buffer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28545-bytecopy-method-overridden-in-a-subclass/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28545-bytecopy-method-overridden-in-a-subclass/packet.cjs",
+    "<repo>/tests/corpus/28545-bytecopy-method-overridden-in-a-subclass/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28546-bytecopy-mutable-capture/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28546-bytecopy-mutable-capture/packet.cjs",
+    "<repo>/tests/corpus/28546-bytecopy-mutable-capture/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28548-bytecopy-valueof-argument/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28548-bytecopy-valueof-argument/packet.cjs",
+    "<repo>/tests/corpus/28548-bytecopy-valueof-argument/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28549-bytecopy-operand-follows-position/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28549-bytecopy-operand-follows-position/packet.cjs",
+    "<repo>/tests/corpus/28549-bytecopy-operand-follows-position/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28550-bytecopy-minus-zero/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28550-bytecopy-minus-zero/packet.cjs",
+    "<repo>/tests/corpus/28550-bytecopy-minus-zero/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28551-bytecopy-value-kinds/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28551-bytecopy-value-kinds/packet.cjs",
+    "<repo>/tests/corpus/28551-bytecopy-value-kinds/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28552-bytecopy-fresh-strings/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28552-bytecopy-fresh-strings/packet.cjs",
+    "<repo>/tests/corpus/28552-bytecopy-fresh-strings/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28553-bytecopy-fresh-bigints/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28553-bytecopy-fresh-bigints/packet.cjs",
+    "<repo>/tests/corpus/28553-bytecopy-fresh-bigints/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28554-bytecopy-closure-per-parameter/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28554-bytecopy-closure-per-parameter/packet.cjs",
+    "<repo>/tests/corpus/28554-bytecopy-closure-per-parameter/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28555-bytecopy-buffer-argument-changes/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28555-bytecopy-buffer-argument-changes/packet.cjs",
+    "<repo>/tests/corpus/28555-bytecopy-buffer-argument-changes/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28556-bytecopy-getter-writes-the-packet/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28556-bytecopy-getter-writes-the-packet/packet.cjs",
+    "<repo>/tests/corpus/28556-bytecopy-getter-writes-the-packet/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28557-bytecopy-argument-views-of-one-store/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28557-bytecopy-argument-views-of-one-store/packet.cjs",
+    "<repo>/tests/corpus/28557-bytecopy-argument-views-of-one-store/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28558-bytecopy-throw-in-a-turn/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28558-bytecopy-throw-in-a-turn/packet.cjs",
+    "<repo>/tests/corpus/28558-bytecopy-throw-in-a-turn/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28559-bytecopy-writer-replaced/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28559-bytecopy-writer-replaced/packet.cjs",
+    "<repo>/tests/corpus/28559-bytecopy-writer-replaced/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28560-bytecopy-nested-activation/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28560-bytecopy-nested-activation/packet.cjs",
+    "<repo>/tests/corpus/28560-bytecopy-nested-activation/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28561-bytecopy-hit-padded-parameters/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28561-bytecopy-hit-padded-parameters/packet.cjs",
+    "<repo>/tests/corpus/28561-bytecopy-hit-padded-parameters/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28562-bytecopy-hit-hinted-numbers/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28562-bytecopy-hit-hinted-numbers/packet.cjs",
+    "<repo>/tests/corpus/28562-bytecopy-hit-hinted-numbers/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28563-bytecopy-hit-equal-strings/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28563-bytecopy-hit-equal-strings/packet.cjs",
+    "<repo>/tests/corpus/28563-bytecopy-hit-equal-strings/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28564-bytecopy-miss-never-repeats/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28564-bytecopy-miss-never-repeats/packet.cjs",
+    "<repo>/tests/corpus/28564-bytecopy-miss-never-repeats/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js": {
    "order": [
     "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js"
