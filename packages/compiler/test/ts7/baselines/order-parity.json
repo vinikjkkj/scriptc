@@ -33813,6 +33813,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28470-a-variable-holding-a-prototype-method-or-a-function-made-for-one-type.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28470-a-variable-holding-a-prototype-method-or-a-function-made-for-one-type.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs": {
    "order": [
     "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs"
