@@ -11,11 +11,13 @@
 
 #define BC_WAYS 8u
 #define BC_MAX 64u   /* bytes of one turn; a longer one is never recorded */
+#define BC_SCALARS 2u /* number and boolean captures of one writer */
 #define BC_GIVE_UP 16u /* misses in a row after which this activation stops looking */
 
 typedef struct {
   const void *fn;
   uint64_t vbits, lbits;
+  uint64_t cbits[BC_SCALARS]; /* the number and boolean captures as they were at the turn: their slots are cells */
   uint32_t n;
   uint8_t vkind, lkind;
   uint8_t bytes[BC_MAX];
@@ -101,7 +103,8 @@ static bool bc_operand(const ScrDyn *v, uint8_t *kind, uint64_t *bits) {
   switch (v->kind) {
   case SCR_DYN_NULL:
   case SCR_DYN_UNDEF:
-  case SCR_DYN_STR: return true;
+  case SCR_DYN_STR:
+  case SCR_DYN_BIG: return true; /* compared by content, past the bits */
   case SCR_DYN_BOOL: *bits = v->v.b ? 1u : 0u; return true;
   case SCR_DYN_NUM: memcpy(bits, &v->v.num, 8); return true;
   default: return false;
@@ -112,6 +115,7 @@ static bool bc_same(const ScrDyn *a, const ScrDyn *b) {
   uint8_t ak, bk;
   uint64_t ax, bx;
   if (!bc_operand(a, &ak, &ax) || !bc_operand(b, &bk, &bx) || ak != bk || ax != bx) return false;
+  if (a->kind == SCR_DYN_BIG) return scr_big_eq(a->v.big, b->v.big);
   return a->kind != SCR_DYN_STR || scr_str_eq_marker(a->v.str, b->v.str);
 }
 
@@ -128,7 +132,7 @@ static const ScrClosure *bc_inner(const ScrClosure *c) {
 }
 
 /* two closures that write the same bytes: the same adapters around one body, every captured value of it equal */
-static bool bc_same_writer(const ScrDyn *a, const ScrDyn *b) {
+static bool bc_same_writer(const ScrDyn *a, const ScrDyn *b, uint64_t scalars) {
   const ScrClosure *x = scr_dyn_fn_clo(a), *y = scr_dyn_fn_clo(b);
   for (int depth = 0; depth < 4 && x != y && (x->w & y->w & SCR_CLO_W_ALIAS) != 0; depth++) {
     /* an adapter converts by its own code and calls through its thunk: both must be the same */
@@ -141,6 +145,7 @@ static bool bc_same_writer(const ScrDyn *a, const ScrDyn *b) {
   const size_t n = scr_closure_ncaps(x);
   if (x->fn != y->fn || scr_closure_ncaps(y) != n) return false;
   for (size_t i = 0; i < n; i++) {
+    if (i < 8 && (scalars & ((1u << i) | (0x100u << i))) != 0) continue; /* in the key */
     const ScrDyn *p = bc_capture(x, i), *q = bc_capture(y, i);
     if (p == NULL || q == NULL || !bc_same(p, q)) return false;
   }
@@ -194,7 +199,19 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
   if ((f->flags & SCR_BC_LIMITED) != 0 &&
       !(value->kind == SCR_DYN_STR && (len->kind == SCR_DYN_UNDEF || (len->kind == SCR_DYN_NUM && len->v.num == (double)value->v.str->len))))
     return bc_refuse(BC_LIMITED);
+  size_t scalars = 0;
+  memset(k->cbits, 0, sizeof k->cbits);
   for (size_t i = 0; i < scr_closure_ncaps(c); i++) {
+    const uint64_t number = i < 8 ? (f->flags >> (8u + i)) & 1u : 0, boolean = i < 8 ? (f->flags >> (16u + i)) & 1u : 0;
+    if (number | boolean) {
+      if (scalars == BC_SCALARS || scr_cap_tag(c->caps[i]) != 0) return bc_refuse(BC_CAPTURE);
+      if (number) {
+        const double d = scr_box_get_f64(c->caps[i]);
+        memcpy(&k->cbits[scalars], &d, 8);
+      } else k->cbits[scalars] = scr_box_get_bool(c->caps[i]) ? 1u : 0u;
+      scalars++;
+      continue;
+    }
     const ScrDyn *p = bc_capture(c, i);
     uint8_t pk;
     uint64_t px;
@@ -209,7 +226,9 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
   for (size_t i = 0; i < BC_WAYS; i++) {
     const BcWay *w = &s->way[i];
     if (w->n == 0 || w->fn != k->fn || w->vkind != k->vkind || w->lkind != k->lkind || w->vbits != k->vbits || w->lbits != k->lbits) continue;
-    if (!bc_same_writer(win->v.arr.items[1u + 2u * i], writer)) continue;
+    if (w->cbits[0] != k->cbits[0] || w->cbits[1] != k->cbits[1]) continue;
+    if (!bc_same_writer(win->v.arr.items[1u + 2u * i], writer, f->flags >> 8)) continue;
+    if (k->vkind == SCR_DYN_BIG && !scr_big_eq(win->v.arr.items[2u + 2u * i]->v.big, value->v.big)) continue;
     if (k->vkind == SCR_DYN_STR && !scr_str_eq_marker(win->v.arr.items[2u + 2u * i]->v.str, value->v.str)) continue;
     if (at + w->n > y->len) break;
     s->run = 0;
