@@ -199,6 +199,7 @@ export function narrowSlotPass(mod: IrModule): string[] {
     const laneFields = sc.eligible.slice(0, NARROW_MAX_FIELDS);
     const coldFields = sc.cold.slice(0, NARROW_MAX_COLD);
     const fields = [...laneFields, ...coldFields];
+    if (def.name.endsWith("Keys")) throw new Error(`NARROWPICK ${def.name} ${fields.join(",")}`);
     const lanes: string[] = [];
     for (let k = 0; k < Math.ceil(laneFields.length / 2); k++) lanes.push(`%nwl:${def.name}:${k}`);
     // The 16-bit presence mask is two adjacent bytes (bool-typed hidden fields) placed FIRST among the fields: they fill the padding the order record leaves before the
