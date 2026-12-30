@@ -33813,9 +33813,9 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/28470-a-variable-holding-a-prototype-method-or-a-function-made-for-one-type.cjs": {
+  "<repo>/tests/corpus/28520-a-variable-holding-a-prototype-method-or-a-function-made-for-one-type.cjs": {
    "order": [
-    "<repo>/tests/corpus/28470-a-variable-holding-a-prototype-method-or-a-function-made-for-one-type.cjs"
+    "<repo>/tests/corpus/28520-a-variable-holding-a-prototype-method-or-a-function-made-for-one-type.cjs"
    ],
    "diags": []
   },

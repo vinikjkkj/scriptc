@@ -389,13 +389,31 @@ static bool cr_listed(const ScrStr *list, const char *name, size_t len) {
   return false;
 }
 
+/* The function an adapter stands for, NULL for any other closure. Both kinds are written once, when made: the checked adapter of the
+ * dyn boundary (capture 0 the function, capture 1 its thunk) and the lowerer's %fn.adapt (the one capture). A bound function is neither. */
+static const ScrClosure *cr_adapted(const ScrClosure *c) {
+  if ((c->w & SCR_CLO_W_ALIAS) != 0) return scr_closure_alias_origin(c);
+  const ScrCrFn *row = cr_lookup(c->fn);
+  if (row == NULL || (row->flags & SCR_CR_ADAPTER) == 0 || scr_closure_ncaps(c) != 1) return NULL;
+  ScrBox *cap = c->caps[0];
+  if (scr_cap_tag(cap) == SCR_CAP_TAG_CLO) return (const ScrClosure *)scr_cap_raw_ptr(cap);
+  if (scr_cap_tag(cap) != 0) return NULL;
+  ScrClosure *in = (ScrClosure *)scr_box_get_ref(cap);
+  if (in != NULL) scr_closure_release(in); /* the box holds it for as long as the adapter lives */
+  return in;
+}
+
 /* Made before the call that began at `since` births: not one of those made after it (too many to know: taken as made by the call). A function
- * made and freed inside the call whose address another then took is among them, and errs the safe way. */
+ * made and freed inside the call whose address another then took is among them, and errs the safe way. An adapter made by the call over an
+ * older function counts as that function: Node has no adapter there, both calls hold the one function. */
 static bool cr_fn_old(const ScrClosure *f, uint64_t since) {
   if (scr_cr_births - since > SCR_CR_BORN) return false;
-  for (uint64_t i = since; i != scr_cr_births; i++)
-    if (scr_cr_born[i % SCR_CR_BORN] == f) return false;
-  return true;
+  for (int depth = 0; f != NULL && depth < 4; depth++, f = cr_adapted(f)) {
+    uint64_t i = since;
+    while (i != scr_cr_births && scr_cr_born[i % SCR_CR_BORN] != f) i++;
+    if (i == scr_cr_births) return true;
+  }
+  return false;
 }
 
 /* A function in a result that is handed out again. One that existed before the call is the very object a second call would put there: its

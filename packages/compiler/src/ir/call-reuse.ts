@@ -696,6 +696,14 @@ export function callReusePass(mod: IrModule): string[] {
     const pure = pureBody(byName, f);
     fns.push({ name, flags: pure === null ? 1 : 3, dynmask: pure?.dynmask ?? 0 });
   }
+  // an adapter over an older function counts as that function (scr_callreuse.c), reached or not
+  const adapters = new Set<string>();
+  for (const f of mod.functions) each(f.body, (x) => void (x.kind === "closure" && /^%fn\.adapt\..*\.impl$/.test(x["fnName"] as string) && adapters.add(x["fnName"] as string)));
+  for (const name of [...adapters].sort()) {
+    const row = fns.find((r) => r.name === name);
+    if (row !== undefined) row.flags |= 4;
+    else fns.push({ name, flags: 4, dynmask: 0 });
+  }
   for (const name of reach) mark(mod, byName.get(name)!, reach, new Map());
   if (audit === "1" || audit === "plant") {
     for (const fn of outside) {

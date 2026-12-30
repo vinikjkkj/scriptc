@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, test, vi } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
@@ -114,13 +114,13 @@ describe("call reuse report", () => {
 });
 
 /* The rewrite (SCRIPTC_CALLREUSE=1), on both backends: every row answers as Node does, and the number of results handed out again is printed. */
-const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-6]\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
+const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-6]\d|52\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
 async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant", shipped = false, differs = false): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
   // a row of the corpus: .cjs unless the name says otherwise
-  const entry = join(corpus, row.endsWith(".ts") ? row : `${row}.cjs`);
+  const entry = resolve(corpus, row.endsWith(".ts") ? row : `${row}.cjs`);
   const binary = join(dir, exeName("m"));
   const saved = process.env["SCRIPTC_CACHE_DIR"];
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
@@ -254,6 +254,50 @@ const byIndex: [string, string, string, string][] = [
   ["28458-read-by-index-an-argument-is-converted-by-its-tojson-and-tostring", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
   ["28459-read-by-index-an-operand-read-through-a-class-getter", "let k0;\n", "conv(src[i], o.k)", "conv(src[i], (k0 ??= o.k))"],
 ];
+/* Adapters. These programs compare the identity of an adapted function, which a build without the reuse answers differently from Node (each
+ * call mints its own adapter): they are no corpus rows. */
+const adapterProgram = (make: string, extra = "") => `type Slot = (x: string, y?: number) => string;
+function writeText(x: string): string {
+  return ">" + x;
+}
+const held: any = writeText;
+function field(x: any): any {
+  const w = ${make};
+  return { f: w, v: x };
+}
+function run(): void {
+  const src = ["a", "b", "a", "b", "a", "b", "a", "b"];
+  const out: any[] = new Array(src.length);
+  for (let i = 0; i < src.length; i++) out[i] = field(src[i]);
+  let s = "";
+  for (let i = 2; i < out.length; i++) s += (out[i].f === out[i - 2].f) + "," + out[i].f.call(null, out[i].v) + ";";
+  console.log(s);${extra}
+}
+run();
+`;
+const adapterRows: [string, string, boolean][] = [
+  ["28521-adapter-over-an-older-function", adapterProgram("writeText as Slot", `
+  out[0].f.mark = "m";
+  console.log(out[2].f.mark);`), true],
+  ["28522-checked-adapter-over-an-older-function", adapterProgram("held as (x: string) => string"), true],
+  ["28523-adapter-over-a-function-made-by-the-call", adapterProgram(`((z: string): string => z + x) as Slot`), false],
+  ["28524-checked-adapter-over-a-function-made-by-the-call", adapterProgram("((z: string): string => z + x) as any as (x: string) => string"), false],
+  ["28525-adapter-over-a-bound-function", adapterProgram("writeText.bind(null) as Slot"), false],
+];
+describe("call reuse through an adapter", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-adapt-"));
+  for (const [name, text] of adapterRows) writeFileSync(join(dir, `${name}.ts`), text);
+  test.each(adapterRows.flatMap(([name, , hits]) => (["c", "llvm"] as const).map((b) => [name, b, hits] as const)))("%s on %s, reused: %s", async (name, backend, hits) => {
+    const n = await reused(join(dir, `${name}.ts`), backend);
+    if (hits) expect(n).toBeGreaterThan(0);
+    else expect(n).toBe(0);
+  });
+  // the control of the refusals: a function made by the call counted as older
+  test.each(adapterRows.filter(([, , hits]) => !hits))("audit: %s planted as older prints something else", async (name) => {
+    expect(await reused(join(dir, `${name}.ts`), "llvm", false, "plant", false, true)).toBeGreaterThan(0);
+  });
+});
+
 describe("call reuse, results read by index", () => {
   test.each(byIndex)("%s: a wrong reuse shows under Node", (row, head, from, to) => {
     const source = readFileSync(join(corpus, `${row}.cjs`), "utf8");

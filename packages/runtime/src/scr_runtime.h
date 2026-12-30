@@ -8001,6 +8001,7 @@ ScrDyn *scr_dyn_thunk_apply(ScrClosure *clo, ScrDynThunk thunk, const ScrDyn *ar
  * epoch before anything off the list, PURE bodies write no capture (the captures named by `dynmask` must hold primitives). */
 #define SCR_CR_MARKS 1u
 #define SCR_CR_PURE 2u
+#define SCR_CR_ADAPTER 4u /* the lowerer's %fn.adapt: capture 0 is the function it stands for */
 typedef struct {
   const void *fn;
   uint64_t dynmask;
