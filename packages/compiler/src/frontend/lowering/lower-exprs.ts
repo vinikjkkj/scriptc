@@ -32,7 +32,7 @@ import { recordKeyReadRow, recordNarrowBridgeRow } from "./keyread-census.js";
 import { cjsClassExprWholeExportOf, dynReplaceOf, cjsExportsGetterDefineOf, cjsTopLevelGetterDefines, cjsExportAssignmentOf, cjsExportDiscardReason, isCjsExportTableLiteral, isCjsJsFile, isJsSourceFile, isModuleExportsAccess, isNodeEsmFile, locOf } from "../program.js";
 import { DNS_NATIVE_FN_VALUES, absentGlobalMemberValue, absentProcessMemberValue, absentRecordMemberValue, ARRAY_METHODS, builtinConstLit, builtinFenceHintOf, objectStaticFnValueOf, stdlibExistenceTestOf, stringMethodFnValueOf, builtinModuleConstOf, builtinModulesArrayLit, builtinModuleFnOf, COMPOUND_ASSIGN_OPS, CompoundOp, ISLAND_SURFACE, isChildSurfaceMember, MAP_METHODS, NARROW_FIRST, SET_METHODS, STR_METHODS, UNSUPPORTED_EXPR, sideEffectFreeOptionValue, stdlibGlobalNameOf, stdlibHandleObjectTypeOf, stdlibHandleTypeOfAnswersObject, stdlibHandleDeclaresMember } from "./surfaces.js";
 import { UNSUPPORTED, assertionDropsMembersDiag, assertionOverflowsMembersDiag, blockedBindingUseDiag, recordShapeMismatchDiag, requiresDynamicPackageDiag, unsupportedDiag } from "../../diagnostics/diagnostic.js";
-import { PoisonError, dynUndefinedExpr, jsFuncValueNameOf, jsFuncValueSourceOf, neverTaintedJsType, nodeThrowExpr, own } from "./lowerer.js";
+import { PoisonError, dynUndefinedExpr, isEvolvingDynArrayRef, jsFuncValueNameOf, jsFuncValueSourceOf, neverTaintedJsType, nodeThrowExpr, own } from "./lowerer.js";
 import { isPrintedLiteral } from "./inspect-any-literal.js";
 import { pairedProtoClassOfValue, protoDataNameAnywhere, protoDataNamesOf, protoDataReadOf, protoThisType } from "./proto-class-consume.js";
 import { absentRead, lowerLyingPlus, lowerNullablePointerChain, nullableFieldRead, presenceComparison } from "./lower-absent.js";
@@ -16587,6 +16587,31 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
 /** `a[i]` reads. Only f64 indices into array receivers are modeled; JS
    * string-key element access (`a["length"]`) and string indexing (`s[0]`
    * typechecks against the lib's index signature; use .charAt) stay out. */
+  /** The object type `a[i]` of an untyped array is converted to, or null to leave it untyped. Only where the use needs the typed object: a field of it
+   * is written, or it is compared with one. Every other read stays untyped, so that a hole or an index past the end is still `undefined`. */
+  function evolvingElementAsObject(L: Lowerer, expr: ts.ElementAccessExpression): IrType | null {
+    if (!isEvolvingDynArrayRef(L, expr.expression)) return null;
+    const t = L.mapTypeOf(L.typeOf(expr));
+    if (t === null || t.kind !== "record" || !isJsonSafeType(t, (id) => L.shapes.get(id), (id) => L.unions.get(id))) return null;
+    let node: ts.Node = expr;
+    while (ts.isParenthesizedExpression(node.parent) || ts.isNonNullExpression(node.parent)) node = node.parent;
+    const use = node.parent;
+    if (ts.isPropertyAccessExpression(use) && use.expression === node) {
+      const at = use.parent;
+      const written =
+        (ts.isBinaryExpression(at) && at.left === use && at.operatorToken.kind >= ts.SyntaxKind.FirstAssignment && at.operatorToken.kind <= ts.SyntaxKind.LastAssignment) ||
+        ((ts.isPrefixUnaryExpression(at) || ts.isPostfixUnaryExpression(at)) && (at.operator === ts.SyntaxKind.PlusPlusToken || at.operator === ts.SyntaxKind.MinusMinusToken));
+      return written ? t : null;
+    }
+    if (ts.isBinaryExpression(use)) {
+      const op = use.operatorToken.kind;
+      if (op !== ts.SyntaxKind.EqualsEqualsEqualsToken && op !== ts.SyntaxKind.ExclamationEqualsEqualsToken) return null;
+      const other = use.left === node ? use.right : use.left;
+      return L.mapTypeOf(L.typeOf(other))?.kind === "record" ? t : null;
+    }
+    return null;
+  }
+
   export function lowerElementAccess(L: Lowerer, expr: ts.ElementAccessExpression): IrExpr {
     // `module.exports[k]` / `d[k]` over a LIVE export object (cjs-live-exports.ts): the bag's dynamic read.
     if (!expr.questionDotToken) {
@@ -16893,10 +16918,9 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
               : null;
         if (key) {
           const opt = chainGuardedByQuestionDot(expr.expression);
-          return L.maybeNarrow(
-            { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recvDyn, type: DYN, loc: locOf(expr) },
-            expr,
-          );
+          const read: IrExpr = { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recvDyn, type: DYN, loc: locOf(expr) };
+          const elem = evolvingElementAsObject(L, expr);
+          return elem !== null ? { kind: "dynCheck", value: read, type: elem, loc: locOf(expr) } : L.maybeNarrow(read, expr);
         }
       }
       // A checker-`any` receiver that LOWERS to a static ARRAY
@@ -18234,7 +18258,7 @@ export function staticAssertionOperand(L: Lowerer, node: ts.Expression, field: s
         }
       }
     }
-    let receiverIr = L.mapTypeOf(L.typeOf(target.expression));
+    let receiverIr = isEvolvingDynArrayRef(L, target.expression) ? null : L.mapTypeOf(L.typeOf(target.expression));
     // Dispatch follows the RUNTIME world here too. A receiver the checker
     // spells `any[]` has no mapped type, but its VALUE can still be a real
     // static array: an unannotated `const a = new Array(n)` whose element

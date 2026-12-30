@@ -22519,6 +22519,66 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28490-untyped-array-element-identity.ts": {
+   "order": [
+    "<repo>/tests/corpus/28490-untyped-array-element-identity.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28491-untyped-array-push-through-alias.ts": {
+   "order": [
+    "<repo>/tests/corpus/28491-untyped-array-push-through-alias.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28492-untyped-array-nested.js": {
+   "order": [
+    "<repo>/tests/corpus/28492-untyped-array-nested.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28493-untyped-array-push-inside-a-function.ts": {
+   "order": [
+    "<repo>/tests/corpus/28493-untyped-array-push-inside-a-function.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28494-untyped-array-holes.js": {
+   "order": [
+    "<repo>/tests/corpus/28494-untyped-array-holes.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28495-untyped-array-string-keys.js": {
+   "order": [
+    "<repo>/tests/corpus/28495-untyped-array-string-keys.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28496-untyped-array-number-compound.ts": {
+   "order": [
+    "<repo>/tests/corpus/28496-untyped-array-number-compound.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28497-untyped-array-read-cost.ts": {
+   "order": [
+    "<repo>/tests/corpus/28497-untyped-array-read-cost.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28498-untyped-array-read-cost-module.js": {
+   "order": [
+    "<repo>/tests/corpus/28498-untyped-array-read-cost-module.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28499-untyped-array-read-cost-function.js": {
+   "order": [
+    "<repo>/tests/corpus/28499-untyped-array-read-cost-function.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2851-js-bytes-alias-untyped-param.js": {
    "order": [
     "<repo>/tests/corpus/2851-js-bytes-alias-untyped-param.js"
