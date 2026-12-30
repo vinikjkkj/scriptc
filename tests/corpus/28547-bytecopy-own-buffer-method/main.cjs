@@ -1,5 +1,5 @@
 // Byte copy of a period, row 28547. Rule: an own member of the buffer may not replace a method the writer names.
-// A wrong copy prints: seen 1 a statement where Node sees 24.
+// A wrong copy prints: seen 1 a statement where Node sees 24, or 04 where the own method stores 05.
 'use strict';
 const Packet = require('./packet.cjs');
 
@@ -49,10 +49,10 @@ let seen = 0;
 const all = repeat(24, [param(4, P.writeInt8)]);
 for (let r = 0; r < 3; r++) {
   const packet = packetOf(24);
-  const plain = packet.buffer.writeUInt8;
   replace(packet.buffer, 'writeUInt8', function (v, o) {
     seen++;
-    return plain.call(this, v, o);
+    this[o] = v + 1;
+    return o + 1;
   });
   show('own', serialize(packet, all));
 }

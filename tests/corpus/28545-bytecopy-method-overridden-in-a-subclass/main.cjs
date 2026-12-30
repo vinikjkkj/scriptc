@@ -1,5 +1,5 @@
-// Byte copy of a period, row 28544. Rule: an own `call` on the writer function replaces the call.
-// A wrong copy prints: a count of 1 a statement where Node counts every turn.
+// Byte copy of a period, row 28545. Rule: every method the writer reaches by name is resolved against the packet's own class chain at entry.
+// A wrong copy prints: seen 0 or 1 a statement where Node sees every turn.
 'use strict';
 const Packet = require('./packet.cjs');
 
@@ -45,14 +45,16 @@ function repeat(times, period) {
 // The writers as values, read off a packet as encode_parameter.js reads them off the prototype.
 const P = packetOf(0);
 
-let calls = 0;
-function counted(v) {
-  this.writeInt8(v);
+let seen = 0;
+class Counting extends Packet {
+  writeInt8(n) {
+    seen++;
+    super.writeInt8(n);
+  }
 }
-counted.call = function (packet, v) {
-  calls++;
-  packet.writeInt8(v);
-};
-const all = repeat(24, [param(3, counted)]);
-for (let r = 0; r < 3; r++) show('call', serialize(packetOf(24), all));
-console.log('calls', calls);
+const all = repeat(24, [param('', P.writeLengthCodedUtf8String, 0), param('ab', P.writeLengthCodedUtf8String, 2)]);
+for (let r = 0; r < 3; r++) {
+  show('plain', serialize(packetOf(96), all));
+  show('counting', serialize(new Counting(Buffer.alloc(96)), all));
+}
+console.log('seen', seen);

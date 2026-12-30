@@ -4,6 +4,7 @@ class Packet {
   constructor(buffer) {
     this.buffer = buffer;
     this.offset = 0;
+    this.last = 0;
   }
   writeInt8(n) {
     this.buffer.writeUInt8(n, this.offset);

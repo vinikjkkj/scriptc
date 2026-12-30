@@ -1,5 +1,5 @@
-// Byte copy of a period, row 28559. Rule: a writer replaced on one element or one packet is compared or checked, not assumed.
-// A wrong copy prints: the common writer's byte at the replaced element, or 05 where the packet's own writeInt8 writes 06.
+// Byte copy of a period, row 28559. Rule: a writer replaced on one element is compared, not assumed.
+// A wrong copy prints: the common writer's byte at the replaced element.
 'use strict';
 const Packet = require('./packet.cjs');
 
@@ -48,18 +48,6 @@ const P = packetOf(0);
 function other(v) {
   this.writeInt8(v + 100);
 }
-const usual = param(5, P.writeInt8);
-const all = repeat(24, [usual]);
+const all = repeat(24, [param(5, P.writeInt8)]);
 all[13] = param(5, other);
-const through = repeat(24, [param(5, function (v) {
-  this.writeInt8(v);
-})]);
-for (let r = 0; r < 3; r++) {
-  show('element', serialize(packetOf(24), all));
-  const packet = packetOf(24);
-  replace(packet, 'writeInt8', function (n) {
-    this.buffer.writeUInt8(n + 1, this.offset);
-    this.offset++;
-  });
-  show('packet', serialize(packet, through));
-}
+for (let r = 0; r < 3; r++) show('element', serialize(packetOf(24), all));
