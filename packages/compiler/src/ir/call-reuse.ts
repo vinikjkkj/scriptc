@@ -569,6 +569,40 @@ function pureBody(byName: ReadonlyMap<string, IrFunction>, fn: IrFunction): { dy
   return writes(fn) ? null : { dynmask };
 }
 
+/** The bodies that only a direct call by name can enter. Such a body is entered after its caller has already said what there is to say: an
+ * unmarked caller bumped when it was entered, and a marked one bumps before any call that leaves the reach. Every other body may be the target
+ * of an indirect call: a function named anywhere but as the callee of a call (a closure, a constructor, a table), a member of a class (its rows),
+ * a detached or unbound form, and every twin of these (`name%...`, which a thunk may run for the closure of `name`). Any doubt: not listed. */
+function directOnly(mod: IrModule): Set<string> {
+  const names = new Set(mod.functions.map((f) => f.name));
+  const named = new Set<string>();
+  const seen = (v: unknown): void => {
+    if (typeof v === "string") {
+      if (names.has(v)) named.add(v);
+    } else if (Array.isArray(v)) {
+      for (const x of v) seen(x);
+    } else if (v instanceof Map || v instanceof Set) {
+      for (const x of v) seen(x);
+    } else if (isNode(v)) {
+      for (const [k, x] of Object.entries(v)) {
+        if (k === "callee" && v.kind === "call") continue;
+        if (k === "name" && typeof x === "string" && "body" in v) continue; // a function's own name
+        seen(x);
+      }
+    }
+  };
+  seen(mod);
+  const classes = (mod.classes ?? []).map((c) => `%${c.name}.`);
+  const out = new Set<string>();
+  for (const name of names) {
+    if (name.startsWith("%detached.") || name.startsWith("%unbound.") || classes.some((c) => name.startsWith(c))) continue;
+    let doubt = named.has(name);
+    for (let at = name.lastIndexOf("%"); !doubt && at > 0; at = name.lastIndexOf("%", at - 1)) doubt = named.has(name.slice(0, at));
+    if (!doubt) out.add(name);
+  }
+  return out;
+}
+
 /* ── the rewrite ───────────────────────────────────────────────────────── */
 
 function call(fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrStmt {
@@ -642,8 +676,17 @@ export function callReusePass(mod: IrModule): string[] {
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
   const reach = new Set<string>();
   for (const site of sites) reachOf(byName, site.call.callee, reach);
+  // a direct call from the reach stays in the reach: an unmarked body entered that way would be an error of the judge
+  for (const name of reach) {
+    each(byName.get(name)!.body, (x) => {
+      if (x.kind === "call" && byName.has(x["callee"] as string) && !reach.has(x["callee"] as string)) throw new Error(`call reuse: ${name} calls ${x["callee"] as string}, outside the reach`);
+    });
+  }
+  const quiet = directOnly(mod);
+  const outside = mod.functions.filter((f) => !reach.has(f.name));
+  const bumping = outside.filter((f) => !quiet.has(f.name));
   // the summary is printed for none too: the harness fails a program that is known to have a site and reports zero
-  report.push(`CALLREUSE summary sites=${sites.length} reached=${reach.size}`);
+  report.push(`CALLREUSE summary sites=${sites.length} reached=${reach.size} outside=${outside.length} bump=${bumping.length}`);
   if (mode === "report" || sites.length === 0) return report;
   const fns: NonNullable<IrModule["callReuse"]>["fns"] = [];
   const closures = new Set<string>();
@@ -656,9 +699,7 @@ export function callReusePass(mod: IrModule): string[] {
   }
   for (const name of reach) mark(mod, byName.get(name)!, reach, new Map());
   // safe by default: a body the judge did not mark says so itself, however it is entered
-  for (const fn of mod.functions) {
-    if (!reach.has(fn.name)) fn.body.unshift(call("cr.mark", [], VOID, fn.body[0]?.loc ?? sites[0]!.store.loc));
-  }
+  for (const fn of bumping) fn.body.unshift(call("cr.mark", [], VOID, fn.body[0]?.loc ?? sites[0]!.store.loc));
   sites.forEach((site, i) => rewrite(site, i));
   mod.callReuse = { fns };
   return report;
