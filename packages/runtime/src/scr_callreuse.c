@@ -1,0 +1,538 @@
+/* A LOOP THAT REUSES AN EARLIER CALL RESULT (ir/call-reuse.ts). Compiled only for a program with such a loop (-DSCR_CALLREUSE).
+ *
+ * The emitted site keeps a small cache that lives in one dyn array local, so it is released like any other local:
+ *   [0] the state (bytes), [1 .. w] the key being built, then SCR_CR_WAYS entries of w key slots and one result.
+ * Purity is judged by an epoch: every operation that may write older state or run code the compiler did not mark bumps it, and an
+ * entry is valid only while the epoch is the one seen when it was stored. A call is stored only when the epoch did not move. */
+#include "scr_runtime.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* The window: the last records that were stored. A loop whose arguments come round every few turns finds the next one right after the last one
+ * it took. */
+#define SCR_CR_WAYS 8u
+/* After this many misses in a row, or when fewer than CR_BLOCK_HITS of a block hit, a loop stops looking for a number of calls and then looks
+ * again: a statement may carry its differing values first and the repeating ones after. The pause starts at CR_GIVE_UP calls, doubles while
+ * looking keeps failing, up to CR_PAUSE_MAX, and starts over after a hit. So a loop that never repeats looks at CR_GIVE_UP calls of every
+ * CR_GIVE_UP + CR_PAUSE_MAX (under 6 in 100), and a repeating tail is met at most CR_PAUSE_MAX calls after it begins. */
+#define SCR_CR_GIVE_UP 16u
+#define SCR_CR_PAUSE_MAX 256u
+#define SCR_CR_BLOCK 64u
+#define SCR_CR_BLOCK_HITS 8u
+/* Longer strings are compared by address alone: comparing them on every entry of the window would cost more than a call saves. */
+#define SCR_CR_STR_CMP 1024u
+
+typedef struct {
+  uint64_t epoch, call_epoch, call_audit, call_births;
+  uint32_t width, at, used, next, run, seen, hits, last;
+  uint32_t skip, pause; /* calls still to pass without looking, and how many the next failure will pass */
+  uint8_t bad, objskip;
+} ScrCrState;
+
+uint64_t scr_cr_epoch;
+/* closures made since the program started, and the last SCR_CR_BORN of them (scr_closure_new): a function that is not among the ones made
+ * since a find is older than the call that find led to */
+uint64_t scr_cr_births;
+const ScrClosure *scr_cr_born[SCR_CR_BORN];
+/* SCRIPTC_CALLREUSE_AUDIT as the program was built: 0 none, 1 audit, 2 plant */
+static int cr_audit_mode;
+static const ScrCrFn *cr_fns;
+/* SCRIPTC_CALLREUSE_AUDIT: entries of bodies that carry no mark, and the last one's name */
+static unsigned long long cr_audit_n;
+static const ScrStr *cr_audit_last;
+static size_t cr_nfns;
+static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
+/* functions in results: kept as older than their call, and refused as made by it */
+static unsigned long long cr_n_fn_old, cr_n_fn_born;
+/* SCRIPTC_CALLREUSE_AUDIT: hits whose call was made again and compared, those that differed, and the control: comparisons with the result
+ * kept under another key, and how many of them were told apart */
+static unsigned long long cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught;
+static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
+
+static void cr_line(FILE *o) {
+  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu differ=%llu planted=%llu caught=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
+          cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n,
+          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught);
+}
+
+static void cr_stats(void) {
+  if (strchr(cr_stats_to, '/') == NULL) {
+    cr_line(stderr);
+    return;
+  }
+  FILE *o = fopen(cr_stats_to, "w");
+  if (o == NULL) return;
+  cr_line(o);
+  fclose(o);
+}
+
+static int cr_by_fn(const void *a, const void *b) {
+  const uintptr_t x = (uintptr_t)((const ScrCrFn *)a)->fn, y = (uintptr_t)((const ScrCrFn *)b)->fn;
+  return x < y ? -1 : x > y;
+}
+
+void scr_cr_set_table(const ScrCrFn *tab, size_t n, int audit) {
+  cr_audit_mode = audit;
+  /* the door looks a function up on every call of a function value: sorted by address once, a search by halves after */
+  ScrCrFn *own = malloc(n * sizeof *own + 1);
+  if (own == NULL) abort();
+  if (n != 0) memcpy(own, tab, n * sizeof *own);
+  qsort(own, n, sizeof *own, cr_by_fn);
+  cr_fns = own;
+  cr_nfns = n;
+  cr_stats_to = getenv("SCRIPTC_CALLREUSE_STATS");
+  if (cr_stats_to != NULL) atexit(cr_stats);
+}
+
+static const ScrCrFn *cr_lookup(const void *fn) {
+  size_t lo = 0, hi = cr_nfns;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if ((uintptr_t)cr_fns[mid].fn < (uintptr_t)fn) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < cr_nfns && cr_fns[lo].fn == fn ? &cr_fns[lo] : NULL;
+}
+
+/* A function value entered while a loop with a cache runs (scr_dyn_call): a body that carries no marks bumps for itself. */
+void scr_cr_door(const ScrClosure *c) {
+  cr_n_door++;
+  if (c != NULL) {
+    const ScrCrFn *f = cr_lookup(c->fn);
+    if (f != NULL && (f->flags & SCR_CR_MARKS) != 0) return;
+  }
+  scr_cr_epoch++;
+}
+
+ScrClosure *scr_cr_door_fn(ScrClosure *c) {
+  if (scr_cr_watch) scr_cr_door(c);
+  return scr_closure_retain(c);
+}
+
+/* JavaScript is about to run in the engine (quickjs.c's entry hook): it may write what a kept result came from, so it is a door. Under the
+ * audit it also counts as a body that carries no mark; the planted form leaves the door shut to show the audit sees that. */
+void scr_cr_engine_enter(void) {
+  static const struct {
+    uint32_t rc, len, cap;
+    char data[16];
+  } name = {UINT32_MAX, 13, 13, "(engine code)"};
+  if (cr_audit_mode != 0) {
+    cr_audit_n++;
+    cr_audit_last = (const ScrStr *)(const void *)&name;
+  }
+  if (cr_audit_mode != 2) scr_cr_epoch++;
+}
+
+void scr_cr_audit(ScrStr *name) {
+  cr_audit_n++;
+  cr_audit_last = name;
+}
+
+double scr_cr_enter(void) {
+  const bool was = scr_cr_watch;
+  scr_cr_watch = true;
+  return was ? 1.0 : 0.0;
+}
+
+void scr_cr_leave(double was) { scr_cr_watch = was != 0.0; }
+
+static ScrCrState *cr_state(const ScrDyn *c) { return (ScrCrState *)(void *)c->v.arr.items[0]->v.bytes->data; }
+
+static void cr_set(ScrDyn *c, size_t i, ScrDyn *v) {
+  ScrDyn *old = c->v.arr.items[i];
+  if (old == v) return; /* an operand that does not change from turn to turn */
+  c->v.arr.items[i] = scr_dyn_retain(v);
+  scr_dyn_release(old);
+}
+
+ScrDyn *scr_cr_new(double width) {
+  const uint32_t w = (uint32_t)width;
+  ScrDyn *c = scr_dyn_new_arr();
+  ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(ScrCrState));
+  scr_dyn_arr_push(c, scr_dyn_new_bytes_ref(b));
+  scr_bytes_release(b);
+  const size_t slots = w + SCR_CR_WAYS * (w + 1u);
+  for (size_t i = 0; i < slots; i++) scr_dyn_arr_push(c, scr_dyn_retain(scr_dyn_undefined()));
+  ScrCrState *s = cr_state(c);
+  memset(s, 0, sizeof *s);
+  s->width = w;
+  s->epoch = scr_cr_epoch;
+  return c;
+}
+
+static void cr_flush(ScrDyn *c, ScrCrState *s) {
+  if (s->used != 0) {
+    cr_n_flush++;
+    ScrDyn *u = scr_dyn_undefined();
+    for (size_t i = 1u + s->width; i < (size_t)c->v.arr.len; i++) cr_set(c, i, u); /* the key being built stays */
+    s->used = s->next = s->last = 0;
+  }
+  s->epoch = scr_cr_epoch;
+}
+
+void scr_cr_end(ScrDyn *c) {
+  ScrCrState *s = cr_state(c);
+  cr_flush(c, s);
+}
+
+void scr_cr_begin(ScrDyn *c) {
+  ScrCrState *s = cr_state(c);
+  s->at = 0;
+  s->bad = 0;
+  s->objskip = 0;
+}
+
+static bool cr_primitive(const ScrDyn *v) {
+  switch (v->kind) {
+  case SCR_DYN_NULL:
+  case SCR_DYN_UNDEF:
+  case SCR_DYN_BOOL:
+  case SCR_DYN_STR: return true;
+  case SCR_DYN_NUM: return v->v.num == v->v.num;
+  default: return false;
+  }
+}
+
+static void cr_push(ScrDyn *c, ScrCrState *s, ScrDyn *v) {
+  if (s->at >= s->width) {
+    s->bad = 1;
+    return;
+  }
+  cr_set(c, 1u + s->at++, v);
+}
+
+/* An argument the callee uses as a value: only a primitive can stand in a key. */
+void scr_cr_arg(ScrDyn *c, ScrDyn *v) {
+  ScrCrState *s = cr_state(c);
+  if (cr_primitive(v)) cr_push(c, s, v);
+  else s->bad = 1;
+}
+
+/* An argument the callee only tests and reads by constant names: a primitive stands for itself, an object for the values read. */
+void scr_cr_obj(ScrDyn *c, ScrDyn *v) {
+  ScrCrState *s = cr_state(c);
+  if (cr_primitive(v)) {
+    s->objskip = 1;
+    cr_push(c, s, v);
+  } else if (v->kind == SCR_DYN_OBJ || v->kind == SCR_DYN_OBJINST) {
+    s->objskip = 0;
+    cr_push(c, s, c->v.arr.items[0]); /* the state cell: no argument can be it */
+  } else s->bad = 1;
+}
+
+/* The one data row of `cls` under `name`, NULL when there is none, more than one, or it is no plain field. A key names its fields by
+ * literals and a class descriptor never changes, so the last few answers are kept: a class of dozens of members is scanned once. */
+static const ScrDynClassMember *cr_row(const ScrDynClass *cls, const ScrStr *name) {
+  static struct {
+    const ScrDynClass *cls;
+    const ScrStr *name;
+    const ScrDynClassMember *row;
+  } memo[8];
+  static unsigned next;
+  for (unsigned i = 0; i < 8; i++)
+    if (memo[i].cls == cls && memo[i].name == name) return memo[i].row;
+  const ScrDynClassMember *row = NULL;
+  for (size_t i = 0; i < cls->nmembers; i++) {
+    const ScrDynClassMember *m = &cls->members[i];
+    if (m->len != name->len || memcmp(m->name, name->data, name->len) != 0) continue;
+    if (row != NULL) {
+      row = NULL;
+      break;
+    }
+    row = m;
+  }
+  if (row != NULL && (row->get == NULL || row->call != NULL || row->value != NULL || (row->accl & 1) != 0)) row = NULL;
+  if (name->rc == SCR_STR_IMMORTAL) {
+    memo[next].cls = cls;
+    memo[next].name = name;
+    memo[next].row = row;
+    next = (next + 1) & 7;
+  }
+  return row;
+}
+
+/* v[name] when it is plain data, +1; NULL when reading it could run code, or answers something this unit does not judge. */
+static ScrDyn *cr_plain(const ScrDyn *v, const ScrStr *name) {
+  if (v->kind == SCR_DYN_OBJ) {
+    if (v->rc == SIZE_MAX) return NULL;
+    ScrDyn *m = scr_dyn_obj_get(v, name->data, name->len);
+    return m != NULL ? scr_dyn_retain(m) : NULL;
+  }
+  if (v->kind != SCR_DYN_OBJINST) return NULL;
+  const ScrDynClass *cls = v->v.inst.cls;
+  if (cls->vt) return NULL; /* a hierarchy: the row of the static class need not be the one a read finds */
+  /* A read looks in the instance's property table first. The marker a declared field leaves there (its place in the key order) is no value;
+   * any other row under the name would answer the read, so it is not judged here. */
+  const ScrDyn *props = scr_dyn_objinst_props_table(v);
+  if (props != NULL) {
+    const ScrDynEntry *p = scr_dyn_props_find(props, name->data, name->len);
+    if (p != NULL && (p->plain_prop || p->value->kind != SCR_DYN_ARR || p->value->v.arr.len != 6)) return NULL;
+  }
+  const ScrDynClassMember *row = cr_row(cls, name);
+  if (row == NULL) return NULL;
+  ScrDyn *got = row->get(v->v.inst.o);
+  /* a field `delete` removed: what a read answers then is not judged here */
+  if (got == scr_dyn_absent()) {
+    scr_dyn_release(got);
+    return NULL;
+  }
+  return got;
+}
+
+void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
+  ScrCrState *s = cr_state(c);
+  if (s->bad) return;
+  if (s->objskip) {
+    cr_push(c, s, scr_dyn_undefined());
+    return;
+  }
+  ScrDyn *got = cr_plain(v, name);
+  if (got != NULL && cr_primitive(got)) cr_push(c, s, got);
+  else s->bad = 1;
+  scr_dyn_release(got);
+}
+
+static bool cr_same(const ScrDyn *a, const ScrDyn *b) {
+  if (a->kind != b->kind) return false;
+  switch (a->kind) {
+  case SCR_DYN_NULL:
+  case SCR_DYN_UNDEF: return true;
+  case SCR_DYN_BOOL: return a->v.b == b->v.b;
+  case SCR_DYN_NUM: return memcmp(&a->v.num, &b->v.num, sizeof a->v.num) == 0;
+  case SCR_DYN_STR: return a->v.str == b->v.str || (a->v.str->len <= SCR_CR_STR_CMP && scr_str_eq(a->v.str, b->v.str));
+  default: return a == b;
+  }
+}
+
+static void cr_pause(ScrCrState *s) {
+  s->skip = s->pause == 0 ? SCR_CR_GIVE_UP : s->pause;
+  s->pause = s->skip < SCR_CR_PAUSE_MAX ? s->skip * 2u : SCR_CR_PAUSE_MAX;
+  s->run = s->seen = s->hits = 0;
+}
+
+static void cr_count(ScrCrState *s, uint32_t hit) {
+  s->hits += hit;
+  if (++s->seen < SCR_CR_BLOCK) return;
+  if (s->hits < SCR_CR_BLOCK_HITS) cr_pause(s);
+  s->seen = s->hits = 0;
+}
+
+/* Asked before the key: false while the loop passes calls without looking. */
+double scr_cr_on(ScrDyn *c) {
+  ScrCrState *s = cr_state(c);
+  if (s->skip == 0) return 1.0;
+  s->skip--;
+  return 0.0;
+}
+
+double scr_cr_find(ScrDyn *c) {
+  ScrCrState *s = cr_state(c);
+  cr_n_find++;
+  /* a server is often killed and runs no atexit: a file is rewritten on the way */
+  if (cr_stats_to != NULL && cr_n_find % 500 == 0 && strchr(cr_stats_to, '/') != NULL) cr_stats();
+  if (s->epoch != scr_cr_epoch) cr_flush(c, s);
+  s->call_epoch = scr_cr_epoch;
+  s->call_audit = cr_audit_n;
+  s->call_births = scr_cr_births;
+  if (s->bad || s->at != s->width) return -1.0;
+  const size_t w = s->width;
+  ScrDyn *const *it = c->v.arr.items;
+  for (uint32_t n = 0, e = s->last + 1u; n < s->used; n++, e++) {
+    if (e >= s->used) e = 0;
+    const size_t base = 1u + w + (size_t)e * (w + 1u);
+    size_t j = 0;
+    while (j < w && cr_same(it[1u + j], it[base + j])) j++;
+    if (j == w) {
+      s->last = e;
+      s->run = 0;
+      s->pause = 0;
+      cr_count(s, 1);
+      cr_n_hit++;
+      return (double)e;
+    }
+  }
+  cr_count(s, 0);
+  if (s->skip == 0 && ++s->run >= SCR_CR_GIVE_UP) cr_pause(s);
+  return -1.0;
+}
+
+ScrDyn *scr_cr_hit(ScrDyn *c, double e) {
+  const ScrCrState *s = cr_state(c);
+  const size_t w = s->width;
+  return scr_dyn_retain(c->v.arr.items[1u + w + (size_t)e * (w + 1u) + w]);
+}
+
+/* The captured values of a closure whose body writes none of them: each must be a primitive for a second use to be the first one's equal. */
+static bool cr_fn_reusable(const ScrClosure *c) {
+  /* One object for the whole run: a second call would put this very function there, whatever its properties are by then. A call that
+   * puts another one under the same name reads it from state someone wrote, and that write bumps the epoch. */
+  if (c->rc == SIZE_MAX) return true;
+  if ((c->w & 3u) != 0) return false; /* own properties, a prototype, or an adapter's shared table */
+  const ScrCrFn *f = cr_lookup(c->fn);
+  if (f == NULL || (f->flags & SCR_CR_PURE) == 0) return false;
+  const size_t n = scr_closure_ncaps(c);
+  if (n > 64) return false;
+  for (size_t i = 0; i < n; i++) {
+    if ((f->dynmask & ((uint64_t)1 << i)) == 0) continue;
+    const ScrBox *slot = c->caps[i];
+    if (scr_cap_tag(slot) != SCR_CAP_TAG_DYN) return false;
+    const ScrDyn *v = (const ScrDyn *)((uintptr_t)slot & ~(uintptr_t)7);
+    if (!cr_primitive(v) && v->kind != SCR_DYN_BIG) return false;
+  }
+  return true;
+}
+
+static bool cr_listed(const ScrStr *list, const char *name, size_t len) {
+  /* the list is '\1'-separated with a separator at both ends */
+  for (size_t i = 0; i + len + 1 < list->len; i++) {
+    if (list->data[i] != '\1') continue;
+    if (memcmp(list->data + i + 1, name, len) == 0 && list->data[i + 1 + len] == '\1') return true;
+  }
+  return false;
+}
+
+/* The function an adapter stands for, NULL for any other closure. Both kinds are written once, when made: the checked adapter of the
+ * dyn boundary (capture 0 the function, capture 1 its thunk) and the lowerer's %fn.adapt (the one capture). A bound function is neither. */
+static const ScrClosure *cr_adapted(const ScrClosure *c) {
+  if ((c->w & SCR_CLO_W_ALIAS) != 0) return scr_closure_alias_origin(c);
+  const ScrCrFn *row = cr_lookup(c->fn);
+  if (row == NULL || (row->flags & SCR_CR_ADAPTER) == 0 || scr_closure_ncaps(c) != 1) return NULL;
+  ScrBox *cap = c->caps[0];
+  if (scr_cap_tag(cap) == SCR_CAP_TAG_CLO) return (const ScrClosure *)scr_cap_raw_ptr(cap);
+  if (scr_cap_tag(cap) != 0) return NULL;
+  ScrClosure *in = (ScrClosure *)scr_box_get_ref(cap);
+  if (in != NULL) scr_closure_release(in); /* the box holds it for as long as the adapter lives */
+  return in;
+}
+
+/* Made before the call that began at `since` births: not one of those made after it (too many to know: taken as made by the call). A function
+ * made and freed inside the call whose address another then took is among them, and errs the safe way. An adapter made by the call over an
+ * older function counts as that function: Node has no adapter there, both calls hold the one function. */
+static bool cr_fn_old(const ScrClosure *f, uint64_t since) {
+  if (scr_cr_births - since > SCR_CR_BORN) return false;
+  for (int depth = 0; f != NULL && depth < 4; depth++, f = cr_adapted(f)) {
+    uint64_t i = since;
+    while (i != scr_cr_births && scr_cr_born[i % SCR_CR_BORN] != f) i++;
+    if (i == scr_cr_births) return true;
+  }
+  return false;
+}
+
+/* A function in a result that is handed out again. One that existed before the call is the very object a second call would put there: its
+ * identity, properties and captures are the ones Node would show, under any name. One made by the call may be new at every call, and is kept
+ * only where nothing can tell two of them apart. */
+static bool cr_fn_kept(const ScrDyn *v, const ScrDynEntry *e, const ScrStr *unsafe, uint64_t since) {
+  const ScrClosure *f = scr_dyn_fn_clo(v);
+  /* (audit plant: every function counts as older, the control of the rows whose callee makes one at each call) */
+  if (cr_audit_mode == 2 || cr_fn_old(f, since)) {
+    cr_n_fn_old++;
+    return true;
+  }
+  if (!cr_listed(unsafe, e->key, e->key_len) && cr_fn_reusable(f)) return true;
+  cr_n_fn_born++;
+  return false;
+}
+
+static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe, uint64_t since) {
+  switch (r->kind) {
+  case SCR_DYN_NULL:
+  case SCR_DYN_UNDEF:
+  case SCR_DYN_BOOL:
+  case SCR_DYN_NUM:
+  case SCR_DYN_STR:
+  case SCR_DYN_BIG: return true;
+  case SCR_DYN_OBJ: break;
+  default: return false;
+  }
+  if (r->rc == SIZE_MAX || r->null_proto) return false;
+  const ScrDynObjExt *x = r->v.obj.ext;
+  if (x != NULL && (x->proto != NULL || x->hidden != NULL || x->slots != NULL || x->cname != NULL)) return false;
+  for (uint32_t i = 0; i < r->v.obj.len; i++) {
+    const ScrDynEntry *e = &r->v.obj.entries[i];
+    const ScrDyn *v = e->value;
+    if (cr_primitive(v) || v->kind == SCR_DYN_BIG || v->kind == SCR_DYN_NUM) continue;
+    if (v->kind != SCR_DYN_FUNC || !cr_fn_kept(v, e, unsafe, since)) return false;
+  }
+  return true;
+}
+
+static bool cr_value_equal(const ScrDyn *a, const ScrDyn *b) {
+  if (a->kind != b->kind) return false;
+  if (a->kind == SCR_DYN_NUM) return memcmp(&a->v.num, &b->v.num, sizeof a->v.num) == 0;
+  return (cr_primitive(a) || a->kind == SCR_DYN_BIG) && scr_dyn_strict_eq(a, b);
+}
+
+/* One function to the program: the same one behind the adapters, or two made alike with no property and the same captured values. */
+static bool cr_fn_equal(const ScrClosure *a, const ScrClosure *b) {
+  for (const ScrClosure *in = cr_adapted(a); in != NULL; in = cr_adapted(a)) a = in;
+  for (const ScrClosure *in = cr_adapted(b); in != NULL; in = cr_adapted(b)) b = in;
+  if (a == b) return true;
+  if (a->fn != b->fn || (a->w & 3u) != 0 || (b->w & 3u) != 0 || scr_closure_ncaps(a) != scr_closure_ncaps(b)) return false;
+  for (size_t i = 0; i < scr_closure_ncaps(a); i++) {
+    const ScrBox *x = a->caps[i], *y = b->caps[i];
+    if (x == y) continue;
+    if (scr_cap_tag(x) != SCR_CAP_TAG_DYN || scr_cap_tag(y) != SCR_CAP_TAG_DYN) return false;
+    if (!cr_value_equal((const ScrDyn *)((uintptr_t)x & ~(uintptr_t)7), (const ScrDyn *)((uintptr_t)y & ~(uintptr_t)7))) return false;
+  }
+  return true;
+}
+
+static bool cr_result_equal(const ScrDyn *a, const ScrDyn *b) {
+  if (a->kind != SCR_DYN_OBJ || b->kind != SCR_DYN_OBJ) return cr_value_equal(a, b);
+  if (a->v.obj.len != b->v.obj.len) return false;
+  for (uint32_t i = 0; i < a->v.obj.len; i++) {
+    const ScrDynEntry *x = &a->v.obj.entries[i], *y = &b->v.obj.entries[i];
+    if (x->key_len != y->key_len || memcmp(x->key, y->key, x->key_len) != 0) return false;
+    if (x->value->kind == SCR_DYN_FUNC && y->value->kind == SCR_DYN_FUNC) {
+      if (!cr_fn_equal(scr_dyn_fn_clo(x->value), scr_dyn_fn_clo(y->value))) return false;
+    } else if (!cr_value_equal(x->value, y->value)) return false;
+  }
+  return true;
+}
+
+/* A hit under the audit: `fresh` is what the call answers now, `e` the record about to be handed out. A call that moves the epoch writes
+ * something, which a reused one would not have done: that counts as a difference too. */
+void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh) {
+  const ScrCrState *s = cr_state(c);
+  const size_t w = s->width;
+  ScrDyn *const *it = c->v.arr.items;
+  cr_n_check++;
+  if (scr_cr_epoch != s->call_epoch || !cr_result_equal(it[1u + w + (size_t)e * (w + 1u) + w], fresh)) {
+    if (cr_n_differ++ < 5) fprintf(stderr, "scriptc callreuse audit: a reused result differs from the call made again (check %llu)\n", cr_n_check);
+    fflush(stderr);
+  }
+  /* the control: the record of another key is what a wrong match would hand out */
+  if (s->used > 1) {
+    const size_t other = ((size_t)e + 1u) % s->used;
+    cr_n_plant++;
+    if (!cr_result_equal(it[1u + w + other * (w + 1u) + w], fresh)) cr_n_caught++;
+  }
+}
+
+void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
+  ScrCrState *s = cr_state(c);
+  if (scr_cr_epoch != s->call_epoch) {
+    cr_flush(c, s);
+    return;
+  }
+  /* no door saw this call, yet a body without a mark ran in it (checked before anything that would not keep the result anyway) */
+  if (cr_audit_n != s->call_audit) {
+    fprintf(stderr, "scriptc callreuse audit: a body entered without a door: %.*s\n", (int)cr_audit_last->len, cr_audit_last->data);
+    fflush(stderr);
+    abort();
+  }
+  if (s->skip != 0 || s->bad || s->at != s->width || r == NULL) return;
+  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe, s->call_births)) return;
+  uint32_t e;
+  if (s->used < SCR_CR_WAYS) e = s->used++;
+  else {
+    e = s->next;
+    s->next = (s->next + 1u) % SCR_CR_WAYS;
+  }
+  cr_n_store++;
+  const size_t w = s->width;
+  const size_t base = 1u + w + (size_t)e * (w + 1u);
+  for (size_t j = 0; j < w; j++) cr_set(c, base + j, c->v.arr.items[1u + j]);
+  cr_set(c, base + w, r);
+}

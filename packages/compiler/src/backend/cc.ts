@@ -226,7 +226,7 @@ const QJS_COMMIT = "3c8f3d68953955950074c41c6e4d999562ae82a7";
 
 /** Revision of the one local change to the vendored engine (quickjs.c's lre_* hooks answer a NULL opaque; see vendor/README.md).
  * Keys the engine archive cache and the runtime fingerprint, so a stale archive built from the unmodified hooks is never reused. */
-const QJS_LOCAL_PATCH = "lre-null-opaque-1+objlike-1+objwalk-1";
+const QJS_LOCAL_PATCH = "lre-null-opaque-1+objlike-1+objwalk-1+enterhook-2";
 
 /** The pinned mbedTLS snapshot under packages/runtime/vendor/mbedtls (see
  * vendor/README.md — update both together). Keys the archive cache so a
@@ -448,6 +448,8 @@ export interface CcOptions {
   /** The program can hold a primitive-wrapper subclass instance or relink a prototype (moduleUsesWrapWatch): compiles the wrapper
    * cache's epoch bookkeeping in (-DSCR_WRAP_WATCH). Other programs keep the dyn insertion path unchanged. */
   wrapWatch?: boolean;
+  /** A loop reuses an earlier call result (ir/call-reuse.ts): the dyn call door compiles in (-DSCR_CALLREUSE) with scr_callreuse.c. */
+  callReuse?: boolean;
   /** The program clones an emitter (moduleUsesEmitterFork): listener tables are objects two emitters can share (-DSCR_EE_SHARED). */
   eeShared?: boolean;
   /** The program may ask util.inspect / util.format for colors (moduleUsesInspColors): compiles the stylize paths in (-DSCR_INSP_COLORS). */
@@ -2202,6 +2204,8 @@ export interface LibArchiveOptions {
   /** The program can hold a primitive-wrapper subclass instance or relink a prototype (moduleUsesWrapWatch): compiles the wrapper
    * cache's epoch bookkeeping in (-DSCR_WRAP_WATCH). Other programs keep the dyn insertion path unchanged. */
   wrapWatch?: boolean;
+  /** A loop reuses an earlier call result (ir/call-reuse.ts): the dyn call door compiles in (-DSCR_CALLREUSE) with scr_callreuse.c. */
+  callReuse?: boolean;
   /** The program clones an emitter (moduleUsesEmitterFork): listener tables are objects two emitters can share (-DSCR_EE_SHARED). */
   eeShared?: boolean;
   /** The program may ask util.inspect / util.format for colors (moduleUsesInspColors): compiles the stylize paths in (-DSCR_INSP_COLORS). */
@@ -2287,6 +2291,7 @@ export async function compileLibArchive(opts: LibArchiveOptions): Promise<void> 
     ...driver.targetArgs,
     ...optAuditArgs(sanitize),
     ...(opts.wrapWatch ? ["-DSCR_WRAP_WATCH"] : []),
+    ...(opts.callReuse ? ["-DSCR_CALLREUSE"] : []),
     ...(opts.eeShared ? ["-DSCR_EE_SHARED"] : []),
     ...(opts.inspColors ? ["-DSCR_INSP_COLORS"] : []),
     ...(opts.symbol ? ["-DSCR_SYMTAB"] : []), // the runtime's symbol-property code is compiled in only for a program that links the symbol unit
@@ -2955,6 +2960,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...driver.targetArgs,
     ...optAuditArgs(opts.sanitize ?? false),
     ...(opts.wrapWatch ? ["-DSCR_WRAP_WATCH"] : []),
+    ...(opts.callReuse ? ["-DSCR_CALLREUSE"] : []),
     ...(opts.eeShared ? ["-DSCR_EE_SHARED"] : []),
     // The wrapper-object / prototype-link code of the always-linked dyn core compiles in only for a program that links scr_dyn_proto.c.
     ...(aiterHttp ? ["-DSCR_AITER_HTTP"] : []), // scr_dyn_aiter.c: IncomingMessage is iterable
@@ -3049,6 +3055,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(opts.dynClass ? [rt(join(rtDir, "scr_dyn_class.c"))] : []),
     ...(opts.dynExt ? [rt(join(rtDir, "scr_dyn_ext.c"))] : []),
     ...(opts.dynOim ? [rt(join(rtDir, "scr_dyn_oim.c"))] : []),
+    ...(opts.callReuse ? [rt(join(rtDir, "scr_callreuse.c"))] : []),
     ...(opts.bufferVal ? [rt(join(rtDir, "scr_buffer_val.c"))] : []),
     ...(opts.bytesOwn ? [rt(join(rtDir, "scr_bytes_own.c"))] : []),
     ...(opts.dc ? [rt(join(rtDir, "scr_dc.c"))] : []),
@@ -3374,6 +3381,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...optAuditArgs(opts.sanitize ?? false),
     ...(opts.layoutProfile ? ["-DSCR_LAYOUT_PROFILE", ...layoutCovFlags()] : []),
     ...(opts.wrapWatch ? ["-DSCR_WRAP_WATCH"] : []),
+    ...(opts.callReuse ? ["-DSCR_CALLREUSE"] : []),
     ...(opts.eeShared ? ["-DSCR_EE_SHARED"] : []),
     // The wrapper-object / prototype-link code of the always-linked dyn core compiles in only for a program that links scr_dyn_proto.c.
     ...(aiterHttp ? ["-DSCR_AITER_HTTP"] : []),

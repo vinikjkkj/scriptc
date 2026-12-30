@@ -642,6 +642,9 @@ static bool isl_walk_builtins_intact(int mode) {
 static ScrStr *isl_dyn_reason_text(const ScrDyn *d);
 
 static void isl_init(void) {
+#ifdef SCR_CALLREUSE
+  JS_ScriptcEnterHook = scr_cr_engine_enter; /* before anything can run */
+#endif
   isl_rt = JS_NewRuntime2(&isl_mf, NULL);
   if (!isl_rt) {
     fprintf(stderr, "scriptc: island engine runtime allocation failed\n");
