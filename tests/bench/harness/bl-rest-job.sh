@@ -20,7 +20,12 @@ esac
 r=$(( (REP - 1) % $# )); o=("$@"); o=("${o[@]:$r}" "${o[@]:0:$r}")
 if [ "$KIND" = time ]; then o+=($(printf '%s\n' "${o[@]}" | tac)); fi
 arms=$(IFS=,; echo "${o[*]}"); echo "ORDER $arms"
-if [ "$prog" = rest ]; then
+if [ "$prog" = messaging-mysql ]; then
+  bash "$BENCH_DIR/harness/mkbench.sh" mysql messaging
+  node "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-mysql"
+  node "$BENCH_DIR/harness/flood-server.mjs" "$TREE/packages/fake-server/bench-messaging-mysql"
+  LAB_STORE=mysql LAB_N=20000 LAB_BACKLOG=2000 LAB_ARMS=$arms node "$BENCH_DIR/harness/bl-run.mjs" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result/result.txt"
+elif [ "$prog" = rest ]; then
   INSTALL_ONLY=1 SCC_CLI=unused bash "$BENCH_DIR/harness/rest-build.sh" c "$BENCH_WORK/out/rest"
   "$BENCH_NODE" "$BENCH_DIR/harness/flood-enc.mjs" "$TREE/packages/fake-server"
   case $KIND in cg) export LAB_BACKLOG=500 LAB_WARM_FRAMES=1000 LAB_N=3000;; *) export LAB_BACKLOG=2000 LAB_WARM_FRAMES=4000 LAB_N=16000;; esac

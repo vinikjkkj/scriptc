@@ -9,6 +9,7 @@ const ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TRE
 const N = Number(process.env.LAB_N), W = Number(process.env.LAB_BACKLOG), REP = Number(process.env.REP || 1)
 const PA = Math.round(N * 0.2), PB = Math.round(N * 0.9)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+const STORE = process.env.LAB_STORE || 'memory'
 const arms = process.env.LAB_ARMS.split(',')
 const order = arms
 
@@ -38,17 +39,17 @@ async function inspector() {
 
 let bad = 0
 for (const arm of order) {
-  if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, 'memory'], { stdio: 'inherit' }).status !== 0) process.exit(3)
+  if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, STORE], { stdio: 'inherit' }).status !== 0) process.exit(3)
   const node = arm.startsWith('node'), cg = arm.endsWith('-cg'), cov = arm === 'node-cov', perfArm = arm.includes('perf'), gc = arm === 'node-gc', plant = arm.includes('plant')
   const flood = `${WORK}/flood-${arm}.txt`
   rmSync(flood, { force: true })
-  const env = { ...process.env, ZAPO_BENCH_STORE: 'memory', ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000',
+  const env = { ...process.env, ZAPO_BENCH_STORE: STORE, ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000',
     LAB_CHAT: 'est', LAB_DIR: 'recv', LAB_IDLE_S: '0', LAB_AFTER_S: '0', LAB_WARM: '40', LAB_SETTLE_S: '5', LAB_WIN_S: '1800', LAB_GAP: '1800000', LAB_FLOOD_S: '1500', LAB_FLOOD_OUT: flood,
     LAB_FLOOD_N: String(N), LAB_TICK_MS: '50', LAB_START_DELAY_MS: '3000', ZAPO_BENCH_CONTACTS: '5', ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1',
     LAB_BUSY: plant && !arm.endsWith('plant0') ? '20000' : '0', BL_STAT: `${out}/stat.${arm}` }
   const gcLog = []
   let cmd, args
-  const bench = 'packages/fake-server/bench-messaging-memory/messaging.bench.ts'
+  const bench = `packages/fake-server/bench-messaging-${STORE}/messaging.bench.ts`
   if (node) {
     cmd = NODE
     args = ['--expose-gc', ...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), ...(cov ? ['--inspect=127.0.0.1:9229'] : []), ...(gc ? ['--trace-gc'] : []), '--import', 'tsx', bench]

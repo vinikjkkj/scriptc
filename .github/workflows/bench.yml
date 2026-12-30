@@ -1,5 +1,5 @@
 name: bench
-run-name: bench callreuse recv ${{ inputs.mode }} ${{ inputs.target }}
+run-name: bench callreuse recv ${{ inputs.prog }} ${{ inputs.mode }} ${{ inputs.target }}
 # LAB (callreuse): REST receive with 2,000 frames waiting. mode=audit: the pass with its audit, one repetition. mode=time: flag off | on, 9 repetitions, Node beside.
 on:
   workflow_dispatch:
@@ -8,6 +8,8 @@ on:
         required: true
       mode:
         required: true
+      prog:
+        default: rest
 permissions:
   contents: read
 jobs:
@@ -48,18 +50,27 @@ jobs:
         working-directory: benchsrc
         env:
           MODE: ${{ inputs.mode }}
+          PROG: ${{ inputs.prog }}
           SCC_CLI: ${{ github.workspace }}/wt/packages/cli/dist/main.js
         run: |
           set -eu
           o=$GITHUB_WORKSPACE/o; mkdir -p "$GITHUB_WORKSPACE/art/main" "$GITHUB_WORKSPACE/art/all"
-          if [ "$MODE" = time ]; then
-            bash tests/bench/harness/rest-build.sh llvm "$o"
-            cp "$o/zapo-rest-mysql-llvm.bin" "$GITHUB_WORKSPACE/art/main/prog.bin"
+          if [ "$MODE" != time ]; then export SCRIPTC_CALLREUSE_AUDIT=1; fi
+          if [ "$PROG" = messaging-mysql ]; then
+            . tests/bench/harness/env.sh
+            bash tests/bench/harness/mkbench.sh mysql messaging
+            node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-mysql"
+            node tests/bench/harness/flood-server.mjs "$TREE/packages/fake-server/bench-messaging-mysql"
+            SCRIPTC_CALLREUSE=1 bash tests/bench/harness/build.sh mysql llvm "$o-on" plain
+            cp "$o-on/messaging-mysql-llvm.bin" "$GITHUB_WORKSPACE/art/all/prog.bin"
           else
-            export SCRIPTC_CALLREUSE_AUDIT=1
+            if [ "$MODE" = time ]; then
+              bash tests/bench/harness/rest-build.sh llvm "$o"
+              cp "$o/zapo-rest-mysql-llvm.bin" "$GITHUB_WORKSPACE/art/main/prog.bin"
+            fi
+            SCRIPTC_CALLREUSE=1 OUTTAG=-on bash tests/bench/harness/rest-build.sh llvm "$o" -on
+            cp "$o/zapo-rest-mysql-llvm-on.bin" "$GITHUB_WORKSPACE/art/all/prog.bin"
           fi
-          SCRIPTC_CALLREUSE=1 OUTTAG=-on bash tests/bench/harness/rest-build.sh llvm "$o" -on
-          cp "$o/zapo-rest-mysql-llvm-on.bin" "$GITHUB_WORKSPACE/art/all/prog.bin"
           size "$GITHUB_WORKSPACE"/art/*/prog.bin
       - uses: actions/upload-artifact@v4
         with:
@@ -118,6 +129,6 @@ jobs:
           KIND: ${{ inputs.mode }}
           SCRIPTC_CALLREUSE_STATS: ${{ inputs.mode == 'audit' && '/tmp/stats-recv' || '' }}
         run: |
-          rc=0; bash tests/bench/harness/bl-rest-job.sh rest "$GITHUB_WORKSPACE/art" || rc=$?
+          rc=0; bash tests/bench/harness/bl-rest-job.sh "${{ inputs.prog }}" "$GITHUB_WORKSPACE/art" || rc=$?
           [ -f /tmp/stats-recv ] && cat /tmp/stats-recv
           exit $rc
