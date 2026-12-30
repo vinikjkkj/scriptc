@@ -14,11 +14,13 @@ W
 arm main "$GITHUB_WORKSPACE/main.bin"; arm cand "$GITHUB_WORKSPACE/cand.bin"; arm main2 "$GITHUB_WORKSPACE/main.bin"
 if [ "$cell" = flood ]; then
   order="main cand main2 node"; [ $((REP % 2)) = 0 ] && order="node main2 cand main"
-  export LAB_SIZE=1 LAB_BACKLOG=2000
+  export LAB_SIZE=1 LAB_BACKLOG=2000; mkdir -p "$BENCH_WORK/out"
+  # the tree is patched ONCE: a second pass over the fake server's files leaves every later arm without a session
+  S=$TREE/packages/fake-server/bench-messaging-redis
+  bash "$here/mkbench.sh" redis messaging && "$BENCH_NODE" "$here/ladder-pace.mjs" "$S" && "$BENCH_NODE" "$here/flood-server.mjs" "$S" || exit 1
   for a in $order; do
-    "$BENCH_NODE" "$here/resetdb.mjs" redis || echo "reset failed"
-    if [ "$a" = node ]; then LAB_ARMS=node PLAIN_BIN=$d/main timeout 600 bash "$here/flood-job.sh" messaging-redis "$d/main" > run.txt 2>&1
-    else LAB_ARMS=ours timeout 600 bash "$here/flood-job.sh" messaging-redis "$d/$a" > run.txt 2>&1; fi
+    if [ "$a" = node ]; then LAB_ARMS=node PLAIN_BIN=$d/main timeout 600 "$BENCH_NODE" "$here/flood-msg.mjs" messaging-redis > run.txt 2>&1
+    else LAB_ARMS=ours PLAIN_BIN=$d/$a timeout 600 "$BENCH_NODE" "$here/flood-msg.mjs" messaging-redis > run.txt 2>&1; fi
     echo "ARM $a rc=$?"; grep -a '^F \|INVALID' run.txt | sed "s/^F /F $a /" | cut -c1-700
   done
 else
