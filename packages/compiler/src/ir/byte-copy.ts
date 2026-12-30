@@ -80,6 +80,12 @@ function isThis(e: unknown, self: string | null): boolean {
 const fieldOfThis = (e: unknown, self: string | null): { cls: string; field: string } | null =>
   isNode(e) && e.kind === "fieldGet" && isThis(e["obj"], self) ? { cls: e["className"] as string, field: e["field"] as string } : null;
 
+/** The bodies of the method `name` of a class: the declared one or its specializations, and the ones a method value runs. */
+function bodiesOf(w: Walk, cls: string, name: string): string[] {
+  const own = [`%${cls}.${name}`, `%unbound.${cls}.${name}`];
+  return [...w.byName.keys()].filter((k) => own.some((o) => k === o || (k.startsWith(`${o}%`) && !k.slice(o.length + 1).includes("."))));
+}
+
 /** Why the body of `fnName` is no accepted writer, or what it writes. `self` = its receiver parameter. */
 function summarize(w: Walk, fnName: string, self: string | null): Summary | string {
   const key = `${fnName}\u0001${self ?? ""}`;
@@ -170,15 +176,19 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
     if (recv === null) {
       // `this.m(...)` in a plain function: the method of the one class its stores name
       if (!isThis(e["recv"], self)) return fail(`it calls ${name} on something other than the receiver or its buffer`);
-      const owners = (w.mod.classes ?? []).filter((c) => w.byName.has(`%${c.name}.${name}`));
+      // every body the class holds for that name is judged: which of them the lookup runs is the runtime's choice
+      const owners = (w.mod.classes ?? []).map((c) => bodiesOf(w, c.name, name)).filter((l) => l.length > 0);
       if (owners.length !== 1) return fail(`${owners.length} classes have a method ${name}`);
-      const callee = `%${owners[0]!.name}.${name}`;
       if (pending !== null) return fail("it calls a method before counting a store");
       for (const a of args) if (!pure(a)) return false;
-      const s = summarize(w, callee, w.byName.get(callee)!.params[0]?.localId ?? null);
-      if (typeof s === "string") return fail(`${callee}: ${s}`);
-      if (s.limited !== null) return fail(`${callee} may write short, called by name`);
-      return join(s) && join({ shape: null, limited: null, own: name });
+      for (const callee of owners[0]!) {
+        const first = w.byName.get(callee)!.params[0]?.localId ?? null;
+        const s = summarize(w, callee, callee.startsWith("%unbound.") ? null : first);
+        if (typeof s === "string") return fail(`${callee}: ${s}`);
+        if (s.limited !== null) return fail(`${callee} may write short, called by name`);
+        if (!join(s)) return false;
+      }
+      return join({ shape: null, limited: null, own: name });
     }
     const store = STORES[name];
     if (store === undefined || args.length !== store.args) return fail(`it calls ${name} on its buffer`);
