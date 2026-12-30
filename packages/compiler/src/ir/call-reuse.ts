@@ -1,13 +1,22 @@
-/* PERIODIC REUSE, THE JUDGE ONLY (SCRIPTC_CALLREUSE=report): which loops may take the record of a call a few elements back instead of calling
- * again. Nothing in the module is changed and nothing is emitted from it.
+/* PERIODIC REUSE: a loop that makes the same call again every few turns takes the earlier record.
  *
  *     for (...) out[i] = convert(values[i], setting, hints[i])
  *
  * The shape, with no name in it: a loop whose body only reads values, calls one function and stores the result into an array that the enclosing
  * function created. The array's elements are read by constant property names and never written; a function stored in one is only called with
- * another receiver (`x.f.call(other, ...)`), so neither the record nor the function is ever seen to be shared. The property names read in any
- * other way are listed (`read=`): a record with a function under one of them may not be handed out twice. */
-import type { IrExpr, IrFunction, IrModule, IrStmt, SrcLoc } from "./nodes.js";
+ * another receiver (`x.f.call(other, ...)`), so neither the record nor the function is ever seen to be shared. Off unless SCRIPTC_CALLREUSE=1
+ * rewrites; =report prints the judgement and rewrites nothing.
+ *
+ * WHAT MAY BE HANDED AGAIN, decided when the program runs: the earlier call ran no unmarked code and wrote nothing older than itself, and the new
+ * call has the same primitive bits, the same string contents and the same values of every property the callee reads from an object argument.
+ *
+ * HOW "wrote nothing" IS KNOWN. A counter, the epoch, never reset. The functions the callee can name (and the loop body itself) are held to a
+ * list of operations that write nothing older than the call; in front of every statement with anything else the epoch is bumped. EVERY OTHER
+ * body of the program bumps at its entry, whatever name a closure carries: one closure may run a second body (a lean or detached twin of its
+ * function, picked by a thunk), so a body is trusted for what it is and never for the closure that led to it. What runs no body of the program
+ * bumps at the two doors: a called function value that is native (scr_dyn_call) and a class instance's emitted accessor or method row. */
+import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "./nodes.js";
+import { BOOL, DYN, F64, STRING, VOID } from "./nodes.js";
 
 type Node = Record<string, unknown> & { kind?: string; loc?: SrcLoc };
 
@@ -61,6 +70,8 @@ const LIB = new Set([
   "big.asUintN", "big.asIntN", "big.cmp", "big.fromF64", "big.fromStr", "big.neg", "big.add", "big.sub", "big.mul", "big.shl", "big.shr", "big.str", "big.toF64",
   // a fresh Buffer made from a value: the source is only read
   "buffer.fromDyn", "buffer.fromDynEnc", "buffer.fromStr",
+  // the door before a called function value (throughDoor): it is the judgement, not a write
+  "cr.door",
   // the flavour stamp of a bytes value the same expression has just made (lowering's markFlavor): nothing older is written
   "bytes.markBuffer", "bytes.markPlain", "bytes.markDataView",
   // the dyn coercions of BigInt.as*N reach user code as dyn.toNumber does
@@ -384,6 +395,19 @@ function leaves(loop: IrStmt): string | null {
 
 /* ── the sites ─────────────────────────────────────────────────────────── */
 
+interface Site {
+  fn: IrFunction;
+  /** The statement list that holds the loop, and the loop. */
+  holder: IrStmt[];
+  loop: IrStmt;
+  /** The statement list that holds the store, and the store. */
+  list: IrStmt[];
+  store: IrStmt;
+  call: Extract<IrExpr, { kind: "call" }>;
+  keys: (string[] | null)[];
+  unsafe: Set<string>;
+}
+
 const storedValue = (s: IrStmt): { arr: IrExpr; key: IrExpr; value: IrExpr } | null => {
   if (s.kind === "arraySet") return { arr: s.arr, key: s.index, value: s.value };
   if (s.kind === "exprStmt" && s.expr.kind === "libCall" && STORES.has(s.expr.fn)) {
@@ -408,29 +432,28 @@ function steady(e: unknown, boxed: ReadonlySet<string>): boolean {
   return ok;
 }
 
-function findSites(mod: IrModule, report: string[]): string[] {
+function findSites(mod: IrModule, report: string[]): Site[] {
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
-  /** The callee of every qualifying site. */
-  const sites: string[] = [];
+  const sites: Site[] = [];
   for (const fn of mod.functions) {
     const walk = (list: IrStmt[]): void => {
       for (const s of list) {
-        if (LOOPS.has(s.kind)) judge(s);
+        if (LOOPS.has(s.kind)) judge(list, s);
         for (const l of lists(s)) walk(l);
       }
     };
-    const judge = (loop: IrStmt): void => {
+    const judge = (holder: IrStmt[], loop: IrStmt): void => {
       // the stores of a call in this loop's own body, not in a loop under it
-      const found: { store: IrStmt }[] = [];
+      const found: { list: IrStmt[]; store: IrStmt }[] = [];
       const collect = (list: IrStmt[]): void => {
         for (const s of list) {
           const v = storedValue(s);
-          if (v !== null && (v.value.kind === "call" || ["call", "callValue", "dynCall"].includes(unwrap(v.value)?.kind ?? ""))) found.push({ store: s });
+          if (v !== null && (v.value.kind === "call" || ["call", "callValue", "dynCall"].includes(unwrap(v.value)?.kind ?? ""))) found.push({ list, store: s });
           if (!LOOPS.has(s.kind)) for (const l of lists(s)) collect(l);
         }
       };
       collect(lists(loop)[0]!);
-      for (const { store } of found) {
+      for (const { list, store } of found) {
         const v = storedValue(store)!;
         const loc = store.loc as SrcLoc & { file?: string; start?: number };
         const callee = v.value.kind === "call" ? v.value.callee : "(not a direct call)";
@@ -473,7 +496,7 @@ function findSites(mod: IrModule, report: string[]): string[] {
         // the loop goes inside a try / finally that shuts the door, and no jump may cross a finally
         const away = leaves(loop);
         if (away !== null) return miss(`the loop jumps out to the label ${away}`);
-        sites.push(call.callee);
+        sites.push({ fn, holder, loop, list, store, call, keys, unsafe: uses.unsafe });
         const key = keys.map((f) => (f === null ? "value" : `fields(${f.join(",")})`)).join(",");
         report.push(`CALLREUSE qualifies ${where} key=[${key}] read=[${[...uses.unsafe].sort().join(",")}]`);
       }
@@ -483,12 +506,160 @@ function findSites(mod: IrModule, report: string[]): string[] {
   return sites;
 }
 
-export function callReuseReport(mod: IrModule): string[] {
+/* ── the marks ─────────────────────────────────────────────────────────── */
+
+/** A call of a function value names no body: the runtime bumps the epoch there when the value's body is not a marked one. */
+function throughDoor(st: unknown): void {
+  each(st, (x) => {
+    if (x.kind !== "callValue" || x["construct"] === true) return;
+    const callee = x["callee"] as IrExpr;
+    x["callee"] = lib("cr.door", [callee], callee.type, callee.loc);
+  });
+}
+
+function mark(mod: IrModule, fn: IrFunction, reach: ReadonlySet<string>, ops: Map<string, number>): void {
+  const s = scopeOf(mod, fn, true, reach);
+  const walk = (list: IrStmt[], marked: boolean): void => {
+    for (let i = 0; i < list.length; i++) {
+      const st = list[i]!;
+      throughDoor(own(st));
+      let here = marked;
+      if (!here) {
+        const why = off(own(st), s);
+        if (why !== null) {
+          ops.set(why, (ops.get(why) ?? 0) + 1);
+          list.splice(i, 0, call("cr.mark", [], VOID, st.loc));
+          i++;
+          here = true;
+        }
+      }
+      for (const l of lists(st)) walk(l, here);
+      marked = here;
+    }
+  };
+  walk(fn.body, false);
+}
+
+/** A body whose second run is the first one's equal: it writes no capture, and every capture is a value. */
+function pureBody(byName: ReadonlyMap<string, IrFunction>, fn: IrFunction): { dynmask: number } | null {
+  const caps = fn.captures ?? [];
+  if (caps.length > 48) return null;
+  let dynmask = 0;
+  for (let i = 0; i < caps.length; i++) {
+    const t = caps[i]!.type.kind;
+    if (t === "dyn") dynmask += 2 ** i;
+    else if (!["f64", "bool", "string", "bigint"].includes(t)) return null;
+  }
+  const names = new Set(caps.map((c) => c.localId));
+  const seen = new Set<string>();
+  const writes = (f: IrFunction): boolean => {
+    if (seen.has(f.name)) return false;
+    seen.add(f.name);
+    let bad = false;
+    each(f.body, (x) => {
+      if (x.kind === "selfRef") bad = true;
+      if (LOCAL_WRITES.has(x.kind ?? "") && names.has(x["localId"] as string)) bad = true;
+      if (x.kind === "closure") {
+        const inner = byName.get(x["fnName"] as string);
+        if (inner !== undefined && writes(inner)) bad = true;
+      }
+    });
+    return bad;
+  };
+  return writes(fn) ? null : { dynmask };
+}
+
+/* ── the rewrite ───────────────────────────────────────────────────────── */
+
+function call(fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrStmt {
+  return { kind: "exprStmt", expr: lib(fn, args, type, loc), loc };
+}
+const lib = (fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrExpr => ({ kind: "libCall", fn, args, type, loc }) as IrExpr;
+
+function rewrite(site: Site, id: number): void {
+  const { fn, store } = site;
+  const loc = store.loc;
+  const local = (name: string, type: IrType): IrLocal => {
+    const l: IrLocal = { id: `%cr${id}.${name}`, name: `cr${id}_${name}`, type, mutable: true };
+    fn.locals.push(l);
+    return l;
+  };
+  const ref = (l: IrLocal): IrExpr => ({ kind: "varRef", localId: l.id, type: l.type, loc }) as IrExpr;
+  const decl = (l: IrLocal, init: IrExpr | null): IrStmt => ({ kind: "varDecl", localId: l.id, init, loc });
+  const boxedDyn = (e: IrExpr): IrExpr => (e.type.kind === "dyn" ? e : ({ kind: "dynFrom", value: e, type: DYN, loc } as IrExpr));
+  const text = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc }) as IrExpr;
+
+  const cache = local("cache", DYN);
+  const index = local("at", F64);
+  const was = local("watch", F64);
+  // The door stands open for the whole loop: a getter met by a read of the body is user code too.
+  const result = local("result", DYN);
+  const args = site.call.args.map((a, i) => local(`arg${i}`, a.type));
+  const width = site.keys.reduce((n, f) => n + (f === null ? 1 : 1 + f.length), 0);
+
+  const before: IrStmt[] = args.map((l, i) => decl(l, site.call.args[i]!));
+  before.push(call("cr.begin", [ref(cache)], VOID, loc));
+  site.keys.forEach((fields, i) => {
+    if (fields === null) before.push(call("cr.arg", [ref(cache), boxedDyn(ref(args[i]!))], VOID, loc));
+    else {
+      before.push(call("cr.obj", [ref(cache), ref(args[i]!)], VOID, loc));
+      for (const f of fields) before.push(call("cr.field", [ref(cache), ref(args[i]!), text(f)], VOID, loc));
+    }
+  });
+  before.push(decl(index, lib("cr.find", [ref(cache)], F64, loc)));
+  before.push(decl(result, null));
+
+  const storing = (value: IrExpr): IrStmt => {
+    if (store.kind === "arraySet") return { ...store, value };
+    const s = store as Extract<IrStmt, { kind: "exprStmt" }>;
+    const e = s.expr as Extract<IrExpr, { kind: "libCall" }>;
+    return { ...s, expr: { ...e, args: [...e.args.slice(0, -1), value] } };
+  };
+  const found: IrStmt[] = [storing(lib("cr.hit", [ref(cache), ref(index)], DYN, loc))];
+  const unsafe = `\u0001${[...site.unsafe].sort().join("\u0001")}\u0001`;
+  const missed: IrStmt[] = [
+    { kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc },
+    call("cr.store", [ref(cache), ref(result), text(unsafe)], VOID, loc),
+    storing(ref(result)),
+  ];
+  const hit: IrExpr = { kind: "bin", op: ">=", left: ref(index), right: { kind: "numLit", value: 0, type: F64, loc }, type: BOOL, loc } as IrExpr;
+  const at = site.list.indexOf(store);
+  site.list.splice(at, 1, ...before, { kind: "if", cond: hit, then: found, else_: missed, loc });
+  const where = site.holder.indexOf(site.loop);
+  const watched: IrStmt = { kind: "tryCatch", tryBody: [site.loop], catchBody: null, catchLocalId: null, finallyBody: [call("cr.leave", [ref(was)], VOID, loc)], loc };
+  site.holder.splice(where, 1, decl(cache, lib("cr.new", [{ kind: "numLit", value: width, type: F64, loc } as IrExpr], DYN, loc)), decl(was, lib("cr.enter", [], F64, loc)), watched, call("cr.end", [ref(cache)], VOID, loc));
+}
+
+/** The pass. Returns what it saw and did, one line each (printed under SCRIPTC_CALLREUSE=report). */
+export function callReusePass(mod: IrModule): string[] {
   const report: string[] = [];
+  const mode = process.env["SCRIPTC_CALLREUSE"];
+  if (mode !== "1" && mode !== "report") return report;
+  // An embedded npm graph runs code this pass does not see. An engine linked only for eval is judged when the program runs: once it has
+  // started, no result is kept or handed out (scr_cr_engine_live).
+  if (mod.embedded !== undefined) return ["CALLREUSE off: the program embeds modules for the engine"];
   const sites = findSites(mod, report);
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
   const reach = new Set<string>();
-  for (const callee of sites) reachOf(byName, callee, reach);
+  for (const site of sites) reachOf(byName, site.call.callee, reach);
+  // the summary is printed for none too: the harness fails a program that is known to have a site and reports zero
   report.push(`CALLREUSE summary sites=${sites.length} reached=${reach.size}`);
+  if (mode === "report" || sites.length === 0) return report;
+  const fns: NonNullable<IrModule["callReuse"]>["fns"] = [];
+  const closures = new Set<string>();
+  for (const name of reach) each(byName.get(name)!.body, (x) => void (x.kind === "closure" && closures.add(x["fnName"] as string)));
+  for (const name of [...reach].sort()) {
+    const f = byName.get(name)!;
+    if (!closures.has(name) || f.async === true || (f as { generator?: unknown }).generator !== undefined) continue;
+    const pure = pureBody(byName, f);
+    fns.push({ name, flags: pure === null ? 1 : 3, dynmask: pure?.dynmask ?? 0 });
+  }
+  for (const name of reach) mark(mod, byName.get(name)!, reach, new Map());
+  // safe by default: a body the judge did not mark says so itself, however it is entered
+  for (const fn of mod.functions) {
+    if (!reach.has(fn.name)) fn.body.unshift(call("cr.mark", [], VOID, fn.body[0]?.loc ?? sites[0]!.store.loc));
+  }
+  sites.forEach((site, i) => rewrite(site, i));
+  mod.callReuse = { fns };
   return report;
 }

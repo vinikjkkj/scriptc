@@ -375,6 +375,19 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "str.unescape": { argTypes: [STRING], result: STRING },
   "str.encodeUri": { argTypes: [STRING], result: STRING },
   "str.isAbsent": { argTypes: [STRING], result: BOOL },
+  "cr.new": { argTypes: [F64], result: DYN },
+  "cr.begin": { argTypes: [DYN], result: VOID },
+  "cr.arg": { argTypes: [DYN, DYN], result: VOID },
+  "cr.obj": { argTypes: [DYN, DYN], result: VOID },
+  "cr.field": { argTypes: [DYN, DYN, STRING], result: VOID },
+  "cr.find": { argTypes: [DYN], result: F64 },
+  "cr.hit": { argTypes: [DYN, F64], result: DYN },
+  "cr.enter": { argTypes: [], result: F64 },
+  "cr.leave": { argTypes: [F64], result: VOID },
+  "cr.mark": { argTypes: [], result: VOID },
+  "cr.store": { argTypes: [DYN, DYN, STRING], result: VOID },
+  "cr.end": { argTypes: [DYN], result: VOID },
+  "cr.door": { argTypes: [], result: VOID },
   "regexp.escape": { argTypes: [STRING], result: STRING },
   "num.toExponential": { argTypes: [F64], result: STRING },
   "num.toFixed0": { argTypes: [F64], result: STRING },
@@ -5043,7 +5056,7 @@ function validateFunction(
           e.fn === "writable.writeStr" || e.fn === "writable.writeU" ||
           e.fn === "writable.end" ||
           e.fn === "readable.unpipe" ||
-          e.fn === "fn.text" || e.fn === "fn.unbind";
+          e.fn === "fn.text" || e.fn === "fn.unbind" || e.fn === "cr.door";
         if (variadic
           ? e.args.length < sig.argTypes.length
           : e.args.length !== sig.argTypes.length) {
@@ -5054,6 +5067,13 @@ function validateFunction(
           const want = sig.argTypes[i];
           if (want) expectType(a, want, `libCall ${e.fn} arg ${i}`);
         });
+        if (e.fn === "cr.door") {
+          const t = e.args[0]?.type;
+          if (e.args.length !== 1 || t?.kind !== "func" || e.type.kind !== "func" || typeKey(t) !== typeKey(e.type)) {
+            err(`libCall cr.door: expected one function value answered at its own type, got ${t?.kind}`, e.loc);
+          }
+          break;
+        }
         if (e.fn === "fn.unbind") {
           const t = e.args[0]?.type;
           if (e.args.length !== 1 || t?.kind !== "func" || e.type.kind !== "func" || typeKey(t) !== typeKey(e.type)) {

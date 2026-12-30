@@ -1,6 +1,7 @@
 /* SCRIPTC_CALLREUSE=report (ir/call-reuse.ts): the analysis names the loop sites whose shape allows an earlier call result, and why the others miss.
  * The misses are the positive control of the qualifying ones: the same programs, one thing done with a result that the shape forbids. */
-import { mkdtempSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test, vi } from "vitest";
@@ -109,5 +110,47 @@ describe("call reuse report", () => {
   test("report refuses a loop whose counter the callee can read", async () => {
     const lines = await report("28390-a-counter-the-callee-reads-changes-between-equal-calls");
     expect(sites(lines, "qualifies")).toHaveLength(0);
+  });
+});
+
+/* The rewrite (SCRIPTC_CALLREUSE=1), on both backends: every row answers as Node does, and the number of results handed out again is printed. */
+const rows = readdirSync(corpus).filter((f) => /^283(5|6|7|8|9)\d-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
+
+async function reused(row: string, backend: "c" | "llvm", sanitize = false): Promise<number> {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
+  const entry = join(corpus, `${row}.cjs`);
+  const binary = join(dir, exeName("m"));
+  const saved = process.env["SCRIPTC_CACHE_DIR"];
+  process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
+  process.env["SCRIPTC_CALLREUSE"] = "1";
+  try {
+    const r = await compile(entry, { outPath: binary, outDir: dir, backend, sanitize });
+    if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+  } finally {
+    delete process.env["SCRIPTC_CALLREUSE"];
+    if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
+    else process.env["SCRIPTC_CACHE_DIR"] = saved;
+  }
+  const node = spawnSync(process.execPath, [entry], { encoding: "utf8" });
+  const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
+  const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
+  console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
+  expect(own.stdout).toBe(node.stdout);
+  expect(own.status).toBe(node.status);
+  return m === null ? 0 : Number(m[2]);
+}
+
+describe("call reuse rewrite", () => {
+  test.each(rows)("reuse on: %s answers as Node on C", async (row) => {
+    await reused(row, "c");
+  });
+  test.each(rows)("reuse on: %s answers as Node on LLVM", async (row) => {
+    await reused(row, "llvm");
+  });
+  test.runIf(process.platform === "linux").each(["c", "llvm"] as const)("reuse on: one result held by eight elements, sanitized %s", async (backend) => {
+    expect(await reused("28396-one-result-held-by-eight-elements-outlives-seven-of-them", backend, true)).toBeGreaterThan(0);
+  });
+  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28386-a-function-of-a-result-called-with-another-receiver"])("reuse on: %s hands out earlier results", async (row) => {
+    expect(await reused(row, "llvm")).toBeGreaterThan(0);
   });
 });
