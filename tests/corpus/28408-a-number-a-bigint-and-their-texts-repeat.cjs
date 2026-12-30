@@ -8,7 +8,7 @@ function run(src) {
   const out = new Array(src.length);
   for (let i = 0; i < src.length; i++) out[i] = conv(src[i]); // call
   let s = '';
-  for (let i = 0; i < out.length; i++) s += out[i] ? out[i].v + ';' : '-;';
+  for (let i = 0; i < out.length; i++) s += out[i].v + ';';
   return s;
 }
 console.log(run([1, 1n, '1', true, 'true', 1, 1n, '1', true, 'true']));

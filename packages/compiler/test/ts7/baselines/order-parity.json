@@ -33663,9 +33663,9 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/28413-one-element-is-read-through-a-class-getter.cjs": {
+  "<repo>/tests/corpus/28413-one-element-is-read-through-a-getter.cjs": {
    "order": [
-    "<repo>/tests/corpus/28413-one-element-is-read-through-a-class-getter.cjs"
+    "<repo>/tests/corpus/28413-one-element-is-read-through-a-getter.cjs"
    ],
    "diags": []
   },

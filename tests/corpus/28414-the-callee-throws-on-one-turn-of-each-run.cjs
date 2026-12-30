@@ -13,12 +13,16 @@ function run(src) {
   let s = '';
   for (let k = 0; k < 2; k++) {
     const out = new Array(src.length);
+    let done = 0;
     try {
-      for (let i = 0; i < src.length; i++) out[i] = conv(src[i]); // call
+      for (let i = 0; i < src.length; i++) {
+        out[i] = conv(src[i]); // call
+        done = i + 1;
+      }
     } catch (e) {
       s += '[' + e.message + ']';
     }
-    for (let i = 0; i < out.length; i++) s += out[i] ? out[i].v + ';' : '-;';
+    for (let i = 0; i < done; i++) s += out[i].v + ';';
   }
   return s;
 }
