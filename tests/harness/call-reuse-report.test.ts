@@ -1,0 +1,341 @@
+/* SCRIPTC_CALLREUSE=report (ir/call-reuse.ts): the analysis names the loop sites whose shape allows an earlier call result, and why the others miss.
+ * The misses are the positive control of the qualifying ones: the same programs, one thing done with a result that the shape forbids. */
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { describe, expect, test, vi } from "vitest";
+import { compile } from "@scriptc/compiler";
+import { exeName } from "./exe.js";
+
+const corpus = join(import.meta.dirname, "../corpus");
+
+async function report(row: string): Promise<string[]> {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
+  const entry = join(corpus, `${row}.cjs`);
+  const writes: string[] = [];
+  const saved = process.env["SCRIPTC_CACHE_DIR"];
+  process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
+  process.env["SCRIPTC_CALLREUSE"] = "report";
+  const spy = vi.spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+    writes.push(String(chunk));
+    return true;
+  });
+  try {
+    const binary = join(dir, exeName("m"));
+    const r = await compile(entry, { outPath: binary, outDir: dir, backend: "c" });
+    if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+  } finally {
+    spy.mockRestore();
+    delete process.env["SCRIPTC_CALLREUSE"];
+    if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
+    else process.env["SCRIPTC_CACHE_DIR"] = saved;
+  }
+  const lines = writes.join("").split("\n").filter((l) => l.startsWith("CALLREUSE "));
+  console.log(`${row}\n${lines.join("\n")}`);
+  return lines;
+}
+
+// a call through a function value has no name to show
+const sites = (lines: string[], kind: "qualifies" | "miss"): string[] => lines.filter((l) => l.startsWith(`CALLREUSE ${kind} `) && /-> (\S*conv|\(not a direct call\))/.test(l));
+
+describe("call reuse report", () => {
+  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values"])("report qualifies %s", async (row) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(1);
+  });
+  test("report refuses a loop that jumps out to an outer label", async () => {
+    const lines = await report("28373-every-way-out-of-a-loop-with-equal-calls");
+    expect(sites(lines, "miss").filter((l) => l.includes("jumps out to the label"))).toHaveLength(1);
+    expect(sites(lines, "qualifies")).toHaveLength(3); // break and continue, return, throw
+  });
+  // rows that guard something other than the key: each one's site, or the reason it has none, so that a wider rule cannot pass in silence
+  test.each([
+    ["28355-a-call-that-threw-is-called-again", "the loop also does libCall dyn.keySet"],
+    ["28357-b-a-captured-variable-changes-between-equal-calls", "not a direct call"],
+    ["28364-c-a-closure-in-a-result-keeps-its-own-counter", "an element leaves through a dynInvoke"],
+    ["28374-a-loop-with-equal-calls-that-waits-between-them", "the loop also does"],
+  ])("report finds no site in %s", async (row, why) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(0);
+    expect(sites(lines, "miss")).toHaveLength(1);
+    expect(sites(lines, "miss")[0]).toContain(why);
+  });
+  test.each([
+    "28356-b-the-argument-object-changes-between-equal-calls",
+    "28363-c-a-buffer-in-a-result-is-written-by-its-reader",
+    "28367-d-strings-are-compared-by-content",
+    "28375-an-array-in-a-result-is-written-by-its-reader",
+    "28376-a-closure-that-counts-is-called-through-a-result",
+    "28377-a-call-that-throws-inside-the-loop-body",
+  ])("report has a site in %s", async (row) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(1);
+  });
+  // a program that only links the eval engine keeps its sites: the engine is judged when it runs
+  test("report has a site in a program that links the engine without starting it", async () => {
+    const lines = await report("28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs");
+    expect(sites(lines, "qualifies")).toHaveLength(1);
+    expect(lines.filter((l) => l.startsWith("CALLREUSE summary sites=1 "))).toHaveLength(1);
+  });
+  test("report keys an argument read by name on those values", async () => {
+    const lines = await report("28371-the-hinted-integer-shape-gives-the-same-values");
+    expect(sites(lines, "qualifies")[0]).toMatch(/key=\[value,fields\((columnType,flags|flags,columnType)\)\]/);
+  });
+  test.each(["28359-c-two-equal-calls-give-two-objects", "28360-c-a-write-to-one-result-does-not-reach-another", "28361-c-equal-results-are-two-members-of-a-set", "28362-c-a-callback-that-receives-a-result-writes-it"])("report misses %s", async (row) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(0);
+    expect(sites(lines, "miss")).toHaveLength(1);
+  });
+  // a function read as anything but the callee of `.call` is listed: no record may be shared that has one under that name
+  test("report lists the names a function may not be shared under", async () => {
+    const lines = await report("28387-the-identity-of-a-function-in-a-result-is-its-own");
+    const q = sites(lines, "qualifies");
+    expect(q.length).toBeGreaterThan(0);
+    for (const l of q) expect(l).toMatch(/read=\[([^\]]*,)?f(,[^\]]*)?\]/);
+  });
+  test("report has a site where a function of a result gets another receiver", async () => {
+    const lines = await report("28386-a-function-of-a-result-called-with-another-receiver");
+    expect(sites(lines, "qualifies")).toHaveLength(1);
+    expect(sites(lines, "qualifies")[0]).toMatch(/read=\[value\]/);
+  });
+  test.each([
+    ["28385-a-method-of-a-result-called-on-it-writes-its-own-record", 1],
+    ["28388-a-result-that-is-enumerated-spread-or-deleted-from", 4],
+  ] as const)("report refuses every loop of %s", async (row, loops) => {
+    const lines = await report(row);
+    expect(sites(lines, "qualifies")).toHaveLength(0);
+    expect(sites(lines, "miss")).toHaveLength(loops);
+  });
+  test("report refuses a loop whose counter the callee can read", async () => {
+    const lines = await report("28390-a-counter-the-callee-reads-changes-between-equal-calls");
+    expect(sites(lines, "qualifies")).toHaveLength(0);
+  });
+});
+
+/* The rewrite, on both backends: every row answers as Node does, and the number of results handed out again is printed. */
+const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-6]\d|52\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
+
+// audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
+async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant", shipped = false, differs = false, mode: "1" | "0" | null = "1"): Promise<number> {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
+  // a row of the corpus: .cjs unless the name says otherwise
+  const entry = resolve(corpus, row.endsWith(".ts") ? row : `${row}.cjs`);
+  const binary = join(dir, exeName("m"));
+  const saved = process.env["SCRIPTC_CACHE_DIR"];
+  process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
+  if (mode !== null) process.env["SCRIPTC_CALLREUSE"] = mode;
+  // the rows are short on purpose: they take the cache from the first call, the shipped threshold has its own test
+  if (!shipped) process.env["SCRIPTC_CALLREUSE_MIN"] = "0";
+  if (audit !== undefined) process.env["SCRIPTC_CALLREUSE_AUDIT"] = audit;
+  try {
+    const r = await compile(entry, { outPath: binary, outDir: dir, backend, sanitize });
+    if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+  } finally {
+    delete process.env["SCRIPTC_CALLREUSE"];
+    delete process.env["SCRIPTC_CALLREUSE_AUDIT"];
+    delete process.env["SCRIPTC_CALLREUSE_MIN"];
+    if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
+    else process.env["SCRIPTC_CACHE_DIR"] = saved;
+  }
+  const node = spawnSync(process.execPath, [...(row.endsWith(".ts") ? ["--experimental-strip-types"] : []), entry], { encoding: "utf8" });
+  const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
+  const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
+  const born = /fnold=(\d+) fnborn=(\d+) births=(\d+)/.exec(own.stderr);
+  console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"} fnold=${born?.[1] ?? "-"} fnborn=${born?.[2] ?? "-"} births=${born?.[3] ?? "-"}`);
+  if (differs) {
+    console.log(`PLANT-BORN ${row} ${backend} status=${own.status} same=${own.stdout === node.stdout}`);
+    expect(own.stdout).not.toBe(node.stdout);
+    return m === null ? 0 : Number(m[2]);
+  }
+  if (audit === "plant") {
+    console.log(`PLANT ${row} ${backend} status=${own.status} signal=${own.signal} ${/scriptc callreuse audit: .*/.exec(own.stderr)?.[0] ?? "no audit line"}`);
+    expect(own.stderr).toMatch(/callreuse audit: a body entered without a door: (\S*%lean|\(engine code\))/);
+    expect(own.status).not.toBe(0);
+    return 0;
+  }
+  expect(own.stderr).not.toContain("callreuse audit:");
+  if (audit === "1") {
+    const k = /checked=(\d+) differ=(\d+) planted=(\d+) caught=(\d+)/.exec(own.stderr);
+    console.log(`CHECKED ${row} ${backend} ${k?.[0] ?? "-"}`);
+    if (k !== null) expect(k[2]).toBe("0");
+  }
+  expect(own.stdout).toBe(node.stdout);
+  expect(own.status).toBe(node.status);
+  return m === null ? 0 : Number(m[2]);
+}
+
+describe("call reuse rewrite", () => {
+  test.each(rows)("reuse on: %s answers as Node on C", async (row) => {
+    await reused(row, "c");
+  });
+  test.each(rows)("reuse on: %s answers as Node on LLVM", async (row) => {
+    await reused(row, "llvm");
+  });
+  test.runIf(process.platform === "linux").each(["c", "llvm"] as const)("reuse on: one result held by eight elements, sanitized %s", async (backend) => {
+    expect(await reused("28396-one-result-held-by-eight-elements-outlives-seven-of-them", backend, true)).toBeGreaterThan(0);
+  });
+  test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28386-a-function-of-a-result-called-with-another-receiver"])("reuse on: %s hands out earlier results", async (row) => {
+    expect(await reused(row, "llvm")).toBeGreaterThan(0);
+  });
+  // a function older than the call is handed out under any name; one made by the call is not where two of them can be told apart
+  test.each(["c", "llvm"] as const)("reuse on: a function older than the call is handed out, %s", async (backend) => {
+    expect(await reused("28460-a-function-older-than-the-call-is-the-same-one-on-every-turn", backend)).toBeGreaterThan(0);
+  });
+  test.each(["c", "llvm"] as const)("reuse on: a method of a prototype handed back, %s", async (backend) => {
+    expect(await reused("28461-a-method-of-a-prototype-handed-back-by-the-callee", backend)).toBeGreaterThan(0);
+  });
+  test.each(["c", "llvm"] as const)("reuse on: an older function beside others the callee makes is handed out, %s", async (backend) => {
+    expect(await reused("28467-an-older-function-handed-back-by-a-callee-that-makes-others", backend)).toBeGreaterThan(0);
+  });
+  test.each(["c", "llvm"] as const)("reuse on: a method of a class prototype handed back, %s", async (backend) => {
+    expect(await reused("28469-a-method-of-a-class-prototype-handed-back-by-the-callee", backend)).toBeGreaterThan(0);
+  });
+  const fresh = [
+    "28462-a-fresh-function-that-captures-itself-is-new-on-every-turn",
+    "28463-a-fresh-function-whose-prototype-points-back-is-new-on-every-turn",
+    "28464-one-fresh-function-in-two-fields-is-new-on-every-turn",
+    "28465-a-fresh-function-captured-by-another-fresh-one-is-new-on-every-turn",
+  ];
+  test.each(fresh)("reuse on: %s is never handed out, both backends", async (row) => {
+    expect(await reused(row, "c")).toBe(0);
+    expect(await reused(row, "llvm")).toBe(0);
+  });
+  // their control: with every function counted as older than its call, the same programs tell the difference
+  test.each(fresh)("audit: %s planted as older prints something else", async (row) => {
+    expect(await reused(row, "llvm", false, "plant", false, true)).toBeGreaterThan(0);
+  });
+  // every hit of every row, its call made again and compared; on the row whose keys give different values the control is told apart
+  test.each(rows)("audit: every reused result of %s is what the call answers", async (row) => {
+    await reused(row, "llvm", false, "1");
+    await reused(row, "c", false, "1");
+  });
+  test.each(["c", "llvm"] as const)("audit: the record of another key is told apart, %s", async (backend) => {
+    await reused("28460-a-function-older-than-the-call-is-the-same-one-on-every-turn", backend, false, "1");
+  });
+  // the auditor's own control: the twin that writes older state left unmarked, and its thunk arm silent
+  const twin = "28381-a-lean-twin-of-a-reached-function-writes-older-state.ts";
+  test.each(["c", "llvm"] as const)("audit: a planted escape ends the program, %s", async (backend) => {
+    await reused(twin, backend, false, "plant");
+  });
+  test.each(["c", "llvm"] as const)("audit: the same program passes as shipped, %s", async (backend) => {
+    await reused(twin, backend, false, "1");
+    await reused(twin, backend);
+  });
+  // twenty different values switch the looking off; the repeating tail behind them is still met
+  test.each(["c", "llvm"] as const)("reuse on: a repeating tail behind differing values is handed out again, %s", async (backend) => {
+    expect(await reused("28446-many-different-values-before-a-long-repeating-tail", backend)).toBeGreaterThan(150);
+  });
+  // as shipped: a loop of eight calls or fewer is left alone, a long one still meets its repeating values
+  test.each(["c", "llvm"] as const)("the pass is on with nothing set and off under 0, %s", async (backend) => {
+    const row = "28446-many-different-values-before-a-long-repeating-tail";
+    expect(await reused(row, backend, false, undefined, true, false, null)).toBeGreaterThan(0);
+    expect(await reused(row, backend, false, undefined, true, false, "0")).toBe(0);
+  });
+  test.each(["c", "llvm"] as const)("reuse on: the shipped threshold leaves a short loop alone, %s", async (backend) => {
+    expect(await reused("28416-each-entry-of-an-inner-loop-starts-clean", backend, false, undefined, true)).toBe(0);
+    expect(await reused("28446-many-different-values-before-a-long-repeating-tail", backend, false, "1", true)).toBeGreaterThan(150);
+  });
+  // the engine is a door: a kept result is handed out again until engine code runs, and never across it
+  const engine: [string, number][] = [
+    ["28447-engine-code-called-on-one-turn-moves-what-the-callee-reads", 5],
+    ["28448-an-engine-getter-gives-a-new-value-from-one-turn-on", 3],
+    ["28449-an-engine-job-runs-between-two-entries-of-the-loop", 4],
+  ];
+  test.each(engine.flatMap(([row, hits]) => (["c", "llvm"] as const).map((b) => [row, b, hits] as const)))("%s on %s hands out %i results", async (row, backend, hits) => {
+    expect(await reused(row, backend)).toBe(hits);
+    expect(await reused(row, backend, false, "1")).toBe(hits);
+  });
+  // the auditor's control for the engine: its door left shut under a getter no statement of the callee gives away
+  test.each(["c", "llvm"] as const)("audit: a planted engine entry ends the program, %s", async (backend) => {
+    await reused("28448-an-engine-getter-gives-a-new-value-from-one-turn-on", backend, false, "plant");
+  });
+  // each kind of state change from inside a loop the judge accepts: results are handed out again until the turn it happens, and none after it
+  const changing: [string, number][] = [["28405-the-callee-writes-what-it-reads-on-one-turn", 5], ["28406-the-callee-draws-a-number-on-one-turn", 5], ["28407-one-element-converts-with-an-effect", 5], ["28408-a-number-a-bigint-and-their-texts-repeat", 4], ["28409-the-callee-writes-an-element-still-to-come", 4], ["28410-the-callee-writes-the-definition-it-is-given", 5], ["28411-the-callee-changes-an-element-object", 5], ["28412-the-callee-replaces-the-function-it-calls", 4], ["28413-one-element-is-read-through-a-getter", 5], ["28414-the-callee-throws-on-one-turn-of-each-run", 6], ["28415-the-callee-shortens-the-array-on-one-turn", 3], ["28416-each-entry-of-an-inner-loop-starts-clean", 4], ["28417-the-callee-stringifies-on-one-turn", 5]];
+  test.each(changing.flatMap(([row, hits]) => (["c", "llvm"] as const).map((b) => [row, b, hits] as const)))("%s on %s hands out %i results", async (row, backend, hits) => {
+    expect(await reused(row, backend)).toBe(hits);
+    expect(await reused(row, backend, false, "1")).toBe(hits);
+  });
+});
+
+/* cpucore's programs again with their results read by index, so that each loop is judged by its hazard and not by how it prints. The wrong reuse
+ * each one is written against is put into its source first: under Node it has to change what the program says, or the form tests nothing. */
+const byIndex: [string, string, string, string][] = [
+  ["28450-read-by-index-a-callee-that-counts-its-calls", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28451-read-by-index-an-element-whose-conversion-has-an-effect", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28452-read-by-index-a-bigint-a-number-and-its-text", "const planted = new Map();\nconst reuse = (...a) => (planted.has(String(a[0])) ? planted : planted.set(String(a[0]), conv(...a))).get(String(a[0]));\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28453-read-by-index-the-callee-writes-the-element-array-through-an-alias", "const planted = [];\nconst reuse = (x, i) => (planted[i % 2] ??= conv(x));\n", "out[i] = conv(list[i])", "out[i] = reuse(list[i], i)"],
+  ["28454-read-by-index-a-period-that-breaks-and-comes-back", "const planted = [];\nconst reuse = (x, i) => (planted[i % 2] ??= conv(x));\n", "out[i] = conv(src[i])", "out[i] = reuse(src[i], i)"],
+  ["28455-read-by-index-the-array-shrinks-inside-the-callee", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28456-read-by-index-the-second-run-of-the-loop-starts-clean", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28457-read-by-index-the-window-is-empty-at-every-entry-of-the-loop", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28458-read-by-index-an-argument-is-converted-by-its-tojson-and-tostring", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
+  ["28459-read-by-index-an-operand-read-through-a-class-getter", "let k0;\n", "conv(src[i], o.k)", "conv(src[i], (k0 ??= o.k))"],
+];
+/* Adapters. These programs compare the identity of an adapted function, which a build without the reuse answers differently from Node (each
+ * call mints its own adapter): they are no corpus rows. */
+const adapterProgram = (make: string, extra = "") => `type Slot = (x: string, y?: number) => string;
+function writeText(x: string): string {
+  return ">" + x;
+}
+const held: any = writeText;
+function field(x: any): any {
+  const w = ${make};
+  return { f: w, v: x };
+}
+function run(): void {
+  const src = ["a", "b", "a", "b", "a", "b", "a", "b"];
+  const out: any[] = new Array(src.length);
+  for (let i = 0; i < src.length; i++) out[i] = field(src[i]);
+  let s = "";
+  for (let i = 2; i < out.length; i++) s += (out[i].f === out[i - 2].f) + "," + out[i].f.call(null, out[i].v) + ";";
+  console.log(s);${extra}
+}
+run();
+`;
+const adapterRows: [string, string, boolean][] = [
+  ["28521-adapter-over-an-older-function", adapterProgram("writeText as Slot", `
+  out[0].f.mark = "m";
+  console.log(out[2].f.mark);`), true],
+  ["28522-checked-adapter-over-an-older-function", adapterProgram("held as (x: string) => string"), true],
+  ["28523-adapter-over-a-function-made-by-the-call", adapterProgram(`((z: string): string => z + x) as Slot`), false],
+  ["28524-checked-adapter-over-a-function-made-by-the-call", adapterProgram("((z: string): string => z + x) as any as (x: string) => string"), false],
+  ["28525-adapter-over-a-bound-function", adapterProgram("writeText.bind(null) as Slot"), false],
+];
+describe("call reuse through an adapter", () => {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-adapt-"));
+  writeFileSync(join(dir, "package.json"), '{ "type": "module" }\n'); // as the corpus is
+  for (const [name, text] of adapterRows) writeFileSync(join(dir, `${name}.ts`), text);
+  test.each(adapterRows.flatMap(([name, , hits]) => (["c", "llvm"] as const).map((b) => [name, b, hits] as const)))("%s on %s, reused: %s", async (name, backend, hits) => {
+    const n = await reused(join(dir, `${name}.ts`), backend);
+    if (hits) expect(n).toBeGreaterThan(0);
+    else expect(n).toBe(0);
+  });
+  // the control of the refusals: a function made by the call counted as older
+  test.each(adapterRows.filter(([, , hits]) => !hits))("audit: %s planted as older prints something else", async (name) => {
+    expect(await reused(join(dir, `${name}.ts`), "llvm", false, "plant", false, true)).toBeGreaterThan(0);
+  });
+});
+
+describe("call reuse, results read by index", () => {
+  test.each(byIndex)("%s: a wrong reuse shows under Node", (row, head, from, to) => {
+    const source = readFileSync(join(corpus, `${row}.cjs`), "utf8");
+    expect(source).toContain(from);
+    const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
+    const planted = join(dir, "planted.cjs");
+    writeFileSync(planted, source.replace("'use strict';\n", `'use strict';\n${head}`).replace(from, to));
+    const run = (file: string): string => spawnSync(process.execPath, [file], { encoding: "utf8" }).stdout;
+    expect(run(planted)).not.toBe(run(join(corpus, `${row}.cjs`)));
+    expect(run(planted)).not.toBe("");
+  });
+  test.each(byIndex.map(([row]) => row))("%s: judgement", async (row) => {
+    await report(row);
+  });
+  test.each(byIndex.flatMap(([row]) => (["c", "llvm"] as const).map((b) => [row, b] as const)))("%s on %s, audited", async (row, backend) => {
+    await reused(row, backend, false, "1");
+  });
+  test.runIf(process.platform === "linux").each(byIndex.flatMap(([row]) => (["c", "llvm"] as const).map((b) => [row, b] as const)))("%s on %s, sanitized and audited", async (row, backend) => {
+    await reused(row, backend, true, "1");
+    await reused(row, backend, true);
+  });
+});
