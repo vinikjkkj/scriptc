@@ -188,6 +188,8 @@ async function run(arm: string) {
     flooding = false
     const encIn: Record<string, number> = {}
     for (const [k, v] of Object.entries(encCounts())) if (v > (enc0[k] ?? 0)) encIn[k] = v - (enc0[k] ?? 0)
+    // the shutdown route leaves without the exit handlers: our own child writes its counters on SIGUSR2 first
+    if (!node && exited === null) { app.kill('SIGUSR2'); await sleep(300) }
     await req('POST', '/s/s1/shutdown').catch(() => {})
     for (let i = 0; i < 120 * SLOW && exited === null; i++) await sleep(250)
     if (exited === null) app.kill('SIGTERM') // our own child

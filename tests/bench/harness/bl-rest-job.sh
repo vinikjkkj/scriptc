@@ -12,7 +12,7 @@ done
 lscpu | grep 'Model name'
 case $KIND in
   time) set -- main all noe main2 node;;
-  count) set -- count;;
+  count) set -- count main;;
   cg) set -- main-cg all-cg;;
 esac
 # rotated by repetition; a timed job runs the arms forwards then backwards
