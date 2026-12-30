@@ -103,6 +103,9 @@ export function narrowSlotScope(mod: IrModule): NarrowScope[] {
       const l = node["left"] as IrExpr, r = node["right"] as IrExpr;
       if (r.kind === "numLit") noteRead(l);
       else if (l.kind === "numLit") noteRead(r);
+    } else if (kind === "dynKeyGet" && node["indexKey"] === true && (node["key"] as IrExpr).kind === "toString") {
+      // An untyped array indexed by the field: the same numeric use as indexing a typed one.
+      noteRead((node["key"] as IrExpr & { kind: "toString" }).operand);
     } else if (kind === "unionDisc" && typeof node["field"] === "string") {
       const ids = unionRead.get(node["field"]) ?? new Set<string>();
       ids.add(node["unionId"] as string);
