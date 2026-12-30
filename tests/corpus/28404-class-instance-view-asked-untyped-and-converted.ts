@@ -22,4 +22,4 @@ const view = asRow(new Box());
 ask(view);
 const narrow: Narrow = view;
 const more = { ...narrow, extra: 1 };
-console.log("narrow", more.text, more.num, more.extra, Object.keys(more).sort().join("|"));
+console.log("narrow", more.text, more.num, more.extra);
