@@ -45,12 +45,15 @@ static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
 /* functions in results: kept as older than their call, and refused as made by it */
 static unsigned long long cr_n_fn_old, cr_n_fn_born;
+/* SCRIPTC_CALLREUSE_AUDIT: hits whose call was made again and compared, those that differed, and the control: comparisons with the result
+ * kept under another key, and how many of them were told apart */
+static unsigned long long cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught;
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
-  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
+  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu differ=%llu planted=%llu caught=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n,
-          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births);
+          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught);
 }
 
 static void cr_stats(void) {
@@ -452,6 +455,59 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe, uint64_t since) {
     if (v->kind != SCR_DYN_FUNC || !cr_fn_kept(v, e, unsafe, since)) return false;
   }
   return true;
+}
+
+static bool cr_value_equal(const ScrDyn *a, const ScrDyn *b) {
+  if (a->kind != b->kind) return false;
+  if (a->kind == SCR_DYN_NUM) return memcmp(&a->v.num, &b->v.num, sizeof a->v.num) == 0;
+  return (cr_primitive(a) || a->kind == SCR_DYN_BIG) && scr_dyn_strict_eq(a, b);
+}
+
+/* One function to the program: the same one behind the adapters, or two made alike with no property and the same captured values. */
+static bool cr_fn_equal(const ScrClosure *a, const ScrClosure *b) {
+  for (const ScrClosure *in = cr_adapted(a); in != NULL; in = cr_adapted(a)) a = in;
+  for (const ScrClosure *in = cr_adapted(b); in != NULL; in = cr_adapted(b)) b = in;
+  if (a == b) return true;
+  if (a->fn != b->fn || (a->w & 3u) != 0 || (b->w & 3u) != 0 || scr_closure_ncaps(a) != scr_closure_ncaps(b)) return false;
+  for (size_t i = 0; i < scr_closure_ncaps(a); i++) {
+    const ScrBox *x = a->caps[i], *y = b->caps[i];
+    if (x == y) continue;
+    if (scr_cap_tag(x) != SCR_CAP_TAG_DYN || scr_cap_tag(y) != SCR_CAP_TAG_DYN) return false;
+    if (!cr_value_equal((const ScrDyn *)((uintptr_t)x & ~(uintptr_t)7), (const ScrDyn *)((uintptr_t)y & ~(uintptr_t)7))) return false;
+  }
+  return true;
+}
+
+static bool cr_result_equal(const ScrDyn *a, const ScrDyn *b) {
+  if (a->kind != SCR_DYN_OBJ || b->kind != SCR_DYN_OBJ) return cr_value_equal(a, b);
+  if (a->v.obj.len != b->v.obj.len) return false;
+  for (uint32_t i = 0; i < a->v.obj.len; i++) {
+    const ScrDynEntry *x = &a->v.obj.entries[i], *y = &b->v.obj.entries[i];
+    if (x->key_len != y->key_len || memcmp(x->key, y->key, x->key_len) != 0) return false;
+    if (x->value->kind == SCR_DYN_FUNC && y->value->kind == SCR_DYN_FUNC) {
+      if (!cr_fn_equal(scr_dyn_fn_clo(x->value), scr_dyn_fn_clo(y->value))) return false;
+    } else if (!cr_value_equal(x->value, y->value)) return false;
+  }
+  return true;
+}
+
+/* A hit under the audit: `fresh` is what the call answers now, `e` the record about to be handed out. A call that moves the epoch writes
+ * something, which a reused one would not have done: that counts as a difference too. */
+void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh) {
+  const ScrCrState *s = cr_state(c);
+  const size_t w = s->width;
+  ScrDyn *const *it = c->v.arr.items;
+  cr_n_check++;
+  if (scr_cr_epoch != s->call_epoch || !cr_result_equal(it[1u + w + (size_t)e * (w + 1u) + w], fresh)) {
+    if (cr_n_differ++ < 5) fprintf(stderr, "scriptc callreuse audit: a reused result differs from the call made again (check %llu)\n", cr_n_check);
+    fflush(stderr);
+  }
+  /* the control: the record of another key is what a wrong match would hand out */
+  if (s->used > 1) {
+    const size_t other = ((size_t)e + 1u) % s->used;
+    cr_n_plant++;
+    if (!cr_result_equal(it[1u + w + other * (w + 1u) + w], fresh)) cr_n_caught++;
+  }
 }
 
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {

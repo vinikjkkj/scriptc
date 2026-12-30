@@ -584,7 +584,7 @@ const lib = (fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrExpr => (
  * server measured no entry of fewer than nine calls ever handed a result out. SCRIPTC_CALLREUSE_MIN overrides it (debug). */
 const SHORT_ENTRY = 8;
 
-function rewrite(site: Site, id: number, short: number): void {
+function rewrite(site: Site, id: number, short: number, verify: boolean): void {
   const { fn, store } = site;
   const loc = store.loc;
   const local = (name: string, type: IrType): IrLocal => {
@@ -637,6 +637,8 @@ function rewrite(site: Site, id: number, short: number): void {
     return { ...s, expr: { ...e, args: [...e.args.slice(0, -1), value] } };
   };
   const found: IrStmt[] = [storing(lib("cr.hit", [ref(cache), ref(index)], DYN, loc))];
+  // under the audit the call is made all the same, and its result compared with the one handed out (scr_cr_check)
+  if (verify) found.unshift({ kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc }, call("cr.check", [ref(cache), ref(index), ref(result)], VOID, loc));
   const unsafe = `\u0001${[...site.unsafe].sort().join("\u0001")}\u0001`;
   const missed: IrStmt[] = [
     { kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc },
@@ -712,7 +714,7 @@ export function callReusePass(mod: IrModule): string[] {
     }
   }
   const short = Number(process.env["SCRIPTC_CALLREUSE_MIN"] ?? SHORT_ENTRY);
-  sites.forEach((site, i) => rewrite(site, i, short));
+  sites.forEach((site, i) => rewrite(site, i, short, process.env["SCRIPTC_CALLREUSE_AUDIT"] === "1"));
   mod.callReuse = { fns, unmarkedTwins, audit: audit === "plant" ? 2 : audit === "1" ? 1 : 0 };
   return report;
 }

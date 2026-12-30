@@ -155,6 +155,11 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
     return 0;
   }
   expect(own.stderr).not.toContain("callreuse audit:");
+  if (audit === "1") {
+    const k = /checked=(\d+) differ=(\d+) planted=(\d+) caught=(\d+)/.exec(own.stderr);
+    console.log(`CHECKED ${row} ${backend} ${k?.[0] ?? "-"}`);
+    if (k !== null) expect(k[2]).toBe("0");
+  }
   expect(own.stdout).toBe(node.stdout);
   expect(own.status).toBe(node.status);
   return m === null ? 0 : Number(m[2]);
@@ -199,6 +204,14 @@ describe("call reuse rewrite", () => {
   // their control: with every function counted as older than its call, the same programs tell the difference
   test.each(fresh)("audit: %s planted as older prints something else", async (row) => {
     expect(await reused(row, "llvm", false, "plant", false, true)).toBeGreaterThan(0);
+  });
+  // every hit of every row, its call made again and compared; on the row whose keys give different values the control is told apart
+  test.each(rows)("audit: every reused result of %s is what the call answers", async (row) => {
+    await reused(row, "llvm", false, "1");
+    await reused(row, "c", false, "1");
+  });
+  test.each(["c", "llvm"] as const)("audit: the record of another key is told apart, %s", async (backend) => {
+    await reused("28460-a-function-older-than-the-call-is-the-same-one-on-every-turn", backend, false, "1");
   });
   // the auditor's own control: the twin that writes older state left unmarked, and its thunk arm silent
   const twin = "28381-a-lean-twin-of-a-reached-function-writes-older-state.ts";

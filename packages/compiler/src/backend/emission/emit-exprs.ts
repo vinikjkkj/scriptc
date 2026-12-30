@@ -4924,6 +4924,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "cr.leave":
           case "cr.store":
           case "cr.end":
+          case "cr.check":
             return stmt(`scr_cr_${e.fn.slice(3)}(${args.map((a) => a.name).join(", ")})`);
           // RegExp.escape (scr_string.c): total per-code-point escape —
           // borrows, +1 result, never throws.
