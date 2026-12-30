@@ -5,9 +5,7 @@ function field(x) {
   const made = function () {
     return x;
   };
-  made.prototype.constructor = made;
-  made.mark = x;
-  return { f: made, v: x };
+  return { f: made, v: x, own: made.prototype.constructor === made };
 }
 function run(src) {
   const out = new Array(src.length);

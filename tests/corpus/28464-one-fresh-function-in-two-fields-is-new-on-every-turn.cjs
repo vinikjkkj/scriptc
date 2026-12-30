@@ -12,7 +12,7 @@ function run(src) {
   for (let i = 2; i < out.length; i++) {
     s += (out[i].f === out[i - 2].f) + ',' + out[i].v + ';';
   }
-  for (let i = 0; i < out.length; i++) s += (out[i].f === out[i].g) + out[i].g() + ';';
+  for (let i = 0; i < out.length; i++) s += (out[i].f === out[i].g) + out[i].g.call(null) + ';';
   return s;
 }
 console.log(run(['a', 'b', 'a', 'b', 'a', 'b', 'a', 'b']));
