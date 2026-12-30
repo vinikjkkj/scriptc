@@ -28,6 +28,7 @@ typedef struct {
   uint32_t width, at, used, next, run, seen, hits, last;
   uint32_t skip, pause; /* calls still to pass without looking, and how many the next failure will pass */
   uint8_t bad, objskip;
+  uint32_t finds, hit_n;
 } ScrCrState;
 
 uint64_t scr_cr_epoch;
@@ -39,6 +40,13 @@ static unsigned long long cr_audit_n;
 static const ScrStr *cr_audit_last;
 static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
+/* LAB: why a find did not hit, why a call was not kept, how long an entry is, and how far back its key was last seen */
+static unsigned long long cr_l_bad, cr_l_width, cr_l_engine, cr_l_off, cr_l_miss, cr_l_pauses, cr_l_moved, cr_l_refused, cr_l_offstore, cr_l_entries, cr_l_argbad[16], cr_l_fieldbad;
+#define LAB_HIST 2048u
+static uint64_t lab_ring[LAB_HIST];
+static uint32_t lab_n, lab_lead, lab_d[12], lab_dc[12];
+static struct { uint32_t finds, lead, d; unsigned long long n, hits; } lab_shape[128];
+static unsigned lab_shapes;
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
@@ -46,14 +54,78 @@ static void cr_line(FILE *o) {
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n);
 }
 
+static void cr_lab_line(FILE *o) {
+  fprintf(o, "scriptc callreuse lab: off=%llu bad=%llu width=%llu engine=%llu miss=%llu pauses=%llu moved=%llu refused=%llu offstore=%llu fieldbad=%llu entries=%llu argbadkind=", cr_l_off, cr_l_bad,
+          cr_l_width, cr_l_engine, cr_l_miss, cr_l_pauses, cr_l_moved, cr_l_refused, cr_l_offstore, cr_l_fieldbad, cr_l_entries);
+  for (int i = 0; i < 16; i++) fprintf(o, "%llu,", cr_l_argbad[i]);
+  fprintf(o, "\n");
+  /* finds of the entry, finds before the first key seen before, commonest distance back to the same key (0: none), entries, hits */
+  for (unsigned i = 0; i < lab_shapes; i++)
+    fprintf(o, "scriptc callreuse shape: finds=%u lead=%u period=%u entries=%llu hits=%llu\n", lab_shape[i].finds, lab_shape[i].lead, lab_shape[i].d, lab_shape[i].n, lab_shape[i].hits);
+}
+
+static void lab_key(const ScrDyn *c, const ScrCrState *s) {
+  if (s->bad || s->at != s->width) return;
+  uint64_t h = 1469598103934665603ull;
+  for (uint32_t j = 0; j < s->width; j++) {
+    const ScrDyn *v = c->v.arr.items[1u + j];
+    h = (h ^ (uint64_t)v->kind) * 1099511628211ull;
+    if (v->kind == SCR_DYN_STR) {
+      for (size_t k = 0; k < v->v.str->len && k < 1024; k++) h = (h ^ (unsigned char)v->v.str->data[k]) * 1099511628211ull;
+    } else if (v->kind == SCR_DYN_NUM) {
+      uint64_t b;
+      memcpy(&b, &v->v.num, 8);
+      h = (h ^ b) * 1099511628211ull;
+    } else if (v->kind == SCR_DYN_BOOL) h = (h ^ (uint64_t)v->v.b) * 1099511628211ull;
+  }
+  uint32_t d = 0;
+  for (uint32_t back = 1; back <= lab_n && back < LAB_HIST; back++)
+    if (lab_ring[(lab_n - back) % LAB_HIST] == h) {
+      d = back;
+      break;
+    }
+  lab_ring[lab_n++ % LAB_HIST] = h;
+  if (d == 0) return;
+  if (lab_lead == 0) lab_lead = lab_n - 1;
+  for (int i = 0; i < 12; i++)
+    if (lab_dc[i] == 0 || lab_d[i] == d) {
+      lab_d[i] = d;
+      lab_dc[i]++;
+      break;
+    }
+}
+
+static void lab_entry(const ScrCrState *s) {
+  uint32_t d = 0, best = 0;
+  for (int i = 0; i < 12; i++)
+    if (lab_dc[i] > best) {
+      best = lab_dc[i];
+      d = lab_d[i];
+    }
+  cr_l_entries++;
+  unsigned i = 0;
+  while (i < lab_shapes && !(lab_shape[i].finds == s->finds && lab_shape[i].lead == lab_lead && lab_shape[i].d == d)) i++;
+  if (i == 128) return;
+  if (i == lab_shapes) {
+    lab_shapes++;
+    lab_shape[i].finds = s->finds;
+    lab_shape[i].lead = lab_lead;
+    lab_shape[i].d = d;
+  }
+  lab_shape[i].n++;
+  lab_shape[i].hits += s->hit_n;
+}
+
 static void cr_stats(void) {
   if (strchr(cr_stats_to, '/') == NULL) {
     cr_line(stderr);
+    cr_lab_line(stderr);
     return;
   }
   FILE *o = fopen(cr_stats_to, "w");
   if (o == NULL) return;
   cr_line(o);
+  cr_lab_line(o);
   fclose(o);
 }
 
@@ -117,6 +189,9 @@ ScrDyn *scr_cr_new(double width) {
   ScrCrState *s = cr_state(c);
   memset(s, 0, sizeof *s);
   s->width = w;
+  lab_n = lab_lead = 0;
+  memset(lab_d, 0, sizeof lab_d);
+  memset(lab_dc, 0, sizeof lab_dc);
   s->epoch = scr_cr_epoch;
   return c;
 }
@@ -133,6 +208,7 @@ static void cr_flush(ScrDyn *c, ScrCrState *s) {
 
 void scr_cr_end(ScrDyn *c) {
   ScrCrState *s = cr_state(c);
+  lab_entry(s);
   cr_flush(c, s);
 }
 
@@ -166,7 +242,10 @@ static void cr_push(ScrDyn *c, ScrCrState *s, ScrDyn *v) {
 void scr_cr_arg(ScrDyn *c, ScrDyn *v) {
   ScrCrState *s = cr_state(c);
   if (cr_primitive(v)) cr_push(c, s, v);
-  else s->bad = 1;
+  else {
+    s->bad = 1;
+    cr_l_argbad[(unsigned)v->kind & 15u]++;
+  }
 }
 
 /* An argument the callee only tests and reads by constant names: a primitive stands for itself, an object for the values read. */
@@ -249,7 +328,10 @@ void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
   }
   ScrDyn *got = cr_plain(v, name);
   if (got != NULL && cr_primitive(got)) cr_push(c, s, got);
-  else s->bad = 1;
+  else {
+    s->bad = 1;
+    cr_l_fieldbad++;
+  }
   scr_dyn_release(got);
 }
 
@@ -267,6 +349,7 @@ static bool cr_same(const ScrDyn *a, const ScrDyn *b) {
 
 static void cr_pause(ScrCrState *s) {
   s->skip = s->pause == 0 ? SCR_CR_GIVE_UP : s->pause;
+  cr_l_pauses++;
   s->pause = s->skip < SCR_CR_PAUSE_MAX ? s->skip * 2u : SCR_CR_PAUSE_MAX;
   s->run = s->seen = s->hits = 0;
 }
@@ -286,10 +369,16 @@ double scr_cr_find(ScrDyn *c) {
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   s->call_audit = cr_audit_n;
+  s->finds++;
+  lab_key(c, s);
   if (s->skip != 0) {
+    cr_l_off++;
     s->skip--;
     return -1.0;
   }
+  if (s->bad) cr_l_bad++;
+  else if (s->at != s->width) cr_l_width++;
+  else if (scr_cr_engine_live) cr_l_engine++;
   if (s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
@@ -304,9 +393,11 @@ double scr_cr_find(ScrDyn *c) {
       s->pause = 0;
       cr_count(s, 1);
       cr_n_hit++;
+      s->hit_n++;
       return (double)e;
     }
   }
+  cr_l_miss++;
   cr_count(s, 0);
   if (s->skip == 0 && ++s->run >= SCR_CR_GIVE_UP) cr_pause(s);
   return -1.0;
@@ -373,6 +464,7 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe) {
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   ScrCrState *s = cr_state(c);
   if (scr_cr_epoch != s->call_epoch) {
+    cr_l_moved++;
     cr_flush(c, s);
     return;
   }
@@ -382,8 +474,12 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     fflush(stderr);
     abort();
   }
+  if (s->skip != 0 || s->bad) cr_l_offstore++;
   if (s->skip != 0 || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) return;
-  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;
+  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) {
+    cr_l_refused++;
+    return;
+  }
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;
   else {
