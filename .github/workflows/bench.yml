@@ -1,21 +1,80 @@
 name: bench
-run-name: bench recount ${{ inputs.tag }}
+run-name: bench callreuse recv ${{ inputs.mode }} ${{ inputs.target }}
+# LAB (callreuse): REST receive with 2,000 frames waiting. mode=audit: the pass with its audit, one repetition. mode=time: flag off | on, 9 repetitions, Node beside.
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        required: false
-        default: ''
-      from:
+      target:
+        required: true
+      mode:
         required: true
 permissions:
   contents: read
-  actions: read
 jobs:
-  run:
-    name: rest count with the built binaries
+  build:
+    name: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 120
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      NODE_HEAP_MB: '12288'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - name: Build the compiler
+        working-directory: wt
+        run: pnpm install --frozen-lockfile && pnpm build
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the app, flag off and on
+        working-directory: benchsrc
+        env:
+          MODE: ${{ inputs.mode }}
+          SCC_CLI: ${{ github.workspace }}/wt/packages/cli/dist/main.js
+        run: |
+          set -eu
+          o=$GITHUB_WORKSPACE/o; mkdir -p "$GITHUB_WORKSPACE/art/main" "$GITHUB_WORKSPACE/art/all"
+          if [ "$MODE" = time ]; then
+            bash tests/bench/harness/rest-build.sh llvm "$o"
+            cp "$o/zapo-rest-mysql-llvm.bin" "$GITHUB_WORKSPACE/art/main/prog.bin"
+          else
+            export SCRIPTC_CALLREUSE_AUDIT=1
+          fi
+          SCRIPTC_CALLREUSE=1 OUTTAG=-on bash tests/bench/harness/rest-build.sh llvm "$o" -on
+          cp "$o/zapo-rest-mysql-llvm-on.bin" "$GITHUB_WORKSPACE/art/all/prog.bin"
+          size "$GITHUB_WORKSPACE"/art/*/prog.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cr-recv-bin
+          path: art/
+          retention-days: 14
+  run:
+    name: run rep ${{ matrix.rep }}
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        rep: ${{ fromJSON(inputs.mode == 'time' && '[1,2,3,4,5,6,7,8,9]' || '[1]') }}
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
     services:
@@ -48,15 +107,17 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Fetch the built binaries
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          for v in main count; do gh run download ${{ inputs.from }} -R zapo-org/scriptc -n bl-bin-rest-$v -D art/$v; done
+      - uses: actions/download-artifact@v4
+        with:
+          name: cr-recv-bin
+          path: art
       - name: Measure
         working-directory: benchsrc
         env:
-          REP: '1'
-          KIND: count
-        run: bash tests/bench/harness/bl-rest-job.sh rest $GITHUB_WORKSPACE/art
+          REP: ${{ matrix.rep }}
+          KIND: ${{ inputs.mode }}
+          SCRIPTC_CALLREUSE_STATS: ${{ inputs.mode == 'audit' && '/tmp/stats-recv' || '' }}
+        run: |
+          rc=0; bash tests/bench/harness/bl-rest-job.sh rest "$GITHUB_WORKSPACE/art" || rc=$?
+          [ -f /tmp/stats-recv ] && cat /tmp/stats-recv
+          exit $rc

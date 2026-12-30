@@ -11,7 +11,8 @@ done
 (cd "$BENCH_WORK/bins" && sha256sum * | cut -c1-16,65-; stat -c '%n %s' *)
 lscpu | grep 'Model name'
 case $KIND in
-  time) set -- main all noe main2 node;;
+  time) set -- main all main2 node;;
+  audit) set -- all;;
   count) set -- count main;;
   cg) set -- main-cg all-cg;;
 esac
