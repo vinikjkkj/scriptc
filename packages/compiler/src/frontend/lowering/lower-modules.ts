@@ -26,12 +26,12 @@ import { npmStaticDepSf7, resolveProjectImportSf7 } from "../program.js";
 import type { CycleEdge } from "../program.js";
 import { invalidJsonModuleDiag, npmEmbedFailedDiag, requiresDynamicImportDiag } from "../../diagnostics/diagnostic.js";
 import { typeEquals, BOOL, DYN, IrClassDef, IrExpr, IrFunction, IrGlobal, IrLocal, IrRecordShape, IrStmt, IrType, IrUnionDef, JSVAL, RUNTIME_ERROR_CLASSES, STRING, SrcLoc, VOID, arrayOf, canConvertToDyn, isUnitType } from "../../ir/nodes.js";
-import { ENTRY_NAME, PoisonError, boundIdentifiersOf, dynFallbackType, dynUndefinedExpr, importCallHandleType, newFnCtx, uncheckedOverloadHandleCall } from "./lowerer.js";
+import { ENTRY_NAME, PoisonError, boundIdentifiersOf, dynFallbackType, dynUndefinedExpr, importCallHandleType, aliasesEvolvingDynArray, noteEvolvingDynArray, newFnCtx, uncheckedOverloadHandleCall } from "./lowerer.js";
 import { builtinMemberRequireDecl, builtinNamespaceCastAliasOf, builtinNamespaceDestructureModuleOf, createRequireBindingDecl, createRequireNamespaceDecl, createRequireSpecOf, isPromisifyCall, requireFnValueDeclType } from "./lower-builtins.js";
 import { isShadowableMethodRead } from "./lower-exprs.js";
 import { jsLetWidened, jsWidenedCallBinding, bindingNeverReassigned, bindingContextualGenericFnNodeOf, bindingGenericFnAliasInfoOf, bindingGenericFnInfoOf, bindingGenericFnNodeOf, deadUnmappableBinding, implicitLocalFnInfoOf, implicitLocalFnNodeOf, islandRestSlotType, nullishGenericBindingUnitOf, hasOwnPropertyAliasDecl } from "./lower-calls.js";
 import { deadBranchSkippable, statementAlwaysThrowsOnRequire } from "../require-throws.js";
-import { irAlwaysExits, evolvingArrayTypedSlot, dynAliasBindingIsDyn, isVarDeclared, jsEvolvingObjectLiteralInit, keyedReadGlobalArmedType, keyedReadGlobalIsDyn, numericIteratorSourceOf, provenanceElidedConstDecl } from "./lower-stmts.js";
+import { irAlwaysExits, evolvingArrayTypedSlot, fileEvolvedArraySlot, dynAliasBindingIsDyn, isVarDeclared, jsEvolvingObjectLiteralInit, keyedReadGlobalArmedType, keyedReadGlobalIsDyn, numericIteratorSourceOf, provenanceElidedConstDecl } from "./lower-stmts.js";
 import { streamClassAliasDecl } from "./lower-stream.js";
 import { builtinImportAwaitSpecOf, dynImportBindingDepOf } from "./lower-island.js";
 import { bufferSpeciesAliasDecl } from "./lower-containers.js";
@@ -2684,6 +2684,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
                 const g: IrGlobal = { id: `%g.${tag}${nameNode.text}`, name: nameNode.text, type: (emptyEvolving ? evolvingArrayTypedSlot(L, decl) : null) ?? DYN, mutable: isLet };
                 L.globalsBySymbol.set(symbol, g);
                 L.globalsList.push(g);
+                if (g.type.kind === "dyn") noteEvolvingDynArray(L, decl);
                 // The dyn slot's NULL is a trap, not a value — see the
                 // object-literal branch below.
                 if (g.mutable) noteVarGlobalEntryInit(L, sf, g);
@@ -2958,6 +2959,7 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
               objFnValueT ??
               keyedReadT ??
               islandRestT ??
+              (!L.dynamic && !isJsSourceFile(sf) && ts.isIdentifier(decl.name) && nameNode === decl.name ? fileEvolvedArraySlot(L, decl) : null) ??
               L.irTypeOf(nameNode);
             // An evolving-`any` array's DERIVED file-scope binding under
             // --dynamic (`const kept = fns.filter(...)` where `fns`
@@ -3055,6 +3057,10 @@ export function collectGlobals(L: Lowerer, sf: ts.SourceFile, topStmts: ts.State
                 console.error(`[adoptwhy-dynalias] ${locOf(nameNode).file}:${locOf(nameNode).start} ${nameNode.text}: record -> dyn`);
               }
               type = DYN;
+            }
+            if (ts.isIdentifier(decl.name) && nameNode === decl.name) {
+              if (aliasesEvolvingDynArray(L, decl)) type = DYN;
+              if (type.kind === "dyn") noteEvolvingDynArray(L, decl);
             }
             // A file-scope PATTERN over an ISLAND-bound source (`export
             // let { toString } = 1;` — the engine reads the wrapper's
