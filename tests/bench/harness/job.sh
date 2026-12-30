@@ -69,6 +69,11 @@ if [ -n "${ORDER:-}" ]; then
       SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-plain plain_build cand "$o" || { why; exit 1; }
       secs_of() { grep -h '^rc=0 secs=' $1 | tail -1 | sed 's/.*secs=\([0-9]*\).*/\1/'; }
       p_s=$(secs_of "$(ls "$o"/*.build.log)"); mv "$(ls "$o"/*.build.log)" "$ART/plain-of-rec.log"; rm -- "$bin"
+      # is the emitter stable: the program text of the plain build against the text of --pgo-run's first build (separate caches)
+      mkdir -p "$ART/ll"; lls=$(find "$o" -name '*.ll' | sort); [ -n "$lls" ] || { echo "no .ll"; exit 1; }
+      for f in $lls; do cp "$f" "$ART/ll/plain-$(basename "$f")"; done
+      export TMPDIR=$BENCH_WORK/tmpw SCRIPTC_CACHE_DEBUG=1; mkdir -p "$TMPDIR"; : > "$ART/du.log"
+      ( while :; do du -sk "$TMPDIR"/scriptc-pgo-*/units 2>/dev/null | awk '{print $1}'; sleep 3; done >> "$ART/du.log" ) & sampler=$!
       if [ "$program" = rest ]; then
         printf '#!/bin/bash\ncd %q && exec env LAB_KIND=train REST_APPDIR=%q ZAPO_FAKE_SERVER=%q %q --import tsx %q "$SCR_PGO_BIN" %q\n' "$TREE" "$BENCH_WORK/rest" "$TREE/packages/fake-server" "$BENCH_NODE" "$BENCH_DIR/harness/rest-pace.mts" "$ART" > "$ART/train.sh"
       else
@@ -81,6 +86,19 @@ if [ -n "${ORDER:-}" ]; then
       else
         SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-pgo SCC_CLI=$cli EXTRA_ARGS="$pgo" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -rec || { why; exit 1; }
       fi
+      kill $sampler 2>/dev/null || true; unset SCRIPTC_CACHE_DEBUG
+      echo "KEPTPEAK $program kB=$(sort -n "$ART/du.log" | tail -1) leftover=$(find "$TMPDIR" -maxdepth 1 -name 'scriptc-pgo-*' | wc -l)"; unset TMPDIR
+      grep -h 'scriptc: compiler implementation\|early cache' "$o"/*-rec.build.log | cut -c1-200 | head -6
+      for f in $lls; do
+        k="$ART/ll/plain-$(basename "$f")"
+        if cmp -s "$k" "$f"; then echo "EMITTED $program SAME $(basename "$f") $(sha256sum < "$f" | cut -c1-16)"; rm "$k"
+        else
+          echo "EMITTED $program DIFF $(basename "$f") plain=$(sha256sum < "$k" | cut -c1-16) pgo=$(sha256sum < "$f" | cut -c1-16)"
+          diff "$k" "$f" | head -12 | cut -c1-300 || true
+          n=$(cmp "$k" "$f" | awk '{print $NF}'); head -n "${n:-1}" "$k" | grep '^define' | tail -1 | cut -c1-200
+          cp "$f" "$ART/ll/pgo-$(basename "$f")"; gzip -f "$ART/ll/"*"$(basename "$f")"
+        fi
+      done
       grep -hE '^pgo:|^scr_record|^TRAIN|layout order|^rc=' "$o"/*-rec.build.log | head -20
       grep -qE '^pgo: [1-9][0-9]* program unit\(s\) linked from the first build, 0 compiled again' "$o"/*-rec.build.log || { echo "the second link compiled a unit, or the recorder path was not taken"; exit 1; }
       ! grep -q 'instrumented build instead' "$o"/*-rec.build.log || { echo "fell back"; exit 1; }
@@ -89,6 +107,15 @@ if [ -n "${ORDER:-}" ]; then
       echo "RECWALL $program backend=$BACKEND plain_s=$p_s pgo_run_s=$r_s extra_pct=$(( 100 * (r_s - p_s) / p_s )) (one machine, training included)"
       cp "$entrydir/$entry.scriptc-order.txt" "$ART/order-rec.txt" || exit 1
       echo "ORDERFILE rec $program functions=$(grep -vcE '^\s*(#|$)' "$ART/order-rec.txt")"
+      # the relinked binary against the normal path with the same order file
+      recbin=${bin%.bin}-rec.bin
+      if [ "$program" = rest ]; then
+        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-again SCC_CLI=$cli EXTRA_ARGS="--layout-order $ART/order-rec.txt" bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -again || { why; exit 1; }
+      else
+        SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-again SCC_CLI=$cli EXTRA_ARGS="--layout-order $ART/order-rec.txt" bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -again || { why; exit 1; }
+      fi
+      python3 -I "$BENCH_DIR/harness/secs.py" "$recbin" "${bin%.bin}-again.bin" || exit 1
+      rm -- "${bin%.bin}-again.bin"; rm -f "$o"/build-*-again.bin "$o"/build/*-again.bin; mv "$o"/*-again.build.log "$ART/again.log"
     else
       # as a user records it: no --layout-order-out, the file goes beside the entry
       export SCRIPTC_PGO_PLANT=ptrace # today's path, on a compiler that would otherwise record from outside

@@ -239,6 +239,7 @@ jobs:
             bench-work/out/cand/*.build.log
             bench-work/artifacts/order.txt
             bench-work/artifacts/order-rec.txt
+            bench-work/artifacts/ll/*.gz
             bench-work/artifacts/train.sh
           if-no-files-found: error
           retention-days: 14
