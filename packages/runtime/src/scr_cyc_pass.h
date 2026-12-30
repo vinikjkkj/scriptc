@@ -43,12 +43,15 @@ static inline __attribute__((always_inline)) void scr_cyc_mg_one(void *child) {
   scr_wl_push(child);
 }
 
+static unsigned long long lab_back; /* LAB: whitened, then restored */
+
 /* scanBlack's visit of one child. */
 static inline __attribute__((always_inline)) void scr_cyc_sb_one(void *child) {
   if (SCR_CYC_SKIP(child)) return;
   SCR_RC(child) += 1; /* restore the trial decrement */
   ScrCycHdr *h = scr_cyc_hdr(child);
   if (h->color == SCR_CYC_BLACK) return;
+  if (h->color == SCR_CYC_WHITE) lab_back++;
   h->color = SCR_CYC_BLACK;
   if (scr_cyc_childless(h, child)) return;
   scr_wl_push(child);

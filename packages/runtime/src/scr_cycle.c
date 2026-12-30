@@ -45,6 +45,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 /* Every heap object's first member is `size_t rc` (SCR_RC, scr_cyc_pass.h). */
 
@@ -2447,6 +2448,16 @@ __attribute__((noinline)) void scr_wl_grow(void) {
   if (!scr_wl) scr_cyc_oom();
 }
 
+/* LAB (never lands): per-pass counts appended to $SCR_LAB_CYC; SCR_LAB_PREPASS=1 restores from held roots first. */
+static unsigned long long lab_mg, lab_scan, lab_sb, lab_white, lab_freed, lab_passes;
+static void scr_lab_cyc_report(void) {
+  static FILE *f = NULL; static int off = 0;
+  if (off) return;
+  if (f == NULL) { const char *p = getenv("SCR_LAB_CYC"); if (p == NULL || (f = fopen(p, "a")) == NULL) { off = 1; return; } }
+  fprintf(f, "pid=%d passes=%llu mg=%llu scan=%llu sb=%llu white=%llu back=%llu freed=%llu\n", (int)getpid(), lab_passes, lab_mg, lab_scan, lab_sb, lab_white, lab_back, lab_freed);
+  fflush(f);
+}
+
 static void scr_mark_gray(void *obj) {
   ScrCycHdr *h = scr_cyc_hdr(obj);
   size_t floor = scr_wl_n;
@@ -2456,6 +2467,7 @@ static void scr_mark_gray(void *obj) {
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
     scr_cyc_visits++;
+    lab_mg++;
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_cyc_mg_visit_fn, NULL);
   }
 }
@@ -2467,6 +2479,7 @@ static __attribute__((noinline)) void scr_scan_black(void *obj) {
   scr_wl_push(obj);
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
+    lab_sb++;
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_cyc_sb_visit_fn, NULL);
   }
 }
@@ -2483,6 +2496,7 @@ static void scr_scan_visit(void *child, void *ctx) {
     return;
   }
   h->color = SCR_CYC_WHITE;
+  lab_white++;
   scr_wl_push(child);
 }
 static void scr_scan(void *obj) {
@@ -2494,6 +2508,7 @@ static void scr_scan(void *obj) {
     return;
   }
   h->color = SCR_CYC_WHITE;
+  lab_white++;
   scr_wl_push(obj);
   while (scr_wl_n > floor) {
     void *o = scr_wl[--scr_wl_n];
@@ -2501,6 +2516,7 @@ static void scr_scan(void *obj) {
      * and that scanBlack blackened all of its children, so there is
      * nothing here for this phase to do. */
     if (scr_cyc_hdr(o)->color != SCR_CYC_WHITE) continue;
+    lab_scan++;
     scr_cyc_trace_call(scr_cyc_hdr(o), o, scr_scan_visit, NULL);
   }
 }
@@ -2574,6 +2590,11 @@ void scr_collect_cycles(void) {
   SCR_CS_ADD(roots, scr_nroots);
 
   SCR_CS_PHASE_BEGIN();
+  static int lab_pre = -1;
+  if (lab_pre < 0) { const char *p = getenv("SCR_LAB_PREPASS"); lab_pre = p != NULL && p[0] == '1'; }
+  if (lab_pre)
+    for (size_t i = 0; i < scr_nroots; i++)
+      if (scr_cyc_hdr(scr_roots[i])->color == SCR_CYC_GRAY && SCR_RC(scr_roots[i]) > 0) scr_scan_black(scr_roots[i]);
   for (size_t i = 0; i < scr_nroots; i++) scr_scan(scr_roots[i]);
   SCR_CS_PHASE_END(scan);
 
@@ -2592,6 +2613,9 @@ void scr_collect_cycles(void) {
   scr_cyc_freed_total += scr_nwhite;
 #endif
   scr_cyc_repace();
+  lab_passes++;
+  lab_freed += scr_nwhite;
+  scr_lab_cyc_report();
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but
    * never touch traced (white, already-accounted) edges. */
