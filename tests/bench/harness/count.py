@@ -6,12 +6,12 @@ def frames(f):
     return None
 k = C.defaultdict(C.Counter); t = C.Counter(); ctor = C.Counter()
 for l in open('counts.txt', errors='replace'):
-    m = re.match(r'@k\[(.+), (\d+)\]: (\d+)', l)
+    m = re.match(r'@k\[uprobe:/tmp/p:(.+), (\d+)\]: (\d+)', l)
     if m: k[m[1]][int(m[2])] += int(m[3]); continue
-    m = re.match(r'@t\[(.+)\]: (\d+)', l)
+    m = re.match(r'@d\[uprobe:/tmp/p:(.+)\]: (\d+)', l)
     if m: t[m[1]] += int(m[2]); continue
-    m = re.match(r'@c\[(.+?)(\+\d+)?\]: (\d+)', l)
-    if m: ctor[m[1]] += int(m[3])
+    m = re.match(r'@c\[uprobe:/tmp/p:(.+)\]: (\d+)', l)
+    if m: ctor[m[1]] += int(m[2])
 F = frames('count-run.txt'); n = F['rx']
 lane = set(open('lane.txt').read().split())
 KIND = {5: 'obj', 12: 'inst', 4: 'arr', 3: 'str', 2: 'num', 6: 'undef', 0: 'null', 11: 'jsval'}
@@ -19,8 +19,8 @@ def views(f): return ctor[f] + (k[f][12] if f in lane else 0)
 tot = sum(sum(v.values()) for v in k.values())
 on_obj = sum(v[5] + v[12] for v in k.values()); vw = sum(views(f) for f in k)
 print(f'FRAMES {n}; converter calls a frame {tot/n:.1f}; on an object or instance {on_obj/n:.1f}; answered by a view {vw/n:.2f}; converters called {len(k)}, with a view lane {len(lane & set(k))}')
-for f, c in t.most_common(): print(f'TYPECAST {f}: {c} calls, {c/n:.3f} a frame')
-print('TYPECAST symbols counted:', len(t))
+print(f'DYNTHUNKS calls a frame {sum(t.values())/n:.1f}')
+for f, c in t.most_common(8): print(f'DYNTHUNK {f}: {c} calls, {c/n:.3f} a frame')
 us = C.Counter(); callers = C.defaultdict(C.Counter); samples = 0; cpu = 0.0
 P = frames('perf-run.txt') if os.path.exists('perf-run.txt') else None
 for p in glob.glob('keep/*.script.gz'):
