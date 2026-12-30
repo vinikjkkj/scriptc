@@ -24,13 +24,15 @@
 #define SCR_CR_STR_CMP 1024u
 
 typedef struct {
-  uint64_t epoch, call_epoch, call_audit;
+  uint64_t epoch, call_epoch, call_audit, call_births;
   uint32_t width, at, used, next, run, seen, hits, last;
   uint32_t skip, pause; /* calls still to pass without looking, and how many the next failure will pass */
   uint8_t bad, objskip;
 } ScrCrState;
 
 uint64_t scr_cr_epoch;
+/* closures made since the program started (scr_closure_new): unmoved across a call, every function in its result is older than the call */
+uint64_t scr_cr_births;
 /* SCRIPTC_CALLREUSE_AUDIT as the program was built: 0 none, 1 audit, 2 plant */
 static int cr_audit_mode;
 static const ScrCrFn *cr_fns;
@@ -39,11 +41,14 @@ static unsigned long long cr_audit_n;
 static const ScrStr *cr_audit_last;
 static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
+/* functions kept only because they are older than the call, and functions refused after a call that made a closure */
+static unsigned long long cr_n_fn_old, cr_n_fn_born;
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
-  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
-          cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n);
+  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
+          cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n,
+          cr_n_fn_old, cr_n_fn_born);
 }
 
 static void cr_stats(void) {
@@ -325,6 +330,7 @@ double scr_cr_find(ScrDyn *c) {
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   s->call_audit = cr_audit_n;
+  s->call_births = scr_cr_births;
   if (s->bad || s->at != s->width) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
@@ -382,7 +388,20 @@ static bool cr_listed(const ScrStr *list, const char *name, size_t len) {
   return false;
 }
 
-static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe) {
+/* A function in a result that is handed out again. `old`: the call made no closure, so this one existed before it and a second call would put
+ * this very object there: its identity, properties and captures are the ones Node would show, under any name. Otherwise it may be new at every
+ * call, and is kept only where nothing can tell two of them apart. */
+static bool cr_fn_kept(const ScrDyn *v, const ScrDynEntry *e, const ScrStr *unsafe, bool old) {
+  const bool fresh_ok = !cr_listed(unsafe, e->key, e->key_len) && cr_fn_reusable(scr_dyn_fn_clo(v));
+  if (old) {
+    if (!fresh_ok) cr_n_fn_old++;
+    return true;
+  }
+  if (!fresh_ok) cr_n_fn_born++;
+  return fresh_ok;
+}
+
+static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe, bool old) {
   switch (r->kind) {
   case SCR_DYN_NULL:
   case SCR_DYN_UNDEF:
@@ -400,7 +419,7 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe) {
     const ScrDynEntry *e = &r->v.obj.entries[i];
     const ScrDyn *v = e->value;
     if (cr_primitive(v) || v->kind == SCR_DYN_BIG || v->kind == SCR_DYN_NUM) continue;
-    if (v->kind != SCR_DYN_FUNC || cr_listed(unsafe, e->key, e->key_len) || !cr_fn_reusable(scr_dyn_fn_clo(v))) return false;
+    if (v->kind != SCR_DYN_FUNC || !cr_fn_kept(v, e, unsafe, old)) return false;
   }
   return true;
 }
@@ -418,7 +437,9 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     abort();
   }
   if (s->skip != 0 || s->bad || s->at != s->width || r == NULL) return;
-  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;
+  /* (audit plant: every function counts as older, the control of the rows whose callee makes one at each call) */
+  const bool old = scr_cr_births == s->call_births || cr_audit_mode == 2;
+  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe, old)) return;
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;
   else {

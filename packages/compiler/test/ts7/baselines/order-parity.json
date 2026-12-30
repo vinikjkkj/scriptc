@@ -33753,6 +33753,48 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28460-a-function-older-than-the-call-is-the-same-one-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28460-a-function-older-than-the-call-is-the-same-one-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28461-a-method-of-a-prototype-handed-back-by-the-callee.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28461-a-method-of-a-prototype-handed-back-by-the-callee.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28462-a-fresh-function-that-captures-itself-is-new-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28462-a-fresh-function-that-captures-itself-is-new-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28463-a-fresh-function-whose-prototype-points-back-is-new-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28463-a-fresh-function-whose-prototype-points-back-is-new-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28464-one-fresh-function-in-two-fields-is-new-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28464-one-fresh-function-in-two-fields-is-new-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28465-a-fresh-function-captured-by-another-fresh-one-is-new-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28465-a-fresh-function-captured-by-another-fresh-one-is-new-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28466-the-body-changes-a-property-of-the-function-between-turns.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28466-the-body-changes-a-property-of-the-function-between-turns.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs": {
    "order": [
     "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs"

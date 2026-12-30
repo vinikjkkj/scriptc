@@ -117,7 +117,7 @@ describe("call reuse report", () => {
 const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-5]\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
-async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant", shipped = false): Promise<number> {
+async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant", shipped = false, differs = false): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
   // a row of the corpus: .cjs unless the name says otherwise
   const entry = join(corpus, row.endsWith(".ts") ? row : `${row}.cjs`);
@@ -142,6 +142,11 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
   const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
   console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
+  if (differs) {
+    console.log(`PLANT-BORN ${row} ${backend} status=${own.status} same=${own.stdout === node.stdout}`);
+    expect(own.stdout).not.toBe(node.stdout);
+    return m === null ? 0 : Number(m[2]);
+  }
   if (audit === "plant") {
     console.log(`PLANT ${row} ${backend} status=${own.status} signal=${own.signal} ${/scriptc callreuse audit: .*/.exec(own.stderr)?.[0] ?? "no audit line"}`);
     expect(own.stderr).toMatch(/callreuse audit: a body entered without a door: (\S*%lean|\(engine code\))/);
@@ -166,6 +171,27 @@ describe("call reuse rewrite", () => {
   });
   test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28386-a-function-of-a-result-called-with-another-receiver"])("reuse on: %s hands out earlier results", async (row) => {
     expect(await reused(row, "llvm")).toBeGreaterThan(0);
+  });
+  // a function older than the call is handed out under any name; one made by the call is not where two of them can be told apart
+  test.each(["c", "llvm"] as const)("reuse on: a function older than the call is handed out, %s", async (backend) => {
+    expect(await reused("28460-a-function-older-than-the-call-is-the-same-one-on-every-turn", backend)).toBeGreaterThan(0);
+  });
+  test.each(["c", "llvm"] as const)("reuse on: a method of a prototype handed back, %s", async (backend) => {
+    expect(await reused("28461-a-method-of-a-prototype-handed-back-by-the-callee", backend)).toBeGreaterThan(0);
+  });
+  const fresh = [
+    "28462-a-fresh-function-that-captures-itself-is-new-on-every-turn",
+    "28463-a-fresh-function-whose-prototype-points-back-is-new-on-every-turn",
+    "28464-one-fresh-function-in-two-fields-is-new-on-every-turn",
+    "28465-a-fresh-function-captured-by-another-fresh-one-is-new-on-every-turn",
+  ];
+  test.each(fresh)("reuse on: %s is never handed out, both backends", async (row) => {
+    expect(await reused(row, "c")).toBe(0);
+    expect(await reused(row, "llvm")).toBe(0);
+  });
+  // their control: with every function counted as older than its call, the same programs tell the difference
+  test.each(fresh)("audit: %s planted as older prints something else", async (row) => {
+    expect(await reused(row, "llvm", false, "plant", false, true)).toBeGreaterThan(0);
   });
   // the auditor's own control: the twin that writes older state left unmarked, and its thunk arm silent
   const twin = "28381-a-lean-twin-of-a-reached-function-writes-older-state.ts";
