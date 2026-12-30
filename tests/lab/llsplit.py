@@ -1,8 +1,10 @@
 # LAB (never land). The bound of splitting the LLVM program module: replay the cc calls of a real build, with the .ll
 # whole, pre-split with llvm-split, or optimised whole and split for code generation only. usage:
 #   llsplit.py sample <out.json> -- cmd...         run cmd, sample the summed PSS of its process tree
-#   llsplit.py bound <ccargv.txt> <workdir> <llvm-split> <jobs>
+#   llsplit.py bound <ccargv.txt> <workdir> unused <jobs> [variants]
 import json, os, re, shutil, subprocess, sys, threading, time
+sys.path.append(os.path.dirname(os.path.abspath(__file__)))
+from split_ll import split
 from concurrent.futures import ThreadPoolExecutor
 
 def tree(root):
@@ -63,15 +65,15 @@ print('BOUND units', len(comp), 'll_bytes', os.path.getsize(ll), 'flags', ' '.jo
 flags = llargv[1:llargv.index('-c')]          # everything the module compile is given, before -c
 
 def run(a):
-    r = subprocess.run(a, capture_output=True, text=True)
-    if r.returncode: print(r.stderr[-4000:]); raise SystemExit('failed: ' + ' '.join(a)[:400])
+    r = subprocess.run(a, capture_output=True, text=True, timeout=1500)
+    if r.returncode: print(r.stderr[-4000:]); raise RuntimeError('failed: ' + ' '.join(a)[:400])
 
 def trace(path, tag):
     ev = json.load(open(path))['traceEvents']
     tot = sorted(((e['dur'] / 1e6, e['name'][6:]) for e in ev if e.get('name', '').startswith('Total ')), reverse=True)
     print(f'TRACE {tag}', ' | '.join(f'{n} {d:.1f}' for d, n in tot[:9]))
 
-def variant(name, mode, parts):
+def variant(name, mode, parts, small=0):
     d = f'{work}/{name}'; os.makedirs(d, exist_ok=True)
     objs, times = {}, {}
     rt = [a for a in comp if a is not llargv]
@@ -86,25 +88,28 @@ def variant(name, mode, parts):
         timed('rt:' + os.path.basename(unit_of(a)), [o if x == out_of(a) else x for x in a])
     def part(src, extra):
         timed('part:' + os.path.basename(src), [llargv[0], *flags, *extra, '-c', src, '-o', src + '.o'])
-    def splitparts(src, extra):
-        t = time.time(); run([splitter, f'-j{parts}', src, '-o', f'{d}/p']); times['llvm-split'] = time.time() - t
-        ps = sorted((f'{d}/{f}' for f in os.listdir(d) if re.fullmatch(r'p\d+', f)), key=os.path.getsize, reverse=True)
-        print(f'PARTS {name} bytes', [os.path.getsize(p) for p in ps])
-        renamed = []
-        for p in ps: os.rename(p, p + '.bc'); renamed.append(p + '.bc')
-        objs[out_of(llargv)] = [p + '.o' for p in renamed]
-        for p in renamed: submit(part, p, extra)
+    def splitparts(src, extra, small):
+        t = time.time(); ps = split(src, f'{d}/p', parts, small); times['split-script'] = time.time() - t
+        ps.sort(key=os.path.getsize, reverse=True)
+        print(f'PARTS {name} split_s={time.time() - t:.0f} bytes', [os.path.getsize(p) for p in ps])
+        objs[out_of(llargv)] = [p + '.o' for p in sorted(ps, key=lambda x: int(re.search(r'p(\d+)\.ll$', x).group(1)))]
+        return ps
     def whole():
         o = f'{d}/module.o'; objs[out_of(llargv)] = [o]
         timed('module', [llargv[0], *flags, '-ftime-trace', '-c', ll, '-o', o]); trace(f'{d}/module.json', name)
-    def presplit():
-        splitparts(ll, [])
     def optsplit():
-        bc = f'{d}/opt.bc'
-        timed('opt', [llargv[0], *flags, '-ftime-trace', '-emit-llvm', '-c', ll, '-o', bc]); trace(f'{d}/opt.json', name + ':opt')
-        splitparts(bc, ['-Xclang', '-disable-llvm-passes'])
+        opt = f'{d}/opt.ll'
+        timed('opt', [llargv[0], *flags, '-ftime-trace', '-emit-llvm', '-S', ll, '-o', opt]); trace(f'{d}/opt.json', name + ':opt')
+        for p in splitparts(opt, [], 0): submit(part, p, ['-Xclang', '-disable-llvm-passes'])
+    def lto():
+        o = f'{d}/module.o'; objs[out_of(llargv)] = [o]
+        timed('module-lto-prelink', [llargv[0], *flags, '-flto=full', '-c', ll, '-o', o])
+    ready = splitparts(ll, [], small) if mode == 'presplit' else []
     t0 = time.time(); s = Sampler(os.getpid())
-    submit({'whole': whole, 'presplit': presplit, 'optsplit': optsplit}[mode])   # the module is the largest unit: first
+    if mode == 'presplit':
+        for p in ready: submit(part, p, [])
+    else:
+        submit({'whole': whole, 'optsplit': optsplit, 'lto': lto}[mode])   # the module is the largest unit: first
     for a in sorted(rt, key=lambda a: -os.path.getsize(unit_of(a))): submit(runtime, a)
     i = 0
     while True:
@@ -119,7 +124,9 @@ def variant(name, mode, parts):
     for x in link:
         if x == out_of(link): argv.append(binp)
         else: argv += objs.get(x, [x])
-    run(argv)
+    if mode == 'lto':
+        argv[1:1] = ['-fuse-ld=lld', '-flto=full', '-O2', f'-Wl,--lto-partitions={parts}', f'-Wl,--thinlto-jobs={parts}']
+    t1 = time.time(); run(argv); times['link'] = time.time() - t1
     wall = time.time() - t0; mem = s.done()
     sec = subprocess.check_output(['readelf', '-SW', binp]).decode()
     text = sum(int(m.group(2), 16) for m in re.finditer(r'\]\s+(\.text\S*)\s+\S+\s+\S+\s+\S+\s+([0-9a-f]+)', sec))
@@ -132,7 +139,12 @@ def variant(name, mode, parts):
         if not f.endswith('.json'): os.remove(f'{d}/{f}')
     sys.stdout.flush()
 
-variant('whole', 'whole', 1)
-for n in (4, 8, 16): variant(f'presplit{n}', 'presplit', n)
-for n in (4, 8): variant(f'optsplit{n}', 'optsplit', n)
-variant('whole2', 'whole', 1)
+def attempt(*x):
+    try: variant(*x)
+    except Exception as e: print(f'BOUND {x[0]} FAILED {e}'[:600], flush=True)
+
+wanted = sys.argv[6].split(',') if len(sys.argv) > 6 else None
+for v in [('whole', 'whole', 1), ('presplit4', 'presplit', 4), ('presplit8', 'presplit', 8), ('presplit16', 'presplit', 16),
+          ('presplit4i', 'presplit', 4, 30), ('presplit8i', 'presplit', 8, 30), ('optsplit4', 'optsplit', 4), ('optsplit8', 'optsplit', 8),
+          ('lto4', 'lto', 4), ('whole2', 'whole', 1)]:
+    if wanted is None or v[0] in wanted: attempt(*v)

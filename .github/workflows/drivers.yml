@@ -60,12 +60,25 @@ jobs:
           node-version-file: wt/.node-version
       - name: Build the compiler
         run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
-      - name: llvm-split of the clang in use
+      - name: lld for the LTO variant
+        run: command -v ld.lld || { sudo apt-get update -q && sudo apt-get install -y -q lld-18 && sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld; }
+      # Positive control of the splitter before the 25 minute build: programs of the corpus, split, linked, and run against the whole build.
+      - name: Splitter check on corpus programs
         run: |
-          v=$(clang -dumpversion | cut -d. -f1)
-          [ -x /usr/lib/llvm-$v/bin/llvm-split ] || { sudo apt-get update -q && sudo apt-get install -y -q llvm-$v; }
-          ls -l /usr/lib/llvm-$v/bin/llvm-split
-          echo "SPLITTER=/usr/lib/llvm-$v/bin/llvm-split" >> "$GITHUB_ENV"
+          set -u
+          W=$GITHUB_WORKSPACE/check; mkdir -p "$W"; cli=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js; n=0; bad=0
+          for f in $(cd wt && grep -lE "^class |^async function|try \{" tests/corpus/*.ts | xargs ls -S | head -40); do
+            d=$W/$n; mkdir -p "$d"
+            SCRIPTC_NO_CACHE=1 SCRIPTC_CC_ARGV=$d/ccargv.txt node "$cli" build "wt/$f" --backend llvm --keep-c -o "$d/a.bin" > "$d/build.log" 2>&1 || continue
+            python3 -I wt/tests/lab/llsplit.py bound "$d/ccargv.txt" "$d/b" - $(nproc) presplit4,presplit4i > "$d/bound.log" 2>&1
+            for v in presplit4 presplit4i; do
+              if [ ! -x "$d/b/$v.bin" ]; then echo "CHECK $f $v no binary"; grep -E "FAILED|error" "$d/bound.log" | head -5; bad=$((bad+1)); continue; fi
+              a=$(cd "$d" && timeout 20 ./a.bin 2>&1; echo "rc=$?"); s=$(cd "$d" && timeout 20 ./b/$v.bin 2>&1; echo "rc=$?")
+              [ "$a" = "$s" ] || { echo "CHECK $f $v output differs"; bad=$((bad+1)); }
+            done
+            n=$((n+1)); [ $n -ge 12 ] && break
+          done
+          echo "CHECK programs=$n bad=$bad"; [ $n -ge 8 ] && [ $bad -eq 0 ]
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
@@ -95,7 +108,7 @@ jobs:
               c=json.loads(l); s=[a for a in c["argv"] if a.endswith((".c",".ll"))]
               if c["ms"]>3000 or "-c" not in c["argv"]: print("CALL %.1f %s" % (c["ms"]/1000, os.path.basename(s[0]) if "-c" in c["argv"] and s else "link"))' "$OUT/ccargv.txt"
       - name: Replay the cc calls, module whole and split
-        run: python3 -I wt/tests/lab/llsplit.py bound out/ccargv.txt $GITHUB_WORKSPACE/bound "$SPLITTER" $(nproc)
+        run: python3 -I wt/tests/lab/llsplit.py bound out/ccargv.txt $GITHUB_WORKSPACE/bound - $(nproc)
       - name: Parity of the split binaries on the memory store
         if: ${{ matrix.program == 'messaging-memory' }}
         working-directory: benchsrc
@@ -103,7 +116,7 @@ jobs:
           set -u
           . tests/bench/harness/env.sh
           arms=()
-          for n in whole presplit4 presplit8 presplit16 optsplit4 optsplit8; do chmod +x $GITHUB_WORKSPACE/bound/$n.bin; arms+=("$n:$GITHUB_WORKSPACE/bound/$n.bin"); done
+          for n in whole presplit4 presplit8 presplit16 presplit4i presplit8i optsplit4 optsplit8 lto4; do [ -x $GITHUB_WORKSPACE/bound/$n.bin ] || { echo "PARITY no binary $n"; continue; }; arms+=("$n:$GITHUB_WORKSPACE/bound/$n.bin"); done
           $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store memory --out "$GITHUB_WORKSPACE/parity" --reps 2 --node "${arms[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
