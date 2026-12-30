@@ -643,7 +643,7 @@ static ScrStr *isl_dyn_reason_text(const ScrDyn *d);
 
 static void isl_init(void) {
 #ifdef SCR_CALLREUSE
-  scr_cr_engine_live = true;
+  JS_ScriptcEnterHook = scr_cr_engine_enter; /* before anything can run */
 #endif
   isl_rt = JS_NewRuntime2(&isl_mf, NULL);
   if (!isl_rt) {

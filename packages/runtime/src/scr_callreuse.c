@@ -31,8 +31,8 @@ typedef struct {
 } ScrCrState;
 
 uint64_t scr_cr_epoch;
-/* Set when the eval engine starts: its values and getters run code no mark covers. */
-bool scr_cr_engine_live;
+/* SCRIPTC_CALLREUSE_AUDIT as the program was built: 0 none, 1 audit, 2 plant */
+static int cr_audit_mode;
 static const ScrCrFn *cr_fns;
 /* SCRIPTC_CALLREUSE_AUDIT: entries of bodies that carry no mark, and the last one's name */
 static unsigned long long cr_audit_n;
@@ -62,7 +62,8 @@ static int cr_by_fn(const void *a, const void *b) {
   return x < y ? -1 : x > y;
 }
 
-void scr_cr_set_table(const ScrCrFn *tab, size_t n) {
+void scr_cr_set_table(const ScrCrFn *tab, size_t n, int audit) {
+  cr_audit_mode = audit;
   /* the door looks a function up on every call of a function value: sorted by address once, a search by halves after */
   ScrCrFn *own = malloc(n * sizeof *own + 1);
   if (own == NULL) abort();
@@ -97,6 +98,21 @@ void scr_cr_door(const ScrClosure *c) {
 ScrClosure *scr_cr_door_fn(ScrClosure *c) {
   if (scr_cr_watch) scr_cr_door(c);
   return scr_closure_retain(c);
+}
+
+/* JavaScript is about to run in the engine (quickjs.c's entry hook): it may write what a kept result came from, so it is a door. Under the
+ * audit it also counts as a body that carries no mark; the planted form leaves the door shut to show the audit sees that. */
+void scr_cr_engine_enter(void) {
+  static const struct {
+    size_t rc, len;
+    uint64_t pad;
+    char data[16];
+  } name = {0, 13, 0, "(engine code)"};
+  if (cr_audit_mode != 0) {
+    cr_audit_n++;
+    cr_audit_last = (const ScrStr *)(const void *)&name;
+  }
+  if (cr_audit_mode != 2) scr_cr_epoch++;
 }
 
 void scr_cr_audit(ScrStr *name) {
@@ -309,7 +325,7 @@ double scr_cr_find(ScrDyn *c) {
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   s->call_audit = cr_audit_n;
-  if (s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
+  if (s->bad || s->at != s->width) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
   for (uint32_t n = 0, e = s->last + 1u; n < s->used; n++, e++) {
@@ -401,7 +417,7 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     fflush(stderr);
     abort();
   }
-  if (s->skip != 0 || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) return;
+  if (s->skip != 0 || s->bad || s->at != s->width || r == NULL) return;
   if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;

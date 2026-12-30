@@ -657,8 +657,7 @@ export function callReusePass(mod: IrModule): string[] {
   const report: string[] = [];
   const mode = process.env["SCRIPTC_CALLREUSE"];
   if (mode !== "1" && mode !== "report") return report;
-  // An embedded npm graph runs code this pass does not see. An engine linked only for eval is judged when the program runs: once it has
-  // started, no result is kept or handed out (scr_cr_engine_live).
+  // An embedded npm graph runs code this pass does not see. An engine linked for eval bumps each time it runs code (scr_cr_engine_enter).
   if (mod.embedded !== undefined) return ["CALLREUSE off: the program embeds modules for the engine"];
   const sites = findSites(mod, report);
   const byName = new Map(mod.functions.map((f) => [f.name, f]));
@@ -706,6 +705,6 @@ export function callReusePass(mod: IrModule): string[] {
   }
   const short = Number(process.env["SCRIPTC_CALLREUSE_MIN"] ?? SHORT_ENTRY);
   sites.forEach((site, i) => rewrite(site, i, short));
-  mod.callReuse = { fns, unmarkedTwins };
+  mod.callReuse = { fns, unmarkedTwins, audit: audit === "plant" ? 2 : audit === "1" ? 1 : 0 };
   return report;
 }

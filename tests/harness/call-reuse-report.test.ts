@@ -144,7 +144,7 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
   if (audit === "plant") {
     console.log(`PLANT ${row} ${backend} status=${own.status} signal=${own.signal} ${/scriptc callreuse audit: .*/.exec(own.stderr)?.[0] ?? "no audit line"}`);
-    expect(own.stderr).toMatch(/callreuse audit: a body entered without a door: \S*%lean/);
+    expect(own.stderr).toMatch(/callreuse audit: a body entered without a door: (\S*%lean|\(engine code\))/);
     expect(own.status).not.toBe(0);
     return 0;
   }
@@ -184,6 +184,20 @@ describe("call reuse rewrite", () => {
   test.each(["c", "llvm"] as const)("reuse on: the shipped threshold leaves a short loop alone, %s", async (backend) => {
     expect(await reused("28416-each-entry-of-an-inner-loop-starts-clean", backend, false, undefined, true)).toBe(0);
     expect(await reused("28446-many-different-values-before-a-long-repeating-tail", backend, false, "1", true)).toBeGreaterThan(150);
+  });
+  // the engine is a door: a kept result is handed out again until engine code runs, and never across it
+  const engine: [string, number][] = [
+    ["28447-engine-code-called-on-one-turn-moves-what-the-callee-reads", 5],
+    ["28448-an-engine-getter-gives-a-new-value-from-one-turn-on", 3],
+    ["28449-an-engine-job-runs-between-two-entries-of-the-loop", 4],
+  ];
+  test.each(engine.flatMap(([row, hits]) => (["c", "llvm"] as const).map((b) => [row, b, hits] as const)))("%s on %s hands out %i results", async (row, backend, hits) => {
+    expect(await reused(row, backend)).toBe(hits);
+    expect(await reused(row, backend, false, "1")).toBe(hits);
+  });
+  // the auditor's control for the engine: its door left shut under a getter no statement of the callee gives away
+  test.each(["c", "llvm"] as const)("audit: a planted engine entry ends the program, %s", async (backend) => {
+    await reused("28448-an-engine-getter-gives-a-new-value-from-one-turn-on", backend, false, "plant");
   });
   // each kind of state change from inside a loop the judge accepts: results are handed out again until the turn it happens, and none after it
   const changing: [string, number][] = [["28405-the-callee-writes-what-it-reads-on-one-turn", 5], ["28406-the-callee-draws-a-number-on-one-turn", 5], ["28407-one-element-converts-with-an-effect", 5], ["28408-a-number-a-bigint-and-their-texts-repeat", 4], ["28409-the-callee-writes-an-element-still-to-come", 4], ["28410-the-callee-writes-the-definition-it-is-given", 5], ["28411-the-callee-changes-an-element-object", 5], ["28412-the-callee-replaces-the-function-it-calls", 4], ["28413-one-element-is-read-through-a-getter", 5], ["28414-the-callee-throws-on-one-turn-of-each-run", 6], ["28415-the-callee-shortens-the-array-on-one-turn", 3], ["28416-each-entry-of-an-inner-loop-starts-clean", 4], ["28417-the-callee-stringifies-on-one-turn", 5]];

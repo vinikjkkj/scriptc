@@ -3281,7 +3281,7 @@ export class LlEmitter {
     const reuse = this.mod.callReuse;
     if (reuse !== undefined) {
       const rows = reuse.fns.map((r) => `{ ptr, i64, i64 } { ptr @${this.callTarget(r.name)}, i64 ${r.dynmask}, i64 ${r.flags} }`);
-      out.push(`declare void @scr_cr_set_table(ptr, i64)`, `@sc_cr_tbl = internal constant [${rows.length} x { ptr, i64, i64 }] [${rows.join(", ")}]`, ``);
+      out.push(`declare void @scr_cr_set_table(ptr, i64, i32)`, `@sc_cr_tbl = internal constant [${rows.length} x { ptr, i64, i64 }] [${rows.join(", ")}]`, ``);
     }
     const fnNameRows = fnNameTableRows(this.fnNames, this.fnCodes);
     if (fnNameRows.length > 0) {
@@ -3407,7 +3407,7 @@ export class LlEmitter {
       ...(moduleUsesDynClass(this.mod) ? [`  call void @scr_dyn_class_install()`] : []),
       ...(dynClassDescSyms.length > 0 && moduleUsesEmitter(this.mod) ? [`  call void @scr_dyn_ee_install()`] : []),
       ...(this.emitterBoxesListeners ? [`  store ptr @scr_insp_unhandled_nonerr, ptr @scr_nonerr_unhandled_fn`] : []),
-      ...(reuse === undefined ? [] : [`  call void @scr_cr_set_table(ptr @sc_cr_tbl, i64 ${reuse.fns.length})`]),
+      ...(reuse === undefined ? [] : [`  call void @scr_cr_set_table(ptr @sc_cr_tbl, i64 ${reuse.fns.length}, i32 ${reuse.audit})`]),
       ...(fnNameRows.length > 0
         ? [`  call void @scr_fn_names_install(ptr @sc_fn_name_tbl, i64 ${fnNameRows.length})`]
         : []),

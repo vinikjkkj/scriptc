@@ -935,6 +935,8 @@ JS_EXTERN JSValue JS_NewObjectLikeTemplate(JSContext *ctx, JSValueConst tmpl, in
 JS_EXTERN JSValue JS_GetObjectPrototype(JSContext *ctx);
 JS_EXTERN void JS_ObjectPrototypeFingerprint(JSContext *ctx, uintptr_t *shape, int *count, int *deleted);
 JS_EXTERN int JS_IsPlainDataObject(JSContext *ctx, JSValueConst v);
+/* Called, when set, on every entry of the interpreter (scriptc local change: a program that reuses call results learns that JavaScript ran). */
+JS_EXTERN void (*JS_ScriptcEnterHook)(void);
 JS_EXTERN JSValue JS_NewObjectFrom(JSContext *ctx, int count,
                                    const JSAtom *props,
                                    const JSValue *values);

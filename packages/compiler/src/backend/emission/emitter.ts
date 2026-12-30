@@ -2007,7 +2007,7 @@ export class CEmitter {
       // The dyn view of the EventEmitter API (a boxed emitter instance's on/emit/... members).
       ...(dynClassDescSyms.length > 0 && moduleUsesEmitter(this.mod) ? [`  scr_dyn_ee_install();`] : []),
       ...(this.emitterBoxesListeners ? [`  scr_nonerr_unhandled_fn = &scr_insp_unhandled_nonerr;`] : []),
-      ...(reuse === undefined ? [] : [reuse.fns.length > 0 ? `  scr_cr_set_table(sc_cr_tbl, ${reuse.fns.length});` : `  scr_cr_set_table(NULL, 0);`]),
+      ...(reuse === undefined ? [] : [reuse.fns.length > 0 ? `  scr_cr_set_table(sc_cr_tbl, ${reuse.fns.length}, ${reuse.audit});` : `  scr_cr_set_table(NULL, 0, ${reuse.audit});`]),
       ...(fnNameRows.length > 0
         ? [`  scr_fn_names_install(sc_fn_name_tbl, sizeof sc_fn_name_tbl / sizeof sc_fn_name_tbl[0]);`]
         : []),

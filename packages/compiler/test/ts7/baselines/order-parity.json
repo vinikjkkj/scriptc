@@ -33758,6 +33758,24 @@
     "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/28447-engine-code-called-on-one-turn-moves-what-the-callee-reads.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28447-engine-code-called-on-one-turn-moves-what-the-callee-reads.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28448-an-engine-getter-gives-a-new-value-from-one-turn-on.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28448-an-engine-getter-gives-a-new-value-from-one-turn-on.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28449-an-engine-job-runs-between-two-entries-of-the-loop.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28449-an-engine-job-runs-between-two-entries-of-the-loop.cjs"
+   ],
+   "diags": []
   }
  }
 }

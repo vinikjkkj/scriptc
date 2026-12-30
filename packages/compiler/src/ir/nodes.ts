@@ -1631,7 +1631,7 @@ export interface IrModule {
   leanThunks?: IrLeanThunk[];
   /** Filled by callReusePass, only when a loop was rewritten: the closure bodies the pass marked (flags 1) and the ones whose second run equals
    * their first (flags 2; `dynmask` names the captures that must hold primitives). Both backends emit it as the runtime's table. */
-  callReuse?: { fns: { name: string; flags: number; dynmask: number }[]; unmarkedTwins: string[] };
+  callReuse?: { fns: { name: string; flags: number; dynmask: number }[]; unmarkedTwins: string[]; audit: 0 | 1 | 2 };
   /** Bumped on any breaking IR change; serialize.ts refuses mismatches. */
   irVersion: 4;
   sourceFile: string;
