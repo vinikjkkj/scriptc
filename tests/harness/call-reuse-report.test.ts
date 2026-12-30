@@ -285,18 +285,18 @@ function field(x: any): any {
 }
 function run(): void {
   const src = ["a", "b", "a", "b", "a", "b", "a", "b"];
-  const out: any[] = new Array(src.length);
+  const out: unknown[] = new Array(src.length);
   for (let i = 0; i < src.length; i++) out[i] = field(src[i]);
   let s = "";
-  for (let i = 2; i < out.length; i++) s += (out[i].f === out[i - 2].f) + "," + out[i].f.call(null, out[i].v) + ";";
+  for (let i = 2; i < out.length; i++) s += ((out[i] as any).f === (out[i - 2] as any).f) + "," + (out[i] as any).f.call(null, (out[i] as any).v) + ";";
   console.log(s);${extra}
 }
 run();
 `;
 const adapterRows: [string, string, boolean][] = [
   ["28521-adapter-over-an-older-function", adapterProgram("writeText as Slot", `
-  out[0].f.mark = "m";
-  console.log(out[2].f.mark);`), true],
+  (out[0] as any).f.mark = "m";
+  console.log((out[2] as any).f.mark);`), true],
   ["28522-checked-adapter-over-an-older-function", adapterProgram("held as (x: string) => string"), true],
   ["28523-adapter-over-a-function-made-by-the-call", adapterProgram(`((z: string): string => z + x) as Slot`), false],
   ["28524-checked-adapter-over-a-function-made-by-the-call", adapterProgram("((z: string): string => z + x) as any as (x: string) => string"), false],
@@ -313,11 +313,11 @@ function field(v: number, bytes: number): any {
 function run(): void {
   const src = [1, 2, 1, 2, 1, 2, 1, 2];
   const wide = [4, 8, 4, 8, 4, 8, 4, 8];
-  const out: any[] = new Array(src.length);
+  const out: unknown[] = new Array(src.length);
   for (let i = 0; i < src.length; i++) out[i] = field(src[i]!, wide[i]!);
   const into: number[] = [];
   let s = "";
-  for (let i = 0; i < out.length; i++) s += out[i].writer.call(null, into, out[i].value) + ";";
+  for (let i = 0; i < out.length; i++) s += (out[i] as any).writer.call(null, into, (out[i] as any).value) + ";";
   console.log(s, into.join(","));
 }
 run();
@@ -334,10 +334,10 @@ function field(v: number): any {
 }
 function run(): void {
   const src = [1, 2, 1, 2, 1, 2, 1, 2];
-  const out: any[] = new Array(src.length);
+  const out: unknown[] = new Array(src.length);
   for (let i = 0; i < src.length; i++) out[i] = field(src[i]!);
   let s = "";
-  for (let i = 0; i < out.length; i++) s += out[i].writer.call(null, 10) + ";";
+  for (let i = 0; i < out.length; i++) s += (out[i] as any).writer.call(null, 10) + ";";
   console.log(s);
 }
 run();
@@ -353,12 +353,12 @@ run();
 }
 function run(): void {
   const src = [1, 2, 1, 2, 1, 2, 1, 2];
-  const out: any[] = new Array(src.length);
+  const out: unknown[] = new Array(src.length);
   for (let i = 0; i < src.length; i++) out[i] = field(src[i]!);
   let s = "";
   for (let i = 0; i < out.length; i++) {
-    out[i].bump.call(null);
-    s += out[i].read.call(null) + ";";
+    (out[i] as any).bump.call(null);
+    s += (out[i] as any).read.call(null) + ";";
   }
   console.log(s);
 }
