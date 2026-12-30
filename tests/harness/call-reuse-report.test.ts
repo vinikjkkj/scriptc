@@ -114,7 +114,7 @@ describe("call reuse report", () => {
 });
 
 /* The rewrite (SCRIPTC_CALLREUSE=1), on both backends: every row answers as Node does, and the number of results handed out again is printed. */
-const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-5]\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
+const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-6]\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
 async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant", shipped = false, differs = false): Promise<number> {
@@ -178,6 +178,9 @@ describe("call reuse rewrite", () => {
   });
   test.each(["c", "llvm"] as const)("reuse on: a method of a prototype handed back, %s", async (backend) => {
     expect(await reused("28461-a-method-of-a-prototype-handed-back-by-the-callee", backend)).toBeGreaterThan(0);
+  });
+  test.each(["c", "llvm"] as const)("reuse on: an older function beside others the callee makes is handed out, %s", async (backend) => {
+    expect(await reused("28467-an-older-function-handed-back-by-a-callee-that-makes-others", backend)).toBeGreaterThan(0);
   });
   const fresh = [
     "28462-a-fresh-function-that-captures-itself-is-new-on-every-turn",

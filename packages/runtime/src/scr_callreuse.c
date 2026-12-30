@@ -31,8 +31,10 @@ typedef struct {
 } ScrCrState;
 
 uint64_t scr_cr_epoch;
-/* closures made since the program started (scr_closure_new): unmoved across a call, every function in its result is older than the call */
+/* closures made since the program started, and the last SCR_CR_BORN of them (scr_closure_new): a function that is not among the ones made
+ * since a find is older than the call that find led to */
 uint64_t scr_cr_births;
+const ScrClosure *scr_cr_born[SCR_CR_BORN];
 /* SCRIPTC_CALLREUSE_AUDIT as the program was built: 0 none, 1 audit, 2 plant */
 static int cr_audit_mode;
 static const ScrCrFn *cr_fns;
@@ -41,7 +43,7 @@ static unsigned long long cr_audit_n;
 static const ScrStr *cr_audit_last;
 static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
-/* functions kept only because they are older than the call, and functions refused after a call that made a closure */
+/* functions in results: kept as older than their call, and refused as made by it */
 static unsigned long long cr_n_fn_old, cr_n_fn_born;
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
@@ -387,20 +389,31 @@ static bool cr_listed(const ScrStr *list, const char *name, size_t len) {
   return false;
 }
 
-/* A function in a result that is handed out again. `old`: the call made no closure, so this one existed before it and a second call would put
- * this very object there: its identity, properties and captures are the ones Node would show, under any name. Otherwise it may be new at every
- * call, and is kept only where nothing can tell two of them apart. */
-static bool cr_fn_kept(const ScrDyn *v, const ScrDynEntry *e, const ScrStr *unsafe, bool old) {
-  const bool fresh_ok = !cr_listed(unsafe, e->key, e->key_len) && cr_fn_reusable(scr_dyn_fn_clo(v));
-  if (old) {
-    if (!fresh_ok) cr_n_fn_old++;
-    return true;
-  }
-  if (!fresh_ok) cr_n_fn_born++;
-  return fresh_ok;
+/* Made before the call that began at `since` births: not one of those made after it (too many to know: taken as made by the call). A function
+ * made and freed inside the call whose address another then took is among them, and errs the safe way. */
+static bool cr_fn_old(const ScrClosure *f, uint64_t since) {
+  if (scr_cr_births - since > SCR_CR_BORN) return false;
+  for (uint64_t i = since; i != scr_cr_births; i++)
+    if (scr_cr_born[i % SCR_CR_BORN] == f) return false;
+  return true;
 }
 
-static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe, bool old) {
+/* A function in a result that is handed out again. One that existed before the call is the very object a second call would put there: its
+ * identity, properties and captures are the ones Node would show, under any name. One made by the call may be new at every call, and is kept
+ * only where nothing can tell two of them apart. */
+static bool cr_fn_kept(const ScrDyn *v, const ScrDynEntry *e, const ScrStr *unsafe, uint64_t since) {
+  const ScrClosure *f = scr_dyn_fn_clo(v);
+  /* (audit plant: every function counts as older, the control of the rows whose callee makes one at each call) */
+  if (cr_audit_mode == 2 || cr_fn_old(f, since)) {
+    cr_n_fn_old++;
+    return true;
+  }
+  if (!cr_listed(unsafe, e->key, e->key_len) && cr_fn_reusable(f)) return true;
+  cr_n_fn_born++;
+  return false;
+}
+
+static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe, uint64_t since) {
   switch (r->kind) {
   case SCR_DYN_NULL:
   case SCR_DYN_UNDEF:
@@ -418,7 +431,7 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe, bool old) {
     const ScrDynEntry *e = &r->v.obj.entries[i];
     const ScrDyn *v = e->value;
     if (cr_primitive(v) || v->kind == SCR_DYN_BIG || v->kind == SCR_DYN_NUM) continue;
-    if (v->kind != SCR_DYN_FUNC || !cr_fn_kept(v, e, unsafe, old)) return false;
+    if (v->kind != SCR_DYN_FUNC || !cr_fn_kept(v, e, unsafe, since)) return false;
   }
   return true;
 }
@@ -436,9 +449,7 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     abort();
   }
   if (s->skip != 0 || s->bad || s->at != s->width || r == NULL) return;
-  /* (audit plant: every function counts as older, the control of the rows whose callee makes one at each call) */
-  const bool old = scr_cr_births == s->call_births || cr_audit_mode == 2;
-  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe, old)) return;
+  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe, s->call_births)) return;
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;
   else {

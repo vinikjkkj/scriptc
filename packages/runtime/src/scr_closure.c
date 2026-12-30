@@ -632,7 +632,7 @@ ScrClosure *scr_closure_new(void *fn, size_t ncaps) {
   c->w = 0;
   c->fn = fn;
 #ifdef SCR_CALLREUSE
-  scr_cr_births++;
+  scr_cr_born[scr_cr_births++ % SCR_CR_BORN] = c;
 #endif
   /* no ext (w == 0): the own-property table, the implicit prototype and the cached descriptor are made lazily */
   if (ncaps < 255) {

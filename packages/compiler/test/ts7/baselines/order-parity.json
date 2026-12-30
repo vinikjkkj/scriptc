@@ -33795,6 +33795,18 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28467-an-older-function-handed-back-by-a-callee-that-makes-others.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28467-an-older-function-handed-back-by-a-callee-that-makes-others.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28468-a-callee-that-makes-many-functions-before-it-hands-one-back.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28468-a-callee-that-makes-many-functions-before-it-hands-one-back.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs": {
    "order": [
     "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs"

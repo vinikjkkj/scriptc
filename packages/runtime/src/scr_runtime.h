@@ -2845,7 +2845,9 @@ void scr_closure_static_teardown(ScrClosure *c);
 
 ScrClosure *scr_closure_new(void *fn, size_t ncaps); /* +1; caller fills caps with +1 box refs */
 #ifdef SCR_CALLREUSE
-extern uint64_t scr_cr_births; /* closures made so far (scr_callreuse.c) */
+#define SCR_CR_BORN 64u
+extern uint64_t scr_cr_births; /* closures made so far, and the latest of them (scr_callreuse.c) */
+extern const ScrClosure *scr_cr_born[SCR_CR_BORN];
 #endif
 
 /* A capture slot normally holds a counted ScrBox. A RUNTIME-made closure whose capture is one promise may hold the promise itself instead,
