@@ -10,6 +10,10 @@
  * below; the methods it calls are methods of the same class, held to the same rule; it reads its parameters, its captures (by value) and
  * constants, and no other field. So the bytes are a function of the writer, its captures and its operands.
  *
+ * WHAT MAIN IGNORES, AND THIS PASS THEREFORE DOES NOT CHECK: a method replaced on the class's prototype, an own method put on a typed
+ * instance (both over a call a writer makes statically) and a method replaced on Buffer.prototype change nothing compiled code does today, so
+ * a copy prints what the call prints. Whoever makes any of them take effect must close it here too, with a check at each turn.
+ *
  * Off unless SCRIPTC_BYTECOPY is set: =1 copies, =audit makes every call and compares it with the copy, =plant is audit with one wrong byte
  * planted, =report prints the judgement and rewrites nothing. */
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "./nodes.js";
