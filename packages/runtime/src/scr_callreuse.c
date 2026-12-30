@@ -611,7 +611,8 @@ static void cr_plant_capture(const ScrDyn *kept, ScrDyn *fresh) {
     for (size_t k = 0; k < scr_closure_ncaps(b); k++) {
       ScrBox **slot = (ScrBox **)&b->caps[k];
       ScrBox *cell = *slot;
-      if (cell == a->caps[k]) continue;
+      /* a cell both share cannot be written for one alone; a slot that holds its value directly is this closure's own and can be swapped */
+      if (scr_cap_tag(cell) == 0 && cell == a->caps[k]) continue;
       bool caught;
       if (scr_cap_tag(cell) == SCR_CAP_TAG_DYN) {
         const ScrDyn *was = (const ScrDyn *)scr_cap_raw_ptr(cell);

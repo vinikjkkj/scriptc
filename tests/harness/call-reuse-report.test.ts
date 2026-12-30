@@ -139,6 +139,7 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
     else process.env["SCRIPTC_CACHE_DIR"] = saved;
   }
   const node = spawnSync(process.execPath, [...(row.endsWith(".ts") ? ["--experimental-strip-types"] : []), entry], { encoding: "utf8" });
+  expect(node.status).toBe(0); // a program that fails under Node compares equal to one that fails here, and tests nothing
   const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
   const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
   const born = /fnold=(\d+) fnborn=(\d+) births=(\d+)/.exec(own.stderr);
@@ -164,6 +165,7 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
     expect(full).toBe(checked);
     expect(planted).toBe(caught! + equal!);
     expect(capcaught).toBe(capplant);
+    if (row.includes("28526-")) expect(capplant).toBeGreaterThan(0);
   }
   expect(own.stdout).toBe(node.stdout);
   expect(own.status).toBe(node.status);
@@ -312,6 +314,7 @@ const Packet = require('./packet.cjs');
 function writeText(x) {
   this.out += '<' + x;
 }
+const HELD = { out: '' };
 function field(x) {
   ${body}
 }
@@ -326,7 +329,7 @@ const adapterRows: [string, [string, string], boolean][] = [
   ["28522-adapter-over-a-function-of-the-module", older("writeText"), true],
   ["28523-a-function-made-by-the-call", older("function (z) { this.out += z + x; }"), false],
   ["28524-a-function-made-by-the-call-over-an-older-one", older("function (z) { Packet.prototype.put.call(this, z + x); }"), false],
-  ["28525-a-bound-function", older("writeText.bind(null)"), false],
+  ["28525-a-bound-function", older("writeText.bind(HELD)"), false],
   ["28526-a-method-closed-over-a-number-made-by-the-call", [`'use strict';
 function encoder(bytes) {
   return function (v) {
