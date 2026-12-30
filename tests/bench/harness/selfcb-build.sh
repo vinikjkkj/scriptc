@@ -9,12 +9,19 @@ if [ "$side" = cand ]; then
   cat > "$GITHUB_WORKSPACE/wrap/clang" <<W
 #!/bin/bash
 for i in "\$@"; do case "\$i" in *.c) if grep -q "_Command__convertValue" "\$i" 2>/dev/null && ! grep -q "lab_keep" "\$i"; then python3 -I "$here/selfcb-patch.py" "\$i" >> "$log" 2>&1 || exit 1; fi ;; esac; done
+if [ -n "\${LAB_CHECK:-}" ]; then for i in "\$@"; do case "\$i" in *.c) if grep -q "lab_keep" "\$i" 2>/dev/null; then "$real" "\$@" -fsyntax-only 2> "$log.cc"; echo \$? > "$log.rc"; exit 1; fi ;; esac; done; fi
 exec "$real" "\$@"
 W
   chmod +x "$GITHUB_WORKSPACE/wrap/clang"; export PATH=$GITHUB_WORKSPACE/wrap:$PATH
 fi
 bash "$here/mkbench.sh" redis messaging
 "$BENCH_NODE" "$here/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-redis"
+if [ -n "${LAB_CHECK:-}" ]; then
+  bash "$here/build.sh" redis c "$o" plain > /dev/null 2>&1 || true
+  cat "$log"; grep 'error' "$log.cc" | head -40 || true
+  [ "$(cat "$log.rc" 2>/dev/null)" = 0 ] && echo "CHECK the patched file compiles" && exit 0
+  echo "CHECK failed: rc=$(cat "$log.rc" 2>/dev/null || echo not reached)"; exit 1
+fi
 bash "$here/build.sh" redis c "$o" plain || { cat "$o"/*.log | grep -v warning: | tail -40; cat "$log"; exit 1; }
 cat "$log"
 if [ "$side" = cand ]; then grep -q '^patched' "$log" || { echo "the program text was never patched"; exit 1; }; fi

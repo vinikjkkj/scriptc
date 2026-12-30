@@ -19,7 +19,7 @@ for name, a, b in sorted(((n, a, b) for t in targets for n, a, b in body(re.esca
     if k:
         s = s[:a] + new + s[b:]; done.append((name, k))
 # the command's teardown: every release of its resolve or reject field, wherever the emitter put it
-fld = re.compile(r'^([ \t]*)scr_dyn_release\((\w+)->sc_fld_(resolve|reject)\);', re.M)
+fld = re.compile(r'^([ \t]*)if \((\w+)->sc_fld_(resolve|reject)\) scr_dyn_release\(\2->sc_fld_\3\);', re.M)
 seen = []
 def owner(pos):
     n = None

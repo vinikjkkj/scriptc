@@ -15,6 +15,9 @@ on:
       cells:
         required: false
         default: '["send","recv","flood"]'
+      check:
+        required: false
+        default: ''
       bin_run:
         required: false
         default: ''
@@ -29,7 +32,7 @@ jobs:
     timeout-minutes: 45
     strategy:
       matrix:
-        side: [main, cand]
+        side: ${{ fromJSON(inputs.check != '' && '["cand"]' || '["main","cand"]') }}
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -67,15 +70,18 @@ jobs:
         run: bash tests/bench/harness/fetch-tree.sh
       - name: Build the program
         working-directory: benchsrc
+        env:
+          LAB_CHECK: ${{ inputs.check }}
         run: bash tests/bench/harness/selfcb-build.sh ${{ matrix.side }}
       - uses: actions/upload-artifact@v4
+        if: inputs.check == ''
         with:
           name: bin-${{ matrix.side }}
           path: prog.bin
           retention-days: 7
   run:
     needs: build
-    if: ${{ !cancelled() && needs.build.result != 'failure' }}
+    if: ${{ !cancelled() && inputs.check == '' && needs.build.result != 'failure' }}
     name: ${{ matrix.cell }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
