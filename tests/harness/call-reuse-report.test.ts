@@ -283,6 +283,9 @@ class Packet {
   put(x) {
     this.out += '>' + x;
   }
+  wide(x, n) {
+    this.out += '<' + x + n;
+  }
 }
 module.exports = Packet;
 `;
@@ -314,7 +317,10 @@ function field(x) {
 }
 module.exports = { field };
 `;
-const older = (f: string): [string, string] => [params(`return { f: ${f}, v: x };`), MAIN(SAME)];
+// the variable takes the shape of its first method, as toParameter's writer does: a function of another shape is adapted on the way in
+const older = (f: string): [string, string] => [params(`let w = Packet.prototype.wide;
+  if (x !== 'none') w = ${f};
+  return { f: w, v: x };`), MAIN(SAME)];
 const adapterRows: [string, [string, string], boolean][] = [
   ["28521-adapter-over-a-method-of-the-prototype", older("Packet.prototype.put"), true],
   ["28522-adapter-over-a-function-of-the-module", older("writeText"), true],
