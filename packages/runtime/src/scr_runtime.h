@@ -12768,6 +12768,9 @@ void scr_http_req_pipe_res(ScrHttpReq *r, ScrHttpRes *dst /*borrowed*/);
 void scr_http_req_pipe_sock(ScrHttpReq *r, ScrNetSocket *dst /*borrowed*/);
 void scr_http_req_on_end(ScrHttpReq *r, ScrClosure *cb /*moves*/, bool once);
 void scr_http_res_set_header(ScrHttpRes *r, ScrStr *name /*borrowed*/, ScrStr *value /*borrowed*/);
+/* RFC 9110 token; Node's set of characters a field value or reason phrase may not hold. */
+bool scr_http_is_token(const ScrStr *s);
+bool scr_http_has_bad_char(const ScrStr *s);
 void scr_http_res_write_head(ScrHttpRes *r, double status);
 void scr_http_res_write_head_n(ScrHttpRes *r, double status, ScrArr *names /*borrowed*/, ScrArr *values /*borrowed*/);
 /* writeHead with a CHECKED-DYNAMIC headers object (borrowed): OBJ

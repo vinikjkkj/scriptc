@@ -105,28 +105,8 @@ static ScrStr *ascii_case(const ScrStr *s, int from, int shift) {
 
 static ScrStr *lower(const ScrStr *s) { return ascii_case(s, 'A', 32); }
 
-static bool is_token(const ScrStr *s) {
-  if (s->len == 0) return false;
-  for (size_t i = 0; i < s->len; i++) {
-    unsigned char ch = (unsigned char)s->data[i];
-    bool ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') ||
-              (ch != 0 && strchr("!#$%&'*+-.^_`|~", ch) != NULL);
-    if (!ok) return false;
-  }
-  return true;
-}
-
-/* A field value holds only tab, printable ASCII and U+0080..U+00FF. */
-static bool has_bad_char(const ScrStr *s) {
-  for (size_t i = 0; i < s->len; i++) {
-    unsigned char ch = (unsigned char)s->data[i];
-    if ((ch < 0x20 && ch != '\t') || ch == 0x7f || ch >= 0xc4) return true;
-  }
-  return false;
-}
-
 static bool header_name_ok(const ScrDyn *name, const char *label) {
-  if (name->kind == SCR_DYN_STR && is_token(name->v.str)) return true;
+  if (name->kind == SCR_DYN_STR && scr_http_is_token(name->v.str)) return true;
   ScrStr *s = to_str(name);
   if (s == NULL) return false;
   char msg[256];
@@ -145,7 +125,7 @@ static bool header_value_ok(const ScrStr *name, const ScrDyn *value) {
   }
   ScrStr *s = to_str(value);
   if (s == NULL) return false;
-  bool bad = has_bad_char(s);
+  bool bad = scr_http_has_bad_char(s);
   scr_str_release(s);
   if (bad) {
     snprintf(msg, sizeof msg, "Invalid character in header content [\"%.*s\"]", (int)(name->len < 150 ? name->len : 150), name->data);
@@ -1408,7 +1388,7 @@ static ScrDyn *call_member(ScrOwn *o, ScrDyn *self, int id, ScrDyn *const *args,
                              : value->kind == SCR_DYN_ARR ? join_values(value) : scr_dyn_retain(value);
           ScrStr *s = to_str(one);
           ok = s != NULL;
-          if (ok && has_bad_char(s)) {
+          if (ok && scr_http_has_bad_char(s)) {
             char msg[256];
             snprintf(msg, sizeof msg, "Invalid character in trailer content [\"%.*s\"]",
                      (int)(name->v.str->len < 150 ? name->v.str->len : 150), name->v.str->data);

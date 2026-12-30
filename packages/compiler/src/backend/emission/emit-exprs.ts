@@ -6435,29 +6435,21 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return { name: "", type: e.type };
           }
           case "http.resSetHeader":
-            E.line(`scr_http_res_set_header(${arg(0)}, ${arg(1)}, ${arg(2)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_set_header(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "http.resWriteHead":
-            E.line(`scr_http_res_write_head(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_write_head(${arg(0)}, ${arg(1)})`);
           case "http.resWriteHeadN":
-            E.line(`scr_http_res_write_head_n(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_write_head_n(${arg(0)}, ${arg(1)}, ${arg(2)}, ${arg(3)})`);
           case "http.resWrite":
-            E.line(`scr_http_res_write_str(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_write_str(${arg(0)}, ${arg(1)})`);
           case "http.resWriteBytes":
-            E.line(`scr_http_res_write_bytes(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_write_bytes(${arg(0)}, ${arg(1)})`);
           case "http.resEnd":
-            E.line(`scr_http_res_end(${arg(0)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_end(${arg(0)})`);
           case "http.resEndStr":
-            E.line(`scr_http_res_end_str(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_end_str(${arg(0)}, ${arg(1)})`);
           case "http.resEndBytes":
-            E.line(`scr_http_res_end_bytes(${arg(0)}, ${arg(1)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_end_bytes(${arg(0)}, ${arg(1)})`);
           case "http.resWriteDyn":
             return stmt(`scr_http_res_write_dynv(${arg(0)}, ${arg(1)})`);
           case "http.resEndDyn":
@@ -6668,8 +6660,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return { name: "", type: e.type };
           }
           case "http.resWriteHeadPairs":
-            E.line(`scr_http_res_write_head_pairs(${arg(0)}, ${arg(1)}, ${arg(2)});${E.srcComment(e.loc)}`);
-            return { name: "", type: e.type };
+            return stmt(`scr_http_res_write_head_pairs(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "http.resWriteHeadDyn":
             return finish(`scr_http_res_write_head_dyn(${arg(0)}, ${arg(1)}, ${arg(2)})`);
           case "net.sockSetEncoding":

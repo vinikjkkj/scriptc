@@ -15899,6 +15899,17 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dc.chanBindStore",
   "dc.chanRunStores",
   "http.resWriteHeadDyn",
+  // Node's header and reason-phrase checks: setHeader/writeHead throw on a bad name or value, and every call that
+  // sends the implicit head throws on a bad statusMessage.
+  "http.resSetHeader",
+  "http.resWriteHead",
+  "http.resWriteHeadN",
+  "http.resWriteHeadPairs",
+  "http.resWrite",
+  "http.resWriteBytes",
+  "http.resEnd",
+  "http.resEndStr",
+  "http.resEndBytes",
   "net.sockSetEncoding",
   "http.reqSetEncoding",
   "fs.readFileSyncBuf",

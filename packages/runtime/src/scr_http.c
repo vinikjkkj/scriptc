@@ -60,6 +60,40 @@ static void scr_http_oom(void) {
   abort();
 }
 
+/* ── what may go on the wire (shared with scr_http_ownreq.c) ─────────── */
+
+/* RFC 9110 tchar, one bit per code below 128. */
+bool scr_http_is_token(const ScrStr *s) {
+  static const uint64_t tchar[2] = {0x03ff6cfa00000000ull, 0x57ffffffc7fffffeull};
+  if (s->len == 0) return false;
+  for (size_t i = 0; i < s->len; i++) {
+    unsigned char ch = (unsigned char)s->data[i];
+    if (ch >= 128 || ((tchar[ch >> 6] >> (ch & 63)) & 1) == 0) return false;
+  }
+  return true;
+}
+
+/* A field value or reason phrase holds only tab, printable ASCII and U+0080..U+00FF (UTF-8 lead bytes below 0xc4). */
+bool scr_http_has_bad_char(const ScrStr *s) {
+  for (size_t i = 0; i < s->len; i++) {
+    unsigned char ch = (unsigned char)s->data[i];
+    if ((ch < 0x20 && ch != '\t') || ch == 0x7f || ch >= 0xc4) return true;
+  }
+  return false;
+}
+
+/* Node's validateHeaderName then validateHeaderValue, over strings: false with the TypeError pending. */
+static bool scr_http_header_ok(const ScrStr *name, const ScrStr *value) {
+  const bool named = scr_http_is_token(name);
+  if (named && !scr_http_has_bad_char(value)) return true;
+  char msg[256];
+  int shown = (int)(name->len < 150 ? name->len : 150);
+  int n = named ? snprintf(msg, sizeof msg, "Invalid character in header content [\"%.*s\"]", shown, name->data)
+                : snprintf(msg, sizeof msg, "Header name must be a valid HTTP token [\"%.*s\"]", shown, name->data);
+  scr_throw_error_msg_code(SCR_ERR_TYPE, msg, (size_t)n, named ? "ERR_INVALID_CHAR" : "ERR_INVALID_HTTP_TOKEN");
+  return false;
+}
+
 /* Node's `aborted` on a request/response whose body was cut short. It is
  * a connReset exception there, so it carries `code: 'ECONNRESET'`
  * (measured, v25.9.0 — repro-inc/m5.mjs), and the MESSAGE fan-out cannot
@@ -911,9 +945,10 @@ static bool scr_http_res_has_header(ScrHttpRes *r, const char *name) {
 
 /* Append one header line verbatim (the array-valued writeHead expansion:
  * repeated names each get their own line). */
-static void scr_http_res_append_header(ScrHttpRes *r, ScrStr *name /*borrowed*/,
+static bool scr_http_res_append_header(ScrHttpRes *r, ScrStr *name /*borrowed*/,
                                         ScrStr *value /*borrowed*/) {
-  if (r->head_sent) return;
+  if (r->head_sent) return true;
+  if (r->h2_stream == NULL && !scr_http_header_ok(name, value)) return false;
   if (r->nheaders == r->cap_headers) {
     r->cap_headers = r->cap_headers ? r->cap_headers * 2 : 8;
     r->hnames = realloc(r->hnames, r->cap_headers * sizeof *r->hnames);
@@ -923,11 +958,13 @@ static void scr_http_res_append_header(ScrHttpRes *r, ScrStr *name /*borrowed*/,
   r->hnames[r->nheaders] = scr_str_retain(name);
   r->hvalues[r->nheaders] = scr_str_retain(value);
   r->nheaders++;
+  return true;
 }
 
 /* setHeader: replace-by-name (case-insensitive), Node's semantics. */
-void scr_http_res_set_header(ScrHttpRes *r, ScrStr *name /*borrowed*/, ScrStr *value /*borrowed*/) {
-  if (r->head_sent) return; /* Node throws ERR_HTTP_HEADERS_SENT; slice drops (SEMANTICS) */
+static bool scr_http_res_put_header(ScrHttpRes *r, ScrStr *name /*borrowed*/, ScrStr *value /*borrowed*/) {
+  if (r->head_sent) return true; /* Node throws ERR_HTTP_HEADERS_SENT; slice drops (SEMANTICS) */
+  if (r->h2_stream == NULL && !scr_http_header_ok(name, value)) return false;
   for (size_t i = 0; i < r->nheaders; i++) {
     if (r->hnames[i]->len == name->len) {
       bool eq = true;
@@ -937,7 +974,7 @@ void scr_http_res_set_header(ScrHttpRes *r, ScrStr *name /*borrowed*/, ScrStr *v
       if (eq) {
         scr_str_release(r->hvalues[i]);
         r->hvalues[i] = scr_str_retain(value);
-        return;
+        return true;
       }
     }
   }
@@ -950,6 +987,12 @@ void scr_http_res_set_header(ScrHttpRes *r, ScrStr *name /*borrowed*/, ScrStr *v
   r->hnames[r->nheaders] = scr_str_retain(name);
   r->hvalues[r->nheaders] = scr_str_retain(value);
   r->nheaders++;
+  return true;
+}
+
+/* False leaves the TypeError pending and the header unset. */
+void scr_http_res_set_header(ScrHttpRes *r, ScrStr *name /*borrowed*/, ScrStr *value /*borrowed*/) {
+  (void)scr_http_res_put_header(r, name, value);
 }
 
 /* Grow-and-append head builder. */
@@ -1014,8 +1057,14 @@ ScrStr *scr_http_date_now(void) {
   return scr_str_new(date, strlen(date));
 }
 
-static void scr_http_res_send_head(ScrHttpRes *r, long long body_len) {
-  if (r->head_sent) return;
+/* False: the reason phrase is not sendable, the TypeError is pending and nothing went out. */
+static bool scr_http_res_send_head(ScrHttpRes *r, long long body_len) {
+  if (r->head_sent) return true;
+  if (__builtin_expect(r->status_msg != NULL, 0) && r->h2_stream == NULL && scr_http_has_bad_char(r->status_msg)) {
+    static const char msg[] = "Invalid character in statusMessage";
+    scr_throw_error_msg_code(SCR_ERR_TYPE, msg, sizeof msg - 1, "ERR_INVALID_CHAR");
+    return false;
+  }
   r->head_sent = true;
   int status = r->status > 0 ? r->status : 200;
   if (r->h2_stream != NULL) {
@@ -1023,7 +1072,7 @@ static void scr_http_res_send_head(ScrHttpRes *r, long long body_len) {
     (void)body_len;
     scr_http_h2_ops->respond(r->h2_stream, (double)status, r->hnames, r->hvalues,
                              r->nheaders, !r->no_date);
-    return;
+    return true;
   }
   ScrHttpBuf b = {NULL, 0, 0};
   char line[96];
@@ -1088,6 +1137,7 @@ static void scr_http_res_send_head(ScrHttpRes *r, long long body_len) {
   scr_http_buf_str(&b, "\r\n");
   scr_http_res_wire(r, b.data, b.len);
   free(b.data);
+  return true;
 }
 
 /* Writes while corked coalesce here and flush as ONE write when the
@@ -1112,7 +1162,7 @@ static void scr_http_res_write_raw(ScrHttpRes *r, const char *data, size_t len) 
     scr_http_res_cork_buffer(r, data, len);
     return;
   }
-  if (!r->head_sent) scr_http_res_send_head(r, -1); /* streaming: chunked */
+  if (!r->head_sent && !scr_http_res_send_head(r, -1)) return; /* streaming: chunked */
   if (r->h2_stream != NULL) {
     scr_http_h2_ops->write(r->h2_stream, data, len);
     return;
@@ -1209,9 +1259,10 @@ static void scr_http_res_end_raw(ScrHttpRes *r, const char *data, size_t len) {
     r->corked = 0;
     scr_http_res_cork_flush(r);
     if (r->finished) return; /* a teardown inside the flush */
+    if (!r->head_sent && r->status_msg != NULL && scr_exc_pending()) return; /* the flush refused the head */
   }
   if (r->h2_stream != NULL) {
-    if (!r->head_sent) scr_http_res_send_head(r, (long long)len);
+    if (!r->head_sent) (void)scr_http_res_send_head(r, (long long)len); /* h2 carries no reason phrase */
     scr_http_h2_ops->end(r->h2_stream, data, len);
     r->finished = true;
     if (r->finish_ls.n > 0) scr_http_queue_res_finish(r);
@@ -1220,7 +1271,7 @@ static void scr_http_res_end_raw(ScrHttpRes *r, const char *data, size_t len) {
   }
   if (!r->head_sent) {
     /* whole body known NOW: Content-Length framing, Node's implicit head */
-    scr_http_res_send_head(r, (long long)len);
+    if (!scr_http_res_send_head(r, (long long)len)) return;
     if (len > 0 && !r->no_body) scr_http_res_wire(r, data, len);
   } else {
     scr_http_res_write_raw(r, data, len);
@@ -1278,12 +1329,12 @@ void scr_http_res_write_head_dyn(ScrHttpRes *r, double status, const ScrDyn *hea
     const ScrDyn *v = e->value;
     ScrStr *name = scr_str_new(e->key, e->key_len);
     if (v->kind == SCR_DYN_STR) {
-      scr_http_res_set_header(r, name, v->v.str);
+      (void)scr_http_res_put_header(r, name, v->v.str);
     } else if (v->kind == SCR_DYN_NUM) {
       char num[32];
       size_t n = scr_f64_to_str(v->v.num, num);
       ScrStr *value = scr_str_new(num, n);
-      scr_http_res_set_header(r, name, value);
+      (void)scr_http_res_put_header(r, name, value);
       scr_str_release(value);
     } else {
       scr_str_release(name);
@@ -1291,6 +1342,7 @@ void scr_http_res_write_head_dyn(ScrHttpRes *r, double status, const ScrDyn *hea
       return;
     }
     scr_str_release(name);
+    if (scr_exc_pending()) return;
   }
   scr_http_res_write_head(r, status);
 }
@@ -1301,9 +1353,10 @@ void scr_http_res_write_head_n(ScrHttpRes *r, double status, ScrArr *names, ScrA
   for (size_t i = 0; i < n; i++) {
     ScrStr *name = (ScrStr *)scr_arr_get_ref(names, (double)i);
     ScrStr *value = (ScrStr *)scr_arr_get_ref(values, (double)i);
-    scr_http_res_set_header(r, name, value);
+    const bool ok = scr_http_res_put_header(r, name, value);
     scr_str_release(name);
     scr_str_release(value);
+    if (!ok) return;
   }
   scr_http_res_write_head(r, status);
 }
@@ -1334,10 +1387,10 @@ void scr_http_res_write_head_pairs(ScrHttpRes *r, double status, ScrArr *pairs /
       }
       scr_str_release(prev);
     }
-    if (repeat) scr_http_res_append_header(r, name, value);
-    else scr_http_res_set_header(r, name, value);
+    const bool ok = repeat ? scr_http_res_append_header(r, name, value) : scr_http_res_put_header(r, name, value);
     scr_str_release(name);
     scr_str_release(value);
+    if (!ok) return;
   }
   scr_http_res_write_head(r, status);
 }
@@ -4573,6 +4626,18 @@ static ScrHttpClientReq *scr_http_request_impl(ScrStr *host /*borrowed*/, double
     if (presock) scr_net_sock_release(presock);
     return NULL;
   }
+  for (size_t i = 0, n = (size_t)scr_arr_len(header_pairs); i + 1 < n; i += 2) {
+    ScrStr *name = (ScrStr *)scr_arr_get_ref(header_pairs, (double)i);
+    ScrStr *value = (ScrStr *)scr_arr_get_ref(header_pairs, (double)(i + 1));
+    const bool ok = name->len == 0 || scr_http_header_ok(name, value); /* an empty name is the compiler's `agent: false` */
+    scr_str_release(name);
+    scr_str_release(value);
+    if (!ok) {
+      if (cb) scr_closure_release(cb);
+      if (presock) scr_net_sock_release(presock);
+      return NULL;
+    }
+  }
   scr_http_install();
   /* Every request is a collector node: a listener or a property may name it back (`socket.once('error', () =>
    * req.destroy())`), and a box holding it can only hand the collector a request that has a header. */
@@ -5728,6 +5793,7 @@ static ScrDyn *scr_http_dynh_res_invoke(void *h, ScrDyn *self, const char *metho
     } else {
       scr_http_res_write_head(r, st->v.num);
     }
+    if (scr_exc_pending()) return NULL;
     return scr_dyn_retain(self); /* chaining: writeHead(...).end(...) */
   }
   if (strcmp(method, "setHeader") == 0) {
@@ -5740,9 +5806,9 @@ static ScrDyn *scr_http_dynh_res_invoke(void *h, ScrDyn *self, const char *metho
     if (value->kind == SCR_DYN_STR || value->kind == SCR_DYN_NUM) {
       ScrStr *vs = value->kind == SCR_DYN_STR ? scr_str_retain(value->v.str)
                                               : scr_f64_to_scrstr(value->v.num);
-      scr_http_res_set_header(r, name->v.str, vs);
+      const bool ok = scr_http_res_put_header(r, name->v.str, vs);
       scr_str_release(vs);
-      return scr_dyn_retain(self);
+      return ok ? scr_dyn_retain(self) : NULL;
     }
     if (value->kind == SCR_DYN_ARR) {
       for (size_t k = 0; k < value->v.arr.len; k++) {
@@ -5754,9 +5820,9 @@ static ScrDyn *scr_http_dynh_res_invoke(void *h, ScrDyn *self, const char *metho
           scr_http_dynh_unsupported("ServerResponse", "setHeader", "array header values must be strings or numbers");
           return NULL;
         }
-        if (k == 0) scr_http_res_set_header(r, name->v.str, vs);
-        else scr_http_res_append_header(r, name->v.str, vs);
+        const bool ok = k == 0 ? scr_http_res_put_header(r, name->v.str, vs) : scr_http_res_append_header(r, name->v.str, vs);
         scr_str_release(vs);
+        if (!ok) return NULL;
       }
       return scr_dyn_retain(self);
     }
