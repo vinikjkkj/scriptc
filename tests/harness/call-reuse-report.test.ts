@@ -273,77 +273,66 @@ const byIndex: [string, string, string, string][] = [
   ["28459-read-by-index-an-operand-read-through-a-class-getter", "let k0;\n", "conv(src[i], o.k)", "conv(src[i], (k0 ??= o.k))"],
 ];
 /* Adapters. These programs compare the identity of an adapted function, which a build without the reuse answers differently from Node (each
- * call mints its own adapter): they are no corpus rows. */
-const adapterProgram = (make: string, extra = "") => `type Slot = (x: string, y?: number) => string;
-function writeText(x: string): string {
-  return ">" + x;
-}
-const held: any = writeText;
-function field(x: any): any {
-  const w = ${make};
-  return { f: w, v: x };
-}
-function run(): void {
+ * call mints its own adapter): they are no corpus rows. The callee is a typed module, where the adapters are made; the loop is plain
+ * JavaScript, which reads the records dynamically without an `any` the static build would refuse. */
+const readsInto = (loop: string): string => `import { field } from "./NAME.lib.ts";
+function run() {
   const src = ["a", "b", "a", "b", "a", "b", "a", "b"];
-  const out: unknown[] = new Array(src.length);
+  const out = new Array(src.length);
   for (let i = 0; i < src.length; i++) out[i] = field(src[i]);
-  let s = "";
-  for (let i = 2; i < out.length; i++) s += ((out[i] as any).f === (out[i - 2] as any).f) + "," + (out[i] as any).f.call(null, (out[i] as any).v) + ";";
-  console.log(s);${extra}
+  ${loop}
 }
 run();
 `;
-const adapterRows: [string, string, boolean][] = [
-  ["28521-adapter-over-an-older-function", adapterProgram("writeText as Slot", `
-  (out[0] as any).f.mark = "m";
-  console.log((out[2] as any).f.mark);`), true],
-  ["28522-checked-adapter-over-an-older-function", adapterProgram("held as (x: string) => string"), true],
-  ["28523-adapter-over-a-function-made-by-the-call", adapterProgram(`((z: string): string => z + x) as Slot`), false],
-  ["28524-checked-adapter-over-a-function-made-by-the-call", adapterProgram("((z: string): string => z + x) as any as (x: string) => string"), false],
-  ["28525-adapter-over-a-bound-function", adapterProgram("writeText.bind(null) as Slot"), false],
-  ["28526-a-method-closed-over-a-number-made-by-the-call", `function encoder(bytes: number, tag: string): (into: number[], v: number) => string {
-  return (into: number[], v: number): string => {
-    into.push(v + bytes);
-    return tag + bytes;
-  };
+const adapterMain = (extra = ""): string =>
+  readsInto(`let s = "";
+  for (let i = 2; i < out.length; i++) s += (out[i].f === out[i - 2].f) + "," + out[i].f.call(null, out[i].v) + ";";
+  console.log(s);${extra}`);
+const adapterLib = (make: string): string => `type Slot = (x: string, y?: number) => string;
+function writeText(x: string): string {
+  return ">" + x;
 }
-function field(v: number, bytes: number): any {
-  return { length: bytes, writer: encoder(bytes, "w"), value: v };
+const held: unknown = writeText;
+export function field(x: string): unknown {
+  const w = ${make};
+  return { f: w, v: x };
 }
-function run(): void {
-  const src = [1, 2, 1, 2, 1, 2, 1, 2];
-  const wide = [4, 8, 4, 8, 4, 8, 4, 8];
-  const out: unknown[] = new Array(src.length);
-  for (let i = 0; i < src.length; i++) out[i] = field(src[i]!, wide[i]!);
-  const into: number[] = [];
-  let s = "";
-  for (let i = 0; i < out.length; i++) s += (out[i] as any).writer.call(null, into, (out[i] as any).value) + ";";
-  console.log(s, into.join(","));
+export { held, writeText };
+export type { Slot };
+`;
+const adapterRows: [string, [string, string], boolean][] = [
+  ["28521-adapter-over-an-older-function", [adapterLib("writeText as Slot"), adapterMain(`
+  out[0].f.mark = "m";
+  console.log(out[2].f.mark);`)], true],
+  ["28522-checked-adapter-over-an-older-function", [adapterLib("held as (x: string) => string"), adapterMain()], true],
+  ["28523-adapter-over-a-function-made-by-the-call", [adapterLib(`((z: string): string => z + x) as Slot`), adapterMain()], false],
+  ["28524-checked-adapter-over-a-function-made-by-the-call", [adapterLib("((z: string): string => z + x) as unknown as (x: string) => string"), adapterMain()], false],
+  ["28525-adapter-over-a-bound-function", [adapterLib("writeText.bind(null) as Slot"), adapterMain()], false],
+  ["28526-a-method-closed-over-a-number-made-by-the-call", [`function encoder(bytes: number, tag: string): (v: string) => string {
+  return (v: string): string => tag + v + bytes;
 }
-run();
-`, true],
+export function field(x: string): unknown {
+  const bytes = x === "a" ? 4 : 8;
+  return { length: bytes, writer: encoder(bytes, "w"), value: x };
+}
+`, readsInto(`let s = "";
+  for (let i = 0; i < out.length; i++) s += out[i].writer.call(null, out[i].value) + ";";
+  console.log(s);`)], true],
   // equal contents stand for one another only while nobody assigns the cell: the function that does, and one beside it that does
-  ["28527-a-method-that-assigns-its-captured-number", `function counter(n: number): (by: number) => number {
+  ["28527-a-method-that-assigns-its-captured-number", [`function counter(n: number): (by: number) => number {
   return (by: number): number => {
     n += by;
     return n;
   };
 }
-function field(v: number): any {
-  return { value: v, writer: counter(v) };
+export function field(x: string): unknown {
+  return { value: x, writer: counter(x === "a" ? 1 : 2) };
 }
-function run(): void {
-  const src = [1, 2, 1, 2, 1, 2, 1, 2];
-  const out: unknown[] = new Array(src.length);
-  for (let i = 0; i < src.length; i++) out[i] = field(src[i]!);
-  let s = "";
-  for (let i = 0; i < out.length; i++) s += (out[i] as any).writer.call(null, 10) + ";";
-  console.log(s);
-}
-run();
-`, false],
-  ["28528-a-method-beside-one-that-assigns-the-same-number", `function field(v: number): any {
-  let n = v;
+`, readsInto(`let s = "";
+  for (let i = 0; i < out.length; i++) s += out[i].writer.call(null, 10) + ";";
+  console.log(s);`)], false],
+  ["28528-a-method-beside-one-that-assigns-the-same-number", [`export function field(x: string): unknown {
+  let n = x === "a" ? 1 : 2;
   return {
     read: (): number => n,
     bump: (): void => {
@@ -351,36 +340,32 @@ run();
     },
   };
 }
-function run(): void {
-  const src = [1, 2, 1, 2, 1, 2, 1, 2];
-  const out: unknown[] = new Array(src.length);
-  for (let i = 0; i < src.length; i++) out[i] = field(src[i]!);
-  let s = "";
+`, readsInto(`let s = "";
   for (let i = 0; i < out.length; i++) {
-    (out[i] as any).bump.call(null);
-    s += (out[i] as any).read.call(null) + ";";
+    out[i].bump.call(null);
+    s += out[i].read.call(null) + ";";
   }
-  console.log(s);
-}
-run();
-`, false],
+  console.log(s);`)], false],
 ];
 describe("call reuse through an adapter", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-adapt-"));
   writeFileSync(join(dir, "package.json"), '{ "type": "module" }\n'); // as the corpus is
-  for (const [name, text] of adapterRows) writeFileSync(join(dir, `${name}.ts`), text);
+  for (const [name, [lib, main]] of adapterRows) {
+    writeFileSync(join(dir, `${name}.lib.ts`), lib);
+    writeFileSync(join(dir, `${name}.mjs`), main.replace("NAME", name));
+  }
   test.each(adapterRows.flatMap(([name, , hits]) => (["c", "llvm"] as const).map((b) => [name, b, hits] as const)))("%s on %s, reused: %s", async (name, backend, hits) => {
-    const n = await reused(join(dir, `${name}.ts`), backend);
+    const n = await reused(join(dir, `${name}.mjs`), backend);
     if (hits) expect(n).toBeGreaterThan(0);
     else expect(n).toBe(0);
   });
   // a function made by the call with captures of its own: the reused one and the one made again hold the same values
   test.each(["c", "llvm"] as const)("audit: a captured number and string compare by value, %s", async (backend) => {
-    expect(await reused(join(dir, "28526-a-method-closed-over-a-number-made-by-the-call.ts"), backend, false, "1")).toBeGreaterThan(0);
+    expect(await reused(join(dir, "28526-a-method-closed-over-a-number-made-by-the-call.mjs"), backend, false, "1")).toBeGreaterThan(0);
   });
   // the control of the refusals: a function made by the call counted as older
   test.each(adapterRows.filter(([, , hits]) => !hits))("audit: %s planted as older prints something else", async (name) => {
-    expect(await reused(join(dir, `${name}.ts`), "llvm", false, "plant", false, true)).toBeGreaterThan(0);
+    expect(await reused(join(dir, `${name}.mjs`), "llvm", false, "plant", false, true)).toBeGreaterThan(0);
   });
 });
 
