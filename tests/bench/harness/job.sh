@@ -41,14 +41,14 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
     k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"; mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
     $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/zapo-rest-mysql-$BACKEND.bin" || exit 1
     mkdir -p "$o/dump"; python3 -I "$BENCH_DIR/harness/dumptp.py" /tmp/lab-keep "$o/dump/topacket.c" || exit 1
-    for a in m m2 p; do
+    for a in m b w pb pw; do
       cp /tmp/lab-keep/* "$o"/
       python3 -I "$BENCH_DIR/harness/labpatch.py" "$o" $a || exit 1
       $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" || exit 1
     done
     cp /tmp/lab-keep/* "$o"/; ls -l "$o"; exit 0
   fi
-  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
+  bin=$o/zapo-rest-mysql-$BACKEND.bin; for f in "$o"/*.bin; do cp "$f" "$f.cp" && mv "$f.cp" "$f"; done; chmod +x "$bin" "$o"/arm-*.bin
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 if [ -n "${PACE:-}" ]; then
@@ -59,14 +59,14 @@ if [ -n "${PACE:-}" ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
     k=$(ls "$o"/build/*.keep.json) || exit 1; mkdir -p /tmp/lab-keep; cp "$o"/build/*.c "$o"/build/*.scrh /tmp/lab-keep/
     ( cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/messaging-$store-$BACKEND.bin" ) || exit 1
-    for a in m m2 p; do
+    for a in m b w pb pw; do
       cp /tmp/lab-keep/* "$o"/build/
       python3 -I "$BENCH_DIR/harness/labpatch.py" "$o/build" $a || exit 1
       ( cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" ) || exit 1
     done
     ls -l "$o"; exit 0
   fi
-  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
+  bin=$o/messaging-$store-$BACKEND.bin; for f in "$o"/*.bin; do cp "$f" "$f.cp" && mv "$f.cp" "$f"; done; chmod +x "$bin" "$o"/arm-*.bin
   $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
