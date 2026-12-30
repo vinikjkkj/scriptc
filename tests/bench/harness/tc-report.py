@@ -3,12 +3,16 @@ import sys, re, glob, os, collections
 table, d = sys.argv[1], sys.argv[2]
 perfd = sys.argv[3] if len(sys.argv) > 3 else ""
 rows = {int(p[0]): p for p in (l.rstrip("\n").split("\t") for l in open(table) if l.strip())}
+tags = {}
 def load(path):
     S, F, T = {}, {}, {}
     for l in open(path):
         p = l.split()
         if p[0] == "S":
             S[int(p[1])] = (int(p[2]), int(p[3]), {(w.split(":")[1], w.split(":")[2]): int(w.split(":")[3]) for w in p[4:]})
+            for w in p[4:]:
+                q = w.split(":")
+                tags[(path, int(p[1]), (q[1], q[2]))] = int(q[0])
         elif p[0] == "F":
             F[int(p[1])] = [int(x) for x in p[2:]]
         else:
@@ -48,11 +52,12 @@ def perf(arm):
     for l in open(p, errors="replace"):
         m = re.match(r"\s*([\d.]+)%\s+(\S+)\s+\[.\]\s+(\S+)", l)
         if m:
-            sym = re.sub(r"\.(llvm|cold|part|constprop|isra)[.\w]*$", "", m.group(3))
+            sym = re.sub(r"(\$\w+|\.(llvm|cold|part|constprop|isra)[.\w]*)+$", "", m.group(3))
             out[sym] = out.get(sym, 0) + float(m.group(1))
     return out
 arms = sorted(os.path.basename(p)[3:-len(".txt.end")] for p in glob.glob(f"{d}/tc-*.txt.end"))
 data = {a: delta(a) for a in arms}
+tagof = {(a, k, w): t for a in arms for (path, k, w), t in tags.items() if path == f"{d}/tc-{a}.txt.end"}
 for a in arms:
     S, F, T = data[a]
     print(f"\n=== {a}")
@@ -61,6 +66,20 @@ for a in arms:
     for op in sorted({rows[k][1] for k in S}):
         ks = {k for k in S if rows[k][1] == op}
         n, s = shares(S, 0, ks); print(f"  {op:9s} n={n:9d} sites={len(ks):5d} {s} | set {shares(S, 1, ks)[1]}")
+    nums = collections.Counter()
+    for k, x in S.items():
+        for w, c in x[2].items():
+            t = tagof.get((a, k, w))
+            if t in (200, 201, 202):
+                nums[t] += c
+    tn = sum(nums.values()) or 1
+    print(f"  number operands {sum(nums.values())}: small shared {100 * nums[200] / tn:.1f}% other integer {100 * nums[201] / tn:.1f}% non-integer {100 * nums[202] / tn:.1f}%")
+    pf = perf(a)
+    if pf:
+        em = sum(v for s, v in pf.items() if s.startswith("sc_"))
+        fs = {rows[k][3] for k in S}
+        inst = sum(v for s, v in pf.items() if s in fs)
+        print(f"  emitted-symbol self {em:.1f}% of samples, of which in functions with counted sites {inst:.1f}%; runtime and libc and kernel {100 - em:.1f}%")
     for col, label in ((0, "ordered"), (1, "set")):
         fn = collections.defaultdict(list)
         for k, x in S.items():
