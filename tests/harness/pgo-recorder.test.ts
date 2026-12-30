@@ -129,7 +129,10 @@ describe.skipIf(!here)("--pgo-run with the recorder", () => {
       const p = project(`tsconfig-${backend}`, SRC);
       writeFileSync(join(p.sub, "tsconfig.json"), `{ "compilerOptions": { "strict": true, "module": "nodenext", "target": "esnext", "noEmit": true } }\n`);
       writeFileSync(join(p.sub, "package.json"), `{ "type": "module" }\n`);
-      const env = { ...p.env, SCRIPTC_NO_CACHE: "0", SCRIPTC_NO_BIN_CACHE: "0", SCRIPTC_CACHE_DIR: join(dir, `cache-${backend}`) };
+      // TMPDIR outside the project: the build's work directory inside it would itself be a change to the listing
+      const tmp = join(dir, `tmp-${backend}`);
+      mkdirSync(tmp);
+      const env = { ...p.env, TMPDIR: tmp, SCRIPTC_NO_CACHE: "0", SCRIPTC_NO_BIN_CACHE: "0", SCRIPTC_CACHE_DIR: join(dir, `cache-${backend}`) };
       const out = join(p.sub, "app");
       let r = build([p.entry, "--backend", backend, "--pgo-run", "{bin}", "--pgo-no-signal", "-o", out], env, p.sub);
       expect(r.status, r.stderr).toBe(0);
