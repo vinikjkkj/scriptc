@@ -60,6 +60,7 @@ async function run(arm: string) {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
                 if (l.startsWith('scriptc callreuse') && said < 80) { said++; console.log(l.slice(0, 1500)); continue } // the audit's own lines
+                if (l.startsWith('scriptc bytecopy')) { console.log(l.slice(0, 1500)); continue }
                 if (l.startsWith('LABHIT')) { hits.push(l); continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
