@@ -23,6 +23,7 @@ typedef struct {
   uint64_t epoch, call_epoch, call_audit;
   uint32_t width, at, used, next, run, seen, hits, last;
   uint8_t bad, objskip, off, pad;
+  uint32_t finds, hit_n;
 } ScrCrState;
 
 uint64_t scr_cr_epoch;
@@ -34,6 +35,8 @@ static unsigned long long cr_audit_n;
 static const ScrStr *cr_audit_last;
 static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
+/* LAB: why a find did not hit, why a call was not kept, and how long an entry of the loop is */
+static unsigned long long cr_l_bad, cr_l_off, cr_l_miss, cr_l_moved, cr_l_refused, cr_l_offstore, cr_l_entries, cr_l_len[10], cr_l_hits[10], cr_l_argbad[16], cr_l_fieldbad, cr_l_disabled;
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
@@ -41,14 +44,28 @@ static void cr_line(FILE *o) {
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n);
 }
 
+static void cr_lab_line(FILE *o) {
+  fprintf(o, "scriptc callreuse lab: bad=%llu off=%llu miss=%llu disabled=%llu moved=%llu refused=%llu offstore=%llu fieldbad=%llu entries=%llu", cr_l_bad, cr_l_off, cr_l_miss,
+          cr_l_disabled, cr_l_moved, cr_l_refused, cr_l_offstore, cr_l_fieldbad, cr_l_entries);
+  fprintf(o, " len[0,1,2,4,8,16,32,64,128,more]=");
+  for (int i = 0; i < 10; i++) fprintf(o, "%llu,", cr_l_len[i]);
+  fprintf(o, " hitsbylen=");
+  for (int i = 0; i < 10; i++) fprintf(o, "%llu,", cr_l_hits[i]);
+  fprintf(o, " argbadkind=");
+  for (int i = 0; i < 16; i++) fprintf(o, "%llu,", cr_l_argbad[i]);
+  fprintf(o, "\n");
+}
+
 static void cr_stats(void) {
   if (strchr(cr_stats_to, '/') == NULL) {
     cr_line(stderr);
+    cr_lab_line(stderr);
     return;
   }
   FILE *o = fopen(cr_stats_to, "w");
   if (o == NULL) return;
   cr_line(o);
+  cr_lab_line(o);
   fclose(o);
 }
 
@@ -128,6 +145,13 @@ static void cr_flush(ScrDyn *c, ScrCrState *s) {
 
 void scr_cr_end(ScrDyn *c) {
   ScrCrState *s = cr_state(c);
+  {
+    unsigned b = 0;
+    while (b < 9 && s->finds > (b == 0 ? 0u : 1u << (b - 1))) b++;
+    cr_l_entries++;
+    cr_l_len[b]++;
+    cr_l_hits[b] += s->hit_n;
+  }
   cr_flush(c, s);
 }
 
@@ -161,7 +185,10 @@ static void cr_push(ScrDyn *c, ScrCrState *s, ScrDyn *v) {
 void scr_cr_arg(ScrDyn *c, ScrDyn *v) {
   ScrCrState *s = cr_state(c);
   if (cr_primitive(v)) cr_push(c, s, v);
-  else s->bad = 1;
+  else {
+    s->bad = 1;
+    cr_l_argbad[(unsigned)v->kind & 15u]++;
+  }
 }
 
 /* An argument the callee only tests and reads by constant names: a primitive stands for itself, an object for the values read. */
@@ -244,7 +271,10 @@ void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name) {
   }
   ScrDyn *got = cr_plain(v, name);
   if (got != NULL && cr_primitive(got)) cr_push(c, s, got);
-  else s->bad = 1;
+  else {
+    s->bad = 1;
+    cr_l_fieldbad++;
+  }
   scr_dyn_release(got);
 }
 
@@ -275,6 +305,9 @@ double scr_cr_find(ScrDyn *c) {
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   s->call_audit = cr_audit_n;
+  s->finds++;
+  if (s->off) cr_l_off++;
+  else if (s->bad || s->at != s->width || scr_cr_engine_live) cr_l_bad++;
   if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
@@ -288,11 +321,14 @@ double scr_cr_find(ScrDyn *c) {
       s->run = 0;
       cr_count(s, 1);
       cr_n_hit++;
+      s->hit_n++;
       return (double)e;
     }
   }
+  cr_l_miss++;
   if (++s->run >= SCR_CR_GIVE_UP) s->off = 1;
   cr_count(s, 0);
+  if (s->off) cr_l_disabled++;
   return -1.0;
 }
 
@@ -357,6 +393,7 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe) {
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   ScrCrState *s = cr_state(c);
   if (scr_cr_epoch != s->call_epoch) {
+    cr_l_moved++;
     cr_flush(c, s);
     return;
   }
@@ -366,8 +403,12 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     fflush(stderr);
     abort();
   }
+  if (s->off || s->bad) cr_l_offstore++;
   if (s->off || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) return;
-  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;
+  if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) {
+    cr_l_refused++;
+    return;
+  }
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;
   else {
