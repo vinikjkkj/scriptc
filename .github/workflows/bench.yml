@@ -1,5 +1,5 @@
 name: bench
-run-name: bench codec-t-perf ${{ inputs.tag }}
+run-name: bench counts ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
@@ -10,11 +10,67 @@ permissions:
   contents: read
   actions: read
 env:
-  TARGET: 48d8042f22269c4f937f4da7f2572d9286485476
+  TARGET: 03c20764253636b4e312e88410582285f686b5b2
 jobs:
-  perf:
+  build:
+    name: build ${{ matrix.arm }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        arm: [cnt]
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: '12288'
+    steps:
+      - &co
+        uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET }}
+          path: wt
+      - &pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - &node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: benchsrc/.node-version
+      - name: Count
+        run: python3 -I benchsrc/tests/bench/harness/cnt.py wt
+      - name: Build the compiler
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - &tree
+        name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the arm
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+        run: bash tests/bench/harness/cnt-build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.arm }}
+          path: bench-work/art/*.bin
+          if-no-files-found: error
+          retention-days: 7
+  count:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     services: &services
       mysql:
         image: mysql:8.4
@@ -28,66 +84,24 @@ jobs:
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
     steps:
-      - &co
-        uses: actions/checkout@v4
+      - *co
+      - *pnpm
+      - *node
+      - *tree
+      - &bins
+        uses: actions/download-artifact@v4
         with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - &pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - &node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: benchsrc/.node-version
-      - &tree
-        name: Fetch the zapo tree and the app dependencies
+          pattern: bin-*
+          merge-multiple: true
+          path: art
+      - name: Counts
+        timeout-minutes: 18
         working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - &bin-new
-        uses: actions/download-artifact@v4
-        with:
-          name: bin-t
-          run-id: 52762506340
-          github-token: ${{ github.token }}
-          path: art
-      - &bin-main
-        uses: actions/download-artifact@v4
-        with:
-          name: bin-main
-          run-id: 52751294843
-          github-token: ${{ github.token }}
-          path: art
-      - &bin-h
-        uses: actions/download-artifact@v4
-        with:
-          name: bin-h
-          run-id: 52751294843
-          github-token: ${{ github.token }}
-          path: art
-      - name: perf
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
-      - name: Profile
-        timeout-minutes: 22
-        working-directory: benchsrc
-        run: bash tests/bench/harness/t2-job.sh perf "$GITHUB_WORKSPACE/art"
+        run: bash tests/bench/harness/cnt-job.sh "$GITHUB_WORKSPACE/art"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: t2-perf
-          path: |
-            bench-work/result/*.folded.gz
-            bench-work/result/result.txt
+          name: cnt-res
+          path: bench-work/result/result.txt
           if-no-files-found: ignore
           retention-days: 7
