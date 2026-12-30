@@ -24,7 +24,7 @@ const SIZE = Number(process.env.LAB_SIZE ?? 1)
 const W = Number(process.env.LAB_BACKLOG ?? 500)
 // codec arms: a fixed number of frames in every arm, the first WARM of them not measured
 const WARM = Number(process.env.LAB_WARM_FRAMES ?? 4000), N = Number(process.env.LAB_N ?? 16000)
-const BINS: Record<string, string> = { base: process.env.BASE_BIN!, base2: process.env.BASE_BIN!, h: process.env.H_BIN!, e: process.env.E_BIN! }
+const BINS: Record<string, string> = { base: process.env.BASE_BIN!, base2: process.env.BASE_BIN!, h: process.env.H_BIN!, t: process.env.T_BIN! }
 const REP = Number(process.env.REP ?? 1)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const within = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> => Promise.race([p, sleep(ms).then(() => { throw new Error(`${what}: not within ${ms} ms`) })]) as Promise<T>
@@ -59,6 +59,8 @@ async function run(arm: string) {
     const tags: Record<string, number> = {}
     const encCounts = (): Record<string, number> => ({ ...((globalThis as any).__labEnc ?? {}) })
     let listening = false, tail = '', window = ''
+    let lab = ''
+    const probes: string[] = []
     for (const s of [app.stdout, app.stderr]) {
         let part = ''
         s!.on('data', (d: Buffer) => {
@@ -68,6 +70,8 @@ async function run(arm: string) {
                 if (l.startsWith('[textdrop]')) { if (flooding && l.startsWith('[textdrop] drop')) drops++; continue }
                 if (/frame handler queue is full/.test(l)) full++
                 tail = (tail + l + '\n').slice(-4000)
+                if (l.startsWith('LABCODEC ')) lab = l
+                if (/^(LABPROBE|LABCODEC (MISMATCH|FALLBACK))/.test(l) && probes.length < 6) probes.push(l)
                 if (l.includes('store    : ready')) listening = true
             }
         })
@@ -191,7 +195,7 @@ async function run(arm: string) {
     if (exited === null) app.kill('SIGTERM') // our own child
     await server.stop().catch(() => {})
     const ok = m !== null && full === 0 && !closed && handled === total && rx === total && (node || SIZE > 1 || encIn.recv_msg === total)
-    console.log('F ' + JSON.stringify({ program: 'rest', size: SIZE, backlog: W, rep: REP, arm, ok, exited, rx: handled, receipts: rx, pushed, blockedMs: blocked, queueFull: full, closed, drops: arm === 'ours-stat' ? drops : null, enc: encIn, ...(arm === 'ours-stat' ? { tags } : {}), ...(m ?? {}) }))
+    console.log('F ' + JSON.stringify({ lab, probes, program: 'rest', size: SIZE, backlog: W, rep: REP, arm, ok, exited, rx: handled, receipts: rx, pushed, blockedMs: blocked, queueFull: full, closed, drops: arm === 'ours-stat' ? drops : null, enc: encIn, ...(arm === 'ours-stat' ? { tags } : {}), ...(m ?? {}) }))
     if (!ok) { process.exitCode = 1; console.log(`INVALID arm=${arm} tail=${tail.slice(-800).replace(/\n/g, ' | ')}`); if (!perfArm) process.exitCode = 1 }
 }
 process.on('uncaughtException', (e) => { console.log(`UNCAUGHT ${e.message.slice(0, 200)}`) })

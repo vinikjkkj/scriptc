@@ -1,25 +1,75 @@
 name: bench
-run-name: bench codec-flood ${{ inputs.tag }}
+run-name: bench codec-t ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
-      preflight_only:
-        required: false
-        default: ''
       tag:
         required: false
         default: ''
 permissions:
   contents: read
   actions: read
+env:
+  TARGET: 48d8042f22269c4f937f4da7f2572d9286485476
 jobs:
-  preflight:
-    name: preflight
+  build:
+    name: build ${{ matrix.arm }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
+    strategy:
+      fail-fast: true
+      matrix:
+        arm: [main, t, h]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
-    services:
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: '12288'
+    steps:
+      - &co
+        uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TARGET }}
+          path: wt
+      - &pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - &node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: benchsrc/.node-version
+      - name: Build the compiler
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - &tree
+        name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the arm
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+        run: bash tests/bench/harness/t2-build.sh ${{ matrix.arm }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-${{ matrix.arm }}
+          path: bench-work/art/*.bin
+          if-no-files-found: error
+          retention-days: 7
+  check:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services: &services
       mysql:
         image: mysql:8.4
         env:
@@ -29,118 +79,55 @@ jobs:
           - 3306:3306
         options: >-
           --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
     steps:
-      - uses: actions/checkout@v4
+      - *co
+      - *pnpm
+      - *node
+      - *tree
+      - &bins
+        uses: actions/download-artifact@v4
         with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: benchsrc/.node-version
-      - name: Fetch the zapo tree and the app dependencies
+          pattern: bin-*
+          merge-multiple: true
+          path: art
+      - name: Checks
         working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - name: Fetch viewlayout's REST binaries (zapo-org run 52589443164)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh api repos/zapo-org/scriptc/actions/artifacts/18175143186/zip > a.zip
-          gh api repos/zapo-org/scriptc/actions/artifacts/18175143186 -q .digest; sha256sum a.zip
-          unzip -q -o a.zip -d art
-          find art -name '*.bin' | xargs ls -l
-      - name: Measure
-        working-directory: benchsrc
-        env:
-          LAB_BACKLOG: ${{ matrix.backlog || 2000 }}
-          REP: ${{ matrix.rep || 10 }}
-          LAB_ARMS: base,h,e,base2,node
-        run: bash tests/bench/harness/codec-job.sh "$GITHUB_WORKSPACE/art"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: codec-res-pre
-          path: bench-work/result/result.txt
-          if-no-files-found: ignore
-          retention-days: 7
-  run:
-    name: w${{ matrix.backlog }} rep ${{ matrix.rep }}
-    needs: preflight
-    if: ${{ inputs.preflight_only != 'true' }}
+        run: bash tests/bench/harness/t2-job.sh check "$GITHUB_WORKSPACE/art"
+  measure:
+    name: rep ${{ matrix.rep }}
+    needs: check
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        backlog: [2000, 500]
         rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+    services: *services
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
-      - uses: actions/checkout@v4
-        with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: benchsrc/.node-version
-      - name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - name: Fetch viewlayout's REST binaries (zapo-org run 52589443164)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh api repos/zapo-org/scriptc/actions/artifacts/18175143186/zip > a.zip
-          gh api repos/zapo-org/scriptc/actions/artifacts/18175143186 -q .digest; sha256sum a.zip
-          unzip -q -o a.zip -d art
-          find art -name '*.bin' | xargs ls -l
+      - *co
+      - *pnpm
+      - *node
+      - *tree
+      - *bins
       - name: Measure
         working-directory: benchsrc
         env:
-          LAB_BACKLOG: ${{ matrix.backlog || 2000 }}
-          REP: ${{ matrix.rep || 10 }}
-          LAB_ARMS: base,h,e,base2,node
-        run: bash tests/bench/harness/codec-job.sh "$GITHUB_WORKSPACE/art"
+          REP: ${{ matrix.rep }}
+        run: bash tests/bench/harness/t2-job.sh measure "$GITHUB_WORKSPACE/art"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: codec-res-${{ matrix.backlog }}-${{ matrix.rep }}
+          name: t2-res-${{ matrix.rep }}
           path: bench-work/result/result.txt
           if-no-files-found: ignore
           retention-days: 7
   collect:
-    needs: run
-    if: ${{ !cancelled() && needs.run.result != 'skipped' }}
+    needs: measure
+    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -149,6 +136,6 @@ jobs:
           sparse-checkout: tests/bench/harness
       - uses: actions/download-artifact@v4
         with:
-          pattern: codec-res-*
+          pattern: t2-res-*
           path: res
-      - run: node tests/bench/harness/codec-collect.mjs res
+      - run: node tests/bench/harness/t2-collect.mjs res
