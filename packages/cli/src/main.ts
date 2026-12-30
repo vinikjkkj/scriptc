@@ -202,6 +202,8 @@ const CLI_OPTIONS = {
   "layout-order-out": { type: "string" },
   // no default: absent = ask the terminal, --pgo-train runs a project's training command without one, --no-pgo-train never runs it
   "pgo-train": { type: "boolean" },
+  // declared only so parseArgs accepts the spelling, as no-layout-order: it arrives as `pgo-train: false`
+  "no-pgo-train": { type: "boolean", default: false },
   save: { type: "boolean", default: false },
   dynamic: { type: "boolean", default: false },
   ffi: { type: "string" },
@@ -667,7 +669,7 @@ async function main(): Promise<number> {
   const terminal = values["pgo-train"] === true || process.env["SCRIPTC_PGO_TTY"] === "1" || (process.stderr.isTTY === true && !process.env["CI"]);
   let train: PgoConfig | undefined;
   if (stated !== null && "refusal" in stated) process.stderr.write(`scriptc: ${stated.refusal}; no training run\n`);
-  else if (stated !== null && values["pgo-train"] !== false) train = stated;
+  else if (stated !== null && values["pgo-train"] !== false && !values["no-pgo-train"]) train = stated;
   const force = values["pgo-train"] === true;
   /** Whether the project's command may run now: said yes to on this machine, for this very text, or for this build. */
   const mayRun = async (config: PgoConfig, why: string): Promise<boolean> => {

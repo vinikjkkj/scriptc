@@ -2,7 +2,7 @@
  * runs the user's program under the profiler and delivers the epoch signal.
  *
  * SAFETY. The profiling run executes the user's program (or whatever driver they name), so it only ever happens when `--pgo-run` is given
- * explicitly, and never from a normal build. The command is split into argv here and spawned WITHOUT a shell: no pipes, redirections, globs or
+ * explicitly, or when the project's own package.json states one and this machine's user allowed it (pgo-config.ts). The command is split into argv here and spawned WITHOUT a shell: no pipes, redirections, globs or
  * variable expansion. A command that needs them says so by naming a shell itself (`--pgo-run "sh -c '...'"`). */
 import { spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
