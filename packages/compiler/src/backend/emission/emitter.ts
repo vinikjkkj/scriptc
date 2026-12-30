@@ -1942,7 +1942,7 @@ export class CEmitter {
     if (copy !== undefined) {
       const owns = copy.fns.map((r, i) => (r.own === null ? null : `static const SCR_STR_LIT(${Buffer.byteLength(r.own) + 1}) sc_bc_own${i} = { SCR_STR_IMMORTAL, ${Buffer.byteLength(r.own)}, ${Buffer.byteLength(r.own)}u, ${cStringLiteral(Buffer.from(r.own, "utf8"))} };`));
       out.push(...owns.filter((l): l is string => l !== null));
-      out.push(`static const ScrBcFn sc_bc_tbl[] = {`, ...copy.fns.map((r, i) => `  { (const void *)&${this.callTargetC(r.name)}, ${r.own === null ? "NULL" : `(const ScrStr *)&sc_bc_own${i}`}, ${r.flags}ull },`), `};`);
+      out.push(`static const ScrBcFn sc_bc_tbl[] = {`, ...copy.fns.map((r, i) => `  { (const void *)&${this.fnValues.has(r.name) ? mangleWrapper(r.name) : this.callTargetC(r.name)}, ${r.own === null ? "NULL" : `(const ScrStr *)&sc_bc_own${i}`}, ${r.flags}ull },`), `};`);
     }
     // The bodies a reused callee may run (ir/call-reuse.ts), prototyped by now.
     const reuse = this.mod.callReuse;

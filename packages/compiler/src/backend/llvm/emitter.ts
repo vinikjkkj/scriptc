@@ -3290,7 +3290,7 @@ export class LlEmitter {
           const bytes = Buffer.from(r.own, "utf8");
           out.push(`@sc_bc_own${i} = internal constant { i32, i32, i32, [${bytes.length + 1} x i8] } { i32 -1, i32 ${bytes.length}, i32 ${bytes.length}, [${bytes.length + 1} x i8] c"${[...bytes].map(hex).join("")}\\00" }`);
         }
-        return `{ ptr, ptr, i64 } { ptr @${this.callTarget(r.name)}, ptr ${r.own === null ? "null" : `@sc_bc_own${i}`}, i64 ${r.flags} }`;
+        return `{ ptr, ptr, i64 } { ptr @${this.fnValues.has(r.name) ? mangleWrapper(r.name) : this.callTarget(r.name)}, ptr ${r.own === null ? "null" : `@sc_bc_own${i}`}, i64 ${r.flags} }`;
       });
       out.push(`declare void @scr_bc_set_table(ptr, i64, i32)`, `@sc_bc_tbl = internal constant [${rows.length} x { ptr, ptr, i64 }] [${rows.join(", ")}]`, ``);
     }
