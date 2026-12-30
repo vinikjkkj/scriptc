@@ -22435,6 +22435,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28400-constructor-instance-read-through-a-view.ts": {
+   "order": [
+    "<repo>/tests/corpus/28400-constructor-instance-read-through-a-view.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28401-class-instance-view-writes-with-a-key-list.ts": {
    "order": [
     "<repo>/tests/corpus/28401-class-instance-view-writes-with-a-key-list.ts"
