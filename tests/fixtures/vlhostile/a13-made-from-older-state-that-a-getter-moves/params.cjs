@@ -2,7 +2,8 @@
 const Packet = require('./packet.cjs');
 function writeText(x) { this.out += '<' + x; }
 let gen = 0;
-const knob = { get on() { if (gen < 3) gen += 1; return gen; } };
+const knob = {};
+Object.defineProperty(knob, 'on', { get() { if (gen < 3) gen += 1; return gen; }, enumerable: true });
 function field(x) {
   const g = x === 'b' ? knob.on : 0;
   const seen = gen;

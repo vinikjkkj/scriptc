@@ -20,7 +20,7 @@ async function run(row: string, backend: "c" | "llvm", tag: string, set: Record<
   const dir = join(cacheDir, `vlhostile-${tag}-${backend}-${row}`);
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
-  const all: Record<string, string | undefined> = { SCRIPTC_CALLREUSE: undefined, SCRIPTC_CALLREUSE_AUDIT: undefined, SCRIPTC_RC_AUDIT: sanitize ? "1" : undefined, ...set };
+  const all: Record<string, string | undefined> = { SCRIPTC_CALLREUSE: "1", SCRIPTC_CALLREUSE_AUDIT: undefined, SCRIPTC_RC_AUDIT: sanitize ? "1" : undefined, ...set };
   const prev = Object.fromEntries(Object.keys(all).map((k) => [k, process.env[k]]));
   const apply = (v: Record<string, string | undefined>) => {
     for (const [k, x] of Object.entries(v)) {
@@ -62,7 +62,7 @@ async function judge(row: string, backend: "c" | "llvm", sanitize: boolean) {
       bad.push(`${name}: REFUSED ${got.error.slice(0, 300)}`);
       continue;
     }
-    console.log(`VLH ${name}: status=${got.status} same=${got.stdout === want} ${got.stderr.split("\n").filter((l) => l.includes("callreuse")).join(" / ").slice(0, 400)}`);
+    console.log(`VLH ${name}: status=${got.status} same=${got.stdout === want} ${got.stderr.split("\n").filter((l) => l.includes("callreuse")).join(" / ").slice(0, 900)}`);
     const complained = /callreuse audit|AddressSanitizer|RC audit(?! skipped)/.test(got.stderr);
     if (got.status !== 0 || got.stdout !== want || complained) bad.push(`${name}: status=${got.status} ${firstDifference(want, got.stdout)} ${got.stderr.slice(0, 600)}`);
   }
