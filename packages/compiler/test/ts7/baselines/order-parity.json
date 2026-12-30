@@ -22808,10 +22808,10 @@
    ],
    "diags": []
   },
-  "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-a-local-class/main.cjs": {
+  "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-an-object-method/main.cjs": {
    "order": [
-    "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-a-local-class/packet.cjs",
-    "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-a-local-class/main.cjs"
+    "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-an-object-method/packet.cjs",
+    "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-an-object-method/main.cjs"
    ],
    "diags": []
   },

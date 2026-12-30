@@ -181,7 +181,8 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
   s->pending = 0;
   s->audit_way = -1;
   if (s->run >= BC_GIVE_UP) return -1.0;
-  bc_n_try++;
+  /* a counted build of a server that is killed still leaves its counters */
+  if ((++bc_n_try & 4095u) == 0 && bc_stats_to != NULL) bc_stats();
   if (writer->kind != SCR_DYN_FUNC) return bc_refuse(BC_NOT_FN);
   const ScrClosure *outer = scr_dyn_fn_clo(writer);
   const ScrClosure *c = bc_inner(outer);

@@ -1,4 +1,4 @@
-// Byte copy of a period, row 28568. A number the writer captured is assigned by a method of a class declared inside the same function,
+// Byte copy of a period, row 28568. A number the writer captured is assigned by a method of an object made inside the same function,
 // between two turns of the writer. A copy taken before the change must not be used after it.
 'use strict';
 const Packet = require('./packet.cjs');
@@ -50,12 +50,11 @@ function make() {
   const write = function (v) {
     this.writeInt8(v + bias);
   };
-  class Bumper {
+  const bumper = {
     bump() {
       bias = (bias + 1) | 0;
-    }
-  }
-  const bumper = new Bumper();
+    },
+  };
   const move = function (v) {
     bumper.bump();
     this.writeInt8(v);
