@@ -77,6 +77,8 @@ export function narrowSlotScope(mod: IrModule): NarrowScope[] {
     return false;
   };
 
+  const dbg = new Set<string>();
+  const path: string[] = [];
   const walk = (n: unknown, fn: IrFunction): void => {
     if (n === null || typeof n !== "object") return;
     if (Array.isArray(n)) {
@@ -85,6 +87,8 @@ export function narrowSlotScope(mod: IrModule): NarrowScope[] {
     }
     const node = n as Record<string, unknown>;
     const kind = node["kind"];
+    if (kind === "fieldGet" && (node["field"] === "columnType") && String(node["className"]).includes("ColumnDef")) dbg.add(`${fn.name.slice(-18)}:${path.slice(-3).join(">")}`);
+    path.push(String(kind ?? "-") + (node["indexKey"] === true ? "!" : ""));
     if (kind === "fieldIncDec") numericProps.add(node["field"] as string);
     else if (kind === "fieldSet" && node["unset"] !== true) {
       const wv = node["value"] as IrExpr;
@@ -118,8 +122,13 @@ export function narrowSlotScope(mod: IrModule): NarrowScope[] {
         if (v.startsWith("%class:")) viewed.add(v.slice(7));
       } else if (v !== null && typeof v === "object") walk(v, fn);
     }
+    path.pop();
   };
   for (const fn of mod.functions) walk(fn.body, fn);
+  if (dbg.size > 0) {
+    process.stderr.write(`NARROWDBG ${[...dbg].join(" | ")}\n`);
+    throw new Error(`NARROWDBG ${[...dbg].join(" | ")}`);
+  }
 
   const out: NarrowScope[] = [];
   for (const c of classes) {
