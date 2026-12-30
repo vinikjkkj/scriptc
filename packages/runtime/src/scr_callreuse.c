@@ -514,6 +514,21 @@ static bool cr_value_equal(const ScrDyn *a, const ScrDyn *b) {
 }
 
 /* One function to the program: the same one behind the adapters, or two made alike with no property and the same captured values. */
+/* Two captured slots of one function's twins: the same cell, or two cells that hold the same value. A number, boolean or string captured
+ * from a parameter sits in a cell each call makes anew, so the cells are compared by what they hold; anything else must be the same cell. */
+static bool cr_cap_equal(const ScrBox *x, const ScrBox *y) {
+  if (x == y) return true;
+  if (scr_cap_tag(x) != scr_cap_tag(y)) return false;
+  if (scr_cap_tag(x) == SCR_CAP_TAG_DYN) return cr_value_equal((const ScrDyn *)scr_cap_raw_ptr(x), (const ScrDyn *)scr_cap_raw_ptr(y));
+  if (scr_cap_tag(x) != 0 || x->kind != y->kind) return false;
+  if (x->kind == SCR_BOX_F64 || x->kind == SCR_BOX_BOOL) return x->slot == y->slot;
+  if (x->kind == SCR_BOX_STR) {
+    const ScrStr *s = (const ScrStr *)(uintptr_t)x->slot, *t = (const ScrStr *)(uintptr_t)y->slot;
+    return s == t || (s != NULL && t != NULL && s->len == t->len && memcmp(s->data, t->data, s->len) == 0);
+  }
+  return x->slot == y->slot;
+}
+
 static bool cr_fn_equal(const ScrClosure *a, const ScrClosure *b) {
   for (const ScrClosure *in = cr_adapted(a); in != NULL; in = cr_adapted(a)) a = in;
   for (const ScrClosure *in = cr_adapted(b); in != NULL; in = cr_adapted(b)) b = in;
@@ -523,9 +538,10 @@ static bool cr_fn_equal(const ScrClosure *a, const ScrClosure *b) {
   if (a->fn != b->fn || (a->w & 3u) != 0 || (b->w & 3u) != 0 || scr_closure_ncaps(a) != scr_closure_ncaps(b)) return false;
   for (size_t i = 0; i < scr_closure_ncaps(a); i++) {
     const ScrBox *x = a->caps[i], *y = b->caps[i];
-    if (x == y) continue;
-    if (scr_cap_tag(x) != SCR_CAP_TAG_DYN || scr_cap_tag(y) != SCR_CAP_TAG_DYN) return false;
-    if (!cr_value_equal((const ScrDyn *)((uintptr_t)x & ~(uintptr_t)7), (const ScrDyn *)((uintptr_t)y & ~(uintptr_t)7))) return false;
+    if (cr_cap_equal(x, y)) continue;
+    snprintf(cr_why, sizeof cr_why, "capture %zu of fn %p: tags %u / %u, kinds %d / %d", i, a->fn, scr_cap_tag(x), scr_cap_tag(y), scr_cap_tag(x) == 0 ? (int)x->kind : -1,
+             scr_cap_tag(y) == 0 ? (int)y->kind : -1);
+    return false;
   }
   return true;
 }

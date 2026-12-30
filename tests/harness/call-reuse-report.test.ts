@@ -298,6 +298,27 @@ const adapterRows: [string, string, boolean][] = [
   ["28523-adapter-over-a-function-made-by-the-call", adapterProgram(`((z: string): string => z + x) as Slot`), false],
   ["28524-checked-adapter-over-a-function-made-by-the-call", adapterProgram("((z: string): string => z + x) as any as (x: string) => string"), false],
   ["28525-adapter-over-a-bound-function", adapterProgram("writeText.bind(null) as Slot"), false],
+  ["28526-a-method-closed-over-a-number-made-by-the-call", `function encoder(bytes: number, tag: string): (into: number[], v: number) => string {
+  return (into: number[], v: number): string => {
+    into.push(v + bytes);
+    return tag + bytes;
+  };
+}
+function field(v: number, bytes: number): any {
+  return { length: bytes, writer: encoder(bytes, "w"), value: v };
+}
+function run(): void {
+  const src = [1, 2, 1, 2, 1, 2, 1, 2];
+  const wide = [4, 8, 4, 8, 4, 8, 4, 8];
+  const out: any[] = new Array(src.length);
+  for (let i = 0; i < src.length; i++) out[i] = field(src[i]!, wide[i]!);
+  const into: number[] = [];
+  let s = "";
+  for (let i = 0; i < out.length; i++) s += out[i].writer.call(null, into, out[i].value) + ";";
+  console.log(s, into.join(","));
+}
+run();
+`, true],
 ];
 describe("call reuse through an adapter", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-adapt-"));
@@ -307,6 +328,10 @@ describe("call reuse through an adapter", () => {
     const n = await reused(join(dir, `${name}.ts`), backend);
     if (hits) expect(n).toBeGreaterThan(0);
     else expect(n).toBe(0);
+  });
+  // a function made by the call with captures of its own: the reused one and the one made again hold the same values
+  test.each(["c", "llvm"] as const)("audit: a captured number and string compare by value, %s", async (backend) => {
+    expect(await reused(join(dir, "28526-a-method-closed-over-a-number-made-by-the-call.ts"), backend, false, "1")).toBeGreaterThan(0);
   });
   // the control of the refusals: a function made by the call counted as older
   test.each(adapterRows.filter(([, , hits]) => !hits))("audit: %s planted as older prints something else", async (name) => {
