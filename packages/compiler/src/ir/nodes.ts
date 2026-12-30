@@ -16735,7 +16735,8 @@ export function presenceTestedShapes(mod: { functions: unknown }): Set<string> {
     if (k === "recordSrcView" || k === "recordSrcIs" || k === "recordSrcOf") shapes.add(o["srcShapeId"] as string);
     for (const v of Object.values(o)) walk(v);
   };
-  walk(mod.functions);
+  // LAB mutant: the rule finds no shape
+  void walk;
   PRESENCE_SHAPES.set(mod, shapes);
   return shapes;
 }
