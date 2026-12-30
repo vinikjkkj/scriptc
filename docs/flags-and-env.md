@@ -454,6 +454,7 @@ These are read by the runtime inside every compiled executable (`getenv`), in ad
 | `SCR_STR_IDLE_DRAIN_MS` | runtime | tuning knob | Idle window, in milliseconds, at which the free-block pool is poured back into the string arena and empty chunks are returned. `0` = off. | 0 (off); a positive integer enables it. |
 | `SCR_STR_IDLE_STAT` | runtime | debug/lab | Print one line per idle-drain window. Only with `-DSCR_ASYNC_STAT=1`. | any value turns it on. |
 | `SCR_TEXT_DROP` | runtime | tuning knob | Drop the executable's own resident text pages after an idle seam (`madvise`), which lowers the process's resident set but not system memory. Linux with glibc only; refused for binaries with text relocations. | on; `0` off. |
+| `SCR_TEXT_DROP_DRY` | runtime | debug/lab | Both drops run without the `madvise` that returns the pages. Set by the recorder of `build --pgo-run` in its training run only, so that the code of the drops is recorded and no breakpoint is lost. | off; an integer or boolean spelling as for `SCR_TEXT_DROP`. |
 | `SCR_TEXT_DROP_EVERY_MS` | runtime | tuning knob | How often the text drop may repeat, in milliseconds; `0` = the first drop only. | 500. |
 | `SCR_TEXT_DROP_FAULTS` | runtime | tuning knob | Minor-fault count that triggers a repeat of the text drop between timer ticks; ignored when `SCR_TEXT_DROP_EVERY_MS` is `0`. | 256. |
 | `SCR_TEXT_DROP_FAULT_CHECK_MS` | runtime | tuning knob | How often the fault counter is read, in milliseconds (0 is read as 1). | 8. |
