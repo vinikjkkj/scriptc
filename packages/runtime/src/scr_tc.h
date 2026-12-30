@@ -86,11 +86,6 @@ static void tc_init(void) {
   tc_fns = calloc(TC_FNS, sizeof *tc_fns);
   tc_map = calloc(TC_MAP, sizeof *tc_map);
   tc_cyg = calloc(1 << 16, sizeof *tc_cyg);
-  tc_path = getenv("SCR_TC_OUT");
-  if (tc_path != NULL) {
-    fprintf(stderr, "[tc] counting to %s\n", tc_path);
-    atexit(tc_dump);
-  }
 }
 
 static uint32_t tc_desc(const ScrDyn *v, uint64_t *ord, uint64_t *set) {
@@ -181,6 +176,16 @@ void __cyg_profile_func_exit(void *fn, void *call) {
 }
 void scr_tc_enter(double fn) {
   tc_init();
+  /* the output is opened here, from emitted code: the first box is made before the environment can be read */
+  static bool opened;
+  if (__builtin_expect(!opened, 0)) {
+    opened = true;
+    tc_path = getenv("SCR_TC_OUT");
+    if (tc_path != NULL) {
+      fprintf(stderr, "[tc] counting to %s\n", tc_path);
+      atexit(tc_dump);
+    }
+  }
   const uint32_t i = (uint32_t)fn & (TC_FNS - 1);
   tc_fns[i].entries++;
   if (tc_depth > 0 && tc_depth <= (1u << 16)) {
