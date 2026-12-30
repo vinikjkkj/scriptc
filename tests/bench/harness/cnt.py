@@ -10,7 +10,7 @@ sub(h, '#include <stdint.h>', '#include <stdint.h>\nextern unsigned long long la
 sub(h, '#define scr_exc_pending() (scr_exc_cur_cell->kind != SCR_EXC_NONE)', '#define scr_exc_pending() (lab_c[0]++, scr_exc_cur_cell->kind != SCR_EXC_NONE)')
 sub(h, 'static inline ScrDyn *scr_dyn_retain(ScrDyn *d) {\n  if (d->rc != SIZE_MAX) {\n', 'static inline ScrDyn *scr_dyn_retain(ScrDyn *d) {\n  if (d->rc != SIZE_MAX) {\n    lab_c[1]++;\n')
 j = 'scr_json.c'
-sub(j, '  if (!d || d->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */\n  if (--d->rc != 0) {\n', '  if (!d || d->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */\n  lab_c[d->rc > 1 ? 2 : 3]++;\n  if (--d->rc != 0) {\n')
+sub(j, '  if (!d || d->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */\n  if (--d->rc != 0) {\n', '  if (!d || d->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */\n  lab_c[d->rc > 1 ? 2 : 3]++;\n  if (d->rc > 1 && (d->kind == SCR_DYN_ARR || d->kind == SCR_DYN_OBJ || d->kind == SCR_DYN_FUNC)) lab_c[14]++;\n  if (--d->rc != 0) {\n')
 sub(j, '                              uint32_t key_static) {\n#ifdef SCR_DYNCEN_ON', '                              uint32_t key_static) {\n  lab_c[4]++;\n#ifdef SCR_DYNCEN_ON')
 sub(j, '    if (SCR_DYN_KEY_EQ(se, key, key_len)) {\n      /* UNLINK BEFORE RELEASE', '    if (SCR_DYN_KEY_EQ(se, key, key_len)) {\n      lab_c[5]++;\n      lab_c[6] += scan_n - n + 1;\n      /* UNLINK BEFORE RELEASE')
 c = 'scr_cycle.c'
@@ -21,9 +21,10 @@ with open(os.path.join(R, j), 'a', encoding='utf-8', newline='\n') as o:
 unsigned long long lab_c[16];
 int lab_last = -1;
 static void lab_print(const char *what, const unsigned long long *from) {
-  static const char *const name[10] = {"exc", "retain", "rel_live", "rel_last", "put", "over", "overscan", "cyc_alloc", "cyc_adj", "cyc_free"};
+  static const char *const name[15] = {"exc", "retain", "rel_live", "rel_last", "put", "over", "overscan", "cyc_alloc", "cyc_adj", "cyc_free",
+                                       "site_hooked", "site_live", "site_last", "site_immortal", "rel_hooked"};
   fprintf(stderr, "LABPROBE %s", what);
-  for (int i = 0; i < 10; i++) fprintf(stderr, " %s=%llu", name[i], lab_c[i] - (from ? from[i] : 0));
+  for (int i = 0; i < 15; i++) fprintf(stderr, " %s=%llu", name[i], lab_c[i] - (from ? from[i] : 0));
   fprintf(stderr, "\n");
 }
 /* at exit: the totals, then a planted run of 1,000 of each event through the real functions, printed as the difference */
@@ -38,5 +39,10 @@ __attribute__((destructor)) static void lab_at_exit(void) {
   for (int i = 0; i < 1000; i++) scr_dyn_release(scr_dyn_new_obj());
   lab_print("PLANT", at);
 }
+''')
+with open(os.path.join(R, h), 'a', encoding='utf-8', newline='\n') as o:
+    o.write('''
+/* LAB_SITE: one temporary of the shape, about to be released: immortal (absent), its last reference, or left alive (with or without the collector's hook) */
+#define LAB_SITE(t) do { ScrDyn *x_ = (t); if (x_) { if (x_->rc == SIZE_MAX) lab_c[13]++; else if (x_->rc == 1) lab_c[12]++; else if (x_->kind == SCR_DYN_ARR || x_->kind == SCR_DYN_OBJ || x_->kind == SCR_DYN_FUNC) lab_c[10]++; else lab_c[11]++; } } while (0)
 ''')
 print('cnt.py: patched')
