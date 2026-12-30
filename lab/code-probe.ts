@@ -1,6 +1,3 @@
-import { inspect } from "node:util";
-Error.stackTraceLimit = 0;
-
 class Union extends Error {
   public severity: string | undefined;
   public code: string | undefined;
@@ -39,42 +36,27 @@ class Plain extends Error {
 function asAny(x: unknown): any {
   return x;
 }
-function viaAny(tag: string, e: any): void {
-  console.log(tag, "any", e.code, typeof e.code, e["code"], "code" in e, Object.keys(e).join(","));
-}
-function viaUnknown(tag: string, e: unknown): void {
-  if (e instanceof Error) {
-    const x = e as NodeJS.ErrnoException;
-    console.log(tag, "errno", x.code, typeof x.code, x.code === "28P01", "code" in e);
-  }
-}
-function show(tag: string, e: Error): void {
-  console.log(tag, inspect(e));
-  console.log(tag, JSON.stringify(e));
-}
-function thrown(tag: string, e: Error): void {
-  try {
-    throw e;
-  } catch (err) {
-    viaUnknown(tag + " caught", err);
-    const a = asAny(err);
-    console.log(tag, "caught any", a.code);
-  }
-}
-
 const u = new Union("m1", "28P01");
 const uu = new Union("m2", undefined);
 const o = new Optional("m3", "23505");
 const ou = new Optional("m4");
-const n = new Numbered("m5", 7);
 const p = new Plain("m6");
-console.log("class", u.code, uu.code, o.code, ou.code, n.code, p.code);
-for (const [tag, e] of [["u", u], ["uu", uu], ["o", o], ["ou", ou], ["n", n], ["p", p]] as [string, Error][]) {
-  show(tag, e);
-  viaAny(tag, asAny(e));
-  if (tag !== "n") viaUnknown(tag, e);
-  if (tag !== "n") thrown(tag, e);
+const all: [string, Error][] = [["u", u], ["uu", uu], ["o", o], ["ou", ou], ["p", p]];
+const n = new Numbered("m5", 7);
+console.log("class", u.code, uu.code, o.code, ou.code, p.code, n.code);
+for (const [tag, e] of all) {
+  const a = asAny(e);
+  console.log(tag, "any", a.code, typeof a.code, a.code === "28P01");
+  const x = e as NodeJS.ErrnoException;
+  console.log(tag, "errno", x.code, typeof x.code, x.code === "28P01");
+  try {
+    throw e;
+  } catch (err) {
+    if (err instanceof Error) console.log(tag, "caught", (err as NodeJS.ErrnoException).code);
+    console.log(tag, "caught any", asAny(err).code);
+  }
 }
+console.log("n any", asAny(n).code);
 u.code = "changed";
 console.log(u.code, asAny(u).code, (u as NodeJS.ErrnoException).code);
 asAny(uu).code = "set-through-any";
