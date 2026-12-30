@@ -242,9 +242,10 @@ void scr_abort_signal_off(ScrAbortSignal *s, ScrClosure *cb) {
    * listener another listener removed — measured).  */
   for (size_t i = 0; i < s->n; i++) {
     if (s->ls[i].cb != cb) continue;
-    scr_closure_release(s->ls[i].cb);
+    ScrClosure *held = s->ls[i].cb;
     for (size_t j = i + 1; j < s->n; j++) s->ls[j - 1] = s->ls[j];
     s->n--;
+    scr_closure_release(held); /* after the unlink: it can start a collection, and the signal's trace walks ls[0..n) */
     return;
   }
 }
@@ -400,9 +401,10 @@ static void scr_abort_fire(ScrAbortSignal *s) {
     ScrClosure *cb = nat != NULL ? NULL : scr_closure_retain(s->ls[idx].cb);
     if (s->ls[idx].once) {
       /* Out of the live list BEFORE the call, EventTarget's order. */
-      scr_closure_release(s->ls[idx].cb);
+      ScrClosure *held = s->ls[idx].cb;
       for (size_t j = idx + 1; j < s->n; j++) s->ls[j - 1] = s->ls[j];
       s->n--;
+      scr_closure_release(held); /* after the unlink */
     }
     /* Node reads `next` before invoking: an append made by THIS callback
      * lands after the captured position and is therefore not visited when

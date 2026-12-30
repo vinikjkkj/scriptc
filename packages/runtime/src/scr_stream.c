@@ -3312,10 +3312,11 @@ static void scr_stream_finished_cleanup_fn(ScrClosure *self) {
   ScrStreamState *st = s->st;
   for (size_t i = 0; i < st->fin.n; i++) {
     if (st->fin.cb[i] == cb) {
-      scr_closure_release(st->fin.cb[i]);
+      ScrClosure *held = st->fin.cb[i];
       memmove(&st->fin.cb[i], &st->fin.cb[i + 1], (st->fin.n - i - 1) * sizeof *st->fin.cb);
       memmove(&st->fin.inv[i], &st->fin.inv[i + 1], (st->fin.n - i - 1) * sizeof *st->fin.inv);
       st->fin.n--;
+      scr_closure_release(held); /* after the unlink: the stream's trace walks fin */
       break;
     }
   }

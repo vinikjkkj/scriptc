@@ -882,8 +882,10 @@ static void scr_ee_remove_all_named(ScrEmitter *em, ScrEeBucket *b, bool meta) {
       return;
     }
 #endif
-    for (size_t i = 0; i < b->n; i++) scr_ee_entry_unref(b->ls[i]);
+    /* Unlisted before released: a release can start a collection, and the table trace walks ls[0..n). */
+    size_t dropped = b->n;
     b->n = 0;
+    for (size_t i = 0; i < dropped; i++) scr_ee_entry_unref(b->ls[i]);
     scr_ee_bucket_drop(em->reg, b);
     return;
   }
@@ -1780,8 +1782,9 @@ static ScrDyn *ee_bucket_array(ScrEeBucket *b, ScrDyn *recv, ScrDyn *into) {
 ScrDyn *scr_emitter_events_view(ScrDyn *recv, ScrEmitter *em) {
   ScrEeReg *reg = scr_ee_reg_ensure(em);
   if (EE_T(reg)->view != NULL && EE_T(reg)->view_gen != EE_T(reg)->gen) {
-    scr_dyn_release(EE_T(reg)->view); /* Node replaced the object: a held reference keeps the old table */
+    ScrDyn *was = EE_T(reg)->view; /* Node replaced the object: a held reference keeps the old table */
     EE_T(reg)->view = NULL;
+    scr_dyn_release(was); /* after the unset: the table trace walks the view */
     for (ScrEeBucket *b = EE_T(reg)->head; b; b = b->next) b->view_epoch = 0;
   }
   /* The emit counter lives in the array itself, so a read while an emit is in flight must refresh it. */
@@ -1898,13 +1901,15 @@ static bool ee_state_write(ScrEmitter *em, const char *name, size_t n, const Scr
 #endif
     while (EE_T(reg)->head) {
       ScrEeBucket *hb = EE_T(reg)->head;
-      for (size_t i = 0; i < hb->n; i++) scr_ee_entry_unref(hb->ls[i]);
-      hb->n = 0;
+      size_t dropped = hb->n;
+      hb->n = 0; /* unlisted before released, as in scr_ee_remove_all_named */
+      for (size_t i = 0; i < dropped; i++) scr_ee_entry_unref(hb->ls[i]);
       hb->counted = false; /* Node does not touch _eventsCount here */
       scr_ee_bucket_drop(reg, hb);
     }
-    if (EE_T(reg)->view != NULL) scr_dyn_release(EE_T(reg)->view);
+    ScrDyn *was = EE_T(reg)->view; /* replaced before released: the table trace walks the view */
     EE_T(reg)->view = scr_dyn_retain(obj);
+    if (was != NULL) scr_dyn_release(was);
     EE_T(reg)->gen++;
     EE_T(reg)->view_gen = EE_T(reg)->gen;
     EE_T(reg)->ver++;

@@ -1862,8 +1862,9 @@ static void own_settle(ScrHttpClientReq *c) {
     scr_emitter_release(scr_emitter_off_dyn(o->ee, name, o->typed_ls->v.arr.items[i + 1]));
     scr_str_release(name);
   }
-  scr_dyn_release(o->typed_ls);
-  o->typed_ls = NULL;
+  ScrDyn *typed = o->typed_ls;
+  o->typed_ls = NULL; /* unset before released: own_trace walks it */
+  scr_dyn_release(typed);
 }
 
 static void own_trace(void *p, void (*visit)(void *, void *), void *ctx) {

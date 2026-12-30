@@ -431,10 +431,13 @@ void scr_net_ls_add(ScrNetLs *l, ScrClosure *cb, void *fn, bool once) {
 }
 
 void scr_net_ls_drop(ScrNetLs *l) {
-  for (size_t i = 0; i < l->n; i++) scr_closure_release(l->ls[i].cb);
-  free(l->ls);
+  /* The list is emptied first: a release can start a collection, and the owner's trace walks ls[0..n). */
+  ScrNetL *ls = l->ls;
+  size_t n = l->n;
   l->ls = NULL;
   l->n = l->cap = 0;
+  for (size_t i = 0; i < n; i++) scr_closure_release(ls[i].cb);
+  free(ls);
 }
 
 /* Snapshot for a firing pass: entries retained; `once` entries leave the
@@ -6242,9 +6245,10 @@ static bool scr_net_ls_remove_dyn(ScrNetLs *l, const ScrDyn *fn) {
     bool same = scr_dyn_strict_eq(have, fn);
     scr_dyn_release(have);
     if (!same) continue;
-    scr_closure_release(e->cb);
+    ScrClosure *cb = e->cb;
     memmove(e, e + 1, (l->n - i) * sizeof *e);
     l->n--;
+    scr_closure_release(cb); /* after the unlink, as in scr_net_ls_drop */
     return true;
   }
   return false;
