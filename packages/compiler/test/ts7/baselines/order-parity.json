@@ -33752,6 +33752,12 @@
     "<repo>/tests/corpus/28459-read-by-index-an-operand-read-through-a-class-getter.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs"
+   ],
+   "diags": []
   }
  }
 }

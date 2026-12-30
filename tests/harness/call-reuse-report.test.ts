@@ -173,6 +173,10 @@ describe("call reuse rewrite", () => {
     await reused(twin, backend, false, "1");
     await reused(twin, backend);
   });
+  // twenty different values switch the looking off; the repeating tail behind them is still met
+  test.each(["c", "llvm"] as const)("reuse on: a repeating tail behind differing values is handed out again, %s", async (backend) => {
+    expect(await reused("28446-many-different-values-before-a-long-repeating-tail", backend)).toBeGreaterThan(150);
+  });
   // each kind of state change from inside a loop the judge accepts: results are handed out again until the turn it happens, and none after it
   const changing: [string, number][] = [["28405-the-callee-writes-what-it-reads-on-one-turn", 5], ["28406-the-callee-draws-a-number-on-one-turn", 5], ["28407-one-element-converts-with-an-effect", 5], ["28408-a-number-a-bigint-and-their-texts-repeat", 4], ["28409-the-callee-writes-an-element-still-to-come", 4], ["28410-the-callee-writes-the-definition-it-is-given", 5], ["28411-the-callee-changes-an-element-object", 5], ["28412-the-callee-replaces-the-function-it-calls", 4], ["28413-one-element-is-read-through-a-getter", 5], ["28414-the-callee-throws-on-one-turn-of-each-run", 6], ["28415-the-callee-shortens-the-array-on-one-turn", 3], ["28416-each-entry-of-an-inner-loop-starts-clean", 4], ["28417-the-callee-stringifies-on-one-turn", 5]];
   test.each(changing.flatMap(([row, hits]) => (["c", "llvm"] as const).map((b) => [row, b, hits] as const)))("%s on %s hands out %i results", async (row, backend, hits) => {

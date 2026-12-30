@@ -12,8 +12,12 @@
 /* The window: the last records that were stored. A loop whose arguments come round every few turns finds the next one right after the last one
  * it took. */
 #define SCR_CR_WAYS 8u
-/* A loop is left alone for the rest of its run after this many misses in a row, or when fewer than CR_BLOCK_HITS of a block hit. */
+/* After this many misses in a row, or when fewer than CR_BLOCK_HITS of a block hit, a loop stops looking for a number of calls and then looks
+ * again: a statement may carry its differing values first and the repeating ones after. The pause starts at CR_GIVE_UP calls, doubles while
+ * looking keeps failing, up to CR_PAUSE_MAX, and starts over after a hit. So a loop that never repeats looks at CR_GIVE_UP calls of every
+ * CR_GIVE_UP + CR_PAUSE_MAX (under 6 in 100), and a repeating tail is met at most CR_PAUSE_MAX calls after it begins. */
 #define SCR_CR_GIVE_UP 16u
+#define SCR_CR_PAUSE_MAX 256u
 #define SCR_CR_BLOCK 64u
 #define SCR_CR_BLOCK_HITS 8u
 /* Longer strings are compared by address alone: comparing them on every entry of the window would cost more than a call saves. */
@@ -22,7 +26,8 @@
 typedef struct {
   uint64_t epoch, call_epoch, call_audit;
   uint32_t width, at, used, next, run, seen, hits, last;
-  uint8_t bad, objskip, off, pad;
+  uint32_t skip, pause; /* calls still to pass without looking, and how many the next failure will pass */
+  uint8_t bad, objskip;
 } ScrCrState;
 
 uint64_t scr_cr_epoch;
@@ -260,10 +265,16 @@ static bool cr_same(const ScrDyn *a, const ScrDyn *b) {
   }
 }
 
+static void cr_pause(ScrCrState *s) {
+  s->skip = s->pause == 0 ? SCR_CR_GIVE_UP : s->pause;
+  s->pause = s->skip < SCR_CR_PAUSE_MAX ? s->skip * 2u : SCR_CR_PAUSE_MAX;
+  s->run = s->seen = s->hits = 0;
+}
+
 static void cr_count(ScrCrState *s, uint32_t hit) {
   s->hits += hit;
   if (++s->seen < SCR_CR_BLOCK) return;
-  if (s->hits < SCR_CR_BLOCK_HITS) s->off = 1;
+  if (s->hits < SCR_CR_BLOCK_HITS) cr_pause(s);
   s->seen = s->hits = 0;
 }
 
@@ -275,7 +286,11 @@ double scr_cr_find(ScrDyn *c) {
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   s->call_audit = cr_audit_n;
-  if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
+  if (s->skip != 0) {
+    s->skip--;
+    return -1.0;
+  }
+  if (s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
   for (uint32_t n = 0, e = s->last + 1u; n < s->used; n++, e++) {
@@ -286,13 +301,14 @@ double scr_cr_find(ScrDyn *c) {
     if (j == w) {
       s->last = e;
       s->run = 0;
+      s->pause = 0;
       cr_count(s, 1);
       cr_n_hit++;
       return (double)e;
     }
   }
-  if (++s->run >= SCR_CR_GIVE_UP) s->off = 1;
   cr_count(s, 0);
+  if (s->skip == 0 && ++s->run >= SCR_CR_GIVE_UP) cr_pause(s);
   return -1.0;
 }
 
@@ -366,7 +382,7 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
     fflush(stderr);
     abort();
   }
-  if (s->off || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) return;
+  if (s->skip != 0 || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) return;
   if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;
   uint32_t e;
   if (s->used < SCR_CR_WAYS) e = s->used++;
