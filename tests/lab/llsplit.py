@@ -150,4 +150,5 @@ wanted = sys.argv[6].split(',') if len(sys.argv) > 6 else None
 for v in [('whole', 'whole', 1), ('presplit4', 'presplit', 4), ('presplit8', 'presplit', 8), ('presplit16', 'presplit', 16),
           ('presplit4i', 'presplit', 4, 30), ('presplit8i', 'presplit', 8, 30), ('optsplit4', 'optsplit', 4), ('optsplit8', 'optsplit', 8),
           ('lto4', 'lto', 4), ('whole2', 'whole', 1)]:
-    if wanted is None or v[0] in wanted: attempt(*v)
+    if wanted is None or v[0] in wanted:
+        for r in range(int(sys.argv[7]) if len(sys.argv) > 7 else 1): attempt(v[0] + f'-r{r}', *v[1:])

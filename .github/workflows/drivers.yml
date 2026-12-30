@@ -54,9 +54,9 @@ jobs:
         timeout-minutes: 6
         run: |
           set -u
-          python3 -u -I wt/tests/lab/llsplit.py bound check/ccargv.txt "$PWD/check/b" - $(nproc) presplit4,presplit4i,optsplit4 2>&1 | tee check/bound.log
+          python3 -u -I wt/tests/lab/llsplit.py bound check/ccargv.txt "$PWD/check/b" - $(nproc) optsplit4 2>&1 | tee check/bound.log
           ./check/a.bin > check/a.out; echo "rc=$?" >> check/a.out; cat check/a.out; bad=0
-          for v in presplit4 presplit4i optsplit4; do
+          for v in optsplit4-r0; do
             if [ ! -x check/b/$v.bin ]; then echo "CHECK $v no binary"; bad=1; continue; fi
             ./check/b/$v.bin > check/$v.out; echo "rc=$?" >> check/$v.out
             if cmp -s check/a.out check/$v.out; then echo "CHECK $v SAME"; else echo "CHECK $v DIFFERS"; diff check/a.out check/$v.out; bad=1; fi
@@ -159,7 +159,7 @@ jobs:
             out/b/**/*.ll
             out/b/**/*.log
             out/b/**/*.c
-            scc-cache/**/*.a
+            scc-cache/**
           retention-days: 3
 
   # One job per arm: the cc calls of that build replayed once, the module whole or split.
@@ -167,12 +167,12 @@ jobs:
     name: ${{ matrix.program }} ${{ matrix.arm }}
     needs: [plan, build]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        arm: [whole, whole2, presplit4, presplit8, presplit16, presplit8i, optsplit4, lto4]
+        arm: [whole, optsplit4, whole2]
     steps:
       - run: lscpu | grep -E 'Model name|^CPU\(s\)' || true; clang --version | head -1
       - uses: actions/checkout@v4
@@ -193,11 +193,11 @@ jobs:
           name: llsplit-${{ matrix.program }}-build
           path: .
       - name: Replay with this arm
-        timeout-minutes: 24
+        timeout-minutes: 65
         run: |
           set -o pipefail
-          python3 -u -I wt/tests/lab/llsplit.py bound out/ccargv.txt "$GITHUB_WORKSPACE/bound" - $(nproc) ${{ matrix.arm }} 2>&1 | tee arm.log
-          [ -x bound/${{ matrix.arm }}.bin ]
+          python3 -u -I wt/tests/lab/llsplit.py bound out/ccargv.txt "$GITHUB_WORKSPACE/bound" - $(nproc) ${{ matrix.arm }} 3 2>&1 | tee arm.log
+          [ -x bound/${{ matrix.arm }}-r2.bin ]
       - uses: actions/upload-artifact@v4
         if: always()
         with:
