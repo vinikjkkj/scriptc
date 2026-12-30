@@ -13,6 +13,7 @@ else
   d=$o/build
 fi
 ls -l "$d" "$o"
+if [ -n "${SCRIPTC_CALLREUSE:-}" ]; then grep -h "^CALLREUSE" "$o"/*.log "$d"/*.log 2>/dev/null | sort -u | tee "$ART/callreuse-$program.txt"; exit 0; fi
 k=$(ls "$d"/*.keep.json | head -1); echo "keep: $k"
 python3 -I "$BENCH_DIR/harness/extract.py" "$d" > "$ART/extract-$program-$BACKEND.txt"
 grep -c . "$ART/extract-$program-$BACKEND.txt"
