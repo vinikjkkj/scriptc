@@ -136,7 +136,7 @@ describe.skipIf(!here)("the training command of package.json", () => {
 
   test("a training that never ends, its service down, ends at its timeout and leaves no process", { timeout: 900_000 }, () => {
     const p = project("hang", { pgoRun: `sh -c 'sleep 6173 & exec "$0" train' {bin}`, pgoTimeout: 5 },
-      `if (process.argv[2] === "train") setInterval(() => {}, 100);\nelse console.log("DONE");\n`);
+      `if (process.argv.length > 2) setInterval(() => {}, 100);\nelse console.log("DONE");\n`);
     const r = p.build("y\n");
     expect(r.status, r.stderr).toBe(0);
     expect(r.stderr).toMatch(/did not end within 5s/);
