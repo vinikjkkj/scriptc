@@ -117,7 +117,7 @@ describe("call reuse report", () => {
 const rows = readdirSync(corpus).filter((f) => /^283(5|6|7|8|9)\d-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
-async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant"): Promise<number> {
+async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit: "1" | "plant" | undefined = "1"): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
   const entry = join(corpus, `${row}.cjs`);
   const binary = join(dir, exeName("m"));
