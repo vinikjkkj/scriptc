@@ -29,7 +29,7 @@ def pss(pid):
 class Sampler:
     def __init__(self, root):
         self.root, self.peak, self.node_at_cc, self.stop = root, 0, 0, False
-        self.t = threading.Thread(target=self.run); self.t.start()
+        self.t = threading.Thread(target=self.run, daemon=True); self.t.start()
     def run(self):
         while not self.stop:
             rows = [pss(p) for p in tree(self.root)]
@@ -141,7 +141,7 @@ def variant(name, mode, parts, small=0):
 
 def attempt(*x):
     try: variant(*x)
-    except Exception as e: print(f'BOUND {x[0]} FAILED {e}'[:600], flush=True)
+    except Exception as e: print(f'BOUND {x[0]} FAILED {type(e).__name__} {e}'[:1500], flush=True)
 
 wanted = sys.argv[6].split(',') if len(sys.argv) > 6 else None
 for v in [('whole', 'whole', 1), ('presplit4', 'presplit', 4), ('presplit8', 'presplit', 8), ('presplit16', 'presplit', 16),

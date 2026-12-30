@@ -26,11 +26,46 @@ jobs:
           PROGRAMS: ${{ inputs.programs }}
         run: python3 -c 'import json,os; print("matrix="+json.dumps(os.environ["PROGRAMS"].split()))' >> "$GITHUB_OUTPUT"
 
+  check:
+    name: splitter check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: wt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - run: command -v ld.lld || { sudo apt-get update -q && sudo apt-get install -y -q lld-18 && sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld; }
+      # Positive control of the splitter before the 25 minute build: programs of the corpus, split, linked, and run against the whole build.
+      - name: Splitter check on corpus programs
+        timeout-minutes: 25
+        run: |
+          set -u
+          W=$GITHUB_WORKSPACE/check; mkdir -p "$W"; cli=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js; n=0; bad=0
+          for f in $(cd wt && grep -lE "^class |^async function|try \{" tests/corpus/*.ts | xargs ls -S | head -40); do
+            d=$W/$n; rm -rf "$d"; mkdir -p "$d"; echo "CHECKING $f"
+            SCRIPTC_NO_CACHE=1 timeout 300 env SCRIPTC_CC_ARGV=$d/ccargv.txt node "$cli" build "wt/$f" --backend llvm --keep-c -o "$d/a.bin" > "$d/build.log" 2>&1 || continue
+            timeout 600 python3 -I wt/tests/lab/llsplit.py bound "$d/ccargv.txt" "$d/b" - $(nproc) presplit4,presplit4i > "$d/bound.log" 2>&1
+            for v in presplit4 presplit4i; do
+              if [ ! -x "$d/b/$v.bin" ]; then echo "CHECK $f $v no binary"; tail -25 "$d/bound.log"; bad=$((bad+1)); break; fi
+              a=$(cd "$d" && timeout 20 ./a.bin 2>&1; echo "rc=$?"); s=$(cd "$d" && timeout 20 ./b/$v.bin 2>&1; echo "rc=$?")
+              [ "$a" = "$s" ] || { echo "CHECK $f $v output differs"; bad=$((bad+1)); }
+            done
+            n=$((n+1)); [ $n -ge 12 ] && break
+          done
+          echo "CHECK programs=$n bad=$bad"; [ $n -ge 8 ] && [ $bad -eq 0 ]
+
   bound:
     name: ${{ matrix.program }}
-    needs: plan
+    needs: [plan, check]
     runs-on: ubuntu-24.04
-    timeout-minutes: 300
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -62,23 +97,6 @@ jobs:
         run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
       - name: lld for the LTO variant
         run: command -v ld.lld || { sudo apt-get update -q && sudo apt-get install -y -q lld-18 && sudo ln -sf /usr/bin/ld.lld-18 /usr/bin/ld.lld; }
-      # Positive control of the splitter before the 25 minute build: programs of the corpus, split, linked, and run against the whole build.
-      - name: Splitter check on corpus programs
-        run: |
-          set -u
-          W=$GITHUB_WORKSPACE/check; mkdir -p "$W"; cli=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js; n=0; bad=0
-          for f in $(cd wt && grep -lE "^class |^async function|try \{" tests/corpus/*.ts | xargs ls -S | head -40); do
-            d=$W/$n; mkdir -p "$d"
-            SCRIPTC_NO_CACHE=1 SCRIPTC_CC_ARGV=$d/ccargv.txt node "$cli" build "wt/$f" --backend llvm --keep-c -o "$d/a.bin" > "$d/build.log" 2>&1 || continue
-            python3 -I wt/tests/lab/llsplit.py bound "$d/ccargv.txt" "$d/b" - $(nproc) presplit4,presplit4i > "$d/bound.log" 2>&1
-            for v in presplit4 presplit4i; do
-              if [ ! -x "$d/b/$v.bin" ]; then echo "CHECK $f $v no binary"; grep -E "FAILED|error" "$d/bound.log" | head -5; bad=$((bad+1)); continue; fi
-              a=$(cd "$d" && timeout 20 ./a.bin 2>&1; echo "rc=$?"); s=$(cd "$d" && timeout 20 ./b/$v.bin 2>&1; echo "rc=$?")
-              [ "$a" = "$s" ] || { echo "CHECK $f $v output differs"; bad=$((bad+1)); }
-            done
-            n=$((n+1)); [ $n -ge 12 ] && break
-          done
-          echo "CHECK programs=$n bad=$bad"; [ $n -ge 8 ] && [ $bad -eq 0 ]
       - uses: actions/cache@v4
         with:
           path: ~/.cache/scriptc/provenance
@@ -108,6 +126,7 @@ jobs:
               c=json.loads(l); s=[a for a in c["argv"] if a.endswith((".c",".ll"))]
               if c["ms"]>3000 or "-c" not in c["argv"]: print("CALL %.1f %s" % (c["ms"]/1000, os.path.basename(s[0]) if "-c" in c["argv"] and s else "link"))' "$OUT/ccargv.txt"
       - name: Replay the cc calls, module whole and split
+        timeout-minutes: 80
         run: python3 -I wt/tests/lab/llsplit.py bound out/ccargv.txt $GITHUB_WORKSPACE/bound - $(nproc)
       - name: Parity of the split binaries on the memory store
         if: ${{ matrix.program == 'messaging-memory' }}
