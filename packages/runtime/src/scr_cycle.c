@@ -2103,6 +2103,8 @@ static size_t scr_cyc_thr_base = 0;
 /* The floor the release path's inline trigger test compares against: the base threshold, SIZE_MAX while a pass runs (so the single compare
  * also answers "not collecting"), and 0 before the env is read (so the first call takes the slow path, which reads it). */
 static size_t scr_cyc_floor = 0;
+/* A release made by a teardown inside a running pass must not be taken for an ordinary one (scr_selfcb_free). */
+bool scr_cyc_pass_running(void) { return scr_cyc_floor == SIZE_MAX; }
 
 
 /* ── pacing ───────────────────────────────────────────────────────────

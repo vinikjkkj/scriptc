@@ -692,6 +692,80 @@ void scr_closure_release(ScrClosure *c) {
   }
 }
 
+/* A CALLBACK STORED ON ITS OWN OBJECT (`this.resolve = (v) => ... this ...`) is a cycle the counts alone never free. The references stay counted,
+ * so nothing can dangle and no retain is involved: this is the collector's own test, on the object and the closures its fields hold. A holder
+ * (the closure, or the dynamic node around it) qualifies when every one of its references is one of these fields, and the group is garbage when
+ * the captures of the object by qualifying closures account for EVERY reference it has left. Any other reference, a captured cell instead of a
+ * by-value capture, or a third object on the cycle makes the count differ and the collector takes the case as before. SCR_SELFCB=0 keeps the
+ * test and never frees (the control arm). */
+#define SCR_SELFCB_HOLDERS 8u
+bool scr_selfcb_free(void *o, size_t rc, const size_t *off, uint32_t dynmask, uint32_t n, void (*dyn_release)(void *)) {
+  if (rc > 2u * SCR_SELFCB_HOLDERS || scr_cyc_pass_running()) return false;
+  void *hold[SCR_SELFCB_HOLDERS];
+  ScrClosure *clo[SCR_SELFCB_HOLDERS];
+  size_t occ[SCR_SELFCB_HOLDERS], nh = 0, edges = 0;
+  for (uint32_t i = 0; i < n; i++) {
+    void *v = *(void **)((char *)o + off[i]);
+    if (v == NULL) continue;
+    size_t h = 0;
+    while (h < nh && hold[h] != v) h++;
+    if (h < nh) {
+      occ[h]++;
+      continue;
+    }
+    ScrClosure *c = (ScrClosure *)v;
+    if ((dynmask >> i) & 1u) {
+      if (((const ScrDyn *)v)->kind != SCR_DYN_FUNC) continue;
+      c = scr_dyn_fn_clo((const ScrDyn *)v);
+    }
+    size_t mine = 0, ncaps = scr_closure_ncaps(c);
+    for (size_t j = 0; j < ncaps; j++) {
+      const ScrBox *b = c->caps[j];
+      if (scr_cap_tag(b) == SCR_CAP_TAG_OBJ && (void *)((uintptr_t)b & (uintptr_t)0x0000FFFFFFFFFFF8ull) == o) mine++;
+    }
+    if (mine == 0) continue; /* not part of the cycle: the object's own teardown releases it */
+    if (nh == SCR_SELFCB_HOLDERS) return false;
+    hold[nh] = v;
+    clo[nh] = c;
+    occ[nh] = 1;
+    nh++;
+    edges += mine;
+  }
+  if (nh == 0 || edges != rc) return false;
+  for (size_t h = 0; h < nh; h++) {
+    if (*(const size_t *)hold[h] != occ[h]) return false;            /* someone else holds it */
+    if (hold[h] != (void *)clo[h] && clo[h]->rc != 1) return false; /* or holds the closure under its dynamic node */
+  }
+  static int free_on = -1;
+  if (free_on < 0) {
+    const char *e = getenv("SCR_SELFCB");
+    free_on = !(e != NULL && e[0] == '0');
+  }
+  if (!free_on) return false;
+  /* Detach every one of these fields BEFORE the first release: each release drops captures of `o`, and the last one tears `o` down. */
+  void *out[2u * SCR_SELFCB_HOLDERS];
+  bool isdyn[2u * SCR_SELFCB_HOLDERS];
+  size_t m = 0, want = 0;
+  for (size_t h = 0; h < nh; h++) want += occ[h];
+  if (want > 2u * SCR_SELFCB_HOLDERS) return false;
+  for (uint32_t i = 0; i < n && m < want; i++) {
+    void **slot = (void **)((char *)o + off[i]);
+    for (size_t h = 0; h < nh; h++) {
+      if (*slot != hold[h]) continue;
+      out[m] = *slot;
+      isdyn[m] = (dynmask >> i) & 1u;
+      m++;
+      *slot = NULL;
+      break;
+    }
+  }
+  for (size_t k = 0; k < m; k++) {
+    if (isdyn[k]) dyn_release(out[k]);
+    else scr_closure_release((ScrClosure *)out[k]);
+  }
+  return true;
+}
+
 /* Teardown for an INTERNED function-value closure — the emitted static
  * literal whose `rc` is SIZE_MAX, so neither release path above can ever
  * run for it. Both of its lazily-created OWNED edges are dropped here:

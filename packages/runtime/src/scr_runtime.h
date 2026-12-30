@@ -2885,6 +2885,12 @@ static inline ScrClosure *scr_closure_retain(ScrClosure *c) {
 extern const void *scr_closure_weak_fn;
 extern void (*scr_closure_weak_hook)(ScrClosure *c, bool dying);
 void scr_closure_release(ScrClosure *c); /* releases the boxes; NULL-tolerant */
+
+/* Callbacks stored on their own object (SCRIPTC_SELFCB builds): `off` are the offsets of the object's function and dynamic fields (bit i of `dynmask`:
+ * field i is dynamic). Called where a release left the object alive with `rc` references: true = those references were all captures made by
+ * closures only these fields hold, and the group has been released (the object is gone: do not touch it). False = nothing changed. */
+bool scr_selfcb_free(void *o, size_t rc, const size_t *off, uint32_t dynmask, uint32_t n, void (*dyn_release)(void *));
+bool scr_cyc_pass_running(void);
 bool scr_closure_may_cycle_x(const ScrClosure *c); /* the predicate that admits a closure to the cycle-root buffer */
 void scr_closure_free_dead(ScrClosure *c); /* the teardown once the count reached zero (scr_dyn_release reaches it too) */
 
