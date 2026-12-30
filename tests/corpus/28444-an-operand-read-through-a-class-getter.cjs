@@ -4,15 +4,17 @@
 'use strict';
 
 let n = 0;
-const o = {
+class Counter {
   get k() {
     return n++;
-  },
-};
+  }
+}
+const all = [new Counter()];
 function conv(x, k) {
   return { v: x + k };
 }
 function run(src) {
+  const o = all[0];
   const out = new Array(src.length);
   for (let i = 0; i < src.length; i++) out[i] = conv(src[i], o.k); // call
   return out.map((r) => r.v).join(',');

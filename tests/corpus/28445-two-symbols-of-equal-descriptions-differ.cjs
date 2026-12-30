@@ -4,7 +4,7 @@
 'use strict';
 
 function conv(x) {
-  return { s: Symbol(x) };
+  return { s: Symbol('of ' + x) };
 }
 function run(src) {
   const out = new Array(src.length);
