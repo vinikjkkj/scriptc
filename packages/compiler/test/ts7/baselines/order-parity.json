@@ -22453,6 +22453,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28404-class-instance-view-asked-untyped-and-converted.ts": {
+   "order": [
+    "<repo>/tests/corpus/28404-class-instance-view-asked-untyped-and-converted.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js": {
    "order": [
     "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js"
