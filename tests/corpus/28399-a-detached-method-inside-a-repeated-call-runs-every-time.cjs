@@ -2,16 +2,16 @@
 'use strict';
 
 let n = 0;
-const box = {
-  k: 1,
+class Box {
   bump(a) {
     n++;
     return a;
-  },
-};
+  }
+}
+const box = new Box();
 function detached(a) {
   const m = box.bump;
-  return { v: m.call(box, a) + n };
+  return { v: m(a) + n };
 }
 function compared(a) {
   const list = [2, 1];
