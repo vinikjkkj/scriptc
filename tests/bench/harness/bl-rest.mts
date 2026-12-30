@@ -189,7 +189,7 @@ async function run(arm: string) {
             if (rx < total) closed = `only ${rx} of ${total} receipts`
         } else {
             await sleep(5000)
-            await mark(false); first = sample(app.pid!)
+            firstContact = 0; await mark(false); first = sample(app.pid!)
             const t0 = performance.now()
             for (let i = 0; i < PACED; i++) {
                 const t = performance.now()
