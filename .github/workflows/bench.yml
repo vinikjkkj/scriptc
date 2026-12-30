@@ -76,6 +76,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   plan:
@@ -231,6 +232,7 @@ jobs:
           REPORT_TOP: ${{ inputs.report }}
           PERF: ${{ inputs.perf }}
           THREADS: ${{ inputs.threads }}
+          GH_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       # every file a run writes: logs, pmon and smaps json, stdout/stderr, callgrind/massif output, layout profile and order.txt, whatever extra_env pointed @OUT@ at
       - uses: actions/upload-artifact@v4

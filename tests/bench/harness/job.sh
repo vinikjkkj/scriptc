@@ -89,7 +89,21 @@ if [ "$program" = rest ]; then
 fi
 store=${program#messaging-}
 bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging
-for side in "${sides[@]}"; do
+if [ -n "${LAB_ART:-}" ]; then
+  # LAB: no build. The binaries of an earlier run of this repository, by artifact id (LAB_ART), checked against the artifact's digest.
+  z=$BENCH_WORK/labart.zip; mkdir -p "$BENCH_WORK/labart"
+  gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$LAB_ART/zip" > "$z" || { echo "LABART download failed"; exit 1; }
+  want=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$LAB_ART" --jq .digest); got=sha256:$(sha256sum "$z" | cut -d' ' -f1)
+  [ "$want" = "$got" ] || { echo "LABART digest differs: $want $got"; exit 1; }
+  unzip -q -o "$z" -d "$BENCH_WORK/labart"
+  for side in "${sides[@]}"; do
+    o=$BENCH_WORK/out/$side; mkdir -p "$o"; f=$o/messaging-$store-$BACKEND.bin
+    cp "$BENCH_WORK/labart/$side/messaging-$store-$BACKEND.bin" "$f" || { echo "LABART has no $side binary of $store $BACKEND"; exit 1; }
+    chmod +x "$f"; arms+=("$side:$f"); BUILDS+=("LABART $LAB_ART $side $(sha256sum "$f" | cut -c1-16) bytes=$(stat -c %s "$f")")
+  done
+  sides_built=()
+else sides_built=("${sides[@]}"); fi
+for side in "${sides_built[@]}"; do
   o=$BENCH_WORK/out/$side
   for v in $VARIANTS; do
     suffix=""; [ "$v" = census ] && suffix="-census"
@@ -120,6 +134,16 @@ flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 RAN=1
 $BENCH_NODE "$BENCH_DIR/harness/run.mjs" "${flags[@]}" "${arms[@]}" | tee "$BENCH_WORK/result-summary.txt"
 [ "${PIPESTATUS[0]}" = 0 ] || { echo "run.mjs failed"; FAILED=1; }
+# LAB: one line per run, so that the paired figures come from the log alone
+python3 - "$BENCH_WORK/result" <<'PY'
+import glob, json, os, re, sys
+for p in sorted(glob.glob(sys.argv[1] + "/*.pmon.json")):
+    m = re.match(r"(\w+)\.(\d+)\.pmon\.json$", os.path.basename(p))
+    if not m: continue
+    d = json.load(open(p))
+    start = next((k["t_ms"] for k in d["marks"] if k["line"].startswith("[phase-begin] send_1to1")), None)
+    print("LABPAIR", m[1], m[2], "start", start, "cpu_self", d["cpu_self_ms"], "cpu_ru", d["cpu_ru_ms"], "peak", d["rss_peak_kb"], "exit", d["exit"])
+PY
 summary "$BENCH_WORK/result"
 # the figures that otherwise live only in the artifact, echoed to the job log (REPORT_TOP = how many functions per arm, 0 = off)
 report "$BENCH_WORK/result"
