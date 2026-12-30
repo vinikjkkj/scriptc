@@ -77,6 +77,9 @@ export function narrowSlotScope(mod: IrModule): NarrowScope[] {
     return false;
   };
 
+  // the hidden locals that hold a key evaluated once (the symbol routing of an untyped keyed read): local id -> its value
+  const heldKeys = new Map<string, IrExpr>();
+
   const walk = (n: unknown, fn: IrFunction): void => {
     if (n === null || typeof n !== "object") return;
     if (Array.isArray(n)) {
@@ -103,6 +106,12 @@ export function narrowSlotScope(mod: IrModule): NarrowScope[] {
       const l = node["left"] as IrExpr, r = node["right"] as IrExpr;
       if (r.kind === "numLit") noteRead(l);
       else if (l.kind === "numLit") noteRead(r);
+    } else if (kind === "dynKeyGet" && node["indexKey"] === true && (node["key"] as IrExpr).kind === "toString") {
+      // An untyped array indexed by the field: the same numeric use as indexing a typed one.
+      const operand = (node["key"] as IrExpr & { kind: "toString" }).operand;
+      noteRead((operand.kind === "varRef" ? heldKeys.get(operand.localId) : undefined) ?? operand);
+    } else if (kind === "varDecl" && String(node["localId"]).startsWith("anykey")) {
+      heldKeys.set(node["localId"] as string, node["init"] as IrExpr);
     } else if (kind === "unionDisc" && typeof node["field"] === "string") {
       const ids = unionRead.get(node["field"]) ?? new Set<string>();
       ids.add(node["unionId"] as string);

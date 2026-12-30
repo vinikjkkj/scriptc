@@ -209,7 +209,7 @@ export function routeAnyKeysToSymbols(mod: IrModule): number {
             for (const k of Object.keys(n)) delete n[k];
             Object.assign(n, decls.length === 0 ? inner : { kind: "seqExpr", stmts: decls, result: inner, type: inner.type, loc });
           } else {
-            const read = { kind: "dynKeyGet", key: keyArg, value: ref(rId), type: DYN, ...(n.optional ? { optional: true } : {}), loc } as unknown as AnyKeyNode;
+            const read = { kind: "dynKeyGet", key: keyArg, value: ref(rId), type: DYN, ...(n.optional ? { optional: true } : {}), ...(n["indexKey"] === true ? { indexKey: true } : {}), loc } as unknown as AnyKeyNode;
             done.add(read);
             const sym = {
               kind: "libCall", fn: n.optional ? "sym.dynGetOpt" : "sym.dynGet",

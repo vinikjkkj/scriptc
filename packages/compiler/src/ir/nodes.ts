@@ -8876,7 +8876,7 @@ export type IrExpr =
    * JS's short-circuit. Receiver and key are borrowed; the result is
    * owned (+1). */
   /* `option`: the receiver is a net / tls connect-option value, so a checked cast of this read names the option. */
-  | { kind: "dynKeyGet"; key: IrExpr; optional?: true; option?: true; value: IrExpr; type: IrType; loc: SrcLoc }
+  | { kind: "dynKeyGet"; key: IrExpr; optional?: true; option?: true; indexKey?: true; value: IrExpr; type: IrType; loc: SrcLoc }
   /** `"k" in pkg` on a dyn receiver (literal keys only): OBJ answers
    * own-member presence (a member holding the undefined value still
    * answers true — the checked-dynamic tree stores presence, unlike the record form's
@@ -15899,17 +15899,6 @@ export const MAY_THROW_LIB_FNS: ReadonlySet<IrLibFn> = new Set([
   "dc.chanBindStore",
   "dc.chanRunStores",
   "http.resWriteHeadDyn",
-  // Node's header and reason-phrase checks: setHeader/writeHead throw on a bad name or value, and every call that
-  // sends the implicit head throws on a bad statusMessage.
-  "http.resSetHeader",
-  "http.resWriteHead",
-  "http.resWriteHeadN",
-  "http.resWriteHeadPairs",
-  "http.resWrite",
-  "http.resWriteBytes",
-  "http.resEnd",
-  "http.resEndStr",
-  "http.resEndBytes",
   "net.sockSetEncoding",
   "http.reqSetEncoding",
   "fs.readFileSyncBuf",
