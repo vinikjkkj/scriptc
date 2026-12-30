@@ -38,7 +38,11 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
-    k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"; mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
+    k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"
+    if [ "$BACKEND" = llvm ]; then
+      ls -l "$o"; cat "$k"; mkdir -p "$o/dump"; python3 -I "$BENCH_DIR/harness/dumpll.py" "$o" "$o/dump/topacket.c" || exit 1; exit 0
+    fi
+    mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
     $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/zapo-rest-mysql-$BACKEND.bin" || exit 1
     mkdir -p "$o/dump"; python3 -I "$BENCH_DIR/harness/dumptp.py" /tmp/lab-keep "$o/dump/topacket.c" || exit 1
     for a in w pw; do
