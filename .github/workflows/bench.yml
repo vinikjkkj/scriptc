@@ -247,7 +247,7 @@ jobs:
   sets:
     name: order sets ${{ matrix.program }}
     needs: [plan, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.bin_run == '' && !contains(inputs.extra_env, 'CEMIT_ONLY') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && inputs.bin_run == '' && !contains(inputs.extra_env, 'CEMIT_ONLY') && !contains(inputs.extra_env, 'PARITY_ONLY') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
@@ -272,7 +272,7 @@ jobs:
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'failure' && !contains(inputs.extra_env, 'CEMIT_ONLY') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'failure' && !contains(inputs.extra_env, 'CEMIT_ONLY') && !contains(inputs.extra_env, 'PARITY_ONLY') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
