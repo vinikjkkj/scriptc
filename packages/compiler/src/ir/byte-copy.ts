@@ -50,7 +50,8 @@ const PURE_KINDS = new Set(["numLit", "strLit", "boolLit", "unitLit", "bigLit", 
 interface Summary {
   /** The receiver's class, its buffer field and its position field; null = the body writes nothing through them. */
   shape: { cls: string; buf: string; pos: string } | null;
-  limited: boolean;
+  /** A store that may write fewer bytes than asked: the operands (parameters past the receiver) that are its string and its width. */
+  limited: { str: number; len: number } | null;
   /** A method looked up on the receiver when the program runs. */
   own: string | null;
 }
@@ -97,7 +98,20 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
   const captured = new Set((fn.captures ?? []).map((c) => c.localId));
   // a number or boolean capture is part of the runtime's key: its value at the turn, read from the closure
   for (const c of fn.captures ?? []) if (c.type.kind !== "dyn" && c.type.kind !== "f64" && c.type.kind !== "bool") return `the capture ${c.localId} is a ${c.type.kind}`;
-  const out: Summary = { shape: null, limited: false, own: null };
+  const out: Summary = { shape: null, limited: null, own: null };
+  const operands = fn.params.map((p) => p.localId).filter((id) => id !== self);
+  /** the operand of this body an expression hands on unchanged, or -1 */
+  const operand = (e: unknown): number => {
+    while (isNode(e) && e.kind === "dynFrom") e = e["value"];
+    const id = varOf(e);
+    return id === null ? -1 : operands.indexOf(id);
+  };
+  const limit = (str: number, len: number): boolean => {
+    if (str < 0 || len < 0) return fail("a short store whose string and width are not the writer's operands");
+    if (out.limited !== null && (out.limited.str !== str || out.limited.len !== len)) return fail("two short stores of different operands");
+    out.limited = { str, len };
+    return true;
+  };
   /** what was stored at the position and not yet counted into it: a number of bytes or the local that says how many */
   let pending: number | string | null = null;
   const equal = new Map<string, number>();
@@ -107,7 +121,6 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
     return false;
   };
   const join = (s: Summary): boolean => {
-    out.limited ||= s.limited;
     if (s.own !== null) {
       if (out.own !== null && out.own !== s.own) return fail("it looks up two methods by name");
       out.own = s.own;
@@ -120,7 +133,7 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
     const o = out.shape;
     return o.cls === s.shape.cls && o.buf === s.shape.buf && o.pos === s.shape.pos ? true : fail("it writes through two shapes");
   };
-  const shaped = (cls: string, buf: string, pos: string): boolean => join({ shape: { cls, buf, pos }, limited: false, own: null });
+  const shaped = (cls: string, buf: string, pos: string): boolean => join({ shape: { cls, buf, pos }, limited: null, own: null });
 
   const pure = (e: unknown): boolean => {
     if (!isNode(e)) return fail("an operand is not an expression");
@@ -142,7 +155,9 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
     if (target === undefined) return fail(`it calls ${callee}`);
     for (const a of args.slice(1)) if (!pure(a)) return false;
     const s = summarize(w, callee, target.params[0]?.localId ?? null);
-    return typeof s === "string" ? fail(`${callee}: ${s}`) : join(s);
+    if (typeof s === "string") return fail(`${callee}: ${s}`);
+    if (s.limited !== null && !limit(operand(args[1 + s.limited.str]), operand(args[1 + s.limited.len]))) return false;
+    return join(s);
   };
 
   const expr = (e: unknown): boolean => {
@@ -162,7 +177,8 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
       for (const a of args) if (!pure(a)) return false;
       const s = summarize(w, callee, w.byName.get(callee)!.params[0]?.localId ?? null);
       if (typeof s === "string") return fail(`${callee}: ${s}`);
-      return join(s) && join({ shape: null, limited: false, own: name });
+      if (s.limited !== null) return fail(`${callee} may write short, called by name`);
+      return join(s) && join({ shape: null, limited: null, own: name });
     }
     const store = STORES[name];
     if (store === undefined || args.length !== store.args) return fail(`it calls ${name} on its buffer`);
@@ -179,7 +195,9 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
       if (local === null) return fail(`the length of ${name} is not a local`);
       pending = local;
     }
-    out.limited ||= store.limited === true;
+    // recorded only if it wrote all it was asked: the runtime holds the second operand to the UTF-8 length of the first, so the
+    // store's string and width must be those two, which the accepting line below checks at the top
+    if (store.limited === true && !limit(operand(args[0]), operand(args[(store.width as { arg: number }).arg]))) return false;
     return true;
   };
 
@@ -261,7 +279,35 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
 
   if (!list(fn.body)) return why ?? "refused";
   if (pending !== null) return "a store is never counted";
+  const short = out.limited as Summary["limited"];
+  if (short !== null && !carried(fn.body, operands[short.str]!, operands[short.len]!)) return "it changes the string or the width of a short store";
   return out;
+}
+
+/** The string and width of a short store reach it unchanged: the one assignment allowed is the width's default, the string's UTF-8 length. */
+function carried(body: IrStmt[], str: string, len: string): boolean {
+  const unwrap = (e: unknown): unknown => (isNode(e) && e.kind === "dynFrom" ? unwrap(e["value"]) : e);
+  const defaults = (e: unknown): boolean => {
+    const v = unwrap(e) as Node;
+    if (!isNode(v) || v.kind !== "libCall" || v["fn"] !== "buffer.byteLenDyn") return false;
+    const [of, enc] = v["args"] as unknown[];
+    const lit = unwrap(enc) as Node;
+    return varOf(unwrap(of)) === str && isNode(lit) && lit.kind === "strLit" && lit["value"] === "utf8";
+  };
+  const ok = (st: IrStmt): boolean => {
+    const s = st as unknown as Node;
+    if (st.kind === "assign") return s["localId"] !== str && s["localId"] !== len;
+    if (st.kind === "if") {
+      const c = s["cond"] as Node;
+      const then = s["then"] as IrStmt[];
+      const only = then[0] as unknown as Node | undefined;
+      if (s["else_"] === null && then.length === 1 && c.kind === "dynTest" && c["test"] === "undefined" && varOf(c["value"]) === len &&
+          only !== undefined && only.kind === "assign" && only["localId"] === len && defaults(only["value"]))
+        return true;
+    }
+    return lists(st).every((l) => l.every(ok));
+  };
+  return body.every(ok);
 }
 
 /* ── the sites ─────────────────────────────────────────────────────────── */
@@ -444,7 +490,7 @@ export function byteCopyPass(mod: IrModule): string[] {
       continue;
     }
     // flags: 1 a store may be short; from bit 8 the number captures, from bit 16 the boolean ones, a bit each
-    let flags = s.limited ? 1 : 0;
+    let flags = s.limited !== null ? 1 : 0;
     const caps = w.byName.get(name)!.captures ?? [];
     caps.forEach((c, i) => {
       if (i < 8 && (c.type.kind === "f64" || c.type.kind === "bool")) flags |= 1 << ((c.type.kind === "f64" ? 8 : 16) + i);
@@ -454,7 +500,7 @@ export function byteCopyPass(mod: IrModule): string[] {
       continue;
     }
     accepted.push({ name, own: s.own, flags });
-    report.push(`BYTECOPY accepted ${name}${s.limited ? " limited" : ""}${s.own === null ? "" : ` own=${s.own}`}`);
+    report.push(`BYTECOPY accepted ${name}${s.limited !== null ? " limited" : ""}${s.own === null ? "" : ` own=${s.own}`}`);
   }
   let refused: string | null = null;
   if (shape !== null) {
