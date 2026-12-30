@@ -2398,6 +2398,10 @@ static void scr_heap_trim_line(const char *const *labels, const size_t *vals,
 #define SCR_TEXT_DROP_EVERY_MS 500 /* repeat at most this often; 0 = the first drop only. MEASURED on the zapo REST app (peak RSS, two runs each): 2000 ms gave 52.3 / 52.0 MB, 1000 ms 52.1 / 49.4, 500 ms 47.7 / 45.2, 250 ms 48.6 / 47.8 -- the drop only fires at an idle seam, so a shorter interval than 500 buys nothing more; minor faults rose 9.1k -> 9.1-9.3k at 500 (10.2k at 250) and CPU stayed inside run-to-run noise. */
 #endif
 
+/* SCR_TEXT_DROP_DRY=1: both drops run, without the system call. The recorder of `build --pgo-run` sets it: a page given back loses its
+ * breakpoints, and code that the training run does not execute is not ordered with the code that keeps running. */
+static bool scr_td_dry = false;
+
 static bool scr_text_drop_env(const char *name, bool dflt) {
   const char *e = getenv(name);
   if (e == NULL || e[0] == '\0') return dflt; /* an empty value is "unset", not "on" */
@@ -2495,7 +2499,7 @@ static size_t scr_text_release(void) {
   }
   size_t n = 0;
   for (int i = 0; i < scr_text_nseg; i++)
-    if (madvise((void *)scr_text_lo[i], scr_text_len[i], MADV_DONTNEED) == 0) n++;
+    if (scr_td_dry || madvise((void *)scr_text_lo[i], scr_text_len[i], MADV_DONTNEED) == 0) n++;
   return n;
 }
 
@@ -2558,6 +2562,7 @@ static void scr_td_resolve(void) {
   size_t chk = scr_text_env_num("SCR_TEXT_DROP_FAULT_CHECK_MS", 8);
   scr_td_check_ms = (double)(chk == 0 ? 1 : chk);
   scr_td_stat = scr_text_drop_env("SCR_TEXT_DROP_STAT", false);
+  scr_td_dry = scr_text_drop_env("SCR_TEXT_DROP_DRY", false);
   if (!scr_text_drop_env("SCR_TEXT_DROP", SCR_TEXT_DROP != 0) || scr_has_textrel()) scr_td_state = 2;
 }
 
@@ -2777,7 +2782,7 @@ static int scr_rom_object(struct dl_phdr_info *o, size_t size, void *data) {
     lo = (lo + pg - 1) & ~(pg - 1);
     hi &= ~(pg - 1);
     if (hi <= lo || (lo < relro_hi && hi > relro_lo)) continue;
-    (void)madvise((void *)lo, hi - lo, MADV_DONTNEED);
+    if (!scr_td_dry) (void)madvise((void *)lo, hi - lo, MADV_DONTNEED);
   }
   return 0;
 }

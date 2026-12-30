@@ -347,8 +347,9 @@ int main(int argc, char **argv) {
   pid_t child = fork();
   if (child < 0) die("fork");
   if (child == 0) {
-    /* the training run keeps its code pages; the shipped program is not touched */
-    setenv("SCR_TEXT_DROP", "0", 1);
+    /* the training run keeps its code pages (a returned page loses its breakpoints) and runs everything else the drops run, so the
+     * order has it: only the system call is left out. The shipped program is not touched */
+    setenv("SCR_TEXT_DROP_DRY", "1", 1);
     unsetenv("SCR_RECORD_TARGET");
     unsetenv("SCR_RECORD_PLANT");
     if (RETRY(ptrace(PTRACE_TRACEME, 0, NULL, NULL)) != 0) die("ptrace is refused");

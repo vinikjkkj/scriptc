@@ -195,6 +195,17 @@ describe.skipIf(!here)("--pgo-run with the recorder", () => {
     expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^DONE \d+$/m);
   });
 
+  test("the code of the idle drops is in the order: the training run leaves out only the system call", { timeout: 900_000 }, () => {
+    const p = project("drops", `async function main(): Promise<void> {\n  for (let i = 0; i < 4; i++) {\n    await new Promise<void>((r) => setTimeout(r, 700));\n    console.log("tick", i);\n  }\n}\nvoid main();\n`);
+    const r = build([p.entry, "--pgo-run", "{bin}", "--pgo-no-signal", "-o", join(p.sub, "app.bin")], p.env, p.sub);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).toMatch(/pgo: 3\/3 ordered link/);
+    const order = readFileSync(join(p.sub, "app.scriptc-order.txt"), "utf8").split("\n");
+    // the two callbacks the drops give to the loader: never inlined, and run only by a drop
+    expect(order).toContain("scr_text_object");
+    expect(order).toContain("scr_rom_object");
+  });
+
   for (const [what, edit] of [["gone", "rm -f"], ["edited", "echo '//' >>"]] as const) {
     test(`the first build's files ${what} during the run: a full build, not a stale link`, { timeout: 900_000 }, () => {
       const p = project(`files-${what}`, SRC);
