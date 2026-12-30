@@ -114,7 +114,7 @@ describe("call reuse report", () => {
 });
 
 /* The rewrite (SCRIPTC_CALLREUSE=1), on both backends: every row answers as Node does, and the number of results handed out again is printed. */
-const rows = readdirSync(corpus).filter((f) => /^283(5|6|7|8|9)\d-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
+const rows = readdirSync(corpus).filter((f) => /^(283[5-9]|284[234])\d-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
 async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant"): Promise<number> {
