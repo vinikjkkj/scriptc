@@ -117,7 +117,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   return r
 }
 if (KIND === 'patch' || KIND === 'proof') for (const a of ['base', 'base2', 'm', 'm2', 'm0', 'p', 'pplant', 'node']) ENVS[a] = {}
-const arms = KIND === 'patch' ? ['base', 'base2', 'm', 'm2', 'node'] : KIND === 'proof' ? ['p', 'pplant', 'm0'] : (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
+const arms = KIND === 'patch' ? ['base', 'm', 'base2', 'node'] : KIND === 'proof' ? ['p', 'pplant', 'm0'] : (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 const order = arms.map((_, i) => arms[(i + REP - 1) % arms.length])
 const runs = [], controls = []
