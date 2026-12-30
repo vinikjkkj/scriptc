@@ -2,11 +2,12 @@
 'use strict';
 
 let n = 0;
-const setting = {
+class Setting {
   get k() {
     return n++;
-  },
-};
+  }
+}
+const setting = new Setting();
 function conv(a, b) {
   return { value: a + b };
 }

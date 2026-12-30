@@ -2,7 +2,7 @@
 'use strict';
 
 function conv(a) {
-  return { value: Symbol(a) };
+  return { value: Symbol('made') };
 }
 function run() {
   const out = new Array(3);
