@@ -2368,7 +2368,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
     if (shape.tostr) d.push(`    r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(d);`);
     // Nothing is read into the slots, so the own-key mask is filled here: a presence test answers from it and never reaches an
-    // empty slot. The emitted instance's layout has no removed or added field.
+    // empty slot. A class instance's layout has no removed or added field; a constructed object's bits are those of the cast, as a copy's are.
     if (shape.ownmask === true && presenceTestedShapes(E.mod).has(t.shapeId)) {
       const names = shape.fields.map((f) => (ownMaskKeyBit(shape, f.name) ? f.name : "")).join("\0");
       d.push(`    scr_dyn_inst_own_mask(d, ${cStringLiteral(Buffer.from(names, "utf8"))}, ${shape.fields.length}, r->${OWNMASK_MEMBER});`);
