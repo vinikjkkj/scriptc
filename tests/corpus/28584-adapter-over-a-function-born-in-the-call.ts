@@ -1,6 +1,6 @@
 function conv(k: string): unknown {
   let n = 0
-  function g(x: unknown): string { n = n + 1; return k + x + n }
+  function g(x: unknown): string { n = n + 1; return k + String(x) + n }
   const f: (x: number) => string = g
   return { f: f, k: k }
 }

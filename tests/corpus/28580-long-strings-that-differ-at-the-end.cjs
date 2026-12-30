@@ -1,9 +1,9 @@
-function conv(s) { return { tail: s.slice(-3), n: s.length } }
+function conv(s) { return { tail: s === 'x'.concat(''), n: s.length, z: s } }
 function run(list) {
   const out = []
   for (let i = 0; i < 90; i++) out[i] = conv(list[i % list.length])
   let t = ''
-  for (let i = 0; i < 90; i++) t += out[i].tail + out[i].n + ';'
+  for (let i = 0; i < 90; i++) t += String(out[i].tail) + out[i].n + out[i].z.slice(-3) + ';'
   return t
 }
 const base = 'x'.repeat(3000)

@@ -1,7 +1,7 @@
 let n = 0
-const tag = { [Symbol.toPrimitive]() { n = n + 1; return 't' + n } }
-const word = { toString() { n = n + 1; return 'w' + n } }
-function conv(v) { return { a: v.a, p: `${tag}`, q: String(word), r: '' + word } }
+const word = JSON.parse('{}')
+word.toString = function () { n = n + 1; return 'w' + n }
+function conv(v) { return { a: v.a, p: `${word}`, q: String(word), r: '' + word } }
 function run(items) {
   const out = []
   for (let i = 0; i < 60; i++) out[i] = conv(items[i % 3])

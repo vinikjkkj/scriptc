@@ -1,4 +1,5 @@
-const counter = { n: 0, valueOf() { this.n = this.n + 1; return this.n } }
+const counter = JSON.parse('{"n":0}')
+counter.valueOf = function () { this.n = this.n + 1; return this.n }
 function conv(v) { return { a: v.a, c: counter * 1, d: counter - 0, e: +counter, f: Math.floor(counter), g: Math.max(counter, 0), h: counter + '' } }
 function run(items) {
   const out = []

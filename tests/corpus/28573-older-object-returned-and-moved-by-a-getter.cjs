@@ -1,4 +1,4 @@
-const shared = { x: 0 }
+const shared = JSON.parse('{"x":0}')
 const state = { x: 0 }
 function conv(v) { return v === 'same' ? shared : { x: state.x, v: v, z: v } }
 function run(items) {

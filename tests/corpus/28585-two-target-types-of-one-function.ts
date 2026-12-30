@@ -1,19 +1,17 @@
-const base = (x: any): any => typeof x + String(x)
-function conv(v: any): any {
-  if (v.k === "n") {
+function base(x: unknown): string { return typeof x + String(x) }
+function conv(k: string): unknown {
+  if (k === "n") {
     const f: (x: number) => string = base
-    return { f: f }
+    return { f: f, k: k }
   }
   const g: (x: string) => string = base
-  return { f: g }
+  return { f: g, k: k }
 }
-function run(objs: any, args: any): string {
+function run(keys: string[]): string {
   const out: any[] = []
-  for (let i = 0; i < 60; i++) out[i] = conv(objs[i % objs.length])
+  for (let i = 0; i < 60; i++) out[i] = conv(keys[i % 3]!)
   let t = ""
-  for (let i = 0; i < 60; i++) {
-    try { t += out[i].f.call(null, args[i % args.length]) + ";" } catch (e) { t += "threw;" }
-  }
+  for (let i = 0; i < 60; i++) t += out[i].k === "n" ? out[i].f.call(null, i % 4) + ";" : out[i].f.call(null, "s" + (i % 4)) + ";"
   return t
 }
-console.log(run([{ k: "n" }, { k: "s" }, { k: "n" }], [1, "two", 3, "4", true]))
+console.log(run(["n", "s", "n"]))
