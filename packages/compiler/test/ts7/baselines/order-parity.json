@@ -33404,6 +33404,12 @@
     "<repo>/tests/corpus/28388-a-result-that-is-enumerated-spread-or-deleted-from.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/28389-each-run-of-a-loop-starts-with-no-earlier-result.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28389-each-run-of-a-loop-starts-with-no-earlier-result.cjs"
+   ],
+   "diags": []
   }
  }
 }

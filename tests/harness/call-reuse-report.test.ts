@@ -106,4 +106,8 @@ describe("call reuse report", () => {
     expect(sites(lines, "qualifies")).toHaveLength(0);
     expect(sites(lines, "miss")).toHaveLength(loops);
   });
+  test("report refuses a loop whose counter the callee can read", async () => {
+    const lines = await report("28390-a-counter-the-callee-reads-changes-between-equal-calls");
+    expect(sites(lines, "qualifies")).toHaveLength(0);
+  });
 });

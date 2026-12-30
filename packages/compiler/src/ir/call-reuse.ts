@@ -463,6 +463,13 @@ function findSites(mod: IrModule, report: string[]): string[] {
         const body = scopeOf(mod, fn, false, new Set());
         const why = off(own(loop), body) ?? off(lists(loop)[0]!, body, store) ?? off([v.arr, v.key, call.args], body);
         if (why !== null) return miss(`the loop also does ${why}`);
+        // a function the callee reaches may read a variable that closures or modules share: the loop must write none
+        let shared: string | null = null;
+        each(loop, (n) => {
+          const id = n["localId"] as string;
+          if (LOCAL_WRITES.has(n.kind ?? "") && (id.startsWith("%g.") || boxed.has(id))) shared ??= id;
+        });
+        if (shared !== null) return miss(`the loop writes the shared variable ${shared}`);
         // the loop goes inside a try / finally that shuts the door, and no jump may cross a finally
         const away = leaves(loop);
         if (away !== null) return miss(`the loop jumps out to the label ${away}`);
