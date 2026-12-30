@@ -156,11 +156,14 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   }
   expect(own.stderr).not.toContain("callreuse audit:");
   if (audit === "1") {
-    const k = /checked=(\d+) differ=(\d+) epochmoved=(\d+) planted=(\d+) caught=(\d+)/.exec(own.stderr);
+    const k = /checked=(\d+) full=(\d+) differ=(\d+) epochmoved=(\d+) planted=(\d+) caught=(\d+) equal=(\d+) capplant=(\d+) capcaught=(\d+)/.exec(own.stderr);
     console.log(`CHECKED ${row} ${backend} ${k?.[0] ?? "-"}`);
     // a run that says nothing is no clean run
-    expect(k?.[2]).toBe("0");
-    expect(k?.[3]).toBe("0");
+    const [checked, full, differ, moved, planted, caught, equal, capplant, capcaught] = (k ?? []).slice(1).map(Number);
+    expect([differ, moved]).toEqual([0, 0]);
+    expect(full).toBe(checked);
+    expect(planted).toBe(caught! + equal!);
+    expect(capcaught).toBe(capplant);
   }
   expect(own.stdout).toBe(node.stdout);
   expect(own.status).toBe(node.status);
@@ -319,6 +322,48 @@ function run(): void {
 }
 run();
 `, true],
+  // equal contents stand for one another only while nobody assigns the cell: the function that does, and one beside it that does
+  ["28527-a-method-that-assigns-its-captured-number", `function counter(n: number): (by: number) => number {
+  return (by: number): number => {
+    n += by;
+    return n;
+  };
+}
+function field(v: number): any {
+  return { value: v, writer: counter(v) };
+}
+function run(): void {
+  const src = [1, 2, 1, 2, 1, 2, 1, 2];
+  const out: any[] = new Array(src.length);
+  for (let i = 0; i < src.length; i++) out[i] = field(src[i]!);
+  let s = "";
+  for (let i = 0; i < out.length; i++) s += out[i].writer.call(null, 10) + ";";
+  console.log(s);
+}
+run();
+`, false],
+  ["28528-a-method-beside-one-that-assigns-the-same-number", `function field(v: number): any {
+  let n = v;
+  return {
+    read: (): number => n,
+    bump: (): void => {
+      n++;
+    },
+  };
+}
+function run(): void {
+  const src = [1, 2, 1, 2, 1, 2, 1, 2];
+  const out: any[] = new Array(src.length);
+  for (let i = 0; i < src.length; i++) out[i] = field(src[i]!);
+  let s = "";
+  for (let i = 0; i < out.length; i++) {
+    out[i].bump.call(null);
+    s += out[i].read.call(null) + ";";
+  }
+  console.log(s);
+}
+run();
+`, false],
 ];
 describe("call reuse through an adapter", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-adapt-"));
