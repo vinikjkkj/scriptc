@@ -21,6 +21,7 @@ $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$SCC_CLI" build zapo-re
 rc=$?; set -e
 secs=$(( $(date +%s) - s ))
 echo "rc=$rc secs=$secs" | tee -a "$O/zapo-rest-mysql-$BE$TAG.build.log"
+[ $rc -eq 0 ] || tail -60 "$O/zapo-rest-mysql-$BE$TAG.build.log" | cut -c1-600
 [ $rc -eq 0 ] && cp "$O/build-$BE${OUTTAG-$TAG}.bin" "$O/zapo-rest-mysql-$BE$TAG.bin"
 echo "rest $BE$TAG rc=$rc build_secs=$secs" >> "$O/build-summary.txt"
 exit $rc
