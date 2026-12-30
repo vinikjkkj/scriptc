@@ -350,29 +350,6 @@ jobs:
           name: tc-res-${{ matrix.kind }}
           path: results/
           retention-days: 7
-  rereport:
-    if: inputs.stage == 'report'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          name: tc-bin-count
-          path: bin
-          run-id: ${{ inputs.tag }}
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: tc-res-*
-          path: res
-          run-id: ${{ inputs.tag }}
-          github-token: ${{ github.token }}
-      - name: Report
-        run: FRAMES_backlog=4817 FRAMES_pace_send=120 FRAMES_pace_recv=120 python3 tests/bench/harness/tc-report.py bin/sites.tsv res/tc-res-count res/tc-res-plain
   msgreport:
     if: inputs.stage == 'msg'
     needs: msgmeasure
