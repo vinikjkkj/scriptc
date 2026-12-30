@@ -2,7 +2,10 @@
 'use strict';
 
 let n = 0;
-const counted = {};
+function id(v) {
+  return v;
+}
+const counted = id({});
 Object.defineProperty(counted, 'k', {
   get() {
     n++;
@@ -10,8 +13,8 @@ Object.defineProperty(counted, 'k', {
   },
   enumerable: true,
 });
-const p = { k: 'p' };
-const q = { k: 'q' };
+const p = id({ k: 'p' });
+const q = id({ k: 'q' });
 function conv(o) {
   return { v: o.k + n };
 }

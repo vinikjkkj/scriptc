@@ -1,15 +1,10 @@
 // A function the callee calls through a variable is another one from one turn on.
 'use strict';
 
-function first(x) {
-  return x + '1';
-}
-function second(x) {
-  return x + '2';
-}
-let pick = first;
+let pick = null;
 function conv(x) {
-  if (x === 'z') pick = x.length > 0 ? second : first;
+  if (pick === null) pick = (y) => y + '1';
+  if (x === 'z') pick = (y) => y + '2';
   return { v: pick(x) };
 }
 function run(src) {
