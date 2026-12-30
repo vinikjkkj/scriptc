@@ -4,7 +4,7 @@ set -eu
 here=$(cd "$(dirname "$0")" && pwd); . "$here/env.sh"; side=$1
 export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js EXTRA_ARGS=--keep-c SCRIPTC_PROF_CFLAGS=-DSCR_CYC_PASS_STAT
 o=$BENCH_WORK/out/cand; mkdir -p "$o"; log=$GITHUB_WORKSPACE/patch.log; : > "$log"
-[ -z "${LAB_HOLD:-}" ] || export SCRIPTC_PROF_CFLAGS="-DSCR_CYC_PASS_STAT -DSCR_LAB_HOLD -D_GNU_SOURCE -g -fno-omit-frame-pointer"
+[ -z "${LAB_HOLD:-}" ] || export SCRIPTC_PROF_CFLAGS="-DSCR_CYC_PASS_STAT -DSCR_LAB_HOLD -D_GNU_SOURCE -gline-tables-only -fno-omit-frame-pointer"
 if [ "$side" = cand ] || [ -n "${LAB_HOLD:-}" ]; then
   real=$(command -v clang); mkdir -p "$GITHUB_WORKSPACE/wrap"
   cat > "$GITHUB_WORKSPACE/wrap/clang" <<W
