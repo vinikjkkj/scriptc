@@ -120,6 +120,27 @@ export function narrowSlotScope(mod: IrModule): NarrowScope[] {
     }
   };
   for (const fn of mod.functions) walk(fn.body, fn);
+  {
+    const d = (n: any, k: number): string => {
+      if (n === null || typeof n !== "object") return "";
+      if (Array.isArray(n)) return n.map((x) => d(x, k)).filter((x) => x !== "").join(";");
+      if (n.kind === "fieldGet") return `.${n.field}:${n.type.kind}`;
+      if (n.kind === "varRef") return `v${String(n.localId).slice(-5)}`;
+      if (n.kind === "strLit") return `'${String(n.value).slice(0, 6)}'`;
+      if (k > 7) return "~";
+      const sub = Object.keys(n).filter((x) => x !== "type" && x !== "loc").map((x) => (x === "localId" ? String(n[x]).slice(-5) + "=" : x === "fn" ? String(n[x]) : x === "kind" ? "" : d(n[x], k + 1))).filter((x) => x !== "").join(",");
+      return `${n.kind ?? ""}${n.indexKey ? "!" : ""}${n.type?.kind !== undefined ? ":" + n.type.kind.slice(0, 3) : ""}(${sub})`;
+    };
+    const has = (n: any): boolean => n !== null && typeof n === "object" && ((n.kind === "fieldGet" && n.field === "columnType") || Object.values(n).some(has));
+    const out: string[] = [];
+    const find = (n: any): void => {
+      if (n === null || typeof n !== "object") return;
+      if (n.kind === "seqExpr" && n.stmts.some((st: any) => st.kind === "varDecl" && st.init?.kind === "fieldGet" && st.init.field === "columnType")) out.push(d(n, 0));
+      Object.values(n).forEach(find);
+    };
+    for (const fn of mod.functions) if (fn.name.includes("inspect.custom") && has(fn.body)) find(fn.body);
+    if (out.length > 0) throw new Error(`NDBG ${out.length} ${out[0]!.slice(0, 280)}`);
+  }
 
   const out: NarrowScope[] = [];
   for (const c of classes) {
