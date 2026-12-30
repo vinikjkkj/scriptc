@@ -77,13 +77,13 @@ if 'e' in pieces:
 
 if 'stat' in pieces:
     edit('scr_cycle.c', '#include "scr_runtime.h"', '#include "scr_runtime.h"\n#include <signal.h>')
-    edit('scr_cycle.c', '''static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {''', '''unsigned long long sc_lab_pairs;
+    edit('scr_cycle.c', '''static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {''', '''unsigned long long sc_lab_pairs, sc_lab_boxes;
 static unsigned long long scr_lab_passes, scr_lab_freed;
 static void scr_lab_report(void) {
   const char *p = getenv("BL_STAT");
   FILE *f = p ? fopen(p, "w") : NULL;
   if (f == NULL) return;
-  fprintf(f, "passes %llu freed %llu pairs %llu\\n", scr_lab_passes, scr_lab_freed, sc_lab_pairs);
+  fprintf(f, "passes %llu freed %llu pairs %llu boxes %llu\\n", scr_lab_passes, scr_lab_freed, sc_lab_pairs, sc_lab_boxes);
   fclose(f);
 }
 static void scr_lab_sig(int sig) { (void)sig; scr_lab_report(); }

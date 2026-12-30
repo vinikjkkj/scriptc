@@ -1,43 +1,202 @@
 name: bench
-run-name: bench cread ${{ inputs.tag }}
+run-name: bench bundle ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
       tag:
         required: false
         default: ''
-      names:
+      base:
         required: true
-      rest:
-        required: true
-      memory:
-        required: true
+      programs:
+        required: false
+        default: '["rest","memory"]'
+      measure:
+        required: false
+        default: 'true'
 permissions:
   contents: read
   actions: read
 jobs:
-  read:
-    name: read ${{ matrix.program }}
+  build:
+    name: build ${{ matrix.program }} ${{ matrix.variant }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(inputs.programs) }}
+        variant: [main, all, noe, count]
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: '12288'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.base }}
+          path: wt
+      - name: Hand patches of this variant
+        run: |
+          set -eu
+          case ${{ matrix.variant }} in
+            main) p=stat; lab= ;;
+            all) p=a,b,c,d,e,stat; lab=b,c ;;
+            noe) p=a,b,c,d,stat; lab=b,c ;;
+            count) p=a,b,c,d,e,stat; lab=b,c,count ;;
+          esac
+          python3 benchsrc/tests/bench/harness/bl-pieces.py wt/packages/runtime/src $p
+          echo "SCRIPTC_LAB=$lab" >> $GITHUB_ENV
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - name: Build the compiler
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the program
+        working-directory: benchsrc
+        run: |
+          set -eu
+          . tests/bench/harness/env.sh
+          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js
+          o=$BENCH_WORK/out/cand; mkdir -p $o
+          if [ "${{ matrix.program }}" = rest ]; then
+            bash tests/bench/harness/rest-build.sh c $o || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
+            cp $o/zapo-rest-mysql-c.bin $GITHUB_WORKSPACE/prog.bin
+          else
+            bash tests/bench/harness/mkbench.sh memory messaging
+            node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-memory"
+            bash tests/bench/harness/build.sh memory c $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
+            cp $o/messaging-memory-c.bin $GITHUB_WORKSPACE/prog.bin
+          fi
+          grep -h LABPATCH $o/*.log || true
+          if [ -n "$SCRIPTC_LAB" ]; then grep -q LABPATCH $o/*.log || { echo "the patch of the emitted C did not run"; exit 1; }; fi
+          sha256sum $GITHUB_WORKSPACE/prog.bin
+          size $GITHUB_WORKSPACE/prog.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bl-bin-${{ matrix.program }}-${{ matrix.variant }}
+          path: prog.bin
+          retention-days: 7
+  run:
+    needs: build
+    if: ${{ !cancelled() && inputs.measure == 'true' }}
+    name: ${{ matrix.program }} ${{ matrix.kind }} rep ${{ matrix.rep }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(inputs.programs) }}
+        kind: [time, count, cg]
+        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        exclude:
+          - { kind: count, rep: 2 }
+          - { kind: count, rep: 3 }
+          - { kind: count, rep: 4 }
+          - { kind: count, rep: 5 }
+          - { kind: count, rep: 6 }
+          - { kind: count, rep: 7 }
+          - { kind: count, rep: 8 }
+          - { kind: count, rep: 9 }
+          - { kind: cg, rep: 3 }
+          - { kind: cg, rep: 4 }
+          - { kind: cg, rep: 5 }
+          - { kind: cg, rep: 6 }
+          - { kind: cg, rep: 7 }
+          - { kind: cg, rep: 8 }
+          - { kind: cg, rep: 9 }
+          - { program: memory, kind: cg }
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: benchsrc/.node-version
+      - name: Tools
+        if: ${{ matrix.kind == 'cg' }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bl-bin-${{ matrix.program }}-*
+          path: bins
+      - name: Measure
+        working-directory: benchsrc
+        env:
+          REP: ${{ matrix.rep }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -eu
+          for v in main all noe count; do mkdir -p $GITHUB_WORKSPACE/art/$v; [ ! -f $GITHUB_WORKSPACE/bins/bl-bin-${{ matrix.program }}-$v/prog.bin ] || cp $GITHUB_WORKSPACE/bins/bl-bin-${{ matrix.program }}-$v/prog.bin $GITHUB_WORKSPACE/art/$v/; done
+          bash tests/bench/harness/bl-rest-job.sh ${{ matrix.program }} $GITHUB_WORKSPACE/art
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: bl-res-${{ matrix.program }}-${{ matrix.kind }}-${{ matrix.rep }}
+          path: bench-work/result/result.txt
+          if-no-files-found: ignore
+          retention-days: 14
+  collect:
+    needs: run
+    if: ${{ !cancelled() && needs.run.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    strategy:
-      matrix:
-        program: [rest, memory]
     steps:
       - uses: actions/checkout@v4
         with:
           sparse-checkout: tests/bench/harness
-      - name: Extract
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          gh api repos/zapo-org/scriptc/actions/artifacts/${{ matrix.program == 'rest' && inputs.rest || inputs.memory }}/zip > a.zip
-          unzip -q -o a.zip -d csrc
-          python3 tests/bench/harness/bl-cread.py csrc cread.txt ${{ inputs.names }}
-          wc -c cread.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bl-res-*
+          path: res
+      - run: python3 tests/bench/harness/bl-rest-sum.py res | tee tables.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: bl-cread-${{ matrix.program }}
-          path: cread.txt
-          retention-days: 7
+          name: bl-tables
+          path: tables.txt
+          retention-days: 14

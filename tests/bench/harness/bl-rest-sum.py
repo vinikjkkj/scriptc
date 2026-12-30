@@ -46,7 +46,7 @@ for prog in ('rest', 'memory'):
         if k == 'count':
             for r in v['count']:
                 ps = passes(r); total = 20000 if prog == 'rest' else 150000
-                print(f'== {prog} count: {r.get("stat")} -> pairs removed a frame {ps[2] / total if ps else None}')
+                print(f'== {prog} count: {r.get("stat")} -> pairs removed a frame {ps[2] / total if ps else None}, {re.search(r'boxes (\d+)', r.get('stat') or 'boxes 0')[0]}')
         if k == 'cg':
             ir = {a: rs[0]['irFrame'] for a, rs in v.items() if 'irFrame' in rs[0]}
             own = {a: rs[0].get('ownIrFrame') or {} for a, rs in v.items()}
