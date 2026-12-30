@@ -1328,10 +1328,12 @@ void scr_clear_interval(double handle) {
 /* ── immediates (Node's check phase) ──────────────────────────────────
  * setImmediate callbacks run once per loop turn, AFTER due timers, in
  * FIFO order — and immediates queued while the phase runs wait for the
- * NEXT turn (the phase snapshots its end index). The queue is an
- * append-only array with a head cursor; clearImmediate NULLs the slot in
- * place (order and indices stay stable mid-phase). Ids ride their own
- * space — clearTimeout of an Immediate is a no-op, like Node. */
+ * NEXT turn (the phase snapshots the last id). The queue is an array with a
+ * head cursor, always in id order; clearImmediate NULLs the slot in place.
+ * Fired and cleared slots are squeezed out when the array fills, and the
+ * array restarts at 0 when nothing is pending, so its size follows the live
+ * immediates. Ids ride their own space — clearTimeout of an Immediate is a
+ * no-op, like Node. */
 typedef struct {
   unsigned long id;
   ScrClosure *cb; /* owned; NULL once fired or cleared */
@@ -1346,8 +1348,20 @@ static unsigned long scr_immediate_seq = 0;
 static size_t scr_pending_immediates = 0;
 static size_t scr_reffed_immediates = 0;
 
+/* Drops the fired and cleared slots, keeping the order. Callers hold no index across it. */
+static void scr_immediates_squeeze(void) {
+  size_t w = 0;
+  for (size_t i = scr_immediates_head; i < scr_nimmediates; i++) {
+    if (scr_immediates[i].cb != NULL) scr_immediates[w++] = scr_immediates[i];
+  }
+  scr_nimmediates = w;
+  scr_immediates_head = 0;
+}
+
 double scr_set_immediate(ScrClosure *cb) {
   scr_abandon_arm();
+  /* Squeeze instead of growing while at least half the array is dead: each squeeze then buys cap/2 pushes. */
+  if (scr_nimmediates == scr_immediates_cap && scr_pending_immediates < scr_immediates_cap / 2) scr_immediates_squeeze();
   if (scr_nimmediates == scr_immediates_cap) {
     scr_immediates_cap = scr_immediates_cap ? scr_immediates_cap * 2 : 16;
     scr_immediates = realloc(scr_immediates, scr_immediates_cap * sizeof *scr_immediates);
@@ -1364,23 +1378,29 @@ double scr_set_immediate(ScrClosure *cb) {
 }
 
 static ScrImmediate *scr_immediate_find(unsigned long id) {
-  for (size_t i = scr_immediates_head; i < scr_nimmediates; i++) {
-    if (scr_immediates[i].id == id && scr_immediates[i].cb != NULL) return &scr_immediates[i];
+  size_t lo = scr_immediates_head, hi = scr_nimmediates;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if (scr_immediates[mid].id < id) lo = mid + 1;
+    else hi = mid;
   }
-  return NULL;
+  if (lo == scr_nimmediates || scr_immediates[lo].id != id || scr_immediates[lo].cb == NULL) return NULL;
+  return &scr_immediates[lo];
 }
 
 void scr_clear_immediate(double handle) {
   if (!(handle >= 1)) return; /* NaN/0/negative: never a handle; Node tolerates */
   ScrImmediate *im = scr_immediate_find((unsigned long)handle);
   if (im == NULL) return; /* already fired/cleared: no-op, like Node */
-  scr_closure_release(im->cb);
+  ScrClosure *cb = im->cb;
   im->cb = NULL;
   if (scr_pending_immediates > 0) scr_pending_immediates--;
   if (im->reffed) {
     im->reffed = false;
     if (scr_reffed_immediates > 0) scr_reffed_immediates--;
   }
+  if (scr_pending_immediates == 0) scr_nimmediates = scr_immediates_head = 0;
+  scr_closure_release(cb);
 }
 
 /* Immediate.unref()/ref()/hasRef(): the Timeout trio's exact story over
@@ -4886,8 +4906,9 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
      * fiber restarts the turn first (the timer loop's break above), so the
      * phase only runs on a drained queue. */
     if (scr_ready_len == 0 && scr_pending_immediates > 0 && !scr_loop_stopping()) {
-      size_t end = scr_nimmediates;
-      while (scr_immediates_head < end) {
+      const unsigned long last = scr_immediate_seq;
+      /* By id, not by index: a callback's setImmediate or clearImmediate may move the slots. */
+      while (scr_immediates_head < scr_nimmediates && scr_immediates[scr_immediates_head].id <= last) {
         size_t i = scr_immediates_head++;
         ScrClosure *cb = scr_immediates[i].cb;
         if (cb == NULL) continue; /* cleared */
@@ -4908,7 +4929,7 @@ static bool scr_loop_run_inner(ScrPromise *top_level, bool resumed, bool cjs_ent
         if (scr_loop_root_rejected()) break;
       }
       /* Fully drained: reset the cursor so the array reuses its slots. */
-      if (scr_immediates_head == scr_nimmediates) {
+      if (scr_pending_immediates == 0 || scr_immediates_head == scr_nimmediates) {
         scr_immediates_head = 0;
         scr_nimmediates = 0;
       }
