@@ -237,3 +237,164 @@ jobs:
             report.txt
             bin/sites.tsv
           retention-days: 14
+  msgbuild:
+    if: inputs.stage == 'msg'
+    name: build ${{ inputs.program }} ${{ matrix.kind }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [count, plain]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        if: matrix.kind == 'plain'
+        with:
+          ref: 2bed35ac85b7706d68555e0d0731bdbf28685ec6
+          path: wt-main
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('tests/bench/app/package-lock.json') }}
+      - name: Build the compiler
+        run: |
+          d=.; [ "${{ matrix.kind }}" = plain ] && d=wt-main
+          cd $d && pnpm install --frozen-lockfile && pnpm build
+      - name: Fetch zapo
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Build the messaging bench (llvm)
+        run: |
+          set -u
+          . tests/bench/harness/env.sh
+          s=${{ inputs.program }}; s=${s#messaging-}; o=$BENCH_WORK/out; mkdir -p $o artifacts
+          bash tests/bench/harness/mkbench.sh $s messaging || exit 1
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-$s" || exit 1
+          cli=$GITHUB_WORKSPACE/packages/cli/dist/main.js
+          if [ "${{ matrix.kind }}" = plain ]; then cli=$GITHUB_WORKSPACE/wt-main/packages/cli/dist/main.js; else export SCRIPTC_TYPECOUNT=$GITHUB_WORKSPACE/artifacts/sites.tsv; fi
+          SCC_CLI=$cli bash tests/bench/harness/build.sh $s llvm $o plain || { tail -60 $o/*.build.log; exit 1; }
+          cp $o/messaging-$s-llvm.bin artifacts/prog.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tc-bin-${{ matrix.kind }}
+          path: artifacts/
+          retention-days: 7
+  msgmeasure:
+    if: inputs.stage == 'msg'
+    name: measure ${{ matrix.kind }}
+    needs: msgbuild
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [count, plain]
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - uses: actions/download-artifact@v4
+        with:
+          name: tc-bin-${{ matrix.kind }}
+          path: bin
+      - name: Fetch zapo
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: perf
+        if: matrix.kind == 'plain'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+      - name: Run paced send, paced recv
+        run: |
+          set -u
+          . tests/bench/harness/env.sh
+          s=${{ inputs.program }}; s=${s#messaging-}
+          mkdir -p $BENCH_WORK/result results; chmod +x bin/prog.bin
+          bash tests/bench/harness/mkbench.sh $s messaging || exit 1
+          export TC=$([ "${{ matrix.kind }}" = count ] && echo 1 || echo 0)
+          rc=0; node tests/bench/harness/tc-msg.mjs $s $PWD/bin/prog.bin $BENCH_WORK/result || rc=1
+          if [ "$TC" = 1 ]; then cp $BENCH_WORK/result/tc-*.start $BENCH_WORK/result/tc-*.end results/; else
+            for f in $BENCH_WORK/result/perf-*.data; do n=$(basename $f .data); perf report -i $f --no-children -F overhead,dso,symbol 2>/dev/null | grep -v '^#' > results/$n.self.txt; done; fi
+          ls -l results; exit $rc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tc-res-${{ matrix.kind }}
+          path: results/
+          retention-days: 7
+  rereport:
+    if: inputs.stage == 'report'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tc-bin-count
+          path: bin
+          run-id: ${{ inputs.tag }}
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tc-res-*
+          path: res
+          run-id: ${{ inputs.tag }}
+          github-token: ${{ github.token }}
+      - name: Report
+        run: FRAMES_backlog=4817 FRAMES_pace_send=120 FRAMES_pace_recv=120 python3 tests/bench/harness/tc-report.py bin/sites.tsv res/tc-res-count res/tc-res-plain
+  msgreport:
+    if: inputs.stage == 'msg'
+    needs: msgmeasure
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: tc-bin-count
+          path: bin
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tc-res-*
+          path: res
+      - name: Report
+        run: |
+          FRAMES_pace_send=120 FRAMES_pace_recv=120 python3 tests/bench/harness/tc-report.py bin/sites.tsv res/tc-res-count res/tc-res-plain | tee report.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tc-report
+          path: |
+            report.txt
+            bin/sites.tsv
+          retention-days: 14
