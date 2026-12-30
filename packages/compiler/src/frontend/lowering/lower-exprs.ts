@@ -16918,7 +16918,8 @@ function rejectThisInObjectMethodIn(L: Lowerer, node: ts.Node, mayStop: boolean)
               : null;
         if (key) {
           const opt = chainGuardedByQuestionDot(expr.expression);
-          const read: IrExpr = { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), value: recvDyn, type: DYN, loc: locOf(expr) };
+          const index = rawKey.type.kind === "dyn" && isEvolvingDynArrayRef(L, expr.expression) ? { indexKey: true as const } : {};
+          const read: IrExpr = { kind: "dynKeyGet", key, ...(opt ? { optional: true as const } : {}), ...index, value: recvDyn, type: DYN, loc: locOf(expr) };
           const elem = evolvingElementAsObject(L, expr);
           return elem !== null ? { kind: "dynCheck", value: read, type: elem, loc: locOf(expr) } : L.maybeNarrow(read, expr);
         }

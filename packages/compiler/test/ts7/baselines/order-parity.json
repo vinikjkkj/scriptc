@@ -22555,6 +22555,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28489-untyped-array-key-read-with-symbols.js": {
+   "order": [
+    "<repo>/tests/corpus/28489-untyped-array-key-read-with-symbols.js"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28490-untyped-array-element-identity.ts": {
    "order": [
     "<repo>/tests/corpus/28490-untyped-array-element-identity.ts"
