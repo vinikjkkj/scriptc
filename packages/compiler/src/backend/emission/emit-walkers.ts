@@ -2366,6 +2366,12 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     d.push(`    ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`);
     d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
     if (shape.tostr) d.push(`    r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(d);`);
+    // Nothing is read into the slots, so the own-key mask is filled here: a presence test answers from it and never reaches an
+    // empty slot. The emitted instance's layout has no removed or added field.
+    if (shape.ownmask === true) {
+      const names = shape.fields.map((f) => (ownMaskKeyBit(shape, f.name) ? f.name : "")).join("\0");
+      d.push(`    scr_dyn_inst_own_mask(d, ${cStringLiteral(Buffer.from(names, "utf8"))}, ${shape.fields.length}, r->${OWNMASK_MEMBER});`);
+    }
     d.push(shape.canon === true ? `    return (${cType(t).trim()})scr_dynview_canon(r, r->${VIEW_MEMBER}, (const void *)&${mangleRecordRelease(t.shapeId)}, sizeof *r, offsetof(${mangleRecordStruct(t.shapeId)}, ${VIEW_MEMBER}), ${mangleRecordRetain(t.shapeId)}_v, ${mangleRecordRelease(t.shapeId)}_v);` : `    return r;`);
     d.push(`  }`);
     return d;

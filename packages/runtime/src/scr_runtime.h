@@ -6800,6 +6800,9 @@ bool scr_dyn_forin_plain(const ScrDyn *v, const ScrStr *key);
  * bounds ("length" included); nullish receivers throw Node's ToObject
  * TypeError; every other kind answers false. */
 bool scr_dyn_has_own(const ScrDyn *v, const ScrStr *key);
+/* The own-key mask of a view of a class instance: `names` holds the record's `count` field names in bit order, each ended by a
+ * NUL, and an empty one for a field that takes no bit. */
+void scr_dyn_inst_own_mask(const ScrDyn *v, const char *names, size_t count, uint8_t *mask);
 bool scr_dyn_for_in_accessor(const ScrDyn *v, const ScrStr *key);
 /* The Buffer-only methods of a BYTES receiver of flavor BUFFER (scr_json.c): *known false when none. */
 ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *args, size_t argc,
