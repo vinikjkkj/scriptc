@@ -121,7 +121,7 @@ async function printed(entry: string, backend: "c" | "llvm", mode: "0" | "1") {
   const o = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats } });
   if (mode === "1") {
     try {
-      console.log(readFileSync(stats, "utf8").trim());
+      console.log(`${entry.slice(-40)} ${backend}: ${readFileSync(stats, "utf8").trim()}`);
     } catch {
       console.log("no site");
     }
