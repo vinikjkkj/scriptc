@@ -516,7 +516,7 @@ async function main(): Promise<number> {
     const profilePath = join(work, "profile.txt");
     const runOptions = { argv, cwd: dirname(input), profilePath, pidPath: join(work, "pid"), signal: signalRe, timeoutMs: timeoutS * 1000 };
     /** What both paths do with a finished run: judge it, write the order file, link the ordered binary. */
-    const finish = async (run: ProfilingResult, steps: number, unitStore?: UnitStore, emitted?: { cPath: string }): Promise<number> => {
+    const finish = async (run: ProfilingResult, steps: number, unitStore?: UnitStore, emitted?: { cPath: string; files: string[] }): Promise<number> => {
       if (signalRe !== null && !run.signalled) {
         fail(`--pgo-signal ${JSON.stringify(sig)} never matched a line of the command's output (or the profiled program never started), so no epoch signal was sent. ` +
           `Fix the pattern, or use --pgo-no-signal for a single-epoch profile.`);
