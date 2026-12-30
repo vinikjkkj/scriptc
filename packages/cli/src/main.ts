@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
@@ -532,8 +533,13 @@ async function main(): Promise<number> {
       const compiledBefore = unitStore?.compiled ?? 0;
       // Where the linker orders, the first build's own emitted files are linked again: no second frontend, and the same text to the byte.
       let finalBinary = outPath;
-      if (unitStore !== undefined && emitted !== undefined && ffiProfilePath === undefined && (await layoutLinkOrderingAvailable())) {
-        await compileKept(keepFilePath(emitted.cPath), { outPath, sanitize: values.sanitize, dynamic: values.dynamic, layoutOrder: orderOut, unitStore });
+      let relink = unitStore !== undefined && emitted !== undefined && ffiProfilePath === undefined && (await layoutLinkOrderingAvailable());
+      if (relink && hashEmitted(emitted!) !== emittedHash) {
+        process.stderr.write(`pgo: the first build's emitted files changed during the profiling run; building again\n`);
+        relink = false;
+      }
+      if (relink) {
+        await compileKept(keepFilePath(emitted!.cPath), { outPath, sanitize: values.sanitize, dynamic: values.dynamic, layoutOrder: orderOut, unitStore: unitStore! });
       } else {
         finalBinary = await build({ layoutOrder: orderOut, ...(unitStore === undefined ? {} : { unitStore }) });
       }
@@ -549,6 +555,25 @@ async function main(): Promise<number> {
     const profileRun = (bin: string, extraEnv: Record<string, string> = {}): Promise<ProfilingResult> =>
       runProfiling({ ...runOptions, bin, env: extraEnv });
     let emitted: { cPath: string; files: string[] } | undefined;
+    let emittedHash = "";
+    // What the relink would read: the emitted files and their keep record, as the first build left them.
+    const hashEmitted = (e: { cPath: string; files: string[] }): string => {
+      const h = createHash("sha256");
+      for (const f of [...e.files, keepFilePath(e.cPath)]) h.update(f).update("\0").update(existsSync(f) ? readFileSync(f) : "missing").update("\0");
+      return h.digest("hex");
+    };
+    const cleanUp = (): void => {
+      rmSync(profBin, { force: true });
+      rmSync(work, { recursive: true, force: true });
+      if (!values["keep-c"]) for (const f of emitted?.files ?? []) rmSync(f, { force: true });
+    };
+    // Ctrl-C and kill end the process without reaching `finally`: the work directory (the kept objects) must not stay on the user's disk.
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    const onSignal = (name: NodeJS.Signals): void => {
+      cleanUp();
+      process.exit(name === "SIGINT" ? 130 : name === "SIGTERM" ? 143 : 129);
+    };
+    for (const name of signals) process.once(name, onSignal);
     try {
       // The recorder path: build once, watch the plain program from outside, link again in the recorded order.
       const recorder = await buildRecorder(work);
@@ -557,6 +582,7 @@ async function main(): Promise<number> {
         const unitStore: UnitStore = { dir: join(work, "units"), compiled: 0, reused: 0 };
         process.stderr.write(`pgo: 1/3 build\n`);
         await build({ outPath: profBin, layoutOrder: null, unitStore, retain: (e) => { emitted = e; } });
+        emittedHash = emitted === undefined ? "" : hashEmitted(emitted);
         process.stderr.write(`pgo: 2/3 profiling run, recorded from outside: ${runCmd}\n`);
         // The command gets the recorder as {bin}; it starts the program itself.
         const plant = process.env["SCRIPTC_PGO_PLANT"] === "midway" ? { SCR_RECORD_PLANT: "midway" } : {};
@@ -575,9 +601,8 @@ async function main(): Promise<number> {
       const run = await profileRun(profBin).catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
       return await finish(run, 4);
     } finally {
-      rmSync(profBin, { force: true });
-      rmSync(work, { recursive: true, force: true });
-      if (!values["keep-c"]) for (const f of emitted?.files ?? []) rmSync(f, { force: true });
+      for (const name of signals) process.removeListener(name, onSignal);
+      cleanUp();
     }
   }
 

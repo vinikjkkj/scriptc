@@ -100,6 +100,12 @@ export async function runProfiling(run: ProfilingRun): Promise<ProfilingResult> 
       env: { ...process.env, SCR_PGO_BIN: run.bin, SCR_LAYOUT_PROFILE_OUT: run.profilePath, SCR_LAYOUT_PROFILE_PID: run.pidPath, ...run.env },
       stdio: ["ignore", "pipe", "pipe"],
     });
+    // if the CLI is told to stop (main.ts exits from its signal handler), the command is told too
+    const stopWithUs = (): void => {
+      child.kill("SIGTERM");
+    };
+    process.once("exit", stopWithUs);
+    child.once("close", () => process.removeListener("exit", stopWithUs));
     let signalled = false;
     let timedOut = false;
     let buf = "";
