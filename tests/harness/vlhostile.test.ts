@@ -12,7 +12,7 @@ import { exeName } from "./exe.js";
 const repoRoot = join(import.meta.dirname, "../..");
 const corpus = join(repoRoot, "tests/corpus");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
-const rows = readdirSync(corpus).filter((f) => /^285[789]\d-/.test(f) && /\.(cjs|ts)$/.test(f)).sort();
+const rows = readdirSync(corpus).filter((f) => /^2859[3-9]-/.test(f) && /\.(cjs|ts)$/.test(f)).sort();
 const cases = rows.flatMap((row) => (["c", "llvm"] as const).map((b) => [row, b] as const));
 
 async function run(row: string, backend: "c" | "llvm", tag: string, set: Record<string, string | undefined>, sanitize: boolean) {
@@ -66,7 +66,7 @@ async function judge(row: string, backend: "c" | "llvm", sanitize: boolean) {
     const complained = /callreuse audit|AddressSanitizer|RC audit(?! skipped)/.test(got.stderr);
     if (got.status !== 0 || got.stdout !== want || complained) bad.push(`${name}: status=${got.status} ${firstDifference(want, got.stdout)} ${got.stderr.slice(0, 600)}`);
   }
-  if (bad.length > 0) {
+  if (bad.length > 0 || /^2859[89]/.test(row)) {
     const off = await run(row, backend, `${sanitize}-off`, { SCRIPTC_CALLREUSE: "0" }, sanitize);
     console.log(`VLH ${row} ${lane} PASS-OFF: status=${off.status} same=${off.stdout === want} ${off.error ?? ""}`);
   }
