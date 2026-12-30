@@ -4104,7 +4104,7 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
         icn = bn != NULL ? bn : "";
       }
       /* An instance of a class that extends Error: the stackless error form, with the class's own enumerable data members as the declared-field entries (the typed path
-       * renders those by type and passes them the same way). The runtime-owned slots (name, message, code) print from the ScrError prefix, and the compiler's % cells never. */
+       * renders those by type and passes them the same way). The runtime-owned slots (name, message, a stamped code) print from the ScrError prefix, and the compiler's % cells never. */
       /* The header is Node's own, constructor name included: a subclass that kept the default name prints `Class [Error]: msg` (scr_insp_error_x reads the class
        * name off the vtable, which every module with an Error subclass stamps). */
       if (scr_dyn_objinst_error_rooted(d)) {
@@ -4113,7 +4113,9 @@ ScrStr *scr_insp_dyn(ScrDyn *d, double recurse, double depth) {
         for (size_t mi = 0; mi < nm; mi++) {
           const ScrDynClassMember *m = scr_dyn_objinst_member_at(d, mi);
           if (m->get == NULL || m->enumerable == 0 || m->name[0] == '%' || m->name[0] == '#') continue;
-          if ((m->len == 4 && memcmp(m->name, "name", 4) == 0) || (m->len == 7 && memcmp(m->name, "message", 7) == 0) || (m->len == 4 && memcmp(m->name, "code", 4) == 0)) continue;
+          if ((m->len == 4 && memcmp(m->name, "name", 4) == 0) || (m->len == 7 && memcmp(m->name, "message", 7) == 0)) continue;
+          /* a `code` on the runtime slot prints from there; one in a field of its own (not a plain string) is a member like the others */
+          if (m->len == 4 && memcmp(m->name, "code", 4) == 0 && ((ScrError *)d->v.inst.o)->code != NULL) continue;
           ScrDyn *mv = m->get(d->v.inst.o); /* +1 */
           if (mv == NULL) { free(xb.data); return scr_str_new("", 0); } /* the getter threw */
           if ((m->enumerable == 2 && mv->kind == SCR_DYN_UNDEF) || (m->enumerable == 4 && scr_dyn_is_absent(mv))) { scr_dyn_release(mv); continue; }
