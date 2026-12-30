@@ -450,6 +450,8 @@ export interface CcOptions {
   wrapWatch?: boolean;
   /** A loop reuses an earlier call result (ir/call-reuse.ts): the dyn call door compiles in (-DSCR_CALLREUSE) with scr_callreuse.c. */
   callReuse?: boolean;
+  /** A loop copies the bytes of an earlier writer call (ir/byte-copy.ts): links scr_bytecopy.c. */
+  byteCopy?: boolean;
   /** The program clones an emitter (moduleUsesEmitterFork): listener tables are objects two emitters can share (-DSCR_EE_SHARED). */
   eeShared?: boolean;
   /** The program may ask util.inspect / util.format for colors (moduleUsesInspColors): compiles the stylize paths in (-DSCR_INSP_COLORS). */
@@ -2206,6 +2208,8 @@ export interface LibArchiveOptions {
   wrapWatch?: boolean;
   /** A loop reuses an earlier call result (ir/call-reuse.ts): the dyn call door compiles in (-DSCR_CALLREUSE) with scr_callreuse.c. */
   callReuse?: boolean;
+  /** A loop copies the bytes of an earlier writer call (ir/byte-copy.ts): links scr_bytecopy.c. */
+  byteCopy?: boolean;
   /** The program clones an emitter (moduleUsesEmitterFork): listener tables are objects two emitters can share (-DSCR_EE_SHARED). */
   eeShared?: boolean;
   /** The program may ask util.inspect / util.format for colors (moduleUsesInspColors): compiles the stylize paths in (-DSCR_INSP_COLORS). */
@@ -3056,6 +3060,7 @@ export async function compileC(opts: CcOptions): Promise<void> {
     ...(opts.dynExt ? [rt(join(rtDir, "scr_dyn_ext.c"))] : []),
     ...(opts.dynOim ? [rt(join(rtDir, "scr_dyn_oim.c"))] : []),
     ...(opts.callReuse ? [rt(join(rtDir, "scr_callreuse.c"))] : []),
+    ...(opts.byteCopy ? [rt(join(rtDir, "scr_bytecopy.c"))] : []),
     ...(opts.bufferVal ? [rt(join(rtDir, "scr_buffer_val.c"))] : []),
     ...(opts.bytesOwn ? [rt(join(rtDir, "scr_bytes_own.c"))] : []),
     ...(opts.dc ? [rt(join(rtDir, "scr_dc.c"))] : []),

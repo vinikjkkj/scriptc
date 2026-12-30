@@ -1937,6 +1937,13 @@ export class CEmitter {
     // function of the program and not of emission order. Emitted here,
     // with the RC table, for the same reason — the bodies it names are
     // all prototyped by now.
+    // The writers a byte copy accepts (ir/byte-copy.ts), prototyped by now.
+    const copy = this.mod.byteCopy;
+    if (copy !== undefined) {
+      const owns = copy.fns.map((r, i) => (r.own === null ? null : `static const SCR_STR_LIT(${Buffer.byteLength(r.own) + 1}) sc_bc_own${i} = { SCR_STR_IMMORTAL, ${Buffer.byteLength(r.own)}, ${Buffer.byteLength(r.own)}u, ${cStringLiteral(Buffer.from(r.own, "utf8"))} };`));
+      out.push(...owns.filter((l): l is string => l !== null));
+      out.push(`static const ScrBcFn sc_bc_tbl[] = {`, ...copy.fns.map((r, i) => `  { (const void *)&${this.callTargetC(r.name)}, ${r.own === null ? "NULL" : `(const ScrStr *)&sc_bc_own${i}`}, ${r.flags}ull },`), `};`);
+    }
     // The bodies a reused callee may run (ir/call-reuse.ts), prototyped by now.
     const reuse = this.mod.callReuse;
     if (reuse !== undefined && reuse.fns.length > 0) {
@@ -2007,6 +2014,7 @@ export class CEmitter {
       // The dyn view of the EventEmitter API (a boxed emitter instance's on/emit/... members).
       ...(dynClassDescSyms.length > 0 && moduleUsesEmitter(this.mod) ? [`  scr_dyn_ee_install();`] : []),
       ...(this.emitterBoxesListeners ? [`  scr_nonerr_unhandled_fn = &scr_insp_unhandled_nonerr;`] : []),
+      ...(copy === undefined ? [] : [`  scr_bc_set_table(sc_bc_tbl, ${copy.fns.length}, ${copy.mode});`]),
       ...(reuse === undefined ? [] : [reuse.fns.length > 0 ? `  scr_cr_set_table(sc_cr_tbl, ${reuse.fns.length}, ${reuse.audit});` : `  scr_cr_set_table(NULL, 0, ${reuse.audit});`]),
       ...(fnNameRows.length > 0
         ? [`  scr_fn_names_install(sc_fn_name_tbl, sizeof sc_fn_name_tbl / sizeof sc_fn_name_tbl[0]);`]
