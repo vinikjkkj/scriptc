@@ -1625,6 +1625,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "cr.arg": "scr_cr_arg",
   "cr.obj": "scr_cr_obj",
   "cr.field": "scr_cr_field",
+  "cr.on": "scr_cr_on",
   "cr.find": "scr_cr_find",
   "cr.hit": "scr_cr_hit",
   "cr.enter": "scr_cr_enter",

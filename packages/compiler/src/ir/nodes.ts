@@ -4251,7 +4251,7 @@ export type IrLibFn =
    * did not participate: Node's undefined)? Pointer identity; total, borrows. */
   | "str.isAbsent"
   // The reuse of an earlier call result (ir/call-reuse.ts, runtime scr_callreuse.c).
-  | "cr.new" | "cr.begin" | "cr.arg" | "cr.obj" | "cr.field" | "cr.find" | "cr.hit" | "cr.enter" | "cr.leave" | "cr.mark" | "cr.audit" | "cr.store" | "cr.end" | "cr.door"
+  | "cr.new" | "cr.begin" | "cr.arg" | "cr.obj" | "cr.field" | "cr.on" | "cr.find" | "cr.hit" | "cr.enter" | "cr.leave" | "cr.mark" | "cr.audit" | "cr.store" | "cr.end" | "cr.door"
   /** The WHATWG base64 globals (scr_string.c), Node-global since v16.
    * Arguments are borrowed dyn values — WebIDL ToString runs in the
    * runtime over the dyn kind (String(null) is "null": the html spec's

@@ -8022,6 +8022,7 @@ void scr_cr_begin(ScrDyn *c);
 void scr_cr_arg(ScrDyn *c, ScrDyn *v);
 void scr_cr_obj(ScrDyn *c, ScrDyn *v);
 void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name);
+double scr_cr_on(ScrDyn *c);
 double scr_cr_find(ScrDyn *c);
 ScrDyn *scr_cr_hit(ScrDyn *c, double e);
 void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe);

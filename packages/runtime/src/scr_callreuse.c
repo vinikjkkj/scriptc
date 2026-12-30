@@ -278,6 +278,14 @@ static void cr_count(ScrCrState *s, uint32_t hit) {
   s->seen = s->hits = 0;
 }
 
+/* Asked before the key: false while the loop passes calls without looking. */
+double scr_cr_on(ScrDyn *c) {
+  ScrCrState *s = cr_state(c);
+  if (s->skip == 0) return 1.0;
+  s->skip--;
+  return 0.0;
+}
+
 double scr_cr_find(ScrDyn *c) {
   ScrCrState *s = cr_state(c);
   cr_n_find++;
@@ -286,10 +294,6 @@ double scr_cr_find(ScrDyn *c) {
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
   s->call_audit = cr_audit_n;
-  if (s->skip != 0) {
-    s->skip--;
-    return -1.0;
-  }
   if (s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;

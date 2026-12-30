@@ -602,15 +602,21 @@ function rewrite(site: Site, id: number): void {
   const width = site.keys.reduce((n, f) => n + (f === null ? 1 : 1 + f.length), 0);
 
   const before: IrStmt[] = args.map((l, i) => decl(l, site.call.args[i]!));
-  before.push(call("cr.begin", [ref(cache)], VOID, loc));
+  // asked before anything of the key is built: a loop in a pause costs this question and the branch, then makes the plain call
+  const on = local("on", F64);
+  const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc }) as IrExpr;
+  const looking: IrExpr = { kind: "bin", op: ">", left: ref(on), right: num(0), type: BOOL, loc } as IrExpr;
+  before.push(decl(on, lib("cr.on", [ref(cache)], F64, loc)), decl(index, num(-1)));
+  const key: IrStmt[] = [call("cr.begin", [ref(cache)], VOID, loc)];
   site.keys.forEach((fields, i) => {
-    if (fields === null) before.push(call("cr.arg", [ref(cache), boxedDyn(ref(args[i]!))], VOID, loc));
+    if (fields === null) key.push(call("cr.arg", [ref(cache), boxedDyn(ref(args[i]!))], VOID, loc));
     else {
-      before.push(call("cr.obj", [ref(cache), ref(args[i]!)], VOID, loc));
-      for (const f of fields) before.push(call("cr.field", [ref(cache), ref(args[i]!), text(f)], VOID, loc));
+      key.push(call("cr.obj", [ref(cache), ref(args[i]!)], VOID, loc));
+      for (const f of fields) key.push(call("cr.field", [ref(cache), ref(args[i]!), text(f)], VOID, loc));
     }
   });
-  before.push(decl(index, lib("cr.find", [ref(cache)], F64, loc)));
+  key.push({ kind: "assign", localId: index.id, value: lib("cr.find", [ref(cache)], F64, loc), loc });
+  before.push({ kind: "if", cond: looking, then: key, else_: null, loc });
   before.push(decl(result, null));
 
   const storing = (value: IrExpr): IrStmt => {
@@ -623,7 +629,7 @@ function rewrite(site: Site, id: number): void {
   const unsafe = `\u0001${[...site.unsafe].sort().join("\u0001")}\u0001`;
   const missed: IrStmt[] = [
     { kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc },
-    call("cr.store", [ref(cache), ref(result), text(unsafe)], VOID, loc),
+    { kind: "if", cond: looking, then: [call("cr.store", [ref(cache), ref(result), text(unsafe)], VOID, loc)], else_: null, loc },
     storing(ref(result)),
   ];
   const hit: IrExpr = { kind: "bin", op: ">=", left: ref(index), right: { kind: "numLit", value: 0, type: F64, loc }, type: BOOL, loc } as IrExpr;

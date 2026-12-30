@@ -4908,6 +4908,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_cr_new(${arg(0)})`);
           case "cr.hit":
             return finish(`scr_cr_hit(${arg(0)}, ${arg(1)})`);
+          case "cr.on":
+            return finish(`scr_cr_on(${arg(0)})`);
           case "cr.find":
             return finish(`scr_cr_find(${arg(0)})`);
           case "cr.enter":

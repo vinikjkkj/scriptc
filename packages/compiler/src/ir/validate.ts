@@ -380,6 +380,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "cr.arg": { argTypes: [DYN, DYN], result: VOID },
   "cr.obj": { argTypes: [DYN, DYN], result: VOID },
   "cr.field": { argTypes: [DYN, DYN, STRING], result: VOID },
+  "cr.on": { argTypes: [DYN], result: F64 },
   "cr.find": { argTypes: [DYN], result: F64 },
   "cr.hit": { argTypes: [DYN, F64], result: DYN },
   "cr.enter": { argTypes: [], result: F64 },
