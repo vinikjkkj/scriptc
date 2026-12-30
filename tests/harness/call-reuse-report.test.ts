@@ -140,6 +140,7 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
   console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
   if (audit === "plant") {
+    console.log(`PLANT ${row} ${backend} status=${own.status} signal=${own.signal} ${/scriptc callreuse audit: .*/.exec(own.stderr)?.[0] ?? "no audit line"}`);
     expect(own.stderr).toMatch(/callreuse audit: a body entered without a door: \S*%lean/);
     expect(own.status).not.toBe(0);
     return 0;
