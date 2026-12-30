@@ -8,7 +8,7 @@ import { createRequire } from 'node:module'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { smapsAt } from './smapsat.mjs'
-import { rotated, sample as meas, map as emap, faults, drop, report } from './ordermeas.mjs'
+import { rotated, sample as meas, map as emap, faults, drop, report, codePages } from './ordermeas.mjs'
 
 const exe = process.argv[2]!
 const OUT = resolve(process.argv[3] ?? '.')
@@ -159,13 +159,15 @@ async function run(arm: string) {
         let n = 0, from = 0, fp: Promise<void> | null = null
         const winS2 = control ? 50 : GAP >= 5000 ? 150 : 100
         const a = meas(app.pid!)
-        const timer = control ? null : setInterval(() => { r.traffic.push(emap(app.pid!, exeOf)) }, 5000)
+        const pages: number[][] = []
+        const timer = control ? null : setInterval(() => { r.traffic.push(emap(app.pid!, exeOf)); if (process.env.LAB_PAGES) pages.push(codePages(app.pid!, exeOf)) }, 5000)
         if (control) fp = faults(app.pid!, exeOf, OUT, bpfS, () => { counting = true; from = n }).then((c: any) => { counting = false; r.bpf = c; r.msgs = n - from })
         const before = inbound
         firstContact = 0
         const end = performance.now() + winS2 * 1000
         while (performance.now() < end) { await (DIR === 'send' ? send(100 + n, false) : recv(100 + n)); n++; await sleep(GAP) }
         if (timer) clearInterval(timer)
+        if (pages.length) writeFileSync(`${OUT}/pages-${arm}-${REP}.json`, JSON.stringify(pages))
         const b = meas(app.pid!)
         if (!control) Object.assign(r, { msgs: n, sched: b.sched - a.sched, minflt: b.minflt - a.minflt, majflt: b.majflt - a.majflt, peak: b.hwm })
         if (fp) await fp

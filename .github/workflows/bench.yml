@@ -406,6 +406,12 @@ jobs:
           LAB_DIR: ${{ matrix.dir }}
           LAB_KIND: ${{ matrix.kind }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
+      - name: Which functions hold the resident code
+        if: ${{ contains(inputs.extra_env, 'LAB_PAGES') }}
+        run: |
+          set -eu
+          o=bench-work/out/cand; n=zapo-rest-mysql-${{ inputs.backend }}
+          python3 -I benchsrc/tests/bench/harness/tiers.py bench-work/result ${{ matrix.rep }} "$o/$n-ordered.bin" "$o/$n-rec.bin" bench-work/artifacts/order.txt bench-work/artifacts/order-rec.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

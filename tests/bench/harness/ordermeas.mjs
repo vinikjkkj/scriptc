@@ -16,6 +16,19 @@ export function sample(pid) {
 export function map(pid, exe) {
   try { return Object.fromEntries(smapsAt(pid, basename(exe)).split(' ').map((x) => x.split('=')).map(([k, v]) => [k, Number(v)])) } catch { return null }
 }
+// the file offsets of the executable's mapped code pages (LAB): bit 63 of /proc/<pid>/pagemap
+export function codePages(pid, exe) {
+  const out = [], name = basename(exe), fd = openSync(`/proc/${pid}/pagemap`, 'r')
+  for (const l of readFileSync(`/proc/${pid}/maps`, 'utf8').split('\n')) {
+    const m = l.match(/^([0-9a-f]+)-([0-9a-f]+) ..x. ([0-9a-f]+) \S+ \S+\s+(.*)$/)
+    if (!m || !m[4].endsWith(name)) continue
+    const lo = parseInt(m[1], 16), n = (parseInt(m[2], 16) - lo) / 4096, buf = Buffer.alloc(n * 8)
+    readSync(fd, buf, 0, n * 8, (lo / 4096) * 8)
+    for (let i = 0; i < n; i++) if (buf[i * 8 + 7] & 0x80) out.push(parseInt(m[3], 16) + i * 4096)
+  }
+  closeSync(fd)
+  return out
+}
 const BPF = `kprobe:handle_mm_fault /pid == $1/ { $v = (struct vm_area_struct *)arg0; $f = $v->vm_file; $fl = $v->vm_flags; $n = $f == 0 ? "anon" : str($f->f_path.dentry->d_name.name); @n[$n, $fl & 4, $fl & 2] = count(); if ($fl & 4) { @a[$n, arg1] = count(); } }
 BEGIN { printf("@@BPF begin\\n"); }
 interval:s:SECS { exit(); }
