@@ -4903,6 +4903,13 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_encode_uri(${arg(0)})`);
           case "str.isAbsent":
             return finish(`scr_str_is_absent(${arg(0)})`);
+          // The bytes of an earlier writer call copied (ir/byte-copy.ts). Operands borrowed.
+          case "bc.new":
+            return finish(`scr_bc_new()`);
+          case "bc.try":
+            return finish(`scr_bc_try(${args.map((a) => a.name).join(", ")})`);
+          case "bc.keep":
+            return stmt(`scr_bc_keep(${args.map((a) => a.name).join(", ")})`);
           // The reuse of an earlier call result (ir/call-reuse.ts). Operands borrowed.
           case "cr.new":
             return finish(`scr_cr_new(${arg(0)})`);

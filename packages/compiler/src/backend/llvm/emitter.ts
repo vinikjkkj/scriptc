@@ -1620,6 +1620,9 @@ const LIB_FN_SYMS: Record<string, string> = {
   // zero-argument form always throws ERR_MISSING_ARGS.
   "str.encodeUri": "scr_encode_uri",
   "str.isAbsent": "scr_str_is_absent",
+  "bc.new": "scr_bc_new",
+  "bc.try": "scr_bc_try",
+  "bc.keep": "scr_bc_keep",
   "cr.new": "scr_cr_new",
   "cr.begin": "scr_cr_begin",
   "cr.arg": "scr_cr_arg",
@@ -3277,6 +3280,19 @@ export class LlEmitter {
         ``,
       );
     }
+    // The writers a byte copy accepts (ir/byte-copy.ts).
+    const copy = this.mod.byteCopy;
+    if (copy !== undefined) {
+      const hex = (b: number): string => `\\${b.toString(16).padStart(2, "0").toUpperCase()}`;
+      const rows = copy.fns.map((r, i) => {
+        if (r.own !== null) {
+          const bytes = Buffer.from(r.own, "utf8");
+          out.push(`@sc_bc_own${i} = internal constant { i32, i32, i32, [${bytes.length + 1} x i8] } { i32 -1, i32 ${bytes.length}, i32 ${bytes.length}, [${bytes.length + 1} x i8] c"${[...bytes].map(hex).join("")}\\00" }`);
+        }
+        return `{ ptr, ptr, i64 } { ptr @${this.callTarget(r.name)}, ptr ${r.own === null ? "null" : `@sc_bc_own${i}`}, i64 ${r.flags} }`;
+      });
+      out.push(`declare void @scr_bc_set_table(ptr, i64, i32)`, `@sc_bc_tbl = internal constant [${rows.length} x { ptr, ptr, i64 }] [${rows.join(", ")}]`, ``);
+    }
     // The bodies a reused callee may run (ir/call-reuse.ts).
     const reuse = this.mod.callReuse;
     if (reuse !== undefined) {
@@ -3407,6 +3423,7 @@ export class LlEmitter {
       ...(moduleUsesDynClass(this.mod) ? [`  call void @scr_dyn_class_install()`] : []),
       ...(dynClassDescSyms.length > 0 && moduleUsesEmitter(this.mod) ? [`  call void @scr_dyn_ee_install()`] : []),
       ...(this.emitterBoxesListeners ? [`  store ptr @scr_insp_unhandled_nonerr, ptr @scr_nonerr_unhandled_fn`] : []),
+      ...(copy === undefined ? [] : [`  call void @scr_bc_set_table(ptr @sc_bc_tbl, i64 ${copy.fns.length}, i32 ${copy.mode})`]),
       ...(reuse === undefined ? [] : [`  call void @scr_cr_set_table(ptr @sc_cr_tbl, i64 ${reuse.fns.length}, i32 ${reuse.audit})`]),
       ...(fnNameRows.length > 0
         ? [`  call void @scr_fn_names_install(ptr @sc_fn_name_tbl, i64 ${fnNameRows.length})`]

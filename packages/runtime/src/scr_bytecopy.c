@@ -1,0 +1,219 @@
+/* A LOOP THAT COPIES THE BYTES OF AN EARLIER WRITER CALL (ir/byte-copy.ts). Compiled only for a program with such a site.
+ *
+ * The site keeps a window in one dyn array local: [0] the state (bytes), then per way the writer and the value of a recorded turn. A turn whose
+ * writer (code and captured values), value and length equal a recorded one appends the recorded bytes and advances the position; any other turn
+ * makes the call. The compiler's summary of the accepted writers is what makes the bytes a function of that key and nothing else. The window
+ * holds its own copy of the bytes, so nothing the program does to the buffer can change what is copied. */
+#include "scr_runtime.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define BC_WAYS 8u
+#define BC_MAX 64u   /* bytes of one turn; a longer one is never recorded */
+#define BC_GIVE_UP 16u /* misses in a row after which this activation stops looking */
+
+typedef struct {
+  const void *fn;
+  uint64_t vbits, lbits;
+  uint32_t n;
+  uint8_t vkind, lkind;
+  uint8_t bytes[BC_MAX];
+} BcWay;
+
+typedef struct {
+  BcWay way[BC_WAYS];
+  BcWay key; /* the turn in flight */
+  const ScrBytes *dest;
+  size_t at;
+  uint32_t next, run, pending;
+  int32_t audit_way; /* audit: the way this turn hit, -1 none */
+} BcState;
+
+static const ScrBcFn *bc_fns;
+static size_t bc_nfns;
+/* 0 copy, 1 audit: a hit still makes the call and the two byte runs are compared, 2 the same with one wrong byte planted */
+static int bc_mode, bc_planted;
+static unsigned long long bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared;
+static const char *bc_stats_to;
+
+static void bc_stats(void) {
+  FILE *o = strchr(bc_stats_to, '/') == NULL ? stderr : fopen(bc_stats_to, "w");
+  if (o == NULL) return;
+  fprintf(o, "scriptc bytecopy: try=%llu hit=%llu keep=%llu off=%llu compared=%llu\n", bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared);
+  if (o != stderr) fclose(o);
+}
+
+void scr_bc_set_table(const ScrBcFn *tab, size_t n, int mode) {
+  bc_fns = tab;
+  bc_nfns = n;
+  bc_mode = mode;
+  bc_stats_to = getenv("SCRIPTC_BYTECOPY_STATS");
+  if (bc_stats_to != NULL) atexit(bc_stats);
+}
+
+static BcState *bc_state(const ScrDyn *w) { return (BcState *)(void *)w->v.arr.items[0]->v.bytes->data; }
+
+static void bc_set(ScrDyn *w, size_t i, ScrDyn *v) {
+  ScrDyn *old = w->v.arr.items[i];
+  w->v.arr.items[i] = scr_dyn_retain(v);
+  scr_dyn_release(old);
+}
+
+ScrDyn *scr_bc_new(void) {
+  ScrDyn *w = scr_dyn_new_arr();
+  ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(BcState));
+  scr_dyn_arr_push(w, scr_dyn_new_bytes_ref(b));
+  scr_bytes_release(b);
+  /* one writer and one value per way, and one of each for the turn in flight */
+  for (size_t i = 0; i < 2u * (BC_WAYS + 1u); i++) scr_dyn_arr_push(w, scr_dyn_retain(scr_dyn_undefined()));
+  memset(bc_state(w), 0, sizeof(BcState));
+  return w;
+}
+
+/* kind and bits of an operand that is compared by value; false = not a key */
+static bool bc_operand(const ScrDyn *v, uint8_t *kind, uint64_t *bits) {
+  *kind = (uint8_t)v->kind;
+  *bits = 0;
+  switch (v->kind) {
+  case SCR_DYN_NULL:
+  case SCR_DYN_UNDEF:
+  case SCR_DYN_STR: return true;
+  case SCR_DYN_BOOL: *bits = v->v.b ? 1u : 0u; return true;
+  case SCR_DYN_NUM: memcpy(bits, &v->v.num, 8); return true;
+  default: return false;
+  }
+}
+
+static bool bc_same(const ScrDyn *a, const ScrDyn *b) {
+  uint8_t ak, bk;
+  uint64_t ax, bx;
+  if (!bc_operand(a, &ak, &ax) || !bc_operand(b, &bk, &bx) || ak != bk || ax != bx) return false;
+  return a->kind != SCR_DYN_STR || scr_str_eq_marker(a->v.str, b->v.str);
+}
+
+/* the capture i of a closure, NULL when it is not held by value as a dyn */
+static const ScrDyn *bc_capture(const ScrClosure *c, size_t i) {
+  const ScrBox *slot = c->caps[i];
+  return scr_cap_tag(slot) == SCR_CAP_TAG_DYN ? (const ScrDyn *)((uintptr_t)slot & ~(uintptr_t)7) : NULL;
+}
+
+/* two closures of one body that write the same bytes: every captured value equal */
+static bool bc_same_writer(const ScrDyn *a, const ScrDyn *b) {
+  const ScrClosure *x = scr_dyn_fn_clo(a), *y = scr_dyn_fn_clo(b);
+  if (x == y) return true;
+  const size_t n = scr_closure_ncaps(x);
+  if (x->fn != y->fn || scr_closure_ncaps(y) != n) return false;
+  for (size_t i = 0; i < n; i++) {
+    const ScrDyn *p = bc_capture(x, i), *q = bc_capture(y, i);
+    if (p == NULL || q == NULL || !bc_same(p, q)) return false;
+  }
+  return true;
+}
+
+static const ScrBcFn *bc_lookup(const void *fn) {
+  for (size_t i = 0; i < bc_nfns; i++)
+    if (bc_fns[i].fn == fn) return &bc_fns[i];
+  return NULL;
+}
+
+/* a plain Buffer of its own with no own member, and an integer position in it */
+static bool bc_dest(const ScrDyn *buf, const ScrDyn *off, ScrBytes **bytes, size_t *at) {
+  if (buf->kind != SCR_DYN_BYTES || off->kind != SCR_DYN_NUM) return false;
+  ScrBytes *y = buf->v.bytes;
+  if (scr_bytes_own_of(y) != NULL || y->flavor == SCR_BF_DATAVIEW || !(buf->buffer || y->flavor == SCR_BF_BUFFER)) return false;
+  const double v = off->v.num;
+  if (!(v >= 0 && v <= (double)y->len && (double)(size_t)v == v)) return false;
+  *bytes = y;
+  *at = (size_t)v;
+  return true;
+}
+
+/* The turn is `writer.call(self, value, len)` with the position `off` in `buf`. Answers the position after the copy, or -1: make the call. */
+double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDyn *self, ScrDyn *buf, ScrDyn *off) {
+  BcState *s = bc_state(win);
+  s->pending = 0;
+  s->audit_way = -1;
+  if (s->run >= BC_GIVE_UP) return -1.0;
+  bc_n_try++;
+  if (writer->kind != SCR_DYN_FUNC) return -1.0;
+  const ScrClosure *c = scr_dyn_fn_clo(writer);
+  if ((c->w & 3u) != 0) return -1.0; /* own properties (an own `call` among them), a prototype or an adapter */
+  const ScrBcFn *f = bc_lookup(c->fn);
+  if (f == NULL) return -1.0;
+  BcWay *k = &s->key;
+  if (!bc_operand(value, &k->vkind, &k->vbits) || !bc_operand(len, &k->lkind, &k->lbits)) return -1.0;
+  /* a store that may write less than it advances: only a string whose UTF-8 length is the advance */
+  if ((f->flags & SCR_BC_LIMITED) != 0 &&
+      !(value->kind == SCR_DYN_STR && (len->kind == SCR_DYN_UNDEF || (len->kind == SCR_DYN_NUM && len->v.num == (double)value->v.str->len))))
+    return -1.0;
+  for (size_t i = 0; i < scr_closure_ncaps(c); i++) {
+    const ScrDyn *p = bc_capture(c, i);
+    uint8_t pk;
+    uint64_t px;
+    if (p == NULL || !bc_operand(p, &pk, &px)) return -1.0;
+  }
+  /* a method the body names on its receiver, resolved by the runtime: an own member would replace it */
+  if (f->own != NULL && scr_dyn_has_own(self, f->own)) return -1.0;
+  ScrBytes *y;
+  size_t at;
+  if (!bc_dest(buf, off, &y, &at)) return -1.0;
+  k->fn = c->fn;
+  for (size_t i = 0; i < BC_WAYS; i++) {
+    const BcWay *w = &s->way[i];
+    if (w->n == 0 || w->fn != k->fn || w->vkind != k->vkind || w->lkind != k->lkind || w->vbits != k->vbits || w->lbits != k->lbits) continue;
+    if (!bc_same_writer(win->v.arr.items[1u + 2u * i], writer)) continue;
+    if (k->vkind == SCR_DYN_STR && !scr_str_eq_marker(win->v.arr.items[2u + 2u * i]->v.str, value->v.str)) continue;
+    if (at + w->n > y->len) break;
+    s->run = 0;
+    bc_n_hit++;
+    if (bc_mode != 0) { /* audit: the call is made, scr_bc_keep compares */
+      s->audit_way = (int32_t)i;
+      s->dest = y;
+      s->at = at;
+      return -1.0;
+    }
+    memcpy((uint8_t *)y->data + at, w->bytes, w->n);
+    return (double)(at + w->n);
+  }
+  if (++s->run == BC_GIVE_UP) bc_n_off++;
+  bc_set(win, 1u + 2u * BC_WAYS, writer);
+  bc_set(win, 2u + 2u * BC_WAYS, value);
+  s->dest = y;
+  s->at = at;
+  s->pending = 1;
+  return -1.0;
+}
+
+/* The call of a turn scr_bc_try declined returned without throwing: `buf` and `off` as they are now. */
+void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off) {
+  BcState *s = bc_state(win);
+  ScrBytes *y;
+  size_t end;
+  if (s->audit_way >= 0) {
+    BcWay *w = &s->way[s->audit_way];
+    s->audit_way = -1;
+    bc_n_compared++;
+    if (!bc_dest(buf, off, &y, &end) || y != s->dest || end != s->at + w->n || memcmp((const uint8_t *)y->data + s->at, w->bytes, w->n) != 0) {
+      fprintf(stderr, "scriptc bytecopy audit: a copied turn differs from the call (position %zu, %u bytes)\n", s->at, w->n);
+      abort();
+    }
+    return;
+  }
+  if (!s->pending) return;
+  s->pending = 0;
+  if (!bc_dest(buf, off, &y, &end) || y != s->dest || end <= s->at || end - s->at > BC_MAX) return;
+  const size_t i = s->next;
+  s->next = (uint32_t)((i + 1u) % BC_WAYS);
+  BcWay *w = &s->way[i];
+  *w = s->key;
+  w->n = (uint32_t)(end - s->at);
+  memcpy(w->bytes, (const uint8_t *)y->data + s->at, w->n);
+  if (bc_mode == 2 && !bc_planted) {
+    w->bytes[0] ^= 1u;
+    bc_planted = 1;
+  }
+  bc_set(win, 1u + 2u * i, win->v.arr.items[1u + 2u * BC_WAYS]);
+  bc_set(win, 2u + 2u * i, win->v.arr.items[2u + 2u * BC_WAYS]);
+  bc_n_keep++;
+}

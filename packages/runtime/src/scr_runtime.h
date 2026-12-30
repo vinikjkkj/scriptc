@@ -7997,6 +7997,20 @@ ScrDyn *scr_dyn_apply(const ScrDyn *d, const ScrDyn *args, const char *what);
  * BORROWED; the result is owned (+1), or NULL with the exception pending.
  */
 ScrDyn *scr_dyn_thunk_apply(ScrClosure *clo, ScrDynThunk thunk, const ScrDyn *args);
+/* scr_bytecopy.c (linked only for a program with a site of ir/byte-copy.ts). The table names the accepted writer bodies: `own` is a member the
+ * body looks up on its receiver at run time (an own member of that name refuses the turn), LIMITED marks a store that may write less than it
+ * advances. */
+#define SCR_BC_LIMITED 1u
+typedef struct {
+  const void *fn;
+  const ScrStr *own;
+  uint64_t flags;
+} ScrBcFn;
+void scr_bc_set_table(const ScrBcFn *tab, size_t n, int mode);
+ScrDyn *scr_bc_new(void);
+double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDyn *self, ScrDyn *buf, ScrDyn *off);
+void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off);
+
 /* scr_callreuse.c (linked and compiled only for a program with a rewritten loop). The entries of the table are the function bodies of the program that a reused callee may run: MARKS bodies bump the
  * epoch before anything off the list, PURE bodies write no capture (the captures named by `dynmask` must hold primitives). */
 #define SCR_CR_MARKS 1u
