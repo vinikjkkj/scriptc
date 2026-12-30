@@ -1,0 +1,55 @@
+/* LAB (cpucore): at the head of each turn of Execute.toPacket's two loops, is items[i] the SAME object as items[i-P], P in 1..8? Counts only. */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+#include "scr_runtime.h"
+#include <fcntl.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+/* per loop, 32 slots: 0 statements, 1 turns, 2 equal at some P, 3..10 equal at P=1..8, 11 runs, 12 turns in runs, 13..20 runs by length, 21..28 their turns, 29 not an array */
+static uint64_t lab_dummy[64], *lab_c = lab_dummy;
+static int lab_ready;
+static size_t lab_p[2], lab_len[2];
+static void lab_init(void) {
+  const char *f = getenv("LAB_CNT");
+  char path[4096];
+  lab_ready = 1;
+  if (f && snprintf(path, sizeof path, "%s.c", f) < (int)sizeof path) {
+    int fd = open(path, O_RDWR | O_CREAT, 0644);
+    if (fd >= 0 && ftruncate(fd, 512) == 0) { void *p = mmap(NULL, 512, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (p != MAP_FAILED) lab_c = p; }
+    if (fd >= 0) close(fd);
+  }
+}
+static void lab_end(int l) {
+  size_t n = lab_len[l];
+  if (n == 0) return;
+  uint64_t *s = lab_c + 32 * l;
+  int b = n == 1 ? 0 : n == 2 ? 1 : n <= 4 ? 2 : n <= 8 ? 3 : n <= 16 ? 4 : n <= 64 ? 5 : n <= 256 ? 6 : 7;
+  s[11]++; s[12] += n; s[13 + b]++; s[21 + b] += n;
+  lab_len[l] = 0;
+}
+void lab_count(int l, ScrDyn **allp, double *ip, ScrDyn **totalp) {
+  if (!lab_ready) lab_init();
+  uint64_t *s = lab_c + 32 * l;
+  ScrDyn *all = *allp, *tot = *totalp;
+  size_t i = (size_t)*ip;
+  if (i == 0) { lab_len[l] = 0; s[0]++; }
+  s[1]++;
+  if (all->kind != SCR_DYN_ARR || all->static_copy || tot->kind != SCR_DYN_NUM) { s[29]++; return; }
+  ScrDyn **a = all->v.arr.items;
+  size_t total = (size_t)tot->v.num;
+  if (total > all->v.arr.len) total = all->v.arr.len;
+  if (i >= total) return;
+  int any = 0;
+  size_t first = 0;
+  for (size_t P = 1; P <= 8 && P <= i; P++)
+    if (a[i] != NULL && a[i] == a[i - P]) { s[2 + P]++; any = 1; if (!first) first = P; }
+  if (any) {
+    s[2]++;
+    if (lab_len[l] && lab_p[l] <= i && a[i] == a[i - lab_p[l]]) lab_len[l]++;
+    else { lab_end(l); lab_p[l] = first; lab_len[l] = 1; }
+  } else lab_end(l);
+  if (i == total - 1) lab_end(l);
+}

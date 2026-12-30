@@ -36,7 +36,7 @@ lab_arms() {
   [ -f "$ll" ] || { echo "no kept LLVM IR: $ll"; return 1; }
   mkdir -p /tmp/lab-keep; cp "$k" "$ll" /tmp/lab-keep/
   ( cd "$cwd" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$plain" ) || return 1
-  for a in m b v vv pb pv; do
+  for a in ${LAB_ARMLIST:-m b v vv pb pv}; do
     cp /tmp/lab-keep/* "$dir"/; rm -f "$dir/lab.c"
     python3 -I "$BENCH_DIR/harness/labll.py" "$dir" $a || return 1
     ( cd "$cwd" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" ) || return 1
@@ -58,7 +58,19 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
     ls -l "$o"; exit 0
   fi
   bin=$o/zapo-rest-mysql-$BACKEND.bin; for f in "$o"/*.bin; do cp "$f" "$f.cp" && mv "$f.cp" "$f"; done; chmod +x "$bin" "$o"/arm-*.bin
-  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}
+python3 -I - "$BENCH_WORK/result" <<'PY'
+import glob, struct, sys
+for f in glob.glob(sys.argv[1] + "/cnt-*.c"):
+    v = struct.unpack("<64Q", open(f, "rb").read()[:512])
+    for L, name in ((0, "types"), (1, "values")):
+        s = v[L * 32:L * 32 + 32]
+        pct = lambda x: "%.1f%%" % (100.0 * x / s[1]) if s[1] else "-"
+        print("COUNT %s statements=%d turns=%d turns/statement=%.1f notarray=%d" % (name, s[0], s[1], s[1] / max(s[0], 1), s[29]))
+        print("COUNT %s equal-any-P=%d (%s) by P1..8: %s" % (name, s[2], pct(s[2]), " ".join(pct(x) for x in s[3:11])))
+        print("COUNT %s runs=%d mean=%.1f by length 1,2,3-4,5-8,9-16,17-64,65-256,257+: runs %s | turns %s" % (name, s[11], s[12] / max(s[11], 1), list(s[13:21]), list(s[21:29])))
+PY
+  exit $rc
 fi
 if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
@@ -71,7 +83,19 @@ if [ -n "${PACE:-}" ]; then
     ls -l "$o"; exit 0
   fi
   bin=$o/messaging-$store-$BACKEND.bin; for f in "$o"/*.bin; do cp "$f" "$f.cp" && mv "$f.cp" "$f"; done; chmod +x "$bin" "$o"/arm-*.bin
-  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}
+python3 -I - "$BENCH_WORK/result" <<'PY'
+import glob, struct, sys
+for f in glob.glob(sys.argv[1] + "/cnt-*.c"):
+    v = struct.unpack("<64Q", open(f, "rb").read()[:512])
+    for L, name in ((0, "types"), (1, "values")):
+        s = v[L * 32:L * 32 + 32]
+        pct = lambda x: "%.1f%%" % (100.0 * x / s[1]) if s[1] else "-"
+        print("COUNT %s statements=%d turns=%d turns/statement=%.1f notarray=%d" % (name, s[0], s[1], s[1] / max(s[0], 1), s[29]))
+        print("COUNT %s equal-any-P=%d (%s) by P1..8: %s" % (name, s[2], pct(s[2]), " ".join(pct(x) for x in s[3:11])))
+        print("COUNT %s runs=%d mean=%.1f by length 1,2,3-4,5-8,9-16,17-64,65-256,257+: runs %s | turns %s" % (name, s[11], s[12] / max(s[11], 1), list(s[13:21]), list(s[21:29])))
+PY
+  exit $rc
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
 if [ -n "${DRAIN:-}" ]; then

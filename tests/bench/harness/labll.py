@@ -8,7 +8,7 @@
 import glob, json, re, sys
 
 ROOT, ARM = sys.argv[1], sys.argv[2]
-assert ARM in ("m", "b", "v", "vv", "pb", "pv")
+assert ARM in ("m", "b", "v", "vv", "pb", "pv", "c")
 B, V, PROOF = ARM in ("b", "pb"), ARM in ("v", "vv", "pv"), ARM in ("pb", "pv")
 
 keep = glob.glob(ROOT + "/*.keep.json")
@@ -24,6 +24,27 @@ def sym(rx):
     return m[0]
 
 TP = sym(r"sc_f__x25__x25_m\d+_Execute_toPacket_x25_raw\$b")
+if ARM == "c":
+    # cpucore: count only, on the loops as the build left them: element pointers equal to the one P turns back
+    h = re.search(r"^define [^\n]*@\"?%s\"?\([^\n]*\n" % re.escape(TP), t, re.M)
+    a, z = h.end(), t.index("\n}\n", h.end()) + 3
+    body = t[a:z]
+    for n, var in enumerate(("i_5", "i_6")):
+        m = re.search(r"\n(loop\.c\d+):\n  %%t\d+ = load double, ptr %%sc_l_%s\n(?:  [^\n]*\n|exc\.[\w.]+:\n)*?  br i1 %%t\d+, label %%(loop\.b\d+), label" % var, body)
+        assert m, "loop %s" % var
+        b = m[2]
+        assert "%%%s ]" % b not in body, "phi names %s" % b
+        code = "%s:\n  call void @lab_count(i32 %d, ptr %%sc_l_allParams_0, ptr %%sc_l_%s, ptr %%sc_l_totalParams_0)\n" % (b, n, var)
+        body, k1 = re.subn(r"(?<=\n)%s:[^\n]*\n" % re.escape(b), lambda _: code, body)
+        assert k1 == 1, "head of " + var
+    t = t[:a] + body + t[z:] + "\ndeclare void @lab_count(i32, ptr, ptr, ptr)\n"
+    open(llp, "w", encoding="utf-8", errors="surrogateescape", newline="").write(t)
+    c = open(__file__.replace("labll.py", "labcount.c.in"), encoding="utf-8").read()
+    open(ROOT + "/lab.c", "w", encoding="utf-8").write(c)
+    k["parts"] = ["lab.c"]
+    json.dump(k, open(keep[0], "w"))
+    print("labll c: counting in %s of %s" % (TP, k["program"]))
+    sys.exit(0)
 PARAM = sym(r"sc_f__x25_m\d+_toParameter_x25_0\$b")
 pm = re.match(r"sc_f__x25__x25_(m\d+)_", TP)[1]
 pk = re.search(r"^define [^\n]*@\"?sc_f__x25__x25_(m\d+)_Packet_writeInt8_x25_0\$b\"?\(", t, re.M)[1]

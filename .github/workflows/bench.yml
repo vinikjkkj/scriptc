@@ -110,7 +110,7 @@ jobs:
     name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -206,17 +206,15 @@ jobs:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build, crash]
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
+        rep: [1]
         gap: ["1000"]
         dir: [send]
         kind: [patch]
-        include:
-          - { program: "${{ inputs.programs }}", rep: 1, gap: "1000", dir: send, kind: proof }
     services:
       redis:
         image: redis:8
