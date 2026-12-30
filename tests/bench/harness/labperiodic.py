@@ -5,7 +5,7 @@
 #   m   the pass as a compiler could emit it
 #   p   the proof: every statement is built with reuse and then without, the two packets compared byte by byte, the plain one is sent
 # Env of a patched binary: LAB_CNT=<file> counters, LAB_MEMO=0 off, LAB_PLANT=1 a deliberate defect (numbers match by kind alone).
-import glob, re, sys
+import glob, json, os, re, sys
 
 ROOT, ARM = sys.argv[1], sys.argv[2]
 assert ARM in ("m", "p")
@@ -113,7 +113,7 @@ def one(pat):
     assert len(r) == 1, "%s: %s" % (pat, r)
     return r[0]
 
-llf, icu = one("*.ll"), one("*.icu.c")
+llf = one("*.ll")
 text = open(llf, encoding="utf-8", errors="surrogateescape", newline="").read()
 DEF = re.compile(r"^define internal ptr @(sc_f__x25__x25_m\d+_Execute_toPacket_x25_raw\$b)\(ptr %p_sc_l_this_0\)[^\n]*\n", re.M)
 hits = list(DEF.finditer(text))
@@ -178,8 +178,10 @@ define ptr @lab_get(ptr %o, ptr %k) #0 {
 """
 text = text[:d.start()] + head + body + wrap + extra + text[end:]
 open(llf, "w", encoding="utf-8", errors="surrogateescape", newline="").write(text)
-t = open(icu, encoding="utf-8", errors="surrogateescape", newline="").read()
-if "lab helpers" not in t:
-    t = "#ifndef _DEFAULT_SOURCE\n#define _DEFAULT_SOURCE 1\n#endif\n" + t + HELP
-open(icu, "w", encoding="utf-8", errors="surrogateescape", newline="").write(t)
+open(ROOT + "/lab_periodic.c", "w", newline="").write("#ifndef _DEFAULT_SOURCE\n#define _DEFAULT_SOURCE 1\n#endif\n" + HELP)
+kf = one("*.keep.json")
+k = json.load(open(kf))
+if "lab_periodic.c" not in k["parts"]:
+    k["parts"].append("lab_periodic.c")
+json.dump(k, open(kf, "w"))
 print("labperiodic %s: %s in %s, index %s" % (ARM, name, llf.rsplit("/", 1)[-1], idx))
