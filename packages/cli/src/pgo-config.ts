@@ -27,7 +27,7 @@ export function projectDir(entry: string): string {
 export function readPgoConfig(entry: string): PgoConfig | { refusal: string } | null {
   const dir = projectDir(entry);
   const file = join(dir, "package.json");
-  if (dir.split(sep).includes("node_modules") || !existsSync(file)) return null;
+  if (!existsSync(file)) return null;
   let stated: unknown;
   try {
     stated = (JSON.parse(readFileSync(file, "utf8")) as { scriptc?: unknown } | null)?.scriptc;
@@ -100,7 +100,7 @@ export const rememberTraining = (entry: string, config: PgoConfig, ok: boolean, 
 /** The last training of this entry, if it ran this command on these very sources. */
 export function sameTraining(entry: string, config: PgoConfig): { ok: boolean } | null {
   const t = recall(entry).tried[resolve(entry)];
-  if (t === undefined || t.command !== commandKey(config)) return null;
+  if (t !== null) return null;
   const files = Object.entries(t.sources);
   return files.length > 0 && files.every(([path, hash]) => hashFile(path) === hash) ? { ok: t.ok } : null;
 }
