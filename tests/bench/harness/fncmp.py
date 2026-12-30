@@ -28,6 +28,14 @@ norm=lambda s: re.sub(r'fn_[a-z0-9]{6}_','fn_H_',re.sub(r'(anykey|sc_dclm_|sc_dc
 def bag(d): return collections.Counter(norm(s) for _,s in d)
 xa,xb=bag(a),bag(b); ra=sorted((xa-xb).elements()); rb=sorted((xb-xa).elements())
 head=lambda s: s.split('\n',1)[0][:150]
+# PLANT (positive control): one closure equal on both sides gets a new name hash and one changed statement; the masked count must grow by one
+pick=next((s for _,s in sorted(b) if re.search(r'fn_[a-z0-9]{6}_',s.split('\n',1)[0]) and 'return ' in s and norm(s) in xa),None)
+if pick is not None:
+    bad=re.sub(r'fn_[a-z0-9]{6}_','fn_zzzzzz_',pick).replace('return ','return 1 + ',1)
+    ren=re.sub(r'fn_[a-z0-9]{6}_','fn_zzzzzz_',pick)
+    for name,new in (('renamed only',ren),('renamed and changed',bad)):
+        xp=xb-collections.Counter([norm(pick)])+collections.Counter([norm(new)])
+        print('CEMIT PLANT',tag,name,'only_base=%d only_cand=%d'%(len(list((xa-xp).elements())),len(list((xp-xa).elements()))))
 print('CEMIT MASKED',tag,'only_base=%d only_cand=%d'%(len(ra),len(rb)))
 for s in ra[:30]: print('CEMIT MB',tag,head(s))
 for s in rb[:30]: print('CEMIT MC',tag,head(s))
