@@ -1,7 +1,6 @@
 /* LAB ONLY (typecount, never landed). Included at the end of scr_json.c. */
-#include <pthread.h>
-#include <signal.h>
-#include <unistd.h>
+#include <errno.h>
+#include <time.h>
 #define TC_SITES (1u << 18)
 #define TC_FNS (1u << 17)
 #define TC_WAYS 8
@@ -38,7 +37,10 @@ static void tc_dump(void) {
   char tmp[1024];
   snprintf(tmp, sizeof tmp, "%s.tmp", tc_path);
   FILE *f = fopen(tmp, "w");
-  if (f == NULL) return;
+  if (f == NULL) {
+    fprintf(stderr, "[tc] cannot open %s: %s\n", tmp, strerror(errno));
+    return;
+  }
   for (uint32_t i = 0; i < TC_SITES; i++) {
     const TcSite *s = &tc_sites[i];
     if (s->total == 0) continue;
@@ -66,14 +68,17 @@ static void tc_dump(void) {
   fprintf(f, "T inside %llu %llu %llu %llu\n", (unsigned long long)tc_dead_inside[0], (unsigned long long)tc_dead_inside[1], (unsigned long long)tc_dead_inside[2], (unsigned long long)tc_dead_inside[3]);
   fprintf(f, "T mismatch %llu nomaker %llu keygets %llu mapdrop %llu\n", (unsigned long long)tc_mismatch, (unsigned long long)tc_nomaker, (unsigned long long)tc_keygets, (unsigned long long)tc_mapdrop);
   fclose(f);
-  rename(tmp, tc_path);
+  if (rename(tmp, tc_path) != 0) fprintf(stderr, "[tc] rename failed: %s\n", strerror(errno));
 }
-static void *tc_writer(void *unused) {
-  sigset_t all;
-  sigfillset(&all);
-  pthread_sigmask(SIG_BLOCK, &all, NULL);
-  for (;;) { sleep(1); tc_dump(); }
-  return unused;
+/* dumped from the counting path itself, at most once a second */
+static uint32_t tc_ev;
+static time_t tc_last;
+static void tc_tick(void) {
+  if ((++tc_ev & 0x3FFF) != 0) return;
+  const time_t now = time(NULL);
+  if (now == tc_last) return;
+  tc_last = now;
+  tc_dump();
 }
 static void tc_init(void) {
   if (tc_sites != NULL) return;
@@ -83,9 +88,7 @@ static void tc_init(void) {
   tc_cyg = calloc(1 << 16, sizeof *tc_cyg);
   tc_path = getenv("SCR_TC_OUT");
   if (tc_path != NULL) {
-    pthread_t t;
-    pthread_create(&t, NULL, tc_writer, NULL);
-    pthread_detach(t);
+    fprintf(stderr, "[tc] counting to %s\n", tc_path);
     atexit(tc_dump);
   }
 }
@@ -119,6 +122,7 @@ static uint32_t tc_desc(const ScrDyn *v, uint64_t *ord, uint64_t *set) {
 }
 static void tc_note(uint32_t site, uint32_t tag, uint64_t ord, uint64_t set) {
   TcSite *s = &tc_sites[site];
+  tc_tick();
   s->total++;
   for (int k = 0; k < TC_WAYS; k++) {
     if (s->w[k].n == 0) { s->w[k].tag = tag; s->w[k].ord = ord; s->w[k].set = set; }

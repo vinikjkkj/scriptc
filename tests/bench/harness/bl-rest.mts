@@ -59,7 +59,7 @@ async function run(arm: string) {
     const app = node ? spawn(process.execPath, [...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), join(APPDIR, 'zapo-rest-mysql.ts')], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] }) : spawn(cg ? 'valgrind' : bin, cg ? ['--tool=callgrind', '--instr-atstart=no', `--callgrind-out-file=${cgOut}`, bin] : [], { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
     let perf: any = null
     const mark = async (end: boolean) => {
-        if (TC) { await sleep(2200); copyFileSync(tcOut, `${tcOut}.${end ? 'end' : 'start'}`) }
+        if (TC) { await sleep(2200); try { copyFileSync(tcOut, `${tcOut}.${end ? 'end' : 'start'}`) } catch (e: any) { console.log(`[tc] snapshot ${end ? 'end' : 'start'}: ${e.message}; dir=${readdirSync(OUT).join(' ')}`) } }
         else if (!end) { perf = spawn('perf', ['record', '-F', '1999', '-p', String(app.pid), '-o', `${OUT}/perf-${arm}.data`], { stdio: 'ignore' }); await sleep(500) }
         else { const done = new Promise((r) => perf.on('exit', r)); perf.kill('SIGINT'); await done }
     }
@@ -73,6 +73,7 @@ async function run(arm: string) {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
                 if (flooding && l.startsWith('[') && !l.startsWith('[lib')) { const k = l.split(' ').slice(0, 2).join(' ').slice(0, 40); tags[k] = (tags[k] ?? 0) + 1 }
+                if (l.startsWith('[tc]')) console.log(l)
                 if (l.startsWith('[textdrop]')) { if (flooding && l.startsWith('[textdrop] drop')) drops++; continue }
                 if (/frame handler queue is full/.test(l)) full++
                 tail = (tail + l + '\n').slice(-4000)

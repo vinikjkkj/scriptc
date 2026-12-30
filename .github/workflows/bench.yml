@@ -153,7 +153,7 @@ jobs:
           export LAB_BACKLOG=2000 LAB_WARM_FRAMES=2000 LAB_N=6000 LAB_PACE_N=120
           rc=0
           for arm in backlog pace-send pace-recv; do
-            ( cd "$TREE" && LAB_ARMS=$arm REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server node --import tsx "$BENCH_DIR/harness/bl-rest.mts" unused "$BENCH_WORK/result" ) 2>&1 | grep -v '^\[qd\]' | tail -8 | cut -c1-900
+            ( cd "$TREE" && LAB_ARMS=$arm REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server node --import tsx "$BENCH_DIR/harness/bl-rest.mts" unused "$BENCH_WORK/result" ) 2>&1 | grep -E '^(F |PACE |\[tc\]|INVALID|UNCAUGHT)' | cut -c1-700 | head -20
             [ ${PIPESTATUS[0]} = 0 ] || rc=1
           done
           mkdir -p results
