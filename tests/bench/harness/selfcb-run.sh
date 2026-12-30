@@ -12,7 +12,20 @@ W
   chmod +x "$d/$1"
 }
 arm main "$GITHUB_WORKSPACE/main.bin"; arm cand "$GITHUB_WORKSPACE/cand.bin"; arm main2 "$GITHUB_WORKSPACE/main.bin"
-if [ "$cell" = holder ]; then
+if [ "$cell" = rule ] || [ "$cell" = rulesend ]; then
+  # main | the candidate with the rule never applied | the candidate | main again; every one of the 24 orders once over 24 repetitions
+  arms4=(base test all base2); perms=()
+  for a in 0 1 2 3; do for b in 0 1 2 3; do for c in 0 1 2 3; do for e in 0 1 2 3; do
+    [ $a != $b ] && [ $a != $c ] && [ $a != $e ] && [ $b != $c ] && [ $b != $e ] && [ $c != $e ] && perms+=("${arms4[$a]},${arms4[$b]},${arms4[$c]},${arms4[$e]}")
+  done; done; done; done
+  dir=recv; [ "$cell" = rulesend ] && dir=send
+  bash "$here/mkbench.sh" redis messaging; "$BENCH_NODE" "$here/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-redis"
+  export LAB_DIR=$dir LAB_GAP=1000 LAB_KIND=final LAB_WIN=360 LAB_NOCTL=1 LAB_ORDER=fixed BASE_BIN=$d/main.bin SCR_SELFCB_STAT=1 LAB_ARMS=${perms[$(( (REP - 1) % 24 ))]}
+  timeout 2700 "$BENCH_NODE" "$here/pace.mjs" messaging-redis "$d/cand.bin" "$r" > run.txt 2>&1; echo "pace rc=$? order=$LAB_ARMS"
+  grep -a '^RUN\|^SELF\|^ENC\|^DB\|INVALID\|^SEEN' run.txt | cut -c1-400
+  grep -q '^SELF all: groups=[1-9]' run.txt || { echo "REACH FAILED: the rule freed nothing in the candidate arm"; exit 1; }
+  exit 0
+elif [ "$cell" = holder ]; then
   bash "$here/mkbench.sh" redis messaging; "$BENCH_NODE" "$here/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-redis"
   export LAB_DIR=recv LAB_GAP=1000 LAB_KIND=final LAB_WIN=120 LAB_NOCTL=1 LAB_ORDER=fixed BASE_BIN=$d/main.bin LAB_ARMS=base,all
   timeout 1500 "$BENCH_NODE" "$here/pace.mjs" messaging-redis "$d/cand.bin" "$r" > run.txt 2>&1; echo "pace rc=$?"

@@ -20,6 +20,7 @@ const FULL = 'all,gap,gap2,one,one2,none'
 const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node', final: 'base,all,base2,node' }
 ENVS.base2 = {} // the base binary once more: the spread of the same program
 ENVS.base = {} // the base compiler's binary, built beside this one
+ENVS.test = { SCR_SELFCB: '0' } // LAB: this binary with the self-held test run and its rule never applied
 if (process.env.LAB_KIND === 'd') ENVS.gap.SCR_LAB_QD_TRACE = '1'
 // kind 'first' is the control of the established chat: a new contact per message
 if (KIND === 'burst') process.env.LAB_BURST = '5'
@@ -60,6 +61,8 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
         if (q && cur) ((r.qd[cur] ??= { event: [], cluster: [] })[q[1]]).push(Number(q[2]))
         continue
       }
+      const s = l.match(/^\[selfcb\] groups=(\d+)/)
+      if (s) { r.selfcb = Number(s[1]); continue }
       const c = l.match(/^\[cycpass\] visits=(\d+) freed=(\d+)/) // the passes that fall INSIDE the paced window
       if (c) { if (cur === 'pace') { r.cyc ??= { passes: 0, visits: 0, freed: 0 }; r.cyc.passes++; r.cyc.visits += Number(c[1]); r.cyc.freed += Number(c[2]) } continue }
       const m = l.match(/^\[(heaptrim\] window|romdrop|textdrop|idlecollect)/)
@@ -98,6 +101,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
     const a = w[0], b = w[w.length - 1], n = b.msgs
     console.log(`RUN ${arm}${stats ? ' [control]' : ''}: exit=${code} msgs=${n} sched=${(b.sched - a.sched).toFixed(0)}ms user=${b.user - a.user} sys=${b.sys - a.sys} minflt=${b.minflt - a.minflt} ctx=${b.ctxv - a.ctxv}+${b.ctxn - a.ctxn} per-msg=${((b.sched - a.sched) / n).toFixed(2)}ms rss=${Math.round(w.reduce((s, x) => s + x.rss, 0) / w.length)}kB hwm0=${r.windows.idle?.[0]?.hwm}kB quiet2s5=${r.quiet}kB silent=${r.windows.after?.at(-1)?.rss}kB peak=${(r.windows.after?.at(-1) ?? b).hwm}kB lines=${JSON.stringify(r.lines)}`)
     const tag = `${arm}${stats ? ' [control]' : ''}`
+    console.log(`SELF ${tag}: groups=${r.selfcb ?? 0}`)
     if (r.cyc) console.log(`PASS ${tag}: msgs=${n} passes=${r.cyc.passes} visits=${r.cyc.visits} freed=${r.cyc.freed}`)
     const d = (k) => (r.enc.end?.[k] ?? 0) - (r.enc.begin?.[k] ?? 0)
     const first = d('sent_pkmsg') + d('recv_pkmsg'), plain = d('sent_msg') + d('recv_msg')

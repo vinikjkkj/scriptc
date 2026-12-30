@@ -21,6 +21,9 @@ on:
       hold:
         required: false
         default: ''
+      selfcb:
+        required: false
+        default: ''
       bin_run:
         required: false
         default: ''
@@ -52,7 +55,7 @@ jobs:
             tests/perf/clientbench/transport
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ (inputs.selfcb != '' && matrix.side == 'main') && inputs.base || inputs.target }}
           path: wt
       - uses: pnpm/action-setup@v4
         with:
@@ -79,6 +82,8 @@ jobs:
         env:
           LAB_CHECK: ${{ inputs.check }}
           LAB_HOLD: ${{ inputs.hold }}
+          LAB_SELFCB: ${{ inputs.selfcb }}
+          SCRIPTC_SELFCB: ${{ (inputs.selfcb != '' && matrix.side == 'cand') && '1' || '' }}
         run: bash tests/bench/harness/selfcb-build.sh ${{ matrix.side }}
       - uses: actions/upload-artifact@v4
         if: inputs.check == ''
@@ -91,7 +96,7 @@ jobs:
     if: ${{ !cancelled() && inputs.check == '' && needs.build.result != 'failure' }}
     name: ${{ matrix.cell }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:

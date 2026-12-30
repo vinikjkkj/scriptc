@@ -5,6 +5,15 @@ here=$(cd "$(dirname "$0")" && pwd); . "$here/env.sh"; side=$1
 export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js EXTRA_ARGS=--keep-c SCRIPTC_PROF_CFLAGS=-DSCR_CYC_PASS_STAT
 o=$BENCH_WORK/out/cand; mkdir -p "$o"; log=$GITHUB_WORKSPACE/patch.log; : > "$log"
 [ -z "${LAB_HOLD:-}" ] || export SCRIPTC_PROF_CFLAGS="-DSCR_CYC_PASS_STAT -DSCR_LAB_HOLD -D_GNU_SOURCE -gline-tables-only -fno-omit-frame-pointer"
+if [ -n "${LAB_SELFCB:-}" ]; then
+  # the built rule: the shipped build of each side, LLVM, no counters and no patch
+  unset SCRIPTC_PROF_CFLAGS; export EXTRA_ARGS=
+  bash "$here/mkbench.sh" redis messaging; "$BENCH_NODE" "$here/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-redis"
+  bash "$here/build.sh" redis llvm "$o" plain || { grep -v warning: "$o"/*.log | tail -40; exit 1; }
+  cp "$o/messaging-redis-llvm.bin" "$GITHUB_WORKSPACE/prog.bin"; sha256sum "$GITHUB_WORKSPACE/prog.bin"; ls -l "$GITHUB_WORKSPACE/prog.bin"
+  echo "$side: call sites of the rule: $(objdump -d "$GITHUB_WORKSPACE/prog.bin" | grep -c 'call.*<scr_selfcb_free')"
+  exit 0
+fi
 if [ "$side" = cand ] || [ -n "${LAB_HOLD:-}" ]; then
   real=$(command -v clang); mkdir -p "$GITHUB_WORKSPACE/wrap"
   cat > "$GITHUB_WORKSPACE/wrap/clang" <<W
