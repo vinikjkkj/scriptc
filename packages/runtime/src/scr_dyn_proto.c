@@ -623,5 +623,20 @@ static bool proto_prim_instanceof(const ScrDyn *v, double which) {
   }
   return false;
 }
-static const ScrDynProtoOps proto_ops = { .wrapper_prim = proto_wrapper_prim, .intrinsic_member = proto_intrinsic_member, .is_intrinsic = proto_is_intrinsic, .key_get = proto_key_get, .construct_builtin = proto_construct_builtin, .builtin_fn_prototype = proto_builtin_fn_prototype, .wrapper_default_proto = proto_wrapper_default_proto, .prim_instanceof = proto_prim_instanceof };
+#ifdef SCR_CALLREUSE
+/* No program code has put a member on a prototype that a listed operation of a reused callee consults. */
+static bool proto_originals(void) {
+  ScrDyn *const list[] = {scr_dyn_object_prototype(), kind_protos[SCR_DYN_STR], kind_protos[SCR_DYN_NUM], kind_protos[SCR_DYN_BOOL], kind_protos[SCR_DYN_FUNC], kind_protos[SCR_DYN_ARR]};
+  for (size_t i = 0; i < sizeof list / sizeof list[0]; i++) {
+    const ScrDyn *p = list[i];
+    if (p != NULL && (p->v.obj.len != 0 || (p->v.obj.ext != NULL && p->v.obj.ext->hidden != NULL))) return false;
+  }
+  return true;
+}
+#endif
+static const ScrDynProtoOps proto_ops = {
+#ifdef SCR_CALLREUSE
+    .originals = proto_originals,
+#endif
+    .wrapper_prim = proto_wrapper_prim, .intrinsic_member = proto_intrinsic_member, .is_intrinsic = proto_is_intrinsic, .key_get = proto_key_get, .construct_builtin = proto_construct_builtin, .builtin_fn_prototype = proto_builtin_fn_prototype, .wrapper_default_proto = proto_wrapper_default_proto, .prim_instanceof = proto_prim_instanceof };
 __attribute__((constructor)) static void proto_install(void) { scr_dyn_proto_ops = &proto_ops; }

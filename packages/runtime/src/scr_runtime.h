@@ -2844,6 +2844,11 @@ extern void (*scr_closure_ctor_unlink)(ScrClosure *c, bool release);
 void scr_closure_static_teardown(ScrClosure *c);
 
 ScrClosure *scr_closure_new(void *fn, size_t ncaps); /* +1; caller fills caps with +1 box refs */
+#ifdef SCR_CALLREUSE
+#define SCR_CR_BORN 64u
+extern uint64_t scr_cr_births; /* closures made so far, and the latest of them (scr_callreuse.c) */
+extern const ScrClosure *scr_cr_born[SCR_CR_BORN];
+#endif
 
 /* A capture slot normally holds a counted ScrBox. A RUNTIME-made closure whose capture is one promise may hold the promise itself instead,
  * with bit 0 of the slot set (every promise is at least 8-byte aligned): the closure owns that +1 and drops it through the hook. Only the
@@ -6935,6 +6940,9 @@ typedef struct ScrDynProtoOps {
   const ScrDyn *(*wrapper_default_proto)(const ScrDyn *v);
   /* `v instanceof String|Number|Boolean` (which = 0 / 1 / 2): a wrapper of that kind, or an object whose chain reaches its prototype. */
   bool (*prim_instanceof)(const ScrDyn *v, double which);
+#ifdef SCR_CALLREUSE
+  bool (*originals)(void);
+#endif
 } ScrDynProtoOps;
 extern const ScrDynProtoOps *scr_dyn_proto_ops;
 void scr_dyn_make_immortal(ScrDyn *d);
@@ -7989,6 +7997,43 @@ ScrDyn *scr_dyn_apply(const ScrDyn *d, const ScrDyn *args, const char *what);
  * BORROWED; the result is owned (+1), or NULL with the exception pending.
  */
 ScrDyn *scr_dyn_thunk_apply(ScrClosure *clo, ScrDynThunk thunk, const ScrDyn *args);
+/* scr_callreuse.c (linked and compiled only for a program with a rewritten loop). The entries of the table are the function bodies of the program that a reused callee may run: MARKS bodies bump the
+ * epoch before anything off the list, PURE bodies write no capture (the captures named by `dynmask` must hold primitives). */
+#define SCR_CR_MARKS 1u
+#define SCR_CR_PURE 2u
+#define SCR_CR_ADAPTER 4u /* the lowerer's %fn.adapt: capture 0 is the function it stands for */
+typedef struct {
+  const void *fn;
+  uint64_t dynmask;
+  uint64_t flags;
+} ScrCrFn;
+extern uint64_t scr_cr_epoch;
+void scr_cr_engine_enter(void);
+void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh); /* SCRIPTC_CALLREUSE_AUDIT */
+extern bool scr_cr_watch; /* true only while a loop with a cache runs */
+void scr_cr_door(const ScrClosure *c);
+void scr_cr_audit(ScrStr *name);
+ScrClosure *scr_cr_door_fn(ScrClosure *c); /* the value of a callee about to be called, +1 */
+void scr_cr_set_table(const ScrCrFn *tab, size_t n, int audit);
+#ifdef SCR_CALLREUSE
+static inline bool scr_cr_builtins_original(void) {
+  /* A compiled program that replaces Buffer.byteLength, or another builtin reached as a direct call, is ignored today: the write has no
+   * record to test. Its repair must add the test here. */
+  return scr_dyn_proto_ops == NULL || scr_dyn_proto_ops->originals();
+}
+#endif
+double scr_cr_enter(void);
+void scr_cr_leave(double was);
+ScrDyn *scr_cr_new(double width);
+void scr_cr_begin(ScrDyn *c);
+void scr_cr_arg(ScrDyn *c, ScrDyn *v);
+void scr_cr_obj(ScrDyn *c, ScrDyn *v);
+void scr_cr_field(ScrDyn *c, ScrDyn *v, ScrStr *name);
+double scr_cr_on(ScrDyn *c);
+double scr_cr_find(ScrDyn *c);
+ScrDyn *scr_cr_hit(ScrDyn *c, double e);
+void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe);
+void scr_cr_end(ScrDyn *c);
 
 /* Path spine for dynCheck error messages — a compile-time-shaped linked
  * list the emitted builders stack-allocate per recursion level: `key`
