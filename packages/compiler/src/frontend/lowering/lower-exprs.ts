@@ -25741,6 +25741,15 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
       while (info && info.base) info = info.base;
       if (info?.def.name === "%Error") {
         if (key === "code") {
+          // A class that keeps `code` in a field of its own (not the runtime slot) has the property whatever the slot says: ask the instance.
+          const recvClass = recv.type.className;
+          const ownField = [...L.classes.values()].some(
+            (c) => c.decl !== null && c.def.fields.some((f) => f.name === "code") && c.def.fields[2]?.name !== "code" && L.isSubclassOf(c.def.name, recvClass),
+          );
+          if (ownField) {
+            const boxed = L.coerceToExpected(recv, DYN);
+            if (boxed.type.kind === "dyn") return { kind: "dynHasKey", key, value: boxed, type: BOOL, loc };
+          }
           const codeType = L.envValueType();
           if (codeType.kind !== "union") throw new Error("lowerer bug: error code type is not a union");
           const undefTag = L.armTag(codeType.unionId, UNDEFINED_T);

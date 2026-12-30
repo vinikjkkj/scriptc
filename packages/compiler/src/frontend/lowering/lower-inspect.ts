@@ -268,6 +268,21 @@ function symbolDescriptionSpelling(L: Lowerer, e: ts.Expression): string | null 
 /** The user-declared fields of an error class that Node prints as own enumerable properties: the layout carries the builtin base's slots too (name, message, code, the `%` cells),
  * which the runtime prints itself (or Node hides, like `name`), so those names are subtracted; #private fields are not properties at all. */
 function errorOwnFields(info: ClassInfo): { name: string; type: IrType }[] {
+  const extra = errorExtraFields(info);
+  if (info.builtinError || codeOnRuntimeSlot(info) || (extra.length > 0 && !errorFieldsPlain(info))) return extra;
+  // A `code` that is no plain string (`string | undefined`, `code?: string`, a number) has a field of its own: it prints from there, in declaration order.
+  const code = info.def.fields.find((f) => f.name === "code");
+  if (code === undefined || !errorFieldsPlain(info)) return extra;
+  return info.def.fields.filter((f) => f === code || extra.includes(f));
+}
+
+/** A class that declares `code: string` has it ON the runtime error's own code slot, third in the layout (lower-classes.ts routesErrorCode): the runtime prints it. */
+function codeOnRuntimeSlot(info: ClassInfo): boolean {
+  return info.def.fields[2]?.name === "code";
+}
+
+/** The declared fields beside `code`: what decides whether a class is renderable by type. */
+function errorExtraFields(info: ClassInfo): { name: string; type: IrType }[] {
   if (info.builtinError) return [];
   let b: ClassInfo | null = info;
   while (b !== null && !b.builtinError) b = b.base;
@@ -292,9 +307,9 @@ function errorFieldsPlain(info: ClassInfo): boolean {
 /** The error-hierarchy gate: `info`'s instances render through the runtime's name/message/code slots, plus (insp.errorx) the entries of the DECLARED fields the compiler renders
  * by type. A class with declared fields must have no subclass (the static type would hide a subclass's own fields), and a class without them only field-free subclasses. */
 function errorRenderable(info: ClassInfo): boolean {
-  const own = errorOwnFields(info);
+  const own = errorExtraFields(info);
   if (own.length > 0) return errorFieldsPlain(info) && info.subclasses.length === 0;
-  return info.subclasses.every((s) => errorOwnFields(s).length === 0 && errorRenderable(s));
+  return info.subclasses.every((s) => errorExtraFields(s).length === 0 && errorRenderable(s));
 }
 
 function isErrorClass(L: Lowerer, className: string): boolean {

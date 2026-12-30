@@ -786,7 +786,8 @@ bool dyn_cls_impl_err_has(const ScrDyn *d, const char *key, size_t key_len) {
       (key_len == 5 && memcmp(key, "stack", 5) == 0)) {
     return true;
   }
-  if (key_len == 4 && memcmp(key, "code", 4) == 0 && e->code != NULL) return true;
+  /* a stamped or assigned code, or a class's own `code` field (a member row), which exists whatever it holds */
+  if (key_len == 4 && memcmp(key, "code", 4) == 0 && (e->code != NULL || scr_dyn_objinst_member(d, "code", 4) != NULL)) return true;
   return e->props != NULL && e->props->kind == SCR_DYN_OBJ && scr_dyn_obj_key_present(e->props, key, key_len);
 }
 
