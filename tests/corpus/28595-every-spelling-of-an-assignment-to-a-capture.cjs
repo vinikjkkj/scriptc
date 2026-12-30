@@ -1,10 +1,10 @@
-function forOf(n) { return { f: () => { for (n of [n + 1]) {} return n } } }
-function forIn(n) { return { f: () => { const was = n; for (n in { a: 1 }) {} return String(was) + n } } }
-function destructured(n) { return { f: () => { [n] = [n + 1]; return n } } }
-function shorthand(n) { return { f: () => { ({ n } = { n: n + 1 }); return n } } }
-function compound(n) { return { f: () => { n += 1; return n } } }
-function logical(n) { return { f: () => { n ||= 1; n &&= n + 1; return n } } }
-function nested(n) { return { f: () => { const g = () => { n = n + 1 }; g(); return n } } }
+function forOf(n) { return { f: () => { for (n of [n + 1]) {} return n }, z: n } }
+function forIn(n) { return { f: () => { const was = n; for (n in { a: 1 }) {} return String(was) + n }, z: n } }
+function destructured(n) { return { f: () => { [n] = [n + 1]; return n }, z: n } }
+function shorthand(n) { return { f: () => { ({ n } = { n: n + 1 }); return n }, z: n } }
+function compound(n) { return { f: () => { n += 1; return n }, z: n } }
+function logical(n) { return { f: () => { n ||= 1; n &&= n + 1; return n }, z: n } }
+function nested(n) { return { f: () => { const g = () => { n = n + 1 }; g(); return n }, z: n } }
 function run(keys) {
   let t = ''
   const a0 = []

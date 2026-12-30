@@ -1,5 +1,5 @@
-function box(k) { const o = { c: k }; return { next: () => { o.c = o.c + 1; return o.c } } }
-function list(k) { const a = [k]; return { next: () => { a.push(a.length); return a.join('-') } } }
+function box(k) { const o = { c: k }; return { next: () => { o.c = o.c + 1; return o.c }, z: k } }
+function list(k) { const a = [k]; return { next: () => { a.push(a.length); return a.join("-") }, z: k } }
 function run(keys) {
   let t = ''
   const a = []
