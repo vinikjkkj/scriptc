@@ -138,6 +138,8 @@ export interface EarlyBuildCacheHit {
   cPathHeader: string | undefined;
   irPath: string | undefined;
   meta: EarlyBuildMetadata;
+  /** The files the frontend of the published build read. */
+  sources: string[];
 }
 
 export interface EarlyBuildCachePublish {
@@ -476,6 +478,7 @@ async function readEarlyBuildCacheUncounted(
       cPathHeader: undefined,
       irPath: undefined,
       meta: stamp.meta,
+      sources: stamp.frontend.probes.flatMap((p) => (p.op === "file" ? [p.path] : [])),
     };
     // Roles are positional by construction on publish: [TU, header?, parts…,
     // ir?]. The stamp records each artifact's role in its name.

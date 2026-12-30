@@ -236,7 +236,7 @@ export type CompileResult =
        * could be confirmed only by scanning the emitted C for the package's
        * symbols. */
       npmStatic?: NpmStaticStatus[];
-      /** The source files the frontend read; absent when a cache answered the build. */
+      /** The source files the frontend read, or, when the early cache answered, the ones recorded for the entry. */
       sources?: string[];
     }
   | { ok: false; diagnostics: ScrDiagnostic[]; sourceTexts: Map<string, string> };
@@ -1587,7 +1587,7 @@ async function compileTracked(
           opts.outDir,
         );
       }
-      return linkProgram(
+      const linked = await linkProgram(
         entryPath,
         opts,
         ffi,
@@ -1608,6 +1608,8 @@ async function compileTracked(
         // therefore loses its code frame; the message itself is unchanged.
         new Map(Object.entries(hit.meta.advisorySourceTexts)),
       );
+      // a hit ran no frontend: the sources are the ones recorded when the entry was built
+      return linked.ok ? { ...linked, sources: hit.sources } : linked;
     }
   }
 
