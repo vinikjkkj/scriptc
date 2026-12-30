@@ -118,8 +118,8 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   } else console.log(`RUN ${arm}: exit=${code} NO pace window`)
   return r
 }
-if (KIND === 'patch' || KIND === 'proof') for (const a of ['base', 'base2', 'm', 'b', 'v', 'vv', 'pb', 'pbplant', 'pv', 'pvplant', 'node']) ENVS[a] = {}
-const arms = KIND === 'patch' ? ['base', 'm', 'b', 'v', 'vv', 'base2', 'node'] : KIND === 'proof' ? ['pb', 'pbplant', 'pv', 'pvplant'] : (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
+if (KIND === 'patch' || KIND === 'proof') for (const a of ['base', 'base2', 'm', 'b', 'v', 'vv', 'pb', 'pbplant', 'pv', 'pvplant', 'b1', 'b1s', 'pb1', 'pb1plant', 'pb1s', 'pb1splant', 'node']) ENVS[a] = {}
+const arms = KIND === 'patch' ? ['base', 'b', 'v', 'b1', 'b1s', 'base2', 'node'] : KIND === 'proof' ? ['pb1', 'pb1plant', 'pb1s', 'pb1splant'] : (process.env.LAB_ARMS || SETS[KIND] || 'all,none,node').split(',')
 for (const a of arms) if (!ENVS[a]) { console.error(`unknown arm ${a}`); process.exit(2) }
 if (process.env.LAB_ONLY) arms.splice(0, arms.length, ...process.env.LAB_ONLY.split(','))
 const order = arms.map((_, i) => arms[(i + REP - 1) % arms.length])

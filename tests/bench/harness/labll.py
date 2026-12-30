@@ -8,8 +8,11 @@
 import glob, json, re, sys
 
 ROOT, ARM = sys.argv[1], sys.argv[2]
-assert ARM in ("m", "b", "v", "vv", "pb", "pv")
-B, V, PROOF = ARM in ("b", "pb"), ARM in ("v", "vv", "pv"), ARM in ("pb", "pv")
+assert ARM in ("m", "b", "v", "vv", "pb", "pv", "b1", "b1s", "pb1", "pb1s")
+# cpucore: b1 = b with every copy capped at ONE turn and the length-sum loop left alone; b1s = b1 plus that loop skipped as b does it
+CAP1 = ARM in ("b1", "b1s", "pb1", "pb1s")
+B, V, PROOF = ARM in ("b", "pb") or CAP1, ARM in ("v", "vv", "pv"), ARM in ("pb", "pv", "pb1", "pb1s")
+SUM = ARM in ("b", "pb", "b1s", "pb1s")
 
 keep = glob.glob(ROOT + "/*.keep.json")
 assert len(keep) == 1, keep
@@ -73,7 +76,7 @@ def at_head(var, fn, args, n):
     declare("declare zeroext i1 @%s(%s)" % (fn, ", ".join("ptr" for _ in args.split(","))))
 
 if B:
-    at_head("i_3", "lab_b_sum", "ptr %sc_l_allParams_0, ptr %sc_l_i_3, ptr %sc_l_totalParams_0, ptr %sc_l_length_0", 0)
+    if SUM: at_head("i_3", "lab_b_sum", "ptr %sc_l_allParams_0, ptr %sc_l_i_3, ptr %sc_l_totalParams_0, ptr %sc_l_length_0", 0)
     at_head("i_5", "lab_b_types", "ptr %sc_l_packet_0, ptr %sc_l_allParams_0, ptr %sc_l_i_5, ptr %sc_l_totalParams_0, ptr %sc_l_useQueryAttributes_0, ptr %sc_l_numParams_0", 1)
     at_head("i_6", "lab_b_values", "ptr %sc_l_packet_0, ptr %sc_l_allParams_0, ptr %sc_l_i_6, ptr %sc_l_totalParams_0", 2)
 
@@ -110,7 +113,7 @@ t += "\n" + "\n".join(decls) + "\n"
 open(llp, "w", encoding="utf-8", errors="surrogateescape", newline="").write(t)
 
 c = open(__file__.replace("labll.py", "lab.c.in"), encoding="utf-8").read()
-for a, b in (("@TP@", TP), ("@PARAM@", PARAM), ("@WI0@", WI0), ("@WI1@", WI1), ("@RELP@", RELP), ("@PROOF@", "1" if PROOF else "0")):
+for a, b in (("@TP@", TP), ("@PARAM@", PARAM), ("@WI0@", WI0), ("@WI1@", WI1), ("@RELP@", RELP), ("@PROOF@", "1" if PROOF else "0"), ("@CAP1@", "1" if CAP1 else "0")):
     c = c.replace(a, b)
 open(ROOT + "/lab.c", "w", encoding="utf-8").write(c)
 k["parts"] = ["lab.c"]

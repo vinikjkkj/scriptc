@@ -110,7 +110,7 @@ jobs:
     name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 180
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -206,7 +206,7 @@ jobs:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build, crash]
     runs-on: ubuntu-24.04
-    timeout-minutes: 80
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:

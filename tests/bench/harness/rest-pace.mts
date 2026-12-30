@@ -195,8 +195,8 @@ async function run(arm: string) {
 }
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
-const PATCH = ['base', 'm', 'b', 'v', 'vv', 'base2', 'node']
-const arms = KIND === 'patch' ? PATCH : KIND === 'proof' ? ['pb', 'pbplant', 'pv', 'pvplant'] : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
+const PATCH = ['base', 'b', 'v', 'b1', 'b1s', 'base2', 'node']
+const arms = KIND === 'patch' ? PATCH : KIND === 'proof' ? ['pb1', 'pb1plant', 'pb1s', 'pb1splant'] : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
 if (process.env.LAB_ONLY) arms.splice(0, arms.length, ...process.env.LAB_ONLY.split(','))
 const runs = []
 process.on('unhandledRejection', (e) => console.log(`unhandled: ${String(e).slice(0, 200)}`))

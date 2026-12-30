@@ -117,6 +117,22 @@ static size_t lab_copy(Pkt *p, ScrDyn *all, int h, size_t i, size_t total) {
   uint8_t *d; size_t len; double off;
   if (!lab_buf(p, &d, &len, &off)) { H->from = i + 1; return 0; }
   H->off[i & 7] = off;
+#if @CAP1@
+  /* b1: one compare finds the turn P back (same record), its bytes are copied, this turn alone is skipped; the history stays continuous */
+  if (all->kind != SCR_DYN_ARR || all->static_copy || total > all->v.arr.len || i >= total) return 0;
+  for (size_t Q = 1; Q <= 3; Q++) {
+    if (i < H->from + Q || all->v.arr.items[i] != all->v.arr.items[i - Q]) continue;
+    double a0 = H->off[(i - Q) & 7];
+    size_t L1 = (size_t)(H->off[(i - Q + 1) & 7] - a0);
+    if (off + (double)L1 > (double)len) return 0;
+    memmove(d + (size_t)off, d + (size_t)a0, L1);
+    if (lab_plant == 2 && !lab_planted && L1) { d[(size_t)off + L1 - 1] ^= 1; lab_planted = 1; }
+    lab_set_off(p, off + (double)L1);
+    lab_c[7] += 1;
+    return 1;
+  }
+  return 0;
+#endif
   size_t n = lab_find(all, i, H->from, total, &P);
   if (n == 0) return 0;
   double off0 = H->off[(i - P) & 7];

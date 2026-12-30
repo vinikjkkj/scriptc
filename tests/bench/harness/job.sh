@@ -36,7 +36,7 @@ lab_arms() {
   [ -f "$ll" ] || { echo "no kept LLVM IR: $ll"; return 1; }
   mkdir -p /tmp/lab-keep; cp "$k" "$ll" /tmp/lab-keep/
   ( cd "$cwd" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$plain" ) || return 1
-  for a in m b v vv pb pv; do
+  for a in b v b1 b1s pb1 pb1s; do
     cp /tmp/lab-keep/* "$dir"/; rm -f "$dir/lab.c"
     python3 -I "$BENCH_DIR/harness/labll.py" "$dir" $a || return 1
     ( cd "$cwd" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" ) || return 1
