@@ -21,7 +21,7 @@ const SIZE = Number(process.env.LAB_SIZE ?? 1)
 const W = Number(process.env.LAB_BACKLOG ?? 500)
 // codec arms: a fixed number of frames in every arm, the first WARM of them not measured
 const WARM = Number(process.env.LAB_WARM_FRAMES ?? 4000), N = Number(process.env.LAB_N ?? 16000)
-const BINS: Record<string, string> = { base: process.env.BASE_BIN!, base2: process.env.BASE_BIN!, a: process.env.A_BIN! }
+const BINS: Record<string, string> = Object.fromEntries(Object.keys(process.env).filter((k) => k.startsWith('BIN_')).map((k) => [k.slice(4), process.env[k]!]))
 const REP = Number(process.env.REP ?? 1)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const SLOW = process.env.LAB_ARMS!.includes('-cg') ? 20 : 1
@@ -50,7 +50,8 @@ async function run(arm: string) {
         const p = pipeline.clientPayload
         if (p?.kind === 'registration') { pairing?.(pipeline); pairing = null } else if (p?.kind === 'login') { loggedIn?.(pipeline); loggedIn = null }
     })
-    const env: NodeJS.ProcessEnv = { ...process.env, ...(arm === 'ours-quiet' ? OFF : {}), ...(arm === 'ours-stat' ? { SCR_TEXT_DROP_STAT: '1', SCR_HEAP_TRIM_STAT: '1' } : {}),
+    const statFile = `${OUT}/stat.${arm}`
+    const env: NodeJS.ProcessEnv = { ...process.env, BL_STAT: statFile, ...(arm === 'ours-quiet' ? OFF : {}), ...(arm === 'ours-stat' ? { SCR_TEXT_DROP_STAT: '1', SCR_HEAP_TRIM_STAT: '1' } : {}),
         ZAPO_REST_HOST: '127.0.0.1', ZAPO_REST_PORT: String(PORT), ZAPO_SESSION: 'drive', ZAPO_AUTOCONNECT: '0', ZAPO_REST_ALLOW_SHUTDOWN: '1',
         ZAPO_MYSQL_PORT: String(dbcfg.port), ZAPO_MYSQL_DATABASE: db,
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
@@ -191,6 +192,18 @@ async function run(arm: string) {
     for (let i = 0; i < 120 * SLOW && exited === null; i++) await sleep(250)
     if (exited === null) app.kill('SIGTERM') // our own child
     await server.stop().catch(() => {})
+    // what the run left in the database, for parity between arms
+    const rows: Record<string, number> = {}
+    try {
+        const q = await mysql.createConnection({ ...dbcfg, database: db })
+        const [t]: any = await q.query('SHOW TABLES')
+        for (const r of t) { const name = String(Object.values(r)[0]); const [c]: any = await q.query(`SELECT COUNT(*) AS n FROM \`${name}\``); rows[name] = Number(c[0].n) }
+        const [mc]: any = await q.query("SELECT COLUMN_NAME AS c, TABLE_NAME AS t FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = ? AND COLUMN_NAME = 'message_bytes'", [db])
+        for (const x of mc) { const [s]: any = await q.query(`SELECT SUM(LENGTH(message_bytes)) AS n FROM \`${x.t}\``); rows[`${x.t}.bytes`] = Number(s[0].n) }
+        await q.end()
+    } catch (e: any) { closed = closed || `parity query: ${e.message}` }
+    let stat = ''
+    try { stat = readFileSync(statFile, 'utf8').trim() } catch {}
     const ok = m !== null && full === 0 && !closed && handled === total && rx === total && (node || SIZE > 1 || encIn.recv_msg === total)
     if (cg && m) {
         let ir = 0
@@ -199,14 +212,14 @@ async function run(arm: string) {
             for (const l of readFileSync(join(OUT, f), 'utf8').split('\n')) if (l.startsWith('totals:')) ir += Number(l.split(/\s+/)[1])
             const a = spawnSync('callgrind_annotate', ['--threshold=100', join(OUT, f)], { encoding: 'utf8', maxBuffer: 1 << 28 })
             for (const l of (a.stdout ?? '').split('\n')) {
-                const r = /^\s*([\d,]+) \([^)]*\)\s+.*?:(scr_dyn_obj_\w+|scr_dyn_proto\w*|proto_\w+)\b/.exec(l)
+                const r = /^\s*([\d,]+) \([^)]*\)\s+.*?:([A-Za-z_][\w$']*)/.exec(l)
                 if (r) own[r[2]!] = (own[r[2]!] ?? 0) + Number(r[1]!.replace(/,/g, ''))
             }
         }
         m.irFrame = ir / m.frames
         m.ownIrFrame = Object.fromEntries(Object.entries(own).map(([k, v]) => [k, Math.round(v / m.frames)]))
     }
-    console.log('F ' + JSON.stringify({ program: 'rest', size: SIZE, backlog: W, rep: REP, arm, ok, exited, rx: handled, receipts: rx, pushed, blockedMs: blocked, queueFull: full, closed, drops: arm === 'ours-stat' ? drops : null, enc: encIn, ...(arm === 'ours-stat' ? { tags } : {}), ...(m ?? {}) }))
+    console.log('F ' + JSON.stringify({ program: 'rest', size: SIZE, backlog: W, rep: REP, arm, ok, exited, rx: handled, receipts: rx, pushed, blockedMs: blocked, queueFull: full, closed, rows, stat, drops: arm === 'ours-stat' ? drops : null, enc: encIn, ...(arm === 'ours-stat' ? { tags } : {}), ...(m ?? {}) }))
     if (!ok) { process.exitCode = 1; console.log(`INVALID arm=${arm} tail=${tail.slice(-800).replace(/\n/g, ' | ')}`); if (!perfArm) process.exitCode = 1 }
 }
 process.on('uncaughtException', (e) => { console.log(`UNCAUGHT ${e.message.slice(0, 200)}`) })

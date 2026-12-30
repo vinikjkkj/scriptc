@@ -10,7 +10,7 @@ const N = Number(process.env.LAB_N), W = Number(process.env.LAB_BACKLOG), REP = 
 const PA = Math.round(N * 0.2), PB = Math.round(N * 0.9)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const arms = process.env.LAB_ARMS.split(',')
-const order = REP % 2 ? arms : [...arms].reverse()
+const order = arms
 
 function sample(pid) {
   let ns = 0, threads = 0
@@ -39,13 +39,13 @@ async function inspector() {
 let bad = 0
 for (const arm of order) {
   if (spawnSync(NODE, [`${ROOT}/harness/resetdb.mjs`, 'memory'], { stdio: 'inherit' }).status !== 0) process.exit(3)
-  const node = arm.startsWith('node'), cg = arm === 'ours-cg', cov = arm === 'node-cov', perfArm = arm.includes('perf'), gc = arm === 'node-gc', plant = arm.includes('plant')
+  const node = arm.startsWith('node'), cg = arm.endsWith('-cg'), cov = arm === 'node-cov', perfArm = arm.includes('perf'), gc = arm === 'node-gc', plant = arm.includes('plant')
   const flood = `${WORK}/flood-${arm}.txt`
   rmSync(flood, { force: true })
   const env = { ...process.env, ZAPO_BENCH_STORE: 'memory', ZAPO_BENCH_JSON: '1', ZAPO_BENCH_VERBOSE: '1', ZAPO_BENCH_PREKEY_TIMEOUT_MS: '600000',
     LAB_CHAT: 'est', LAB_DIR: 'recv', LAB_IDLE_S: '0', LAB_AFTER_S: '0', LAB_WARM: '40', LAB_SETTLE_S: '5', LAB_WIN_S: '1800', LAB_GAP: '1800000', LAB_FLOOD_S: '1500', LAB_FLOOD_OUT: flood,
     LAB_FLOOD_N: String(N), LAB_TICK_MS: '50', LAB_START_DELAY_MS: '3000', ZAPO_BENCH_CONTACTS: '5', ZAPO_BENCH_SCENARIOS: 'send_1to1,recv_1to1',
-    LAB_BUSY: plant && !arm.endsWith('plant0') ? '20000' : '0', ...(arm === 'ours-count' ? { BL_COUNT_OUT: `${out}/reads.tsv` } : {}) }
+    LAB_BUSY: plant && !arm.endsWith('plant0') ? '20000' : '0', BL_STAT: `${out}/stat.${arm}` }
   const gcLog = []
   let cmd, args
   const bench = 'packages/fake-server/bench-messaging-memory/messaging.bench.ts'
@@ -53,7 +53,7 @@ for (const arm of order) {
     cmd = NODE
     args = ['--expose-gc', ...(perfArm ? ['--perf-basic-prof', '--interpreted-frames-native-stack'] : []), ...(cov ? ['--inspect=127.0.0.1:9229'] : []), ...(gc ? ['--trace-gc'] : []), '--import', 'tsx', bench]
   } else {
-    const bin = plant ? process.env.PLANT_BIN : arm === 'ours-a' ? process.env.CAND_BIN : arm === 'ours-count' ? process.env.COUNT_BIN : process.env.PLAIN_BIN
+    const bin = process.env[`BIN_${arm.replace(/-cg$/, '')}`]
     if (cg) { cmd = 'valgrind'; args = ['--tool=callgrind', '--instr-atstart=no', '--trace-children=no', `--callgrind-out-file=${WORK}/cg.out`, bin] }
     else { cmd = bin; args = [] }
   }
@@ -113,6 +113,7 @@ for (const arm of order) {
     insp.close()
   }
   if (cg) { spawnSync('callgrind_control', ['-i', 'off', String(p.pid)], { stdio: 'inherit' }); spawnSync('callgrind_control', ['-d', String(p.pid)], { stdio: 'inherit' }) }
+  if (!node && exited === null) { p.kill('SIGUSR2'); await sleep(300) } // our own child writes its counters
   if (exited === null) p.kill('SIGTERM') // our own child
   for (let i = 0; i < 1200 && exited === null; i++) await sleep(100)
   // cpu at a frame index, interpolated on the samples
@@ -132,6 +133,7 @@ for (const arm of order) {
     for (const l of gcLog) { const m = /(Scavenge|Mark-Compact|Mark-sweep|Minor Mark).*?\) -> .*?\) ([\d.]+) (?:\/ [\d.]+ )?ms/.exec(l); if (m) { ms += Number(m[2]); if (/Scavenge|Minor/.test(m[1])) scav++; else major++ } }
     r.gc = { lines: gcLog.length, ms, scav, major, first: gcLog[0], last: gcLog.at(-1) }
   }
+  try { r.stat = readFileSync(`${out}/stat.${arm}`, 'utf8').trim() } catch {}
   console.log('F ' + JSON.stringify(r))
   if (!ok) { console.log(`INVALID ${tagv} exit=${exited} tail=${tail.slice(-800).replace(/\n/g, ' | ')}`); bad++ }
   if (perf) {

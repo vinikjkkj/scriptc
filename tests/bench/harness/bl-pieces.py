@@ -76,6 +76,7 @@ if 'e' in pieces:
     edit('scr_json.c', 'if (scr_ph_hook != NULL && ++scr_ph_tick == 0) scr_ph_hook();', 'if (scr_ph_hook != NULL && (++scr_ph_tick & 1023) == 0) scr_ph_hook();')
 
 if 'stat' in pieces:
+    edit('scr_cycle.c', '#include "scr_runtime.h"', '#include "scr_runtime.h"\n#include <signal.h>')
     edit('scr_cycle.c', '''static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {''', '''unsigned long long sc_lab_pairs;
 static unsigned long long scr_lab_passes, scr_lab_freed;
 static void scr_lab_report(void) {
@@ -85,8 +86,19 @@ static void scr_lab_report(void) {
   fprintf(f, "passes %llu freed %llu pairs %llu\\n", scr_lab_passes, scr_lab_freed, sc_lab_pairs);
   fclose(f);
 }
-static __attribute__((constructor)) void scr_lab_arm(void) { atexit(scr_lab_report); }
+static void scr_lab_sig(int sig) { (void)sig; scr_lab_report(); }
+static __attribute__((constructor)) void scr_lab_arm(void) { atexit(scr_lab_report); signal(SIGUSR2, scr_lab_sig); }
 static __attribute__((noinline, minsize)) void scr_cyc_repace(void) {
   scr_lab_passes++;
   scr_lab_freed += scr_nwhite;''')
+if 'b' in pieces or 'c' in pieces:
+    emission = src.parent.parent / 'compiler/src/backend/emission'
+    (emission / 'lab-patch.ts').write_bytes((pathlib.Path(__file__).parent / 'lab/lab-patch.ts').read_bytes())
+    p = emission / 'emitter.ts'
+    s = p.read_text(encoding='utf-8')
+    assert s.count('  E.layoutOrder = layout;\n  return E.emitProgram();') == 1
+    s = s.replace('  E.layoutOrder = layout;\n  return E.emitProgram();', '  E.layoutOrder = layout;\n  return labPatch(E.emitProgram());')
+    first = s.index('\nimport ')
+    s = s[:first] + '\nimport { labPatch } from "./lab-patch.js";' + s[first:]
+    p.write_text(s, encoding='utf-8')
 print('PIECES', ','.join(pieces), 'applied')
