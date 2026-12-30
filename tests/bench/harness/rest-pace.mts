@@ -32,6 +32,8 @@ const dbcfg = { host: process.env.ZAPO_TEST_MYSQL_HOST ?? '127.0.0.1', port: Num
 const OFF = { SCR_IDLE_ROM: '0', SCR_IDLE_COLLECT: '0', SCR_HEAP_TRIM_MS: '0', SCR_TEXT_DROP: '0' }
 const ENVS: Record<string, Record<string, string>> = { all: {}, gap: { SCR_LAB_QUIET_DROP: '1' }, gap2: { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }, none: OFF, node: {} }
 
+/* what the arm in flight holds (our own child and server): an arm that dies is cleaned up and the others still run */
+let live: { app?: ReturnType<typeof spawn>; server?: any } = {}
 async function run(arm: string) {
     const db = `zapo_rp_${arm}`
     const hits: string[] = []
@@ -40,6 +42,7 @@ async function run(arm: string) {
     const server = await FakeWaServer.start({ host: '127.0.0.1', port: 0, path: '/ws/chat',
         sessionKey: ({ clientPayload }: any) => (clientPayload.kind === 'login' ? String(clientPayload.username) : 'pending') })
     server.setAbProps({ hash: '186', refreshSeconds: 92216, refreshId: 186, props: Array.from({ length: 40 }, (_, i) => ({ configCode: 1000 + i, configValue: i % 3 === 0 ? 'on' : 'off' })) })
+    live = { server }
     let pairing: ((pipeline: any) => void) | null = null
     let loggedIn: ((pipeline: any) => void) | null = null
     server.onAuthenticatedPipeline((pipeline: any) => {
@@ -52,6 +55,7 @@ async function run(arm: string) {
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [BIN[arm as keyof typeof BIN] ? join(resolve(exe, '..'), `arm-${BIN[arm as keyof typeof BIN]}.bin`) : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
+    live.app = app
     let listening = false, tail = '', window = ''
     const qd: Record<string, { event: number[]; cluster: number[] }> = {}
     for (const s of [app.stdout, app.stderr]) {
@@ -119,6 +123,7 @@ async function run(arm: string) {
     const send = async (i: number, timed: boolean) => {
         const peer = peers[i % 5]
         const got = peer.expectMessage({ timeoutMs: 30000 })
+        got.catch(() => {}) // awaited below; a request that fails first must not leave it unhandled
         const t = performance.now(), s = epoch()
         await req('POST', '/s/s1/message/sendText', { to: peer.jid, text: `pace ${i}` })
         const e = epoch()
@@ -193,6 +198,15 @@ async function run(arm: string) {
 const PATCH = ['base', 'm', 'b', 'v', 'vv', 'base2', 'node']
 const arms = KIND === 'patch' ? PATCH : KIND === 'proof' ? ['pb', 'pbplant', 'pv', 'pvplant'] : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
-for (const a of arms.map((_, i) => arms[(i + REP - 1) % arms.length]!)) runs.push(await run(a))
+process.on('unhandledRejection', (e) => console.log(`unhandled: ${String(e).slice(0, 200)}`))
+for (const a of arms.map((_, i) => arms[(i + REP - 1) % arms.length]!)) {
+    try { runs.push(await run(a)) } catch (e) {
+        const app = live.app
+        if (app && app.exitCode === null && app.signalCode === null) { const gone = new Promise((r) => app.on('exit', r)); app.kill('SIGKILL'); await gone }
+        console.log(`RUN ${a}: FAILED exit=${app?.signalCode ?? app?.exitCode} ${String(e).split('\n')[0]!.slice(0, 200)}`)
+        await within(Promise.resolve(live.server?.stop()), 10000, 'server stop').catch(() => {})
+        runs.push({ arm: a, valid: false, n: 0 })
+    }
+}
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
 process.exit(runs.every((r) => r.valid) ? 0 : 1)
