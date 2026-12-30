@@ -1261,7 +1261,7 @@ scr_tc_dead(d);
  * else. That case is its own function with no call on its path, hence no register-saving prologue; any other node, a full freelist, and the
  * instrumented builds (which must see every death) take scr_dyn_release_final_full, which is the whole teardown in one piece. */
 static __attribute__((noinline)) void scr_dyn_release_final(ScrDyn *d) {
-#if !defined(SCR_RC_AUDIT) && !defined(SCR_DYNCEN_ON) && !defined(SCR_CYCEN_ON)
+#if 0 /* typecount: every death takes the full teardown, where it is counted */
   if (__builtin_expect(!SCR_CYC_BUFFERED(scr_cyc_hdr(d)) && (scr_cyc_hdr(d)->blk & SCR_CYC_WEAKKEY) == 0 &&
                            ((((1u << SCR_DYN_NULL) | (1u << SCR_DYN_BOOL) | (1u << SCR_DYN_NUM) | (1u << SCR_DYN_UNDEF)) >> (unsigned)d->kind) & 1u) != 0 &&
                            scr_dyn_free_count < SCR_DYN_FREE_MAX, 1)) {
