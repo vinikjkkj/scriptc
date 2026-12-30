@@ -1,9 +1,16 @@
-import re,sys,collections
+import re,sys,collections,os,hashlib
 def load(p):
     t=open(p,encoding='utf-8',errors='replace').read()
     t=re.sub(r'/\*.*?\*/','',t,flags=re.S)
     t=re.sub(r'\b(sc_t|sc_ul|sc_l_|sc_lbl)\d+',r'\1N',t)
     d=collections.Counter()
+    if os.environ.get('CEMIT_BE')=='llvm':
+        t=re.sub(r'^\s*;.*$','',t,flags=re.M)
+        t=re.sub(r'![0-9]+','!N',t); t=re.sub(r'#[0-9]+','#N',t)
+        t=re.sub(r'(@[A-Za-z_.$]*?)[0-9]+\b',r'\1N',t)
+        for m in re.finditer(r'^define [^\n]*?@"?([\w.$%]+)"?\([^\n]*\{[ \t]*\n.*?^\}',t,re.M|re.S):
+            d[(m[1],m[0])]=1
+        return d,len(t.splitlines())
     for m in re.finditer(r'^[^\s#/][^\n;]*?\b(sc_\w+)\([^;\n]*\) \{[ \t]*\n.*?^\}',t,re.M|re.S):
         d[(m[1],m[0])]+=0; d[(m[1],m[0])]=1
     return d,len(t.splitlines())
@@ -36,6 +43,12 @@ if pick is not None:
     for name,new in (('renamed only',ren),('renamed and changed',bad)):
         xp=xb-collections.Counter([norm(pick)])+collections.Counter([norm(new)])
         print('CEMIT PLANT',tag,name,'only_base=%d only_cand=%d'%(len(list((xa-xp).elements())),len(list((xp-xa).elements()))))
+# every differing body by name and digest: two runs' deltas are compared line by line
+be=os.environ.get('CEMIT_BE','c')
+for sign,rows in (('-',ra),('+',rb)):
+    for s in rows:
+        n=re.search(r'@"?([\w.$%]+)|\b(sc_\w+)\(',s.split('\n',1)[0])
+        print('CEMIT H',tag,be,sign,hashlib.sha1(s.encode('utf-8','replace')).hexdigest()[:16],re.sub(r'fn_[a-z0-9]{6}_','fn_H_',(n[1] or n[2]) if n else '?')[:120])
 print('CEMIT MASKED',tag,'only_base=%d only_cand=%d'%(len(ra),len(rb)))
 for s in ra[:30]: print('CEMIT MB',tag,head(s))
 for s in rb[:30]: print('CEMIT MC',tag,head(s))

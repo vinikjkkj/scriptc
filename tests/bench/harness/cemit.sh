@@ -33,7 +33,7 @@ if [ -n "${CEMIT_GRANTS:-}" ]; then
   echo "CEMIT grants sites=$(grep -c 'E.recSrcMaps.set(key, name);' "$f")"
   sed -i '/E.recSrcMaps.set(key, name);/a\        { const a = E.recordsById.get(srcShapeId), b = E.recordsById.get(shapeId); if (a \&\& b) console.error("GRANT " + JSON.stringify({ src: srcShapeId, to: shapeId, view: a.view === true, from: a.fields.map((x) => [x.name, typeKey(x.type)]), toFields: b.fields.map((x) => [x.name, typeKey(x.type)]), toNew: mangleRecordNew(shapeId) })); }' "$f"
 fi
-progs=$program; [ "$program" = rest ] && progs="rest zapocore"
+progs=$program; be=${CEMIT_BE:-c}; ext=c; [ "$be" = llvm ] && ext=ll
 for p in $progs; do
   reps=${CEMIT_REPS:-1}; [ "$program" = rest ] && reps=${CEMIT_REPS:-3}
   for r in $(seq 1 $reps); do
@@ -41,13 +41,13 @@ for p in $progs; do
       o=$BENCH_WORK/out/$p-$side-$r; mkdir -p "$o"; prof=$o/prof.jsonl
       export SCRIPTC_CACHE_DIR=$o/cache SCRIPTC_LOWER_PROFILE=$prof
       SCC_CLI=$(cli_of $side); export SCC_CLI
-      if [ "$p" = rest ]; then PATH="$fk:$PATH" bash "$BENCH_DIR/harness/rest-build.sh" c "$o" > "$o/run.log" 2>&1
+      if [ "$p" = rest ]; then PATH="$fk:$PATH" bash "$BENCH_DIR/harness/rest-build.sh" "$be" "$o" > "$o/run.log" 2>&1
       elif [ "$p" = zapocore ]; then
         R=$BENCH_WORK/rest; cp "$BENCH_DIR/rest/zapo-core.ts" "$R/"
         ( cd "$R" && PATH="$fk:$PATH" $BENCH_NODE --max-old-space-size=12288 "$SCC_CLI" build zapo-core.ts --provenance-sources --npm-static mysql2 --backend c -o "$o/build-c.bin" ) > "$o/run.log" 2>&1
       else
         bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging > "$o/mk.log" 2>&1
-        PATH="$fk:$PATH" bash "$BENCH_DIR/harness/build.sh" "$store" c "$o" plain > "$o/run.log" 2>&1
+        PATH="$fk:$PATH" bash "$BENCH_DIR/harness/build.sh" "$store" "$be" "$o" plain > "$o/run.log" 2>&1
       fi
       rounds=$(cat "$o"/*.log | grep -c DISCOVERY-ROUND)
       ms=$(python3 -c 'import json,sys
@@ -57,7 +57,7 @@ for l in open(sys.argv[1]):
         if k in ("%discovery","%emit-run"): d[k]=d.get(k,0)+v
 print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.values()):.0f}")' "$prof" 2>/dev/null)
       all=$o/all.c.txt; : > "$all"; n=0
-      for c in $(find "$o" -name '*.c' -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
+      for c in $(find "$o" -name "*.$ext" -not -path '*/cache/*' | sort); do cat "$c" >> "$all"; n=$((n+1)); done
       grep -h DISCOVERY-ROUND "$o"/*.log | sed "s/^/CEMIT ROUND $p $side rep=$r /" | cut -c1-6000
       echo "CEMIT TIME $p $side rep=$r rounds=$rounds $ms cfiles=$n bytes=$(wc -c < "$all")"
       [ "$n" = 0 ] && { grep -h -v DISCOVERY "$o"/*.log | tail -15; continue; }
@@ -69,5 +69,5 @@ print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.v
   done
   a=$BENCH_WORK/out/$p-base.norm.c; b=$BENCH_WORK/out/$p-cand.norm.c
   [ -s "$a" ] && [ -s "$b" ] || { echo "CEMIT DIFF $p unmeasured"; continue; }
-  python3 "$BENCH_DIR/harness/fncmp.py" "$a" "$b" "$p"
+  CEMIT_BE=$be python3 -I "$BENCH_DIR/harness/fncmp.py" "$a" "$b" "$p"
 done
