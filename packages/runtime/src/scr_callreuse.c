@@ -37,8 +37,9 @@ static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
-  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
-          cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n);
+  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu last=%.*s\n", cr_n_find, cr_n_hit, cr_n_store,
+          cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n,
+          cr_audit_last == NULL ? 1 : (int)cr_audit_last->len, cr_audit_last == NULL ? "-" : cr_audit_last->data);
 }
 
 static void cr_stats(void) {
