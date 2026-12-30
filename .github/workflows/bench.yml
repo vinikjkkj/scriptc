@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-mysql, messaging-postgres]
+        program: [messaging-postgres]
         backend: [c]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
@@ -74,7 +74,7 @@ jobs:
           cd $GITHUB_WORKSPACE
           [ -n "$(ls text-wt)" ] || { echo "NO program text was kept"; exit 1; }
           case $prog in rest|messaging-mysql) w="affectedRows catalog";; *) w="length,name query";; esac
-          python3 -I wt/lab/uses.py text-wt "$w" | tee uses.txt | head -300
+          python3 -I wt/lab/uses.py text-wt "$w" | tee uses.txt | head -600
       - uses: actions/upload-artifact@v4
         with:
           name: uses-${{ matrix.program }}

@@ -51,4 +51,10 @@ for rid, (desc, T, walker) in ids.items():
             if re.search(r"sc_dyn_key_set|scr_dyn_key_set|scr_dyn_set", l) and vars_: kinds["dynamic key set (any object)"] += 1
             if ("sc_rretain_%s_v" % suf) in l or ("&sc_rrelease_%s" % suf) in l or ("sc_rrelease_%s_v" % suf) in l: kinds["used as container element"] += 1
         loc = re.search(r"/\* ([^*]+?:\d+) \*/", joined)
+        shown = []
+        for n, l in enumerate(chunk):
+            if any(re.search(r"\b%s->sc_fld_[A-Za-z0-9_]+ = " % re.escape(v), l) for v in vars_) and len(shown) < 3:
+                shown.append([x.strip()[:200] for x in chunk[max(0, n - 8):n + 1]])
+        for block in shown:
+            for x in block: print("      |", x)
         print("  fn", name, "vars", len(vars_), dict(kinds), loc.group(1)[-90:] if loc else "")
