@@ -36,11 +36,17 @@ static size_t bc_nfns;
 static int bc_mode, bc_planted;
 static unsigned long long bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared;
 static const char *bc_stats_to;
+/* why a turn that was looked at could not be a key, or was not recorded */
+enum { BC_NOT_FN, BC_ADAPTER, BC_PROPS, BC_UNKNOWN, BC_OPERAND, BC_LIMITED, BC_CAPTURE, BC_OWN, BC_DEST, BC_THREW, BC_LONG, BC_REASONS };
+static const char *const bc_reason[BC_REASONS] = {"notfn", "adapter", "props", "unknown", "operand", "limited", "capture", "own", "dest", "moved", "long"};
+static unsigned long long bc_no[BC_REASONS];
 
 static void bc_stats(void) {
   FILE *o = strchr(bc_stats_to, '/') == NULL ? stderr : fopen(bc_stats_to, "w");
   if (o == NULL) return;
-  fprintf(o, "scriptc bytecopy: try=%llu hit=%llu keep=%llu off=%llu compared=%llu\n", bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared);
+  fprintf(o, "scriptc bytecopy: try=%llu hit=%llu keep=%llu off=%llu compared=%llu state=%zu", bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared, sizeof(BcState));
+  for (int i = 0; i < BC_REASONS; i++) fprintf(o, " %s=%llu", bc_reason[i], bc_no[i]);
+  fputc('\n', o);
   if (o != stderr) fclose(o);
 }
 
@@ -129,6 +135,11 @@ static bool bc_dest(const ScrDyn *buf, const ScrDyn *off, ScrBytes **bytes, size
   return true;
 }
 
+static double bc_refuse(int why) {
+  bc_no[why]++;
+  return -1.0;
+}
+
 /* The turn is `writer.call(self, value, len)` with the position `off` in `buf`. Answers the position after the copy, or -1: make the call. */
 double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDyn *self, ScrDyn *buf, ScrDyn *off) {
   BcState *s = bc_state(win);
@@ -136,28 +147,29 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
   s->audit_way = -1;
   if (s->run >= BC_GIVE_UP) return -1.0;
   bc_n_try++;
-  if (writer->kind != SCR_DYN_FUNC) return -1.0;
+  if (writer->kind != SCR_DYN_FUNC) return bc_refuse(BC_NOT_FN);
   const ScrClosure *c = scr_dyn_fn_clo(writer);
-  if ((c->w & 3u) != 0) return -1.0; /* own properties (an own `call` among them), a prototype or an adapter */
+  if ((c->w & SCR_CLO_W_ALIAS) != 0) return bc_refuse(BC_ADAPTER);
+  if ((c->w & 1u) != 0) return bc_refuse(BC_PROPS); /* own properties (an own `call` among them) or a prototype */
   const ScrBcFn *f = bc_lookup(c->fn);
-  if (f == NULL) return -1.0;
+  if (f == NULL) return bc_refuse(BC_UNKNOWN);
   BcWay *k = &s->key;
-  if (!bc_operand(value, &k->vkind, &k->vbits) || !bc_operand(len, &k->lkind, &k->lbits)) return -1.0;
+  if (!bc_operand(value, &k->vkind, &k->vbits) || !bc_operand(len, &k->lkind, &k->lbits)) return bc_refuse(BC_OPERAND);
   /* a store that may write less than it advances: only a string whose UTF-8 length is the advance */
   if ((f->flags & SCR_BC_LIMITED) != 0 &&
       !(value->kind == SCR_DYN_STR && (len->kind == SCR_DYN_UNDEF || (len->kind == SCR_DYN_NUM && len->v.num == (double)value->v.str->len))))
-    return -1.0;
+    return bc_refuse(BC_LIMITED);
   for (size_t i = 0; i < scr_closure_ncaps(c); i++) {
     const ScrDyn *p = bc_capture(c, i);
     uint8_t pk;
     uint64_t px;
-    if (p == NULL || !bc_operand(p, &pk, &px)) return -1.0;
+    if (p == NULL || !bc_operand(p, &pk, &px)) return bc_refuse(BC_CAPTURE);
   }
   /* a method the body names on its receiver, resolved by the runtime: an own member would replace it */
-  if (f->own != NULL && scr_dyn_has_own(self, f->own)) return -1.0;
+  if (f->own != NULL && scr_dyn_has_own(self, f->own)) return bc_refuse(BC_OWN);
   ScrBytes *y;
   size_t at;
-  if (!bc_dest(buf, off, &y, &at)) return -1.0;
+  if (!bc_dest(buf, off, &y, &at)) return bc_refuse(BC_DEST);
   k->fn = c->fn;
   for (size_t i = 0; i < BC_WAYS; i++) {
     const BcWay *w = &s->way[i];
@@ -202,7 +214,14 @@ void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off) {
   }
   if (!s->pending) return;
   s->pending = 0;
-  if (!bc_dest(buf, off, &y, &end) || y != s->dest || end <= s->at || end - s->at > BC_MAX) return;
+  if (!bc_dest(buf, off, &y, &end) || y != s->dest || end <= s->at) {
+    bc_no[BC_THREW]++;
+    return;
+  }
+  if (end - s->at > BC_MAX) {
+    bc_no[BC_LONG]++;
+    return;
+  }
   const size_t i = s->next;
   s->next = (uint32_t)((i + 1u) % BC_WAYS);
   BcWay *w = &s->way[i];
