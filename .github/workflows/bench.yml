@@ -136,4 +136,9 @@ jobs:
         run: |
           rc=0; bash tests/bench/harness/bl-rest-job.sh "${{ inputs.prog }}" "$GITHUB_WORKSPACE/art" || rc=$?
           [ -f /tmp/stats-recv ] && cat /tmp/stats-recv
+          if [ "$KIND" = audit ]; then
+            # red on a differing result, a moved epoch, or nothing checked (no stats line says nothing)
+            if ! grep -qE ' checked=[1-9][0-9]* differ=0 epochmoved=0 ' /tmp/stats-recv 2>/dev/null; then echo "AUDIT RED: no stats line with checked>0, differ=0, epochmoved=0"; rc=1; fi
+            if grep -rhE 'callreuse audit: (RESULT differs|the epoch moved)' "$BENCH_WORK" | head -40 | grep .; then echo "AUDIT RED: a difference was printed"; rc=1; fi
+          fi
           exit $rc
