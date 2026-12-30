@@ -39,7 +39,7 @@ jobs:
           nm bin/prog.bin 2>/dev/null | grep -E 'scr_tc_|__cyg|getenv' | head -20
           export SCR_TC_OUT=$PWD/x.txt ZAPO_REST_HOST=127.0.0.1 ZAPO_REST_PORT=18800 ZAPO_AUTOCONNECT=0 ZAPO_MYSQL_PORT=3999
           nm bin/prog.bin | grep -E ' [bBdD] tc_(sites|path)| [tT] tc_(init|dump)'
-          which gdb; timeout 120 gdb -batch -nx -ex 'set pagination off' -ex 'break scr_tc_enter' -ex 'run > out.txt 2> err.txt' -ex bt -ex 'p (char*)getenv("SCR_TC_OUT")' -ex 'x/gx &tc_sites' -ex 'x/gx &tc_path' bin/prog.bin 2>&1 | tail -30 | cut -c1-200 || true
+          which gdb || sudo apt-get install -y -q gdb >/dev/null; timeout 300 sudo -E gdb -batch -nx -ex 'set pagination off' -ex 'break scr_tc_enter' -ex 'run > out.txt 2> err.txt' -ex bt -ex 'p (char*)getenv("SCR_TC_OUT")' -ex 'x/gx &tc_sites' -ex 'x/gx &tc_path' bin/prog.bin 2>&1 | tail -30 | cut -c1-200 || true
           head -5 err.txt || true
   controls:
     if: inputs.stage == 'controls'
