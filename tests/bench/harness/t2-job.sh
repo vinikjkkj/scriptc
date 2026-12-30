@@ -15,6 +15,20 @@ run() { ( cd "$TREE" && timeout ${RUNT:-900} "$BENCH_NODE" --import tsx "$H/floo
 if [ "$kind" = measure ]; then
   LAB_ARMS=base,t,h,base2 run 2>&1 | tee "$BENCH_WORK/result/result.txt"; exit ${PIPESTATUS[0]}
 fi
+if [ "$kind" = perf ]; then
+  export PERF_DIR=$BENCH_WORK/perf; mkdir -p "$PERF_DIR"
+  for r in 1 2 3; do
+    REP=$r LAB_ARMS=base-perf,t-perf,h-perf run 2>&1 | grep -E '^(F |INVALID|UNCAUGHT)|perf' | cut -c1-700 | tee -a "$BENCH_WORK/result/result.txt"
+  done
+  for d in "$PERF_DIR"/*.data; do
+    n=$(basename "$d" .data); ls -l "$d"
+    timeout 600 perf script -i "$d" --no-inline -F tid,ip,sym | python3 -I "$H/fold.py" | gzip > "$BENCH_WORK/result/$n.folded.gz"
+    rm "$d"
+    echo "== control $n: top self symbols with a codec frame on the stack"
+    zcat "$BENCH_WORK/result/$n.folded.gz" | python3 -I "$H/fold.py" top
+  done
+  exit 0
+fi
 # the planted checks, T and H, few frames: equal bytes, a planted wrong field reported, a wrong type taking the fallback with Node's bytes
 export LAB_N=300 LAB_WARM_FRAMES=100 REP=1 RUNT=90
 for x in t h; do

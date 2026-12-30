@@ -1,5 +1,5 @@
 name: bench
-run-name: bench codec-t ${{ inputs.tag }}
+run-name: bench codec-t-perf ${{ inputs.tag }}
 on:
   workflow_dispatch:
     inputs:
@@ -12,9 +12,9 @@ permissions:
 env:
   TARGET: 48d8042f22269c4f937f4da7f2572d9286485476
 jobs:
-  check:
+  perf:
     runs-on: ubuntu-24.04
-    timeout-minutes: 12
+    timeout-minutes: 30
     services: &services
       mysql:
         image: mysql:8.4
@@ -72,53 +72,22 @@ jobs:
           run-id: 52751294843
           github-token: ${{ github.token }}
           path: art
-      - name: Checks
-        timeout-minutes: 5
+      - name: perf
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+      - name: Profile
+        timeout-minutes: 22
         working-directory: benchsrc
-        run: bash tests/bench/harness/t2-job.sh check "$GITHUB_WORKSPACE/art"
-  measure:
-    name: rep ${{ matrix.rep }}
-    needs: check
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
-    services: *services
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-    steps:
-      - *co
-      - *pnpm
-      - *node
-      - *tree
-      - *bin-new
-      - *bin-main
-      - *bin-h
-      - name: Measure
-        working-directory: benchsrc
-        env:
-          REP: ${{ matrix.rep }}
-        run: bash tests/bench/harness/t2-job.sh measure "$GITHUB_WORKSPACE/art"
+        run: bash tests/bench/harness/t2-job.sh perf "$GITHUB_WORKSPACE/art"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: t2-res-${{ matrix.rep }}
-          path: bench-work/result/result.txt
+          name: t2-perf
+          path: |
+            bench-work/result/*.folded.gz
+            bench-work/result/result.txt
           if-no-files-found: ignore
           retention-days: 7
-  collect:
-    needs: measure
-    if: ${{ !cancelled() && needs.measure.result != 'skipped' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: tests/bench/harness
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: t2-res-*
-          path: res
-      - run: node tests/bench/harness/t2-collect.mjs res

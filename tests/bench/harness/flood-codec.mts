@@ -24,7 +24,8 @@ const SIZE = Number(process.env.LAB_SIZE ?? 1)
 const W = Number(process.env.LAB_BACKLOG ?? 500)
 // codec arms: a fixed number of frames in every arm, the first WARM of them not measured
 const WARM = Number(process.env.LAB_WARM_FRAMES ?? 4000), N = Number(process.env.LAB_N ?? 16000)
-const BINS: Record<string, string> = { base: process.env.BASE_BIN!, base2: process.env.BASE_BIN!, h: process.env.H_BIN!, t: process.env.T_BIN! }
+const BINS: Record<string, string> = { base: process.env.BASE_BIN!, base2: process.env.BASE_BIN!, h: process.env.H_BIN!, t: process.env.T_BIN!,
+    'base-perf': process.env.BASE_BIN!, 'h-perf': process.env.H_BIN!, 't-perf': process.env.T_BIN! }
 const REP = Number(process.env.REP ?? 1)
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 const within = <T,>(p: Promise<T>, ms: number, what: string): Promise<T> => Promise.race([p, sleep(ms).then(() => { throw new Error(`${what}: not within ${ms} ms`) })]) as Promise<T>
@@ -166,7 +167,12 @@ async function run(arm: string) {
     const enc0 = encCounts()
     const total = WARM + N
     let first: any = null, firstRx = 0, last: any = null, lastRx = 0
-    const note = () => { if (first === null && rx >= WARM) { first = sample(app.pid!); firstRx = rx } }
+    let perf: ReturnType<typeof spawn> | null = null
+    const note = () => {
+        if (first !== null || rx < WARM) return
+        first = sample(app.pid!); firstRx = rx
+        if (perfArm) perf = spawn('perf', ['record', '-q', '-e', 'cpu-clock', '-F', '999', '--call-graph=dwarf,16384', '-p', String(app.pid), '-o', `${process.env.PERF_DIR}/${arm}-${REP}.data`], { stdio: 'inherit' })
+    }
     try {
         while (pushed < total) {
             note()
@@ -178,6 +184,8 @@ async function run(arm: string) {
         const until2 = performance.now() + 120000
         while (rx < total && performance.now() < until2 && exited === null) { note(); await sleep(2) }
         last = sample(app.pid!); lastRx = rx
+        const p = perf as ReturnType<typeof spawn> | null
+        if (p) { const done = new Promise((r) => p.on('exit', r)); p.kill('SIGINT'); await within(done as Promise<unknown>, 60000, 'perf exit') } // our own child
         if (rx < total) closed = `only ${rx} of ${total} receipts`
     } catch (e: any) { closed = e.message }
     let m: any = null
