@@ -22519,6 +22519,42 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28480-an-error-code-that-is-string-or-undefined-is-printed.ts": {
+   "order": [
+    "<repo>/tests/corpus/28480-an-error-code-that-is-string-or-undefined-is-printed.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28481-an-optional-error-code-is-printed.ts": {
+   "order": [
+    "<repo>/tests/corpus/28481-an-optional-error-code-is-printed.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28482-a-numeric-error-code-is-printed-from-its-own-field.ts": {
+   "order": [
+    "<repo>/tests/corpus/28482-a-numeric-error-code-is-printed-from-its-own-field.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28483-a-declared-error-code-is-an-own-property.ts": {
+   "order": [
+    "<repo>/tests/corpus/28483-a-declared-error-code-is-an-own-property.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28484-a-subclass-of-a-class-with-a-declared-error-code.ts": {
+   "order": [
+    "<repo>/tests/corpus/28484-a-subclass-of-a-class-with-a-declared-error-code.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28485-a-declared-error-code-next-to-a-class-with-split-fields.ts": {
+   "order": [
+    "<repo>/tests/corpus/28485-a-declared-error-code-next-to-a-class-with-split-fields.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2851-js-bytes-alias-untyped-param.js": {
    "order": [
     "<repo>/tests/corpus/2851-js-bytes-alias-untyped-param.js"
