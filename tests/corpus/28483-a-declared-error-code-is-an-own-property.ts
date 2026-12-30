@@ -15,7 +15,7 @@ for (const e of all) console.log("in" , "code" in e, "code" in asAny(e));
 for (const e of all) console.log("hasOwn", Object.hasOwn(asAny(e), "code"));
 for (const e of all) console.log("hasOwnProperty", asAny(e).hasOwnProperty("code"));
 const d = new Db("x");
-console.log("class", "code" in d, Object.hasOwn(asAny(d), "code"), d.hasOwnProperty("code"));
+console.log("class", "code" in d, Object.hasOwn(asAny(d), "code"), asAny(d).hasOwnProperty("code"));
 try {
   throw d;
 } catch (err) {
