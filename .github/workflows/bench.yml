@@ -15,11 +15,16 @@ on:
       cells:
         required: false
         default: '["send","recv","flood"]'
+      bin_run:
+        required: false
+        default: ''
 permissions:
   contents: read
+  actions: read
 jobs:
   build:
     name: build ${{ matrix.side }}
+    if: inputs.bin_run == ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -70,6 +75,7 @@ jobs:
           retention-days: 7
   run:
     needs: build
+    if: ${{ !cancelled() && needs.build.result != 'failure' }}
     name: ${{ matrix.cell }} rep ${{ matrix.rep }}
     runs-on: ubuntu-24.04
     timeout-minutes: 35
@@ -112,10 +118,14 @@ jobs:
         with:
           name: bin-main
           path: m
+          run-id: ${{ inputs.bin_run || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           name: bin-cand
           path: c
+          run-id: ${{ inputs.bin_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Measure
         working-directory: benchsrc
         run: |
