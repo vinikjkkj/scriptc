@@ -9,39 +9,18 @@ on:
       tag:
         required: false
         default: ''
-      cells:
-        description: JSON list of program, side, dir, perf
-        required: true
-      bin:
-        description: artifact api path of a stored binary; nothing is built
-        required: false
-        default: ''
 permissions:
   contents: read
 jobs:
-  count:
-    name: ${{ matrix.program }} ${{ matrix.side }}
+  cemit:
+    name: redis program text
     runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        include: ${{ fromJSON(inputs.cells) }}
+    timeout-minutes: 45
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
       NODE_HEAP_MB: '12288'
       SCRIPTC_SPLIT_PARTS: '1'
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: 'yes'
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,7 +32,7 @@ jobs:
             tests/perf/clientbench/transport
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.side == 'base' && inputs.base || inputs.target }}
+          ref: ${{ inputs.target }}
           path: wt
       - uses: pnpm/action-setup@v4
         with:
@@ -61,13 +40,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
-      - name: Tools
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q bpftrace linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q bpftrace linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
       - name: Build the compiler
-        if: ${{ inputs.bin == '' }}
         run: cd wt && pnpm install --frozen-lockfile && pnpm build
       - uses: actions/cache@v4
         with:
@@ -78,43 +51,14 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Fetch the stored binary and build only the bench tree
-        if: ${{ inputs.bin != '' }}
+      - name: Build redis and print the command callbacks
         working-directory: benchsrc
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -eu
-          . tests/bench/harness/env.sh
-          gh api "${{ inputs.bin }}/zip" > a.zip; unzip -q -o a.zip -d art
-          cp "$(find art -name '*llvm*.bin' | head -1)" $GITHUB_WORKSPACE/prog.bin; sha256sum $GITHUB_WORKSPACE/prog.bin
-          store=${{ matrix.program }}; store=${store#messaging-}
-          bash tests/bench/harness/mkbench.sh $store messaging
-          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-$store"
-      - name: Build the program, LLVM
-        if: ${{ inputs.bin == '' }}
-        working-directory: benchsrc
-        timeout-minutes: 40
         run: |
           set -eu
           . tests/bench/harness/env.sh
           export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js EXTRA_ARGS=--keep-c
           o=$BENCH_WORK/out/cand; mkdir -p $o
-          if [ "${{ matrix.program }}" = rest ]; then
-            bash tests/bench/harness/rest-build.sh llvm $o || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-            cp $o/zapo-rest-mysql-llvm.bin $GITHUB_WORKSPACE/prog.bin
-          else
-            store=${{ matrix.program }}; store=${store#messaging-}
-            bash tests/bench/harness/mkbench.sh $store messaging
-            node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-$store"
-            bash tests/bench/harness/build.sh $store llvm $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-            cp $o/messaging-$store-llvm.bin $GITHUB_WORKSPACE/prog.bin
-          fi
-          sha256sum $GITHUB_WORKSPACE/prog.bin
-      - name: Perf arm and counted arm
-        working-directory: benchsrc
-        timeout-minutes: 30
-        env:
-          LAB_DIR: ${{ matrix.dir }}
-          PERF: ${{ matrix.perf }}
-        run: bash tests/bench/harness/count.sh "${{ matrix.program }}" "$GITHUB_WORKSPACE/prog.bin"
+          bash tests/bench/harness/mkbench.sh redis messaging
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-redis"
+          bash tests/bench/harness/build.sh redis c $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
+          python3 -I tests/bench/harness/showfn.py "$SCRIPTC_CACHE_DIR" "$BENCH_WORK"
