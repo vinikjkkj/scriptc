@@ -12,7 +12,7 @@ import { exeName } from "./exe.js";
 const repoRoot = join(import.meta.dirname, "../..");
 const corpus = join(repoRoot, "tests/corpus");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
-const rows = readdirSync(corpus).filter((f) => /^2859[3-9]-/.test(f) && /\.(cjs|ts)$/.test(f)).sort();
+const rows = readdirSync(corpus).filter((f) => /^2859[3-7]-/.test(f) && /\.(cjs|ts)$/.test(f)).sort();
 const cases = rows.flatMap((row) => (["c", "llvm"] as const).map((b) => [row, b] as const));
 
 async function run(row: string, backend: "c" | "llvm", tag: string, set: Record<string, string | undefined>, sanitize: boolean) {

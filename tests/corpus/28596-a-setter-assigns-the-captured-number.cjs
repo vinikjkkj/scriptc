@@ -1,6 +1,6 @@
 function make(n) {
   const read = () => n
-  return { read: read, set v(x) { n = x } }
+  return { read: read, /** @param {number} x */ set v(x) { n = x } }
 }
 function conv(k) { return make(k) }
 function run(keys) {
