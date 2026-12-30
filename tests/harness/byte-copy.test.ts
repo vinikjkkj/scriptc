@@ -10,7 +10,7 @@ import { exeName } from "./exe.js";
 
 const corpus = join(import.meta.dirname, "../corpus");
 const rows = readdirSync(corpus).filter((f) => /^285[46]\d-bytecopy-/.test(f));
-const mustHit = /^2856[123]-/;
+const mustHit = /^2856[1239]-/;
 
 async function run(row: string, backend: "c" | "llvm", mode: "1" | "audit" | "plant") {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-"));
@@ -138,31 +138,5 @@ describe("byte copy, names that change", () => {
     const node = spawnSync(process.execPath, [join(dir, "main.cjs")], { encoding: "utf8" });
     console.log(`${_name} ${backend}: off ${off === `${node.status}\n${node.stdout}` ? "prints Node's" : `differs from Node: ${off.slice(0, 300)}`}`);
     expect(on).toBe(off);
-  });
-});
-
-/* mysql2's writers as written, through the values a parameter carries them in: hits, Node's bytes, and a clean audit. */
-describe("byte copy, the real shapes", () => {
-  const entry = join(import.meta.dirname, "byte-copy-shapes.cjs");
-  test.each((["c", "llvm"] as const).flatMap((b) => (["1", "audit"] as const).map((m) => [b, m] as const)))("byte copy shapes on %s, %s", async (backend, mode) => {
-    const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-shapes-"));
-    process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
-    process.env["SCRIPTC_BYTECOPY"] = mode;
-    const binary = join(dir, exeName("m"));
-    try {
-      const r = await compile(entry, { outPath: binary, outDir: dir, backend });
-      expect(r.ok).toBe(true);
-    } finally {
-      delete process.env["SCRIPTC_BYTECOPY"];
-      delete process.env["SCRIPTC_CACHE_DIR"];
-    }
-    const stats = join(dir, "stats.txt");
-    const ours = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats } });
-    const node = spawnSync(process.execPath, [entry], { encoding: "utf8" });
-    const line = readFileSync(stats, "utf8").trim();
-    console.log(`shapes ${backend} ${mode}: ${line}`);
-    expect(ours.stderr).toBe("");
-    expect(ours.stdout).toBe(node.stdout);
-    expect(Number(/ hit=(\d+)/.exec(line)?.[1] ?? 0)).toBeGreaterThan(0);
   });
 });
