@@ -22,7 +22,11 @@
  *     makes a replacement run has to enter it through a door.
  *   - An adapted function is its function. Node has no adapters: a record handed out again holds the adapter the earlier call made, so the two
  *     compare equal, as in Node, where two calls of a build without this pass answer two adapters.
- *   - Compiled JavaScript runs on one thread: the epoch and the closure ring are plain globals.
+ *   - Compiled JavaScript runs on one thread: the epoch, the ring of closures and the records are plain globals. The runtime starts threads in
+ *     scr_pool.c only, whose jobs touch raw memory and nothing counted (scr_runtime.h, "the worker pool"); `new Worker` is refused at compile
+ *     time (SC2020) and the engine's Worker throws. Whoever adds a second JavaScript thread makes the pass's state per thread or turns it off.
+ *
+ * KNOWN LIMIT. A library build is left alone: its host calls exports and callbacks that no door of the pass sees.
  *
  * SCRIPTC_CALLREUSE_AUDIT=1 (debug, never shipped) checks the doors on a running program: every unmarked body counts its entries apart, and a
  * result about to be kept after such an entry that no door saw ends the program with that body's name. =plant leaves the twins unmarked and their
