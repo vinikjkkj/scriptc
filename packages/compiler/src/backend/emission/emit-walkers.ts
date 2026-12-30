@@ -2366,6 +2366,15 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     d.push(`    ${cDecl(t, "r")} = ${mangleRecordNew(t.shapeId)}();`);
     d.push(`    r->${VIEW_MEMBER} = scr_dyn_retain((ScrDyn *)d);`);
     if (shape.tostr) d.push(`    r->${TOSTR_MEMBER} = scr_dyn_tostr_closure(d);`);
+    // Nothing is read into the slots, so the own-key mask is filled here: a presence test answers from it and never reaches an
+    // empty slot. A class instance's own keys cannot change afterwards.
+    if (shape.ownmask === true) {
+      d.push(`    r->${OWNMASK_MEMBER}[0] = ${OWNMASK_VALID};`);
+      for (const f of shape.fields) {
+        const bit = ownMaskKeyBit(shape, f.name);
+        if (bit) d.push(`    if (scr_dyn_inst_has_own_field(d, ${cStringLiteral(Buffer.from(f.name, "utf8"))}, ${Buffer.byteLength(f.name, "utf8")})) r->${OWNMASK_MEMBER}[${bit.byte}] |= ${bit.bit};`);
+      }
+    }
     d.push(shape.canon === true ? `    return (${cType(t).trim()})scr_dynview_canon(r, r->${VIEW_MEMBER}, (const void *)&${mangleRecordRelease(t.shapeId)}, sizeof *r, offsetof(${mangleRecordStruct(t.shapeId)}, ${VIEW_MEMBER}), ${mangleRecordRetain(t.shapeId)}_v, ${mangleRecordRelease(t.shapeId)}_v);` : `    return r;`);
     d.push(`  }`);
     return d;

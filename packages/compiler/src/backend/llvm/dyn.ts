@@ -1419,6 +1419,34 @@ export class LlDyn {
       B.line(`${tsp} = getelementptr inbounds %${struct}, ptr %rl, i64 0, i32 ${toStrSlotIndex(shape)}`);
       B.line(`store ptr ${ts}, ptr ${tsp}`);
     }
+    // the own-key mask of the C twin (instanceViewLines): a presence test on this record never reaches an empty slot
+    if (shape.ownmask === true) {
+      host.declare(`declare zeroext i1 @scr_dyn_inst_has_own_field(ptr, ptr, i64)`);
+      const maskAt = (byte: number): string => {
+        const p = B.tmp();
+        B.line(`${p} = getelementptr inbounds %${struct}, ptr %rl, i64 0, i32 ${ownMaskSlotIndex(shape)}, i64 ${byte}`);
+        return p;
+      };
+      B.line(`store i8 ${OWNMASK_VALID}, ptr ${maskAt(0)}`);
+      for (const f of shape.fields) {
+        const bit = maskKeyBit(shape, f.name);
+        if (!bit) continue;
+        const has = B.tmp();
+        B.line(`${has} = call zeroext i1 @scr_dyn_inst_has_own_field(ptr %d, ptr ${host.cstr(f.name)}, i64 ${Buffer.byteLength(f.name, "utf8")})`);
+        const lSet = B.newLabel("iv.s");
+        const lEnd = B.newLabel("iv.e");
+        B.condBr(has, lSet, lEnd);
+        B.startBlock(lSet);
+        const mp = maskAt(bit.byte);
+        const mv = B.tmp();
+        B.line(`${mv} = load i8, ptr ${mp}`);
+        const mo = B.tmp();
+        B.line(`${mo} = or i8 ${mv}, ${bit.bit}`);
+        B.line(`store i8 ${mo}, ptr ${mp}`);
+        B.br(lEnd);
+        B.startBlock(lEnd);
+      }
+    }
     if (shape.canon === true) {
       host.declare(`declare ptr @scr_dynview_canon(ptr, ptr, ptr, i64, i64, ptr, ptr)`);
       const lcv = B.tmp();
