@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-memory, messaging-mysql, messaging-redis, messaging-postgres, messaging-sqlite]
+        program: [control]
         backend: [c]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
@@ -53,27 +53,21 @@ jobs:
         with:
           path: ~/.cache/scriptc/provenance
           key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
-      - name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build with each compiler and list the class copy sites
-        working-directory: benchsrc
+      - name: Compile the control programs and show their copy sites
+        working-directory: wt
         run: |
-          set -eu
-          . tests/bench/harness/env.sh
-          prog=${{ matrix.program }}; be=${{ matrix.backend }}
-          if [ $prog != rest ]; then store=${prog#messaging-}; bash tests/bench/harness/mkbench.sh $store messaging; fi
-          export SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js SCRIPTC_CACHE_DIR=$GITHUB_WORKSPACE/cache-wt SCRIPTC_PROJ_USE=1
-          o=$BENCH_WORK/out/x; mkdir -p $o
-          rc=0
-          if [ $prog = rest ]; then bash tests/bench/harness/rest-build.sh $be $o > $o/build.out 2>&1 || rc=$?
-          else bash tests/bench/harness/build.sh $store $be $o plain > $o/build.out 2>&1 || rc=$?; fi
-          echo "build rc=$rc"
-          cat $(find $o -type f \( -name '*.log' -o -name '*.out' -o -name '*.txt' \)) | grep -a -o '\[proj[a-z]*\] .*' | sort -u > sites.txt || true
-          echo "sites: $(grep -c '^\[projuse\]' sites.txt)"
-          grep '^\[projuse\]' sites.txt | sed "s#$GITHUB_WORKSPACE/##"
-          echo "shapes used:"
-          for id in $(grep '^\[projuse\]' sites.txt | sed -n 's/.* -> \([^ ]*\) .*/\1/p' | sort -u); do grep "^\[projshape\] $id " sites.txt || true; done
-          echo "END rc=$rc"
+          set -u
+          mkdir -p ctl && cd ctl
+          head='interface Row { a?: string | null; b?: number; c?: string; d?: number; e?: string }
+          class Box { a: string | null = "x"; b = 1; d = 4 }'
+          printf '%s\nfunction open(): { held: any; view: Row } { const held: any = new Box(); const view: Row = held; return { held, view }; }\nconst w = open();\nconst v: Row = w.view;\nv.a = "direct";\nconsole.log(v.a, w.held.a, v === (w.held as Row));\n' "$head" > local.ts
+          printf '%s\nconst box = new Box();\nconst r: Row = box;\nr.a = "rec";\nconsole.log(r.a, box.a);\n' "$head" > static.ts
+          printf 'interface M { run?: () => void; n?: number }\nclass Box { n = 1; run(): void { console.log(this.n); } }\nconst box = new Box();\nconst r: M = box;\nr.n = 2;\nconsole.log(r.n, box.n, r === (box as M));\nconst again: M = box;\nconsole.log(again === r);\n' > control.ts
+          for f in local static control; do
+            echo "== $f"
+            SCRIPTC_PROJ_USE=1 node ../packages/cli/dist/main.js build $f.ts --backend c --keep-c -o $f.bin > $f.out 2>&1; echo "build rc=$?"
+            grep -a -o '\[proj[a-z]*\] .*' $f.out | sort -u
+            [ -x $f.bin ] && ./$f.bin
+          done
+          echo "== C of local"; c=$(find . "$HOME/.cache/scriptc" -name '*.c' -newer local.ts -exec grep -l 'direct' {} + 2>/dev/null | head -1); echo "$c"; [ -n "$c" ] && grep -n -E 'Box|direct|sc_view' "$c" | grep -E -v '^[0-9]+:\s*(//|\*)' | head -60 | cut -c1-220
+          echo END
