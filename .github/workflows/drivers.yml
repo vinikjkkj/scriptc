@@ -46,7 +46,7 @@ jobs:
           const m = new Map<string, number>(); for (const w of words) m.set(w, (m.get(w) ?? 0) + w.length);
           function boom(k: number): number { if (k > 1) throw new Error("k is " + k); return k; }
           for (let k = 0; k < 3; k++) { try { console.log(boom(k)); } catch (e) { console.log((e as Error).message); } }
-          console.log(a.show(), n.show(), [...m.entries()].join(";"), `${m.size}`);
+          console.log(a.show(), n.show(), m.get("beta"), `${m.size}`);
           TS
           export SCRIPTC_NO_CACHE=1 SCRIPTC_CC_ARGV=$PWD/check/ccargv.txt
           node wt/packages/cli/dist/main.js build check/s.ts --backend llvm --keep-c -o "$PWD/check/a.bin"
