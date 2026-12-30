@@ -22471,6 +22471,54 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28470-emitter-remove-all-listeners-during-a-collection.ts": {
+   "order": [
+    "<repo>/tests/corpus/28470-emitter-remove-all-listeners-during-a-collection.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28471-socket-remove-all-listeners-during-a-collection.ts": {
+   "order": [
+    "<repo>/tests/corpus/28471-socket-remove-all-listeners-during-a-collection.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28472-emitter-events-reset-during-a-collection.ts": {
+   "order": [
+    "<repo>/tests/corpus/28472-emitter-events-reset-during-a-collection.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28473-immediate-order-across-clears-and-bursts.ts": {
+   "order": [
+    "<repo>/tests/corpus/28473-immediate-order-across-clears-and-bursts.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28474-immediate-queue-stays-the-size-of-what-is-pending.ts": {
+   "order": [
+    "<repo>/tests/corpus/28474-immediate-queue-stays-the-size-of-what-is-pending.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28475-immediate-chain-through-uncaught-throws.mjs": {
+   "order": [
+    "<repo>/tests/corpus/28475-immediate-chain-through-uncaught-throws.mjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28476-http-server-refuses-unsendable-headers.ts": {
+   "order": [
+    "<repo>/tests/corpus/28476-http-server-refuses-unsendable-headers.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28477-http-request-refuses-unsendable-headers.ts": {
+   "order": [
+    "<repo>/tests/corpus/28477-http-request-refuses-unsendable-headers.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2851-js-bytes-alias-untyped-param.js": {
    "order": [
     "<repo>/tests/corpus/2851-js-bytes-alias-untyped-param.js"
