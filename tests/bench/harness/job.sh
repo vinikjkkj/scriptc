@@ -48,6 +48,8 @@ if [ -n "${ORDER:-}" ]; then
       else SCC_CLI=$(cli_of $1) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$2" plain; fi
     }
     cfiles() { (cd "$o" && find . -maxdepth 2 \( -name '*.c' -o -name '*.h' -o -name '*.ll' \) | sort); }
+    # a training run needs its database: the postgres service starts without it
+    if [ "$program" != rest ] && [ "${SIDE:?}" != plain ]; then $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store" || exit 3; fi
     if [ "${SIDE:?}" = plain ]; then
       # with a base: the emitted text of a build without a layout order, base against candidate, in the same directory
       if [ -n "${WT_BASE_DIR:-}" ]; then
