@@ -44,7 +44,7 @@ const STORES: Record<string, { width: number | { arg: number }; args: number; li
 };
 
 /** Calls that only compute. Their operands come from parameters and captures, which the runtime holds to primitives. */
-const PURE = new Set(["dyn.toNumber", "dyn.numberOf", "buffer.byteLenDyn", "dyn.lt", "dyn.gt", "dyn.le", "dyn.ge", "math.floor", "math.trunc"]);
+const PURE = new Set(["dyn.toNumber", "dyn.numberOf", "dyn.add", "buffer.byteLenDyn", "dyn.lt", "dyn.gt", "dyn.le", "dyn.ge", "math.floor", "math.trunc"]);
 const PURE_KINDS = new Set(["numLit", "strLit", "boolLit", "unitLit", "bigLit", "bin", "unary", "logical", "ternary", "toBool", "dynFrom", "dynCheck", "dynTest", "dynScalarEq"]);
 
 interface Summary {
@@ -67,7 +67,7 @@ const varOf = (n: unknown): string | null => (isNode(n) && n.kind === "varRef" ?
 function isThis(e: unknown, self: string | null): boolean {
   if (!isNode(e)) return false;
   if (e.kind === "varRef") return e["localId"] === self;
-  if (e.kind === "libCall") return e["fn"] === "dyn.this";
+  if (e.kind === "libCall") return e["fn"] === "dyn.this" || e["fn"] === "dyn.thisSloppy";
   if (e.kind === "dynCheck" || e.kind === "dynFrom") return isThis(e["value"], self);
   if (e.kind === "ternary") {
     const c = e["cond"];
@@ -95,7 +95,8 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
   if (fn === undefined) return `no body for ${fnName}`;
   if (fn.async === true || (fn as { generator?: unknown }).generator !== undefined) return "it is async or a generator";
   const captured = new Set((fn.captures ?? []).map((c) => c.localId));
-  for (const c of fn.captures ?? []) if (c.type.kind !== "dyn") return `the capture ${c.localId} is a ${c.type.kind}`;
+  // a number or boolean capture is part of the runtime's key: its value at the turn, read from the closure
+  for (const c of fn.captures ?? []) if (c.type.kind !== "dyn" && c.type.kind !== "f64" && c.type.kind !== "bool") return `the capture ${c.localId} is a ${c.type.kind}`;
   const out: Summary = { shape: null, limited: false, own: null };
   /** what was stored at the position and not yet counted into it: a number of bytes or the local that says how many */
   let pending: number | string | null = null;
@@ -194,8 +195,13 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
     if (isNode(v) && v.kind === "bin" && v["op"] === "+") [left, right] = [v["left"], v["right"]];
     else if (isNode(v) && v.kind === "libCall" && v["fn"] === "dyn.add") [left, right] = v["args"] as unknown[];
     else return fail("the position is not advanced by an addition");
-    while (isNode(left) && left.kind === "dynFrom") left = left["value"];
-    while (isNode(right) && right.kind === "dynFrom") right = right["value"];
+    // `offset++` reads through ToNumber: the runtime takes a turn only with a number at the position, and every advance keeps it one
+    const unwrap = (e: unknown): unknown => {
+      while (isNode(e) && (e.kind === "dynFrom" || (e.kind === "libCall" && e["fn"] === "dyn.toNumber"))) e = e.kind === "dynFrom" ? e["value"] : (e["args"] as unknown[])[0];
+      return e;
+    };
+    left = unwrap(left);
+    right = unwrap(right);
     if (fieldOfThis(left, self)?.field !== out.shape.pos) return fail("the new position is not the old one plus a width");
     const by: number | string | null = isNode(right) && right.kind === "numLit" ? (right["value"] as number) : varOf(right);
     if (by !== pending) return fail("the position moves by another amount than the store wrote");
@@ -210,8 +216,14 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
       case "exprStmt":
         return expr(s["expr"]);
       case "return": {
-        const v = s["value"];
-        if (v !== undefined && v !== null && !(isNode(v) && (v.kind === "call" ? expr(v) : v.kind === "unitLit"))) return fail("it returns a value");
+        // the site drops the writer's result, and every call of a method in an accepted body drops it or returns it on
+        let v: unknown = s["value"];
+        while (isNode(v) && v.kind === "dynFrom") v = v["value"];
+        if (v !== undefined && v !== null) {
+          if (isNode(v) && v.kind === "call") {
+            if (!expr(v)) return false;
+          } else if (fieldOfThis(v, self) === null && !(isNode(v) && v.kind === "unitLit") && !pure(v)) return fail("it returns a value");
+        }
         return pending === null ? true : fail("it returns before counting a store");
       }
       case "fieldSet":
@@ -431,7 +443,17 @@ export function byteCopyPass(mod: IrModule): string[] {
       report.push(`BYTECOPY refused ${name}: a second shape (${s.shape.cls} ${s.shape.buf} ${s.shape.pos})`);
       continue;
     }
-    accepted.push({ name, own: s.own, flags: s.limited ? 1 : 0 });
+    // flags: 1 a store may be short; from bit 8 the number captures, from bit 16 the boolean ones, a bit each
+    let flags = s.limited ? 1 : 0;
+    const caps = w.byName.get(name)!.captures ?? [];
+    caps.forEach((c, i) => {
+      if (i < 8 && (c.type.kind === "f64" || c.type.kind === "bool")) flags |= 1 << ((c.type.kind === "f64" ? 8 : 16) + i);
+    });
+    if (caps.some((c, i) => i >= 8 && c.type.kind !== "dyn")) {
+      report.push(`BYTECOPY refused ${name}: a number capture past the eighth`);
+      continue;
+    }
+    accepted.push({ name, own: s.own, flags });
     report.push(`BYTECOPY accepted ${name}${s.limited ? " limited" : ""}${s.own === null ? "" : ` own=${s.own}`}`);
   }
   let refused: string | null = null;
