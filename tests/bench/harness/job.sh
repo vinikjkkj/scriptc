@@ -30,6 +30,7 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 arms=()
+if [ -n "${LAB_EXTRACT:-}" ]; then BENCH_WORK=$BENCH_WORK WT_DIR=$WT_DIR BACKEND=$BACKEND exec bash "$BENCH_DIR/harness/extract.sh" "$program"; fi
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand

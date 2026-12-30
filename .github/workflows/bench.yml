@@ -189,12 +189,19 @@ jobs:
           name: pace-${{ matrix.program }}-bin
           path: |
             bench-work/out/cand/*.bin
-          if-no-files-found: error
+          if-no-files-found: ${{ contains(inputs.extra_env, 'LAB_EXTRACT') && 'ignore' || 'error' }}
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(inputs.extra_env, 'LAB_EXTRACT')
+        with:
+          name: kept-${{ matrix.program }}-${{ inputs.backend }}
+          path: bench-work/artifacts/
           retention-days: 14
 
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
+    if: ${{ !contains(inputs.extra_env, 'LAB_EXTRACT') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
