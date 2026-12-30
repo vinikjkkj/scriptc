@@ -2,7 +2,8 @@
  * objects are linked again. Rows: both backends end to end (threads and a spawned child on the way); the ordered binary's code is the plain
  * one's, moved; nothing is left behind; the program's exit status and --pgo-timeout come through; and each way the recorder can be refused,
  * planted, ends in the instrumented build with one line that says so. */
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -70,6 +71,20 @@ function code(bin: string): Map<string, string> {
   return new Map([...out].map(([k, v]) => [k.replace(/#\d+$/, ""), v.join("\n")]));
 }
 
+/** The bytes of every section the loader maps, the build id aside: what "the same binary" means here. */
+function loaded(bin: string): Map<string, string> {
+  const bytes = readFileSync(bin);
+  const out = new Map<string, string>();
+  for (const line of execFileSync("readelf", ["-SW", bin], { encoding: "utf8" }).split("\n")) {
+    const m = /^\s*\[\s*\d+\]\s+(\S+)\s+(\S+)\s+[0-9a-f]+\s+([0-9a-f]+)\s+([0-9a-f]+)\s+[0-9a-f]+\s+([A-Za-z]*)\s/.exec(line);
+    if (m === null || !m[5]!.includes("A") || m[2] === "NOBITS" || m[1] === ".note.gnu.build-id") continue;
+    const at = parseInt(m[3]!, 16);
+    out.set(m[1]!, createHash("sha256").update(bytes.subarray(at, at + parseInt(m[4]!, 16))).digest("hex"));
+  }
+  expect(out.has(".text")).toBe(true);
+  return out;
+}
+
 describe.skipIf(!here)("--pgo-run with the recorder", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-rec-test-"));
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -115,6 +130,13 @@ describe.skipIf(!here)("--pgo-run with the recorder", () => {
       expect([...b.keys()].sort()).toEqual([...a.keys()].sort());
       expect([...a.keys()].filter((k) => a.get(k) !== b.get(k))).toEqual([]);
       expect(readFileSync(ordered).equals(readFileSync(plain))).toBe(false); // and something did move
+
+      // the relinked binary is the one the normal path builds with this order file
+      const again = join(p.sub, "again.bin");
+      r = build([p.entry, "--backend", backend, "-o", again], { ...p.env, SCRIPTC_NO_CACHE: "1" }, p.sub);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toMatch(/layout order applied/);
+      expect(loaded(ordered)).toEqual(loaded(again));
 
       // nothing left: no profiled binary, no work directory, no object
       expect(existsSync(`${ordered}.pgo-prof`)).toBe(false);
@@ -162,6 +184,41 @@ describe.skipIf(!here)("--pgo-run with the recorder", () => {
       expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^DONE \d+$/m);
     });
   }
+
+  for (const [what, edit] of [["gone", "rm -f"], ["edited", "echo '//' >>"]] as const) {
+    test(`the first build's files ${what} during the run: a full build, not a stale link`, { timeout: 900_000 }, () => {
+      const p = project(`files-${what}`, SRC);
+      const bin = join(p.sub, "app.bin");
+      const r = build([p.entry, "--backend", "c", "--pgo-run", `sh -c '${edit} ${join(p.sub, "app.c")}; exec {bin}'`, "-o", bin], p.env, p.sub);
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toMatch(/emitted files changed during the profiling run; building again/);
+      expect(r.stderr).toMatch(/layout order applied/);
+      expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^DONE \d+$/m);
+    });
+  }
+
+  test("Ctrl-C during the run leaves no work directory, no profiled binary and no program", { timeout: 900_000 }, async () => {
+    const p = project("interrupt", `console.log("pid", process.pid);\nsetInterval(() => {}, 200);\n`);
+    const bin = join(p.sub, "x.bin");
+    const child = spawn(process.execPath, [cli, "build", p.entry, "--pgo-run", "{bin}", "-o", bin], { cwd: p.sub, env: p.env, stdio: ["ignore", "ignore", "pipe"] });
+    let stderr = "";
+    const pid = await new Promise<number>((resolve, reject) => {
+      child.stderr.on("data", (d: Buffer) => {
+        stderr += d.toString();
+        const m = /^pid (\d+)$/m.exec(stderr);
+        if (m !== null) resolve(Number(m[1]));
+      });
+      child.on("close", () => reject(new Error(stderr)));
+    });
+    expect(readdirSync(p.tmp).some((n) => n.startsWith("scriptc-pgo-"))).toBe(true); // positive control: it was there
+    const closed = new Promise<number | null>((resolve) => child.on("close", resolve));
+    child.kill("SIGINT");
+    expect(await closed).toBe(130);
+    expect(readdirSync(p.tmp).filter((n) => n.startsWith("scriptc-pgo-"))).toEqual([]);
+    expect(existsSync(`${bin}.pgo-prof`)).toBe(false);
+    for (let i = 0; i < 50 && existsSync(`/proc/${pid}`); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(existsSync(`/proc/${pid}`)).toBe(false);
+  });
 
   test("the program's exit status is the run's, and --pgo-timeout stops it through the recorder", { timeout: 900_000 }, () => {
     const p = project("status", `console.log("up");\nprocess.exit(3);\n`);
