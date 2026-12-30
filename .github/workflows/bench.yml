@@ -192,7 +192,14 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.program == 'rest'
+        with:
+          name: topacket-dump
+          path: bench-work/out/cand/dump/topacket.c
+          retention-days: 14
   run:
+    if: ${{ inputs.tag != 'dump' }}
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build]
     runs-on: ubuntu-24.04

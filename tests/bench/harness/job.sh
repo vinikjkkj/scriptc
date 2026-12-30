@@ -40,6 +40,7 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   if [ "$PACE" = build ]; then
     k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"; mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
     $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/zapo-rest-mysql-$BACKEND.bin" || exit 1
+    mkdir -p "$o/dump"; python3 -I "$BENCH_DIR/harness/dumptp.py" /tmp/lab-keep "$o/dump/topacket.c" || exit 1
     for a in m m2 p; do
       cp /tmp/lab-keep/* "$o"/
       python3 -I "$BENCH_DIR/harness/labpatch.py" "$o" $a || exit 1
