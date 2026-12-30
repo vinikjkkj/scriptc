@@ -29,6 +29,21 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   [ "${REPORT_TOP:-40}" = 0 ] && return 0
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
+# lab_arms <keepfile> <outdir> <plain binary> <cwd>: the plain binary relinked from the kept LLVM IR, then one binary per patched arm, each from a fresh copy of it
+lab_arms() {
+  local k=$1 o=$2 plain=$3 cwd=${4:-$PWD} dir ll a
+  dir=$(dirname "$k"); ll=$dir/$(basename "$k" .keep.json).ll
+  [ -f "$ll" ] || { echo "no kept LLVM IR: $ll"; return 1; }
+  mkdir -p /tmp/lab-keep; cp "$k" "$ll" /tmp/lab-keep/
+  ( cd "$cwd" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$plain" ) || return 1
+  for a in m b v vv pb pv; do
+    cp /tmp/lab-keep/* "$dir"/; rm -f "$dir/lab.c"
+    python3 -I "$BENCH_DIR/harness/labll.py" "$dir" $a || return 1
+    ( cd "$cwd" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" ) || return 1
+    echo "arm $a built: $(sha256sum "$o/arm-$a.bin" | cut -c1-16)"
+  done
+  cp /tmp/lab-keep/* "$dir"/; rm -f "$dir/lab.c"
+}
 arms=()
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
@@ -39,18 +54,8 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
     k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"
-    if [ "$BACKEND" = llvm ]; then
-      ls -l "$o"; cat "$k"; mkdir -p "$o/dump"; python3 -I "$BENCH_DIR/harness/dumpll.py" "$o" "$o/dump/topacket.c" || exit 1; exit 0
-    fi
-    mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.scrh /tmp/lab-keep/
-    $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/zapo-rest-mysql-$BACKEND.bin" || exit 1
-    mkdir -p "$o/dump"; python3 -I "$BENCH_DIR/harness/dumptp.py" /tmp/lab-keep "$o/dump/topacket.c" || exit 1
-    for a in w pw; do
-      cp /tmp/lab-keep/* "$o"/
-      python3 -I "$BENCH_DIR/harness/labpatch.py" "$o" $a || exit 1
-      $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" || exit 1
-    done
-    cp /tmp/lab-keep/* "$o"/; ls -l "$o"; exit 0
+    lab_arms "$k" "$o" "$o/zapo-rest-mysql-$BACKEND.bin" "" || exit 1
+    ls -l "$o"; exit 0
   fi
   bin=$o/zapo-rest-mysql-$BACKEND.bin; for f in "$o"/*.bin; do cp "$f" "$f.cp" && mv "$f.cp" "$f"; done; chmod +x "$bin" "$o"/arm-*.bin
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
@@ -61,13 +66,8 @@ if [ -n "${PACE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   if [ "$PACE" = build ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
-    k=$(ls "$o"/build/*.keep.json) || exit 1; mkdir -p /tmp/lab-keep; cp "$o"/build/*.c "$o"/build/*.scrh /tmp/lab-keep/
-    ( cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/messaging-$store-$BACKEND.bin" ) || exit 1
-    for a in w pw; do
-      cp /tmp/lab-keep/* "$o"/build/
-      python3 -I "$BENCH_DIR/harness/labpatch.py" "$o/build" $a || exit 1
-      ( cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" ) || exit 1
-    done
+    k=$(ls "$o"/build/*.keep.json) || exit 1
+    lab_arms "$k" "$o" "$o/messaging-$store-$BACKEND.bin" "$ZB_APP" || exit 1
     ls -l "$o"; exit 0
   fi
   bin=$o/messaging-$store-$BACKEND.bin; for f in "$o"/*.bin; do cp "$f" "$f.cp" && mv "$f.cp" "$f"; done; chmod +x "$bin" "$o"/arm-*.bin

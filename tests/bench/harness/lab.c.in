@@ -1,0 +1,270 @@
+/* LAB unit of labll.py: the helpers the patched IR calls. Not product code. */
+#ifndef _DEFAULT_SOURCE
+#define _DEFAULT_SOURCE 1
+#endif
+#include "scr_runtime.h"
+#include <fcntl.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+typedef struct Pkt { size_t rc; uint8_t sc_ord[7]; ScrDyn *sequenceId, *numPackets, *buffer, *start, *offset, *end, *props; } Pkt;
+extern ScrDyn *@PARAM@(ScrDyn *, ScrDyn *, ScrDyn *, ScrDyn *, ScrDyn *);
+extern void @WI0@(Pkt *, double);
+extern void @WI1@(Pkt *, ScrDyn *);
+extern void @RELP@(Pkt *);
+extern ScrDyn *sc_dyn_key_get(ScrDyn *, ScrStr *, bool);
+extern Pkt *lab_inner_tp(void *);
+
+static const SCR_STR_LIT(11) K_columnType = { SCR_STR_IMMORTAL, 10, 10u, "columnType" };
+static const SCR_STR_LIT(6) K_flags = { SCR_STR_IMMORTAL, 5, 5u, "flags" };
+static const SCR_STR_LIT(7) K_isNull = { SCR_STR_IMMORTAL, 6, 6u, "isNull" };
+static const SCR_STR_LIT(7) K_length = { SCR_STR_IMMORTAL, 6, 6u, "length" };
+#define KEY(n) ((ScrStr *)&K_##n)
+
+/* counters: 0 toParameter calls, 1 hits, 2 misses, 3 values-site hits, 4 compared, 5 mismatches, 6 types-site hits, 7 params copied */
+static uint64_t lab_dummy[8], *lab_c = lab_dummy;
+static int lab_off, lab_plant, lab_ready, lab_planted;
+static void lab_init(void) {
+  const char *f = getenv("LAB_CNT"), *pl = getenv("LAB_PLANT");
+  lab_ready = 1; lab_plant = pl ? pl[0] - '0' : 0;
+  if (f) {
+    int fd = open(f, O_RDWR | O_CREAT, 0644);
+    if (fd >= 0 && ftruncate(fd, 64) == 0) { void *p = mmap(NULL, 64, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); if (p != MAP_FAILED) lab_c = p; }
+    if (fd >= 0) close(fd);
+  }
+}
+
+/* ── m: the record of toParameter reused ── */
+typedef struct { ScrDyn *key, *rec, *enc, *tz, *js; int hinted; double ct, fl; } LabEnt;
+static LabEnt lab_e[4];
+static int lab_n, lab_next;
+static void lab_drop(LabEnt *e) { scr_dyn_release(e->key); scr_dyn_release(e->rec); memset(e, 0, sizeof *e); }
+static void lab_clear(void) { for (int i = 0; i < lab_n; i++) lab_drop(&lab_e[i]); lab_n = 0; lab_next = 0; }
+ScrDyn *lab_param(ScrDyn *v, ScrDyn *enc, ScrDyn *tz, ScrDyn *js, ScrDyn *hint) {
+  if (lab_off) return @PARAM@(v, enc, tz, js, hint);
+  lab_c[0]++;
+  if (!(v->kind == SCR_DYN_STR || (v->kind == SCR_DYN_NUM && v->v.num == v->v.num))) { lab_c[2]++; return @PARAM@(v, enc, tz, js, hint); }
+  int hinted = scr_dyn_truthy(hint);
+  double ct = 0, fl = 0;
+  if (hinted) {
+    ScrDyn *a = sc_dyn_key_get(hint, KEY(columnType), false), *b = sc_dyn_key_get(hint, KEY(flags), false);
+    int ok = a->kind == SCR_DYN_NUM && b->kind == SCR_DYN_NUM;
+    if (ok) { ct = a->v.num; fl = b->v.num; }
+    scr_dyn_release(a); scr_dyn_release(b);
+    if (!ok) { lab_c[2]++; return @PARAM@(v, enc, tz, js, hint); }
+  }
+  for (int i = 0; i < lab_n; i++) {
+    LabEnt *e = &lab_e[i];
+    if (e->key->kind != v->kind || e->hinted != hinted || memcmp(&e->ct, &ct, 8) || memcmp(&e->fl, &fl, 8) || e->enc != enc || e->tz != tz || e->js != js) continue;
+    if (v->kind == SCR_DYN_STR ? !scr_str_eq_marker(e->key->v.str, v->v.str) : memcmp(&e->key->v.num, &v->v.num, 8) != 0) continue;
+    lab_c[1]++;
+    ScrDyn *r = scr_dyn_retain(e->rec);
+    scr_dyn_release(v);
+    return r;
+  }
+  lab_c[2]++;
+  ScrDyn *kv = scr_dyn_retain(v);
+  ScrDyn *r = @PARAM@(v, enc, tz, js, hint);
+  if (scr_exc_pending()) { scr_dyn_release(kv); return r; }
+  LabEnt *e;
+  if (lab_n < 4) e = &lab_e[lab_n++];
+  else { e = &lab_e[lab_next]; lab_next = (lab_next + 1) & 3; lab_drop(e); }
+  e->key = kv; e->rec = scr_dyn_retain(r); e->enc = enc; e->tz = tz; e->js = js; e->hinted = hinted; e->ct = ct; e->fl = fl;
+  return r;
+}
+
+/* ── the packet's untyped offset and its buffer, checked every time ── */
+static int lab_buf(Pkt *p, uint8_t **d, size_t *len, double *off) {
+  ScrDyn *b = p->buffer, *o = p->offset;
+  if (b->kind != SCR_DYN_BYTES || o->kind != SCR_DYN_NUM) return 0;
+  ScrBytes *y = b->v.bytes;
+  if (scr_bytes_own_of(y) != NULL || y->flavor == SCR_BF_DATAVIEW || !(b->buffer || y->flavor == SCR_BF_BUFFER)) return 0;
+  double v = o->v.num;
+  if (!(v >= 0 && v <= (double)y->len && (double)(size_t)v == v)) return 0;
+  *d = (uint8_t *)y->data; *len = y->len; *off = v;
+  return 1;
+}
+static void lab_set_off(Pkt *p, double v) {
+  ScrDyn *n = scr_dyn_new_num_sh(v);
+  scr_ord_note(p->sc_ord, 4);
+  ScrDyn *old = p->offset;
+  p->offset = n;
+  scr_dyn_release(old);
+}
+
+/* ── b: a repeated run of the loop copied, its turns skipped ── */
+typedef struct { size_t from; double off[8]; } LabHist;
+static LabHist lab_h[2];
+static size_t lab_find(ScrDyn *all, size_t i, size_t from, size_t total, size_t *period) {
+  if (all->kind != SCR_DYN_ARR || all->static_copy || total > all->v.arr.len || i >= total) return 0;
+  ScrDyn **a = all->v.arr.items;
+  size_t best = 0;
+  for (size_t P = 1; P <= 3; P++) {
+    if (i < from + P || a[i] != a[i - P]) continue;
+    size_t j = i + 1;
+    while (j < total && a[j] == a[j - P]) j++;
+    size_t k = (j - i) / P;
+    if (k >= 2 && k * P > best) { best = k * P; *period = P; }
+  }
+  return best;
+}
+static size_t lab_copy(Pkt *p, ScrDyn *all, int h, size_t i, size_t total) {
+  LabHist *H = &lab_h[h];
+  size_t P = 0;
+  if (i == 0) H->from = 0;
+  uint8_t *d; size_t len; double off;
+  if (!lab_buf(p, &d, &len, &off)) { H->from = i + 1; return 0; }
+  H->off[i & 7] = off;
+  size_t n = lab_find(all, i, H->from, total, &P);
+  if (n == 0) return 0;
+  double off0 = H->off[(i - P) & 7];
+  size_t L = (size_t)(off - off0), want = L * (n / P);
+  if (L == 0 || off + (double)want > (double)len) return 0;
+  uint8_t *dst = d + (size_t)off;
+  memcpy(dst, d + (size_t)off0, L);
+  for (size_t done = L; done < want;) { size_t c = done < want - done ? done : want - done; memcpy(dst + done, dst, c); done += c; }
+  if (lab_plant == 2 && !lab_planted) { dst[want - 1] ^= 1; lab_planted = 1; }
+  lab_set_off(p, off + (double)want);
+  H->from = i + n;
+  lab_c[7] += n;
+  return n;
+}
+bool lab_b_sum(ScrDyn **allp, double *ip, ScrDyn **totalp, ScrDyn **lengthp) {
+  if (lab_off || (*lengthp)->kind != SCR_DYN_NUM || (*totalp)->kind != SCR_DYN_NUM) return false;
+  ScrDyn *all = *allp;
+  size_t i = (size_t)*ip, P = 0;
+  size_t n = lab_find(all, i, 0, (size_t)(*totalp)->v.num, &P);
+  if (n == 0) return false;
+  double S = 0;
+  for (size_t j = i - P; j < i; j++) {
+    ScrDyn *z = sc_dyn_key_get(all->v.arr.items[j], KEY(isNull), false);
+    bool isnull = scr_dyn_truthy(z);
+    scr_dyn_release(z);
+    if (isnull) continue;
+    ScrDyn *l = sc_dyn_key_get(all->v.arr.items[j], KEY(length), false);
+    int ok = l->kind == SCR_DYN_NUM;
+    if (ok) S += l->v.num;
+    scr_dyn_release(l);
+    if (!ok) return false;
+  }
+  ScrDyn *old = *lengthp;
+  *lengthp = scr_dyn_new_num_sh(old->v.num + S * (double)(n / P));
+  scr_dyn_release(old);
+  *ip += (double)n;
+  return true;
+}
+bool lab_b_types(Pkt **pp, ScrDyn **allp, double *ip, ScrDyn **totalp, double *qap, ScrDyn **npp) {
+  if (lab_off || (*totalp)->kind != SCR_DYN_NUM) return false;
+  double total = (*totalp)->v.num;
+  if (*qap != 0) { if ((*npp)->kind != SCR_DYN_NUM) return false; if ((*npp)->v.num < total) total = (*npp)->v.num; }
+  size_t n = lab_copy(*pp, *allp, 0, (size_t)*ip, (size_t)total);
+  if (n == 0) return false;
+  *ip += (double)n;
+  return true;
+}
+bool lab_b_values(Pkt **pp, ScrDyn **allp, double *ip, ScrDyn **totalp) {
+  if (lab_off || (*totalp)->kind != SCR_DYN_NUM) return false;
+  size_t n = lab_copy(*pp, *allp, 1, (size_t)*ip, (size_t)(*totalp)->v.num);
+  if (n == 0) return false;
+  *ip += (double)n;
+  return true;
+}
+
+/* ── v: one window of 8 turns per call site, keyed by the operands; the turn runs, the call's bytes are moved ── */
+typedef struct { uint64_t k1, k2; const void *f; ScrStr *s; uint32_t o0, n; uint8_t kind; } Turn;
+typedef struct { Turn t[8]; unsigned next; } Site;
+static Site lab_s[4];
+static void lab_reset_sites(void) {
+  for (int s = 0; s < 4; s++) { for (int i = 0; i < 8; i++) if (lab_s[s].t[i].s) scr_str_release(lab_s[s].t[i].s); memset(&lab_s[s], 0, sizeof lab_s[s]); }
+}
+static int lab_hit(Pkt *p, Site *S, const Turn *key) {
+  uint8_t *d; size_t len; double off;
+  for (int i = 0; i < 8; i++) {
+    Turn *e = &S->t[i];
+    if (e->n == 0 || e->kind != key->kind || e->f != key->f || e->k1 != key->k1 || e->k2 != key->k2) continue;
+    if (key->s != NULL && !scr_str_eq_marker(e->s, key->s)) continue;
+    if (!lab_buf(p, &d, &len, &off) || off + e->n > (double)len || (size_t)e->o0 + e->n > len) return 0;
+    memmove(d + (size_t)off, d + e->o0, e->n);
+    if (lab_plant == 2 && !lab_planted) { d[(size_t)off] ^= 1; lab_planted = 1; }
+    lab_set_off(p, off + e->n);
+    return 1;
+  }
+  return 0;
+}
+static void lab_keep(Pkt *p, Site *S, const Turn *key, double before) {
+  if (scr_exc_pending() || p->offset->kind != SCR_DYN_NUM) return;
+  double after = p->offset->v.num;
+  if (!(after > before && after - before < 4096 && before >= 0)) return;
+  Turn *e = &S->t[S->next]; S->next = (S->next + 1) & 7;
+  if (e->s) scr_str_release(e->s);
+  *e = *key;
+  if (e->s) e->s->rc += e->s->rc != SCR_STR_IMMORTAL;
+  e->o0 = (uint32_t)before; e->n = (uint32_t)(after - before);
+}
+static void lab_num_site(Pkt *p, int site, double v) {
+  Turn key = { 0 };
+  memcpy(&key.k1, &v, 8); key.kind = 1;
+  if (!lab_off) {
+    if (lab_hit(p, &lab_s[site], &key)) { lab_c[6]++; return; }
+  }
+  double before = p->offset->kind == SCR_DYN_NUM ? p->offset->v.num : -1;
+  @WI0@(p, v);
+  if (!lab_off) lab_keep(p, &lab_s[site], &key, before);
+}
+void lab_v_num1(Pkt *p, double v) { lab_num_site(p, 1, v); }
+void lab_v_num2(Pkt *p, double v) { lab_num_site(p, 2, v); }
+void lab_v_type(Pkt *p, ScrDyn *v) {
+  if (lab_off || v->kind != SCR_DYN_NUM) { @WI1@(p, v); return; }
+  Turn key = { 0 };
+  memcpy(&key.k1, &v->v.num, 8); key.kind = 1;
+  if (lab_hit(p, &lab_s[0], &key)) { lab_c[6]++; return; }
+  double before = p->offset->kind == SCR_DYN_NUM ? p->offset->v.num : -1;
+  @WI1@(p, v);
+  lab_keep(p, &lab_s[0], &key, before);
+}
+ScrDyn *lab_v_value(ScrDyn *writer, const char *method, ScrDyn *const *args, size_t argc, const char *what, Pkt **pp) {
+  Pkt *p = *pp;
+  ScrDyn *v = args[1], *bl = args[2];
+  Turn key = { 0 };
+  int cache = !lab_off && writer->kind == SCR_DYN_FUNC;
+  if (cache) {
+    key.f = writer->v.fn.clo;
+    if (v->kind == SCR_DYN_NUM) { memcpy(&key.k1, &v->v.num, 8); key.kind = 1; }
+    else if (v->kind == SCR_DYN_STR) { key.s = v->v.str; key.kind = 2; }
+    else cache = 0;
+    if (bl->kind == SCR_DYN_NUM) memcpy(&key.k2, &bl->v.num, 8);
+    else if (bl->kind == SCR_DYN_UNDEF) key.k2 = ~(uint64_t)0;
+    else cache = 0;
+  }
+  if (cache && lab_hit(p, &lab_s[3], &key)) { lab_c[3]++; return scr_dyn_retain(scr_dyn_undefined()); }
+  double before = p->offset->kind == SCR_DYN_NUM ? p->offset->v.num : -1;
+  ScrDyn *r = scr_dyn_invoke(writer, method, args, argc, what);
+  if (cache) lab_keep(p, &lab_s[3], &key, before);
+  return r;
+}
+
+/* ── the statement ── */
+Pkt *@TP@(void *self) {
+  if (!lab_ready) lab_init();
+  lab_clear();
+  lab_reset_sites();
+  Pkt *r = lab_inner_tp(self);
+  lab_clear();
+  lab_reset_sites();
+#if @PROOF@
+  if (scr_exc_pending()) return r;
+  lab_off = 1;
+  Pkt *q = lab_inner_tp(self);
+  lab_off = 0;
+  if (scr_exc_pending()) return q;
+  ScrDyn *a = r->buffer, *b = q->buffer;
+  lab_c[4]++;
+  if (a->kind != SCR_DYN_BYTES || b->kind != SCR_DYN_BYTES || a->v.bytes->len != b->v.bytes->len || memcmp(a->v.bytes->data, b->v.bytes->data, a->v.bytes->len) != 0) lab_c[5]++;
+  @RELP@(r);
+  return q;
+#else
+  return r;
+#endif
+}
