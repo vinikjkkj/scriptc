@@ -53,7 +53,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
-          for v in main count; do gh run download ${{ inputs.from }} -R ${{ github.repository }} -n bl-bin-rest-$v -D art/$v; done
+          for v in main count; do gh run download ${{ inputs.from }} -R zapo-org/scriptc -n bl-bin-rest-$v -D art/$v; done
       - name: Measure
         working-directory: benchsrc
         env:
