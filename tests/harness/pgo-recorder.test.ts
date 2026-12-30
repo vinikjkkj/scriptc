@@ -125,7 +125,7 @@ describe.skipIf(!here)("--pgo-run with the recorder", () => {
   // In a tsconfig project the frontend lists the directory: what a recording leaves or passes through there (the profiled binary beside the
   // output, the order file beside the entry) must not read as a changed source, or the relink and every later build redo the frontend.
   for (const backend of ["c", "llvm"] as const) {
-    test(`beside a tsconfig, a recording and an unchanged build after it hit the early cache, ${backend}`, { timeout: 900_000 }, () => {
+    test(`beside a tsconfig, an unchanged build after a recording hits the early cache, ${backend}`, { timeout: 900_000 }, () => {
       const p = project(`tsconfig-${backend}`, SRC);
       writeFileSync(join(p.sub, "tsconfig.json"), `{ "compilerOptions": { "strict": true, "module": "nodenext", "target": "esnext", "noEmit": true } }\n`);
       writeFileSync(join(p.sub, "package.json"), `{ "type": "module" }\n`);
@@ -137,7 +137,8 @@ describe.skipIf(!here)("--pgo-run with the recorder", () => {
       let r = build([p.entry, "--backend", backend, "--pgo-run", "{bin}", "--pgo-no-signal", "-o", out], env, p.sub);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stderr).toMatch(/pgo: 3\/3 ordered link/);
-      expect(r.stderr, "the relink").toMatch(/early cache hit/);
+      // the relink runs no frontend at all: it links the first build's files again
+      expect(r.stderr, "the relink").toMatch(/0 compiled again/);
       r = build([p.entry, "--backend", backend, "-o", out], env, p.sub);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stderr, "the unchanged build").toMatch(/early cache hit/);
