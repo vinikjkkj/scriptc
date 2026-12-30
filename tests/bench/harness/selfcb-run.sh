@@ -12,7 +12,15 @@ W
   chmod +x "$d/$1"
 }
 arm main "$GITHUB_WORKSPACE/main.bin"; arm cand "$GITHUB_WORKSPACE/cand.bin"; arm main2 "$GITHUB_WORKSPACE/main.bin"
-if [ "$cell" = flood ]; then
+if [ "$cell" = confirm ]; then
+  # receive, paced, the three binary arms only; all six orders by repetition; the plain binaries, so their pass lines reach pace.mjs
+  orders=(base,all,base2 base,base2,all all,base,base2 all,base2,base base2,base,all base2,all,base)
+  bash "$here/mkbench.sh" redis messaging; "$BENCH_NODE" "$here/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-redis"
+  export LAB_DIR=recv LAB_GAP=1000 LAB_KIND=final LAB_WIN=360 LAB_NOCTL=1 LAB_ORDER=fixed BASE_BIN=$d/main.bin LAB_ARMS=${orders[$(( (REP - 1) % 6 ))]}
+  timeout 1900 "$BENCH_NODE" "$here/pace.mjs" messaging-redis "$d/cand.bin" "$r" > run.txt 2>&1; echo "pace rc=$? order=$LAB_ARMS"
+  grep -a '^RUN\|^PASS\|^ENC\|^DB\|INVALID\|^SEEN' run.txt | cut -c1-400
+  exit 0
+elif [ "$cell" = flood ]; then
   order="main cand main2 node"; [ $((REP % 2)) = 0 ] && order="node main2 cand main"
   export LAB_SIZE=1 LAB_BACKLOG=2000; mkdir -p "$BENCH_WORK/out"
   # the tree is patched ONCE: a second pass over the fake server's files leaves every later arm without a session
