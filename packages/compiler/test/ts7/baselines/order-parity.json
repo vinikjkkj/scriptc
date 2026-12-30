@@ -22644,6 +22644,34 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28566-bytecopy-short-width-parameter/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28566-bytecopy-short-width-parameter/packet.cjs",
+    "<repo>/tests/corpus/28566-bytecopy-short-width-parameter/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28567-bytecopy-short-width-local/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28567-bytecopy-short-width-local/packet.cjs",
+    "<repo>/tests/corpus/28567-bytecopy-short-width-local/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-a-local-class/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-a-local-class/packet.cjs",
+    "<repo>/tests/corpus/28568-bytecopy-capture-assigned-by-a-local-class/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28569-bytecopy-hit-mysql2-forms/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28569-bytecopy-hit-mysql2-forms/packet.cjs",
+    "<repo>/tests/corpus/28569-bytecopy-hit-mysql2-forms/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js": {
    "order": [
     "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js"
