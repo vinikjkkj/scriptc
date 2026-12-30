@@ -138,7 +138,8 @@ jobs:
           [ -f /tmp/stats-recv ] && cat /tmp/stats-recv
           if [ "$KIND" = audit ]; then
             # red on a differing result, a moved epoch, or nothing checked (no stats line says nothing)
-            if ! grep -qE ' checked=[1-9][0-9]* differ=0 epochmoved=0 ' /tmp/stats-recv 2>/dev/null; then echo "AUDIT RED: no stats line with checked>0, differ=0, epochmoved=0"; rc=1; fi
+            if ! awk -v want=1 '/^scriptc callreuse: / { delete v; for (i = 3; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] } seen = 1 }
+              END { ok = seen && v["checked"] > 0 && v["full"] == v["checked"] && v["differ"] == "0" && v["epochmoved"] == "0" && v["planted"] == v["caught"] + v["equal"] && v["capplant"] > 0 && v["capcaught"] == v["capplant"]; exit !ok }' /tmp/stats-recv; then echo "AUDIT RED: the stats line is absent or a control of it fails"; rc=1; fi
             if grep -rhE 'callreuse audit: (RESULT differs|the epoch moved)' "$BENCH_WORK" | head -40 | grep .; then echo "AUDIT RED: a difference was printed"; rc=1; fi
           fi
           exit $rc
