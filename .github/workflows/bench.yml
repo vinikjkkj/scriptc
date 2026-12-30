@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-memory]
+        program: [rest]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       NODE_HEAP_MB: '12288'
@@ -132,8 +132,8 @@ jobs:
             export SCC_CLI=$GITHUB_WORKSPACE/$d/packages/cli/dist/main.js
             export SCRIPTC_CACHE_DIR=$GITHUB_WORKSPACE/scc-cache-$a
             if [ "${{ matrix.program }}" = rest ]; then
-              bash tests/bench/harness/rest-build.sh c $o || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
-              cp $o/zapo-rest-mysql-c.bin $GITHUB_WORKSPACE/bins/$a.bin
+              bash tests/bench/harness/rest-build.sh llvm $o || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
+              cp $o/zapo-rest-mysql-llvm.bin $GITHUB_WORKSPACE/bins/$a.bin
             else
               bash tests/bench/harness/build.sh memory c $o plain || { cat $o/*.log | grep -v warning: | tail -40; exit 1; }
               cp $o/messaging-memory-c.bin $GITHUB_WORKSPACE/bins/$a.bin
@@ -155,7 +155,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-memory]
+        program: [rest]
         rep: [1, 2, 3, 4, 5, 6, 7, 8, 9]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
@@ -206,7 +206,7 @@ jobs:
         working-directory: benchsrc
         env:
           LAB_SIZE: '1'
-          LAB_BACKLOG: '1000'
+          LAB_BACKLOG: '2000'
           REP: ${{ matrix.rep }}
           LAB_ARMS: base,cand,base2
         run: |
