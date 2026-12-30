@@ -229,6 +229,16 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - name: Lab cmp, the plain binaries of an earlier run (extra_env OLD=owner/repo:run)
+        if: inputs.layout == 'cmp'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXTRA: ${{ inputs.extra_env }}
+        run: |
+          set -euo pipefail
+          old=$(tr ';' '\n' <<<"$EXTRA" | sed -n 's/^OLD=//p'); repo=${old%:*}; rid=${old#*:}
+          id=$(gh api "repos/$repo/actions/runs/$rid/artifacts" -q '.artifacts[]|select(.name=="bench-${{ matrix.program }}-bin")|.id')
+          mkdir -p oldbins; gh api "repos/$repo/actions/artifacts/$id/zip" > oldbins.zip; unzip -q oldbins.zip -d oldbins; find oldbins -type f | xargs ls -l
       - name: Build, run and measure (tests/bench/harness/job.sh)
         working-directory: benchsrc
         env:

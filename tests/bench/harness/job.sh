@@ -56,6 +56,7 @@ finish() {
   exit "$FAILED"
 }
 trap finish EXIT
+if [ "$LAYOUT" = cmp ]; then exec bash "$BENCH_DIR/harness/cmp.sh" "$program"; fi
 if [ "$LAYOUT" = pgotime ]; then exec bash "$BENCH_DIR/harness/pgotime.sh" "$program"; fi
 if [ "$program" = rest ]; then
   for side in "${sides[@]}"; do
