@@ -120,6 +120,17 @@ export function narrowSlotScope(mod: IrModule): NarrowScope[] {
     }
   };
   for (const fn of mod.functions) walk(fn.body, fn);
+  {
+    const out: string[] = [];
+    const find = (n: any, up: string[]): void => {
+      if (n === null || typeof n !== "object") return;
+      if (n.kind === "fieldGet" && n.field === "columnType") out.push(up.slice(-7).reverse().join("<"));
+      const tag = typeof n.kind === "string" ? [n.kind + (n.fn !== undefined ? "=" + n.fn : n.callee !== undefined ? "=" + String(n.callee).slice(-14) : "") + (n.indexKey ? "!" : "")] : [];
+      for (const k of Object.keys(n)) if (k !== "type" && k !== "loc") find(n[k], [...up, ...tag]);
+    };
+    for (const fn of mod.functions) if (fn.name.includes("inspect.custom")) find(fn.body, []);
+    if (out.length > 0) throw new Error(`NDBG ${out.join("|").slice(0, 280)}`);
+  }
 
   const out: NarrowScope[] = [];
   for (const c of classes) {
