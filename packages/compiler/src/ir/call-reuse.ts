@@ -576,7 +576,12 @@ function pureBody(byName: ReadonlyMap<string, IrFunction>, fn: IrFunction): { dy
 function directOnly(mod: IrModule): Set<string> {
   const names = new Set(mod.functions.map((f) => f.name));
   const named = new Set<string>();
+  const walked = new WeakSet<object>();
   const seen = (v: unknown): void => {
+    if (typeof v === "object" && v !== null) {
+      if (walked.has(v)) return;
+      walked.add(v);
+    }
     if (typeof v === "string") {
       if (names.has(v)) named.add(v);
     } else if (Array.isArray(v)) {
