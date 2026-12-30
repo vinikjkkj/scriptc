@@ -33807,6 +33807,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28469-a-method-of-a-class-prototype-handed-back-by-the-callee.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28469-a-method-of-a-class-prototype-handed-back-by-the-callee.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs": {
    "order": [
     "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs"

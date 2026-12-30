@@ -141,7 +141,8 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   const node = spawnSync(process.execPath, [...(row.endsWith(".ts") ? ["--experimental-strip-types"] : []), entry], { encoding: "utf8" });
   const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
   const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
-  console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
+  const born = /fnold=(\d+) fnborn=(\d+) births=(\d+)/.exec(own.stderr);
+  console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"} fnold=${born?.[1] ?? "-"} fnborn=${born?.[2] ?? "-"} births=${born?.[3] ?? "-"}`);
   if (differs) {
     console.log(`PLANT-BORN ${row} ${backend} status=${own.status} same=${own.stdout === node.stdout}`);
     expect(own.stdout).not.toBe(node.stdout);
@@ -181,6 +182,9 @@ describe("call reuse rewrite", () => {
   });
   test.each(["c", "llvm"] as const)("reuse on: an older function beside others the callee makes is handed out, %s", async (backend) => {
     expect(await reused("28467-an-older-function-handed-back-by-a-callee-that-makes-others", backend)).toBeGreaterThan(0);
+  });
+  test.each(["c", "llvm"] as const)("reuse on: a method of a class prototype handed back, %s", async (backend) => {
+    expect(await reused("28469-a-method-of-a-class-prototype-handed-back-by-the-callee", backend)).toBeGreaterThan(0);
   });
   const fresh = [
     "28462-a-fresh-function-that-captures-itself-is-new-on-every-turn",
