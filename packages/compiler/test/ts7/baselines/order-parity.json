@@ -22226,10 +22226,10 @@
    "diags": []
   },
   "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts": {
-    "order": [
-      "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts"
-    ],
-    "diags": []
+   "order": [
+    "<repo>/tests/corpus/28250-a-member-read-under-an-assertion.ts"
+   ],
+   "diags": []
   },
   "<repo>/tests/corpus/28244-assert-deep-equality-tells-a-key-holding-undefined-from-a-missing-key.ts": {
    "order": [
@@ -33324,6 +33324,672 @@
   "<repo>/tests/corpus/27995-an-optional-chain-reads-its-local-receiver-in-place.ts": {
    "order": [
     "<repo>/tests/corpus/27995-an-optional-chain-reads-its-local-receiver-in-place.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28350-a-conversion-that-runs-a-tostring-happens-on-every-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28350-a-conversion-that-runs-a-tostring-happens-on-every-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28351-a-getter-on-an-argument-gives-a-new-value-each-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28351-a-getter-on-an-argument-gives-a-new-value-each-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28352-a-replaced-method-counts-every-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28352-a-replaced-method-counts-every-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28353-a-element-getter-reassigns-module-state-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28353-a-element-getter-reassigns-module-state-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28354-a-callee-that-writes-older-state-runs-every-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28354-a-callee-that-writes-older-state-runs-every-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28355-a-call-that-threw-is-called-again.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28355-a-call-that-threw-is-called-again.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28356-b-the-argument-object-changes-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28356-b-the-argument-object-changes-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28357-b-a-captured-variable-changes-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28357-b-a-captured-variable-changes-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28358-b-two-arguments-equal-in-the-properties-of-one-path.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28358-b-two-arguments-equal-in-the-properties-of-one-path.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28359-c-two-equal-calls-give-two-objects.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28359-c-two-equal-calls-give-two-objects.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28360-c-a-write-to-one-result-does-not-reach-another.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28360-c-a-write-to-one-result-does-not-reach-another.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28361-c-equal-results-are-two-members-of-a-set.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28361-c-equal-results-are-two-members-of-a-set.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28362-c-a-callback-that-receives-a-result-writes-it.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28362-c-a-callback-that-receives-a-result-writes-it.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28363-c-a-buffer-in-a-result-is-written-by-its-reader.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28363-c-a-buffer-in-a-result-is-written-by-its-reader.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28364-c-a-closure-in-a-result-keeps-its-own-counter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28364-c-a-closure-in-a-result-keeps-its-own-counter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28365-d-minus-zero-is-not-zero.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28365-d-minus-zero-is-not-zero.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28366-d-a-number-a-string-and-the-empty-string-are-three-keys.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28366-d-a-number-a-string-and-the-empty-string-are-three-keys.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28367-d-strings-are-compared-by-content.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28367-d-strings-are-compared-by-content.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28368-e-an-indirect-call-to-a-function-with-an-effect.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28368-e-an-indirect-call-to-a-function-with-an-effect.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28369-e-an-indirect-call-to-a-native-function.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28369-e-an-indirect-call-to-a-native-function.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28370-e-a-marked-function-that-calls-an-unmarked-one.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28370-e-a-marked-function-that-calls-an-unmarked-one.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28371-the-hinted-integer-shape-gives-the-same-values.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28371-the-hinted-integer-shape-gives-the-same-values.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28372-two-loops-with-equal-arguments-keep-their-own-results.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28372-two-loops-with-equal-arguments-keep-their-own-results.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28373-every-way-out-of-a-loop-with-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28373-every-way-out-of-a-loop-with-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28374-a-loop-with-equal-calls-that-waits-between-them.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28374-a-loop-with-equal-calls-that-waits-between-them.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28375-an-array-in-a-result-is-written-by-its-reader.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28375-an-array-in-a-result-is-written-by-its-reader.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28376-a-closure-that-counts-is-called-through-a-result.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28376-a-closure-that-counts-is-called-through-a-result.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28377-a-call-that-throws-inside-the-loop-body.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28377-a-call-that-throws-inside-the-loop-body.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28378-a-loop-with-equal-calls-while-the-eval-engine-runs.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28378-a-loop-with-equal-calls-while-the-eval-engine-runs.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28379-a-loop-with-equal-calls-beside-an-eval-that-never-runs.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28380-a-constructor-test-inside-a-repeated-call-reads-what-the-value-says.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28380-a-constructor-test-inside-a-repeated-call-reads-what-the-value-says.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28382-a-function-value-called-inside-a-repeated-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28382-a-function-value-called-inside-a-repeated-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28383-a-method-held-by-a-result-is-the-one-read-at-the-time-of-the-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28383-a-method-held-by-a-result-is-the-one-read-at-the-time-of-the-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28384-a-function-made-anew-by-each-call-stays-its-own.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28384-a-function-made-anew-by-each-call-stays-its-own.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28385-a-method-of-a-result-called-on-it-writes-its-own-record.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28385-a-method-of-a-result-called-on-it-writes-its-own-record.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28386-a-function-of-a-result-called-with-another-receiver.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28386-a-function-of-a-result-called-with-another-receiver.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28387-the-identity-of-a-function-in-a-result-is-its-own.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28387-the-identity-of-a-function-in-a-result-is-its-own.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28388-a-result-that-is-enumerated-spread-or-deleted-from.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28388-a-result-that-is-enumerated-spread-or-deleted-from.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28389-each-run-of-a-loop-starts-with-no-earlier-result.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28389-each-run-of-a-loop-starts-with-no-earlier-result.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28390-a-counter-the-callee-reads-changes-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28390-a-counter-the-callee-reads-changes-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28391-an-operand-read-through-an-accessor-changes-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28391-an-operand-read-through-an-accessor-changes-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28392-a-conversion-of-an-operand-runs-on-every-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28392-a-conversion-of-an-operand-runs-on-every-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28393-a-symbol-in-a-result-is-made-by-each-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28393-a-symbol-in-a-result-is-made-by-each-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28394-a-write-of-older-state-is-not-forgotten-by-an-inner-loop.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28394-a-write-of-older-state-is-not-forgotten-by-an-inner-loop.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28395-a-function-that-returns-itself-is-made-by-each-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28395-a-function-that-returns-itself-is-made-by-each-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28396-one-result-held-by-eight-elements-outlives-seven-of-them.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28396-one-result-held-by-eight-elements-outlives-seven-of-them.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28397-a-second-body-of-a-marked-function-writes-older-state.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28397-a-second-body-of-a-marked-function-writes-older-state.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28398-a-replace-callback-inside-a-repeated-call-runs-every-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28398-a-replace-callback-inside-a-repeated-call-runs-every-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28399-a-detached-method-inside-a-repeated-call-runs-every-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28399-a-detached-method-inside-a-repeated-call-runs-every-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28420-the-caller-writes-each-result.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28420-the-caller-writes-each-result.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28421-two-periods-give-two-map-keys.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28421-two-periods-give-two-map-keys.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28422-a-callee-that-counts-its-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28422-a-callee-that-counts-its-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28423-a-callee-that-reads-the-clock-and-random.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28423-a-callee-that-reads-the-clock-and-random.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28424-an-element-whose-conversion-has-an-effect.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28424-an-element-whose-conversion-has-an-effect.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28425-a-bigint-a-number-and-its-text.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28425-a-bigint-a-number-and-its-text.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28426-the-element-of-the-last-period-is-written-after-its-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28426-the-element-of-the-last-period-is-written-after-its-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28427-the-callee-writes-the-element-array-through-an-alias.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28427-the-callee-writes-the-element-array-through-an-alias.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28428-the-loop-writes-the-definition-between-equal-elements.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28428-the-loop-writes-the-definition-between-equal-elements.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28429-the-element-object-is-changed-after-its-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28429-the-element-object-is-changed-after-its-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28430-the-callee-is-replaced-half-way.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28430-the-callee-is-replaced-half-way.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28431-a-property-set-on-a-returned-function.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28431-a-property-set-on-a-returned-function.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28432-the-callee-throws-in-the-second-period.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28432-the-callee-throws-in-the-second-period.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28433-an-await-between-two-periods.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28433-an-await-between-two-periods.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28434-a-period-that-breaks-and-comes-back.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28434-a-period-that-breaks-and-comes-back.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28435-the-array-shrinks-inside-the-callee.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28435-the-array-shrinks-inside-the-callee.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28436-the-second-run-of-the-loop-starts-clean.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28436-the-second-run-of-the-loop-starts-clean.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28437-the-window-is-empty-at-every-entry-of-the-loop.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28437-the-window-is-empty-at-every-entry-of-the-loop.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28438-the-loop-counter-is-module-state-the-callee-reads.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28438-the-loop-counter-is-module-state-the-callee-reads.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28440-an-argument-is-converted-by-its-tojson-and-tostring.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28440-an-argument-is-converted-by-its-tojson-and-tostring.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28442-an-inner-loop-runs-while-an-outer-call-is-unproven.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28442-an-inner-loop-runs-while-an-outer-call-is-unproven.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28444-an-operand-read-through-a-class-getter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28444-an-operand-read-through-a-class-getter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28445-two-symbols-of-equal-descriptions-differ.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28445-two-symbols-of-equal-descriptions-differ.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28381-a-lean-twin-of-a-reached-function-writes-older-state.ts": {
+   "order": [
+    "<repo>/tests/corpus/28381-a-lean-twin-of-a-reached-function-writes-older-state.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28405-the-callee-writes-what-it-reads-on-one-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28405-the-callee-writes-what-it-reads-on-one-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28406-the-callee-draws-a-number-on-one-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28406-the-callee-draws-a-number-on-one-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28407-one-element-converts-with-an-effect.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28407-one-element-converts-with-an-effect.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28408-a-number-a-bigint-and-their-texts-repeat.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28408-a-number-a-bigint-and-their-texts-repeat.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28409-the-callee-writes-an-element-still-to-come.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28409-the-callee-writes-an-element-still-to-come.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28410-the-callee-writes-the-definition-it-is-given.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28410-the-callee-writes-the-definition-it-is-given.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28411-the-callee-changes-an-element-object.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28411-the-callee-changes-an-element-object.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28412-the-callee-replaces-the-function-it-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28412-the-callee-replaces-the-function-it-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28413-one-element-is-read-through-a-getter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28413-one-element-is-read-through-a-getter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28414-the-callee-throws-on-one-turn-of-each-run.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28414-the-callee-throws-on-one-turn-of-each-run.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28415-the-callee-shortens-the-array-on-one-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28415-the-callee-shortens-the-array-on-one-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28416-each-entry-of-an-inner-loop-starts-clean.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28416-each-entry-of-an-inner-loop-starts-clean.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28417-the-callee-stringifies-on-one-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28417-the-callee-stringifies-on-one-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28450-read-by-index-a-callee-that-counts-its-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28450-read-by-index-a-callee-that-counts-its-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28451-read-by-index-an-element-whose-conversion-has-an-effect.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28451-read-by-index-an-element-whose-conversion-has-an-effect.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28452-read-by-index-a-bigint-a-number-and-its-text.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28452-read-by-index-a-bigint-a-number-and-its-text.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28453-read-by-index-the-callee-writes-the-element-array-through-an-alias.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28453-read-by-index-the-callee-writes-the-element-array-through-an-alias.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28454-read-by-index-a-period-that-breaks-and-comes-back.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28454-read-by-index-a-period-that-breaks-and-comes-back.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28455-read-by-index-the-array-shrinks-inside-the-callee.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28455-read-by-index-the-array-shrinks-inside-the-callee.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28456-read-by-index-the-second-run-of-the-loop-starts-clean.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28456-read-by-index-the-second-run-of-the-loop-starts-clean.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28457-read-by-index-the-window-is-empty-at-every-entry-of-the-loop.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28457-read-by-index-the-window-is-empty-at-every-entry-of-the-loop.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28458-read-by-index-an-argument-is-converted-by-its-tojson-and-tostring.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28458-read-by-index-an-argument-is-converted-by-its-tojson-and-tostring.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28459-read-by-index-an-operand-read-through-a-class-getter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28459-read-by-index-an-operand-read-through-a-class-getter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28460-a-function-older-than-the-call-is-the-same-one-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28460-a-function-older-than-the-call-is-the-same-one-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28461-a-method-of-a-prototype-handed-back-by-the-callee.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28461-a-method-of-a-prototype-handed-back-by-the-callee.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28462-a-fresh-function-that-captures-itself-is-new-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28462-a-fresh-function-that-captures-itself-is-new-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28463-a-fresh-function-whose-prototype-points-back-is-new-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28463-a-fresh-function-whose-prototype-points-back-is-new-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28464-one-fresh-function-in-two-fields-is-new-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28464-one-fresh-function-in-two-fields-is-new-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28465-a-fresh-function-captured-by-another-fresh-one-is-new-on-every-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28465-a-fresh-function-captured-by-another-fresh-one-is-new-on-every-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28466-the-body-changes-a-property-of-the-function-between-turns.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28466-the-body-changes-a-property-of-the-function-between-turns.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28467-an-older-function-handed-back-by-a-callee-that-makes-others.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28467-an-older-function-handed-back-by-a-callee-that-makes-others.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28468-a-callee-that-makes-many-functions-before-it-hands-one-back.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28468-a-callee-that-makes-many-functions-before-it-hands-one-back.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28469-a-method-of-a-class-prototype-handed-back-by-the-callee.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28469-a-method-of-a-class-prototype-handed-back-by-the-callee.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28520-a-variable-holding-a-prototype-method-or-a-function-made-for-one-type.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28520-a-variable-holding-a-prototype-method-or-a-function-made-for-one-type.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28446-many-different-values-before-a-long-repeating-tail.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28447-engine-code-called-on-one-turn-moves-what-the-callee-reads.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28447-engine-code-called-on-one-turn-moves-what-the-callee-reads.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28448-an-engine-getter-gives-a-new-value-from-one-turn-on.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28448-an-engine-getter-gives-a-new-value-from-one-turn-on.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28449-an-engine-job-runs-between-two-entries-of-the-loop.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28449-an-engine-job-runs-between-two-entries-of-the-loop.cjs"
    ],
    "diags": []
   }
