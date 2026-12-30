@@ -33608,6 +33608,12 @@
     "<repo>/tests/corpus/28445-two-symbols-of-equal-descriptions-differ.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/28381-a-lean-twin-of-a-reached-function-writes-older-state.ts": {
+   "order": [
+    "<repo>/tests/corpus/28381-a-lean-twin-of-a-reached-function-writes-older-state.ts"
+   ],
+   "diags": []
   }
  }
 }

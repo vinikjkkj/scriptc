@@ -119,7 +119,8 @@ const rows = readdirSync(corpus).filter((f) => /^(283[5-9]|284[234])\d-.*\.cjs$/
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
 async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant"): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
-  const entry = join(corpus, `${row}.cjs`);
+  // a row of the corpus: .cjs unless the name says otherwise
+  const entry = join(corpus, row.endsWith(".ts") ? row : `${row}.cjs`);
   const binary = join(dir, exeName("m"));
   const saved = process.env["SCRIPTC_CACHE_DIR"];
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
@@ -134,7 +135,7 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
     if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
     else process.env["SCRIPTC_CACHE_DIR"] = saved;
   }
-  const node = spawnSync(process.execPath, [entry], { encoding: "utf8" });
+  const node = spawnSync(process.execPath, [...(row.endsWith(".ts") ? ["--experimental-strip-types"] : []), entry], { encoding: "utf8" });
   const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
   const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
   console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
@@ -163,10 +164,12 @@ describe("call reuse rewrite", () => {
     expect(await reused(row, "llvm")).toBeGreaterThan(0);
   });
   // the auditor's own control: the twin that writes older state left unmarked, and its thunk arm silent
+  const twin = "28381-a-lean-twin-of-a-reached-function-writes-older-state.ts";
   test.each(["c", "llvm"] as const)("audit: a planted escape ends the program, %s", async (backend) => {
-    await reused("28397-a-second-body-of-a-marked-function-writes-older-state", backend, false, "plant");
+    await reused(twin, backend, false, "plant");
   });
-  test.each(["c", "llvm"] as const)("audit: the same row passes as shipped, %s", async (backend) => {
-    await reused("28397-a-second-body-of-a-marked-function-writes-older-state", backend, false, "1");
+  test.each(["c", "llvm"] as const)("audit: the same program passes as shipped, %s", async (backend) => {
+    await reused(twin, backend, false, "1");
+    await reused(twin, backend);
   });
 });
