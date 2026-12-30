@@ -24,7 +24,7 @@ for side,d in (('base',A),('cand',B)):
             c=tuple(len(re.findall(x,body)) for x in (r'\bsc_dc_\w+\(',r'\bsc_td_\w+\(',r'view_narrow\w*\(',r'\bsc_rsm_\w+_view\('))
             if any(c): print('CEMIT FN',tag,side,n[:100],'dc=%d td=%d narrow=%d rsm=%d'%c)
 # every differing function, numbering of dyn closures masked
-norm=lambda s: re.sub(r'\bfn_[a-z0-9]{6}_','fn_H_',re.sub(r'(anykey|sc_dclm_|sc_dc_fn_|sc_dcl_|sc_lit_)\d+',r'\1N',s))
+norm=lambda s: re.sub(r'fn_[a-z0-9]{6}_','fn_H_',re.sub(r'(anykey|sc_dclm_|sc_dc_fn_|sc_dcl_|sc_lit_)\d+',r'\1N',s))
 def bag(d): return collections.Counter(norm(s) for _,s in d)
 xa,xb=bag(a),bag(b); ra=sorted((xa-xb).elements()); rb=sorted((xb-xa).elements())
 head=lambda s: s.split('\n',1)[0][:150]
