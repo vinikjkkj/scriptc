@@ -1,4 +1,4 @@
-function conv(v, w) { return { s: String(v) + typeof v, inv: String(1 / v), w: String(w.k) + typeof w.k } }
+function conv(v, w) { return { s: String(v) + typeof v, inv: String(1 / v), w: String(w.k) + typeof w.k, z: w.k } }
 function run(vals, ws) {
   const out = []
   for (let i = 0; i < 180; i++) out[i] = conv(vals[i % vals.length], ws[(i >> 1) % ws.length])

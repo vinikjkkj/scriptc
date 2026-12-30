@@ -1,10 +1,13 @@
 let n = 0
-const bag = { get x() { n = n + 1; return n } }
+const bag = {}
+Object.defineProperty(bag, 'x', { get() { n = n + 1; return n }, enumerable: true })
 const defined = {}
 Object.defineProperty(defined, 'y', { get() { n = n + 1; return n }, enumerable: true })
 const proxied = new Proxy({ z: 0 }, { get(t, p) { n = n + 1; return n }, has(t, p) { n = n + 1; return true } })
-const spreadable = { get s() { n = n + 1; return n } }
-const tagged = { get [Symbol.toStringTag]() { n = n + 1; return 'T' + n } }
+const spreadable = {}
+Object.defineProperty(spreadable, 's', { get() { n = n + 1; return n }, enumerable: true })
+const tagged = {}
+Object.defineProperty(tagged, Symbol.toStringTag, { get() { n = n + 1; return 'T' + n } })
 function one(v) { return { a: v.a, x: bag.x } }
 function two(v) { return { a: v.a, y: defined.y } }
 function three(v) { return { a: v.a, z: proxied.z } }

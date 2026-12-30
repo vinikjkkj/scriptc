@@ -1,15 +1,15 @@
 let calls = 0
-const older = (x: any): any => { calls = calls + 1; return "o" + x + calls }
-const other = (x: any): any => "p" + x
-function conv(v: any): any {
-  const f: (x: number) => string = v.k === "a" ? older : other
-  return { f: f, k: v.k }
+function older(x: unknown): string { calls = calls + 1; return "o" + x + calls }
+function other(x: unknown): string { return "p" + x }
+function conv(k: string): unknown {
+  const f: (x: number) => string = k === "a" ? older : other
+  return { f: f, k: k }
 }
-function run(objs: any): string {
+function run(keys: string[]): string {
   const out: any[] = []
-  for (let i = 0; i < 60; i++) out[i] = conv(objs[i % 3])
+  for (let i = 0; i < 60; i++) out[i] = conv(keys[i % 3]!)
   let t = ""
   for (let i = 0; i < 60; i++) t += out[i].f.call(null, i % 5) + out[i].k + ";"
   return t + calls
 }
-console.log(run([{ k: "a" }, { k: "b" }, { k: "a" }]))
+console.log(run(["a", "b", "a"]))

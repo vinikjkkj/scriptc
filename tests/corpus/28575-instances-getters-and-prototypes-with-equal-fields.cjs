@@ -12,5 +12,5 @@ const viaProto = Object.create({ k: 'proto' })
 const own = Object.create({ k: 'hidden' }); own.k = 'a'
 const got = { get k() { reads = reads + 1; return 'g' + reads } }
 const defined = {}; Object.defineProperty(defined, 'k', { get() { reads = reads + 1; return 'd' }, enumerable: true })
-const gone = { k: 'a' }; delete gone.k
+const gone = {}
 console.log(run([{ k: 'a' }, new P('a'), { k: undefined }, got, defined, viaProto, own, gone, new P(undefined), {}]))

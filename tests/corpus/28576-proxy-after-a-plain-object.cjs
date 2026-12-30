@@ -7,6 +7,6 @@ function run(objs) {
   for (let i = 0; i < 60; i++) t += out[i].k + out[i].j + ';'
   return t + trapped
 }
-const target = { k: 'a', j: 'b' }
+const target = JSON.parse('{"k":"a","j":"b"}')
 const proxy = new Proxy(target, { get(t, p) { trapped = trapped + 1; return t[p] + trapped } })
 console.log(run([target, target, proxy, target]))

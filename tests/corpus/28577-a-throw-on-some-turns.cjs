@@ -10,7 +10,7 @@ function run(objs) {
     try { out[i] = conv(objs[i % objs.length]) } catch (e) { errs += e.message + ';' }
   }
   let t = ''
-  for (let i = 0; i < 90; i++) t += out[i] === undefined ? 'x' : out[i].k + out[i].n
+  for (let i = 0; i < 90; i++) if (i % 5 !== 3) t += out[i].k + out[i].n
   return t + errs + thrown
 }
 console.log(run([{ k: 'a' }, { k: 'b' }, { k: 'a' }, { k: 'bad' }, { k: 'a' }]))

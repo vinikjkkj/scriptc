@@ -1,6 +1,6 @@
 const shared = { x: 0 }
 const state = { x: 0 }
-function conv(v) { return v === 'same' ? shared : { x: state.x, v: v } }
+function conv(v) { return v === 'same' ? shared : { x: state.x, v: v, z: v } }
 function run(items) {
   const out = []
   for (let i = 0; i < 80; i++) out[i] = conv(items[i].v)

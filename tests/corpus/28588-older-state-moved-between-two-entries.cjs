@@ -1,6 +1,6 @@
 let epoch = 'a'
 const table = { k: 'x' }
-function conv(v) { return { r: v.k + epoch + table.k } }
+function conv(v) { return { r: v.k + epoch + table.k, z: v.k } }
 function run(items) {
   let t = ''
   for (let round = 0; round < 5; round++) {
