@@ -12,61 +12,7 @@ permissions:
 env:
   TARGET: 48d8042f22269c4f937f4da7f2572d9286485476
 jobs:
-  build:
-    name: build ${{ matrix.arm }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    strategy:
-      fail-fast: true
-      matrix:
-        arm: [t]
-    env:
-      BENCH_WORK: ${{ github.workspace }}/bench-work
-      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
-      NODE_HEAP_MB: '12288'
-    steps:
-      - &co
-        uses: actions/checkout@v4
-        with:
-          path: benchsrc
-          sparse-checkout: |
-            .node-version
-            tests/bench
-            tests/driver-rigs
-            tests/perf/clientbench/transport
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ env.TARGET }}
-          path: wt
-      - &pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 11.1.3
-      - &node
-        uses: actions/setup-node@v4
-        with:
-          node-version-file: benchsrc/.node-version
-      - name: Build the compiler
-        run: cd wt && pnpm install --frozen-lockfile && pnpm build
-      - &tree
-        name: Fetch the zapo tree and the app dependencies
-        working-directory: benchsrc
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build the arm
-        working-directory: benchsrc
-        env:
-          WT_DIR: ${{ github.workspace }}/wt
-        run: bash tests/bench/harness/t2-build.sh ${{ matrix.arm }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bin-${{ matrix.arm }}
-          path: bench-work/art/*.bin
-          if-no-files-found: error
-          retention-days: 7
   check:
-    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     services: &services
@@ -82,14 +28,35 @@ jobs:
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
     steps:
-      - *co
-      - *pnpm
-      - *node
-      - *tree
+      - &co
+        uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            .node-version
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+      - &pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - &node
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: benchsrc/.node-version
+      - &tree
+        name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
       - &bin-new
         uses: actions/download-artifact@v4
         with:
           name: bin-t
+          run-id: 52762506340
+          github-token: ${{ github.token }}
           path: art
       - &bin-main
         uses: actions/download-artifact@v4

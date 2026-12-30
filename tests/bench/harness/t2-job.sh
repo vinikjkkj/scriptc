@@ -23,7 +23,7 @@ for x in t h; do
 done
 LAB_ARMS=t LABCODEC_BADTYPE=1 run | tee "$BENCH_WORK/result/badtype.txt" | cut -c1-900
 P=$(find "$BENCH_WORK/rest/node_modules/" -path '*zapo-js*/spec/proto/index.js' | head -1); [ -n "$P" ] || P=$(find "$BENCH_WORK/rest/node_modules/.pnpm" -path '*zapo-js/*proto/index.js' | head -1)
-node_hex=$("$BENCH_NODE" -e 'const m=require(process.argv[1]);const p=m.proto||m.default?.proto||m.default||m;const bad={currentSession:{sessionVersion:3,previousCounter:"5",rootKey:Buffer.from([1,2,3]),receiverChains:[{chainKey:{index:"7",key:Buffer.from([4])}}]}};console.log(Buffer.from(p.RecordStructure.encode(bad).finish()).toString("hex"))' "$(realpath "$P")")
+node_hex=$("$BENCH_NODE" -e 'const m=require(process.argv[1]);const p=m.waproto||m.default.waproto;const bad={currentSession:{sessionVersion:3,previousCounter:"5",rootKey:Buffer.from([1,2,3]),receiverChains:[{chainKey:{index:"7",key:Buffer.from([4])}}]}};console.log(Buffer.from(p.RecordStructure.encode(bad).finish()).toString("hex"))' "$(realpath "$P")")
 ours=$(grep -o 'LABPROBE [0-9a-f]* fall=[0-9]*' "$BENCH_WORK/result/badtype.txt" | head -1)
 echo "BADTYPE node=$node_hex ours=$ours"
 grep -q '"ok":true' "$BENCH_WORK/result/check-t.txt" && grep -q 'chk=[1-9][0-9]* bad=0 fall=0' "$BENCH_WORK/result/check-t.txt" || { echo "CHECK-T FAILED"; exit 1; }
