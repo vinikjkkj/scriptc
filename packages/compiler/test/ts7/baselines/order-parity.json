@@ -33614,6 +33614,84 @@
     "<repo>/tests/corpus/28381-a-lean-twin-of-a-reached-function-writes-older-state.ts"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/28405-the-callee-writes-what-it-reads-on-one-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28405-the-callee-writes-what-it-reads-on-one-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28406-the-callee-draws-a-number-on-one-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28406-the-callee-draws-a-number-on-one-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28407-one-element-converts-with-an-effect.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28407-one-element-converts-with-an-effect.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28408-a-number-a-bigint-and-their-texts-repeat.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28408-a-number-a-bigint-and-their-texts-repeat.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28409-the-callee-writes-an-element-still-to-come.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28409-the-callee-writes-an-element-still-to-come.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28410-the-callee-writes-the-definition-it-is-given.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28410-the-callee-writes-the-definition-it-is-given.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28411-the-callee-changes-an-element-object.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28411-the-callee-changes-an-element-object.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28412-the-callee-replaces-the-function-it-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28412-the-callee-replaces-the-function-it-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28413-one-element-is-read-through-a-class-getter.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28413-one-element-is-read-through-a-class-getter.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28414-the-callee-throws-on-one-turn-of-each-run.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28414-the-callee-throws-on-one-turn-of-each-run.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28415-the-callee-shortens-the-array-on-one-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28415-the-callee-shortens-the-array-on-one-turn.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28416-each-entry-of-an-inner-loop-starts-clean.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28416-each-entry-of-an-inner-loop-starts-clean.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28417-the-callee-stringifies-on-one-turn.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28417-the-callee-stringifies-on-one-turn.cjs"
+   ],
+   "diags": []
   }
  }
 }

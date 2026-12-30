@@ -114,7 +114,7 @@ describe("call reuse report", () => {
 });
 
 /* The rewrite (SCRIPTC_CALLREUSE=1), on both backends: every row answers as Node does, and the number of results handed out again is printed. */
-const rows = readdirSync(corpus).filter((f) => /^(283[5-9]|284[234])\d-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
+const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[234]\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
 async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant"): Promise<number> {
@@ -172,5 +172,11 @@ describe("call reuse rewrite", () => {
   test.each(["c", "llvm"] as const)("audit: the same program passes as shipped, %s", async (backend) => {
     await reused(twin, backend, false, "1");
     await reused(twin, backend);
+  });
+  // each kind of state change from inside a loop the judge accepts: results are handed out again until the turn it happens, and none after it
+  const changing: [string, number][] = [["28405-the-callee-writes-what-it-reads-on-one-turn", 5], ["28406-the-callee-draws-a-number-on-one-turn", 5], ["28407-one-element-converts-with-an-effect", 5], ["28408-a-number-a-bigint-and-their-texts-repeat", 5], ["28409-the-callee-writes-an-element-still-to-come", 4], ["28410-the-callee-writes-the-definition-it-is-given", 5], ["28411-the-callee-changes-an-element-object", 5], ["28412-the-callee-replaces-the-function-it-calls", 5], ["28413-one-element-is-read-through-a-class-getter", 5], ["28414-the-callee-throws-on-one-turn-of-each-run", 6], ["28415-the-callee-shortens-the-array-on-one-turn", 3], ["28416-each-entry-of-an-inner-loop-starts-clean", 4], ["28417-the-callee-stringifies-on-one-turn", 5]];
+  test.each(changing.flatMap(([row, hits]) => (["c", "llvm"] as const).map((b) => [row, b, hits] as const)))("%s on %s hands out %i results", async (row, backend, hits) => {
+    expect(await reused(row, backend)).toBe(hits);
+    expect(await reused(row, backend, false, "1")).toBe(hits);
   });
 });
