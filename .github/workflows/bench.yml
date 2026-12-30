@@ -168,6 +168,26 @@ jobs:
           p=${{ matrix.program }}
           case "$p" in rest) n=zapo-rest-mysql-c; l=zapo-rest-mysql-${{ inputs.backend }} ;; *) n=$p; l=$p-${{ inputs.backend }} ;; esac
           run=$(printf '%s' "${{ inputs.tag }}")
+          # two ORDER=build runs as "owner/repo:emitterRun,owner/repo:scriptRun" (paced binaries, one run per linker path)
+          if [[ $run == *,* ]]; then
+            IFS=, read -r er sr <<<"$run"
+            for pair in "emitter $er" "script $sr"; do set -- $pair; repo=${2%:*}; rid=${2#*:}
+              for a in "bench-$p-bin" "bench-$p"; do
+                id=$(gh api "repos/$repo/actions/runs/$rid/artifacts" -q ".artifacts[]|select(.name==\"$a\")|.id")
+                mkdir -p "bins/$1/$a"; gh api "repos/$repo/actions/artifacts/$id/zip" > "bins/$1-$a.zip"; unzip -q "bins/$1-$a.zip" -d "bins/$1/$a"
+              done
+            done
+            find bins -type f -name '*.bin' -o -type f -name order.txt
+            one() { find "$PWD/bins/$1" -type f -name "$2" | head -1; }
+            P=$(one emitter "$l.bin"); E=$(one emitter "$l-ordered.bin"); S=$(one script "$l-ordered.bin")
+            OE=$(one emitter order.txt); OS=$(one script order.txt)
+            test -s "$P" -a -s "$E" -a -s "$S" -a -s "$OE" -a -s "$OS"
+            { echo "PLAIN_BIN=$P"; echo "ORD_BIN=$E"; echo "ORD_BIN_S=$S"; echo "ORD_FILE=$OE"; echo "ORD_FILE_S=$OS"; } >> "$GITHUB_ENV"
+            if [ "${{ matrix.rep }}-${{ matrix.gap }}-${{ matrix.dir }}" = 1-5000-send ]; then
+              for x in "emitter $E $OE" "script $S $OS"; do set -- $x; chmod +x "$2"; echo "SPREAD $1"; python3 -I benchsrc/tests/bench/harness/orderspread.py "$2" "$3"; done
+            fi
+            exit 0
+          fi
           for a in "bench-$p-bin" "bench-$p"; do
             id=$(gh api "repos/${{ github.repository }}/actions/runs/$run/artifacts" -q ".artifacts[]|select(.name==\"$a\")|.id")
             mkdir -p "bins/$a"; gh api "repos/${{ github.repository }}/actions/artifacts/$id/zip" > "bins/$a.zip"; unzip -q "bins/$a.zip" -d "bins/$a"
