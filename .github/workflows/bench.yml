@@ -279,9 +279,9 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        rep: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '[1]' || '[1,2,3,4,5]') }}
-        gap: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["1000"]' || '["1000","5000"]') }}
-        dir: ${{ fromJSON(contains(inputs.extra_env, 'TRIAL') && '["send"]' || '["send","recv"]') }}
+        rep: ${{ fromJSON(contains(inputs.extra_env, 'CELLONLY') && '[6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]' || contains(inputs.extra_env, 'TRIAL') && '[1]' || '[1,2,3,4,5]') }}
+        gap: ${{ fromJSON(contains(inputs.extra_env, 'CELLONLY') && '["1000"]' || contains(inputs.extra_env, 'TRIAL') && '["1000"]' || '["1000","5000"]') }}
+        dir: ${{ fromJSON(contains(inputs.extra_env, 'CELLONLY') && '["recv"]' || contains(inputs.extra_env, 'TRIAL') && '["send"]' || '["send","recv"]') }}
         kind: [order]
         exclude:
           - { program: messaging-mysql, gap: "1000" }
@@ -420,7 +420,7 @@ jobs:
   parity:
     name: parity ${{ matrix.program }}
     needs: [plan, build]
-    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'failure' && !contains(inputs.extra_env, 'CEMIT_ONLY') && !contains(inputs.extra_env, 'TRIAL') }}
+    if: ${{ !cancelled() && needs.plan.result == 'success' && needs.build.result != 'failure' && !contains(inputs.extra_env, 'CEMIT_ONLY') && !contains(inputs.extra_env, 'TRIAL') && !contains(inputs.extra_env, 'CELLONLY') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
