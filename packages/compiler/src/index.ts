@@ -74,6 +74,7 @@ export const VERSION = "0.0.1";
 
 export { compileC, runtimeSrcDir, type CcOptions, type UnitStore } from "./backend/cc.js";
 export { buildRecorder, type Recorder } from "./backend/recorder.js";
+export { layoutLinkOrderingAvailable } from "./backend/cc.js";
 export { emitModule } from "./backend/emission/emitter.js";
 export { definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder } from "./backend/layout-profile.js";
 export { parseLayoutOrder } from "./backend/layout-order.js";
@@ -1939,7 +1940,7 @@ interface KeepFile {
   sanitize: boolean;
 }
 
-function keepFilePath(cPath: string): string {
+export function keepFilePath(cPath: string): string {
   return `${cPath.replace(/\.(c|ll)$/, "")}.keep.json`;
 }
 
@@ -1964,6 +1965,10 @@ export interface CompileKeptOptions {
   sanitize?: boolean;
   dynamic?: boolean;
   layoutProfile?: boolean;
+  /** --layout-order for a linker that orders by itself (layoutLinkOrderingAvailable): the kept files are linked in that order. Where the
+   * linker cannot, the emitters order the program and only a real build can. */
+  layoutOrder?: string;
+  unitStore?: UnitStore;
 }
 
 /** Re-runs ONLY the native stage (clang and the link) from a kept build directory: no frontend, no lowering, no emission. The C-compiler
@@ -1999,6 +2004,8 @@ export async function compileKept(keepPath: string, opts: CompileKeptOptions): P
     sanitize: opts.sanitize ?? false,
     dynamic: opts.dynamic ?? false,
     ...(opts.layoutProfile ? { layoutProfile: true } : {}),
+    ...(opts.layoutOrder !== undefined ? { layoutOrder: opts.layoutOrder } : {}),
+    ...(opts.unitStore !== undefined ? { unitStore: opts.unitStore } : {}),
     ...(k.features as ProgramNativeFeatures),
   });
 }

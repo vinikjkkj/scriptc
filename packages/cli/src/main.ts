@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { analyze, buildTargetPlatform, compile, compileC, compileKept, compileLibrary, buildRecorder, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources, type UnitStore } from "@scriptc/compiler";
+import { analyze, buildTargetPlatform, compile, compileC, compileKept, compileLibrary, buildRecorder, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources, keepFilePath, layoutLinkOrderingAvailable, type UnitStore } from "@scriptc/compiler";
 import { defaultExecutableName } from "./paths.js";
 import { runProfiling, splitArgv, type ProfilingResult } from "./pgo.js";
 
@@ -377,6 +377,8 @@ async function main(): Promise<number> {
   interface BuildOverrides {
     outPath?: string;
     unitStore?: UnitStore;
+    /** Leave the emitted program on disk and say where it is: the caller links it again and removes it. */
+    retain?: (emitted: { cPath: string; files: string[] }) => void;
     layoutProfile?: boolean;
     /** `null`: no order file at all (not even the beside-the-entry one). */
     layoutOrder?: string | null;
@@ -464,7 +466,9 @@ async function main(): Promise<number> {
       const n = result.advisories.length;
       process.stderr.write(`\n${n} advisor${n === 1 ? "y" : "ies"} (the build succeeded).\n`);
     }
-    if (!values["keep-c"]) {
+    if (ov.retain !== undefined) {
+      ov.retain({ cPath: result.cPath, files: [result.cPath, ...(result.cPathParts ?? []), ...(result.cPathHeader !== undefined ? [result.cPathHeader] : [])] });
+    } else if (!values["keep-c"]) {
       rmSync(result.cPath, { force: true });
       // A split program's other units and their shared header go with it:
       // "delete the generated program TU" means the whole emission, not
@@ -511,7 +515,7 @@ async function main(): Promise<number> {
     const profilePath = join(work, "profile.txt");
     const runOptions = { argv, cwd: dirname(input), profilePath, pidPath: join(work, "pid"), signal: signalRe, timeoutMs: timeoutS * 1000 };
     /** What both paths do with a finished run: judge it, write the order file, link the ordered binary. */
-    const finish = async (run: ProfilingResult, steps: number, unitStore?: UnitStore): Promise<number> => {
+    const finish = async (run: ProfilingResult, steps: number, unitStore?: UnitStore, emitted?: { cPath: string }): Promise<number> => {
       if (signalRe !== null && !run.signalled) {
         fail(`--pgo-signal ${JSON.stringify(sig)} never matched a line of the command's output (or the profiled program never started), so no epoch signal was sent. ` +
           `Fix the pattern, or use --pgo-no-signal for a single-epoch profile.`);
@@ -526,7 +530,13 @@ async function main(): Promise<number> {
       writeFileSync(orderOut, existsSync(orderOut) ? mergeLayoutOrder(text, readFileSync(orderOut, "utf8"), definedFunctionNames(profBin)) : text);
       process.stderr.write(`pgo: ${steps}/${steps} ordered ${unitStore === undefined ? "build" : "link"}\n`);
       const compiledBefore = unitStore?.compiled ?? 0;
-      const finalBinary = await build({ layoutOrder: orderOut, ...(unitStore === undefined ? {} : { unitStore }) });
+      // Where the linker orders, the first build's own emitted files are linked again: no second frontend, and the same text to the byte.
+      let finalBinary = outPath;
+      if (unitStore !== undefined && emitted !== undefined && ffiProfilePath === undefined && (await layoutLinkOrderingAvailable())) {
+        await compileKept(keepFilePath(emitted.cPath), { outPath, sanitize: values.sanitize, dynamic: values.dynamic, layoutOrder: orderOut, unitStore });
+      } else {
+        finalBinary = await build({ layoutOrder: orderOut, ...(unitStore === undefined ? {} : { unitStore }) });
+      }
       if (unitStore !== undefined) {
         const again = unitStore.compiled - compiledBefore;
         process.stderr.write(`pgo: ${unitStore.reused} program unit(s) linked from the first build, ${again} compiled again` +
@@ -538,6 +548,7 @@ async function main(): Promise<number> {
     };
     const profileRun = (bin: string, extraEnv: Record<string, string> = {}): Promise<ProfilingResult> =>
       runProfiling({ ...runOptions, bin, env: extraEnv });
+    let emitted: { cPath: string; files: string[] } | undefined;
     try {
       // The recorder path: build once, watch the plain program from outside, link again in the recorded order.
       const recorder = await buildRecorder(work);
@@ -545,13 +556,13 @@ async function main(): Promise<number> {
       if ("path" in recorder) {
         const unitStore: UnitStore = { dir: join(work, "units"), compiled: 0, reused: 0 };
         process.stderr.write(`pgo: 1/3 build\n`);
-        await build({ outPath: profBin, layoutOrder: null, unitStore });
+        await build({ outPath: profBin, layoutOrder: null, unitStore, retain: (e) => { emitted = e; } });
         process.stderr.write(`pgo: 2/3 profiling run, recorded from outside: ${runCmd}\n`);
         // The command gets the recorder as {bin}; it starts the program itself.
         const plant = process.env["SCRIPTC_PGO_PLANT"] === "midway" ? { SCR_RECORD_PLANT: "midway" } : {};
         const run = await profileRun(recorder.path, { SCR_RECORD_TARGET: profBin, ...plant }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
         const status = existsSync(`${profilePath}.status`) ? readFileSync(`${profilePath}.status`, "utf8").trim() : null;
-        if (!(run instanceof Error) && status === "attached") return await finish(run, 3, unitStore);
+        if (!(run instanceof Error) && status === "attached") return await finish(run, 3, unitStore, emitted);
         // No status: the command never started the program, which is the command's error on either path.
         if (status === null) fail(run instanceof Error ? run.message : `--pgo-run: the command did not start {bin} (or $SCR_PGO_BIN)`);
         why = status === "attached" ? "it did not finish its record" : status.replace(/^failed: /, "");
@@ -566,6 +577,7 @@ async function main(): Promise<number> {
     } finally {
       rmSync(profBin, { force: true });
       rmSync(work, { recursive: true, force: true });
+      if (!values["keep-c"]) for (const f of emitted?.files ?? []) rmSync(f, { force: true });
     }
   }
 
