@@ -4,11 +4,16 @@ set -eu
 . "$(dirname "${BASH_SOURCE[0]}")/env.sh"
 H=$BENCH_DIR/harness; mkdir -p "$BENCH_WORK/result" "$BENCH_WORK/out" "$BENCH_WORK/run"
 cp "$1/cnt.bin" "$BENCH_WORK/run/cnt.bin"; chmod +x "$BENCH_WORK/run/cnt.bin"
-export BASE_BIN=$BENCH_WORK/run/cnt.bin
+gcc -shared -fPIC -O2 -o "$BENCH_WORK/run/shim.so" "$H/shim.c" -ldl
+ADDR=$(nm "$BENCH_WORK/run/cnt.bin" | awk '$3=="lab_at_exit"{print $1}'); echo "lab_at_exit at $ADDR"; [ -n "$ADDR" ]
+printf '#!/bin/bash\nexec env LD_PRELOAD=%s LAB_ADDR=%s %s 2> >(tee -a %s >&2)\n' "$BENCH_WORK/run/shim.so" "$ADDR" "$BENCH_WORK/run/cnt.bin" "$BENCH_WORK/result/probes.raw" > "$BENCH_WORK/run/wrap.sh"
+chmod +x "$BENCH_WORK/run/wrap.sh"
+export BASE_BIN=$BENCH_WORK/run/wrap.sh
 INSTALL_ONLY=1 SCC_CLI=unused bash "$H/rest-build.sh" llvm "$BENCH_WORK/out/rest"
 export REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server LAB_SIZE=1 LAB_BACKLOG=2000 LAB_WARM_FRAMES=4000 LAB_ARMS=base
 "$BENCH_NODE" "$H/flood-enc.mjs" "$TREE/packages/fake-server"
 for r in 1 2; do for n in 1000 17000; do
   ( cd "$TREE" && REP=$r LAB_N=$n timeout 400 "$BENCH_NODE" --import tsx "$H/flood-codec.mts" unused "$BENCH_WORK/result" ) 2>&1 | grep -E '^(F |INVALID|UNCAUGHT)' | cut -c1-900 | tee -a "$BENCH_WORK/result/result.txt" || true
 done; done
-grep -q 'LABPROBE CNT' "$BENCH_WORK/result/result.txt" && grep -q 'LABPROBE PLANT' "$BENCH_WORK/result/result.txt" || { echo "NO COUNTERS"; exit 1; }
+sleep 2; grep '^LABPROBE' "$BENCH_WORK/result/probes.raw" | tee -a "$BENCH_WORK/result/result.txt" || true
+[ "$(grep -c '^LABPROBE CNT' "$BENCH_WORK/result/result.txt")" = 4 ] && [ "$(grep -c '^LABPROBE PLANT' "$BENCH_WORK/result/result.txt")" = 4 ] || { echo "NO COUNTERS"; exit 1; }
