@@ -109,10 +109,9 @@ ScrClosure *scr_cr_door_fn(ScrClosure *c) {
  * audit it also counts as a body that carries no mark; the planted form leaves the door shut to show the audit sees that. */
 void scr_cr_engine_enter(void) {
   static const struct {
-    size_t rc, len;
-    uint64_t pad;
+    uint32_t rc, len, cap;
     char data[16];
-  } name = {0, 13, 0, "(engine code)"};
+  } name = {UINT32_MAX, 13, 13, "(engine code)"};
   if (cr_audit_mode != 0) {
     cr_audit_n++;
     cr_audit_last = (const ScrStr *)(const void *)&name;
