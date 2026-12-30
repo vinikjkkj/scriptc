@@ -8005,6 +8005,7 @@ extern uint64_t scr_cr_epoch;
 extern bool scr_cr_engine_live;
 extern bool scr_cr_watch; /* true only while a loop with a cache runs */
 void scr_cr_door(const ScrClosure *c);
+void scr_cr_audit(ScrStr *name);
 ScrClosure *scr_cr_door_fn(ScrClosure *c); /* the value of a callee about to be called, +1 */
 void scr_cr_set_table(const ScrCrFn *tab, size_t n);
 #ifdef SCR_CALLREUSE

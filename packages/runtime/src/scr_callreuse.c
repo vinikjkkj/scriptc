@@ -20,7 +20,7 @@
 #define SCR_CR_STR_CMP 1024u
 
 typedef struct {
-  uint64_t epoch, call_epoch;
+  uint64_t epoch, call_epoch, call_audit;
   uint32_t width, at, used, next, run, seen, hits, last;
   uint8_t bad, objskip, off, pad;
 } ScrCrState;
@@ -29,13 +29,16 @@ uint64_t scr_cr_epoch;
 /* Set when the eval engine starts: its values and getters run code no mark covers. */
 bool scr_cr_engine_live;
 static const ScrCrFn *cr_fns;
+/* SCRIPTC_CALLREUSE_AUDIT: entries of bodies that carry no mark, and the last one's name */
+static unsigned long long cr_audit_n;
+static const ScrStr *cr_audit_last;
 static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
-  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
-          cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch);
+  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
+          cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n);
 }
 
 static void cr_stats(void) {
@@ -74,6 +77,11 @@ void scr_cr_door(const ScrClosure *c) {
 ScrClosure *scr_cr_door_fn(ScrClosure *c) {
   if (scr_cr_watch) scr_cr_door(c);
   return scr_closure_retain(c);
+}
+
+void scr_cr_audit(ScrStr *name) {
+  cr_audit_n++;
+  cr_audit_last = name;
 }
 
 double scr_cr_enter(void) {
@@ -266,6 +274,7 @@ double scr_cr_find(ScrDyn *c) {
   if (cr_stats_to != NULL && cr_n_find % 500 == 0 && strchr(cr_stats_to, '/') != NULL) cr_stats();
   if (s->epoch != scr_cr_epoch) cr_flush(c, s);
   s->call_epoch = scr_cr_epoch;
+  s->call_audit = cr_audit_n;
   if (s->off || s->bad || s->at != s->width || scr_cr_engine_live) return -1.0;
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
@@ -350,6 +359,12 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   if (scr_cr_epoch != s->call_epoch) {
     cr_flush(c, s);
     return;
+  }
+  /* no door saw this call, yet a body without a mark ran in it (checked before anything that would not keep the result anyway) */
+  if (cr_audit_n != s->call_audit) {
+    fprintf(stderr, "scriptc callreuse audit: a body entered without a door: %.*s\n", (int)cr_audit_last->len, cr_audit_last->data);
+    fflush(stderr);
+    abort();
   }
   if (s->off || s->bad || s->at != s->width || r == NULL || scr_cr_engine_live) return;
   if (!scr_cr_builtins_original() || !cr_storable(r, unsafe)) return;

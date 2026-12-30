@@ -4914,6 +4914,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_cr_enter()`);
           case "cr.mark":
             return stmt(`scr_cr_epoch++`);
+          case "cr.audit":
           case "cr.begin":
           case "cr.arg":
           case "cr.obj":

@@ -4623,8 +4623,11 @@ function edgesC(E: CEmitter, name: string, srcT: IrType, from: IrRecordShape | u
         `extern const ScrPlainMember ${members}[];`,
         `${E.link}const ScrPlainMember ${members}[] = { ${lean.members.map((m) => `{ ${cStringLiteral(Buffer.from(m.name, "utf8"))}, ${Buffer.byteLength(m.name, "utf8")}, ${m.mask} }`).join(", ")} };`,
       );
+      // a twin the call-reuse pass did not mark: taking it is a door (ir/call-reuse.ts)
+      const door = E.mod.callReuse?.unmarkedTwins.includes(lean.leanName) === true;
+      const take = `return ${other}(c, args, argc);`;
       d.push(
-        `  if (c->fn == (void *)&${E.callTargetC(lean.fnName)} && argc > ${lean.param} && scr_dyn_plain_shape(args[${lean.param}], ${members}, ${lean.members.length})) return ${other}(c, args, argc);`,
+        `  if (c->fn == (void *)&${E.callTargetC(lean.fnName)} && argc > ${lean.param} && scr_dyn_plain_shape(args[${lean.param}], ${members}, ${lean.members.length})) ${door ? `{ scr_cr_epoch++; ${take} }` : take}`,
       );
     }
     // The LAST parameter of a restIn signature IS the pack (`...args:

@@ -173,6 +173,8 @@ export interface DynHost extends WalkerHost {
   readonly callReuse: boolean;
   /** `scr_cr_epoch++` into `B`. */
   emitCallReuseMark(B: BlockBuilder): void;
+  /** Whether taking this lean twin has to bump the reuse epoch (ir/call-reuse.ts). */
+  crDoorAt(leanName: string): boolean;
   /** The symbol a closure over `fnName` holds. */
   callTarget(fnName: string): string;
   /** The module links the live array view (moduleUsesDynView): the keyed read then consults it. */
@@ -6246,6 +6248,7 @@ export class LlDyn {
     B.line(`${ok} = call zeroext i1 @scr_dyn_plain_shape(ptr ${av}, ptr ${table}, i64 ${lean.members.length})`);
     B.condBr(ok, lTake, lNext);
     B.startBlock(lTake);
+    if (host.crDoorAt(lean.leanName)) host.emitCallReuseMark(B);
     const r = B.tmp();
     B.line(`${r} = call ptr @${other}(ptr %c, ptr %args, i64 %argc)`);
     B.terminate(`ret ptr ${r}`);

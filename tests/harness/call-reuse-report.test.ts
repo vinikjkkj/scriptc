@@ -116,18 +116,21 @@ describe("call reuse report", () => {
 /* The rewrite (SCRIPTC_CALLREUSE=1), on both backends: every row answers as Node does, and the number of results handed out again is printed. */
 const rows = readdirSync(corpus).filter((f) => /^283(5|6|7|8|9)\d-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
-async function reused(row: string, backend: "c" | "llvm", sanitize = false): Promise<number> {
+// audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
+async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant"): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
   const entry = join(corpus, `${row}.cjs`);
   const binary = join(dir, exeName("m"));
   const saved = process.env["SCRIPTC_CACHE_DIR"];
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
   process.env["SCRIPTC_CALLREUSE"] = "1";
+  if (audit !== undefined) process.env["SCRIPTC_CALLREUSE_AUDIT"] = audit;
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend, sanitize });
     if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   } finally {
     delete process.env["SCRIPTC_CALLREUSE"];
+    delete process.env["SCRIPTC_CALLREUSE_AUDIT"];
     if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
     else process.env["SCRIPTC_CACHE_DIR"] = saved;
   }
@@ -135,6 +138,12 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false): Pro
   const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
   const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
   console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
+  if (audit === "plant") {
+    expect(own.stderr).toMatch(/callreuse audit: a body entered without a door: \S*%lean/);
+    expect(own.status).not.toBe(0);
+    return 0;
+  }
+  expect(own.stderr).not.toContain("callreuse audit:");
   expect(own.stdout).toBe(node.stdout);
   expect(own.status).toBe(node.status);
   return m === null ? 0 : Number(m[2]);
@@ -152,5 +161,12 @@ describe("call reuse rewrite", () => {
   });
   test.each(["28366-d-a-number-a-string-and-the-empty-string-are-three-keys", "28371-the-hinted-integer-shape-gives-the-same-values", "28386-a-function-of-a-result-called-with-another-receiver"])("reuse on: %s hands out earlier results", async (row) => {
     expect(await reused(row, "llvm")).toBeGreaterThan(0);
+  });
+  // the auditor's own control: the twin that writes older state left unmarked, and its thunk arm silent
+  test.each(["c", "llvm"] as const)("audit: a planted escape ends the program, %s", async (backend) => {
+    await reused("28397-a-second-body-of-a-marked-function-writes-older-state", backend, false, "plant");
+  });
+  test.each(["c", "llvm"] as const)("audit: the same row passes as shipped, %s", async (backend) => {
+    await reused("28397-a-second-body-of-a-marked-function-writes-older-state", backend, false, "1");
   });
 });

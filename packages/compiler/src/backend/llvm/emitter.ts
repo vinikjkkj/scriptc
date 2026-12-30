@@ -1632,6 +1632,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "cr.store": "scr_cr_store",
   "cr.end": "scr_cr_end",
   "cr.door": "scr_cr_door_fn",
+  "cr.audit": "scr_cr_audit",
   "str.atob": "scr_atob",
   "str.btoa": "scr_btoa",
   "str.b64Missing": "scr_b64_missing_arg",
@@ -6932,6 +6933,10 @@ export class LlEmitter {
    * fiber and returns the generator object) — CEmitter.callTargetC. */
   get callReuse(): boolean {
     return this.mod.callReuse !== undefined;
+  }
+
+  crDoorAt(leanName: string): boolean {
+    return this.mod.callReuse?.unmarkedTwins.includes(leanName) === true;
   }
 
   emitCallReuseMark(B: BlockBuilder): void {

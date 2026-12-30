@@ -9,9 +9,8 @@ const box = {
     return a;
   },
 };
-let take = box.bump;
 function detached(a) {
-  const m = take;
+  const m = box.bump;
   return { v: m.call(box, a) + n };
 }
 function compared(a) {
