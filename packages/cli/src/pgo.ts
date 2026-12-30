@@ -72,6 +72,8 @@ export interface ProfilingRun {
   timeoutMs: number;
   /** Added to the command's environment (the recorder's target). */
   env?: Record<string, string>;
+  /** The command runs in a process group of its own and the whole group is ended with it: nothing it started stays behind. */
+  group?: boolean;
 }
 
 export interface ProfilingResult {
@@ -99,10 +101,22 @@ export async function runProfiling(run: ProfilingRun): Promise<ProfilingResult> 
       cwd: run.cwd,
       env: { ...process.env, SCR_PGO_BIN: run.bin, SCR_LAYOUT_PROFILE_OUT: run.profilePath, SCR_LAYOUT_PROFILE_PID: run.pidPath, ...run.env },
       stdio: ["ignore", "pipe", "pipe"],
+      detached: run.group === true,
     });
+    const stop = (signal: NodeJS.Signals): void => {
+      if (run.group !== true || child.pid === undefined) {
+        child.kill(signal);
+        return;
+      }
+      try {
+        process.kill(-child.pid, signal);
+      } catch {
+        /* the group is gone */
+      }
+    };
     // if the CLI is told to stop (main.ts exits from its signal handler), the command is told too
     const stopWithUs = (): void => {
-      child.kill("SIGTERM");
+      stop(run.group === true ? "SIGKILL" : "SIGTERM");
     };
     process.once("exit", stopWithUs);
     child.once("close", () => process.removeListener("exit", stopWithUs));
@@ -155,8 +169,8 @@ export async function runProfiling(run: ProfilingRun): Promise<ProfilingResult> 
           /* gone */
         }
       }
-      child.kill("SIGTERM");
-      setTimeout(() => child.kill("SIGKILL"), 5000).unref();
+      stop("SIGTERM");
+      setTimeout(() => stop("SIGKILL"), 5000).unref();
     }, run.timeoutMs);
     child.on("error", (err) => {
       clearTimeout(timer);
@@ -164,12 +178,13 @@ export async function runProfiling(run: ProfilingRun): Promise<ProfilingResult> 
     });
     child.on("close", (code) => {
       clearTimeout(timer);
+      if (run.group === true) stop("SIGKILL"); // what the command left running
       if (!existsSync(run.profilePath)) {
         rejectRun(
-          new Error(
+          Object.assign(new Error(
             `--pgo-run: the profiled program wrote no profile (${run.profilePath}). The command must start {bin} (or $SCR_PGO_BIN) and let it exit; ` +
               `a program that is killed without SIGTERM loses its profile.`,
-          ),
+          ), { timedOut }),
         );
         return;
       }

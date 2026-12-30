@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { analyze, buildTargetPlatform, compile, compileC, compileKept, compileLibrary, buildRecorder, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources, keepFilePath, layoutLinkOrderingAvailable, type UnitStore } from "@scriptc/compiler";
+import { analyze, buildTargetPlatform, compile, compileC, compileKept, compileLibrary, buildRecorder, definedFunctionNames, layoutOrderFromProfile, layoutProfileTraffic, mergeLayoutOrder, parseLayoutOrder, ProvenanceRefusalError, renderAll, renderCoverageLines, resolveProvenanceSources, setProvenanceSources, keepFilePath, layoutLinkOrderingAvailable, layoutOrderWentStale, type UnitStore } from "@scriptc/compiler";
 import { defaultExecutableName } from "./paths.js";
 import { runProfiling, splitArgv, type ProfilingResult } from "./pgo.js";
+import { answerFor, askToRun, firstHintFor, readPgoConfig, rememberAnswer, rememberTraining, sameTraining, savePgoConfig, type PgoConfig } from "./pgo-config.js";
 
 const USAGE = `scriptc — TypeScript/JavaScript to native executables (experimental)
 
@@ -102,6 +103,10 @@ Options:
                      accepted and ignored: running without a signal is the default
       --pgo-timeout <seconds>
                      stop the profiling run after this long (default 120)
+      --save         with --pgo-run: write that command into package.json once it has run, and remember it as allowed
+      --pgo-train    run the training command package.json states ("scriptc": { "pgoRun": "<cmd>" }) even without a
+                     terminal; a plain build runs it only when the order file is missing or stale
+      --no-pgo-train never run it
       --layout-order-out <path>
                      where --pgo writes the order file
       --dynamic      embed the dynamic engine (adds ~620KB; static stays the default)
@@ -195,6 +200,9 @@ const CLI_OPTIONS = {
   "pgo-no-signal": { type: "boolean", default: false },
   "pgo-timeout": { type: "string" },
   "layout-order-out": { type: "string" },
+  // no default: absent = ask the terminal, --pgo-train runs a project's training command without one, --no-pgo-train never runs it
+  "pgo-train": { type: "boolean" },
+  save: { type: "boolean", default: false },
   dynamic: { type: "boolean", default: false },
   ffi: { type: "string" },
   "npm-static": { type: "string", multiple: true },
@@ -384,6 +392,7 @@ async function main(): Promise<number> {
     /** `null`: no order file at all (not even the beside-the-entry one). */
     layoutOrder?: string | null;
   }
+  let lastSources: string[] = [];
   const build = async (ov: BuildOverrides = {}): Promise<string> => {
     const buildOut = ov.outPath ?? outPath;
     if (values["from-kept"]) {
@@ -432,6 +441,7 @@ async function main(): Promise<number> {
       process.stderr.write(`\n${n} error${n === 1 ? "" : "s"}.\n`);
       throw new CliExit(1);
     }
+    lastSources = result.sources ?? lastSources;
     // The lane-change note: the ONLY case where silence would be dishonest
     // is the default lane quietly building through C — one stderr line
     // names the refusal. A successful LLVM build is the documented default
@@ -480,17 +490,22 @@ async function main(): Promise<number> {
     return result.binaryPath;
   };
 
-  if (values.pgo || values["pgo-run"] !== undefined) {
+  /** A training run of a project's own command that did not give an order: the build goes on as the plain one. */
+  class TrainingFailed extends Error {}
+  /** `--pgo-run`, given on the command line or (`config`) stated by the project. A project's command never fails the build: `keep` says
+   * the output already holds a binary (an order file that went stale), otherwise the plain binary of this run becomes the output. */
+  const pgoBuild = async (config?: PgoConfig, keep = false): Promise<number> => {
+    const bail: (message: string) => never = config === undefined ? fail : (message) => { throw new TrainingFailed(message); };
     if (command !== "build") fail(`--pgo-run is a build mode (scriptc build <entry> --pgo-run "<cmd>" ...)\n\n${USAGE}`);
     if (values["from-kept"] || values["from-c"] || values["layout-profile"] || values["layout-order"] !== undefined) {
       fail(`--pgo drives its own instrumented and ordered builds: it cannot be combined with --from-kept, --from-c, --layout-profile or --layout-order\n\n${USAGE}`);
     }
     if (process.platform === "win32") fail("--pgo needs SIGUSR1 and is not supported on Windows");
-    const runCmd = values["pgo-run"];
+    const runCmd = config === undefined ? values["pgo-run"] : config.run;
     if (runCmd === undefined || runCmd.trim() === "") {
       fail(`--pgo needs --pgo-run "<cmd>": the profiling run executes your program and is never inferred\n\n${USAGE}`);
     }
-    const sig = values["pgo-signal"];
+    const sig = config === undefined ? values["pgo-signal"] : config.signal;
     if (sig !== undefined && values["pgo-no-signal"]) {
       fail(`--pgo takes at most one of --pgo-signal <regex> and --pgo-no-signal\n\n${USAGE}`);
     }
@@ -502,7 +517,7 @@ async function main(): Promise<number> {
         fail(`--pgo-signal: not a regular expression: ${e instanceof Error ? e.message : String(e)}`);
       }
     }
-    const timeoutS = values["pgo-timeout"] === undefined ? 120 : Number(values["pgo-timeout"]);
+    const timeoutS = config !== undefined ? config.timeout ?? 120 : values["pgo-timeout"] === undefined ? 120 : Number(values["pgo-timeout"]);
     if (!Number.isFinite(timeoutS) || timeoutS <= 0) fail("--pgo-timeout needs a positive number of seconds");
     let argv: string[];
     try {
@@ -514,20 +529,22 @@ async function main(): Promise<number> {
     const work = mkdtempSync(join(tmpdir(), "scriptc-pgo-"));
     const profBin = `${outPath}.pgo-prof`;
     const profilePath = join(work, "profile.txt");
-    const runOptions = { argv, cwd: dirname(input), profilePath, pidPath: join(work, "pid"), signal: signalRe, timeoutMs: timeoutS * 1000 };
+    const runOptions = { argv, cwd: config?.dir ?? dirname(input), group: config !== undefined, profilePath, pidPath: join(work, "pid"), signal: signalRe, timeoutMs: timeoutS * 1000 };
     /** What both paths do with a finished run: judge it, write the order file, link the ordered binary. */
     const finish = async (run: ProfilingResult, steps: number, unitStore?: UnitStore, emitted?: { cPath: string; files: string[] }): Promise<number> => {
       if (signalRe !== null && !run.signalled) {
-        fail(`--pgo-signal ${JSON.stringify(sig)} never matched a line of the command's output (or the profiled program never started), so no epoch signal was sent. ` +
+        bail(`--pgo-signal ${JSON.stringify(sig)} never matched a line of the command's output (or the profiled program never started), so no epoch signal was sent. ` +
           `Fix the pattern, or use --pgo-no-signal for a single-epoch profile.`);
       }
-      if (!run.timedOut && run.exitCode !== 0) fail(`--pgo-run exited with status ${run.exitCode}; the profile of a failed run is not trusted`);
+      if (!run.timedOut && run.exitCode !== 0) bail(`--pgo-run exited with status ${run.exitCode}; the profile of a failed run is not trusted`);
+      // a training that had to be stopped has not done what it was for (a service it needs is down, most often)
+      if (run.timedOut && config !== undefined) bail(`the command did not end within ${timeoutS}s`);
       if (run.timedOut) process.stderr.write(`pgo: the run reached --pgo-timeout (${timeoutS}s) and was stopped; its profile is used\n`);
       process.stderr.write(`pgo: ${steps - 1}/${steps} order file ${orderOut}\n`);
       const profile = readFileSync(profilePath, "utf8");
       const text = layoutOrderFromProfile(profBin, profile);
       const refusal = poorOrderRefusal(profile, text, orderOut);
-      if (refusal !== null) fail(refusal);
+      if (refusal !== null) bail(refusal);
       writeFileSync(orderOut, existsSync(orderOut) ? mergeLayoutOrder(text, readFileSync(orderOut, "utf8"), definedFunctionNames(profBin)) : text);
       process.stderr.write(`pgo: ${steps}/${steps} ordered ${unitStore === undefined ? "build" : "link"}\n`);
       const compiledBefore = unitStore?.compiled ?? 0;
@@ -548,6 +565,7 @@ async function main(): Promise<number> {
         process.stderr.write(`pgo: ${unitStore.reused} program unit(s) linked from the first build, ${again} compiled again` +
           (again === 0 ? "" : " (no linker here can order, so the order is applied to the program text)") + `\n`);
       }
+      if (config !== undefined) rememberTraining(input, config, true, lastSources);
       process.stderr.write(`scriptc: layout order applied: ${orderOut}\n`);
       process.stdout.write(`${finalBinary}\n`);
       return 0;
@@ -574,6 +592,9 @@ async function main(): Promise<number> {
       process.exit(name === "SIGINT" ? 130 : name === "SIGTERM" ? 143 : 129);
     };
     for (const name of signals) process.once(name, onSignal);
+    // the profiled binary of the recorder path is the plain build; the instrumented one is not
+    let plainBuilt = false;
+    let started = false;
     try {
       // The recorder path: build once, watch the plain program from outside, link again in the recorded order.
       const recorder = await buildRecorder(work);
@@ -582,6 +603,7 @@ async function main(): Promise<number> {
         const unitStore: UnitStore = { dir: join(work, "units"), compiled: 0, reused: 0 };
         process.stderr.write(`pgo: 1/3 build\n`);
         await build({ outPath: profBin, layoutOrder: null, unitStore, retain: (e) => { emitted = e; } });
+        plainBuilt = started = true;
         emittedHash = emitted === undefined ? "" : hashEmitted(emitted);
         process.stderr.write(`pgo: 2/3 profiling run, recorded from outside: ${runCmd}\n`);
         // The command gets the recorder as {bin}; it starts the program itself.
@@ -590,29 +612,115 @@ async function main(): Promise<number> {
         const run = await profileRun(recorder.path, { SCR_RECORD_TARGET: profBin, ...plant }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
         const status = existsSync(`${profilePath}.status`) ? readFileSync(`${profilePath}.status`, "utf8").trim() : null;
         if (!(run instanceof Error) && status === "attached") return await finish(run, 3, unitStore, emitted);
+        // no second run of a command that did not end
+        if (config !== undefined && run instanceof Error && (run as { timedOut?: boolean }).timedOut === true) bail(`the command did not end within ${timeoutS}s`);
         // No status: the command never started the program, which is the command's error on either path.
-        if (status === null) fail(run instanceof Error ? run.message : `--pgo-run: the command did not start {bin} (or $SCR_PGO_BIN)`);
+        if (status === null) bail(run instanceof Error ? run.message : `--pgo-run: the command did not start {bin} (or $SCR_PGO_BIN)`);
         why = status === "attached" ? "it did not finish its record" : status.replace(/^failed: /, "");
         rmSync(profilePath, { force: true });
       }
       process.stderr.write(`pgo: the recorder cannot be used here (${why}); instrumented build instead\n`);
       process.stderr.write(`pgo: 1/4 instrumented build\n`);
+      plainBuilt = false;
       await build({ outPath: profBin, layoutProfile: true, layoutOrder: null });
+      started = true;
       process.stderr.write(`pgo: 2/4 profiling run: ${runCmd}\n`);
-      const run = await profileRun(profBin).catch((e: unknown) => fail(e instanceof Error ? e.message : String(e)));
+      const run = await profileRun(profBin).catch((e: unknown) => bail(e instanceof Error ? e.message : String(e)));
       return await finish(run, 4);
+    } catch (e) {
+      // a program that does not compile failed before anything ran, and fails here as it always does
+      if (config === undefined || !started || (e instanceof CliExit && !plainBuilt)) throw e;
+      process.stderr.write(`scriptc: the training run gave no order (${e instanceof Error ? e.message : String(e)}); this is the build without it\n`);
+      rememberTraining(input, config, false, lastSources);
+      if (!keep) {
+        if (plainBuilt) renameSync(profBin, outPath);
+        else await build({ layoutOrder: null });
+      }
+      process.stdout.write(`${outPath}\n`);
+      return 0;
     } finally {
       for (const name of signals) process.removeListener(name, onSignal);
       cleanUp();
     }
+  };
+
+  if (values.save && values["pgo-run"] === undefined) fail(`--save goes with --pgo-run "<cmd>"\n\n${USAGE}`);
+  if (values.pgo || values["pgo-run"] !== undefined) {
+    const code = await pgoBuild();
+    if (code === 0 && values.save) {
+      const run = values["pgo-run"]!;
+      const signal = values["pgo-signal"];
+      const timeout = values["pgo-timeout"] === undefined ? undefined : Number(values["pgo-timeout"]);
+      const refusal = savePgoConfig(input, run, signal, timeout);
+      if (refusal !== null) fail(refusal);
+      rememberAnswer(input, { run, ...(signal === undefined ? {} : { signal }), ...(timeout === undefined ? {} : { timeout }) }, true);
+      process.stderr.write(`scriptc: the command is in package.json ("scriptc.pgoRun"): a plain build records the order again when it has to\n`);
+    }
+    return code;
+  }
+
+  // The project's own training command: a build that would pick the order file up by itself records it when it is missing or stale.
+  const stated = command === "build" && !values["layout-profile"] && !values["from-c"] && !values["from-kept"] && !values.lib &&
+    values["layout-order"] === undefined && !values["no-layout-order"] && process.platform === "linux" && buildTargetPlatform() === "linux"
+    ? readPgoConfig(input)
+    : null;
+  const terminal = values["pgo-train"] === true || process.env["SCRIPTC_PGO_TTY"] === "1" || (process.stderr.isTTY === true && !process.env["CI"]);
+  let train: PgoConfig | undefined;
+  if (stated !== null && "refusal" in stated) process.stderr.write(`scriptc: ${stated.refusal}; no training run\n`);
+  else if (stated !== null && values["pgo-train"] !== false) train = stated;
+  const force = values["pgo-train"] === true;
+  /** Whether the project's command may run now: said yes to on this machine, for this very text, or for this build. */
+  const mayRun = async (config: PgoConfig, why: string): Promise<boolean> => {
+    let yes = force;
+    if (!yes && !terminal) {
+      process.stderr.write(`scriptc: ${why}; the training command of ${config.file} is not run without a terminal (--pgo-train runs it, or check the order file in)\n`);
+      return false;
+    }
+    if (!yes) {
+      const answered = answerFor(input, config);
+      if (answered === false) {
+        process.stderr.write(`scriptc: ${why}; the training command of ${config.file} was declined on this machine (--pgo-train runs it)\n`);
+        return false;
+      }
+      yes = answered === true;
+    }
+    if (!yes) {
+      if (process.stdin.isTTY !== true && process.env["SCRIPTC_PGO_TTY"] !== "1") {
+        process.stderr.write(`scriptc: ${why}; the training command of ${config.file} has not been allowed on this machine and cannot be asked about here (--pgo-train runs it)\n`);
+        return false;
+      }
+      yes = await askToRun(config);
+      rememberAnswer(input, config, yes);
+      if (!yes) return false;
+    }
+    process.stderr.write(`scriptc: ${why}; running the training command of ${config.file} (--no-pgo-train turns it off): ${config.run}\n`);
+    return true;
+  };
+  if (train !== undefined && !existsSync(entryOrderPath)) {
+    const before = force ? null : sameTraining(input, train);
+    if (before !== null && !before.ok) {
+      process.stderr.write(`scriptc: the training run gave no order for this command and these sources; not run again until one of them changes (--pgo-train runs it now)\n`);
+    } else if (await mayRun(train, "no order file yet")) {
+      return await pgoBuild(train);
+    }
   }
 
   const binary = await build();
+  if (train !== undefined && existsSync(entryOrderPath) && layoutOrderWentStale()) {
+    if (!force && sameTraining(input, train) !== null) {
+      process.stderr.write(`scriptc: the order file is stale and this command already ran on these sources; not run again until one of them changes (--pgo-train runs it now)\n`);
+    } else if (await mayRun(train, "the order file is stale")) {
+      return await pgoBuild(train, true);
+    }
+  }
 
-  // A Linux build with no order file says once how to record one. Nothing of the program runs for it.
-  if (command === "build" && !values["layout-profile"] && !values["from-c"] && !values["from-kept"] &&
+  // A Linux build with no order file says how to record one. Nothing of the program runs for it.
+  if (train === undefined && command === "build" && !values["layout-profile"] && !values["from-c"] && !values["from-kept"] &&
     values["layout-order"] === undefined && !values["no-layout-order"] && !existsSync(entryOrderPath) && buildTargetPlatform() === "linux") {
     process.stderr.write(`scriptc: no layout order file; \`scriptc build ${inputArg} --pgo-run "<command that exercises the program>"\` records one and lowers peak memory\n`);
+    if (stated === null && terminal && firstHintFor(input)) {
+      process.stderr.write(`scriptc: put that command in package.json as "scriptc": { "pgoRun": "<command>" } and the ordered build is your normal build\n`);
+    }
   }
 
   if (command === "run") {

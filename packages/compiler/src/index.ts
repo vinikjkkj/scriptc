@@ -236,6 +236,8 @@ export type CompileResult =
        * could be confirmed only by scanning the emitted C for the package's
        * symbols. */
       npmStatic?: NpmStaticStatus[];
+      /** The source files the frontend read; absent when a cache answered the build. */
+      sources?: string[];
     }
   | { ok: false; diagnostics: ScrDiagnostic[]; sourceTexts: Map<string, string> };
 
@@ -1415,6 +1417,10 @@ function recordResolutionAnchors(entryPath: string): void {
 
 /** One stderr line, once per process, when an order file names mostly functions this program no longer has (see layoutStaleWarning). */
 let layoutStaleWarned = false;
+/** Whether a build of this process applied an order file that is mostly stale: what the CLI re-records a project's order on. */
+export function layoutOrderWentStale(): boolean {
+  return layoutStaleWarned;
+}
 async function warnIfLayoutOrderStale(
   orderPath: string,
   order: ReturnType<typeof parseLayoutOrder>,
@@ -2070,6 +2076,7 @@ async function linkProgram(
     ...(llvmRefusal !== undefined ? { llvmRefusal } : {}),
     ...(plan.advisories.length > 0 ? { advisories: plan.advisories, sourceTexts } : {}),
     ...(plan.npmStatic.length > 0 ? { npmStatic: plan.npmStatic } : {}),
+    sources: [...sourceTexts.keys()],
   };
 }
 
