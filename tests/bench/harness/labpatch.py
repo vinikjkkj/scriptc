@@ -217,17 +217,20 @@ static int lab_w_value(PKT *p, ScrDyn *all, double di) {
   ScrDyn *w = sc_dyn_key_get(r, (ScrStr *)&LIT_writer, false), *v = sc_dyn_key_get(r, (ScrStr *)&LIT_value, false), *bl = sc_dyn_key_get(r, (ScrStr *)&LIT_byteLength, false);
   int done = 0;
   if (w->kind == SCR_DYN_FUNC && lab_open(p)) {
-    if (w->v.fn.clo == (ScrClosure *)&FC_double && v->kind == SCR_DYN_NUM && lab_w.off + 8 <= (double)lab_w.len) {
+    ScrClosure *clo = scr_closure_retain(w->v.fn.clo); /* a writer boxed, cast and boxed again sits behind the dyn adapter */
+    while (clo->fn == (void *)&ADAPTER) { ScrClosure *inner = (ScrClosure *)scr_box_get_ref(clo->caps[0]); scr_closure_release(clo); clo = inner; }
+    if (clo == (ScrClosure *)&FC_double && v->kind == SCR_DYN_NUM && lab_w.off + 8 <= (double)lab_w.len) {
       double x = v->v.num;
       memcpy(lab_w.d + (size_t)lab_w.off, &x, 8);
       if (lab_plant == 2 && !lab_planted) { lab_w.d[(size_t)lab_w.off] ^= 1; lab_planted = 1; }
-      lab_w.off += 8; lab_c[6]++; done = 1;
-    } else if (w->v.fn.clo == (ScrClosure *)&FC_utf8 && v->kind == SCR_DYN_STR && bl->kind == SCR_DYN_NUM && bl->v.num == (double)v->v.str->len && v->v.str->len < 251 && lab_w.off + 1 + bl->v.num <= (double)lab_w.len) {
+      lab_w.off += 8; lab_c[6]++; lab_c[3]++; done = 1;
+    } else if (clo == (ScrClosure *)&FC_utf8 && v->kind == SCR_DYN_STR && bl->kind == SCR_DYN_NUM && bl->v.num == (double)v->v.str->len && v->v.str->len < 251 && lab_w.off + 1 + bl->v.num <= (double)lab_w.len) {
       lab_put8(bl->v.num);
       memcpy(lab_w.d + (size_t)lab_w.off, v->v.str->data, v->v.str->len);
       if (lab_plant == 2 && !lab_planted) { lab_w.d[(size_t)lab_w.off - 1] ^= 1; lab_planted = 1; }
-      lab_w.off += v->v.str->len; lab_c[6]++; done = 1;
+      lab_w.off += v->v.str->len; lab_c[6]++; lab_c[3]++; done = 1;
     }
+    scr_closure_release(clo);
   }
   scr_dyn_release(w); scr_dyn_release(v); scr_dyn_release(bl);
   if (!done) lab_flush();
@@ -257,6 +260,9 @@ def helpers(body, pkt, pm):
     if COPY:
         for n in ("isNull", "length"): out = out.replace("LIT_" + n, lit_of(n, body))
     if RAW:
+        ad = sorted(set(re.findall(r"\b(sc_dfa_\w+)\(ScrClosure \*sc_env, ScrDyn \*a0\) \{ /\* dyn fn adapter to func\(dyn\)=>void", "".join(src.values()))))
+        assert len(ad) == 1, "adapter: %s" % ad
+        out = out.replace("ADAPTER", ad[0])
         for n in ("type", "unsigned", "isNull", "writer", "value", "byteLength"): out = out.replace("LIT_" + n, lit_of(n, body))
         out = out.replace("WI8_0", "sc_f__x25__x25_%s_Packet_writeInt8_x25_0$b" % pm).replace("WI8_1", "sc_f__x25__x25_%s_Packet_writeInt8_x25_1$b" % pm)
         out = out.replace("FC_double", "sc_fc__x25_unbound__x25_%s_Packet_writeDouble_x25_generic" % pm).replace("FC_utf8", "sc_fc__x25_unbound__x25_%s_Packet_writeLengthCodedUtf8String_x25_generic" % pm)
