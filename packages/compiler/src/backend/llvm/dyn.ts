@@ -175,6 +175,8 @@ export interface DynHost extends WalkerHost {
   readonly usesDynView: boolean;
   /** moduleUsesInstanceRecordLane: the record builder's instance lane is emitted. */
   readonly usesInstanceRecordLane: boolean;
+  /** presenceTestedShapes: the shapes whose instance views fill the own-key mask. */
+  readonly presenceShapes: ReadonlySet<string>;
   /** moduleBoxesFunctionLikeValues: a function value can reach a record cast. */
   readonly funcLaneShapes: ReadonlySet<string>;
   /** moduleUsesEngineFn: engine-held objects can reach a record cast. */
@@ -1418,6 +1420,14 @@ export class LlDyn {
       B.line(`${ts} = call ptr @scr_dyn_tostr_closure(ptr %d)`);
       B.line(`${tsp} = getelementptr inbounds %${struct}, ptr %rl, i64 0, i32 ${toStrSlotIndex(shape)}`);
       B.line(`store ptr ${ts}, ptr ${tsp}`);
+    }
+    // the own-key mask of the C twin (instanceViewLines): a presence test on this record never reaches an empty slot
+    if (shape.ownmask === true && this.host.presenceShapes.has(t.shapeId)) {
+      host.declare(`declare void @scr_dyn_inst_own_mask(ptr, ptr, i64, ptr)`);
+      const names = shape.fields.map((f) => (maskKeyBit(shape, f.name) ? f.name : "")).join("\0");
+      const mp = B.tmp();
+      B.line(`${mp} = getelementptr inbounds %${struct}, ptr %rl, i64 0, i32 ${ownMaskSlotIndex(shape)}, i64 0`);
+      B.line(`call void @scr_dyn_inst_own_mask(ptr %d, ptr ${host.cstr(names)}, i64 ${shape.fields.length}, ptr ${mp})`);
     }
     if (shape.canon === true) {
       host.declare(`declare ptr @scr_dynview_canon(ptr, ptr, ptr, i64, i64, ptr, ptr)`);

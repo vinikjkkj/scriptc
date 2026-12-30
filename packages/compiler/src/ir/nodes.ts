@@ -16711,3 +16711,28 @@ export function classCbit(classes: readonly IrClassDef[] | undefined, className:
   }
   return t.has(className);
 }
+
+const PRESENCE_SHAPES = new WeakMap<object, Set<string>>();
+/** The record shapes some node of the module asks for the presence of a member. Only these need their own-key mask filled when a
+ * record is made without reading its members (the view of a class instance): nothing else reads an empty slot's presence. */
+export function presenceTestedShapes(mod: { functions: unknown }): Set<string> {
+  let found = PRESENCE_SHAPES.get(mod);
+  if (found) return found;
+  const shapes = (found = new Set<string>());
+  const seen = new Set<object>();
+  const walk = (node: unknown): void => {
+    if (node === null || typeof node !== "object" || seen.has(node)) return;
+    seen.add(node);
+    if (Array.isArray(node)) {
+      for (const x of node) walk(x);
+      return;
+    }
+    const o = node as Record<string, unknown>;
+    const k = o["kind"];
+    if (k === "recordKeyPresent" || k === "recordKeyPresentAt" || k === "recordOvfHas" || k === "recordOvfKeys" || k === "recordOvfSlots") shapes.add(o["shapeId"] as string);
+    for (const v of Object.values(o)) walk(v);
+  };
+  walk(mod.functions);
+  PRESENCE_SHAPES.set(mod, shapes);
+  return shapes;
+}
