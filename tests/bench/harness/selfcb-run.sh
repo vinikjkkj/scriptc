@@ -16,6 +16,7 @@ if [ "$cell" = flood ]; then
   order="main cand main2 node"; [ $((REP % 2)) = 0 ] && order="node main2 cand main"
   export LAB_SIZE=1 LAB_BACKLOG=2000
   for a in $order; do
+    "$BENCH_NODE" "$here/resetdb.mjs" redis || echo "reset failed"
     if [ "$a" = node ]; then LAB_ARMS=node PLAIN_BIN=$d/main timeout 600 bash "$here/flood-job.sh" messaging-redis "$d/main" > run.txt 2>&1
     else LAB_ARMS=ours timeout 600 bash "$here/flood-job.sh" messaging-redis "$d/$a" > run.txt 2>&1; fi
     echo "ARM $a rc=$?"; grep -a '^F \|INVALID' run.txt | sed "s/^F /F $a /" | cut -c1-700
