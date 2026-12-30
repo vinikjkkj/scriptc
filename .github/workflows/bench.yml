@@ -212,6 +212,7 @@ jobs:
         run: |
           set -eu
           d=$GITHUB_WORKSPACE/dl
+          for a in base cand; do cp $d/$a.bin $d/$a.new; mv $d/$a.new $d/$a.bin; done  # every arm is written the same way
           cp $d/base.bin $d/base2.bin; chmod +x $d/*.bin
           export BIN_base=$d/base.bin BIN_cand=$d/cand.bin BIN_base2=$d/base2.bin
           mkdir -p $BENCH_WORK/result
