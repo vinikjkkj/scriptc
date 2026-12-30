@@ -198,7 +198,6 @@ jobs:
           name: topacket-dump
           path: |
             bench-work/out/cand/dump/topacket.c
-            bench-work/out/cand/dump/kept.tar.gz
           retention-days: 14
   run:
     if: ${{ inputs.tag != 'dump' }}
