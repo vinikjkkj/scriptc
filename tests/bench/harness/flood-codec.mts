@@ -72,6 +72,7 @@ async function run(arm: string) {
                 tail = (tail + l + '\n').slice(-4000)
                 if (l.startsWith('LABCODEC ')) lab = l
                 if (/^(LABPROBE|LABCODEC (MISMATCH|FALLBACK))/.test(l) && probes.length < 6) probes.push(l)
+                if (/^LABCODEC MISMATCH/.test(l)) console.log(l.slice(0, 200))
                 if (l.includes('store    : ready')) listening = true
             }
         })
