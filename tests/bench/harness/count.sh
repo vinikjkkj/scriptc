@@ -3,7 +3,7 @@
 set -u
 program=$1; bin=$2; here=$(cd "$(dirname "$0")" && pwd); r=$BENCH_WORK/result
 export LAB_SIZE=1 LAB_BACKLOG=2000 REP=1
-. "$here/env.sh"; mkdir -p keep "$r"; chmod +x "$bin"; ln -sf "$bin" /tmp/p
+. "$here/env.sh"; mkdir -p keep "$r"; chmod +x "$bin"; mkdir -p /tmp/vl; ln -sf "$bin" /tmp/vl/p
 # mysql send: the bench's own send scenario (the flood cells only receive); CPU is user+sys of the whole run, setup included
 send() { ( cd "$TREE" && env ZAPO_BENCH_STORE=mysql ZAPO_BENCH_SCENARIOS=send_1to1 ZAPO_BENCH_MESSAGES=4000 ZAPO_BENCH_CONTACTS=5 ZAPO_BENCH_PREKEY_TIMEOUT_MS=600000 ZAPO_BENCH_VERBOSE=1 "$@" ); }
 if [ "$PERF" = 1 ]; then
@@ -18,9 +18,9 @@ if [ "$PERF" = 1 ]; then
 fi
 nm --defined-only "$bin" | awk '$2 ~ /^[tT]$/ {print $3}' > syms.txt
 { echo 'BEGIN { printf("READY\n"); }'
-  for p in sc_dc_ sc_da_; do grep -q "^$p" syms.txt && echo "uprobe:/tmp/p:$p* { @k[probe, arg0 ? *(uint32 *)(arg0 + 8) : 99] = count(); @cur[tid] = probe; }"; done
-  grep -q '^sc_dfk' syms.txt && echo "uprobe:/tmp/p:sc_dfk* { @d[probe] = count(); }"
-  grep -q '^scr_dyn_is_ctor_instance$' syms.txt && echo "uretprobe:/tmp/p:scr_dyn_is_ctor_instance /retval & 1/ { @c[@cur[tid]] = count(); }"
+  for p in sc_dc_ sc_da_; do grep -q "^$p" syms.txt && echo "uprobe:/tmp/vl/p:$p* { @k[probe, arg0 ? *(uint32 *)(arg0 + 8) : 99] = count(); @cur[tid] = probe; }"; done
+  grep -q '^sc_dfk' syms.txt && echo "uprobe:/tmp/vl/p:sc_dfk* { @d[probe] = count(); }"
+  grep -q '^scr_dyn_is_ctor_instance$' syms.txt && echo "uretprobe:/tmp/vl/p:scr_dyn_is_ctor_instance /retval & 1/ { @c[@cur[tid]] = count(); }"
   echo 'END { clear(@cur); }'
 } > p.bt
 echo "symbols: converters $(grep -c '^sc_d[ca]_' syms.txt), dyn thunks $(grep -c '^sc_dfk' syms.txt), ctor test $(grep -c '^scr_dyn_is_ctor_instance$' syms.txt)"

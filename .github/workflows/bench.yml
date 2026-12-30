@@ -9,6 +9,13 @@ on:
       tag:
         required: false
         default: ''
+      cells:
+        description: JSON list of program, side, dir, perf
+        required: true
+      bin:
+        description: artifact api path of a stored binary; nothing is built
+        required: false
+        default: ''
 permissions:
   contents: read
 jobs:
@@ -19,11 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { program: rest, side: target, dir: recv, perf: '1' }
-          - { program: messaging-memory, side: target, dir: recv, perf: '1' }
-          - { program: messaging-mysql, side: target, dir: send, perf: '1' }
-          - { program: messaging-mysql, side: base, dir: send, perf: '0' }
+        include: ${{ fromJSON(inputs.cells) }}
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -64,6 +67,7 @@ jobs:
           sudo apt-get install -y -q bpftrace linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q bpftrace linux-tools-generic
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
       - name: Build the compiler
+        if: ${{ inputs.bin == '' }}
         run: cd wt && pnpm install --frozen-lockfile && pnpm build
       - uses: actions/cache@v4
         with:
@@ -74,7 +78,21 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - name: Fetch the stored binary and build only the bench tree
+        if: ${{ inputs.bin != '' }}
+        working-directory: benchsrc
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          . tests/bench/harness/env.sh
+          gh api "${{ inputs.bin }}/zip" > a.zip; unzip -q -o a.zip -d art
+          cp "$(find art -name '*llvm*.bin' | head -1)" $GITHUB_WORKSPACE/prog.bin; sha256sum $GITHUB_WORKSPACE/prog.bin
+          store=${{ matrix.program }}; store=${store#messaging-}
+          bash tests/bench/harness/mkbench.sh $store messaging
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-$store"
       - name: Build the program, LLVM
+        if: ${{ inputs.bin == '' }}
         working-directory: benchsrc
         timeout-minutes: 40
         run: |

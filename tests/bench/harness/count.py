@@ -6,11 +6,11 @@ def frames(f):
     return None
 k = C.defaultdict(C.Counter); t = C.Counter(); ctor = C.Counter()
 for l in open('counts.txt', errors='replace'):
-    m = re.match(r'@k\[uprobe:/tmp/p:(.+), (\d+)\]: (\d+)', l)
+    m = re.match(r'@k\[uprobe:/tmp/vl/p:(.+), (\d+)\]: (\d+)', l)
     if m: k[m[1]][int(m[2])] += int(m[3]); continue
-    m = re.match(r'@d\[uprobe:/tmp/p:(.+)\]: (\d+)', l)
+    m = re.match(r'@d\[uprobe:/tmp/vl/p:(.+)\]: (\d+)', l)
     if m: t[m[1]] += int(m[2]); continue
-    m = re.match(r'@c\[uprobe:/tmp/p:(.+)\]: (\d+)', l)
+    m = re.match(r'@c\[uprobe:/tmp/vl/p:(.+)\]: (\d+)', l)
     if m: ctor[m[1]] += int(m[2])
 F = frames('count-run.txt'); n = F['rx']
 lane = set(open('lane.txt').read().split())
