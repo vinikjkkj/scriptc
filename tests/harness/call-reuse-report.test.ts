@@ -137,7 +137,7 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   const node = spawnSync(process.execPath, [entry], { encoding: "utf8" });
   const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
   const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
-  console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
+  console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""}${audit === undefined ? "" : " audit=" + audit} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"}`);
   if (audit === "plant") {
     expect(own.stderr).toMatch(/callreuse audit: a body entered without a door: \S*%lean/);
     expect(own.status).not.toBe(0);
@@ -168,5 +168,27 @@ describe("call reuse rewrite", () => {
   });
   test.each(["c", "llvm"] as const)("audit: the same row passes as shipped, %s", async (backend) => {
     await reused("28397-a-second-body-of-a-marked-function-writes-older-state", backend, false, "1");
+  });
+});
+
+// LAB: the hostile rows one by one (judgement, then sanitized and audited), and the older rows under the audit
+const hostile = rows.filter((r) => /^284/.test(r));
+describe("call reuse lab, hostile rows", () => {
+  test.each(hostile)("judgement %s", async (row) => {
+    await report(row);
+  });
+  test.each(hostile.flatMap((r) => (["c", "llvm"] as const).map((b) => [r, b] as const)))("%s sanitized %s", async (row, backend) => {
+    await reused(row, backend, true);
+  });
+  test.each(hostile.flatMap((r) => (["c", "llvm"] as const).map((b) => [r, b] as const)))("%s audited %s", async (row, backend) => {
+    await reused(row, backend, false, "1");
+  });
+  test.each(hostile.flatMap((r) => (["c", "llvm"] as const).map((b) => [r, b] as const)))("%s audited sanitized %s", async (row, backend) => {
+    await reused(row, backend, true, "1");
+  });
+});
+describe("call reuse lab, older rows audited", () => {
+  test.each(rows.filter((r) => /^283/.test(r)).flatMap((r) => (["c", "llvm"] as const).map((b) => [r, b] as const)))("%s audited %s", async (row, backend) => {
+    await reused(row, backend, false, "1");
   });
 });
