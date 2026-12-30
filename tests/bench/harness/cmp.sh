@@ -19,11 +19,11 @@ else
 fi
 A=$WT_BASE_DIR; B=$WT_DIR   # the two directories; "base" and "cand" below name the compiler sources
 build() { # <label> <checkout that holds the compiler>
-  rm -rf "$W/cache" "$W/out.bin" "$W/$1.argv"
+  rm -rf "$W/cache" "$W/out.bin" "$W/$1.argv" "$2/packages/runtime/.cache" "$2/packages/runtime/vendor/.cache"   # the vendored archives live in the checkout and carry its path
   SCRIPTC_CACHE_DIR=$W/cache SCRIPTC_CC_ARGV=$W/$1.argv $BENCH_NODE --max-old-space-size=12288 "$2/packages/cli/dist/main.js" build "$entry" \
     --backend "$BACKEND" --provenance-sources "${extra[@]}" --no-layout-order -o "$W/out.bin" > "$R/$1.log" 2>&1 || { tail -30 "$R/$1.log"; exit 1; }
   cp "$W/out.bin" "$W/$1.bin"
-  grep -a -- ' -o ' "$W/$1.argv" | tail -1 > "$R/$1.link"
+  grep -a -- 'out.bin' "$W/$1.argv" | tail -1 > "$R/$1.link"; [ -s "$R/$1.link" ] || tail -c 4000 "$W/$1.argv" > "$R/$1.link"
   echo "CMPBUILD $1 sha=$(sha256sum "$W/$1.bin" | cut -c1-12) cc-calls=$(wc -l < "$W/$1.argv") link-argv-sha=$(sha256sum < "$R/$1.link" | cut -c1-12)" | tee -a "$R/summary.md"
 }
 build base-at-base "$A"
@@ -37,5 +37,6 @@ for pair in "base-at-base cand-at-base" "base-at-cand cand-at-cand" "base-at-bas
   cmp -s "$W/$1.bin" "$W/$2.bin" && echo "CMPVERDICT $1 == $2" || echo "CMPVERDICT $1 != $2"
 done | tee -a "$R/summary.md"
 python3 -I "$H/cmpplain.py" "$W/base-at-base.bin" "$W/base-at-cand.bin" $needles | tee "$R/cmp-dirs.txt"
-echo "LINK base-at-base: $(cat "$R/base-at-base.link")"
-echo "LINK cand-at-base: $(cat "$R/cand-at-base.link")"
+echo "LINK base-at-base: $(cut -c1-3000 "$R/base-at-base.link")"
+echo "LINK cand-at-base: $(cut -c1-3000 "$R/cand-at-base.link")"
+cmp -s "$R/base-at-base.link" "$R/cand-at-base.link" && echo "CMPLINK same" || echo "CMPLINK differs"
