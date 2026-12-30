@@ -731,7 +731,11 @@ bool scr_selfcb_free(void *o, size_t rc, const size_t *off, uint32_t dynmask, ui
     nh++;
     edges += mine;
   }
+#ifdef SCR_SELFCB_EARLY /* PLANTED DEFECT (tests/harness/selfcb.test.ts): one outside reference is ignored */
+  if (nh == 0 || (edges != rc && edges + 1 != rc)) return false;
+#else
   if (nh == 0 || edges != rc) return false;
+#endif
   for (size_t h = 0; h < nh; h++) {
     if (*(const size_t *)hold[h] != occ[h]) return false;            /* someone else holds it */
     if (hold[h] != (void *)clo[h] && clo[h]->rc != 1) return false; /* or holds the closure under its dynamic node */
