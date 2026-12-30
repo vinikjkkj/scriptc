@@ -288,7 +288,10 @@ jobs:
           path: artifacts/
           retention-days: 7
   msgmeasure:
-    if: inputs.stage == 'msg'
+    if: always() && (inputs.stage == 'msgrun' || (inputs.stage == 'msg' && needs.msgbuild.result == 'success'))
+    permissions:
+      contents: read
+      actions: read
     name: measure ${{ matrix.kind }}
     needs: msgbuild
     runs-on: ubuntu-24.04
@@ -322,6 +325,8 @@ jobs:
         with:
           name: tc-bin-${{ matrix.kind }}
           path: bin
+          run-id: ${{ inputs.tag || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Fetch zapo
         env:
           GITHUB_TOKEN: ${{ github.token }}
@@ -339,6 +344,7 @@ jobs:
           s=${{ inputs.program }}; s=${s#messaging-}
           mkdir -p $BENCH_WORK/result results; chmod +x bin/prog.bin
           bash tests/bench/harness/mkbench.sh $s messaging || exit 1
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-$s" || exit 1
           export TC=$([ "${{ matrix.kind }}" = count ] && echo 1 || echo 0)
           rc=0; node tests/bench/harness/tc-msg.mjs $s $PWD/bin/prog.bin $BENCH_WORK/result || rc=1
           if [ "$TC" = 1 ]; then cp $BENCH_WORK/result/tc-*.start $BENCH_WORK/result/tc-*.end results/; else
@@ -351,7 +357,10 @@ jobs:
           path: results/
           retention-days: 7
   msgreport:
-    if: inputs.stage == 'msg'
+    if: always() && needs.msgmeasure.result == 'success'
+    permissions:
+      contents: read
+      actions: read
     needs: msgmeasure
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -361,6 +370,8 @@ jobs:
         with:
           name: tc-bin-count
           path: bin
+          run-id: ${{ inputs.tag || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v4
         with:
           pattern: tc-res-*
