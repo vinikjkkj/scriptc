@@ -47,6 +47,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const env = { ...process.env, LAB_CHAT: CHAT, ...PEERS, ...ENVS[arm], ...(stats ? STATS : {}), ...(stats && (arm.startsWith('gap') || arm.startsWith('one')) ? { SCR_LAB_QD_TRACE: '1' } : {}), ZAPO_BENCH_STORE: store, ZAPO_BENCH_JSON: '1', LAB_IDLE_S: String(idle), LAB_WIN_S: String(win), LAB_AFTER_S: String(after), ...(stats ? { LAB_WARM: '20', LAB_SETTLE_S: '5' } : {}) }
   const [cmd, args] = arm === 'node' ? [NODE, ['--expose-gc', ...(perf ? ['--perf-basic-prof'] : []), '--import', 'tsx', `packages/fake-server/bench-messaging-${store}/messaging.bench.ts`]] : [arm.startsWith('base') ? process.env.BASE_BIN : bin, []]
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  console.log(`PID ${arm} ${p.pid}`)
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
   let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
@@ -74,6 +75,7 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
       if (e) { r.enc[e[1]] = JSON.parse(e[2]); continue }
       const m = l.match(/^@@WIN (\w+) (begin|end)/)
       if (!m) continue
+      if (m[1] === 'pace') console.log(`WINAT ${arm} ${m[2]} ${Date.now()}`)
       if (m[2] === 'begin') {
         cur = m[1]; msgs = 0; r.windows[cur] = []; take(); timer = setInterval(take, KIND === 'burst' ? 1000 : 5000)
         if (cur === 'after') setTimeout(() => { try { r.quiet = sample(p.pid).rss } catch {} }, 2500)

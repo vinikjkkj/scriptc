@@ -12,7 +12,15 @@ W
   chmod +x "$d/$1"
 }
 arm main "$GITHUB_WORKSPACE/main.bin"; arm cand "$GITHUB_WORKSPACE/cand.bin"; arm main2 "$GITHUB_WORKSPACE/main.bin"
-if [ "$cell" = confirm ]; then
+if [ "$cell" = holder ]; then
+  bash "$here/mkbench.sh" redis messaging; "$BENCH_NODE" "$here/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-redis"
+  export LAB_DIR=recv LAB_GAP=1000 LAB_KIND=final LAB_WIN=120 LAB_NOCTL=1 LAB_ORDER=fixed BASE_BIN=$d/main.bin LAB_ARMS=base,all
+  timeout 1500 "$BENCH_NODE" "$here/pace.mjs" messaging-redis "$d/cand.bin" "$r" > run.txt 2>&1; echo "pace rc=$?"
+  grep -a '^RUN\|^ENC\|INVALID\|^PID\|^WINAT' run.txt | cut -c1-300
+  ls -la "$d" | cut -c20-
+  python3 -I "$here/holder-sum.py" "$d" run.txt
+  exit 0
+elif [ "$cell" = confirm ]; then
   # receive, paced, the three binary arms only; all six orders by repetition; the plain binaries, so their pass lines reach pace.mjs
   orders=(base,all,base2 base,base2,all all,base,base2 all,base2,base base2,base,all base2,all,base)
   bash "$here/mkbench.sh" redis messaging; "$BENCH_NODE" "$here/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-redis"

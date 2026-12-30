@@ -18,6 +18,9 @@ on:
       check:
         required: false
         default: ''
+      hold:
+        required: false
+        default: ''
       bin_run:
         required: false
         default: ''
@@ -57,6 +60,9 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
+      - name: Instrument the runtime
+        if: inputs.hold != ''
+        run: python3 -I benchsrc/tests/bench/harness/holder-rt.py wt/packages/runtime/src
       - name: Build the compiler
         run: cd wt && pnpm install --frozen-lockfile && pnpm build
       - uses: actions/cache@v4
@@ -72,6 +78,7 @@ jobs:
         working-directory: benchsrc
         env:
           LAB_CHECK: ${{ inputs.check }}
+          LAB_HOLD: ${{ inputs.hold }}
         run: bash tests/bench/harness/selfcb-build.sh ${{ matrix.side }}
       - uses: actions/upload-artifact@v4
         if: inputs.check == ''
