@@ -1855,7 +1855,7 @@ async function emitLlvmFile(mod: IrModule, llStats: LlvmEmitStats, llPath: strin
   let ll = tapped("emit.llvm", () => emitLlvmBlocks(mod, llStats, audit, kernelClonesTarget()));
   if (layout !== undefined) ll = reorderLlvmBlocks(ll, layout);
   if (process.env["SCRIPTC_TYPECOUNT"]) {
-    ll = ll.replace(/^(define [^\n]*\) [^{}\n]*)\{/gm, '$1"instrument-function-entry"="__cyg_profile_func_enter" "instrument-function-exit"="__cyg_profile_func_exit" {');
+    ll = ll.map((block) => block.replace(/^(define [^\n]*\) [^{}\n]*)\{/gm, '$1"instrument-function-entry"="__cyg_profile_func_enter" "instrument-function-exit"="__cyg_profile_func_exit" {'));
   }
   await writeEmitted(llPath, ll);
   return { members: textNames(ll, DYN_DISPATCH_REF), lit: textNames(ll, DYN_LIT_REF), procStream: textNames(ll, PROC_STREAM_REF) };
