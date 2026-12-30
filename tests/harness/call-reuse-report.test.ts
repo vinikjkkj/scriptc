@@ -286,6 +286,7 @@ const adapterRows: [string, string, boolean][] = [
 ];
 describe("call reuse through an adapter", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-adapt-"));
+  writeFileSync(join(dir, "package.json"), '{ "type": "module" }\n'); // as the corpus is
   for (const [name, text] of adapterRows) writeFileSync(join(dir, `${name}.ts`), text);
   test.each(adapterRows.flatMap(([name, , hits]) => (["c", "llvm"] as const).map((b) => [name, b, hits] as const)))("%s on %s, reused: %s", async (name, backend, hits) => {
     const n = await reused(join(dir, `${name}.ts`), backend);
