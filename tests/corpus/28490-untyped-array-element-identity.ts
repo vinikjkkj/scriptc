@@ -1,0 +1,18 @@
+const a = [];
+a.push({ v: 0, w: "x0" });
+a.push({ v: 1, w: "x1" });
+console.log(a[0] === a[0], a[0] !== a[1]);
+a[0].v++;
+const e = a[0];
+e.v += 9;
+console.log(a[0].v, e === a[0]);
+const [p, q] = a;
+p.v = 21;
+console.log(a[0].v, p === a[0], q.w);
+const m = a.map((x) => x);
+m[0].v = 11;
+console.log(a[0].v, m[0] === a[0], a.indexOf(a[1]), a.includes(a[0]));
+for (const x of a) x.v += 100;
+a.forEach((x) => { x.v += 1; });
+console.log(JSON.stringify(a), a.length);
+export {};

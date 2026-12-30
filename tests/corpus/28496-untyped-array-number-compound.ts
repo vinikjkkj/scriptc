@@ -1,0 +1,11 @@
+const n = [];
+n.push(1);
+n.push(2);
+n[0]++;
+n[1] += 5;
+n[5] = 1;
+console.log(n[0], n[1], n.length);
+const c = n;
+c.push(8);
+console.log(n.length, n[6]);
+export {};
