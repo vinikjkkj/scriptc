@@ -2,28 +2,18 @@ name: drivers
 run-name: lab login methods on built binaries
 on:
   workflow_dispatch:
+    inputs:
+      target:
+        description: full sha whose compiler builds the postgres program
+        required: true
 permissions:
   contents: read
   actions: read
 jobs:
   login:
-    name: login ${{ matrix.server }}
+    name: login pg
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - server: pg
-            store: postgres
-            repo: vinikjkkj/scriptc
-            artifact: "18173849219"
-            digest: 5e0163841974c0d79e309bf1742a5733a283b3d64e31fb5d078554da3f92e5e3
-          - server: mysql
-            store: mysql
-            repo: zivyn/scriptc
-            artifact: "18174781896"
-            digest: 882501e11848c997407a0d96f5955a13feeb505df8d6eaa57cccb8d313cefc81
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
     steps:
@@ -31,31 +21,32 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24.15.0
-      - name: Fetch the built binary
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api "repos/${{ matrix.repo }}/actions/artifacts/${{ matrix.artifact }}/zip" > "$RUNNER_TEMP/a.zip"
-          echo "${{ matrix.digest }}  $RUNNER_TEMP/a.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/a.zip" -d "$RUNNER_TEMP/a"
-          bin=$(find "$RUNNER_TEMP/a" -name "messaging-${{ matrix.store }}-c.bin")
-          chmod +x "$bin"; sha256sum "$bin"; echo "BIN=$bin" >> "$GITHUB_ENV"
-      - name: Tree and bench sources (no compile of the program)
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - name: Build the compiler
+        run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
+      - name: Tree, bench sources and the program
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           bash tests/bench/harness/fetch-tree.sh
-          bash tests/bench/harness/mkbench.sh ${{ matrix.store }} messaging
+          bash tests/bench/harness/mkbench.sh postgres messaging
           . tests/bench/harness/env.sh
-          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-${{ matrix.store }}"
+          node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-postgres"
+          out=$BENCH_WORK/out/cand
+          SCC_CLI=$GITHUB_WORKSPACE/wt/packages/cli/dist/main.js bash tests/bench/harness/build.sh postgres c "$out" || { tail -30 "$out"/*.build.log; exit 1; }
+          sha256sum "$out/messaging-postgres-c.bin"; echo "BIN=$out/messaging-postgres-c.bin" >> "$GITHUB_ENV"
       - name: Server
         run: |
-          if [ ${{ matrix.server }} = pg ]; then docker run -d --name db -e POSTGRES_PASSWORD=x -p 5432:5432 postgres:17 -c log_connections=on
-          else docker run -d --name db -e MYSQL_ROOT_PASSWORD=r -p 3306:3306 mysql:8.4 --mysql-native-password=ON; fi
+          docker run -d --name db -e POSTGRES_PASSWORD=x -p 5432:5432 postgres:17 -c log_connections=on
           sleep 15
       - name: Logins
         run: |
           . tests/bench/harness/env.sh
-          node tests/lab/login.mjs ${{ matrix.server }} "$BIN"
+          node tests/lab/login.mjs pg "$BIN"

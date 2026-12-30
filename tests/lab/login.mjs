@@ -82,7 +82,9 @@ for (const [name, user, password, pre] of CASES) {
     const errors = [...new Set((r.out + '\n' + r.err).split('\n').filter((l) => /password authentication failed|Access denied|^\s*(\w*Error|error|Uncaught|TypeError|RangeError)\b|expected .* at \$|code: '/.test(l)).map((l) => l.trim().slice(0, 220)))].slice(0, 8)
     const log = server === 'pg' ? sh(['logs', '--since', since, 'db']).split('\n').filter((l) => /connection authenticated|authentication failed/.test(l)).map((l) => l.replace(/^.*?(LOG|FATAL|DETAIL):\s+/, '$1 ').replace(/pg_hba\.conf:/, 'hba:')) : []
     const logc = {}; for (const l of log) logc[l] = (logc[l] ?? 0) + 1
-    rows.push({ name, arm, code: r.code, parity, errors, seqs, log: logc })
+    const printed = r.err.split('\n').filter((l) => /^  [A-Za-z_]+:/.test(l)).join('\n') // the property block: the header and the frames differ because there is no JS stack
+    rows.push({ name, arm, code: r.code, parity, errors, seqs, log: logc, printed })
+    if (name.includes('WRONG')) console.log('  PRINTED ' + JSON.stringify(printed))
     console.log(`\n### ${name} | ${arm} | exit ${r.code} | ${parity}`)
     for (const [k, n] of Object.entries(seqs)) console.log(`  wire x${n}: ${k}`)
     for (const [k, n] of Object.entries(logc)) console.log(`  server log x${n}: ${k}`)
@@ -93,6 +95,6 @@ for (const [name, user, password, pre] of CASES) {
 console.log('\n=== SUMMARY (case | exit node/compiled | parity same | wire kinds same | errors same)')
 for (let i = 0; i < rows.length; i += 2) {
   const [a, b] = [rows[i], rows[i + 1]], keys = (o) => Object.keys(o).sort().join(' ;; ')
-  console.log(`${a.name} | ${a.code}/${b.code} | ${a.parity === b.parity ? 'SAME' : 'DIFF'} | ${keys(a.seqs) === keys(b.seqs) ? 'SAME' : 'DIFF'} | ${a.errors.join('|') === b.errors.join('|') ? 'SAME' : 'DIFF'}`)
+  console.log(`${a.name} | ${a.code}/${b.code} | ${a.parity === b.parity ? 'SAME' : 'DIFF'} | ${keys(a.seqs) === keys(b.seqs) ? 'SAME' : 'DIFF'} | ${a.errors.join('|') === b.errors.join('|') ? 'SAME' : 'DIFF'} | stderr without stack ${a.printed === b.printed ? 'SAME' : 'DIFF'}`)
 }
 proxy.close(); process.exit(0)
