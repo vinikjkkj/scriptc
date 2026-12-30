@@ -42,7 +42,8 @@ function repeat(times, period) {
   return all;
 }
 
-const P = Packet.prototype;
+// The writers as values, read off a packet as encode_parameter.js reads them off the prototype.
+const P = packetOf(0);
 
 let seen = 0;
 const all = repeat(24, [param(4, P.writeInt8)]);

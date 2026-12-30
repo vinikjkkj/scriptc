@@ -42,14 +42,16 @@ function repeat(times, period) {
   return all;
 }
 
-const P = Packet.prototype;
+// The writers as values, read off a packet as encode_parameter.js reads them off the prototype.
+const P = packetOf(0);
 
 let seen = 0;
-const plain = P.writeInt8;
-P.writeInt8 = function (n) {
+const proto = Object.getPrototypeOf(P);
+const plain = proto.writeInt8;
+replace(proto, 'writeInt8', function (n) {
   seen++;
   plain.call(this, n);
-};
+});
 const all = repeat(24, [param('', P.writeLengthCodedUtf8String, 0), param('ab', P.writeLengthCodedUtf8String, 2)]);
 for (let r = 0; r < 3; r++) show('proto', serialize(packetOf(96), all));
 console.log('seen', seen);
