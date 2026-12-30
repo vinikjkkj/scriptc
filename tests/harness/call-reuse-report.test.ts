@@ -156,7 +156,8 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
     return 0;
   }
   expect(own.stderr).not.toContain("callreuse audit:");
-  if (audit === "1") {
+  // a program the pass rewrote nothing in links none of the runtime and prints no line: there is nothing to audit in it
+  if (audit === "1" && m !== null) {
     const k = /checked=(\d+) full=(\d+) differ=(\d+) epochmoved=(\d+) planted=(\d+) caught=(\d+) equal=(\d+) capplant=(\d+) capcaught=(\d+)/.exec(own.stderr);
     console.log(`CHECKED ${row} ${backend} ${k?.[0] ?? "-"}`);
     // a run that says nothing is no clean run
