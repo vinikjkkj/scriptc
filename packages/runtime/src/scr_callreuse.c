@@ -44,7 +44,7 @@ static const ScrStr *cr_audit_last;
 static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
 /* functions in results: kept as older than their call, and refused as made by it */
-static unsigned long long cr_n_fn_old, cr_n_fn_born;
+static unsigned long long cr_n_fn_old, cr_n_fn_born, cr_n_fn_adapted; /* the last: judged old only by what an adapter wraps */
 /* SCRIPTC_CALLREUSE_AUDIT: hits whose call was made again and compared, those that differed, and the control: comparisons with the result
  * kept under another key, and how many of them were told apart */
 static unsigned long long cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught, cr_n_moved;
@@ -55,9 +55,9 @@ static struct { const ScrStr *fn; unsigned long long differ, moved; } cr_by[16];
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
-  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu full=%llu differ=%llu epochmoved=%llu planted=%llu caught=%llu equal=%llu capplant=%llu capcaught=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
+  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu full=%llu differ=%llu epochmoved=%llu planted=%llu caught=%llu equal=%llu capplant=%llu capcaught=%llu fnadapted=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n,
-          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_full, cr_n_differ, cr_n_moved, cr_n_plant, cr_n_caught, cr_n_same, cr_n_capplant, cr_n_capcaught);
+          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_full, cr_n_differ, cr_n_moved, cr_n_plant, cr_n_caught, cr_n_same, cr_n_capplant, cr_n_capcaught, cr_n_fn_adapted);
   for (unsigned i = 0; i < 16 && cr_by[i].fn != NULL; i++)
     if (cr_by[i].differ || cr_by[i].moved)
       fprintf(o, "scriptc callreuse audit: %.*s differ=%llu epochmoved=%llu\n", (int)cr_by[i].fn->len, cr_by[i].fn->data, cr_by[i].differ, cr_by[i].moved);
@@ -421,7 +421,10 @@ static bool cr_fn_old(const ScrClosure *f, uint64_t since) {
   for (int depth = 0; f != NULL && depth < 4; depth++, f = cr_adapted(f)) {
     uint64_t i = since;
     while (i != scr_cr_births && scr_cr_born[i % SCR_CR_BORN] != f) i++;
-    if (i == scr_cr_births) return true;
+    if (i == scr_cr_births) {
+      if (depth > 0) cr_n_fn_adapted++;
+      return true;
+    }
   }
   return false;
 }

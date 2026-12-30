@@ -1,7 +1,7 @@
 /* SCRIPTC_CALLREUSE=report (ir/call-reuse.ts): the analysis names the loop sites whose shape allows an earlier call result, and why the others miss.
  * The misses are the positive control of the qualifying ones: the same programs, one thing done with a result that the shape forbids. */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, test, vi } from "vitest";
@@ -142,7 +142,7 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   const own = spawnSync(binary, [], { env: { ...process.env, SCRIPTC_CALLREUSE_STATS: "1" }, encoding: "utf8" });
   const m = /scriptc callreuse: find=(\d+) hit=(\d+) /.exec(own.stderr);
   const born = /fnold=(\d+) fnborn=(\d+) births=(\d+)/.exec(own.stderr);
-  console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"} fnold=${born?.[1] ?? "-"} fnborn=${born?.[2] ?? "-"} births=${born?.[3] ?? "-"}`);
+  console.log(`REUSED ${row} ${backend}${sanitize ? " san" : ""} find=${m?.[1] ?? "-"} hit=${m?.[2] ?? "-"} fnold=${born?.[1] ?? "-"} fnborn=${born?.[2] ?? "-"} births=${born?.[3] ?? "-"} adapted=${/fnadapted=(\d+)/.exec(own.stderr)?.[1] ?? "-"}`);
   if (differs) {
     console.log(`PLANT-BORN ${row} ${backend} status=${own.status} same=${own.stdout === node.stdout}`);
     expect(own.stdout).not.toBe(node.stdout);
@@ -272,100 +272,133 @@ const byIndex: [string, string, string, string][] = [
   ["28458-read-by-index-an-argument-is-converted-by-its-tojson-and-tostring", "const planted = new Map();\nconst reuse = (...a) => (planted.has(a[0]) ? planted : planted.set(a[0], conv(...a))).get(a[0]);\n", "out[i] = conv(", "out[i] = reuse("],
   ["28459-read-by-index-an-operand-read-through-a-class-getter", "let k0;\n", "conv(src[i], o.k)", "conv(src[i], (k0 ??= o.k))"],
 ];
-/* Adapters. These programs compare the identity of an adapted function, which a build without the reuse answers differently from Node (each
- * call mints its own adapter): they are no corpus rows. The callee is a typed module, where the adapters are made; the loop is plain
- * JavaScript, which reads the records dynamically without an `any` the static build would refuse. */
-const readsInto = (loop: string): string => `import { field } from "./NAME.lib.ts";
+/* Adapters. These programs compare the identity of a function a result holds, which a build without the reuse may answer differently from
+ * Node: they are no corpus rows. Written as mysql2 is: untyped, the writers in a module of their own. An untyped caller is what makes the
+ * adapters in the real program. */
+const PACKET = `'use strict';
+class Packet {
+  constructor() {
+    this.out = '';
+  }
+  put(x) {
+    this.out += '>' + x;
+  }
+}
+module.exports = Packet;
+`;
+const MAIN = (loop: string): string => `'use strict';
+const Packet = require('./packet.cjs');
+const { field } = require('./params.cjs');
 function run() {
-  const src = ["a", "b", "a", "b", "a", "b", "a", "b"];
+  const src = ['a', 'b', 'a', 'b', 'a', 'b', 'a', 'b'];
   const out = new Array(src.length);
   for (let i = 0; i < src.length; i++) out[i] = field(src[i]);
+  const sink = new Packet();
+  let s = '';
   ${loop}
+  console.log(s, sink.out);
 }
 run();
 `;
-const adapterMain = (extra = ""): string =>
-  readsInto(`let s = "";
-  for (let i = 2; i < out.length; i++) s += (out[i].f === out[i - 2].f) + "," + out[i].f.call(null, out[i].v) + ";";
-  console.log(s);${extra}`);
-const adapterLib = (make: string): string => `type Slot = (x: string, y?: number) => string;
-function writeText(x: string): string {
-  return ">" + x;
+const SAME = `for (let i = 2; i < out.length; i++) {
+    s += (out[i].f === out[i - 2].f) + ',';
+    out[i].f.call(sink, out[i].v);
+  }`;
+const params = (body: string): string => `'use strict';
+const Packet = require('./packet.cjs');
+function writeText(x) {
+  this.out += '<' + x;
 }
-const held: unknown = writeText;
-export function field(x: string): unknown {
-  const w = ${make};
-  return { f: w, v: x };
+function field(x) {
+  ${body}
 }
-export { held, writeText };
-export type { Slot };
+module.exports = { field };
 `;
+const older = (f: string): [string, string] => [params(`return { f: ${f}, v: x };`), MAIN(SAME)];
 const adapterRows: [string, [string, string], boolean][] = [
-  ["28521-adapter-over-an-older-function", [adapterLib("writeText as Slot"), adapterMain(`
-  out[0].f.mark = "m";
-  console.log(out[2].f.mark);`)], true],
-  ["28522-checked-adapter-over-an-older-function", [adapterLib("held as (x: string) => string"), adapterMain()], true],
-  ["28523-adapter-over-a-function-made-by-the-call", [adapterLib(`((z: string): string => z + x) as Slot`), adapterMain()], false],
-  ["28524-checked-adapter-over-a-function-made-by-the-call", [adapterLib("((z: string): string => z + x) as unknown as (x: string) => string"), adapterMain()], false],
-  ["28525-adapter-over-a-bound-function", [adapterLib("writeText.bind(null) as Slot"), adapterMain()], false],
-  ["28526-a-method-closed-over-a-number-made-by-the-call", [`function encoder(bytes: number, tag: string): (v: string) => string {
-  return (v: string): string => tag + v + bytes;
-}
-export function field(x: string): unknown {
-  const bytes = x === "a" ? 4 : 8;
-  return { length: bytes, writer: encoder(bytes, "w"), value: x };
-}
-`, readsInto(`let s = "";
-  for (let i = 0; i < out.length; i++) s += out[i].writer.call(null, out[i].value) + ";";
-  console.log(s);`)], true],
-  // equal contents stand for one another only while nobody assigns the cell: the function that does, and one beside it that does
-  ["28527-a-method-that-assigns-its-captured-number", [`function counter(n: number): (by: number) => number {
-  return (by: number): number => {
-    n += by;
-    return n;
+  ["28521-adapter-over-a-method-of-the-prototype", older("Packet.prototype.put"), true],
+  ["28522-adapter-over-a-function-of-the-module", older("writeText"), true],
+  ["28523-a-function-made-by-the-call", older("function (z) { this.out += z + x; }"), false],
+  ["28524-a-function-made-by-the-call-over-an-older-one", older("function (z) { Packet.prototype.put.call(this, z + x); }"), false],
+  ["28525-a-bound-function", older("writeText.bind(null)"), false],
+  ["28526-a-method-closed-over-a-number-made-by-the-call", [`'use strict';
+function encoder(bytes) {
+  return function (v) {
+    this.out += v + bytes;
   };
 }
-export function field(x: string): unknown {
-  return { value: x, writer: counter(x === "a" ? 1 : 2) };
+function field(x) {
+  const bytes = x === 'a' ? 4 : 8;
+  return { length: bytes, writer: encoder(bytes), value: x };
 }
-`, readsInto(`let s = "";
-  for (let i = 0; i < out.length; i++) s += out[i].writer.call(null, 10) + ";";
-  console.log(s);`)], false],
-  ["28528-a-method-beside-one-that-assigns-the-same-number", [`export function field(x: string): unknown {
-  let n = x === "a" ? 1 : 2;
+module.exports = { field };
+`, MAIN(`for (let i = 0; i < out.length; i++) out[i].writer.call(sink, out[i].value);`)], true],
+  // equal contents stand for one another only while nobody assigns the cell
+  ["28527-a-method-that-assigns-its-captured-number", [`'use strict';
+function counter(n) {
+  return function (by) {
+    n += by;
+    this.out += n + ';';
+  };
+}
+function field(x) {
+  return { value: x, writer: counter(x === 'a' ? 1 : 2) };
+}
+module.exports = { field };
+`, MAIN(`for (let i = 0; i < out.length; i++) out[i].writer.call(sink, 10);`)], false],
+  ["28528-a-method-beside-one-that-assigns-the-same-number", [`'use strict';
+function field(x) {
+  let n = x === 'a' ? 1 : 2;
   return {
-    read: (): number => n,
-    bump: (): void => {
+    read: function () {
+      this.out += n + ';';
+    },
+    bump: function () {
       n++;
     },
   };
 }
-`, readsInto(`let s = "";
-  for (let i = 0; i < out.length; i++) {
-    out[i].bump.call(null);
-    s += out[i].read.call(null) + ";";
-  }
-  console.log(s);`)], false],
+module.exports = { field };
+`, MAIN(`for (let i = 0; i < out.length; i++) {
+    out[i].bump.call(sink);
+    out[i].read.call(sink);
+  }`)], false],
+  ["28529-a-method-that-assigns-through-a-closure-made-inside-it", [`'use strict';
+function counter(n) {
+  return function (by) {
+    const add = () => {
+      n += by;
+    };
+    add();
+    this.out += n + ';';
+  };
+}
+function field(x) {
+  return { value: x, writer: counter(x === 'a' ? 1 : 2) };
+}
+module.exports = { field };
+`, MAIN(`for (let i = 0; i < out.length; i++) out[i].writer.call(sink, 10);`)], false],
 ];
 describe("call reuse through an adapter", () => {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-adapt-"));
-  writeFileSync(join(dir, "package.json"), '{ "type": "module" }\n'); // as the corpus is
   for (const [name, [lib, main]] of adapterRows) {
-    writeFileSync(join(dir, `${name}.lib.ts`), lib);
-    writeFileSync(join(dir, `${name}.mjs`), main.replace("NAME", name));
+    mkdirSync(join(dir, name));
+    writeFileSync(join(dir, name, "packet.cjs"), PACKET);
+    writeFileSync(join(dir, name, "params.cjs"), lib);
+    writeFileSync(join(dir, name, "main.cjs"), main);
   }
   test.each(adapterRows.flatMap(([name, , hits]) => (["c", "llvm"] as const).map((b) => [name, b, hits] as const)))("%s on %s, reused: %s", async (name, backend, hits) => {
-    const n = await reused(join(dir, `${name}.mjs`), backend);
+    const n = await reused(join(dir, name, "main"), backend);
     if (hits) expect(n).toBeGreaterThan(0);
     else expect(n).toBe(0);
   });
   // a function made by the call with captures of its own: the reused one and the one made again hold the same values
   test.each(["c", "llvm"] as const)("audit: a captured number and string compare by value, %s", async (backend) => {
-    expect(await reused(join(dir, "28526-a-method-closed-over-a-number-made-by-the-call.mjs"), backend, false, "1")).toBeGreaterThan(0);
+    expect(await reused(join(dir, "28526-a-method-closed-over-a-number-made-by-the-call", "main"), backend, false, "1")).toBeGreaterThan(0);
   });
   // the control of the refusals: a function made by the call counted as older
   test.each(adapterRows.filter(([, , hits]) => !hits))("audit: %s planted as older prints something else", async (name) => {
-    expect(await reused(join(dir, `${name}.mjs`), "llvm", false, "plant", false, true)).toBeGreaterThan(0);
+    expect(await reused(join(dir, name, "main"), "llvm", false, "plant", false, true)).toBeGreaterThan(0);
   });
 });
 
