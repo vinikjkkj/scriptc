@@ -44,16 +44,23 @@ static const ScrStr *cr_audit_last;
 static size_t cr_nfns;
 static unsigned long long cr_n_find, cr_n_hit, cr_n_store, cr_n_flush, cr_n_door;
 /* functions in results: kept as older than their call, and refused as made by it */
-static unsigned long long cr_n_fn_old, cr_n_fn_born;
+static unsigned long long cr_n_fn_old, cr_n_fn_born, cr_n_fn_adapted; /* the last: judged old only by what an adapter wraps */
 /* SCRIPTC_CALLREUSE_AUDIT: hits whose call was made again and compared, those that differed, and the control: comparisons with the result
  * kept under another key, and how many of them were told apart */
-static unsigned long long cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught;
+static unsigned long long cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught, cr_n_moved;
+/* records whose every member was compared, plants equal to the record handed out, and the plants made inside one captured cell */
+static unsigned long long cr_n_full, cr_n_same, cr_n_capplant, cr_n_capcaught;
+static char cr_why[256]; /* what told the last two results apart */
+static struct { const ScrStr *fn; unsigned long long differ, moved; } cr_by[16];
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
-  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu differ=%llu planted=%llu caught=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
+  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu full=%llu differ=%llu epochmoved=%llu planted=%llu caught=%llu equal=%llu capplant=%llu capcaught=%llu fnadapted=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n,
-          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught);
+          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_full, cr_n_differ, cr_n_moved, cr_n_plant, cr_n_caught, cr_n_same, cr_n_capplant, cr_n_capcaught, cr_n_fn_adapted);
+  for (unsigned i = 0; i < 16 && cr_by[i].fn != NULL; i++)
+    if (cr_by[i].differ || cr_by[i].moved)
+      fprintf(o, "scriptc callreuse audit: %.*s differ=%llu epochmoved=%llu\n", (int)cr_by[i].fn->len, cr_by[i].fn->data, cr_by[i].differ, cr_by[i].moved);
 }
 
 static void cr_stats(void) {
@@ -414,7 +421,10 @@ static bool cr_fn_old(const ScrClosure *f, uint64_t since) {
   for (int depth = 0; f != NULL && depth < 4; depth++, f = cr_adapted(f)) {
     uint64_t i = since;
     while (i != scr_cr_births && scr_cr_born[i % SCR_CR_BORN] != f) i++;
-    if (i == scr_cr_births) return true;
+    if (i == scr_cr_births) {
+      if (depth > 0) cr_n_fn_adapted++;
+      return true;
+    }
   }
   return false;
 }
@@ -457,6 +467,51 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe, uint64_t since) {
   return true;
 }
 
+static void cr_show(FILE *o, const ScrDyn *v) {
+  switch (v->kind) {
+  case SCR_DYN_UNDEF: fputs("undefined", o); break;
+  case SCR_DYN_NULL: fputs("null", o); break;
+  case SCR_DYN_BOOL: fputs(v->v.b ? "true" : "false", o); break;
+  case SCR_DYN_NUM: fprintf(o, "%.17g", v->v.num); break;
+  case SCR_DYN_STR: fprintf(o, "\"%.*s\"(%zu)", (int)(v->v.str->len > 40 ? 40 : v->v.str->len), v->v.str->data, (size_t)v->v.str->len); break;
+  case SCR_DYN_FUNC: {
+    const ScrClosure *f = scr_dyn_fn_clo(v);
+    fprintf(o, "function(fn %p w %u caps %zu)", f->fn, (unsigned)(f->w & 3u), scr_closure_ncaps(f));
+    break;
+  }
+  default: fprintf(o, "kind %d at %p", (int)v->kind, (const void *)v); break;
+  }
+}
+
+/* the record and the fresh result, member by member */
+static void cr_show_result(FILE *o, const ScrDyn *v) {
+  if (v->kind != SCR_DYN_OBJ) {
+    cr_show(o, v);
+    return;
+  }
+  fputc('{', o);
+  for (uint32_t i = 0; i < v->v.obj.len; i++) {
+    const ScrDynEntry *m = &v->v.obj.entries[i];
+    fprintf(o, "%s%.*s: ", i ? ", " : "", (int)m->key_len, m->key);
+    cr_show(o, m->value);
+  }
+  fputc('}', o);
+}
+
+static void cr_report(const char *what, const ScrStr *fn, ScrDyn *const *key, size_t width, const ScrDyn *kept, const ScrDyn *fresh, const char *why) {
+  fprintf(stderr, "scriptc callreuse audit: %s in %.*s (check %llu): %s; key [", what, (int)fn->len, fn->data, cr_n_check, why);
+  for (size_t j = 0; j < width; j++) {
+    if (j) fputs(", ", stderr);
+    cr_show(stderr, key[j]);
+  }
+  fputs("] kept ", stderr);
+  cr_show_result(stderr, kept);
+  fputs(" again ", stderr);
+  cr_show_result(stderr, fresh);
+  fputc('\n', stderr);
+  fflush(stderr);
+}
+
 static bool cr_value_equal(const ScrDyn *a, const ScrDyn *b) {
   if (a->kind != b->kind) return false;
   if (a->kind == SCR_DYN_NUM) return memcmp(&a->v.num, &b->v.num, sizeof a->v.num) == 0;
@@ -464,49 +519,170 @@ static bool cr_value_equal(const ScrDyn *a, const ScrDyn *b) {
 }
 
 /* One function to the program: the same one behind the adapters, or two made alike with no property and the same captured values. */
+/* Two captured slots of one function's twins: the same cell, or two cells that hold the same value. A number, boolean or string captured
+ * from a parameter sits in a cell each call makes anew, so the cells are compared by what they hold; anything else must be the same cell. */
+static bool cr_cap_equal(const ScrBox *x, const ScrBox *y) {
+  if (x == y) return true;
+  if (scr_cap_tag(x) != scr_cap_tag(y)) return false;
+  if (scr_cap_tag(x) == SCR_CAP_TAG_DYN) return cr_value_equal((const ScrDyn *)scr_cap_raw_ptr(x), (const ScrDyn *)scr_cap_raw_ptr(y));
+  if (scr_cap_tag(x) != 0 || x->kind != y->kind) return false;
+  if (x->kind == SCR_BOX_F64 || x->kind == SCR_BOX_BOOL) return x->slot == y->slot;
+  if (x->kind == SCR_BOX_STR) {
+    const ScrStr *s = (const ScrStr *)(uintptr_t)x->slot, *t = (const ScrStr *)(uintptr_t)y->slot;
+    return s == t || (s != NULL && t != NULL && s->len == t->len && memcmp(s->data, t->data, s->len) == 0);
+  }
+  return x->slot == y->slot;
+}
+
 static bool cr_fn_equal(const ScrClosure *a, const ScrClosure *b) {
   for (const ScrClosure *in = cr_adapted(a); in != NULL; in = cr_adapted(a)) a = in;
   for (const ScrClosure *in = cr_adapted(b); in != NULL; in = cr_adapted(b)) b = in;
   if (a == b) return true;
+  snprintf(cr_why, sizeof cr_why, "functions: fn %p w %u caps %zu / fn %p w %u caps %zu", a->fn, (unsigned)(a->w & 3u), scr_closure_ncaps(a), b->fn, (unsigned)(b->w & 3u),
+           scr_closure_ncaps(b));
   if (a->fn != b->fn || (a->w & 3u) != 0 || (b->w & 3u) != 0 || scr_closure_ncaps(a) != scr_closure_ncaps(b)) return false;
+  const ScrCrFn *row = cr_lookup(a->fn);
+  if (row == NULL || (row->flags & SCR_CR_PURE) == 0) return false;
   for (size_t i = 0; i < scr_closure_ncaps(a); i++) {
     const ScrBox *x = a->caps[i], *y = b->caps[i];
-    if (x == y) continue;
-    if (scr_cap_tag(x) != SCR_CAP_TAG_DYN || scr_cap_tag(y) != SCR_CAP_TAG_DYN) return false;
-    if (!cr_value_equal((const ScrDyn *)((uintptr_t)x & ~(uintptr_t)7), (const ScrDyn *)((uintptr_t)y & ~(uintptr_t)7))) return false;
+    if (cr_cap_equal(x, y)) continue;
+    snprintf(cr_why, sizeof cr_why, "capture %zu of fn %p: tags %u / %u, kinds %d / %d", i, a->fn, scr_cap_tag(x), scr_cap_tag(y), scr_cap_tag(x) == 0 ? (int)x->kind : -1,
+             scr_cap_tag(y) == 0 ? (int)y->kind : -1);
+    return false;
   }
   return true;
 }
 
-static bool cr_result_equal(const ScrDyn *a, const ScrDyn *b) {
-  if (a->kind != SCR_DYN_OBJ || b->kind != SCR_DYN_OBJ) return cr_value_equal(a, b);
-  if (a->v.obj.len != b->v.obj.len) return false;
+/* Every member is compared, past the first that differs: cr_why keeps that first one, and `full` says the two had the same members. */
+static bool cr_result_compare(const ScrDyn *a, const ScrDyn *b, bool *full) {
+  *full = true;
+  snprintf(cr_why, sizeof cr_why, "results of kind %d / %d", (int)a->kind, (int)b->kind);
+  if (a->kind != SCR_DYN_OBJ || b->kind != SCR_DYN_OBJ) {
+    if (a->kind == SCR_DYN_OBJ || b->kind == SCR_DYN_OBJ) *full = false;
+    return cr_value_equal(a, b);
+  }
+  snprintf(cr_why, sizeof cr_why, "objects of %u / %u members", (unsigned)a->v.obj.len, (unsigned)b->v.obj.len);
+  if (a->v.obj.len != b->v.obj.len) {
+    *full = false;
+    return false;
+  }
+  char first[sizeof cr_why];
+  first[0] = 0;
   for (uint32_t i = 0; i < a->v.obj.len; i++) {
     const ScrDynEntry *x = &a->v.obj.entries[i], *y = &b->v.obj.entries[i];
-    if (x->key_len != y->key_len || memcmp(x->key, y->key, x->key_len) != 0) return false;
-    if (x->value->kind == SCR_DYN_FUNC && y->value->kind == SCR_DYN_FUNC) {
-      if (!cr_fn_equal(scr_dyn_fn_clo(x->value), scr_dyn_fn_clo(y->value))) return false;
-    } else if (!cr_value_equal(x->value, y->value)) return false;
+    bool same = false;
+    if (x->key_len != y->key_len || memcmp(x->key, y->key, x->key_len) != 0) {
+      *full = false;
+      snprintf(cr_why, sizeof cr_why, "member %u is %.*s / %.*s", (unsigned)i, (int)x->key_len, x->key, (int)y->key_len, y->key);
+    } else if (x->value->kind == SCR_DYN_FUNC && y->value->kind == SCR_DYN_FUNC) {
+      same = cr_fn_equal(scr_dyn_fn_clo(x->value), scr_dyn_fn_clo(y->value));
+      if (!same) {
+        char t[200];
+        snprintf(t, sizeof t, "%.190s", cr_why);
+        snprintf(cr_why, sizeof cr_why, "member %.*s: %s", (int)x->key_len, x->key, t);
+      }
+    } else {
+      same = cr_value_equal(x->value, y->value);
+      if (!same) snprintf(cr_why, sizeof cr_why, "member %.*s: kinds %d / %d", (int)x->key_len, x->key, (int)x->value->kind, (int)y->value->kind);
+    }
+    if (!same && first[0] == 0) memcpy(first, cr_why, sizeof first);
   }
-  return true;
+  if (first[0] == 0) return true;
+  memcpy(cr_why, first, sizeof first);
+  return false;
+}
+
+static bool cr_result_equal(const ScrDyn *a, const ScrDyn *b) {
+  bool full;
+  return cr_result_compare(a, b, &full);
+}
+
+/* The control of the comparison of captures: the first captured value of a function of `fresh` that sits in a cell of its own is changed,
+ * nothing else, and the two records must then differ. The cell is put back. */
+static void cr_plant_capture(const ScrDyn *kept, ScrDyn *fresh) {
+  if (kept->kind != SCR_DYN_OBJ || fresh->kind != SCR_DYN_OBJ || kept->v.obj.len != fresh->v.obj.len) return;
+  for (uint32_t i = 0; i < fresh->v.obj.len; i++) {
+    const ScrDyn *u = kept->v.obj.entries[i].value, *v = fresh->v.obj.entries[i].value;
+    if (u->kind != SCR_DYN_FUNC || v->kind != SCR_DYN_FUNC) continue;
+    const ScrClosure *a = scr_dyn_fn_clo(u), *b = scr_dyn_fn_clo(v);
+    for (const ScrClosure *in = cr_adapted(a); in != NULL; in = cr_adapted(a)) a = in;
+    for (const ScrClosure *in = cr_adapted(b); in != NULL; in = cr_adapted(b)) b = in;
+    if (a == b) continue;
+    for (size_t k = 0; k < scr_closure_ncaps(b); k++) {
+      ScrBox **slot = (ScrBox **)&b->caps[k];
+      ScrBox *cell = *slot;
+      /* a cell both share cannot be written for one alone; a slot that holds its value directly is this closure's own and can be swapped */
+      if (scr_cap_tag(cell) == 0 && cell == a->caps[k]) continue;
+      bool caught;
+      if (scr_cap_tag(cell) == SCR_CAP_TAG_DYN) {
+        const ScrDyn *was = (const ScrDyn *)scr_cap_raw_ptr(cell);
+        ScrDyn other;
+        memset(&other, 0, sizeof other);
+        other.rc = SIZE_MAX;
+        other.kind = SCR_DYN_NUM;
+        other.v.num = was->kind == SCR_DYN_NUM ? was->v.num + 1 : 12345;
+        *slot = (ScrBox *)((uintptr_t)&other | SCR_CAP_TAG_DYN);
+        caught = !cr_result_equal(kept, fresh);
+        *slot = cell;
+      } else if (scr_cap_tag(cell) == 0 && (cell->kind == SCR_BOX_F64 || cell->kind == SCR_BOX_BOOL)) {
+        cell->slot ^= 1u;
+        caught = !cr_result_equal(kept, fresh);
+        cell->slot ^= 1u;
+      } else if (scr_cap_tag(cell) == 0 && cell->kind == SCR_BOX_STR && cell->slot != 0) {
+        const uint64_t was = cell->slot;
+        const ScrStr *t = (const ScrStr *)(uintptr_t)was;
+        ScrStr *other = (ScrStr *)malloc(sizeof *other + t->len + 2u);
+        if (other == NULL) return;
+        memcpy(other, t, sizeof *other);
+        memcpy(other->data, t->data, t->len);
+        other->data[t->len] = 'x';
+        other->len = t->len + 1;
+        cell->slot = (uint64_t)(uintptr_t)other;
+        caught = !cr_result_equal(kept, fresh);
+        cell->slot = was;
+        free(other);
+      } else continue;
+      cr_n_capplant++;
+      if (caught) cr_n_capcaught++;
+      return;
+    }
+  }
 }
 
 /* A hit under the audit: `fresh` is what the call answers now, `e` the record about to be handed out. A call that moves the epoch writes
  * something, which a reused one would not have done: that counts as a difference too. */
-void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh) {
+void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh, ScrStr *fn) {
   const ScrCrState *s = cr_state(c);
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
+  const ScrDyn *kept = it[1u + w + (size_t)e * (w + 1u) + w];
   cr_n_check++;
-  if (scr_cr_epoch != s->call_epoch || !cr_result_equal(it[1u + w + (size_t)e * (w + 1u) + w], fresh)) {
-    if (cr_n_differ++ < 5) fprintf(stderr, "scriptc callreuse audit: a reused result differs from the call made again (check %llu)\n", cr_n_check);
-    fflush(stderr);
+  unsigned by = 0;
+  while (by < 15 && cr_by[by].fn != NULL && cr_by[by].fn != fn) by++;
+  cr_by[by].fn = fn;
+  /* two counts: a result that differs is a wrong hit; an epoch moved by the call made again is a write the kept call was not seen to make */
+  if (scr_cr_epoch != s->call_epoch) {
+    cr_n_moved++;
+    cr_by[by].moved++;
+    if (cr_n_moved <= 20) cr_report("the epoch moved during the call made again", fn, it + 1, w, kept, fresh, "epoch");
   }
-  /* the control: the record of another key is what a wrong match would hand out */
+  bool full;
+  const bool same = cr_result_compare(kept, fresh, &full);
+  if (full) cr_n_full++;
+  if (!same) {
+    cr_n_differ++;
+    cr_by[by].differ++;
+    if (cr_n_differ <= 20) cr_report("RESULT differs", fn, it + 1, w, kept, fresh, cr_why);
+  }
+  if (same) cr_plant_capture(kept, fresh);
+  /* the control: the record of another key is what a wrong match would hand out; one equal to the record handed out is no control */
   if (s->used > 1) {
     const size_t other = ((size_t)e + 1u) % s->used;
+    const ScrDyn *wrong = it[1u + w + other * (w + 1u) + w];
     cr_n_plant++;
-    if (!cr_result_equal(it[1u + w + other * (w + 1u) + w], fresh)) cr_n_caught++;
+    if (!cr_result_equal(wrong, fresh)) cr_n_caught++;
+    else if (cr_result_equal(wrong, kept)) cr_n_same++;
+    else cr_report("plant neither caught nor equal to the record handed out", fn, it + 1, w, wrong, fresh, "planted");
   }
 }
 

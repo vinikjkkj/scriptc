@@ -650,7 +650,7 @@ function rewrite(site: Site, id: number, short: number, verify: boolean): void {
   };
   const found: IrStmt[] = [storing(lib("cr.hit", [ref(cache), ref(index)], DYN, loc))];
   // under the audit the call is made all the same, and its result compared with the one handed out (scr_cr_check)
-  if (verify) found.unshift({ kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc }, call("cr.check", [ref(cache), ref(index), ref(result)], VOID, loc));
+  if (verify) found.unshift({ kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc }, call("cr.check", [ref(cache), ref(index), ref(result), text(site.call.callee)], VOID, loc));
   const unsafe = `\u0001${[...site.unsafe].sort().join("\u0001")}\u0001`;
   const missed: IrStmt[] = [
     { kind: "assign", localId: result.id, value: { ...site.call, args: args.map(ref) }, loc },
