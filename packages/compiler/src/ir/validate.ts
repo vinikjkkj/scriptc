@@ -225,6 +225,10 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   // (either side a string makes it concatenation).
   "dyn.toNumber": { argTypes: [DYN], result: F64 },
   "dyn.numberOf": { argTypes: [DYN], result: F64 },
+  "tc.probe": { argTypes: [DYN, F64], result: DYN },
+  "tc.probeL": { argTypes: [DYN, F64], result: DYN },
+  "tc.probeR": { argTypes: [DYN, F64], result: DYN },
+  "tc.enter": { argTypes: [F64], result: VOID },
   "dyn.add": { argTypes: [DYN, DYN], result: DYN },
   "dyn.lt": { argTypes: [DYN, DYN], result: BOOL },
   "dyn.le": { argTypes: [DYN, DYN], result: BOOL },

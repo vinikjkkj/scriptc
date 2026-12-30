@@ -833,6 +833,9 @@ void scr_throw_dyn(ScrDyn *v) {
   scr_throw_ref(v, scr_dyn_retain_v, scr_dyn_release_v, scr_dyn_trace_v);
 }
 
+static uint64_t tc_keygets;
+static void scr_tc_box(const ScrDyn *d, ScrDynKind kind);
+static void scr_tc_dead(const ScrDyn *d);
 /* The fresh-node arm of scr_dyn_alloc, out of line on purpose. Its per-site kind cache (SCR_CYC_ALLOC's function-local static and the one-time scr_cyc_kind_of call)
  * made scr_dyn_alloc big enough that clang stopped inlining it into its callers (measured: +1.67G instructions on the mysql bench, 48M calls at about 34 each,
  * where the inlined copies had folded `kind` to a constant); the recycling arm above stays small and inlinable. */
@@ -846,6 +849,7 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_alloc_fresh(ScrDynKind kind) {
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_alloc(fresh);
 #endif
+  scr_tc_box(fresh, kind);
 #ifdef SCR_RC_AUDIT
   scr_live_dyns++;
   scr_dyn_live_by_kind[kind]++;
@@ -904,6 +908,7 @@ static ScrDyn *scr_dyn_alloc(ScrDynKind kind) {
                                * live population is an allocation to any
                                * lane that counts what the program holds */
 #endif
+    scr_tc_box(d, kind);
     return d;
   }
 #endif
@@ -1002,6 +1007,7 @@ void scr_dyn_trace_v(void *o, ScrTraceVisit visit, void *ctx) {
  * they are not references at all. */
 static void scr_dyn_gcfree(void *o) {
   ScrDyn *d = (ScrDyn *)o;
+scr_tc_dead(d);
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_dead(d); /* the collector's exit from the live set; the
                             * fields are still intact at this point */
@@ -1121,6 +1127,7 @@ static __attribute__((noinline)) void scr_dyn_release_final_full(ScrDyn *d) {
       if (scr_weak_died_hook != NULL) scr_weak_died_hook(d);
     }
   }
+scr_tc_dead(d);
 #ifdef SCR_DYNCEN_ON
   scr_dyncen_note_dead(d); /* the refcount's exit from the live set. It runs
                             * whether the node is then PARKED on a freelist
@@ -10476,6 +10483,7 @@ static __attribute__((noinline)) ScrDyn *scr_dyn_obj_key_get_full(ScrDyn *recv, 
  * primitive wrapper keeps its primitive in one) and not a StringDecoder (its class name). A named class instance is ordinary. Everything else, and
  * every miss, takes the full read from the start. */
 ScrDyn *scr_dyn_obj_key_get(ScrDyn *recv, const char *key, size_t key_len) {
+  tc_keygets++;
   if (__builtin_expect(recv->kind == SCR_DYN_OBJ && recv->rc != SIZE_MAX, 1)) {
     const ScrDynObjExt *ext = recv->v.obj.ext;
     if (ext == NULL || (ext->slots == NULL && (ext->cname == NULL || ext->cname[0] != 'S' || strcmp(ext->cname, "StringDecoder") != 0))) {
@@ -18768,3 +18776,5 @@ void scr_rec_swap_body(void *a, void *b, size_t size) {
   unsigned char *x = (unsigned char *)a + sizeof(size_t), *y = (unsigned char *)b + sizeof(size_t);
   for (size_t i = 0; i + sizeof(size_t) < size; i++) { unsigned char t = x[i]; x[i] = y[i]; y[i] = t; }
 }
+
+#include "scr_tc.h"

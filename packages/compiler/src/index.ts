@@ -40,6 +40,7 @@ import { cbitPass } from "./ir/cbit.js";
 import { f64RawPass } from "./ir/f64-raw.js";
 import { leanRecordParamsPass } from "./ir/lean-record-params.js";
 import { sinkLiteralPass } from "./ir/sink-literal.js";
+import { typecountPass } from "./ir/typecount.js";
 import { deadInitPass } from "./ir/dead-init.js";
 import { lazyInitPass } from "./ir/lazy-init.js";
 import { narrowSlotPass, reportNarrowScope } from "./ir/narrow-slot.js";
@@ -1650,6 +1651,7 @@ async function compileTracked(
     tapped("fe.f64raw", () => f64RawPass(lowered.module!));
     tapped("fe.leanparams", () => leanRecordParamsPass(lowered.module!));
     tapped("fe.sinklit", () => sinkLiteralPass(lowered.module!));
+    if (process.env["SCRIPTC_TYPECOUNT"]) typecountPass(lowered.module!, process.env["SCRIPTC_TYPECOUNT"]);
     const validation = tapped("fe.validate", () => validateModule(lowered.module!));
     if (validation.length > 0) {
       return fail(validation.map((v) => iceDiag(v.message, v.loc)));
@@ -1852,6 +1854,9 @@ function kernelClonesTarget(): boolean {
 async function emitLlvmFile(mod: IrModule, llStats: LlvmEmitStats, llPath: string, audit: boolean, layout?: LayoutOrder): Promise<{ members: boolean; lit: boolean; procStream: boolean }> {
   let ll = tapped("emit.llvm", () => emitLlvmBlocks(mod, llStats, audit, kernelClonesTarget()));
   if (layout !== undefined) ll = reorderLlvmBlocks(ll, layout);
+  if (process.env["SCRIPTC_TYPECOUNT"]) {
+    ll = ll.replace(/^(define [^\n]*\) [^{}\n]*)\{/gm, '$1"instrument-function-entry"="__cyg_profile_func_enter" "instrument-function-exit"="__cyg_profile_func_exit" {');
+  }
   await writeEmitted(llPath, ll);
   return { members: textNames(ll, DYN_DISPATCH_REF), lit: textNames(ll, DYN_LIT_REF), procStream: textNames(ll, PROC_STREAM_REF) };
 }

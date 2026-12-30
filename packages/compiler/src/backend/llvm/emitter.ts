@@ -382,6 +382,10 @@ const LIB_FN_SYMS: Record<string, string> = {
   // call needs no synthesized constant argument.
   "dyn.toNumber": "scr_dyn_to_number",
   "dyn.numberOf": "scr_dyn_number_of",
+  "tc.probe": "scr_tc_probe",
+  "tc.probeL": "scr_tc_probe_l",
+  "tc.probeR": "scr_tc_probe_r",
+  "tc.enter": "scr_tc_enter",
   "dyn.add": "scr_dyn_add",
   "dyn.lt": "scr_dyn_lt",
   "dyn.le": "scr_dyn_le",

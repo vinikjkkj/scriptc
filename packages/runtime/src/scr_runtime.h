@@ -5995,6 +5995,10 @@ void scr_cbit_note_v(void *o, const ScrDyn *v);
 static inline void scr_cbit_note(void *o, const ScrDyn *v) {
   if (__builtin_expect(v != NULL && ((1u << (unsigned)v->kind) & SCR_DYN_LEAF_MASK) == 0, 0)) scr_cyc_hdr(o)->blk |= (uint8_t)SCR_CYC_CBIT;
 }
+struct ScrDyn *scr_tc_probe(struct ScrDyn *v, double site);
+struct ScrDyn *scr_tc_probe_l(struct ScrDyn *v, double site);
+struct ScrDyn *scr_tc_probe_r(struct ScrDyn *v, double site);
+void scr_tc_enter(double fn);
 void scr_dyn_release(ScrDyn *d); /* releases the tree recursively; NULL-tolerant */
 
 /* The slot of a by-value capture of a dyn value (SCR_CAP_TAG_DYN): retains (NULL-tolerant), tags, and makes sure the closure core can release it. */

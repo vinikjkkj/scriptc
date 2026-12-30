@@ -8579,6 +8579,14 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_dyn_to_number(${arg(0)})`);
           case "dyn.numberOf":
             return finish(`scr_dyn_number_of(${arg(0)})`);
+          case "tc.probe":
+            return finish(`scr_tc_probe(${arg(0)}, ${arg(1)})`);
+          case "tc.probeL":
+            return finish(`scr_tc_probe_l(${arg(0)}, ${arg(1)})`);
+          case "tc.probeR":
+            return finish(`scr_tc_probe_r(${arg(0)}, ${arg(1)})`);
+          case "tc.enter":
+            return finish(`scr_tc_enter(${arg(0)})`);
           case "dyn.add":
             return finish(`scr_dyn_add(${arg(0)}, ${arg(1)})`);
           case "dyn.lt":

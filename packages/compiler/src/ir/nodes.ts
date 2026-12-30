@@ -6306,6 +6306,10 @@ export type IrLibFn =
    * is a runtime property of the operands, so the node's type is DYN.
    * Borrows both; +1 result; throws on the reference kinds. */
   | "dyn.add"
+  | "tc.probe"
+  | "tc.probeL"
+  | "tc.probeR"
+  | "tc.enter"
   /** Abstract relational comparison (ECMA-262 7.2.13 IsLessThan) over two
    * checked-dynamic operands, one entry per operator (scr_json.c): both
    * sides ToPrimitive with the number hint, and when BOTH results are
