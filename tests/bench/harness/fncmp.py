@@ -36,9 +36,9 @@ def bag(d): return collections.Counter(norm(s) for _,s in d)
 xa,xb=bag(a),bag(b); ra=sorted((xa-xb).elements()); rb=sorted((xb-xa).elements())
 head=lambda s: s.split('\n',1)[0][:150]
 # PLANT (positive control): one closure equal on both sides gets a new name hash and one changed statement; the masked count must grow by one
-pick=next((s for _,s in sorted(b) if re.search(r'fn_[a-z0-9]{6}_',s.split('\n',1)[0]) and 'return ' in s and norm(s) in xa),None)
+pick=next((s for _,s in sorted(b) if re.search(r'fn_[a-z0-9]{6}_',s.split('\n',1)[0]) and ('return ' in s or ' ret ' in s) and norm(s) in xa),None)
 if pick is not None:
-    bad=re.sub(r'fn_[a-z0-9]{6}_','fn_zzzzzz_',pick).replace('return ','return 1 + ',1)
+    bad=re.sub(r'fn_[a-z0-9]{6}_','fn_zzzzzz_',pick).replace('return ','return 1 + ',1).replace(' ret ',' ret 1 + ',1)
     ren=re.sub(r'fn_[a-z0-9]{6}_','fn_zzzzzz_',pick)
     for name,new in (('renamed only',ren),('renamed and changed',bad)):
         xp=xb-collections.Counter([norm(pick)])+collections.Counter([norm(new)])
