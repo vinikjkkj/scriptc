@@ -52,7 +52,7 @@ finish() {
   if [ "$RAN" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/verdict.mjs" "$BENCH_WORK/result" >/dev/null || FAILED=1; fi
   printf '%s\n' "$lines"
   # LAB: the byte-copy judgement of the build and the counters of every run
-  grep -h "^BYTECOPY" "$BENCH_WORK"/out/*/*.build.log 2>/dev/null | grep -v -E '%(ctorwitness|boundmeth|bindthis|ctorthunk|builtin|crypto)' | cut -c1-400; echo "BCSTATS:"; sort -u "$ART"/bc.txt 2>/dev/null
+  grep -h "^BYTECOPY" "$BENCH_WORK"/out/*/*.build.log 2>/dev/null | grep -v -E '%(ctorwitness|boundmeth|bindthis|ctorthunk|builtin|crypto)' | cut -c1-400; echo "BCSTATS:"; tail -n 6 "$ART"/bc.txt 2>/dev/null
   local bin; bin=$(find "$BENCH_WORK/out" -type f -perm -u+x 2>/dev/null | head -1); echo "BCBIN $bin"
   if [ -n "$bin" ]; then
     nm "$bin" > "$BENCH_WORK/nm.txt" 2>/dev/null; echo "BCNM $(wc -l < "$BENCH_WORK/nm.txt")"
