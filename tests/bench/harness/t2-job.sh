@@ -11,12 +11,12 @@ export BASE_BIN=$BENCH_WORK/run/main.bin T_BIN=$BENCH_WORK/run/t.bin H_BIN=$BENC
 INSTALL_ONLY=1 SCC_CLI=unused bash "$H/rest-build.sh" llvm "$BENCH_WORK/out/rest"
 export REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server LAB_SIZE=1 LAB_BACKLOG=2000
 "$BENCH_NODE" "$H/flood-enc.mjs" "$TREE/packages/fake-server"
-run() { ( cd "$TREE" && timeout 900 "$BENCH_NODE" --import tsx "$H/flood-codec.mts" unused "$BENCH_WORK/result" ); }
+run() { ( cd "$TREE" && timeout ${RUNT:-900} "$BENCH_NODE" --import tsx "$H/flood-codec.mts" unused "$BENCH_WORK/result" ); }
 if [ "$kind" = measure ]; then
   LAB_ARMS=base,t,h,base2 run 2>&1 | tee "$BENCH_WORK/result/result.txt"; exit ${PIPESTATUS[0]}
 fi
 # the planted checks, T and H, few frames: equal bytes, a planted wrong field reported, a wrong type taking the fallback with Node's bytes
-export LAB_N=300 LAB_WARM_FRAMES=100 REP=1
+export LAB_N=300 LAB_WARM_FRAMES=100 REP=1 RUNT=90
 for x in t h; do
   LAB_ARMS=$x LABCODEC_CHECK=1 run | tee "$BENCH_WORK/result/check-$x.txt" | cut -c1-600
   LAB_ARMS=$x LABCODEC_CHECK=1 LABCODEC_PLANT=1 run | cut -c1-600 | tee "$BENCH_WORK/result/plant-$x.txt" || true

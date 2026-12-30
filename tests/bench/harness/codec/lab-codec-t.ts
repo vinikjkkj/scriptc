@@ -80,6 +80,27 @@ interface TPendingKeyExchange extends Proto.SessionStructure.IPendingKeyExchange
   _localRatchetKeyPrivate?: string
   _sequence?: string
 }
+function viewChainKey(h: any): TChainKey {
+  return h
+}
+function viewMessageKey(h: any): TMessageKey {
+  return h
+}
+function viewChain(h: any): TChain {
+  return h
+}
+function viewPendingPreKey(h: any): TPendingPreKey {
+  return h
+}
+function viewPendingKeyExchange(h: any): TPendingKeyExchange {
+  return h
+}
+function viewSession(h: any): TSession {
+  return h
+}
+function viewRec(h: any): TRec {
+  return h
+}
 type Fn = (val: any, buf: any, pos: any) => void
 function noop(_val: any, _buf: any, _pos: any): void {}
 function writeByte(val: any, buf: any, pos: any): void {
@@ -259,7 +280,7 @@ function encodeChainKey(m: TChainKey, w: Writer): Writer {
 }
 function decodeChainKey(r: Reader, len: number): TChainKey {
   const end = r.pos + len
-  const m = holder.labNew_ChainKey() as TChainKey
+  const m = viewChainKey(holder.labNew_ChainKey())
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -286,7 +307,7 @@ function encodeMessageKey(m: TMessageKey, w: Writer): Writer {
 }
 function decodeMessageKey(r: Reader, len: number): TMessageKey {
   const end = r.pos + len
-  const m = holder.labNew_MessageKey() as TMessageKey
+  const m = viewMessageKey(holder.labNew_MessageKey())
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -321,7 +342,8 @@ function encodeChain(m: TChain, w: Writer): Writer {
 }
 function decodeChain(r: Reader, len: number): TChain {
   const end = r.pos + len
-  const m = holder.labNew_Chain() as TChain
+  const m = viewChain(holder.labNew_Chain())
+  const keys: TMessageKey[] = []
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -338,13 +360,13 @@ function decodeChain(r: Reader, len: number): TChain {
         m._chainKey = 'chainKey'
         break
       case 4:
-        if (!(m.messageKeys && m.messageKeys.length)) m.messageKeys = []
-        m.messageKeys.push(decodeMessageKey(r, r.uint32()))
+        keys.push(decodeMessageKey(r, r.uint32()))
         break
       default:
         throw new Error('lab: tag ' + tag)
     }
   }
+  if (keys.length) m.messageKeys = keys
   return m
 }
 function encodePendingPreKey(m: TPendingPreKey, w: Writer): Writer {
@@ -357,7 +379,7 @@ function encodePendingPreKey(m: TPendingPreKey, w: Writer): Writer {
 }
 function decodePendingPreKey(r: Reader, len: number): TPendingPreKey {
   const end = r.pos + len
-  const m = holder.labNew_PendingPreKey() as TPendingPreKey
+  const m = viewPendingPreKey(holder.labNew_PendingPreKey())
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -399,7 +421,7 @@ function encodePendingKeyExchange(m: TPendingKeyExchange, w: Writer): Writer {
 }
 function decodePendingKeyExchange(r: Reader, len: number): TPendingKeyExchange {
   const end = r.pos + len
-  const m = holder.labNew_PendingKeyExchange() as TPendingKeyExchange
+  const m = viewPendingKeyExchange(holder.labNew_PendingKeyExchange())
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -455,7 +477,8 @@ function encodeSession(m: TSession, w: Writer): Writer {
 }
 function decodeSession(r: Reader, len: number): TSession {
   const end = r.pos + len
-  const m = holder.labNew_Session() as TSession
+  const m = viewSession(holder.labNew_Session())
+  const chains: TChain[] = []
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -484,8 +507,7 @@ function decodeSession(r: Reader, len: number): TSession {
         m._senderChain = 'senderChain'
         break
       case 7:
-        if (!(m.receiverChains && m.receiverChains.length)) m.receiverChains = []
-        m.receiverChains.push(decodeChain(r, r.uint32()))
+        chains.push(decodeChain(r, r.uint32()))
         break
       case 8:
         m.pendingKeyExchange = decodePendingKeyExchange(r, r.uint32())
@@ -515,6 +537,7 @@ function decodeSession(r: Reader, len: number): TSession {
         throw new Error('lab: tag ' + tag)
     }
   }
+  if (chains.length) m.receiverChains = chains
   return m
 }
 function encodeRec(m: TRec, w: Writer): Writer {
@@ -524,7 +547,8 @@ function encodeRec(m: TRec, w: Writer): Writer {
 }
 function decodeRec(r: Reader, len: number): TRec {
   const end = r.pos + len
-  const m = holder.labNew_Rec() as TRec
+  const m = viewRec(holder.labNew_Rec())
+  const prev: TSession[] = []
   while (r.pos < end) {
     const tag = r.uint32()
     switch (tag >>> 3) {
@@ -533,13 +557,13 @@ function decodeRec(r: Reader, len: number): TRec {
         m._currentSession = 'currentSession'
         break
       case 2:
-        if (!(m.previousSessions && m.previousSessions.length)) m.previousSessions = []
-        m.previousSessions.push(decodeSession(r, r.uint32()))
+        prev.push(decodeSession(r, r.uint32()))
         break
       default:
         throw new Error('lab: tag ' + tag)
     }
   }
+  if (prev.length) m.previousSessions = prev
   return m
 }
 const write = (m: TRec): Uint8Array => encodeRec(m, new BufferWriter()).finish()
@@ -553,7 +577,7 @@ holder.encode = (m: any): any => {
   nEnc += 1
   let out: Uint8Array
   try {
-    out = write(m as TRec)
+    out = write(viewRec(m))
   } catch {
     nFall += 1
     console.error(`LABCODEC FALLBACK ${nFall}`)

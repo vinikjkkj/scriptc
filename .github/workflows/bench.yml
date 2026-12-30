@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        arm: [main, t, h]
+        arm: [t]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -68,7 +68,7 @@ jobs:
   check:
     needs: build
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 12
     services: &services
       mysql:
         image: mysql:8.4
@@ -86,13 +86,27 @@ jobs:
       - *pnpm
       - *node
       - *tree
-      - &bins
+      - &bin-new
         uses: actions/download-artifact@v4
         with:
-          pattern: bin-*
-          merge-multiple: true
+          name: bin-t
+          path: art
+      - &bin-main
+        uses: actions/download-artifact@v4
+        with:
+          name: bin-main
+          run-id: 52751294843
+          github-token: ${{ github.token }}
+          path: art
+      - &bin-h
+        uses: actions/download-artifact@v4
+        with:
+          name: bin-h
+          run-id: 52751294843
+          github-token: ${{ github.token }}
           path: art
       - name: Checks
+        timeout-minutes: 5
         working-directory: benchsrc
         run: bash tests/bench/harness/t2-job.sh check "$GITHUB_WORKSPACE/art"
   measure:
@@ -112,7 +126,9 @@ jobs:
       - *pnpm
       - *node
       - *tree
-      - *bins
+      - *bin-new
+      - *bin-main
+      - *bin-h
       - name: Measure
         working-directory: benchsrc
         env:
