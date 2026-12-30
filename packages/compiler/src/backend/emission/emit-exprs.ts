@@ -4903,6 +4903,29 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_encode_uri(${arg(0)})`);
           case "str.isAbsent":
             return finish(`scr_str_is_absent(${arg(0)})`);
+          // The reuse of an earlier call result (ir/call-reuse.ts). Operands borrowed.
+          case "cr.new":
+            return finish(`scr_cr_new(${arg(0)})`);
+          case "cr.hit":
+            return finish(`scr_cr_hit(${arg(0)}, ${arg(1)})`);
+          case "cr.on":
+            return finish(`scr_cr_on(${arg(0)})`);
+          case "cr.find":
+            return finish(`scr_cr_find(${arg(0)})`);
+          case "cr.enter":
+            return finish(`scr_cr_enter()`);
+          case "cr.mark":
+            return stmt(`scr_cr_epoch++`);
+          case "cr.audit":
+          case "cr.begin":
+          case "cr.arg":
+          case "cr.obj":
+          case "cr.field":
+          case "cr.leave":
+          case "cr.store":
+          case "cr.end":
+          case "cr.check":
+            return stmt(`scr_cr_${e.fn.slice(3)}(${args.map((a) => a.name).join(", ")})`);
           // RegExp.escape (scr_string.c): total per-code-point escape —
           // borrows, +1 result, never throws.
           case "regexp.escape":
@@ -5030,6 +5053,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_dyn_sym_own_enum_keys(${arg(0)})`);
           case "fn.text":
             return finish(`scr_fn_text(${arg(0)})`);
+          case "cr.door":
+            return finish(`scr_cr_door_fn(${arg(0)})`);
           case "fn.unbind":
             return finish(`scr_fn_unbind(${arg(0)})`);
           case "sym.desc":
