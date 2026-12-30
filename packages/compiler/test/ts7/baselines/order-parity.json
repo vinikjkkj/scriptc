@@ -22435,6 +22435,24 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28401-class-instance-view-writes-with-a-key-list.ts": {
+   "order": [
+    "<repo>/tests/corpus/28401-class-instance-view-writes-with-a-key-list.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28402-class-instance-view-keyed-write-with-a-key-list.ts": {
+   "order": [
+    "<repo>/tests/corpus/28402-class-instance-view-keyed-write-with-a-key-list.ts"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28403-spread-of-a-class-instance-view.ts": {
+   "order": [
+    "<repo>/tests/corpus/28403-spread-of-a-class-instance-view.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js": {
    "order": [
     "<repo>/tests/corpus/2841-decided-branches-and-a-forward-var.js"
