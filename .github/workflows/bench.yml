@@ -202,9 +202,9 @@ jobs:
             bench-work/out/cand/dump/topacket.c
           retention-days: 14
   run:
-    if: ${{ inputs.tag != 'dump' && inputs.tag != 'crash' }}
+    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.crash.result == 'success' || needs.crash.result == 'skipped') && inputs.tag != 'dump' && inputs.tag != 'crash' }}
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
-    needs: [plan, build]
+    needs: [plan, build, crash]
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
@@ -336,9 +336,9 @@ jobs:
           retention-days: 14
 
   crash:
-    if: ${{ inputs.tag == 'crash' }}
+    if: ${{ !cancelled() && (inputs.tag == 'crash' || (inputs.tag == 'smoke' && needs.build.result == 'success')) }}
     name: crash ${{ matrix.program }}
-    needs: [plan]
+    needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
@@ -370,7 +370,7 @@ jobs:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
       NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
-      BINS_RUN: ${{ inputs.ir }}
+      BINS_RUN: ${{ inputs.tag == 'smoke' && github.run_id || inputs.ir }}
     steps:
       - name: Record the runner hardware
         run: |
@@ -436,4 +436,5 @@ jobs:
           LAB_DIR: send
           LAB_GAP: '1000'
           LAB_GDB: '1'
+          LAB_ONLY: v,vv
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"

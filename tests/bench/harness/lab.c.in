@@ -200,7 +200,7 @@ static void lab_keep(Pkt *p, Site *S, const Turn *key, double before) {
   Turn *e = &S->t[S->next]; S->next = (S->next + 1) & 7;
   if (e->s) scr_str_release(e->s);
   *e = *key;
-  if (e->s) e->s->rc += e->s->rc != SCR_STR_IMMORTAL;
+  if (e->s) scr_str_retain(e->s); /* a literal key lives in read-only memory: its count is never written */
   e->o0 = (uint32_t)before; e->n = (uint32_t)(after - before);
 }
 static void lab_num_site(Pkt *p, int site, double v) {
