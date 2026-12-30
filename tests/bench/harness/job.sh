@@ -30,6 +30,8 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 labecho() { for _f in "$ART"/*.txt; do [ -f "$_f" ] || continue; echo "=== LABECHO $(basename "$_f") ($(wc -c < "$_f") bytes, first 30000 shown)"; head -c 30000 "$_f"; echo; echo "=== END LABECHO"; done; }
+# LAB: the byte-copy judgement of the build and the counters of every run, on the log whatever the job does
+trap 'grep -h "^BYTECOPY" "$BENCH_WORK"/out/*/*.build.log 2>/dev/null | head -150; echo "BCSTATS:"; cat "$ART"/bc.txt 2>/dev/null; true' EXIT
 arms=()
 # The job runs and prints every arm that built, and then FAILS if any arm did not build or did not run: the last lines of the log say which, one per arm.
 # PLANT_BUILD_FAIL=<side> (positive control, through extra_env) gives that side's build a flag the compiler rejects.
