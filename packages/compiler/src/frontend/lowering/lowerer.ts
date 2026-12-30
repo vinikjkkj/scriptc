@@ -1277,6 +1277,7 @@ export function uncheckedOverloadHandleCall(L: Lowerer, expr: ts.Expression | un
  * `never` at the ROOT stays out (`for (const v of [])`'s loop var — the
  * dead read the f64 mapping is FOR). */
 export function neverTaintedJsType(L: Lowerer, node: ts.Node, t: ts.Type): boolean {
+  if (isEvolvingDynArrayRef(L, node)) return true;
   if (!isJsSourceFile(node.getSourceFile())) return false;
   const walk = (x: ts.Type, depth: number): boolean => {
     if (depth === 0) return false;
@@ -1289,6 +1290,35 @@ export function neverTaintedJsType(L: Lowerer, node: ts.Node, t: ts.Type): boole
     return false;
   };
   return walk(t, 4);
+}
+
+/** `const a = []` whose slot is the checked-dynamic array: the checker spells an evolved `T[]` at each reference, but typing a reference that way
+ * converts the whole array to a copy, at the price of one conversion per use and with every write through it lost. A reference (or an element of one)
+ * that the checker types as an array is read as untyped instead, so the use applies to the array itself and converts only what it takes out. */
+export function isEvolvingDynArrayRef(L: Lowerer, node: ts.Node): boolean {
+  if (L.evolvingDynArrays.size === 0) return false;
+  let e: ts.Node = node;
+  while (ts.isParenthesizedExpression(e) || ts.isNonNullExpression(e) || ts.isElementAccessExpression(e)) e = e.expression;
+  if (!ts.isIdentifier(e)) return false;
+  const symbol = L.checker.getSymbolAtLocation(e);
+  return symbol !== undefined && L.evolvingDynArrays.has(symbol) && L.checker.isArrayType(L.typeOf(node));
+}
+
+/** `const b = a` over such an array: `b` is the same array, so its slot is the checked-dynamic one too. */
+export function aliasesEvolvingDynArray(L: Lowerer, decl: ts.VariableDeclaration): boolean {
+  if (L.evolvingDynArrays.size === 0 || decl.type !== undefined || decl.initializer === undefined || !ts.isIdentifier(decl.initializer)) return false;
+  const symbol = L.checker.getSymbolAtLocation(decl.initializer);
+  return symbol !== undefined && L.evolvingDynArrays.has(symbol);
+}
+
+/** Records a binding that took the checked-dynamic slot for an empty array literal with no type, or as an alias of one. */
+export function noteEvolvingDynArray(L: Lowerer, decl: ts.VariableDeclaration): void {
+  if (decl.type !== undefined || decl.initializer === undefined || !ts.isIdentifier(decl.name)) return;
+  let init: ts.Expression = decl.initializer;
+  while (ts.isParenthesizedExpression(init)) init = init.expression;
+  if (!(ts.isArrayLiteralExpression(init) && init.elements.length === 0) && !aliasesEvolvingDynArray(L, decl)) return;
+  const symbol = L.checker.getSymbolAtLocation(decl.name);
+  if (symbol) L.evolvingDynArrays.add(symbol);
 }
 
 /** The dyn undefined value — what an uninitialized checked-dynamic
@@ -2474,6 +2504,8 @@ export class Lowerer {
    * (arrows inside methods lower within this window, so they see it too). */
   currentClass: ClassInfo | null = null;
   readonly globalsBySymbol = new Map<ts.Symbol, IrGlobal>();
+  /** Bindings holding a checked-dynamic array made by an empty literal with no type (isEvolvingDynArrayRef). */
+  readonly evolvingDynArrays = new Set<ts.Symbol>();
   /** CLASS-PINNED module globals: the `%g.`-prefixed id of an immutable
    * global whose value is provably one class's class object → that class
    * name (classPinnedBinding's proof). Module global ids are unique

@@ -16,7 +16,7 @@ import { lowerCastViewOverrideWrite } from "./lower-instoverride.js";
 import { isEmitterMixinStatement } from "./lower-emitter-mixin.js";
 import { timersPromisesIntervalCallOf, lowerForAwaitTimersInterval, lowerForAwaitIterableSource, lowerForAwaitAsyncGenerator, lowerForOfGenerator, lowerYieldStarStatement, hasEscapingLabeledJump, genIterableOf, genIterableOpenCall } from "./lower-generators.js";
 import { strandTrap, RUNTIME_STREAM_CLASSES, canConvertToDyn, BIGINT, BOOL, isRefCounted, BYTES_U8, bytesValueType, CAUGHT, DYN, F64, IrExpr, IrGlobal, IrLocal, type IrRecordShape, IrStmt, IrType, JSVAL, SEARCH_PARAMS_T, STRING, SrcLoc, UNDEFINED_T, VOID, arrayOf, iterableSourceArms, isUnitType, shapeHasAccessorSlots, typeEquals } from "../../ir/nodes.js";
-import { PoisonError, boundIdentifiersOf, dynFallbackType, dynUndefinedExpr, importCallHandleType, neverTaintedJsType, nodeThrowExpr, stmtUsesIsland, uncheckedOverloadHandleCall } from "./lowerer.js";
+import { PoisonError, boundIdentifiersOf, dynFallbackType, dynUndefinedExpr, importCallHandleType, neverTaintedJsType, aliasesEvolvingDynArray, noteEvolvingDynArray, nodeThrowExpr, stmtUsesIsland, uncheckedOverloadHandleCall } from "./lowerer.js";
 import { dtsTwinOwnedConst, wholeExportRootRebindable } from "./lower-modules.js";
 import { builtinImportAwaitSpecOf, builtinImportBindingStmts, dynImportBindingDeclOf, dynImportBindingStmts } from "./lower-island.js";
 import { enforceLibBoundary } from "./lib-boundary.js";
@@ -772,7 +772,7 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
 
   /** `const output = []; output.push(`${a}`)` in TypeScript: the declaration name answers never[], and a number[] slot would be made of it. The element
    * type is the one the checker's evolving-array analysis spells at a later reference that is not itself a write. */
-  function evolvedArraySlot(L: Lowerer, decl: ts.VariableDeclaration): IrType | null {
+  function evolvedArraySlot(L: Lowerer, decl: ts.VariableDeclaration, seen?: { type?: ts.Type }): IrType | null {
     if (!ts.isIdentifier(decl.name) || isJsSourceFile(decl.getSourceFile()) || decl.type !== undefined) return null;
     const init = decl.initializer;
     if (init === undefined || !ts.isArrayLiteralExpression(init) || init.elements.length !== 0) return null;
@@ -802,8 +802,41 @@ export function provenanceElidedConstDecl(L: Lowerer, decl: ts.VariableDeclarati
     };
     visit(scope);
     if (evolved === null) return null;
+    if (seen) seen.type = evolved;
     const mapped = L.mapTypeOf(evolved);
     return mapped?.kind === "array" ? mapped : null;
+  }
+
+  /** The same rule for a TypeScript `const a = []` at FILE scope, which held a checked-dynamic array while its function-local twin held a `T[]`.
+   * Only where every value pushed or stored fits the evolved element type: a program that goes on to mix types keeps the checked-dynamic slot. */
+  export function fileEvolvedArraySlot(L: Lowerer, decl: ts.VariableDeclaration): IrType | null {
+    if ((ts.getCombinedNodeFlags(decl) & ts.NodeFlags.Const) === 0 || !ts.isIdentifier(decl.name)) return null;
+    const seen: { type?: ts.Type } = {};
+    const slot = evolvedArraySlot(L, decl, seen);
+    if (slot === null) return null;
+    const elem = L.checker.getTypeArguments(seen.type as ts.TypeReference)[0];
+    const symbol = L.checker.getSymbolAtLocation(decl.name);
+    if (elem === undefined || !symbol) return null;
+    const name = decl.name.text;
+    let fits = true;
+    const check = (value: ts.Expression): void => {
+      if (ts.isSpreadElement(value) || !L.checker.isTypeAssignableTo(L.typeOf(value), elem)) fits = false;
+    };
+    const visit = (n: ts.Node): void => {
+      if (!fits) return;
+      if (ts.isIdentifier(n) && n !== decl.name && n.text === name && L.checker.getSymbolAtLocation(n) === symbol) {
+        const use = n.parent;
+        if (ts.isPropertyAccessExpression(use) && use.expression === n && (use.name.text === "push" || use.name.text === "unshift")) {
+          if (ts.isCallExpression(use.parent) && use.parent.expression === use) for (const a of use.parent.arguments) check(a);
+        } else if (ts.isElementAccessExpression(use) && use.expression === n && ts.isBinaryExpression(use.parent) && use.parent.left === use) {
+          if (use.parent.operatorToken.kind === ts.SyntaxKind.EqualsToken) check(use.parent.right);
+        }
+        return;
+      }
+      ts.forEachChild(n, visit);
+    };
+    visit(decl.getSourceFile());
+    return fits ? slot : null;
   }
 
 /** `const [a, b] = cond ? find(tags) : []`: the empty arm binds undefined to every name, so no value of the checker's `[...] | []` union is
@@ -5853,6 +5886,8 @@ export function lowerVarDecl(L: Lowerer, decl: ts.VariableDeclaration, isLet: bo
         }
       }
     }
+    if (aliasesEvolvingDynArray(L, decl)) type = DYN;
+    if (type?.kind === "dyn") noteEvolvingDynArray(L, decl);
     // A JS binding holding an OOB-SAFE indexed read (`elem | undefined` —
     // the --npm-static last-element probe) where the checker spells the
     // bare element: the binding adopts the union — the idiom's next line
