@@ -13,6 +13,7 @@ export function typecountPass(mod: IrModule, tablePath: string): void {
   let next = 1;
   const seen = new WeakSet<object>();
   mod.functions.forEach((f, fnId) => {
+    rows.push([0, "fn", fnId, mangleFunction(f.name), "", 0, ""].join("\t"));
     const site = (op: string, loc: SrcLoc | undefined, extra: string): number => {
       const id = next++;
       rows.push([id, op, fnId, mangleFunction(f.name), loc?.file ?? "", loc?.start ?? 0, extra].join("\t"));
