@@ -389,7 +389,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "cr.audit": { argTypes: [STRING], result: VOID },
   "cr.store": { argTypes: [DYN, DYN, STRING], result: VOID },
   "cr.end": { argTypes: [DYN], result: VOID },
-  "cr.check": { argTypes: [DYN, F64, DYN], result: VOID },
+  "cr.check": { argTypes: [DYN, F64, DYN, STRING], result: VOID },
   "cr.door": { argTypes: [], result: VOID },
   "regexp.escape": { argTypes: [STRING], result: STRING },
   "num.toExponential": { argTypes: [F64], result: STRING },

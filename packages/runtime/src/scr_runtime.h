@@ -8009,7 +8009,7 @@ typedef struct {
 } ScrCrFn;
 extern uint64_t scr_cr_epoch;
 void scr_cr_engine_enter(void);
-void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh); /* SCRIPTC_CALLREUSE_AUDIT */
+void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh, ScrStr *fn); /* SCRIPTC_CALLREUSE_AUDIT */
 extern bool scr_cr_watch; /* true only while a loop with a cache runs */
 void scr_cr_door(const ScrClosure *c);
 void scr_cr_audit(ScrStr *name);

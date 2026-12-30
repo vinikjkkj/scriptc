@@ -49,12 +49,16 @@ static unsigned long long cr_n_fn_old, cr_n_fn_born;
  * kept under another key, and how many of them were told apart */
 static unsigned long long cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught, cr_n_moved;
 static char cr_why[256]; /* what told the last two results apart */
+static struct { const ScrStr *fn; unsigned long long differ, moved; } cr_by[16];
 static const char *cr_stats_to; /* SCRIPTC_CALLREUSE_STATS: a path holding a '/' is a file, anything else stderr */
 
 static void cr_line(FILE *o) {
-  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu differ=%llu planted=%llu caught=%llu epochmoved=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
+  fprintf(o, "scriptc callreuse: find=%llu hit=%llu store=%llu flush=%llu door=%llu epoch=%llu audit=%llu fnold=%llu fnborn=%llu births=%llu checked=%llu differ=%llu epochmoved=%llu planted=%llu caught=%llu\n", cr_n_find, cr_n_hit, cr_n_store,
           cr_n_flush, cr_n_door, (unsigned long long)scr_cr_epoch, cr_audit_n,
-          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_differ, cr_n_plant, cr_n_caught, cr_n_moved);
+          cr_n_fn_old, cr_n_fn_born, (unsigned long long)scr_cr_births, cr_n_check, cr_n_differ, cr_n_moved, cr_n_plant, cr_n_caught);
+  for (unsigned i = 0; i < 16 && cr_by[i].fn != NULL; i++)
+    if (cr_by[i].differ || cr_by[i].moved)
+      fprintf(o, "scriptc callreuse audit: %.*s differ=%llu epochmoved=%llu\n", (int)cr_by[i].fn->len, cr_by[i].fn->data, cr_by[i].differ, cr_by[i].moved);
 }
 
 static void cr_stats(void) {
@@ -458,6 +462,51 @@ static bool cr_storable(const ScrDyn *r, const ScrStr *unsafe, uint64_t since) {
   return true;
 }
 
+static void cr_show(FILE *o, const ScrDyn *v) {
+  switch (v->kind) {
+  case SCR_DYN_UNDEF: fputs("undefined", o); break;
+  case SCR_DYN_NULL: fputs("null", o); break;
+  case SCR_DYN_BOOL: fputs(v->v.b ? "true" : "false", o); break;
+  case SCR_DYN_NUM: fprintf(o, "%.17g", v->v.num); break;
+  case SCR_DYN_STR: fprintf(o, "\"%.*s\"(%zu)", (int)(v->v.str->len > 40 ? 40 : v->v.str->len), v->v.str->data, (size_t)v->v.str->len); break;
+  case SCR_DYN_FUNC: {
+    const ScrClosure *f = scr_dyn_fn_clo(v);
+    fprintf(o, "function(fn %p w %u caps %zu)", f->fn, (unsigned)(f->w & 3u), scr_closure_ncaps(f));
+    break;
+  }
+  default: fprintf(o, "kind %d at %p", (int)v->kind, (const void *)v); break;
+  }
+}
+
+/* the record and the fresh result, member by member */
+static void cr_show_result(FILE *o, const ScrDyn *v) {
+  if (v->kind != SCR_DYN_OBJ) {
+    cr_show(o, v);
+    return;
+  }
+  fputc('{', o);
+  for (uint32_t i = 0; i < v->v.obj.len; i++) {
+    const ScrDynEntry *m = &v->v.obj.entries[i];
+    fprintf(o, "%s%.*s: ", i ? ", " : "", (int)m->key_len, m->key);
+    cr_show(o, m->value);
+  }
+  fputc('}', o);
+}
+
+static void cr_report(const char *what, const ScrStr *fn, ScrDyn *const *key, size_t width, const ScrDyn *kept, const ScrDyn *fresh, const char *why) {
+  fprintf(stderr, "scriptc callreuse audit: %s in %.*s (check %llu): %s; key [", what, (int)fn->len, fn->data, cr_n_check, why);
+  for (size_t j = 0; j < width; j++) {
+    if (j) fputs(", ", stderr);
+    cr_show(stderr, key[j]);
+  }
+  fputs("] kept ", stderr);
+  cr_show_result(stderr, kept);
+  fputs(" again ", stderr);
+  cr_show_result(stderr, fresh);
+  fputc('\n', stderr);
+  fflush(stderr);
+}
+
 static bool cr_value_equal(const ScrDyn *a, const ScrDyn *b) {
   if (a->kind != b->kind) return false;
   if (a->kind == SCR_DYN_NUM) return memcmp(&a->v.num, &b->v.num, sizeof a->v.num) == 0;
@@ -491,7 +540,12 @@ static bool cr_result_equal(const ScrDyn *a, const ScrDyn *b) {
     snprintf(cr_why, sizeof cr_why, "member %u %.*s / %.*s of kind %d / %d", (unsigned)i, (int)x->key_len, x->key, (int)y->key_len, y->key, (int)x->value->kind, (int)y->value->kind);
     if (x->key_len != y->key_len || memcmp(x->key, y->key, x->key_len) != 0) return false;
     if (x->value->kind == SCR_DYN_FUNC && y->value->kind == SCR_DYN_FUNC) {
-      if (!cr_fn_equal(scr_dyn_fn_clo(x->value), scr_dyn_fn_clo(y->value))) return false;
+      if (!cr_fn_equal(scr_dyn_fn_clo(x->value), scr_dyn_fn_clo(y->value))) {
+        char t[200];
+        snprintf(t, sizeof t, "%.190s", cr_why);
+        snprintf(cr_why, sizeof cr_why, "member %.*s: %s", (int)x->key_len, x->key, t);
+        return false;
+      }
     } else if (!cr_value_equal(x->value, y->value)) return false;
   }
   return true;
@@ -499,29 +553,33 @@ static bool cr_result_equal(const ScrDyn *a, const ScrDyn *b) {
 
 /* A hit under the audit: `fresh` is what the call answers now, `e` the record about to be handed out. A call that moves the epoch writes
  * something, which a reused one would not have done: that counts as a difference too. */
-void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh) {
+void scr_cr_check(ScrDyn *c, double e, ScrDyn *fresh, ScrStr *fn) {
   const ScrCrState *s = cr_state(c);
   const size_t w = s->width;
   ScrDyn *const *it = c->v.arr.items;
+  const ScrDyn *kept = it[1u + w + (size_t)e * (w + 1u) + w];
   cr_n_check++;
-  const bool moved = scr_cr_epoch != s->call_epoch;
-  const bool same = cr_result_equal(it[1u + w + (size_t)e * (w + 1u) + w], fresh);
-  if (moved) cr_n_moved++;
-  if (moved || !same) {
-    /* the first of each sort */
-    static unsigned said_moved, said_value;
+  unsigned by = 0;
+  while (by < 15 && cr_by[by].fn != NULL && cr_by[by].fn != fn) by++;
+  cr_by[by].fn = fn;
+  /* two counts: a result that differs is a wrong hit; an epoch moved by the call made again is a write the kept call was not seen to make */
+  if (scr_cr_epoch != s->call_epoch) {
+    cr_n_moved++;
+    cr_by[by].moved++;
+    if (cr_n_moved <= 20) cr_report("the epoch moved during the call made again", fn, it + 1, w, kept, fresh, "epoch");
+  }
+  if (!cr_result_equal(kept, fresh)) {
     cr_n_differ++;
-    if (moved ? said_moved++ < 4 : said_value++ < 8) {
-      fprintf(stderr, "scriptc callreuse audit: a reused result differs from the call made again (check %llu, epoch %s): %s\n", cr_n_check, moved ? "moved" : "kept",
-              same ? "the results are equal" : cr_why);
-      fflush(stderr);
-    }
+    cr_by[by].differ++;
+    if (cr_n_differ <= 20) cr_report("RESULT differs", fn, it + 1, w, kept, fresh, cr_why);
   }
   /* the control: the record of another key is what a wrong match would hand out */
   if (s->used > 1) {
     const size_t other = ((size_t)e + 1u) % s->used;
+    const ScrDyn *wrong = it[1u + w + other * (w + 1u) + w];
     cr_n_plant++;
-    if (!cr_result_equal(it[1u + w + other * (w + 1u) + w], fresh)) cr_n_caught++;
+    if (!cr_result_equal(wrong, fresh)) cr_n_caught++;
+    else if (cr_n_plant - cr_n_caught <= 6) cr_report("control not caught (another key's record compares equal)", fn, it + 1, w, wrong, fresh, "planted");
   }
 }
 

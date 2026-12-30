@@ -156,9 +156,11 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   }
   expect(own.stderr).not.toContain("callreuse audit:");
   if (audit === "1") {
-    const k = /checked=(\d+) differ=(\d+) planted=(\d+) caught=(\d+)/.exec(own.stderr);
+    const k = /checked=(\d+) differ=(\d+) epochmoved=(\d+) planted=(\d+) caught=(\d+)/.exec(own.stderr);
     console.log(`CHECKED ${row} ${backend} ${k?.[0] ?? "-"}`);
-    if (k !== null) expect(k[2]).toBe("0");
+    // a run that says nothing is no clean run
+    expect(k?.[2]).toBe("0");
+    expect(k?.[3]).toBe("0");
   }
   expect(own.stdout).toBe(node.stdout);
   expect(own.status).toBe(node.status);
