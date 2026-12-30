@@ -6599,6 +6599,20 @@ export class LlDyn {
           B.line(`${b} = trunc i8 ${raw} to i1`);
           v = b;
         }
+        // An error's `code` on the runtime slot is NULL until assigned (the C twin is in emit-walkers.ts).
+        if (row.nullIsAbsent === true) {
+          host.declare(`declare ptr @scr_dyn_undefined()`);
+          const unset = B.tmp();
+          const lUnset = B.newLabel("code.unset");
+          const lSet = B.newLabel("code.set");
+          B.line(`${unset} = icmp eq ptr ${raw}, null`);
+          B.condBr(unset, lUnset, lSet);
+          B.startBlock(lUnset);
+          const und = B.tmp();
+          B.line(`${und} = call ptr @scr_dyn_undefined()`);
+          B.terminate(`ret ptr ${und}`);
+          B.startBlock(lSet);
+        }
         // A NUMBER-SLOT field (ir/num-slot.ts): the row answers the raw half when the dyn slot holds the marker.
         let slotOut: string | null = null;
         if (nwRow !== undefined) {

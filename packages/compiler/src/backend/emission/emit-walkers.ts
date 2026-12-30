@@ -273,7 +273,9 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
               return `  return scr_nw_get((const uint32_t *)&${st}->${mangleField(d.lanes[0]!)}, (const uint8_t *)&${st}->${mangleField(d.mask)}, ${st}->${mangleField(d.ext)}, ${nw.idx});`;
             }
             const half = row.type.kind === "dyn" ? numSlotHalf(E.mod.classes, className, row.name) : undefined;
-            if (half === undefined) return `  return ${fieldDynC(E, row.type, `((${struct} *)o)->${mangleField(row.name)}`)};`;
+            // An error's `code` on the runtime slot is NULL until the constructor assigns it, and the printer reads it: `undefined`, as in Node.
+            const unset = row.nullIsAbsent === true ? `  if (((${struct} *)o)->${mangleField(row.name)} == NULL) return scr_dyn_retain(scr_dyn_undefined());\n` : "";
+            if (half === undefined) return `${unset}  return ${fieldDynC(E, row.type, `((${struct} *)o)->${mangleField(row.name)}`)};`;
             const raw = `((${struct} *)o)->${mangleField(half)}`;
             return `  return scr_numslot_get(((${struct} *)o)->${mangleField(row.name)}, ${raw});`;
           })(),

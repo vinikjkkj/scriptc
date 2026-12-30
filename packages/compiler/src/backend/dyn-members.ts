@@ -76,7 +76,7 @@ export type DynMemberRow =
   /** A declared FIELD: the emitter reads the struct slot and boxes it
    * through the toDyn walker the type already has. Enumerable — this is
    * what Object.keys and JSON.stringify report. */
-  | { kind: "field"; name: string; type: IrType; absentWhenUndefined: boolean; ordk: number; hidden?: true; data?: IrFunction }
+  | { kind: "field"; name: string; type: IrType; absentWhenUndefined: boolean; ordk: number; hidden?: true; data?: IrFunction; nullIsAbsent?: true }
   /** A GETTER (`get:prop`): the emitter calls `fn` with the instance and
    * boxes the result. NOT enumerable, matching JS. */
   | { kind: "accessor"; name: string; fn: IrFunction; isStatic?: true; enumerable?: true; accl?: number }
@@ -371,7 +371,7 @@ export function dynMemberTable(
     for (let c: DynMemberClass | null = cls; c !== null; c = c.base) if (c.def.hiddenFields?.includes(f.name) === true) nonEnumerable = true;
     // A symbol-keyed slot: a string-key walk (Object.keys, for-in, JSON) never lists a symbol key.
     if (f.name.startsWith("Symbol(")) nonEnumerable = true;
-    rows.push({ kind: "field", name: f.name, type: f.type, absentWhenUndefined: cls.def.absentFields?.includes(f.name) === true && cls.def.absentInit?.includes(f.name) !== true, ordk: ordinal === null ? 0 : ordinal + 1, ...(data !== undefined ? { data } : {}), ...(nonEnumerable ? { hidden: true as const } : {}) });
+    rows.push({ kind: "field", name: f.name, type: f.type, absentWhenUndefined: cls.def.absentFields?.includes(f.name) === true && cls.def.absentInit?.includes(f.name) !== true, ordk: ordinal === null ? 0 : ordinal + 1, ...(data !== undefined ? { data } : {}), ...(nonEnumerable ? { hidden: true as const } : {}), ...(f.name === "code" && f.type.kind === "string" && cls.def.fields[2] === f ? { nullIsAbsent: true as const } : {}) });
     pushShadows(f.name);
   }
   // A grafted class's emitter keys: rows born where the order record notes them (see "eeCell").

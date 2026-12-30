@@ -25744,7 +25744,7 @@ function unionNeverEqualsScalar(L: Lowerer, left: IrExpr, right: IrExpr): boolea
           // A class that keeps `code` in a field of its own (not the runtime slot) has the property whatever the slot says: ask the instance.
           const recvClass = recv.type.className;
           const ownField = [...L.classes.values()].some(
-            (c) => c.decl !== null && c.def.fields.some((f) => f.name === "code") && c.def.fields[2]?.name !== "code" && L.isSubclassOf(c.def.name, recvClass),
+            (c) => c.decl !== null && c.def.fields.some((f) => f.name === "code") && c.def.fields[2]?.name !== "code" && (c.def.name === recvClass || L.isSubclassOf(c.def.name, recvClass)),
           );
           if (ownField) {
             const boxed = L.coerceToExpected(recv, DYN);
