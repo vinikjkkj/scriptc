@@ -56,16 +56,21 @@ jobs:
           set -eu
           o=$GITHUB_WORKSPACE/o; mkdir -p "$GITHUB_WORKSPACE/art/main" "$GITHUB_WORKSPACE/art/all"
           if [ "$MODE" != time ]; then export SCRIPTC_CALLREUSE_AUDIT=1; fi
-          if [ "$PROG" = messaging-mysql ]; then
+          if [ "$PROG" != rest ]; then
+            store=${PROG#messaging-}
             . tests/bench/harness/env.sh
-            bash tests/bench/harness/mkbench.sh mysql messaging
-            node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-mysql"
-            node tests/bench/harness/flood-server.mjs "$TREE/packages/fake-server/bench-messaging-mysql"
-            SCRIPTC_CALLREUSE=1 bash tests/bench/harness/build.sh mysql llvm "$o-on" plain
-            cp "$o-on/messaging-mysql-llvm.bin" "$GITHUB_WORKSPACE/art/all/prog.bin"
+            bash tests/bench/harness/mkbench.sh $store messaging
+            node tests/bench/harness/ladder-pace.mjs "$TREE/packages/fake-server/bench-messaging-$store"
+            node tests/bench/harness/flood-server.mjs "$TREE/packages/fake-server/bench-messaging-$store"
+            if [ "$MODE" = time ]; then
+              SCRIPTC_CALLREUSE=0 bash tests/bench/harness/build.sh $store llvm "$o" plain
+              cp "$o/messaging-$store-llvm.bin" "$GITHUB_WORKSPACE/art/main/prog.bin"
+            fi
+            SCRIPTC_CALLREUSE=1 bash tests/bench/harness/build.sh $store llvm "$o-on" plain
+            cp "$o-on/messaging-$store-llvm.bin" "$GITHUB_WORKSPACE/art/all/prog.bin"
           else
             if [ "$MODE" = time ]; then
-              bash tests/bench/harness/rest-build.sh llvm "$o"
+              SCRIPTC_CALLREUSE=0 bash tests/bench/harness/rest-build.sh llvm "$o"
               cp "$o/zapo-rest-mysql-llvm.bin" "$GITHUB_WORKSPACE/art/main/prog.bin"
             fi
             SCRIPTC_CALLREUSE=1 OUTTAG=-on bash tests/bench/harness/rest-build.sh llvm "$o" -on
