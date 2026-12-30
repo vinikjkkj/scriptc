@@ -17729,6 +17729,7 @@ bool (*scr_handle_own_extra_hook)(const ScrDyn *v, const char *key, size_t key_l
 /* Whether a class instance has `name` as an own key, for the presence bits of a view made of it. It never fences: a name the
  * member table and the instance's own cells do not hold is absent. */
 static bool scr_dyn_inst_has_own_field(const ScrDyn *v, const char *name, size_t len) {
+  if (v->kind == SCR_DYN_OBJ) return scr_dyn_obj_get(v, name, len) != NULL; /* a constructed object: the copy's own-key test */
   const ScrDynClassMember *cm = scr_dyn_objinst_member(v, name, len);
   if (cm != NULL) return cm->enumerable && !(cm->get != NULL && scr_dyn_member_hidden(cm, v->v.inst.o));
   const bool error_cell = scr_dyn_objinst_error_rooted(v) &&
