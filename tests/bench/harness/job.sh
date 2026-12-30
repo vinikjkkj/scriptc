@@ -39,18 +39,13 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
-    k=$(ls "$o"/*.keep.json) || exit 1; echo "keep: $k"; mkdir -p /tmp/lab-keep; cp "$o"/*.c "$o"/*.ll /tmp/lab-keep/
-    $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/zapo-rest-mysql-$BACKEND.bin" || exit 1
     cp "$o/zapo-rest-mysql-$BACKEND.bin" "$o/arm-base.bin"; cp "$o/arm-base.bin" "$o/arm-base2.bin"
-    for a in m p; do
-      cp /tmp/lab-keep/* "$o"/
-      python3 -I "$BENCH_DIR/harness/labperiodic.py" "$o" $a || exit 1
-      $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" || exit 1
-    done
-    cp /tmp/lab-keep/* "$o"/; ls -l "$o"; exit 0
+    SCRIPTC_CALLREUSE=1 SCC_CLI=$(cli_of cand) OUTTAG=-on bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -on || exit 1
+    cp "$o/zapo-rest-mysql-$BACKEND-on.bin" "$o/arm-m.bin"; rm "$o/zapo-rest-mysql-$BACKEND-on.bin" "$o"/build-$BACKEND-on.bin
+    size "$o/arm-base.bin" "$o/arm-m.bin"; stat -c '%n %s' "$o"/arm-base.bin "$o"/arm-m.bin; exit 0
   fi
   bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
-  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; exit $rc
 fi
 if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
@@ -58,18 +53,15 @@ if [ -n "${PACE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   if [ "$PACE" = build ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
-    k=$(ls "$o"/build/*.keep.json) || exit 1; mkdir -p /tmp/lab-keep; cp "$o"/build/*.c "$o"/build/*.ll /tmp/lab-keep/
-    ( cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/messaging-$store-$BACKEND.bin" ) || exit 1
-    cp "$o/messaging-$store-$BACKEND.bin" "$o/arm-base.bin"; cp "$o/arm-base.bin" "$o/arm-base2.bin"
-    for a in m p; do
-      cp /tmp/lab-keep/* "$o"/build/
-      python3 -I "$BENCH_DIR/harness/labperiodic.py" "$o/build" $a || exit 1
-      ( cd "$ZB_APP" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$o/arm-$a.bin" ) || exit 1
-    done
+    cp "$o/messaging-$store-$BACKEND.bin" "$o/arm-base.bin" 2>/dev/null || cp "$o/build/messaging-$store-$BACKEND.bin" "$o/arm-base.bin" || exit 1
+    cp "$o/arm-base.bin" "$o/messaging-$store-$BACKEND.bin"; cp "$o/arm-base.bin" "$o/arm-base2.bin"
+    SCRIPTC_CALLREUSE=1 SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o-on" plain || exit 1
+    on=$(ls "$o-on"/messaging-$store-$BACKEND.bin "$o-on"/build/messaging-$store-$BACKEND.bin 2>/dev/null | head -1); cp "$on" "$o/arm-m.bin" || exit 1
+    size "$o/arm-base.bin" "$o/arm-m.bin"; stat -c '%n %s' "$o"/arm-base.bin "$o"/arm-m.bin
     ls -l "$o"; exit 0
   fi
   bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
-  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; exit ${PIPESTATUS[0]}
+  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; exit $rc
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
 if [ -n "${DRAIN:-}" ]; then

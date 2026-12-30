@@ -191,7 +191,7 @@ async function run(arm: string) {
 
 /* ctl: the three minutes of keepalives alone and the event counts, in the two keeping arms; meas: every arm, order turned on even reps */
 const PATCH = ['base', 'm', 'base2', 'node']
-const arms = KIND === 'patch' ? PATCH : KIND === 'proof' ? ['p', 'pplant', 'm0'] : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
+const arms = KIND === 'patch' ? PATCH : KIND === 'proof' ? ['pc'] : KIND === 'trace' ? ['none', 'node'] : KIND === 'ctl' ? ['gap', 'gap2'] : ['all', 'gap', 'gap2', 'none', 'node']
 const runs = []
 for (const a of arms.map((_, i) => arms[(i + REP - 1) % arms.length]!)) runs.push(await run(a))
 writeFileSync(`${OUT}/runs.json`, JSON.stringify({ gap: GAP, dir: DIR, kind: KIND, rep: REP, runs }, null, 1))
