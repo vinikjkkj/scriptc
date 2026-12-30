@@ -23,3 +23,18 @@ for side,d in (('base',A),('cand',B)):
         if re.search(r'readLive|getGroupMetadata|getChatMetadata',n):
             c=tuple(len(re.findall(x,body)) for x in (r'\bsc_dc_\w+\(',r'\bsc_td_\w+\(',r'view_narrow\w*\(',r'\bsc_rsm_\w+_view\('))
             if any(c): print('CEMIT FN',tag,side,n[:100],'dc=%d td=%d narrow=%d rsm=%d'%c)
+# every differing function, numbering of dyn closures masked
+norm=lambda s: re.sub(r'sc_(dclm|dc_fn|dcl)_\d+',r'sc_\1_N',s)
+def bag(d): return collections.Counter(norm(s) for _,s in d)
+xa,xb=bag(a),bag(b); ra=sorted((xa-xb).elements()); rb=sorted((xb-xa).elements())
+head=lambda s: s.split('\n',1)[0][:150]
+print('CEMIT MASKED',tag,'only_base=%d only_cand=%d'%(len(ra),len(rb)))
+for s in ra[:30]: print('CEMIT MB',tag,head(s))
+for s in rb[:30]: print('CEMIT MC',tag,head(s))
+na_={head(s):s for s in ra}
+shown=0
+for s in rb:
+    o=na_.get(head(s))
+    if o is None or shown>=8: continue
+    shown+=1
+    for l in list(difflib.unified_diff(o.split('\n'),s.split('\n'),lineterm='',n=2))[:30]: print('CEMIT ML',tag,l[:200])
