@@ -1294,6 +1294,17 @@ void scr_http_res_end_bytes(ScrHttpRes *r, ScrBytes *data /*borrowed*/) {
   scr_http_res_end_raw(r, (const char *)data->data, data->len);
 }
 
+/* A writeHead with headers that threw: Node stores them one by one only on a response that already had one
+ * (`had`); otherwise they never became the response's headers. */
+static void scr_http_res_forget_unsent(ScrHttpRes *r, size_t had) {
+  if (had != 0 || r->head_sent || !scr_exc_pending()) return;
+  while (r->nheaders > 0) {
+    r->nheaders--;
+    scr_str_release(r->hnames[r->nheaders]);
+    scr_str_release(r->hvalues[r->nheaders]);
+  }
+}
+
 void scr_http_res_write_head(ScrHttpRes *r, double status) {
   if (r->head_sent) return;
   r->status = (int)status;
@@ -1324,6 +1335,7 @@ void scr_http_res_write_head_dyn(ScrHttpRes *r, double status, const ScrDyn *hea
    * SLOT — undefined — where Node sends the getter's. Loud. */
   scr_dyn_obj_acc_fence(headers, "setting response headers from an object");
   if (scr_exc_pending()) return;
+  const size_t had = r->nheaders;
   for (size_t i = 0; i < headers->v.obj.len; i++) {
     const ScrDynEntry *e = &headers->v.obj.entries[i];
     const ScrDyn *v = e->value;
@@ -1339,26 +1351,36 @@ void scr_http_res_write_head_dyn(ScrHttpRes *r, double status, const ScrDyn *hea
     } else {
       scr_str_release(name);
       scr_dyn_arg_type_fail("value", "of type string or number", v);
+      scr_http_res_forget_unsent(r, had);
       return;
     }
     scr_str_release(name);
-    if (scr_exc_pending()) return;
+    if (scr_exc_pending()) {
+      scr_http_res_forget_unsent(r, had);
+      return;
+    }
   }
   scr_http_res_write_head(r, status);
+  scr_http_res_forget_unsent(r, had);
 }
 
 void scr_http_res_write_head_n(ScrHttpRes *r, double status, ScrArr *names, ScrArr *values) {
   if (r->head_sent) return;
   size_t n = (size_t)scr_arr_len(names);
+  const size_t had = r->nheaders;
   for (size_t i = 0; i < n; i++) {
     ScrStr *name = (ScrStr *)scr_arr_get_ref(names, (double)i);
     ScrStr *value = (ScrStr *)scr_arr_get_ref(values, (double)i);
     const bool ok = scr_http_res_put_header(r, name, value);
     scr_str_release(name);
     scr_str_release(value);
-    if (!ok) return;
+    if (!ok) {
+      scr_http_res_forget_unsent(r, had);
+      return;
+    }
   }
   scr_http_res_write_head(r, status);
+  scr_http_res_forget_unsent(r, had);
 }
 
 /* writeHead(status, record): the flat [k0, v0, k1, v1, ...] pairs the
@@ -1368,6 +1390,7 @@ void scr_http_res_write_head_n(ScrHttpRes *r, double status, ScrArr *names, ScrA
 void scr_http_res_write_head_pairs(ScrHttpRes *r, double status, ScrArr *pairs /*borrowed*/) {
   if (r->head_sent) return;
   size_t n = (size_t)scr_arr_len(pairs);
+  const size_t had = r->nheaders;
   for (size_t i = 0; i + 1 < n; i += 2) {
     ScrStr *name = (ScrStr *)scr_arr_get_ref(pairs, (double)i);
     ScrStr *value = (ScrStr *)scr_arr_get_ref(pairs, (double)(i + 1));
@@ -1390,9 +1413,13 @@ void scr_http_res_write_head_pairs(ScrHttpRes *r, double status, ScrArr *pairs /
     const bool ok = repeat ? scr_http_res_append_header(r, name, value) : scr_http_res_put_header(r, name, value);
     scr_str_release(name);
     scr_str_release(value);
-    if (!ok) return;
+    if (!ok) {
+      scr_http_res_forget_unsent(r, had);
+      return;
+    }
   }
   scr_http_res_write_head(r, status);
+  scr_http_res_forget_unsent(r, had);
 }
 
 void scr_http_res_destroy_err(ScrHttpRes *r, const void *err) {

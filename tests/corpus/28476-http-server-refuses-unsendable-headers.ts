@@ -30,6 +30,17 @@ const server = http.createServer((req, res) => {
     console.log("sent", res.headersSent);
     res.statusMessage = "Fine";
     res.end("head");
+  } else if (req.url === "/fresh") {
+    // nothing was set before: a writeHead that throws leaves no header behind
+    attempt("fresh object", () => res.writeHead(200, { "x-first": "1", "x-bad": "2\r\n" }));
+    attempt("fresh reason", () => res.writeHead(200, "no\n", { "x-second": "1" }));
+    res.statusMessage = "OK";
+    res.end("fresh");
+  } else if (req.url === "/kept") {
+    // after a setHeader the object is applied one name at a time, so the names before the bad one stay
+    res.setHeader("x-prior", "1");
+    attempt("kept object", () => res.writeHead(200, { "x-third": "1", "x-bad": "2\r\n" }));
+    res.end("kept");
   }
 });
 
@@ -52,5 +63,5 @@ function ask(port: number, path: string, then: () => void): void {
 
 server.listen(0, "127.0.0.1", () => {
   const port = (server.address() as any).port;
-  ask(port, "/set", () => ask(port, "/head", () => server.close()));
+  ask(port, "/set", () => ask(port, "/head", () => ask(port, "/fresh", () => ask(port, "/kept", () => server.close()))));
 });
