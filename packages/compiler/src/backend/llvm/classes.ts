@@ -20,6 +20,7 @@
  * embed runtime registry/state slots and their surfaces are async-shaped);
  * the emitter refuses them by name before anything here runs. */
 import { ul } from "./union-rep.js";
+import { selfcbFields } from "../selfcb.js";
 import type { IrClassDef, IrFunction, IrModule, IrType } from "../../ir/nodes.js";
 import { storageFields, isRefCounted, moduleUsesCtorName, ORD_MEMBER, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES } from "../../ir/nodes.js";
 import { getDynOrderPlan } from "../dyn-members.js";
@@ -514,6 +515,25 @@ export function emitClassShapes(
       }
     };
 
+    // The root branch of a traced release: buffer the survivor as a possible cycle root, unless it was held only by its own callbacks
+    // (the C twin's rootReleaseC). %n is the count the release left.
+    const rootReleaseIr = (): string[] => {
+      const root = [`  call void @scr_cyc_on_release(ptr %o) ; possible cycle root; may collect`, `  br label %done`];
+      const self = selfcbFields(refFields);
+      if (self === null) return root;
+      const table = `@sc_selfcb_${struct}`;
+      const offs = self.fields.map((f) => `i64 ptrtoint (ptr getelementptr (%${struct}, ptr null, i64 0, i32 ${f.index}) to i64)`);
+      defs.push(`${table} = internal constant [${offs.length} x i64] [${offs.join(", ")}]`, ``);
+      if (self.dynMask !== 0) host.declare(`declare void @scr_dyn_release_v(ptr)`);
+      host.declare(`declare zeroext i1 @scr_selfcb_free(ptr, i64, ptr, i32, i32, ptr)`);
+      return [
+        `  %scd = call zeroext i1 @scr_selfcb_free(ptr %o, i64 %n, ptr ${table}, i32 ${self.dynMask | 0}, i32 ${offs.length}, ptr ${self.dynMask === 0 ? "null" : "@scr_dyn_release_v"})`,
+        `  br i1 %scd, label %done, label %scno`,
+        `scno:`,
+        ...root,
+      ];
+    };
+
     if (meta.hierarchy) {
       // Public release: NULL/immortal checks, then dispatch through the
       // object's vtable so a base-typed release tears down the DERIVED
@@ -558,8 +578,7 @@ export function emitClassShapes(
         reld.push(
           `root:`,
           ...(releaseGate !== null ? [...releaseGate.lines, `  br i1 ${releaseGate.cond}, label %arm, label %done`, `arm:`] : []),
-          `  call void @scr_cyc_on_release(ptr %o) ; possible cycle root; may collect`,
-          `  br label %done`,
+          ...rootReleaseIr(),
         );
       }
       reld.push(`done:`, `  ret void`, `}`, ``);
@@ -588,8 +607,7 @@ export function emitClassShapes(
         rel.push(
           `root:`,
           ...(releaseGate !== null ? [...releaseGate.lines, `  br i1 ${releaseGate.cond}, label %arm, label %done`, `arm:`] : []),
-          `  call void @scr_cyc_on_release(ptr %o) ; possible cycle root; may collect`,
-          `  br label %done`,
+          ...rootReleaseIr(),
         );
       }
       rel.push(`done:`, `  ret void`, `}`, ``);

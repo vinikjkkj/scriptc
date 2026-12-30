@@ -4,6 +4,7 @@
  * constructors. Everything here is driven by the class graph (ClassMeta,
  * VtSlot) the emitter builds up front; emission ORDER is part of the C. */
 import { uc } from "./union-rep.js";
+import { selfcbFields } from "../selfcb.js";
 import type { CEmitter } from "./emitter.js";
 import type { IrBuiltinRendering, IrFunction, OwnMaskShape } from "../../ir/nodes.js";
 import { isBlobArm, storageFields, DYN, IrClassDef, IrType, moduleUsesCtorName, ORD_MEMBER, orderRecordPlanCached, OWNMASK_SRC_NULL_PROTO, RUNTIME_EMITTER_CLASS, RUNTIME_ERROR_CLASSES, RUNTIME_STREAM_CLASSES, funcOf, isRefCounted, mapOf, nullProtoRule, ownMaskBytes, ownMaskKeyBit, STRING } from "../../ir/nodes.js";
@@ -497,7 +498,7 @@ export interface ClassMeta {
         `    scr_obj_free_note();`,
         `    scr_cyc_free(o);`,
         `  } else${cbitGate !== null ? ` if (${cbitGate})` : lazyGate === null ? "" : ` if (${lazyGate})`} {`,
-        `    scr_cyc_on_release(o); /* possible cycle root; may collect */`,
+        ...rootReleaseC(s.struct, s.meta !== undefined ? rcMembers(s) : []),
         `  }`,
         `}`,
         `${E.link}${s.struct} *${s.newFn}(void) {`,
@@ -674,6 +675,16 @@ export interface ClassMeta {
     }
   }
 
+/** The root branch of a traced release: buffer the survivor as a possible cycle root, unless it was held only by its own callbacks. */
+  function rootReleaseC(struct: string, fields: readonly { member: string; type: IrType }[]): string[] {
+    const root = "scr_cyc_on_release(o); /* possible cycle root; may collect */";
+    const self = selfcbFields(fields);
+    if (self === null) return [`    ${root}`];
+    const offs = self.fields.map((f) => `offsetof(${struct}, ${f.member})`).join(", ");
+    const dyn = self.dynMask === 0 ? "NULL" : "&scr_dyn_release_v";
+    return [`    if (!scr_selfcb_free(o, o->rc, (const size_t[]){${offs}}, ${self.dynMask}u, ${self.fields.length}u, ${dyn})) ${root}`];
+  }
+
 /** NUMBER SLOTS (ir/num-slot.ts): the pacing weight a dying instance gives back, one term per slot field that still holds the marker (empty when the class has none). */
   function numSlotGhostsC(def: IrClassDef | undefined): string {
     return [
@@ -760,7 +771,7 @@ export interface ClassMeta {
       `    scr_obj_free_note();`,
       s.traced ? `    scr_cyc_free(o);` : `    free(o);`,
       ...(s.traced
-        ? [`  } else${lazyCycleGateC(E, meta.def, s.fields) === null ? "" : ` if (${lazyCycleGateC(E, meta.def, s.fields)})`} {`, `    scr_cyc_on_release(o); /* possible cycle root; may collect */`, `  }`]
+        ? [`  } else${lazyCycleGateC(E, meta.def, s.fields) === null ? "" : ` if (${lazyCycleGateC(E, meta.def, s.fields)})`} {`, ...rootReleaseC(s.struct, s.fields.map((f) => ({ member: mangleField(f.name), type: f.type }))), `  }`]
         : [`  }`]),
       `}`,
       `${E.link}${s.struct} *${s.newFn}(void) {`,
