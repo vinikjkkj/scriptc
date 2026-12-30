@@ -4,7 +4,8 @@ function oneKind(o: any): any { return o.alpha; }
 function twoKind(o: any): any { return o.beta; }
 function twoOrder(o: any): any { return o.gamma; }
 function sum(a: any, b: any): any { return a + b; }
-function inside(i: number): number { const v: any = i + 100000.5; return v > 0 ? 1 : 0; }
+function look(v: any): number { return typeof v === "number" ? 1 : 0; }
+function inside(i: number): number { const v: any = i + 100000.5; return look(v) + look(v) - 1; }
 function escapes(i: number): void { const v: any = i + 200000.5; kept.push(v); }
 let acc = 0;
 for (let i = 0; i < 1000; i++) {

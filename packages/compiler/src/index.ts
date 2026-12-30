@@ -1851,12 +1851,40 @@ function kernelClonesTarget(): boolean {
   return report.header?.glibcVersionRuntime !== undefined;
 }
 
+// LAB (typecount): an enter call at the head of every emitted function and an exit call before every return.
+function typecountHooks(ll: string[]): string[] {
+  let fn: string | null = null;
+  let head = false;
+  const call = (kind: string): string => `  call void @__cyg_profile_func_${kind}(ptr @${fn}, ptr null)`;
+  const out = ll.map((block) => {
+    const lines: string[] = [];
+    for (const line of block.split("\n")) {
+      if (head) {
+        head = false;
+        if (/^[\w.$"-]+:/.test(line)) {
+          lines.push(line, call("enter"));
+          continue;
+        }
+        lines.push(call("enter"));
+      }
+      const m = /^define [^@]*@([\w.$-]+|"[^"]*")\(/.exec(line);
+      if (m !== null && line.includes("{") && !line.includes("alwaysinline")) {
+        fn = m[1]!;
+        head = true;
+      } else if (fn !== null && /^\s*ret /.test(line)) lines.push(call("exit"));
+      else if (line.startsWith("}")) fn = null;
+      lines.push(line);
+    }
+    return lines.join("\n");
+  });
+  out.push("\ndeclare void @__cyg_profile_func_enter(ptr, ptr)\ndeclare void @__cyg_profile_func_exit(ptr, ptr)\n");
+  return out;
+}
+
 async function emitLlvmFile(mod: IrModule, llStats: LlvmEmitStats, llPath: string, audit: boolean, layout?: LayoutOrder): Promise<{ members: boolean; lit: boolean; procStream: boolean }> {
   let ll = tapped("emit.llvm", () => emitLlvmBlocks(mod, llStats, audit, kernelClonesTarget()));
   if (layout !== undefined) ll = reorderLlvmBlocks(ll, layout);
-  if (process.env["SCRIPTC_TYPECOUNT"]) {
-    ll = ll.map((block) => block.replace(/^(define [^\n]*\) [^{}\n]*)\{/gm, '$1"instrument-function-entry"="__cyg_profile_func_enter" "instrument-function-exit"="__cyg_profile_func_exit" {'));
-  }
+  if (process.env["SCRIPTC_TYPECOUNT"]) ll = typecountHooks(ll);
   await writeEmitted(llPath, ll);
   return { members: textNames(ll, DYN_DISPATCH_REF), lit: textNames(ll, DYN_LIT_REF), procStream: textNames(ll, PROC_STREAM_REF) };
 }
