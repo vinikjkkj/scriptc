@@ -73,6 +73,7 @@ if [ "$program" = rest ]; then
       arms+=("$side-ordered:$o/zapo-rest-mysql-$BACKEND-ordered.bin")
     fi
   done
+  for a in "${arms[@]}"; do [ "${a%%:*}" = base ] && { cp "${a#*:}" "${a#*:}.aa"; arms+=("base2:${a#*:}.aa"); }; done
   [ ${#arms[@]} -gt 0 ] || { echo "no REST binary was built"; exit 1; }
   # RESTREACH: the compiler's own diagnostics of each REST build (warnings, SC codes, fences, refusals) go to the log through LABECHO
   for side in "${sides[@]}"; do
@@ -108,6 +109,7 @@ for side in "${sides[@]}"; do
     f=$o/messaging-$store-$BACKEND-ordered.bin; [ -f "$f" ] && { chmod +x "$f"; arms+=("$side-ordered:$f"); }
   fi
 done
+for a in "${arms[@]}"; do [ "${a%%:*}" = base ] && { cp "${a#*:}" "${a#*:}.aa"; chmod +x "${a#*:}.aa"; arms+=("base2:${a#*:}.aa"); }; done
 [ ${#arms[@]} -gt 0 ] || { echo "no binary was built"; exit 1; }
 flags=(--store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --smaps)
 [ "${NODE_REF:-true}" = true ] && flags+=(--node)
