@@ -41,11 +41,28 @@ enum { BC_NOT_FN, BC_ADAPTER, BC_PROPS, BC_UNKNOWN, BC_OPERAND, BC_LIMITED, BC_C
 static const char *const bc_reason[BC_REASONS] = {"notfn", "adapter", "props", "unknown", "operand", "limited", "capture", "own", "dest", "moved", "long"};
 static unsigned long long bc_no[BC_REASONS];
 
+/* the first bodies no summary covers, as offsets from scr_bc_set_table, for a counted build to name */
+#define BC_UNK 16
+static const void *bc_unk[BC_UNK];
+static unsigned long long bc_unk_n[BC_UNK];
+
+static void bc_unknown(const void *fn) {
+  for (int i = 0; i < BC_UNK; i++) {
+    if (bc_unk[i] == NULL) bc_unk[i] = fn;
+    if (bc_unk[i] == fn) {
+      bc_unk_n[i]++;
+      return;
+    }
+  }
+}
+
 static void bc_stats(void) {
   FILE *o = strchr(bc_stats_to, '/') == NULL ? stderr : fopen(bc_stats_to, "a");
   if (o == NULL) return;
   fprintf(o, "scriptc bytecopy: try=%llu hit=%llu keep=%llu off=%llu compared=%llu state=%zu", bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared, sizeof(BcState));
   for (int i = 0; i < BC_REASONS; i++) fprintf(o, " %s=%llu", bc_reason[i], bc_no[i]);
+  for (int i = 0; i < BC_UNK && bc_unk[i] != NULL; i++)
+    fprintf(o, " unk=%lld:%llu", (long long)((intptr_t)bc_unk[i] - (intptr_t)&scr_bc_set_table), bc_unk_n[i]);
   fputc('\n', o);
   if (o != stderr) fclose(o);
 }
@@ -104,10 +121,23 @@ static const ScrDyn *bc_capture(const ScrClosure *c, size_t i) {
   return scr_cap_tag(slot) == SCR_CAP_TAG_DYN ? (const ScrDyn *)((uintptr_t)slot & ~(uintptr_t)7) : NULL;
 }
 
-/* two closures of one body that write the same bytes: every captured value equal */
+/* The closure behind the checked adapters of the dyn boundary (capture 0 the function, capture 1 its thunk), NULL past four of them. */
+static const ScrClosure *bc_inner(const ScrClosure *c) {
+  for (int depth = 0; depth < 4 && (c->w & SCR_CLO_W_ALIAS) != 0; depth++) c = scr_closure_alias_origin(c);
+  return (c->w & SCR_CLO_W_ALIAS) != 0 ? NULL : c;
+}
+
+/* two closures that write the same bytes: the same adapters around one body, every captured value of it equal */
 static bool bc_same_writer(const ScrDyn *a, const ScrDyn *b) {
   const ScrClosure *x = scr_dyn_fn_clo(a), *y = scr_dyn_fn_clo(b);
+  for (int depth = 0; depth < 4 && x != y && (x->w & y->w & SCR_CLO_W_ALIAS) != 0; depth++) {
+    /* an adapter converts by its own code and calls through its thunk: both must be the same */
+    if (x->fn != y->fn || scr_box_get_thunk(x->caps[1]) != scr_box_get_thunk(y->caps[1])) return false;
+    x = scr_closure_alias_origin(x);
+    y = scr_closure_alias_origin(y);
+  }
   if (x == y) return true;
+  if (((x->w | y->w) & SCR_CLO_W_ALIAS) != 0) return false;
   const size_t n = scr_closure_ncaps(x);
   if (x->fn != y->fn || scr_closure_ncaps(y) != n) return false;
   for (size_t i = 0; i < n; i++) {
@@ -148,11 +178,16 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
   if (s->run >= BC_GIVE_UP) return -1.0;
   bc_n_try++;
   if (writer->kind != SCR_DYN_FUNC) return bc_refuse(BC_NOT_FN);
-  const ScrClosure *c = scr_dyn_fn_clo(writer);
-  if ((c->w & SCR_CLO_W_ALIAS) != 0) return bc_refuse(BC_ADAPTER);
-  if ((c->w & 1u) != 0) return bc_refuse(BC_PROPS); /* own properties (an own `call` among them) or a prototype */
+  const ScrClosure *outer = scr_dyn_fn_clo(writer);
+  const ScrClosure *c = bc_inner(outer);
+  if (c == NULL) return bc_refuse(BC_ADAPTER);
+  /* own properties (an own `call` among them, kept on the wrapped function) or a prototype */
+  if (((outer->w | c->w) & 1u) != 0) return bc_refuse(BC_PROPS);
   const ScrBcFn *f = bc_lookup(c->fn);
-  if (f == NULL) return bc_refuse(BC_UNKNOWN);
+  if (f == NULL) {
+    bc_unknown(c->fn);
+    return bc_refuse(BC_UNKNOWN);
+  }
   BcWay *k = &s->key;
   if (!bc_operand(value, &k->vkind, &k->vbits) || !bc_operand(len, &k->lkind, &k->lbits)) return bc_refuse(BC_OPERAND);
   /* a store that may write less than it advances: only a string whose UTF-8 length is the advance */
@@ -170,7 +205,7 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
   ScrBytes *y;
   size_t at;
   if (!bc_dest(buf, off, &y, &at)) return bc_refuse(BC_DEST);
-  k->fn = c->fn;
+  k->fn = outer->fn;
   for (size_t i = 0; i < BC_WAYS; i++) {
     const BcWay *w = &s->way[i];
     if (w->n == 0 || w->fn != k->fn || w->vkind != k->vkind || w->lkind != k->lkind || w->vbits != k->vbits || w->lbits != k->lbits) continue;
