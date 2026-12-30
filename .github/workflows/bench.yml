@@ -78,45 +78,15 @@ permissions:
   contents: read
 
 jobs:
-  plan:
-    name: Select programs
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      matrix: ${{ steps.m.outputs.matrix }}
-    steps:
-      - id: m
-        env:
-          PROGRAMS: ${{ inputs.programs }}
-          VARIANTS: ${{ inputs.variants }}
-          BACKEND: ${{ inputs.backend }}
-          LAYOUT: ${{ inputs.layout }}
-        run: |
-          set -euo pipefail
-          out=()
-          for p in ${PROGRAMS//,/ }; do
-            case "$p" in
-              messaging-redis|messaging-mysql|messaging-postgres|messaging-sqlite|messaging-memory|rest) out+=("\"$p\"") ;;
-              *) echo "unknown program: $p"; exit 1 ;;
-            esac
-          done
-          [ ${#out[@]} -gt 0 ] || { echo "no program selected"; exit 1; }
-          for v in ${VARIANTS//,/ }; do
-            case "$v" in plain|census) ;; *) echo "unknown variant: $v"; exit 1 ;; esac
-          done
-          case "$BACKEND" in c|llvm) ;; *) echo "unknown backend: $BACKEND"; exit 1 ;; esac
-          case "$LAYOUT" in none|order|pgotime) ;; *) echo "unknown layout: $LAYOUT"; exit 1 ;; esac
-          echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
-
-  bench:
-    name: ${{ matrix.program }}
-    needs: plan
+  ident-pgo:
+    name: ident-pgo ${{ matrix.program }} ${{ matrix.variant }}
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     strategy:
       fail-fast: false
       matrix:
-        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        program: [rest, messaging-memory]
+        variant: [pgo]
     services:
       redis:
         image: redis:8
@@ -151,6 +121,7 @@ jobs:
           --health-timeout 5s
           --health-retries 20
     env:
+      VARIANT: ${{ matrix.variant }}
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
       NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
@@ -245,25 +216,184 @@ jobs:
           REPORT_TOP: ${{ inputs.report }}
           PERF: ${{ inputs.perf }}
           THREADS: ${{ inputs.threads }}
-        run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
-      # every file a run writes: logs, pmon and smaps json, stdout/stderr, callgrind/massif output, layout profile and order.txt, whatever extra_env pointed @OUT@ at
+        run: bash tests/bench/harness/ident.sh "${{ matrix.program }}" "${{ env.VARIANT }}"
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: bench-${{ matrix.program }}
-          path: |
-            bench-work/out/*/*.log
-            bench-work/out/*/build-summary.txt
-            bench-work/result/
-            bench-work/result-summary.txt
-            bench-work/artifacts/
-          if-no-files-found: ignore
-          retention-days: 14
-      # the binaries, so a later turn can reuse them by path and sha instead of rebuilding
+          name: order-${{ matrix.program }}
+          path: bench-work/ident/order.txt
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
-        if: always()
         with:
-          name: bench-${{ matrix.program }}-bin
-          path: bench-work/out/*/*.bin
-          if-no-files-found: ignore
-          retention-days: 14
+          name: sha-${{ matrix.program }}-${{ matrix.variant }}
+          path: bench-work/ident/sha/*
+          if-no-files-found: error
+
+  ident-full:
+    name: ident-full ${{ matrix.program }} ${{ matrix.variant }}
+    needs: ident-pgo
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    strategy:
+      fail-fast: false
+      matrix:
+        program: [rest, messaging-memory]
+        variant: [full, full2, planted]
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      VARIANT: ${{ matrix.variant }}
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
+          free -m | sed -n 1,2p
+          df -h / | tail -1
+          uname -r; ldd --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/checkout@v4
+        if: ${{ inputs.base != '' }}
+        with:
+          ref: ${{ inputs.base }}
+          path: wt-base
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - name: Build the compiler(s) under test
+        run: |
+          set -eu
+          for d in wt wt-base; do
+            [ -d "$d" ] || continue
+            ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/$d.sha" )
+          done
+          echo "candidate: $(cat wt.sha)"; [ -f wt-base.sha ] && echo "base: $(cat wt-base.sha)" || true
+      - name: Tools (valgrind for the Ir and massif runs)
+        if: ${{ inputs.ir != '0' || inputs.massif != '0' }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - name: Tools (perf for the leaf profile)
+        if: ${{ inputs.perf == '1' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+      - name: Tools (lld for the ordered link of layout=order, on a runner whose GNU ld predates --section-ordering-file)
+        if: ${{ inputs.layout != 'none' && !contains(inputs.extra_env, 'LAB_NO_LLD=1') }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q lld && ld.lld --version
+      # the zapo and store versions this run compiles must be those of the app at the base under test: a stale lab branch measures another program
+      - name: Guard (zapo and store pins against the base)
+        run: |
+          set -eu
+          ref=wt-base; [ -d "$ref" ] || ref=wt
+          want=$ref/tests/bench/app/package.json; bad=0
+          for f in benchsrc/tests/driver-rigs/package.json benchsrc/tests/bench/app/package.json; do
+            for p in zapo-js @zapo-js/store-mysql @zapo-js/store-postgres @zapo-js/store-redis @zapo-js/store-sqlite; do
+              a=$(jq -r --arg p "$p" '((.dependencies // {}) + (.devDependencies // {}))[$p] // empty' "$f"); [ -n "$a" ] || continue
+              w=$(jq -r --arg p "$p" '((.dependencies // {}) + (.devDependencies // {}))[$p] // empty' "$want")
+              echo "PIN $f $p $a base=$w"; [ "$a" = "$w" ] || bad=1
+            done
+          done
+          [ $bad = 0 ] || { echo "PIN-FAIL: the bench pins differ from $want"; exit 1; }
+      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: order-${{ matrix.program }}
+          path: bench-work/ident
+      - name: Build, run and measure (tests/bench/harness/job.sh)
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          WT_BASE_DIR: ${{ inputs.base != '' && format('{0}/wt-base', github.workspace) || '' }}
+          BACKEND: ${{ inputs.backend }}
+          VARIANTS: ${{ inputs.variants }}
+          REPS: ${{ inputs.reps }}
+          NODE_REF: ${{ inputs.node_ref }}
+          IR: ${{ inputs.ir }}
+          MASSIF: ${{ inputs.massif }}
+          LAYOUT: ${{ inputs.layout }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+          REPORT_TOP: ${{ inputs.report }}
+          PERF: ${{ inputs.perf }}
+          THREADS: ${{ inputs.threads }}
+        run: bash tests/bench/harness/ident.sh "${{ matrix.program }}" "${{ env.VARIANT }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sha-${{ matrix.program }}-${{ matrix.variant }}
+          path: bench-work/ident/sha/*
+          if-no-files-found: error
+
+  verdict:
+    name: verdict
+    needs: ident-full
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: sha-*
+          merge-multiple: true
+          path: sha
+      - run: |
+          bad=0
+          for p in rest messaging-memory; do
+            a=$(cat sha/$p-pgo) b=$(cat sha/$p-full) c=$(cat sha/$p-full2) d=$(cat sha/$p-planted)
+            v=PASS; [ -n "$a" ] && [ "$a" = "$b" ] && [ "$a" = "$c" ] && [ -n "$d" ] && [ "$a" != "$d" ] || { v=FAIL; bad=1; }
+            echo "IDENTVERDICT $p $v pgo=$a full=$b full2=$c planted=$d"
+          done
+          exit $bad
