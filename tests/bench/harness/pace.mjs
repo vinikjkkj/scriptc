@@ -53,11 +53,12 @@ async function run(arm, { idle, win, stats, perf, after = 60 }) {
   const r = { arm, windows: {}, lines: {}, db: {}, enc: {}, qd: {} }
   const db = await dbOpen(store); const snaps = []
   const dbm = await dbmOpen(mysql); let dbA, dbB, cA, cB
-  let cur = null, msgs = 0, timer, rec, tail = '', etail = ''
+  let cur = null, msgs = 0, timer, rec, tail = '', etail = '', said = 0
   const take = () => { try { r.windows[cur].push({ ...sample(p.pid), msgs }) } catch (e) { console.log(String(e)) } }
   p.stderr.on('data', (d) => {
     const lines = (etail + d.toString()).split('\n'); etail = lines.pop()
     for (const l of lines) {
+      if (l.startsWith('scriptc callreuse') && said < 80) { said++; console.log(l.slice(0, 1500)); continue } // the audit's own lines
       if (l.startsWith('LABHIT')) { console.log(`HITS ${arm}: ${l}`); continue }
       if (l.startsWith('[qd]')) {
         const q = l.match(/^\[qd\] (event|cluster).* net=(\d+)/)

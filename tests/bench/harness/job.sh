@@ -32,6 +32,14 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
 arms=()
 if [ -n "${LAB_EXTRACT:-}" ]; then BENCH_WORK=$BENCH_WORK WT_DIR=$WT_DIR BACKEND=$BACKEND exec bash "$BENCH_DIR/harness/extract.sh" "$program"; fi
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
+AUDIT=${SCRIPTC_CALLREUSE_AUDIT:-}
+if [ -n "$AUDIT" ] && [ "${PACE:-}" = run ] && [ "${LAB_KIND:-}" != proof ]; then echo "audit run: no timing arm"; exit 0; fi
+audit_gate() { # <rc>: the audit ends red on a difference, a failed control or no stats line
+  [ -n "$AUDIT" ] && [ "${PACE:-}" = run ] || return "$1"
+  if ! awk -v want=1 '/^scriptc callreuse: / { delete v; for (i = 3; i <= NF; i++) { split($i, a, "="); v[a[1]] = a[2] } seen = 1 }
+  END { ok = seen && v["checked"] > 0 && v["full"] == v["checked"] && v["differ"] == "0" && v["epochmoved"] == "0" && v["planted"] == v["caught"] + v["equal"] && v["capplant"] > 0 && v["capcaught"] == v["capplant"]; exit !ok }' /tmp/stats-pc; then echo "AUDIT RED: the stats line is absent or a control of it fails"; return 1; fi
+  return "$1"
+}
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand
   io=; [ "$PACE" = build ] || io=1
@@ -45,7 +53,7 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
     size "$o/arm-base.bin" "$o/arm-m.bin"; stat -c '%n %s' "$o"/arm-base.bin "$o"/arm-m.bin; exit 0
   fi
   bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
-  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; exit $rc
+  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; audit_gate $rc; exit $?
 fi
 if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
@@ -61,7 +69,7 @@ if [ -n "${PACE:-}" ]; then
     ls -l "$o"; exit 0
   fi
   bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
-  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; exit $rc
+  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; audit_gate $rc; exit $?
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
 if [ -n "${DRAIN:-}" ]; then

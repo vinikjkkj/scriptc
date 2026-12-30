@@ -52,13 +52,14 @@ async function run(arm: string) {
         ZAPO_WS_URL: server.url, ZAPO_WS_CA_PUB: bytesToHex(server.noiseRootCa.publicKey), ZAPO_WS_CA_SERIAL: String(server.noiseRootCa.serial) }
     const cmd = arm === 'node' ? [process.execPath, join(APPDIR, 'zapo-rest-mysql.ts')] : [BIN[arm as keyof typeof BIN] ? join(resolve(exe, '..'), `arm-${BIN[arm as keyof typeof BIN]}.bin`) : exe]
     const app = spawn(cmd[0]!, cmd.slice(1), { cwd: APPDIR, env, stdio: ['ignore', 'pipe', 'pipe'] })
-    let listening = false, tail = '', window = ''
+    let listening = false, tail = '', window = '', said = 0
     const qd: Record<string, { event: number[]; cluster: number[] }> = {}
     for (const s of [app.stdout, app.stderr]) {
         let part = ''
         s!.on('data', (d: Buffer) => {
             const lines = (part + d.toString()).split('\n'); part = lines.pop()!
             for (const l of lines) {
+                if (l.startsWith('scriptc callreuse') && said < 80) { said++; console.log(l.slice(0, 1500)); continue } // the audit's own lines
                 if (l.startsWith('LABHIT')) { hits.push(l); continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
