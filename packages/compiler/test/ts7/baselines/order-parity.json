@@ -33410,6 +33410,66 @@
     "<repo>/tests/corpus/28389-each-run-of-a-loop-starts-with-no-earlier-result.cjs"
    ],
    "diags": []
+  },
+  "<repo>/tests/corpus/28390-a-counter-the-callee-reads-changes-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28390-a-counter-the-callee-reads-changes-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28391-an-operand-read-through-an-accessor-changes-between-equal-calls.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28391-an-operand-read-through-an-accessor-changes-between-equal-calls.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28392-a-conversion-of-an-operand-runs-on-every-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28392-a-conversion-of-an-operand-runs-on-every-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28393-a-symbol-in-a-result-is-made-by-each-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28393-a-symbol-in-a-result-is-made-by-each-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28394-a-write-of-older-state-is-not-forgotten-by-an-inner-loop.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28394-a-write-of-older-state-is-not-forgotten-by-an-inner-loop.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28395-a-function-that-returns-itself-is-made-by-each-call.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28395-a-function-that-returns-itself-is-made-by-each-call.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28396-one-result-held-by-eight-elements-outlives-seven-of-them.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28396-one-result-held-by-eight-elements-outlives-seven-of-them.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28397-a-second-body-of-a-marked-function-writes-older-state.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28397-a-second-body-of-a-marked-function-writes-older-state.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28398-a-replace-callback-inside-a-repeated-call-runs-every-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28398-a-replace-callback-inside-a-repeated-call-runs-every-time.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28399-a-detached-method-inside-a-repeated-call-runs-every-time.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28399-a-detached-method-inside-a-repeated-call-runs-every-time.cjs"
+   ],
+   "diags": []
   }
  }
 }
