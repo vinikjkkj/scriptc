@@ -23,7 +23,7 @@ describe.skipIf(!here)("the training command of package.json", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  function project(name: string, scriptc: object | undefined, src = SRC) {
+  function project(name: string, scriptc: object | undefined, src = SRC, cached = false) {
     const sub = join(dir, name);
     mkdirSync(sub);
     const pkg = join(sub, "package.json");
@@ -34,6 +34,11 @@ describe.skipIf(!here)("the training command of package.json", () => {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(dir, `home-${name}`), SCRIPTC_NO_CACHE: "1" };
     delete env["CI"];
     delete env["SCRIPTC_CACHE_DIR"];
+    if (cached) {
+      delete env["SCRIPTC_NO_CACHE"];
+      delete env["SCRIPTC_NO_BIN_CACHE"];
+      env["SCRIPTC_CACHE_DIR"] = join(dir, `cache-${name}`);
+    }
     /** `answer`: what a person at the terminal types; undefined = there is no terminal. */
     const build = (answer?: string, args: string[] = [], file = entry) => {
       const r = spawnSync(process.execPath, [cli, "build", file, "-o", bin, ...args], {
@@ -132,6 +137,30 @@ describe.skipIf(!here)("the training command of package.json", () => {
     r = p.build("");
     expect(r.stderr).toMatch(ran);
     expect(run(p.bin)).toMatch(/more/);
+  });
+
+  test("a failed training is remembered when the cache answers the build too", { timeout: 900_000 }, () => {
+    const p = project("cached", { pgoRun: "sh -c 'exit 3' {bin}" }, SRC, true);
+    expect(p.build("y\n").stderr).toMatch(ran);
+    const forced = p.build("", ["--pgo-train"]);
+    expect(forced.stderr, "the cache answered it").toMatch(/early cache hit/);
+    expect(forced.stderr).toMatch(ran);
+    for (let i = 0; i < 2; i++) {
+      const r = p.build("");
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stderr).toMatch(/not run again until one of them changes/);
+      expect(r.stderr).not.toMatch(ran);
+    }
+    // the stale path: the same, with a file that no longer names the program
+    writeFileSync(p.order, `# scriptc layout order: 40 functions\n# tier: last executed in epoch 0\n${Array.from({ length: 40 }, (_, i) => `sc_gone_${i}`).join("\n")}\n`);
+    expect(p.build("", ["--pgo-train"]).status).toBe(0);
+    expect(p.build("", ["--pgo-train"]).stderr).toMatch(/early cache hit/);
+    for (let i = 0; i < 2; i++) {
+      const r = p.build("");
+      expect(r.stderr).toMatch(/already ran on these sources/);
+      expect(r.stderr).not.toMatch(ran);
+    }
+    expect(run(p.bin)).toMatch(/^DONE/);
   });
 
   test("a training that never ends, its service down, ends at its timeout and leaves no process", { timeout: 900_000 }, () => {
