@@ -12,5 +12,5 @@ for f in sorted(src.rglob('*.[ch].gz')):
         for k, p in enumerate(pats):
             if p.search(l):
                 n[k] += 1
-                if n[k] <= 12: out.write(f'--- [{p.pattern}] {f.name}:{i + 1} in {cur}\n' + '\n'.join(x[:220] for x in lines[max(0, i - 2):i + 3]) + '\n')
+                if n[k] <= 6: out.write(f'--- [{p.pattern}] {f.name}:{i + 1} in {cur}\n' + '\n'.join(x[:220] for x in lines[max(0, i - 2):i + 45]) + '\n')
 out.write('matches ' + str(dict(zip([p.pattern for p in pats], n))) + '\n')
