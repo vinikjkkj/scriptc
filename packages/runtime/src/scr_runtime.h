@@ -6800,6 +6800,7 @@ bool scr_dyn_forin_plain(const ScrDyn *v, const ScrStr *key);
  * bounds ("length" included); nullish receivers throw Node's ToObject
  * TypeError; every other kind answers false. */
 bool scr_dyn_has_own(const ScrDyn *v, const ScrStr *key);
+bool scr_dyn_inst_has_own_field(const ScrDyn *v, const char *name, size_t len);
 bool scr_dyn_for_in_accessor(const ScrDyn *v, const ScrStr *key);
 /* The Buffer-only methods of a BYTES receiver of flavor BUFFER (scr_json.c): *known false when none. */
 ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *args, size_t argc,

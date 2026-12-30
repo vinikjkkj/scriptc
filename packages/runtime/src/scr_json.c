@@ -17718,6 +17718,21 @@ bool scr_dyn_for_in_accessor(const ScrDyn *v, const ScrStr *key) {
  * members) for Object.hasOwn; set by the handle unit. */
 bool (*scr_handle_own_extra_hook)(const ScrDyn *v, const char *key, size_t key_len) = NULL;
 
+/* Whether a class instance has `name` as an own key, for the presence bits of a view made of it. It never fences: a name the
+ * member table and the instance's own cells do not hold is absent. */
+bool scr_dyn_inst_has_own_field(const ScrDyn *v, const char *name, size_t len) {
+  const ScrDynClassMember *cm = scr_dyn_objinst_member(v, name, len);
+  if (cm != NULL) return cm->enumerable && !(cm->get != NULL && scr_dyn_member_hidden(cm, v->v.inst.o));
+  const bool error_cell = scr_dyn_objinst_error_rooted(v) &&
+      ((len == 5 && memcmp(name, "stack", 5) == 0) || (len == 7 && memcmp(name, "message", 7) == 0) || (len == 4 && memcmp(name, "name", 4) == 0));
+  const bool table = scr_dyn_class_ops != NULL && scr_dyn_class_ops->objinst_props_has != NULL;
+  if (!error_cell && !table) return false;
+  ScrStr *key = scr_str_new(name, len);
+  const bool own = error_cell ? scr_dyn_has_own(v, key) : scr_dyn_class_ops->objinst_props_has(v, key) == 1;
+  scr_str_release(key);
+  return own;
+}
+
 bool scr_dyn_has_own(const ScrDyn *v, const ScrStr *key) {
   if (v->kind == SCR_DYN_HANDLE && scr_handle_own_extra_hook != NULL &&
       scr_handle_own_extra_hook(v, key->data, key->len)) {
