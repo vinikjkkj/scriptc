@@ -746,6 +746,8 @@ bool scr_selfcb_free(void *o, size_t rc, const size_t *off, uint32_t dynmask, ui
     free_on = !(e != NULL && e[0] == '0');
   }
   if (!free_on) return false;
+  static unsigned long long freed = 0;
+  if (++freed % 1000u == 1u && getenv("SCR_SELFCB_STAT") != NULL) fprintf(stderr, "[selfcb] groups=%llu\n", freed);
   /* Detach every one of these fields BEFORE the first release: each release drops captures of `o`, and the last one tears `o` down. */
   void *out[2u * SCR_SELFCB_HOLDERS];
   bool isdyn[2u * SCR_SELFCB_HOLDERS];
