@@ -40,6 +40,7 @@ import { cbitPass } from "./ir/cbit.js";
 import { f64RawPass } from "./ir/f64-raw.js";
 import { leanRecordParamsPass } from "./ir/lean-record-params.js";
 import { sinkLiteralPass } from "./ir/sink-literal.js";
+import { callReusePass } from "./ir/call-reuse.js";
 import { deadInitPass } from "./ir/dead-init.js";
 import { lazyInitPass } from "./ir/lazy-init.js";
 import { narrowSlotPass, reportNarrowScope } from "./ir/narrow-slot.js";
@@ -1162,6 +1163,8 @@ function programNativeFeatures(
     // type anywhere on the IR.
     symbol: moduleUsesSymbol(mod),
     wrapWatch: moduleUsesWrapWatch(mod),
+    // The link switch for scr_callreuse.c: a loop was rewritten to reuse a call result (ir/call-reuse.ts).
+    callReuse: mod.callReuse !== undefined,
     eeShared: moduleUsesEmitterFork(mod),
     inspColors: moduleUsesInspColors(mod),
     fntext: moduleUsesFnText(mod),
@@ -1662,6 +1665,9 @@ async function compileTracked(
     tapped("fe.f64raw", () => f64RawPass(lowered.module!));
     tapped("fe.leanparams", () => leanRecordParamsPass(lowered.module!));
     tapped("fe.sinklit", () => sinkLiteralPass(lowered.module!));
+    // ir/call-reuse.ts: a loop that makes the same call every few turns takes the earlier result (SCRIPTC_CALLREUSE=0 turns it off)
+    const reuse = tapped("fe.callreuse", () => callReusePass(lowered.module!));
+    if (process.env["SCRIPTC_CALLREUSE"] === "report") for (const l of reuse) process.stderr.write(`${l}\n`);
     const validation = tapped("fe.validate", () => validateModule(lowered.module!));
     if (validation.length > 0) {
       return fail(validation.map((v) => iceDiag(v.message, v.loc)));

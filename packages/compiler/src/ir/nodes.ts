@@ -1629,6 +1629,9 @@ export interface IrLeanThunk {
 export interface IrModule {
   /** Filled by leanRecordParamsPass, read by both backends' call thunks. */
   leanThunks?: IrLeanThunk[];
+  /** Filled by callReusePass, only when a loop was rewritten: the closure bodies the pass marked (flags 1) and the ones whose second run equals
+   * their first (flags 2; `dynmask` names the captures that must hold primitives). Both backends emit it as the runtime's table. */
+  callReuse?: { fns: { name: string; flags: number; dynmask: number }[]; unmarkedTwins: string[]; audit: 0 | 1 | 2 };
   /** Bumped on any breaking IR change; serialize.ts refuses mismatches. */
   irVersion: 4;
   sourceFile: string;
@@ -4247,6 +4250,8 @@ export type IrLibFn =
   /** Is this string the immortal ABSENT string (a split capture group that
    * did not participate: Node's undefined)? Pointer identity; total, borrows. */
   | "str.isAbsent"
+  // The reuse of an earlier call result (ir/call-reuse.ts, runtime scr_callreuse.c).
+  | "cr.new" | "cr.begin" | "cr.arg" | "cr.obj" | "cr.field" | "cr.on" | "cr.find" | "cr.hit" | "cr.enter" | "cr.leave" | "cr.mark" | "cr.audit" | "cr.store" | "cr.end" | "cr.check" | "cr.door"
   /** The WHATWG base64 globals (scr_string.c), Node-global since v16.
    * Arguments are borrowed dyn values — WebIDL ToString runs in the
    * runtime over the dyn kind (String(null) is "null": the html spec's

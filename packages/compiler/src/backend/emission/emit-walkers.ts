@@ -318,6 +318,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
       if (row.kind === "accessor") {
         E.walkerProtos.push(`${E.link}ScrDyn *${sym}(void *o); /* member get ${className}.${row.name} (accessor) */`);
         d.push(`${E.link}ScrDyn *${sym}(void *o) { /* member get ${className}.${row.name} (accessor) */`);
+        if (E.mod.callReuse !== undefined) d.push(`  scr_cr_epoch++;`);
         d.push(`  ${cDecl(ret, "r")} = ${callee}(${recv});`);
         d.push(`  if (scr_exc_pending()) return NULL;`);
         d.push(`  ScrDyn *out = ${toDynExprC(E, ret, "r")};`);
@@ -339,6 +340,7 @@ function typeMayHoldFunc(E: CEmitter, t: IrType): boolean {
         `${E.link}ScrDyn *${sym}(void *o, ScrDyn *const *args, size_t argc, const char *what) { /* member call ${className}.${row.name} */`,
       );
       d.push(`  (void)args; (void)argc; (void)what;`);
+      if (E.mod.callReuse !== undefined) d.push(`  scr_cr_epoch++;`);
       // Per-argument conversion, the dyn call thunk's body exactly: a
       // MISSING argument IS the undefined dyn value (JS arity), and the
       // parameter's own check decides whether that flies.
@@ -4623,8 +4625,11 @@ function edgesC(E: CEmitter, name: string, srcT: IrType, from: IrRecordShape | u
         `extern const ScrPlainMember ${members}[];`,
         `${E.link}const ScrPlainMember ${members}[] = { ${lean.members.map((m) => `{ ${cStringLiteral(Buffer.from(m.name, "utf8"))}, ${Buffer.byteLength(m.name, "utf8")}, ${m.mask} }`).join(", ")} };`,
       );
+      // a twin the call-reuse pass did not mark: taking it is a door (ir/call-reuse.ts)
+      const door = E.mod.callReuse?.unmarkedTwins.includes(lean.leanName) === true;
+      const take = `return ${other}(c, args, argc);`;
       d.push(
-        `  if (c->fn == (void *)&${E.callTargetC(lean.fnName)} && argc > ${lean.param} && scr_dyn_plain_shape(args[${lean.param}], ${members}, ${lean.members.length})) return ${other}(c, args, argc);`,
+        `  if (c->fn == (void *)&${E.callTargetC(lean.fnName)} && argc > ${lean.param} && scr_dyn_plain_shape(args[${lean.param}], ${members}, ${lean.members.length})) ${door ? `{ scr_cr_epoch++; ${take} }` : take}`,
       );
     }
     // The LAST parameter of a restIn signature IS the pack (`...args:

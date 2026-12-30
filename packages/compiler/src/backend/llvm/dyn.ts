@@ -169,6 +169,12 @@ export const DK = {
 export interface DynHost extends WalkerHost {
   /** The closures with a second body for a plain-object argument (ir/lean-record-params.ts). */
   readonly leanThunks: readonly IrLeanThunk[];
+  /** A loop was rewritten to reuse a call result (ir/call-reuse.ts): the class member rows bump its epoch. */
+  readonly callReuse: boolean;
+  /** `scr_cr_epoch++` into `B`. */
+  emitCallReuseMark(B: BlockBuilder): void;
+  /** Whether taking this lean twin has to bump the reuse epoch (ir/call-reuse.ts). */
+  crDoorAt(leanName: string): boolean;
   /** The symbol a closure over `fnName` holds. */
   callTarget(fnName: string): string;
   /** The module links the live array view (moduleUsesDynView): the keyed read then consults it. */
@@ -6242,6 +6248,7 @@ export class LlDyn {
     B.line(`${ok} = call zeroext i1 @scr_dyn_plain_shape(ptr ${av}, ptr ${table}, i64 ${lean.members.length})`);
     B.condBr(ok, lTake, lNext);
     B.startBlock(lTake);
+    if (host.crDoorAt(lean.leanName)) host.emitCallReuseMark(B);
     const r = B.tmp();
     B.line(`${r} = call ptr @${other}(ptr %c, ptr %args, i64 %argc)`);
     B.terminate(`ret ptr ${r}`);
@@ -6711,6 +6718,7 @@ export class LlDyn {
       // No `declare` for the RC pair: they are DEFINED in this same
       // module (emitClassShapes), and a declare beside a define is
       // "invalid redefinition" from llc rather than a link-time nicety.
+      if (host.callReuse) host.emitCallReuseMark(B);
       const recv = B.tmp();
       if (recvT !== null) B.line(`${recv} = call ptr @${this.eeRecvRc(recvT.className, "retain")}(ptr %o)`);
 
