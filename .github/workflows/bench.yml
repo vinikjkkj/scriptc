@@ -106,7 +106,7 @@ jobs:
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
   build:
-    if: ${{ inputs.tag != 'crash' }}
+    if: ${{ inputs.tag != 'crash' && inputs.tag != 'reuse' }}
     name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
@@ -202,7 +202,7 @@ jobs:
             bench-work/out/cand/dump/topacket.c
           retention-days: 14
   run:
-    if: ${{ !cancelled() && needs.build.result == 'success' && (needs.crash.result == 'success' || needs.crash.result == 'skipped') && inputs.tag != 'dump' && inputs.tag != 'crash' }}
+    if: ${{ !cancelled() && (needs.build.result == 'success' || inputs.tag == 'reuse') && (needs.crash.result == 'success' || needs.crash.result == 'skipped') && inputs.tag != 'dump' && inputs.tag != 'crash' }}
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
     needs: [plan, build, crash]
     runs-on: ubuntu-24.04
@@ -299,6 +299,8 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+          run-id: ${{ inputs.tag == 'reuse' && inputs.ir || github.run_id }}
+          github-token: ${{ github.token }}
       - name: MySQL
         run: |
           docker run -d --name mysql -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=zapo_test -p 3306:3306 mysql:8.4 --performance-schema-max-sql-text-length=65536
