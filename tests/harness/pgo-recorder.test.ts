@@ -185,6 +185,16 @@ describe.skipIf(!here)("--pgo-run with the recorder", () => {
     });
   }
 
+  test("planted eintr: every interrupted call is made again and the recorder does the job", { timeout: 900_000 }, () => {
+    const p = project("plant-eintr", SRC);
+    const bin = join(p.sub, "app.bin");
+    const r = build([p.entry, "--pgo-run", "{bin}", "--pgo-no-signal", "-o", bin], { ...p.env, SCRIPTC_PGO_PLANT: "eintr" }, p.sub);
+    expect(r.status, r.stderr).toBe(0);
+    expect(r.stderr).not.toMatch(/instrumented build instead/);
+    expect(r.stderr).toMatch(/pgo: 3\/3 ordered link/);
+    expect(execFileSync(bin, [], { encoding: "utf8" })).toMatch(/^DONE \d+$/m);
+  });
+
   for (const [what, edit] of [["gone", "rm -f"], ["edited", "echo '//' >>"]] as const) {
     test(`the first build's files ${what} during the run: a full build, not a stale link`, { timeout: 900_000 }, () => {
       const p = project(`files-${what}`, SRC);

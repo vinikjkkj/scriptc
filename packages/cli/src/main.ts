@@ -585,7 +585,8 @@ async function main(): Promise<number> {
         emittedHash = emitted === undefined ? "" : hashEmitted(emitted);
         process.stderr.write(`pgo: 2/3 profiling run, recorded from outside: ${runCmd}\n`);
         // The command gets the recorder as {bin}; it starts the program itself.
-        const plant = process.env["SCRIPTC_PGO_PLANT"] === "midway" ? { SCR_RECORD_PLANT: "midway" } : {};
+        const planted = process.env["SCRIPTC_PGO_PLANT"];
+        const plant = planted === "midway" || planted === "eintr" ? { SCR_RECORD_PLANT: planted } : {};
         const run = await profileRun(recorder.path, { SCR_RECORD_TARGET: profBin, ...plant }).catch((e: unknown) => (e instanceof Error ? e : new Error(String(e))));
         const status = existsSync(`${profilePath}.status`) ? readFileSync(`${profilePath}.status`, "utf8").trim() : null;
         if (!(run instanceof Error) && status === "attached") return await finish(run, 3, unitStore, emitted);

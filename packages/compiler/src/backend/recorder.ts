@@ -15,7 +15,7 @@ export async function buildRecorder(dir: string, env: NodeJS.ProcessEnv = proces
   if (env["SCRIPTC_PGO_PLANT"] === "arch" || process.arch !== "x64") return { refusal: `it covers x86-64 only, not this architecture` };
   if (process.platform !== "linux" || driver.target !== null || targetPlatform(driver) !== "linux") return { refusal: "it covers native Linux builds only" };
   const path = join(dir, "scr_record");
-  const plant = env["SCRIPTC_PGO_PLANT"] === "ptrace" || env["SCRIPTC_PGO_PLANT"] === "midway" ? { SCR_RECORD_PLANT: env["SCRIPTC_PGO_PLANT"] } : {};
+  const plant = ["ptrace", "midway", "eintr"].includes(env["SCRIPTC_PGO_PLANT"] ?? "") ? { SCR_RECORD_PLANT: env["SCRIPTC_PGO_PLANT"] } : {};
   try {
     await run(driver.argv[0]!, [...driver.argv.slice(1), "-O1", "-o", path, join(runtimeSrcDir(), "..", "tools", "scr_record.c")], { env });
   } catch (e) {

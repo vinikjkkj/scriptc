@@ -9,7 +9,8 @@
  * SIGUSR1 to the RECORDER starts a new epoch; SIGHUP, SIGINT, SIGQUIT, SIGTERM and SIGUSR2 sent to it are passed on. Its exit status is the
  * program's. <log>.status says "attached" once it traces, "failed: <why>" when the recorder itself gave up (the CLI then uses the
  * instrumented build). Threads are recorded; a forked child gets its code back and is let go; a vfork child is traced until it execs.
- * SCR_RECORD_PLANT=ptrace|midway forces the two failures, for the tests of that fallback. */
+ * A signal can interrupt any ptrace, wait or memory call (the half-second timer among them): every one goes through RETRY.
+ * SCR_RECORD_PLANT=ptrace|midway forces the two failures, for the tests of that fallback; =eintr interrupts every third such call. */
 #define _GNU_SOURCE
 #include <elf.h>
 #include <errno.h>
@@ -55,6 +56,22 @@ static unsigned long listens, accepts, traps;
 static const char *status_path;
 static volatile sig_atomic_t got_usr1, got_alarm, got_forward;
 
+static int plant_eintr;
+static int interrupted(void) {
+  static unsigned n;
+  return plant_eintr && ++n % 3 == 0;
+}
+/* the call again for as long as it was only interrupted; its value is the call's */
+#define RETRY(call)                                                  \
+  __extension__({                                                    \
+    long r_;                                                         \
+    do {                                                             \
+      if (interrupted()) { r_ = -1; errno = EINTR; }                 \
+      else r_ = (long)(call);                                        \
+    } while (r_ == -1 && errno == EINTR);                            \
+    r_;                                                              \
+  })
+
 static void note(const char *line) {
   if (status_path == NULL) return;
   FILE *f = fopen(status_path, "w");
@@ -75,14 +92,14 @@ static int by_off(const void *a, const void *b) {
 }
 
 static void read_at(int fd, void *buf, size_t n, off_t at) {
-  if (pread(fd, buf, n, at) != (ssize_t)n) die("reading an ELF file");
+  if (RETRY(pread(fd, buf, n, at)) != (long)n) die("reading an ELF file");
 }
 
 static int net_name(const char *n) { return strcmp(n, "listen") == 0 ? 0 : strcmp(n, "accept") == 0 || strcmp(n, "accept4") == 0 ? 1 : -1; }
 
 /* every defined function of .symtab, once per address. A static program carries listen/accept there too: *statics gets their addresses */
 static void load_symbols(const char *path, Elf64_Ehdr *eh, uint64_t statics[2][2], int *dynamic) {
-  int fd = open(path, O_RDONLY);
+  int fd = (int)RETRY(open(path, O_RDONLY));
   if (fd < 0) die(path);
   read_at(fd, eh, sizeof *eh, 0);
   if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 || eh->e_ident[EI_CLASS] != ELFCLASS64 || eh->e_machine != EM_X86_64) {
@@ -136,7 +153,7 @@ static void add_extra(uint64_t addr, int is_accept) {
   if (nextras == MAX_EXTRA) return;
   extras[nextras].addr = addr;
   extras[nextras].is_accept = is_accept;
-  if (pread(memfd, &extras[nextras].orig, 1, (off_t)addr) != 1) return;
+  if (RETRY(pread(memfd, &extras[nextras].orig, 1, (off_t)addr)) != 1) return;
   nextras++;
 }
 
@@ -161,19 +178,19 @@ static void load_libc(pid_t pid) {
   }
   fclose(f);
   if (start == 0) return;
-  int fd = open(libc, O_RDONLY);
+  int fd = (int)RETRY(open(libc, O_RDONLY));
   if (fd < 0) return;
   Elf64_Ehdr eh;
-  if (pread(fd, &eh, sizeof eh, 0) != (ssize_t)sizeof eh) { close(fd); return; }
+  if (RETRY(pread(fd, &eh, sizeof eh, 0)) != (long)sizeof eh) { close(fd); return; }
   Elf64_Shdr *sh = malloc((size_t)eh.e_shnum * sizeof *sh);
-  if (sh != NULL && pread(fd, sh, (size_t)eh.e_shnum * sizeof *sh, (off_t)eh.e_shoff) == (ssize_t)((size_t)eh.e_shnum * sizeof *sh)) {
+  if (sh != NULL && RETRY(pread(fd, sh, (size_t)eh.e_shnum * sizeof *sh, (off_t)eh.e_shoff)) == (long)((size_t)eh.e_shnum * sizeof *sh)) {
     for (int i = 0; i < eh.e_shnum; i++) {
       if (sh[i].sh_type != SHT_DYNSYM) continue;
       Elf64_Sym *syms = malloc(sh[i].sh_size);
       Elf64_Shdr *str = &sh[sh[i].sh_link];
       char *names = malloc(str->sh_size + 1);
-      if (syms != NULL && names != NULL && pread(fd, syms, sh[i].sh_size, (off_t)sh[i].sh_offset) == (ssize_t)sh[i].sh_size &&
-          pread(fd, names, str->sh_size, (off_t)str->sh_offset) == (ssize_t)str->sh_size) {
+      if (syms != NULL && names != NULL && RETRY(pread(fd, syms, sh[i].sh_size, (off_t)sh[i].sh_offset)) == (long)sh[i].sh_size &&
+          RETRY(pread(fd, names, str->sh_size, (off_t)str->sh_offset)) == (long)str->sh_size) {
         names[str->sh_size] = 0;
         for (size_t k = 0; k < sh[i].sh_size / sizeof(Elf64_Sym); k++) {
           Elf64_Sym *s = &syms[k];
@@ -193,10 +210,10 @@ static void load_libc(pid_t pid) {
 static uint64_t auxv_entry(pid_t pid) {
   char p[64];
   snprintf(p, sizeof p, "/proc/%d/auxv", (int)pid);
-  int fd = open(p, O_RDONLY);
+  int fd = (int)RETRY(open(p, O_RDONLY));
   if (fd < 0) die("auxv");
   Elf64_auxv_t a;
-  while (read(fd, &a, sizeof a) == (ssize_t)sizeof a)
+  while (RETRY(read(fd, &a, sizeof a)) == (long)sizeof a)
     if (a.a_type == AT_ENTRY) { close(fd); return a.a_un.a_val; }
   die("AT_ENTRY");
   return 0;
@@ -205,11 +222,11 @@ static uint64_t auxv_entry(pid_t pid) {
 static int open_mem(pid_t pid) {
   char p[64];
   snprintf(p, sizeof p, "/proc/%d/mem", (int)pid);
-  return open(p, O_RDWR);
+  return (int)RETRY(open(p, O_RDWR));
 }
 
 static void poke(int fd, uint64_t addr, uint8_t byte) {
-  if (pwrite(fd, &byte, 1, (off_t)addr) != 1) die("writing a breakpoint");
+  if (RETRY(pwrite(fd, &byte, 1, (off_t)addr)) != 1) die("writing a breakpoint");
 }
 
 /* every entry is written again, not only those that trapped: a program that gives idle text pages back (madvise) reads them as the file again */
@@ -254,10 +271,10 @@ static int shares_memory(pid_t t, uint64_t entry) {
   if (fd < 0) return 0;
   uint8_t was = 0, seen = 0;
   int shared = 0;
-  if (pread(memfd, &was, 1, (off_t)entry) == 1) {
+  if (RETRY(pread(memfd, &was, 1, (off_t)entry)) == 1) {
     uint8_t probe = (uint8_t)(was ^ 0x5A);
     poke(fd, entry, probe);
-    shared = pread(memfd, &seen, 1, (off_t)entry) == 1 && seen == probe;
+    shared = RETRY(pread(memfd, &seen, 1, (off_t)entry)) == 1 && seen == probe;
     poke(fd, entry, was);
   }
   close(fd);
@@ -283,26 +300,27 @@ static int probe(void) {
   if (c < 0) { perror("fork"); return 1; }
   if (c == 0) {
     if (getenv("SCR_RECORD_PLANT") != NULL && strcmp(getenv("SCR_RECORD_PLANT"), "ptrace") == 0) { fputs("ptrace is refused (planted)\n", stderr); _exit(2); }
-    if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) != 0) { perror("ptrace is refused"); _exit(2); }
+    if (RETRY(ptrace(PTRACE_TRACEME, 0, NULL, NULL)) != 0) { perror("ptrace is refused"); _exit(2); }
     raise(SIGSTOP);
     _exit(cell == 'b' ? 0 : 3);
   }
   int st, ok = 0;
-  if (waitpid(c, &st, 0) != c) return 1;
+  if (RETRY(waitpid(c, &st, 0)) != c) return 1;
   if (!WIFSTOPPED(st)) return 1;
   int fd = open_mem(c);
   char b = 'b';
-  if (fd >= 0 && pwrite(fd, &b, 1, (off_t)(uintptr_t)&cell) == 1) ok = 1;
+  if (fd >= 0 && RETRY(pwrite(fd, &b, 1, (off_t)(uintptr_t)&cell)) == 1) ok = 1;
   else perror("/proc/<pid>/mem is refused");
-  ptrace(PTRACE_CONT, c, NULL, NULL);
-  if (waitpid(c, &st, 0) != c) return 1;
+  RETRY(ptrace(PTRACE_CONT, c, NULL, NULL));
+  if (RETRY(waitpid(c, &st, 0)) != c) return 1;
   return ok && WIFEXITED(st) && WEXITSTATUS(st) == 0 ? 0 : 1;
 }
 
 int main(int argc, char **argv) {
+  const char *plant = getenv("SCR_RECORD_PLANT");
+  plant_eintr = plant != NULL && strcmp(plant, "eintr") == 0;
   if (argc == 2 && strcmp(argv[1], "--probe") == 0) return probe();
   const char *env_target = getenv("SCR_RECORD_TARGET"), *env_log = getenv("SCR_LAYOUT_PROFILE_OUT"), *env_pid = getenv("SCR_LAYOUT_PROFILE_PID");
-  const char *plant = getenv("SCR_RECORD_PLANT");
   if (env_target == NULL || env_log == NULL) { fputs("scr_record: SCR_RECORD_TARGET and SCR_LAYOUT_PROFILE_OUT are required\n", stderr); return FAILED; }
   char *prog = strdup(env_target), *log = strdup(env_log), *status = malloc(strlen(env_log) + 8);
   int midway = plant != NULL && strcmp(plant, "midway") == 0;
@@ -333,22 +351,22 @@ int main(int argc, char **argv) {
     setenv("SCR_TEXT_DROP", "0", 1);
     unsetenv("SCR_RECORD_TARGET");
     unsetenv("SCR_RECORD_PLANT");
-    if (ptrace(PTRACE_TRACEME, 0, NULL, NULL) != 0) die("ptrace is refused");
+    if (RETRY(ptrace(PTRACE_TRACEME, 0, NULL, NULL)) != 0) die("ptrace is refused");
     argv[0] = prog;
     execv(prog, argv);
     die("starting the program");
   }
   int st;
-  if (waitpid(child, &st, 0) != child || !WIFSTOPPED(st)) return FAILED; /* the child said why */
-  if (ptrace(PTRACE_SETOPTIONS, child, NULL,
-             (void *)(long)(PTRACE_O_TRACECLONE | PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACEEXEC | PTRACE_O_EXITKILL)) != 0)
+  if (RETRY(waitpid(child, &st, 0)) != child || !WIFSTOPPED(st)) return FAILED; /* the child said why */
+  if (RETRY(ptrace(PTRACE_SETOPTIONS, child, NULL,
+                   (void *)(long)(PTRACE_O_TRACECLONE | PTRACE_O_TRACEFORK | PTRACE_O_TRACEVFORK | PTRACE_O_TRACEEXEC | PTRACE_O_EXITKILL))) != 0)
     die("PTRACE_SETOPTIONS");
   uint64_t entry = auxv_entry(child);
   base = entry - eh.e_entry;
   memfd = open_mem(child);
   if (memfd < 0) die("/proc/<pid>/mem");
   for (size_t k = 0; k < nfns; k++)
-    if (pread(memfd, &fns[k].orig, 1, (off_t)(base + fns[k].off)) != 1) die("reading the program's code");
+    if (RETRY(pread(memfd, &fns[k].orig, 1, (off_t)(base + fns[k].off))) != 1) die("reading the program's code");
   if (!dynamic)
     for (int kind = 0; kind < 2; kind++)
       for (int j = 0; j < 2; j++)
@@ -361,7 +379,7 @@ int main(int argc, char **argv) {
   it.it_interval.tv_usec = WINDOW_MS * 1000;
   it.it_value = it.it_interval;
   setitimer(ITIMER_REAL, &it, NULL);
-  ptrace(PTRACE_CONT, child, NULL, NULL);
+  RETRY(ptrace(PTRACE_CONT, child, NULL, NULL));
 
   static pid_t tids[MAX_TIDS];
   size_t ntids = 1;
@@ -387,14 +405,14 @@ int main(int argc, char **argv) {
     int sig = WSTOPSIG(st), ev = st >> 16, deliver = sig;
     if (ev == PTRACE_EVENT_CLONE || ev == PTRACE_EVENT_VFORK || ev == PTRACE_EVENT_FORK) deliver = 0;
     else if (ev == PTRACE_EVENT_EXEC) {
-      if (t != child) { ptrace(PTRACE_DETACH, t, NULL, NULL); if (at < ntids) tids[at] = tids[--ntids]; continue; } /* another program now */
+      if (t != child) { RETRY(ptrace(PTRACE_DETACH, t, NULL, NULL)); if (at < ntids) tids[at] = tids[--ntids]; continue; } /* another program now */
       recording = 0; /* the program replaced itself: its code is gone */
       deliver = 0;
     } else if (sig == SIGSTOP && at == ntids) {
       /* the first stop of a new thread or child. A forked child (its own memory) is given the program back and let go */
       if (tgid_of(t) != child && !(recording && shares_memory(t, entry))) {
         if (recording) disarm_child(t);
-        ptrace(PTRACE_DETACH, t, NULL, NULL);
+        RETRY(ptrace(PTRACE_DETACH, t, NULL, NULL));
         continue;
       }
       if (ntids < MAX_TIDS) tids[ntids++] = t;
@@ -404,7 +422,7 @@ int main(int argc, char **argv) {
     } else if (sig == SIGTRAP) {
       struct user_regs_struct r;
       siginfo_t si;
-      if (recording && ptrace(PTRACE_GETREGS, t, NULL, &r) == 0 && ptrace(PTRACE_GETSIGINFO, t, NULL, &si) == 0 && si.si_code > 0) {
+      if (recording && RETRY(ptrace(PTRACE_GETREGS, t, NULL, &r)) == 0 && RETRY(ptrace(PTRACE_GETSIGINFO, t, NULL, &si)) == 0 && si.si_code > 0) {
         uint64_t addr = r.rip - 1;
         int ours = 0;
         Fn key;
@@ -432,7 +450,7 @@ int main(int argc, char **argv) {
         }
         if (ours) {
           r.rip = addr;
-          ptrace(PTRACE_SETREGS, t, NULL, &r);
+          RETRY(ptrace(PTRACE_SETREGS, t, NULL, &r));
           deliver = 0;
           if (midway && traps > 100) raise(SIGKILL); /* planted: the recorder dies half way, and EXITKILL takes the program with it */
         }
@@ -444,7 +462,7 @@ int main(int argc, char **argv) {
       libc_done = 1;
       for (int i = 0; i < nextras; i++) { poke(memfd, extras[i].addr, 0xCC); extras[i].armed = 1; }
     }
-    ptrace(PTRACE_CONT, t, NULL, (void *)(long)deliver);
+    RETRY(ptrace(PTRACE_CONT, t, NULL, (void *)(long)deliver));
   }
   write_log(log);
   if (WIFSIGNALED(status_of_child)) {
