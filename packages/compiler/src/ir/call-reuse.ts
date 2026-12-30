@@ -580,7 +580,11 @@ function call(fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrStmt {
 }
 const lib = (fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrExpr => ({ kind: "libCall", fn, args, type, loc }) as IrExpr;
 
-function rewrite(site: Site, id: number): void {
+/** A cache is made only for an entry of the loop that makes more calls than this: a window of eight cannot repay a shorter one, and in the
+ * server measured no entry of fewer than nine calls ever handed a result out. SCRIPTC_CALLREUSE_MIN overrides it (debug). */
+const SHORT_ENTRY = 8;
+
+function rewrite(site: Site, id: number, short: number): void {
   const { fn, store } = site;
   const loc = store.loc;
   const local = (name: string, type: IrType): IrLocal => {
@@ -601,12 +605,19 @@ function rewrite(site: Site, id: number): void {
   const args = site.call.args.map((a, i) => local(`arg${i}`, a.type));
   const width = site.keys.reduce((n, f) => n + (f === null ? 1 : 1 + f.length), 0);
 
+  // the calls this entry of the loop has made: until it has made more than `short` there is no cache, no key and no store
+  const turn = local("turn", F64);
   const before: IrStmt[] = args.map((l, i) => decl(l, site.call.args[i]!));
   // asked before anything of the key is built: a loop in a pause costs this question and the branch, then makes the plain call
   const on = local("on", F64);
   const num = (value: number): IrExpr => ({ kind: "numLit", value, type: F64, loc }) as IrExpr;
   const looking: IrExpr = { kind: "bin", op: ">", left: ref(on), right: num(0), type: BOOL, loc } as IrExpr;
-  before.push(decl(on, lib("cr.on", [ref(cache)], F64, loc)), decl(index, num(-1)));
+  const cached: IrExpr = { kind: "bin", op: ">", left: ref(turn), right: num(short), type: BOOL, loc } as IrExpr;
+  before.push({ kind: "assign", localId: turn.id, value: { kind: "bin", op: "+", left: ref(turn), right: num(1), type: F64, loc } as IrExpr, loc });
+  const first: IrExpr = { kind: "bin", op: "===", left: ref(turn), right: num(short + 1), type: BOOL, loc } as IrExpr;
+  before.push({ kind: "if", cond: first, then: [{ kind: "assign", localId: cache.id, value: lib("cr.new", [num(width)], DYN, loc), loc }], else_: null, loc });
+  before.push(decl(on, num(0)), decl(index, num(-1)));
+  before.push({ kind: "if", cond: cached, then: [{ kind: "assign", localId: on.id, value: lib("cr.on", [ref(cache)], F64, loc), loc }], else_: null, loc });
   const key: IrStmt[] = [call("cr.begin", [ref(cache)], VOID, loc)];
   site.keys.forEach((fields, i) => {
     if (fields === null) key.push(call("cr.arg", [ref(cache), boxedDyn(ref(args[i]!))], VOID, loc));
@@ -637,7 +648,8 @@ function rewrite(site: Site, id: number): void {
   site.list.splice(at, 1, ...before, { kind: "if", cond: hit, then: found, else_: missed, loc });
   const where = site.holder.indexOf(site.loop);
   const watched: IrStmt = { kind: "tryCatch", tryBody: [site.loop], catchBody: null, catchLocalId: null, finallyBody: [call("cr.leave", [ref(was)], VOID, loc)], loc };
-  site.holder.splice(where, 1, decl(cache, lib("cr.new", [{ kind: "numLit", value: width, type: F64, loc } as IrExpr], DYN, loc)), decl(was, lib("cr.enter", [], F64, loc)), watched, call("cr.end", [ref(cache)], VOID, loc));
+  const ended: IrStmt = { kind: "if", cond: cached, then: [call("cr.end", [ref(cache)], VOID, loc)], else_: null, loc };
+  site.holder.splice(where, 1, decl(cache, null), decl(turn, num(0)), decl(was, lib("cr.enter", [], F64, loc)), watched, ended);
 }
 
 /** The pass. Returns what it saw and did, one line each (printed under SCRIPTC_CALLREUSE=report). */
@@ -692,7 +704,8 @@ export function callReusePass(mod: IrModule): string[] {
       fn.body.unshift(call("cr.audit", [{ kind: "strLit", value: fn.name, type: STRING, loc } as IrExpr], VOID, loc));
     }
   }
-  sites.forEach((site, i) => rewrite(site, i));
+  const short = Number(process.env["SCRIPTC_CALLREUSE_MIN"] ?? SHORT_ENTRY);
+  sites.forEach((site, i) => rewrite(site, i, short));
   mod.callReuse = { fns, unmarkedTwins };
   return report;
 }

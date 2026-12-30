@@ -117,7 +117,7 @@ describe("call reuse report", () => {
 const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-5]\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
-async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant"): Promise<number> {
+async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant", shipped = false): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
   // a row of the corpus: .cjs unless the name says otherwise
   const entry = join(corpus, row.endsWith(".ts") ? row : `${row}.cjs`);
@@ -125,6 +125,8 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   const saved = process.env["SCRIPTC_CACHE_DIR"];
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
   process.env["SCRIPTC_CALLREUSE"] = "1";
+  // the rows are short on purpose: they take the cache from the first call, the shipped threshold has its own test
+  if (!shipped) process.env["SCRIPTC_CALLREUSE_MIN"] = "0";
   if (audit !== undefined) process.env["SCRIPTC_CALLREUSE_AUDIT"] = audit;
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend, sanitize });
@@ -132,6 +134,7 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
   } finally {
     delete process.env["SCRIPTC_CALLREUSE"];
     delete process.env["SCRIPTC_CALLREUSE_AUDIT"];
+    delete process.env["SCRIPTC_CALLREUSE_MIN"];
     if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
     else process.env["SCRIPTC_CACHE_DIR"] = saved;
   }
@@ -176,6 +179,11 @@ describe("call reuse rewrite", () => {
   // twenty different values switch the looking off; the repeating tail behind them is still met
   test.each(["c", "llvm"] as const)("reuse on: a repeating tail behind differing values is handed out again, %s", async (backend) => {
     expect(await reused("28446-many-different-values-before-a-long-repeating-tail", backend)).toBeGreaterThan(150);
+  });
+  // as shipped: a loop of eight calls or fewer is left alone, a long one still meets its repeating values
+  test.each(["c", "llvm"] as const)("reuse on: the shipped threshold leaves a short loop alone, %s", async (backend) => {
+    expect(await reused("28416-each-entry-of-an-inner-loop-starts-clean", backend, false, undefined, true)).toBe(0);
+    expect(await reused("28446-many-different-values-before-a-long-repeating-tail", backend, false, "1", true)).toBeGreaterThan(150);
   });
   // each kind of state change from inside a loop the judge accepts: results are handed out again until the turn it happens, and none after it
   const changing: [string, number][] = [["28405-the-callee-writes-what-it-reads-on-one-turn", 5], ["28406-the-callee-draws-a-number-on-one-turn", 5], ["28407-one-element-converts-with-an-effect", 5], ["28408-a-number-a-bigint-and-their-texts-repeat", 4], ["28409-the-callee-writes-an-element-still-to-come", 4], ["28410-the-callee-writes-the-definition-it-is-given", 5], ["28411-the-callee-changes-an-element-object", 5], ["28412-the-callee-replaces-the-function-it-calls", 4], ["28413-one-element-is-read-through-a-getter", 5], ["28414-the-callee-throws-on-one-turn-of-each-run", 6], ["28415-the-callee-shortens-the-array-on-one-turn", 3], ["28416-each-entry-of-an-inner-loop-starts-clean", 4], ["28417-the-callee-stringifies-on-one-turn", 5]];

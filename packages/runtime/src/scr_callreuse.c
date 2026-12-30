@@ -57,16 +57,31 @@ static void cr_stats(void) {
   fclose(o);
 }
 
+static int cr_by_fn(const void *a, const void *b) {
+  const uintptr_t x = (uintptr_t)((const ScrCrFn *)a)->fn, y = (uintptr_t)((const ScrCrFn *)b)->fn;
+  return x < y ? -1 : x > y;
+}
+
 void scr_cr_set_table(const ScrCrFn *tab, size_t n) {
-  cr_fns = tab;
+  /* the door looks a function up on every call of a function value: sorted by address once, a search by halves after */
+  ScrCrFn *own = malloc(n * sizeof *own + 1);
+  if (own == NULL) abort();
+  if (n != 0) memcpy(own, tab, n * sizeof *own);
+  qsort(own, n, sizeof *own, cr_by_fn);
+  cr_fns = own;
   cr_nfns = n;
   cr_stats_to = getenv("SCRIPTC_CALLREUSE_STATS");
   if (cr_stats_to != NULL) atexit(cr_stats);
 }
 
 static const ScrCrFn *cr_lookup(const void *fn) {
-  for (size_t i = 0; i < cr_nfns; i++) if (cr_fns[i].fn == fn) return &cr_fns[i];
-  return NULL;
+  size_t lo = 0, hi = cr_nfns;
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    if ((uintptr_t)cr_fns[mid].fn < (uintptr_t)fn) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < cr_nfns && cr_fns[lo].fn == fn ? &cr_fns[lo] : NULL;
 }
 
 /* A function value entered while a loop with a cache runs (scr_dyn_call): a body that carries no marks bumps for itself. */
