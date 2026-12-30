@@ -59,7 +59,7 @@ async function run(arm: string) {
     let full = 0, drops = 0, flooding = false
     const tags: Record<string, number> = {}
     const encCounts = (): Record<string, number> => ({ ...((globalThis as any).__labEnc ?? {}) })
-    let listening = false, tail = '', window = ''
+    let listening = false, tail = '', window = '', said = 0
     for (const s of [app.stdout, app.stderr]) {
         let part = ''
         s!.on('data', (d: Buffer) => {
@@ -68,6 +68,7 @@ async function run(arm: string) {
                 if (flooding && l.startsWith('[') && !l.startsWith('[lib')) { const k = l.split(' ').slice(0, 2).join(' ').slice(0, 40); tags[k] = (tags[k] ?? 0) + 1 }
                 if (l.startsWith('[textdrop]')) { if (flooding && l.startsWith('[textdrop] drop')) drops++; continue }
                 if (/frame handler queue is full/.test(l)) full++
+                if (l.startsWith('scriptc callreuse') && said < 80) { said++; console.log(l.slice(0, 1500)) } // the audit's own lines
                 tail = (tail + l + '\n').slice(-4000)
                 if (l.includes('store    : ready')) listening = true
             }
