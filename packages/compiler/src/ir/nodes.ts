@@ -16713,8 +16713,9 @@ export function classCbit(classes: readonly IrClassDef[] | undefined, className:
 }
 
 const PRESENCE_SHAPES = new WeakMap<object, Set<string>>();
-/** The record shapes some node of the module asks for the presence of a member. Only these need their own-key mask filled when a
- * record is made without reading its members (the view of a class instance): nothing else reads an empty slot's presence. */
+/** The record shapes some node of the module asks for the presence of a member. These need their own-key mask filled when a
+ * record is made without reading its members (the view of a class instance). The generated walkers and the key-list write answer
+ * for a view from its object before they reach the mask. */
 export function presenceTestedShapes(mod: { functions: unknown }): Set<string> {
   let found = PRESENCE_SHAPES.get(mod);
   if (found) return found;
@@ -16730,6 +16731,8 @@ export function presenceTestedShapes(mod: { functions: unknown }): Set<string> {
     const o = node as Record<string, unknown>;
     const k = o["kind"];
     if (k === "recordKeyPresent" || k === "recordKeyPresentAt" || k === "recordOvfHas" || k === "recordOvfKeys" || k === "recordOvfSlots") shapes.add(o["shapeId"] as string);
+    // a view of another record's struct reads that record's mask at run time (ScrRecSrcMap own_off)
+    if (k === "recordSrcView" || k === "recordSrcIs" || k === "recordSrcOf") shapes.add(o["srcShapeId"] as string);
     for (const v of Object.values(o)) walk(v);
   };
   walk(mod.functions);
