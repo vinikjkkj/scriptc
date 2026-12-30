@@ -118,6 +118,20 @@ if [ -n "${ORDER:-}" ]; then
       fi
       python3 -I "$BENCH_DIR/harness/secs.py" "$recbin" "${bin%.bin}-again.bin" || exit 1
       rm -- "${bin%.bin}-again.bin"; rm -f "$o"/build-*-again.bin "$o"/build/*-again.bin; mv "$o"/*-again.build.log "$ART/again.log"
+      # LAB (pgodefault): a plain build of a project that states its training command, with the order file fresh: no run, plain's time
+      if [ -n "${CFGBUILD:-}" ]; then
+        $BENCH_NODE -e 'const fs=require("fs"),path=require("path");let d=process.argv[1];while(!fs.existsSync(path.join(d,"package.json")))d=path.dirname(d);const f=path.join(d,"package.json"),j=JSON.parse(fs.readFileSync(f));j.scriptc={pgoRun:process.argv[2]};fs.writeFileSync(f,JSON.stringify(j,null,2));console.log("CFGFILE",f)' "$entrydir" "$ART/train.sh"
+        if [ "$program" = rest ]; then
+          SCRIPTC_PGO_TTY=1 SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cfg SCC_CLI=$cli bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -cfg || { why; exit 1; }
+        else
+          SCRIPTC_PGO_TTY=1 SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-cfg SCC_CLI=$cli bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain -cfg || { why; exit 1; }
+        fi
+        ! grep -qE '^pgo: |running the training command|stale|gave no order' "$o"/*-cfg.build.log || { grep -E '^pgo:|scriptc:' "$o"/*-cfg.build.log; echo "a fresh file started a run"; exit 1; }
+        grep -q 'layout order applied' "$o"/*-cfg.build.log || { echo "the order file was not applied"; exit 1; }
+        c_s=$(secs_of "$(ls "$o"/*-cfg.build.log)")
+        echo "CFGWALL $program plain_s=$p_s fresh_file_s=$c_s extra_pct=$(( 100 * (c_s - p_s) / p_s ))"
+        rm -f -- "${bin%.bin}-cfg.bin"; mv "$o"/*-cfg.build.log "$ART/cfg.log"
+      fi
     else
       # as a user records it: no --layout-order-out, the file goes beside the entry
       export SCRIPTC_PGO_PLANT=ptrace # today's path, on a compiler that would otherwise record from outside
