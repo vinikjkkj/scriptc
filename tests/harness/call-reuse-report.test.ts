@@ -116,6 +116,44 @@ describe("call reuse report", () => {
 /* The rewrite, on both backends: every row answers as Node does, and the number of results handed out again is printed. */
 const rows = readdirSync(corpus).filter((f) => /^28(3[5-9]\d|40[5-9]|41\d|4[2-6]\d|52\d)-.*\.cjs$/.test(f)).map((f) => f.slice(0, -4));
 
+/* The programs the pass rewrites nothing in: they link none of the runtime, so an audit of them has nothing to read. */
+const NOT_REWRITTEN = new Set([
+  "28355-a-call-that-threw-is-called-again",
+  "28357-b-a-captured-variable-changes-between-equal-calls",
+  "28359-c-two-equal-calls-give-two-objects",
+  "28360-c-a-write-to-one-result-does-not-reach-another",
+  "28361-c-equal-results-are-two-members-of-a-set",
+  "28362-c-a-callback-that-receives-a-result-writes-it",
+  "28364-c-a-closure-in-a-result-keeps-its-own-counter",
+  "28374-a-loop-with-equal-calls-that-waits-between-them",
+  "28385-a-method-of-a-result-called-on-it-writes-its-own-record",
+  "28388-a-result-that-is-enumerated-spread-or-deleted-from",
+  "28390-a-counter-the-callee-reads-changes-between-equal-calls",
+  "28391-an-operand-read-through-an-accessor-changes-between-equal-calls",
+  "28420-the-caller-writes-each-result",
+  "28421-two-periods-give-two-map-keys",
+  "28422-a-callee-that-counts-its-calls",
+  "28424-an-element-whose-conversion-has-an-effect",
+  "28425-a-bigint-a-number-and-its-text",
+  "28426-the-element-of-the-last-period-is-written-after-its-call",
+  "28427-the-callee-writes-the-element-array-through-an-alias",
+  "28428-the-loop-writes-the-definition-between-equal-elements",
+  "28429-the-element-object-is-changed-after-its-call",
+  "28430-the-callee-is-replaced-half-way",
+  "28431-a-property-set-on-a-returned-function",
+  "28432-the-callee-throws-in-the-second-period",
+  "28433-an-await-between-two-periods",
+  "28434-a-period-that-breaks-and-comes-back",
+  "28435-the-array-shrinks-inside-the-callee",
+  "28436-the-second-run-of-the-loop-starts-clean",
+  "28437-the-window-is-empty-at-every-entry-of-the-loop",
+  "28438-the-loop-counter-is-module-state-the-callee-reads",
+  "28440-an-argument-is-converted-by-its-tojson-and-tostring",
+  "28444-an-operand-read-through-a-class-getter",
+  "28459-read-by-index-an-operand-read-through-a-class-getter",
+  "28466-the-body-changes-a-property-of-the-function-between-turns",
+]);
+
 // audit: every body without a mark counts its entries, and one that no door saw ends the program (docs/flags-and-env.md)
 async function reused(row: string, backend: "c" | "llvm", sanitize = false, audit?: "1" | "plant", shipped = false, differs = false, mode: "1" | "0" | null = "1"): Promise<number> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-callreuse-"));
@@ -156,8 +194,11 @@ async function reused(row: string, backend: "c" | "llvm", sanitize = false, audi
     return 0;
   }
   expect(own.stderr).not.toContain("callreuse audit:");
-  // a program the pass rewrote nothing in links none of the runtime and prints no line: there is nothing to audit in it
-  if (audit === "1" && m !== null) {
+  // only a program named in NOT_REWRITTEN may print no line: a pass that stopped rewriting, or a runtime that lost its report, is red
+  if (audit === "1" && NOT_REWRITTEN.has(row)) {
+    expect(m, `${row} is listed as not rewritten and printed a report line`).toBeNull();
+  } else if (audit === "1") {
+    expect(m, `${row}: no report line`).not.toBeNull();
     const k = /checked=(\d+) full=(\d+) differ=(\d+) epochmoved=(\d+) planted=(\d+) caught=(\d+) equal=(\d+) capplant=(\d+) capcaught=(\d+)/.exec(own.stderr);
     console.log(`CHECKED ${row} ${backend} ${k?.[0] ?? "-"}`);
     // a run that says nothing is no clean run
@@ -235,6 +276,10 @@ describe("call reuse rewrite", () => {
     expect(await reused("28446-many-different-values-before-a-long-repeating-tail", backend)).toBeGreaterThan(150);
   });
   // as shipped: a loop of eight calls or fewer is left alone, a long one still meets its repeating values
+  test.each(["c", "llvm"] as const)("audit: a program with a report line built with the pass off is red, %s", async (backend) => {
+    const row = "28446-many-different-values-before-a-long-repeating-tail";
+    await expect(reused(row, backend, false, "1", true, false, "0")).rejects.toThrow(/no report line/);
+  });
   test.each(["c", "llvm"] as const)("the pass is on with nothing set and off under 0, %s", async (backend) => {
     const row = "28446-many-different-values-before-a-long-repeating-tail";
     expect(await reused(row, backend, false, undefined, true, false, null)).toBeGreaterThan(0);
