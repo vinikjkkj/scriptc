@@ -59,11 +59,12 @@ for (const arm of order) {
     else { cmd = bin; args = [] }
   }
   const p = spawn(cmd, args, { cwd: TREE, env, stdio: ['ignore', 'pipe', 'pipe'] })
-  let exited = null, tail = '', errs = 0, flooding = false
+  let exited = null, tail = '', errs = 0, flooding = false, said = 0
   p.on('exit', (c, s) => { exited = c ?? s })
   const line = (l) => {
     if (/^\[\d+:0x[0-9a-f]+\]\s+\d+ ms:/.test(l)) { if (flooding) gcLog.push(l); return }
     tail = (tail + l + '\n').slice(-2000)
+    if (l.startsWith('scriptc callreuse') && said < 80) { said++; console.log(l.slice(0, 1500)) } // the audit's own lines
     if (/FLOOD|Error:|Error \[|^\s+at /.test(l) && errs < 25) { errs++; console.log('SEEN-LINE ' + l.slice(0, 400)) }
   }
   for (const s of [p.stdout, p.stderr]) { let part = ''; s.on('data', (d) => { const ls = (part + d).split('\n'); part = ls.pop(); ls.forEach(line) }) }
