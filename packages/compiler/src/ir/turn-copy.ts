@@ -39,6 +39,7 @@ export interface Turn {
   reads: string;
   /** The writer site of the body, by its place in the site list, or -1. */
   site: number;
+  siteStmt: IrStmt | null;
 }
 
 interface Judge {
@@ -211,7 +212,7 @@ export function turnCopyJudge(w: Walk, shape: NonNullable<Summary["shape"]>, sit
       if (why !== null) return void report.push(`TURNCOPY refused ${fn.name}@${at}: ${why}`);
       const reads = [...j.reads].filter((n) => !j.writers.has(n)).sort().concat([...j.writers].sort().map((n) => `*${n}`));
       report.push(`TURNCOPY qualifies ${fn.name}@${at} read=[${reads.join(",")}] guards=${j.guards.length} site=${j.site}`);
-      turns.push({ fn, holder, loop, array, index: index as unknown as IrExpr, receiver: recv!, guards: j.guards, numbers: [...numbers.values()], reads: reads.join(","), site: j.site });
+      turns.push({ fn, holder, loop, array, index: index as unknown as IrExpr, receiver: recv!, guards: j.guards, numbers: [...numbers.values()], reads: reads.join(","), site: j.site, siteStmt: j.site < 0 ? null : sites[j.site]! });
     };
     const walk = (list: IrStmt[]): void => {
       for (const s of list) {
@@ -261,23 +262,37 @@ export function turnCopyRewrite(mod: IrModule, shape: NonNullable<Summary["shape
     const hit: IrExpr = { kind: "bin", op: ">=", left: ref(at), right: num(0), type: BOOL, loc } as IrExpr;
     const moved: IrExpr = fieldType(shape.pos).kind === "dyn" ? boxed(ref(at)) : ref(at);
 
-    // while every skipped branch is skipped (and the receiver is of the class): look, then record
+    const tell = (fn: "tc.site" | "tc.flush"): IrStmt => ({ kind: "exprStmt", expr: lib(fn, [ref(win)], VOID, loc), loc });
+    // while every skipped branch is skipped (and the receiver is of the class): look, then record. A turn that is not looked at, or not
+    // recorded, may do anything: it empties the window
     const guarded = (then: IrStmt[]): IrStmt[] => {
       let out = then;
-      for (const n of t.numbers) out = [{ kind: "if", cond: { kind: "dynTest", test: "number", value: n, type: BOOL, loc } as unknown as IrExpr, then: out, else_: null, loc }];
-      if (dynamic) out = [{ kind: "if", cond: isClass(), then: [...narrow(), ...out], else_: null, loc }];
+      for (const n of t.numbers) out = [{ kind: "if", cond: { kind: "dynTest", test: "number", value: n, type: BOOL, loc } as unknown as IrExpr, then: out, else_: [tell("tc.flush")], loc }];
+      if (dynamic) out = [{ kind: "if", cond: isClass(), then: [...narrow(), ...out], else_: [tell("tc.flush")], loc }];
       for (const g of t.guards) {
         // g is the branch's own test, a bool already
-        out = [{ kind: "if", cond: { kind: "unary", op: "!", operand: g, type: BOOL, loc } as unknown as IrExpr, then: out, else_: null, loc }];
+        out = [{ kind: "if", cond: { kind: "unary", op: "!", operand: g, type: BOOL, loc } as unknown as IrExpr, then: out, else_: [tell("tc.flush")], loc }];
       }
       return out;
     };
-    const find: IrStmt = { kind: "assign", localId: at.id, value: lib("tc.find", [ref(win), values(), boxed(t.array), t.index, boxed(field(shape.buf)), boxed(field(shape.pos))], F64, loc), loc };
+    const find: IrStmt = { kind: "assign", localId: at.id, value: lib("tc.find", [ref(win), values(), boxed(t.array), t.index, boxed(field(shape.buf)), boxed(field(shape.pos)), { kind: "strLit", value: t.reads, type: STRING, loc } as IrExpr], F64, loc), loc };
     const keep: IrStmt = {
       kind: "exprStmt",
       expr: lib("tc.keep", [ref(win), values(), boxed(field(shape.buf)), boxed(field(shape.pos)), { kind: "strLit", value: t.reads, type: STRING, loc } as IrExpr], VOID, loc),
       loc,
     };
+    // say that the writer site is reached, on every way to it: a turn that reaches it is recorded only if a values window accepted the writer
+    if (t.siteStmt !== null) {
+      // by now ir/byte-copy.ts has put the site's statement under its own `if`, as the else arm
+      const holds = (s: IrStmt): boolean => s === t.siteStmt || (s.kind === "if" && s.else_?.[0] === t.siteStmt);
+      const mark = (list: IrStmt[]): boolean => {
+        const i = list.findIndex(holds);
+        if (i < 0) return list.some((s) => lists(s).some(mark));
+        list.splice(i, 0, tell("tc.site"));
+        return true;
+      };
+      if (!mark(t.loop.body)) throw new Error("turn copy: the writer site is not in its loop");
+    }
     const body = t.loop.body.splice(0, t.loop.body.length);
     t.loop.body.push(
       ...(obj === null ? [] : [decl(obj, null)]),

@@ -377,21 +377,32 @@ export function siteCall(st: IrStmt): Node | null {
   return args.slice(1).every((a) => readFrom(a) === elem) && (e["recv"] as Node)["type"] !== undefined ? e : null;
 }
 
+/** `const elem = ...` directly in the loop's body, or `for (const elem of ...)`. */
+function declaresElement(loop: IrStmt, elem: string | null): boolean {
+  const l = loop as unknown as Node;
+  return (l.kind === "forOf" && l["localId"] === elem) || (l["body"] as Node[]).some((s) => s.kind === "varDecl" && s["localId"] === elem);
+}
+
 function findSites(mod: IrModule): Site[] {
   const sites: Site[] = [];
   for (const fn of mod.functions) {
     if (fn.async === true || (fn as { generator?: unknown }).generator !== undefined) continue;
-    const walk = (list: IrStmt[], outer: { holder: IrStmt[]; loop: IrStmt } | null): void => {
+    const walk = (list: IrStmt[], around: { holder: IrStmt[]; loop: IrStmt }[]): void => {
       for (const s of list) {
-        if (outer !== null) {
+        if (around.length > 0) {
           const call = siteCall(s);
-          if (call !== null) sites.push({ fn, list, stmt: s, call, holder: outer.holder, loop: outer.loop });
+          if (call !== null) {
+            // the window belongs to the loop that declares the element, whose array says how long it is; with none, to the outermost
+            const elem = readFrom(call["recv"]);
+            const at = around.findLast((a) => declaresElement(a.loop, elem)) ?? around[0]!;
+            sites.push({ fn, list, stmt: s, call, holder: at.holder, loop: at.loop });
+          }
         }
-        const inner = outer ?? (LOOPS.has(s.kind) ? { holder: list, loop: s } : null);
+        const inner = LOOPS.has(s.kind) ? [...around, { holder: list, loop: s }] : around;
         for (const l of lists(s)) walk(l, inner);
       }
     };
-    walk(fn.body, null);
+    walk(fn.body, []);
   }
   return sites;
 }

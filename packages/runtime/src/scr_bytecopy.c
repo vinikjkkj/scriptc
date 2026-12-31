@@ -344,7 +344,17 @@ typedef struct {
   const ScrBytes *buf;
   size_t at;
   int32_t expect; /* audit: the entry this turn hit, -1 none */
+  int asked;      /* the body reached its writer site */
 } TcState;
+
+static void tc_flush(TcState *s) {
+  if (s->filled != 0) tc_n_flush++;
+  s->filled = 0;
+  s->elem = NULL;
+  s->expect = -1;
+}
+
+static bool tc_shape(const ScrDyn *d, const ScrStr *reads);
 
 static TcState *tc_state(const ScrDyn *w) { return (TcState *)(void *)w->v.arr.items[0]->v.bytes->data; }
 
@@ -363,11 +373,16 @@ ScrDyn *scr_tc_new(double mode, ScrDyn *all, double min) {
 }
 
 /* The turn reads arr[index] and appends at `off` in `buf`. Answers the position after the copy, or -1: run the body. */
-double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *buf, ScrDyn *off) {
+double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *buf, ScrDyn *off, ScrStr *reads) {
   if (win->kind != SCR_DYN_ARR) return -1.0;
   TcState *s = tc_state(win);
   BcState *values = bc->kind == SCR_DYN_ARR ? bc_state(bc) : NULL;
-  if (values != NULL) values->dirty = values->vhit = 0;
+  /* unproven until a copy or a kept call of this turn says the writer was accepted */
+  if (values != NULL) {
+    values->dirty = 1;
+    values->vhit = 0;
+  }
+  s->asked = 0;
   s->elem = NULL;
   s->expect = -1;
   if (s->off) return -1.0;
@@ -377,12 +392,13 @@ double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *b
   const bool plain = arr->kind == SCR_DYN_ARR && arr->v.arr.ext == NULL && index >= 0 && index < (double)arr->v.arr.len && (double)(uint32_t)index == index;
   if (!plain || !bc_dest(buf, off, &y, &at)) {
     tc_no[plain ? TC_DEST : TC_ARRAY]++;
-    s->filled = 0;
+    tc_flush(s);
     return -1.0;
   }
   const ScrDyn *elem = arr->v.arr.items[(uint32_t)index];
   if (elem == NULL || elem->kind != SCR_DYN_OBJ) {
     tc_no[TC_ELEM]++;
+    tc_flush(s);
     return -1.0;
   }
   s->elem = elem;
@@ -428,6 +444,13 @@ double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *b
   if (++s->run == BC_GIVE_UP) {
     s->off = 1;
     tc_n_off++;
+  }
+  /* the body runs: a record that is not plain data before it may run code of the program, however tidy it is after. A turn answered by a copy
+   * needs no such look: the same record was recorded, and every turn since that could have changed it emptied the window. */
+  if (!tc_shape(elem, reads)) {
+    tc_no[TC_SHAPE]++;
+    tc_flush(s);
+    s->elem = NULL;
   }
   return -1.0;
 }
@@ -475,7 +498,8 @@ void scr_tc_keep(ScrDyn *win, ScrDyn *bc, ScrDyn *buf, ScrDyn *off, ScrStr *read
   size_t end;
   int why = -1;
   if (s->elem == NULL) why = TC_REASONS; /* counted by the look */
-  else if (values != NULL && values->dirty) why = TC_DIRTY;
+  /* a writer site reached with no window to judge it (none for this loop, a receiver that is not the class, a window that gave up) */
+  else if (s->asked && (values == NULL || values->dirty)) why = TC_DIRTY;
   else if (!bc_dest(buf, off, &y, &end) || y != s->buf || end < s->at) why = TC_MOVED;
   else if (!tc_shape(s->elem, reads)) why = TC_SHAPE;
   if (why >= 0 && why < TC_REASONS) tc_no[why]++;
@@ -509,4 +533,16 @@ void scr_tc_keep(ScrDyn *win, ScrDyn *bc, ScrDyn *buf, ScrDyn *off, ScrStr *read
   s->t++;
   if (s->filled < TC_WAYS) s->filled++;
   tc_n_keep++;
+  s->elem = NULL; /* one record a look */
+}
+
+/* The body is about to reach its writer site. */
+void scr_tc_site(ScrDyn *win) {
+  if (win->kind == SCR_DYN_ARR) tc_state(win)->asked = 1;
+}
+
+/* A turn that is not looked at or not recorded (a skipped branch is taken, a number is not one, the receiver is not the class): it may do
+ * anything, so nothing from before it answers a later turn. */
+void scr_tc_flush(ScrDyn *win) {
+  if (win->kind == SCR_DYN_ARR) tc_flush(tc_state(win));
 }
