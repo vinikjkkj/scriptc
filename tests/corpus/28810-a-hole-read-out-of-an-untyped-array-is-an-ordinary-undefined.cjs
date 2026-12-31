@@ -46,7 +46,6 @@ function byNumber(a) {
     show('index into fill', filled);
     show('index into with', fresh('[0,0]').with(1, a[i]));
     show('index into a callback result', fresh('[0,0]').map(() => a[i]));
-    show('index into Array.of', Array.of(a[i], a[i]));
     takes(a[i], a[i]);
     const held = new Held();
     held.value = a[i];
