@@ -29,18 +29,15 @@ function convert(list, defs, encoding, timezone, json) {
   const n = list.length;
   const all = new Array(n);
   for (let i = 0; i < n; i++) all[i] = toParameter(list[i], encoding, timezone, json, defs[i]);
-  return all;
-}
-function show(all) {
   let types = 0;
   let lengths = 0;
-  let odd = [];
+  let odd = '';
   for (let i = 0; i < all.length; i++) {
     types += all[i].type;
     lengths += all[i].length;
-    if (all[i].type !== 253) odd.push(i + ':' + all[i].type);
+    if (all[i].type !== 253) odd += ' ' + i + ':' + all[i].type;
   }
-  console.log(all.length, types, lengths, odd.join(' '));
+  console.log(all.length, types, lengths, odd);
 }
 const list = [];
 const defs = [];
@@ -48,11 +45,11 @@ for (let i = 0; i < 751; i++) {
   list.push(i % 3 === 0 ? 'abc' : i % 3 === 1 ? 7 : null);
   defs.push(new Def(253, 0));
 }
-show(convert(list, defs, 'utf8', 'local', false));
+convert(list, defs, 'utf8', 'local', false);
 defs[500] = new Def(8, 0);
-show(convert(list, defs, 'utf8', 'local', false));
+convert(list, defs, 'utf8', 'local', false);
 defs[500] = new Def(253, 32);
-show(convert(list, defs, 'utf8', 'local', false));
+convert(list, defs, 'utf8', 'local', false);
 `;
 
 test.each(["c", "llvm"] as const)("the run of hits prints what Node prints and leaves at a planted hint, %s", async (backend) => {
