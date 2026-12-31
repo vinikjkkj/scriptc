@@ -30,8 +30,17 @@ typedef struct {
   size_t at;
   uint32_t next, run, pending;
   int32_t audit_way; /* audit: the way this turn hit, -1 none */
+  uint32_t cls; /* LAB: class of the turns of this activation */
 } BcState;
 
+/* LAB: by elements indexed at entry: <8 <16 <32 <64 <128 <256 <512 <1024 more, and no array */
+static unsigned long long h_act[10], h_turns[10], h_try[10], h_hit[10];
+static int h_of(const ScrDyn *all) {
+  if (all->kind != SCR_DYN_ARR) return 9;
+  int c = 0;
+  for (size_t lim = 8; c < 8 && all->v.arr.len >= lim; lim <<= 1) c++;
+  return c;
+}
 static const ScrBcFn *bc_fns;
 static size_t bc_nfns;
 /* 3: copy without moving the reuse epoch, the control of that move. 0 copy, 1 audit: a hit still makes the call and the two byte runs are compared, 2 the same with one wrong byte planted */
@@ -66,6 +75,7 @@ static void bc_stats(void) {
   for (int i = 0; i < BC_REASONS; i++) fprintf(o, " %s=%llu", bc_reason[i], bc_no[i]);
   for (int i = 0; i < BC_UNK && bc_unk[i] != NULL; i++)
     fprintf(o, " unk=%lld:%llu", (long long)((intptr_t)bc_unk[i] - (intptr_t)&scr_bc_set_table), bc_unk_n[i]);
+  for (int i = 0; i < 10; i++) fprintf(o, " H%d=%llu/%llu/%llu/%llu", i, h_act[i], h_turns[i], h_try[i], h_hit[i]);
   fputc('\n', o);
   if (o != stderr) fclose(o);
 }
@@ -89,6 +99,9 @@ static void bc_set(ScrDyn *w, size_t i, ScrDyn *v) {
 /* `all` is what the loop indexes, `min` the fewest elements worth a window: a shorter loop gets none and makes its calls as written. Read at
  * each entry, nothing carried from one to the next. Anything that is no array gets a window. */
 ScrDyn *scr_bc_new(ScrDyn *all, double min) {
+  const int cls = h_of(all);
+  h_act[cls]++;
+  if (all->kind == SCR_DYN_ARR) h_turns[cls] += all->v.arr.len;
   if (all->kind == SCR_DYN_ARR && (double)all->v.arr.len < min) {
     bc_n_short++;
     return scr_dyn_retain(scr_dyn_undefined());
@@ -100,6 +113,7 @@ ScrDyn *scr_bc_new(ScrDyn *all, double min) {
   /* one writer and one value per way, and one of each for the turn in flight */
   for (size_t i = 0; i < 2u * (BC_WAYS + 1u); i++) scr_dyn_arr_push(w, scr_dyn_retain(scr_dyn_undefined()));
   memset(bc_state(w), 0, sizeof(BcState));
+  bc_state(w)->cls = (uint32_t)cls;
   return w;
 }
 
@@ -189,6 +203,7 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
   s->audit_way = -1;
   if (s->run >= BC_GIVE_UP) return -1.0;
   /* a counted build of a server that is killed still leaves its counters */
+  h_try[s->cls]++;
   if ((++bc_n_try & 4095u) == 0 && bc_stats_to != NULL) bc_stats();
   if (writer->kind != SCR_DYN_FUNC) return bc_refuse(BC_NOT_FN);
   const ScrClosure *outer = scr_dyn_fn_clo(writer);
@@ -240,7 +255,7 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
     if (k->vkind == SCR_DYN_STR && !scr_str_eq_marker(win->v.arr.items[2u + 2u * i]->v.str, value->v.str)) continue;
     if (at + w->n > y->len) break;
     s->run = 0;
-    bc_n_hit++;
+    { bc_n_hit++; h_hit[s->cls]++; }
     if (bc_mode == 1 || bc_mode == 2) { /* audit: the call is made, scr_bc_keep compares */
       s->audit_way = (int32_t)i;
       s->dest = y;
