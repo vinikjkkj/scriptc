@@ -83,7 +83,29 @@ packet.writeInt8(1);
 values(packet, [r, r, r, r, r, r]);
 console.log(packet.offset, packet.buffer.toString('hex'));
 `;
+const KEYS = `'use strict';
+function toParameter(value) {
+  let length;
+  let writer = 'b';
+  if (value !== null) {
+    if (typeof value === 'number') { length = 8; writer = 'd'; }
+  } else { value = ''; length = 0; }
+  let byteLength;
+  if (length === undefined) {
+    if (typeof value === 'string') { byteLength = value.length; length = byteLength + 1; }
+  }
+  return { value, type: 1, length, byteLength, writer, unsigned: false, isNull: value === '' };
+}
+const all = new Array(3);
+const from = [5, null, 'abc'];
+for (let i = 0; i < all.length; i++) all[i] = toParameter(from[i]);
+for (let i = 0; i < all.length; i++) {
+  const p = all[i];
+  console.log(Object.keys(p).join(','), 'byteLength' in p, JSON.stringify(p));
+}
+`;
 const PROBES: Record<string, string> = {
+  "record-keys": KEYS,
   "method-reads-position": METHOD("here"),
   "method-aligns": METHOD("aligned"),
   "method-reads-bytes": METHOD("nextByte"),
