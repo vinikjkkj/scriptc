@@ -4,7 +4,7 @@
 const Packet = require('./writers.cjs');
 
 function packetOf(size) {
-  return new Packet(Buffer.alloc(size));
+  return new Packet(Buffer.alloc(size * 12));
 }
 
 // The writers as values, read off a packet as encode_parameter.js reads them off the prototype.
@@ -39,5 +39,5 @@ for (let r = 0; r < 3; r++) {
   const buffer = packet.buffer;
   buffer.writer = P.writeInt8;
   // element[0] is the first byte, written by the first turn
-  show('bytes', run(packet, [buffer, buffer, buffer, buffer, buffer, buffer]));
+  show('bytes', run(packet, repeat(72, [buffer])));
 }

@@ -10,6 +10,8 @@ import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
 
 const corpus = join(import.meta.dirname, "../corpus");
+const MINIMA = ["0", null] as const; // every loop with a window, and the shipped minimum
+
 const COPIED = [
   ["28630-turncopy-mysql2-loops-must-hit", 819],
   ["28631-turncopy-mysql2-loops-fresh-records-between", 960],
@@ -59,11 +61,11 @@ async function run(row: string, backend: "c" | "llvm", source?: string, turncopy
   return { ours, node, hit: n("hit"), shape: n("shape"), writer: n("writer") };
 }
 
-describe("turn copy judge rows", () => {
+describe.each(MINIMA)("turn copy judge rows, minimum %s", (min) => {
   test.each(COPIED.flatMap(([row, turns]) => (["c", "llvm"] as const).map((b) => [row, b, turns] as const)))(
     "%s copies its turns on %s",
     async (row, backend, turns) => {
-      const { ours, node, hit } = await run(row, backend);
+      const { ours, node, hit } = await run(row, backend, undefined, "1", min);
       expect(ours.stdout).toBe(node.stdout);
       expect(ours.status).toBe(node.status);
       expect(hit).toBe(turns);
@@ -133,12 +135,12 @@ show('gone');
   ],
 ] as const;
 
-describe("turn copy and Object.prototype", () => {
+describe.each(MINIMA)("turn copy and Object.prototype, minimum %s", (min) => {
   test.each(PROTO.flatMap(([name, tail, turns]) => (["c", "llvm"] as const).map((b) => [name, b, tail, turns] as const)))(
     "a %s on Object.prototype stops the copy on %s",
     async (name, backend, tail, turns) => {
-      const off = await run(name, backend, PRELUDE + tail, "0");
-      const on = await run(name, backend, PRELUDE + tail);
+      const off = await run(name, backend, PRELUDE + tail, "0", min);
+      const on = await run(name, backend, PRELUDE + tail, "1", min);
       expect(on.ours.stdout).toBe(off.ours.stdout);
       expect(on.ours.status).toBe(off.ours.status);
       expect(on.shape).toBeGreaterThan(0);
@@ -147,18 +149,14 @@ describe("turn copy and Object.prototype", () => {
   );
 });
 
-// the byte copy's entry test decides for the turn window too: at the shipped minimum a short array gets none, a long one copies as before
-const SHIPPED = [
-  ["28634-turncopy-record-without-a-member", 702],
-  ["28640-turncopy-hit-both-loops", 0],
-] as const;
-
-describe("turn copy at the shipped minimum", () => {
-  test.each(SHIPPED.flatMap(([row, turns]) => (["c", "llvm"] as const).map((b) => [row, b, turns] as const)))("%s on %s", async (row, backend, turns) => {
-    const { ours, node, hit } = await run(row, backend, undefined, "1", null);
+// the byte copy's entry test decides for the turn window too: at the shipped minimum a short array gets none
+describe("turn copy of a short array", () => {
+  test.each(["c", "llvm"] as const)("gets no window at the shipped minimum on %s", async (backend) => {
+    const source = PRELUDE.replace("i < 40", "i < 16") + "show('short');\n";
+    const { ours, node, hit } = await run("short", backend, source, "1", null);
     expect(ours.stdout).toBe(node.stdout);
     expect(ours.status).toBe(node.status);
-    expect(hit).toBe(turns);
+    expect(hit).toBe(0);
   });
 });
 
@@ -169,11 +167,11 @@ const REFUSED = [
   ["28623-turncopy-buffer-swapped-by-one-writer-of-many", 96, "writer", 24],
 ] as const;
 
-describe("turn copy trap rows", () => {
+describe.each(MINIMA)("turn copy trap rows, minimum %s", (min) => {
   test.each(REFUSED.flatMap(([row, turns, why, refused]) => (["c", "llvm"] as const).map((b) => [row, b, turns, why, refused] as const)))(
     "%s holds on %s",
     async (row, backend, turns, why, refused) => {
-      const got = await run(row, backend);
+      const got = await run(row, backend, undefined, "1", min);
       expect(got.ours.stdout).toBe(got.node.stdout);
       expect(got.ours.status).toBe(got.node.status);
       expect(got.hit).toBe(turns);

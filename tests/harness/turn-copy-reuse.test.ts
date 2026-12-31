@@ -50,7 +50,7 @@ for (let i = 0; i < 48; i++) values.push(period[i % period.length]);
 for (let r = 0; r < 3; r++) execute(values);
 `;
 
-async function run(backend: "c" | "llvm", sanitize: boolean) {
+async function run(backend: "c" | "llvm", sanitize: boolean, min: string | null) {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-turncopy-reuse-"));
   copyFileSync(join(rows, "28640-turncopy-hit-both-loops", "packet.cjs"), join(dir, "packet.cjs"));
   writeFileSync(join(dir, "params.cjs"), PARAMS);
@@ -58,7 +58,7 @@ async function run(backend: "c" | "llvm", sanitize: boolean) {
   const env = {
     SCRIPTC_CACHE_DIR: join(dir, "cache"),
     SCRIPTC_BYTECOPY: "1",
-    SCRIPTC_BYTECOPY_MIN: "0",
+    ...(min === null ? {} : { SCRIPTC_BYTECOPY_MIN: min }),
     SCRIPTC_TURNCOPY: "1",
     SCRIPTC_CALLREUSE: "1",
     SCRIPTC_CALLREUSE_MIN: "0",
@@ -89,11 +89,11 @@ async function run(backend: "c" | "llvm", sanitize: boolean) {
   expect(reused).toBeGreaterThan(0);
 }
 
-describe("turn copy beside the call reuse", () => {
+describe.each([["0"], [null]])("turn copy beside the call reuse, minimum %s", (min) => {
   test.each(["c", "llvm"] as const)("turn copy with the reuse on %s", async (backend) => {
-    await run(backend, false);
+    await run(backend, false, min);
   });
   test.runIf(process.platform === "linux").each(["c", "llvm"] as const)("turn copy with the reuse on %s, sanitized", async (backend) => {
-    await run(backend, true);
+    await run(backend, true, min);
   });
 });

@@ -4,7 +4,7 @@
 const Packet = require('./writers.cjs');
 
 function packetOf(size) {
-  return new Packet(Buffer.alloc(size));
+  return new Packet(Buffer.alloc(size * 12));
 }
 
 // The writers as values, read off a packet as encode_parameter.js reads them off the prototype.
@@ -41,5 +41,5 @@ function serialize(packet, allParams) {
 for (let r = 0; r < 3; r++) {
   const packet = packetOf(6);
   packet.writer = function (n) { this.writeInt8(this.offset); };
-  show('self', serialize(packet, [packet, packet, packet, packet, packet, packet]));
+  show('self', serialize(packet, repeat(72, [packet])));
 }

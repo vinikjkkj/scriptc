@@ -4,7 +4,7 @@
 const Packet = require('./writers.cjs');
 
 function packetOf(size) {
-  return new Packet(Buffer.alloc(size));
+  return new Packet(Buffer.alloc(size * 16));
 }
 
 // The writers as values, read off a packet as encode_parameter.js reads them off the prototype.
@@ -17,7 +17,7 @@ function record(value, writer, byteLength) {
 // `period` repeated, the same objects in every period.
 function repeat(times, period) {
   const all = [];
-  for (let i = 0; i < times; i++) {
+  for (let i = 0; i < times * 16; i++) {
     for (let j = 0; j < period.length; j++) all.push(period[j]);
   }
   return all;

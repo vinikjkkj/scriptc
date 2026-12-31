@@ -70,6 +70,6 @@ const kinds = [text, tiny, real, whole, blob, nothing];
 for (let period = 1; period <= 9; period++) {
   const group = [];
   for (let j = 0; j < period; j++) group.push(j < kinds.length ? kinds[j] : typed(1, false, j, P.writeInt8, undefined));
-  const all = repeat(9, group);
+  const all = repeat(Math.ceil(64 / period), group);
   show('period' + period, toPacket(all, all.length, false, null, 2000));
 }

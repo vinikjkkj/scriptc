@@ -12,13 +12,14 @@ const corpus = join(import.meta.dirname, "../corpus");
 const HIT = "28640-turncopy-hit-both-loops";
 const MISS = "28641-turncopy-miss-a-turn-that-writes-a-record";
 
-async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit" | "plant") {
+async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit" | "plant", min: string | null) {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-turncopy-"));
   const entry = join(corpus, row, "main.cjs");
   const saved = process.env["SCRIPTC_CACHE_DIR"];
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
   process.env["SCRIPTC_BYTECOPY"] = "1";
-  process.env["SCRIPTC_BYTECOPY_MIN"] = "0"; // the rows loop over fewer elements than the shipped minimum
+  if (min === null) delete process.env["SCRIPTC_BYTECOPY_MIN"];
+  else process.env["SCRIPTC_BYTECOPY_MIN"] = min;
   process.env["SCRIPTC_TURNCOPY"] = mode;
   // at compile time this prints the judgement: a loop that stops qualifying says why in the log
   process.env["SCRIPTC_BYTECOPY_STATS"] = join(dir, "compile.txt");
@@ -49,9 +50,10 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
 
 const backends = ["c", "llvm"] as const;
 
-describe("turn copy", () => {
+// every loop with a window, and the shipped minimum: the program a user builds
+describe.each([["0"], [null]])("turn copy, minimum %s", (min) => {
   test.each(backends.flatMap((b) => [HIT, MISS].map((row) => [row, b] as const)))("turn copy %s on %s", async (row, backend) => {
-    const { ours, node, line, hit } = await run(row, backend, "1");
+    const { ours, node, line, hit } = await run(row, backend, "1", min);
     expect(ours.stdout).toBe(node.stdout);
     expect(ours.status).toBe(node.status);
     expect(line).not.toBe("");
@@ -59,15 +61,15 @@ describe("turn copy", () => {
     if (row === HIT) expect(hit).toBeGreaterThan(200);
   });
   test.each(backends)("turn copy audit and plant on %s", async (backend) => {
-    const clean = await run(HIT, backend, "audit");
+    const clean = await run(HIT, backend, "audit", min);
     expect(clean.ours.stdout).toBe(clean.node.stdout);
     expect(clean.compared).toBeGreaterThan(200);
-    const planted = await run(HIT, backend, "plant");
+    const planted = await run(HIT, backend, "plant", min);
     expect(planted.ours.status).not.toBe(0);
     expect(planted.ours.stderr).toContain("turncopy audit");
   });
   test.each(backends)("turn copy control: built with it off there is no count, %s", async (backend) => {
-    const { line } = await run(HIT, backend, "0");
+    const { line } = await run(HIT, backend, "0", min);
     expect(line).toBe("");
   });
 });

@@ -2,7 +2,7 @@
  * does, at the shipped minimum, with arrays of 80. And the static half: a turn that does not reach the writer site may stay recorded only because
  * the judge admits nothing with an effect on any path of the body (stmtWhy / listWhy: both arms of an `if` are judged by the same rule). */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -196,18 +196,23 @@ const WAYS = [
   ["a record tidied by its own turn", P3],
 ] as const;
 
-async function run(source: string, backend: "c" | "llvm") {
+async function run(source: string, backend: "c" | "llvm", row?: string, min?: string) {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-turncopy-ways-"));
   writeFileSync(join(dir, "packet.cjs"), PACKET);
-  const entry = join(dir, "main.cjs");
+  let entry = join(dir, "main.cjs");
   writeFileSync(entry, source);
+  if (row !== undefined) entry = join(corpus, row, "main.cjs");
   const saved = process.env["SCRIPTC_CACHE_DIR"];
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
+  const minimum = process.env["SCRIPTC_BYTECOPY_MIN"];
+  if (min !== undefined) process.env["SCRIPTC_BYTECOPY_MIN"] = min;
   const binary = join(dir, exeName("m"));
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend });
     if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   } finally {
+    if (minimum === undefined) delete process.env["SCRIPTC_BYTECOPY_MIN"];
+    else process.env["SCRIPTC_BYTECOPY_MIN"] = minimum;
     if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
     else process.env["SCRIPTC_CACHE_DIR"] = saved;
   }
@@ -225,6 +230,11 @@ async function run(source: string, backend: "c" | "llvm") {
 
 const backends = ["c", "llvm"] as const;
 
+// every turn-copy row, the attacks among them, with a window on every loop and at the shipped minimum. The counters are printed: a lost side
+// effect is invisible to the audit, which compares bytes. 28667 is left out: it differs from Node with the turn copy off too.
+const corpus = join(import.meta.dirname, "../corpus");
+const ROWS = readdirSync(corpus).filter((f) => /^286\d\d-turncopy/.test(f) && !f.startsWith("28667")).sort();
+
 describe("turn copy ways", () => {
   test.each(WAYS.flatMap(([name, source]) => backends.map((b) => [name, b, source] as const)))("%s, %s", async (_name, backend, source) => {
     const { ours, node } = await run(source, backend);
@@ -236,5 +246,13 @@ describe("turn copy ways", () => {
     expect(node.status).toBe(0);
     expect(ours.stdout).toBe(node.stdout);
     expect(line).toBe("");
+  });
+});
+
+describe.each([["0"], ["64"]])("turn copy rows, minimum %s", (min) => {
+  test.each(ROWS.flatMap((row) => backends.map((b) => [row, b] as const)))("%s, %s", async (row, backend) => {
+    const { ours, node } = await run("", backend, row, min);
+    expect(ours.stdout).toBe(node.stdout);
+    expect(ours.status).toBe(node.status);
   });
 });

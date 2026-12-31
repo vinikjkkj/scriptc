@@ -4,7 +4,7 @@
 const Packet = require('./writers.cjs');
 
 function packetOf(size) {
-  return new Packet(Buffer.alloc(size));
+  return new Packet(Buffer.alloc(size * 18));
 }
 
 // The writers as values, read off a packet as encode_parameter.js reads them off the prototype.
@@ -41,9 +41,9 @@ function called(packet, all, writer) {
   }
   return packet;
 }
-const small = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const small = repeat(6, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
 const bytes = Uint8Array.from(small);
-const halves = [1.5, 2.5, 3.5, 4.5];
+const halves = repeat(18, [1.5, 2.5, 3.5, 4.5]);
 for (let r = 0; r < 3; r++) {
   show('direct', direct(packetOf(12), small));
   show('called', called(packetOf(12), small, P.writeInt8));

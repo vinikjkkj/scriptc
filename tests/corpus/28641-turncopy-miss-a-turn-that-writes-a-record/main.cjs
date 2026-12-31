@@ -21,8 +21,13 @@ function swaps(n) {
   this.writeInt8(n);
 }
 
+function many(period) {
+  let all = period;
+  while (all.length < 64) all = all.concat(period);
+  return all;
+}
 function serialize(all) {
-  const packet = new Packet(Buffer.alloc(400));
+  const packet = new Packet(Buffer.alloc(1600));
   for (let i = 0; i < all.length; i++) {
     const parameter = all[i];
     if (!parameter.isNull) parameter.writer.call(packet, parameter.value, parameter.byteLength);
@@ -32,9 +37,9 @@ function serialize(all) {
 
 for (const writer of [changes, takesAway, swaps]) {
   const odd = param(1, writer);
-  serialize([r, r, r, odd, r, r, r, odd, r, r]);
+  serialize(many([r, r, r, odd, r, r, r, odd, r, r]));
 }
 // a getter gives another value to the same object; a number is no record
 let seen = 0;
 const got = { get value() { return ++seen; }, writer: P.writeInt8, byteLength: undefined, isNull: false };
-serialize([got, got, got, got]);
+serialize(many([got, got, got, got, got, got, got, got, got, got]));

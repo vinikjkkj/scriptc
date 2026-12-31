@@ -39,13 +39,13 @@ const three = param(7, 1, P.writeInt8, 1);
 const nil = none(6);
 const period = [one, two, nil, three];
 const all = [];
-for (let i = 0; i < 40; i++) all.push(period[i % period.length]);
+for (let i = 0; i < 80; i++) all.push(period[i % period.length]);
 for (let r = 0; r < 3; r++) serialize(all, 0, 2000);
 serialize(all, 1, 2000);
 // the same values in other objects: nothing is the same object again
 const fresh = [];
-for (let i = 0; i < 24; i++) fresh.push(param('ab', 253, P.writeLengthCodedUtf8String, 2));
-serialize(fresh, 0, 500);
+for (let i = 0; i < 72; i++) fresh.push(param('ab', 253, P.writeLengthCodedUtf8String, 2));
+serialize(fresh, 0, 1500);
 // a buffer too short for the whole run ends where Node ends it
 try {
   serialize(all, 0, 100);

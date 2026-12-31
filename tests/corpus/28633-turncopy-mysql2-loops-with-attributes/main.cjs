@@ -67,6 +67,6 @@ const blob = typed(253, false, Buffer.from('0a0b0c', 'hex'), P.writeLengthCodedB
 const whole = typed(3, true, 0xfffffffe, P.writeInt32, undefined);
 
 const names = [Buffer.from('trace'), Buffer.from('span')];
-const all = repeat(10, [tiny, text]);
+const all = repeat(32, [tiny, text]);
 const numParams = all.length - names.length;
-for (let r = 0; r < 3; r++) show('attrs', toPacket(all, numParams, true, names, 600));
+for (let r = 0; r < 3; r++) show('attrs', toPacket(all, numParams, true, names, 1200));
