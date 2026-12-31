@@ -113,6 +113,7 @@ ScrDyn *scr_bc_new(ScrDyn *all, double min) {
   }
   ScrDyn *w = scr_dyn_new_arr();
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(BcState));
+  scr_dyn_arr_reserve(w, 1u + 2u * (BC_WAYS + 1u));
   scr_dyn_arr_push(w, scr_dyn_new_bytes_ref(b));
   scr_bytes_release(b);
   /* one writer and one value per way, and one of each for the turn in flight */
@@ -405,10 +406,10 @@ double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *b
   s->buf = y;
   s->at = at;
   if (s->filled != 0 && s->dest == y) {
-    /* the last distance that hit first, then 1..8 */
+    /* the last distance that hit first, then the others of 1..8 */
     for (uint32_t k = 0; k <= TC_WAYS; k++) {
       const uint32_t p = k == 0 ? s->last : k;
-      if (p == 0 || p > s->filled) continue;
+      if (p == 0 || p > s->filled || (k != 0 && p == s->last)) continue;
       const uint32_t i = (s->t - p) % TC_WAYS;
       const TcTurn *e = &s->ring[i];
       if (e->elem != elem) continue;

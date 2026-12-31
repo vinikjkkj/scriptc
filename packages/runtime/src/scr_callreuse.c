@@ -157,9 +157,10 @@ ScrDyn *scr_cr_new(double width) {
   const uint32_t w = (uint32_t)width;
   ScrDyn *c = scr_dyn_new_arr();
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(ScrCrState));
+  const size_t slots = w + SCR_CR_WAYS * (w + 1u);
+  scr_dyn_arr_reserve(c, 1 + slots);
   scr_dyn_arr_push(c, scr_dyn_new_bytes_ref(b));
   scr_bytes_release(b);
-  const size_t slots = w + SCR_CR_WAYS * (w + 1u);
   for (size_t i = 0; i < slots; i++) scr_dyn_arr_push(c, scr_dyn_retain(scr_dyn_undefined()));
   ScrCrState *s = cr_state(c);
   memset(s, 0, sizeof *s);
