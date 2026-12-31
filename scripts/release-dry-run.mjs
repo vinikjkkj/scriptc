@@ -62,8 +62,23 @@ const EXPECTED_STDOUT = "hello from the fork";
 const PACKAGES = ["runtime", "compiler", "cli"];
 // events.once; http.Agent with options; a class extending each Agent; https.Agent with options; an agent-base shaped
 // proxy agent.
+const ONCE = "events-once.ts";
+const ONCE_SOURCE = `import { EventEmitter, once } from "node:events";
+const emitter = new EventEmitter();
+async function main(): Promise<void> {
+  setTimeout(() => emitter.emit("go", 1, "two"), 1);
+  const got = await once(emitter, "go");
+  console.log(got.length, got[0], got[1], emitter.listenerCount("go"), emitter.listenerCount("error"));
+  setTimeout(() => emitter.emit("error", new Error("boom")), 1);
+  try {
+    await once(emitter, "go");
+  } catch (error) {
+    console.log("rejected", (error as Error).message, emitter.listenerCount("go"));
+  }
+}
+void main();
+`;
 const PORT_ROWS = [
-  "27750-events-once-settles-like-nodes.ts",
   "26730-http-agent-keeps-and-reuses-its-sockets.ts",
   "26727-classes-extending-http-and-https-agent.ts",
   "26732-http-agent-counters-subclass-and-https-keepalive.ts",
@@ -324,8 +339,9 @@ function main() {
   cpSync(join(root, "tests/fixtures"), join(portsDir, "tests/fixtures"), { recursive: true });
   cpSync(join(root, "tests/corpus/fixtures"), join(portsDir, "fixtures"), { recursive: true });
   writeFileSync(join(portsDir, "package.json"), '{ "type": "module" }\n');
-  for (const row of PORT_ROWS) {
-    cpSync(join(root, "tests/corpus", row), join(portsDir, row));
+  writeFileSync(join(portsDir, ONCE), ONCE_SOURCE);
+  for (const row of [ONCE, ...PORT_ROWS]) {
+    if (row !== ONCE) cpSync(join(root, "tests/corpus", row), join(portsDir, row));
     const node = run(process.execPath, ["--experimental-transform-types", "--no-warnings", row], { cwd: portsDir });
     const bin = join(portsDir, `${row}.exe`);
     const b = run("node", [cli, "build", row, "-o", bin], { cwd: portsDir });

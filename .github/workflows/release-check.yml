@@ -17,6 +17,8 @@ jobs:
           node-version-file: .node-version
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: GREEN, the same dry run over the fix
+        run: s=$(date +%s); pnpm release:dry-run; echo "DRYRUN secs=$(( $(date +%s) - s ))"
       - name: RED, the new dry run over main's sources
         run: |
           git fetch --depth=1 origin 3736b7ce4b4be3ce5b7cbd575b2a13c6946ee795
@@ -24,11 +26,9 @@ jobs:
           rc=0; pnpm release:dry-run > "$RUNNER_TEMP/red.log" 2>&1 || rc=$?
           grep -E '^ +(ok|FAIL)|SC2013|^== ' "$RUNNER_TEMP/red.log" | cut -c1-300
           echo "RED rc=$rc"; test "$rc" != 0; grep -q SC2013 "$RUNNER_TEMP/red.log"
-          git checkout -q HEAD -- packages; rm -rf packages/*/dist packages/*/*.tsbuildinfo
-      - name: GREEN, the same dry run over the fix
-        run: s=$(date +%s); pnpm release:dry-run; echo "DRYRUN secs=$(( $(date +%s) - s ))"
+          git checkout -q HEAD -- packages
       - run: pnpm exec vitest run tests/harness/compiler-ambient-files.test.ts
-      - run: pnpm lint
+      - run: git checkout -q HEAD -- packages && pnpm lint
   windows:
     runs-on: windows-latest
     timeout-minutes: 30
