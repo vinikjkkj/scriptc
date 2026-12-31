@@ -14,8 +14,9 @@
  * instance (both over a call a writer makes statically) and a method replaced on Buffer.prototype change nothing compiled code does today, so
  * a copy prints what the call prints. Whoever makes any of them take effect must close it here too, with a check at each turn.
  *
- * Off unless SCRIPTC_BYTECOPY is set: =1 copies, =audit makes every call and compares it with the copy, =plant is audit with one wrong byte
- * planted, =report prints the judgement and rewrites nothing. */
+ * On wherever the call reuse is on, and off in a library build like it. SCRIPTC_BYTECOPY=0 turns it off, =1 also copies with the reuse off,
+ * =audit makes every call and compares it with the copy, =plant is audit with one wrong byte planted, =report prints the judgement and
+ * rewrites nothing. */
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "./nodes.js";
 import { BOOL, DYN, F64, VOID } from "./nodes.js";
 
@@ -469,7 +470,9 @@ function rewrite(mod: IrModule, site: Site, id: number, shape: NonNullable<Summa
 export function byteCopyPass(mod: IrModule): string[] {
   const report: string[] = [];
   const mode = process.env["SCRIPTC_BYTECOPY"];
-  if (mode !== "1" && mode !== "report" && mode !== "audit" && mode !== "plant" && mode !== "nobump") return report;
+  if (mode === "0" || (mode === undefined && process.env["SCRIPTC_CALLREUSE"] === "0")) return report;
+  // as the call reuse: a library is entered by its host
+  if (mod.lib !== undefined) return ["BYTECOPY off: a library build"];
   if (mod.embedded !== undefined) return ["BYTECOPY off: the program embeds modules for the engine"];
   const sites = findSites(mod);
   if (sites.length === 0) return ["BYTECOPY summary sites=0 writers=0"];

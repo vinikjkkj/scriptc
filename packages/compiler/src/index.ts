@@ -1670,7 +1670,7 @@ async function compileTracked(
     // ir/call-reuse.ts: a loop that makes the same call every few turns takes the earlier result (SCRIPTC_CALLREUSE=0 turns it off)
     const reuse = tapped("fe.callreuse", () => callReusePass(lowered.module!));
     if (process.env["SCRIPTC_CALLREUSE"] === "report") for (const l of reuse) process.stderr.write(`${l}\n`);
-    // ir/byte-copy.ts: off unless SCRIPTC_BYTECOPY says otherwise
+    // ir/byte-copy.ts: a writer call copies the bytes an earlier one wrote, on where the call reuse is (SCRIPTC_BYTECOPY=0 turns it off)
     const copies = tapped("fe.bytecopy", () => byteCopyPass(lowered.module!));
     if (process.env["SCRIPTC_BYTECOPY"] === "report" || process.env["SCRIPTC_BYTECOPY_STATS"] !== undefined) for (const l of copies) process.stderr.write(`${l}\n`);
     const validation = tapped("fe.validate", () => validateModule(lowered.module!));

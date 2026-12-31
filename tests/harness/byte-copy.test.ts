@@ -26,12 +26,13 @@ const NOT_REWRITTEN = new Set([
   "28567-bytecopy-short-width-local",
 ]);
 
-async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit" | "plant") {
+async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit" | "plant" | undefined) {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-"));
   const entry = join(corpus, row, "main.cjs");
   const saved = process.env["SCRIPTC_CACHE_DIR"];
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
-  process.env["SCRIPTC_BYTECOPY"] = mode;
+  // undefined: as shipped, the variable unset
+  if (mode !== undefined) process.env["SCRIPTC_BYTECOPY"] = mode;
   const binary = join(dir, exeName("m"));
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend });
@@ -66,13 +67,21 @@ describe("byte copy", () => {
     }
   });
   test.each(rows.flatMap((row) => (["c", "llvm"] as const).map((b) => [row, b] as const)))("byte copy %s on %s", async (row, backend) => {
-    const { ours, node, hit } = await run(row, backend, "1");
+    const { ours, node, hit } = await run(row, backend, undefined);
     expect(ours.stdout).toBe(node.stdout);
     expect(ours.status).toBe(node.status);
     if (mustHit.test(row)) expect(hit).toBeGreaterThan(0);
   });
   test.each(["c", "llvm"] as const)("byte control: a rewritten row built with the piece off is red, %s", async (backend) => {
     await expect(run("28561-bytecopy-hit-padded-parameters", backend, "0")).rejects.toThrow(/no counter line/);
+  });
+  test.each(["c", "llvm"] as const)("byte control: with the call reuse off the piece is off too, %s", async (backend) => {
+    process.env["SCRIPTC_CALLREUSE"] = "0";
+    try {
+      await expect(run("28561-bytecopy-hit-padded-parameters", backend, undefined)).rejects.toThrow(/no counter line/);
+    } finally {
+      delete process.env["SCRIPTC_CALLREUSE"];
+    }
   });
   test.each((["c", "llvm"] as const).flatMap((b) => rows.filter((r) => mustHit.test(r)).map((r) => [r, b] as const)))("byte audit %s on %s", async (row, backend) => {
     const clean = await run(row, backend, "audit");
