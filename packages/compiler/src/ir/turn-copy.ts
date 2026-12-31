@@ -184,7 +184,9 @@ export function turnCopyJudge(w: Walk, shape: NonNullable<Summary["shape"]>, sit
       if (!isNode(get) || get.kind !== "dynKeyGet") return skip(`the element is read by ${String(get?.kind)}`);
       const array = get["value"] as IrExpr;
       const arrayId = varOf(array);
-      const index = bare(get["key"]) as Node;
+      // the key of all[i] is the number i made a property key
+      let index = bare(get["key"]) as Node;
+      if (index.kind === "toString") index = bare(index["operand"]) as Node;
       const indexId = varOf(index);
       if (arrayId === null || indexId === null || arrayId.startsWith("%g.") || indexId.startsWith("%g.")) return skip(`the array is ${String((bare(array) as Node).kind)} ${String(arrayId)}, the index ${String(index.kind)} ${String(indexId)}`);
       const j: Judge = { elem: first["localId"] as string, index: indexId, receiver: null, receiverExpr: null, reads: new Set(), writers: new Set(), guards: [], site: -1, writes: 0 };
