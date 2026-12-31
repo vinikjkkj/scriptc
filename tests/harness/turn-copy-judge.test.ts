@@ -85,11 +85,15 @@ for (let i = 0; i < 40; i++) all.push(whole, real);
 
 // mysql2's first loop: unsigned is a member neither record has
 function toPacket(allParams) {
-  const packet = new Packet(Buffer.alloc(600));
+  const packet = new Packet(Buffer.alloc(1000));
   for (let i = 0; i < allParams.length; i++) {
     const parameter = allParams[i];
     packet.writeInt8(parameter.type);
     packet.writeInt8(parameter.unsigned ? 0x80 : 0);
+  }
+  for (let i = 0; i < allParams.length; i++) {
+    const parameter = allParams[i];
+    if (!parameter.isNull) parameter.writer.call(packet, parameter.value, parameter.byteLength);
   }
   return packet;
 }
@@ -110,7 +114,8 @@ show('getter');
 show('again');
 console.log(reads);
 `,
-    78,
+    // the types loop of the first call, then none; the values loop of all three
+    312,
   ],
   [
     "value",
@@ -122,7 +127,8 @@ show('true');
 delete Object.prototype.unsigned;
 show('gone');
 `,
-    78,
+    // the types loop before and after the member is there, the values loop of all four
+    468,
   ],
 ] as const;
 
