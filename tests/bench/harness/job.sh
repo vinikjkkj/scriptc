@@ -59,6 +59,7 @@ finish() {
     $BENCH_NODE -e 'const fs=require("fs");const t=fs.readFileSync(process.argv[1],"utf8").split("\n").map(l=>l.split(" "));const m=new Map(t.map(a=>[BigInt("0x"+(a[0]||"0")),a[2]]));const base=t.find(a=>a[2]==="scr_bc_set_table");if(base){const b=BigInt("0x"+base[0]);for(const x of fs.readFileSync(process.argv[2],"utf8").matchAll(/unk=(-?\d+):(\d+)/g))console.log("BCUNK",x[2],m.get(b+BigInt(x[1]))||x[1])}' "$BENCH_WORK/nm.txt" "$ART/bc.txt" | sort -u
   fi
   { echo '```'; printf '%s\n' "$lines"; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+  if [ -n "${SCRIPTC_BYTECOPY:-}" ]; then . "$BENCH_DIR/harness/bcgate.sh"; bc_gate "$SCRIPTC_BYTECOPY" "$ART/bc.txt" "$BENCH_WORK/result" || FAILED=1; fi
   [ "$st" != 0 ] && exit "$st"
   exit "$FAILED"
 }
