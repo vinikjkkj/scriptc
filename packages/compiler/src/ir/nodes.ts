@@ -4253,6 +4253,8 @@ export type IrLibFn =
   | "str.isAbsent"
   // The bytes of an earlier writer call copied (ir/byte-copy.ts, runtime scr_bytecopy.c).
   | "bc.new" | "bc.try" | "bc.keep"
+  // One pointer a turn (ir/turn-copy.ts, runtime scr_bytecopy.c).
+  | "tc.new" | "tc.find" | "tc.keep"
   // The reuse of an earlier call result (ir/call-reuse.ts, runtime scr_callreuse.c).
   | "cr.new" | "cr.begin" | "cr.arg" | "cr.obj" | "cr.field" | "cr.on" | "cr.find" | "cr.hit" | "cr.enter" | "cr.leave" | "cr.mark" | "cr.audit" | "cr.store" | "cr.end" | "cr.check" | "cr.door"
   /** The WHATWG base64 globals (scr_string.c), Node-global since v16.

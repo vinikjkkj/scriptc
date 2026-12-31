@@ -8010,6 +8010,10 @@ void scr_bc_set_table(const ScrBcFn *tab, size_t n, int mode);
 ScrDyn *scr_bc_new(ScrDyn *all, double min);
 double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDyn *self, ScrDyn *buf, ScrDyn *off);
 void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off);
+/* ONE POINTER A TURN (ir/turn-copy.ts). `bc` is the window of the loop's writer site, or the dyn undefined. */
+ScrDyn *scr_tc_new(double mode);
+double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *buf, ScrDyn *off);
+void scr_tc_keep(ScrDyn *win, ScrDyn *bc, ScrDyn *buf, ScrDyn *off, ScrStr *reads);
 
 /* scr_callreuse.c (linked and compiled only for a program with a rewritten loop). The entries of the table are the function bodies of the program that a reused callee may run: MARKS bodies bump the
  * epoch before anything off the list, PURE bodies write no capture (the captures named by `dynmask` must hold primitives). */

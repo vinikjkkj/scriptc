@@ -23,8 +23,9 @@
  * almost no copy, one that sends has hundreds and nearly all of them. */
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "./nodes.js";
 import { BOOL, DYN, F64, VOID } from "./nodes.js";
+import { turnCopyJudge, turnCopyRewrite } from "./turn-copy.js";
 
-type Node = Record<string, unknown> & { kind?: string; loc?: SrcLoc };
+export type Node = Record<string, unknown> & { kind?: string; loc?: SrcLoc };
 
 const isNode = (v: unknown): v is Node => v !== null && typeof v === "object" && !Array.isArray(v);
 const children = (n: Node): unknown[] => Object.entries(n).filter(([k]) => k !== "type" && k !== "loc").map(([, v]) => v);
@@ -49,10 +50,10 @@ const STORES: Record<string, { width: number | { arg: number }; args: number; li
 };
 
 /** Calls that only compute. Their operands come from parameters and captures, which the runtime holds to primitives. */
-const PURE = new Set(["dyn.toNumber", "dyn.numberOf", "dyn.add", "buffer.byteLenDyn", "dyn.lt", "dyn.gt", "dyn.le", "dyn.ge", "math.floor", "math.trunc"]);
+export const PURE = new Set(["dyn.toNumber", "dyn.numberOf", "dyn.add", "buffer.byteLenDyn", "dyn.lt", "dyn.gt", "dyn.le", "dyn.ge", "math.floor", "math.trunc"]);
 const PURE_KINDS = new Set(["numLit", "strLit", "boolLit", "unitLit", "bigLit", "bin", "unary", "logical", "ternary", "toBool", "dynFrom", "dynCheck", "dynTest", "dynScalarEq"]);
 
-interface Summary {
+export interface Summary {
   /** The receiver's class, its buffer field and its position field; null = the body writes nothing through them. */
   shape: { cls: string; buf: string; pos: string } | null;
   /** A store that may write fewer bytes than asked: the operands (parameters past the receiver) that are its string and its width. */
@@ -61,7 +62,7 @@ interface Summary {
   own: string | null;
 }
 
-interface Walk {
+export interface Walk {
   mod: IrModule;
   byName: ReadonlyMap<string, IrFunction>;
   memo: Map<string, Summary | string>;
@@ -92,7 +93,7 @@ function bodiesOf(w: Walk, cls: string, name: string): string[] {
 }
 
 /** Why the body of `fnName` is no accepted writer, or what it writes. `self` = its receiver parameter. */
-function summarize(w: Walk, fnName: string, self: string | null): Summary | string {
+export function summarize(w: Walk, fnName: string, self: string | null): Summary | string {
   const key = `${fnName}\u0001${self ?? ""}`;
   const had = w.memo.get(key);
   if (had !== undefined) return had;
@@ -341,7 +342,7 @@ interface Site {
 
 const LOOPS = new Set(["for", "forOf", "while", "doWhile"]);
 
-function lists(s: IrStmt): IrStmt[][] {
+export function lists(s: IrStmt): IrStmt[][] {
   switch (s.kind) {
     case "if":
       return s.else_ === null ? [s.then] : [s.then, s.else_];
@@ -363,7 +364,7 @@ function lists(s: IrStmt): IrStmt[][] {
 /** The local an operand is read from by a property name. */
 const readFrom = (e: unknown): string | null => (isNode(e) && e.kind === "dynKeyGet" ? varOf(e["value"]) : null);
 
-function siteCall(st: IrStmt): Node | null {
+export function siteCall(st: IrStmt): Node | null {
   if (st.kind !== "exprStmt") return null;
   const e = st.expr as unknown as Node;
   if (e.kind !== "dynInvoke" || e["method"] !== "call" || e["methodKey"] !== undefined) return null;
@@ -568,7 +569,10 @@ export function byteCopyPass(mod: IrModule): string[] {
   for (const s of sites) report.push(`BYTECOPY site in ${s.fn.name}`);
   if (mode === "report" || shape === null || accepted.length === 0 || refused !== null) return report;
   const min = Number(process.env["SCRIPTC_BYTECOPY_MIN"] ?? MIN_TURNS);
+  // judged on the loops as written; wrapped around them once their sites are rewritten
+  const turns = turnCopyJudge(w, shape, sites.map((s) => s.stmt), report);
   sites.forEach((site, i) => rewrite(mod, site, i, shape!, min));
+  turnCopyRewrite(mod, shape, turns);
   mod.byteCopy = { fns: accepted, mode: mode === "audit" ? 1 : mode === "plant" ? 2 : mode === "nobump" ? 3 : 0 };
   return report;
 }

@@ -30,6 +30,8 @@ typedef struct {
   size_t at;
   uint32_t next, run, pending;
   int32_t audit_way; /* audit: the way this turn hit, -1 none */
+  /* for the turn copy: the turn ran a call nothing vouches for; the turn was answered by a recorded value */
+  uint8_t dirty, vhit;
 } BcState;
 
 static const ScrBcFn *bc_fns;
@@ -47,6 +49,8 @@ static unsigned long long bc_no[BC_REASONS];
 #define BC_UNK 16
 static const void *bc_unk[BC_UNK];
 static unsigned long long bc_unk_n[BC_UNK];
+
+static unsigned long long tc_n_turn, tc_n_hit, tc_n_keep, tc_n_flush, tc_n_off, tc_n_compared, tc_n_vhit;
 
 static void bc_unknown(const void *fn) {
   for (int i = 0; i < BC_UNK; i++) {
@@ -67,6 +71,9 @@ static void bc_stats(void) {
   for (int i = 0; i < BC_UNK && bc_unk[i] != NULL; i++)
     fprintf(o, " unk=%lld:%llu", (long long)((intptr_t)bc_unk[i] - (intptr_t)&scr_bc_set_table), bc_unk_n[i]);
   fputc('\n', o);
+  if (tc_n_turn != 0)
+    fprintf(o, "scriptc turncopy: turn=%llu hit=%llu keep=%llu flush=%llu off=%llu compared=%llu valuehit=%llu\n", tc_n_turn, tc_n_hit, tc_n_keep, tc_n_flush, tc_n_off,
+            tc_n_compared, tc_n_vhit);
   if (o != stderr) fclose(o);
 }
 
@@ -189,6 +196,8 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
   BcState *s = bc_state(win);
   s->pending = 0;
   s->audit_way = -1;
+  s->dirty = 1;
+  s->vhit = 0;
   if (s->run >= BC_GIVE_UP) return -1.0;
   /* a counted build of a server that is killed still leaves its counters */
   if ((++bc_n_try & 4095u) == 0 && bc_stats_to != NULL) bc_stats();
@@ -242,6 +251,7 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
     if (k->vkind == SCR_DYN_STR && !scr_str_eq_marker(win->v.arr.items[2u + 2u * i]->v.str, value->v.str)) continue;
     if (at + w->n > y->len) break;
     s->run = 0;
+    s->vhit = 1;
     bc_n_hit++;
     if (bc_mode == 1 || bc_mode == 2) { /* audit: the call is made, scr_bc_keep compares */
       s->audit_way = (int32_t)i;
@@ -253,6 +263,7 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
 #ifdef SCR_CALLREUSE
     if (bc_mode != 3) scr_cr_epoch++; /* the call not made wrote the buffer and the position: what its mark would have done */
 #endif
+    s->dirty = 0;
     return (double)(at + w->n);
   }
   if (++s->run == BC_GIVE_UP) bc_n_off++;
@@ -277,6 +288,7 @@ void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off) {
       fprintf(stderr, "scriptc bytecopy audit: a copied turn differs from the call (position %zu, %u bytes)\n", s->at, w->n);
       abort();
     }
+    s->dirty = 0;
     return;
   }
   if (!s->pending) return;
@@ -285,6 +297,7 @@ void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off) {
     bc_no[BC_THREW]++;
     return;
   }
+  s->dirty = 0;
   if (end - s->at > BC_MAX) {
     bc_no[BC_LONG]++;
     return;
@@ -300,4 +313,159 @@ void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off) {
   bc_set(win, 1u + 2u * i, win->v.arr.items[1u + 2u * BC_WAYS]);
   bc_set(win, 2u + 2u * i, win->v.arr.items[2u + 2u * BC_WAYS]);
   bc_n_keep++;
+}
+
+/* ONE POINTER A TURN (ir/turn-copy.ts). The body of the loop reads one element of an array and only appends bytes that are a function of it,
+ * so the same element object as P turns ago means the same bytes. An entry is where those bytes are in the buffer. Any turn that ran something
+ * nothing vouches for empties the window: it may have written a record. */
+#define TC_WAYS 8u
+
+typedef struct {
+  const ScrDyn *elem; /* alive as long as the array holds it, and no vouched turn writes the array: not retained */
+  size_t at, n;
+} TcTurn;
+
+typedef struct {
+  TcTurn ring[TC_WAYS];
+  const ScrBytes *dest; /* the buffer the entries are in */
+  uint32_t t, filled, last, run, off;
+  int mode; /* 0 copy, 1 audit, 2 audit with every record planted */
+  /* the turn in flight */
+  const ScrDyn *elem;
+  const ScrBytes *buf;
+  size_t at;
+  int32_t expect; /* audit: the entry this turn hit, -1 none */
+} TcState;
+
+static TcState *tc_state(const ScrDyn *w) { return (TcState *)(void *)w->v.arr.items[0]->v.bytes->data; }
+
+ScrDyn *scr_tc_new(double mode) {
+  ScrDyn *w = scr_dyn_new_arr();
+  ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(TcState));
+  scr_dyn_arr_push(w, scr_dyn_new_bytes_ref(b));
+  scr_bytes_release(b);
+  TcState *s = tc_state(w);
+  memset(s, 0, sizeof(TcState));
+  s->mode = (int)mode;
+  s->expect = -1;
+  return w;
+}
+
+/* The turn reads arr[index] and appends at `off` in `buf`. Answers the position after the copy, or -1: run the body. */
+double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *buf, ScrDyn *off) {
+  TcState *s = tc_state(win);
+  BcState *values = bc->kind == SCR_DYN_ARR ? bc_state(bc) : NULL;
+  if (values != NULL) values->dirty = values->vhit = 0;
+  s->elem = NULL;
+  s->expect = -1;
+  if (s->off) return -1.0;
+  if ((++tc_n_turn & 4095u) == 0 && bc_stats_to != NULL) bc_stats();
+  ScrBytes *y;
+  size_t at;
+  if (arr->kind != SCR_DYN_ARR || arr->v.arr.ext != NULL || !(index >= 0 && index < (double)arr->v.arr.len && (double)(uint32_t)index == index) || !bc_dest(buf, off, &y, &at)) {
+    s->filled = 0;
+    return -1.0;
+  }
+  const ScrDyn *elem = arr->v.arr.items[(uint32_t)index];
+  if (elem == NULL || elem->kind != SCR_DYN_OBJ) return -1.0;
+  s->elem = elem;
+  s->buf = y;
+  s->at = at;
+  if (s->filled != 0 && s->dest == y) {
+    /* the last distance that hit first, then 1..8 */
+    for (uint32_t k = 0; k <= TC_WAYS; k++) {
+      const uint32_t p = k == 0 ? s->last : k;
+      if (p == 0 || p > s->filled) continue;
+      const uint32_t i = (s->t - p) % TC_WAYS;
+      const TcTurn *e = &s->ring[i];
+      if (e->elem != elem) continue;
+      if (at < e->at + e->n || at + e->n > y->len) break;
+      s->last = p;
+      s->run = 0;
+      tc_n_hit++;
+      /* a value window that sees only the misses would give up on a loop that repeats */
+      if (values != NULL) values->run = 0;
+      if (s->mode != 0) {
+        s->expect = (int32_t)i;
+        return -1.0;
+      }
+      if (e->n != 0) {
+        memcpy((uint8_t *)y->data + at, (const uint8_t *)y->data + e->at, e->n);
+#ifdef SCR_CALLREUSE
+        scr_cr_epoch++; /* the writes not made: what their marks would have done */
+#endif
+      }
+      TcTurn *to = &s->ring[s->t % TC_WAYS];
+      const size_t n = e->n;
+      to->elem = elem;
+      to->at = at;
+      to->n = n;
+      s->t++;
+      if (s->filled < TC_WAYS) s->filled++;
+      return (double)(at + n);
+    }
+  }
+  if (++s->run == BC_GIVE_UP) {
+    s->off = 1;
+    tc_n_off++;
+  }
+  return -1.0;
+}
+
+/* Every name in `reads` (comma separated, a leading * admits a function) is an own data member holding a primitive, of a plain object. */
+static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
+  if (d->static_copy || d->v.obj.ext != NULL) return false;
+  const char *p = reads->data, *end = p + reads->len;
+  while (p < end) {
+    const bool fn = *p == '*';
+    if (fn) p++;
+    const char *q = p;
+    while (q < end && *q != ',') q++;
+    const ScrDyn *m = scr_dyn_obj_get(d, p, (size_t)(q - p));
+    if (m == NULL) return false;
+    uint8_t kind;
+    uint64_t bits;
+    if (!bc_operand(m, &kind, &bits) && !(fn && m->kind == SCR_DYN_FUNC)) return false;
+    p = q + 1;
+  }
+  return true;
+}
+
+/* The body of a turn scr_tc_find declined returned: record what it wrote, or empty the window. */
+void scr_tc_keep(ScrDyn *win, ScrDyn *bc, ScrDyn *buf, ScrDyn *off, ScrStr *reads) {
+  TcState *s = tc_state(win);
+  if (s->off && s->expect < 0) return;
+  const BcState *values = bc->kind == SCR_DYN_ARR ? bc_state(bc) : NULL;
+  ScrBytes *y;
+  size_t end;
+  const bool clean = s->elem != NULL && (values == NULL || !values->dirty) && bc_dest(buf, off, &y, &end) && y == s->buf && end >= s->at && tc_shape(s->elem, reads);
+  if (s->expect >= 0) { /* audit: the body ran on a turn a copy would have answered */
+    const TcTurn *e = &s->ring[s->expect];
+    s->expect = -1;
+    tc_n_compared++;
+    bool same = clean && end - s->at == e->n;
+    if (same && e->n != 0) {
+      const uint8_t *now = (const uint8_t *)y->data + s->at, *was = (const uint8_t *)y->data + e->at;
+      same = now[0] == (uint8_t)(was[0] ^ (s->mode == 2 ? 1u : 0u)) && memcmp(now + 1, was + 1, e->n - 1) == 0;
+    }
+    if (!same) {
+      fprintf(stderr, "scriptc turncopy audit: a copied turn differs from the body (position %zu, %zu bytes)\n", s->at, e->n);
+      abort();
+    }
+  }
+  if (!clean) {
+    if (s->filled != 0) tc_n_flush++;
+    s->filled = 0;
+    return;
+  }
+  if (values != NULL && values->vhit) tc_n_vhit++;
+  if (s->dest != y) s->filled = 0;
+  s->dest = y;
+  TcTurn *to = &s->ring[s->t % TC_WAYS];
+  to->elem = s->elem;
+  to->at = s->at;
+  to->n = end - s->at;
+  s->t++;
+  if (s->filled < TC_WAYS) s->filled++;
+  tc_n_keep++;
 }

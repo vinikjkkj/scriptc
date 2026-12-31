@@ -1672,7 +1672,7 @@ async function compileTracked(
     if (process.env["SCRIPTC_CALLREUSE"] === "report") for (const l of reuse) process.stderr.write(`${l}\n`);
     // ir/byte-copy.ts: a writer call copies the bytes an earlier one wrote, on where the call reuse is (SCRIPTC_BYTECOPY=0 turns it off)
     const copies = tapped("fe.bytecopy", () => byteCopyPass(lowered.module!));
-    if (process.env["SCRIPTC_BYTECOPY"] === "report" || process.env["SCRIPTC_BYTECOPY_STATS"] !== undefined) for (const l of copies) process.stderr.write(`${l}\n`);
+    if (process.env["SCRIPTC_BYTECOPY"] === "report" || process.env["SCRIPTC_TURNCOPY"] === "report" || process.env["SCRIPTC_BYTECOPY_STATS"] !== undefined) for (const l of copies) process.stderr.write(`${l}\n`);
     const validation = tapped("fe.validate", () => validateModule(lowered.module!));
     if (validation.length > 0) {
       return fail(validation.map((v) => iceDiag(v.message, v.loc)));
