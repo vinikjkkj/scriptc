@@ -23378,6 +23378,26 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28810-a-hole-read-out-of-an-untyped-array-is-an-ordinary-undefined.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28810-a-hole-read-out-of-an-untyped-array-is-an-ordinary-undefined.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28811-turncopy-writer-name-with-a-comma/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28811-turncopy-writer-name-with-a-comma/writers.cjs",
+    "<repo>/tests/corpus/28811-turncopy-writer-name-with-a-comma/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28812-turncopy-member-of-the-empty-name/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28812-turncopy-member-of-the-empty-name/writers.cjs",
+    "<repo>/tests/corpus/28812-turncopy-member-of-the-empty-name/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2882-process-getuid-and-warning-throws.js": {
    "order": [
     "<repo>/tests/corpus/2882-process-getuid-and-warning-throws.js"
