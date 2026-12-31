@@ -1,0 +1,4 @@
+tests/corpus/26600-crypto-mlkem-der-and-kem.ts
+tests/corpus/28600-turncopy-element-is-the-packet
+tests/corpus/28601-turncopy-element-is-the-buffer
+tests/corpus/28602-turncopy-packed-numbers
