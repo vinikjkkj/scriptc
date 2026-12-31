@@ -36,9 +36,9 @@ else:
     m=re.search(r'(  (%\w+) = call ptr @scr_closure_new\(ptr @(sc_f__x25_fn_\w+_0), i64 1\)\n(?:  [^\n]*\n){5})(  %\w+ = call ptr @sc_dfb_\w+\(ptr \2,[^\n]*\n(?:  [^\n]*\n){2}  %\w+ = call ptr @scr_dyn_invoke\(ptr (%\w+),[^\n]*\n)',f); assert m,'site'
     assert len(re.findall(re.escape(m[3]),m[0]))==1
     clo,fn,recv=m[2],m[3],m[5]
-    k=re.search(r'exc\.k\d+:\n  call void @scr_dyn_release\(ptr (%\w+)\)\n  call void @scr_dyn_release\(ptr '+recv+r'\)\n  call void @scr_closure_release\(ptr '+clo+r'\)\n(?:  [^\n]*\n){2}  br label %([\w.]+)\n',f[m.end():]); assert k,'exit'
+    k=re.search(r'exc\.k\d+:\n  call void @scr_dyn_release\(ptr (%\w+)\)\n  call void @scr_dyn_release\(ptr '+recv+r'\)\n  call void @scr_closure_release\(ptr '+clo+r'\)\n(?:  [^\n]*\n){2}  br label %([\w.]+)(?=\n)',f[m.end():]); assert k,'exit'
     other,join=k[1],k[2]
-    u=re.findall(r'\n([\w.]+):\n  call void @scr_dyn_release\(ptr %\w+\)\n  br label %([\w.]+)\n',f[m.end():m.end()+k.start()]); assert len(u)>=2,u
+    u=re.findall(r'\n([\w.]+):\n  call void @scr_dyn_release\(ptr %\w+\)\n  br label %([\w.]+)(?=\n)',f[m.end():m.end()+k.start()]); assert len(u)>=2,u
     err=u[1][1]
     new=m[1]+f'''  %lab0 = call zeroext i1 @scr_lab_fe(ptr {recv}, ptr {clo}, ptr @{fn})
   br i1 %lab0, label %lab.fast, label %lab.slow
