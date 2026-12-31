@@ -546,3 +546,152 @@ void scr_tc_reached(ScrDyn *win) {
 void scr_tc_empty(ScrDyn *win) {
   if (win->kind == SCR_DYN_ARR) tc_flush(tc_state(win));
 }
+
+/* ONE ADDITION A TURN (ir/turn-sum.ts). The whole effect of a turn is at most one addition of a number that is a function of the element, so a
+ * record per element object answers it: does it add, and what. The records last one activation of the loop, in which no code of the program
+ * runs: a turn that could run some (a record that is not plain data, an operand that is not a number) empties them. */
+typedef struct {
+  const ScrDyn *elem; /* alive as long as the array holds it: not retained */
+  uint64_t bits;      /* the addend */
+  uint8_t adds;
+} TsTurn;
+
+typedef struct {
+  TsTurn ring[TC_WAYS];
+  uint32_t t, filled, run, off;
+  int mode; /* 0 replay, 1 audit, 2 audit with every record planted */
+  const ScrDyn *elem; /* the turn in flight, NULL: record nothing */
+  int32_t expect;     /* audit: the record this turn hit, -1 none */
+  double addend;
+} TsState;
+
+static unsigned long long ts_n_turn, ts_n_hit, ts_n_keep, ts_n_flush, ts_n_off, ts_n_compared;
+enum { TS_ARRAY, TS_ELEM, TS_SHAPE, TS_ADDEND, TS_REASONS };
+static const char *const ts_reason[TS_REASONS] = {"array", "elem", "shape", "addend"};
+static unsigned long long ts_no[TS_REASONS];
+static const char *ts_stats_to;
+
+static void ts_stats(void) {
+  FILE *o = strpbrk(ts_stats_to, "/\\") == NULL ? stderr : fopen(ts_stats_to, "a");
+  if (o == NULL) return;
+  fprintf(o, "scriptc turnsum: turn=%llu hit=%llu keep=%llu flush=%llu off=%llu compared=%llu", ts_n_turn, ts_n_hit, ts_n_keep, ts_n_flush, ts_n_off, ts_n_compared);
+  for (int i = 0; i < TS_REASONS; i++) fprintf(o, " %s=%llu", ts_reason[i], ts_no[i]);
+  fputc('\n', o);
+  if (o != stderr) fclose(o);
+}
+
+static TsState *ts_state(const ScrDyn *w) { return (TsState *)(void *)w->v.arr.items[0]->v.bytes->data; }
+
+static void ts_empty(TsState *s) {
+  if (s->filled != 0) ts_n_flush++;
+  s->filled = 0;
+  s->t = 0;
+  s->elem = NULL;
+  s->expect = -1;
+}
+
+/* `all` and `min` as for scr_bc_new. */
+ScrDyn *scr_ts_new(double mode, ScrDyn *all, double min) {
+  static bool asked;
+  if (!asked) {
+    asked = true;
+    ts_stats_to = getenv("SCRIPTC_BYTECOPY_STATS");
+    if (ts_stats_to != NULL) atexit(ts_stats);
+  }
+  if (bc_short(all, min)) return scr_dyn_retain(scr_dyn_undefined());
+  ScrDyn *w = scr_dyn_new_arr();
+  ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(TsState));
+  scr_dyn_arr_push(w, scr_dyn_new_bytes_ref(b));
+  scr_bytes_release(b);
+  TsState *s = ts_state(w);
+  memset(s, 0, sizeof(TsState));
+  s->mode = (int)mode;
+  s->expect = -1;
+  return w;
+}
+
+/* The turn reads arr[index]. Answers 0: run the body; 1: the turn does nothing; 2: it adds scr_ts_addend. */
+double scr_ts_find(ScrDyn *win, ScrDyn *arr, double index, ScrStr *reads) {
+  if (win->kind != SCR_DYN_ARR) return 0;
+  TsState *s = ts_state(win);
+  s->elem = NULL;
+  s->expect = -1;
+  if (s->off) return 0;
+  /* a counted build of a server that is killed still leaves its counters */
+  if ((++ts_n_turn & 4095u) == 0 && ts_stats_to != NULL) ts_stats();
+  const bool plain = arr->kind == SCR_DYN_ARR && arr->v.arr.ext == NULL && index >= 0 && index < (double)arr->v.arr.len && (double)(uint32_t)index == index;
+  const ScrDyn *elem = plain ? arr->v.arr.items[(uint32_t)index] : NULL;
+  if (elem == NULL || elem->kind != SCR_DYN_OBJ) {
+    ts_no[plain ? TS_ELEM : TS_ARRAY]++;
+    ts_empty(s);
+    return 0;
+  }
+  for (uint32_t i = 0; i < s->filled; i++) {
+    const TsTurn *e = &s->ring[i];
+    if (e->elem != elem) continue;
+    s->run = 0;
+    ts_n_hit++;
+    if (s->mode != 0) {
+      s->elem = elem;
+      s->expect = (int32_t)i;
+      return 0;
+    }
+    if (!e->adds) return 1;
+    memcpy(&s->addend, &e->bits, 8);
+    return 2;
+  }
+  if (++s->run == BC_GIVE_UP) {
+    s->off = 1;
+    ts_n_off++;
+  }
+  /* before the body: a record that is not plain data may run code of the program when it is read */
+  if (!tc_shape(elem, reads)) {
+    ts_no[TS_SHAPE]++;
+    ts_empty(s);
+    return 0;
+  }
+  s->elem = elem;
+  return 0;
+}
+
+double scr_ts_addend(ScrDyn *win) { return win->kind == SCR_DYN_ARR ? ts_state(win)->addend : 0; }
+
+/* The body of a turn scr_ts_find declined returned. */
+void scr_ts_keep(ScrDyn *win, double added, ScrDyn *value) {
+  if (win->kind != SCR_DYN_ARR) return;
+  TsState *s = ts_state(win);
+  if (s->elem == NULL) return;
+  const uint8_t adds = added != 0;
+  const bool number = !adds || value->kind == SCR_DYN_NUM;
+  uint64_t bits = 0;
+  if (adds && number) memcpy(&bits, &value->v.num, 8);
+  if (s->expect >= 0) { /* audit: the body ran on a turn a record would have answered */
+    const TsTurn *e = &s->ring[s->expect];
+    s->expect = -1;
+    s->elem = NULL;
+    ts_n_compared++;
+    if (!number || adds != e->adds || (adds && bits != (e->bits ^ (s->mode == 2 ? 1u : 0u)))) {
+      fprintf(stderr, "scriptc turnsum audit: a replayed turn differs from the body\n");
+      abort();
+    }
+    return;
+  }
+  if (!number) {
+    ts_no[TS_ADDEND]++;
+    s->elem = NULL;
+    return;
+  }
+  TsTurn *to = &s->ring[s->t % TC_WAYS];
+  to->elem = s->elem;
+  to->bits = bits;
+  to->adds = adds;
+  s->t++;
+  if (s->filled < TC_WAYS) s->filled++;
+  ts_n_keep++;
+  s->elem = NULL;
+}
+
+/* An operand of the loop is not a number: the turn may do anything. */
+void scr_ts_flush(ScrDyn *win) {
+  if (win->kind == SCR_DYN_ARR) ts_empty(ts_state(win));
+}

@@ -1631,6 +1631,8 @@ export interface IrModule {
   leanThunks?: IrLeanThunk[];
   /** Filled by callReusePass, only when a loop was rewritten: the closure bodies the pass marked (flags 1) and the ones whose second run equals
    * their first (flags 2; `dynmask` names the captures that must hold primitives). Both backends emit it as the runtime's table. */
+  /** A loop was rewritten to add what an earlier turn added (ir/turn-sum.ts). */
+  turnSum?: boolean;
   byteCopy?: { fns: { name: string; own: string | null; flags: number }[]; mode: 0 | 1 | 2 | 3 };
   callReuse?: { fns: { name: string; flags: number; dynmask: number }[]; unmarkedTwins: string[]; audit: 0 | 1 | 2 };
   /** Bumped on any breaking IR change; serialize.ts refuses mismatches. */
@@ -4255,6 +4257,7 @@ export type IrLibFn =
   | "bc.new" | "bc.try" | "bc.keep"
   // One pointer a turn (ir/turn-copy.ts, runtime scr_bytecopy.c).
   | "tc.new" | "tc.find" | "tc.keep" | "tc.site" | "tc.flush"
+  | "tsum.new" | "tsum.find" | "tsum.addend" | "tsum.keep" | "tsum.flush"
   // The reuse of an earlier call result (ir/call-reuse.ts, runtime scr_callreuse.c).
   | "cr.new" | "cr.begin" | "cr.arg" | "cr.obj" | "cr.field" | "cr.on" | "cr.find" | "cr.hit" | "cr.enter" | "cr.leave" | "cr.mark" | "cr.audit" | "cr.store" | "cr.end" | "cr.check" | "cr.door"
   /** The WHATWG base64 globals (scr_string.c), Node-global since v16.

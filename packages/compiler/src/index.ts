@@ -42,6 +42,7 @@ import { leanRecordParamsPass } from "./ir/lean-record-params.js";
 import { sinkLiteralPass } from "./ir/sink-literal.js";
 import { callReusePass } from "./ir/call-reuse.js";
 import { byteCopyPass } from "./ir/byte-copy.js";
+import { turnSumPass } from "./ir/turn-sum.js";
 import { deadInitPass } from "./ir/dead-init.js";
 import { lazyInitPass } from "./ir/lazy-init.js";
 import { narrowSlotPass, reportNarrowScope } from "./ir/narrow-slot.js";
@@ -1166,7 +1167,7 @@ function programNativeFeatures(
     wrapWatch: moduleUsesWrapWatch(mod),
     // The link switch for scr_callreuse.c: a loop was rewritten to reuse a call result (ir/call-reuse.ts).
     callReuse: mod.callReuse !== undefined,
-    byteCopy: mod.byteCopy !== undefined,
+    byteCopy: mod.byteCopy !== undefined || mod.turnSum === true,
     eeShared: moduleUsesEmitterFork(mod),
     inspColors: moduleUsesInspColors(mod),
     fntext: moduleUsesFnText(mod),
@@ -1673,6 +1674,9 @@ async function compileTracked(
     // ir/byte-copy.ts: a writer call copies the bytes an earlier one wrote, on where the call reuse is (SCRIPTC_BYTECOPY=0 turns it off)
     const copies = tapped("fe.bytecopy", () => byteCopyPass(lowered.module!));
     if (process.env["SCRIPTC_BYTECOPY"] === "report" || process.env["SCRIPTC_TURNCOPY"] === "report" || process.env["SCRIPTC_BYTECOPY_STATS"] !== undefined) for (const l of copies) process.stderr.write(`${l}\n`);
+    // ir/turn-sum.ts: a loop that only adds replays the addition of an earlier turn over the same object (SCRIPTC_TURNSUM=1; off by default)
+    const sums = tapped("fe.turnsum", () => turnSumPass(lowered.module!));
+    if (process.env["SCRIPTC_TURNSUM"] === "report" || process.env["SCRIPTC_BYTECOPY_STATS"] !== undefined) for (const l of sums) process.stderr.write(`${l}\n`);
     const validation = tapped("fe.validate", () => validateModule(lowered.module!));
     if (validation.length > 0) {
       return fail(validation.map((v) => iceDiag(v.message, v.loc)));
