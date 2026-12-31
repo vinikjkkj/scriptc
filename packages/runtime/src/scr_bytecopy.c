@@ -427,7 +427,9 @@ double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *b
   return -1.0;
 }
 
-/* Every name in `reads` (comma separated, a leading * admits a function) is an own data member holding a primitive, of a plain object. */
+/* Every name in `reads` (comma separated, a leading * admits a function) reads from a plain object with no effect and the same every time: an own
+ * data member holding a primitive, or no member at all. With no ext there is no chain and no hidden table, so a miss answers undefined without
+ * running anything; `constructor` is the one name a miss still answers, and a missing function would be called. */
 static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
   if (d->static_copy || d->v.obj.ext != NULL) return false;
   const char *p = reads->data, *end = p + reads->len;
@@ -437,10 +439,13 @@ static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
     const char *q = p;
     while (q < end && *q != ',') q++;
     const ScrDyn *m = scr_dyn_obj_get(d, p, (size_t)(q - p));
-    if (m == NULL) return false;
     uint8_t kind;
     uint64_t bits;
-    if (!bc_operand(m, &kind, &bits) && !(fn && m->kind == SCR_DYN_FUNC)) return false;
+    if (m == NULL) {
+      if (fn || (q - p == 11 && memcmp(p, "constructor", 11) == 0)) return false;
+    } else if (!bc_operand(m, &kind, &bits) && !(fn && m->kind == SCR_DYN_FUNC)) {
+      return false;
+    }
     p = q + 1;
   }
   return true;
