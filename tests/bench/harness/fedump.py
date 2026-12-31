@@ -46,5 +46,6 @@ def dump(pat,cap):
                 for i in sorted(want): print(f'  {i}: {body[i][:220]}')
             else:
                 for l in body: print('  '+l[:220])
-dump(r'fn_i4awza_0',400)
-dump(r'm450_BaseConnection_execute_x25_0_x25_ns$',150)
+for m in ('map','some','filter','find'):
+    print(f'NAMES {m}: '+' '.join(sorted(re.sub(r'^sc_(f|cr|mc|cm|g)_(_x25_)*','',k)[:60] for k in per[m])))
+dump(r'm450_BaseConnection_execute_x25_0_x25_ns\$b$',150)
