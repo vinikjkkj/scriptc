@@ -15,7 +15,7 @@ const MINIMA = ["0", null] as const; // every loop with a window, and the shippe
 const COPIED = [
   ["28630-turncopy-mysql2-loops-must-hit", 819],
   ["28631-turncopy-mysql2-loops-fresh-records-between", 960],
-  ["28632-turncopy-mysql2-loops-periods-one-to-nine", 368],
+  ["28632-turncopy-mysql2-loops-periods-one-to-nine", 735],
   // six activations of 120 turns, all but the first period of three of each
   ["28634-turncopy-record-without-a-member", 702],
 ] as const;
@@ -163,8 +163,8 @@ describe("turn copy of a short array", () => {
 // trap rows that reach their own rule (28621-28623): the turns copied, and the turns refused under the counter of that rule
 const REFUSED = [
   ["28621-turncopy-inherited-getter-on-a-plain-element", 72, "shape", 72],
-  ["28622-turncopy-element-changed-by-one-writer-of-many", 96, "writer", 24],
-  ["28623-turncopy-buffer-swapped-by-one-writer-of-many", 96, "writer", 24],
+  ["28622-turncopy-element-changed-by-one-writer-of-many", 192, "writer", 48],
+  ["28623-turncopy-buffer-swapped-by-one-writer-of-many", 192, "writer", 48],
 ] as const;
 
 describe.each(MINIMA)("turn copy trap rows, minimum %s", (min) => {

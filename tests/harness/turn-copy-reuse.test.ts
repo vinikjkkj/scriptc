@@ -46,7 +46,7 @@ function execute(values) {
 }
 const period = ['ab', 4, '', 5];
 const values = [];
-for (let i = 0; i < 48; i++) values.push(period[i % period.length]);
+for (let i = 0; i < 96; i++) values.push(period[i % period.length]);
 for (let r = 0; r < 3; r++) execute(values);
 `;
 
