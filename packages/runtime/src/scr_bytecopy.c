@@ -241,6 +241,9 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
       return -1.0;
     }
     memcpy((uint8_t *)y->data + at, w->bytes, w->n);
+#ifdef SCR_CALLREUSE
+    scr_cr_epoch++; /* the call not made wrote the buffer and the position: what its mark would have done */
+#endif
     return (double)(at + w->n);
   }
   if (++s->run == BC_GIVE_UP) bc_n_off++;
