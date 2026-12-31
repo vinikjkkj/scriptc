@@ -6945,6 +6945,7 @@ typedef struct ScrDynProtoOps {
 #endif
 } ScrDynProtoOps;
 extern const ScrDynProtoOps *scr_dyn_proto_ops;
+extern ScrDyn *scr_dyn_object_proto_named;
 void scr_dyn_make_immortal(ScrDyn *d);
 bool scr_dyn_key_is_index(const char *key, size_t len, double *out);
 /* The two above chosen at RUN TIME — the record->dyn walker's constructor
