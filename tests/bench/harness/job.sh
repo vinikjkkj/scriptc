@@ -22,6 +22,8 @@ for _p in "${_kv[@]}"; do
 done
 cli_of() { if [ "$1" = cand ]; then echo "$WT_DIR/packages/cli/dist/main.js"; else echo "$WT_BASE_DIR/packages/cli/dist/main.js"; fi; }
 sides=(base cand); [ -z "${WT_BASE_DIR:-}" ] && sides=(cand)
+# LAB (turn copy): CEMIT2=1 compares the emitted program of base and candidate; nothing is run
+if [ -n "${CEMIT2:-}" ]; then bash "$BENCH_DIR/harness/cemit.sh" "$program"; exit $?; fi
 summary() { # <result-dir>
   { echo "### $program ($BACKEND, layout=$LAYOUT)"; echo "candidate \`$(cat "$GITHUB_WORKSPACE/wt.sha" 2>/dev/null)\`$( [ -f "$GITHUB_WORKSPACE/wt-base.sha" ] && echo " base \`$(cat "$GITHUB_WORKSPACE/wt-base.sha")\`")"; echo; cat "$1/summary.md"; echo; echo '```'; cat "$BENCH_WORK"/out/*/build-summary.txt 2>/dev/null; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
 }
