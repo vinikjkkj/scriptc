@@ -36,7 +36,7 @@ static const ScrBcFn *bc_fns;
 static size_t bc_nfns;
 /* 3: copy without moving the reuse epoch, the control of that move. 0 copy, 1 audit: a hit still makes the call and the two byte runs are compared, 2 the same with one wrong byte planted */
 static int bc_mode;
-static unsigned long long bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared;
+static unsigned long long bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared, bc_n_short;
 static const char *bc_stats_to;
 /* why a turn that was looked at could not be a key, or was not recorded */
 enum { BC_NOT_FN, BC_ADAPTER, BC_PROPS, BC_UNKNOWN, BC_OPERAND, BC_LIMITED, BC_CAPTURE, BC_OWN, BC_DEST, BC_THREW, BC_LONG, BC_REASONS };
@@ -62,7 +62,7 @@ static void bc_stats(void) {
   /* a path holds a separator of either kind: a Windows one may have no '/' at all */
   FILE *o = strpbrk(bc_stats_to, "/\\") == NULL ? stderr : fopen(bc_stats_to, "a");
   if (o == NULL) return;
-  fprintf(o, "scriptc bytecopy: try=%llu hit=%llu keep=%llu off=%llu compared=%llu state=%zu", bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared, sizeof(BcState));
+  fprintf(o, "scriptc bytecopy: try=%llu hit=%llu keep=%llu off=%llu compared=%llu short=%llu state=%zu", bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared, bc_n_short, sizeof(BcState));
   for (int i = 0; i < BC_REASONS; i++) fprintf(o, " %s=%llu", bc_reason[i], bc_no[i]);
   for (int i = 0; i < BC_UNK && bc_unk[i] != NULL; i++)
     fprintf(o, " unk=%lld:%llu", (long long)((intptr_t)bc_unk[i] - (intptr_t)&scr_bc_set_table), bc_unk_n[i]);
@@ -86,7 +86,13 @@ static void bc_set(ScrDyn *w, size_t i, ScrDyn *v) {
   scr_dyn_release(old);
 }
 
-ScrDyn *scr_bc_new(void) {
+/* `all` is what the loop indexes, `min` the fewest elements worth a window: a shorter loop gets none and makes its calls as written. Read at
+ * each entry, nothing carried from one to the next. Anything that is no array gets a window. */
+ScrDyn *scr_bc_new(ScrDyn *all, double min) {
+  if (all->kind == SCR_DYN_ARR && (double)all->v.arr.len < min) {
+    bc_n_short++;
+    return scr_dyn_retain(scr_dyn_undefined());
+  }
   ScrDyn *w = scr_dyn_new_arr();
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(BcState));
   scr_dyn_arr_push(w, scr_dyn_new_bytes_ref(b));

@@ -4905,7 +4905,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_str_is_absent(${arg(0)})`);
           // The bytes of an earlier writer call copied (ir/byte-copy.ts). Operands borrowed.
           case "bc.new":
-            return finish(`scr_bc_new()`);
+            return finish(`scr_bc_new(${args.map((a) => a.name).join(", ")})`);
           case "bc.try":
             return finish(`scr_bc_try(${args.map((a) => a.name).join(", ")})`);
           case "bc.keep":
