@@ -1,0 +1,4 @@
+// One part of idle-hold-suite.ts: vitest runs one file in one worker, and CI shards by file.
+import { define } from "./idle-hold-suite.js";
+
+define(["llvm"]);

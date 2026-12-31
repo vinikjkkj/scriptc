@@ -64,9 +64,9 @@ async function build(id: string, name: string, backend: "c" | "llvm", flags: str
   }
 }
 
-export function declare(backends: readonly ("c" | "llvm")[], what: "rows" | "controls"): void {
+export function declare(backends: readonly ("c" | "llvm")[], what: "rows" | "controls", keep: (row: string) => boolean = () => true): void {
 describe.each(backends)("the member indexes (%s)", (backend) => {
-  if (what === "rows") test.each(IDS)("row %s: Node's answers, plain, sanitized, and with the indexes compiled out", async (id) => {
+  if (what === "rows") test.each(IDS.filter(keep))("row %s: Node's answers, plain, sanitized, and with the indexes compiled out", async (id) => {
     for (const [tag, flags, sanitize] of (process.platform === "win32"
       ? [["plain", "", false], ["noidx", "-DSCR_OBJ_NOIDX", false]]
       : [["plain", "", false], ["san", "", true], ["noidx", "-DSCR_OBJ_NOIDX", false]]) as [string, string, boolean][]) {

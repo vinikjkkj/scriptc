@@ -58,7 +58,7 @@ async function build(id: string, name: string, backend: "c" | "llvm", flags: str
   }
 }
 
-export function declare(backends: readonly ("c" | "llvm")[], what: "rows" | "controls"): void {
+export function declare(backends: readonly ("c" | "llvm")[], what: "rows" | "controls", keep: (row: string) => boolean = () => true): void {
 describe.each(backends)("the class member caches (%s)", (backend) => {
   if (what === "rows") test.each(IDS)("row %s: Node's answers, plain, sanitized, and with the indexes compiled out", async (id) => {
     for (const [tag, flags, sanitize] of (process.platform === "win32"
@@ -70,7 +70,7 @@ describe.each(backends)("the class member caches (%s)", (backend) => {
       expect(r.stdout).toBe(nodeOut[id]);
     }
   }, 900_000);
-  if (what === "controls") test.each([["26480", 11], ["26480", 12], ["26480", 13]] as const)("CONTROL: row %s under planted defect %i differs from Node", async (id, n) => {
+  if (what === "controls") test.each(([["26480", 11], ["26480", 12], ["26480", 13]] as const).filter(([id, n]) => keep(`${id}:${n}`)))("CONTROL: row %s under planted defect %i differs from Node", async (id, n) => {
     const bin = await build(id, `plant${n}-${id}-${backend}`, backend, `-DSCR_OBJ_PLANT_BUG=${n}`, false);
     const r = await run(bin, [], work);
     expect(r.stdout).not.toBe(nodeOut[id]);

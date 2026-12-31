@@ -570,7 +570,7 @@ jobs:
         env:
           SCRIPTC_NO_CACHE: "0"
           SCRIPTC_TEST_REQUIRE_LINK_ORDER: "1"
-        run: pnpm test tests/harness/layout-data-order.test.ts tests/harness/layout-link-order.test.ts
+        run: pnpm test tests/harness/layout-data-order.test.ts tests/harness/layout-link-order.test.ts tests/harness/layout-link-order-llvm.test.ts
 
   # Exercises the supported Windows GNU target and the built CLI end to end:
   # TS7 must open its synthetic project, ambient files must resolve across

@@ -1,4 +1,5 @@
-/* One quarter of dyn-obj-index-suite.ts (c, rows): vitest runs one file in one worker, so the suite is four files. */
+// One part of dyn-obj-index-suite.ts: vitest runs one file in one worker, and CI shards by file.
 import { declare } from "./dyn-obj-index-suite.js";
 
-declare(["c"], "rows");
+const HERE = ["25850", "25856"];
+declare(["c"], "rows", (row) => HERE.includes(row));
