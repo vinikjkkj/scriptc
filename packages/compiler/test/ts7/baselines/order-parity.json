@@ -23185,6 +23185,76 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28680-bytecopy-turn-recorded-bytes-rewritten/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28680-bytecopy-turn-recorded-bytes-rewritten/packet.cjs",
+    "<repo>/tests/corpus/28680-bytecopy-turn-recorded-bytes-rewritten/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28681-bytecopy-turn-recorded-bytes-rewritten-through-a-view/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28681-bytecopy-turn-recorded-bytes-rewritten-through-a-view/packet.cjs",
+    "<repo>/tests/corpus/28681-bytecopy-turn-recorded-bytes-rewritten-through-a-view/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28682-bytecopy-turn-the-value-changed/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28682-bytecopy-turn-the-value-changed/packet.cjs",
+    "<repo>/tests/corpus/28682-bytecopy-turn-the-value-changed/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28683-bytecopy-turn-a-captured-number-changed/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28683-bytecopy-turn-a-captured-number-changed/packet.cjs",
+    "<repo>/tests/corpus/28683-bytecopy-turn-a-captured-number-changed/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28684-bytecopy-turn-a-captured-untyped-value-changed/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28684-bytecopy-turn-a-captured-untyped-value-changed/packet.cjs",
+    "<repo>/tests/corpus/28684-bytecopy-turn-a-captured-untyped-value-changed/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28685-bytecopy-turn-inside-the-conversion-of-the-value/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28685-bytecopy-turn-inside-the-conversion-of-the-value/packet.cjs",
+    "<repo>/tests/corpus/28685-bytecopy-turn-inside-the-conversion-of-the-value/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28686-bytecopy-turn-the-writer-and-the-position-moved/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28686-bytecopy-turn-the-writer-and-the-position-moved/packet.cjs",
+    "<repo>/tests/corpus/28686-bytecopy-turn-the-writer-and-the-position-moved/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28687-bytecopy-turn-the-packet-memory-replaced/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28687-bytecopy-turn-the-packet-memory-replaced/packet.cjs",
+    "<repo>/tests/corpus/28687-bytecopy-turn-the-packet-memory-replaced/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28688-bytecopy-turn-writers-of-one-body-with-other-captures/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28688-bytecopy-turn-writers-of-one-body-with-other-captures/packet.cjs",
+    "<repo>/tests/corpus/28688-bytecopy-turn-writers-of-one-body-with-other-captures/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28689-bytecopy-turn-control/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28689-bytecopy-turn-control/packet.cjs",
+    "<repo>/tests/corpus/28689-bytecopy-turn-control/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2871-string-method-values.js": {
    "order": [
     "<repo>/tests/corpus/2871-string-method-values.js"
