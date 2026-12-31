@@ -22849,6 +22849,20 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28640-turncopy-hit-both-loops/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28640-turncopy-hit-both-loops/packet.cjs",
+    "<repo>/tests/corpus/28640-turncopy-hit-both-loops/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28641-turncopy-miss-a-turn-that-writes-a-record/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28641-turncopy-miss-a-turn-that-writes-a-record/packet.cjs",
+    "<repo>/tests/corpus/28641-turncopy-miss-a-turn-that-writes-a-record/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2871-string-method-values.js": {
    "order": [
     "<repo>/tests/corpus/2871-string-method-values.js"
