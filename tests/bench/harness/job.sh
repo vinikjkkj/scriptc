@@ -40,18 +40,21 @@ audit_gate() { # <rc>: the audit ends red on a difference, a failed control or n
   END { ok = seen && v["checked"] > 0 && v["full"] == v["checked"] && v["differ"] == "0" && v["epochmoved"] == "0" && v["planted"] == v["caught"] + v["equal"] && v["capplant"] > 0 && v["capcaught"] == v["capplant"]; exit !ok }' /tmp/stats-pc; then echo "AUDIT RED: the stats line is absent or a control of it fails"; return 1; fi
   return "$1"
 }
+# LAB (turn copy): LAB_TC=1|audit|plant. base = the reuse and the byte copy, m = the same and one pointer a turn; LAB_TC stands in for LAB_BC below
+if [ -n "${LAB_TC:-}" ]; then LAB_BC=$LAB_TC; fi
 # LAB (byte copy): LAB_BC=1|audit|plant. base = the reuse alone, m = the reuse and the copy; audit and plant run the proof rep only
 if [ -n "${LAB_BC:-}" ] && [ "${PACE:-}" = run ] && [ "$LAB_BC" != 1 ] && [ "${LAB_KIND:-}" != proof ]; then echo "audit run: no timing arm"; exit 0; fi
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand
   io=; [ "$PACE" = build ] || io=1
   [ -n "${LAB_BC:-}" ] && export SCRIPTC_CALLREUSE=1
+  [ -n "${LAB_TC:-}" ] && export SCRIPTC_BYTECOPY=1
   SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
     cp "$o/zapo-rest-mysql-$BACKEND.bin" "$o/arm-base.bin"; cp "$o/arm-base.bin" "$o/arm-base2.bin"
-    SCRIPTC_CALLREUSE=1 SCRIPTC_BYTECOPY=${LAB_BC:-} SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-m SCC_CLI=$(cli_of cand) OUTTAG=-on bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -on || exit 1
+    SCRIPTC_CALLREUSE=1 SCRIPTC_BYTECOPY=$([ -n "${LAB_TC:-}" ] && echo 1 || echo "${LAB_BC:-}") SCRIPTC_TURNCOPY=${LAB_TC:-} SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-m SCC_CLI=$(cli_of cand) OUTTAG=-on bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -on || exit 1
     cp "$o/zapo-rest-mysql-$BACKEND-on.bin" "$o/arm-m.bin"; rm "$o/zapo-rest-mysql-$BACKEND-on.bin" "$o"/build-$BACKEND-on.bin
     size "$o/arm-base.bin" "$o/arm-m.bin"; stat -c '%n %s' "$o"/arm-base.bin "$o"/arm-m.bin; exit 0
   fi
@@ -60,7 +63,8 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"
   [ -f "$BENCH_WORK/result/bc.txt" ] && { echo "BCSTATS:"; tail -n 6 "$BENCH_WORK/result/bc.txt"; } | tee -a "$BENCH_WORK/result-summary.txt"
   if [ -n "${LAB_BC:-}" ] && { [ "$LAB_BC" = 1 ] && [ "${LAB_KIND:-}" != proof ] || [ "${LAB_KIND:-}" = proof ]; }; then
-    . "$BENCH_DIR/harness/bcgate.sh"; bc_gate "$LAB_BC" "$BENCH_WORK/result/bc.txt" "$BENCH_WORK" || exit 1
+    . "$BENCH_DIR/harness/bcgate.sh"
+    if [ -n "${LAB_TC:-}" ]; then tc_gate "$LAB_TC" "$BENCH_WORK/result/bc.txt" "$BENCH_WORK" || exit 1; else bc_gate "$LAB_BC" "$BENCH_WORK/result/bc.txt" "$BENCH_WORK" || exit 1; fi
   fi
   audit_gate $rc; exit $?
 fi
