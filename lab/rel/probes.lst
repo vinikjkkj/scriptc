@@ -1,4 +1,9 @@
-lab/rel/probes/e01-eval.ts
+lab/rel/probes/e02-new-function-dynamic.ts
+lab/rel/probes/e03-eval-constant.ts
+lab/rel/probes/e04-new-function-constant.ts
+lab/rel/probes/e05-new-function-js.cjs
+lab/rel/probes/f01-surrogates.ts
+lab/rel/probes/f02-fs-options.ts
 lab/rel/probes/k01-absent-member.ts
 lab/rel/probes/k02-completed-order.ts
 lab/rel/probes/k03-delete-readd.ts

@@ -41,7 +41,12 @@ tests/corpus/26600-crypto-mlkem-der-and-kem.ts
 tests/corpus/28600-turncopy-element-is-the-packet
 tests/corpus/28601-turncopy-element-is-the-buffer
 tests/corpus/28602-turncopy-packed-numbers
-lab/rel/probes/e01-eval.ts
+lab/rel/probes/e02-new-function-dynamic.ts
+lab/rel/probes/e03-eval-constant.ts
+lab/rel/probes/e04-new-function-constant.ts
+lab/rel/probes/e05-new-function-js.cjs
+lab/rel/probes/f01-surrogates.ts
+lab/rel/probes/f02-fs-options.ts
 lab/rel/probes/k01-absent-member.ts
 lab/rel/probes/k02-completed-order.ts
 lab/rel/probes/k03-delete-readd.ts

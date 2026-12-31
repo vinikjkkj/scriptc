@@ -35,7 +35,7 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/actionlint" .github/workflows/release.yml && echo "ACTIONLINT release.yml clean"
           sed 's/needs: check-release$/needs: no-such-job/' .github/workflows/release.yml > "$RUNNER_TEMP/broken.yml"
-          "$RUNNER_TEMP/actionlint" "$RUNNER_TEMP/broken.yml"; echo "ACTIONLINT broken copy rc=$?"
+          rc=0; "$RUNNER_TEMP/actionlint" "$RUNNER_TEMP/broken.yml" || rc=$?; echo "ACTIONLINT broken copy rc=$rc"; test "$rc" != 0
       - name: turn copy rows by the installed tarballs
         if: always()
         run: bash lab/rel/turn.sh
@@ -46,6 +46,9 @@ jobs:
         if: always()
         run: |
           zig version
+          # the lane reads Mach-O archives with `nm`: macOS's is llvm-nm, GNU nm lists nothing for them
+          mkdir -p "$RUNNER_TEMP/llvmnm"; ln -s "$(command -v llvm-nm || ls /usr/bin/llvm-nm-* | sort -V | tail -1)" "$RUNNER_TEMP/llvmnm/nm"
+          export PATH="$RUNNER_TEMP/llvmnm:$PATH"; nm --version | head -3
           SCRIPTC_CROSS=1 pnpm exec vitest run tests/harness/library-cross.test.ts
       - uses: actions/upload-artifact@v4
         if: always()

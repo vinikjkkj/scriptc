@@ -3,8 +3,10 @@ import { spawnSync } from "node:child_process";
 import { readFileSync, cpSync, statSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 const [list, ...clis] = process.argv.slice(2);
-const work = join(process.env.RUNNER_TEMP ?? "/tmp", "relcheck");
+const root = join(process.env.RUNNER_TEMP ?? "/tmp", "relcheck");
+const work = join(root, "corpus");
 mkdirSync(work, { recursive: true });
+cpSync("tests/fixtures", join(root, "fixtures"), { recursive: true });
 writeFileSync(join(work, "package.json"), '{ "type": "module" }\n');
 const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: work, encoding: "utf8", timeout: 600_000, env: { ...process.env, ...env } });
 for (const src of readFileSync(list, "utf8").split("\n").map((l) => l.trim()).filter(Boolean)) {
@@ -12,7 +14,7 @@ for (const src of readFileSync(list, "utf8").split("\n").map((l) => l.trim()).fi
   cpSync(src, file, { recursive: true });
   if (statSync(file).isDirectory()) file = ["main.ts", "main.cjs", "main.mjs", "main.js"].map((m) => join(file, m)).find((m) => existsSync(m));
   const node = run(process.execPath, ["--experimental-transform-types", "--no-warnings", file], {});
-  const cells = [`node=${node.status}:${JSON.stringify(node.stdout.slice(0, 120))}`];
+  const cells = [`node=${node.status}:${JSON.stringify(node.stdout.slice(0, 120))}${node.status === 0 ? "" : " " + JSON.stringify(node.stderr.slice(0, 300))}`];
   for (const spec of clis) {
     const [name, cli] = spec.split("=");
     for (const backend of ["c", "llvm"]) {
