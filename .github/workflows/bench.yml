@@ -285,7 +285,7 @@ jobs:
   build:
     name: build ${{ matrix.program }} ${{ matrix.side }}
     needs: plan
-    if: ${{ inputs.split != '' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -370,7 +370,7 @@ jobs:
   pairs:
     name: pairs ${{ matrix.program }} ${{ matrix.job }}
     needs: [plan, build]
-    if: ${{ inputs.split != '' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -468,7 +468,10 @@ jobs:
 
   ledger:
     name: ledger ${{ matrix.program }}
-    needs: [plan, build]
+    needs: [plan]
+    permissions:
+      contents: read
+      actions: read
     if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
@@ -548,14 +551,20 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: split-${{ matrix.program }}-cand-bin
+          run-id: 53049906862
+          github-token: ${{ github.token }}
           path: bench-work/out/cand
       - uses: actions/download-artifact@v4
         with:
           name: split-${{ matrix.program }}-cand-c
+          run-id: 53049906862
+          github-token: ${{ github.token }}
           path: bench-work/c
       - uses: actions/download-artifact@v4
         with:
           name: split-${{ matrix.program }}-cand-log
+          run-id: 53049906862
+          github-token: ${{ github.token }}
           path: bench-work/log
       - name: Burst ledger
         working-directory: benchsrc
@@ -573,14 +582,14 @@ jobs:
           path: |
             bench-work/ledger.txt
             bench-work/modmap.txt
-            bench-work/perf/*.script.gz
+            bench-work/perf/*/*.script.gz
           if-no-files-found: ignore
           retention-days: 14
 
   table:
     name: MARGTAB ${{ matrix.program }}
     needs: [plan, pairs]
-    if: ${{ inputs.split != '' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
