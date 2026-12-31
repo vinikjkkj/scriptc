@@ -477,7 +477,7 @@ jobs:
   ledger:
     name: ledger ${{ matrix.program }}
     needs: [plan, build]
-    if: ${{ inputs.split != '' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -613,6 +613,25 @@ jobs:
           set -o pipefail
           mkdir -p c && tar -C c -xzf kept/c.tar.gz
           python3 tests/bench/harness/ledger.py reps kept/modmap.txt c 100 paced reps/*/
+      - uses: actions/download-artifact@v4
+        with:
+          name: split-messaging-mysql-ledger
+          path: burst
+          run-id: 52969253331
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: split-messaging-mysql-cand-c
+          path: bc
+          run-id: 52969253331
+          github-token: ${{ github.token }}
+      - name: Burst ledger again, with the kernel split
+        run: |
+          set -o pipefail
+          mkdir -p c2 && tar -C c2 -xzf bc/c-cand.tar.gz
+          find burst | head
+          p=$(dirname "$(find burst -name 'perf-cand-2000-1.script.gz')")
+          python3 tests/bench/harness/ledger.py "$p" "$(find burst -name modmap.txt)" c2 200 burst 2000 5000
 
   table:
     name: MARGTAB ${{ matrix.program }}

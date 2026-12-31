@@ -100,11 +100,22 @@ def nodeown(s):
 NAMES={'toPacket':'mysql2 Execute.toPacket','myr':'mysql2 reading results','myc':'mysql2 connection, pool, prepare, promises','store':'mysql store (@zapo-js/store-mysql)',
  'proto':'protobuf + signal session codec','sigc':'signal/message crypto and locks','pipe':'zapo pipeline','wire':'binary node, noise, websocket','http':'HTTP','bench':'bench app (the harness program)',
  'loop':'loop, timers, sockets (no owner)','gc':'collector / GC','kernel':'kernel','un':'no owner'}
+SYS=C.defaultdict(C.Counter)
+def syscall(s):
+    names=[x[0] for x in s]
+    if any('page_fault' in n or 'handle_mm_fault' in n for n in names): return 'page fault'
+    for n in names:
+        m=re.match(r'(?:__x64_sys_|__do_sys_|__se_sys_|__sys_|ksys_)(\w+)',n)
+        if m: return m[1]
+    for k in ('irq','softirq','apic','finish_task_switch','schedule'):
+        if any(k in n for n in names): return k
+    return 'other '+names[0][:30]
 def tally(f,arm):
     fn=nodeown if arm=='node' else oursown; o=C.Counter(); t=C.Counter()
     for s in samples(f):
         if not s: continue
         k,top=fn(s); o[k]+=PER
+        if k=='kernel': o['#'+syscall(s)]+=PER
         if top: t[k,top]+=PER
     return o,t
 arms=('cand','node'); res={a:[] for a in arms}; tops={a:C.Counter() for a in arms}
@@ -117,7 +128,7 @@ if mode=='burst':
             o1,t1=tally(f1,a); o2,t2=tally(f2,a)
             res[a].append({k:(o2[k]-o1[k])/(n2-n1) for k in set(o1)|set(o2)})
             for k in set(t1)|set(t2): tops[a][k]+=(t2[k]-t1[k])/(n2-n1)
-            print(f'REP {a} {r}: samples-us/msg marginal={sum(res[a][-1].values()):.0f}')
+            print(f'REP {a} {r}: samples-us/msg marginal={sum(v for k,v in res[a][-1].items() if k[0]!='#'):.0f}')
 else:
     for d in sys.argv[6:]:
         txt=open(d+'/result-summary.txt',errors='replace').read()
@@ -129,8 +140,8 @@ else:
             n=int(m[2]); o,t=tally(fs[0],a)
             res[a].append({k:v/n for k,v in o.items()})
             for k,v in t.items(): tops[a][k]+=v/n
-            print(f'REP {a} {os.path.basename(d)}: msgs={n} exit={m[1]} sched us/msg={int(m[3])*1000/n:.0f} samples us/msg={sum(res[a][-1].values()):.0f}')
-tot={a:sum(sum(r.values()) for r in res[a])/max(1,len(res[a])) for a in arms}
+            print(f'REP {a} {os.path.basename(d)}: msgs={n} exit={m[1]} sched us/msg={int(m[3])*1000/n:.0f} samples us/msg={sum(v for k,v in res[a][-1].items() if k[0]!='#'):.0f}')
+tot={a:sum(sum(v for k,v in r.items() if k[0]!='#') for r in res[a])/max(1,len(res[a])) for a in arms}
 print(f'modules mapped={len(MODS)} c-functions={NC} hashed-parents={len(PAR)} unresolved={len(UNH)} {UNH.most_common(5)}')
 print(f'LEDGER {mode} total us/msg ours={tot["cand"]:.0f} node={tot["node"]:.0f} gap={tot["cand"]-tot["node"]:+.0f} reps={len(res["cand"])}/{len(res["node"])}')
 rows=[]
@@ -146,3 +157,8 @@ for a in arms:
         n=max(1,len(res[a]))
         top=sorted(((v/n,x) for (o,x),v in tops[a].items() if o==k),reverse=True)[:8]
         print(f'TOP {a} {k}: '+', '.join(f'{x}={v:.0f}' for v,x in top))
+keys=sorted({k for a in arms for r in res[a] for k in r if k[0]=='#'})
+kr=[]
+for k in keys:
+    m={a:sum(r.get(k,0) for r in res[a])/max(1,len(res[a])) for a in arms}; kr.append((abs(m['cand']-m['node']),k,m))
+for _,k,m in sorted(kr,reverse=True)[:12]: print(f'KERNEL {mode} {k[1:]}: ours={m["cand"]:.0f} node={m["node"]:.0f}')
