@@ -56,7 +56,7 @@ async function run(row: string, backend: "c" | "llvm", source?: string, turncopy
   const line = text.split("\n").reverse().find((l) => l.startsWith("scriptc turncopy:")) ?? "";
   console.log(`${row} ${backend}: ${line || "no turncopy line"}`);
   const n = (name: string): number => Number(new RegExp(` ${name}=(\\d+)`).exec(line)?.[1] ?? 0);
-  return { ours, node, hit: n("hit"), shape: n("shape") };
+  return { ours, node, hit: n("hit"), shape: n("shape"), writer: n("writer") };
 }
 
 describe("turn copy judge rows", () => {
@@ -160,4 +160,24 @@ describe("turn copy at the shipped minimum", () => {
     expect(ours.status).toBe(node.status);
     expect(hit).toBe(turns);
   });
+});
+
+// trap rows that reach their own rule (28621-28623): the turns copied, and the turns refused under the counter of that rule
+const REFUSED = [
+  ["28621-turncopy-inherited-getter-on-a-plain-element", 72, "shape", 72],
+  ["28622-turncopy-element-changed-by-one-writer-of-many", 96, "writer", 24],
+  ["28623-turncopy-buffer-swapped-by-one-writer-of-many", 96, "writer", 24],
+] as const;
+
+describe("turn copy trap rows", () => {
+  test.each(REFUSED.flatMap(([row, turns, why, refused]) => (["c", "llvm"] as const).map((b) => [row, b, turns, why, refused] as const)))(
+    "%s holds on %s",
+    async (row, backend, turns, why, refused) => {
+      const got = await run(row, backend);
+      expect(got.ours.stdout).toBe(got.node.stdout);
+      expect(got.ours.status).toBe(got.node.status);
+      expect(got.hit).toBe(turns);
+      expect(got[why]).toBe(refused);
+    },
+  );
 });
