@@ -16,7 +16,11 @@
  *
  * On wherever the call reuse is on, and off in a library build like it. SCRIPTC_BYTECOPY=0 turns it off, =1 also copies with the reuse off,
  * =audit makes every call and compares it with the copy, =plant is audit with one wrong byte planted, =report prints the judgement and
- * rewrites nothing. */
+ * rewrites nothing.
+ *
+ * Only a long loop is worth it: a window is made at the entry of a loop whose plain array holds at least MIN_TURNS, and every other entry runs
+ * the statement as written. The number comes from a count on the zapo server (2026-12-31): a statement that receives has some 22 turns and
+ * almost no copy, one that sends has hundreds and nearly all of them. */
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "./nodes.js";
 import { BOOL, DYN, F64, VOID } from "./nodes.js";
 
@@ -395,7 +399,33 @@ function findSites(mod: IrModule): Site[] {
 
 const lib = (fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrExpr => ({ kind: "libCall", fn, args, type, loc }) as IrExpr;
 
-function rewrite(mod: IrModule, site: Site, id: number, shape: NonNullable<Summary["shape"]>): void {
+/* What the loop indexes to get the element the writer and its operands are read from: `const p = all[i]` directly in the loop body, or
+ * `for (const p of all)`, with `all` a local the loop does not declare. Null where the loop has another form: it gets a window at any length. */
+function indexed(site: Site): IrExpr | null {
+  const call = site.call;
+  const elem = readFrom(call["recv"]);
+  const loop = site.loop as unknown as Node;
+  let all: Node | null = null;
+  if (loop.kind === "forOf" && loop["localId"] === elem) all = loop["iterable"] as Node;
+  else {
+    for (const s of loop["body"] as Node[]) {
+      if (s.kind !== "varDecl" || s["localId"] !== elem || !isNode(s["init"])) continue;
+      const init = s["init"];
+      if ((init.kind === "dynKeyGet" || init.kind === "dynIndex") && isNode(init["value"])) all = init["value"];
+    }
+  }
+  const name = varOf(all);
+  if (name === null || (all!["type"] as IrType).kind !== "dyn") return null;
+  const declares = (n: unknown): boolean =>
+    Array.isArray(n) ? n.some(declares) : isNode(n) && ((n.kind === "varDecl" && n["localId"] === name) || children(n).some(declares));
+  return declares(loop) ? null : (all as unknown as IrExpr);
+}
+
+// a second copy of an expression, for the second copy of the turn; types and locations are shared as everywhere
+const copy = <T>(v: T): T =>
+  (Array.isArray(v) ? v.map(copy) : v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "type" || k === "loc" ? x : copy(x)])) : v) as T;
+
+function rewrite(mod: IrModule, site: Site, id: number, shape: NonNullable<Summary["shape"]>, min: number): void {
   const { fn, stmt, call } = site;
   const loc = stmt.loc;
   const local = (name: string, type: IrType): IrLocal => {
@@ -412,10 +442,13 @@ function rewrite(mod: IrModule, site: Site, id: number, shape: NonNullable<Summa
   const cls = (mod.classes ?? []).find((c) => c.name === shape.cls)!;
   const fieldType = (name: string): IrType => cls.fields.find((f) => f.name === name)!.type;
   const objType = { kind: "object", className: shape.cls } as IrType;
-  const args = call["args"] as IrExpr[];
+  // the turn is built of its own copy of the call: the statement as written stays for the loops that get no window
+  const args = copy(call["args"] as IrExpr[]);
+  const recv = copy(call["recv"] as IrExpr);
+  const all = indexed(site);
 
   const win = local("window", DYN);
-  const writer = local("writer", (call["recv"] as IrExpr).type);
+  const writer = local("writer", recv.type);
   const self = local("self", DYN);
   const value = local("value", args[1]!.type);
   const length = args.length === 3 ? local("length", args[2]!.type) : null;
@@ -430,7 +463,7 @@ function rewrite(mod: IrModule, site: Site, id: number, shape: NonNullable<Summa
 
   // the order of the original: the writer is read, then the operands, left to right
   const turn: IrStmt[] = [
-    decl(writer, call["recv"] as IrExpr),
+    decl(writer, recv),
     decl(self, boxed(args[0]!)),
     decl(value, args[1]!),
     ...(length === null ? [] : [decl(length, args[2]!)]),
@@ -462,9 +495,14 @@ function rewrite(mod: IrModule, site: Site, id: number, shape: NonNullable<Summa
       loc,
     },
   ];
-  site.list.splice(site.list.indexOf(stmt), 1, ...turn);
-  site.holder.splice(site.holder.indexOf(site.loop), 0, decl(win, lib("bc.new", [], DYN, loc)));
+  const hasWindow: IrExpr = { kind: "dynTest", test: "array", value: ref(win), type: BOOL, loc } as unknown as IrExpr;
+  site.list.splice(site.list.indexOf(stmt), 1, { kind: "if", cond: hasWindow, then: turn, else_: [stmt], loc });
+  const bound = all === null ? undef() : copy(all);
+  site.holder.splice(site.holder.indexOf(site.loop), 0, decl(win, lib("bc.new", [bound, num(min)], DYN, loc)));
 }
+
+/* The fewest elements a loop must index to get a window. SCRIPTC_BYTECOPY_MIN overrides it (tests: 0 copies in every loop). */
+const MIN_TURNS = 64;
 
 /** The pass. Returns what it saw and did, one line each (printed under SCRIPTC_BYTECOPY=report). */
 export function byteCopyPass(mod: IrModule): string[] {
@@ -529,7 +567,8 @@ export function byteCopyPass(mod: IrModule): string[] {
   report.push(`BYTECOPY summary sites=${sites.length} writers=${accepted.length}${shape === null ? "" : ` class=${shape.cls}`}${refused === null ? "" : ` refused: ${refused}`}`);
   for (const s of sites) report.push(`BYTECOPY site in ${s.fn.name}`);
   if (mode === "report" || shape === null || accepted.length === 0 || refused !== null) return report;
-  sites.forEach((site, i) => rewrite(mod, site, i, shape!));
+  const min = Number(process.env["SCRIPTC_BYTECOPY_MIN"] ?? MIN_TURNS);
+  sites.forEach((site, i) => rewrite(mod, site, i, shape!, min));
   mod.byteCopy = { fns: accepted, mode: mode === "audit" ? 1 : mode === "plant" ? 2 : mode === "nobump" ? 3 : 0 };
   return report;
 }

@@ -8007,7 +8007,7 @@ typedef struct {
   uint64_t flags;
 } ScrBcFn;
 void scr_bc_set_table(const ScrBcFn *tab, size_t n, int mode);
-ScrDyn *scr_bc_new(void);
+ScrDyn *scr_bc_new(ScrDyn *all, double min);
 double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDyn *self, ScrDyn *buf, ScrDyn *off);
 void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off);
 
