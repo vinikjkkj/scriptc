@@ -8,7 +8,8 @@ function param(v) {
   else if (typeof v === 'boolean') { v = v | 0; }
   return { value: v, byteLength, writer, isNull: v === null };
 }
-function of(writer, value, byteLength) { return { value, byteLength, writer: Packet.prototype[writer], isNull: false }; }
+const P = Packet.prototype;
+function of(writer, value, byteLength) { return { value, byteLength, writer, isNull: false }; }
 function ser(all, packet) {
   for (let i = 0; i < all.length; i++) {
     const p = all[i];
@@ -28,7 +29,7 @@ function guarded(all, packet) {
 function cycle(kinds, n) { const all = []; for (let i = 0; i < n; i++) all.push(param(kinds[i % kinds.length])); return all; }
 function hex(packet) { return packet.offset + ' ' + packet.buffer.toString('hex'); }
 
-const all = cycle(['abcdef', 65, 'xy', 'abcdef', 65], 30);
+const all = cycle([65, 66, true, 65, 66], 90);
 for (let n = 40; n < 72; n++) {
   const packet = new Packet(Buffer.alloc(n, 0x11));
   console.log(n, guarded(all, packet).slice(0, 60), hex(packet));

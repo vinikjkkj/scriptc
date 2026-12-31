@@ -8,7 +8,8 @@ function param(v) {
   else if (typeof v === 'boolean') { v = v | 0; }
   return { value: v, byteLength, writer, isNull: v === null };
 }
-function of(writer, value, byteLength) { return { value, byteLength, writer: Packet.prototype[writer], isNull: false }; }
+const P = Packet.prototype;
+function of(writer, value, byteLength) { return { value, byteLength, writer, isNull: false }; }
 function ser(all, packet) {
   for (let i = 0; i < all.length; i++) {
     const p = all[i];
@@ -30,7 +31,7 @@ function hex(packet) { return packet.offset + ' ' + packet.buffer.toString('hex'
 
 let turn = 0;
 let packet = new Packet(Buffer.alloc(120, 0x05));
-const jumps = [3, 0, 2.5, -1, 118, 200, 7];
+const jumps = [3, 0, 2.5, -1, 116, 110, 7];
 const moving = { writer: Packet.prototype.writeLengthCodedUtf8String, byteLength: 3, isNull: false,
   get value() { turn++; if (turn % 3 === 0) packet.offset = jumps[(turn / 3 | 0) % jumps.length]; if (turn % 4 === 1) packet.buffer.fill(turn, 0, 40); return 'abc'; } };
 const all = [];

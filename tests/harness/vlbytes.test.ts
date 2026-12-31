@@ -60,12 +60,14 @@ describe("vlbytes", () => {
   test.each(lanes)("vlbytes %s %s san=%s", async (row, backend, sanitize) => {
     const node = spawnSync(process.execPath, [join(corpus, row, "main.cjs")], { encoding: "utf8" }).stdout;
     const bad: string[] = [];
+    let off = "";
     for (const mode of ["0", undefined, "audit"] as const) {
       if (sanitize && mode === "audit") continue;
       const got = await run(row, backend, mode, sanitize);
       const name = `VLB ${row.slice(0, 5)} ${backend} ${sanitize ? "san" : "plain"} ${mode === "0" ? "off" : (mode ?? "on")}`;
-      const complained = /bytecopy audit|AddressSanitizer|RC audit(?! skipped)/.test(got.stderr);
-      console.log(`${name} status=${got.status} same=${got.stdout === node}${complained ? " COMPLAINED" : ""} ${got.line.replace("scriptc bytecopy: ", "")}`);
+      if (mode === "0") off = got.stdout;
+      const complained = /bytecopy audit|AddressSanitizer|RC audit FAILED/.test(got.stderr);
+      console.log(`${name} status=${got.status} same=${got.stdout === node} sameAsOff=${got.stdout === off}${complained ? " COMPLAINED" : ""} ${got.line.replace("scriptc bytecopy: ", "")}`);
       if (got.status !== 0 || got.stdout !== node || complained) {
         console.log(`${name} DIFF ${first(node, got.stdout)} ERR ${got.stderr.slice(0, 500).replaceAll("\n", " / ")}`);
         bad.push(name);

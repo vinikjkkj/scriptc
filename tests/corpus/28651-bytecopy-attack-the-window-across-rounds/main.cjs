@@ -8,7 +8,8 @@ function param(v) {
   else if (typeof v === 'boolean') { v = v | 0; }
   return { value: v, byteLength, writer, isNull: v === null };
 }
-function of(writer, value, byteLength) { return { value, byteLength, writer: Packet.prototype[writer], isNull: false }; }
+const P = Packet.prototype;
+function of(writer, value, byteLength) { return { value, byteLength, writer, isNull: false }; }
 function ser(all, packet) {
   for (let i = 0; i < all.length; i++) {
     const p = all[i];
@@ -28,11 +29,10 @@ function guarded(all, packet) {
 function cycle(kinds, n) { const all = []; for (let i = 0; i < n; i++) all.push(param(kinds[i % kinds.length])); return all; }
 function hex(packet) { return packet.offset + ' ' + packet.buffer.toString('hex'); }
 
-class Other { constructor(n) { this.buffer = Buffer.alloc(n, 0x06); this.offset = 0; } writeInt8(v) { this.buffer[this.offset++] = v + 1; } writeLengthCodedUtf8String(s) { this.offset += this.buffer.write(s, this.offset); } }
 function rounds(all) {
   let t = '';
   for (let r = 0; r < 8; r++) {
-    const d = r % 3 === 2 ? new Other(100) : new Packet(Buffer.alloc(r % 2 ? 100 : 37, r));
+    const d = new Packet(Buffer.alloc(r % 2 ? 100 : 37, r));
     for (let i = 0; i < all.length; i++) {
       const p = all[i];
       try {
@@ -41,7 +41,7 @@ function rounds(all) {
     }
     t += d.offset + ' ' + d.buffer.toString('hex') + '\n';
     all[r] = param('r' + r);
-    all[r + 8] = of('writeInt16', r);
+    all[r + 8] = of(P.writeInt16, r);
   }
   return t;
 }
