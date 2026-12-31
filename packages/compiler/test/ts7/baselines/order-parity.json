@@ -22772,6 +22772,27 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28621-turncopy-inherited-getter-on-a-plain-element/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28621-turncopy-inherited-getter-on-a-plain-element/writers.cjs",
+    "<repo>/tests/corpus/28621-turncopy-inherited-getter-on-a-plain-element/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28622-turncopy-element-changed-by-one-writer-of-many/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28622-turncopy-element-changed-by-one-writer-of-many/writers.cjs",
+    "<repo>/tests/corpus/28622-turncopy-element-changed-by-one-writer-of-many/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28623-turncopy-buffer-swapped-by-one-writer-of-many/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28623-turncopy-buffer-swapped-by-one-writer-of-many/writers.cjs",
+    "<repo>/tests/corpus/28623-turncopy-buffer-swapped-by-one-writer-of-many/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28630-turncopy-mysql2-loops-must-hit/main.cjs": {
    "order": [
     "<repo>/tests/corpus/28630-turncopy-mysql2-loops-must-hit/writers.cjs",
