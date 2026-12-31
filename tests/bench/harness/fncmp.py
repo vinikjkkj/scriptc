@@ -1,7 +1,9 @@
 import re,sys,collections,os,hashlib
 def load(p):
     t=open(p,encoding='utf-8',errors='replace').read()
-    t=re.sub(r'/\*.*?\*/','',t,flags=re.S)
+    llvm=os.environ.get('CEMIT_BE')=='llvm'
+    # C comments only, and never inside a literal ("*/*" once swallowed every body up to the next comment end); the .ll has none
+    if not llvm: t=re.sub(r'("(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\')|/\*.*?\*/',lambda m:m[1] or '',t,flags=re.S)
     t=re.sub(r'\b(sc_t|sc_ul|sc_l_|sc_lbl)\d+',r'\1N',t)
     d=collections.Counter()
     if os.environ.get('CEMIT_BE')=='llvm':
@@ -10,9 +12,11 @@ def load(p):
         t=re.sub(r'(@[A-Za-z_.$]*?)[0-9]+\b',r'\1N',t)
         for m in re.finditer(r'^define [^\n]*?@"?([\w.$%]+)"?\([^\n]*\{[ \t]*\n.*?^\}',t,re.M|re.S):
             d[(m[1],m[0])]=1
+        print('CEMIT COVER',sys.argv[3],os.path.basename(p),'bodies=%d define_lines=%d'%(len(d),len(re.findall(r'^define ',t,re.M))))
         return d,len(t.splitlines())
     for m in re.finditer(r'^[^\s#/][^\n;]*?\b(sc_\w+)\([^;\n]*\) \{[ \t]*\n.*?^\}',t,re.M|re.S):
         d[(m[1],m[0])]+=0; d[(m[1],m[0])]=1
+    print('CEMIT COVER',sys.argv[3],os.path.basename(p),'bodies=%d opening_lines=%d'%(len(d),len(re.findall(r'^[^\s#/][^\n;]*?\bsc_\w+\([^;\n]*\) \{[ \t]*$',t,re.M))))
     return d,len(t.splitlines())
 a,na=load(sys.argv[1]); b,nb=load(sys.argv[2]); tag=sys.argv[3]
 A=set(a); B=set(b)
