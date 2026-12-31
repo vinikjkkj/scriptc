@@ -5821,6 +5821,19 @@ export class LlDyn {
         B.startBlock(lHit);
         const items = this.itemsOf(B, "%d");
         const e = this.itemAt(B, items, idx);
+        // a hole leaves its slot as undefined (scr_dyn_elem_val, emit-walkers.ts's C twin): one compare on the way to the element
+        host.declare(`@scr_dyn_absent_node = external global i8`);
+        host.declare(`declare ptr @scr_dyn_undefined()`);
+        const hole = B.tmp();
+        B.line(`${hole} = icmp eq ptr ${e}, @scr_dyn_absent_node`);
+        const lHole = B.newLabel("kg.hole");
+        const lElem = B.newLabel("kg.elem");
+        B.condBr(hole, lHole, lElem);
+        B.startBlock(lHole);
+        const un = B.tmp();
+        B.line(`${un} = call ptr @scr_dyn_undefined()`);
+        B.terminate(`ret ptr ${un}`); // immortal: no retain
+        B.startBlock(lElem);
         const r = this.retainDyn(B, e);
         B.terminate(`ret ptr ${r}`);
         B.startBlock(lStr);

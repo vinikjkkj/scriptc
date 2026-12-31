@@ -2136,7 +2136,7 @@ export function jsonWriteHelper(E: CEmitter, t: IrType): string {
     d.push(`        if (k->data[i] < '0' || k->data[i] > '9' || idx > (SIZE_MAX - 9) / 10) { digits = false; break; }`);
     d.push(`        idx = idx * 10 + (size_t)(k->data[i] - '0');`);
     d.push(`      }`);
-    d.push(`      if (digits && d->kind == SCR_DYN_ARR && idx < d->v.arr.len) return scr_dyn_retain(d->v.arr.items[idx]);`);
+    d.push(`      if (digits && d->kind == SCR_DYN_ARR && idx < d->v.arr.len) return scr_dyn_retain(scr_dyn_elem_val(d->v.arr.items[idx]));`);
     d.push(`      if (digits && d->kind == SCR_DYN_STR && (double)idx < scr_str_utf16_len(d->v.str)) {`);
     d.push(`        ScrStr *c = scr_str_char_at(d->v.str, (double)idx);`);
     d.push(`        ScrDyn *r = scr_dyn_new_str(c);`);

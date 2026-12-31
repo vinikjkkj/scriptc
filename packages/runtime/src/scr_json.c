@@ -2849,10 +2849,9 @@ ScrDyn *scr_dyn_undefined(void) {
  * answer Node's list, where a plain undefined write would still list `v`. */
 bool scr_dyn_is_absent(const ScrDyn *d) { return d == scr_dyn_absent(); }
 
-ScrDyn *scr_dyn_absent(void) {
-  static ScrDyn absent = { SIZE_MAX, SCR_DYN_UNDEF, { false } };
-  return &absent;
-}
+ScrDyn scr_dyn_absent_node = { SIZE_MAX, SCR_DYN_UNDEF, { false } };
+
+ScrDyn *scr_dyn_absent(void) { return &scr_dyn_absent_node; }
 
 /* THE accessor SLOT: a second immortal node, distinct from `undefined`
  * by POINTER and by nothing else.
@@ -11800,7 +11799,11 @@ bool scr_dyn_key_delete_sloppy(ScrDyn *recv, ScrStr *key) {
 ScrDyn *scr_dyn_idx_get(ScrDyn *d, double i, bool opt, ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool)) {
   if (d->kind == SCR_DYN_ARR && !d->static_copy && i >= 0.0 && i < (double)d->v.arr.len) {
     size_t idx = (size_t)i;
-    if ((double)idx == i) return scr_dyn_retain(d->v.arr.items[idx]);
+    if ((double)idx == i) {
+      ScrDyn *e = d->v.arr.items[idx];
+      if (__builtin_expect(scr_dyn_is_hole(e), 0)) return scr_dyn_undefined(); /* immortal */
+      return scr_dyn_retain(e);
+    }
   }
   /* A live view of a static array answers an integer index from its origin, without spelling the index as a key. */
   if (d->kind == SCR_DYN_ARR && d->static_copy && scr_dyn_view_ops != NULL && i >= 0.0 && i < 4294967295.0) {

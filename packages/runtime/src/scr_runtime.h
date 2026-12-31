@@ -6852,6 +6852,8 @@ ScrDyn *scr_dyn_undefined(void);
 /* The absent marker (see scr_json.c): an UNDEF-kind node that marks a
  * DELETED field of a class instance. Immortal. */
 ScrDyn *scr_dyn_absent(void);
+/* The node itself, for readers that must test it without a call (a read per element). */
+extern ScrDyn scr_dyn_absent_node;
 /* True for THE absent marker itself (a deleted field, or a prototype-datum field no own write has reached): by pointer. */
 bool scr_dyn_is_absent(const ScrDyn *d);
 /* ARRAY HOLES (sq5). A hole in a dyn array is the same absent node: every
@@ -6859,8 +6861,8 @@ bool scr_dyn_is_absent(const ScrDyn *d);
  * the own-slot surfaces (`in`, Object.keys, forEach/map/filter/reduce skips,
  * inspect `<n empty items>`) ask the pointer. A VALUE read out of a slot must
  * go through scr_dyn_elem_val so the marker never escapes into another slot. */
-static inline bool scr_dyn_is_hole(const ScrDyn *d) { return d == scr_dyn_absent(); }
-static inline ScrDyn *scr_dyn_elem_val(ScrDyn *d) { return d == scr_dyn_absent() ? scr_dyn_undefined() : d; }
+static inline bool scr_dyn_is_hole(const ScrDyn *d) { return d == &scr_dyn_absent_node; }
+static inline ScrDyn *scr_dyn_elem_val(ScrDyn *d) { return __builtin_expect(d == &scr_dyn_absent_node, 0) ? scr_dyn_undefined() : d; }
 bool scr_dyn_arr_has_index(const ScrDyn *v, size_t idx);
 ScrDyn *scr_dyn_new_null(void);
 ScrDyn *scr_dyn_new_bool(bool b);
