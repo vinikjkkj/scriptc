@@ -73,16 +73,24 @@ if [ -n "${PACE:-}" ]; then
   bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   if [ "$PACE" = build ]; then
+    [ -z "${LAB_TC:-}" ] || export SCRIPTC_CALLREUSE=1 SCRIPTC_BYTECOPY=1 SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-b
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
     cp "$o/messaging-$store-$BACKEND.bin" "$o/arm-base.bin" 2>/dev/null || cp "$o/build/messaging-$store-$BACKEND.bin" "$o/arm-base.bin" || exit 1
     cp "$o/arm-base.bin" "$o/messaging-$store-$BACKEND.bin"; cp "$o/arm-base.bin" "$o/arm-base2.bin"
+    [ -z "${LAB_TC:-}" ] || export SCRIPTC_TURNCOPY=$LAB_TC SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-m
     SCRIPTC_CALLREUSE=1 SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o-on" plain || exit 1
     on=$(ls "$o-on"/messaging-$store-$BACKEND.bin "$o-on"/build/messaging-$store-$BACKEND.bin 2>/dev/null | head -1); cp "$on" "$o/arm-m.bin" || exit 1
     size "$o/arm-base.bin" "$o/arm-m.bin"; stat -c '%n %s' "$o"/arm-base.bin "$o"/arm-m.bin
     ls -l "$o"; exit 0
   fi
   bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
-  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; audit_gate $rc; exit $?
+  [ -z "${LAB_TC:-}" ] || [ "${LAB_KIND:-}" != proof ] || { mkdir -p "$BENCH_WORK/result"; export SCRIPTC_BYTECOPY_STATS=$BENCH_WORK/result/bc.txt; }
+  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"
+  if [ -n "${LAB_TC:-}" ] && [ "${LAB_KIND:-}" = proof ]; then
+    { echo "BCSTATS:"; grep -a '^scriptc turncopy' "$BENCH_WORK/result/bc.txt" | tail -n 3; } | tee -a "$BENCH_WORK/result-summary.txt"
+    . "$BENCH_DIR/harness/bcgate.sh"; tc_gate "$LAB_TC" "$BENCH_WORK/result/bc.txt" "$BENCH_WORK" || exit 1
+  fi
+  audit_gate $rc; exit $?
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
 if [ -n "${DRAIN:-}" ]; then
