@@ -66,6 +66,20 @@ static void bc_unknown(const void *fn) {
   }
 }
 
+/* LAB: why a record was not clean: the names read, the name that failed, the cause and the member kind */
+static struct { const char *reads; size_t name; int cause, kind; unsigned long long n; } tc_why[24];
+static void tc_lab(const char *reads, size_t name, int cause, int kind) {
+  for (int i = 0; i < 24; i++) {
+    if (tc_why[i].n != 0 && (tc_why[i].reads != reads || tc_why[i].name != name || tc_why[i].cause != cause || tc_why[i].kind != kind)) continue;
+    tc_why[i].reads = reads;
+    tc_why[i].name = name;
+    tc_why[i].cause = cause;
+    tc_why[i].kind = kind;
+    tc_why[i].n++;
+    return;
+  }
+}
+
 static void bc_stats(void) {
   FILE *o = strchr(bc_stats_to, '/') == NULL ? stderr : fopen(bc_stats_to, "a");
   if (o == NULL) return;
@@ -78,6 +92,14 @@ static void bc_stats(void) {
     fprintf(o, "scriptc turncopy: turn=%llu hit=%llu keep=%llu flush=%llu off=%llu compared=%llu valuehit=%llu", tc_n_turn, tc_n_hit, tc_n_keep, tc_n_flush, tc_n_off,
             tc_n_compared, tc_n_vhit);
     for (int i = 0; i < TC_REASONS; i++) fprintf(o, " %s=%llu", tc_reason[i], tc_no[i]);
+    fputc('\n', o);
+    fprintf(o, "scriptc tcwhy:");
+    for (int i = 0; i < 24 && tc_why[i].n != 0; i++) {
+      const char *q = tc_why[i].reads + tc_why[i].name;
+      int len = 0;
+      while (q[len] != 0 && q[len] != ',') len++;
+      fprintf(o, " [%s]%.*s:cause=%d:kind=%d:%llu", tc_why[i].reads, len, q, tc_why[i].cause, tc_why[i].kind, tc_why[i].n);
+    }
     fputc('\n', o);
   }
   if (o != stderr) fclose(o);
@@ -431,7 +453,10 @@ static bool tc_inherited(const char *key, size_t len) {
  * data member holding a primitive, or a member absent from the object and from its chain. `constructor` is answered by no member, and a missing
  * function would be called. */
 static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
-  if (d->static_copy || d->v.obj.ext != NULL) return false;
+  if (d->static_copy || d->v.obj.ext != NULL) {
+    tc_lab(reads->data, 0, d->static_copy ? 1 : 2, (int)d->kind);
+    return false;
+  }
   const char *p = reads->data, *end = p + reads->len;
   while (p < end) {
     const bool fn = *p == '*';
@@ -442,8 +467,14 @@ static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
     uint8_t kind;
     uint64_t bits;
     if (m == NULL) {
-      if (fn || (q - p == 11 && memcmp(p, "constructor", 11) == 0) || tc_inherited(p, (size_t)(q - p))) return false;
+      if (fn || (q - p == 11 && memcmp(p, "constructor", 11) == 0) || tc_inherited(p, (size_t)(q - p))) {
+        tc_lab(reads->data, (size_t)(p - reads->data), 3, -1);
+        return false;
+      }
     } else if (!bc_operand(m, &kind, &bits) && !(fn && m->kind == SCR_DYN_FUNC)) {
+      tc_lab(reads->data, (size_t)(p - reads->data), 4, (int)m->kind);
+      return false;
+    }
       return false;
     }
     p = q + 1;
