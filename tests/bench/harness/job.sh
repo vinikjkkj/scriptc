@@ -35,6 +35,7 @@ lab_arms() {
   dir=$(dirname "$k"); ll=$dir/$(basename "$k" .keep.json).ll
   [ -f "$ll" ] || { echo "no kept LLVM IR: $ll"; return 1; }
   mkdir -p /tmp/lab-keep; cp "$k" "$ll" /tmp/lab-keep/
+  echo "kept IR $(sha256sum "$ll" | cut -c1-16)" # one line a build job: the arms of all jobs must patch the same program
   ( cd "$cwd" && $BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-7000} "$(cli_of cand)" build "$k" --from-kept -o "$plain" ) || return 1
   for a in b v b1 b1s pb1 pb1s; do
     cp /tmp/lab-keep/* "$dir"/; rm -f "$dir/lab.c"
