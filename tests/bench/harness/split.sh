@@ -50,10 +50,10 @@ case "$step" in
       case "$kind" in dbg) f="-g -fno-inline" ;; prof) f="-g" ;; audit) f="-DSCR_RC_AUDIT" ;; *) echo "unknown extra: $kind"; exit 2 ;; esac
       (cd "$ZB_APP" && SCRIPTC_PROF_CFLAGS="${SCRIPTC_PROF_CFLAGS:-} $f" $BENCH_NODE "$WT_DIR/packages/cli/dist/main.js" build "$(ls "$o"/build/*.keep.json | head -1)" --from-kept -o "$x")
     fi
-    run() { local n=$1; shift; (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$n ZAPO_BENCH_SCENARIOS=send_group "$@"); }
+    run() { local n=$1; shift; (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=$n ZAPO_BENCH_SCENARIOS=${SPLIT_SCEN:-send_group} "$@"); }
     case "$kind" in
       dbg)
-        for n in 100 200; do run "$n" valgrind --tool=callgrind --compress-strings=no --compress-pos=no --callgrind-out-file="$ART/cg-$side-$n" "$x" > /dev/null; echo "SPLIT $side dbg msgs=$n $(grep -m1 '^summary' "$ART/cg-$side-$n")"; done ;;
+        for n in 100 200; do SCRIPTC_BYTECOPY_STATS=$ART/bc-$side-$n run "$n" valgrind --tool=callgrind --compress-strings=no --compress-pos=no --callgrind-out-file="$ART/cg-$side-$n" "$x" > /dev/null; echo "SPLIT $side dbg msgs=$n $(grep -m1 '^summary' "$ART/cg-$side-$n")"; [ -f "$ART/bc-$side-$n" ] && echo "BCRECV $side msgs=$n $(tail -n 1 "$ART/bc-$side-$n")"; callgrind_annotate --threshold=100 "$ART/cg-$side-$n" > "$ART/ann-$side-$n"; done; python3 "$BENCH_DIR/harness/irmarg.py" "$side" "$ART/ann-$side-100" "$ART/ann-$side-200" ;;
       prof)
         for r in 1 2 3; do
           run 4000 sudo -E perf record -F 1999 -o "$o/perf-$r.data" "$x" > /dev/null
