@@ -32,6 +32,13 @@ case "$step" in
     sizes=${MARG:-2000+4000}; arms=()
     [ "${NODE_REF:-true}" = true ] && arms+=(node)
     for s in base cand; do chmod +x "$BENCH_WORK/out/$s/$bin"; arms+=("$s:$BENCH_WORK/out/$s/$bin"); done
+    # LAB (byte copy): the copy arm must copy, or the pairs time nothing
+    if [ "${SCRIPTC_BYTECOPY:-}" = 1 ]; then
+      . "$BENCH_DIR/harness/bcgate.sh"
+      [ "$store" = memory ] || $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store"
+      (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=200 SCRIPTC_BYTECOPY_STATS=$ART/bc.txt "$BENCH_WORK/out/cand/$bin" > /dev/null)
+      bc_gate 1 "$ART/bc.txt" "$ART" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+    fi
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
   extra)
     o=$BENCH_WORK/out/$side; x=$o/x-$kind.bin; mkdir -p "$o"
