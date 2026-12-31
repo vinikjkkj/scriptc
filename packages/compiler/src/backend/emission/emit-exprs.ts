@@ -4910,6 +4910,16 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_bc_try(${args.map((a) => a.name).join(", ")})`);
           case "bc.keep":
             return stmt(`scr_bc_keep(${args.map((a) => a.name).join(", ")})`);
+          case "tsum.new":
+            return finish(`scr_ts_new(${args.map((a) => a.name).join(", ")})`);
+          case "tsum.find":
+            return finish(`scr_ts_find(${args.map((a) => a.name).join(", ")})`);
+          case "tsum.addend":
+            return finish(`scr_ts_addend(${arg(0)})`);
+          case "tsum.keep":
+            return stmt(`scr_ts_keep(${args.map((a) => a.name).join(", ")})`);
+          case "tsum.flush":
+            return stmt(`scr_ts_flush(${arg(0)})`);
           case "tc.new":
             return finish(`scr_tc_new(${args.map((a) => a.name).join(", ")})`);
           case "tc.find":

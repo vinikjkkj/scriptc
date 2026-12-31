@@ -154,7 +154,7 @@ function listWhy(w: Walk, shape: NonNullable<Summary["shape"]>, sites: IrStmt[],
 
 /** The condition and the step run between two turns: they may move the index and nothing else. They compare, add and read the array's length;
  * an untyped local among the operands must hold a number when the program runs (`numbers`), so no comparison can call into an object. */
-function stepWhy(loop: Extract<IrStmt, { kind: "for" }>, index: string, array: string, numbers: Map<string, IrExpr>): string | null {
+export function stepWhy(loop: Extract<IrStmt, { kind: "for" }>, index: string, array: string, numbers: Map<string, IrExpr>): string | null {
   let why: string | null = null;
   const visit = (n: unknown): void => {
     if (Array.isArray(n)) return n.forEach(visit);

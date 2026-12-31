@@ -8012,6 +8012,12 @@ ScrDyn *scr_bc_new(ScrDyn *all, double min);
 double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDyn *self, ScrDyn *buf, ScrDyn *off);
 void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off);
 /* ONE POINTER A TURN (ir/turn-copy.ts). `bc` is the window of the loop's writer site, or the dyn undefined. */
+/* One addition a turn (ir/turn-sum.ts), in scr_bytecopy.c. */
+ScrDyn *scr_ts_new(double mode, ScrDyn *all, double min);
+double scr_ts_find(ScrDyn *win, ScrDyn *arr, double index, ScrStr *reads);
+double scr_ts_addend(ScrDyn *win);
+void scr_ts_keep(ScrDyn *win, double added, ScrDyn *value);
+void scr_ts_flush(ScrDyn *win);
 ScrDyn *scr_tc_new(double mode, ScrDyn *all, double min);
 double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *buf, ScrDyn *off, ScrStr *reads);
 void scr_tc_reached(ScrDyn *win);
