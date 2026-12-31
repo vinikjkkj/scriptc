@@ -49,7 +49,7 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   io=; [ "$PACE" = build ] || io=1
   [ -n "${LAB_BC:-}" ] && export SCRIPTC_CALLREUSE=1
   [ -n "${LAB_TC:-}" ] && export SCRIPTC_BYTECOPY=1 SCRIPTC_TURNCOPY=0
-  SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  SCC_CLI=$(cli_of $([ "$PACE" = build ] && echo base || echo cand)) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
@@ -74,7 +74,7 @@ if [ -n "${PACE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   if [ "$PACE" = build ]; then
     [ -z "${LAB_TC:-}" ] || export SCRIPTC_CALLREUSE=1 SCRIPTC_BYTECOPY=1 SCRIPTC_TURNCOPY=0 SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-b
-    SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
+    SCC_CLI=$(cli_of base) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
     cp "$o/messaging-$store-$BACKEND.bin" "$o/arm-base.bin" 2>/dev/null || cp "$o/build/messaging-$store-$BACKEND.bin" "$o/arm-base.bin" || exit 1
     cp "$o/arm-base.bin" "$o/messaging-$store-$BACKEND.bin"; cp "$o/arm-base.bin" "$o/arm-base2.bin"
     [ -z "${LAB_TC:-}" ] || export SCRIPTC_TURNCOPY=$LAB_TC SCRIPTC_CACHE_DIR=$BENCH_WORK/cache-m
