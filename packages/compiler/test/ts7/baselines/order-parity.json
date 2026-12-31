@@ -23255,6 +23255,111 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28690-turnrepair-attack-a-getter-on-the-path-that-skips-the-call/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28690-turnrepair-attack-a-getter-on-the-path-that-skips-the-call/packet.cjs",
+    "<repo>/tests/corpus/28690-turnrepair-attack-a-getter-on-the-path-that-skips-the-call/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28691-turnrepair-attack-a-defined-accessor-and-a-missing-member/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28691-turnrepair-attack-a-defined-accessor-and-a-missing-member/packet.cjs",
+    "<repo>/tests/corpus/28691-turnrepair-attack-a-defined-accessor-and-a-missing-member/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28692-turnrepair-attack-a-converted-member-in-the-condition/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28692-turnrepair-attack-a-converted-member-in-the-condition/packet.cjs",
+    "<repo>/tests/corpus/28692-turnrepair-attack-a-converted-member-in-the-condition/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28693-turnrepair-attack-a-skipped-branch-that-continues/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28693-turnrepair-attack-a-skipped-branch-that-continues/packet.cjs",
+    "<repo>/tests/corpus/28693-turnrepair-attack-a-skipped-branch-that-continues/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28694-turnrepair-attack-the-bound-is-an-object-that-becomes-a-number/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28694-turnrepair-attack-the-bound-is-an-object-that-becomes-a-number/packet.cjs",
+    "<repo>/tests/corpus/28694-turnrepair-attack-the-bound-is-an-object-that-becomes-a-number/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28695-turnrepair-attack-nested-another-inner-array-each-round/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28695-turnrepair-attack-nested-another-inner-array-each-round/packet.cjs",
+    "<repo>/tests/corpus/28695-turnrepair-attack-nested-another-inner-array-each-round/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28696-turnrepair-attack-nested-the-outer-element-is-the-inner-record/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28696-turnrepair-attack-nested-the-outer-element-is-the-inner-record/packet.cjs",
+    "<repo>/tests/corpus/28696-turnrepair-attack-nested-the-outer-element-is-the-inner-record/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28697-turnrepair-attack-nested-leaving-the-inner-loop-and-counting/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28697-turnrepair-attack-nested-leaving-the-inner-loop-and-counting/packet.cjs",
+    "<repo>/tests/corpus/28697-turnrepair-attack-nested-leaving-the-inner-loop-and-counting/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28698-turnrepair-attack-nested-an-error-caught-between-the-loops/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28698-turnrepair-attack-nested-an-error-caught-between-the-loops/packet.cjs",
+    "<repo>/tests/corpus/28698-turnrepair-attack-nested-an-error-caught-between-the-loops/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28699-turnrepair-attack-two-inner-loops-over-one-array/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28699-turnrepair-attack-two-inner-loops-over-one-array/packet.cjs",
+    "<repo>/tests/corpus/28699-turnrepair-attack-two-inner-loops-over-one-array/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28700-turnrepair-attack-a-refused-writer-among-repeats-twice/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28700-turnrepair-attack-a-refused-writer-among-repeats-twice/packet.cjs",
+    "<repo>/tests/corpus/28700-turnrepair-attack-a-refused-writer-among-repeats-twice/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28701-turnrepair-attack-the-value-window-gives-up-and-records-repeat/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28701-turnrepair-attack-the-value-window-gives-up-and-records-repeat/packet.cjs",
+    "<repo>/tests/corpus/28701-turnrepair-attack-the-value-window-gives-up-and-records-repeat/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28702-turnrepair-attack-a-conversion-gives-a-record-a-refused-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28702-turnrepair-attack-a-conversion-gives-a-record-a-refused-writer/packet.cjs",
+    "<repo>/tests/corpus/28702-turnrepair-attack-a-conversion-gives-a-record-a-refused-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28703-turnrepair-attack-a-skipped-branch-moves-the-position-and-the-packet/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28703-turnrepair-attack-a-skipped-branch-moves-the-position-and-the-packet/packet.cjs",
+    "<repo>/tests/corpus/28703-turnrepair-attack-a-skipped-branch-moves-the-position-and-the-packet/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28704-turnrepair-attack-computed-operands-and-absent-members/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28704-turnrepair-attack-computed-operands-and-absent-members/packet.cjs",
+    "<repo>/tests/corpus/28704-turnrepair-attack-computed-operands-and-absent-members/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2871-string-method-values.js": {
    "order": [
     "<repo>/tests/corpus/2871-string-method-values.js"
