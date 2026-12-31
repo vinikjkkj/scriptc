@@ -730,6 +730,16 @@ static void run_stats(void) {
   if (o != stderr) fclose(o);
 }
 
+/* d[idx] without a reference: a plain array answers its item (no hole, no accessor); a live view is linked only where a static array
+ * crosses into an untyped value */
+static const ScrDyn *run_borrow(const ScrDyn *d, size_t idx, ScrDyn *tmp) {
+  if (d->kind != SCR_DYN_ARR || d->v.arr.ext != NULL) return NULL;
+  if (d->static_copy) return scr_dyn_view_borrow != NULL ? scr_dyn_view_borrow(d, idx, tmp) : NULL;
+  if (idx >= d->v.arr.len) return NULL;
+  const ScrDyn *it = d->v.arr.items[idx];
+  return it == NULL || scr_dyn_is_hole(it) ? NULL : it;
+}
+
 double scr_cr_run(ScrDyn *c, double i, ScrDyn *end, ScrDyn *list, ScrDyn *a1, ScrDyn *a2, ScrDyn *a3, ScrDyn *defs, ScrDyn *dest, ScrStr *f1, ScrStr *f2) {
   static int asked;
   if (!asked) {
@@ -740,7 +750,7 @@ double scr_cr_run(ScrDyn *c, double i, ScrDyn *end, ScrDyn *list, ScrDyn *a1, Sc
   ScrCrState *s = cr_state(c);
   if (run_to != NULL && (++run_n_call & 511u) == 0) run_stats();
   const size_t w = s->width;
-  if (w != 7 || s->used == 0 || s->skip != 0 || s->epoch != scr_cr_epoch || scr_dyn_borrow == NULL || end->kind != SCR_DYN_NUM) {
+  if (w != 7 || s->used == 0 || s->skip != 0 || s->epoch != scr_cr_epoch || end->kind != SCR_DYN_NUM) {
     run_n[RUN_OFF]++;
     return i;
   }
@@ -753,7 +763,7 @@ double scr_cr_run(ScrDyn *c, double i, ScrDyn *end, ScrDyn *list, ScrDyn *a1, Sc
   int why = RUN_END;
   for (; (double)k < end->v.num && k < dest->v.arr.len; k++) {
     ScrDyn t0, t4;
-    const ScrDyn *v0 = scr_dyn_borrow(list, k, &t0), *v4 = scr_dyn_borrow(defs, k, &t4);
+    const ScrDyn *v0 = run_borrow(list, k, &t0), *v4 = run_borrow(defs, k, &t4);
     if (v0 == NULL || v4 == NULL || !cr_primitive(v0) || (v4->kind != SCR_DYN_OBJ && v4->kind != SCR_DYN_OBJINST)) {
       why = RUN_ELEM;
       break;

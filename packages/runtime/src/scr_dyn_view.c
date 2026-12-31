@@ -391,15 +391,9 @@ static const ScrDynViewOps scr_dyn_view_impl = {
 
 void scr_dyn_view_install(void) { scr_dyn_view_ops = &scr_dyn_view_impl; }
 
-/* LAB ONLY. d[idx] without a reference, NULL when it cannot be had so: a plain array answers its item (no hole, no accessor), a live view
- * answers from its origin (the truth), a number, boolean or string through `tmp`. */
-const ScrDyn *scr_dyn_borrow(const ScrDyn *d, size_t idx, ScrDyn *tmp) {
-  if (d->kind != SCR_DYN_ARR || d->v.arr.ext != NULL) return NULL;
-  if (!d->static_copy) {
-    if (idx >= d->v.arr.len) return NULL;
-    const ScrDyn *it = d->v.arr.items[idx];
-    return it == NULL || scr_dyn_is_hole(it) ? NULL : it;
-  }
+/* LAB ONLY. d[idx] of a live view without a reference, NULL when it cannot be had so: it answers from its origin (the truth), a number,
+ * boolean or string through `tmp`. */
+const ScrDyn *scr_dyn_view_borrow(const ScrDyn *d, size_t idx, ScrDyn *tmp) {
   const ScrArr *o = dyn_view_origin(d);
   if (o == NULL || idx >= o->len || (o->elem != SCR_ELEM_BOOL && scr_arr_slot_is_hole(o, idx))) return NULL;
   switch (o->elem) {

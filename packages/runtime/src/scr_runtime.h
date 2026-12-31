@@ -8014,7 +8014,7 @@ void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off);
 /* ONE POINTER A TURN (ir/turn-copy.ts). `bc` is the window of the loop's writer site, or the dyn undefined. */
 /* LAB ONLY (hand ceiling): the run of consecutive conversion hits, and an element of an array read without a reference. */
 double scr_cr_run(ScrDyn *c, double i, ScrDyn *end, ScrDyn *list, ScrDyn *a1, ScrDyn *a2, ScrDyn *a3, ScrDyn *defs, ScrDyn *dest, ScrStr *f1, ScrStr *f2);
-const ScrDyn *scr_dyn_borrow(const ScrDyn *d, size_t idx, ScrDyn *tmp) __attribute__((weak));
+const ScrDyn *scr_dyn_view_borrow(const ScrDyn *d, size_t idx, ScrDyn *tmp) __attribute__((weak));
 ScrDyn *scr_tc_new(double mode, ScrDyn *all, double min);
 double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *buf, ScrDyn *off, ScrStr *reads);
 void scr_tc_reached(ScrDyn *win);
