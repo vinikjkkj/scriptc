@@ -3404,17 +3404,19 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
       if (!dyn_cb_check(args, argc)) return NULL;
       ScrDyn *cb = args[0];
       ScrDyn *out = (dyn_name_is(method, "map") || dyn_name_is(method, "filter")) ? scr_dyn_new_arr() : NULL;
-      /* JS iterates the LIVE array (a push mid-loop is visited); reading
-       * len fresh each step matches that. */
+      /* The length is read ONCE, before the first call: an element the callback appends is not visited. One it removed
+       * before its turn is skipped (find and findIndex see undefined); elements are read live. */
+      const size_t len0 = recv->v.arr.len;
       const bool visits_holes = dyn_name_is(method, "find") || dyn_name_is(method, "findIndex");
-      for (size_t i = 0; i < recv->v.arr.len; i++) {
+      for (size_t i = 0; i < len0; i++) {
         /* forEach/map/filter/some/every skip holes (map keeps the hole in its
          * result); find/findIndex visit them as undefined. */
-        if (!visits_holes && scr_dyn_is_hole(recv->v.arr.items[i])) {
+        const bool gone = i >= recv->v.arr.len;
+        if (!visits_holes && (gone || scr_dyn_is_hole(recv->v.arr.items[i]))) {
           if (dyn_name_is(method, "map")) scr_dyn_arr_push_slot(out, scr_dyn_retain(scr_dyn_absent()));
           continue;
         }
-        ScrDyn *item = scr_dyn_retain(scr_dyn_elem_val(recv->v.arr.items[i]));
+        ScrDyn *item = scr_dyn_retain(gone ? scr_dyn_undefined() : scr_dyn_elem_val(recv->v.arr.items[i]));
         ScrDyn *r = dyn_call_cb(cb, item, i, recv);
         if (!r) { scr_dyn_release(item); scr_dyn_release(out); return NULL; }
         if (dyn_name_is(method, "map")) {
