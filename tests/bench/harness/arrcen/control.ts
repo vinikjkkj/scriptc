@@ -3,7 +3,12 @@ export {};
 const gate = new Promise<void>((r) => setTimeout(r, 300));
 const words: string[] = [];
 for (let i = 0; i < 97; i++) words.push("w" + i);
-const keep: string[][] = [words.slice(), words.slice(), words.slice().reverse()];
+function copy(reversed: boolean): string[] {
+  const a = words.slice();
+  if (reversed) a.reverse();
+  return a;
+}
+const keep: string[][] = [copy(false), copy(false), copy(true)];
 
 async function crossing(values: any[]): Promise<number> {
   await gate;

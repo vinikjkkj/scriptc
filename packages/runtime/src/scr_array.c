@@ -1435,7 +1435,8 @@ void scr_join_append_ext(char **buf, size_t *len, size_t *cap, const char *bytes
 /* LAB ram10: typed-array census at the resident high-water mark. On only with SCR_ARRCEN=<file>. Never for landing. */
 #include <unistd.h>
 typedef struct { uintptr_t k; uintptr_t a, b; } AcEnt;
-typedef struct { AcEnt *t; size_t cap, n; } AcMap;
+typedef struct { AcEnt *t; size_t cap, n, live; } AcMap; /* n counts used slots (tombstones too), live the entries */
+static size_t ac_table_bytes;
 static AcMap ac_arrs, ac_frames, ac_dups;
 static int ac_on = -1, ac_busy;
 static unsigned ac_tick;
@@ -1456,7 +1457,11 @@ static AcEnt *ac_find(AcMap *m, uintptr_t k) {
 }
 static void ac_put(AcMap *m, uintptr_t k, uintptr_t a, uintptr_t b) {
   if ((m->n + 1) * 2 > m->cap) {
-    AcMap g = { calloc(m->cap ? m->cap * 2 : 1024, sizeof(AcEnt)), m->cap ? m->cap * 2 : 1024, 0 };
+    size_t want = 1024;
+    while (want < (m->live + 1) * 4) want *= 2;
+    AcMap g = { calloc(want, sizeof(AcEnt)), want, 0, 0 };
+    ac_table_bytes += want * sizeof(AcEnt);
+    ac_table_bytes -= m->cap * sizeof(AcEnt);
     for (size_t i = 0; i < m->cap; i++)
       if (m->t[i].k > 1) ac_put(&g, m->t[i].k, m->t[i].a, m->t[i].b);
     free(m->t);
@@ -1464,12 +1469,12 @@ static void ac_put(AcMap *m, uintptr_t k, uintptr_t a, uintptr_t b) {
   }
   size_t i = ac_h(k, m->cap);
   while (m->t[i].k > 1 && m->t[i].k != k) i = (i + 1) & (m->cap - 1);
-  if (m->t[i].k != k) m->n++; /* tombstones are counted too, so the table rehashes them away */
+  if (m->t[i].k != k) { m->n++; m->live++; } /* tombstones keep their place in n, so the table rehashes them away */
   m->t[i].k = k; m->t[i].a = a; m->t[i].b = b;
 }
 static void ac_del(AcMap *m, uintptr_t k) {
   AcEnt *e = ac_find(m, k);
-  if (e) e->k = 1;
+  if (e) { e->k = 1; m->live--; }
 }
 static uint64_t ac_fnv(uint64_t h, const void *p, size_t n) {
   const unsigned char *c = p;
@@ -1579,14 +1584,14 @@ static void ac_snapshot(long rss) {
       snprintf(r->where + l, sizeof r->where - l, " %s.%s", tn, fn);
     }
   }
-  fprintf(out, "ARRCEN snapshot rss_kb=%ld live_arrays=%zu live_array_bytes=%zu big=%zu frames=%zu\n", rss, live, live_bytes, ac_nrows, ac_frames.n);
+  fprintf(out, "ARRCEN snapshot rss_kb=%ld live_arrays=%zu live_array_bytes=%zu big=%zu frames=%zu census_table_bytes=%zu\n", rss, live, live_bytes, ac_nrows, ac_frames.live, ac_table_bytes);
   qsort(ac_rows, ac_nrows, sizeof *ac_rows, ac_cmp_sig);
   for (size_t i = 0, j; i < ac_nrows; i = j) {
     size_t bytes = 0;
     for (j = i; j < ac_nrows && ac_cmp_sig(&ac_rows[i], &ac_rows[j]) == 0; j++) bytes += ac_rows[j].bytes;
     AcRow *r = &ac_rows[i];
     size_t other = r->rc - r->origins - r->tmp - r->local;
-    if (bytes >= 32768 || j - i >= 3)
+    if (bytes >= 32768 || j - i >= 3 || r->len == 751)
       fprintf(out, "ARRCEN hold n=%zu bytes=%zu len=%zu site=%zd origin=%zu tmp=%zu local=%zu other=%zd at=[%s ]\n", j - i, bytes, r->len,
               (ssize_t)(r->site - (uintptr_t)&scr_arr_new), r->origins, r->tmp, r->local, (ssize_t)other, r->where);
   }
@@ -1630,7 +1635,7 @@ void scr_arrcen_arr_new(ScrArr *a, void *site) {
   ac_busy = 1;
   ac_put(&ac_arrs, (uintptr_t)a, (uintptr_t)site, 0);
   if ((++ac_tick & 15) == 0) {
-    long r = ac_statm();
+    long r = ac_statm() - (long)(ac_table_bytes / 1024); /* the census does not count itself */
     if (r > ac_best + 384) { ac_best = r; ac_snapshot(r); }
   }
   ac_busy = 0;
@@ -1638,7 +1643,7 @@ void scr_arrcen_arr_new(ScrArr *a, void *site) {
 void scr_arrcen_arr_dead(ScrArr *a) {
   if (!ac_enabled()) return;
   AcEnt *d = ac_find(&ac_dups, (uintptr_t)a);
-  if (d) { if (d->a != ac_hash_words(a)) ac_written++; d->k = 1; }
+  if (d) { if (d->a != ac_hash_words(a)) ac_written++; ac_del(&ac_dups, (uintptr_t)a); }
   ac_del(&ac_arrs, (uintptr_t)a);
 }
 void scr_arrcen_frame_new(void *p, size_t size) {
