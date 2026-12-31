@@ -572,7 +572,7 @@ export function byteCopyPass(mod: IrModule): string[] {
   // judged on the loops as written; wrapped around them once their sites are rewritten
   const turns = turnCopyJudge(w, shape, sites.map((s) => s.stmt), report);
   sites.forEach((site, i) => rewrite(mod, site, i, shape!, min));
-  turnCopyRewrite(mod, shape, turns);
+  turnCopyRewrite(mod, shape, turns, min);
   mod.byteCopy = { fns: accepted, mode: mode === "audit" ? 1 : mode === "plant" ? 2 : mode === "nobump" ? 3 : 0 };
   return report;
 }

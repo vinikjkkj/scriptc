@@ -18,6 +18,7 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
   const saved = process.env["SCRIPTC_CACHE_DIR"];
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
   process.env["SCRIPTC_BYTECOPY"] = "1";
+  process.env["SCRIPTC_BYTECOPY_MIN"] = "0"; // the rows loop over fewer elements than the shipped minimum
   process.env["SCRIPTC_TURNCOPY"] = mode;
   // at compile time this prints the judgement: a loop that stops qualifying says why in the log
   process.env["SCRIPTC_BYTECOPY_STATS"] = join(dir, "compile.txt");
@@ -27,6 +28,7 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
     if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   } finally {
     delete process.env["SCRIPTC_BYTECOPY"];
+    delete process.env["SCRIPTC_BYTECOPY_MIN"];
     delete process.env["SCRIPTC_TURNCOPY"];
     delete process.env["SCRIPTC_BYTECOPY_STATS"];
     if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];

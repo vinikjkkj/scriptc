@@ -18,7 +18,7 @@ const COPIED = [
   ["28634-turncopy-record-without-a-member", 702],
 ] as const;
 
-async function run(row: string, backend: "c" | "llvm", source?: string, turncopy = "1") {
+async function run(row: string, backend: "c" | "llvm", source?: string, turncopy = "1", min: string | null = "0") {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-turncopy-judge-"));
   let entry = join(corpus, row, "main.cjs");
   if (source !== undefined) {
@@ -31,6 +31,7 @@ async function run(row: string, backend: "c" | "llvm", source?: string, turncopy
     SCRIPTC_CALLREUSE: "1",
     SCRIPTC_CALLREUSE_MIN: "0",
     SCRIPTC_BYTECOPY: "1",
+    ...(min === null ? {} : { SCRIPTC_BYTECOPY_MIN: min }),
     SCRIPTC_TURNCOPY: turncopy,
   };
   const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
@@ -144,4 +145,19 @@ describe("turn copy and Object.prototype", () => {
       expect(on.hit).toBe(turns);
     },
   );
+});
+
+// the byte copy's entry test decides for the turn window too: at the shipped minimum a short array gets none, a long one copies as before
+const SHIPPED = [
+  ["28634-turncopy-record-without-a-member", 702],
+  ["28640-turncopy-hit-both-loops", 0],
+] as const;
+
+describe("turn copy at the shipped minimum", () => {
+  test.each(SHIPPED.flatMap(([row, turns]) => (["c", "llvm"] as const).map((b) => [row, b, turns] as const)))("%s on %s", async (row, backend, turns) => {
+    const { ours, node, hit } = await run(row, backend, undefined, "1", null);
+    expect(ours.stdout).toBe(node.stdout);
+    expect(ours.status).toBe(node.status);
+    expect(hit).toBe(turns);
+  });
 });

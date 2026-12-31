@@ -4911,7 +4911,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "bc.keep":
             return stmt(`scr_bc_keep(${args.map((a) => a.name).join(", ")})`);
           case "tc.new":
-            return finish(`scr_tc_new(${arg(0)})`);
+            return finish(`scr_tc_new(${args.map((a) => a.name).join(", ")})`);
           case "tc.find":
             return finish(`scr_tc_find(${args.map((a) => a.name).join(", ")})`);
           case "tc.keep":

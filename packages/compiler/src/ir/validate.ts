@@ -378,7 +378,7 @@ export const LIB_FN_SIGS: Record<IrLibFn, { argTypes: (IrType | null)[]; result:
   "bc.new": { argTypes: [DYN, F64], result: DYN },
   "bc.try": { argTypes: [DYN, DYN, DYN, DYN, DYN, DYN, DYN], result: F64 },
   "bc.keep": { argTypes: [DYN, DYN, DYN], result: VOID },
-  "tc.new": { argTypes: [F64], result: DYN },
+  "tc.new": { argTypes: [F64, DYN, F64], result: DYN },
   "tc.find": { argTypes: [DYN, DYN, DYN, F64, DYN, DYN], result: F64 },
   "tc.keep": { argTypes: [DYN, DYN, DYN, DYN, STRING], result: VOID },
   "cr.new": { argTypes: [F64], result: DYN },

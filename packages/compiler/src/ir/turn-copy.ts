@@ -229,7 +229,7 @@ export function turnCopyJudge(w: Walk, shape: NonNullable<Summary["shape"]>, sit
 const lib = (fn: string, args: IrExpr[], type: IrType, loc: SrcLoc): IrExpr => ({ kind: "libCall", fn, args, type, loc }) as IrExpr;
 
 /** Wraps each body: `at = find(...); if (at < 0) { body; keep(...) } else d.pos = at`. After the writer sites are rewritten. */
-export function turnCopyRewrite(mod: IrModule, shape: NonNullable<Summary["shape"]>, turns: Turn[]): void {
+export function turnCopyRewrite(mod: IrModule, shape: NonNullable<Summary["shape"]>, turns: Turn[], min: number): void {
   const mode = process.env["SCRIPTC_TURNCOPY"];
   const cls = (mod.classes ?? []).find((c) => c.name === shape.cls)!;
   const fieldType = (name: string): IrType => cls.fields.find((f) => f.name === name)!.type;
@@ -285,6 +285,6 @@ export function turnCopyRewrite(mod: IrModule, shape: NonNullable<Summary["shape
       ...guarded([find]),
       { kind: "if", cond: hit, then: [...narrow(), { kind: "fieldSet", obj: receiver(), className: shape.cls, field: shape.pos, value: moved, loc } as unknown as IrStmt], else_: [...body, ...guarded([keep])], loc },
     );
-    t.holder.splice(t.holder.indexOf(t.loop), 0, decl(win, lib("tc.new", [num(mode === "audit" ? 1 : mode === "plant" ? 2 : 0)], DYN, loc)));
+    t.holder.splice(t.holder.indexOf(t.loop), 0, decl(win, lib("tc.new", [num(mode === "audit" ? 1 : mode === "plant" ? 2 : 0), boxed({ ...t.array }), num(min)], DYN, loc)));
   });
 }

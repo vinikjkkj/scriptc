@@ -58,6 +58,7 @@ async function run(backend: "c" | "llvm", sanitize: boolean) {
   const env = {
     SCRIPTC_CACHE_DIR: join(dir, "cache"),
     SCRIPTC_BYTECOPY: "1",
+    SCRIPTC_BYTECOPY_MIN: "0",
     SCRIPTC_TURNCOPY: "1",
     SCRIPTC_CALLREUSE: "1",
     SCRIPTC_CALLREUSE_MIN: "0",

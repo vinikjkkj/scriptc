@@ -104,8 +104,10 @@ static void bc_set(ScrDyn *w, size_t i, ScrDyn *v) {
  * else (a shorter array, a Proxy, an object with a length of its own, no array at all) makes its calls as written. The length is taken from
  * the array's header: no code of the program runs here. It bounds the turns from above and only chooses what is faster, never what is right.
  * `min` 0 reads nothing and gives every loop a window (tests). */
+static bool bc_short(const ScrDyn *all, double min) { return min > 0 && !(all->kind == SCR_DYN_ARR && (double)all->v.arr.len >= min); }
+
 ScrDyn *scr_bc_new(ScrDyn *all, double min) {
-  if (min > 0 && !(all->kind == SCR_DYN_ARR && (double)all->v.arr.len >= min)) {
+  if (bc_short(all, min)) {
     bc_n_short++;
     return scr_dyn_retain(scr_dyn_undefined());
   }
@@ -346,7 +348,9 @@ typedef struct {
 
 static TcState *tc_state(const ScrDyn *w) { return (TcState *)(void *)w->v.arr.items[0]->v.bytes->data; }
 
-ScrDyn *scr_tc_new(double mode) {
+/* `all` and `min` as for scr_bc_new: a short loop gets no window, and its turns neither look nor record. */
+ScrDyn *scr_tc_new(double mode, ScrDyn *all, double min) {
+  if (bc_short(all, min)) return scr_dyn_retain(scr_dyn_undefined());
   ScrDyn *w = scr_dyn_new_arr();
   ScrBytes *b = scr_bytes_new(SCR_BYTES_U8, (double)sizeof(TcState));
   scr_dyn_arr_push(w, scr_dyn_new_bytes_ref(b));
@@ -360,6 +364,7 @@ ScrDyn *scr_tc_new(double mode) {
 
 /* The turn reads arr[index] and appends at `off` in `buf`. Answers the position after the copy, or -1: run the body. */
 double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *buf, ScrDyn *off) {
+  if (win->kind != SCR_DYN_ARR) return -1.0;
   TcState *s = tc_state(win);
   BcState *values = bc->kind == SCR_DYN_ARR ? bc_state(bc) : NULL;
   if (values != NULL) values->dirty = values->vhit = 0;
@@ -462,6 +467,7 @@ static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
 
 /* The body of a turn scr_tc_find declined returned: record what it wrote, or empty the window. */
 void scr_tc_keep(ScrDyn *win, ScrDyn *bc, ScrDyn *buf, ScrDyn *off, ScrStr *reads) {
+  if (win->kind != SCR_DYN_ARR) return;
   TcState *s = tc_state(win);
   if (s->off && s->expect < 0) return;
   const BcState *values = bc->kind == SCR_DYN_ARR ? bc_state(bc) : NULL;
