@@ -23,6 +23,7 @@ rc=$?
 set -e
 secs=$(( $(date +%s) - s ))
 echo "rc=$rc secs=$secs variant=$VAR" | tee -a "$O/messaging-$S-$BE$suffix.build.log"
+[ $rc -eq 0 ] || grep -v "^ *$" "$O/messaging-$S-$BE$suffix.build.log" | tail -60 | cut -c1-600
 [ $rc -eq 0 ] && cp "$BUILD" "$O/messaging-$S-$BE$suffix.bin"
 echo "$S $BE $VAR$TAG rc=$rc build_secs=$secs" >> "$O/build-summary.txt"
 exit $rc

@@ -14,11 +14,14 @@ if [ ! -d "$R/node_modules" ]; then
 fi
 cp "$APP" "$R/zapo-rest-mysql.ts"
 cd "$R"
+# INSTALL_ONLY=1 (lab): the pins and the app for a Node arm alone, nothing is compiled
+if [ -n "${INSTALL_ONLY:-}" ]; then exit 0; fi
 s=$(date +%s); set +e
-$BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$SCC_CLI" build zapo-rest-mysql.ts --provenance-sources --npm-static mysql2 ${EXTRA_ARGS:-} --backend "$BE" -o "$O/build-$BE$TAG.bin" > "$O/zapo-rest-mysql-$BE$TAG.build.log" 2>&1
+$BENCH_NODE --max-old-space-size=${NODE_HEAP_MB:-12288} "$SCC_CLI" build zapo-rest-mysql.ts --provenance-sources --npm-static mysql2 ${EXTRA_ARGS:-} --backend "$BE" -o "$O/build-$BE${OUTTAG-$TAG}.bin" > "$O/zapo-rest-mysql-$BE$TAG.build.log" 2>&1
 rc=$?; set -e
 secs=$(( $(date +%s) - s ))
 echo "rc=$rc secs=$secs" | tee -a "$O/zapo-rest-mysql-$BE$TAG.build.log"
-[ $rc -eq 0 ] && cp "$O/build-$BE$TAG.bin" "$O/zapo-rest-mysql-$BE$TAG.bin"
+[ $rc -eq 0 ] || tail -60 "$O/zapo-rest-mysql-$BE$TAG.build.log" | cut -c1-600
+[ $rc -eq 0 ] && cp "$O/build-$BE${OUTTAG-$TAG}.bin" "$O/zapo-rest-mysql-$BE$TAG.bin"
 echo "rest $BE$TAG rc=$rc build_secs=$secs" >> "$O/build-summary.txt"
 exit $rc

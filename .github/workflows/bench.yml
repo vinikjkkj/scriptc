@@ -104,15 +104,133 @@ jobs:
           case "$LAYOUT" in none|order) ;; *) echo "unknown layout: $LAYOUT"; exit 1 ;; esac
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
-  bench:
-    name: ${{ matrix.program }}
+  build:
+    name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: 345
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: |
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread|MHz' || true
+          free -m | sed -n 1,2p
+          df -h / | tail -1
+          uname -r; ldd --version | head -1
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/checkout@v4
+        if: ${{ inputs.base != '' }}
+        with:
+          ref: ${{ inputs.base }}
+          path: wt-base
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - name: LAB module map (lab patch, stderr only)
+        run: |
+          python3 - <<'PY'
+          p='wt/packages/compiler/src/frontend/lowering/lowerer.ts'
+          s=open(p).read(); a='this.moduleOrder.forEach((sf, i) => {'
+          assert s.count(a)==1
+          open(p,'w').write(s.replace(a, a+'\n      if (process.env.LAB_MODMAP) process.stderr.write("LABMOD m" + i + " " + sf.fileName + "\\n");'))
+          PY
+      - name: Build the compiler(s) under test
+        run: |
+          set -eu
+          for d in wt wt-base; do
+            [ -d "$d" ] || continue
+            ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/$d.sha" )
+          done
+          echo "candidate: $(cat wt.sha)"; [ -f wt-base.sha ] && echo "base: $(cat wt-base.sha)" || true
+      - name: Tools (valgrind for the Ir and massif runs)
+        if: ${{ inputs.ir != '0' || inputs.massif != '0' }}
+        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
+      - name: Tools (perf for the leaf profile)
+        if: ${{ inputs.perf == '1' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+      # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - name: Lab pace (build)
+        working-directory: benchsrc
+        env:
+          WT_DIR: ${{ github.workspace }}/wt
+          BACKEND: ${{ inputs.backend }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+          PACE: build
+          LAB_MODMAP: "1"
+        run: |
+          set -o pipefail
+          bash tests/bench/harness/job.sh "${{ matrix.program }}"
+          mkdir -p bench-work/kept
+          cat bench-work/out/cand/*.log bench-work/out/cand/build/*.log 2>/dev/null | grep -a '^LABMOD' | sort -u > bench-work/kept/modmap.txt || true
+          echo "modmap lines: $(wc -l < bench-work/kept/modmap.txt)"
+          tar -C bench-work/out/cand/build --exclude='*.bin' -czf bench-work/kept/c.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-kept
+          path: bench-work/kept/
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pace-${{ matrix.program }}-bin
+          path: |
+            bench-work/out/cand/*.bin
+          if-no-files-found: ${{ contains(inputs.extra_env, 'LAB_EXTRACT') && 'ignore' || 'error' }}
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && contains(inputs.extra_env, 'LAB_EXTRACT')
+        with:
+          name: kept-${{ matrix.program }}-${{ inputs.backend }}
+          path: bench-work/artifacts/
+          retention-days: 14
+
+  run:
+    name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
+    needs: [plan, build]
+    if: ${{ !contains(inputs.extra_env, 'LAB_EXTRACT') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        rep: [1, 2, 3]
+        gap: ["1000"]
+        dir: [send]
+        kind: [perf]
     services:
       redis:
         image: redis:8
@@ -120,18 +238,6 @@ jobs:
           - 6379:6379
         options: >-
           --health-cmd "redis-cli ping"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 20
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
-          MYSQL_DATABASE: zapo_test
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd "mysqladmin ping -h 127.0.0.1"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
@@ -180,24 +286,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
-      - name: Build the compiler(s) under test
-        run: |
-          set -eu
-          for d in wt wt-base; do
-            [ -d "$d" ] || continue
-            ( cd "$d" && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD > "$GITHUB_WORKSPACE/$d.sha" )
-          done
-          echo "candidate: $(cat wt.sha)"; [ -f wt-base.sha ] && echo "base: $(cat wt-base.sha)" || true
-      - name: Tools (valgrind for the Ir and massif runs)
-        if: ${{ inputs.ir != '0' || inputs.massif != '0' }}
-        run: sudo apt-get update -q && sudo apt-get install -y -q valgrind
-      - name: Tools (perf for the leaf profile)
-        if: ${{ inputs.perf == '1' }}
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-          perf --version
       # The provenance cache holds the zapo source the compiler maps (fetched by commit from github).
       - uses: actions/cache@v4
         with:
@@ -208,40 +296,89 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Build, run and measure (tests/bench/harness/job.sh)
+      - name: Tools (perf for the stacks job)
+        if: ${{ matrix.kind == 'perf' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
+          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version
+      - name: Tools (strace for the trace job)
+        if: ${{ matrix.kind == 'trace' }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q strace
+          sudo sysctl -w kernel.yama.ptrace_scope=0
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-bin
+          path: bench-work/out/cand
+      - name: MySQL
+        run: |
+          docker run -d --name mysql -e MYSQL_ALLOW_EMPTY_PASSWORD=yes -e MYSQL_DATABASE=zapo_test -p 3306:3306 mysql:8.4 --performance-schema-max-sql-text-length=65536
+          for i in $(seq 90); do docker exec mysql mysqladmin ping -h 127.0.0.1 --silent && break; sleep 2; done
+          docker exec mysql mysql -h127.0.0.1 -uroot -e 'SELECT @@performance_schema_max_sql_text_length, @@max_prepared_stmt_count'
+      - name: Lab pace (run)
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
-          WT_BASE_DIR: ${{ inputs.base != '' && format('{0}/wt-base', github.workspace) || '' }}
           BACKEND: ${{ inputs.backend }}
-          VARIANTS: ${{ inputs.variants }}
-          REPS: ${{ inputs.reps }}
-          NODE_REF: ${{ inputs.node_ref }}
-          IR: ${{ inputs.ir }}
-          MASSIF: ${{ inputs.massif }}
-          LAYOUT: ${{ inputs.layout }}
           EXTRA_ENV: ${{ inputs.extra_env }}
-          REPORT_TOP: ${{ inputs.report }}
-          PERF: ${{ inputs.perf }}
+          PACE: run
+          REP: ${{ matrix.rep }}
+          LAB_GAP: ${{ matrix.gap }}
+          LAB_DIR: ${{ matrix.dir }}
+          LAB_KIND: ${{ matrix.kind }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
-      # every file a run writes: logs, pmon and smaps json, stdout/stderr, callgrind/massif output, layout profile and order.txt, whatever extra_env pointed @OUT@ at
+      - name: Read the trace
+        if: ${{ matrix.kind == 'trace' }}
+        run: |
+          python3 -I benchsrc/tests/bench/harness/resttrace.py bench-work/result | tee bench-work/result/trace-summary.txt
+          gzip bench-work/result/strace-*.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-${{ matrix.program }}
+          name: pace-${{ matrix.program }}-${{ matrix.dir }}-${{ matrix.gap }}-${{ matrix.kind }}-rep-${{ matrix.rep }}
           path: |
-            bench-work/out/*/*.log
-            bench-work/out/*/build-summary.txt
-            bench-work/result/
+            bench-work/result/runs.json
+            bench-work/result/*.script.gz
+            bench-work/result/strace-*.txt.gz
+            bench-work/result/marks-*.json
+            bench-work/result/trace-summary.txt
             bench-work/result-summary.txt
-            bench-work/artifacts/
           if-no-files-found: ignore
           retention-days: 14
-      # the binaries, so a later turn can reuse them by path and sha instead of rebuilding
+
+  ledger:
+    name: ledger ${{ matrix.program }}
+    needs: [plan, run]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/bench/harness
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-kept
+          path: kept
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pace-${{ matrix.program }}-send-1000-perf-rep-*
+          path: reps
+      - name: Paced ledger
+        run: |
+          set -o pipefail
+          mkdir -p c && tar -C c -xzf kept/c.tar.gz
+          ls reps reps/*/ | head -20
+          python3 tests/bench/harness/ledger.py reps kept/modmap.txt c 100 paced reps/*/ | tee ledger.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: bench-${{ matrix.program }}-bin
-          path: bench-work/out/*/*.bin
-          if-no-files-found: ignore
-          retention-days: 14
+          name: pace-${{ matrix.program }}-ledger
+          path: ledger.txt
