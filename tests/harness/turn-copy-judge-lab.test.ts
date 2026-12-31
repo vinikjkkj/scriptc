@@ -36,13 +36,38 @@ try {
 console.log(packet.offset, packet.buffer.toString('hex'));
 `;
 
+// trap rows the writer judge turns away before their own rule: the same trap with a writer it accepts, the packet a local as in toPacket
+const PROBE = (all: string, body: string): string => `'use strict';
+const Packet = require('./writers.cjs');
+function probe() {
+  const packet = new Packet(Buffer.alloc(32));
+  const all = ${all};
+  let seq = 0;
+  for (let i = 0; i < all.length; i++) {
+    const p = all[i];
+    ${body}
+  }
+  console.log(packet.offset, packet.buffer.toString('hex'), seq);
+}
+probe();
+probe();
+`;
+const PROBES: Record<string, string> = {
+  "empty-slot": HOLE,
+  "element-is-the-packet": PROBE("[packet, packet, packet, packet]", "packet.writeInt8(p.offset);"),
+  "element-is-the-buffer": PROBE("[packet.buffer, packet.buffer, packet.buffer]", "packet.writeInt8(p.length);"),
+  "element-is-a-number": PROBE("[1, 2, 3, 1, 2, 3]", "packet.writeInt8(p);"),
+  "index-used": PROBE("[{ t: 7 }, { t: 7 }, { t: 7 }]", "packet.writeInt8(p.t); packet.writeInt8(i);"),
+  "value-outlives": PROBE("[{ t: 7 }, { t: 7 }, { t: 7 }]", "packet.writeInt8(p.t); seq++;"),
+};
+
 async function run(row: string, mode: "1" | "audit" | "plant", backend: "c" | "llvm", sanitize: boolean) {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-judge-"));
   let entry = join(corpus, row, "main.cjs");
-  if (row === "empty-slot") {
+  if (PROBES[row] !== undefined) {
     writeFileSync(join(dir, "writers.cjs"), readFileSync(join(corpus, "28600-turncopy-element-is-the-packet", "writers.cjs")));
     entry = join(dir, "main.cjs");
-    writeFileSync(entry, HOLE);
+    writeFileSync(entry, PROBES[row]!);
   }
   const env = { SCRIPTC_CACHE_DIR: join(dir, "cache"), SCRIPTC_BYTECOPY: "1", SCRIPTC_TURNCOPY: mode, SCRIPTC_CALLREUSE: "1", SCRIPTC_BYTECOPY_STATS: join(dir, "compile.txt") };
   Object.assign(process.env, env);
@@ -69,7 +94,7 @@ async function run(row: string, mode: "1" | "audit" | "plant", backend: "c" | "l
   const turn = /scriptc turncopy: (.*)/g;
   const counted = [...text.matchAll(turn)].pop()?.[1] ?? "no turn looked at";
   const values = /scriptc bytecopy: try=(\d+) hit=(\d+)/.exec(text);
-  const judged = [...new Set(said.split("\n").filter((l) => /^TURNCOPY (qualifies|refused|skipped serialize)/.test(l)))].join(" ; ") || "no TURNCOPY line";
+  const judged = [...new Set(said.split("\n").filter((l) => /^(TURNCOPY (qualifies|refused|skipped)|BYTECOPY (refused [^%]|summary))/.test(l)))].join(" ; ") || "no TURNCOPY line";
   const caught = ours.stderr.includes("turncopy audit");
   const same = ours.stdout === node.stdout && ours.status === node.status;
   const out = same ? "Node's" : mode === "plant" && caught ? "planted byte caught" : `WRONG status=${ours.status} ${ours.stderr.slice(0, 200)}`;
@@ -90,7 +115,7 @@ const configs: [string, "1" | "audit" | "plant", "c" | "llvm", boolean][] = [
 describe("turn copy judge", () => {
   test.each(configs)("judge %s", async (name, mode, backend, sanitize) => {
     const bad: string[] = [];
-    for (const row of [...rows, "empty-slot"]) {
+    for (const row of [...rows, ...Object.keys(PROBES)]) {
       const got = await run(row, mode, backend, sanitize);
       console.log(`JUDGE ${name} ${row.slice(0, 40)} :: ${got.line}`);
       if (got.bad) bad.push(row);
