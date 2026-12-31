@@ -116,7 +116,7 @@ function stmtWhy(w: Walk, shape: NonNullable<Summary["shape"]>, sites: IrStmt[],
     const call = siteCall(st)!;
     const recv = call["recv"] as Node;
     const name = nameOf(recv["key"]);
-    if (varOf(recv["value"]) !== j.elem || name === null) return "the writer is not a member of the element";
+    if (varOf(recv["value"]) !== j.elem || name === null || name.includes(",")) return "the writer is not a member of the element";
     j.writers.add(name);
     const args = call["args"] as unknown[];
     for (const a of args.slice(1)) {
