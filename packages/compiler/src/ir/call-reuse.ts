@@ -685,8 +685,10 @@ function guardedRun(site: Site, cache: IrExpr, cached: IrExpr): void {
   const args = site.call.args as unknown as IrExpr[];
   const fields = site.keys[4];
   if (args.length !== 5 || fields?.length !== 2 || site.keys.slice(0, 4).some((k) => k !== null)) return skip("the key is another");
-  if (cond.kind !== "bin" || cond["op"] !== "<" || bare(cond["left"]).kind !== "varRef") return skip(`the condition is ${String(cond.kind)} ${String(cond["op"])}`);
-  const index = bare(cond["left"]);
+  // `i < n`, or with an untyped bound the runtime's comparison of the two
+  const sides = cond.kind === "bin" && cond["op"] === "<" ? [cond["left"], cond["right"]] : cond.kind === "libCall" && /^dyn\.lt/.test(cond["fn"] as string) ? (cond["args"] as unknown[]) : null;
+  if (sides === null || bare(sides[0]).kind !== "varRef") return skip(`the condition is ${String(cond.kind)} ${String(cond["op"] ?? cond["fn"])}`);
+  const index = bare(sides[0]);
   const list = bare(args[0]);
   const defs = bare(args[4]);
   if (list.kind !== "dynKeyGet" || defs.kind !== "dynKeyGet") return skip(`the elements are read by ${String(list.kind)} and ${String(defs.kind)}`);
@@ -699,7 +701,7 @@ function guardedRun(site: Site, cache: IrExpr, cached: IrExpr): void {
   const text = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc }) as IrExpr;
   const run = lib(
     "cr.run",
-    [cache, at, boxed(cond["right"]), boxed(list["value"]), boxed(args[1]), boxed(args[2]), boxed(args[3]), boxed(defs["value"]), boxed(dest), text(fields[0]!), text(fields[1]!)].map(clone),
+    [cache, at, boxed(sides[1]), boxed(list["value"]), boxed(args[1]), boxed(args[2]), boxed(args[3]), boxed(defs["value"]), boxed(dest), text(fields[0]!), text(fields[1]!)].map(clone),
     F64,
     loc,
   );
