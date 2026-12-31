@@ -469,7 +469,7 @@ function rewrite(mod: IrModule, site: Site, id: number, shape: NonNullable<Summa
 export function byteCopyPass(mod: IrModule): string[] {
   const report: string[] = [];
   const mode = process.env["SCRIPTC_BYTECOPY"];
-  if (mode !== "1" && mode !== "report" && mode !== "audit" && mode !== "plant") return report;
+  if (mode !== "1" && mode !== "report" && mode !== "audit" && mode !== "plant" && mode !== "nobump") return report;
   if (mod.embedded !== undefined) return ["BYTECOPY off: the program embeds modules for the engine"];
   const sites = findSites(mod);
   if (sites.length === 0) return ["BYTECOPY summary sites=0 writers=0"];
@@ -527,6 +527,6 @@ export function byteCopyPass(mod: IrModule): string[] {
   for (const s of sites) report.push(`BYTECOPY site in ${s.fn.name}`);
   if (mode === "report" || shape === null || accepted.length === 0 || refused !== null) return report;
   sites.forEach((site, i) => rewrite(mod, site, i, shape!));
-  mod.byteCopy = { fns: accepted, mode: mode === "audit" ? 1 : mode === "plant" ? 2 : 0 };
+  mod.byteCopy = { fns: accepted, mode: mode === "audit" ? 1 : mode === "plant" ? 2 : mode === "nobump" ? 3 : 0 };
   return report;
 }
