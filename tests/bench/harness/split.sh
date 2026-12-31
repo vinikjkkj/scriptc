@@ -25,20 +25,18 @@ bin=messaging-$store-$BACKEND.bin
 case "$step" in
   build)
     o=$BENCH_WORK/out/$side
+    # LAB (bundle): cand has both pieces, ts has the turn sum alone
+    [ "$side" = cand ] && export SCRIPTC_TURNSUM=1
+    [ "$side" = ts ] && export SCRIPTC_TURNSUM=1 SCRIPTC_FOREACH=0
     SCC_CLI=$WT_DIR/packages/cli/dist/main.js bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain
-    # LAB (forEach ceiling): both arms are rebuilt from the kept code; cand with the one site patched
-    [ "$side" = cand ] && python3 "$BENCH_DIR/harness/fepatch.py" ll "$o/build"
-    (cd "$ZB_APP" && $BENCH_NODE "$WT_DIR/packages/cli/dist/main.js" build "$(ls "$o"/build/*.keep.json | head -1)" --from-kept -o "$o/$bin")
+    echo "FEGATE $side sites=$(grep -rlE 'scr_dyn_fe_begin' "$o/build" | wc -l) turnsum=${SCRIPTC_TURNSUM:-unset} foreach=${SCRIPTC_FOREACH:-unset}"
     mkdir -p "$BENCH_WORK/c"; tar -C "$o/build" --exclude='*.bin' -czf "$BENCH_WORK/c/c-$side.tar.gz" . ;;
   marg)
     echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
     sizes=${MARG:-2000+4000}; arms=()
     [ "${NODE_REF:-true}" = true ] && arms+=(node)
-    for s in base cand; do chmod +x "$BENCH_WORK/out/$s/$bin"; arms+=("$s:$BENCH_WORK/out/$s/$bin"); done
-    # LAB (forEach ceiling): the patched arm must walk, the base arm must not
-    [ "$store" = memory ] || $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store"
-    for s in base cand; do (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=200 ZAPO_BENCH_SCENARIOS=send_1to1 LAB_FE_STATS=1 "$BENCH_WORK/out/$s/$bin" > /dev/null 2> "$ART/fe-$s.txt") || exit 1; echo "FEGATE $s $(grep -a LABFE "$ART/fe-$s.txt")" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"; done
-    grep -a -q 'LABFE calls=[1-9]' "$ART/fe-cand.txt" && grep -a -q 'refused=0' "$ART/fe-cand.txt" && grep -a -q 'calls=0 ' "$ART/fe-base.txt" || { echo "FEGATE RED"; exit 1; }
+    mkdir -p "$BENCH_WORK/out/base2"; cp "$BENCH_WORK/out/base/$bin" "$BENCH_WORK/out/base2/$bin"
+    for s in base base2 ts cand; do chmod +x "$BENCH_WORK/out/$s/$bin"; arms+=("$s:$BENCH_WORK/out/$s/$bin"); done
     # LAB (byte copy): the copy arm must copy, or the pairs time nothing
     if [ "${SCRIPTC_BYTECOPY:-}" = 1 ]; then
       . "$BENCH_DIR/harness/bcgate.sh"

@@ -292,7 +292,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        side: [base, cand]
+        side: [base, cand, ts]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -318,8 +318,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: wt/.node-version
-      - name: LAB forEach helper in the runtime (both arms)
-        run: python3 benchsrc/tests/bench/harness/fepatch.py runtime wt
       - name: Build the compiler under test
         run: cd wt && pnpm install --frozen-lockfile && pnpm build && git rev-parse HEAD
       - uses: actions/cache@v4
@@ -444,6 +442,10 @@ jobs:
         with:
           name: split-${{ matrix.program }}-cand-bin
           path: bench-work/out/cand
+      - uses: actions/download-artifact@v4
+        with:
+          name: split-${{ matrix.program }}-ts-bin
+          path: bench-work/out/ts
       - name: Marginal pairs
         working-directory: benchsrc
         env:
