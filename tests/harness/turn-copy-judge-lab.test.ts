@@ -39,6 +39,14 @@ console.log(packet.offset, packet.buffer.toString('hex'));
 // trap rows the writer judge turns away before their own rule: the same trap with a writer it accepts, the packet a local as in toPacket
 const PROBE = (all: string, body: string): string => `'use strict';
 const Packet = require('./writers.cjs');
+const P = new Packet(Buffer.alloc(0));
+function values(packet, a) {
+  for (let i = 0; i < a.length; i++) {
+    const e = a[i];
+    if (!e.isNull) e.writer.call(packet, e.value, e.byteLength);
+  }
+}
+values(new Packet(Buffer.alloc(8)), [{ value: 1, writer: P.writeInt8, byteLength: undefined, isNull: false }]);
 function probe() {
   const packet = new Packet(Buffer.alloc(32));
   const all = ${all};
@@ -52,7 +60,31 @@ function probe() {
 probe();
 probe();
 `;
+// the position and byte reading writers as methods of the class, the only place the writer judge looks for them
+const METHODS = `  here(v) { this.buffer.writeUInt8(v + this.offset, this.offset); this.offset++; }
+  aligned(v) { while (this.offset % 4 !== 0) this.writeInt8(0); this.writeInt8(v); }
+  nextByte(v) { this.buffer.writeUInt8(this.buffer[this.offset - 1] + v, this.offset); this.offset++; }
+`;
+const METHOD = (name: string): string => `'use strict';
+const Packet = require('./writers.cjs');
+const P = new Packet(Buffer.alloc(0));
+const r = { value: 100, writer: P.${name}, byteLength: undefined, isNull: false };
+function values(packet, a) {
+  for (let i = 0; i < a.length; i++) {
+    const e = a[i];
+    if (!e.isNull) e.writer.call(packet, e.value, e.byteLength);
+  }
+  return packet;
+}
+const packet = new Packet(Buffer.alloc(64));
+packet.writeInt8(1);
+values(packet, [r, r, r, r, r, r]);
+console.log(packet.offset, packet.buffer.toString('hex'));
+`;
 const PROBES: Record<string, string> = {
+  "method-reads-position": METHOD("here"),
+  "method-aligns": METHOD("aligned"),
+  "method-reads-bytes": METHOD("nextByte"),
   "empty-slot": HOLE,
   "element-is-the-packet": PROBE("[packet, packet, packet, packet]", "packet.writeInt8(p.offset);"),
   "element-is-the-buffer": PROBE("[packet.buffer, packet.buffer, packet.buffer]", "packet.writeInt8(p.length);"),
@@ -65,7 +97,9 @@ async function run(row: string, mode: "1" | "audit" | "plant", backend: "c" | "l
   const dir = mkdtempSync(join(tmpdir(), "scriptc-judge-"));
   let entry = join(corpus, row, "main.cjs");
   if (PROBES[row] !== undefined) {
-    writeFileSync(join(dir, "writers.cjs"), readFileSync(join(corpus, "28600-turncopy-element-is-the-packet", "writers.cjs")));
+    let writers = readFileSync(join(corpus, "28600-turncopy-element-is-the-packet", "writers.cjs"), "utf8");
+    if (row.startsWith("method-")) writers = writers.replace("  writeInt8(n) {", `${METHODS}  writeInt8(n) {`);
+    writeFileSync(join(dir, "writers.cjs"), writers);
     entry = join(dir, "main.cjs");
     writeFileSync(entry, PROBES[row]!);
   }
