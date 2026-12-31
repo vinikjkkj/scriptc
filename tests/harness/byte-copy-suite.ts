@@ -30,6 +30,7 @@ const NOT_REWRITTEN = new Set([
   "28545-bytecopy-method-overridden-in-a-subclass",
   "28546-bytecopy-mutable-capture",
   "28549-bytecopy-operand-follows-position",
+  "28555-bytecopy-buffer-argument-changes",
   "28566-bytecopy-short-width-parameter",
   "28567-bytecopy-short-width-local",
 ]);
