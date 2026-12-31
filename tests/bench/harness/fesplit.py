@@ -5,14 +5,15 @@ exec(src[:src.index('SYS=C.defaultdict')])
 BODY=('fn_i4awza_0','sc_dfk_8rb29q')
 def part(s):
     names=[x[0] for x in s]
-    ex=next((i for i,n in enumerate(names) if 'm450_BaseConnection_execute' in n),None)
-    if ex is None: return None
-    inner=names[:ex]
-    if not any(n.startswith('scr_dyn_invoke') for n in inner): return 'rest of execute (outside the forEach invoke)'
-    if any(b in n for n in inner for b in BODY): return 'callback body (and thunk)'
-    if any('dyn_view_impl_sync' in n for n in inner): return 'dyn view sync of the values'
-    if any(n=='dyn_call_cb' for n in inner): return 'runner per element (index box, call)'
-    return 'invoke itself (loop, hole test, truthy, unsymbolized leaves)'
+    e=next((i for i,n in enumerate(names) if 'm450_BaseConnection_execute_x25_0_x25_ns' in n and n.endswith('$b')),None)
+    if e is None or e==0 or names[e-1]!='scr_dyn_invoke': return None
+    inner=names[:e-1]
+    cb=any(n=='dyn_call_cb' for n in inner)
+    if cb and any('fn_i4awza_0' in n or n.startswith('sc_dfk_') for n in inner): return 'site: callback body and its thunk'
+    if cb: return 'site: runner per element (index box, scr_dyn_call)'
+    if any('dyn_view_impl' in n for n in inner): return 'site: dyn view sync of the values (once per call, O(n))'
+    if any(n.startswith('sc_') for n in inner): return 'another invoke of execute (compiled callee)'
+    return 'site: invoke loop itself (hole test, truthy, unsymbolized leaves)'
 def runner(s):
     names=[x[0] for x in s]
     if not any(n=='dyn_call_cb' for n in names): return None
