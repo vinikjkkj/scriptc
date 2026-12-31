@@ -11,15 +11,20 @@ def load(p):
         t=re.sub(r'![0-9]+','!N',t); t=re.sub(r'#[0-9]+','#N',t)
         t=re.sub(r'(@[A-Za-z_.$]*?)[0-9]+\b',r'\1N',t)
         for m in re.finditer(r'^define [^\n]*?@"?([\w.$%]+)"?\([^\n]*\{[ \t]*\n.*?^\}',t,re.M|re.S):
-            d[(m[1],m[0])]=1
-        print('CEMIT COVER',sys.argv[3],os.path.basename(p),'bodies=%d define_lines=%d'%(len(d),len(re.findall(r'^define ',t,re.M))))
+            d[(m[1],m[0])]+=1
+        # with multiplicity: the numbering mask makes many bodies equal, and a set counted each such group once
+        heads=re.findall(r'^define [^\n]*',t,re.M)
+        print('CEMIT COVER',sys.argv[3],os.path.basename(p),'bodies=%d define_lines=%d distinct=%d'%(sum(d.values()),len(heads),len(d)))
+        if sum(d.values())!=len(heads):
+            seen=collections.Counter(b.split('\n',1)[0] for (_,b),n in d.items() for _i in range(n))
+            for h in list((collections.Counter(heads)-seen).elements())[:5]: print('CEMIT UNSEEN',sys.argv[3],h[:200])
         return d,len(t.splitlines())
     for m in re.finditer(r'^[^\s#/][^\n;]*?\b(sc_\w+)\([^;\n]*\) \{[ \t]*\n.*?^\}',t,re.M|re.S):
         d[(m[1],m[0])]+=0; d[(m[1],m[0])]=1
     print('CEMIT COVER',sys.argv[3],os.path.basename(p),'bodies=%d opening_lines=%d'%(len(d),len(re.findall(r'^[^\s#/][^\n;]*?\bsc_\w+\([^;\n]*\) \{[ \t]*$',t,re.M))))
     return d,len(t.splitlines())
 a,na=load(sys.argv[1]); b,nb=load(sys.argv[2]); tag=sys.argv[3]
-A=set(a); B=set(b)
+A=a; B=b
 oa=sorted({n for n,_ in A-B}); ob=sorted({n for n,_ in B-A})
 print('CEMIT DIFF',tag,'functions base=%d cand=%d only_base=%d only_cand=%d lines %d %d'%(len(A),len(B),len(A-B),len(B-A),na,nb))
 for n in oa[:12]: print('CEMIT D',tag,'base',n[:120])
@@ -36,7 +41,10 @@ for side,d in (('base',A),('cand',B)):
             if any(c): print('CEMIT FN',tag,side,n[:100],'dc=%d td=%d narrow=%d rsm=%d'%c)
 # every differing function, numbering of dyn closures masked
 norm=lambda s: re.sub(r'fn_[a-z0-9]{6}_','fn_H_',re.sub(r'(anykey|sc_dclm_|sc_dc_fn_|sc_dcl_|sc_lit_)\d+',r'\1N',s))
-def bag(d): return collections.Counter(norm(s) for _,s in d)
+def bag(d):
+    c=collections.Counter()
+    for (_,s),n in d.items(): c[norm(s)]+=n
+    return c
 xa,xb=bag(a),bag(b); ra=sorted((xa-xb).elements()); rb=sorted((xb-xa).elements())
 head=lambda s: s.split('\n',1)[0][:150]
 # PLANT (positive control): one closure equal on both sides gets a new name hash and one changed statement; the masked count must grow by one
