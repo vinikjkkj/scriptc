@@ -475,8 +475,6 @@ static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
       tc_lab(reads->data, (size_t)(p - reads->data), 4, (int)m->kind);
       return false;
     }
-      return false;
-    }
     p = q + 1;
   }
   return true;
