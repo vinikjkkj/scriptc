@@ -285,7 +285,7 @@ jobs:
   build:
     name: build ${{ matrix.program }} ${{ matrix.side }}
     needs: plan
-    if: ${{ inputs.split != '' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -613,6 +613,7 @@ jobs:
           set -o pipefail
           mkdir -p c && tar -C c -xzf kept/c.tar.gz
           python3 tests/bench/harness/ledger.py reps kept/modmap.txt c 100 paced reps/*/
+          python3 tests/bench/harness/funcs.py reps kept/modmap.txt c 100 paced reps/*/
       - uses: actions/download-artifact@v4
         with:
           name: split-messaging-mysql-ledger
@@ -632,11 +633,12 @@ jobs:
           find burst | head
           p=$(dirname "$(find burst -name 'perf-cand-2000-1.script.gz')")
           python3 tests/bench/harness/ledger.py "$p" "$(find burst -name modmap.txt)" c2 200 burst 2000 5000
+          python3 tests/bench/harness/funcs.py "$p" "$(find burst -name modmap.txt)" c2 200 burst 2000 5000
 
   table:
     name: MARGTAB ${{ matrix.program }}
     needs: [plan, pairs]
-    if: ${{ inputs.split != '' && !cancelled() }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:
