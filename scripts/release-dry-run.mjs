@@ -60,6 +60,30 @@ const opt = (name) => {
 
 const EXPECTED_STDOUT = "hello from the fork";
 const PACKAGES = ["runtime", "compiler", "cli"];
+// events.once; http.Agent with options; a class extending each Agent; https.Agent with options; an agent-base shaped
+// proxy agent.
+const ONCE = "events-once.ts";
+const ONCE_SOURCE = `import { EventEmitter, once } from "node:events";
+const emitter = new EventEmitter();
+async function main(): Promise<void> {
+  setTimeout(() => emitter.emit("go", 1, "two"), 1);
+  const got = await once(emitter, "go");
+  console.log(got.length, got[0], got[1], emitter.listenerCount("go"), emitter.listenerCount("error"));
+  setTimeout(() => emitter.emit("error", new Error("boom")), 1);
+  try {
+    await once(emitter, "go");
+  } catch (error) {
+    console.log("rejected", (error as Error).message, emitter.listenerCount("go"));
+  }
+}
+void main();
+`;
+const PORT_ROWS = [
+  "26730-http-agent-keeps-and-reuses-its-sockets.ts",
+  "26727-classes-extending-http-and-https-agent.ts",
+  "26732-http-agent-counters-subclass-and-https-keepalive.ts",
+  "26728-agent-base-shaped-subclass-connects.ts",
+];
 // The directory name each package must occupy in a consumer's tree. For
 // runtime and compiler that is the ALIAS, not the package name — which is
 // the whole point of the exercise.
@@ -303,6 +327,44 @@ function main() {
     if (ran.status !== 0) bad(`the binary exited ${ran.status}`);
     else if (got !== EXPECTED_STDOUT) bad(`the binary printed ${JSON.stringify(got)}, expected ${JSON.stringify(EXPECTED_STDOUT)}`);
     else ok(`the binary printed ${JSON.stringify(got)}`);
+  }
+
+  // -- 5b. the programs the compiler's own Node ports join ------------------
+  // http.Agent, https.Agent and events.once are compiled from .ts files of the compiler's ambient directory, which an
+  // install puts under node_modules and the workspace does not. Corpus rows, built by the installed CLI and compared
+  // with Node.
+  step("compiling the programs that need the compiler's own ports, through the installed CLI");
+  const portsDir = join(consumer, "ports");
+  mkdirSync(join(portsDir, "tests"), { recursive: true });
+  cpSync(join(root, "tests/fixtures"), join(portsDir, "tests/fixtures"), { recursive: true });
+  cpSync(join(root, "tests/corpus/fixtures"), join(portsDir, "fixtures"), { recursive: true });
+  writeFileSync(join(portsDir, "package.json"), '{ "type": "module" }\n');
+  writeFileSync(join(portsDir, ONCE), ONCE_SOURCE);
+  for (const row of [ONCE, ...PORT_ROWS]) {
+    if (row !== ONCE) cpSync(join(root, "tests/corpus", row), join(portsDir, row));
+    const node = run(process.execPath, ["--experimental-transform-types", "--no-warnings", row], { cwd: portsDir });
+    const bin = join(portsDir, `${row}.exe`);
+    const b = run("node", [cli, "build", row, "-o", bin], { cwd: portsDir });
+    if (node.status !== 0) bad(`${row}: Node itself failed:\n${node.out}`);
+    else if (b.status !== 0) bad(`${row}: the installed CLI could not build it:\n${b.out}`);
+    else {
+      const ran = run(bin, [], { cwd: portsDir });
+      if (ran.status !== 0 || ran.out !== node.out) bad(`${row}: exited ${ran.status} and differs from Node:\n${ran.out}`);
+      else ok(`${row} answers as Node does`);
+    }
+  }
+  // the exemption is the compiler's directory, not the name: a package with a folder called ambient stays a package
+  const other = join(nm, "has-ambient", "ambient");
+  mkdirSync(other, { recursive: true });
+  writeFileSync(join(nm, "has-ambient", "package.json"), '{ "name": "has-ambient", "version": "1.0.0", "type": "module", "exports": "./ambient/a.js" }\n');
+  writeFileSync(join(other, "a.js"), "export const b = 1;\n");
+  writeFileSync(join(other, "a.d.ts"), "export declare const b: number;\n");
+  writeFileSync(join(portsDir, "other.mjs"), 'import { b } from "../node_modules/has-ambient/ambient/a.js";\nconsole.log(b);\n');
+  const refused = run("node", [cli, "build", "other.mjs", "-o", join(portsDir, "other.exe")], { cwd: portsDir });
+  if (refused.status !== 0 && refused.out.includes("SC2013") && refused.out.includes("has-ambient")) {
+    ok("control C: a package's own ambient folder is still an npm package");
+  } else {
+    bad(`control C: a package's ambient folder was not refused as a package (exit ${refused.status}):\n${refused.out}`);
   }
 
   // -- 6. self-test ---------------------------------------------------------

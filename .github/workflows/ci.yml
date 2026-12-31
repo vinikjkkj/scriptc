@@ -262,6 +262,27 @@ jobs:
           path: scriptc-dist.tar
           retention-days: 1
 
+  release_dry_run:
+    name: release dry run (the installed tarballs)
+    needs: [validation_scope, lanes]
+    if: ${{ needs.validation_scope.outputs.full == 'true' && needs.lanes.outputs.linux == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/zig
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The packed packages in the tree npm would make of them, where the compiler sits under node_modules: a
+      # landing that only works from the workspace fails here.
+      - run: pnpm release:dry-run
+
   tests:
     name: test (Linux, ${{ matrix.flavor }}, ${{ matrix.shard }}/20)
     needs: [validation_scope, lanes, plan, build_linux]
@@ -906,7 +927,7 @@ jobs:
   # Require this check on the stack base. Upper layers must not pass before
   # full validation, so untested groups cannot merge. Merge bottom-up.
   test:
-    needs: [validation_scope, lanes, plan, code_quality, tests, macos_number_oracle, macos_runner_check, macos_number_oracle_again, linux_host_clang, windows_cli, tests_windows]
+    needs: [validation_scope, lanes, plan, code_quality, tests, macos_number_oracle, macos_runner_check, macos_number_oracle_again, linux_host_clang, windows_cli, tests_windows, release_dry_run]
     # Run even after failed or cancelled lanes: skipped required jobs allow merging.
     # A narrowed dispatch is not a landing verdict, so the aggregate stays out of it.
     if: ${{ always() && needs.plan.outputs.narrowed != 'true' }}
@@ -935,6 +956,7 @@ jobs:
               fi
               lane linux_host_clang "${{ needs.linux_host_clang.result }}" "${{ needs.lanes.outputs.linux }}"
               lane windows_cli "${{ needs.windows_cli.result }}" "${{ needs.lanes.outputs.linux }}"
+              lane release_dry_run "${{ needs.release_dry_run.result }}" "${{ needs.lanes.outputs.linux }}"
               lane tests_windows "${{ needs.tests_windows.result }}" "${{ needs.lanes.outputs.linux }}"
               ;;
             false)
