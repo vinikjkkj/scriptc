@@ -4,9 +4,13 @@
 // move between runs ({name, messages} per scenario; every other field is a timing or a memory figure) and hashed; an arm passes when its hash equals the Node run's.
 // --node runs the same bench entry on Node (tsx) as the parity reference; --smaps adds one smapspeak run per arm (the smaps snapshot at the highest VmRSS, by bucket);
 // --ir MSGS adds one callgrind run per arm with ZAPO_BENCH_MESSAGES=MSGS. CPU seconds on shared runners are noise: only callgrind Ir is a CPU figure here.
+import { control, readWork, workLine, workPair } from './work.mjs'
 import { spawnSync } from 'node:child_process'
 import { readFileSync, writeFileSync, mkdirSync, statSync, copyFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { nodeCommand, nodeRep, judge } from './noderef.mjs'
+import { countIds } from './ids.mjs'
+import { resolve } from 'node:path'
 const W = process.env.BENCH_WORK, ROOT = process.env.BENCH_DIR, NODE = process.env.BENCH_NODE || 'node', TREE = process.env.TREE
 const args = process.argv.slice(2)
 let store = 'memory', out = 'out', reps = 3, withNode = false, smaps = false, irMsgs = 0, massifMsgs = 0, perf = false
@@ -30,31 +34,36 @@ function scenarios(stdout) {
 const mask = (sc) => (sc === null ? 'NOPARSE' : md5(JSON.stringify(sc.map((s) => ({ name: s.name, messages: s.messages })))))
 const results = { store, reps, node: spawnSync(NODE, ['--version']).stdout.toString().trim(), started: new Date().toISOString(), runs: [], smaps: {}, ir: {} }
 const lines = []
-function one(label, cmd, rep) {
+async function one(label, cmd, rep) {
   resetdb()
+  const idsFile = resolve(out, `${label}.${rep}.ids.txt`)
   const pj = `${out}/${label}.${rep}.pmon.json`
-  const r = spawnSync(`${W}/pmon`, ['-o', pj, '--', ...cmd], { cwd: TREE, env: envFor(), maxBuffer: 1 << 28, timeout: 3600e3 })
+  const r = spawnSync(`${W}/pmon`, ['-o', pj, '--', ...cmd], { cwd: TREE, env: { ...envFor(), BENCH_IDS_FILE: idsFile }, maxBuffer: 1 << 28, timeout: 3600e3 })
   const stdout = r.stdout.toString()
   writeFileSync(`${out}/${label}.${rep}.stdout.txt`, stdout)
   writeFileSync(`${out}/${label}.${rep}.stderr.txt`, r.stderr.toString().slice(-20000))
   let pm = null; try { pm = JSON.parse(readFileSync(pj, 'utf8')) } catch {}
-  const run = { label, rep, exit: pm ? pm.exit : r.status, rss_peak_kb: pm?.rss_peak_kb ?? null, cpu_self_ms: pm?.cpu_self_ms ?? null, cpu_ru_ms: pm?.cpu_ru_ms ?? null, wall_ms: pm?.wall_ms ?? null, parity_md5: mask(scenarios(stdout)) }
+  const run = { label, rep, exit: pm ? pm.exit : r.status, rss_peak_kb: pm?.rss_peak_kb ?? null, cpu_self_ms: pm?.cpu_self_ms ?? null, cpu_ru_ms: pm?.cpu_ru_ms ?? null, cpu_ru_utime_us: pm?.cpu_ru_utime_us ?? null, cpu_ru_stime_us: pm?.cpu_ru_stime_us ?? null, wall_ms: pm?.wall_ms ?? null, parity_md5: mask(scenarios(stdout)) }
+  run.ids = await countIds(store, idsFile)
+  console.log(`IDS ${store} ${label} rep=${rep} ${run.ids}`)
+  run.skd_rows_read = (spawnSync(NODE, [`${ROOT}/harness/dbreads.mjs`, store]).stdout ?? '').toString().trim() || '?'
+  console.log(`DBREADS ${store} ${label} rep=${rep} sender_key_distribution_rows_read=${run.skd_rows_read}`)
   results.runs.push(run)
   return run
 }
 const labels = arms.map((a) => a.split(':')[0])
 const bin = (a) => a.slice(a.indexOf(':') + 1)
 const all = withNode ? ['node:NODE', ...arms] : arms
-let nodeHash = null
+const good = (r) => r.exit === 0 && r.parity_md5 !== 'NOPARSE'
 for (let rep = 0; rep < reps; rep++) {
   const order = all.map((_, i) => all[(i + rep) % all.length])
   for (const a of order) {
     const label = a.split(':')[0]
-    const run = label === 'node' ? one('node', [NODE, '--import', 'tsx', entry], rep) : one(label, [bin(a)], rep)
-    if (label === 'node' && nodeHash === null) nodeHash = run.parity_md5
+    if (label === 'node') await nodeRep(() => one('node', nodeCommand([NODE, '--import', 'tsx', entry]), rep), good, results)
+    else await one(label, [bin(a)], rep)
   }
 }
-for (const run of results.runs) run.parity = nodeHash === null ? 'no-node-ref' : run.parity_md5 === nodeHash ? 'SAME' : 'DIFFERS'
+judge(results.runs, 'parity_md5', good)
 if (smaps) for (const a of arms) {
   const label = a.split(':')[0]; resetdb()
   const sj = `${out}/${label}.smaps.json`
@@ -93,6 +102,15 @@ for (const l of [...(withNode ? ['node'] : []), ...labels]) {
   const sm = results.smaps[l]
   sumlines.push(`${store} ${l} reps=${rs.length} exit=${rs.map((r) => r.exit).join(',')} rss_peak_kb=${rs.map((r) => r.rss_peak_kb).join(',')} median=${med(rs.map((r) => r.rss_peak_kb))} parity=${[...new Set(rs.map((r) => r.parity))].join('/')}${results.ir[l] != null ? ` callgrind_Ir=${results.ir[l]}` : ''}${sm && sm.classes ? ` smaps_peak_vmrss_kb=${sm.peak_vmrss_kb} heap_brk=${sm.classes['heap(brk)']?.Rss ?? 0} anon_mmap=${sm.classes['anon-mmap']?.Rss ?? 0} file_backed=${Object.entries(sm.classes).filter(([k]) => /^(main-binary|shared-libs)/.test(k)).reduce((t, [, v]) => t + v.Rss, 0)} stack=${sm.classes.stack?.Rss ?? 0}` : ''}`)
 }
+if (irMsgs > 0) {
+  if (!control()) process.exit(6)
+  const work = {}
+  for (const l of labels) { work[l] = readWork(`${out}/${l}.callgrind.out`); if (work[l]) sumlines.push(`${store} WORK ${l} ${workLine(work[l])}`) }
+  for (const l of labels) if (l.startsWith('cand') && labels.includes('base' + l.slice(4))) sumlines.push(`${store} WORKPAIR base${l.slice(4)}/${l} ${workPair(work['base' + l.slice(4)], work[l])}`)
+  results.work = work; writeFileSync(`${out}/results.json`, JSON.stringify(results, null, 1))
+}
+const poolName = store !== 'mysql' ? '' : process.env.PLAIN_POOL === '1' ? 'pool: plain mysql2 createPool (PLAIN_POOL=1)' : 'pool: @zapo-js/store-mysql createMysqlPool'
+if (poolName) sumlines.unshift(poolName)
 writeFileSync(`${out}/summary.txt`, sumlines.join('\n') + '\n')
 // summary.md: one table; when a `base` and a `cand` arm both ran (bench.yml with two targets, built and measured on the same runner), each cand row also carries its difference to the matching base row
 const pct = (a, b) => (a == null || b == null || a === 0 ? '' : `${b >= a ? '+' : ''}${(((b - a) / a) * 100).toFixed(2)}%`)
@@ -107,5 +125,5 @@ for (const l of [...(withNode ? ['node'] : []), ...labels]) {
   const fb = sm && sm.classes ? Object.entries(sm.classes).filter(([k]) => /^(main-binary|shared-libs)/.test(k)).reduce((t, [, v]) => t + v.Rss, 0) : ''
   rows.push(`| ${l} | ${rs.map((r) => r.rss_peak_kb).join(' / ')} | ${rssMed(l)} | ${hasBase ? pct(rssMed(baseL), rssMed(l)) : ''} | ${[...new Set(rs.map((r) => r.parity))].join('/')} | ${results.ir[l] ?? ''} | ${hasBase ? pct(results.ir[baseL], results.ir[l]) : ''} | ${sm && sm.classes ? sm.classes['heap(brk)']?.Rss ?? 0 : ''} | ${fb} | ${sm && sm.classes ? sm.classes['main-binary:code(r-x)']?.Rss ?? 0 : ''} | ${sm && sm.classes ? sm.classes['main-binary:rodata(r--)']?.Rss ?? 0 : ''} |`)
 }
-writeFileSync(`${out}/summary.md`, `store: ${store}, reps: ${reps}, node ${results.node}\n\n` + rows.join('\n') + '\n')
+writeFileSync(`${out}/summary.md`, `store: ${store}, reps: ${reps}, node ${results.node}${poolName ? `, ${poolName}` : ''}\n\n` + rows.join('\n') + '\n' + sumlines.filter((l) => / WORK(PAIR)? /.test(l)).map((l) => `\n${l}\n`).join(''))
 console.log(sumlines.join('\n'))
