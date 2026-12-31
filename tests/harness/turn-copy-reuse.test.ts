@@ -83,7 +83,7 @@ async function run(backend: "c" | "llvm", sanitize: boolean) {
   const reused = Number(/scriptc callreuse: find=\d+ hit=(\d+)/.exec(ours.stderr)?.[1] ?? 0);
   console.log(`TURNREUSE ${backend}${sanitize ? " san" : ""}: turn hits ${turns}, reused ${reused}`);
   expect(ours.stdout).toBe(node.stdout);
-  expect(ours.status).toBe(0);
+  expect(ours.status, ours.stderr.slice(0, 1500)).toBe(0);
   expect(turns).toBeGreaterThan(0);
   expect(reused).toBeGreaterThan(0);
 }
