@@ -19,6 +19,8 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
   process.env["SCRIPTC_BYTECOPY"] = "1";
   process.env["SCRIPTC_TURNCOPY"] = mode;
+  // at compile time this prints the judgement: a loop that stops qualifying says why in the log
+  process.env["SCRIPTC_BYTECOPY_STATS"] = join(dir, "compile.txt");
   const binary = join(dir, exeName("m"));
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend });
@@ -26,6 +28,7 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
   } finally {
     delete process.env["SCRIPTC_BYTECOPY"];
     delete process.env["SCRIPTC_TURNCOPY"];
+    delete process.env["SCRIPTC_BYTECOPY_STATS"];
     if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
     else process.env["SCRIPTC_CACHE_DIR"] = saved;
   }
