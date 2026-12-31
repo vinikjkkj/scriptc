@@ -36,6 +36,10 @@ def tally(f,arm):
         if k==OWN:
             tot+=PER
             if fs: sf[fs[0][1]]+=PER; kd[fs[0][1],kind(s,arm)]+=PER; kd['*',kind(s,arm)]+=PER
+            if fs and arm=='cand' and re.match(r'(BaseConnection_execute|Command_execute|BaseConnection_handlePacket) ',fs[0][1]):
+                kd['S'+fs[0][1],s[0][0][:70]]+=PER
+                inner=[x[0] for x in s]; j=next((i for i,x in enumerate(inner) if x.startswith('sc_')),len(inner))
+                kd['V'+fs[0][1],' < '.join(n[:45] for n in inner[max(0,j-3):j+1])]+=PER
             else: sf['(no frame)']+=PER
     return sf,inc,kd,C.Counter(t=tot)
 arms=('cand','node'); res={a:[] for a in arms}
@@ -65,3 +69,7 @@ for a in arms:
         print(f'FUNC {mode} {a} self={sf:.0f} incl={inc:.0f} {k} | '+', '.join(f'{n} {v:.0f}' for v,n in kinds if v>=3))
     kinds=sorted(((mean(a,2,x),x[1]) for x in {x for r in res[a] for x in r[2]} if x[0]=='*'),reverse=True)
     print(f'FUNC {mode} {a} KINDS '+', '.join(f'{n} {v:.0f}' for v,n in kinds))
+for tag,label in (('S','SYM'),('V','VIA')):
+    for k in sorted({x[0] for r in res['cand'] for x in r[2] if x[0][0]==tag}):
+        top=sorted(((mean('cand',2,x),x[1]) for x in {x for r in res['cand'] for x in r[2]} if x[0]==k),reverse=True)[:16]
+        for v,n in top: print(f'{label} {mode} {k[1:].split()[0]} {v:.0f} {n}')
