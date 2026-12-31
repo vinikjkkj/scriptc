@@ -12,7 +12,21 @@ const corpus = join(import.meta.dirname, "../corpus");
 const rows = readdirSync(corpus).filter((f) => /^285[46]\d-bytecopy-/.test(f));
 const mustHit = /^2856[1239]-/;
 
-async function run(row: string, backend: "c" | "llvm", mode: "1" | "audit" | "plant") {
+/* The programs the piece rewrites nothing in: they link none of the runtime and print no counter line. Any other program must print one,
+ * so a pass that stopped rewriting is red, not silent. */
+const NOT_REWRITTEN = new Set([
+  "28540-bytecopy-overlapping-stores",
+  "28541-bytecopy-utf8write-short",
+  "28542-bytecopy-writes-a-field",
+  "28543-bytecopy-grows-the-buffer",
+  "28545-bytecopy-method-overridden-in-a-subclass",
+  "28546-bytecopy-mutable-capture",
+  "28549-bytecopy-operand-follows-position",
+  "28566-bytecopy-short-width-parameter",
+  "28567-bytecopy-short-width-local",
+]);
+
+async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit" | "plant") {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-"));
   const entry = join(corpus, row, "main.cjs");
   const saved = process.env["SCRIPTC_CACHE_DIR"];
@@ -35,6 +49,8 @@ async function run(row: string, backend: "c" | "llvm", mode: "1" | "audit" | "pl
     line = readFileSync(stats, "utf8").trim();
   } catch {}
   console.log(`${row} ${backend} ${mode}: ${line || "no site"}`);
+  if (NOT_REWRITTEN.has(row)) expect(line, `${row} is listed as not rewritten and printed a counter line`).toBe("");
+  else expect(line, `${row}: no counter line`).not.toBe("");
   return { ours, node, hit: Number(/ hit=(\d+)/.exec(line)?.[1] ?? 0), compared: Number(/ compared=(\d+)/.exec(line)?.[1] ?? 0) };
 }
 
@@ -53,6 +69,9 @@ describe("byte copy", () => {
     expect(ours.stdout).toBe(node.stdout);
     expect(ours.status).toBe(node.status);
     if (mustHit.test(row)) expect(hit).toBeGreaterThan(0);
+  });
+  test.each(["c", "llvm"] as const)("byte control: a rewritten row built with the piece off is red, %s", async (backend) => {
+    await expect(run("28561-bytecopy-hit-padded-parameters", backend, "0")).rejects.toThrow(/no counter line/);
   });
   test.each((["c", "llvm"] as const).flatMap((b) => rows.filter((r) => mustHit.test(r)).map((r) => [r, b] as const)))("byte audit %s on %s", async (row, backend) => {
     const clean = await run(row, backend, "audit");
@@ -138,5 +157,124 @@ describe("byte copy, names that change", () => {
     const node = spawnSync(process.execPath, [join(dir, "main.cjs")], { encoding: "utf8" });
     console.log(`${_name} ${backend}: off ${off === `${node.status}\n${node.stdout}` ? "prints Node's" : `differs from Node: ${off.slice(0, 300)}`}`);
     expect(on).toBe(off);
+  });
+});
+
+/* Both passes in one program: the call reuse (the toParameter loop) and the byte copy (the loop that calls the writers). */
+const PARAMS = `'use strict';
+const Packet = require('./packet.cjs');
+const P = new Packet(Buffer.alloc(0));
+function writeCounted(n) {
+  this.last = n;
+  this.writeInt8(n);
+}
+function toParameter(value) {
+  let writer = P.writeInt8;
+  let byteLength;
+  if (typeof value === 'string') {
+    byteLength = Buffer.byteLength(value, 'utf8');
+    writer = P.writeLengthCodedUtf8String;
+  }
+  if (value === 9) writer = writeCounted;
+  return { value: value, writer: writer, byteLength: byteLength, isNull: false };
+}
+module.exports = { toParameter: toParameter };
+`;
+const HEAD = `'use strict';
+const Packet = require('./packet.cjs');
+const { toParameter } = require('./params.cjs');
+function serialize(packet, all) {
+  for (let i = 0; i < all.length; i++) { const p = all[i]; if (!p.isNull) p.writer.call(packet, p.value, p.byteLength); }
+  return packet;
+}
+`;
+const execute = (period: string): string => `${HEAD}
+function execute(values) {
+  const all = new Array(values.length);
+  for (let i = 0; i < values.length; i++) all[i] = toParameter(values[i]);
+  const packet = serialize(new Packet(Buffer.alloc(512)), all);
+  console.log(packet.offset, packet.last, packet.buffer.toString('hex'));
+}
+const period = ${period};
+const values = [];
+for (let i = 0; i < 48; i++) values.push(period[i % period.length]);
+for (let r = 0; r < 3; r++) execute(values);
+`;
+/* A copy inside a call the reuse could keep a result across: probe('w') writes the position the other keys read. */
+const BETWEEN = `${HEAD}
+const shared = new Packet(Buffer.alloc(8192));
+const inner = [];
+for (let i = 0; i < 24; i++) inner.push(toParameter(i % 2 ? 'ab' : 4));
+function probe(key) {
+  if (key === 'w') serialize(shared, inner);
+  return { at: shared.offset, key: key };
+}
+function run() {
+  const keys = ['r', 'r', 'r', 'w', 'r', 'r', 'w', 'r', 'r', 'w', 'r'];
+  const out = new Array(keys.length);
+  for (let i = 0; i < keys.length; i++) out[i] = probe(keys[i]);
+  let s = '';
+  for (let i = 0; i < out.length; i++) s += out[i].at + ',';
+  console.log(s);
+}
+run();
+run();
+`;
+const together: [string, string, boolean][] = [
+  // [name, program, whether the copy must refuse some writer the reuse accepts]
+  ["both-hit", execute("['ab', 4, 'ab', 4]"), false],
+  ["a-writer-only-the-reuse-accepts", execute("['ab', 4, 9, 4]"), true],
+  ["a-copy-between-two-reused-calls", BETWEEN, false],
+];
+async function paired(source: string, backend: "c" | "llvm", mode: "1" | "nobump", sanitize = false) {
+  const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-both-"));
+  writeFileSync(join(dir, "packet.cjs"), packet);
+  writeFileSync(join(dir, "params.cjs"), PARAMS);
+  writeFileSync(join(dir, "main.cjs"), source);
+  process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
+  process.env["SCRIPTC_BYTECOPY"] = mode;
+  process.env["SCRIPTC_CALLREUSE"] = "1";
+  process.env["SCRIPTC_CALLREUSE_MIN"] = "0";
+  const binary = join(dir, exeName("m"));
+  try {
+    const r = await compile(join(dir, "main.cjs"), { outPath: binary, outDir: dir, backend, sanitize });
+    if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
+  } finally {
+    delete process.env["SCRIPTC_CACHE_DIR"];
+    delete process.env["SCRIPTC_BYTECOPY"];
+    delete process.env["SCRIPTC_CALLREUSE"];
+    delete process.env["SCRIPTC_CALLREUSE_MIN"];
+  }
+  const stats = join(dir, "stats.txt");
+  const own = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats, SCRIPTC_CALLREUSE_STATS: "1" } });
+  const node = spawnSync(process.execPath, [join(dir, "main.cjs")], { encoding: "utf8" });
+  expect(node.status).toBe(0);
+  const line = readFileSync(stats, "utf8").trim();
+  const reuse = /scriptc callreuse: find=(\d+) hit=(\d+) .*?flush=(\d+) .*?epoch=(\d+)/.exec(own.stderr);
+  expect(reuse, `no reuse line: ${own.stderr.slice(0, 500)}`).not.toBeNull();
+  const n = (name: string): number => Number(new RegExp(` ${name}=(\\d+)`).exec(line)?.[1] ?? NaN);
+  const got = { same: own.stdout === node.stdout && own.status === 0, hit: n("hit"), unknown: n("unknown"), reused: Number(reuse![2]), flush: Number(reuse![3]), epoch: Number(reuse![4]) };
+  console.log(`BOTH ${backend}${sanitize ? " san" : ""} ${mode}: ${JSON.stringify(got)}`);
+  return got;
+}
+describe("byte copy beside the call reuse", () => {
+  test.each(together.flatMap(([name, source, refuses]) => (["c", "llvm"] as const).map((b) => [name, b, source, refuses] as const)))("byte copy both %s on %s", async (name, backend, source, refuses) => {
+    const got = await paired(source, backend, "1");
+    expect(got.same).toBe(true);
+    expect(got.hit).toBeGreaterThan(0);
+    expect(got.reused).toBeGreaterThan(0);
+    if (refuses) expect(got.unknown).toBeGreaterThan(0);
+  });
+  test.runIf(process.platform === "linux").each(together.flatMap(([name, source]) => (["c", "llvm"] as const).map((b) => [name, b, source] as const)))("byte copy both %s on %s, sanitized", async (_name, backend, source) => {
+    const got = await paired(source, backend, "1", true);
+    expect(got.same).toBe(true);
+    expect(got.hit).toBeGreaterThan(0);
+  });
+  // the control of the epoch a copy moves: without it the counter is lower; whether the program can tell is printed
+  test.each(["c", "llvm"] as const)("byte copy both without the epoch moved by a copy, %s", async (backend) => {
+    const moved = await paired(BETWEEN, backend, "1");
+    const still = await paired(BETWEEN, backend, "nobump");
+    expect(still.epoch).toBeLessThan(moved.epoch);
+    console.log(`NOBUMP ${backend}: ${still.same ? "prints Node's" : "differs from Node"}, reused ${still.reused} against ${moved.reused}`);
   });
 });

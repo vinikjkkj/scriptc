@@ -34,7 +34,7 @@ typedef struct {
 
 static const ScrBcFn *bc_fns;
 static size_t bc_nfns;
-/* 0 copy, 1 audit: a hit still makes the call and the two byte runs are compared, 2 the same with one wrong byte planted */
+/* 3: copy without moving the reuse epoch, the control of that move. 0 copy, 1 audit: a hit still makes the call and the two byte runs are compared, 2 the same with one wrong byte planted */
 static int bc_mode, bc_planted;
 static unsigned long long bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared;
 static const char *bc_stats_to;
@@ -234,7 +234,7 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
     if (at + w->n > y->len) break;
     s->run = 0;
     bc_n_hit++;
-    if (bc_mode != 0) { /* audit: the call is made, scr_bc_keep compares */
+    if (bc_mode == 1 || bc_mode == 2) { /* audit: the call is made, scr_bc_keep compares */
       s->audit_way = (int32_t)i;
       s->dest = y;
       s->at = at;
@@ -242,7 +242,7 @@ double scr_bc_try(ScrDyn *win, ScrDyn *writer, ScrDyn *value, ScrDyn *len, ScrDy
     }
     memcpy((uint8_t *)y->data + at, w->bytes, w->n);
 #ifdef SCR_CALLREUSE
-    scr_cr_epoch++; /* the call not made wrote the buffer and the position: what its mark would have done */
+    if (bc_mode != 3) scr_cr_epoch++; /* the call not made wrote the buffer and the position: what its mark would have done */
 #endif
     return (double)(at + w->n);
   }
