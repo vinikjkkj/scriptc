@@ -35,7 +35,7 @@ typedef struct {
 static const ScrBcFn *bc_fns;
 static size_t bc_nfns;
 /* 3: copy without moving the reuse epoch, the control of that move. 0 copy, 1 audit: a hit still makes the call and the two byte runs are compared, 2 the same with one wrong byte planted */
-static int bc_mode, bc_planted;
+static int bc_mode;
 static unsigned long long bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared;
 static const char *bc_stats_to;
 /* why a turn that was looked at could not be a key, or was not recorded */
@@ -286,10 +286,8 @@ void scr_bc_keep(ScrDyn *win, ScrDyn *buf, ScrDyn *off) {
   *w = s->key;
   w->n = (uint32_t)(end - s->at);
   memcpy(w->bytes, (const uint8_t *)y->data + s->at, w->n);
-  if (bc_mode == 2 && !bc_planted) {
-    w->bytes[0] ^= 1u;
-    bc_planted = 1;
-  }
+  /* every record: one planted record alone may be evicted before a turn meets it, and the control would say nothing */
+  if (bc_mode == 2) w->bytes[0] ^= 1u;
   bc_set(win, 1u + 2u * i, win->v.arr.items[1u + 2u * BC_WAYS]);
   bc_set(win, 2u + 2u * i, win->v.arr.items[2u + 2u * BC_WAYS]);
   bc_n_keep++;
