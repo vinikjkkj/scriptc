@@ -220,11 +220,59 @@ function run() {
 run();
 run();
 `;
+/* The writer loop's body has a second call, and that call holds the reused loop: real write, record kept, copy, record looked up. */
+const REREAD = `const shared = new Packet(Buffer.alloc(8192));
+let log = '';
+function probe(key) {
+  return { at: shared.offset, key: key };
+}
+function note() {
+  const keys = ['r', 'r', 'r'];
+  const out = new Array(keys.length);
+  for (let i = 0; i < keys.length; i++) out[i] = probe(keys[i]);
+  log += out[0].at + ':' + out[2].at + ',';
+}
+`;
+const SECOND = `${HEAD}${REREAD}
+function fill(all) {
+  for (let i = 0; i < all.length; i++) {
+    const p = all[i];
+    if (!p.isNull) p.writer.call(shared, p.value, p.byteLength);
+    note();
+  }
+}
+const all = [];
+for (let i = 0; i < 24; i++) all.push(toParameter(i % 2 ? 'ab' : 4));
+fill(all);
+fill(all);
+console.log(log);
+`;
+/* The same loop reached between two turns by a getter of the value the next writer call takes. */
+const GETTER = `${HEAD}${REREAD}
+const all = [];
+for (let i = 0; i < 24; i++) {
+  const p = toParameter(i % 2 ? 'ab' : 4);
+  all.push({
+    get value() {
+      note();
+      return p.value;
+    },
+    writer: p.writer,
+    byteLength: p.byteLength,
+    isNull: false,
+  });
+}
+serialize(shared, all);
+serialize(shared, all);
+console.log(log);
+`;
 const together: [string, string, boolean][] = [
   // [name, program, whether the copy must refuse some writer the reuse accepts]
   ["both-hit", execute("['ab', 4, 'ab', 4]"), false],
   ["a-writer-only-the-reuse-accepts", execute("['ab', 4, 9, 4]"), true],
   ["a-copy-between-two-reused-calls", BETWEEN, false],
+  ["a-second-call-in-the-writer-loop-that-reuses", SECOND, false],
+  ["a-getter-of-the-value-that-reuses", GETTER, false],
 ];
 async function paired(source: string, backend: "c" | "llvm", mode: "1" | "nobump", sanitize = false) {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-both-"));
@@ -261,20 +309,21 @@ describe("byte copy beside the call reuse", () => {
   test.each(together.flatMap(([name, source, refuses]) => (["c", "llvm"] as const).map((b) => [name, b, source, refuses] as const)))("byte copy both %s on %s", async (name, backend, source, refuses) => {
     const got = await paired(source, backend, "1");
     expect(got.same).toBe(true);
-    expect(got.hit).toBeGreaterThan(0);
+    // a getter is no data slot: whether the turn is copied is the runtime's choice, the output is what is held
+    if (!name.includes("getter")) expect(got.hit).toBeGreaterThan(0);
     expect(got.reused).toBeGreaterThan(0);
     if (refuses) expect(got.unknown).toBeGreaterThan(0);
   });
-  test.runIf(process.platform === "linux").each(together.flatMap(([name, source]) => (["c", "llvm"] as const).map((b) => [name, b, source] as const)))("byte copy both %s on %s, sanitized", async (_name, backend, source) => {
+  test.runIf(process.platform === "linux").each(together.flatMap(([name, source]) => (["c", "llvm"] as const).map((b) => [name, b, source] as const)))("byte copy both %s on %s, sanitized", async (name, backend, source) => {
     const got = await paired(source, backend, "1", true);
     expect(got.same).toBe(true);
-    expect(got.hit).toBeGreaterThan(0);
+    if (!name.includes("getter")) expect(got.hit).toBeGreaterThan(0);
   });
   // the control of the epoch a copy moves: without it the counter is lower; whether the program can tell is printed
-  test.each(["c", "llvm"] as const)("byte copy both without the epoch moved by a copy, %s", async (backend) => {
-    const moved = await paired(BETWEEN, backend, "1");
-    const still = await paired(BETWEEN, backend, "nobump");
+  test.each(together.filter(([name]) => !name.includes("getter")).flatMap(([name, source]) => (["c", "llvm"] as const).map((b) => [name, b, source] as const)))("byte copy both, %s on %s: the epoch count is lower without the bump (no control of the output)", async (name, backend, source) => {
+    const moved = await paired(source, backend, "1");
+    const still = await paired(source, backend, "nobump");
     expect(still.epoch).toBeLessThan(moved.epoch);
-    console.log(`NOBUMP ${backend}: ${still.same ? "prints Node's" : "differs from Node"}, reused ${still.reused} against ${moved.reused}`);
+    console.log(`NOBUMP ${name} ${backend}: ${still.same ? "prints Node's" : "differs from Node"}, reused ${still.reused} against ${moved.reused}`);
   });
 });
