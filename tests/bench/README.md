@@ -4,6 +4,8 @@
 
 Inputs: `target` (candidate compiler), `base` (optional second compiler; both are built and measured on the same runner), `programs` (messaging-redis, messaging-mysql, messaging-postgres, messaging-sqlite, messaging-memory, rest), `reps`, `ir` (callgrind messages per scenario, 0 = off), `massif` (same, massif), `extra_env` (`K=V;K=V` exported for the build and the run; `@LAB@` = the candidate tree, `@OUT@` = the artifacts directory that is uploaded, `@BENCHSRC@` = the dispatched ref), `layout` (`order`: instrumented build, one run with SIGUSR1 where the work starts, order.txt, ordered build, ordered A/B'd against plain), `report` (functions per arm printed to the job log, default 40, 0 = off), `perf` (1: perf record per arm and Node, top leaves in the log), `variants` (plain, census), `backend`, `node_ref`, `node_heap_mb`, `tag`. `rest` needs `tests/bench/rest/zapo-rest-mysql.ts` (the REST app copy) in the dispatched ref.
 
+**mysql pool.** messaging-mysql builds its pool with `createMysqlPool` of `@zapo-js/store-mysql` (ten connections, `disableEval`), as the REST application does, for the Node and the compiled arms alike; `extra_env='PLAIN_POOL=1'` gives the raw mysql2 pool back. The result header names the pool. **mysql figures from before 63173473dc used the raw pool** (no `typeCast`, sixteen connections) **and are not comparable with later ones.**
+
 One job per program. The compiler under test is checked out from `target`; this directory, `tests/perf/dyncensus` and the clientbench transport come from the dispatched ref.
 
 | step | script | what |
@@ -16,15 +18,6 @@ One job per program. The compiler under test is checked out from `target`; this 
 Variants. `census` adds `SCRIPTC_PROF_CFLAGS` (the dyn and string census headers). That variable reaches only the C compiler, so it is not part of the early build cache key: the second variant of the same program, built through the same `-o` path and `SCRIPTC_CACHE_DIR`, re-runs clang and the link only. Not implemented yet: `layout-profile` / `layout-order` (they change the codegen, so they need their own lowering and a profile run), the REST app.
 
 Outputs per program (artifact `bench-<program>`): `out/*.build.log`, `out/build-summary.txt` (rc and build seconds), `result/*.pmon.json` (pmon: `rss_peak_kb`, cpu, phase marks), `result/*.smaps.json` (the smaps snapshot at the highest VmRSS by bucket), `result/results.json`, `result-summary.txt` (one line per arm), the binary as `bench-<program>-bin`.
-
-Which zapo a result is. The zapo version of a run comes from the ref it is dispatched on (`--ref`), not from `target` or `base`. Compare figures only between runs of the same version; a move of version needs its own A/A first.
-
-| dispatched on | zapo-js | stores (mysql / redis / postgres / sqlite) | fake server |
-|---|---|---|---|
-| `bench`, and `main` before the move to 1.14.0 | 1.12.0 (tree 1147011e218e) | 1.2.0 / 1.3.0 / 1.2.0 / 1.2.0 | 1.3.1 |
-| `bench-z114`, and `main` from the move to 1.14.0 on | 1.14.0 (tree cdd1464f09f5) | 1.4.0 / 1.5.0 / 1.4.0 / 1.5.0 | 1.5.0 |
-
-Before the move, `app/package.json` on `main` named zapo-js 1.8.2 while `fetch-tree.sh` fetched the 1.12.0 tree the programs are built from.
 
 Output parity. Each run prints the scenario JSON; it is reduced to `{name, messages}` per scenario (every other field is a timing or a memory figure) and hashed. An arm passes when the hash equals the Node run's (`parity=SAME`).
 

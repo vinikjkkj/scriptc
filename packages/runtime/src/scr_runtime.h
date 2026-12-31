@@ -7702,6 +7702,14 @@ bool scr_dyn_same_value(const ScrDyn *a, const ScrDyn *b);
  * a name the kind's prototype lacks throws Node's "<what> is not a
  * function"; OBJ receivers call the own member. recv/args borrowed,
  * result owned (+1). MAY THROW (NULL with the exception pending). */
+/* LAB arrcensus */
+typedef struct { size_t off; const char *name; } ScrArrcenField;
+void scr_arrcen_arr_new(ScrArr *a, void *site);
+void scr_arrcen_arr_dead(ScrArr *a);
+void scr_arrcen_frame_new(void *p, size_t size);
+void scr_arrcen_frame_dead(void *p);
+void scr_arrcen_frame_type(void *resume, const char *type, const ScrArrcenField *f, size_t n);
+void scr_arrcen_origins(void (*f)(void *obj));
 ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, size_t argc, const char *what);
 /* scr_dyn_invoke for a method name that is a Buffer numeric accessor literal (see scr_dyn_invoke.c). */
 ScrDyn *scr_dyn_invoke_bufnum(ScrDyn *recv, const char *method, ScrDyn *const *args, size_t argc, const char *what);

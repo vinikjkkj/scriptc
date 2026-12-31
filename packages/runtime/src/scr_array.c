@@ -1,4 +1,8 @@
+#define _GNU_SOURCE 1
 #include "scr_runtime.h"
+#include "scr_coro.h"
+#include <stdio.h>
+#include <string.h>
 
 #include <math.h>
 #include <stdio.h>
@@ -509,6 +513,7 @@ ScrArr *scr_arr_new(ScrElemKind elem, size_t initial_cap) {
 #ifdef SCR_RC_AUDIT
   scr_live_arrays++;
 #endif
+  scr_arrcen_arr_new(a, __builtin_return_address(0));
   return a;
 }
 
@@ -559,6 +564,7 @@ void scr_arr_trace_v(void *a0, ScrTraceVisit visit, void *ctx) {
 
 static void scr_arr_gc_free(void *a0) {
   ScrArr *a = (ScrArr *)a0;
+  scr_arrcen_arr_dead(a);
   SCR_ARR_VM_RELEASE(a);
 #ifdef SCR_RC_AUDIT
   scr_live_arrays--;
@@ -592,6 +598,7 @@ ScrArr *scr_arr_new_ref(void *(*elem_retain)(void *),
 #ifdef SCR_RC_AUDIT
   scr_live_arrays++;
 #endif
+  scr_arrcen_arr_new(a, __builtin_return_address(0));
   return a;
 }
 
@@ -629,6 +636,7 @@ void scr_arr_release(ScrArr *a) {
     if (a->elem_trace) {
       scr_arr_gc_free(a);
     } else {
+      scr_arrcen_arr_dead(a);
       SCR_ARR_VM_RELEASE(a);
 #ifdef SCR_RC_AUDIT
       scr_live_arrays--;
@@ -1422,4 +1430,238 @@ uint64_t scr_arr_shift_slot_ext(ScrArr *a) { return scr_arr_shift_slot(a); }
 void scr_arr_grow_ext(ScrArr *a, size_t need) { scr_arr_grow(a, need); }
 void scr_join_append_ext(char **buf, size_t *len, size_t *cap, const char *bytes, size_t n) {
   scr_join_append(buf, len, cap, bytes, n);
+}
+
+/* LAB ram10: typed-array census at the resident high-water mark. On only with SCR_ARRCEN=<file>. Never for landing. */
+#include <unistd.h>
+typedef struct { uintptr_t k; uintptr_t a, b; } AcEnt;
+typedef struct { AcEnt *t; size_t cap, n; } AcMap;
+static AcMap ac_arrs, ac_frames, ac_dups;
+static int ac_on = -1, ac_busy;
+static unsigned ac_tick;
+static long ac_best;
+static char *ac_text;
+static size_t ac_text_len;
+static struct { void *resume; const char *type; const ScrArrcenField *f; size_t n; } ac_types[2048];
+static size_t ac_ntypes;
+static unsigned long ac_written, ac_dup_members;
+
+static size_t ac_h(uintptr_t k, size_t cap) { return (size_t)(((k >> 4) * 0x9E3779B97F4A7C15ull) >> 16) & (cap - 1); }
+static AcEnt *ac_find(AcMap *m, uintptr_t k) {
+  if (m->cap == 0) return NULL;
+  for (size_t i = ac_h(k, m->cap);; i = (i + 1) & (m->cap - 1)) {
+    if (m->t[i].k == k) return &m->t[i];
+    if (m->t[i].k == 0) return NULL;
+  }
+}
+static void ac_put(AcMap *m, uintptr_t k, uintptr_t a, uintptr_t b) {
+  if ((m->n + 1) * 2 > m->cap) {
+    AcMap g = { calloc(m->cap ? m->cap * 2 : 1024, sizeof(AcEnt)), m->cap ? m->cap * 2 : 1024, 0 };
+    for (size_t i = 0; i < m->cap; i++)
+      if (m->t[i].k > 1) ac_put(&g, m->t[i].k, m->t[i].a, m->t[i].b);
+    free(m->t);
+    *m = g;
+  }
+  size_t i = ac_h(k, m->cap);
+  while (m->t[i].k > 1 && m->t[i].k != k) i = (i + 1) & (m->cap - 1);
+  if (m->t[i].k != k) m->n++; /* tombstones are counted too, so the table rehashes them away */
+  m->t[i].k = k; m->t[i].a = a; m->t[i].b = b;
+}
+static void ac_del(AcMap *m, uintptr_t k) {
+  AcEnt *e = ac_find(m, k);
+  if (e) e->k = 1;
+}
+static uint64_t ac_fnv(uint64_t h, const void *p, size_t n) {
+  const unsigned char *c = p;
+  for (size_t i = 0; i < n; i++) h = (h ^ c[i]) * 1099511628211ull;
+  return h;
+}
+static uint64_t ac_hash_words(const ScrArr *a) { return ac_fnv(14695981039346656037ull, a->data, a->len * 8); }
+static uint64_t ac_hash_content(const ScrArr *a) {
+  uint64_t h = 14695981039346656037ull;
+  if (a->elem != SCR_ELEM_STR) return ac_hash_words(a);
+  for (size_t i = 0; i < a->len; i++) {
+    const ScrStr *s = (const ScrStr *)scr_slot_to_ptr(a->data[i]);
+    size_t n = s ? s->len : 0;
+    h = ac_fnv(h, &n, sizeof n);
+    if (s) h = ac_fnv(h, s->data, n);
+  }
+  return h;
+}
+static void ac_report(void);
+static int ac_enabled(void) {
+  if (ac_on < 0) {
+    ac_on = getenv("SCR_ARRCEN") != NULL;
+    if (ac_on) atexit(ac_report);
+  }
+  return ac_on;
+}
+static long ac_statm(void) {
+  FILE *f = fopen("/proc/self/statm", "r");
+  long a = 0, r = 0;
+  if (f) { if (fscanf(f, "%ld %ld", &a, &r) != 2) r = 0; fclose(f); }
+  return r * (sysconf(_SC_PAGESIZE) / 1024);
+}
+
+typedef struct { const ScrArr *a; uintptr_t site; size_t len, bytes, rc, origins, tmp, local; char where[120]; uint64_t hw, hc; } AcRow;
+static int ac_cmp_sig(const void *x, const void *y) {
+  const AcRow *a = x, *b = y;
+  if (a->site != b->site) return a->site < b->site ? -1 : 1;
+  if (a->origins != b->origins) return a->origins < b->origins ? -1 : 1;
+  if (a->tmp != b->tmp) return a->tmp < b->tmp ? -1 : 1;
+  if (a->local != b->local) return a->local < b->local ? -1 : 1;
+  size_t ao = a->rc - a->origins - a->tmp - a->local, bo = b->rc - b->origins - b->tmp - b->local;
+  if (ao != bo) return ao < bo ? -1 : 1;
+  return strcmp(a->where, b->where);
+}
+static int ac_cmp_words(const void *x, const void *y) {
+  const AcRow *a = x, *b = y;
+  if (a->site != b->site) return a->site < b->site ? -1 : 1;
+  if (a->len != b->len) return a->len < b->len ? -1 : 1;
+  return a->hw < b->hw ? -1 : a->hw > b->hw;
+}
+static int ac_cmp_content(const void *x, const void *y) {
+  const AcRow *a = x, *b = y;
+  if (a->site != b->site) return a->site < b->site ? -1 : 1;
+  if (a->len != b->len) return a->len < b->len ? -1 : 1;
+  return a->hc < b->hc ? -1 : a->hc > b->hc;
+}
+static AcRow *ac_rows;
+static size_t ac_nrows;
+static void ac_origin_hit(void *obj) {
+  AcEnt *e = ac_find(&ac_arrs, (uintptr_t)obj);
+  if (e && e->b) ac_rows[e->b - 1].origins++;
+}
+static void ac_snapshot(long rss) {
+  char *text = NULL;
+  size_t tl = 0;
+  FILE *out = open_memstream(&text, &tl);
+  if (!out) return;
+  ac_nrows = 0;
+  ac_rows = realloc(ac_rows, (ac_arrs.n + 1) * sizeof *ac_rows);
+  size_t live = 0, live_bytes = 0;
+  for (size_t i = 0; i < ac_arrs.cap; i++) {
+    AcEnt *e = &ac_arrs.t[i];
+    if (e->k <= 1) continue;
+    e->b = 0;
+    const ScrArr *a = (const ScrArr *)e->k;
+    live++;
+    size_t bytes = a->vmbacked ? ((a->len * 8 + 4095) & ~(size_t)4095) : a->cap * 8;
+    live_bytes += bytes + sizeof(ScrArr);
+    if (a->len < 64) continue;
+    AcRow *r = &ac_rows[ac_nrows++];
+    memset(r, 0, sizeof *r);
+    r->a = a; r->site = e->a; r->len = a->len; r->bytes = bytes + sizeof(ScrArr); r->rc = a->rc;
+    r->hw = ac_hash_words(a); r->hc = ac_hash_content(a);
+    e->b = ac_nrows;
+  }
+  scr_arrcen_origins(&ac_origin_hit);
+  for (size_t i = 0; i < ac_frames.cap; i++) {
+    AcEnt *fe = &ac_frames.t[i];
+    if (fe->k <= 1) continue;
+    const ScrCoroBase *base = (const ScrCoroBase *)fe->k;
+    const void *const *w = (const void *const *)fe->k;
+    for (size_t j = 0; j < fe->a / sizeof(void *); j++) {
+      AcEnt *e = w[j] ? ac_find(&ac_arrs, (uintptr_t)w[j]) : NULL;
+      if (!e || !e->b) continue;
+      AcRow *r = &ac_rows[e->b - 1];
+      const char *tn = "?", *fn = "?";
+      for (size_t t = 0; t < ac_ntypes; t++)
+        if (ac_types[t].resume == (void *)base->resume) {
+          tn = ac_types[t].type;
+          for (size_t k = 0; k < ac_types[t].n; k++)
+            if (ac_types[t].f[k].off == j * sizeof(void *)) fn = ac_types[t].f[k].name;
+          break;
+        }
+      if (strncmp(fn, "sc_tmp_", 7) == 0) r->tmp++;
+      else r->local++;
+      size_t l = strlen(r->where);
+      snprintf(r->where + l, sizeof r->where - l, " %s.%s", tn, fn);
+    }
+  }
+  fprintf(out, "ARRCEN snapshot rss_kb=%ld live_arrays=%zu live_array_bytes=%zu big=%zu frames=%zu\n", rss, live, live_bytes, ac_nrows, ac_frames.n);
+  qsort(ac_rows, ac_nrows, sizeof *ac_rows, ac_cmp_sig);
+  for (size_t i = 0, j; i < ac_nrows; i = j) {
+    size_t bytes = 0;
+    for (j = i; j < ac_nrows && ac_cmp_sig(&ac_rows[i], &ac_rows[j]) == 0; j++) bytes += ac_rows[j].bytes;
+    AcRow *r = &ac_rows[i];
+    size_t other = r->rc - r->origins - r->tmp - r->local;
+    if (bytes >= 32768 || j - i >= 3)
+      fprintf(out, "ARRCEN hold n=%zu bytes=%zu len=%zu site=%zd origin=%zu tmp=%zu local=%zu other=%zd at=[%s ]\n", j - i, bytes, r->len,
+              (ssize_t)(r->site - (uintptr_t)&scr_arr_new), r->origins, r->tmp, r->local, (ssize_t)other, r->where);
+  }
+  size_t all = 0, tmp_only = 0, tmp_origin = 0, held = 0, origin_only = 0;
+  for (size_t i = 0; i < ac_nrows; i++) {
+    AcRow *r = &ac_rows[i];
+    size_t other = r->rc - r->origins - r->tmp - r->local;
+    all += r->bytes;
+    if (r->local || other) held += r->bytes;
+    else if (r->tmp && !r->origins) tmp_only += r->bytes;
+    else if (r->tmp) tmp_origin += r->bytes;
+    else origin_only += r->bytes;
+  }
+  fprintf(out, "ARRCEN total big_bytes=%zu tmp_only=%zu tmp_and_origin=%zu origin_only=%zu held_by_local_closure_other=%zu\n", all, tmp_only, tmp_origin, origin_only, held);
+  for (int content = 0; content < 2; content++) {
+    int (*cmp)(const void *, const void *) = content ? ac_cmp_content : ac_cmp_words;
+    qsort(ac_rows, ac_nrows, sizeof *ac_rows, cmp);
+    size_t save = 0, groups = 0, members = 0;
+    for (size_t i = 0, j; i < ac_nrows; i = j) {
+      for (j = i + 1; j < ac_nrows && cmp(&ac_rows[i], &ac_rows[j]) == 0; j++) {}
+      if (j - i < 2) continue;
+      size_t s = 0;
+      for (size_t k = i + 1; k < j; k++) s += ac_rows[k].bytes - sizeof(ScrArr);
+      save += s; groups++; members += j - i;
+      if (s >= 65536 || ac_rows[i].len == 97)
+        fprintf(out, "ARRCEN equal-%s n=%zu len=%zu site=%zd elem=%d save=%zu\n", content ? "content" : "slots", j - i, ac_rows[i].len,
+                (ssize_t)(ac_rows[i].site - (uintptr_t)&scr_arr_new), (int)ac_rows[i].a->elem, s);
+      if (!content)
+        for (size_t k = i; k < j; k++)
+          if (!ac_find(&ac_dups, (uintptr_t)ac_rows[k].a)) { ac_put(&ac_dups, (uintptr_t)ac_rows[k].a, ac_rows[k].hw, 0); ac_dup_members++; }
+    }
+    fprintf(out, "ARRCEN equal-%s total groups=%zu members=%zu save=%zu\n", content ? "content" : "slots", groups, members, save);
+  }
+  fclose(out);
+  free(ac_text);
+  ac_text = text;
+  ac_text_len = tl;
+}
+void scr_arrcen_arr_new(ScrArr *a, void *site) {
+  if (ac_busy || !ac_enabled()) return;
+  ac_busy = 1;
+  ac_put(&ac_arrs, (uintptr_t)a, (uintptr_t)site, 0);
+  if ((++ac_tick & 15) == 0) {
+    long r = ac_statm();
+    if (r > ac_best + 384) { ac_best = r; ac_snapshot(r); }
+  }
+  ac_busy = 0;
+}
+void scr_arrcen_arr_dead(ScrArr *a) {
+  if (!ac_enabled()) return;
+  AcEnt *d = ac_find(&ac_dups, (uintptr_t)a);
+  if (d) { if (d->a != ac_hash_words(a)) ac_written++; d->k = 1; }
+  ac_del(&ac_arrs, (uintptr_t)a);
+}
+void scr_arrcen_frame_new(void *p, size_t size) {
+  if (ac_enabled()) ac_put(&ac_frames, (uintptr_t)p, size, 0);
+}
+void scr_arrcen_frame_dead(void *p) {
+  if (ac_enabled()) ac_del(&ac_frames, (uintptr_t)p);
+}
+void scr_arrcen_frame_type(void *resume, const char *type, const ScrArrcenField *f, size_t n) {
+  if (ac_ntypes < sizeof ac_types / sizeof ac_types[0]) {
+    ac_types[ac_ntypes].resume = resume; ac_types[ac_ntypes].type = type; ac_types[ac_ntypes].f = f; ac_types[ac_ntypes].n = n; ac_ntypes++;
+  }
+}
+static void ac_report(void) {
+  const char *path = getenv("SCR_ARRCEN");
+  FILE *out = fopen(path, "w"), *st = fopen("/proc/self/status", "r");
+  if (!out) return;
+  for (size_t i = 0; i < ac_dups.cap; i++)
+    if (ac_dups.t[i].k > 1 && ac_find(&ac_arrs, ac_dups.t[i].k) && ac_dups.t[i].a != ac_hash_words((const ScrArr *)ac_dups.t[i].k)) ac_written++;
+  char line[256];
+  while (st && fgets(line, sizeof line, st))
+    if (strncmp(line, "VmHWM:", 6) == 0) fprintf(out, "ARRCEN end %s", line);
+  fprintf(out, "ARRCEN equal-slot members=%lu written_after_the_snapshot=%lu\n", ac_dup_members, ac_written);
+  if (ac_text) fwrite(ac_text, 1, ac_text_len, out);
+  fclose(out);
 }

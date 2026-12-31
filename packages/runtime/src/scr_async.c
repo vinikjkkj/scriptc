@@ -5403,6 +5403,7 @@ static void scr_gen_coro_frame_free(ScrCoroBase *base) {
    * counted -- which is the whole point of the line. */
   scr_note_coro_free();
 #endif
+  scr_arrcen_frame_dead(base);
   free(base);
 }
 #endif /* SCR_CORO_LANE */

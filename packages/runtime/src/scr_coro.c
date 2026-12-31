@@ -61,6 +61,7 @@ void scr_coro_release(ScrCoroBase *base) {
 #ifdef SCR_RC_AUDIT
   scr_note_coro_free();
 #endif
+  scr_arrcen_frame_dead(base);
   free(base);
 }
 
@@ -76,6 +77,7 @@ void *scr_coro_alloc(size_t size, ScrCoroResume resume, bool has_exc) {
   scr_note_coro_alloc();
 #endif
   scr_coro_init(base, resume, scr_promise_new(), has_exc);
+  scr_arrcen_frame_new(base, size);
   return base;
 }
 
@@ -273,6 +275,7 @@ static void scr_coro_release_agen(ScrCoroBase *base) {
 #ifdef SCR_RC_AUDIT
   scr_note_coro_free();
 #endif
+  scr_arrcen_frame_dead(base);
   free(base);
 }
 

@@ -18785,3 +18785,9 @@ void scr_rec_swap_body(void *a, void *b, size_t size) {
   unsigned char *x = (unsigned char *)a + sizeof(size_t), *y = (unsigned char *)b + sizeof(size_t);
   for (size_t i = 0; i + sizeof(size_t) < size; i++) { unsigned char t = x[i]; x[i] = y[i]; y[i] = t; }
 }
+
+/* LAB arrcensus: every typed array a boundary copy still holds as its origin. */
+void scr_arrcen_origins(void (*f)(void *obj)) {
+  for (size_t i = 0; i < dyn_origin_cap; i++)
+    if (dyn_origin_tab[i].d != NULL && dyn_origin_tab[i].release == &scr_arr_release_v) f(dyn_origin_tab[i].obj);
+}
