@@ -1,11 +1,12 @@
 /** `x.forEach(<function written at the call>)` on an untyped receiver: the walk is emitted here, calling the callback's body directly.
  * The generic path boxes the closure and, per element, an index box and a call thunk. The receiver is judged at run time (a plain dyn
- * array; anything else takes the generic path). SCRIPTC_FOREACH=0 turns it off. */
+ * array; anything else takes the generic path). A thisArg is bound for the whole walk, which the generic array walk does not do.
+ * SCRIPTC_FOREACH=0 turns it off. */
 import type { IrExpr, IrFunction } from "../ir/nodes.js";
 
 export function directForEach(e: IrExpr & { kind: "dynInvoke" }, fnByName: ReadonlyMap<string, IrFunction>): IrFunction | null {
   if (process.env["SCRIPTC_FOREACH"] === "0") return null;
-  if (e.method !== "forEach" || e.methodKey !== undefined || e.args.length !== 1) return null;
+  if (e.method !== "forEach" || e.methodKey !== undefined || e.args.length < 1 || e.args.length > 2) return null;
   const arg = e.args[0]!;
   if (arg.kind !== "dynFrom" || arg.value.kind !== "closure") return null;
   const type = arg.value.type;

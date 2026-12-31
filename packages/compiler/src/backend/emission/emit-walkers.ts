@@ -4604,8 +4604,8 @@ function edgesC(E: CEmitter, name: string, srcT: IrType, from: IrRecordShape | u
   }
 
 /** The walk of backend/foreach-direct.ts for one callback body; called where scr_dyn_invoke was, with its arguments. */
-  export function feDirectHelper(E: CEmitter, fn: IrFunction): string {
-    const key = `foreach over ${fn.name}`;
+  export function feDirectHelper(E: CEmitter, fn: IrFunction, argc: number): string {
+    const key = `foreach over ${fn.name} with ${argc}`;
     const existing = E.dynFuncThunks.get(key);
     if (existing) return existing;
     const name = E.namer.name("sc_fe", key, E.dynFuncThunks.size);
@@ -4619,15 +4619,17 @@ function edgesC(E: CEmitter, name: string, srcT: IrType, from: IrRecordShape | u
       `${sig} { /* ${key} */`,
       `  ScrClosure *c = NULL;`,
       `  size_t len = scr_dyn_fe_begin(recv, args[0], &c);`,
-      `  if (len == SIZE_MAX) return scr_dyn_invoke(recv, "forEach", args, 1, what);`,
+      `  if (len == SIZE_MAX) return scr_dyn_invoke(recv, "forEach", args, ${argc}, what);`,
+      ...(argc > 1 ? [`  scr_dyn_this_push_dyn(args[1]);`] : []),
       `  for (size_t i = 0; i < len; i++) {`,
       `    ScrDyn *item = scr_dyn_fe_item(recv, c, i);`,
       `    if (item == NULL) continue;`,
       fn.returnType.kind === "dyn" ? `    ScrDyn *r = ${call};` : `    (void)${call};`,
       ...(n === 0 ? [`    scr_dyn_release(item);`] : []),
-      `    if (scr_exc_pending()) return NULL;`,
+      argc > 1 ? `    if (scr_exc_pending()) { scr_dyn_this_pop(); return NULL; }` : `    if (scr_exc_pending()) return NULL;`,
       ...(fn.returnType.kind === "dyn" ? [`    scr_dyn_release(r);`] : []),
       `  }`,
+      ...(argc > 1 ? [`  scr_dyn_this_pop();`] : []),
       `  return scr_dyn_retain(scr_dyn_undefined());`,
       `}`,
       ``,

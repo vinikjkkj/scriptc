@@ -6256,8 +6256,8 @@ export class LlDyn {
   }
 
   /** The walk of backend/foreach-direct.ts for one callback body (the C twin is emit-walkers.ts feDirectHelper). */
-  feDirectHelper(fn: IrFunction): string {
-    const key = `foreach over ${fn.name}`;
+  feDirectHelper(fn: IrFunction, argc: number): string {
+    const key = `foreach over ${fn.name} with ${argc}`;
     const existing = this.dynFuncThunks.get(key);
     if (existing) return existing;
     const name = this.namer.name("sc_fe", key, this.dynFuncThunks.size);
@@ -6289,11 +6289,20 @@ export class LlDyn {
     B.condBr(generic, lg, lw);
     B.startBlock(lg);
     const g = B.tmp();
-    B.line(`${g} = call ptr @scr_dyn_invoke(ptr %recv, ptr ${host.cstr("forEach")}, ptr %args, i64 1, ptr %what)`);
+    B.line(`${g} = call ptr @scr_dyn_invoke(ptr %recv, ptr ${host.cstr("forEach")}, ptr %args, i64 ${argc}, ptr %what)`);
     B.terminate(`ret ptr ${g}`);
     B.startBlock(lw);
     const c = B.tmp();
     B.line(`${c} = load ptr, ptr ${cloSlot}`);
+    if (argc > 1) {
+      host.declare(`declare void @scr_dyn_this_push_dyn(ptr)`);
+      host.declare(`declare void @scr_dyn_this_pop()`);
+      const tp = B.tmp();
+      const tv = B.tmp();
+      B.line(`${tp} = getelementptr inbounds ptr, ptr %args, i64 1`);
+      B.line(`${tv} = load ptr, ptr ${tp}`);
+      B.line(`call void @scr_dyn_this_push_dyn(ptr ${tv})`);
+    }
     B.line(`store i64 0, ptr ${iSlot}`);
     B.br(lc);
     B.startBlock(lc);
@@ -6325,7 +6334,7 @@ export class LlDyn {
     const r = fn.returnType.kind === "void" ? null : B.tmp();
     B.line(`${r === null ? "" : `${r} = `}call ${ret} @${host.callTarget(fn.name)}(${args.join(", ")})`);
     if (n === 0) B.line(`call void @scr_dyn_release(ptr ${item})`);
-    this.pendingBail(B, "fe", () => {}, "ptr null");
+    this.pendingBail(B, "fe", () => { if (argc > 1) B.line(`call void @scr_dyn_this_pop()`); }, "ptr null");
     if (fn.returnType.kind === "dyn") B.line(`call void @scr_dyn_release(ptr ${r})`);
     B.br(lk);
     B.startBlock(lk);
@@ -6334,6 +6343,7 @@ export class LlDyn {
     B.line(`store i64 ${next}, ptr ${iSlot}`);
     B.br(lc);
     B.startBlock(le);
+    if (argc > 1) B.line(`call void @scr_dyn_this_pop()`);
     const u = this.undef(B);
     B.terminate(`ret ptr ${this.retainDyn(B, u)}`);
     this.defs.push(`define internal ptr @${name}(ptr %recv, ptr %args, ptr %what) ${FN_ATTRS} { ; ${key}`, B.render(), `}`, ``);

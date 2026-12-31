@@ -32,7 +32,12 @@ async function run(row: string, backend: "c" | "llvm", mode: "1" | "0") {
   return { ours: spawnSync(binary, [], { encoding: "utf8" }), node: spawnSync(process.execPath, [entry], { encoding: "utf8" }), direct };
 }
 
-const WAYS = ROWS.flatMap((row) => (["c", "llvm"] as const).flatMap((b) => (["1", "0"] as const).map((mode) => [row, b, mode] as const)));
+// The thisArg row answers as Node only with the compiled walk: the generic array walk drops thisArg.
+const THIS_ROW = "28804-untyped-foreach-walk-binds-thisarg.ts";
+const WAYS = [
+  ...ROWS.flatMap((row) => (["c", "llvm"] as const).flatMap((b) => (["1", "0"] as const).map((mode) => [row, b, mode] as const))),
+  ...(["c", "llvm"] as const).map((b) => [THIS_ROW, b, "1"] as const),
+];
 
 describe("compiled forEach walk", () => {
   test.each(WAYS)("%s answers as Node, %s, SCRIPTC_FOREACH=%s", async (row, backend, mode) => {

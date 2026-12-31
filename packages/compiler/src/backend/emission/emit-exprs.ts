@@ -3452,7 +3452,7 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
         }
         const what = cStringLiteral(Buffer.from(e.calleeName, "utf8"));
         const walk = directForEach(e, E.fnByName);
-        if (walk !== null) return E.fallibleTemp(e.type, `${feDirectHelper(E, walk)}(${recv.name}, ${argsExpr}, ${what})`);
+        if (walk !== null) return E.fallibleTemp(e.type, `${feDirectHelper(E, walk, args.length)}(${recv.name}, ${argsExpr}, ${what})`);
         if (keyv !== null) {
           return E.fallibleTemp(
             e.type,

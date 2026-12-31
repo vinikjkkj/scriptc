@@ -12918,7 +12918,7 @@ export class LlEmitter {
         const t = B.tmp();
         const walk = directForEach(e, this.fnByName);
         if (walk !== null) {
-          B.line(`${t} = call ptr @${this.dyn.feDirectHelper(walk)}(ptr ${recv.name}, ptr ${argsPtr}, ptr ${this.cstr(e.calleeName)})`);
+          B.line(`${t} = call ptr @${this.dyn.feDirectHelper(walk, args.length)}(ptr ${recv.name}, ptr ${argsPtr}, ptr ${this.cstr(e.calleeName)})`);
         } else if (keyv !== null) {
           this.declare(`declare ptr @scr_dyn_invoke_key(ptr, ptr, ptr, i64, ptr)`);
           B.line(
