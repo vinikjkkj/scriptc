@@ -61,6 +61,7 @@ async function run(arm: string) {
             for (const l of lines) {
                 if (l.startsWith('scriptc callreuse') && said < 80) { said++; console.log(l.slice(0, 1500)); continue } // the audit's own lines
                 if (l.startsWith('scriptc bytecopy')) { console.log(l.slice(0, 1500)); continue }
+                if (l.startsWith('scriptc turncopy audit:')) { console.log(l.slice(0, 300)); writeFileSync(`${OUT}/turncopy-audit.txt`, `${l}\n`, { flag: 'a' }); continue } // the gate reads it
                 if (l.startsWith('LABHIT')) { hits.push(l); continue }
                 if (l.startsWith('[qd]')) {
                     const q = /^\[qd\] (event|cluster).* net=(\d+)/.exec(l)
