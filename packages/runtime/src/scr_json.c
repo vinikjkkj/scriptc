@@ -11800,7 +11800,7 @@ bool scr_dyn_key_delete_sloppy(ScrDyn *recv, ScrStr *key) {
 ScrDyn *scr_dyn_idx_get(ScrDyn *d, double i, bool opt, ScrDyn *(*slow)(ScrDyn *, ScrStr *, bool)) {
   if (d->kind == SCR_DYN_ARR && !d->static_copy && i >= 0.0 && i < (double)d->v.arr.len) {
     size_t idx = (size_t)i;
-    if ((double)idx == i) return scr_dyn_retain(d->v.arr.items[idx]);
+    if ((double)idx == i) return scr_dyn_retain(scr_dyn_elem_val(d->v.arr.items[idx]));
   }
   /* A live view of a static array answers an integer index from its origin, without spelling the index as a key. */
   if (d->kind == SCR_DYN_ARR && d->static_copy && scr_dyn_view_ops != NULL && i >= 0.0 && i < 4294967295.0) {

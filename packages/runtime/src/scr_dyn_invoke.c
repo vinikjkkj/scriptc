@@ -5024,7 +5024,7 @@ static ScrDyn *scr_px_target_get(ScrDyn *t, const ScrStr *key) {
     if (key->len == 6 && memcmp(key->data, "length", 6) == 0) return scr_dyn_new_num((double)t->v.arr.len);
     double idx;
     if (px_key_is_index(key->data, key->len, &idx) && idx < (double)t->v.arr.len) {
-      return scr_dyn_retain(t->v.arr.items[(size_t)idx]);
+      return scr_dyn_retain(scr_dyn_elem_val(t->v.arr.items[(size_t)idx]));
     }
     return scr_dyn_retain(scr_dyn_undefined());
   }

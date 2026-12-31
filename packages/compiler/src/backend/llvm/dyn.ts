@@ -5821,7 +5821,15 @@ export class LlDyn {
         B.startBlock(lHit);
         const items = this.itemsOf(B, "%d");
         const e = this.itemAt(B, items, idx);
-        const r = this.retainDyn(B, e);
+        // a hole leaves its slot as undefined (scr_dyn_elem_val, emit-walkers.ts's C twin)
+        host.declare(`declare ptr @scr_dyn_absent()`);
+        host.declare(`declare ptr @scr_dyn_undefined()`);
+        const [ab, hole, un, val] = [B.tmp(), B.tmp(), B.tmp(), B.tmp()];
+        B.line(`${ab} = call ptr @scr_dyn_absent()`);
+        B.line(`${hole} = icmp eq ptr ${e}, ${ab}`);
+        B.line(`${un} = call ptr @scr_dyn_undefined()`);
+        B.line(`${val} = select i1 ${hole}, ptr ${un}, ptr ${e}`);
+        const r = this.retainDyn(B, val);
         B.terminate(`ret ptr ${r}`);
         B.startBlock(lStr);
         host.declare(`declare ptr @scr_str_char_at(ptr, double)`);
