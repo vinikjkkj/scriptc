@@ -175,14 +175,18 @@ export function turnCopyJudge(w: Walk, shape: NonNullable<Summary["shape"]>, sit
     const boxed = new Set(fn.locals.filter((l) => l.boxed === true).map((l) => l.id));
     const judge = (holder: IrStmt[], loop: Extract<IrStmt, { kind: "for" }>): void => {
       const first = loop.body[0] as unknown as Node | undefined;
-      if (first === undefined || first.kind !== "varDecl") return;
+      // only a loop that holds a writer site is worth a line when it is not even the shape
+      const skip = (why: string): void => {
+        if (sites.some((s) => loop.body.includes(s) || loop.body.some((b) => lists(b).some((l) => l.includes(s))))) report.push(`TURNCOPY skipped ${fn.name}: ${why}`);
+      };
+      if (first === undefined || first.kind !== "varDecl") return skip(`the body starts with ${String(first?.kind)}`);
       const get = bare(first["init"]) as Node | null;
-      if (!isNode(get) || get.kind !== "dynKeyGet") return;
+      if (!isNode(get) || get.kind !== "dynKeyGet") return skip(`the element is read by ${String(get?.kind)}`);
       const array = get["value"] as IrExpr;
       const arrayId = varOf(array);
       const index = bare(get["key"]) as Node;
       const indexId = varOf(index);
-      if (arrayId === null || indexId === null || arrayId.startsWith("%g.") || indexId.startsWith("%g.")) return;
+      if (arrayId === null || indexId === null || arrayId.startsWith("%g.") || indexId.startsWith("%g.")) return skip(`the array is ${String((bare(array) as Node).kind)} ${String(arrayId)}, the index ${String(index.kind)} ${String(indexId)}`);
       const j: Judge = { elem: first["localId"] as string, index: indexId, receiver: null, receiverExpr: null, reads: new Set(), writers: new Set(), guards: [], site: -1, writes: 0 };
       const at = (loop.loc as { start?: number }).start ?? "?";
       let why = listWhy(w, shape, sites, j, loop.body.slice(1)) ?? stepWhy(loop, indexId);
@@ -199,6 +203,7 @@ export function turnCopyJudge(w: Walk, shape: NonNullable<Summary["shape"]>, sit
     const walk = (list: IrStmt[]): void => {
       for (const s of list) {
         if (s.kind === "for") judge(list, s);
+        else if (s.kind === "forOf" || s.kind === "while") report.push(`TURNCOPY skipped ${fn.name}: a ${s.kind} loop`);
         for (const l of lists(s)) walk(l);
       }
     };
