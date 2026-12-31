@@ -6,6 +6,45 @@ All notable changes to scriptc will be documented in this file.
 
 <!-- release:start -->
 
+## 0.3.0
+
+About 1,380 commits since 0.2.0. The three packages move together: `@scriptc-fork/compiler` pins `@scriptc-fork/runtime` exactly and `@scriptc-fork/scriptc` pins the compiler exactly.
+
+### Features
+
+- **`node:sqlite` compiles natively** over a vendored SQLite.
+- **HTTP agents.** A program can pass its own agent, extend `http.Agent` or `https.Agent`, hand a request a socket of its own (the shape proxy agents use), and keep sockets alive for reuse. Request options may be built at run time.
+- **More of the web and Node APIs:** `fetch` redirect modes `manual` and `error`, `AbortSignal.timeout` and `AbortSignal.any`, `Blob` and `File`, `net.BlockList`, `events.once` over emitters and sockets, raw `zlib` streams and stream options, ML-KEM keys, `http.STATUS_CODES`, `localeCompare` with a locale and options, `toPrecision` and `toExponential`.
+- **More of the language:** `for-in` over `any` values and class instances, `new.target`, `Function.name`, async generator function expressions, `for await` over values known only at run time, enum objects (also as `tsc` emits them for CommonJS), and `Set<any>`.
+- **A native worker pool.** `crypto.randomFill`, the promise forms of `randomBytes`, `randomInt` and `pbkdf2`, `zlib` and `dns.lookup` run off the main thread, and complete in the order Node completes them.
+- **Ordered builds with less work.** On x86-64 Linux the profiled run now records the plain program from outside and links the same objects again. A project can state its training command in `package.json` (`"scriptc": { "pgoRun": "<cmd>" }`); `--save` writes it there from `--pgo-run`.
+- **Repeated work in loops is done once.** Where the compiler can prove it cannot be observed, a loop that makes the same call again reuses the earlier result or copies the bytes an earlier turn wrote. In a burst of thousands of `mysql2` sends this took CPU time from 5.53 to 3.79 ms a message; Node is still faster there, at 2.43 ms. With one message sent at a time, the same kind of server (REST, `mysql2`, LLVM) used 13.8% less CPU a message than Node (95% interval 7.7% to 20.0%), measured before the last of these copies.
+
+### Changes
+
+- **BREAKING: x86-64 programs now require an x86-64-v2 CPU** (SSE4.2 and POPCNT). On Intel processors from before Nehalem (2008) and AMD processors from before Bulldozer (2011) a program built by 0.3.0 stops with an illegal-instruction fault. aarch64 is unchanged.
+- **A plain Linux build may run your training command.** When `package.json` states `scriptc.pgoRun` and the order file is missing or stale, `scriptc build` asks once for each command text and then runs it. It never does so in CI or without a terminal. `--no-pgo-train` turns it off and `--pgo-train` allows it for one build.
+- **The loop reuse and byte copies above are on by default.** `SCRIPTC_CALLREUSE=0` turns all of them off; `SCRIPTC_BYTECOPY=0` and `SCRIPTC_TURNCOPY=0` turn off the copies alone. Library builds do not use them.
+- **A request made with no agent keeps its connection**, as Node's global agent does. Before, every such request dialed again.
+- No command-line flag was removed or renamed.
+
+### Fixes
+
+- **Sorting with a comparator is no longer quadratic.** Sorting 20,000 strings took 3.3 s (C backend) and 4.1 s (LLVM) with 0.2.0 and takes about 10 ms.
+- **Programs that crashed or answered wrongly now answer as Node does:** reads and writes past the end of a `Buffer` or typed array; writes through a record that views a class instance; a thrown plain object, which lost its members at the `catch`; `assert` deep equality between a key holding `undefined` and a missing key; an `undefined` key written beside a conditional spread; an optional error `code`, which was not printed; the order in which `Promise.all` and `Promise.race` wake; and `import()` of a package that is not installed.
+- **TLS.** A record could be sent twice or bytes lost when a write was pending, and a write could fail with `EPIPE` after a session ticket. Cipher suites are now offered in Node's order, and the `ciphers` option applies to the handshake.
+- **Surrogate pairs** stay whole when two halves are joined and across regular expressions without the `u` flag.
+- **`mysql2` no longer exits at startup when the database is unreachable**, and a Windows-only failure to compile a provenance dependency that uses `require` is fixed.
+- **Memory.** Cycles through a value copied into `any` are collected, and an idle program returns more memory to the system.
+
+### Known limits
+
+- **Some programs still give a different answer from Node, with no diagnostic.** Records and casts: a member never written on an object built as `{} as Record<...>` does not compare equal to `undefined`; a cast or an object rest can drop keys the value has; a write to a nested member through a narrower record type may not reach the original. Objects through `any`: `in` on a primitive answers `false` instead of throwing; writing `name` on an `Error` held as `any` does not reach the typed value; `for-in` skips inherited enumerable accessors; `Object.prototype` does not report `constructor` as its own. A missed typed-array read stored in a `Map` does not compare equal to `undefined`. `server.listen()` after `server.close()` never calls back. On the C backend only, a rejected string reason prints as `[object Object]`.
+- **Replacing built-in methods is not generally honoured.** A method replaced on `Buffer.prototype` in a JavaScript file is ignored with no diagnostic (in TypeScript the assignment is refused), and an own method put on a typed class instance stops the program at run time. A method replaced on a class prototype is also ignored in some programs, with no diagnostic.
+- `new Function` with text known only at run time runs on an embedded JavaScript engine, linked only into programs that need it. `eval` is refused, even for constant text.
+
+<!-- release:end -->
+
 ## 0.2.0
 
 The first release since 0.1.2, covering about 3,500 commits. The three packages move together as before: `@scriptc-fork/compiler` pins `@scriptc-fork/runtime` exactly and `@scriptc-fork/scriptc` pins the compiler exactly.
@@ -30,8 +69,6 @@ The first release since 0.1.2, covering about 3,500 commits. The three packages 
 - **Windows file paths are UTF-8 end to end.** opening, `stat`, `access`, `chmod`, creating, removing, renaming and resolving a path go through the wide CRT, and `rename` replaces an existing destination as libuv does.
 - **`surface-manifest.json` is restamped with the version it ships under.** RELEASING.md step 2 requires `node scripts/sync-versions.mjs` and `pnpm manifest` after a bump; 0.1.1 and 0.1.2 skipped the restamp, so the committed manifest kept declaring `compilerVersion` 0.1.0 and `tests/harness/surface-manifest.test.ts` was red from 0.1.1 onward.
 - Over a thousand further fixes to lowering, the runtime and both code generators are recorded one by one in the commit history, each with a test row compared against Node on the C and LLVM backends.
-
-<!-- release:end -->
 
 ## 0.1.2
 
