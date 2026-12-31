@@ -2,7 +2,7 @@
  * the number of copied turns is what it was when the rows were judged. The rows themselves only check output, which a loop that stopped
  * qualifying would still pass. */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -18,15 +18,20 @@ const COPIED = [
   ["28634-turncopy-record-without-a-member", 702],
 ] as const;
 
-async function run(row: string, backend: "c" | "llvm") {
+async function run(row: string, backend: "c" | "llvm", source?: string, turncopy = "1") {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-turncopy-judge-"));
-  const entry = join(corpus, row, "main.cjs");
+  let entry = join(corpus, row, "main.cjs");
+  if (source !== undefined) {
+    copyFileSync(join(corpus, "28634-turncopy-record-without-a-member", "writers.cjs"), join(dir, "writers.cjs"));
+    entry = join(dir, "main.cjs");
+    writeFileSync(entry, source);
+  }
   const env = {
     SCRIPTC_CACHE_DIR: join(dir, "cache"),
     SCRIPTC_CALLREUSE: "1",
     SCRIPTC_CALLREUSE_MIN: "0",
     SCRIPTC_BYTECOPY: "1",
-    SCRIPTC_TURNCOPY: "1",
+    SCRIPTC_TURNCOPY: turncopy,
   };
   const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
   Object.assign(process.env, env);
@@ -49,7 +54,8 @@ async function run(row: string, backend: "c" | "llvm") {
   } catch {}
   const line = text.split("\n").reverse().find((l) => l.startsWith("scriptc turncopy:")) ?? "";
   console.log(`${row} ${backend}: ${line || "no turncopy line"}`);
-  return { ours, node, hit: Number(/ hit=(\d+)/.exec(line)?.[1] ?? 0) };
+  const n = (name: string): number => Number(new RegExp(` ${name}=(\\d+)`).exec(line)?.[1] ?? 0);
+  return { ours, node, hit: n("hit"), shape: n("shape") };
 }
 
 describe("turn copy judge rows", () => {
@@ -60,6 +66,76 @@ describe("turn copy judge rows", () => {
       expect(ours.stdout).toBe(node.stdout);
       expect(ours.status).toBe(node.status);
       expect(hit).toBe(turns);
+    },
+  );
+});
+
+/* A member the records lack, put on Object.prototype. A compiled program does not see it there (the same with the turn copy off, a defect of
+ * its own), so these are no corpus rows: the answer to hold is the one of the build without the turn copy, and the turns must be refused. */
+const PRELUDE = `'use strict';
+const Packet = require('./writers.cjs');
+
+const P = new Packet(Buffer.alloc(0));
+
+const whole = { type: 3, value: 7, writer: P.writeInt32 };
+const real = { type: 5, value: 2.5, writer: P.writeDouble };
+
+const all = [];
+for (let i = 0; i < 40; i++) all.push(whole, real);
+
+// mysql2's first loop: unsigned is a member neither record has
+function toPacket(allParams) {
+  const packet = new Packet(Buffer.alloc(600));
+  for (let i = 0; i < allParams.length; i++) {
+    const parameter = allParams[i];
+    packet.writeInt8(parameter.type);
+    packet.writeInt8(parameter.unsigned ? 0x80 : 0);
+  }
+  return packet;
+}
+
+function show(label) {
+  const packet = toPacket(all);
+  console.log(label, packet.offset, packet.buffer.toString('hex'));
+}
+
+`;
+const PROTO = [
+  [
+    "getter",
+    `show('before');
+let reads = 0;
+Object.defineProperty(Object.prototype, 'unsigned', { get() { return reads++ % 3 === 0; }, configurable: true });
+show('getter');
+show('again');
+console.log(reads);
+`,
+    78,
+  ],
+  [
+    "value",
+    `show('before');
+Object.prototype.unsigned = false;
+show('false');
+Object.prototype.unsigned = true;
+show('true');
+delete Object.prototype.unsigned;
+show('gone');
+`,
+    78,
+  ],
+] as const;
+
+describe("turn copy and Object.prototype", () => {
+  test.each(PROTO.flatMap(([name, tail, turns]) => (["c", "llvm"] as const).map((b) => [name, b, tail, turns] as const)))(
+    "a %s on Object.prototype stops the copy on %s",
+    async (name, backend, tail, turns) => {
+      const off = await run(name, backend, PRELUDE + tail, "0");
+      const on = await run(name, backend, PRELUDE + tail);
+      expect(on.ours.stdout).toBe(off.ours.stdout);
+      expect(on.ours.status).toBe(off.ours.status);
+      expect(on.shape).toBeGreaterThan(0);
+      expect(on.hit).toBe(turns);
     },
   );
 });
