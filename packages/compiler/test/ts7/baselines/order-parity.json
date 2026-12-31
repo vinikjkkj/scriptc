@@ -22843,9 +22843,520 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28600-turncopy-element-is-the-packet/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28600-turncopy-element-is-the-packet/writers.cjs",
+    "<repo>/tests/corpus/28600-turncopy-element-is-the-packet/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28601-turncopy-element-is-the-buffer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28601-turncopy-element-is-the-buffer/writers.cjs",
+    "<repo>/tests/corpus/28601-turncopy-element-is-the-buffer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28602-turncopy-packed-numbers/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28602-turncopy-packed-numbers/writers.cjs",
+    "<repo>/tests/corpus/28602-turncopy-packed-numbers/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28604-turncopy-writer-reads-the-position/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28604-turncopy-writer-reads-the-position/writers.cjs",
+    "<repo>/tests/corpus/28604-turncopy-writer-reads-the-position/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28605-turncopy-alignment-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28605-turncopy-alignment-writer/writers.cjs",
+    "<repo>/tests/corpus/28605-turncopy-alignment-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28606-turncopy-writer-reads-the-bytes/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28606-turncopy-writer-reads-the-bytes/writers.cjs",
+    "<repo>/tests/corpus/28606-turncopy-writer-reads-the-bytes/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28607-turncopy-period-one-and-three-runs/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28607-turncopy-period-one-and-three-runs/writers.cjs",
+    "<repo>/tests/corpus/28607-turncopy-period-one-and-three-runs/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28608-turncopy-two-loops-over-one-array/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28608-turncopy-two-loops-over-one-array/writers.cjs",
+    "<repo>/tests/corpus/28608-turncopy-two-loops-over-one-array/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28609-turncopy-index-used-in-the-body/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28609-turncopy-index-used-in-the-body/writers.cjs",
+    "<repo>/tests/corpus/28609-turncopy-index-used-in-the-body/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js": {
    "order": [
     "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28610-turncopy-value-that-outlives-the-turn/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28610-turncopy-value-that-outlives-the-turn/writers.cjs",
+    "<repo>/tests/corpus/28610-turncopy-value-that-outlives-the-turn/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28611-turncopy-getter-on-the-record/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28611-turncopy-getter-on-the-record/writers.cjs",
+    "<repo>/tests/corpus/28611-turncopy-getter-on-the-record/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28612-turncopy-getter-on-the-prototype/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28612-turncopy-getter-on-the-prototype/writers.cjs",
+    "<repo>/tests/corpus/28612-turncopy-getter-on-the-prototype/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28614-turncopy-bound-past-the-length/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28614-turncopy-bound-past-the-length/writers.cjs",
+    "<repo>/tests/corpus/28614-turncopy-bound-past-the-length/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28615-turncopy-element-changed-by-the-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28615-turncopy-element-changed-by-the-writer/writers.cjs",
+    "<repo>/tests/corpus/28615-turncopy-element-changed-by-the-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28616-turncopy-range-error-in-the-middle/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28616-turncopy-range-error-in-the-middle/writers.cjs",
+    "<repo>/tests/corpus/28616-turncopy-range-error-in-the-middle/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28617-turncopy-new-records-every-activation/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28617-turncopy-new-records-every-activation/writers.cjs",
+    "<repo>/tests/corpus/28617-turncopy-new-records-every-activation/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28618-turncopy-buffer-replaced-by-a-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28618-turncopy-buffer-replaced-by-a-writer/writers.cjs",
+    "<repo>/tests/corpus/28618-turncopy-buffer-replaced-by-a-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28619-turncopy-proxy-element/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28619-turncopy-proxy-element/writers.cjs",
+    "<repo>/tests/corpus/28619-turncopy-proxy-element/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28620-turncopy-element-changed-between-activations/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28620-turncopy-element-changed-between-activations/writers.cjs",
+    "<repo>/tests/corpus/28620-turncopy-element-changed-between-activations/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28621-turncopy-inherited-getter-on-a-plain-element/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28621-turncopy-inherited-getter-on-a-plain-element/writers.cjs",
+    "<repo>/tests/corpus/28621-turncopy-inherited-getter-on-a-plain-element/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28622-turncopy-element-changed-by-one-writer-of-many/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28622-turncopy-element-changed-by-one-writer-of-many/writers.cjs",
+    "<repo>/tests/corpus/28622-turncopy-element-changed-by-one-writer-of-many/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28623-turncopy-buffer-swapped-by-one-writer-of-many/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28623-turncopy-buffer-swapped-by-one-writer-of-many/writers.cjs",
+    "<repo>/tests/corpus/28623-turncopy-buffer-swapped-by-one-writer-of-many/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28630-turncopy-mysql2-loops-must-hit/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28630-turncopy-mysql2-loops-must-hit/writers.cjs",
+    "<repo>/tests/corpus/28630-turncopy-mysql2-loops-must-hit/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28631-turncopy-mysql2-loops-fresh-records-between/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28631-turncopy-mysql2-loops-fresh-records-between/writers.cjs",
+    "<repo>/tests/corpus/28631-turncopy-mysql2-loops-fresh-records-between/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28632-turncopy-mysql2-loops-periods-one-to-nine/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28632-turncopy-mysql2-loops-periods-one-to-nine/writers.cjs",
+    "<repo>/tests/corpus/28632-turncopy-mysql2-loops-periods-one-to-nine/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28633-turncopy-mysql2-loops-with-attributes/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28633-turncopy-mysql2-loops-with-attributes/writers.cjs",
+    "<repo>/tests/corpus/28633-turncopy-mysql2-loops-with-attributes/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28634-turncopy-record-without-a-member/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28634-turncopy-record-without-a-member/writers.cjs",
+    "<repo>/tests/corpus/28634-turncopy-record-without-a-member/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28640-turncopy-hit-both-loops/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28640-turncopy-hit-both-loops/packet.cjs",
+    "<repo>/tests/corpus/28640-turncopy-hit-both-loops/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28641-turncopy-miss-a-turn-that-writes-a-record/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28641-turncopy-miss-a-turn-that-writes-a-record/packet.cjs",
+    "<repo>/tests/corpus/28641-turncopy-miss-a-turn-that-writes-a-record/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28660-turncopy-attack-control/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28660-turncopy-attack-control/packet.cjs",
+    "<repo>/tests/corpus/28660-turncopy-attack-control/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28661-turncopy-attack-a-conversion-changes-a-record-and-then-itself/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28661-turncopy-attack-a-conversion-changes-a-record-and-then-itself/packet.cjs",
+    "<repo>/tests/corpus/28661-turncopy-attack-a-conversion-changes-a-record-and-then-itself/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28662-turncopy-attack-a-conversion-rewrites-bytes-already-written/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28662-turncopy-attack-a-conversion-rewrites-bytes-already-written/packet.cjs",
+    "<repo>/tests/corpus/28662-turncopy-attack-a-conversion-rewrites-bytes-already-written/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28663-turncopy-attack-a-guard-raised-by-the-turn-itself/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28663-turncopy-attack-a-guard-raised-by-the-turn-itself/packet.cjs",
+    "<repo>/tests/corpus/28663-turncopy-attack-a-guard-raised-by-the-turn-itself/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28664-turncopy-attack-the-bound-stops-being-a-number/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28664-turncopy-attack-the-bound-stops-being-a-number/packet.cjs",
+    "<repo>/tests/corpus/28664-turncopy-attack-the-bound-stops-being-a-number/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28665-turncopy-attack-an-object-operand-that-stays/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28665-turncopy-attack-an-object-operand-that-stays/packet.cjs",
+    "<repo>/tests/corpus/28665-turncopy-attack-an-object-operand-that-stays/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28666-turncopy-attack-slots-replaced-by-a-conversion/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28666-turncopy-attack-slots-replaced-by-a-conversion/packet.cjs",
+    "<repo>/tests/corpus/28666-turncopy-attack-slots-replaced-by-a-conversion/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28667-turncopy-attack-records-changed-between-two-activations/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28667-turncopy-attack-records-changed-between-two-activations/packet.cjs",
+    "<repo>/tests/corpus/28667-turncopy-attack-records-changed-between-two-activations/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28668-turncopy-attack-one-record-under-nested-arrays/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28668-turncopy-attack-one-record-under-nested-arrays/packet.cjs",
+    "<repo>/tests/corpus/28668-turncopy-attack-one-record-under-nested-arrays/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28669-turncopy-attack-elements-that-are-not-records/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28669-turncopy-attack-elements-that-are-not-records/packet.cjs",
+    "<repo>/tests/corpus/28669-turncopy-attack-elements-that-are-not-records/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28670-turncopy-attack-the-period-changes/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28670-turncopy-attack-the-period-changes/packet.cjs",
+    "<repo>/tests/corpus/28670-turncopy-attack-the-period-changes/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28671-turncopy-attack-errors-caught-outside-and-the-packet-replaced/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28671-turncopy-attack-errors-caught-outside-and-the-packet-replaced/packet.cjs",
+    "<repo>/tests/corpus/28671-turncopy-attack-errors-caught-outside-and-the-packet-replaced/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28672-turncopy-attack-a-captured-number-moved-by-a-conversion/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28672-turncopy-attack-a-captured-number-moved-by-a-conversion/packet.cjs",
+    "<repo>/tests/corpus/28672-turncopy-attack-a-captured-number-moved-by-a-conversion/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28673-turncopy-attack-nested-a-writer-that-counts/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28673-turncopy-attack-nested-a-writer-that-counts/packet.cjs",
+    "<repo>/tests/corpus/28673-turncopy-attack-nested-a-writer-that-counts/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28674-turncopy-attack-nested-a-writer-that-changes-its-record/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28674-turncopy-attack-nested-a-writer-that-changes-its-record/packet.cjs",
+    "<repo>/tests/corpus/28674-turncopy-attack-nested-a-writer-that-changes-its-record/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28675-turncopy-attack-nested-a-writer-of-a-captured-number/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28675-turncopy-attack-nested-a-writer-of-a-captured-number/packet.cjs",
+    "<repo>/tests/corpus/28675-turncopy-attack-nested-a-writer-of-a-captured-number/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28676-turncopy-attack-nested-a-writer-that-writes-earlier-bytes/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28676-turncopy-attack-nested-a-writer-that-writes-earlier-bytes/packet.cjs",
+    "<repo>/tests/corpus/28676-turncopy-attack-nested-a-writer-that-writes-earlier-bytes/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28677-turncopy-attack-nested-a-clean-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28677-turncopy-attack-nested-a-clean-writer/packet.cjs",
+    "<repo>/tests/corpus/28677-turncopy-attack-nested-a-clean-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28678-turncopy-attack-one-loop-a-writer-that-counts/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28678-turncopy-attack-one-loop-a-writer-that-counts/packet.cjs",
+    "<repo>/tests/corpus/28678-turncopy-attack-one-loop-a-writer-that-counts/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28680-bytecopy-turn-recorded-bytes-rewritten/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28680-bytecopy-turn-recorded-bytes-rewritten/packet.cjs",
+    "<repo>/tests/corpus/28680-bytecopy-turn-recorded-bytes-rewritten/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28681-bytecopy-turn-recorded-bytes-rewritten-through-a-view/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28681-bytecopy-turn-recorded-bytes-rewritten-through-a-view/packet.cjs",
+    "<repo>/tests/corpus/28681-bytecopy-turn-recorded-bytes-rewritten-through-a-view/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28682-bytecopy-turn-the-value-changed/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28682-bytecopy-turn-the-value-changed/packet.cjs",
+    "<repo>/tests/corpus/28682-bytecopy-turn-the-value-changed/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28683-bytecopy-turn-a-captured-number-changed/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28683-bytecopy-turn-a-captured-number-changed/packet.cjs",
+    "<repo>/tests/corpus/28683-bytecopy-turn-a-captured-number-changed/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28684-bytecopy-turn-a-captured-untyped-value-changed/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28684-bytecopy-turn-a-captured-untyped-value-changed/packet.cjs",
+    "<repo>/tests/corpus/28684-bytecopy-turn-a-captured-untyped-value-changed/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28685-bytecopy-turn-inside-the-conversion-of-the-value/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28685-bytecopy-turn-inside-the-conversion-of-the-value/packet.cjs",
+    "<repo>/tests/corpus/28685-bytecopy-turn-inside-the-conversion-of-the-value/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28686-bytecopy-turn-the-writer-and-the-position-moved/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28686-bytecopy-turn-the-writer-and-the-position-moved/packet.cjs",
+    "<repo>/tests/corpus/28686-bytecopy-turn-the-writer-and-the-position-moved/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28687-bytecopy-turn-the-packet-memory-replaced/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28687-bytecopy-turn-the-packet-memory-replaced/packet.cjs",
+    "<repo>/tests/corpus/28687-bytecopy-turn-the-packet-memory-replaced/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28688-bytecopy-turn-writers-of-one-body-with-other-captures/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28688-bytecopy-turn-writers-of-one-body-with-other-captures/packet.cjs",
+    "<repo>/tests/corpus/28688-bytecopy-turn-writers-of-one-body-with-other-captures/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28689-bytecopy-turn-control/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28689-bytecopy-turn-control/packet.cjs",
+    "<repo>/tests/corpus/28689-bytecopy-turn-control/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28690-turnrepair-attack-a-getter-on-the-path-that-skips-the-call/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28690-turnrepair-attack-a-getter-on-the-path-that-skips-the-call/packet.cjs",
+    "<repo>/tests/corpus/28690-turnrepair-attack-a-getter-on-the-path-that-skips-the-call/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28691-turnrepair-attack-a-defined-accessor-and-a-missing-member/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28691-turnrepair-attack-a-defined-accessor-and-a-missing-member/packet.cjs",
+    "<repo>/tests/corpus/28691-turnrepair-attack-a-defined-accessor-and-a-missing-member/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28692-turnrepair-attack-a-converted-member-in-the-condition/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28692-turnrepair-attack-a-converted-member-in-the-condition/packet.cjs",
+    "<repo>/tests/corpus/28692-turnrepair-attack-a-converted-member-in-the-condition/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28693-turnrepair-attack-a-skipped-branch-that-continues/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28693-turnrepair-attack-a-skipped-branch-that-continues/packet.cjs",
+    "<repo>/tests/corpus/28693-turnrepair-attack-a-skipped-branch-that-continues/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28694-turnrepair-attack-the-bound-is-an-object-that-becomes-a-number/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28694-turnrepair-attack-the-bound-is-an-object-that-becomes-a-number/packet.cjs",
+    "<repo>/tests/corpus/28694-turnrepair-attack-the-bound-is-an-object-that-becomes-a-number/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28695-turnrepair-attack-nested-another-inner-array-each-round/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28695-turnrepair-attack-nested-another-inner-array-each-round/packet.cjs",
+    "<repo>/tests/corpus/28695-turnrepair-attack-nested-another-inner-array-each-round/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28696-turnrepair-attack-nested-the-outer-element-is-the-inner-record/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28696-turnrepair-attack-nested-the-outer-element-is-the-inner-record/packet.cjs",
+    "<repo>/tests/corpus/28696-turnrepair-attack-nested-the-outer-element-is-the-inner-record/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28697-turnrepair-attack-nested-leaving-the-inner-loop-and-counting/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28697-turnrepair-attack-nested-leaving-the-inner-loop-and-counting/packet.cjs",
+    "<repo>/tests/corpus/28697-turnrepair-attack-nested-leaving-the-inner-loop-and-counting/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28698-turnrepair-attack-nested-an-error-caught-between-the-loops/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28698-turnrepair-attack-nested-an-error-caught-between-the-loops/packet.cjs",
+    "<repo>/tests/corpus/28698-turnrepair-attack-nested-an-error-caught-between-the-loops/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28699-turnrepair-attack-two-inner-loops-over-one-array/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28699-turnrepair-attack-two-inner-loops-over-one-array/packet.cjs",
+    "<repo>/tests/corpus/28699-turnrepair-attack-two-inner-loops-over-one-array/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28700-turnrepair-attack-a-refused-writer-among-repeats-twice/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28700-turnrepair-attack-a-refused-writer-among-repeats-twice/packet.cjs",
+    "<repo>/tests/corpus/28700-turnrepair-attack-a-refused-writer-among-repeats-twice/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28701-turnrepair-attack-the-value-window-gives-up-and-records-repeat/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28701-turnrepair-attack-the-value-window-gives-up-and-records-repeat/packet.cjs",
+    "<repo>/tests/corpus/28701-turnrepair-attack-the-value-window-gives-up-and-records-repeat/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28702-turnrepair-attack-a-conversion-gives-a-record-a-refused-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28702-turnrepair-attack-a-conversion-gives-a-record-a-refused-writer/packet.cjs",
+    "<repo>/tests/corpus/28702-turnrepair-attack-a-conversion-gives-a-record-a-refused-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28703-turnrepair-attack-a-skipped-branch-moves-the-position-and-the-packet/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28703-turnrepair-attack-a-skipped-branch-moves-the-position-and-the-packet/packet.cjs",
+    "<repo>/tests/corpus/28703-turnrepair-attack-a-skipped-branch-moves-the-position-and-the-packet/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28704-turnrepair-attack-computed-operands-and-absent-members/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28704-turnrepair-attack-computed-operands-and-absent-members/packet.cjs",
+    "<repo>/tests/corpus/28704-turnrepair-attack-computed-operands-and-absent-members/main.cjs"
    ],
    "diags": []
   },
