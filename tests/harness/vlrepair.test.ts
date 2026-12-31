@@ -12,7 +12,7 @@ const repoRoot = join(import.meta.dirname, "../..");
 const corpus = join(repoRoot, "tests/corpus");
 const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
 type Mode = "off" | "on" | "audit" | "min0";
-const rows = readdirSync(corpus).filter((f) => /^28(69|70)\d-turnrepair-attack/.test(f)).sort();
+const rows = readdirSync(corpus).filter((f) => /^28(693|694|701|703)-turnrepair/.test(f)).sort();
 
 async function run(row: string, backend: "c" | "llvm", mode: Mode, sanitize: boolean) {
   const dir = join(cacheDir, `vlrepair-${backend}-${mode}-${sanitize}-${row}`);

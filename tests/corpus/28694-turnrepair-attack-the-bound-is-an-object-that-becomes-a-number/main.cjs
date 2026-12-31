@@ -21,11 +21,9 @@ function run(all, n) {
     const e = all[i];
     packet.writeInt8(e.t + 0);
     if (!e.isNull) e.writer.call(packet, e.value, e.byteLength);
-    if (flip) { flip = false; }
   }
   return packet;
 }
-let flip = false;
 const all = [];
 for (let i = 0; i < 80; i++) all.push(a);
 const bound = { valueOf: function () { c = c + 1; if (c === 30) a.t = 9; return 80; } };

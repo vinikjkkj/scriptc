@@ -30,7 +30,7 @@ function run(all) {
   return packet;
 }
 const all = [];
-for (let i = 0; i < 120; i++) all.push(i < 40 ? many[i] : (i % 2 ? a : b));
+for (let i = 0; i < 120; i++) all.push(i < 60 ? many[i >> 1] : (i % 2 ? a : b));
 b.writer = counting;
 for (let k = 90; k < 120; k += 5) all[k] = b;
 console.log(hex(run(all)), n);

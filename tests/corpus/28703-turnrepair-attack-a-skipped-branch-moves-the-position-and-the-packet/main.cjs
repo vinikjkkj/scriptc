@@ -14,11 +14,15 @@ function ser(all, cap) {
   return packet;
 }
 const a = rec(7, null);
-let which = 0;
 function run(all) {
   let packet = new Packet(Buffer.alloc(900));
   const first = packet, second = new Packet(Buffer.alloc(900, 170));
   let back = false, move = false, away = false;
+  const at20 = rec(0, null), at40 = rec(0, null), at60 = rec(0, null);
+  at20.t = { valueOf: function () { at20.t = 1; move = true; return 1; } };
+  at40.t = { valueOf: function () { at40.t = 1; away = true; return 1; } };
+  at60.t = { valueOf: function () { at60.t = 1; back = true; return 1; } };
+  all[20] = at20; all[40] = at40; all[60] = at60;
   for (let i = 0; i < all.length; i++) {
     const e = all[i];
     if (move) { move = false; packet.offset = 2; }
@@ -26,14 +30,10 @@ function run(all) {
     if (back) { back = false; packet = first; }
     packet.writeInt8(e.t + 0);
     if (!e.isNull) e.writer.call(packet, e.value, e.byteLength);
-    if (which === 1) { which = 0; move = true; }
-    if (which === 2) { which = 0; away = true; }
-    if (which === 3) { which = 0; back = true; }
   }
   console.log(hex(second));
   return first;
 }
 const all = [];
 for (let i = 0; i < 80; i++) all.push(a);
-for (const [k, w] of [[20, 1], [40, 2], [60, 3]]) { const o = rec(0, null); o.t = { valueOf: function () { o.t = 1; which = w; return 1; } }; all[k] = o; }
 console.log(hex(run(all)));

@@ -13,11 +13,11 @@ function ser(all, cap) {
   }
   return packet;
 }
-let flag = false;
 const a = rec(7, null);
 function run(all) {
   const packet = new Packet(Buffer.alloc(900));
-  let stop = false;
+  let stop = false, flag = false;
+  for (const k of [20, 40, 41, 60]) { const o = rec(0, null); o.t = { valueOf: function () { o.t = 1; flag = true; return 1; } }; all[k] = o; }
   for (let i = 0; i < all.length; i++) {
     const e = all[i];
     if (stop) { stop = false; a.t = a.t + 1; continue; }
@@ -29,5 +29,4 @@ function run(all) {
 }
 const all = [];
 for (let i = 0; i < 80; i++) all.push(a);
-for (const k of [20, 40, 41, 60]) { const o = rec(0, null); o.t = { valueOf: function () { o.t = 1; flag = true; return 1; } }; all[k] = o; }
 console.log(hex(run(all)));
