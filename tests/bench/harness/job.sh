@@ -52,14 +52,14 @@ finish() {
   if [ "$RAN" = 1 ]; then $BENCH_NODE "$BENCH_DIR/harness/verdict.mjs" "$BENCH_WORK/result" >/dev/null || FAILED=1; fi
   printf '%s\n' "$lines"
   # LAB: the byte-copy judgement of the build and the counters of every run
-  grep -h "^BYTECOPY" "$BENCH_WORK"/out/*/*.build.log 2>/dev/null | grep -v -E '%(ctorwitness|boundmeth|bindthis|ctorthunk|builtin|crypto)' | cut -c1-400; echo "BCSTATS:"; tail -n 6 "$ART"/bc.txt 2>/dev/null
+  grep -h -E "^(BYTECOPY|TURNCOPY)" "$BENCH_WORK"/out/*/*.build.log 2>/dev/null | grep -v -E '%(ctorwitness|boundmeth|bindthis|ctorthunk|builtin|crypto)' | cut -c1-400; echo "BCSTATS:"; tail -n 6 "$ART"/bc.txt 2>/dev/null
   local bin; bin=$(find "$BENCH_WORK/out" -type f -perm -u+x 2>/dev/null | head -1); echo "BCBIN $bin"
   if [ -n "$bin" ]; then
     nm "$bin" > "$BENCH_WORK/nm.txt" 2>/dev/null; echo "BCNM $(wc -l < "$BENCH_WORK/nm.txt")"
     $BENCH_NODE -e 'const fs=require("fs");const t=fs.readFileSync(process.argv[1],"utf8").split("\n").map(l=>l.split(" "));const m=new Map(t.map(a=>[BigInt("0x"+(a[0]||"0")),a[2]]));const base=t.find(a=>a[2]==="scr_bc_set_table");if(base){const b=BigInt("0x"+base[0]);for(const x of fs.readFileSync(process.argv[2],"utf8").matchAll(/unk=(-?\d+):(\d+)/g))console.log("BCUNK",x[2],m.get(b+BigInt(x[1]))||x[1])}' "$BENCH_WORK/nm.txt" "$ART/bc.txt" | sort -u
   fi
   { echo '```'; printf '%s\n' "$lines"; echo '```'; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
-  if [ -n "${SCRIPTC_BYTECOPY:-}" ]; then . "$BENCH_DIR/harness/bcgate.sh"; bc_gate "$SCRIPTC_BYTECOPY" "$ART/bc.txt" "$BENCH_WORK/result" || FAILED=1; fi
+  if [ -n "${SCRIPTC_BYTECOPY:-}" ]; then . "$BENCH_DIR/harness/bcgate.sh"; bc_gate "$SCRIPTC_BYTECOPY" "$ART/bc.txt" "$BENCH_WORK/result" || FAILED=1; [ -z "${SCRIPTC_TURNCOPY:-}" ] || tc_gate "$SCRIPTC_TURNCOPY" "$ART/bc.txt" "$BENCH_WORK/result" || FAILED=1; fi
   [ "$st" != 0 ] && exit "$st"
   exit "$FAILED"
 }
