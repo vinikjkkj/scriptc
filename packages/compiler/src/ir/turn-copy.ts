@@ -34,6 +34,8 @@ export interface Turn {
   receiver: IrExpr;
   /** The locals a skipped branch tests: the window is used only while all are false. */
   guards: IrExpr[];
+  /** Untyped locals the condition compares: the window is used only while each holds a number. */
+  numbers: IrExpr[];
   reads: string;
   /** The writer site of the body, by its place in the site list, or -1. */
   site: number;
@@ -149,16 +151,24 @@ function listWhy(w: Walk, shape: NonNullable<Summary["shape"]>, sites: IrStmt[],
   return null;
 }
 
-/** The condition and the step run between two turns: they may move the index and nothing else. */
-function stepWhy(loop: Extract<IrStmt, { kind: "for" }>, index: string): string | null {
+/** The condition and the step run between two turns: they may move the index and nothing else. They compare, add and read the array's length;
+ * an untyped local among the operands must hold a number when the program runs (`numbers`), so no comparison can call into an object. */
+function stepWhy(loop: Extract<IrStmt, { kind: "for" }>, index: string, array: string, numbers: Map<string, IrExpr>): string | null {
   let why: string | null = null;
   const visit = (n: unknown): void => {
     if (Array.isArray(n)) return n.forEach(visit);
     if (!isNode(n)) return;
     const k = n.kind;
+    if (k === "dynKeyGet" && varOf(n["value"]) === array && nameOf(n["key"]) === "length") return;
     if (k === "incDec" || k === "assign" || k === "assignExpr") {
       if (n["localId"] !== index) why ??= "the step writes more than the index";
-    } else if (k !== undefined && !CONSTANTS.has(k) && !COMPUTES.has(k) && k !== "varRef" && k !== "exprStmt") why ??= `the step does ${k}`;
+    } else if (k === "varRef") {
+      const id = n["localId"] as string;
+      if (id === array) why ??= "the step reads the array as a value";
+      else if (id !== index && (n as unknown as IrExpr).type.kind === "dyn") numbers.set(id, n as unknown as IrExpr);
+    } else if (k === "libCall") {
+      if (!PURE.has(n["fn"] as string)) why ??= `the step calls ${n["fn"] as string}`;
+    } else if (k !== undefined && !CONSTANTS.has(k) && !COMPUTES.has(k) && k !== "toString" && k !== "exprStmt") why ??= `the step does ${k}`;
     for (const [key, c] of Object.entries(n)) if (key !== "type" && key !== "loc") visit(c);
   };
   visit(loop.cond);
@@ -191,7 +201,8 @@ export function turnCopyJudge(w: Walk, shape: NonNullable<Summary["shape"]>, sit
       if (arrayId === null || indexId === null || arrayId.startsWith("%g.") || indexId.startsWith("%g.")) return skip(`the array is ${String((bare(array) as Node).kind)} ${String(arrayId)}, the index ${String(index.kind)} ${String(indexId)}`);
       const j: Judge = { elem: first["localId"] as string, index: indexId, receiver: null, receiverExpr: null, reads: new Set(), writers: new Set(), guards: [], site: -1, writes: 0 };
       const at = (loop.loc as { start?: number }).start ?? "?";
-      let why = listWhy(w, shape, sites, j, loop.body.slice(1)) ?? stepWhy(loop, indexId);
+      const numbers = new Map<string, IrExpr>();
+      let why = listWhy(w, shape, sites, j, loop.body.slice(1)) ?? stepWhy(loop, indexId, arrayId, numbers);
       if (why === null && (j.writes === 0 || j.receiver === null)) why = "it writes nothing";
       if (why === null && (j.receiver === arrayId || [j.elem, indexId, arrayId, j.receiver!].some((id) => boxed.has(id)))) why = "a local of the turn is shared";
       if (why === null && (index as unknown as IrExpr).type.kind !== "f64") why = `the index is a ${(index as unknown as IrExpr).type.kind}`;
@@ -200,7 +211,7 @@ export function turnCopyJudge(w: Walk, shape: NonNullable<Summary["shape"]>, sit
       if (why !== null) return void report.push(`TURNCOPY refused ${fn.name}@${at}: ${why}`);
       const reads = [...j.reads].filter((n) => !j.writers.has(n)).sort().concat([...j.writers].sort().map((n) => `*${n}`));
       report.push(`TURNCOPY qualifies ${fn.name}@${at} read=[${reads.join(",")}] guards=${j.guards.length} site=${j.site}`);
-      turns.push({ fn, holder, loop, array, index: index as unknown as IrExpr, receiver: recv!, guards: j.guards, reads: reads.join(","), site: j.site });
+      turns.push({ fn, holder, loop, array, index: index as unknown as IrExpr, receiver: recv!, guards: j.guards, numbers: [...numbers.values()], reads: reads.join(","), site: j.site });
     };
     const walk = (list: IrStmt[]): void => {
       for (const s of list) {
@@ -253,6 +264,7 @@ export function turnCopyRewrite(mod: IrModule, shape: NonNullable<Summary["shape
     // while every skipped branch is skipped (and the receiver is of the class): look, then record
     const guarded = (then: IrStmt[]): IrStmt[] => {
       let out = then;
+      for (const n of t.numbers) out = [{ kind: "if", cond: { kind: "dynTest", test: "number", value: n, type: BOOL, loc } as unknown as IrExpr, then: out, else_: null, loc }];
       if (dynamic) out = [{ kind: "if", cond: isClass(), then: [...narrow(), ...out], else_: null, loc }];
       for (const g of t.guards) {
         // g is the branch's own test, a bool already
