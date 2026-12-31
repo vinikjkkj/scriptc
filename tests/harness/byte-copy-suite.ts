@@ -9,6 +9,9 @@ import { describe, expect, test } from "vitest";
 import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
 
+// the byte copy alone: a turn read by one pointer (ir/turn-copy.ts) makes no tries, and its counter line would follow this piece's
+process.env["SCRIPTC_TURNCOPY"] = "0";
+
 const corpus = join(import.meta.dirname, "../corpus");
 const rows = readdirSync(corpus).filter((f) => /^285[4-7]\d-bytecopy-/.test(f));
 /* Built at the shipped minimum of turns, what each row's counter line has to show. Every other row is built with the minimum at 0, so that the
