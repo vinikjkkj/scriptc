@@ -69,7 +69,7 @@ if pick is not None:
 be=os.environ.get('CEMIT_BE','c')
 for sign,rows in (('-',ra),('+',rb)):
     for s in rows:
-        n=re.search(r'@"?([\w.$%]+)|\b(sc_\w+)\(|\b(main)\(',s.split('\n',1)[0])
+        n=re.search(r'@"?([\w.$%]+)|\b(sc_[\w$]+)\)?\(|\b(main)\(',s.split('\n',1)[0])
         print('CEMIT H',tag,be,sign,hashlib.sha1(s.encode('utf-8','replace')).hexdigest()[:16],re.sub(r'fn_[a-z0-9]{6}_','fn_H_',(n[1] or n[2] or n[3]) if n else '?')[:120])
 print('CEMIT MASKED',tag,'only_base=%d only_cand=%d'%(len(ra),len(rb)))
 for s in ra[:30]: print('CEMIT MB',tag,head(s))
