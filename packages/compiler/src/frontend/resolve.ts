@@ -17,7 +17,7 @@
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { isNpmStaticPackage, npmStaticPackageOfPath, npmStaticTransformPkgJson } from "./npm-static.js";
 import { isProvenanceSourceFile, provenanceAliasTargets, provenanceEntryFor } from "./provenance-registry.js";
-import { tsgoPath } from "./shared.js";
+import { isCompilerAmbientFile, tsgoPath } from "./shared.js";
 import { trackedDirectoryExists, trackedFileExists, trackedReadDirNames, trackedReadFile, trackedRealpath } from "./input-tracker.js";
 
 function isFile(path: string): boolean {
@@ -944,5 +944,5 @@ export function clearResolveCaches(): void {
 /** True when `path` is under a node_modules directory (the
  * isExternalLibraryImport test 5.9.3 answers on resolutions). */
 export function isNodeModulesPath(path: string): boolean {
-  return isAbsolute(path) && tsgoPath(path).split("/").includes("node_modules");
+  return isAbsolute(path) && tsgoPath(path).split("/").includes("node_modules") && !isCompilerAmbientFile(path);
 }

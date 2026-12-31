@@ -38,7 +38,7 @@ import { pairedProtoClassOfValue, protoDataNameAnywhere, protoDataNamesOf, proto
 import { absentRead, lowerLyingPlus, lowerNullablePointerChain, nullableFieldRead, presenceComparison } from "./lower-absent.js";
 import { arrayAtOf, BYTES_CTORS, lowerBufferFlavorTest, condPresenceSlot, IndexMergeContributor, lowerIndexMergeHelper, lowerNpmStaticSafeIndexRead, lowerOobTolerantIndexRead, mapIterDrainHelperCall, lowerFirstOfIterator, oobTolerantElem, regexToStringExpr, strCharsCall, ovfGrantViable } from "./lower-containers.js";
 import { npmStaticPackageOfPath } from "../npm-static.js";
-import { unsupportedModuleFeatureOf } from "../shared.js";
+import { isCompilerAmbientFile, unsupportedModuleFeatureOf } from "../shared.js";
 import { FN_CTOR_EXPORT_GLOBALS, declModuleWithoutTwin, declTwinBindingWithoutStorage, declTwinGlobalOf, jsonRequireTypeOverride } from "./lower-modules.js";
 import { enumConstantBindingOf, fenceEnumObjectValue, lowerEnumAccess } from "./lower-enums.js";
 import { ambientErasedIdent, ambientNsRootOf, ambientUndefReadType, ambientUndefVarRootOf, ambientUndefinedClassSymbolOf, ambientUndefinedFnSymbolOf, contextualUndefReadType, fenceEarlyAliasUse, fenceEarlyNsMemberRef, lowerNsIdentifierValue, nsMemberIdentOf, nsUndefRead, nsWritableTarget } from "./lower-namespaces.js";
@@ -1551,7 +1551,7 @@ function lowerExprInner(L: Lowerer, expr: ts.Expression): IrExpr {
             decls.length > 0 &&
             decls.every((d) => {
               const sf = d.getSourceFile();
-              return !sf.isDeclarationFile && !sf.fileName.includes("/node_modules/");
+              return !sf.isDeclarationFile && (!sf.fileName.includes("/node_modules/") || isCompilerAmbientFile(sf.fileName));
             });
           if (projectDeclared) {
             const own = L.mapTypeOf(L.typeOf(expr));

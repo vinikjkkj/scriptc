@@ -5,7 +5,9 @@
  * program.ts re-exports all of it, so lowering-side import sites kept
  * their spelling across the phase-4 flip that retired the 5.9.3 lane. */
 
+import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 
@@ -14,6 +16,29 @@ const require = createRequire(import.meta.url);
  * POSIX backslashes stay literal: they are valid filename characters. */
 export function tsgoPath(path: string, platform: NodeJS.Platform = process.platform): string {
   return platform === "win32" ? path.replaceAll("\\", "/") : path;
+}
+
+/** A path as a comparison key: slashes, and on Windows one case. */
+function pathKey(path: string): string {
+  return process.platform === "win32" ? tsgoPath(path).toLowerCase() : path;
+}
+
+/** The compiler's own ambient directory, where its real files are. */
+const AMBIENT_DIR = pathKey(fileURLToPath(new URL("../../ambient/", import.meta.url)));
+
+/** True for a file of the compiler's own ambient directory: its declarations, and the Node ports it compiles into a
+ * program. Installed, the compiler sits under node_modules, but these files are never a package of the program's, so
+ * every "is this under node_modules" question asks here first. A path that reaches the directory through a link is
+ * followed to the real file. */
+export function isCompilerAmbientFile(path: string): boolean {
+  const key = pathKey(path);
+  if (key.startsWith(AMBIENT_DIR)) return true;
+  if (!key.includes("/ambient/")) return false;
+  try {
+    return pathKey(realpathSync(path)).startsWith(AMBIENT_DIR);
+  } catch {
+    return false;
+  }
 }
 
 /** The inverse of tsgoPath, for USER-FACING TEXT only.
@@ -265,6 +290,7 @@ export function isRelativeSpecifier(spec: string): boolean {
  * node_modules segment answer their registered workspace package (the
  * realpath'd home of a symlinked workspace install), else null. */
 export function npmPackageNameOf(file: string): string | null {
+  if (isCompilerAmbientFile(file)) return null;
   const parts = tsgoPath(file).split("/");
   const i = parts.lastIndexOf("node_modules");
   if (i < 0 || i + 1 >= parts.length) return workspacePackageOfPath(file);

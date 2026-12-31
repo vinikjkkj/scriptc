@@ -79,6 +79,7 @@ import { tsgoPath,
   canonicalBuiltinModule,
   clearWorkspacePackages,
   fallbackDtsPath,
+  isCompilerAmbientFile,
   isJsSourceFileName,
   isNodeTypesPath,
   isRelativeSpecifier,
@@ -352,7 +353,7 @@ function contextImportRoots(program: ts.Program): string[] {
   const have = new Set(program.getSourceFiles().map((s) => s.fileName));
   const add = new Set<string>();
   for (const sf of program.getSourceFiles()) {
-    if (sf.isDeclarationFile || sf.fileName.includes("/node_modules/") || !sf.text.includes("import(")) continue;
+    if (sf.isDeclarationFile || (sf.fileName.includes("/node_modules/") && !isCompilerAmbientFile(sf.fileName)) || !sf.text.includes("import(")) continue;
     ts.walkPreorder(sf, (n) => {
       if (ts.isCallExpression(n) && n.expression.kind === ts.SyntaxKind.ImportKeyword && n.arguments.length === 1) {
         const pat = contextImportPattern(n.arguments[0]!);

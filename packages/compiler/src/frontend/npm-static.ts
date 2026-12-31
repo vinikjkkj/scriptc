@@ -65,7 +65,7 @@ function trackedReadFileOrThrow(path: string): string {
 }
 import { dirname } from "node:path";
 import { rewriteBundlerCjsExports, widenJsdocReturnClaims } from "./npm-static-rewrite.js";
-import { npmPackageNameOf, registerWorkspacePackage, workspacePackageOfPath } from "./shared.js";
+import { isCompilerAmbientFile, npmPackageNameOf, registerWorkspacePackage, workspacePackageOfPath } from "./shared.js";
 
 let activePackages: ReadonlySet<string> = new Set();
 
@@ -309,7 +309,7 @@ function isDeclarationFileName(path: string): boolean {
 }
 
 function isNodeModulesPathNorm(path: string): boolean {
-  return path.split("\\").join("/").includes("/node_modules/");
+  return path.split("\\").join("/").includes("/node_modules/") && !isCompilerAmbientFile(path);
 }
 
 /** Whether the package owning `path` is UNTYPED for the checker: no

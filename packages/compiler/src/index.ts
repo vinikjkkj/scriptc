@@ -51,7 +51,7 @@ import { npmStaticIneligibleReason, npmStaticOffenders, npmStaticPackageOfPath }
 import { provenanceInstalledCounterpart, provenanceSources } from "./frontend/provenance-registry.js";
 import { installedLockState } from "./frontend/provenance-lockfile.js";
 import { resolveBareModule } from "./frontend/resolve.js";
-import { isJsSourceFileName, isRelativeSpecifier } from "./frontend/shared.js";
+import { isCompilerAmbientFile, isJsSourceFileName, isRelativeSpecifier } from "./frontend/shared.js";
 import { lowerToIr, type LowerOptions, type LowerResult } from "./frontend/lowering/lowerer.js";
 import { twinBackMap } from "./frontend/lowering/emitter-twin.js";
 import type { CoverageInput, NpmStaticStatus } from "./coverage/report.js";
@@ -368,7 +368,7 @@ function detectAutoPackages(
   // walk-up) answers "no runtime JS" for perfectly ordinary installs.
   const seen = new Map<string, { typesFile: string; fromFile: string }>();
   for (const sf of [...load.moduleOrder, load.entry]) {
-    if (mode === "auto" && sf.fileName.includes("/node_modules/")) continue;
+    if (mode === "auto" && sf.fileName.includes("/node_modules/") && !isCompilerAmbientFile(sf.fileName)) continue;
     const edges: { spec: string; loc: SrcLoc }[] = [];
     for (const stmt of sf.statements) {
       if (ts7IsImportWithStringSpec(stmt)) {

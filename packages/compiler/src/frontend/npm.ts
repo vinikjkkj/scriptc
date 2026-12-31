@@ -90,7 +90,7 @@ import { dirname, extname, join, resolve } from "node:path";
 import ts from "typescript5";
 import { cjsLexedExportsOf } from "./cjs-lexer.js";
 import { provenanceInstalledCounterpart } from "./provenance-registry.js";
-import { isRelativeSpecifier, nativePath, pathFileUrl, tsgoPath } from "./shared.js";
+import { isCompilerAmbientFile, isRelativeSpecifier, nativePath, pathFileUrl, tsgoPath } from "./shared.js";
 import { trackedReadDirNames, trackedReadFile, trackedRealpath } from "./input-tracker.js";
 
 export type EmbeddedFormat = "esm" | "cjs" | "json";
@@ -504,6 +504,7 @@ export function siblingDtsMethodReturnKind(
 }
 
 export function packageNameOfPath(path: string): string | null {
+  if (isCompilerAmbientFile(path)) return null;
   const norm = path.split("\\").join("/");
   const idx = norm.lastIndexOf("/node_modules/");
   if (idx === -1) return null;

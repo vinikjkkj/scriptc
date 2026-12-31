@@ -21,7 +21,7 @@ import { compressFieldRunLoops } from "../../ir/field-run-loops.js";
 import { stdlibBufferTypes } from "../buffer-refinement.js";
 import { appendFileSync, readFileSync } from "node:fs";
 import { basename } from "node:path";
-import { isRelativeSpecifier } from "../shared.js";
+import { isCompilerAmbientFile, isRelativeSpecifier } from "../shared.js";
 import type { RequireThrowCtx } from "../require-throws.js";
 import type { CjsExportRecord } from "./cjs-export-record.js";
 import { isLiveAliasName, liveRewrittenBinding } from "./cjs-live-exports.js";
@@ -21886,6 +21886,7 @@ export class Lowerer {
   readonly isNpmFile = (sf: ts.SourceFile): boolean =>
     sf.isDeclarationFile &&
     (sf.fileName.includes("/node_modules/") || workspacePackageOfPath(sf.fileName) !== null) &&
+    !isCompilerAmbientFile(sf.fileName) &&
     !this.isStdlibFile(sf);
 
   npmPackageOf(type: ts.Type): string | null {

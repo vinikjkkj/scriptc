@@ -7,7 +7,7 @@ import { BYTES_ELEM_NAMES, ABORTCONTROLLER_T, ABORTSIGNAL_T, EVENT_T, BIGINT, HE
 import { isJsSourceFile } from "./program.js";
 import { JSDOC_PARAM_PLANS, JSDOC_WIDENED_RETURNS } from "./jsdoc-param-plan.js";
 import { dynBuiltinFnType, dynBuiltinSigOfType } from "./dyn-builtin-sigs.js";
-import { isSqliteTypesPath, workspacePackageOfPath } from "./shared.js";
+import { isCompilerAmbientFile, isSqliteTypesPath, workspacePackageOfPath } from "./shared.js";
 import { isProvenanceSourceFile } from "./provenance-registry.js";
 import { bytesRefinementProven, type StdlibBufferTypes } from "./buffer-refinement.js";
 import { ambientCodecName } from "./codec-shadow.js";
@@ -9642,7 +9642,7 @@ function interfaceKeyOf(sym: ts.Symbol, ctx: TypeMapperCtx): string {
  * under a `node_modules` path segment, or a registered workspace-linked package (the same notion as Lowerer.isNpmFile). A project's own declaration file is
  * none of these whatever its directory is called. */
 function isPackageDeclarationFile(sf: ts.SourceFile): boolean {
-  if (!sf.isDeclarationFile) return false;
+  if (!sf.isDeclarationFile || isCompilerAmbientFile(sf.fileName)) return false;
   const name = sf.fileName.split("\\").join("/");
   return isProvenanceSourceFile(name) || name.includes("/node_modules/") || workspacePackageOfPath(name) !== null;
 }
