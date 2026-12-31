@@ -46,9 +46,9 @@ for (let i = 0; i < 751; i++) {
   defs.push(new Def(253, 0));
 }
 convert(list, defs, 'utf8', 'local', false);
-defs[500] = new Def(8, 0);
+defs[501] = new Def(8, 0);
 convert(list, defs, 'utf8', 'local', false);
-defs[500] = new Def(253, 32);
+defs[501] = new Def(253, 32);
 convert(list, defs, 'utf8', 'local', false);
 `;
 
@@ -84,5 +84,5 @@ test.each(["c", "llvm"] as const)("the run of hits prints what Node prints and l
   expect(ours.stdout).toBe(node.stdout);
   expect(ours.status).toBe(0);
   expect(Number(/ elem=(\d+)/.exec(line)?.[1] ?? 0)).toBeGreaterThan(2000);
-  expect(ours.stderr).toContain("crrun left at 500\n");
+  expect(ours.stderr).toContain("crrun left at 501\n");
 }, 300_000);
