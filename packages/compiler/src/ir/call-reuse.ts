@@ -664,6 +664,54 @@ function rewrite(site: Site, id: number, short: number, verify: boolean): void {
   const watched: IrStmt = { kind: "tryCatch", tryBody: [site.loop], catchBody: null, catchLocalId: null, finallyBody: [call("cr.leave", [ref(was)], VOID, loc)], loc };
   const ended: IrStmt = { kind: "if", cond: cached, then: [call("cr.end", [ref(cache)], VOID, loc)], else_: null, loc };
   site.holder.splice(where, 1, decl(cache, null), decl(turn, num(0)), decl(was, lib("cr.enter", [], F64, loc)), watched, ended);
+  if (process.env["SCRIPTC_CRRUN"] === "1") guardedRun(site, ref(cache), cached);
+}
+
+/* LAB ONLY, a hand ceiling: before a turn, the run of consecutive hits is stored by one runtime loop (scr_cr_run) that compares borrowed
+ * operands with the entries. One shape: `for (..; i < n; ..) dest[i] = f(X[i], a, b, c, P[i])` with P[i] keyed by two fields. */
+function guardedRun(site: Site, cache: IrExpr, cached: IrExpr): void {
+  const loc = site.store.loc;
+  const skip = (why: string): void => void process.stderr.write(`CRRUN skipped ${site.fn.name} ${site.call.callee}: ${why}\n`);
+  if (!site.call.callee.includes("toParameter")) return;
+  type Any = Record<string, unknown> & { kind?: string; type?: IrType };
+  const bare = (e: unknown): Any => {
+    let x = e as Any;
+    while (x.kind === "dynFrom" || x.kind === "dynCheck") x = x["value"] as Any;
+    return x;
+  };
+  const boxed = (e: unknown): IrExpr => ((e as Any).type!.kind === "dyn" ? (e as IrExpr) : ({ kind: "dynFrom", value: e, type: DYN, loc } as IrExpr));
+  const loop = site.loop as Extract<IrStmt, { kind: "for" }>;
+  const cond = bare(loop.cond);
+  const args = site.call.args as unknown as IrExpr[];
+  const fields = site.keys[4];
+  if (args.length !== 5 || fields?.length !== 2 || site.keys.slice(0, 4).some((k) => k !== null)) return skip("the key is another");
+  if (cond.kind !== "bin" || cond["op"] !== "<" || bare(cond["left"]).kind !== "varRef") return skip(`the condition is ${String(cond.kind)} ${String(cond["op"])}`);
+  const index = bare(cond["left"]);
+  const list = bare(args[0]);
+  const defs = bare(args[4]);
+  if (list.kind !== "dynKeyGet" || defs.kind !== "dynKeyGet") return skip(`the elements are read by ${String(list.kind)} and ${String(defs.kind)}`);
+  const store = site.store as unknown as { kind: string; expr?: Any };
+  if (store.kind !== "exprStmt") return skip(`the store is ${store.kind}`);
+  const dest = (store.expr!["args"] as IrExpr[])[0]!;
+  const clone = <T>(v: T): T =>
+    (Array.isArray(v) ? v.map(clone) : v !== null && typeof v === "object" ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, k === "type" || k === "loc" ? x : clone(x)])) : v) as T;
+  const at = { kind: "varRef", localId: index["localId"] as string, type: F64, loc } as IrExpr;
+  const text = (value: string): IrExpr => ({ kind: "strLit", value, type: STRING, loc }) as IrExpr;
+  const run = lib(
+    "cr.run",
+    [cache, at, boxed(cond["right"]), boxed(list["value"]), boxed(args[1]), boxed(args[2]), boxed(args[3]), boxed(defs["value"]), boxed(dest), text(fields[0]!), text(fields[1]!)].map(clone),
+    F64,
+    loc,
+  );
+  const past: IrExpr = { kind: "unary", op: "!", operand: clone(loop.cond), type: BOOL, loc } as unknown as IrExpr;
+  loop.body.unshift({
+    kind: "if",
+    cond: clone(cached),
+    then: [{ kind: "assign", localId: index["localId"] as string, value: run, loc } as IrStmt, { kind: "if", cond: past, then: [{ kind: "break", loc } as unknown as IrStmt], else_: null, loc }],
+    else_: null,
+    loc,
+  });
+  process.stderr.write(`CRRUN applied ${site.fn.name} ${site.call.callee} fields=${fields.join(",")}\n`);
 }
 
 /** The pass. Returns what it saw and did, one line each (printed under SCRIPTC_CALLREUSE=report). */

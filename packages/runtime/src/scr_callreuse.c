@@ -712,3 +712,95 @@ void scr_cr_store(ScrDyn *c, ScrDyn *r, ScrStr *unsafe) {
   for (size_t j = 0; j < w; j++) cr_set(c, base + j, c->v.arr.items[1u + j]);
   cr_set(c, base + w, r);
 }
+
+/* LAB ONLY (hand ceiling). Turns from i on whose call is a hit: the result is stored and nothing else of the turn happens. Answers the first
+ * turn not handled, which the loop as written takes. Nothing of the program runs in here: operands are borrowed plain data, the two hint
+ * fields are read as the scalar path reads them, and the first one that is not that leaves. */
+enum { RUN_OFF, RUN_ARRAY, RUN_ELEM, RUN_FIELD, RUN_MISS, RUN_PAUSE, RUN_END, RUN_WHY };
+static const char *const run_why[RUN_WHY] = {"off", "array", "elem", "field", "miss", "pause", "end"};
+static unsigned long long run_n_call, run_n_elem, run_n[RUN_WHY];
+static const char *run_to;
+
+static void run_stats(void) {
+  FILE *o = strchr(run_to, '/') == NULL ? stderr : fopen(run_to, "w");
+  if (o == NULL) return;
+  fprintf(o, "scriptc crrun: call=%llu elem=%llu", run_n_call, run_n_elem);
+  for (int i = 0; i < RUN_WHY; i++) fprintf(o, " %s=%llu", run_why[i], run_n[i]);
+  fputc('\n', o);
+  if (o != stderr) fclose(o);
+}
+
+double scr_cr_run(ScrDyn *c, double i, ScrDyn *end, ScrDyn *list, ScrDyn *a1, ScrDyn *a2, ScrDyn *a3, ScrDyn *defs, ScrDyn *dest, ScrStr *f1, ScrStr *f2) {
+  static int asked;
+  if (!asked) {
+    asked = 1;
+    run_to = getenv("SCRIPTC_CRRUN_STATS");
+    if (run_to != NULL) atexit(run_stats);
+  }
+  ScrCrState *s = cr_state(c);
+  if (run_to != NULL && (++run_n_call & 511u) == 0) run_stats();
+  const size_t w = s->width;
+  if (w != 7 || s->used == 0 || s->skip != 0 || s->epoch != scr_cr_epoch || scr_dyn_borrow == NULL || end->kind != SCR_DYN_NUM) {
+    run_n[RUN_OFF]++;
+    return i;
+  }
+  if (dest->kind != SCR_DYN_ARR || dest->static_copy || dest->v.arr.ext != NULL || !(i >= 0) || (double)(size_t)i != i || !cr_primitive(a1) || !cr_primitive(a2) || !cr_primitive(a3)) {
+    run_n[RUN_ARRAY]++;
+    return i;
+  }
+  size_t k = (size_t)i;
+  ScrDyn *const *it = c->v.arr.items;
+  int why = RUN_END;
+  for (; (double)k < end->v.num && k < dest->v.arr.len; k++) {
+    ScrDyn t0, t4;
+    const ScrDyn *v0 = scr_dyn_borrow(list, k, &t0), *v4 = scr_dyn_borrow(defs, k, &t4);
+    if (v0 == NULL || v4 == NULL || !cr_primitive(v0) || (v4->kind != SCR_DYN_OBJ && v4->kind != SCR_DYN_OBJINST)) {
+      why = RUN_ELEM;
+      break;
+    }
+    ScrDyn *g1 = cr_plain(v4, f1), *g2 = cr_plain(v4, f2);
+    if (g1 == NULL || g2 == NULL || !cr_primitive(g1) || !cr_primitive(g2)) {
+      scr_dyn_release(g1);
+      scr_dyn_release(g2);
+      why = RUN_FIELD;
+      break;
+    }
+    uint32_t e = s->last + 1u, n = 0;
+    size_t base = 0;
+    for (; n < s->used; n++, e++) {
+      if (e >= s->used) e = 0;
+      base = 1u + w + (size_t)e * (w + 1u);
+      if (cr_same(v0, it[base]) && cr_same(a1, it[base + 1]) && cr_same(a2, it[base + 2]) && cr_same(a3, it[base + 3]) && it[base + 4] == it[0] &&
+          cr_same(g1, it[base + 5]) && cr_same(g2, it[base + 6]))
+        break;
+    }
+    scr_dyn_release(g1);
+    scr_dyn_release(g2);
+    if (n == s->used) {
+      static unsigned traced;
+      if (traced < 16 && getenv("SCRIPTC_CRRUN_TRACE") != NULL) {
+        traced++;
+        fprintf(stderr, "crrun left at %zu\n", k);
+      }
+      why = RUN_MISS;
+      break;
+    }
+    s->last = e;
+    s->run = 0;
+    s->pause = 0;
+    cr_count(s, 1);
+    cr_n_find++;
+    cr_n_hit++;
+    ScrDyn *old = dest->v.arr.items[k];
+    dest->v.arr.items[k] = scr_dyn_retain(it[base + w]);
+    scr_dyn_release(old);
+    run_n_elem++;
+    if (s->skip != 0) {
+      k++;
+      why = RUN_PAUSE;
+      break;
+    }
+  }
+  run_n[why]++;
+  return (double)k;
+}

@@ -1629,6 +1629,7 @@ const LIB_FN_SYMS: Record<string, string> = {
   "tc.site": "scr_tc_reached",
   "tc.flush": "scr_tc_empty",
   "cr.new": "scr_cr_new",
+  "cr.run": "scr_cr_run",
   "cr.begin": "scr_cr_begin",
   "cr.arg": "scr_cr_arg",
   "cr.obj": "scr_cr_obj",
