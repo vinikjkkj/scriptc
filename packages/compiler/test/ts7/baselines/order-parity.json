@@ -23366,6 +23366,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28800-untyped-array-walk-takes-the-length-once.ts": {
+   "order": [
+    "<repo>/tests/corpus/28800-untyped-array-walk-takes-the-length-once.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2881-bigint-throwing-operators.js": {
    "order": [
     "<repo>/tests/corpus/2881-bigint-throwing-operators.js"
