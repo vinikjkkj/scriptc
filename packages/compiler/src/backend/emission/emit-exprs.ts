@@ -21,7 +21,8 @@ import { BUFFER_NUM_ACCESSOR_METHODS, dynKeyGetUsesLitTwin, exportMemberCompare,
 import { unionKeyClasses, boxAccess, BYTES_NUM_KIND_C, BYTES_NUM_VAR_C, bytesElemKindC, cDecl, cFnPtrCast, cNumberLiteral, cStringLiteral, cType, DV_GET_KIND_C, DV_SET_KIND_C, elemAccess, mapKeyAccess, mapKeyKindC, mapValKindC, retainCallC, vAdapters } from "./emit-types.js";
 import { mangleClassNew, mangleClassRetain, mangleClassStruct, mangleField, mangleFnClosure, mangleFunction, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleVtStruct, mangleWrapper } from "../mangle.js";
 import { KEYIX_MEMBER, KEYLIST_MEMBER, OVERFLOW_MEMBER, OWNMASK_MEMBER, SRCPROTO_MEMBER, TOSTR_MEMBER, VIEW_MEMBER, nullProtoCondC, ownPresentCondC } from "./emit-shapes.js";
-import { dynDestrCheckHelper, dynIterNHelper, dynKeyGetHelper, originMarkC, recSrcMapC, recSrcSourceC, viewSyncHelper } from "./emit-walkers.js";
+import { dynDestrCheckHelper, dynIterNHelper, dynKeyGetHelper, feDirectHelper, originMarkC, recSrcMapC, recSrcSourceC, viewSyncHelper } from "./emit-walkers.js";
+import { directForEach } from "../foreach-direct.js";
 import { genResultThunkFor } from "./emit-async.js";
 import { emitCoroAwait, emitCoroHop, emitCoroUnionSuspend } from "./emit-coro.js";
 import { BORROW_SUFFIX } from "../../ir/borrow-params.js";
@@ -3450,6 +3451,8 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           argsExpr = arr;
         }
         const what = cStringLiteral(Buffer.from(e.calleeName, "utf8"));
+        const walk = directForEach(e, E.fnByName);
+        if (walk !== null) return E.fallibleTemp(e.type, `${feDirectHelper(E, walk)}(${recv.name}, ${argsExpr}, ${what})`);
         if (keyv !== null) {
           return E.fallibleTemp(
             e.type,

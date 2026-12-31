@@ -134,6 +134,7 @@ import { dynFuse } from "../dyn-fuse.js";
 import { mangleCoroFrame, mangleCoroResume, setShapeTokens } from "../mangle.js";
 import { strLiteralCap } from "../str-literal-cap.js";
 import { keyedTable, type KeyedTable } from "../keyed-table.js";
+import { directForEach } from "../foreach-direct.js";
 import { mangleAgenSettleThunk, mangleAsyncSpawn, mangleClassNew, mangleClassObj, mangleClassRetain, mangleClassStruct, mangleFnClosure, mangleFunction, mangleGenDrop, mangleGenResThunk, mangleGenSpawn, mangleGlobal, mangleLocal, mangleRecordNew, mangleRecordStruct, mangleResolveThunk, mangleVtStruct, mangleWrapper, mangleRecordRelease } from "../mangle.js";
 import {
   BlockBuilder,
@@ -12915,7 +12916,10 @@ export class LlEmitter {
           argsPtr = arr;
         }
         const t = B.tmp();
-        if (keyv !== null) {
+        const walk = directForEach(e, this.fnByName);
+        if (walk !== null) {
+          B.line(`${t} = call ptr @${this.dyn.feDirectHelper(walk)}(ptr ${recv.name}, ptr ${argsPtr}, ptr ${this.cstr(e.calleeName)})`);
+        } else if (keyv !== null) {
           this.declare(`declare ptr @scr_dyn_invoke_key(ptr, ptr, ptr, i64, ptr)`);
           B.line(
             `${t} = call ptr @scr_dyn_invoke_key(ptr ${recv.name}, ptr ${keyv.name}, ptr ${argsPtr}, i64 ${args.length}, ptr ${this.cstr(e.calleeName)})`,
