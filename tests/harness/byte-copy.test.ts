@@ -50,7 +50,8 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
   } catch {}
   console.log(`${row} ${backend} ${mode}: ${line || "no site"}`);
   if (NOT_REWRITTEN.has(row)) expect(line, `${row} is listed as not rewritten and printed a counter line`).toBe("");
-  else expect(line, `${row}: no counter line`).not.toBe("");
+  // a planted byte ends the run at its first copy, before the line is written
+  else if (mode !== "plant") expect(line, `${row}: no counter line`).not.toBe("");
   return { ours, node, hit: Number(/ hit=(\d+)/.exec(line)?.[1] ?? 0), compared: Number(/ compared=(\d+)/.exec(line)?.[1] ?? 0) };
 }
 
@@ -192,7 +193,9 @@ const execute = (period: string): string => `${HEAD}
 function execute(values) {
   const all = new Array(values.length);
   for (let i = 0; i < values.length; i++) all[i] = toParameter(values[i]);
-  const packet = serialize(new Packet(Buffer.alloc(512)), all);
+  // in this function, as in mysql2's toPacket: an array handed to another is one the reuse refuses
+  const packet = new Packet(Buffer.alloc(512));
+  for (let i = 0; i < all.length; i++) { const p = all[i]; if (!p.isNull) p.writer.call(packet, p.value, p.byteLength); }
   console.log(packet.offset, packet.last, packet.buffer.toString('hex'));
 }
 const period = ${period};
