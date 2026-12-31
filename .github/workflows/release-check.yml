@@ -1,0 +1,105 @@
+name: release-check
+on:
+  push:
+    branches: [lab/ambient-proof]
+jobs:
+  red-green:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/zig
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: RED, the new dry run over main's sources
+        run: |
+          git fetch --depth=1 origin 3736b7ce4b4be3ce5b7cbd575b2a13c6946ee795
+          git checkout -q FETCH_HEAD -- packages
+          rc=0; pnpm release:dry-run > "$RUNNER_TEMP/red.log" 2>&1 || rc=$?
+          grep -E '^ +(ok|FAIL)|SC2013|^== ' "$RUNNER_TEMP/red.log" | cut -c1-300
+          echo "RED rc=$rc"; test "$rc" != 0; grep -q SC2013 "$RUNNER_TEMP/red.log"
+          git checkout -q HEAD -- packages; rm -rf packages/*/dist
+      - name: GREEN, the same dry run over the fix
+        run: s=$(date +%s); pnpm release:dry-run; echo "DRYRUN secs=$(( $(date +%s) - s ))"
+      - run: pnpm exec vitest run tests/harness/compiler-ambient-files.test.ts
+      - run: pnpm lint
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      SCRIPTC_CC: zigcc
+      SCRIPTC_TARGET: x86_64-windows-gnu
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/zig
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release:dry-run
+        shell: bash
+      - run: pnpm exec vitest run tests/harness/compiler-ambient-files.test.ts
+  https:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/zig
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release:dry-run --dir "$RUNNER_TEMP/rc" --keep
+      - run: bash lab/rel/check.sh https.lst
+  zapo:
+    strategy:
+      fail-fast: false
+      matrix:
+        cli: [installed, workspace]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: lab/wsagent-proxyform
+          path: rigsrc
+          sparse-checkout: tests/driver-rigs
+      - uses: ./.github/actions/zig
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.1.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm release:dry-run --dir "$RUNNER_TEMP/rc" --keep
+      - name: Install the rig
+        working-directory: rigsrc/tests/driver-rigs/zapo-proxy114
+        run: pnpm install --frozen-lockfile --ignore-workspace --ignore-scripts --config.strict-dep-builds=false
+      - name: Build the complete zapo 1.14 client behind a proxy agent (${{ matrix.cli }} CLI)
+        run: |
+          cli="$GITHUB_WORKSPACE/packages/cli/dist/main.js"
+          [ "${{ matrix.cli }}" = installed ] && cli=$(find "$RUNNER_TEMP/rc/consumer/node_modules/@scriptc-fork/scriptc" -path '*/dist/main.js' | head -1)
+          echo "ZAPOCLI $cli"
+          mv rigsrc "$RUNNER_TEMP/rigsrc"
+          bash "$RUNNER_TEMP/rigsrc/tests/driver-rigs/build.sh" zapo-proxy114user-llvm "$cli" "$RUNNER_TEMP/out/zapo"
+          grep -E 'error SC|^rc=' "$RUNNER_TEMP/out/zapo.txt" | head -30
+          grep -qx 'rc=0' "$RUNNER_TEMP/out/zapo.txt"
+      - name: Run it beside Node against the fake server and the proxy
+        run: bash "$RUNNER_TEMP/rigsrc/tests/driver-rigs/run-compare.sh" zapo-proxy114user-llvm "$RUNNER_TEMP/out/zapo.bin" "$RUNNER_TEMP/gate"
