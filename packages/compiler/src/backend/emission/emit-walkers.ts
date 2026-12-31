@@ -9,6 +9,7 @@ import { uc } from "./union-rep.js";
 import type { CEmitter } from "./emitter.js";
 import { compressFieldRuns, type FieldBlock } from "./field-loop.js";
 import { rcSitesRequested } from "./emitter.js";
+import type { IrFunction } from "../../ir/nodes.js";
 import { DYN, viewElemShape, moduleFuncLaneShapes, moduleUsesEngineFn, accessorKeyOrderOf, accessorSlotProp, shapeHasAccessorSlots, VOID, arrayTypeHasLiveView, bytesAliasOnExtract, canConvertToDyn, canDynCheckTo, moduleUsesDynView, moduleInstanceLaneNeedsKg, moduleUsesInstanceRecordLane } from "../../ir/nodes.js";
 import { CLASS_PROPS_FIELD, propsTableRoot, EVAL_STATIC_CLASSES, moduleUsesInspColors, dynNeverArm, isBlobArm, armDiscrimLits, dynErrorClassKind, isDynErrorClass, canAdaptDynFuncTo, dynRestApplyable, canBoxClassIntoDyn, canBoxFuncIntoDyn, dynCheckArmOrder, internalSlotFields, isUndefinedArmedUnion, nullProtoRule, OWNMASK_COMPLETED, OWNMASK_SRC_NULL_PROTO, OWNMASK_VALID, ownMaskKeyBit, presenceTestedShapes, slotStorageKey, unionHasDiscrim, DYN_BYTES_KINDS, DYN_HANDLE_KINDS, IrType, IrRecordShape, UNION_ARM_JS_OBJECT_KINDS, isRefCounted, strandedFuncReason, typeEquals, typeKey, primitiveCtorBoxOf } from "../../ir/nodes.js";
 import { cDecl, cStringLiteral, cType, elemAccess, releaseCallC, retainCallC, vAdapters } from "./emit-types.js";
@@ -4600,6 +4601,38 @@ function edgesC(E: CEmitter, name: string, srcT: IrType, from: IrRecordShape | u
     // jsval-returning callback shape of the routed-dispatch lane.
     if (t.kind === "jsval") return `scr_dyn_from_jsval(${expr})`;
     return `${E.toDynHelper(t)}(${expr})`;
+  }
+
+/** The walk of backend/foreach-direct.ts for one callback body; called where scr_dyn_invoke was, with its arguments. */
+  export function feDirectHelper(E: CEmitter, fn: IrFunction): string {
+    const key = `foreach over ${fn.name}`;
+    const existing = E.dynFuncThunks.get(key);
+    if (existing) return existing;
+    const name = E.namer.name("sc_fe", key, E.dynFuncThunks.size);
+    E.dynFuncThunks.set(key, name);
+    const sig = `${E.link}ScrDyn *${name}(ScrDyn *recv, ScrDyn *const *args, const char *what)`;
+    E.walkerProtos.push(`${sig}; /* ${key} */`);
+    const n = fn.params.length;
+    const a = ["item", "scr_dyn_new_num((double)i)", "scr_dyn_retain(recv)"].slice(0, n);
+    const call = `${E.callTargetC(fn.name)}(${["c", ...a].join(", ")})`;
+    E.walkerDefs.push(
+      `${sig} { /* ${key} */`,
+      `  ScrClosure *c = NULL;`,
+      `  size_t len = scr_dyn_fe_begin(recv, args[0], &c);`,
+      `  if (len == SIZE_MAX) return scr_dyn_invoke(recv, "forEach", args, 1, what);`,
+      `  for (size_t i = 0; i < len; i++) {`,
+      `    ScrDyn *item = scr_dyn_fe_item(recv, c, i);`,
+      `    if (item == NULL) continue;`,
+      fn.returnType.kind === "dyn" ? `    ScrDyn *r = ${call};` : `    (void)${call};`,
+      ...(n === 0 ? [`    scr_dyn_release(item);`] : []),
+      `    if (scr_exc_pending()) return NULL;`,
+      ...(fn.returnType.kind === "dyn" ? [`    scr_dyn_release(r);`] : []),
+      `  }`,
+      `  return scr_dyn_retain(scr_dyn_undefined());`,
+      `}`,
+      ``,
+    );
+    return name;
   }
 
 /** The call thunk for one closure signature (see the block comment). */

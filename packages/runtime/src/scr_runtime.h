@@ -7703,6 +7703,11 @@ bool scr_dyn_same_value(const ScrDyn *a, const ScrDyn *b);
  * function"; OBJ receivers call the own member. recv/args borrowed,
  * result owned (+1). MAY THROW (NULL with the exception pending). */
 ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, size_t argc, const char *what);
+/* The compiled forEach walk (backend/foreach-direct.ts). begin answers the length to walk, or SIZE_MAX when the receiver
+ * is not a plain dyn array and the call goes through scr_dyn_invoke. item answers element i (+1), or NULL for a hole or
+ * an index the callback removed. */
+size_t scr_dyn_fe_begin(ScrDyn *recv, const ScrDyn *fn, ScrClosure **clo);
+ScrDyn *scr_dyn_fe_item(ScrDyn *recv, const ScrClosure *clo, size_t i);
 /* scr_dyn_invoke for a method name that is a Buffer numeric accessor literal (see scr_dyn_invoke.c). */
 ScrDyn *scr_dyn_invoke_bufnum(ScrDyn *recv, const char *method, ScrDyn *const *args, size_t argc, const char *what);
 /* The READ's half of that dispatch — the emitted sc_dyn_key_get's tail,
