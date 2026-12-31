@@ -28,6 +28,14 @@ for (const [phase, byArm] of Object.entries(runs)) {
     if (s.length > 1) (marg[arm] ??= {})[rep] = ((bySize[s.at(-1)] - bySize[s[0]]) / (s.at(-1) - s[0])) * 1e6
   }
   for (const arm of Object.keys(marg)) console.log(`MARGTAB ${phase} ${arm} n=${Object.keys(marg[arm]).length} us/msg mean=${mean(Object.values(marg[arm])).toFixed(0)} sd=${sd(Object.values(marg[arm])).toFixed(0)}`)
+  if (marg.node) for (const arm of ['base', 'cand']) {
+    if (!marg[arm]) continue
+    const common = Object.keys(marg.node).filter((r) => r in marg[arm])
+    if (common.length < 2) continue
+    const d = common.map((r) => marg[arm][r] - marg.node[r]), ours = med(common.map((r) => marg[arm][r])), node = med(common.map((r) => marg.node[r]))
+    const h = (tOf(d.length - 1) * sd(d)) / Math.sqrt(d.length)
+    console.log(`MARGNODE ${phase} ${arm === 'base' ? 'main' : 'main2'} median us/msg ours=${ours.toFixed(0)} node=${node.toFixed(0)} ratio=${(ours / node).toFixed(2)} excess mean=${mean(d).toFixed(0)} CI95 [${(mean(d) - h).toFixed(0)}, ${(mean(d) + h).toFixed(0)}] pairs=${d.length}`)
+  }
   if (!marg.base || !marg.cand) continue
   const pairs = Object.keys(marg.base).filter((r) => r in marg.cand)
   if (pairs.length < 2) { console.log(`MARGTAB ${phase} fewer than 2 pairs`); continue }

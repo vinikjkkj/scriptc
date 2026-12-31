@@ -59,7 +59,9 @@ def nodefile(f,name):
     if 'mysql2/' in f:
         return 'myr' if re.search(r'parsers/|packet_parser|column_definition|resultset_header|packets/packet\.js',f) else 'myc'
     if 'lru.min' in f or 'lru-cache' in f: return 'myc'
-    if 'store-mysql' in f: return 'store'
+    if re.search(r'store-(mysql|redis|postgres)',f): return 'store'
+    if re.search(r'node_modules/(ioredis|redis-parser|redis-errors|denque|standard-as-callback|cluster-key-slot|@ioredis/commands|pg|pg-pool|pg-protocol|pg-types|pg-int8|postgres-array|postgres-date|postgres-interval|postgres-bytea|pgpass)/',f): return 'drv'
+    if 'provenance/' in f and re.search(r'/packages/pg[-/]|/provenance/[0-9a-f]+/(lib/(redis|cluster|connectors|Command|DataHandler|Pipeline|utils|autoPipelining|transaction|SubscriptionSet|ScanStream)|src/(parser|serializer|buffer-)|index\.js)',f): return 'drv'
     if 'spec/proto' in f or 'protobuf' in f or 'signal/session/encoding' in f or 'util/protoscan' in f: return 'proto'
     if re.search(r'crypto/|/locks/|SharedExclusiveGate|StoreLock|signal/session/Signal',f): return 'sigc'
     if re.search(r'transport/(binary|noise|keepalive|stream|Wa|node/(WaNode|query))',f): return 'wire'
@@ -97,7 +99,7 @@ def nodeown(s):
         if re.search(r'node:_http_|llhttp|node::http_parser|Parser::on_',n): return 'http',None
     if any(re.search(r'node:net|stream_base|uv__stream|uv__io|uv_run|node:internal/timers|uv__run_timers',n) for n in names): return 'loop',None
     return 'un',None
-NAMES={'toPacket':'mysql2 Execute.toPacket','myr':'mysql2 reading results','myc':'mysql2 connection, pool, prepare, promises','store':'mysql store (@zapo-js/store-mysql)',
+NAMES={'drv':'database driver library (ioredis, pg)','toPacket':'mysql2 Execute.toPacket','myr':'mysql2 reading results','myc':'mysql2 connection, pool, prepare, promises','store':'zapo store package',
  'proto':'protobuf + signal session codec','sigc':'signal/message crypto and locks','pipe':'zapo pipeline','wire':'binary node, noise, websocket','http':'HTTP','bench':'bench app (the harness program)',
  'loop':'loop, timers, sockets (no owner)','gc':'collector / GC','kernel':'kernel','un':'no owner'}
 SYS=C.defaultdict(C.Counter)
@@ -142,6 +144,11 @@ else:
             for k,v in t.items(): tops[a][k]+=v/n
             print(f'REP {a} {os.path.basename(d)}: msgs={n} exit={m[1]} sched us/msg={int(m[3])*1000/n:.0f} samples us/msg={sum(v for k,v in res[a][-1].items() if k[0]!='#'):.0f}')
 tot={a:sum(sum(v for k,v in r.items() if k[0]!='#') for r in res[a])/max(1,len(res[a])) for a in arms}
+prov=C.defaultdict(list)
+for f in MODS.values():
+    m=re.search(r'provenance/([0-9a-f]{8})[0-9a-f]*/(.*)',f)
+    if m: prov[m[1]].append(m[2])
+for k,v in prov.items(): print(f'PROV {k} files={len(v)} {v[:3]}')
 print(f'modules mapped={len(MODS)} c-functions={NC} hashed-parents={len(PAR)} unresolved={len(UNH)} {UNH.most_common(5)}')
 print(f'LEDGER {mode} total us/msg ours={tot["cand"]:.0f} node={tot["node"]:.0f} gap={tot["cand"]-tot["node"]:+.0f} reps={len(res["cand"])}/{len(res["node"])}')
 rows=[]
@@ -153,7 +160,7 @@ print('LEDGER owner | ours [range] | node [range] | ours-node | % of our msg')
 for gap,k,mu,v in sorted(rows,reverse=True):
     print(f'LEDGER {NAMES[k]} | {mu["cand"]:.0f} [{min(v["cand"]):.0f},{max(v["cand"]):.0f}] | {mu["node"]:.0f} [{min(v["node"]):.0f},{max(v["node"]):.0f}] | {gap:+.0f} | {100*gap/max(1,tot["cand"]):+.1f}')
 for a in arms:
-    for k in ('pipe','myc','store','myr','toPacket','proto','sigc','wire','bench'):
+    for k in ('drv','pipe','myc','store','myr','toPacket','proto','sigc','wire','bench'):
         n=max(1,len(res[a]))
         top=sorted(((v/n,x) for (o,x),v in tops[a].items() if o==k),reverse=True)[:8]
         print(f'TOP {a} {k}: '+', '.join(f'{x}={v:.0f}' for v,x in top))

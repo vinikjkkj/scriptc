@@ -285,7 +285,7 @@ jobs:
   build:
     name: build ${{ matrix.program }} ${{ matrix.side }}
     needs: plan
-    if: ${{ false }}
+    if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -370,7 +370,7 @@ jobs:
   pairs:
     name: pairs ${{ matrix.program }} ${{ matrix.job }}
     needs: [plan, build]
-    if: ${{ false }}
+    if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -444,16 +444,8 @@ jobs:
         run: bash tests/bench/harness/fetch-tree.sh
       - uses: actions/download-artifact@v4
         with:
-          name: split-${{ matrix.program }}-base-bin
-          path: bench-work/out/base
-      - uses: actions/download-artifact@v4
-        with:
           name: split-${{ matrix.program }}-cand-bin
           path: bench-work/out/cand
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-${{ matrix.program }}-off-bin
-          path: bench-work/out/off
       - name: Marginal pairs
         working-directory: benchsrc
         env:
@@ -477,7 +469,7 @@ jobs:
   ledger:
     name: ledger ${{ matrix.program }}
     needs: [plan, build]
-    if: ${{ false }}
+    if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -585,60 +577,10 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  reledger:
-    name: paced reledger
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          sparse-checkout: tests/bench/harness
-      - uses: actions/download-artifact@v4
-        with:
-          name: pace-messaging-mysql-kept
-          path: kept
-          run-id: 52959077538
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: pace-messaging-mysql-send-1000-perf-rep-*
-          path: reps
-          run-id: 52959077538
-          github-token: ${{ github.token }}
-      - name: Paced ledger
-        run: |
-          set -o pipefail
-          mkdir -p c && tar -C c -xzf kept/c.tar.gz
-          python3 tests/bench/harness/ledger.py reps kept/modmap.txt c 100 paced reps/*/
-          python3 tests/bench/harness/funcs.py reps kept/modmap.txt c 100 paced reps/*/
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-messaging-mysql-ledger
-          path: burst
-          run-id: 52969253331
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-messaging-mysql-cand-c
-          path: bc
-          run-id: 52969253331
-          github-token: ${{ github.token }}
-      - name: Burst ledger again, with the kernel split
-        run: |
-          set -o pipefail
-          mkdir -p c2 && tar -C c2 -xzf bc/c-cand.tar.gz
-          find burst | head
-          p=$(dirname "$(find burst -name 'perf-cand-2000-1.script.gz')")
-          python3 tests/bench/harness/ledger.py "$p" "$(find burst -name modmap.txt)" c2 200 burst 2000 5000
-          python3 tests/bench/harness/funcs.py "$p" "$(find burst -name modmap.txt)" c2 200 burst 2000 5000
-
   table:
     name: MARGTAB ${{ matrix.program }}
     needs: [plan, pairs]
-    if: ${{ false }}
+    if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     strategy:

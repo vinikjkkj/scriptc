@@ -33,14 +33,9 @@ case "$step" in
     echo "MARGCPU job=$MARG_JOB model=$(lscpu | sed -n 's/^Model name: *//p')" | tee "$BENCH_WORK/marg-$MARG_JOB.txt"
     sizes=${MARG:-2000+4000}; arms=()
     [ "${NODE_REF:-true}" = true ] && arms+=(node)
-    for s in base cand off; do chmod +x "$BENCH_WORK/out/$s/$bin"; arms+=("$s:$BENCH_WORK/out/$s/$bin"); done
-    # LAB (byte copy): the copy arm must copy, or the pairs time nothing
-    if [ "${SCRIPTC_BYTECOPY:-}" = 1 ]; then
-      . "$BENCH_DIR/harness/bcgate.sh"
-      [ "$store" = memory ] || $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store"
-      (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=200 SCRIPTC_BYTECOPY_STATS=$ART/bc.txt "$BENCH_WORK/out/cand/$bin" > /dev/null)
-      bc_gate 1 "$ART/bc.txt" "$ART" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt"; [ "${PIPESTATUS[0]}" = 0 ] || exit 1
-    fi
+    # base and base2 (the cand label) are two copies of the one binary of main: their difference is the A/A
+    mkdir -p "$BENCH_WORK/out/base2"; cp "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"; chmod +x "$BENCH_WORK/out/cand/$bin" "$BENCH_WORK/out/base2/$bin"
+    arms+=("base:$BENCH_WORK/out/cand/$bin" "cand:$BENCH_WORK/out/base2/$bin")
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
   ledger)
     store=${program#messaging-}; x=$BENCH_WORK/out/cand/$bin; chmod +x "$x"
@@ -48,7 +43,9 @@ case "$step" in
     cat "$BENCH_WORK"/log/*/*.log "$BENCH_WORK"/log/*.log 2>/dev/null | grep -a '^LABMOD' | sort -u > "$BENCH_WORK/modmap.txt" || true
     echo "modmap lines: $(wc -l < "$BENCH_WORK/modmap.txt")"
     $BENCH_NODE "$BENCH_DIR/harness/burstperf.mjs" "$x" "$BENCH_WORK/perf" "$store" 2000,5000 3 | tee "$BENCH_WORK/ledger.txt"
-    python3 "$BENCH_DIR/harness/ledger.py" "$BENCH_WORK/perf" "$BENCH_WORK/modmap.txt" "$BENCH_WORK/kept" 200 burst 2000 5000 | tee -a "$BENCH_WORK/ledger.txt" ;;
+    for ph in send_1to1 send_group recv_1to1 recv_group; do
+      echo "PHASE $ph"; python3 "$BENCH_DIR/harness/ledger.py" "$BENCH_WORK/perf/$ph" "$BENCH_WORK/modmap.txt" "$BENCH_WORK/kept" 200 burst 2000 5000 | sed "s/^/$ph /"
+    done | tee -a "$BENCH_WORK/ledger.txt" ;;
   extra)
     o=$BENCH_WORK/out/$side; x=$o/x-$kind.bin; mkdir -p "$o"
     if [ "$kind" = asan ]; then
