@@ -322,6 +322,7 @@ function main() {
   const portsDir = join(consumer, "ports");
   mkdirSync(join(portsDir, "tests"), { recursive: true });
   cpSync(join(root, "tests/fixtures"), join(portsDir, "tests/fixtures"), { recursive: true });
+  cpSync(join(root, "tests/corpus/fixtures"), join(portsDir, "fixtures"), { recursive: true });
   writeFileSync(join(portsDir, "package.json"), '{ "type": "module" }\n');
   for (const row of PORT_ROWS) {
     cpSync(join(root, "tests/corpus", row), join(portsDir, row));
@@ -340,8 +341,8 @@ function main() {
   const other = join(nm, "has-ambient", "ambient");
   mkdirSync(other, { recursive: true });
   writeFileSync(join(nm, "has-ambient", "package.json"), '{ "name": "has-ambient", "version": "1.0.0", "type": "module", "exports": "./ambient/a.js" }\n');
-  writeFileSync(join(other, "a.js"), 'export { b } from "./b.js";\n');
-  writeFileSync(join(other, "b.js"), "export const b = 1;\n");
+  writeFileSync(join(other, "a.js"), "export const b = 1;\n");
+  writeFileSync(join(other, "a.d.ts"), "export declare const b: number;\n");
   writeFileSync(join(portsDir, "other.mjs"), 'import { b } from "../node_modules/has-ambient/ambient/a.js";\nconsole.log(b);\n');
   const refused = run("node", [cli, "build", "other.mjs", "-o", join(portsDir, "other.exe")], { cwd: portsDir });
   if (refused.status !== 0 && refused.out.includes("SC2013") && refused.out.includes("has-ambient")) {

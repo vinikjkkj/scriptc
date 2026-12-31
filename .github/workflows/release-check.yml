@@ -24,7 +24,7 @@ jobs:
           rc=0; pnpm release:dry-run > "$RUNNER_TEMP/red.log" 2>&1 || rc=$?
           grep -E '^ +(ok|FAIL)|SC2013|^== ' "$RUNNER_TEMP/red.log" | cut -c1-300
           echo "RED rc=$rc"; test "$rc" != 0; grep -q SC2013 "$RUNNER_TEMP/red.log"
-          git checkout -q HEAD -- packages; rm -rf packages/*/dist
+          git checkout -q HEAD -- packages; rm -rf packages/*/dist packages/*/*.tsbuildinfo
       - name: GREEN, the same dry run over the fix
         run: s=$(date +%s); pnpm release:dry-run; echo "DRYRUN secs=$(( $(date +%s) - s ))"
       - run: pnpm exec vitest run tests/harness/compiler-ambient-files.test.ts
