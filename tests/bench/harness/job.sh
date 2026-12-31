@@ -31,6 +31,21 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
 }
 arms=()
 if [ -n "${LAB_EXTRACT:-}" ]; then BENCH_WORK=$BENCH_WORK WT_DIR=$WT_DIR BACKEND=$BACKEND exec bash "$BENCH_DIR/harness/extract.sh" "$program"; fi
+# arm <binary>: keeps a build under its arm's name (base is measured twice, for A/A)
+arm() {
+  case ${ARM:?} in
+    base) cp "$1" "$o/arm-base.bin" && cp "$1" "$o/arm-base2.bin" || exit 1 ;;
+    cand) cp "$1" "$o/arm-m.bin" || exit 1 ;;
+    *) echo "unknown arm $ARM"; exit 2 ;;
+  esac
+  size "$1"; stat -c '%n %s' "$o"/arm-*.bin
+}
+# proved <stats file>: the cand arm handed results out, or the job is red
+proved() {
+  [ "${LAB_KIND:-}" = proof ] || return 0
+  grep -q 'callreuse: find=[0-9]* hit=[1-9]' "$1" 2>/dev/null && { echo "PROOF hits: $(grep -o 'find=[0-9]* hit=[0-9]*' "$1" | head -1)"; return 0; }
+  echo "PROOF RED: the cand arm handed nothing out"; return 1
+}
 # PACE=build|run (lab): the paced-message lab: one binary, quiet-time actions on or off, Node beside
 if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand
@@ -38,14 +53,12 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
+  # one build job per arm: the base job's checkout is the base compiler, the cand job's the target; both build with nothing set
   if [ "$PACE" = build ]; then
-    cp "$o/zapo-rest-mysql-$BACKEND.bin" "$o/arm-base.bin"; cp "$o/arm-base.bin" "$o/arm-base2.bin"
-    SCRIPTC_CALLREUSE=1 SCC_CLI=$(cli_of cand) OUTTAG=-on bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" -on || exit 1
-    cp "$o/zapo-rest-mysql-$BACKEND-on.bin" "$o/arm-m.bin"; rm "$o/zapo-rest-mysql-$BACKEND-on.bin" "$o"/build-$BACKEND-on.bin
-    size "$o/arm-base.bin" "$o/arm-m.bin"; stat -c '%n %s' "$o"/arm-base.bin "$o"/arm-m.bin; exit 0
+    arm "$o/zapo-rest-mysql-$BACKEND.bin"; exit 0
   fi
-  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
-  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; exit $rc
+  bin=$o/zapo-rest-mysql-$BACKEND.bin; chmod +x "$o"/arm-*.bin
+  ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; proved /tmp/stats-pc || exit 1; exit $rc
 fi
 if [ -n "${PACE:-}" ]; then
   o=$BENCH_WORK/out/cand; store=${program#messaging-}
@@ -53,15 +66,10 @@ if [ -n "${PACE:-}" ]; then
   $BENCH_NODE "$BENCH_DIR/harness/ladder-pace.mjs" "$TREE/packages/fake-server/bench-messaging-$store" || exit 1
   if [ "$PACE" = build ]; then
     SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o" plain || exit 1
-    cp "$o/messaging-$store-$BACKEND.bin" "$o/arm-base.bin" 2>/dev/null || cp "$o/build/messaging-$store-$BACKEND.bin" "$o/arm-base.bin" || exit 1
-    cp "$o/arm-base.bin" "$o/messaging-$store-$BACKEND.bin"; cp "$o/arm-base.bin" "$o/arm-base2.bin"
-    SCRIPTC_CALLREUSE=1 SCC_CLI=$(cli_of cand) bash "$BENCH_DIR/harness/build.sh" "$store" "$BACKEND" "$o-on" plain || exit 1
-    on=$(ls "$o-on"/messaging-$store-$BACKEND.bin "$o-on"/build/messaging-$store-$BACKEND.bin 2>/dev/null | head -1); cp "$on" "$o/arm-m.bin" || exit 1
-    size "$o/arm-base.bin" "$o/arm-m.bin"; stat -c '%n %s' "$o"/arm-base.bin "$o"/arm-m.bin
-    ls -l "$o"; exit 0
+    built=$(ls "$o"/messaging-$store-$BACKEND.bin "$o"/build/messaging-$store-$BACKEND.bin 2>/dev/null | head -1); arm "$built"; exit 0
   fi
-  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$bin" "$o"/arm-*.bin
-  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; exit $rc
+  bin=$o/messaging-$store-$BACKEND.bin; chmod +x "$o"/arm-*.bin
+  $BENCH_NODE "$BENCH_DIR/harness/pace.mjs" "$program" "$bin" "$BENCH_WORK/result" 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"; proved /tmp/stats-pc || exit 1; exit $rc
 fi
 # DRAIN=1 (lab): the idle drain off | on in one binary, Node beside
 if [ -n "${DRAIN:-}" ]; then

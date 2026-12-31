@@ -105,7 +105,7 @@ jobs:
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
   build:
-    name: build ${{ matrix.program }}
+    name: build ${{ matrix.program }} ${{ matrix.arm }}
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 180
@@ -113,6 +113,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
+        arm: [base, cand]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -134,13 +135,8 @@ jobs:
             tests/perf/dyncensus
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.target }}
+          ref: ${{ matrix.arm == 'base' && inputs.base || inputs.target }}
           path: wt
-      - uses: actions/checkout@v4
-        if: ${{ inputs.base != '' }}
-        with:
-          ref: ${{ inputs.base }}
-          path: wt-base
       - uses: pnpm/action-setup@v4
         with:
           version: 11.1.3
@@ -182,13 +178,14 @@ jobs:
           BACKEND: ${{ inputs.backend }}
           EXTRA_ENV: ${{ inputs.extra_env }}
           PACE: build
+          ARM: ${{ matrix.arm }}
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: pace-${{ matrix.program }}-bin
+          name: pace-${{ matrix.program }}-bin-${{ matrix.arm }}
           path: |
-            bench-work/out/cand/*.bin
+            bench-work/out/cand/arm-*.bin
           if-no-files-found: ${{ contains(inputs.extra_env, 'LAB_EXTRACT') && 'ignore' || 'error' }}
           retention-days: 14
       - uses: actions/upload-artifact@v4
@@ -294,7 +291,11 @@ jobs:
           sudo sysctl -w kernel.yama.ptrace_scope=0
       - uses: actions/download-artifact@v4
         with:
-          name: pace-${{ matrix.program }}-bin
+          name: pace-${{ matrix.program }}-bin-base
+          path: bench-work/out/cand
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-${{ matrix.program }}-bin-cand
           path: bench-work/out/cand
       - name: MySQL
         run: |
