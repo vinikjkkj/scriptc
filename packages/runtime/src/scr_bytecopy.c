@@ -51,6 +51,10 @@ static const void *bc_unk[BC_UNK];
 static unsigned long long bc_unk_n[BC_UNK];
 
 static unsigned long long tc_n_turn, tc_n_hit, tc_n_keep, tc_n_flush, tc_n_off, tc_n_compared, tc_n_vhit;
+/* why a turn was not looked up or not recorded, for a counted build */
+enum { TC_ARRAY, TC_DEST, TC_ELEM, TC_ROOM, TC_DIRTY, TC_SHAPE, TC_MOVED, TC_REASONS };
+static const char *const tc_reason[TC_REASONS] = {"array", "dest", "elem", "room", "writer", "shape", "moved"};
+static unsigned long long tc_no[TC_REASONS];
 
 static void bc_unknown(const void *fn) {
   for (int i = 0; i < BC_UNK; i++) {
@@ -71,9 +75,12 @@ static void bc_stats(void) {
   for (int i = 0; i < BC_UNK && bc_unk[i] != NULL; i++)
     fprintf(o, " unk=%lld:%llu", (long long)((intptr_t)bc_unk[i] - (intptr_t)&scr_bc_set_table), bc_unk_n[i]);
   fputc('\n', o);
-  if (tc_n_turn != 0)
-    fprintf(o, "scriptc turncopy: turn=%llu hit=%llu keep=%llu flush=%llu off=%llu compared=%llu valuehit=%llu\n", tc_n_turn, tc_n_hit, tc_n_keep, tc_n_flush, tc_n_off,
+  if (tc_n_turn != 0) {
+    fprintf(o, "scriptc turncopy: turn=%llu hit=%llu keep=%llu flush=%llu off=%llu compared=%llu valuehit=%llu", tc_n_turn, tc_n_hit, tc_n_keep, tc_n_flush, tc_n_off,
             tc_n_compared, tc_n_vhit);
+    for (int i = 0; i < TC_REASONS; i++) fprintf(o, " %s=%llu", tc_reason[i], tc_no[i]);
+    fputc('\n', o);
+  }
   if (o != stderr) fclose(o);
 }
 
@@ -362,12 +369,17 @@ double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *b
   if ((++tc_n_turn & 4095u) == 0 && bc_stats_to != NULL) bc_stats();
   ScrBytes *y;
   size_t at;
-  if (arr->kind != SCR_DYN_ARR || arr->v.arr.ext != NULL || !(index >= 0 && index < (double)arr->v.arr.len && (double)(uint32_t)index == index) || !bc_dest(buf, off, &y, &at)) {
+  const bool plain = arr->kind == SCR_DYN_ARR && arr->v.arr.ext == NULL && index >= 0 && index < (double)arr->v.arr.len && (double)(uint32_t)index == index;
+  if (!plain || !bc_dest(buf, off, &y, &at)) {
+    tc_no[plain ? TC_DEST : TC_ARRAY]++;
     s->filled = 0;
     return -1.0;
   }
   const ScrDyn *elem = arr->v.arr.items[(uint32_t)index];
-  if (elem == NULL || elem->kind != SCR_DYN_OBJ) return -1.0;
+  if (elem == NULL || elem->kind != SCR_DYN_OBJ) {
+    tc_no[TC_ELEM]++;
+    return -1.0;
+  }
   s->elem = elem;
   s->buf = y;
   s->at = at;
@@ -379,7 +391,10 @@ double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *b
       const uint32_t i = (s->t - p) % TC_WAYS;
       const TcTurn *e = &s->ring[i];
       if (e->elem != elem) continue;
-      if (at < e->at + e->n || at + e->n > y->len) break;
+      if (at < e->at + e->n || at + e->n > y->len) {
+        tc_no[TC_ROOM]++;
+        break;
+      }
       s->last = p;
       s->run = 0;
       tc_n_hit++;
@@ -438,7 +453,13 @@ void scr_tc_keep(ScrDyn *win, ScrDyn *bc, ScrDyn *buf, ScrDyn *off, ScrStr *read
   const BcState *values = bc->kind == SCR_DYN_ARR ? bc_state(bc) : NULL;
   ScrBytes *y;
   size_t end;
-  const bool clean = s->elem != NULL && (values == NULL || !values->dirty) && bc_dest(buf, off, &y, &end) && y == s->buf && end >= s->at && tc_shape(s->elem, reads);
+  int why = -1;
+  if (s->elem == NULL) why = TC_REASONS; /* counted by the look */
+  else if (values != NULL && values->dirty) why = TC_DIRTY;
+  else if (!bc_dest(buf, off, &y, &end) || y != s->buf || end < s->at) why = TC_MOVED;
+  else if (!tc_shape(s->elem, reads)) why = TC_SHAPE;
+  if (why >= 0 && why < TC_REASONS) tc_no[why]++;
+  const bool clean = why < 0;
   if (s->expect >= 0) { /* audit: the body ran on a turn a copy would have answered */
     const TcTurn *e = &s->ring[s->expect];
     s->expect = -1;
