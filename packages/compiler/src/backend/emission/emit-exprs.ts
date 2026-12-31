@@ -4910,6 +4910,12 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
             return finish(`scr_bc_try(${args.map((a) => a.name).join(", ")})`);
           case "bc.keep":
             return stmt(`scr_bc_keep(${args.map((a) => a.name).join(", ")})`);
+          case "tc.new":
+            return finish(`scr_tc_new(${arg(0)})`);
+          case "tc.find":
+            return finish(`scr_tc_find(${args.map((a) => a.name).join(", ")})`);
+          case "tc.keep":
+            return stmt(`scr_tc_keep(${args.map((a) => a.name).join(", ")})`);
           // The reuse of an earlier call result (ir/call-reuse.ts). Operands borrowed.
           case "cr.new":
             return finish(`scr_cr_new(${arg(0)})`);
