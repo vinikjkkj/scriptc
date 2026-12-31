@@ -427,9 +427,18 @@ double scr_tc_find(ScrDyn *win, ScrDyn *bc, ScrDyn *arr, double index, ScrDyn *b
   return -1.0;
 }
 
+/* The chain of a plain object with no ext is Object.prototype and nothing else: whether it carries the name, as data or as an accessor. */
+static bool tc_inherited(const char *key, size_t len) {
+  const ScrDyn *op = scr_dyn_object_proto_named;
+  if (op == NULL) return false;
+  if (scr_dyn_obj_get(op, key, len) != NULL) return true;
+  const ScrDyn *hidden = scr_dyn_ext(op)->hidden;
+  return hidden != NULL && scr_dyn_obj_get(hidden, key, len) != NULL;
+}
+
 /* Every name in `reads` (comma separated, a leading * admits a function) reads from a plain object with no effect and the same every time: an own
- * data member holding a primitive, or no member at all. With no ext there is no chain and no hidden table, so a miss answers undefined without
- * running anything; `constructor` is the one name a miss still answers, and a missing function would be called. */
+ * data member holding a primitive, or a member absent from the object and from its chain. `constructor` is answered by no member, and a missing
+ * function would be called. */
 static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
   if (d->static_copy || d->v.obj.ext != NULL) return false;
   const char *p = reads->data, *end = p + reads->len;
@@ -442,7 +451,7 @@ static bool tc_shape(const ScrDyn *d, const ScrStr *reads) {
     uint8_t kind;
     uint64_t bits;
     if (m == NULL) {
-      if (fn || (q - p == 11 && memcmp(p, "constructor", 11) == 0)) return false;
+      if (fn || (q - p == 11 && memcmp(p, "constructor", 11) == 0) || tc_inherited(p, (size_t)(q - p))) return false;
     } else if (!bc_operand(m, &kind, &bits) && !(fn && m->kind == SCR_DYN_FUNC)) {
       return false;
     }

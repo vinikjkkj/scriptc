@@ -1,4 +1,4 @@
-// One turn copied when A[i] === A[i-P], row 28642: records that lack a member the loops read, as mysql2's typed encoders build them (no
+// One turn copied when A[i] === A[i-P], row 28634: records that lack a member the loops read, as mysql2's typed encoders build them (no
 // byteLength, no isNull, no unsigned). A miss reads undefined; a wrong copy differs from Node in a type, a flag or a value byte.
 'use strict';
 const Packet = require('./writers.cjs');

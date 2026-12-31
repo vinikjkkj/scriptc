@@ -1,4 +1,4 @@
-/* SCRIPTC_TURNCOPY with the call reuse on, as the line that carries it builds: the mysql2 loops of rows 28630-28632 and 28642 answer as Node does and
+/* SCRIPTC_TURNCOPY with the call reuse on, as the line that carries it builds: the mysql2 loops of rows 28630-28632 and 28634 answer as Node does and
  * the number of copied turns is what it was when the rows were judged. The rows themselves only check output, which a loop that stopped
  * qualifying would still pass. */
 import { spawnSync } from "node:child_process";
@@ -15,7 +15,7 @@ const COPIED = [
   ["28631-turncopy-mysql2-loops-fresh-records-between", 960],
   ["28632-turncopy-mysql2-loops-periods-one-to-nine", 368],
   // six activations of 120 turns, all but the first period of three of each
-  ["28642-turncopy-record-without-a-member", 702],
+  ["28634-turncopy-record-without-a-member", 702],
 ] as const;
 
 async function run(row: string, backend: "c" | "llvm") {
