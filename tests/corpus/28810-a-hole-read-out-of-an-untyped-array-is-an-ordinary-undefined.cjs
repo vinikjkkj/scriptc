@@ -126,6 +126,7 @@ function copied(a) {
   show('flatMap', a.flatMap((v) => [v]));
   show('map', a.map((v) => v));
   show('filter', a.filter(() => true));
+  show('clone', structuredClone(a));
   show('values', Object.values(a));
 }
 

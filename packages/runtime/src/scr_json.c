@@ -16811,6 +16811,10 @@ static ScrDyn *scr_sc_clone(const ScrDyn *v, const ScrScParent *up) {
     if (v->kind == SCR_DYN_ARR) {
       ScrDyn *out = scr_dyn_new_arr();
       for (size_t i = 0; i < v->v.arr.len; i++) {
+        if (scr_dyn_is_hole(v->v.arr.items[i])) { /* a sparse array clones sparse */
+          scr_dyn_arr_push_slot(out, scr_dyn_retain(scr_dyn_absent()));
+          continue;
+        }
         ScrDyn *c = scr_sc_clone(v->v.arr.items[i], &self);
         if (c == NULL) { /* threw */
           scr_dyn_release(out);
