@@ -133,7 +133,7 @@ describe.skipIf(!here)("--pgo-run with the recorder", () => {
 
       // the relinked binary is the one the normal path builds with this order file
       const again = join(p.sub, "again.bin");
-      r = build([p.entry, "--backend", backend, "-o", again], { ...p.env, SCRIPTC_NO_CACHE: "1" }, p.sub);
+      r = build([p.entry, "--backend", backend, "-o", again], { ...p.env, SCRIPTC_NO_BIN_CACHE: "1" }, p.sub);
       expect(r.status, r.stderr).toBe(0);
       expect(r.stderr).toMatch(/layout order applied/);
       expect(loaded(ordered)).toEqual(loaded(again));

@@ -31,9 +31,10 @@ describe.skipIf(!here)("the training command of package.json", () => {
     const entry = join(sub, "app.ts");
     writeFileSync(entry, src);
     const bin = join(sub, "app.bin");
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(dir, `home-${name}`), SCRIPTC_NO_CACHE: "1" };
+    // Every program is compiled live (no early cache, no cached binary); the runtime objects stay in the lane's cache, so a build does not
+    // recompile the runtime. A `cached` project has a cache of its own, with everything on.
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: join(dir, `home-${name}`), SCRIPTC_NO_BIN_CACHE: "1" };
     delete env["CI"];
-    delete env["SCRIPTC_CACHE_DIR"];
     if (cached) {
       delete env["SCRIPTC_NO_CACHE"];
       delete env["SCRIPTC_NO_BIN_CACHE"];
