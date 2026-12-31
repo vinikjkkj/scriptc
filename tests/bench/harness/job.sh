@@ -59,6 +59,9 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   [ -n "${LAB_BC:-}" ] && export SCRIPTC_BYTECOPY_STATS=$BENCH_WORK/result/bc.txt
   ( cd "$TREE" && REST_APPDIR=$BENCH_WORK/rest ZAPO_FAKE_SERVER=$TREE/packages/fake-server $BENCH_NODE --import tsx "$BENCH_DIR/harness/rest-pace.mts" "$bin" "$BENCH_WORK/result" ) 2>&1 | tee "$BENCH_WORK/result-summary.txt"; rc=${PIPESTATUS[0]}; [ -f /tmp/stats-pc ] && cat /tmp/stats-pc | tee -a "$BENCH_WORK/result-summary.txt"
   [ -f "$BENCH_WORK/result/bc.txt" ] && { echo "BCSTATS:"; tail -n 6 "$BENCH_WORK/result/bc.txt"; } | tee -a "$BENCH_WORK/result-summary.txt"
+  if [ -n "${LAB_BC:-}" ] && { [ "$LAB_BC" = 1 ] && [ "${LAB_KIND:-}" != proof ] || [ "${LAB_KIND:-}" = proof ]; }; then
+    . "$BENCH_DIR/harness/bcgate.sh"; bc_gate "$LAB_BC" "$BENCH_WORK/result/bc.txt" "$BENCH_WORK" || exit 1
+  fi
   audit_gate $rc; exit $?
 fi
 if [ -n "${PACE:-}" ]; then
