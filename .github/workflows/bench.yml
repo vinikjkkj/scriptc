@@ -80,6 +80,7 @@ permissions:
 jobs:
   plan:
     name: Select programs
+    if: ${{ !contains(inputs.extra_env, 'CEMIT_FROM=') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -253,3 +254,41 @@ jobs:
           path: bench-work/out/*/*.bin
           if-no-files-found: ignore
           retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cemit-${{ matrix.program }}-${{ inputs.backend }}
+          path: bench-work/artifacts/*.norm.c.gz
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # CEMIT_FROM=<run id of this repository>: compare the emitted text that run kept, with this ref's comparator
+  compare:
+    name: compare ${{ inputs.programs }} ${{ inputs.backend }}
+    if: ${{ contains(inputs.extra_env, 'CEMIT_FROM=') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: tests/bench
+      - id: from
+        env:
+          EXTRA_ENV: ${{ inputs.extra_env }}
+        run: echo "run=$(printf '%s' "$EXTRA_ENV" | sed -n 's/.*CEMIT_FROM=\([0-9]*\).*/\1/p')" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: cemit-${{ inputs.programs }}-${{ inputs.backend }}
+          path: kept
+          run-id: ${{ steps.from.outputs.run }}
+          github-token: ${{ github.token }}
+      - env:
+          CEMIT_BE: ${{ inputs.backend }}
+          PROGRAM: ${{ inputs.programs }}
+        run: |
+          gzip -d kept/*.gz
+          python3 -I benchsrc/tests/bench/harness/fncmp.py "kept/$PROGRAM-base.norm.c" "kept/$PROGRAM-cand.norm.c" "$PROGRAM"

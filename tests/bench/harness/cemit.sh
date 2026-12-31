@@ -69,5 +69,8 @@ print(" ".join(f"{k}={v:.0f}" for k,v in sorted(d.items())), f"lowering={sum(d.v
   done
   a=$BENCH_WORK/out/$p-base.norm.c; b=$BENCH_WORK/out/$p-cand.norm.c
   [ -s "$a" ] && [ -s "$b" ] || { echo "CEMIT DIFF $p unmeasured"; continue; }
-  CEMIT_BE=$be python3 -I "$BENCH_DIR/harness/fncmp.py" "$a" "$b" "$p"
+  # the emitted text is kept: a fault in the comparator then costs a compare job (CEMIT_FROM), not two builds
+  for side in base cand; do gzip -c "$BENCH_WORK/out/$p-$side.norm.c" > "$BENCH_WORK/artifacts/$p-$side.norm.c.gz"; done
+  CEMIT_BE=$be python3 -I "$BENCH_DIR/harness/fncmp.py" "$a" "$b" "$p" || red=1
 done
+exit ${red:-0}
