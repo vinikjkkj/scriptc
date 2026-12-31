@@ -49,7 +49,9 @@ function values(packet, a) {
 values(new Packet(Buffer.alloc(8)), [{ value: 1, writer: P.writeInt8, byteLength: undefined, isNull: false }]);
 function probe() {
   const packet = new Packet(Buffer.alloc(32));
-  const all = ${all};
+  const from = ${all};
+  const all = new Array(from.length);
+  for (let j = 0; j < from.length; j++) all[j] = from[j];
   let seq = 0;
   for (let i = 0; i < all.length; i++) {
     const p = all[i];
@@ -128,7 +130,7 @@ async function run(row: string, mode: "1" | "audit" | "plant", backend: "c" | "l
   const turn = /scriptc turncopy: (.*)/g;
   const counted = [...text.matchAll(turn)].pop()?.[1] ?? "no turn looked at";
   const values = /scriptc bytecopy: try=(\d+) hit=(\d+)/.exec(text);
-  const judged = [...new Set(said.split("\n").filter((l) => /^(TURNCOPY (qualifies|refused|skipped)|BYTECOPY (refused [^%]|summary))/.test(l)))].join(" ; ") || "no TURNCOPY line";
+  const judged = [...new Set(said.split("\n").filter((l) => /^(TURNCOPY (qualifies|refused|skipped)|BYTECOPY (refused (%unbound|[^%])|summary))/.test(l)))].join(" ; ") || "no TURNCOPY line";
   const caught = ours.stderr.includes("turncopy audit");
   const same = ours.stdout === node.stdout && ours.status === node.status;
   const out = same ? "Node's" : mode === "plant" && caught ? "planted byte caught" : `WRONG status=${ours.status} ${ours.stderr.slice(0, 200)}`;
