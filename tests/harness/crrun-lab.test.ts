@@ -60,6 +60,10 @@ test.each(["c", "llvm"] as const)("the run of hits prints what Node prints and l
   const entry = join(dir, "main.cjs");
   writeFileSync(entry, SOURCE);
   const binary = join(dir, "m");
+  // why a site is or is not taken, printed by the compiler
+  process.env["SCRIPTC_CALLREUSE"] = "report";
+  await compile(entry, { outPath: binary, outDir: dir, backend });
+  delete process.env["SCRIPTC_CALLREUSE"];
   const saved = { run: process.env["SCRIPTC_CRRUN"], cache: process.env["SCRIPTC_CACHE_DIR"] };
   process.env["SCRIPTC_CRRUN"] = "1";
   process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
@@ -75,10 +79,13 @@ test.each(["c", "llvm"] as const)("the run of hits prints what Node prints and l
   const stats = join(dir, "stats.txt");
   const ours = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_CRRUN_STATS: stats, SCRIPTC_CRRUN_TRACE: "1" } });
   const node = spawnSync(process.execPath, [entry], { encoding: "utf8" });
-  const line = readFileSync(stats, "utf8");
+  let line = "";
+  try {
+    line = readFileSync(stats, "utf8");
+  } catch {}
   console.log(backend, line, ours.stderr);
   expect(ours.stdout).toBe(node.stdout);
   expect(ours.status).toBe(0);
-  expect(Number(/ elem=(\d+)/.exec(line)![1])).toBeGreaterThan(2000);
+  expect(Number(/ elem=(\d+)/.exec(line)?.[1] ?? 0)).toBeGreaterThan(2000);
   expect(ours.stderr).toContain("crrun left at 500\n");
 }, 300_000);
