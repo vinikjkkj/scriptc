@@ -22843,9 +22843,170 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28600-turncopy-element-is-the-packet/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28600-turncopy-element-is-the-packet/writers.cjs",
+    "<repo>/tests/corpus/28600-turncopy-element-is-the-packet/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28601-turncopy-element-is-the-buffer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28601-turncopy-element-is-the-buffer/writers.cjs",
+    "<repo>/tests/corpus/28601-turncopy-element-is-the-buffer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28602-turncopy-packed-numbers/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28602-turncopy-packed-numbers/writers.cjs",
+    "<repo>/tests/corpus/28602-turncopy-packed-numbers/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28604-turncopy-writer-reads-the-position/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28604-turncopy-writer-reads-the-position/writers.cjs",
+    "<repo>/tests/corpus/28604-turncopy-writer-reads-the-position/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28605-turncopy-alignment-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28605-turncopy-alignment-writer/writers.cjs",
+    "<repo>/tests/corpus/28605-turncopy-alignment-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28606-turncopy-writer-reads-the-bytes/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28606-turncopy-writer-reads-the-bytes/writers.cjs",
+    "<repo>/tests/corpus/28606-turncopy-writer-reads-the-bytes/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28607-turncopy-period-one-and-three-runs/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28607-turncopy-period-one-and-three-runs/writers.cjs",
+    "<repo>/tests/corpus/28607-turncopy-period-one-and-three-runs/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28608-turncopy-two-loops-over-one-array/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28608-turncopy-two-loops-over-one-array/writers.cjs",
+    "<repo>/tests/corpus/28608-turncopy-two-loops-over-one-array/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28609-turncopy-index-used-in-the-body/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28609-turncopy-index-used-in-the-body/writers.cjs",
+    "<repo>/tests/corpus/28609-turncopy-index-used-in-the-body/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js": {
    "order": [
     "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28610-turncopy-value-that-outlives-the-turn/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28610-turncopy-value-that-outlives-the-turn/writers.cjs",
+    "<repo>/tests/corpus/28610-turncopy-value-that-outlives-the-turn/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28611-turncopy-getter-on-the-record/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28611-turncopy-getter-on-the-record/writers.cjs",
+    "<repo>/tests/corpus/28611-turncopy-getter-on-the-record/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28612-turncopy-getter-on-the-prototype/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28612-turncopy-getter-on-the-prototype/writers.cjs",
+    "<repo>/tests/corpus/28612-turncopy-getter-on-the-prototype/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28614-turncopy-bound-past-the-length/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28614-turncopy-bound-past-the-length/writers.cjs",
+    "<repo>/tests/corpus/28614-turncopy-bound-past-the-length/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28615-turncopy-element-changed-by-the-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28615-turncopy-element-changed-by-the-writer/writers.cjs",
+    "<repo>/tests/corpus/28615-turncopy-element-changed-by-the-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28616-turncopy-range-error-in-the-middle/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28616-turncopy-range-error-in-the-middle/writers.cjs",
+    "<repo>/tests/corpus/28616-turncopy-range-error-in-the-middle/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28617-turncopy-new-records-every-activation/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28617-turncopy-new-records-every-activation/writers.cjs",
+    "<repo>/tests/corpus/28617-turncopy-new-records-every-activation/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28618-turncopy-buffer-replaced-by-a-writer/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28618-turncopy-buffer-replaced-by-a-writer/writers.cjs",
+    "<repo>/tests/corpus/28618-turncopy-buffer-replaced-by-a-writer/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28619-turncopy-proxy-element/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28619-turncopy-proxy-element/writers.cjs",
+    "<repo>/tests/corpus/28619-turncopy-proxy-element/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28620-turncopy-element-changed-between-activations/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28620-turncopy-element-changed-between-activations/writers.cjs",
+    "<repo>/tests/corpus/28620-turncopy-element-changed-between-activations/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28630-turncopy-mysql2-loops-must-hit/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28630-turncopy-mysql2-loops-must-hit/writers.cjs",
+    "<repo>/tests/corpus/28630-turncopy-mysql2-loops-must-hit/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28631-turncopy-mysql2-loops-fresh-records-between/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28631-turncopy-mysql2-loops-fresh-records-between/writers.cjs",
+    "<repo>/tests/corpus/28631-turncopy-mysql2-loops-fresh-records-between/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28632-turncopy-mysql2-loops-periods-one-to-nine/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28632-turncopy-mysql2-loops-periods-one-to-nine/writers.cjs",
+    "<repo>/tests/corpus/28632-turncopy-mysql2-loops-periods-one-to-nine/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28633-turncopy-mysql2-loops-with-attributes/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28633-turncopy-mysql2-loops-with-attributes/writers.cjs",
+    "<repo>/tests/corpus/28633-turncopy-mysql2-loops-with-attributes/main.cjs"
    ],
    "diags": []
   },
