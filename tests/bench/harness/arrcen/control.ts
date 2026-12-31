@@ -1,4 +1,5 @@
 // LAB control of the array census: two equal arrays and one in another order; an array read after the await and one that is not.
+export {};
 const gate = new Promise<void>((r) => setTimeout(r, 300));
 const words: string[] = [];
 for (let i = 0; i < 97; i++) words.push("w" + i);
