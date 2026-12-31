@@ -24,7 +24,7 @@ for (let r = 1; r <= Number(reps); r++) for (const n of sizes.split(',')) for (c
     }
   })
   const code = await new Promise((end) => p.on('close', end))
-  if (rec) { if (rec.exitCode === null && rec.signalCode === null) await new Promise((end) => rec.on('exit', end)); spawnSync('bash', ['-c', `perf script -i ${data} 2>/dev/null | gzip > ${data.replace(/data$/, 'script.gz')}; rm ${data}`], { stdio: 'inherit' }) }
+  if (rec) { if (rec.exitCode === null && rec.signalCode === null) await new Promise((end) => rec.on('exit', end)); spawnSync('bash', ['-c', `perf script --no-inline -i ${data} 2>/dev/null | gzip > ${data.replace(/data$/, 'script.gz')}; rm ${data}`], { stdio: 'inherit' }) }
   console.log(`BURSTRUN ${a} msgs=${n} rep=${r} exit=${code} phase_cpu_s=${used?.toFixed(2)}`)
   if (code !== 0 || used === undefined) bad++
 }

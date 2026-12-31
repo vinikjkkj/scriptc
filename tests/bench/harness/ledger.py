@@ -53,6 +53,7 @@ def srcfile(name,seen=()):
             if r: return r
     return None
 def nodefile(f,name):
+    f=re.sub(r'^.*?/provenance/e224afef[0-9a-f]*/','mysql2/',f)
     f=re.sub(r'^.*?/(bench-work/app/tree|wt)/','',f)
     if name=='toPacket' or re.search(r'mysql2/lib/packets/(execute|typed_parameter|encode_parameter)\.js',f): return 'toPacket'
     if 'mysql2/' in f:

@@ -292,7 +292,7 @@ jobs:
       fail-fast: false
       matrix:
         program: ${{ fromJSON(needs.plan.outputs.matrix) }}
-        side: [base, cand, off]
+        side: [cand]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
@@ -370,7 +370,7 @@ jobs:
   pairs:
     name: pairs ${{ matrix.program }} ${{ matrix.job }}
     needs: [plan, build]
-    if: ${{ inputs.split != '' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -584,6 +584,35 @@ jobs:
             bench-work/perf/*.script.gz
           if-no-files-found: ignore
           retention-days: 14
+
+  reledger:
+    name: paced reledger
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tests/bench/harness
+      - uses: actions/download-artifact@v4
+        with:
+          name: pace-messaging-mysql-kept
+          path: kept
+          run-id: 52959077538
+          github-token: ${{ github.token }}
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pace-messaging-mysql-send-1000-perf-rep-*
+          path: reps
+          run-id: 52959077538
+          github-token: ${{ github.token }}
+      - name: Paced ledger
+        run: |
+          set -o pipefail
+          mkdir -p c && tar -C c -xzf kept/c.tar.gz
+          python3 tests/bench/harness/ledger.py reps kept/modmap.txt c 100 paced reps/*/
 
   table:
     name: MARGTAB ${{ matrix.program }}

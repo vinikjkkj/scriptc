@@ -47,8 +47,8 @@ case "$step" in
     mkdir -p "$BENCH_WORK/kept"; tar -C "$BENCH_WORK/kept" -xzf "$BENCH_WORK/c/c-cand.tar.gz"
     cat "$BENCH_WORK"/log/*/*.log "$BENCH_WORK"/log/*.log 2>/dev/null | grep -a '^LABMOD' | sort -u > "$BENCH_WORK/modmap.txt" || true
     echo "modmap lines: $(wc -l < "$BENCH_WORK/modmap.txt")"
-    $BENCH_NODE "$BENCH_DIR/harness/burstperf.mjs" "$x" "$BENCH_WORK/perf" "$store" 2000,6000 3 | tee "$BENCH_WORK/ledger.txt"
-    python3 "$BENCH_DIR/harness/ledger.py" "$BENCH_WORK/perf" "$BENCH_WORK/modmap.txt" "$BENCH_WORK/kept" 200 burst 2000 6000 | tee -a "$BENCH_WORK/ledger.txt" ;;
+    $BENCH_NODE "$BENCH_DIR/harness/burstperf.mjs" "$x" "$BENCH_WORK/perf" "$store" 2000,5000 3 | tee "$BENCH_WORK/ledger.txt"
+    python3 "$BENCH_DIR/harness/ledger.py" "$BENCH_WORK/perf" "$BENCH_WORK/modmap.txt" "$BENCH_WORK/kept" 200 burst 2000 5000 | tee -a "$BENCH_WORK/ledger.txt" ;;
   extra)
     o=$BENCH_WORK/out/$side; x=$o/x-$kind.bin; mkdir -p "$o"
     if [ "$kind" = asan ]; then
