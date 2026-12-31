@@ -116,6 +116,7 @@ function copied(a) {
   show('reverse', make().reverse());
   show('sort with', make().sort((x, y) => x - y));
   show('toSorted with', a.toSorted((x, y) => x - y));
+  show('flatMap of holes', a.flatMap(() => make()));
   show('toReversed', a.toReversed());
   show('toSorted', a.toSorted());
   show('toSpliced', a.toSpliced(3, 1));

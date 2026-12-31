@@ -3601,6 +3601,7 @@ ScrDyn *scr_dyn_invoke(ScrDyn *recv, const char *method, ScrDyn *const *args, si
         if (!r) { scr_dyn_release(out); return NULL; }
         if (r->kind == SCR_DYN_ARR) {
           for (size_t j = 0; j < r->v.arr.len; j++) {
+            if (scr_dyn_is_hole(r->v.arr.items[j])) continue; /* as flat does */
             scr_dyn_arr_push(out, scr_dyn_retain(r->v.arr.items[j]));
           }
           scr_dyn_release(r);
