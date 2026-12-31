@@ -23010,6 +23010,13 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28634-turncopy-record-without-a-member/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28634-turncopy-record-without-a-member/writers.cjs",
+    "<repo>/tests/corpus/28634-turncopy-record-without-a-member/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/28640-turncopy-hit-both-loops/main.cjs": {
    "order": [
     "<repo>/tests/corpus/28640-turncopy-hit-both-loops/packet.cjs",
