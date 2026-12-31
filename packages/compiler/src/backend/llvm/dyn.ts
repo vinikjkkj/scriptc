@@ -6255,6 +6255,91 @@ export class LlDyn {
     B.startBlock(lNext);
   }
 
+  /** The walk of backend/foreach-direct.ts for one callback body (the C twin is emit-walkers.ts feDirectHelper). */
+  feDirectHelper(fn: IrFunction): string {
+    const key = `foreach over ${fn.name}`;
+    const existing = this.dynFuncThunks.get(key);
+    if (existing) return existing;
+    const name = this.namer.name("sc_fe", key, this.dynFuncThunks.size);
+    this.dynFuncThunks.set(key, name);
+    const host = this.host;
+    const B = new BlockBuilder();
+    host.declare(`declare i64 @scr_dyn_fe_begin(ptr, ptr, ptr)`);
+    host.declare(`declare ptr @scr_dyn_fe_item(ptr, ptr, i64)`);
+    host.declare(`declare ptr @scr_dyn_invoke(ptr, ptr, ptr, i64, ptr)`);
+    host.declare(`declare void @scr_dyn_release(ptr)`);
+    const cloSlot = B.slot();
+    B.entryAllocas.push(`${cloSlot} = alloca ptr`);
+    const iSlot = B.slot();
+    B.entryAllocas.push(`${iSlot} = alloca i64`);
+    const fnv = B.tmp();
+    B.line(`${fnv} = load ptr, ptr %args`);
+    B.line(`store ptr null, ptr ${cloSlot}`);
+    const len = B.tmp();
+    B.line(`${len} = call i64 @scr_dyn_fe_begin(ptr %recv, ptr ${fnv}, ptr ${cloSlot})`);
+    const generic = B.tmp();
+    B.line(`${generic} = icmp eq i64 ${len}, -1`);
+    const lg = B.newLabel("fe.g");
+    const lw = B.newLabel("fe.w");
+    const lc = B.newLabel("fe.c");
+    const lb = B.newLabel("fe.b");
+    const lx = B.newLabel("fe.x");
+    const lk = B.newLabel("fe.k");
+    const le = B.newLabel("fe.e");
+    B.condBr(generic, lg, lw);
+    B.startBlock(lg);
+    const g = B.tmp();
+    B.line(`${g} = call ptr @scr_dyn_invoke(ptr %recv, ptr ${host.cstr("forEach")}, ptr %args, i64 1, ptr %what)`);
+    B.terminate(`ret ptr ${g}`);
+    B.startBlock(lw);
+    const c = B.tmp();
+    B.line(`${c} = load ptr, ptr ${cloSlot}`);
+    B.line(`store i64 0, ptr ${iSlot}`);
+    B.br(lc);
+    B.startBlock(lc);
+    const i = B.tmp();
+    const more = B.tmp();
+    B.line(`${i} = load i64, ptr ${iSlot}`);
+    B.line(`${more} = icmp ult i64 ${i}, ${len}`);
+    B.condBr(more, lb, le);
+    B.startBlock(lb);
+    const item = B.tmp();
+    const none = B.tmp();
+    B.line(`${item} = call ptr @scr_dyn_fe_item(ptr %recv, ptr ${c}, i64 ${i})`);
+    B.line(`${none} = icmp eq ptr ${item}, null`);
+    B.condBr(none, lk, lx);
+    B.startBlock(lx);
+    const n = fn.params.length;
+    const args = [`ptr ${c}`];
+    if (n > 0) args.push(`ptr ${item}`);
+    if (n > 1) {
+      host.declare(`declare ptr @scr_dyn_new_num(double)`);
+      const d = B.tmp();
+      B.line(`${d} = uitofp i64 ${i} to double`);
+      const idx = B.tmp();
+      B.line(`${idx} = call ptr @scr_dyn_new_num(double ${d})`);
+      args.push(`ptr ${idx}`);
+    }
+    if (n > 2) args.push(`ptr ${this.retainDyn(B, "%recv")}`);
+    const ret = fn.returnType.kind === "void" ? "void" : this.valTy(fn.returnType);
+    const r = fn.returnType.kind === "void" ? null : B.tmp();
+    B.line(`${r === null ? "" : `${r} = `}call ${ret} @${host.callTarget(fn.name)}(${args.join(", ")})`);
+    if (n === 0) B.line(`call void @scr_dyn_release(ptr ${item})`);
+    this.pendingBail(B, "fe", () => {}, "ptr null");
+    if (fn.returnType.kind === "dyn") B.line(`call void @scr_dyn_release(ptr ${r})`);
+    B.br(lk);
+    B.startBlock(lk);
+    const next = B.tmp();
+    B.line(`${next} = add i64 ${i}, 1`);
+    B.line(`store i64 ${next}, ptr ${iSlot}`);
+    B.br(lc);
+    B.startBlock(le);
+    const u = this.undef(B);
+    B.terminate(`ret ptr ${this.retainDyn(B, u)}`);
+    this.defs.push(`define internal ptr @${name}(ptr %recv, ptr %args, ptr %what) ${FN_ATTRS} { ; ${key}`, B.render(), `}`, ``);
+    return name;
+  }
+
   dynFuncThunkHelper(t: IrType & { kind: "func" }, callee?: string): string {
     const key = callee === undefined ? typeKey(t) : `${typeKey(t)} via ${callee}`;
     const existing = this.dynFuncThunks.get(key);

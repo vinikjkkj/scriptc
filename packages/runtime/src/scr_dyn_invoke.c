@@ -339,6 +339,23 @@ static bool dyn_flatten_into(ScrDyn *out, ScrDyn *src, double depth) {
 /* The array callback runner (forEach/map/filter/some/every/find/
  * findIndex): calls cb(item, i, recv) per element through the boxed
  * thunk. Returns the owned result or NULL with the exception pending. */
+size_t scr_dyn_fe_begin(ScrDyn *recv, const ScrDyn *fn, ScrClosure **clo) {
+  if (recv->kind != SCR_DYN_ARR || recv->v.arr.ext != NULL || fn->kind != SCR_DYN_FUNC) return SIZE_MAX;
+  if (recv->static_copy) scr_dyn_view_sync_deep(recv);
+  *clo = scr_dyn_fn_clo(fn);
+  return recv->v.arr.len;
+}
+
+ScrDyn *scr_dyn_fe_item(ScrDyn *recv, const ScrClosure *clo, size_t i) {
+#ifdef SCR_CALLREUSE
+  if (__builtin_expect(scr_cr_watch, 0)) scr_cr_door(clo);
+#else
+  (void)clo;
+#endif
+  if (i >= recv->v.arr.len || scr_dyn_is_hole(recv->v.arr.items[i])) return NULL;
+  return scr_dyn_retain(recv->v.arr.items[i]);
+}
+
 static ScrDyn *dyn_call_cb(ScrDyn *cb, ScrDyn *item, size_t i, ScrDyn *recv) {
   ScrDyn *idx = scr_dyn_new_num((double)i);
   ScrDyn *cbargs[3] = { item, idx, recv };
