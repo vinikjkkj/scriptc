@@ -3432,6 +3432,8 @@ ScrDyn *scr_dyn_new_obj(void) {
 /* The prototype / wrapper / builtin-function machinery is the gated unit scr_dyn_proto.c; its constructor fills this in. NULL means
  * the program has no wrapper object and no prototype sentinel, so every forwarder answers "none". */
 const ScrDynProtoOps *scr_dyn_proto_ops;
+/* Object.prototype once a program has named it (scr_dyn_proto.c mints it), else NULL: nothing can have been put on it before that. */
+ScrDyn *scr_dyn_object_proto_named;
 const ScrDynFrozenOps *scr_dyn_frozen_ops;
 ScrDyn *(*scr_function_ctor_hook)(ScrDyn *const *args, size_t argc) = NULL;
 /* An immortal dyn (rc SIZE_MAX): never freed, so the RC audit does not count it live. */

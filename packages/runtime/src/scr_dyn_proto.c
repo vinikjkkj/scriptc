@@ -37,6 +37,7 @@ static ScrDyn *scr_dyn_object_prototype_mint(void) {
     ScrDyn *d = scr_dyn_new_obj_null_proto(); /* Object.prototype's own [[Prototype]] is null */
     scr_dyn_make_immortal(d);
     object_proto = d;
+    scr_dyn_object_proto_named = d;
   }
   return object_proto;
 }
