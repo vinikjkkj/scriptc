@@ -194,10 +194,10 @@ jobs:
         run: |
           set -o pipefail
           bash tests/bench/harness/job.sh "${{ matrix.program }}"
-          mkdir -p bench-work/kept
-          cat bench-work/out/cand/*.log bench-work/out/cand/build/*.log 2>/dev/null | grep -a '^LABMOD' | sort -u > bench-work/kept/modmap.txt || true
-          echo "modmap lines: $(wc -l < bench-work/kept/modmap.txt)"
-          tar -C bench-work/out/cand/build --exclude='*.bin' -czf bench-work/kept/c.tar.gz .
+          mkdir -p "$BENCH_WORK/kept"
+          cat "$BENCH_WORK"/out/cand/*.log 2>/dev/null | grep -a '^LABMOD' | sort -u > "$BENCH_WORK/kept/modmap.txt" || true
+          echo "modmap lines: $(wc -l < "$BENCH_WORK/kept/modmap.txt")"
+          tar -C "$BENCH_WORK/out/cand/build" --exclude='*.bin' -czf "$BENCH_WORK/kept/c.tar.gz" .
       - uses: actions/upload-artifact@v4
         with:
           name: pace-${{ matrix.program }}-kept
