@@ -46,7 +46,7 @@ if [ -n "${PACE:-}" ] && [ "$program" = rest ]; then
   o=$BENCH_WORK/out/cand
   io=; [ "$PACE" = build ] || io=1
   [ -n "${LAB_BC:-}" ] && export SCRIPTC_CALLREUSE=1
-  SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
+  SCRIPTC_BYTECOPY=0 SCC_CLI=$(cli_of cand) INSTALL_ONLY=$io bash "$BENCH_DIR/harness/rest-build.sh" "$BACKEND" "$o" || exit 1
   v=$($BENCH_NODE -p "require('$BENCH_WORK/rest/node_modules/zapo-js/package.json').version")
   echo "ZAPO VERSION built: $v (wanted 1.14.0)"; [ "$v" = 1.14.0 ] || exit 1
   if [ "$PACE" = build ]; then
