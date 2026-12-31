@@ -168,6 +168,8 @@ function judge(w: Walk, fnName: string, self: string | null): Summary | string {
 
   const expr = (e: unknown): boolean => {
     if (!isNode(e)) return fail("a statement without an expression");
+    // the reuse pass's mark of a body that writes: the runtime's copy moves the same epoch (scr_bc_try)
+    if (e.kind === "libCall" && e["fn"] === "cr.mark") return true;
     if (e.kind === "call") return method(e["callee"] as string, e["args"] as unknown[]);
     if (e.kind !== "dynInvoke" || e["methodKey"] !== undefined) return fail(`it does ${e.kind}`);
     const name = e["method"] as string;
