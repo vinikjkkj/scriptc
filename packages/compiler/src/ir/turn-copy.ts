@@ -6,10 +6,10 @@
  * writers (ir/byte-copy.ts). Then `A[i] === A[i-P]` implies the same bytes, with no property of the element read. The index is used only to
  * read the element; a branch on a local the loop never assigns is allowed unread when that local is false, and turns the window off when true.
  * What the program decides at run time (scr_tc_find / scr_tc_keep): the element is a plain object and what the body reads from it are own data
- * members holding primitives, every writer the turn ran was vouched for, and any turn for which that is not so empties the window.
+ * members holding primitives or members no one has, every writer the turn ran was vouched for, and any turn for which that is not so empties the window.
  *
- * Off unless SCRIPTC_TURNCOPY is set (with SCRIPTC_BYTECOPY, which finds the writers): =1 copies, =audit runs every body and compares it
- * with the copy, =plant is audit with one byte of every record planted, =report prints the judgement and rewrites nothing. */
+ * On wherever the byte copy is (it finds the writers), for a loop the byte copy's entry test finds long enough; SCRIPTC_TURNCOPY=0 turns it
+ * off. =audit runs every body and compares it with the copy, =plant is audit with one byte of every record planted, =report prints the judgement. */
 import { PURE, lists, siteCall, summarize, type Node, type Summary, type Walk } from "./byte-copy.js";
 import type { IrExpr, IrFunction, IrLocal, IrModule, IrStmt, IrType, SrcLoc } from "./nodes.js";
 import { BOOL, DYN, F64, STRING, VOID } from "./nodes.js";
@@ -177,7 +177,7 @@ function stepWhy(loop: Extract<IrStmt, { kind: "for" }>, index: string, array: s
 }
 
 export function turnCopyJudge(w: Walk, shape: NonNullable<Summary["shape"]>, sites: IrStmt[], report: string[]): Turn[] {
-  const mode = process.env["SCRIPTC_TURNCOPY"];
+  const mode = process.env["SCRIPTC_TURNCOPY"] ?? "1";
   if (mode !== "1" && mode !== "audit" && mode !== "plant" && mode !== "report") return [];
   const turns: Turn[] = [];
   for (const fn of w.mod.functions) {
