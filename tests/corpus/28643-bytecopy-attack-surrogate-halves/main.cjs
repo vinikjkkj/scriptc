@@ -8,7 +8,6 @@ function param(v) {
   else if (typeof v === 'boolean') { v = v | 0; }
   return { value: v, byteLength, writer, isNull: v === null };
 }
-const P = Packet.prototype;
 function of(writer, value, byteLength) { return { value, byteLength, writer, isNull: false }; }
 function ser(all, packet) {
   for (let i = 0; i < all.length; i++) {
@@ -36,7 +35,7 @@ for (let i = 0; i < 45; i++) all.push(param(made[i % made.length]));
 const bare = [];
 for (let i = 0; i < 45; i++) bare.push({ value: made[i % made.length], byteLength: undefined, writer: Packet.prototype.writeLengthCodedUtf8String, isNull: false });
 const wide = [];
-for (let i = 0; i < 45; i++) { const s = made[i % made.length]; wide.push(of(P.writeLengthCodedUtf8String, s, s.length)); }
+for (let i = 0; i < 45; i++) { const s = made[i % made.length]; wide.push(of(Packet.prototype.writeLengthCodedUtf8String, s, s.length)); }
 for (let k = 0; k < 3; k++) {
   for (const list of [all, bare, wide]) {
     const packet = new Packet(Buffer.alloc(400, 0x50 + k));

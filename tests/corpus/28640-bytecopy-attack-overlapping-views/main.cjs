@@ -8,7 +8,6 @@ function param(v) {
   else if (typeof v === 'boolean') { v = v | 0; }
   return { value: v, byteLength, writer, isNull: v === null };
 }
-const P = Packet.prototype;
 function of(writer, value, byteLength) { return { value, byteLength, writer, isNull: false }; }
 function ser(all, packet) {
   for (let i = 0; i < all.length; i++) {

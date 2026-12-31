@@ -8,7 +8,6 @@ function param(v) {
   else if (typeof v === 'boolean') { v = v | 0; }
   return { value: v, byteLength, writer, isNull: v === null };
 }
-const P = Packet.prototype;
 function of(writer, value, byteLength) { return { value, byteLength, writer, isNull: false }; }
 function ser(all, packet) {
   for (let i = 0; i < all.length; i++) {
@@ -41,7 +40,7 @@ function rounds(all) {
     }
     t += d.offset + ' ' + d.buffer.toString('hex') + '\n';
     all[r] = param('r' + r);
-    all[r + 8] = of(P.writeInt16, r);
+    all[r + 8] = of(Packet.prototype.writeInt16, r);
   }
   return t;
 }

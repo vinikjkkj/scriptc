@@ -8,7 +8,6 @@ function param(v) {
   else if (typeof v === 'boolean') { v = v | 0; }
   return { value: v, byteLength, writer, isNull: v === null };
 }
-const P = Packet.prototype;
 function of(writer, value, byteLength) { return { value, byteLength, writer, isNull: false }; }
 function ser(all, packet) {
   for (let i = 0; i < all.length; i++) {
@@ -31,9 +30,9 @@ function hex(packet) { return packet.offset + ' ' + packet.buffer.toString('hex'
 
 const values = [0, -0, NaN, 1, 1.5, Infinity, -Infinity, 0.1 + 0.2, 0.3, 4294967296.5];
 const all = [];
-for (let i = 0; i < 80; i++) all.push(of(i % 2 ? P.writeDouble : P.writeFloat, values[(i >> 1) % 5 + (i < 40 ? 0 : 5)]));
+for (let i = 0; i < 80; i++) all.push(of(i % 2 ? Packet.prototype.writeDouble : Packet.prototype.writeFloat, values[(i >> 1) % 5 + (i < 40 ? 0 : 5)]));
 const zeros = [];
-for (let i = 0; i < 48; i++) zeros.push(of(P.writeDouble, [0, -0, 0, -0, NaN, -NaN][i % 6]));
+for (let i = 0; i < 48; i++) zeros.push(of(Packet.prototype.writeDouble, [0, -0, 0, -0, NaN, -NaN][i % 6]));
 const kinds = [];
 const k = [1, '1', true, 1n, 0, '0', false, 0n, -1n, '', null, undefined];
 for (let i = 0; i < 72; i++) kinds.push(param(k[i % k.length]));
