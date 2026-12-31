@@ -43,12 +43,10 @@ case "$step" in
     fi
     $BENCH_NODE "$BENCH_DIR/harness/marg.mjs" "${sizes//+/,}" "$MARG_PAIRS" "$store" "${arms[@]}" | tee -a "$BENCH_WORK/marg-$MARG_JOB.txt" ;;
   ledger)
-    store=${program#messaging-}; x=$BENCH_WORK/out/cand/$bin; chmod +x "$x"
-    mkdir -p "$BENCH_WORK/kept"; tar -C "$BENCH_WORK/kept" -xzf "$BENCH_WORK/c/c-cand.tar.gz"
-    cat "$BENCH_WORK"/log/*/*.log "$BENCH_WORK"/log/*.log 2>/dev/null | grep -a '^LABMOD' | sort -u > "$BENCH_WORK/modmap.txt" || true
-    echo "modmap lines: $(wc -l < "$BENCH_WORK/modmap.txt")"
-    $BENCH_NODE "$BENCH_DIR/harness/burstperf.mjs" "$x" "$BENCH_WORK/perf" "$store" 2000,5000 3 | tee "$BENCH_WORK/ledger.txt"
-    python3 "$BENCH_DIR/harness/ledger.py" "$BENCH_WORK/perf" "$BENCH_WORK/modmap.txt" "$BENCH_WORK/kept" 200 burst 2000 5000 | tee -a "$BENCH_WORK/ledger.txt" ;;
+    store=${program#messaging-}
+    $BENCH_NODE "$BENCH_DIR/harness/fecount.mjs"
+    $BENCH_NODE "$BENCH_DIR/harness/resetdb.mjs" "$store"
+    (cd "$TREE" && ZAPO_BENCH_STORE=$store ZAPO_BENCH_JSON=1 ZAPO_BENCH_MESSAGES=2000 ZAPO_BENCH_SCENARIOS=send_1to1 $BENCH_NODE --import tsx "packages/fake-server/bench-messaging-$store/messaging.bench.ts") | grep -a -E 'FECOUNT|phase' ;;
   extra)
     o=$BENCH_WORK/out/$side; x=$o/x-$kind.bin; mkdir -p "$o"
     if [ "$kind" = asan ]; then

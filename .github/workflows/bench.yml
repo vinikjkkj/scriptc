@@ -475,9 +475,9 @@ jobs:
           retention-days: 14
 
   ledger:
-    name: ledger ${{ matrix.program }}
-    needs: [plan, build]
-    if: ${{ false }}
+    name: count forEach ${{ matrix.program }}
+    needs: [plan]
+    if: ${{ inputs.split != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -548,24 +548,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
-      - name: Tools (perf)
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
-          sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-${{ matrix.program }}-cand-bin
-          path: bench-work/out/cand
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-${{ matrix.program }}-cand-c
-          path: bench-work/c
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-${{ matrix.program }}-cand-log
-          path: bench-work/log
-      - name: Burst ledger
+      - name: Count on Node
         working-directory: benchsrc
         env:
           WT_DIR: ${{ github.workspace }}/wt
@@ -574,19 +557,9 @@ jobs:
         run: |
           set -o pipefail
           bash tests/bench/harness/split.sh ledger "${{ matrix.program }}"
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: split-${{ matrix.program }}-ledger
-          path: |
-            bench-work/ledger.txt
-            bench-work/modmap.txt
-            bench-work/perf/*.script.gz
-          if-no-files-found: ignore
-          retention-days: 14
 
   reledger:
-    name: paced reledger
+    name: kept code of the forEach site
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -598,42 +571,14 @@ jobs:
           sparse-checkout: tests/bench/harness
       - uses: actions/download-artifact@v4
         with:
-          name: pace-messaging-mysql-kept
-          path: kept
-          run-id: 52959077538
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: pace-messaging-mysql-send-1000-perf-rep-*
-          path: reps
-          run-id: 52959077538
-          github-token: ${{ github.token }}
-      - name: Paced ledger
-        run: |
-          set -o pipefail
-          mkdir -p c && tar -C c -xzf kept/c.tar.gz
-          python3 tests/bench/harness/ledger.py reps kept/modmap.txt c 100 paced reps/*/
-          python3 tests/bench/harness/funcs.py reps kept/modmap.txt c 100 paced reps/*/
-      - uses: actions/download-artifact@v4
-        with:
-          name: split-messaging-mysql-ledger
-          path: burst
-          run-id: 52969253331
-          github-token: ${{ github.token }}
-      - uses: actions/download-artifact@v4
-        with:
           name: split-messaging-mysql-cand-c
           path: bc
           run-id: 52969253331
           github-token: ${{ github.token }}
-      - name: Burst ledger again, with the kernel split
+      - name: Dump
         run: |
-          set -o pipefail
           mkdir -p c2 && tar -C c2 -xzf bc/c-cand.tar.gz
-          find burst | head
-          p=$(dirname "$(find burst -name 'perf-cand-2000-1.script.gz')")
-          python3 tests/bench/harness/ledger.py "$p" "$(find burst -name modmap.txt)" c2 200 burst 2000 5000
-          python3 tests/bench/harness/funcs.py "$p" "$(find burst -name modmap.txt)" c2 200 burst 2000 5000
+          python3 tests/bench/harness/fedump.py c2
 
   table:
     name: MARGTAB ${{ matrix.program }}
