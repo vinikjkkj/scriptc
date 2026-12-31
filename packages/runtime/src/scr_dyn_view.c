@@ -390,17 +390,3 @@ static const ScrDynViewOps scr_dyn_view_impl = {
 };
 
 void scr_dyn_view_install(void) { scr_dyn_view_ops = &scr_dyn_view_impl; }
-
-/* LAB ONLY. d[idx] of a live view without a reference, NULL when it cannot be had so: it answers from its origin (the truth), a number,
- * boolean or string through `tmp`. */
-const ScrDyn *scr_dyn_view_borrow(const ScrDyn *d, size_t idx, ScrDyn *tmp) {
-  const ScrArr *o = dyn_view_origin(d);
-  if (o == NULL || idx >= o->len || (o->elem != SCR_ELEM_BOOL && scr_arr_slot_is_hole(o, idx))) return NULL;
-  switch (o->elem) {
-    case SCR_ELEM_F64: tmp->kind = SCR_DYN_NUM; tmp->v.num = scr_arr_nochk_f64(o, (double)idx); return tmp;
-    case SCR_ELEM_BOOL: tmp->kind = SCR_DYN_BOOL; tmp->v.b = scr_arr_nochk_bool(o, (double)idx); return tmp;
-    case SCR_ELEM_STR: tmp->kind = SCR_DYN_STR; tmp->v.str = (ScrStr *)(uintptr_t)o->data[idx]; return tmp;
-    case SCR_ELEM_REF: return o->elem_retain == &scr_dyn_retain_v ? (const ScrDyn *)(uintptr_t)o->data[idx] : NULL;
-    default: return NULL;
-  }
-}
