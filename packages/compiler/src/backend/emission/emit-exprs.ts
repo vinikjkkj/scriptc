@@ -4915,9 +4915,9 @@ export function emitExpr(E: CEmitter, e: IrExpr): Temp {
           case "tc.find":
             return finish(`scr_tc_find(${args.map((a) => a.name).join(", ")})`);
           case "tc.site":
-            return stmt(`scr_tc_site(${arg(0)})`);
+            return stmt(`scr_tc_reached(${arg(0)})`);
           case "tc.flush":
-            return stmt(`scr_tc_flush(${arg(0)})`);
+            return stmt(`scr_tc_empty(${arg(0)})`);
           case "tc.keep":
             return stmt(`scr_tc_keep(${args.map((a) => a.name).join(", ")})`);
           // The reuse of an earlier call result (ir/call-reuse.ts). Operands borrowed.

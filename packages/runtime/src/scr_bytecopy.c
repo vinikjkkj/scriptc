@@ -537,12 +537,12 @@ void scr_tc_keep(ScrDyn *win, ScrDyn *bc, ScrDyn *buf, ScrDyn *off, ScrStr *read
 }
 
 /* The body is about to reach its writer site. */
-void scr_tc_site(ScrDyn *win) {
+void scr_tc_reached(ScrDyn *win) {
   if (win->kind == SCR_DYN_ARR) tc_state(win)->asked = 1;
 }
 
 /* A turn that is not looked at or not recorded (a skipped branch is taken, a number is not one, the receiver is not the class): it may do
  * anything, so nothing from before it answers a later turn. */
-void scr_tc_flush(ScrDyn *win) {
+void scr_tc_empty(ScrDyn *win) {
   if (win->kind == SCR_DYN_ARR) tc_flush(tc_state(win));
 }
