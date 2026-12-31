@@ -7,6 +7,8 @@ const root = join(process.env.RUNNER_TEMP ?? "/tmp", "relcheck");
 const work = join(root, "corpus");
 mkdirSync(work, { recursive: true });
 cpSync("tests/fixtures", join(root, "fixtures"), { recursive: true });
+mkdirSync(join(work, "tests"), { recursive: true });
+cpSync("tests/fixtures", join(work, "tests", "fixtures"), { recursive: true });
 writeFileSync(join(work, "package.json"), '{ "type": "module" }\n');
 const run = (cmd, args, env = {}) => spawnSync(cmd, args, { cwd: work, encoding: "utf8", timeout: 600_000, env: { ...process.env, ...env } });
 for (const src of readFileSync(list, "utf8").split("\n").map((l) => l.trim()).filter(Boolean)) {

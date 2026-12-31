@@ -24,3 +24,11 @@ lab/rel/probes/k17-name-write.ts
 lab/rel/probes/k18-map-marker.ts
 lab/rel/probes/k19-spread-keys.ts
 lab/rel/probes/x01-sort.ts
+lab/rel/probes/e06-eval-dynamic.ts
+lab/rel/probes/e07-eval-dynamic-js.cjs
+lab/rel/probes/p01-proto-method-replaced.ts
+lab/rel/probes/p02-proto-method-replaced.cjs
+lab/rel/probes/p03-own-method-on-instance.ts
+lab/rel/probes/p04-own-method-on-instance.cjs
+lab/rel/probes/p05-buffer-proto-replaced.ts
+lab/rel/probes/p06-buffer-proto-replaced.cjs

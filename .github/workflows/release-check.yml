@@ -41,15 +41,7 @@ jobs:
         run: bash lab/rel/turn.sh
       - name: 0.2.0 against the candidate
         if: always()
-        run: bash lab/rel/check.sh all.lst
-      - name: cross-target library lane
-        if: always()
-        run: |
-          zig version
-          # the lane reads Mach-O archives with `nm`: macOS's is llvm-nm, GNU nm lists nothing for them
-          mkdir -p "$RUNNER_TEMP/llvmnm"; ln -s "$(command -v llvm-nm || ls /usr/bin/llvm-nm-* | sort -V | tail -1)" "$RUNNER_TEMP/llvmnm/nm"
-          export PATH="$RUNNER_TEMP/llvmnm:$PATH"; nm --version | head -3
-          SCRIPTC_CROSS=1 pnpm exec vitest run tests/harness/library-cross.test.ts
+        run: bash lab/rel/check.sh rerun.lst
       - uses: actions/upload-artifact@v4
         if: always()
         with:

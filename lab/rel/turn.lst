@@ -1,4 +1,5 @@
-tests/corpus/26600-crypto-mlkem-der-and-kem.ts
+tests/corpus/28630-turncopy-mysql2-loops-must-hit
+tests/corpus/28631-turncopy-mysql2-loops-fresh-records-between
+tests/corpus/28632-turncopy-mysql2-loops-periods-one-to-nine
+tests/corpus/28634-turncopy-record-without-a-member
 tests/corpus/28600-turncopy-element-is-the-packet
-tests/corpus/28601-turncopy-element-is-the-buffer
-tests/corpus/28602-turncopy-packed-numbers

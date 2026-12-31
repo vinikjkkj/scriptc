@@ -15,3 +15,5 @@ for b in c llvm; do for i in 1 2; do rm -rf "$R/repro$i"; mkdir -p "$R/repro$i";
 echo "== BASELINE: x86-64-v2 instructions in a program built by each"
 printf 'let s = 0; for (let i = 0; i < 100; i++) s += Math.floor(i / 7 + process.argv.length); console.log(s);\n' > "$R/fl.ts"
 for n in old new; do c=$old; [ $n = new ] && c=$new; node "$c" build "$R/fl.ts" -o "$R/fl-$n" >/dev/null 2>&1; echo "BASELINE $n roundsd=$(objdump -d "$R/fl-$n" | grep -c roundsd) popcnt=$(objdump -d "$R/fl-$n" | grep -c popcnt)"; done
+echo "== DIAGNOSTICS of the probes, candidate CLI, C, no flag"
+for f in lab/rel/probes/e0* lab/rel/probes/p0* tests/corpus/26732-* tests/corpus/27997-*; do rm -rf "$R/diag"; mkdir -p "$R/diag"; cp "$f" "$R/diag/"; mkdir -p "$R/diag/tests"; cp -r tests/fixtures "$R/diag/tests/"; node "$new" build "$R/diag/$(basename "$f")" -o "$R/diag/bin" > "$R/diag/log" 2>&1; echo "DIAG $(basename "$f") rc=$? $(grep -E 'SC[0-9]{4}' "$R/diag/log" | head -3 | tr '\n' ' ' | head -c 400)"; done
