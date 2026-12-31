@@ -1,7 +1,8 @@
 /* SCRIPTC_BYTECOPY (ir/byte-copy.ts): rows 28540-28569 answer as Node does with the piece on, the rows built to hit do hit (counted by running),
- * and the audit catches one planted wrong byte. */
+ * and the audit catches one planted wrong byte. Split by program into the parts byte-copy-NN.test.ts, as the call-reuse tests are, so that no
+ * one file holds up a CI shard. */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
@@ -29,8 +30,6 @@ const NOT_REWRITTEN = new Set([
 async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit" | "plant" | undefined) {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-"));
   const entry = join(corpus, row, "main.cjs");
-  const saved = process.env["SCRIPTC_CACHE_DIR"];
-  process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
   // undefined: as shipped, the variable unset
   if (mode !== undefined) process.env["SCRIPTC_BYTECOPY"] = mode;
   const binary = join(dir, exeName("m"));
@@ -39,8 +38,6 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
     if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   } finally {
     delete process.env["SCRIPTC_BYTECOPY"];
-    if (saved === undefined) delete process.env["SCRIPTC_CACHE_DIR"];
-    else process.env["SCRIPTC_CACHE_DIR"] = saved;
   }
   const stats = join(dir, "stats.txt");
   const ours = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats } });
@@ -56,8 +53,14 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
   return { ours, node, hit: Number(/ hit=(\d+)/.exec(line)?.[1] ?? 0), compared: Number(/ compared=(\d+)/.exec(line)?.[1] ?? 0) };
 }
 
-describe("byte copy", () => {
-  test("byte report", async () => {
+type Lane = "plain" | "linux";
+type Add = (program: string, name: string, fn: () => unknown, lane?: Lane) => void;
+type Cases = [string, (add: Add) => void];
+const BACKENDS = ["c", "llvm"] as const;
+const CONTROL = "28561-bytecopy-hit-padded-parameters";
+
+const rowCases: Cases = ["byte copy", (add) => {
+  add(CONTROL, "byte report", async () => {
     for (const row of ["28561-bytecopy-hit-padded-parameters", "28562-bytecopy-hit-hinted-numbers"]) {
       process.env["SCRIPTC_BYTECOPY"] = "report";
       const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-"));
@@ -66,32 +69,39 @@ describe("byte copy", () => {
       expect(r.ok).toBe(true);
     }
   });
-  test.each(rows.flatMap((row) => (["c", "llvm"] as const).map((b) => [row, b] as const)))("byte copy %s on %s", async (row, backend) => {
-    const { ours, node, hit } = await run(row, backend, undefined);
-    expect(ours.stdout).toBe(node.stdout);
-    expect(ours.status).toBe(node.status);
-    if (mustHit.test(row)) expect(hit).toBeGreaterThan(0);
-  });
-  test.each(["c", "llvm"] as const)("byte control: a rewritten row built with the piece off is red, %s", async (backend) => {
-    await expect(run("28561-bytecopy-hit-padded-parameters", backend, "0")).rejects.toThrow(/no counter line/);
-  });
-  test.each(["c", "llvm"] as const)("byte control: with the call reuse off the piece is off too, %s", async (backend) => {
-    process.env["SCRIPTC_CALLREUSE"] = "0";
-    try {
-      await expect(run("28561-bytecopy-hit-padded-parameters", backend, undefined)).rejects.toThrow(/no counter line/);
-    } finally {
-      delete process.env["SCRIPTC_CALLREUSE"];
+  for (const row of rows) {
+    for (const backend of BACKENDS) {
+      add(row, `byte copy ${row} on ${backend}`, async () => {
+        const { ours, node, hit } = await run(row, backend, undefined);
+        expect(ours.stdout).toBe(node.stdout);
+        expect(ours.status).toBe(node.status);
+        if (mustHit.test(row)) expect(hit).toBeGreaterThan(0);
+      });
+      if (!mustHit.test(row)) continue;
+      add(row, `byte audit ${row} on ${backend}`, async () => {
+        const clean = await run(row, backend, "audit");
+        expect(clean.ours.stdout).toBe(clean.node.stdout);
+        expect(clean.compared).toBeGreaterThan(0);
+        const planted = await run(row, backend, "plant");
+        expect(planted.ours.status).not.toBe(0);
+        expect(planted.ours.stderr).toContain("bytecopy audit");
+      });
     }
-  });
-  test.each((["c", "llvm"] as const).flatMap((b) => rows.filter((r) => mustHit.test(r)).map((r) => [r, b] as const)))("byte audit %s on %s", async (row, backend) => {
-    const clean = await run(row, backend, "audit");
-    expect(clean.ours.stdout).toBe(clean.node.stdout);
-    expect(clean.compared).toBeGreaterThan(0);
-    const planted = await run(row, backend, "plant");
-    expect(planted.ours.status).not.toBe(0);
-    expect(planted.ours.stderr).toContain("bytecopy audit");
-  });
-});
+  }
+  for (const backend of BACKENDS) {
+    add(CONTROL, `byte control: a rewritten row built with the piece off is red, ${backend}`, async () => {
+      await expect(run(CONTROL, backend, "0")).rejects.toThrow(/no counter line/);
+    });
+    add(CONTROL, `byte control: with the call reuse off the piece is off too, ${backend}`, async () => {
+      process.env["SCRIPTC_CALLREUSE"] = "0";
+      try {
+        await expect(run(CONTROL, backend, undefined)).rejects.toThrow(/no counter line/);
+      } finally {
+        delete process.env["SCRIPTC_CALLREUSE"];
+      }
+    });
+  }
+}];
 
 /* A name a writer resolves, changed four ways: the piece must print what the same build prints with it off. Node's output is printed beside, so
  * a door main itself ignores is seen. */
@@ -136,7 +146,6 @@ ${tail}`],
 ];
 async function printed(entry: string, backend: "c" | "llvm", mode: "0" | "1") {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-"));
-  process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
   process.env["SCRIPTC_BYTECOPY"] = mode;
   const binary = join(dir, exeName("m"));
   try {
@@ -144,7 +153,6 @@ async function printed(entry: string, backend: "c" | "llvm", mode: "0" | "1") {
     if (!r.ok) return `refused: ${r.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ")}`;
   } finally {
     delete process.env["SCRIPTC_BYTECOPY"];
-    delete process.env["SCRIPTC_CACHE_DIR"];
   }
   const stats = join(dir, "stats.txt");
   const o = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats } });
@@ -157,18 +165,22 @@ async function printed(entry: string, backend: "c" | "llvm", mode: "0" | "1") {
   }
   return `${o.status}\n${o.stdout}`;
 }
-describe("byte copy, names that change", () => {
-  test.each(changes.flatMap(([name, body]) => (["c", "llvm"] as const).map((b) => [name, b, body] as const)))("byte copy name %s on %s", async (_name, backend, body) => {
-    const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-name-"));
-    writeFileSync(join(dir, "packet.cjs"), packet);
-    writeFileSync(join(dir, "main.cjs"), loop + body);
-    const off = await printed(join(dir, "main.cjs"), backend, "0");
-    const on = await printed(join(dir, "main.cjs"), backend, "1");
-    const node = spawnSync(process.execPath, [join(dir, "main.cjs")], { encoding: "utf8" });
-    console.log(`${_name} ${backend}: off ${off === `${node.status}\n${node.stdout}` ? "prints Node's" : `differs from Node: ${off.slice(0, 300)}`}`);
-    expect(on).toBe(off);
-  });
-});
+const nameCases: Cases = ["byte copy, names that change", (add) => {
+  for (const [change, body] of changes) {
+    for (const backend of BACKENDS) {
+      add(change, `byte copy name ${change} on ${backend}`, async () => {
+        const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-name-"));
+        writeFileSync(join(dir, "packet.cjs"), packet);
+        writeFileSync(join(dir, "main.cjs"), loop + body);
+        const off = await printed(join(dir, "main.cjs"), backend, "0");
+        const on = await printed(join(dir, "main.cjs"), backend, "1");
+        const node = spawnSync(process.execPath, [join(dir, "main.cjs")], { encoding: "utf8" });
+        console.log(`${change} ${backend}: off ${off === `${node.status}\n${node.stdout}` ? "prints Node's" : `differs from Node: ${off.slice(0, 300)}`}`);
+        expect(on).toBe(off);
+      });
+    }
+  }
+}];
 
 /* Both passes in one program: the call reuse (the toParameter loop) and the byte copy (the loop that calls the writers). */
 const PARAMS = `'use strict';
@@ -286,12 +298,18 @@ const together: [string, string, boolean][] = [
   ["a-second-call-in-the-writer-loop-that-reuses", SECOND, false],
   ["a-getter-of-the-value-that-reuses", GETTER, false],
 ];
-async function paired(source: string, backend: "c" | "llvm", mode: "1" | "nobump", sanitize = false) {
+const built = new Map<string, Promise<string>>();
+function pairedBuild(source: string, backend: "c" | "llvm", mode: "1" | "nobump", sanitize: boolean): Promise<string> {
+  const key = JSON.stringify([source, backend, mode, sanitize]);
+  let dir = built.get(key);
+  if (dir === undefined) built.set(key, (dir = buildBoth(source, backend, mode, sanitize)));
+  return dir;
+}
+async function buildBoth(source: string, backend: "c" | "llvm", mode: "1" | "nobump", sanitize: boolean): Promise<string> {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-both-"));
   writeFileSync(join(dir, "packet.cjs"), packet);
   writeFileSync(join(dir, "params.cjs"), PARAMS);
   writeFileSync(join(dir, "main.cjs"), source);
-  process.env["SCRIPTC_CACHE_DIR"] = join(dir, "cache");
   process.env["SCRIPTC_BYTECOPY"] = mode;
   process.env["SCRIPTC_CALLREUSE"] = "1";
   process.env["SCRIPTC_CALLREUSE_MIN"] = "0";
@@ -300,12 +318,18 @@ async function paired(source: string, backend: "c" | "llvm", mode: "1" | "nobump
     const r = await compile(join(dir, "main.cjs"), { outPath: binary, outDir: dir, backend, sanitize });
     if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   } finally {
-    delete process.env["SCRIPTC_CACHE_DIR"];
     delete process.env["SCRIPTC_BYTECOPY"];
     delete process.env["SCRIPTC_CALLREUSE"];
     delete process.env["SCRIPTC_CALLREUSE_MIN"];
   }
+  return dir;
+}
+async function paired(source: string, backend: "c" | "llvm", mode: "1" | "nobump", sanitize = false) {
+  const dir = await pairedBuild(source, backend, mode, sanitize);
+  const binary = join(dir, exeName("m"));
+  // a build is read by more than one test: its counter file starts empty each time
   const stats = join(dir, "stats.txt");
+  rmSync(stats, { force: true });
   const own = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats, SCRIPTC_CALLREUSE_STATS: "1" } });
   const node = spawnSync(process.execPath, [join(dir, "main.cjs")], { encoding: "utf8" });
   expect(node.status).toBe(0);
@@ -317,25 +341,52 @@ async function paired(source: string, backend: "c" | "llvm", mode: "1" | "nobump
   console.log(`BOTH ${backend}${sanitize ? " san" : ""} ${mode}: ${JSON.stringify(got)}`);
   return got;
 }
-describe("byte copy beside the call reuse", () => {
-  test.each(together.flatMap(([name, source, refuses]) => (["c", "llvm"] as const).map((b) => [name, b, source, refuses] as const)))("byte copy both %s on %s", async (name, backend, source, refuses) => {
-    const got = await paired(source, backend, "1");
-    expect(got.same).toBe(true);
-    // a getter is no data slot: whether the turn is copied is the runtime's choice, the output is what is held
-    if (!name.includes("getter")) expect(got.hit).toBeGreaterThan(0);
-    expect(got.reused).toBeGreaterThan(0);
-    if (refuses) expect(got.unknown).toBeGreaterThan(0);
-  });
-  test.runIf(process.platform === "linux").each(together.flatMap(([name, source]) => (["c", "llvm"] as const).map((b) => [name, b, source] as const)))("byte copy both %s on %s, sanitized", async (name, backend, source) => {
-    const got = await paired(source, backend, "1", true);
-    expect(got.same).toBe(true);
-    if (!name.includes("getter")) expect(got.hit).toBeGreaterThan(0);
-  });
-  // the control of the epoch a copy moves: without it the counter is lower; whether the program can tell is printed
-  test.each(together.filter(([name]) => !name.includes("getter")).flatMap(([name, source]) => (["c", "llvm"] as const).map((b) => [name, b, source] as const)))("byte copy both, %s on %s: the epoch count is lower without the bump (no control of the output)", async (name, backend, source) => {
-    const moved = await paired(source, backend, "1");
-    const still = await paired(source, backend, "nobump");
-    expect(still.epoch).toBeLessThan(moved.epoch);
-    console.log(`NOBUMP ${name} ${backend}: ${still.same ? "prints Node's" : "differs from Node"}, reused ${still.reused} against ${moved.reused}`);
-  });
-});
+const bothCases: Cases = ["byte copy beside the call reuse", (add) => {
+  for (const [name, source, refuses] of together) {
+    for (const backend of BACKENDS) {
+      add(name, `byte copy both ${name} on ${backend}`, async () => {
+        const got = await paired(source, backend, "1");
+        expect(got.same).toBe(true);
+        // a getter is no data slot: whether the turn is copied is the runtime's choice, the output is what is held
+        if (!name.includes("getter")) expect(got.hit).toBeGreaterThan(0);
+        expect(got.reused).toBeGreaterThan(0);
+        if (refuses) expect(got.unknown).toBeGreaterThan(0);
+      });
+      add(name, `byte copy both ${name} on ${backend}, sanitized`, async () => {
+        const got = await paired(source, backend, "1", true);
+        expect(got.same).toBe(true);
+        if (!name.includes("getter")) expect(got.hit).toBeGreaterThan(0);
+      }, "linux");
+      // the control of the epoch a copy moves: without it the counter is lower; whether the program can tell is printed
+      if (name.includes("getter")) continue;
+      add(name, `byte copy both, ${name} on ${backend}: the epoch count is lower without the bump (no control of the output)`, async () => {
+        const moved = await paired(source, backend, "1");
+        const still = await paired(source, backend, "nobump");
+        expect(still.epoch).toBeLessThan(moved.epoch);
+        console.log(`NOBUMP ${name} ${backend}: ${still.same ? "prints Node's" : "differs from Node"}, reused ${still.reused} against ${moved.reused}`);
+      });
+    }
+  }
+}];
+
+/* One part of `parts`: the programs are dealt out in the order of their names. */
+export function defineByteCopySuite(part: number, parts: number): void {
+  const all = [rowCases, nameCases, bothCases];
+  const programs = new Set<string>();
+  for (const [, body] of all) body((program) => programs.add(program));
+  const mine = new Set([...programs].sort().filter((_, i) => i % parts === part - 1));
+  for (const [title, body] of all) {
+    const selected: [string, () => unknown, Lane][] = [];
+    body((program, name, fn, lane = "plain") => {
+      if (mine.has(program)) selected.push([name, fn, lane]);
+    });
+    if (selected.length === 0) continue;
+    describe(title, () => {
+      for (const [name, fn, lane] of selected) {
+        test.runIf(lane === "plain" || process.platform === "linux")(name, async () => {
+          await fn();
+        });
+      }
+    });
+  }
+}

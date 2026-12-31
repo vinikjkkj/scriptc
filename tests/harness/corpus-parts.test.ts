@@ -55,3 +55,15 @@ describe("call reuse part entry files", () => {
     expect(files.length).toBeGreaterThan(0);
   });
 });
+
+// the byte-copy tests are dealt out the same way
+describe("byte copy part entry files", () => {
+  test("byte-copy: the parts on disk are exactly 1..N", () => {
+    const harness = import.meta.dirname;
+    const files = readdirSync(harness).filter((f) => /^byte-copy-\d+\.test\.ts$/.test(f));
+    const calls = files.map((f) => /defineByteCopySuite\((\d+),\s*(\d+)\)/.exec(readFileSync(join(harness, f), "utf8")));
+    expect(calls.map((m) => Number(m?.[2]))).toEqual(files.map(() => files.length));
+    expect(calls.map((m) => Number(m?.[1])).sort((a, b) => a - b)).toEqual(Array.from({ length: files.length }, (_, i) => i + 1));
+    expect(files.length).toBeGreaterThan(0);
+  });
+});
