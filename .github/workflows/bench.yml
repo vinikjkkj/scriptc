@@ -578,7 +578,10 @@ jobs:
         if: always()
         with:
           name: split-${{ matrix.program }}-ledger
-          path: bench-work/ledger.txt
+          path: |
+            bench-work/ledger.txt
+            bench-work/modmap.txt
+            bench-work/perf/*.script.gz
           if-no-files-found: ignore
           retention-days: 14
 

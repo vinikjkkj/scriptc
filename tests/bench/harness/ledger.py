@@ -53,6 +53,7 @@ def srcfile(name,seen=()):
             if r: return r
     return None
 def nodefile(f,name):
+    f=re.sub(r'^.*?/(bench-work/app/tree|wt)/','',f)
     if name=='toPacket' or re.search(r'mysql2/lib/packets/(execute|typed_parameter|encode_parameter)\.js',f): return 'toPacket'
     if 'mysql2/' in f:
         return 'myr' if re.search(r'parsers/|packet_parser|column_definition|resultset_header|packets/packet\.js',f) else 'myc'
@@ -61,7 +62,7 @@ def nodefile(f,name):
     if 'spec/proto' in f or 'protobuf' in f or 'signal/session/encoding' in f or 'util/protoscan' in f: return 'proto'
     if re.search(r'crypto/|/locks/|SharedExclusiveGate|StoreLock|signal/session/Signal',f): return 'sigc'
     if re.search(r'transport/(binary|noise|keepalive|stream|Wa|node/(WaNode|query))',f): return 'wire'
-    if re.search(r'bench-messaging|/bench[^/]*/|fake-server',f): return 'bench'
+    if re.search(r'bench-messaging|fake-server',f): return 'bench'
     return 'pipe'
 GC=r'scr_collect_cycles|scr_cycle_collect|scr_cyc_pr_|scr_scan_black|_visit_fn|_trace$|^sc_rtrace_|^sc_trace_|scr_mark_gray|scr_cyc_mg_'
 UNH=C.Counter()
