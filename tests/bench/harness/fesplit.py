@@ -5,7 +5,7 @@ exec(src[:src.index('SYS=C.defaultdict')])
 BODY=('fn_i4awza_0','sc_dfk_8rb29q')
 def part(s):
     names=[x[0] for x in s]
-    e=next((i for i,n in enumerate(names) if 'm450_BaseConnection_execute_x25_0_x25_ns' in n and n.endswith('$b')),None)
+    e=next((i for i,n in enumerate(names) if 'm450_BaseConnection_execute_x25_0_x25_ns' in n),None)
     if e is None or e==0 or names[e-1]!='scr_dyn_invoke': return None
     inner=names[:e-1]
     cb=any(n=='dyn_call_cb' for n in inner)
