@@ -1,0 +1,76 @@
+/* Lab only: programs written to make the byte copy of a period (ir/byte-copy.ts) print something Node does not. Each runs with the piece off,
+ * as shipped and under its audit, on C and LLVM, plain and (Linux) sanitized; the counter line says whether a copy happened. */
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
+import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { describe, expect, test } from "vitest";
+import { compile } from "@scriptc/compiler";
+import { exeName } from "./exe.js";
+
+const repoRoot = join(import.meta.dirname, "../..");
+const corpus = join(repoRoot, "tests/corpus");
+const cacheDir = join(repoRoot, "node_modules/.cache/scriptc-tests");
+const rows = readdirSync(corpus).filter((f) => /^286[45]\d-bytecopy-attack/.test(f)).sort();
+
+async function run(row: string, backend: "c" | "llvm", mode: "0" | "audit" | undefined, sanitize: boolean) {
+  const dir = join(cacheDir, `vlbytes-${backend}-${mode}-${sanitize}-${row}`);
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  const set: Record<string, string | undefined> = { SCRIPTC_BYTECOPY: mode, SCRIPTC_CALLREUSE: undefined, SCRIPTC_RC_AUDIT: sanitize ? "1" : undefined };
+  const prev = Object.fromEntries(Object.keys(set).map((k) => [k, process.env[k]]));
+  const apply = (v: Record<string, string | undefined>) => {
+    for (const [k, x] of Object.entries(v)) {
+      if (x === undefined) delete process.env[k];
+      else process.env[k] = x;
+    }
+  };
+  apply(set);
+  try {
+    const result = await compile(join(corpus, row, "main.cjs"), { outPath: join(dir, exeName("program")), outDir: dir, backend, sanitize });
+    if (!result.ok) return { stdout: "", stderr: result.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" "), status: null, line: "REFUSED" };
+    const stats = join(dir, "stats.txt");
+    const native = spawnSync(result.binaryPath, [], { encoding: "utf8", timeout: 60_000, env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats } });
+    let line = "no site";
+    try {
+      line = readFileSync(stats, "utf8").trim().split("\n").at(-1) ?? line;
+    } catch {}
+    return { stdout: native.stdout, stderr: native.stderr, status: native.status, line };
+  } finally {
+    apply(prev);
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+const first = (a: string, b: string) => {
+  const [x, y] = [a.split("\n"), b.split("\n")];
+  for (let l = 0; l < Math.max(x.length, y.length); l++) {
+    if (x[l] === y[l]) continue;
+    const [p, q] = [x[l] ?? "", y[l] ?? ""];
+    let i = 0;
+    while (i < p.length && p[i] === q[i]) i++;
+    return `line ${l + 1} col ${i}: node ...${p.slice(Math.max(0, i - 30), i + 60)} | ours ...${q.slice(Math.max(0, i - 30), i + 60)}`;
+  }
+  return "";
+};
+
+const lanes = rows.flatMap((r) => (["c", "llvm"] as const).flatMap((b) => (process.platform === "linux" ? [false, true] : [false]).map((s) => [r, b, s] as const)));
+
+describe("vlbytes", () => {
+  test.each(lanes)("vlbytes %s %s san=%s", async (row, backend, sanitize) => {
+    const node = spawnSync(process.execPath, [join(corpus, row, "main.cjs")], { encoding: "utf8" }).stdout;
+    const bad: string[] = [];
+    for (const mode of ["0", undefined, "audit"] as const) {
+      if (sanitize && mode === "audit") continue;
+      const got = await run(row, backend, mode, sanitize);
+      const name = `VLB ${row.slice(0, 5)} ${backend} ${sanitize ? "san" : "plain"} ${mode === "0" ? "off" : (mode ?? "on")}`;
+      const complained = /bytecopy audit|AddressSanitizer|RC audit(?! skipped)/.test(got.stderr);
+      console.log(`${name} status=${got.status} same=${got.stdout === node}${complained ? " COMPLAINED" : ""} ${got.line.replace("scriptc bytecopy: ", "")}`);
+      if (got.status !== 0 || got.stdout !== node || complained) {
+        console.log(`${name} DIFF ${first(node, got.stdout)} ERR ${got.stderr.slice(0, 500).replaceAll("\n", " / ")}`);
+        bad.push(name);
+      }
+    }
+    expect(bad).toEqual([]);
+  }, 900_000);
+});
