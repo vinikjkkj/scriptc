@@ -59,7 +59,8 @@ static void bc_unknown(const void *fn) {
 }
 
 static void bc_stats(void) {
-  FILE *o = strchr(bc_stats_to, '/') == NULL ? stderr : fopen(bc_stats_to, "a");
+  /* a path holds a separator of either kind: a Windows one may have no '/' at all */
+  FILE *o = strpbrk(bc_stats_to, "/\\") == NULL ? stderr : fopen(bc_stats_to, "a");
   if (o == NULL) return;
   fprintf(o, "scriptc bytecopy: try=%llu hit=%llu keep=%llu off=%llu compared=%llu state=%zu", bc_n_try, bc_n_hit, bc_n_keep, bc_n_off, bc_n_compared, sizeof(BcState));
   for (int i = 0; i < BC_REASONS; i++) fprintf(o, " %s=%llu", bc_reason[i], bc_no[i]);
