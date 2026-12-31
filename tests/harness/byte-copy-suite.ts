@@ -55,7 +55,7 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
   try {
     line = readFileSync(stats, "utf8").trim();
   } catch {}
-  console.log(`${row} ${backend} ${mode}: ${line || "no site"}`);
+  console.log(`${row} ${backend} ${mode}: ${line || `no site status=${ours.status} signal=${ours.signal} same=${ours.stdout === node.stdout} err=${ours.stderr.slice(-900)} out=${ours.stdout.slice(-300)}`}`);
   if (NOT_REWRITTEN.has(row)) expect(line, `${row} is listed as not rewritten and printed a counter line`).toBe("");
   // a planted byte ends the run at its first copy, before the line is written
   else if (mode !== "plant") expect(line, `${row}: no counter line`).not.toBe("");
