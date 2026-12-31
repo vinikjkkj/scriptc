@@ -41,7 +41,7 @@ jobs:
         run: bash lab/rel/turn.sh
       - name: 0.2.0 against the candidate
         if: always()
-        run: bash lab/rel/check.sh rerun.lst
+        run: bash lab/rel/check.sh https.lst
       - uses: actions/upload-artifact@v4
         if: always()
         with:
