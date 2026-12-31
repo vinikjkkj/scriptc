@@ -1,4 +1,4 @@
-/* SCRIPTC_BYTECOPY (ir/byte-copy.ts): rows 28540-28569 answer as Node does with the piece on, the rows built to hit do hit (counted by running),
+/* SCRIPTC_BYTECOPY (ir/byte-copy.ts): rows 28540-28572 answer as Node does with the piece on, the rows built to hit do hit (counted by running),
  * and the audit catches one planted wrong byte. Split by program into the parts byte-copy-NN.test.ts, as the call-reuse tests are, so that no
  * one file holds up a CI shard. */
 import { spawnSync } from "node:child_process";
@@ -10,7 +10,14 @@ import { compile } from "@scriptc/compiler";
 import { exeName } from "./exe.js";
 
 const corpus = join(import.meta.dirname, "../corpus");
-const rows = readdirSync(corpus).filter((f) => /^285[46]\d-bytecopy-/.test(f));
+const rows = readdirSync(corpus).filter((f) => /^285[4-7]\d-bytecopy-/.test(f));
+/* Built at the shipped minimum of turns, what each row's counter line has to show. Every other row is built with the minimum at 0, so that the
+ * short loops it is written with are copied too. */
+const atShipped: Record<string, RegExp> = {
+  "28570-bytecopy-one-turn-below-the-minimum": /try=0 hit=0 .* short=[1-9]/,
+  "28571-bytecopy-at-the-minimum": /try=[1-9]\d* hit=[1-9]\d* .* short=0 /,
+  "28572-bytecopy-a-proxy-as-the-list": /try=0 hit=0 .* short=[1-9]/,
+};
 const mustHit = /^2856[1239]-/;
 
 /* The programs the piece rewrites nothing in: they link none of the runtime and print no counter line. Any other program must print one,
@@ -32,12 +39,14 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
   const entry = join(corpus, row, "main.cjs");
   // undefined: as shipped, the variable unset
   if (mode !== undefined) process.env["SCRIPTC_BYTECOPY"] = mode;
+  if (atShipped[row] === undefined) process.env["SCRIPTC_BYTECOPY_MIN"] = "0";
   const binary = join(dir, exeName("m"));
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend });
     if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message}`).join("\n"));
   } finally {
     delete process.env["SCRIPTC_BYTECOPY"];
+    delete process.env["SCRIPTC_BYTECOPY_MIN"];
   }
   const stats = join(dir, "stats.txt");
   const ours = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats } });
@@ -50,6 +59,7 @@ async function run(row: string, backend: "c" | "llvm", mode: "0" | "1" | "audit"
   if (NOT_REWRITTEN.has(row)) expect(line, `${row} is listed as not rewritten and printed a counter line`).toBe("");
   // a planted byte ends the run at its first copy, before the line is written
   else if (mode !== "plant") expect(line, `${row}: no counter line`).not.toBe("");
+  if (mode === undefined && atShipped[row] !== undefined) expect(line.split("\n").at(-1)).toMatch(atShipped[row]);
   return { ours, node, hit: Number(/ hit=(\d+)/.exec(line)?.[1] ?? 0), compared: Number(/ compared=(\d+)/.exec(line)?.[1] ?? 0) };
 }
 
@@ -147,12 +157,14 @@ ${tail}`],
 async function printed(entry: string, backend: "c" | "llvm", mode: "0" | "1") {
   const dir = mkdtempSync(join(tmpdir(), "scriptc-bytecopy-"));
   process.env["SCRIPTC_BYTECOPY"] = mode;
+  process.env["SCRIPTC_BYTECOPY_MIN"] = "0";
   const binary = join(dir, exeName("m"));
   try {
     const r = await compile(entry, { outPath: binary, outDir: dir, backend });
     if (!r.ok) return `refused: ${r.diagnostics.map((d) => `${d.code}: ${d.message}`).join(" | ")}`;
   } finally {
     delete process.env["SCRIPTC_BYTECOPY"];
+    delete process.env["SCRIPTC_BYTECOPY_MIN"];
   }
   const stats = join(dir, "stats.txt");
   const o = spawnSync(binary, [], { encoding: "utf8", env: { ...process.env, SCRIPTC_BYTECOPY_STATS: stats } });
@@ -313,6 +325,7 @@ async function buildBoth(source: string, backend: "c" | "llvm", mode: "1" | "nob
   process.env["SCRIPTC_BYTECOPY"] = mode;
   process.env["SCRIPTC_CALLREUSE"] = "1";
   process.env["SCRIPTC_CALLREUSE_MIN"] = "0";
+  process.env["SCRIPTC_BYTECOPY_MIN"] = "0";
   const binary = join(dir, exeName("m"));
   try {
     const r = await compile(join(dir, "main.cjs"), { outPath: binary, outDir: dir, backend, sanitize });
@@ -321,6 +334,7 @@ async function buildBoth(source: string, backend: "c" | "llvm", mode: "1" | "nob
     delete process.env["SCRIPTC_BYTECOPY"];
     delete process.env["SCRIPTC_CALLREUSE"];
     delete process.env["SCRIPTC_CALLREUSE_MIN"];
+    delete process.env["SCRIPTC_BYTECOPY_MIN"];
   }
   return dir;
 }

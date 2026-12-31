@@ -22822,6 +22822,27 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28570-bytecopy-one-turn-below-the-minimum/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28570-bytecopy-one-turn-below-the-minimum/packet.cjs",
+    "<repo>/tests/corpus/28570-bytecopy-one-turn-below-the-minimum/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28571-bytecopy-at-the-minimum/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28571-bytecopy-at-the-minimum/packet.cjs",
+    "<repo>/tests/corpus/28571-bytecopy-at-the-minimum/main.cjs"
+   ],
+   "diags": []
+  },
+  "<repo>/tests/corpus/28572-bytecopy-a-proxy-as-the-list/main.cjs": {
+   "order": [
+    "<repo>/tests/corpus/28572-bytecopy-a-proxy-as-the-list/packet.cjs",
+    "<repo>/tests/corpus/28572-bytecopy-a-proxy-as-the-list/main.cjs"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js": {
    "order": [
     "<repo>/tests/corpus/2861-the-pre-declaration-window-of-a-module-binding.js"
