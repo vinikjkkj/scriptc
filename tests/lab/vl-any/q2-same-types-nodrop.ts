@@ -1,0 +1,6 @@
+interface Row { a: string; b: number; d: number }
+class Box { a: string = "x"; b = 1; d = 4 }
+function open() { const box = new Box(); return { held: box, view: box as Row }; }
+const w = open(); const v: Row = w.view; v.a = "direct"; w.held.b = 9;
+console.log(v.a, w.held.a, v.b);
+console.log(v);
