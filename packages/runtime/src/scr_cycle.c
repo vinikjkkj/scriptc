@@ -2548,10 +2548,252 @@ static unsigned long long scr_cyc_freed_total = 0;
 static void scr_cyc_freed_report(void) { fprintf(stderr, "cycfreed %llu\n", scr_cyc_freed_total); }
 #endif
 
+/* LAB (viewlayout): what of a pass lies only behind a node that a live socket or an armed timer holds. Read only: it walks with its own
+ * visited set before the pass, and changes no header. SCR_CYCSIM=<every Nth pass>; SCR_CYCSIM_V=1 prints a line a sampled pass. */
+#include <time.h>
+extern void scr_lab_sock_roots(ScrTraceVisit visit, void *ctx) __attribute__((weak));
+extern void scr_lab_timer_roots(ScrTraceVisit visit, void *ctx) __attribute__((weak));
+#define LS_D 6
+typedef struct { void **k; uint32_t *v; size_t cap, n; } LsMap;
+static void ls_clear(LsMap *m) { if (m->k) memset(m->k, 0, m->cap * sizeof *m->k); m->n = 0; }
+static size_t ls_slot(const LsMap *m, void *p) {
+  size_t i = (size_t)(((uintptr_t)p >> 4) * 11400714819323198485ull) & (m->cap - 1);
+  while (m->k[i] != NULL && m->k[i] != p) i = (i + 1) & (m->cap - 1);
+  return i;
+}
+static int ls_add(LsMap *m, void *p, uint32_t val) {
+  if (m->n * 2 >= m->cap) {
+    LsMap g = {NULL, NULL, m->cap ? m->cap * 2 : 1u << 12, 0};
+    g.k = calloc(g.cap, sizeof *g.k);
+    g.v = malloc(g.cap * sizeof *g.v);
+    for (size_t i = 0; i < m->cap; i++)
+      if (m->k[i]) { size_t s = ls_slot(&g, m->k[i]); g.k[s] = m->k[i]; g.v[s] = m->v[i]; g.n++; }
+    free(m->k);
+    free(m->v);
+    *m = g;
+  }
+  size_t s = ls_slot(m, p);
+  if (m->k[s]) return 0;
+  m->k[s] = p;
+  m->v[s] = val;
+  m->n++;
+  return 1;
+}
+static int ls_get(const LsMap *m, void *p, uint32_t *val) {
+  if (!m->cap) return 0;
+  size_t s = ls_slot(m, p);
+  if (!m->k[s]) return 0;
+  *val = m->v[s];
+  return 1;
+}
+typedef struct { void **p; size_t n, cap; } LsList;
+static void ls_push(LsList *l, void *p) {
+  if (l->n == l->cap) { l->cap = l->cap ? l->cap * 2 : 1024; l->p = realloc(l->p, l->cap * sizeof *l->p); }
+  l->p[l->n++] = p;
+}
+static LsMap ls_seen, ls_held;
+static LsList ls_q, ls_order, ls_heldq;
+static size_t ls_deg;
+static void ls_visit(void *child, void *ctx) {
+  (void)ctx;
+  if (SCR_CYC_SKIP(child)) return;
+  ls_deg++;
+  if (ls_add(&ls_seen, child, 0)) ls_push(&ls_q, child);
+}
+static uint32_t ls_depth;
+static void ls_held_visit(void *child, void *ctx) {
+  (void)ctx;
+  if (SCR_CYC_SKIP(child)) return;
+  if (ls_add(&ls_held, child, ls_depth)) ls_push(&ls_heldq, child);
+}
+static void ls_trace(void *o) { scr_cyc_trace_call(scr_cyc_hdr(o), o, ls_visit, NULL); }
+/* nodes reached from ls_q on, not looking behind `one` nor behind a node held at depth <= dmax (0: none) */
+static void ls_drain(size_t from, void *one, uint32_t dmax) {
+  for (size_t h = from; h < ls_q.n; h++) {
+    void *o = ls_q.p[h];
+    uint32_t d;
+    if (o == one) continue;
+    if (dmax && ls_get(&ls_held, o, &d) && d <= dmax) continue;
+    ls_trace(o);
+  }
+}
+static size_t ls_walk(void *one, uint32_t dmax) {
+  ls_clear(&ls_seen);
+  ls_q.n = 0;
+  for (size_t i = 0; i < scr_nroots; i++) {
+    void *o = scr_roots[i];
+    if (scr_cyc_hdr(o)->color == SCR_CYC_PURPLE && ls_add(&ls_seen, o, 0)) ls_push(&ls_q, o);
+  }
+  ls_drain(0, one, dmax);
+  return ls_q.n;
+}
+static const char *ls_name(void *o) {
+  static char b[160];
+  const ScrCycHdr *h = scr_cyc_hdr(o);
+  const uint32_t k = scr_cyc_kind(h);
+  if (h->kind_lo == SCR_CYC_KIND_DYN) {
+    const ScrDyn *d = (const ScrDyn *)o;
+    if (d->kind == SCR_DYN_OBJ) {
+      size_t n = (size_t)snprintf(b, sizeof b, "obj{");
+      for (size_t i = 0; i < d->v.obj.len && i < 6 && n < 120; i++) n += (size_t)snprintf(b + n, sizeof b - n, "%.*s,", (int)d->v.obj.entries[i].key_len, d->v.obj.entries[i].key);
+      snprintf(b + n, sizeof b - n, "}");
+    } else if (d->kind == SCR_DYN_ARR) snprintf(b, sizeof b, "dynarr");
+    else if (d->kind == SCR_DYN_FUNC) snprintf(b, sizeof b, "dynfunc@%lx", (unsigned long)(uintptr_t)scr_dyn_fn_clo(d)->fn);
+    else snprintf(b, sizeof b, "dynkind%d", (int)d->kind);
+  } else if (k == SCR_CYC_KIND_CLOSURE) snprintf(b, sizeof b, "closure@%lx", (unsigned long)(uintptr_t)((const ScrClosure *)o)->fn);
+  else if (k == SCR_CYC_KIND_BOX) snprintf(b, sizeof b, "box");
+  else if (k == SCR_CYC_KIND_UNION) snprintf(b, sizeof b, "union");
+  else snprintf(b, sizeof b, "trace@%lx", (unsigned long)(uintptr_t)scr_cyc_trace_of(h));
+  return b;
+}
+typedef struct { char name[160]; double a, b; } LsRow;
+static LsRow ls_best[256], ls_rest[256];
+static size_t ls_nbest, ls_nrest;
+static void ls_note(LsRow *t, size_t *n, const char *name, double a, double b) {
+  size_t i = 0;
+  while (i < *n && strcmp(t[i].name, name) != 0) i++;
+  if (i == *n) {
+    if (*n == 256) return;
+    snprintf(t[i].name, sizeof t[i].name, "%s", name);
+    t[i].a = t[i].b = 0;
+    (*n)++;
+  }
+  t[i].a += a;
+  t[i].b += b;
+}
+static long ls_every = -1;
+static int ls_verbose;
+static unsigned long long ls_passes, ls_visits, ls_ns, ls_samples, ls_freed;
+static double ls_V, ls_Vd[LS_D + 1], ls_bestcut, ls_held_ns, ls_heldn, ls_roots;
+static uint64_t ls_now(void) {
+  struct timespec t;
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000ull + (uint64_t)t.tv_nsec;
+}
+static void ls_report(void) {
+  fprintf(stderr, "CYCSIM anchor=%lx\n", (unsigned long)(uintptr_t)&scr_collect_cycles);
+  fprintf(stderr, "CYCSIM total passes=%llu visits=%llu ns=%llu freed=%llu samples=%llu\n", ls_passes, ls_visits, ls_ns, ls_freed, ls_samples);
+  if (!ls_samples) return;
+  fprintf(stderr, "CYCSIM sample roots=%.0f V=%.0f held=%.0f heldwalk_ns=%.0f bestsingle=%.4f", ls_roots / ls_samples, ls_V / ls_samples, ls_heldn / ls_samples, ls_held_ns / ls_samples, ls_bestcut / (ls_V ? ls_V : 1));
+  for (int d = 1; d <= LS_D; d++) fprintf(stderr, " cut%d=%.4f", d, 1.0 - ls_Vd[d] / (ls_V ? ls_V : 1));
+  fputc('\n', stderr);
+  for (int pass = 0; pass < 2; pass++) {
+    LsRow *t = pass ? ls_rest : ls_best;
+    const size_t n = pass ? ls_nrest : ls_nbest;
+    for (int r = 0; r < 12; r++) {
+      size_t m = n;
+      for (size_t i = 0; i < n; i++)
+        if (t[i].a > 0 && (m == n || t[i].a > t[m].a)) m = i;
+      if (m == n) break;
+      if (pass) fprintf(stderr, "CYCSIM remaining nodes=%.0f roots=%.0f starts-at %s\n", t[m].a / ls_samples, t[m].b / ls_samples, t[m].name);
+      else fprintf(stderr, "CYCSIM bestpin cut_per_sample=%.0f samples_best=%.0f %s\n", t[m].a / ls_samples, t[m].b, t[m].name);
+      t[m].a = -t[m].a;
+    }
+  }
+}
+static void ls_sample(void) {
+  const uint64_t t0 = ls_now();
+  ls_clear(&ls_held);
+  ls_heldq.n = 0;
+  ls_depth = 1;
+  if (scr_lab_sock_roots) scr_lab_sock_roots(ls_held_visit, NULL);
+  if (scr_lab_timer_roots) scr_lab_timer_roots(ls_held_visit, NULL);
+  for (size_t h = 0; h < ls_heldq.n; h++) {
+    void *o = ls_heldq.p[h];
+    uint32_t d = 0;
+    ls_get(&ls_held, o, &d);
+    if (d >= LS_D) continue;
+    ls_depth = d + 1;
+    scr_cyc_trace_call(scr_cyc_hdr(o), o, ls_held_visit, NULL);
+  }
+  ls_held_ns += (double)(ls_now() - t0);
+  ls_heldn += (double)ls_heldq.n;
+  const size_t V = ls_walk(NULL, 0);
+  if (!V) return;
+  ls_samples++;
+  ls_V += (double)V;
+  for (size_t i = 0; i < scr_nroots; i++) ls_roots += scr_cyc_hdr(scr_roots[i])->color == SCR_CYC_PURPLE;
+  /* candidates for a single pin: the held nodes the pass visits, the widest first */
+  typedef struct { void *o; size_t deg; uint32_t d; } C;
+  static C c[300];
+  size_t nc = 0;
+  ls_order.n = 0;
+  for (size_t i = 0; i < ls_q.n; i++) {
+    uint32_t d;
+    if (ls_get(&ls_held, ls_q.p[i], &d)) ls_push(&ls_order, ls_q.p[i]);
+  }
+  for (size_t i = 0; i < ls_order.n; i++) {
+    void *o = ls_order.p[i];
+    uint32_t d = 0;
+    ls_get(&ls_held, o, &d);
+    ls_clear(&ls_seen);
+    ls_q.n = 0;
+    ls_deg = 0;
+    ls_trace(o);
+    const size_t deg = d <= 2 ? ls_deg + 1000000 : ls_deg; /* the short paths are all tried */
+    if (ls_deg == 0) continue;
+    size_t m = 0;
+    if (nc < 300) m = nc++;
+    else {
+      for (size_t j = 1; j < 300; j++)
+        if (c[j].deg < c[m].deg) m = j;
+      if (c[m].deg >= deg) continue;
+    }
+    c[m].o = o;
+    c[m].deg = deg;
+    c[m].d = d;
+  }
+  size_t bestV = V;
+  void *best = NULL;
+  uint32_t bestd = 0;
+  for (size_t j = 0; j < nc; j++) {
+    const size_t v = ls_walk(c[j].o, 0);
+    if (v < bestV) { bestV = v; best = c[j].o; bestd = c[j].d; }
+  }
+  if (best) {
+    char name[160];
+    snprintf(name, sizeof name, "d=%u %s", bestd, ls_name(best));
+    ls_note(ls_best, &ls_nbest, name, (double)(V - bestV), 1);
+    ls_bestcut += (double)(V - bestV);
+  }
+  size_t vd[LS_D + 1];
+  for (int d = 1; d <= LS_D; d++) {
+    vd[d] = ls_walk(NULL, (uint32_t)d);
+    ls_Vd[d] += (double)vd[d];
+  }
+  /* what is left, by the candidate that reaches it first */
+  ls_clear(&ls_seen);
+  ls_q.n = 0;
+  for (size_t i = 0; i < scr_nroots; i++) {
+    void *o = scr_roots[i];
+    if (scr_cyc_hdr(o)->color != SCR_CYC_PURPLE || !ls_add(&ls_seen, o, 0)) continue;
+    const size_t from = ls_q.n;
+    ls_push(&ls_q, o);
+    ls_drain(from, NULL, LS_D);
+    ls_note(ls_rest, &ls_nrest, ls_name(o), (double)(ls_q.n - from), 1);
+  }
+  if (ls_verbose) {
+    fprintf(stderr, "CYCSIM pass=%llu V=%zu held=%zu best=%zu", ls_passes, V, ls_heldq.n, V - bestV);
+    for (int d = 1; d <= LS_D; d++) fprintf(stderr, " cut%d=%zu", d, V - vd[d]);
+    fputc('\n', stderr);
+  }
+}
+static void ls_before(void) {
+  if (ls_every < 0) {
+    const char *e = getenv("SCR_CYCSIM");
+    ls_every = e ? strtol(e, NULL, 10) : 0;
+    ls_verbose = getenv("SCR_CYCSIM_V") != NULL;
+    if (ls_every > 0) atexit(ls_report);
+  }
+  if (ls_every > 0 && ls_passes++ % (unsigned long long)ls_every == 0) ls_sample();
+}
+
 void scr_collect_cycles(void) {
   if (scr_cyc_floor == SIZE_MAX || scr_nroots == 0) return; /* SIZE_MAX is the floor of a running pass */
   scr_cyc_floor = SIZE_MAX; /* the release path's inline trigger test cannot fire while a pass runs */
   SCR_CS_PASS_BEGIN();
+  ls_before();
+  const uint64_t ls_t0 = ls_every > 0 ? ls_now() : 0;
 
   /* markRoots: keep live candidates (still purple), drop the rest — an
    * object re-retained since buffering is black; one grayed by an earlier
@@ -2591,6 +2833,7 @@ void scr_collect_cycles(void) {
   if (scr_cyc_freed_total == 0 && scr_nwhite != 0) atexit(scr_cyc_freed_report);
   scr_cyc_freed_total += scr_nwhite;
 #endif
+  if (ls_every > 0) { ls_visits += scr_cyc_visits; ls_freed += scr_nwhite; ls_ns += ls_now() - ls_t0; }
   scr_cyc_repace();
   /* Teardowns run after the full walk. They may release untraced children
    * (plain RC) — which can re-buffer survivors for the NEXT pass — but

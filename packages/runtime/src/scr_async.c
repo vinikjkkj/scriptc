@@ -785,6 +785,10 @@ static size_t scr_ntimers = 0, scr_timers_cap = 0;
 #define SCR_TIMERS_MIRROR() ((void)0)
 #endif
 static unsigned long scr_timer_seq = 0;
+/* LAB */
+void scr_lab_timer_roots(ScrTraceVisit visit, void *ctx) {
+  for (size_t i = 0; i < scr_ntimers; i++) visit(scr_timers[i].cb, ctx);
+}
 /* REF'd armed timers — the loop's timer-liveness count (an unref'd timer
  * sits in the heap and still FIRES if the loop runs for other reasons, but
  * does not by itself keep the loop alive). Kept in sync by push/pop/remove

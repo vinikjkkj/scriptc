@@ -1278,6 +1278,11 @@ static void scr_net_server_unregister(ScrNetServer *s) {
   }
 }
 
+/* LAB */
+void scr_lab_sock_roots(ScrTraceVisit visit, void *ctx) {
+  for (ScrNetSocket *s = scr_net_socks; s; s = s->next) visit(s, ctx);
+}
+
 static void scr_net_sock_register(ScrNetSocket *s) {
   if (s->in_registry) return;
   s->in_registry = true;
