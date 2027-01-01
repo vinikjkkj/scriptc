@@ -564,7 +564,7 @@ const FNS = (): any[] => {
     c[0].prototype, c[1].prototype, c[2].prototype, c[3].prototype, c[4].prototype, c[5].prototype, c[6].prototype,
     P.create, P.recursionLimit, P.discardUnknown, pp.uint32, pp.int32, pp.bool, pp.bytes, pp.tag, pp.skipType, pp.raw,
     bp.uint32, bp.bytes, bp.raw, bp._slice,
-    Buffer.isBuffer, Buffer.prototype.slice, Array.prototype.push, Object.defineProperty
+    c[0].decode, c[1].decode, P.create, B.prototype
   ]
 }
 let made: any[] = []
@@ -588,7 +588,7 @@ export function labInstall(): void {
     let out: any
     try {
       out = read(b as Uint8Array)
-    } catch (e) {
+    } catch (e: any) {
       if (e !== LEAVE) throw e
       nLeft += 1
       note()
