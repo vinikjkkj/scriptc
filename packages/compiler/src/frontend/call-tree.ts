@@ -412,6 +412,8 @@ const ROWS: readonly string[] = [
   "handover", // a codec passes its writer or reader to a nested codec: the callee is tested against the pinned one before the call
 ];
 
+const WALK_LIMIT = 30_000_000;
+
 class Flow {
   readonly has = new Set<Ob>();
   readonly to = new Set<Flow>();
@@ -510,7 +512,8 @@ function codecOf(fn: Fn): Codec | null {
 }
 
 class Walk {
-  private readonly queue: (() => void)[] = [];
+  private queue: (() => void)[] = [];
+  steps = 0;
   private readonly outside = new Ob("builtin", null, null, "outside");
   private readonly out = new Flow();
   private readonly nothing = new Flow();
@@ -519,6 +522,8 @@ class Walk {
   readonly byNode = new Map<ts.Node, Frame[]>();
   private readonly factories = new Map<ts.Node, boolean>();
   private readonly ids = new Map<object, number>();
+  private traced = 0;
+  private readonly sinks = new Map<string, Flow>();
   private readonly objects: Ob[] = [];
   private readonly every: Frame[] = [];
   /** A construct that makes every verdict of the file false. */
@@ -528,18 +533,24 @@ class Walk {
     private readonly sf: ts.SourceFile,
     private readonly without: string,
   ) {
+    const began = performance.now();
     this.out.has.add(this.outside);
     const top = this.frame(null, null, 0);
     this.add(top.self, this.outside);
     this.declare(sf, top);
     for (const s of sf.statements) this.statement(s, top);
-    for (let i = 0; i < this.queue.length; i++) {
-      this.queue[i]!();
-      if (i >= 100_000) {
-        this.queue.splice(0, i + 1);
-        i = -1;
+    // First in, first out, a generation at a time.
+    while (this.queue.length > 0 && this.steps < WALK_LIMIT) {
+      const now = this.queue;
+      this.queue = [];
+      for (const task of now) task();
+      this.steps += now.length;
+      if (process.env["SCRIPTC_CALLTREE_TRACE"] !== undefined && this.steps > this.traced + 1_000_000) {
+        this.traced = this.steps;
+        process.stderr.write(`walk steps ${this.steps} queued ${this.queue.length} objects ${this.objects.length} frames ${this.every.length} ms ${(performance.now() - began).toFixed(0)}\n`);
       }
     }
+    if (this.queue.length > 0) this.broken = `not settled after ${this.steps} steps`;
   }
 
   private row(name: string): boolean {
@@ -646,8 +657,11 @@ class Walk {
   }
 
   private sink(why: string): Flow {
-    const f = new Flow();
-    this.watch(f, (o) => this.escape(o, why));
+    let f = this.sinks.get(why);
+    if (f === undefined) {
+      this.sinks.set(why, (f = new Flow()));
+      this.watch(f, (o) => this.escape(o, why));
+    }
     return f;
   }
 
@@ -1428,5 +1442,5 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
     };
     visit(from);
   }
-  write(`CALLTREE files ${runs.length} accepted ${accepted} refused ${refused} startup_ms ${(t1 - t0).toFixed(0)} walk_ms ${walked.toFixed(0)}`);
+  write(`CALLTREE files ${runs.length} accepted ${accepted} refused ${refused} startup_ms ${(t1 - t0).toFixed(0)} walk_ms ${walked.toFixed(0)} walk_steps ${[...walks.values()].map((w) => w.steps).join(",")}`);
 }
