@@ -15199,7 +15199,8 @@ static ScrDyn *scr_bo_x_write(ScrBytes *b, const char *enc, ScrDyn *const *args,
     scr_throw_error_msg_code(SCR_ERR_TYPE, str_msg, sizeof str_msg - 1, "ERR_INVALID_ARG_TYPE");
     return NULL;
   }
-  ScrStr *encs = scr_str_new(enc, strlen(enc)); /* +1 */
+  const char *canon = scr_bo_is(enc, "ucs2") ? "utf16le" : enc; /* the name the encoder knows */
+  ScrStr *encs = scr_str_new(canon, strlen(canon)); /* +1 */
   double w = scr_bytes_put_str(b, args[0]->v.str, encs, o, n);
   scr_str_release(encs);
   return scr_dyn_new_num(w);
@@ -15269,13 +15270,13 @@ ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *a
     /* write(string, encoding) when offset is the encoding; write(string, offset, length, encoding) when
      * the third argument is the encoding. */
     if (argc >= 2 && args[1]->kind == SCR_DYN_STR) {
-      double w = scr_bytes_write_str((ScrBytes *)b, args[0]->v.str, args[1]->v.str, 0, 0, false);
+      double w = scr_bytes_write_str_dyn((ScrBytes *)b, args[0]->v.str, args[1]->v.str, 0, 0, false);
       if (scr_exc_pending()) return NULL;
       return scr_dyn_new_num(w);
     }
     if (argc >= 3 && args[2]->kind == SCR_DYN_STR) {
       if (!scr_bo_num_arg(args, argc, 1, 0, &off, what)) return NULL;
-      double w = scr_bytes_write_str((ScrBytes *)b, args[0]->v.str, args[2]->v.str, off, 0, false);
+      double w = scr_bytes_write_str_dyn((ScrBytes *)b, args[0]->v.str, args[2]->v.str, off, 0, false);
       if (scr_exc_pending()) return NULL;
       return scr_dyn_new_num(w);
     }
@@ -15285,7 +15286,10 @@ ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *a
       has_len = true;
     }
     ScrStr *encs = scr_str_new(e, strlen(e)); /* +1 */
-    double w = scr_bytes_write_str((ScrBytes *)b, args[0]->v.str, encs, off, len, has_len);
+    /* write(string, offset, length, encoding): the fourth argument names the encoding. */
+    double w = argc >= 4 && args[3]->kind == SCR_DYN_STR
+                   ? scr_bytes_write_str_dyn((ScrBytes *)b, args[0]->v.str, args[3]->v.str, off, len, has_len)
+                   : scr_bytes_write_str((ScrBytes *)b, args[0]->v.str, encs, off, len, has_len);
     scr_str_release(encs);
     if (scr_exc_pending()) return NULL;
     return scr_dyn_new_num(w);
