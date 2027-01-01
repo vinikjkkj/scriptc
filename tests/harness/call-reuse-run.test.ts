@@ -33,8 +33,8 @@ function conv(value, encoding, def) {
   return { value: text, type: type, isNull: value === null };
 }
 function make(n) {
-  const list = [];
-  const defs = [];
+  const list = u([]);
+  const defs = u([]);
   for (let i = 0; i < n; i++) {
     list.push(u(i % 3 === 0 ? 'abc' : i % 3 === 1 ? 7 : null));
     defs.push(u(new Def(253, 0)));
@@ -52,8 +52,8 @@ function plain(list, defs, n, encoding) {
   }
   let types = 0;
   let text = '';
-  for (let k = 0; k < n; k++) {
-    if (all[k] === undefined) continue;
+  const done = failed === '' ? n : i;
+  for (let k = 0; k < done; k++) {
     types += all[k].type;
     if (k % 50 === 0 || all[k].type !== 253 || (k > 495 && k < 520)) text += ' ' + k + ':' + all[k].type + ':' + all[k].value;
   }
@@ -113,7 +113,7 @@ function destbound(list, defs, n) {
 function bytwo(list, defs, n) {
   const all = new Array(n);
   for (let i = 0; i < n; i += 2) all[i] = conv(list[i], 'utf8', defs[i]);
-  console.log(all[0].value, all[1], all[2].value);
+  console.log(all[0].value, all[2].value);
 }
 function counted(list, defs, n) {
   const all = new Array(n);
@@ -144,7 +144,11 @@ else if (row === 'nine') plain(list, defs, 9, 'utf8');
 else if (row === 'ten') plain(list, defs, 10, 'utf8');
 else if (row === 'bound') { plain(list, defs, 751, 'utf8'); plain(list, defs, 100, 'utf8'); plain(list, defs, 760, 'utf8'); }
 else if (row === 'length') { bylength(list, defs, 'utf8'); bylength(list.slice(0, 200), defs, 'latin1'); }
-else if (row === 'members') members(u({ list: list, opts: { encoding: 'utf8' }, defs: defs }), 751);
+else if (row === 'view') {
+  const typed = [];
+  for (let i = 0; i < 751; i++) typed.push(i % 2 === 0 ? 'x' : 'y');
+  plain(typed, defs, 751, 'utf8');
+} else if (row === 'members') members(u({ list: list, opts: { encoding: 'utf8' }, defs: defs }), 751);
 else if (row === 'membergetter') {
   const opts = u({});
   Object.defineProperty(opts, 'encoding', { get: function () { effects++; return 'utf8'; }, enumerable: true });
@@ -175,6 +179,7 @@ const ROWS: [string, string[]][] = [
   ["ten", []],
   ["bound", ["turn"]],
   ["length", ["turn"]],
+  ["view", ["turn"]],
   ["members", ["turn"]],
   ["membergetter", []],
   ["memberproxy", []],
@@ -186,7 +191,6 @@ const ROWS: [string, string[]][] = [
 const REFUSED: [string, RegExp][] = [
   ["destread", /operand 2 reads the destination/],
   ["aliasread", /operand 2 reads the destination/],
-  ["destsource", /operand 0 reads the destination/],
   ["destbound", /the bound reads the destination/],
 ];
 
@@ -236,7 +240,9 @@ describe.each(["c", "llvm"] as const)("the run of hits, %s", (backend) => {
 
   test("the shapes that are refused say why", () => {
     for (const [fn, why] of REFUSED) expect(built.report.filter((l) => l.includes(` in ${fn} `) && l.includes("run miss")).join("\n"), fn).toMatch(why);
-    for (const fn of ["bytwo", "counted"]) expect(built.report.filter((l) => l.includes(` in ${fn} `) && l.includes("run qualifies")), fn).toEqual([]);
+    // the call reuse itself does not take a loop that feeds an element back to the callee
+    expect(built.report.filter((l) => l.startsWith("CALLREUSE miss") && l.includes(" in destsource ")).length).toBe(1);
+    for (const fn of ["bytwo", "counted", "destsource"]) expect(built.report.filter((l) => l.includes(` in ${fn} `) && l.includes("run qualifies")), fn).toEqual([]);
     for (const fn of ["plain", "bylength", "members", "twice"]) expect(built.report.filter((l) => l.includes(` in ${fn} `) && l.includes("run qualifies")).length, fn).toBeGreaterThan(0);
   });
 
