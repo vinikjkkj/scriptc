@@ -54,10 +54,33 @@ function candidates(src) {
   walk(sf)
   return out.filter((c) => c.n > 2).sort((x, y) => y.n - x.n)
 }
+// the adapter the sanitizer names, its callers and the line it died on, from the kept C
+async function detail(src) {
+  const d = lay(8, src, MAIN)
+  process.env.SCRIPTC_PROF_CFLAGS = '-g'
+  const b = await run('node', [cli, 'build', 'p0.ts', '--backend', 'c', '--provenance-sources', '--sanitize', '--keep-c', '-o', 'p0.bin'], d, 600000)
+  const r = await run(`${d}/p0.bin`, [], d, 60000)
+  delete process.env.SCRIPTC_PROF_CFLAGS
+  console.log(`DETAIL build=${b.code} run=${r.code} sig=${r.sig}`)
+  console.log(r.out.split('\n').slice(0, 40).map((l) => 'DSAN ' + l.slice(0, 240)).join('\n'))
+  const cfiles = String(spawnSync('find', [d, '-name', '*.c'], { encoding: 'utf8' }).stdout).split('\n').filter(Boolean)
+  const names = [...new Set([...r.out.matchAll(/ in (sc_[A-Za-z0-9_]+)/g)].map((m) => m[1]))].slice(0, 6)
+  console.log(`DETAIL cfiles=${cfiles.join(',')} names=${names.join(',')}`)
+  for (const f of cfiles) {
+    const L = fs.readFileSync(f, 'utf8').split('\n')
+    for (const n of names) {
+      const word = new RegExp('\\b' + n + '\\b')
+      const i = L.findIndex((l) => word.test(l) && /^[^ ].*\{\s*$/.test(l))
+      if (i >= 0) { const e = L.findIndex((l, k) => k > i && l === '}'); console.log(L.slice(i, Math.min(i + 60, e + 1)).map((l) => 'CSRC ' + l.slice(0, 220)).join('\n')) }
+      console.log(L.map((l, k) => (word.test(l) && k !== i ? `CUSE ${n} ${k}: ${l.trim().slice(0, 200)}` : null)).filter(Boolean).slice(0, 6).join('\n'))
+    }
+  }
+}
 const apply = (s, c) => s.slice(0, c.a) + c.rep + s.slice(c.b)
 ;(async () => {
   const t0 = Date.now(), JOBS = 4, LIMIT = Number(process.env.LIMIT_MIN || 70) * 60000
   let src = fs.readFileSync(`${dir}/spec/proto/index.js`, 'utf8')
+  await detail(src)
   for (const [name, opt] of [['as kept, C', {}], ['as kept, C, no --provenance-sources', { flags: [] }], ['as kept, C, sanitized', { flags: ['--provenance-sources', '--sanitize'] }]]) {
     for (const [mn, main] of [['p0', fs.readFileSync(`${dir}/p0.ts`, 'utf8')], ['import only', MAIN]]) {
       const r = await test(0, src, main, { ...opt, why: true, needNode: false })
@@ -65,8 +88,7 @@ const apply = (s, c) => s.slice(0, c.a) + c.rep + s.slice(c.b)
       if (r.out && /Sanitizer|runtime error|assert/.test(r.out)) console.log(r.out.split('\n').slice(0, 45).map((l) => 'SAN ' + l.slice(0, 220)).join('\n'))
     }
   }
-  src = format(src)
-  if (!(await test(0, src, MAIN))) { console.log('CRASH not reproduced after reformatting with the import-only program'); process.exit(1) }
+  if (!(await test(0, src, MAIN))) { console.log('CRASH not reproduced as a reduction start (node, build or signal)'); process.exit(1) }
   console.log(`REDUCE start ${src.length} bytes`)
   let progressed = true
   while (progressed && Date.now() - t0 < LIMIT) {
@@ -76,11 +98,12 @@ const apply = (s, c) => s.slice(0, c.a) + c.rep + s.slice(c.b)
       const batch = cs.slice(i, i + JOBS).map((c, k) => ({ c, s: apply(src, c), k }))
       const res = await Promise.all(batch.map((b) => test(b.k + 1, b.s, MAIN)))
       const win = batch.find((b, k) => res[k])
-      if (win) { src = format(win.s); progressed = true; console.log(`REDUCE ${src.length} bytes after ${Math.round((Date.now() - t0) / 1000)} s`); break }
+      if (win) { src = win.s; progressed = true; console.log(`REDUCE ${src.length} bytes after ${Math.round((Date.now() - t0) / 1000)} s`); break }
     }
   }
   console.log(`REDUCE ${progressed ? 'TIME LIMIT' : 'fixed point'} ${src.length} bytes, ${src.split('\n').length} lines`)
-  console.log(src.split('\n').slice(0, 150).map((l) => 'LINE ' + l.slice(0, 200)).join('\n'))
+  console.log(format(src).split('\n').slice(0, 150).map((l) => 'LINE ' + l.slice(0, 200)).join('\n'))
+  await detail(src)
   for (const [name, opt] of [['C', {}], ['llvm', { backend: 'llvm' }], ['C no --provenance-sources', { flags: [] }], ['C sanitized', { flags: ['--provenance-sources', '--sanitize'] }]]) {
     const r = await test(9, src, MAIN, { ...opt, why: true, needNode: false })
     console.log(`FINAL [${name}] ${r.build ? 'BUILDFAIL ' + r.build.split('\n').filter((l) => /error/.test(l)).slice(0, 3).join(' | ') : `code=${r.code} sig=${r.sig} died=${r.died}`}`)
