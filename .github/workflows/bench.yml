@@ -112,6 +112,9 @@ jobs:
     name: ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     timeout-minutes: 345
     strategy:
       fail-fast: false
@@ -185,6 +188,7 @@ jobs:
         with:
           node-version-file: wt/.node-version
       - name: Build the compiler(s) under test
+        if: ${{ !contains(inputs.extra_env, 'KEPT=') }}
         run: |
           set -eu
           for d in wt wt-base; do
@@ -215,6 +219,18 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: bash tests/bench/harness/fetch-tree.sh
+      - name: Kept binaries of an earlier run (lab)
+        if: ${{ contains(inputs.extra_env, 'KEPT=') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXTRA_ENV: ${{ inputs.extra_env }}
+        run: |
+          set -eu
+          run=$(printf '%s' "$EXTRA_ENV" | sed -n 's/.*KEPT=\([0-9]*\).*/\1/p')
+          mkdir -p "$BENCH_WORK/out"
+          gh run download "$run" -R "$GITHUB_REPOSITORY" -n "bench-${{ matrix.program }}-bin" -D "$BENCH_WORK/out"
+          find "$BENCH_WORK/out" -name '*.bin' -exec chmod +x {} +
+          find "$BENCH_WORK/out" -name '*.bin' -exec sha256sum {} +
       - name: Build, run and measure (tests/bench/harness/job.sh)
         working-directory: benchsrc
         env:

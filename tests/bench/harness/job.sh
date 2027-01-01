@@ -30,6 +30,15 @@ report() { # <result-dir>: top-N callgrind functions, non-collector Ir, cpu/wall
   $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$1" --top "${REPORT_TOP:-40}" || echo "report.mjs failed (rc $?)"
 }
 labecho() { for _f in "$ART"/*.txt; do [ -f "$_f" ] || continue; echo "=== LABECHO $(basename "$_f") ($(wc -c < "$_f") bytes, first 30000 shown)"; head -c 30000 "$_f"; echo; echo "=== END LABECHO"; done; }
+# LAB (ram10): KEPT=<run id> measures nothing new: sizes of the downloaded binaries, and for the messaging programs their output parity against Node
+if [ -n "${KEPT:-}" ]; then
+  for f in "$BENCH_WORK"/out/base/*.bin "$BENCH_WORK"/out/cand/*.bin; do case "$f" in *base2.bin) continue;; esac; echo "BINSIZE $program $BACKEND $(basename "$(dirname "$f")") file=$(stat -c %s "$f") text=$(size -A "$f" | awk '$1==".text"{print $2}') sha256=$(sha256sum "$f" | cut -c1-16)"; done
+  [ "$program" = rest ] && exit 0
+  store=${program#messaging-}
+  bash "$BENCH_DIR/harness/mkbench.sh" "$store" messaging || exit 1
+  $BENCH_NODE "$BENCH_DIR/harness/run.mjs" --store "$store" --out "$BENCH_WORK/result" --reps "$REPS" --node "base:$BENCH_WORK/out/base/messaging-$store-$BACKEND.bin" "cand:$BENCH_WORK/out/cand/messaging-$store-$BACKEND.bin" | tee "$BENCH_WORK/result-summary.txt"
+  exit ${PIPESTATUS[0]}
+fi
 arms=()
 # The job runs and prints every arm that built, and then FAILS if any arm did not build or did not run: the last lines of the log say which, one per arm.
 # PLANT_BUILD_FAIL=<side> (positive control, through extra_env) gives that side's build a flag the compiler rejects.
