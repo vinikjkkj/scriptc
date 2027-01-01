@@ -2,3 +2,4 @@
 
 ;j.waproto.RecordStructure.labReader=_.Reader;j.waproto.RecordStructure.labBufferReader=_.BufferReader;
 ;j.waproto.RecordStructure.labNew_Rec=function(){return new j.waproto.RecordStructure};j.waproto.RecordStructure.labNew_Session=function(){return new j.waproto.SessionStructure};j.waproto.RecordStructure.labNew_Chain=function(){return new j.waproto.SessionStructure.Chain};j.waproto.RecordStructure.labNew_ChainKey=function(){return new j.waproto.SessionStructure.Chain.ChainKey};j.waproto.RecordStructure.labNew_MessageKey=function(){return new j.waproto.SessionStructure.Chain.MessageKey};j.waproto.RecordStructure.labNew_PendingPreKey=function(){return new j.waproto.SessionStructure.PendingPreKey};j.waproto.RecordStructure.labNew_PendingKeyExchange=function(){return new j.waproto.SessionStructure.PendingKeyExchange};
+;module.exports.waproto=j.waproto;

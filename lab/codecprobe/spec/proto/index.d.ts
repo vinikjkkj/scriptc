@@ -1,4 +1,5 @@
 export namespace waproto {
+  class SessionStructure { static Chain: any; static PendingPreKey: any; static PendingKeyExchange: any }
   class RecordStructure {
     currentSession: object | null
     previousSessions: object[]
