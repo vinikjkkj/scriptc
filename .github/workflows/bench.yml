@@ -1,5 +1,5 @@
 name: bench
-run-name: shapes of the start-up crash
+run-name: emitted C of the reduced crash
 on:
   workflow_dispatch:
     inputs:
@@ -9,9 +9,9 @@ on:
 permissions:
   contents: read
 jobs:
-  shapes:
+  dump:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
@@ -27,4 +27,5 @@ jobs:
         with:
           node-version-file: wt/.node-version
       - run: cd wt && pnpm install --frozen-lockfile && pnpm build
-      - run: bash lab/variants.sh wt
+      - run: sudo apt-get update -q && sudo apt-get install -y -q gdb
+      - run: bash lab/dump.sh wt
