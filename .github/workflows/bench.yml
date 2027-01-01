@@ -62,10 +62,10 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q linux-tools-common "linux-tools-$(uname -r)" || sudo apt-get install -y -q linux-tools-generic
           sudo sysctl -w kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
-      - name: The binary of the six-program run, and the module map and C of the Node table's run
+      - name: The after binary of the 50-in-flight pair run, and the module map and C of the Node table's run
         run: |
           set -euo pipefail
-          gh run download 53079742630 -R vinikjkkj/scriptc -n bench-messaging-mysql-bin -D bin
+          gh run download 53088956956 -R zivyn/scriptc -n bench-messaging-mysql-bin -D bin
           find bin -name '*.bin'
           mkdir -p "$BENCH_WORK/out/cand" "$BENCH_WORK/c" "$BENCH_WORK/log"
           cp "$(find bin -path '*cand/*' -name 'messaging-mysql-llvm.bin' | head -1)" "$BENCH_WORK/out/cand/"
