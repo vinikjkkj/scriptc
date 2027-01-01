@@ -3954,7 +3954,8 @@ function activationsOf(L: Lowerer, sf: ts.SourceFile): Map<ts.Node, number> {
     } else if (ts.isExportDeclaration(stmt)) {
       if (stmt.isTypeOnly) return "clause";
       if (stmt.exportClause === undefined) return "noClause";
-      if (!ts.isNamedExports(stmt.exportClause)) return "clause";
+      // `export * as ns from` evaluates the module like `export * from`.
+      if (!ts.isNamedExports(stmt.exportClause)) return "noClause";
       elements = stmt.exportClause.elements;
     } else {
       return "clause";
@@ -4002,7 +4003,15 @@ function activationsOf(L: Lowerer, sf: ts.SourceFile): Map<ts.Node, number> {
         if (decls.some(isValueDecl) && L.moduleGlobalKind(twin) !== "island") return "static";
       }
     }
-    return "clause";
+    // A re-export of a value is never elided: Node evaluates the module for it whether or not the re-exporting file
+    // reads the name, so it answers like `export * from`. A re-export naming only types loads nothing.
+    return ts.isExportDeclaration(stmt) && elements.some((el) => !el.isTypeOnly && isValueName(L, el.name)) ? "noClause" : "clause";
+  }
+
+  function isValueName(L: Lowerer, name: ts.ModuleExportName): boolean {
+    if (!ts.isIdentifier(name)) return true;
+    const sym = L.resolveValueSymbol(name);
+    return sym === null || (sym.flags & ts.SymbolFlags.Value) !== 0;
   }
 
   /** The imported name is READ somewhere in the importing file.
@@ -4021,6 +4030,16 @@ function activationsOf(L: Lowerer, sf: ts.SourceFile): Map<ts.Node, number> {
       if (found) return;
       if (ts.isIdentifier(n) && n !== name && n.text === name.text) {
         const p: ts.Node | undefined = n.parent;
+        // `import { x } from` then `export { x }`: the local export reads the binding (the checker answers the
+        // export's own symbol for it, so no symbol comparison applies).
+        if (p !== undefined && ts.isExportSpecifier(p)) {
+          const spec = p as ts.ExportSpecifier;
+          const decl = spec.parent.parent as ts.ExportDeclaration;
+          if (!spec.isTypeOnly && !decl.isTypeOnly && decl.moduleSpecifier === undefined && (spec.propertyName ?? spec.name) === n) {
+            found = true;
+            return;
+          }
+        }
         if (p === undefined || (!ts.isImportSpecifier(p) && !ts.isImportClause(p))) {
           const s2 = L.checker.getSymbolAtLocation(n);
           if (want === undefined || s2 === undefined || s2 === want) { found = true; return; }
