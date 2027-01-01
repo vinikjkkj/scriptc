@@ -71,6 +71,8 @@ jobs:
           cp "$(find bin -path '*cand/*' -name 'messaging-mysql-llvm.bin' | head -1)" "$BENCH_WORK/out/cand/"
           sha256sum "$BENCH_WORK/out/cand/messaging-mysql-llvm.bin"
           rm -rf bin
+          gh run download 52969253331 -R zapo-org/scriptc -n split-messaging-mysql-cand-bin -D oldbin
+          find oldbin -name '*.bin'
           gh run download 52969253331 -R zapo-org/scriptc -n split-messaging-mysql-cand-c -D "$BENCH_WORK/c"
           gh run download 52969253331 -R zapo-org/scriptc -n split-messaging-mysql-cand-log -D "$BENCH_WORK/log"
       - name: Burst ledger, our side
@@ -82,6 +84,9 @@ jobs:
         run: |
           set -o pipefail
           sed -i "s/r % 2 ? \['cand', 'node'\] : \['node', 'cand'\]/['cand']/" tests/bench/harness/burstperf.mjs
+          old=$(find "$GITHUB_WORKSPACE/oldbin" -name '*.bin' | head -1)
+          sed -i "s#    python3 \"\$BENCH_DIR/harness/ledger.py\"#    python3 \"\$BENCH_DIR/harness/remap.py\" $old \"\$x\" \"\$BENCH_WORK/modmap.txt\" \"\$BENCH_WORK/perf\" \| tee -a \"\$BENCH_WORK/ledger.txt\"\n&#" tests/bench/harness/split.sh
+          grep -n 'remap.py\|ledger.py' tests/bench/harness/split.sh
           bash tests/bench/harness/split.sh ledger messaging-mysql
           python3 tests/bench/harness/toparts.py "$BENCH_WORK/perf" 200 2000 5000 | tee "$BENCH_WORK/parts.txt"
       - name: The call sites of toPacket
