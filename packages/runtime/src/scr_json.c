@@ -15204,6 +15204,24 @@ static ScrDyn *scr_bo_x_write(ScrBytes *b, const char *enc, ScrDyn *const *args,
   scr_str_release(encs);
   return scr_dyn_new_num(w);
 }
+/* checkInt's RangeError of the eight byte writers. */
+static void scr_bo_big_range(bool sgn, const char *shown) {
+  char msg[400];
+  int n = snprintf(msg, sizeof msg,
+                   "The value of \"value\" is out of range. It must be >= %s and < %s. Received %s",
+                   sgn ? "-(2n ** 63n)" : "0n", sgn ? "2n ** 63n" : "2n ** 64n", shown);
+  scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)n, "ERR_OUT_OF_RANGE");
+}
+static bool scr_bo_big_off(ScrDyn *const *args, size_t argc, double *off) {
+  *off = 0;
+  if (argc < 2 || args[1]->kind == SCR_DYN_UNDEF) return true;
+  if (args[1]->kind != SCR_DYN_NUM) {
+    scr_throw_error_msg(SCR_ERR_TYPE, "Buffer big write: a non-number offset is not supported by this runtime yet", sizeof("Buffer big write: a non-number offset is not supported by this runtime yet") - 1);
+    return false;
+  }
+  *off = args[1]->v.num;
+  return true;
+}
 ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *args, size_t argc,
                                    const char *what, bool *known) {
   *known = true;
@@ -15351,6 +15369,16 @@ ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *a
     bool sgn = m[8] == 'I';
     if (argc < 1 || args[0]->kind != SCR_DYN_BIG) {
       if (argc >= 1 && args[0]->kind == SCR_DYN_NUM) {
+        /* Node's order for a number: checkInt's value range, then the offset, and only then does the bigint arithmetic refuse it. */
+        const double v = args[0]->v.num;
+        if (sgn ? v < -0x1p63 || v >= 0x1p63 : v < 0 || v >= 0x1p64) {
+          char shown[48];
+          scr_num_received(v, shown);
+          scr_bo_big_range(sgn, shown);
+          return NULL;
+        }
+        double at = 0;
+        if (!scr_bo_big_off(args, argc, &at) || !scr_bytes_rw_check_pub(b, at, 8)) return NULL;
         scr_throw_error_msg(SCR_ERR_TYPE, "Cannot mix BigInt and other types, use explicit conversions", sizeof("Cannot mix BigInt and other types, use explicit conversions") - 1);
         return NULL;
       }
@@ -15365,22 +15393,11 @@ ScrDyn *scr_dyn_buffer_only_method(ScrDyn *recv, const char *m, ScrDyn *const *a
     char shown[160];
     if (!scr_dyn_big_store_fn(args[0], sgn, &bits, shown, sizeof shown)) {
       /* shown: Node's Received rendering (digit groups and the n suffix), made by the bigint unit. */
-      char msg[400];
-      int n = snprintf(msg, sizeof msg,
-                       "The value of \"value\" is out of range. It must be >= %s and < %s. Received %s",
-                       sgn ? "-(2n ** 63n)" : "0n", sgn ? "2n ** 63n" : "2n ** 64n", shown);
-      scr_throw_error_msg_code(SCR_ERR_RANGE, msg, (size_t)n, "ERR_OUT_OF_RANGE");
+      scr_bo_big_range(sgn, shown);
       return NULL;
     }
     double off = 0;
-    if (argc >= 2 && args[1]->kind != SCR_DYN_UNDEF) {
-      if (args[1]->kind != SCR_DYN_NUM) {
-        scr_throw_error_msg(SCR_ERR_TYPE, "Buffer big write: a non-number offset is not supported by this runtime yet", sizeof("Buffer big write: a non-number offset is not supported by this runtime yet") - 1);
-        return NULL;
-      }
-      off = args[1]->v.num;
-    }
-    if (!scr_bytes_rw_check_pub(b, off, 8)) return NULL;
+    if (!scr_bo_big_off(args, argc, &off) || !scr_bytes_rw_check_pub(b, off, 8)) return NULL;
     uint64_t u = bits;
     for (size_t i = 0; i < 8; i++) ((ScrBytes *)b)->data[(size_t)off + (le ? i : 7 - i)] = (uint8_t)(u >> (8 * i));
     return scr_dyn_new_num(off + 8);
