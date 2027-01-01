@@ -949,7 +949,8 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
     let x: ts.Node = n;
     let p: ts.Node = x.parent;
     while (ts.isParenthesizedExpression(p)) (x = p), (p = p.parent);
-    if (ts.isPropertyAccessExpression(p) || ts.isVariableDeclaration(p) || isFnNode(p)) return;
+    if (ts.isPropertyAccessExpression(p) || ts.isVariableDeclaration(p)) return;
+    if (isFnNode(p)) return ts.isBlock(x) ? undefined : fail("returned by an arrow", n);
     if (ts.isIfStatement(p) || ts.isPrefixUnaryExpression(p)) return;
     if (ts.isCallExpression(p)) {
       // A followed call binds the value to a parameter, read with that activation.
@@ -971,14 +972,17 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
         }
         return fail("stored where it is not followed", n);
       }
-      if (op === ts.SyntaxKind.CommaToken && p.left === x) return;
-      return;
+      if (op === ts.SyntaxKind.CommaToken) return p.left === x ? undefined : use(f, p);
+      // The value travels on as the result of the whole expression.
+      const carries = op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.QuestionQuestionToken;
+      return carries ? use(f, p) : undefined;
     }
     if (ts.isReturnStatement(p)) {
       namers.add(f.f);
       return;
     }
-    if (ts.isExpressionStatement(p) || ts.isConditionalExpression(p)) return;
+    if (ts.isExpressionStatement(p)) return;
+    if (ts.isConditionalExpression(p)) return p.condition === x ? undefined : use(f, p);
     fail(`used by ${ts.SyntaxKind[p.kind]}`, n);
   };
   for (let round = 0; round < 4; round++) {
@@ -992,7 +996,17 @@ function nameable(run: Startup, sf: ts.SourceFile, target: Obj): string | null {
     for (const f of run.closures) if (!ran.has(f) && f.fn !== null && f.scope !== null) walk({ f, scope: f.scope }, f.fn, new Set(localNames(f.fn)));
     if (why !== null || namers.size === before) break;
   }
-  return why;
+  if (why !== null) return why;
+  // A function that hands the constructor out, reachable by any property.
+  const seen = new Set<Obj>();
+  const leak = (v: V): boolean => {
+    if (!(v instanceof Obj) || seen.has(v)) return false;
+    seen.add(v);
+    if (namers.has(v) || holders.has(v)) return true;
+    for (const p of v.props.values()) if (leak(p)) return true;
+    return false;
+  };
+  return leak(run.exports) ? "reachable from the exports through a function or a prototype" : null;
 }
 
 function localNames(n: ts.Node): string[] {
