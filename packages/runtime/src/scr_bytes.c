@@ -95,6 +95,8 @@ size_t scr_bytes_elem_size(ScrBytesElem elem) {
  * scr_bytes_release is whether `data` still names the inline tail. Larger owners keep a separate calloc'd block. */
 #define SCR_BYTES_INLINE_MAX 512u
 
+int lab_loop, lab_all; /* LAB */
+
 static ScrBytes *scr_bytes_alloc(ScrBytesElem elem, size_t len) {
   size_t esz = scr_bytes_elem_size(elem);
   /* len is bounded before the multiply, so len * esz (esz <= 8) cannot overflow */
@@ -297,6 +299,20 @@ ScrBytesOwn *scr_bytes_own_ensure(ScrBytes *b) {
   b->links |= SCR_BYTES_HAS_OWN;
   return t;
 }
+/* LAB (viewlayout): three pieces behind LAB_PIECES=loop|all; counters printed at exit under LAB_STATS. */
+unsigned long long lab_calls, lab_turns, lab_partial, lab_refused, lab_view_take, lab_view_miss, lab_view_give, lab_io_bytes, lab_io_other, lab_io_obj, lab_io_off;
+static ScrPool lab_view_pool;
+static void lab_report(void) {
+  fprintf(stderr, "LABSTAT calls=%llu turns=%llu partial=%llu refused=%llu view_take=%llu view_miss=%llu view_give=%llu io_bytes=%llu io_other=%llu io_obj=%llu io_off=%llu\n",
+          lab_calls, lab_turns, lab_partial, lab_refused, lab_view_take, lab_view_miss, lab_view_give, lab_io_bytes, lab_io_other, lab_io_obj, lab_io_off);
+}
+static __attribute__((constructor)) void lab_init(void) {
+  const char *e = getenv("LAB_PIECES");
+  lab_all = e != NULL && strcmp(e, "all") == 0;
+  lab_loop = lab_all || (e != NULL && strcmp(e, "loop") == 0);
+  if (getenv("LAB_STATS") != NULL) atexit(lab_report);
+}
+
 void scr_bytes_release(ScrBytes *b) {
   if (!b || b->rc == SIZE_MAX) return; /* NULL: an uninitialized `let` local */
   if (--b->rc == 0) {
@@ -325,6 +341,7 @@ void scr_bytes_release(ScrBytes *b) {
 #ifdef SCR_RC_AUDIT
     scr_live_bytes--;
 #endif
+    if (lab_all && owner != NULL && scr_pool_give(&lab_view_pool, b, sizeof *b)) { lab_view_give++; return; }
     free(b);
   }
 }
@@ -721,7 +738,8 @@ ScrBytes *scr_bytes_subarray(ScrBytes *b, double start, double end) {
   size_t e = scr_bytes_rel_index(end, b->len);
   size_t count = e > s ? e - s : 0;
   ScrBytes *owner = scr_bytes_backing(b) ? scr_bytes_backing(b) : b;
-  ScrBytes *v = calloc(1, sizeof(ScrBytes));
+  ScrBytes *v = lab_all ? scr_pool_take(&lab_view_pool, sizeof(ScrBytes)) : NULL;
+  if (v != NULL) { memset(v, 0, sizeof *v); lab_view_take++; } else { v = calloc(1, sizeof(ScrBytes)); lab_view_miss++; }
   if (!v) scr_bytes_oom();
   v->rc = 1;
   v->len = count;

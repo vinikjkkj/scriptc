@@ -14085,6 +14085,52 @@ bool scr_dyn_prim_instanceof(const ScrDyn *v, double which) {
 #endif
 }
 
+/* LAB (viewlayout) */
+extern int lab_loop, lab_all;
+extern unsigned long long lab_calls, lab_turns, lab_partial, lab_refused, lab_io_bytes, lab_io_other, lab_io_obj, lab_io_off;
+ScrDyn *lab_buffer_ctor = NULL;
+static bool lab_no_symbols(ScrDyn *fn) {
+  ScrBox *box = scr_closure_props(scr_dyn_fn_clo(fn));
+  if (box == NULL) return true;
+  ScrDyn *t = (ScrDyn *)scr_box_get_ref(box);
+  bool ok = scr_dyn_ext(t)->syms == NULL;
+  scr_dyn_release(t);
+  return ok;
+}
+/* `do { byte = chunk[cursor]; if (byte === ASCII["\r"]) { this.#cursor = cursor + 2; return number; } number = number * 10 + byte - ASCII["0"]; }
+ * while (++cursor < chunk.length)` with raw numbers, behind one guard; NULL = not handled, nothing was changed. */
+ScrDyn *lab_dec_num(ScrDyn **cur, ScrDyn *number, ScrDyn *chunk, ScrDyn *ascii) {
+  if (!lab_loop) return NULL;
+  ScrDyn *c = *cur;
+  if (c == NULL || c->kind != SCR_DYN_NUM || number->kind != SCR_DYN_NUM || chunk->kind != SCR_DYN_BYTES || ascii->kind != SCR_DYN_OBJ) { lab_refused++; return NULL; }
+  const ScrBytes *b = chunk->v.bytes;
+  const ScrDyn *cr = scr_dyn_obj_get(ascii, "\r", 1), *z = scr_dyn_obj_get(ascii, "0", 1);
+  const double at = c->v.num;
+  if (b->elem != SCR_BYTES_U8 || cr == NULL || z == NULL || cr->kind != SCR_DYN_NUM || z->kind != SCR_DYN_NUM || !(at >= 0 && at < (double)b->len && at == trunc(at))) {
+    lab_refused++;
+    return NULL;
+  }
+  double n = number->v.num;
+  const double zero = z->v.num, end = cr->v.num;
+  size_t k = (size_t)at;
+  do {
+    const double x = b->data[k];
+    if (x == end) {
+      ScrDyn *next = scr_dyn_new_num((double)k + 2);
+      ScrDyn *out = scr_dyn_new_num(n);
+      scr_dyn_release(*cur);
+      *cur = next;
+      scr_dyn_release(number);
+      lab_calls++;
+      lab_turns += k - (size_t)at + 1;
+      return out;
+    }
+    n = n * 10 + x - zero;
+  } while (++k < b->len);
+  lab_partial++;
+  return NULL;
+}
+
 bool scr_dyn_instance_of(const ScrDyn *v, ScrDyn *fn) {
   /* An engine-held right operand IS callable to the engine — answering
    * false, or claiming it is not an object, would both be wrong. The
@@ -14103,6 +14149,15 @@ bool scr_dyn_instance_of(const ScrDyn *v, ScrDyn *fn) {
     static const char msg[] = "Right-hand side of 'instanceof' is not callable";
     scr_throw_error_msg(SCR_ERR_TYPE, msg, sizeof msg - 1);
     return false;
+  }
+  if (lab_all && fn == lab_buffer_ctor) {
+    if (lab_no_symbols(fn)) {
+      if (v->kind == SCR_DYN_BYTES) { lab_io_bytes++; return v->v.bytes->flavor == SCR_BF_BUFFER; }
+      if (v->kind != SCR_DYN_OBJ) { lab_io_other++; return false; }
+      lab_io_obj++;
+    } else {
+      lab_io_off++;
+    }
   }
   /* A BUILTIN ERROR CLASS value (`Error`, `TypeError`, ...): the kind's interval in the error hierarchy, which a
    * user subclass instance and a caught runtime error both carry. A primitive left operand is false (step 3). */
