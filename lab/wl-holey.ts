@@ -1,0 +1,10 @@
+const h = new Array<number>(3);
+console.log(h.map((x) => x > 0), h.map((x) => x + 1), h.map((x) => "s" + x));
+const r = h.find(() => true);
+console.log(r, r === undefined, typeof r);
+const l = h.findLast(() => true);
+console.log(l, l === undefined, h.findIndex((x) => x === undefined));
+const g = [1, 2, 3];
+delete g[1];
+const q = g.find((x, i) => i === 1);
+console.log(q, q === undefined, q ?? "dflt");
