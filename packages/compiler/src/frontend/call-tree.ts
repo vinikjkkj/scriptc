@@ -5,18 +5,16 @@
  * A ROOT is a call from outside a JavaScript file into a function of that file
  * which first turns one of its parameters into an object of the file's own
  * (`x instanceof C || (x = C.create(x))`, or `p || (p = ... C.create() ...)`).
- * The TREE is every function reachable through that object. It is ACCEPTED
- * when no use of the object can outlive the call.
+ * A root is ACCEPTED when code outside the file cannot come to hold that object,
+ * its prototype chain or its constructor (the value walk below, not attacked yet).
  *
  * Finding targets is SPECULATIVE: the file's start-up code is evaluated
  * abstractly, and a later stage must check each target's identity at entry.
- * Only the no-escape walk has to be sound, and it refuses what it does not
- * understand. No name of a library, a file or a field is used.
+ * Only the value walk has to be sound: what it does not follow is outside. No name of a library, a file or a field is used.
  */
 import * as ts from "./ts7/adapter.js";
 import { isJsSourceFile } from "./program.js";
 
-const SIZE_LIMIT = 64;
 const STEP_LIMIT = 4_000_000;
 
 const UNK: unique symbol = Symbol("unknown");
@@ -383,414 +381,821 @@ class Startup {
   }
 }
 
-/** What an expression may hold: records (by constructor) and known functions. */
-interface Val {
-  readonly recs: Set<Obj>;
-  readonly fns: Set<Obj>;
-}
-const empty = (): Val => ({ recs: new Set(), fns: new Set() });
+/* ---- the value walk: what can code outside the file come to hold ----
+ *
+ * One flow-insensitive points-to pass over a whole file, top level included, run
+ * to a fixed point. A value the walk does not follow goes OUTSIDE, and what is
+ * outside is read, written and called by anyone. The proof for a codec root is
+ * that its writer (or reader), that object's constructor and prototype chain
+ * are never outside. Functions that return functions are analysed once per call
+ * site, so that two modules made by one factory do not share a slot. */
 
-interface Unit {
-  readonly fn: Obj;
-  readonly self: Val;
-  readonly params: Val[];
-  readonly ret: Val;
-  readonly locals: Map<string, Val>;
+/** The closed list: every way a value moves that is not "outside". One row per
+ * allow, its argument beside it; a row can be taken out alone
+ * (`SCRIPTC_CALLTREE_WITHOUT=<row>`), and then the value goes outside there. */
+const ROWS: readonly string[] = [
+  "binding", // a declared name of the file: every read of it is followed
+  "member-write", // a slot of an object of the file: every read of that object is followed, and an object outside takes its slots with it
+  "member-read", // yields what the slot, or its prototype chain, holds
+  "call", // a function of the file: parameters, this and the result are followed
+  "construct", // `new` on a function of the file: the instance is followed, with its prototype chain
+  "return", // reaches the call expression, or outside when outside made the call
+  "literal", // an object or array literal holds its values as slots
+  "choose", // ?:, ||, &&, ?? and the comma yield one of their operands and keep nothing
+  "test", // a strict or null comparison, !, typeof, instanceof, in, and a condition yield a primitive
+  "discard", // an expression statement drops the value
+  "object-create", // Object.create makes an object of the file with that prototype
+  "define-property", // puts a value or an accessor in one slot of the target
+  "property-names", // Object.keys and getOwnPropertyNames yield strings
+  "function-call", // .call and .apply run the function with the given this and arguments
+  "idiom-return", // a codec returns its own writer: only the call site sees it, and every site but a consumed one leaves the counter up
+  "handover", // a codec passes its writer or reader to a nested codec: the callee is tested against the pinned one before the call
+];
+
+class Flow {
+  readonly has = new Set<Ob>();
+  readonly to = new Set<Flow>();
+  readonly on: ((o: Ob) => void)[] = [];
 }
 
-class Refusal {
-  constructor(readonly reason: string, readonly node: ts.Node) {}
+class Ob {
+  why: string | null = null;
+  accessor = false;
+  readonly slots = new Map<string, Flow>();
+  readonly protos = new Set<Ob>();
+  any: Flow | null = null;
+  star: Flow | null = null;
+  constructor(
+    readonly kind: "object" | "function" | "builtin",
+    readonly node: ts.Node | null,
+    readonly env: Frame | null,
+    readonly name: string,
+  ) {}
 }
 
-/** The no-escape walk of one root, to a fixed point. */
-class Tree {
-  private readonly units = new Map<Obj, Unit>();
-  private readonly fields = new Map<Obj, Map<string, Val>>();
-  private readonly rootRecs = new Set<Obj>();
-  private readonly pinned = new Set<string>();
-  /** Names read from values that are neither records nor the file's own (messages). */
-  private readonly reads = new Set<string>();
-  private readonly demoted = new Map<Obj, string>();
-  private changed = false;
-  /** Escapes are judged in one pass after the types have stopped growing. */
-  private judging = false;
-  /** The values that survive a round; only their growth is a change. */
-  private readonly kept = new WeakSet<Val>();
+interface Codec {
+  /** The parameter that holds the writer or reader. */
+  readonly param: number;
+  readonly paramName: string;
+  /** The constructor expression of the converting or defaulting statement. */
+  readonly ctor: ts.Expression;
+  /** The property name the function is assigned to (`x.<as> = function`). */
+  readonly as: string;
+}
+
+interface Frame {
+  readonly parent: Frame | null;
+  readonly vars: Map<string, Flow>;
+  readonly self: Flow;
+  readonly ret: Flow;
+  /** What `return <the codec's own parameter>` yields. */
+  readonly own: Flow;
+  readonly codec: Codec | null;
+  readonly depth: number;
+  readonly made: Map<ts.Node, Ob>;
+  args: Ob | null;
+  ctor: Flow | null;
+}
+
+interface Args {
+  readonly fixed: readonly Flow[];
+  /** Values any parameter, and `arguments`, may take besides. */
+  readonly rest: Flow | null;
+}
+
+/** Method names that a plain object, array or function answers without owning. */
+const INHERITED = new Set<string>(
+  [Object.prototype, Array.prototype, Function.prototype].flatMap((p) => Object.getOwnPropertyNames(p)),
+);
+
+function codecOf(fn: Fn): Codec | null {
+  const p = fn.parent;
+  if (p === undefined || !ts.isBinaryExpression(p) || p.right !== fn || !ts.isPropertyAccessExpression(p.left)) return null;
+  if (fn.body === undefined || !ts.isBlock(fn.body)) return null;
+  const first = fn.body.statements[0];
+  if (first === undefined) return null;
+  const names = paramNames(fn);
+  const as = p.left.name.text;
+  let out: Codec | null = null;
+  const visit = (n: ts.Node): void => {
+    if (out !== null || isFnNode(n)) return;
+    if (ts.isBinaryExpression(n) && n.operatorToken.kind === ts.SyntaxKind.BarBarToken) {
+      const left = strip(n.left);
+      const right = strip(n.right);
+      if (ts.isBinaryExpression(right) && right.operatorToken.kind === ts.SyntaxKind.EqualsToken && ts.isIdentifier(right.left)) {
+        const paramName = right.left.text;
+        const param = names.indexOf(paramName);
+        let ctor: ts.Expression | null = null;
+        if (ts.isIdentifier(left) && left.text === paramName) {
+          const find = (e: ts.Node): void => {
+            if (ctor !== null) return;
+            if (ts.isCallExpression(e) && ts.isPropertyAccessExpression(e.expression) && e.expression.name.text === "create") ctor = e.expression.expression;
+            else ts.forEachChild(e, find);
+          };
+          find(right.right);
+        } else if (ts.isBinaryExpression(left) && left.operatorToken.kind === ts.SyntaxKind.InstanceOfKeyword) ctor = left.right;
+        if (param >= 0 && ctor !== null) out = { param, paramName, ctor, as };
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(first);
+  return out;
+}
+
+class Walk {
+  private readonly queue: (() => void)[] = [];
+  private readonly outside = new Ob("builtin", null, null, "outside");
+  private readonly out = new Flow();
+  private readonly nothing = new Flow();
+  private readonly builtins = new Map<string, Flow>();
+  private readonly frames = new Map<Ob, Map<string, Frame>>();
+  readonly byNode = new Map<ts.Node, Frame[]>();
+  private readonly factories = new Map<ts.Node, boolean>();
+  private readonly ids = new Map<object, number>();
+  /** A construct that makes every verdict of the file false. */
+  broken: string | null = null;
 
   constructor(
-    private readonly run: Startup,
     private readonly sf: ts.SourceFile,
-    private readonly root: Obj,
-    private readonly rootParam: number,
-    private readonly rootCtor: Obj,
-    private readonly idiom: ts.Node,
-    private readonly rootMayReturn: boolean,
-  ) {}
-
-  private keep(): Val {
-    const v = empty();
-    this.kept.add(v);
-    return v;
-  }
-
-  private add(into: Val, from: Val): void {
-    const grown = into.recs.size + into.fns.size;
-    for (const r of from.recs) into.recs.add(r);
-    for (const f of from.fns) into.fns.add(f);
-    if (into.recs.size + into.fns.size !== grown && this.kept.has(into)) this.changed = true;
-  }
-
-  private unit(fn: Obj): Unit {
-    let u = this.units.get(fn);
-    if (u === undefined) {
-      if (this.units.size >= SIZE_LIMIT) throw new Refusal(`size over the limit of ${SIZE_LIMIT} functions`, fn.fn!);
-      u = { fn, self: this.keep(), params: [], ret: this.keep(), locals: new Map() };
-      this.units.set(fn, u);
-      this.changed = true;
-    }
-    return u;
-  }
-
-  /** The record is used in a way that may outlive the call. One the caller
-   * handed in (the root record) refuses the tree; one the tree made itself
-   * merely stays an ordinary object. */
-  private escape(v: Val, reason: string, node: ts.Node): void {
-    if (!this.judging) return;
-    for (const r of v.recs) {
-      if (this.rootRecs.has(r)) throw new Refusal(reason, node);
-      if (!this.demoted.has(r)) this.demoted.set(r, reason);
+    private readonly without: string,
+  ) {
+    this.out.has.add(this.outside);
+    const top = this.frame(null, null, 0);
+    this.add(top.self, this.outside);
+    this.declare(sf, top);
+    for (const s of sf.statements) this.statement(s, top);
+    for (let i = 0; i < this.queue.length; i++) {
+      this.queue[i]!();
+      if (i >= 100_000) {
+        this.queue.splice(0, i + 1);
+        i = -1;
+      }
     }
   }
 
-  walk(): string[] {
-    this.rootRecs.add(this.rootCtor);
-    // A constructor whose prototype inherits the root's is a variant of it.
-    const base = this.run.protoObject(this.rootCtor);
-    for (const other of this.variants(base)) this.rootRecs.add(other);
-    const entry = this.unit(this.root);
-    for (let round = 0; round < 50; round++) {
-      this.changed = false;
-      for (const u of this.units.values()) this.body(u); // a function found now is walked this round
-      if (!this.changed) break;
-      if (round === 49) throw new Refusal("no fixed point", this.root.fn!);
-    }
-    this.judging = true;
-    for (const u of this.units.values()) this.body(u);
-    if (!this.rootMayReturn) this.escape(entry.ret, "returned from the root", this.root.fn!);
-    return this.describe();
+  private row(name: string): boolean {
+    return name !== this.without && ROWS.includes(name);
   }
 
-  private variants(base: Obj): Obj[] {
-    const out: Obj[] = [];
-    for (const ctor of this.run.ctors) {
-      const p = ctor.props.get("prototype");
-      if (p instanceof Obj) for (let q = p.proto, i = 0; q !== null && i < 16; q = q.proto, i++) if (q === base) out.push(ctor);
-    }
-    return out;
+  private at(n: ts.Node): number {
+    return n.getStart(this.sf);
   }
 
-  private place(n: ts.Node): string {
-    return `${n.getStart(this.sf)}`;
+  private id(o: object): number {
+    let n = this.ids.get(o);
+    if (n === undefined) this.ids.set(o, (n = this.ids.size));
+    return n;
   }
 
-  private label(ctor: Obj): string {
-    const n = ctor.fn as Fn | null;
-    const name = n?.name !== undefined && ts.isIdentifier(n.name) ? n.name.text : "fn";
-    return `${name}@${n === null ? "?" : this.place(n)}`;
+  private add(into: Flow, o: Ob): void {
+    if (into.has.has(o)) return;
+    into.has.add(o);
+    for (const next of into.to) this.queue.push(() => this.add(next, o));
+    for (const f of into.on) this.queue.push(() => f(o));
   }
 
-  private describe(): string[] {
-    const types = new Set<Obj>(this.rootRecs);
-    for (const u of this.units.values()) for (const v of [u.self, u.ret, ...u.params, ...u.locals.values()]) for (const r of v.recs) types.add(r);
-    const out = [
-      `CALLTREE   functions ${this.units.size} (at ${[...this.units.keys()].map((f) => this.place(f.fn!)).join(" ")})`,
-      `CALLTREE   records ${[...types].filter((t) => !this.demoted.has(t)).map((t) => this.label(t)).join(" ")}`,
-    ];
-    for (const [t, why] of this.demoted) out.push(`CALLTREE   ordinary object ${this.label(t)}: ${why}`);
-    for (const [ctor, map] of this.fields) {
-      const row = [...map].map(([name, v]) => {
-        const kinds = [...[...v.recs].map((r) => this.label(r)), ...(v.fns.size > 0 ? [`function(${v.fns.size})`] : [])];
-        return `${name}:${kinds.length === 0 ? "value" : kinds.join("|")}`;
-      });
-      out.push(`CALLTREE   fields ${this.label(ctor)} ${row.join(" ")}`);
-    }
-    out.push(`CALLTREE   pins ${this.pinned.size}: ${[...this.pinned].join(" ")}`);
-    out.push(`CALLTREE   ${this.guardCount()}`);
-    return out;
+  private edge(from: Flow, to: Flow): void {
+    if (from === to || from.to.has(to)) return;
+    from.to.add(to);
+    for (const o of from.has) this.queue.push(() => this.add(to, o));
   }
 
-  /** Descriptor lookups a guard would do per root call (rules R2 and R3): each
-   * pinned method along its chain, absent on every variant, and every name read
-   * or written on an ordinary object, on its prototype and on Object.prototype. */
-  private guardCount(): string {
-    const methods = this.pinned.size;
-    const absences = this.pinned.size * Math.max(0, this.rootRecs.size - 1);
-    let names = 0;
-    let types = 0;
-    for (const [ctor, map] of this.fields) {
-      if (!this.demoted.has(ctor)) continue;
-      types++;
-      names += map.size;
-    }
-    const total = methods + absences + (names + this.reads.size) * 2;
-    return `guard lookups ${total}: pins ${methods} absences ${absences} message names written ${names} on ${types} types, read ${this.reads.size}, each x 2`;
-  }
-
-  private field(ctor: Obj, name: string): Val {
-    let m = this.fields.get(ctor);
-    if (m === undefined) this.fields.set(ctor, (m = new Map()));
-    let v = m.get(name);
-    if (v === undefined) m.set(name, (v = this.keep()));
-    return v;
-  }
-
-  private body(u: Unit): void {
-    const node = u.fn.fn;
-    if (node === null || !isFnNode(node) || node.body === undefined) return;
-    const names = paramNames(node);
-    const locals = new Set<string>(names);
-    hoisted(node.body, (n) => locals.add(n), (d) => {
-      if (d.name !== undefined) locals.add(d.name.text);
-    });
-    const local = (name: string): Val => {
-      let v = u.locals.get(name);
-      if (v === undefined) u.locals.set(name, (v = this.keep()));
-      return v;
+  private watch(flow: Flow, f: (o: Ob) => void): void {
+    const seen = new Set<Ob>();
+    const once = (o: Ob): void => {
+      if (seen.has(o)) return;
+      seen.add(o);
+      f(o);
     };
-    names.forEach((n, i) => {
-      const p = u.params[i];
-      if (p !== undefined) this.add(local(n), p);
-      if (u.fn === this.root && i === this.rootParam) this.add(local(n), { recs: new Set(this.rootRecs), fns: new Set() });
-    });
-    const converts = idiomOf(this.run, u.fn);
-    const ctx = { u, locals, local, skip: converts !== null && this.rootRecs.has(converts.ctor) ? converts.node : null };
-    if (ts.isBlock(node.body)) for (const s of node.body.statements) this.statement(s, ctx);
-    else this.add(u.ret, this.expression(node.body as ts.Expression, ctx));
+    flow.on.push(once);
+    for (const o of flow.has) this.queue.push(() => once(o));
   }
 
-  private statement(s: ts.Node, c: Ctx): void {
-    if (ts.isVariableStatement(s)) this.declarations(s.declarationList, c);
-    else if (ts.isExpressionStatement(s)) this.expression(s.expression, c);
-    else if (ts.isReturnStatement(s)) {
-      if (s.expression !== undefined) this.add(c.u.ret, this.expression(s.expression, c));
-    } else if (ts.isThrowStatement(s)) this.escape(this.expression(s.expression, c), "thrown", s);
-    else if (ts.isForStatement(s)) {
-      if (s.initializer !== undefined) {
-        if (ts.isVariableDeclarationList(s.initializer)) this.declarations(s.initializer, c);
-        else this.expression(s.initializer as ts.Expression, c);
+  private one(o: Ob): Flow {
+    const f = new Flow();
+    f.has.add(o);
+    return f;
+  }
+
+  /* ---- objects ---- */
+
+  private slot(o: Ob, name: string): Flow {
+    if (o === this.outside) return this.out;
+    let f = o.slots.get(name);
+    if (f === undefined) {
+      o.slots.set(name, (f = new Flow()));
+      if (o.star !== null) this.edge(o.star, f);
+      if (o.any !== null) this.edge(f, o.any);
+      for (const p of o.protos) this.edge(this.slot(p, name), f);
+    }
+    return f;
+  }
+
+  private any(o: Ob): Flow {
+    if (o === this.outside) return this.out;
+    if (o.any === null) {
+      o.any = new Flow();
+      for (const f of o.slots.values()) this.edge(f, o.any);
+      this.edge(this.star(o), o.any);
+      for (const p of o.protos) this.edge(this.any(p), o.any);
+    }
+    return o.any;
+  }
+
+  private star(o: Ob): Flow {
+    if (o.star === null) {
+      o.star = new Flow();
+      for (const f of o.slots.values()) this.edge(o.star, f);
+    }
+    return o.star;
+  }
+
+  private inherit(o: Ob, p: Ob): void {
+    if (o === this.outside || o === p || o.protos.has(p)) return;
+    o.protos.add(p);
+    for (const [name, f] of o.slots) this.edge(this.slot(p, name), f);
+    if (o.any !== null) this.edge(this.any(p), o.any);
+    if (o.why !== null) this.escape(p, o.why);
+  }
+
+  private escape(o: Ob, why: string): void {
+    if (o === this.outside || o.why !== null) return;
+    o.why = why;
+    if (o.kind === "builtin") return;
+    const held = `held by ${o.name}, ${why}`;
+    const sink = this.sink(held.length > 300 ? `${held.slice(0, 300)}...` : held);
+    this.edge(this.any(o), sink);
+    this.add(this.star(o), this.outside);
+    for (const p of o.protos) this.escape(p, `a prototype of ${o.name}, ${why}`);
+    if (o.kind === "function") this.invoke(o, this.out, { fixed: [], rest: this.out }, sink, null, true);
+  }
+
+  private sink(why: string): Flow {
+    const f = new Flow();
+    this.watch(f, (o) => this.escape(o, why));
+    return f;
+  }
+
+  private drop(value: Flow, why: string, n: ts.Node): void {
+    this.edge(value, this.sink(`${why} at ${this.at(n)}`));
+  }
+
+  private make(n: ts.Node, frame: Frame, name: string): Ob {
+    let o = frame.made.get(n);
+    if (o === undefined) frame.made.set(n, (o = new Ob("object", n, frame, `${name}@${this.at(n)}`)));
+    return o;
+  }
+
+  private closure(n: Fn, frame: Frame): Ob {
+    let o = frame.made.get(n);
+    if (o === undefined) {
+      frame.made.set(n, (o = new Ob("function", n, frame, `function@${this.at(n)}`)));
+      if (!ts.isArrowFunction(n)) {
+        const proto = new Ob("object", n, frame, `prototype@${this.at(n)}`);
+        this.add(this.slot(proto, "constructor"), o);
+        this.add(this.slot(o, "prototype"), proto);
       }
-      if (s.condition !== undefined) this.expression(s.condition, c);
-      if (s.incrementor !== undefined) this.expression(s.incrementor, c);
-      this.statement(s.statement, c);
-    } else if (ts.isForInStatement(s) || ts.isForOfStatement(s)) {
-      this.escape(this.expression(s.expression, c), "inspected by for-in or for-of", s);
-      this.statement(s.statement, c);
-    } else if (ts.isFunctionDeclaration(s)) this.captured(s, c);
-    else if (ts.isIfStatement(s) || ts.isWhileStatement(s) || ts.isDoStatement(s) || ts.isSwitchStatement(s)) {
-      this.expression(s.expression, c);
-      ts.forEachChild(s, (child) => {
-        if (child !== s.expression) this.statement(child, c);
+    }
+    return o;
+  }
+
+  /* ---- functions ---- */
+
+  private frame(parent: Frame | null, codec: Codec | null, depth: number): Frame {
+    return { parent, vars: new Map(), self: new Flow(), ret: new Flow(), own: new Flow(), codec, depth, made: new Map(), args: null, ctor: null };
+  }
+
+  private factory(fn: Fn): boolean {
+    let known = this.factories.get(fn);
+    if (known === undefined) {
+      known = false;
+      const holds = (n: ts.Node): void => {
+        if (isFnNode(n)) known = true;
+        else ts.forEachChild(n, holds);
+      };
+      const returns = (n: ts.Node): void => {
+        if (isFnNode(n)) return;
+        if (ts.isReturnStatement(n) && n.expression !== undefined) holds(n.expression);
+        else ts.forEachChild(n, returns);
+      };
+      if (fn.body !== undefined) {
+        if (ts.isBlock(fn.body)) ts.forEachChild(fn.body, returns);
+        else holds(fn.body);
+      }
+      this.factories.set(fn, known);
+    }
+    return known;
+  }
+
+  private declare(body: ts.Node, frame: Frame): void {
+    const fns: ts.FunctionDeclaration[] = [];
+    hoisted(
+      body,
+      (name) => {
+        if (!frame.vars.has(name)) frame.vars.set(name, new Flow());
+      },
+      (d) => {
+        if (d.name !== undefined && !frame.vars.has(d.name.text)) frame.vars.set(d.name.text, new Flow());
+        fns.push(d);
+      },
+    );
+    for (const d of fns) if (d.name !== undefined) this.add(frame.vars.get(d.name.text)!, this.closure(d, frame));
+  }
+
+  private enter(f: Ob, site: ts.Node | null): Frame | null {
+    const fn = f.node as Fn;
+    const env = f.env!;
+    const key = site !== null && env.depth < 3 && this.factory(fn) ? `${this.at(site)}.${this.id(env)}` : "";
+    let all = this.frames.get(f);
+    if (all === undefined) this.frames.set(f, (all = new Map()));
+    let frame = all.get(key);
+    if (frame !== undefined) return frame;
+    all.set(key, (frame = this.frame(env, codecOf(fn), env.depth + (key === "" ? 0 : 1))));
+    let list = this.byNode.get(fn);
+    if (list === undefined) this.byNode.set(fn, (list = []));
+    list.push(frame);
+    const body = fn.body;
+    if (body === undefined) return frame;
+    for (const p of fn.parameters) {
+      const v = new Flow();
+      if (ts.isIdentifier(p.name)) frame.vars.set(p.name.text, v);
+      else this.unlisted(p, frame);
+      if (p.initializer !== undefined) this.edge(this.value(p.initializer, frame), v);
+    }
+    if (fn.name !== undefined && ts.isFunctionExpression(fn) && ts.isIdentifier(fn.name)) frame.vars.set(fn.name.text, this.one(f));
+    this.declare(body, frame);
+    if (ts.isBlock(body)) for (const s of body.statements) this.statement(s, frame);
+    else this.edge(this.value(body as ts.Expression, frame), frame.ret);
+    return frame;
+  }
+
+  private invoke(f: Ob, self: Flow, args: Args, result: Flow, site: ts.Node | null, fromOutside: boolean, keep = -1): void {
+    if (f === this.outside) {
+      const why = `passed to an unknown callee at ${site === null ? 0 : this.at(site)}`;
+      args.fixed.forEach((a, i) => {
+        if (i !== keep) this.edge(a, this.sink(why));
       });
-    } else ts.forEachChild(s, (child) => this.statement(child, c));
-  }
-
-  private declarations(list: ts.VariableDeclarationList, c: Ctx): void {
-    for (const d of list.declarations) {
-      if (d.initializer === undefined) continue;
-      const v = this.expression(d.initializer, c);
-      if (ts.isIdentifier(d.name)) this.add(c.local(d.name.text), v);
-      else this.escape(v, "destructured", d);
+      if (args.rest !== null) this.edge(args.rest, this.sink(why));
+      this.edge(self, this.sink(`receiver of an unknown method at ${site === null ? 0 : this.at(site)}`));
+      this.add(result, this.outside);
+      return;
     }
+    if (f.kind === "builtin") {
+      this.builtin(f.name, args, result, site);
+      return;
+    }
+    if (f.kind !== "function") return;
+    const fn = f.node as Fn;
+    const modifiers = (fn as unknown as { modifiers?: readonly ts.Node[]; asteriskToken?: ts.Node });
+    if (modifiers.asteriskToken !== undefined || modifiers.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) === true) {
+      this.unlisted(fn, f.env!);
+      this.invoke(this.outside, self, args, result, site, fromOutside);
+      return;
+    }
+    const frame = this.enter(f, site);
+    if (frame === null) return;
+    fn.parameters.forEach((p, i) => {
+      if (!ts.isIdentifier(p.name)) return;
+      const v = frame.vars.get(p.name.text)!;
+      if (p.dotDotDotToken !== undefined) {
+        const rest = this.make(p, frame, "rest");
+        for (const a of args.fixed.slice(i)) this.edge(a, this.star(rest));
+        if (args.rest !== null) this.edge(args.rest, this.star(rest));
+        this.add(v, rest);
+        return;
+      }
+      if (args.fixed[i] !== undefined) this.edge(args.fixed[i]!, v);
+      if (args.rest !== null) this.edge(args.rest, v);
+    });
+    const list = frame.vars.get("arguments");
+    if (list !== undefined) {
+      for (const o of list.has) {
+        for (const a of args.fixed) this.edge(a, this.star(o));
+        if (args.rest !== null) this.edge(args.rest, this.star(o));
+      }
+    }
+    this.edge(self, frame.self);
+    if (this.row("return")) {
+      this.edge(frame.ret, result);
+      if (!fromOutside) this.edge(frame.own, result);
+    } else this.drop(frame.ret, "returned (row return is out)", fn);
   }
 
-  private captured(fn: ts.Node, c: Ctx): void {
-    const walk = (n: ts.Node): void => {
-      if (ts.isIdentifier(n)) {
-        const v = c.u.locals.get(n.text);
-        if (v !== undefined) this.escape(v, "captured by a closure", n);
+  private builtin(name: string, args: Args, result: Flow, site: ts.Node | null): void {
+    const call = site !== null && (ts.isCallExpression(site) || ts.isNewExpression(site)) ? site : null;
+    const [a, b, c] = args.fixed;
+    const unknown = (): void => this.invoke(this.outside, this.nothing, args, result, site, false);
+    // Code made from a text can name anything in scope.
+    if (name === "eval") this.broken = `eval at ${site === null ? 0 : this.at(site)}`;
+    if (call === null) return unknown();
+    if (name === "Object.create" && a !== undefined && this.row("object-create")) {
+      const o = new Ob("object", call, null, `Object.create@${this.at(call)}.${this.id(a)}`);
+      this.watch(a, (p) => this.inherit(o, p));
+      if (b !== undefined) this.drop(b, "a property table", call);
+      this.add(result, o);
+    } else if (name === "Object.defineProperty" && a !== undefined && c !== undefined && this.row("define-property")) {
+      const key = call.arguments?.[1];
+      const slotName = key !== undefined && ts.isStringLiteral(key) ? key.text : null;
+      this.watch(a, (o) => {
+        if (o === this.outside) return this.drop(c, "defined on an outside object", call);
+        const into = slotName === null ? this.star(o) : this.slot(o, slotName);
+        this.watch(c, (d) => {
+          if (d === this.outside) return this.add(into, this.outside);
+          this.edge(this.slot(d, "value"), into);
+          this.watch(this.slot(d, "get"), (g) => {
+            o.accessor = true;
+            this.invoke(g, this.one(o), { fixed: [], rest: null }, into, call, false);
+          });
+          this.watch(this.slot(d, "set"), (g) => {
+            o.accessor = true;
+            this.invoke(g, this.one(o), { fixed: [this.any(o)], rest: this.out }, this.sink("returned by a setter"), call, false);
+          });
+        });
+      });
+      this.edge(a, result);
+    } else if ((name === "Object.keys" || name === "Object.getOwnPropertyNames") && this.row("property-names")) {
+      this.add(result, this.make(call, this.scratch, "names"));
+    } else unknown();
+  }
+
+  /* ---- syntax ---- */
+
+  private readonly scratch: Frame = this.frame(null, null, 0);
+
+  private lookup(frame: Frame, name: string): Flow | null {
+    for (let f: Frame | null = frame; f !== null; f = f.parent) {
+      const v = f.vars.get(name);
+      if (v !== undefined) return v;
+    }
+    return null;
+  }
+
+  private free(name: string): Flow {
+    if (name === "undefined") return this.nothing;
+    if (name !== "Object" && name !== "eval") return this.out;
+    let f = this.builtins.get(name);
+    if (f === undefined) {
+      const o = new Ob("builtin", null, null, name);
+      this.builtins.set(name, (f = this.one(o)));
+      if (name === "Object") {
+        for (const m of ["create", "defineProperty", "keys", "getOwnPropertyNames"]) this.add(this.slot(o, m), new Ob("builtin", null, null, `Object.${m}`));
+        this.add(this.star(o), this.outside);
+        for (const [n, s] of o.slots) if (!["create", "defineProperty", "keys", "getOwnPropertyNames"].includes(n)) this.add(s, this.outside);
       }
-      if (n.kind === ts.SyntaxKind.ThisKeyword) this.escape(c.u.self, "captured by a closure", n);
-      ts.forEachChild(n, walk);
+    }
+    return f;
+  }
+
+  /** A node the list does not name: every value it mentions goes outside. */
+  private unlisted(n: ts.Node, frame: Frame): Flow {
+    const why = `unlisted syntax (kind ${n.kind}) at ${this.at(n)}`;
+    const visit = (x: ts.Node): void => {
+      if (ts.isIdentifier(x)) {
+        const p = x.parent;
+        if (p !== undefined && ts.isPropertyAccessExpression(p) && p.name === x) return;
+        const v = this.lookup(frame, x.text);
+        if (v !== null) this.edge(v, this.sink(why));
+      } else if (x.kind === ts.SyntaxKind.ThisKeyword) this.edge(frame.self, this.sink(why));
+      else if (isFnNode(x)) this.escape(this.closure(x, frame), why);
+      else ts.forEachChild(x, visit);
     };
-    ts.forEachChild(fn, walk);
+    visit(n);
+    return this.out;
   }
 
-  private calls(fn: Obj, self: Val, args: Val[], at: ts.Node): Val {
-    const u = this.unit(fn);
-    this.add(u.self, self);
-    while (u.params.length < args.length) u.params.push(this.keep());
-    args.forEach((a, i) => this.add(u.params[i]!, a));
-    const node = fn.fn as Fn;
-    if (args.length > paramNames(node).length) for (const a of args.slice(paramNames(node).length)) this.escape(a, "passed beyond the parameter list", at);
-    return u.ret;
-  }
-
-  /** The value a property of a record's prototype chain holds. */
-  private slot(ctor: Obj, name: string, at: ts.Node): V {
-    for (let o: Obj | null = this.run.protoObject(ctor), i = 0; o !== null && i < 16; o = o.proto, i++) {
-      if (!o.props.has(name)) continue;
-      if (o.unstable.has(name)) throw new Refusal(`conditional or rewritten prototype slot "${name}"`, at);
-      return o.props.get(name);
-    }
-    return undefined;
-  }
-
-  private call(x: ts.CallExpression | ts.NewExpression, c: Ctx): Val {
-    const args = (x.arguments ?? []).map((a) => this.expression(a, c));
-    const callee = strip(x.expression);
-    const out = empty();
-    if (ts.isNewExpression(x)) {
-      const f = this.run.pure(callee, c.u.fn.scope!, c.locals);
-      if (f instanceof Obj && f.fn !== null && args.some((a) => a.recs.size + a.fns.size > 0)) {
-        this.calls(f, { recs: new Set([f]), fns: new Set() }, args, x);
-        out.recs.add(f);
-      } else if (f instanceof Obj && f.fn !== null) {
-        this.calls(f, { recs: new Set([f]), fns: new Set() }, args, x);
-        out.recs.add(f);
-      } else for (const a of args) this.escape(a, "passed to an unknown callee", x);
-      return out;
-    }
-    let self = empty();
-    const targets = new Set<Obj>();
-    let unknown = false;
-    if (ts.isPropertyAccessExpression(callee)) {
-      self = this.expression(callee.expression, c);
-      const name = callee.name.text;
-      if (self.recs.size > 0) {
-        for (const ctor of self.recs) {
-          const own = this.fields.get(ctor)?.get(name);
-          if (own !== undefined && own.fns.size > 0) own.fns.forEach((f) => targets.add(f));
-          else {
-            const m = this.slot(ctor, name, x);
-            if (m instanceof Obj && m.fn !== null) {
-              targets.add(m);
-              this.pinned.add(`${this.label(ctor)}.${name}`);
-            } else unknown = true;
-          }
-        }
-      } else {
-        const f = this.run.pure(callee, c.u.fn.scope!, c.locals);
-        if (f instanceof Obj && f.fn !== null) {
-          targets.add(f);
-          this.pinned.add(callee.getText(this.sf));
-        } else unknown = true;
-      }
-    } else {
-      const known = this.expression(callee, c);
-      if (known.fns.size > 0) known.fns.forEach((f) => targets.add(f));
-      else {
-        const f = this.run.pure(callee, c.u.fn.scope!, c.locals);
-        if (f instanceof Obj && f.fn !== null) {
-          targets.add(f);
-          this.pinned.add(callee.getText(this.sf));
-        } else unknown = true;
-      }
-    }
-    if (unknown) {
-      this.escape(self, "unknown method on a record", x);
-      for (const a of args) this.escape(a, "passed to an unknown callee", x);
-    }
-    for (const t of targets) this.add(out, this.calls(t, self, args, x));
-    return out;
-  }
-
-  private expression(e: ts.Expression, c: Ctx): Val {
+  private value(e: ts.Expression, frame: Frame): Flow {
     const x = strip(e);
-    if (x === this.idiom || x === c.skip) return empty();
     if (ts.isIdentifier(x)) {
-      const out = empty();
-      if (c.locals.has(x.text)) this.add(out, c.local(x.text));
-      else {
-        const f = this.run.pure(x, c.u.fn.scope!, c.locals);
-        if (f instanceof Obj && f.fn !== null) out.fns.add(f);
+      if (x.text === "arguments") {
+        let v = frame.vars.get("arguments");
+        if (v === undefined) {
+          // Bound before any caller is known: every call of this frame is taken to pass anything.
+          frame.vars.set("arguments", (v = new Flow()));
+          const list = this.make(x, frame, "arguments");
+          for (const [, p] of frame.vars) if (p !== v) this.edge(p, this.star(list));
+          this.add(v, list);
+        }
+        return v;
       }
-      return out;
+      return this.lookup(frame, x.text) ?? this.free(x.text);
     }
-    if (x.kind === ts.SyntaxKind.ThisKeyword) return c.u.self;
-    if (isFnNode(x)) {
-      this.captured(x, c);
-      return empty();
-    }
-    if (ts.isCallExpression(x) || ts.isNewExpression(x)) return this.call(x, c);
-    if (ts.isPropertyAccessExpression(x)) {
-      const target = this.expression(x.expression, c);
-      const out = empty();
-      for (const ctor of target.recs) this.add(out, this.field(ctor, x.name.text));
-      if (target.recs.size === 0) {
-        const f = this.run.pure(x, c.u.fn.scope!, c.locals);
-        if (f instanceof Obj && f.fn !== null) out.fns.add(f);
-        const base = strip(x.expression);
-        if (this.judging && ts.isIdentifier(base) && c.locals.has(base.text)) this.reads.add(`${c.u.fn.fn!.getStart(this.sf)}.${x.name.text}`);
-      }
-      return out;
-    }
+    if (x.kind === ts.SyntaxKind.ThisKeyword) return frame.self;
+    if (
+      ts.isStringLiteral(x) || ts.isNumericLiteral(x) || ts.isRegularExpressionLiteral(x) ||
+      x.kind === ts.SyntaxKind.TrueKeyword || x.kind === ts.SyntaxKind.FalseKeyword || x.kind === ts.SyntaxKind.NullKeyword ||
+      x.kind === ts.SyntaxKind.NoSubstitutionTemplateLiteral
+    ) return this.nothing;
+    if (ts.isFunctionExpression(x) || ts.isArrowFunction(x)) return this.one(this.closure(x, frame));
+    if (ts.isPropertyAccessExpression(x)) return this.read(this.value(x.expression, frame), x.name.text, x);
     if (ts.isElementAccessExpression(x)) {
-      this.escape(this.expression(x.expression, c), "computed key", x);
-      this.escape(this.expression(x.argumentExpression, c), "used as a key", x);
-      return empty();
+      const target = this.value(x.expression, frame);
+      const key = strip(x.argumentExpression);
+      if (ts.isStringLiteral(key)) return this.read(target, key.text, x);
+      this.drop(this.value(key, frame), "used as a key", x);
+      return this.read(target, null, x);
     }
-    if (ts.isBinaryExpression(x)) return this.binary(x, c);
-    if (ts.isConditionalExpression(x)) {
-      this.expression(x.condition, c);
-      const out = empty();
-      this.add(out, this.expression(x.whenTrue, c));
-      this.add(out, this.expression(x.whenFalse, c));
-      return out;
+    if (ts.isCallExpression(x)) return this.call(x, frame);
+    if (ts.isNewExpression(x)) return this.construct(x, frame);
+    if (ts.isBinaryExpression(x)) return this.binary(x, frame);
+    const result = new Flow();
+    if (ts.isConditionalExpression(x) && this.row("choose")) {
+      this.value(x.condition, frame);
+      this.edge(this.value(x.whenTrue, frame), result);
+      this.edge(this.value(x.whenFalse, frame), result);
+      return result;
     }
-    if (ts.isArrayLiteralExpression(x) || ts.isObjectLiteralExpression(x)) {
-      ts.forEachChild(x, (child) => {
-        const v = ts.isPropertyAssignment(child) ? child.initializer : ts.isShorthandPropertyAssignment(child) ? child.name : child;
-        this.escape(this.expression(v as ts.Expression, c), "stored in an array or object literal", child);
-      });
-      return empty();
+    if (ts.isObjectLiteralExpression(x) && this.row("literal")) {
+      const o = this.make(x, frame, "literal");
+      for (const p of x.properties) {
+        const name = p.name !== undefined && (ts.isIdentifier(p.name) || ts.isStringLiteral(p.name) || ts.isNumericLiteral(p.name)) ? p.name.text : null;
+        if (ts.isPropertyAssignment(p)) {
+          const v = this.value(p.initializer, frame);
+          if (name === null) this.drop(v, "under a computed name", p);
+          else this.edge(v, this.slot(o, name));
+        } else if (ts.isShorthandPropertyAssignment(p)) this.edge(this.value(p.name as ts.Expression, frame), this.slot(o, p.name.getText(this.sf)));
+        else if (ts.isMethodDeclaration(p) && name !== null) this.add(this.slot(o, name), this.closure(p, frame));
+        else {
+          o.accessor = true;
+          this.unlisted(p, frame);
+          if (name !== null) this.add(this.slot(o, name), this.outside);
+        }
+      }
+      this.add(result, o);
+      return result;
     }
-    if (ts.isTypeOfExpression(x) || ts.isDeleteExpression(x)) {
-      this.escape(this.expression(x.expression, c), "inspected by typeof or delete", x);
-      return empty();
+    if (ts.isArrayLiteralExpression(x) && this.row("literal")) {
+      const o = this.make(x, frame, "array");
+      for (const el of x.elements) {
+        if (ts.isSpreadElement(el)) this.drop(this.value(el.expression, frame), "spread", el);
+        else this.edge(this.value(el, frame), this.star(o));
+      }
+      this.add(result, o);
+      return result;
     }
-    ts.forEachChild(x, (child) => {
-      this.expression(child as ts.Expression, c);
+    if (ts.isPrefixUnaryExpression(x) && x.operator === ts.SyntaxKind.ExclamationToken && this.row("test")) {
+      this.value(x.operand, frame);
+      return this.nothing;
+    }
+    if ((ts.isTypeOfExpression(x) || ts.isVoidExpression(x) || ts.isDeleteExpression(x)) && this.row("test")) {
+      this.value(x.expression, frame);
+      return this.nothing;
+    }
+    if (ts.isPrefixUnaryExpression(x) || ts.isPostfixUnaryExpression(x)) {
+      this.drop(this.value(x.operand as ts.Expression, frame), "coerced", x);
+      return this.nothing;
+    }
+    return this.unlisted(x, frame);
+  }
+
+  private read(target: Flow, name: string | null, n: ts.Node): Flow {
+    const result = new Flow();
+    if (!this.row("member-read")) {
+      this.drop(target, "read from (row member-read is out)", n);
+      this.add(result, this.outside);
+      return result;
+    }
+    this.watch(target, (o) => this.edge(name === null ? this.any(o) : this.slot(o, name), result));
+    return result;
+  }
+
+  private args(list: readonly ts.Expression[], frame: Frame): Args {
+    let rest: Flow | null = null;
+    const fixed: Flow[] = [];
+    for (const a of list) {
+      if (ts.isSpreadElement(a)) {
+        this.drop(this.value(a.expression, frame), "spread", a);
+        rest = this.out;
+      } else fixed.push(this.value(a, frame));
+    }
+    return { fixed, rest };
+  }
+
+  private construct(x: ts.NewExpression, frame: Frame): Flow {
+    const target = this.value(x.expression, frame);
+    const args = this.args(x.arguments ?? [], frame);
+    const result = new Flow();
+    this.watch(target, (f) => {
+      if (f === this.outside || f.kind !== "function" || !this.row("construct")) {
+        this.invoke(this.outside, this.nothing, args, result, x, false);
+        return;
+      }
+      const o = new Ob("object", x, frame, `new@${this.at(x)}.${this.id(f)}`);
+      this.watch(this.slot(f, "prototype"), (p) => this.inherit(o, p));
+      this.add(result, o);
+      this.invoke(f, this.one(o), args, result, x, false);
     });
-    return empty();
+    return result;
   }
 
-  private binary(x: ts.BinaryExpression, c: Ctx): Val {
+  private call(x: ts.CallExpression, frame: Frame): Flow {
+    const callee = strip(x.expression);
+    const result = new Flow();
+    const followed = this.row("call");
+    if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+      const target = this.value(callee.expression, frame);
+      let name: string | null = null;
+      if (ts.isPropertyAccessExpression(callee)) name = callee.name.text;
+      else {
+        const key = strip(callee.argumentExpression);
+        if (ts.isStringLiteral(key)) name = key.text;
+        else this.drop(this.value(key, frame), "used as a key", callee);
+      }
+      const args = this.args(x.arguments, frame);
+      const codec = frame.codec;
+      const keep = codec !== null && name === codec.as && this.row("handover") ? codec.param : -1;
+      this.watch(target, (o) => {
+        const self = this.one(o);
+        if ((name === "call" || name === "apply") && o.kind !== "object" && this.row("function-call")) {
+          const [first, ...others] = args.fixed;
+          let forwarded: Args = { fixed: others, rest: args.rest };
+          if (name === "apply") {
+            const spread = new Flow();
+            if (others[0] !== undefined) this.watch(others[0], (list) => this.edge(this.any(list), spread));
+            forwarded = { fixed: [], rest: spread };
+          }
+          if (o === this.outside) this.invoke(o, first ?? this.nothing, forwarded, result, x, false);
+          else this.invoke(o, first ?? this.nothing, forwarded, result, x, false);
+          return;
+        }
+        if (!followed) return this.invoke(this.outside, self, args, result, x, false);
+        if (o !== this.outside && name !== null && INHERITED.has(name)) this.invoke(this.outside, self, args, result, x, false);
+        this.watch(name === null ? this.any(o) : this.slot(o, name), (f) => this.invoke(f, self, args, result, x, false, keep));
+      });
+      return result;
+    }
+    const target = this.value(callee, frame);
+    const args = this.args(x.arguments, frame);
+    this.watch(target, (f) => this.invoke(followed ? f : this.outside, this.nothing, args, result, x, false));
+    return result;
+  }
+
+  private write(left: ts.Expression, v: Flow, frame: Frame): void {
+    const x = strip(left);
+    if (ts.isIdentifier(x)) {
+      const into = this.lookup(frame, x.text);
+      if (into !== null && this.row("binding")) this.edge(v, into);
+      else this.drop(v, "stored in a global", x);
+      return;
+    }
+    if ((ts.isPropertyAccessExpression(x) || ts.isElementAccessExpression(x)) && this.row("member-write")) {
+      const target = this.value(x.expression, frame);
+      let name: string | null = null;
+      if (ts.isPropertyAccessExpression(x)) name = x.name.text;
+      else {
+        const key = strip(x.argumentExpression);
+        if (ts.isStringLiteral(key)) name = key.text;
+        else this.drop(this.value(key, frame), "used as a key", x);
+      }
+      this.watch(target, (o) => {
+        if (o === this.outside) this.drop(v, "stored on an outside object", x);
+        else this.edge(v, name === null ? this.star(o) : this.slot(o, name));
+      });
+      return;
+    }
+    this.drop(v, "stored", x);
+    this.unlisted(x, frame);
+  }
+
+  private binary(x: ts.BinaryExpression, frame: Frame): Flow {
     const op = x.operatorToken.kind;
-    const right = this.expression(x.right, c);
-    if (ASSIGN(op)) {
-      const left = strip(x.left);
-      if (ts.isIdentifier(left)) {
-        if (c.locals.has(left.text)) this.add(c.local(left.text), right);
-        else this.escape(right, "stored outside the call", x);
-      } else if (ts.isPropertyAccessExpression(left)) {
-        const target = this.expression(left.expression, c);
-        if (target.recs.size === 0) this.escape(right, "stored", x);
-        for (const ctor of target.recs) this.add(this.field(ctor, left.name.text), right);
-      } else if (ts.isElementAccessExpression(left)) {
-        this.escape(this.expression(left.expression, c), "computed key", x);
-        this.escape(this.expression(left.argumentExpression, c), "used as a key", x);
-        this.escape(right, "stored", x);
-      } else this.escape(right, "stored", x);
-      return right;
+    const K = ts.SyntaxKind;
+    const right = this.value(x.right, frame);
+    if (op === K.EqualsToken || op === K.BarBarEqualsToken || op === K.AmpersandAmpersandEqualsToken || op === K.QuestionQuestionEqualsToken) {
+      this.write(x.left, right, frame);
+      if (op === K.EqualsToken) return right;
+      const both = new Flow();
+      this.edge(right, both);
+      this.edge(this.value(x.left, frame), both);
+      return both;
     }
-    const a = this.expression(x.left, c);
-    if (op === ts.SyntaxKind.CommaToken) return right;
-    if (op === ts.SyntaxKind.BarBarToken || op === ts.SyntaxKind.AmpersandAmpersandToken || op === ts.SyntaxKind.QuestionQuestionToken) {
-      const out = empty();
-      this.add(out, a);
-      this.add(out, right);
-      return out;
+    const left = this.value(x.left, frame);
+    const result = new Flow();
+    if ((op === K.BarBarToken || op === K.QuestionQuestionToken) && this.row("choose")) {
+      this.edge(left, result);
+      this.edge(right, result);
+      return result;
     }
-    return empty();
+    // A falsy left operand of && is no object.
+    if ((op === K.AmpersandAmpersandToken || op === K.CommaToken) && this.row("choose")) return right;
+    if (
+      (op === K.EqualsEqualsEqualsToken || op === K.ExclamationEqualsEqualsToken || op === K.InstanceOfKeyword || op === K.InKeyword ||
+        ((op === K.EqualsEqualsToken || op === K.ExclamationEqualsToken) && (x.left.kind === K.NullKeyword || x.right.kind === K.NullKeyword))) &&
+      this.row("test")
+    ) return this.nothing;
+    this.drop(left, "coerced", x);
+    this.drop(right, "coerced", x);
+    return this.nothing;
   }
-}
 
-interface Ctx {
-  readonly u: Unit;
-  readonly locals: Set<string>;
-  readonly local: (name: string) => Val;
-  /** The function's own converting statement. */
-  readonly skip: ts.Node | null;
+  private statement(s: ts.Node, frame: Frame): void {
+    if (ts.isVariableStatement(s)) this.declarations(s.declarationList, frame);
+    else if (ts.isExpressionStatement(s)) {
+      const v = this.value(s.expression, frame);
+      if (!this.row("discard")) this.drop(v, "a statement's value (row discard is out)", s);
+    } else if (ts.isReturnStatement(s)) this.returns(s.expression, frame);
+    else if (ts.isIfStatement(s)) {
+      this.value(s.expression, frame);
+      this.statement(s.thenStatement, frame);
+      if (s.elseStatement !== undefined) this.statement(s.elseStatement, frame);
+    } else if (ts.isWhileStatement(s) || ts.isDoStatement(s)) {
+      this.value(s.expression, frame);
+      this.statement(s.statement, frame);
+    } else if (ts.isForStatement(s)) {
+      if (s.initializer !== undefined) {
+        if (ts.isVariableDeclarationList(s.initializer)) this.declarations(s.initializer, frame);
+        else this.value(s.initializer as ts.Expression, frame);
+      }
+      if (s.condition !== undefined) this.value(s.condition, frame);
+      if (s.incrementor !== undefined) this.value(s.incrementor, frame);
+      this.statement(s.statement, frame);
+    } else if (ts.isForInStatement(s)) {
+      this.value(s.expression, frame);
+      if (!ts.isVariableDeclarationList(s.initializer)) this.write(s.initializer as ts.Expression, this.nothing, frame);
+      this.statement(s.statement, frame);
+    } else if (ts.isBlock(s)) for (const t of s.statements) this.statement(t, frame);
+    else if (ts.isFunctionDeclaration(s) || ts.isEmptyStatement(s) || ts.isBreakStatement(s) || ts.isContinueStatement(s)) return;
+    else if (ts.isThrowStatement(s)) this.drop(this.value(s.expression, frame), "thrown", s);
+    else if (ts.isTryStatement(s)) {
+      this.statement(s.tryBlock, frame);
+      const bound = s.catchClause?.variableDeclaration?.name;
+      if (bound !== undefined && ts.isIdentifier(bound)) {
+        if (!frame.vars.has(bound.text)) frame.vars.set(bound.text, new Flow());
+        this.add(frame.vars.get(bound.text)!, this.outside);
+      }
+      if (s.catchClause !== undefined) this.statement(s.catchClause.block, frame);
+      if (s.finallyBlock !== undefined) this.statement(s.finallyBlock, frame);
+    } else if (ts.isSwitchStatement(s)) {
+      this.value(s.expression, frame);
+      for (const clause of s.caseBlock.clauses) {
+        if (ts.isCaseClause(clause)) this.value(clause.expression, frame);
+        for (const t of clause.statements) this.statement(t, frame);
+      }
+    } else if (ts.isLabeledStatement(s)) this.statement(s.statement, frame);
+    else this.unlisted(s, frame);
+  }
+
+  private returns(e: ts.Expression | undefined, frame: Frame): void {
+    if (e === undefined) return;
+    let last = strip(e);
+    while (ts.isBinaryExpression(last) && last.operatorToken.kind === ts.SyntaxKind.CommaToken) {
+      this.value(last.left, frame);
+      last = strip(last.right);
+    }
+    const own = frame.codec !== null && ts.isIdentifier(last) && last.text === frame.codec.paramName && this.row("idiom-return");
+    this.edge(this.value(last, frame), own ? frame.own : frame.ret);
+  }
+
+  private declarations(list: ts.VariableDeclarationList, frame: Frame): void {
+    for (const d of list.declarations) {
+      if (ts.isIdentifier(d.name)) {
+        if (d.initializer !== undefined) this.write(d.name, this.value(d.initializer, frame), frame);
+      } else {
+        if (d.initializer !== undefined) this.drop(this.value(d.initializer, frame), "destructured", d);
+        this.unlisted(d.name, frame);
+      }
+    }
+  }
+
+  /* ---- the question ---- */
+
+  /** Why code outside the file could come to hold the object this codec writes
+   * to or reads from, its prototype chain or its constructor; null when it
+   * cannot. */
+  open(fn: ts.Node): string | null {
+    if (this.broken !== null) return this.broken;
+    const frames = this.byNode.get(fn) ?? [];
+    const codec = frames[0]?.codec;
+    if (codec === undefined || codec === null) return "the codec is not reached by the walk";
+    const todo: Ob[] = [];
+    for (const frame of frames) {
+      todo.push(...(frame.vars.get(codec.paramName)?.has ?? []));
+      const ctor = codec.ctor;
+      const parts: string[] = [];
+      let head: ts.Expression = ctor;
+      while (ts.isPropertyAccessExpression(head)) {
+        parts.unshift(head.name.text);
+        head = head.expression;
+      }
+      if (!ts.isIdentifier(head)) return "the constructor is not a name";
+      let at: Ob[] = [...(this.lookup(frame, head.text)?.has ?? [])];
+      for (const p of parts) at = at.flatMap((o) => [...(o.slots.get(p)?.has ?? [])]);
+      todo.push(...at);
+    }
+    const seen = new Set<Ob>([this.outside]);
+    let found = 0;
+    for (let i = 0; i < todo.length; i++) {
+      const o = todo[i]!;
+      if (seen.has(o)) continue;
+      seen.add(o);
+      found++;
+      if (o.why !== null) return `${o.name}: ${o.why}`;
+      if (o.accessor) return `${o.name} has an accessor`;
+      todo.push(...o.protos);
+      if (o.kind === "function") todo.push(...(o.slots.get("prototype")?.has ?? []), ...(o.slots.get("create")?.has ?? []));
+    }
+    return found === 0 ? "no object of the file was found for the parameter" : null;
+  }
 }
 
 interface Idiom {
@@ -879,6 +1284,7 @@ function exported(run: Startup, path: readonly string[]): Obj[] {
 
 export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: string) => void): void {
   const t0 = performance.now();
+  const without = process.env["SCRIPTC_CALLTREE_WITHOUT"] ?? "";
   const runs: { sf: ts.SourceFile; run: Startup }[] = [];
   for (const sf of files) {
     if (sf.isDeclarationFile || !isJsSourceFile(sf)) continue;
@@ -888,6 +1294,8 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
   }
   const t1 = performance.now();
   const seen = new Set<Obj>();
+  const walks = new Map<ts.SourceFile, Walk>();
+  let walked = 0;
   let accepted = 0;
   let refused = 0;
   for (const from of files) {
@@ -907,19 +1315,17 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
             const consumed = ts.isPropertyAccessExpression(n.parent) && ts.isCallExpression(n.parent.parent) && n.parent.parent.expression === n.parent;
             if (idiom.kind === "default" && !consumed) continue;
             seen.add(fn);
-            const head = `CALLTREE root ${path.join(".")} in ${sf.fileName}:${fn.fn!.getStart(sf)} (${idiom.kind}, parameter ${idiom.param})`;
-            try {
-              const lines = new Tree(run, sf, fn, idiom.param, idiom.ctor, idiom.node, idiom.kind === "default").walk();
-              accepted++;
-              write(`${head} ACCEPTED`);
-              for (const l of lines) write(l);
-              // Whether code outside the file can name the writer: no proof of it exists here.
-              if (idiom.kind === "default") write("CALLTREE   writer constructor: not decided");
-            } catch (e) {
-              if (!(e instanceof Refusal)) throw e;
-              refused++;
-              write(`${head} REFUSED: ${e.reason} (at ${e.node.getStart(sf)})`);
+            let walk = walks.get(sf);
+            if (walk === undefined) {
+              const start = performance.now();
+              walks.set(sf, (walk = new Walk(sf, without)));
+              walked += performance.now() - start;
             }
+            const head = `CALLTREE root ${path.join(".")} in ${sf.fileName}:${fn.fn!.getStart(sf)} (${idiom.kind}, parameter ${idiom.param})`;
+            const why = walk.open(fn.fn!);
+            if (why === null) accepted++;
+            else refused++;
+            write(why === null ? `${head} ACCEPTED` : `${head} REFUSED: ${why}`);
           }
         }
       }
@@ -927,6 +1333,5 @@ export function reportCallTrees(files: readonly ts.SourceFile[], write: (line: s
     };
     visit(from);
   }
-  const t2 = performance.now();
-  write(`CALLTREE files ${runs.length} accepted ${accepted} refused ${refused} startup_ms ${(t1 - t0).toFixed(0)} walk_ms ${(t2 - t1).toFixed(0)}`);
+  write(`CALLTREE files ${runs.length} accepted ${accepted} refused ${refused} startup_ms ${(t1 - t0).toFixed(0)} walk_ms ${walked.toFixed(0)}`);
 }
