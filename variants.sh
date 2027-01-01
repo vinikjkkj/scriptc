@@ -11,33 +11,29 @@ var e,t,n,o=Object.getOwnPropertyNames,r=(e,t)=>function(){return t||(0,e[o(e)[0
 
 ;
 ;
-;module.exports.waproto=j.waproto;
+;module.exports.x=j.waproto;
 ;
 
 X
-mk three m.js <<'X'; dts three
-var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} }), v = r({ "b"(e) { e.roots = k() } }), _ = r({ "c"(e, t) { t.exports = v() } })();
+mk hoisted m.js <<'X'; dts hoisted
+var e, t, n, o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} }), v = r({ "b"(e) { var t = e; t.roots = k() } }), _ = r({ "c"(e, t) { t.exports = v() } })();
 module.exports.x = 1;
 X
-mk two m.js <<'X'; dts two
-var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} }), v = r({ "b"(e) { e.roots = k() } })();
-module.exports.x = 1;
+mk tail m.js <<'X'; dts tail
+var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} }), v = r({ "b"(e) { var t = e; t.roots = k() } }), _ = r({ "c"(e, t) { t.exports = v() } })(), j = _.roots.default || (_.roots.default = {});
+module.exports.x = j.waproto;
 X
-mk two-full m.js <<'X'; dts two-full
-var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) { t.exports = 2 } }), v = r({ "b"(e) { e.roots = k() } })();
-module.exports.x = 1;
+mk both m.js <<'X'; dts both
+var e, t, n, o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} }), v = r({ "b"(e) { var t = e; t.roots = k() } }), _ = r({ "c"(e, t) { t.exports = v() } })(), j = _.roots.default || (_.roots.default = {});
+module.exports.x = j.waproto;
 X
-mk one-empty m.js <<'X'; dts one-empty
-var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} })();
-module.exports.x = 1;
+mk tail-one m.js <<'X'; dts tail-one
+var o = Object.getOwnPropertyNames, r = (e, t) => function () { return t || (0, e[o(e)[0]])((t = { exports: {} }).exports, t), t.exports; }, k = r({ "a"(e, t) {} })(), j = k.d || (k.d = {});
+module.exports.x = j.w;
 X
-mk nowrap m.js <<'X'; dts nowrap
-var k = function () { return {} }, v = function (e) { e.roots = k() }; v({});
-module.exports.x = 1;
-X
-mk nowrap-any m.js <<'X'; dts nowrap-any
-var r = (f) => function () { var m = {}; f(m); return m }, k = r(function (e) {}), v = r(function (e) { e.roots = k() })();
-module.exports.x = 1;
+mk nowrap-tail m.js <<'X'; dts nowrap-tail
+var _ = (function () { var m = {}; return m })(), j = _.roots || (_.roots = {});
+module.exports.x = j.w;
 X
 for d in /tmp/v/*/; do
   v=$(basename $d); cd $d
