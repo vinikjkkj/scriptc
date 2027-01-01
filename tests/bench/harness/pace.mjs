@@ -17,7 +17,7 @@ ENVS.gap2 = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_KEEP_MS: '2000' }
 ENVS.one = { SCR_LAB_QUIET_DROP: '1', SCR_LAB_ONE_RULE: '1' }
 ENVS.one2 = { ...ENVS.one, SCR_LAB_KEEP_MS: '2000' }
 // LAB (viewlayout): the between-turns pace arms, one binary
-for (const [a, v] of [['p64', '64'], ['p64b', '64'], ['p32', '32'], ['p16', '16']]) ENVS[a] = { SCR_CYCLE_IDLE_PACE: v }
+for (const [a, v] of [['p64', '64'], ['p64b', '64'], ['p48', '48'], ['p40', '40'], ['p32', '32'], ['p16', '16']]) ENVS[a] = { SCR_CYCLE_IDLE_PACE: v }
 const FULL = 'all,gap,gap2,one,one2,none'
 const SETS = { a: 'all,norom,notrim,none', b: 'all,nofault,slow,slownorom', c: 'all,gap,none', d: 'gap', est: FULL, first: FULL, burst: 'all,gap,gap2,node', final: 'base,all,base2,node' }
 ENVS.base2 = {} // the base binary once more: the spread of the same program
