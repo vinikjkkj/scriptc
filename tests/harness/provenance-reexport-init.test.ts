@@ -24,7 +24,7 @@ afterEach(() => {
   else process.env["SCRIPTC_PROVENANCE_MANIFEST"] = PRIOR;
 });
 
-describe.each(["reexport-init", "reexport-init-bundle"])("provenance: %s", (name) => {
+describe.each(["reexport-init", "reexport-init-bundle", "reexport-init-star-as"])("provenance: %s", (name) => {
   const entry = join(fixtureDir, "cases", name, "main.ts");
 
   test.each(["c", "llvm"] as const)("%s: the binary prints what Node prints", async (backend) => {
