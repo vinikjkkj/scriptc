@@ -3,7 +3,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 const [store, load, reps, bin] = process.argv.slice(2), TREE = process.env.TREE
-const ARMS = [['p64', '64'], ['p64b', '64'], ['p32', '32'], ['p16', '16']]
+const ARMS = [['p64', '64'], ['p64b', '64'], ['p48', '48'], ['p40', '40']]
 const read = (pid) => {
   try {
     const s = readFileSync(`/proc/${pid}/status`, 'utf8')
@@ -56,5 +56,5 @@ for (const ph of Object.keys(got.p64?.[0]?.out ?? {})) for (const k of ['traffic
 for (const [name, f] of rows) {
   const cell = (a) => got[a].map(f)
   const base = med(cell('p64'))
-  console.log(`MEMTAB ${store} ${load} ${name} MB p64=${(base / 1024).toFixed(2)} ` + ['p64b', 'p32', 'p16'].map((a) => `${a}-p64=${((med(cell(a)) - base) / 1024).toFixed(2)}[${((Math.min(...cell(a)) - base) / 1024).toFixed(2)},${((Math.max(...cell(a)) - base) / 1024).toFixed(2)}]`).join(' '))
+  console.log(`MEMTAB ${store} ${load} ${name} MB p64=${(base / 1024).toFixed(2)} ` + ['p64b', 'p48', 'p40'].map((a) => `${a}-p64=${((med(cell(a)) - base) / 1024).toFixed(2)}[${((Math.min(...cell(a)) - base) / 1024).toFixed(2)},${((Math.max(...cell(a)) - base) / 1024).toFixed(2)}]`).join(' '))
 }

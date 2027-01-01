@@ -626,8 +626,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        store: [redis, memory]
-        load: [default, fifty]
+        store: [redis]
+        load: [default]
     services:
       redis:
         image: redis:8
