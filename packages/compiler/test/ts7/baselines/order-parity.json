@@ -23429,6 +23429,12 @@
    ],
    "diags": []
   },
+  "<repo>/tests/corpus/28850-flatmap-over-an-array-its-callback-shortens.ts": {
+   "order": [
+    "<repo>/tests/corpus/28850-flatmap-over-an-array-its-callback-shortens.ts"
+   ],
+   "diags": []
+  },
   "<repo>/tests/corpus/2891-regex-into-the-checked-dynamic-tree.ts": {
    "order": [
     "<repo>/tests/corpus/2891-regex-into-the-checked-dynamic-tree.ts"
