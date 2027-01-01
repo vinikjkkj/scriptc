@@ -404,6 +404,8 @@ class Tree {
   private readonly pinned = new Set<string>();
   private readonly demoted = new Map<Obj, string>();
   private changed = false;
+  /** The values that survive a round; only their growth is a change. */
+  private readonly kept = new WeakSet<Val>();
 
   constructor(
     private readonly run: Startup,
@@ -415,16 +417,24 @@ class Tree {
     private readonly rootMayReturn: boolean,
   ) {}
 
+  private keep(): Val {
+    const v = empty();
+    this.kept.add(v);
+    return v;
+  }
+
   private add(into: Val, from: Val): void {
-    for (const r of from.recs) if (!into.recs.has(r)) (into.recs.add(r), (this.changed = true));
-    for (const f of from.fns) if (!into.fns.has(f)) (into.fns.add(f), (this.changed = true));
+    const grown = into.recs.size + into.fns.size;
+    for (const r of from.recs) into.recs.add(r);
+    for (const f of from.fns) into.fns.add(f);
+    if (into.recs.size + into.fns.size !== grown && this.kept.has(into)) this.changed = true;
   }
 
   private unit(fn: Obj): Unit {
     let u = this.units.get(fn);
     if (u === undefined) {
       if (this.units.size >= SIZE_LIMIT) throw new Refusal(`size over the limit of ${SIZE_LIMIT} functions`, fn.fn!);
-      u = { fn, self: empty(), params: [], ret: empty(), locals: new Map() };
+      u = { fn, self: this.keep(), params: [], ret: this.keep(), locals: new Map() };
       this.units.set(fn, u);
       this.changed = true;
     }
@@ -517,7 +527,7 @@ class Tree {
     let m = this.fields.get(ctor);
     if (m === undefined) this.fields.set(ctor, (m = new Map()));
     let v = m.get(name);
-    if (v === undefined) m.set(name, (v = empty()));
+    if (v === undefined) m.set(name, (v = this.keep()));
     return v;
   }
 
@@ -531,7 +541,7 @@ class Tree {
     });
     const local = (name: string): Val => {
       let v = u.locals.get(name);
-      if (v === undefined) u.locals.set(name, (v = empty()));
+      if (v === undefined) u.locals.set(name, (v = this.keep()));
       return v;
     };
     names.forEach((n, i) => {
@@ -595,7 +605,7 @@ class Tree {
   private calls(fn: Obj, self: Val, args: Val[], at: ts.Node): Val {
     const u = this.unit(fn);
     this.add(u.self, self);
-    while (u.params.length < args.length) u.params.push(empty());
+    while (u.params.length < args.length) u.params.push(this.keep());
     args.forEach((a, i) => this.add(u.params[i]!, a));
     const node = fn.fn as Fn;
     if (args.length > paramNames(node).length) for (const a of args.slice(paramNames(node).length)) this.escape(a, "passed beyond the parameter list", at);
