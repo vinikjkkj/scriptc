@@ -11109,7 +11109,7 @@ export class Lowerer {
     if (to.indexValue !== undefined || to.tuple === true || !this.viewCapableShape(to)) return cvWhy(className, expected.shapeId, "shape");
     if (!canBoxClassIntoDyn(className)) return cvWhy(className, expected.shapeId, "nobox");
     for (let c: ClassInfo | null = info; c; c = c.base) {
-      if (c.def.name === RUNTIME_EMITTER_CLASS || RUNTIME_STREAM_CLASSES.has(c.def.name)) return null;
+      if (c.def.name === RUNTIME_EMITTER_CLASS || RUNTIME_STREAM_CLASSES.has(c.def.name)) return cvWhy(className, expected.shapeId, "emitterbase");
     }
     if (to.fields.some((f) => f.name.startsWith("%"))) return null;
     for (let c: ClassInfo | null = info; c; c = c.base) {
@@ -11140,12 +11140,12 @@ export class Lowerer {
       return null;
     }
     const key = viewShapeKey(to.fields, to.indexValue);
-    if (structViewDeniedKeys.has(key)) return null;
+    if (structViewDeniedKeys.has(key)) return cvWhy(className, expected.shapeId, "denied");
     const noteKey = `${className}->${key}`;
     if (this.onEdge !== null && !classViewNeeded.has(noteKey)) {
       // PROBE: the view helper is lowered (so the sites can be judged) but not granted; downgradeClassViews' proof, run over what discovery lowered
       // (analyzeClassViews), decides whether the pair needs the view at all. A pair no one has probed reruns discovery once.
-      if (classViewProbed.has(noteKey) && !this.classProbeNow.has(noteKey)) return null;
+      if (classViewProbed.has(noteKey) && !this.classProbeNow.has(noteKey)) return cvWhy(className, expected.shapeId, "proofunneeded");
       if (!classViewProbed.has(noteKey)) {
         classViewProbed.add(noteKey);
         viewConversionNoted = true;
@@ -11153,7 +11153,7 @@ export class Lowerer {
       this.classProbeNow.add(noteKey);
       return this.classSrcViewHelper(className, expected, loc);
     }
-    if (this.onEdge === null && !classViewNeeded.has(noteKey)) return null;
+    if (this.onEdge === null && !classViewNeeded.has(noteKey)) return cvWhy(className, expected.shapeId, "emitunneeded");
     if (this.onEdge !== null) {
       viewConversionNoted = true;
       classViewNoted.add(noteKey);

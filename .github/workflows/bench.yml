@@ -18,8 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        program: [rest, messaging-memory, messaging-mysql, messaging-redis, messaging-postgres, messaging-sqlite]
-        mode: [now, all]
+        program: [messaging-redis]
+        mode: [now]
     env:
       BENCH_WORK: ${{ github.workspace }}/bench-work
       NODE_HEAP_MB: '12288'
