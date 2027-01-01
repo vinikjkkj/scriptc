@@ -2313,7 +2313,11 @@ export const TEXT_DRIFT_TOLERANCE = 256;
  * (SCRIPTC_CC=zigcc SCRIPTC_TARGET=x86_64-windows-gnu --backend c, PE .text VirtualSize) of the hello program: main 4d9e18a8d1 73_302 (+64 on the record, drift), emoji-r1 73_350 (+48), this stack
  * 73_510 (+160). WHAT THE BYTES BOUGHT (INFERRED, not measured per symbol): the always-linked part of scr_string.c, where a concatenation of 1-64 KiB equal to a recent one now answers that string
  * instead of building it (probe, find, forget at release and regrow; 10 MB of equal SQL texts on the mysql bench with the application pool). */
-export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_510 : null;
+/* 2027-01-01 (perf(runtime), the collector cuts its work buffers back after a large pass): STATIC_CLASS_TEXT_RECORDED 73_510 -> 73_862 (+352; win32 only). SOURCE: CI Windows
+ * pre-flight 53092617552 on b82d7a7e25, "the regex-free program .text GREW by 352 bytes: 73862 against the recorded 73510". 208 of it was already on main before this change
+ * (73_718 on 5810b29080, run 53078613543); the change itself is 144: one cold helper in scr_cycle.c that shrinks the worklist and the white set, and its one call. WHAT
+ * THE BYTES BOUGHT: redis at 50 in flight holds 1.1 to 1.9 MB less resident in paced traffic and in silence (runs 53074343964..53074398711, 53084671311..53084695350). */
+export const STATIC_CLASS_TEXT_RECORDED = platform === "win32" ? 73_862 : null;
 
 /** .text VirtualSize of the canonical regex program, same commit, same lane.
  * Recorded separately rather than derived: the two classes do not move
