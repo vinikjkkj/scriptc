@@ -856,6 +856,11 @@ const classViewDeclined = new Set<string>();
 const classViewProbed = new Set<string>();
 const classViewNeeded = new Set<string>();
 
+function cvWhy(c: string, id: string, why: string): null {
+  if (process.env["SCRIPTC_PROJ_USE"] !== undefined) console.error(`[projwhy] ${c} -> ${id} ${why}`);
+  return null;
+}
+
 const TWIN_MARK_TEXT = /^\/\*@sctwin (\d+)\*\/ $/;
 /** The twin edits that carry the twins themselves (a marker, a hoisted copy, a declaration twin), one string per edit, sorted:
  * `file@offset#text`. The edits that only open or close a statement (the braces of a lone statement, the block of an expression-bodied
@@ -11101,8 +11106,8 @@ export class Lowerer {
     const info = this.classes.get(className);
     const to = this.shapes.get(expected.shapeId);
     if (info === undefined || to === undefined) return null;
-    if (to.indexValue !== undefined || to.tuple === true || !this.viewCapableShape(to)) return null;
-    if (!canBoxClassIntoDyn(className)) return null;
+    if (to.indexValue !== undefined || to.tuple === true || !this.viewCapableShape(to)) return cvWhy(className, expected.shapeId, "shape");
+    if (!canBoxClassIntoDyn(className)) return cvWhy(className, expected.shapeId, "nobox");
     for (let c: ClassInfo | null = info; c; c = c.base) {
       if (c.def.name === RUNTIME_EMITTER_CLASS || RUNTIME_STREAM_CLASSES.has(c.def.name)) return null;
     }
@@ -11118,18 +11123,19 @@ export class Lowerer {
     for (const f of to.fields) {
       const ft = info.fields.get(f.name);
       if (ft !== undefined && !findMethodOn(this, info, f.name)) {
-        if (!typeEquals(ft, f.type)) return null;
+        if (!typeEquals(ft, f.type)) return cvWhy(className, expected.shapeId, "datatype");
         dataNames.push(f.name);
         continue;
       }
       const slot = this.classViewOwnSlot(className, f, loc);
-      if (slot === null) return null;
+      if (slot === null) return cvWhy(className, expected.shapeId, "slot");
       if (slot.kind === "method") methods++;
     }
-    if (methods === 0) return null;
+    if (methods === 0 && process.env["SCRIPTC_CV_ALL"] === undefined) return cvWhy(className, expected.shapeId, "datarecord");
     // The copy is observationally identical until some mirrored data member is written after construction: then, and only then, the
     // record must be the instance.
-    if (!classViewWriteAny && !dataNames.some((n) => classViewWrites.has(n))) {
+    if (process.env["SCRIPTC_CV_ALL"] === undefined && !classViewWriteAny && !dataNames.some((n) => classViewWrites.has(n))) {
+      cvWhy(className, expected.shapeId, "unwritten");
       if (this.onEdge !== null) for (const n of dataNames) classViewDeclined.add(n);
       return null;
     }
@@ -11265,6 +11271,7 @@ export class Lowerer {
     // caller's own refusal stands exactly as before.
     if (expected.kind === "record" && expr.type.kind === "object") {
       const viewedClass = this.classViewConversion(expr, expected);
+      if (viewedClass !== null && process.env["SCRIPTC_PROJ_USE"] !== undefined) console.error(`[projuse] kind=cview ${expr.loc.file}@${expr.loc.start} ${expr.type.className} -> ${expected.shapeId}`);
       if (viewedClass !== null) return viewedClass;
       const proj = this.ctorWitnessProjection(expr.type.className, expected, expr.loc);
       if (proj !== null) {
@@ -11273,7 +11280,7 @@ export class Lowerer {
         if (process.env["SCRIPTC_PROJ_USE"] !== undefined) {
           const sh = this.shapes.get(expected.shapeId);
           const dataF = (sh?.fields ?? []).filter((f) => !f.name.startsWith("%") && f.type.kind !== "func").map((f) => f.name);
-          console.error(`[projuse] ${expr.loc.file}@${expr.loc.start} ${expr.type.className} -> ${expected.shapeId} data=${dataF.length}${dataF.length > 0 ? ` [${dataF.join(",")}]` : ""}`);
+          console.error(`[projuse] kind=${proj.split(".")[1]} ${expr.loc.file}@${expr.loc.start} ${expr.type.className} -> ${expected.shapeId} data=${dataF.length}${dataF.length > 0 ? ` [${dataF.join(",")}]` : ""}`);
         }
         return { kind: "call", callee: proj, args: [expr], type: expected, loc: expr.loc };
       }
