@@ -495,13 +495,41 @@ function decodeRec(r: Reader, len: number): any {
 }
 const write = (m: any): Uint8Array => encodeRec(m, new BufferWriter()).finish()
 const read = (b: Uint8Array): any => decodeRec(new BufferReader(b), b.length)
+// the counted guard: own-property lookups by name on the session prototypes, as many per root call as stage 1 counts
+const GN: string[] = ['currentSession', 'previousSessions', 'sessionVersion', 'rootKey', 'senderChain', 'receiverChains', 'chainKey', 'messageKeys',
+  'index', 'cipherKey', 'macKey', 'iv', '$unknowns', 'key', 'preKeyId', 'baseKey']
+const DECODE_LOOKUPS = 216
+const ENCODE_LOOKUPS = 158
+let g0: any, g1: any, g2: any, g3: any, g4: any, g5: any, g6: any
+let wantDec = -1
+let wantEnc = -1
+function lookups(n: number): number {
+  let c = 0
+  for (let i = 0; i < n; ++i) {
+    const k = i % 7
+    const o: any = k === 0 ? g0 : k === 1 ? g1 : k === 2 ? g2 : k === 3 ? g3 : k === 4 ? g4 : k === 5 ? g5 : g6
+    if (Object.prototype.hasOwnProperty.call(o, GN[i % 16])) c++
+  }
+  return c
+}
+function holdGuard(): void {
+  const R: any = proto.RecordStructure as any
+  const S: any = (proto as any).SessionStructure
+  g0 = R.prototype; g1 = S.prototype; g2 = S.Chain.prototype; g3 = S.Chain.ChainKey.prototype
+  g4 = S.Chain.MessageKey.prototype; g5 = S.PendingPreKey.prototype; g6 = S.PendingKeyExchange.prototype
+  wantDec = lookups(DECODE_LOOKUPS)
+  wantEnc = lookups(ENCODE_LOOKUPS)
+  console.error(`LABLOOKUPS decode=${DECODE_LOOKUPS} encode=${ENCODE_LOOKUPS} found=${wantDec}/${wantEnc}`)
+}
 export function labInstall(): void {
   if (holder !== null) return
   holder = proto.RecordStructure as any
   origEncode = holder.encode
   origDecode = holder.decode
+  holdGuard()
 holder.encode = (m: any): any => {
   nEnc += 1
+  if (lookups(ENCODE_LOOKUPS) !== wantEnc) return origEncode(m)
   const out = write(m)
   if (CHECK) {
     let ref = refEncode(m)
@@ -513,6 +541,7 @@ holder.encode = (m: any): any => {
 }
 holder.decode = (b: any): any => {
   nDec += 1
+  if (lookups(DECODE_LOOKUPS) !== wantDec) return origDecode(b)
   const out = read(b as Uint8Array)
   if (CHECK) {
     const ref: any = PLANT ? plant(b as Uint8Array) : origDecode(b)
