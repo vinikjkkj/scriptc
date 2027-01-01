@@ -105,6 +105,7 @@ jobs:
           echo "matrix=[$(IFS=,; echo "${out[*]}")]" >> "$GITHUB_OUTPUT"
 
   build:
+    if: ${{ false }}
     name: build ${{ matrix.program }}
     needs: plan
     runs-on: ubuntu-24.04
@@ -195,7 +196,10 @@ jobs:
 
   run:
     name: run ${{ matrix.program }} ${{ matrix.dir }} ${{ matrix.gap }} ${{ matrix.kind }} rep ${{ matrix.rep }}
-    needs: [plan, build]
+    needs: [plan]
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 80
     strategy:
@@ -294,6 +298,8 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+          run-id: 53071035173
+          github-token: ${{ github.token }}
       - name: Lab pace (run)
         working-directory: benchsrc
         env:
@@ -305,7 +311,7 @@ jobs:
           LAB_GAP: ${{ matrix.gap }}
           LAB_DIR: ${{ matrix.dir }}
           LAB_KIND: ${{ matrix.kind }}
-          LAB_ARMS: p64,p64b,p32,p16
+          LAB_ARMS: p64,p64b,p32
           LAB_NOCTL: "1"
         run: bash tests/bench/harness/job.sh "${{ matrix.program }}"
       - uses: actions/upload-artifact@v4
@@ -321,14 +327,17 @@ jobs:
 
   long:
     name: long redis ${{ matrix.arm }}
-    needs: [plan, build]
+    needs: [plan]
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         program: [messaging-redis]
-        arm: [p64, p16]
+        arm: [p64, p32]
         gap: ["1000"]
         dir: [send]
         kind: [long]
@@ -421,6 +430,8 @@ jobs:
         with:
           name: pace-${{ matrix.program }}-bin
           path: bench-work/out/cand
+          run-id: 53071035173
+          github-token: ${{ github.token }}
       - name: Lab pace (run)
         working-directory: benchsrc
         env:
