@@ -16,5 +16,10 @@ const rec: SignalSessionRecord = {
 const bytes = encodeSignalSessionRecord(rec)
 console.log('encode', Buffer.from(bytes).toString('hex'))
 const d = decodeSignalSessionRecord(bytes)
-console.log('decode', JSON.stringify(d))
+const h = (x: Uint8Array | null | undefined): string => (x === null || x === undefined ? '-' : Buffer.from(x).toString('hex'))
+console.log('decode', d.local.regId, h(d.local.pubKey), d.remote.regId, h(d.remote.pubKey), h(d.rootKey))
+console.log('chain', h(d.sendChain.ratchetKey.pubKey), h(d.sendChain.ratchetKey.privKey), d.sendChain.nextMsgIndex, h(d.sendChain.chainKey))
+const i = d.initialExchangeInfo
+if (i !== null) console.log('initial', i.remoteOneTimeId, i.remoteSignedId, h(i.localOneTimePubKey))
+console.log('rest', d.recvChains.length, d.prevSendChainHighestIndex, h(d.aliceBaseKey), d.prevSessions.length)
 console.log('same', Buffer.from(encodeSignalSessionRecord(d)).equals(Buffer.from(bytes)))
