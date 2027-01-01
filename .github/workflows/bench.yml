@@ -371,7 +371,7 @@ jobs:
   pairs:
     name: pairs ${{ matrix.program }} ${{ matrix.job }}
     needs: [plan]
-    if: ${{ inputs.split != '' }}
+    if: ${{ false }}
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -613,3 +613,104 @@ jobs:
           path: bench-work/artifacts/
           if-no-files-found: ignore
           retention-days: 14
+
+  mem:
+    name: mem ${{ matrix.store }} ${{ matrix.load }}
+    needs: [plan]
+    if: ${{ inputs.split != '' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        store: [redis, memory]
+        load: [default, fifty]
+    services:
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+          MYSQL_DATABASE: zapo_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: x
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      BENCH_WORK: ${{ github.workspace }}/bench-work
+      SCRIPTC_CACHE_DIR: ${{ github.workspace }}/scc-cache
+      NODE_HEAP_MB: ${{ inputs.node_heap_mb }}
+    steps:
+      - name: Record the runner hardware
+        run: lscpu | grep -E 'Model name|^CPU\(s\)' || true; free -m | sed -n 1,2p
+      - uses: actions/checkout@v4
+        with:
+          path: benchsrc
+          sparse-checkout: |
+            tests/bench
+            tests/driver-rigs
+            tests/perf/clientbench/transport
+            tests/perf/dyncensus
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.target }}
+          path: wt
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: wt/.node-version
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/scriptc/provenance
+          key: provenance-bench-${{ hashFiles('benchsrc/tests/bench/app/package-lock.json') }}
+      - name: Fetch the zapo tree and the app dependencies
+        working-directory: benchsrc
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bash tests/bench/harness/fetch-tree.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: bench-messaging-${{ matrix.store }}-bin
+          path: kept
+          repository: ${{ matrix.load == 'default' && 'vinikjkkj/scriptc' || 'zapo-org/scriptc' }}
+          run-id: ${{ matrix.load == 'default' && '53054626048' || '53066823042' }}
+          github-token: ${{ github.token }}
+      - name: Resident memory by arm
+        working-directory: benchsrc
+        env:
+          STORE: ${{ matrix.store }}
+          LOAD: ${{ matrix.load }}
+        run: |
+          set -o pipefail
+          export BENCH_WORK="${BENCH_WORK}"
+          find ../kept -type f | sed 's/^/KEPT /'
+          . tests/bench/harness/env.sh
+          bash tests/bench/harness/mkbench.sh "$STORE" messaging
+          if [ "$LOAD" = default ]; then x=$(find ../kept -type f -name "*.bin" | grep -i base | head -1); else x=$(find ../kept -type f -name "*.bin" | grep -vi base | head -1); fi
+          [ -n "$x" ] || { echo "no binary"; exit 1; }
+          x=$(realpath "$x"); chmod +x "$x"; echo "BIN $LOAD $x $(sha256sum "$x" | cut -c1-16)"
+          $BENCH_NODE "$BENCH_DIR/harness/mem.mjs" "$STORE" "$LOAD" 9 "$x" | tee mem.txt
