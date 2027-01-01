@@ -28,7 +28,7 @@ for (const spec of bins) {
     probe.stderr.on('data', (d) => { err += d })
     const closed = new Promise((ok) => probe.on('close', ok))
     await Promise.race([ready, closed])
-    const env = { ...process.env, ZAPO_BENCH_STORE: 'redis', ZAPO_BENCH_JSON: '1', SCR_CYCLE_IDLE_PACE: pace }
+    const env = { ...process.env, ZAPO_BENCH_STORE: 'redis', ZAPO_BENCH_JSON: '1', SCR_CYCLE_IDLE_PACE: pace, SCR_TEXT_DROP_DRY: '1' }
     delete env.ZAPO_BENCH_MESSAGES
     const p = spawn(bin, [], { cwd: TREE, env, stdio: ['ignore', 'pipe', 'ignore'] })
     const marks = []

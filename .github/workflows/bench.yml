@@ -135,6 +135,7 @@ jobs:
           echo "extras=[$(IFS=,; echo "${extras[*]}")]" >> "$GITHUB_OUTPUT"
 
   restab:
+    if: ${{ false }}
     name: rest ab ${{ matrix.shard }}
     needs: [plan]
     runs-on: ubuntu-24.04
@@ -327,8 +328,26 @@ jobs:
           $BENCH_NODE "$BENCH_DIR/harness/report.mjs" "$BENCH_WORK/result2" --top 100000 > report2.txt
           grep -E "^-- callgrind" report2.txt | sed "s/^/SECOND /"
           awk '/^-- callgrind/{arm=$3} /\| scr_collect_cycles/{print "COLL2 " arm " " $0}' report2.txt
-          awk '/delta cand - base/{p=1} p' report.txt | sed -n '1,40p' | sed "s/^/DELTA1 /"
-          awk '/delta cand - base/{p=1} p' report2.txt | sed -n '1,40p' | sed "s/^/DELTA2 /"
+          for f in report.txt report2.txt; do awk '/^-- callgrind delta/{p=1} p' $f | sed -n '1,45p' | sed "s/^/DELTA $f /"; done
+          cat > only.py <<'PY'
+          import sys
+          def fns(f):
+              d, arm = {}, None
+              for l in open(f):
+                  if l.startswith('-- callgrind delta'): arm = None
+                  elif l.startswith('-- callgrind '): arm = l.split()[2].rstrip(':')
+                  else:
+                      c = [x.strip() for x in l.split('|')]
+                      if arm and len(c) == 5 and c[0].isdigit(): d.setdefault(arm, {})[c[4]] = (int(c[1]), int(c[3]))
+              return d
+          for f in sys.argv[1:]:
+              d = fns(f)
+              for x, y in (('base', 'cand'), ('cand', 'base'), ('base', 'base2')):
+                  o = sorted(((d[y][k][0], d[y][k][1], k) for k in d[y] if k not in d[x]), reverse=True)
+                  print('ONLY', f, y, 'not', x, 'functions', len(o), 'Ir', sum(v[0] for v in o))
+                  for v in o[:15]: print('ONLY  ', v[0], v[1], v[2][:160])
+          PY
+          python3 only.py report.txt report2.txt
           grep -E "^-- callgrind" report.txt
           awk '/^-- callgrind/{arm=$3} /scr_cyc|scr_collect|_trace|_visit|scr_roots|mark_gray|scan_black|collect_white/{print "COLL " arm " " $0}' report.txt > coll.txt; sed -n '1,300p' coll.txt
 
