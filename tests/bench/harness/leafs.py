@@ -22,6 +22,9 @@ GC = re.compile(r'scr_collect_cycles|scr_cycle_collect|scr_cyc_pr_|scr_scan_blac
 if pdir != '-':
     tot = {k: [C.Counter() for _ in range(3)] for k in NAMES}
     under = C.defaultdict(C.Counter)
+    anyt = C.Counter()
+    who = C.defaultdict(C.Counter)
+    ANY = ['scr_dyn_instance_of', 'scr_bytes_subarray', 'dyn_bufnum_find', 'scr_dyn_invoke', 'scr_dyn_fn_prototype']
     for sign, n in ((-1, n1), (1, n2)):
         files = sorted(glob.glob(f'{pdir}/perf-cand-{n}-*.script.gz'))
         for f in files:
@@ -29,6 +32,12 @@ if pdir != '-':
             for s in samples(f):
                 if not s or s[0][1]: continue
                 names = [x[0] for x in s]
+                for a in ANY:
+                    if a in names:
+                        j = names.index(a)
+                        if a == 'scr_bytes_subarray' and '__libc_calloc' in names[:j]: anyt[n > n1 and 'x', a + ' calloc'] += w
+                        anyt[n > n1 and 'x', a] += w
+                        who[a][next((x for x in names[j:] if x.startswith('sc_')), '?')] += w
                 if any(GC.search(x) for x in names): continue
                 i = next((i for i, x in enumerate(names) if x.startswith('sc_')), None)
                 if i is None: continue
@@ -41,6 +50,10 @@ if pdir != '-':
                 if below in ('scr_dyn_invoke', 'scr_dyn_instance_of'):
                     chain = '<'.join(names[j] + ('(' + s[j][2] + ')' if names[j] == '[unknown]' else '') for j in range(min(i, 6)))
                     under[below][chain] += w
+    for a in sorted({k[1] for k in anyt}):
+        print(f'ANY {a} = {sum(v for k, v in anyt.items() if k[1] == a):.1f}')
+    for a, c in who.items():
+        print(f'WHO {a}: ' + ', '.join(f'{x[-70:]}={v:.1f}' for x, v in c.most_common(10)))
     for b, c in under.items():
         print(f'UNDER {b} total={sum(c.values()):.1f}')
         for chain, v in c.most_common(18):
