@@ -841,6 +841,7 @@ double scr_cr_run(ScrDyn *c, double i, ScrDyn *bound, double length, ScrDyn *des
   ScrDyn *at[SCR_CR_RUN_OPS], *held[SCR_CR_RUN_OPS] = {0};
   double end = 0;
   int why = RUN_END;
+  bool matched = false; /* under an audit: a turn was matched and left to run as written */
   if (length != 0) {
     if (bound->kind == SCR_DYN_ARR && !bound->static_copy && bound->v.arr.ext == NULL) end = (double)bound->v.arr.len;
     else why = RUN_ARRAY;
@@ -924,6 +925,7 @@ double scr_cr_run(ScrDyn *c, double i, ScrDyn *bound, double length, ScrDyn *des
       if (cr_audit_mode != 2) {
         s->expect = (uint8_t)(e + 1u);
         run_n_audit++;
+        matched = true;
       }
       break;
     }
@@ -945,7 +947,7 @@ double scr_cr_run(ScrDyn *c, double i, ScrDyn *bound, double length, ScrDyn *des
   cr_run_drop(kept, SCR_CR_RUN_FIELDS);
   cr_run_drop(held, SCR_CR_RUN_OPS);
   run_n[why]++;
-  if ((double)k > i) s->idle = 0;
+  if ((double)k > i || matched) s->idle = 0;
   else s->idle++;
   return (double)k;
 }

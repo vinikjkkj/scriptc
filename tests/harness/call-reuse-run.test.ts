@@ -184,7 +184,7 @@ const ROWS: [string, string[]][] = [
   ["membergetter", ["operand"]],
   ["memberproxy", ["operand"]],
   ["twice", ["turn"]],
-  ["oldobject", ["turn", "slot"]],
+  ["oldobject", ["slot"]],
   ["refused", []],
 ];
 
@@ -208,7 +208,7 @@ async function build(backend: "c" | "llvm", env: Record<string, string>): Promis
   const set = { SCRIPTC_CRRUN: "1", ...env };
   Object.assign(process.env, set);
   try {
-    const r = await compile(entry, { outPath: binary, outDir: dir, backend });
+    const r = await compile(entry, { outPath: binary, outDir: dir, backend, sanitize: process.platform === "linux" && process.env["SCRIPTC_SAN"] === "1" });
     if (!r.ok) throw new Error(r.diagnostics.map((d) => `${d.code}: ${d.message} ${JSON.stringify(d, (k, v) => (k === "sourceFile" || (typeof v === "string" && v.length > 200) ? undefined : v))}`).join("\n"));
   } finally {
     spy.mockRestore();
@@ -257,7 +257,7 @@ describe.each(["c", "llvm"] as const)("the run of hits, %s", (backend) => {
     for (const row of ["base", "changed", "members", "twice"]) {
       const r = run(audited, row);
       expect(r.ours.stdout).toBe(r.node.stdout);
-      expect(r.counters["audited"] ?? 0, r.line).toBeGreaterThan(0);
+      expect(r.counters["audited"] ?? 0, r.line).toBeGreaterThan(500);
       expect(r.counters["turn"] ?? -1).toBe(0);
       expect(r.ours.stderr).not.toContain("RESULT differs");
       expect(r.ours.stderr).not.toContain("another entry");
